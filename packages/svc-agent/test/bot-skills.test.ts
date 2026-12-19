@@ -31,15 +31,14 @@ test("migrating old Skill cards keeps them readable without activating them, and
   insert into agent_memories values ('city', 'owner', 'editor', 'old', 'Skill: Brief', 'Summary | 1. Legacy step', 1, 1)`);
   db.close();
   const store = new AgentStore(path);
-  const memories = () => store.listMemories(scope.city, scope.owner, scope.bot);
   const skillFiles = () => store.listBotSkillFiles(scope.city, scope.owner, scope.bot);
   try {
     expect(skillFiles()).toEqual([]);
     expect(store.getMemoryMarkdown(scope.city, scope.owner, scope.bot)).toContain("Legacy step");
-    expect(buildSystemPrompt({ ...scope, memories: memories() })).not.toContain("Legacy step");
+    expect(buildSystemPrompt(scope)).not.toContain("Legacy step");
     store.saveMemory({ ...scope, id: "old", ...skillCard(skill), skill, now: 2 });
     expect(skillFiles()).toHaveLength(1);
-    expect(buildSystemPrompt({ ...scope, memories: memories() })).not.toContain("Compare reports");
+    expect(buildSystemPrompt(scope)).not.toContain("Compare reports");
     store.saveMemory({ ...scope, id: "old", ...skillCard(skill), now: 3 });
     expect(skillFiles()).toEqual([]);
   } finally {
@@ -55,14 +54,12 @@ test("SYSTEM.md stays cache-stable across memory updates while MEMORY.md and .po
     { id: "long", topic: "Research", text: large },
     { id: "old", topic: "Style", text: "Keep replies short" },
   ];
-  const promptWith = buildSystemPrompt({ ...scope, memories });
-  const promptWithout = buildSystemPrompt({ ...scope, memories: [] });
-  expect(promptWith).toBe(promptWithout);
-  expect(promptWith).toContain("MEMORY.md");
-  expect(promptWith).toContain(".pol/MEMORY.md");
-  expect(promptWith).toContain(".pol/bot-skills/<name>/SKILL.md");
-  expect(promptWith).not.toContain("pol_memory_save");
-  expect(promptWith).not.toContain("Example");
+  const prompt = buildSystemPrompt(scope);
+  expect(prompt).toContain("MEMORY.md");
+  expect(prompt).toContain(".pol/MEMORY.md");
+  expect(prompt).toContain(".pol/bot-skills/<name>/SKILL.md");
+  expect(prompt).not.toContain("pol_memory_save");
+  expect(prompt).not.toContain("Example");
   expect(renderMemoryMarkdown(memories)).toContain("Review event notices");
   expect(renderMemoryMarkdown(memories)).toContain("Keep replies short");
   expect(renderMemoryMarkdown(memories)).toContain(large.trim());

@@ -484,7 +484,6 @@ test("upgrading resets old Agent tasks, approvals, inputs, checkpoints and sched
     expect(next.store.getBotHead(city, asker, old.bot)).toMatchObject({ soul: "Be brief", unread: 0 });
     expect(next.store.getBotHead(city, asker, old.bot)?.homeJobId).toBeUndefined();
     expect(next.store.getBotHead(city, asker, old.bot)?.lastSummary).toBeUndefined();
-    expect(next.store.excludesEventDecks(city)).toBe(true);
     expect(next.store.getBotHead(city, city, old.bot)).toBeUndefined();
     expect(next.store.listRoutines(city, city)).toEqual([]);
     expect(next.store.getRoutine(city, mine.id)).toBeUndefined();
@@ -2523,17 +2522,13 @@ test("buildSystemPrompt encodes natural human conversational judgment and on-dem
 });
 
 test("personal instructions route writing to a skill without embedding procedures or private text", () => {
-  const prompt = buildSystemPrompt({
-    bot: "writer",
-    memories: [{ id: "private", topic: "Private topic", text: "Unrelated private example" }],
-  });
+  const prompt = buildSystemPrompt({ bot: "writer" });
   expect(prompt).toContain("tests, quotes");
   expect(prompt).toContain("writing/SKILL.md");
   expect(prompt).not.toContain("Article opening");
   expect(prompt).toContain("pol_personal_memory");
   expect(prompt).not.toContain("Memories > Add");
   expect(prompt).toContain("one-off");
-  expect(prompt).not.toContain("Unrelated private example");
   expect(prompt.length).toBeLessThanOrEqual(3200);
 });
 

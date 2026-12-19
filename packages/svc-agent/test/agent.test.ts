@@ -376,18 +376,9 @@ test("only the owner's personal chat carries draft selection across messages", a
       const { job: other } = h.store.createJob({ ...stored, ...source });
       expect(await read(other.id)).toEqual([false]);
     }
-    const { job: outgoing } = h.store.createJob(stored);
-    h.store.appendEvent(outgoing.id, "handoff", { phase: "sent", toJob: "another" }, 10_000);
-    expect(await read(outgoing.id)).toEqual([true]);
-    const { job: incoming } = h.store.createJob(stored);
-    h.store.appendEvent(incoming.id, "checkpoint", { label: "Initial workspace" }, 10_000);
-    h.store.appendEvent(incoming.id, "handoff", { fromBot: "another", toBot: "pol" }, 10_000);
-    expect(await read(incoming.id)).not.toContain(true);
-    for (const kind of ["routine", "handoff"] as const) {
-      const background = h.runner.start(ALICE, request, { kind, eventPayload: {} });
-      await h.runner.drain();
-      expect(await read(background.job)).not.toContain(true);
-    }
+    const background = h.runner.start(ALICE, request, { kind: "routine", eventPayload: {} });
+    await h.runner.drain();
+    expect(await read(background.job)).not.toContain(true);
   } finally {
     h.cleanup();
   }

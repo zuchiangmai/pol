@@ -11,7 +11,6 @@ function skillCatalog(includeGarden: boolean): string {
     "On-Demand Skill Library (matching tasks only, bash `cat` for /opt, read for workspace):",
     "- /opt/pol-agent/skills/recording-materials/SKILL.md: recordings, audio, subtitles and transcripts.",
     "- /opt/pol-agent/skills/careful-translation/SKILL.md: translate preserving terms, tone and citations.",
-    "- /opt/pol-agent/skills/archive-manuscript/SKILL.md: redirect to Replay pairing and illustrated-article.",
     ...(includeGarden ? [GARDEN_SKILL_LINE] : []),
     "- /opt/pol-agent/skills/post-and-zupost/SKILL.md: package reviewed drafts for Post and ZuPost without unauthorized publishing.",
     "- /opt/pol-agent/skills/archive-curator/SKILL.md: collect transcripts, decks, photos and links in Archive.",
@@ -28,19 +27,12 @@ export function parseAgentRole(raw: string | undefined): AgentRoleId {
   throw new SvcFailure("bad", `role must be one of ${AGENT_ROLE_IDS.join(", ")}`);
 }
 
-export interface BotPromptMemoryItem {
-  readonly id: string;
-  readonly topic: string;
-  readonly text: string;
-}
-
 export function buildSystemPrompt(
   opts: {
     readonly city?: string;
     readonly owner?: string;
     readonly bot?: string;
     readonly soul?: string;
-    readonly memories?: readonly BotPromptMemoryItem[];
     readonly computerAvailable?: boolean;
     readonly publicReads?: boolean;
     readonly skills?: readonly string[];

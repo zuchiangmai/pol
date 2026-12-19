@@ -1553,10 +1553,6 @@ export class AgentStore {
     return rows.map(rowToJob);
   }
 
-  listOwnedJobs(city: string, ownerDid: string, limit: number, bot?: string): AgentJobRow[] {
-    return this.listJobsForOwner(city, ownerDid, limit, bot);
-  }
-
   saveCheckpointState(jobId: string, seq: number, snapshot: CheckpointStateSnapshot): void {
     if (!this.workspaceReferences && snapshot.workspaceSeq !== undefined)
       throw new Error("Upgrade the checkpoint store before saving a workspace reference.");
@@ -1696,12 +1692,11 @@ export class AgentStore {
   hasBackgroundOrigin(jobId: string): boolean {
     const first = this.db
       .prepare(
-        `select kind, json_extract(payload_json, '$.phase') as phase, json_extract(payload_json, '$.toJob') as target
-         from agent_events where job_id = ? and kind not in ('user', 'steer', 'checkpoint')
+        `select kind from agent_events where job_id = ? and kind not in ('user', 'steer', 'checkpoint')
          order by seq limit 1`,
       )
       .get(jobId);
-    return first?.kind === "routine" || (first?.kind === "handoff" && first.phase === null && first.target === null);
+    return first?.kind === "routine";
   }
 
   eventsAfter(jobId: string, after: number): AgentEventRow[] {
@@ -1862,7 +1857,6 @@ export class AgentStore {
   resetAgentHistory(city: string, removeFiles: (job: string, owner: string) => void): void {
     this.transaction(() => {
       if (this.db.prepare("select 1 from agent_history_reset where city=?").get(city)) return;
-      const exclude = this.listRoutines(city, city).some((r) => r.enabled && recapDelay(r.schedule) !== undefined);
       this.db.prepare("delete from agent_routines where city=?").run(city);
       for (const table of [
         "agent_bot_heads",
@@ -1880,12 +1874,8 @@ export class AgentStore {
         latest_ckpt_seq=null,latest_ckpt_bytes=null,last_summary=null,unread_count=0 where city=?`)
         .run(city);
       removeAgentJobs(this.db, this.root, city, removeFiles);
-      this.db.prepare("insert into agent_history_reset(city,exclude_event_decks) values (?,?)").run(city, Number(exclude));
+      this.db.prepare("insert into agent_history_reset(city,exclude_event_decks) values (?,0)").run(city);
     });
-  }
-
-  excludesEventDecks(city: string): boolean {
-    return Boolean(this.db.prepare("select 1 from agent_history_reset where city=? and exclude_event_decks=1").get(city));
   }
 
   recoverRunning(city: string, at: number): string[] {
@@ -1951,14 +1941,6 @@ export class AgentStore {
       .get(city, ownerDid, cleanBot) as Record<string, unknown> | undefined;
     if (!row) return undefined;
     return rowToBotHead(row);
-  }
-
-  listBotHeads(city: string, ownerDid: string): AgentBotHeadRow[] {
-    if (!this.db.isOpen) return [];
-    const rows = this.db
-      .prepare("select * from agent_bot_heads where city = ? and owner_did = ? order by updated_at desc, bot_id asc")
-      .all(city, ownerDid) as Record<string, unknown>[];
-    return rows.map(rowToBotHead);
   }
 
   listKnownBotsForOwner(city: string, ownerDid: string): string[] {
@@ -3425,14 +3407,6 @@ export class AgentStore {
     return Number(res.changes ?? 0) > 0;
   }
 
-  listLiveComputerExecutionLeases(computerKey: string, now = Date.now()): AgentComputerExecutionLeaseRow[] {
-    if (!this.db.isOpen) return [];
-    const rows = this.db
-      .prepare("select * from agent_computer_execution_leases where computer_key = ? and expires_at > ? order by updated_at asc")
-      .all(computerKey, now) as Record<string, unknown>[];
-    return rows.map(rowToComputerExecutionLease);
-  }
-
   hasOtherLiveComputerLeases(computerKey: string, exceptBot: string, now = Date.now()): boolean {
     if (!this.db.isOpen) return false;
     const cleanBot = exceptBot.trim().toLowerCase();
@@ -3448,33 +3422,6 @@ export class AgentStore {
       .prepare("select 1 from agent_computer_execution_leases where computer_key = ? and expires_at > ? limit 1")
       .get(computerKey, now);
     return row !== undefined;
-  }
-
-  setPendingTeamCopy(jobId: string, fromBot: string, now = Date.now()): void {
-    const cleanBot = fromBot.trim().toLowerCase();
-    if (!cleanBot) return;
-    this.db
-      .prepare(
-        `insert into agent_pending_team_copies (job_id, from_bot, updated_at)
-         values (?, ?, ?)
-         on conflict(job_id) do update set
-           from_bot = excluded.from_bot,
-           updated_at = excluded.updated_at`,
-      )
-      .run(jobId, cleanBot, now);
-  }
-
-  getPendingTeamCopy(jobId: string): string | undefined {
-    if (!this.db.isOpen) return undefined;
-    const row = this.db.prepare("select from_bot from agent_pending_team_copies where job_id = ? limit 1").get(jobId) as
-      | { readonly from_bot?: unknown }
-      | undefined;
-    return typeof row?.from_bot === "string" && row.from_bot ? row.from_bot : undefined;
-  }
-
-  clearPendingTeamCopy(jobId: string): void {
-    if (!this.db.isOpen) return;
-    this.db.prepare("delete from agent_pending_team_copies where job_id = ?").run(jobId);
   }
 
   setPendingBotRestore(jobId: string, seq: number, sourceBot?: string | null, now = Date.now()): void {

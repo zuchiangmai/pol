@@ -312,7 +312,8 @@ function createPolGovernanceExtension(options: PolGovernanceExtensionOptions = {
         async beforeTool(call, api, context) {
           const meta = await api.snapshot(PolSessionMetaDoc, api.conversationId, context);
           const passRequirement = CITY_PASS_CALL_BY_TOOL[call.name];
-          if (passRequirement && meta?.city) {
+          const verifyPass = (): { readonly block: string } | undefined => {
+            if (!passRequirement || !meta?.city) return undefined;
             const checked = verifyLivePassCall(
               options.storage,
               meta.city,
@@ -322,20 +323,21 @@ function createPolGovernanceExtension(options: PolGovernanceExtensionOptions = {
               passRequirement.call,
               api.now(),
             );
-            if (!checked.active) {
-              return { block: JSON.stringify({ published: false, denied: true, error: checked.reason }) };
-            }
-          }
-
-          const check = options.requiresApproval
-            ? options.requiresApproval(call, meta)
-            : call.name === "ask_owner" || (meta?.foreground !== false && DEFAULT_FOREGROUND_APPROVAL_TOOLS.has(call.name));
-
-          if (typeof check === "object" && "block" in check) return { block: check.block };
-          if (!check) return undefined;
+            return checked.active ? undefined : { block: JSON.stringify({ published: false, denied: true, error: checked.reason }) };
+          };
 
           const signalState = await api.readSignal(PolApprovalSignal, call.id, context);
           if (!signalState) {
+            const passBlock = verifyPass();
+            if (passBlock) return passBlock;
+
+            const check = options.requiresApproval
+              ? options.requiresApproval(call, meta)
+              : call.name === "ask_owner" || (meta?.foreground !== false && DEFAULT_FOREGROUND_APPROVAL_TOOLS.has(call.name));
+
+            if (typeof check === "object" && "block" in check) return { block: check.block };
+            if (!check) return undefined;
+
             const parkOutcome = await options.onApprovalPark?.({
               conversationId: api.conversationId,
               taskId: api.taskId,
@@ -377,6 +379,14 @@ function createPolGovernanceExtension(options: PolGovernanceExtensionOptions = {
                   ? { published: false, denied: true, reason: decision.reason ?? "rejected by user" }
                   : { approved: false, denied: true, reason: decision.reason ?? "rejected by user" };
             return { block: JSON.stringify(payload) };
+          }
+
+          const passBlock = verifyPass();
+          if (passBlock) return passBlock;
+
+          const wakeCheck = options.requiresApproval?.(call, meta);
+          if (wakeCheck && typeof wakeCheck === "object" && "block" in wakeCheck) {
+            return { block: wakeCheck.block };
           }
 
           if (passRequirement && decision.stale) {
