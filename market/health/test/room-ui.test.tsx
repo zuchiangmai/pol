@@ -535,7 +535,7 @@ test("a room without mattress readings says so, and an older stay's mattress rea
     ]),
   );
   expect(page.box.querySelector(".h-matt")).toBeNull();
-  expect(page.box.textContent).toContain("No mattress data for this stay yet");
+  expect(page.box.textContent).toContain("No mattress data yet. Turn on the Eight Sleep in your room, and its data will show up here.");
 });
 
 test("the assistant offers to look at the Sleep Room only to someone who has stayed in one", async () => {

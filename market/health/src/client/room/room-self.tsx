@@ -516,8 +516,8 @@ function StayBody({ deps, room, stay, left }: { deps: Deps; room: RoomView; stay
         }
       />
       <Mattress deps={deps} stay={stay} until={stay.winTo} readings={room.readings} />
-      {room.readings.length && !room.readings.some((r) => BED_CODES.has(r.code) && r.at >= stay.from && r.value !== null) ? (
-        <p className="h-help">{t("No mattress data for this stay yet. Not every room has a connected mattress.")}</p>
+      {active && room.readings.length && !room.readings.some((r) => BED_CODES.has(r.code) && r.at >= stay.from && r.value !== null) ? (
+        <p className="h-help">{t("No mattress data yet. Turn on the Eight Sleep in your room, and its data will show up here.")}</p>
       ) : null}
       {room.readings.length ? null : <p className="h-help">{emptyText(stay, room.syncing || pulling)}</p>}
       {active ? <p className="h-note">{t("Your stay doesn’t end by itself. Tap “I’ve Left” when you leave.")}</p> : null}
@@ -775,7 +775,7 @@ export function RoomSelf({
                 <span>
                   {t("Mattress data")}
                   <small>
-                    {place.sides.length === 2 ? t("Left and right side of the bed") : t("If the room has a connected mattress")}
+                    {place.sides.length === 2 ? t("Left and right side of the bed") : t("Available once the Eight Sleep is turned on")}
                   </small>
                 </span>
               </li>
@@ -871,7 +871,7 @@ export function RoomIntro({ back, scan }: { back: () => void; scan?: (() => void
               </span>
               <span>
                 {t("Mattress data")}
-                <small>{t("If the room has a connected mattress")}</small>
+                <small>{t("Available once the Eight Sleep is turned on")}</small>
               </span>
             </li>
           </ul>

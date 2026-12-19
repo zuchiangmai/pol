@@ -7278,13 +7278,7 @@
       "s": "Mattress"
     },
     {
-      "s": "No mattress data for this stay yet. Not every room has a connected mattress."
-    },
-    {
       "s": "Mattress data"
-    },
-    {
-      "s": "If the room has a connected mattress"
     },
     {
       "s": "A Sleep Room records data such as air temperature and humidity all night. Check in and PhysiMind keeps that data, so you can see how the room shapes your sleep."
@@ -7325,6 +7319,12 @@
     },
     {
       "s": "Couldn’t load this room’s data. Connect to the internet and try again."
+    },
+    {
+      "s": "No mattress data yet. Turn on the Eight Sleep in your room, and its data will show up here."
+    },
+    {
+      "s": "Available once the Eight Sleep is turned on"
     }
   ],
   "hall": [
