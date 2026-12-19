@@ -1,18 +1,9 @@
-// Vendored from upstream elie222/rakazo@fd7a6689425773a401f03ec01935c7a895fab407 (packages/adapters/src/memory/recall-query.ts).
-
 import { unescapePromptData } from "./prompt-data.ts";
 import { INBOUND_PAYLOAD_TAG } from "./types.ts";
 
-/** Levels of a payload read for text; deeper values are left out of the query. */
 const PAYLOAD_MAX_DEPTH = 32;
-/** Identifier fields name a record, not what the event is about. */
 const ID_KEY = /^id$|_id$|[a-z]Id$/;
 
-/**
- * What a run's automatic recall searches with. A webhook or teammate wake wraps its event in a
- * routine header and delivery instructions that barely change between wakes, so recall reads the
- * event itself: the teammate's message, or the text fields of the delivered payload.
- */
 export function runRecallQuery(input: {
   trigger: string;
   taskPrompt: string;
@@ -27,10 +18,8 @@ export function runRecallQuery(input: {
   return event || input.taskPrompt;
 }
 
-/** The text fields of the payload an inbound task prompt fences, one `field: value` per line. */
 function inboundPayloadText(taskPrompt: string): string | undefined {
   const open = `<${INBOUND_PAYLOAD_TAG}>`;
-  // The payload comes last and is escaped, so its fence is the last opening tag.
   const start = taskPrompt.lastIndexOf(open);
   if (start < 0) return undefined;
   const end = taskPrompt.indexOf(`</${INBOUND_PAYLOAD_TAG}>`, start);

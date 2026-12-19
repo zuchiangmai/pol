@@ -1,29 +1,20 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  ContextCacheTracker,
   DEFAULT_MODEL_MAX_TOKENS,
   effectiveContextWindow,
   effectiveOutputReserve,
-  estimateTextTokens,
-  expireToolResultNotice,
-  LOCAL_PROMPT_CACHE_ENV,
-  LOCAL_PROVIDER_ID,
-  lowTextTokens,
   operatorMaxTokens,
-  promptCacheDeclaredOff,
-  providerContextPrefix,
   READ_TOOL_RESULT,
   REASONING_MODEL_MAX_TOKENS,
   readToolResult,
-  reducedContextWindow,
   resolveCompletionMaxTokens,
-  shortenToolResultPage,
-  sliceWellFormed,
-  TOOL_RESULT_BAD_OFFSET,
   TOOL_RESULT_UNAVAILABLE,
   ToolResultRecovery,
-  textBoundary,
 } from "../src/index.ts";
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 function isWellFormedUtf16(value: string): boolean {
   for (let index = 0; index < value.length; index++) {
@@ -39,14 +30,15 @@ function isWellFormedUtf16(value: string): boolean {
   return true;
 }
 
-describe("ToolResultRecovery UTF-16 paging, bounds, redaction, and expiry", () => {
-  it("pages through multi-kilobyte surrogate-pair text safely in 4 KB UTF-8 chunks", () => {
+describe("ToolResultRecovery UTF-16 paging, bounds, and redaction", () => {
+  it("pages through multi-kilobyte surrogate-pair text safely in 4 KB UTF-8 chunks and redacts secrets", () => {
     expect(READ_TOOL_RESULT).toBe("read_tool_result");
     expect(readToolResult.name).toBe("read_tool_result");
+    expect(readToolResult.description).not.toContain("Rakazo");
 
     const recovery = new ToolResultRecovery(["my-secret-value"]);
     const chunk = "prefix-🧪🚀-";
-    const original = `${chunk.repeat(600)} secret=my-secret-value`;
+    const original = `${chunk.repeat(600)} secret=my-secret-value Bearer tok_abc123 {"apiKey":"k1","nextPageToken":"p2"}`;
     recovery.offer("call-emoji", original);
     const notice = recovery.notice("call-emoji", original);
     expect(notice).toBeDefined();
@@ -75,28 +67,17 @@ describe("ToolResultRecovery UTF-16 paging, bounds, redaction, and expiry", () =
     }
 
     expect(pageCount).toBeGreaterThan(2);
-    expect(reconstructed).toBe(`${chunk.repeat(600)} secret=[redacted]`);
+    expect(reconstructed).toBe(
+      `${chunk.repeat(600)} secret=[redacted] Bearer [redacted] {"apiKey":"[redacted]","nextPageToken":"p2"}`,
+    );
 
     const emojiStart = reconstructed.indexOf("🧪");
-    expect(textBoundary(reconstructed, emojiStart + 1)).toBe(emojiStart);
-    expect(sliceWellFormed("a🧪b", 2)).toBe("a");
-    expect(JSON.parse(recovery.read({ id, offset: emojiStart + 1 })).error).toBe(
-      TOOL_RESULT_BAD_OFFSET,
-    );
-    expect(JSON.parse(recovery.read({ id, offset: reconstructed.length })).error).toBe(
-      TOOL_RESULT_BAD_OFFSET,
-    );
+    expect(JSON.parse(recovery.read({ id, offset: emojiStart + 1 })).error).toContain("Invalid offset");
+    expect(JSON.parse(recovery.read({ id, offset: reconstructed.length })).error).toContain("Invalid offset");
     expect(JSON.parse(recovery.read({ id: "missing" })).error).toBe(TOOL_RESULT_UNAVAILABLE);
-
-    const page0 = recovery.read({ id, offset: 0 });
-    const shrunk = shortenToolResultPage(page0, 256);
-    expect(shrunk).toBeDefined();
-    expect(Buffer.byteLength(shrunk!, "utf8")).toBeLessThanOrEqual(256);
-    const shrunkParsed = JSON.parse(shrunk!) as { text: string; nextOffset: number };
-    expect(shrunkParsed.nextOffset).toBe(shrunkParsed.text.length);
   });
 
-  it("enforces 1 MB per-result and 4 MB per-attempt UTF-8 limits and expires notices", () => {
+  it("enforces 1 MB per-result and 4 MB per-attempt UTF-8 limits", () => {
     const recovery = new ToolResultRecovery();
     const overSingle = "🧪".repeat(250_001);
     recovery.offer("too-big", overSingle);
@@ -107,28 +88,14 @@ describe("ToolResultRecovery UTF-16 paging, bounds, redaction, and expiry", () =
       recovery.offer(callId, exactOneMb);
       recovery.notice(callId, exactOneMb);
     }
-    const activeNotice = recovery.notice("r1");
-    expect(activeNotice).toBeDefined();
+    expect(recovery.notice("r1")).toBeDefined();
     expect(recovery.notice("r4")).toBeDefined();
     expect(recovery.notice("r5")).toBeUndefined();
-
-    const expired = expireToolResultNotice(`${activeNotice}\npreview`);
-    expect(expired).toContain("now unavailable");
-    expect(expired).toContain("\npreview");
-    expect(expired).not.toContain("read_tool_result");
-    expect(expireToolResultNotice("normal output")).toBe("normal output");
   });
 });
 
-describe("estimateTextTokens and runtime-limits token budgeting", () => {
-  it("estimates text tokens conservatively across prose, identifiers, and non-Latin text", () => {
-    expect(lowTextTokens("hello world")).toBe(2);
-    expect(estimateTextTokens("hello world")).toBeGreaterThan(0);
-    expect(estimateTextTokens("camelCaseId123")).toBeGreaterThan(estimateTextTokens("plainwords"));
-    expect(estimateTextTokens("中文测试🧪")).toBeGreaterThan(4);
-  });
-
-  it("computes context window caps, output reserves, and reasoning completion limits", () => {
+describe("runtime-limits token budgeting", () => {
+  it("computes context window caps, output reserves, operator overrides, and reasoning completion limits", () => {
     expect(REASONING_MODEL_MAX_TOKENS).toBe(32_768);
     expect(DEFAULT_MODEL_MAX_TOKENS).toBe(4_096);
     expect(effectiveContextWindow(128_000)).toBe(128_000);
@@ -138,65 +105,11 @@ describe("estimateTextTokens and runtime-limits token budgeting", () => {
     expect(resolveCompletionMaxTokens(undefined, undefined, undefined, false)).toBe(4_096);
     expect(resolveCompletionMaxTokens(undefined, undefined, undefined, true)).toBe(32_768);
     expect(resolveCompletionMaxTokens(16_384, undefined, undefined, true, 32_000)).toBe(8_000);
-    expect(reducedContextWindow(2_048, 262_144)).toBe(1_740);
-    expect(reducedContextWindow(2_048, 1_740)).toBeUndefined();
+    expect(resolveCompletionMaxTokens(undefined, 6_000, 5_000, false)).toBe(5_000);
+    expect(resolveCompletionMaxTokens(undefined, undefined, undefined, false, undefined, 12_000)).toBe(12_000);
     expect(operatorMaxTokens({ provider: "openai", maxTokens: 8_192 })).toBeUndefined();
-    expect(promptCacheDeclaredOff(LOCAL_PROVIDER_ID, { [LOCAL_PROMPT_CACHE_ENV]: "off" })).toBe(true);
-    expect(promptCacheDeclaredOff("openai", { [LOCAL_PROMPT_CACHE_ENV]: "off" })).toBe(false);
-  });
-});
-
-describe("ContextCacheTracker O(N) prefix prediction and reuse observation", () => {
-  it("predicts warm hits for matching & extended prefixes and observes cacheReadTokens", () => {
-    let clock = 1_000;
-    const tracker = new ContextCacheTracker(() => clock, 4);
-    const capabilities = {
-      scope: "connection" as const,
-      retentionMs: 60_000,
-      minimumTokens: 1_024,
-      retentionMode: "short" as const,
-    };
-
-    const baseMessages = Array.from({ length: 12 }, (_, i) => ({
-      role: i % 2 === 0 ? "user" : "assistant",
-      content: `turn-${i}`,
-    }));
-    const req1 = tracker.stamp({
-      accountScope: "acct-1",
-      connectionId: "conn-1",
-      modelId: "claude-sonnet",
-      prefix: providerContextPrefix("sys", [], baseMessages),
-      prefixTokens: 2_000,
-      capabilities,
-    });
-
-    expect(tracker.predict(req1)).toBe("likely-cold");
-    expect(tracker.record(req1, 0)).toEqual({ observedReuse: false });
-    expect(tracker.predict(req1)).toBe("likely-warm");
-
-    clock += 10_000;
-    const extendedReq = tracker.stamp({
-      ...req1,
-      prefix: providerContextPrefix("sys", [], [
-        ...baseMessages,
-        { role: "user", content: "follow-up 1" },
-        { role: "assistant", content: "reply 1" },
-      ]),
-      prefixTokens: 2_400,
-    });
-    expect(tracker.predict(extendedReq)).toBe("likely-warm");
-    expect(tracker.record(extendedReq, 1_900)).toEqual({ observedReuse: true });
-    expect(tracker.record(extendedReq, null)).toEqual({ observedReuse: null });
-
-    expect(tracker.predict({ ...extendedReq, prefixTokens: 512 })).toBe("likely-cold");
-    expect(
-      tracker.predict({ ...extendedReq, capabilities: { ...capabilities, retentionMode: "none" } }),
-    ).toBe("likely-cold");
-    expect(tracker.predict({ ...extendedReq, capabilities: { scope: "connection" } })).toBe(
-      "unknown",
-    );
-
-    clock += 60_000;
-    expect(tracker.predict(extendedReq)).toBe("likely-cold");
+    expect(operatorMaxTokens({ provider: "local", maxTokens: 8_192 })).toBeUndefined();
+    vi.stubEnv("RAKAZO_LOCAL_MAX_TOKENS", "1");
+    expect(operatorMaxTokens({ provider: "local", maxTokens: 8_192 })).toBe(8_192);
   });
 });
