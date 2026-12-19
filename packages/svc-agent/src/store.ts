@@ -121,7 +121,6 @@ export interface AgentJobRow {
   readonly tokensUsed: number;
   readonly turnStartSteps: number;
   readonly turnStartTokens: number;
-  readonly turnElapsedMs: number;
   readonly capacityAttempts: number;
   readonly retryAt: number;
   readonly queuedRoutine: boolean;
@@ -193,7 +192,6 @@ export interface UpdateJobPatch {
   readonly stepsUsed?: number;
   readonly tokensUsed?: number;
   readonly beginTurn?: boolean;
-  readonly turnElapsedMs?: number;
   readonly capacityAttempts?: number;
   readonly retryAt?: number;
   readonly queuedRoutine?: boolean;
@@ -487,7 +485,6 @@ const SCHEMA = `
     tokens_used       integer not null default 0,
     turn_start_steps  integer not null default 0,
     turn_start_tokens integer not null default 0,
-    turn_elapsed_ms   integer not null default 0,
     capacity_attempts integer not null default 0,
     retry_at          integer not null default 0,
     queued_routine    integer not null default 0,
@@ -501,7 +498,6 @@ const SCHEMA = `
     plan_json         text,
     deliverables_json text,
     checkpoints_json  text,
-    messages_json     text not null default '[]',
     created_at        integer not null,
     updated_at        integer not null
   ) strict;
@@ -973,7 +969,6 @@ function rowToJob(row: Record<string, unknown>): AgentJobRow {
     tokensUsed: Number(row.tokens_used),
     turnStartSteps: Number(row.turn_start_steps),
     turnStartTokens: Number(row.turn_start_tokens),
-    turnElapsedMs: Number(row.turn_elapsed_ms),
     capacityAttempts: Number(row.capacity_attempts ?? 0),
     retryAt: Number(row.retry_at ?? 0),
     queuedRoutine: Number(row.queued_routine ?? 0) !== 0,
@@ -1321,6 +1316,12 @@ export class AgentStore {
     }
     const cols = this.db.prepare("pragma table_info(agent_jobs)").all() as Array<{ name?: unknown }>;
     const existingCols = new Set(cols.map((c) => (typeof c.name === "string" ? c.name : "")));
+    for (const deadCol of ["messages_json", "turn_elapsed_ms"]) {
+      if (existingCols.has(deadCol)) {
+        this.db.exec(`alter table agent_jobs drop column ${deadCol}`);
+        existingCols.delete(deadCol);
+      }
+    }
     for (const col of MIGRATION_COLUMNS) {
       if (!existingCols.has(col)) {
         this.db.exec(`alter table agent_jobs add column ${col} text`);
@@ -1329,7 +1330,6 @@ export class AgentStore {
     for (const col of [
       "turn_start_steps",
       "turn_start_tokens",
-      "turn_elapsed_ms",
       "capacity_attempts",
       "retry_at",
       "queued_routine",
@@ -1363,8 +1363,8 @@ export class AgentStore {
         id, city, asker, owner_did, payer_did, task_id, conversation_id, ui_lang, holder_did, cap_cid, role_id, profile_id, uses_json,
         bot_id, soul_text, plugins_json, plugin_schemas_json, client_id, client_digest, ask, state, slot,
         think, max_steps, model, steps_used, tokens_used, text, stop_reason, error, pending_json, question_json,
-        plan_json, deliverables_json, checkpoints_json, messages_json, created_at, updated_at
-      ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, 0, 0, null, null, null, null, null, ?, ?, null, '[]', ?, ?)
+        plan_json, deliverables_json, checkpoints_json, created_at, updated_at
+      ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, 0, 0, null, null, null, null, null, ?, ?, null, ?, ?)
     `);
     this.listOwnerStmt = this.db.prepare(
       "select * from agent_jobs where city = ? and coalesce(owner_did, asker) = ? and (? or bot_id is null) and coalesce(client_id,'') not glob 'dmr_*' order by updated_at desc, id desc limit ?",
@@ -1758,10 +1758,7 @@ export class AgentStore {
       args.push(patch.model);
     }
     if (patch.beginTurn) {
-      sets.push("turn_start_steps = steps_used", "turn_start_tokens = tokens_used", "turn_elapsed_ms = 0");
-    } else if (patch.turnElapsedMs !== undefined) {
-      sets.push("turn_elapsed_ms = ?");
-      args.push(patch.turnElapsedMs);
+      sets.push("turn_start_steps = steps_used", "turn_start_tokens = tokens_used");
     }
     if (patch.capacityAttempts !== undefined) {
       sets.push("capacity_attempts = ?");

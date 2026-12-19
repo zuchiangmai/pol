@@ -37,12 +37,34 @@ import type { AgentTool, ToolRunContext } from "./tools.ts";
 
 export type PolWorkspaceDocState = {
   checkpointSeq?: number;
+  workspaceSeq?: number | null;
   archiveHash?: string;
   updatedAt?: number;
 };
 
 export const PolWorkspaceDoc = defineDoc<PolWorkspaceDocState>({
   kind: "pol.workspace",
+  version: 1,
+  scope: "conversation",
+  history: "rewindable",
+  fork: "asOf",
+  initial: () => ({}),
+  checkpointWhen: (_v, _ops, info) => info.deltasSinceBase >= 16,
+});
+
+export type PolGardenDocState = {
+  revision?: boolean;
+  commission?: { brief: string; materials: string };
+  pending?: string;
+  rejected?: string;
+  inspected?: {
+    fingerprint: string;
+    views: Array<{ focus: string; desktop: string; mobile: string }>;
+  };
+};
+
+export const PolGardenDoc = defineDoc<PolGardenDocState>({
+  kind: "pol.garden",
   version: 1,
   scope: "conversation",
   history: "rewindable",
@@ -63,6 +85,7 @@ export type PolSessionMetaState = {
   foreground?: boolean;
   maxTokensPerJob?: number;
   subagentIds?: number[];
+  styledArticle?: string;
 };
 
 export const PolSessionMetaDoc = defineDoc<PolSessionMetaState>({
@@ -109,6 +132,12 @@ export interface PolQuotaExtensionOptions {
   readonly payerOf?: (conversationId: ConversationId, meta: Readonly<PolSessionMetaState> | undefined) => string;
   readonly maxTokensPerJob?: number | (() => number);
   readonly maxCodemodeNestedCalls?: number;
+  readonly onToolStart?: (
+    call: ToolHookCall,
+    api: HookApi,
+    meta: Readonly<PolSessionMetaState> | undefined,
+    context: Context,
+  ) => void | Promise<void>;
   readonly onAssistantResponse?: (
     message: AssistantMessage,
     api: HookApi,
@@ -200,7 +229,12 @@ export function createPolQuotaExtension(options: PolQuotaExtensionOptions = {}):
             }
           }
           const denied = await checkLimits(api, context);
-          return denied ? { block: denied } : undefined;
+          if (denied) return { block: denied };
+          if (options.onToolStart) {
+            const meta = await api.snapshot(PolSessionMetaDoc, api.conversationId, context);
+            await options.onToolStart(call, api, meta, context);
+          }
+          return undefined;
         },
         async afterTool(call, result, api, context) {
           if (call.name === "codemode") {
@@ -415,6 +449,13 @@ export function createPolDeliveryExtension(options: PolDeliveryExtensionOptions)
   });
 }
 
+export interface DurableToolStateAccess {
+  readonly readGarden: () => Promise<Readonly<PolGardenDocState>>;
+  readonly writeGarden: (mutate: (draft: PolGardenDocState) => void) => Promise<void>;
+  readonly readStyledArticle: () => Promise<string | undefined>;
+  readonly writeStyledArticle: (jobId: string | undefined) => Promise<void>;
+}
+
 export interface BridgePolToolsOptions {
   readonly tools: readonly AgentTool[];
   readonly resolveTool?: (toolName: string) => AgentTool | undefined;
@@ -426,6 +467,7 @@ export interface BridgePolToolsOptions {
     meta: Readonly<PolSessionMetaState> | undefined,
     nowMs: number,
     signal?: AbortSignal,
+    durableState?: DurableToolStateAccess,
   ) => ToolRunContext;
   readonly deferPredicate?: (tool: AgentTool) => boolean;
   readonly maxToolOutputBytes?: number;
@@ -534,6 +576,23 @@ export function bridgePolToolsToDurable(options: BridgePolToolsOptions): ToolReg
           meta,
           api.now(),
           context.abortSignal,
+          {
+            readGarden: async () => (await api.snapshot(PolGardenDoc, api.conversationId, context)) ?? {},
+            writeGarden: async (mutate) => {
+              await api.commit(async (tx) => {
+                const doc = await tx.doc(PolGardenDoc, api.conversationId);
+                mutate(doc);
+              }, context);
+            },
+            readStyledArticle: async () => (await api.snapshot(PolSessionMetaDoc, api.conversationId, context))?.styledArticle,
+            writeStyledArticle: async (articleJobId) => {
+              await api.commit(async (tx) => {
+                const doc = await tx.doc(PolSessionMetaDoc, api.conversationId);
+                if (articleJobId) doc.styledArticle = articleJobId;
+                else delete doc.styledArticle;
+              }, context);
+            },
+          },
         );
         const rawArgs = (asObject(args) ?? {}) as Record<string, unknown>;
         let rawOut: unknown;

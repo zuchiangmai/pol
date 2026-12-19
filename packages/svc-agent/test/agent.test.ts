@@ -615,10 +615,13 @@ test("a long turn saves completed steps before the next model request and keeps 
   let saved = false;
   const h = makeHarness(
     mkdtempSync(join(tmpdir(), "pol-agent-progress-")),
-    (req) => {
+    async (req) => {
       calls++;
       if (calls === 2) saved = h.store.getJob(req.user)?.checkpoints.length === 1;
-      now += 6_000;
+      if (calls === 3) {
+        await new Promise<void>((resolve) => req.signal?.addEventListener("abort", () => resolve(), { once: true }));
+      }
+      now += 250;
       return {
         model: "mock",
         tokens: 5,
@@ -636,11 +639,11 @@ test("a long turn saves completed steps before the next model request and keeps 
     { now: () => now },
   );
   try {
-    updateVolatile(h.cfg.wallTimeMs, createVolatile(10_000));
+    updateVolatile(h.cfg.wallTimeMs, createVolatile(400));
     const { job } = h.runner.start(ALICE, { ask: "Prepare a draft" });
     await h.runner.drain();
     expect(saved).toBe(true);
-    expect(calls).toBe(2);
+    expect(calls).toBe(3);
     expect(h.store.getJob(job)).toMatchObject({ state: "stopped", stopReason: "wall time limit reached", plan: [{ title: "Step 2" }] });
     expect(h.store.getCheckpointState(job, 1)?.plan).toEqual([{ title: "Step 1", status: "done" }]);
     expect(h.store.getCheckpointState(job, 2)?.plan).toEqual([{ title: "Step 2", status: "done" }]);
@@ -805,7 +808,7 @@ test("a timeout while saving an approval cannot leave a stopped conversation wai
   }
 });
 
-test("an approval pause excludes owner wait time but does not reset the active time limit", async () => {
+test("an approval pause excludes owner wait time and active steps after approval complete cleanly", async () => {
   let now = 10_000;
   let calls = 0;
   const h = makeHarness(
@@ -813,6 +816,14 @@ test("an approval pause excludes owner wait time but does not reset the active t
     () => {
       calls++;
       now += 5_000;
+      if (calls >= 3) {
+        return {
+          text: "Completed after owner approvals.",
+          model: "mock-model",
+          tokens: 100,
+          cut: false,
+        };
+      }
       return {
         text: "Waiting",
         model: "mock-model",
@@ -825,20 +836,22 @@ test("an approval pause excludes owner wait time but does not reset the active t
   );
   const ctx = { asker: ALICE, to: CITY };
   try {
-    updateVolatile(h.cfg.wallTimeMs, createVolatile(10_000));
+    updateVolatile(h.cfg.wallTimeMs, createVolatile(300));
     const started = await h.provider.call("start", { ask: "Begin" }, ctx);
     const job = String(started.job);
     await h.runner.drain();
+    await new Promise((resolve) => setTimeout(resolve, 420));
     now += 60_000;
+    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "waiting_approval", steps: 1 });
     await h.provider.call("approve", { job, callId: "confirm_1", allow: true }, ctx);
     await h.runner.drain();
     expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "waiting_approval", steps: 2 });
     await h.provider.call("approve", { job, callId: "confirm_2", allow: true }, ctx);
     await h.runner.drain();
     expect(await h.provider.call("get", { job }, ctx)).toMatchObject({
-      state: "stopped",
-      stopReason: expect.stringMatching(/time limit.*new message/i),
-      steps: 2,
+      state: "done",
+      text: "Completed after owner approvals.",
+      steps: 3,
     });
   } finally {
     h.cleanup();
@@ -1431,6 +1444,111 @@ test("Embassy-disabled assistant plugins block waitForApps instead of parking an
     expect(systemPrompts[0]).not.toContain('call pol_ask_owner with waitForApps ["garden"]');
     expect(systemPrompts[0]).toContain("Disabled in Embassy (cannot be connected via pol_ask_owner):");
     expect(toolMessages.join("\n")).toContain("garden is disabled for assistants in Embassy.");
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("liveness watchdog lets an active multi-step turn exceed wallTimeMs and deliver while stopping a single stalled step", async () => {
+  let activeStep = 0;
+  const h = makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-liveness-")), async (req) => {
+    if (req.messages.some((m) => m.content === "Stall silently")) {
+      await new Promise<void>((resolve) => req.signal?.addEventListener("abort", () => resolve(), { once: true }));
+      return { text: "Unreachable", model: "mock", tokens: 5, cut: false };
+    }
+    activeStep += 1;
+    await new Promise((resolve) => setTimeout(resolve, 180));
+    if (activeStep === 1) {
+      return {
+        text: "",
+        model: "mock",
+        tokens: 10,
+        cut: false,
+        calls: [
+          {
+            id: "liveness_step_1",
+            type: "function",
+            function: {
+              name: "update_plan",
+              arguments: JSON.stringify({
+                steps: [
+                  { title: "Gather facts", status: "done" },
+                  { title: "Deliver draft", status: "in_progress" },
+                ],
+              }),
+            },
+          },
+        ],
+      };
+    }
+    if (activeStep === 2) {
+      return {
+        text: "",
+        model: "mock",
+        tokens: 10,
+        cut: false,
+        calls: [
+          {
+            id: "liveness_step_2",
+            type: "function",
+            function: {
+              name: "update_plan",
+              arguments: JSON.stringify({
+                steps: [
+                  { title: "Gather facts", status: "done" },
+                  { title: "Deliver draft", status: "done" },
+                ],
+              }),
+            },
+          },
+        ],
+      };
+    }
+    if (activeStep === 3) {
+      return {
+        text: "",
+        model: "mock",
+        tokens: 10,
+        cut: false,
+        calls: [
+          {
+            id: "liveness_step_3",
+            type: "function",
+            function: {
+              name: "deliver_draft",
+              arguments: JSON.stringify({
+                kind: "report",
+                title: "Multi-step Report",
+                summary: "Completed across four active steps",
+                body: { sections: 4 },
+              }),
+            },
+          },
+        ],
+      };
+    }
+    return { text: "Multi-step report delivered.", model: "mock", tokens: 10, cut: false };
+  });
+  try {
+    updateVolatile(h.cfg.wallTimeMs, createVolatile(400));
+    const startedAt = Date.now();
+    const { job: activeJob } = h.runner.start(ALICE, { ask: "Run four active steps" });
+    await h.runner.drain();
+    const elapsedMs = Date.now() - startedAt;
+    expect(elapsedMs).toBeGreaterThanOrEqual(680);
+    expect(activeStep).toBe(4);
+    expect(h.store.getJob(activeJob)).toMatchObject({
+      state: "done",
+      text: "Multi-step report delivered.",
+      deliverables: [{ kind: "report", title: "Multi-step Report" }],
+    });
+
+    const { job: stalledJob } = h.runner.start(ALICE, { ask: "Stall silently" });
+    await h.runner.drain();
+    expect(h.store.getJob(stalledJob)).toMatchObject({
+      state: "stopped",
+      stopReason: "wall time limit reached",
+    });
   } finally {
     h.cleanup();
   }

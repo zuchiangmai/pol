@@ -43,7 +43,7 @@ import {
   type TranscribeAudioFn,
   transcribeHostAudio,
 } from "./deck-audio.ts";
-import { type GardenTurn, gardenDesign, reviewGarden } from "./garden-direction.ts";
+import { completeGardenDelivery, type GardenTurn, gardenDesign, reviewGarden } from "./garden-direction.ts";
 import { requiresPublicProjection } from "./host-reads.ts";
 import { AgentInterruption } from "./interruption.ts";
 import type { TeamWorkspaceScope } from "./pi-env.ts";
@@ -180,6 +180,8 @@ export interface ToolRunContext {
   readonly attachments?: HostAttachmentStore;
   readonly transcribeAudio?: TranscribeAudioFn;
   readonly callModel?: (req: HostModelCallInput, purpose?: "garden" | "recap-review") => Promise<HostModelCallOutput>;
+  readonly onActivity?: () => void;
+  readonly withDeliveryCommit?: <T>(work: () => Promise<T>) => Promise<T>;
   readonly now?: () => number;
 }
 
@@ -1299,6 +1301,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
               input.gardenFocus,
             )
           : undefined;
+      if (reviewed) ctx.onActivity?.();
       if (rawFiles.length > 0) {
         const activeAttachments = ctx.attachments ?? attachments;
         const hasLiveSandbox = opts.getSandbox() !== undefined;
@@ -1359,6 +1362,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           const explicitMime = typeof fileObj.mime === "string" ? fileObj.mime : undefined;
           const mime = detectMediaMime(bytes, displayPath, explicitMime);
           const kept = await storeBlob(ctx, bytes, mime);
+          ctx.onActivity?.();
           const alt = typeof fileObj.alt === "string" && fileObj.alt.trim() !== "" ? fileObj.alt.trim() : undefined;
           blobs.push({
             path: displayPath,
@@ -1430,6 +1434,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           signal: ctx.signal,
           callModel: call ? (req) => call(req, "recap-review") : undefined,
         });
+        ctx.onActivity?.();
         parsedBody = request?.subtitleLanguages.length
           ? {
               ...bound,
@@ -1450,6 +1455,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
               ),
             }
           : bound;
+        ctx.onActivity?.();
       }
 
       const bodyRecord = asObject(parsedBody);
@@ -1546,16 +1552,20 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         ...(blobs.length > 0 ? { blobs } : {}),
       };
 
-      if (ctx.onDeliverableAdded) {
-        await ctx.onDeliverableAdded(deliverable);
-      } else if (opts.onDeliverableAdded) {
-        await opts.onDeliverableAdded(ctx.jobId, deliverable);
-      }
-
-      if (reviewed && ctx.garden) {
-        delete ctx.garden.pending;
-        delete ctx.garden.commission;
-        delete ctx.garden.rejected;
+      const commitDeliverable = async () => {
+        if (ctx.onDeliverableAdded) {
+          await ctx.onDeliverableAdded(deliverable);
+        } else if (opts.onDeliverableAdded) {
+          await opts.onDeliverableAdded(ctx.jobId, deliverable);
+        }
+        if (reviewed && ctx.garden) {
+          await completeGardenDelivery(ctx.garden);
+        }
+      };
+      if (ctx.withDeliveryCommit) {
+        await ctx.withDeliveryCommit(commitDeliverable);
+      } else {
+        await commitDeliverable();
       }
       return { ok: true, deliverable };
     },
@@ -1659,10 +1669,17 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         createdAt: readNow(ctx),
       };
 
-      if (ctx.onDeliverableAdded) {
-        await ctx.onDeliverableAdded(deliverable);
-      } else if (opts.onDeliverableAdded) {
-        await opts.onDeliverableAdded(ctx.jobId, deliverable);
+      const commitActions = async () => {
+        if (ctx.onDeliverableAdded) {
+          await ctx.onDeliverableAdded(deliverable);
+        } else if (opts.onDeliverableAdded) {
+          await opts.onDeliverableAdded(ctx.jobId, deliverable);
+        }
+      };
+      if (ctx.withDeliveryCommit) {
+        await ctx.withDeliveryCommit(commitActions);
+      } else {
+        await commitActions();
       }
 
       return { ok: true, deliverable };
@@ -2106,7 +2123,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       }
       let cid: string | undefined;
       try {
-        const written = await opts.citySigner!.putRecord(type, targetKey, built.body);
+        const writeRecord = () => opts.citySigner!.putRecord(type, targetKey, built.body);
+        const written = ctx.withDeliveryCommit ? await ctx.withDeliveryCommit(writeRecord) : await writeRecord();
         if (written.stat !== "ok" && written.stat !== "have") {
           return { published: false, denied: true, error: "The destination rejected the publication." };
         }

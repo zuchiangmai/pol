@@ -1,17 +1,13 @@
 import { createHash } from "node:crypto";
 import { asArray, asObject, resolveCompletionMaxTokens } from "@pol/svc-kit";
+import type { PolGardenDocState } from "./pi-extensions.ts";
 import type { AgentTool, ResolvedWorkspacePath, ToolRunContext } from "./tools.ts";
 
-export interface GardenTurn {
+export interface GardenTurn extends Omit<PolGardenDocState, "revision"> {
   readonly request: string;
   readonly revision: boolean;
-  commission?: { brief: string; materials: string };
-  pending?: string;
-  rejected?: string;
-  inspected?: {
-    fingerprint: string;
-    views: Array<{ focus: string; desktop: string; mobile: string }>;
-  };
+  readonly read?: () => Promise<Readonly<PolGardenDocState>>;
+  readonly write?: (mutate: (draft: PolGardenDocState) => void) => Promise<void>;
 }
 
 function hasGardenInput(files: readonly string[], name: string): boolean {
@@ -20,11 +16,40 @@ function hasGardenInput(files: readonly string[], name: string): boolean {
   return files.some((file) => file === legacy || (file.startsWith("/workspace/bots/") && file.endsWith(suffix)));
 }
 
+export function hasSelectedGardenInputs(files: readonly string[] = []): boolean {
+  return hasGardenInput(files, "Selected-Garden.html") && hasGardenInput(files, "Selected-Garden.json");
+}
+
 export function beginGardenTurn(request: string, files: readonly string[] = []): GardenTurn {
   return {
     request,
-    revision: hasGardenInput(files, "Selected-Garden.html") && hasGardenInput(files, "Selected-Garden.json"),
+    revision: hasSelectedGardenInputs(files),
   };
+}
+
+async function readGardenState(turn: GardenTurn): Promise<Readonly<PolGardenDocState>> {
+  if (turn.read) {
+    const doc = await turn.read();
+    return turn.revision && !doc.revision ? { ...doc, revision: true } : doc;
+  }
+  return turn;
+}
+
+async function writeGardenState(turn: GardenTurn, mutate: (draft: PolGardenDocState) => void): Promise<void> {
+  if (turn.write) {
+    await turn.write(mutate);
+    return;
+  }
+  mutate(turn);
+}
+
+export async function completeGardenDelivery(turn: GardenTurn): Promise<void> {
+  await writeGardenState(turn, (draft) => {
+    delete draft.pending;
+    delete draft.commission;
+    delete draft.rejected;
+    delete draft.inspected;
+  });
 }
 
 type Workspace = (ctx: ToolRunContext, args: Record<string, unknown>, script: string, limit?: number) => Promise<unknown>;
@@ -114,6 +139,7 @@ export function gardenDesign(run: Workspace, resolve: Resolve): AgentTool {
           13 * 1024 * 1024,
         ),
       );
+      ctx.onActivity?.();
       const photos = asArray(inputs?.images)?.filter(
         (x): x is string => typeof x === "string" && /^data:image\/(jpeg|png|webp);base64,/.test(x),
       );
@@ -128,9 +154,14 @@ export function gardenDesign(run: Workspace, resolve: Resolve): AgentTool {
         ],
       });
       ctx.signal.throwIfAborted();
+      ctx.onActivity?.();
       if (!result.text.trim()) throw Error("The designer did not return a composition. Retry the commission.");
-      turn.commission = { brief, materials };
-      turn.pending = "The Garden design still needs an independently reviewed delivery.";
+      await writeGardenState(turn, (draft) => {
+        draft.commission = { brief, materials };
+        draft.pending = "The Garden design still needs an independently reviewed delivery.";
+        delete draft.rejected;
+        delete draft.inspected;
+      });
       return { design: result.text };
     },
   };
@@ -185,8 +216,11 @@ function readReview(text: string, edit: boolean) {
 
 export async function reviewGarden(ctx: ToolRunContext, rawFiles: unknown[], run: Workspace, resolve: Resolve, focus?: unknown) {
   const { turn, call } = requireGarden(ctx);
-  turn.pending = "The Garden site has not passed visual review.";
-  if (!turn.revision && !turn.commission)
+  await writeGardenState(turn, (draft) => {
+    draft.pending = "The Garden site has not passed visual review.";
+  });
+  let state = await readGardenState(turn);
+  if (!state.revision && !state.commission)
     throw Error("Call pol_garden_design with the brief and verified materials before creating this Garden site.");
   if (rawFiles.length < 1 || rawFiles.length > 19) throw Error("Provide the complete site with at most 19 files.");
   if (focus !== undefined && (typeof focus !== "string" || !/^[.#][A-Za-z_][A-Za-z0-9_-]{0,79}$/.test(focus)))
@@ -231,6 +265,7 @@ export async function reviewGarden(ctx: ToolRunContext, rawFiles: unknown[], run
       4 * 1024 * 1024,
     ),
   );
+  ctx.onActivity?.();
   const hashes = asArray(rendered?.hashes);
   const jpeg = (x: unknown): x is string => typeof x === "string" && /^data:image\/jpeg;base64,\/9j\//.test(x);
   const views = [rendered?.desktop, rendered?.mobile].filter(jpeg);
@@ -251,9 +286,15 @@ export async function reviewGarden(ctx: ToolRunContext, rawFiles: unknown[], run
   const fingerprint = JSON.stringify(paths.map((p, i) => [p.slice(prefix.length), hashes[i]]).sort());
   const focusKey = typeof focus === "string" ? focus : "";
   const attempt = JSON.stringify([fingerprint, focusKey]);
-  if (turn.rejected === attempt) throw Error("Revise the rejected website before requesting another review.");
-  if (turn.inspected && turn.inspected.fingerprint !== fingerprint) delete turn.inspected;
-  const prior = turn.inspected ? turn.inspected.views.filter((v) => v.focus !== focusKey) : [];
+  state = await readGardenState(turn);
+  if (state.rejected === attempt) throw Error("Revise the rejected website before requesting another review.");
+  if (state.inspected && state.inspected.fingerprint !== fingerprint) {
+    await writeGardenState(turn, (draft) => {
+      delete draft.inspected;
+    });
+    state = await readGardenState(turn);
+  }
+  const prior = state.inspected ? state.inspected.views.filter((v) => v.focus !== focusKey) : [];
   const priorContext = prior.length
     ? "\nEarlier independent visual checks of these exact unchanged file hashes already verified other views of this build:\n" +
       prior.map((v, i) => `Verified view ${i + 1} — Desktop: ${v.desktop} Mobile: ${v.mobile}`).join("\n") +
@@ -271,34 +312,43 @@ export async function reviewGarden(ctx: ToolRunContext, rawFiles: unknown[], run
               "\nAfter the two opening views, inspect six screenshots of the requested section. Desktop first (English, Chinese, Thai), then mobile in the same order. Assess the requested work or changes in these views."
             : director) + priorContext,
       },
-      { role: "user", content: JSON.stringify(turn.commission ?? { edit: turn.request.slice(0, 4000) }), images: views },
+      { role: "user", content: JSON.stringify(state.commission ?? { edit: turn.request.slice(0, 4000) }), images: views },
     ],
   });
   ctx.signal.throwIfAborted();
-  const review = readReview(result.text, !turn.commission);
+  ctx.onActivity?.();
+  const review = readReview(result.text, !state.commission);
   if (review.missing !== undefined) {
-    turn.pending = (
+    const pending = (
       "Visual review unavailable. Supply a unique #id or .class in gardenFocus for the requested section. " + review.missing
     ).slice(0, 1800);
-    throw Error(turn.pending);
+    await writeGardenState(turn, (draft) => {
+      draft.pending = pending;
+    });
+    throw Error(pending);
   }
   if (review.verdict !== "pass") {
-    if (review.verdict === "rebuild") {
-      delete turn.inspected;
-    } else if (focusKey) {
-      turn.inspected ??= { fingerprint, views: [] };
-      const next = turn.inspected.views.filter((v) => v.focus !== focusKey);
-      next.push({ focus: focusKey, desktop: review.desktop, mobile: review.mobile });
-      turn.inspected = { fingerprint, views: next };
-    }
-    turn.rejected = attempt;
-    turn.pending = `Garden ${review.verdict}. ${review.feedback}`.slice(0, 1800);
+    const pending = `Garden ${review.verdict}. ${review.feedback}`.slice(0, 1800);
+    await writeGardenState(turn, (draft) => {
+      if (review.verdict === "rebuild") {
+        delete draft.inspected;
+      } else if (focusKey) {
+        const existingViews = draft.inspected?.fingerprint === fingerprint ? draft.inspected.views : [];
+        const next = existingViews.filter((v) => v.focus !== focusKey);
+        next.push({ focus: focusKey, desktop: review.desktop, mobile: review.mobile });
+        draft.inspected = { fingerprint, views: next };
+      }
+      draft.rejected = attempt;
+      draft.pending = pending;
+    });
     throw Error(
-      turn.pending +
+      pending +
         " Correct the site and submit the rebuilt files for another review, or if the findings only ask to see another unseen section or reader dialog of these exact files, resubmit the unchanged files with its #id or .class in gardenFocus.",
     );
   }
-  delete turn.inspected;
+  await writeGardenState(turn, (draft) => {
+    delete draft.inspected;
+  });
   return (path: string, bytes: Uint8Array) => {
     if (hashes[paths.indexOf(path)] !== createHash("sha256").update(bytes).digest("hex"))
       throw Error("Garden files changed during review. Resubmit the current version.");
