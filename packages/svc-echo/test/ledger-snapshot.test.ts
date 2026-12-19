@@ -393,3 +393,135 @@ test("importLegacyEchoRecords migrates legacy echo/mention and echo/draft record
   importLegacyEchoRecords(storage, city, stateStore);
   expect(stateStore.getMention("did:zu:coord~w-legacy", "x:77777777")).toBeUndefined();
 });
+
+test("standalone city echo/identity accounts stay visible unlinked, ignore personal actorDid records, and deduplicate across multiple entities with retroactive post attribution", async () => {
+  const cityActor = await makeActor();
+  const coord = await makeActor();
+  const resident = await makeActor();
+  const city = cityActor.did;
+  const nowMs = Date.UTC(2026, 10, 22, 10, 0, 0);
+
+  storage = new Storage(dir, { now: () => nowMs });
+  const cities = makeCityFace(city, coord.did, [coord.did, resident.did]);
+  const stateStore = fileEchoStateStore(dir, city);
+  const keyStore = cityKeys(dir, city);
+
+  await putSignedRecord(
+    storage,
+    coord,
+    city,
+    "echo/identity",
+    "acct~x~zuchiangmai",
+    {
+      pf: "x",
+      handle: "ZuChiangMai",
+      acct: "acct:zuchiangmai@x.com",
+      trust: "steward",
+    },
+    nowMs - 10_000,
+  );
+  await putSignedRecord(
+    storage,
+    resident,
+    city,
+    "echo/identity",
+    "acct~x~personal_guy",
+    {
+      pf: "x",
+      handle: "personal_guy",
+      acct: "acct:personal_guy@x.com",
+      actorDid: resident.did,
+      trust: "self",
+    },
+    nowMs - 9_000,
+  );
+
+  stateStore.upsertMention({
+    target: "__accounts__",
+    key: "x:1899111111111111111",
+    url: "https://x.com/ZuChiangMai/status/1899111111111111111",
+    pf: "x",
+    via: "search",
+    by: city,
+    updatedAt: nowMs - 5_000,
+    at: nowMs - 6_000,
+    author: "ZuChiangMai",
+    role: "own",
+    ai: "y",
+    title: "Early unlinked post",
+    snaps: [{ at: nowMs - 5_000, views: 420, n: [["like", 12]] }],
+  });
+
+  const is = (asker: string | undefined, who: Who): boolean => {
+    if (who === "anyone") return true;
+    if (!asker) return false;
+    if (who === "coordinator") return asker === coord.did;
+    return asker === coord.did || asker === resident.did;
+  };
+
+  const svc = echoProvider({
+    city,
+    config: validConfig({ autoSyncMs: 0 }),
+    keyStore,
+    stateStore,
+    is,
+    storage,
+    cities,
+    root: dir,
+    now: () => nowMs,
+    autoAccounts: () => (storage ? readOrgAutoAccounts(storage, cities, dir, city) : []),
+    canManageTarget: (asker, target) => (storage ? isTargetAuthorized(storage, cities, dir, city, asker, target, nowMs) : false),
+  });
+
+  const auto0 = readOrgAutoAccounts(storage, cities, dir, city);
+  expect(auto0.map((a) => `${a.target}:${a.pf ?? "x"}:${a.handle}`)).toEqual(["__accounts__:x:zuchiangmai"]);
+
+  const snap0 = JSON.parse(
+    ((await svc.call("snapshot", { zone: "0" }, { to: city })) as { snapshot: string }).snapshot,
+  ) as HostEchoSnapshotPayload;
+  expect(snap0.echo.accounts.map((a) => a.key)).toEqual(["x:zuchiangmai"]);
+  expect(snap0.echo.accounts[0]?.entityIds).toEqual([]);
+  expect(snap0.echo.accounts[0]?.ownerTitle).toBe("");
+  expect(snap0.echo.contents.map((c) => c.title)).toEqual(["Early unlinked post"]);
+
+  await putSignedRecord(
+    storage,
+    coord,
+    city,
+    "echo/watch",
+    "ent-a",
+    {
+      kind: "creator",
+      title: "Entity A",
+      roleLabel: "Organization",
+      terms: ["Entity A"],
+      handles: [{ pf: "x", handle: "ZuChiangMai" }],
+    },
+    nowMs - 4_000,
+  );
+  await putSignedRecord(
+    storage,
+    coord,
+    city,
+    "echo/watch",
+    "ent-b",
+    {
+      kind: "creator",
+      title: "Entity B",
+      roleLabel: "Organization",
+      terms: ["Entity B"],
+      handles: [{ pf: "x", handle: "ZuChiangMai" }],
+    },
+    nowMs - 3_000,
+  );
+
+  const snap1 = JSON.parse(
+    ((await svc.call("snapshot", { zone: "0" }, { to: city })) as { snapshot: string }).snapshot,
+  ) as HostEchoSnapshotPayload;
+  expect(snap1.echo.accounts).toHaveLength(1);
+  expect([...(snap1.echo.accounts[0]?.entityIds ?? [])].sort()).toEqual(["ent-a", "ent-b"]);
+  expect([...(snap1.echo.accounts[0]?.entityTitles ?? [])].sort()).toEqual(["Entity A", "Entity B"]);
+  expect(snap1.echo.contents).toHaveLength(1);
+  expect(snap1.echo.contents[0]?.title).toBe("Early unlinked post");
+  expect([...(snap1.echo.contents[0]?.entityIds ?? [])].sort()).toEqual(["ent-a", "ent-b"]);
+});

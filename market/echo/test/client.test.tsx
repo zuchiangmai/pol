@@ -44,6 +44,15 @@ function modelOf(state: Echo = makeEchoState()) {
       return "w-new";
     },
     deleteWatch: async (...args) => void asked.push(["deleteWatch", ...args]),
+    saveAccount: async (...args) => {
+      asked.push(["saveAccount", ...args]);
+      return { keys: ["x:test"], entityIds: [] };
+    },
+    setAccountEntities: async (...args) => {
+      asked.push(["setAccountEntities", ...args]);
+      return { key: "x:test", entityIds: [] };
+    },
+    removeAccount: async (...args) => void asked.push(["removeAccount", ...args]),
     saveEventStructure: async (...args) => void asked.push(["saveEventStructure", ...args]),
     addLink: async (targetId, url, opts) => {
       if (targetId === CREATOR_WATCH.id) throw new Error(REFUSED.creatorOrCoord);
@@ -160,6 +169,7 @@ test("anonymous visitor reads Echo overview and accounts without write controls 
   frame.open("echo");
   await vi.waitFor(() => expect(frame.box.textContent).toContain("Overview"));
   expect(frame.box.textContent).toContain("ZuChiangMai");
-  expect(frame.box.textContent).not.toContain("New Profile");
+  expect(frame.box.textContent).not.toContain("Add Account");
+  expect(frame.box.textContent).not.toContain("New Entity");
   expect(frame.box.textContent).not.toContain("People");
 });

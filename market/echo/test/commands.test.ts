@@ -357,4 +357,37 @@ describe("echo headless commands", () => {
 
     device.dispose();
   });
+
+  test("saveAccount, setAccountEntities, and removeAccount enforce coordinator auth and structured errors", async () => {
+    const device = startEchoHost({
+      me: COORD,
+      roles: ["coordinator"],
+      residents: [COORD, HOST, RES],
+      now: NOW,
+    });
+    device.office("coordinator", [COORD]);
+    await device.syncHost();
+    const model = device.model<EchoModel>("echo");
+
+    const bad = await model.commands.saveAccount.run({ handles: [{ pf: "", handle: "" }] });
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) {
+      expect(bad.error.code).toBe("invalid");
+      expect(bad.error.nextStep).toBeTruthy();
+    }
+
+    const ok = await model.commands.saveAccount.run({ handles: [{ pf: "x", handle: "zcm_cmd" }] });
+    expect(ok.ok).toBe(true);
+    if (ok.ok) expect(ok.data.keys).toEqual(["x:zcm_cmd"]);
+
+    device.as(RES, [], true);
+    const denied = await model.commands.saveAccount.run({ handles: [{ pf: "x", handle: "other_cmd" }] });
+    expect(denied.ok).toBe(false);
+    if (!denied.ok) expect(denied.error.code).toBe("forbidden");
+
+    const deniedRemove = await model.commands.removeAccount.run({ accountKey: "x:zcm_cmd" });
+    expect(deniedRemove.ok).toBe(false);
+    if (!deniedRemove.ok) expect(deniedRemove.error.code).toBe("forbidden");
+    device.dispose();
+  });
 });

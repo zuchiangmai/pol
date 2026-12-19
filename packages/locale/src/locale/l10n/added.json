@@ -9775,9 +9775,6 @@
       "s": "Confirm Delete"
     },
     {
-      "s": "Edit Profile"
-    },
-    {
       "s": "People"
     },
     {
@@ -9785,6 +9782,45 @@
     },
     {
       "s": "Comments"
+    },
+    {
+      "s": "Add Account"
+    },
+    {
+      "s": "Remove Account"
+    },
+    {
+      "s": "Confirm Remove"
+    },
+    {
+      "s": "Link Entity"
+    },
+    {
+      "s": "New Entity"
+    },
+    {
+      "s": "Edit Entity"
+    },
+    {
+      "s": "Entity"
+    },
+    {
+      "s": "Entities"
+    },
+    {
+      "s": "Unlinked"
+    },
+    {
+      "s": "Entity name"
+    },
+    {
+      "s": "{p, plural, one {# entity} other {# entities}}"
+    },
+    {
+      "s": "Enter a valid social media account or profile link."
+    },
+    {
+      "s": "Disconnect accounts connected in Post from Embassy."
     }
   ],
   "health-desk": [

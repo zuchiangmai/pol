@@ -452,6 +452,10 @@ export interface EchoAccountSummary {
   readonly url?: string;
   readonly ownerTitle: string;
   readonly watchId?: string;
+  readonly entityIds?: readonly string[];
+  readonly entityTitles?: readonly string[];
+  readonly oauthId?: string;
+  readonly removable?: boolean;
   readonly profileKind?: EchoProfileKind;
   readonly sourceKind?: EchoAccountSourceKind;
   readonly postCount: number;
@@ -471,6 +475,7 @@ export interface EchoAccountSummary {
 export interface EchoContentItem {
   readonly key: string;
   readonly watchId: string;
+  readonly entityIds?: readonly string[];
   readonly ownerTitle: string;
   readonly accountKey?: string;
   readonly pf: string;

@@ -93,6 +93,7 @@ import {
   sentimentSummaryOf,
   timelineAndSpikes,
   turnoutOf,
+  UNLINKED_ACCOUNT_TARGET,
 } from "./fold.ts";
 import { instagramHandle } from "./instagram-feed.ts";
 import type { EchoJobRecord, EchoStateStore, EchoStoredDraft, EchoStoredMention, EchoStoredSnap } from "./store.ts";
@@ -231,6 +232,20 @@ const PostNotes = record<PostNoteBody>("post/note", {
   is: (body): body is PostNoteBody => PublishedPosts.fits(body) || (LegacyNote.is(body) && !("segments" in body)),
 });
 
+const IdentitySchema = s.object({
+  pf: s.string(24),
+  handle: s.string(160),
+  acct: s.string(260),
+  id: s.optional(s.string(160)),
+  url: s.optional(s.string(600)),
+  actorDid: s.optional(s.string(256)),
+  actorName: s.optional(s.string(120)),
+  mode: s.optional(AccountModeSchema),
+  trust: s.optional(IdentityTrustSchema),
+  off: s.optional(s.boolean()),
+});
+const Identities = record("echo/identity", IdentitySchema);
+
 const LEDGER_TYPES = [
   "ev/*",
   "arc/*",
@@ -240,6 +255,7 @@ const LEDGER_TYPES = [
   "post/note",
   "site/page",
   "garden/name",
+  "echo/identity",
   "echo/watch",
   "echo/seed",
   "echo/judge",
@@ -502,6 +518,7 @@ function resolveOrgEntities(
   readonly entities: readonly UnifiedOrgEntity[];
   readonly autoAccounts: readonly Account[];
   readonly unassignedOAuthAccounts: readonly EchoCreatorHandle[];
+  readonly unassignedAccounts: readonly EchoCreatorHandle[];
   readonly socialGrants: readonly SocialGrant[];
   readonly eventWatches: readonly {
     readonly key: string;
@@ -695,9 +712,40 @@ function resolveOrgEntities(
   }
 
   const unassignedOAuthAccounts: EchoCreatorHandle[] = [];
+  const unassignedAccounts: EchoCreatorHandle[] = [];
+  const entityAccountKeys = new Set<string>();
+  for (const entity of entities) {
+    for (const h of entity.handles) entityAccountKeys.add(identityKeyOf(h.pf, h.handle));
+  }
+  const seenUnassigned = new Set<string>();
   for (const meta of oauthList) {
     if (assignedOAuthKeys.has(`${meta.platform}\u0000${meta.id}`)) continue;
-    unassignedOAuthAccounts.push(oauthAccountToHandle(meta));
+    const h = oauthAccountToHandle(meta);
+    unassignedOAuthAccounts.push(h);
+    const key = identityKeyOf(h.pf, h.handle);
+    if (!seenUnassigned.has(key)) {
+      seenUnassigned.add(key);
+      unassignedAccounts.push(h);
+    }
+  }
+
+  const cityIdentities = parseHeld(held, Identities, city)
+    .filter((it) => isCoord(it.by) && !it.body.actorDid)
+    .sort((a, b) => a.at - b.at);
+  const latestIdentityByKey = new Map<string, Item<Infer<typeof IdentitySchema>>>();
+  for (const it of cityIdentities) {
+    const std = normalizeStoredHandle(it.body);
+    if (!std.pf || !std.handle) continue;
+    latestIdentityByKey.set(identityKeyOf(std.pf, std.handle), it);
+  }
+  for (const [key, it] of latestIdentityByKey) {
+    if (it.body.off === true || entityAccountKeys.has(key) || seenUnassigned.has(key)) continue;
+    const pf = normalizePlatformId(it.body.pf);
+    const sourceKind = pf === "substack" || pf === "web" || pf === "xyz" ? "feed" : "public";
+    const std = normalizeStoredHandle({ ...it.body, sourceKind });
+    if (!std.pf || !std.handle) continue;
+    seenUnassigned.add(key);
+    unassignedAccounts.push(std);
   }
 
   const rawAuto: Account[] = [];
@@ -707,10 +755,15 @@ function resolveOrgEntities(
       if (a) rawAuto.push(a);
     }
   }
+  for (const h of unassignedAccounts) {
+    const a = autoSyncAccountFromHandle(UNLINKED_ACCOUNT_TARGET, h);
+    if (a) rawAuto.push(a);
+  }
   return {
     entities,
     autoAccounts: dedupeWatchedAccounts(rawAuto),
     unassignedOAuthAccounts,
+    unassignedAccounts,
     socialGrants,
     eventWatches,
   };
@@ -1239,7 +1292,12 @@ export function computeEchoSnapshot(params: {
   };
   const hasGrantRoleFor = (did: string) => (role: SocialGrantRole) => (role === "coordinator" ? coordinators.has(did) : curators.has(did));
 
-  const { entities, autoAccounts, unassignedOAuthAccounts, socialGrants, eventWatches } = resolveOrgEntities(held, view, root, city);
+  const { entities, autoAccounts, unassignedOAuthAccounts, unassignedAccounts, socialGrants, eventWatches } = resolveOrgEntities(
+    held,
+    view,
+    root,
+    city,
+  );
   const watchReports = new Map<string, EchoWatchView>();
   const watchSummaries: {
     readonly id: string;
@@ -1568,7 +1626,22 @@ export function computeEchoSnapshot(params: {
         ? "resident"
         : "visitor";
 
-  const followup = deriveEchoFollowup(watchReports, reports, unassignedOAuthAccounts, view.label);
+  const unlinkedMentions =
+    unassignedAccounts.length > 0
+      ? foldMentionsForTarget({
+          cityDid: city,
+          targetId: UNLINKED_ACCOUNT_TARGET,
+          start: null,
+          zone,
+          ownAccounts: [],
+          creatorAccounts: unassignedAccounts,
+          managers: coordinators,
+          mentions: storedMentions,
+          judges,
+          archivedUrls: allCityArchivedUrls,
+        })
+      : [];
+  const followup = deriveEchoFollowup(watchReports, reports, unassignedAccounts, unlinkedMentions);
   const visiblePostReceipts = postNotes
     .filter((n) => isSteward || (me !== undefined && resolveCityDid(view, n.by) === me))
     .flatMap((n) => (n.body.receipts ?? []).filter((r) => isCreditUrl(r.url)));

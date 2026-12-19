@@ -1,9 +1,16 @@
 import { type AppContext, type CityView, cell, derive, Hidden, Materials, newKey, type PAGE_SERVICES, ref } from "@pol/app-kit";
 import { ECHO_CHANNELS, type EchoChannelId, type EchoProviderId } from "@pol/contract/svc/echo";
-import { SOCIAL_ENTITY_NAME_MAX, SOCIAL_ENTITY_TYPE } from "@pol/contract/svc/social";
+import { SOCIAL_ENTITY_NAME_MAX, SOCIAL_ENTITY_TYPE, SOCIAL_PLATFORMS, type SocialPlatform } from "@pol/contract/svc/social";
 import { type EchoCommandOps, echoCommands } from "./commands.ts";
 import { deriveEchoFollowup, EMPTY_SENTIMENT } from "./followup.ts";
-import { identityKeyOf, isPlatformQuery, isPublicPlatformHost, normalizeStoredHandle } from "./identity.ts";
+import {
+  cityAccountRecordKey,
+  identityKeyOf,
+  isPlatformQuery,
+  isPublicPlatformHost,
+  normalizeStoredHandle,
+  UNLINKED_ACCOUNT_TARGET,
+} from "./identity.ts";
 import {
   CAT_MAX,
   type Echo,
@@ -42,6 +49,7 @@ import {
 import { queriesOf, suggestPrompt, termsOf } from "./plan.ts";
 import {
   type CreatorHandleBody,
+  Identities,
   Judges,
   type LocalNote,
   Notes,
@@ -64,6 +72,8 @@ export const REFUSED = {
   coordinator: "Only this city’s coordinators can do this.",
   badUrl: "Enter a link that starts with http:// or https://.",
   badTitle: "Enter a name to track.",
+  badAccount: "Enter a valid social media account or profile link.",
+  oauthAccount: "Disconnect accounts connected in Post from Embassy.",
   badReel: "Choose confirmed Instagram Reels and use current play counts.",
   privateEvent: "Private events open only to people with the link aren’t searched on the web.",
   noService: "Echo search isn’t turned on in this city.",
@@ -493,6 +503,8 @@ function emptyEchoFor(view: CityView, aiAvailable: boolean, echoServiceAvailable
 interface LocalOverlay {
   readonly watches: ReadonlyMap<string, EchoWatchView>;
   readonly deletedWatches: ReadonlySet<string>;
+  readonly addedAccounts: ReadonlyMap<string, EchoCreatorHandle>;
+  readonly removedAccounts: ReadonlySet<string>;
   readonly seedPatches: ReadonlyMap<string, Partial<EchoSeed>>;
   readonly judgePatches: ReadonlyMap<string, { readonly v: EchoVerdict; readonly role?: EchoMentionRole; readonly meta?: EchoJudgeMeta }>;
   readonly archivedUrls: ReadonlySet<string>;
@@ -501,6 +513,8 @@ interface LocalOverlay {
 const EMPTY_OVERLAY: LocalOverlay = {
   watches: new Map(),
   deletedWatches: new Set(),
+  addedAccounts: new Map(),
+  removedAccounts: new Set(),
   seedPatches: new Map(),
   judgePatches: new Map(),
   archivedUrls: new Set(),
@@ -510,6 +524,8 @@ function applyOverlay(base: Echo, overlay: LocalOverlay, nowMs: number): Echo {
   const hasAny =
     overlay.watches.size > 0 ||
     overlay.deletedWatches.size > 0 ||
+    overlay.addedAccounts.size > 0 ||
+    overlay.removedAccounts.size > 0 ||
     overlay.seedPatches.size > 0 ||
     overlay.judgePatches.size > 0 ||
     overlay.archivedUrls.size > 0;
@@ -586,7 +602,33 @@ function applyOverlay(base: Echo, overlay: LocalOverlay, nowMs: number): Echo {
     else watches.unshift(summary);
   }
 
-  const followup = deriveEchoFollowup(watchReports, reports);
+  const linkedKeys = new Set<string>();
+  for (const w of watchReports.values()) {
+    if (w.kind === "creator") {
+      for (const h of w.handles) linkedKeys.add(identityKeyOf(h.pf, h.handle));
+    }
+  }
+  const unassignedOverlay: EchoCreatorHandle[] = [];
+  const seenUnassigned = new Set<string>();
+  for (const acc of base.accounts ?? []) {
+    if (overlay.removedAccounts.has(acc.key) || linkedKeys.has(acc.key) || seenUnassigned.has(acc.key)) continue;
+    if ((acc.entityIds && acc.entityIds.length > 0) || acc.watchId) continue;
+    seenUnassigned.add(acc.key);
+    unassignedOverlay.push({
+      pf: acc.pf,
+      handle: acc.handle,
+      ...(acc.url ? { url: acc.url } : {}),
+      ...(acc.oauthId ? { id: acc.oauthId } : {}),
+      ...(acc.sourceKind ? { sourceKind: acc.sourceKind } : {}),
+    });
+  }
+  for (const [key, h] of overlay.addedAccounts) {
+    if (overlay.removedAccounts.has(key) || linkedKeys.has(key) || seenUnassigned.has(key)) continue;
+    seenUnassigned.add(key);
+    unassignedOverlay.push(h);
+  }
+
+  const followup = deriveEchoFollowup(watchReports, reports, unassignedOverlay);
   return {
     ...base,
     reports,
@@ -1120,6 +1162,384 @@ export function echoOf(ctx: Ctx): EchoModel {
       await refreshSnapshot(true);
     },
 
+    async saveAccount(input) {
+      const view = ctx.city.source.getSnapshot();
+      const me = view.me;
+      const isSteward = Boolean(me && view.roles.includes("coordinator"));
+      if (!me) throw new Error(REFUSED.signIn);
+      const cleaned = cleanHandles(input.accounts);
+      if (cleaned.length === 0) throw new Error(REFUSED.badAccount);
+
+      const targetIds = [...new Set((input.entityIds ?? []).map((id) => id.trim()).filter(Boolean))];
+      const newTitle = input.newEntityTitle?.trim() ?? "";
+      if (newTitle) {
+        if (!isSteward) throw new Error(REFUSED.coordinator);
+        const createdId = await coreOps.saveWatch({
+          kind: "creator",
+          title: newTitle,
+          roleLabel: "Organization",
+          handles: [],
+          terms: [newTitle],
+        });
+        if (!targetIds.includes(createdId)) targetIds.push(createdId);
+      }
+
+      if (targetIds.length === 0 && !isSteward) throw new Error(REFUSED.coordinator);
+
+      const snap = echo.getSnapshot();
+      const targetWatches: EchoCreatorWatchView[] = [];
+      for (const id of targetIds) {
+        const w = snap.watchReports.get(id);
+        if (!w || w.kind !== "creator") throw new Error(REFUSED.unknownEvent);
+        if (!isSteward && !(w.canEditProfile ?? w.canManage)) throw new Error(REFUSED.creatorOrCoord);
+        targetWatches.push(w);
+      }
+
+      const existingByKey = new Map((snap.accounts ?? []).map((a) => [a.key, a]));
+      const discoveredByKey = new Map((snap.discoveredAccounts ?? []).map((d) => [identityKeyOf(d.pf, d.handle), d]));
+      const isSocialPlatform = (pf: string): pf is SocialPlatform => (SOCIAL_PLATFORMS as readonly string[]).includes(pf);
+      const prevOv = overlayCell.getSnapshot();
+      const nextWatches = new Map(prevOv.watches);
+      const nextAdded = new Map(prevOv.addedAccounts);
+      const nextRemoved = new Set(prevOv.removedAccounts);
+      const savedKeys: string[] = [];
+
+      for (const h of cleaned) {
+        const key = identityKeyOf(h.pf, h.handle);
+        savedKeys.push(key);
+        const knownAcc = existingByKey.get(key);
+        const knownDisc = discoveredByKey.get(key);
+        const oauthId = knownAcc?.sourceKind === "post" ? knownAcc.oauthId : knownDisc?.sourceKind === "post" ? knownDisc.id : undefined;
+        const isOAuth = Boolean(oauthId && isSocialPlatform(h.pf));
+        const sourceKind = isOAuth ? "post" : h.pf === "substack" || h.pf === "web" || h.pf === "xyz" ? "feed" : "public";
+        const displayHandle: EchoCreatorHandle = {
+          ...h,
+          ...(oauthId ? { id: oauthId } : {}),
+          sourceKind,
+        };
+
+        if (isSteward && !isOAuth) {
+          await Identities.put(ctx.store, {
+            key: cityAccountRecordKey(h.pf, h.handle),
+            to: view.did,
+            body: {
+              pf: h.pf,
+              handle: h.handle,
+              acct: h.acct ?? `acct:${h.handle.toLowerCase()}@${h.pf}`,
+              ...(h.id ? { id: h.id } : {}),
+              ...(h.url ? { url: h.url } : {}),
+              ...(h.mode ? { mode: h.mode } : {}),
+              trust: "steward",
+            },
+          });
+        }
+        nextRemoved.delete(key);
+        nextAdded.set(key, displayHandle);
+
+        if (targetWatches.length > 0) {
+          let oauthPrimaryId: string | undefined;
+          if (isOAuth && oauthId && isSteward) {
+            const pf = h.pf as SocialPlatform;
+            const currentHolder = [...snap.watchReports.values()].find(
+              (w): w is EchoCreatorWatchView =>
+                w.kind === "creator" && Boolean(w.entityAccounts?.some((a) => a.platform === pf && a.account === oauthId)),
+            );
+            const candidate = targetWatches.find(
+              (w) =>
+                w.entityAccounts?.some((a) => a.platform === pf && a.account === oauthId) ||
+                !w.entityAccounts?.some((a) => a.platform === pf),
+            );
+            if (candidate) {
+              oauthPrimaryId = candidate.id;
+              if (currentHolder && currentHolder.id !== candidate.id) {
+                const keptAccounts = (currentHolder.entityAccounts ?? []).filter((a) => !(a.platform === pf && a.account === oauthId));
+                await ctx.store.write({
+                  type: SOCIAL_ENTITY_TYPE,
+                  key: currentHolder.entityKey ?? currentHolder.id,
+                  to: view.did,
+                  body: {
+                    name: currentHolder.title.slice(0, SOCIAL_ENTITY_NAME_MAX),
+                    since: currentHolder.entitySince ?? ctx.clock.now(),
+                    accounts: keptAccounts.map((a) => ({ platform: a.platform, account: a.account })),
+                    removed: false,
+                  },
+                });
+              }
+              if (!candidate.entityAccounts?.some((a) => a.platform === pf && a.account === oauthId)) {
+                const nextEntityAccounts = [...(candidate.entityAccounts ?? []), { platform: pf, account: oauthId }];
+                await ctx.store.write({
+                  type: SOCIAL_ENTITY_TYPE,
+                  key: candidate.entityKey ?? candidate.id,
+                  to: view.did,
+                  body: {
+                    name: candidate.title.slice(0, SOCIAL_ENTITY_NAME_MAX),
+                    since: candidate.entitySince ?? ctx.clock.now(),
+                    accounts: nextEntityAccounts.map((a) => ({ platform: a.platform, account: a.account })),
+                    removed: false,
+                  },
+                });
+              }
+            }
+          }
+
+          for (const tw of targetWatches) {
+            const curWatch = (nextWatches.get(tw.id) as EchoCreatorWatchView | undefined) ?? tw;
+            const already = curWatch.handles.some((x) => identityKeyOf(x.pf, x.handle) === key);
+            if (oauthPrimaryId === tw.id) {
+              if (!already) {
+                nextWatches.set(tw.id, { ...curWatch, handles: [...curWatch.handles, displayHandle] });
+              }
+              continue;
+            }
+            if (already) continue;
+            const suppBefore = cleanHandles(curWatch.handles.filter((x) => x.sourceKind !== "post"));
+            const suppAfter = cleanHandles([...suppBefore, h]);
+            const nextSources = cleanStrings([...handleChannelsOf([...curWatch.handles, displayHandle]), ...curWatch.sources], 24, 30);
+            const nextTerms = cleanStrings([...curWatch.terms, ...(h.handle.startsWith("biz-") ? [] : [h.handle])], 60, 12).filter(
+              (t) => !isPlatformQuery(t),
+            );
+            await Watches.put(ctx.store, {
+              key: curWatch.id,
+              to: view.did,
+              body: {
+                kind: "creator",
+                title: curWatch.title,
+                ...(curWatch.about ? { about: curWatch.about } : {}),
+                roleLabel: "Organization",
+                handles: suppAfter,
+                ...(curWatch.domains.length > 0 ? { domains: [...curWatch.domains] } : {}),
+                ...(curWatch.stewards && curWatch.stewards.length > 0 ? { stewards: [...curWatch.stewards] } : {}),
+                ...(curWatch.stewardRoles && curWatch.stewardRoles.length > 0 ? { stewardRoles: [...curWatch.stewardRoles] } : {}),
+                ...(curWatch.stewardCohort ? { stewardCohort: curWatch.stewardCohort } : {}),
+                terms: nextTerms.length > 0 ? nextTerms : [curWatch.title],
+                ...(curWatch.exclude.length > 0 ? { exclude: [...curWatch.exclude] } : {}),
+                ...(curWatch.queries.length > 0 ? { queries: [...curWatch.queries] } : {}),
+                ...(nextSources.length > 0 ? { sources: nextSources } : {}),
+              },
+            });
+            nextWatches.set(tw.id, { ...curWatch, handles: [...curWatch.handles, displayHandle], sources: nextSources, terms: nextTerms });
+          }
+        }
+      }
+
+      overlayCell.set({ ...prevOv, watches: nextWatches, addedAccounts: nextAdded, removedAccounts: nextRemoved });
+      await refreshSnapshot(true);
+      return { keys: savedKeys, entityIds: targetIds };
+    },
+
+    async setAccountEntities(input) {
+      const view = ctx.city.source.getSnapshot();
+      const me = view.me;
+      const isSteward = Boolean(me && view.roles.includes("coordinator"));
+      if (!me) throw new Error(REFUSED.signIn);
+      const colon = input.accountKey.indexOf(":");
+      if (colon <= 0) throw new Error(REFUSED.badAccount);
+      const rawPf = input.accountKey.slice(0, colon);
+      const rawHandle = input.accountKey.slice(colon + 1);
+      const std = normalizeStoredHandle({ pf: rawPf, handle: rawHandle });
+      if (!std.pf || !std.handle) throw new Error(REFUSED.badAccount);
+      const normKey = identityKeyOf(std.pf, std.handle);
+
+      const desiredIds = [...new Set(input.entityIds.map((id) => id.trim()).filter(Boolean))];
+      const newTitle = input.newEntityTitle?.trim() ?? "";
+      if (newTitle) {
+        if (!isSteward) throw new Error(REFUSED.coordinator);
+        const createdId = await coreOps.saveWatch({
+          kind: "creator",
+          title: newTitle,
+          roleLabel: "Organization",
+          handles: [],
+          terms: [newTitle],
+        });
+        if (!desiredIds.includes(createdId)) desiredIds.push(createdId);
+      }
+
+      const snap = echo.getSnapshot();
+      const existingAcc = (snap.accounts ?? []).find((a) => a.key === normKey);
+      const handleObj: EchoCreatorHandle = {
+        pf: existingAcc?.pf ?? std.pf,
+        handle: existingAcc?.handle ?? std.handle,
+        acct: std.acct,
+        ...(existingAcc?.oauthId ? { id: existingAcc.oauthId } : {}),
+        ...((existingAcc?.url ?? std.url) ? { url: existingAcc?.url ?? std.url } : {}),
+        ...(std.mode ? { mode: std.mode } : {}),
+        ...(existingAcc?.sourceKind ? { sourceKind: existingAcc.sourceKind } : {}),
+      };
+      const isSocialPlatform = (pf: string): pf is SocialPlatform => (SOCIAL_PLATFORMS as readonly string[]).includes(pf);
+      const isOAuth = Boolean(existingAcc?.sourceKind === "post" && existingAcc.oauthId && isSocialPlatform(handleObj.pf));
+
+      const desiredSet = new Set(desiredIds);
+      for (const id of desiredSet) {
+        const w = snap.watchReports.get(id);
+        if (!w || w.kind !== "creator") throw new Error(REFUSED.unknownEvent);
+        if (!isSteward && !(w.canEditProfile ?? w.canManage)) throw new Error(REFUSED.creatorOrCoord);
+      }
+
+      if (isSteward && !isOAuth) {
+        await Identities.put(ctx.store, {
+          key: cityAccountRecordKey(handleObj.pf, handleObj.handle),
+          to: view.did,
+          body: {
+            pf: handleObj.pf,
+            handle: handleObj.handle,
+            acct: std.acct,
+            ...(handleObj.url ? { url: handleObj.url } : {}),
+            ...(std.mode ? { mode: std.mode } : {}),
+            trust: "steward",
+          },
+        });
+      }
+
+      const allCreators = [...snap.watchReports.values()].filter((w): w is EchoCreatorWatchView => w.kind === "creator");
+      const prevOv = overlayCell.getSnapshot();
+      const nextWatches = new Map(prevOv.watches);
+      const nextAdded = new Map(prevOv.addedAccounts);
+      const nextRemoved = new Set(prevOv.removedAccounts);
+      nextRemoved.delete(normKey);
+      nextAdded.set(normKey, handleObj);
+
+      let oauthPrimaryId: string | undefined;
+      if (isOAuth && existingAcc?.oauthId && isSteward) {
+        const pf = handleObj.pf as SocialPlatform;
+        const oauthId = existingAcc.oauthId;
+        const desiredCreators = desiredIds
+          .map((id) => snap.watchReports.get(id))
+          .filter((w): w is EchoCreatorWatchView => w?.kind === "creator");
+        const primary = desiredCreators.find(
+          (w) =>
+            w.entityAccounts?.some((a) => a.platform === pf && a.account === oauthId) || !w.entityAccounts?.some((a) => a.platform === pf),
+        );
+        oauthPrimaryId = primary?.id;
+        for (const w of allCreators) {
+          const hadOAuth = Boolean(w.entityAccounts?.some((a) => a.platform === pf && a.account === oauthId));
+          const shouldHoldOAuth = w.id === oauthPrimaryId;
+          if (hadOAuth === shouldHoldOAuth) continue;
+          const nextEntityAccounts = shouldHoldOAuth
+            ? [...(w.entityAccounts ?? []), { platform: pf, account: oauthId }]
+            : (w.entityAccounts ?? []).filter((a) => !(a.platform === pf && a.account === oauthId));
+          await ctx.store.write({
+            type: SOCIAL_ENTITY_TYPE,
+            key: w.entityKey ?? w.id,
+            to: view.did,
+            body: {
+              name: w.title.slice(0, SOCIAL_ENTITY_NAME_MAX),
+              since: w.entitySince ?? ctx.clock.now(),
+              accounts: nextEntityAccounts.map((a) => ({ platform: a.platform, account: a.account })),
+              removed: false,
+            },
+          });
+        }
+      }
+
+      for (const w of allCreators) {
+        if (!isSteward && !(w.canEditProfile ?? w.canManage)) continue;
+        const wantsWatchHandle = desiredSet.has(w.id) && w.id !== oauthPrimaryId;
+        const hasWatchHandle = w.handles.some((h) => identityKeyOf(h.pf, h.handle) === normKey && h.sourceKind !== "post");
+        const wantsAny = desiredSet.has(w.id);
+
+        if (wantsWatchHandle !== hasWatchHandle) {
+          const suppBefore = cleanHandles(w.handles.filter((h) => h.sourceKind !== "post"));
+          const suppAfter = wantsWatchHandle
+            ? cleanHandles([...suppBefore, handleObj])
+            : suppBefore.filter((h) => identityKeyOf(h.pf, h.handle) !== normKey);
+          const nextSources = wantsWatchHandle
+            ? cleanStrings([...handleChannelsOf([...w.handles, handleObj]), ...w.sources], 24, 30)
+            : [...w.sources];
+          await Watches.put(ctx.store, {
+            key: w.id,
+            to: view.did,
+            body: {
+              kind: "creator",
+              title: w.title,
+              ...(w.about ? { about: w.about } : {}),
+              roleLabel: "Organization",
+              handles: suppAfter,
+              ...(w.domains.length > 0 ? { domains: [...w.domains] } : {}),
+              ...(w.stewards && w.stewards.length > 0 ? { stewards: [...w.stewards] } : {}),
+              ...(w.stewardRoles && w.stewardRoles.length > 0 ? { stewardRoles: [...w.stewardRoles] } : {}),
+              ...(w.stewardCohort ? { stewardCohort: w.stewardCohort } : {}),
+              terms: [...w.terms],
+              ...(w.exclude.length > 0 ? { exclude: [...w.exclude] } : {}),
+              ...(w.queries.length > 0 ? { queries: [...w.queries] } : {}),
+              ...(nextSources.length > 0 ? { sources: nextSources } : {}),
+            },
+          });
+        }
+
+        const nextDisplayHandles = wantsAny
+          ? w.handles.some((h) => identityKeyOf(h.pf, h.handle) === normKey)
+            ? w.handles
+            : [...w.handles, handleObj]
+          : w.handles.filter((h) => identityKeyOf(h.pf, h.handle) !== normKey);
+        nextWatches.set(w.id, { ...w, handles: nextDisplayHandles });
+      }
+
+      overlayCell.set({ ...prevOv, watches: nextWatches, addedAccounts: nextAdded, removedAccounts: nextRemoved });
+      await refreshSnapshot(true);
+      return { key: normKey, entityIds: [...desiredSet] };
+    },
+
+    async removeAccount(accountKey) {
+      const city = requireCoordinator();
+      const colon = accountKey.indexOf(":");
+      if (colon <= 0) throw new Error(REFUSED.badAccount);
+      const std = normalizeStoredHandle({ pf: accountKey.slice(0, colon), handle: accountKey.slice(colon + 1) });
+      if (!std.pf || !std.handle) throw new Error(REFUSED.badAccount);
+      const normKey = identityKeyOf(std.pf, std.handle);
+      const snap = echo.getSnapshot();
+      const existingAcc = (snap.accounts ?? []).find((a) => a.key === normKey);
+      if (existingAcc?.sourceKind === "post") throw new Error(REFUSED.oauthAccount);
+
+      await Identities.put(ctx.store, {
+        key: cityAccountRecordKey(std.pf, std.handle),
+        to: city,
+        body: {
+          pf: std.pf,
+          handle: existingAcc?.handle ?? std.handle,
+          acct: std.acct,
+          trust: "steward",
+          off: true,
+        },
+      });
+
+      const prevOv = overlayCell.getSnapshot();
+      const nextWatches = new Map(prevOv.watches);
+      const nextAdded = new Map(prevOv.addedAccounts);
+      const nextRemoved = new Set(prevOv.removedAccounts);
+      nextAdded.delete(normKey);
+      nextRemoved.add(normKey);
+
+      for (const w of snap.watchReports.values()) {
+        if (w.kind !== "creator") continue;
+        const had = w.handles.some((h) => identityKeyOf(h.pf, h.handle) === normKey && h.sourceKind !== "post");
+        if (!had) continue;
+        const suppAfter = cleanHandles(w.handles.filter((h) => h.sourceKind !== "post" && identityKeyOf(h.pf, h.handle) !== normKey));
+        await Watches.put(ctx.store, {
+          key: w.id,
+          to: city,
+          body: {
+            kind: "creator",
+            title: w.title,
+            ...(w.about ? { about: w.about } : {}),
+            roleLabel: "Organization",
+            handles: suppAfter,
+            ...(w.domains.length > 0 ? { domains: [...w.domains] } : {}),
+            ...(w.stewards && w.stewards.length > 0 ? { stewards: [...w.stewards] } : {}),
+            ...(w.stewardRoles && w.stewardRoles.length > 0 ? { stewardRoles: [...w.stewardRoles] } : {}),
+            ...(w.stewardCohort ? { stewardCohort: w.stewardCohort } : {}),
+            terms: [...w.terms],
+            ...(w.exclude.length > 0 ? { exclude: [...w.exclude] } : {}),
+            ...(w.queries.length > 0 ? { queries: [...w.queries] } : {}),
+            ...(w.sources.length > 0 ? { sources: [...w.sources] } : {}),
+          },
+        });
+        nextWatches.set(w.id, { ...w, handles: w.handles.filter((h) => identityKeyOf(h.pf, h.handle) !== normKey) });
+      }
+
+      overlayCell.set({ ...prevOv, watches: nextWatches, addedAccounts: nextAdded, removedAccounts: nextRemoved });
+      await refreshSnapshot(true);
+    },
+
     async saveEventStructure(targetId, patch) {
       const w = requireWatchManager(targetId);
       if (w.kind !== "event") throw new Error(REFUSED.hostOrCoord);
@@ -1156,13 +1576,14 @@ export function echoOf(ctx: Ctx): EchoModel {
     async addLink(targetId, rawUrl, opts?: EchoAddLinkOptions) {
       const view = ctx.city.source.getSnapshot();
       if (!view.me) throw new Error(REFUSED.signIn);
-      const w = requireWatchManager(targetId);
+      const effectiveTarget =
+        targetId === UNLINKED_ACCOUNT_TARGET ? (requireCoordinator(), UNLINKED_ACCOUNT_TARGET) : requireWatchManager(targetId).id;
       const parsed = parseUrlLocally(rawUrl);
       if (!parsed) throw new Error(REFUSED.badUrl);
       const svcEcho = ctx["svc.echo"];
       if (!svcEcho) throw new Error(REFUSED.noService);
       await svcEcho.call("putlink", {
-        target: w.id,
+        target: effectiveTarget,
         url: parsed.url,
         ...(opts?.accountKey ? { accountKey: opts.accountKey } : {}),
         ...(opts?.role ? { role: opts.role } : {}),
@@ -1372,6 +1793,31 @@ export function echoOf(ctx: Ctx): EchoModel {
     },
 
     async listenWatch(watchId, maxCalls) {
+      if (watchId === UNLINKED_ACCOUNT_TARGET) {
+        requireCoordinator();
+        const svcEcho = ctx["svc.echo"];
+        if (!svcEcho) throw new Error(REFUSED.noService);
+        const snap = echo.getSnapshot();
+        const unlinked = (snap.accounts ?? []).filter((a) => !(a.entityIds && a.entityIds.length > 0) && !a.watchId);
+        const channels = [...new Set([...handleChannelsOf(unlinked), ...DEFAULT_SOURCES])];
+        const res = await svcEcho.call("start", {
+          event: UNLINKED_ACCOUNT_TARGET,
+          kind: "creator",
+          title: snap.city?.name || "Zuzalu",
+          start: 0,
+          terms: unlinked
+            .map((a) => a.handle)
+            .filter((h) => !h.startsWith("biz-"))
+            .slice(0, 12),
+          accounts: unlinked.map((a) => `${a.pf}:${a.handle}`),
+          links: unlinked.map((a) => a.url ?? "").filter(Boolean),
+          queries: [],
+          channels,
+          max: Math.max(1, Math.min(200, Math.round(maxCalls))),
+        });
+        upsertJob(parseJobView(res.job));
+        return;
+      }
       const view = ctx.city.source.getSnapshot();
       const w = view.roles.includes("coordinator") ? requireWatch(watchId) : requireWatchManager(watchId);
       const linkedRef = w.kind === "event" ? (w.eventRef ?? w.id) : w.id;

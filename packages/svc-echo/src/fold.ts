@@ -412,6 +412,8 @@ export interface EchoCreatorWatchView {
 
 export type EchoWatchView = EchoEventWatchView | EchoCreatorWatchView;
 
+export const UNLINKED_ACCOUNT_TARGET = "__accounts__";
+
 export interface EchoAccountSummary {
   readonly key: string;
   readonly pf: string;
@@ -419,6 +421,10 @@ export interface EchoAccountSummary {
   readonly url?: string;
   readonly ownerTitle: string;
   readonly watchId?: string;
+  readonly entityIds?: readonly string[];
+  readonly entityTitles?: readonly string[];
+  readonly oauthId?: string;
+  readonly removable?: boolean;
   readonly profileKind?: "org";
   readonly sourceKind?: EchoAccountSourceKind;
   readonly postCount: number;
@@ -438,6 +444,7 @@ export interface EchoAccountSummary {
 export interface EchoContentItem {
   readonly key: string;
   readonly watchId: string;
+  readonly entityIds?: readonly string[];
   readonly ownerTitle: string;
   readonly accountKey?: string;
   readonly pf: string;
@@ -1491,7 +1498,29 @@ export function foldMentionsForTarget(ctx: {
   const ownDomains = ctx.ownDomains ?? [];
   const hostSet = new Set(ctx.hostDids ?? []);
 
-  const mentions = ctx.mentions.filter((m) => targetSet.has(m.target) || Boolean(m.targets?.some((t) => targetSet.has(t))));
+  const matchesStoredAccount = (m: EchoStoredMention): boolean => {
+    if (!creatorKeys || creatorKeys.size === 0) return false;
+    if (m.author && creatorKeys.has(identityKeyOf(m.pf, m.author))) return true;
+    if (m.pf !== "ins") {
+      const urlHandle = inferHandleFromUrl(m.url);
+      if (urlHandle && urlHandle.toLowerCase() !== "i" && creatorKeys.has(identityKeyOf(m.pf, urlHandle))) return true;
+    }
+    return false;
+  };
+  const directMentions = ctx.mentions.filter(
+    (m) => targetSet.has(m.target) || Boolean(m.targets?.some((t) => targetSet.has(t))) || matchesStoredAccount(m),
+  );
+  const directKeys = new Set(directMentions.map((m) => m.key));
+  const mentions =
+    creatorKeys && creatorKeys.size > 0
+      ? ctx.mentions.filter(
+          (m) =>
+            targetSet.has(m.target) ||
+            Boolean(m.targets?.some((t) => targetSet.has(t))) ||
+            matchesStoredAccount(m) ||
+            (m.replyTo !== undefined && directKeys.has(m.replyTo)),
+        )
+      : directMentions;
   const trusted = (by: string) => by === cityDid || managers.has(by);
   const aliases = wechatArticleAliases(mentions, trusted);
   const storedKey = (key: string) => aliases.get(key) ?? key;
@@ -2219,7 +2248,7 @@ export function deriveEchoFollowup(
   watchReports: ReadonlyMap<string, EchoWatchView>,
   eventReports: ReadonlyMap<string, EchoEventReport>,
   unassignedCityAccounts: readonly EchoCreatorHandle[] = [],
-  cityLabel = "",
+  unlinkedMentions: readonly EchoMentionView[] = [],
 ): {
   readonly accounts: readonly EchoAccountSummary[];
   readonly contents: readonly EchoContentItem[];
@@ -2231,8 +2260,9 @@ export function deriveEchoFollowup(
     readonly pf: string;
     readonly handle: string;
     url?: string;
-    ownerTitle: string;
-    watchId?: string;
+    entityIds: string[];
+    entityTitles: string[];
+    oauthId?: string;
     hasPostSource: boolean;
     posts: EchoMentionView[];
     replies: EchoMentionView[];
@@ -2245,6 +2275,7 @@ export function deriveEchoFollowup(
     watchId?: string,
     url?: string,
     postSource = false,
+    oauthId?: string,
   ): AccountBucket | undefined => {
     const cleanPf = normalizePlatformId(pf);
     const norm = normalizeHandle(handleRaw);
@@ -2257,8 +2288,9 @@ export function deriveEchoFollowup(
         pf: cleanPf,
         handle: handleRaw.trim().replace(/^@/, ""),
         ...(url ? { url } : {}),
-        ownerTitle,
-        ...(watchId ? { watchId } : {}),
+        entityIds: watchId ? [watchId] : [],
+        entityTitles: watchId && ownerTitle ? [ownerTitle] : [],
+        ...(oauthId ? { oauthId } : {}),
         hasPostSource: postSource,
         posts: [],
         replies: [],
@@ -2266,8 +2298,12 @@ export function deriveEchoFollowup(
       accountMap.set(key, cur);
     } else {
       if (!cur.url && url) cur.url = url;
-      if (!cur.watchId && watchId) cur.watchId = watchId;
+      if (!cur.oauthId && oauthId) cur.oauthId = oauthId;
       if (postSource) cur.hasPostSource = true;
+      if (watchId && !cur.entityIds.includes(watchId)) {
+        cur.entityIds.push(watchId);
+        if (ownerTitle && !cur.entityTitles.includes(ownerTitle)) cur.entityTitles.push(ownerTitle);
+      }
     }
     return cur;
   };
@@ -2275,7 +2311,7 @@ export function deriveEchoFollowup(
   for (const w of watchReports.values()) {
     if (w.kind === "creator") {
       for (const h of w.handles) {
-        ensureAccount(h.pf, h.handle, w.title, w.id, h.url, h.sourceKind === "post");
+        ensureAccount(h.pf, h.handle, w.title, w.id, h.url, h.sourceKind === "post", h.sourceKind === "post" ? h.id : undefined);
       }
     } else {
       for (const acc of w.accounts) {
@@ -2284,11 +2320,20 @@ export function deriveEchoFollowup(
     }
   }
   for (const loose of unassignedCityAccounts) {
-    ensureAccount(loose.pf, loose.handle, cityLabel || "City", undefined, loose.url, true);
+    ensureAccount(
+      loose.pf,
+      loose.handle,
+      "",
+      undefined,
+      loose.url,
+      loose.sourceKind === "post",
+      loose.sourceKind === "post" ? loose.id : undefined,
+    );
   }
 
   interface RawContentEntry {
     readonly watchId: string;
+    readonly entityIds: readonly string[];
     readonly ownerTitle: string;
     readonly accountHandle: string;
     readonly accountKey: string;
@@ -2364,8 +2409,9 @@ export function deriveEchoFollowup(
       const resolvedHandle = bucket?.handle ?? handleLabel.trim().replace(/^@/, "");
       const resolvedAccKey = bucket?.key ?? `${normalizePlatformId(own.pf)}:${normalizeHandle(resolvedHandle)}`;
       rawContents.push({
-        watchId: w.id,
-        ownerTitle: w.title,
+        watchId: bucket?.entityIds[0] ?? w.id,
+        entityIds: bucket ? [...bucket.entityIds] : [w.id],
+        ownerTitle: bucket?.entityTitles.length ? bucket.entityTitles.join(" · ") : w.title,
         accountHandle: resolvedHandle,
         accountKey: resolvedAccKey,
         cat,
@@ -2373,6 +2419,48 @@ export function deriveEchoFollowup(
         tags,
         selfNames,
         explicitViewpoints: explicitVps,
+        post: own,
+        replies: effectiveReplies,
+      });
+    }
+  }
+
+  if (unlinkedMentions.length > 0) {
+    const confirmedUnlinked = unlinkedMentions.filter((m) => m.verdict === "y");
+    const ownUnlinked = confirmedUnlinked.filter((m) => m.role === "own");
+    const extUnlinked = confirmedUnlinked.filter((m) => m.role !== "own");
+    const tags = recurringTags(ownUnlinked);
+    for (const ext of extUnlinked) {
+      if (!seenExternalUrls.has(ext.url)) {
+        seenExternalUrls.add(ext.url);
+        allExternalMentions.push(ext);
+      }
+    }
+    for (const own of ownUnlinked) {
+      if (seenContentUrls.has(own.url)) continue;
+      const urlHandle = own.pf === "ins" ? "" : inferHandleFromUrl(own.url);
+      const authorHandle = (own.coauthor || own.author).trim().replace(/^@/, "");
+      const handleLabel = (urlHandle && urlHandle.toLowerCase() !== "i" ? urlHandle : "") || authorHandle;
+      if (!handleLabel) continue;
+      const key = `${normalizePlatformId(own.pf)}:${normalizeHandle(handleLabel)}`;
+      const bucket = accountMap.get(key);
+      if (!bucket) continue;
+      seenContentUrls.add(own.url);
+      const effectiveReplies = extUnlinked.filter((e) => e.replyTo === own.key);
+      if (own.via === "post") bucket.hasPostSource = true;
+      bucket.posts.push(own);
+      for (const r of effectiveReplies) bucket.replies.push(r);
+      rawContents.push({
+        watchId: bucket.entityIds[0] ?? UNLINKED_ACCOUNT_TARGET,
+        entityIds: [...bucket.entityIds],
+        ownerTitle: bucket.entityTitles.join(" · "),
+        accountHandle: bucket.handle,
+        accountKey: bucket.key,
+        cat: "",
+        terms: [],
+        tags,
+        selfNames: new Set([normalizeHandle(bucket.handle)]),
+        explicitViewpoints: [],
         post: own,
         replies: effectiveReplies,
       });
@@ -2417,8 +2505,12 @@ export function deriveEchoFollowup(
       pf: b.pf,
       handle: b.handle,
       ...(b.url ? { url: b.url } : {}),
-      ownerTitle: b.ownerTitle,
-      ...(b.watchId ? { watchId: b.watchId } : {}),
+      ownerTitle: b.entityTitles.join(" · "),
+      ...(b.entityIds[0] ? { watchId: b.entityIds[0] } : {}),
+      entityIds: [...b.entityIds],
+      entityTitles: [...b.entityTitles],
+      ...(b.oauthId ? { oauthId: b.oauthId } : {}),
+      removable: !b.hasPostSource,
       profileKind: "org",
       sourceKind: sourceKindOf(b.pf, b.hasPostSource),
       postCount: b.posts.length,
@@ -2436,7 +2528,7 @@ export function deriveEchoFollowup(
   accounts.sort((a, b) => b.eng - a.eng || (b.views ?? -1) - (a.views ?? -1) || b.postCount - a.postCount || a.key.localeCompare(b.key));
 
   const contents: EchoContentItem[] = rawContents.map((entry) => {
-    const { post, replies, watchId, ownerTitle, accountHandle, accountKey, cat, terms, selfNames, explicitViewpoints } = entry;
+    const { post, replies, watchId, entityIds, ownerTitle, accountHandle, accountKey, cat, terms, selfNames, explicitViewpoints } = entry;
     const accMed = accountBaselineMap.get(accountKey) ?? 0;
     const score = post.eng + Math.round((post.views ?? 0) * 0.02);
     const baselineMultiple = roundMultiple(score, accMed);
@@ -2453,6 +2545,7 @@ export function deriveEchoFollowup(
     return {
       key: post.key,
       watchId,
+      entityIds,
       ownerTitle,
       ...(accountHandle ? { accountKey } : {}),
       pf: post.pf,
