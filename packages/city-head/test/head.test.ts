@@ -155,16 +155,18 @@ const ROBOTS_BODY = [
   "Allow: /",
   "Allow: /.well-known/pol-head/",
   "Allow: /.well-known/pol-garden/public-preview/",
+  "Allow: /.well-known/pol-city",
+  "Allow: /.well-known/zu-recs",
+  "Allow: /.well-known/rasl/",
   "Disallow: /.well-known/zu-diff",
   "Disallow: /.well-known/zu-live",
-  "Disallow: /.well-known/zu-recs",
   "Disallow: /.well-known/zu-pack",
   "Disallow: /.well-known/zu-svc",
   "Disallow: /.well-known/zu-relay/",
   "Disallow: /.well-known/zu-blob/",
 ].join("\n");
 
-test("robots.txt allows public pages and preview assets, disallows sync and service endpoints, and names the sitemap while indexed", () => {
+test("robots.txt allows public pages, preview assets, and read endpoints, disallows sync and service endpoints, and names the sitemap while indexed", () => {
   expect(robotsTxt(SITE, true)).toBe(`${ROBOTS_BODY}\n\nSitemap: https://zuchiangmai.com/sitemap.xml\n`);
   expect(robotsTxt(SITE, false)).toBe(`${ROBOTS_BODY}\n`);
   expect(robotsTxt(undefined, true)).toBe(`${ROBOTS_BODY}\n`);
