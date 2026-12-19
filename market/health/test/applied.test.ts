@@ -153,6 +153,7 @@ const READ_ARGS: Partial<Record<Op, unknown>> = {
   exportRows: { from: 0 },
   roomLatest: { room: "room-1" },
   roomSeries: { room: "room-1", from: T - 6 * HOUR, to: T, size: HOUR },
+  roomNights: { room: "room-1", from: T - 6 * HOUR, to: T },
   roomFirst: { room: "room-1" },
   nextAt: { now: T },
   blobSeen: { sha: "a".repeat(64) },

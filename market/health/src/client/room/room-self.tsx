@@ -395,7 +395,11 @@ export function Beds({
                   {on ? t("Priority · Undo") : t("Set as Priority")}
                 </Button>
               ) : null}
-              {on ? <p className="h-note">{t("This side’s data comes before your watch and other devices.")}</p> : null}
+              {on ? (
+                <p className="h-note">
+                  {t("This side’s data is used on your Dashboard and Sleep page. Nights from your own watch or ring still come first.")}
+                </p>
+              ) : null}
             </div>
           );
         })}
@@ -515,9 +519,9 @@ function StayBody({ deps, room, stay, left }: { deps: Deps; room: RoomView; stay
             : null
         }
       />
-      <Mattress deps={deps} stay={stay} until={stay.winTo} readings={room.readings} />
+      <Mattress deps={deps} stay={stay} until={stay.winTo} readings={room.readings} first={room.first} />
       {active && room.readings.length && !room.readings.some((r) => BED_CODES.has(r.code) && r.at >= stay.from && r.value !== null) ? (
-        <p className="h-help">{t("No mattress data yet. Turn on the Eight Sleep in your room, and its data will show up here.")}</p>
+        <p className="h-help">{t("No Eight Sleep data yet. Turn on the Eight Sleep in your room, and its data will show up here.")}</p>
       ) : null}
       {room.readings.length ? null : <p className="h-help">{emptyText(stay, room.syncing || pulling)}</p>}
       {active ? <p className="h-note">{t("Your stay doesn’t end by itself. Tap “I’ve Left” when you leave.")}</p> : null}
@@ -773,9 +777,11 @@ export function RoomSelf({
                   <BedDouble />
                 </span>
                 <span>
-                  {t("Mattress data")}
+                  Eight Sleep
                   <small>
-                    {place.sides.length === 2 ? t("Left and right side of the bed") : t("Available once the Eight Sleep is turned on")}
+                    {place.sides.length === 2
+                      ? t("Heart rate, HRV, breathing and sleep, for each side of the bed, once it’s turned on")
+                      : t("Heart rate, HRV, breathing and sleep, once it’s turned on")}
                   </small>
                 </span>
               </li>
@@ -792,6 +798,11 @@ export function RoomSelf({
               <li>
                 {t(
                   "Your stay doesn’t end by itself. Tap “I’ve Left” when you leave, or data from whoever sleeps here next is recorded as yours.",
+                )}
+              </li>
+              <li>
+                {t(
+                  "While you’re checked in, your heart rate, HRV, breathing and sleep from the Eight Sleep are also added to your Dashboard and Sleep page.",
                 )}
               </li>
               <li>{t("If you ask the Health Assistant about your stay, data from the room can be sent to the AI service.")}</li>
@@ -870,8 +881,8 @@ export function RoomIntro({ back, scan }: { back: () => void; scan?: (() => void
                 <BedDouble />
               </span>
               <span>
-                {t("Mattress data")}
-                <small>{t("Available once the Eight Sleep is turned on")}</small>
+                Eight Sleep
+                <small>{t("Heart rate, HRV, breathing and sleep, once it’s turned on")}</small>
               </span>
             </li>
           </ul>

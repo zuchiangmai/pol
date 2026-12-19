@@ -195,7 +195,7 @@ export function Tracks({ tiles, go, move }: { tiles: TileModel[]; go: (path: str
 
 interface BoardParts {
   tracks?: ReactNode;
-  cards?: { key: Key; node: ReactNode }[];
+  cards?: { key: Key; node: ReactNode; full?: boolean }[];
 }
 
 export function boardTiles(
@@ -267,6 +267,6 @@ export function Board({
   };
   return children({
     tracks: <Tracks tiles={boardTiles(order, sleep, cvd)} go={go} move={move} />,
-    cards: order.map((key) => ({ key, node: big[key] })),
+    cards: order.map((key) => ({ key, node: big[key], full: key === "sleep" && !!sleep.board?.sources.length })),
   });
 }

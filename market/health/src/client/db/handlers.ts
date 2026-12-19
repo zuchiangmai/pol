@@ -71,20 +71,15 @@ import {
 } from "../lib/health/db/ocr.ts";
 import { initDb, pragmas } from "../lib/health/db/open.ts";
 import { confirmReview, lookupAlias } from "../lib/health/db/review.ts";
-import {
-  importRoom,
-  type RoomImport,
-  roomFirst,
-  roomLatest,
-  roomSeries,
-  roomStays,
-  SIDE_PRIORITY,
-  setRoomFirst,
-} from "../lib/health/db/room.ts";
+import { importRoom, type RoomImport, roomFirst, roomLatest, roomSeries, roomStays, setRoomFirst } from "../lib/health/db/room.ts";
 import { getSettings, type SettingValue, setSetting } from "../lib/health/db/setting.ts";
 import {
+  type BedNights,
+  latestBedHeart,
+  nightVitals,
   readNights,
   rebuildAllSleep,
+  roomNights,
   type SleepPage,
   type SleepSource,
   sleepPage,
@@ -98,6 +93,7 @@ import { exportJob, type Job, type PackCheck, packCheck } from "../lib/health/db
 import { begin, finish, HealthDbError, type ObsRow, parseMeta, write } from "../lib/health/db/write.ts";
 import { AppleFormatError, type AppleRow, createAppleParser } from "../lib/health/import/apple.ts";
 import { entryChunks, listEntries, mainXml, ZipError } from "../lib/health/import/zip.ts";
+import { SIDE_PRIORITY } from "../lib/health/metrics/bed.ts";
 import { seedMetrics } from "../lib/health/metrics/catalog.ts";
 import { allowedUnits } from "../lib/health/metrics/units.ts";
 import { sameUnit } from "../lib/health/ocr/unit.ts";
@@ -337,6 +333,23 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
             ...(raw ? { raw } : {}),
           });
         }
+        const own = out.findIndex((r) => r.code === "loinc:8867-4");
+        const bed = latestBedHeart(db, own < 0 ? null : num(out[own]?.start_ms));
+        if (bed)
+          out.splice(own < 0 ? out.length : own, own < 0 ? 0 : 1, {
+            code: "loinc:8867-4",
+            name: bed.name,
+            unit: bed.unit,
+            agg: bed.agg,
+            start_ms: bed.start_ms,
+            end_ms: null,
+            tz_min: bed.tz_min,
+            value: bed.value,
+            corrected: false,
+            connector: "room",
+            externalId: bed.external_id,
+            sourceName: bed.source_name,
+          });
       } finally {
         top.finalize();
         pick.finalize();
@@ -924,8 +937,12 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       return readNights(db, a.from, a.to);
     },
 
-    sleepSummary(a: { today: string; age: number | null }): { summary: Summary; sources: SleepSource[] } {
-      return { summary: sleepSummary(db, a.today, a.age), sources: sleepSources(db) };
+    sleepSummary(a: { today: string; age: number | null }): { summary: Summary; sources: SleepSource[]; vitals: SleepPage["daily"] } {
+      return { summary: sleepSummary(db, a.today, a.age), sources: sleepSources(db), vitals: nightVitals(db, a.today) };
+    },
+
+    roomNights(a: { room: string; from: number; to: number }): BedNights[] {
+      return roomNights(db, a);
     },
 
     sleepPage(a: { today: string; age: number | null; days: number }): SleepPage {

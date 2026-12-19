@@ -302,8 +302,9 @@
   .h-room-know { margin: 0; padding-inline-start: 18px; display: flex; flex-direction: column; gap: 8px; list-style: disc; font-size: 14px; color: var(--h-muted2); }
   .h-room-know li { display: list-item; }
   .h-matt { display: flex; flex-direction: column; gap: 12px; }
+  .h-bedsleep { container-type: inline-size; display: flex; flex-direction: column; gap: 12px; }
   .h-matt h3 { margin: 6px 0 0; font-size: 17px; line-height: 1.35; font-weight: 600; }
-  .h-matt h4 { margin: 4px 0 0; font-size: 14px; line-height: 1.4; font-weight: 600; color: var(--h-muted2); }
+  .h-matt > h4 { margin: 4px 0 0; font-size: 14px; line-height: 1.4; font-weight: 600; color: var(--h-muted2); }
   .h-air-tx { font-size: 20px; white-space: normal; overflow-wrap: anywhere; }
   .h-air-at { grid-area: g; font-size: 12px; color: var(--h-muted); }
   .h-trend, .h-beds { background: var(--h-card); border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 14px; box-shadow: var(--h-card-shadow); }
@@ -801,7 +802,7 @@
   .h-secs { display: grid; grid-template-columns: 1fr; gap: 12px; }
   .h-sec { background: var(--h-card); border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 12px; min-inline-size: 0; box-shadow: var(--h-card-shadow); }
   .h-sec-h { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-  .h-sec-h h2 { margin: 0; font-size: 15px; font-weight: 600; }
+  .h-sec-h :is(h2, h4) { margin: 0; font-size: 15px; font-weight: 600; color: inherit; }
   .h-sec-ab { font-size: 12px; color: var(--muted); }
   .h-sec-v { margin: 0; display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-size: 15px; }
   .h-sec-v b { font-size: 28px; line-height: 1.1; font-weight: 600; letter-spacing: -.015em; font-variant-numeric: tabular-nums; }

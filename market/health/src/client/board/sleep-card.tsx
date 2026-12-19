@@ -3,11 +3,12 @@ import { ChevronRight, Moon } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Deps } from "../deps.ts";
 import { Duration } from "../home.tsx";
-import type { SleepSource } from "../lib/health/db/sleep-night.ts";
+import type { SleepPage, SleepSource } from "../lib/health/db/sleep-night.ts";
 import { addDays } from "../lib/health/score/sleep/clock.ts";
 import type { Summary } from "../lib/health/score/sleep/summary.ts";
 import { ageOf } from "../profile.ts";
 import { type Pointer, SleepSpark } from "./sleep-chart.tsx";
+import { NIGHT_TRENDS } from "./sleep-page.tsx";
 import { SleepScore } from "./sleep-score.tsx";
 import { localToday, useToday } from "./sleep-today.ts";
 import { bandLabel, SleepSources } from "./sleep-words.tsx";
@@ -17,6 +18,7 @@ const t = domain("health");
 export interface SleepBoard {
   summary: Summary;
   sources: SleepSource[];
+  vitals?: SleepPage["daily"];
 }
 
 export const NEED = 5;
@@ -46,6 +48,10 @@ export function SleepCardView({ board, today, go }: { board: SleepBoard | null; 
   const restAvg = latest ? avgOf(rest.filter((n) => (n.asleep === null) === (latest.asleep === null)).map(value)) : null;
   const latestEff = latest ? effOf(latest) : null;
   const restEff = avgOf(rest.map(effOf).filter((v): v is number => v !== null));
+  const vitals = NIGHT_TRENDS.filter((m) => m.key !== "sdnn").flatMap((m) => {
+    const hit = board?.vitals?.find((v) => m.codes.includes(v.code));
+    return hit ? [{ key: m.key, label: m.label(), text: m.show(hit.value) }] : [];
+  });
   return (
     <section className="h-cat h-sl h-sl-tap" data-cat="sleep" aria-label={t("Sleep")}>
       <header className="h-cat-h">
@@ -112,6 +118,16 @@ export function SleepCardView({ board, today, go }: { board: SleepBoard | null; 
               ) : null}
             </li>
           ) : null}
+        </ul>
+      ) : null}
+      {vitals.length ? (
+        <ul className="h-rest">
+          {vitals.map((v) => (
+            <li key={v.key} className="h-row">
+              <span className="h-n">{v.label}</span>
+              <span className="h-v">{v.text}</span>
+            </li>
+          ))}
         </ul>
       ) : null}
       {weekly?.bedOnly ? <p className="h-cat-none">{t("This source records time in bed, not time asleep.")}</p> : null}

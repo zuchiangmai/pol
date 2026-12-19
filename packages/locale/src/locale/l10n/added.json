@@ -7221,16 +7221,10 @@
       "s": "Sleep stage"
     },
     {
-      "s": "Mattress target temperature"
-    },
-    {
       "s": "Heating or cooling setting"
     },
     {
       "s": "Heating or cooling power"
-    },
-    {
-      "s": "Mattress mode"
     },
     {
       "s": "Sleep fitness score"
@@ -7251,9 +7245,6 @@
       "s": "Smart schedule"
     },
     {
-      "s": "No reading from the mattress"
-    },
-    {
       "s": "Time in bed, this stay"
     },
     {
@@ -7264,21 +7255,6 @@
     },
     {
       "s": "Updated {time}"
-    },
-    {
-      "s": "The mattress works these out from the whole night. They belong to whoever slept in the bed, and aren’t a diagnosis."
-    },
-    {
-      "s": "Mattress, left side"
-    },
-    {
-      "s": "Mattress, right side"
-    },
-    {
-      "s": "Mattress"
-    },
-    {
-      "s": "Mattress data"
     },
     {
       "s": "A Sleep Room records data such as air temperature and humidity all night. Check in and PhysiMind keeps that data, so you can see how the room shapes your sleep."
@@ -7309,9 +7285,6 @@
       "s": "If you ask the Health Assistant about your stay, data from the room can be sent to the AI service."
     },
     {
-      "s": "May be too short: the mattress disconnected for part of this time."
-    },
-    {
       "s": "No new result"
     },
     {
@@ -7321,10 +7294,58 @@
       "s": "Couldn’t load this room’s data. Connect to the internet and try again."
     },
     {
-      "s": "No mattress data yet. Turn on the Eight Sleep in your room, and its data will show up here."
+      "s": "No Eight Sleep data yet. Turn on the Eight Sleep in your room, and its data will show up here."
     },
     {
-      "s": "Available once the Eight Sleep is turned on"
+      "s": "Heart rate, HRV, breathing and sleep, once it’s turned on"
+    },
+    {
+      "s": "Heart rate, HRV, breathing and sleep, for each side of the bed, once it’s turned on"
+    },
+    {
+      "s": "While you’re checked in, your heart rate, HRV, breathing and sleep from the Eight Sleep are also added to your Dashboard and Sleep page."
+    },
+    {
+      "s": "No reading from Eight Sleep"
+    },
+    {
+      "s": "May be too short: Eight Sleep disconnected for part of this time."
+    },
+    {
+      "s": "Eight Sleep works these out from the whole night. They belong to whoever slept in the bed, and aren’t a diagnosis."
+    },
+    {
+      "s": "Eight Sleep, left side"
+    },
+    {
+      "s": "Eight Sleep, right side"
+    },
+    {
+      "s": "Eight Sleep target temperature"
+    },
+    {
+      "s": "Eight Sleep mode"
+    },
+    {
+      "s": "Eight Sleep scores"
+    },
+    {
+      "s": "Eight Sleep sleep quality"
+    },
+    {
+      "s": "Eight Sleep sleep fitness"
+    },
+    {
+      "s": "Eight Sleep sleep routine"
+    },
+    {
+      "s": "Average heart rate during sleep"
+    },
+    {
+      "s": "This side’s data is used on your Dashboard and Sleep page. Nights from your own watch or ring still come first."
+    },
+    {
+      "s": "Someone slept on each side of the bed. Set your side as Priority to see its data on your Dashboard and Sleep page."
     }
   ],
   "hall": [

@@ -30,6 +30,12 @@ const clockOf = (m: number): string => {
   return `${String(Math.floor(r / 60)).padStart(2, "0")}:${String(r % 60).padStart(2, "0")}`;
 };
 
+export function usualTimes(nights: readonly Night[]): string | null {
+  if (!nights.length) return null;
+  const bedtime = clockOf(circMean(nights.map((n) => localMinute(n.start, n.tz))));
+  return `${bedtime} – ${clockOf(circMean(nights.map((n) => localMinute(n.end, n.tz))))}`;
+}
+
 function rangeLabel(r: Range): string {
   switch (r) {
     case 7:
@@ -47,11 +53,22 @@ function weekdayName(i: number): string {
   return new Intl.DateTimeFormat(locale(), { weekday: "short", timeZone: "UTC" }).format(new Date(Date.UTC(2024, 0, 1 + i)));
 }
 
-function Section({ title, about, children }: { title: string; about?: string | undefined; children: ReactNode }) {
+export function Section({
+  title,
+  about,
+  level = 2,
+  children,
+}: {
+  title: string;
+  about?: string | undefined;
+  level?: 2 | 4;
+  children: ReactNode;
+}) {
+  const Heading = `h${level}` as const;
   return (
     <section className="h-sec h-slp-sec" aria-label={title}>
       <header className="h-sec-h">
-        <h2>{title}</h2>
+        <Heading>{title}</Heading>
         {about ? <span className="h-sec-ab">{about}</span> : null}
       </header>
       {children}
@@ -59,7 +76,7 @@ function Section({ title, about, children }: { title: string; about?: string | u
   );
 }
 
-function Stat({
+export function Stat({
   label,
   hint,
   about,
@@ -174,7 +191,7 @@ function Change({ d, show, period }: { d: number; show: (d: number) => string; p
   );
 }
 
-function DayEnds({ days }: { days: string[] }) {
+export function DayEnds({ days }: { days: string[] }) {
   const first = days[0];
   const last = days.at(-1);
   return first && last ? (
@@ -185,46 +202,53 @@ function DayEnds({ days }: { days: string[] }) {
   ) : null;
 }
 
-const TRENDS: Array<{ key: string; codes: string[]; label: () => string; about?: () => string; show: (v: number) => string }> = [
-  {
-    key: "rmssd",
-    codes: ["x:daily_sleep_avg_hrv", "x:hrv_rmssd"],
-    label: () => t("HRV (RMSSD), during sleep"),
-    about: () =>
-      t(
-        "RMSSD is how much the time between heartbeats changes from one beat to the next, measured during sleep. It mainly reflects the body’s rest-and-recover activity. Compare it with your own usual range: a drop over several nights can come with stress, illness, alcohol or hard training.",
-      ),
-    show: (v) => t("{n, number} ms", { n: Math.round(v) }),
-  },
-  {
-    key: "sdnn",
-    codes: ["loinc:112429-6"],
-    label: () => t("HRV (SDNN), all day"),
-    about: () =>
-      t(
-        "SDNN is the overall spread of the time between heartbeats across the day. It reflects both the stress and the recovery sides of the nervous system. Compare it only with your own earlier SDNN, not with RMSSD or with other people.",
-      ),
-    show: (v) => t("{n, number} ms", { n: Math.round(v) }),
-  },
-  {
-    key: "resp",
-    codes: ["x:daily_sleep_respiratory_rate"],
-    label: () => t("Breathing rate during sleep"),
-    about: () =>
-      t(
-        "Breaths per minute while asleep. It usually stays within a narrow range of your own from night to night. A rise of a few breaths per minute above your usual can come with illness or fever.",
-      ),
-    show: (v) => t("{n, number} /min", { n: Math.round(v * 10) / 10 }),
-  },
-  {
-    key: "lowhr",
-    codes: ["x:daily_sleep_lowest_heart_rate"],
-    label: () => t("Lowest heart rate during sleep"),
-    show: (v) => t("{n, number} bpm", { n: Math.round(v) }),
-  },
-];
+export const NIGHT_TRENDS: Array<{ key: string; codes: string[]; label: () => string; about?: () => string; show: (v: number) => string }> =
+  [
+    {
+      key: "rmssd",
+      codes: ["x:daily_sleep_avg_hrv", "x:hrv_rmssd"],
+      label: () => t("HRV (RMSSD), during sleep"),
+      about: () =>
+        t(
+          "RMSSD is how much the time between heartbeats changes from one beat to the next, measured during sleep. It mainly reflects the body’s rest-and-recover activity. Compare it with your own usual range: a drop over several nights can come with stress, illness, alcohol or hard training.",
+        ),
+      show: (v) => t("{n, number} ms", { n: Math.round(v) }),
+    },
+    {
+      key: "sdnn",
+      codes: ["loinc:112429-6"],
+      label: () => t("HRV (SDNN), all day"),
+      about: () =>
+        t(
+          "SDNN is the overall spread of the time between heartbeats across the day. It reflects both the stress and the recovery sides of the nervous system. Compare it only with your own earlier SDNN, not with RMSSD or with other people.",
+        ),
+      show: (v) => t("{n, number} ms", { n: Math.round(v) }),
+    },
+    {
+      key: "resp",
+      codes: ["x:daily_sleep_respiratory_rate"],
+      label: () => t("Breathing rate during sleep"),
+      about: () =>
+        t(
+          "Breaths per minute while asleep. It usually stays within a narrow range of your own from night to night. A rise of a few breaths per minute above your usual can come with illness or fever.",
+        ),
+      show: (v) => t("{n, number} /min", { n: Math.round(v * 10) / 10 }),
+    },
+    {
+      key: "avghr",
+      codes: ["loinc:8867-4"],
+      label: () => t("Average heart rate during sleep"),
+      show: (v) => t("{n, number} bpm", { n: Math.round(v) }),
+    },
+    {
+      key: "lowhr",
+      codes: ["x:daily_sleep_lowest_heart_rate"],
+      label: () => t("Lowest heart rate during sleep"),
+      show: (v) => t("{n, number} bpm", { n: Math.round(v) }),
+    },
+  ];
 
-function Trend({
+export function Trend({
   label,
   about,
   show,
@@ -257,6 +281,20 @@ function Trend({
   );
 }
 
+function stagesOf(nights: readonly Night[]) {
+  const staged = nights.filter((n) => n.stages && n.stages.core + n.stages.deep + n.stages.rem > 0);
+  return { staged, stages: STAGE_KEYS.map((k) => ({ k, v: mean(staged.map((n) => (n.stages ? n.stages[k] : 0))) })) };
+}
+
+export function StagesPie({ nights }: { nights: readonly Night[] }) {
+  const { staged, stages } = stagesOf(nights);
+  return staged.length ? (
+    <Section title={t("Stages")} about={t("Average of {n, number} nights", { n: staged.length })} level={4}>
+      <StagePie stages={stages} />
+    </Section>
+  ) : null;
+}
+
 export function SleepPageView({
   data,
   range,
@@ -282,8 +320,7 @@ export function SleepPageView({
   const goal = s?.goal ?? null;
   const asleep = nights.map((n) => n.asleepMs).filter((v): v is number => v !== null);
   const avg = mean(asleep.length ? asleep : nights.map((n) => n.bedMs));
-  const staged = nights.filter((n) => n.stages && n.stages.core + n.stages.deep + n.stages.rem > 0);
-  const stages = STAGE_KEYS.map((k) => ({ k, v: mean(staged.map((n) => (n.stages ? n.stages[k] : 0))) }));
+  const { staged, stages } = stagesOf(nights);
   const sjl = s?.jetlag ? Math.round(s.jetlag.sjl) : 0;
   const sjlSc = s?.jetlag ? Math.round(s.jetlag.sjlSc) : 0;
   const eff = mean(nights.map((n) => n.efficiency).filter((v): v is number => v !== null));
@@ -294,6 +331,9 @@ export function SleepPageView({
     { code: "x:sleep_overall_score", label: t("Overall sleep score") },
     { code: "x:sleep_consistency", label: t("WHOOP sleep consistency") },
     { code: "x:sleep_quality", label: t("Sleep quality score") },
+    { code: "x:bed_sleep_quality_score", label: t("Eight Sleep sleep quality") },
+    { code: "x:bed_sleep_fitness_score", label: t("Eight Sleep sleep fitness") },
+    { code: "x:bed_sleep_routine_score", label: t("Eight Sleep sleep routine") },
   ]
     .map((b) => ({ ...b, v: dailyMean([b.code]) }))
     .filter((b) => b.v !== null);
@@ -350,14 +390,13 @@ export function SleepPageView({
   const used = [...new Set(nights.map((n) => n.sourceId))]
     .map((id) => data?.sources.find((x) => x.id === id))
     .filter((x): x is SleepSource => !!x);
-  const bedtime = nights.length ? clockOf(circMean(nights.map((n) => localMinute(n.start, n.tz)))) : null;
-  const wake = nights.length ? clockOf(circMean(nights.map((n) => localMinute(n.end, n.tz)))) : null;
+  const usual = usualTimes(nights);
   const before = data?.before ?? [];
   const beforeAsleep = before.map((n) => n.asleepMs).filter((v): v is number => v !== null);
   const avgBefore = asleep.length ? mean(beforeAsleep) : mean(before.map((n) => n.bedMs));
   const effBefore = mean(before.map((n) => n.efficiency).filter((v): v is number => v !== null));
   const period = rangeLabel(range);
-  const trends = TRENDS.map((m) => ({
+  const trends = NIGHT_TRENDS.map((m) => ({
     ...m,
     points: (data?.daily ?? []).filter((d) => m.codes.includes(d.code)),
     prev: mean((data?.dailyBefore ?? []).filter((d) => m.codes.includes(d.code)).map((d) => d.value)),
@@ -411,7 +450,7 @@ export function SleepPageView({
                   <small>%</small>
                 </Stat>
               ) : null}
-              {bedtime && wake ? <Stat label={t("Usual bedtime and wake time")}>{`${bedtime} – ${wake}`}</Stat> : null}
+              {usual ? <Stat label={t("Usual bedtime and wake time")}>{usual}</Stat> : null}
             </div>
             <SleepSources sources={used} />
           </Section>
