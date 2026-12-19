@@ -6,7 +6,8 @@ import { asObject, KeyState, memoryQuota } from "@pol/svc-kit";
 import { expect, test } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { BOT_SKILL_DIR, botSkill, skillCard, stageBotMemory } from "../src/bot-skills.ts";
-import { buildSystemPrompt, formatBotMemoryMarkdown } from "../src/roles.ts";
+import { renderMemoryMarkdown } from "../src/muse-memory.ts";
+import { buildSystemPrompt } from "../src/roles.ts";
 import type { SandboxBackend } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath, teamComputerKey } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
@@ -62,9 +63,9 @@ test("SYSTEM.md stays cache-stable across memory updates while MEMORY.md and .po
   expect(promptWith).toContain(".pol/bot-skills/<name>/SKILL.md");
   expect(promptWith).not.toContain("pol_memory_save");
   expect(promptWith).not.toContain("Example");
-  expect(formatBotMemoryMarkdown(memories)).toContain("Review event notices");
-  expect(formatBotMemoryMarkdown(memories)).toContain("Keep replies short");
-  expect(formatBotMemoryMarkdown(memories)).toContain(large.trim());
+  expect(renderMemoryMarkdown(memories)).toContain("Review event notices");
+  expect(renderMemoryMarkdown(memories)).toContain("Keep replies short");
+  expect(renderMemoryMarkdown(memories)).toContain(large.trim());
 });
 
 test("stageBotMemory stages only the current bot's approved Markdown and clears restored or deleted files", async () => {
