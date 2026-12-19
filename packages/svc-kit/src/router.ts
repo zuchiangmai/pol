@@ -1,14 +1,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ThinkingContent } from "@earendil-works/pi-ai";
-import {
-  appendOpenAIReasoningDetail,
-  decodeThinkingSignature,
-  encodeThinkingSignature,
-  OPENAI_COMPLETIONS_REASONING_FIELDS,
-  parseOpenAIReasoningDetail,
-} from "@earendil-works/pi-ai/api/openai-completions-reasoning";
-import { SseDecoder } from "@earendil-works/pi-ai/utils/sse";
+import { type AssistantMessage, type AssistantMessageEventStream, normalizeContext, type ThinkingContent } from "@earendil-works/pi-ai";
+import { stream as streamAnthropicMessages } from "@earendil-works/pi-ai/api/anthropic-messages";
+import { stream as streamOpenAiCompletions } from "@earendil-works/pi-ai/api/openai-completions";
+import { decodeThinkingSignature } from "@earendil-works/pi-ai/api/openai-completions-reasoning";
+import { type ServerSentEvent, SseDecoder } from "@earendil-works/pi-ai/utils/sse";
 import { type Live, readLive } from "@pol/boot/config";
 import type { Context } from "cordis";
 import { type AiBilling, AiPreflightError, billingAttempt } from "./ai-execution.ts";
@@ -39,7 +35,13 @@ import {
 import { chatAttempt, type StreamUsage } from "./chat-billing.ts";
 import { chatParameters, modelMetadata } from "./model-metadata.ts";
 import { type ModelUsage, meterChat, projectedInput, useHighDetail } from "./model-usage.ts";
-import { fetchWithSplitTimeouts, modelStreamIdleTimeoutMs, modelStreamTimeoutMs, resolveCompletionMaxTokens } from "./pi-stream.ts";
+import {
+  adaptJsonProxyResponseToSse,
+  fetchWithSplitTimeouts,
+  modelStreamIdleTimeoutMs,
+  modelStreamTimeoutMs,
+  resolveCompletionMaxTokens,
+} from "./pi-stream.ts";
 import { SvcFailure } from "./provider.ts";
 import { StateFile } from "./state-file.ts";
 import {
@@ -994,47 +996,39 @@ export class CityServiceHub {
   }
 }
 
-async function readSseEvents(
-  providerLabel: string,
-  body: ReadableStream<Uint8Array>,
-  signal: AbortSignal | undefined,
-  onEvent: (frame: { readonly event: string; readonly data: string }) => boolean | undefined,
-): Promise<void> {
-  const reader = body.getReader();
-  const decoder = new SseDecoder();
-  let shouldCancel = false;
+const PI_EMPTY_CONTEXT = normalizeContext({ messages: [] });
+const PI_STREAM_WALL_TIMEOUT_MS = 3_600_000;
 
-  try {
-    while (true) {
-      let chunkResult: ReadableStreamReadResult<Uint8Array>;
-      try {
-        chunkResult = await reader.read();
-      } catch (err) {
-        signal?.throwIfAborted();
-        if (err instanceof ProviderError) throw err;
-        throw new ProviderError(providerLabel, 0, err instanceof Error ? err.message : "");
-      }
-      if (chunkResult.done) break;
-      for (const ev of decoder.push(chunkResult.value)) {
-        if (onEvent({ event: ev.event ?? "", data: ev.data }) === true) {
-          shouldCancel = true;
-          break;
-        }
-      }
-      if (shouldCancel) break;
-    }
-    if (!shouldCancel) {
-      for (const ev of decoder.end()) {
-        if (onEvent({ event: ev.event ?? "", data: ev.data }) === true) {
-          shouldCancel = true;
-          break;
-        }
-      }
-    }
-  } finally {
-    if (shouldCancel) await reader.cancel().catch(() => undefined);
-    reader.releaseLock();
-  }
+function hasStreamHooks(req: RoutedChatRequest): boolean {
+  return typeof req.onDelta === "function" || typeof req.onThinkingDelta === "function" || typeof req.onToolCallDelta === "function";
+}
+
+function postProviderJson(opts: {
+  readonly url: string;
+  readonly headers: Record<string, string>;
+  readonly body: Record<string, unknown>;
+  readonly providerLabel: string;
+  readonly fetcher: typeof fetch;
+  readonly timeoutMs: number;
+  readonly idleTimeoutMs?: number;
+  readonly signal?: AbortSignal;
+}): Promise<Response> {
+  return fetchWithSplitTimeouts(
+    opts.url,
+    {
+      method: "POST",
+      headers: opts.headers,
+      body: JSON.stringify(opts.body),
+      signal: opts.signal ?? null,
+    },
+    {
+      providerLabel: opts.providerLabel,
+      fetcher: opts.fetcher,
+      headerTimeoutMs: opts.timeoutMs,
+      ...(opts.idleTimeoutMs !== undefined ? { idleTimeoutMs: opts.idleTimeoutMs } : {}),
+      ...(opts.signal ? { signal: opts.signal } : {}),
+    },
+  );
 }
 
 async function sendChatAttempt(options: Parameters<typeof chatAttempt>[0]): Promise<RoutedChatAnswer> {
@@ -1097,37 +1091,6 @@ function emitToolCallDelta(req: RoutedChatRequest, delta: RoutedToolCallDelta): 
   if (!req.signal?.aborted) req.onToolCallDelta?.(delta);
 }
 
-type OpenAiReasoningDetail = NonNullable<ReturnType<typeof parseOpenAIReasoningDetail>>;
-type OpenAiReasoningField = (typeof OPENAI_COMPLETIONS_REASONING_FIELDS)[number];
-
-function buildOpenAiThinkingBlocks(
-  thinkingText: string,
-  reasoningField: OpenAiReasoningField | undefined,
-  reasoningDetails: readonly OpenAiReasoningDetail[],
-  reasoningOpaque: string | undefined,
-): readonly ThinkingContent[] | undefined {
-  if (!thinkingText && reasoningDetails.length === 0 && !reasoningOpaque) return undefined;
-  let thinkingSignature: string | undefined;
-  if (reasoningDetails.length > 0) {
-    thinkingSignature = encodeThinkingSignature({ kind: "details", details: [...reasoningDetails] });
-  } else if (reasoningOpaque) {
-    thinkingSignature = encodeThinkingSignature({
-      kind: "opaque",
-      ...(reasoningField ? { field: reasoningField } : {}),
-      opaque: reasoningOpaque,
-    });
-  } else if (reasoningField) {
-    thinkingSignature = encodeThinkingSignature({ kind: "field", field: reasoningField });
-  }
-  return [
-    {
-      type: "thinking",
-      thinking: thinkingText,
-      ...(thinkingSignature ? { thinkingSignature } : {}),
-    },
-  ];
-}
-
 function serializeOpenAiAssistantThinking(
   thinking: readonly ThinkingContent[] | undefined,
   isDeepSeek: boolean,
@@ -1137,8 +1100,10 @@ function serializeOpenAiAssistantThinking(
   if (!thinking || thinking.length === 0) {
     return isDeepSeek && thinkActive && hasToolCalls ? { reasoning_content: "" } : {};
   }
-  const textParts = thinking.map((b) => b.thinking).filter((t) => t.length > 0);
-  const thinkingText = textParts.join("\n");
+  const thinkingText = thinking
+    .map((b) => b.thinking)
+    .filter((t) => t.length > 0)
+    .join("\n");
   for (const block of thinking) {
     const decoded = decodeThinkingSignature(block.thinkingSignature);
     if (decoded?.kind === "details") {
@@ -1158,347 +1123,286 @@ function serializeOpenAiAssistantThinking(
       return { [decoded.field]: thinkingText };
     }
   }
-  const defaultField = isDeepSeek ? "reasoning_content" : "reasoning";
-  return { [defaultField]: thinkingText };
+  return { [isDeepSeek ? "reasoning_content" : "reasoning"]: thinkingText };
 }
 
-async function parseOpenAiSseStream(opts: {
-  readonly provider: string;
-  readonly providerLabel: string;
-  readonly model: string;
-  readonly req: RoutedChatRequest;
-  readonly report: StreamUsage;
-  readonly body: ReadableStream<Uint8Array>;
-}): Promise<RoutedChatAnswer> {
-  let resolvedModel = opts.model;
-  let finishReason: string | undefined;
-  let complete = false;
-  const reported = opts.report.usage;
-  let created: number | undefined;
-  let sawFrame = false;
-  const textParts: string[] = [];
-  const thinkingParts: string[] = [];
-  let reasoningField: OpenAiReasoningField | undefined;
-  const reasoningDetails: OpenAiReasoningDetail[] = [];
-  let reasoningOpaque: string | undefined;
-  const toolCallMap = new Map<number, { id: string; name: string; args: string }>();
+interface SseInspection {
+  sawFrame: boolean;
+  sawDone: boolean;
+  transportError?: unknown;
+  errorUsage?: Record<string, unknown>;
+  streamError?: { readonly code: number; readonly message: string };
+}
 
-  await readSseEvents(opts.providerLabel, opts.body, opts.req.signal, ({ data }) => {
-    const trimmed = data.trim();
-    if (!trimmed) return false;
-    if (trimmed === "[DONE]") {
-      complete = true;
-      sawFrame = true;
-      return true;
-    }
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(trimmed);
-    } catch {
-      return false;
-    }
-    const chunk = asObject(parsed);
-    if (!chunk) return false;
-    if (typeof chunk.id === "string") opts.report.id = chunk.id;
-    if (typeof chunk.created === "number") opts.report.created = chunk.created;
-    const usage = asObject(chunk.usage);
-    if (usage) {
-      sawFrame = true;
-      Object.assign(reported, usage);
-    }
-    const errObj = asObject(chunk.error);
-    if (
-      errObj &&
-      (opts.req.turnRoutes || opts.req.liveDraft || (textParts.length === 0 && thinkingParts.length === 0 && toolCallMap.size === 0))
-    ) {
-      const code = typeof errObj.code === "number" && errObj.code >= 400 && errObj.code < 600 ? Math.round(errObj.code) : 502;
-      const msg = typeof errObj.message === "string" ? errObj.message.slice(0, 200) : "stream error";
-      throw new ProviderError(opts.providerLabel, code, msg);
-    }
-    if (typeof chunk.model === "string" && chunk.model.trim() !== "") {
-      resolvedModel = chunk.model;
-    }
-    if (typeof chunk.created === "number") created = chunk.created;
-    const choices = asArray(chunk.choices);
-    if (choices) {
-      sawFrame = true;
-      for (const rawChoice of choices) {
-        const choice = asObject(rawChoice);
-        if (!choice) continue;
-        if (typeof choice.finish_reason === "string" && choice.finish_reason !== "") {
-          finishReason = choice.finish_reason;
-        }
-        const delta = asObject(choice.delta) ?? asObject(choice.message);
-        if (!delta) continue;
-        let sawReasoningText = false;
-        for (const field of OPENAI_COMPLETIONS_REASONING_FIELDS) {
-          const val = delta[field];
-          if (typeof val === "string" && val.length > 0) {
-            reasoningField ??= field;
-            thinkingParts.push(val);
-            emitThinkingDelta(opts.req, val);
-            sawReasoningText = true;
-            break;
-          }
-        }
-        const rawDetails = asArray(delta.reasoning_details);
-        if (rawDetails) {
-          for (const item of rawDetails) {
-            const detail = parseOpenAIReasoningDetail(item);
-            if (!detail) continue;
-            appendOpenAIReasoningDetail(reasoningDetails, detail);
-            if (!sawReasoningText && detail.type === "reasoning.text" && detail.text.length > 0) {
-              thinkingParts.push(detail.text);
-              emitThinkingDelta(opts.req, detail.text);
-            }
-          }
-        }
-        if (typeof delta.reasoning_opaque === "string" && delta.reasoning_opaque.length > 0) {
-          reasoningOpaque = delta.reasoning_opaque;
-        }
-        if (typeof delta.content === "string" && delta.content.length > 0) {
-          textParts.push(delta.content);
-          emitDelta(opts.req, delta.content);
-        }
-        const rawCalls = asArray(delta.tool_calls);
-        if (rawCalls) {
-          for (let i = 0; i < rawCalls.length; i++) {
-            const tc = asObject(rawCalls[i]);
-            if (!tc) continue;
-            const idx = typeof tc.index === "number" && Number.isFinite(tc.index) ? tc.index : i;
-            let entry = toolCallMap.get(idx);
-            if (!entry) {
-              entry = { id: "", name: "", args: "" };
-              toolCallMap.set(idx, entry);
-            }
-            if (typeof tc.id === "string" && tc.id !== "") entry.id = tc.id;
-            const fn = asObject(tc.function);
-            let argsDelta: string | undefined;
-            if (fn) {
-              if (typeof fn.name === "string" && fn.name !== "") {
-                if (!entry.name) entry.name = fn.name;
-                else if (fn.name !== entry.name) entry.name += fn.name;
-              }
-              if (typeof fn.arguments === "string" && fn.arguments.length > 0) {
-                entry.args += fn.arguments;
-                argsDelta = fn.arguments;
-              }
-            }
-            emitToolCallDelta(opts.req, {
-              index: idx,
-              ...(entry.id ? { id: entry.id } : {}),
-              ...(entry.name ? { name: entry.name } : {}),
-              ...(argsDelta ? { argumentsDelta: argsDelta } : {}),
-            });
-          }
-        }
+function inspectSseResponse(response: Response): { readonly response: Response; readonly state: SseInspection } {
+  const state: SseInspection = { sawFrame: false, sawDone: false };
+  if (!response.body) return { response, state };
+  const reader = response.body.getReader();
+  const decoder = new SseDecoder();
+  const encoder = new TextEncoder();
+  const forwardFrames = (frames: Iterable<ServerSentEvent>, out: string[]) => {
+    for (const ev of frames) {
+      const trimmed = ev.data.trim();
+      if (!trimmed) continue;
+      if (trimmed === "[DONE]") {
+        state.sawFrame = true;
+        state.sawDone = true;
+        out.push("data: [DONE]\n\n");
+        continue;
       }
+      if (!trimmed.startsWith("{")) continue;
+      if (ev.event === "error" || trimmed.includes('"error"')) {
+        try {
+          const parsed = asObject(JSON.parse(trimmed));
+          const errObj = asObject(parsed?.error);
+          if (parsed && (errObj || parsed.type === "error" || ev.event === "error")) {
+            const usage = asObject(parsed.usage);
+            if (usage) state.errorUsage = { ...state.errorUsage, ...usage };
+            const code = typeof errObj?.code === "number" && errObj.code >= 400 && errObj.code < 600 ? Math.round(errObj.code) : 502;
+            state.streamError = { code, message: typeof errObj?.message === "string" ? errObj.message.slice(0, 200) : "stream error" };
+          }
+        } catch {}
+      }
+      out.push(`${ev.event ? `event: ${ev.event}\n` : ""}data: ${trimmed}\n\n`);
     }
-    return false;
+  };
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      while (true) {
+        let chunk: ReadableStreamReadResult<Uint8Array>;
+        try {
+          chunk = await reader.read();
+        } catch (err) {
+          state.transportError = err;
+          controller.error(err);
+          return;
+        }
+        const out: string[] = [];
+        forwardFrames(chunk.done ? decoder.end() : decoder.push(chunk.value), out);
+        if (out.length > 0) controller.enqueue(encoder.encode(out.join("")));
+        if (chunk.done) {
+          controller.close();
+          return;
+        }
+        if (out.length > 0) return;
+      }
+    },
+    cancel(reason) {
+      return reader.cancel(reason);
+    },
   });
-
-  if (!sawFrame) {
-    throw new ProviderError(opts.providerLabel, 502, "the stream had no frames");
-  }
-  if ((opts.req.turnRoutes || opts.req.liveDraft) && !complete && !finishReason)
-    throw new ProviderError(opts.providerLabel, 502, "the stream ended early");
-  const text = textParts.join("");
-  const thinking = buildOpenAiThinkingBlocks(thinkingParts.join(""), reasoningField, reasoningDetails, reasoningOpaque);
-  const sortedCalls = [...toolCallMap.entries()]
-    .sort(([a], [b]) => a - b)
-    .filter(([, entry]) => entry.name !== "")
-    .map(([idx, entry]) => ({
-      id: entry.id || `call_${idx}`,
-      type: "function",
-      function: {
-        name: entry.name,
-        arguments: entry.args,
-      },
-    }));
-  const calls = sortedCalls.length > 0 ? sortedCalls : undefined;
   return {
-    text,
-    ...(thinking ? { thinking } : {}),
-    ...(calls ? { calls } : {}),
-    provider: opts.providerLabel,
-    model: resolvedModel,
-    ...meterChat({ provider: opts.provider, model: resolvedModel }, opts.req, text, calls, reported, created),
-    cut: finishReason === "length",
+    response: new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers }),
+    state,
   };
 }
 
-async function parseAnthropicSseStream(opts: {
+async function consumePiAiResponse(opts: {
+  readonly api: "openai-completions" | "anthropic-messages";
+  readonly provider: string;
+  readonly providerLabel: string;
+  readonly baseUrl: string;
   readonly model: string;
   readonly req: RoutedChatRequest;
+  readonly res: Response;
+  readonly jsonData: Record<string, unknown> | undefined;
   readonly report: StreamUsage;
-  readonly body: ReadableStream<Uint8Array>;
+  readonly emitStreamCallbacks: boolean;
 }): Promise<RoutedChatAnswer> {
-  let resolvedModel = opts.model;
-  let stopReason: string | undefined;
-  const reported = opts.report.usage;
-  let sawFrame = false;
-  const textParts: string[] = [];
-  const thinkingMap = new Map<number, { thinking: string; signature: string; redacted?: boolean }>();
-  const toolBlocks = new Map<number, { id: string; name: string; jsonParts: string[]; initialInput?: Record<string, unknown> }>();
+  const isPreReadJson = opts.jsonData !== undefined;
+  let sourceResponse = opts.res;
+  if (isPreReadJson) {
+    const adapted = adaptJsonProxyResponseToSse(opts.res, JSON.stringify(opts.jsonData), opts.api);
+    if (!adapted) throw new ProviderError(opts.providerLabel, 502, "the answer has no message");
+    sourceResponse = adapted;
+  }
 
-  await readSseEvents("Anthropic", opts.body, opts.req.signal, ({ event, data }) => {
-    const trimmed = data.trim();
-    if (!trimmed || trimmed === "[DONE]") return trimmed === "[DONE]";
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(trimmed);
-    } catch {
-      return false;
+  const inspected = inspectSseResponse(sourceResponse);
+  const liveSignal = isPreReadJson ? undefined : opts.req.signal;
+  const streamController = new AbortController();
+  const onCallerAbort = () => {
+    if (!streamController.signal.aborted) streamController.abort(liveSignal?.reason);
+  };
+  if (liveSignal?.aborted) streamController.abort(liveSignal.reason);
+  else liveSignal?.addEventListener("abort", onCallerAbort, { once: true });
+
+  const onProviderStreamEvent = (rawEvent: unknown) => {
+    const obj = asObject(rawEvent);
+    if (!obj) return;
+    if (opts.api === "anthropic-messages") {
+      if (typeof obj.type === "string") inspected.state.sawFrame = true;
+      const src = obj.type === "message_start" ? asObject(obj.message) : obj.type === "message_delta" ? obj : undefined;
+      if (typeof src?.id === "string") opts.report.id = src.id;
+      Object.assign(opts.report.usage, asObject(src?.usage) ?? {});
+      return;
     }
-    const payload = asObject(parsed);
-    if (!payload) return false;
-    const kind = typeof payload.type === "string" ? payload.type : event;
-    if (kind === "error") {
-      Object.assign(reported, asObject(payload.usage) ?? {});
-      const errObj = asObject(payload.error);
-      const msg = typeof errObj?.message === "string" ? errObj.message.slice(0, 200) : "stream error";
-      throw new ProviderError("Anthropic", 502, msg);
-    }
-    if (kind === "message_start") {
-      sawFrame = true;
-      const msg = asObject(payload.message);
-      if (typeof msg?.id === "string") opts.report.id = msg.id;
-      if (typeof msg?.model === "string" && msg.model.trim() !== "") resolvedModel = msg.model;
-      if (typeof msg?.stop_reason === "string" && msg.stop_reason !== "") stopReason = msg.stop_reason;
-      const usage = asObject(msg?.usage);
-      if (usage) Object.assign(reported, usage);
-      return false;
-    }
-    if (kind === "content_block_start") {
-      sawFrame = true;
-      const idx = typeof payload.index === "number" && Number.isFinite(payload.index) ? payload.index : toolBlocks.size + thinkingMap.size;
-      const block = asObject(payload.content_block);
-      if (block?.type === "text" && typeof block.text === "string" && block.text.length > 0) {
-        textParts.push(block.text);
-        emitDelta(opts.req, block.text);
-      } else if (block?.type === "thinking") {
-        const initThink = typeof block.thinking === "string" ? block.thinking : "";
-        const initSig = typeof block.signature === "string" ? block.signature : "";
-        thinkingMap.set(idx, { thinking: initThink, signature: initSig });
-        if (initThink.length > 0) emitThinkingDelta(opts.req, initThink);
-      } else if (block?.type === "redacted_thinking") {
-        const dataStr = typeof block.data === "string" ? block.data : "";
-        thinkingMap.set(idx, { thinking: "", signature: dataStr, redacted: true });
-      } else if (block?.type === "tool_use" && typeof block.name === "string" && block.name.trim() !== "") {
-        const initInput = asObject(block.input);
-        const id = typeof block.id === "string" && block.id.trim() !== "" ? block.id : "";
-        toolBlocks.set(idx, {
-          id,
-          name: block.name,
-          jsonParts: [],
-          ...(initInput && Object.keys(initInput).length > 0 ? { initialInput: initInput } : {}),
-        });
-        emitToolCallDelta(opts.req, {
-          index: idx,
-          ...(id ? { id } : {}),
-          name: block.name,
-        });
-      }
-      return false;
-    }
-    if (kind === "content_block_delta") {
-      sawFrame = true;
-      const delta = asObject(payload.delta);
-      const idx = typeof payload.index === "number" && Number.isFinite(payload.index) ? payload.index : 0;
-      if (delta?.type === "text_delta" && typeof delta.text === "string" && delta.text.length > 0) {
-        textParts.push(delta.text);
-        emitDelta(opts.req, delta.text);
-      } else if (delta?.type === "thinking_delta" && typeof delta.thinking === "string" && delta.thinking.length > 0) {
-        let entry = thinkingMap.get(idx);
-        if (!entry) {
-          entry = { thinking: "", signature: "" };
-          thinkingMap.set(idx, entry);
+    if (typeof obj.id === "string") opts.report.id = obj.id;
+    if (typeof obj.created === "number") opts.report.created = obj.created;
+    const usage = asObject(obj.usage) ?? asObject(asObject(asArray(obj.choices)?.[0])?.usage);
+    if (usage) Object.assign(opts.report.usage, usage);
+    if (usage || Array.isArray(obj.choices)) inspected.state.sawFrame = true;
+  };
+
+  const baseModel = {
+    id: opts.model,
+    name: opts.model,
+    baseUrl: opts.baseUrl,
+    reasoning: true,
+    input: ["text", "image"] as ("text" | "image")[],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: 200_000,
+    maxTokens: 32_768,
+  };
+  const sharedStreamOpts = {
+    apiKey: "pi-stream",
+    maxRetries: 0,
+    timeoutMs: PI_STREAM_WALL_TIMEOUT_MS,
+    signal: streamController.signal,
+    fetch: async () => inspected.response,
+    onProviderStreamEvent,
+  };
+  const piStream: AssistantMessageEventStream =
+    opts.api === "anthropic-messages"
+      ? streamAnthropicMessages(
+          { ...baseModel, api: "anthropic-messages", provider: "anthropic", compat: { supportsMessageThreads: false } },
+          PI_EMPTY_CONTEXT,
+          { ...sharedStreamOpts, claudeCodeToolNames: false },
+        )
+      : streamOpenAiCompletions(
+          { ...baseModel, api: "openai-completions", provider: opts.provider, compat: { supportsFinishReason: false } },
+          PI_EMPTY_CONTEXT,
+          sharedStreamOpts,
+        );
+
+  let finalMessage: AssistantMessage | undefined;
+  let streamFailure: AssistantMessage | undefined;
+  let emittedThinkingDelta = false;
+  const toolStates = new Map<number, { ordinal: number; sentId: string; sentName: string; rawArgs: string }>();
+
+  try {
+    for await (const ev of piStream) {
+      if (ev.type === "thinking_delta") {
+        if (opts.emitStreamCallbacks && ev.delta.length > 0) {
+          emittedThinkingDelta = true;
+          emitThinkingDelta(opts.req, ev.delta);
         }
-        entry.thinking += delta.thinking;
-        emitThinkingDelta(opts.req, delta.thinking);
-      } else if (delta?.type === "signature_delta" && typeof delta.signature === "string" && delta.signature.length > 0) {
-        let entry = thinkingMap.get(idx);
-        if (!entry) {
-          entry = { thinking: "", signature: "" };
-          thinkingMap.set(idx, entry);
+        liveSignal?.throwIfAborted();
+      } else if (ev.type === "text_delta") {
+        if (opts.emitStreamCallbacks && ev.delta.length > 0) emitDelta(opts.req, ev.delta);
+        liveSignal?.throwIfAborted();
+      } else if (ev.type === "toolcall_start" || ev.type === "toolcall_delta") {
+        const b = ev.partial.content[ev.contentIndex];
+        let st = toolStates.get(ev.contentIndex);
+        if (!st) {
+          st = { ordinal: toolStates.size, sentId: "", sentName: "", rawArgs: "" };
+          toolStates.set(ev.contentIndex, st);
         }
-        entry.signature += delta.signature;
-      } else if (delta?.type === "input_json_delta" && typeof delta.partial_json === "string") {
-        const toolIdx =
-          typeof payload.index === "number" && Number.isFinite(payload.index) ? payload.index : Math.max(0, toolBlocks.size - 1);
-        const entry = toolBlocks.get(toolIdx);
-        if (entry && delta.partial_json.length > 0) {
-          entry.jsonParts.push(delta.partial_json);
+        const argsDelta = ev.type === "toolcall_delta" && ev.delta.length > 0 ? ev.delta : undefined;
+        if (argsDelta) st.rawArgs += argsDelta;
+        const newId = b?.type === "toolCall" && b.id && !st.sentId ? b.id : undefined;
+        const newName = b?.type === "toolCall" && b.name && !st.sentName ? b.name : undefined;
+        if (newId) st.sentId = newId;
+        if (newName) st.sentName = newName;
+        if (opts.emitStreamCallbacks && (newId || newName || argsDelta)) {
           emitToolCallDelta(opts.req, {
-            index: toolIdx,
-            ...(entry.id ? { id: entry.id } : {}),
-            name: entry.name,
-            argumentsDelta: delta.partial_json,
+            index: st.ordinal,
+            ...(newId ? { id: newId } : {}),
+            ...(newName ? { name: newName } : {}),
+            ...(argsDelta ? { argumentsDelta: argsDelta } : {}),
           });
         }
+        liveSignal?.throwIfAborted();
+      } else if (ev.type === "done") {
+        finalMessage = ev.message;
+      } else if (ev.type === "error") {
+        streamFailure = ev.error;
       }
-      return false;
     }
-    if (kind === "message_delta") {
-      sawFrame = true;
-      const delta = asObject(payload.delta);
-      if (typeof delta?.stop_reason === "string" && delta.stop_reason !== "") stopReason = delta.stop_reason;
-      const usage = asObject(payload.usage);
-      if (usage) Object.assign(reported, usage);
-      return false;
-    }
-    if (kind === "message_stop") {
-      sawFrame = true;
-      return true;
-    }
-    return false;
-  });
-
-  if (!sawFrame) {
-    throw new ProviderError("Anthropic", 502, "the stream had no frames");
+  } finally {
+    liveSignal?.removeEventListener("abort", onCallerAbort);
+    if (!streamController.signal.aborted) streamController.abort();
+    void piStream.result().catch(() => undefined);
   }
-  if ((opts.req.turnRoutes || opts.req.liveDraft) && !stopReason) throw new ProviderError("Anthropic", 502, "the stream ended early");
-  const text = textParts.join("");
-  const thinking: ThinkingContent[] = [...thinkingMap.entries()]
-    .sort(([a], [b]) => a - b)
-    .filter(([, b]) => b.thinking.length > 0 || b.signature.length > 0 || b.redacted)
-    .map(([, b]) => ({
-      type: "thinking",
-      thinking: b.thinking,
-      ...(b.signature ? { thinkingSignature: b.signature } : {}),
-      ...(b.redacted ? { redacted: true } : {}),
-    }));
-  const calls = [...toolBlocks.entries()]
-    .sort(([a], [b]) => a - b)
-    .filter(([, b]) => b.name !== "")
-    .map(([, b], i) => {
-      const rawJson = b.jsonParts.join("").trim();
-      let args = JSON.stringify(b.initialInput ?? {});
-      if (rawJson !== "") {
-        try {
-          const parsed = asObject(JSON.parse(rawJson));
-          args = parsed ? JSON.stringify(parsed) : rawJson;
-        } catch {
-          args = rawJson;
+
+  if (inspected.state.errorUsage) Object.assign(opts.report.usage, inspected.state.errorUsage);
+  liveSignal?.throwIfAborted();
+  if (inspected.state.transportError !== undefined) {
+    if (inspected.state.transportError instanceof ProviderError) throw inspected.state.transportError;
+    throw new ProviderError(
+      opts.providerLabel,
+      0,
+      inspected.state.transportError instanceof Error ? inspected.state.transportError.message : "",
+    );
+  }
+  if (inspected.state.streamError !== undefined) {
+    throw new ProviderError(opts.providerLabel, inspected.state.streamError.code, inspected.state.streamError.message);
+  }
+  if (!inspected.state.sawFrame) throw new ProviderError(opts.providerLabel, 502, "the stream had no frames");
+  if (streamFailure || !finalMessage) {
+    throw new ProviderError(opts.providerLabel, 502, (streamFailure?.errorMessage ?? "stream error").slice(0, 200));
+  }
+  if (
+    opts.api === "openai-completions" &&
+    (opts.req.turnRoutes || opts.req.liveDraft) &&
+    !inspected.state.sawDone &&
+    !finalMessage.rawStopReason
+  ) {
+    throw new ProviderError(opts.providerLabel, 502, "the stream ended early");
+  }
+
+  const resolvedModel = finalMessage.responseModel?.trim() || opts.model;
+  const textParts: string[] = [];
+  const thinkingBlocks: ThinkingContent[] = [];
+  const calls: Array<Record<string, unknown>> = [];
+
+  for (let i = 0; i < finalMessage.content.length; i++) {
+    const block = finalMessage.content[i];
+    if (!block) continue;
+    if (block.type === "text") {
+      textParts.push(block.text);
+    } else if (block.type === "thinking") {
+      let thinkingText = block.redacted ? "" : block.thinking;
+      if (!block.redacted && thinkingText === "" && block.thinkingSignature) {
+        const decoded = decodeThinkingSignature(block.thinkingSignature);
+        if (decoded?.kind === "details") {
+          thinkingText = decoded.details.flatMap((d) => (d.type === "reasoning.text" && d.text.length > 0 ? [d.text] : [])).join("");
+          if (opts.emitStreamCallbacks && !emittedThinkingDelta && thinkingText.length > 0) emitThinkingDelta(opts.req, thinkingText);
         }
       }
-      return {
-        id: b.id || `call_${i + 1}`,
-        type: "function",
-        function: {
-          name: b.name,
-          arguments: args,
-        },
-      };
-    });
+      const sig = block.thinkingSignature || undefined;
+      if (thinkingText.length > 0 || sig || block.redacted) {
+        thinkingBlocks.push({
+          type: "thinking",
+          thinking: thinkingText,
+          ...(sig ? { thinkingSignature: sig } : {}),
+          ...(block.redacted ? { redacted: true } : {}),
+        });
+      }
+    } else if (block.type === "toolCall" && block.name !== "") {
+      const st = toolStates.get(i);
+      const args =
+        opts.api === "anthropic-messages"
+          ? block.argumentsError
+            ? st?.rawArgs.trim() || "{}"
+            : JSON.stringify(block.arguments ?? {})
+          : st && st.rawArgs.length > 0
+            ? st.rawArgs
+            : JSON.stringify(block.arguments ?? {});
+      const fallbackId = opts.api === "anthropic-messages" ? `call_${calls.length + 1}` : `call_${calls.length}`;
+      calls.push({ id: block.id || fallbackId, type: "function", function: { name: block.name, arguments: args } });
+    }
+  }
+
+  const text = textParts.join("");
+  const outCalls = calls.length > 0 ? calls : undefined;
   return {
     text,
-    ...(thinking.length > 0 ? { thinking } : {}),
-    ...(calls.length > 0 ? { calls } : {}),
-    provider: "Anthropic",
+    ...(thinkingBlocks.length > 0 ? { thinking: thinkingBlocks } : {}),
+    ...(outCalls ? { calls: outCalls } : {}),
+    provider: opts.providerLabel,
     model: resolvedModel,
-    ...meterChat({ provider: "anthropic", model: resolvedModel }, opts.req, text, calls, reported),
-    cut: stopReason === "max_tokens",
+    ...meterChat({ provider: opts.provider, model: resolvedModel }, opts.req, text, outCalls, opts.report.usage, opts.report.created),
+    cut: finalMessage.stopReason === "length",
   };
 }
 
@@ -1519,31 +1423,22 @@ export async function callOpenAiCompatible(opts: {
   const base = opts.baseUrl.replace(/\/+$/, "");
   const provider = opts.providerId ?? PROVIDER_CATALOG.find((meta) => meta.defaultBase === base)?.id ?? "custom";
   const url = `${base}/chat/completions`;
-  const wantStream =
-    typeof opts.req.onDelta === "function" ||
-    typeof opts.req.onThinkingDelta === "function" ||
-    typeof opts.req.onToolCallDelta === "function";
+  const wantStream = hasStreamHooks(opts.req);
   const idleTimeoutMs = opts.req.idleTimeoutMs ?? opts.idleTimeoutMs;
-  const postResponse = async (body: Record<string, unknown>): Promise<Response> =>
-    fetchWithSplitTimeouts(
+  const postResponse = (body: Record<string, unknown>): Promise<Response> =>
+    postProviderJson({
       url,
-      {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          ...(opts.key ? { authorization: `Bearer ${opts.key}` } : {}),
-        },
-        body: JSON.stringify(body),
-        signal: opts.req.signal ?? null,
+      headers: {
+        "content-type": "application/json",
+        ...(opts.key ? { authorization: `Bearer ${opts.key}` } : {}),
       },
-      {
-        providerLabel: opts.providerLabel,
-        fetcher,
-        headerTimeoutMs: opts.timeoutMs,
-        ...(idleTimeoutMs !== undefined ? { idleTimeoutMs } : {}),
-        ...(opts.req.signal ? { signal: opts.req.signal } : {}),
-      },
-    );
+      body,
+      providerLabel: opts.providerLabel,
+      fetcher,
+      timeoutMs: opts.timeoutMs,
+      ...(idleTimeoutMs !== undefined ? { idleTimeoutMs } : {}),
+      ...(opts.req.signal ? { signal: opts.req.signal } : {}),
+    });
 
   const isDeepSeek = opts.providerLabel === "DeepSeek" || opts.baseUrl.includes("deepseek.com");
   const openRouterExplicitCache = provider === "openrouter" && /^(?:anthropic|google)\//i.test(opts.model);
@@ -1617,70 +1512,24 @@ export async function callOpenAiCompatible(opts: {
     ...(opts.openRouterZdr ? { provider: { zdr: true, data_collection: "deny" } } : {}),
   };
 
-  const parse = async (
+  const parse = (
     res: Response,
     answer: Record<string, unknown> | undefined,
     report: StreamUsage,
     req: RoutedChatRequest,
-  ): Promise<RoutedChatAnswer> => {
-    const contentType = (res.headers.get("content-type") ?? "").toLowerCase();
-    if (wantStream && contentType.includes("text/event-stream") && res.body) {
-      return parseOpenAiSseStream({
-        provider,
-        providerLabel: opts.providerLabel,
-        model: opts.model,
-        req,
-        body: res.body,
-        report,
-      });
-    }
-
-    const model = typeof answer?.model === "string" ? answer.model : opts.model;
-    const choice = asObject(asArray(answer?.choices)?.[0]);
-    const message = asObject(choice?.message);
-    if (!message) throw new ProviderError(opts.providerLabel, 502, "the answer has no message");
-    let jsonReasoningField: OpenAiReasoningField | undefined;
-    let jsonThinkingText = "";
-    for (const field of OPENAI_COMPLETIONS_REASONING_FIELDS) {
-      const val = message[field];
-      if (typeof val === "string" && val.length > 0) {
-        jsonReasoningField = field;
-        jsonThinkingText = val;
-        break;
-      }
-    }
-    const jsonDetails: OpenAiReasoningDetail[] = [];
-    for (const item of asArray(message.reasoning_details) ?? []) {
-      const d = parseOpenAIReasoningDetail(item);
-      if (d) {
-        appendOpenAIReasoningDetail(jsonDetails, d);
-        if (!jsonThinkingText && d.type === "reasoning.text" && d.text.length > 0) {
-          jsonThinkingText = d.text;
-        }
-      }
-    }
-    const jsonOpaque =
-      typeof message.reasoning_opaque === "string" && message.reasoning_opaque.length > 0 ? message.reasoning_opaque : undefined;
-    const thinking = buildOpenAiThinkingBlocks(jsonThinkingText, jsonReasoningField, jsonDetails, jsonOpaque);
-    if (wantStream && jsonThinkingText.length > 0) {
-      emitThinkingDelta(req, jsonThinkingText);
-    }
-    const text = typeof message.content === "string" ? message.content : "";
-    if (wantStream && text.length > 0) {
-      emitDelta(req, text);
-    }
-    const rawCalls = asArray(message.tool_calls);
-    const calls = rawCalls && rawCalls.length > 0 ? rawCalls : undefined;
-    return {
-      text,
-      ...(thinking ? { thinking } : {}),
-      ...(calls ? { calls } : {}),
-      provider: opts.providerLabel,
-      model,
-      ...meterChat({ provider, model }, opts.req, text, calls, asObject(answer?.usage), answer?.created),
-      cut: choice?.finish_reason === "length",
-    };
-  };
+  ): Promise<RoutedChatAnswer> =>
+    consumePiAiResponse({
+      api: "openai-completions",
+      provider,
+      providerLabel: opts.providerLabel,
+      baseUrl: base,
+      model: opts.model,
+      req,
+      res,
+      jsonData: answer,
+      report,
+      emitStreamCallbacks: wantStream,
+    });
   const req = opts.req.billing ? { ...opts.req, billing: billingAttempt(opts.req.billing) } : opts.req;
   const attempt = (body: Record<string, unknown>, compatibility = false) =>
     sendChatAttempt({ provider, label: opts.providerLabel, model: opts.model, req, body, send: postResponse, parse, compatibility });
@@ -1715,10 +1564,7 @@ export async function callAnthropic(opts: {
   readonly idleTimeoutMs?: number;
   readonly fetcher: typeof fetch;
 }): Promise<RoutedChatAnswer> {
-  const wantStream =
-    typeof opts.req.onDelta === "function" ||
-    typeof opts.req.onThinkingDelta === "function" ||
-    typeof opts.req.onToolCallDelta === "function";
+  const wantStream = hasStreamHooks(opts.req);
   const systemParts: string[] = [];
   const messages: Array<{ role: "user" | "assistant"; content: string | Array<Record<string, unknown>> }> = [];
   for (const m of opts.req.messages) {
@@ -1851,93 +1697,41 @@ export async function callAnthropic(opts: {
     ...(opts.model === "claude-haiku-5-5" && !opts.req.think ? { thinking: { type: "disabled" } } : {}),
     messages: messages.length > 0 ? messages : [{ role: "user", content: "" }],
   };
+  const base = opts.baseUrl.replace(/\/+$/, "");
   const idleTimeoutMs = opts.req.idleTimeoutMs ?? opts.idleTimeoutMs;
   const send = (body: Record<string, unknown>) =>
-    fetchWithSplitTimeouts(
-      `${opts.baseUrl.replace(/\/+$/, "")}/v1/messages`,
-      {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-api-key": opts.key,
-          "anthropic-version": "2023-06-01",
-        },
-        body: JSON.stringify(body),
-        signal: opts.req.signal ?? null,
+    postProviderJson({
+      url: `${base}/v1/messages`,
+      headers: {
+        "content-type": "application/json",
+        "x-api-key": opts.key,
+        "anthropic-version": "2023-06-01",
       },
-      {
-        providerLabel: "Anthropic",
-        fetcher: opts.fetcher,
-        headerTimeoutMs: opts.timeoutMs,
-        ...(idleTimeoutMs !== undefined ? { idleTimeoutMs } : {}),
-        ...(opts.req.signal ? { signal: opts.req.signal } : {}),
-      },
-    );
-  const parse = async (
+      body,
+      providerLabel: "Anthropic",
+      fetcher: opts.fetcher,
+      timeoutMs: opts.timeoutMs,
+      ...(idleTimeoutMs !== undefined ? { idleTimeoutMs } : {}),
+      ...(opts.req.signal ? { signal: opts.req.signal } : {}),
+    });
+  const parse = (
     res: Response,
     answer: Record<string, unknown> | undefined,
     report: StreamUsage,
     req: RoutedChatRequest,
-  ): Promise<RoutedChatAnswer> => {
-    const contentType = (res.headers.get("content-type") ?? "").toLowerCase();
-    if (wantStream && contentType.includes("text/event-stream") && res.body) {
-      return parseAnthropicSseStream({
-        model: opts.model,
-        req,
-        body: res.body,
-        report,
-      });
-    }
-
-    const blocks = asArray(answer?.content) ?? [];
-    const textParts: string[] = [];
-    const thinkingBlocks: ThinkingContent[] = [];
-    const calls: Array<Record<string, unknown>> = [];
-    for (const b of blocks) {
-      const o = asObject(b);
-      if (!o) continue;
-      if (o.type === "text" && typeof o.text === "string") {
-        textParts.push(o.text);
-      } else if (o.type === "thinking" && typeof o.thinking === "string") {
-        thinkingBlocks.push({
-          type: "thinking",
-          thinking: o.thinking,
-          ...(typeof o.signature === "string" && o.signature !== "" ? { thinkingSignature: o.signature } : {}),
-        });
-        if (wantStream && o.thinking.length > 0) emitThinkingDelta(req, o.thinking);
-      } else if (o.type === "redacted_thinking" && typeof o.data === "string") {
-        thinkingBlocks.push({
-          type: "thinking",
-          thinking: "",
-          thinkingSignature: o.data,
-          redacted: true,
-        });
-      } else if (o.type === "tool_use" && typeof o.name === "string") {
-        calls.push({
-          id: typeof o.id === "string" && o.id.trim() !== "" ? o.id : `call_${calls.length + 1}`,
-          type: "function",
-          function: {
-            name: o.name,
-            arguments: JSON.stringify(asObject(o.input) ?? {}),
-          },
-        });
-      }
-    }
-    const text = textParts.join("");
-    if (wantStream && text.length > 0) {
-      emitDelta(req, text);
-    }
-    const model = typeof answer?.model === "string" ? answer.model : opts.model;
-    return {
-      text,
-      ...(thinkingBlocks.length > 0 ? { thinking: thinkingBlocks } : {}),
-      ...(calls.length > 0 ? { calls } : {}),
-      provider: "Anthropic",
-      model,
-      ...meterChat({ provider: "anthropic", model }, opts.req, text, calls, asObject(answer?.usage)),
-      cut: answer?.stop_reason === "max_tokens",
-    };
-  };
+  ): Promise<RoutedChatAnswer> =>
+    consumePiAiResponse({
+      api: "anthropic-messages",
+      provider: "anthropic",
+      providerLabel: "Anthropic",
+      baseUrl: base,
+      model: opts.model,
+      req,
+      res,
+      jsonData: answer,
+      report,
+      emitStreamCallbacks: wantStream,
+    });
   const attempt = (body: Record<string, unknown>, compatibility = false) =>
     sendChatAttempt({ provider: "anthropic", label: "Anthropic", model: opts.model, req: opts.req, body, send, parse, compatibility });
   try {
