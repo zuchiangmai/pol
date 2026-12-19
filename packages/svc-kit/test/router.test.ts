@@ -1851,4 +1851,185 @@ describe("pi-ai driver ThinkingContent round-trip & ordinal toolcall deltas", ()
     expect(anthropicAttempts[1]?.thinking).toBeUndefined();
     expect(anthropicAttempts[1]?.max_tokens).toBe(4_096);
   });
+
+  test("forwards onPiAiEvent during live streaming and buffers isolateStream fallback events when liveDraft is false", async () => {
+    const events: string[] = [];
+    const textDeltas: string[] = [];
+    const hub = new CityServiceHub({
+      root: makeTempDir(),
+      city: "did:zu:testcity",
+      env: { OPENROUTER_API_KEY: "or-key", ANTHROPIC_API_KEY: "ant-key" },
+      fetcher: async (url) => {
+        if (String(url).includes("openrouter.ai")) {
+          return sseResponse([
+            'data: {"id":"or_fail","choices":[{"index":0,"delta":{"content":"BAD_PARTIAL"}}]}\n\n',
+            'data: {"error":{"code":502,"message":"bad gateway mid-stream"}}\n\n',
+          ]);
+        }
+        return sseResponse([
+          'event: message_start\ndata: {"type":"message_start","message":{"id":"m_fb","model":"claude-sonnet-4-6","usage":{"input_tokens":8}}}\n\n',
+          'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}\n\n',
+          'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Clean fallback"}}\n\n',
+          'event: content_block_stop\ndata: {"type":"content_block_stop","index":0}\n\n',
+          'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":4}}\n\n',
+          'event: message_stop\ndata: {"type":"message_stop"}\n\n',
+        ]);
+      },
+    });
+    hub.saveRoutes({
+      ...defaultCityRoutes(),
+      ai: {
+        main: { provider: "openrouter", model: "openai/gpt-5.4" },
+        fallbacks: [{ provider: "anthropic", model: "claude-sonnet-4-6" }],
+      },
+    });
+
+    const ans = await hub.chat({
+      messages: [{ role: "user", content: "Hello" }],
+      onPiAiEvent: (ev) => {
+        events.push(ev.type);
+        if (ev.type === "text_delta") textDeltas.push(ev.delta);
+      },
+    });
+    expect(ans.text).toBe("Clean fallback");
+    expect(textDeltas).toEqual(["Clean fallback"]);
+    expect(events).toEqual(["start", "text_start", "text_delta", "text_end", "done"]);
+  });
+
+  test("liveDraft with only onPiAiEvent locks failover on visible text and discards pre-commit events on pre-visible failover or empty-answer retry", async () => {
+    let lockedCalls = 0;
+    const lockedPhases: string[] = [];
+    const lockedEvents: string[] = [];
+    const lockedDeltas: string[] = [];
+    const lockedHub = new CityServiceHub({
+      root: makeTempDir(),
+      city: "did:zu:testcity",
+      env: { OPENROUTER_API_KEY: "or-key", DEEPSEEK_API_KEY: "ds-key" },
+      fetcher: async (url) => {
+        lockedCalls += 1;
+        if (String(url).includes("openrouter.ai")) {
+          return sseResponse([
+            'data: {"id":"or_lock","choices":[{"index":0,"delta":{"content":"  "}}]}\n\n',
+            'data: {"id":"or_lock","choices":[{"index":0,"delta":{"content":"BAD_PARTIAL"}}]}\n\n',
+            'data: {"error":{"code":502,"message":"bad gateway mid-stream"}}\n\n',
+          ]);
+        }
+        return sseResponse([
+          'data: {"id":"ds_unreached","choices":[{"index":0,"delta":{"content":"Should not run"},"finish_reason":"stop"}]}\n\n',
+          "data: [DONE]\n\n",
+        ]);
+      },
+    });
+    lockedHub.saveRoutes({
+      ...defaultCityRoutes(),
+      ai: {
+        main: { provider: "openrouter", model: "openai/gpt-5.4" },
+        fallbacks: [{ provider: "deepseek", model: "deepseek-flash" }],
+      },
+    });
+
+    await expect(
+      lockedHub.chat({
+        messages: [{ role: "user", content: "Hello" }],
+        liveDraft: true,
+        onAttempt: (phase) => lockedPhases.push(phase),
+        onPiAiEvent: (ev) => {
+          lockedEvents.push(ev.type);
+          if (ev.type === "text_delta") lockedDeltas.push(ev.delta);
+        },
+      }),
+    ).rejects.toMatchObject({
+      word: "busy",
+      message: "The reply was interrupted.",
+    });
+    expect(lockedCalls).toBe(1);
+    expect(lockedPhases).toEqual(["start", "headers", "body", "failed"]);
+    expect(lockedDeltas).toEqual(["  ", "BAD_PARTIAL"]);
+    expect(lockedEvents).toEqual(["start", "text_start", "text_delta", "text_delta"]);
+
+    let failoverMode: "mid_stream_502" | "empty_turn_route" = "mid_stream_502";
+    const seenEvents: Array<{ type: string; text?: string; thinking?: string; toolName?: string }> = [];
+    const seenPhases: string[] = [];
+    const failoverHub = new CityServiceHub({
+      root: makeTempDir(),
+      city: "did:zu:testcity",
+      env: { OPENROUTER_API_KEY: "or-key", DEEPSEEK_API_KEY: "ds-key" },
+      fetcher: async (url) => {
+        if (String(url).includes("openrouter.ai")) {
+          if (failoverMode === "mid_stream_502") {
+            return sseResponse([
+              'data: {"id":"or_pre","choices":[{"index":0,"delta":{"reasoning":"discarded reasoning"}}]}\n\n',
+              'data: {"id":"or_pre","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"bad_tc","type":"function","function":{"name":"bad_tool","arguments":"{\\"x\\":"}}]}}]}\n\n',
+              'data: {"id":"or_pre","choices":[{"index":0,"delta":{"content":"   \\n"}}]}\n\n',
+              'data: {"error":{"code":502,"message":"upstream dropped before visible text"}}\n\n',
+            ]);
+          }
+          return sseResponse([
+            'data: {"id":"or_empty","choices":[{"index":0,"delta":{"reasoning":"empty thought"}}]}\n\n',
+            'data: {"id":"or_empty","choices":[{"index":0,"delta":{"content":"   "},"finish_reason":"stop"}]}\n\n',
+            "data: [DONE]\n\n",
+          ]);
+        }
+        return sseResponse([
+          'data: {"id":"ds_ok","model":"deepseek-flash","choices":[{"index":0,"delta":{"content":"Clean live fallback"},"finish_reason":"stop"}]}\n\n',
+          "data: [DONE]\n\n",
+        ]);
+      },
+    });
+    failoverHub.saveRoutes({
+      ...defaultCityRoutes(),
+      ai: {
+        main: { provider: "openrouter", model: "openai/gpt-5.4" },
+        fallbacks: [{ provider: "deepseek", model: "deepseek-flash" }],
+      },
+    });
+
+    const recovered = await failoverHub.chat({
+      messages: [{ role: "user", content: "Hello" }],
+      liveDraft: true,
+      turnRoutes: new Map(),
+      onAttempt: (phase) => seenPhases.push(phase),
+      onPiAiEvent: (ev) => {
+        const block = "contentIndex" in ev ? ev.partial.content[ev.contentIndex] : undefined;
+        seenEvents.push({
+          type: ev.type,
+          ...(ev.type === "text_delta" ? { text: ev.delta } : {}),
+          ...(ev.type === "thinking_delta" ? { thinking: ev.delta } : {}),
+          ...(block?.type === "toolCall" ? { toolName: block.name } : {}),
+        });
+      },
+    });
+    expect(recovered.text).toBe("Clean live fallback");
+    expect(seenPhases).toEqual(["start", "headers", "failed", "start", "headers", "body", "success"]);
+    expect(seenEvents).toEqual([
+      { type: "start" },
+      { type: "text_start" },
+      { type: "text_delta", text: "Clean live fallback" },
+      { type: "text_end" },
+      { type: "done" },
+    ]);
+
+    seenEvents.length = 0;
+    failoverMode = "empty_turn_route";
+    const recoveredFromEmpty = await failoverHub.chat({
+      messages: [{ role: "user", content: "Hello again" }],
+      liveDraft: true,
+      turnRoutes: new Map(),
+      onPiAiEvent: (ev) => {
+        seenEvents.push({
+          type: ev.type,
+          ...(ev.type === "text_delta" ? { text: ev.delta } : {}),
+          ...(ev.type === "thinking_delta" ? { thinking: ev.delta } : {}),
+        });
+      },
+    });
+    expect(recoveredFromEmpty.text).toBe("Clean live fallback");
+    expect(seenEvents).toEqual([
+      { type: "start" },
+      { type: "text_start" },
+      { type: "text_delta", text: "Clean live fallback" },
+      { type: "text_end" },
+      { type: "done" },
+    ]);
+  });
 });

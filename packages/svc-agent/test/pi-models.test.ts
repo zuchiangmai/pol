@@ -3,10 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { AssistantMessageEvent, Message } from "@earendil-works/pi-ai";
+import type { AssistantMessage, AssistantMessageEvent, Message, ToolCall } from "@earendil-works/pi-ai";
 import { createRegistry, defineExtension, Harness } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { asObject } from "@pol/svc-kit";
+import { asObject, CityServiceHub, callAnthropic, defaultCityRoutes } from "@pol/svc-kit";
 import { expect, onTestFinished, test } from "vitest";
 import { bridgePolToolsToDurable, installPolDurableSuite } from "../src/pi-extensions.ts";
 import { type AgentChatRequest, createPolPiModels, DEFAULT_POL_PI_PROVIDER_ID } from "../src/pi-models.ts";
@@ -145,32 +145,61 @@ test("keeps pol_personal_memory tool call arguments byte-identical across follow
   });
 });
 
-test("exposes real pi-ai providers without fake pol-chat and preserves ThinkingContent signatures and live toolcall_delta across turns", async () => {
+test("exposes real pi-ai providers without fake pol-chat and forwards real pi-ai ThinkingContent signatures and toolcall_delta across turns", async () => {
   const requests: AgentChatRequest[] = [];
   let turn = 0;
+  const encoder = new TextEncoder();
   const models = createPolPiModels({
     async invoke(req) {
       requests.push(req);
       turn += 1;
-      if (turn === 1) {
-        req.onThinkingDelta?.("Checking ", "sig_turn1");
-        req.onThinkingDelta?.("records.");
-        req.onDelta?.("Looking up...");
-        req.onToolCallDelta?.({ index: 0, id: "tc_1", name: "pol_search_records", argumentsDelta: '{"type":' });
-        req.onToolCallDelta?.({ index: 0, argumentsDelta: '"evt/item"}' });
-        return {
-          text: "Looking up...",
-          thinking: [
-            { type: "thinking", thinking: "Checking records.", thinkingSignature: "sig_turn1" },
-            { type: "thinking", thinking: "", thinkingSignature: "redacted_payload_1", redacted: true },
-          ],
-          calls: [{ id: "tc_1", type: "function", function: { name: "pol_search_records", arguments: '{"type":"evt/item"}' } }],
-          model: "claude-sonnet-5-5",
-          tokens: 45,
-          cut: false,
-        };
-      }
-      return { text: "Found 2 events.", model: "claude-sonnet-5-5", tokens: 20, cut: false };
+      return callAnthropic({
+        baseUrl: "https://api.anthropic.com",
+        model: "claude-sonnet-5-5",
+        key: "sk-ant-test",
+        req,
+        timeoutMs: 5_000,
+        fetcher: async () => {
+          if (turn === 1) {
+            const chunks = [
+              'event: message_start\ndata: {"type":"message_start","message":{"id":"msg_1","model":"claude-sonnet-5-5","usage":{"input_tokens":30}}}\n\n',
+              'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}\n\n',
+              'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Checking "}}\n\n',
+              'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"records."}}\n\n',
+              'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig_turn1"}}\n\n',
+              'event: content_block_stop\ndata: {"type":"content_block_stop","index":0}\n\n',
+              'event: content_block_start\ndata: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}\n\n',
+              'event: content_block_delta\ndata: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Looking up..."}}\n\n',
+              'event: content_block_stop\ndata: {"type":"content_block_stop","index":1}\n\n',
+              'event: content_block_start\ndata: {"type":"content_block_start","index":2,"content_block":{"type":"tool_use","id":"tc_1","name":"pol_search_records","input":{}}}\n\n',
+              'event: content_block_delta\ndata: {"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{\\"type\\":"}}\n\n',
+              'event: content_block_delta\ndata: {"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"\\"evt/item\\"}"}}\n\n',
+              'event: content_block_stop\ndata: {"type":"content_block_stop","index":2}\n\n',
+              'event: content_block_start\ndata: {"type":"content_block_start","index":3,"content_block":{"type":"redacted_thinking","data":"redacted_payload_1"}}\n\n',
+              'event: content_block_stop\ndata: {"type":"content_block_stop","index":3}\n\n',
+              'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":15}}\n\n',
+              'event: message_stop\ndata: {"type":"message_stop"}\n\n',
+            ];
+            return new Response(
+              new ReadableStream<Uint8Array>({
+                start(c) {
+                  for (const chunk of chunks) c.enqueue(encoder.encode(chunk));
+                  c.close();
+                },
+              }),
+              { status: 200, headers: { "content-type": "text/event-stream" } },
+            );
+          }
+          return Response.json({
+            id: "msg_2",
+            type: "message",
+            model: "claude-sonnet-5-5",
+            stop_reason: "end_turn",
+            usage: { input_tokens: 12, output_tokens: 8 },
+            content: [{ type: "text", text: "Found 2 events." }],
+          });
+        },
+      });
     },
   });
 
@@ -244,71 +273,114 @@ test("exposes real pi-ai providers without fake pol-chat and preserves ThinkingC
   ]);
 });
 
-test("direct pi-ai mode streams natively via openai-completions reliableModelStream and replays reasoning_content across turns", async () => {
+test("routed hub mode forwards real pi-ai events across turns and isolates failed fallback candidates when liveDraft is false", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-routed-pi-events-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+
   const wireBodies: Array<Record<string, unknown>> = [];
   let callNum = 0;
-  const models = createPolPiModels({
-    resolveApiKey: () => "sk-direct",
-    timeoutMs: 45,
-    idleTimeoutMs: 150,
-    fetcher: async (_url, init) => {
+  const encoder = new TextEncoder();
+  const hub = new CityServiceHub({
+    root: dir,
+    city: "did:zu:city",
+    env: { OPENROUTER_API_KEY: "sk-or", DEEPSEEK_API_KEY: "sk-ds" },
+    timeoutMs: 100,
+    idleTimeoutMs: 200,
+    fetcher: async (url, init) => {
       callNum += 1;
       if (typeof init?.body === "string") {
         wireBodies.push(JSON.parse(init.body) as Record<string, unknown>);
       }
       await delay(5);
-      const encoder = new TextEncoder();
+      if (String(url).includes("openrouter.ai")) {
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(encoder.encode('data: {"id":"bad_1","choices":[{"index":0,"delta":{"content":"LEAKED_PARTIAL"}}]}\n\n'));
+              controller.enqueue(encoder.encode('data: {"error":{"code":503,"message":"upstream down"}}\n\n'));
+              controller.close();
+            },
+          }),
+          { status: 200, headers: { "content-type": "text/event-stream" } },
+        );
+      }
       const chunks =
-        callNum === 1
+        callNum === 2
           ? [
               'data: {"id":"c1","model":"deepseek-flash","choices":[{"index":0,"delta":{"reasoning_content":"First "}}]}\n\n',
               'data: {"id":"c1","model":"deepseek-flash","choices":[{"index":0,"delta":{"reasoning_content":"reasoning."}}]}\n\n',
-              'data: {"id":"c1","model":"deepseek-flash","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"lookup","arguments":"{\\"q\\":\\"zu\\"}"}}]},"finish_reason":"tool_calls"}]}\n\n',
+              'data: {"id":"c1","model":"deepseek-flash","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"pol_lookup","arguments":"{\\"q\\":\\"zu\\"}"}}]},"finish_reason":"tool_calls"}]}\n\n',
               "data: [DONE]\n\n",
             ]
           : [
               'data: {"id":"c2","model":"deepseek-flash","choices":[{"index":0,"delta":{"content":"All done."},"finish_reason":"stop"}]}\n\n',
               "data: [DONE]\n\n",
             ];
-      const body = new ReadableStream<Uint8Array>({
-        async start(controller) {
-          for (const chunk of chunks) {
-            await delay(20);
-            controller.enqueue(encoder.encode(chunk));
-          }
-          controller.close();
-        },
-      });
-      return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          async start(controller) {
+            for (const chunk of chunks) {
+              await delay(10);
+              controller.enqueue(encoder.encode(chunk));
+            }
+            controller.close();
+          },
+        }),
+        { status: 200, headers: { "content-type": "text/event-stream" } },
+      );
     },
+  });
+  hub.saveRoutes({
+    ...defaultCityRoutes(),
+    ai: {
+      main: { provider: "openrouter", model: "openai/gpt-5.4" },
+      fallbacks: [{ provider: "deepseek", model: "deepseek-flash" }],
+    },
+  });
+
+  const models = createPolPiModels({
+    idleTimeoutMs: 200,
+    invoke: (req) => hub.chat(req),
   });
 
   const model = models.getModel("deepseek", "deepseek-flash");
   if (!model) throw new Error("Missing deepseek-flash");
-  const turn1 = await models
-    .streamSimple(
-      model,
-      {
-        systemPrompt: "Direct stream test.",
-        tools: [
-          { name: "lookup", description: "Lookup", parameters: { type: "object", required: ["q"], properties: { q: { type: "string" } } } },
-        ],
-        messages: [{ role: "user", content: "Search zu", timestamp: 1 }],
-      },
-      { reasoning: "high" },
-    )
-    .result();
+  const seenTextDeltas: string[] = [];
+  const stream1 = models.streamSimple(
+    model,
+    {
+      systemPrompt: "Routed stream test.",
+      tools: [
+        { name: "lookup", description: "Lookup", parameters: { type: "object", required: ["q"], properties: { q: { type: "string" } } } },
+      ],
+      messages: [{ role: "user", content: "Search zu", timestamp: 1 }],
+    },
+    { reasoning: "high" },
+  );
+  for await (const ev of stream1) {
+    if (ev.type === "text_delta") seenTextDeltas.push(ev.delta);
+  }
+  const turn1 = await stream1.result();
+  expect(seenTextDeltas).toEqual([]);
   expect(turn1.stopReason).toBe("toolUse");
   expect(turn1.content).toEqual([
     { type: "thinking", thinking: "First reasoning.", thinkingSignature: "reasoning_content" },
     { type: "toolCall", id: "call_1", name: "lookup", arguments: { q: "zu" } },
   ]);
 
+  hub.saveRoutes({
+    ...defaultCityRoutes(),
+    ai: {
+      main: { provider: "deepseek", model: "deepseek-flash" },
+      fallbacks: [],
+    },
+  });
+
   const turn2 = await models
     .streamSimple(
       model,
       {
-        systemPrompt: "Direct stream test.",
+        systemPrompt: "Routed stream test.",
         tools: [
           { name: "lookup", description: "Lookup", parameters: { type: "object", required: ["q"], properties: { q: { type: "string" } } } },
         ],
@@ -329,7 +401,7 @@ test("direct pi-ai mode streams natively via openai-completions reliableModelStr
     )
     .result();
   expect(turn2.stopReason).toBe("stop");
-  const wireMessages = (wireBodies[1]?.messages ?? []) as Array<Record<string, unknown>>;
+  const wireMessages = (wireBodies[2]?.messages ?? []) as Array<Record<string, unknown>>;
   const wireAssistant = wireMessages.find((m) => m.role === "assistant");
   expect(wireAssistant?.reasoning_content).toBe("First reasoning.");
 });
@@ -622,4 +694,250 @@ test("marks read-only Pol and plugin tools replay-safe while keeping mutating to
   } finally {
     await h2.close(BACKGROUND_CONTEXT);
   }
+});
+
+test("liveDraft routed stream discards pre-visible failover candidates, locks after visible text, and normalizes single-edit partial snapshots and closeOpenBlocks without mutating upstream blocks", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-livedraft-pi-events-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+
+  const encoder = new TextEncoder();
+  let mode: "pre_visible_failover" | "post_visible_lock" = "pre_visible_failover";
+  let deepseekCalls = 0;
+
+  const hub = new CityServiceHub({
+    root: dir,
+    city: "did:zu:city",
+    env: { OPENROUTER_API_KEY: "sk-or", DEEPSEEK_API_KEY: "sk-ds" },
+    timeoutMs: 200,
+    idleTimeoutMs: 200,
+    fetcher: async (url) => {
+      if (String(url).includes("openrouter.ai")) {
+        if (mode === "pre_visible_failover") {
+          return new Response(
+            new ReadableStream<Uint8Array>({
+              start(c) {
+                c.enqueue(encoder.encode('data: {"id":"or_1","choices":[{"index":0,"delta":{"reasoning":"dead candidate thought"}}]}\n\n'));
+                c.enqueue(
+                  encoder.encode(
+                    'data: {"id":"or_1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"dead_call","type":"function","function":{"name":"read","arguments":"{\\"path\\":"}}]}}]}\n\n',
+                  ),
+                );
+                c.enqueue(encoder.encode('data: {"id":"or_1","choices":[{"index":0,"delta":{"content":"   "}}]}\n\n'));
+                c.enqueue(encoder.encode('data: {"error":{"code":502,"message":"bad gateway before visible text"}}\n\n'));
+                c.close();
+              },
+            }),
+            { status: 200, headers: { "content-type": "text/event-stream" } },
+          );
+        }
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(c) {
+              c.enqueue(encoder.encode('data: {"id":"or_2","choices":[{"index":0,"delta":{"content":"Visible draft"}}]}\n\n'));
+              c.enqueue(encoder.encode('data: {"error":{"code":502,"message":"bad gateway mid-draft"}}\n\n'));
+              c.close();
+            },
+          }),
+          { status: 200, headers: { "content-type": "text/event-stream" } },
+        );
+      }
+
+      deepseekCalls += 1;
+      const chunks = [
+        'data: {"id":"ds_1","model":"deepseek-flash","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"edit_1","type":"function","function":{"name":"edit","arguments":"{\\"path\\":\\"notes.md\\","}}]}}]}\n\n',
+        'data: {"id":"ds_1","model":"deepseek-flash","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\\"oldText\\":\\"draft\\",\\"newText\\":\\"published\\"}"}}]},"finish_reason":"tool_calls"}]}\n\n',
+        "data: [DONE]\n\n",
+      ];
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          async start(c) {
+            for (const chunk of chunks) {
+              await delay(5);
+              c.enqueue(encoder.encode(chunk));
+            }
+            c.close();
+          },
+        }),
+        { status: 200, headers: { "content-type": "text/event-stream" } },
+      );
+    },
+  });
+
+  hub.saveRoutes({
+    ...defaultCityRoutes(),
+    ai: {
+      main: { provider: "openrouter", model: "openai/gpt-5.4" },
+      fallbacks: [{ provider: "deepseek", model: "deepseek-flash" }],
+    },
+  });
+
+  const models = createPolPiModels({
+    invoke: (req) => hub.chat({ ...req, liveDraft: true }),
+  });
+  const model = models.getModel("deepseek", "deepseek-flash");
+  if (!model) throw new Error("Missing deepseek-flash");
+
+  const streamedEvents: AssistantMessageEvent[] = [];
+  const s1 = models.streamSimple(model, {
+    tools: [
+      {
+        name: "edit",
+        description: "Edit a file",
+        parameters: { type: "object", properties: { path: { type: "string" }, edits: { type: "array" } } },
+      },
+    ],
+    messages: [{ role: "user", content: "Update notes.md", timestamp: 1 }],
+  });
+  for await (const ev of s1) streamedEvents.push(ev);
+  const res1 = await s1.result();
+
+  expect(deepseekCalls).toBe(1);
+  expect(streamedEvents.some((ev) => ev.type === "thinking_start" || ev.type === "thinking_delta" || ev.type === "text_delta")).toBe(false);
+  const deltaSnapshots = streamedEvents.flatMap((ev) =>
+    ev.type === "toolcall_delta" && ev.partial.content[ev.contentIndex]?.type === "toolCall"
+      ? [(ev.partial.content[ev.contentIndex] as ToolCall).arguments]
+      : [],
+  );
+  expect(deltaSnapshots.at(-1)).toEqual({
+    path: "notes.md",
+    edits: [{ oldText: "draft", newText: "published" }],
+  });
+  const endEvent = streamedEvents.find((ev) => ev.type === "toolcall_end");
+  expect(endEvent && endEvent.type === "toolcall_end" ? endEvent.toolCall : undefined).toEqual({
+    type: "toolCall",
+    id: "edit_1",
+    name: "edit",
+    arguments: {
+      path: "notes.md",
+      edits: [{ oldText: "draft", newText: "published" }],
+    },
+  });
+  expect(res1.content).toEqual([
+    {
+      type: "toolCall",
+      id: "edit_1",
+      name: "edit",
+      arguments: {
+        path: "notes.md",
+        edits: [{ oldText: "draft", newText: "published" }],
+      },
+    },
+  ]);
+
+  hub.saveRoutes({
+    ...defaultCityRoutes(),
+    ai: {
+      main: { provider: "openrouter", model: "openai/gpt-5.4" },
+      fallbacks: [{ provider: "deepseek", model: "deepseek-flash" }],
+    },
+  });
+  mode = "post_visible_lock";
+  deepseekCalls = 0;
+  const s2 = models.streamSimple(model, {
+    messages: [{ role: "user", content: "Write summary", timestamp: 2 }],
+  });
+  const res2 = await s2.result();
+  expect(deepseekCalls).toBe(0);
+  expect(res2.stopReason).toBe("error");
+  expect(res2.errorMessage).toBe("The reply was interrupted.");
+
+  const upstreamBlock: ToolCall = {
+    type: "toolCall",
+    id: "",
+    name: "pol_edit",
+    arguments: { path: "todo.md", oldText: "v1", newText: "v2" },
+  };
+  const upstreamPartial: AssistantMessage = {
+    role: "assistant",
+    content: [upstreamBlock],
+    api: "openai-completions",
+    provider: "deepseek",
+    model: "deepseek-flash",
+    usage: {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 0,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+    stopReason: "pending",
+    timestamp: 1,
+  };
+  const openBlockModels = createPolPiModels({
+    async invoke(req) {
+      req.onPiAiEvent?.({ type: "start", partial: { ...upstreamPartial, content: [] } });
+      req.onPiAiEvent?.({
+        type: "toolcall_start",
+        contentIndex: 0,
+        partial: { ...upstreamPartial, content: [{ ...upstreamBlock, arguments: {} }] },
+      });
+      req.onPiAiEvent?.({
+        type: "toolcall_delta",
+        contentIndex: 0,
+        delta: '{"path":"todo.md","oldText":"v1","newText":"v2"}',
+        partial: upstreamPartial,
+      });
+      return {
+        text: "",
+        calls: [{ id: "ignored", type: "function", function: { name: "pol_edit", arguments: "{}" } }],
+        model: "deepseek-flash",
+        tokens: 8,
+        cut: false,
+      };
+    },
+  });
+  const openModel = openBlockModels.getModel("deepseek", "deepseek-flash");
+  if (!openModel) throw new Error("Missing openModel");
+  const openEvents: AssistantMessageEvent[] = [];
+  const s3 = openBlockModels.streamSimple(openModel, {
+    tools: [
+      {
+        name: "edit",
+        description: "Edit a file",
+        parameters: { type: "object", properties: { path: { type: "string" }, edits: { type: "array" } } },
+      },
+    ],
+    messages: [{ role: "user", content: "Patch todo.md", timestamp: 3 }],
+  });
+  for await (const ev of s3) openEvents.push(ev);
+  const res3 = await s3.result();
+
+  expect(upstreamBlock).toEqual({
+    type: "toolCall",
+    id: "",
+    name: "pol_edit",
+    arguments: { path: "todo.md", oldText: "v1", newText: "v2" },
+  });
+  const deltaEv = openEvents.find((ev) => ev.type === "toolcall_delta");
+  expect(deltaEv && "partial" in deltaEv ? deltaEv.partial.content[0] : undefined).toEqual({
+    type: "toolCall",
+    id: "",
+    name: "edit",
+    arguments: {
+      path: "todo.md",
+      edits: [{ oldText: "v1", newText: "v2" }],
+    },
+  });
+  const closedEndEv = openEvents.find((ev) => ev.type === "toolcall_end");
+  expect(closedEndEv && closedEndEv.type === "toolcall_end" ? closedEndEv.toolCall : undefined).toEqual({
+    type: "toolCall",
+    id: "call_0",
+    name: "edit",
+    arguments: {
+      path: "todo.md",
+      edits: [{ oldText: "v1", newText: "v2" }],
+    },
+  });
+  expect(res3.content).toEqual([
+    {
+      type: "toolCall",
+      id: "call_0",
+      name: "edit",
+      arguments: {
+        path: "todo.md",
+        edits: [{ oldText: "v1", newText: "v2" }],
+      },
+    },
+  ]);
 });
