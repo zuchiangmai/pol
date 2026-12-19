@@ -87,7 +87,7 @@ import {
 import { buildArchivePublishRecord, buildNoticePublishRecord, type CityRecordSigner, verifyLiveCityPass } from "./city-pass.ts";
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { editorialInstructions, editorialSkills, illustratedWriting, writingSkill } from "./editorial-skills.ts";
-import { type GardenTurn, hasSelectedGardenInputs } from "./garden-direction.ts";
+import { type GardenTurn, gardenHarnessAccess, markGardenRevisionIfSelected, snapshotGardenDoc } from "./garden-direction.ts";
 import { AgentInterruption, modelInterruption, serviceInterruption } from "./interruption.ts";
 import { isSyntheticToolImageMessage } from "./memory-revisions.ts";
 import {
@@ -105,7 +105,6 @@ import {
   installPolDurableSuite,
   type PolApprovalDecision,
   PolApprovalSignal,
-  PolGardenDoc,
   PolSessionMetaDoc,
   type PolSessionMetaState,
   PolWorkspaceDoc,
@@ -260,12 +259,8 @@ export interface SayJobOptions extends TurnContext, ChatAccess {
 }
 
 export interface BackgroundBotTrigger {
-  readonly kind: "routine" | "handoff";
+  readonly kind: "routine";
   readonly eventPayload: Record<string, unknown>;
-  readonly branchArchive?: Uint8Array;
-  readonly copyTeamBotFrom?: string;
-  readonly copyAttachmentsFromJobId?: string;
-  readonly incrementUnreadOnStart?: boolean;
   readonly incrementUnreadOnDone?: boolean;
   readonly onComplete?: (jobId: string, state: AgentJobState) => void;
 }
@@ -318,7 +313,6 @@ export interface AgentRunnerOptions {
 interface PendingBootstrap {
   readonly turnAttachments: readonly string[];
   readonly branchArchive?: Uint8Array;
-  readonly copyTeamBotFrom?: string;
   readonly forkSource?: {
     readonly conversationId: number;
     readonly entryId: number;
@@ -334,7 +328,6 @@ interface QueuedApprovalWake {
   readonly toolName: string;
   readonly decision: PolApprovalDecision;
   readonly revision?: string;
-  readonly hadSteerWhileWaiting?: boolean;
 }
 
 interface QueuedSteerItem {
@@ -362,7 +355,6 @@ interface QueuedTurn {
   readonly bgTrigger?: BackgroundBotTrigger;
   bgTriggers?: BackgroundBotTrigger[];
   hadSteer?: boolean;
-  directPublishText?: string;
 }
 
 interface TurnComputerLease {
@@ -1425,16 +1417,7 @@ export class AgentRunner {
           revision: false,
           ...(durableState
             ? { read: durableState.readGarden, write: durableState.writeGarden }
-            : fallbackConvId !== undefined && this.harness
-              ? {
-                  read: async () => (await this.harness!.snapshot(PolGardenDoc, fallbackConvId, BACKGROUND_CONTEXT)) ?? {},
-                  write: async (mutate) => {
-                    await this.harness!.commit(async (tx) => {
-                      mutate(await tx.doc(PolGardenDoc, fallbackConvId));
-                    }, BACKGROUND_CONTEXT);
-                  },
-                }
-              : {}),
+            : gardenHarnessAccess(this.harness, fallbackConvId)),
         }
       : undefined;
     const comp = this.resolveComputerContext(job);
@@ -1940,7 +1923,7 @@ export class AgentRunner {
               activeScope.pendingYieldOutcome = { ok: false, text: reply };
               return undefined;
             }
-            const gardenDoc = job.plugins?.includes("garden") ? await api.snapshot(PolGardenDoc, api.conversationId, context) : undefined;
+            const gardenDoc = await snapshotGardenDoc(api, api.conversationId, job.plugins, context);
             const verdict = this.checkDeliveryFor(job, reply, gardenDoc?.pending);
             const articles = recap ? recapArticles(job.deliverables, recap) : undefined;
             const text =
@@ -2849,10 +2832,7 @@ export class AgentRunner {
         !privateCall && job && this.canUseChatMemory(job) && !this.store.recap(job.id)
           ? activeTurn?.source.context?.projectContext
           : undefined;
-      const gardenDoc =
-        !privateCall && job?.conversationId !== undefined && this.harness && job.plugins?.includes("garden")
-          ? await this.harness.snapshot(PolGardenDoc, job.conversationId as ConversationId, BACKGROUND_CONTEXT)
-          : undefined;
+      const gardenDoc = !privateCall ? await snapshotGardenDoc(this.harness, job?.conversationId, job?.plugins) : undefined;
       const allowPersonalMemory =
         !privateCall &&
         job !== undefined &&
@@ -3781,7 +3761,6 @@ export class AgentRunner {
     const allowNet = source?.presentationFile ? false : undefined;
     const timeoutMs = this.readSandboxTimeoutMs();
     const bootstrap = this.pendingBootstraps.get(job.id);
-    const pendingCopyTeamBotFrom = bootstrap?.copyTeamBotFrom ?? this.store.getPendingTeamCopy(job.id);
     const comp = this.resolveComputerContext(job);
     const managedComputer = comp.isTeam || comp.computerKey !== job.id;
     const pendingBotRestore = managedComputer ? this.store.getPendingBotRestore(job.id) : undefined;
@@ -3956,24 +3935,6 @@ export class AgentRunner {
                 }
               }
               this.store.markTeamBotSeeded(this.city, job.owner, comp.botId, legacySourceJobId ?? null, this.now());
-            }
-
-            if (pendingCopyTeamBotFrom && pendingCopyTeamBotFrom !== comp.botId) {
-              const srcSubdir = teamBotWorkspaceDirectory(pendingCopyTeamBotFrom);
-              await sandbox.exec({
-                language: "sh",
-                code: `if [ -d '${srcSubdir}' ]; then mkdir -p 'shared' '${comp.workspaceSubdir}' && find '${srcSubdir}' -mindepth 1 -maxdepth 1 ! -name '.pol' -exec sh -c 'dest="$1"; shift; for src in "$@"; do cp -RPp "$src" "$dest/"; done' sh '${comp.workspaceSubdir}' {} +; fi`,
-                sessionId: comp.sessionId,
-                cwd: WORKSPACE_ROOT,
-                timeoutMs,
-                signal,
-                ...(allowNet === false ? { allowNet } : {}),
-              });
-              copiedTeamWorkspace = true;
-              this.dirtySharedComputers.add(comp.computerKey);
-            }
-            if (pendingCopyTeamBotFrom) {
-              this.store.clearPendingTeamCopy(job.id);
             }
           }
 
@@ -4782,7 +4743,7 @@ export class AgentRunner {
     const explicitSoul = input.soul !== undefined ? input.soul.trim() || undefined : undefined;
     const effectiveSoul = input.soul !== undefined ? explicitSoul : botHead?.soul;
 
-    let branchArchive: Uint8Array | undefined = bgTrigger?.branchArchive;
+    let branchArchive: Uint8Array | undefined;
     let branchedFromJobId: string | undefined;
     let branchedFromBot: string | undefined;
     let branchedPlan: readonly PlanStepItem[] | undefined;
@@ -4850,47 +4811,13 @@ export class AgentRunner {
         owner,
         bot,
         ...(input.soul !== undefined ? { soul: explicitSoul ?? null } : {}),
-        ...(bgTrigger?.incrementUnreadOnStart ? { unreadDelta: 1 } : {}),
         updatedAt: now,
       });
 
-      if (bgTrigger?.copyAttachmentsFromJobId) {
-        this.attachments.copyJobFiles(bgTrigger.copyAttachmentsFromJobId, homeJob.id);
-      }
       if (preparedAtts.stagedFiles.length > 0) {
         this.attachments.stageFiles(homeJob.id, preparedAtts.stagedFiles);
       }
-      if (bgTrigger?.branchArchive && !isBusy) {
-        const handoffSeed = this.checkpoints.save(this.city, homeJob.owner, homeJob.id, "Handoff workspace", bgTrigger.branchArchive, now);
-        this.store.saveCheckpointState(homeJob.id, handoffSeed.seq, {
-          ...(homeJob.conversationId !== undefined ? { conversationId: homeJob.conversationId } : {}),
-          plan: homeJob.plan,
-          deliverables: homeJob.deliverables,
-          workspaceArchive: true,
-        });
-        this.store.selectWorkspace(homeJob.id, handoffSeed.seq);
-        this.store.setPendingBotRestore(
-          homeJob.id,
-          handoffSeed.seq,
-          typeof bgTrigger.eventPayload.fromBot === "string" ? bgTrigger.eventPayload.fromBot : bot,
-          now,
-        );
-        const kept = [...homeJob.checkpoints, handoffSeed];
-        this.store.updateJob(homeJob.id, { checkpoints: kept, updatedAt: now });
-      }
-      this.mergeAttachments(homeJob.id, preparedAtts, isBusy, bgTrigger?.branchArchive);
-      if (bgTrigger?.copyTeamBotFrom) {
-        this.store.setPendingTeamCopy(homeJob.id, bgTrigger.copyTeamBotFrom, now);
-        const existingBootstrap = this.pendingBootstraps.get(homeJob.id);
-        this.pendingBootstraps.set(homeJob.id, {
-          ...(existingBootstrap?.branchArchive ? { branchArchive: existingBootstrap.branchArchive } : {}),
-          copyTeamBotFrom: bgTrigger.copyTeamBotFrom,
-          ...(existingBootstrap?.forkSource ? { forkSource: existingBootstrap.forkSource } : {}),
-          stagedFiles: existingBootstrap?.stagedFiles ?? [],
-          turnAttachments: existingBootstrap?.turnAttachments ?? [],
-          inlineImages: existingBootstrap?.inlineImages ?? [],
-        });
-      }
+      this.mergeAttachments(homeJob.id, preparedAtts, isBusy);
 
       const nextRole = isBusy && !deviceChat ? homeJob.role : role;
       const nextProfile = isBusy && !deviceChat ? homeJob.profile : profileId;
@@ -5055,23 +4982,17 @@ export class AgentRunner {
           bot,
           ...(privateTurn(cleanClientId) && (input.continueBot === true || !botHead?.homeJobId) ? { homeJobId: job.id } : {}),
           ...(input.soul !== undefined ? { soul: explicitSoul ?? null } : {}),
-          ...(bgTrigger?.incrementUnreadOnStart ? { unreadDelta: 1 } : {}),
           updatedAt: createdAt,
         });
       }
       if (bgTrigger) {
         this.store.appendEvent(job.id, bgTrigger.kind, bgTrigger.eventPayload, createdAt);
-        if (bgTrigger.kind === "routine") {
-          this.store.updateJob(job.id, { queuedRoutine: true, updatedAt: createdAt });
-        }
+        this.store.updateJob(job.id, { queuedRoutine: true, updatedAt: createdAt });
       }
       if (branchedFromJobId) {
         this.attachments.copyJobFiles(branchedFromJobId, job.id);
       } else if (bot && input.continueBot === true && botHead?.latestCkptJobId) {
         this.attachments.copyJobFiles(botHead.latestCkptJobId, job.id);
-      }
-      if (bgTrigger?.copyAttachmentsFromJobId) {
-        this.attachments.copyJobFiles(bgTrigger.copyAttachmentsFromJobId, job.id);
       }
       if (preparedAtts.stagedFiles.length > 0) {
         this.attachments.stageFiles(job.id, preparedAtts.stagedFiles);
@@ -5089,20 +5010,11 @@ export class AgentRunner {
         this.store.selectWorkspace(job.id, seed.seq);
         this.store.updateJob(job.id, { checkpoints: [seed], updatedAt: createdAt });
         if (branchArchive && bot !== undefined) {
-          this.store.setPendingBotRestore(
-            job.id,
-            seed.seq,
-            branchedFromBot ?? (typeof bgTrigger?.eventPayload.fromBot === "string" ? bgTrigger.eventPayload.fromBot : bot),
-            createdAt,
-          );
+          this.store.setPendingBotRestore(job.id, seed.seq, branchedFromBot ?? bot, createdAt);
         }
-      }
-      if (bgTrigger?.copyTeamBotFrom) {
-        this.store.setPendingTeamCopy(job.id, bgTrigger.copyTeamBotFrom, createdAt);
       }
       this.pendingBootstraps.set(job.id, {
         ...(branchArchive ? { branchArchive } : {}),
-        ...(bgTrigger?.copyTeamBotFrom ? { copyTeamBotFrom: bgTrigger.copyTeamBotFrom } : {}),
         ...(forkSource ? { forkSource } : {}),
         stagedFiles: preparedAtts.stagedFiles,
         turnAttachments: preparedAtts.attachmentPaths,
@@ -5174,7 +5086,7 @@ export class AgentRunner {
       const rawTailSeq = events.at(-1)?.seq;
       const stop = events.findLastIndex((e) => e.kind === "stopped");
       const lateDraft = resumeSeq === rawTailSeq && stop >= 0 && savedAfterTimeout(job, events.slice(stop));
-      const nonAux = (lateDraft ? events.slice(0, stop + 1) : events).filter((e) => e.kind !== "handoff" && e.kind !== "checkpoint");
+      const nonAux = (lateDraft ? events.slice(0, stop + 1) : events).filter((e) => e.kind !== "checkpoint");
       const lastTerm = nonAux.at(-1);
       if (
         !lastTerm ||
@@ -5301,14 +5213,13 @@ export class AgentRunner {
     return { job: job.id, state: "queued" };
   }
 
-  private mergeAttachments(jobId: string, files: ReturnType<AgentRunner["prepareAttachments"]>, busy: boolean, branchArchive?: Uint8Array) {
-    if (busy && !branchArchive && !files.stagedFiles.length) return;
+  private mergeAttachments(jobId: string, files: ReturnType<AgentRunner["prepareAttachments"]>, busy: boolean) {
+    if (busy && !files.stagedFiles.length) return;
     const prev = this.pendingBootstraps.get(jobId);
     const staged = new Map(prev?.stagedFiles.map((f) => [f.path, f]));
     for (const file of files.stagedFiles) staged.set(file.path, file);
     this.pendingBootstraps.set(jobId, {
       ...prev,
-      ...(branchArchive ? { branchArchive } : {}),
       stagedFiles: [...staged.values()],
       turnAttachments: [...new Set([...(busy ? (prev?.turnAttachments ?? []) : []), ...files.attachmentPaths])],
       inlineImages: busy ? (prev?.inlineImages ?? []) : files.inlineImages,
@@ -5442,11 +5353,7 @@ export class AgentRunner {
         signal.throwIfAborted();
         const steerAttachments = this.pendingBootstraps.get(jobId)?.turnAttachments;
         if (this.pendingBootstraps.get(jobId)?.stagedFiles.length) await this.stagePendingAttachments(job, signal);
-        if (job.plugins?.includes("garden") && hasSelectedGardenInputs(steerAttachments)) {
-          await conv.commit(async (tx) => {
-            (await tx.doc(PolGardenDoc, conv.id)).revision = true;
-          }, BACKGROUND_CONTEXT);
-        }
+        await markGardenRevisionIfSelected(conv, job.plugins, steerAttachments);
         if (reconfigure) await this.configureLiveChat(job, conv);
         signal.throwIfAborted();
         if (this.disposed) return;
@@ -5681,7 +5588,6 @@ export class AgentRunner {
         ...(hadSteerWhileWaiting ? { stale: true } : {}),
       },
       ...(revision ? { revision } : {}),
-      ...(hadSteerWhileWaiting ? { hadSteerWhileWaiting: true } : {}),
     };
 
     if (this.active.has(job.id)) {
@@ -5694,38 +5600,26 @@ export class AgentRunner {
       }
       this.store.updateJob(job.id, { state: "running", updatedAt: this.now() });
       this.notifyStateChange();
-      if (CITY_PUBLISH_TOOLS.has(pendingToolName) && !hadSteerWhileWaiting) {
-        void (async () => {
-          const text = await this.executeDirectApprovedCityPublish(job.id, approvalWake, activeTurn.controller.signal);
-          activeTurn.source.directPublishText = text;
-          const harness = await this.ensureHarness();
-          if (job.conversationId !== undefined) {
+      void (async () => {
+        const harness = await this.ensureHarness();
+        if (job.conversationId !== undefined) {
+          this.convToJob.set(job.conversationId, job.id);
+          if (access || (revision && revisionEvent)) {
             const conv = await harness.conversation(job.conversationId as ConversationId, BACKGROUND_CONTEXT);
-            await conv?.abort(BACKGROUND_CONTEXT).catch(() => undefined);
-          }
-        })();
-      } else {
-        void (async () => {
-          const harness = await this.ensureHarness();
-          if (job.conversationId !== undefined) {
-            this.convToJob.set(job.conversationId, job.id);
-            if (access || (revision && revisionEvent)) {
-              const conv = await harness.conversation(job.conversationId as ConversationId, BACKGROUND_CONTEXT);
-              if (conv && access) await this.configureLiveChat(this.store.getJob(job.id) ?? job, conv);
-              if (conv && revision && revisionEvent) {
-                await conv.submit({ type: "input", content: revision, whenBusy: "steer" }, BACKGROUND_CONTEXT);
-                const current = this.store.getJob(job.id);
-                if (current && revisionEvent.seq > current.submittedEventSeq) {
-                  this.store.updateJob(job.id, { submittedEventSeq: revisionEvent.seq, updatedAt: this.now() });
-                }
+            if (conv && access) await this.configureLiveChat(this.store.getJob(job.id) ?? job, conv);
+            if (conv && revision && revisionEvent) {
+              await conv.submit({ type: "input", content: revision, whenBusy: "steer" }, BACKGROUND_CONTEXT);
+              const current = this.store.getJob(job.id);
+              if (current && revisionEvent.seq > current.submittedEventSeq) {
+                this.store.updateJob(job.id, { submittedEventSeq: revisionEvent.seq, updatedAt: this.now() });
               }
             }
           }
-          if (pendingTaskId !== undefined) {
-            await harness.signal(pendingTaskId as TaskId, PolApprovalSignal, signalCallId, approvalWake.decision, BACKGROUND_CONTEXT);
-          }
-        })();
-      }
+        }
+        if (pendingTaskId !== undefined) {
+          await harness.signal(pendingTaskId as TaskId, PolApprovalSignal, signalCallId, approvalWake.decision, BACKGROUND_CONTEXT);
+        }
+      })();
     } else {
       const directOwnerTurn =
         !input.delegated &&
@@ -6087,37 +5981,6 @@ export class AgentRunner {
     }
   }
 
-  private async executeDirectApprovedCityPublish(jobId: string, wake: QueuedApprovalWake, signal?: AbortSignal): Promise<string> {
-    const job = this.store.getJob(jobId);
-    if (!job) return "Publication was not confirmed.";
-    const at = this.now();
-    if (!wake.decision.allow) {
-      const denied = { published: false, denied: true, reason: wake.decision.reason ?? "rejected by user" };
-      this.store.appendEvent(job.id, "tool_result", { callId: wake.callId, tool: wake.toolName, result: denied }, at);
-      return PUBLICATION_DECLINED;
-    }
-    const agentTool = this.tools.get(wake.toolName);
-    if (!agentTool) return "Publication was not confirmed.";
-    const parsedArgs = wake.decision.inputJson ? parseToolArgs(wake.decision.inputJson) : {};
-    const ctx = this.buildToolRunContext(
-      job,
-      wake.callId,
-      wake.decision,
-      { foreground: true, city: this.city, asker: job.asker, owner: job.owner },
-      at,
-      signal,
-    );
-    let result: unknown;
-    try {
-      result = await this.withJobDeliveryCommit(jobId, () => agentTool.execute(parsedArgs, ctx));
-    } catch (err) {
-      result = { published: false, error: err instanceof Error ? err.message : "The tool failed." };
-    }
-    const resObj = asObject(result);
-    this.store.appendEvent(job.id, "tool_result", { callId: wake.callId, tool: wake.toolName, result }, this.now());
-    return resObj?.published === true ? "Published." : "Publication was not confirmed.";
-  }
-
   private normalizeRunFailure(err: unknown, slot: AiSlot = "main"): SvcFailure {
     const svcIntr = serviceInterruption(err);
     if (svcIntr) return svcIntr;
@@ -6220,12 +6083,20 @@ export class AgentRunner {
         }
       }
     }
-    if (candidateText.trim().length === 0) {
-      return { ok: false, reason: "No final answer was delivered." };
+    const events = this.turnEvents(targetJob.id);
+    const declinedPublishCalls = new Set<string>();
+    for (const ev of events) {
+      if (ev.kind !== "approval_res") continue;
+      const data = asObject(JSON.parse(ev.data));
+      const tool = typeof data?.tool === "string" ? data.tool : "";
+      if (CITY_PUBLISH_TOOLS.has(tool) && data?.allow === false && typeof data.callId === "string") {
+        declinedPublishCalls.add(data.callId);
+      }
     }
     let attemptedPublish = false;
     let confirmedPublish = false;
-    for (const ev of this.turnEvents(targetJob.id)) {
+    let lastFailedWasDeclined = false;
+    for (const ev of events) {
       if (ev.kind !== "tool_result") continue;
       const data = asObject(JSON.parse(ev.data));
       const tool = typeof data?.tool === "string" ? data.tool : "";
@@ -6233,10 +6104,19 @@ export class AgentRunner {
       attemptedPublish = true;
       if (asObject(data?.result)?.published === true) {
         confirmedPublish = true;
+      } else {
+        const callId = typeof data?.callId === "string" ? data.callId : "";
+        lastFailedWasDeclined = declinedPublishCalls.has(callId);
       }
     }
     if (attemptedPublish && !confirmedPublish) {
-      return { ok: false, reason: "Publication was not confirmed. Check the destination before trying again." };
+      return {
+        ok: false,
+        reason: lastFailedWasDeclined ? PUBLICATION_DECLINED : "Publication was not confirmed. Check the destination before trying again.",
+      };
+    }
+    if (candidateText.trim().length === 0) {
+      return { ok: false, reason: "No final answer was delivered." };
     }
     return { ok: true };
   }
@@ -6415,11 +6295,7 @@ export class AgentRunner {
       const turnAttachments = this.pendingBootstraps.get(job.id)?.turnAttachments;
       const resetTurnMeta = !item.isResume && !item.isApprovalWake && !changedMaterials;
       let conv = await this.ensureJobConversation(harness, latestJob, foreground, prepRes.fallbackFork, changedMaterials, resetTurnMeta);
-      if (latestJob.plugins?.includes("garden") && hasSelectedGardenInputs(turnAttachments)) {
-        await conv.commit(async (tx) => {
-          (await tx.doc(PolGardenDoc, conv.id)).revision = true;
-        }, BACKGROUND_CONTEXT);
-      }
+      await markGardenRevisionIfSelected(conv, latestJob.plugins, turnAttachments);
       activeTurn.conv = conv;
       const ctx = withAbortSignal(activeTurn.controller.signal, BACKGROUND_CONTEXT);
       let verifiedEntryId: number | undefined;
@@ -6554,34 +6430,29 @@ export class AgentRunner {
             settledAnswerId = item.verifiedAnswer;
             verifiedEntryId = Number(settledAnswerId);
           } else if (item.isApprovalWake) {
-            if (item.approvalWake && CITY_PUBLISH_TOOLS.has(item.approvalWake.toolName) && !item.approvalWake.hadSteerWhileWaiting) {
-              item.directPublishText = await this.executeDirectApprovedCityPublish(job.id, item.approvalWake, activeTurn.controller.signal);
-              await conv.abort(BACKGROUND_CONTEXT).catch(() => undefined);
-            } else {
-              await flushMissedDiskSteers(latestJob.submittedEventSeq);
-              if (item.approvalWake?.revision && latestJob.submittedEventSeq === 0) {
-                await conv.submit({ type: "input", content: item.approvalWake.revision, whenBusy: "steer" }, ctx);
-              }
-              let targetTaskId = item.approvalWake?.taskId;
-              if (targetTaskId === undefined) {
-                const snap = await harness.inspect(ctx);
-                const sleepingTool = snap.tasks.find(
-                  (t) =>
-                    Number(t.record.conversationId) === Number(conv.id) &&
-                    (t.record.state.status === "sleeping" || (t.record.state.status !== "terminal" && t.state.kind === "sleeping")),
-                );
-                if (sleepingTool) targetTaskId = Number(sleepingTool.record.id);
-              }
-              if (targetTaskId !== undefined && item.approvalWake) {
-                const wakeSignalCallId = item.approvalWake.signalCallId;
-                const wakeDecision = item.approvalWake.decision;
-                delete item.approvalWake;
-                this.store.updateJob(job.id, { pendingTaskId: null, updatedAt: this.now() });
-                await harness.signal(targetTaskId as TaskId, PolApprovalSignal, wakeSignalCallId, wakeDecision, ctx);
-              }
-              const res = await racePark(conv.waitForIdle(ctx));
-              if (res === "parked" || activeTurn.parkedForApproval) return;
+            await flushMissedDiskSteers(latestJob.submittedEventSeq);
+            if (item.approvalWake?.revision && latestJob.submittedEventSeq === 0) {
+              await conv.submit({ type: "input", content: item.approvalWake.revision, whenBusy: "steer" }, ctx);
             }
+            let targetTaskId = item.approvalWake?.taskId;
+            if (targetTaskId === undefined) {
+              const snap = await harness.inspect(ctx);
+              const sleepingTool = snap.tasks.find(
+                (t) =>
+                  Number(t.record.conversationId) === Number(conv.id) &&
+                  (t.record.state.status === "sleeping" || (t.record.state.status !== "terminal" && t.state.kind === "sleeping")),
+              );
+              if (sleepingTool) targetTaskId = Number(sleepingTool.record.id);
+            }
+            if (targetTaskId !== undefined && item.approvalWake) {
+              const wakeSignalCallId = item.approvalWake.signalCallId;
+              const wakeDecision = item.approvalWake.decision;
+              delete item.approvalWake;
+              this.store.updateJob(job.id, { pendingTaskId: null, updatedAt: this.now() });
+              await harness.signal(targetTaskId as TaskId, PolApprovalSignal, wakeSignalCallId, wakeDecision, ctx);
+            }
+            const res = await racePark(conv.waitForIdle(ctx));
+            if (res === "parked" || activeTurn.parkedForApproval) return;
           } else if (item.isResume && !changedMaterials && !item.extraSteers?.length) {
             const view = await conv.context(ctx);
             const hasPriorHistory = view.messages.some((m) => m.role !== "system");
@@ -6638,10 +6509,9 @@ export class AgentRunner {
                 : item.prompt;
             const inlineImages = this.pendingBootstraps.get(latestJob.id)?.inlineImages ?? [];
             const pending = this.pendingBootstraps.get(latestJob.id);
-            if (pending?.stagedFiles.length || pending?.branchArchive || pending?.copyTeamBotFrom || pending?.forkSource) {
+            if (pending?.stagedFiles.length || pending?.branchArchive || pending?.forkSource) {
               this.pendingBootstraps.set(latestJob.id, {
                 ...(pending.branchArchive ? { branchArchive: pending.branchArchive } : {}),
-                ...(pending.copyTeamBotFrom ? { copyTeamBotFrom: pending.copyTeamBotFrom } : {}),
                 ...(pending.forkSource ? { forkSource: pending.forkSource } : {}),
                 stagedFiles: pending.stagedFiles,
                 turnAttachments: pending.turnAttachments,
@@ -6686,7 +6556,7 @@ export class AgentRunner {
             settledAnswerId = undefined;
           }
 
-          if (editorialRun && !item.directPublishText && unansweredReason !== "turn_limit" && unansweredReason !== "model_error") {
+          if (editorialRun && unansweredReason !== "turn_limit" && unansweredReason !== "model_error") {
             const refreshedJob = this.store.getJob(job.id) ?? latestJob;
             const fresh = await this.refreshRecap(refreshedJob, editorialRun, refreshedJob.asker, rewritten);
             if (fresh) {
@@ -6731,14 +6601,9 @@ export class AgentRunner {
         }
 
         const storedIntr = this.lastJobInterruptions.get(job.id);
-        const lastMsg = item.directPublishText
-          ? undefined
-          : await this.latestAssistantMessage(harness, conv, settledAnswerId, BACKGROUND_CONTEXT);
+        const lastMsg = await this.latestAssistantMessage(harness, conv, settledAnswerId, BACKGROUND_CONTEXT);
 
-        if (
-          !item.directPublishText &&
-          (storedIntr !== undefined || lastMsg?.stopReason === "error" || unansweredReason === "model_error")
-        ) {
+        if (storedIntr !== undefined || lastMsg?.stopReason === "error" || unansweredReason === "model_error") {
           this.lastJobInterruptions.delete(job.id);
           const errMsg = lastMsg?.errorMessage || "Model generation failed.";
           const interruption =
@@ -6768,7 +6633,7 @@ export class AgentRunner {
           return;
         }
 
-        if (!item.directPublishText && lastMsg?.stopReason === "length") {
+        if (lastMsg?.stopReason === "length") {
           const outIntr = new AgentInterruption("output");
           await this.saveJobCheckpoint(job.id, `Step ${currentAfter.stepsUsed || 1}`, conv.id);
           const at = this.now();
@@ -6783,15 +6648,10 @@ export class AgentRunner {
         }
 
         const recap = this.store.recap(job.id);
-        const rawFinalText = item.directPublishText ?? (lastMsg ? extractAssistantText(lastMsg) : "");
+        const rawFinalText = lastMsg ? extractAssistantText(lastMsg) : "";
         const postTurnJob = this.store.getJob(job.id) ?? currentAfter;
-        const gardenSnap = postTurnJob.plugins?.includes("garden")
-          ? await harness.snapshot(PolGardenDoc, conv.id, BACKGROUND_CONTEXT)
-          : undefined;
-        let verdict =
-          item.directPublishText === PUBLICATION_DECLINED
-            ? { ok: false as const, reason: PUBLICATION_DECLINED }
-            : this.checkDeliveryFor(postTurnJob, rawFinalText, gardenSnap?.pending);
+        const gardenSnap = await snapshotGardenDoc(harness, conv.id, postTurnJob.plugins);
+        let verdict = this.checkDeliveryFor(postTurnJob, rawFinalText, gardenSnap?.pending);
         const deliveredArticles = recap ? recapArticles(postTurnJob.deliverables, recap) : undefined;
         const finalText =
           recap && verdict.ok

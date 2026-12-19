@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
+import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
+import type { Conversation, ConversationId, DocumentReader, Harness } from "@earendil-works/pi-durable";
 import { asArray, asObject, resolveCompletionMaxTokens } from "@pol/svc-kit";
-import type { PolGardenDocState } from "./pi-extensions.ts";
+import { PolGardenDoc, type PolGardenDocState } from "./pi-extensions.ts";
 import type { AgentTool, ResolvedWorkspacePath, ToolRunContext } from "./tools.ts";
 
 export interface GardenTurn extends Omit<PolGardenDocState, "revision"> {
@@ -16,8 +18,41 @@ function hasGardenInput(files: readonly string[], name: string): boolean {
   return files.some((file) => file === legacy || (file.startsWith("/workspace/bots/") && file.endsWith(suffix)));
 }
 
-export function hasSelectedGardenInputs(files: readonly string[] = []): boolean {
+function hasSelectedGardenInputs(files: readonly string[] = []): boolean {
   return hasGardenInput(files, "Selected-Garden.html") && hasGardenInput(files, "Selected-Garden.json");
+}
+
+export async function snapshotGardenDoc(
+  reader: DocumentReader | undefined,
+  convId: ConversationId | number | undefined,
+  plugins: readonly string[] | undefined,
+  context: Context = BACKGROUND_CONTEXT,
+): Promise<Readonly<PolGardenDocState> | undefined> {
+  if (!reader || convId === undefined || !plugins?.includes("garden")) return undefined;
+  return reader.snapshot(PolGardenDoc, convId as ConversationId, context);
+}
+
+export async function markGardenRevisionIfSelected(
+  conv: Conversation,
+  plugins: readonly string[] | undefined,
+  attachments: readonly string[] | undefined,
+): Promise<void> {
+  if (!plugins?.includes("garden") || !hasSelectedGardenInputs(attachments)) return;
+  await conv.commit(async (tx) => {
+    (await tx.doc(PolGardenDoc, conv.id)).revision = true;
+  }, BACKGROUND_CONTEXT);
+}
+
+export function gardenHarnessAccess(harness: Harness | undefined, convId: ConversationId | undefined): Pick<GardenTurn, "read" | "write"> {
+  if (!harness || convId === undefined) return {};
+  return {
+    read: async () => (await harness.snapshot(PolGardenDoc, convId, BACKGROUND_CONTEXT)) ?? {},
+    write: async (mutate) => {
+      await harness.commit(async (tx) => {
+        mutate(await tx.doc(PolGardenDoc, convId));
+      }, BACKGROUND_CONTEXT);
+    },
+  };
 }
 
 export function beginGardenTurn(request: string, files: readonly string[] = []): GardenTurn {

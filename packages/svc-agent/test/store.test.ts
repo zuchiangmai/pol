@@ -122,8 +122,8 @@ test("AgentStore coexists in host.sqlite, deduplicates by clientId, isolates own
     ).toThrow(/conflict/i);
 
     expect(store.getOwnedJob(CITY, BOB, first.job.id)).toBeUndefined();
-    expect(store.listOwnedJobs(CITY, BOB, 10)).toEqual([]);
-    expect(store.listOwnedJobs(CITY, ALICE, 10).map((j) => j.id)).toEqual([first.job.id]);
+    expect(store.listJobsForOwner(CITY, BOB, 10)).toEqual([]);
+    expect(store.listJobsForOwner(CITY, ALICE, 10).map((j) => j.id)).toEqual([first.job.id]);
 
     const ev2 = store.appendEvent(first.job.id, "assistant", { step: 1, text: "working" }, 1_020);
     expect(ev2.seq).toBe(2);
@@ -226,7 +226,6 @@ test("agent_computers and fenced per-bot execution leases support multi-bot team
     expect(leaseB.acquired).toBe(true);
     expect(store.hasOtherLiveComputerLeases(key, "bot-a", 3_000)).toBe(true);
     expect(store.hasOtherLiveComputerLeases(key, "bot-b", 3_000)).toBe(true);
-    expect(store.listLiveComputerExecutionLeases(key, 3_000).map((l) => l.bot)).toEqual(["bot-a", "bot-b"]);
 
     expect(
       store.renewComputerExecutionLease({

@@ -333,13 +333,7 @@ export function resolveWorkspacePathForContext(
     throw new Error("workspace path must not contain null bytes");
   }
   const effective = raw === "" ? "." : raw;
-  if (
-    effective.startsWith("/") &&
-    effective !== "/workspace" &&
-    !effective.startsWith("/workspace/") &&
-    effective !== "/home/rakazo" &&
-    !effective.startsWith("/home/rakazo/")
-  ) {
+  if (effective.startsWith("/") && effective !== "/workspace" && !effective.startsWith("/workspace/")) {
     throw new Error(`path "${raw}" escapes /workspace`);
   }
   const stripped =
@@ -2406,7 +2400,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         title: { type: "string", description: "Archive item title (max 120 chars)." },
         kind: {
           type: "string",
-          enum: [...ARCHIVE_TEXT_KINDS, "link", "note", "quote"],
+          enum: [...ARCHIVE_TEXT_KINDS, "link"],
           description: "Item kind (defaults to text).",
         },
         text: { type: "string", maxLength: ARCHIVE_TEXT_LIMIT, description: "Body of the text, transcript, or sign-up questions." },

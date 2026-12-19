@@ -97,11 +97,8 @@ function normalizeWorkspacePath(
   }
   const base = cwd.startsWith(WORKSPACE_ROOT) ? cwd : defaultTeamCwd(teamScope);
   let candidate = rawPath.trim();
-  if (candidate === "~" || candidate === "/home/rakazo") candidate = WORKSPACE_ROOT;
+  if (candidate === "~") candidate = WORKSPACE_ROOT;
   else if (candidate.startsWith("~/")) candidate = posix.join(WORKSPACE_ROOT, candidate.slice(2));
-  else if (candidate.startsWith("/home/rakazo/")) {
-    candidate = posix.join(WORKSPACE_ROOT, candidate.slice("/home/rakazo/".length));
-  }
   if (
     teamScope?.scope === "team" &&
     !candidate.startsWith("/") &&

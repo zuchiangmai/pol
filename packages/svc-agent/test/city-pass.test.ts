@@ -277,7 +277,7 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
       expect(view.cap).toBeTruthy();
       expect(h.writeCount()).toBe(1);
       expect(h.notices()).toHaveLength(1);
-      expect(h.scriptedReplies).toHaveLength(1);
+      expect(h.scriptedReplies).toHaveLength(0);
     } finally {
       await h.close();
     }
@@ -381,7 +381,7 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
         const results = h.store.eventsAfter(h.job, 0).filter((e) => e.kind === "tool_result");
         expect(results.map((e) => e.data).join("")).toContain(cid);
       }
-      expect(h.scriptedReplies).toHaveLength(1);
+      expect(h.scriptedReplies).toHaveLength(0);
     } finally {
       await h.close();
     }
@@ -478,7 +478,7 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
               type: "function",
               function: {
                 name: "publish_city_archive",
-                arguments: JSON.stringify({ title: "Keynote Notes", kind: "note", text: "Summary text.", tags: ["talk"] }),
+                arguments: JSON.stringify({ title: "Keynote Notes", kind: "text", text: "Summary text.", tags: ["talk"] }),
               },
             },
           ],
