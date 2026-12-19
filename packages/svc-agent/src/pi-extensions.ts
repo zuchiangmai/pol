@@ -506,7 +506,6 @@ const REPLAY_SAFE_BUILTIN_TOOLS: ReadonlySet<string> = new Set([
   "list_services",
   "web_search",
   "web_fetch",
-  "event_materials",
 ]);
 
 function isReplaySafePolTool(tool: AgentTool): boolean {
@@ -514,7 +513,7 @@ function isReplaySafePolTool(tool: AgentTool): boolean {
   if (tool instanceof PluginAgentTool) return !tool.needsApproval;
   if (tool.needsApproval) return false;
   const raw = asObject(tool);
-  return (raw?.effect === "read" && raw.confirm !== true) || raw?.readOnly === true;
+  return (raw?.effect === "read" && !raw.confirm) || raw?.readOnly === true;
 }
 
 const EMPTY_TOOL_SCHEMA: Record<string, unknown> = { type: "object", properties: {} };

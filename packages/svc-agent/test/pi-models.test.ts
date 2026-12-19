@@ -445,8 +445,18 @@ test("marks read-only Pol and plugin tools replay-safe while keeping mutating to
       },
     },
   });
+  const confirmPredicateReadTool: AgentTool & { effect: "read"; confirm: () => { title: string } } = {
+    name: "custom_confirm_read",
+    description: "Read tool gated by a confirmation predicate.",
+    parameters: { type: "object", properties: {} },
+    effect: "read",
+    confirm: () => ({ title: "Confirm read" }),
+    async execute() {
+      return {};
+    },
+  };
   const bridged = bridgePolToolsToDurable({
-    tools: [...builtin, readPlugin, writePlugin],
+    tools: [...builtin, readPlugin, writePlugin, confirmPredicateReadTool],
     buildContext: (sessionKey, _convId, callId, _approved, _meta, _now, signal): ToolRunContext => ({
       city: "did:zu:city",
       asker: "did:zu:alice",
@@ -467,12 +477,12 @@ test("marks read-only Pol and plugin tools replay-safe while keeping mutating to
     "list_services",
     "web_search",
     "web_fetch",
-    "event_materials",
     "events_upcoming",
   ]) {
     expect(replayOf(safeName)).toBe("safe");
   }
   for (const unsafeName of [
+    "event_materials",
     "deliver_draft",
     "garden_design",
     "propose_actions",
@@ -480,6 +490,7 @@ test("marks read-only Pol and plugin tools replay-safe while keeping mutating to
     "publish_city_archive",
     "draw_illustration",
     "events_rsvp",
+    "custom_confirm_read",
   ]) {
     expect(replayOf(unsafeName)).toBeUndefined();
   }
