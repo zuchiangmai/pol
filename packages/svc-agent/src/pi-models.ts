@@ -338,6 +338,18 @@ function parseToolCallArgs(raw: string): Record<string, unknown> {
   }
 }
 
+function cloneJsonValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(cloneJsonValue);
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (v !== undefined) out[k] = cloneJsonValue(v);
+    }
+    return out;
+  }
+  return value;
+}
+
 function normalizeIncomingToolCall(
   rawName: string,
   parsedArgs: Record<string, unknown>,
@@ -352,12 +364,12 @@ function normalizeIncomingToolCall(
     return {
       name,
       args: {
-        path: parsedArgs.path,
+        ...(parsedArgs.path !== undefined ? { path: cloneJsonValue(parsedArgs.path) } : {}),
         edits: [{ oldText: parsedArgs.oldText, newText: typeof parsedArgs.newText === "string" ? parsedArgs.newText : "" }],
       },
     };
   }
-  return { name, args: parsedArgs };
+  return { name, args: cloneJsonValue(parsedArgs) as Record<string, unknown> };
 }
 
 function buildUsage(model: Model<Api>, answer: AgentChatAnswer): Usage {
@@ -509,15 +521,23 @@ export function createPolPiModels(options: PolPiModelsOptions): Models {
       timestamp: Date.now(),
     };
 
+    const snapshotOutput = (): AssistantMessage => ({
+      ...output,
+      content: output.content.map((b) =>
+        b.type === "toolCall" ? { ...b, arguments: cloneJsonValue(b.arguments) as ToolCall["arguments"] } : { ...b },
+      ),
+    });
+
     const emitError = (reason: "aborted" | "error", message: string) => {
       output.stopReason = reason;
       output.errorMessage = message;
-      stream.push({ type: "error", reason, error: output });
-      stream.end(output);
+      const failed = snapshotOutput();
+      stream.push({ type: "error", reason, error: failed });
+      stream.end(failed);
     };
 
     void (async () => {
-      stream.push({ type: "start", partial: output });
+      stream.push({ type: "start", partial: snapshotOutput() });
       if (signal?.aborted) {
         emitError("aborted", "Request aborted");
         return;
@@ -542,17 +562,7 @@ export function createPolPiModels(options: PolPiModelsOptions): Models {
 
       let sawPiAiEvents = false;
       const openBlocks = new Set<number>();
-
-      const closeOpenBlocks = () => {
-        for (const idx of openBlocks) {
-          const b = output.content[idx];
-          if (!b) continue;
-          if (b.type === "thinking") stream.push({ type: "thinking_end", contentIndex: idx, content: b.thinking, partial: output });
-          else if (b.type === "text") stream.push({ type: "text_end", contentIndex: idx, content: b.text, partial: output });
-          else if (b.type === "toolCall") stream.push({ type: "toolcall_end", contentIndex: idx, toolCall: b, partial: output });
-        }
-        openBlocks.clear();
-      };
+      const rawBlocks = new Map<number, TextContent | ThinkingContent | ToolCall>();
 
       const mapBlock = (
         b: TextContent | ThinkingContent | ToolCall,
@@ -568,17 +578,37 @@ export function createPolPiModels(options: PolPiModelsOptions): Models {
           };
         }
         if (b.type === "text") return { ...b };
-        const normalized = normalizeIncomingToolCall(
-          b.name,
-          finalCall ? ((asObject(b.arguments) ?? {}) as Record<string, unknown>) : {},
-          activeToolNames,
-        );
+        const parsedArgs = (asObject(b.arguments) ?? {}) as Record<string, unknown>;
+        const normalized = normalizeIncomingToolCall(b.name, parsedArgs, activeToolNames);
         return {
           ...b,
           id: finalCall ? b.id || `call_${idx}` : b.id,
           name: b.name ? normalized.name : "",
-          arguments: (finalCall ? normalized.args : { ...b.arguments }) as ToolCall["arguments"],
+          arguments: normalized.args as ToolCall["arguments"],
         };
+      };
+
+      const closeOpenBlocks = () => {
+        for (const idx of openBlocks) {
+          const b = output.content[idx];
+          if (!b) continue;
+          if (b.type === "thinking") {
+            stream.push({ type: "thinking_end", contentIndex: idx, content: b.thinking, partial: snapshotOutput() });
+          } else if (b.type === "text") {
+            stream.push({ type: "text_end", contentIndex: idx, content: b.text, partial: snapshotOutput() });
+          } else if (b.type === "toolCall") {
+            const finalized = mapBlock(rawBlocks.get(idx) ?? b, idx, true) as ToolCall;
+            output.content[idx] = finalized;
+            stream.push({
+              type: "toolcall_end",
+              contentIndex: idx,
+              toolCall: { ...finalized, arguments: cloneJsonValue(finalized.arguments) as ToolCall["arguments"] },
+              partial: snapshotOutput(),
+            });
+          }
+        }
+        openBlocks.clear();
+        rawBlocks.clear();
       };
 
       const onPiAiEvent = (ev: AssistantMessageEvent) => {
@@ -591,14 +621,23 @@ export function createPolPiModels(options: PolPiModelsOptions): Models {
         sawPiAiEvents = true;
         const idx = ev.contentIndex;
         const src = ev.partial.content[idx];
+        if (src) rawBlocks.set(idx, src);
         const mapped = src ? mapBlock(src, idx, ev.type === "toolcall_end") : undefined;
         if (mapped) output.content[idx] = mapped;
         if (ev.type.endsWith("_start")) openBlocks.add(idx);
-        else if (ev.type.endsWith("_end")) openBlocks.delete(idx);
+        else if (ev.type.endsWith("_end")) {
+          openBlocks.delete(idx);
+          rawBlocks.delete(idx);
+        }
+        const partial = snapshotOutput();
         stream.push(
           ev.type === "toolcall_end" && mapped?.type === "toolCall"
-            ? { ...ev, toolCall: mapped, partial: output }
-            : { ...ev, partial: output },
+            ? {
+                ...ev,
+                toolCall: { ...mapped, arguments: cloneJsonValue(mapped.arguments) as ToolCall["arguments"] },
+                partial,
+              }
+            : { ...ev, partial },
         );
       };
 
@@ -633,16 +672,18 @@ export function createPolPiModels(options: PolPiModelsOptions): Models {
               ...(item.redacted !== undefined ? { redacted: item.redacted } : {}),
             };
             const contentIndex = output.content.push(block) - 1;
-            stream.push({ type: "thinking_start", contentIndex, partial: output });
-            if (block.thinking.length > 0) stream.push({ type: "thinking_delta", contentIndex, delta: block.thinking, partial: output });
-            stream.push({ type: "thinking_end", contentIndex, content: block.thinking, partial: output });
+            stream.push({ type: "thinking_start", contentIndex, partial: snapshotOutput() });
+            if (block.thinking.length > 0) {
+              stream.push({ type: "thinking_delta", contentIndex, delta: block.thinking, partial: snapshotOutput() });
+            }
+            stream.push({ type: "thinking_end", contentIndex, content: block.thinking, partial: snapshotOutput() });
           }
           if (answer.text) {
             const block: TextContent = { type: "text", text: answer.text };
             const contentIndex = output.content.push(block) - 1;
-            stream.push({ type: "text_start", contentIndex, partial: output });
-            stream.push({ type: "text_delta", contentIndex, delta: answer.text, partial: output });
-            stream.push({ type: "text_end", contentIndex, content: answer.text, partial: output });
+            stream.push({ type: "text_start", contentIndex, partial: snapshotOutput() });
+            stream.push({ type: "text_delta", contentIndex, delta: answer.text, partial: snapshotOutput() });
+            stream.push({ type: "text_end", contentIndex, content: answer.text, partial: snapshotOutput() });
           }
           for (const rawCall of answer.calls ?? []) {
             const callObj = asObject(rawCall);
@@ -660,10 +701,17 @@ export function createPolPiModels(options: PolPiModelsOptions): Models {
               ...(thoughtSignature ? { thoughtSignature } : {}),
             };
             const contentIndex = output.content.push(toolBlock) - 1;
-            stream.push({ type: "toolcall_start", contentIndex, partial: output });
+            stream.push({ type: "toolcall_start", contentIndex, partial: snapshotOutput() });
             toolBlock.arguments = normalized.args as ToolCall["arguments"];
-            if (rawArgStr.length > 0) stream.push({ type: "toolcall_delta", contentIndex, delta: rawArgStr, partial: output });
-            stream.push({ type: "toolcall_end", contentIndex, toolCall: toolBlock, partial: output });
+            if (rawArgStr.length > 0) {
+              stream.push({ type: "toolcall_delta", contentIndex, delta: rawArgStr, partial: snapshotOutput() });
+            }
+            stream.push({
+              type: "toolcall_end",
+              contentIndex,
+              toolCall: { ...toolBlock, arguments: cloneJsonValue(toolBlock.arguments) as ToolCall["arguments"] },
+              partial: snapshotOutput(),
+            });
           }
         } else {
           closeOpenBlocks();
@@ -673,8 +721,9 @@ export function createPolPiModels(options: PolPiModelsOptions): Models {
         output.stopReason = stopReason;
         if (answer.model) output.responseModel = answer.model;
         output.usage = buildUsage(model, answer);
-        stream.push({ type: "done", reason: stopReason, message: output });
-        stream.end(output);
+        const completed = snapshotOutput();
+        stream.push({ type: "done", reason: stopReason, message: completed });
+        stream.end(completed);
       } catch (cause) {
         const isAbort = Boolean(signal?.aborted);
         emitError(isAbort ? "aborted" : "error", cause instanceof Error ? cause.message : String(cause));

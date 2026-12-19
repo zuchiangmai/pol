@@ -908,9 +908,17 @@ export class CityServiceHub {
       const state = this.fieldStates.get(`${target.provider}:key`);
       const hasStreamCallbacks = hasStreamHooks(req);
       const isolateStream = candidates.length > 1 && hasStreamCallbacks && !req.liveDraft;
+      const bufferPreCommitPiAi = !isolateStream && Boolean(req.onPiAiEvent) && (candidates.length > 1 || Boolean(req.turnRoutes));
       try {
         const routed = lastErr && request.billing ? { ...request, billing: billingAttempt(request.billing, "fallback") } : request;
         const bufferedPiAi: AssistantMessageEvent[] = [];
+        let streamedVisible = false;
+        const flushBufferedPiAi = () => {
+          while (bufferedPiAi.length > 0) {
+            const queued = bufferedPiAi.shift();
+            if (queued) emitPiAiEvent(req, queued);
+          }
+        };
         const attemptReq = isolateStream
           ? {
               ...routed,
@@ -920,24 +928,36 @@ export class CityServiceHub {
               ...(routed.onPiAiEvent
                 ? {
                     onPiAiEvent: (ev: AssistantMessageEvent) => {
-                      bufferedPiAi.push(
-                        "partial" in ev
-                          ? {
-                              ...ev,
-                              partial: {
-                                ...ev.partial,
-                                content: ev.partial.content.map((b) =>
-                                  b.type === "toolCall" ? { ...b, arguments: { ...b.arguments } } : { ...b },
-                                ),
-                              },
-                            }
-                          : ev,
-                      );
+                      if (ev.type === "start") bufferedPiAi.length = 0;
+                      bufferedPiAi.push(clonePiAiEvent(ev));
                     },
                   }
                 : {}),
             }
-          : routed;
+          : bufferPreCommitPiAi
+            ? {
+                ...routed,
+                ...(routed.liveDraft
+                  ? {
+                      onDelta: (delta: string) => {
+                        if (!streamedVisible && delta.trim()) {
+                          streamedVisible = true;
+                          flushBufferedPiAi();
+                        }
+                        routed.onDelta?.(delta);
+                      },
+                    }
+                  : {}),
+                onPiAiEvent: (ev: AssistantMessageEvent) => {
+                  if (streamedVisible) {
+                    emitPiAiEvent(req, ev);
+                    return;
+                  }
+                  if (ev.type === "start") bufferedPiAi.length = 0;
+                  bufferedPiAi.push(clonePiAiEvent(ev));
+                },
+              }
+            : routed;
         const answer = await this.invokeTarget(target, attemptReq, key);
         req.signal?.throwIfAborted();
         if (req.turnRoutes && !answer.text.trim() && !answer.calls?.length && !answer.cut) {
@@ -948,13 +968,15 @@ export class CityServiceHub {
         if (answer.cut) req.turnRoutes?.delete(slot);
         else req.turnRoutes?.set(slot, target);
         if (isolateStream) {
-          for (const ev of bufferedPiAi) emitPiAiEvent(req, ev);
+          flushBufferedPiAi();
           if (answer.thinking) {
             for (const block of answer.thinking) {
               if (block.thinking) emitThinkingDelta(req, block.thinking);
             }
           }
           if (answer.text) emitDelta(req, answer.text);
+        } else if (bufferPreCommitPiAi) {
+          flushBufferedPiAi();
         }
         return answer;
       } catch (err) {
@@ -1036,6 +1058,35 @@ function hasStreamHooks(req: RoutedChatRequest): boolean {
   );
 }
 
+function cloneJson<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(cloneJson) as T;
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) out[k] = cloneJson(v);
+    return out as T;
+  }
+  return value;
+}
+
+function clonePiAiMessage(msg: AssistantMessage): AssistantMessage {
+  return {
+    ...msg,
+    content: msg.content.map((b) => (b.type === "toolCall" ? { ...b, arguments: cloneJson(b.arguments) } : { ...b })),
+  };
+}
+
+function clonePiAiEvent(ev: AssistantMessageEvent): AssistantMessageEvent {
+  if ("partial" in ev) {
+    const partial = clonePiAiMessage(ev.partial);
+    return ev.type === "toolcall_end"
+      ? { ...ev, toolCall: { ...ev.toolCall, arguments: cloneJson(ev.toolCall.arguments) }, partial }
+      : { ...ev, partial };
+  }
+  if (ev.type === "done") return { ...ev, message: clonePiAiMessage(ev.message) };
+  if (ev.type === "error") return { ...ev, error: clonePiAiMessage(ev.error) };
+  return ev;
+}
+
 function postProviderJson(opts: {
   readonly url: string;
   readonly headers: Record<string, string>;
@@ -1065,30 +1116,31 @@ function postProviderJson(opts: {
 }
 
 async function sendChatAttempt(options: Parameters<typeof chatAttempt>[0]): Promise<RoutedChatAnswer> {
-  const { signal, onDelta, onAttempt, liveDraft } = options.req;
+  const { signal, onDelta, onAttempt, liveDraft, onPiAiEvent } = options.req;
   signal?.throwIfAborted();
   let started = false;
   let visible = false;
   let leading = "";
+  const trackVisible = Boolean(onDelta || onPiAiEvent);
   const baseReq =
-    !onDelta && !options.req.onThinkingDelta && !options.req.onToolCallDelta && options.req.onPiAiEvent
+    !onDelta && !options.req.onThinkingDelta && !options.req.onToolCallDelta && onPiAiEvent
       ? { ...options.req, onDelta: () => {} }
       : options.req;
   const req =
-    onDelta && (liveDraft || onAttempt)
+    trackVisible && (liveDraft || onAttempt)
       ? {
           ...baseReq,
           onDelta(delta: string) {
             if (!visible) {
               if (!delta.trim()) {
                 if (liveDraft) leading += delta;
-                else onDelta(delta);
+                else onDelta?.(delta);
                 return;
               }
               visible = true;
               onAttempt?.("body");
             }
-            onDelta(leading + delta);
+            onDelta?.(leading + delta);
             leading = "";
           },
         }
@@ -1318,16 +1370,29 @@ async function consumePiAiResponse(opts: {
   let finalMessage: AssistantMessage | undefined;
   let streamFailure: AssistantMessage | undefined;
   let emittedThinkingDelta = false;
+  let pendingStart: AssistantMessageEvent | undefined;
+  const flushPendingStart = () => {
+    if (!pendingStart) return;
+    const startEv = pendingStart;
+    pendingStart = undefined;
+    if (opts.emitStreamCallbacks) emitPiAiEvent(opts.req, startEv);
+  };
   const toolStates = new Map<number, { ordinal: number; sentId: string; sentName: string; rawArgs: string }>();
 
   try {
     for await (const ev of piStream) {
-      if (ev.type === "thinking_start") {
+      if (ev.type === "start") {
+        pendingStart = opts.emitStreamCallbacks ? clonePiAiEvent(ev) : undefined;
+      } else if (ev.type === "thinking_start") {
         const b = ev.partial.content[ev.contentIndex];
         if (b?.type === "thinking" && b.redacted) b.thinking = "";
-        if (opts.emitStreamCallbacks) emitPiAiEvent(opts.req, ev);
+        if (opts.emitStreamCallbacks) {
+          flushPendingStart();
+          emitPiAiEvent(opts.req, ev);
+        }
       } else if (ev.type === "thinking_delta") {
         if (opts.emitStreamCallbacks) {
+          flushPendingStart();
           if (ev.delta.length > 0) {
             emittedThinkingDelta = true;
             emitThinkingDelta(opts.req, ev.delta);
@@ -1336,6 +1401,7 @@ async function consumePiAiResponse(opts: {
         }
         liveSignal?.throwIfAborted();
       } else if (ev.type === "thinking_end") {
+        if (opts.emitStreamCallbacks) flushPendingStart();
         const b = ev.partial.content[ev.contentIndex];
         let endEv: AssistantMessageEvent = ev;
         if (b?.type === "thinking") {
@@ -1361,6 +1427,7 @@ async function consumePiAiResponse(opts: {
         if (opts.emitStreamCallbacks) emitPiAiEvent(opts.req, endEv);
       } else if (ev.type === "text_delta") {
         if (opts.emitStreamCallbacks) {
+          flushPendingStart();
           if (ev.delta.length > 0) emitDelta(opts.req, ev.delta);
           emitPiAiEvent(opts.req, ev);
         }
@@ -1379,6 +1446,7 @@ async function consumePiAiResponse(opts: {
         if (newId) st.sentId = newId;
         if (newName) st.sentName = newName;
         if (opts.emitStreamCallbacks) {
+          flushPendingStart();
           if (newId || newName || argsDelta) {
             emitToolCallDelta(opts.req, {
               index: st.ordinal,
@@ -1395,6 +1463,7 @@ async function consumePiAiResponse(opts: {
       } else if (ev.type === "error") {
         streamFailure = ev.error;
       } else if (opts.emitStreamCallbacks) {
+        flushPendingStart();
         emitPiAiEvent(opts.req, ev);
       }
     }
@@ -1437,6 +1506,7 @@ async function consumePiAiResponse(opts: {
       finalMessage.stopReason === "toolUse" ||
       finalMessage.stopReason === "deferred")
   ) {
+    flushPendingStart();
     emitPiAiEvent(opts.req, { type: "done", reason: finalMessage.stopReason, message: finalMessage });
   }
 
