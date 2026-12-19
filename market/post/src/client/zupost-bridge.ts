@@ -182,6 +182,7 @@ interface ZuPostBridgeRpc {
   >;
   readonly scheduleDraft?: (input: ZuPostScheduleInput) => Promise<ZuPostScheduleResult>;
   readonly polishText?: (text: string, mode: "polish" | "continue" | "article") => Promise<string>;
+  readonly refreshDrafts?: () => Promise<void>;
 }
 
 export function base64ToBytes(encoded: string): Uint8Array {
@@ -1423,7 +1424,14 @@ export function attachZuPostBridge(
       return;
     }
     if (msg.type === "ZUPOST_REQUEST_CITY_STATE") {
-      pushState();
+      if (rpc?.refreshDrafts) {
+        void rpc
+          .refreshDrafts()
+          .catch(() => {})
+          .then(() => pushState());
+      } else {
+        pushState();
+      }
       return;
     }
     if (msg.type === "ZUPOST_CHECK_DRAFT" && typeof msg.reqId === "string") {

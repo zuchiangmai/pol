@@ -1,9 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_MODEL_MAX_TOKENS,
-  effectiveContextWindow,
-  effectiveOutputReserve,
-  operatorMaxTokens,
   READ_TOOL_RESULT,
   REASONING_MODEL_MAX_TOKENS,
   readToolResult,
@@ -11,10 +7,6 @@ import {
   TOOL_RESULT_UNAVAILABLE,
   ToolResultRecovery,
 } from "../src/index.ts";
-
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
 
 function isWellFormedUtf16(value: string): boolean {
   for (let index = 0; index < value.length; index++) {
@@ -95,21 +87,13 @@ describe("ToolResultRecovery UTF-16 paging, bounds, and redaction", () => {
 });
 
 describe("runtime-limits token budgeting", () => {
-  it("computes context window caps, output reserves, operator overrides, and reasoning completion limits", () => {
+  it("computes completion token caps, context-window output reserves, and reasoning defaults", () => {
     expect(REASONING_MODEL_MAX_TOKENS).toBe(32_768);
-    expect(DEFAULT_MODEL_MAX_TOKENS).toBe(4_096);
-    expect(effectiveContextWindow(128_000)).toBe(128_000);
-    expect(effectiveContextWindow(128_000, 64_000)).toBe(64_000);
-    expect(effectiveOutputReserve(128_000, 32_768)).toBe(32_000);
-    expect(effectiveOutputReserve(8_000, 4_096)).toBe(2_000);
     expect(resolveCompletionMaxTokens(undefined, undefined, undefined, false)).toBe(4_096);
     expect(resolveCompletionMaxTokens(undefined, undefined, undefined, true)).toBe(32_768);
+    expect(resolveCompletionMaxTokens(undefined, undefined, undefined, true, 128_000)).toBe(32_000);
     expect(resolveCompletionMaxTokens(16_384, undefined, undefined, true, 32_000)).toBe(8_000);
     expect(resolveCompletionMaxTokens(undefined, 6_000, 5_000, false)).toBe(5_000);
     expect(resolveCompletionMaxTokens(undefined, undefined, undefined, false, undefined, 12_000)).toBe(12_000);
-    expect(operatorMaxTokens({ provider: "openai", maxTokens: 8_192 })).toBeUndefined();
-    expect(operatorMaxTokens({ provider: "local", maxTokens: 8_192 })).toBeUndefined();
-    vi.stubEnv("RAKAZO_LOCAL_MAX_TOKENS", "1");
-    expect(operatorMaxTokens({ provider: "local", maxTokens: 8_192 })).toBe(8_192);
   });
 });

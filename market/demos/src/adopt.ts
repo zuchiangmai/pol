@@ -268,6 +268,16 @@ function splitDraftText(text: string): string[] {
   return pieces;
 }
 
+function postArticleDraftSlotOf(deliverable: DemosDeliverable): string {
+  const original = parseBodyJson(deliverable.body);
+  const preview = previewDeliverable(deliverable);
+  const blocks = preview.kind === "post_article" ? preview.blocks : [];
+  const lead = preview.kind === "post_article" ? preview.lead : "";
+  const explicitLang = typeof original?.lang === "string" && original.lang.trim() ? original.lang.trim() : undefined;
+  const lang = detectArticleLang(blocks, lead, explicitLang);
+  return original?.edition === "manuscript" || original?.verbatim === true ? `manuscript:${lang}` : lang;
+}
+
 function buildArticleDraft(
   deliverable: DemosDeliverable,
   now: number,
@@ -1102,6 +1112,7 @@ export async function adoptDeliverable(input: {
   )
     return invalidPublication;
   const standaloneArchive = Boolean(publication || standalonePostArticle);
+  const postArticleSlot = target === "post_draft" && deliverable.kind === "post_article" ? postArticleDraftSlotOf(deliverable) : undefined;
   const receiptKey = receiptKeyOf(task.job, deliverable.id, standaloneArchive ? `${target}-layout` : target);
   const success = (keys: readonly string[]): ActionOutcome<AdoptResult> => ({
     ok: true,
@@ -1126,6 +1137,10 @@ export async function adoptDeliverable(input: {
     replay: success,
     async run({ key, at: now, recovering }) {
       const prefix = `demos-${key.slice(-32)}`;
+      const draftKey =
+        postArticleSlot !== undefined
+          ? `demos-${hashCommandInput({ cityDid, me, job: task.job, target, lang: postArticleSlot }).slice(-32)}`
+          : prefix;
       if (input.stillAllowed?.() === false) return writeConflict();
       const keys: string[] = [];
       const allowed = () => input.stillAllowed?.() !== false;
@@ -1144,6 +1159,7 @@ export async function adoptDeliverable(input: {
         let isRecap = false;
         let postMetaPatch: {
           readonly workKind?: "recap" | "article";
+          readonly lang?: string;
           readonly event?: string;
           readonly from?: readonly string[];
           readonly creator?: readonly Creator[];
@@ -1155,6 +1171,7 @@ export async function adoptDeliverable(input: {
           isRecap = isRecapPostArticle(deliverable, Boolean(routineSource));
           const activeRecap = isRecap ? (routineSource ?? meta.recap) : undefined;
           const eventRef = isRecap ? (activeRecap?.event ?? meta.eventRef) : undefined;
+          const langPatch = postArticleSlot && !postArticleSlot.startsWith("manuscript:") ? { lang: postArticleSlot.slice(0, 35) } : {};
           if (isRecap) {
             const [decks, happening] = eventRef
               ? await Promise.all([
@@ -1172,6 +1189,7 @@ export async function adoptDeliverable(input: {
             });
             postMetaPatch = {
               workKind: "recap",
+              ...langPatch,
               ...(eventRef ? { event: eventRef } : {}),
               ...(activeRecap?.from.length ? { from: [...activeRecap.from] } : {}),
               ...(creators.length > 0 ? { creator: [...creators] } : {}),
@@ -1179,11 +1197,14 @@ export async function adoptDeliverable(input: {
           } else {
             postMetaPatch = {
               workKind: "article",
+              ...langPatch,
               ...(isCreatorDid(me) ? { creator: [{ did: me, roleName: CREATOR_ROLE_LABELS.author }] } : {}),
             };
           }
         }
-        const { value: base } = buildArticleDraft(deliverable, now, prefix, isRecap);
+        const existingDraft = (await PostDraftStore.list(data)).find((row) => row.key === draftKey);
+        const draftNow = !recovering && existingDraft ? Math.max(now, existingDraft.value.updatedAt + 1) : now;
+        const { value: base } = buildArticleDraft(deliverable, draftNow, draftKey, isRecap);
         const value = publication
           ? {
               ...base,
@@ -1191,8 +1212,8 @@ export async function adoptDeliverable(input: {
               title: publication.title,
               lead: publication.lead,
               caption: publication.lead,
-              blocks: articleBlocks(publication, figures).map((b, i) => ({ ...b, id: newKey(now + i + 1, `blk${i}`) })),
-              segments: [{ id: newKey(now, "seg0"), text: publication.lead || publication.title, media: [] }],
+              blocks: articleBlocks(publication, figures).map((b, i) => ({ ...b, id: newKey(draftNow + i + 1, `blk${i}`) })),
+              segments: [{ id: newKey(draftNow, "seg0"), text: publication.lead || publication.title, media: [] }],
             }
           : { ...base, ...postMetaPatch };
         if (!PostDraftSchema.is(value)) return invalidPublication;
@@ -1202,12 +1223,11 @@ export async function adoptDeliverable(input: {
             error: { code: "invalid", retryable: false, messageKey: "Split the article into shorter sections before saving it to Post." },
           };
         if (recovering) {
-          const old = (await PostDraftStore.list(data)).find((row) => row.key === prefix);
-          if (!old || hashCommandInput({ value: old.value }) !== hashCommandInput({ value })) return reviewWrite();
+          if (!existingDraft || hashCommandInput({ value: existingDraft.value }) !== hashCommandInput({ value })) return reviewWrite();
         } else {
-          await PostDraftStore.put(data, prefix, value);
+          await PostDraftStore.put(data, draftKey, value);
         }
-        keys.push(prefix);
+        keys.push(draftKey);
       } else {
         const targets: PreparedTarget[] | undefined = publication
           ? await buildPublicationArticleTargets({
