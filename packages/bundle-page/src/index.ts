@@ -1,4 +1,5 @@
 import type { Layer } from "@pol/boot";
+import type { Context } from "cordis";
 
 export const bundle = {
   source: "pol-page",
@@ -73,3 +74,25 @@ export const healthBundle = {
     { op: "insert", row: { id: "health-ui", name: "@pol-market/health/client" } },
   ],
 } as const satisfies Layer;
+
+const READ_ONLY_CRAWLER_UA =
+  /\b(?:Reflectionbot|GPTBot|OAI-SearchBot|ChatGPT-User|ClaudeBot|Claude-Web|anthropic-ai|Bytespider|CCBot|PerplexityBot|Perplexity-User|Amazonbot|Meta-ExternalAgent|Meta-ExternalFetcher|FacebookBot|facebookexternalhit|Facebot|Twitterbot|Slackbot|Slack-ImgProxy|TelegramBot|Discordbot|LinkedInBot|WhatsApp|Pinterestbot|Embedly|Googlebot|InspectionTool|GoogleOther|Bingbot|Applebot|DuckDuckBot|Baiduspider|YandexBot)\b/i;
+
+export function isReadOnlyCrawlerUa(userAgent: string | null | undefined): boolean {
+  return Boolean(userAgent && READ_ONLY_CRAWLER_UA.test(userAgent));
+}
+
+export function blockCrawlerMutations(ctx: Context): void {
+  ctx.on("link/fetch", (req) => {
+    const method = req.method.toUpperCase();
+    if (method !== "GET" && method !== "HEAD") {
+      return Promise.resolve(new Response(null, { status: 403 }));
+    }
+    return undefined;
+  });
+}
+
+export const crawlerGuardModule = {
+  name: "crawler-guard",
+  apply: blockCrawlerMutations,
+} as const;

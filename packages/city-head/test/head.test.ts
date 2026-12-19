@@ -1,10 +1,12 @@
 import { expect, test } from "vitest";
 import {
   type Card,
+  crawlerPage,
   escapeHtml,
   fillPage,
   hasHead,
   headOf,
+  isScriptlessCrawlerUa,
   jsonLd,
   logoOf,
   type Place,
@@ -148,11 +150,24 @@ test("a page with no title in its head: the title and tags go before </head>; wi
   expect(fillPage("<p>no head</p>", { title: "Z", tags: ["<meta>"], icon: undefined, indexed: true })).toBe("<p>no head</p>");
 });
 
-test("robots.txt never disallows; it names the sitemap only while the site is indexed", () => {
-  expect(robotsTxt(SITE, true)).toBe("User-agent: *\nAllow: /\n\nSitemap: https://zuchiangmai.com/sitemap.xml\n");
-  expect(robotsTxt(SITE, false)).toBe("User-agent: *\nAllow: /\n");
-  expect(robotsTxt(undefined, true)).toBe("User-agent: *\nAllow: /\n");
-  for (const text of [robotsTxt(SITE, true), robotsTxt(SITE, false)]) expect(text).not.toMatch(/disallow/i);
+const ROBOTS_BODY = [
+  "User-agent: *",
+  "Allow: /",
+  "Allow: /.well-known/pol-head/",
+  "Allow: /.well-known/pol-garden/public-preview/",
+  "Disallow: /.well-known/zu-diff",
+  "Disallow: /.well-known/zu-live",
+  "Disallow: /.well-known/zu-recs",
+  "Disallow: /.well-known/zu-pack",
+  "Disallow: /.well-known/zu-svc",
+  "Disallow: /.well-known/zu-relay/",
+  "Disallow: /.well-known/zu-blob/",
+].join("\n");
+
+test("robots.txt allows public pages and preview assets, disallows sync and service endpoints, and names the sitemap while indexed", () => {
+  expect(robotsTxt(SITE, true)).toBe(`${ROBOTS_BODY}\n\nSitemap: https://zuchiangmai.com/sitemap.xml\n`);
+  expect(robotsTxt(SITE, false)).toBe(`${ROBOTS_BODY}\n`);
+  expect(robotsTxt(undefined, true)).toBe(`${ROBOTS_BODY}\n`);
 });
 
 test("sitemap.xml lists the home page while the site is indexed, and no address when it is not", () => {
@@ -346,4 +361,135 @@ test("a public city content page (/events/..., /archive/...) keeps the city icon
   );
   expect(filled).toContain(`<link rel="canonical" href="${SITE}/archive/e/emerging-longevity-technologies-k123">`);
   expect(filled).not.toContain('name="author"');
+});
+
+test("isScriptlessCrawlerUa matches explicit AI and social crawlers while sparing search indexers, headless automation, and browsers", () => {
+  const scriptless = [
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Reflectionbot/1.0 (+https://reflection.ai/bot) Chrome/159",
+    "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.0; +https://openai.com/gptbot)",
+    "OAI-SearchBot/1.0; +https://openai.com/searchbot",
+    "ChatGPT-User/1.0; +https://openai.com/bot",
+    "ClaudeBot/1.0; +claudebot@anthropic.com",
+    "Claude-Web/1.0",
+    "anthropic-ai",
+    "Mozilla/5.0 (compatible; Bytespider; spider-feedback@bytedance.com)",
+    "CCBot/2.0 (https://commoncrawl.org/faq/)",
+    "PerplexityBot/1.0",
+    "Perplexity-User/1.0",
+    "Amazonbot/0.1",
+    "meta-externalagent/1.1",
+    "Meta-ExternalFetcher/1.1",
+    "FacebookBot/1.0",
+    "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)",
+    "Facebot",
+    "Twitterbot/1.0",
+    "Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)",
+    "Slack-ImgProxy (+https://api.slack.com/robots)",
+    "TelegramBot (like TwitterBot)",
+    "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)",
+    "LinkedInBot/1.0",
+    "WhatsApp/2.23.20.0",
+    "Pinterestbot/1.0",
+    "Mozilla/5.0 (compatible; Embedly/0.2)",
+  ];
+  for (const ua of scriptless) expect(isScriptlessCrawlerUa(ua), ua).toBe(true);
+
+  const fullShell = [
+    undefined,
+    null,
+    "",
+    "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+    "Mozilla/5.0 (compatible; Google-InspectionTool/1.0;)",
+    "GoogleOther",
+    "Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_5) Applebot/0.1",
+    "DuckDuckBot/1.1; (+http://duckduckgo.com/duckduckbot.html)",
+    "Mozilla/5.0 (compatible; Baiduspider/2.0; +http://www.baidu.com/search/spider.html)",
+    "Mozilla/5.0 (compatible; YandexBot/3.0; +http://yandex.com/bots)",
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36 MicroMessenger/8.0.50",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+  ];
+  for (const ua of fullShell) expect(isScriptlessCrawlerUa(ua), String(ua)).toBe(false);
+});
+
+test("crawlerPage synthesizes scriptless preview HTML for city home, personal pages, public archive pages, noindex, and XSS payloads", () => {
+  const cityCard: Card = { name: "ZuChiangMai", tagline: "A lasting Zuzalu hub", about: "A city in Chiang Mai." };
+  const homeHead = headOf(cityCard, { ...home, logo: ICON });
+  const homeHtml = crawlerPage(cityCard, homeHead);
+  expect(homeHtml.startsWith('<!doctype html>\n<html lang="en">')).toBe(true);
+  expect(homeHtml).toContain('<meta charset="utf-8">');
+  expect(homeHtml).toContain('<meta name="viewport" content="width=device-width, initial-scale=1">');
+  expect(homeHtml).toContain("<title>ZuChiangMai · A lasting Zuzalu hub</title>");
+  expect(homeHtml).toContain(`<link rel="icon" href="${ICON.path}" type="image/png">`);
+  expect(homeHtml).toContain('<link rel="apple-touch-icon" href="/icon-180.png?v=0123456789abcdef">');
+  expect(homeHtml).toContain('<link rel="canonical" href="https://zuchiangmai.com/">');
+  expect(homeHtml).toContain('<script type="application/ld+json">');
+  expect(homeHtml).toContain("<h1>ZuChiangMai</h1>");
+  expect(homeHtml).toContain("<p>A lasting Zuzalu hub</p>");
+  expect(homeHtml).toContain("<p>A city in Chiang Mai.</p>");
+  expect(homeHtml.replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/g, "")).not.toMatch(/<script\b/i);
+  expect(homeHtml).not.toContain("boot-guard");
+
+  const defaultIconHtml = crawlerPage(undefined, headOf(undefined, home));
+  expect(defaultIconHtml).toContain("<title>Polis</title>");
+  expect(defaultIconHtml).toContain('<link rel="apple-touch-icon" href="/icon-180.png">');
+  expect(defaultIconHtml).toContain('<link rel="icon" href="/icon-192.png">');
+  expect(defaultIconHtml).toContain("<article></article>");
+
+  const personalPreview = {
+    author: " River ",
+    title: "River & Reed",
+    description: 'Our "notes"',
+    article: false,
+    icon: { href: "/portrait.png", type: "image/png" as const },
+  };
+  const personalPlace = { ...home, path: "/@river", logo: ICON, noindex: true };
+  const personalHead = headOf({ name: "City", about: "The city" }, personalPlace, personalPreview);
+  const personalHtml = crawlerPage({ name: "City", about: "The city" }, personalHead, personalPreview);
+  expect(personalHtml).toContain("<title>River &amp; Reed</title>");
+  expect(personalHtml).toContain('<meta name="robots" content="noindex">');
+  expect(personalHtml).toContain('<link rel="icon" href="/portrait.png" type="image/png">');
+  expect(personalHtml).toContain('<link rel="apple-touch-icon" href="/portrait.png" type="image/png">');
+  expect(personalHtml).not.toMatch(/City|icon-180|icon-192|<script\b/i);
+  expect(personalHtml).toContain("<h1>River &amp; Reed</h1>");
+  expect(personalHtml).toContain("<p>River</p>");
+  expect(personalHtml).toContain("<p>Our &quot;notes&quot;</p>");
+
+  const barePersonalPreview = { author: "River", title: "River", description: "", article: false };
+  const barePersonalHtml = crawlerPage(
+    cityCard,
+    headOf(cityCard, { ...home, path: "/@river", logo: ICON }, barePersonalPreview),
+    barePersonalPreview,
+  );
+  expect(barePersonalHtml).not.toMatch(/icon-180|icon-192|pol-head\/logo/);
+
+  const archivePreview = {
+    personal: false,
+    title: "Emerging Longevity Technologies",
+    description: "Five-year outlook.",
+    article: true,
+    image: { path: "/.well-known/pol-garden/public-preview/deck.jpg?v=abcdef0123456789", wide: true },
+  };
+  const archivePlace = { ...home, path: "/archive/e/emerging-longevity-technologies-k123", logo: ICON };
+  const archiveHead = headOf(cityCard, archivePlace, archivePreview);
+  const archiveHtml = crawlerPage(cityCard, archiveHead, archivePreview);
+  expect(archiveHtml).toContain("<title>Emerging Longevity Technologies · ZuChiangMai</title>");
+  expect(archiveHtml).toContain(`<link rel="icon" href="${ICON.path}" type="image/png">`);
+  expect(archiveHtml).toContain('<link rel="apple-touch-icon" href="/icon-180.png?v=0123456789abcdef">');
+  expect(archiveHtml).toContain("<h1>Emerging Longevity Technologies</h1>");
+  expect(archiveHtml).toContain("<p>Five-year outlook.</p>");
+  expect(archiveHtml).not.toMatch(/<script\b/i);
+
+  const xssCard: Card = {
+    name: `</title><script>alert(1)</script>`,
+    tagline: `<img src=x onerror=alert(2)>`,
+    about: `</article><script>alert(3)</script>`,
+  };
+  const xssHtml = crawlerPage(xssCard, headOf(xssCard, home));
+  expect(xssHtml.replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/g, "")).not.toMatch(/<script\b/i);
+  expect(xssHtml).not.toContain("<img src=x");
+  expect(xssHtml).toContain("<h1>&lt;/title&gt;&lt;script&gt;alert(1)&lt;/script&gt;</h1>");
+  expect(xssHtml).toContain("<p>&lt;img src=x onerror=alert(2)&gt;</p>");
+  expect(xssHtml).toContain("<p>&lt;/article&gt;&lt;script&gt;alert(3)&lt;/script&gt;</p>");
 });

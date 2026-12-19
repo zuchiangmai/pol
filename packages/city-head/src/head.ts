@@ -219,6 +219,78 @@ function withPersonalHead(built: string, head: Head): string {
   return top + built.slice(end);
 }
 
+const SCRIPTLESS_CRAWLER_UA =
+  /\b(?:Reflectionbot|GPTBot|OAI-SearchBot|ChatGPT-User|ClaudeBot|Claude-Web|anthropic-ai|Bytespider|CCBot|PerplexityBot|Perplexity-User|Amazonbot|Meta-ExternalAgent|Meta-ExternalFetcher|FacebookBot|facebookexternalhit|Facebot|Twitterbot|Slackbot|Slack-ImgProxy|TelegramBot|Discordbot|LinkedInBot|WhatsApp|Pinterestbot|Embedly)\b/i;
+
+export function isScriptlessCrawlerUa(userAgent: string | null | undefined): boolean {
+  return Boolean(userAgent && SCRIPTLESS_CRAWLER_UA.test(userAgent));
+}
+
+function crawlerIcons(head: Head): string[] {
+  if (head.personal) {
+    if (!head.icon) return [];
+    const href = escapeHtml(head.icon.href);
+    return [
+      `<link rel="apple-touch-icon" href="${href}" type="${head.icon.type}">`,
+      `<link rel="icon" href="${href}" type="${head.icon.type}">`,
+    ];
+  }
+  if (head.icon) {
+    const version = /\?v=([a-f0-9]{16})$/.exec(head.icon.href)?.[1];
+    const appleHref = version ? `/icon-180.png?v=${version}` : "/icon-180.png";
+    return [
+      `<link rel="apple-touch-icon" href="${appleHref}">`,
+      `<link rel="icon" href="${escapeHtml(head.icon.href)}" type="${head.icon.type}">`,
+    ];
+  }
+  return ['<link rel="apple-touch-icon" href="/icon-180.png">', '<link rel="icon" href="/icon-192.png">'];
+}
+
+function crawlerArticle(card: Card | undefined, preview?: PagePreview): string[] {
+  if (preview) {
+    const lines = [`<h1>${escapeHtml(preview.title)}</h1>`];
+    const author = preview.author?.trim();
+    if (author) lines.push(`<p>${escapeHtml(author)}</p>`);
+    const description = preview.description.trim();
+    if (description) lines.push(`<p>${escapeHtml(description)}</p>`);
+    return lines;
+  }
+  const name = card?.name.trim();
+  if (!name) return [];
+  const lines = [`<h1>${escapeHtml(name)}</h1>`];
+  const tagline = card?.tagline?.trim();
+  if (tagline) lines.push(`<p>${escapeHtml(tagline)}</p>`);
+  const about = card?.about?.trim();
+  if (about) lines.push(`<p>${escapeHtml(about)}</p>`);
+  return lines;
+}
+
+export function crawlerPage(card: Card | undefined, head: Head, preview?: PagePreview): string {
+  const headLines = [
+    '<meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    `<title>${escapeHtml(head.title ?? "Polis")}</title>`,
+    ...crawlerIcons(head),
+    ...head.tags,
+  ];
+  const bodyLines = crawlerArticle(card, preview);
+  const article = bodyLines.length === 0 ? "<article></article>" : `<article>\n        ${bodyLines.join("\n        ")}\n      </article>`;
+  return [
+    "<!doctype html>",
+    '<html lang="en">',
+    "  <head>",
+    ...headLines.map((line) => `    ${line}`),
+    "  </head>",
+    "  <body>",
+    "    <main>",
+    `      ${article}`,
+    "    </main>",
+    "  </body>",
+    "</html>",
+    "",
+  ].join("\n");
+}
+
 export function fillPage(built: string, head: Head): string {
   const page = head.personal ? withPersonalHead(built, head) : head.icon === undefined ? built : withIcon(built, head.icon);
   const end = HEAD_END.exec(page);
@@ -235,7 +307,19 @@ export function fillPage(built: string, head: Head): string {
 }
 
 export function robotsTxt(site: string | undefined, indexed: boolean): string {
-  const lines = ["User-agent: *", "Allow: /"];
+  const lines = [
+    "User-agent: *",
+    "Allow: /",
+    "Allow: /.well-known/pol-head/",
+    "Allow: /.well-known/pol-garden/public-preview/",
+    "Disallow: /.well-known/zu-diff",
+    "Disallow: /.well-known/zu-live",
+    "Disallow: /.well-known/zu-recs",
+    "Disallow: /.well-known/zu-pack",
+    "Disallow: /.well-known/zu-svc",
+    "Disallow: /.well-known/zu-relay/",
+    "Disallow: /.well-known/zu-blob/",
+  ];
   if (indexed && site !== undefined) lines.push("", `Sitemap: ${site}/sitemap.xml`);
   return `${lines.join("\n")}\n`;
 }
