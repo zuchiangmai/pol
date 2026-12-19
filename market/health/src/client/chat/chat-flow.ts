@@ -46,6 +46,7 @@ export interface Live {
 interface TurnDeps {
   ai: Pick<AiService, "call">;
   db: ToolDb;
+  heard?: () => Promise<Record<string, number>>;
   now(): number;
   lang?: string;
 }
@@ -234,7 +235,7 @@ export async function runTurn(
 ): Promise<Block[]> {
   const blocks: Block[] = [];
   const receipts: string[] = [];
-  const box = createToolbox(d.db, d.now);
+  const box = createToolbox(d.db, d.now, undefined, undefined, d.heard);
   const failed = new Set<string>();
   const usage = { prompt: 0, completion: 0, cost: 0, calls: 0 };
   const library = await d.db.libUsable().catch(() => false);

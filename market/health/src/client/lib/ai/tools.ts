@@ -71,7 +71,14 @@ export interface ToolDb {
   aiReadReport(a: { import: string; from?: number; count?: number }): Promise<ReportLines | null>;
   aiListReports(): Promise<{ import: string; name: string; at: number; lines: number }[]>;
   searchMetrics(a: { q: string; manual?: boolean; limit?: number }): Promise<{ code: string; name: string; units: string[] }[]>;
-  roomSeries(a: { from: number; to: number; size: number; shift?: number; until?: number }): Promise<RoomSeries[]>;
+  roomSeries(a: {
+    from: number;
+    to: number;
+    size: number;
+    shift?: number;
+    until?: number;
+    heard?: Record<string, number>;
+  }): Promise<RoomSeries[]>;
   libSearch(a: { groups: string[][]; limit?: number }): Promise<LibFound[]>;
   libRead(a: { sha: string; sec: number; at?: number; from?: number; go?: "here" | "next" | "prev" }): Promise<LibRead | null>;
   libUsable(): Promise<boolean>;
@@ -303,6 +310,7 @@ export function createToolbox(
   now: () => number,
   names: NameLookup = createNameLookup(),
   terms: TermLookup = createTermLookup(names),
+  heard: () => Promise<Record<string, number>> = async () => ({}),
 ) {
   const cites = new Map<string, Cite>();
   const cite = (c: Cite) => {
@@ -390,6 +398,7 @@ export function createToolbox(
       to: Math.min(stop, now()),
       size: hours ? HOUR_MS : DAY_MS,
       until: now(),
+      heard: await heard().catch(() => ({})),
       ...(hours ? {} : { shift: NOON_MS }),
     });
     const window = `Window: ${ymd(hours ? start : from)} to ${ymd((hours ? Math.min(stop, now()) : end) - 1)}${hours ? ", hourly" : ", nights from 12:00 to 12:00 room time, daytime included"}.`;

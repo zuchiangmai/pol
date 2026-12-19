@@ -284,7 +284,15 @@ export function roomStays(db: Db): RoomPastStay[] {
 
 export function roomSeries(
   db: Db,
-  a: { room?: string | undefined; from: number; to: number; size: number; shift?: number | undefined; until?: number | undefined },
+  a: {
+    room?: string | undefined;
+    from: number;
+    to: number;
+    size: number;
+    shift?: number | undefined;
+    until?: number | undefined;
+    heard?: Readonly<Record<string, number>> | undefined;
+  },
 ): RoomSeries[] {
   if (a.room !== undefined && !ROOM.test(a.room)) throw new HealthDbError("bad_args", "room");
   const ok = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n);
@@ -335,16 +343,17 @@ export function roomSeries(
         const list: Row[] = seed ? [seed, ...rows] : rows;
         const acc = new Map<number, { sum: number; ms: number; min: number; max: number; imp: string }>();
         const gaps: [number, number][] = [];
+        const known = Math.min(hi, a.heard?.[room ?? ""] ?? hi);
         for (const [i, r] of list.entries()) {
           const v = num(r.value);
           if (Number(r.cut)) {
-            const gap: [number, number] = [Math.max(Number(r.start_ms), lo), Math.min(Number(list[i + 1]?.start_ms ?? hi), hi)];
+            const gap: [number, number] = [Math.max(Number(r.start_ms), lo), Math.min(Number(list[i + 1]?.start_ms ?? known), hi)];
             if (gap[1] > gap[0]) gaps.push(gap);
           }
           if (isNightly(m.code) && Number(r.start_ms) < lo) continue;
           if (v === null) continue;
           let t = Math.max(Number(r.start_ms), lo);
-          const end = Math.min(Number(list[i + 1]?.start_ms ?? hi), hi, Number(r.start_ms) + holdOf(m.code));
+          const end = Math.min(Number(list[i + 1]?.start_ms ?? known), hi, Number(r.start_ms) + holdOf(m.code));
           while (t < end) {
             const b = bucketOf(t);
             const stop = Math.min(end, b + a.size);

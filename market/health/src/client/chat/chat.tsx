@@ -58,6 +58,7 @@ import { readReport, renamePending, saveReport } from "../ocr/ocr-flow.ts";
 import { failText, unnamedText } from "../ocr/ocr-import.tsx";
 import { autoSave } from "../ocr/ocr-review-form.ts";
 import { Confirm, copier, MetricName, TopBar, useLive, useSheetHost } from "../parts.tsx";
+import { heardOf } from "../room/room-flow.ts";
 import { type Block, CITE, historyOf, type Live, runTurn } from "./chat-flow.ts";
 import { hintAt } from "./chat-hint.ts";
 import { cardRows, reportPrompt } from "./chat-report.ts";
@@ -1178,7 +1179,13 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     else if (here(session)) setMsgs((m) => (m.some((x) => x.uid === answer.uid) ? m : [...m, answer]));
     return kept;
   };
-  const turnDeps = () => ({ ai: deps.ai, db: deps.db.rpc, now: deps.now, lang: lang() });
+  const turnDeps = () => ({
+    ai: deps.ai,
+    db: deps.db.rpc,
+    heard: async () => heardOf(await deps.room.stays()),
+    now: deps.now,
+    lang: lang(),
+  });
   const ask = async (session: string, before: Msg[], q: string) => {
     const ctl = deps.chat.start(session);
     if (!ctl) return;

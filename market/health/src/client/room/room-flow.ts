@@ -49,6 +49,9 @@ export interface RoomStay {
   finished: boolean;
 }
 
+export const heardOf = (stays: readonly RoomStay[]): Record<string, number> =>
+  Object.fromEntries(stays.filter((s) => s.to === null).map((s) => [s.room, s.winTo ?? s.reach]));
+
 interface Kept {
   gen: number;
   stays: Record<string, RoomStay>;
