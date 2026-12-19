@@ -2033,3 +2033,326 @@ describe("pi-ai driver ThinkingContent round-trip & ordinal toolcall deltas", ()
     ]);
   });
 });
+
+describe("vision slot fallback for image-bearing non-vision turns", () => {
+  const sampleImage = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/";
+
+  function okReply(model: string, text = "Verified draft") {
+    return Response.json({
+      model,
+      choices: [{ message: { content: text }, finish_reason: "stop" }],
+      usage: { prompt_tokens: 24, completion_tokens: 8, total_tokens: 32 },
+    });
+  }
+
+  test("assistant slot with text-only main uses main for text turns, routes image turns to explicit routes.ai.vision, and re-probes stale vision keys", async () => {
+    let now = 10_000;
+    let visionFunded = true;
+    const calls: string[] = [];
+    const hub = new CityServiceHub({
+      root: makeTempDir(),
+      city: "did:zu:testcity",
+      now: () => now,
+      env: {
+        DEEPSEEK_API_KEY: "ds-key",
+        OPENROUTER_API_KEY: "or-key",
+      },
+      fetcher: async (input, init) => {
+        const url = String(input);
+        if (url.endsWith("/key")) {
+          calls.push("probe:openrouter");
+          return Response.json({ data: { limit_remaining: visionFunded ? 5 : 0 } });
+        }
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        calls.push(`${url.includes("openrouter.ai") ? "openrouter" : "deepseek"}:${body.model}`);
+        if (url.includes("openrouter.ai")) {
+          if (!visionFunded) {
+            return Response.json({ error: { message: "Insufficient credits" } }, { status: 402 });
+          }
+          expect(body.messages[0].content[1].image_url.url).toBe(sampleImage);
+        }
+        return okReply(String(body.model));
+      },
+    });
+    hub.saveRoutes({
+      ...defaultCityRoutes(),
+      ai: {
+        main: { provider: "deepseek", model: "deepseek-v4-pro" },
+        vision: { provider: "openrouter", model: "google/gemini-4-neon", zdr: true },
+        fallbacks: [],
+      },
+    });
+
+    const textAns = await hub.chat({
+      slot: "assistant",
+      messages: [{ role: "user", content: "Summarize draft" }],
+      turnRoutes: new Map(),
+    });
+    expect(textAns.model).toBe("deepseek-v4-pro");
+
+    const imgAns = await hub.chat({
+      slot: "assistant",
+      messages: [{ role: "user", content: "Verify draft layout", images: [sampleImage] }],
+      turnRoutes: new Map(),
+    });
+    expect(imgAns.model).toBe("google/gemini-4-neon");
+    expect(calls).toEqual(["deepseek:deepseek-v4-pro", "openrouter:google/gemini-4-neon"]);
+
+    calls.length = 0;
+    visionFunded = false;
+    await expect(
+      hub.chat({
+        slot: "assistant",
+        messages: [{ role: "user", content: "Verify again", images: [sampleImage] }],
+        turnRoutes: new Map(),
+      }),
+    ).rejects.toMatchObject({ issue: { status: 402 } });
+    expect(hub.providerSnapshot("openrouter").status).toBe("empty");
+
+    visionFunded = true;
+    now += 59_999;
+    await expect(
+      hub.chat({
+        slot: "assistant",
+        messages: [{ role: "user", content: "Too early for recheck", images: [sampleImage] }],
+        turnRoutes: new Map(),
+      }),
+    ).rejects.toMatchObject({ word: "busy", message: "No configured route accepts images." });
+    expect(calls).toEqual(["openrouter:google/gemini-4-neon"]);
+
+    now += 1;
+    const recovered = await hub.chat({
+      slot: "assistant",
+      messages: [{ role: "user", content: "Recheck after cooldown", images: [sampleImage] }],
+      turnRoutes: new Map(),
+    });
+    expect(recovered.model).toBe("google/gemini-4-neon");
+    expect(calls).toEqual(["openrouter:google/gemini-4-neon", "probe:openrouter", "openrouter:google/gemini-4-neon"]);
+  });
+
+  test("assistant slot with vision-capable assistant or main prefers slot chain first and uses routes.ai.vision only on failure", async () => {
+    let failPrimary = false;
+    const calls: string[] = [];
+    const hub = new CityServiceHub({
+      root: makeTempDir(),
+      city: "did:zu:testcity",
+      env: {
+        DEEPSEEK_API_KEY: "ds-key",
+        OPENAI_API_KEY: "oa-key",
+        OPENROUTER_API_KEY: "or-key",
+      },
+      fetcher: async (input, init) => {
+        const url = String(input);
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        const tag = url.includes("api.openai.com") ? "openai" : url.includes("openrouter.ai") ? "openrouter" : "deepseek";
+        calls.push(`${tag}:${body.model}`);
+        if (failPrimary && tag !== "openrouter") {
+          return Response.json({ error: { message: "Upstream overloaded" } }, { status: 503 });
+        }
+        return okReply(String(body.model));
+      },
+    });
+
+    hub.saveRoutes({
+      ...defaultCityRoutes(),
+      ai: {
+        main: { provider: "deepseek", model: "deepseek-flash" },
+        vision: { provider: "openrouter", model: "google/gemini-4-neon", zdr: true },
+        fallbacks: [],
+      },
+    });
+
+    const fromMain = await hub.chat({
+      slot: "assistant",
+      messages: [{ role: "user", content: "Inspect screenshot", images: [sampleImage] }],
+      turnRoutes: new Map(),
+    });
+    expect(fromMain.model).toBe("deepseek-flash");
+    expect(calls).toEqual(["deepseek:deepseek-flash"]);
+
+    calls.length = 0;
+    failPrimary = true;
+    const fromVisionFallback = await hub.chat({
+      slot: "assistant",
+      messages: [{ role: "user", content: "Inspect screenshot", images: [sampleImage] }],
+      turnRoutes: new Map(),
+    });
+    expect(fromVisionFallback.model).toBe("google/gemini-4-neon");
+    expect(calls).toEqual(["deepseek:deepseek-flash", "openrouter:google/gemini-4-neon"]);
+
+    calls.length = 0;
+    failPrimary = false;
+    hub.saveRoutes({
+      ...defaultCityRoutes(),
+      ai: {
+        main: { provider: "deepseek", model: "deepseek-v4-pro" },
+        assistant: { provider: "openai", model: "gpt-6-luna" },
+        vision: { provider: "openrouter", model: "google/gemini-4-neon", zdr: true },
+        fallbacks: [],
+      },
+    });
+
+    const fromAssistant = await hub.chat({
+      slot: "assistant",
+      messages: [{ role: "user", content: "Inspect screenshot", images: [sampleImage] }],
+      turnRoutes: new Map(),
+    });
+    expect(fromAssistant.model).toBe("gpt-6-luna");
+    expect(calls).toEqual(["openai:gpt-6-luna"]);
+
+    calls.length = 0;
+    failPrimary = true;
+    const assistantFallbackToVision = await hub.chat({
+      slot: "assistant",
+      messages: [{ role: "user", content: "Inspect screenshot", images: [sampleImage] }],
+      turnRoutes: new Map(),
+    });
+    expect(assistantFallbackToVision.model).toBe("google/gemini-4-neon");
+    expect(calls).toEqual(["openai:gpt-6-luna", "openrouter:google/gemini-4-neon"]);
+  });
+
+  test("assistant slot with text-only main and unset routes.ai.vision auto-discovers vision model on image turns without text-turn provider drift", async () => {
+    const orCalls: string[] = [];
+    const orHub = new CityServiceHub({
+      root: makeTempDir(),
+      city: "did:zu:testcity",
+      env: {
+        DEEPSEEK_API_KEY: "ds-key",
+        OPENROUTER_API_KEY: "or-key",
+      },
+      fetcher: async (input, init) => {
+        const url = String(input);
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        orCalls.push(`${url.includes("openrouter.ai") ? "openrouter" : "deepseek"}:${body.model}`);
+        return okReply(String(body.model));
+      },
+    });
+    orHub.saveRoutes({
+      ...defaultCityRoutes(),
+      ai: {
+        main: { provider: "deepseek", model: "deepseek-v4-pro" },
+        fallbacks: [],
+      },
+    });
+
+    await orHub.chat({
+      slot: "assistant",
+      messages: [{ role: "user", content: "Plain text question" }],
+      turnRoutes: new Map(),
+    });
+    await orHub.chat({
+      slot: "assistant",
+      messages: [{ role: "user", content: "Question with screenshot", images: [sampleImage] }],
+      turnRoutes: new Map(),
+    });
+    expect(orCalls).toEqual(["deepseek:deepseek-v4-pro", "openrouter:google/gemini-4-neon"]);
+
+    const oaCalls: string[] = [];
+    const oaHub = new CityServiceHub({
+      root: makeTempDir(),
+      city: "did:zu:testcity",
+      env: {
+        GROQ_API_KEY: "gq-key",
+        OPENAI_API_KEY: "oa-key",
+      },
+      fetcher: async (input, init) => {
+        const url = String(input);
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        oaCalls.push(`${url.includes("api.openai.com") ? "openai" : "groq"}:${body.model}`);
+        return okReply(String(body.model));
+      },
+    });
+    oaHub.saveRoutes({
+      ...defaultCityRoutes(),
+      ai: {
+        main: { provider: "groq", model: "openai/gpt-oss-120b" },
+        fallbacks: [],
+      },
+    });
+
+    await oaHub.chat({
+      slot: "assistant",
+      messages: [{ role: "user", content: "Plain text question" }],
+      turnRoutes: new Map(),
+    });
+    await oaHub.chat({
+      slot: "assistant",
+      messages: [{ role: "user", content: "Question with screenshot", images: [sampleImage] }],
+      turnRoutes: new Map(),
+    });
+    expect(oaCalls).toEqual(["groq:openai/gpt-oss-120b", "openai:gpt-6-luna"]);
+
+    const dsCalls: string[] = [];
+    const dsHub = new CityServiceHub({
+      root: makeTempDir(),
+      city: "did:zu:testcity",
+      env: { DEEPSEEK_API_KEY: "ds-only" },
+      fetcher: async (_input, init) => {
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        dsCalls.push(`deepseek:${body.model}`);
+        return okReply(String(body.model));
+      },
+    });
+    dsHub.saveRoutes({
+      ...defaultCityRoutes(),
+      ai: {
+        main: { provider: "deepseek", model: "deepseek-v4-pro" },
+        fallbacks: [],
+      },
+    });
+    await dsHub.chat({
+      slot: "assistant",
+      messages: [{ role: "user", content: "Plain text question" }],
+      turnRoutes: new Map(),
+    });
+    await dsHub.chat({
+      slot: "assistant",
+      messages: [{ role: "user", content: "Question with screenshot", images: [sampleImage] }],
+      turnRoutes: new Map(),
+    });
+    expect(dsCalls).toEqual(["deepseek:deepseek-v4-pro", "deepseek:deepseek-flash"]);
+  });
+
+  test("assistant slot with text-only main and no vision-capable provider keys throws SvcFailure for image requests", async () => {
+    const calls: string[] = [];
+    const hub = new CityServiceHub({
+      root: makeTempDir(),
+      city: "did:zu:testcity",
+      env: { GROQ_API_KEY: "gq-only" },
+      fetcher: async (_input, init) => {
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        calls.push(String(body.model));
+        return okReply(String(body.model));
+      },
+    });
+    hub.saveRoutes({
+      ...defaultCityRoutes(),
+      ai: {
+        main: { provider: "groq", model: "openai/gpt-oss-120b" },
+        fallbacks: [],
+      },
+    });
+
+    const textAns = await hub.chat({
+      slot: "assistant",
+      messages: [{ role: "user", content: "Text turn still works" }],
+      turnRoutes: new Map(),
+    });
+    expect(textAns.model).toBe("openai/gpt-oss-120b");
+    expect(calls).toEqual(["openai/gpt-oss-120b"]);
+
+    await expect(
+      hub.chat({
+        slot: "assistant",
+        messages: [{ role: "user", content: "Check this screenshot", images: [sampleImage] }],
+        turnRoutes: new Map(),
+      }),
+    ).rejects.toMatchObject({
+      name: "SvcFailure",
+      word: "busy",
+      message: "No configured route accepts images.",
+      issue: { kind: "images" },
+    });
+    expect(calls).toEqual(["openai/gpt-oss-120b"]);
+  });
+});
