@@ -387,12 +387,12 @@ describe("roomSeries", () => {
     ]);
   });
 
-  it("with until, widens the window to whole buckets in the room's time, and holds a value for at most two hours", () => {
+  it("with until, widens the window to whole buckets in the room's time, and holds a value for at most six and a half hours", () => {
     const tz = 420;
     const noon = DAY0 + 12 * H - tz * 60_000;
     const { h } = load([pt("x:room_temperature", noon - H, 20), pt("x:room_temperature", noon + 3 * H, 24)], tz);
     const [s] = h.roomSeries({ from: noon + 2 * H, to: noon + 4 * H, size: 24 * H, shift: 12 * H, until: noon + 6 * H });
-    expect(s?.buckets.map((b) => [b.at, b.avg, b.ms])).toEqual([[noon, (20 * 1 + 24 * 2) / 3, 3 * H]]);
+    expect(s?.buckets.map((b) => [b.at, b.avg, b.ms])).toEqual([[noon, 22, 6 * H]]);
   });
 
   it("refuses a bad room, an empty range and too many buckets", () => {

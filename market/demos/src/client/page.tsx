@@ -20,8 +20,9 @@ import type { HandoffTarget } from "./handoff.tsx";
 import { HomeChatStage, InlinePluginActionsCard } from "./home-chat.tsx";
 import { useDraftReview } from "./learning-panel.tsx";
 import { PaperCanvasPane } from "./paper-canvas.tsx";
-import { type DemosFace, type DemosProps, recapPath, recapSourceFor } from "./shared.ts";
+import { type DemosFace, type DemosProps, outcomeErrorMessage, recapPath, recapSourceFor } from "./shared.ts";
 import { draftFor, draftOwner, personalLearning } from "./store.ts";
+import type { ZuPostVerifyInput } from "./zupost-client.ts";
 import "@pol/ui-kit/kiln.css";
 import "./demos.css";
 import "./home.css";
@@ -226,6 +227,38 @@ function Workspace(props: DemosProps): ReactNode {
       : undefined;
   const canRevise = gardenRef && selectedDraft(activeForCurrentBot, recapTask, gardenRef);
   const actionPreview = canvasDeliverable?.kind === "plugin_actions" ? previewDeliverable(canvasDeliverable) : undefined;
+  const verifyZuPostWithAgent = async (verifyInput: ZuPostVerifyInput): Promise<boolean> => {
+    if (snap.busy || snap.cityClosed || snap.mode === "none") return false;
+    const continuing = Boolean(activeForCurrentBot && snap.mode === "agent" && !ui.includeLocalContext);
+    const sourceTask =
+      verifyInput.draftRef.job === activeForCurrentBot?.job
+        ? activeForCurrentBot
+        : snap.libraryTasks.find((task) => task.job === verifyInput.draftRef.job);
+    const canAttachRef = continuing && Boolean(selectedDraft(activeForCurrentBot, sourceTask, verifyInput.draftRef));
+    const attachments = verifyInput.attachments.length > 0 ? { attachments: verifyInput.attachments } : {};
+    const res =
+      continuing && activeForCurrentBot
+        ? await steer({
+            job: activeForCurrentBot.job,
+            text: verifyInput.text,
+            ...attachments,
+            ...(canAttachRef ? { draftRef: verifyInput.draftRef } : {}),
+          })
+        : await dispatch({
+            ask: verifyInput.text,
+            bot: snap.activeBot.id,
+            web: snap.webEnabled,
+            continueBot: !activeForCurrentBot,
+            keepSelection: true,
+            ...attachments,
+          });
+    if (!res.ok) {
+      toast(outcomeErrorMessage(res, t("Couldn’t send message. Try again.")), true);
+      return false;
+    }
+    if (compact) uiActions.setDrawerOpen(false);
+    return true;
+  };
 
   const backTarget = { label: t("Home"), go: () => go("/") };
   const mast = useRef<HTMLDivElement>(null);
@@ -500,6 +533,8 @@ function Workspace(props: DemosProps): ReactNode {
                   pair={recapPath(recapTask)}
                   canReceive={Boolean(recapTask && canReceiveInPost(snap, recapTask))}
                   imported={Boolean(recapTask?.postDraftId)}
+                  postDraftId={recapTask?.postDraftId}
+                  onVerifyZuPost={snap.mode === "none" ? undefined : verifyZuPostWithAgent}
                   source={recapSourceFor(recapTask, canvasDeliverable)}
                   archiveRecap={canArchive ? props.archiveRecap : undefined}
                   key={JSON.stringify([snap.city, snap.me, canvasTask.job, canvasDeliverable.id])}

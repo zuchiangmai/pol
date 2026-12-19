@@ -1,3 +1,5 @@
+import type { RideFitness } from "../../lib/health/score/fitness/vo2max.ts";
+
 const NP_WINDOW = 30;
 
 export function normalizedPower(power: readonly number[]): number | null {
@@ -22,6 +24,7 @@ export interface BikeRide {
   tz_min: number;
   values: Record<string, number | null>;
   np: number | null;
+  fitness: RideFitness;
 }
 
 export interface BikeSeries {

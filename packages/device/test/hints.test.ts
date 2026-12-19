@@ -1,7 +1,7 @@
-import { createHandler } from "@pol/host";
-import { base64urlEncode, encode, LIVE_CARRY } from "@pol/zu";
+import { createHandler, deliver, LiveBus } from "@pol/host";
+import { base64urlEncode, bodyCid, decode, encode, LIVE_CARRY } from "@pol/zu";
 import { afterEach, expect, test, vi } from "vitest";
-import { BOB, bob, CITY, make, type Rig, rig, T } from "./rig.ts";
+import { BOB, bob, CITY, make, ALICE as RIG_ALICE, type Rig, rig, alice as rigAlice, T } from "./rig.ts";
 
 const POST = "ev/post";
 let r: Rig;
@@ -110,8 +110,38 @@ test("what a host carries is checked: a header that is not the event's CID is fe
   expect(count("GET rasl") - rasl).toBe(2);
 });
 
+async function stripPolLive(res: Response): Promise<Response> {
+  if (!res.body) return res;
+  let carry = "";
+  const encoder = new TextEncoder();
+  const body = res.body.pipeThrough(new TextDecoderStream()).pipeThrough(
+    new TransformStream<string, Uint8Array>({
+      transform(chunk, controller) {
+        carry += chunk;
+        const lines = carry.split("\n");
+        carry = lines.pop() ?? "";
+        const kept = lines.filter((line) => !line.startsWith(": pol-live "));
+        if (kept.length > 0) controller.enqueue(encoder.encode(`${kept.join("\n")}\n`));
+      },
+      flush(controller) {
+        if (carry !== "" && !carry.startsWith(": pol-live ")) controller.enqueue(encoder.encode(carry));
+      },
+    }),
+  );
+  return new Response(body, { status: res.status, headers: res.headers });
+}
+
+async function pureZu(call: string, answer: () => Promise<Response>): Promise<Response | undefined> {
+  if (call === "GET pol-diff-sum") return new Response("not found", { status: 404 });
+  if (call === "GET zu-live") return stripPolLive(await answer());
+  return undefined;
+}
+
 test("a device that was away fetches missing records and bodies in zu-pack batches, without per-CID rasl storms or heuristic queries", async () => {
-  r = await rig({ sync: { page: 10, fetchLimit: 4 } });
+  r = await rig({
+    sync: { page: 10, fetchLimit: 4 },
+    intercept: (call, _url, answer) => pureZu(call, answer),
+  });
   await r.hostGets(...(await Promise.all(Array.from({ length: 100 }, (_, i) => post(`old${i}`, T + i, `old ${i}`)))));
   await vi.waitFor(async () => expect(await texts()).toHaveLength(100), SYNCED);
   await settled();
@@ -171,13 +201,13 @@ test("when a stream opens, each set it watches is compared after a wait of its o
   });
   r = await rig({
     sync: { liveSpreadMs: 300 },
-    intercept: async (call) => {
+    intercept: async (call, _url, answer) => {
       if (call === "GET zu-live") {
         await firstRead;
         opened.push(Date.now());
       }
       if (call === "POST zu-diff") diffs.push(Date.now());
-      return undefined;
+      return pureZu(call, answer);
     },
   });
   vi.spyOn(Math, "random").mockReturnValue(1);
@@ -204,7 +234,7 @@ test("when a stream opens, each set it watches is compared after a wait of its o
 });
 
 test("a page opened again compares each set once, when its stream opens, not also on the timer", async () => {
-  r = await rig();
+  r = await rig({ intercept: (call, _url, answer) => pureZu(call, answer) });
   await r.hostGets(await post("a", T, "one"));
   expect(await texts()).toEqual(["one"]);
   expect(await r.device.store.query({ by: BOB, type: POST })).toHaveLength(1);
@@ -237,7 +267,10 @@ test("going hidden immediately closes zu-live streams with zero background traff
   vi.stubGlobal("addEventListener", page.addEventListener.bind(page));
   vi.stubGlobal("removeEventListener", page.removeEventListener.bind(page));
   vi.stubGlobal("document", doc);
-  r = await rig({ sync: { liveSpreadMs: 3_000 } });
+  r = await rig({
+    sync: { liveSpreadMs: 3_000 },
+    intercept: (call, _url, answer) => pureZu(call, answer),
+  });
   await r.hostGets(await post("seed", T, "seed"));
   expect(await texts()).toEqual(["seed"]);
   await settled(1);
@@ -312,4 +345,230 @@ test("multiple public sets for the same city share one city-wide zu-live stream 
   await r.device.store.query({ type: "me/box" });
   await settled(2);
   expect(liveUrls()).toEqual([`?to=${encodeURIComponent(CITY)}`, `?by=${encodeURIComponent("did:zu:ewvi7nxzyoun6zhxrhs64oiz")}`]);
+});
+
+test("hiddenGraceMs keeps zu-live open across brief tab switches with zero reconnects, and closes after grace, pagehide, or freeze", async () => {
+  const page = new EventTarget();
+  const doc = { visibilityState: "visible" };
+  vi.stubGlobal("addEventListener", page.addEventListener.bind(page));
+  vi.stubGlobal("removeEventListener", page.removeEventListener.bind(page));
+  vi.stubGlobal("document", doc);
+
+  r = await rig({ sync: { hiddenGraceMs: 250, liveSpreadMs: 3_000 } });
+  await r.hostGets(await post("seed", T, "seed"));
+  expect(await texts()).toEqual(["seed"]);
+  await settled(1);
+
+  const beforeQuickSwitch = r.calls.length;
+  doc.visibilityState = "hidden";
+  page.dispatchEvent(new Event("visibilitychange"));
+  await sleep(60);
+  expect(r.device.sync.status().live).toBe(true);
+  expect(r.device.sync.inspect().openStreams).toBe(1);
+
+  await r.hostGets(await post("during-grace", T + 1, "during grace"));
+  doc.visibilityState = "visible";
+  page.dispatchEvent(new Event("visibilitychange"));
+  await vi.waitFor(async () => expect(await texts()).toEqual(["during grace", "seed"]), SYNCED);
+  await sleep(250);
+  expect(r.calls.slice(beforeQuickSwitch)).toEqual([]);
+  expect(r.device.sync.inspect().openStreams).toBe(1);
+
+  doc.visibilityState = "hidden";
+  page.dispatchEvent(new Event("visibilitychange"));
+  await vi.waitFor(() => expect(r.device.sync.inspect().openStreams).toBe(0), { timeout: 1_500 });
+  await vi.waitFor(() => expect(r.opts.live?.size).toBe(0), SYNCED);
+
+  doc.visibilityState = "visible";
+  page.dispatchEvent(new Event("visibilitychange"));
+  await settled(1);
+
+  doc.visibilityState = "hidden";
+  page.dispatchEvent(new Event("visibilitychange"));
+  expect(r.device.sync.inspect().openStreams).toBe(1);
+  page.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true }));
+  expect(r.device.sync.inspect().openStreams).toBe(0);
+  doc.visibilityState = "visible";
+  page.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+  await settled(1);
+
+  doc.visibilityState = "hidden";
+  page.dispatchEvent(new Event("visibilitychange"));
+  expect(r.device.sync.inspect().openStreams).toBe(1);
+  page.dispatchEvent(new Event("freeze"));
+  expect(r.device.sync.inspect().openStreams).toBe(0);
+});
+
+test("zu-live ring-buffer cursor resume replays active and matured held-back records across short disconnects with 0 zu-diff and 0 pol-diff-sum", async () => {
+  r = await rig();
+  await r.hostGets(await post("seed", T, "seed"));
+  expect(await texts()).toEqual(["seed"]);
+  await settled(1);
+
+  r.online(false);
+  await vi.waitFor(() => expect(r.device.link.state).toBe("down"));
+
+  const baseNow = Date.now();
+  const activeMissed = await Promise.all(Array.from({ length: 4 }, (_, i) => post(`m${i}`, baseNow + 10 + i, `missed ${i}`)));
+  const futureAt = baseNow + 86_400_000;
+  const maturedHeldBack = await post("matured", futureAt, "matured held-back");
+  await r.hostGets(...activeMissed, maturedHeldBack);
+  await sleep(15);
+  expect(r.opts.live?.currentSeq).toBe(5);
+  vi.spyOn(Date, "now").mockReturnValue(futureAt + 1_000);
+  r.storage.releaseHeldBack(futureAt + 1_000);
+  await vi.waitFor(() => expect(r.opts.live?.currentSeq).toBe(6));
+
+  const beforeReconnect = r.calls.length;
+  const urlCountBefore = r.urls.length;
+  r.online(true);
+  await vi.waitFor(async () => expect(await texts()).toHaveLength(6), SYNCED);
+  await settled(1);
+  await sleep(80);
+
+  const reconnectCalls = r.calls.slice(beforeReconnect);
+  const reconnectLiveUrls = r.urls.slice(urlCountBefore).filter((u) => u.pathname.endsWith("/zu-live"));
+  expect(reconnectLiveUrls).toHaveLength(1);
+  expect(reconnectLiveUrls[0]?.searchParams.get("after")).toMatch(/^[a-f0-9]{16}:[1-9][0-9]*$/);
+  expect(reconnectCalls.filter((c) => c === "POST zu-diff")).toHaveLength(0);
+  expect(reconnectCalls.filter((c) => c === "GET pol-diff-sum")).toHaveLength(0);
+  expect(reconnectCalls.filter((c) => c === "POST zu-pack")).toHaveLength(0);
+});
+
+test("pol-diff-sum prunes 25 synced public, frontier, and private me/* sets on cold reopen and host LiveBus restart down to 1 POST zu-diff", async () => {
+  r = await rig({ sync: { liveSpreadMs: 3_000 } });
+  const publicTypes = Array.from({ length: 21 }, (_, i) => `ev/topic-${i}`);
+  const frontierTypes = ["site/card", "sola/host"] as const;
+  const privateTypes = ["me/box", "me/prefs"] as const;
+
+  const initialRecs = await Promise.all([
+    ...publicTypes.map((type, i) => make(bob, { by: BOB, to: CITY, type, key: "k0", at: T + i }, { i })),
+    ...frontierTypes.map((type, i) => make(bob, { by: BOB, to: CITY, type, key: "f0", at: T + 100 + i }, { v: 1 })),
+    ...privateTypes.map((type, i) => make(rigAlice, { by: RIG_ALICE, type, key: "p0", at: T + 200 + i }, { secret: i })),
+  ]);
+  await r.hostGets(...initialRecs);
+
+  for (const type of publicTypes) await r.device.store.query({ to: CITY, type });
+  for (const type of frontierTypes) await r.device.store.query({ to: CITY, type });
+  for (const type of privateTypes) {
+    await r.granted([type], (store) => store.query({ by: RIG_ALICE, type }));
+  }
+  await settled(2);
+  expect(r.device.sync.inspect().runCount).toBe(25);
+
+  const changedOnReopen = await make(bob, { by: BOB, to: CITY, type: "ev/topic-7", key: "k1", at: T + 500 }, { updated: "reopen" });
+  await deliver(
+    { storage: r.storage, keys: r.opts.keys },
+    decode(
+      encode({
+        recs: [changedOnReopen.header],
+        blocks: { [bodyCid(changedOnReopen.body as Record<string, string>).toString()]: changedOnReopen.body },
+      }),
+    ),
+  );
+
+  const beforeReopen = r.calls.length;
+  await r.reopen();
+  await settled(2);
+  await vi.waitFor(async () => {
+    const rows = await r.device.store.localQuery({ to: CITY, type: "ev/topic-7" });
+    expect(rows).toHaveLength(2);
+  }, SYNCED);
+
+  const reopenCalls = r.calls.slice(beforeReopen);
+  expect(reopenCalls.filter((c) => c === "GET pol-diff-sum")).toHaveLength(2);
+  expect(reopenCalls.filter((c) => c === "POST zu-diff")).toHaveLength(1);
+
+  r.online(false);
+  await vi.waitFor(() => expect(r.device.link.state).toBe("down"));
+  const restartedBus = new LiveBus();
+  r.opts.live = restartedBus;
+  r.storage.bindLive(restartedBus);
+  await r.hostGets(await make(rigAlice, { by: RIG_ALICE, type: "me/prefs", key: "p1", at: T + 600 }, { theme: "sepia" }));
+
+  const beforeRestartResume = r.calls.length;
+  r.online(true);
+  await settled(2);
+  await vi.waitFor(async () => {
+    const privRows = await r.granted(["me/prefs"], (store) => store.localQuery({ by: RIG_ALICE, type: "me/prefs" }));
+    expect(privRows).toHaveLength(2);
+  }, SYNCED);
+
+  const restartCalls = r.calls.slice(beforeRestartResume);
+  expect(restartCalls.filter((c) => c === "GET pol-diff-sum")).toHaveLength(2);
+  expect(restartCalls.filter((c) => c === "POST zu-diff")).toHaveLength(1);
+});
+
+test("429 on POST zu-diff honors Retry-After with jittered backoff and visibilitychange hidden->visible does not bypass busyTimer", async () => {
+  const page = new EventTarget();
+  const doc = { visibilityState: "visible" };
+  vi.stubGlobal("addEventListener", page.addEventListener.bind(page));
+  vi.stubGlobal("removeEventListener", page.removeEventListener.bind(page));
+  vi.stubGlobal("document", doc);
+
+  let rateLimitDiff = false;
+  let retryAfterHeader: string | undefined = "1";
+  let diffAttemptsWhileLimited = 0;
+
+  r = await rig({
+    sync: { liveRetryMs: 40, liveRetryMaxMs: 5_000, hiddenGraceMs: 0 },
+    intercept: (call) => {
+      if (call === "POST zu-diff" && rateLimitDiff) {
+        diffAttemptsWhileLimited += 1;
+        return new Response("too many requests", {
+          status: 429,
+          headers: retryAfterHeader ? { "retry-after": retryAfterHeader } : {},
+        });
+      }
+      return undefined;
+    },
+  });
+
+  await r.hostGets(await post("seed", T, "seed"));
+  expect(await texts()).toEqual(["seed"]);
+  await settled(1);
+
+  const extra = await post("behind-429", T + 10, "after 429");
+  await deliver(
+    { storage: r.storage, keys: r.opts.keys },
+    decode(encode({ recs: [extra.header], blocks: { [bodyCid(extra.body as Record<string, string>).toString()]: extra.body } })),
+  );
+
+  rateLimitDiff = true;
+  await r.device.sync.now({ to: CITY, type: POST });
+  expect(diffAttemptsWhileLimited).toBe(1);
+
+  await sleep(120);
+  doc.visibilityState = "hidden";
+  page.dispatchEvent(new Event("visibilitychange"));
+  await sleep(30);
+  doc.visibilityState = "visible";
+  page.dispatchEvent(new Event("visibilitychange"));
+  await settled(1);
+  await sleep(250);
+  expect(diffAttemptsWhileLimited).toBe(1);
+
+  rateLimitDiff = false;
+  await vi.waitFor(async () => expect(await texts()).toEqual(["after 429", "seed"]), { timeout: 2_500 });
+
+  const extra2 = await post("behind-429-jitter", T + 20, "after jitter");
+  await deliver(
+    { storage: r.storage, keys: r.opts.keys },
+    decode(encode({ recs: [extra2.header], blocks: { [bodyCid(extra2.body as Record<string, string>).toString()]: extra2.body } })),
+  );
+  retryAfterHeader = undefined;
+  diffAttemptsWhileLimited = 0;
+  rateLimitDiff = true;
+  vi.spyOn(Math, "random").mockReturnValue(1);
+  await r.device.sync.now({ to: CITY, type: POST });
+  expect(diffAttemptsWhileLimited).toBe(1);
+  doc.visibilityState = "hidden";
+  page.dispatchEvent(new Event("visibilitychange"));
+  doc.visibilityState = "visible";
+  page.dispatchEvent(new Event("visibilitychange"));
+  await sleep(10);
+  expect(diffAttemptsWhileLimited).toBe(1);
+  rateLimitDiff = false;
+  vi.restoreAllMocks();
+  await vi.waitFor(async () => expect(await texts()).toEqual(["after jitter", "after 429", "seed"]), SYNCED);
 });

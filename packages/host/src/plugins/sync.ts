@@ -1,6 +1,7 @@
 import { field, fields, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { type Context, Service } from "cordis";
 import { diff } from "../diff.ts";
+import { diffSum } from "../diff-sum.ts";
 import { live } from "../live.ts";
 import { pack } from "../pack.ts";
 import { DiffSets } from "../sets.ts";
@@ -25,7 +26,7 @@ export default class SyncService extends Service {
     ctx.on("loader/volatile-update", () => {
       sets.trim();
     });
-    mountEndpoints(ctx, [diff], {
+    mountEndpoints(ctx, [diff, diffSum], {
       storage,
       get diffSets() {
         return readLive(config.diffSetItems) > 0 ? sets : undefined;

@@ -1,5 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { type Model, normalizeContext } from "@earendil-works/pi-ai";
+import { stream as streamAnthropic, streamSimple as streamSimpleAnthropic } from "@earendil-works/pi-ai/api/anthropic-messages";
 import { stream as streamOpenAI, streamSimple as streamSimpleOpenAI } from "@earendil-works/pi-ai/api/openai-completions";
 import { expect, test } from "vitest";
 import {
@@ -106,12 +107,28 @@ test("active SSE streams running longer than header timeoutMs succeed without st
           data: 'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig_ant_123"}}\n\n',
         },
         {
+          waitMs: 5,
+          data: 'event: content_block_stop\ndata: {"type":"content_block_stop","index":0}\n\n',
+        },
+        {
+          waitMs: 5,
+          data: 'event: content_block_start\ndata: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}\n\n',
+        },
+        {
           waitMs: 20,
           data: 'event: content_block_delta\ndata: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Claude reply"}}\n\n',
         },
         {
+          waitMs: 5,
+          data: 'event: content_block_stop\ndata: {"type":"content_block_stop","index":1}\n\n',
+        },
+        {
           waitMs: 20,
           data: 'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":15}}\n\n',
+        },
+        {
+          waitMs: 5,
+          data: 'event: message_stop\ndata: {"type":"message_stop"}\n\n',
         },
       ]);
     },
@@ -284,4 +301,64 @@ test("DeepSeek metadata defines thinkingLevelMap and resolveCompletionMaxTokens 
   }
   expect(REASONING_MODEL_MAX_TOKENS).toBe(32_768);
   expect(resolveCompletionMaxTokens(32_768, undefined, undefined, true, 131_072)).toBe(32_768);
+});
+
+test("reliableProviderStreams adapts non-SSE Anthropic JSON proxy responses with thinking, redacted_thinking, text, and tool_use", async () => {
+  const anthropicModel: Model<"anthropic-messages"> = {
+    id: "claude-sonnet-4-6",
+    name: "Claude Sonnet 4.6",
+    api: "anthropic-messages",
+    provider: "anthropic",
+    baseUrl: "https://api.anthropic.com",
+    reasoning: true,
+    input: ["text"],
+    cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+    contextWindow: 200_000,
+    maxTokens: 32_768,
+    compat: { supportsMessageThreads: false },
+  };
+  const wrapped = reliableProviderStreams(
+    { stream: streamAnthropic, streamSimple: streamSimpleAnthropic },
+    {
+      timeoutMs: 100,
+      idleTimeoutMs: 200,
+      maxRetries: 0,
+      fetcher: async () =>
+        new Response(
+          JSON.stringify({
+            id: "msg_json_proxy_1",
+            type: "message",
+            model: "claude-sonnet-4-6",
+            stop_reason: "tool_use",
+            usage: { input_tokens: 25, output_tokens: 18 },
+            content: [
+              { type: "thinking", thinking: "Plan search", signature: "sig_proxy_1" },
+              { type: "redacted_thinking", data: "enc_proxy_redacted" },
+              { type: "text", text: "Searching archive." },
+              { type: "tool_use", id: "toolu_1", name: "lookup", input: { q: "zuzalu" } },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+    },
+  );
+  const msg = await wrapped
+    .streamSimple(
+      anthropicModel,
+      normalizeContext({
+        tools: [{ name: "lookup", description: "Lookup", parameters: { type: "object", properties: { q: { type: "string" } } } }],
+        messages: [{ role: "user", content: "Find zuzalu", timestamp: 1 }],
+      }),
+      { apiKey: "sk-ant-proxy", reasoning: "high" },
+    )
+    .result();
+
+  expect(msg.stopReason).toBe("toolUse");
+  expect(msg.responseId).toBe("msg_json_proxy_1");
+  expect(msg.content).toEqual([
+    { type: "thinking", thinking: "Plan search", thinkingSignature: "sig_proxy_1" },
+    { type: "thinking", thinking: "[Reasoning redacted]", thinkingSignature: "enc_proxy_redacted", redacted: true },
+    { type: "text", text: "Searching archive." },
+    { type: "toolCall", id: "toolu_1", name: "lookup", arguments: { q: "zuzalu" } },
+  ]);
 });

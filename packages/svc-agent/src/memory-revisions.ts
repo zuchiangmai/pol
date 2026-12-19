@@ -329,6 +329,8 @@ export class TurnEnvelopeStore {
   constructor(db: DatabaseSync) {
     this.db = db;
     db.exec(`
+      drop trigger if exists agent_turn_taints_job_removed;
+      drop table if exists agent_turn_taints;
       create table if not exists agent_turn_envelopes (
         job_id     text not null,
         user_index integer not null,
@@ -361,21 +363,22 @@ export class TurnEnvelopeStore {
     return out;
   }
 
+  private insertOrRead(jobId: string, userIndex: number, computed: string, now: number): string {
+    if (!this.db.isOpen) return computed;
+    const res = this.db
+      .prepare("insert or ignore into agent_turn_envelopes (job_id, user_index, suffix, created_at) values (?, ?, ?, ?)")
+      .run(jobId, userIndex, computed, Math.trunc(now));
+    if (Number(res.changes ?? 0) > 0) return computed;
+    return this.get(jobId, userIndex) ?? computed;
+  }
+
   sealOrReplay(jobId: string, userIndex: number, computeSuffix: () => string, now: number): string {
     if (!Number.isSafeInteger(userIndex) || userIndex < 0) {
       throw new RangeError("userIndex must be a non-negative safe integer.");
     }
     const existing = this.get(jobId, userIndex);
     if (existing !== undefined) return existing;
-    const computed = computeSuffix();
-    this.db
-      .prepare(
-        `insert or ignore into agent_turn_envelopes (job_id, user_index, suffix, created_at)
-         values (?, ?, ?, ?)`,
-      )
-      .run(jobId, userIndex, computed, Math.trunc(now));
-    const stored = this.get(jobId, userIndex);
-    return stored ?? computed;
+    return this.insertOrRead(jobId, userIndex, computeSuffix(), now);
   }
 
   applySealedEnvelopes<T extends TurnEnvelopeMessage>(
@@ -395,7 +398,7 @@ export class TurnEnvelopeStore {
     if (lastUserIndex === -1) return [...messages];
 
     const stored = this.listForJob(jobId);
-    const latestSuffix = stored.get(lastUserIndex) ?? this.sealOrReplay(jobId, lastUserIndex, computeCurrentSuffix, now);
+    const latestSuffix = stored.get(lastUserIndex) ?? this.insertOrRead(jobId, lastUserIndex, computeCurrentSuffix(), now);
 
     return messages.map((message, index) => {
       if (message.role !== "user" || isSyntheticToolImageMessage(message)) return message;

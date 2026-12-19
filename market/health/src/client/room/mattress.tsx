@@ -36,7 +36,7 @@ const ICONS: Record<string, ReactNode> = {
   "x:daily_sleep_respiratory_rate": <Wind />,
 };
 
-function stateText(code: string, v: number): string | null {
+export function stateText(code: string, v: number): string | null {
   if (code === "x:bed_occupied") return v === 1 ? t("In bed", { $ctx: "mattress" }) : t("Not in bed");
   if (code === "x:bed_sleep_stage") return [t("Awake"), t("Light"), t("Deep"), t("REM")][v] ?? null;
   if (code === "x:bed_mode") return v === 0 ? t("Off") : v === 4 ? t("Timer") : t("Smart schedule");
@@ -139,7 +139,7 @@ function Panel({
       return r ? [{ code, ...r }] : [];
     });
   const live = rowsOf(BED_LIVE);
-  const results = rowsOf(BED_NIGHT);
+  const results = rowsOf(BED_NIGHT).filter((r) => bed?.nights.some((n) => r.at >= n.start && r.at - n.end < SAME_NIGHT_MS));
   const newest = Math.max(...results.map((r) => (r.value === null ? 0 : r.at)), 0);
   const night = newest ? results.map((r) => ({ ...r, value: newest - r.at < SAME_NIGHT_MS ? r.value : null })) : [];
   const bedMs = inBedMs(series, side);
@@ -206,29 +206,21 @@ function Panel({
   );
 }
 
-type MattressProps = { deps: Deps; stay: RoomSpan; until?: number | null; readings: RoomReading[]; first?: Side[]; past?: boolean };
+type MattressProps = { deps: Deps; stay: RoomSpan; until?: number | null; readings: RoomReading[]; past?: boolean };
 
 export function Mattress(p: MattressProps) {
   return p.readings.some((r) => SHOWN.has(r.code) && r.at >= p.stay.from) ? <Panels {...p} /> : null;
 }
 
-function Panels({ deps, stay, until, readings, first, past = false }: MattressProps) {
+function Panels({ deps, stay, until, readings, past = false }: MattressProps) {
   const now = quantize(stay.to ?? Date.now());
   const end = until ? Math.min(now, quantize(until)) : now;
   const from = past ? stay.from : Math.max(stay.from, end - DAY_MS);
-  const series = useSeries(deps, stay.room, from, end, sizeFor(end - from), readings);
+  const series = useSeries(deps, stay.room, from, end, sizeFor(end - from), readings, stay.winTo);
   const nights = useBedNights(deps, stay, readings);
-  const daysOn = (side: Side) => new Set(nights.find((b) => b.side === side)?.nights.map((n) => n.day));
-  const left = daysOn("left");
-  const unsure = first && first.length !== 1 && [...daysOn("right")].some((d) => left.has(d));
   const mine = readings.filter((r) => r.at >= stay.from && (stay.to === null || r.at <= stay.to));
   return (
     <>
-      {unsure ? (
-        <p className="h-help">
-          {t("Someone slept on each side of the bed. Set your side as Priority to see its data on your Dashboard and Sleep page.")}
-        </p>
-      ) : null}
       {([null, "left", "right"] as const).map((side) => (
         <Panel
           key={side ?? "bed"}

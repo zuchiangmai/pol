@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { basename, join, posix } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -13,8 +13,6 @@ import {
   defineExtension,
   type EntryId,
   Harness,
-  LiveDoc,
-  type LiveState,
   MemoryStorage,
   type Storage as PiStorage,
   ProviderDoc,
@@ -68,7 +66,7 @@ import {
 } from "@pol/svc-kit";
 import { Cid, DRISL, decode, resolvePath, toHex } from "@pol/zu";
 import { EXECUTION_LEASE_MS, needsWorkspaceRestore, resolveBotWorkspaceCwd, teamBotWorkspaceDirectory } from "rakazo-computer";
-import { ContextCacheTracker, estimateTextTokens, providerContextPrefix, READ_TOOL_RESULT, ToolResultRecovery } from "rakazo-context";
+import { READ_TOOL_RESULT, ToolResultRecovery } from "rakazo-context";
 import { agentMemoryMaxBytes, buildAgentMemoryPrompt, type MemoryPromptDocument } from "rakazo-memory";
 import { archiveReading, BOT_SKILL_DIR, type BotSkill, buildBotMemoryFiles, SHARED_MEMORY_VM_PATH, stageBotMemory } from "./bot-skills.ts";
 import {
@@ -398,7 +396,6 @@ interface TurnExecutionScope {
     readonly ok: boolean;
     readonly text: string;
   };
-  liveDoc?: LiveState | undefined;
   streamDraft?: string;
 }
 
@@ -415,18 +412,6 @@ interface ActiveTurn {
   parkedForApproval: boolean;
   committingDelivery: boolean;
   promise: Promise<void>;
-}
-
-function extractLiveDocDraft(live: LiveState | undefined): string | undefined {
-  const content = live?.generation?.message?.content;
-  if (!Array.isArray(content)) return undefined;
-  let text = "";
-  for (const block of content) {
-    if (block && typeof block === "object" && block.type === "text" && typeof block.text === "string") {
-      text += block.text;
-    }
-  }
-  return text.trim() ? text : undefined;
 }
 
 function parseSlot(raw: string | undefined): AiSlot {
@@ -700,31 +685,6 @@ function scrubPrivateMemoryWireMessages(messages: readonly RoutedChatMessage[]):
   });
 }
 
-export function toCachePrefixMessages(messages: readonly RoutedChatMessage[]) {
-  return messages
-    .filter((m) => m.role !== "system")
-    .map((m) => {
-      const sections: Record<string, string | null> = {};
-      if (m.thinking && m.thinking.length > 0) {
-        sections.thinking = JSON.stringify(m.thinking);
-      }
-      if (m.tool_calls !== undefined) {
-        sections.toolCalls = JSON.stringify(m.tool_calls);
-      }
-      if (m.images && m.images.length > 0) {
-        sections.images = m.images
-          .map((img) => `${Buffer.byteLength(img, "utf8")}:${createHash("sha256").update(img).digest("hex")}`)
-          .join(",");
-      }
-      return {
-        role: m.role,
-        content: m.content,
-        ...(m.tool_call_id ? { toolCallId: m.tool_call_id } : {}),
-        ...(Object.keys(sections).length > 0 ? { sections } : {}),
-      };
-    });
-}
-
 export class AgentRunner {
   private readonly city: string;
   private readonly store: AgentStore;
@@ -756,7 +716,6 @@ export class AgentRunner {
   private readonly maxToolOutputBytes?: number;
   private readonly now: () => number;
   private readonly customClock: boolean;
-  readonly contextCache: ContextCacheTracker;
   private lastScratchpadSweepAt = 0;
 
   private piStorage: PiStorage | undefined;
@@ -826,7 +785,6 @@ export class AgentRunner {
     if (opts.maxToolOutputBytes !== undefined) this.maxToolOutputBytes = opts.maxToolOutputBytes;
     this.now = opts.now ?? Date.now;
     this.customClock = opts.now !== undefined;
-    this.contextCache = new ContextCacheTracker(this.now);
 
     const bootNow = this.now();
     this.store.resetAgentHistory(this.city, (job, owner) => {
@@ -1064,11 +1022,6 @@ export class AgentRunner {
     return { provider: target.provider, modelId: target.model };
   }
 
-  private resolveSlotModelId(slot: AiSlot): string {
-    const target = this.resolveSlotTarget(slot);
-    return `${target.provider}/${target.model}`;
-  }
-
   private createTurnToolRecovery(): ToolResultRecovery {
     const secrets = this.keys.key ? [this.keys.key] : [];
     return new ToolResultRecovery(secrets);
@@ -1145,12 +1098,7 @@ export class AgentRunner {
     if (process.env.POL_AGENT_STREAM === "0") return undefined;
     const turn = this.active.get(jobId.trim());
     if (!turn || turn.parkedForApproval) return undefined;
-    const scope = this.turnScopes.get(turn);
-    const durableDraft = extractLiveDocDraft(scope?.liveDoc);
-    if (durableDraft !== undefined && (scope?.streamDraft === undefined || durableDraft.length >= scope.streamDraft.length)) {
-      return durableDraft;
-    }
-    return scope?.streamDraft;
+    return this.turnScopes.get(turn)?.streamDraft;
   }
 
   private turnWallTime(): number {
@@ -2020,7 +1968,6 @@ export class AgentRunner {
             const activeScope = this.scopeForJob(jobId);
             if (activeScope) {
               delete activeScope.streamDraft;
-              delete activeScope.liveDoc;
             }
             const usedTokens = Math.max(0, Math.trunc(message.usage.totalTokens || 0));
             if ((message.stopReason === "error" || message.stopReason === "aborted") && usedTokens === 0 && message.content.length === 0) {
@@ -3018,20 +2965,6 @@ export class AgentRunner {
         let draft = "";
         let visible = false;
         const sentMessages = modelMessages();
-        const systemPromptText = sentMessages
-          .filter((m) => m.role === "system")
-          .map((m) => m.content)
-          .join("\n\n");
-        const nonSystemMessages = toCachePrefixMessages(sentMessages);
-        const cachePrefix = providerContextPrefix(systemPromptText, req.tools ?? [], nonSystemMessages);
-        const cacheRequest = this.contextCache.stamp({
-          accountScope: this.city,
-          connectionId: jobId,
-          modelId: this.resolveSlotModelId(req.slot),
-          prefix: cachePrefix,
-          prefixTokens: estimateTextTokens(JSON.stringify(cachePrefix)),
-          capabilities: { scope: "connection", retentionMs: 5 * 60_000, retentionMode: "short", minimumTokens: 0 },
-        });
         const input: AgentChatRequest = {
           ...req,
           messages: sentMessages,
@@ -3065,7 +2998,6 @@ export class AgentRunner {
         try {
           const rawAnswer = await this.invokeRawModel(input, billing, activeScope?.turnRoutes);
           activeScope?.touchActivity();
-          this.contextCache.record(cacheRequest, rawAnswer.usage?.cacheReadTokens ?? null);
           return rawAnswer;
         } catch (error) {
           if (liveDraft && visible && !req.signal?.aborted && !serviceInterruption(error))
@@ -4245,7 +4177,6 @@ export class AgentRunner {
               .map((skill) => `${skill.name}: ${skill.description.slice(0, 240)}`),
           }
         : {}),
-      ...(job.bot ? { memories: this.store.listMemories(this.city, job.owner, job.bot) } : {}),
       ...(job.plugins !== undefined ? { plugins: job.plugins } : {}),
       ...(cityPlugins !== undefined ? { cityPlugins } : {}),
       ...(job.uses !== undefined ? { uses: job.uses } : {}),
@@ -5855,7 +5786,6 @@ export class AgentRunner {
         activeScope.cancelled = true;
         activeScope.clearWatchdog();
         delete activeScope.streamDraft;
-        delete activeScope.liveDoc;
       }
       activeTurn.parkedForApproval = false;
       activeTurn.controller.abort(new Error("stopped by user"));
@@ -6503,7 +6433,6 @@ export class AgentRunner {
           {
             advance: (call) => {
               if (call.kind !== "value") return;
-              scope.liveDoc = call.value.docs[LiveDoc.definition.kind] as LiveState | undefined;
               for (const entry of call.value.entries) {
                 const numericId = Number(entry.id);
                 if (numericId <= maxProjectedEntryId) continue;
@@ -6567,7 +6496,6 @@ export class AgentRunner {
           BACKGROUND_CONTEXT,
         );
         maxProjectedEntryId = Number(obs.value.entries.at(-1)?.id ?? 0);
-        scope.liveDoc = obs.value.docs[LiveDoc.definition.kind] as LiveState | undefined;
         observation = obs;
       };
       if (!item.isApprovalWake) {
@@ -7061,7 +6989,6 @@ export class AgentRunner {
     } finally {
       clearLivenessWatchdog();
       delete scope.streamDraft;
-      delete scope.liveDoc;
       await scope.workspaceReady?.catch(() => undefined);
       if (!this.disposed) {
         const releasedKey = activeTurn.computerLease?.computerKey;

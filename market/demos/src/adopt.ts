@@ -152,6 +152,7 @@ const PostArticleBlockSchema = s.object({
 const PostDraftSchema = s.object({
   ...creatorFields,
   id: s.string(64),
+  workKind: s.optional(s.oneOf("recap", "article", "transcript", "text")),
   format: s.optional(s.oneOf("short", "article")),
   lang: s.optional(s.string(35)),
   title: s.optional(s.string(300)),
@@ -271,6 +272,7 @@ function buildArticleDraft(
   deliverable: DemosDeliverable,
   now: number,
   draftId: string,
+  isRecap = false,
 ): {
   readonly draftId: string;
   readonly value: Parameters<typeof PostDraftStore.put>[2];
@@ -278,21 +280,24 @@ function buildArticleDraft(
   const preview = previewDeliverable(deliverable);
 
   if (preview.kind === "post_article") {
-    const blocks = preview.blocks.map((b, idx) => ({
-      id: newKey(now + idx + 1, `blk${idx}`).slice(0, 64),
-      kind: b.kind,
-      ...(b.text !== undefined ? { text: b.text.slice(0, 5000) } : {}),
-      ...(b.level !== undefined ? { level: b.level } : {}),
-      ...(b.cite !== undefined ? { cite: b.cite.slice(0, 200) } : {}),
-      ...(b.caption !== undefined ? { caption: b.caption.slice(0, 400) } : {}),
-      ...(b.width !== undefined ? { width: b.width } : {}),
-      ...(b.cover !== undefined ? { cover: b.cover } : {}),
-      ...(b.slide !== undefined ? { slide: b.slide } : {}),
-      ...(b.timeLabel ? { timeLabel: b.timeLabel } : {}),
-      ...(b.blob !== undefined
-        ? { media: toMediaItem({ ...b.blob, mime: isSlideImageMime(b.blob.mime) ? b.blob.mime : "image/png" }) }
-        : {}),
-    }));
+    const blocks = preview.blocks.map((b, idx) => {
+      const isRoomPhoto = isRecap && b.kind === "image" && !b.slide;
+      return {
+        id: newKey(now + idx + 1, `blk${idx}`).slice(0, 64),
+        kind: b.kind,
+        ...(b.text !== undefined ? { text: b.text.slice(0, 5000) } : {}),
+        ...(b.level !== undefined ? { level: b.level } : {}),
+        ...(b.cite !== undefined ? { cite: b.cite.slice(0, 200) } : {}),
+        ...(!isRoomPhoto && b.caption !== undefined ? { caption: b.caption.slice(0, 400) } : {}),
+        ...(b.width !== undefined ? { width: b.width } : {}),
+        ...(b.cover !== undefined ? { cover: b.cover } : {}),
+        ...(b.slide !== undefined ? { slide: b.slide } : {}),
+        ...(b.timeLabel ? { timeLabel: b.timeLabel } : {}),
+        ...(b.blob !== undefined
+          ? { media: toMediaItem({ ...b.blob, mime: isSlideImageMime(b.blob.mime) ? b.blob.mime : "image/png" }) }
+          : {}),
+      };
+    });
     const imageBlobs = collectImageMediaItems(deliverable, preview, 10);
     const segmentText = [preview.title, preview.lead].filter(Boolean).join("\n\n").slice(0, 5000) || deliverable.title.slice(0, 5000);
     return {
@@ -1136,8 +1141,9 @@ export async function adoptDeliverable(input: {
           },
         };
       if (target === "post_draft") {
-        const { value: base } = buildArticleDraft(deliverable, now, prefix);
+        let isRecap = false;
         let postMetaPatch: {
+          readonly workKind?: "recap" | "article";
           readonly event?: string;
           readonly from?: readonly string[];
           readonly creator?: readonly Creator[];
@@ -1146,7 +1152,7 @@ export async function adoptDeliverable(input: {
           const routineTrigger = task.events.findLast((e) => e.kind === "routine");
           const routineSource = routineTrigger ? recapSource(routineTrigger.data) : undefined;
           const meta = postArticleMetaOf(deliverable);
-          const isRecap = isRecapPostArticle(deliverable, Boolean(routineSource));
+          isRecap = isRecapPostArticle(deliverable, Boolean(routineSource));
           const activeRecap = isRecap ? (routineSource ?? meta.recap) : undefined;
           const eventRef = isRecap ? (activeRecap?.event ?? meta.eventRef) : undefined;
           if (isRecap) {
@@ -1165,14 +1171,19 @@ export async function adoptDeliverable(input: {
               explicitSpeakers: meta.speakers,
             });
             postMetaPatch = {
+              workKind: "recap",
               ...(eventRef ? { event: eventRef } : {}),
               ...(activeRecap?.from.length ? { from: [...activeRecap.from] } : {}),
               ...(creators.length > 0 ? { creator: [...creators] } : {}),
             };
-          } else if (isCreatorDid(me)) {
-            postMetaPatch = { creator: [{ did: me, roleName: CREATOR_ROLE_LABELS.author }] };
+          } else {
+            postMetaPatch = {
+              workKind: "article",
+              ...(isCreatorDid(me) ? { creator: [{ did: me, roleName: CREATOR_ROLE_LABELS.author }] } : {}),
+            };
           }
         }
+        const { value: base } = buildArticleDraft(deliverable, now, prefix, isRecap);
         const value = publication
           ? {
               ...base,

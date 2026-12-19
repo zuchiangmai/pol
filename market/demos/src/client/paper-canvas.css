@@ -244,3 +244,34 @@
   border-radius: 8px;
   background: var(--ui-soft);
 }
+
+.dm-zupost-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+  padding: 6px 14px;
+  border-block-start: 1px solid var(--ui-line);
+  background: var(--ui-soft);
+}
+
+.dm-zupost-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-raised);
+  border: 1px solid var(--ui-line);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ui-ink);
+}
+
+.dm-zupost-thumb {
+  width: 34px;
+  height: 22px;
+  object-fit: cover;
+  border-radius: 4px;
+  background: var(--ui-soft);
+}

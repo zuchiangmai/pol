@@ -45,6 +45,7 @@ import { type CardBody, citySeatMaps } from "@pol/contract/city";
 import type { ResolvedSocialEntity, SocialGrant, SocialGrantRole } from "@pol/contract/svc/social";
 import type { Storage } from "@pol/host";
 import { Cid, type CityState, decode, decodeHeader, type OfficeTerm, type ValueMap } from "@pol/zu";
+import { stripHtmlTags } from "./adapters-cn.ts";
 import { type Account, dedupeWatchedAccounts } from "./auto-sync.ts";
 import {
   type CityOAuthAccount,
@@ -1034,6 +1035,10 @@ function eventOf(
   };
 }
 
+function cleanSummaryText(raw: string): string {
+  return (stripHtmlTags(raw).replace(/\s+/g, " ").trim() || "failed").slice(0, 120);
+}
+
 function jobRecordToSummary(job: EchoJobRecord) {
   return {
     event: job.event,
@@ -1046,12 +1051,12 @@ function jobRecordToSummary(job: EchoJobRecord) {
     kept: Math.round(job.kept),
     unsure: Math.round(job.unsure),
     excluded: Math.round(job.excluded),
-    ...(job.error ? { error: job.error } : {}),
+    ...(job.error ? { error: cleanSummaryText(job.error) } : {}),
     channels: job.channels.map((c) => ({
       id: c.id,
       status: c.status,
       found: Math.round(c.found),
-      ...(c.why ? { why: c.why } : {}),
+      ...(c.why ? { why: cleanSummaryText(c.why) } : {}),
     })),
   };
 }
@@ -1681,9 +1686,9 @@ export function computeEchoSnapshot(params: {
         end: rep.event.end,
         tz: rep.event.tz,
         place: rep.event.place,
-        about: rep.event.about,
+        about: rep.event.about.slice(0, 160),
         scope: rep.event.scope,
-        speakers: rep.event.speakers,
+        speakers: rep.event.speakers.slice(0, 8),
         canManage: rep.canManage,
         came: rep.turnout.came,
         registered: rep.turnout.registered,
@@ -1692,6 +1697,7 @@ export function computeEchoSnapshot(params: {
   }
 
   untrackedEvents.sort((a, b) => b.start - a.start || a.id.localeCompare(b.id));
+  const wireUntrackedEvents = untrackedEvents.length <= 60 ? untrackedEvents : untrackedEvents.filter((u, idx) => idx < 60 || u.canManage);
   watchSummaries.sort((a, b) => b.sortAt - a.sortAt || a.id.localeCompare(b.id));
 
   const isActiveEvent = (id: string): boolean => triggeredEventIds.has(id) || coveredEventRefs.has(id);
@@ -1752,7 +1758,9 @@ export function computeEchoSnapshot(params: {
   const eventEchoes: Record<string, { readonly mentions: number; readonly authors: number; readonly eng: number; readonly views: number }> =
     {};
   for (const [id, r] of reports) {
-    eventEchoes[id] = { mentions: r.outward.mentions, authors: r.outward.authors, eng: r.outward.eng, views: r.outward.views };
+    if (r.outward.mentions > 0 || isActiveEvent(id)) {
+      eventEchoes[id] = { mentions: r.outward.mentions, authors: r.outward.authors, eng: r.outward.eng, views: r.outward.views };
+    }
   }
   const workEchoes: Record<string, { readonly replies: number; readonly eng: number; readonly views: number }> = {};
   for (const c of followup.contents) {
@@ -1777,9 +1785,12 @@ export function computeEchoSnapshot(params: {
       : [];
 
   const explicitEventWatchIds = new Set(eventWatches.map((ew) => ew.key));
-  const wireWatchReports = [...watchReports.entries()].filter(
-    ([id, w]) => w.kind === "creator" || triggeredEventIds.has(id) || explicitEventWatchIds.has(id),
-  );
+  const wireReports: [string, EchoEventReport][] = [...reports.entries()]
+    .filter(([id]) => isActiveEvent(id) || explicitEventWatchIds.has(id))
+    .map(([id, rep]) => [id, { ...rep, mentions: [] }]);
+  const wireWatchReports: [string, EchoWatchView][] = [...watchReports.entries()]
+    .filter(([id, w]) => w.kind === "creator" || triggeredEventIds.has(id) || explicitEventWatchIds.has(id))
+    .map(([id, w]) => [id, w.kind === "creator" ? { ...w, mentions: [], ownPosts: [], externalPosts: [] } : { ...w, mentions: [] }]);
 
   return {
     echo: {
@@ -1790,10 +1801,10 @@ export function computeEchoSnapshot(params: {
       steward: isSteward,
       events: startedEvents,
       myEvents,
-      untrackedEvents,
+      untrackedEvents: wireUntrackedEvents,
       residents: residentOptions,
       badgeOptions,
-      reports: [...reports.entries()],
+      reports: wireReports,
       watches: watchSummaries,
       watchReports: wireWatchReports,
       periods: {

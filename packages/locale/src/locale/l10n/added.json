@@ -6853,9 +6853,6 @@
       "s": "Guidelines use 135/85 mmHg for home readings taken morning and evening for 3 to 7 days with an upper-arm cuff."
     },
     {
-      "s": "In studies these readings are linked with heart health, but they aren't used in the estimate. Watch estimates of VO2 max can be far off for one person."
-    },
-    {
       "s": "Your answers"
     },
     {
@@ -7296,7 +7293,529 @@
       "s": "This side’s data is used on your Dashboard and Sleep page. Nights from your own watch or ring still come first."
     },
     {
-      "s": "Someone slept on each side of the bed. Set your side as Priority to see its data on your Dashboard and Sleep page."
+      "s": "The night report in the Sleep Room takes its comfortable ranges and notes from these studies and guidelines."
+    },
+    {
+      "s": "Bedroom air, temperature and sleep efficiency"
+    },
+    {
+      "s": "CO₂ and sleep"
+    },
+    {
+      "s": "Night temperature and sleep"
+    },
+    {
+      "s": "Fine dust guideline"
+    },
+    {
+      "s": "Nights"
+    },
+    {
+      "s": "Something to note"
+    },
+    {
+      "s": "Show less"
+    },
+    {
+      "s": "Show {n, number} more"
+    },
+    {
+      "s": "{n, plural, one {Compared after # more night} other {Compared after # more nights}}"
+    },
+    {
+      "s": "Usually {value}"
+    },
+    {
+      "s": "{by} higher"
+    },
+    {
+      "s": "{by} lower"
+    },
+    {
+      "s": "As usual"
+    },
+    {
+      "s": "{low} to {high}"
+    },
+    {
+      "s": "In range {n, number}% of the time"
+    },
+    {
+      "s": "Too little data to judge"
+    },
+    {
+      "s": "Sleep Room · {day}"
+    },
+    {
+      "s": "Early result"
+    },
+    {
+      "s": "Someone slept on each side of the bed. Which side is yours?"
+    },
+    {
+      "s": "Your Dashboard and Sleep page will use that side too. You can change it below."
+    },
+    {
+      "s": "From {source}"
+    },
+    {
+      "s": "Times awake"
+    },
+    {
+      "s": "Eight Sleep recorded"
+    },
+    {
+      "s": "This may still change until about an hour after you get up."
+    },
+    {
+      "s": "What stood out"
+    },
+    {
+      "s": "Heart and breathing"
+    },
+    {
+      "s": "Measured from whoever slept in this bed. Not a diagnosis."
+    },
+    {
+      "s": "Your usual is still taking shape: it settles after 14 nights."
+    },
+    {
+      "s": "The room while you slept"
+    },
+    {
+      "s": "The room overnight"
+    },
+    {
+      "s": "There’s no sleep record for this night, so this covers 22:00–07:00."
+    },
+    {
+      "s": "There’s no sleep record for this night, so this covers 22:00–07:00. Turn on the Eight Sleep to see sleep and heart rate here too."
+    },
+    {
+      "s": "The whole night"
+    },
+    {
+      "s": "Needs an internet connection."
+    },
+    {
+      "s": "Your stay at a glance"
+    },
+    {
+      "s": "Longest sleep, {day}"
+    },
+    {
+      "s": "Nights with something to note"
+    },
+    {
+      "s": "{n, number} of {all, number}"
+    },
+    {
+      "s": "Sleep and notes cover the last {n, number} nights."
+    },
+    {
+      "s": "Averages. Touch the chart to see a moment."
+    },
+    {
+      "s": "Shaded: the longest time the air was out of range"
+    },
+    {
+      "s": "Show fewer rows"
+    },
+    {
+      "s": "Show all {n, number} rows"
+    },
+    {
+      "s": "Show as a table"
+    },
+    {
+      "s": "Measure"
+    },
+    {
+      "s": "Longest out of range"
+    },
+    {
+      "s": "Night report, timeline and all sensors"
+    },
+    {
+      "s": "The room is comfortable"
+    },
+    {
+      "s": "Everything measured is in the comfortable range."
+    },
+    {
+      "s": "There is fine dust in the air"
+    },
+    {
+      "s": "Keep the windows closed. If the room has an air purifier, turn it on."
+    },
+    {
+      "s": "The air is stuffy"
+    },
+    {
+      "s": "CO₂ is building up"
+    },
+    {
+      "s": "Turn on the ventilation. Open a window only when the outdoor air is good."
+    },
+    {
+      "s": "The room is cool for sleeping"
+    },
+    {
+      "s": "Raise the air conditioning a little, or add a blanket."
+    },
+    {
+      "s": "The room is warm for sleeping"
+    },
+    {
+      "s": "Lower the air conditioning a little."
+    },
+    {
+      "s": "The air is dry"
+    },
+    {
+      "s": "Keep some water by the bed, and turn down the air conditioning if you can."
+    },
+    {
+      "s": "The air is humid"
+    },
+    {
+      "s": "The air conditioning’s dry mode can help."
+    },
+    {
+      "s": "HRV was {by} higher"
+    },
+    {
+      "s": "HRV was {by} lower"
+    },
+    {
+      "s": "breathing was {by} faster"
+    },
+    {
+      "s": "breathing was {by} slower"
+    },
+    {
+      "s": "heart rate was {by} higher"
+    },
+    {
+      "s": "heart rate was {by} lower"
+    },
+    {
+      "s": "The average was above 15 µg/m³, the WHO guideline for a full day. Keep windows closed and use an air purifier if there is one."
+    },
+    {
+      "s": "This is about comfort: one study found no link between humidity and sleep efficiency."
+    },
+    {
+      "s": "Different from your usual for {n, number} nights in a row"
+    },
+    {
+      "s": "Night measures were different from your usual"
+    },
+    {
+      "s": "Compared with your usual: {list}."
+    },
+    {
+      "s": "Common reasons are alcohol, a late meal, caffeine, hard exercise, stress, travel, the first nights in a new place, the menstrual cycle, a warm bed or feeling unwell."
+    },
+    {
+      "s": "If you don’t feel well, talk to a doctor."
+    },
+    {
+      "s": "This isn’t a diagnosis."
+    },
+    {
+      "s": "A short night"
+    },
+    {
+      "s": "Most adults need 7 hours or more. Going to bed a little earlier tonight helps you catch up."
+    },
+    {
+      "s": "Asleep for {n, number}% of the time in bed"
+    },
+    {
+      "s": "85% or more is usual. The timeline shows when you were awake and what the room was like then."
+    },
+    {
+      "s": "Nothing measured stayed out of range for long."
+    },
+    {
+      "s": "Your night measures were close to your usual"
+    },
+    {
+      "s": "Compared with your own nights on an Eight Sleep."
+    },
+    {
+      "s": "Right now"
+    },
+    {
+      "s": "As of {time}"
+    },
+    {
+      "s": "Show the readings"
+    },
+    {
+      "s": "Your first night report comes in the morning"
+    },
+    {
+      "s": "It will show how the room was overnight. With the Eight Sleep turned on, it also covers:"
+    },
+    {
+      "s": "How long and how well you slept"
+    },
+    {
+      "s": "Heart rate, HRV and breathing, compared with your usual after a week"
+    },
+    {
+      "s": "What in the room may have disturbed you, and what to change"
+    },
+    {
+      "s": "Since you checked in"
+    },
+    {
+      "s": "Choose a sensor"
+    },
+    {
+      "s": "Offline, showing data up to {time}"
+    },
+    {
+      "s": "Updated {ago}"
+    },
+    {
+      "s": "All sensor data"
+    },
+    {
+      "s": "Your stay in {room} has ended"
+    },
+    {
+      "s": "The data from your stay is still on this device."
+    },
+    {
+      "s": "See this stay"
+    },
+    {
+      "s": "Back to the Dashboard"
+    },
+    {
+      "s": "{n, plural, one {# thing to note} other {# things to note}}"
+    },
+    {
+      "s": "Not enough data to judge"
+    },
+    {
+      "s": "in bed"
+    },
+    {
+      "s": "asleep"
+    },
+    {
+      "s": "{first} {next}"
+    },
+    {
+      "s": "Nothing to flag"
+    },
+    {
+      "s": "Show averages"
+    },
+    {
+      "s": "Fine dust was high much of the time"
+    },
+    {
+      "s": "CO₂ was high much of the time"
+    },
+    {
+      "s": "The room was warm much of the time"
+    },
+    {
+      "s": "The room was cool much of the time"
+    },
+    {
+      "s": "The air was humid much of the time"
+    },
+    {
+      "s": "The air was dry much of the time"
+    },
+    {
+      "s": "If you feel cold, try a warmer setting or another blanket."
+    },
+    {
+      "s": "The room stayed comfortable"
+    },
+    {
+      "s": "Longest stretch: {span}. Average: {avg}."
+    },
+    {
+      "s": "You were awake for {n, number}% of that stretch, more than over the whole period."
+    },
+    {
+      "s": "Averages"
+    },
+    {
+      "s": "Time"
+    },
+    {
+      "s": "Explain this Sleep Room report."
+    },
+    {
+      "s": "The room in this time"
+    },
+    {
+      "s": "The whole time"
+    },
+    {
+      "s": "Ask the Health Assistant about this"
+    },
+    {
+      "s": "Puts the numbers shown here in a new chat. They go to the AI service once you send it."
+    },
+    {
+      "s": "Time in the room"
+    },
+    {
+      "s": "{m, number} min"
+    },
+    {
+      "s": "Later day"
+    },
+    {
+      "s": "Earlier day"
+    },
+    {
+      "s": "Choose a day"
+    },
+    {
+      "s": "Earlier days"
+    },
+    {
+      "s": "Too little data to judge yet. It takes at least 2 hours."
+    },
+    {
+      "s": "In a study, sleep was a little less efficient when CO₂ averaged 1,000 ppm. More ventilation can help."
+    },
+    {
+      "s": "Most people sleep better in a cooler room. Try setting the air conditioning lower."
+    },
+    {
+      "s": "Enter a weight from 20 to 300 kg."
+    },
+    {
+      "s": "Enter your birth month and weight before you start"
+    },
+    {
+      "s": "Enter your birth month before you start"
+    },
+    {
+      "s": "Enter your weight before you start"
+    },
+    {
+      "s": "Check your weight before you start"
+    },
+    {
+      "s": "Used to estimate your VO2 max from the ride."
+    },
+    {
+      "s": "Saved to your Personal Details, where you can change them."
+    },
+    {
+      "s": "Save and Continue"
+    },
+    {
+      "s": "Add your birth month to see an estimate."
+    },
+    {
+      "s": "This estimate is only for people aged 18 and over."
+    },
+    {
+      "s": "This ride has no heart rate, so there is no estimate."
+    },
+    {
+      "s": "Your heart rate stayed too low on this ride for an estimate."
+    },
+    {
+      "s": "Your heart rate stayed too high on this ride for an estimate."
+    },
+    {
+      "s": "This ride’s power and heart rate don’t give a usable estimate."
+    },
+    {
+      "s": "Power or heart rate didn’t stay steady long enough for an estimate."
+    },
+    {
+      "s": "Next time, after a warm-up, hold a steady, comfortable pace for at least 5 minutes."
+    },
+    {
+      "s": "Next time, if you feel well, ride a little harder and hold it for at least 5 minutes."
+    },
+    {
+      "s": "Next time, if you feel well, hold an easy pace and then a moderate one for at least 5 minutes each."
+    },
+    {
+      "s": "This is an estimate, not a diagnosis. It’s usually within 10–15% of a lab test, and sometimes more than 20% off."
+    },
+    {
+      "s": "This is an estimate, not a diagnosis. It’s usually within 10–15% of a lab test, and sometimes more than 20% off. Medicines that slow the heart, such as beta blockers, make it inaccurate."
+    },
+    {
+      "s": "You take blood pressure medicine. Some of these medicines slow the heart, which makes this estimate inaccurate."
+    },
+    {
+      "s": "VO2 max estimate"
+    },
+    {
+      "s": "Rough estimate"
+    },
+    {
+      "s": "Weight used"
+    },
+    {
+      "s": "Max heart rate, from your rides"
+    },
+    {
+      "s": "Max heart rate, from your age"
+    },
+    {
+      "s": "Resting heart rate, 30-day average"
+    },
+    {
+      "s": "A resting heart rate from a watch or ring makes this estimate more reliable."
+    },
+    {
+      "s": "Open Personal Details"
+    },
+    {
+      "s": "VO2 max, power bike"
+    },
+    {
+      "s": "estimate, {n, plural, one {# ride} other {middle of # rides}}"
+    },
+    {
+      "s": "VO2 max {v}"
+    },
+    {
+      "s": "The estimate from the power bike turns steady power into oxygen use, then uses heart rate to work out the maximum."
+    },
+    {
+      "s": "Oxygen use at a given power"
+    },
+    {
+      "s": "Maximum heart rate by age"
+    },
+    {
+      "s": "Heart rate and oxygen use"
+    },
+    {
+      "s": "Estimating from one steady stage"
+    },
+    {
+      "s": "Without a resting heart rate, an estimate needs two clearly different effort levels, and this ride didn’t have them."
+    },
+    {
+      "s": "There’s no weight from within 90 days of this ride, so there is no estimate."
+    },
+    {
+      "s": "Pregnancy raises heart rate, which makes this estimate inaccurate."
+    },
+    {
+      "s": "In studies these readings are linked with heart health, but they aren’t used in the risk estimate. Watch estimates of VO2 max can be far off for one person."
     }
   ],
   "hall": [

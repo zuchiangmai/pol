@@ -39,6 +39,7 @@ const SYNC_CFG = {
   liveRetryMs: 20,
   liveRetryMaxMs: 1_000,
   liveSpreadMs: 0,
+  hiddenGraceMs: 0,
   keepSorted: 200_000,
   city: "",
 };
@@ -645,6 +646,86 @@ describe("SyncService formal counterexample regressions", () => {
         expect(followerShownPending).toBe(0);
       },
       { timeout: 1_500 },
+    );
+  });
+
+  it("A6 (HiddenGraceTakeover): visible tab immediately pre-empts a hidden tab holding the leader lock inside hiddenGraceMs", async () => {
+    const root = mkdtempSync(join(tmpdir(), "pol-sync-a6-"));
+    const storage = new Storage(root);
+    stops.push(() => {
+      storage.close();
+      rmSync(root, { recursive: true, force: true });
+    });
+    const opts = { storage, keys: staticKeys(KEYS), live: new LiveBus(), liveHeartbeatMs: 100, diffSets: new DiffSets(storage, 10_000) };
+    const handler = createHandler(opts);
+    const r1 = await makeRec("n1", T0, "First");
+    await deliver(opts, decode(encode({ recs: [r1.header], blocks: { [bodyCid(r1.body).toString()]: r1.body } })));
+
+    const locks = new AsyncWebLockManager();
+    const bus = new FakeBroadcastBus();
+    const page1 = new FakePage();
+    const page2 = new FakePage();
+    const page3 = new FakePage();
+    const sharedInner = new MemoryDb();
+
+    const startTab = async (page: FakePage) => {
+      const db = makeCoordDb(sharedInner, { dbName: "shared-a6", locks, createChannel: (n: string) => bus.create(n), page });
+      const ctx = new Context();
+      stops.push(() => ctx.fiber.dispose());
+      ctx.on("link/fetch", (req) => handler(req));
+      ctx.on("store/is-key", async (by, pub) => (KEYS[by] ?? []).includes(pub));
+      ctx.on("store/db", () => db);
+      await ctx.use(KeyService, { sensitive: [] });
+      ctx.keys.load({ did: ALICE, signer: alice, self: selfKey(ALICE_SECRET) });
+      await ctx.use(LinkService, LINK_CFG);
+      await ctx.use(RecordClient, STORE_CFG);
+      await ctx.use(SyncService, { ...SYNC_CFG, hiddenGraceMs: 60_000 });
+      return ctx;
+    };
+
+    const tab1 = await startTab(page1);
+    await tab1.store.want({ by: ALICE, type: "pol/note" });
+    await vi.waitFor(() => {
+      expect(tab1.sync.inspect().leader).toBe(true);
+      expect(tab1.sync.inspect().openStreams).toBe(1);
+    });
+
+    page1.hidden = true;
+    page1.dispatch("visibilitychange");
+    await sleep(30);
+    expect(tab1.sync.inspect().leader).toBe(true);
+    expect(tab1.sync.inspect().openStreams).toBe(1);
+
+    const tab2 = await startTab(page2);
+    await vi.waitFor(
+      () => {
+        expect(tab1.sync.inspect().leader).toBe(false);
+        expect(tab1.sync.inspect().openStreams).toBe(0);
+        expect(tab2.sync.inspect().leader).toBe(true);
+        expect(tab2.sync.inspect().openStreams).toBe(1);
+      },
+      { timeout: 1_000 },
+    );
+
+    const tab3 = await startTab(page3);
+    await vi.waitFor(() => expect(tab3.sync.inspect().leader).toBe(false));
+    page3.hidden = true;
+    page3.dispatch("visibilitychange");
+    page2.hidden = true;
+    page2.dispatch("visibilitychange");
+    await sleep(30);
+    expect(tab2.sync.inspect().leader).toBe(true);
+
+    page3.hidden = false;
+    page3.dispatch("visibilitychange");
+    await vi.waitFor(
+      () => {
+        expect(tab2.sync.inspect().leader).toBe(false);
+        expect(tab2.sync.inspect().openStreams).toBe(0);
+        expect(tab3.sync.inspect().leader).toBe(true);
+        expect(tab3.sync.inspect().openStreams).toBe(1);
+      },
+      { timeout: 1_000 },
     );
   });
 });

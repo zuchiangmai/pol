@@ -28,6 +28,14 @@ import {
   isRecapDeliverable,
   outcomeErrorMessage,
 } from "./shared.ts";
+import {
+  buildZuPostVerifyInput,
+  channelDisplayLabel,
+  openZuPostSidePanel,
+  useZuPostDraftStatus,
+  useZuPostExtension,
+  type ZuPostVerifyInput,
+} from "./zupost-client.ts";
 import "./paper-canvas.css";
 
 interface PaperCanvasProps {
@@ -37,6 +45,8 @@ interface PaperCanvasProps {
   readonly deliverable: DemosDeliverable;
   readonly deliverables: readonly DemosDeliverable[];
   readonly imported?: boolean;
+  readonly postDraftId?: string | undefined;
+  readonly onVerifyZuPost?: ((input: ZuPostVerifyInput) => Promise<boolean>) | undefined;
   readonly canReceive?: boolean;
   readonly pair?: string | undefined;
   readonly source?: RecapSource | undefined;
@@ -151,6 +161,8 @@ function Transcript({ text, timeLabel }: { readonly text: string; readonly timeL
 export function PaperCanvasPane({
   pair,
   imported,
+  postDraftId,
+  onVerifyZuPost,
   canReceive,
   source,
   useFile,
@@ -181,11 +193,52 @@ export function PaperCanvasPane({
   const preview = useMemo(() => previewDeliverable(deliverable), [deliverable]);
   const matchingReceipts = receipts.filter((r) => r.job === job && r.deliverableId === deliverable.id);
   const latestReceipt = matchingReceipts[0];
+  const hasZuPost = useZuPostExtension();
+  const [signedDraft, setSignedDraft] = useState<{ readonly deliverableId: string; readonly key: string }>();
+  const [verifyingZuPost, setVerifyingZuPost] = useState(false);
+  const receiptDraftId = latestReceipt?.target === "post_draft" ? latestReceipt.targetKeys[0] : undefined;
+  const activeDraftId = (signedDraft?.deliverableId === deliverable.id ? signedDraft.key : undefined) ?? receiptDraftId ?? postDraftId;
+  const zuPostStatus = useZuPostDraftStatus(activeDraftId);
 
   const handleAdopt = async (target: AdoptTarget): Promise<void> => {
     const res = await adopt({ job, deliverableId: deliverable.id, target });
     if (!res.ok) {
       toast(outcomeErrorMessage(res, t("Couldn’t sign off deliverable. Try again.")), true);
+      return;
+    }
+    const nextKey = target === "post_draft" ? res.data.keys[0] : undefined;
+    if (nextKey) setSignedDraft({ deliverableId: deliverable.id, key: nextKey });
+  };
+
+  const handleOpenInZuPost = async (): Promise<void> => {
+    openZuPostSidePanel(activeDraftId ? { draftId: activeDraftId } : undefined);
+    if (activeDraftId) return;
+    const res = await adopt({ job, deliverableId: deliverable.id, target: "post_draft" });
+    if (!res.ok) {
+      toast(outcomeErrorMessage(res, t("Couldn’t sign off deliverable. Try again.")), true);
+      return;
+    }
+    const nextKey = res.data.keys[0];
+    if (nextKey) {
+      setSignedDraft({ deliverableId: deliverable.id, key: nextKey });
+      openZuPostSidePanel({ draftId: nextKey });
+    }
+  };
+
+  const handleVerifyZuPost = async (): Promise<void> => {
+    if (!onVerifyZuPost || zuPostStatus.inspections.length === 0 || verifyingZuPost) return;
+    setVerifyingZuPost(true);
+    try {
+      await onVerifyZuPost(
+        buildZuPostVerifyInput({
+          job,
+          deliverableId: deliverable.id,
+          title: deliverable.title,
+          inspections: zuPostStatus.inspections,
+        }),
+      );
+    } finally {
+      setVerifyingZuPost(false);
     }
   };
 
@@ -336,7 +389,8 @@ export function PaperCanvasPane({
                     );
                   }
                   if (block.kind === "image" && block.blob) {
-                    const isRoomPhoto = !block.slide && Boolean(source?.pictures.some((p) => !p.slide && p.cid === block.blob?.cid));
+                    const isRoomPhoto =
+                      !block.slide && (isRecapArticle || Boolean(source?.pictures.some((p) => !p.slide && p.cid === block.blob?.cid)));
                     const caption =
                       slides && block.slide
                         ? t("Slide {number}", { number: block.slide })
@@ -430,124 +484,178 @@ export function PaperCanvasPane({
       </div>
 
       {actionCard ? null : (
-        <div className="dm-canvas-foot">
-          {pair ? (
-            <Popover>
-              <PopoverTrigger asChild>
-                <Button type="button" variant="ghost">
-                  {t("Copy")}
-                  <Icon name="i-down" />
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent side="top" aria-label={t("Copy")}>
-                <PopoverClose asChild>
-                  <button type="button" className="dm-dock-menu-item" onClick={() => void copy("text")}>
-                    {t("Copy Text")}
-                  </button>
-                </PopoverClose>
-                <PopoverClose asChild>
-                  <button type="button" className="dm-dock-menu-item" onClick={() => void copy("markdown")}>
-                    {t("Copy Markdown")}
-                  </button>
-                </PopoverClose>
-              </PopoverContent>
-            </Popover>
-          ) : (
-            <div className="dm-acts">
-              {preview.kind === "post_article" ? (
-                <Button type="button" variant="ghost" onClick={() => void copy("text")}>
-                  {copied?.id === deliverable.id && copied.format === "text" ? t("Copied") : t("Copy Text")}
+        <>
+          {hasZuPost && (zuPostStatus.inspections.length > 0 || zuPostStatus.published.length > 0) ? (
+            <div className="dm-zupost-bar">
+              <div className="dm-acts">
+                {zuPostStatus.inspections.map((item) => (
+                  <span
+                    key={`${item.channel}:${item.accountId}`}
+                    className="dm-zupost-chip"
+                    data-tone={item.status === "stopped" || item.domAudit.warningText ? "warn" : "ok"}
+                  >
+                    {item.screenshotDataUrl ? (
+                      <img className="dm-zupost-thumb" src={item.screenshotDataUrl} alt={channelDisplayLabel(item.channel)} />
+                    ) : null}
+                    <span>{channelDisplayLabel(item.channel)}</span>
+                  </span>
+                ))}
+                {zuPostStatus.published.map((item) => (
+                  <a
+                    key={`${item.channel}:${item.accountId}:pub`}
+                    className="dm-badge"
+                    data-tone="ok"
+                    href={item.publishedUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {channelDisplayLabel(item.channel)} ↗
+                  </a>
+                ))}
+              </div>
+              {onVerifyZuPost && zuPostStatus.inspections.length > 0 ? (
+                <Button type="button" variant="ghost" disabled={busy || verifyingZuPost} onClick={() => void handleVerifyZuPost()}>
+                  {t("Verify Draft")}
                 </Button>
               ) : null}
-              {article ? (
-                <Popover>
-                  <PopoverTrigger asChild>
-                    <Button type="button" variant="ghost" aria-label={t("More")}>
-                      <Icon name="i-more" />
-                    </Button>
-                  </PopoverTrigger>
-                  <PopoverContent side="top" aria-label={t("More")}>
-                    <PopoverClose asChild>
-                      <button type="button" className="dm-dock-menu-item" onClick={() => void copy("markdown")}>
-                        {t("Copy Markdown")}
-                      </button>
-                    </PopoverClose>
-                    {!cityClosed && canManageCity ? (
-                      <PopoverClose asChild>
-                        <button
-                          type="button"
-                          className="dm-dock-menu-item"
-                          disabled={busy}
-                          onClick={() => void handleAdopt("archive_item")}
-                        >
-                          {t("Add to Archive")}
-                        </button>
-                      </PopoverClose>
-                    ) : null}
-                    {!cityClosed ? (
-                      <PopoverClose asChild>
-                        <button type="button" className="dm-dock-menu-item" disabled={busy} onClick={() => void handleAdopt("post_note")}>
-                          {t("Publish Post")}
-                        </button>
-                      </PopoverClose>
-                    ) : null}
-                  </PopoverContent>
-                </Popover>
-              ) : (
-                <Button type="button" variant="ghost" onClick={() => void copy("markdown")}>
-                  {copied?.id === deliverable.id && copied.format === "markdown" ? t("Copied") : t("Copy Markdown")}
-                </Button>
-              )}
             </div>
-          )}
+          ) : null}
 
-          <div className="dm-acts">
-            {navSpec && !pair ? (
-              <Button type="button" variant={article ? "primary" : "ghost"} onClick={() => go(navSpec.route)}>
-                {navSpec.label}
-              </Button>
-            ) : null}
-
-            {canArchive && source && archiveRecap && isRecapArticle && preview.kind === "post_article" ? (
-              <ArchiveRecap
-                key={`${source.id}:${deliverable.id}`}
-                job={job}
-                deliverableId={deliverable.id}
-                article={preview}
-                archiveRecap={archiveRecap}
-                busy={busy}
-                go={go}
-                t={t}
-              />
-            ) : isRecapArticle && !pair && canManageCity && !cityClosed && !latestReceipt && preview.kind === "post_article" ? (
-              <Button type="button" variant="ghost" disabled={busy} onClick={() => void handleAdopt("archive_item")}>
-                {t("Add to Archive")}
-              </Button>
-            ) : null}
-
+          <div className="dm-canvas-foot">
             {pair ? (
-              <Button type="button" variant="primary" disabled={!canReceive} onClick={() => go(edition ? `${pair}/${edition}` : pair)}>
-                {imported ? t("Open in Post") : t("Receive in Post")}
-              </Button>
-            ) : !article || !navSpec ? (
-              <Button type="button" variant={article ? "primary" : "ghost"} disabled={busy} onClick={() => void handleAdopt("post_draft")}>
-                {t("Save Draft")}
-              </Button>
-            ) : null}
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button type="button" variant="ghost">
+                    {t("Copy")}
+                    <Icon name="i-down" />
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent side="top" aria-label={t("Copy")}>
+                  <PopoverClose asChild>
+                    <button type="button" className="dm-dock-menu-item" onClick={() => void copy("text")}>
+                      {t("Copy Text")}
+                    </button>
+                  </PopoverClose>
+                  <PopoverClose asChild>
+                    <button type="button" className="dm-dock-menu-item" onClick={() => void copy("markdown")}>
+                      {t("Copy Markdown")}
+                    </button>
+                  </PopoverClose>
+                </PopoverContent>
+              </Popover>
+            ) : (
+              <div className="dm-acts">
+                {preview.kind === "post_article" ? (
+                  <Button type="button" variant="ghost" onClick={() => void copy("text")}>
+                    {copied?.id === deliverable.id && copied.format === "text" ? t("Copied") : t("Copy Text")}
+                  </Button>
+                ) : null}
+                {article ? (
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <Button type="button" variant="ghost" aria-label={t("More")}>
+                        <Icon name="i-more" />
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent side="top" aria-label={t("More")}>
+                      <PopoverClose asChild>
+                        <button type="button" className="dm-dock-menu-item" onClick={() => void copy("markdown")}>
+                          {t("Copy Markdown")}
+                        </button>
+                      </PopoverClose>
+                      {!cityClosed && canManageCity ? (
+                        <PopoverClose asChild>
+                          <button
+                            type="button"
+                            className="dm-dock-menu-item"
+                            disabled={busy}
+                            onClick={() => void handleAdopt("archive_item")}
+                          >
+                            {t("Add to Archive")}
+                          </button>
+                        </PopoverClose>
+                      ) : null}
+                      {!cityClosed ? (
+                        <PopoverClose asChild>
+                          <button type="button" className="dm-dock-menu-item" disabled={busy} onClick={() => void handleAdopt("post_note")}>
+                            {t("Publish Post")}
+                          </button>
+                        </PopoverClose>
+                      ) : null}
+                    </PopoverContent>
+                  </Popover>
+                ) : (
+                  <Button type="button" variant="ghost" onClick={() => void copy("markdown")}>
+                    {copied?.id === deliverable.id && copied.format === "markdown" ? t("Copied") : t("Copy Markdown")}
+                  </Button>
+                )}
+              </div>
+            )}
 
-            {(deliverable.kind === "archive_batch" || deliverable.kind === "report") && !cityClosed ? (
-              <Button type="button" variant="primary" disabled={busy} onClick={() => void handleAdopt("archive_item")}>
-                {t("Sign to Archive")}
-              </Button>
-            ) : null}
+            <div className="dm-acts">
+              {navSpec && !pair ? (
+                <Button type="button" variant={article && !hasZuPost ? "primary" : "ghost"} onClick={() => go(navSpec.route)}>
+                  {navSpec.label}
+                </Button>
+              ) : null}
 
-            {deliverable.kind === "bulletin_notice" && canManageCity && !cityClosed ? (
-              <Button type="button" variant="primary" disabled={busy} onClick={() => void handleAdopt("bulletin_notice")}>
-                {t("Post to Notices")}
-              </Button>
-            ) : null}
+              {canArchive && source && archiveRecap && isRecapArticle && preview.kind === "post_article" ? (
+                <ArchiveRecap
+                  key={`${source.id}:${deliverable.id}`}
+                  job={job}
+                  deliverableId={deliverable.id}
+                  article={preview}
+                  archiveRecap={archiveRecap}
+                  busy={busy}
+                  go={go}
+                  t={t}
+                />
+              ) : isRecapArticle && !pair && canManageCity && !cityClosed && !latestReceipt && preview.kind === "post_article" ? (
+                <Button type="button" variant="ghost" disabled={busy} onClick={() => void handleAdopt("archive_item")}>
+                  {t("Add to Archive")}
+                </Button>
+              ) : null}
+
+              {pair ? (
+                <Button
+                  type="button"
+                  variant={hasZuPost && article && !cityClosed ? "ghost" : "primary"}
+                  disabled={!canReceive}
+                  onClick={() => go(edition ? `${pair}/${edition}` : pair)}
+                >
+                  {imported ? t("Open in Post") : t("Receive in Post")}
+                </Button>
+              ) : !article || !navSpec ? (
+                <Button
+                  type="button"
+                  variant={article && !hasZuPost ? "primary" : "ghost"}
+                  disabled={busy}
+                  onClick={() => void handleAdopt("post_draft")}
+                >
+                  {t("Save Draft")}
+                </Button>
+              ) : null}
+
+              {hasZuPost && article && !cityClosed ? (
+                <Button type="button" variant="primary" disabled={busy} onClick={() => void handleOpenInZuPost()}>
+                  {t("Open in ZuPost")}
+                </Button>
+              ) : null}
+
+              {(deliverable.kind === "archive_batch" || deliverable.kind === "report") && !cityClosed ? (
+                <Button type="button" variant="primary" disabled={busy} onClick={() => void handleAdopt("archive_item")}>
+                  {t("Sign to Archive")}
+                </Button>
+              ) : null}
+
+              {deliverable.kind === "bulletin_notice" && canManageCity && !cityClosed ? (
+                <Button type="button" variant="primary" disabled={busy} onClick={() => void handleAdopt("bulletin_notice")}>
+                  {t("Post to Notices")}
+                </Button>
+              ) : null}
+            </div>
           </div>
-        </div>
+        </>
       )}
     </aside>
   );

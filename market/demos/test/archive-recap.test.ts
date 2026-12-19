@@ -856,11 +856,26 @@ test("foreground chat Recap preserves empty photo captions, slide figure helpers
     expect(adoptedDraft.ok).toBe(true);
     const postDrafts = await device.ctx.data.read("post/draft");
     expect(postDrafts[0]?.value).toMatchObject({
+      workKind: "recap",
       event,
       creator: [
         { did: speakerDid, name: "Dr. Lin", roleName: "Speaker" },
         { did: editorDid, roleName: "Editor" },
       ],
+    });
+    const adoptedRecapBlocks = (postDrafts[0]?.value as { blocks?: { kind?: string; slide?: number; caption?: string }[] })?.blocks ?? [];
+    expect(adoptedRecapBlocks.find((b) => b.kind === "image" && !b.slide)?.caption).toBeUndefined();
+    expect(adoptedRecapBlocks.find((b) => b.kind === "image" && b.slide === 4)?.caption).toBe("图 4：温漂曲线");
+
+    const adoptedEssayDraft = await model.commands.adopt.run({
+      job: fgJobId,
+      deliverableId: fgEssayDeliverable.id,
+      target: "post_draft",
+    });
+    expect(adoptedEssayDraft.ok).toBe(true);
+    const allPostDrafts = await device.ctx.data.read("post/draft");
+    expect(allPostDrafts.find((d) => (d.value as { title?: string })?.title === "时间计量的哲学随笔")?.value).toMatchObject({
+      workKind: "article",
     });
 
     const adoptedRawRecap = await model.commands.adopt.run({

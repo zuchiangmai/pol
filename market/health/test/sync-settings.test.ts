@@ -153,6 +153,7 @@ describe("what this device keeps for sync", () => {
 
   it("takes another device's profile and stop, and lets seca register again", async () => {
     const r = rig(T0 + 1);
+    r.scratch.set("profile", { sealed: JSON.stringify({ birth: "1970-03" }) });
     const applied = await r.sync.apply({
       profile: { set_at: at(T0), set_by: B, birth: "1985-04", gender: "Male" },
       whoop_stopped: { at: T0, set_at: at(T0), set_by: B },

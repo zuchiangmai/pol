@@ -3,6 +3,7 @@ import { Button } from "@pol/ui-kit/button";
 import { ChevronRight, HeartPulse, TriangleAlert } from "lucide-react";
 import { type ReactNode, useEffect } from "react";
 import type { Deps } from "../deps.ts";
+import { HeartNotes, Vo2About } from "../devices/bike/bike-vo2.tsx";
 import { srcName } from "../home.tsx";
 import {
   type Assessment,
@@ -139,28 +140,102 @@ function monitorRow(label: string, m: Measure | null, value: string, meta: strin
   );
 }
 
+function vo2Rows(view: CvdView) {
+  const { bikeVo2, facts } = view;
+  return (
+    <>
+      {bikeVo2 ? (
+        <li className="h-cvd-row">
+          <span className="h-cvd-l">{t("VO2 max, power bike")}</span>
+          <span className="h-cvd-v">{num(bikeVo2.value, 0)} mL/kg/min</span>
+          <span className="h-cvd-m">
+            {t("estimate, {n, plural, one {# ride} other {middle of # rides}}", { n: bikeVo2.n })} · {day(bikeVo2.at)}
+            {bikeVo2.rough ? <span className="h-tag">{t("Rough estimate")}</span> : null}
+          </span>
+        </li>
+      ) : null}
+      {facts.vo2max
+        ? monitorRow(
+            t("VO2 max"),
+            facts.vo2max,
+            `${num(facts.vo2max.value)} mL/kg/min`,
+            [srcName({ connector: facts.vo2max.connector, sourceName: facts.vo2max.source }), day(facts.vo2max.at)].join(" · "),
+          )
+        : null}
+    </>
+  );
+}
+
+function Everyday({ view, go }: { view: CvdView; go: (path: string) => void }) {
+  const { facts, bikeVo2, now } = view;
+  const bp = facts.bp && now - facts.bp.at <= 30 * 86_400_000 ? facts.bp : null;
+  const bpMed = facts.answers.bpMed === "yes";
+  if (!bp && !facts.restingHr && !facts.hrv && !facts.vo2max && !bikeVo2) return null;
+  return (
+    <Section title={t("Everyday readings")}>
+      <ul className="h-cvd-list">
+        {bp
+          ? monitorRow(
+              t("Blood pressure"),
+              bp,
+              `${num(bp.value, 0)}/${bp.dbp === null ? "–" : num(bp.dbp, 0)} mmHg`,
+              [
+                t("average of {n, number} readings over {d, plural, one {# day} other {# days}}", { n: bp.n, d: bp.days }),
+                fmt.dateRange(bp.from, bp.at),
+              ].join(" · "),
+            )
+          : null}
+        {monitorRow(t("Resting heart rate"), facts.restingHr, `${num(facts.restingHr?.value ?? 0, 0)} bpm`, t("30-day average"))}
+        {monitorRow(t("HRV"), facts.hrv, `${num(facts.hrv?.value ?? 0, 0)} ms`, t("30-day average"))}
+        {vo2Rows(view)}
+      </ul>
+      {bikeVo2 ? (
+        <>
+          <HeartNotes bpMed={bpMed} pregnant={facts.answers.pregnant === "yes"} />
+          <Vo2About bpMed={bpMed} />
+          <Button variant="ghost" onClick={() => go("health/bike")}>
+            {t("See your rides")}
+          </Button>
+        </>
+      ) : null}
+      {bp ? (
+        <p className="h-note">
+          {t("Guidelines use 135/85 mmHg for home readings taken morning and evening for 3 to 7 days with an upper-arm cuff.")}
+        </p>
+      ) : null}
+      <p className="h-note">
+        {t(
+          "In studies these readings are linked with heart health, but they aren’t used in the risk estimate. Watch estimates of VO2 max can be far off for one person.",
+        )}
+      </p>
+    </Section>
+  );
+}
+
 const QUESTION_ORDER: readonly Question[] = ["known", "fh", "pregnant", "diabetes", "ckd", "bpMed", "lipidMed", "smoking", "family"];
 
 export function CvdPageView({ view, go, enter }: { view: CvdView; go: (path: string) => void; enter?: Enter }) {
-  const { record, result, labs, facts, now } = view;
+  const { record, result, labs, facts } = view;
   if (!record.panel)
     return (
-      <Section title={t("Before you start")}>
-        <p className="h-help">
-          {t(
-            "Answer a few questions to start tracking. Guidelines differ by country, so the answers choose the model that fits where you live.",
-          )}
-        </p>
-        <p className="h-note">{t("The result is an estimate for people with similar results, not a diagnosis.")}</p>
-        <Reminders view={view} />
-        <Button variant="primary" onClick={() => go("health/cvd/survey")}>
-          {t("Start")}
-        </Button>
-      </Section>
+      <>
+        <Section title={t("Before you start")}>
+          <p className="h-help">
+            {t(
+              "Answer a few questions to start tracking. Guidelines differ by country, so the answers choose the model that fits where you live.",
+            )}
+          </p>
+          <p className="h-note">{t("The result is an estimate for people with similar results, not a diagnosis.")}</p>
+          <Reminders view={view} />
+          <Button variant="primary" onClick={() => go("health/cvd/survey")}>
+            {t("Start")}
+          </Button>
+        </Section>
+        <Everyday view={view} go={go} />
+      </>
     );
   const model = "model" in result ? result.model : null;
   const risk: Extract<Assessment, { kind: "risk" }> | null = result.kind === "risk" ? result : null;
-  const bp = facts.bp && now - facts.bp.at <= 30 * 86_400_000 ? facts.bp : null;
   const answers: [Question, string | null][] = [
     ["region", record.region],
     ...(record.region === "CN"
@@ -249,36 +324,7 @@ export function CvdPageView({ view, go, enter }: { view: CvdView; go: (path: str
         </p>
       </Section>
 
-      {bp || facts.restingHr || facts.hrv || facts.vo2max ? (
-        <Section title={t("Everyday readings")}>
-          <ul className="h-cvd-list">
-            {bp
-              ? monitorRow(
-                  t("Blood pressure"),
-                  bp,
-                  `${num(bp.value, 0)}/${bp.dbp === null ? "–" : num(bp.dbp, 0)} mmHg`,
-                  [
-                    t("average of {n, number} readings over {d, plural, one {# day} other {# days}}", { n: bp.n, d: bp.days }),
-                    fmt.dateRange(bp.from, bp.at),
-                  ].join(" · "),
-                )
-              : null}
-            {monitorRow(t("Resting heart rate"), facts.restingHr, `${num(facts.restingHr?.value ?? 0, 0)} bpm`, t("30-day average"))}
-            {monitorRow(t("HRV"), facts.hrv, `${num(facts.hrv?.value ?? 0, 0)} ms`, t("30-day average"))}
-            {monitorRow(t("VO2 max"), facts.vo2max, `${num(facts.vo2max?.value ?? 0)} mL/kg/min`, facts.vo2max ? day(facts.vo2max.at) : "")}
-          </ul>
-          {bp ? (
-            <p className="h-note">
-              {t("Guidelines use 135/85 mmHg for home readings taken morning and evening for 3 to 7 days with an upper-arm cuff.")}
-            </p>
-          ) : null}
-          <p className="h-note">
-            {t(
-              "In studies these readings are linked with heart health, but they aren't used in the estimate. Watch estimates of VO2 max can be far off for one person.",
-            )}
-          </p>
-        </Section>
-      ) : null}
+      <Everyday view={view} go={go} />
 
       <Section title={t("Your answers")}>
         <ul className="h-cvd-list">
@@ -426,9 +472,9 @@ function Reminders({ view }: { view: CvdView }) {
   ));
 }
 
-export function hasBoardCard(view: CvdView): boolean {
-  return view.result.kind === "risk" || (view.result.kind === "group" && view.result.why !== "pregnant");
-}
+const hasRisk = (view: CvdView): boolean => view.result.kind === "risk" || (view.result.kind === "group" && view.result.why !== "pregnant");
+
+export const hasBoardCard = (view: CvdView): boolean => hasRisk(view) || !!view.bikeVo2 || !!view.facts.vo2max;
 
 function Scale({ model, age, pct }: { model: Extract<Assessment, { kind: "risk" }>["model"]; age: number; pct: number }) {
   const scale = bandLines(model, age);
@@ -460,15 +506,17 @@ export function CvdBoardCard({ view, go }: { view: CvdView; go: (path: string) =
   const risk = result.kind === "risk" ? result : null;
   const group = result.kind === "group" && result.why !== "pregnant" ? result : null;
   if (!hasBoardCard(view)) return null;
+  const scored = hasRisk(view);
+  const title = scored ? t("Cardiovascular risk") : t("Cardiovascular", { $ctx: "health tracking" });
   return (
-    <section className="h-cat h-sl-tap h-cvd" data-cat="cardio" aria-label={t("Cardiovascular risk")}>
+    <section className="h-cat h-sl-tap h-cvd" data-cat="cardio" aria-label={title}>
       <header className="h-cat-h">
         <span className="h-ico" aria-hidden="true">
           <HeartPulse />
         </span>
         <h2>
           <button type="button" className="h-sl-open" onClick={() => go("health/cvd")}>
-            {t("Cardiovascular risk")}
+            {title}
           </button>
         </h2>
         {risk ? <span className="h-cat-d">{modelName(risk.model)}</span> : null}
@@ -511,13 +559,23 @@ export function CvdBoardCard({ view, go }: { view: CvdView; go: (path: string) =
           <p className="h-cvd-msg">{groupText(group.why)}</p>
         </div>
       ) : null}
-      <Reminders view={view} />
-      <p className="h-cvd-sub">
-        {t("{n, number} of {total, number} heart-related lab tests on file", {
-          n: labs.rows.length,
-          total: labs.rows.length + labs.missing.length,
-        })}
-      </p>
+      {view.bikeVo2 || facts.vo2max ? (
+        <>
+          <ul className="h-cvd-list" aria-label={t("VO2 max")}>
+            {vo2Rows(view)}
+          </ul>
+          {view.bikeVo2 ? <HeartNotes bpMed={facts.answers.bpMed === "yes"} pregnant={facts.answers.pregnant === "yes"} /> : null}
+        </>
+      ) : null}
+      {scored ? <Reminders view={view} /> : null}
+      {scored ? (
+        <p className="h-cvd-sub">
+          {t("{n, number} of {total, number} heart-related lab tests on file", {
+            n: labs.rows.length,
+            total: labs.rows.length + labs.missing.length,
+          })}
+        </p>
+      ) : null}
     </section>
   );
 }

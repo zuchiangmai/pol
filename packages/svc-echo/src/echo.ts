@@ -45,6 +45,7 @@ import {
   searchChannel,
   synthesizeEventDraft,
 } from "./adapters.ts";
+import { stripHtmlTags, xAccountPostsTikHub } from "./adapters-cn.ts";
 import {
   type Account,
   accountTargetsOf,
@@ -249,6 +250,14 @@ function parseAccountRef(raw: string): AccountRef {
   return { handle: trimmed.replace(/^@/, "") };
 }
 
+function cleanJobText(raw: string): string {
+  return (stripHtmlTags(raw).replace(/\s+/g, " ").trim() || "failed").slice(0, 120);
+}
+
+function cleanErrorWhy(err: unknown): string {
+  return cleanJobText(err instanceof Error ? err.message : "failed");
+}
+
 function monthKey(ms: number): string {
   return new Date(ms).toISOString().slice(0, 7);
 }
@@ -320,12 +329,12 @@ function jobToValue(job: EchoJobRecord) {
     kept: Math.round(job.kept),
     unsure: Math.round(job.unsure),
     excluded: Math.round(job.excluded),
-    ...(job.error ? { error: job.error } : {}),
+    ...(job.error ? { error: cleanJobText(job.error) } : {}),
     channels: job.channels.map((ch) => ({
       id: ch.id,
       status: ch.status,
       found: Math.round(ch.found),
-      ...(ch.why ? { why: ch.why } : {}),
+      ...(ch.why ? { why: cleanJobText(ch.why) } : {}),
     })),
     items: job.items.map(candidateToValue),
   };
@@ -474,7 +483,11 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
     return { key: undefined, from: "" };
   };
 
-  const keyOf = (p: EchoProviderId) => resolveProviderKey(p).key;
+  const keyOf = (p: EchoProviderId) => (stateStore.isProviderInvalid(p) ? undefined : resolveProviderKey(p).key);
+  const markInvalid = (p: EchoProviderId, invalid: boolean): void => {
+    stateStore.markProviderInvalid(p, invalid);
+    providerConfigRev += 1;
+  };
 
   const listProviders = () =>
     ECHO_PROVIDERS.map((id) => {
@@ -542,7 +555,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
         const blocked =
           !readLive(config.autoSyncMs) ||
           (pf === "wx" && !wechatReady(handle, Math.min(cur.settings.perEvent, remaining))) ||
-          (pf === "x" && (!keyOf("twitterapi") || stateStore.isProviderInvalid("twitterapi") || remaining <= 0));
+          (pf === "x" && ((!keyOf("twitterapi") && !keyOf("tikhub")) || remaining <= 0));
         return {
           target,
           pf,
@@ -604,6 +617,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
         return readLive(config.aiModel);
       },
       keyOf,
+      onProviderInvalid: (p) => markInvalid(p, true),
       paidFetch,
       lastObserved: (key) => stateStore.findMentionByKey(key)?.snaps?.at(-1)?.at ?? 0,
       ...(opts.checkHostPublic ? { checkHostPublic: opts.checkHostPublic } : {}),
@@ -719,8 +733,9 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
   async function syncDue() {
     const interval = readLive(config.autoSyncMs);
     if (stopped || syncing || !interval || !opts.autoAccounts) return;
-    const key = stateStore.isProviderInvalid("twitterapi") ? undefined : keyOf("twitterapi");
-    const igAvailable = Boolean(keyOf("tikhub") && !stateStore.isProviderInvalid("tikhub"));
+    const key = keyOf("twitterapi");
+    const igAvailable = Boolean(keyOf("tikhub"));
+    const xAvailable = Boolean(key || igAvailable);
     const at = now();
     const { settings, usage } = stateStore.read();
     const remaining = automaticLimit(settings.perMonth) - (usage[monthKey(at)] ?? 0);
@@ -730,7 +745,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
     const accounts = deduped.filter(({ pf, handle }) => {
       if (pf === "wx") return wechatReady(handle, paidLimit);
       if (pf === "ins") return igAvailableNow || settings.perEvent >= 2;
-      return Boolean(key) && paidLimit > 0;
+      return xAvailable && paidLimit > 0;
     });
     const cadence = Math.max(interval, 60 * MINUTE);
     const date = new Date(at);
@@ -844,13 +859,55 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
           });
           for (const reply of replies) await save(reply);
         }
+      } else {
+        const thXKey = keyOf("tikhub");
+        if (thXKey) {
+          const posts = await xAccountPostsTikHub(
+            job.handle,
+            { fromMs: at - 90 * DAY, toMs: at, maxCalls: Math.max(1, Math.min(2, limit)) },
+            thXKey,
+            env.paidFetch?.("tikhub") ?? env.fetcher,
+            env.timeoutMs,
+            env.onFollowers,
+          );
+          for (const post of posts) await save(post);
+          stateStore.saveSyncProgress(job.target, job.handle, {
+            ...job.progress,
+            attempted: at,
+            refreshed: at,
+            count: posts.length,
+            coverage: "recent",
+            retryAt: 0,
+            paidAt: at,
+            incomplete: false,
+          });
+        }
+      }
+      const syncedCh = job.pf ?? "x";
+      const prevJob = stateStore.getJob(job.target);
+      if (prevJob && (prevJob.state === "done" || prevJob.state === "failed")) {
+        const hadFailedCh = prevJob.channels.some((c) => c.id === syncedCh && c.status === "failed");
+        if (hadFailedCh) {
+          const nextChannels = prevJob.channels.map((c) =>
+            c.id === syncedCh && c.status === "failed" ? { id: c.id, status: "done" as const, found: c.found } : c,
+          );
+          const anyStillFailed = nextChannels.some((c) => c.status === "failed");
+          const { error: prevErr, ...restJob } = prevJob;
+          stateStore.putJob({
+            ...restJob,
+            state: anyStillFailed ? prevJob.state : "done",
+            ...(anyStillFailed && prevErr ? { error: prevErr } : {}),
+            channels: nextChannels,
+          });
+        }
       }
     } catch (err) {
       if (!stopped && !token.cancelled) {
-        if (err instanceof ProviderError && [401, 403].includes(err.status)) {
-          if (!job.pf) stateStore.markProviderInvalid("twitterapi", true);
-          if (job.pf === "wx" && err.provider.toLowerCase() === "justoneapi") stateStore.markProviderInvalid("justoneapi", true);
-          if (job.pf === "ins" && igPaid && err.provider.toLowerCase() === "tikhub") stateStore.markProviderInvalid("tikhub", true);
+        if (err instanceof ProviderError && [401, 403, 410].includes(err.status)) {
+          if (!job.pf && err.provider.toLowerCase() === "twitterapi") markInvalid("twitterapi", true);
+          if (!job.pf && err.provider.toLowerCase() === "tikhub") markInvalid("tikhub", true);
+          if (job.pf === "wx" && err.provider.toLowerCase() === "justoneapi") markInvalid("justoneapi", true);
+          if (job.pf === "ins" && igPaid && err.provider.toLowerCase() === "tikhub") markInvalid("tikhub", true);
         }
         if (job.pf === "wx" && err instanceof ProviderError) throw new ProviderError(err.provider, err.status);
         throw err;
@@ -1122,7 +1179,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
           throw new SvcFailure("full", "monthly discovery call quota reached");
         }
         const hardCap = publicInstagram ? requestedMax : Math.min(requestedMax, remainingMonth);
-        let readingInstagram = false;
+        let readingMeteredTikHub = false;
         const adapterEnv: EchoAdapterEnv = {
           onFollowers: observe(
             eventRef,
@@ -1132,7 +1189,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
           ...adapters(callCtx.asker, randomUUID(), (id) => {
             if (token.cancelled) throw new ProviderError("Echo", 429, "stopped");
             chargeDiscovery(false);
-            if (id === "twitterapi" || (id === "tikhub" && readingInstagram)) callsUsed++;
+            if (id === "twitterapi" || (id === "tikhub" && readingMeteredTikHub)) callsUsed++;
           }),
         };
 
@@ -1260,7 +1317,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
                       ? [...new Set([...chAccounts.slice(0, 4), ...terms.slice(0, 2)])].filter(Boolean)
                       : [...terms.slice(0, 2), ...searchAccounts.slice(0, 1)].filter(Boolean);
                 const effectiveQueries = ch === "ins" ? [] : chQueries.length > 0 ? chQueries : [title];
-                readingInstagram = ch === "ins";
+                readingMeteredTikHub = ch === "ins" || (ch === "x" && prov === "tikhub");
 
                 if (ch === "ins" && (watchKind !== "creator" || !searchableRefs.some((ref) => ref.pf === "ins"))) {
                   channelStates[idx] = { id: ch, status: "skipped", found: 0, why: "no Instagram account" };
@@ -1289,9 +1346,11 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
                   continue;
                 }
                 const twitterAccounts = new Map<string, string | undefined>();
+                let hadAccountSync = false;
                 if (watchKind === "creator" && accountFetchSupported(ch, adapterEnv.keyOf)) {
                   const refs = searchableRefs.filter((r) => r.pf === ch);
-                  const twitter = prov === "twitterapi";
+                  hadAccountSync = refs.length > 0;
+                  const twitter = ch === "x" && (prov === "twitterapi" || prov === "tikhub");
                   const batches: NormalizedCandidate[][] = [];
                   let accountError: ProviderError | undefined;
                   for (const [i, refItem] of refs.entries()) {
@@ -1383,12 +1442,18 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
                 for (let qi = 0; qi < effectiveQueries.length; qi++) {
                   if (token.cancelled || callsUsed >= hardCap) break;
                   const q = effectiveQueries[qi] as string;
-                  if (prov !== "twitterapi") callsUsed += 1;
-                  const hits = await searchChannel(
-                    ch,
-                    { query: q, fromMs, toMs: twitterAccounts.size ? now() : toMs, twitterAccounts },
-                    adapterEnv,
-                  );
+                  if (prov !== "twitterapi" && !(ch === "x" && prov === "tikhub")) callsUsed += 1;
+                  let hits: NormalizedCandidate[];
+                  try {
+                    hits = await searchChannel(
+                      ch,
+                      { query: q, fromMs, toMs: twitterAccounts.size ? now() : toMs, twitterAccounts },
+                      adapterEnv,
+                    );
+                  } catch (searchErr) {
+                    if (hadAccountSync && searchErr instanceof ProviderError) break;
+                    throw searchErr;
+                  }
                   chFound += hits.length;
                   collected.push(...hits);
                   updateJob({ calls: callsUsed, found: collected.length });
@@ -1397,7 +1462,9 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
                     if (prelimHits / hits.length < 0.1) break;
                   }
                 }
-                if (prov !== "open" && isProvider(prov)) stateStore.markProviderInvalid(prov, false);
+                if (prov !== "open" && isProvider(prov) && !stateStore.isProviderInvalid(prov)) {
+                  markInvalid(prov, false);
+                }
                 channelStates[idx] = {
                   id: ch,
                   status: "done",
@@ -1405,10 +1472,10 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
                   ...(ch === "ins" && prov === "open" ? { why: "public profile only" } : {}),
                 };
               } catch (err) {
-                if (err instanceof ProviderError && (err.status === 401 || err.status === 403) && prov !== "open" && isProvider(prov)) {
-                  stateStore.markProviderInvalid(prov, true);
+                if (err instanceof ProviderError && [401, 403, 410].includes(err.status) && prov !== "open" && isProvider(prov)) {
+                  markInvalid(prov, true);
                 }
-                const why = err instanceof Error ? err.message.slice(0, 120) : "failed";
+                const why = cleanErrorWhy(err);
                 channelStates[idx] = { id: ch, status: "failed", found: chFound, why };
               }
               updateJob({ calls: callsUsed, found: collected.length, channels: [...channelStates] });
@@ -1614,7 +1681,7 @@ export function apply(ctx: Context, config: Config): void {
   ctx.svc.provide(city, svc);
   ctx.effect(() => {
     const warmTimer = setTimeout(() => {
-      void svc.call("snapshot", { zone: 0 }, { to: city }).catch(() => undefined);
+      void svc.call("snapshot", { zone: "480" }, { to: city }).catch(() => undefined);
     }, 50);
     warmTimer.unref?.();
     const timer = setInterval(

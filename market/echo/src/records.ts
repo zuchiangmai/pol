@@ -236,6 +236,7 @@ export const Prefs = local(
     period: s.optional(s.oneOf("30d", "90d", "all")),
     sort: s.optional(s.oneOf("start", "came", "city", "out")),
     intro: s.optional(s.boolean()),
+    dismissedJobAt: s.optional(s.int()),
   }),
 );
 
@@ -246,7 +247,7 @@ export const Notes = local("echo/note", NoteSchema);
 export const SnapCache = local(
   "echo/cache",
   s.object({
-    raw: s.string(4_000_000),
+    raw: s.string(8_000_000),
     me: s.optional(s.string(256)),
     at: s.int(),
   }),

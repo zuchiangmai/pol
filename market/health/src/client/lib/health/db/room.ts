@@ -291,6 +291,7 @@ export function roomSeries(
     shift?: number | undefined;
     until?: number | undefined;
     heard?: Readonly<Record<string, number>> | undefined;
+    codes?: readonly string[] | undefined;
   },
 ): RoomSeries[] {
   if (a.room !== undefined && !ROOM.test(a.room)) throw new HealthDbError("bad_args", "room");
@@ -328,7 +329,7 @@ export function roomSeries(
       const [room] = s.external_id.split("/");
       const side = sideOf(s.external_id);
       for (const m of metrics) {
-        if (m.source_id !== s.id) continue;
+        if (m.source_id !== s.id || (a.codes && !a.codes.includes(m.code))) continue;
         const first = inside.all<Row>([m.id, s.id, a.from, a.to]);
         const prior = first.length ? undefined : before.all<Row>([m.id, s.id, a.from])[0];
         const anchor = first.at(-1) ?? prior;

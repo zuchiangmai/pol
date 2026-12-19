@@ -1,6 +1,8 @@
 import { unwrapOutcome } from "@pol/app-kit";
+import { start } from "@pol/app-kit/testing";
 import { expect, test, vi } from "vitest";
 import { REFUSED } from "../src/echo.ts";
+import * as echoApp from "../src/index.ts";
 import type { EchoModel } from "../src/model.ts";
 import { createSharedEchoHost, type EchoHostDevice, startEchoHost } from "./host-harness.ts";
 
@@ -870,6 +872,13 @@ test("rehydrates omitted untracked watchReports, coalesces boot snapshot RPCs, a
     expect(loadedSnap.syncing).toBeUndefined();
     expect(loadedSnap.reports.has(untrackedId)).toBe(true);
     expect(loadedSnap.watchReports.has(untrackedId)).toBe(true);
+    expect(loadedSnap.untrackedEvents.map((u) => u.id)).toContain(untrackedId);
+    expect(loadedSnap.reports.has(TALK)).toBe(true);
+    expect(loadedSnap.watchReports.has(TALK)).toBe(true);
+    const cachedRaw = String(dev.kept.get(`echo/cache\0${CITY}|${COORD}`)?.raw ?? "");
+    const cachedWire = JSON.parse(cachedRaw) as { echo: { reports: [string, unknown][] } };
+    expect(new Map(cachedWire.echo.reports).has(untrackedId)).toBe(false);
+    expect(new Map(cachedWire.echo.reports).has(TALK)).toBe(true);
     expect((loadedSnap.accounts ?? []).map((a) => a.key)).toContain("x:cachedorg");
     expect(dev.kept.has(`echo/cache\0${CITY}|${COORD}`)).toBe(true);
 
@@ -970,6 +979,239 @@ test("Echo folds Replay (arc/deck) and Recap/Article (arc/article) counts and pu
     expect(model.sources.echo.getSnapshot().reports.get(TALK)?.city.archive.notes).toBe(2);
     const published = dev.records("arc/item").at(-1);
     expect(published?.body?.title).toContain("· Debrief");
+  } finally {
+    dev.dispose();
+  }
+});
+
+test("visitor cold boot without svc.echo refreshes snapshot immediately when services/changed announces echo", async () => {
+  const dev = start(echoApp, {
+    me: "",
+    resident: false,
+    residents: [],
+    city: CITY,
+    now: NOW,
+  });
+  try {
+    const model = dev.model<EchoModel>("echo");
+    await dev.settle();
+    expect(model.sources.echo.getSnapshot().echoServiceAvailable).toBe(false);
+    expect(model.sources.echo.getSnapshot().accounts ?? []).toEqual([]);
+
+    let snapshotCalls = 0;
+    dev.serve("echo", async (call) => {
+      if (call === "snapshot") {
+        snapshotCalls += 1;
+        return {
+          snapshot: JSON.stringify({
+            echo: {
+              loaded: true,
+              city: { id: CITY, name: "ZuChiangMai" },
+              viewerRole: "visitor",
+              steward: false,
+              events: [],
+              myEvents: [],
+              untrackedEvents: [],
+              residents: [],
+              badgeOptions: [],
+              reports: [],
+              watches: [
+                {
+                  id: "ent-zcm",
+                  kind: "creator",
+                  title: "ZuChiangMai",
+                  sub: "1 原发 · 0 回声",
+                  count: 1,
+                  unsure: 0,
+                  spark: [0, 0, 0, 0, 0, 0, 1],
+                  sortAt: NOW,
+                },
+              ],
+              watchReports: [],
+              categories: [],
+              covers: [],
+              service: null,
+              jobs: [],
+              accounts: [
+                {
+                  key: "x:zuchiangmai",
+                  pf: "x",
+                  handle: "ZuChiangMai",
+                  ownerKind: "org",
+                  ownerTitle: "ZuChiangMai",
+                  entityIds: ["ent-zcm"],
+                  entityTitles: ["ZuChiangMai"],
+                  ownPostCount: 1,
+                  views: 1200,
+                  likes: 18,
+                  saves: 5,
+                  platformReplies: 2,
+                  replyCount: 0,
+                  replyEng: 0,
+                  sentiment: { support: 0, extend: 0, critique: 0, question: 0, positiveRate: null },
+                },
+              ],
+              contents: [],
+              topics: [],
+              people: [],
+              discoveredAccounts: [],
+            },
+            recap: { rows: [] },
+            domainGraph: { eventEchoes: {}, workEchoes: {} },
+          }),
+        };
+      }
+      return {};
+    });
+
+    await dev.settle();
+    const after = model.sources.echo.getSnapshot();
+    expect(snapshotCalls).toBe(1);
+    expect(after.echoServiceAvailable).toBe(true);
+    expect(after.watches.map((w) => w.id)).toEqual(["ent-zcm"]);
+    expect((after.accounts ?? []).map((a) => a.key)).toEqual(["x:zuchiangmai"]);
+  } finally {
+    dev.dispose();
+  }
+});
+
+test("visitor snapshot 429 keeps syncing skeleton active, retries automatically, strips legacy job HTML, and persists dismissedJobAt", async () => {
+  let snapshotCalls = 0;
+  let releaseRetry: (() => void) | undefined;
+  const retryGate = new Promise<void>((resolve) => {
+    releaseRetry = resolve;
+  });
+  const dev = start(echoApp, {
+    me: "",
+    resident: false,
+    residents: [],
+    city: CITY,
+    now: NOW,
+    services: {
+      echo: async (call) => {
+        if (call === "snapshot") {
+          snapshotCalls += 1;
+          if (snapshotCalls === 1) {
+            throw Object.assign(new Error("echo/snapshot answered 429: Too Many Requests"), {
+              status: 429,
+              word: "full",
+              err: "full",
+              step: "wait",
+            });
+          }
+          await retryGate;
+          return {
+            snapshot: JSON.stringify({
+              echo: {
+                loaded: true,
+                city: { id: CITY, name: "ZuChiangMai" },
+                viewerRole: "visitor",
+                steward: false,
+                events: [],
+                myEvents: [],
+                untrackedEvents: [],
+                residents: [],
+                badgeOptions: [],
+                reports: [],
+                watches: [
+                  {
+                    id: "ent-zcm",
+                    kind: "creator",
+                    title: "ZuChiangMai",
+                    sub: "1 post · 0 echoes",
+                    count: 1,
+                    unsure: 0,
+                    spark: [0, 0, 0, 0, 0, 0, 1],
+                    sortAt: NOW,
+                  },
+                ],
+                watchReports: [],
+                categories: [],
+                covers: [],
+                service: null,
+                jobs: [
+                  [
+                    "ent-zcm",
+                    {
+                      event: "ent-zcm",
+                      state: "done",
+                      at: 1797669568499,
+                      done: 1797669577040,
+                      calls: 8,
+                      max: 40,
+                      found: 0,
+                      kept: 0,
+                      unsure: 0,
+                      excluded: 0,
+                      channels: [
+                        {
+                          id: "bsky",
+                          status: "failed",
+                          found: 0,
+                          why: "Bluesky: 403 <html><head><title>403 Forbidden</title><link href='//fonts.bunny.net/css?family=Rubik:300' rel='st",
+                        },
+                      ],
+                    },
+                  ],
+                ],
+                accounts: [
+                  {
+                    key: "x:zuchiangmai",
+                    pf: "x",
+                    handle: "ZuChiangMai",
+                    ownerKind: "org",
+                    ownerTitle: "ZuChiangMai",
+                    entityIds: ["ent-zcm"],
+                    entityTitles: ["ZuChiangMai"],
+                    ownPostCount: 1,
+                    views: 1200,
+                    likes: 18,
+                    saves: 5,
+                    platformReplies: 2,
+                    replyCount: 0,
+                    replyEng: 0,
+                    sentiment: { support: 0, extend: 0, critique: 0, question: 0, positiveRate: null },
+                  },
+                ],
+                contents: [],
+                topics: [],
+                people: [],
+                discoveredAccounts: [],
+              },
+              recap: { rows: [] },
+              domainGraph: { eventEchoes: {}, workEchoes: {} },
+            }),
+          };
+        }
+        return {};
+      },
+    },
+  });
+  try {
+    const model = dev.model<EchoModel>("echo");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(snapshotCalls).toBe(1);
+    expect(model.sources.echo.getSnapshot().syncing).toBe(true);
+
+    await new Promise<void>((resolve) => setTimeout(resolve, 25));
+    expect(snapshotCalls).toBe(2);
+    expect(model.sources.echo.getSnapshot().syncing).toBe(true);
+
+    releaseRetry?.();
+    await dev.settle();
+    const after = model.sources.echo.getSnapshot();
+    expect(snapshotCalls).toBe(2);
+    expect(after.syncing).toBeUndefined();
+    expect((after.accounts ?? []).map((a) => a.key)).toEqual(["x:zuchiangmai"]);
+    const bskyWhy = after.jobs.get("ent-zcm")?.channels[0]?.why ?? "";
+    expect(bskyWhy).toContain("403 Forbidden");
+    expect(bskyWhy).not.toContain("<html");
+    expect(bskyWhy).not.toContain("<link");
+
+    const setRes = await model.commands.setPref.run({ dismissedJobAt: 1797669568499 });
+    expect(setRes.ok).toBe(true);
+    expect(model.sources.pref.getSnapshot().dismissedJobAt).toBe(1797669568499);
   } finally {
     dev.dispose();
   }

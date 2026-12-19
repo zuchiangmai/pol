@@ -999,23 +999,26 @@ export function echoCommands(ops: EchoCommandOps) {
         }),
     }),
     setPref: cmd({
-      doc: "Update local Echo view preferences (period window, sort column, or intro visibility).",
+      doc: "Update local Echo view preferences (period window, sort column, intro visibility, or dismissed sync timestamp).",
       effect: "write",
       args: s.object({
         period: s.optional(s.doc(s.oneOf("30d", "90d", "all"), "Default pulse period window")),
         sort: s.optional(s.doc(s.oneOf("start", "came", "city", "out"), "Default pulse sort column")),
         intro: s.optional(s.doc(s.boolean(), "Whether intro banner has been dismissed")),
+        dismissedJobAt: s.optional(s.doc(s.int(), "Timestamp of last dismissed finished sync panel")),
       }),
       ret: s.object({
         period: s.oneOf("30d", "90d", "all"),
         sort: s.oneOf("start", "came", "city", "out"),
         intro: s.boolean(),
+        dismissedJobAt: s.optional(s.int()),
       }),
       nextStep: "Check local device storage and retry echo.setPref.",
       async run(args) {
         if (args.period !== undefined) await ops.setPref("period", args.period);
         if (args.sort !== undefined) await ops.setPref("sort", args.sort);
         if (args.intro !== undefined) await ops.setPref("intro", args.intro);
+        if (args.dismissedJobAt !== undefined) await ops.setPref("dismissedJobAt", args.dismissedJobAt);
         return { ok: true, data: await ops.readPref() };
       },
     }),

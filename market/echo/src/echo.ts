@@ -277,6 +277,17 @@ function parseServiceState(raw: unknown): EchoServiceView | null {
   };
 }
 
+function cleanJobWhy(raw: string): string {
+  const plain = raw
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/<[a-zA-Z!/][^>]*$/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return (plain || "failed").slice(0, 120);
+}
+
 function parseJobView(raw: unknown): EchoJobView | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const o = raw as Record<string, unknown>;
@@ -295,7 +306,7 @@ function parseJobView(raw: unknown): EchoJobView | undefined {
       id: String(c.id ?? ""),
       status,
       found: Number(c.found ?? 0),
-      ...(typeof c.why === "string" && c.why ? { why: c.why } : {}),
+      ...(typeof c.why === "string" && c.why ? { why: cleanJobWhy(c.why) } : {}),
     });
   }
   return {
@@ -309,7 +320,7 @@ function parseJobView(raw: unknown): EchoJobView | undefined {
     kept: Number(o.kept ?? 0),
     unsure: Number(o.unsure ?? 0),
     excluded: Number(o.excluded ?? 0),
-    ...(typeof o.error === "string" && o.error ? { error: o.error } : {}),
+    ...(typeof o.error === "string" && o.error ? { error: cleanJobWhy(o.error) } : {}),
     channels,
   };
 }
@@ -408,8 +419,118 @@ function parseHostSnapshot(raw: string, aiAvailable: boolean, echoServiceAvailab
   const root = data as Record<string, unknown>;
   if (!root.echo || typeof root.echo !== "object") return undefined;
   const e = root.echo as Record<string, unknown>;
-  const reports = new Map<string, EchoEventReport>(Array.isArray(e.reports) ? (e.reports as [string, EchoEventReport][]) : []);
-  const watchReports = new Map<string, EchoWatchView>(Array.isArray(e.watchReports) ? (e.watchReports as [string, EchoWatchView][]) : []);
+  const rawReports = Array.isArray(e.reports) ? (e.reports as [string, EchoEventReport][]) : [];
+  const reports = new Map<string, EchoEventReport>(
+    rawReports.map(([id, rep]) => [
+      id,
+      rep.mentions.length > 0 ? rep : { ...rep, mentions: [...rep.confirmed, ...rep.pending, ...(rep.excluded ?? [])] },
+    ]),
+  );
+  const rawWatchReports = Array.isArray(e.watchReports) ? (e.watchReports as [string, EchoWatchView][]) : [];
+  const watchReports = new Map<string, EchoWatchView>(
+    rawWatchReports.map(([id, w]) => {
+      const mentions = w.mentions.length > 0 ? w.mentions : [...w.confirmed, ...w.pending, ...(w.excluded ?? [])];
+      if (w.kind !== "creator") {
+        return [id, w.mentions.length > 0 ? w : { ...w, mentions }];
+      }
+      const ownPosts =
+        w.ownPosts.length > 0
+          ? w.ownPosts
+          : w.confirmed.filter((m) => m.role === "own" && m.post?.credited !== false).sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+      const externalPosts = w.externalPosts.length > 0 ? w.externalPosts : w.confirmed.filter((m) => m.role !== "own");
+      return [id, { ...w, mentions, ownPosts, externalPosts }];
+    }),
+  );
+  const cityObj = (e.city as Echo["city"]) ?? null;
+  const polisId = cityObj?.id ?? "";
+  const untrackedEvents = Array.isArray(e.untrackedEvents) ? (e.untrackedEvents as Echo["untrackedEvents"]) : [];
+  for (const u of untrackedEvents) {
+    if (reports.has(u.id)) continue;
+    const hostDid = u.id.includes("~") ? u.id.slice(0, u.id.indexOf("~")) : "";
+    const emptyOutward = {
+      mentions: 0,
+      authors: 0,
+      ownMentions: 0,
+      orgMentions: 0,
+      platforms: [],
+      eng: 0,
+      views: 0,
+      viewsFloor: false,
+      unsure: 0,
+      mentions7d: 0,
+      authors7d: 0,
+      eng7d: 0,
+      peakDay: null,
+      spark7d: [0, 0, 0, 0, 0, 0, 0],
+    };
+    reports.set(u.id, {
+      event: {
+        id: u.id,
+        polis: polisId,
+        host: hostDid,
+        hosts: hostDid ? [hostDid] : [],
+        selfHosted: Boolean(hostDid && hostDid !== polisId),
+        title: u.title,
+        start: u.start,
+        end: u.end,
+        tz: u.tz,
+        place: u.place,
+        about: u.about,
+        scope: u.scope,
+        cover: "",
+        state: "",
+        started: true,
+        speakers: u.speakers,
+      },
+      canManage: u.canManage,
+      seed: {
+        cat: "",
+        tags: [],
+        exclude: [],
+        accounts: [],
+        links: [],
+        queries: [],
+        sources: [...DEFAULT_SOURCES],
+      },
+      turnout: {
+        all: Math.max(u.came, u.registered),
+        came: u.came,
+        walk: 0,
+        scan: 0,
+        manual: 0,
+        registered: u.registered,
+        rate: u.registered > 0 ? u.came / u.registered : null,
+        absent: Math.max(0, u.registered - u.came),
+        regBins: [],
+      },
+      city: {
+        total: 0,
+        retained: false,
+        live: { questions: 0, leans: 0, topQuestion: null },
+        tape: { takes: 0, minutes: 0, transcribed: 0, translated: 0 },
+        archive: { materials: 0, notes: 0, links: 0, files: 0, comments: 0, connects: 0 },
+        garden: { essays: [] },
+        post: { notes: [] },
+      },
+      steps: [],
+      viewpoints: [],
+      platformStats: [],
+      mentions: [],
+      confirmed: [],
+      pending: [],
+      excluded: [],
+      excludedCount: 0,
+      outward: emptyOutward,
+      timeline: [],
+      before7Count: 0,
+      after30Count: 0,
+      spikes: [],
+      band: { label: "", peersCount: 0, ready: false },
+      headline: "",
+      note: "",
+      ageDays: 0,
+    });
+  }
   for (const [evId, rep] of reports) {
     if (watchReports.has(evId)) continue;
     const evView: EchoEventWatchView = {
@@ -466,7 +587,7 @@ function parseHostSnapshot(raw: string, aiAvailable: boolean, echoServiceAvailab
   }
   const echoSnap: Echo = {
     loaded: true,
-    city: (e.city as Echo["city"]) ?? null,
+    city: cityObj,
     me: typeof e.me === "string" ? e.me : undefined,
     viewerRole: (e.viewerRole as EchoViewerRole) ?? "visitor",
     steward: e.steward === true,
@@ -474,7 +595,7 @@ function parseHostSnapshot(raw: string, aiAvailable: boolean, echoServiceAvailab
     echoServiceAvailable,
     events: Array.isArray(e.events) ? (e.events as EchoEvent[]) : [],
     myEvents: Array.isArray(e.myEvents) ? (e.myEvents as EchoEvent[]) : [],
-    untrackedEvents: Array.isArray(e.untrackedEvents) ? (e.untrackedEvents as Echo["untrackedEvents"]) : [],
+    untrackedEvents,
     residents: Array.isArray(e.residents) ? (e.residents as EchoResidentOption[]) : [],
     badgeOptions: Array.isArray(e.badgeOptions) ? (e.badgeOptions as { readonly id: string; readonly title: string }[]) : [],
     reports,
@@ -704,6 +825,7 @@ export function echoOf(ctx: Ctx): EchoModel {
   const hostSnapCell = cell<ParsedHostSnapshot | null>(null);
   const overlayCell = cell<LocalOverlay>(EMPTY_OVERLAY);
   const syncingCell = cell<boolean>(false);
+  const svcTickCell = cell<number>(0);
 
   const cacheKeyFor = (did: string, me: string | undefined): string => `${did}|${me ?? "anon"}`;
   let cachedSnaps = new Map<string, { readonly raw: string; readonly me?: string; readonly at: number }>();
@@ -728,6 +850,7 @@ export function echoOf(ctx: Ctx): EchoModel {
             period: chosen.period ?? "30d",
             sort: chosen.sort ?? "start",
             intro: chosen.intro ?? false,
+            ...(chosen.dismissedJobAt !== undefined ? { dismissedJobAt: chosen.dismissedJobAt } : {}),
           }),
         );
       }
@@ -739,19 +862,65 @@ export function echoOf(ctx: Ctx): EchoModel {
     })
     .catch(() => undefined);
 
+  const SNAPSHOT_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000] as const;
+  const isTransientSnapshotError = (err: unknown): boolean => {
+    if (!err || typeof err !== "object") return false;
+    const rec = err as { status?: unknown; word?: unknown; err?: unknown; step?: unknown; message?: unknown };
+    if (rec.step === "wait") return true;
+    const st = typeof rec.status === "number" ? rec.status : -1;
+    if (st === 0 || st === 429 || st === 502 || st === 503 || st === 504) return true;
+    const w = typeof rec.word === "string" ? rec.word : typeof rec.err === "string" ? rec.err : "";
+    if (w === "full" || w === "busy" || w === "timeout" || w === "offline") return true;
+    const msg = typeof rec.message === "string" ? rec.message : "";
+    return /\b(429|502|503|504|too many requests|timeout|offline)\b/i.test(msg);
+  };
+
+  let disposed = false;
+  let retryPending = false;
+  let retryToken = 0;
+  let retryAttempt = 0;
+  const clearRetry = (): void => {
+    retryToken += 1;
+    retryPending = false;
+  };
+  const pauseRetryMs = async (ms: number, token: number): Promise<void> => {
+    const pause = ctx.clock.pause?.bind(ctx.clock);
+    if (!pause) {
+      await Promise.resolve();
+      return;
+    }
+    let left = ms;
+    while (left > 0 && !disposed && token === retryToken) {
+      const slice = Math.min(1_000, left);
+      await pause(slice);
+      left -= slice;
+    }
+  };
+  ctx.effect(
+    () => () => {
+      disposed = true;
+      clearRetry();
+    },
+    "echo.snapshot",
+  );
+
   let reqSeq = 0;
   let inFlightKey = "";
   let inFlight: Promise<void> | undefined;
   let lastScopeKey = "";
   let scopeQueued = false;
-  const refreshSnapshot = async (clearLocalOverlay = false): Promise<void> => {
+  const refreshSnapshot = async (clearLocalOverlay = false, fromRetry = false): Promise<void> => {
     const svcEcho = ctx["svc.echo"];
-    if (!svcEcho) return;
+    if (!svcEcho || disposed) return;
     const reqView = ctx.city.source.getSnapshot();
     const zone = String(ctx.clock.zone());
     const reqKey = `${reqView.did}|${reqView.me ?? ""}|${zone}`;
     if (!clearLocalOverlay && inFlight && inFlightKey === reqKey) {
       return inFlight;
+    }
+    if (!fromRetry) {
+      retryAttempt = 0;
+      clearRetry();
     }
     const seq = ++reqSeq;
     inFlightKey = reqKey;
@@ -759,9 +928,11 @@ export function echoOf(ctx: Ctx): EchoModel {
     const run = (async () => {
       try {
         const res = await svcEcho.call("snapshot", { zone });
-        if (seq !== reqSeq || typeof res?.snapshot !== "string") return;
+        if (disposed || seq !== reqSeq || typeof res?.snapshot !== "string") return;
         const parsed = parseHostSnapshot(res.snapshot, Boolean(ctx["svc.ai"]), true);
         if (!parsed) return;
+        retryAttempt = 0;
+        clearRetry();
         if (clearLocalOverlay) overlayCell.set(EMPTY_OVERLAY);
         hostSnapCell.set(parsed);
         if (parsed.echo.service) serviceCell.set(parsed.echo.service);
@@ -774,7 +945,19 @@ export function echoOf(ctx: Ctx): EchoModel {
           cachedSnaps.set(ck, entry);
           void SnapCache.put(ctx.data, ck, entry).catch(() => undefined);
         }
-      } catch {}
+      } catch (err) {
+        if (!disposed && seq === reqSeq && isTransientSnapshotError(err) && retryAttempt < SNAPSHOT_RETRY_DELAYS_MS.length) {
+          const delay = SNAPSHOT_RETRY_DELAYS_MS[retryAttempt++] ?? 15_000;
+          const token = ++retryToken;
+          retryPending = true;
+          void pauseRetryMs(delay, token).then(() => {
+            if (token === retryToken) retryPending = false;
+            if (!disposed && token === retryToken && seq === reqSeq) {
+              void refreshSnapshot(clearLocalOverlay, true);
+            }
+          });
+        }
+      }
     })();
     inFlight = run;
     try {
@@ -783,7 +966,9 @@ export function echoOf(ctx: Ctx): EchoModel {
       if (inFlight === run) {
         inFlight = undefined;
         inFlightKey = "";
-        syncingCell.set(false);
+        if (!retryPending || hostSnapCell.getSnapshot() !== null) {
+          syncingCell.set(false);
+        }
       }
     }
   };
@@ -821,12 +1006,20 @@ export function echoOf(ctx: Ctx): EchoModel {
       void refreshSnapshot(true);
     });
   });
+  const stopServices = ctx.on?.("services/changed", (svcName) => {
+    if (svcName !== "echo" && svcName !== "ai") return;
+    svcTickCell.set(svcTickCell.getSnapshot() + 1);
+    if (svcName === "echo" && ctx["svc.echo"]) {
+      void refreshSnapshot(false);
+    }
+  });
+  if (stopServices) ctx.effect(() => stopServices, "echo.services");
   void refreshSnapshot(false);
 
   let last: Echo = emptyEchoFor(ctx.city.source.getSnapshot(), Boolean(ctx["svc.ai"]), Boolean(ctx["svc.echo"]));
 
   const echo = derive(
-    [hostSnapCell, ctx.city.source, notesCell, serviceCell, jobsCell, overlayCell, syncingCell],
+    [hostSnapCell, ctx.city.source, notesCell, serviceCell, jobsCell, overlayCell, syncingCell, svcTickCell],
     (hostSnap, view, noteOf, svcState, localJobs, overlay, syncing): Echo => {
       const base = hostSnap
         ? {
@@ -1040,9 +1233,11 @@ export function echoOf(ctx: Ctx): EchoModel {
 
       if (input.kind === "event") {
         const watchKey = existingId ?? `w-${newKey(ctx.clock.now(), title)}`;
-        const linkedReport = input.eventRef ? echo.getSnapshot().reports.get(input.eventRef) : undefined;
-        if (linkedReport?.event.scope === "link") throw new Error(REFUSED.privateEvent);
-        if (!isSteward && (!me || !linkedReport?.canManage)) throw new Error(REFUSED.hostOrCoord);
+        const curSnap = echo.getSnapshot();
+        const linkedReport = input.eventRef ? curSnap.reports.get(input.eventRef) : undefined;
+        const linkedUntracked = input.eventRef ? curSnap.untrackedEvents.find((u) => u.id === input.eventRef) : undefined;
+        if ((linkedReport?.event.scope ?? linkedUntracked?.scope) === "link") throw new Error(REFUSED.privateEvent);
+        if (!isSteward && (!me || !(linkedReport?.canManage ?? linkedUntracked?.canManage))) throw new Error(REFUSED.hostOrCoord);
         const prevEv = existing?.kind === "event" ? existing : undefined;
         const body: WatchBody = {
           kind: "event",
@@ -1074,7 +1269,7 @@ export function echoOf(ctx: Ctx): EchoModel {
           about: about ?? "",
           start: Math.round(input.start),
           end: input.end !== undefined ? Math.round(input.end) : null,
-          tz: linkedReport?.event.tz,
+          tz: linkedReport?.event.tz ?? linkedUntracked?.tz,
           place: input.place?.trim() ?? "",
           speakers: input.speakers ?? [],
           cat: input.cat?.trim() ?? "",

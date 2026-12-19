@@ -71,7 +71,9 @@ import {
 } from "../lib/health/db/ocr.ts";
 import { initDb, pragmas } from "../lib/health/db/open.ts";
 import { confirmReview, lookupAlias } from "../lib/health/db/review.ts";
+import { fitRides, rideFitness } from "../lib/health/db/ride-fitness.ts";
 import { importRoom, type RoomImport, roomFirst, roomLatest, roomSeries, roomStays, setRoomFirst } from "../lib/health/db/room.ts";
+import { type RoomReport, type RoomReportArgs, roomReport } from "../lib/health/db/room-report.ts";
 import { getSettings, type SettingValue, setSetting } from "../lib/health/db/setting.ts";
 import {
   type BedNights,
@@ -98,6 +100,7 @@ import { seedMetrics } from "../lib/health/metrics/catalog.ts";
 import { allowedUnits } from "../lib/health/metrics/units.ts";
 import { sameUnit } from "../lib/health/ocr/unit.ts";
 import { type LibFound, type Manifest, parseCatalog, parseManifest, sourceOf } from "../lib/health/packs.ts";
+import type { FitRide } from "../lib/health/score/fitness/vo2max.ts";
 import type { Night } from "../lib/health/score/sleep/night.ts";
 import type { Summary } from "../lib/health/score/sleep/summary.ts";
 
@@ -427,6 +430,10 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       return out;
     },
 
+    fitRides(a: { now: number }): FitRide[] {
+      return fitRides(db, a.now);
+    },
+
     bikeRides(): BikeRide[] {
       const rides = db.all<{ source_id: number; device: string; start_ms: number; end_ms: number; tz_min: number }>(
         `SELECT o.source_id, s.external_id AS device, o.start_ms, o.end_ms, o.tz_min
@@ -446,7 +453,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
         ))
           values[v.code] = v.value === null ? null : num(v.value);
         const power = seriesOf(ride, "x:bike/power_1s").map(([, v]) => v);
-        return { ...ride, device: r.device, tz_min: num(r.tz_min), values, np: normalizedPower(power) };
+        return { ...ride, device: r.device, tz_min: num(r.tz_min), values, np: normalizedPower(power), fitness: rideFitness(db, ride) };
       });
     },
 
@@ -679,6 +686,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       shift?: number;
       until?: number;
       heard?: Record<string, number>;
+      codes?: string[];
     }) {
       return roomSeries(db, a);
     },
@@ -939,6 +947,10 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
 
     sleepSummary(a: { today: string; age: number | null }): { summary: Summary; sources: SleepSource[]; vitals: SleepPage["daily"] } {
       return { summary: sleepSummary(db, a.today, a.age), sources: sleepSources(db), vitals: nightVitals(db, a.today) };
+    },
+
+    roomReport(a: RoomReportArgs): RoomReport {
+      return roomReport(db, a);
     },
 
     roomNights(a: { room: string; from: number; to: number }): BedNights[] {

@@ -33,6 +33,8 @@ const SLOW: ReadonlySet<string> = new Set([
   "x:bed_mode",
 ]);
 
+const AIR: ReadonlySet<string> = new Set(["x:room_temperature", "x:room_humidity", "x:room_co2", "x:room_pm25"]);
+
 const HOUR = 3_600_000;
 export const isNightly = (code: string): boolean => NIGHT.has(code);
 
@@ -40,7 +42,8 @@ const SETTLED_MS = HOUR;
 const CLOCK_SLACK_MS = 2 * 60_000;
 const FIRST_NIGHT_MS = 3 * HOUR;
 
-export const holdOf = (code: string): number => (SLOW.has(code) ? 16 * HOUR : code === "loinc:8867-4" ? HOUR / 2 : 2 * HOUR);
+export const holdOf = (code: string): number =>
+  SLOW.has(code) ? 16 * HOUR : AIR.has(code) ? 6.5 * HOUR : code === "loinc:8867-4" ? HOUR / 2 : 2 * HOUR;
 
 export const showsInBed = (code: string, value: unknown, at: number, checkedIn: number): boolean =>
   code === "x:bed_occupied" && value === 1

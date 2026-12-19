@@ -70,7 +70,7 @@ function oneBed(sourceId: number, rows: readonly SleepRow[]): SleepRow[] {
       });
     });
     out.push(...parts);
-    if (parts.some((p) => p.metric !== STAGES[0])) return out;
+    if (parts.some((p) => p.metric !== STAGES[0]) || s.end - s.start < RESULT_AFTER_MS) return out;
     const until = Math.min(sessions[i + 1]?.start ?? Number.POSITIVE_INFINITY, s.end + RESULT_WITHIN_MS);
     const result = slept.filter((r) => r.start >= s.start + RESULT_AFTER_MS && r.start < until && typeof r.value === "number").at(-1);
     const ms = Math.min(Number(result?.value ?? 0) * 1000, s.end - s.start);

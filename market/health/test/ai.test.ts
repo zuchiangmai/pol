@@ -1177,7 +1177,7 @@ describe("query_sleep_room", () => {
     const box = createToolbox(roomDb(), () => NOW);
     const r = await box.run("query_sleep_room", "{}");
     expect(r.ok).toBe(true);
-    expect(r.text).toContain("night of 2026-12-01 | E1 West | Room Temperature | avg 22 Cel, min 20, max 24 | 4 h with data");
+    expect(r.text).toContain("night of 2026-12-01 | E1 West | Room Temperature | avg 22 Cel, min 20, max 24 | 13 h with data");
     expect(r.text).toContain("E1 West (left side of the bed) | Bed Temperature | avg 32 Cel");
     expect(r.text).toContain("E1 West (right side of the bed) | Bed Temperature | avg 30 Cel");
     expect(r.text).toContain("| Time in bed | 2 h |");

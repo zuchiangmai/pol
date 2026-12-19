@@ -3222,8 +3222,19 @@ a.ec-backlink-card:hover {
 .ec-wb-sync-steps li {
   display: flex;
   justify-content: space-between;
+  align-items: baseline;
   gap: 8px;
   min-width: 0;
+}
+
+.ec-wb-sync-steps li > span:first-child {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.ec-wb-sync-steps li > span:last-child {
+  min-width: 0;
+  text-align: right;
   overflow-wrap: anywhere;
 }
 

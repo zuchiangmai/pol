@@ -320,16 +320,20 @@ test("while a queue goes out, an app that reads the city on every change of the 
     void town.refresh();
   });
   const diffs = count("POST zu-diff");
+  const sums = count("GET pol-diff-sum");
 
   await r.device.sync.now(SET);
   await delivered();
   expect(sizes()).toEqual([25, 25, 25, 25]);
   expect(reads).toBe(5);
   expect(count("POST zu-diff") - diffs).toBe(1);
+  expect(count("GET pol-diff-sum") - sums).toBe(1);
   await town.refresh({ force: true });
-  expect(count("POST zu-diff") - diffs).toBe(4);
+  expect(count("POST zu-diff") - diffs).toBe(1);
+  expect(count("GET pol-diff-sum") - sums).toBe(2);
   await town.refresh();
-  expect(count("POST zu-diff") - diffs).toBe(4);
+  expect(count("POST zu-diff") - diffs).toBe(1);
+  expect(count("GET pol-diff-sum") - sums).toBe(2);
 });
 
 const writeAll = (keys: readonly string[]): Promise<Header[]> =>

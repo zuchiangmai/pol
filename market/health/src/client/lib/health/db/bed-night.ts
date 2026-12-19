@@ -1,4 +1,5 @@
-import { SIDE_PRIORITY } from "../metrics/bed.ts";
+import { holdOf, SIDE_PRIORITY } from "../metrics/bed.ts";
+import { NIGHT_MS } from "../score/room/report.ts";
 import type { Night } from "../score/sleep/night.ts";
 import type { Db } from "./engine.ts";
 
@@ -22,7 +23,8 @@ const NIGHTLY = [
   "x:bed_sleep_quality_score",
   "x:bed_sleep_routine_score",
 ] as const;
-const ENOUGH_BEATS = 10;
+const BIN_MS = 5 * 60_000;
+const ENOUGH_BINS = 12;
 const DAY_MS = 86_400_000;
 const TZ_PAD_MS = 14 * 3_600_000;
 
@@ -42,13 +44,30 @@ export function bedSources(db: Db): Map<number, string> {
 
 function heartOf(db: Db, sourceIds: readonly number[], n: Pick<Night, "start" | "end">): { avg: number; min: number } | null {
   if (!sourceIds.length) return null;
-  const r = db.all<{ n: number; avg: number | null; min: number | null }>(
-    `SELECT count(*) AS n, avg(o.value) AS avg, min(o.value) AS min FROM v_observation o JOIN metric m ON m.id = o.metric_id
-      WHERE m.code = ? AND o.source_id IN (${sourceIds.map(() => "?").join(", ")}) AND o.start_ms BETWEEN ? AND ?
-        AND typeof(o.value) IN ('integer', 'real')`,
+  const rows = db.all<{ at: number; value: number | string | null }>(
+    `SELECT o.start_ms AS at, o.value AS value FROM v_observation o JOIN metric m ON m.id = o.metric_id
+      WHERE m.code = ? AND o.source_id IN (${sourceIds.map(() => "?").join(", ")}) AND o.start_ms BETWEEN ? AND ? ORDER BY o.start_ms`,
     [HEART, ...sourceIds, n.start, n.end],
-  )[0];
-  return r && Number(r.n) >= ENOUGH_BEATS && r.avg !== null && r.min !== null ? { avg: Number(r.avg), min: Number(r.min) } : null;
+  );
+  const bins = new Map<number, { sum: number; ms: number }>();
+  for (const [i, r] of rows.entries()) {
+    if (typeof r.value !== "number") continue;
+    let t = Number(r.at);
+    const end = Math.min(Number(rows[i + 1]?.at ?? n.end), n.end, t + holdOf(HEART));
+    while (t < end) {
+      const bin = Math.floor((t - n.start) / BIN_MS);
+      const stop = Math.min(end, n.start + (bin + 1) * BIN_MS);
+      const cur = bins.get(bin) ?? { sum: 0, ms: 0 };
+      bins.set(bin, { sum: cur.sum + r.value * (stop - t), ms: cur.ms + stop - t });
+      t = stop;
+    }
+  }
+  const full = [...bins.values()].filter((b) => b.ms >= BIN_MS / 2);
+  if (full.length < ENOUGH_BINS) return null;
+  return {
+    avg: full.reduce((s, b) => s + b.sum, 0) / full.reduce((s, b) => s + b.ms, 0),
+    min: Math.min(...full.map((b) => b.sum / b.ms)),
+  };
 }
 
 export function bedResults(db: Db, nights: readonly Night[], from: string, to: string): BedResult[] {
@@ -74,7 +93,9 @@ export function bedResults(db: Db, nights: readonly Night[], from: string, to: s
       externalId: sources.get(sourceId) ?? "",
     });
   }
-  const out = [...latest.values()];
+  const bedOf = (externalId: string, day: string) => `${roomOf(externalId)} ${bedSideOf(externalId) ?? ""} ${day}`;
+  const slept = new Set(nights.filter((n) => n.end - n.start >= NIGHT_MS).map((n) => bedOf(sources.get(n.sourceId) ?? "", n.day)));
+  const out = [...latest.values()].filter((r) => slept.has(bedOf(r.externalId, r.day)));
   for (const n of nights) {
     const externalId = sources.get(n.sourceId);
     if (externalId === undefined || n.day < from || n.day > to) continue;

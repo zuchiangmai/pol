@@ -500,3 +500,71 @@ describe("room flow", () => {
     expect(n).toBe(seen);
   });
 });
+
+describe("two tabs", () => {
+  const busy = () => {
+    const held = new Set<string>();
+    const queue = new Map<string, Promise<unknown>>();
+    return {
+      async request<T>(name: string, options: { ifAvailable?: boolean }, fn: (got: boolean) => Promise<T>): Promise<T> {
+        if (options.ifAvailable && held.has(name)) return fn(false);
+        const before = queue.get(name) ?? Promise.resolve();
+        const run = before.then(async () => {
+          held.add(name);
+          try {
+            return await fn(true);
+          } finally {
+            held.delete(name);
+          }
+        });
+        queue.set(
+          name,
+          run.catch(() => {}),
+        );
+        if (options.ifAvailable) held.add(name);
+        return run;
+      },
+    };
+  };
+
+  it("fetch once between them, and neither loses what the other kept", async () => {
+    const store = new Map<string, unknown>();
+    const locks = busy();
+    const stay = "AAAAAAAAAAAAAAAAAAAAAQ";
+    let fetched = 0;
+    let free = () => {};
+    const gate = new Promise<void>((ok) => {
+      free = ok;
+    });
+    const tab = () =>
+      createRoomSelf({
+        scratch: { get: async (k) => store.get(k), set: async (k, v) => store.set(k, v) },
+        box: { seal: async (v) => JSON.stringify(v), open: async (b) => JSON.parse(String(b)) },
+        keys: {
+          registeredPk: async () => "pk",
+          async post<T>(_path: string, _type: string, body: Record<string, unknown>) {
+            if (body.op === "in")
+              return { ok: true as const, body: { room: "e1-east", name: "E1 East", stay, from: 1000, until: 9e12, ended: null } as T };
+            fetched += 1;
+            await gate;
+            return { ok: true as const, body: { points: [], next: 7, more: false, win_to: 2000, ended: null } as T };
+          },
+        },
+        net: { base: "https://h.test", fetch: async () => new Response("{}", { status: 410 }) },
+        importRoom: async () => ({ written: 0 }),
+        now: () => 3000,
+        tz: () => 0,
+        locks,
+      });
+    const [a, b] = [tab(), tab()];
+    await a.checkIn("e1-east", { name: "E1 East", tz: "Asia/Bangkok", sides: [] });
+    const first = a.pull(stay);
+    await vi.waitFor(() => expect(fetched).toBe(1));
+    expect(await b.pull(stay)).toMatchObject({ ok: true, written: 0, skipped: true });
+    await b.ack(stay, "gap");
+    free();
+    expect(await first).toMatchObject({ ok: true });
+    expect(fetched).toBe(1);
+    expect((await b.stays())[0]).toMatchObject({ after: 7, winTo: 2000, gapShown: true });
+  });
+});
