@@ -299,6 +299,8 @@
   .h-tag[data-tone="fair"] { background: var(--h-warn-soft); color: var(--h-warn); }
   .h-tag[data-tone="poor"] { background: color-mix(in srgb, var(--h-bad) 14%, var(--h-card)); color: var(--h-bad); }
 
+  .h-room-know { margin: 0; padding-inline-start: 18px; display: flex; flex-direction: column; gap: 8px; list-style: disc; font-size: 14px; color: var(--h-muted2); }
+  .h-room-know li { display: list-item; }
   .h-matt { display: flex; flex-direction: column; gap: 12px; }
   .h-matt h3 { margin: 6px 0 0; font-size: 17px; line-height: 1.35; font-weight: 600; }
   .h-matt h4 { margin: 4px 0 0; font-size: 14px; line-height: 1.4; font-weight: 600; color: var(--h-muted2); }

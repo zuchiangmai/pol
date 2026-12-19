@@ -512,6 +512,7 @@ function StayBody({ deps, room, stay, left }: { deps: Deps; room: RoomView; stay
         <p className="h-help">{t("No mattress data for this stay yet. Not every room has a connected mattress.")}</p>
       ) : null}
       {room.readings.length ? null : <p className="h-help">{t("No data yet. Readings show up here a few minutes after check-in.")}</p>}
+      {active ? <p className="h-note">{t("Your stay doesn’t end by itself. Tap “I’ve Left” when you leave.")}</p> : null}
       {active ? (
         <Confirm
           trigger={
@@ -520,7 +521,7 @@ function StayBody({ deps, room, stay, left }: { deps: Deps; room: RoomView; stay
             </Button>
           }
           title={t("Leave {room}?", { room: stay.name })}
-          description={t("You’ll stop getting this room’s data. Data already on this device stays.")}
+          description={t("You’ll stop getting this room’s data, and the next guest can check in. Data already on this device stays.")}
           cancelLabel={t("Cancel")}
           actionLabel={t("Leave Room")}
           onAction={() => void leave()}
@@ -723,7 +724,11 @@ export function RoomSelf({
       const before = cur;
       const r = await deps.room.checkIn(device, place);
       if (!r.ok) {
-        setMsg(failText(r.code));
+        setMsg(
+          r.code === "busy"
+            ? t("Someone is already checked in to {room}. If this is your room, ask the staff to free it.", { room: place.name })
+            : failText(r.code),
+        );
         return;
       }
       if (before && before.room !== device) deps.shell.toast(endText({ ...before, reason: "moved" }, true));
@@ -772,9 +777,25 @@ export function RoomSelf({
               </li>
             </ul>
           </section>
+          <section className="h-room-what h-room-how" aria-labelledby="h-room-know-h">
+            <h3 id="h-room-know-h">{t("Before you check in")}</h3>
+            <ul className="h-room-know">
+              <li>{t("One person at a time can be checked in to a room. Mattress data goes only to the account that is checked in.")}</li>
+              <li>
+                {t(
+                  "Your stay doesn’t end by itself. Tap “I’ve Left” when you leave, or data from whoever sleeps here next is recorded as yours.",
+                )}
+              </li>
+              <li>{t("If you ask the Health Assistant about your stay, mattress data can be sent to the AI service.")}</li>
+            </ul>
+          </section>
           <p className="h-room-priv">
             <Lock aria-hidden="true" />
-            <span>{t("Sensor data from rooms isn’t encrypted for now and is kept on PhysiMind’s servers for 30 days.")}</span>
+            <span>
+              {t(
+                "Sensor data from rooms isn’t encrypted for now and is kept on PhysiMind’s servers for 30 days. People who run the servers could see it.",
+              )}
+            </span>
           </p>
           <div className="h-room-go">
             {cur ? (

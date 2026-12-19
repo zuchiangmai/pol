@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { createHandlers } from "../src/client/db/handlers.ts";
-import { fromEarlierGuest } from "../src/client/lib/health/metrics/bed.ts";
+import { guestsOwn } from "../src/client/lib/health/metrics/bed.ts";
 import { seedMetrics } from "../src/client/lib/health/metrics/catalog.ts";
 import { freshDb } from "./sqlite.ts";
 
@@ -72,10 +72,16 @@ it("never lets the shared mattress's heart rate, HRV or breathing stand in for t
   expect(h.roomLatest({ room: "e2-west" }).find((r) => r.code === "loinc:8867-4")).toMatchObject({ side: null, value: 90 });
 });
 
-it("leaves out what belongs to the guest before: their state in bed, and results that arrive just after check-in", () => {
-  expect(fromEarlierGuest("x:bed_occupied", T0 - 1, T0)).toBe(true);
-  expect(fromEarlierGuest("x:bed_occupied", T0, T0)).toBe(false);
-  expect(fromEarlierGuest("x:bed_sleep_quality_score", T0 + 2 * H, T0)).toBe(true);
-  expect(fromEarlierGuest("x:bed_sleep_quality_score", T0 + 3 * H, T0)).toBe(false);
-  expect(fromEarlierGuest("x:room_temperature", T0 - H, T0)).toBe(false);
+it("leaves out what may belong to the guest before", () => {
+  const MIN = 60_000;
+  for (const code of ["x:bed_occupied", "x:bed_sleep_stage", "x:bed_target_temperature", "x:bed_level", "loinc:8867-4"]) {
+    expect(guestsOwn(code, T0 - H, T0, null)).toBe(false);
+    expect(guestsOwn(code, T0 + MIN, T0, null)).toBe(false);
+    expect(guestsOwn(code, T0 + 2 * MIN, T0, null)).toBe(true);
+  }
+  expect(guestsOwn("x:bed_sleep_quality_score", T0 + 2 * H, T0, T0 + H)).toBe(false);
+  expect(guestsOwn("x:bed_sleep_quality_score", T0 + 4 * H, T0, null)).toBe(false);
+  expect(guestsOwn("x:bed_sleep_quality_score", T0 + 4 * H, T0, T0 + 5 * H)).toBe(false);
+  expect(guestsOwn("x:bed_sleep_quality_score", T0 + 9 * H, T0, T0 + H)).toBe(true);
+  expect(guestsOwn("x:room_temperature", T0 - H, T0, null)).toBe(true);
 });

@@ -22,7 +22,6 @@ export const BED_CODES: ReadonlySet<string> = new Set(["x:bed_temperature", ...B
 export const BED_VITALS: ReadonlySet<string> = new Set(["loinc:8867-4", "x:daily_sleep_avg_hrv", "x:daily_sleep_respiratory_rate"]);
 
 const NIGHT: ReadonlySet<string> = new Set(BED_NIGHT);
-const PERSONAL_STATE: ReadonlySet<string> = new Set(["x:bed_occupied", "x:bed_sleep_stage"]);
 const SLOW: ReadonlySet<string> = new Set([
   "x:bed_occupied",
   "x:bed_sleep_stage",
@@ -33,9 +32,13 @@ const SLOW: ReadonlySet<string> = new Set([
 ]);
 
 const HOUR = 3_600_000;
+const CLOCK_SLACK_MS = 2 * 60_000;
 const FIRST_NIGHT_MS = 3 * HOUR;
 
-export const holdOf = (code: string): number => (SLOW.has(code) ? 7 * HOUR : code === "loinc:8867-4" ? HOUR / 2 : 2 * HOUR);
+export const holdOf = (code: string): number => (SLOW.has(code) ? 16 * HOUR : code === "loinc:8867-4" ? HOUR / 2 : 2 * HOUR);
 
-export const fromEarlierGuest = (code: string, at: number, checkedIn: number): boolean =>
-  (PERSONAL_STATE.has(code) && at < checkedIn) || (NIGHT.has(code) && at < checkedIn + FIRST_NIGHT_MS);
+export function guestsOwn(code: string, at: number, checkedIn: number, firstInBed: number | null): boolean {
+  if (!BED_CODES.has(code)) return true;
+  if (at < checkedIn + CLOCK_SLACK_MS) return false;
+  return !NIGHT.has(code) || (at >= checkedIn + FIRST_NIGHT_MS && firstInBed !== null && firstInBed < at);
+}

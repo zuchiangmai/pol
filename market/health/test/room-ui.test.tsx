@@ -113,6 +113,7 @@ const stayOf = (o: Partial<RoomStay> = {}): RoomStay => ({
   gapShown: false,
   endShown: false,
   pre: {},
+  inBed: {},
   settle: null,
   finished: false,
   ...o,
@@ -187,6 +188,19 @@ test("scanning a room's code shows what the room records and checks in, then sho
   expect(button(box, "I’ve Left")).toBeTruthy();
   expect(box.textContent).toContain("Left side");
   expect(box.textContent).toContain("No reading from the sensor");
+});
+
+test("a room someone else is checked in to says so, without saying who or until when", async () => {
+  vi.setSystemTime(NOW);
+  const { box } = await open("s/e1-east", (d) => {
+    d.fd.kind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: [] });
+    fakeRoom(d, []);
+    d.room.checkIn = async () => ({ ok: false, code: "busy", status: 409 });
+  });
+  expect(box.textContent).toContain("One person at a time can be checked in to a room.");
+  await click(button(box, "Check In"));
+  expect(box.textContent).toContain("Someone is already checked in to E1 East. If this is your room, ask the staff to free it.");
+  expect(button(box, "Check In")).toBeTruthy();
 });
 
 test("checking in elsewhere says the current stay ends", async () => {

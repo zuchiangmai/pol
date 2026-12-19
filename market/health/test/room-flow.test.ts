@@ -82,7 +82,7 @@ describe("room flow against the backend's vectors", () => {
     expect(await room.checkIn("e1-east", east.place)).toMatchObject({ ok: true, again: true });
     expect(await room.refresh()).toEqual({ ok: true, current: STAY1 });
 
-    expect(await room.pull(STAY1)).toEqual({ ok: true, written: 5, finished: false, more: false });
+    expect(await room.pull(STAY1)).toEqual({ ok: true, written: 3, finished: false, more: false });
     const from = 1796688000000;
     const tz = 420;
     expect(values(db, "x:room_temperature").map((r) => [r.start_ms, r.value])).toEqual([
@@ -93,10 +93,7 @@ describe("room flow against the backend's vectors", () => {
       s: "zh/sensor.e1_east_airgradient_temperature",
       pre: true,
     });
-    expect(values(db, "x:bed_temperature").map((r) => [r.external_id, r.value])).toEqual([
-      ["e1-east/left", 31],
-      ["e1-east/right", 30],
-    ]);
+    expect(values(db, "x:bed_temperature")).toEqual([]);
     expect(db.all<{ tz_min: number }>("SELECT DISTINCT tz_min FROM observation")).toEqual([{ tz_min: tz }]);
 
     expect(await room.pull(STAY1)).toEqual({ ok: true, written: 0, finished: false, more: false });
@@ -110,11 +107,6 @@ describe("room flow against the backend's vectors", () => {
 
     expect(await room.pull(STAY1)).toEqual({ ok: true, written: 0, finished: false, more: false });
     expect(values(db, "x:room_temperature").at(-1)).toMatchObject({ start_ms: 1796688600000, value: null });
-    expect(
-      values(db, "x:bed_temperature")
-        .filter((r) => r.value === null)
-        .map((r) => r.external_id),
-    ).toEqual(["e1-east/left", "e1-east/right"]);
     expect((await room.stays()).find((s) => s.stay === STAY1)).toMatchObject({
       finished: false,
       settle: 1796688720000,
@@ -247,6 +239,50 @@ describe("room flow", () => {
     at(IN.until + 31 * 86_400_000);
     expect(await room.sync()).toEqual({ ok: true, written: 0 });
     expect(await room.stays()).toEqual([]);
+  });
+
+  it("keeps only this guest's mattress data: nothing from before check-in, and nightly results only after they were in bed", async () => {
+    const H = 3_600_000;
+    const pt = (seq: number, code: string, t: number, v: number, o = {}) => ({ seq, code, s: `zh/sensor.${seq}`, t: IN.from + t, v, ...o });
+    const { room, db } = scripted([
+      IN,
+      page({
+        next: 5,
+        points: [
+          pt(1, "x:bed_target_temperature", -H, 18, { pre: true }),
+          pt(2, "x:bed_occupied", 60_000, 1),
+          pt(3, "x:bed_target_temperature", H, 24),
+          pt(4, "x:bed_sleep_quality_score", 4 * H, 41),
+        ],
+      }),
+      page({ next: 6, points: [pt(6, "x:bed_occupied", 5 * H, 1)] }),
+      page({ next: 7, points: [pt(7, "x:bed_sleep_quality_score", 13 * H, 88)] }),
+    ]);
+    await room.checkIn("e1-east", PLACE);
+    for (let i = 0; i < 3; i++) await room.pull(S1);
+    const got = db.all<{ code: string; value: number }>(
+      "SELECT m.code, o.value FROM observation o JOIN metric m ON m.id = o.metric_id ORDER BY o.start_ms",
+    );
+    expect(got).toEqual([
+      { code: "x:bed_target_temperature", value: 24 },
+      { code: "x:bed_occupied", value: 1 },
+      { code: "x:bed_sleep_quality_score", value: 88 },
+    ]);
+  });
+
+  it("leaves the current stay alone when the next room is taken", async () => {
+    const { room } = scripted([IN, { err: "busy" }]);
+    await room.checkIn("e1-east", PLACE);
+    expect(await room.checkIn("e2-west", PLACE)).toEqual({ ok: false, code: "busy" });
+    expect(await room.stays()).toMatchObject([{ stay: S1, to: null, reason: null }]);
+  });
+
+  it("follows the server's end time, so a stay already open on this device no longer lapses after thirty days", async () => {
+    const far = IN.from + 3650 * 86_400_000;
+    const { room } = scripted([IN, { ...IN, until: far }]);
+    await room.checkIn("e1-east", PLACE);
+    await room.refresh();
+    expect((await room.stays())[0]?.until).toBe(far);
   });
 
   it("drops a reading from before check-in that the server didn't mark as one", async () => {
