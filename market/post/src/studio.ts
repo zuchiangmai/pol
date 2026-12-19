@@ -1363,6 +1363,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
     itemId: string,
     preferredLang?: string,
     slideTexts?: ReadonlyMap<number, string>,
+    allowLegacySplitDeckRef = false,
   ): Promise<{
     readonly item: MaterialItem | undefined;
     readonly pool: readonly MaterialItem[];
@@ -1379,7 +1380,13 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
     const parentDeck =
       item.article?.deckRef !== undefined ? pool.find((m) => m.ref === item.article?.deckRef && m.deck !== undefined) : undefined;
     const take = resolved.takesByItemId.get(item.id) ?? (parentDeck ? resolved.takesByItemId.get(parentDeck.id) : undefined);
-    const articleList = isImportableArticleMaterial(item) ? (item.article?.articles ?? item.deck?.articles ?? []) : [];
+    const legacySplitRecap =
+      allowLegacySplitDeckRef && item.deck !== undefined
+        ? pool.find((m) => m.ref === `deck:${item.ref}` && m.article !== undefined)
+        : undefined;
+    const articleList = isImportableArticleMaterial(item)
+      ? (item.article?.articles ?? item.deck?.articles ?? [])
+      : (legacySplitRecap?.article?.articles ?? []);
     let article: DeckArticleContent | undefined;
     let articleRef: string | undefined;
     let chosenLang: string | undefined;
@@ -2915,7 +2922,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
 
     async loadDeckChapters(itemId, preferredLang) {
       await Promise.all([loaded, localReady(materialsSlice).catch(() => undefined)]);
-      const { chapters, articleRef } = await readDeckChaptersInternal(itemId, preferredLang);
+      const { chapters, articleRef } = await readDeckChaptersInternal(itemId, preferredLang, undefined, true);
       return articleRef ? chapters.map((chapter) => ({ ...chapter, articleRef })) : chapters;
     },
 

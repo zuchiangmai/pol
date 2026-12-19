@@ -44,7 +44,7 @@ export function wallKindOf(b: Pick<ArcBlock, "kind" | "from" | "publication" | "
 
 function wallRoleOf(b: Pick<ArcBlock, "kind" | "title" | "from" | "publication" | "event">, c: Pick<ArcChan, "title">): WallRole {
   if (b.kind === "audio") return niceTitle(b.title, b.kind, c.title).whole ? "whole" : "rec";
-  return wallKindOf(b) === "recap" ? "recap" : "plain";
+  return wallKindOf(b) === "recap" || b.kind === "report" ? "recap" : "plain";
 }
 
 export function orderedChannelBlocks(archive: Pick<Archive, "blocks">, c: Chan): Block[] {

@@ -162,6 +162,7 @@ function itemDayInZone(item: PickerMaterialItem, timeZone?: string): string {
 }
 
 const tOs = domain("os");
+const tShell = domain("pol-shell");
 const MATERIAL_FALLBACK_STRINGS: ReadonlySet<string> = new Set([
   "Speaker",
   "Highlight",
@@ -331,10 +332,10 @@ export function MaterialPicker<M extends PickerMaterialItem>(props: MaterialPick
   };
 
   const itemKindLabel = (item: PickerMaterialItem): string => {
-    if (item.workKind === "replay") return labels.kindReplay ?? tOs("Replay");
-    if (item.workKind === "recap") return labels.kindRecap ?? tOs("Recap");
-    if (item.workKind === "article") return labels.kindArticle ?? tOs("Article");
-    if (item.workKind === "transcript") return labels.kindTranscript ?? tOs("Transcript");
+    if (item.workKind === "replay") return labels.kindReplay ?? tShell("Replay");
+    if (item.workKind === "recap") return labels.kindRecap ?? tShell("Recap");
+    if (item.workKind === "article") return labels.kindArticle ?? tShell("Article");
+    if (item.workKind === "transcript") return labels.kindTranscript ?? tShell("Transcript");
     if (item.workKind === "text") return labels.kindText;
     return kindLabel(item.kind);
   };

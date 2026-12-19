@@ -58,6 +58,9 @@ export function Face({
   readonly t: T;
 }): ReactNode {
   const { b } = cell;
+  if (b.kind === "report") {
+    return <ReportWallFace b={b} c={c} wide={cell.wide} rep={b.report ? reports?.get(b.report) : undefined} t={t} />;
+  }
   switch (cell.kind) {
     case "deck":
       return (
@@ -101,9 +104,6 @@ export function Face({
     }
     case "recap":
     case "article": {
-      if (b.kind === "report") {
-        return <ReportWallFace b={b} c={c} wide={cell.wide} rep={b.report ? reports?.get(b.report) : undefined} t={t} />;
-      }
       const badge = cell.kind === "article" ? t("Article") : t("Recap");
       const rest = restOf(b);
       if (b.pic) {

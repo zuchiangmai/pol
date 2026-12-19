@@ -35,7 +35,7 @@ export const kindOf = wallKindOf;
 
 export function roleOf(b: Block, c: Chan): WallRole {
   if (b.kind === "audio") return niceTitle(b.title, b.kind, c.title).whole ? "whole" : "rec";
-  return kindOf(b) === "recap" ? "recap" : "plain";
+  return kindOf(b) === "recap" || b.kind === "report" ? "recap" : "plain";
 }
 
 export function wallOf(w: Shelf, c: Chan): WallCell[] {
