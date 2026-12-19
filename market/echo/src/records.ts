@@ -58,8 +58,7 @@ const IdentitySchema = s.object({
   trust: s.optional(IdentityTrustSchema),
   off: s.optional(s.boolean()),
 });
-type IdentityBody = Infer<typeof IdentitySchema>;
-const Identities = record("echo/identity", IdentitySchema);
+export const Identities = record("echo/identity", IdentitySchema);
 
 const WatchCommon = {
   title: s.text(120),

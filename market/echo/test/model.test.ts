@@ -674,3 +674,127 @@ test("creator watch auto-includes bound handle channels (wx, x) on saveWatch and
     dev.dispose();
   }
 });
+
+test("saveAccount adds standalone social media accounts, setAccountEntities links across multiple entities without duplicates, and removeAccount strips them", async () => {
+  const startCalls: Record<string, unknown>[] = [];
+  const dev = startEchoHost({
+    me: COORD,
+    roles: ["coordinator"],
+    residents: [COORD, HOST, RES],
+    now: NOW,
+    onEchoCall: async (call, input) => {
+      if (call === "state") return { channels: [], providers: [], caps: { run: 40, month: 400 }, usage: { month: "2026-12", calls: 0 } };
+      if (call === "start") {
+        startCalls.push(input as Record<string, unknown>);
+        return {
+          job: {
+            event: String((input as Record<string, unknown>).event ?? ""),
+            state: "running",
+            at: NOW,
+            calls: 0,
+            max: 30,
+            found: 0,
+            kept: 0,
+            unsure: 0,
+            excluded: 0,
+            channels: [],
+          },
+        };
+      }
+      return undefined;
+    },
+  });
+  try {
+    dev.office("coordinator", [COORD]);
+    const model = dev.model<EchoModel>("echo");
+    await dev.syncHost();
+
+    const saved = await unwrapOutcome(
+      model.commands.saveAccount.run({
+        handles: [{ pf: "x", handle: "ZuChiangMai" }],
+        entityIds: [],
+      }),
+    );
+    expect(saved.keys).toEqual(["x:zuchiangmai"]);
+    expect(saved.entityIds).toEqual([]);
+    await dev.syncHost();
+
+    const idRecs = dev.records("echo/identity");
+    expect(idRecs).toHaveLength(1);
+    expect((idRecs[0]?.body as { actorDid?: string } | undefined)?.actorDid).toBeUndefined();
+
+    const snap0 = model.sources.echo.getSnapshot();
+    const standaloneAcc = (snap0.accounts ?? []).find((a) => a.key === "x:zuchiangmai");
+    expect(standaloneAcc).toBeDefined();
+    expect(standaloneAcc?.entityIds).toEqual([]);
+    expect(standaloneAcc?.ownerTitle).toBe("");
+
+    await unwrapOutcome(
+      model.commands.addLink.run({
+        target: "__accounts__",
+        url: "https://x.com/ZuChiangMai/status/1899000000000000001",
+        role: "own",
+        accountKey: "x:zuchiangmai",
+      }),
+    );
+    await unwrapOutcome(model.commands.listen.run({ target: "__accounts__", maxCalls: 15 }));
+    expect(startCalls.some((c) => c.event === "__accounts__")).toBe(true);
+
+    const linked1 = await unwrapOutcome(
+      model.commands.setAccountEntities.run({
+        accountKey: "x:zuchiangmai",
+        entityIds: [],
+        newEntityTitle: "ZuChiangMai",
+      }),
+    );
+    expect(linked1.entityIds).toHaveLength(1);
+    const zcmId = linked1.entityIds[0] as string;
+
+    const fourSeasId = (
+      await unwrapOutcome(
+        model.commands.saveWatch.run({
+          kind: "creator",
+          title: "4Seas",
+          roleLabel: "Organization",
+          handles: [{ pf: "x", handle: "4seasDeSoc" }],
+          terms: ["4Seas"],
+        }),
+      )
+    ).id;
+
+    await unwrapOutcome(
+      model.commands.setAccountEntities.run({
+        accountKey: "x:zuchiangmai",
+        entityIds: [zcmId, fourSeasId],
+      }),
+    );
+    await dev.syncHost();
+
+    const snapMulti = model.sources.echo.getSnapshot();
+    const matchingRows = (snapMulti.accounts ?? []).filter((a) => a.key === "x:zuchiangmai");
+    expect(matchingRows).toHaveLength(1);
+    expect([...(matchingRows[0]?.entityIds ?? [])].sort()).toEqual([zcmId, fourSeasId].sort());
+    expect([...(matchingRows[0]?.entityTitles ?? [])].sort()).toEqual(["4Seas", "ZuChiangMai"]);
+
+    const matchingPosts = (snapMulti.contents ?? []).filter((c) => c.url === "https://x.com/ZuChiangMai/status/1899000000000000001");
+    expect(matchingPosts).toHaveLength(1);
+    expect([...(matchingPosts[0]?.entityIds ?? [])].sort()).toEqual([zcmId, fourSeasId].sort());
+
+    await unwrapOutcome(
+      model.commands.setAccountEntities.run({
+        accountKey: "x:zuchiangmai",
+        entityIds: [],
+      }),
+    );
+    await dev.syncHost();
+    const unlinkedAgain = (model.sources.echo.getSnapshot().accounts ?? []).find((a) => a.key === "x:zuchiangmai");
+    expect(unlinkedAgain?.entityIds).toEqual([]);
+    expect(unlinkedAgain?.ownerTitle).toBe("");
+
+    await unwrapOutcome(model.commands.removeAccount.run({ accountKey: "x:zuchiangmai" }));
+    await dev.syncHost();
+    expect((model.sources.echo.getSnapshot().accounts ?? []).find((a) => a.key === "x:zuchiangmai")).toBeUndefined();
+  } finally {
+    dev.dispose();
+  }
+});

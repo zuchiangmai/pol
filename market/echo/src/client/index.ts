@@ -46,6 +46,21 @@ export function apply(ctx: Context): void {
     deleteWatch: async (target) => {
       await cmds.deleteWatch({ target });
     },
+    saveAccount: async (input) =>
+      await cmds.saveAccount({
+        handles: [...input.accounts],
+        ...(input.entityIds ? { entityIds: [...input.entityIds] } : {}),
+        ...(input.newEntityTitle !== undefined ? { newEntityTitle: input.newEntityTitle } : {}),
+      }),
+    setAccountEntities: async (input) =>
+      await cmds.setAccountEntities({
+        accountKey: input.accountKey,
+        entityIds: [...input.entityIds],
+        ...(input.newEntityTitle !== undefined ? { newEntityTitle: input.newEntityTitle } : {}),
+      }),
+    removeAccount: async (accountKey) => {
+      await cmds.removeAccount({ accountKey });
+    },
     saveEventStructure: async (target, patch) => {
       await cmds.saveStructure({ target, ...patch });
     },

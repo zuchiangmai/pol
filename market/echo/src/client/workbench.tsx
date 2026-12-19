@@ -2,8 +2,8 @@ import { fmt } from "@pol/ui/helpers";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from "react";
-import { deriveEchoFollowup, profileKindOfRoleLabel, sentimentOfMention } from "../followup.ts";
-import { normalizeAccountInput } from "../identity.ts";
+import { deriveEchoFollowup, sentimentOfMention } from "../followup.ts";
+import { identityKeyOf, normalizeAccountInput, UNLINKED_ACCOUNT_TARGET } from "../identity.ts";
 import type {
   Echo,
   EchoAccountSourceKind,
@@ -14,7 +14,6 @@ import type {
   EchoCreatorWatchView,
   EchoJobView,
   EchoLiveViewpoint,
-  EchoProfileKind,
   EchoSentiment,
 } from "../model.ts";
 import { parseUrlLocally } from "../records.ts";
@@ -32,7 +31,6 @@ const PAGE_SIZE = 12;
 interface ProfileOption {
   readonly id: string;
   readonly title: string;
-  readonly kind: EchoProfileKind;
   readonly accountCount: number;
   readonly canManage: boolean;
   readonly canEditProfile: boolean;
@@ -57,8 +55,19 @@ function sourceLabelOf(kind: EchoAccountSourceKind | undefined, t: T): string {
   return t("Public Page");
 }
 
-function profileKindLabel(kind: EchoProfileKind, t: T): string {
-  return kind === "person" ? t("Person") : t("Organization");
+function accountEntityIds(acc: Pick<EchoAccountSummary, "entityIds" | "watchId">): readonly string[] {
+  if (acc.entityIds) return acc.entityIds;
+  return acc.watchId ? [acc.watchId] : [];
+}
+
+function accountEntityLabel(acc: Pick<EchoAccountSummary, "entityTitles" | "ownerTitle" | "watchId" | "entityIds">, t: T): string {
+  if (acc.entityTitles && acc.entityTitles.length > 0) return acc.entityTitles.join(" · ");
+  if (acc.ownerTitle && (acc.watchId || (acc.entityIds && acc.entityIds.length > 0))) return acc.ownerTitle;
+  return t("Unlinked");
+}
+
+function accountHasEntities(acc: Pick<EchoAccountSummary, "entityIds" | "watchId">): boolean {
+  return accountEntityIds(acc).length > 0;
 }
 
 function viewsLabel(items: readonly { readonly pf: string }[], t: T): string {
@@ -214,11 +223,10 @@ function useWorkbenchData(useEcho: EchoProps["useEcho"]) {
     for (const w of s.watchReports.values()) {
       if (w.kind !== "creator") continue;
       const creatorW = w as EchoCreatorWatchView;
-      const accCount = accounts.filter((a) => a.watchId === creatorW.id).length || creatorW.handles.length;
+      const accCount = accounts.filter((a) => accountEntityIds(a).includes(creatorW.id)).length || creatorW.handles.length;
       profiles.push({
         id: creatorW.id,
         title: creatorW.title,
-        kind: profileKindOfRoleLabel(creatorW.roleLabel),
         accountCount: accCount,
         canManage: creatorW.canManage,
         canEditProfile: Boolean(creatorW.canEditProfile ?? creatorW.canManage),
@@ -236,7 +244,7 @@ function useWorkbenchData(useEcho: EchoProps["useEcho"]) {
   });
 }
 
-function ProfileForm(props: {
+function EntityForm(props: {
   readonly echoProps: EchoProps;
   readonly existing?: EchoCreatorWatchView;
   readonly onSaved: (watchId: string) => void;
@@ -250,6 +258,7 @@ function ProfileForm(props: {
   const maxCalls = useEcho((s) => s.service?.caps.run ?? 30);
   const residents = useEcho((s) => s.residents);
   const badgeOptions = useEcho((s) => s.badgeOptions ?? []);
+  const existingCityAccounts = useEcho((s) => s.accounts ?? []);
 
   const initialKeywords = useMemo(() => {
     if (!existing) return "";
@@ -267,6 +276,11 @@ function ProfileForm(props: {
   const [stewardPick, setStewardPick] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  const pickableExistingAccounts = useMemo(
+    () => existingCityAccounts.filter((a) => a.sourceKind !== "post" && !handles.some((h) => identityKeyOf(h.pf, h.handle) === a.key)),
+    [existingCityAccounts, handles],
+  );
 
   const onAddAccount = (): void => {
     const parsed = normalizeAccountInput(accountRaw);
@@ -411,6 +425,35 @@ function ProfileForm(props: {
           </button>
         </div>
 
+        {pickableExistingAccounts.length > 0 ? (
+          <div className="ec-wb-discover-pills">
+            {pickableExistingAccounts.map((acc) => (
+              <button
+                key={acc.key}
+                type="button"
+                className="ec-chip"
+                onClick={() =>
+                  setHandles((prev) =>
+                    prev.some((x) => identityKeyOf(x.pf, x.handle) === acc.key)
+                      ? prev
+                      : [
+                          ...prev,
+                          {
+                            pf: acc.pf,
+                            handle: acc.handle,
+                            ...(acc.url ? { url: acc.url } : {}),
+                            ...(acc.sourceKind ? { sourceKind: acc.sourceKind } : {}),
+                          },
+                        ],
+                  )
+                }
+              >
+                + {platformName(acc.pf, t)} · @{acc.handle}
+              </button>
+            ))}
+          </div>
+        ) : null}
+
         {handles.length > 0 ? (
           <div className="ec-wb-staged-list">
             {handles.map((h, idx) => (
@@ -525,7 +568,7 @@ function ProfileForm(props: {
   );
 }
 
-export function NewProfileSheet(props: EchoProps): ReactNode {
+export function NewEntitySheet(props: EchoProps): ReactNode {
   const { actions, go, t } = props;
   return (
     <Sheet
@@ -533,10 +576,10 @@ export function NewProfileSheet(props: EchoProps): ReactNode {
       onOpenChange={(open) => {
         if (!open) go("/echo");
       }}
-      title={t("New Profile")}
+      title={t("New Entity")}
       closeLabel={t("Close")}
     >
-      <ProfileForm
+      <EntityForm
         echoProps={props}
         onCancel={() => go("/echo")}
         onSaved={(newId) => {
@@ -548,7 +591,7 @@ export function NewProfileSheet(props: EchoProps): ReactNode {
   );
 }
 
-export function EditProfileSheet(props: EchoProps & { readonly targetId?: string }): ReactNode {
+export function EditEntitySheet(props: EchoProps & { readonly targetId?: string }): ReactNode {
   const { useEcho, useStore, actions, go, targetId, t } = props;
   const scopeId = useStore((s) => s.scopeId);
   const decodedId = targetId ? decodeURIComponent(targetId) : scopeId;
@@ -564,10 +607,10 @@ export function EditProfileSheet(props: EchoProps & { readonly targetId?: string
       onOpenChange={(open) => {
         if (!open) go("/echo");
       }}
-      title={t("Edit Profile")}
+      title={t("Edit Entity")}
       closeLabel={t("Close")}
     >
-      <ProfileForm
+      <EntityForm
         echoProps={props}
         existing={existing}
         onCancel={() => go("/echo")}
@@ -584,77 +627,321 @@ export function EditProfileSheet(props: EchoProps & { readonly targetId?: string
   );
 }
 
-function EmptyProfilesView(props: EchoProps & { readonly closed: boolean }): ReactNode {
-  const { useEcho, actions, saveWatch, listenWatch, go, toast, closed, t } = props;
-  const cityName = useEcho((s) => s.city?.name ?? "Zuzalu");
+export function AddAccountSheet(props: EchoProps): ReactNode {
+  const { useEcho, useStore, saveAccount, listenWatch, go, toast, t } = props;
+  const { profiles, discoveredAccounts } = useWorkbenchData(useEcho);
   const steward = useEcho((s) => s.steward);
   const svcAvailable = useEcho((s) => s.echoServiceAvailable);
   const maxCalls = useEcho((s) => s.service?.caps.run ?? 30);
-  const discovered = useEcho((s) => s.discoveredAccounts ?? []);
-  const [importing, setImporting] = useState(false);
+  const scopeId = useStore((s) => s.scopeId);
 
-  const canCreate = !closed && steward;
+  const manageableEntities = useMemo(() => profiles.filter((p) => steward || p.canEditProfile), [profiles, steward]);
+  const initialEntityIds = useMemo(() => {
+    if (scopeId !== "all" && manageableEntities.some((p) => p.id === scopeId)) return [scopeId];
+    return !steward && manageableEntities.length === 1 && manageableEntities[0] ? [manageableEntities[0].id] : [];
+  }, [manageableEntities, scopeId, steward]);
 
-  const onImportFromPost = (): void => {
-    if (importing || discovered.length === 0) return;
-    setImporting(true);
-    const title = cityName;
-    void saveWatch({
-      kind: "creator",
-      title,
-      roleLabel: "Organization",
-      handles: discovered,
-      terms: [title, ...discovered.map((d) => d.handle)].slice(0, 10),
+  const [accountRaw, setAccountRaw] = useState("");
+  const [staged, setStaged] = useState<readonly EchoCreatorHandle[]>([]);
+  const [selectedEntityIds, setSelectedEntityIds] = useState<readonly string[]>(initialEntityIds);
+  const [addingEntity, setAddingEntity] = useState(false);
+  const [newEntityTitle, setNewEntityTitle] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const stageHandle = (h: EchoCreatorHandle): void => {
+    const key = identityKeyOf(h.pf, h.handle);
+    setStaged((prev) => (prev.some((x) => identityKeyOf(x.pf, x.handle) === key) ? prev : [...prev, h]));
+  };
+
+  const onAddInput = (): void => {
+    const parsed = normalizeAccountInput(accountRaw);
+    if (!parsed.handle) return;
+    stageHandle(parsed.handle);
+    setAccountRaw("");
+  };
+
+  const toggleEntity = (id: string): void => {
+    setSelectedEntityIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const onSubmit = (ev: FormEvent): void => {
+    ev.preventDefault();
+    if (busy) return;
+    const pending = accountRaw.trim() ? normalizeAccountInput(accountRaw).handle : undefined;
+    const allHandles =
+      pending && !staged.some((x) => identityKeyOf(x.pf, x.handle) === identityKeyOf(pending.pf, pending.handle))
+        ? [...staged, pending]
+        : staged;
+    if (allHandles.length === 0) return;
+    const cleanNewEntity = newEntityTitle.trim();
+    if (!steward && selectedEntityIds.length === 0) return;
+    setBusy(true);
+    void saveAccount({
+      accounts: allHandles,
+      entityIds: selectedEntityIds,
+      ...(steward && cleanNewEntity ? { newEntityTitle: cleanNewEntity } : {}),
     })
-      .then((newId) => {
-        if (steward && svcAvailable) {
-          void listenWatch(newId, maxCalls).catch(() => {});
+      .then(({ entityIds }) => {
+        if (svcAvailable) {
+          if (entityIds.length > 0) {
+            for (const id of entityIds) void listenWatch(id, maxCalls).catch(() => {});
+          } else if (steward) {
+            void listenWatch(UNLINKED_ACCOUNT_TARGET, maxCalls).catch(() => {});
+          }
         }
-        setImporting(false);
-        actions.setScopeId(newId);
-        go("/echo");
+        setBusy(false);
+        go("/echo/accounts");
       })
       .catch((err: unknown) => {
-        setImporting(false);
+        setBusy(false);
+        toast(err instanceof Error ? err.message : String(err), true);
+      });
+  };
+
+  const canSubmit = !busy && (staged.length > 0 || Boolean(accountRaw.trim())) && (steward || selectedEntityIds.length > 0);
+
+  return (
+    <Sheet
+      open
+      onOpenChange={(open) => {
+        if (!open) go("/echo/accounts");
+      }}
+      title={t("Add Account")}
+      closeLabel={t("Close")}
+    >
+      <form className="ec-wb-form" onSubmit={onSubmit}>
+        <div className="ec-wb-field">
+          <span className="ec-wb-label">{t("Account")}</span>
+          <div className="ec-wb-url-row">
+            <input
+              type="text"
+              className="ec-input"
+              value={accountRaw}
+              onChange={(ev) => setAccountRaw(ev.target.value)}
+              onKeyDown={(ev) => {
+                if (ev.key === "Enter") {
+                  ev.preventDefault();
+                  onAddInput();
+                }
+              }}
+              placeholder={t("Profile link or @handle")}
+              aria-label={t("Account")}
+            />
+            <button type="button" className="ec-btn" onClick={onAddInput}>
+              {t("Add")}
+            </button>
+          </div>
+
+          {discoveredAccounts.length > 0 ? (
+            <div className="ec-wb-discover-pills">
+              {discoveredAccounts
+                .filter((d) => !staged.some((x) => identityKeyOf(x.pf, x.handle) === identityKeyOf(d.pf, d.handle)))
+                .map((d) => (
+                  <button key={`${d.pf}:${d.handle}`} type="button" className="ec-chip" onClick={() => stageHandle(d)}>
+                    + {platformName(d.pf, t)} · @{d.handle}
+                  </button>
+                ))}
+            </div>
+          ) : null}
+
+          {staged.length > 0 ? (
+            <div className="ec-wb-staged-list">
+              {staged.map((h, idx) => (
+                <div key={`${h.pf}:${h.handle}`} className="ec-wb-staged-item">
+                  <div className="ec-wb-staged-who">
+                    <PlatformPill pf={h.pf} />
+                    <strong>@{h.handle}</strong>
+                  </div>
+                  <div className="ec-wb-staged-ops">
+                    <span className="ec-tag">
+                      {sourceLabelOf(h.sourceKind ?? (h.pf === "substack" || h.pf === "web" ? "feed" : "public"), t)}
+                    </span>
+                    <button
+                      type="button"
+                      className="ec-btn small"
+                      aria-label={t("Remove")}
+                      onClick={() => setStaged((prev) => prev.filter((_, i) => i !== idx))}
+                    >
+                      ✕
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </div>
+
+        <div className="ec-wb-field">
+          <span className="ec-wb-label">{t("Entities")}</span>
+          <div className="ec-wb-discover-pills">
+            {manageableEntities.map((ent) => (
+              <button
+                key={ent.id}
+                type="button"
+                className={`ec-chip${selectedEntityIds.includes(ent.id) ? " on" : ""}`}
+                onClick={() => toggleEntity(ent.id)}
+              >
+                {ent.title}
+              </button>
+            ))}
+            {steward ? (
+              <button type="button" className={`ec-chip${addingEntity ? " on" : ""}`} onClick={() => setAddingEntity((prev) => !prev)}>
+                + {t("New Entity")}
+              </button>
+            ) : null}
+          </div>
+          {steward && addingEntity ? (
+            <input
+              type="text"
+              className="ec-input"
+              value={newEntityTitle}
+              onChange={(ev) => setNewEntityTitle(ev.target.value)}
+              placeholder={t("Entity name")}
+              aria-label={t("Entity name")}
+            />
+          ) : null}
+        </div>
+
+        <div className="ec-wb-form-actions">
+          <span className="grow" />
+          <button type="button" className="ec-btn" onClick={() => go("/echo/accounts")}>
+            {t("Cancel")}
+          </button>
+          <button type="submit" className="ec-btn primary" disabled={!canSubmit}>
+            {busy ? t("Saving…") : t("Add Account")}
+          </button>
+        </div>
+      </form>
+    </Sheet>
+  );
+}
+
+export function EditAccountSheet(props: EchoProps & { readonly accountKey: string }): ReactNode {
+  const { useEcho, setAccountEntities, removeAccount, go, toast, accountKey, t } = props;
+  const { profiles, accounts } = useWorkbenchData(useEcho);
+  const steward = useEcho((s) => s.steward);
+  const decodedKey = decodeURIComponent(accountKey);
+  const account = accounts.find((a) => a.key === decodedKey);
+
+  const [selectedIds, setSelectedIds] = useState<readonly string[]>(() => (account ? [...accountEntityIds(account)] : []));
+  const [addingEntity, setAddingEntity] = useState(false);
+  const [newEntityTitle, setNewEntityTitle] = useState("");
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  if (!account) return null;
+
+  const canRemove = steward && account.sourceKind !== "post" && account.removable !== false;
+
+  const toggleEntity = (id: string): void => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const onRemove = (): void => {
+    if (!canRemove || busy) return;
+    if (!confirmRemove) {
+      setConfirmRemove(true);
+      return;
+    }
+    setBusy(true);
+    void removeAccount(account.key)
+      .then(() => {
+        setBusy(false);
+        go("/echo/accounts");
+      })
+      .catch((err: unknown) => {
+        setBusy(false);
+        toast(err instanceof Error ? err.message : String(err), true);
+      });
+  };
+
+  const onSubmit = (ev: FormEvent): void => {
+    ev.preventDefault();
+    if (busy) return;
+    const cleanNew = newEntityTitle.trim();
+    setBusy(true);
+    void setAccountEntities({
+      accountKey: account.key,
+      entityIds: selectedIds,
+      ...(steward && cleanNew ? { newEntityTitle: cleanNew } : {}),
+    })
+      .then(() => {
+        setBusy(false);
+        go("/echo/accounts");
+      })
+      .catch((err: unknown) => {
+        setBusy(false);
         toast(err instanceof Error ? err.message : String(err), true);
       });
   };
 
   return (
-    <div className="ec-wb-empty-wrap">
-      <h2 className="ec-wb-empty-h1">{t("No profiles yet.")}</h2>
+    <Sheet
+      open
+      onOpenChange={(open) => {
+        if (!open) go("/echo/accounts");
+      }}
+      title={`${platformName(account.pf, t)} · @${account.handle}`}
+      closeLabel={t("Close")}
+    >
+      <form className="ec-wb-form" onSubmit={onSubmit}>
+        <div className="ec-wb-staged-who">
+          <PlatformPill pf={account.pf} />
+          <strong>@{account.handle}</strong>
+          <span className="ec-tag">{sourceLabelOf(account.sourceKind, t)}</span>
+        </div>
 
-      {canCreate && discovered.length > 0 ? (
-        <section className="ec-wb-discover-card">
-          <div className="ec-wb-discover-top">
-            <strong>{t("From Post")}</strong>
-            <button type="button" className="ec-btn primary" disabled={importing} onClick={onImportFromPost}>
-              {importing ? t("Importing…") : t("Import")}
-            </button>
-          </div>
+        <div className="ec-wb-field">
+          <span className="ec-wb-label">{t("Entities")}</span>
           <div className="ec-wb-discover-pills">
-            {discovered.map((d) => (
-              <span key={`${d.pf}:${d.handle}`} className="ec-tag">
-                {platformName(d.pf, t)} · @{d.handle}
-              </span>
-            ))}
+            {profiles.map((ent) => {
+              const allowed = steward || ent.canEditProfile;
+              return (
+                <button
+                  key={ent.id}
+                  type="button"
+                  disabled={!allowed}
+                  className={`ec-chip${selectedIds.includes(ent.id) ? " on" : ""}`}
+                  onClick={() => toggleEntity(ent.id)}
+                >
+                  {ent.title}
+                </button>
+              );
+            })}
+            {steward ? (
+              <button type="button" className={`ec-chip${addingEntity ? " on" : ""}`} onClick={() => setAddingEntity((prev) => !prev)}>
+                + {t("New Entity")}
+              </button>
+            ) : null}
           </div>
-        </section>
-      ) : null}
+          {steward && addingEntity ? (
+            <input
+              type="text"
+              className="ec-input"
+              value={newEntityTitle}
+              onChange={(ev) => setNewEntityTitle(ev.target.value)}
+              placeholder={t("Entity name")}
+              aria-label={t("Entity name")}
+            />
+          ) : null}
+        </div>
 
-      {canCreate ? (
-        <section className="ec-wb-card ec-wb-card-pad">
-          <h2 className="ec-wb-sec-h2">{t("New Profile")}</h2>
-          <ProfileForm
-            echoProps={props}
-            onSaved={(newId) => {
-              actions.setScopeId(newId);
-              go("/echo");
-            }}
-          />
-        </section>
-      ) : null}
-    </div>
+        <div className="ec-wb-form-actions">
+          {canRemove ? (
+            <button type="button" className="ec-btn warn" disabled={busy} onClick={onRemove}>
+              {confirmRemove ? t("Confirm Remove") : t("Remove Account")}
+            </button>
+          ) : null}
+          <span className="grow" />
+          <button type="button" className="ec-btn" onClick={() => go("/echo/accounts")}>
+            {t("Cancel")}
+          </button>
+          <button type="submit" className="ec-btn primary" disabled={busy}>
+            {busy ? t("Saving…") : t("Save")}
+          </button>
+        </div>
+      </form>
+    </Sheet>
   );
 }
 
@@ -1613,7 +1900,7 @@ export function EchoWorkbench(
   const activeProfile = profiles.find((p) => p.id === effectiveScope);
 
   const scopedAccounts = useMemo(
-    () => (effectiveScope === "all" ? accounts : accounts.filter((a) => a.watchId === effectiveScope)),
+    () => (effectiveScope === "all" ? accounts : accounts.filter((a) => accountEntityIds(a).includes(effectiveScope))),
     [accounts, effectiveScope],
   );
 
@@ -1627,7 +1914,8 @@ export function EchoWorkbench(
     return last || now;
   }, [contents]);
   const allContents = useMemo(
-    () => contents.filter((c) => effectiveScope === "all" || c.watchId === effectiveScope),
+    () =>
+      contents.filter((c) => effectiveScope === "all" || c.watchId === effectiveScope || Boolean(c.entityIds?.includes(effectiveScope))),
     [contents, effectiveScope],
   );
   const scopedContents = useMemo(() => inRange(allContents, rangeKey, anchorNow, true), [allContents, rangeKey, anchorNow]);
@@ -1656,16 +1944,16 @@ export function EchoWorkbench(
     );
   }
 
-  if (profiles.length === 0 && accounts.length === 0 && contents.length === 0 && routeKind === "") {
-    return <EmptyProfilesView {...props} />;
-  }
-
   const voicedPosts = scopedContents.filter(hasFeedback);
 
   const canCreate = !closed && steward;
+  const canAddAccount = !closed && (steward || profiles.some((p) => p.canEditProfile));
   const canEditActive = !closed && Boolean(activeProfile?.canEditProfile);
-  const targetWatchIds =
+  const hasUnlinkedAccounts = accounts.some((a) => !accountHasEntities(a));
+  const baseWatchIds =
     effectiveScope !== "all" ? (activeProfile?.canManage ? [effectiveScope] : []) : profiles.filter((p) => p.canManage).map((p) => p.id);
+  const targetWatchIds =
+    effectiveScope === "all" && steward && hasUnlinkedAccounts ? [...baseWatchIds, UNLINKED_ACCOUNT_TARGET] : baseWatchIds;
   const canSync = !closed && svcAvailable && targetWatchIds.length > 0;
 
   const targetJobs = targetWatchIds.map((id) => jobs.get(id)).filter((j): j is EchoJobView => j !== undefined);
@@ -1714,23 +2002,36 @@ export function EchoWorkbench(
   const decodedAccKey = accountKey ? decodeURIComponent(accountKey) : "";
   const activeAccount: EchoAccountSummary | undefined = decodedAccKey ? accounts.find((a) => a.key === decodedAccKey) : undefined;
 
-  const syncOf = (account: EchoAccountSummary) =>
-    syncRows?.find((row) => row.target === account.watchId && row.pf === account.pf && row.handle === account.handle.toLowerCase());
-  const audienceOf = (account: EchoAccountSummary) =>
-    audienceRows?.find((row) => row.target === account.watchId && row.pf === account.pf && row.handle === account.handle.toLowerCase());
+  const syncOf = (account: EchoAccountSummary) => {
+    const h = account.handle.toLowerCase();
+    return (
+      syncRows?.find((row) => row.target === account.watchId && row.pf === account.pf && row.handle === h) ??
+      syncRows?.find((row) => row.pf === account.pf && row.handle === h)
+    );
+  };
+  const audienceOf = (account: EchoAccountSummary) => {
+    const h = account.handle.toLowerCase();
+    return (
+      audienceRows?.find((row) => row.target === account.watchId && row.pf === account.pf && row.handle === h) ??
+      audienceRows?.find((row) => row.pf === account.pf && row.handle === h)
+    );
+  };
   const renderMainPane = (): ReactNode => {
     if (routeKind === "accounts" && activeAccount) {
       const accountPosts = scopedContents.filter((p) => belongsTo(p, activeAccount));
       const sync = syncOf(activeAccount);
-      const ownerProfile = profiles.find((p) => p.id === activeAccount.watchId);
-      const canAddAccountPost = !closed && Boolean(ownerProfile?.canAddLink && activeAccount.watchId);
+      const ownerProfile =
+        profiles.find((p) => accountEntityIds(activeAccount).includes(p.id) && p.canAddLink) ??
+        profiles.find((p) => p.id === activeAccount.watchId);
+      const addPostTarget = ownerProfile?.id ?? (steward ? UNLINKED_ACCOUNT_TARGET : undefined);
+      const canAddAccountPost = !closed && Boolean(addPostTarget && (ownerProfile?.canAddLink || steward));
 
       const onAddOwnPost = (ev: FormEvent): void => {
         ev.preventDefault();
-        if (!activeAccount.watchId || !parseUrlLocally(newPostUrl)) return;
+        if (!addPostTarget || !parseUrlLocally(newPostUrl)) return;
         const raw = newPostUrl.trim();
         setNewPostUrl("");
-        void addLink(activeAccount.watchId, raw, {
+        void addLink(addPostTarget, raw, {
           role: "own",
           ...(activeAccount.pf === "ins" ? { accountKey: activeAccount.key } : {}),
         }).catch((err: unknown) => toast(err instanceof Error ? err.message : String(err), true));
@@ -1748,7 +2049,14 @@ export function EchoWorkbench(
               </h2>
               <span className="ec-tag">{sourceLabelOf(activeAccount.sourceKind, t)}</span>
             </div>
-            <span className="ec-muted">{activeAccount.ownerTitle}</span>
+            <div className="ec-wb-head-meta">
+              <span className="ec-muted">{accountEntityLabel(activeAccount, t)}</span>
+              {canAddAccount ? (
+                <a className="ec-btn" href={`/echo/link/${encodeURIComponent(activeAccount.key)}`}>
+                  {t("Link Entity")}
+                </a>
+              ) : null}
+            </div>
           </div>
 
           {sync ? <SyncSummary sync={sync} t={t} /> : null}
@@ -1807,7 +2115,7 @@ export function EchoWorkbench(
             <div className="ec-wb-head-ops">
               {canEditActive && activeProfile ? (
                 <a className="ec-btn" href={`/echo/edit/${encodeURIComponent(activeProfile.id)}`}>
-                  {t("Edit")}
+                  {t("Edit Entity")}
                 </a>
               ) : null}
               {canSync ? (
@@ -1815,9 +2123,9 @@ export function EchoWorkbench(
                   {syncActive ? t("Syncing…") : t("Sync")}
                 </button>
               ) : null}
-              {canCreate ? (
-                <a className="ec-btn primary" href="/echo/new">
-                  {t("New Profile")}
+              {canAddAccount ? (
+                <a className="ec-btn primary" href="/echo/add-account">
+                  {t("Add Account")}
                 </a>
               ) : null}
             </div>
@@ -1835,7 +2143,7 @@ export function EchoWorkbench(
                   <thead>
                     <tr>
                       <th>{t("Account")}</th>
-                      <th>{t("Profile")}</th>
+                      <th>{t("Entity")}</th>
                       <th className="ec-audience-cell">
                         {t("Followers")}
                         <span className="ec-audience-owner">{t("Since last count")}</span>
@@ -1849,95 +2157,126 @@ export function EchoWorkbench(
                     </tr>
                   </thead>
                   <tbody>
-                    {scopedAccounts.map((acc) => (
-                      <tr
-                        key={acc.key}
-                        className="ec-wb-row ec-acc-row"
-                        tabIndex={0}
-                        onClick={() => {
-                          actions.setAccountBack("accounts");
-                          go(`/echo/accounts/${encodeURIComponent(acc.key)}`);
-                        }}
-                        onKeyDown={(ev) => {
-                          if (ev.key === "Enter" || ev.key === " ") {
-                            ev.preventDefault();
+                    {scopedAccounts.map((acc) => {
+                      const hasEnt = accountHasEntities(acc);
+                      return (
+                        <tr
+                          key={acc.key}
+                          className="ec-wb-row ec-acc-row"
+                          tabIndex={0}
+                          onClick={() => {
                             actions.setAccountBack("accounts");
                             go(`/echo/accounts/${encodeURIComponent(acc.key)}`);
-                          }
-                        }}
-                      >
-                        <td>
-                          <PlatformPill pf={acc.pf} /> <strong>@{acc.handle}</strong>
-                        </td>
-                        <td>
-                          {acc.ownerTitle} · <span className="ec-muted">{profileKindLabel(acc.profileKind ?? "org", t)}</span>
-                          <span className="ec-audience-owner ec-muted" title={t("Source")}>
-                            {sourceLabelOf(acc.sourceKind, t)}
-                          </span>
-                        </td>
-                        <td className="ec-audience-cell">
-                          <Audience pf={acc.pf} available={audienceRows !== undefined} audience={audienceOf(acc)} t={t} />
-                        </td>
-                        <td className="num">
-                          <strong>{fmt.number(acc.postCount)}</strong>
-                        </td>
-                        <td className="num">{countLabel(acc.views)}</td>
-                        <td className="num">{countLabel(acc.likes)}</td>
-                        <td className="num">{countLabel(acc.platformReplies)}</td>
-                        <td className="num">{countLabel(acc.saves)}</td>
-                        <td>
-                          {accountHasFeedback(acc) ? (
-                            <span>
-                              {t("Support {sup}% · Criticism {cri}%", {
-                                sup: acc.sentiment.positivePct,
-                                cri: acc.sentiment.negativePct,
-                              })}
-                            </span>
-                          ) : (
-                            <span className="ec-muted">{feedbackStatus(acc, t)}</span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
+                          }}
+                          onKeyDown={(ev) => {
+                            if (ev.key === "Enter" || ev.key === " ") {
+                              ev.preventDefault();
+                              actions.setAccountBack("accounts");
+                              go(`/echo/accounts/${encodeURIComponent(acc.key)}`);
+                            }
+                          }}
+                        >
+                          <td>
+                            <PlatformPill pf={acc.pf} /> <strong>@{acc.handle}</strong>
+                          </td>
+                          <td>
+                            <div className="ec-wb-entity-cell">
+                              <div className="ec-wb-entity-line">
+                                <span className={hasEnt ? undefined : "ec-muted"}>{accountEntityLabel(acc, t)}</span>
+                                {canAddAccount ? (
+                                  <button
+                                    type="button"
+                                    className="ec-wb-link-btn"
+                                    onClick={(ev) => {
+                                      ev.stopPropagation();
+                                      go(`/echo/link/${encodeURIComponent(acc.key)}`);
+                                    }}
+                                  >
+                                    {hasEnt ? t("Edit") : t("Link Entity")}
+                                  </button>
+                                ) : null}
+                              </div>
+                              <span className="ec-audience-owner ec-muted" title={t("Source")}>
+                                {sourceLabelOf(acc.sourceKind, t)}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="ec-audience-cell">
+                            <Audience pf={acc.pf} available={audienceRows !== undefined} audience={audienceOf(acc)} t={t} />
+                          </td>
+                          <td className="num">
+                            <strong>{fmt.number(acc.postCount)}</strong>
+                          </td>
+                          <td className="num">{countLabel(acc.views)}</td>
+                          <td className="num">{countLabel(acc.likes)}</td>
+                          <td className="num">{countLabel(acc.platformReplies)}</td>
+                          <td className="num">{countLabel(acc.saves)}</td>
+                          <td>
+                            {accountHasFeedback(acc) ? (
+                              <span>
+                                {t("Support {sup}% · Criticism {cri}%", {
+                                  sup: acc.sentiment.positivePct,
+                                  cri: acc.sentiment.negativePct,
+                                })}
+                              </span>
+                            ) : (
+                              <span className="ec-muted">{feedbackStatus(acc, t)}</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
 
               <div className="ec-wb-mobile-only">
-                {scopedAccounts.map((acc) => (
-                  <button
-                    key={acc.key}
-                    type="button"
-                    className="ec-wb-mobile-row"
-                    onClick={() => {
-                      actions.setAccountBack("accounts");
-                      go(`/echo/accounts/${encodeURIComponent(acc.key)}`);
-                    }}
-                  >
-                    <div className="ec-wb-mobile-top">
-                      <strong>
-                        {platformName(acc.pf, t)} · @{acc.handle}
-                      </strong>
-                      <span className="ec-tag">{sourceLabelOf(acc.sourceKind, t)}</span>
+                {scopedAccounts.map((acc) => {
+                  const hasEnt = accountHasEntities(acc);
+                  return (
+                    <div key={acc.key} className="ec-wb-mobile-card">
+                      <button
+                        type="button"
+                        className="ec-wb-mobile-row"
+                        onClick={() => {
+                          actions.setAccountBack("accounts");
+                          go(`/echo/accounts/${encodeURIComponent(acc.key)}`);
+                        }}
+                      >
+                        <div className="ec-wb-mobile-top">
+                          <strong>
+                            {platformName(acc.pf, t)} · @{acc.handle}
+                          </strong>
+                          <span className="ec-tag">{sourceLabelOf(acc.sourceKind, t)}</span>
+                        </div>
+                        <div className="ec-wb-mobile-sub">
+                          <span>
+                            {accountEntityLabel(acc, t)} · {t("{n, plural, one {# post} other {# posts}}", { n: acc.postCount })}
+                          </span>
+                          <span>
+                            {accountHasFeedback(acc) ? t("{pct}% support", { pct: acc.sentiment.positivePct }) : feedbackStatus(acc, t)}
+                          </span>
+                        </div>
+                        <div className="ec-wb-mobile-sub">
+                          <span>
+                            {t("Followers")}
+                            {audienceOf(acc)?.change !== undefined ? <> · {t("Since last count")}</> : null}
+                          </span>
+                          <Audience pf={acc.pf} available={audienceRows !== undefined} audience={audienceOf(acc)} t={t} />
+                        </div>
+                        <PostCounts item={acc} t={t} />
+                      </button>
+                      {canAddAccount ? (
+                        <div className="ec-wb-mobile-ops">
+                          <span className="ec-muted">{accountEntityLabel(acc, t)}</span>
+                          <button type="button" className="ec-wb-link-btn" onClick={() => go(`/echo/link/${encodeURIComponent(acc.key)}`)}>
+                            {hasEnt ? t("Edit") : t("Link Entity")}
+                          </button>
+                        </div>
+                      ) : null}
                     </div>
-                    <div className="ec-wb-mobile-sub">
-                      <span>
-                        {acc.ownerTitle} · {t("{n, plural, one {# post} other {# posts}}", { n: acc.postCount })}
-                      </span>
-                      <span>
-                        {accountHasFeedback(acc) ? t("{pct}% support", { pct: acc.sentiment.positivePct }) : feedbackStatus(acc, t)}
-                      </span>
-                    </div>
-                    <div className="ec-wb-mobile-sub">
-                      <span>
-                        {t("Followers")}
-                        {audienceOf(acc)?.change !== undefined ? <> · {t("Since last count")}</> : null}
-                      </span>
-                      <Audience pf={acc.pf} available={audienceRows !== undefined} audience={audienceOf(acc)} t={t} />
-                    </div>
-                    <PostCounts item={acc} t={t} />
-                  </button>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
@@ -2066,9 +2405,9 @@ export function EchoWorkbench(
 
         <div className="ec-wb-secbar">
           <h2 className="ec-wb-sec-h2">{t("Accounts")}</h2>
-          {canCreate ? (
-            <a className="ec-link-subtle" href="/echo/new">
-              {t("New Profile")}
+          {canAddAccount ? (
+            <a className="ec-link-subtle" href="/echo/add-account">
+              {t("Add Account")}
             </a>
           ) : null}
         </div>
@@ -2096,8 +2435,8 @@ export function EchoWorkbench(
                       <strong>@{acc.handle}</strong>
                     </div>
                     <span className="ec-muted">
-                      {acc.ownerTitle} · {profileKindLabel(acc.profileKind ?? "org", t)} ·{" "}
-                      {t("{n, plural, one {# post} other {# posts}}", { n: acc.postCount })} · {sourceLabelOf(acc.sourceKind, t)}
+                      {accountEntityLabel(acc, t)} · {t("{n, plural, one {# post} other {# posts}}", { n: acc.postCount })} ·{" "}
+                      {sourceLabelOf(acc.sourceKind, t)}
                     </span>
                   </div>
 
@@ -2166,8 +2505,8 @@ export function EchoWorkbench(
               <strong>{activeProfile ? activeProfile.title : t("All")}</strong>
               <span className="ec-muted">
                 {activeProfile
-                  ? `${profileKindLabel(activeProfile.kind, t)} · ${t("{n, plural, one {# account} other {# accounts}}", { n: activeProfile.accountCount })}`
-                  : `${t("{p, plural, one {# profile} other {# profiles}}", { p: profiles.length })} · ${t("{n, plural, one {# account} other {# accounts}}", { n: accounts.length })}`}
+                  ? t("{n, plural, one {# account} other {# accounts}}", { n: activeProfile.accountCount })
+                  : `${t("{p, plural, one {# entity} other {# entities}}", { p: profiles.length })} · ${t("{n, plural, one {# account} other {# accounts}}", { n: accounts.length })}`}
               </span>
             </div>
             <span aria-hidden="true">▾</span>
@@ -2197,14 +2536,14 @@ export function EchoWorkbench(
                   }}
                 >
                   <span>
-                    <strong>{p.title}</strong> · {profileKindLabel(p.kind, t)}
+                    <strong>{p.title}</strong>
                   </span>
                   <span className="ec-muted">{p.accountCount}</span>
                 </button>
               ))}
               {canCreate ? (
                 <a className="ec-wb-pop-item add" href="/echo/new" onClick={() => setScopeOpen(false)}>
-                  {t("New Profile")}
+                  {t("New Entity")}
                 </a>
               ) : null}
             </div>

@@ -3685,3 +3685,64 @@ a.ec-backlink-card:hover {
     max-width: none;
   }
 }
+
+.ec-wb-entity-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.ec-wb-entity-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ec-wb-link-btn {
+  padding: 2px 8px;
+  font-size: var(--ui-text-xs);
+  border-radius: var(--ui-radius-full);
+  border: 1px solid var(--ui-line);
+  background: var(--ui-raised);
+  color: var(--ui-accent);
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.ec-wb-link-btn:hover {
+  background: var(--ui-soft);
+}
+
+.ec-wb-head-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ec-wb-mobile-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--ui-line);
+}
+
+.ec-wb-mobile-card:first-child {
+  border-top: 0;
+}
+
+.ec-wb-mobile-card .ec-wb-mobile-row {
+  padding: 0;
+  border-top: 0;
+}
+
+.ec-wb-mobile-ops {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--ui-text-xs);
+}
