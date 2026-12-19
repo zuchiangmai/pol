@@ -407,6 +407,13 @@ export function Beds({
 const staleText = (s: RoomStay, now: number): string | null =>
   s.winTo !== null && now - s.winTo > STALE_MS ? t("Room sensors haven’t uploaded since {time}", { time: fmt.stamp(s.winTo) }) : null;
 
+const emptyText = (s: RoomStay, syncing: boolean): string =>
+  s.pulled !== null
+    ? t("This room’s sensors aren’t sending data right now.")
+    : syncing
+      ? t("Loading…")
+      : t("Couldn’t load this room’s data. Connect to the internet and try again.");
+
 const gapText = (s: RoomStay): string | null =>
   s.gap
     ? t("Readings from {from} to {to} were past the 30-day limit and couldn’t be saved.", {
@@ -494,7 +501,7 @@ function StayBody({ deps, room, stay, left }: { deps: Deps; room: RoomView; stay
         {msg && (msg.bad || !stale) ? <p className={msg.bad ? "h-warn" : "h-ok"}>{msg.text}</p> : null}
       </div>
       <Now readings={room.readings} pick={setCode} picked={shown} />
-      {room.readings.some((r) => r.side === null && AIR_CODES.includes(r.code)) ? (
+      {quantize(now) > stay.from && room.readings.some((r) => r.side === null && AIR_CODES.includes(r.code)) ? (
         <Trend deps={deps} stay={stay} code={shown} readings={room.readings} />
       ) : null}
       <Beds
@@ -512,7 +519,7 @@ function StayBody({ deps, room, stay, left }: { deps: Deps; room: RoomView; stay
       {room.readings.length && !room.readings.some((r) => BED_CODES.has(r.code) && r.at >= stay.from && r.value !== null) ? (
         <p className="h-help">{t("No mattress data for this stay yet. Not every room has a connected mattress.")}</p>
       ) : null}
-      {room.readings.length ? null : <p className="h-help">{t("No data yet. Readings show up here a few minutes after check-in.")}</p>}
+      {room.readings.length ? null : <p className="h-help">{emptyText(stay, room.syncing || pulling)}</p>}
       {active ? <p className="h-note">{t("Your stay doesn’t end by itself. Tap “I’ve Left” when you leave.")}</p> : null}
       {active ? (
         <Confirm
@@ -605,11 +612,7 @@ export function RoomCard({ deps, room }: { deps: Deps; room: RoomView }) {
         {stay.winTo ? <span className="h-cat-d">{fmt.ago(stay.winTo)}</span> : null}
       </header>
       <div className="h-sroom-b">
-        {values.length ? (
-          <CardValues rows={values} />
-        ) : (
-          <p className="h-cat-none">{t("No data yet. Readings show up here a few minutes after check-in.")}</p>
-        )}
+        {values.length ? <CardValues rows={values} /> : <p className="h-cat-none">{emptyText(stay, room.syncing)}</p>}
         {tempSum && trendy ? (
           <div className="h-sroom-trend">
             <p>

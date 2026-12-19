@@ -7319,6 +7319,12 @@
     },
     {
       "s": "No new result"
+    },
+    {
+      "s": "This room’s sensors aren’t sending data right now."
+    },
+    {
+      "s": "Couldn’t load this room’s data. Connect to the internet and try again."
     }
   ],
   "hall": [

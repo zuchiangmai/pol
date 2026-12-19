@@ -232,7 +232,7 @@ describe("room flow", () => {
     expect(db.all<{ value: number | null }>("SELECT value FROM observation ORDER BY start_ms")).toEqual([{ value: 600 }, { value: null }]);
   });
 
-  it("keeps no reading from before check-in or its first two minutes, whichever sensor it is from", async () => {
+  it("shows the air as it was at check-in right away, but nothing from before it and no mattress reading from the first two minutes", async () => {
     const pt = (seq: number, t: number, v: number, o = {}) => ({
       seq,
       code: "x:room_co2",
@@ -244,11 +244,23 @@ describe("room flow", () => {
     });
     const { room, db } = scripted([
       IN,
-      page({ next: 4, points: [pt(1, -1000, 400, { pre: true }), pt(2, 0, 500), pt(3, 119_999, 600), pt(4, 120_000, 700)] }),
+      page({
+        next: 5,
+        points: [
+          pt(1, -1000, 400, { pre: true }),
+          pt(2, 0, 500),
+          pt(3, 119_999, 600),
+          pt(4, 0, 31, { code: "x:bed_temperature", u: "°C" }),
+          pt(5, 119_999, 1, { code: "x:bed_occupied", u: undefined }),
+        ],
+      }),
     ]);
     await room.checkIn("e1-east", PLACE);
     await room.pull(S1);
-    expect(db.all<{ value: number }>("SELECT value FROM observation")).toEqual([{ value: 700 }]);
+    expect(readings(db)).toEqual([
+      { ext: "e1-east", code: "x:room_co2", t: IN.from, value: 500 },
+      { ext: "e1-east", code: "x:room_co2", t: IN.from + 119_999, value: 600 },
+    ]);
   });
 
   it("drops a stay thirty days after it ended, closing it first if it never finished", async () => {
