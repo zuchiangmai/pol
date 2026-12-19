@@ -61,7 +61,8 @@ test("a city's public set is read with queries, compared after, kept up by the s
   expect(read.every((params) => params.get("to") === CITY && params.get("type") === "ev/*" && params.has("all"))).toBe(true);
   expect(read.map((params) => params.has("from"))).toEqual([false, true, true]);
   await settled();
-  expect(count("POST zu-diff")).toBeGreaterThan(0);
+  expect(count("GET pol-diff-sum")).toBeGreaterThan(0);
+  expect(count("POST zu-diff")).toBe(0);
   const reads = count("GET zu-recs");
 
   const diffs = count("POST zu-diff");
@@ -96,7 +97,7 @@ test("a city's public set is read with queries, compared after, kept up by the s
       ]),
     { timeout: 5_000 },
   );
-  expect(count("POST zu-diff")).toBeGreaterThan(diffs);
+  expect(count("POST zu-diff")).toBe(diffs);
   expect(count("GET zu-recs")).toBe(reads);
 });
 

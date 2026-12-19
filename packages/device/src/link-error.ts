@@ -14,6 +14,17 @@ export function wordOfStatus(status: number, always = false): string {
   return "bad";
 }
 
+const RETRY_AFTER_SECONDS = /^(0|[1-9][0-9]*)$/;
+
+export function parseRetryAfterMs(header: string | null | undefined): number | undefined {
+  if (!header) return undefined;
+  const trimmed = header.trim();
+  if (!RETRY_AFTER_SECONDS.test(trimmed)) return undefined;
+  const seconds = Number(trimmed);
+  if (!Number.isSafeInteger(seconds) || seconds < 0) return undefined;
+  return seconds * 1_000;
+}
+
 const SENTENCES: Readonly<Record<string, string>> = {
   offline: "You’re offline.",
   timeout: "The city’s server didn’t respond in time.",
@@ -51,13 +62,15 @@ export class LinkError extends Error {
   /** The HTTP status of the answer; 0 when none came. */
   readonly status: number;
   readonly detail: string;
+  readonly retryAfterMs?: number | undefined;
 
-  constructor(word: string, status: number, detail: string, message = sentenceOf(word)) {
+  constructor(word: string, status: number, detail: string, message = sentenceOf(word), retryAfterMs?: number) {
     super(message);
     this.word = word;
     this.step = stepOf(word);
     this.status = status;
     this.detail = detail;
+    if (retryAfterMs !== undefined) this.retryAfterMs = retryAfterMs;
   }
 }
 

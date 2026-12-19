@@ -1,6 +1,7 @@
 import { field, fields, type LiveFields, liveConfig, type UnwrappedLive } from "@pol/boot/config";
 import {
   asHeader,
+  base64urlEncode,
   Cid,
   compareRecent,
   type Diff,
@@ -9,9 +10,9 @@ import {
   decode,
   diffWithHost,
   encode,
+  equalBytes,
   type Header,
   type LiveEvent,
-  liveEvents,
   liveUrl,
   NegentropyStorage,
   type NegentropyView,
@@ -23,7 +24,8 @@ import {
 } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import type { LinkState } from "./link.ts";
-import { LinkError, wordOfStatus } from "./link-error.ts";
+import { LinkError, parseRetryAfterMs, wordOfStatus } from "./link-error.ts";
+import { readLiveStream } from "./live-stream.ts";
 import type { MultiTabCoordEnv, OpfsChannelLike } from "./opfs-db.ts";
 import type { Arrival, Entry, RecordQuery } from "./records.ts";
 import type { RegistrationState } from "./registration.ts";
@@ -80,7 +82,24 @@ type SyncBusMessage =
   | { readonly kind: "want"; readonly query: RecordQuery }
   | { readonly kind: "now"; readonly query?: RecordQuery }
   | { readonly kind: "kick" }
+  | { readonly kind: "takeover" }
   | { readonly kind: "synced"; readonly id: string; readonly syncedAt: number; readonly from?: string };
+
+interface DiffSumEntry {
+  readonly run: Run;
+  readonly localSum: Uint8Array;
+  readonly resolve: (matched: boolean) => void;
+  readonly reject: (err: unknown) => void;
+}
+
+interface DiffSumBatch {
+  readonly authed: boolean;
+  readonly me: string | undefined;
+  preparing: number;
+  windowClosed: boolean;
+  flushed: boolean;
+  readonly ready: DiffSumEntry[];
+}
 
 declare module "cordis" {
   interface Context {
@@ -121,6 +140,7 @@ export class SyncService extends Service {
     liveRetryMs: v(i(1, 600_000, 500)),
     liveRetryMaxMs: v(i(1, 3_600_000, 30_000)),
     liveSpreadMs: v(i(0, 600_000, 3_000)),
+    hiddenGraceMs: v(i(0, 600_000, 60_000)),
     keepSorted: v(i(0, 100_000_000, 200_000)),
     city: s(""),
     bootKickMs: i(0, 60_000, 0),
@@ -146,12 +166,21 @@ export class SyncService extends Service {
     lot: 1,
     stopped: false,
     seq: 0,
+    coordEnv: undefined as MultiTabCoordEnv | undefined,
+    hiddenTimer: undefined as ReturnType<typeof setTimeout> | undefined,
     pageHidden: false,
     liveFailures: 0,
     liveRetryTimer: undefined as ReturnType<typeof setTimeout> | undefined,
     busyFailures: 0,
     busyTimer: undefined as ReturnType<typeof setTimeout> | undefined,
     busyRuns: new Map<Run, number>(),
+    busyOutbox: false,
+    streamCursors: new Map<string, string>(),
+    diffSumUnsupportedOrigin: undefined as string | undefined,
+    diffSumBatches: {
+      public: undefined as DiffSumBatch | undefined,
+      authed: undefined as DiffSumBatch | undefined,
+    },
     due: new Set<ReturnType<typeof setTimeout>>(),
     sorted: new Map<string, NegentropyView>(),
     sortedItems: 0,
@@ -184,7 +213,7 @@ export class SyncService extends Service {
           const filter = this.streamOf(run.set);
           if (!config.live || !filter || this.s.unwatched.has(idOf(filter))) run.again = true;
         }
-        this.resumeBusy();
+        if (this.s.busyTimer === undefined) this.resumeBusy();
         this.kick();
       } else if (state === "down") {
         this.release("pending");
@@ -200,17 +229,20 @@ export class SyncService extends Service {
       this.s.authEpoch = ++this.s.seq;
       let reopened = false;
       const ownStreamId = idOf({ by: did });
+      this.s.streamCursors.delete(ownStreamId);
       if (this.s.unwatched.delete(ownStreamId)) {
         this.s.authUnwatched.delete(ownStreamId);
         reopened = true;
       }
       for (const id of [...this.s.authUnwatched]) {
         this.s.authUnwatched.delete(id);
+        this.s.streamCursors.delete(id);
         if (this.s.unwatched.delete(id)) reopened = true;
       }
       for (const [id, stream] of [...this.s.streams]) {
         if (stream.ctrl.signal.aborted) continue;
         if (stream.filter.by === did) {
+          this.s.streamCursors.delete(id);
           this.closeStream(id, stream);
           reopened = true;
         }
@@ -247,7 +279,12 @@ export class SyncService extends Service {
       }
     });
     ctx.on("store/batch", (headers) => this.changed(headers));
-    ctx.on("store/reset", () => this.reconcileOutboxState());
+    ctx.on("store/reset", () => {
+      this.s.sorted.clear();
+      this.s.sortedItems = 0;
+      this.s.streamCursors.clear();
+      this.reconcileOutboxState();
+    });
     ctx.on("loader/volatile-update", () => {
       if (this.s.stopped) return;
       this.s.lot = Math.min(config.deliverLimit, this.s.lot);
@@ -275,20 +312,29 @@ export class SyncService extends Service {
         }
       ).document;
       const onVisibility = (): void => {
-        if (this.isPageHidden()) this.enterHidden();
-        else this.enterVisible();
+        this.handleVisibilityChange();
       };
-      const onPageHide = (): void => {
-        this.enterHidden();
+      const onPageHide = (event?: Event & { readonly persisted?: boolean }): void => {
+        this.handlePageHide(event?.persisted === true);
       };
-      const onPageShow = (): void => {
-        if (!this.isPageHidden()) this.enterVisible();
+      const onPageShow = (event?: Event & { readonly persisted?: boolean }): void => {
+        this.handlePageShow(event?.persisted === true);
+      };
+      const onFreeze = (): void => {
+        this.handleFreeze();
+      };
+      const onResume = (): void => {
+        this.handleResume();
       };
       target.addEventListener?.("visibilitychange", onVisibility);
       target.addEventListener?.("pagehide", onPageHide);
       target.addEventListener?.("pageshow", onPageShow);
+      target.addEventListener?.("freeze", onFreeze);
+      target.addEventListener?.("resume", onResume);
       if (doc && !Object.is(doc, target)) {
         doc.addEventListener?.("visibilitychange", onVisibility);
+        doc.addEventListener?.("freeze", onFreeze);
+        doc.addEventListener?.("resume", onResume);
       }
       let bootKick: ReturnType<typeof setTimeout> | undefined;
       let finishElect: (() => void) | undefined;
@@ -323,13 +369,20 @@ export class SyncService extends Service {
       return () => {
         this.s.stopped = true;
         finishElect?.();
+        this.cancelHiddenTimer();
+        this.clearBusyState();
+        this.cancelDiffSumBatches();
         this.stopSyncCoordination();
         clearTimeout(bootKick);
         target.removeEventListener?.("visibilitychange", onVisibility);
         target.removeEventListener?.("pagehide", onPageHide);
         target.removeEventListener?.("pageshow", onPageShow);
+        target.removeEventListener?.("freeze", onFreeze);
+        target.removeEventListener?.("resume", onResume);
         if (doc && !Object.is(doc, target)) {
           doc.removeEventListener?.("visibilitychange", onVisibility);
+          doc.removeEventListener?.("freeze", onFreeze);
+          doc.removeEventListener?.("resume", onResume);
         }
         this.clearDueTimers();
         this.closeAllStreams();
@@ -447,12 +500,87 @@ export class SyncService extends Service {
     }
   }
 
-  private isPageHidden(env?: MultiTabCoordEnv): boolean {
-    if (env?.page?.hidden !== undefined) return env.page.hidden;
+  private isPageHidden(env = this.s.coordEnv): boolean {
+    if (env?.page?.hidden === true) return true;
     return (globalThis as { document?: { visibilityState?: string } }).document?.visibilityState === "hidden";
   }
 
+  private cancelHiddenTimer(): void {
+    if (this.s.hiddenTimer !== undefined) {
+      clearTimeout(this.s.hiddenTimer);
+      this.s.hiddenTimer = undefined;
+    }
+  }
+
+  private handleVisibilityChange(): void {
+    if (this.s.stopped) return;
+    if (this.isPageHidden()) {
+      if (this.s.pageHidden && (this.s.syncSuspended || !this.s.coordEnv?.locks)) return;
+      if (this.config.hiddenGraceMs <= 0) {
+        this.cancelHiddenTimer();
+        if (this.s.coordEnv?.locks) this.suspendSyncLeadership();
+        this.enterHidden();
+        return;
+      }
+      if (this.s.hiddenTimer !== undefined) return;
+      const timer = setTimeout(() => {
+        if (this.s.hiddenTimer !== timer) return;
+        this.s.hiddenTimer = undefined;
+        if (this.s.stopped || !this.isPageHidden()) return;
+        if (this.s.coordEnv?.locks) this.suspendSyncLeadership();
+        this.enterHidden();
+      }, this.config.hiddenGraceMs);
+      this.s.hiddenTimer = timer;
+      return;
+    }
+    this.resumeVisible();
+  }
+
+  private handlePageHide(persisted: boolean): void {
+    if (this.s.stopped) return;
+    this.cancelHiddenTimer();
+    if (this.s.coordEnv?.locks) {
+      if (persisted) this.suspendSyncLeadership();
+      else this.stopSyncCoordination();
+    }
+    this.enterHidden();
+  }
+
+  private handlePageShow(persisted: boolean): void {
+    if (this.s.stopped || this.isPageHidden()) return;
+    if (persisted || this.s.pageHidden || this.s.syncSuspended) this.resumeVisible();
+  }
+
+  private handleFreeze(): void {
+    if (this.s.stopped) return;
+    this.cancelHiddenTimer();
+    if (this.s.coordEnv?.locks) this.suspendSyncLeadership();
+    this.enterHidden();
+  }
+
+  private handleResume(): void {
+    if (this.s.stopped || this.isPageHidden()) return;
+    this.resumeVisible();
+  }
+
+  private resumeVisible(): void {
+    this.cancelHiddenTimer();
+    const env = this.s.coordEnv;
+    const lockKey = this.s.syncLockKey;
+    if (env?.locks && lockKey) {
+      if (this.s.syncSuspended) {
+        this.s.syncSuspended = false;
+        this.postSyncBus({ kind: "takeover" });
+        void this.electSyncLock(env, lockKey);
+      } else if (!this.leads()) {
+        this.postSyncBus({ kind: "takeover" });
+      }
+    }
+    if (this.s.pageHidden) this.enterVisible();
+  }
+
   private async startSyncCoordination(env: MultiTabCoordEnv | undefined): Promise<void> {
+    this.s.coordEnv = env;
     if (!env?.locks || this.s.stopped) {
       this.s.syncLeader = true;
       return;
@@ -466,6 +594,14 @@ export class SyncService extends Service {
       if (this.s.stopped) return;
       const msg = event.data as Partial<SyncBusMessage> | null;
       if (!msg || typeof msg.kind !== "string") return;
+      if (msg.kind === "takeover") {
+        if (this.isPageHidden(env)) {
+          this.cancelHiddenTimer();
+          this.suspendSyncLeadership();
+          this.enterHidden();
+        }
+        return;
+      }
       if (msg.kind === "synced" && typeof msg.id === "string" && typeof msg.syncedAt === "number") {
         if (this.leads()) return;
         const run = this.s.runs.get(msg.id);
@@ -487,31 +623,20 @@ export class SyncService extends Service {
     };
     bus?.addEventListener("message", onBus);
 
-    const tryResumeLeadership = (): void => {
-      if (this.s.stopped || !this.s.syncSuspended || this.isPageHidden(env)) return;
-      this.s.syncSuspended = false;
-      void this.electSyncLock(env, lockKey);
-    };
     const onPageHide = (event: { readonly persisted?: boolean }): void => {
-      if (event.persisted === true) this.suspendSyncLeadership();
-      else this.stopSyncCoordination();
+      this.handlePageHide(event.persisted === true);
     };
     const onPageShow = (event: { readonly persisted?: boolean }): void => {
-      if (event.persisted === true) tryResumeLeadership();
+      this.handlePageShow(event.persisted === true);
     };
     const onFreeze = (): void => {
-      this.suspendSyncLeadership();
+      this.handleFreeze();
     };
     const onResume = (): void => {
-      tryResumeLeadership();
+      this.handleResume();
     };
     const onVisibility = (): void => {
-      if (this.s.stopped) return;
-      if (this.isPageHidden(env)) {
-        this.suspendSyncLeadership();
-        return;
-      }
-      tryResumeLeadership();
+      this.handleVisibilityChange();
     };
     env.page?.addEventListener("pagehide", onPageHide);
     env.page?.addEventListener("pageshow", onPageShow);
@@ -529,10 +654,13 @@ export class SyncService extends Service {
     };
 
     if (this.isPageHidden(env)) {
+      this.cancelHiddenTimer();
+      this.s.pageHidden = true;
       this.s.syncSuspended = true;
       this.s.syncLeader = false;
       return;
     }
+    this.postSyncBus({ kind: "takeover" });
     await this.electSyncLock(env, lockKey);
   }
 
@@ -645,37 +773,47 @@ export class SyncService extends Service {
     for (const wait of this.s.due) clearTimeout(wait);
     this.s.due.clear();
     this.s.liveRetryTimer = undefined;
-    this.s.busyTimer = undefined;
-    this.s.busyRuns.clear();
   }
 
-  private scheduleBusyRetry(run?: Run): void {
+  private clearBusyState(): void {
+    if (this.s.busyTimer !== undefined) {
+      clearTimeout(this.s.busyTimer);
+      this.s.busyTimer = undefined;
+    }
+    this.s.busyRuns.clear();
+    this.s.busyOutbox = false;
+  }
+
+  private scheduleBusyRetry(run?: Run, retryAfterMs?: number): void {
     if (run) this.s.busyRuns.set(run, ++this.s.seq);
-    if (this.s.stopped || this.s.pageHidden || this.isPageHidden() || this.home.link.state !== "up") return;
+    else this.s.busyOutbox = true;
+    if (this.s.stopped || this.home.link.state === "down") return;
+    if (this.home.link.state !== "up" && retryAfterMs === undefined) return;
     if (this.s.busyTimer !== undefined) return;
     this.s.busyFailures += 1;
-    const delay = Math.min(this.config.liveRetryMaxMs, this.config.liveRetryMs * 2 ** Math.min(this.s.busyFailures - 1, 20));
+    const base = Math.min(this.config.liveRetryMaxMs, this.config.liveRetryMs * 2 ** Math.min(this.s.busyFailures - 1, 20));
+    const jittered = base * (0.5 + 0.5 * Math.random());
+    const delay = retryAfterMs !== undefined ? Math.max(jittered, Math.min(retryAfterMs, 120_000)) : jittered;
     const timer = setTimeout(() => {
-      this.s.due.delete(timer);
       if (this.s.busyTimer === timer) this.s.busyTimer = undefined;
+      if (this.s.stopped || !this.leads() || this.s.pageHidden || this.home.link.state !== "up") return;
       this.resumeBusy();
       this.kick();
     }, delay);
     this.s.busyTimer = timer;
-    this.s.due.add(timer);
   }
 
   private resumeBusy(): void {
     const timer = this.s.busyTimer;
     if (timer !== undefined) {
       clearTimeout(timer);
-      this.s.due.delete(timer);
       this.s.busyTimer = undefined;
     }
     for (const pendingRun of this.s.busyRuns.keys()) {
       if (!pendingRun.declined) pendingRun.again = true;
     }
     this.s.busyRuns.clear();
+    this.s.busyOutbox = false;
   }
 
   private closeStream(id: string, stream: Stream): void {
@@ -709,30 +847,32 @@ export class SyncService extends Service {
     if (!this.s.pageHidden || this.s.stopped) return;
     this.s.pageHidden = false;
     this.s.liveFailures = 0;
-    this.s.busyFailures = 0;
     if (this.s.liveRetryTimer !== undefined) {
       clearTimeout(this.s.liveRetryTimer);
       this.s.due.delete(this.s.liveRetryTimer);
       this.s.liveRetryTimer = undefined;
     }
     for (const run of this.s.runs.values()) {
-      if (run.declined) continue;
+      if (run.declined || (this.s.busyTimer !== undefined && this.s.busyRuns.has(run))) continue;
       const filter = this.streamOf(run.set);
       if (!this.config.live || !filter || this.s.unwatched.has(idOf(filter))) {
         run.again = true;
       }
     }
-    this.resumeBusy();
+    if (this.s.busyTimer === undefined) this.resumeBusy();
     this.kick(true);
   }
 
   private yieldLeadership(): void {
     this.clearDueTimers();
+    this.clearBusyState();
     this.closeAllStreams();
     this.emitStatus();
   }
 
   private adoptLeader(): void {
+    this.s.sorted.clear();
+    this.s.sortedItems = 0;
     this.loadSetsFromStore();
     this.emitStatus();
     const scheduleKick = (): void => {
@@ -1058,10 +1198,10 @@ export class SyncService extends Service {
       if (this.s.streams.size > 0) this.yieldLeadership();
       return;
     }
-    this.drain();
+    if (!this.s.busyOutbox || this.s.busyTimer === undefined) this.drain();
     this.watch(resuming);
     for (const run of this.s.runs.values()) {
-      if (run.declined) continue;
+      if (run.declined || (this.s.busyTimer !== undefined && this.s.busyRuns.has(run))) continue;
       if (run.syncedAt === undefined || run.again) {
         if (!run.running) run.again = false;
         this.rerun(run);
@@ -1101,7 +1241,7 @@ export class SyncService extends Service {
     run.agreedSeq = begunSeq;
     const busySeq = this.s.busyRuns.get(run);
     if (busySeq !== undefined && busySeq < begunSeq) this.s.busyRuns.delete(run);
-    if (this.s.busyRuns.size === 0) this.s.busyFailures = 0;
+    if (this.s.busyRuns.size === 0 && !this.s.busyOutbox) this.s.busyFailures = 0;
     await this.keep(run);
   }
 
@@ -1125,7 +1265,7 @@ export class SyncService extends Service {
 
   private report(run: Run, err: unknown, begunSeq = run.begunSeq ?? 0): void {
     if (err instanceof LinkError && err.step === "wait") {
-      this.scheduleBusyRetry(run);
+      this.scheduleBusyRetry(run, err.retryAfterMs);
       return;
     }
     if (err instanceof LinkError && (err.step === "no" || err.step === "you") && begunSeq >= this.s.authEpoch) {
@@ -1207,18 +1347,163 @@ export class SyncService extends Service {
     if (!whole) throw new LinkError("busy", 0, "some records could not be checked now");
   }
 
+  private cancelDiffSumBatches(): void {
+    for (const slot of ["public", "authed"] as const) {
+      const batch = this.s.diffSumBatches[slot];
+      if (!batch) continue;
+      this.s.diffSumBatches[slot] = undefined;
+      batch.windowClosed = true;
+      batch.flushed = true;
+      const err = new LinkError("offline", 0, "sync stopped");
+      for (const entry of batch.ready.splice(0)) entry.reject(err);
+    }
+  }
+
+  private beginDiffSum(run: Run): { readonly check: (localSum: Uint8Array) => Promise<boolean>; readonly cancel: () => void } | undefined {
+    if (this.s.diffSumUnsupportedOrigin === this.home.link.origin) return undefined;
+    const keys = this.home.get("keys");
+    const me = keys?.did();
+    if (isPrivateSet(run.set) && (me === undefined || !keys || run.set.by !== me)) return undefined;
+    const authed = me !== undefined && Boolean(keys) && (run.set.by === me || isPrivateSet(run.set));
+    const slot = authed ? "authed" : "public";
+    let batch = this.s.diffSumBatches[slot];
+    if (!batch || batch.windowClosed || (authed && batch.me !== me)) {
+      if (batch && !batch.windowClosed) {
+        batch.windowClosed = true;
+        this.maybeFlushDiffSum(batch);
+      }
+      const created: DiffSumBatch = {
+        authed,
+        me: authed ? me : undefined,
+        preparing: 0,
+        windowClosed: false,
+        flushed: false,
+        ready: [],
+      };
+      queueMicrotask(() => {
+        created.windowClosed = true;
+        if (this.s.diffSumBatches[slot] === created) this.s.diffSumBatches[slot] = undefined;
+        this.maybeFlushDiffSum(created);
+      });
+      this.s.diffSumBatches[slot] = created;
+      batch = created;
+    }
+    const target = batch;
+    target.preparing += 1;
+    let settled = false;
+    return {
+      cancel: () => {
+        if (settled) return;
+        settled = true;
+        target.preparing -= 1;
+        this.maybeFlushDiffSum(target);
+      },
+      check: (localSum: Uint8Array) =>
+        new Promise<boolean>((resolve, reject) => {
+          if (settled) {
+            resolve(false);
+            return;
+          }
+          settled = true;
+          if (this.s.stopped) {
+            target.preparing -= 1;
+            reject(new LinkError("offline", 0, "sync stopped"));
+            return;
+          }
+          target.ready.push({ run, localSum, resolve, reject });
+          target.preparing -= 1;
+          this.maybeFlushDiffSum(target);
+        }),
+    };
+  }
+
+  private maybeFlushDiffSum(batch: DiffSumBatch): void {
+    if (batch.flushed || !batch.windowClosed || batch.preparing > 0) return;
+    batch.flushed = true;
+    if (batch.ready.length === 0) return;
+    void this.flushDiffSumBatch(batch);
+  }
+
+  private async flushDiffSumBatch(batch: DiffSumBatch): Promise<void> {
+    const entries = batch.ready.splice(0);
+    const origin = this.home.link.origin;
+    for (let offset = 0; offset < entries.length; offset += 128) {
+      const chunk = entries.slice(offset, offset + 128);
+      if (this.s.diffSumUnsupportedOrigin === origin) {
+        for (const entry of chunk) entry.resolve(false);
+        continue;
+      }
+      const specs: ValueMap[] = chunk.map(({ run }) => ({
+        ...(run.set.by !== undefined ? { by: run.set.by } : {}),
+        ...(run.set.to !== undefined ? { to: run.set.to } : {}),
+        ...(run.set.type !== undefined ? { type: run.set.type } : {}),
+        ...(run.set.since !== undefined ? { since: run.set.since } : {}),
+        ...(run.set.until !== undefined ? { until: run.set.until } : {}),
+        ...(comparesFrontier(run.set) ? { mode: "frontier" } : {}),
+      }));
+      const path = `/.well-known/pol-diff-sum?q=${base64urlEncode(encode(specs))}`;
+      try {
+        const init: RequestInit =
+          batch.authed && batch.me !== undefined
+            ? await this.authInit(path, { by: batch.me }, { cache: "no-store" })
+            : { cache: "no-store" };
+        const res = await this.home.link.request(path, init, { retry: false });
+        const answer = this.decodeCborResponse(res, new Uint8Array(await res.arrayBuffer()), "GET /.well-known/pol-diff-sum");
+        if (
+          !isMap(answer) ||
+          !Array.isArray(answer.sums) ||
+          answer.sums.length !== chunk.length ||
+          !answer.sums.every((sum) => sum instanceof Uint8Array && sum.length === 16)
+        ) {
+          this.home.link.lost();
+          throw new LinkError("timeout", res.status, "GET /.well-known/pol-diff-sum returned invalid sums");
+        }
+        const sums = answer.sums as Uint8Array[];
+        for (const [i, entry] of chunk.entries()) {
+          entry.resolve(equalBytes(sums[i] as Uint8Array, entry.localSum));
+        }
+      } catch (err) {
+        if (err instanceof LinkError && (err.status === 404 || err.status === 405)) {
+          this.s.diffSumUnsupportedOrigin = origin;
+          for (const entry of chunk) entry.resolve(false);
+          continue;
+        }
+        for (const entry of chunk) entry.reject(err);
+      }
+    }
+  }
+
   private async compare(run: Run): Promise<void> {
     const store = this.home.store;
     const link = this.home.link;
     const pendingBefore = new Set(store.pending().map((e) => e.id));
-    const items = await this.itemsOf(run, pendingBefore);
+    const ticket = this.beginDiffSum(run);
+    let items: NegentropyView;
+    try {
+      items = await this.itemsOf(run, pendingBefore);
+    } catch (err) {
+      ticket?.cancel();
+      throw err;
+    }
+    if (ticket) {
+      const matched = await ticket.check(items.fingerprint(0, items.size));
+      if (matched) {
+        this.cutShort(run, false);
+        run.gapOffset = 0;
+        return;
+      }
+    }
     const frontier = comparesFrontier(run.set);
     let diff: Diff;
+    let retryAfterMs: number | undefined;
     try {
       diff = await diffWithHost(`${link.origin}/.well-known/zu-diff${frontier ? "?mode=frontier" : ""}`, run.set, items, {
         fetch: async (input, init) => {
           const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
           const res = await link.fetch(input, await this.authInit(url, run.set, init));
+          if (res.status === 429 || res.status === 503) {
+            retryAfterMs = parseRetryAfterMs(res.headers.get("retry-after"));
+          }
           if (res.ok && (res.headers.get("content-type") ?? "").toLowerCase().includes("text/html")) {
             link.lost();
             throw new LinkError("timeout", res.status, "POST /.well-known/zu-diff returned unexpected HTML");
@@ -1228,7 +1513,9 @@ export class SyncService extends Service {
       });
     } catch (err) {
       if (err instanceof LinkError) throw err;
-      if (err instanceof DiffRequestError) throw new LinkError(wordOfStatus(err.status, true), err.status, err.message);
+      if (err instanceof DiffRequestError) {
+        throw new LinkError(wordOfStatus(err.status, true), err.status, err.message, undefined, retryAfterMs);
+      }
       link.lost();
       throw new LinkError("timeout", 200, err instanceof Error ? err.message : String(err));
     }
@@ -1610,7 +1897,7 @@ export class SyncService extends Service {
   }
 
   private scheduleLiveRetry(delayMs: number): void {
-    if (this.s.stopped || this.s.pageHidden || this.isPageHidden() || this.s.liveRetryTimer !== undefined) return;
+    if (this.s.stopped || this.s.pageHidden || this.s.liveRetryTimer !== undefined) return;
     const timer = setTimeout(() => {
       this.s.due.delete(timer);
       if (this.s.liveRetryTimer === timer) this.s.liveRetryTimer = undefined;
@@ -1621,7 +1908,7 @@ export class SyncService extends Service {
   }
 
   private watch(resuming = false): void {
-    if (!this.config.live || !this.leads() || this.s.pageHidden || this.isPageHidden()) return;
+    if (!this.config.live || !this.leads() || this.s.pageHidden) return;
     if (this.s.liveRetryTimer !== undefined) return;
     for (const run of this.s.runs.values()) {
       if (run.declined) continue;
@@ -1649,7 +1936,7 @@ export class SyncService extends Service {
       const timer = setTimeout(() => {
         this.s.due.delete(timer);
         if (stream.idleTimer === timer) stream.idleTimer = undefined;
-        if (!stream.open || this.s.stopped || stream.ctrl.signal.aborted) return;
+        if (this.s.stopped || stream.ctrl.signal.aborted) return;
         stream.timedOut = true;
         stream.ctrl.abort();
       }, this.config.liveQuietMs);
@@ -1658,9 +1945,25 @@ export class SyncService extends Service {
     };
     const authEpoch = this.s.authEpoch;
     let unwatched = false;
+    const baseUrl = liveUrl(link.origin, filter);
+    let sentCursor = this.s.streamCursors.get(id);
+    const initialUrl = sentCursor === undefined ? baseUrl : `${baseUrl}&after=${encodeURIComponent(sentCursor)}`;
+    let openedSeq = 0;
+    let connected = false;
+    const markStreamOpen = (): void => {
+      if (stream.open || this.s.stopped || stream.ctrl.signal.aborted) return;
+      stream.open = true;
+      openedSeq = ++this.s.seq;
+      this.emitStatus();
+    };
     const opening: typeof fetch = async (input, init) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      const res = await link.fetch(input, await this.authInit(url, filter, init));
+      const firstUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      let res = await link.fetch(input, await this.authInit(firstUrl, filter, init));
+      if (res.status === 400 && sentCursor !== undefined) {
+        this.s.streamCursors.delete(id);
+        sentCursor = undefined;
+        res = await link.fetch(baseUrl, await this.authInit(baseUrl, filter, init));
+      }
       if (res.status === 400 || res.status === 401 || res.status === 403) {
         unwatched = true;
         if (res.status === 400 || (this.s.authEpoch === authEpoch && !stream.ctrl.signal.aborted)) {
@@ -1673,13 +1976,8 @@ export class SyncService extends Service {
         link.lost();
         throw new LinkError("timeout", res.status, "GET /.well-known/zu-live returned unexpected HTML");
       }
-      stream.open = true;
+      connected = true;
       armIdle();
-      this.emitStatus();
-      const openedSeq = ++this.s.seq;
-      for (const run of this.s.runs.values()) {
-        if (!run.declined && covers(filter, run.set)) this.due(run, openedSeq, !resuming);
-      }
       let chunks = 0;
       const heard = new TransformStream<Uint8Array, Uint8Array>({
         transform: (chunk, controller) => {
@@ -1692,16 +1990,68 @@ export class SyncService extends Service {
       return new Response(res.body.pipeThrough(heard), { status: res.status, headers: res.headers });
     };
     void (async () => {
+      let handshook = false;
       try {
-        const events = liveEvents(liveUrl(link.origin, filter), stream.ctrl.signal, opening, {
+        const frames = readLiveStream(initialUrl, stream.ctrl.signal, opening, {
           carry: this.config.liveCarry,
+          get sentCursor() {
+            return sentCursor;
+          },
         });
-        for await (const event of events) this.heard(event);
+        for await (const frame of frames) {
+          if (frame.kind === "pol-live") {
+            handshook = true;
+            this.s.streamCursors.set(id, frame.cursor);
+            if (frame.status === "caught_up") {
+              const refused = this.home.store
+                .refused()
+                .filter(({ entry }) => this.carries(entry.header.to, true))
+                .map(({ entry: { header: h } }) => ({
+                  by: h.by,
+                  type: h.type,
+                  at: h.at,
+                  ...(h.to === undefined ? {} : { to: h.to }),
+                }));
+              markStreamOpen();
+              for (const run of this.s.runs.values()) {
+                if (run.declined || !covers(filter, run.set)) continue;
+                const hasRefused = refused.some((rec) => mayHoldRecord(run.set, rec));
+                if (run.syncedAt !== undefined && !run.again && !this.s.busyRuns.has(run) && !hasRefused) {
+                  run.agreedSeq = openedSeq;
+                } else {
+                  this.due(run, openedSeq, false);
+                }
+              }
+            } else {
+              const spread = this.s.diffSumUnsupportedOrigin === link.origin;
+              markStreamOpen();
+              for (const run of this.s.runs.values()) {
+                if (!run.declined && covers(filter, run.set)) this.due(run, openedSeq, spread);
+              }
+            }
+          } else if (frame.kind === "plain-open") {
+            handshook = true;
+            this.s.streamCursors.delete(id);
+            markStreamOpen();
+            for (const run of this.s.runs.values()) {
+              if (!run.declined && covers(filter, run.set)) this.due(run, openedSeq, !resuming);
+            }
+          } else {
+            if (frame.cursor !== undefined) this.s.streamCursors.set(id, frame.cursor);
+            this.heard(frame.event);
+          }
+        }
       } catch {}
       clearIdle();
-      const was = stream.open;
+      const was = stream.open || connected;
       stream.open = false;
       if (this.s.streams.get(id) === stream) this.s.streams.delete(id);
+      if (connected && !handshook && !this.s.stopped && !this.s.pageHidden && !(stream.ctrl.signal.aborted && !stream.timedOut)) {
+        const fallbackSeq = ++this.s.seq;
+        for (const run of this.s.runs.values()) {
+          if (!run.declined && covers(filter, run.set)) this.due(run, fallbackSeq, !resuming);
+        }
+      }
       if (resuming && !was && !this.s.stopped && !this.s.pageHidden && !(stream.ctrl.signal.aborted && !stream.timedOut)) {
         for (const run of this.s.runs.values()) {
           if (!run.declined && covers(filter, run.set)) this.rerun(run);
@@ -1719,13 +2069,19 @@ export class SyncService extends Service {
     })();
   }
 
+  private isRefusedLocal(id: string): boolean {
+    return this.home.store.refused().some(({ entry }) => entry.id === id && this.carries(entry.header.to, true));
+  }
+
   private heard(event: LiveEvent): void {
-    if (this.home.store.has(event.cid)) return;
+    if (this.home.store.has(event.cid) && !this.isRefusedLocal(event.cid)) return;
     const record: RecordHint = { by: event.by, type: event.type, ...(event.to === undefined ? {} : { to: event.to }) };
     if (this.covering([record]).length === 0) return;
     const carried = unpack(event);
     if (carried) {
-      this.s.carried.set(event.cid, { ...carried, hint: record });
+      const exactHint: RecordHint = { ...record, at: carried.header.at };
+      if (this.covering([exactHint]).length === 0) return;
+      this.s.carried.set(event.cid, { ...carried, hint: exactHint });
       this.keepCarried();
       return;
     }
@@ -1792,7 +2148,7 @@ export class SyncService extends Service {
       this.s.hints.clear();
       const round: [string, RecordHint][] = [];
       for (const [cid, hint] of pendingHints) {
-        if (!(await store.hasHeld(cid))) round.push([cid, hint]);
+        if (!(await store.hasHeld(cid)) || this.isRefusedLocal(cid)) round.push([cid, hint]);
       }
       if (round.length === 0) continue;
       if (taken + round.length > this.config.fetchLimit) {
@@ -1803,12 +2159,17 @@ export class SyncService extends Service {
       taken += round.length;
       const missed: RecordHint[] = [];
       const left: RecordHint[] = [];
+      const dropped: RecordHint[] = [];
       for (const [cid, record] of round) {
         const fetched = await this.fetchHinted(cid);
         if (fetched === "missed") missed.push(record);
         else if (fetched === "busy") left.push(record);
+        else if (fetched === "left") dropped.push(record);
       }
       if (missed.length > 0) await this.compareNow(missed);
+      for (const run of this.covering(dropped)) {
+        if (!run.declined) run.again = true;
+      }
       for (const run of this.covering(left)) {
         if (!run.declined) this.scheduleBusyRetry(run);
       }
@@ -1849,6 +2210,7 @@ export class SyncService extends Service {
   private due(run: Run, openedSeq: number, spread = true): void {
     const go = (): void => {
       if (this.s.stopped) return;
+      if (this.s.busyTimer !== undefined && this.s.busyRuns.has(run)) return;
       if (run.agreedSeq !== undefined && run.agreedSeq >= openedSeq) return;
       if (run.running !== undefined && run.begunSeq !== undefined && run.begunSeq >= openedSeq) return;
       this.rerun(run);
@@ -1900,7 +2262,7 @@ export class SyncService extends Service {
             if (batch.length === 0) break;
             const said = await this.deliver(batch, blocks);
             if (said instanceof LinkError) {
-              if (said.step === "wait") this.scheduleBusyRetry();
+              if (said.step === "wait") this.scheduleBusyRetry(undefined, said.retryAfterMs);
               else for (const e of batch) this.s.mirrored.delete(e.id);
               return;
             }
@@ -1916,13 +2278,16 @@ export class SyncService extends Service {
             }
           }
         }
+        this.s.busyOutbox = false;
         if (queue.length === 0 && this.s.mirrored.size === 0 && this.s.busyRuns.size === 0) this.s.busyFailures = 0;
         return;
       }
       const { batch, blocks } = await this.batchOf(queue);
       const said = await this.deliver(batch, blocks);
       let words: readonly (string | undefined)[];
+      let busyAfterMs: number | undefined;
       if (said instanceof LinkError) {
+        if (said.step === "wait") busyAfterMs = said.retryAfterMs;
         if (batch.length > 1 && (said.step !== "wait" || said.word === "timeout")) this.s.lot = Math.ceil(batch.length / 2);
         if (said.step !== "wait" && batch.length > 1) continue;
         words = [said.step === "wait" ? "pending" : said.word];
@@ -1945,7 +2310,7 @@ export class SyncService extends Service {
       if (settled.length > 0) this.emitStatus();
       if (stop >= 0 && words[stop] === "pending") {
         this.release("pending");
-        this.scheduleBusyRetry();
+        this.scheduleBusyRetry(undefined, busyAfterMs);
         return;
       }
     }
