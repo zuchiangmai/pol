@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { ConfigIssue, field, fields, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { description, ECHO_CHANNELS, ECHO_PROVIDERS, type EchoChannelId, type EchoProviderId } from "@pol/contract/svc/echo";
 import type { Storage } from "@pol/host";
@@ -60,6 +62,7 @@ import {
 import { EMPTY_SENTIMENT } from "./fold.ts";
 import { instagramFetcher, instagramHandle } from "./instagram-feed.ts";
 import {
+  cityLedgerCacheStamp,
   computeEchoSnapshot,
   type HostCitiesFace,
   type HostEchoSnapshotPayload,
@@ -152,6 +155,46 @@ export const Config = fields<Config>({
 const DAY = 86_400_000;
 const MINUTE = 60_000;
 const MAX_SNAPS = 8;
+const MAX_SNAPSHOT_CACHE = 24;
+const SNAPSHOT_TIME_BUCKET_MS = 30_000;
+
+function socialOAuthStamp(root: string, city: string): string {
+  const dir = join(root, "social", city.replace(/[^a-zA-Z0-9_-]/g, "_"));
+  const rootStat = statSync(dir, { throwIfNoEntry: false });
+  if (!rootStat?.isDirectory()) return "0";
+  let count = 0;
+  let maxMtime = Math.trunc(rootStat.mtimeMs);
+  for (const pf of readdirSync(dir)) {
+    const pfPath = join(dir, pf);
+    const pfStat = statSync(pfPath, { throwIfNoEntry: false });
+    if (!pfStat?.isDirectory()) continue;
+    if (pfStat.mtimeMs > maxMtime) maxMtime = Math.trunc(pfStat.mtimeMs);
+    for (const holder of readdirSync(pfPath)) {
+      const hPath = join(pfPath, holder);
+      const hStat = statSync(hPath, { throwIfNoEntry: false });
+      if (!hStat?.isDirectory()) continue;
+      if (hStat.mtimeMs > maxMtime) maxMtime = Math.trunc(hStat.mtimeMs);
+      for (const file of readdirSync(hPath)) {
+        if (!file.endsWith(".json")) continue;
+        const fStat = statSync(join(hPath, file), { throwIfNoEntry: false });
+        if (!fStat?.isFile()) continue;
+        count += 1;
+        if (fStat.mtimeMs > maxMtime) maxMtime = Math.trunc(fStat.mtimeMs);
+      }
+    }
+  }
+  return `${count}:${maxMtime}`;
+}
+
+function cityRolesStamp(cities: HostCitiesFace, city: string): string {
+  const st = cities.state(city);
+  const card = cities.card();
+  const roles = [...st.roles.entries()]
+    .map(([did, set]) => `${did}:${[...set].sort().join(",")}`)
+    .sort()
+    .join(";");
+  return `${card?.closed ?? ""}|${st.residents.size}|${roles}|${st.openSeats.size}|${st.seatDids.size}|${card?.name ?? ""}`;
+}
 
 const isChannel = (x: string): x is EchoChannelId => (ECHO_CHANNELS as readonly string[]).includes(x);
 const isProvider = (x: string): x is EchoProviderId => (ECHO_PROVIDERS as readonly string[]).includes(x);
@@ -416,6 +459,8 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
   const now = opts.now ?? Date.now;
   const inspectAllowance = new Allowance(MINUTE, now);
   const activeStops = new Map<string, { cancelled: boolean }>();
+  const snapshotCache = new Map<string, string>();
+  let providerConfigRev = 1;
 
   const resolveProviderKey = (p: EchoProviderId): { key: string | undefined; from: "city" | "host" | "" } => {
     const cityKey =
@@ -836,6 +881,27 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
         const rawZone = input.zone !== undefined ? Number(input.zone) : 0;
         const zone = Number.isFinite(rawZone) ? Math.trunc(rawZone) : 0;
         if (opts.storage && opts.cities && opts.root) {
+          const at = now();
+          const stateRev = stateStore.revision?.();
+          let cacheKey: string | undefined;
+          if (stateRev !== undefined) {
+            const ledgerStamp = cityLedgerCacheStamp(opts.storage, opts.city);
+            if (!ledgerStamp.endsWith(":1")) {
+              cacheKey = [
+                ledgerStamp,
+                stateRev,
+                providerConfigRev,
+                readLive(config.autoSyncMs),
+                cityRolesStamp(opts.cities, opts.city),
+                socialOAuthStamp(opts.root, opts.city),
+                zone,
+                callCtx.asker ?? "",
+                Math.floor(at / SNAPSHOT_TIME_BUCKET_MS),
+              ].join("|");
+              const hit = snapshotCache.get(cacheKey);
+              if (hit !== undefined) return { snapshot: hit };
+            }
+          }
           const payload = computeEchoSnapshot({
             storage: opts.storage,
             cities: opts.cities,
@@ -844,10 +910,18 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
             stateStore,
             asker: callCtx.asker,
             zone,
-            now: now(),
+            now: at,
             buildServiceState,
           });
-          return { snapshot: JSON.stringify(payload) };
+          const serialized = JSON.stringify(payload);
+          if (cacheKey && !cityLedgerCacheStamp(opts.storage, opts.city).endsWith(":1")) {
+            if (snapshotCache.size >= MAX_SNAPSHOT_CACHE) {
+              const oldest = snapshotCache.keys().next().value;
+              if (oldest !== undefined) snapshotCache.delete(oldest);
+            }
+            snapshotCache.set(cacheKey, serialized);
+          }
+          return { snapshot: serialized };
         }
         const service = buildServiceState(opts.autoAccounts?.() ?? []);
         return {
@@ -939,6 +1013,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
         keyStore.write(`echo.${p}`, clean || undefined);
         if (p === "neynar") keyStore.write("farcaster.apiKey", clean || undefined);
         stateStore.markProviderInvalid(p, false);
+        providerConfigRev += 1;
         opts.onKeyChanged?.(`echo.${p}`);
         if (p === "neynar") opts.onKeyChanged?.("farcaster.apiKey");
         return {
@@ -957,6 +1032,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
           throw new SvcFailure("bad", "month cap must be between 1 and 50000");
         }
         const settings = stateStore.writeSettings({ perEvent, perMonth });
+        providerConfigRev += 1;
         return { caps: { run: settings.perEvent, month: settings.perMonth } };
       },
 
@@ -1537,12 +1613,17 @@ export function apply(ctx: Context, config: Config): void {
   });
   ctx.svc.provide(city, svc);
   ctx.effect(() => {
+    const warmTimer = setTimeout(() => {
+      void svc.call("snapshot", { zone: 0 }, { to: city }).catch(() => undefined);
+    }, 50);
+    warmTimer.unref?.();
     const timer = setInterval(
       () => void svc.syncDue().catch((err) => logger.warn(err instanceof Error ? err.message : "Echo sync failed")),
       MINUTE,
     );
     timer.unref?.();
     return () => {
+      clearTimeout(warmTimer);
       clearInterval(timer);
       svc.stopAll();
     };

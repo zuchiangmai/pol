@@ -76,7 +76,7 @@ export type T = EchoProps["t"];
 export function EchoPage(props: EchoProps): ReactNode {
   const { useEcho, useApps, useCity, renderFactorySlot, go, sub, t } = props;
   const city = useEcho((s) => s.city);
-  const echoLoaded = useEcho((s) => s.loaded !== false);
+  const echoLoading = useEcho((s) => s.loaded === false || s.syncing === true);
   const steward = useEcho((s) => s.steward);
   const viewerRole = useEcho((s) => s.viewerRole);
   const closed = useCity((c) => c.closed !== undefined);
@@ -123,14 +123,14 @@ export function EchoPage(props: EchoProps): ReactNode {
   const routeKind: "" | "accounts" | "posts" =
     kind === "accounts" || kind === "add-account" || kind === "link" ? "accounts" : kind === "posts" ? "posts" : "";
 
-  const body = !city ? (
-    echoLoaded ? (
-      <p className="ec-empty">{t("Choose a city first.")}</p>
-    ) : isDirectReport ? (
+  const body = echoLoading ? (
+    isDirectReport ? (
       <SectionSkeleton variant="reader" label={subTitle ?? title} />
     ) : (
       <EchoWorkbench {...props} routeKind={routeKind} accountKey={kind === "accounts" ? id : ""} closed={closed} loading />
     )
+  ) : !city ? (
+    <p className="ec-empty">{t("Choose a city first.")}</p>
   ) : isDirectReport ? (
     <div className="ec">
       <WatchReportView key={id} {...props} id={id} panel={panel} />

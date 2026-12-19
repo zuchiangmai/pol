@@ -525,3 +525,124 @@ test("standalone city echo/identity accounts stay visible unlinked, ignore perso
   expect(snap1.echo.contents[0]?.title).toBe("Early unlinked post");
   expect([...(snap1.echo.contents[0]?.entityIds ?? [])].sort()).toEqual(["ent-a", "ent-b"]);
 });
+
+test("snapshot caches serialized JSON, invalidates on ledger, stateStore, or role changes, and omits duplicate untracked watchReports", async () => {
+  const cityActor = await makeActor();
+  const coord = await makeActor();
+  const operator = await makeActor();
+  const city = cityActor.did;
+  const nowMs = Date.UTC(2026, 10, 23, 10, 0, 0);
+
+  storage = new Storage(dir, { now: () => nowMs });
+  const roles = new Map<string, Set<"coordinator" | "curator">>();
+  roles.set(coord.did, new Set(["coordinator"]));
+  const st: CityState = {
+    residents: new Set([coord.did, operator.did]),
+    roles,
+    seatDids: new Map(),
+    openSeats: new Map(),
+  } as unknown as CityState;
+  const cities: HostCitiesFace = {
+    state: () => st,
+    terms: () => [],
+    card: () => ({ name: "ZuChiangMai", about: "Test city" }) as ReturnType<HostCitiesFace["card"]>,
+  };
+  const stateStore = fileEchoStateStore(dir, city);
+  const keyStore = cityKeys(dir, city);
+
+  const evId = `${coord.did}~untracked-meetup`;
+  await putSignedRecord(
+    storage,
+    coord,
+    city,
+    "ev/event",
+    "untracked-meetup",
+    {
+      title: "Untracked Meetup",
+      start: nowMs - 86_400_000,
+      end: nowMs - 82_800_000,
+      place: "4Seas",
+      about: "Weekly meetup",
+    },
+    nowMs - 90_000_000,
+  );
+  await putSignedRecord(storage, coord, city, "ev/review", evId, { ok: true }, nowMs - 89_000_000);
+
+  const is = (asker: string | undefined, who: Who): boolean => {
+    if (who === "anyone") return true;
+    if (!asker) return false;
+    if (who === "coordinator") return roles.get(asker)?.has("coordinator") === true;
+    return asker === coord.did || asker === operator.did;
+  };
+
+  const svc = echoProvider({
+    city,
+    config: validConfig({ autoSyncMs: 0 }),
+    keyStore,
+    stateStore,
+    is,
+    storage,
+    cities,
+    root: dir,
+    now: () => nowMs,
+    autoAccounts: () => (storage ? readOrgAutoAccounts(storage, cities, dir, city) : []),
+    canManageTarget: (asker, target) => (storage ? isTargetAuthorized(storage, cities, dir, city, asker, target, nowMs) : false),
+  });
+
+  const first = (await svc.call("snapshot", { zone: "0" }, { to: city })) as { snapshot: string };
+  const second = (await svc.call("snapshot", { zone: "0" }, { to: city })) as { snapshot: string };
+  expect(second.snapshot).toBe(first.snapshot);
+
+  const parsedFirst = JSON.parse(first.snapshot) as HostEchoSnapshotPayload;
+  expect(new Map(parsedFirst.echo.reports).has(evId)).toBe(true);
+  expect(new Map(parsedFirst.echo.watchReports).has(evId)).toBe(false);
+
+  await putSignedRecord(
+    storage,
+    coord,
+    city,
+    "echo/identity",
+    "acct~x~fastcache",
+    {
+      pf: "x",
+      handle: "FastCache",
+      acct: "acct:fastcache@x.com",
+      trust: "steward",
+    },
+    nowMs - 5_000,
+  );
+  const afterLedger = (await svc.call("snapshot", { zone: "0" }, { to: city })) as { snapshot: string };
+  expect(afterLedger.snapshot).not.toBe(first.snapshot);
+  expect((JSON.parse(afterLedger.snapshot) as HostEchoSnapshotPayload).echo.accounts.map((a) => a.key)).toContain("x:fastcache");
+
+  stateStore.upsertMention({
+    target: "__accounts__",
+    key: "x:1899555555555555555",
+    url: "https://x.com/FastCache/status/1899555555555555555",
+    pf: "x",
+    via: "search",
+    by: city,
+    updatedAt: nowMs - 2_000,
+    at: nowMs - 3_000,
+    author: "FastCache",
+    role: "own",
+    ai: "y",
+    title: "Cache invalidation post",
+  });
+  const afterState = (await svc.call("snapshot", { zone: "0" }, { to: city })) as { snapshot: string };
+  expect(afterState.snapshot).not.toBe(afterLedger.snapshot);
+  expect((JSON.parse(afterState.snapshot) as HostEchoSnapshotPayload).echo.contents.map((c) => c.title)).toContain(
+    "Cache invalidation post",
+  );
+
+  const opBefore = JSON.parse(
+    ((await svc.call("snapshot", { zone: "0" }, { asker: operator.did, to: city })) as { snapshot: string }).snapshot,
+  ) as HostEchoSnapshotPayload;
+  expect(opBefore.echo.steward).toBe(false);
+
+  roles.set(operator.did, new Set(["coordinator"]));
+  const opAfter = JSON.parse(
+    ((await svc.call("snapshot", { zone: "0" }, { asker: operator.did, to: city })) as { snapshot: string }).snapshot,
+  ) as HostEchoSnapshotPayload;
+  expect(opAfter.echo.steward).toBe(true);
+});

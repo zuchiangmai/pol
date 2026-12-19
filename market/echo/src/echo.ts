@@ -57,6 +57,7 @@ import {
   type ProcessStepBody,
   parseUrlLocally,
   Seeds,
+  SnapCache,
   type ViewpointBody,
   type WatchBody,
   Watches,
@@ -109,17 +110,18 @@ const EMPTY_PERIOD = (key: EchoPeriodKey) => ({
 });
 
 const json = (x: unknown): string => JSON.stringify(x, (_k, v: unknown) => (v instanceof Map ? [...v] : v));
-const same = (a: unknown, b: unknown): boolean => json(a) === json(b);
-const keepRef = <T>(was: T, next: T): T => (same(was, next) ? was : next);
+const same = (a: unknown, b: unknown): boolean => a === b || json(a) === json(b);
+const keepRef = <T>(was: T, next: T): T => (was === next || same(was, next) ? was : next);
 
 function keptMap<V>(was: ReadonlyMap<string, V>, next: ReadonlyMap<string, V>): ReadonlyMap<string, V> {
+  if (was === next) return was;
   const out = new Map<string, V>();
   let changed = was.size !== next.size;
   const before = [...was.keys()];
   let i = 0;
   for (const [key, value] of next) {
     const old = was.get(key);
-    const keptVal = old !== undefined && same(old, value) ? old : value;
+    const keptVal = old !== undefined && (old === value || same(old, value)) ? old : value;
     if (keptVal !== old || before[i] !== key) changed = true;
     out.set(key, keptVal);
     i += 1;
@@ -130,6 +132,7 @@ function keptMap<V>(was: ReadonlyMap<string, V>, next: ReadonlyMap<string, V>): 
 function kept(was: Echo, next: Echo): Echo {
   const out: Echo = {
     ...(next.loaded !== undefined ? { loaded: next.loaded } : {}),
+    ...(next.syncing ? { syncing: true } : {}),
     city: keepRef(was.city, next.city),
     me: next.me,
     viewerRole: next.viewerRole,
@@ -158,7 +161,11 @@ function kept(was: Echo, next: Echo): Echo {
       ? { discoveredAccounts: keepRef(was.discoveredAccounts ?? [], next.discoveredAccounts) }
       : {}),
   };
-  return (Object.keys(out) as (keyof Echo)[]).every((k) => out[k] === was[k]) ? was : out;
+  return Boolean(out.syncing) === Boolean(was.syncing) &&
+    out.loaded === was.loaded &&
+    (Object.keys(out) as (keyof Echo)[]).every((k) => out[k] === was[k])
+    ? was
+    : out;
 }
 
 function parseAccountSync(entry: unknown): EchoAccountSync[] {
@@ -403,6 +410,51 @@ function parseHostSnapshot(raw: string, aiAvailable: boolean, echoServiceAvailab
   const e = root.echo as Record<string, unknown>;
   const reports = new Map<string, EchoEventReport>(Array.isArray(e.reports) ? (e.reports as [string, EchoEventReport][]) : []);
   const watchReports = new Map<string, EchoWatchView>(Array.isArray(e.watchReports) ? (e.watchReports as [string, EchoWatchView][]) : []);
+  for (const [evId, rep] of reports) {
+    if (watchReports.has(evId)) continue;
+    const evView: EchoEventWatchView = {
+      kind: "event",
+      id: rep.event.id,
+      polis: rep.event.polis,
+      title: rep.event.title,
+      about: rep.event.about,
+      start: rep.event.start,
+      end: rep.event.end,
+      tz: rep.event.tz,
+      place: rep.event.place,
+      speakers: rep.event.speakers,
+      cat: rep.seed.cat,
+      eventRef: rep.event.id,
+      canManage: rep.canManage,
+      canAddLink: rep.canManage,
+      terms: rep.seed.tags.length > 0 ? rep.seed.tags : [rep.event.title],
+      exclude: rep.seed.exclude ?? [],
+      accounts: rep.seed.accounts,
+      links: rep.seed.links,
+      queries: rep.seed.queries,
+      sources: rep.seed.sources,
+      steps: rep.steps ?? [],
+      viewpoints: rep.viewpoints ?? [],
+      platformStats: rep.platformStats ?? [],
+      mentions: rep.mentions,
+      confirmed: rep.confirmed,
+      pending: rep.pending,
+      excluded: rep.excluded ?? [],
+      excludedCount: rep.excludedCount,
+      outward: rep.outward,
+      timeline: rep.timeline,
+      spikes: rep.spikes,
+      turnout: rep.turnout,
+      city: rep.city,
+      band: rep.band,
+      headline: rep.headline,
+      note: rep.note,
+      ageDays: rep.ageDays,
+      ...(rep.sentiment ? { sentiment: rep.sentiment } : {}),
+      ...(rep.liveSummary ? { liveSummary: rep.liveSummary } : {}),
+    };
+    watchReports.set(evId, evView);
+  }
   const covers = new Map<string, EchoCover>(Array.isArray(e.covers) ? (e.covers as [string, EchoCover][]) : []);
   const jobs = new Map<string, EchoJobView>();
   if (Array.isArray(e.jobs)) {
@@ -651,9 +703,24 @@ export function echoOf(ctx: Ctx): EchoModel {
   const jobsCell = cell<ReadonlyMap<string, EchoJobView>>(new Map());
   const hostSnapCell = cell<ParsedHostSnapshot | null>(null);
   const overlayCell = cell<LocalOverlay>(EMPTY_OVERLAY);
+  const syncingCell = cell<boolean>(false);
 
-  const localReady = Promise.all([Prefs.list(ctx.data), Notes.list(ctx.data)])
-    .then(([prefs, notes]) => {
+  const cacheKeyFor = (did: string, me: string | undefined): string => `${did}|${me ?? "anon"}`;
+  let cachedSnaps = new Map<string, { readonly raw: string; readonly me?: string; readonly at: number }>();
+
+  const hydrateFromCache = (view: CityView): boolean => {
+    if (!view.did) return false;
+    const hit = cachedSnaps.get(cacheKeyFor(view.did, view.me));
+    if (!hit || (hit.me ?? "") !== (view.me ?? "")) return false;
+    const parsed = parseHostSnapshot(hit.raw, Boolean(ctx["svc.ai"]), Boolean(ctx["svc.echo"]));
+    if (!parsed) return false;
+    hostSnapCell.set(parsed);
+    if (parsed.echo.service) serviceCell.set(parsed.echo.service);
+    return true;
+  };
+
+  const localReady = Promise.all([Prefs.list(ctx.data), Notes.list(ctx.data), SnapCache.list(ctx.data)])
+    .then(([prefs, notes, snaps]) => {
       const chosen = prefs.find((p) => p.key === cityDid)?.value;
       if (chosen) {
         pref.set(
@@ -665,42 +732,102 @@ export function echoOf(ctx: Ctx): EchoModel {
         );
       }
       notesCell.set(new Map(notes.map((n) => [n.key, n.value])));
+      cachedSnaps = new Map(snaps.map((s) => [s.key, s.value]));
+      if (hostSnapCell.getSnapshot() === null) {
+        hydrateFromCache(ctx.city.source.getSnapshot());
+      }
     })
     .catch(() => undefined);
 
   let reqSeq = 0;
+  let inFlightKey = "";
+  let inFlight: Promise<void> | undefined;
   let lastScopeKey = "";
+  let scopeQueued = false;
   const refreshSnapshot = async (clearLocalOverlay = false): Promise<void> => {
     const svcEcho = ctx["svc.echo"];
     if (!svcEcho) return;
+    const reqView = ctx.city.source.getSnapshot();
+    const zone = String(ctx.clock.zone());
+    const reqKey = `${reqView.did}|${reqView.me ?? ""}|${zone}`;
+    if (!clearLocalOverlay && inFlight && inFlightKey === reqKey) {
+      return inFlight;
+    }
     const seq = ++reqSeq;
+    inFlightKey = reqKey;
+    syncingCell.set(true);
+    const run = (async () => {
+      try {
+        const res = await svcEcho.call("snapshot", { zone });
+        if (seq !== reqSeq || typeof res?.snapshot !== "string") return;
+        const parsed = parseHostSnapshot(res.snapshot, Boolean(ctx["svc.ai"]), true);
+        if (!parsed) return;
+        if (clearLocalOverlay) overlayCell.set(EMPTY_OVERLAY);
+        hostSnapCell.set(parsed);
+        if (parsed.echo.service) serviceCell.set(parsed.echo.service);
+        const curView = ctx.city.source.getSnapshot();
+        const saveDid = parsed.echo.city?.id || curView.did;
+        const saveMe = parsed.echo.me ?? curView.me;
+        if (saveDid) {
+          const entry = { raw: res.snapshot, ...(saveMe ? { me: saveMe } : {}), at: ctx.clock.now() };
+          const ck = cacheKeyFor(saveDid, saveMe);
+          cachedSnaps.set(ck, entry);
+          void SnapCache.put(ctx.data, ck, entry).catch(() => undefined);
+        }
+      } catch {}
+    })();
+    inFlight = run;
     try {
-      const res = await svcEcho.call("snapshot", { zone: String(ctx.clock.zone()) });
-      if (seq !== reqSeq || typeof res?.snapshot !== "string") return;
-      const parsed = parseHostSnapshot(res.snapshot, Boolean(ctx["svc.ai"]), true);
-      if (!parsed) return;
-      if (clearLocalOverlay) overlayCell.set(EMPTY_OVERLAY);
-      hostSnapCell.set(parsed);
-      if (parsed.echo.service) serviceCell.set(parsed.echo.service);
-    } catch {}
+      await run;
+    } finally {
+      if (inFlight === run) {
+        inFlight = undefined;
+        inFlightKey = "";
+        syncingCell.set(false);
+      }
+    }
   };
 
-  const scopeKeyOf = (v: CityView): string => `${v.did}|${v.me ?? ""}|${v.roles.join(",")}|${v.loaded ? 1 : 0}|${v.closed ?? ""}`;
+  const scopeKeyOf = (v: CityView): string => `${v.did}|${v.me ?? ""}|${[...v.roles].sort().join(",")}|${v.closed ?? ""}`;
   lastScopeKey = scopeKeyOf(ctx.city.source.getSnapshot());
   ctx.city.source.subscribe(() => {
-    const nextKey = scopeKeyOf(ctx.city.source.getSnapshot());
-    if (nextKey !== lastScopeKey) {
+    if (scopeQueued) return;
+    scopeQueued = true;
+    queueMicrotask(() => {
+      scopeQueued = false;
+      const v = ctx.city.source.getSnapshot();
+      const nextKey = scopeKeyOf(v);
+      if (nextKey === lastScopeKey) return;
+      const prevParts = lastScopeKey.split("|");
+      const sameIdentity = prevParts[0] === v.did && prevParts[1] === (v.me ?? "");
       lastScopeKey = nextKey;
+      if (!sameIdentity) {
+        if (!hydrateFromCache(v)) {
+          hostSnapCell.set(null);
+          serviceCell.set(null);
+          overlayCell.set(EMPTY_OVERLAY);
+        }
+      }
+      const zone = String(ctx.clock.zone());
+      const reqKey = `${v.did}|${v.me ?? ""}|${zone}`;
+      if (sameIdentity && inFlight && inFlightKey === reqKey) return;
+      if (
+        sameIdentity &&
+        hostSnapCell.getSnapshot()?.echo.steward === v.roles.includes("coordinator") &&
+        prevParts[3] === (v.closed ?? "")
+      ) {
+        return;
+      }
       void refreshSnapshot(true);
-    }
+    });
   });
   void refreshSnapshot(false);
 
   let last: Echo = emptyEchoFor(ctx.city.source.getSnapshot(), Boolean(ctx["svc.ai"]), Boolean(ctx["svc.echo"]));
 
   const echo = derive(
-    [hostSnapCell, ctx.city.source, notesCell, serviceCell, jobsCell, overlayCell],
-    (hostSnap, view, noteOf, svcState, localJobs, overlay): Echo => {
+    [hostSnapCell, ctx.city.source, notesCell, serviceCell, jobsCell, overlayCell, syncingCell],
+    (hostSnap, view, noteOf, svcState, localJobs, overlay, syncing): Echo => {
       const base = hostSnap
         ? {
             ...hostSnap.echo,
@@ -710,20 +837,33 @@ export function echoOf(ctx: Ctx): EchoModel {
             aiAvailable: Boolean(ctx["svc.ai"]),
             echoServiceAvailable: Boolean(ctx["svc.echo"]),
           }
-        : emptyEchoFor(view, Boolean(ctx["svc.ai"]), Boolean(ctx["svc.echo"]));
+        : {
+            ...emptyEchoFor(view, Boolean(ctx["svc.ai"]), Boolean(ctx["svc.echo"])),
+            ...(syncing ? { syncing: true } : {}),
+          };
 
-      const mergedJobs = new Map(base.jobs);
-      for (const [k, v] of localJobs) mergedJobs.set(k, v);
-
-      const reportsWithNotes = new Map<string, EchoEventReport>();
-      for (const [id, r] of base.reports) {
-        const note = noteOf.get(id);
-        reportsWithNotes.set(id, note ? { ...r, ...recapNote(note) } : r);
+      let mergedJobs = base.jobs;
+      if (localJobs.size > 0) {
+        const nextJobs = new Map(base.jobs);
+        for (const [k, v] of localJobs) nextJobs.set(k, v);
+        mergedJobs = nextJobs;
       }
-      const watchesWithNotes = new Map<string, EchoWatchView>();
-      for (const [id, w] of base.watchReports) {
-        const note = noteOf.get(id);
-        watchesWithNotes.set(id, note ? { ...w, ...recapNote(note) } : w);
+
+      let reportsWithNotes = base.reports;
+      let watchesWithNotes = base.watchReports;
+      if (noteOf.size > 0) {
+        const nextReports = new Map<string, EchoEventReport>();
+        for (const [id, r] of base.reports) {
+          const note = noteOf.get(id);
+          nextReports.set(id, note ? { ...r, ...recapNote(note) } : r);
+        }
+        reportsWithNotes = nextReports;
+        const nextWatches = new Map<string, EchoWatchView>();
+        for (const [id, w] of base.watchReports) {
+          const note = noteOf.get(id);
+          nextWatches.set(id, note ? { ...w, ...recapNote(note) } : w);
+        }
+        watchesWithNotes = nextWatches;
       }
 
       const withLocal: Echo = {

@@ -1141,3 +1141,21 @@ test("Followers stay scoped to one profile, platform and handle, with dated obse
   const inaccessible = await draw("accounts/ins%3Agallery", { ...state, service: null, viewerRole: "visitor" });
   expect(inaccessible.box.querySelector(".ec-audience-history")?.textContent).toContain("暂不可用");
 });
+
+test("EchoPage renders workbench SectionSkeleton while loaded is false or syncing is true even when city is known", async () => {
+  const cold = await draw(
+    "accounts",
+    makeEchoState({ loaded: false, city: { id: "did:zu:city", name: "Chiang Mai" }, watches: [], events: [], accounts: [] }),
+  );
+  expect(cold.box.querySelector(".ec-wb-shell")).not.toBeNull();
+  expect(cold.box.querySelector(".ui-sec-skel")).not.toBeNull();
+  expect(cold.box.textContent).not.toContain("还没有账号");
+
+  const syncing = await draw(
+    "accounts",
+    makeEchoState({ loaded: true, syncing: true, city: { id: "did:zu:city", name: "Chiang Mai" }, watches: [], events: [], accounts: [] }),
+  );
+  expect(syncing.box.querySelector(".ec-wb-shell")).not.toBeNull();
+  expect(syncing.box.querySelector(".ui-sec-skel")).not.toBeNull();
+  expect(syncing.box.textContent).not.toContain("还没有账号");
+});

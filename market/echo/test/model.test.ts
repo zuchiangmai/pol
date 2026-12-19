@@ -798,3 +798,106 @@ test("saveAccount adds standalone social media accounts, setAccountEntities link
     dev.dispose();
   }
 });
+
+test("rehydrates omitted untracked watchReports, coalesces boot snapshot RPCs, and hydrates echo/cache per identity without leakage", async () => {
+  let snapCalls = 0;
+  let releaseSnap: (() => void) | undefined;
+  let holdSnap = true;
+  const dev = startEchoHost({
+    me: COORD,
+    roles: ["coordinator"],
+    residents: [COORD, HOST, RES],
+    now: NOW,
+    onEchoCall: async (call, _input, next) => {
+      if (call !== "snapshot") return undefined;
+      snapCalls += 1;
+      if (holdSnap) {
+        await new Promise<void>((resolve) => {
+          releaseSnap = resolve;
+        });
+      }
+      return next();
+    },
+  });
+  try {
+    dev.office("coordinator", [COORD]);
+    plant(dev);
+    const untrackedId = `${HOST}~untracked-coffee`;
+    dev.seed(HOST, {
+      type: "ev/event",
+      key: "untracked-coffee",
+      to: CITY,
+      body: {
+        title: "Morning Coffee",
+        start: START + 7_200_000,
+        end: START + 10_800_000,
+        place: "4Seas",
+        about: "Casual coffee chat",
+      },
+    });
+    dev.seed(COORD, {
+      type: "ev/review",
+      key: untrackedId,
+      to: CITY,
+      body: { ok: true },
+    });
+    dev.seed(COORD, {
+      type: "echo/identity",
+      key: "acct~x~cachedorg",
+      to: CITY,
+      body: {
+        pf: "x",
+        handle: "CachedOrg",
+        acct: "acct:cachedorg@x.com",
+        trust: "steward",
+      },
+    });
+
+    const model = dev.model<EchoModel>("echo");
+    expect(model.sources.echo.getSnapshot().loaded).toBe(true);
+    expect(model.sources.echo.getSnapshot().syncing).toBe(true);
+    expect(snapCalls).toBe(1);
+
+    dev.online(true);
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
+    expect(snapCalls).toBe(1);
+
+    holdSnap = false;
+    releaseSnap?.();
+    await dev.settle();
+
+    const loadedSnap = model.sources.echo.getSnapshot();
+    expect(loadedSnap.syncing).toBeUndefined();
+    expect(loadedSnap.reports.has(untrackedId)).toBe(true);
+    expect(loadedSnap.watchReports.has(untrackedId)).toBe(true);
+    expect((loadedSnap.accounts ?? []).map((a) => a.key)).toContain("x:cachedorg");
+    expect(dev.kept.has(`echo/cache\0${CITY}|${COORD}`)).toBe(true);
+
+    holdSnap = true;
+    dev.as(RES, [], true);
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
+    const resPending = model.sources.echo.getSnapshot();
+    expect(resPending.syncing).toBe(true);
+    expect(resPending.accounts ?? []).toEqual([]);
+
+    holdSnap = false;
+    releaseSnap?.();
+    await dev.settle();
+    expect(model.sources.echo.getSnapshot().syncing).toBeUndefined();
+    expect(model.sources.echo.getSnapshot().viewerRole).toBe("resident");
+
+    holdSnap = true;
+    dev.as(COORD, ["coordinator"], true);
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
+    const hydratedCoord = model.sources.echo.getSnapshot();
+    expect(hydratedCoord.syncing).toBeUndefined();
+    expect(hydratedCoord.steward).toBe(true);
+    expect((hydratedCoord.accounts ?? []).map((a) => a.key)).toContain("x:cachedorg");
+
+    holdSnap = false;
+    releaseSnap?.();
+    await dev.settle();
+  } finally {
+    dev.dispose();
+  }
+});

@@ -225,6 +225,7 @@ export interface EchoStateStore {
   listDrafts(): EchoStoredDraft[];
   getMeta(key: string): string | undefined;
   setMeta(key: string, value: string): void;
+  revision?(): number;
 }
 
 const DEFAULT_SETTINGS: EchoHostSettings = { perEvent: 40, perMonth: 400 };
@@ -393,8 +394,12 @@ export function fileEchoStateStore(
     empty: () => ({ settings: currentDefaults(), usage: {}, invalidProviders: {}, jobs: {} }),
     ...(warn ? { warn } : {}),
   });
+  let rev = 1;
   const load = (): EchoCityStateData => file.load();
-  const save = (next: EchoCityStateData): void => file.save(next);
+  const save = (next: EchoCityStateData): void => {
+    file.save(next);
+    rev += 1;
+  };
 
   let db: DatabaseSync | undefined;
   const openDb = (): DatabaseSync | undefined => {
@@ -466,6 +471,7 @@ export function fileEchoStateStore(
   };
 
   return {
+    revision: () => rev,
     read: load,
     writeSettings(settings) {
       const clean: EchoHostSettings = {
@@ -536,6 +542,7 @@ export function fileEchoStateStore(
              source_id = COALESCE(excluded.source_id, cursors.source_id)`,
         )
         .run(cleanKey, sinceAt, Math.round(cursor.lastFetchedAt), sourceId);
+      rev += 1;
     },
     recordFollowers(_target, pf, handle, { at, count, sourceId }) {
       const accountKey = normalizeFollowerAccountKey(pf, handle);
@@ -564,6 +571,7 @@ export function fileEchoStateStore(
             .run(accountKey, accountKey, MAX_FOLLOWER_SAMPLES);
         }
         conn.exec("COMMIT");
+        rev += 1;
       } catch (error) {
         conn.exec("ROLLBACK");
         throw error;
@@ -624,6 +632,7 @@ export function fileEchoStateStore(
           p.paidAt ?? 0,
           p.incomplete ? 1 : 0,
         );
+      rev += 1;
     },
     upsertMention(incoming) {
       const conn = openDb();
@@ -670,6 +679,7 @@ export function fileEchoStateStore(
              updated_at = excluded.updated_at`,
         )
         .run(merged.target, merged.key, JSON.stringify(merged), merged.updatedAt);
+      rev += 1;
       return merged;
     },
     getMention(target, key) {
@@ -722,6 +732,7 @@ export function fileEchoStateStore(
              updated_at = excluded.updated_at`,
         )
         .run(clean.target, JSON.stringify(clean), clean.updatedAt);
+      rev += 1;
     },
     getDraft(target) {
       const conn = openDb();
@@ -751,6 +762,7 @@ export function fileEchoStateStore(
       const conn = openDb();
       if (!conn) return;
       conn.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(key, value);
+      rev += 1;
     },
     putStaging(targetId, items, at) {
       const conn = openDb();
@@ -765,6 +777,7 @@ export function fileEchoStateStore(
       for (const it of items.slice(0, 100)) {
         stmt.run(targetId, it.key, JSON.stringify(it), Math.round(at));
       }
+      rev += 1;
     },
     getStaging(targetId) {
       const conn = openDb();

@@ -293,19 +293,90 @@ function scanCurrentType(storage: Storage, city: string, type: string): HeldReco
   return out;
 }
 
-function readCityHeldRecords(storage: Storage, city: string): HeldRecord[] {
+interface CachedTypeSlice {
+  readonly version: number;
+  readonly hasMissing: boolean;
+  readonly records: readonly HeldRecord[];
+}
+
+interface CachedCityHeld {
+  readonly frontierSeq: number;
+  readonly lastAdded: number;
+  readonly hasMissingBody: boolean;
+  readonly byType: ReadonlyMap<string, CachedTypeSlice>;
+  readonly records: readonly HeldRecord[];
+}
+
+const cityLedgerCache = new WeakMap<Storage, Map<string, CachedCityHeld>>();
+
+function readCityHeldRecords(storage: Storage, city: string): readonly HeldRecord[] {
   storage.releaseHeldBack();
+  const frontierSeq = storage.catalog.lastFrontierSeq();
+  const lastAdded = storage.catalog.lastAdded();
+  let perCity = cityLedgerCache.get(storage);
+  if (!perCity) {
+    perCity = new Map();
+    cityLedgerCache.set(storage, perCity);
+  }
+  const cached = perCity.get(city);
+  if (cached && cached.frontierSeq === frontierSeq && cached.lastAdded === lastAdded && !cached.hasMissingBody) {
+    return cached.records;
+  }
+
+  const canDiffFrontier =
+    cached !== undefined && frontierSeq > cached.frontierSeq && cached.frontierSeq >= storage.catalog.minFrontierSeq();
+  const frontierChanges = canDiffFrontier ? storage.catalog.frontierChangesAfter(cached.frontierSeq) : undefined;
+  const byType = new Map<string, CachedTypeSlice>();
   const seen = new Set<string>();
   const out: HeldRecord[] = [];
+  let hasMissingBody = false;
+
   for (const type of LEDGER_TYPES) {
-    for (const rec of scanCurrentType(storage, city, type)) {
+    const prev = cached?.byType.get(type);
+    let slice: CachedTypeSlice;
+    if (type.endsWith("/*")) {
+      const prefix = type.slice(0, -1);
+      const reuse =
+        prev !== undefined &&
+        !prev.hasMissing &&
+        cached !== undefined &&
+        (frontierSeq === cached.frontierSeq ||
+          (frontierChanges !== undefined && !frontierChanges.some((c) => c.to === city && c.type.startsWith(prefix))));
+      if (reuse) {
+        slice = prev;
+      } else {
+        const rows = scanCurrentType(storage, city, type);
+        const hasMissing = rows.some((r) => r.body === undefined && r.header.body !== null);
+        slice = { version: 0, hasMissing, records: rows };
+      }
+    } else {
+      const ver = storage.catalog.version(city, type);
+      if (prev !== undefined && !prev.hasMissing && prev.version === ver) {
+        slice = prev;
+      } else {
+        const rows = scanCurrentType(storage, city, type);
+        const hasMissing = rows.some((r) => r.body === undefined && r.header.body !== null);
+        slice = { version: ver, hasMissing, records: rows };
+      }
+    }
+    byType.set(type, slice);
+    if (slice.hasMissing) hasMissingBody = true;
+    for (const rec of slice.records) {
       const id = rec.cid.toString();
       if (seen.has(id)) continue;
       seen.add(id);
       out.push(rec);
     }
   }
+
+  perCity.set(city, { frontierSeq, lastAdded, hasMissingBody, byType, records: out });
   return out;
+}
+
+export function cityLedgerCacheStamp(storage: Storage, city: string): string {
+  storage.releaseHeldBack();
+  const cached = cityLedgerCache.get(storage)?.get(city);
+  return `${storage.catalog.lastFrontierSeq()}:${storage.catalog.lastAdded()}:${cached?.hasMissingBody ? 1 : 0}`;
 }
 
 function parseLegacySnaps(raw: unknown): EchoStoredSnap[] {
@@ -1687,6 +1758,11 @@ export function computeEchoSnapshot(params: {
           })
       : [];
 
+  const explicitEventWatchIds = new Set(eventWatches.map((ew) => ew.key));
+  const wireWatchReports = [...watchReports.entries()].filter(
+    ([id, w]) => w.kind === "creator" || triggeredEventIds.has(id) || explicitEventWatchIds.has(id),
+  );
+
   return {
     echo: {
       loaded: true,
@@ -1701,7 +1777,7 @@ export function computeEchoSnapshot(params: {
       badgeOptions,
       reports: [...reports.entries()],
       watches: watchSummaries,
-      watchReports: [...watchReports.entries()],
+      watchReports: wireWatchReports,
       periods: {
         "30d": periodSummaryOf("30d", now, startedReports),
         "90d": periodSummaryOf("90d", now, startedReports),

@@ -716,6 +716,7 @@ export interface EchoDomain {
 
 export interface Echo {
   readonly loaded?: boolean;
+  readonly syncing?: boolean;
   readonly city: EchoCity | null;
   readonly me: string | undefined;
   readonly viewerRole: EchoViewerRole;
