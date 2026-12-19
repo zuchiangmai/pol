@@ -12,25 +12,24 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, posix } from "node:path";
-import { formatMaterialClock, readTranscript, type SpeechToken, segsOfTokens, type TranscriptFile, type TranscriptSeg } from "@pol/app-kit";
+import { formatMaterialClock, readTranscript, segsOfTokens, type TranscriptFile, type TranscriptSeg } from "@pol/app-kit";
 import {
   type AiBilling,
   type AiSlot,
   asArray,
   asObject,
+  audioExtOf,
   billingAttempt,
   type CityServiceHub,
-  ProviderError,
-  providerJson,
-  type ReportTranscription,
+  detectAudioMime,
   type RoutedChatMessage,
+  requireSpeechTiming,
   resolveSttChain,
   retryMedia,
   runTranscription,
-  SONIOX_ASYNC_MODEL,
   SvcFailure,
-  timedFetch,
-  transcriptionJson,
+  type TranscriptionResult,
+  transcribeSpeech,
 } from "@pol/svc-kit";
 import { decode } from "@pol/zu";
 
@@ -564,312 +563,39 @@ export function decodeStoredTranscriptSegs(bytes: Uint8Array | undefined): reado
   }
 }
 
-function detectAudioMime(bytes: Uint8Array, pathHint?: string, explicitMime?: string): string {
-  const cleanExplicit = explicitMime?.split(";")[0]?.trim().toLowerCase();
-  if (cleanExplicit?.startsWith("audio/")) return cleanExplicit;
-
-  const at = (i: number, ...b: number[]): boolean => bytes.byteLength >= i + b.length && b.every((x, j) => bytes[i + j] === x);
-  if (at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x41, 0x56, 0x45)) return "audio/wav";
-  if (at(0, 0x4f, 0x67, 0x67, 0x53)) return "audio/ogg";
-  if (at(0, 0x66, 0x4c, 0x61, 0x43)) return "audio/flac";
-  if (at(0, 0x1a, 0x45, 0xdf, 0xa3)) return "audio/webm";
-  if (at(4, 0x66, 0x74, 0x79, 0x70)) return "audio/mp4";
-  if (at(0, 0x49, 0x44, 0x33) || (bytes.byteLength >= 2 && bytes[0] === 0xff && ((bytes[1] ?? 0) & 0xe0) === 0xe0)) {
-    const ext = posix.extname((pathHint ?? "").toLowerCase());
-    return ext === ".aac" ? "audio/aac" : "audio/mpeg";
-  }
-
-  const ext = posix.extname((pathHint ?? "").toLowerCase());
-  switch (ext) {
-    case ".m4a":
-    case ".mp4":
-      return "audio/mp4";
-    case ".mp3":
-      return "audio/mpeg";
-    case ".wav":
-      return "audio/wav";
-    case ".webm":
-      return "audio/webm";
-    case ".ogg":
-    case ".opus":
-      return "audio/ogg";
-    case ".aac":
-      return "audio/aac";
-    case ".flac":
-      return "audio/flac";
-    default:
-      return "audio/mp4";
-  }
-}
-
-function audioExtensionForMime(mime: string, pathHint?: string): string {
-  const ext = posix.extname((pathHint ?? "").toLowerCase()).replace(/^\./, "");
-  if (ext && ["m4a", "mp3", "wav", "webm", "ogg", "aac", "flac", "mp4"].includes(ext)) {
-    return ext;
-  }
-  const base = mime.split(";")[0]?.trim().toLowerCase() ?? "";
-  switch (base) {
-    case "audio/mpeg":
-    case "audio/mp3":
-      return "mp3";
-    case "audio/wav":
-    case "audio/x-wav":
-      return "wav";
-    case "audio/ogg":
-      return "ogg";
-    case "audio/flac":
-      return "flac";
-    case "audio/webm":
-      return "webm";
-    case "audio/aac":
-      return "aac";
-    default:
-      return "m4a";
-  }
-}
-
-function buildMultipartBytes(
-  fileBytes: Uint8Array,
-  fileName: string,
-  mime: string,
-  fields: Readonly<Record<string, string>>,
-): { readonly body: Uint8Array<ArrayBuffer>; readonly contentType: string } {
-  const boundary = `pol-stt-${randomBytes(12).toString("hex")}`;
-  const enc = new TextEncoder();
-  const fieldPrefix = Object.entries(fields)
-    .map(([k, v]) => `--${boundary}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`)
-    .join("");
-  const head = enc.encode(
-    `${fieldPrefix}--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${fileName}"\r\nContent-Type: ${mime}\r\n\r\n`,
-  );
-  const tail = enc.encode(`\r\n--${boundary}--\r\n`);
-  const body = new Uint8Array(head.byteLength + fileBytes.byteLength + tail.byteLength);
-  body.set(head, 0);
-  body.set(fileBytes, head.byteLength);
-  body.set(tail, head.byteLength + fileBytes.byteLength);
-  return {
-    body,
-    contentType: `multipart/form-data; boundary=${boundary}`,
-  };
-}
-
-function requireSpeechTiming(start: unknown, end: unknown, scale = 1) {
-  if (
-    typeof start !== "number" ||
-    typeof end !== "number" ||
-    start < 0 ||
-    !Number.isSafeInteger(Math.round(start * scale)) ||
-    !Number.isSafeInteger(Math.round(end * scale)) ||
-    Math.round(end * scale) <= Math.round(start * scale)
-  )
-    throw new Error("The recording has invalid speech timestamps. Retry recognition.");
-}
-
-async function transcribeViaWhisperEndpoint(opts: {
-  readonly requireTiming: boolean;
-  readonly report: ReportTranscription;
-  readonly providerLabel: string;
-  readonly baseUrl: string;
-  readonly model: string;
-  readonly apiKey: string;
-  readonly bytes: Uint8Array;
-  readonly mime: string;
-  readonly fileName: string;
-  readonly lang?: string;
-  readonly fetcher: typeof fetch;
-}): Promise<HostTranscriptSegment[]> {
-  const wantsVerbose = opts.model.startsWith("whisper-");
-  const fields: Record<string, string> = {
-    model: opts.model,
-    response_format: wantsVerbose ? "verbose_json" : "json",
-    ...(opts.lang && /^[a-z]{2,3}$/i.test(opts.lang.trim()) ? { language: opts.lang.trim().toLowerCase() } : {}),
-  };
-  const multipart = buildMultipartBytes(opts.bytes, opts.fileName, opts.mime, fields);
-  const endpoint = `${opts.baseUrl.replace(/\/+$/, "")}/audio/transcriptions`;
-  const res = await timedFetch(
-    opts.providerLabel,
-    opts.fetcher,
-    endpoint,
-    {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${opts.apiKey}`,
-        "content-type": multipart.contentType,
-        "content-length": String(multipart.body.byteLength),
-      },
-      body: multipart.body,
-    },
-    180_000,
-  );
-  const answer = asObject(await transcriptionJson(opts.providerLabel, res, opts.report));
-  const rawSegments = asArray(answer?.segments);
-  if (rawSegments && rawSegments.length > 0) {
-    const out: HostTranscriptSegment[] = [];
-    for (const seg of rawSegments) {
-      const o = asObject(seg);
-      const text = typeof o?.text === "string" ? o.text.trim() : "";
-      if (!text) continue;
-      if (opts.requireTiming) requireSpeechTiming(o?.start, o?.end, 1000);
-      const startMs = typeof o?.start === "number" && Number.isFinite(o.start) ? Math.max(0, Math.round(o.start * 1000)) : 0;
-      const endMs =
-        typeof o?.end === "number" && Number.isFinite(o.end)
-          ? Math.max(startMs + (opts.requireTiming ? 1 : 200), Math.round(o.end * 1000))
-          : startMs + estimateSegmentDurationMs(text);
-      out.push({
-        index: out.length + 1,
-        startMs,
-        endMs,
-        timeLabel: formatMaterialClock(startMs),
-        text,
-      });
-    }
-    if (out.length > 0) return out;
-  }
-
-  if (opts.requireTiming) throw new Error("The recording needs timestamped speech.");
-  const fullText = typeof answer?.text === "string" ? answer.text.trim() : "";
-  return parsePlainTextTranscriptSegments(fullText);
-}
-
-async function transcribeViaSonioxEndpoint(opts: {
-  readonly requireTiming: boolean;
-  readonly report: ReportTranscription;
-  readonly baseUrl: string;
-  readonly model: string;
-  readonly apiKey: string;
-  readonly bytes: Uint8Array;
-  readonly mime: string;
-  readonly fileName: string;
-  readonly lang?: string;
-  readonly fetcher: typeof fetch;
-  readonly signal?: AbortSignal;
-  readonly sleep: (ms: number) => Promise<void>;
-}): Promise<HostTranscriptSegment[]> {
-  const providerLabel = "Soniox";
-  const url = (p: string): string => `${opts.baseUrl.replace(/\/+$/, "")}${p}`;
-  const auth = { authorization: `Bearer ${opts.apiKey}` };
-  const multipart = buildMultipartBytes(opts.bytes, opts.fileName, opts.mime, {});
-
-  const uploaded = asObject(
-    await providerJson(
-      providerLabel,
-      await timedFetch(
-        providerLabel,
-        opts.fetcher,
-        url("/v1/files"),
-        {
-          method: "POST",
-          headers: {
-            ...auth,
-            "content-type": multipart.contentType,
-            "content-length": String(multipart.body.byteLength),
-          },
-          body: multipart.body,
-        },
-        180_000,
-      ),
-    ),
-  );
-  const fileId = typeof uploaded?.id === "string" ? uploaded.id.trim() : "";
-  if (!fileId) throw new ProviderError(providerLabel, 502, "no file id returned");
-
-  let jobId = "";
-  try {
-    opts.signal?.throwIfAborted();
-    const hints = opts.lang && opts.lang.trim() !== "" ? [opts.lang.trim()] : ["en", "zh"];
-    const created = asObject(
-      await transcriptionJson(
-        providerLabel,
-        await timedFetch(
-          providerLabel,
-          opts.fetcher,
-          url("/v1/transcriptions"),
-          {
-            method: "POST",
-            headers: { ...auth, "content-type": "application/json" },
-            body: JSON.stringify({
-              model: opts.model || SONIOX_ASYNC_MODEL,
-              file_id: fileId,
-              language_hints: hints,
-              enable_speaker_diarization: true,
-            }),
-          },
-          30_000,
-        ),
-        opts.report,
-      ),
-    );
-    jobId = typeof created?.id === "string" ? created.id.trim() : "";
-    if (!jobId) throw new ProviderError(providerLabel, 502, "no transcription id returned");
-
-    let attempts = 0;
-    while (true) {
-      opts.signal?.throwIfAborted();
-      const job = asObject(
-        await providerJson(
-          providerLabel,
-          await timedFetch(providerLabel, opts.fetcher, url(`/v1/transcriptions/${jobId}`), { headers: auth }, 30_000),
-        ),
-      );
-      if (job?.status === "completed" || job?.status === "error") opts.report(job, jobId);
-      if (job?.status === "completed") break;
-      if (job?.status === "error") {
-        throw new ProviderError(providerLabel, 502, String(job.error_message ?? "the transcription failed"));
-      }
-      attempts += 1;
-      if (attempts > 600) {
-        throw new ProviderError(providerLabel, 504, "the transcription timed out");
-      }
-      await opts.sleep(attempts <= 2 ? 25 : attempts <= 10 ? 150 : 1_000);
-    }
-
-    opts.signal?.throwIfAborted();
-    const transcript = asObject(
-      await providerJson(
-        providerLabel,
-        await timedFetch(providerLabel, opts.fetcher, url(`/v1/transcriptions/${jobId}/transcript`), { headers: auth }, 120_000),
-      ),
-    );
-    const tokens: SpeechToken[] = [];
-    for (const rawTok of asArray(transcript?.tokens) ?? []) {
-      const o = asObject(rawTok);
-      if (!o || typeof o.text !== "string" || o.translation_status === "translation") continue;
-      if (opts.requireTiming) {
-        if (!/[\p{L}\p{N}]/u.test(o.text)) {
-          const previous = tokens.at(-1);
-          if (previous) tokens[tokens.length - 1] = { ...previous, text: (previous.text + o.text).slice(0, 200) };
-          continue;
-        }
-        requireSpeechTiming(o.start_ms, o.end_ms);
-      }
-      const start = typeof o.start_ms === "number" && Number.isFinite(o.start_ms) ? Math.max(0, Math.round(o.start_ms)) : 0;
-      const end = typeof o.end_ms === "number" && Number.isFinite(o.end_ms) ? Math.max(start, Math.round(o.end_ms)) : start;
-      const speaker = o.speaker !== undefined && o.speaker !== null ? String(o.speaker).slice(0, 8) : undefined;
-      tokens.push({
-        text: o.text.slice(0, 200),
-        start,
-        end,
-        ...(speaker ? { speaker } : {}),
-      });
-    }
-    if (opts.requireTiming && !tokens.length) throw new Error("The recording needs timestamped speech.");
-    const grouped = segsOfTokens(tokens);
-    return grouped.map(
+function segmentsFromSpeechResult(
+  source: "soniox" | "groq" | "openai",
+  result: TranscriptionResult,
+  requireTiming: boolean,
+): HostTranscriptSegment[] {
+  if (source === "soniox") {
+    return segsOfTokens(result.tokens).map(
       (seg, idx): HostTranscriptSegment => ({
         index: idx + 1,
         startMs: seg.t,
-        endMs: seg.t + (opts.requireTiming ? seg.d : Math.max(200, seg.d)),
+        endMs: seg.t + (requireTiming ? seg.d : Math.max(200, seg.d)),
         timeLabel: formatMaterialClock(seg.t),
         text: seg.text,
         ...(seg.sp ? { speaker: seg.sp } : {}),
       }),
     );
-  } finally {
-    const cleanup = (p: string) =>
-      timedFetch(providerLabel, opts.fetcher, url(p), { method: "DELETE", headers: auth }, 10_000).catch(() => undefined);
-    if (jobId) await cleanup(`/v1/transcriptions/${jobId}`);
-    await cleanup(`/v1/files/${fileId}`);
   }
+  if (result.segments.length > 0) {
+    return result.segments.map((seg, idx): HostTranscriptSegment => {
+      const endMs = seg.timed
+        ? Math.max(seg.startMs + (requireTiming ? 1 : 200), seg.endMs)
+        : seg.startMs + estimateSegmentDurationMs(seg.text);
+      return {
+        index: idx + 1,
+        startMs: seg.startMs,
+        endMs,
+        timeLabel: formatMaterialClock(seg.startMs),
+        text: seg.text,
+        ...(seg.speaker ? { speaker: seg.speaker } : {}),
+      };
+    });
+  }
+  return parsePlainTextTranscriptSegments(result.text);
 }
 
 function isTextOrSubtitleFormat(bytes: Uint8Array, pathHint?: string, explicitMime?: string): "srt" | "vtt" | "json" | "text" | undefined {
@@ -993,7 +719,7 @@ export async function transcribeHostAudio(opts: TranscribeHostAudioOptions): Pro
   }
 
   const mime = detectAudioMime(bytes, pathHint, opts.mime);
-  const ext = audioExtensionForMime(mime, pathHint);
+  const ext = audioExtOf(mime, pathHint);
   const fileName = pathHint ? posix.basename(pathHint) : `recording.${ext}`;
 
   const billing = opts.billing && billingAttempt(opts.billing);
@@ -1036,7 +762,6 @@ export async function transcribeHostAudio(opts: TranscribeHostAudioOptions): Pro
     throw new SvcFailure("busy", "no speech-to-text provider key (Soniox, Groq, or OpenAI) is configured for this city");
   }
 
-  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const targets = opts.requireTiming
     ? chain.filter((target) => target.provider !== "openai" || !["gpt-4o-mini-transcribe", "gpt-4o-transcribe"].includes(target.model))
     : chain;
@@ -1054,33 +779,21 @@ export async function transcribeHostAudio(opts: TranscribeHostAudioOptions): Pro
         billing: billing && lastError ? billingAttempt(billing, "fallback") : billing,
         target,
         durationMs: (items: HostTranscriptSegment[]) => items.reduce((latest, s) => Math.max(latest, s.endMs), 0),
-        execute: (report) => {
-          opts.signal?.throwIfAborted();
-          const shared = {
-            report,
-            requireTiming: opts.requireTiming === true,
-            apiKey: key,
-            bytes,
+        execute: async (report) => {
+          const result = await transcribeSpeech({
+            target,
+            key,
+            audio: bytes,
             mime,
             fileName,
-            ...(opts.lang ? { lang: opts.lang } : {}),
+            langs: opts.lang?.trim() ? [opts.lang.trim()] : undefined,
+            requireTiming: opts.requireTiming === true,
             fetcher: hub.fetcher,
-          };
-          if (source === "soniox")
-            return transcribeViaSonioxEndpoint({
-              ...shared,
-              baseUrl: "https://api.soniox.com",
-              model: target.model || SONIOX_ASYNC_MODEL,
-              ...(opts.signal ? { signal: opts.signal } : {}),
-              sleep,
-            });
-          const openai = source === "openai";
-          return transcribeViaWhisperEndpoint({
-            ...shared,
-            providerLabel: openai ? "OpenAI" : "Groq",
-            baseUrl: openai ? "https://api.openai.com/v1" : "https://api.groq.com/openai/v1",
-            model: target.model || (openai ? "gpt-4o-mini-transcribe" : "whisper-large-v3-turbo"),
+            signal: opts.signal,
+            sleep: opts.sleep,
+            report,
           });
+          return segmentsFromSpeechResult(source, result, opts.requireTiming === true);
         },
       });
       const segments = normalizeSegments(rawSegs, opts.requireTiming);

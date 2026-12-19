@@ -1,11 +1,13 @@
+import { randomBytes } from "node:crypto";
 import type { FileHandle } from "node:fs/promises";
+import { posix } from "node:path";
 import { type Live, readLive } from "@pol/boot/config";
 import type { AiReceipt } from "./ai-budget.ts";
 import { type AiBilling, AiPreflightError, type AiQuote, billingAttempt, ChargedFailure, runBillable } from "./ai-execution.ts";
-import { type ModelTarget, OPENROUTER_IMAGE_MODEL, resolveArtChain } from "./catalog.ts";
+import { type ModelTarget, OPENROUTER_IMAGE_MODEL, resolveArtChain, SONIOX_ASYNC_MODEL } from "./catalog.ts";
 import { SvcFailure } from "./provider.ts";
 import type { CityServiceHub } from "./router.ts";
-import { asArray, asObject, ProviderError, providerJson, timedFetch } from "./svc-kit.ts";
+import { asArray, asObject, int, ProviderError, providerJson, timedFetch } from "./svc-kit.ts";
 
 const OPENROUTER = "https://openrouter.ai/api/v1";
 const SONIOX_MAX_SECONDS = 300 * 60;
@@ -387,4 +389,494 @@ export async function runTranscription<T>(opts: TranscriptionOptions<T>): Promis
       return receipt(measured ?? (ms && ms / 1000));
     },
   );
+}
+
+const SAFE_MIME = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i;
+const KNOWN_AUDIO_EXTS = new Set(["m4a", "mp3", "wav", "webm", "ogg", "aac", "flac", "mp4"]);
+const EXT_MIME: Readonly<Record<string, string>> = {
+  m4a: "audio/mp4",
+  mp4: "audio/mp4",
+  mp3: "audio/mpeg",
+  wav: "audio/wav",
+  webm: "audio/webm",
+  ogg: "audio/ogg",
+  opus: "audio/ogg",
+  aac: "audio/aac",
+  flac: "audio/flac",
+};
+const MIME_EXT: Readonly<Record<string, string>> = {
+  "audio/mpeg": "mp3",
+  "audio/mp3": "mp3",
+  "audio/mp4": "m4a",
+  "audio/m4a": "m4a",
+  "audio/x-m4a": "m4a",
+  "audio/wav": "wav",
+  "audio/x-wav": "wav",
+  "audio/wave": "wav",
+  "audio/ogg": "ogg",
+  "audio/opus": "ogg",
+  "audio/flac": "flac",
+  "audio/x-flac": "flac",
+  "audio/aac": "aac",
+  "audio/x-aac": "aac",
+  "audio/webm": "webm",
+};
+const MAX_TRANSCRIPTION_TOKENS = 60_000;
+const WHISPER_DEFAULT_TIMEOUT_MS = 180_000;
+const SONIOX_UPLOAD_TIMEOUT_MS = 180_000;
+const SONIOX_REQUEST_TIMEOUT_MS = 30_000;
+const SONIOX_TRANSCRIPT_TIMEOUT_MS = 120_000;
+const SONIOX_CLEANUP_TIMEOUT_MS = 10_000;
+const SONIOX_DEFAULT_WAIT_MS = 600_000;
+
+export interface AudioStream {
+  readonly size: number;
+  stream(): ReadableStream<Uint8Array>;
+}
+
+export type AudioSource = Uint8Array | AudioStream;
+
+export interface TranscriptionToken {
+  text: string;
+  start: number;
+  end: number;
+  speaker?: string;
+}
+
+export interface TranscriptionSegment {
+  readonly text: string;
+  readonly startMs: number;
+  readonly endMs: number;
+  readonly timed: boolean;
+  readonly speaker?: string;
+}
+
+export interface TranscriptionUsage {
+  readonly receipt?: string;
+  readonly input?: number;
+  readonly output?: number;
+  readonly cost?: number;
+  readonly seconds?: number;
+}
+
+export interface TranscriptionResult {
+  readonly provider: string;
+  readonly model: string;
+  readonly text: string;
+  readonly durationMs?: number;
+  readonly tokens: TranscriptionToken[];
+  readonly segments: readonly TranscriptionSegment[];
+  readonly usage?: TranscriptionUsage;
+}
+
+export function detectAudioMime(bytes: Uint8Array, pathHint?: string, explicitMime?: string): string {
+  const cleanExplicit = explicitMime?.split(";")[0]?.trim().toLowerCase();
+  if (cleanExplicit?.startsWith("audio/")) return cleanExplicit;
+  const at = (i: number, ...b: number[]): boolean => bytes.byteLength >= i + b.length && b.every((x, j) => bytes[i + j] === x);
+  if (at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x41, 0x56, 0x45)) return "audio/wav";
+  if (at(0, 0x4f, 0x67, 0x67, 0x53)) return "audio/ogg";
+  if (at(0, 0x66, 0x4c, 0x61, 0x43)) return "audio/flac";
+  if (at(0, 0x1a, 0x45, 0xdf, 0xa3)) return "audio/webm";
+  if (at(4, 0x66, 0x74, 0x79, 0x70)) return "audio/mp4";
+  const ext = posix.extname((pathHint ?? "").toLowerCase()).slice(1);
+  if (at(0, 0x49, 0x44, 0x33) || (bytes.byteLength >= 2 && bytes[0] === 0xff && ((bytes[1] ?? 0) & 0xe0) === 0xe0)) {
+    return ext === "aac" ? "audio/aac" : "audio/mpeg";
+  }
+  return EXT_MIME[ext] ?? "audio/mp4";
+}
+
+export function audioExtOf(mime: string, pathHint?: string): string {
+  const hintExt = posix.extname((pathHint ?? "").toLowerCase()).slice(1);
+  if (hintExt && KNOWN_AUDIO_EXTS.has(hintExt)) return hintExt;
+  return MIME_EXT[mime.split(";")[0]?.trim().toLowerCase() ?? ""] ?? "webm";
+}
+
+function asAudioStream(audio: AudioSource): AudioStream {
+  if (!(audio instanceof Uint8Array)) return audio;
+  return {
+    size: audio.byteLength,
+    stream: () =>
+      new ReadableStream<Uint8Array>({
+        start(c) {
+          if (audio.byteLength > 0) c.enqueue(audio);
+          c.close();
+        },
+      }),
+  };
+}
+
+export function multipartAudio(
+  audio: AudioSource,
+  mime: string,
+  opts?: { readonly fileName?: string | undefined; readonly fields?: Readonly<Record<string, string>> | undefined },
+): { body: ReadableStream<Uint8Array>; type: string; length: number } {
+  const source = asAudioStream(audio);
+  const boundary = `pol-${randomBytes(12).toString("hex")}`;
+  const type = SAFE_MIME.test(mime) ? mime : "application/octet-stream";
+  const fileName = opts?.fileName?.replace(/["\r\n\\]/g, "_").trim() || "recording";
+  const enc = new TextEncoder();
+  const fieldPrefix = opts?.fields
+    ? Object.entries(opts.fields)
+        .map(([k, v]) => `--${boundary}\r\nContent-Disposition: form-data; name="${k.replace(/["\r\n\\]/g, "_")}"\r\n\r\n${v}\r\n`)
+        .join("")
+    : "";
+  const head = enc.encode(
+    `${fieldPrefix}--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${fileName}"\r\nContent-Type: ${type}\r\n\r\n`,
+  );
+  const tail = enc.encode(`\r\n--${boundary}--\r\n`);
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  let done = false;
+  const body = new ReadableStream<Uint8Array>({
+    start: (c) => c.enqueue(head),
+    async pull(c) {
+      if (done) return;
+      reader ??= source.stream().getReader();
+      const next = await reader.read();
+      if (!next.done) return c.enqueue(next.value);
+      done = true;
+      c.enqueue(tail);
+      c.close();
+    },
+    cancel: async (why) => reader?.cancel(why),
+  });
+  return { body, type: `multipart/form-data; boundary=${boundary}`, length: head.byteLength + source.size + tail.byteLength };
+}
+
+export function requireSpeechTiming(start: unknown, end: unknown, scale = 1): void {
+  if (
+    typeof start !== "number" ||
+    typeof end !== "number" ||
+    start < 0 ||
+    !Number.isSafeInteger(Math.round(start * scale)) ||
+    !Number.isSafeInteger(Math.round(end * scale)) ||
+    Math.round(end * scale) <= Math.round(start * scale)
+  ) {
+    throw new Error("The recording has invalid speech timestamps. Retry recognition.");
+  }
+}
+
+async function speechFetch(
+  provider: string,
+  fetcher: typeof fetch,
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<Response> {
+  signal?.throwIfAborted();
+  try {
+    return await timedFetch(provider, fetcher, url, signal ? { ...init, signal } : init, timeoutMs);
+  } catch (err) {
+    signal?.throwIfAborted();
+    throw err;
+  }
+}
+
+async function speechSleep(ms: number, signal?: AbortSignal, customSleep?: (ms: number) => Promise<void>): Promise<void> {
+  signal?.throwIfAborted();
+  if (customSleep) {
+    await customSleep(ms);
+    signal?.throwIfAborted();
+    return;
+  }
+  await new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+function finishTranscription(
+  provider: string,
+  model: string,
+  text: string,
+  tokens: TranscriptionToken[],
+  segments: readonly TranscriptionSegment[],
+  explicitMs: number | undefined,
+  fallbackEndMs: number,
+  seconds: number | undefined,
+  parsedUsage: ReturnType<typeof usageOf>,
+): TranscriptionResult {
+  const durationMs = explicitMs ?? (fallbackEndMs > 0 ? fallbackEndMs : undefined);
+  const usage =
+    seconds !== undefined || Object.keys(parsedUsage).length > 0
+      ? { ...parsedUsage, ...(seconds !== undefined ? { seconds } : {}) }
+      : undefined;
+  return {
+    provider,
+    model,
+    text,
+    ...(durationMs !== undefined ? { durationMs } : {}),
+    tokens,
+    segments,
+    ...(usage ? { usage } : {}),
+  };
+}
+
+export interface TranscriptionDriverOptions {
+  readonly base?: string | undefined;
+  readonly key: string;
+  readonly audio: AudioSource;
+  readonly mime: string;
+  readonly fileName?: string | undefined;
+  readonly langs?: readonly string[] | undefined;
+  readonly prompt?: string | undefined;
+  readonly diarization?: boolean | undefined;
+  readonly speakerMaxChars?: number | undefined;
+  readonly requireTiming?: boolean | undefined;
+  readonly maxTokens?: number | undefined;
+  readonly timeoutMs?: Live<number> | undefined;
+  readonly uploadTimeoutMs?: number | undefined;
+  readonly requestTimeoutMs?: number | undefined;
+  readonly transcriptTimeoutMs?: number | undefined;
+  readonly waitMs?: Live<number> | undefined;
+  readonly pollMs?: Live<number> | undefined;
+  readonly maxAttempts?: number | undefined;
+  readonly fetcher?: typeof fetch | undefined;
+  readonly signal?: AbortSignal | undefined;
+  readonly sleep?: ((ms: number) => Promise<void>) | undefined;
+  readonly report?: ReportTranscription | undefined;
+}
+
+export interface WhisperTranscriptionOptions extends TranscriptionDriverOptions {
+  readonly provider?: string | undefined;
+  readonly model: Live<string>;
+}
+
+export interface SonioxTranscriptionOptions extends TranscriptionDriverOptions {
+  readonly model?: Live<string> | undefined;
+}
+
+export interface SpeechTranscriptionOptions extends TranscriptionDriverOptions {
+  readonly target: ModelTarget;
+}
+
+export async function transcribeWhisper(opts: WhisperTranscriptionOptions): Promise<TranscriptionResult> {
+  opts.signal?.throwIfAborted();
+  const provider = opts.provider ?? "OpenAI";
+  const currentModel = readLive(opts.model);
+  const defaultBase = provider.toLowerCase() === "groq" ? "https://api.groq.com/openai/v1" : "https://api.openai.com/v1";
+  const endpoint = `${(opts.base ?? defaultBase).replace(/\/+$/, "")}/audio/transcriptions`;
+  const timeoutMs = opts.timeoutMs !== undefined ? readLive(opts.timeoutMs) : WHISPER_DEFAULT_TIMEOUT_MS;
+  const maxTokens = opts.maxTokens ?? MAX_TRANSCRIPTION_TOKENS;
+  const singleLang = opts.langs?.length === 1 ? opts.langs[0]?.trim() : undefined;
+  const language = singleLang && /^[a-z]{2,3}$/i.test(singleLang) ? singleLang.toLowerCase() : undefined;
+  const fields: Record<string, string> = {
+    model: currentModel,
+    response_format: currentModel.startsWith("whisper-") ? "verbose_json" : "json",
+    ...(language ? { language } : {}),
+    ...(opts.prompt ? { prompt: opts.prompt } : {}),
+  };
+  const safeMime = SAFE_MIME.test(opts.mime) ? opts.mime : "application/octet-stream";
+  const form = multipartAudio(opts.audio, opts.mime, { fileName: opts.fileName ?? `recording.${audioExtOf(safeMime)}`, fields });
+  const req: RequestInit & { duplex: "half" } = {
+    method: "POST",
+    headers: { authorization: `Bearer ${opts.key}`, "content-type": form.type, "content-length": String(form.length) },
+    body: form.body,
+    duplex: "half",
+  };
+  let capturedId: string | null | undefined;
+  const res = await speechFetch(provider, opts.fetcher ?? fetch, endpoint, req, timeoutMs, opts.signal);
+  const rawAnswer = await mediaJson(provider, res, (ans, reqId) => {
+    capturedId = reqId;
+    opts.report?.(ans, reqId);
+  });
+  opts.signal?.throwIfAborted();
+  const answer = asObject(rawAnswer);
+  const tokens: TranscriptionToken[] = [];
+  const segments: TranscriptionSegment[] = [];
+  for (const seg of asArray(answer?.segments) ?? []) {
+    const o = asObject(seg);
+    if (!o || typeof o.text !== "string") continue;
+    const hasStart = typeof o.start === "number" && Number.isFinite(o.start);
+    const hasEnd = typeof o.end === "number" && Number.isFinite(o.end);
+    const start = hasStart ? Math.max(0, Math.round((o.start as number) * 1000)) : 0;
+    const end = hasEnd ? Math.max(start, Math.round((o.end as number) * 1000)) : start;
+    if (tokens.length < maxTokens) tokens.push({ text: o.text.slice(0, 200), start, end });
+    const trimmed = o.text.trim();
+    if (!trimmed) continue;
+    if (opts.requireTiming) requireSpeechTiming(o.start, o.end, 1000);
+    segments.push({ text: trimmed, startMs: start, endMs: end, timed: hasEnd });
+  }
+  if (opts.requireTiming && segments.length === 0) throw new Error("The recording needs timestamped speech.");
+  const fullText = typeof answer?.text === "string" ? answer.text.trim() : "";
+  if (tokens.length === 0 && fullText !== "") {
+    for (let i = 0; i < fullText.length && tokens.length < maxTokens; i += 200) {
+      tokens.push({ text: fullText.slice(i, i + 200), start: 0, end: 0 });
+    }
+  }
+  const seconds = positive(asObject(answer?.usage)?.seconds) ?? positive(answer?.duration);
+  return finishTranscription(
+    provider,
+    currentModel,
+    fullText || segments.map((s) => s.text).join(" "),
+    tokens,
+    segments,
+    seconds && Math.round(seconds * 1000),
+    segments.reduce((m, s) => Math.max(m, s.endMs), 0),
+    seconds,
+    usageOf(rawAnswer, capturedId),
+  );
+}
+
+export async function transcribeSoniox(opts: SonioxTranscriptionOptions): Promise<TranscriptionResult> {
+  opts.signal?.throwIfAborted();
+  const provider = "Soniox";
+  const fetcher = opts.fetcher ?? fetch;
+  const base = (opts.base ?? "https://api.soniox.com").replace(/\/+$/, "");
+  const auth = { authorization: `Bearer ${opts.key}` };
+  const currentModel = (opts.model !== undefined ? readLive(opts.model) : "") || SONIOX_ASYNC_MODEL;
+  const langs = opts.langs && opts.langs.length > 0 ? opts.langs : ["en", "zh"];
+  const maxTokens = opts.maxTokens ?? MAX_TRANSCRIPTION_TOKENS;
+  const speakerMax = opts.speakerMaxChars ?? 8;
+  const reqTimeout = opts.requestTimeoutMs ?? SONIOX_REQUEST_TIMEOUT_MS;
+  const ask = (path: string, init: RequestInit, ms = reqTimeout, report?: ReportTranscription) =>
+    speechFetch(provider, fetcher, `${base}${path}`, init, ms, opts.signal).then((res) =>
+      report ? mediaJson(provider, res, report) : providerJson(provider, res),
+    );
+  const form = multipartAudio(opts.audio, opts.mime, { fileName: opts.fileName });
+  const uploadInit: RequestInit & { duplex: "half" } = {
+    method: "POST",
+    headers: { ...auth, "content-type": form.type, "content-length": String(form.length) },
+    body: form.body,
+    duplex: "half",
+  };
+  const uploaded = asObject(await ask("/v1/files", uploadInit, opts.uploadTimeoutMs ?? SONIOX_UPLOAD_TIMEOUT_MS));
+  const fileId = String(uploaded?.id ?? "").trim();
+  if (!fileId) throw new ProviderError(provider, 502, "no file id");
+
+  let jobId = "";
+  try {
+    opts.signal?.throwIfAborted();
+    let capturedId: string | null | undefined;
+    const body = JSON.stringify({
+      model: currentModel,
+      file_id: fileId,
+      language_hints: langs,
+      enable_speaker_diarization: opts.diarization ?? true,
+    });
+    const createdRaw = await ask(
+      "/v1/transcriptions",
+      { method: "POST", headers: { ...auth, "content-type": "application/json" }, body },
+      reqTimeout,
+      (ans, reqId) => {
+        capturedId = reqId;
+        opts.report?.(ans, reqId);
+      },
+    );
+    jobId = String(asObject(createdRaw)?.id ?? "").trim();
+    if (!jobId) throw new ProviderError(provider, 502, "no transcription id");
+
+    const started = Date.now();
+    let attempts = 0;
+    let finalJob: Record<string, unknown> | undefined;
+    for (;;) {
+      const job = asObject(await ask(`/v1/transcriptions/${jobId}`, { headers: auth }));
+      if (job?.status === "completed") {
+        finalJob = job;
+        opts.report?.(job, jobId);
+        break;
+      }
+      if (job?.status === "failed" || job?.status === "error") {
+        opts.report?.(job, jobId);
+        throw new ProviderError(provider, 502, String(job.error_message ?? "the transcription failed"));
+      }
+      attempts += 1;
+      const waitLimit = opts.waitMs !== undefined ? readLive(opts.waitMs) : SONIOX_DEFAULT_WAIT_MS;
+      const attemptLimit = opts.maxAttempts ?? (opts.pollMs === undefined ? 600 : undefined);
+      if (Date.now() - started > waitLimit || (attemptLimit !== undefined && attempts > attemptLimit)) {
+        throw new ProviderError(provider, 504, "the transcription took too long");
+      }
+      await speechSleep(
+        opts.pollMs !== undefined ? readLive(opts.pollMs) : attempts <= 2 ? 25 : attempts <= 10 ? 150 : 1_000,
+        opts.signal,
+        opts.sleep,
+      );
+    }
+
+    const transcript = asObject(
+      await ask(`/v1/transcriptions/${jobId}/transcript`, { headers: auth }, opts.transcriptTimeoutMs ?? SONIOX_TRANSCRIPT_TIMEOUT_MS),
+    );
+    opts.signal?.throwIfAborted();
+    const tokens: TranscriptionToken[] = [];
+    for (const rawTok of asArray(transcript?.tokens) ?? []) {
+      const o = asObject(rawTok);
+      if (!o || typeof o.text !== "string" || o.translation_status === "translation") continue;
+      if (opts.requireTiming) {
+        if (!/[\p{L}\p{N}]/u.test(o.text)) {
+          const previous = tokens.at(-1);
+          if (previous) tokens[tokens.length - 1] = { ...previous, text: (previous.text + o.text).slice(0, 200) };
+          continue;
+        }
+        requireSpeechTiming(o.start_ms, o.end_ms);
+      }
+      const start = int(o.start_ms);
+      const token: TranscriptionToken = { text: o.text.slice(0, 200), start, end: Math.max(start, int(o.end_ms)) };
+      if (o.speaker !== undefined && o.speaker !== null) token.speaker = String(o.speaker).slice(0, speakerMax);
+      tokens.push(token);
+      if (tokens.length >= maxTokens) break;
+    }
+    if (opts.requireTiming && !tokens.length) throw new Error("The recording needs timestamped speech.");
+    const segments: TranscriptionSegment[] = [];
+    for (const tok of tokens) {
+      const prev = segments.at(-1);
+      if (prev && prev.speaker === tok.speaker && tok.start - prev.endMs <= 800 && (prev.text + tok.text).length <= 240) {
+        segments[segments.length - 1] = { ...prev, text: prev.text + tok.text, endMs: Math.max(prev.endMs, tok.end) };
+      } else {
+        segments.push({
+          text: tok.text,
+          startMs: tok.start,
+          endMs: tok.end,
+          timed: true,
+          ...(tok.speaker ? { speaker: tok.speaker } : {}),
+        });
+      }
+    }
+    const jobDurationMs = positive(finalJob?.audio_duration_ms);
+    return finishTranscription(
+      provider,
+      currentModel,
+      tokens
+        .map((t) => t.text)
+        .join("")
+        .trim(),
+      tokens,
+      segments,
+      jobDurationMs,
+      tokens.reduce((m, t) => Math.max(m, t.end), 0),
+      jobDurationMs ? jobDurationMs / 1000 : positive(asObject(finalJob?.usage)?.seconds),
+      { ...usageOf(createdRaw, capturedId), ...usageOf(finalJob, jobId) },
+    );
+  } finally {
+    const gone = (path: string) =>
+      timedFetch(provider, fetcher, `${base}${path}`, { method: "DELETE", headers: auth }, SONIOX_CLEANUP_TIMEOUT_MS).catch(
+        () => undefined,
+      );
+    if (jobId) await gone(`/v1/transcriptions/${jobId}`);
+    await gone(`/v1/files/${fileId}`);
+  }
+}
+
+export async function transcribeSpeech(opts: SpeechTranscriptionOptions): Promise<TranscriptionResult> {
+  const providerId = opts.target.provider.toLowerCase();
+  if (providerId === "soniox") {
+    return transcribeSoniox({ ...opts, model: opts.target.model || SONIOX_ASYNC_MODEL });
+  }
+  if (providerId === "openai" || providerId === "groq") {
+    const openai = providerId === "openai";
+    return transcribeWhisper({
+      ...opts,
+      provider: openai ? "OpenAI" : "Groq",
+      base: opts.base ?? (openai ? "https://api.openai.com/v1" : "https://api.groq.com/openai/v1"),
+      model: opts.target.model || (openai ? "gpt-4o-mini-transcribe" : "whisper-large-v3-turbo"),
+      timeoutMs: opts.timeoutMs ?? opts.waitMs,
+    });
+  }
+  throw new SvcFailure("bad", `Unsupported transcription provider: ${opts.target.provider}`);
 }
