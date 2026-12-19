@@ -1,4 +1,5 @@
 import {
+  ArcConnects,
   alignmentOffset,
   archiveDecksFromHeld,
   archiveFilesFromHeld,
@@ -14,6 +15,7 @@ import {
   Hidden,
   type Infer,
   type Item,
+  inferPresentationSlides,
   Marks,
   parseHeld,
   presentationFile,
@@ -224,6 +226,8 @@ function rasterExtension(mime: string) {
       return "png";
     case "image/webp":
       return "webp";
+    case "image/gif":
+      return "gif";
     default:
       return;
   }
@@ -285,11 +289,12 @@ async function preparePictures(
     const ext = format === "pdf" ? "pdf" : "pptx";
     const name = `deck.${ext}`;
     attachments.push({ name, cid: first.cid, mime: first.type });
+    const inferredPages = !deck.body.pages ? inferPresentationSlides(bytes, first)?.pages : undefined;
     return {
       pictures,
       visuals,
       attachments,
-      slideCount: Math.max(1, deck.body.pages ?? 0),
+      slideCount: Math.max(1, deck.body.pages ?? inferredPages ?? 0),
       presentationFile: {
         cid: first.cid,
         mime: first.type,
@@ -498,6 +503,7 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
   const parsedArticles = parseHeld(held, DeckArticles, city).filter((item) => !item.archived && !blocked.has(ref(item)));
   const articles = byLink(parsedArticles, (item) => item.body.deck);
   const standaloneRecapsBySource = new Map<string, typeof parsedArticles>();
+  const standaloneRecapsByEvent = new Map<string, typeof parsedArticles>();
   for (const art of parsedArticles) {
     if (art.body.deck?.trim() || articleWorkKind(art.body) !== "recap") continue;
     for (const src of art.body.from ?? []) {
@@ -506,15 +512,59 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
       if (list) list.push(art);
       else standaloneRecapsBySource.set(key, [art]);
     }
+    if (art.body.event) {
+      const evKey = here(art.body.event);
+      const list = standaloneRecapsByEvent.get(evKey);
+      if (list) list.push(art);
+      else standaloneRecapsByEvent.set(evKey, [art]);
+    }
   }
   const residents = new Set(view.residents);
-  const articleState = (deck: Item<Slides>, hosts: ReadonlySet<string>, recorder?: string, recordingRef?: string): Candidate["article"] => {
+  const articleState = (
+    deck: Item<Slides> | undefined,
+    hosts: ReadonlySet<string>,
+    recorder?: string,
+    recordingRef?: string,
+    originalRecordingRef?: string,
+    singleSessionEvent?: string,
+  ): Candidate["article"] => {
     let state: Candidate["article"] = "missing";
-    const linked = [...(articles.get(ref(deck)) ?? []), ...(recordingRef ? (standaloneRecapsBySource.get(recordingRef) ?? []) : [])];
+    const seenArtCids = new Set<string>();
+    const linked: typeof parsedArticles = [];
+    const pushAll = (rows: typeof parsedArticles | undefined) => {
+      for (const row of rows ?? []) {
+        if (seenArtCids.has(row.cid)) continue;
+        seenArtCids.add(row.cid);
+        linked.push(row);
+      }
+    };
+    const deckKey = deck ? ref(deck) : undefined;
+    if (deckKey) {
+      pushAll(articles.get(deckKey));
+      pushAll(standaloneRecapsBySource.get(deckKey));
+    }
+    if (recordingRef) pushAll(standaloneRecapsBySource.get(recordingRef));
+    if (originalRecordingRef) pushAll(standaloneRecapsBySource.get(originalRecordingRef));
+    if (singleSessionEvent) {
+      const byEv = standaloneRecapsByEvent.get(singleSessionEvent) ?? [];
+      pushAll(
+        byEv.filter((row) => {
+          const from = (row.body.from ?? []).map(here);
+          if (from.length === 0) return true;
+          if (!recordingRef && !deckKey) return true;
+          return (
+            (recordingRef !== undefined && from.includes(recordingRef)) ||
+            (originalRecordingRef !== undefined && from.includes(originalRecordingRef)) ||
+            (deckKey !== undefined && from.includes(deckKey)) ||
+            singleSessionEvent !== ""
+          );
+        }),
+      );
+    }
     for (const article of linked) {
       if (
-        article.by !== deck.by &&
-        article.by !== deck.body.sharer?.by &&
+        article.by !== deck?.by &&
+        article.by !== deck?.body.sharer?.by &&
         article.by !== recorder &&
         !residents.has(article.by) &&
         !hosts.has(resolveCityDid(view, article.by))
@@ -526,10 +576,25 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
     }
     return state;
   };
-  const eventFiles = byLink(
-    files.filter((f) => !blocked.has(ref(f))),
-    (x) => x.body.event,
-  );
+  const visibleFiles = files.filter((f) => !blocked.has(ref(f)));
+  const eventFiles = byLink(visibleFiles, (x) => x.body.event);
+  const latestConnect = new Map<string, { readonly chan: string; readonly to: string; readonly off: boolean }>();
+  for (const conn of [...parseHeld(held, ArcConnects, city)].sort((a, b) => b.at - a.at || (a.cid < b.cid ? 1 : -1))) {
+    const chan = here(conn.body.chan);
+    const to = here(conn.body.to);
+    const k = `${chan}|${to}`;
+    if (!latestConnect.has(k)) latestConnect.set(k, { chan, to, off: conn.body.off === true });
+  }
+  const visibleFileByRef = new Map(visibleFiles.map((f) => [ref(f), f]));
+  const connectedEventFiles = new Map<string, typeof visibleFiles>();
+  for (const conn of latestConnect.values()) {
+    if (conn.off) continue;
+    const fileItem = visibleFileByRef.get(conn.to);
+    if (!fileItem) continue;
+    const list = connectedEventFiles.get(conn.chan);
+    if (list) list.push(fileItem);
+    else connectedEventFiles.set(conn.chan, [fileItem]);
+  }
   const eventSlides = byLink(decks, (x) => x.body.event);
   const recordingSlides = byLink(decks, (x) => (!x.body.event ? x.body.take : undefined));
   const eventRecordings = byLink(takes, (x) => x.body.event);
@@ -543,7 +608,15 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
     const speakers = new Set([...office, ev.host, ...(ev.hosts ?? [])].map((did) => resolveCityDid(view, did)));
     const trusted = (item: { by: string }) => speakers.has(resolveCityDid(view, item.by));
     const readable = (item: { by: string; key: string }) => !blocked.has(ref(item)) && (trusted(item) || opts.review === true);
-    const materials = (eventFiles.get(event) ?? []).filter(readable);
+    const seenMaterialRefs = new Set<string>();
+    const rawMaterials: typeof visibleFiles = [];
+    for (const f of [...(eventFiles.get(event) ?? []), ...(connectedEventFiles.get(event) ?? [])]) {
+      const fRef = ref(f);
+      if (seenMaterialRefs.has(fRef) || latestConnect.get(`${event}|${fRef}`)?.off) continue;
+      seenMaterialRefs.add(fRef);
+      if (readable(f)) rawMaterials.push(f);
+    }
+    const materials = rawMaterials;
     const original = history && materials.find((f) => ref(f) === history.from[1] && f.body.kind === "file" && isSlides(f.body.file));
     const linked = (eventLinks.get(event) ?? []).filter(readable);
     const eventDecks: Item<Slides>[] = (eventSlides.get(event) ?? []).filter(readable);
@@ -665,7 +738,11 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
     const before = items.length;
     const sessions: Item<Slides>[] =
       opts.review && !eventDecks.length
-        ? recordings.map((r) => ({ ...r.item, body: { event, title: "", files: [], take: r.ref } }))
+        ? recordings.map((r) => ({
+            ...r.item,
+            ...(r.take ? { by: r.take.by, key: r.take.key } : {}),
+            body: { event, title: "", files: [], take: r.ref },
+          }))
         : eventDecks;
     for (const deck of sessions) {
       const deckRef = ref(deck);
@@ -678,7 +755,8 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
       let recording =
         matches.length === 1 ? matches[0] : !explicit && recordings.length === 1 && eventDecks.length === 1 ? recordings[0] : undefined;
       const url = linksById.get(deckRef);
-      if (!recording || (!deck.body.files.length && !url && deckRef !== recording.ref)) continue;
+      const slideLessSession = Boolean(opts.review && !eventDecks.length && explicit === recording?.ref);
+      if (!recording || (!deck.body.files.length && !url && !slideLessSession && deckRef !== recording.ref)) continue;
       if (opts.review && recording.incomplete && recording.breaks?.length && recording.transcript) {
         const original = recording;
         const raw = readStoredBlob(storage, recording.transcript);
@@ -706,12 +784,17 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
       }
       const transcript = recording.transcript;
       if (!transcript && !recording.audio) continue;
-      const eligible = photos.filter(
-        (p) =>
-          ((recordings.length === 1 && sessions.length === 1) ||
-            p.body.from?.some((r) => here(r) === recording.ref || here(r) === deckRef)) &&
-          !deck.body.files.some((f) => f.cid === p.body.file.cid),
-      );
+      const otherSessionRefs = new Set<string>([
+        ...recordings.map((r) => r.ref).filter((r) => r !== recording.ref && r !== recording.replacement?.original),
+        ...sessions.map((s) => ref(s)).filter((r) => r !== deckRef),
+      ]);
+      const eligible = photos.filter((p) => {
+        if (deck.body.files.some((f) => f.cid === p.body.file.cid)) return false;
+        const fromRefs = (p.body.from ?? []).map(here);
+        const matchesThisSession = fromRefs.some((r) => r === recording.ref || r === recording.replacement?.original || r === deckRef);
+        if (matchesThisSession) return true;
+        return !fromRefs.some((r) => otherSessionRefs.has(r));
+      });
       let attached = photosFor === "schedule" ? eligible.slice(0, MAX_SESSION_PHOTOS) : eligible.slice(-MAX_SESSION_PHOTOS);
       if (!manual && Math.max(ev.body.end, recording.at, deck.at, ...attached.map((f) => f.at)) < since) continue;
       const file = deck.body.files[0];
@@ -759,7 +842,14 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
       )
         continue;
       const id = sessionId(attached);
-      const article = articleState(deck, speakers, explicit ? recording.take?.by : undefined, recording.ref);
+      const article = articleState(
+        deck,
+        speakers,
+        explicit ? recording.take?.by : undefined,
+        recording.ref,
+        recording.replacement?.original,
+        recordings.length <= 1 && sessions.length <= 1 ? event : undefined,
+      );
       const draftable = canDraft(article, filter.privateDraft && !filter.missingOnly);
       const missingMedia =
         deck.body.files.some((f) => !hasStoredBlob(storage, f.cid, f.size)) ||
@@ -829,11 +919,29 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
         ...basics,
         ...(recordings.length === 1 && recordings[0] ? { recordingRef: recordings[0].ref } : {}),
         ...(eventDecks.length === 1 && eventDecks[0] ? { deckRef: ref(eventDecks[0]) } : {}),
-        article: eventDecks.some(
-          (d) => articleState(d, speakers, d.body.take ? selected.get(here(d.body.take))?.by : undefined) === "published",
-        )
-          ? "published"
-          : "missing",
+        article:
+          eventDecks.some(
+            (d) =>
+              articleState(
+                d,
+                speakers,
+                d.body.take ? selected.get(here(d.body.take))?.by : undefined,
+                recordings.length === 1 ? recordings[0]?.ref : d.body.take ? here(d.body.take) : undefined,
+                undefined,
+                recordings.length <= 1 && eventDecks.length <= 1 ? event : undefined,
+              ) === "published",
+          ) ||
+          (!eventDecks.length &&
+            articleState(
+              undefined,
+              speakers,
+              recordings[0]?.take?.by,
+              recordings[0]?.ref,
+              undefined,
+              recordings.length <= 1 ? event : undefined,
+            ) === "published")
+            ? "published"
+            : "missing",
         ready: false,
         status: !recordings.length
           ? "missing_recording"

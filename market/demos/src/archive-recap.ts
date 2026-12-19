@@ -1,5 +1,7 @@
 import {
   type ActionOutcome,
+  type AppServices,
+  type CityView,
   CREATOR_ROLE_LABELS,
   type Creator,
   CreatorList,
@@ -122,15 +124,24 @@ function articleCaptions(articles: readonly RecapArticleItem[], maxMs: number | 
 
 type Section = { title: string; slide: number; t: number; paragraphs: ManuscriptPara[] };
 
+interface PromotedSlideFigure {
+  readonly slide: number;
+  readonly cid: string;
+  readonly mime: string;
+  readonly size: number;
+  readonly caption: string;
+}
+
 interface CompiledRecap {
   readonly recording: string;
   readonly slides?: string;
   readonly cover?: string;
   readonly manuscript: Manuscript;
   readonly photos: readonly { readonly id: string; readonly cid: string }[];
+  readonly promotedSlides: readonly PromotedSlideFigure[];
 }
 
-function compileRecapArticle(source: RecapSource, story: RecapArticleItem, lang: string): CompiledRecap | undefined {
+export function compileRecapArticle(source: RecapSource, story: RecapArticleItem, lang: string): CompiledRecap | undefined {
   const recording = source.from[0];
   const slidePicRef = source.pictures.find((p) => p.slide && p.slide > 0)?.ref;
   const slides = slidePicRef ?? (source.presentation || source.presentationFile ? source.from[1] : undefined);
@@ -146,10 +157,12 @@ function compileRecapArticle(source: RecapSource, story: RecapArticleItem, lang:
     return;
   const sections: Section[] = [];
   const photos = new Map<string, string>();
+  const promotedBySlide = new Map<number, PromotedSlideFigure>();
   let cover: string | undefined;
   let lead = story.lead?.trim().replace(/\s+/gu, " ");
   let time = 0;
-  const blobCids = new Set((story.blobs ?? []).filter((b) => b.mime.startsWith("image/")).map((b) => b.cid));
+  const blobByCid = new Map((story.blobs ?? []).filter((b) => b.mime.startsWith("image/")).map((b) => [b.cid, b]));
+  const blobCids = new Set(blobByCid.keys());
   const isSourceUrl = (value: string | undefined) => /^https?:\/\/\S+$/iu.test(value?.trim() ?? "");
   for (const [index, block] of story.blocks.entries()) {
     if (block.kind === "divider") continue;
@@ -219,8 +232,20 @@ function compileRecapArticle(source: RecapSource, story: RecapArticleItem, lang:
     if (picture || promotedSlide !== undefined) {
       const slideNum = picture?.slide ?? promotedSlide;
       if (!section.slide && slideNum) section.slide = slideNum;
-      const caption = block.caption?.trim().replace(/\s+/gu, " ") || title;
+      const caption = slideNum ? (block.caption?.trim().replace(/\s+/gu, " ") ?? "") : "";
       if (slideNum) {
+        if (promotedSlide !== undefined && block.cid && !promotedBySlide.has(slideNum)) {
+          const matchedBlob = blobByCid.get(block.cid);
+          if (matchedBlob) {
+            promotedBySlide.set(slideNum, {
+              slide: slideNum,
+              cid: block.cid,
+              mime: matchedBlob.mime,
+              size: Number(matchedBlob.size ?? block.size ?? 0),
+              caption,
+            });
+          }
+        }
         section.paragraphs.push({
           kind: "figure",
           text: caption,
@@ -230,7 +255,7 @@ function compileRecapArticle(source: RecapSource, story: RecapArticleItem, lang:
       } else if (picture) {
         section.paragraphs.push({
           kind: "figure",
-          text: caption,
+          text: "",
           t: time,
           photo: recapBlockId(picture.ref),
         });
@@ -260,19 +285,25 @@ function compileRecapArticle(source: RecapSource, story: RecapArticleItem, lang:
     ...(cover ? { cover } : {}),
     manuscript: check,
     photos: [...photos].map(([id, cid]) => ({ id, cid })),
+    promotedSlides: [...promotedBySlide.values()].sort((a, b) => a.slide - b.slide),
   };
 }
 
-async function resolveEventHappening(ctx: DemosCtx, cityDid: string, eventRef: string): Promise<Happening | undefined> {
-  const view = ctx.city.source.getSnapshot();
-  const shared = domainCalendarOf(ctx["domain.events"]);
+export async function resolveEventHappeningFromStore(
+  store: AppServices["store"],
+  view: CityView,
+  cityDid: string,
+  eventRef: string,
+  sharedEvents?: DemosCtx["domain.events"],
+): Promise<Happening | undefined> {
+  const shared = domainCalendarOf(sharedEvents);
   const sharedSnap = shared?.getSnapshot();
   if (sharedSnap?.ready) {
     const direct = sharedSnap.happenings.find((h) => h.ref === eventRef);
     if (direct) return direct;
   }
   const unit = demosEventsUnit(cityDid);
-  const slices = await Promise.all(unit.reads.map((q) => ctx.store.query(q)));
+  const slices = await Promise.all(unit.reads.map((q) => store.query(q)));
   const held = slices.flat();
   if (!held.length) return undefined;
   const v02 = v02FromHeld(held, cityDid);
@@ -280,13 +311,14 @@ async function resolveEventHappening(ctx: DemosCtx, cityDid: string, eventRef: s
   return calendarFromHeld(held, view, v02).find((h) => h.ref === target || h.ref === eventRef);
 }
 
-function buildRecapCreators(opts: {
-  readonly view: ReturnType<DemosCtx["city"]["source"]["getSnapshot"]>;
+export function buildRecapCreators(opts: {
+  readonly view: CityView;
   readonly me: string;
   readonly event?: Happening | undefined;
   readonly deckCreators?: readonly Creator[] | undefined;
+  readonly explicitSpeakers?: readonly string[] | undefined;
 }): readonly Creator[] {
-  const { view, me, event, deckCreators } = opts;
+  const { view, me, event, deckCreators, explicitSpeakers } = opts;
   const out: Creator[] = [];
   const seen = new Set<string>();
   const add = (person: Creator) => {
@@ -318,6 +350,11 @@ function buildRecapCreators(opts: {
       }
     }
   }
+  if (!out.length && explicitSpeakers?.length) {
+    for (const name of explicitSpeakers) {
+      add({ name, roleName: CREATOR_ROLE_LABELS.speaker });
+    }
+  }
   if (isCreatorDid(me)) {
     add({ did: me, roleName: CREATOR_ROLE_LABELS.editor });
   }
@@ -335,9 +372,8 @@ export async function archiveVerifiedRecap(opts: {
   const task = opts.task();
   const agent = ctx["svc.agent"];
   const { city, me } = opts.snapshot();
-  if (!city || !task || task.job !== input.job || task.scope !== "self" || task.owner !== me || task.tainted || task.state !== "done")
-    return writeConflict();
-  const allowed = () => {
+  if (!city || !task || task.job !== input.job || task.owner !== me || task.tainted || task.state !== "done") return writeConflict();
+  const allowed = (allowCityScope = false) => {
     const state = opts.snapshot();
     const bot = state.bots.find((b) => b.id === task.bot);
     return (
@@ -345,40 +381,48 @@ export async function archiveVerifiedRecap(opts: {
       !state.cityClosed &&
       state.me === me &&
       state.city === city &&
+      (task.scope === "self" || allowCityScope) &&
       !!bot &&
-      bot.scope === "self" &&
+      (bot.scope === "self" || allowCityScope) &&
       resolveBotConnectedPlugins(bot, state.plugins, state.disabledPlugins).includes("archive")
     );
   };
-  if (!allowed()) return coordinatorForbiddenOutcome();
+  if (!allowed(true)) return coordinatorForbiddenOutcome();
   if (!agent) return { ok: false, error: { code: "unavailable", retryable: true, messageKey: "Connect to the city to add this Recap." } };
   const remote = await agent.call("get", { job: input.job, after: 0 }).catch(() => undefined);
   if (!remote) return { ok: false, error: { code: "offline", retryable: true, messageKey: "Connect to the city to add this Recap." } };
   if (
-    !allowed() ||
+    !allowed(remote.profile === "assistant") ||
     opts.task() !== task ||
     remote.bot !== task.bot ||
     remote.job !== task.job ||
     remote.owner !== me ||
-    remote.profile !== "writing" ||
+    (remote.profile !== "writing" && remote.profile !== "assistant") ||
     remote.tainted !== false ||
     remote.state !== "done"
   )
     return writeConflict();
-  const trigger = remote.events.findLast((e) => e.kind === "routine");
-  const done = remote.events.findLast((e) => e.kind === "done");
-  if (
-    !trigger ||
-    !done ||
-    done.seq <= trigger.seq ||
-    parseBodyJson(done.data)?.verified !== true ||
-    task.events.findLast((e) => e.kind === "routine")?.data !== trigger.data
-  )
-    return writeConflict();
-  const source = recapSource(trigger.data);
   const items = remote.deliverables ?? [];
   const draft = items.find((i) => i.id === input.deliverableId);
-  const articles = source && recapArticles(items, source);
+  const trigger = remote.events.findLast((e) => e.kind === "routine");
+  const done = remote.events.findLast((e) => e.kind === "done");
+  let source: RecapSource | undefined;
+  if (remote.profile === "writing") {
+    if (
+      !trigger ||
+      !done ||
+      done.seq <= trigger.seq ||
+      parseBodyJson(done.data)?.verified !== true ||
+      task.events.findLast((e) => e.kind === "routine")?.data !== trigger.data
+    )
+      return writeConflict();
+    source = recapSource(trigger.data);
+  } else {
+    if (!done || trigger || !draft || parseBodyJson(draft.body)?.workKind === "article") return writeConflict();
+    source = recapSource(draft.body);
+  }
+  const candidateItems = remote.profile === "writing" ? items : draft ? [draft] : [];
+  const articles = source && recapArticles(candidateItems, source);
   const matched = articles?.find((a) => a.deliverableId === input.deliverableId);
   if (
     !source ||
@@ -424,11 +468,12 @@ export async function archiveVerifiedRecap(opts: {
     }
   }
 
+  const cityView = ctx.city.source.getSnapshot();
   const [decks, files, existingArticles, happening] = await Promise.all([
     DeckMaterials.list(ctx.store, { to: city }),
     FileMaterials.list(ctx.store, { to: city }),
     DeckArticles.list(ctx.store, { to: city, by: me }),
-    resolveEventHappening(ctx, city, source.event),
+    resolveEventHappeningFromStore(ctx.store, cityView, city, source.event, ctx["domain.events"]),
   ]);
 
   const publicDecks = decks.filter((d) => d.body.private !== true);
@@ -441,7 +486,6 @@ export async function archiveVerifiedRecap(opts: {
           (source.presentation !== undefined && d.body.files[0]?.cid === source.presentation) ||
           (source.presentationFile !== undefined && d.body.files[0]?.cid === source.presentationFile.cid)),
     );
-  const deckRef = matchedDeck ? `${matchedDeck.by}~${matchedDeck.key}` : undefined;
 
   const publicFiles = files.filter((f) => f.body.private !== true);
   const matchedSlideFile =
@@ -464,8 +508,13 @@ export async function archiveVerifiedRecap(opts: {
     Boolean(resolvedSlides) ||
     Boolean(matchedDeck) ||
     Boolean(source.presentation) ||
-    source.pictures.some((p) => p.slide !== undefined && p.slide > 0);
-  const rawPages = source.slideCount ?? matchedDeck?.body.pages ?? 0;
+    source.pictures.some((p) => p.slide !== undefined && p.slide > 0) ||
+    compiled.promotedSlides.length > 0;
+  const maxReferencedSlide = compiled.manuscript.sections.reduce(
+    (max, sec) => Math.max(max, sec.slide, ...sec.paragraphs.map((p) => p.slide ?? 0)),
+    0,
+  );
+  const rawPages = Math.max(matched.slideCount ?? 0, source.slideCount ?? 0, matchedDeck?.body.pages ?? 0, maxReferencedSlide);
   const resolvedPages = hasSlides && rawPages > 0 ? Math.min(rawPages, 2000) : undefined;
 
   let resolvedCover: DeckArticle["cover"];
@@ -502,12 +551,16 @@ export async function archiveVerifiedRecap(opts: {
     }
   }
 
-  const cityView = ctx.city.source.getSnapshot();
+  const parsedDraftBody = parseBodyJson(draft.body);
+  const explicitSpeakers = Array.isArray(parsedDraftBody?.speakers)
+    ? parsedDraftBody.speakers.filter((s): s is string => typeof s === "string" && s.trim() !== "").map((s) => s.trim())
+    : undefined;
   const creator = buildRecapCreators({
     view: cityView,
     me,
     event: happening,
     deckCreators: matchedDeck?.body.creator,
+    explicitSpeakers,
   });
 
   const work = `recap-${recapBlockId(`${source.event}\0${compiled.recording}`).slice(0, 32)}`;
@@ -523,7 +576,30 @@ export async function archiveVerifiedRecap(opts: {
   const kept = await ctx.files.put(payload, "application/json").catch(() => undefined);
   if (!kept) return reviewWrite();
 
-  const fromList = [...new Set([...(deckRef ? [deckRef] : []), ...source.from])].slice(0, 60);
+  const promotedFigureWrites: { readonly key: string; readonly body: Parameters<typeof FileMaterials.put>[1]["body"] }[] = [];
+  const promotedFromRefs: string[] = [];
+  for (const fig of compiled.promotedSlides) {
+    const bytes = await ctx.files.read(fig.cid).catch(() => undefined);
+    if (!bytes || bytes.byteLength === 0) continue;
+    const dims = imageDimensions(bytes);
+    const figKey = `${work}-fig-${fig.slide}`;
+    const figBody: Parameters<typeof FileMaterials.put>[1]["body"] = {
+      kind: "image",
+      title: (fig.caption || preview.title).slice(0, 120),
+      ...(dims ? { w: dims.w, h: dims.h } : {}),
+      file: {
+        cid: fig.cid,
+        type: fig.mime,
+        size: bytes.byteLength,
+        blob: blobRef(bytes, fig.mime),
+      },
+    };
+    if (!FileMaterials.fits(figBody)) continue;
+    promotedFigureWrites.push({ key: figKey, body: figBody });
+    promotedFromRefs.push(`${me}~${figKey}`);
+  }
+
+  const fromList = [...new Set([...source.from, ...promotedFromRefs])].slice(0, 60);
   const articleBody: DeckArticle = {
     kind: "recap",
     work,
@@ -531,7 +607,6 @@ export async function archiveVerifiedRecap(opts: {
     ...(compiled.manuscript.lead ? { about: compiled.manuscript.lead.slice(0, 1000) } : {}),
     event: source.event,
     from: fromList,
-    ...(deckRef ? { deck: deckRef } : {}),
     ...(resolvedSlides ? { slides: resolvedSlides } : {}),
     ...(resolvedPages !== undefined ? { pages: resolvedPages } : {}),
     ...(resolvedCover ? { cover: resolvedCover } : {}),
@@ -545,6 +620,9 @@ export async function archiveVerifiedRecap(opts: {
   if (!allowed() || opts.task() !== task) return writeConflict();
 
   try {
+    for (const fig of promotedFigureWrites) {
+      await FileMaterials.put(ctx.store, { key: fig.key, to: city, body: fig.body });
+    }
     await DeckArticles.put(ctx.store, { key, to: city, body: articleBody });
   } catch {
     return reviewWrite();

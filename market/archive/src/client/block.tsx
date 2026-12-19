@@ -626,7 +626,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
                 type="button"
                 className="btn"
                 onClick={() => {
-                  const targetDraftId = b.deckRef ?? b.ref;
+                  const targetDraftId = b.ref;
                   openInZuPost({
                     ...(events[0] ? { eventId: events[0].ref } : {}),
                     draftId: targetDraftId,

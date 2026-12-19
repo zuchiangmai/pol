@@ -1,9 +1,9 @@
 import { Fragment, type ReactNode, useMemo, useRef, useState } from "react";
 import { type LibraryItem, libraryItems } from "../library.ts";
-import { type DemosTaskDetail, deliverableToMarkdown, parseBodyJson } from "../model.ts";
+import { type DemosTaskDetail, deliverableToMarkdown } from "../model.ts";
 import { DrawerIcon } from "./drawer-icon.tsx";
 import { downloadMessageFile } from "./message-export.ts";
-import { type DemosFace, type DemosProps, type DemosTranslator, deliverableKindLabel, formatBytes, recapPath } from "./shared.ts";
+import { type DemosFace, type DemosProps, type DemosTranslator, deliverableKindLabel, formatBytes, isRecapDeliverable } from "./shared.ts";
 import type { DemosUiActions, DemosUiState, LibraryFilter } from "./store.ts";
 import "./library.css";
 
@@ -135,8 +135,7 @@ export function BotLibrary({ bot, tasks, activeJob, starredItems, ui, uiActions,
   const pageLabel = (item: Extract<LibraryItem, { kind: "page" }>): string => {
     if (item.page.kind === "post_article") {
       const task = taskByJob.get(item.job);
-      if (recapPath(task) && parseBodyJson(item.page.body)?.edition !== "manuscript") return t("Recap");
-      return t("Article");
+      return isRecapDeliverable(item.page, task) ? t("Recap") : t("Article");
     }
     return deliverableKindLabel(item.page.kind, t);
   };

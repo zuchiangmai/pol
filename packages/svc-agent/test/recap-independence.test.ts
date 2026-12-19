@@ -1,0 +1,509 @@
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { recapSource, transcriptBytes } from "@pol/app-kit";
+import { deliver, Storage as HostStorage, staticKeys } from "@pol/host";
+import {
+  bodyCid,
+  Cid,
+  createGenesis,
+  nextAt,
+  RAW,
+  randomRotationSecret,
+  randomSecretKey,
+  recordCid,
+  resolvePath,
+  rotationKey,
+  secretKeySigner,
+  signRecord,
+  sortPrev,
+  toHex,
+  type ValueMap,
+} from "@pol/zu";
+import { expect, onTestFinished, test } from "vitest";
+import { HostAttachmentStore } from "../src/deck-audio.ts";
+import { eventMaterials, nextRecap, stageEventMaterialsForChat } from "../src/recap-sources.ts";
+import { AgentStore, agentDbPath } from "../src/store.ts";
+import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
+import { SAMPLE_M4A, SAMPLE_PNG } from "./fixtures/event-media.ts";
+
+const GIF_1X1 = Uint8Array.from(Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64"));
+const PNG_1X1 = Uint8Array.from(
+  Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"),
+);
+const SAMPLE_SLIDES_PDF_4P = new TextEncoder().encode(
+  [
+    "%PDF-1.4",
+    "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj",
+    "2 0 obj << /Type /Pages /MediaBox [0 0 960 540] /Kids [3 0 R 4 0 R 5 0 R 6 0 R] /Count 4 >> endobj",
+    "3 0 obj << /Type /Page /Parent 2 0 R >> endobj",
+    "4 0 obj << /Type /Page /Parent 2 0 R >> endobj",
+    "5 0 obj << /Type /Page /Parent 2 0 R >> endobj",
+    "6 0 obj << /Type /Page /Parent 2 0 R >> endobj",
+    "%%EOF",
+  ].join("\n"),
+);
+
+function writeRawBlob(root: string, bytes: Uint8Array): { readonly cid: string; readonly size: number } {
+  const cid = Cid.of(RAW, bytes);
+  const target = join(root, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString());
+  mkdirSync(dirname(target), { recursive: true });
+  const tmp = `${target}.tmp`;
+  writeFileSync(tmp, bytes);
+  renameSync(tmp, target);
+  return { cid: cid.toString(), size: bytes.byteLength };
+}
+
+async function setupSignedCity() {
+  const dir = mkdtempSync(join(tmpdir(), "pol-recap-indep-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  let nowMs = 1_797_050_000_000;
+  const storage = new HostStorage(dir, { now: () => nowMs });
+  onTestFinished(() => storage.close());
+  const store = new AgentStore(agentDbPath(dir));
+  onTestFinished(() => store.close());
+
+  const citySigner = secretKeySigner(randomSecretKey());
+  const hostSigner = secretKeySigner(randomSecretKey());
+  const { did: CITY } = await createGenesis({
+    rotation: rotationKey("p256", randomRotationSecret("p256")),
+    zuKeys: [citySigner.pub],
+  });
+  const { did: HOST } = await createGenesis({
+    rotation: rotationKey("p256", randomRotationSecret("p256")),
+    zuKeys: [hostSigner.pub],
+  });
+  const resolver = staticKeys({ [CITY]: [citySigner.pub], [HOST]: [hostSigner.pub] });
+
+  const put = async (by: string, signer: ReturnType<typeof secretKeySigner>, type: string, key: string, body: ValueMap) => {
+    const held = storage.existing(by)?.atPath(type, key) ?? [];
+    const { current } = resolvePath(held, storage.lookup);
+    const prev = sortPrev(current.map((r) => r.cid));
+    const last = held.reduce((m, r) => Math.max(m, Number(r.header.at)), Number.NEGATIVE_INFINITY);
+    const bCid = bodyCid(body);
+    nowMs += 10;
+    const signed = await signRecord(
+      {
+        by,
+        to: CITY,
+        type,
+        key,
+        at: nextAt(
+          nowMs,
+          current.map((r) => r.header.at),
+          Number.isFinite(last) ? last : undefined,
+        ),
+        ...(prev.length > 0 ? { prev } : {}),
+        body: bCid,
+      },
+      signer,
+    );
+    const cid = recordCid(signed);
+    const res = await deliver(
+      { storage, keys: resolver },
+      {
+        recs: [signed],
+        blocks: { [bCid.toString()]: body },
+      },
+    );
+    expect(res[cid.toString()]).toBe("ok");
+  };
+
+  const is = (_did: string | undefined, who: import("@pol/svc-kit").Who) => who === "resident" || who === "coordinator" || who === "anyone";
+
+  return { dir, now: () => nowMs, storage, store, CITY, HOST, citySigner, hostSigner, put, is };
+}
+
+test("multi-recording events stage normal, arc/connect, and GIF photos while standalone work Recaps prevent duplicate sweeps", async () => {
+  const { dir, now, storage, CITY, HOST, hostSigner, put, is } = await setupSignedCity();
+
+  const evRef = `${HOST}~multi-ev`;
+  await put(HOST, hostSigner, "ev/event", "multi-ev", {
+    title: "Multi Session Symposium",
+    start: now() - 7_200_000,
+    end: now() - 3_600_000,
+    tz: "UTC",
+    place: "Auditorium",
+    about: "",
+  });
+  await put(HOST, hostSigner, "ev/review", evRef, { ok: true });
+
+  const tr1 = writeRawBlob(dir, transcriptBytes({ segs: [{ t: 1000, d: 3000, sp: "1", text: "First session opening mechanism." }] }));
+  const tr2 = writeRawBlob(dir, transcriptBytes({ segs: [{ t: 1000, d: 3000, sp: "1", text: "Second session closing mechanism." }] }));
+  const audio1 = writeRawBlob(dir, SAMPLE_M4A);
+  const audio2 = writeRawBlob(dir, SAMPLE_M4A);
+
+  await put(HOST, hostSigner, "tape/take", "take-1", {
+    event: evRef,
+    title: "Session 1",
+    start: now() - 7_000_000,
+    end: now() - 6_992_000,
+    text: { file: tr1.cid, size: tr1.size },
+    parts: [{ n: 0, file: audio1.cid, mime: "audio/mp4", size: audio1.size, dur: 8_000, t0: 0, lv: "5" }],
+  });
+  await put(HOST, hostSigner, "arc/item", "tape-take-1", {
+    kind: "audio",
+    title: "Session 1",
+    text: "",
+    event: evRef,
+  });
+  await put(HOST, hostSigner, "tape/take", "take-2", {
+    event: evRef,
+    title: "Session 2",
+    start: now() - 5_000_000,
+    end: now() - 4_992_000,
+    text: { file: tr2.cid, size: tr2.size },
+    parts: [{ n: 0, file: audio2.cid, mime: "audio/mp4", size: audio2.size, dur: 8_000, t0: 0, lv: "5" }],
+  });
+  await put(HOST, hostSigner, "arc/item", "tape-take-2", {
+    kind: "audio",
+    title: "Session 2",
+    text: "",
+    event: evRef,
+  });
+
+  const pngBlob = writeRawBlob(dir, SAMPLE_PNG);
+  const connectedPngBlob = writeRawBlob(dir, PNG_1X1);
+  const gifBlob = writeRawBlob(dir, GIF_1X1);
+
+  await put(HOST, hostSigner, "arc/file", "room-general", {
+    event: evRef,
+    kind: "image",
+    title: "Room Wide",
+    w: 64,
+    h: 64,
+    file: { cid: pngBlob.cid, type: "image/png", size: pngBlob.size, name: "room.png" },
+  });
+  await put(HOST, hostSigner, "arc/file", "room-connected", {
+    kind: "image",
+    title: "Connected Photo",
+    w: 1,
+    h: 1,
+    file: { cid: connectedPngBlob.cid, type: "image/png", size: connectedPngBlob.size, name: "connected.png" },
+  });
+  await put(HOST, hostSigner, "arc/connect", "conn-photo", {
+    chan: evRef,
+    to: `${HOST}~room-connected`,
+  });
+  await put(HOST, hostSigner, "arc/file", "room-gif", {
+    event: evRef,
+    kind: "image",
+    title: "Animated Diagram",
+    w: 1,
+    h: 1,
+    file: { cid: gifBlob.cid, type: "image/gif", size: gifBlob.size, name: "anim.gif" },
+  });
+  await put(HOST, hostSigner, "arc/file", "pinned-take2-only", {
+    event: evRef,
+    from: [`${HOST}~take-2`],
+    kind: "image",
+    title: "Session 2 Exclusive",
+    w: 64,
+    h: 64,
+    file: { cid: pngBlob.cid, type: "image/png", size: pngBlob.size, name: "only2.png" },
+  });
+
+  const evChannelId = createHash("sha256").update(evRef).digest("hex");
+  const staged1 = await stageEventMaterialsForChat({
+    city: CITY,
+    storage,
+    now: now(),
+    slug: evChannelId,
+    is,
+  });
+  expect(staged1).toBeDefined();
+  if (!staged1) throw new Error("Expected staged session");
+  const refs1 = staged1.source.pictures.map((p) => p.ref);
+  expect(refs1).toContain(`${HOST}~room-general`);
+  expect(refs1).toContain(`${HOST}~room-connected`);
+  expect(refs1).toContain(`${HOST}~room-gif`);
+  expect(refs1).not.toContain(`${HOST}~pinned-take2-only`);
+  expect(staged1.files.some((f) => f.path.endsWith(".gif"))).toBe(true);
+
+  const artJson = writeRawBlob(
+    dir,
+    new TextEncoder().encode(
+      JSON.stringify({
+        lang: "en",
+        title: "Session 1 Recap",
+        sections: [{ title: "Opening", t: 0, slide: 0, paragraphs: [{ t: 0, text: "Published." }] }],
+      }),
+    ),
+  );
+  await put(HOST, hostSigner, "arc/article", "recap-s1:en", {
+    kind: "recap",
+    work: "recap-s1",
+    title: "Session 1 Recap",
+    event: evRef,
+    from: [`${HOST}~take-1`],
+    lang: "en",
+    file: artJson.cid,
+    size: artJson.size,
+  });
+
+  const mats = await eventMaterials({ city: CITY, storage, now: now(), is }, { slug: evChannelId });
+  const s1 = mats.items.find((s) => s.recordingRef === `${HOST}~take-1`);
+  const s2 = mats.items.find((s) => s.recordingRef === `${HOST}~take-2`);
+  expect(s1?.article).toBe("published");
+  expect(s2?.article).not.toBe("published");
+
+  const next = await nextRecap({
+    city: CITY,
+    storage,
+    now: now(),
+    is,
+    history: [],
+    manual: true,
+    since: 0,
+    delay: 0,
+    personalRule: "*",
+    review: true,
+  });
+  expect(next?.source.from).toContain(`${HOST}~take-2`);
+  expect(next?.source.from).not.toContain(`${HOST}~take-1`);
+});
+
+test("foreground 内容运营 chat flow binds asset room photos, strips room-photo captions, persists slideCount, and isolates Turn 2 Articles", async () => {
+  const { dir, now, storage, store, CITY, HOST, hostSigner, put, is } = await setupSignedCity();
+
+  const evRef = `${HOST}~fg-talk`;
+  await put(HOST, hostSigner, "ev/event", "fg-talk", {
+    title: "Cellular Senescence Talk",
+    start: now() - 7_200_000,
+    end: now() - 3_600_000,
+    tz: "UTC",
+    place: "Room A",
+    about: "",
+  });
+  await put(HOST, hostSigner, "ev/review", evRef, { ok: true });
+
+  const tr = writeRawBlob(
+    dir,
+    transcriptBytes({
+      segs: [
+        { t: 5_000, d: 4_000, sp: "1", text: "Senolytic clearance reduced inflammatory markers in the cohort." },
+        { t: 32_000, d: 4_000, sp: "1", text: "Dosage boundaries depend on baseline tissue fibrosis." },
+      ],
+    }),
+  );
+  const audio = writeRawBlob(dir, SAMPLE_M4A);
+  await put(HOST, hostSigner, "tape/take", "fg-take", {
+    event: evRef,
+    title: "Senescence Audio",
+    start: now() - 7_000_000,
+    end: now() - 6_960_000,
+    text: { file: tr.cid, size: tr.size },
+    parts: [{ n: 0, file: audio.cid, mime: "audio/mp4", size: audio.size, dur: 40_000, t0: 0, lv: "5" }],
+  });
+  await put(HOST, hostSigner, "arc/item", "tape-fg-take", {
+    kind: "audio",
+    title: "Senescence Audio",
+    text: "",
+    event: evRef,
+  });
+
+  const roomPhotoBlob = writeRawBlob(dir, SAMPLE_PNG);
+  const roomPhotoBlob2 = writeRawBlob(dir, GIF_1X1);
+  await put(HOST, hostSigner, "arc/file", "DSC001", {
+    event: evRef,
+    kind: "image",
+    title: "DSC001",
+    w: 64,
+    h: 64,
+    file: { cid: roomPhotoBlob.cid, type: "image/png", size: roomPhotoBlob.size, name: "DSC001.png" },
+  });
+  await put(HOST, hostSigner, "arc/file", "DSC002", {
+    event: evRef,
+    kind: "image",
+    title: "DSC002",
+    w: 1,
+    h: 1,
+    file: { cid: roomPhotoBlob2.cid, type: "image/gif", size: roomPhotoBlob2.size, name: "DSC002.gif" },
+  });
+  const slidesPdfBlob = writeRawBlob(dir, SAMPLE_SLIDES_PDF_4P);
+  await put(HOST, hostSigner, "arc/file", "fg-slides", {
+    event: evRef,
+    kind: "file",
+    title: "Senescence Slides",
+    file: {
+      cid: slidesPdfBlob.cid,
+      type: "application/pdf",
+      size: slidesPdfBlob.size,
+      name: "senescence-slides.pptx.pdf",
+    },
+  });
+
+  const { job } = store.createJob({
+    city: CITY,
+    asker: HOST,
+    owner: HOST,
+    bot: "content",
+    role: "general",
+    ask: "请结合现场照片整理这场分享",
+    slot: "0",
+    think: false,
+    now: now(),
+  });
+  const jobId = job.id;
+
+  const wsRoot = join(dir, "workspace");
+  mkdirSync(join(wsRoot, "work", "deck"), { recursive: true });
+  writeFileSync(join(wsRoot, "work", "deck", "slide-002.png"), PNG_1X1);
+  const sandbox: import("../src/sandbox.ts").SandboxBackend = {
+    name: "local-test",
+    stageFiles: async (_sid, files) => {
+      for (const f of files) {
+        const target = join(wsRoot, f.path);
+        mkdirSync(dirname(target), { recursive: true });
+        writeFileSync(target, f.bytes);
+      }
+    },
+    exec: async (req) => {
+      const patched = req.code.replaceAll('"/workspace"', JSON.stringify(wsRoot));
+      const proc = spawnSync(process.execPath, ["--input-type=module", "-e", patched], {
+        cwd: wsRoot,
+        encoding: "utf8",
+      });
+      return {
+        stdout: proc.stdout ?? "",
+        stderr: proc.stderr ?? "",
+        exitCode: proc.status ?? 1,
+        timedOut: false,
+        durationMs: 1,
+      };
+    },
+  };
+  const attachments = new HostAttachmentStore(dir);
+  const registry = new ToolRegistry();
+  for (const tool of createBuiltinTools({
+    storage,
+    store,
+    attachments,
+    is,
+    getSandbox: () => sandbox,
+    sandboxTimeoutMs: 5_000,
+  })) {
+    registry.register(tool);
+  }
+
+  const baseCtx = {
+    city: CITY,
+    asker: HOST,
+    owner: HOST,
+    bot: "content",
+    role: "general" as const,
+    jobId,
+    store,
+    attachments,
+    signal: new AbortController().signal,
+    computerAvailable: true,
+    allowedPlugins: ["archive", "events", "post"],
+    is,
+    now: () => now(),
+    recapDeck: {
+      pages: [
+        { digest: "slide-1", text: "Title" },
+        { digest: "slide-2", text: "Pathway" },
+        { digest: "slide-3", text: "Cohort" },
+        { digest: "slide-4", text: "Limits" },
+      ],
+    },
+  };
+
+  const fgChannelId = createHash("sha256").update(evRef).digest("hex");
+  const stageRes = (await registry.get("event_materials")!.execute(
+    {
+      event: `/archive/e/${fgChannelId}`,
+      stage: true,
+    },
+    baseCtx,
+  )) as { staged?: { photoCount: number } };
+  expect(stageRes.staged?.photoCount).toBe(2);
+
+  const deliverRes = (await registry.get("deliver_draft")!.execute(
+    {
+      kind: "post_article",
+      title: "衰老细胞清除与组织纤维化边界",
+      summary: "梳理衰老细胞清除通路与剂量边界。",
+      files: [{ path: "work/deck/slide-002.png", mime: "image/png" }],
+      body: {
+        lang: "zh-Hans",
+        lead: "衰老细胞清除效果取决于组织纤维化基线。",
+        blocks: [
+          { kind: "image", asset: 1, cover: true, caption: "活动全场视角：主讲人在台上" },
+          { kind: "heading", level: 2, text: "清除通路与炎症指标变化" },
+          { kind: "paragraph", text: "队列数据显示炎症指标下降。" },
+          { kind: "image", mediaPath: "work/deck/slide-002.png", slide: 2, caption: "图 2：衰老细胞清除机制通路" },
+          { kind: "image", asset: 2, caption: "现场听众提问瞬间" },
+        ],
+      },
+    },
+    baseCtx,
+  )) as { deliverable: { id: string; body: string } };
+  expect(deliverRes.deliverable.id).toBeTruthy();
+
+  const dlv1 = deliverRes.deliverable;
+  const body1 = JSON.parse(dlv1.body);
+  expect(body1.workKind).toBe("recap");
+  expect(body1.eventRef).toBe(evRef);
+  expect(body1.slideCount).toBe(4);
+  expect(recapSource(dlv1.body)?.event).toBe(evRef);
+  expect(recapSource(dlv1.body)?.slideCount).toBe(4);
+
+  expect(body1.blocks[0]).toMatchObject({ kind: "image", cid: roomPhotoBlob.cid, cover: true });
+  expect(body1.blocks[0].caption).toBeUndefined();
+  expect(body1.blocks[3]).toMatchObject({ kind: "image", slide: 2, caption: "图 2：衰老细胞清除机制通路" });
+  expect(body1.blocks[4]).toMatchObject({ kind: "image", cid: roomPhotoBlob2.cid });
+  expect(body1.blocks[4].caption).toBeUndefined();
+
+  store.appendEvent(jobId, "steer", { text: "另外写一篇关于公共空间声学设计的独立原创文章" }, now() + 1000);
+  const turn2Res = (await registry.get("deliver_draft")!.execute(
+    {
+      kind: "post_article",
+      title: "公共讨论空间的混响控制",
+      summary: "独立原创文章。",
+      body: {
+        lang: "zh-Hans",
+        lead: "短混响时间决定多人讨论的清晰度。",
+        blocks: [{ kind: "paragraph", text: "吸音材料布置在第一反射点。" }],
+      },
+    },
+    baseCtx,
+  )) as { deliverable: { id: string; body: string } };
+  const body2 = JSON.parse(turn2Res.deliverable.body);
+  expect(body2.workKind).toBe("article");
+  expect(body2.recap).toBeUndefined();
+  expect(body2.eventRef).toBeUndefined();
+
+  attachments.stageFiles(jobId, [
+    {
+      path: "inputs/Selected-draft.md",
+      bytes: new TextEncoder().encode(
+        `---\nworkKind: recap\neventRef: ${JSON.stringify(evRef)}\nspeakers: ["Dr. Chen"]\n---\n\n# 衰老细胞清除与组织纤维化边界\n\n修订稿`,
+      ),
+    },
+  ]);
+  store.appendEvent(jobId, "steer", { text: "把结尾再精简一点" }, now() + 2000);
+  const turn3Res = (await registry.get("deliver_draft")!.execute(
+    {
+      kind: "post_article",
+      title: "衰老细胞清除与组织纤维化边界",
+      summary: "精简版整理稿。",
+      body: {
+        lang: "zh-Hans",
+        lead: "衰老细胞清除效果取决于组织纤维化基线。",
+        blocks: [
+          { kind: "paragraph", text: "精简后的核心机制段落。" },
+          { kind: "image", asset: 1 },
+        ],
+      },
+    },
+    baseCtx,
+  )) as { deliverable: { id: string; body: string } };
+  const body3 = JSON.parse(turn3Res.deliverable.body);
+  expect(body3.workKind).toBe("recap");
+  expect(body3.eventRef).toBe(evRef);
+  expect(body3.speakers).toEqual(["Dr. Chen"]);
+});

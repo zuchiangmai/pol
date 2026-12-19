@@ -25,6 +25,7 @@ import {
   type DemosProps,
   type DemosTranslator,
   deliverableKindLabel,
+  isRecapDeliverable,
   outcomeErrorMessage,
 } from "./shared.ts";
 import "./paper-canvas.css";
@@ -206,9 +207,15 @@ export function PaperCanvasPane({
   const deck = slides ? source?.pictures.find((p) => p.slide)?.ref : undefined;
   const partial = slides && preview.kind === "post_article" && preview.blocks.filter((b) => b.kind === "image").length < slides;
   const rawBody = parseBodyJson(deliverable.body);
-  const isRecapArticle = Boolean(
-    pair && preview.kind === "post_article" && rawBody?.edition !== "manuscript" && rawBody?.verbatim !== true,
-  );
+  const isRecapArticle =
+    isRecapDeliverable(deliverable) ||
+    Boolean(
+      pair &&
+        preview.kind === "post_article" &&
+        rawBody?.workKind !== "article" &&
+        rawBody?.edition !== "manuscript" &&
+        rawBody?.verbatim !== true,
+    );
   const hasRecording = Boolean(
     source && source.from.length >= 1 && (source.audio || source.transcript || source.parts?.length || source.recordingParts?.length),
   );
@@ -228,7 +235,9 @@ export function PaperCanvasPane({
               ← {article ? null : t("Profile")}
             </button>
           ) : null}
-          {article ? null : <span className="dm-badge">{deliverableKindLabel(deliverable.kind, t)}</span>}
+          {article ? null : (
+            <span className="dm-badge">{isRecapDeliverable(deliverable) ? t("Recap") : deliverableKindLabel(deliverable.kind, t)}</span>
+          )}
           {latestReceipt ? (
             <>
               <span className="dm-badge" data-tone="ok">
@@ -255,7 +264,7 @@ export function PaperCanvasPane({
             ))}
           </nav>
         ) : article ? (
-          <span className="dm-paper-kind">{pair ? t("Recap") : t("Article")}</span>
+          <span className="dm-paper-kind">{isRecapArticle ? t("Recap") : t("Article")}</span>
         ) : null}
         <div className="dm-acts">
           <button type="button" className="dm-icon-pill" aria-label={t("Close")} onClick={onClose}>
@@ -510,6 +519,10 @@ export function PaperCanvasPane({
                 go={go}
                 t={t}
               />
+            ) : isRecapArticle && !pair && canManageCity && !cityClosed && !latestReceipt && preview.kind === "post_article" ? (
+              <Button type="button" variant="ghost" disabled={busy} onClick={() => void handleAdopt("archive_item")}>
+                {t("Add to Archive")}
+              </Button>
             ) : null}
 
             {pair ? (

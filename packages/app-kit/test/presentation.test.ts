@@ -41,3 +41,58 @@ test("Google shortcuts only yield a presentation address, never private file det
   expect(shortcut({ doc_id: "path/invalid" })).toBeUndefined();
   expect(shortcut({ url: "https://example.org/not-a-deck" })).toBeUndefined();
 });
+
+test("inferPresentationSlides extracts page count and slide text from PPTX and PDF bytes without DOM", async () => {
+  const { zipSync } = await import("fflate");
+  const { cleanManuscript, compileManuscript, inferPresentationSlides, manuscriptMarkdown } = await import("../src/index.ts");
+
+  const enc = new TextEncoder();
+  const pptxBytes = zipSync({
+    "[Content_Types].xml": enc.encode("<Types/>"),
+    "ppt/slides/slide1.xml": enc.encode("<p:sld><a:t>Opening Thesis</a:t><a:t>Market Signals</a:t></p:sld>"),
+    "ppt/slides/slide2.xml": enc.encode("<p:sld><a:t>Mechanism Diagram</a:t></p:sld>"),
+    "ppt/slides/slide3.xml": enc.encode("<p:sld><a:t>Closing Boundaries</a:t></p:sld>"),
+  });
+  const pptxInfo = inferPresentationSlides(pptxBytes, {
+    name: "talk.pptx",
+    type: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  });
+  expect(pptxInfo).toEqual({
+    pages: 3,
+    texts: ["Opening Thesis Market Signals", "Mechanism Diagram", "Closing Boundaries"],
+  });
+
+  const pdfText = [
+    "%PDF-1.4",
+    "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj",
+    "2 0 obj << /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >> endobj",
+    "3 0 obj << /Type /Page /Parent 2 0 R /Contents 4 0 R >> endobj",
+    "4 0 obj << /Length 44 >> stream",
+    "BT /F1 18 Tf 72 720 Td (First slide mechanism) Tj ET",
+    "endstream endobj",
+    "5 0 obj << /Type /Page /Parent 2 0 R /Contents 6 0 R >> endobj",
+    "6 0 obj << /Length 45 >> stream",
+    "BT /F1 18 Tf 72 720 Td (Second slide boundary) Tj ET",
+    "endstream endobj",
+    "%%EOF",
+  ].join("\n");
+  const pdfInfo = inferPresentationSlides(enc.encode(pdfText), { name: "talk.pptx.pdf", type: "application/pdf" });
+  expect(pdfInfo).toEqual({
+    pages: 2,
+    texts: ["First slide mechanism", "Second slide boundary"],
+  });
+
+  const photoId = "a".repeat(64);
+  const compiled = compileManuscript(
+    `# Plain Talk Title\n\nStandfirst lead.\n\n## Mechanism @0:10 #1\n\nBody paragraph.\n\n![](photo:${photoId})\n\n![Chart caption](slide:2)`,
+  );
+  expect(compiled).toBeDefined();
+  expect(compiled?.sections[0]?.paragraphs).toEqual([
+    { t: 10_000, text: "Body paragraph." },
+    { t: 10_000, kind: "figure", photo: photoId, text: "" },
+    { t: 10_000, kind: "figure", slide: 2, text: "Chart caption" },
+  ]);
+  const cleaned = cleanManuscript(compiled);
+  expect(cleaned?.sections[0]?.paragraphs[1]).toEqual({ t: 10_000, kind: "figure", photo: photoId, text: "" });
+  expect(manuscriptMarkdown(cleaned!)).toContain(`![](photo:${photoId})`);
+});

@@ -107,7 +107,8 @@ export function DeckRead({
 }): ReactNode {
   const f = b.files?.[0];
   const original = b.take ? w.tapes.get(b.take) : undefined;
-  const tp = useMemo(() => readingTape(b, original), [b, original]);
+  const paired = b.pairedRecapId ? w.blocks.get(b.pairedRecapId) : undefined;
+  const tp = useMemo(() => readingTape(b, original, paired), [b, original, paired]);
   const [d, setD] = useState<Deck | null>(null);
   const [fail, setFail] = useState<"" | "absent" | "bad">("");
   const [tries, setTries] = useState(0);

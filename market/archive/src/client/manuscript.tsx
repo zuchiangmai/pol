@@ -43,13 +43,31 @@ interface SheetProps extends TextProps {
 function articlePhotos(article: Manuscript, deck: Block, blocks: Archive["blocks"]) {
   const photo = (id: string) => {
     const b = blocks.get(id);
-    if (!b || b.kind !== "image" || !b.pic || !b.picType.startsWith("image/")) return;
-    if (deck.event ? b.event !== deck.event : Boolean(b.event) || !deck.from.includes(id)) return;
-    if (!b.inCity || !b.may.see || b.state !== "open" || b.private || b.pending || b.waiting || b.archived) return;
+    if (b?.kind !== "image" || !b.pic || !b.picType.startsWith("image/") || !b.inCity) return;
+    if (
+      deck.event
+        ? b.event
+          ? b.event !== deck.event
+          : !(/-fig-\d+$/.test(b.ref) && deck.from.includes(id)) && !b.in.some((x) => x.chan === deck.event)
+        : Boolean(b.event) || !deck.from.includes(id)
+    )
+      return;
+    if (!b.may.see || b.state !== "open" || b.private || b.pending || b.waiting || b.archived) return;
     return b;
   };
 
   const inline = new Map<ManuscriptPara, Block>();
+  const slideImages = new Map<number, Block>();
+  for (const srcId of deck.from) {
+    const b = photo(srcId);
+    if (!b) continue;
+    const m = /-fig-(\d+)$/.exec(b.ref);
+    if (!m) continue;
+    const slideNum = Number(m[1]);
+    if (Number.isSafeInteger(slideNum) && slideNum >= 1 && !slideImages.has(slideNum)) {
+      slideImages.set(slideNum, b);
+    }
+  }
   const seen = new Set<string>();
   for (const section of article.sections) {
     for (const p of section.paragraphs) {
@@ -61,7 +79,7 @@ function articlePhotos(article: Manuscript, deck: Block, blocks: Archive["blocks
     }
   }
   const covers = deck.pic && !seen.has(deck.pic) ? deck.from.map(photo).filter((b) => b?.pic === deck.pic) : [];
-  return { inline, cover: covers.length === 1 ? covers[0] : undefined };
+  return { inline, slideImages, cover: covers.length === 1 ? covers[0] : undefined };
 }
 
 function EventPhoto({
@@ -105,7 +123,7 @@ function InlinePhoto(props: Parameters<typeof EventPhoto>[0]): ReactNode {
 export function ManuscriptText(props: TextProps): ReactNode {
   const { article, deck, blocks, useFile, title, lang, now, d, Slide, pageName, sectionRef, nowRef, t } = props;
   const Photo = title === undefined ? InlinePhoto : EventPhoto;
-  const { inline, cover } = useMemo(() => articlePhotos(article, deck, blocks), [article, deck, blocks]);
+  const { inline, slideImages, cover } = useMemo(() => articlePhotos(article, deck, blocks), [article, deck, blocks]);
   const name = (i: number): string => article.sections[i]?.title ?? pageName(article.sections[i]?.slide ?? 0);
 
   const counts = new Map<string, number>();
@@ -155,6 +173,10 @@ export function ManuscriptText(props: TextProps): ReactNode {
         if (p.photo !== undefined) {
           const image = inline.get(p);
           return image ? <Photo image={image} caption={p.text} photoId={p.photo} useFile={useFile} /> : null;
+        }
+        if (!d && p.slide !== undefined) {
+          const helperSlide = slideImages.get(p.slide);
+          if (helperSlide) return <Photo image={helperSlide} caption={p.text} useFile={useFile} />;
         }
         return (d || title === undefined) && p.slide !== undefined ? (
           <figure>
@@ -262,7 +284,7 @@ export function ArticleRead({
   const articleLang = edited.lang;
   const article = edited.manuscripts.get(articleLang);
   const selectedEdition = article ? articleKey || "original" : undefined;
-  const draftTargetRef = b.deckRef ?? b.ref;
+  const draftTargetRef = b.ref;
 
   useEffect(() => {
     onEditionChange?.(selectedEdition ? { draftId: draftTargetRef, articleLang: selectedEdition } : undefined);

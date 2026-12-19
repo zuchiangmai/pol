@@ -211,7 +211,7 @@ export const demosUiStore = () =>
         )
           state.draftRef = null;
         const current = draftFor(state, bot);
-        const sameEvent = current.eventRef === sent.eventRef && current.eventQuestion === sent.eventQuestion;
+        const sameEvent = current.eventRef === sent.eventRef;
         const patch =
           current.revision === sent.revision
             ? EMPTY_DRAFT

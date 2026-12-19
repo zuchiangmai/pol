@@ -111,7 +111,8 @@ test("compose a public linked transcript and article from existing event assets 
   });
   expect(device.records("arc/article")[0]?.body).toMatchObject({ deck: ref, lang: "en" });
   const world = model.sources.archive.getSnapshot();
-  expect(world.blocks.get(id)?.articles?.get("en")?.sections[0]).toMatchObject({ t: 10_000, slide: 1 });
+  expect(world.blocks.get(id)?.articles).toBeUndefined();
+  expect(world.blocks.get(idOf(`deck:${ref}`))?.articles?.get("en")?.sections[0]).toMatchObject({ t: 10_000, slide: 1 });
   expect(world.blocks.get(id)?.pic).toBe(image.cid);
   expect(original()).toEqual(before);
   expect(speech).not.toHaveBeenCalled();

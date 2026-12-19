@@ -102,7 +102,9 @@ export function recapSource(data: string): RecapSource | undefined {
     !RecapSource.is(source) ||
     !/^[0-9a-f]{32}$/.test(source.id) ||
     !source.from.length ||
-    (!source.pictures.length && !source.presentationFile && !(source.reviewOnly && (source.transcript || source.audio)))
+    (!source.pictures.length &&
+      !source.presentationFile &&
+      !(source.transcript || source.audio || source.recordingParts?.length || source.parts?.length))
   )
     return;
   if (source.durationMs !== undefined && source.durationMs <= 0) return;
@@ -133,6 +135,9 @@ export const RecapCaptionLine = s.object({
 });
 export const RecapEdition = s.object({
   edition: s.optional(s.oneOf("story", "manuscript")),
+  workKind: s.optional(s.oneOf("recap", "article")),
+  eventRef: s.optional(s.string(600)),
+  speakers: s.optional(s.array(s.text(160), 12)),
   lang: s.optional(s.string(35)),
   verbatim: s.optional(s.boolean()),
   cueTimes: s.optional(s.array(s.int(), 24_000)),

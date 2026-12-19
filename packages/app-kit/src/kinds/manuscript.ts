@@ -63,8 +63,8 @@ function cleanMarks(raw: unknown, length: number): (readonly [number, number])[]
 function cleanPara(raw: unknown, at: number, maxSlide: number): ManuscriptPara | undefined {
   if (!isMap(raw)) return undefined;
   const text = line(raw.text, PARA_MAX);
-  if (text === "") return undefined;
   const kind = isKind(raw.kind) ? raw.kind : undefined;
+  if (text === "" && kind !== "figure") return undefined;
   const slide = kind === "figure" ? pageIn(raw.slide, maxSlide) : 0;
   const photo = kind === "figure" && !slide && typeof raw.photo === "string" && /^[a-f0-9]{64}$/.test(raw.photo) ? raw.photo : undefined;
   if (kind === "figure" && slide === 0 && !photo) return undefined;
@@ -145,7 +145,7 @@ function addBlock(sec: Draft["sections"][number], raw: string): void {
   const push = (kind: ManuscriptKind | undefined, body: string, extra: Pick<ManuscriptPara, "cite" | "slide" | "photo"> = {}): void => {
     const stamp = STAMP.exec(body);
     const parts = inline(stamp ? body.slice(stamp[0].length) : body);
-    if (parts.text === "") return;
+    if (parts.text === "" && kind !== "figure") return;
     sec.paragraphs.push({ t: stamp?.[1] ? clockMs(stamp[1]) : at, ...parts, ...(kind ? { kind } : {}), ...extra });
   };
   const figure = FIGURE.exec(raw);

@@ -297,13 +297,25 @@ export function bindRecapEdition(
       const mediaPath = typeof b.mediaPath === "string" ? b.mediaPath.trim() : "";
       const matchedBlob =
         (mediaPath ? blobByPath.get(mediaPath) : undefined) ?? (typeof b.cid === "string" ? blobByCid.get(b.cid) : undefined);
-      const p = typeof b.asset === "number" ? source.pictures[b.asset - 1] : source.pictures.find((item) => item.cid === b.cid);
+      const visualMatch = mediaPath ? /(?:^|\/)visual-(\d+)\.[a-z0-9]+$/i.exec(mediaPath) : null;
+      const isDeckMediaPath = Boolean(mediaPath && /^\/?(?:workspace\/)?work\/deck\/[^/]+\.png$/i.test(mediaPath));
+      const p =
+        typeof b.asset === "number"
+          ? source.pictures[b.asset - 1]
+          : ((typeof b.cid === "string"
+              ? source.pictures.find((item) => item.cid === b.cid && (!isDeckMediaPath || item.slide === b.slide))
+              : undefined) ??
+            (matchedBlob
+              ? source.pictures.find((item) => item.cid === matchedBlob.cid && (!isDeckMediaPath || item.slide === b.slide))
+              : undefined) ??
+            (visualMatch ? source.pictures[Number(visualMatch[1]) - 1] : undefined));
       if (!p && !matchedBlob) {
         throw new Error("Choose an original event photo asset, supplied slide CID, or promoted rendered slide mediaPath.");
       }
       const cleanCaption = typeof b.caption === "string" ? b.caption.trim() : "";
       if (p) {
         if (b.slide !== undefined && b.slide !== p.slide) throw new Error("Match the slide number to the selected image.");
+        const keepCaption = Boolean(p.slide) && cleanCaption !== "";
         return {
           kind: "image" as const,
           cid: p.cid,
@@ -311,7 +323,7 @@ export function bindRecapEdition(
           mime: p.mime,
           size: p.size,
           ...(p.slide ? { slide: p.slide } : {}),
-          ...(cleanCaption ? { caption: cleanCaption } : {}),
+          ...(keepCaption ? { caption: cleanCaption } : {}),
           ...(typeof timeLabel === "string" ? { timeLabel } : {}),
         };
       }
@@ -386,8 +398,11 @@ export function bindRecapEdition(
       : undefined;
   const result = {
     edition: "story" as const,
+    workKind: "recap" as const,
+    eventRef: source.event,
     lang,
     ...(captions?.length ? { captions } : {}),
+    ...(source.slideCount && source.slideCount > 0 ? { slideCount: source.slideCount } : {}),
     title: body.title,
     lead: body.lead,
     blocks,

@@ -240,7 +240,7 @@ function UploadButton({
 }
 
 function materialLabel(k: string, t: T) {
-  return k === "deck" ? t("Slides") : kindsName(k, t);
+  return k === "deck" ? t("Replays") : kindsName(k, t);
 }
 
 function materialDetails(b: Block, w: Archive, t: T) {

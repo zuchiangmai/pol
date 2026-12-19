@@ -22,9 +22,10 @@ export interface ArticleFile extends LinkedArticle {
   readonly lang: string;
 }
 
-export function readingTape(deck: ArcBlock, tape: ArcTape | undefined): ArcTape | undefined {
+export function readingTape(deck: ArcBlock, tape: ArcTape | undefined, paired?: ArcBlock): ArcTape | undefined {
   if (!tape || tape.reel || !tape.source || tape.id !== deck.take || (tape.text && !tape.segs.length)) return tape;
-  for (const manuscript of deck.articles?.values() ?? []) {
+  const manuscripts = deck.articles ?? paired?.articles;
+  for (const manuscript of manuscripts?.values() ?? []) {
     const extra = manuscript.supplement;
     if (!extra || extra.source !== tape.source) continue;
     const segs = fillTranscriptGaps(tape.segs, extra.segs, transcriptGaps(tape.segs, tape.dur));

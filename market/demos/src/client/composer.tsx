@@ -376,7 +376,10 @@ export function HomeComposer({
       if (!res.ok) {
         uiActions.restoreDraft(owner, sentDraft);
         toast(outcomeErrorMessage(res, t("Couldn’t send message. Try again.")), true);
-      } else if (garden) setGarden(undefined);
+      } else {
+        if (sentDraft.eventRef && ui.eventRef === sentDraft.eventRef) uiActions.selectEvent(owner, "");
+        if (garden) setGarden(undefined);
+      }
     } finally {
       sending.current = false;
     }

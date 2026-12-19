@@ -309,7 +309,7 @@ const ArcConnectBody = s.object({
   to: s.string(600),
   off: s.optional(s.boolean()),
 });
-const ArcConnects = record("arc/connect", ArcConnectBody);
+export const ArcConnects = record("arc/connect", ArcConnectBody);
 
 const ArcPicBody = s.object({
   cid: s.string(200),
@@ -1216,7 +1216,7 @@ export function archiveMaterialsUnit(
             itemBy: string,
             rawEvent?: string,
             ownTags?: readonly string[],
-            extraItemRef?: string,
+            extraEventConnRef?: string,
           ): {
             channelRef?: string;
             channelTitle?: string;
@@ -1229,11 +1229,9 @@ export function archiveMaterialsUnit(
             tags: readonly string[];
           } => {
             const directEvRef = rawEvent ? mergedV02.here(rawEvent) : undefined;
-            const connected = extraItemRef
-              ? [...(placedChansByTo.get(itemRef) ?? []), ...(placedChansByTo.get(extraItemRef) ?? [])]
-              : (placedChansByTo.get(itemRef) ?? []);
-            const connections = extraItemRef
-              ? [...(eventConnsByTo.get(itemRef) ?? []), ...(eventConnsByTo.get(extraItemRef) ?? [])]
+            const connected = placedChansByTo.get(itemRef) ?? [];
+            const connections = extraEventConnRef
+              ? [...(eventConnsByTo.get(itemRef) ?? []), ...(eventConnsByTo.get(extraEventConnRef) ?? [])]
               : (eventConnsByTo.get(itemRef) ?? []);
             const resolved = resolveEffectiveEventRef({
               directEventRef: directEvRef,
@@ -1302,9 +1300,10 @@ export function archiveMaterialsUnit(
           const calByRef = new Map(cal.map((ev) => [ev.ref, ev]));
           const residents = new Set(cityView.residents);
           const inOffice = new Set([...cityView.holders.curator, ...cityView.holders.coordinator]);
-          const editOf = (refs: readonly string[], owner: string, allowCoordinator: boolean): ItemEdit => {
+          const editOf = (refs: readonly string[], owner: string | ReadonlySet<string>, allowCoordinator: boolean): ItemEdit => {
             const list =
               refs.length === 1 ? (editsByRef.get(refs[0] ?? "") ?? []) : refs.flatMap((r) => editsByRef.get(r) ?? []).sort(byChrono);
+            const isOwner = (did: string): boolean => (typeof owner === "string" ? did === owner : owner.has(did));
             let title: string | undefined;
             let body: string | undefined;
             let desc: string | undefined;
@@ -1312,7 +1311,7 @@ export function archiveMaterialsUnit(
             let pic: ArcPicVal | null | undefined;
             let picAt: number | undefined;
             for (const e of list) {
-              const own = e.by === owner;
+              const own = isOwner(e.by);
               if (!own && (!allowCoordinator || !coordinators.has(e.by))) continue;
               if (e.body.title !== undefined && e.body.title.trim() !== "") title = e.body.title;
               if (isValidCoverPic(e.body.pic)) {
@@ -1446,6 +1445,39 @@ export function archiveMaterialsUnit(
 
           const rawDeckByRef = new Map<string, Item<DeckMaterial>>();
           for (const d of rawDecks) rawDeckByRef.set(ref(d.by, d.key), d);
+          const rawFileByRef = new Map(rawFiles.map((f) => [ref(f.by, f.key), f]));
+          const helperFigureRefs = new Set<string>();
+          const resolveHelperFigures = (fromRefs: readonly string[]): ArchivePublication | undefined => {
+            const figures: ArchivePublication["figures"][number][] = [];
+            const seenSlides = new Set<number>();
+            for (const rawRef of fromRefs) {
+              const m = /-fig-(\d+)$/.exec(rawRef);
+              if (!m) continue;
+              const slide = Number(m[1]);
+              if (!Number.isSafeInteger(slide) || slide < 1 || seenSlides.has(slide)) continue;
+              const fileItem = rawFileByRef.get(rawRef);
+              const figBlob = fileItem?.body.file.blob;
+              if (!fileItem || fileItem.body.kind !== "image" || !fileItem.body.file.type.startsWith("image/") || !figBlob) continue;
+              seenSlides.add(slide);
+              helperFigureRefs.add(rawRef);
+              figures.push({
+                slide,
+                cid: fileItem.body.file.cid,
+                type: fileItem.body.file.type,
+                size: fileItem.body.file.size,
+                w: fileItem.body.w ?? 0,
+                h: fileItem.body.h ?? 0,
+                blob: figBlob,
+              });
+            }
+            return figures.length > 0 ? { figures: figures.sort((a, b) => a.slide - b.slide) } : undefined;
+          };
+          for (const a of chronoArticles) {
+            for (const rawFrom of a.body.from ?? []) {
+              const mapped = mergedV02.here(rawFrom);
+              if (/-(?:fig|img)-\d+$/.test(mapped)) helperFigureRefs.add(mapped);
+            }
+          }
           const visibleArticles = archiveArticlesFromHeld(all, cityView, mergedV02);
           const visibleArticleRefSet = new Set(visibleArticles.map((a) => ref(a.by, a.key)));
 
@@ -1759,9 +1791,10 @@ export function archiveMaterialsUnit(
                   .sort((a, b) => (a.lang < b.lang ? -1 : a.lang > b.lang ? 1 : 0));
 
                 const primaryEnriched = enrichedArticles.find((a) => a.lang === primary.rawRef.lang) ?? enrichedArticles[0];
+                const splitOwners = new Set<string>([deck.by, ...orderedEntries.map((e) => e.art.by)]);
                 const recapEdit = editOf(
                   [recapWorkKey, ref(primaryArt.by, primaryArt.key)],
-                  primaryArt.by,
+                  splitOwners,
                   source === "archive" && primaryArt.archived !== true && primaryArt.body.private !== true,
                 );
                 const titleFromArts = orderedEntries.map((e) => e.art.body.title?.trim()).find((t) => t && t !== "");
@@ -2019,9 +2052,12 @@ export function archiveMaterialsUnit(
               .sort((a, b) => (a.lang < b.lang ? -1 : a.lang > b.lang ? 1 : 0));
 
             const primaryEnriched = enrichedArticles.find((a) => a.lang === primary.lang) ?? enrichedArticles[0];
+            const groupOwners = workKey.startsWith("deck:")
+              ? new Set<string>([trustedOwner, ...(linkedDeck ? [linkedDeck.by] : []), ...orderedEntries.map((e) => e.art.by)])
+              : trustedOwner;
             const groupEdit = editOf(
               [workKey, primaryRef],
-              trustedOwner,
+              groupOwners,
               source === "archive" && primaryArt.archived !== true && primaryArt.body.private !== true,
             );
             const titleFromArts = orderedEntries.map((e) => e.art.body.title?.trim()).find((t) => t && t !== "");
@@ -2082,6 +2118,7 @@ export function archiveMaterialsUnit(
             const deckKey =
               linkedDeck?.key ?? (linkedDeckRef?.includes("~") ? linkedDeckRef.slice(linkedDeckRef.indexOf("~") + 1) : undefined);
 
+            const helperPub = resolveHelperFigures(collectedFrom);
             return {
               id: itemId,
               ref: workKey,
@@ -2124,12 +2161,38 @@ export function archiveMaterialsUnit(
                 ...(slides ? { slides } : {}),
                 ...(cover?.cid ? { cover: { cid: cover.cid, type: cover.type, size: cover.size } } : {}),
                 ...(collectedFrom.length > 0 ? { from: collectedFrom } : {}),
+                ...(helperPub ? { legacyPublication: helperPub } : {}),
               },
             };
           };
 
+          const linkPairedRecaps = (list: ArchiveMaterialItem[]): void => {
+            const recaps = list.filter((m) => m.workKind === "recap" && m.article !== undefined);
+            if (recaps.length === 0) return;
+            for (let i = 0; i < list.length; i++) {
+              const item = list[i];
+              if (!item?.deck || item.deck.pairedRecapId) continue;
+              const takeRef = item.deck.takeRef;
+              const slideCid = item.deck.files[0]?.cid;
+              const matched =
+                recaps.find((r) => r.article?.deckRef === item.ref) ??
+                recaps.find(
+                  (r) =>
+                    Boolean(item.eventRef && r.eventRef === item.eventRef) &&
+                    ((takeRef !== undefined && Boolean(r.article?.from?.includes(takeRef))) ||
+                      (slideCid !== undefined && r.article?.slides?.cid === slideCid) ||
+                      Boolean(r.article?.from?.includes(item.ref))),
+                );
+              if (matched) {
+                list[i] = { ...item, deck: { ...item.deck, pairedRecapId: matched.id } };
+              }
+            }
+          };
+
+          const visibleDeckRefs = new Set<string>();
           const visibleDecks = archiveDecksFromHeld(all, cityView, mergedV02);
           for (const d of visibleDecks) {
+            visibleDeckRefs.add(ref(d.by, d.key));
             const { deckItem, recapItem } = foldDeckItem(d, "archive", (art) => visibleArticleRefSet.has(ref(art.by, art.key)));
             archiveMaterials.push(deckItem);
             if (recapItem) archiveMaterials.push(recapItem);
@@ -2138,7 +2201,7 @@ export function archiveMaterialsUnit(
           const standaloneGroups = new Map<string, Item<DeckArticle>[]>();
           for (const art of visibleArticles) {
             const artDeck = art.body.deck?.trim();
-            if (artDeck && !art.body.work?.trim() && rawDeckByRef.has(mergedV02.here(artDeck))) continue;
+            if (artDeck && !art.body.work?.trim() && visibleDeckRefs.has(mergedV02.here(artDeck))) continue;
             const wk = articleWorkGroupKey(art, mergedV02.here);
             const list = standaloneGroups.get(wk);
             if (list) list.push(art);
@@ -2148,11 +2211,13 @@ export function archiveMaterialsUnit(
             const folded = foldStandaloneArticleGroup(wk, group, "archive");
             if (folded) archiveMaterials.push(folded);
           }
+          linkPairedRecaps(archiveMaterials);
 
           const visibleFiles = archiveFilesFromHeld(all, cityView, mergedV02);
           const accepts = archivePublicAccess(all, cityView, happenings, mergedV02.here);
           for (const f of visibleFiles) {
             const itemRef = ref(f.by, f.key);
+            if (!f.body.event && helperFigureRefs.has(itemRef) && !placedChansByTo.get(itemRef)?.length) continue;
             const ed = editOf([itemRef], f.by, f.archived !== true && f.body.private !== true);
             const title = (ed.title ?? f.body.title).trim();
             const about = (ed.body ?? f.body.about ?? "").trim();
@@ -2435,20 +2500,23 @@ export function archiveMaterialsUnit(
               if (markState === "drop") continue;
               if (!((d.body.private === true && markState !== "open") || markState === "mine")) continue;
               foldedPrivateDeckRefs.add(itemRef);
-              const { deckItem, recapItem } = foldDeckItem(
-                d,
-                "private",
-                (art, workKey) => latestOwnMark.get(ref(art.by, art.key)) !== "drop" && latestOwnMark.get(workKey) !== "drop",
-              );
+              const { deckItem, recapItem } = foldDeckItem(d, "private", (art, workKey) => {
+                const artMark = latestOwnMark.get(ref(art.by, art.key)) ?? latestOwnMark.get(workKey);
+                if (artMark === "drop") return false;
+                return (art.body.private === true && artMark !== "open") || artMark === "mine";
+              });
               ownPrivateMaterials.push(deckItem);
               if (recapItem) ownPrivateMaterials.push(recapItem);
             }
 
             const privateArticleGroups = new Map<string, Item<DeckArticle>[]>();
             for (const art of chronoArticles) {
-              if (art.by !== me || art.archived === true) continue;
+              if (art.archived === true) continue;
               const artDeck = art.body.deck?.trim();
-              if (artDeck && !art.body.work?.trim() && foldedPrivateDeckRefs.has(mergedV02.here(artDeck))) continue;
+              const resolvedDeckRef = artDeck ? mergedV02.here(artDeck) : undefined;
+              const deckOwner = resolvedDeckRef ? rawDeckByRef.get(resolvedDeckRef)?.by : undefined;
+              if (art.by !== me && (!resolvedDeckRef || Boolean(art.body.work?.trim()) || deckOwner !== me)) continue;
+              if (resolvedDeckRef && !art.body.work?.trim() && foldedPrivateDeckRefs.has(resolvedDeckRef)) continue;
               const itemRef = ref(art.by, art.key);
               const wk = articleWorkGroupKey(art, mergedV02.here);
               const markState = latestOwnMark.get(itemRef) ?? latestOwnMark.get(wk);
@@ -2462,6 +2530,7 @@ export function archiveMaterialsUnit(
               const folded = foldStandaloneArticleGroup(wk, group, "private");
               if (folded) ownPrivateMaterials.push(folded);
             }
+            linkPairedRecaps(ownPrivateMaterials);
 
             for (const f of rawFiles) {
               if (f.by !== me) continue;
@@ -2567,7 +2636,7 @@ export function archiveMaterialsUnit(
             visible = archiveMaterials.filter((item) => {
               if (!item.origin) return false;
               const { by, key, type, blockRef } = item.origin;
-              const aliases = [blockRef, item.ref, ref(by, key), ...(item.article?.deckRef ? [item.article.deckRef] : [])];
+              const aliases = [blockRef, item.ref, ref(by, key)];
               if (!aliases.some((r) => pending.has(r)) && accepts(by, aliases, item.sourceEvent, type)) return true;
               takesByItemId.delete(item.id);
               reelsByItemId.delete(item.id);

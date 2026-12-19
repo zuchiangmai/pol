@@ -79,7 +79,7 @@ export function buildSystemPrompt(
         : "Use only granted tools; prefer codemode for math or tool joins, and /workspace/ on the cloud computer for files.",
       skillCatalog(gardenReady),
       opts.bot
-        ? "- Articles and revisions: read ./.pol/bot-skills/writing/SKILL.md when available, otherwise ./.pol/bot-skills/illustrated-writing/SKILL.md."
+        ? "- Articles, Recaps and revisions: read ./.pol/bot-skills/writing/SKILL.md and ./.pol/bot-skills/illustrated-writing/SKILL.md."
         : "- /opt/pol-agent/skills/illustrated-article/SKILL.md: 7:2:1 Recaps and original Articles from talks, recordings, transcripts, slides or notes.",
     );
   } else
@@ -153,7 +153,7 @@ export function buildSystemPrompt(
     }
     if (!selected && opts.attachmentPaths.some((path) => path.endsWith("/Selected-draft.md"))) {
       parts.push(
-        "Use the writing skill for Selected-draft.md. Preserve sources, images and quotes. Deliver a new post_article for review. Leave the original unchanged and unpublished.",
+        "Use the writing skill for Selected-draft.md. Preserve its frontmatter workKind (recap vs article), eventRef, speakers, sources, images and quotes. Deliver a new post_article for review. Leave the original unchanged and unpublished.",
       );
     }
   }

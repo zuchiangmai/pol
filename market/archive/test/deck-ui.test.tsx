@@ -616,7 +616,7 @@ test("ArticleRead exposes manuscript languages in the language switcher and targ
   );
   await act(async () => {});
   expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe("能够汇聚分散知识的市场");
-  expect(selected).toHaveBeenLastCalledWith({ draftId: DECK_BLOCK.ref, articleLang: "zh-Hans" });
+  expect(selected).toHaveBeenLastCalledWith({ draftId: RECAP_BLOCK.ref, articleLang: "zh-Hans" });
   const langBtn = box.querySelector(".ar-lang-btn") as HTMLButtonElement | null;
   expect(langBtn).toBeTruthy();
   await act(async () => {
@@ -628,11 +628,11 @@ test("ArticleRead exposes manuscript languages in the language switcher and targ
     origOpt?.click();
   });
   expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe("Markets that know things");
-  expect(selected).toHaveBeenLastCalledWith({ draftId: DECK_BLOCK.ref, articleLang: "original" });
+  expect(selected).toHaveBeenLastCalledWith({ draftId: RECAP_BLOCK.ref, articleLang: "original" });
   const send = vi.spyOn(window, "postMessage").mockImplementation(() => {});
-  openInZuPost({ draftId: DECK_BLOCK.ref, articleLang: "en" });
+  openInZuPost({ draftId: RECAP_BLOCK.ref, articleLang: "en" });
   expect(send).toHaveBeenCalledWith(
-    expect.objectContaining({ type: "ZUPOST_OPEN_STUDIO", draftId: DECK_BLOCK.ref, articleLang: "en" }),
+    expect.objectContaining({ type: "ZUPOST_OPEN_STUDIO", draftId: RECAP_BLOCK.ref, articleLang: "en" }),
     window.location.origin,
   );
   send.mockRestore();

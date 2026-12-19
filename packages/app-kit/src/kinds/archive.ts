@@ -535,14 +535,26 @@ export function archiveArticlesFromHeld(held: readonly HeldRecord[], city: CityV
   const inOffice = new Set([...city.holders.curator, ...city.holders.coordinator]);
   const coordinators = new Set(city.holders.coordinator);
   const gone = new Set(hidden.filter((h) => inOffice.has(h.by)).map((h) => h.key));
-  const authors = new Map<string, string>();
+  const deckOwnerByRef = new Map<string, string>();
   for (const d of old.with(DeckMaterials, parseHeld(held, DeckMaterials, city.did))) {
-    authors.set(ref(d.by, d.key), d.by);
+    deckOwnerByRef.set(ref(d.by, d.key), d.by);
   }
+  const owners = new Map<string, Set<string>>();
+  const addOwner = (key: string, did: string | undefined) => {
+    if (!did) return;
+    const set = owners.get(key);
+    if (set) set.add(did);
+    else owners.set(key, new Set([did]));
+  };
   for (const a of [...articles].sort((x, y) => x.at - y.at || compareCid(x.cid, y.cid))) {
-    authors.set(ref(a.by, a.key), a.by);
+    addOwner(ref(a.by, a.key), a.by);
     const groupKey = articleWorkGroupKey(a, old.here);
-    if (!authors.has(groupKey)) authors.set(groupKey, a.by);
+    if (groupKey.startsWith("deck:")) {
+      addOwner(groupKey, a.by);
+      addOwner(groupKey, deckOwnerByRef.get(groupKey.slice(5)));
+    } else if (!owners.has(groupKey)) {
+      addOwner(groupKey, a.by);
+    }
   }
   const seenMark = new Set<string>();
   const openedByAuthor = new Set<string>();
@@ -550,7 +562,7 @@ export function archiveArticlesFromHeld(held: readonly HeldRecord[], city: CityV
     const mk = `${mark.by}|${mark.key}`;
     if (seenMark.has(mk)) continue;
     seenMark.add(mk);
-    const byAuthor = authors.get(mark.key) === mark.by;
+    const byAuthor = owners.get(mark.key)?.has(mark.by) === true;
     if (mark.body.to === "open") {
       if (byAuthor) openedByAuthor.add(mark.key);
       continue;
@@ -561,8 +573,7 @@ export function archiveArticlesFromHeld(held: readonly HeldRecord[], city: CityV
     if (a.archived === true) return true;
     const aRef = ref(a.by, a.key);
     const groupKey = articleWorkGroupKey(a, old.here);
-    const dRef = a.body.deck?.trim();
-    if (gone.has(aRef) || gone.has(groupKey) || (dRef ? gone.has(dRef) : false)) return false;
+    if (gone.has(aRef) || gone.has(groupKey)) return false;
     return a.body.private !== true || openedByAuthor.has(aRef) || openedByAuthor.has(groupKey);
   });
 }

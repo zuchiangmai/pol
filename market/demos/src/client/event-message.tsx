@@ -65,7 +65,7 @@ function CoverImage({ url }: { url: string }) {
   return <img className="dm-notice-art" src={url} alt="" referrerPolicy="no-referrer" onError={() => fail(url)} />;
 }
 
-export type MaterialAction = "check" | "create" | "brief" | "intro";
+export type MaterialAction = "check" | "create" | "replay" | "brief" | "intro";
 
 export function materialRequest(action: MaterialAction, t: DemosTranslator) {
   switch (action) {
@@ -83,7 +83,11 @@ export function materialRequest(action: MaterialAction, t: DemosTranslator) {
       );
     case "create":
       return t(
-        "Check the latest public materials for this event. Pair slides and audio as a Replay when both exist, and draft an independent 7:2:1 Recap with sources. Don’t publish.",
+        "Check the latest public materials for this event and draft an independent 7:2:1 Recap combining the recording, slides, and event photos. Don’t publish.",
+      );
+    case "replay":
+      return t(
+        "Check the latest public materials for this event, align slide page turns to the recording transcript, and propose creating a Replay.",
       );
   }
 }
@@ -93,6 +97,8 @@ function MaterialActions({
   event,
   sources,
   upload,
+  hasReplay,
+  canPairReplay,
   send,
   link,
   disabled,
@@ -102,6 +108,8 @@ function MaterialActions({
   event: EventRow;
   sources: MaterialSources;
   upload: boolean;
+  hasReplay?: boolean | undefined;
+  canPairReplay?: boolean | undefined;
   send: (action: MaterialAction) => void;
   link: (question: string) => void;
   disabled: boolean;
@@ -162,13 +170,19 @@ function MaterialActions({
                     <DrawerIcon icon="edit" />
                     <span>
                       <strong>{t("Recap")}</strong>
-                      <small>{t("Pair Replay slides and audio when ready, and write an independent Recap with sources.")}</small>
+                      <small>{t("Write an independent Recap from the recording, slides, and event photos.")}</small>
                     </span>
                   </div>
                   <button type="button" className="dm-event-create" disabled={disabled} onClick={() => send("create")}>
                     <DrawerIcon icon="skill" />
                     {t("Generate Recap")}
                   </button>
+                  {!hasReplay ? (
+                    <button type="button" className="dm-event-replay" disabled={disabled} onClick={() => send("replay")}>
+                      <DrawerIcon icon="skill" />
+                      {t("Create Replay")}
+                    </button>
+                  ) : null}
                 </>
               ) : (
                 <>
@@ -192,6 +206,12 @@ function MaterialActions({
                     <DrawerIcon icon="skill" />
                     {sources === "article" ? t("Generate Introduction") : t("Generate Post")}
                   </button>
+                  {sources === "article" && !hasReplay && canPairReplay ? (
+                    <button type="button" className="dm-event-replay" disabled={disabled} onClick={() => send("replay")}>
+                      <DrawerIcon icon="skill" />
+                      {t("Create Replay")}
+                    </button>
+                  ) : null}
                 </>
               )}
               <button
@@ -316,6 +336,8 @@ export function EventMessage({
                 event={e}
                 sources={availability.sources}
                 upload={availability.canUpload}
+                hasReplay={availability.hasReplay}
+                canPairReplay={availability.canPairReplay}
                 send={send}
                 link={link}
                 disabled={disabled}

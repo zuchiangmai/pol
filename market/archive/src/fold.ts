@@ -78,6 +78,14 @@ import { manuscriptSources } from "./sources.ts";
 export const idOf = (ref: string): string => sha256(ref);
 const refOf = (item: { readonly by: string; readonly key: string }): string => `${item.by}~${item.key}`;
 
+export function pairedArticleBlockOf<B extends Pick<ArcBlock, "kind" | "ref" | "pairedRecapId">>(
+  blocks: ReadonlyMap<string, B>,
+  b: B,
+): B | undefined {
+  if (b.kind !== "deck") return b;
+  return (b.pairedRecapId ? blocks.get(b.pairedRecapId) : undefined) ?? blocks.get(idOf(`deck:${b.ref}`));
+}
+
 export interface CityNow extends Pick<CityView, "seatDids"> {
   readonly did: string;
   readonly label: string;
@@ -964,6 +972,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   }
   const articleBlockByMemberRef = new Map<string, string>();
   const splitRecapKeyByDeckRef = new Map<string, string>();
+  const splitOwnersById = new Map<string, Set<string>>();
   const articleMetaById = new Map<
     string,
     {
@@ -1052,7 +1061,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       from: [],
       in: [],
       state: "open",
-      private: explicitPrivate !== undefined ? explicitPrivate : linkedDeckBlock?.private === true,
+      private: explicitPrivate === true,
       sharer: cleanSharer(seedRec.body.sharer) ?? linkedDeckBlock?.sharer ?? null,
       pending: seedRec.pending || (files?.[0] ? how.waiting(files[0].file) : false) || (rawCover ? how.waiting(rawCover.cid) : false),
       ...(seedRec.archived === true ? { archived: true } : {}),
@@ -1060,7 +1069,16 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     byRef.set(workKey, id);
     blocks.set(id, artBlock);
     for (const a of group) articleBlockByMemberRef.set(refOf(a), id);
-    if (!hasExplicitWork && linkedDeckRef && linkedDeckBlock) splitRecapKeyByDeckRef.set(linkedDeckRef, workKey);
+    if (!hasExplicitWork && linkedDeckRef) {
+      if (linkedDeckBlock) splitRecapKeyByDeckRef.set(linkedDeckRef, workKey);
+      const owners = new Set<string>([trustedOwner, ...(linkedDeckBlock ? [linkedDeckBlock.by] : [])]);
+      for (const a of group) {
+        if (a.by === first.by || a.by === city.did || residents.has(a.by) || coordinators.has(a.by) || isEventHostForRef(rawEvent, a.by)) {
+          owners.add(a.by);
+        }
+      }
+      splitOwnersById.set(id, owners);
+    }
     articleMetaById.set(id, {
       workKey,
       group,
@@ -1094,12 +1112,13 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   };
   const editedTitleBlocks = new Set<string>();
   const editedCoverBlocks = new Set<string>();
+  const isFoldBlockOwner = (b: Block, who: string): boolean => b.by === who || splitOwnersById.get(b.id)?.has(who) === true;
 
   for (const e of [...r.edits].sort(byTime)) {
     const id = blockIdOfKey(e.key);
     const b = id === undefined ? undefined : blocks.get(id);
     if (!b) continue;
-    const own = b.by === e.by;
+    const own = isFoldBlockOwner(b, e.by);
     if (!own && (b.archived === true || !coordinators.has(e.by))) continue;
     b.revision = sha256(`${b.revision}:${e.cid}`);
     if (e.body.title !== undefined && e.body.title.trim() !== "") {
@@ -1230,8 +1249,12 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     const chan = here(c.body.chan);
     const to = here(c.body.to);
     placings.push({ chan, to, by: c.by, at: c.at, cid: c.cid, off: c.body.off === true });
-    const splitKey = splitRecapKeyByDeckRef.get(to);
-    if (splitKey) placings.push({ chan, to: splitKey, by: c.by, at: c.at, cid: c.cid, off: c.body.off === true });
+    const chanId = byRef.get(chan);
+    const chanObj = chanId !== undefined ? chans.get(chanId) : undefined;
+    const splitKey = `deck:${to}`;
+    if (chanObj?.kind === "event" && byRef.has(splitKey)) {
+      placings.push({ chan, to: splitKey, by: c.by, at: c.at, cid: c.cid, off: c.body.off === true });
+    }
   }
   for (const item of [...r.items, ...r.files]) {
     if (item.body.event !== undefined)
@@ -1420,7 +1443,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   for (const s of [...r.sharers].sort(byTime)) {
     const id = blockIdOfKey(s.key);
     const b = id === undefined ? undefined : blocks.get(id);
-    if (b && !b.archived && (s.by === b.by || steers(w, b, s.by))) b.sharer = cleanSharer(s.body.sharer);
+    if (b && !b.archived && (isFoldBlockOwner(b, s.by) || steers(w, b, s.by))) b.sharer = cleanSharer(s.body.sharer);
   }
 
   const corrections = archiveCreditUpdates(r.credits ?? []);
@@ -1430,51 +1453,6 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     if (b?.kind !== "deck" || b.archived || !canFlip(w, b, f.by)) continue;
     const cleaned = cleanFlipSet(f.body.flips, b.pages ?? 0, f.body.end, f.body.src ?? "hand");
     if (cleaned) b.flip = cleaned;
-  }
-
-  for (const a of sortedArts) {
-    const rawDeck = a.body.deck?.trim();
-    if (!rawDeck || a.body.work?.trim()) continue;
-    const id = byRef.get(here(rawDeck));
-    const b = id === undefined ? undefined : blocks.get(id);
-    if (b?.kind !== "deck" || (b.archived && a.by !== city.did)) continue;
-    if (a.by !== city.did && !canFlip(w, b, a.by) && !residents.has(a.by)) continue;
-    b.revision = sha256(`${b.revision}:${a.cid}`);
-    const lang = a.body.lang === "" ? "" : translationLang(a.body.lang);
-    const file = r.articles?.get(a.body.file);
-    const had = b.articles?.get(lang);
-    const may = a.by === city.did || canFlip(w, b, a.by) || (!b.articleCredits?.has(lang) && residents.has(a.by));
-    if (!may || (file && newerArticle(had, file) !== file)) continue;
-    const update = corrections(refOf(a), (by) => canCreditArticle(w, b, by, a.by), a);
-    if (update) b.revision = sha256(`${b.revision}:${update.cid}`);
-    const credits = normalizedCreditsOf(update?.credits ?? a.body);
-    const cleared = update !== undefined && !credits.creator && !credits.creditText;
-    const at = b.articleCredits?.get(lang)?.at ?? a.at;
-    const pending = a.pending || how.waiting(a.body.file);
-    b.articleCredits = new Map([
-      ...(b.articleCredits ?? []),
-      [
-        lang,
-        {
-          by: a.by,
-          key: a.key,
-          lang,
-          at,
-          ...(pending ? { pending: true as const } : {}),
-          ...(cleared ? { creditsCleared: true as const } : {}),
-          ...credits,
-        },
-      ],
-    ]);
-    if (file) {
-      const { supplement, ...text } = file;
-      const content = supplement && (a.by === city.did || canFlip(w, b, a.by)) ? file : text;
-      b.articles = new Map([...(b.articles ?? []), [lang, content]]);
-    } else if (had) {
-      const loaded = new Map(b.articles);
-      loaded.delete(lang);
-      b.articles = loaded;
-    }
   }
 
   const langPriority = (lang: string): number => (lang === "en" ? 0 : lang === "zh-Hans" ? 1 : lang !== "" ? 2 : 3);
@@ -1595,8 +1573,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
         artBlock.h = linkedDeck.h;
       }
     }
-    const canEditGroup = (who: string): boolean =>
-      who === city.did || (linkedDeck ? canFlip(w, linkedDeck, who) : canEditArticle(w, artBlock, who));
+    const canEditGroup = (who: string): boolean => who === city.did || canEditArticle(w, artBlock, who);
     const accepted = new Map<
       string,
       {
@@ -1649,9 +1626,6 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       continue;
     }
     if (loadedArticles.size > 0) artBlock.articles = loadedArticles;
-    if (linkedDeck && splitRecapKeyByDeckRef.get(linkedDeck.ref) === meta.workKey) {
-      linkedDeck.pairedRecapId = artBlock.id;
-    }
     acceptedArticleById.set(id, { artBlock, workKey: meta.workKey, linkedDeck, accepted });
   }
 
@@ -1668,7 +1642,6 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     if (linked !== b.by) archivedByLinkedRef.set(`${linked}~${b.ref.slice(b.by.length + 1)}`, b);
   }
   const taken = new Set<string>();
-  const explicitlyMarked = new Set<string>();
   for (const m of marking.sort(byTime)) {
     const id = blockIdOfKey(m.key);
     const b = id === undefined ? undefined : blocks.get(id);
@@ -1682,30 +1655,52 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       continue;
     }
     if (b.archived) continue;
-    if (m.by === b.by && (m.to === "mine" || m.to === "open")) {
+    const own = isFoldBlockOwner(b, m.by);
+    if (own && (m.to === "mine" || m.to === "open")) {
       b.private = m.to === "mine";
-      explicitlyMarked.add(b.id);
     }
     if (m.to === "mine") continue;
-    if (markable(w, b, m.by, m.to)) {
+    if (own || markable(w, b, m.by, m.to)) {
       b.state = m.to as ArcState;
       b.markedBy = m.by;
       b.markedAt = m.at;
-      explicitlyMarked.add(b.id);
-      if (m.by !== b.by) taken.add(b.id);
+      if (!own) taken.add(b.id);
     }
-  }
-  for (const [deckRef, splitKey] of splitRecapKeyByDeckRef) {
-    const deckBlock = blocks.get(idOf(deckRef));
-    const recapBlock = blocks.get(idOf(splitKey));
-    if (!deckBlock || !recapBlock || explicitlyMarked.has(recapBlock.id)) continue;
-    if (deckBlock.state !== "open") recapBlock.state = deckBlock.state;
-    const meta = articleMetaById.get(recapBlock.id);
-    if (!meta?.group.some((a) => a.body.private !== undefined)) recapBlock.private = deckBlock.private;
   }
   for (const b of blocks.values()) {
     if (!taken.has(b.id) && submits(w, b)) b.waiting = true;
     if (b.private || b.state !== "open") delete b.previewPages;
+  }
+
+  for (const { artBlock, workKey, linkedDeck } of acceptedArticleById.values()) {
+    if (artBlock.state !== "open" || artBlock.private) continue;
+    if (linkedDeck && splitRecapKeyByDeckRef.get(linkedDeck.ref) === workKey) {
+      linkedDeck.pairedRecapId = artBlock.id;
+    }
+  }
+  for (const deckBlock of blocks.values()) {
+    if (deckBlock.kind !== "deck" || deckBlock.pairedRecapId) continue;
+    const slideCid = deckBlock.files?.[0]?.file;
+    for (const { artBlock, accepted } of acceptedArticleById.values()) {
+      if (artBlock.kind !== "recap" || artBlock.state !== "open" || artBlock.private) continue;
+      if (artBlock.deckRef === deckBlock.ref) {
+        deckBlock.pairedRecapId = artBlock.id;
+        break;
+      }
+      if (!deckBlock.event || artBlock.event !== deckBlock.event) continue;
+      const groupFrom = new Set<string>();
+      for (const entry of accepted.values()) {
+        for (const f of entry.art.body.from ?? []) groupFrom.add(here(f));
+      }
+      if (
+        (deckBlock.take !== "" && groupFrom.has(deckBlock.take)) ||
+        (slideCid !== undefined && artBlock.files?.[0]?.file === slideCid) ||
+        groupFrom.has(deckBlock.ref)
+      ) {
+        deckBlock.pairedRecapId = artBlock.id;
+        break;
+      }
+    }
   }
 
   const blockCreditUpdateCids = new Map<string, string>();
@@ -1872,11 +1867,25 @@ export function homes(w: World, b: ArcBlock): ArcChan[] {
 
 function steers(w: World, b: ArcBlock, who: string): boolean {
   const { coordinators } = cityOf(w);
-  return (
-    who !== "" &&
-    coordinators.has(who) &&
-    (b.by === w.city.did || b.kind === "post" || b.reel !== undefined || homes(w, b).some((c) => c.city !== "" || c.kind === "event"))
-  );
+  if (who === "" || !coordinators.has(who)) return false;
+  if (b.by === w.city.did || b.kind === "post" || b.reel !== undefined || homes(w, b).some((c) => c.city !== "" || c.kind === "event"))
+    return true;
+  if (b.ref.startsWith("deck:") && b.deckRef) {
+    const dk = w.blocks.get(idOf(b.deckRef));
+    if (dk && homes(w, dk).some((c) => c.city !== "" || c.kind === "event")) return true;
+  }
+  return false;
+}
+
+export function isBlockOwner(w: World, b: ArcBlock, who: string): boolean {
+  if (who === "") return false;
+  if (b.by === who) return true;
+  if (!b.ref.startsWith("deck:")) return false;
+  if (b.deckRef && w.blocks.get(idOf(b.deckRef))?.by === who) return true;
+  for (const credit of b.articleCredits?.values() ?? []) {
+    if (credit.by === who) return true;
+  }
+  return false;
 }
 
 export function markable(w: World, b: ArcBlock, who: string, what: ArcMarkTo): boolean {
@@ -1887,17 +1896,17 @@ export function markable(w: World, b: ArcBlock, who: string, what: ArcMarkTo): b
     if (b.by === who || coordinators.has(who)) return true;
     return (what === "hide" || what === "open") && reviewers.has(who);
   }
-  if (b.by === who) return true;
+  if (isBlockOwner(w, b, who)) return true;
   if (what === "mine") return false;
   if (steers(w, b, who)) return true;
   return what !== "drop" && homes(w, b).some((c) => c.kind === "event" && hostsChan(c, who));
 }
 
 export const mayRename = (w: World, b: ArcBlock, who: string): boolean =>
-  who !== "" && b.archived !== true && (b.by === who || cityOf(w).coordinators.has(who));
+  who !== "" && b.archived !== true && (isBlockOwner(w, b, who) || cityOf(w).coordinators.has(who));
 
 export const canShare = (w: World, b: ArcBlock, who: string): boolean =>
-  who !== "" && b.archived !== true && (b.by === who || steers(w, b, who));
+  who !== "" && b.archived !== true && (isBlockOwner(w, b, who) || steers(w, b, who));
 
 function eventCreditHosts(w: World, b: ArcBlock): readonly string[] | undefined {
   if (!b.event || b.archived || b.private || b.waiting || b.state !== "open") return;
@@ -1941,7 +1950,7 @@ export function canEditArticle(w: World, b: ArcBlock, who: string): boolean {
 
 export const visible = (w: World, b: ArcBlock, who: string): boolean =>
   b.state !== "drop" &&
-  (!b.private || (who !== "" && (b.by === who || steers(w, b, who)))) &&
+  (!b.private || (who !== "" && (isBlockOwner(w, b, who) || steers(w, b, who)))) &&
   (b.state !== "hide" || markable(w, b, who, "open")) &&
   (b.waiting !== true || markable(w, b, who, "open"));
 

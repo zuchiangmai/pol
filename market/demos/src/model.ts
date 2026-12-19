@@ -1,4 +1,13 @@
-import { type ActionOutcome, type AppCommandSummary, type ArchiveTextKind, isArchiveText, type Model, type Source } from "@pol/app-kit";
+import {
+  type ActionOutcome,
+  type AppCommandSummary,
+  type ArchiveTextKind,
+  isArchiveText,
+  type Model,
+  type RecapSource,
+  recapSource,
+  type Source,
+} from "@pol/app-kit";
 import type { AgentDeliverableKind, AgentRoleId, AgentRoutineTriggerKind } from "@pol/contract/svc/agent";
 import type { DemosCommands, EventReminderSettings } from "./commands.ts";
 import type { CalendarEntry } from "./event-calendar.ts";
@@ -894,10 +903,74 @@ export function deliverableToCleanArticleText(d: DemosDeliverable): string {
   return [preview.title, preview.text].filter(Boolean).join("\n\n");
 }
 
-export function deliverableToMarkdown(d: DemosDeliverable): string {
+export interface PostArticleMeta {
+  readonly workKind?: "recap" | "article";
+  readonly eventRef?: string;
+  readonly speakers?: readonly string[];
+  readonly recap?: RecapSource;
+}
+
+export function postArticleMetaOf(d: Pick<DemosDeliverable, "kind" | "body">): PostArticleMeta {
+  if (d.kind !== "post_article") return {};
+  const parsed = parseBodyJson(d.body);
+  const embeddedRecap = recapSource(d.body);
+  const explicitWorkKind = parsed?.workKind === "recap" || parsed?.workKind === "article" ? parsed.workKind : undefined;
+  const workKind = explicitWorkKind ?? (embeddedRecap ? "recap" : undefined);
+  const rawEventRef =
+    typeof parsed?.eventRef === "string" && parsed.eventRef.trim()
+      ? parsed.eventRef.trim()
+      : typeof parsed?.event === "string" && parsed.event.trim()
+        ? parsed.event.trim()
+        : undefined;
+  const eventRef = rawEventRef ?? (workKind !== "article" ? embeddedRecap?.event : undefined);
+  const speakers =
+    typeof parsed?.speaker === "string" && parsed.speaker.trim()
+      ? [parsed.speaker.trim().slice(0, 160)]
+      : Array.isArray(parsed?.speakers)
+        ? parsed.speakers
+            .filter((s): s is string => typeof s === "string" && s.trim() !== "")
+            .map((s) => s.trim().slice(0, 160))
+            .slice(0, 12)
+        : undefined;
+  return {
+    ...(workKind ? { workKind } : {}),
+    ...(eventRef ? { eventRef } : {}),
+    ...(speakers && speakers.length > 0 ? { speakers } : {}),
+    ...(embeddedRecap && workKind !== "article" ? { recap: embeddedRecap } : {}),
+  };
+}
+
+export function isRecapPostArticle(d: Pick<DemosDeliverable, "kind" | "body">, hasRoutineRecap = false): boolean {
+  if (d.kind !== "post_article") return false;
+  const parsed = parseBodyJson(d.body);
+  if (parsed?.edition === "manuscript" || parsed?.verbatim === true) return false;
+  const meta = postArticleMetaOf(d);
+  if (meta.workKind === "recap") return true;
+  if (meta.workKind === "article") return false;
+  return hasRoutineRecap;
+}
+
+export function deliverableToMarkdown(
+  d: DemosDeliverable,
+  opts?: {
+    readonly frontmatter?: boolean;
+    readonly hasRoutineRecap?: boolean;
+    readonly defaultEventRef?: string;
+  },
+): string {
   const preview = previewDeliverable(d);
   if (preview.kind === "post_article") {
-    const parts: string[] = [`# ${preview.title}`];
+    const isRecap = isRecapPostArticle(d, opts?.hasRoutineRecap === true);
+    const meta = postArticleMetaOf(d);
+    const parts: string[] = [];
+    if (opts?.frontmatter && (isRecap || Boolean(meta.eventRef || meta.speakers?.length))) {
+      const fmLines = [`workKind: ${isRecap ? "recap" : "article"}`];
+      const eventRef = meta.eventRef ?? (isRecap ? opts.defaultEventRef : undefined);
+      if (eventRef) fmLines.push(`eventRef: ${JSON.stringify(eventRef)}`);
+      if (meta.speakers?.length) fmLines.push(`speakers: ${JSON.stringify(meta.speakers)}`);
+      parts.push(`---\n${fmLines.join("\n")}\n---`);
+    }
+    parts.push(`# ${preview.title}`);
     if (preview.lead) parts.push(preview.lead);
     for (const block of preview.blocks) {
       if (block.timeLabel && block.kind !== "image" && !block.text?.startsWith(`[${block.timeLabel}]`)) parts.push(`[${block.timeLabel}]`);
@@ -908,7 +981,9 @@ export function deliverableToMarkdown(d: DemosDeliverable): string {
       } else if (block.kind === "quote" && block.text) {
         parts.push(`> ${block.text}${block.cite ? `\n> — ${block.cite}` : ""}`);
       } else if (block.kind === "image" && block.blob) {
-        parts.push(`![${block.caption ?? block.blob.alt ?? preview.title}](${blobUrlOf(block.blob.cid)})`);
+        const isRoomPhoto = isRecap && !block.slide && !block.caption;
+        const label = isRoomPhoto ? "" : (block.caption ?? block.blob.alt ?? preview.title);
+        parts.push(`![${label}](${blobUrlOf(block.blob.cid)})`);
       } else if (block.text) {
         parts.push(block.text);
       }
@@ -1015,14 +1090,21 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
         }
         if (kind === "image") {
           const blob = findBlobRef(item, d.blobs ?? []);
-          const caption = typeof item.caption === "string" && item.caption.trim() ? item.caption.trim() : blob?.alt;
+          const slide = typeof item.slide === "number" && Number.isSafeInteger(item.slide) && item.slide > 0 ? item.slide : undefined;
+          const isRecapBody = parsed?.workKind === "recap" || Boolean(recapSource(d.body));
+          const isRoomPhoto = isRecapBody && !slide;
+          const caption = isRoomPhoto
+            ? undefined
+            : typeof item.caption === "string" && item.caption.trim()
+              ? item.caption.trim()
+              : blob?.alt;
           const width = item.width === "wide" ? "wide" : "column";
           if (blob) usedCids.add(blob.cid);
           blocks.push({
             id: `${d.id}-b-${blocks.length}`,
             kind: "image",
             width,
-            ...(typeof item.slide === "number" && Number.isSafeInteger(item.slide) && item.slide > 0 ? { slide: item.slide } : {}),
+            ...(slide ? { slide } : {}),
             ...(typeof item.cover === "boolean" ? { cover: item.cover } : {}),
             ...(timeLabel ? { timeLabel } : {}),
             ...(caption ? { caption } : {}),

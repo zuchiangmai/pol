@@ -503,7 +503,7 @@ function Workspace(props: DemosProps): ReactNode {
                   pair={recapPath(recapTask)}
                   canReceive={Boolean(recapTask && canReceiveInPost(snap, recapTask))}
                   imported={Boolean(recapTask?.postDraftId)}
-                  source={recapSourceFor(recapTask)}
+                  source={recapSourceFor(recapTask, canvasDeliverable)}
                   archiveRecap={canArchive ? props.archiveRecap : undefined}
                   key={JSON.stringify([snap.city, snap.me, canvasTask.job, canvasDeliverable.id])}
                   actionCard={

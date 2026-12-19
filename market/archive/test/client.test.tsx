@@ -390,7 +390,7 @@ test("Demos groups visible, approved materials and recognizes a recording and a 
   };
   archiveCell.set(pair);
   expect(status()?.sources).toBe("pair");
-  const published = { ...slides, kind: "deck" as const, articles: new Map([["", { title: "How to save seeds", sections: [] }]]) };
+  const published = { ...slides, kind: "recap" as const, articles: new Map([["", { title: "How to save seeds", sections: [] }]]) };
   archiveCell.set({ ...pair, blocks: new Map(pair.blocks).set(item.id, published) });
   expect(status()?.sources).toBe("article");
   const organized = () => frame?.box.querySelector(".arc-agent-organized")?.textContent;

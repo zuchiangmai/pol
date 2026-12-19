@@ -86,7 +86,7 @@ import {
 } from "./checkpoints.ts";
 import { buildArchivePublishRecord, buildNoticePublishRecord, type CityRecordSigner, verifyLiveCityPass } from "./city-pass.ts";
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
-import { editorialInstructions, editorialSkills, illustratedWriting } from "./editorial-skills.ts";
+import { editorialInstructions, editorialSkills, illustratedWriting, writingSkill } from "./editorial-skills.ts";
 import { beginGardenTurn, type GardenTurn } from "./garden-direction.ts";
 import { AgentInterruption, modelInterruption, serviceInterruption } from "./interruption.ts";
 import { guardSandboxMemorySync, isSyntheticToolImageMessage, type TurnTaintTracker } from "./memory-revisions.ts";
@@ -1271,8 +1271,8 @@ export class AgentRunner {
     const archiveAllowed = allowedTools.has("search_records") && (!job.plugins || job.plugins.includes("archive"));
     if (archiveAllowed && allowedTools.has("event_materials")) {
       base.push(...editorialSkills);
-    } else if (privateTurn(job.clientId)) {
-      base.push(illustratedWriting);
+    } else {
+      base.push(writingSkill, illustratedWriting);
     }
     if (archiveAllowed) {
       base.push(archiveReading);

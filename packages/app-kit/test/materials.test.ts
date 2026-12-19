@@ -1,3 +1,4 @@
+import { Cid, RAW } from "@pol/zu";
 import { expect, test } from "vitest";
 import {
   type AppContext,
@@ -785,7 +786,6 @@ test("archiveMaterialsUnit folds arc/deck + arc/flip + arc/article + multi-chann
     workKind: "recap",
     title: "From Event Markets to InfoFi",
     eventRef: evRef,
-    topicRefs: [`${ADA}~topic-keynotes`, `${COORD}~topic-research`],
     article: {
       workKey: `deck:${pubDeckRef}`,
       kind: "recap",
@@ -796,6 +796,7 @@ test("archiveMaterialsUnit folds arc/deck + arc/flip + arc/article + multi-chann
       cover: { cid: "bafy-deck-cover", type: "image/webp", size: 8_192 },
     },
   });
+  expect(splitRecap?.topicRefs).toBeUndefined();
   expect(resolved.takesByItemId.get(`arc:${pubDeckRef}`)?.key).toBe("take-keynote");
 
   const nonDeck = resolved.archiveMaterials.find((m) => m.kind === "audio");
@@ -1835,6 +1836,148 @@ test("decouples standalone Recaps and Articles, inherits Speaker/Editor credits,
   const withPrivate = folded.resolve(device.ctx.city.now());
   expect(withPrivate.ownPrivateMaterials.map((m) => m.title)).toEqual(["Personal Draft Article"]);
   expect(withPrivate.ownPrivateMaterials[0]?.workKind).toBe("article");
+
+  device.dispose();
+});
+
+test("Replay and Recap lifecycles are 100% independent on hide, drop, mine, and promoted slide figure helpers", async () => {
+  const device = start(dummyApp, {
+    me: ADA,
+    residents: [HOST, ADA, BOB, COORD],
+    now: NOW,
+  });
+  device.office("coordinator", [COORD]);
+
+  const evRef = `${HOST}~ev-indep`;
+  device.seed(HOST, {
+    type: "ev/event",
+    key: "ev-indep",
+    to: CITY,
+    at: NOW - 100_000,
+    body: {
+      title: "Independent Talk",
+      start: NOW - 90_000,
+      end: NOW - 80_000,
+      tz: "UTC",
+      place: "Hall",
+      about: "",
+    },
+  });
+  device.seed(COORD, { type: "ev/review", key: evRef, to: CITY, at: NOW - 95_000, body: { ok: true } });
+
+  const takeRef = `${ADA}~indep-take`;
+  device.seed(ADA, {
+    type: "tape/take",
+    key: "indep-take",
+    to: CITY,
+    at: NOW - 75_000,
+    body: {
+      event: evRef,
+      title: "Talk Audio",
+      start: NOW - 90_000,
+      end: NOW - 80_000,
+      parts: [{ n: 0, file: "bafy-indep-audio", mime: "audio/mpeg", size: 1024, dur: 10_000, t0: 0, lv: "5" }],
+    },
+  });
+
+  const deckRef = `${ADA}~indep-deck`;
+  device.seed(ADA, {
+    type: "arc/deck",
+    key: "indep-deck",
+    to: CITY,
+    at: NOW - 70_000,
+    body: {
+      event: evRef,
+      take: takeRef,
+      title: "Independent Replay",
+      pages: 6,
+      files: [{ cid: "bafy-indep-slides", type: "application/pdf", size: 4096, name: "slides.pdf" }],
+    },
+  });
+
+  device.seed(BOB, {
+    type: "arc/article",
+    key: "split-recap-en",
+    to: CITY,
+    at: NOW - 65_000,
+    body: {
+      deck: deckRef,
+      lang: "en",
+      file: "bafy-split-recap",
+      size: 512,
+    },
+  });
+
+  const workSlug = "recap-indep-work";
+  const figCid = Cid.of(RAW, new Uint8Array([2, 4, 6]));
+  const figBlob = { $type: "blob" as const, ref: figCid, mime: "image/png", size: 256 };
+  device.seed(BOB, {
+    type: "arc/file",
+    key: `${workSlug}-fig-2`,
+    to: CITY,
+    at: NOW - 61_000,
+    body: {
+      kind: "image",
+      title: "Slide 2",
+      w: 1200,
+      h: 675,
+      file: { cid: figCid.toString(), type: "image/png", size: 256, name: "slide-002.png", blob: figBlob },
+    },
+  });
+  device.seed(BOB, {
+    type: "arc/article",
+    key: `${workSlug}:en`,
+    to: CITY,
+    at: NOW - 60_000,
+    body: {
+      kind: "recap",
+      work: workSlug,
+      title: "Standalone Demos Recap",
+      event: evRef,
+      from: [takeRef, `${BOB}~${workSlug}-fig-2`],
+      slides: { cid: "bafy-indep-slides", type: "application/pdf", size: 4096, name: "slides.pdf" },
+      pages: 6,
+      lang: "en",
+      file: "bafy-work-recap",
+      size: 640,
+    },
+  });
+  await device.settle();
+
+  const resolveNow = (publicOnly = false) =>
+    checkUnit(archiveMaterialsUnit(CITY, ADA), device.records()).resolve(device.ctx.city.now(), undefined, { publicOnly });
+
+  const initial = resolveNow(true);
+  expect(initial.archiveMaterials.some((m) => m.ref === deckRef && isReplayMaterial(m))).toBe(true);
+  expect(initial.archiveMaterials.some((m) => m.ref === `deck:${deckRef}` && isRecapMaterial(m))).toBe(true);
+  const workMat = initial.archiveMaterials.find((m) => m.ref === `work:${workSlug}`);
+  expect(workMat && isRecapMaterial(workMat)).toBe(true);
+  expect(workMat?.article?.pages).toBe(6);
+  expect(workMat?.article?.legacyPublication?.figures).toMatchObject([{ slide: 2, cid: figCid.toString() }]);
+  expect(initial.archiveMaterials.some((m) => m.ref === `${BOB}~${workSlug}-fig-2`)).toBe(false);
+
+  device.seed(ADA, { type: "arc/mark", key: deckRef, to: CITY, at: NOW - 50_000, body: { to: "drop" } });
+  await device.settle();
+
+  const heldAfterDeckDrop = device.records();
+  const visibleArts = archiveArticlesFromHeld(heldAfterDeckDrop, device.ctx.city.now());
+  expect(visibleArts.map((a) => a.key).sort()).toEqual([`${workSlug}:en`, "split-recap-en"]);
+
+  const afterDeckDropPub = resolveNow(true);
+  expect(afterDeckDropPub.archiveMaterials.some((m) => m.ref === deckRef)).toBe(false);
+  expect(afterDeckDropPub.archiveMaterials.some((m) => m.ref === `deck:${deckRef}`)).toBe(true);
+  expect(afterDeckDropPub.archiveMaterials.some((m) => m.ref === `work:${workSlug}`)).toBe(true);
+
+  device.seed(ADA, { type: "arc/mark", key: deckRef, to: CITY, at: NOW - 45_000, body: { to: "open" } });
+  device.seed(ADA, { type: "arc/mark", key: `deck:${deckRef}`, to: CITY, at: NOW - 40_000, body: { to: "hide" } });
+  await device.settle();
+
+  const afterSplitHide = resolveNow(true);
+  const reopenedDeck = afterSplitHide.archiveMaterials.find((m) => m.ref === deckRef);
+  expect(reopenedDeck).toBeDefined();
+  expect(reopenedDeck?.deck?.pairedRecapId).toBe(`arc:work:${workSlug}`);
+  expect(afterSplitHide.archiveMaterials.some((m) => m.ref === `deck:${deckRef}`)).toBe(false);
+  expect(afterSplitHide.archiveMaterials.some((m) => m.ref === `work:${workSlug}`)).toBe(true);
 
   device.dispose();
 });

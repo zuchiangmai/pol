@@ -654,7 +654,10 @@ describe("slide transcript (arc/deck), collaborative flips (arc/flip), and AI tr
     if (!deck) throw new Error("expected deck block");
     expect(deck.may.flip).toBe(false);
     const draft = (text: string) => `# A clear title\n\nWhat the talk is about.\n\n## First point #1\n\n${text}\n`;
-    const kept = (lang = "") => w.blocks.get(deck.id)?.articles?.get(lang);
+    const kept = (lang = "") => {
+      const recapId = w.blocks.get(deck.id)?.pairedRecapId;
+      return recapId ? w.blocks.get(recapId)?.articles?.get(lang) : undefined;
+    };
 
     await expect(api.saveArticle?.(deck.id, "", "No title, no chapters.")).rejects.toThrow();
     await expect(api.saveArticle?.(deck.id, "", "# T\n\nLead.\n\n## Chapter #9\n\nBody.")).rejects.toThrow();

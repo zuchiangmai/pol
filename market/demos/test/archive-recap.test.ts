@@ -459,11 +459,12 @@ test("slide-less event Recaps save to standalone arc/article without deck, group
   const savedPaired = await paired.ops.archiveRecap.run(request);
   expect(savedPaired.ok).toBe(true);
   const pairedRec = paired.device.records("arc/article")[0];
+  expect(pairedRec?.body).not.toHaveProperty("deck");
   expect(pairedRec?.body).toMatchObject({
     kind: "recap",
     work: expectedWork,
-    deck: slides,
     pages: 5,
+    slides: { cid: "deck-cid", type: "application/pdf", size: 2048, name: "clocks.pptx.pdf" },
     creator: [{ did: editorDid, roleName: "Editor" }],
   });
   paired.device.dispose();
@@ -577,6 +578,319 @@ test("a conversation opens its writing job in the background and only a confirme
     await device.settle();
     expect(calls).toHaveLength(5);
     expect(device.records("demos/receipt")).toHaveLength(0);
+  } finally {
+    device.dispose();
+  }
+});
+
+test("foreground chat Recap preserves empty photo captions, slide figure helpers, Recap labels, Speaker + Editor credits, and separate Replay action prompts", async () => {
+  const { isRecapDeliverable, recapSourceFor } = await import("../src/client/shared.ts");
+  const { materialRequest } = await import("../src/client/event-message.tsx");
+  const { deliverableToMarkdown } = await import("../src/model.ts");
+
+  const t = ((k: string) => k) as import("../src/client/shared.ts").DemosTranslator;
+  expect(materialRequest("create", t)).toContain("draft an independent 7:2:1 Recap");
+  expect(materialRequest("create", t)).not.toContain("Pair slides and audio as a Replay");
+  expect(materialRequest("replay", t)).toContain("propose creating a Replay");
+
+  const png1x1 = Uint8Array.from(
+    Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC", "base64"),
+  );
+  const editorDid = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
+  const speakerDid = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
+  const fgJobId = "fg-chat-job";
+  let fgRemote = {
+    job: fgJobId,
+    bot: "content",
+    owner: editorDid,
+    role: "general" as const,
+    profile: "assistant" as const,
+    tainted: false,
+    state: "done" as const,
+    steps: 3,
+    tokens: 200,
+    deliverables: [] as import("@pol/zu").ValueMap[],
+    events: [
+      { seq: 1, at: now - 10, kind: "user", data: JSON.stringify({ text: "整理这场活动并配现场图" }) },
+      { seq: 2, at: now - 1, kind: "done", data: JSON.stringify({ ok: true }) },
+    ],
+  };
+
+  const device = start(demos, {
+    city,
+    me: editorDid,
+    residents: [editorDid, speakerDid],
+    roles: ["coordinator"],
+    now,
+    services: {
+      agent: async (call) => {
+        if (call === "get") return fgRemote;
+        if (call === "list") return { jobs: [] };
+        return {};
+      },
+    },
+    commandBus: {
+      async listApps() {
+        return [];
+      },
+      async describeApp() {
+        return undefined;
+      },
+      async invoke() {
+        return { ok: true as const, data: {} };
+      },
+    },
+  });
+
+  try {
+    device.seed(city, {
+      type: "ev/event",
+      key: "event",
+      to: city,
+      at: now - 500,
+      body: {
+        title: "Clocks Talk",
+        start: now - 400,
+        end: now - 200,
+        place: "Hall",
+        tz: "UTC",
+        about: "",
+        agenda: [{ at: now - 400, title: "Keynote", who: "Dr. Lin", by: speakerDid }],
+      },
+    });
+    const coverPhotoBlob = await device.ctx.files.put(
+      Uint8Array.from(
+        Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAADUlEQVR4nGP4z8DAwAAABQAB/6P8sQAAAABJRU5ErkJggg==", "base64"),
+      ),
+      "image/png",
+    );
+    const photoBlob = await device.ctx.files.put(png1x1, "image/png");
+    const slideFigBlob = await device.ctx.files.put(
+      Uint8Array.from(
+        Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAACCAIAAAD91JpzAAAADUlEQVR4nGNgYGD4DwAAggEA/8b6XwAAAABJRU5ErkJggg==", "base64"),
+      ),
+      "image/png",
+    );
+    const deckPdfBlob = { cid: "deck-pdf-cid", size: 2048 };
+    const coverRef = `${city}~cover-stage`;
+
+    device.seed(city, {
+      type: "arc/file",
+      key: "cover-stage",
+      to: city,
+      at: now - 355,
+      body: {
+        event,
+        kind: "image",
+        title: "Cover Photo",
+        w: 2,
+        h: 1,
+        file: { cid: coverPhotoBlob.cid, type: "image/png", size: coverPhotoBlob.size, name: "DSC000.png", blob: coverPhotoBlob.ref },
+      },
+    });
+
+    device.seed(city, {
+      type: "arc/file",
+      key: "stage",
+      to: city,
+      at: now - 350,
+      body: {
+        event,
+        kind: "image",
+        title: "Room Photo",
+        w: 1,
+        h: 1,
+        file: { cid: photoBlob.cid, type: "image/png", size: photoBlob.size, name: "DSC001.png", blob: photoBlob.ref },
+      },
+    });
+    device.seed(city, {
+      type: "arc/file",
+      key: "slides",
+      to: city,
+      at: now - 340,
+      body: {
+        event,
+        kind: "file",
+        title: "Clocks Slides",
+        file: { cid: deckPdfBlob.cid, type: "application/pdf", size: deckPdfBlob.size, name: "clocks.pptx.pdf" },
+      },
+    });
+
+    const fgSource = {
+      id: "cd".repeat(16),
+      event,
+      recording: audio,
+      from: [audio, slides, coverRef, photo],
+      durationMs: 90_000,
+      presentation: deckPdfBlob.cid,
+      presentationFile: { cid: deckPdfBlob.cid, mime: "application/pdf", size: deckPdfBlob.size, name: "clocks.pptx.pdf" },
+      slideCount: 7,
+      transcript: "caption-cid",
+      pictures: [
+        { ref: coverRef, cid: coverPhotoBlob.cid, mime: "image/png", size: coverPhotoBlob.size },
+        { ref: photo, cid: photoBlob.cid, mime: "image/png", size: photoBlob.size },
+      ],
+    };
+
+    const fgRecapDeliverable = {
+      id: "dlv_fg_recap",
+      kind: "post_article" as const,
+      title: "时钟漂移与相位锁定边界",
+      summary: "现场整理稿",
+      createdAt: now - 2,
+      blobs: [
+        { path: "inputs/visual-1.png", cid: coverPhotoBlob.cid, mime: "image/png", size: coverPhotoBlob.size, alt: "活动封面" },
+        { path: "inputs/visual-2.png", cid: photoBlob.cid, mime: "image/png", size: photoBlob.size, alt: "活动现场" },
+        { path: "work/deck/slide-004.png", cid: slideFigBlob.cid, mime: "image/png", size: slideFigBlob.size },
+      ],
+      body: JSON.stringify({
+        workKind: "recap",
+        eventRef: event,
+        lang: "zh-Hans",
+        slideCount: 7,
+        lead: "相位锁定取决于温漂补偿。",
+        recap: fgSource,
+        blocks: [
+          {
+            kind: "image",
+            cid: coverPhotoBlob.cid,
+            mime: "image/png",
+            size: coverPhotoBlob.size,
+            cover: true,
+            caption: "Should be stripped",
+          },
+          { kind: "heading", level: 2, text: "温漂补偿机制" },
+          { kind: "paragraph", text: "实验对比了两组晶振。" },
+          { kind: "image", cid: slideFigBlob.cid, mime: "image/png", size: slideFigBlob.size, slide: 4, caption: "图 4：温漂曲线" },
+          { kind: "image", cid: photoBlob.cid, mime: "image/png", size: photoBlob.size },
+        ],
+      }),
+    };
+
+    const fgEssayDeliverable = {
+      id: "dlv_fg_essay",
+      kind: "post_article" as const,
+      title: "时间计量的哲学随笔",
+      summary: "独立原创文章",
+      createdAt: now - 1,
+      blobs: [],
+      body: JSON.stringify({
+        workKind: "article",
+        lang: "zh-Hans",
+        lead: "一篇不绑定任何活动的原创文章。",
+        blocks: [{ kind: "paragraph", text: "独立随笔正文。" }],
+      }),
+    };
+
+    const rawTranscriptRecap = {
+      id: "dlv_raw_recap",
+      kind: "post_article" as const,
+      title: "无活动粘贴逐字稿整理",
+      summary: "纯逐字稿整理",
+      createdAt: now - 1,
+      blobs: [],
+      body: JSON.stringify({
+        workKind: "recap",
+        speakers: ["Dr. Lin"],
+        lang: "zh-Hans",
+        lead: "粘贴逐字稿的核心论点。",
+        blocks: [{ kind: "paragraph", text: "核心机制段落。" }],
+      }),
+    };
+
+    fgRemote = { ...fgRemote, deliverables: [fgRecapDeliverable, fgEssayDeliverable, rawTranscriptRecap] };
+    await device.settle();
+
+    const model = device.model<DemosModel>("demos");
+    await model.commands.saveBot.run({ id: "content", name: "Content", plugins: ["archive", "post"] });
+    const opened = await model.commands.open.run({ job: fgJobId });
+    expect(opened.ok).toBe(true);
+    const taskDetail =
+      model.sources.state.getSnapshot().libraryTasks.find((t) => t.job === fgJobId) ?? model.sources.state.getSnapshot().active;
+
+    expect(isRecapDeliverable(fgRecapDeliverable, taskDetail)).toBe(true);
+    expect(isRecapDeliverable(fgEssayDeliverable, taskDetail)).toBe(false);
+    expect(isRecapDeliverable(rawTranscriptRecap, taskDetail)).toBe(true);
+    expect(recapSourceFor(taskDetail, fgRecapDeliverable)?.slideCount).toBe(7);
+    expect(recapSourceFor(taskDetail, fgEssayDeliverable)).toBeUndefined();
+
+    const revMd = deliverableToMarkdown(fgRecapDeliverable, { frontmatter: true });
+    expect(revMd).toContain("workKind: recap");
+    expect(revMd).toContain(`eventRef: ${JSON.stringify(event)}`);
+    expect(deliverableToMarkdown(fgEssayDeliverable, { frontmatter: true })).not.toContain("workKind:");
+
+    const archivedFg = await model.commands.archiveRecap.run({
+      job: fgJobId,
+      deliverableId: fgRecapDeliverable.id,
+      lang: "zh-Hans",
+    });
+    expect(archivedFg.ok).toBe(true);
+
+    const artRecs = device.records("arc/article");
+    expect(artRecs).toHaveLength(1);
+    expect(artRecs[0]?.body).not.toHaveProperty("deck");
+    expect(artRecs[0]?.body).toMatchObject({
+      kind: "recap",
+      event,
+      pages: 7,
+      slides: { cid: deckPdfBlob.cid, type: "application/pdf", size: deckPdfBlob.size, name: "clocks.pptx.pdf" },
+      creator: [
+        { did: speakerDid, name: "Dr. Lin", roleName: "Speaker" },
+        { did: editorDid, roleName: "Editor" },
+      ],
+    });
+    const figFiles = device.records("arc/file").filter((r) => r.header.key.endsWith("-fig-4"));
+    expect(figFiles).toHaveLength(1);
+    expect(figFiles[0]?.body?.event).toBeUndefined();
+
+    const storedMs = await readStoredArticleJson(device, String(artRecs[0]?.body?.file));
+    const figParas = storedMs.sections[0].paragraphs.filter((p: { kind?: string }) => p.kind === "figure");
+    expect(figParas).toEqual([
+      { t: 0, kind: "figure", slide: 4, text: "图 4：温漂曲线" },
+      { t: 0, kind: "figure", photo: recapBlockId(photo), text: "" },
+    ]);
+
+    const adoptedDraft = await model.commands.adopt.run({
+      job: fgJobId,
+      deliverableId: fgRecapDeliverable.id,
+      target: "post_draft",
+    });
+    expect(adoptedDraft.ok).toBe(true);
+    const postDrafts = await device.ctx.data.read("post/draft");
+    expect(postDrafts[0]?.value).toMatchObject({
+      event,
+      creator: [
+        { did: speakerDid, name: "Dr. Lin", roleName: "Speaker" },
+        { did: editorDid, roleName: "Editor" },
+      ],
+    });
+
+    const adoptedRawRecap = await model.commands.adopt.run({
+      job: fgJobId,
+      deliverableId: rawTranscriptRecap.id,
+      target: "archive_item",
+    });
+    expect(adoptedRawRecap.ok).toBe(true);
+    const rawArtRec = device.records("arc/article").find((r) => r.body?.title === "无活动粘贴逐字稿整理");
+    expect(rawArtRec?.body).toMatchObject({
+      kind: "recap",
+      creator: [
+        { name: "Dr. Lin", roleName: "Speaker" },
+        { did: expect.any(String), roleName: "Editor" },
+      ],
+    });
+
+    const adoptedEssay = await model.commands.adopt.run({
+      job: fgJobId,
+      deliverableId: fgEssayDeliverable.id,
+      target: "archive_item",
+    });
+    expect(adoptedEssay.ok).toBe(true);
+    const essayArtRec = device.records("arc/article").find((r) => r.body?.title === "时间计量的哲学随笔");
+    expect(essayArtRec?.body).toMatchObject({
+      kind: "article",
+      creator: [{ did: expect.any(String), roleName: "Author" }],
+    });
   } finally {
     device.dispose();
   }
