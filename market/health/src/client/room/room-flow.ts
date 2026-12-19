@@ -1,5 +1,5 @@
 import type { RoomImport } from "../lib/health/db/room.ts";
-import { guestsOwn } from "../lib/health/metrics/bed.ts";
+import { guestsOwn, showsInBed } from "../lib/health/metrics/bed.ts";
 import { type Failure, type Net, readReply } from "../lib/health/proto/request.ts";
 import type { KeyStore } from "../lib/health/store/keys.ts";
 import { offsetIn } from "../lib/health/withings/decode.ts";
@@ -371,10 +371,11 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
           let reach = s.reach;
           const inBed = { ...s.inBed };
           for (const p of b.points) {
-            if (!isObj(p) || p.code !== "x:bed_occupied" || p.v !== 1) continue;
+            if (!isObj(p)) continue;
             const t = int(p.t);
+            const code = str(p.code);
             const bed = oneOf(SIDES, p.side) ?? "";
-            if (t !== null && guestsOwn("x:bed_occupied", t, s.from, null)) inBed[bed] = Math.min(inBed[bed] ?? t, t);
+            if (t !== null && code && showsInBed(code, p.v, t, s.from)) inBed[bed] = Math.min(inBed[bed] ?? t, t);
           }
           const rows: RoomImport["rows"][number][] = [];
           for (const p of b.points) {

@@ -219,8 +219,8 @@ export function sleepPage(db: Db, today: string, age: number | null, days: numbe
   const prevTo = addDays(from, -1);
   const all = db
     .all<{ code: string; day: string; sum: number | null; n: number }>(
-      `SELECT m.code, d.day, d.sum, d.n FROM v_daily d JOIN metric m ON m.id = d.metric_id
-        WHERE m.code IN (${NIGHT_CODES.map(() => "?").join(", ")}) AND d.day BETWEEN ? AND ? ORDER BY d.day`,
+      `SELECT m.code, d.day, d.sum, d.n FROM v_daily d JOIN metric m ON m.id = d.metric_id JOIN source s ON s.id = d.source_id
+        WHERE s.connector <> 'room' AND m.code IN (${NIGHT_CODES.map(() => "?").join(", ")}) AND d.day BETWEEN ? AND ? ORDER BY d.day`,
       [...NIGHT_CODES, prevFrom, today],
     )
     .filter((r) => r.sum !== null && Number(r.n) > 0)

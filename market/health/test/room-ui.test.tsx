@@ -462,6 +462,12 @@ test("a connected mattress shows who-is-in-bed, its settings, time in bed and th
   expect(page.box.textContent).not.toContain("No mattress data");
 });
 
+test("a mattress reading newer than this device's clock still shows", async () => {
+  vi.setSystemTime(NOW);
+  const page = await open("s/e1-east", withReadings([{ side: null, code: "loinc:8867-4", value: 58, at: NOW + 90_000 }]));
+  expect(page.box.querySelector(".h-matt")?.textContent).toContain("Heart rate58");
+});
+
 test("a room without mattress readings says so, and an older stay's mattress readings aren't shown as this one's", async () => {
   vi.setSystemTime(NOW);
   const page = await open(

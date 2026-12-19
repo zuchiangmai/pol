@@ -1,6 +1,7 @@
 import type { ObsHit, ReportHit, ReportLines } from "../health/db/ai-query.ts";
 import type { LibKind, LibRead } from "../health/db/library.ts";
 import type { RoomSeries } from "../health/db/room.ts";
+import { isNightly } from "../health/metrics/bed.ts";
 import { CATALOG } from "../health/metrics/catalog.data.ts";
 import { unitFits } from "../health/ocr/unit.ts";
 import { cleanLine, cleanText, type LibFound, type LibSource, type Role } from "../health/packs.ts";
@@ -412,6 +413,8 @@ export function createToolbox(
           continue;
         }
         const inBed = s.code === "x:bed_occupied" ? fmt((b.avg * b.ms) / HOUR_MS) : null;
+        const hoursLong = s.code === "x:bed_time_slept";
+        const nightly = isNightly(s.code) ? fmt(hoursLong ? b.avg / 3600 : b.avg) : null;
         const local = new Date(b.at + s.tz_min * 60_000).toISOString();
         const when = hours ? `${local.slice(0, 10)} ${local.slice(11, 16)}` : `night of ${local.slice(0, 10)}`;
         const id = cite({
@@ -421,14 +424,16 @@ export function createToolbox(
           name,
           at: b.at,
           tz_min: s.tz_min,
-          value: inBed ?? `${fmt(b.avg)} (${fmt(b.min)}–${fmt(b.max)})`,
-          unit: inBed ? "h" : s.unit,
+          value: nightly ?? inBed ?? `${fmt(b.avg)} (${fmt(b.min)}–${fmt(b.max)})`,
+          unit: nightly ? (hoursLong ? "h" : s.unit) : inBed ? "h" : s.unit,
           source: s.side ? `${s.name}/${s.side}` : s.name,
         });
         lines.push(
-          inBed
-            ? `[${id}] ${when} | ${where} | Time in bed | ${inBed} h | ${fmt(b.ms / HOUR_MS)} h with data`
-            : `[${id}] ${when} | ${where} | ${name} | avg ${fmt(b.avg)} ${s.unit}, min ${fmt(b.min)}, max ${fmt(b.max)} | ${fmt(b.ms / HOUR_MS)} h with data`,
+          nightly
+            ? `[${id}] ${when} | ${where} | ${name} | ${nightly} ${hoursLong ? "h" : s.unit} | one result for the whole night`
+            : inBed
+              ? `[${id}] ${when} | ${where} | Time in bed | ${inBed} h | ${fmt(b.ms / HOUR_MS)} h with data`
+              : `[${id}] ${when} | ${where} | ${name} | avg ${fmt(b.avg)} ${s.unit}, min ${fmt(b.min)}, max ${fmt(b.max)} | ${fmt(b.ms / HOUR_MS)} h with data`,
         );
       }
     }

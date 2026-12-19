@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { createHandlers } from "../src/client/db/handlers.ts";
-import { guestsOwn } from "../src/client/lib/health/metrics/bed.ts";
+import { guestsOwn, showsInBed } from "../src/client/lib/health/metrics/bed.ts";
 import { seedMetrics } from "../src/client/lib/health/metrics/catalog.ts";
 import { freshDb } from "./sqlite.ts";
 
@@ -91,4 +91,77 @@ it("leaves out what may belong to the guest before", () => {
   expect(guestsOwn("x:bed_sleep_quality_score", T0 + 4 * H, T0, null)).toBe(false);
   expect(guestsOwn("x:bed_sleep_quality_score", T0 + 4 * H, T0, T0 + 5 * H)).toBe(false);
   expect(guestsOwn("x:bed_sleep_quality_score", T0 + 9 * H, T0, T0 + H)).toBe(true);
+});
+
+function withWatch(side?: "left") {
+  const db = freshDb();
+  seedMetrics(db);
+  const h = createHandlers(db, { now: () => T0 + 12 * H });
+  h.importRoom({
+    room: "e1-west",
+    name: "E1 West",
+    stay: STAY,
+    rows: [
+      { ...pt("x:bed_temperature", T0 + H, 30), ...(side ? { side } : {}) },
+      { ...pt("loinc:8867-4", T0 + 9 * H, 90), ...(side ? { side } : {}) },
+      { ...pt("x:daily_sleep_avg_hrv", T0 + 9 * H, 20), ...(side ? { side } : {}) },
+    ],
+  });
+  return { db, h };
+}
+
+it("never shows the mattress's HRV on the sleep page, even on a night without a watch", () => {
+  const { h } = withWatch();
+  expect(h.sleepPage({ today: "2026-12-07", age: null, days: 7 }).daily).toEqual([]);
+});
+
+it("keeps mattress vitals behind a watch when a bed side is put first", () => {
+  const { db, h } = withWatch("left");
+  h.setRoomFirst({ room: "e1-west", side: "left", first: true, set_at: "1", set_by: "a" });
+  expect(
+    db
+      .all<{ external_id: string; priority: number }>("SELECT external_id, priority FROM source ORDER BY external_id")
+      .map((r) => [r.external_id, Number(r.priority)]),
+  ).toEqual([
+    ["e1-west/bed-left", 150],
+    ["e1-west/left", 50],
+  ]);
+  const codes = h.latest().map((r) => r.code);
+  expect(codes).toContain("x:bed_temperature");
+  expect(codes).not.toContain("loinc:8867-4");
+  expect(h.roomLatest({ room: "e1-west" }).find((r) => r.code === "loinc:8867-4")).toMatchObject({ side: "left", value: 90 });
+  expect(h.roomSeries({ room: "e1-west", from: T0, to: T0 + 12 * H, size: H }).find((r) => r.code === "loinc:8867-4")?.side).toBe("left");
+});
+
+it("gives the assistant's general record search nothing from a room", () => {
+  const { h } = withWatch();
+  expect(h.aiObservations({ codes: ["loinc:8867-4", "x:daily_sleep_avg_hrv", "x:bed_temperature"], from: T0, to: T0 + 12 * H })).toEqual(
+    [],
+  );
+});
+
+it("counts a nightly result once, in the night it arrived, at its latest value", () => {
+  const db = freshDb();
+  seedMetrics(db);
+  const h = createHandlers(db, { now: () => T0 + 30 * H });
+  const noon = Date.UTC(2026, 11, 7, 5);
+  h.importRoom({
+    room: "e2-west",
+    name: "E2 West",
+    stay: STAY,
+    rows: [pt("x:bed_sleep_quality_score", noon - 2 * H, 70), pt("x:bed_sleep_quality_score", noon - H / 2, 88)],
+  });
+  const s = h.roomSeries({ room: "e2-west", from: noon - 24 * H, to: noon + 24 * H, size: 24 * H, shift: 12 * H });
+  expect(s[0]?.buckets.map((b) => [b.avg, b.min, b.max])).toEqual([[88, 88, 88]]);
+});
+
+it("takes leaving the bed or a heart rate well into the stay as proof the guest was in bed", () => {
+  expect(showsInBed("x:bed_occupied", 1, T0 + 60_000, T0)).toBe(false);
+  expect(showsInBed("x:bed_occupied", 1, T0 + 120_000, T0)).toBe(true);
+  expect(showsInBed("x:bed_occupied", 0, T0 + H / 2, T0)).toBe(false);
+  expect(showsInBed("x:bed_occupied", 0, T0 + 9 * H, T0)).toBe(true);
+  expect(showsInBed("loinc:8867-4", 55, T0 + H / 2, T0)).toBe(false);
+  expect(showsInBed("loinc:8867-4", 55, T0 + 2 * H, T0)).toBe(true);
+  expect(showsInBed("loinc:8867-4", null, T0 + 2 * H, T0)).toBe(false);
+  expect(showsInBed("x:room_co2", 900, T0 + 2 * H, T0)).toBe(false);
 });

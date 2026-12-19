@@ -288,6 +288,51 @@ describe("room flow", () => {
     ]);
   });
 
+  it("keeps the night's results for a guest who lay down in the first two minutes and slept through", async () => {
+    const H = 3_600_000;
+    const pt = (seq: number, code: string, t: number, v: number, o = {}) => ({ seq, code, s: `zh/sensor.${seq}`, t: IN.from + t, v, ...o });
+    const { room, db } = scripted([
+      IN,
+      page({
+        next: 4,
+        points: [
+          pt(1, "x:bed_occupied", 9 * H, 0, { side: "left" }),
+          pt(2, "x:bed_sleep_quality_score", 9.5 * H, 88, { side: "left" }),
+          pt(3, "x:bed_sleep_quality_score", 9.5 * H, 41, { side: "right" }),
+        ],
+      }),
+    ]);
+    await room.checkIn("e1-east", PLACE);
+    await room.pull(S1);
+    expect(readings(db).filter((r) => r.code === "x:bed_sleep_quality_score")).toEqual([
+      { ext: "e1-east/left", code: "x:bed_sleep_quality_score", t: IN.from + 9.5 * H, value: 88 },
+    ]);
+  });
+
+  it("takes readings sent late for a stay that has ended, but none from after it, and shows the stay as ended by the operator", async () => {
+    const H = 3_600_000;
+    const pt = (seq: number, t: number, v: number) => ({ seq, code: "x:room_co2", s: "zh/sensor.co2", t: IN.from + t, v, u: "[ppm]" });
+    const { room, db } = scripted([
+      IN,
+      page({ next: 1, win_to: IN.from + H, points: [pt(1, H, 600)] }),
+      page({
+        next: 3,
+        win_to: IN.from + 6 * H,
+        points: [pt(2, 2 * H, 700), pt(3, 5 * H, 900)],
+        ended: { reason: "expired", to: IN.from + 4 * H },
+      }),
+    ]);
+    await room.checkIn("e1-east", PLACE);
+    await room.pull(S1);
+    await room.pull(S1);
+    expect(readings(db).map((r) => [r.t - IN.from, r.value])).toEqual([
+      [H, 600],
+      [2 * H, 700],
+      [4 * H, null],
+    ]);
+    expect((await room.stays())[0]).toMatchObject({ to: IN.from + 4 * H, reason: "expired" });
+  });
+
   it("leaves the current stay alone when the next room is taken", async () => {
     const { room } = scripted([IN, { err: "busy" }]);
     await room.checkIn("e1-east", PLACE);

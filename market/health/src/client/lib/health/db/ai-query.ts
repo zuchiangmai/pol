@@ -37,7 +37,7 @@ export interface ReportLines {
 
 const MAX_ROWS = 201;
 const READABLE =
-  "(m.agg != 'none' OR ((m.code LIKE 'loinc:%' OR m.code LIKE 'x:ocr/%') AND NOT (typeof(o.value) = 'text' AND length(o.value) = 64 AND o.value NOT GLOB '*[^0-9a-f]*')))";
+  "o.source_id NOT IN (SELECT id FROM source WHERE connector = 'room') AND (m.agg != 'none' OR ((m.code LIKE 'loinc:%' OR m.code LIKE 'x:ocr/%') AND NOT (typeof(o.value) = 'text' AND length(o.value) = 64 AND o.value NOT GLOB '*[^0-9a-f]*')))";
 const unitKey = (u: string) => u.normalize("NFKC").replace(/\s+/g, "").replace(/μ/g, "µ").toLowerCase();
 
 function printed(detail: unknown, unit: string, corrected: boolean): Pick<ObsHit, "cmp" | "ref" | "ref_unit" | "flag"> {

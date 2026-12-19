@@ -201,7 +201,7 @@ function Panels({ deps, stay, until, readings, past = false }: MattressProps) {
   const end = until ? Math.min(now, quantize(until)) : now;
   const from = past ? stay.from : Math.max(stay.from, end - DAY_MS);
   const series = useSeries(deps, stay.room, from, end, sizeFor(end - from), readings);
-  const mine = readings.filter((r) => r.at >= stay.from && r.at <= now);
+  const mine = readings.filter((r) => r.at >= stay.from && (stay.to === null || r.at <= stay.to));
   return (
     <>
       {([null, "left", "right"] as const).map((side) => (
