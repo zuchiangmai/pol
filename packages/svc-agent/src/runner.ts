@@ -59,6 +59,7 @@ import {
   ProviderError,
   type RoutedChatMessage,
   resolveAiCapabilityProfile,
+  resolveCompletionMaxTokens,
   runChatAdapter,
   SvcFailure,
   type Who,
@@ -114,7 +115,7 @@ import {
   agentBilling,
   agentChatPurpose,
   createPolPiModels,
-  POL_PI_PROVIDER_ID,
+  normalizePolPiProviderId,
 } from "./pi-models.ts";
 import { PluginAgentTool } from "./plugin-tools.ts";
 import { prepareRecapDeck, type RecapDeck } from "./recap-deck.ts";
@@ -672,7 +673,9 @@ function scrubPrivateMemoryWireMessages(messages: readonly RoutedChatMessage[]):
           },
         };
       });
-      return mutated ? { ...message, tool_calls: nextCalls } : message;
+      if (!mutated) return message;
+      const { thinking: _omitted, ...rest } = message;
+      return { ...rest, tool_calls: nextCalls };
     }
     if (message.role === "tool" && message.tool_call_id && redactedCallIds.has(message.tool_call_id)) {
       return {
@@ -689,6 +692,9 @@ export function toCachePrefixMessages(messages: readonly RoutedChatMessage[]) {
     .filter((m) => m.role !== "system")
     .map((m) => {
       const sections: Record<string, string | null> = {};
+      if (m.thinking && m.thinking.length > 0) {
+        sections.thinking = JSON.stringify(m.thinking);
+      }
       if (m.tool_calls !== undefined) {
         sections.toolCalls = JSON.stringify(m.tool_calls);
       }
@@ -744,7 +750,8 @@ export class AgentRunner {
   private codemodeSandbox: CodemodeSandboxBase | undefined;
   private harness: Harness | undefined;
   private harnessOpenPromise: Promise<Harness> | undefined;
-  private readonly installedToolNames = new Set<string>();
+  private installedToolsReady = false;
+  private installedToolSnapshot: readonly AgentTool[] = [];
   private readonly convToJob = new Map<number, string>();
   private readonly liveDrafts = new Map<string, string>();
   private readonly lastJobInterruptions = new Map<string, AgentInterruption>();
@@ -1026,12 +1033,24 @@ export class AgentRunner {
     return undefined;
   }
 
-  private resolveSlotModelId(slot: AiSlot): string {
+  private resolveSlotTarget(slot: AiSlot): { readonly provider: string; readonly model: string } {
     if (this.hub) {
       const target = this.hub.aiChain(slot)[0] ?? this.hub.aiChain("main")[0];
-      if (target) return `${target.provider}/${target.model}`;
+      if (target) return { provider: normalizePolPiProviderId(target.provider), model: target.model };
     }
-    return `${this.completer.provider.trim().toLowerCase()}/${this.completer.model.trim()}`;
+    const provider = normalizePolPiProviderId(this.completer.provider);
+    const model = this.completer.model.trim() || "deepseek-flash";
+    return { provider, model };
+  }
+
+  private resolveConversationModel(slot: AiSlot): { readonly provider: string; readonly modelId: string } {
+    const target = this.resolveSlotTarget(slot);
+    return { provider: target.provider, modelId: target.model };
+  }
+
+  private resolveSlotModelId(slot: AiSlot): string {
+    const target = this.resolveSlotTarget(slot);
+    return `${target.provider}/${target.model}`;
   }
 
   private createTurnToolRecovery(): ToolResultRecovery {
@@ -1655,12 +1674,16 @@ export class AgentRunner {
       ...(this.transcribeAudio ? { transcribeAudio: this.transcribeAudio } : {}),
       callModel: async (req, purpose) => {
         const isolated = purpose === "garden" || purpose === "recap-review";
+        const defaultStep = readLive(this.limits.defaultStepTokens);
         const ans = await this.callModelForJob(
           job.id,
           {
             messages: req.messages,
             slot: req.slot,
-            maxTokens: req.maxTokens,
+            maxTokens:
+              req.maxTokens ??
+              resolveCompletionMaxTokens(undefined, undefined, undefined, req.think, undefined, req.think ? undefined : defaultStep),
+            explicitMaxTokens: req.maxTokens !== undefined,
             think: req.think,
             user: job.id,
             ...(signal ? { signal } : {}),
@@ -1718,7 +1741,7 @@ export class AgentRunner {
           ownership: { kind: "ownerless" },
           agent: {
             instructions: "Analyze the supplied brief independently and concisely.",
-            model: { provider: POL_PI_PROVIDER_ID, modelId: slot },
+            model: this.resolveConversationModel(slot),
             tools: [],
             maxTurns: 1,
           },
@@ -1789,18 +1812,18 @@ export class AgentRunner {
   }
 
   private syncDynamicTools(registry: Registry): void {
-    const fresh: AgentTool[] = [];
-    for (const tool of this.tools.list(true)) {
-      if (!this.installedToolNames.has(tool.name)) {
-        this.installedToolNames.add(tool.name);
-        fresh.push(tool);
-      }
+    const current = this.tools.list(true);
+    if (
+      this.installedToolsReady &&
+      current.length === this.installedToolSnapshot.length &&
+      current.every((tool, idx) => tool === this.installedToolSnapshot[idx])
+    ) {
+      return;
     }
-    const includeLs = !this.installedToolNames.has("ls");
-    if (!fresh.length && !includeLs) return;
-    this.installedToolNames.add("ls");
+    this.installedToolsReady = true;
+    this.installedToolSnapshot = [...current];
     const bridged = bridgePolToolsToDurable({
-      tools: fresh,
+      tools: current,
       resolveTool: (toolName) => this.tools.get(toolName),
       ...(this.maxToolOutputBytes !== undefined ? { maxToolOutputBytes: this.maxToolOutputBytes } : {}),
       onShorten: (info) => {
@@ -1817,8 +1840,8 @@ export class AgentRunner {
     });
     registry.install(
       defineExtension({
-        name: `pol.tools.${this.installedToolNames.size}`,
-        tools: includeLs ? bridged : bridged.filter((tool) => tool.name !== "ls"),
+        name: "pol.tools",
+        tools: bridged,
       }),
     );
   }
@@ -2492,6 +2515,19 @@ export class AgentRunner {
       const models = createPolPiModels({
         resolveWireToolSchema: (toolName) => this.tools.get(toolName)?.parameters,
         resolveContextWindow: (slot) => this.resolveSlotContextWindow(slot),
+        resolveCustomProviders: () => this.hub?.routes().customProviders ?? [],
+        resolveTargets: () =>
+          (["main", "fast", "vision", "writing", "assistant", "curation", "operations"] as const).map((slot) => ({
+            slot,
+            ...this.resolveSlotTarget(slot),
+          })),
+        resolveSlotForSession: (sessionId) => {
+          if (!sessionId) return undefined;
+          const convNum = Number(sessionId);
+          const jobId = Number.isFinite(convNum) ? this.convToJob.get(convNum) : sessionId;
+          const job = jobId ? this.store.getJob(jobId) : undefined;
+          return job ? parseSlot(job.slot) : undefined;
+        },
         defaultCostPerMillionMicros: () => {
           const rawCost = this.meter.spec.costMicrosPerUnit;
           const unitCost = typeof rawCost === "function" ? rawCost() : typeof rawCost === "number" ? rawCost : undefined;
@@ -2642,6 +2678,8 @@ export class AgentRunner {
         const answer = await this.completer.chat(req, key, {
           ...(bill ? { billing: bill } : {}),
           ...(req.onDelta ? { onDelta: req.onDelta } : {}),
+          ...(req.onThinkingDelta ? { onThinkingDelta: req.onThinkingDelta } : {}),
+          ...(req.onToolCallDelta ? { onToolCallDelta: req.onToolCallDelta } : {}),
         });
         req.signal?.throwIfAborted();
         observe?.("success");
@@ -2709,19 +2747,36 @@ export class AgentRunner {
       }
 
       const profileBudget = job?.profile ? AI_CAPABILITY_PROFILES[job.profile]?.budget : undefined;
-      const stepTokenCap = profileBudget
-        ? Math.max(readLive(this.limits.defaultStepTokens), profileBudget.stepTokens)
-        : readLive(this.limits.defaultStepTokens);
+      const configuredDefaultStepTokens = readLive(this.limits.defaultStepTokens);
+      const activeTarget = activeTurn?.turnRoutes?.get(req.slot) ?? this.resolveSlotTarget(req.slot);
+      const slotMeta = modelMetadata(activeTarget);
+      const slotWindow = this.resolveSlotContextWindow(req.slot);
+      const explicitOperatorCap = configuredDefaultStepTokens !== 8_000 ? configuredDefaultStepTokens : undefined;
       const jobCap = readLive(this.limits.maxTokensPerJob);
       const turnTokensUsed = job ? Math.max(0, job.tokensUsed - job.turnStartTokens) : 0;
       if (jobCap > 0 && job && turnTokensUsed >= jobCap) {
         throw new AgentInterruption("turn_tokens", "token limit reached");
       }
       const remaining = jobCap > 0 && job ? Math.max(1, jobCap - turnTokensUsed) : Number.POSITIVE_INFINITY;
-      const maxTokens = Math.max(
-        1,
-        Math.min(profileBudget && !privateCall ? stepTokenCap : req.maxTokens || stepTokenCap, stepTokenCap, remaining),
-      );
+      const maxTokensFor = (think: boolean): number => {
+        const reasoningStep = think && slotMeta.reasoning !== false;
+        const nonReasoningStepDefault = reasoningStep
+          ? undefined
+          : profileBudget && !privateCall
+            ? Math.max(configuredDefaultStepTokens, profileBudget.stepTokens)
+            : configuredDefaultStepTokens;
+        const requestedStepCap =
+          req.explicitMaxTokens !== false && !(profileBudget && !privateCall) && req.maxTokens > 0 ? req.maxTokens : undefined;
+        const stepTokenCap = resolveCompletionMaxTokens(
+          slotMeta.maxTokens,
+          explicitOperatorCap,
+          requestedStepCap,
+          reasoningStep,
+          slotWindow,
+          nonReasoningStepDefault,
+        );
+        return Math.max(1, Math.min(stepTokenCap, remaining));
+      };
 
       const project =
         !privateCall && job && this.canUseChatMemory(job) && !this.store.recap(job.id)
@@ -2856,7 +2911,7 @@ export class AgentRunner {
         const input: AgentChatRequest = {
           ...req,
           messages: sentMessages,
-          maxTokens,
+          maxTokens: maxTokensFor(think),
           think,
           user: jobId,
           liveDraft,
@@ -4312,7 +4367,7 @@ export class AgentRunner {
         await existing.configure(
           {
             instructions: systemPrompt,
-            model: { provider: POL_PI_PROVIDER_ID, modelId: slot },
+            model: this.resolveConversationModel(slot),
             tools: activeTools,
             maxTurns,
             thinkingLevel,
@@ -4334,7 +4389,7 @@ export class AgentRunner {
             ownership: { kind: "ownerless" },
             agent: {
               instructions: systemPrompt,
-              model: { provider: POL_PI_PROVIDER_ID, modelId: slot },
+              model: this.resolveConversationModel(slot),
               tools: activeTools,
               maxTurns,
               thinkingLevel,
@@ -4352,7 +4407,7 @@ export class AgentRunner {
           ownership: { kind: "ownerless" },
           agent: {
             instructions: systemPrompt,
-            model: { provider: POL_PI_PROVIDER_ID, modelId: slot },
+            model: this.resolveConversationModel(slot),
             tools: activeTools,
             maxTurns,
             thinkingLevel,
@@ -5258,7 +5313,7 @@ export class AgentRunner {
     await conv.configure(
       {
         instructions: this.buildJobSystemPrompt(job),
-        model: { provider: POL_PI_PROVIDER_ID, modelId: slot },
+        model: this.resolveConversationModel(slot),
         tools: activeTools,
         maxTurns: job.maxSteps ?? readLive(this.limits.maxSteps),
         thinkingLevel: job.think ? "high" : "minimal",

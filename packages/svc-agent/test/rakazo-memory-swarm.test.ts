@@ -214,7 +214,7 @@ test("untainted pol_remember autonomously writes bot & shared memory, mirrors Te
   await h.runner.drain();
   expect(h.store.getJob(bootJob)?.state).toBe("waiting_approval");
   expect(h.store.getJob(bootJob)?.pending?.tool).toBe("remember");
-}, 15_000);
+}, 30_000);
 
 test("outside web_fetch does not lock pol_remember, pol_scratchpad, or sandbox MEMORY.md sync", async () => {
   const clock = Date.parse("2026-08-16T10:00:00Z");

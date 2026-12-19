@@ -1,8 +1,15 @@
 import { createHash } from "node:crypto";
-import { expect, test, vi } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { KeyState, memoryQuota, REASONING_MODEL_MAX_TOKENS } from "@pol/svc-kit";
+import { expect, onTestFinished, test, vi } from "vitest";
+import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { beginGardenTurn, type GardenTurn } from "../src/garden-direction.ts";
+import type { AgentCompleter } from "../src/pi-models.ts";
 import type { SandboxBackend } from "../src/sandbox.ts";
-import { createBuiltinTools, type ToolRunContext } from "../src/tools.ts";
+import { AgentStore, agentDbPath } from "../src/store.ts";
+import { createBuiltinTools, ToolRegistry, type ToolRunContext } from "../src/tools.ts";
 
 const bytes = Buffer.from("<!doctype html><h1>This site</h1>");
 const desktop = "data:image/jpeg;base64,/9j/AA==";
@@ -367,4 +374,136 @@ test("missing garden app grant directs the assistant to pol_ask_owner instead of
       blockedByEmbassy,
     ),
   ).rejects.toThrow("Garden is disabled for assistants in Embassy.");
+});
+
+test("gardenDesign and reviewGarden request 32768 reasoning budget directly and end-to-end through AgentRunner", async () => {
+  const s = setup();
+  s.callModel.mockResolvedValueOnce(result("<main>Designed opening</main>"));
+  await s.design();
+  expect(s.callModel.mock.calls[0]?.[0]).toMatchObject({
+    think: true,
+    maxTokens: REASONING_MODEL_MAX_TOKENS,
+  });
+
+  s.callModel.mockResolvedValueOnce(result(pass));
+  await expect(s.deliver()).resolves.toMatchObject({ ok: true });
+  expect(s.callModel.mock.calls[1]?.[0]).toMatchObject({
+    slot: "vision",
+    think: true,
+    maxTokens: REASONING_MODEL_MAX_TOKENS,
+  });
+
+  const dir = mkdtempSync(join(tmpdir(), "pol-garden-32k-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const city = "did:zu:cccccccccccccccccccccccc";
+  const owner = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
+  const cfg = Config({});
+  const store = new AgentStore(agentDbPath(dir));
+  onTestFinished(() => store.close());
+  const keys = new KeyState("sk-test");
+  const { meter } = memoryQuota(() => 10_000).register(agentMeter(cfg));
+
+  const capture = { desktop, mobile, hashes: [createHash("sha256").update(bytes).digest("hex")] };
+  const backend: SandboxBackend = {
+    name: "vm",
+    async exec(req) {
+      const data = req.code.includes("captureGarden")
+        ? capture
+        : req.code.includes("commission.md")
+          ? { commission: "Independent commission", images: [] }
+          : { b64: bytes.toString("base64") };
+      return { stdout: JSON.stringify(data), stderr: "", exitCode: 0 };
+    },
+  };
+  const fakeKeepBlob = () => ({ cid: "bafkreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", size: bytes.length });
+  const tools = new ToolRegistry(
+    createBuiltinTools({ store, keepBlob: fakeKeepBlob, getSandbox: () => backend, sandboxTimeoutMs: cfg.sandboxTimeoutMs }),
+  );
+  const isolatedBudgets: Array<{ readonly slot: string; readonly think: boolean; readonly maxTokens: number }> = [];
+  let mainTurnStep = 0;
+  const completer: AgentCompleter = {
+    provider: "DeepSeek",
+    model: "deepseek-flash",
+    async chat(req) {
+      const sys = req.messages.find((m) => m.role === "system")?.content ?? "";
+      if (sys.includes("commissioned designer")) {
+        isolatedBudgets.push({ slot: req.slot, think: req.think, maxTokens: req.maxTokens });
+        return { text: "<main>Original composition</main>", model: "deepseek-flash", tokens: 120, cut: false };
+      }
+      if (sys.includes("independent art director")) {
+        isolatedBudgets.push({ slot: req.slot, think: req.think, maxTokens: req.maxTokens });
+        return { text: pass, model: "deepseek-flash", tokens: 140, cut: false };
+      }
+      mainTurnStep += 1;
+      if (mainTurnStep === 1) {
+        return {
+          text: "",
+          model: "deepseek-flash",
+          tokens: 30,
+          cut: false,
+          calls: [
+            {
+              id: "call_design",
+              type: "function",
+              function: {
+                name: "pol_garden_design",
+                arguments: JSON.stringify({ brief: "Personal creator homepage", materials: "Verified essays" }),
+              },
+            },
+          ],
+        };
+      }
+      if (mainTurnStep === 2) {
+        return {
+          text: "",
+          model: "deepseek-flash",
+          tokens: 30,
+          cut: false,
+          calls: [
+            {
+              id: "call_deliver",
+              type: "function",
+              function: {
+                name: "pol_deliver_draft",
+                arguments: JSON.stringify({
+                  kind: "report",
+                  title: "Creator Site",
+                  summary: "Reviewed Garden site",
+                  body: { garden: true },
+                  files: [{ path: "out/index.html" }],
+                }),
+              },
+            },
+          ],
+        };
+      }
+      return { text: "Your Garden website draft is ready for review.", model: "deepseek-flash", tokens: 20, cut: false };
+    },
+  };
+
+  const { provider, runner } = agentProvider({
+    config: cfg,
+    city,
+    store,
+    tools,
+    keys,
+    completer,
+    meter,
+    keepBlob: fakeKeepBlob,
+    getSandbox: () => backend,
+    is: () => true,
+  });
+  onTestFinished(() => runner.dispose());
+
+  const started = await provider.call(
+    "start",
+    { bot: "studio", plugins: ["garden"], ask: "Create my Garden site." },
+    { asker: owner, to: city },
+  );
+  await runner.drain();
+  expect(store.getJob(String(started.job))?.state).toBe("done");
+  expect(isolatedBudgets).toEqual([
+    { slot: "assistant", think: true, maxTokens: 32_768 },
+    { slot: "vision", think: true, maxTokens: 32_768 },
+  ]);
 });

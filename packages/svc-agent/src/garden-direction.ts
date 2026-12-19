@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { asArray, asObject } from "@pol/svc-kit";
+import { asArray, asObject, resolveCompletionMaxTokens } from "@pol/svc-kit";
 import type { AgentTool, ResolvedWorkspacePath, ToolRunContext } from "./tools.ts";
 
 export interface GardenTurn {
@@ -52,7 +52,17 @@ function requireGarden(ctx: ToolRunContext) {
   if (!ctx.garden || !ctx.callModel) throw Error("Garden requires a connected assistant with image review.");
   ctx.signal.throwIfAborted();
   const call = ctx.callModel;
-  return { turn: ctx.garden, call: (req: Parameters<typeof call>[0]) => call(req, "garden") };
+  return {
+    turn: ctx.garden,
+    call: (req: Parameters<typeof call>[0]) =>
+      call(
+        {
+          ...req,
+          maxTokens: req.maxTokens ?? resolveCompletionMaxTokens(undefined, undefined, undefined, req.think),
+        },
+        "garden",
+      ),
+  };
 }
 
 export function gardenDesign(run: Workspace, resolve: Resolve): AgentTool {
@@ -111,7 +121,6 @@ export function gardenDesign(run: Workspace, resolve: Resolve): AgentTool {
         throw Error("Check the Garden commission and selected images.");
       const result = await call({
         slot: photos.length ? "vision" : "assistant",
-        maxTokens: 7500,
         think: true,
         messages: [
           { role: "system", content: designer + "\n" + inputs.commission },
@@ -253,7 +262,6 @@ export async function reviewGarden(ctx: ToolRunContext, rawFiles: unknown[], run
   const result = await call({
     slot: "vision",
     think: true,
-    maxTokens: 1400,
     messages: [
       {
         role: "system",

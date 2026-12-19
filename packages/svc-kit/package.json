@@ -9,10 +9,12 @@
     "./catalog": "./src/catalog.ts"
   },
   "dependencies": {
+    "@earendil-works/pi-ai": "1.10.0",
     "@pol/boot": "*",
     "@pol/contract": "*",
     "@pol/zu": "*",
     "cordis": "*",
-    "mediabunny": "1.65.2"
+    "mediabunny": "1.65.2",
+    "rakazo-context": "*"
   }
 }

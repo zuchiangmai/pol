@@ -491,15 +491,27 @@ export function createReadToolResultTool(resolveRecovery: (sessionKey: string) =
   });
 }
 
+const EMPTY_TOOL_SCHEMA: Record<string, unknown> = { type: "object", properties: {} };
+const normalizedToolSchemaCache = new WeakMap<object, Record<string, unknown>>();
+
+function normalizeToolParameters(rawParams: unknown): Record<string, unknown> {
+  const raw = asObject(rawParams);
+  if (!raw || Object.keys(raw).length === 0) {
+    return EMPTY_TOOL_SCHEMA;
+  }
+  const cached = normalizedToolSchemaCache.get(raw);
+  if (cached) return cached;
+  const normalized = typeof raw.type === "string" ? raw : { type: "object", ...raw };
+  normalizedToolSchemaCache.set(raw, normalized);
+  return normalized;
+}
+
 export function bridgePolToolsToDurable(options: BridgePolToolsOptions): ToolRegistration[] {
   const bridged = options.tools.map((agentTool) =>
     defineTool({
       name: agentTool.name,
       description: agentTool.description,
-      parameters: {
-        type: "object",
-        additionalProperties: true,
-      },
+      parameters: normalizeToolParameters(agentTool.parameters),
       ...(options.deferPredicate?.(agentTool) ? { deferred: true } : {}),
       async execute(args, api, context) {
         const meta = await api.snapshot(PolSessionMetaDoc, api.conversationId, context);

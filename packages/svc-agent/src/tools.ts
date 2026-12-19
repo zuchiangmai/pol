@@ -1018,7 +1018,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     description: "Ask a concise clarifying question. For missing inputs, request app IDs or exact filenames with empty options.",
     parameters: {
       type: "object",
-      required: ["prompt", "options"],
+      required: ["prompt"],
       properties: {
         prompt: { type: "string", description: "Clarifying question for the task owner." },
         options: {
@@ -1175,7 +1175,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       "Package a structured deliverable (`post_article`, `archive_batch`, `bulletin_notice`, or `report`) and promote any referenced `/workspace` files to host blobs for local device review and signing.",
     parameters: {
       type: "object",
-      required: ["kind", "title", "summary", "body"],
+      required: ["kind", "title", "body"],
       properties: {
         kind: {
           type: "string",
@@ -2192,7 +2192,11 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       required: ["title"],
       properties: {
         title: { type: "string", description: "Archive item title (max 120 chars)." },
-        kind: { type: "string", enum: [...ARCHIVE_TEXT_KINDS, "link"], description: "Item kind (defaults to text)." },
+        kind: {
+          type: "string",
+          enum: [...ARCHIVE_TEXT_KINDS, "link", "note", "quote"],
+          description: "Item kind (defaults to text).",
+        },
         text: { type: "string", maxLength: ARCHIVE_TEXT_LIMIT, description: "Body of the text, transcript, or sign-up questions." },
         url: { type: "string", description: "URL for link items." },
         about: { type: "string", description: "Optional summary." },

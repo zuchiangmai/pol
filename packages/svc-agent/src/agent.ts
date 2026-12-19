@@ -10,10 +10,9 @@ import {
   type AiSlot,
   asArray,
   asObject,
-  bearerProber,
   CityServiceHub,
-  callOpenAiCompatible,
   cityKeys,
+  deepseekProber,
   isWho,
   type KeyState,
   type KeyStore,
@@ -21,10 +20,9 @@ import {
   keyWards,
   type Meter,
   type MeterSpec,
+  openAiCompleter,
   operatedCity,
-  type Prober,
   type Provider,
-  parseDeepSeekBalance,
   probeMsField,
   provider,
   SvcFailure,
@@ -181,56 +179,6 @@ export const Config = fields<Config>({
   sandboxWarmStandby: field.volatile(field.integer(0, 32, 0)),
   exeIntegrations: field.volatile(field.string("")),
 });
-
-export function openAiCompleter(base: string, model: Live<string>, timeoutMs: Live<number>, fetcher: typeof fetch = fetch): AgentCompleter {
-  const providerName = "DeepSeek";
-  return {
-    provider: providerName,
-    metersAttempts: true,
-    get model() {
-      return readLive(model);
-    },
-    async chat(req, key, opts) {
-      const currentModel = readLive(model);
-      const baseMs = readLive(timeoutMs);
-      const effectiveTimeoutMs = req.timeoutMs && req.timeoutMs > 0 ? Math.max(baseMs, req.timeoutMs) : baseMs;
-      const onDelta = opts?.onDelta ?? req.onDelta;
-      const answer = await callOpenAiCompatible({
-        providerLabel: providerName,
-        baseUrl: base,
-        model: currentModel,
-        key,
-        req: {
-          ...(opts?.billing ? { billing: opts.billing } : {}),
-          messages: req.messages,
-          ...(req.signal ? { signal: req.signal } : {}),
-          slot: req.slot,
-          maxTokens: req.maxTokens,
-          think: req.think,
-          ...(req.tools && req.tools.length > 0 ? { tools: req.tools } : {}),
-          ...(req.user ? { user: req.user } : {}),
-          ...(onDelta ? { onDelta } : {}),
-          ...(req.liveDraft ? { liveDraft: true } : {}),
-          ...(req.onAttempt ? { onAttempt: req.onAttempt } : {}),
-        },
-        timeoutMs: effectiveTimeoutMs,
-        fetcher,
-      });
-      return {
-        text: answer.text,
-        ...(answer.calls && answer.calls.length > 0 ? { calls: answer.calls } : {}),
-        model: answer.model,
-        tokens: answer.tokens,
-        ...(answer.usage ? { usage: answer.usage } : {}),
-        cut: answer.cut,
-      };
-    },
-  };
-}
-
-export function agentKeyProber(base: string, fetcher: typeof fetch = fetch): Prober {
-  return bearerProber("DeepSeek", `${base.replace(/\/+$/, "")}/user/balance`, fetcher, parseDeepSeekBalance);
-}
 
 export function agentMeter(config: LiveFields<Config>): MeterSpec {
   return {
@@ -1247,7 +1195,7 @@ export function apply(ctx: Context, config: Config): void {
   } = watchKey(ctx, name, {
     keyEnv: config.keyEnv,
     probeMs: config.probeMs,
-    prober: agentKeyProber(config.base),
+    prober: deepseekProber(config.base),
     root,
     city,
   });

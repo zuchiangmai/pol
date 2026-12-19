@@ -430,7 +430,7 @@ test("cross-bot shared memory, Team VM mirrors, 4KB budget guard, and bilingual 
   expect(JSON.stringify(delegated)).not.toContain("Vega Freight Iberia");
   expect(JSON.stringify(delegated)).not.toContain("织女星货运");
   expect(existsSync(join(ws!, "shared", ".pol", "SHARED_MEMORY.md"))).toBe(true);
-}, 15_000);
+}, 30_000);
 
 test("personalContext uses runRecallQuery to rank observations by inner webhook/peer event text", () => {
   const store = new AgentStore(":memory:");

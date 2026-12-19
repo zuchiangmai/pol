@@ -288,6 +288,7 @@ export const personalMemoryTool: AgentTool = {
       text: { type: "string", description: "For save only. For an article use exactly one of: " + articleOpenings.join(" | ") },
       until: { type: "string", description: "For save only. Optional YYYY-MM-DD end date for temporary facts." },
       query: { type: "string", description: "For archive only. Optional keywords to search archived/ended entries." },
+      version: { type: "string", description: "Optional version hash from recall when updating or forgetting an entry." },
     },
   },
   needsApproval: (input) => input.action !== "recall" && input.action !== "archive",

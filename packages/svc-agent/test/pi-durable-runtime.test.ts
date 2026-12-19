@@ -33,7 +33,7 @@ import {
   PolSessionMetaDoc,
   PolWorkspaceDoc,
 } from "../src/pi-extensions.ts";
-import { createPolPiModels, POL_PI_PROVIDER_ID } from "../src/pi-models.ts";
+import { createPolPiModels, DEFAULT_POL_PI_PROVIDER_ID } from "../src/pi-models.ts";
 import type { AgentChatAnswer, AgentChatRequest } from "../src/runner.ts";
 import { createPiVm } from "../src/testing.ts";
 import type { AgentTool, ToolRunContext } from "../src/tools.ts";
@@ -172,7 +172,7 @@ test("SandboxExecutionEnv confines paths to /workspace and drives pi-durable Cod
     const conv = await harness.createConversation(
       {
         ownership: { kind: "ownerless" },
-        agent: { model: { provider: POL_PI_PROVIDER_ID, modelId: "main" } },
+        agent: { model: { provider: DEFAULT_POL_PI_PROVIDER_ID, modelId: "main" } },
       },
       BACKGROUND_CONTEXT,
     );
@@ -184,7 +184,7 @@ test("SandboxExecutionEnv confines paths to /workspace and drives pi-durable Cod
     expect(finalRead).toEqual({ ok: true, value: "alpha\nBETA_EDITED\ngamma\n" });
 
     const usage = await harness.snapshot(UsageDoc, conv.id, BACKGROUND_CONTEXT);
-    expect(usage?.models[`${POL_PI_PROVIDER_ID}/main`]?.totalTokens).toBe(150);
+    expect(usage?.models[`${DEFAULT_POL_PI_PROVIDER_ID}/main`]?.totalTokens).toBe(150);
   } finally {
     await harness.close(BACKGROUND_CONTEXT);
   }
@@ -295,7 +295,7 @@ test("bridgePolToolsToDurable executes private record reads and subsequent web_s
     const conv = await harness.createConversation(
       {
         ownership: { kind: "ownerless" },
-        agent: { model: { provider: POL_PI_PROVIDER_ID, modelId: "main" } },
+        agent: { model: { provider: DEFAULT_POL_PI_PROVIDER_ID, modelId: "main" } },
       },
       BACKGROUND_CONTEXT,
     );
@@ -453,7 +453,7 @@ test("PolGovernanceExtension parks approval-gated calls across process restart a
   const conv1 = await h1.createConversation(
     {
       ownership: { kind: "ownerless" },
-      agent: { model: { provider: POL_PI_PROVIDER_ID, modelId: "main" } },
+      agent: { model: { provider: DEFAULT_POL_PI_PROVIDER_ID, modelId: "main" } },
       async init(tx, convId) {
         const meta = await tx.doc(PolSessionMetaDoc, convId);
         meta.city = liveCityDid;
@@ -619,7 +619,7 @@ test("tool_search discovers deferred Pol app tools on demand, codemode orchestra
     const conv = await harness.createConversation(
       {
         ownership: { kind: "ownerless" },
-        agent: { model: { provider: POL_PI_PROVIDER_ID, modelId: "main" } },
+        agent: { model: { provider: DEFAULT_POL_PI_PROVIDER_ID, modelId: "main" } },
       },
       BACKGROUND_CONTEXT,
     );
@@ -681,7 +681,7 @@ test("compaction summarizes long history, PolWorkspaceDoc rewinds across fork(at
     const conv = await harness.createConversation(
       {
         ownership: { kind: "ownerless" },
-        agent: { model: { provider: POL_PI_PROVIDER_ID, modelId: "main" } },
+        agent: { model: { provider: DEFAULT_POL_PI_PROVIDER_ID, modelId: "main" } },
       },
       BACKGROUND_CONTEXT,
     );

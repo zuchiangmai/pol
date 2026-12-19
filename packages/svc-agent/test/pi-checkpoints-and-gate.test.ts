@@ -1344,7 +1344,9 @@ test("security regressions: deliver_draft rejects plugin_actions bypass and empt
     )) as unknown as { job: string };
     await runner.drain();
 
-    expect(String(toolResults.bypass_untainted_deliver_draft?.error ?? "")).toContain("propose_actions");
+    expect(String(toolResults.bypass_untainted_deliver_draft?.error ?? "")).toMatch(
+      /propose_actions|Validation failed for tool "deliver_draft"/,
+    );
     const view2 = (await provider.call("get", { job: job2.job }, { asker: ALICE, to: CITY })) as unknown as {
       deliverables?: unknown[];
     };
