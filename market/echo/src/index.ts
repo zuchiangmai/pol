@@ -14,8 +14,8 @@ export const grants: Grants = {
     types: ["social/entity", "echo/identity", "echo/watch", "echo/seed", "echo/judge", "arc/item", "arc/hide"],
   },
   data: {
-    read: ["echo/pref", "echo/note"],
-    write: ["echo/pref", "echo/note"],
+    read: ["echo/pref", "echo/note", "echo/cache"],
+    write: ["echo/pref", "echo/note", "echo/cache"],
   },
 };
 

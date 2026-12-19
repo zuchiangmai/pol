@@ -264,8 +264,11 @@ export function startEchoHost(opts: EchoHostTestOptions = {}): EchoHostDevice {
 
   const echoService: FakeService = async (call, input) => {
     if (devRef) syncDeviceRecordsToHost(devRef, host);
-    const asker = devRef?.ctx.city.now().me;
-    const runDefault = async (): Promise<ValueMap> => (await svc.call(call, input, { ...(asker ? { asker } : {}), to: city })) as ValueMap;
+    const runDefault = async (): Promise<ValueMap> => {
+      if (devRef) syncDeviceRecordsToHost(devRef, host);
+      const asker = devRef?.ctx.city.now().me;
+      return (await svc.call(call, input, { ...(asker ? { asker } : {}), to: city })) as ValueMap;
+    };
     if (opts.onEchoCall) {
       const custom = await opts.onEchoCall(call, input, runDefault);
       if (custom !== undefined) return custom;
