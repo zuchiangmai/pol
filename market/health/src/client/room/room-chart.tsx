@@ -1,5 +1,6 @@
 import { domain, fmt } from "@pol/locale/words";
 import type { RoomBucket } from "../lib/health/db/room.ts";
+import { BED_CODES } from "../lib/health/metrics/bed.ts";
 import { digits, unitLabel } from "../model.ts";
 
 const t = domain("health");
@@ -10,10 +11,19 @@ const ROOM_UNITS: Record<string, string> = {
   "x:room_humidity": "%",
   "x:room_co2": "[ppm]",
   "x:room_pm25": "ug/m3",
+  "x:bed_target_temperature": "Cel",
+  "x:bed_level_temperature": "Cel",
+  "x:bed_level": "%",
+  "x:bed_sleep_fitness_score": "%",
+  "x:bed_sleep_quality_score": "%",
+  "x:bed_sleep_routine_score": "%",
+  "loinc:8867-4": "/min",
+  "x:daily_sleep_avg_hrv": "ms",
+  "x:daily_sleep_respiratory_rate": "/min",
 };
 
 export const AIR_CODES = ["x:room_temperature", "x:room_humidity", "x:room_co2", "x:room_pm25"];
-export const ROOM_CODES: ReadonlySet<string> = new Set([...AIR_CODES, "x:bed_temperature"]);
+export const ROOM_CODES: ReadonlySet<string> = new Set([...AIR_CODES, ...[...BED_CODES].filter((c) => c.startsWith("x:bed_"))]);
 
 type Tone = "ok" | "fair" | "poor";
 

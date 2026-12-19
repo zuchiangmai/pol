@@ -34,6 +34,11 @@ export interface Board {
   rooms: BoardLine[];
   pending: Pending[];
 }
+export interface RoomStay {
+  id: string;
+  name: string;
+  from?: number;
+}
 export interface Who {
   uid: string;
   history: { device: string; day: string }[];
@@ -135,6 +140,16 @@ export function parseBoard(x: unknown): Board | null {
   );
   return devices && rooms && pending ? { devices, rooms, pending } : null;
 }
+function parseStays(x: unknown): RoomStay[] | null {
+  if (!isObj(x)) return null;
+  return each(x.rooms, (r): RoomStay | null =>
+    isObj(r) && str(r.id) && str(r.name) && (r.from === undefined || num(r.from))
+      ? { id: r.id, name: r.name, ...(num(r.from) ? { from: r.from } : {}) }
+      : null,
+  );
+}
+const parseRelease = (x: unknown): { room: string; to: number } | null =>
+  isObj(x) && str(x.room) && num(x.to) ? { room: x.room, to: x.to } : null;
 function parseWho(x: unknown): Who | null {
   if (!isObj(x) || !str(x.uid)) return null;
   const history = each(x.history, (h) => (isObj(h) && str(h.device) && str(h.day) ? { device: h.device, day: h.day } : null));
@@ -159,6 +174,8 @@ export interface Retry {
 interface Desk {
   who(qr: string, o?: Retry): Promise<Result<Who>>;
   board(): Promise<Result<Board>>;
+  stays(): Promise<Result<RoomStay[]>>;
+  release(room: string, from: number, o?: Retry): Promise<Result<{ room: string; to: number }>>;
   start(qr: string, target: { device: string } | { room: string; until: number }, o?: Retry): Promise<Result<Session>>;
   stop(session: string, o?: Retry): Promise<Result<Record<string, never>>>;
   submit(a: { qr: string; device: string; id: string; ct: string }, o?: Retry): Promise<Result<Record<string, never>>>;
@@ -210,6 +227,8 @@ export function createDesk(sign: Sign, net: Net): Desk {
   return {
     who: (qr, o) => op(parseWho, { op: "who", qr }, o),
     board: () => op(parseBoard, { op: "board" }),
+    stays: () => op(parseStays, { op: "stays" }),
+    release: (room, from, o) => op(parseRelease, { op: "release", room, from }, o),
     start: (qr, target, o) => op(session, { op: "start", qr, ...target }, o),
     stop: (s, o) => op(empty, { op: "stop", session: s }, o),
     submit: (a, o) => op(empty, { op: "submit", ...a }, o),

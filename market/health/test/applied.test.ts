@@ -100,7 +100,15 @@ const STEPS: ((c: Ctx) => Step)[] = [
   }),
   () => ({ op: "importWhoop", args: { userId: "u-1", rows: [hr(3 * HOUR, 61), hr(2 * HOUR, 64)] } }),
   () => ({ op: "importLink", args: { connector: "oura", userId: "u-2", rows: [hr(5 * HOUR, 58)] } }),
-  () => ({ op: "importRoom", args: { room: "room-1", name: "Room", stay: "A".repeat(22), rows: [{ ...hr(HOUR / 2, 70), side: "left" }] } }),
+  () => ({
+    op: "importRoom",
+    args: {
+      room: "room-1",
+      name: "Room",
+      stay: "A".repeat(22),
+      rows: [{ ...hr(HOUR / 2, 31), metric: "x:bed_temperature", unit: "Cel", side: "left" }],
+    },
+  }),
   () => ({ op: "setRoomFirst", args: { room: "room-1", side: "left", first: true, set_at: String(BigInt(T) << 16n), set_by: "t" } }),
   (c) => ({
     op: "renameReview",

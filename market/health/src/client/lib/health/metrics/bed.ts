@@ -1,0 +1,52 @@
+export const BED_LIVE = [
+  "x:bed_occupied",
+  "x:bed_sleep_stage",
+  "loinc:8867-4",
+  "x:bed_target_temperature",
+  "x:bed_level",
+  "x:bed_level_temperature",
+  "x:bed_mode",
+] as const;
+
+export const BED_NIGHT = [
+  "x:bed_time_slept",
+  "x:bed_sleep_fitness_score",
+  "x:bed_sleep_quality_score",
+  "x:bed_sleep_routine_score",
+  "x:daily_sleep_avg_hrv",
+  "x:daily_sleep_respiratory_rate",
+] as const;
+
+export const BED_CODES: ReadonlySet<string> = new Set(["x:bed_temperature", ...BED_LIVE, ...BED_NIGHT]);
+
+export const BED_VITALS: ReadonlySet<string> = new Set(["loinc:8867-4", "x:daily_sleep_avg_hrv", "x:daily_sleep_respiratory_rate"]);
+
+const NIGHT: ReadonlySet<string> = new Set(BED_NIGHT);
+const SLOW: ReadonlySet<string> = new Set([
+  "x:bed_occupied",
+  "x:bed_sleep_stage",
+  "x:bed_target_temperature",
+  "x:bed_level_temperature",
+  "x:bed_level",
+  "x:bed_mode",
+]);
+
+const HOUR = 3_600_000;
+export const isNightly = (code: string): boolean => NIGHT.has(code);
+
+const SETTLED_MS = HOUR;
+const CLOCK_SLACK_MS = 2 * 60_000;
+const FIRST_NIGHT_MS = 3 * HOUR;
+
+export const holdOf = (code: string): number => (SLOW.has(code) ? 16 * HOUR : code === "loinc:8867-4" ? HOUR / 2 : 2 * HOUR);
+
+export const showsInBed = (code: string, value: unknown, at: number, checkedIn: number): boolean =>
+  code === "x:bed_occupied" && value === 1
+    ? guestsOwn(code, at, checkedIn, null)
+    : ((code === "x:bed_occupied" && value === 0) || (code === "loinc:8867-4" && typeof value === "number")) &&
+      at >= checkedIn + SETTLED_MS;
+
+export function guestsOwn(code: string, at: number, checkedIn: number, firstInBed: number | null): boolean {
+  if (at < checkedIn + CLOCK_SLACK_MS) return false;
+  return !NIGHT.has(code) || (at >= checkedIn + FIRST_NIGHT_MS && firstInBed !== null && firstInBed < at);
+}

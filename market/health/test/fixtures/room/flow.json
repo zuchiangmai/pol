@@ -56,7 +56,7 @@
       }
     },
     {
-      "name": "Readings before check-in: 8 h before (too early, not returned), 6 h and 3 h before (pre-values)",
+      "name": "Readings before check-in: never returned",
       "at": 1796687940000,
       "as": "gw",
       "body": {
@@ -119,11 +119,11 @@
         "room": "e1-east",
         "name": "E1 East",
         "from": 1796688000000,
-        "until": 1799280000000
+        "until": 4102444800000
       }
     },
     {
-      "name": "alice scans the same room again: returned as is, not renewed",
+      "name": "alice scans the same room again: returned as is",
       "at": 1796688060000,
       "as": "alice",
       "body": {
@@ -136,7 +136,7 @@
         "room": "e1-east",
         "name": "E1 East",
         "from": 1796688000000,
-        "until": 1799280000000
+        "until": 4102444800000
       }
     },
     {
@@ -152,14 +152,14 @@
         "room": "e1-east",
         "name": "E1 East",
         "from": 1796688000000,
-        "until": 1799280000000,
+        "until": 4102444800000,
         "seen": 1796687940000,
         "win_to": 1796687910000
       }
     },
     {
-      "name": "Readings after check-in: room temperature and both bed sides",
-      "at": 1796688120000,
+      "name": "Readings after check-in: a bed side 30 s after check-in (too early, not returned), temperature and the other bed side exactly 2 min after",
+      "at": 1796688150000,
       "as": "gw",
       "body": {
         "v": 1,
@@ -167,8 +167,8 @@
         "batch": "YmF0Y2gtMDAwMDAwMDAwMQ",
         "ha": "zh",
         "win": {
-          "from": 1796688030000,
-          "to": 1796688090000
+          "from": 1796688060000,
+          "to": 1796688120000
         },
         "skew": 0,
         "corr": 0,
@@ -177,7 +177,7 @@
             "room": "e1-east",
             "s": "zh/sensor.e1_east_airgradient_temperature",
             "code": "x:room_temperature",
-            "t": 1796688030000,
+            "t": 1796688120000,
             "v": 24,
             "u": "Cel"
           },
@@ -193,7 +193,7 @@
             "room": "e1-east",
             "s": "zh/sensor.e1_east_right_bed_temperature",
             "code": "x:bed_temperature",
-            "t": 1796688030000,
+            "t": 1796688120000,
             "v": 30,
             "u": "Cel"
           }
@@ -208,8 +208,8 @@
       }
     },
     {
-      "name": "alice's first pull: pre-values (pre) plus points after check-in; side tagged from beds",
-      "at": 1796688120000,
+      "name": "alice's first pull: only points from 2 min after check-in; side tagged from beds",
+      "at": 1796688150000,
       "as": "alice",
       "body": {
         "op": "data",
@@ -220,45 +220,18 @@
       "reply": {
         "points": [
           {
-            "seq": 2,
-            "code": "x:room_temperature",
-            "s": "zh/sensor.e1_east_airgradient_temperature",
-            "t": 1796666400000,
-            "v": 23.5,
-            "u": "Cel",
-            "pre": true
-          },
-          {
-            "seq": 3,
-            "code": "x:room_humidity",
-            "s": "zh/sensor.e1_east_airgradient_humidity",
-            "t": 1796677200000,
-            "v": 58,
-            "u": "%",
-            "pre": true
-          },
-          {
             "seq": 4,
             "code": "x:room_temperature",
             "s": "zh/sensor.e1_east_airgradient_temperature",
-            "t": 1796688030000,
+            "t": 1796688120000,
             "v": 24,
             "u": "Cel"
-          },
-          {
-            "seq": 5,
-            "code": "x:bed_temperature",
-            "s": "zh/sensor.e1_east_left_bed_temperature",
-            "t": 1796688030000,
-            "v": 31,
-            "u": "Cel",
-            "side": "left"
           },
           {
             "seq": 6,
             "code": "x:bed_temperature",
             "s": "zh/sensor.e1_east_right_bed_temperature",
-            "t": 1796688030000,
+            "t": 1796688120000,
             "v": 30,
             "u": "Cel",
             "side": "right"
@@ -266,9 +239,9 @@
         ],
         "next": 6,
         "more": false,
-        "seen": 1796688120000,
-        "win_to": 1796688090000,
-        "kept_from": 1796662800000
+        "seen": 1796688150000,
+        "win_to": 1796688120000,
+        "kept_from": 1796688000000
       }
     },
     {
@@ -285,9 +258,9 @@
         "points": [],
         "next": 6,
         "more": false,
-        "seen": 1796688120000,
-        "win_to": 1796688090000,
-        "kept_from": 1796662800000
+        "seen": 1796688150000,
+        "win_to": 1796688120000,
+        "kept_from": 1796688000000
       }
     },
     {
@@ -325,7 +298,7 @@
       }
     },
     {
-      "name": "The backfilled pre row arrives on the next page",
+      "name": "The backfilled row is from before check-in: not returned, next still advances",
       "at": 1796688240000,
       "as": "alice",
       "body": {
@@ -335,39 +308,25 @@
       },
       "status": 200,
       "reply": {
-        "points": [
-          {
-            "seq": 7,
-            "code": "x:room_humidity",
-            "s": "zh/sensor.e1_east_airgradient_humidity",
-            "t": 1796684400000,
-            "v": 59,
-            "u": "%",
-            "pre": true
-          }
-        ],
+        "points": [],
         "next": 7,
         "more": false,
         "seen": 1796688240000,
         "win_to": 1796688210000,
-        "kept_from": 1796662800000
+        "kept_from": 1796688000000
       }
     },
     {
-      "name": "bob also checks in to e1-east (several people per room)",
+      "name": "bob scans e1-east while alice stays there: busy, with nothing about who or since when",
       "at": 1796688300000,
       "as": "bob",
       "body": {
         "op": "in",
         "room": "e1-east"
       },
-      "status": 200,
+      "status": 409,
       "reply": {
-        "stay": "stay2_________________",
-        "room": "e1-east",
-        "name": "E1 East",
-        "from": 1796688300000,
-        "until": 1799280300000
+        "err": "busy"
       }
     },
     {
@@ -380,11 +339,11 @@
       },
       "status": 200,
       "reply": {
-        "stay": "stay3_________________",
+        "stay": "stay2_________________",
         "room": "e2-west",
         "name": "E2 West",
         "from": 1796688600000,
-        "until": 1799280600000,
+        "until": 4102444800000,
         "ended": {
           "stay": "stay1_________________",
           "room": "e1-east",
@@ -392,6 +351,36 @@
           "reason": "moved",
           "to": 1796688600000
         }
+      }
+    },
+    {
+      "name": "bob scans e1-east again after alice moved out: checked in",
+      "at": 1796688630000,
+      "as": "bob",
+      "body": {
+        "op": "in",
+        "room": "e1-east"
+      },
+      "status": 200,
+      "reply": {
+        "stay": "stay3_________________",
+        "room": "e1-east",
+        "name": "E1 East",
+        "from": 1796688630000,
+        "until": 4102444800000
+      }
+    },
+    {
+      "name": "alice tries to move back into the occupied e1-east: busy, and her e2-west stay goes on (next step)",
+      "at": 1796688640000,
+      "as": "alice",
+      "body": {
+        "op": "in",
+        "room": "e1-east"
+      },
+      "status": 409,
+      "reply": {
+        "err": "busy"
       }
     },
     {
@@ -403,11 +392,11 @@
       },
       "status": 200,
       "reply": {
-        "stay": "stay3_________________",
+        "stay": "stay2_________________",
         "room": "e2-west",
         "name": "E2 West",
         "from": 1796688600000,
-        "until": 1799280600000,
+        "until": 4102444800000,
         "seen": 1796688240000,
         "win_to": 1796688210000,
         "ended": {
@@ -469,7 +458,7 @@
         "more": false,
         "seen": 1796688720000,
         "win_to": 1796688690000,
-        "kept_from": 1796662800000,
+        "kept_from": 1796688000000,
         "ended": {
           "reason": "moved",
           "to": 1796688600000
@@ -496,11 +485,11 @@
       "as": "alice",
       "body": {
         "op": "out",
-        "stay": "stay3_________________"
+        "stay": "stay2_________________"
       },
       "status": 200,
       "reply": {
-        "stay": "stay3_________________",
+        "stay": "stay2_________________",
         "to": 1796689200000
       }
     },
@@ -510,11 +499,11 @@
       "as": "alice",
       "body": {
         "op": "out",
-        "stay": "stay3_________________"
+        "stay": "stay2_________________"
       },
       "status": 200,
       "reply": {
-        "stay": "stay3_________________",
+        "stay": "stay2_________________",
         "to": 1796689200000
       }
     },
@@ -529,7 +518,7 @@
       "reply": {
         "stay": null,
         "ended": {
-          "stay": "stay3_________________",
+          "stay": "stay2_________________",
           "room": "e2-west",
           "name": "E2 West",
           "reason": "left",
@@ -538,22 +527,21 @@
       }
     },
     {
-      "name": "bob after 30 days: expired",
-      "at": 1799280360000,
+      "name": "bob more than 30 days later: still staying, a stay has no end date",
+      "at": 1799280660000,
       "as": "bob",
       "body": {
         "op": "now"
       },
       "status": 200,
       "reply": {
-        "stay": null,
-        "ended": {
-          "stay": "stay2_________________",
-          "room": "e1-east",
-          "name": "E1 East",
-          "reason": "expired",
-          "to": 1799280300000
-        }
+        "stay": "stay3_________________",
+        "room": "e1-east",
+        "name": "E1 East",
+        "from": 1796688630000,
+        "until": 4102444800000,
+        "seen": 1796688720000,
+        "win_to": 1796688690000
       }
     },
     {

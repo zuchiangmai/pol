@@ -21,6 +21,7 @@ export function failText(t: T, code: string, context = ""): string {
       if (context === "room") return t("This room is already occupied.");
       return t("The device or room is already in use.");
     case "gone":
+      if (context === "release") return t("This room has changed since the page last updated. Check it again before releasing it.");
       if (context === "claim") return t("Already claimed or expired.");
       return t("This has ended or doesn’t exist.");
     case "toobig":
