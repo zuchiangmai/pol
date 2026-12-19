@@ -1,7 +1,16 @@
 import { field, fields, type LiveFields, liveConfig, type UnwrappedLive, type Volatile } from "@pol/boot/config";
 import { decode } from "@pol/zu";
 import { type Context, Service } from "cordis";
-import { LinkError, type NextStep, SERVICE_FULL, sentenceOf, serviceSentenceOf, stepOf, wordOfStatus } from "./link-error.ts";
+import {
+  LinkError,
+  type NextStep,
+  parseRetryAfterMs,
+  SERVICE_FULL,
+  sentenceOf,
+  serviceSentenceOf,
+  stepOf,
+  wordOfStatus,
+} from "./link-error.ts";
 import { VERSION } from "./version.ts";
 
 export { LinkError, type NextStep, SERVICE_FULL, sentenceOf, serviceSentenceOf, stepOf, wordOfStatus };
@@ -337,5 +346,12 @@ async function failureOf(res: Response, what: string, always: boolean): Promise<
   } catch {
     said = new TextDecoder().decode(bytes.subarray(0, 300)).trim();
   }
-  return new LinkError(word ?? wordOfStatus(res.status, always), res.status, `${what} answered ${res.status}${said ? `: ${said}` : ""}`);
+  const retryAfterMs = res.status === 429 || res.status === 503 ? parseRetryAfterMs(res.headers.get("retry-after")) : undefined;
+  return new LinkError(
+    word ?? wordOfStatus(res.status, always),
+    res.status,
+    `${what} answered ${res.status}${said ? `: ${said}` : ""}`,
+    undefined,
+    retryAfterMs,
+  );
 }

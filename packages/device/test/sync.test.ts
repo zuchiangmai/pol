@@ -1,4 +1,4 @@
-import { deliver } from "@pol/host";
+import { deliver, LiveBus } from "@pol/host";
 import { bodyCid, decode, encode, fromHex, ROLE_TYPE, recordCid } from "@pol/zu";
 import { afterEach, expect, test, vi } from "vitest";
 import { type RecordError, type RegistrationState, selfKey } from "../src/index.ts";
@@ -123,6 +123,9 @@ test("what was written, replaced and removed while the device was away is found 
 
   r.online(false);
   await down();
+  const freshBus = new LiveBus();
+  r.opts.live = freshBus;
+  r.storage.bindLive(freshBus);
   await r.hostGets(
     await make(bob, { by: BOB, to: CITY, type: POST, key: "a", at: T + 5, prev: [recordCid(first.header)] }, { text: "second" }),
     await make(bob, { by: BOB, to: CITY, type: POST, key: "gone", at: T + 6 }, null),
@@ -315,12 +318,14 @@ test("a record the stream tells of that the host does not give is looked for by 
   expect(await texts()).toEqual([]);
   await settled();
   const diffs = count("POST zu-diff");
+  const sums = count("GET pol-diff-sum");
   const rasl = count("GET rasl");
 
   const ghost = await post("ghost", T, "never kept");
   r.opts.live?.publish(recordCid(ghost.header), ghost.header);
-  await vi.waitFor(() => expect(count("POST zu-diff")).toBeGreaterThan(diffs));
+  await vi.waitFor(() => expect(count("GET pol-diff-sum")).toBeGreaterThan(sums));
   await vi.waitFor(() => expect(r.device.sync.status().syncing).toBe(false));
+  expect(count("POST zu-diff")).toBe(diffs);
   expect(count("GET rasl") - rasl).toBe(1);
   expect(await texts()).toEqual([]);
 });
@@ -342,7 +347,7 @@ test("more records at once than fetchLimit, not carried: each set that holds the
   }
   const after = r.calls.slice(before);
   expect(after.filter((c) => c === "POST zu-diff")).toHaveLength(2);
-  expect(after[0]).toBe("POST zu-diff");
+  expect(after[0]).toBe("GET pol-diff-sum");
   expect(after.filter((c) => c === "GET rasl")).toHaveLength(0);
   expect(after.filter((c) => c === "GET zu-recs")).toHaveLength(0);
   expect(after.filter((c) => c === "POST zu-pack").length).toBeGreaterThan(0);
@@ -479,6 +484,9 @@ test("Willow-style [since, until) windowed sync fetches and reconciles only the 
 
   r.online(false);
   await down();
+  const freshBus = new LiveBus();
+  r.opts.live = freshBus;
+  r.storage.bindLive(freshBus);
   await r.hostGets(
     await post("old-extra", T + 50, "old-extra"),
     await make(bob, { by: BOB, to: CITY, type: POST, key: "w1", at: T + 1300, prev: [recordCid(w1.header)] }, { text: "win-1-edited" }),
@@ -534,6 +542,7 @@ test("unconfirmed pending writes stay out of compare diff and do not double-deli
   r = await rig({
     sync: { settleMs: 10 },
     intercept: async (call) => {
+      if (call === "GET pol-diff-sum") return new Response("not found", { status: 404 });
       if (!armGates) return undefined;
       if (call === "POST zu-recs" && !gatedFirstDeliver) {
         gatedFirstDeliver = true;
@@ -772,9 +781,12 @@ test("401 and 403 on private sync runs and zu-live streams stop retrying without
         url.searchParams.get("by") === ALICE || url.searchParams.get("type") === "me/box" || req.headers.has("authorization");
       if (!isPrivate) return undefined;
       if (call === "GET zu-recs") privateReads += 1;
-      if (call === "POST zu-diff") privateDiffs += 1;
+      if (call === "POST zu-diff" || call === "GET pol-diff-sum") privateDiffs += 1;
       if (call === "GET zu-live") privateLives += 1;
-      if (authStatus !== 200 && (call === "GET zu-recs" || call === "POST zu-diff" || call === "GET zu-live")) {
+      if (
+        authStatus !== 200 &&
+        (call === "GET zu-recs" || call === "POST zu-diff" || call === "GET pol-diff-sum" || call === "GET zu-live")
+      ) {
         return new Response("auth rejected", { status: authStatus });
       }
       return undefined;

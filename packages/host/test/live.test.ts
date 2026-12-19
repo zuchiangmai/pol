@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   asHeader,
+  authorize,
   bodyCid,
   Cid,
   decode,
@@ -19,7 +20,7 @@ import {
   type ValueMap,
 } from "@pol/zu";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { createHandler, LiveBus, listen, Storage, staticKeys } from "../src/index.ts";
+import { createHandler, deliver, LIVE_RING_LIMIT, LiveBus, listen, Storage, staticKeys } from "../src/index.ts";
 
 const alice = secretKeySigner(fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"));
 const ALICE = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
@@ -150,4 +151,111 @@ test("a host that announces a record it does not hold carries nothing of it", as
     bus.publish(recordCid(header), header);
   });
   expect(seen).toEqual([{ cid: recordCid(header).toString(), by: ALICE, to: CITY, type: "ev/event" }]);
+});
+
+async function readRawFrames(url: string, headers: HeadersInit = {}, untilText = ":\n\n"): Promise<string> {
+  const controller = new AbortController();
+  const res = await fetch(url, { headers, signal: controller.signal });
+  expect(res.status).toBe(200);
+  const reader = (res.body as ReadableStream<Uint8Array>).getReader();
+  const decoder = new TextDecoder();
+  let out = "";
+  try {
+    while (!out.includes(untilText)) {
+      const step = await reader.read();
+      if (step.done) break;
+      out += decoder.decode(step.value);
+    }
+  } finally {
+    controller.abort();
+    reader.releaseLock();
+  }
+  return out;
+}
+
+test("zu-live emits epoch:seq cursors, replays missed active and matured held-back records, and signals caught_up or reset", async () => {
+  const readyText = await readRawFrames(`${base}/.well-known/zu-live?to=${CITY}`, {}, `ready\n\n:\n\n`);
+  expect(readyText).toContain(`: pol-live ${bus.epoch}:0 ready\n\n`);
+
+  const activeCid = await deliverEvent("ev/event", "a1", CITY);
+
+  const futureAt = Date.now() + 86_400_000;
+  const heldBody: ValueMap = { n: "held-back" };
+  const heldHeader = await signRecord({ by: ALICE, to: CITY, type: "ev/event", key: "hb1", at: futureAt, body: bodyCid(heldBody) }, alice);
+  const heldCid = recordCid(heldHeader).toString();
+  await deliver(
+    { storage, keys: staticKeys({ [ALICE]: [alice.pub] }), live: bus },
+    decode(encode({ recs: [heldHeader], blocks: { [bodyCid(heldBody).toString()]: heldBody } })),
+  );
+  await new Promise((r) => setTimeout(r, 15));
+  expect(bus.currentSeq).toBe(1);
+
+  storage.releaseHeldBack(futureAt + 1_000);
+  await waitFor(() => bus.currentSeq === 2);
+
+  const replayText = await readRawFrames(
+    `${base}/.well-known/zu-live?to=${CITY}&after=${encodeURIComponent(`${bus.epoch}:0`)}`,
+    {},
+    `caught_up\n\n:\n\n`,
+  );
+  expect(replayText).toContain(`id: ${bus.epoch}:1\ndata: `);
+  expect(replayText).toContain(activeCid);
+  expect(replayText).toContain(`id: ${bus.epoch}:2\ndata: `);
+  expect(replayText).toContain(heldCid);
+  expect(replayText).toContain(`: pol-live ${bus.epoch}:2 caught_up\n\n`);
+  expect(replayText.indexOf(`id: ${bus.epoch}:1`)).toBeLessThan(replayText.indexOf(`id: ${bus.epoch}:2`));
+  expect(replayText.indexOf(`id: ${bus.epoch}:2`)).toBeLessThan(replayText.indexOf(`: pol-live ${bus.epoch}:2 caught_up`));
+
+  const caughtUpViaHeader = await readRawFrames(
+    `${base}/.well-known/zu-live?to=${CITY}`,
+    { "last-event-id": `${bus.epoch}:2` },
+    `caught_up\n\n:\n\n`,
+  );
+  expect(caughtUpViaHeader).not.toContain("data: ");
+  expect(caughtUpViaHeader).toContain(`: pol-live ${bus.epoch}:2 caught_up\n\n`);
+
+  const wrongEpochText = await readRawFrames(`${base}/.well-known/zu-live?to=${CITY}&after=0000000000000000:1`, {}, `reset\n\n:\n\n`);
+  expect(wrongEpochText).not.toContain("data: ");
+  expect(wrongEpochText).toContain(`: pol-live ${bus.epoch}:2 reset\n\n`);
+
+  expect((await fetch(`${base}/.well-known/zu-live?to=${CITY}&after=not-a-cursor`)).status).toBe(400);
+});
+
+test("zu-live ring buffer evicts past LIVE_RING_LIMIT and gates private me/* replay strictly in order", async () => {
+  const privBody: ValueMap = { secret: 1 };
+  const privHeader = await signRecord({ by: ALICE, type: "me/box", key: "s1", at: Date.now(), body: bodyCid(privBody) }, alice);
+  const privCid = recordCid(privHeader).toString();
+  await deliver(
+    { storage, keys: staticKeys({ [ALICE]: [alice.pub] }), live: bus },
+    decode(encode({ recs: [privHeader], blocks: { [bodyCid(privBody).toString()]: privBody } })),
+  );
+  const pubCid = await deliverEvent("ev/event", "p1", CITY);
+  await waitFor(() => bus.currentSeq === 2);
+
+  const unauthReplay = await readRawFrames(
+    `${base}/.well-known/zu-live?by=${ALICE}&after=${encodeURIComponent(`${bus.epoch}:0`)}`,
+    {},
+    `caught_up\n\n:\n\n`,
+  );
+  expect(unauthReplay).not.toContain(privCid);
+  expect(unauthReplay).toContain(pubCid);
+
+  const authUrl = `${base}/.well-known/zu-live?by=${ALICE}&after=${encodeURIComponent(`${bus.epoch}:0`)}`;
+  const authHeader = await authorize(ALICE, authUrl, alice);
+  const authReplay = await readRawFrames(authUrl, { authorization: authHeader }, `caught_up\n\n:\n\n`);
+  expect(authReplay).toContain(privCid);
+  expect(authReplay).toContain(pubCid);
+  expect(authReplay.indexOf(privCid)).toBeLessThan(authReplay.indexOf(pubCid));
+  expect(authReplay.indexOf(pubCid)).toBeLessThan(authReplay.indexOf("caught_up"));
+
+  for (let i = 0; i < LIVE_RING_LIMIT + 5; i++) {
+    bus.publish(recordCid(privHeader), privHeader);
+  }
+  await waitFor(() => bus.currentSeq >= LIVE_RING_LIMIT + 7);
+  const overflowText = await readRawFrames(
+    `${base}/.well-known/zu-live?to=${CITY}&after=${encodeURIComponent(`${bus.epoch}:0`)}`,
+    {},
+    `reset\n\n:\n\n`,
+  );
+  expect(overflowText).toContain(`: pol-live ${bus.epoch}:${bus.currentSeq} reset\n\n`);
 });

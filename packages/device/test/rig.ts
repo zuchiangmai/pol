@@ -61,6 +61,7 @@ export const SYNC = {
   liveRetryMs: 20,
   liveRetryMaxMs: 30_000,
   liveSpreadMs: 0,
+  hiddenGraceMs: 0,
   keepSorted: 200_000,
   city: "",
 };

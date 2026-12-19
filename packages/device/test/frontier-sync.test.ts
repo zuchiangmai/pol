@@ -89,7 +89,7 @@ describe("device superseded body pruning and frontier sync", () => {
     expect(r.calls.filter((c) => c === "POST zu-pack")).toHaveLength(1);
     const before = r.calls.length;
     await r.device.sync.now(set);
-    expect(r.calls.slice(before)).toEqual(["POST zu-diff"]);
+    expect(r.calls.slice(before)).toEqual(["GET pol-diff-sum"]);
     expect(r.calls).not.toContain("POST zu-recs");
     expect(r.calls).not.toContain("GET rasl");
   });
@@ -116,7 +116,7 @@ describe("device superseded body pruning and frontier sync", () => {
     expect(r.calls.filter((call) => call === "POST zu-pack")).toHaveLength(1);
     const before = r.calls.length;
     await r.device.sync.now(set);
-    expect(r.calls.slice(before)).toEqual(["POST zu-diff"]);
+    expect(r.calls.slice(before)).toEqual(["GET pol-diff-sum"]);
     expect(r.calls).not.toContain("POST zu-recs");
   });
 
@@ -190,7 +190,7 @@ describe("device superseded body pruning and frontier sync", () => {
     expect(packs - beforeRetry).toBeLessThanOrEqual(2);
     const before = r.calls.length;
     await r.device.sync.now(set);
-    expect(r.calls.slice(before)).toEqual(["POST zu-diff"]);
+    expect(r.calls.slice(before)).toEqual(["GET pol-diff-sum"]);
     expect(r.calls).not.toContain("POST zu-recs");
   });
 

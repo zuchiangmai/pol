@@ -18,6 +18,7 @@ export interface SyncConfig {
   readonly liveRetryMs: Volatile<number>;
   readonly liveRetryMaxMs: Volatile<number>;
   readonly liveSpreadMs: Volatile<number>;
+  readonly hiddenGraceMs: Volatile<number>;
   readonly keepSorted: Volatile<number>;
   readonly city: string;
   readonly bootKickMs?: number;
