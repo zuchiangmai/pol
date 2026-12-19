@@ -995,8 +995,8 @@ test("a bed slept in on both sides asks which side is the guest's, and takes the
 test("the stay page says how the room is now and how the night went", async () => {
   vi.setSystemTime(NOW);
   const asked: unknown[] = [];
-  const { box } = await open("sleep-room/stay", withReport({ nights: [roomNight()] }, { asked }));
-  expect(asked[0]).toMatchObject({ room: "e1-east", tz: "Asia/Bangkok", ended: false, heard: NOW - 600_000 });
+  const { box } = await open("sleep-room/stay", withReport({ nights: [roomNight()] }, { asked, stay: { winTo: NOW - 300_000 } }));
+  expect(asked[0]).toMatchObject({ room: "e1-east", tz: "Asia/Bangkok", ended: false, heard: NOW - 300_000 });
   const live = box.querySelector(".h-live");
   expect(live?.querySelector("h2")?.textContent).toBe("The room is comfortable");
   expect(live?.textContent).toContain("Right now");
