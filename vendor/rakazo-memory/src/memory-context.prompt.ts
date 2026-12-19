@@ -1,5 +1,3 @@
-// Vendored from upstream elie222/rakazo@fd7a6689425773a401f03ec01935c7a895fab407 (packages/adapters/src/memory/memory-context.prompt.ts).
-
 import { botMemoryMaxBytes } from "./bot-memory-limit.ts";
 import { escapePromptData } from "./prompt-data.ts";
 import {
@@ -9,10 +7,6 @@ import {
 } from "./types.ts";
 import { byteLength, truncateUtf8 } from "./utf8.ts";
 
-/**
- * How much durable memory a prompt carries before the rest is left out: 32 KB, or four times what
- * a bot may write when that is more, so a full memory still leaves room for shared memory.
- */
 export function agentMemoryMaxBytes(): number {
   return Math.max(32 * 1024, 4 * botMemoryMaxBytes());
 }
@@ -33,21 +27,8 @@ const SCOPE_LABELS = {
   bot: "Your memory",
   user: "Shared memory",
 } as const;
-export const ARCHIVE_SCOPE_LABELS = {
-  member: "Private archive with this member",
-  bot: "Your archive",
-  user: "Shared archive",
-} as const;
-export const ARCHIVE_INACTIVE_NOTE = "These entries are archived/ended and no longer active.";
-export const ARCHIVE_EMPTY_NOTE = "The memory archive is empty.";
-export const ARCHIVE_NO_MATCH_NOTE =
-  "No archived entries matched that query. Call read_memory_archive without a query to read the archive.";
-export const ARCHIVE_TRUNCATED_NOTE = `${ARCHIVE_INACTIVE_NOTE} Results were truncated; pass a query to narrow them.`;
-export const ARCHIVE_NARROW_TRUNCATED_NOTE = `${ARCHIVE_INACTIVE_NOTE} Results were truncated; pass a narrower query.`;
-/** About one typical new entry: below this, most adds are refused unless they make room. */
 const NEARLY_FULL_FREE_BYTES = 512;
 
-// The bot sees how full its memory is, so it tidies before a save is refused.
 function memoryUsage(used: number) {
   const limit = botMemoryMaxBytes();
   const usage = `, ${used} of ${limit} bytes`;
@@ -56,11 +37,6 @@ function memoryUsage(used: number) {
     : usage;
 }
 
-/**
- * Renders the durable memory block and reports what reached it, so a caller can
- * tell the user when memory no longer fits instead of dropping it silently. `hide` runs on each
- * whole document before it is escaped or cut, so a cut can never split what it hides.
- */
 export function buildAgentMemoryPrompt(
   input: readonly MemoryPromptDocument[],
   maxBytes = agentMemoryMaxBytes(),
@@ -104,7 +80,6 @@ export function buildAgentMemoryPrompt(
     sections.push(heading);
     remainingBytes -= headingBytes;
 
-    // Memory is data inside the block: a closing tag in it must not end the block.
     const escaped = escapePromptData(hide(document.content));
     const content = truncateUtf8(
       escaped,
@@ -121,8 +96,6 @@ export function buildAgentMemoryPrompt(
       includedBytes: byteLength(content),
       truncated: content !== escaped,
     });
-    // Nothing starts after a split document: a partial one is the last thing
-    // the prompt sees.
     if (content !== escaped) ranOut = true;
   }
 
@@ -142,14 +115,6 @@ function leaveOut(document: MemoryPromptDocument): MemoryPromptDocumentUse {
   };
 }
 
-/**
- * A bot's own memory outranks shared memory: however often shared documents
- * change, the bot still sees its private notes, so they can never be evicted
- * by a wave of shared edits. The memory index leads its scope, and within a
- * scope documents keep recency order (newest first, then revision, then path,
- * then content) so shared documents stay useful and every ordering stays
- * deterministic.
- */
 function compareMemoryDocuments(left: MemoryPromptDocument, right: MemoryPromptDocument): number {
   return (
     scopeRank(left) - scopeRank(right) ||
@@ -169,7 +134,6 @@ function indexRank(document: MemoryPromptDocument): number {
   return document.path === MEMORY_INDEX_PATH ? 0 : 1;
 }
 
-/** Code-unit tie-break, so duplicate keys order the same in every locale. */
 function compareContent(left: string, right: string): number {
   if (left === right) return 0;
   return left < right ? -1 : 1;

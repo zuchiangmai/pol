@@ -1,25 +1,25 @@
-// Adapted from upstream elie222/rakazo@fd7a6689425773a401f03ec01935c7a895fab407 (packages/adapters/src/memory/memory-tools.ts):
-// kept appendMemoryFact, editMemory, droppedQuotes, and readMemoryArchiveEntries; omitted @rakazo/adapter-kit selectMemoryTools.
-
 import { botMemoryMaxBytes } from "./bot-memory-limit.ts";
-import {
-  ARCHIVE_EMPTY_NOTE,
-  ARCHIVE_INACTIVE_NOTE,
-  ARCHIVE_NARROW_TRUNCATED_NOTE,
-  ARCHIVE_NO_MATCH_NOTE,
-  ARCHIVE_SCOPE_LABELS,
-  ARCHIVE_TRUNCATED_NOTE,
-} from "./memory-context.prompt.ts";
 import { withoutSavedDate } from "./memory-expiry.ts";
 import { unescapePromptData } from "./prompt-data.ts";
-import { REDACTED_MARKER } from "./types.ts";
 import { byteLength, truncateUtf8 } from "./utf8.ts";
+
+const REDACTED_MARKER = "[redacted]";
+const ARCHIVE_SCOPE_LABELS = {
+  member: "Private archive with this member",
+  bot: "Your archive",
+  user: "Shared archive",
+} as const;
+const ARCHIVE_INACTIVE_NOTE = "These entries are archived/ended and no longer active.";
+const ARCHIVE_EMPTY_NOTE = "The memory archive is empty.";
+const ARCHIVE_NO_MATCH_NOTE =
+  "No archived entries matched that query. Call read_memory_archive without a query to read the archive.";
+const ARCHIVE_TRUNCATED_NOTE = `${ARCHIVE_INACTIVE_NOTE} Results were truncated; pass a query to narrow them.`;
+const ARCHIVE_NARROW_TRUNCATED_NOTE = `${ARCHIVE_INACTIVE_NOTE} Results were truncated; pass a narrower query.`;
 
 export function appendMemoryFact(existing: string, fact: string): string {
   const current = existing.trimEnd().replace(/\r\n/g, "\n");
   const next = fact.trim();
   const comparableFact = next.replace(/\r\n/g, "\n");
-  // The same fact saved on another day is still a duplicate.
   const unstamped = withoutSavedDate(next);
   if (
     !next ||
@@ -36,18 +36,12 @@ export type MemoryOperation =
   | { action: "replace"; old_text: string; content: string; until?: string }
   | { action: "remove"; old_text: string };
 
-/** `alreadySaved` lists added facts memory already held, which were left as they were. */
 export type MemoryEdit =
   | { content: string; alreadySaved?: string[] }
   | { error: string; entries: string[] };
 type EntryRange = { start: number; end: number };
-/** How a document's lines read where an error lists them, one shown line for each line. */
 type ShowLines = (lines: string[]) => string[];
 
-/**
- * Applies every operation in order, or none: one that fails leaves memory as it was.
- * The size cap is checked on the result only, so one call can make room and add a fact.
- */
 export function editMemory(
   existing: string,
   operations: readonly MemoryOperation[],
@@ -73,7 +67,6 @@ export function editMemory(
       entries: entriesOf(existing, show),
     };
   }
-  // A later operation may have removed or replaced the entry an add found.
   const stillSaved = [
     ...new Set(
       alreadySaved
@@ -84,18 +77,13 @@ export function editMemory(
   return stillSaved.length ? { content, alreadySaved: stillSaved } : { content };
 }
 
-/** Quoted wording, such as an approved title or subject line, that `before` held and `after` does not. */
 export function droppedQuotes(before: string, after: string): string[] {
   const kept = after.split("\n");
-  // A "(saved …)" stamp is not wording the entry holds.
   const entries = kept.map((line) => normalized(withoutSavedDate(line.trim())).toLowerCase());
   const unchanged = new Set(kept);
-  // Only lines the edit removed or changed can have lost wording. Single quotes are left out:
-  // they double as apostrophes.
   const quotes = before
     .split("\n")
     .filter((line) => !unchanged.has(line))
-    // A straight quote after a letter or digit is an inch mark or the like, not an opening.
     .flatMap((line) => line.match(/(?<![\p{L}\p{N}])"[^"]*"|„[^“]*“|“[^”]*”/gu) ?? []);
   return [...new Set(quotes)].filter((quote) => {
     const words = normalized(quote.slice(1, -1)).toLowerCase();
@@ -103,7 +91,6 @@ export function droppedQuotes(before: string, after: string): string[] {
   });
 }
 
-/** Whether `words` appears in `text` as whole words, so "art" is not found in "partial". */
 function holdsWords(text: string, words: string): boolean {
   const wordChar = (char = "") => /[\p{L}\p{M}\p{N}]/u.test(char);
   for (let at = text.indexOf(words); at !== -1; at = text.indexOf(words, at + 1))
@@ -112,7 +99,6 @@ function holdsWords(text: string, words: string): boolean {
 }
 
 function applyOperation(current: string, operation: MemoryOperation, show: ShowLines): MemoryEdit {
-  // The prompt shows memory escaped, so a model copying from it sends the escaped text.
   const fact = unescapePromptData(operation.action === "remove" ? "" : operation.content)
     .trim()
     .replace(/\r\n/g, "\n");
@@ -128,7 +114,6 @@ function applyOperation(current: string, operation: MemoryOperation, show: ShowL
   const lines = current.replace(/\r\n/g, "\n").split("\n");
   const found = findEntries(lines, target, show);
   if ("error" in found) return found;
-  // Copies of one entry state one fact, so all of them change: the first is replaced, the rest go.
   for (const [index, range] of [...found.entries()].reverse()) {
     const next = index === 0 && operation.action === "replace" ? fact.split("\n") : [];
     lines.splice(range.start, range.end - range.start + 1, ...next);
@@ -136,11 +121,6 @@ function applyOperation(current: string, operation: MemoryOperation, show: ShowL
   return { content: lines.join("\n") };
 }
 
-/**
- * The entry (line, or lines for a multi-line quote) old_text names, with any identical
- * copies: a whole entry first, then an exact quote, then one that differs only in quotes,
- * dashes or spacing.
- */
 function findEntries(
   lines: string[],
   target: string,
@@ -171,7 +151,6 @@ function findEntries(
     const shown = show(lines);
     return {
       error: "old_text matches more than one entry. Quote more of the one to change.",
-      // Copies of one entry can be hidden differently, so each way it is shown is listed.
       entries: [...new Set(matches.map((m) => shown.slice(m.start, m.end + 1).join("\n")))],
     };
   }
@@ -202,7 +181,6 @@ function normalized(text: string): string {
 }
 
 function closestEntries(lines: string[], target: string, show: ShowLines): string[] {
-  // The marker is not wording an entry holds, so it never ranks one.
   const words = (text: string) =>
     new Set(
       text
@@ -211,7 +189,6 @@ function closestEntries(lines: string[], target: string, show: ShowLines): strin
         .match(/[\p{L}\p{N}]+/gu) ?? [],
     );
   const wanted = words(target);
-  // Scored as shown, so hidden words neither rank an entry nor reveal themselves by its rank.
   const shown = show(lines);
   return shown
     .map((line, i) => ({ i, score: [...words(line)].filter((w) => wanted.has(w)).length }))
@@ -252,10 +229,6 @@ function archiveQueryTokens(query: string): string[] {
   return [...new Set(tokens)];
 }
 
-/**
- * Formats archived memory entries for read_memory_archive, optionally filtered by keywords.
- * Archived entries are kept out of the prompt so they are never mistaken for active rules.
- */
 export function readMemoryArchiveEntries(
   archives: readonly MemoryArchiveDocument[],
   query?: string,

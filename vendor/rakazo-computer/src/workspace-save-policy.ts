@@ -1,42 +1,3 @@
-// Modified from upstream elie222/rakazo@fd7a6689425773a401f03ec01935c7a895fab407:
-// replaced @rakazo/logging bestEffort with local catch cleanup and NodeNext .ts imports.
-
-import { constants } from "node:fs";
-import { lstat, open } from "node:fs/promises";
-import path from "node:path";
-import { shellQuote } from "./shell-quote.ts";
-import type { WorkspaceExportLimits } from "./types.ts";
-
-const GIB = 1024 ** 3;
-/** Saved homes are read back within `DEFAULT_HOME_ARCHIVE_LIMITS`, so a save cannot exceed it. */
-const MAX_SAVE_GIB = 100;
-
-/** The default most one save copies; a larger home keeps running unsaved. */
-export const WORKSPACE_SAVE_LIMITS: WorkspaceExportLimits = {
-  maxBytes: 5 * GIB,
-  maxFiles: 1_000_000,
-};
-
-/**
- * The save limits a deployment runs with: `WORKSPACE_SAVE_MAX_GB` (GiB; decimals such as 0.5
- * are allowed, up to 100) replaces the byte limit, and the file limit stays. Unset or empty
- * keeps 5 GiB.
- */
-export function workspaceSaveLimits(
-  source: { WORKSPACE_SAVE_MAX_GB?: string } = {},
-): WorkspaceExportLimits {
-  const value = source.WORKSPACE_SAVE_MAX_GB?.trim();
-  if (!value) return WORKSPACE_SAVE_LIMITS;
-  const gib = Number(value);
-  const maxBytes = Math.floor(gib * GIB);
-  if (!/^\d+(\.\d+)?$/.test(value) || maxBytes < 1 || gib > MAX_SAVE_GIB) {
-    throw new Error(
-      `WORKSPACE_SAVE_MAX_GB must be a number of GiB between 0 and ${MAX_SAVE_GIB}, such as 5 or 20`,
-    );
-  }
-  return { ...WORKSPACE_SAVE_LIMITS, maxBytes };
-}
-
 const browserDirectories = [
   "Cache",
   "Code Cache",
@@ -96,7 +57,6 @@ const exclusions = [
 ] as const;
 const rules = exclusions.map((rule) => ({ ...rule, regex: new RegExp(`^${rule.pattern}$`) }));
 
-/** Paths are relative to the home; file patterns never exclude directories. */
 export function shouldSkipPortableWorkspaceFile(relative: string, isDirectory = false): boolean {
   const segments = relative.replace(/^\.\//, "").split("/");
   return rules.some((rule) =>
@@ -110,65 +70,5 @@ export function shouldSkipPortableWorkspaceFile(relative: string, isDirectory = 
   );
 }
 
-/** Cache Directory Tagging (bford.info/cachedir): build tools mark rebuildable output this way. */
-const CACHE_DIRECTORY_TAG = "CACHEDIR.TAG";
 export const CACHE_DIRECTORY_SIGNATURE = "Signature: 8a477f597d28d172789f06886806bc55";
-const MAX_PRUNED_CACHE_DIRECTORIES = 1000;
-/** Real tags are a few lines; a larger file is not one, and the shell check never reads it. */
 export const MAX_CACHE_DIRECTORY_TAG_BYTES = 1024;
-
-/** True when any parent directory segment of `key` is in `dirs` (O(depth) lookup). */
-export function isInsideDirectorySet(key: string, dirs: ReadonlySet<string>): boolean {
-  if (dirs.size === 0) return false;
-  let slash = key.indexOf("/");
-  while (slash !== -1) {
-    if (dirs.has(key.slice(0, slash))) return true;
-    slash = key.indexOf("/", slash + 1);
-  }
-  return false;
-}
-
-/** True when `directory` holds a cache directory tag; a save leaves the whole directory out. */
-export async function isTaggedCacheDirectory(directory: string): Promise<boolean> {
-  const tag = path.join(directory, CACHE_DIRECTORY_TAG);
-  const info = await lstat(tag).catch(() => null);
-  if (!info?.isFile() || info.size >= MAX_CACHE_DIRECTORY_TAG_BYTES) return false;
-  const handle = await open(
-    tag,
-    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-  ).catch(() => null);
-  if (!handle) return false;
-  try {
-    const expected = Buffer.from(CACHE_DIRECTORY_SIGNATURE);
-    const { buffer, bytesRead } = await handle.read(
-      Buffer.alloc(expected.length),
-      0,
-      expected.length,
-      0,
-    );
-    return bytesRead === expected.length && buffer.equals(expected);
-  } catch {
-    return false;
-  } finally {
-    await handle.close().catch(() => undefined);
-  }
-}
-
-export function workspaceSaveFindCommand(): string {
-  const excluded = exclusions
-    .map(({ pattern, kind }) => {
-      const type = kind === "directory" ? "-type d " : kind === "file" ? "-type f " : "";
-      return `\\( ${type}-regex ${shellQuote(`./${pattern}`)} \\)`;
-    })
-    .join(" -o ");
-  const find = "find . -regextype posix-extended";
-  const script = [
-    "export LC_ALL=C",
-    `tags=$(${find} \\( ${excluded} \\) -prune -o -name ${CACHE_DIRECTORY_TAG} -type f -size -${MAX_CACHE_DIRECTORY_TAG_BYTES}c ! -path ./${CACHE_DIRECTORY_TAG} ! -path '*\n*' -exec awk ${shellQuote(`FNR == 1 && index($0, "${CACHE_DIRECTORY_SIGNATURE}") == 1 { print FILENAME } { nextfile }`)} {} + 2>/dev/null | head -n ${MAX_PRUNED_CACHE_DIRECTORIES} | sed -e 's|/${CACHE_DIRECTORY_TAG.replace(".", "\\.")}$||' -e 's/[][*?\\\\]/\\\\&/g' -e 'i\\\n-o\\\n-path')`,
-    "IFS='\n'",
-    "set -f",
-    'set -- $tags \\) \\) -prune -o -type f "$@"',
-    `exec ${find} \\( ${excluded} -o -type d \\( -false "$@"`,
-  ].join("\n");
-  return `sh -c ${shellQuote(script)} workspace-save`;
-}

@@ -1,12 +1,4 @@
-// Modified from upstream elie222/rakazo@fd7a6689425773a401f03ec01935c7a895fab407
-// (packages/adapters/src/integrations/connector-safety.ts,
-//  packages/adapters/src/runtime/pi/pi-runtime-errors.ts,
-//  packages/core/src/messages/events.ts):
-// standalone extraction of redactKeptToolText, sanitizeSensitiveText, and redactSecrets
-// with zero external workspace dependencies.
-
-export const REDACTED_MARKER = "[redacted]";
-
+const REDACTED_MARKER = "[redacted]";
 const MIN_SECRET_LINE_LENGTH = 16;
 const STRING_FIELD = /("([\w.-]+)"\s*:\s*)"(?:[^"\\]|\\.)*"/g;
 const CREDENTIAL_NAME = /api[._-]?key|token|password|passwd|secret|authorization|credential/i;
@@ -26,7 +18,7 @@ function protectedValues(secrets: Iterable<string>): string[] {
   return [...values];
 }
 
-export function redactSecrets(value: string, secrets: readonly string[]): string {
+function redactSecrets(value: string, secrets: readonly string[]): string {
   const needles = protectedValues(secrets);
   if (needles.length === 0 || !value) return value;
   const spans: Array<[number, number]> = [];
@@ -63,7 +55,7 @@ function redactJwtText(message: string): string {
     const segments = candidate.split(".");
     const kept: string[] = [];
     for (let index = 0; index < segments.length; index++) {
-      const segment = segments[index]!;
+      const segment = segments[index] ?? "";
       const start = index + 2 < segments.length ? segment.indexOf("eyJ") : -1;
       if (start < 0 || start + 3 === segment.length) kept.push(segment);
       else {
@@ -75,7 +67,7 @@ function redactJwtText(message: string): string {
   });
 }
 
-export function sanitizeSensitiveText(message: string): string {
+function sanitizeSensitiveText(message: string): string {
   return redactJwtText(
     message
       .replace(/sk-or-v1-[a-zA-Z0-9]+/g, "[redacted]")

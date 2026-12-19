@@ -1,32 +1,24 @@
-// Modified from upstream elie222/rakazo@fd7a6689425773a401f03ec01935c7a895fab407
-// (packages/adapters/src/runtime/context/tool-result-recovery.ts):
-// declared ToolResultRecovery.secrets explicitly for erasableSyntaxOnly;
-// wired local ./text-boundary.ts, ./redact-text.ts, and .ts NodeNext imports.
-
 import { randomBytes } from "node:crypto";
 import { redactKeptToolText } from "./redact-text.ts";
 import { sliceWellFormed, textBoundary } from "./text-boundary.ts";
 import {
-  expireToolResultNotice,
-  RECOVERABLE_TEXT_OMITTED,
   TOOL_RESULT_BAD_OFFSET,
   TOOL_RESULT_UNAVAILABLE,
   toolResultRecoveryNotice,
 } from "./tool-result-recovery.prompt.ts";
-import { READ_TOOL_RESULT, readToolResult } from "./tool-result-recovery.tool-definition.ts";
 
 const RESULT_MAX_BYTES = 1_000_000;
 const ATTEMPT_MAX_BYTES = 4_000_000;
 const PAGE_MAX_BYTES = 4_096;
 
-function encodePage(text: string, offset: number, size: number, hasMore = false): string {
+function encodePage(text: string, offset: number, size: number): string {
   const encode = (length: number) => {
     const part = sliceWellFormed(text, length);
     return JSON.stringify({
       untrusted: true,
       text: part,
       offset,
-      ...(hasMore || part.length < text.length ? { nextOffset: offset + part.length } : {}),
+      ...(part.length < text.length ? { nextOffset: offset + part.length } : {}),
     });
   };
   let low = 0;
@@ -39,29 +31,6 @@ function encodePage(text: string, offset: number, size: number, hasMore = false)
   return encode(low);
 }
 
-/** Keep the cursor aligned with the text the model actually receives under context pressure. */
-export function shortenToolResultPage(source: string, size: number): string | undefined {
-  try {
-    const page = JSON.parse(source) as {
-      untrusted?: unknown;
-      text?: unknown;
-      offset?: unknown;
-      nextOffset?: unknown;
-    } | null;
-    if (
-      page?.untrusted === true &&
-      typeof page.text === "string" &&
-      typeof page.offset === "number" &&
-      Number.isSafeInteger(page.offset)
-    )
-      return encodePage(page.text, page.offset, size, page.nextOffset !== undefined);
-  } catch {
-    return undefined;
-  }
-  return undefined;
-}
-
-/** One store per runtime invocation, shared by neither other agents nor resumed attempts. */
 export class ToolResultRecovery {
   private readonly results = new Map<string, string>();
   private readonly ids = new Map<string, string>();
@@ -113,15 +82,3 @@ export class ToolResultRecovery {
     return encodePage(text.slice(offset), offset, PAGE_MAX_BYTES);
   }
 }
-
-export {
-  expireToolResultNotice,
-  READ_TOOL_RESULT,
-  RECOVERABLE_TEXT_OMITTED,
-  readToolResult,
-  sliceWellFormed,
-  textBoundary,
-  TOOL_RESULT_BAD_OFFSET,
-  TOOL_RESULT_UNAVAILABLE,
-  toolResultRecoveryNotice,
-};

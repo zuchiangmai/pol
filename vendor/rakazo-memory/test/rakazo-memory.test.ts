@@ -1,8 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  ARCHIVE_EMPTY_NOTE,
-  ARCHIVE_INACTIVE_NOTE,
-  ARCHIVE_NO_MATCH_NOTE,
   agentMemoryMaxBytes,
   appendMemoryFact,
   botMemoryMaxBytes,
@@ -10,21 +7,19 @@ import {
   byteLength,
   droppedQuotes,
   editMemory,
+  endDate,
   escapePromptData,
   INBOUND_PAYLOAD_TAG,
   latestEndedDate,
   MEMORY_INDEX_PATH,
+  type MemoryOperation,
   type MemoryPromptDocument,
   readMemoryArchiveEntries,
   runRecallQuery,
   splitEndedEntries,
   stampMemoryEntry,
   truncateUtf8,
-  unescapePromptData,
-  validTimezoneOrUtc,
   wallClock,
-  withoutSavedDate,
-  withoutStamp,
 } from "../src/index.ts";
 
 afterEach(() => {
@@ -33,15 +28,14 @@ afterEach(() => {
 
 describe("rakazo-memory expiry and wallClock", () => {
   it("computes wallClock with pure Intl.DateTimeFormat and falls back to UTC on invalid zone", () => {
-    expect(validTimezoneOrUtc("Asia/Bangkok")).toBe("Asia/Bangkok");
-    expect(validTimezoneOrUtc("Not/A_Zone")).toBe("UTC");
     expect(wallClock(new Date("2026-03-20T11:30:00Z"), "UTC")).toBe("2026-03-20T11:30:00");
+    expect(wallClock(new Date("2026-03-20T11:30:00Z"), "Etc/GMT-7")).toBe("2026-03-20T18:30:00");
     expect(wallClock(new Date("2026-03-20T11:30:00Z"), "Bad/Zone")).toBe("2026-03-20T11:30:00");
     expect(latestEndedDate(new Date("2026-03-20T11:30:00Z"))).toBe("2026-03-19");
     expect(latestEndedDate(new Date("2026-03-20T12:30:00Z"))).toBe("2026-03-20");
   });
 
-  it("stamps temporary and lasting entries, strips saved dates, and splits ended entries", () => {
+  it("stamps temporary and lasting entries, restamps existing entries, and splits ended entries", () => {
     expect(stampMemoryEntry("Hold sends.", "2026-03-05", "2026-03-20")).toBe(
       "Hold sends. (saved 2026-03-05, ends 2026-03-20)",
     );
@@ -51,10 +45,11 @@ describe("rakazo-memory expiry and wallClock", () => {
     expect(stampMemoryEntry("Hold sends.", "2026-03-05", "2026-02-30")).toBe(
       "Hold sends. (saved 2026-03-05, ends when 2026-02-30)",
     );
-    expect(withoutStamp("Prefers tea. (saved 2026-03-05, ends 2026-03-20)")).toBe("Prefers tea.");
-    expect(withoutSavedDate("Prefers tea. (saved 2026-03-05, ends 2026-03-20)")).toBe(
-      "Prefers tea. (ends 2026-03-20)",
-    );
+    expect(
+      stampMemoryEntry("Prefers tea. (saved 2026-03-01, ends 2026-03-10)", "2026-03-05"),
+    ).toBe("Prefers tea. (saved 2026-03-05)");
+    expect(endDate("No visits to flat 3. (saved 2026-03-05, ends 2026-03-19)")).toBe("2026-03-19");
+    expect(endDate("Quote 7 days. (saved 2026-03-05, ends when the backlog clears)")).toBeNull();
 
     const content = [
       "Plumbing goes to Flowright. (saved 2026-03-01)",
@@ -97,7 +92,7 @@ describe("rakazo-memory prompt budget and ordering", () => {
     expect(text).toBeDefined();
     expect(text).toContain("## Your memory: MEMORY.md (revision 2, 14 of 4096 bytes)");
     expect(text).toContain("## Shared memory: SHARED_MEMORY.md (revision 4)");
-    expect(text!.indexOf("Bot preference")).toBeLessThan(text!.indexOf("Shared rule"));
+    expect((text ?? "").indexOf("Bot preference")).toBeLessThan((text ?? "").indexOf("Shared rule"));
     expect(text).toContain("&lt;/durable_memory&gt; &amp; note");
     expect(plan.usedBytes).toBeLessThanOrEqual(agentMemoryMaxBytes());
   });
@@ -139,12 +134,12 @@ describe("rakazo-memory prompt budget and ordering", () => {
 describe("rakazo-memory editMemory 4KB guard and archive search", () => {
   it("applies atomic edits, dedupes saved dates, and rejects >4KB growth", () => {
     const initial = "# Memory\n- Lives in London. (saved 2026-03-01)\n";
-    expect(
-      editMemory(initial, [
-        { action: "add", content: "- Lives in London. (saved 2026-03-09)" },
-        { action: "add", content: "- Works at ZuChiangMai." },
-      ]),
-    ).toEqual({
+    expect(appendMemoryFact(initial, "- Lives in London. (saved 2026-03-09)")).toBe(initial);
+    const operations: MemoryOperation[] = [
+      { action: "add", content: "- Lives in London. (saved 2026-03-09)" },
+      { action: "add", content: "- Works at ZuChiangMai." },
+    ];
+    expect(editMemory(initial, operations)).toEqual({
       content: `${initial}- Works at ZuChiangMai.\n`,
       alreadySaved: ["- Lives in London."],
     });
@@ -169,13 +164,16 @@ describe("rakazo-memory editMemory 4KB guard and archive search", () => {
         "- Alert <api> & <db>\n",
         [{ action: "replace", old_text: "&lt;api&gt;", content: "- Alert &lt;web&gt;" }],
       ),
-    ).toEqual({ content: `- Alert ${unescapePromptData("&lt;web&gt;")}\n` });
+    ).toEqual({ content: "- Alert <web>\n" });
 
     expect(droppedQuotes('Approved "Hello world".\n', "Other line.\n")).toEqual(['"Hello world"']);
   });
 
   it("retrieves English and unspaced CJK archive entries up to 8KB", () => {
-    expect(readMemoryArchiveEntries([])).toEqual({ content: "", note: ARCHIVE_EMPTY_NOTE });
+    expect(readMemoryArchiveEntries([])).toEqual({
+      content: "",
+      note: "The memory archive is empty.",
+    });
 
     const botArchive = [
       "# Archive",
@@ -190,19 +188,31 @@ describe("rakazo-memory editMemory 4KB guard and archive search", () => {
       { scope: "bot", content: botArchive },
       { scope: "user", content: "Shared old rule." },
     ]);
-    expect(all.note).toBe(ARCHIVE_INACTIVE_NOTE);
+    expect(all.note).toBe("These entries are archived/ended and no longer active.");
     expect(all.content).toContain("## Your archive");
     expect(all.content).toContain("## Shared archive\nShared old rule.");
 
-    const enMatch = readMemoryArchiveEntries([{ scope: "bot", content: botArchive }], "customs VF-2026-Q3");
+    const enMatch = readMemoryArchiveEntries(
+      [{ scope: "bot", content: botArchive }],
+      "customs VF-2026-Q3",
+    );
     expect(enMatch.content).toContain("Vega Freight Iberia");
     expect(enMatch.content).not.toContain("Algeciras");
 
-    const zhMatch = readMemoryArchiveEntries([{ scope: "bot", content: botArchive }], "上季度的报关行");
+    const zhMatch = readMemoryArchiveEntries(
+      [{ scope: "bot", content: botArchive }],
+      "上季度的报关行",
+    );
     expect(zhMatch.content).toContain("织女星货运");
 
-    const noMatch = readMemoryArchiveEntries([{ scope: "bot", content: botArchive }], "missing-topic");
-    expect(noMatch).toEqual({ content: "", note: ARCHIVE_NO_MATCH_NOTE });
+    const noMatch = readMemoryArchiveEntries(
+      [{ scope: "bot", content: botArchive }],
+      "missing-topic",
+    );
+    expect(noMatch).toEqual({
+      content: "",
+      note: "No archived entries matched that query. Call read_memory_archive without a query to read the archive.",
+    });
   });
 });
 
