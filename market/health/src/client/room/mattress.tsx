@@ -139,7 +139,7 @@ function Panel({
       return r ? [{ code, ...r }] : [];
     });
   const live = rowsOf(BED_LIVE);
-  const results = rowsOf(BED_NIGHT);
+  const results = rowsOf(BED_NIGHT).filter((r) => bed?.nights.some((n) => r.at >= n.start && r.at - n.end < SAME_NIGHT_MS));
   const newest = Math.max(...results.map((r) => (r.value === null ? 0 : r.at)), 0);
   const night = newest ? results.map((r) => ({ ...r, value: newest - r.at < SAME_NIGHT_MS ? r.value : null })) : [];
   const bedMs = inBedMs(series, side);

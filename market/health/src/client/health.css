@@ -287,6 +287,7 @@
   .h-body:has(.h-stay-page) { inline-size: min(100%, 1120px); }
   .h-stay-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
   .h-stay-main, .h-stay-side { min-inline-size: 0; }
+  .h-stay-main { display: flex; flex-direction: column; gap: 20px; }
   .h-stay-side .h-air { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .h-live { gap: 14px; }
   .h-live-k { margin: 0; font-size: 13px; font-weight: 500; color: var(--h-muted); }
@@ -391,6 +392,7 @@
   .h-nt-x .h-nt-p { block-size: 16px; background: none; overflow: visible; }
   .h-nt-x .h-nt-p span { position: absolute; translate: -50% 0; white-space: nowrap; font-size: 11px; color: var(--h-muted); font-variant-numeric: tabular-nums; }
   .h-nt-x .h-nt-p span[data-end] { translate: -100% 0; }
+  .h-nt-x .h-nt-p span[data-start] { translate: 0 0; }
   .h-nt-note { margin: 0; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--h-muted); }
   .h-nt-sw { flex: none; inline-size: 14px; block-size: 10px; border-radius: 3px; background: color-mix(in srgb, var(--h-warn) 30%, transparent); }
   .h-nt-t summary { display: list-item; min-block-size: 24px; padding-block: 8px; font-size: 13px; color: var(--h-muted); cursor: pointer; }

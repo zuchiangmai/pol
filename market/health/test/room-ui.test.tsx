@@ -7,12 +7,14 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { HealthApp } from "../src/client/app.tsx";
+import { roomNightData } from "../src/client/chat/chat-room.ts";
 import type { ChatRun } from "../src/client/chat/chat-run.ts";
 import { createDbClient, type DbStatus } from "../src/client/db/client.ts";
 import { createDeps, type Deps } from "../src/client/deps.ts";
 import type { Live } from "../src/client/face.ts";
 import type { RoomReport } from "../src/client/lib/health/db/room-report.ts";
 import type { RoomNight } from "../src/client/lib/health/score/room/report.ts";
+import type { Night } from "../src/client/lib/health/score/sleep/night.ts";
 import { LiveCtx } from "../src/client/parts.tsx";
 import { comfortOf, RoomChart, zoneOf } from "../src/client/room/room-chart.tsx";
 import type { RoomStay } from "../src/client/room/room-flow.ts";
@@ -462,18 +464,42 @@ test("a room with one mattress shows its bed temperature once, with no sides to 
 });
 
 const withReadings =
-  (readings: { side: null; code: string; value: number | null; at: number }[], series: unknown[] = [], hours = 10) =>
+  (readings: { side: null; code: string; value: number | null; at: number }[], series: unknown[] = [], hours = 10, nights: Night[] = []) =>
   (d: Deps) => {
     fakeRoom(d, [stayOf({ sides: [], from: NOW - hours * 3_600_000 })]);
     d.fd.kind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: [] });
     const rpc = d.db.rpc;
     const latest = async () => readings;
     const drawn = async () => series;
-    d.db = {
-      ...d.db,
-      rpc: new Proxy(rpc, { get: (o, k) => (k === "roomLatest" ? latest : k === "roomSeries" ? drawn : Reflect.get(o, k)) }),
-    };
+    const slept = async () => (nights.length ? [{ side: null, nights, daily: [] }] : []);
+    const fake: Record<string, unknown> = { roomLatest: latest, roomSeries: drawn, roomNights: slept };
+    d.db = { ...d.db, rpc: new Proxy(rpc, { get: (o, k) => (typeof k === "string" && k in fake ? fake[k] : Reflect.get(o, k)) }) };
   };
+
+const sleptUntil = (end: number): Night => ({
+  day: new Date(end + 7 * 3_600_000).toISOString().slice(0, 10),
+  sourceId: 1,
+  kind: "total",
+  start: end - 7 * 3_600_000,
+  end,
+  tz: 420,
+  asleepMs: null,
+  bedMs: 7 * 3_600_000,
+  naps: [],
+  napMs: 0,
+  efficiency: null,
+  stages: null,
+});
+
+test("whole-night results that came in after a nap aren't shown as the latest night", async () => {
+  vi.setSystemTime(NOW);
+  const r = (code: string, value: number) => ({ side: null, code, value, at: NOW - 600_000 });
+  const page = await open("s/e1-east", withReadings([r("x:bed_occupied", 1), r("x:bed_sleep_quality_score", 91)]));
+  const text = page.box.querySelector(".h-matt")?.textContent ?? "";
+  expect(text).toContain("Bed presenceIn bed");
+  expect(text).not.toContain("Latest night");
+  expect(text).not.toContain("91");
+});
 
 test("a connected mattress shows who-is-in-bed, its settings, time in bed and the latest night", async () => {
   vi.setSystemTime(NOW);
@@ -503,6 +529,8 @@ test("a connected mattress shows who-is-in-bed, its settings, time in bed and th
           buckets: [{ at: NOW - 9 * 3_600_000, avg: 1, min: 1, max: 1, ms: 8 * 3_600_000, imp: "" }],
         },
       ],
+      10,
+      [sleptUntil(NOW - 3_600_000)],
     ),
   );
   const text = page.box.querySelector(".h-matt")?.textContent ?? "";
@@ -534,6 +562,7 @@ test("a night with a disconnect says the time in bed may be short, and a score m
         },
       ],
       48,
+      [sleptUntil(NOW - 26 * H), sleptUntil(NOW - 2 * H)],
     ),
   );
   const text = page.box.querySelector(".h-matt")?.textContent ?? "";
@@ -661,7 +690,7 @@ test("after checking out, the home screen shows the last stay in a small card th
   expect(box.querySelector(".h-sroom")).toBeNull();
   const card = box.querySelector('.h-cat[data-cat="room"]');
   expect(card?.textContent).toContain("E2 West");
-  expect(card?.textContent).toContain("2 stays");
+  expect(card?.textContent).toContain("3 stays");
   expect(card?.textContent).toContain("2 nights");
   expect(card?.textContent).toContain("22.5 °C");
   await click(card?.querySelector(".h-report"));
@@ -670,7 +699,7 @@ test("after checking out, the home screen shows the last stay in a small card th
   expect(went.at(-1)).toBe("health/sleep-room/history");
 });
 
-test("the stay history lists past stays of five hours or more, newest first, and opens one", async () => {
+test("the stay history lists every past stay, however short, newest first, and opens one", async () => {
   vi.setSystemTime(NOW);
   const { box, went } = await open("sleep-room/history", (d) => {
     fakeRoom(d, []);
@@ -678,7 +707,7 @@ test("the stay history lists past stays of five hours or more, newest first, and
   });
   expect(box.querySelector("h1")?.textContent).toBe("Stay History");
   const rows = [...box.querySelectorAll(".h-hist-list .h-report")];
-  expect(rows.map((r) => r.querySelector("b")?.textContent)).toEqual(["E2 West", "E1 East"]);
+  expect(rows.map((r) => r.querySelector("b")?.textContent)).toEqual(["E2 West", "E1 East", "E3 West"]);
   expect(box.textContent).not.toContain("Checked in");
   await click(rows[1]);
   expect(went.at(-1)).toBe("health/sleep-room/history/AAAAAAAAAAAAAAAAAAAAAw");
@@ -784,7 +813,7 @@ test("while checked in, the stay page leads to earlier stays", async () => {
     fakePast(d);
   });
   const row = [...box.querySelectorAll("button")].find((b) => b.textContent?.includes("Stay History"));
-  expect(row?.textContent).toContain("2 stays");
+  expect(row?.textContent).toContain("3 stays");
   await click(row);
   expect(went.at(-1)).toBe("health/sleep-room/history");
 });
@@ -873,6 +902,8 @@ const roomNight = (o: Partial<RoomNight> = {}): RoomNight => {
   };
   return {
     day: "2026-12-07",
+    kind: "night",
+    brief: false,
     window,
     basis: "bed",
     source: "E1 East",
@@ -972,8 +1003,8 @@ test("the stay page says how the room is now and how the night went", async () =
   const night = box.querySelector(".h-nr");
   expect(night?.textContent).toContain("11:00 PM – 7:00 AM");
   expect(night?.textContent).toContain("Asleep for 78% of the time in bed");
-  expect(night?.textContent).toContain("CO₂ built up during the night");
-  expect(night?.textContent).toContain("Longest stretch: 1:00 AM – 6:00 AM. Night average: 1,250 ppm.");
+  expect(night?.textContent).toContain("CO₂ was high much of the time");
+  expect(night?.textContent).toContain("Longest stretch: 1:00 AM – 6:00 AM. Average: 1,250 ppm.");
   expect(night?.textContent).toContain("Usually 55 bpm");
   expect(night?.textContent).toContain("8 bpm higher");
   expect(night?.textContent).toContain("Compared after 3 more nights");
@@ -984,7 +1015,7 @@ test("the timeline reads out one moment across every row, by keyboard and for sc
   vi.setSystemTime(NOW);
   const { box } = await open("sleep-room/stay", withReport({ nights: [roomNight()] }));
   const slider = box.querySelector<HTMLElement>('.h-nt [role="slider"]');
-  expect(slider?.getAttribute("aria-valuetext")).toBe("Whole night, averages");
+  expect(slider?.getAttribute("aria-valuetext")).toBe("Averages");
   const press = async (key: string, shiftKey = false) => {
     await act(async () => void slider?.dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey, bubbles: true })));
   };
@@ -996,7 +1027,7 @@ test("the timeline reads out one moment across every row, by keyboard and for sc
   await press("End");
   expect(slider?.getAttribute("aria-valuetext")).toMatch(/^6:59 AM, Deep/);
   await press("Escape");
-  expect(slider?.getAttribute("aria-valuetext")).toBe("Whole night, averages");
+  expect(slider?.getAttribute("aria-valuetext")).toBe("Averages");
   expect(box.querySelectorAll(".h-nt table tbody tr")).toHaveLength(5);
 });
 
@@ -1010,11 +1041,99 @@ test("a night with air data only is called the room overnight, and says how to g
   expect(night?.textContent).not.toContain("Efficiency");
 });
 
-test("before the first night the page says when the report comes", async () => {
+const soFar = (o: Partial<RoomNight> = {}): RoomNight =>
+  clockWith({ kind: "stay", window: { start: NOW - 2 * H, end: NOW, tz: 420 }, findings: [], ...o });
+const clockWith = (o: Partial<RoomNight>): RoomNight => ({ ...clockNight(), ...o });
+
+test("from check-in the page reports on the stay so far, and says when the first night report comes", async () => {
   vi.setSystemTime(NOW);
-  const { box } = await open("sleep-room/stay", withReport({}, { stay: { from: NOW - 2 * H } }));
+  const { box } = await open("sleep-room/stay", withReport({ nights: [soFar()] }, { stay: { from: NOW - 2 * H } }));
+  expect(box.querySelector(".h-nr h2")?.textContent).toBe("Since you checked in");
+  expect(box.querySelector(".h-nr")?.textContent).toContain("The room in this time");
+  expect(box.querySelector(".h-nr")?.textContent).not.toMatch(/night|22:00/i);
   expect(box.textContent).toContain("Your first night report comes in the morning");
-  expect(box.textContent).toContain("Since you checked in");
+});
+
+test("a nap is called a nap, isn't compared with nights, and leaves the first night still to come", async () => {
+  vi.setSystemTime(NOW);
+  const nap = roomNight({
+    kind: "nap",
+    brief: true,
+    vitals: [{ key: "hr", value: 58, usual: null, nights: 0, delta: null, off: null, worse: false, run: 0 }],
+    findings: [],
+  });
+  const { box } = await open("sleep-room/stay", withReport({ nights: [nap] }));
+  expect(box.querySelector(".h-nr h2")?.textContent).toBe("Nap");
+  expect(box.querySelector(".h-nr")?.textContent).not.toContain("Compared after");
+  expect(box.textContent).toContain("Your first night report comes in the morning");
+  const home = await open("", withReport({ nights: [roomNight(), { ...nap, day: "2026-12-08" }] }));
+  expect(home.box.querySelector(".h-sroom-last")?.textContent).toContain("2 things to note");
+  const only = await open("", withReport({ nights: [nap] }));
+  expect(only.box.querySelector(".h-sroom-last")).toBeNull();
+});
+
+test("a long stay without a night says its report covers the last 24 hours", async () => {
+  vi.setSystemTime(NOW);
+  const { box } = await open(
+    "sleep-room/stay",
+    withReport({ nights: [soFar({ window: { start: NOW - 24 * H, end: NOW, tz: 420 } })] }, { stay: { from: NOW - 32 * H } }),
+  );
+  expect(box.querySelector(".h-nr h2")?.textContent).toBe("Last 24 hours");
+});
+
+test("someone who checks in in the morning sees the readings, not folded away", async () => {
+  const am = Date.UTC(2026, 11, 6, 23);
+  vi.setSystemTime(am);
+  const { box } = await open(
+    "sleep-room/stay",
+    withReport({ nights: [soFar({ window: { start: am - H, end: am, tz: 420 } })] }, { stay: { from: am - H, winTo: am } }),
+  );
+  expect(box.querySelector(".h-live")).toBeTruthy();
+  expect(box.querySelector(".h-live")?.hasAttribute("data-fold")).toBe(false);
+});
+
+test("a stay of minutes is kept in the history with how long it was, and opens", async () => {
+  vi.setSystemTime(NOW);
+  const id = "AAAAAAAAAAAAAAAAAAAAAw";
+  const set = (d: Deps) => {
+    fakeRoom(d, []);
+    const rpc = d.db.rpc;
+    const fake: Record<string, unknown> = {
+      roomStays: async () => [
+        { stay: id, room: "e1-east", name: "E1 East", from: NOW - 5 * H, to: NOW - 5 * H + 20 * MIN, tz_min: 420, bed: false },
+      ],
+      roomReport: async () => ({
+        nights: [soFar({ window: { start: NOW - 5 * H, end: NOW - 5 * H + 20 * MIN, tz: 420 } })],
+        more: false,
+        side: null,
+        unsure: false,
+      }),
+    };
+    d.db = { ...d.db, rpc: new Proxy(rpc, { get: (x, k) => (typeof k === "string" && k in fake ? fake[k] : Reflect.get(x, k)) }) };
+  };
+  const list = await open("sleep-room/history", set);
+  expect(list.box.querySelector(".h-hist-list")?.textContent).toContain("20 min");
+  expect(list.box.querySelector(".h-hist-list")?.textContent).not.toContain("night");
+  const page = await open(`sleep-room/history/${id}`, set);
+  expect(page.box.textContent).toMatch(/20 ?minTime in the room/);
+  expect(page.box.textContent).not.toMatch(/Nights/);
+  expect(page.box.querySelector(".h-nr h2")?.textContent).toBe("This stay");
+});
+
+test("what goes to the assistant says when it is a nap or the stay so far", () => {
+  const stay = roomNightData(soFar(), "E1 East");
+  expect(stay).toContain('kind="stay"');
+  expect(stay).not.toContain("22:00-07:00");
+  expect(
+    roomNightData(
+      roomNight({
+        kind: "nap",
+        brief: true,
+        vitals: [{ key: "hr", value: 58, usual: null, nights: 0, delta: null, off: null, worse: false, run: 0 }],
+      }),
+      "E1 East",
+    ),
+  ).toContain("not compared with earlier nights");
 });
 
 test("picking another night shows that night", async () => {
@@ -1024,7 +1143,7 @@ test("picking another night shows that night", async () => {
   expect(box.querySelectorAll(".h-nr-row button")).toHaveLength(2);
   await click(box.querySelector('[data-day="2026-12-06"]'));
   expect(box.querySelector(".h-nr h2")?.textContent).toBe("Sun, Dec 6");
-  expect(box.querySelector(".h-nr")?.textContent).toContain("The room was comfortable all night");
+  expect(box.querySelector(".h-nr")?.textContent).toContain("The room stayed comfortable");
 });
 
 test("old readings aren't passed off as how the room is now", async () => {
@@ -1116,7 +1235,7 @@ test("a sensor that stopped long ago has no say in how the room is now", async (
 test("handing a night to the assistant sends that night only, and says it may not be the person's", async () => {
   vi.setSystemTime(NOW);
   const { box, deps, went } = await open("sleep-room/stay", withReport({ nights: [clockNight("2026-12-06"), roomNight()] }));
-  await click(button(box, "Ask the Health Assistant about this night"));
+  await click(button(box, "Ask the Health Assistant about this"));
   expect(went.at(-1)).toBe("health/chat/new");
   const text = deps.draft.take()?.data?.text ?? "";
   expect(text).toContain('day="2026-12-07"');

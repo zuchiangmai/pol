@@ -97,11 +97,11 @@ function Days({ nights, day, pick, older }: { nights: RoomNight[]; day: string; 
   };
   return (
     <div className="h-nr-days">
-      <Button variant="ghost" className="h-nr-step" aria-label={t("Later night")} disabled={i <= 0} onClick={() => step(i - 1)}>
+      <Button variant="ghost" className="h-nr-step" aria-label={t("Later day")} disabled={i <= 0} onClick={() => step(i - 1)}>
         <ChevronLeft aria-hidden="true" />
       </Button>
       {/* biome-ignore lint/a11y/useSemanticElements: a row of day buttons, not a form */}
-      <div className="h-nr-row" ref={row} role="group" aria-label={t("Choose a night")}>
+      <div className="h-nr-row" ref={row} role="group" aria-label={t("Choose a day")}>
         {list.map((n) => (
           <button key={n.day} type="button" data-day={n.day} aria-pressed={n.day === day} onClick={() => pick(n.day)}>
             {dayText(n.day)}
@@ -115,14 +115,14 @@ function Days({ nights, day, pick, older }: { nights: RoomNight[]; day: string; 
         ))}
         {older ? (
           <button type="button" onClick={older}>
-            {t("Earlier nights")}
+            {t("Earlier days")}
           </button>
         ) : null}
       </div>
       <Button
         variant="ghost"
         className="h-nr-step"
-        aria-label={t("Earlier night")}
+        aria-label={t("Earlier day")}
         disabled={i < 0 || i >= list.length - 1}
         onClick={() => step(i + 1)}
       >
@@ -193,7 +193,7 @@ function Findings({ list, zone }: { list: Finding[]; zone: string }) {
   );
 }
 
-function VitalRow({ v }: { v: Vital }) {
+function VitalRow({ v, plain }: { v: Vital; plain: boolean }) {
   const usual =
     v.usual === null
       ? t("{n, plural, one {Compared after # more night} other {Compared after # more nights}}", { n: USUAL_AFTER - v.nights })
@@ -203,7 +203,7 @@ function VitalRow({ v }: { v: Vital }) {
     <li>
       <span className="h-nr-n">{vitalName(v.key)}</span>
       <b>{vitalValue(v.key, v.value)}</b>
-      <small>{usual}</small>
+      {plain ? null : <small>{usual}</small>}
       {v.usual !== null ? (
         <span className="h-tag" data-tone={v.worse ? "fair" : "ok"}>
           {v.off === "up" ? t("{by} higher", { by }) : v.off === "down" ? t("{by} lower", { by }) : t("As usual")}
@@ -213,7 +213,7 @@ function VitalRow({ v }: { v: Vital }) {
   );
 }
 
-function AirRow({ a }: { a: AirNight }) {
+function AirRow({ a, hush }: { a: AirNight; hush: boolean }) {
   const share = Math.round(a.share * 100);
   return (
     <li>
@@ -227,7 +227,7 @@ function AirRow({ a }: { a: AirNight }) {
           </span>
           {t("In range {n, number}% of the time", { n: share })}
         </span>
-      ) : (
+      ) : hush ? null : (
         <span className="h-nr-share">{t("Too little data to judge")}</span>
       )}
     </li>
@@ -274,12 +274,25 @@ export function NightReport({
   const zone = zoneOfNight(n.window);
   const { sleep } = n;
   const latest = n === nights.at(-1) && !past;
+  const thin = n.air.every((a) => !a.enough);
+  const heading =
+    n.kind === "stay"
+      ? n.window.start - stay.from >= TICK_MS
+        ? t("Last 24 hours")
+        : past
+          ? t("This stay")
+          : t("Since you checked in")
+      : n.kind === "nap"
+        ? t("Nap")
+        : latest
+          ? t("Latest night")
+          : dayText(n.day);
   const online = typeof navigator === "undefined" || navigator.onLine !== false;
   const span = spanClock(n.window.start, n.window.end, zone);
   const young = n.vitals.some((v) => v.usual !== null && v.nights < SETTLED_AFTER);
   const ask = () => {
     deps.draft.put({
-      text: t("Explain this night in the Sleep Room."),
+      text: t("Explain this Sleep Room report."),
       data: { label: t("Sleep Room · {day}", { day: dayText(n.day) }), text: roomNightData(n, name) },
     });
     deps.shell.go("health/chat/new");
@@ -287,9 +300,9 @@ export function NightReport({
   return (
     <section className="h-nr" aria-labelledby={id}>
       <header className="h-nr-h">
-        <h2 id={id}>{latest ? t("Latest night") : dayText(n.day)}</h2>
+        <h2 id={id}>{heading}</h2>
         <p>
-          {latest ? `${dayText(n.day)} · ` : ""}
+          {latest || n.kind !== "night" ? `${dayText(n.day)} · ` : ""}
           {span}
         </p>
         {n.early ? <span className="h-tag">{t("Early result")}</span> : null}
@@ -350,7 +363,7 @@ export function NightReport({
             <Card title={t("Heart and breathing")} about="Eight Sleep">
               <ul className="h-nr-m">
                 {n.vitals.map((v) => (
-                  <VitalRow key={v.key} v={v} />
+                  <VitalRow key={v.key} v={v} plain={n.brief} />
                 ))}
               </ul>
               <p className="h-nr-also">
@@ -364,13 +377,22 @@ export function NightReport({
             </Card>
           ) : null}
           {n.air.length ? (
-            <Card title={sleep ? t("The room while you slept") : t("The room overnight")}>
+            <Card
+              title={
+                n.kind === "stay"
+                  ? t("The room in this time")
+                  : sleep && (n.kind === "nap" || !n.brief)
+                    ? t("The room while you slept")
+                    : t("The room overnight")
+              }
+            >
               <ul className="h-nr-m">
                 {n.air.map((a) => (
-                  <AirRow key={a.code} a={a} />
+                  <AirRow key={a.code} a={a} hush={thin} />
                 ))}
               </ul>
-              {sleep || view.report.unsure ? null : (
+              {thin ? <p className="h-nr-also">{t("Too little data to judge yet. It takes at least 2 hours.")}</p> : null}
+              {sleep || view.report.unsure || n.kind === "stay" ? null : (
                 <p className="h-nr-also">
                   {past
                     ? t("There’s no sleep record for this night, so this covers 22:00–07:00.")
@@ -394,16 +416,16 @@ export function NightReport({
         heard={stay.winTo ?? null}
         zone={zone}
         fresh={n}
-        title={t("The whole night")}
+        title={n.kind === "night" ? t("The whole night") : t("The whole time")}
       />
       <div className="h-nr-ask">
         <Button variant="secondary" disabled={!online} onClick={ask}>
           <MessageCircle aria-hidden="true" />
-          {t("Ask the Health Assistant about this night")}
+          {t("Ask the Health Assistant about this")}
         </Button>
         <small>
           {online
-            ? t("Puts this night’s sleep, heart, breathing and room numbers in a new chat. They go to the AI service once you send it.")
+            ? t("Puts the numbers shown here in a new chat. They go to the AI service once you send it.")
             : t("Needs an internet connection.")}
         </small>
       </div>
@@ -411,16 +433,25 @@ export function NightReport({
   );
 }
 
-export function StaySummary({ report, nights }: { report: RoomReport; nights: number }) {
-  const slept = report.nights.flatMap((n) => (n.sleep?.asleepMs != null ? [{ day: n.day, ms: n.sleep.asleepMs }] : []));
-  const eff = report.nights.flatMap((n) => (n.sleep?.efficiency != null ? [n.sleep.efficiency] : []));
+export function StaySummary({ report, nights, ms }: { report: RoomReport; nights: number; ms: number }) {
+  const full = report.nights.filter((n) => n.kind === "night");
+  const rated = full.filter((n) => !n.brief);
+  const count = Math.max(nights, full.length);
+  const slept = rated.flatMap((n) => (n.sleep?.asleepMs != null ? [{ day: n.day, ms: n.sleep.asleepMs }] : []));
+  const eff = rated.flatMap((n) => (n.sleep?.efficiency != null ? [n.sleep.efficiency] : []));
   const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
   const best = slept.reduce<(typeof slept)[number] | null>((a, b) => (a && a.ms >= b.ms ? a : b), null);
-  const noted = report.nights.filter(notable).length;
+  const noted = full.filter(notable).length;
   return (
     <Card title={t("Your stay at a glance")}>
       <div className="h-slp-key">
-        <Stat label={t("Nights")}>{num(nights)}</Stat>
+        {count ? (
+          <Stat label={t("Nights")}>{num(count)}</Stat>
+        ) : (
+          <Stat label={t("Time in the room")}>
+            <Duration ms={ms} />
+          </Stat>
+        )}
         {slept.length ? (
           <Stat label={t("Average asleep")}>
             <Duration ms={mean(slept.map((s) => s.ms))} />
@@ -437,11 +468,11 @@ export function StaySummary({ report, nights }: { report: RoomReport; nights: nu
             <Duration ms={best.ms} />
           </Stat>
         ) : null}
-        <Stat label={t("Nights with something to note")}>{t("{n, number} of {all, number}", { n: noted, all: report.nights.length })}</Stat>
+        {full.length ? (
+          <Stat label={t("Nights with something to note")}>{t("{n, number} of {all, number}", { n: noted, all: full.length })}</Stat>
+        ) : null}
       </div>
-      {report.more ? (
-        <p className="h-nr-also">{t("Sleep and notes cover the last {n, number} nights.", { n: report.nights.length })}</p>
-      ) : null}
+      {report.more ? <p className="h-nr-also">{t("Sleep and notes cover the last {n, number} nights.", { n: full.length })}</p> : null}
     </Card>
   );
 }

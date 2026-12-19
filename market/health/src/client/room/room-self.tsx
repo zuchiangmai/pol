@@ -467,6 +467,8 @@ const TREND_MS = 2 * HOUR_MS;
 
 const CARD_CODES = [...AIR_CODES, "x:bed_temperature"];
 
+const CARD_NIGHTS = 3;
+
 export function RoomCard({ deps, room }: { deps: Deps; room: RoomView }) {
   const now = Date.now();
   const stay = room.shown && open(room.shown, now) ? room.shown : null;
@@ -479,7 +481,7 @@ export function RoomCard({ deps, room }: { deps: Deps; room: RoomView }) {
     .map((r) => ({ code: r.code, value: Number(r.value) }))
     .filter((r) => CARD_CODES.includes(r.code))
     .sort((a, b) => CARD_CODES.indexOf(a.code) - CARD_CODES.indexOf(b.code));
-  const view = useRoomReport(deps, stay, room.first.join(), 1);
+  const view = useRoomReport(deps, stay, room.first.join(), CARD_NIGHTS);
   if (!stay) return null;
   const said = now - (stay.winTo ?? stay.from) <= STALE_MS ? nowText(levelsOf(standing(room.readings, stay.winTo), {})) : null;
   const quiet = now - (stay.pulled ?? stay.from) > QUIET_MS;
@@ -731,8 +733,6 @@ export function liveStayOf(stays: readonly RoomStay[], now: number): RoomStay | 
   return stays.find((x) => open(x, now)) ?? null;
 }
 
-export const MIN_STAY_MS = 5 * HOUR_MS;
-
 export function usePastStays(deps: Deps, ready: boolean, key: string): RoomPastStay[] | null {
   const [all, setAll] = useState<RoomPastStay[] | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` changes when room data arrives, to ask again
@@ -740,7 +740,7 @@ export function usePastStays(deps: Deps, ready: boolean, key: string): RoomPastS
     if (!ready) return;
     let live = true;
     void deps.db.rpc.roomStays().then(
-      (r) => live && setAll(r.filter((s) => s.to - s.from >= MIN_STAY_MS)),
+      (r) => live && setAll(r),
       () => live && setAll([]),
     );
     return () => {

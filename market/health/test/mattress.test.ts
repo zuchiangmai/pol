@@ -112,6 +112,8 @@ function withWatch(side?: "left") {
     stay: STAY,
     rows: [
       { ...pt("x:bed_temperature", T0 + H, 30), ...(side ? { side } : {}) },
+      { ...pt("x:bed_occupied", T0 + H, 1), ...(side ? { side } : {}) },
+      { ...pt("x:bed_occupied", T0 + 8 * H, 0), ...(side ? { side } : {}) },
       { ...pt("loinc:8867-4", T0 + 9 * H, 90), ...(side ? { side } : {}) },
       { ...pt("x:daily_sleep_avg_hrv", T0 + 9 * H, 20), ...(side ? { side } : {}) },
     ],
@@ -307,4 +309,25 @@ it("gives a stay only its own nights and results", () => {
   stayIn(h, slept());
   expect(h.roomNights({ room: "e2-west", from: T0 + 10 * H, to: T0 + 12 * H })).toEqual([]);
   expect(h.roomNights({ room: "e1-west", from: T0, to: T0 + 12 * H })).toEqual([]);
+});
+
+it("keeps a whole-night result off the pages when the person only napped in that bed", () => {
+  const db = freshDb();
+  seedMetrics(db);
+  const h = createHandlers(db, { now: () => T0 + 12 * H });
+  h.importRoom({
+    room: "e1-west",
+    name: "E1 West",
+    stay: STAY,
+    rows: [
+      pt("x:bed_occupied", T0 + H, 1),
+      pt("x:bed_occupied", T0 + 2.5 * H, 0),
+      pt("x:daily_sleep_avg_hrv", T0 + 4 * H, 20),
+      pt("x:bed_time_slept", T0 + 4.2 * H, 7 * 3600),
+    ],
+  });
+  expect(h.roomNights({ room: "e1-west", from: T0, to: T0 + 6 * H })).toEqual([]);
+  const page = h.sleepPage({ today: "2026-12-07", age: null, days: 7 });
+  expect(page.daily).toEqual([]);
+  expect(page.nights.every((n) => n.asleepMs === null)).toBe(true);
 });

@@ -42,21 +42,30 @@ export function roomNightData(n: RoomNight, room: string): string {
       row("REM sleep", hm(n.sleep.stages.rem));
     }
     if (n.wakes !== null) row("Times awake for 2 minutes or more", String(n.wakes));
-  } else row("Sleep", "not recorded", "the window is a fixed 22:00-07:00, not the time asleep");
+  } else
+    row(
+      "Sleep",
+      "not recorded",
+      n.kind === "stay"
+        ? "the window is the stay, at most its last 24 h, not the time asleep"
+        : "the window is a fixed 22:00-07:00, not the time asleep",
+    );
   if (n.bedAsleepMs !== null) row("Time asleep by Eight Sleep", hm(n.bedAsleepMs), "the person's own device is used above");
   for (const v of n.vitals) {
     const [name, unit] = VITAL[v.key];
     row(
       name,
       `${one(v.value)} ${unit}`,
-      v.usual === null
-        ? `Eight Sleep; no usual range yet (${v.nights} earlier nights)`
-        : `Eight Sleep; median of ${v.nights} earlier nights ${one(v.usual)}${v.off ? `; unusual for ${v.run} night(s) in a row` : ""}`,
+      n.brief
+        ? "Eight Sleep; from a sleep under 3 h, not compared with earlier nights"
+        : v.usual === null
+          ? `Eight Sleep; no usual range yet (${v.nights} earlier nights)`
+          : `Eight Sleep; median of ${v.nights} earlier nights ${one(v.usual)}${v.off ? `; unusual for ${v.run} night(s) in a row` : ""}`,
     );
   }
   rows.push(...n.air.map((a) => airRow(a, tz)));
   return [
-    `<room-night room="${safe(room)}" day="${n.day}" from="${clock(start, tz)}" to="${clock(end, tz)}"${n.early ? ' status="early, may change"' : ""}>`,
+    `<room-night room="${safe(room)}" day="${n.day}" kind="${n.kind}" from="${clock(start, tz)}" to="${clock(end, tz)}"${n.early ? ' status="early, may change"' : ""}>`,
     "Eight Sleep data belongs to whoever slept in this bed and may not be the user. Its heart rate isn't the same as a watch reading. Nothing here is a diagnosis.",
     "| Metric | Value | Note |",
     "| --- | --- | --- |",

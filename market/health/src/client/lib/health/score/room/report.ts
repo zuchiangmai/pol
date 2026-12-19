@@ -50,8 +50,12 @@ export type Finding =
   | { id: "calm" }
   | { id: "steady" };
 
+type ReportKind = "night" | "nap" | "stay";
+
 export interface RoomNight {
   day: string;
+  kind: ReportKind;
+  brief: boolean;
   window: NightWindow;
   basis: "bed" | "own" | "clock";
   source: string | null;
@@ -189,6 +193,13 @@ export function vitalsOf(day: string, daily: readonly DailyValue[]): Vital[] {
   });
 }
 
+export function napVitals(day: string, daily: readonly DailyValue[]): Vital[] {
+  return vitalsOf(
+    day,
+    daily.filter((d) => d.day === day && (d.code === VITALS.hr.code || d.code === VITALS.low.code)),
+  );
+}
+
 function vitalsFinding(vitals: readonly Vital[]): Finding | null {
   const worse = (key: VitalKey) => vitals.find((v) => v.key === key && v.worse);
   const off = [worse("hr") ?? worse("low"), worse("hrv"), worse("breath")].filter((v): v is Vital => !!v);
@@ -213,15 +224,16 @@ function airFinding(a: AirNight): Finding | null {
   return { id: `air:${a.code}`, code: a.code, way, avg: a.avg, from, to, awake };
 }
 
-export function findingsOf(n: Pick<RoomNight, "sleep" | "early" | "air" | "vitals">): Finding[] {
+export function findingsOf(n: Pick<RoomNight, "sleep" | "early" | "brief" | "air" | "vitals">): Finding[] {
   const air = new Map(
     n.air.flatMap((a): [string, Finding][] => {
       const f = airFinding(a);
       return f ? [[a.code, f]] : [];
     }),
   );
-  const asleep = n.early ? null : (n.sleep?.asleepMs ?? null);
-  const efficiency = n.early ? null : (n.sleep?.efficiency ?? null);
+  const unrated = n.early || n.brief;
+  const asleep = unrated ? null : (n.sleep?.asleepMs ?? null);
+  const efficiency = unrated ? null : (n.sleep?.efficiency ?? null);
   const measured = n.air.filter((a) => a.enough);
   const list: (Finding | null | undefined)[] = [
     vitalsFinding(n.vitals),
@@ -254,6 +266,7 @@ const CLOCK_TO_H = 7;
 export function clockNights(
   a: { from: number; to: number; ended: boolean },
   offset: (at: number) => number,
+  least = NIGHT_MS,
 ): { day: string; window: NightWindow }[] {
   const out: { day: string; window: NightWindow }[] = [];
   const at = (n: number, hour: number): number => {
@@ -268,7 +281,7 @@ export function clockNights(
     if (!a.ended && close > a.to) break;
     const start = Math.max(a.from, at(n - 1, CLOCK_FROM_H));
     const end = Math.min(a.to, close);
-    if (end - start >= NIGHT_MS) out.push({ day: dayOf(n), window: { start, end, tz: offset(end) } });
+    if (end > start && end - start >= least) out.push({ day: dayOf(n), window: { start, end, tz: offset(end) } });
   }
   return out;
 }

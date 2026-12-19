@@ -7360,19 +7360,7 @@
       "s": "Fine dust guideline"
     },
     {
-      "s": "Later night"
-    },
-    {
-      "s": "Earlier night"
-    },
-    {
-      "s": "Earlier nights"
-    },
-    {
       "s": "Nights"
-    },
-    {
-      "s": "Choose a night"
     },
     {
       "s": "Something to note"
@@ -7406,9 +7394,6 @@
     },
     {
       "s": "Too little data to judge"
-    },
-    {
-      "s": "Explain this night in the Sleep Room."
     },
     {
       "s": "Sleep Room · {day}"
@@ -7462,12 +7447,6 @@
       "s": "The whole night"
     },
     {
-      "s": "Ask the Health Assistant about this night"
-    },
-    {
-      "s": "Puts this night’s sleep, heart, breathing and room numbers in a new chat. They go to the AI service once you send it."
-    },
-    {
       "s": "Needs an internet connection."
     },
     {
@@ -7486,13 +7465,7 @@
       "s": "Sleep and notes cover the last {n, number} nights."
     },
     {
-      "s": "Whole night, averages"
-    },
-    {
       "s": "Averages. Touch the chart to see a moment."
-    },
-    {
-      "s": "Time of night"
     },
     {
       "s": "Shaded: the longest time the air was out of range"
@@ -7579,34 +7552,7 @@
       "s": "heart rate was {by} lower"
     },
     {
-      "s": "Fine dust was high for much of the night"
-    },
-    {
-      "s": "CO₂ built up during the night"
-    },
-    {
-      "s": "The room was warm for much of the night"
-    },
-    {
-      "s": "The room was cool for much of the night"
-    },
-    {
-      "s": "The air was humid for much of the night"
-    },
-    {
-      "s": "The air was dry for much of the night"
-    },
-    {
       "s": "The average was above 15 µg/m³, the WHO guideline for a full day. Keep windows closed and use an air purifier if there is one."
-    },
-    {
-      "s": "In a study, sleep was a little less efficient when CO₂ averaged 1,000 ppm. More ventilation tonight can help."
-    },
-    {
-      "s": "Most people sleep better in a cooler room. Try setting the air conditioning lower tonight."
-    },
-    {
-      "s": "If you woke up cold, try a warmer setting or another blanket tonight."
     },
     {
       "s": "This is about comfort: one study found no link between humidity and sleep efficiency."
@@ -7642,9 +7588,6 @@
       "s": "85% or more is usual. The timeline shows when you were awake and what the room was like then."
     },
     {
-      "s": "The room was comfortable all night"
-    },
-    {
       "s": "Nothing measured stayed out of range for long."
     },
     {
@@ -7652,9 +7595,6 @@
     },
     {
       "s": "Compared with your own nights on an Eight Sleep."
-    },
-    {
-      "s": "Longest stretch: {span}. Night average: {avg}."
     },
     {
       "s": "Right now"
@@ -7729,7 +7669,82 @@
       "s": "Show averages"
     },
     {
-      "s": "You were awake for {n, number}% of that stretch, more than over the whole night."
+      "s": "Fine dust was high much of the time"
+    },
+    {
+      "s": "CO₂ was high much of the time"
+    },
+    {
+      "s": "The room was warm much of the time"
+    },
+    {
+      "s": "The room was cool much of the time"
+    },
+    {
+      "s": "The air was humid much of the time"
+    },
+    {
+      "s": "The air was dry much of the time"
+    },
+    {
+      "s": "If you feel cold, try a warmer setting or another blanket."
+    },
+    {
+      "s": "The room stayed comfortable"
+    },
+    {
+      "s": "Longest stretch: {span}. Average: {avg}."
+    },
+    {
+      "s": "You were awake for {n, number}% of that stretch, more than over the whole period."
+    },
+    {
+      "s": "Averages"
+    },
+    {
+      "s": "Time"
+    },
+    {
+      "s": "Explain this Sleep Room report."
+    },
+    {
+      "s": "The room in this time"
+    },
+    {
+      "s": "The whole time"
+    },
+    {
+      "s": "Ask the Health Assistant about this"
+    },
+    {
+      "s": "Puts the numbers shown here in a new chat. They go to the AI service once you send it."
+    },
+    {
+      "s": "Time in the room"
+    },
+    {
+      "s": "{m, number} min"
+    },
+    {
+      "s": "Later day"
+    },
+    {
+      "s": "Earlier day"
+    },
+    {
+      "s": "Choose a day"
+    },
+    {
+      "s": "Earlier days"
+    },
+    {
+      "s": "Too little data to judge yet. It takes at least 2 hours."
+    },
+    {
+      "s": "In a study, sleep was a little less efficient when CO₂ averaged 1,000 ppm. More ventilation can help."
+    },
+    {
+      "s": "Most people sleep better in a cooler room. Try setting the air conditioning lower."
     }
   ],
   "hall": [

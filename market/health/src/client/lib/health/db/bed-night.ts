@@ -1,4 +1,5 @@
 import { holdOf, SIDE_PRIORITY } from "../metrics/bed.ts";
+import { NIGHT_MS } from "../score/room/report.ts";
 import type { Night } from "../score/sleep/night.ts";
 import type { Db } from "./engine.ts";
 
@@ -92,7 +93,9 @@ export function bedResults(db: Db, nights: readonly Night[], from: string, to: s
       externalId: sources.get(sourceId) ?? "",
     });
   }
-  const out = [...latest.values()];
+  const bedOf = (externalId: string, day: string) => `${roomOf(externalId)} ${bedSideOf(externalId) ?? ""} ${day}`;
+  const slept = new Set(nights.filter((n) => n.end - n.start >= NIGHT_MS).map((n) => bedOf(sources.get(n.sourceId) ?? "", n.day)));
+  const out = [...latest.values()].filter((r) => slept.has(bedOf(r.externalId, r.day)));
   for (const n of nights) {
     const externalId = sources.get(n.sourceId);
     if (externalId === undefined || n.day < from || n.day > to) continue;

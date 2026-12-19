@@ -13,7 +13,6 @@ import { metricName } from "../names.ts";
 import { Banner, Confirm, RowButton, TopBar } from "../parts.tsx";
 import { Mattress, stateText } from "./mattress.tsx";
 import { NightReport, type ReportView, useRoomReport } from "./night-report.tsx";
-import { NightTimeline } from "./night-timeline.tsx";
 import { AIR_CODES, withUnit, zoneOf } from "./room-chart.tsx";
 import type { RoomStay } from "./room-flow.ts";
 import {
@@ -21,7 +20,6 @@ import {
   emptyText,
   failText,
   gapText,
-  MIN_STAY_MS,
   Now,
   open,
   quantize,
@@ -42,7 +40,6 @@ const PULL_MS = [MIN, 2 * MIN, 5 * MIN];
 const FRESH_MS = 10 * MIN;
 const USABLE_MS = 2 * HOUR_MS;
 const HEART_MS = 30 * MIN;
-const TONIGHT_MS = 30 * MIN;
 const TODAY_MS = 12 * HOUR_MS;
 const MORNING: [number, number] = [5 * 60, 12 * 60];
 
@@ -180,36 +177,21 @@ function Live({
   );
 }
 
-function FirstNight({ deps, stay, zone, tz, now }: { deps: Deps; stay: RoomStay; zone: string; tz: number; now: number }) {
-  const end = quantize(now);
+function FirstNight() {
   return (
-    <div className="h-nr">
-      <section className="h-sec h-nr-wait">
-        <h2>{t("Your first night report comes in the morning")}</h2>
-        <p>{t("It will show how the room was overnight. With the Eight Sleep turned on, it also covers:")}</p>
-        <ul>
-          <li>{t("How long and how well you slept")}</li>
-          <li>{t("Heart rate, HRV and breathing, compared with your usual after a week")}</li>
-          <li>{t("What in the room may have disturbed you, and what to change")}</li>
-        </ul>
-      </section>
-      {end - stay.from >= TONIGHT_MS ? (
-        <NightTimeline
-          deps={deps}
-          room={stay.room}
-          window={{ start: stay.from, end, tz }}
-          stages={[]}
-          marks={[]}
-          side={null}
-          heard={stay.winTo}
-          zone={zone}
-          fresh={end}
-          title={t("Since you checked in")}
-        />
-      ) : null}
-    </div>
+    <section className="h-sec h-nr-wait">
+      <h2>{t("Your first night report comes in the morning")}</h2>
+      <p>{t("It will show how the room was overnight. With the Eight Sleep turned on, it also covers:")}</p>
+      <ul>
+        <li>{t("How long and how well you slept")}</li>
+        <li>{t("Heart rate, HRV and breathing, compared with your usual after a week")}</li>
+        <li>{t("What in the room may have disturbed you, and what to change")}</li>
+      </ul>
+    </section>
   );
 }
+
+const lastNight = (view: ReportView) => view.report?.nights.findLast((n) => n.kind === "night");
 
 function Sensors({ deps, stay, readings }: { deps: Deps; stay: RoomStay; readings: RoomReading[] }) {
   const codes = AIR_CODES.filter((c) => readings.some((r) => r.side === null && r.code === c));
@@ -298,7 +280,7 @@ export function StayBody({
       changed();
       const kept = await deps.db.rpc.roomStays().catch(() => []);
       await room.reload();
-      left(kept.some((s) => s.stay === stay.stay && s.to - s.from >= MIN_STAY_MS));
+      left(kept.some((s) => s.stay === stay.stay));
     } finally {
       setBusy(false);
     }
@@ -356,7 +338,7 @@ export function StayBody({
             stay={stay}
             readings={current}
             side={side}
-            fold={morning && now - (view.report?.nights.at(-1)?.window.end ?? 0) <= TODAY_MS}
+            fold={morning && now - (lastNight(view)?.window.end ?? 0) <= TODAY_MS}
             now={now}
             zone={zone}
             empty={emptyText(stay, working)}
@@ -365,17 +347,18 @@ export function StayBody({
         <div className="h-stay-main">
           {view.failed ? (
             <p className="h-note">{t("Can’t read the data.")}</p>
-          ) : view.report?.nights.length ? (
-            <NightReport
-              deps={deps}
-              stay={stay}
-              name={stay.name}
-              view={view}
-              first={room.first}
-              setFirst={stay.sides.length === 2 ? (s) => setFirst(s, true) : null}
-            />
           ) : view.report ? (
-            <FirstNight deps={deps} stay={stay} zone={zone} tz={tz} now={now} />
+            <>
+              <NightReport
+                deps={deps}
+                stay={stay}
+                name={stay.name}
+                view={view}
+                first={room.first}
+                setFirst={stay.sides.length === 2 ? (s) => setFirst(s, true) : null}
+              />
+              {lastNight(view) ? null : <FirstNight />}
+            </>
           ) : null}
         </div>
       </div>
@@ -467,7 +450,7 @@ export function StayPage({
 }
 
 export function LastNight({ view }: { view: ReportView }) {
-  const n = view.report?.nights.at(-1);
+  const n = lastNight(view);
   if (!n) return null;
   const noted = n.findings.filter((f) => f.id !== "calm" && f.id !== "steady").length;
   const note = noted

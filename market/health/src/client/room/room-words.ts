@@ -103,13 +103,13 @@ function vitalPart(key: VitalKey, way: "up" | "down", delta: number): string {
 function airTitle(code: string, way: "over" | "under"): string {
   switch (code) {
     case "x:room_pm25":
-      return t("Fine dust was high for much of the night");
+      return t("Fine dust was high much of the time");
     case "x:room_co2":
-      return t("CO₂ built up during the night");
+      return t("CO₂ was high much of the time");
     case "x:room_temperature":
-      return way === "over" ? t("The room was warm for much of the night") : t("The room was cool for much of the night");
+      return way === "over" ? t("The room was warm much of the time") : t("The room was cool much of the time");
     default:
-      return way === "over" ? t("The air was humid for much of the night") : t("The air was dry for much of the night");
+      return way === "over" ? t("The air was humid much of the time") : t("The air was dry much of the time");
   }
 }
 
@@ -120,11 +120,11 @@ function airTip(code: string, way: "over" | "under"): string {
         "The average was above 15 µg/m³, the WHO guideline for a full day. Keep windows closed and use an air purifier if there is one.",
       );
     case "x:room_co2":
-      return t("In a study, sleep was a little less efficient when CO₂ averaged 1,000 ppm. More ventilation tonight can help.");
+      return t("In a study, sleep was a little less efficient when CO₂ averaged 1,000 ppm. More ventilation can help.");
     case "x:room_temperature":
       return way === "over"
-        ? t("Most people sleep better in a cooler room. Try setting the air conditioning lower tonight.")
-        : t("If you woke up cold, try a warmer setting or another blanket tonight.");
+        ? t("Most people sleep better in a cooler room. Try setting the air conditioning lower.")
+        : t("If you feel cold, try a warmer setting or another blanket.");
     default:
       return t("This is about comfort: one study found no link between humidity and sleep efficiency.");
   }
@@ -167,7 +167,7 @@ export function findingText(f: Finding, zone: string): Said {
         body: t("85% or more is usual. The timeline shows when you were awake and what the room was like then."),
       };
     case "calm":
-      return { tone: "ok", title: t("The room was comfortable all night"), body: t("Nothing measured stayed out of range for long.") };
+      return { tone: "ok", title: t("The room stayed comfortable"), body: t("Nothing measured stayed out of range for long.") };
     case "steady":
       return {
         tone: "ok",
@@ -175,14 +175,14 @@ export function findingText(f: Finding, zone: string): Said {
         body: t("Compared with your own nights on an Eight Sleep."),
       };
     default: {
-      const peak = t("Longest stretch: {span}. Night average: {avg}.", {
+      const peak = t("Longest stretch: {span}. Average: {avg}.", {
         span: spanClock(f.from, f.to, zone),
         avg: withUnit(f.code, f.avg),
       });
       const awake =
         f.awake === null
           ? ""
-          : t("You were awake for {n, number}% of that stretch, more than over the whole night.", { n: Math.round(f.awake * 100) });
+          : t("You were awake for {n, number}% of that stretch, more than over the whole period.", { n: Math.round(f.awake * 100) });
       return { tone: "fair", title: airTitle(f.code, f.way), body: [peak, awake, airTip(f.code, f.way)].filter(Boolean).reduce(together) };
     }
   }

@@ -1,11 +1,13 @@
 import { AIR_BANDS } from "../score/room/bands.ts";
 import {
+  type AirNight,
   airNight,
   awakeOf,
   clockNights,
   findingsOf,
   NIGHT_MS,
   type NightWindow,
+  napVitals,
   type RoomNight,
   type RoomStage,
   type StageSpan,
@@ -40,6 +42,9 @@ export interface RoomReportArgs {
 }
 
 const SIZE_MS = 5 * 60_000;
+const NAP_MS = 60 * 60_000;
+const INSIDE = 0.8;
+const LONGEST_MS = 24 * 60 * 60_000;
 const SETTLE_MS = 60 * 60_000;
 const BASE_DAYS = 28;
 const MOST = 30;
@@ -76,27 +81,47 @@ export function roomReport(db: Db, a: RoomReportArgs): RoomReport {
   const to = addDays(localDay(a.to, offset(a.to)), 1);
   const last = a.before === undefined || a.before > to ? to : a.before;
   const first = addDays(last, -(MOST + BASE_DAYS * 2)) > from ? addDays(last, -(MOST + BASE_DAYS * 2)) : from;
-  const { picks, beds, daily, sideOf, names, clash } = roomSleep(db, { room: a.room, from: addDays(first, -BASE_DAYS * 2), to });
+  const { picks, beds, daily, sideOf, names, clash, slept } = roomSleep(db, { room: a.room, from: addDays(first, -BASE_DAYS * 2), to });
   const stay = { start: a.from, end: a.to };
-  const days = new Map<string, Pick<RoomNight, "day" | "window" | "basis" | "source" | "early" | "sleep">>();
-  for (const c of clockNights({ from: a.from, to: a.to, ended: a.ended }, offset))
-    days.set(c.day, { ...c, basis: "clock", source: null, early: false, sleep: null });
+  const days = new Map<string, Pick<RoomNight, "day" | "kind" | "brief" | "window" | "basis" | "source" | "early" | "sleep">>();
+  const none = { basis: "clock", source: null, early: false, sleep: null, brief: false } as const;
+  for (const c of clockNights({ from: a.from, to: a.to, ended: a.ended }, offset)) days.set(c.day, { ...c, ...none, kind: "night" });
+  const overnight = new Map(clockNights({ from: a.from, to: a.to, ended: true }, offset, 0).map((c) => [c.day, c.window]));
   for (const pick of picks) {
     const bed = beds.find((b) => b.day === pick.day);
-    const here = shared(pick, stay) >= NIGHT_MS && (!bed || shared(pick, bed) > 0);
-    const n = here ? pick : bed;
-    if (!n || shared(n, stay) < NIGHT_MS) continue;
+    const usable = [pick, ...(bed && bed !== pick ? [bed] : [])].filter((n) => !bed || n === bed || shared(n, bed) > 0);
+    const n =
+      usable.find((x) => shared(x, stay) >= NIGHT_MS) ??
+      usable.find((x) => shared(x, stay) >= NAP_MS && shared(x, stay) >= (x.end - x.start) * INSIDE);
+    if (!n) continue;
     const own = bed?.sourceId !== n.sourceId;
-    const window = { start: Math.max(n.start, a.from), end: Math.min(n.end, a.to), tz: n.tz };
+    const brief = shared(n, stay) < NIGHT_MS;
+    const clock = days.get(n.day);
+    const dark = overnight.get(n.day);
+    const nightly = !!dark && shared(n, dark) > 0;
+    if (brief && (clock ? !nightly : nightly && !a.ended && dark.end >= a.to)) continue;
     days.set(n.day, {
       day: n.day,
-      window,
+      kind: brief && !clock ? "nap" : "night",
+      brief,
+      window: brief && clock ? clock.window : { start: Math.max(n.start, a.from), end: Math.min(n.end, a.to), tz: n.tz },
       basis: own ? "own" : "bed",
       source: names.get(n.sourceId) ?? null,
       early: !own && !a.ended && heard < n.end + SETTLE_MS,
       sleep: n,
     });
   }
+  const airOf = (w: NightWindow, stages: readonly StageSpan[]): AirNight[] =>
+    roomSeries(db, {
+      room: a.room,
+      from: w.start,
+      to: w.end,
+      size: SIZE_MS,
+      heard: { [a.room]: heard },
+      codes: Object.keys(AIR_BANDS),
+    }).flatMap((s) => (s.side === null ? (airNight(s.code, s.buckets, w, stages, SIZE_MS) ?? []) : []));
+  const here = daily.filter((v) => v.room === a.room && v.at >= a.from && v.at <= a.to);
+  const rated = daily.filter((v) => slept(v.room, v.day, NIGHT_MS));
   const nights: RoomNight[] = [];
   let more = false;
   for (const d of [...days.values()].sort((x, y) => (x.day < y.day ? 1 : -1))) {
@@ -106,20 +131,14 @@ export function roomReport(db: Db, a: RoomReportArgs): RoomReport {
       break;
     }
     const stages = d.sleep ? stagesOf(db, d.sleep, d.window) : [];
-    const series = roomSeries(db, {
-      room: a.room,
-      from: d.window.start,
-      to: d.window.end,
-      size: SIZE_MS,
-      heard: { [a.room]: heard },
-      codes: Object.keys(AIR_BANDS),
-    });
-    const air = series.flatMap((s) => (s.side === null ? (airNight(s.code, s.buckets, d.window, stages, SIZE_MS) ?? []) : []));
+    const air = airOf(d.window, stages);
     if (!air.length && !d.sleep) continue;
-    const vitals = vitalsOf(
-      d.day,
-      daily.filter((v) => v.day < d.day || (v.room === a.room && v.at >= a.from && v.at <= a.to)),
-    );
+    const vitals = d.brief
+      ? napVitals(d.day, here)
+      : vitalsOf(
+          d.day,
+          rated.filter((v) => v.day < d.day || here.includes(v)),
+        );
     const bed = beds.find((b) => b.day === d.day);
     nights.push({
       ...d,
@@ -129,8 +148,28 @@ export function roomReport(db: Db, a: RoomReportArgs): RoomReport {
       awake: awakeOf(stages, d.window),
       air,
       vitals,
-      findings: findingsOf({ sleep: d.sleep, early: d.early, air, vitals }),
+      findings: findingsOf({ sleep: d.sleep, early: d.early, brief: d.brief, air, vitals }),
     });
+  }
+  if (!nights.length && a.before === undefined) {
+    const end = heard;
+    const start = Math.max(a.from, end - LONGEST_MS);
+    const window = { start, end, tz: offset(end) };
+    const air = end > start ? airOf(window, []) : [];
+    if (air.length)
+      nights.push({
+        ...none,
+        day: localDay(end, window.tz),
+        kind: "stay",
+        window,
+        bedAsleepMs: null,
+        stages: [],
+        wakes: null,
+        awake: null,
+        air,
+        vitals: [],
+        findings: findingsOf({ sleep: null, early: false, brief: false, air, vitals: [] }),
+      });
   }
   const chosen = roomFirst(db, a.room).length === 1;
   const unsure = !chosen && clash(a.from, a.to);

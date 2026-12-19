@@ -83,7 +83,7 @@ it("stops at a gap in the sensor", () => {
 
 it("doesn't report on a night before 07:00 in the room, whatever the last readings say", () => {
   const { h } = setup(air(EVE));
-  expect(ask(h, { to: Date.UTC(2026, 11, 6, 23, 59) }).nights).toEqual([]);
+  expect(ask(h, { to: Date.UTC(2026, 11, 6, 23, 59) }).nights).toMatchObject([{ kind: "stay" }]);
   expect(ask(h, { to: Date.UTC(2026, 11, 6, 23, 59), ended: true }).nights).toHaveLength(1);
 });
 
@@ -212,7 +212,8 @@ const series = (code: string, values: readonly number[], end = "2026-12-20"): Da
 const HR = "loinc:8867-4";
 const HRV = "x:daily_sleep_avg_hrv";
 const BREATH = "x:daily_sleep_respiratory_rate";
-const found = (daily: DailyValue[]) => findingsOf({ sleep: null, early: false, air: [], vitals: vitalsOf("2026-12-20", daily) });
+const found = (daily: DailyValue[]) =>
+  findingsOf({ sleep: null, early: false, brief: false, air: [], vitals: vitalsOf("2026-12-20", daily) });
 
 it("compares with the person's own nights only once there are seven before", () => {
   expect(vitalsOf("2026-12-20", series(HR, [...Array(6).fill(55), 70]))[0]).toMatchObject({ usual: null, nights: 6, off: null });
@@ -263,4 +264,72 @@ it("doesn't flip a level back and forth right at its edge", () => {
   expect(airLevel("x:room_co2", 810, "ok")).toBe("ok");
   expect(airLevel("x:room_co2", 860, "ok")).toBe("high");
   expect(airLevel("x:room_co2", 780, "high")).toBe("high");
+});
+
+it("reports on the whole stay when there has been no night yet, however short", () => {
+  const { h } = setup(air(EVE));
+  const soon = ask(h, { to: EVE + 20 * MIN, heard: EVE + 20 * MIN });
+  expect(soon.nights).toMatchObject([
+    { kind: "stay", basis: "clock", sleep: null, vitals: [], findings: [], window: { start: EVE, end: EVE + 20 * MIN } },
+  ]);
+  expect(soon.nights[0]?.air[0]).toMatchObject({ ms: 20 * MIN, enough: false });
+  expect(ask(h, { to: EVE + 20 * MIN, before: "2026-12-07" }).nights).toEqual([]);
+  expect(ask(h, { to: EVE + 2 * H, limit: 1 }).nights[0]).toMatchObject({ kind: "stay", findings: [{ id: "calm" }] });
+  expect(ask(h).nights.map((n) => n.kind)).toEqual(["night"]);
+  expect(ask(setup([]).h, { to: EVE + H }).nights).toEqual([]);
+});
+
+const noon = EVE + 16 * H;
+
+it("reports on a nap with its own heart rate only, never a whole-night result that arrived that day", () => {
+  const beats = Array.from({ length: 24 }, (_, i) => pt(HR, noon + H + i * 5 * MIN, 58));
+  const { h } = setup([
+    ...air(noon),
+    ...inBed(noon + H, noon + 3 * H),
+    ...beats,
+    pt(HRV, noon + 3.5 * H, 22),
+    pt(BREATH, noon + 3.5 * H, 19),
+    pt("x:bed_time_slept", noon + 4.5 * H, 7 * 3600),
+  ]);
+  const [nap, ...rest] = ask(h, { from: noon, to: noon + 6 * H }).nights;
+  expect(rest).toEqual([]);
+  expect(nap).toMatchObject({ kind: "nap", brief: true, basis: "bed", window: { start: noon + H, end: noon + 3 * H } });
+  expect(nap?.sleep).toMatchObject({ asleepMs: null, efficiency: null });
+  expect(nap?.vitals.map((v) => [v.key, v.usual, v.run])).toEqual([
+    ["hr", null, 0],
+    ["low", null, 0],
+  ]);
+  expect(nap?.findings.some((f) => ["short", "restless", "vitals", "steady"].includes(f.id))).toBe(false);
+});
+
+it("shows how long a nap was asleep when the Eight Sleep followed its stages", () => {
+  const stages = [pt("x:bed_sleep_stage", noon + H, 1), pt("x:bed_sleep_stage", noon + 2 * H, 2), pt("x:bed_sleep_stage", noon + 3 * H, 0)];
+  const { h } = setup([...air(noon), ...inBed(noon + H, noon + 3 * H), ...stages]);
+  expect(ask(h, { from: noon, to: noon + 6 * H }).nights[0]).toMatchObject({ kind: "nap", sleep: { asleepMs: 2 * H } });
+});
+
+it("keeps a short sleep inside the night it belongs to", () => {
+  const { h } = setup([...air(EVE + 4 * H), ...inBed(EVE + 5 * H, EVE + 7.75 * H)]);
+  const args = { from: EVE + 4 * H };
+  expect(ask(h, { ...args, to: EVE + 8 * H }).nights).toMatchObject([{ kind: "stay" }]);
+  expect(ask(h, args).nights).toMatchObject([
+    { kind: "night", brief: true, basis: "bed", window: { start: EVE + 4 * H, end: EVE + 11 * H }, sleep: { bedMs: 2.75 * H } },
+  ]);
+});
+
+it("doesn't call a night slept elsewhere a nap in this room", () => {
+  const { h, db } = setup(air(EVE + 9 * H));
+  watch(db, EVE + 3 * H, EVE + 11 * H);
+  expect(ask(h, { from: EVE + 9 * H, to: EVE + 14 * H }).nights).toMatchObject([{ kind: "stay", sleep: null }]);
+});
+
+it("leaves naps and results without a night in bed out of the person's usual", () => {
+  const full = (i: number) => {
+    const bed = EVE + 3 * H + i * DAY;
+    return [...air(bed - H), ...inBed(bed, bed + 7 * H), pt(HRV, bed + 7.5 * H, 50)];
+  };
+  const nights = Array.from({ length: 8 }, (_, i) => full(i)).flat();
+  const lone = setup([...nights, pt(HRV, EVE + 11 * H + 8 * DAY, 10), ...full(9)]);
+  const last = ask(lone.h, { to: EVE + 10 * DAY }).nights.at(-1);
+  expect(last?.vitals.find((v) => v.key === "hrv")).toMatchObject({ usual: 50, nights: 8 });
 });

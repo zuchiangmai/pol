@@ -3,6 +3,7 @@ import { BedDouble, ChevronRight, Info } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { Deps } from "../deps.ts";
 import type { RoomPastStay, RoomReading, RoomSeries } from "../lib/health/db/room.ts";
+import { clockNights } from "../lib/health/score/room/report.ts";
 import { metricName } from "../names.ts";
 import { RowButton, TopBar } from "../parts.tsx";
 import { Mattress } from "./mattress.tsx";
@@ -12,15 +13,11 @@ import { Beds, Now, type RoomSpan, sizeFor, Trend } from "./room-self.tsx";
 
 const t = domain("health");
 
-const DAY = 86_400_000;
-const SMALL_HOURS = DAY / 4;
 const MINUTE = 60_000;
 
-const localDay = (ms: number, tzMin: number): number => Math.floor((ms + tzMin * MINUTE) / DAY);
-
-export const nightsOf = (s: RoomPastStay): number => Math.max(1, localDay(s.to, s.tz_min) - localDay(s.from - SMALL_HOURS, s.tz_min));
-
 const endOf = (to: number): number => Math.floor((to + MINUTE) / MINUTE) * MINUTE;
+
+export const nightsOf = (s: RoomPastStay): number => clockNights({ from: s.from, to: endOf(s.to), ended: true }, () => s.tz_min).length;
 
 const spanOf = (s: RoomPastStay): RoomSpan => ({ room: s.room, from: s.from, to: endOf(s.to), tz: zoneOf(s.tz_min) });
 
@@ -34,8 +31,17 @@ function datesOf(s: RoomPastStay): string {
   return a === b ? a : t("{from} – {to}", { from: a, to: b });
 }
 
-const stayLine = (s: RoomPastStay): string =>
-  t("{dates} · {n, plural, one {# night} other {# nights}}", { dates: datesOf(s), n: nightsOf(s) });
+const stayedFor = (ms: number): string => {
+  const m = Math.max(1, Math.round(ms / MINUTE));
+  return m < 60 ? t("{m, number} min", { m }) : t("{h, number} hr {m, number} min", { h: Math.floor(m / 60), m: m % 60 });
+};
+
+function stayLine(s: RoomPastStay): string {
+  const n = nightsOf(s);
+  return n
+    ? t("{dates} · {n, plural, one {# night} other {# nights}}", { dates: datesOf(s), n })
+    : `${datesOf(s)} · ${stayedFor(s.to - s.from)}`;
+}
 
 function useAverages(deps: Deps, s: RoomPastStay | null): Map<string, number> | null {
   const [got, setGot] = useState<{ stay: string; avg: Map<string, number> } | null>(null);
@@ -226,7 +232,7 @@ export function PastStayPage({ deps, stay, back }: { deps: Deps; stay: RoomPastS
         {view.failed ? <p className="h-note">{t("Can’t read the data.")}</p> : null}
         {view.report?.nights.length ? (
           <>
-            <StaySummary report={view.report} nights={nightsOf(stay)} />
+            <StaySummary report={view.report} nights={nightsOf(stay)} ms={stay.to - stay.from} />
             <NightReport deps={deps} stay={span} name={stay.name} view={view} first={[]} setFirst={null} past />
           </>
         ) : null}

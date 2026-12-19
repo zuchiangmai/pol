@@ -12,6 +12,7 @@ const t = domain("health");
 
 const SIZE_MS = 5 * 60_000;
 const HOUR_MS = 3_600_000;
+const STEPS_MS = [10, 20, 30, 60, 120, 180, 240, 360, 480].map((min) => min * 60_000);
 const HEART = "loinc:8867-4";
 const BED = "x:bed_temperature";
 const LEVELS: readonly RoomStage[] = ["awake", "rem", "light", "deep"];
@@ -134,14 +135,14 @@ export function NightTimeline({
   };
   const spoken =
     at === null
-      ? t("Whole night, averages")
+      ? t("Averages")
       : [fmt.clock(at, zone), ...(stageAt ? [stageName(stageAt)] : []), ...lanes.map((l) => `${shortName(l.code)} ${readout(l)}`)].join(
           ", ",
         );
   const hours: number[] = [];
-  const stepH = w.end - w.start > 16 * HOUR_MS ? 6 : w.end - w.start > 5 * HOUR_MS ? 2 : 1;
+  const step = STEPS_MS.find((x) => (w.end - w.start) / x < 4) ?? 12 * HOUR_MS;
   const offset = w.tz * 60_000;
-  for (let h = Math.ceil((w.start + offset) / (stepH * HOUR_MS)) * stepH * HOUR_MS - offset; h < w.end; h += stepH * HOUR_MS) hours.push(h);
+  for (let h = Math.ceil((w.start + offset) / step) * step - offset; h < w.end; h += step) hours.push(h);
   const under = (
     <>
       {marks.map((m) => (
@@ -176,7 +177,7 @@ export function NightTimeline({
         className="h-nt-b"
         role="slider"
         tabIndex={0}
-        aria-label={t("Time of night")}
+        aria-label={t("Time")}
         aria-valuemin={0}
         aria-valuemax={Math.round((w.end - w.start) / 60_000)}
         aria-valuenow={Math.round(((at ?? w.start) - w.start) / 60_000)}
@@ -237,7 +238,12 @@ export function NightTimeline({
         <div className="h-nt-l h-nt-x" aria-hidden="true">
           <div className="h-nt-p">
             {hours.map((h) => (
-              <span key={h} style={{ insetInlineStart: `${pct(h)}%` }} data-end={pct(h) > 92 ? "" : undefined}>
+              <span
+                key={h}
+                style={{ insetInlineStart: `${pct(h)}%` }}
+                data-start={pct(h) < 8 ? "" : undefined}
+                data-end={pct(h) > 92 ? "" : undefined}
+              >
                 {fmt.clock(h, zone)}
               </span>
             ))}
