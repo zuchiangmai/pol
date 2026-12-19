@@ -252,7 +252,7 @@ it("turns an Eight Sleep night into a night on the sleep page, with its stages a
   const of = (code: string) => page.daily.find((d) => d.code === code)?.value;
   expect(of("x:daily_sleep_avg_hrv")).toBe(42);
   expect(of("x:daily_sleep_respiratory_rate")).toBe(14);
-  expect(of("loinc:8867-4")).toBe(58);
+  expect(of("loinc:8867-4")).toBeCloseTo(57.8, 1);
   expect(of("x:daily_sleep_lowest_heart_rate")).toBe(51);
   const codes = h.sleepSummary({ today: TODAY, age: null }).vitals.map((v) => v.code);
   expect(codes).toEqual(expect.arrayContaining(["loinc:8867-4", "x:daily_sleep_avg_hrv", "x:daily_sleep_respiratory_rate"]));

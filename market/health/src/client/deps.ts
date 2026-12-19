@@ -39,7 +39,7 @@ import { createLibrarySync, type LibrarySync } from "./library/library-sync.ts";
 import { type LinkFlow, linkFlow } from "./link/link-flow.ts";
 import { createLinkLog, type Listed } from "./link/link-log.ts";
 import { createProfile, type ProfileStore } from "./profile.ts";
-import { createRoomSelf, type RoomSelf } from "./room/room-flow.ts";
+import { createRoomSelf, type RoomSelf, roomLocks } from "./room/room-flow.ts";
 import type { ScanAsk } from "./scan-sheet.tsx";
 import { spaceScratch } from "./scratch.ts";
 import type { AppleState } from "./sources/apple-state.ts";
@@ -104,6 +104,8 @@ export interface Deps {
   blockPinch(): () => void;
   visible(): boolean;
   onVisible(fn: () => void): () => void;
+  online(): boolean;
+  onOnline(fn: () => void): () => void;
   onPageShow(fn: () => void): () => void;
   onPageHide(fn: () => void): () => void;
   devicePrefix: string;
@@ -339,6 +341,7 @@ export function createDeps(
     importRoom: (a) => db.rpc.importRoom(a),
     now: () => Date.now(),
     tz: (at) => -new Date(at).getTimezoneOffset(),
+    locks: roomLocks(),
   });
   let held: File | null = null;
   let draft: Draft | null = null;
@@ -459,6 +462,15 @@ export function createDeps(
       const h = () => document.visibilityState === "visible" && fn();
       document.addEventListener("visibilitychange", h);
       return () => document.removeEventListener("visibilitychange", h);
+    },
+    online: () => navigator.onLine !== false,
+    onOnline(fn) {
+      addEventListener("online", fn);
+      addEventListener("offline", fn);
+      return () => {
+        removeEventListener("online", fn);
+        removeEventListener("offline", fn);
+      };
     },
     onPageShow(fn) {
       addEventListener("pageshow", fn);

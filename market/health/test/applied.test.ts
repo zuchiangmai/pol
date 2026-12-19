@@ -154,6 +154,7 @@ const READ_ARGS: Partial<Record<Op, unknown>> = {
   roomLatest: { room: "room-1" },
   roomSeries: { room: "room-1", from: T - 6 * HOUR, to: T, size: HOUR },
   roomNights: { room: "room-1", from: T - 6 * HOUR, to: T },
+  roomReport: { room: "room-1", from: T - 6 * HOUR, to: T, ended: false, tz: 420 },
   roomFirst: { room: "room-1" },
   nextAt: { now: T },
   blobSeen: { sha: "a".repeat(64) },

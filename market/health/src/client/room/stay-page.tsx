@@ -1,0 +1,492 @@
+import { domain, fmt } from "@pol/locale/words";
+import { Button } from "@pol/ui-kit/button";
+import { BedDouble, CircleAlert, CircleCheck, History, RefreshCw } from "lucide-react";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import type { Deps } from "../deps.ts";
+import { Duration } from "../home.tsx";
+import type { RoomReading } from "../lib/health/db/room.ts";
+import { BED_CODES } from "../lib/health/metrics/bed.ts";
+import type { AirLevel } from "../lib/health/score/room/bands.ts";
+import { localMinute } from "../lib/health/score/sleep/clock.ts";
+import { offsetIn } from "../lib/health/withings/decode.ts";
+import { metricName } from "../names.ts";
+import { Banner, Confirm, RowButton, TopBar } from "../parts.tsx";
+import { Mattress, stateText } from "./mattress.tsx";
+import { NightReport, type ReportView, useRoomReport } from "./night-report.tsx";
+import { NightTimeline } from "./night-timeline.tsx";
+import { AIR_CODES, withUnit, zoneOf } from "./room-chart.tsx";
+import type { RoomStay } from "./room-flow.ts";
+import {
+  Beds,
+  emptyText,
+  failText,
+  gapText,
+  MIN_STAY_MS,
+  Now,
+  open,
+  quantize,
+  RoomIntro,
+  type RoomView,
+  type Side,
+  staleText,
+  Trend,
+  usePastStays,
+} from "./room-self.tsx";
+import { levelsOf, nowText, standing, vitalValue } from "./room-words.ts";
+
+const t = domain("health");
+
+const MIN = 60_000;
+const HOUR_MS = 60 * MIN;
+const PULL_MS = [MIN, 2 * MIN, 5 * MIN];
+const FRESH_MS = 10 * MIN;
+const USABLE_MS = 2 * HOUR_MS;
+const HEART_MS = 30 * MIN;
+const TONIGHT_MS = 30 * MIN;
+const TODAY_MS = 12 * HOUR_MS;
+const MORNING: [number, number] = [5 * 60, 12 * 60];
+
+function useNow(every: number): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), every);
+    return () => clearInterval(timer);
+  }, [every]);
+  return Math.max(now, Date.now());
+}
+
+function useLivePull(deps: Deps, stay: string | null, changed: () => void): void {
+  const told = useRef(changed);
+  told.current = changed;
+  useEffect(() => {
+    if (!stay) return;
+    let live = true;
+    let fails = 0;
+    let wrote = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const next = () => {
+      const wait = PULL_MS[Math.min(fails, PULL_MS.length - 1)] ?? MIN;
+      timer = setTimeout(() => void run(), wait + Math.random() * 5000);
+    };
+    const run = async () => {
+      if (deps.visible() && deps.online()) {
+        const r = await deps.room.pull(stay).catch(() => null);
+        fails = r?.ok ? 0 : fails + 1;
+        if (r?.ok && r.written) wrote = true;
+      }
+      if (live) next();
+    };
+    next();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+      if (wrote) told.current();
+    };
+  }, [deps, stay]);
+}
+
+const readingsOn = (readings: readonly RoomReading[], side: Side | null) => (code: string) =>
+  readings.find((r) => r.side === side && r.code === code && r.value !== null);
+
+function BedNow({ readings, side, now }: { readings: RoomReading[]; side: Side | null; now: number }) {
+  const of = readingsOn(readings, side);
+  const heart = of("loinc:8867-4");
+  const rows: { code: string; text: string }[] = [];
+  for (const code of ["x:bed_occupied", "x:bed_sleep_stage"]) {
+    const r = of(code);
+    const text = r?.value == null ? null : stateText(code, r.value);
+    if (text && !(code === "x:bed_sleep_stage" && of("x:bed_occupied")?.value === 0)) rows.push({ code, text });
+  }
+  if (heart?.value != null && now - heart.at <= HEART_MS) rows.push({ code: heart.code, text: vitalValue("hr", heart.value) });
+  const bed = of("x:bed_temperature");
+  if (bed?.value != null) rows.push({ code: bed.code, text: withUnit(bed.code, bed.value) });
+  if (!rows.length) return null;
+  return (
+    <div className="h-live-bed">
+      <h3>{side === "left" ? t("Eight Sleep, left side") : side === "right" ? t("Eight Sleep, right side") : "Eight Sleep"}</h3>
+      <dl>
+        {rows.map((r) => (
+          <div key={r.code}>
+            <dt>{metricName(r.code, r.code)}</dt>
+            <dd>{r.text}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+function Live({
+  stay,
+  readings,
+  side,
+  fold,
+  now,
+  zone,
+  empty,
+}: {
+  stay: RoomStay;
+  readings: RoomReading[];
+  side: Side | null | undefined;
+  fold: boolean;
+  now: number;
+  zone: string;
+  empty: string;
+}) {
+  const id = useId();
+  const [shown, setShown] = useState(false);
+  const kept = useRef<Record<string, AirLevel>>({});
+  const levels = useMemo(() => levelsOf(readings, kept.current), [readings]);
+  kept.current = levels;
+  const age = now - (stay.winTo ?? stay.from);
+  const said = age <= USABLE_MS ? nowText(levels) : null;
+  const fresh = age <= FRESH_MS;
+  const air = readings.some((r) => r.side === null && AIR_CODES.includes(r.code));
+  const folded = fold && !shown && air;
+  return (
+    <section className="h-sec h-live" aria-labelledby={id} data-tone={said?.tone} data-fold={folded ? "" : undefined}>
+      <p className="h-live-k" id={id}>
+        {fresh ? t("Right now") : t("As of {time}", { time: fmt.clock(stay.winTo ?? stay.from, zone) })}
+      </p>
+      <div className="h-live-h" role="status">
+        {said ? (
+          <>
+            {said.tone === "ok" ? <CircleCheck aria-hidden="true" /> : <CircleAlert aria-hidden="true" />}
+            <div>
+              <h2>{said.title}</h2>
+              <p>{said.body}</p>
+            </div>
+          </>
+        ) : null}
+      </div>
+      {air ? (
+        <div className="h-live-v">
+          <Now readings={readings} levels={levels} />
+        </div>
+      ) : (
+        <p className="h-help">{empty}</p>
+      )}
+      {side !== undefined ? (
+        <div className="h-live-v">
+          <BedNow readings={readings} side={side} now={now} />
+        </div>
+      ) : null}
+      {folded ? (
+        <button type="button" className="h-nt-all h-live-more" aria-expanded={false} onClick={() => setShown(true)}>
+          {t("Show the readings")}
+        </button>
+      ) : null}
+    </section>
+  );
+}
+
+function FirstNight({ deps, stay, zone, tz, now }: { deps: Deps; stay: RoomStay; zone: string; tz: number; now: number }) {
+  const end = quantize(now);
+  return (
+    <div className="h-nr">
+      <section className="h-sec h-nr-wait">
+        <h2>{t("Your first night report comes in the morning")}</h2>
+        <p>{t("It will show how the room was overnight. With the Eight Sleep turned on, it also covers:")}</p>
+        <ul>
+          <li>{t("How long and how well you slept")}</li>
+          <li>{t("Heart rate, HRV and breathing, compared with your usual after a week")}</li>
+          <li>{t("What in the room may have disturbed you, and what to change")}</li>
+        </ul>
+      </section>
+      {end - stay.from >= TONIGHT_MS ? (
+        <NightTimeline
+          deps={deps}
+          room={stay.room}
+          window={{ start: stay.from, end, tz }}
+          stages={[]}
+          marks={[]}
+          side={null}
+          heard={stay.winTo}
+          zone={zone}
+          fresh={end}
+          title={t("Since you checked in")}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function Sensors({ deps, stay, readings }: { deps: Deps; stay: RoomStay; readings: RoomReading[] }) {
+  const codes = AIR_CODES.filter((c) => readings.some((r) => r.side === null && r.code === c));
+  const [picked, setPicked] = useState<string | null>(null);
+  const code = picked && codes.includes(picked) ? picked : codes[0];
+  if (!code || quantize(Date.now()) <= stay.from) return null;
+  return (
+    <>
+      {codes.length > 1 ? (
+        // biome-ignore lint/a11y/useSemanticElements: a row of toggle buttons, not a form
+        <div className="h-pick" role="group" aria-label={t("Choose a sensor")}>
+          {codes.map((c) => (
+            <button key={c} type="button" aria-pressed={c === code} onClick={() => setPicked(c)}>
+              {metricName(c, c)}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <Trend deps={deps} stay={stay} code={code} readings={readings} />
+    </>
+  );
+}
+
+export function StayBody({
+  deps,
+  room,
+  stay,
+  left,
+  changed,
+}: {
+  deps: Deps;
+  room: RoomView;
+  stay: RoomStay;
+  left: (kept: boolean) => void;
+  changed: () => void;
+}) {
+  const [msg, setMsg] = useState<{ bad: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [pulling, setPulling] = useState(false);
+  const now = useNow(30_000);
+  const [online, setOnline] = useState(deps.online);
+  useEffect(() => deps.onOnline(() => setOnline(deps.online())), [deps]);
+  const current = useMemo(() => standing(room.readings, stay.winTo), [room.readings, stay.winTo]);
+  useLivePull(deps, stay.stay, changed);
+  const earlier = (usePastStays(deps, deps.db.status().state === "ready", stay.stay) ?? []).filter((s) => s.stay !== stay.stay);
+  const view: ReportView = useRoomReport(deps, stay, room.first.join());
+  const tz = offsetIn(stay.tz, now) ?? -new Date(now).getTimezoneOffset();
+  const zone = stay.tz ?? zoneOf(tz);
+  const stale = staleText(stay, now);
+  const gap = gapText(stay);
+  const working = room.syncing || pulling;
+  const minute = localMinute(now, tz);
+  const morning = minute >= MORNING[0] && minute < MORNING[1];
+  const sides = ([null, "left", "right"] as const).filter((s) =>
+    room.readings.some((r) => r.side === s && BED_CODES.has(r.code) && r.at >= stay.from && r.value !== null),
+  );
+  const side = room.first.length === 1 ? room.first[0] : sides.length === 1 ? sides[0] : (view.report?.side ?? undefined);
+  const setFirst = (s: Side, on: boolean) =>
+    void room.setFirst(stay.room, s, on).catch(() => setMsg({ bad: true, text: failText("server") }));
+  const update = async () => {
+    if (working) return;
+    setPulling(true);
+    setMsg(null);
+    let r: Awaited<ReturnType<Deps["room"]["pull"]>> | { ok: false; code: "server" };
+    try {
+      r = await deps.room.pull(stay.stay).catch(() => ({ ok: false as const, code: "server" as const }));
+      await room.reload().catch(() => undefined);
+    } finally {
+      setPulling(false);
+    }
+    if (!r.ok) setMsg({ bad: true, text: r.code === "gone" ? t("Can’t find this stay") : failText(r.code) });
+    else if (!r.skipped) setMsg({ bad: false, text: t("Up to date") });
+  };
+  const leave = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      await deps.room.pull(stay.stay).catch(() => null);
+      const r = await deps.room.leave(stay.stay);
+      if (!r.ok) {
+        setMsg({ bad: true, text: t("Couldn’t check out. Connect to the internet and try again.") });
+        return;
+      }
+      await deps.room.pull(stay.stay).catch(() => null);
+      deps.shell.toast(t("Left {room}", { room: stay.name }));
+      changed();
+      const kept = await deps.db.rpc.roomStays().catch(() => []);
+      await room.reload();
+      left(kept.some((s) => s.stay === stay.stay && s.to - s.from >= MIN_STAY_MS));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const since = t("Since {from}", { from: fmt.stamp(stay.from) });
+  const upTo =
+    stay.winTo === null
+      ? null
+      : online
+        ? t("Updated {ago}", { ago: fmt.ago(stay.winTo) })
+        : t("Offline, showing data up to {time}", { time: fmt.stamp(stay.winTo) });
+  return (
+    <div className="h-stay">
+      <div className="h-stay-head">
+        <span className="h-ico" aria-hidden="true">
+          <BedDouble />
+        </span>
+        <div className="h-stay-head-t">
+          <p className="h-stay-k">{t("Checked in")}</p>
+          <p className="h-stay-s">{[since, upTo].filter(Boolean).join(" · ")}</p>
+        </div>
+        <div className="h-stay-acts">
+          <Confirm
+            trigger={
+              <Button variant="ghost" className="h-stay-out" disabled={busy}>
+                {t("I’ve Left")}
+              </Button>
+            }
+            title={t("Leave {room}?", { room: stay.name })}
+            description={t("You’ll stop getting this room’s data, and the next guest can check in. Data already on this device stays.")}
+            cancelLabel={t("Cancel")}
+            actionLabel={t("Leave Room")}
+            onAction={() => void leave()}
+          />
+          <Button
+            variant="ghost"
+            className="h-stay-up"
+            aria-label={t("Update Now")}
+            aria-disabled={working ? true : undefined}
+            data-busy={working ? "" : undefined}
+            onClick={() => void update()}
+          >
+            <RefreshCw aria-hidden="true" />
+          </Button>
+        </div>
+      </div>
+      {stale ? <Banner tone="warn">{stale}</Banner> : null}
+      {gap ? <Banner tone="warn">{gap}</Banner> : null}
+      <div role="status" className="h-stay-msg">
+        {msg && (msg.bad || !stale) ? <p className={msg.bad ? "h-warn" : "h-ok"}>{msg.text}</p> : null}
+      </div>
+      <div className="h-stay-cols">
+        <div className="h-stay-side">
+          <Live
+            stay={stay}
+            readings={current}
+            side={side}
+            fold={morning && now - (view.report?.nights.at(-1)?.window.end ?? 0) <= TODAY_MS}
+            now={now}
+            zone={zone}
+            empty={emptyText(stay, working)}
+          />
+        </div>
+        <div className="h-stay-main">
+          {view.failed ? (
+            <p className="h-note">{t("Can’t read the data.")}</p>
+          ) : view.report?.nights.length ? (
+            <NightReport
+              deps={deps}
+              stay={stay}
+              name={stay.name}
+              view={view}
+              first={room.first}
+              setFirst={stay.sides.length === 2 ? (s) => setFirst(s, true) : null}
+            />
+          ) : view.report ? (
+            <FirstNight deps={deps} stay={stay} zone={zone} tz={tz} now={now} />
+          ) : null}
+        </div>
+      </div>
+      {room.readings.length ? (
+        <section className="h-stay-more" aria-label={t("All sensor data")}>
+          <h2>{t("All sensor data")}</h2>
+          <Sensors deps={deps} stay={stay} readings={room.readings} />
+          <Beds
+            deps={deps}
+            stay={stay}
+            readings={room.readings}
+            first={room.first}
+            setFirst={stay.sides.length === 2 ? (s, on) => setFirst(s, on) : null}
+          />
+          <Mattress deps={deps} stay={stay} until={stay.winTo} readings={room.readings} />
+          {sides.length ? null : (
+            <p className="h-help">{t("No Eight Sleep data yet. Turn on the Eight Sleep in your room, and its data will show up here.")}</p>
+          )}
+        </section>
+      ) : null}
+      <p className="h-note">{t("Your stay doesn’t end by itself. Tap “I’ve Left” when you leave.")}</p>
+      {earlier.length ? (
+        <ul className="h-rows">
+          <li>
+            <RowButton
+              icon={<History />}
+              label={t("Stay History")}
+              value={t("{n, plural, one {# stay} other {# stays}}", { n: earlier.length })}
+              onClick={() => deps.shell.go("health/sleep-room/history")}
+            />
+          </li>
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+export const afterStay = (stay: string, kept: boolean): string => (kept ? `health/sleep-room/history/${stay}` : "health");
+
+const Page = ({ title, back, children }: { title: string; back: () => void; children: ReactNode }) => (
+  <div className="h-page h-self h-room-page h-stay-page">
+    <TopBar title={title} back="page" onBack={back} />
+    {children}
+  </div>
+);
+
+export function StayPage({
+  deps,
+  room,
+  past,
+  back,
+  scan,
+  changed,
+}: {
+  deps: Deps;
+  room: RoomView;
+  past: boolean;
+  back: () => void;
+  scan: () => void;
+  changed: () => void;
+}) {
+  const seen = useRef<RoomStay | null>(null);
+  const stay = room.stays.find((s) => open(s, Date.now())) ?? null;
+  if (stay) seen.current = stay;
+  const kept = !!usePastStays(deps, deps.db.status().state === "ready", stay?.stay ?? "")?.some((s) => s.stay === seen.current?.stay);
+  if (stay)
+    return (
+      <Page title={stay.name} back={back}>
+        <StayBody deps={deps} room={room} stay={stay} left={(kept) => deps.shell.go(afterStay(stay.stay, kept))} changed={changed} />
+      </Page>
+    );
+  if (!room.loaded)
+    return (
+      <Page title={t("Sleep Room")} back={back}>
+        <p className="h-note">{t("Opening…")}</p>
+      </Page>
+    );
+  const last = seen.current;
+  if (!last) return <RoomIntro back={back} scan={scan} history={past ? () => deps.shell.go("health/sleep-room/history") : undefined} />;
+  return (
+    <Page title={last.name} back={back}>
+      <div className="h-notice">
+        <p className="h-notice-t">{t("Your stay in {room} has ended", { room: last.name })}</p>
+        <p className="h-note">{t("The data from your stay is still on this device.")}</p>
+        <Button onClick={() => deps.shell.go(afterStay(last.stay, kept))}>{kept ? t("See this stay") : t("Back to the Dashboard")}</Button>
+      </div>
+    </Page>
+  );
+}
+
+export function LastNight({ view }: { view: ReportView }) {
+  const n = view.report?.nights.at(-1);
+  if (!n) return null;
+  const noted = n.findings.filter((f) => f.id !== "calm" && f.id !== "steady").length;
+  const note = noted
+    ? t("{n, plural, one {# thing to note} other {# things to note}}", { n: noted })
+    : n.sleep || n.air.some((a) => a.enough)
+      ? t("Nothing to flag")
+      : t("Not enough data to judge");
+  return (
+    <p className="h-sroom-last">
+      <span>{t("Latest night")}</span>
+      <b>
+        {n.sleep ? (
+          <>
+            <Duration ms={n.sleep.asleepMs ?? n.sleep.bedMs} /> {n.sleep.asleepMs === null ? t("in bed") : t("asleep")}
+            {" · "}
+          </>
+        ) : null}
+        {note}
+      </b>
+    </p>
+  );
+}

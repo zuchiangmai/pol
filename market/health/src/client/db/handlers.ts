@@ -72,6 +72,7 @@ import {
 import { initDb, pragmas } from "../lib/health/db/open.ts";
 import { confirmReview, lookupAlias } from "../lib/health/db/review.ts";
 import { importRoom, type RoomImport, roomFirst, roomLatest, roomSeries, roomStays, setRoomFirst } from "../lib/health/db/room.ts";
+import { type RoomReport, type RoomReportArgs, roomReport } from "../lib/health/db/room-report.ts";
 import { getSettings, type SettingValue, setSetting } from "../lib/health/db/setting.ts";
 import {
   type BedNights,
@@ -679,6 +680,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       shift?: number;
       until?: number;
       heard?: Record<string, number>;
+      codes?: string[];
     }) {
       return roomSeries(db, a);
     },
@@ -939,6 +941,10 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
 
     sleepSummary(a: { today: string; age: number | null }): { summary: Summary; sources: SleepSource[]; vitals: SleepPage["daily"] } {
       return { summary: sleepSummary(db, a.today, a.age), sources: sleepSources(db), vitals: nightVitals(db, a.today) };
+    },
+
+    roomReport(a: RoomReportArgs): RoomReport {
+      return roomReport(db, a);
     },
 
     roomNights(a: { room: string; from: number; to: number }): BedNights[] {

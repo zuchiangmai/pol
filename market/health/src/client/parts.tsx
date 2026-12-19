@@ -236,7 +236,7 @@ export function SideNav({
       {!roomKnown
         ? null
         : room
-          ? item("room", `health/s/${room.room}`, <BedDouble />, room.name, t("Checked in"))
+          ? item("room", "health/sleep-room/stay", <BedDouble />, room.name, t("Checked in"))
           : roomPast
             ? item("room", "health/sleep-room/history", <History />, t("Stay History"))
             : item("room", "health/sleep-room", <BedDouble />, t("About the Sleep Room"))}

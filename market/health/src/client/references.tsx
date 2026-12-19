@@ -29,6 +29,28 @@ export function References({ back }: { back: () => void }) {
       ],
     ],
     [
+      t("Sleep Room"),
+      t("The night report in the Sleep Room takes its comfortable ranges and notes from these studies and guidelines."),
+      [
+        [
+          t("Bedroom air, temperature and sleep efficiency"),
+          "Basner M, et al. Associations of bedroom PM2.5, CO2, temperature, humidity, and noise with sleep: an observational actigraphy study. Sleep Health. 2023;9(3):253–263.",
+        ],
+        [
+          t("CO₂ and sleep"),
+          "Kang M, et al. Ventilation causing an average CO2 concentration of 1,000 ppm has negative impacts on sleep: a field-lab study on healthy youth. Build Environ. 2024;249:111118.",
+        ],
+        [
+          t("Night temperature and sleep"),
+          "Baniassadi A, et al. Nighttime ambient temperature and sleep in community-dwelling older adults. Sci Total Environ. 2023;899:165623.",
+        ],
+        [
+          t("Fine dust guideline"),
+          "World Health Organization. WHO global air quality guidelines: particulate matter (PM2.5 and PM10), ozone, nitrogen dioxide, sulfur dioxide and carbon monoxide. 2021.",
+        ],
+      ],
+    ],
+    [
       t("Cardiovascular risk"),
       t("The cardiovascular risk card chooses its model, risk levels and lab lines from these studies and guidelines."),
       [

@@ -306,6 +306,42 @@ export function latestBedHeart(db: Db, ownAt: number | null): BedHeart | null {
   return best && (ownAt === null || best.start_ms - ownAt > NEWER_MS) ? best : null;
 }
 
+export function sleepSpans(db: Db, n: Pick<Night, "sourceId" | "start" | "end">): (Span & { metric: string })[] {
+  return loadSleepRows(db, n.start - PAD_MS, n.end + PAD_MS, n.sourceId)
+    .flatMap((r) =>
+      r.end !== null && r.end > n.start && r.start < n.end
+        ? [{ metric: r.metric, start: Math.max(r.start, n.start), end: Math.min(r.end, n.end), tz: r.tz }]
+        : [],
+    )
+    .sort((a, b) => a.start - b.start);
+}
+
+interface RoomSleep {
+  picks: Night[];
+  beds: Night[];
+  daily: (Daily & { room: string; at: number })[];
+  sideOf(sourceId: number): BedSide | null;
+  names: Map<number, string>;
+  clash(from: number, to: number): boolean;
+}
+
+export function roomSleep(db: Db, a: { room: string; from: string; to: string }): RoomSleep {
+  const own = mine(db, a.from, a.to);
+  const sources = bedSources(db);
+  const roomOf = (externalId: string | undefined) => externalId?.split("/")[0] ?? "";
+  const here = (n: Night) => roomOf(sources.get(n.sourceId)) === a.room;
+  const beds = own.nights.filter(here);
+  const owned = new Set(beds.map((n) => n.day));
+  return {
+    picks: pickNights(own.nights, null, own.spare).filter((n) => !sources.has(n.sourceId) || here(n)),
+    beds,
+    daily: own.bed.map(({ code, day, value, externalId, at }) => ({ code, day, value, room: roomOf(externalId), at })),
+    sideOf: (sourceId) => bedSideOf(sources.get(sourceId) ?? ""),
+    names: new Map(db.all<{ id: number; name: string }>("SELECT id, name FROM source").map((r) => [Number(r.id), r.name])),
+    clash: (from, to) => readNights(db, a.from, a.to).some((n) => here(n) && !owned.has(n.day) && n.start >= from && n.end <= to),
+  };
+}
+
 export interface BedNights {
   side: BedSide | null;
   nights: Night[];

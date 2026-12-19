@@ -6,6 +6,7 @@ import type { RoomPastStay, RoomReading, RoomSeries } from "../lib/health/db/roo
 import { metricName } from "../names.ts";
 import { RowButton, TopBar } from "../parts.tsx";
 import { Mattress } from "./mattress.tsx";
+import { NightReport, StaySummary, useRoomReport } from "./night-report.tsx";
 import { AIR_CODES, summaryOf, withUnit, zoneOf } from "./room-chart.tsx";
 import { Beds, Now, type RoomSpan, sizeFor, Trend } from "./room-self.tsx";
 
@@ -163,7 +164,7 @@ export function RoomHistory({
       {current ? (
         <ul className="h-rows">
           <li>
-            <RowButton icon={<BedDouble />} label={current.name} value={t("Checked in")} onClick={() => go(`health/s/${current.room}`)} />
+            <RowButton icon={<BedDouble />} label={current.name} value={t("Checked in")} onClick={() => go("health/sleep-room/stay")} />
           </li>
         </ul>
       ) : null}
@@ -195,6 +196,8 @@ export function PastStayPage({ deps, stay, back }: { deps: Deps; stay: RoomPastS
   const [code, setCode] = useState("x:room_temperature");
   const end = stay?.to ?? 0;
   const nights = useNights(deps, stay ?? null);
+  const span = useMemo(() => (stay ? spanOf(stay) : null), [stay]);
+  const view = useRoomReport(deps, span, "");
   const readings = useMemo<RoomReading[]>(
     () => (avg ? [...avg].filter(([c]) => AIR_CODES.includes(c)).map(([c, v]) => ({ side: null, code: c, value: v, at: end })) : []),
     [avg, end],
@@ -206,7 +209,7 @@ export function PastStayPage({ deps, stay, back }: { deps: Deps; stay: RoomPastS
         <p className="h-note">{t("Loading…")}</p>
       </div>
     );
-  if (stay === null)
+  if (stay === null || !span)
     return (
       <div className="h-page h-room-page">
         <TopBar title={t("Sleep Room")} back="page" onBack={back} />
@@ -216,11 +219,17 @@ export function PastStayPage({ deps, stay, back }: { deps: Deps; stay: RoomPastS
       </div>
     );
   const shown = readings.some((r) => r.code === code) ? code : (readings[0]?.code ?? code);
-  const span = spanOf(stay);
   return (
-    <div className="h-page h-self h-room-page">
+    <div className="h-page h-self h-room-page h-stay-page">
       <TopBar title={stay.name} sub={stayLine(stay)} back="page" onBack={back} />
       <div className="h-stay">
+        {view.failed ? <p className="h-note">{t("Can’t read the data.")}</p> : null}
+        {view.report?.nights.length ? (
+          <>
+            <StaySummary report={view.report} nights={nightsOf(stay)} />
+            <NightReport deps={deps} stay={span} name={stay.name} view={view} first={[]} setFirst={null} past />
+          </>
+        ) : null}
         {readings.length ? (
           <section className="h-past-avg" aria-labelledby="h-past-avg-h">
             <h2 id="h-past-avg-h">{t("Averages for this stay")}</h2>

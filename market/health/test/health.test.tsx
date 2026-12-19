@@ -402,7 +402,7 @@ test("the wide screen's side panel keeps to the pages, offers the Sleep Room to 
   expect(both.querySelector(".h-side-n")?.textContent).toBe(`, ${h("Checked in")}`);
   expect(both.querySelector('[aria-current="page"] .h-side-l')?.textContent).toBe(h("Jump Performance"));
   for (const b of both.querySelectorAll<HTMLButtonElement>(".h-side-i")) act(() => b.click());
-  expect(went).toEqual(["health", "health/chat", "health/s/e1-west", "health/seca", "health/fd", "health/more"]);
+  expect(went).toEqual(["health", "health/chat", "health/sleep-room/stay", "health/seca", "health/fd", "health/more"]);
   const before = [...went];
   const left = mount(<SideNav here="room" go={(p) => went.push(p)} roomPast />);
   expect(left.querySelector(".h-side-n")).toBeNull();
