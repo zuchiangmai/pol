@@ -141,11 +141,30 @@ function automaticUpgrade(chain: readonly ModelTarget[], req: RoutedChatRequest)
   });
 }
 
-function routeCandidates(chain: ModelTarget[], slot: AiSlot, req: RoutedChatRequest, automatic: boolean) {
+function mergeModelChains(primary: readonly ModelTarget[], extra: readonly ModelTarget[]): ModelTarget[] {
+  const seen = new Set<string>();
+  const out: ModelTarget[] = [];
+  for (const item of [...primary, ...extra]) {
+    const sig = `${item.provider.trim()}\u0000${item.model.trim()}`;
+    if (seen.has(sig)) continue;
+    seen.add(sig);
+    out.push(item);
+  }
+  return out;
+}
+
+function routeCandidates(
+  chain: readonly ModelTarget[],
+  slot: AiSlot,
+  req: RoutedChatRequest,
+  automatic: boolean,
+  slotChain: readonly ModelTarget[] = chain,
+) {
   const bytes = req.turnRoutes ? Buffer.byteLength(JSON.stringify([req.messages, req.tools])) : 0;
-  const vision = req.messages.some((m) => m.images?.length);
+  const vision = req.messages.some((m) => Boolean(m.images?.length));
   const targets = vision ? chain.filter(supportsVision) : chain;
-  const preferred = req.turnRoutes?.get(slot) ?? (automatic ? automaticUpgrade(targets, req) : undefined);
+  const upgradePool = vision ? slotChain.filter(supportsVision) : slotChain;
+  const preferred = req.turnRoutes?.get(slot) ?? (automatic ? automaticUpgrade(upgradePool, req) : undefined);
   if (!targets.length) throw new SvcFailure("busy", "No configured route accepts images.", { kind: "images" });
   const candidates = targets.map((target) => {
     const capabilities = modelMetadata(target);
@@ -871,17 +890,29 @@ export class CityServiceHub {
     );
   }
 
+  private shouldRecheckProvider(provider: string): boolean {
+    const report = this.fieldStates.get(`${provider}:key`)?.get();
+    return (report?.key === "invalid" || report?.key === "empty") && this.now() - Math.max(report.at, report.probed) >= CHAT_RECHECK_MS;
+  }
+
   /** Executes a multi-model chat completion across the resolved primary + fallback chain. */
   async chat(req: RoutedChatRequest): Promise<RoutedChatAnswer> {
     req.signal?.throwIfAborted();
     const slot: AiSlot = req.slot ?? "main";
+    const hasImages = req.messages.some((m) => Boolean(m.images?.length));
     const routes = this.routes();
     const preferred = dedicatedAiTarget(routes, slot) ?? routes.ai.main;
-    const report = this.fieldStates.get(`${preferred.provider}:key`)?.get();
-    if ((report?.key === "invalid" || report?.key === "empty") && this.now() - Math.max(report.at, report.probed) >= CHAT_RECHECK_MS) {
+    if (this.shouldRecheckProvider(preferred.provider)) {
       await this.probe(preferred.provider);
     }
-    const chain = this.aiChain(slot);
+    if ((hasImages || slot === "vision") && (!supportsVision(preferred) || !this.hasUsableKey(preferred.provider))) {
+      const visionPreferred = resolveAiChain(routes, "vision", (p) => this.hasConfiguredKey(p))[0];
+      if (visionPreferred && visionPreferred.provider !== preferred.provider && this.shouldRecheckProvider(visionPreferred.provider)) {
+        await this.probe(visionPreferred.provider);
+      }
+    }
+    const slotChain = this.aiChain(slot);
+    const chain = hasImages && slot !== "vision" ? mergeModelChains(slotChain, this.aiChain("vision")) : slotChain;
     if (chain.length === 0) {
       const primary = this.routes().ai.main.provider;
       const standing = this.fieldStates.get(`${primary}:key`)?.get().key;
@@ -901,7 +932,7 @@ export class CityServiceHub {
     if (req.billing) req = { ...req, billing: billingAttempt(req.billing) };
     const automatic =
       !!req.turnRoutes && slot !== "main" && slot !== "vision" && slot !== "fast" && !dedicatedAiTarget(this.routes(), slot);
-    const candidates = routeCandidates(chain, slot, req, automatic);
+    const candidates = routeCandidates(chain, slot, req, automatic, slotChain);
     for (const { target, request } of candidates) {
       const key = this.keyOf(target.provider);
       if (!key) continue;
