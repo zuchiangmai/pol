@@ -515,6 +515,9 @@ export function apply(ctx: Context): void {
             };
           },
           polishText: async (text, mode) => (await cmds.polish({ text, mode })).text,
+          refreshDrafts: async () => {
+            await cmds.syncRecaps({}).catch(() => {});
+          },
         },
         {
           readEvents: () => model.sources.events.getSnapshot(),
