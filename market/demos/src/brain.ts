@@ -144,8 +144,7 @@ export function createBrainOperations(deps: {
         saved.item.kind === item.kind &&
         saved.item.origin === item.origin &&
         saved.item.topic === item.topic &&
-        saved.item.text === item.text &&
-        saved.item.tainted === item.tainted;
+        saved.item.text === item.text;
       next.set(item.id, unchanged ? saved : cacheMemory(scope, item));
     }
     if (previous) {
@@ -206,7 +205,6 @@ export function createBrainOperations(deps: {
             ...parsedHome,
             ...(prevStatus?.hasStudy ? { hasStudy: true } : {}),
             owner: parsedHome.owner || resolved.owner,
-            ...(prevStatus?.tainted === true ? { tainted: true } : {}),
             ...(markRead ? { unread: 0 } : {}),
           });
           updateLocal({ botStatuses: nextStatuses });
@@ -290,7 +288,6 @@ export function createBrainOperations(deps: {
         topic,
         ...(input.kind && { kind: input.kind }),
         text: input.text,
-        tainted: previous?.tainted ?? false,
         updatedAt: ctx.clock.now(),
       };
     }

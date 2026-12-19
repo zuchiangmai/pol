@@ -46,7 +46,6 @@ function memory(row: Record<string, unknown>, titles?: ReadonlyMap<string, strin
     updatedAt: Number(row.updated_at),
     origin: row.pinned ? "owner" : "agent",
     kind: project ? "project" : "profile",
-    tainted: false,
   };
 }
 

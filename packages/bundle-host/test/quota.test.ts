@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type App, boot, type Patch } from "@pol/boot";
 import { profiles } from "@pol/profiles";
-import { AgentStore, ManuscriptWriterScheduler } from "@pol/svc-agent";
+import { AgentStore } from "@pol/svc-agent";
 import { afterEach, expect, test, vi } from "vitest";
 
 let dir: string;
@@ -135,7 +135,7 @@ test("retiring the quota row prevents stale access and keeps every hold and pend
   expect(fresh.balance(payer)).toMatchObject({ spent: 240_000, pending: 200_000, held: 0, available: 560_000 });
 });
 
-test("twenty real loader cycles leave one writer, one agent and no idle paid requests, including independent AI and absent quota", async () => {
+test("twenty real loader cycles leave one agent and no idle paid requests, including independent AI and absent quota", async () => {
   process.env.POL_TEST_AI_KEY = "fixture";
   const city = await start([
     { op: "config", id: "ai", config },
@@ -149,8 +149,6 @@ test("twenty real loader cycles leave one writer, one agent and no idle paid req
       ?.of(city)
       .map((p) => p.description.name)
       .sort();
-  const started = vi.spyOn(ManuscriptWriterScheduler.prototype, "startTimer");
-  const triggered = vi.spyOn(ManuscriptWriterScheduler.prototype, "trigger");
   const closed = vi.spyOn(AgentStore.prototype, "close");
   const calls = vi.fn(async () => Response.json({}));
   vi.stubGlobal("fetch", calls);
@@ -165,19 +163,12 @@ test("twenty real loader cycles leave one writer, one agent and no idle paid req
     expect(names()).toEqual(["agent", "ai", "quota"]);
     expect(keys()).toEqual(["agent.tokens", "ai.tokens", "garden.records"]);
     expect(app.ctx.get("agent")).toBeDefined();
-    expect(started).toHaveBeenCalledTimes(cycle + 1);
-    const writer = started.mock.contexts.at(-1);
-    if (!(writer instanceof ManuscriptWriterScheduler)) throw new Error("Writer was not started");
     await toggle(app, "ai", false);
     expect(names()).toEqual(["agent", "quota"]);
     await vi.advanceTimersByTimeAsync(180_000);
-    expect(triggered).toHaveBeenCalledTimes(cycle + 1);
-    writer.notify("arc/deck");
     await toggle(app, "ai", true);
     if (cycle % 2 === 0) {
-      writer.dispose();
       await vi.advanceTimersByTimeAsync(65_000);
-      expect(triggered).toHaveBeenCalledTimes(cycle + 1);
       await toggle(app, "agent", false);
       expect(names()).toEqual(["ai", "quota"]);
       expect(keys()).toEqual(["ai.tokens", "garden.records"]);
@@ -187,7 +178,6 @@ test("twenty real loader cycles leave one writer, one agent and no idle paid req
     expect(closed).toHaveBeenCalledTimes(cycle + 1);
     expect(app.ctx.get("agent")).toBeUndefined();
     await vi.advanceTimersByTimeAsync(65_000);
-    expect(triggered).toHaveBeenCalledTimes(cycle + 1);
     await toggle(app, "agent", true);
     expect(vi.getTimerCount()).toBe(baseline);
   }

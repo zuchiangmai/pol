@@ -10,10 +10,9 @@ import {
   type AiSlot,
   asArray,
   asObject,
-  bearerProber,
   CityServiceHub,
-  callOpenAiCompatible,
   cityKeys,
+  deepseekProber,
   isWho,
   type KeyState,
   type KeyStore,
@@ -21,13 +20,11 @@ import {
   keyWards,
   type Meter,
   type MeterSpec,
+  openAiCompleter,
   operatedCity,
-  type Prober,
   type Provider,
-  parseDeepSeekBalance,
   probeMsField,
   provider,
-  runChatAdapter,
   SvcFailure,
   type Who,
   ward,
@@ -51,12 +48,10 @@ import {
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { isArticleOpening } from "./editorial-preferences.ts";
 import { registerPublicReads } from "./host-reads.ts";
-import { describeStop, serviceInterruption } from "./interruption.ts";
-import { ManuscriptWriterScheduler } from "./manuscript-writer.ts";
+import { describeStop } from "./interruption.ts";
 import { EMPTY_MEMORY_MARKDOWN, normalizeMemoryMarkdown } from "./muse-memory.ts";
-import { type AgentChatRequest, type AgentCompleter, agentBilling } from "./pi-models.ts";
+import type { AgentCompleter } from "./pi-models.ts";
 import { type AgentToolRegistration, PluginAgentTool } from "./plugin-tools.ts";
-import { previewCodex } from "./preview-codex.ts";
 import { recapStillPublic } from "./recap-sources.ts";
 import { requirePersonalBotOwner } from "./roles.ts";
 import { rosterScope } from "./roster.ts";
@@ -184,56 +179,6 @@ export const Config = fields<Config>({
   sandboxWarmStandby: field.volatile(field.integer(0, 32, 0)),
   exeIntegrations: field.volatile(field.string("")),
 });
-
-export function openAiCompleter(base: string, model: Live<string>, timeoutMs: Live<number>, fetcher: typeof fetch = fetch): AgentCompleter {
-  const providerName = "DeepSeek";
-  return {
-    provider: providerName,
-    metersAttempts: true,
-    get model() {
-      return readLive(model);
-    },
-    async chat(req, key, opts) {
-      const currentModel = readLive(model);
-      const baseMs = readLive(timeoutMs);
-      const effectiveTimeoutMs = req.timeoutMs && req.timeoutMs > 0 ? Math.max(baseMs, req.timeoutMs) : baseMs;
-      const onDelta = opts?.onDelta ?? req.onDelta;
-      const answer = await callOpenAiCompatible({
-        providerLabel: providerName,
-        baseUrl: base,
-        model: currentModel,
-        key,
-        req: {
-          ...(opts?.billing ? { billing: opts.billing } : {}),
-          messages: req.messages,
-          ...(req.signal ? { signal: req.signal } : {}),
-          slot: req.slot,
-          maxTokens: req.maxTokens,
-          think: req.think,
-          ...(req.tools && req.tools.length > 0 ? { tools: req.tools } : {}),
-          ...(req.user ? { user: req.user } : {}),
-          ...(onDelta ? { onDelta } : {}),
-          ...(req.liveDraft ? { liveDraft: true } : {}),
-          ...(req.onAttempt ? { onAttempt: req.onAttempt } : {}),
-        },
-        timeoutMs: effectiveTimeoutMs,
-        fetcher,
-      });
-      return {
-        text: answer.text,
-        ...(answer.calls && answer.calls.length > 0 ? { calls: answer.calls } : {}),
-        model: answer.model,
-        tokens: answer.tokens,
-        ...(answer.usage ? { usage: answer.usage } : {}),
-        cut: answer.cut,
-      };
-    },
-  };
-}
-
-export function agentKeyProber(base: string, fetcher: typeof fetch = fetch): Prober {
-  return bearerProber("DeepSeek", `${base.replace(/\/+$/, "")}/user/balance`, fetcher, parseDeepSeekBalance);
-}
 
 export function agentMeter(config: LiveFields<Config>): MeterSpec {
   return {
@@ -370,7 +315,6 @@ export function agentProvider(opts: AgentProviderOptions): {
   readonly runner: AgentRunner;
   readonly gate: WorkspaceTransferServer;
   readonly routines: RoutineScheduler;
-  readonly manuscripts: ManuscriptWriterScheduler;
 } {
   const readNow = opts.now ?? Date.now;
   const isCoordinator = (did: string): boolean => opts.is(did, "coordinator");
@@ -438,41 +382,6 @@ export function agentProvider(opts: AgentProviderOptions): {
   runner.onDispose(reviews.dispose);
   runner.onDispose(() => routines.dispose());
 
-  const manuscripts = new ManuscriptWriterScheduler({
-    city: opts.city,
-    store: opts.store,
-    ...(opts.storage ? { storage: opts.storage } : {}),
-    ...(opts.citySigner ? { citySigner: opts.citySigner } : {}),
-    ...(opts.keepBlob ? { keepBlob: opts.keepBlob } : {}),
-    hasModelBackend: () => {
-      if (!readLive(opts.config.enabled)) return false;
-      const routed = opts.hub !== undefined && (opts.hub.aiChain("writing").length > 0 || opts.hub.aiChain("main").length > 0);
-      return routed || opts.keys.key !== undefined;
-    },
-    callModel: async (messages, maxTokens, purpose, task, step) => {
-      try {
-        opts.meter.check(opts.city, 1);
-        opts.ledger?.check(opts.city);
-      } catch (err) {
-        throw serviceInterruption(err) ?? err;
-      }
-      const billing = agentBilling(opts, opts.city, purpose, task, step);
-      const request: AgentChatRequest = { messages, slot: "writing", maxTokens, think: false, user: opts.city };
-      const routedRequest = { ...request, ...(billing ? { billing } : {}) };
-      const answer =
-        opts.hub && (opts.hub.aiChain("writing").length > 0 || opts.hub.aiChain("main").length > 0)
-          ? await opts.hub.chat(routedRequest)
-          : await runChatAdapter(opts.completer, routedRequest, (bill) =>
-              opts.completer.chat(request, opts.keys.need(opts.completer.provider), bill ? { billing: bill } : {}),
-            );
-      if (answer.tokens > 0) opts.meter.add(opts.city, answer.tokens, billing ? 0 : undefined);
-      return answer;
-    },
-    is: opts.is,
-    now: readNow,
-  });
-  runner.onDispose(() => manuscripts.dispose());
-
   const requireAsker = (asker: string | undefined): string => {
     if (!asker) throw new SvcFailure("deny", "agent calls require an authenticated caller");
     return asker;
@@ -495,16 +404,6 @@ export function agentProvider(opts: AgentProviderOptions): {
       ...baseKeyCalls,
       async state(input, ctx) {
         const direct = await baseKeyCalls.state(input, ctx);
-        const preview = previewCodex(opts.getCitySite?.());
-        if (
-          preview &&
-          preview.owner === ctx.asker &&
-          !ctx.holder &&
-          !ctx.cap &&
-          (opts.store.workspaceReferences || !runner.cloudComputerProblem())
-        ) {
-          return { key: "ok" as const, at: Date.now(), probed: 0, from: "host" as const, provider: preview.provider, model: preview.model };
-        }
         if (direct.key !== "missing" || !opts.hub) return direct;
         const activeTarget = opts.hub.aiChain("assistant")[0] ?? opts.hub.aiChain("main")[0];
         const fallbackTarget = opts.hub.routes().ai.assistant ?? opts.hub.routes().ai.main;
@@ -543,7 +442,6 @@ export function agentProvider(opts: AgentProviderOptions): {
           ...(input.uiLang && { uiLang: input.uiLang }),
           ...(input.plugins !== undefined ? { plugins: input.plugins } : {}),
           ...(input.pluginSchemas !== undefined ? { pluginSchemas: input.pluginSchemas } : {}),
-          ...(input.tainted !== undefined ? { tainted: input.tainted } : {}),
           ...(attachments ? { attachments } : {}),
           ...(input.fromJob !== undefined ? { fromJob: input.fromJob } : {}),
           ...(input.fromCheckpoint !== undefined ? { fromCheckpoint: Number(input.fromCheckpoint) } : {}),
@@ -594,7 +492,6 @@ export function agentProvider(opts: AgentProviderOptions): {
           ...(job.text !== undefined ? { text: job.text } : {}),
           ...(draftText !== undefined ? { draftText } : {}),
           pollMs,
-          tainted: false,
           ...(job.stopReason !== undefined ? { stopReason: describeStop(job.stopReason) } : {}),
           ...(job.bot !== undefined ? { unread: botHead?.unread ?? 0 } : {}),
           ...(job.error !== undefined ? { error: job.error } : {}),
@@ -883,7 +780,6 @@ export function agentProvider(opts: AgentProviderOptions): {
           seedMemoryBaselineIfNeeded(opts.store, docKey, preExisting, EMPTY_MEMORY_MARKDOWN, now);
           opts.store.memoryRevisions.commitDocument(docKey, {
             content: nextMarkdown,
-            tainted: false,
             now,
           });
           return row;
@@ -912,7 +808,6 @@ export function agentProvider(opts: AgentProviderOptions): {
               seedMemoryBaselineIfNeeded(opts.store, docKey, preExisting, EMPTY_MEMORY_MARKDOWN, now);
               opts.store.memoryRevisions.commitDocument(docKey, {
                 content: nextMarkdown,
-                tainted: false,
                 now,
               });
             }
@@ -966,17 +861,30 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async handoff(input, ctx) {
         const asker = requireAsker(ctx.asker);
-        return runner.handoff(asker, {
-          ...(input.fromJob !== undefined ? { fromJob: input.fromJob } : {}),
-          fromBot: input.fromBot,
-          toBot: input.toBot,
-          ...(input.owner !== undefined ? { owner: input.owner } : {}),
-          ...(input.toRole !== undefined ? { toRole: input.toRole } : {}),
-          summary: input.summary,
-          ask: input.ask,
-          ...(input.uiLang && { uiLang: input.uiLang }),
-          ...(input.includeWorkspace !== undefined ? { includeWorkspace: input.includeWorkspace } : {}),
+        const fromBot = input.fromBot.trim();
+        const toBot = input.toBot.trim();
+        const summary = input.summary.trim();
+        const ask = input.ask.trim();
+        if (!fromBot) throw new SvcFailure("bad", "give a non-empty fromBot");
+        if (!toBot) throw new SvcFailure("bad", "give a non-empty toBot");
+        if (fromBot === toBot) throw new SvcFailure("bad", "cannot hand off a bot to itself");
+        if (!summary) throw new SvcFailure("bad", "give a non-empty handoff summary");
+        if (!ask) throw new SvcFailure("bad", "give a non-empty handoff ask");
+        const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
+        if (input.fromJob?.trim()) {
+          const src = runner.get(asker, input.fromJob.trim()).job;
+          if (src.owner !== owner) throw new SvcFailure("deny", "cannot hand off across different owners");
+          if (src.bot !== fromBot) throw new SvcFailure("bad", "Choose a task from the current Bot.");
+        }
+        const started = await runner.startChat(asker, {
+          bot: toBot,
+          continueBot: true,
+          owner,
+          ...(input.toRole !== undefined ? { role: input.toRole } : {}),
+          ask: `[Handoff from ${fromBot}]\nSummary: ${summary}\n\nTask: ${ask}`,
+          ...(input.uiLang ? { uiLang: input.uiLang } : {}),
         });
+        return { job: started.job, state: started.state, toBot };
       },
       async "pass-grant"(input, ctx) {
         const asker = requireAsker(ctx.asker);
@@ -1136,7 +1044,7 @@ export function agentProvider(opts: AgentProviderOptions): {
     },
   );
 
-  return { provider: svc, runner, gate, routines, manuscripts };
+  return { provider: svc, runner, gate, routines };
 }
 
 export function summarizeCityServices(services: Services | undefined, city: string, asker: string): readonly ServiceSummary[] {
@@ -1287,7 +1195,7 @@ export function apply(ctx: Context, config: Config): void {
   } = watchKey(ctx, name, {
     keyEnv: config.keyEnv,
     probeMs: config.probeMs,
-    prober: agentKeyProber(config.base),
+    prober: deepseekProber(config.base),
     root,
     city,
   });
@@ -1373,7 +1281,6 @@ export function apply(ctx: Context, config: Config): void {
     provider: svc,
     runner,
     gate,
-    manuscripts,
   } = agentProvider({
     config: {
       ...config,
@@ -1408,13 +1315,6 @@ export function apply(ctx: Context, config: Config): void {
   });
   flushIdleComputer = (sessionId) => runner.flushComputerCheckpoint(sessionId);
 
-  manuscripts.startTimer();
-  ctx.on("records/kept", (header) => {
-    if (header.to === city) {
-      manuscripts.notify(header.type);
-    }
-  });
-
   ctx.inject(["http"], (httpCtx) => {
     httpCtx.http.mount(gate.route());
   });
@@ -1427,7 +1327,7 @@ export function apply(ctx: Context, config: Config): void {
       const drainMs = Number.isFinite(parsedDrainMs) ? Math.min(60_000, Math.max(0, Math.trunc(parsedDrainMs))) : 15_000;
       if (drainMs > 0) await runner.drainForShutdown(drainMs);
       runner.dispose();
-      await Promise.allSettled([runner.drain(), manuscripts.drain(), defaultSandbox.dispose?.()]);
+      await Promise.allSettled([runner.drain(), defaultSandbox.dispose?.()]);
       store.close();
     },
     "agent store and runner",
@@ -1435,4 +1335,4 @@ export function apply(ctx: Context, config: Config): void {
 }
 
 export type { ValueMap };
-export { description, ManuscriptWriterScheduler };
+export { description };

@@ -251,7 +251,6 @@ export function ConnectorsSheet({
   disabledPlugins,
   shellAppTitles,
   webEnabled,
-  webLocked,
   mode,
   busy,
   configure,
@@ -265,7 +264,6 @@ export function ConnectorsSheet({
   readonly disabledPlugins: readonly string[];
   readonly shellAppTitles: ReadonlyMap<string, string>;
   readonly webEnabled: boolean;
-  readonly webLocked: boolean;
   readonly mode: string;
   readonly busy: boolean;
   readonly configure: DemosFace["configure"];
@@ -306,7 +304,7 @@ export function ConnectorsSheet({
   const pluginEntries = [...byApp.values()].sort(
     (a, b) => Number(preferred.has(b.app)) - Number(preferred.has(a.app)) || a.label.localeCompare(b.label),
   );
-  const effectiveWeb = webEnabled && !webLocked;
+  const effectiveWeb = webEnabled;
 
   const togglePlugin = (appName: string): void => {
     if (perBot) {
@@ -356,7 +354,7 @@ export function ConnectorsSheet({
                 </span>
                 <div className="dm-work-main">
                   <strong className="dm-work-title">{t("Web Search")}</strong>
-                  <span className="dm-work-sub">{webLocked ? t("Private · Web Locked") : effectiveWeb ? t("On") : t("Off")}</span>
+                  <span className="dm-work-sub">{effectiveWeb ? t("On") : t("Off")}</span>
                 </div>
                 <button
                   type="button"
@@ -364,7 +362,7 @@ export function ConnectorsSheet({
                   className="dm-switch"
                   aria-checked={effectiveWeb}
                   aria-label={t("Web Search")}
-                  disabled={busy || webLocked}
+                  disabled={busy}
                   onClick={() => void configure({ webEnabled: !webEnabled })}
                 >
                   <span className="dm-switch-thumb" />
@@ -451,7 +449,6 @@ interface AgentBrainDrawerProps {
   readonly useFile: DemosProps["useFile"];
   readonly deliverables: readonly DemosDeliverable[];
   readonly routines: readonly DemosRoutineItem[];
-  readonly webLocked: boolean;
   readonly busy: boolean;
   readonly mode: string;
   readonly ui: DemosUiState;
@@ -476,7 +473,6 @@ export function AgentBrainDrawer({
   useFile,
   deliverables,
   routines,
-  webLocked,
   busy,
   mode,
   ui,
@@ -705,10 +701,9 @@ export function AgentBrainDrawer({
               </section>
             ) : null}
 
-            {webLocked ? <p className="dm-activity-empty">{t("Private · Web Locked")}</p> : null}
             {mode === "none" || activeTask ? (
               <p className="dm-activity-empty">{taskStatus()}</p>
-            ) : !botRoutines.length && !deliverables.length && !webLocked ? (
+            ) : !botRoutines.length && !deliverables.length ? (
               <p className="dm-activity-empty">{t("No activity yet")}</p>
             ) : null}
           </>

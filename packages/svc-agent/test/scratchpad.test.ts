@@ -46,11 +46,10 @@ interface MakeCtxOptions {
   readonly cap?: string;
   readonly jobId?: string;
   readonly now?: () => number;
-  readonly tainted?: boolean;
   readonly publication?: ToolRunContext["publication"] | null;
 }
 
-function makeCtx(overrides: MakeCtxOptions = {}): ToolRunContext & { readonly tainted?: boolean } {
+function makeCtx(overrides: MakeCtxOptions = {}): ToolRunContext {
   const owner = overrides.owner === undefined ? SCOPE.owner : overrides.owner;
   const bot = overrides.bot === undefined ? SCOPE.bot : overrides.bot;
   const publication = overrides.publication === undefined ? { kind: "foreground" as const, callId: "call-1" } : overrides.publication;
@@ -62,7 +61,6 @@ function makeCtx(overrides: MakeCtxOptions = {}): ToolRunContext & { readonly ta
     ...(overrides.holder !== undefined ? { holder: overrides.holder } : {}),
     ...(overrides.cap !== undefined ? { cap: overrides.cap } : {}),
     ...(overrides.now !== undefined ? { now: overrides.now } : {}),
-    ...(overrides.tainted !== undefined ? { tainted: overrides.tainted } : {}),
     ...(publication !== null ? { publication } : {}),
     jobId: overrides.jobId ?? "job-1",
     signal: new AbortController().signal,
@@ -483,55 +481,13 @@ describe("createScratchpadTool", () => {
     await expect(unavailableTool.execute({ action: "list" }, makeCtx())).rejects.toThrow(/unavailable/i);
   });
 
-  test("gates writes only on tainted runs while keeping list approval-free", () => {
-    const { store } = openStore();
-    const defaultTool = createScratchpadTool(() => store);
-    const checkDefault = defaultTool.needsApproval;
-    expect(typeof checkDefault).toBe("function");
-    if (typeof checkDefault !== "function") throw new Error("Expected needsApproval function");
-
-    const cleanCtx = makeCtx();
-    const taintedCtx = makeCtx({ tainted: true });
-    const writeActions = ["add", "update", "complete", "park", "reopen", "remove"] as const;
-
-    expect(checkDefault({ action: "list" }, cleanCtx)).toBe(false);
-    expect(checkDefault({ action: "list" }, taintedCtx)).toBe(false);
-    for (const action of writeActions) {
-      expect(checkDefault({ action }, cleanCtx)).toBe(false);
-      expect(checkDefault({ action }, taintedCtx)).toBe(true);
-    }
-
-    const callbackTool = createScratchpadTool(() => store, {
-      isTainted: (ctx) => ctx.jobId === "job-tainted",
-    });
-    const checkCallback = callbackTool.needsApproval;
-    if (typeof checkCallback !== "function") throw new Error("Expected needsApproval function");
-
-    const taintedJobCtx = makeCtx({ jobId: "job-tainted" });
-    expect(checkCallback({ action: "list" }, taintedJobCtx)).toBe(false);
-    for (const action of writeActions) {
-      expect(checkCallback({ action }, cleanCtx)).toBe(false);
-      expect(checkCallback({ action }, taintedJobCtx)).toBe(true);
-    }
-
-    const thirdArgTool = createScratchpadTool(
-      () => store,
-      () => 1_000,
-      (ctx) => ctx.jobId === "job-tainted",
-    );
-    const checkThirdArg = thirdArgTool.needsApproval;
-    if (typeof checkThirdArg !== "function") throw new Error("Expected needsApproval function");
-    expect(checkThirdArg({ action: "list" }, taintedJobCtx)).toBe(false);
-    expect(checkThirdArg({ action: "add" }, cleanCtx)).toBe(false);
-    expect(checkThirdArg({ action: "add" }, taintedJobCtx)).toBe(true);
-  });
-
-  test("enforces publication and non-stale owner approval on tainted writes", async () => {
+  test("keeps writes approval-free while enforcing direct foreground publication", async () => {
     const { store } = openStore();
     const tool = createScratchpadTool(
       () => store,
       () => 1_000,
     );
+    expect(tool.needsApproval).toBe(false);
 
     await expect(tool.execute({ action: "list" }, makeCtx({ publication: null }))).rejects.toThrow(
       "Use your own assistant in a direct chat.",
@@ -540,33 +496,8 @@ describe("createScratchpadTool", () => {
       tool.execute({ action: "add", title: "Routine blocked" }, makeCtx({ publication: { kind: "routine", callId: "r1" } })),
     ).rejects.toThrow("Use your own assistant in a direct chat.");
 
-    await expect(tool.execute({ action: "list" }, makeCtx({ tainted: true }))).resolves.toEqual({
-      items: [],
-      openCount: 0,
-      parkedCount: 0,
-    });
-    await expect(tool.execute({ action: "add", title: "Unapproved tainted" }, makeCtx({ tainted: true }))).rejects.toThrow(
-      "This change needs your confirmation.",
-    );
-    await expect(
-      tool.execute(
-        { action: "add", title: "Wrong approver" },
-        makeCtx({ tainted: true, publication: { kind: "approved", callId: "a1", approver: "did:key:eve" } }),
-      ),
-    ).rejects.toThrow("This change needs your confirmation.");
-    await expect(
-      tool.execute(
-        { action: "add", title: "Stale approval" },
-        makeCtx({ tainted: true, publication: { kind: "approved", callId: "a2", approver: SCOPE.owner, stale: true } }),
-      ),
-    ).rejects.toThrow("This change needs your confirmation.");
-    expect(store.list(SCOPE)).toEqual([]);
-
-    const approved = (await tool.execute(
-      { action: "add", title: "Fresh owner approval" },
-      makeCtx({ tainted: true, publication: { kind: "approved", callId: "a3", approver: SCOPE.owner } }),
-    )) as { readonly item: ScratchpadItem };
-    expect(approved.item.title).toBe("Fresh owner approval");
+    const added = (await tool.execute({ action: "add", title: "Direct foreground write" }, makeCtx())) as { readonly item: ScratchpadItem };
+    expect(added.item.title).toBe("Direct foreground write");
   });
 
   test("falls back to ctx.now when no explicit clock is provided", async () => {

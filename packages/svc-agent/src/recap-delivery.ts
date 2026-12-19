@@ -10,9 +10,9 @@ import {
 } from "@pol/app-kit";
 import { asArray, asObject } from "@pol/svc-kit";
 import type { HostAttachmentStore, HostTranscriptSegment } from "./deck-audio.ts";
-import { formatClock } from "./manuscript-compose.ts";
 import { checkRecapSpeech, missingRecapSpeech, recapSpeechOnly, recognizedRecapSpeech } from "./recap-quality.ts";
 import { readRanges } from "./recap-reading.ts";
+import { formatClock } from "./recap-transcript.ts";
 import type { AgentEventRow, DeliverableBlobItem, DeliverableItem } from "./store.ts";
 
 export class IncompleteRecording extends Error {

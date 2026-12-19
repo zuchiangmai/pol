@@ -171,7 +171,7 @@ const HOST_TOOLS = [
   "call",
   "subagents",
 ];
-const BOT_TOOLS = ["personal_memory", "remember", "scratchpad", "routine_save", "handoff_to_bot"];
+const BOT_TOOLS = ["personal_memory", "remember", "scratchpad", "routine_save"];
 
 function writeToolHarness(...writes: Array<{ readonly path: string; readonly content: string }>) {
   const requests: AgentChatRequest[] = [];
@@ -751,12 +751,12 @@ test("new tools obey the city profile's plugin grants and ignore legacy tainted 
     await h.runner.drain();
     expect(seen[0]).not.toContain("pol_archive_count");
     expect(seen[0]).toContain("pol_calendar_count");
-    const { job } = await h.provider.call("start", { ...ask, profile: "assistant", tainted: true }, calendarCaller);
+    const { job } = await h.provider.call("start", { ...ask, profile: "assistant" }, calendarCaller);
     await h.runner.drain();
     expect(seen[1]).toContain("pol_archive_count");
     expect(calls).toHaveBeenCalledTimes(1);
     const snap = await h.provider.call("get", { job: String(job) }, calendarCaller);
-    expect(snap.tainted).toBe(false);
+    expect(snap.tainted).toBeUndefined();
   } finally {
     await root.fiber.dispose();
     await h.cleanup();

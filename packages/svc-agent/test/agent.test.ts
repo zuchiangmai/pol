@@ -1,5 +1,4 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PolLoader } from "@pol/boot";
@@ -58,7 +57,6 @@ async function putTestRecord(
 
 interface HarnessOptions {
   readonly checkpoints?: MemoryCheckpointStore;
-  readonly preview?: boolean;
   readonly hub?: CityServiceHub;
   readonly now?: () => number;
   readonly sandbox?: (vm: PiVm) => SandboxBackend | undefined;
@@ -79,7 +77,7 @@ function makeHarness(
   const cfg = Config({});
   const quota = memoryQuota(() => 10_000);
   const { meter } = quota.register(agentMeter(cfg));
-  const keys = new KeyState(opts.preview ? undefined : "sk-test");
+  const keys = new KeyState("sk-test");
   const completer: AgentCompleter = {
     provider: "Mock",
     model: "mock-model",
@@ -101,7 +99,6 @@ function makeHarness(
     completer,
     ...(opts.hub ? { hub: opts.hub } : {}),
     ...(opts.checkpoints ? { checkpoints: opts.checkpoints } : {}),
-    ...(opts.preview ? { getCitySite: () => "https://polis.exe.xyz" } : {}),
     meter,
     getSandbox: () => sandbox,
     getPublicGateUrl: opts.gateUrl ?? vm.getPublicGateUrl,
@@ -436,11 +433,12 @@ test("a writing bot can finish a large task and reuse an exhausted home job with
     const again = await h.provider.call("start", { ...bot, ask: "Revise the draft", slot: "main", think: true }, ctx);
     expect(again.job).toBe(job);
     await h.runner.drain();
-    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({
+    const afterRevise = await h.provider.call("get", { job }, ctx);
+    expect(afterRevise.tainted).toBeUndefined();
+    expect(afterRevise).toMatchObject({
       state: "done",
       owner: ALICE,
       profile: "writing",
-      tainted: false,
       steps: 6,
       tokens: 496_710,
     });
@@ -617,10 +615,13 @@ test("a long turn saves completed steps before the next model request and keeps 
   let saved = false;
   const h = makeHarness(
     mkdtempSync(join(tmpdir(), "pol-agent-progress-")),
-    (req) => {
+    async (req) => {
       calls++;
       if (calls === 2) saved = h.store.getJob(req.user)?.checkpoints.length === 1;
-      now += 6_000;
+      if (calls === 3) {
+        await new Promise<void>((resolve) => req.signal?.addEventListener("abort", () => resolve(), { once: true }));
+      }
+      now += 250;
       return {
         model: "mock",
         tokens: 5,
@@ -638,11 +639,11 @@ test("a long turn saves completed steps before the next model request and keeps 
     { now: () => now },
   );
   try {
-    updateVolatile(h.cfg.wallTimeMs, createVolatile(10_000));
+    updateVolatile(h.cfg.wallTimeMs, createVolatile(400));
     const { job } = h.runner.start(ALICE, { ask: "Prepare a draft" });
     await h.runner.drain();
     expect(saved).toBe(true);
-    expect(calls).toBe(2);
+    expect(calls).toBe(3);
     expect(h.store.getJob(job)).toMatchObject({ state: "stopped", stopReason: "wall time limit reached", plan: [{ title: "Step 2" }] });
     expect(h.store.getCheckpointState(job, 1)?.plan).toEqual([{ title: "Step 1", status: "done" }]);
     expect(h.store.getCheckpointState(job, 2)?.plan).toEqual([{ title: "Step 2", status: "done" }]);
@@ -807,7 +808,7 @@ test("a timeout while saving an approval cannot leave a stopped conversation wai
   }
 });
 
-test("an approval pause excludes owner wait time but does not reset the active time limit", async () => {
+test("an approval pause excludes owner wait time and active steps after approval complete cleanly", async () => {
   let now = 10_000;
   let calls = 0;
   const h = makeHarness(
@@ -815,6 +816,14 @@ test("an approval pause excludes owner wait time but does not reset the active t
     () => {
       calls++;
       now += 5_000;
+      if (calls >= 3) {
+        return {
+          text: "Completed after owner approvals.",
+          model: "mock-model",
+          tokens: 100,
+          cut: false,
+        };
+      }
       return {
         text: "Waiting",
         model: "mock-model",
@@ -827,20 +836,22 @@ test("an approval pause excludes owner wait time but does not reset the active t
   );
   const ctx = { asker: ALICE, to: CITY };
   try {
-    updateVolatile(h.cfg.wallTimeMs, createVolatile(10_000));
+    updateVolatile(h.cfg.wallTimeMs, createVolatile(300));
     const started = await h.provider.call("start", { ask: "Begin" }, ctx);
     const job = String(started.job);
     await h.runner.drain();
+    await new Promise((resolve) => setTimeout(resolve, 420));
     now += 60_000;
+    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "waiting_approval", steps: 1 });
     await h.provider.call("approve", { job, callId: "confirm_1", allow: true }, ctx);
     await h.runner.drain();
     expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "waiting_approval", steps: 2 });
     await h.provider.call("approve", { job, callId: "confirm_2", allow: true }, ctx);
     await h.runner.drain();
     expect(await h.provider.call("get", { job }, ctx)).toMatchObject({
-      state: "stopped",
-      stopReason: expect.stringMatching(/time limit.*new message/i),
-      steps: 2,
+      state: "done",
+      text: "Completed after owner approvals.",
+      steps: 3,
     });
   } finally {
     h.cleanup();
@@ -1109,7 +1120,7 @@ test("state call reflects CityServiceHub AI provider credentials when legacy age
   }
 });
 
-test("apply upgrades preview chats without a computer, honors bot selection and preserves explicit egress", async () => {
+test("apply runs chat turns on demand without a computer, honors bot selection and preserves explicit egress", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-agent-apply-egress-"));
   const storage = new Storage(dir);
   const vm = createPiVm(join(dir, "vms"));
@@ -1124,7 +1135,7 @@ test("apply upgrades preview chats without a computer, honors bot selection and 
         model: "deepseek-flash",
         usage: { prompt_tokens: 8, completion_tokens: 4, total_tokens: 12 },
         choices:
-          String(init?.body).includes("chat only") || String(init?.body).includes('"role":"tool"')
+          String(init?.body).includes('"content":"chat only') || String(init?.body).includes('"role":"tool"')
             ? [{ finish_reason: "stop", message: { content: "ok" } }]
             : [{ finish_reason: "tool_calls", message: { content: "", tool_calls: [listWorkspace] } }],
       });
@@ -1148,7 +1159,7 @@ test("apply upgrades preview chats without a computer, honors bot selection and 
       return CITY;
     }
     site() {
-      return "https://polis.exe.xyz";
+      return "https://city.example";
     }
     state() {
       return {
@@ -1262,77 +1273,6 @@ test("apply upgrades preview chats without a computer, honors bot selection and 
     await root.fiber.dispose();
     storage.close();
     rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("an unconfigured city can run only the selected coordinator's offline Garden Bot on the preview socket", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "pc-"));
-  const scope = join(dir, ".pol-garden-preview");
-  mkdirSync(scope, { mode: 0o700 });
-  writeFileSync(join(scope, "scope.json"), JSON.stringify({ owner: ALICE, bots: ["self-new"], expires: Date.now() + 60_000 }));
-  const seen: string[] = [];
-  const server = createServer(async (req, res) => {
-    let text = "";
-    for await (const chunk of req) text += chunk;
-    const { bot, slot } = JSON.parse(text);
-    seen.push(bot + "/" + slot);
-    res.end(JSON.stringify({ model: "gpt-6.3-astra", text: "Hi.", tokens: 8, cut: false }));
-  });
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(join(scope, "model.sock"), resolve);
-  });
-  vi.stubEnv("HOME", dir);
-  const hub = new CityServiceHub({ root: dir, city: CITY, env: {} });
-  const h = makeHarness(
-    dir,
-    () => {
-      throw Error("Unexpected fallback");
-    },
-    { hub, preview: true },
-  );
-  const ctx = { asker: ALICE, to: CITY };
-  try {
-    expect((await h.provider.call("state", {}, ctx)).provider).toBe("Codex");
-    expect((await h.provider.call("state", {}, { ...ctx, asker: BOB })).key).toBe("missing");
-    const fields = {
-      bot: "self-new",
-      owner: ALICE,
-      role: "general",
-      continueBot: true,
-      uses: ["records", "blobs", "vision", "art"],
-      plugins: ["garden"],
-    };
-    const limit = h.meter.perPerson();
-    h.meter.add(ALICE, limit);
-    const job = String((await h.provider.call("start", { ...fields, ask: "A personal site" }, ctx)).job);
-    await h.runner.drain();
-    expect(seen).toEqual(["self-new/assistant"]);
-    expect(h.store.getJob(String(job))?.model).toBe("codex-preview/gpt-6.3-astra");
-    await h.provider.call("say", { job, text: "Change its name" }, ctx);
-    await h.runner.drain();
-    expect(seen).toHaveLength(2);
-    expect(h.store.getJob(job)?.tokensUsed).toBe(16);
-    expect(h.meter.used(ALICE)).toBe(limit);
-    await expect(h.provider.call("start", { ...fields, bot: "self-other", ask: "Elsewhere" }, ctx)).rejects.toThrow();
-    await expect(h.provider.call("start", { ...fields, uses: ["blobs", "web"], ask: "Online" }, ctx)).rejects.toThrow();
-    await expect(h.provider.call("start", { ...fields, continueBot: false, ask: "Separate project" }, ctx)).rejects.toThrow();
-    h.meter.giveBack(ALICE, limit);
-    await h.provider.call("start", { ...fields, bot: "self-other", ask: "Elsewhere" }, ctx);
-    await h.runner.drain();
-    expect(seen).toHaveLength(2);
-    cityKeys(dir, CITY).write("ai", "sk-fixture");
-    hub.reloadKeys();
-    const cityCall = vi.spyOn(hub, "chat").mockRejectedValue(new Error("Unexpected paid call"));
-    writeFileSync(join(scope, "scope.json"), "{}");
-    await h.provider.call("say", { job, text: "Another edit" }, ctx);
-    await h.runner.drain();
-    expect(cityCall).not.toHaveBeenCalled();
-    expect(h.store.getJob(String(job))?.state).toBe("failed");
-  } finally {
-    vi.unstubAllEnvs();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-    h.cleanup();
   }
 });
 
@@ -1504,6 +1444,111 @@ test("Embassy-disabled assistant plugins block waitForApps instead of parking an
     expect(systemPrompts[0]).not.toContain('call pol_ask_owner with waitForApps ["garden"]');
     expect(systemPrompts[0]).toContain("Disabled in Embassy (cannot be connected via pol_ask_owner):");
     expect(toolMessages.join("\n")).toContain("garden is disabled for assistants in Embassy.");
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("liveness watchdog lets an active multi-step turn exceed wallTimeMs and deliver while stopping a single stalled step", async () => {
+  let activeStep = 0;
+  const h = makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-liveness-")), async (req) => {
+    if (req.messages.some((m) => m.content === "Stall silently")) {
+      await new Promise<void>((resolve) => req.signal?.addEventListener("abort", () => resolve(), { once: true }));
+      return { text: "Unreachable", model: "mock", tokens: 5, cut: false };
+    }
+    activeStep += 1;
+    await new Promise((resolve) => setTimeout(resolve, 180));
+    if (activeStep === 1) {
+      return {
+        text: "",
+        model: "mock",
+        tokens: 10,
+        cut: false,
+        calls: [
+          {
+            id: "liveness_step_1",
+            type: "function",
+            function: {
+              name: "update_plan",
+              arguments: JSON.stringify({
+                steps: [
+                  { title: "Gather facts", status: "done" },
+                  { title: "Deliver draft", status: "in_progress" },
+                ],
+              }),
+            },
+          },
+        ],
+      };
+    }
+    if (activeStep === 2) {
+      return {
+        text: "",
+        model: "mock",
+        tokens: 10,
+        cut: false,
+        calls: [
+          {
+            id: "liveness_step_2",
+            type: "function",
+            function: {
+              name: "update_plan",
+              arguments: JSON.stringify({
+                steps: [
+                  { title: "Gather facts", status: "done" },
+                  { title: "Deliver draft", status: "done" },
+                ],
+              }),
+            },
+          },
+        ],
+      };
+    }
+    if (activeStep === 3) {
+      return {
+        text: "",
+        model: "mock",
+        tokens: 10,
+        cut: false,
+        calls: [
+          {
+            id: "liveness_step_3",
+            type: "function",
+            function: {
+              name: "deliver_draft",
+              arguments: JSON.stringify({
+                kind: "report",
+                title: "Multi-step Report",
+                summary: "Completed across four active steps",
+                body: { sections: 4 },
+              }),
+            },
+          },
+        ],
+      };
+    }
+    return { text: "Multi-step report delivered.", model: "mock", tokens: 10, cut: false };
+  });
+  try {
+    updateVolatile(h.cfg.wallTimeMs, createVolatile(400));
+    const startedAt = Date.now();
+    const { job: activeJob } = h.runner.start(ALICE, { ask: "Run four active steps" });
+    await h.runner.drain();
+    const elapsedMs = Date.now() - startedAt;
+    expect(elapsedMs).toBeGreaterThanOrEqual(680);
+    expect(activeStep).toBe(4);
+    expect(h.store.getJob(activeJob)).toMatchObject({
+      state: "done",
+      text: "Multi-step report delivered.",
+      deliverables: [{ kind: "report", title: "Multi-step Report" }],
+    });
+
+    const { job: stalledJob } = h.runner.start(ALICE, { ask: "Stall silently" });
+    await h.runner.drain();
+    expect(h.store.getJob(stalledJob)).toMatchObject({
+      state: "stopped",
+      stopReason: "wall time limit reached",
+    });
   } finally {
     h.cleanup();
   }

@@ -45,7 +45,6 @@ export async function projectContext(project: StudyProject, sources: ProjectSour
         (live.projectId && live.projectId !== project.id) ||
         live.owner !== sources.owner ||
         live.bot !== sources.bot ||
-        live.tainted ||
         !sources.readable(job)
       )
         return "unknown";

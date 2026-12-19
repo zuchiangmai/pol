@@ -26,6 +26,7 @@ import {
   MEMORY_KINDS,
   stripStandingInstructionsPrefix,
 } from "./model.ts";
+import { backoffBaseMs } from "./watch.ts";
 
 export const HISTORY_VERSION = 1;
 export const TASKS_STORE_TYPE = "demos/tasks";
@@ -39,8 +40,6 @@ const MAX_STORED_EVENTS_ITEMS = 120;
 
 const STREAM_POLL_INTERVAL_MS = 150;
 const POLL_INTERVAL_MS = 400;
-const POLL_MAX_INTERVAL_MS = 3200;
-export const MAX_WATCH_TRANSIENT_ERRORS = 6;
 const CACHED_READ_PAUSE_MS = 40;
 const CACHED_READ_PAUSE_STEPS = 3;
 
@@ -49,7 +48,7 @@ export function computeAdaptivePollDelayMs(
   consecutiveErrors = 0,
 ): number {
   if (consecutiveErrors > 0) {
-    return Math.min(POLL_MAX_INTERVAL_MS, POLL_INTERVAL_MS * 2 ** (consecutiveErrors - 1));
+    return backoffBaseMs(consecutiveErrors);
   }
   if (typeof remote?.draftText === "string" && remote.draftText.length > 0) {
     return STREAM_POLL_INTERVAL_MS;
@@ -248,7 +247,6 @@ export function parseStoredTask(key: string, value: ValueMap, cityDid: string): 
     tokens: Number(value.tokens ?? 0),
     ...(typeof value.postDraftId === "string" ? { postDraftId: value.postDraftId } : {}),
     ...(typeof value.text === "string" ? { text: value.text } : {}),
-    ...(typeof value.tainted === "boolean" && value.tainted ? { tainted: true } : {}),
     ...(typeof value.stopReason === "string" && value.stopReason ? { stopReason: value.stopReason } : {}),
     ...(typeof value.error === "string" && value.error ? { error: value.error } : {}),
     ...(pending ? { pending } : {}),
@@ -294,7 +292,6 @@ export function serializeTask(task: DemosTaskDetail): ValueMap {
     steps: task.steps,
     tokens: task.tokens,
     ...(task.text !== undefined ? { text: task.text } : {}),
-    ...(task.tainted === true ? { tainted: true } : {}),
     ...(task.stopReason !== undefined ? { stopReason: task.stopReason } : {}),
     ...(task.error !== undefined ? { error: task.error } : {}),
     ...(task.pending !== undefined ? { pending: { ...task.pending } } : {}),
@@ -366,7 +363,6 @@ export function parseMemoryItem(raw: unknown, fallbackKey?: string): DemosMemory
     text,
     ...(kind && { kind }),
     ...(origin === "owner" || origin === "agent" || origin === "unknown" ? { origin } : {}),
-    tainted: raw.tainted === true,
     updatedAt: Number(raw.updatedAt ?? 0),
   };
 }
@@ -496,7 +492,6 @@ export function parseBotStatusItem(raw: unknown): DemosBotStatus | undefined {
   const jobRaw = typeof raw.job === "string" ? raw.job : typeof raw.latestJob === "string" ? raw.latestJob : "";
   const job = jobRaw.trim() || undefined;
   const state = typeof raw.state === "string" && raw.state.trim() ? raw.state.trim() : undefined;
-  const tainted = raw.tainted === true;
   const sumRaw = typeof raw.lastSummary === "string" ? raw.lastSummary : typeof raw.summary === "string" ? raw.summary : "";
   const lastSummary = sumRaw.trim() || undefined;
   const workspaceSeq = raw.workspaceSeq !== undefined ? Number(raw.workspaceSeq) : undefined;
@@ -506,7 +501,6 @@ export function parseBotStatusItem(raw: unknown): DemosBotStatus | undefined {
     owner,
     ...(job ? { job } : {}),
     ...(state ? { state } : {}),
-    ...(tainted ? { tainted: true } : {}),
     unread: Math.max(0, Math.trunc(Number(raw.unread ?? 0))),
     memoryCount: Math.max(0, Math.trunc(Number(raw.memoryCount ?? 0))),
     routineCount: Math.max(0, Math.trunc(Number(raw.routineCount ?? 0))),

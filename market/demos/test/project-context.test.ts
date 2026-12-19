@@ -87,7 +87,7 @@ test("follow-ups load recent event and draft titles afresh without copying conve
   expect(deps.draft).not.toHaveBeenCalled();
 });
 
-test("removed, revoked, foreign, unavailable and tainted tasks cannot reveal a title or fall back to cached results", async () => {
+test("removed, revoked, foreign and unavailable tasks cannot reveal a title or fall back to cached results", async () => {
   const deps = setup();
   deps.readable = () => false;
   const hidden = await projectContext(first, deps);
@@ -97,13 +97,12 @@ test("removed, revoked, foreign, unavailable and tainted tasks cannot reveal a t
     .mockResolvedValueOnce({ ...task("lesson"), owner: "other" })
     .mockResolvedValueOnce({ ...task("lesson"), bot: "other" })
     .mockResolvedValueOnce(task("other"))
-    .mockResolvedValueOnce({ ...task("lesson"), tainted: true })
     .mockRejectedValueOnce(new Error("Offline"))
     .mockImplementationOnce(async () => {
       deps.readable = () => false;
       return task("lesson");
     });
-  for (let i = 0; i < 6; i++) expect(await projectContext(first, deps)).toEqual(hidden);
+  for (let i = 0; i < 5; i++) expect(await projectContext(first, deps)).toEqual(hidden);
   expect(hidden).toContain("unknown");
   expect(hidden).not.toMatch(/lesson|done/);
   expect(deps.draft).not.toHaveBeenCalled();
@@ -325,12 +324,11 @@ test("a project cannot restore unrelated, missing or revoked remote references",
     const detail = oldLesson(id);
     if (id === "assistant") return { ...detail, bot: "other" };
     if (id === "account") return { ...detail, owner: "other" };
-    if (id === "tainted") return { ...detail, tainted: true };
     return { ...detail, projectId: otherId };
   });
-  const { view, device } = await freshDevice(["assistant", "account", "tainted", "project"], read);
+  const { view, device } = await freshDevice(["assistant", "account", "project"], read);
   await vi.waitFor(() => expect(view().syncingHistory).toBe(false));
-  expect(read).toHaveBeenCalledTimes(4);
+  expect(read).toHaveBeenCalledTimes(3);
   expect(view().libraryTasks).toEqual([]);
   expect(view().active).toBeUndefined();
   expect((await device.ctx.data.read("demos/tasks")).every((row) => row.key.startsWith("newer-"))).toBe(true);

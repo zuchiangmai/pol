@@ -37,12 +37,10 @@ test("migrating old Skill cards keeps them readable without activating them, and
     expect(store.getMemoryMarkdown(scope.city, scope.owner, scope.bot)).toContain("Legacy step");
     expect(buildSystemPrompt({ ...scope, memories: memories() })).not.toContain("Legacy step");
     store.saveMemory({ ...scope, id: "old", ...skillCard(skill), skill, now: 2 });
-    expect(memories()[0]?.tainted).toBe(false);
     expect(skillFiles()).toHaveLength(1);
     expect(buildSystemPrompt({ ...scope, memories: memories() })).not.toContain("Compare reports");
     store.saveMemory({ ...scope, id: "old", ...skillCard(skill), now: 3 });
     expect(skillFiles()).toEqual([]);
-    expect(memories()[0]?.tainted).toBe(false);
   } finally {
     store.close();
     rmSync(dir, { recursive: true, force: true });

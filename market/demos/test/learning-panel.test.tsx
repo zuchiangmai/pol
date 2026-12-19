@@ -431,7 +431,6 @@ test("Activity never exposes private facts or controls for learning, knowledge o
     topic: "Work habits",
     text: "Reviews in the morning.",
     updatedAt: 1,
-    tainted: false,
     origin: "agent",
     kind: "profile",
   } as const;

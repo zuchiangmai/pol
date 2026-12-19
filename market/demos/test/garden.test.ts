@@ -20,7 +20,6 @@ async function setup(initialState: "done" | "failed" | "stopped" | "running" = "
   let owner = me;
   let rev = 4;
   let taskState = initialState;
-  let tainted = false;
   const device = start(demos, {
     me,
     city: "did:zu:city",
@@ -41,7 +40,6 @@ async function setup(initialState: "done" | "failed" | "stopped" | "running" = "
             steps: 1,
             tokens: 1,
             state: taskState,
-            ...(tainted ? { tainted: true } : {}),
             events: [{ kind: "user", seq: 1, at: 10, data: JSON.stringify({ text: "My garden", inChat: true }) }],
             deliverables: [
               {
@@ -98,9 +96,6 @@ async function setup(initialState: "done" | "failed" | "stopped" | "running" = "
     },
     setState: (next: "done" | "failed" | "stopped" | "running") => {
       taskState = next;
-    },
-    setTainted: (next: boolean) => {
-      tainted = next;
     },
     changeOwner: () => {
       owner = "did:zu:another";
@@ -216,7 +211,7 @@ test("preview uses the live connection and retries a missing file without asking
   }
 });
 
-test("delivered garden drafts remain previewable and quotable after failed or stopped turns, but not when running or tainted", async () => {
+test("delivered garden drafts remain previewable and quotable after failed or stopped turns, but not when running", async () => {
   for (const state of ["failed", "stopped"] as const) {
     const { device, commands } = await setup(state);
     try {
@@ -231,15 +226,14 @@ test("delivered garden drafts remain previewable and quotable after failed or st
       device.dispose();
     }
   }
-  const { device, commands, setState, setTainted } = await setup("running");
+  const { device, commands, setState } = await setup("running");
   try {
     expect((await commands.previewGarden.run(ref)).ok).toBe(true);
     expect((await commands.steer.run({ job: ref.job, text: "Add header link", draftRef: ref })).ok).toBe(false);
     setState("failed");
-    setTainted(true);
     expect((await commands.open.run({ job: ref.job })).ok).toBe(true);
-    expect((await commands.previewGarden.run(ref)).ok).toBe(false);
-    expect((await commands.steer.run({ job: ref.job, text: "Add header link", draftRef: ref })).ok).toBe(false);
+    expect((await commands.previewGarden.run(ref)).ok).toBe(true);
+    expect((await commands.steer.run({ job: ref.job, text: "Add header link", draftRef: ref })).ok).toBe(true);
   } finally {
     device.dispose();
   }

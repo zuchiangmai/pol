@@ -54,6 +54,33 @@ export function apply(ctx: Context): void {
   const materials = materialSource(ctx);
   const store = demosUiStore();
   const raw = ctx["model.demos"];
+  const wake = raw.wake;
+  if (wake) {
+    ctx.on?.("link/state", (linkState: unknown) => {
+      if (linkState === "up") wake();
+    });
+    ctx.effect(() => {
+      const cleanups: (() => void)[] = [];
+      if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+        const onVisibility = () => {
+          if (document.visibilityState === "visible") wake();
+        };
+        document.addEventListener("visibilitychange", onVisibility);
+        cleanups.push(() => document.removeEventListener("visibilitychange", onVisibility));
+      }
+      if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+        window.addEventListener("online", wake);
+        window.addEventListener("focus", wake);
+        cleanups.push(() => {
+          window.removeEventListener("online", wake);
+          window.removeEventListener("focus", wake);
+        });
+      }
+      return () => {
+        for (const cleanup of cleanups) cleanup();
+      };
+    }, "demos.wake");
+  }
   const register = raw.registerSlideRenderer;
   if (register) ctx.effect(() => register((bytes) => openDeckSlides(bytes, "application/pdf")), "demos.slides");
   const model: DemosModel = withSaid(raw, "demos");

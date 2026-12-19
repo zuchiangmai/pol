@@ -1,3 +1,4 @@
+import { resolveCompletionMaxTokens } from "rakazo-context";
 import type { AiReceipt } from "./ai-budget.ts";
 import { type AiBilling, type AiQuote, billingAttempt, ChargedFailure, runBillable } from "./ai-execution.ts";
 import type { ModelTarget } from "./catalog.ts";
@@ -26,7 +27,14 @@ function budgetForChat(target: ModelTarget, req: RoutedChatRequest, body: Record
   const max = first.maxTokens ?? Infinity;
   const cap = chatTokenField(target.provider);
   const requested = body[cap] ?? req.maxTokens;
-  const output = Math.min(max, typeof requested === "number" ? requested : 8192);
+  const fallbackOutput = resolveCompletionMaxTokens(
+    first.maxTokens,
+    undefined,
+    undefined,
+    req.think === true && first.reasoning !== false,
+    first.contextWindow,
+  );
+  const output = Math.min(max, typeof requested === "number" ? requested : fallbackOutput);
   const request = { ...body, [cap]: output };
   const requestBytes = Buffer.byteLength(JSON.stringify(request));
   const input = Math.min(first.contextWindow ?? Infinity, projectedInput(target, req, requestBytes, 1, true) + overhead);
@@ -108,7 +116,10 @@ export function chatAttempt(options: {
       if (billing) receipt = res.headers.get("x-request-id") ?? res.headers.get("request-id") ?? undefined;
       const raw = billing && !res.ok ? res.clone() : undefined;
       const report: StreamUsage = { usage: {} };
-      const streaming = !!req.onDelta && res.headers.get("content-type")?.toLowerCase().includes("text/event-stream") && res.body;
+      const streaming =
+        !!(req.onDelta || req.onThinkingDelta || req.onToolCallDelta) &&
+        res.headers.get("content-type")?.toLowerCase().includes("text/event-stream") &&
+        res.body;
       let data: Record<string, unknown> | undefined;
       try {
         if (!res.ok || !streaming) data = asObject(await providerJson(label, res));

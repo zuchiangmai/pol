@@ -28,7 +28,6 @@ interface HeaderProps {
   readonly activeForCurrentBot: DemosTaskDetail | undefined;
   readonly ui: ChatUiState;
   readonly uiActions: DemosUiActions;
-  readonly isWebLocked: boolean;
   readonly saving: boolean;
   readonly duplicate: (bot: DemosBot) => void;
   readonly adopt: DemosFace["adopt"];
@@ -47,7 +46,6 @@ export function ChatHeader({
   activeForCurrentBot,
   ui,
   uiActions,
-  isWebLocked,
   saving,
   duplicate,
   adopt,
@@ -132,7 +130,6 @@ export function ChatHeader({
           <DrawerIcon icon="chevron" />
         </span>
         {snap.activeBot.pending ? <Unsent pending={true} /> : null}
-        {isWebLocked ? <span className="dm-capsule-lock">{t("Private")}</span> : null}
       </button>
       {!home && (
         <button

@@ -775,7 +775,7 @@ test("cross-user private CID attachment is denied while owner private CID attach
 
     const finished = await provider.call("get", { job: String(started.job), after: 0 }, { asker: ALICE, to: CITY });
     expect(finished.state).toBe("done");
-    expect(finished.tainted).toBe(false);
+    expect(finished.tainted).toBeUndefined();
     const deliverables = (asArray(finished.deliverables) ?? []).map((d) => asObject(d));
     expect(deliverables.map((d) => d?.kind)).toEqual(["post_article", "report"]);
   } finally {
@@ -1088,7 +1088,6 @@ test("propose_actions emits plugin_actions deliverables with automatic checkpoin
         ask: "Schedule my salon from private todo notes",
         plugins: ["spaces", "events"],
         pluginSchemas: pluginSchemasJson,
-        tainted: true,
       },
       { asker: ALICE, to: CITY },
     )) as unknown as { job: string; state: string; bot?: string };
@@ -1117,14 +1116,14 @@ test("propose_actions emits plugin_actions deliverables with automatic checkpoin
       job: string;
       bot?: string;
       state: string;
-      tainted: boolean;
+      tainted?: boolean;
       checkpoints?: Array<{ seq: number; label: string }>;
       deliverables?: Array<{ id: string; kind: string; title: string; body: string }>;
       events: Array<{ kind: string }>;
     };
     expect(valueProblem(retOf(description, "get"), jobView as unknown as ValueMap)).toBeUndefined();
     expect(jobView.state).toBe("done");
-    expect(jobView.tainted).toBe(false);
+    expect(jobView.tainted).toBeUndefined();
     expect(jobView.bot).toBe("demos-scheduler");
     expect(jobView.deliverables?.map((d) => d.kind)).toEqual(["plugin_actions", "bulletin_notice"]);
     expect(jobView.deliverables?.[0]?.title).toBe("Book Main Hall & Announce Salon");
@@ -1319,9 +1318,8 @@ test("security regressions: deliver_draft rejects plugin_actions bypass and empt
     const job1 = (await provider.call(
       "start",
       {
-        ask: "Attempt deliver_draft plugin_actions while tainted",
+        ask: "Attempt deliver_draft plugin_actions without propose_actions",
         plugins: ["spaces"],
-        tainted: true,
       },
       { asker: ALICE, to: CITY },
     )) as unknown as { job: string };
@@ -1346,7 +1344,9 @@ test("security regressions: deliver_draft rejects plugin_actions bypass and empt
     )) as unknown as { job: string };
     await runner.drain();
 
-    expect(String(toolResults.bypass_untainted_deliver_draft?.error ?? "")).toContain("propose_actions");
+    expect(String(toolResults.bypass_untainted_deliver_draft?.error ?? "")).toMatch(
+      /propose_actions|Validation failed for tool "deliver_draft"/,
+    );
     const view2 = (await provider.call("get", { job: job2.job }, { asker: ALICE, to: CITY })) as unknown as {
       deliverables?: unknown[];
     };

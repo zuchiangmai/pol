@@ -754,7 +754,7 @@ export const AI_CAPABILITY_PROFILES: Readonly<Record<AiCapabilityProfileId, AiCa
       maxPlugins: ["events", "archive", "who", "post", "bulletin", "live", "garden", "podcast", "curate", "plaza", "echo", "zutalk"],
     },
     budget: {
-      stepTokens: 16_384,
+      stepTokens: 32_768,
       maxChars: 400_000,
       maxSteps: 24,
       timeoutMs: 180_000,

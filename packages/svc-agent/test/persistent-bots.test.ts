@@ -630,7 +630,7 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
     expect(started2.job).toBe(started1.job);
     await runner.drain();
     const job2View = await provider.call("get", { job: String(started2.job) }, { asker: ALICE, to: CITY });
-    expect(job2View.tainted).toBe(false);
+    expect(job2View.tainted).toBeUndefined();
     const deliverables = asArray(job2View.deliverables) ?? [];
     expect(deliverables.map((d) => asObject(d)?.kind)).toEqual(["post_article", "report"]);
 
@@ -645,7 +645,7 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
     expect(freshPublic.job).not.toBe(started1.job);
     await runner.drain();
     const freshView = await provider.call("get", { job: String(freshPublic.job) }, { asker: ALICE, to: CITY });
-    expect(freshView.tainted).toBe(false);
+    expect(freshView.tainted).toBeUndefined();
 
     const statusRes = await provider.call("bots-status", {}, { asker: ALICE, to: CITY });
     expect(valueProblem(retOf(description, "bots-status"), statusRes)).toBeUndefined();
@@ -1011,7 +1011,7 @@ test("4) RoutineScheduler deterministic .tick() enforces 0-token skipped_prechec
   }
 });
 
-test("5) same-owner handoff RPC & handoff_to_bot tool forward workspace archive, allow public drafts, increment unread, and reject cross-owner handoffs", async () => {
+test("5) same-owner handoff RPC dispatches target bot turn, allows public drafts, and rejects cross-owner handoffs", async () => {
   const dir = makeTempDir("pol-bot-handoff-");
   const vmRoot = makeTempDir("pol-bot-handoff-vms-");
   const vmMock = createPiVm(vmRoot);
@@ -1020,8 +1020,6 @@ test("5) same-owner handoff RPC & handoff_to_bot tool forward workspace archive,
   const checkpoints = new LocalDiskCheckpointStore(dir);
   const cfg = Config({});
   const { meter } = memoryQuota(() => 500_000).register(agentMeter(cfg));
-
-  await putTestRecord(storage, ALICE, undefined, "me/vault", "k1", { secret: "restricted-alpha-brief" }, 1_000);
 
   const sandbox = exeDevSandbox({
     baseUrl: "https://exe.dev",
@@ -1040,8 +1038,6 @@ test("5) same-owner handoff RPC & handoff_to_bot tool forward workspace archive,
     }),
   );
 
-  const toolOutputsByBot = new Map<string, string[]>();
-
   const { provider, runner, gate } = agentProvider({
     config: cfg,
     city: CITY,
@@ -1056,99 +1052,35 @@ test("5) same-owner handoff RPC & handoff_to_bot tool forward workspace archive,
       model: "mock-handoff",
       async chat(req) {
         const sys = req.messages[0]?.content ?? "";
-        const isScout = sys.includes("Active Demos bot identifier: scout.");
         const isEditor = sys.includes("Active Demos bot identifier: editor-bot.");
-        const botKey = isScout ? "scout" : isEditor ? "editor-bot" : "other";
         const last = req.messages[req.messages.length - 1];
-        const toolMsgs = req.messages.filter((m) => m.role === "tool").map((m) => m.content);
-        toolOutputsByBot.set(botKey, toolMsgs);
-
-        if (isScout) {
-          if (last?.role === "user") {
-            return {
-              text: "Reading private vault, staging findings.json, and handing off to editor-bot",
-              model: "mock-handoff",
-              tokens: 45,
-              cut: false,
-              calls: [
-                {
-                  id: "c_scout_priv",
-                  type: "function",
-                  function: {
-                    name: "get_record",
-                    arguments: JSON.stringify({ by: ALICE, type: "me/vault", key: "k1" }),
-                  },
-                },
-                {
-                  id: "c_scout_write",
-                  type: "function",
-                  function: {
-                    name: "write",
-                    arguments: JSON.stringify({
-                      path: "handoff/findings.json",
-                      content: JSON.stringify({ topic: "alpha", ready: true }),
-                    }),
-                  },
-                },
-                {
-                  id: "c_scout_handoff",
-                  type: "function",
-                  function: {
-                    name: "handoff_to_bot",
-                    arguments: JSON.stringify({
-                      toBot: "editor-bot",
-                      toRole: "editor",
-                      summary: "Staged findings.json from private research",
-                      ask: "Read handoff/findings.json and deliver draft",
-                      includeWorkspace: true,
-                    }),
-                  },
-                },
-              ],
-            };
-          }
-          return { text: "Scout handed off cleanly.", model: "mock-handoff", tokens: 15, cut: false };
-        }
-
-        if (isEditor) {
-          if (last?.role === "user") {
-            return {
-              text: "Reading handed-off workspace file and testing public flow gate",
-              model: "mock-handoff",
-              tokens: 40,
-              cut: false,
-              calls: [
-                {
-                  id: "c_ed_read",
-                  type: "function",
-                  function: {
-                    name: "read",
-                    arguments: JSON.stringify({ path: "handoff/findings.json" }),
-                  },
-                },
-                {
-                  id: "c_ed_pub",
-                  type: "function",
-                  function: {
-                    name: "deliver_draft",
-                    arguments: JSON.stringify({
-                      kind: "post_article",
+        if (isEditor && last?.role === "user") {
+          return {
+            text: "Delivering draft from handoff brief",
+            model: "mock-handoff",
+            tokens: 40,
+            cut: false,
+            calls: [
+              {
+                id: "c_ed_pub",
+                type: "function",
+                function: {
+                  name: "deliver_draft",
+                  arguments: JSON.stringify({
+                    kind: "post_article",
+                    title: "Public Post",
+                    summary: "Allowed draft",
+                    body: {
                       title: "Public Post",
-                      summary: "Allowed draft",
-                      body: {
-                        title: "Public Post",
-                        lead: "x",
-                        blocks: [{ kind: "paragraph", text: "Prepared from handed-off workspace findings." }],
-                      },
-                    }),
-                  },
+                      lead: "x",
+                      blocks: [{ kind: "paragraph", text: "Prepared from handoff brief." }],
+                    },
+                  }),
                 },
-              ],
-            };
-          }
-          return { text: "Editor processed handoff safely.", model: "mock-handoff", tokens: 20, cut: false };
+              },
+            ],
+          };
         }
-
         return { text: "Done.", model: "mock-handoff", tokens: 10, cut: false };
       },
     },
@@ -1169,25 +1101,34 @@ test("5) same-owner handoff RPC & handoff_to_bot tool forward workspace archive,
       {
         bot: "scout",
         continueBot: true,
-        ask: "Gather vault research and hand off",
+        ask: "Gather research",
       },
       { asker: ALICE, to: CITY },
     );
     await runner.drain();
+
+    const handed = await provider.call(
+      "handoff",
+      {
+        fromJob: String(scoutStart.job),
+        fromBot: "scout",
+        toBot: "editor-bot",
+        toRole: "editor",
+        summary: "Research brief ready",
+        ask: "Deliver draft from research brief",
+      },
+      { asker: ALICE, to: CITY },
+    );
+    expect(handed.toBot).toBe("editor-bot");
     await runner.drain();
 
     const editorHome = await provider.call("bot-home", { bot: "editor-bot" }, { asker: ALICE, to: CITY });
-    expect(editorHome.unread).toBe(1);
     const editorJobId = String(editorHome.job);
+    expect(editorJobId).toBe(String(handed.job));
 
     const editorSnap = await provider.call("get", { job: editorJobId }, { asker: ALICE, to: CITY });
     expect(editorSnap.state).toBe("done");
-    expect(editorSnap.tainted).toBe(false);
-    const handoffEvents = (asArray(editorSnap.events) ?? []).filter((e) => asObject(e)?.kind === "handoff");
-    expect(handoffEvents.length).toBe(1);
-
-    const editorToolText = (toolOutputsByBot.get("editor-bot") ?? []).join("\n");
-    expect(editorToolText).toContain('"topic":"alpha"');
+    expect(editorSnap.tainted).toBeUndefined();
     expect(asArray(editorSnap.deliverables)).toHaveLength(1);
 
     await expect(

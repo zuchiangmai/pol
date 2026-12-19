@@ -90,7 +90,6 @@ import {
   lastPositiveSeq,
   MAX_CACHED_TASKS_ITEMS,
   MAX_DELETED_TASKS_ITEMS,
-  MAX_WATCH_TRANSIENT_ERRORS,
   MEMORIES_STORE_TYPE,
   type MemoryCache,
   memoryScope,
@@ -106,6 +105,7 @@ import {
   toSummary,
 } from "./storage.ts";
 import { parseEventJson } from "./turns.ts";
+import { openTaskWatch, randomFraction, type TaskWatchHandle } from "./watch.ts";
 
 export type { DemosCtx };
 
@@ -117,6 +117,17 @@ const DEVICE_BOTS = "demos/bots";
 
 function prefsKey(cityDid: string, me: string): string {
   return `prefs.${hashCommandInput({ cityDid, me })}`;
+}
+
+function subscribeHostEvent(ctx: object, event: string, listener: (value: unknown) => void): (() => void) | undefined {
+  try {
+    const on: unknown = Reflect.get(ctx, "on", ctx);
+    if (typeof on !== "function") return undefined;
+    const stop: unknown = Reflect.apply(on, ctx, [event, listener]);
+    return typeof stop === "function" ? () => void Reflect.apply(stop, undefined, []) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function botRemovalKey(cityDid: string, me: string, bot: string): string {
@@ -283,7 +294,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     if (pendingTurns.size > MAX_CACHED_TASKS_ITEMS) pendingTurns.delete(pendingTurns.keys().next().value ?? "");
   };
   const pollGenByJob = new Map<string, number>();
-  const activeWatchers = new Set<string>();
+  const activeWatchers = new Map<string, TaskWatchHandle>();
   const pendingStarts = new Map<string, string>();
   const jobGrants = new Map<string, { readonly plugins?: readonly string[]; readonly projectId?: string }>();
   const changedTask = (): ActionOutcome<never> => ({
@@ -303,14 +314,18 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
   const cancelJobWatch = (jobId: string): void => {
     bumpJobPollGen(jobId);
+    const existing = activeWatchers.get(jobId);
     activeWatchers.delete(jobId);
+    if (existing) void existing.stop();
   };
 
   const cancelAllWatches = (): void => {
     for (const id of [...pollGenByJob.keys()]) {
       bumpJobPollGen(id);
     }
+    const handles = [...activeWatchers.values()];
     activeWatchers.clear();
+    for (const handle of handles) void handle.stop();
     pendingTurns.clear();
   };
 
@@ -809,14 +824,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const botMemories = cached ? Array.from(cached.values(), (entry) => entry.item) : [];
       memories.push(...botMemories);
       const routCount = [...local.routines.values()].filter((r) => r.bot === bot.id && r.owner === activeOwner).length;
-      const tainted = remoteStatus?.tainted === true || botJobs.some((j) => j.tainted === true) || botMemories.some((m) => m.tainted);
       statusRecord[bot.id] = {
         bot: bot.id,
         hasOpenWork: visibleDetails.some((task) => task.bot === bot.id && (hasOpenTask(task.state) || hasPendingHandoff(task.events))),
         owner: remoteStatus?.owner || activeOwner,
         ...(head?.job ? { job: head.job } : {}),
         ...(head?.state ? { state: head.state } : {}),
-        ...(tainted ? { tainted: true } : {}),
         unread: remoteStatus?.unread ?? 0,
         memoryCount: cached?.size ?? remoteStatus?.memoryCount ?? 0,
         routineCount: Math.max(remoteStatus?.routineCount ?? 0, routCount),
@@ -973,7 +986,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   const applyRemoteSnapshot = async (jobId: string, remote: RemoteAgentGetPayload, appendEvents: boolean): Promise<DemosTaskDetail> => {
     const view = ctx.city.source.getSnapshot();
     if (!requireMember().ok || !remote.owner || remote.owner !== view.me || remote.job !== jobId)
-      throw new Error("This conversation is unavailable.");
+      throw Object.assign(new Error("This conversation is unavailable."), { word: "deny" });
     const existing = localState.getSnapshot().byJob.get(jobId);
     const timing = pendingTurns.get(jobId);
     if (timing) {
@@ -1026,7 +1039,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if ((known && !known.summaryOnly) || activeWatchers.has(job)) continue;
       void openTask(job, false, () => !disposed && revision === revisionId);
     }
-    updateLocal({ clearError: true });
+    updateLocal({
+      clearError: true,
+      ...(localState.getSnapshot().connection === "offline" ? { connection: "ready" } : {}),
+    });
     return detail;
   };
 
@@ -1046,89 +1062,120 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     void watch(origin.job, lastPositiveSeq(origin.events));
   };
 
-  const watch = async (jobId: string, startCursor: number): Promise<void> => {
-    if (localState.getSnapshot().deletedJobs.has(jobId)) return;
+  const watchPlaceholder = (jobId: string): DemosTaskDetail => ({
+    job: jobId,
+    bot: "pol",
+    owner: "",
+    scope: "self",
+    role: "general",
+    state: "queued",
+    ask: jobId,
+    steps: 0,
+    tokens: 0,
+    plan: [],
+    checkpoints: [],
+    deliverables: [],
+    events: [],
+    createdAt: 0,
+    updatedAt: 0,
+  });
+
+  const watch = (jobId: string, startCursor: number): Promise<void> => {
+    if (localState.getSnapshot().deletedJobs.has(jobId)) return Promise.resolve();
+    const previous = activeWatchers.get(jobId);
+    if (previous) {
+      activeWatchers.delete(jobId);
+      void previous.stop();
+    }
     const gen = bumpJobPollGen(jobId);
-    activeWatchers.add(jobId);
-    let cursor = startCursor;
-    let consecutiveErrors = 0;
+    const isCurrent = (): boolean => !disposed && pollGenByJob.get(jobId) === gen;
     let idleDelay = 800;
     let retriedAfterStop = false;
-    try {
-      while (!disposed && pollGenByJob.get(jobId) === gen) {
-        const agent = ctx["svc.agent"];
-        if (!agent || localState.getSnapshot().deletedJobs.has(jobId) || !requireMember().ok) return;
-        let delayMs = computeAdaptivePollDelayMs();
-        try {
-          const snap = await agent.call("get", { job: jobId, after: cursor });
-          if (disposed || pollGenByJob.get(jobId) !== gen) return;
-          consecutiveErrors = 0;
-          const cached = localState.getSnapshot().byJob.get(jobId);
-          if (
-            cached?.state === "stopped" &&
-            cached.stopReason === "stopped by user" &&
-            (snap.state === "queued" || snap.state === "running") &&
-            !snap.events.some((event) => event.seq > cursor)
-          ) {
-            if (retriedAfterStop || !ctx.clock.pause) return;
-            retriedAfterStop = true;
-            await ctx.clock.pause(200);
-            continue;
-          }
-          retriedAfterStop = false;
-          const unchanged = cached && cursor > 0 && !isRunning(cached) && snap.state === cached.state && !snap.events.length;
-          const detail = unchanged ? cached : await applyRemoteSnapshot(jobId, snap, cursor > 0);
-          if (disposed || pollGenByJob.get(jobId) !== gen) return;
-          const lastSeq = lastPositiveSeq(detail.events) || cursor;
-          if (lastSeq > cursor) cursor = lastSeq;
-          if (!isRunning(detail)) {
-            if (!unchanged) {
-              if (cached?.state !== detail.state) refreshOrigin(detail);
-              const current = state.getSnapshot();
-              const received =
-                current.activeBot.id === detail.bot &&
-                current.active?.job === jobId &&
-                snap.events.some((event) => event.kind === "handoff" && parseEventJson(event.data)?.phase === "result");
-              if (received) void syncBotBrainRef(detail.bot, true).then(syncBotsStatusRef);
-              else {
-                void syncBotsStatusRef();
-                void syncBotBrainRef(detail.bot, false);
-              }
-            }
-            if (!hasPendingHandoff(detail.events)) return;
-            if (!unchanged) idleDelay = 800;
-            delayMs = idleDelay;
-            idleDelay = Math.min(15000, idleDelay * 2);
-          } else {
-            if (
-              snap.events.some((event) => {
-                if (event.kind !== "tool_result") return false;
-                const parsed = parseEventJson(event.data);
-                const tool = parsed?.tool;
-                return parsed?.memorySynced === true || tool === "memory_save" || tool === "memory_remove" || tool === "skill_save";
-              })
-            )
-              void syncMemories(detail.bot);
-            delayMs = computeAdaptivePollDelayMs(snap, 0);
-          }
-        } catch (err) {
-          if (disposed || pollGenByJob.get(jobId) !== gen) return;
-          consecutiveErrors += 1;
-          if (consecutiveErrors >= MAX_WATCH_TRANSIENT_ERRORS) {
-            const cached = localState.getSnapshot().byJob.get(jobId);
-            if (cached && isRunning(cached)) updateLocal({ error: errorMessage(err) });
-            return;
-          }
-          delayMs = computeAdaptivePollDelayMs(undefined, consecutiveErrors);
+    const initial = localState.getSnapshot().byJob.get(jobId) ?? watchPlaceholder(jobId);
+    let handle: TaskWatchHandle | undefined;
+    const created = openTaskWatch({
+      initial,
+      startCursor,
+      pause: ctx.clock.pause,
+      random: () => randomFraction((count) => ctx.random.bytes(count)),
+      onDetach: () => {
+        if (handle && activeWatchers.get(jobId) === handle) {
+          activeWatchers.delete(jobId);
         }
-        if (ctx.clock.pause) await ctx.clock.pause(delayMs);
-        else return;
+      },
+      fetchSnapshot: async (requestCursor) => {
+        const agent = ctx["svc.agent"];
+        if (!isCurrent() || !agent || localState.getSnapshot().deletedJobs.has(jobId) || !requireMember().ok) {
+          return { kind: "stop" };
+        }
+        const snap = await agent.call("get", { job: jobId, after: requestCursor });
+        if (!isCurrent()) return { kind: "stop" };
+        const cached = localState.getSnapshot().byJob.get(jobId);
+        if (
+          cached?.state === "stopped" &&
+          cached.stopReason === "stopped by user" &&
+          (snap.state === "queued" || snap.state === "running") &&
+          !snap.events.some((event) => Number(event.seq) > requestCursor)
+        ) {
+          if (retriedAfterStop || !ctx.clock.pause) return { kind: "stop" };
+          retriedAfterStop = true;
+          return { kind: "continue", detail: cached, nextCursor: requestCursor, delayMs: 200, changed: false };
+        }
+        retriedAfterStop = false;
+        const unchanged = Boolean(cached && requestCursor > 0 && !isRunning(cached) && snap.state === cached.state && !snap.events.length);
+        const detail = unchanged && cached ? cached : await applyRemoteSnapshot(jobId, snap, requestCursor > 0);
+        if (!isCurrent()) return { kind: "stop" };
+        const nextCursor = Math.max(requestCursor, lastPositiveSeq(detail.events));
+        if (!isRunning(detail)) {
+          if (!unchanged) {
+            if (cached?.state !== detail.state) refreshOrigin(detail);
+            const current = state.getSnapshot();
+            const received =
+              current.activeBot.id === detail.bot &&
+              current.active?.job === jobId &&
+              snap.events.some((event) => event.kind === "handoff" && parseEventJson(event.data)?.phase === "result");
+            if (received) void syncBotBrainRef(detail.bot, true).then(syncBotsStatusRef);
+            else {
+              void syncBotsStatusRef();
+              void syncBotBrainRef(detail.bot, false);
+            }
+          }
+          if (!hasPendingHandoff(detail.events)) {
+            return { kind: "done", detail, nextCursor, delayMs: 0, changed: !unchanged };
+          }
+          if (!unchanged) idleDelay = 800;
+          const delayMs = idleDelay;
+          idleDelay = Math.min(15000, idleDelay * 2);
+          return { kind: "continue", detail, nextCursor, delayMs, changed: !unchanged };
+        }
+        if (
+          snap.events.some((event) => {
+            if (event.kind !== "tool_result") return false;
+            const parsed = parseEventJson(event.data);
+            const tool = parsed?.tool;
+            return parsed?.memorySynced === true || tool === "memory_save" || tool === "memory_remove" || tool === "skill_save";
+          })
+        ) {
+          void syncMemories(detail.bot);
+        }
+        return {
+          kind: "continue",
+          detail,
+          nextCursor,
+          delayMs: computeAdaptivePollDelayMs(snap, 0),
+          changed: true,
+        };
+      },
+    });
+    handle = created;
+    activeWatchers.set(jobId, created);
+    created.start(async () => {});
+    return created.closed.then((end) => {
+      if (end.kind === "failed" && isCurrent()) {
+        const cached = localState.getSnapshot().byJob.get(jobId);
+        if (cached && isRunning(cached)) updateLocal({ error: errorMessage(end.error) });
       }
-    } finally {
-      if (pollGenByJob.get(jobId) === gen) {
-        activeWatchers.delete(jobId);
-      }
-    }
+    });
   };
 
   const followJob = (jobId: string): void => {
@@ -1253,13 +1300,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     }
   };
 
-  const resumeCachedRunningWatches = (): void => {
+  const resumeCachedRunningWatches = (forceFullSnapshot = false): void => {
     if (!ctx["svc.agent"] || disposed || !requireMember().ok) return;
     const cur = localState.getSnapshot();
     for (const task of cur.byJob.values()) {
       if (cur.deletedJobs.has(task.job)) continue;
       if (needsWatch(task) && !activeWatchers.has(task.job)) {
-        void watch(task.job, lastPositiveSeq(task.events));
+        void watch(task.job, forceFullSnapshot ? 0 : lastPositiveSeq(task.events));
       }
     }
   };
@@ -1312,7 +1359,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         remote.projectId !== project.id ||
         remote.holder !== undefined ||
         remote.cap !== undefined ||
-        remote.tainted ||
         !current(job)
       )
         return;
@@ -1614,7 +1660,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const view = state.getSnapshot();
     const bot = view.bots.find((b) => b.id === botId);
     if (!bot) return;
-    const online = !localOnly && !view.botStatuses[botId]?.tainted && (web ?? view.webEnabled);
+    const online = !localOnly && (web ?? view.webEnabled);
     return {
       bot: bot.id,
       plugins: [...resolveBotConnectedPlugins(bot, view.plugins, view.disabledPlugins)],
@@ -1634,7 +1680,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const view = state.getSnapshot();
     if (!localState.getSnapshot().plugins.length) await listPlugins();
     if (revision !== revisionId || disposed) return;
-    const localOnly = includeLocalContext || target.tainted === true;
+    const localOnly = includeLocalContext;
     const grants = currentGrants(target.bot, localOnly);
     if (!grants || target.owner !== view.me || target.scope !== "self") return;
     const { pluginSchemas, contextAttachments } = await collectGrantedPluginSchemasAndContext(
@@ -1757,7 +1803,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         current() &&
         (!source || source === project?.id) &&
         !localState.getSnapshot().deletedJobs.has(job) &&
-        !task.tainted &&
         task.bot === bot &&
         task.owner === owner &&
         task.scope === "self"
@@ -1868,18 +1913,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     }
     const continueBotFlag = !project && (options.continueBot ?? true);
     const curLocal = localState.getSnapshot();
-    const existingForBot =
-      options.fromJob === undefined && continueBotFlag
-        ? [...curLocal.byJob.values()]
-            .filter((t) => t.bot === botId && t.owner === owner && !jobGrants.get(t.job)?.projectId && !t.job.startsWith("__optimistic_"))
-            .sort((a, b) => b.updatedAt - a.updatedAt)[0]
-        : undefined;
-    const isBotTainted =
-      existingForBot?.tainted === true ||
-      curLocal.botStatuses.get(memoryScope(owner, botId))?.tainted === true ||
-      state.getSnapshot().memories.some((m) => m.bot === botId && m.tainted);
-
-    const localOnly = isBotTainted || options.includeLocalPluginContext === true;
+    const localOnly = options.includeLocalPluginContext === true;
 
     const selected = state.getSnapshot().activeBot.id === snap.activeBot.id && (!options.keepSelection || snap.activeBot.id === botId);
     const previousActiveJobId = curLocal.activeJobId;
@@ -1896,7 +1930,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         ask: options.ask,
         steps: 0,
         tokens: 0,
-        ...(isBotTainted ? { tainted: true } : {}),
         plan: [],
         checkpoints: [],
         deliverables: [],
@@ -2087,7 +2120,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         ask: existingSameJob?.ask ?? options.ask,
         steps: existingSameJob?.steps ?? 0,
         tokens: existingSameJob?.tokens ?? 0,
-        ...(existingSameJob?.tainted === true || isBotTainted ? { tainted: true } : {}),
         plan: existingSameJob?.plan ?? [],
         checkpoints: existingSameJob?.checkpoints ?? [],
         deliverables: existingSameJob?.deliverables ?? [],
@@ -2264,7 +2296,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           steps: target.steps,
           tokens: target.tokens,
           ...(target.text !== undefined ? { text: target.text } : {}),
-          ...(target.tainted === true ? { tainted: true } : {}),
           plan: target.plan,
           checkpoints: target.checkpoints,
           deliverables: target.deliverables,
@@ -2587,7 +2618,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           bot: target.bot,
           ask: input.text,
           continueBot: false,
-          ...(input.includeLocalPluginContext || target.tainted ? { web: false } : {}),
+          ...(input.includeLocalPluginContext ? { web: false } : {}),
           keepSelection: true,
           ...(input.uiLang ? { uiLang: input.uiLang } : {}),
           attachments: allAttachments,
@@ -2924,7 +2955,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           current.closed === auth.closed &&
           current.canManageCity &&
           latest?.state === task.state &&
-          latest.tainted === task.tainted &&
           latest.owner === task.owner &&
           latest.scope === task.scope &&
           hashCommandInput({ draft: latest.deliverables.find((item) => item.id === deliverable.id) }) ===
@@ -3328,6 +3358,112 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     };
   };
 
+  let wakeFlight: Promise<void> | undefined;
+  let wakeQueued = false;
+
+  const reconcileWake = async (): Promise<void> => {
+    const auth = requireMember();
+    const agent = ctx["svc.agent"];
+    if (disposed || !auth.ok || !agent) return;
+    const owner = auth.me;
+    const cityDid = auth.cityDid;
+    const check = agentCheck;
+    const activeId = localState.getSnapshot().activeJobId;
+    if (
+      activeId &&
+      !activeId.startsWith("__optimistic_") &&
+      !activeWatchers.has(activeId) &&
+      !localState.getSnapshot().deletedJobs.has(activeId)
+    ) {
+      const cachedActive = localState.getSnapshot().byJob.get(activeId);
+      if (cachedActive?.owner === owner && cachedActive.scope === "self") {
+        await refreshCachedTask(agent, cachedActive, () => !disposed && check === agentCheck).catch(() => undefined);
+      }
+    }
+    if (disposed || check !== agentCheck) return;
+    try {
+      const [res] = await Promise.all([agent.call("list", { owner, limit: MAX_CACHED_TASKS_ITEMS }), syncBotsStatusRef()]);
+      if (disposed || check !== agentCheck) return;
+      const curSnap = localState.getSnapshot();
+      const deletedSet = curSnap.deletedJobs;
+      const curMap = new Map(curSnap.byJob);
+      const toPersist: DemosTaskDetail[] = [];
+      const toHydrate: string[] = [];
+      let changed = false;
+
+      for (const j of res.jobs) {
+        if (j.owner !== owner || deletedSet.has(j.job) || (typeof j.bot === "string" && RETIRED_PRESET_BOT_IDS.has(j.bot))) continue;
+        rememberProject(j.job, j.projectId);
+        const existing = curMap.get(j.job);
+        const keepExisting =
+          existing !== undefined && !existing.summaryOnly && existing.state === j.state && Number(j.updatedAt) <= existing.updatedAt;
+        const merged = keepExisting
+          ? existing
+          : mergeListedJobSummary({
+              summary: j,
+              existing,
+              cityDid,
+            });
+        if (!keepExisting) {
+          curMap.set(merged.job, merged);
+          toPersist.push(merged);
+          changed = true;
+        }
+        if (needsWatch(merged)) {
+          if (!activeWatchers.has(merged.job)) {
+            void watch(merged.job, lastPositiveSeq(merged.events));
+          }
+        } else {
+          const remoteDelivCount = typeof j.deliverableCount === "number" ? Number(j.deliverableCount) : undefined;
+          const remoteCpCount = typeof j.checkpointCount === "number" ? Number(j.checkpointCount) : undefined;
+          if ((existing && isRunning(existing)) || needsRemoteHydration(merged, remoteDelivCount, remoteCpCount)) {
+            toHydrate.push(merged.job);
+          }
+        }
+      }
+      if (changed || curSnap.connection === "offline") {
+        updateLocal({
+          ...(changed ? { byJob: curMap } : {}),
+          ...(curSnap.connection === "offline" ? { connection: "ready" } : {}),
+          clearError: true,
+        });
+      }
+      for (const item of toPersist.slice(0, 15)) {
+        void ctx.data.write(TASKS_STORE_TYPE, item.job, taskRecord(item, cityDid)).catch(() => {});
+      }
+      const current = () => !disposed && check === agentCheck;
+      for (const id of new Set(toHydrate)) {
+        if (!current()) return;
+        const cached = localState.getSnapshot().byJob.get(id);
+        if (cached?.scope !== "self" || cached.owner !== owner || activeWatchers.has(id)) continue;
+        await refreshCachedTask(agent, cached, current).catch(() => undefined);
+      }
+    } catch {}
+  };
+
+  const wake = (): void => {
+    if (disposed || !localState.getSnapshot().hydrated) return;
+    if (!requireMember().ok || !ctx["svc.agent"]) return;
+    for (const handle of activeWatchers.values()) {
+      handle.wake();
+    }
+    resumeCachedRunningWatches(true);
+    retryPendingWork();
+    if (wakeFlight) {
+      wakeQueued = true;
+      return;
+    }
+    const run = async (): Promise<void> => {
+      do {
+        wakeQueued = false;
+        await reconcileWake();
+      } while (wakeQueued && !disposed);
+    };
+    wakeFlight = run().finally(() => {
+      wakeFlight = undefined;
+    });
+  };
+
   ctx.effect(() => {
     let sessionKey: string | undefined;
     let lastCityDid: string | undefined;
@@ -3370,6 +3506,19 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const stopServices = ctx.on?.("services/changed", (name) => {
       if (name === "agent") connect(true);
     });
+    const stopLink = subscribeHostEvent(ctx, "link/state", (linkState) => {
+      if (linkState === "up") wake();
+    });
+    const cleanups: (() => void)[] = [];
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      const onWindowWake = () => wake();
+      window.addEventListener("online", onWindowWake);
+      window.addEventListener("focus", onWindowWake);
+      cleanups.push(() => {
+        window.removeEventListener("online", onWindowWake);
+        window.removeEventListener("focus", onWindowWake);
+      });
+    }
     if (!ctx.city.source.getSnapshot().loaded) void ctx.city.refresh?.().catch(() => undefined);
     activate();
     return () => {
@@ -3377,6 +3526,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       rosterSync.reset();
       learning.dispose();
       cancelAllWatches();
+      for (const cleanup of cleanups) cleanup();
+      stopLink?.();
       stopServices?.();
       stopCity();
     };
@@ -3496,6 +3647,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
   return {
     sources: { state, searchStatus, calendar },
+    wake,
     readDeck,
     registerSlideRenderer(open) {
       renderer = open;

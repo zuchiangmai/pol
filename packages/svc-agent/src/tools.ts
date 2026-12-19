@@ -43,7 +43,7 @@ import {
   type TranscribeAudioFn,
   transcribeHostAudio,
 } from "./deck-audio.ts";
-import { type GardenTurn, gardenDesign, reviewGarden } from "./garden-direction.ts";
+import { completeGardenDelivery, type GardenTurn, gardenDesign, reviewGarden } from "./garden-direction.ts";
 import { requiresPublicProjection } from "./host-reads.ts";
 import { AgentInterruption } from "./interruption.ts";
 import type { TeamWorkspaceScope } from "./pi-env.ts";
@@ -122,20 +122,6 @@ export interface KeptBlobRef {
 export type IllustrationRequest = ImageRequest;
 export type IllustrationPicture = GeneratedImage;
 
-export interface HandoffToolRequest {
-  readonly toBot: string;
-  readonly toRole?: string;
-  readonly summary: string;
-  readonly ask: string;
-  readonly includeWorkspace?: boolean;
-}
-
-export interface HandoffToolResult {
-  readonly job: string;
-  readonly state: string;
-  readonly toBot: string;
-}
-
 export type ReadWebPageFn = (url: string, opts?: ReadPublicWebPageOptions) => Promise<PublicWebPage>;
 
 export type SearchWebFn = (query: string, opts?: SearchPublicWebOptions) => Promise<PublicWebSearchResponse>;
@@ -176,7 +162,6 @@ export interface ToolRunContext {
   readonly allowedPlugins?: readonly string[];
   readonly cityPlugins?: readonly string[];
   readonly allowedTools?: ReadonlySet<string>;
-  readonly tainted?: boolean;
   readonly hub?: CityServiceHub;
   readonly readWebPage?: ReadWebPageFn;
   readonly searchWeb?: SearchWebFn;
@@ -189,13 +174,14 @@ export interface ToolRunContext {
     selection: string | RecapWait,
     request: ReturnType<typeof articleRequest>,
   ) => Promise<{ job: string; state: string; waitingFor?: string }>;
-  readonly onHandoff?: (req: HandoffToolRequest) => Promise<HandoffToolResult>;
   readonly onSubagents?: (batch: SubagentRequest) => Promise<unknown>;
   readonly keepBlob?: (bytes: Uint8Array, mime: string) => Promise<KeptBlobRef> | KeptBlobRef;
   readonly drawIllustration?: (req: IllustrationRequest) => Promise<IllustrationPicture>;
   readonly attachments?: HostAttachmentStore;
   readonly transcribeAudio?: TranscribeAudioFn;
   readonly callModel?: (req: HostModelCallInput, purpose?: "garden" | "recap-review") => Promise<HostModelCallOutput>;
+  readonly onActivity?: () => void;
+  readonly withDeliveryCommit?: <T>(work: () => Promise<T>) => Promise<T>;
   readonly now?: () => number;
 }
 
@@ -214,7 +200,6 @@ export interface ProposedDraft {
   readonly key: string;
   readonly summary: string;
   readonly body: unknown;
-  readonly tainted: boolean;
 }
 
 export function buildProposedDraft(input: Record<string, unknown>): ProposedDraft {
@@ -227,7 +212,6 @@ export function buildProposedDraft(input: Record<string, unknown>): ProposedDraf
     key,
     summary,
     body,
-    tainted: false,
   };
 }
 
@@ -476,7 +460,6 @@ export interface BuiltinToolOptions {
   readonly onRecall?: (input: Record<string, unknown>) => void;
   readonly onPlanUpdated?: (jobId: string, steps: readonly PlanStepItem[]) => Promise<void> | void;
   readonly onDeliverableAdded?: (jobId: string, deliverable: DeliverableItem) => Promise<void> | void;
-  readonly onHandoff?: (req: HandoffToolRequest, ctx: ToolRunContext) => Promise<HandoffToolResult>;
   readonly is?: (asker: string | undefined, who: Who) => boolean;
   readonly citySigner?: CityRecordSigner;
   readonly now?: () => number;
@@ -1037,7 +1020,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     description: "Ask a concise clarifying question. For missing inputs, request app IDs or exact filenames with empty options.",
     parameters: {
       type: "object",
-      required: ["prompt", "options"],
+      required: ["prompt"],
       properties: {
         prompt: { type: "string", description: "Clarifying question for the task owner." },
         options: {
@@ -1194,7 +1177,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       "Package a structured deliverable (`post_article`, `archive_batch`, `bulletin_notice`, or `report`) and promote any referenced `/workspace` files to host blobs for local device review and signing.",
     parameters: {
       type: "object",
-      required: ["kind", "title", "summary", "body"],
+      required: ["kind", "title", "body"],
       properties: {
         kind: {
           type: "string",
@@ -1318,6 +1301,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
               input.gardenFocus,
             )
           : undefined;
+      if (reviewed) ctx.onActivity?.();
       if (rawFiles.length > 0) {
         const activeAttachments = ctx.attachments ?? attachments;
         const hasLiveSandbox = opts.getSandbox() !== undefined;
@@ -1378,6 +1362,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           const explicitMime = typeof fileObj.mime === "string" ? fileObj.mime : undefined;
           const mime = detectMediaMime(bytes, displayPath, explicitMime);
           const kept = await storeBlob(ctx, bytes, mime);
+          ctx.onActivity?.();
           const alt = typeof fileObj.alt === "string" && fileObj.alt.trim() !== "" ? fileObj.alt.trim() : undefined;
           blobs.push({
             path: displayPath,
@@ -1449,6 +1434,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           signal: ctx.signal,
           callModel: call ? (req) => call(req, "recap-review") : undefined,
         });
+        ctx.onActivity?.();
         parsedBody = request?.subtitleLanguages.length
           ? {
               ...bound,
@@ -1469,6 +1455,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
               ),
             }
           : bound;
+        ctx.onActivity?.();
       }
 
       const bodyRecord = asObject(parsedBody);
@@ -1565,16 +1552,20 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         ...(blobs.length > 0 ? { blobs } : {}),
       };
 
-      if (ctx.onDeliverableAdded) {
-        await ctx.onDeliverableAdded(deliverable);
-      } else if (opts.onDeliverableAdded) {
-        await opts.onDeliverableAdded(ctx.jobId, deliverable);
-      }
-
-      if (reviewed && ctx.garden) {
-        delete ctx.garden.pending;
-        delete ctx.garden.commission;
-        delete ctx.garden.rejected;
+      const commitDeliverable = async () => {
+        if (ctx.onDeliverableAdded) {
+          await ctx.onDeliverableAdded(deliverable);
+        } else if (opts.onDeliverableAdded) {
+          await opts.onDeliverableAdded(ctx.jobId, deliverable);
+        }
+        if (reviewed && ctx.garden) {
+          await completeGardenDelivery(ctx.garden);
+        }
+      };
+      if (ctx.withDeliveryCommit) {
+        await ctx.withDeliveryCommit(commitDeliverable);
+      } else {
+        await commitDeliverable();
       }
       return { ok: true, deliverable };
     },
@@ -1678,10 +1669,17 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         createdAt: readNow(ctx),
       };
 
-      if (ctx.onDeliverableAdded) {
-        await ctx.onDeliverableAdded(deliverable);
-      } else if (opts.onDeliverableAdded) {
-        await opts.onDeliverableAdded(ctx.jobId, deliverable);
+      const commitActions = async () => {
+        if (ctx.onDeliverableAdded) {
+          await ctx.onDeliverableAdded(deliverable);
+        } else if (opts.onDeliverableAdded) {
+          await opts.onDeliverableAdded(ctx.jobId, deliverable);
+        }
+      };
+      if (ctx.withDeliveryCommit) {
+        await ctx.withDeliveryCommit(commitActions);
+      } else {
+        await commitActions();
       }
 
       return { ok: true, deliverable };
@@ -1848,58 +1846,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         throw new Error("Expected parallel or chain and one to three short text briefs.");
       }
       return ctx.onSubagents({ mode, tasks: tasks.map((t) => t.trim()) });
-    },
-  };
-
-  const handoffToBotTool: AgentTool = {
-    name: "handoff_to_bot",
-    description:
-      "Delegate a focused task to another personal Bot. Send only necessary context. Issue independent calls together. Results return automatically for one combined answer.",
-    requiresBot: true,
-    parameters: {
-      type: "object",
-      required: ["toBot", "summary", "ask"],
-      properties: {
-        toBot: { type: "string", description: "Destination persistent bot identifier." },
-        summary: {
-          type: "string",
-          description: "Summarize findings in the user's conversation language. Specify it if the deliverable uses a different language.",
-        },
-        ask: { type: "string", description: "Specific task instruction for the destination bot." },
-        includeWorkspace: { type: "boolean", description: "Forward the current /workspace archive to the destination bot." },
-      },
-    },
-    needsApproval: false,
-    async execute(input, ctx) {
-      const fromBot = ctx.bot?.trim();
-      if (!fromBot) throw new Error("handoff_to_bot requires an active persistent bot session");
-      if (typeof input.owner === "string" && input.owner.trim() !== "" && input.owner.trim() !== (ctx.owner ?? ctx.asker)) {
-        throw new Error("cannot hand off across different owners");
-      }
-      const toBot = typeof input.toBot === "string" ? input.toBot.trim() : "";
-      if (!toBot) throw new Error("handoff_to_bot requires a non-empty toBot");
-      const summary = typeof input.summary === "string" ? input.summary.trim() : "";
-      if (!summary) throw new Error("handoff_to_bot requires a non-empty summary");
-      const ask = typeof input.ask === "string" ? input.ask.trim() : "";
-      if (!ask) throw new Error("handoff_to_bot requires a non-empty ask");
-      const toRole = typeof input.toRole === "string" && input.toRole.trim() !== "" ? input.toRole.trim() : undefined;
-      const includeWorkspace = input.includeWorkspace === true;
-      const req: HandoffToolRequest = {
-        toBot,
-        ...(toRole ? { toRole } : {}),
-        summary,
-        ask,
-        includeWorkspace,
-      };
-      if (ctx.onHandoff) {
-        const res = await ctx.onHandoff(req);
-        return { ok: true, ...res };
-      }
-      if (opts.onHandoff) {
-        const res = await opts.onHandoff(req, ctx);
-        return { ok: true, ...res };
-      }
-      throw new Error("bot handoff handler is not configured");
     },
   };
 
@@ -2177,7 +2123,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       }
       let cid: string | undefined;
       try {
-        const written = await opts.citySigner!.putRecord(type, targetKey, built.body);
+        const writeRecord = () => opts.citySigner!.putRecord(type, targetKey, built.body);
+        const written = ctx.withDeliveryCommit ? await ctx.withDeliveryCommit(writeRecord) : await writeRecord();
         if (written.stat !== "ok" && written.stat !== "have") {
           return { published: false, denied: true, error: "The destination rejected the publication." };
         }
@@ -2263,7 +2210,11 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       required: ["title"],
       properties: {
         title: { type: "string", description: "Archive item title (max 120 chars)." },
-        kind: { type: "string", enum: [...ARCHIVE_TEXT_KINDS, "link"], description: "Item kind (defaults to text)." },
+        kind: {
+          type: "string",
+          enum: [...ARCHIVE_TEXT_KINDS, "link", "note", "quote"],
+          description: "Item kind (defaults to text).",
+        },
         text: { type: "string", maxLength: ARCHIVE_TEXT_LIMIT, description: "Body of the text, transcript, or sign-up questions." },
         url: { type: "string", description: "URL for link items." },
         about: { type: "string", description: "Optional summary." },
@@ -2344,7 +2295,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     rememberTool,
     createScratchpadTool(() => opts.store?.scratchpad, opts.now),
     routineSaveTool,
-    handoffToBotTool,
   ];
 
   const hasCustomWeb = Boolean(opts.searchWeb || opts.readWebPage);

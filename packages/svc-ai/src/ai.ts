@@ -8,9 +8,8 @@ import {
   type AiBudget,
   asArray,
   asFailure,
-  bearerProber,
   CityServiceHub,
-  callOpenAiCompatible,
+  deepseekProber,
   isWho,
   type KeyState,
   type KeyStore,
@@ -18,10 +17,9 @@ import {
   keyWards,
   type Meter,
   type MeterSpec,
+  openAiCompleter,
   operatedCity,
-  type Prober,
   type Provider,
-  parseDeepSeekBalance,
   probeMsField,
   provider,
   Running,
@@ -105,31 +103,10 @@ export interface Completer {
 }
 
 export function deepseek(base: string, model: Live<string>, timeoutMs: Live<number>, fetcher: typeof fetch = fetch): Completer {
-  const provider = "DeepSeek";
-  return {
-    provider,
-    metersAttempts: true,
-    get model() {
-      return readLive(model);
-    },
-    chat(req, key, billing) {
-      return callOpenAiCompatible({
-        providerLabel: provider,
-        providerId: "deepseek",
-        baseUrl: base,
-        model: readLive(model),
-        key,
-        req: { ...req, ...(billing ? { billing } : {}) },
-        timeoutMs: readLive(timeoutMs),
-        fetcher,
-      });
-    },
-  };
+  return openAiCompleter(base, model, timeoutMs, fetcher);
 }
 
-export function deepseekProber(base: string, fetcher: typeof fetch = fetch): Prober {
-  return bearerProber("DeepSeek", `${base.replace(/\/$/, "")}/user/balance`, fetcher, parseDeepSeekBalance);
-}
+export { deepseekProber };
 
 export interface AiOptions {
   config: LiveFields<Config>;

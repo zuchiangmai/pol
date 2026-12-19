@@ -141,7 +141,6 @@ export interface DemosBotStatus {
   readonly owner: string;
   readonly job?: string;
   readonly state?: string;
-  readonly tainted?: boolean;
   readonly unread: number;
   readonly memoryCount: number;
   readonly routineCount: number;
@@ -167,7 +166,6 @@ export interface DemosMemoryItem {
   readonly bot: string;
   readonly topic: string;
   readonly text: string;
-  readonly tainted: boolean;
   readonly updatedAt: number;
 }
 
@@ -485,7 +483,6 @@ export interface DemosTaskDetail {
   readonly text?: string;
   readonly draftText?: string;
   readonly pollMs?: number;
-  readonly tainted?: boolean;
   readonly stopReason?: string;
   readonly unread?: number;
   readonly error?: string;
@@ -1255,6 +1252,7 @@ export interface DemosSnapshot {
 }
 
 export interface DemosModel extends Model {
+  readonly wake?: () => void;
   readonly registerSlideRenderer?: (open: SlideSource["open"]) => () => void;
   readonly readDeck?: (job: string, deliverableId: string, cid: string) => Promise<Uint8Array | undefined>;
   readonly groupChat?: GroupCommand;

@@ -30,7 +30,6 @@ export interface MemoryRevisionEntry {
   readonly revision: number;
   readonly content: string;
   readonly sourceJobId?: string;
-  readonly tainted: boolean;
   readonly createdAt: number;
 }
 
@@ -38,14 +37,12 @@ export interface CommitMemoryDocumentInput {
   readonly content: string;
   readonly expectedRevision?: number;
   readonly sourceJobId?: string;
-  readonly tainted?: boolean;
   readonly now: number;
 }
 
 export interface CommitMemoryMutation {
   readonly content: string;
   readonly sourceJobId?: string;
-  readonly tainted?: boolean;
   readonly now: number;
 }
 
@@ -53,14 +50,12 @@ export interface CommitMemoryDocumentResult {
   readonly revision: number;
   readonly content: string;
   readonly updatedAt: number;
-  readonly tainted: boolean;
   readonly sourceJobId?: string;
 }
 
 export interface RollbackMemoryRevisionOptions {
   readonly expectedRevision?: number;
   readonly sourceJobId?: string;
-  readonly tainted?: boolean;
   readonly now: number;
 }
 
@@ -140,7 +135,6 @@ function rowToRevisionEntry(row: Record<string, unknown>): MemoryRevisionEntry {
     revision: Number(row.revision),
     content: String(row.content),
     ...(sourceJobId !== undefined ? { sourceJobId } : {}),
-    tainted: Number(row.tainted) !== 0,
     createdAt: Number(row.created_at),
   };
 }
@@ -173,7 +167,6 @@ export class MemoryRevisionStore {
         revision      integer not null,
         content       text not null,
         source_job_id text,
-        tainted       integer not null default 0 check (tainted in (0, 1)),
         created_at    integer not null,
         unique (city, owner_did, scope, bot_id, path, revision)
       ) strict;
@@ -201,7 +194,7 @@ export class MemoryRevisionStore {
     if (!this.db.isOpen || !Number.isSafeInteger(revision) || revision < 1) return undefined;
     const row = this.db
       .prepare(
-        `select revision_id, city, owner_did, scope, bot_id, path, revision, content, source_job_id, tainted, created_at
+        `select revision_id, city, owner_did, scope, bot_id, path, revision, content, source_job_id, created_at
          from agent_memory_revisions
          where city = ? and owner_did = ? and scope = ? and bot_id = ? and path = ? and revision = ?`,
       )
@@ -212,7 +205,6 @@ export class MemoryRevisionStore {
   commitDocument(key: MemoryDocumentKey, input: CommitMemoryDocumentInput): CommitMemoryDocumentResult {
     const tuple = keyTuple(key);
     const now = Math.trunc(input.now);
-    const tainted = Boolean(input.tainted);
     const sourceJobId = input.sourceJobId;
     return inTransaction(this.db, () => {
       const existing = this.readHead(key);
@@ -234,10 +226,10 @@ export class MemoryRevisionStore {
       this.db
         .prepare(
           `insert into agent_memory_revisions (
-             city, owner_did, scope, bot_id, path, revision, content, source_job_id, tainted, created_at
-           ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             city, owner_did, scope, bot_id, path, revision, content, source_job_id, created_at
+           ) values (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .run(...tuple, nextRevision, input.content, sourceJobId ?? null, tainted ? 1 : 0, now);
+        .run(...tuple, nextRevision, input.content, sourceJobId ?? null, now);
       this.db
         .prepare(
           `delete from agent_memory_revisions
@@ -253,7 +245,6 @@ export class MemoryRevisionStore {
         revision: nextRevision,
         content: input.content,
         updatedAt: now,
-        tainted,
         ...(sourceJobId !== undefined ? { sourceJobId } : {}),
       };
     });
@@ -277,7 +268,6 @@ export class MemoryRevisionStore {
           content: next.content,
           expectedRevision: current.revision,
           ...(next.sourceJobId !== undefined ? { sourceJobId: next.sourceJobId } : {}),
-          ...(next.tainted !== undefined ? { tainted: next.tainted } : {}),
           now: next.now,
         });
       } catch (error) {
@@ -294,7 +284,7 @@ export class MemoryRevisionStore {
     if (capped === 0) return [];
     const rows = this.db
       .prepare(
-        `select revision_id, city, owner_did, scope, bot_id, path, revision, content, source_job_id, tainted, created_at
+        `select revision_id, city, owner_did, scope, bot_id, path, revision, content, source_job_id, created_at
          from agent_memory_revisions
          where city = ? and owner_did = ? and scope = ? and bot_id = ? and path = ?
          order by revision desc
@@ -314,7 +304,6 @@ export class MemoryRevisionStore {
         content: target.content,
         ...(opts.expectedRevision !== undefined ? { expectedRevision: opts.expectedRevision } : {}),
         ...(opts.sourceJobId !== undefined ? { sourceJobId: opts.sourceJobId } : {}),
-        tainted: opts.tainted ?? target.tainted,
         now: opts.now,
       });
     });
@@ -438,135 +427,7 @@ export class TurnEnvelopeStore {
   }
 }
 
-export const OUTSIDE_TAINT_TOOLS: ReadonlySet<string> = new Set([
-  "web_search",
-  "web_fetch",
-  "read_web_page",
-  "fetch_url",
-  "browser_navigate",
-  "browser_snapshot",
-  "browser_act",
-  "call",
-  "search_records",
-  "get_record",
-  "event_materials",
-  "transcribe_audio",
-  "pol_web_search",
-  "pol_web_fetch",
-  "pol_call",
-  "pol_search_records",
-  "pol_get_record",
-  "pol_event_materials",
-  "pol_transcribe_audio",
-]);
-
-const EXTERNAL_MEMORY_TAINT_TOOLS: ReadonlySet<string> = new Set([
-  "recall_memory",
-  "reflect_memory",
-  "pol_recall_memory",
-  "pol_reflect_memory",
-]);
-
-export function isOutsideContentTool(toolName: string): boolean {
-  const normalized = toolName.trim().toLowerCase();
-  if (!normalized) return false;
-  if (OUTSIDE_TAINT_TOOLS.has(normalized)) return true;
-  if (EXTERNAL_MEMORY_TAINT_TOOLS.has(normalized)) return true;
-  if (normalized.startsWith("mcp_")) return true;
-  if (normalized.startsWith("pol_")) {
-    const unprefixed = normalized.slice(4);
-    if (OUTSIDE_TAINT_TOOLS.has(unprefixed) || EXTERNAL_MEMORY_TAINT_TOOLS.has(unprefixed)) return true;
-  }
-  return false;
-}
-
-export class TurnTaintTracker {
-  private readonly db?: DatabaseSync;
-  private readonly tainted = new Map<string, Set<string>>();
-
-  constructor(db?: DatabaseSync) {
-    if (db) {
-      this.db = db;
-      db.exec(`
-        create table if not exists agent_turn_taints (
-          job_id     text not null,
-          reason     text not null,
-          created_at integer not null,
-          primary key (job_id, reason)
-        ) strict;
-      `);
-    }
-  }
-
-  attachJobCleanupTrigger(): boolean {
-    if (!this.db?.isOpen) return false;
-    const row = this.db.prepare("select 1 from sqlite_master where type = 'table' and name = 'agent_jobs' limit 1").get();
-    if (!row) return false;
-    this.db.exec(`
-      create trigger if not exists agent_turn_taints_job_removed
-      after delete on agent_jobs begin
-        delete from agent_turn_taints where job_id = old.id;
-      end;
-    `);
-    return true;
-  }
-
-  markTainted(jobId: string, reason: string, now = Date.now()): void {
-    const cleanReason = reason.trim() || "outside_content";
-    let entries = this.tainted.get(jobId);
-    if (!entries) {
-      entries = new Set<string>();
-      this.tainted.set(jobId, entries);
-    }
-    entries.add(cleanReason);
-    if (this.db?.isOpen) {
-      this.db
-        .prepare("insert or ignore into agent_turn_taints (job_id, reason, created_at) values (?, ?, ?)")
-        .run(jobId, cleanReason, Math.trunc(now));
-    }
-  }
-
-  recordToolResult(jobId: string, toolName: string, now = Date.now()): boolean {
-    if (!isOutsideContentTool(toolName)) return false;
-    this.markTainted(jobId, toolName.trim().toLowerCase(), now);
-    return true;
-  }
-
-  isTainted(jobId: string): boolean {
-    if (this.db) {
-      if (!this.db.isOpen) return false;
-      const row = this.db.prepare("select 1 from agent_turn_taints where job_id = ? limit 1").get(jobId);
-      if (row) return true;
-      this.tainted.delete(jobId);
-      return false;
-    }
-    return (this.tainted.get(jobId)?.size ?? 0) > 0;
-  }
-
-  reasons(jobId: string): readonly string[] {
-    if (this.db) {
-      if (!this.db.isOpen) return [];
-      const rows = this.db
-        .prepare("select reason from agent_turn_taints where job_id = ? order by created_at asc, reason asc")
-        .all(jobId) as Array<{ readonly reason?: unknown }>;
-      const list = rows.map((entry) => (typeof entry.reason === "string" ? entry.reason : "")).filter((reason) => reason.length > 0);
-      if (list.length > 0) this.tainted.set(jobId, new Set(list));
-      else this.tainted.delete(jobId);
-      return list;
-    }
-    return [...(this.tainted.get(jobId) ?? [])];
-  }
-
-  clear(jobId: string): void {
-    this.tainted.delete(jobId);
-    if (this.db?.isOpen) {
-      this.db.prepare("delete from agent_turn_taints where job_id = ?").run(jobId);
-    }
-  }
-}
-
 export interface RememberGateInput {
-  readonly tainted: boolean;
   readonly personalDirectOwner: boolean;
   readonly shared?: boolean;
   readonly destructiveClear?: boolean;
@@ -592,35 +453,5 @@ export function evaluateRememberGate(input: RememberGateInput): RememberGateDeci
       reason: input.shared ? "Clearing shared memory requires owner confirmation." : "Clearing memory requires owner confirmation.",
     };
   }
-  if (input.tainted) {
-    return {
-      allowed: true,
-      needsApproval: true,
-      reason: input.shared
-        ? "Shared memory write after outside content requires owner confirmation."
-        : "Memory write after outside content requires owner confirmation.",
-    };
-  }
   return { allowed: true, needsApproval: false };
-}
-
-export interface SandboxMemorySyncGuardInput {
-  readonly tainted: boolean;
-  readonly previousContent: string;
-  readonly nextContent: string;
-}
-
-export type SandboxMemorySyncGuardResult =
-  | { readonly allow: true; readonly changed: boolean }
-  | { readonly allow: false; readonly reason: "tainted_turn" };
-
-export function guardSandboxMemorySync(input: SandboxMemorySyncGuardInput): SandboxMemorySyncGuardResult {
-  const changed = input.previousContent !== input.nextContent;
-  if (!changed) {
-    return { allow: true, changed: false };
-  }
-  if (input.tainted) {
-    return { allow: false, reason: "tainted_turn" };
-  }
-  return { allow: true, changed: true };
 }

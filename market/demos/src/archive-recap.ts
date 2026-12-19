@@ -258,8 +258,7 @@ export async function archiveVerifiedRecap(opts: {
   const agent = ctx["svc.agent"];
   const bus = ctx.commandBus;
   const { city, me } = opts.snapshot();
-  if (!task || task.job !== input.job || task.scope !== "self" || task.owner !== me || task.tainted || task.state !== "done")
-    return writeConflict();
+  if (!task || task.job !== input.job || task.scope !== "self" || task.owner !== me || task.state !== "done") return writeConflict();
   const allowed = () => {
     const state = opts.snapshot();
     const bot = state.bots.find((b) => b.id === task.bot);
@@ -285,7 +284,6 @@ export async function archiveVerifiedRecap(opts: {
     remote.job !== task.job ||
     remote.owner !== me ||
     remote.profile !== "writing" ||
-    remote.tainted !== false ||
     remote.state !== "done"
   )
     return writeConflict();
