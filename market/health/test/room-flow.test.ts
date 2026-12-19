@@ -82,9 +82,11 @@ describe("room flow against the backend's vectors", () => {
     expect(await room.checkIn("e1-east", east.place)).toMatchObject({ ok: true, again: true });
     expect(await room.refresh()).toEqual({ ok: true, current: STAY1 });
 
-    expect(await room.pull(STAY1)).toEqual({ ok: true, written: 2, finished: false, more: false });
+    expect(await room.pull(STAY1)).toEqual({ ok: true, written: 4, finished: false, more: false });
     const kept = [
-      { ext: "e1-east", code: "x:room_temperature", t: 1796688120000, value: 24 },
+      { ext: "e1-east", code: "x:room_temperature", t: 1796688000000, value: 23.5 },
+      { ext: "e1-east", code: "x:room_humidity", t: 1796688000000, value: 58 },
+      { ext: "e1-east", code: "x:room_temperature", t: 1796688030000, value: 24 },
       { ext: "e1-east/right", code: "x:bed_temperature", t: 1796688120000, value: 30 },
     ];
     expect(readings(db)).toEqual(kept);
@@ -92,6 +94,7 @@ describe("room flow against the backend's vectors", () => {
     expect(await room.pull(STAY1)).toEqual({ ok: true, written: 0, finished: false, more: false });
     expect(readings(db)).toEqual(kept);
 
+    expect(steps.shift()?.body).toMatchObject({ op: "data", after: 0 });
     expect(await room.checkIn("e2-west", west.place)).toMatchObject({ ok: true, stay: { stay: STAY2 } });
     expect(await room.checkIn("e1-east", east.place)).toEqual({ ok: false, code: "busy", status: 409 });
     expect(await room.refresh()).toEqual({ ok: true, current: STAY2 });
@@ -103,6 +106,7 @@ describe("room flow against the backend's vectors", () => {
     expect(readings(db)).toEqual([
       ...kept,
       { ext: "e1-east", code: "x:room_temperature", t: 1796688600000, value: null },
+      { ext: "e1-east", code: "x:room_humidity", t: 1796688600000, value: null },
       { ext: "e1-east/right", code: "x:bed_temperature", t: 1796688600000, value: null },
     ]);
     expect((await room.stays()).find((s) => s.stay === STAY1)).toMatchObject({
@@ -261,6 +265,23 @@ describe("room flow", () => {
       { ext: "e1-east", code: "x:room_co2", t: IN.from, value: 500 },
       { ext: "e1-east", code: "x:room_co2", t: IN.from + 119_999, value: 600 },
     ]);
+  });
+
+  it("asks for the air at check-in again until the sensors have reported past check-in, so a late upload replaces it", async () => {
+    const co2 = (v: number | null) => ({ code: "x:room_co2", s: "zh/sensor.co2", t: IN.from, v, u: "[ppm]" });
+    const { room, h, sent } = scripted([
+      IN,
+      page({ next: 3, win_to: IN.from - 1000, points: [co2(null)] }),
+      page({ next: 5, win_to: IN.from + 60_000, points: [co2(600)] }),
+      page({ next: 5, win_to: IN.from + 120_000 }),
+    ]);
+    await room.checkIn("e1-east", PLACE);
+    await room.pull(S1);
+    expect(h.roomLatest({ room: "e1-east" })).toMatchObject([{ code: "x:room_co2", value: null, at: IN.from }]);
+    await room.pull(S1);
+    expect(h.roomLatest({ room: "e1-east" })).toMatchObject([{ code: "x:room_co2", value: 600, at: IN.from }]);
+    await room.pull(S1);
+    expect(sent.filter((b) => b.op === "data").map((b) => b.after)).toEqual([0, 0, 5]);
   });
 
   it("drops a stay thirty days after it ended, closing it first if it never finished", async () => {

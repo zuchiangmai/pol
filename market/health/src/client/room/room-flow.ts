@@ -420,7 +420,7 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
           const done = await update((kk) => {
             const cur = kk.stays[stay];
             if (!cur || kk.gen !== gen) return null;
-            cur.after = Math.max(cur.after, next);
+            if (more || cur.to !== null || (winTo !== null && winTo >= cur.from)) cur.after = Math.max(cur.after, next);
             cur.inBed = inBed;
             if (winTo !== null) cur.winTo = winTo;
             const seen = int(b.seen);
