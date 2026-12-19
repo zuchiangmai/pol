@@ -238,12 +238,12 @@ test("post interface plugin registers into main when model arrives and unregiste
   frame.open("post", "recap/recap-1/manuscript");
   await vi.waitFor(() => expect(syncRecaps).toHaveBeenCalledWith("recap-1", "manuscript", undefined, undefined));
   const selectedEdition = () => frame.box.querySelector('.ps-linked-pill [aria-current="true"]')?.textContent;
-  await vi.waitFor(() => expect(selectedEdition()).toBe("Replay"));
+  await vi.waitFor(() => expect(selectedEdition()).toBe("Transcript"));
   expect(partner()?.textContent).toBe("Recap");
   expect(frame.box.querySelector('a[href^="/archive/b/"]')?.textContent).toContain("150");
   partner()?.click();
   await vi.waitFor(() => expect(selectedEdition()).toBe("Recap"));
-  expect(partner()?.textContent).toBe("Replay");
+  expect(partner()?.textContent).toBe("Transcript");
   frame.open("other");
   await vi.waitFor(() => expect(frame.box.querySelector(".ps-shell")).toBeNull());
   await app.dispose();

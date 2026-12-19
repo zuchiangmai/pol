@@ -205,6 +205,60 @@ test("ZuPost bridge deduplicates paired Replay + Recap materials, preserves wire
       }),
     ),
   );
+  if (!recapContent) throw new Error("Missing recapContent");
+  const recapWithEmptyPhotoCaption: NonNullable<typeof recapContent> = {
+    ...recapContent,
+    manuscript: {
+      title: "Talk Recap",
+      lead: "Illustrated recap lead",
+      sections: [
+        {
+          slide: 1,
+          t: 0,
+          title: "Section One",
+          paragraphs: [
+            { t: 0, text: "Key insight from the session.", marks: [[4, 11]] },
+            { t: 0, kind: "figure", slide: 2, text: "Slide two diagram" },
+            { t: 0, kind: "figure", photo: photo("room"), text: "" },
+          ],
+        },
+      ],
+    },
+  };
+  const approvedRoomPhoto: MaterialItem = {
+    id: `arc:${visitor}~room`,
+    ref: `${visitor}~room`,
+    source: "archive",
+    kind: "image",
+    workKind: "photo",
+    sourceEvent: event,
+    manuscriptPhotoId: photo("room"),
+    title: "IMG_9012",
+    excerpt: "",
+    cid: "cid-room-photo",
+    mime: "image/jpeg",
+    size: 512,
+    tags: [],
+    at: now + 5,
+  };
+  const pureReplayNoRecap: MaterialItem = {
+    id: `arc:${author}~pure-replay`,
+    ref: `${author}~pure-replay`,
+    source: "archive",
+    kind: "file",
+    workKind: "replay",
+    sourceEvent: event,
+    title: "Pure Slides Replay",
+    excerpt: "Slides only",
+    tags: [],
+    at: now + 2,
+    deck: {
+      key: "pure-replay",
+      pages: 4,
+      files: [{ cid: "cid-pure-pdf", type: "application/pdf", size: 900 }],
+      articles: [],
+    },
+  };
   const essayContent = readDeckArticle(
     utf8(
       JSON.stringify({
@@ -276,25 +330,32 @@ test("ZuPost bridge deduplicates paired Replay + Recap materials, preserves wire
     {
       ...snapshot,
       drafts: [],
-      archiveMaterials: [replayItem, recapItem, standaloneArticleItem],
+      archiveMaterials: [pureReplayNoRecap, replayItem, recapItem, approvedRoomPhoto, standaloneArticleItem],
     },
     undefined,
     "Editor",
     new Map([
-      ["cid-recap-en", recapContent],
+      ["cid-recap-en", recapWithEmptyPhotoCaption],
       ["cid-essay-en", essayContent],
     ]),
   );
 
+  expect(payload.materials.find((m) => m.id === pureReplayNoRecap.id)).toMatchObject({ kind: "deck", workKind: "replay" });
   expect(payload.materials.find((m) => m.id === replayItem.id)).toMatchObject({ kind: "deck", workKind: "replay" });
   expect(payload.materials.find((m) => m.id === recapItem.id)).toMatchObject({ kind: "text", workKind: "recap" });
   expect(payload.materials.find((m) => m.id === standaloneArticleItem.id)).toMatchObject({ kind: "text", workKind: "article" });
 
-  const recapDrafts = payload.drafts.filter((d) => d.id === `${author}~talk-deck`);
+  expect(payload.drafts.some((d) => d.id === pureReplayNoRecap.ref)).toBe(false);
+  expect(payload.drafts.some((d) => d.id === replayItem.ref)).toBe(false);
+  expect(payload.drafts.some((d) => d.workKind === "replay")).toBe(false);
+
+  const recapDrafts = payload.drafts.filter((d) => d.id === recapItem.ref);
   expect(recapDrafts).toHaveLength(1);
   expect(recapDrafts[0]).toMatchObject({
+    id: `deck:${author}~talk-deck`,
     format: "article",
     workKind: "recap",
+    fromRefs: expect.arrayContaining([recapItem.ref, replayItem.ref]),
     creator: [
       { name: "Alice", roleName: "Speaker" },
       { name: "Bob", roleName: "Editor" },
@@ -304,7 +365,9 @@ test("ZuPost bridge deduplicates paired Replay + Recap materials, preserves wire
     { kind: "heading", level: 2, text: "Section One" },
     { kind: "paragraph", text: "Key insight from the session.", marks: [[4, 11]] },
     { kind: "image", slide: 2, caption: "Slide two diagram", assetCids: ["cid-slide-2"] },
+    { kind: "image", assetCids: ["cid-room-photo"] },
   ]);
+  expect(recapDrafts[0]?.deckManuscripts?.en?.blocks[3]).not.toHaveProperty("caption");
 
   const essayDraft = payload.drafts.find((d) => d.id === `${author}~essay-1`);
   expect(essayDraft).toMatchObject({
@@ -317,6 +380,106 @@ test("ZuPost bridge deduplicates paired Replay + Recap materials, preserves wire
     text: "Pure article prose.",
     marks: [[5, 12]],
   });
+
+  const pdfReplayItem: MaterialItem = {
+    id: `arc:${author}~pdf-deck`,
+    ref: `${author}~pdf-deck`,
+    source: "archive",
+    kind: "file",
+    workKind: "replay",
+    sourceEvent: event,
+    title: "PDF Slides Replay",
+    excerpt: "",
+    tags: [],
+    at: now,
+    deck: {
+      key: "pdf-deck",
+      pages: 4,
+      files: [{ cid: "cid-talk-pdf", type: "application/pdf", size: 2400, name: "talk.pdf" }],
+      articles: [{ lang: "en", cid: "cid-pdf-recap-en", size: 512 }],
+      pairedRecapId: `arc:deck:${author}~pdf-deck`,
+    },
+  };
+  const pdfRecapItem: MaterialItem = {
+    id: `arc:deck:${author}~pdf-deck`,
+    ref: `deck:${author}~pdf-deck`,
+    source: "archive",
+    kind: "text",
+    workKind: "recap",
+    sourceEvent: event,
+    title: "PDF Talk Recap",
+    excerpt: "",
+    tags: [],
+    at: now + 15,
+    from: [`${author}~pdf-deck`, `${author}~rendered-slide-3`],
+    article: {
+      workKey: `deck:${author}~pdf-deck`,
+      kind: "recap",
+      deckRef: `${author}~pdf-deck`,
+      pages: 4,
+      slides: { cid: "cid-talk-pdf", type: "application/pdf", size: 2400, name: "talk.pdf" },
+      articles: [{ lang: "en", cid: "cid-pdf-recap-en", size: 512, at: now + 15 }],
+      from: [`${author}~pdf-deck`, `${author}~rendered-slide-3`],
+    },
+  };
+  const renderedSlide3File: MaterialItem = {
+    id: `arc:${author}~rendered-slide-3`,
+    ref: `${author}~rendered-slide-3`,
+    source: "archive",
+    kind: "image",
+    workKind: "photo",
+    sourceEvent: event,
+    title: "Slide 3",
+    excerpt: "",
+    cid: "cid-rendered-slide-3",
+    mime: "image/png",
+    size: 800,
+    tags: [],
+    at: now + 12,
+  };
+  const pdfRecapContent: NonNullable<typeof recapContent> = {
+    lang: "en",
+    title: "PDF Talk Recap",
+    lead: "Lead",
+    sections: [{ slide: 3, t: 0, title: "Slide Three", paragraphs: [{ t: 0, text: "Body." }] }],
+    manuscript: {
+      title: "PDF Talk Recap",
+      lead: "Lead",
+      sections: [
+        {
+          slide: 3,
+          t: 0,
+          title: "Slide Three",
+          paragraphs: [
+            { t: 0, text: "Body." },
+            { t: 0, kind: "figure", slide: 3, text: "Diagram on slide 3" },
+          ],
+        },
+      ],
+    },
+  };
+
+  const pdfPayload = buildZuPostCityPayload(
+    {
+      ...snapshot,
+      drafts: [],
+      archiveMaterials: [pdfReplayItem, pdfRecapItem, renderedSlide3File],
+    },
+    undefined,
+    "Editor",
+    new Map([["cid-pdf-recap-en", pdfRecapContent]]),
+  );
+  expect(pdfPayload.drafts.some((d) => d.id === pdfReplayItem.ref)).toBe(false);
+  const pdfRecapDraft = pdfPayload.drafts.find((d) => d.id === pdfRecapItem.ref);
+  expect(pdfRecapDraft).toBeTruthy();
+  expect(pdfRecapDraft?.docAsset).toMatchObject({ cid: "cid-talk-pdf", mime: "application/pdf" });
+  expect(pdfRecapDraft?.articleBlocks).toContainEqual({
+    kind: "image",
+    slide: 3,
+    caption: "Diagram on slide 3",
+    assetCids: ["cid-rendered-slide-3"],
+  });
+  expect(pdfRecapDraft?.assetCids).toContain("cid-rendered-slide-3");
 
   dev.dispose();
 });

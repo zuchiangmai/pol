@@ -1,3 +1,4 @@
+import { recapBlockId } from "@pol/app-kit";
 import { failure, start } from "@pol/app-kit/testing";
 import { utf8, type ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
@@ -127,15 +128,23 @@ test("converts Illustrated Deck (with arc/article) offline into article & thread
   await device.settle();
 
   device.online(false);
-  const deckItemId = `arc:${ADA}~deck-infofi`;
-  const chapters = await model.loadDeckChapters(deckItemId, "zh-Hans");
+  const pureReplayId = `arc:${ADA}~deck-infofi`;
+  await expect(
+    model.createDraftFromDeck({
+      itemId: pureReplayId,
+      format: "article",
+    }),
+  ).rejects.toThrow("Select a Recap or Article to import as an article draft.");
+
+  const recapItemId = `arc:deck:${ADA}~deck-infofi`;
+  const chapters = await model.loadDeckChapters(recapItemId, "zh-Hans");
   expect(chapters.length).toBe(2);
   expect(chapters[0]).toMatchObject({ articleRef: `${ADA}~deck-infofi-zh` });
   expect(chapters[0]?.slide).toBe(1);
   expect(chapters[1]?.slide).toBe(2);
 
   const draftId = await model.createDraftFromDeck({
-    itemId: deckItemId,
+    itemId: recapItemId,
     format: "article",
     slides: [
       { page: 1, media: { cid: coverPic.cid, mime: "image/jpeg", alt: "Slide 1" } },
@@ -146,8 +155,9 @@ test("converts Illustrated Deck (with arc/article) offline into article & thread
   const snapOffline = model.sources.studio.getSnapshot();
   const created = snapOffline.drafts.find((d) => d.id === draftId);
   expect(created?.format).toBe("article");
+  expect(created?.workKind).toBe("recap");
   expect(created?.title).toBe("从预测市场到信息金融");
-  expect(created?.from).toEqual([`${ADA}~deck-infofi`, `${ADA}~deck-infofi-zh`]);
+  expect(created?.from).toEqual([`deck:${ADA}~deck-infofi`, `${ADA}~deck-infofi`, `${ADA}~deck-infofi-zh`]);
   expect((created?.blocks ?? []).filter((b) => b.kind === "image").length).toBe(2);
 
   const distilled = articleToThreadSegments(created!, NOW);
@@ -195,9 +205,150 @@ test("converts Illustrated Deck (with arc/article) offline into article & thread
   const notes = device.records("post/note");
   expect(notes.length).toBe(1);
   expect(notes[0]?.body).toMatchObject({
-    from: [`${ADA}~deck-infofi`, `${ADA}~deck-infofi-zh`],
+    from: [`deck:${ADA}~deck-infofi`, `${ADA}~deck-infofi`, `${ADA}~deck-infofi-zh`],
     receipts: [{ platform: "x", id: "tw-long-1", url: "https://x.com/ada_notes/status/9001" }],
   });
+});
+
+test("createDraftFromDeck preserves full 7:2:1 Recap manuscript including subheadings, bold marks, quotes, slide figures, and inline event room photos with omitted empty captions", async () => {
+  const device = start(postApp, {
+    me: ADA,
+    city: CITY,
+    now: NOW,
+    roles: ["coordinator"],
+  });
+
+  device.seed(CITY, {
+    type: "city/role",
+    key: "r-ada",
+    to: CITY,
+    at: NOW - 60_000,
+    body: { who: ADA, kind: "resident", ok: true },
+  });
+
+  const eventRef = `${ADA}~hall-talk`;
+  device.seed(ADA, {
+    type: "ev/event",
+    key: "hall-talk",
+    to: CITY,
+    at: NOW - 55_000,
+    body: { title: "Hall Talk", start: NOW - 50_000, end: NOW + 3_600_000, tz: "UTC", place: "Main Hall", about: "" },
+  });
+  device.seed(ADA, {
+    type: "ev/review",
+    key: eventRef,
+    to: CITY,
+    at: NOW - 54_000,
+    body: { ok: true },
+  });
+
+  const roomPic = await device.ctx.files.put(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x11, 0x22, 0xff, 0xd9]), "image/jpeg");
+  const slide2Pic = await device.ctx.files.put(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x33, 0x44, 0xff, 0xd9]), "image/jpeg");
+  const roomRef = `${ADA}~room-shot`;
+  device.seed(ADA, {
+    type: "arc/file",
+    key: "room-shot",
+    to: CITY,
+    at: NOW - 45_000,
+    body: {
+      kind: "image",
+      title: "IMG_4821",
+      event: eventRef,
+      file: { cid: roomPic.cid, type: "image/jpeg", size: 8 },
+    },
+  });
+
+  const recapManuscriptBytes = utf8(
+    JSON.stringify({
+      lang: "en",
+      title: "Sovereign Infrastructure in Practice",
+      lead: "Why local-first hardware anchors community memory.",
+      sections: [
+        {
+          slide: 1,
+          t: 0,
+          title: "Architecture in the Room",
+          paragraphs: [
+            { t: 5_000, kind: "sub", text: "Hardware Roots" },
+            { t: 10_000, text: "Key insight from the workshop.", marks: [[4, 11]] },
+            { t: 18_000, kind: "figure", photo: recapBlockId(roomRef), text: "" },
+            { t: 32_000, kind: "figure", slide: 2, text: "Protocol stack on slide two" },
+            { t: 62_000, kind: "quote", text: "Own the keys, share the memory.", cite: "Ada" },
+          ],
+        },
+      ],
+    }),
+  );
+  const recapCid = "bafkreirecapfullmanuscript01";
+  device.files.set(recapCid, { bytes: recapManuscriptBytes, type: "application/json", state: "sent" });
+
+  device.seed(ADA, {
+    type: "arc/deck",
+    key: "deck-room",
+    to: CITY,
+    at: NOW - 30_000,
+    body: {
+      event: eventRef,
+      title: "Raw Slide Deck Title",
+      pages: 3,
+      files: [{ cid: "bafkreipdfroom", type: "application/pdf", size: 2048 }],
+    },
+  });
+  device.seed(ADA, {
+    type: "arc/article",
+    key: "deck-room-en",
+    to: CITY,
+    at: NOW - 20_000,
+    body: {
+      deck: `${ADA}~deck-room`,
+      event: eventRef,
+      lang: "en",
+      file: recapCid,
+      size: recapManuscriptBytes.byteLength,
+      from: [roomRef],
+    },
+  });
+
+  await device.settle();
+  const model = modelOf(device);
+  const draftId = await model.createDraftFromDeck({
+    itemId: `arc:deck:${ADA}~deck-room`,
+    format: "article",
+    slides: [{ page: 2, media: { cid: slide2Pic.cid, mime: "image/jpeg", alt: "Slide 2" } }],
+  });
+
+  const draft = model.sources.studio.getSnapshot().drafts.find((d) => d.id === draftId);
+  if (!draft) throw new Error("Missing recap draft");
+  expect(draft.workKind).toBe("recap");
+  expect(draft.title).toBe("Sovereign Infrastructure in Practice");
+  expect(draft.lead).toBe("Why local-first hardware anchors community memory.");
+  expect(draft.from).toContain(roomRef);
+
+  const blocks = draft.blocks ?? [];
+  expect(blocks.map((b) => [b.kind, b.level ?? 0])).toEqual([
+    ["heading", 2],
+    ["heading", 3],
+    ["paragraph", 0],
+    ["image", 0],
+    ["image", 0],
+    ["quote", 0],
+  ]);
+  expect(blocks[2]?.html).toBe("Key <strong>insight</strong> from the workshop.");
+  expect(blocks[3]?.media?.cid).toBe(roomPic.cid);
+  expect(blocks[3]?.caption).toBeUndefined();
+  expect(blocks[4]).toMatchObject({
+    kind: "image",
+    slide: 2,
+    caption: "Protocol stack on slide two",
+    media: expect.objectContaining({ cid: slide2Pic.cid }),
+  });
+  expect(blocks[5]).toMatchObject({
+    kind: "quote",
+    text: "Own the keys, share the memory.",
+    cite: "Ada",
+    timeLabel: "01:02",
+  });
+  device.dispose();
 });
 
 test("falls back automatically from X Long Post to chapter-aligned illustrated X thread when X account lacks Premium long-post tier, and converts decks without arc/article", async () => {
@@ -317,8 +468,54 @@ test("falls back automatically from X Long Post to chapter-aligned illustrated X
   await model.refreshConnections();
   await device.settle();
 
+  await expect(
+    model.createDraftFromDeck({
+      itemId: `arc:${ADA}~deck-raw`,
+      format: "article",
+    }),
+  ).rejects.toThrow("Select a Recap or Article to import as an article draft.");
+
+  const rawRecapBytes = utf8(
+    JSON.stringify({
+      lang: "zh-Hans",
+      sections: [
+        {
+          slide: 1,
+          t: 0,
+          paragraphs: [
+            { t: 0, text: "第一页讲为什么我们彻底去掉所有外发卡片上的城市水印与页码标签，让内容回到创作者自己。" },
+            { t: 10_000, text: "当每一张幻灯片和引用卡片都只呈现纯粹观点时，读者在社交信息流里的注意力反而更高。" },
+          ],
+        },
+        {
+          slide: 2,
+          t: 40_000,
+          paragraphs: [
+            { t: 40_000, text: "第二页展示原位精读框：运营人员点开整理稿就能导入完整长文，或者一键拆成连帖。" },
+            { t: 52_000, text: "无论是直接通过 API 发布，还是一键复制富文本粘贴进 X Articles 与 Substack，都能顺畅跑通。" },
+          ],
+        },
+      ],
+    }),
+  );
+  const rawRecapCid = "bafkreirecapraw0001";
+  device.files.set(rawRecapCid, { bytes: rawRecapBytes, type: "application/json", state: "sent" });
+  device.seed(ADA, {
+    type: "arc/article",
+    key: "deck-raw-zh",
+    to: CITY,
+    at: NOW - 30_000,
+    body: {
+      deck: `${ADA}~deck-raw`,
+      lang: "zh-Hans",
+      file: rawRecapCid,
+      size: rawRecapBytes.byteLength,
+    },
+  });
+  await device.settle();
+
   const draftId = await model.createDraftFromDeck({
-    itemId: `arc:${ADA}~deck-raw`,
+    itemId: `arc:deck:${ADA}~deck-raw`,
     format: "article",
     slides: [
       { page: 1, media: { cid: s1Pic.cid, mime: "image/jpeg", alt: "Page 1" } },
@@ -336,7 +533,7 @@ test("falls back automatically from X Long Post to chapter-aligned illustrated X
   expect(xCalls[1]?.some((p) => p.media?.some((m) => m.cid === s2Pic.cid))).toBe(true);
 
   const manualDraftId = await model.createDraftFromDeck({
-    itemId: `arc:${ADA}~deck-raw`,
+    itemId: `arc:deck:${ADA}~deck-raw`,
     format: "article",
   });
   const noteKey = await model.recordManualPublish({
@@ -458,10 +655,56 @@ test("Pain, Posture & the Nervous System regression: zero duplicate title/lead, 
     },
   });
 
+  const postureRecapBytes = utf8(
+    JSON.stringify({
+      lang: "en",
+      sections: [
+        {
+          slide: 1,
+          t: 0,
+          paragraphs: [
+            {
+              t: 0,
+              text: "Next is shallow breathing. Also see this on the title: Breathing from the neck and the shoulders instead of the diaphragm.",
+            },
+            {
+              t: 8_000,
+              text: "Thank you.What's your name? Alan. Alan. Thank you for this.",
+            },
+          ],
+        },
+        {
+          slide: 2,
+          t: 40_000,
+          paragraphs: [
+            {
+              t: 40_000,
+              text: "So we want the shoulder in the middle of the chest and the back.So here on Alan, his ear is 4 to 5 cm forwards.",
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  const postureRecapCid = "bafkreipainposturerecap";
+  device.files.set(postureRecapCid, { bytes: postureRecapBytes, type: "application/json", state: "sent" });
+  device.seed(ADA, {
+    type: "arc/article",
+    key: "deck-posture-en",
+    to: CITY,
+    at: NOW - 30_000,
+    body: {
+      deck: `${ADA}~deck-posture`,
+      lang: "en",
+      file: postureRecapCid,
+      size: postureRecapBytes.byteLength,
+    },
+  });
+
   await device.settle();
   const model = modelOf(device);
   const draftId = await model.createDraftFromDeck({
-    itemId: `arc:${ADA}~deck-posture`,
+    itemId: `arc:deck:${ADA}~deck-posture`,
     format: "article",
     slides: [
       { page: 1, media: { cid: p1Pic.cid, mime: "image/jpeg", alt: "Slide 1" } },
@@ -566,6 +809,31 @@ test("pushXArticleDraft skips re-uploading host-only slides, bounds timeout retr
     },
   });
 
+  const deck11RecapBytes = utf8(
+    JSON.stringify({
+      lang: "en",
+      sections: Array.from({ length: 11 }, (_, idx) => ({
+        slide: idx + 1,
+        t: idx * 5_000,
+        paragraphs: [{ t: idx * 5_000, text: `Paragraph for slide ${idx + 1}.` }],
+      })),
+    }),
+  );
+  const deck11RecapCid = "bafkreideck11recap";
+  device.files.set(deck11RecapCid, { bytes: deck11RecapBytes, type: "application/json", state: "sent" });
+  device.seed(ADA, {
+    type: "arc/article",
+    key: "deck-11-en",
+    to: CITY,
+    at: NOW - 25_000,
+    body: {
+      deck: `${ADA}~deck-11`,
+      lang: "en",
+      file: deck11RecapCid,
+      size: deck11RecapBytes.byteLength,
+    },
+  });
+
   await device.settle();
   device.online(true);
   await device.settle();
@@ -578,6 +846,13 @@ test("pushXArticleDraft skips re-uploading host-only slides, bounds timeout retr
   };
 
   const model = modelOf(device);
+  await expect(
+    model.createDraftFromDeck({
+      itemId: `arc:${ADA}~deck-11`,
+      format: "article",
+    }),
+  ).rejects.toThrow("Select a Recap or Article to import as an article draft.");
+
   const slides = [
     { page: 1, media: { cid: localSlide.cid, mime: "image/jpeg", alt: "Slide 1" } },
     ...hostOnlySlideCids.map((cid, idx) => ({
@@ -585,8 +860,9 @@ test("pushXArticleDraft skips re-uploading host-only slides, bounds timeout retr
       media: { cid, mime: "image/jpeg", alt: `Slide ${idx + 2}` },
     })),
   ];
+  fileReadCalls = 0;
   const draftId = await model.createDraftFromDeck({
-    itemId: `arc:${ADA}~deck-11`,
+    itemId: `arc:deck:${ADA}~deck-11`,
     format: "article",
     slides,
     slideTexts: Object.fromEntries(slides.map((s) => [s.page, `Paragraph for slide ${s.page}.`])),

@@ -2,7 +2,7 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { cell, type DeckChapter, type Source } from "@pol/app-kit";
+import { cell, type DeckChapter, recapBlockId, type Source, utf8 } from "@pol/app-kit";
 import { readSafeFrom, withFrom } from "@pol/contract/routes";
 import { domain } from "@pol/locale/words";
 import type { CityNow } from "@pol/ui";
@@ -141,6 +141,7 @@ async function draw(
     readonly search?: string;
     readonly publish?: PublishOutcome;
     readonly deckChapters?: readonly DeckChapter[];
+    readonly readMaterialFile?: (cid: string) => Promise<Uint8Array | undefined>;
   },
 ) {
   const box = document.createElement("div");
@@ -344,6 +345,7 @@ async function draw(
           pushedXDrafts.push(draftId);
           return { id: "art-draft-1", url: "https://x.com/compose/articles", handle: "ada_zu" };
         }}
+        {...(opts?.readMaterialFile ? { readMaterialFile: opts.readMaterialFile } : {})}
         t={(s, v) => t(s, v)}
       />,
     ),
@@ -541,7 +543,7 @@ test("a single archived manuscript opens in a new article without inserting raw 
   }
 });
 
-test("Illustrated Deck opens In-Place Loupe, converts to Article, and supports 1-click Copy & Open X Articles + Record Sent", async () => {
+test("Replay opens SourceLoupe for slide inspection without To Article conversion, while Recap imports as Article and supports 1-click Copy & Open X Articles + Record Sent", async () => {
   const snapWithDeck: PostSnapshot = {
     ...SAMPLE,
     archiveMaterials: [
@@ -551,8 +553,8 @@ test("Illustrated Deck opens In-Place Loupe, converts to Article, and supports 1
         source: "archive",
         kind: "file",
         workKind: "replay",
-        title: "从公共物品到信息金融",
-        excerpt: "清迈主题演讲完整图文长文",
+        title: "幻灯片回放原件",
+        excerpt: "仅用于逐页查看或单页插入幻灯片",
         cid: "bafkreideckcover",
         mime: "image/jpeg",
         fileCid: "bafkreideckpdf",
@@ -564,6 +566,27 @@ test("Illustrated Deck opens In-Place Loupe, converts to Article, and supports 1
           pages: 18,
           files: [],
           articles: [{ lang: "zh", cid: "bafkreideckart", size: 512 }],
+          pairedRecapId: "arc:deck:did:zu:bob~deck1",
+        },
+      },
+      {
+        id: "arc:deck:did:zu:bob~deck1",
+        ref: "deck:did:zu:bob~deck1",
+        source: "archive",
+        kind: "text",
+        workKind: "recap",
+        title: "从公共物品到信息金融",
+        excerpt: "清迈主题演讲完整图文长文",
+        cid: "bafkreideckcover",
+        mime: "image/jpeg",
+        tags: ["治理"],
+        at: NOW - 4_000,
+        article: {
+          workKey: "deck:did:zu:bob~deck1",
+          kind: "recap",
+          deckRef: "did:zu:bob~deck1",
+          pages: 18,
+          articles: [{ lang: "zh", cid: "bafkreideckart", size: 512 }],
         },
       },
     ],
@@ -571,13 +594,20 @@ test("Illustrated Deck opens In-Place Loupe, converts to Article, and supports 1
 
   const { box, root, deckConversions, pushedXDrafts, openedTabs, manualReceipts, toasts } = await draw([], snapWithDeck);
   expect(box.textContent).toContain("Replay");
+  expect(box.textContent).toContain("Recap");
   expect(box.textContent).toContain("18 页");
 
-  const deckHit = box.querySelector<HTMLButtonElement>(".ps-source-hit")!;
-  await act(async () => deckHit.click());
+  const cards = [...box.querySelectorAll<HTMLElement>(".ps-source-row")];
+  const replayCard = cards.find((c) => c.textContent?.includes("幻灯片回放原件"))!;
+  const recapCard = cards.find((c) => c.textContent?.includes("从公共物品到信息金融"))!;
+  expect(replayCard.querySelector(".ps-hover-add")?.getAttribute("title")).not.toContain("整篇转长文");
+  expect(replayCard.querySelector(".ps-hover-add")?.getAttribute("title")).not.toContain("Import");
+  expect(recapCard.querySelector(".ps-hover-add")?.getAttribute("title")).toBe("Import Recap");
+
+  await act(async () => replayCard.querySelector<HTMLButtonElement>(".ps-hover-add")!.click());
+  expect(deckConversions).toHaveLength(0);
   expect(box.querySelector(".ps-loupe-mask")).not.toBeNull();
-  expect(box.textContent).toContain("从公共物品到信息金融");
-  await vi.waitFor(() => expect(box.textContent).toContain("第一章阐述信息市场如何为公共决策提供真实信号。"));
+  expect(box.querySelectorAll(".ps-loupe-foot button")).toHaveLength(0);
 
   const mask = box.querySelector<HTMLDivElement>(".ps-loupe-mask")!;
   await act(async () => {
@@ -585,13 +615,20 @@ test("Illustrated Deck opens In-Place Loupe, converts to Article, and supports 1
   });
   expect(box.querySelector(".ps-loupe-mask")).toBeNull();
 
-  await act(async () => deckHit.click());
-  const toArticleBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-loupe-foot .ps-primary-cta")].find((b) =>
-    b.textContent?.includes("整篇转长文"),
+  await act(async () => recapCard.querySelector<HTMLButtonElement>(".ps-source-hit")!.click());
+  expect(box.querySelector(".ps-loupe-mask")).not.toBeNull();
+  expect(box.textContent).toContain("从公共物品到信息金融");
+  await vi.waitFor(() => expect(box.textContent).toContain("第一章阐述信息市场如何为公共决策提供真实信号。"));
+
+  const importRecapBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-loupe-foot .ps-primary-cta")].find((b) =>
+    b.textContent?.includes("Import Recap"),
   )!;
-  await act(async () => toArticleBtn.click());
+  expect(importRecapBtn).toBeTruthy();
+  await act(async () => importRecapBtn.click());
   expect(deckConversions).toHaveLength(1);
+  expect(deckConversions[0]?.itemId).toBe("arc:deck:did:zu:bob~deck1");
   expect(deckConversions[0]?.format).toBe("article");
+  expect(toasts).toContain("Imported Recap.");
   expect(box.querySelector(".ps-loupe-mask")).toBeNull();
 
   expect(box.textContent).toContain("推送至 X 草稿箱");
@@ -996,6 +1033,113 @@ test("Substack Article Editor renders borderless Tiptap canvas, toggles Wide fig
   await act(async () => sideReaderBtn.click());
   expect(box.querySelector(".ps-loupe-mask")).toBeNull();
   expect(box.querySelector(".ps-ref-reader")).not.toBeNull();
+
+  act(() => root.unmount());
+});
+
+test("Substack Article Editor inline + Recaps tab imports full Recap manuscript with inline room photos and omitted empty captions instead of 1-line excerpt", async () => {
+  const roomRef = "did:zu:bob~room-photo";
+  const recapJson = utf8(
+    JSON.stringify({
+      lang: "en",
+      title: "Morning Architecture Recap",
+      lead: "Full structured manuscript lead.",
+      sections: [
+        {
+          slide: 1,
+          t: 0,
+          title: "Pavilion Structure",
+          paragraphs: [
+            { t: 5_000, kind: "sub", text: "Timber Joinery" },
+            { t: 10_000, text: "Key structural insight from the builders.", marks: [[4, 14]] },
+            { t: 15_000, kind: "figure", photo: recapBlockId(roomRef), text: "" },
+            { t: 25_000, kind: "quote", text: "Local craft outlasts cloud servers.", cite: "Lin" },
+          ],
+        },
+      ],
+    }),
+  );
+
+  const blankArticleDraft: PostDraft = {
+    ...(SAMPLE.drafts[0] as PostDraft),
+    id: "draft-blank-article",
+    format: "article",
+    title: "",
+    lead: "",
+    blocks: [{ id: "bp-empty", kind: "paragraph", text: "" }],
+    segments: [{ id: "seg-empty", text: "", media: [] }],
+  };
+
+  const inlineRecapSnap: PostSnapshot = {
+    ...SAMPLE,
+    drafts: [blankArticleDraft],
+    archiveMaterials: [
+      {
+        id: "arc:room:1",
+        ref: roomRef,
+        source: "archive",
+        kind: "image",
+        workKind: "photo",
+        manuscriptPhotoId: recapBlockId(roomRef),
+        title: "IMG_7788",
+        excerpt: "",
+        cid: "bafy-room-timber",
+        mime: "image/jpeg",
+        tags: [],
+        at: NOW - 4_000,
+      },
+      {
+        id: "arc:deck:did:zu:bob~timber-talk",
+        ref: "deck:did:zu:bob~timber-talk",
+        source: "archive",
+        kind: "text",
+        workKind: "recap",
+        title: "Morning Architecture Recap",
+        excerpt: "1-sentence excerpt that must not replace the manuscript",
+        tags: [],
+        at: NOW - 3_000,
+        article: {
+          workKey: "deck:did:zu:bob~timber-talk",
+          kind: "recap",
+          pages: 2,
+          articles: [{ lang: "en", cid: "bafy-timber-recap-en", size: recapJson.byteLength }],
+          from: [roomRef],
+        },
+      },
+    ],
+  };
+
+  const { box, root, savedDrafts, toasts } = await draw([], inlineRecapSnap, {
+    readMaterialFile: async (cid) => (cid === "bafy-timber-recap-en" ? recapJson : undefined),
+  });
+
+  const marginPlus = box.querySelector<HTMLButtonElement>(".ps-margin-plus")!;
+  await act(async () => marginPlus.click());
+  expect(box.querySelector(".ps-inline-tray")).not.toBeNull();
+
+  const recapsTabBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-inline-tray-nav .ps-cat-pill")].find(
+    (b) => b.textContent === "Recaps",
+  )!;
+  await act(async () => recapsTabBtn.click());
+
+  const importBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-inline-tray-body button")].find(
+    (b) => b.textContent === "Import Recap",
+  )!;
+  expect(importBtn).toBeTruthy();
+  await act(async () => importBtn.click());
+
+  await vi.waitFor(() => expect(toasts).toContain("Imported Recap."));
+  const latest = savedDrafts.at(-1)!;
+  expect(latest.title).toBe("Morning Architecture Recap");
+  expect(latest.lead).toBe("Full structured manuscript lead.");
+  expect(latest.blocks?.some((b) => b.text === "1-sentence excerpt that must not replace the manuscript")).toBe(false);
+  expect(latest.blocks?.some((b) => b.kind === "heading" && b.level === 2 && b.text === "Pavilion Structure")).toBe(true);
+  expect(latest.blocks?.some((b) => b.kind === "heading" && b.level === 3 && b.text === "Timber Joinery")).toBe(true);
+  expect(latest.blocks?.some((b) => b.kind === "paragraph" && b.html?.includes("<strong>structural</strong>"))).toBe(true);
+  expect(latest.blocks?.some((b) => b.kind === "quote" && b.cite === "Lin")).toBe(true);
+  const roomPhotoBlock = latest.blocks?.find((b) => b.kind === "image" && b.media?.cid === "bafy-room-timber");
+  expect(roomPhotoBlock).toBeTruthy();
+  expect(roomPhotoBlock?.caption).toBeUndefined();
 
   act(() => root.unmount());
 });

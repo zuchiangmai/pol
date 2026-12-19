@@ -173,8 +173,14 @@ export function resolvedMaterialWorkKind(item: MaterialItem): MaterialWorkKind {
   return materialWorkKind(item);
 }
 
-export function hasStructuredChapters(item: MaterialItem): boolean {
-  return item.deck !== undefined || item.article !== undefined;
+export function isImportableArticleMaterial(item: MaterialItem): boolean {
+  if (item.article !== undefined || item.publication !== undefined) return true;
+  if (item.workKind === "recap" || item.workKind === "article") return true;
+  return item.deck !== undefined && item.deck.articles.length > 0 && !item.deck.pairedRecapId;
+}
+
+export function hasSlidePages(item: MaterialItem): boolean {
+  return item.deck !== undefined || item.article?.slides !== undefined;
 }
 
 export function creditsOf({

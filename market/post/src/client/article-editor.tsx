@@ -53,15 +53,19 @@ import {
   useRef,
   useState,
 } from "react";
+import { articleToThreadSegments, draftHasArticleContent } from "../article.ts";
 import {
   type ArticleBlock,
   type ArticleFigureWidth,
   articleParts,
-  hasStructuredChapters,
+  hasSlidePages,
+  isImportableArticleMaterial,
   isVideoMime,
   type MaterialItem,
   type MediaAttachment,
   type MediaOrigin,
+  materialEvent,
+  type PostDeckChapter,
   type PostDraft,
   resolvedMaterialWorkKind,
   type TapeQuote,
@@ -76,8 +80,9 @@ import {
   tiptapDocToBlocks,
 } from "./article-doc.ts";
 import { cleanMaterialDisplayTitle, DRAG_MATERIAL_MIME, decodeDragPayload, mediaAttachmentFromItem } from "./article-reference.tsx";
+import { hydrateMaterialArticleBlocks } from "./deck-slides.ts";
 import type { PostTranslate } from "./loupe.tsx";
-import { shortDraftKindLabel } from "./page.tsx";
+import { formatCreatorSummary, importArticleMaterialLabel, importedArticleMaterialToast, shortDraftKindLabel } from "./page.tsx";
 
 export interface ArticleEditorHandle {
   readonly insertMediaAtCursor: (media: MediaAttachment, caption?: string, fromRef?: string) => void;
@@ -458,6 +463,8 @@ interface SubstackArticleEditorProps {
     opts?: { readonly origin?: MediaOrigin; readonly fromRef?: string; readonly width?: number; readonly height?: number },
   ) => Promise<MediaAttachment>;
   readonly onLoadQuotes: (itemId: string) => Promise<readonly TapeQuote[]>;
+  readonly onToast?: (message: string) => void;
+  readonly onLoadDeckChapters?: (itemId: string, preferredLang?: string) => Promise<readonly PostDeckChapter[]>;
   readonly onReadMaterialFile?: (cid: string) => Promise<Uint8Array | undefined>;
   readonly onCopyImage: (media: MediaAttachment, blockId: string, url?: string) => void;
   readonly onCropFigure: (blockId: string, media: MediaAttachment, caption?: string) => void;
@@ -494,6 +501,8 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
     onAttachFile,
     onSaveMedia,
     onLoadQuotes,
+    onToast,
+    onLoadDeckChapters,
     onReadMaterialFile,
     onCopyImage,
     onCropFigure,
@@ -521,6 +530,7 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
   const [inlineSearch, setInlineSearch] = useState("");
   const [pairTargetPos, setPairTargetPos] = useState<number | null>(null);
   const [expandedDeckId, setExpandedDeckId] = useState("");
+  const [importingItemId, setImportingItemId] = useState("");
   const [inlineQuotesCache, setInlineQuotesCache] = useState<Readonly<Record<string, readonly TapeQuote[]>>>({});
   const [bubble, setBubble] = useState<BubbleToolbarState | null>(null);
   const [linkInputOpen, setLinkInputOpen] = useState(false);
@@ -891,11 +901,120 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
 
   const allMaterials = useMemo(() => [...archiveMaterials, ...privateMaterials], [archiveMaterials, privateMaterials]);
 
+  const handleInlineImportArticleMaterial = useCallback(
+    async (item: MaterialItem): Promise<void> => {
+      if (!isImportableArticleMaterial(item) || importingItemId) return;
+      setImportingItemId(item.id);
+      try {
+        const ts = now || Date.now();
+        const hydrated = await hydrateMaterialArticleBlocks({
+          item,
+          allMaterials,
+          now: ts,
+          ...(onLoadDeckChapters ? { loadDeckChapters: onLoadDeckChapters } : {}),
+          ...(onReadMaterialFile ? { readMaterialFile: onReadMaterialFile } : {}),
+          saveMedia: onSaveMedia,
+        });
+        const cur = draftRef.current;
+        const mergedFrom = [...new Set([...(cur.from ?? []), ...hydrated.fromRefs])];
+        const event = materialEvent(item);
+        const toastMsg = importedArticleMaterialToast(item, t);
+
+        if (!draftHasArticleContent(cur)) {
+          const nextBlocks = hydrated.blocks;
+          const sig = blocksSignature(nextBlocks);
+          lastEmittedSigRef.current = sig;
+          emittedSigsRef.current.add(sig);
+          editor?.commands.setContent(blocksToTiptapDoc(nextBlocks), { emitUpdate: false });
+          setInlineTrayOpen(false);
+          setPairTargetPos(null);
+          const nextDraft: PostDraft = {
+            ...cur,
+            ...(cur.creator?.length || cur.creditText ? {} : hydrated.credits),
+            workKind: hydrated.workKind,
+            format: "article",
+            title: hydrated.title,
+            lead: hydrated.lead,
+            blocks: nextBlocks,
+            segments: articleToThreadSegments({ ...hydrated, segments: [] }, ts + 50),
+            ...(event && !cur.event ? { event } : {}),
+            from: mergedFrom,
+          };
+          onChangeDraft(nextDraft, toastMsg);
+          onToast?.(toastMsg);
+          return;
+        }
+
+        const inlineBlocks: ArticleBlock[] = [];
+        if (hydrated.title && hydrated.title !== cur.title && hydrated.blocks[0]?.text !== hydrated.title) {
+          inlineBlocks.push({
+            id: newKey(ts + 1, "bh"),
+            kind: "heading",
+            level: 2,
+            text: hydrated.title,
+          });
+        }
+        for (const b of hydrated.blocks) {
+          inlineBlocks.push(b.cover ? { ...b, cover: false } : b);
+        }
+
+        if (editor) {
+          const docNodes = blocksToTiptapDoc(inlineBlocks).content ?? [];
+          const targetPos = lastCursorPosRef.current;
+          if (targetPos !== null && targetPos >= 0 && targetPos <= editor.state.doc.content.size) {
+            editor.chain().focus(targetPos).insertContent(docNodes).run();
+          } else {
+            editor.chain().focus("end").insertContent(docNodes).run();
+          }
+          setInlineTrayOpen(false);
+          setPairTargetPos(null);
+          const nextBlocks = tiptapDocToBlocks(editor.getJSON(), ts, [...(cur.blocks ?? []), ...inlineBlocks]);
+          const sig = blocksSignature(nextBlocks);
+          lastEmittedSigRef.current = sig;
+          emittedSigsRef.current.add(sig);
+          onChangeDraft(
+            {
+              ...cur,
+              blocks: nextBlocks,
+              from: mergedFrom,
+            },
+            toastMsg,
+          );
+          onToast?.(toastMsg);
+          return;
+        }
+
+        setInlineTrayOpen(false);
+        setPairTargetPos(null);
+        const combinedBlocks = [...(cur.blocks ?? []), ...inlineBlocks];
+        onChangeDraft(
+          {
+            ...cur,
+            blocks: combinedBlocks,
+            from: mergedFrom,
+          },
+          toastMsg,
+        );
+        onToast?.(toastMsg);
+      } catch (err) {
+        onToast?.(err instanceof Error ? err.message : String(err));
+      } finally {
+        setImportingItemId("");
+      }
+    },
+    [allMaterials, editor, importingItemId, now, onChangeDraft, onLoadDeckChapters, onReadMaterialFile, onSaveMedia, onToast, t],
+  );
+
   const inlineFiltered = useMemo(() => {
     const q = inlineSearch.trim().toLowerCase();
     return allMaterials.filter((m) => {
       const wk = resolvedMaterialWorkKind(m);
-      if (inlineTab === "photos" && (hasStructuredChapters(m) || (m.kind !== "image" && m.kind !== "video"))) return false;
+      if (
+        inlineTab === "photos" &&
+        (isImportableArticleMaterial(m) || hasSlidePages(m) || wk === "replay" || (m.kind !== "image" && m.kind !== "video"))
+      ) {
+        return false;
+      }
       if (inlineTab === "replays" && wk !== "replay") return false;
       if (inlineTab === "recaps" && wk !== "recap") return false;
       if (inlineTab === "articles" && wk !== "article") return false;
@@ -1539,6 +1658,48 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
                               </div>
                             );
                           })}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : inlineTab === "recaps" || inlineTab === "articles" ? (
+                  <div className="ps-inline-list">
+                    {inlineFiltered.slice(0, 8).map((item) => {
+                      const displayTitle = cleanMaterialDisplayTitle(item);
+                      const creditLine = formatCreatorSummary(item, t);
+                      const body = (item.excerpt || item.fullText || "").trim();
+                      const isImporting = importingItemId === item.id;
+                      return (
+                        <div key={item.id} className="ps-inline-quote-row">
+                          <div style={{ minWidth: 0 }}>
+                            <strong style={{ display: "block", fontSize: 13 }}>{displayTitle}</strong>
+                            {creditLine ? (
+                              <span style={{ display: "block", fontSize: 12, color: "var(--ps-ink-2)" }}>{creditLine}</span>
+                            ) : null}
+                            {body && body !== displayTitle ? (
+                              <span style={{ fontSize: 12.5, color: "var(--ps-ink-2)" }}>{body.slice(0, 120)}</span>
+                            ) : null}
+                          </div>
+                          <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+                            <button
+                              type="button"
+                              className="ps-mat-btn"
+                              onClick={() => {
+                                setInlineTrayOpen(false);
+                                onOpenSourceInSidebar(item);
+                              }}
+                            >
+                              {t("Open")}
+                            </button>
+                            <button
+                              type="button"
+                              className="ps-mat-btn accent"
+                              disabled={importingItemId !== ""}
+                              onClick={() => void handleInlineImportArticleMaterial(item)}
+                            >
+                              {isImporting ? t("Importing…") : importArticleMaterialLabel(item, t)}
+                            </button>
+                          </div>
                         </div>
                       );
                     })}

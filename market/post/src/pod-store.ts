@@ -97,6 +97,7 @@ const ArticleBlockLocal = s.object({
 export const DraftSchema = s.object({
   ...creatorFields,
   id: s.string(64),
+  workKind: s.optional(s.oneOf("recap", "article", "transcript", "text")),
   format: s.optional(s.oneOf("short", "article")),
   lang: s.optional(s.string(35)),
   title: s.optional(s.string(300)),
@@ -386,9 +387,10 @@ function cleanArticleBlocks(list: readonly ArticleBlock[] | undefined, now: numb
 }
 
 export function storedDraft(draft: PostDraft): Infer<typeof DraftSchema> {
-  const { targets, outcomes, blocks, format, lang, title, lead, ...rest } = draft;
+  const { targets, outcomes, blocks, format, lang, title, lead, workKind, ...rest } = draft;
   return {
     ...rest,
+    ...(workKind && workKind !== "replay" ? { workKind } : {}),
     ...(format ? { format } : {}),
     ...(lang ? { lang: lang.slice(0, 35) } : {}),
     ...(title !== undefined ? { title: title.slice(0, 300) } : {}),
@@ -425,6 +427,7 @@ export function hydrateDraft(raw: Infer<typeof DraftSchema>): PostDraft {
   const outcomes = cleanOutcomes(raw.outcomes, targets);
   return {
     id: raw.id,
+    ...(raw.workKind ? { workKind: raw.workKind } : {}),
     ...(format ? { format } : {}),
     ...(raw.lang?.trim() ? { lang: raw.lang.trim().slice(0, 35) } : {}),
     ...(raw.title !== undefined ? { title: raw.title } : {}),
@@ -471,8 +474,13 @@ export function cleanDraft(draft: PostDraft, now: number): PostDraft {
   const insTheme: InsTheme = isInsTheme(draft.insTheme) ? draft.insTheme : draft.insDark ? "noir" : "paper";
   const from = [...new Set((draft.from ?? []).map((r) => r.trim()).filter(Boolean))].slice(0, 60);
   const lang = draft.lang?.trim().slice(0, 35);
+  const workKind =
+    draft.workKind === "recap" || draft.workKind === "article" || draft.workKind === "transcript" || draft.workKind === "text"
+      ? draft.workKind
+      : undefined;
   return {
     id: draft.id,
+    ...(workKind ? { workKind } : {}),
     ...(format ? { format } : {}),
     ...(lang ? { lang } : {}),
     ...(draft.title !== undefined ? { title: draft.title.slice(0, 300) } : {}),

@@ -92,11 +92,17 @@ test("ordinary articles retain ordered figures, repeated placements, metadata an
   expect(draft).not.toHaveProperty("edition");
 });
 
-test("the handoff distinguishes a source transcript from a legacy edited transcript", () => {
+test("the handoff distinguishes a source transcript from a legacy edited transcript and never labels article drafts as replay", () => {
   const source = { ...manuscript, transcriptSlides: 79 };
-  expect(mapDraftForZuPost(source)).toMatchObject({ edition: "manuscript", transcriptSlides: 79 });
+  expect(mapDraftForZuPost(source)).toMatchObject({ edition: "manuscript", transcriptSlides: 79, workKind: "recap" });
+  expect(mapDraftForZuPost(manuscript)).toMatchObject({ edition: "manuscript", workKind: "transcript" });
   expect(mapDraftForZuPost(manuscript)).not.toHaveProperty("transcriptSlides");
+  expect(mapDraftForZuPost({ ...story, transcriptSlides: 79 })).toMatchObject({ workKind: "recap" });
   expect(mapDraftForZuPost({ ...story, transcriptSlides: 79 })).not.toHaveProperty("transcriptSlides");
+  const { event: _ev, ...standaloneWithoutEvent } = story;
+  expect(mapDraftForZuPost({ ...standaloneWithoutEvent, id: "demos-standalone", transcriptSlides: 12 })).toMatchObject({
+    workKind: "article",
+  });
 });
 
 test("paired articles survive the city feed and opening an edited manuscript directly", () => {

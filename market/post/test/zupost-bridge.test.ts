@@ -340,7 +340,7 @@ test("buildZuPostCityPayload preserves deck docAsset alongside cover image and e
     readonly deckArticles?: Readonly<Record<string, readonly { readonly paragraphs: readonly string[] }[]>>;
   }[];
   const paidDraft = drafts.find((d) => d.id === "did:zu:ada~deck-paid");
-  expect(paidDraft).toBeTruthy();
+  expect(paidDraft).toBeUndefined();
 
   const sleepDraft = drafts.find((d) => d.id === "did:zu:ada~deck-sleep");
   expect(sleepDraft?.articleLangs).toEqual(["original", "zh", "en"]);

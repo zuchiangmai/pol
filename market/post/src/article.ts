@@ -1,10 +1,23 @@
-import { type DeckChapter, newKey } from "@pol/app-kit";
+import {
+  type DeckArticleContent,
+  type DeckChapter,
+  type DeckSlideFile,
+  formatMaterialClock,
+  type Manuscript,
+  type ManuscriptPara,
+  newKey,
+  readDeckArticle,
+  recapBlockId,
+} from "@pol/app-kit";
 import type { SocialPlatform } from "@pol/contract/svc/social";
 import {
   ARTICLE_BLOCK_LIMIT,
   type ArticleBlock,
   articleParts,
+  type MaterialItem,
   type MediaAttachment,
+  type MediaOrigin,
+  materialEvent,
   mediaForPlatform,
   type PostDraft,
   type ThreadSegment,
@@ -72,6 +85,311 @@ export function draftHasArticleContent(draft: Pick<PostDraft, "format" | "title"
     if (cleanLine(b.text).length > 0 || b.media !== undefined || (b.gallery?.length ?? 0) > 0) return true;
   }
   return draft.segments.some((s) => s.text.trim().length > 0 || s.media.length > 0);
+}
+
+const EMPTY_FIG_CAPTION_TOKEN = "__POST_EMPTY_FIGURE_CAPTION__";
+
+function isPlainRecord(x: unknown): x is Record<string, unknown> {
+  return x !== null && typeof x === "object" && !Array.isArray(x);
+}
+
+export function readPostDeckArticle(bytes: Uint8Array): DeckArticleContent | undefined {
+  let rawText: string;
+  try {
+    rawText = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return undefined;
+  }
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(rawText);
+  } catch {
+    return undefined;
+  }
+  if (!isPlainRecord(parsedJson) || !Array.isArray(parsedJson.sections)) return readDeckArticle(bytes);
+  let patched = false;
+  const nextSections = parsedJson.sections.map((sec) => {
+    if (!isPlainRecord(sec) || !Array.isArray(sec.paragraphs)) return sec;
+    const nextParas = sec.paragraphs.map((p) => {
+      if (!isPlainRecord(p)) return p;
+      if (p.kind === "figure" && (p.text === undefined || (typeof p.text === "string" && p.text.trim() === ""))) {
+        patched = true;
+        return { ...p, text: EMPTY_FIG_CAPTION_TOKEN };
+      }
+      return p;
+    });
+    return { ...sec, paragraphs: nextParas };
+  });
+  if (!patched) return readDeckArticle(bytes);
+  const encoded = new TextEncoder().encode(JSON.stringify({ ...parsedJson, sections: nextSections }));
+  const content = readDeckArticle(encoded);
+  if (!content?.manuscript) return content;
+  return {
+    ...content,
+    manuscript: {
+      ...content.manuscript,
+      sections: content.manuscript.sections.map((sec) => ({
+        ...sec,
+        paragraphs: sec.paragraphs.map((p) => (p.kind === "figure" && p.text === EMPTY_FIG_CAPTION_TOKEN ? { ...p, text: "" } : p)),
+      })),
+    },
+  };
+}
+
+export function collectManuscriptSlidePages(manuscript: Manuscript | undefined): number[] {
+  if (!manuscript) return [];
+  const pages = new Set<number>();
+  for (const sec of manuscript.sections) {
+    for (const p of sec.paragraphs) {
+      if (p.kind === "figure" && p.slide && p.slide > 0) pages.add(p.slide);
+    }
+  }
+  return [...pages];
+}
+
+export function buildMaterialPhotosMap(materials: readonly MaterialItem[], eventRef?: string): ReadonlyMap<string, MediaAttachment> {
+  const out = new Map<string, MediaAttachment>();
+  const setIfAbsent = (key: string | undefined, att: MediaAttachment): void => {
+    if (key && !out.has(key)) out.set(key, att);
+  };
+  const register = (m: MaterialItem): void => {
+    if (m.kind !== "image") return;
+    const cid = m.cid ?? m.fileCid;
+    const mime = m.mime ?? m.fileMime ?? "image/jpeg";
+    if (!cid || !mime.toLowerCase().startsWith("image/")) return;
+    const att: MediaAttachment = {
+      cid,
+      mime,
+      origin: m.source === "private" ? "pod" : "archive",
+      fromRef: m.ref,
+      ...(m.width !== undefined ? { width: m.width } : {}),
+      ...(m.height !== undefined ? { height: m.height } : {}),
+      ...(m.size !== undefined ? { size: m.size } : {}),
+    };
+    setIfAbsent(m.manuscriptPhotoId, att);
+    setIfAbsent(recapBlockId(m.ref), att);
+    setIfAbsent(m.ref, att);
+    setIfAbsent(cid, att);
+    setIfAbsent(m.fileCid, att);
+  };
+  for (const m of materials) {
+    if ((eventRef && materialEvent(m) === eventRef) || m.manuscriptPhotoId) register(m);
+  }
+  for (const m of materials) register(m);
+  return out;
+}
+
+export function buildItemSlidesMap(
+  item: MaterialItem,
+  explicitSlides?: ReadonlyMap<number, MediaAttachment>,
+  allMaterials?: readonly MaterialItem[],
+): ReadonlyMap<number, MediaAttachment> {
+  const out = new Map<number, MediaAttachment>(explicitSlides);
+  const parentDeck =
+    item.article?.deckRef && allMaterials ? allMaterials.find((m) => m.ref === item.article?.deckRef && m.deck !== undefined) : undefined;
+  const deckFiles: readonly DeckSlideFile[] =
+    item.deck?.files ?? parentDeck?.deck?.files ?? (item.article?.slides ? [item.article.slides] : []);
+  const origin: MediaOrigin = item.source === "private" ? "pod" : "archive";
+  const fromRef = item.article?.deckRef ?? item.ref;
+  deckFiles.forEach((f, idx) => {
+    if (f.cid && f.type.toLowerCase().startsWith("image/") && !out.has(idx + 1)) {
+      out.set(idx + 1, {
+        cid: f.cid,
+        mime: f.type,
+        alt: `${item.title} — P${idx + 1}`,
+        origin,
+        fromRef,
+        ...(f.size ? { size: f.size } : {}),
+      });
+    }
+  });
+  const pubFigures = [...(item.publication?.figures ?? []), ...(item.article?.legacyPublication?.figures ?? [])];
+  for (const fig of pubFigures) {
+    if (fig.slide > 0 && fig.cid && fig.type.toLowerCase().startsWith("image/") && !out.has(fig.slide)) {
+      out.set(fig.slide, {
+        cid: fig.cid,
+        mime: fig.type,
+        alt: `${item.title} — P${fig.slide}`,
+        origin,
+        fromRef,
+        ...(fig.size ? { size: fig.size } : {}),
+        ...(fig.w ? { width: fig.w } : {}),
+        ...(fig.h ? { height: fig.h } : {}),
+      });
+    }
+  }
+  if (allMaterials && allMaterials.length > 0) {
+    const linkedRefs = new Set<string>([
+      ...(item.from ?? []),
+      ...(item.article?.from ?? []),
+      ...(item.article?.deckRef ? [item.article.deckRef] : []),
+    ]);
+    for (const m of allMaterials) {
+      if (m.kind !== "image" || m.manuscriptPhotoId) continue;
+      const isLinked =
+        linkedRefs.has(m.ref) ||
+        (m.from?.some((r) => r === item.ref || (item.article?.deckRef !== undefined && r === item.article.deckRef)) ?? false);
+      if (!isLinked) continue;
+      const cid = m.cid ?? m.fileCid;
+      const mime = m.mime ?? m.fileMime ?? "image/jpeg";
+      if (!cid || !mime.toLowerCase().startsWith("image/")) continue;
+      const pageMatch = /(?:^|\b|[-_ ])(?:slide|page|p)[-_ ]?0*(\d+)(?:\b|$)/i.exec(`${m.title} ${m.ref}`);
+      const page = pageMatch?.[1] ? Number.parseInt(pageMatch[1], 10) : 0;
+      if (page > 0 && !out.has(page)) {
+        out.set(page, {
+          cid,
+          mime,
+          origin: m.source === "private" ? "pod" : "archive",
+          fromRef: m.ref,
+          ...(m.width !== undefined ? { width: m.width } : {}),
+          ...(m.height !== undefined ? { height: m.height } : {}),
+          ...(m.size !== undefined ? { size: m.size } : {}),
+        });
+      }
+    }
+  }
+  return out;
+}
+
+function markedManuscriptHtml(p: ManuscriptPara): string {
+  let html = "";
+  let at = 0;
+  for (const [start, end] of p.marks ?? []) {
+    html += `${escHtml(p.text.slice(at, start))}<strong>${escHtml(p.text.slice(start, end))}</strong>`;
+    at = end;
+  }
+  html += escHtml(p.text.slice(at));
+  return p.kind === "note" ? `<em>${html}</em>` : html;
+}
+
+export function manuscriptToArticle(input: {
+  readonly title: string;
+  readonly fallbackLead?: string;
+  readonly manuscript: Manuscript;
+  readonly slidesByPage?: ReadonlyMap<number, MediaAttachment>;
+  readonly photosByKey?: ReadonlyMap<string, MediaAttachment>;
+  readonly explicitCoverMedia?: MediaAttachment;
+  readonly fallbackSlide1Media?: MediaAttachment;
+  readonly now: number;
+}): {
+  readonly title: string;
+  readonly lead: string;
+  readonly blocks: ArticleBlock[];
+  readonly usedFromRefs: readonly string[];
+} {
+  const title = cleanLine(input.manuscript.title || input.title) || "Untitled";
+  const rawLead = cleanLine(input.manuscript.lead ?? input.fallbackLead);
+  const lead = rawLead && normCompare(rawLead) !== normCompare(title) ? rawLead : "";
+  const blocks: ArticleBlock[] = [];
+  const usedFromRefs = new Set<string>();
+  const usedImageCids = new Set<string>();
+  let seq = 1;
+  const nextId = (prefix: string): string => newKey(input.now + seq++, prefix);
+
+  for (const section of input.manuscript.sections) {
+    const secTitle = cleanLine(section.title);
+    if (secTitle) {
+      blocks.push({
+        id: nextId("bh"),
+        kind: "heading",
+        level: 2,
+        text: secTitle,
+        ...(section.slide > 0 ? { slide: section.slide } : {}),
+        ...(section.t > 0 ? { timeLabel: formatMaterialClock(section.t) } : {}),
+      });
+    }
+    for (let i = 0; i < section.paragraphs.length; i++) {
+      const p = section.paragraphs[i];
+      if (!p) continue;
+      if (p.kind === "figure") {
+        const rawCaption = p.text.trim();
+        if (p.slide && p.slide > 0) {
+          const slideMedia = input.slidesByPage?.get(p.slide) ?? (p.slide === 1 ? input.fallbackSlide1Media : undefined);
+          if (slideMedia) {
+            if (slideMedia.fromRef) usedFromRefs.add(slideMedia.fromRef);
+            usedImageCids.add(slideMedia.cid);
+            blocks.push({
+              id: nextId("bi"),
+              kind: "image",
+              media: rawCaption ? { ...slideMedia, alt: rawCaption } : slideMedia,
+              ...(rawCaption ? { caption: rawCaption } : {}),
+              slide: p.slide,
+              ...(p.t > 0 ? { timeLabel: formatMaterialClock(p.t) } : {}),
+            });
+          }
+        } else if (p.photo) {
+          const photoMedia = input.photosByKey?.get(p.photo);
+          if (photoMedia) {
+            if (photoMedia.fromRef) usedFromRefs.add(photoMedia.fromRef);
+            usedImageCids.add(photoMedia.cid);
+            blocks.push({
+              id: nextId("bi"),
+              kind: "image",
+              media: rawCaption ? { ...photoMedia, alt: rawCaption } : photoMedia,
+              ...(rawCaption ? { caption: rawCaption } : {}),
+              ...(p.t > 0 ? { timeLabel: formatMaterialClock(p.t) } : {}),
+            });
+          }
+        }
+        continue;
+      }
+      if (p.kind === "step" || p.kind === "point") {
+        const tag = p.kind === "step" ? "ol" : "ul";
+        const textRows: string[] = [];
+        const htmlItems: string[] = [];
+        let cur: ManuscriptPara | undefined = p;
+        while (cur && cur.kind === p.kind) {
+          textRows.push((tag === "ol" ? `${htmlItems.length + 1}. ` : "• ") + cur.text);
+          htmlItems.push(`<li>${markedManuscriptHtml(cur)}</li>`);
+          cur = section.paragraphs[++i];
+        }
+        i--;
+        blocks.push({
+          id: nextId("bl"),
+          kind: "paragraph",
+          text: textRows.join("\n"),
+          html: `<${tag}>${htmlItems.join("")}</${tag}>`,
+          ...(p.t > 0 ? { timeLabel: formatMaterialClock(p.t) } : {}),
+        });
+        continue;
+      }
+      const html = (p.marks && p.marks.length > 0) || p.kind === "note" ? markedManuscriptHtml(p) : undefined;
+      blocks.push({
+        id: nextId(p.kind === "sub" ? "bh" : p.kind === "quote" ? "bq" : "bp"),
+        kind: p.kind === "sub" ? "heading" : p.kind === "quote" ? "quote" : "paragraph",
+        ...(p.kind === "sub" ? { level: 3 } : {}),
+        text: p.text,
+        ...(html ? { html } : {}),
+        ...(p.cite ? { cite: p.cite } : {}),
+        ...(p.t > 0 ? { timeLabel: formatMaterialClock(p.t) } : {}),
+      });
+    }
+  }
+
+  if (input.explicitCoverMedia && !usedImageCids.has(input.explicitCoverMedia.cid)) {
+    if (input.explicitCoverMedia.fromRef) usedFromRefs.add(input.explicitCoverMedia.fromRef);
+    blocks.unshift({
+      id: nextId("bi"),
+      kind: "image",
+      cover: true,
+      media: input.explicitCoverMedia,
+    });
+  }
+
+  if (blocks.length === 0) {
+    blocks.push({
+      id: nextId("bp"),
+      kind: "paragraph",
+      text: lead || title,
+    });
+  }
+
+  return {
+    title,
+    lead,
+    blocks: blocks.slice(0, ARTICLE_BLOCK_LIMIT),
+    usedFromRefs: [...usedFromRefs],
+  };
 }
 
 export function deckChaptersToArticle(input: {

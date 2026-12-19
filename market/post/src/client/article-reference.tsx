@@ -1,4 +1,4 @@
-import { buildDeckChapters, type DeckChapter, formatMaterialClock, isDeckMaterial } from "@pol/app-kit";
+import { buildDeckChapters, type DeckChapter, formatMaterialClock } from "@pol/app-kit";
 import { type OpenedDeckSlides, openDeckSlides } from "@pol/ui-kit/deck-slides";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import { ArrowLeft, Check, Copy, Link2, Maximize2, PanelLeftClose, Plus, Search, SlidersHorizontal, Star, Upload, X } from "lucide-react";
@@ -6,18 +6,27 @@ import { type DragEvent, type MouseEvent, type ReactNode, useEffect, useMemo, us
 import {
   type DeckSlideAttachment,
   type DraftFormat,
-  hasStructuredChapters,
+  hasSlidePages,
+  isImportableArticleMaterial,
   type MaterialItem,
   type MediaAttachment,
   type MediaOrigin,
   type PostDeckChapter,
   type PostDraft,
+  resolvedMaterialWorkKind,
   type TapeQuote,
 } from "../model.ts";
 import { extractDeckAssetsForDraft } from "./deck-slides.ts";
 import type { PostTranslate } from "./loupe.tsx";
 import { useManuscript } from "./manuscript.tsx";
-import { draftBadgeLabel, formatCreatorSummary, materialKindBadgeLabel, type ShelfPane, type SourceCategory } from "./page.tsx";
+import {
+  draftBadgeLabel,
+  formatCreatorSummary,
+  importArticleMaterialLabel,
+  materialKindBadgeLabel,
+  type ShelfPane,
+  type SourceCategory,
+} from "./page.tsx";
 
 export const DRAG_MATERIAL_MIME = "application/x-pol-article-item";
 
@@ -106,6 +115,7 @@ interface ArticleSideArchiveProps {
   readonly eventChannels: readonly ChannelSummary[];
   readonly topicChannels: readonly ChannelSummary[];
   readonly totalMaterialsCount: number;
+  readonly allMaterials?: readonly MaterialItem[];
   readonly filteredMaterials: readonly MaterialItem[];
   readonly unscheduledDrafts: readonly PostDraft[];
   readonly activeDraftId: string;
@@ -177,6 +187,7 @@ export function ArticleSideArchive(props: ArticleSideArchiveProps): ReactNode {
     eventChannels,
     topicChannels,
     totalMaterialsCount,
+    allMaterials,
     filteredMaterials,
     unscheduledDrafts,
     activeDraftId,
@@ -239,6 +250,7 @@ export function ArticleSideArchive(props: ArticleSideArchiveProps): ReactNode {
       <aside className="ps-ed-side">
         <SideReferenceReader
           item={focusedItem}
+          {...(allMaterials ? { allMaterials } : {})}
           quotes={tapeQuotes[focusedItem.id] ?? []}
           t={t}
           useFile={useFile}
@@ -558,7 +570,12 @@ export function ArticleSideArchive(props: ArticleSideArchiveProps): ReactNode {
                     onQuickInsertItem(item);
                     return;
                   }
-                  if (hasStructuredChapters(item) || item.kind === "audio") {
+                  if (
+                    isImportableArticleMaterial(item) ||
+                    hasSlidePages(item) ||
+                    resolvedMaterialWorkKind(item) === "replay" ||
+                    item.kind === "audio"
+                  ) {
                     onOpenLoupe(item);
                     return;
                   }
@@ -701,7 +718,9 @@ function ArticleSourceCard(props: {
   readonly onQuickInsert: () => void;
 }): ReactNode {
   const { item, used, batchMode = false, selected = false, t, useFile, onRememberUrl, onOpenReader, onQuickInsert } = props;
-  const isStructured = hasStructuredChapters(item);
+  const canImportArticle = isImportableArticleMaterial(item);
+  const hasSlides = hasSlidePages(item);
+  const isStructured = canImportArticle || hasSlides || resolvedMaterialWorkKind(item) === "replay";
   const pages = item.deck?.pages ?? item.article?.pages ?? 0;
   const previewCid = item.posterCid ?? item.cid ?? item.article?.cover?.cid ?? "";
   const previewMime = item.posterMime ?? item.mime ?? item.article?.cover?.type ?? "image/jpeg";
@@ -722,6 +741,13 @@ function ArticleSourceCard(props: {
   const quoteSnippet = item.inlineQuotes?.[0]?.text?.trim() ?? "";
   const snippet = quoteSnippet || (item.excerpt && item.excerpt.trim() !== item.title.trim() ? item.excerpt.trim() : "");
   const isMediaThumb = !isStructured && (item.kind === "image" || item.kind === "video") && Boolean(previewUrl);
+  const quickLabel = batchMode
+    ? t("Select")
+    : canImportArticle
+      ? importArticleMaterialLabel(item, t)
+      : isStructured || item.kind === "audio"
+        ? t("Open")
+        : t("Insert");
 
   return (
     <div className={`ps-source-row ui-mp-card${selected ? " on" : ""}`}>
@@ -780,17 +806,7 @@ function ArticleSourceCard(props: {
         )}
       </button>
 
-      <button
-        type="button"
-        className="ps-hover-add"
-        title={
-          batchMode ? t("Select") : item.publication ? t("To Article") : isStructured || item.kind === "audio" ? t("Open") : t("Insert")
-        }
-        aria-label={
-          batchMode ? t("Select") : item.publication ? t("To Article") : isStructured || item.kind === "audio" ? t("Open") : t("Insert")
-        }
-        onClick={onQuickInsert}
-      >
+      <button type="button" className="ps-hover-add" title={quickLabel} aria-label={quickLabel} onClick={onQuickInsert}>
         {batchMode ? (
           selected ? (
             <Check size={13.5} aria-hidden="true" />
@@ -807,6 +823,7 @@ function ArticleSourceCard(props: {
 
 function SideReferenceReader(props: {
   readonly item: MaterialItem;
+  readonly allMaterials?: readonly MaterialItem[];
   readonly quotes: readonly TapeQuote[];
   readonly t: PostTranslate;
   readonly useFile: (cid: string, type: string) => string | undefined;
@@ -839,6 +856,7 @@ function SideReferenceReader(props: {
 }): ReactNode {
   const {
     item,
+    allMaterials,
     quotes,
     t,
     useFile,
@@ -858,8 +876,14 @@ function SideReferenceReader(props: {
     onConvertDeck,
   } = props;
 
-  const isStructured = hasStructuredChapters(item);
-  const hasSlides = isDeckMaterial(item) || Boolean(item.article?.slides) || (item.article?.pages ?? 0) > 0;
+  const canImportArticle = isImportableArticleMaterial(item);
+  const parentDeck = useMemo(
+    () =>
+      item.article?.deckRef && allMaterials ? allMaterials.find((m) => m.ref === item.article?.deckRef && m.deck !== undefined) : undefined,
+    [allMaterials, item.article?.deckRef],
+  );
+  const hasSlides = hasSlidePages(item) || parentDeck !== undefined || (item.article?.pages ?? 0) > 0;
+  const isStructured = hasSlides || item.article !== undefined;
   const deckCanvasRef = useRef<HTMLCanvasElement>(null);
   const readerWrapRef = useRef<HTMLDivElement>(null);
 
@@ -876,10 +900,11 @@ function SideReferenceReader(props: {
   const [fetchedQuotes, setFetchedQuotes] = useState<readonly TapeQuote[]>([]);
   const [selPop, setSelPop] = useState<ReaderSelectionState | null>(null);
 
-  const deckImageFiles = useMemo(
-    () => (item.deck?.files ?? []).filter((f) => f.type.toLowerCase().startsWith("image/")),
-    [item.deck?.files],
+  const deckSourceFiles = useMemo(
+    () => item.deck?.files ?? parentDeck?.deck?.files ?? (item.article?.slides ? [item.article.slides] : []),
+    [item.article?.slides, item.deck?.files, parentDeck?.deck?.files],
   );
+  const deckImageFiles = useMemo(() => deckSourceFiles.filter((f) => f.type.toLowerCase().startsWith("image/")), [deckSourceFiles]);
   const activeSlideImage = deckImageFiles[slidePage - 1];
   const coverCid = activeSlideImage?.cid ?? item.posterCid ?? item.cid ?? item.article?.cover?.cid ?? "";
   const coverMime = activeSlideImage?.type ?? item.posterMime ?? item.mime ?? item.article?.cover?.type ?? "image/jpeg";
@@ -955,7 +980,7 @@ function SideReferenceReader(props: {
         if (!cancelled) setLoadingDeck(false);
       }
 
-      const firstFile = currentItem.deck?.files?.[0] ?? currentItem.article?.slides;
+      const firstFile = deckSourceFiles[0];
       if (!firstFile || firstFile.type.toLowerCase().startsWith("image/") || !readMaterialFileRef.current) {
         return;
       }
@@ -979,9 +1004,12 @@ function SideReferenceReader(props: {
       cancelled = true;
       activeSlides?.close();
     };
-  }, [isStructured, item.id, preferredLang]);
+  }, [deckSourceFiles, isStructured, item.id, preferredLang]);
 
-  const totalPages = Math.max(1, openedDeck?.count ?? item.deck?.pages ?? item.article?.pages ?? Math.max(1, deckImageFiles.length));
+  const totalPages = Math.max(
+    1,
+    openedDeck?.count ?? item.deck?.pages ?? item.article?.pages ?? parentDeck?.deck?.pages ?? Math.max(1, deckImageFiles.length),
+  );
 
   useEffect(() => {
     if (!hasSlides || !openedDeck || !deckCanvasRef.current) return;
@@ -1044,11 +1072,14 @@ function SideReferenceReader(props: {
   };
 
   const handleConvertWholeDeck = async (): Promise<void> => {
+    if (!canImportArticle) return;
     setBusy(true);
     try {
       const extracted = await extractDeckAssetsForDraft({
         item,
         format: "article",
+        ...(preferredLang ? { preferredLang } : {}),
+        ...(allMaterials ? { allMaterials } : {}),
         preloadedChapters: chapters,
         ...(openedDeck ? { openedDeck } : {}),
         ...(onLoadDeckChapters ? { loadDeckChapters: onLoadDeckChapters } : {}),
@@ -1236,11 +1267,13 @@ function SideReferenceReader(props: {
               )}
             </div>
 
-            <div className="ps-ref-foot">
-              <button type="button" className="ps-outline-btn" disabled={busy} onClick={() => void handleConvertWholeDeck()}>
-                {busy ? t("Converting…") : t("To Article")}
-              </button>
-            </div>
+            {canImportArticle ? (
+              <div className="ps-ref-foot">
+                <button type="button" className="ps-outline-btn" disabled={busy} onClick={() => void handleConvertWholeDeck()}>
+                  {busy ? t("Importing…") : importArticleMaterialLabel(item, t)}
+                </button>
+              </div>
+            ) : null}
           </>
         ) : item.kind === "audio" ? (
           <>
