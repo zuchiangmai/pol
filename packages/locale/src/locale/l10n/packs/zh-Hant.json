@@ -1354,7 +1354,6 @@
   "0j5zas3zxuz": "同步中…",
   "02x1rqqw8ji": "渠道設置",
   "25v79vz0ppu": "常見建議",
-  "1wwpgfx7fse": "主要批評",
   "0d5920flkwz": "暫無",
   "1czls640n6k": "{n, plural, other {# 個賬號}}",
   "0h3swee2kgy": "{n, plural, other {# 篇}}",
@@ -1412,7 +1411,12 @@
   "0r26nlonvl9": "記錄關鍵收穫、後續跟進或歸檔背景",
   "0byber2ik21": "文本 {n1} · 鏈接 {n2} · 文件 {n3} · 跨專題串聯 {n4}",
   "20ha6ovb1zj": "居民花園文章",
-  "105tmyrx3ky": "{n} 篇花園文章"
+  "105tmyrx3ky": "{n} 篇花園文章",
+  "01y8w9rsvby": "最新發布",
+  "082h6lp6q8m": "查看全部 {n} 條 →",
+  "0k3cpgeyblu": "最高瀏覽",
+  "0scn22rd0og": "最多互動",
+  "1eind0gz921": "表現最佳內容"
  },
  "embassy": {
   "0xloqerr5le": "介紹",

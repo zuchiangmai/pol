@@ -23,7 +23,7 @@ import { platformName, viewpointText, wall, ymdLabel } from "./lib/ev.ts";
 import type { EchoProps, T } from "./page.tsx";
 import { PlatformPill } from "./parts.tsx";
 import { DayBars, PlatformPicker, platformList } from "./platform-trend.tsx";
-import type { EchoMetricTab, EchoPostSlice, EchoRangeKey, EchoTableSort } from "./store.ts";
+import type { EchoMetricTab, EchoRangeKey, EchoTableSort, EchoTopPostSort } from "./store.ts";
 
 const DAY_MS = 86_400_000;
 const PAGE_SIZE = 12;
@@ -161,6 +161,12 @@ function sumCount(posts: readonly EchoContentItem[], metric: "views" | "saves" |
     if (value !== undefined) total = (total ?? 0) + value;
   }
   return total;
+}
+
+function postInteractions(item: EchoContentItem): number {
+  return item.likes !== undefined || item.platformReplies !== undefined || item.saves !== undefined
+    ? (item.likes ?? 0) + (item.platformReplies ?? 0) + (item.saves ?? 0)
+    : item.eng;
 }
 
 function shortDayOf(at: number | undefined): string {
@@ -1892,10 +1898,12 @@ export function EchoWorkbench(
   const scopeId = useStore((s) => s.scopeId);
   const metricTab = useStore((s) => s.metricTab);
   const rangeKey = useStore((s) => s.rangeKey);
+  const topPostSort = useStore((s) => s.topPostSort);
   const accountBack = useStore((s) => s.accountBack);
 
   const [scopeOpen, setScopeOpen] = useState(false);
   const [accountMetric, setAccountMetric] = useState<"views" | "feedback">("views");
+  const [overviewPostKey, setOverviewPostKey] = useState<string | null>(null);
   const [syncBusy, setSyncBusy] = useState(false);
   const [dismissedAt, setDismissedAt] = useState(0);
   const savedDismissedAt = props.usePref((p) => p.dismissedJobAt ?? 0);
@@ -1925,6 +1933,24 @@ export function EchoWorkbench(
     [contents, effectiveScope],
   );
   const scopedContents = useMemo(() => inRange(allContents, rangeKey, anchorNow, true), [allContents, rangeKey, anchorNow]);
+  const periodPosts = useMemo(() => {
+    if (rangeKey === "all") return scopedContents;
+    const dated = inRange(allContents, rangeKey, anchorNow, false);
+    return dated.length > 0 ? dated : scopedContents;
+  }, [allContents, scopedContents, rangeKey, anchorNow]);
+  const topPosts = useMemo(() => {
+    const list = [...periodPosts];
+    list.sort((a, b) => {
+      if (topPostSort === "views") {
+        return (b.views ?? -1) - (a.views ?? -1) || postInteractions(b) - postInteractions(a) || (b.at ?? 0) - (a.at ?? 0);
+      }
+      if (topPostSort === "engaged") {
+        return postInteractions(b) - postInteractions(a) || (b.views ?? -1) - (a.views ?? -1) || (b.at ?? 0) - (a.at ?? 0);
+      }
+      return (b.at ?? 0) - (a.at ?? 0) || (b.views ?? -1) - (a.views ?? -1) || postInteractions(b) - postInteractions(a);
+    });
+    return list.slice(0, 5);
+  }, [periodPosts, topPostSort]);
 
   if (loading) {
     return (
@@ -1949,8 +1975,6 @@ export function EchoWorkbench(
       </div>
     );
   }
-
-  const voicedPosts = scopedContents.filter(hasFeedback);
 
   const canCreate = !closed && steward;
   const canAddAccount = !closed && (steward || profiles.some((p) => p.canEditProfile));
@@ -2322,15 +2346,22 @@ export function EchoWorkbench(
       );
     }
 
-    const topSavedPost = scopedContents.filter((c) => (c.saves ?? 0) > 0).sort((a, b) => (b.saves ?? -1) - (a.saves ?? -1))[0];
-    const topSuggestionPost = voicedPosts.find((c) => c.liveSummary.viewpoints.some((v) => v.sentiment === "neutral"));
-    const criticismPosts = voicedPosts.filter((c) => c.sentiment.negativePct >= 15);
-    const topCriticismPost = criticismPosts[0];
+    const topShowSaves = periodPosts.some((p) => p.saves !== undefined);
+    const activeOverviewPost =
+      overviewPostKey !== null
+        ? (topPosts.find((p) => p.key === overviewPostKey) ?? periodPosts.find((p) => p.key === overviewPostKey) ?? null)
+        : null;
 
-    const jumpSlice = (sl: EchoPostSlice): void => {
-      actions.setPostSlice(sl);
+    const viewAllPosts = (): void => {
+      actions.setPostSlice("all");
+      actions.setTableSort(topPostSort === "views" ? "views" : "date");
       go("/echo/posts");
     };
+
+    const topAccountMeta = (item: EchoContentItem): string =>
+      [item.account ? `@${item.account}` : "", effectiveScope === "all" && item.ownerTitle ? item.ownerTitle : ""]
+        .filter(Boolean)
+        .join(" · ") || "—";
 
     return (
       <div className="ec-wb-pane">
@@ -2387,34 +2418,117 @@ export function EchoWorkbench(
           keys={props.keys}
         />
 
-        {scopedContents.length > 0 ? (
-          <div className="ec-wb-digest">
-            <button type="button" className="ec-wb-digest-cell" onClick={() => jumpSlice("saved")}>
-              <div className="ec-wb-digest-top">
-                <span className="ec-wb-digest-k sup">{t("Most Saved")}</span>
-                <span className="ec-muted">→</span>
+        {topPosts.length > 0 ? (
+          <>
+            <div className="ec-wb-secbar">
+              <div className="ec-wb-secbar-head">
+                <h2 className="ec-wb-sec-h2">{t("Top Posts")}</h2>
+                <div className="ec-seg">
+                  {(
+                    [
+                      ["views", t("Most Viewed")],
+                      ["engaged", t("Most Engaged")],
+                      ["latest", t("Latest")],
+                    ] as const satisfies readonly (readonly [EchoTopPostSort, string])[]
+                  ).map(([sk, lbl]) => (
+                    <button
+                      key={sk}
+                      type="button"
+                      className={`ec-seg-btn${topPostSort === sk ? " on" : ""}`}
+                      onClick={() => actions.setTopPostSort(sk)}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <strong className="ec-wb-digest-v">{topSavedPost?.title ?? "—"}</strong>
-            </button>
-            <button type="button" className="ec-wb-digest-cell" onClick={() => jumpSlice("all")}>
-              <div className="ec-wb-digest-top">
-                <span className="ec-wb-digest-k que">{t("Suggestions")}</span>
-                <span className="ec-muted">→</span>
+              <a
+                className="ec-link-subtle"
+                href="/echo/posts"
+                onClick={(ev) => {
+                  ev.preventDefault();
+                  viewAllPosts();
+                }}
+              >
+                {t("View all {n} →", { n: fmt.number(scopedContents.length) })}
+              </a>
+            </div>
+
+            <div className="ec-wb-card">
+              <div className="ec-wb-table-wrap ec-wb-desktop-only">
+                <table className="ec-wb-table">
+                  <thead>
+                    <tr>
+                      <th>{t("Title")}</th>
+                      <th>{t("Account")}</th>
+                      <th>{t("Date")}</th>
+                      <th className="num">{viewsLabel(topPosts, t)}</th>
+                      <th className="num">{t("Likes")}</th>
+                      <th className="num">{t("Comments")}</th>
+                      {topShowSaves ? <th className="num">{t("Saves")}</th> : null}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {topPosts.map((item) => (
+                      <tr
+                        key={item.key}
+                        className="ec-wb-row ec-top-post-row"
+                        tabIndex={0}
+                        onClick={() => setOverviewPostKey(item.key)}
+                        onKeyDown={(ev) => {
+                          if (ev.key === "Enter" || ev.key === " ") {
+                            ev.preventDefault();
+                            setOverviewPostKey(item.key);
+                          }
+                        }}
+                      >
+                        <td>
+                          <div className="ec-wb-top-title">
+                            <PlatformPill pf={item.pf} />
+                            <strong className="ec-wb-row-title">{item.title}</strong>
+                          </div>
+                        </td>
+                        <td className="ec-muted">{topAccountMeta(item)}</td>
+                        <td className="ec-muted">{shortDayOf(item.at)}</td>
+                        <td className="num">
+                          <strong>{countLabel(item.views)}</strong>
+                        </td>
+                        <td className="num">{countLabel(item.likes)}</td>
+                        <td className="num">{countLabel(item.platformReplies)}</td>
+                        {topShowSaves ? <td className="num">{countLabel(item.saves)}</td> : null}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-              <strong className="ec-wb-digest-v">
-                {topSuggestionPost?.title ?? (voicedPosts.length ? t("None") : t("Not enough feedback"))}
-              </strong>
-            </button>
-            <button type="button" className="ec-wb-digest-cell" disabled={!voicedPosts.length} onClick={() => jumpSlice("criticism")}>
-              <div className="ec-wb-digest-top">
-                <span className="ec-wb-digest-k cri">{t("Criticisms")}</span>
-                {voicedPosts.length ? <span className="ec-tag warn">{criticismPosts.length}</span> : null}
+
+              <div className="ec-wb-mobile-only">
+                {topPosts.map((item) => (
+                  <button key={item.key} type="button" className="ec-wb-mobile-row" onClick={() => setOverviewPostKey(item.key)}>
+                    <div className="ec-wb-mobile-top">
+                      <strong>{item.title}</strong>
+                      <span className="ec-muted">{shortDayOf(item.at)}</span>
+                    </div>
+                    <div className="ec-wb-mobile-sub">
+                      <span>{[platformName(item.pf, t), topAccountMeta(item)].filter((x) => x && x !== "—").join(" · ")}</span>
+                    </div>
+                    <PostCounts item={item} t={t} />
+                  </button>
+                ))}
               </div>
-              <strong className="ec-wb-digest-v">
-                {topCriticismPost?.title ?? (voicedPosts.length ? t("None") : t("Not enough feedback"))}
-              </strong>
-            </button>
-          </div>
+            </div>
+          </>
+        ) : null}
+
+        {activeOverviewPost ? (
+          <PostDetailSheet
+            item={activeOverviewPost}
+            list={topPosts}
+            keys={props.keys}
+            onSelectKey={(k) => setOverviewPostKey(k)}
+            onClose={() => setOverviewPostKey(null)}
+            t={t}
+          />
         ) : null}
 
         <div className="ec-wb-secbar">
