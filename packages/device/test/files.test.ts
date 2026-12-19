@@ -1,3 +1,4 @@
+import { rmSync } from "node:fs";
 import type { LiveFields } from "@pol/boot/config";
 import { blobRef, utf8 } from "@pol/zu";
 import type { Context } from "cordis";
@@ -372,6 +373,37 @@ test("an unreferred 403 blob backs off exponentially, ignores unrelated record s
   await asApp(r.device, ["image/png"], (ctx) => ctx.store.write({ type: PIC, key: "with-blob", body: { picture: orphan.ref }, to: CITY }));
   await vi.waitFor(async () => expect(await r.device.files.state(orphan.cid)).toBe("sent"), { timeout: 3_000 });
   expect(await onHost(orphan.cid)).toEqual(bytes);
+});
+
+test("a sent file the host has since discarded goes up again when a new record refers to it", async () => {
+  await start();
+  const uploads = () => r.calls.filter((c) => c === "PUT zu-blob").length;
+  const file = await asApp(r.device, ["image/png"], async (ctx) => {
+    const kept = await ctx.files.put(bytes, "image/png");
+    await ctx.store.write({ type: PIC, key: "first", body: { picture: kept.ref }, to: CITY });
+    return kept;
+  });
+  await vi.waitFor(async () => expect(await onHost(file.cid)).toEqual(bytes), { timeout: 3_000 });
+  await vi.waitFor(async () => expect(await r.device.files.state(file.cid)).toBe("sent"));
+  const sentOnce = uploads();
+
+  const { blobPath } = await import("@pol/host");
+  rmSync(blobPath(r.opts.storage.root, file.ref.ref), { force: true });
+  expect(await onHost(file.cid)).toBeUndefined();
+
+  const again = await asApp(r.device, ["image/png"], async (ctx) => {
+    const kept = await ctx.files.put(bytes, "image/png");
+    await ctx.store.write({ type: PIC, key: "second", body: { picture: kept.ref }, to: CITY });
+    return kept;
+  });
+  expect(again.cid).toBe(file.cid);
+  await vi.waitFor(() => expect(uploads()).toBe(sentOnce + 1), { timeout: 3_000 });
+  await vi.waitFor(async () => expect(await onHost(file.cid)).toEqual(bytes), { timeout: 3_000 });
+  await vi.waitFor(async () => expect(await r.device.files.state(file.cid)).toBe("sent"));
+
+  await asApp(r.device, ["image/png"], (ctx) => ctx.store.write({ type: PIC, key: "third", body: { picture: file.ref }, to: CITY }));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(uploads()).toBe(sentOnce + 1);
 });
 
 test("a 403 survives restarts with its deadline and exponent, and a delivered reference still wakes the upload", async () => {
