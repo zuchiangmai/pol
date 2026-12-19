@@ -1560,6 +1560,24 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     return {};
   };
 
+  interface AcceptedArticleGroup {
+    readonly artBlock: Block;
+    readonly workKey: string;
+    readonly linkedDeck: Block | undefined;
+    readonly accepted: ReadonlyMap<
+      string,
+      {
+        readonly art: Item<ArtRecord>;
+        readonly lang: string;
+        readonly at: number;
+        readonly pending: boolean;
+        readonly baseCredits: CreatorCredits;
+        readonly cleared: boolean;
+      }
+    >;
+  }
+  const acceptedArticleById = new Map<string, AcceptedArticleGroup>();
+
   for (const [id, meta] of articleMetaById) {
     const artBlock = blocks.get(id);
     if (!artBlock) continue;
@@ -1630,60 +1648,11 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       }
       continue;
     }
-    const workKind: ArticleWorkKind = artBlock.kind === "article" ? "article" : "recap";
-    const parentDeckCredits = linkedDeck ? normalizedCreditsOf(linkedDeck) : undefined;
-    const performers = artBlock.event ? eventPerformersByChanId.get(artBlock.event) : undefined;
-    const sharerDid = artBlock.sharer && "by" in artBlock.sharer ? resolveCityDid(city, artBlock.sharer.by) : undefined;
-    const creditEntries = new Map<string, NonNullable<ArcBlock["articleCredits"]> extends ReadonlyMap<string, infer V> ? V : never>();
-    for (const [lang, entry] of accepted) {
-      const enriched = resolveEditionCredits({
-        baseCredits: entry.baseCredits,
-        cleared: entry.cleared,
-        workKind,
-        signerBy: entry.art.by,
-        sharerDid,
-        parentDeckCredits,
-        eventPerformers: performers,
-      });
-      creditEntries.set(lang, {
-        by: entry.art.by,
-        key: entry.art.key,
-        lang,
-        at: entry.at,
-        ...(entry.pending ? { pending: true as const } : {}),
-        ...(entry.cleared ? { creditsCleared: true as const } : {}),
-        ...enriched,
-      });
-    }
-    artBlock.articleCredits = creditEntries;
     if (loadedArticles.size > 0) artBlock.articles = loadedArticles;
-    const orderedCredits = [...creditEntries.values()].sort(
-      (a, b) => langPriority(a.lang) - langPriority(b.lang) || (a.lang < b.lang ? -1 : a.lang > b.lang ? 1 : 0),
-    );
-    const primaryCredits = orderedCredits[0];
-    if (primaryCredits?.creator) artBlock.creator = primaryCredits.creator;
-    if (primaryCredits?.creditText) artBlock.creditText = primaryCredits.creditText;
     if (linkedDeck && splitRecapKeyByDeckRef.get(linkedDeck.ref) === meta.workKey) {
       linkedDeck.pairedRecapId = artBlock.id;
     }
-  }
-
-  const articlesByRef = manuscriptSources(blocks.values());
-  for (const [b, from] of fromOf) {
-    const sources: string[] = [];
-    const sourceArticles = new Map<number, { ref: string; lang: string }>();
-    for (const ref of new Set(from.map(here))) {
-      const article = articlesByRef.get(ref);
-      const id = byRef.get(ref) ?? article?.block.id;
-      if (!id || !blocks.has(id) || id === b.id) continue;
-      if (article) {
-        if (byRef.has(ref)) continue;
-        sourceArticles.set(sources.length, { ref, lang: article.lang });
-      }
-      sources.push(id);
-    }
-    b.from = sources;
-    if (sourceArticles.size) b.sourceArticles = sourceArticles;
+    acceptedArticleById.set(id, { artBlock, workKey: meta.workKey, linkedDeck, accepted });
   }
 
   type Marking = { readonly key: string; readonly by: string; readonly at: number; readonly cid: string; readonly to: ArcMarkTo };
@@ -1737,6 +1706,70 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   for (const b of blocks.values()) {
     if (!taken.has(b.id) && submits(w, b)) b.waiting = true;
     if (b.private || b.state !== "open") delete b.previewPages;
+  }
+
+  const blockCreditUpdateCids = new Map<string, string>();
+  const applyBlockCreditUpdate = (b: Block): void => {
+    if (b.kind === "post" || b.archived) return;
+    const update = corrections(b.ref, (by) => canShare(w, b, by), undefined, { original: b, hosts: eventCreditHosts(w, b) });
+    if (!update) return;
+    delete b.creator;
+    delete b.creditText;
+    if (b.catalog?.byline) {
+      const { byline: _byline, ...catalog } = b.catalog;
+      b.catalog = catalog;
+    }
+    Object.assign(b, normalizedCreditsOf(update.credits));
+    b.revision = sha256(`${b.revision}:${update.cid}`);
+    blockCreditUpdateCids.set(b.id, update.cid);
+  };
+
+  if (r.credits?.length) {
+    for (const b of blocks.values()) {
+      if (acceptedArticleById.has(b.id)) continue;
+      applyBlockCreditUpdate(b);
+    }
+  }
+
+  for (const { artBlock, linkedDeck, accepted } of acceptedArticleById.values()) {
+    const linkedUpdateCid = linkedDeck ? blockCreditUpdateCids.get(linkedDeck.id) : undefined;
+    if (linkedUpdateCid) artBlock.revision = sha256(`${artBlock.revision}:${linkedUpdateCid}`);
+    const workKind: ArticleWorkKind = artBlock.kind === "article" ? "article" : "recap";
+    const parentDeckCredits = linkedDeck ? normalizedCreditsOf(linkedDeck) : undefined;
+    const performers = artBlock.event ? eventPerformersByChanId.get(artBlock.event) : undefined;
+    const sharerDid = artBlock.sharer && "by" in artBlock.sharer ? resolveCityDid(city, artBlock.sharer.by) : undefined;
+    const creditEntries = new Map<string, NonNullable<ArcBlock["articleCredits"]> extends ReadonlyMap<string, infer V> ? V : never>();
+    for (const [lang, entry] of accepted) {
+      const enriched = resolveEditionCredits({
+        baseCredits: entry.baseCredits,
+        cleared: entry.cleared,
+        workKind,
+        signerBy: entry.art.by,
+        sharerDid,
+        parentDeckCredits,
+        eventPerformers: performers,
+      });
+      creditEntries.set(lang, {
+        by: entry.art.by,
+        key: entry.art.key,
+        lang,
+        at: entry.at,
+        ...(entry.pending ? { pending: true as const } : {}),
+        ...(entry.cleared ? { creditsCleared: true as const } : {}),
+        ...enriched,
+      });
+    }
+    artBlock.articleCredits = creditEntries;
+    const orderedCredits = [...creditEntries.values()].sort(
+      (a, b) => langPriority(a.lang) - langPriority(b.lang) || (a.lang < b.lang ? -1 : a.lang > b.lang ? 1 : 0),
+    );
+    const primaryCredits = orderedCredits[0];
+    if (primaryCredits?.creator) artBlock.creator = primaryCredits.creator;
+    if (primaryCredits?.creditText) artBlock.creditText = primaryCredits.creditText;
+    if (r.credits?.length) applyBlockCreditUpdate(artBlock);
+  }
+
+  for (const b of blocks.values()) {
     const orig = b.articleCredits?.get("");
     if (orig && legacyCityPair(b, city.did)) {
       const display = b.articles?.has("") ? { language: manuscriptLang(b, "", city.did) } : { legacyPending: true as const };
@@ -1744,20 +1777,22 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     }
   }
 
-  if (r.credits?.length) {
-    for (const b of blocks.values()) {
-      if (b.kind === "post" || b.archived) continue;
-      const update = corrections(b.ref, (by) => canShare(w, b, by), undefined, { original: b, hosts: eventCreditHosts(w, b) });
-      if (!update) continue;
-      delete b.creator;
-      delete b.creditText;
-      if (b.catalog?.byline) {
-        const { byline: _byline, ...catalog } = b.catalog;
-        b.catalog = catalog;
+  const articlesByRef = manuscriptSources(blocks.values());
+  for (const [b, from] of fromOf) {
+    const sources: string[] = [];
+    const sourceArticles = new Map<number, { ref: string; lang: string }>();
+    for (const ref of new Set(from.map(here))) {
+      const article = articlesByRef.get(ref);
+      const id = byRef.get(ref) ?? article?.block.id;
+      if (!id || !blocks.has(id) || id === b.id) continue;
+      if (article) {
+        if (byRef.has(ref)) continue;
+        sourceArticles.set(sources.length, { ref, lang: article.lang });
       }
-      Object.assign(b, normalizedCreditsOf(update.credits));
-      b.revision = sha256(`${b.revision}:${update.cid}`);
+      sources.push(id);
     }
+    b.from = sources;
+    if (sourceArticles.size) b.sourceArticles = sourceArticles;
   }
 
   for (const c of [...r.comments].sort(byTime)) {

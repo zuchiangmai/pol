@@ -226,19 +226,20 @@ const replayArgs = s.object({
   cover: s.optional(s.doc(s.text(600), "Existing photo in that event, by ID, code or reference")),
   flips: s.optional(s.doc(s.array(flipSchema, 2000), "Optional slide turn timestamps in milliseconds")),
   end: s.optional(s.doc(s.int(), "Optional end of the slide timeline in milliseconds")),
-  expect: compositionArgs.field.fields?.expect
-    ? s.optional(
-        s.object({
-          slides: s.optional(s.text(200)),
-          pages: s.optional(s.int()),
-          audio: s.optional(s.array(s.text(200), 2000)),
-          parts: s.optional(s.array(s.object({ cid: s.text(200), offset: s.int() }), 2000)),
-          durationMs: s.optional(s.int()),
-          transcript: s.optional(s.text(200)),
-          photos: s.optional(s.array(s.object({ id: s.text(64), cid: s.text(200) }), 40)),
-        }),
-      )
-    : s.optional(s.object({})),
+  expect: s.optional(
+    s.doc(
+      s.object({
+        slides: s.optional(s.text(200)),
+        pages: s.optional(s.int()),
+        audio: s.optional(s.array(s.text(200), 2000)),
+        parts: s.optional(s.array(s.object({ cid: s.text(200), offset: s.int() }), 2000)),
+        durationMs: s.optional(s.int()),
+        transcript: s.optional(s.text(200)),
+        photos: s.optional(s.array(s.object({ id: s.text(64), cid: s.text(200) }), 40)),
+      }),
+      "Pin the source files and recording parts the assistant reviewed. Changes stop the write.",
+    ),
+  ),
 });
 
 const blockSummarySchema = s.object({

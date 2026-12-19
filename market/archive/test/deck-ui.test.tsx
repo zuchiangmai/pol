@@ -553,7 +553,7 @@ test("ArticleRead lays the recap out as an article and downloads it as one HTML 
   await act(async () => {
     (box.querySelector('button[aria-label="下载"]') as HTMLButtonElement).click();
   });
-  const item = [...document.body.querySelectorAll<HTMLButtonElement>(".ar-dl-item")].find((x) => x.textContent?.includes("Download Recap"));
+  const item = [...document.body.querySelectorAll<HTMLButtonElement>(".ar-dl-item")].find((x) => x.textContent?.includes("下载整理稿"));
   await act(async () => {
     item?.click();
   });
@@ -668,11 +668,11 @@ test("ArticleRead shows a sync placeholder while editions load, and DeckRead is 
   );
   await act(async () => {});
   expect(pure.querySelector(".ar-dk-mode")).toBeNull();
-  expect(pure.textContent).not.toContain("整理稿");
+  expect(pure.textContent).not.toContain("边听边看");
   expect(pure.textContent).not.toContain("Edited transcript");
   const recapLink = pure.querySelector<HTMLAnchorElement>("a.ar-dk-pill");
-  expect(recapLink?.textContent).toBe("Read Recap");
-  expect(recapLink?.getAttribute("href")).toBe("/archive/b/from-event-markets-to-information-recap1");
+  expect(recapLink?.textContent).toBe("读整理稿");
+  expect(recapLink?.getAttribute("href")).toBe("/archive/c/the-future-is-tradable-ev1/b/from-event-markets-to-information-recap1");
 });
 
 test("DeckRead says page turn times are estimated when they were not set by hand", async () => {
@@ -1287,7 +1287,7 @@ test("SpacePage items view shows deck kind filter and dual-pane calendar event p
   );
   const trigger = box.querySelector(".ar-date-btn") as HTMLButtonElement;
   expect(trigger.getAttribute("aria-label")).toBe("按日历或名称选活动");
-  expect(box.textContent).toContain("Replays");
+  expect(box.textContent).toContain("回放");
   await act(async () => {
     trigger.click();
   });
@@ -1420,13 +1420,13 @@ test("AddSheet offers standalone Slide Transcript synthesis tab, auto-selects cu
     unpreview: () => undefined,
   };
   mount(<AddSheet api={api} dest="ev1" onClose={vi.fn()} onSee={vi.fn()} t={t} />);
-  const deckTab = [...document.body.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Replay");
+  const deckTab = [...document.body.querySelectorAll("button")].find((b) => b.textContent?.trim() === "回放");
   expect(deckTab).toBeTruthy();
   await act(async () => {
     (deckTab as HTMLButtonElement).click();
   });
   expect(document.body.textContent).toContain("InfoFi Talk");
-  expect(document.body.textContent).toContain("Create Replay");
+  expect(document.body.textContent).toContain("创建回放");
 
   const finder = document.body.querySelector(".aa-finder") as HTMLElement;
   expect(finder).toBeTruthy();
@@ -1627,7 +1627,7 @@ test("another recap language requires confirmation and targets the recap block w
   expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe(EDITED.title);
   await act(async () => box.querySelector<HTMLButtonElement>(".ar-lang-btn")?.click());
   await act(async () => document.body.querySelector<HTMLButtonElement>('.ar-lang-chip[lang="ja"]')?.click());
-  expect(document.body.querySelector(".ui-alert-title")?.textContent).toContain("recap");
+  expect(document.body.querySelector(".ui-alert-title")?.textContent).toContain("整理稿");
   expect(translateTake).not.toHaveBeenCalled();
   await act(async () => buttonNamed("翻译")?.click());
   expect(translateTake).toHaveBeenCalledWith(RECAP_BLOCK.id, "ja", expect.any(Function), expect.any(AbortSignal), "article");

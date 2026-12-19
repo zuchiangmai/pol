@@ -118,11 +118,6 @@
       "en": "Videos"
     },
     {
-      "s": "Slide transcripts",
-      "ctx": "View: filter by kind, all items of this kind",
-      "en": "Slide Transcripts"
-    },
-    {
       "s": "Audio file is invalid or exceeds the 50 MB limit."
     },
     {
@@ -152,17 +147,11 @@
       "s": "Creating…"
     },
     {
-      "s": "Create slide transcript"
-    },
-    {
       "s": "Collection",
       "ctx": "Kind: this one is a collection"
     },
     {
       "s": "Creator"
-    },
-    {
-      "s": "Slide transcript created"
     },
     {
       "s": "Add mode"
@@ -228,9 +217,6 @@
       "s": "The audio for this recording wasn’t kept. You can still read the transcript."
     },
     {
-      "s": "Slide transcript · {title}"
-    },
-    {
       "s": "This video hasn’t synced yet."
     },
     {
@@ -244,9 +230,6 @@
     },
     {
       "s": "Page turns saved."
-    },
-    {
-      "s": "Reading mode"
     },
     {
       "s": "Full screen"
@@ -280,10 +263,6 @@
     },
     {
       "s": "Live"
-    },
-    {
-      "s": "Slide Transcripts",
-      "ctx": "View: filter by kind, all items of this kind"
     },
     {
       "s": "Recordings",
@@ -507,13 +486,7 @@
       "s": "Slides (PDF, PPT, PPTX, or Keynote)"
     },
     {
-      "s": "Slide transcript title"
-    },
-    {
       "s": "Leave blank to use the slides file name"
-    },
-    {
-      "s": "Slide transcript (recording + slides)"
     },
     {
       "s": "No transcript of a linked recording yet."
@@ -598,16 +571,7 @@
       "s": "Page turn times are estimated and may be inaccurate."
     },
     {
-      "s": "Listen along"
-    },
-    {
-      "s": "Edited transcript"
-    },
-    {
       "s": "Generating…"
-    },
-    {
-      "s": "Download edited transcript"
     },
     {
       "s": "Transcript ready."
@@ -727,19 +691,7 @@
       "ctx": "Detail label: recording state"
     },
     {
-      "s": "Translate the edited transcript into {lang}?"
-    },
-    {
-      "s": "The edited transcript will be sent to this city’s AI."
-    },
-    {
       "s": "Translation stopped."
-    },
-    {
-      "s": "The edited transcript isn’t ready yet"
-    },
-    {
-      "s": "It appears here once the city’s agent has written it."
     },
     {
       "s": "Contents"
@@ -11185,9 +11137,6 @@
       "s": "View post"
     },
     {
-      "s": "Write-up"
-    },
-    {
       "s": "No public credit record found."
     },
     {
@@ -12790,9 +12739,6 @@
       "s": "Choose a platform that supports articles."
     },
     {
-      "s": "Edited Transcript"
-    },
-    {
       "s": "This receipt belongs to a different viewer, city, or event."
     },
     {
@@ -13438,9 +13384,6 @@
       "s": "Continue thread…"
     },
     {
-      "s": "Converted Illustrated Deck to Article."
-    },
-    {
       "s": "Converting…"
     },
     {
@@ -13450,19 +13393,10 @@
       "s": "Couldn’t copy image."
     },
     {
-      "s": "Deck"
-    },
-    {
-      "s": "Decks"
-    },
-    {
       "s": "Delivery paused"
     },
     {
       "s": "Disconnect"
-    },
-    {
-      "s": "Distilled Illustrated Deck to Thread."
     },
     {
       "s": "Distilled into Thread"
@@ -13631,9 +13565,6 @@
     },
     {
       "s": "Schedule…"
-    },
-    {
-      "s": "Search decks, videos, quotes…"
     },
     {
       "s": "Select a comment to reply."
@@ -13906,9 +13837,6 @@
       "s": "Hide Archive"
     },
     {
-      "s": "Convert Deck to Article"
-    },
-    {
       "s": "No matching quotes."
     },
     {
@@ -14046,9 +13974,6 @@
       "s": "Edit Credits"
     },
     {
-      "s": "Manuscript"
-    },
-    {
       "s": "Original"
     },
     {
@@ -14062,12 +13987,6 @@
     },
     {
       "s": "Search events"
-    },
-    {
-      "s": "Slides + Transcript"
-    },
-    {
-      "s": "Edited Article"
     },
     {
       "s": "View all {count} slides"
@@ -15051,9 +14970,6 @@
     },
     {
       "s": "Photographer"
-    },
-    {
-      "s": "Writer"
     },
     {
       "s": "Photo editor"
@@ -20323,15 +20239,6 @@
       "s": "How can I help?"
     },
     {
-      "s": "Slides + Transcript"
-    },
-    {
-      "s": "Edited Article"
-    },
-    {
-      "s": "Edited Transcript"
-    },
-    {
       "s": "View all {count} slides"
     },
     {
@@ -20512,12 +20419,6 @@
       "s": "Check Materials"
     },
     {
-      "s": "Write an illustrated article with sources for readers who missed the event."
-    },
-    {
-      "s": "Generate Drafts"
-    },
-    {
       "s": "What would you like to make from this event’s materials?"
     },
     {
@@ -20525,9 +20426,6 @@
     },
     {
       "s": "Only list the latest public materials for this event. Check recording and transcript coverage, slide access, photos and existing articles. Flag any gaps. Don’t write or publish anything."
-    },
-    {
-      "s": "Check the latest public materials for this event and prepare two drafts. Pair slides with the timed transcript and write an illustrated article with sources. Don’t publish."
     },
     {
       "s": "Your event is over. Want to upload more materials or generate content from the recording and slides?"
@@ -20554,19 +20452,10 @@
       "s": "Short Post"
     },
     {
-      "s": "Introduce the existing article without changing it."
-    },
-    {
-      "s": "Use the public materials you have. For slides with a transcript, add a recording and slides."
-    },
-    {
       "s": "Generate Post"
     },
     {
       "s": "Write a short article with sources using only verified public materials from this event. Ask me for missing details. Don’t publish."
-    },
-    {
-      "s": "Article Introduction"
     },
     {
       "s": "Generate Introduction"
@@ -20858,9 +20747,6 @@
       "s": "When the event ends"
     },
     {
-      "s": "Article Language"
-    },
-    {
       "s": "Draft Limit"
     },
     {
@@ -20868,9 +20754,6 @@
     },
     {
       "s": "Up to {count} drafts"
-    },
-    {
-      "s": "Waiting for recordings and slides"
     },
     {
       "s": "Sample event · {name}"
