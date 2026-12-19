@@ -1,6 +1,6 @@
 # pol
 
-`pol` is a local-first implementation of the [Zu protocol](https://github.com/zuchiangmai/zu) (v0.3) in TypeScript, running in the browser and on Node.js. It runs [ZuChiangMai](https://zuchiangmai.com).
+`pol` is a local-first, open-source implementation of the [Zu protocol](https://github.com/zuchiangmai/zu) (v0.3) in TypeScript, running in the browser and on Node.js. Any community can deploy `pol` as an independent city.
 
 ## Problem
 
@@ -32,6 +32,14 @@ The stack is split into independent repositories coupled only by protocol specif
 - [**did-method-zu**](https://github.com/4seas-community/did-method-zu) — the self-certifying, recoverable `did:zu` method (forked from `did:plc`) and the directory running at `https://plc.zuzalu.ink`.
 - [**ZuTalk**](https://github.com/4seas-community/ZuTalk) — native desktop live multilingual subtitles and voice notes; writes signed Zu records and encrypted local audio, and archives transcripts to a city.
 - **cclan** — declarative community node deployment on NixOS + `clan`, separating machine root access from the founder's city keys.
+
+## Public cities
+
+Each community operates its city independently over signed Zu records, and any public deployment can open a pull request to list its endpoint and city DID.
+
+| City | Endpoint | City DID | Notes |
+| --- | --- | --- | --- |
+| [ZuChiangMai](https://zuchiangmai.com) | https://zuchiangmai.com | `did:zu:qhg2xyodgman7majdi4moqzt` | Permanent Zuzalu community hub |
 
 ## Ordering: causal and total
 
