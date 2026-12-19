@@ -1,3 +1,4 @@
+import { BED_CODES, BED_VITALS, holdOf } from "../metrics/bed.ts";
 import { localDay } from "./daily.ts";
 import type { Db } from "./engine.ts";
 import { begin, finish, HealthDbError, type ObsRow, parseMeta, type RejectReason, sourceId, type WriteResult, write } from "./write.ts";
@@ -149,23 +150,28 @@ export function setRoomFirst(db: Db, a: { room: string; side: Side; first: boole
   });
 }
 
-export function roomLatest(db: Db, room: string): RoomReading[] {
+export function roomLatest(db: Db, room: string, before = Number.MAX_SAFE_INTEGER): RoomReading[] {
+  if (!Number.isSafeInteger(before)) throw new HealthDbError("bad_args", "before");
   if (!ROOM.test(room)) throw new HealthDbError("bad_args", "room");
   const sources = db.all<{ id: number; external_id: string }>(
-    "SELECT id, external_id FROM source WHERE connector = 'room' AND (external_id = ? OR external_id = ? OR external_id = ?)",
-    [room, `${room}/left`, `${room}/right`],
+    "SELECT id, external_id FROM source WHERE connector = 'room' AND external_id IN (?, ?, ?, ?)",
+    [room, `${room}/left`, `${room}/right`, `${room}/bed`],
   );
   if (!sources.length) return [];
-  const metrics = db.all<{ id: number; code: string }>("SELECT id, code FROM metric WHERE agg = 'level'");
+  const bed = [...BED_CODES];
+  const metrics = db.all<{ id: number; code: string }>(
+    `SELECT id, code FROM metric WHERE agg = 'level' OR code IN (${bed.map(() => "?").join(", ")})`,
+    bed,
+  );
   const out: RoomReading[] = [];
   const stmt = db.prepare(
-    "SELECT start_ms, value FROM v_observation WHERE metric_id = ? AND source_id = ? AND (value IS NULL OR typeof(value) IN ('integer', 'real')) ORDER BY start_ms DESC LIMIT 1",
+    "SELECT start_ms, value FROM v_observation WHERE metric_id = ? AND source_id = ? AND start_ms <= ? AND (value IS NULL OR typeof(value) IN ('integer', 'real')) ORDER BY start_ms DESC LIMIT 1",
   );
   try {
     for (const s of sources) {
       const side = s.external_id.endsWith("/left") ? "left" : s.external_id.endsWith("/right") ? "right" : null;
       for (const m of metrics) {
-        const r = stmt.all<{ start_ms: number; value: number | null }>([m.id, s.id])[0];
+        const r = stmt.all<{ start_ms: number; value: number | null }>([m.id, s.id, before])[0];
         if (r) out.push({ side, code: m.code, value: r.value === null ? null : Number(r.value), at: Number(r.start_ms) });
       }
     }
@@ -196,8 +202,6 @@ export interface RoomSeries {
 
 const MAX_BUCKETS = 2000;
 
-const MAX_HOLD = 2 * 3_600_000;
-
 export interface RoomPastStay {
   stay: string;
   room: string;
@@ -216,7 +220,10 @@ export function roomStays(db: Db): RoomPastStay[] {
       WHERE s.connector = 'room' AND i.parser = '${PARSER}' AND i.status IN ('running', 'done') AND json_valid(i.meta)
         AND json_type(i.meta, '$.stay') = 'text'`,
   );
-  const bed = db.all<{ id: number }>("SELECT id FROM metric WHERE code = 'x:bed_temperature'")[0]?.id;
+  const codes = [...BED_CODES];
+  const bed = new Set(
+    db.all<{ id: number }>(`SELECT id FROM metric WHERE code IN (${codes.map(() => "?").join(", ")})`, codes).map((r) => Number(r.id)),
+  );
   const tz = db.prepare("SELECT tz_min FROM observation WHERE metric_id = ? AND start_ms = ? AND source_id = ?");
   const by = new Map<string, RoomPastStay & { last: [number, number, number] }>();
   try {
@@ -235,13 +242,13 @@ export function roomStays(db: Db): RoomPastStay[] {
           from: lo,
           to: hi,
           tz_min: 0,
-          bed: Number(r.metric_id) === bed,
+          bed: bed.has(Number(r.metric_id)),
           last: [r.metric_id, hi, r.source_id],
         });
         continue;
       }
       if (!side) cur.name = r.name;
-      if (Number(r.metric_id) === bed) cur.bed = true;
+      if (bed.has(Number(r.metric_id))) cur.bed = true;
       cur.from = Math.min(cur.from, lo);
       if (hi > cur.to) {
         cur.to = hi;
@@ -272,14 +279,15 @@ export function roomSeries(
   const sources = db.all<{ id: number; external_id: string; name: string }>(
     a.room === undefined
       ? "SELECT id, external_id, name FROM source WHERE connector = 'room'"
-      : "SELECT id, external_id, name FROM source WHERE connector = 'room' AND external_id IN (?, ?, ?)",
-    a.room === undefined ? [] : [a.room, `${a.room}/left`, `${a.room}/right`],
+      : "SELECT id, external_id, name FROM source WHERE connector = 'room' AND external_id IN (?, ?, ?, ?)",
+    a.room === undefined ? [] : [a.room, `${a.room}/left`, `${a.room}/right`, `${a.room}/bed`],
   );
   if (!sources.length) return [];
   const metrics = db.all<{ id: number; code: string; unit: string; source_id: number }>(
     `SELECT DISTINCT m.id, m.code, m.unit, d.source_id FROM daily d JOIN metric m ON m.id = d.metric_id
-      WHERE m.agg = 'level' AND d.source_id IN (${sources.map(() => "?").join(", ")})`,
-    sources.map((s) => s.id),
+      WHERE (m.agg = 'level' OR m.code IN (${[...BED_CODES].map(() => "?").join(", ")}))
+        AND d.source_id IN (${sources.map(() => "?").join(", ")})`,
+    [...BED_CODES, ...sources.map((s) => s.id)],
   );
   const out: RoomSeries[] = [];
   const before = db.prepare(
@@ -314,7 +322,7 @@ export function roomSeries(
           const v = num(r.value);
           if (v === null) continue;
           let t = Math.max(Number(r.start_ms), lo);
-          const end = Math.min(Number(list[i + 1]?.start_ms ?? hi), hi, Number(r.start_ms) + MAX_HOLD);
+          const end = Math.min(Number(list[i + 1]?.start_ms ?? hi), hi, Number(r.start_ms) + holdOf(m.code));
           while (t < end) {
             const b = bucketOf(t);
             const stop = Math.min(end, b + a.size);
@@ -378,7 +386,7 @@ export function importRoom(db: Db, a: RoomImport, now: number): WriteResult {
       reject("time");
       continue;
     }
-    data.push([side === "left" || side === "right" ? `${a.room}/${side}` : a.room, row]);
+    data.push([side === "left" || side === "right" ? `${a.room}/${side}` : BED_VITALS.has(row.metric) ? `${a.room}/bed` : a.room, row]);
   }
   return db.tx(() => {
     flush(data, true);

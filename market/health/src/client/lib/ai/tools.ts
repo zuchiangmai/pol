@@ -172,7 +172,7 @@ export const TOOLS: ToolSpec[] = [
     function: {
       name: "query_sleep_room",
       description:
-        "Read the sensors of the rooms the person slept in (room temperature, humidity, CO2, PM2.5, and bed temperature for each side of the bed), summarised so long stays fit. detail=nights gives one row per indicator per night, a night running from 12:00 to 12:00 the next day in the room's time, with the time-weighted average, the lowest and highest value and how many hours had data; these rows include the daytime hours, so do not call them overnight figures, and use detail=hours for what happened during sleep. detail=hours gives hourly rows for at most 2 days. Each row has a cite id like [r3].",
+        "Read the sensors of the rooms the person slept in (room temperature, humidity, CO2, PM2.5, and, where the room has a connected mattress, bed temperature, time in bed, heart rate, the mattress's heating or cooling settings and its nightly scores). Mattress data belongs to whoever was in the bed, which may not be this person; heating or cooling levels are settings, not measured temperatures. Results are summarised so long stays fit. detail=nights gives one row per indicator per night, a night running from 12:00 to 12:00 the next day in the room's time, with the time-weighted average, the lowest and highest value and how many hours had data; these rows include the daytime hours, so do not call them overnight figures, and use detail=hours for what happened during sleep. detail=hours gives hourly rows for at most 2 days. Each row has a cite id like [r3].",
       parameters: obj(
         {
           from: { type: "string", description: "First night or day YYYY-MM-DD (default: 7 days ago)" },
@@ -400,7 +400,8 @@ export function createToolbox(
       };
     const lines: string[] = [];
     let skipped = 0;
-    for (const s of series.sort(
+    const numeric = series.filter((s) => s.unit !== "{state}" || s.code === "x:bed_occupied");
+    for (const s of numeric.sort(
       (x, y) => x.room.localeCompare(y.room) || (x.side ?? "").localeCompare(y.side ?? "") || x.code.localeCompare(y.code),
     )) {
       const name = CATALOG.find((r) => r[0] === s.code)?.[1] ?? s.code;
@@ -410,6 +411,7 @@ export function createToolbox(
           skipped += 1;
           continue;
         }
+        const inBed = s.code === "x:bed_occupied" ? fmt((b.avg * b.ms) / HOUR_MS) : null;
         const local = new Date(b.at + s.tz_min * 60_000).toISOString();
         const when = hours ? `${local.slice(0, 10)} ${local.slice(11, 16)}` : `night of ${local.slice(0, 10)}`;
         const id = cite({
@@ -419,12 +421,14 @@ export function createToolbox(
           name,
           at: b.at,
           tz_min: s.tz_min,
-          value: `${fmt(b.avg)} (${fmt(b.min)}–${fmt(b.max)})`,
-          unit: s.unit,
+          value: inBed ?? `${fmt(b.avg)} (${fmt(b.min)}–${fmt(b.max)})`,
+          unit: inBed ? "h" : s.unit,
           source: s.side ? `${s.name}/${s.side}` : s.name,
         });
         lines.push(
-          `[${id}] ${when} | ${where} | ${name} | avg ${fmt(b.avg)} ${s.unit}, min ${fmt(b.min)}, max ${fmt(b.max)} | ${fmt(b.ms / HOUR_MS)} h with data`,
+          inBed
+            ? `[${id}] ${when} | ${where} | Time in bed | ${inBed} h | ${fmt(b.ms / HOUR_MS)} h with data`
+            : `[${id}] ${when} | ${where} | ${name} | avg ${fmt(b.avg)} ${s.unit}, min ${fmt(b.min)}, max ${fmt(b.max)} | ${fmt(b.ms / HOUR_MS)} h with data`,
         );
       }
     }

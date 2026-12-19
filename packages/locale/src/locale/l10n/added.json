@@ -7213,6 +7213,85 @@
     {
       "s": "Cancer",
       "ctx": "health tracking"
+    },
+    {
+      "s": "Bed presence"
+    },
+    {
+      "s": "Sleep stage"
+    },
+    {
+      "s": "Mattress target temperature"
+    },
+    {
+      "s": "Heating or cooling setting"
+    },
+    {
+      "s": "Heating or cooling power"
+    },
+    {
+      "s": "Mattress mode"
+    },
+    {
+      "s": "Sleep fitness score"
+    },
+    {
+      "s": "Sleep routine score"
+    },
+    {
+      "s": "Time slept"
+    },
+    {
+      "s": "Not in bed"
+    },
+    {
+      "s": "Timer"
+    },
+    {
+      "s": "Smart schedule"
+    },
+    {
+      "s": "No reading from the mattress"
+    },
+    {
+      "s": "Time in bed, this stay"
+    },
+    {
+      "s": "Time in bed, last 24 hours"
+    },
+    {
+      "s": "Latest night"
+    },
+    {
+      "s": "Updated {time}"
+    },
+    {
+      "s": "The mattress works these out from the whole night. They belong to whoever slept in the bed, and aren’t a diagnosis."
+    },
+    {
+      "s": "Mattress, left side"
+    },
+    {
+      "s": "Mattress, right side"
+    },
+    {
+      "s": "Mattress"
+    },
+    {
+      "s": "No mattress data for this stay yet. Not every room has a connected mattress."
+    },
+    {
+      "s": "Mattress data"
+    },
+    {
+      "s": "If the room has a connected mattress"
+    },
+    {
+      "s": "A Sleep Room records data such as air temperature and humidity all night. Check in and PhysiMind keeps that data, so you can see how the room shapes your sleep."
+    },
+    {
+      "s": "In bed",
+      "c": "mattress"
     }
   ],
   "hall": [

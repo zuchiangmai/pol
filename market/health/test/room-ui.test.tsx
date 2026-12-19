@@ -395,6 +395,71 @@ test("a room with one mattress shows its bed temperature once, with no sides to 
   expect(button(page.box, "Set as Priority")).toBeUndefined();
 });
 
+const withReadings =
+  (readings: { side: null; code: string; value: number | null; at: number }[], series: unknown[] = []) =>
+  (d: Deps) => {
+    fakeRoom(d, [stayOf({ sides: [], from: NOW - 10 * 3_600_000 })]);
+    d.fd.kind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: [] });
+    const rpc = d.db.rpc;
+    const latest = async () => readings;
+    const drawn = async () => series;
+    d.db = {
+      ...d.db,
+      rpc: new Proxy(rpc, { get: (o, k) => (k === "roomLatest" ? latest : k === "roomSeries" ? drawn : Reflect.get(o, k)) }),
+    };
+  };
+
+test("a connected mattress shows who-is-in-bed, its settings, time in bed and the latest night", async () => {
+  vi.setSystemTime(NOW);
+  const at = NOW - 600_000;
+  const r = (code: string, value: number | null) => ({ side: null, code, value, at });
+  const page = await open(
+    "s/e1-east",
+    withReadings(
+      [
+        r("x:room_temperature", 22.5),
+        r("x:bed_occupied", 1),
+        r("loinc:8867-4", 58),
+        r("x:bed_target_temperature", 24),
+        r("x:bed_level", -20),
+        r("x:bed_mode", 2),
+        r("x:bed_sleep_quality_score", 88),
+        r("x:bed_time_slept", 27_000),
+      ],
+      [
+        {
+          room: "e1-east",
+          name: "E1 East",
+          side: null,
+          code: "x:bed_occupied",
+          unit: "{state}",
+          tz_min: 420,
+          buckets: [{ at: NOW - 9 * 3_600_000, avg: 1, min: 1, max: 1, ms: 8 * 3_600_000, imp: "" }],
+        },
+      ],
+    ),
+  );
+  const text = page.box.querySelector(".h-matt")?.textContent ?? "";
+  for (const s of ["Bed presenceIn bed", "Heart rate58", "24 °C", "-20%", "Smart schedule", "Latest night", "88%", "Time slept7 hr 30 min"])
+    expect(text).toContain(s);
+  expect(text).toContain("Time in bed, last 24 hours8 hr");
+  expect(text).not.toContain("Bed temperature");
+  expect(page.box.textContent).not.toContain("No mattress data");
+});
+
+test("a room without mattress readings says so, and an older stay's mattress readings aren't shown as this one's", async () => {
+  vi.setSystemTime(NOW);
+  const page = await open(
+    "s/e1-east",
+    withReadings([
+      { side: null, code: "x:room_temperature", value: 22.5, at: NOW - 600_000 },
+      { side: null, code: "x:bed_sleep_quality_score", value: 88, at: NOW - 48 * 3_600_000 },
+    ]),
+  );
+  expect(page.box.querySelector(".h-matt")).toBeNull();
+  expect(page.box.textContent).toContain("No mattress data for this stay yet");
+});
+
 test("the assistant offers to look at the Sleep Room only to someone who has stayed in one", async () => {
   vi.setSystemTime(NOW);
   const ask = "How was the Sleep Room over my last few nights?";

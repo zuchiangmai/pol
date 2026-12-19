@@ -14,6 +14,21 @@ const ROOM: [string, string][] = [
   ["x:room_co2", "[ppm]"],
   ["x:room_pm25", "ug/m3"],
   ["x:bed_temperature", "Cel"],
+  ["x:bed_occupied", "{state}"],
+  ["x:bed_sleep_stage", "{state}"],
+  ["x:bed_target_temperature", "Cel"],
+  ["x:bed_level_temperature", "Cel"],
+  ["x:bed_level", "%"],
+  ["x:bed_mode", "{state}"],
+];
+const NIGHTLY = [
+  "x:bed_sleep_fitness_score",
+  "x:bed_sleep_quality_score",
+  "x:bed_sleep_routine_score",
+  "x:bed_time_slept",
+  "loinc:8867-4",
+  "x:daily_sleep_avg_hrv",
+  "x:daily_sleep_respiratory_rate",
 ];
 const DAY0 = Date.UTC(2026, 11, 6);
 const H = 3_600_000;
@@ -33,10 +48,15 @@ const CODES = JSON.parse(readFileSync(join(import.meta.dirname, "fixtures", "roo
 }[];
 
 describe("room sensor codes", () => {
-  it("cover every code the backend accepts from rooms, with the same unit, as level codes", () => {
+  it("cover every code the backend accepts from rooms, with the same unit and kind", () => {
     for (const c of CODES)
       expect([c.code, c.u, c.kind]).toEqual([c.code, CATALOG.find((r) => r[0] === c.code)?.[2], CATALOG.find((r) => r[0] === c.code)?.[3]]);
-    expect(CODES.map((c) => c.code).sort()).toEqual(ROOM.map(([code]) => code).sort());
+    expect(CODES.map((c) => c.code).sort()).toEqual([...ROOM.map(([code]) => code), ...NIGHTLY].sort());
+    expect(
+      CODES.filter((c) => c.kind === "instant")
+        .map((c) => c.code)
+        .sort(),
+    ).toEqual([...NIGHTLY].sort());
   });
 
   it("are level codes in the catalog, with the units the room collector sends, and have their own names", () => {

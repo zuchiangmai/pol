@@ -5,12 +5,14 @@ import { BedDouble, ChevronRight, Droplets, Haze, History, Lock, RefreshCw, Scan
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import type { Deps } from "../deps.ts";
 import type { RoomPastStay, RoomReading, RoomSeries } from "../lib/health/db/room.ts";
+import { BED_CODES } from "../lib/health/metrics/bed.ts";
 import { metricName } from "../names.ts";
 import { Banner, Confirm, RowButton, TopBar, useLive, useSheetHost } from "../parts.tsx";
+import { Mattress } from "./mattress.tsx";
 import { AIR_CODES, comfortOf, gaugeOf, num, RoomChart, showsNights, summaryOf, unitOf, withUnit, zoneOf } from "./room-chart.tsx";
 import type { RoomPlace, RoomStay } from "./room-flow.ts";
 
-type Side = "left" | "right";
+export type Side = "left" | "right";
 
 const t = domain("health");
 
@@ -132,7 +134,7 @@ export function useRoom(deps: Deps, ready: boolean, changed: () => void, auto = 
   return { loaded, stays, shown: lastStay(stays), readings, first, setFirst, syncing, sync, reload };
 }
 
-function useSeries(deps: Deps, room: string | null, from: number, to: number, size: number, key: unknown): RoomSeries[] | null {
+export function useSeries(deps: Deps, room: string | null, from: number, to: number, size: number, key: unknown): RoomSeries[] | null {
   const [got, setGot] = useState<{ room: string; from: number; size: number; series: RoomSeries[] } | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` changes when new readings arrive, to ask again
   useEffect(() => {
@@ -164,14 +166,14 @@ export const sizeFor = (span: number): number =>
           ? 3 * HOUR_MS
           : 6 * HOUR_MS;
 
-const quantize = (ms: number): number => Math.floor(ms / 60_000) * 60_000;
+export const quantize = (ms: number): number => Math.floor(ms / 60_000) * 60_000;
 
 const zoneFor = (stay: Pick<RoomStay, "tz"> | null | undefined, series: RoomSeries[] | null): string | undefined => {
   const tz = series?.[0]?.tz_min;
   return stay?.tz ?? (tz === undefined ? undefined : zoneOf(tz));
 };
 
-const bucketsOf = (series: RoomSeries[] | null, code: string, side: "left" | "right" | null = null) =>
+export const bucketsOf = (series: RoomSeries[] | null, code: string, side: "left" | "right" | null = null) =>
   series?.find((s) => s.code === code && s.side === side)?.buckets ?? [];
 
 function Tag({ code, value }: { code: string; value: number }) {
@@ -242,12 +244,14 @@ export function Trend({
   deps,
   stay,
   code,
+  side = null,
   readings,
   past = false,
 }: {
   deps: Deps;
   stay: RoomSpan;
   code: string;
+  side?: Side | null;
   readings: RoomReading[];
   past?: boolean;
 }) {
@@ -258,7 +262,7 @@ export function Trend({
   const size = sizeFor(end - from);
   const id = useId();
   const series = useSeries(deps, stay.room, from, end, size, readings);
-  const buckets = bucketsOf(series, code);
+  const buckets = bucketsOf(series, code, side);
   const s = summaryOf(buckets);
   return (
     <section className="h-trend" aria-labelledby={`${id}-h`}>
@@ -489,7 +493,9 @@ function StayBody({ deps, room, stay, left }: { deps: Deps; room: RoomView; stay
         {msg && (msg.bad || !stale) ? <p className={msg.bad ? "h-warn" : "h-ok"}>{msg.text}</p> : null}
       </div>
       <Now readings={room.readings} pick={setCode} picked={shown} />
-      {room.readings.some((r) => r.side === null) ? <Trend deps={deps} stay={stay} code={shown} readings={room.readings} /> : null}
+      {room.readings.some((r) => r.side === null && AIR_CODES.includes(r.code)) ? (
+        <Trend deps={deps} stay={stay} code={shown} readings={room.readings} />
+      ) : null}
       <Beds
         deps={deps}
         stay={stay}
@@ -501,6 +507,10 @@ function StayBody({ deps, room, stay, left }: { deps: Deps; room: RoomView; stay
             : null
         }
       />
+      <Mattress deps={deps} stay={stay} until={stay.winTo} readings={room.readings} />
+      {room.readings.length && !room.readings.some((r) => BED_CODES.has(r.code) && r.at >= stay.from && r.value !== null) ? (
+        <p className="h-help">{t("No mattress data for this stay yet. Not every room has a connected mattress.")}</p>
+      ) : null}
       {room.readings.length ? null : <p className="h-help">{t("No data yet. Readings show up here a few minutes after check-in.")}</p>}
       {active ? (
         <Confirm
@@ -724,7 +734,6 @@ export function RoomSelf({
       setBusy(false);
     }
   };
-  const what = CARD_CODES;
   return (
     <div className="h-page h-self h-room-page">
       <TopBar title={place.name} back="page" onBack={back} />
@@ -742,17 +751,25 @@ export function RoomSelf({
           <section className="h-room-what" aria-labelledby="h-room-what-h">
             <h3 id="h-room-what-h">{t("This room’s data")}</h3>
             <ul>
-              {what.map((code) => (
+              {AIR_CODES.map((code) => (
                 <li key={code}>
                   <span className="h-air-i" aria-hidden="true">
                     {ICONS[code]}
                   </span>
-                  <span>
-                    {metricName(code, code)}
-                    {code === "x:bed_temperature" && place.sides.length === 2 ? <small>{t("Left and right side of the bed")}</small> : null}
-                  </span>
+                  <span>{metricName(code, code)}</span>
                 </li>
               ))}
+              <li>
+                <span className="h-air-i" aria-hidden="true">
+                  <BedDouble />
+                </span>
+                <span>
+                  {t("Mattress data")}
+                  <small>
+                    {place.sides.length === 2 ? t("Left and right side of the bed") : t("If the room has a connected mattress")}
+                  </small>
+                </span>
+              </li>
             </ul>
           </section>
           <p className="h-room-priv">
@@ -812,14 +829,14 @@ export function RoomIntro({ back, scan }: { back: () => void; scan?: (() => void
           <h2>{t("Sleep Room")}</h2>
           <p>
             {t(
-              "A Sleep Room records data such as the air and bed temperature all night. Check in and PhysiMind keeps that data, so you can see how the room shapes your sleep.",
+              "A Sleep Room records data such as air temperature and humidity all night. Check in and PhysiMind keeps that data, so you can see how the room shapes your sleep.",
             )}
           </p>
         </section>
         <section className="h-room-what" aria-labelledby="h-room-what-h">
           <h3 id="h-room-what-h">{t("Data a Sleep Room records")}</h3>
           <ul>
-            {CARD_CODES.map((code) => (
+            {AIR_CODES.map((code) => (
               <li key={code}>
                 <span className="h-air-i" aria-hidden="true">
                   {ICONS[code]}
@@ -827,6 +844,15 @@ export function RoomIntro({ back, scan }: { back: () => void; scan?: (() => void
                 <span>{metricName(code, code)}</span>
               </li>
             ))}
+            <li>
+              <span className="h-air-i" aria-hidden="true">
+                <BedDouble />
+              </span>
+              <span>
+                {t("Mattress data")}
+                <small>{t("If the room has a connected mattress")}</small>
+              </span>
+            </li>
           </ul>
         </section>
         <section className="h-room-what h-room-how" aria-labelledby="h-room-how-h">

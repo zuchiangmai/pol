@@ -1,4 +1,5 @@
 import type { RoomImport } from "../lib/health/db/room.ts";
+import { fromEarlierGuest } from "../lib/health/metrics/bed.ts";
 import { type Failure, type Net, readReply } from "../lib/health/proto/request.ts";
 import type { KeyStore } from "../lib/health/store/keys.ts";
 import { offsetIn } from "../lib/health/withings/decode.ts";
@@ -380,6 +381,7 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
             const key = `${code} ${src}`;
             const isPre = p.pre === true;
             if (isPre ? t >= s.from : t < s.from) continue;
+            if (fromEarlierGuest(code, t, s.from)) continue;
             if (isPre) {
               if (t <= (pre[key] ?? -1)) continue;
               pre[key] = t;

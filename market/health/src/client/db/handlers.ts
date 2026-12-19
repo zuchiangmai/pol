@@ -654,8 +654,8 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
     roomStays() {
       return roomStays(db);
     },
-    roomLatest(a: { room: string }) {
-      return roomLatest(db, a.room);
+    roomLatest(a: { room: string; before?: number }) {
+      return roomLatest(db, a.room, a.before);
     },
 
     roomSeries(a: { room?: string; from: number; to: number; size: number; shift?: number; until?: number }) {
