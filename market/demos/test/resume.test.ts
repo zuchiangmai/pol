@@ -114,14 +114,7 @@ test("a follow-up quotes only the selected article after rechecking its availabi
   try {
     await commands.open.run({ job: ref.job });
     await commands.open.run({ job: JOB });
-    for (changes of [
-      { bot: "other" },
-      { owner: "another" },
-      { tainted: true },
-      { events: [user] },
-      { deliverables: [] },
-      { state: "running" },
-    ]) {
+    for (changes of [{ bot: "other" }, { owner: "another" }, { events: [user] }, { deliverables: [] }, { state: "running" }]) {
       expect((await commands.steer.run(input)).ok).toBe(false);
     }
     expect(serviceWrites()).toHaveLength(0);

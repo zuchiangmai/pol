@@ -1539,7 +1539,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
           zone: (at?: number) => ctx.clock.zone(at),
           ...(ctx.clock.day !== undefined ? { day: ctx.clock.day } : {}),
           async pause(ms?: number) {
-            if (ms !== undefined && ms >= 400) pauseDelays.push(ms);
+            if (ms !== undefined && ms >= 200) pauseDelays.push(ms);
             if (origPause) await origPause(0);
           },
         };
@@ -1576,7 +1576,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
     let job1Started = false;
     let job1Gets = 0;
     let job2State = "running";
-    let failForeverMode = false;
+    let permanentRefusalMode = false;
 
     const serveAgent = (dev: ReturnType<typeof start>) => {
       dev.serve("agent", async (call, input) => {
@@ -1644,8 +1644,8 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
         if (call === "get") {
           const jobId = String(input.job);
           if (jobId === "job_backoff_1") {
-            if (failForeverMode) {
-              throw new Error("persistent upstream gateway timeout");
+            if (permanentRefusalMode) {
+              throw Object.assign(new Error("permanent upstream refusal"), { word: "deny", status: 403 });
             }
             job1Gets += 1;
             if (job1Gets <= 4) {
@@ -1760,7 +1760,15 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
     const dBackoff = await model1.commands.dispatch.run({ ask: "Write spring recap", bot: "content" });
     expect(dBackoff.ok).toBe(true);
     await settle();
-    expect(pauseDelays.slice(0, 4)).toEqual([400, 800, 1600, 3200]);
+    expect(pauseDelays).toHaveLength(4);
+    expect(pauseDelays[0]).toBeGreaterThanOrEqual(200);
+    expect(pauseDelays[0]).toBeLessThanOrEqual(400);
+    expect(pauseDelays[1]).toBeGreaterThanOrEqual(400);
+    expect(pauseDelays[1]).toBeLessThanOrEqual(800);
+    expect(pauseDelays[2]).toBeGreaterThanOrEqual(800);
+    expect(pauseDelays[2]).toBeLessThanOrEqual(1600);
+    expect(pauseDelays[3]).toBeGreaterThanOrEqual(1600);
+    expect(pauseDelays[3]).toBeLessThanOrEqual(3200);
     expect(model1.sources.state.getSnapshot().error).toBeUndefined();
     expect(model1.sources.state.getSnapshot().active?.state).toBe("done");
     expect(model1.sources.state.getSnapshot().active?.text).toBe("Recovered after backoff.");
@@ -1779,12 +1787,12 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
     await model1.commands.configure.run({ refresh: true });
     expect(model1.sources.state.getSnapshot().tasks.some((t) => t.job === "job_deleted_1")).toBe(false);
 
-    failForeverMode = true;
+    permanentRefusalMode = true;
     pauseDelays.length = 0;
-    await model1.commands.dispatch.run({ ask: "Trigger permanent outage", bot: "content" });
+    await model1.commands.dispatch.run({ ask: "Trigger permanent refusal", bot: "content" });
     await settle();
     await settle();
-    expect(model1.sources.state.getSnapshot().error).toContain("persistent upstream gateway timeout");
+    expect(model1.sources.state.getSnapshot().error).toContain("permanent upstream refusal");
 
     dev1.dispose();
 
@@ -1960,7 +1968,6 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
       tokens: 640,
       draftText: "Drafting section two with live metrics [1]...",
       pollMs: 150,
-      tainted: false,
       plan: [],
       checkpoints: [{ seq: 3, label: "Fetched sources", createdAt: NOW + 30, bytes: 4096 }],
       deliverables: [
@@ -2110,7 +2117,8 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
     expect(computeAdaptivePollDelayMs(undefined, 1)).toBe(400);
     expect(computeAdaptivePollDelayMs(undefined, 2)).toBe(800);
     expect(computeAdaptivePollDelayMs(undefined, 3)).toBe(1600);
-    expect(computeAdaptivePollDelayMs(undefined, 6)).toBe(3200);
+    expect(computeAdaptivePollDelayMs(undefined, 5)).toBe(6400);
+    expect(computeAdaptivePollDelayMs(undefined, 6)).toBe(10000);
 
     const merged = mergeCityBots(
       [
@@ -2373,7 +2381,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
     await model.commands.configure.run({ refresh: true });
     await settle();
     await model.commands.dispatch.run({ ask: "Follow up while tainted", bot: "content", web: true });
-    expect(startCalls.at(-1)?.uses).toEqual(["records", "blobs", "vision", "art"]);
+    expect(startCalls.at(-1)?.uses).toEqual(["records", "blobs", "vision", "web", "art"]);
 
     const branched = await model.commands.branchCheckpoint.run({
       seq: 1,

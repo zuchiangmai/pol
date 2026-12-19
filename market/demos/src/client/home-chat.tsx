@@ -620,7 +620,6 @@ interface HomeChatStageProps {
   readonly fromGardenSeat?: string | undefined;
   readonly onAttachVisa?: ((handle: string | undefined) => void) | undefined;
   readonly context: HomeContext | undefined;
-  readonly isWebLocked: boolean;
   readonly composerInputRef: RefObject<HTMLTextAreaElement | null>;
   readonly useFile: DemosProps["useFile"];
   readonly snap: DemosSnapshot;
@@ -656,7 +655,6 @@ export function HomeChatStage({
   fromGardenSeat,
   onAttachVisa,
   context,
-  isWebLocked,
   composerInputRef,
   useFile,
   snap,
@@ -694,7 +692,6 @@ export function HomeChatStage({
   )?.seq;
   const followKey = activeForCurrentBot ? `${activeForCurrentBot.job}:${lastSent ?? 0}` : undefined;
   const [skipped, setSkipped] = useState<string>();
-  const [activityNowMs, setActivityNowMs] = useState<number>(() => Date.now());
   useLayoutEffect(() => {
     const el = feed.current;
     const list = content.current;
@@ -846,9 +843,9 @@ export function HomeChatStage({
   const liveActivity = useMemo(
     () =>
       isRunning && (activeForCurrentBot.state === "queued" || (!activeForCurrentBot.draftText && !hasStreamingAssistant))
-        ? resolveLiveActivityStatus(activeForCurrentBot, turns, activityNowMs)
+        ? resolveLiveActivityStatus(activeForCurrentBot, turns)
         : undefined,
-    [isRunning, activeForCurrentBot, hasStreamingAssistant, turns, activityNowMs],
+    [isRunning, activeForCurrentBot, hasStreamingAssistant, turns],
   );
 
   const progress = liveActivity ? (
@@ -872,24 +869,9 @@ export function HomeChatStage({
       )}
       <span className="dm-shimmer-text" dir="auto">
         {liveActivity.labelText ?? liveActivityLabel(liveActivity.labelKey, t)}
-        {liveActivity.elapsedMinutes >= 1 ? (
-          <>
-            {" "}
-            <span className="dm-thinking-elapsed">{`· ${liveActivity.elapsedMinutes} ${t("min")}`}</span>
-          </>
-        ) : null}
       </span>
     </span>
   ) : null;
-
-  useEffect(() => {
-    if (!isRunning) return;
-    setActivityNowMs(Date.now());
-    const timer = setInterval(() => {
-      setActivityNowMs(Date.now());
-    }, 10_000);
-    return () => clearInterval(timer);
-  }, [isRunning]);
 
   const calendarEvents = context?.calendar.events;
   const eventLinks = useMemo(
@@ -921,7 +903,7 @@ export function HomeChatStage({
           : await dispatch({
               ask: text,
               bot: snap.activeBot.id,
-              web: snap.webEnabled && !isWebLocked,
+              web: snap.webEnabled,
               continueBot: !activeForCurrentBot,
               keepSelection: true,
             });
@@ -1507,7 +1489,6 @@ export function HomeChatStage({
           context={context}
           rows={rows}
           skipQuestion={skipQuestion}
-          isWebLocked={isWebLocked}
           snap={snap}
           {...(activeForCurrentBot ? { activeForCurrentBot } : {})}
           ui={ui}

@@ -129,7 +129,7 @@ export function gardenActions(
   function site(ref: DemosDraftRef) {
     const snap = snapshot();
     const task = taskFor(ref.job);
-    if (!connected(snap) || !task || task.tainted || task.bot !== snap.activeBot.id || task.scope !== "self" || task.owner !== snap.me) {
+    if (!connected(snap) || !task || task.bot !== snap.activeBot.id || task.scope !== "self" || task.owner !== snap.me) {
       console.error("Garden preview", !connected(snap) ? "connection unavailable" : "selection changed");
       return;
     }

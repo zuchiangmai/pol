@@ -593,15 +593,6 @@
   white-space: nowrap;
 }
 
-.dm-capsule-lock {
-  padding: 1px 7px;
-  border-radius: var(--ui-radius-full);
-  background: color-mix(in srgb, var(--ui-clay) 14%, var(--ui-bg));
-  color: var(--ui-clay);
-  font-size: 11px;
-  font-weight: 600;
-}
-
 .dm-share-wrap {
   margin: 0;
   border: 0;
@@ -844,10 +835,6 @@
   text-wrap: balance;
   animation: none;
   -webkit-text-fill-color: currentColor;
-}
-
-.dm-thinking-elapsed {
-  white-space: nowrap;
 }
 
 @keyframes dm-text-shimmer {
@@ -3371,9 +3358,6 @@
   .dm-bot-bubble,
   .dm-user-pill {
     max-width: 98%;
-  }
-  .dm-capsule-lock {
-    display: none;
   }
   .dm-handoff-popover {
     max-height: 40dvh;

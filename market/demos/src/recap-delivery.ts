@@ -21,7 +21,7 @@ export function canReceiveInPost(view: DemosSnapshot, task: DemosTaskDetail): bo
 }
 
 export function verifiedArticle(task: DemosTaskDetail): boolean {
-  if (task.state !== "done" || task.tainted) return false;
+  if (task.state !== "done") return false;
   const trigger = task.events.findLast((e) => e.kind === "routine");
   const done = task.events.findLast((e) => e.kind === "done");
   if (

@@ -1039,10 +1039,9 @@ interface LiveActivityStatus {
   readonly visual: "dots" | "bot";
   readonly labelKey?: string;
   readonly labelText?: string;
-  readonly elapsedMinutes: number;
 }
 
-export function resolveLiveActivityStatus(detail: DemosTaskDetail, turns: readonly DemosHomeTurn[], nowMs: number): LiveActivityStatus {
+export function resolveLiveActivityStatus(detail: DemosTaskDetail, turns: readonly DemosHomeTurn[]): LiveActivityStatus {
   const start = turns.findLast(
     (turn) =>
       turn.kind === "user" ||
@@ -1050,23 +1049,21 @@ export function resolveLiveActivityStatus(detail: DemosTaskDetail, turns: readon
       turn.kind === "routine" ||
       (turn.kind === "handoff" && turn.direction === "incoming"),
   );
-  const turnStartAt = start?.at || detail.updatedAt || detail.createdAt;
-  const elapsedMinutes = turnStartAt > 0 && nowMs > turnStartAt ? Math.floor((nowMs - turnStartAt) / 60_000) : 0;
 
-  if (detail.state === "queued") return { visual: "dots", labelKey: detail.error || "Task queued", elapsedMinutes };
-  if (detail.state !== "running") return { visual: "dots", labelKey: "Thinking carefully", elapsedMinutes };
+  if (detail.state === "queued") return { visual: "dots", labelKey: detail.error || "Task queued" };
+  if (detail.state !== "running") return { visual: "dots", labelKey: "Thinking carefully" };
 
   const after = start?.seq ?? 0;
   const pending = pendingActivity(detail.events, after);
   if (pending) {
     return pending.labelText !== undefined
-      ? { visual: "bot", labelText: pending.labelText, elapsedMinutes }
-      : { visual: "bot", labelKey: pending.labelKey, elapsedMinutes };
+      ? { visual: "bot", labelText: pending.labelText }
+      : { visual: "bot", labelKey: pending.labelKey };
   }
 
   const labelText = detail.plan.find((step) => step.status === "in_progress")?.title.trim();
   if (labelText && after >= 0 && detail.events.some((event) => event.kind === "plan" && event.seq > after))
-    return { visual: "bot", labelText, elapsedMinutes };
+    return { visual: "bot", labelText };
 
-  return { visual: "dots", labelKey: "Thinking carefully", elapsedMinutes };
+  return { visual: "dots", labelKey: "Thinking carefully" };
 }

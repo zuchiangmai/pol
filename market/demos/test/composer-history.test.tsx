@@ -54,7 +54,6 @@ test("ArrowUp recalls only the current Bot’s last visible request as an editab
             rows={projectChat(active, []).rows}
             ui={{ ...getSnapshot(), ...draft() }}
             skipQuestion={false}
-            isWebLocked={Boolean(active.tainted)}
             uiActions={actions}
             configure={send}
             dispatch={send}
@@ -148,7 +147,6 @@ test("one visible draft follows the reader out of the drawer and clears after a 
             rows={projectChat(active, []).rows}
             ui={{ ...getSnapshot(), ...draftFor(getSnapshot(), id) }}
             skipQuestion={skip}
-            isWebLocked={Boolean(active.tainted)}
             uiActions={actions}
             configure={send}
             dispatch={send}
@@ -170,7 +168,6 @@ test("one visible draft follows the reader out of the drawer and clears after a 
     actions.openCanvas(ref);
     actions.setDrawerOpen(false);
     expect(render()).toBe("article");
-    expect(render({ ...task, tainted: true })).toBeUndefined();
     expect(render({ ...task, state: "waiting_approval" })).toBeUndefined();
     expect(render({ ...task, bot: "other" })).toBeUndefined();
     expect(render()).toBe("article");
