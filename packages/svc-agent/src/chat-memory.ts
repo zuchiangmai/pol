@@ -54,7 +54,6 @@ export function seedMemoryBaselineIfNeeded(
   store.memoryRevisions.commitDocument(docKey, {
     content: normalized,
     expectedRevision: 0,
-    tainted: false,
     now,
   });
   return true;
@@ -266,7 +265,6 @@ export function applyMemoryChange(store: AgentStore, scope: Scope, input: Record
     store.memoryRevisions.commitDocument(docKey, {
       content: nextMarkdown,
       sourceJobId: job,
-      tainted: false,
       now,
     });
   });
@@ -290,6 +288,7 @@ export const personalMemoryTool: AgentTool = {
       text: { type: "string", description: "For save only. For an article use exactly one of: " + articleOpenings.join(" | ") },
       until: { type: "string", description: "For save only. Optional YYYY-MM-DD end date for temporary facts." },
       query: { type: "string", description: "For archive only. Optional keywords to search archived/ended entries." },
+      version: { type: "string", description: "Optional version hash from recall when updating or forgetting an entry." },
     },
   },
   needsApproval: (input) => input.action !== "recall" && input.action !== "archive",
@@ -497,7 +496,6 @@ export const rememberTool: AgentTool = {
         ? isDestructiveRememberClear(ctx.store, { city: ctx.city, owner: ctx.owner, bot: ctx.bot }, memScope, input.operations, now)
         : false;
     const gate = evaluateRememberGate({
-      tainted: Boolean(ctx.tainted),
       personalDirectOwner,
       shared,
       destructiveClear,
@@ -527,7 +525,6 @@ export const rememberTool: AgentTool = {
       const revisions = store.memoryRevisions.listRevisions(docKey).map((entry) => ({
         revision: entry.revision,
         createdAt: entry.createdAt,
-        tainted: entry.tainted,
         ...(entry.sourceJobId ? { sourceJobId: entry.sourceJobId } : {}),
         content: entry.content,
       }));
@@ -543,7 +540,6 @@ export const rememberTool: AgentTool = {
     const destructiveClear =
       action === "edit" ? isDestructiveRememberClear(store, { city, owner, bot }, memScope, input.operations, now) : false;
     const gate = evaluateRememberGate({
-      tainted: Boolean(ctx.tainted),
       personalDirectOwner: true,
       shared,
       destructiveClear,
@@ -567,7 +563,6 @@ export const rememberTool: AgentTool = {
         rolled = store.transaction(() => {
           const result = store.memoryRevisions.rollbackToRevision(docKey, input.revision as number, {
             sourceJobId: ctx.jobId,
-            tainted: Boolean(ctx.tainted),
             now,
           });
           store.setMemoryMarkdown({
@@ -617,7 +612,6 @@ export const rememberTool: AgentTool = {
         return {
           content: nextMarkdown,
           sourceJobId: ctx.jobId,
-          tainted: Boolean(ctx.tainted),
           now,
         };
       });

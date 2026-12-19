@@ -13,8 +13,8 @@ import {
   type AgentChatAnswer,
   type AgentChatRequest,
   createPolPiModels,
+  DEFAULT_POL_PI_PROVIDER_ID,
   MAX_TOOL_RESULT_IMAGE_MESSAGES,
-  POL_PI_PROVIDER_ID,
 } from "../src/pi-models.ts";
 import { boundCliToolOutput } from "../src/tool-results.ts";
 import type { AgentTool, ToolRunContext } from "../src/tools.ts";
@@ -72,7 +72,7 @@ test("prunes older tool-result images past MAX_TOOL_RESULT_IMAGE_MESSAGES while 
       return { text: "ok", model: "pol-main", tokens: 10, cut: false };
     },
   });
-  const model = models.getModel(POL_PI_PROVIDER_ID, "vision");
+  const model = models.getModel(DEFAULT_POL_PI_PROVIDER_ID, "vision");
   if (!model) throw new Error("Missing vision model");
 
   const messages: Message[] = [
@@ -199,7 +199,7 @@ test("installPolDurableSuite fits oversized tool images with default Photon proc
     const conv = await harness.createConversation(
       {
         ownership: { kind: "ownerless" },
-        agent: { model: { provider: POL_PI_PROVIDER_ID, modelId: "main" } },
+        agent: { model: { provider: DEFAULT_POL_PI_PROVIDER_ID, modelId: "main" } },
       },
       BACKGROUND_CONTEXT,
     );
@@ -284,7 +284,7 @@ test("installPolDurableSuite uses a custom ImageProcessor for fit-images extensi
     const conv = await harness.createConversation(
       {
         ownership: { kind: "ownerless" },
-        agent: { model: { provider: POL_PI_PROVIDER_ID, modelId: "main" } },
+        agent: { model: { provider: DEFAULT_POL_PI_PROVIDER_ID, modelId: "main" } },
       },
       BACKGROUND_CONTEXT,
     );
@@ -465,7 +465,7 @@ test("installPolDurableSuite omits corrupt tool images with diagnostic instead o
     const conv = await harness.createConversation(
       {
         ownership: { kind: "ownerless" },
-        agent: { model: { provider: POL_PI_PROVIDER_ID, modelId: "main" } },
+        agent: { model: { provider: DEFAULT_POL_PI_PROVIDER_ID, modelId: "main" } },
       },
       BACKGROUND_CONTEXT,
     );
@@ -567,7 +567,7 @@ test("boundCliToolOutput and bridgePolToolsToDurable pass through onShorten reco
     const conv = await harness.createConversation(
       {
         ownership: { kind: "ownerless" },
-        agent: { model: { provider: POL_PI_PROVIDER_ID, modelId: "main" } },
+        agent: { model: { provider: DEFAULT_POL_PI_PROVIDER_ID, modelId: "main" } },
       },
       BACKGROUND_CONTEXT,
     );

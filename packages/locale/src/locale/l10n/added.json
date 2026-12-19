@@ -7164,6 +7164,139 @@
     {
       "s": "Cancer",
       "ctx": "health tracking"
+    },
+    {
+      "s": "Bed presence"
+    },
+    {
+      "s": "Sleep stage"
+    },
+    {
+      "s": "Heating or cooling setting"
+    },
+    {
+      "s": "Heating or cooling power"
+    },
+    {
+      "s": "Sleep fitness score"
+    },
+    {
+      "s": "Sleep routine score"
+    },
+    {
+      "s": "Time slept"
+    },
+    {
+      "s": "Not in bed"
+    },
+    {
+      "s": "Timer"
+    },
+    {
+      "s": "Smart schedule"
+    },
+    {
+      "s": "Time in bed, this stay"
+    },
+    {
+      "s": "Time in bed, last 24 hours"
+    },
+    {
+      "s": "Latest night"
+    },
+    {
+      "s": "Updated {time}"
+    },
+    {
+      "s": "A Sleep Room records data such as air temperature and humidity all night. Check in and PhysiMind keeps that data, so you can see how the room shapes your sleep."
+    },
+    {
+      "s": "In bed",
+      "c": "mattress"
+    },
+    {
+      "s": "Your stay doesn’t end by itself. Tap “I’ve Left” when you leave."
+    },
+    {
+      "s": "You’ll stop getting this room’s data, and the next guest can check in. Data already on this device stays."
+    },
+    {
+      "s": "Someone is already checked in to {room}. If this is your room, ask the staff to free it."
+    },
+    {
+      "s": "Before you check in"
+    },
+    {
+      "s": "Your stay doesn’t end by itself. Tap “I’ve Left” when you leave, or data from whoever sleeps here next is recorded as yours."
+    },
+    {
+      "s": "One person at a time can be checked in to a room. Data from the room’s sensors goes only to the account that is checked in."
+    },
+    {
+      "s": "If you ask the Health Assistant about your stay, data from the room can be sent to the AI service."
+    },
+    {
+      "s": "No new result"
+    },
+    {
+      "s": "This room’s sensors aren’t sending data right now."
+    },
+    {
+      "s": "Couldn’t load this room’s data. Connect to the internet and try again."
+    },
+    {
+      "s": "No Eight Sleep data yet. Turn on the Eight Sleep in your room, and its data will show up here."
+    },
+    {
+      "s": "Heart rate, HRV, breathing and sleep, once it’s turned on"
+    },
+    {
+      "s": "Heart rate, HRV, breathing and sleep, for each side of the bed, once it’s turned on"
+    },
+    {
+      "s": "While you’re checked in, your heart rate, HRV, breathing and sleep from the Eight Sleep are also added to your Dashboard and Sleep page."
+    },
+    {
+      "s": "No reading from Eight Sleep"
+    },
+    {
+      "s": "May be too short: Eight Sleep disconnected for part of this time."
+    },
+    {
+      "s": "Eight Sleep works these out from the whole night. They belong to whoever slept in the bed, and aren’t a diagnosis."
+    },
+    {
+      "s": "Eight Sleep, left side"
+    },
+    {
+      "s": "Eight Sleep, right side"
+    },
+    {
+      "s": "Eight Sleep target temperature"
+    },
+    {
+      "s": "Eight Sleep mode"
+    },
+    {
+      "s": "Eight Sleep scores"
+    },
+    {
+      "s": "Eight Sleep sleep quality"
+    },
+    {
+      "s": "Eight Sleep sleep fitness"
+    },
+    {
+      "s": "Eight Sleep sleep routine"
+    },
+    {
+      "s": "Average heart rate during sleep"
+    },
+    {
+      "s": "This side’s data is used on your Dashboard and Sleep page. Nights from your own watch or ring still come first."
+    },
+    {
+      "s": "Someone slept on each side of the bed. Set your side as Priority to see its data on your Dashboard and Sleep page."
     }
   ],
   "hall": [
@@ -9435,7 +9568,7 @@
       "s": "Only this event’s hosts or this city’s coordinators can do this."
     },
     {
-      "s": "Only this city’s coordinators or the creator linked to this account can do this."
+      "s": "Only this city’s coordinators or entity operators can do this."
     },
     {
       "s": "Only this city’s coordinators can do this."
@@ -9555,12 +9688,6 @@
       "s": "Published Posts"
     },
     {
-      "s": "Creator’s city identity"
-    },
-    {
-      "s": "No linked identity"
-    },
-    {
       "s": "Source posts"
     },
     {
@@ -9585,22 +9712,52 @@
       "s": "Confirm Delete"
     },
     {
-      "s": "Edit Profile"
-    },
-    {
       "s": "People"
     },
     {
       "s": "Edit"
     },
     {
-      "s": "No members yet."
-    },
-    {
       "s": "Comments"
     },
     {
-      "s": "Link resident"
+      "s": "Add Account"
+    },
+    {
+      "s": "Remove Account"
+    },
+    {
+      "s": "Confirm Remove"
+    },
+    {
+      "s": "Link Entity"
+    },
+    {
+      "s": "New Entity"
+    },
+    {
+      "s": "Edit Entity"
+    },
+    {
+      "s": "Entity"
+    },
+    {
+      "s": "Entities"
+    },
+    {
+      "s": "Unlinked"
+    },
+    {
+      "s": "Entity name"
+    },
+    {
+      "s": "{p, plural, one {# entity} other {# entities}}"
+    },
+    {
+      "s": "Enter a valid social media account or profile link."
+    },
+    {
+      "s": "Disconnect accounts connected in Post from Embassy."
     },
     {
       "s": "{q} questions · {r} recordings · {a} archive items · {g} articles"
@@ -9688,6 +9845,27 @@
     },
     {
       "s": "Health desk"
+    },
+    {
+      "s": "Occupied since {time}"
+    },
+    {
+      "s": "Release"
+    },
+    {
+      "s": "Release {room}"
+    },
+    {
+      "s": "Release {room}?"
+    },
+    {
+      "s": "{room} is released. The next guest can check in now."
+    },
+    {
+      "s": "Check who is staying in this room first. The account checked in now stops receiving new room data, and anyone with the room code can check in. Data it already received stays with it."
+    },
+    {
+      "s": "This room has changed since the page last updated. Check it again before releasing it."
     }
   ],
   "live": [

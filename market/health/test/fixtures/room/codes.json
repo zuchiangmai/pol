@@ -3,5 +3,18 @@
   { "code": "x:room_humidity", "u": "%", "min": 0, "max": 100, "kind": "level" },
   { "code": "x:room_co2", "u": "[ppm]", "min": 0, "max": 10000, "kind": "level" },
   { "code": "x:bed_temperature", "u": "Cel", "min": 0, "max": 60, "kind": "level" },
-  { "code": "x:room_pm25", "u": "ug/m3", "min": 0, "max": 1000, "kind": "level" }
+  { "code": "x:room_pm25", "u": "ug/m3", "min": 0, "max": 1000, "kind": "level" },
+  { "code": "x:bed_occupied", "u": "{state}", "min": 0, "max": 1, "kind": "level" },
+  { "code": "x:bed_sleep_stage", "u": "{state}", "min": 0, "max": 3, "kind": "level" },
+  { "code": "x:bed_target_temperature", "u": "Cel", "min": 0, "max": 60, "kind": "level" },
+  { "code": "x:bed_level_temperature", "u": "Cel", "min": 0, "max": 60, "kind": "level" },
+  { "code": "x:bed_level", "u": "%", "min": -100, "max": 100, "kind": "level" },
+  { "code": "x:bed_mode", "u": "{state}", "min": 0, "max": 4, "kind": "level" },
+  { "code": "x:bed_sleep_fitness_score", "u": "%", "min": 0, "max": 100, "kind": "instant" },
+  { "code": "x:bed_sleep_quality_score", "u": "%", "min": 0, "max": 100, "kind": "instant" },
+  { "code": "x:bed_sleep_routine_score", "u": "%", "min": 0, "max": 100, "kind": "instant" },
+  { "code": "x:bed_time_slept", "u": "s", "min": 0, "max": 86400, "kind": "instant" },
+  { "code": "loinc:8867-4", "u": "/min", "min": 20, "max": 250, "kind": "instant" },
+  { "code": "x:daily_sleep_avg_hrv", "u": "ms", "min": 1, "max": 300, "kind": "instant" },
+  { "code": "x:daily_sleep_respiratory_rate", "u": "/min", "min": 3, "max": 60, "kind": "instant" }
 ]

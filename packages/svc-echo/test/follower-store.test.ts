@@ -52,22 +52,22 @@ test("a reassigned handle gets a new baseline, including after an observation wi
   expect(again.followerHistory(...account, after.at)).toEqual([{ at: replacement.at, count: 4 }, after]);
 });
 
-test("other watches, platforms, accounts and cities have independent histories", () => {
+test("different watches share global per-account follower history while platforms, accounts and cities stay independent", () => {
   const root = directory();
   const store = fileEchoStateStore(root, "city");
   const one = { at: start, count: 1 };
-  const two = { at: start, count: 2 };
+  const two = { at: start + hour, count: 2 };
   const three = { at: start, count: 3 };
   const four = { at: start, count: 4 };
   store.recordFollowers(...account, one);
   store.recordFollowers("other", "ins", "gallery", two);
   store.recordFollowers("watch", "x", "gallery", three);
   store.recordFollowers("watch", "ins", "photo", four);
-  expect(store.followerHistory(...account, start)).toEqual([one]);
-  expect(store.followerHistory("other", "ins", "gallery", start)).toEqual([two]);
+  expect(store.followerHistory(...account, start + hour)).toEqual([one, two]);
+  expect(store.followerHistory("other", "ins", "gallery", start + hour)).toEqual([one, two]);
   expect(store.followerHistory("watch", "x", "gallery", start)).toEqual([three]);
   expect(store.followerHistory("watch", "ins", "photo", start)).toEqual([four]);
-  expect(fileEchoStateStore(root, "other").followerHistory(...account, start)).toEqual([]);
+  expect(fileEchoStateStore(root, "other").followerHistory(...account, start + hour)).toEqual([]);
 });
 
 test("invalid clocks and absent or invalid counts cannot overwrite an observation", () => {
@@ -113,8 +113,8 @@ test("frequent manual observations cannot grow past the per-account history limi
   store.recordFollowers(...account, { at: start, count: 0 });
   const db = new DatabaseSync(join(root, "echo", "city-graph.sqlite"));
   db.exec("BEGIN");
-  const insert = db.prepare("INSERT INTO follower_samples (target,platform,handle,at,count) VALUES (?,?,?,?,?)");
-  for (let i = 1; i < 540; i++) insert.run(...account, start + i * hour, i);
+  const insert = db.prepare("INSERT INTO account_followers (account_key,at,count) VALUES (?,?,?)");
+  for (let i = 1; i < 540; i++) insert.run("ins:gallery", start + i * hour, i);
   db.exec("COMMIT");
   db.close();
   for (let i = 540; i < 543; i++) store.recordFollowers(...account, { at: start + i * hour, count: i });
@@ -122,4 +122,25 @@ test("frequent manual observations cannot grow past the per-account history limi
   expect(rows).toHaveLength(540);
   expect(rows[0]).toEqual({ at: start + 3 * hour, count: 3 });
   expect(rows.at(-1)).toEqual({ at: start + 542 * hour, count: 542 });
+});
+
+test("legacy follower_samples rows migrate once into global account_followers", () => {
+  const root = directory();
+  mkdirSync(join(root, "echo"));
+  const db = new DatabaseSync(join(root, "echo", "city-graph.sqlite"));
+  db.exec(`
+    CREATE TABLE follower_samples (
+      target TEXT NOT NULL, platform TEXT NOT NULL, handle TEXT NOT NULL,
+      at INTEGER NOT NULL, count INTEGER NOT NULL, source_id TEXT,
+      PRIMARY KEY (target, platform, handle, at)
+    ) WITHOUT ROWID;
+    INSERT INTO follower_samples VALUES ('w1','ins','gallery',${start},10,NULL);
+    INSERT INTO follower_samples VALUES ('w2','ins','gallery',${start + hour},15,NULL);
+  `);
+  db.close();
+  const store = fileEchoStateStore(root, "city");
+  expect(store.followerHistory("any-target", "ins", "gallery", start + hour)).toEqual([
+    { at: start, count: 10 },
+    { at: start + hour, count: 15 },
+  ]);
 });

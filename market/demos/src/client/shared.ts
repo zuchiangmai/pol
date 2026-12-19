@@ -176,7 +176,6 @@ export function deliverableKindLabel(kind: AgentDeliverableKind, t: DemosTransla
 }
 
 export function recapSourceFor(task: DemosTaskDetail | undefined, deliverable?: Pick<DemosDeliverable, "kind" | "body">) {
-  if (task?.tainted) return;
   if (task?.state === "done") {
     const trigger = task.events.findLast((event) => event.kind === "routine");
     const routineSource = trigger && recapSource(trigger.data);

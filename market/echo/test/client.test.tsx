@@ -44,10 +44,15 @@ function modelOf(state: Echo = makeEchoState()) {
       return "w-new";
     },
     deleteWatch: async (...args) => void asked.push(["deleteWatch", ...args]),
-    bindIdentity: async (...args) => {
-      asked.push(["bindIdentity", ...args]);
-      return { acct: "acct:test@x.com", key: "x:test" };
+    saveAccount: async (...args) => {
+      asked.push(["saveAccount", ...args]);
+      return { keys: ["x:test"], entityIds: [] };
     },
+    setAccountEntities: async (...args) => {
+      asked.push(["setAccountEntities", ...args]);
+      return { key: "x:test", entityIds: [] };
+    },
+    removeAccount: async (...args) => void asked.push(["removeAccount", ...args]),
     saveEventStructure: async (...args) => void asked.push(["saveEventStructure", ...args]),
     addLink: async (targetId, url, opts) => {
       if (targetId === CREATOR_WATCH.id) throw new Error(REFUSED.creatorOrCoord);
@@ -133,7 +138,7 @@ test("interface plugin renders 3-tab Profile Workbench in Apple HIG English, pre
   expect(asked).toEqual([["setPref", "sort", "came"]]);
   await expect(face.setProviderKey("bocha", "k")).rejects.toThrow(/Only this city’s coordinators can do this/i);
   await expect(face.addLink(CREATOR_WATCH.id, "https://x.com/a/status/1")).rejects.toThrow(
-    /Only this city’s coordinators or the creator linked to this account can do this/i,
+    /Only this city’s coordinators or entity operators can do this/i,
   );
 
   await app.dispose();
@@ -156,4 +161,15 @@ test("renders real 3-tab workbench sidebar chrome and slot-local SectionSkeleton
   expect(frame.box.querySelector(".ec-wb-sidebar .ec-wb-nav")).not.toBeNull();
   expect(frame.box.querySelector(".ec-wb-sidebar .ui-sec-skel")).not.toBeNull();
   expect(frame.box.querySelector(".ec-wb-stage .ui-sec-skel")).not.toBeNull();
+});
+
+test("anonymous visitor reads Echo overview and accounts without write controls or People toggle", async () => {
+  const { model } = modelOf(makeEchoState({ me: undefined, viewerRole: "visitor", steward: false }));
+  const { frame } = await up(model);
+  frame.open("echo");
+  await vi.waitFor(() => expect(frame.box.textContent).toContain("Overview"));
+  expect(frame.box.textContent).toContain("ZuChiangMai");
+  expect(frame.box.textContent).not.toContain("Add Account");
+  expect(frame.box.textContent).not.toContain("New Entity");
+  expect(frame.box.textContent).not.toContain("People");
 });

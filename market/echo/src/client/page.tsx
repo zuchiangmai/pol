@@ -8,8 +8,8 @@ import { type ReactNode, useLayoutEffect, useRef } from "react";
 import type {
   Echo,
   EchoAddLinkOptions,
+  EchoCreatorHandle,
   EchoEventReport,
-  EchoIdentityInput,
   EchoJudgeMeta,
   EchoMentionRole,
   EchoPref,
@@ -24,7 +24,7 @@ import type {
 import { echoCodeMap, WatchReportView } from "./event.tsx";
 import { SettingsSheet } from "./sheets-admin.tsx";
 import type { EchoStoreProps } from "./store.ts";
-import { EchoWorkbench, EditProfileSheet, NewProfileSheet } from "./workbench.tsx";
+import { AddAccountSheet, EchoWorkbench, EditAccountSheet, EditEntitySheet, NewEntitySheet } from "./workbench.tsx";
 import "@pol/ui-kit/kiln.css";
 import "./echo.css";
 
@@ -36,7 +36,17 @@ export interface EchoFace {
   saveSeed(eventId: string, patch: Partial<EchoSeed>): Promise<void>;
   saveWatch(input: EchoWatchInput, existingId?: string): Promise<string>;
   deleteWatch(targetId: string): Promise<void>;
-  bindIdentity(input: EchoIdentityInput): Promise<{ readonly acct: string; readonly key: string }>;
+  saveAccount(input: {
+    readonly accounts: readonly EchoCreatorHandle[];
+    readonly entityIds?: readonly string[];
+    readonly newEntityTitle?: string;
+  }): Promise<{ readonly keys: readonly string[]; readonly entityIds: readonly string[] }>;
+  setAccountEntities(input: {
+    readonly accountKey: string;
+    readonly entityIds: readonly string[];
+    readonly newEntityTitle?: string;
+  }): Promise<{ readonly key: string; readonly entityIds: readonly string[] }>;
+  removeAccount(accountKey: string): Promise<void>;
   saveEventStructure(
     targetId: string,
     patch: { readonly steps?: readonly EchoProcessStep[]; readonly viewpoints?: readonly EchoViewpoint[] },
@@ -66,7 +76,7 @@ export type T = EchoProps["t"];
 export function EchoPage(props: EchoProps): ReactNode {
   const { useEcho, useApps, useCity, renderFactorySlot, go, sub, t } = props;
   const city = useEcho((s) => s.city);
-  const echoLoaded = useEcho((s) => s.loaded !== false);
+  const echoLoading = useEcho((s) => s.loaded === false || s.syncing === true);
   const steward = useEcho((s) => s.steward);
   const viewerRole = useEcho((s) => s.viewerRole);
   const closed = useCity((c) => c.closed !== undefined);
@@ -110,17 +120,17 @@ export function EchoPage(props: EchoProps): ReactNode {
   );
   const line = renderFactorySlot("city.line", {});
 
-  const routeKind: "" | "accounts" | "posts" | "people" =
-    kind === "accounts" ? "accounts" : kind === "posts" ? "posts" : kind === "people" ? "people" : "";
+  const routeKind: "" | "accounts" | "posts" =
+    kind === "accounts" || kind === "add-account" || kind === "link" ? "accounts" : kind === "posts" ? "posts" : "";
 
-  const body = !city ? (
-    echoLoaded ? (
-      <p className="ec-empty">{t("Choose a city first.")}</p>
-    ) : isDirectReport ? (
+  const body = echoLoading ? (
+    isDirectReport ? (
       <SectionSkeleton variant="reader" label={subTitle ?? title} />
     ) : (
       <EchoWorkbench {...props} routeKind={routeKind} accountKey={kind === "accounts" ? id : ""} closed={closed} loading />
     )
+  ) : !city ? (
+    <p className="ec-empty">{t("Choose a city first.")}</p>
   ) : isDirectReport ? (
     <div className="ec">
       <WatchReportView key={id} {...props} id={id} panel={panel} />
@@ -134,8 +144,10 @@ export function EchoPage(props: EchoProps): ReactNode {
       {bar}
       {line}
       {body}
-      {city && kind === "new" && !closed && viewerRole !== "visitor" ? <NewProfileSheet {...props} /> : null}
-      {city && kind === "edit" && !closed && viewerRole !== "visitor" ? <EditProfileSheet {...props} targetId={id} /> : null}
+      {city && kind === "new" && !closed && steward ? <NewEntitySheet {...props} /> : null}
+      {city && kind === "edit" && !closed && viewerRole !== "visitor" ? <EditEntitySheet {...props} targetId={id} /> : null}
+      {city && kind === "add-account" && !closed && viewerRole !== "visitor" ? <AddAccountSheet {...props} /> : null}
+      {city && kind === "link" && !closed && viewerRole !== "visitor" ? <EditAccountSheet {...props} accountKey={id} /> : null}
       {city && steward && kind === "settings" && !closed ? <SettingsSheet {...props} /> : null}
     </div>
   );

@@ -24,6 +24,7 @@ import { seedMetrics } from "../src/client/lib/health/metrics/catalog.ts";
 import { codeFor } from "../src/client/lib/health/ocr/codes.ts";
 import type { Img } from "../src/client/lib/health/ocr/types.ts";
 import { importReport, type Stage } from "../src/client/ocr/ocr-flow.ts";
+import { heardOf, type RoomStay } from "../src/client/room/room-flow.ts";
 import { freshDb } from "./sqlite.ts";
 
 const NOW = Date.UTC(2026, 11, 2, 4);
@@ -1115,6 +1116,30 @@ describe("turning a page image", () => {
   });
 });
 
+const OPEN_STAY: RoomStay = {
+  stay: "AAAAAAAAAAAAAAAAAAAAAQ",
+  room: "e1-west",
+  name: "E1 West",
+  tz: "Asia/Bangkok",
+  sides: [],
+  from: 0,
+  until: 4_102_444_800_000,
+  to: null,
+  reason: null,
+  after: 0,
+  doneTo: 0,
+  reach: 0,
+  pulled: null,
+  winTo: null,
+  seen: null,
+  gap: null,
+  gapShown: false,
+  endShown: false,
+  inBed: {},
+  settle: null,
+  finished: false,
+};
+
 describe("query_sleep_room", () => {
   const H = 3_600_000;
   const roomDb = (): ToolDb => {
@@ -1139,6 +1164,10 @@ describe("query_sleep_room", () => {
         at(NOW - 10 * H, "x:room_temperature", 20),
         at(NOW - 10 * H, "x:bed_temperature", 32, "left"),
         at(NOW - 10 * H, "x:bed_temperature", 30, "right"),
+        { ...at(NOW - 10 * H, "x:bed_time_slept", 27_000), unit: "s" },
+        { ...at(NOW - 12 * H, "x:bed_occupied", 1), unit: "{state}" },
+        { ...at(NOW - 10 * H, "x:bed_occupied", 0), value: null, unit: "{state}", detail: { s: "zh/sensor.bed" } },
+        { ...at(NOW - 7 * H, "x:bed_occupied", 0), unit: "{state}" },
       ],
     });
     return { ...toolDb(), roomSeries: async (a) => h.roomSeries(a) };
@@ -1151,7 +1180,32 @@ describe("query_sleep_room", () => {
     expect(r.text).toContain("night of 2026-12-01 | E1 West | Room Temperature | avg 22 Cel, min 20, max 24 | 4 h with data");
     expect(r.text).toContain("E1 West (left side of the bed) | Bed Temperature | avg 32 Cel");
     expect(r.text).toContain("E1 West (right side of the bed) | Bed Temperature | avg 30 Cel");
-    expect(box.cites.get("r2")).toMatchObject({ kind: "obs", code: "x:bed_temperature", source: "E1 West/left" });
+    expect(r.text).toContain("| Time in bed | 2 h |");
+    expect(r.text).toContain("at least: the mattress disconnected and presence is unknown for 3 h");
+    expect(r.text).toContain("E1 West | Bed Time Slept | 7.5 h | one result for the whole night");
+    expect([...box.cites.values()]).toContainEqual(
+      expect.objectContaining({ kind: "obs", code: "x:bed_temperature", source: "E1 West/left" }),
+    );
+  });
+
+  it("counts time in bed only up to the moment readings reach, not up to now", async () => {
+    const db = freshDb();
+    seedMetrics(db);
+    const h = createHandlers(db, { now: () => NOW });
+    h.importRoom({
+      room: "e1-west",
+      name: "E1 West",
+      stay: "AAAAAAAAAAAAAAAAAAAAAQ",
+      rows: [{ metric: "x:bed_occupied", start_ms: NOW - 5 * H, end_ms: null, tz_min: 420, value: 1, unit: "{state}" }],
+    });
+    const rooms: ToolDb = { ...toolDb(), roomSeries: async (a) => h.roomSeries(a) };
+    const heard = async () => heardOf([{ ...OPEN_STAY, room: "e1-west", from: NOW - 6 * H, winTo: NOW - 3 * H }]);
+    const r = await createToolbox(rooms, () => NOW, undefined, undefined, heard).run(
+      "query_sleep_room",
+      JSON.stringify({ detail: "hours" }),
+    );
+    const hours = [...r.text.matchAll(/Time in bed \| ([\d.]+) h/g)].reduce((sum, m) => sum + Number(m[1]), 0);
+    expect(hours).toBeCloseTo(2, 1);
   });
 
   it("gives hourly rows for at most 2 days, and says when there is no room data", async () => {

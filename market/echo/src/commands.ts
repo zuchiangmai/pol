@@ -19,11 +19,12 @@ import {
 } from "@pol/app-kit";
 import type { EchoProviderId } from "@pol/contract/svc/echo";
 import { deriveEchoFollowup, EMPTY_SENTIMENT } from "./followup.ts";
+import { normalizeAccountInput, UNLINKED_ACCOUNT_TARGET } from "./identity.ts";
 import {
   CAT_MAX,
   type Echo,
   type EchoAddLinkOptions,
-  type EchoIdentityInput,
+  type EchoCreatorHandle,
   type EchoJudgeMeta,
   type EchoMentionRole,
   type EchoMentionView,
@@ -46,6 +47,8 @@ interface EchoRefusalCatalog {
   readonly coordinator: string;
   readonly badUrl: string;
   readonly badTitle: string;
+  readonly badAccount: string;
+  readonly oauthAccount: string;
   readonly badReel: string;
   readonly privateEvent: string;
   readonly noService: string;
@@ -65,7 +68,17 @@ export interface EchoCommandOps {
   saveSeed(eventId: string, patch: Partial<EchoSeed>): Promise<void>;
   saveWatch(input: EchoWatchInput, existingId?: string): Promise<string>;
   deleteWatch(targetId: string): Promise<void>;
-  bindIdentity(input: EchoIdentityInput): Promise<{ readonly acct: string; readonly key: string }>;
+  saveAccount(input: {
+    readonly accounts: readonly EchoCreatorHandle[];
+    readonly entityIds?: readonly string[];
+    readonly newEntityTitle?: string;
+  }): Promise<{ readonly keys: readonly string[]; readonly entityIds: readonly string[] }>;
+  setAccountEntities(input: {
+    readonly accountKey: string;
+    readonly entityIds: readonly string[];
+    readonly newEntityTitle?: string;
+  }): Promise<{ readonly key: string; readonly entityIds: readonly string[] }>;
+  removeAccount(accountKey: string): Promise<void>;
   saveEventStructure(
     targetId: string,
     patch: { readonly steps?: readonly EchoProcessStep[]; readonly viewpoints?: readonly EchoViewpoint[] },
@@ -236,21 +249,6 @@ const creatorHandleSchema = s.object({
   trust: s.optional(s.oneOf("self", "steward", "observed")),
 });
 
-const personNodeSchema = s.object({
-  id: s.string(),
-  did: s.optional(s.string()),
-  name: s.string(),
-  handle: s.optional(s.string()),
-  resident: s.boolean(),
-  roles: s.array(s.string()),
-  identities: s.array(creatorHandleSchema),
-  ownPostCount: s.int(),
-  replyCount: s.int(),
-  views: s.int(),
-  eng: s.int(),
-  latestAt: s.optional(s.int()),
-});
-
 const summaryWatchSchema = s.object({
   id: s.string(),
   code: s.string(),
@@ -409,6 +407,7 @@ function codeMapOf(snap: Echo): ReadonlyMap<string, string> {
 function resolveTarget(snap: Echo, rawTarget: string): string | undefined {
   const trimmed = rawTarget.trim();
   if (trimmed === "") return undefined;
+  if (trimmed === UNLINKED_ACCOUNT_TARGET) return UNLINKED_ACCOUNT_TARGET;
   let decoded = trimmed;
   try {
     decoded = decodeURIComponent(trimmed);
@@ -499,6 +498,8 @@ function mapEchoError(err: unknown, refused: EchoRefusalCatalog, fallbackNextSte
       [refused.badReel, "invalid", "Use confirmed Instagram Reel keys and new observations in Unix milliseconds.", "items"],
       [refused.badUrl, "invalid", "Pass a valid http:// or https:// URL.", "url"],
       [refused.badTitle, "invalid", "Pass a non-empty --title for the watch.", "title"],
+      [refused.badAccount, "invalid", "Pass a valid @handle or social profile URL.", "account"],
+      [refused.oauthAccount, "forbidden", "Disconnect Post OAuth accounts in Embassy.", "accountKey"],
       [refused.privateEvent, "forbidden", "Private link-only events cannot be searched on the public web.", "target"],
       [refused.noService, "unavailable", "Enable svc.echo on the city host before running search or quota commands.", undefined],
       [refused.noAi, "unavailable", "Enable svc.ai on the city host before requesting AI query suggestions.", undefined],
@@ -966,56 +967,6 @@ export function echoCommands(ops: EchoCommandOps) {
         };
       },
     }),
-    people: cmd({
-      doc: "List community members and external contributors in the Echo interaction graph.",
-      effect: "read",
-      args: s.object({
-        residentOnly: s.optional(s.doc(s.boolean(), "When true, return only city residents")),
-        limit: s.optional(s.doc(s.int(), "Maximum number of people to return")),
-        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
-      }),
-      ret: s.object({
-        total: s.int(),
-        items: s.array(personNodeSchema),
-        nextCursor: s.optional(s.string()),
-      }),
-      nextStep: "Check local device storage and retry echo.people.",
-      async run(args) {
-        const snap = await ops.readEcho();
-        const rawPeople = (snap.people ?? []).filter((p) => (args.residentOnly ? p.resident : true));
-        const mapped = rawPeople.map((p) => ({
-          id: p.id,
-          ...(p.did ? { did: p.did } : {}),
-          name: p.name,
-          ...(p.handle ? { handle: p.handle } : {}),
-          resident: p.resident,
-          roles: [...p.roles],
-          identities: p.identities.map((h) => ({
-            pf: h.pf,
-            handle: h.handle,
-            ...(h.acct ? { acct: h.acct } : {}),
-            ...(h.id ? { id: h.id } : {}),
-            ...(h.url ? { url: h.url } : {}),
-            ...(h.mode ? { mode: h.mode } : {}),
-            ...(h.trust ? { trust: h.trust } : {}),
-          })),
-          ownPostCount: p.ownPostCount,
-          replyCount: p.replyCount,
-          views: p.views,
-          eng: p.eng,
-          ...(p.latestAt !== undefined ? { latestAt: p.latestAt } : {}),
-        }));
-        const paged = paginateItems(mapped, args.limit, args.cursor);
-        return {
-          ok: true,
-          data: {
-            total: mapped.length,
-            items: paged.items,
-            ...(paged.nextCursor !== undefined ? { nextCursor: paged.nextCursor } : {}),
-          },
-        };
-      },
-    }),
     quota: cmd({
       doc: "Read Echo follower counts and history, account sync status, channels, providers, and quota usage.",
       effect: "read",
@@ -1218,36 +1169,89 @@ export function echoCommands(ops: EchoCommandOps) {
           return { id: resolved, removed: true };
         }),
     }),
-    bindIdentity: cmd({
-      doc: "Bind or merge an external social account identity to a resident or actor.",
+    saveAccount: cmd({
+      doc: "Add one or more social media accounts to Echo and optionally link them to organizations/entities.",
       effect: "write",
       args: s.object({
-        acct: s.doc(s.text(600), "Standard acct:user@host URI, handle, or profile URL"),
-        actorDid: s.optional(s.doc(s.string(120), "Resident DID to bind this external account to")),
-        actorName: s.optional(s.doc(s.string(120), "Display name when binding to a non-resident actor")),
-        url: s.optional(s.doc(s.string(600), "Canonical profile URL (Schema.org sameAs)")),
-        id: s.optional(s.doc(s.string(160), "Immutable platform account ID (such as WeChat __biz or gh_)")),
-        off: s.optional(s.doc(s.boolean(), "When true, unbind this external account")),
+        account: s.optional(s.doc(s.string(600), "Single social media @handle or profile URL")),
+        accounts: s.optional(s.doc(s.array(s.string(600), 24), "Social media @handles or profile URLs")),
+        handles: s.optional(s.doc(s.array(creatorHandleSchema, 24), "Structured social media account handles")),
+        entityIds: s.optional(s.doc(s.array(s.string(600), 24), "Entity IDs, slugs, or short codes to associate")),
+        newEntityTitle: s.optional(s.doc(s.string(120), "Optional new organization/entity name to create and associate")),
       }),
       ret: s.object({
-        acct: s.string(),
-        key: s.string(),
-        bound: s.boolean(),
+        keys: s.array(s.string()),
+        entityIds: s.array(s.string()),
       }),
       errs: {
-        forbidden: "Sign in as a city resident to bind an external identity.",
+        invalid: "Enter a valid social media account or profile link.",
+        forbidden: "Insufficient permissions to add this account.",
       },
       run: (args) =>
-        guard("Sign in as a city resident and retry echo.bindIdentity.", async () => {
-          const res = await ops.bindIdentity({
-            acct: args.acct,
-            ...(args.actorDid !== undefined ? { actorDid: args.actorDid } : {}),
-            ...(args.actorName !== undefined ? { actorName: args.actorName } : {}),
-            ...(args.url !== undefined ? { url: args.url } : {}),
-            ...(args.id !== undefined ? { id: args.id } : {}),
-            ...(args.off !== undefined ? { off: args.off } : {}),
+        guard("Verify account handle and entity permissions, then retry echo.saveAccount.", async () => {
+          const snap = await ops.readEcho();
+          const parsedHandles: EchoCreatorHandle[] = [...(args.handles ?? [])];
+          const rawList = [...(args.account ? [args.account] : []), ...(args.accounts ?? [])];
+          for (const raw of rawList) {
+            const p = normalizeAccountInput(raw);
+            if (p.handle) parsedHandles.push(p.handle);
+          }
+          const resolvedEntityIds = (args.entityIds ?? []).map((id) => resolveTarget(snap, id) ?? id);
+          const data = await ops.saveAccount({
+            accounts: parsedHandles,
+            entityIds: resolvedEntityIds,
+            ...(args.newEntityTitle !== undefined ? { newEntityTitle: args.newEntityTitle } : {}),
           });
-          return { ok: true, data: { acct: res.acct, key: res.key, bound: args.off !== true } };
+          return { ok: true, data };
+        }),
+    }),
+    setAccountEntities: cmd({
+      doc: "Associate or unlink a social media account across one or more organizations/entities.",
+      effect: "write",
+      args: s.object({
+        accountKey: s.doc(s.text(240), "Normalized account key (platform:handle, e.g. x:zuchiangmai)"),
+        entityIds: s.doc(s.array(s.string(600), 24), "Entity IDs, slugs, or short codes to associate (empty array unlinks)"),
+        newEntityTitle: s.optional(s.doc(s.string(120), "Optional new organization/entity name to create and associate")),
+      }),
+      ret: s.object({
+        key: s.string(),
+        entityIds: s.array(s.string()),
+      }),
+      errs: {
+        invalid: "Enter a valid social media account or profile link.",
+        forbidden: "Insufficient permissions to update account entity links.",
+      },
+      run: (args) =>
+        guard("Verify account key and entity permissions, then retry echo.setAccountEntities.", async () => {
+          const snap = await ops.readEcho();
+          const resolvedEntityIds = args.entityIds.map((id) => resolveTarget(snap, id) ?? id);
+          const data = await ops.setAccountEntities({
+            accountKey: args.accountKey,
+            entityIds: resolvedEntityIds,
+            ...(args.newEntityTitle !== undefined ? { newEntityTitle: args.newEntityTitle } : {}),
+          });
+          return { ok: true, data };
+        }),
+    }),
+    removeAccount: cmd({
+      doc: "Remove a non-OAuth social media account from Echo and unlink it from all entities.",
+      effect: "write",
+      confirm: true,
+      args: s.object({
+        accountKey: s.doc(s.text(240), "Normalized account key (platform:handle, e.g. x:zuchiangmai)"),
+      }),
+      ret: s.object({
+        key: s.string(),
+        removed: s.boolean(),
+      }),
+      errs: {
+        invalid: "Enter a valid social media account or profile link.",
+        forbidden: "Only city coordinators can remove non-OAuth social media accounts.",
+      },
+      run: (args) =>
+        guard("Verify coordinator permissions and retry echo.removeAccount.", async () => {
+          await ops.removeAccount(args.accountKey);
+          return { ok: true, data: { key: args.accountKey, removed: true } };
         }),
     }),
     saveStructure: cmd({

@@ -191,14 +191,13 @@ test("a paused assistant keeps projects and manual choices while a stale device 
   expect(resumed.evidence).toEqual([a]);
 });
 
-test("a delegated, group, quoted, tainted or attached message cannot change review", async () => {
+test("a delegated, group, quoted or attached message cannot change review", async () => {
   const { provider, runner, read } = start(":memory:", true);
   const ask = "Pause automatic learning.";
   const group = `dmr_${"e".repeat(24)}_${"f".repeat(24)}_0`;
   for (const input of [
     { id: group, continueBot: false },
     { ask: "My editor said: " + ask },
-    { tainted: true },
     { attachments: [{ name: "notes.txt", mime: "text/plain", text: "A sample." }] },
   ]) {
     await provider.call("start", { bot, ask, ...input }, ctx);

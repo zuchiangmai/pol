@@ -20,42 +20,6 @@ afterEach(() => {
   for (const close of cleanup.splice(0).reverse()) close();
 });
 
-test("a handoff to an existing bot keeps the incoming files through a queued restart", async () => {
-  const root = workspace();
-  const first = mount(root, false);
-  const editor = first.runner.start(asker, { bot: "editor", ask: "Draft" });
-  await first.runner.drain();
-  const source = first.runner.start(asker, { bot: "research", ask: "Find sources" });
-  await first.runner.drain();
-  await first.sandbox.stageFiles?.(
-    teamComputerKey(asker),
-    [{ path: "bots/research/handoff.txt", bytes: Buffer.from("source artifact") }],
-    5000,
-  );
-  const delivered = await first.runner.handoff(asker, {
-    fromBot: "research",
-    toBot: "editor",
-    fromJob: source.job,
-    summary: "source",
-    ask: "continue",
-    includeWorkspace: true,
-  });
-  expect(delivered.job).toBe(editor.job);
-  first.close();
-  const next = mount(root, false);
-  next.faults.chatOnly = true;
-  await next.runner.drain();
-  expect(next.store.getJob(editor.job)?.state).toBe("done");
-  expect(next.faults.exports).toBe(0);
-  expect(next.vm.vmDirs.size).toBe(0);
-  next.faults.chatOnly = false;
-  next.runner.say(asker, editor.job, "Read the handoff");
-  await next.runner.drain();
-  const dir = next.vm.vmDirs.values().next().value?.workspace;
-  if (!dir) throw new Error("Expected a resumed bot workspace");
-  expect(readFileSync(join(dir, "bots/editor/handoff.txt"), "utf8")).toBe("source artifact");
-});
-
 function workspace() {
   const root = mkdtempSync(join(tmpdir(), "pol-agent-restore-"));
   cleanup.push(() => rmSync(root, { recursive: true, force: true }));

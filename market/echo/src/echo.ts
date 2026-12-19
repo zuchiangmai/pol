@@ -1,64 +1,16 @@
-import {
-  type AppContext,
-  articleWorkGroupKey,
-  cell,
-  checkedIn,
-  creatorMatches,
-  type DomainCalendarSnap,
-  derive,
-  domainCalendarOf,
-  evalPersonCohort,
-  foldCohorts,
-  type Happening,
-  Hidden,
-  hostsOf,
-  type Item,
-  isCreditUrl,
-  type Material,
-  Materials,
-  newKey,
-  type PAGE_SERVICES,
-  ref,
-  resolveCardContacts,
-  resolveCityDid,
-  reviewersOf,
-  sameData,
-  localReady as unitReady,
-} from "@pol/app-kit";
+import { type AppContext, type CityView, cell, derive, Hidden, Materials, newKey, type PAGE_SERVICES, ref } from "@pol/app-kit";
 import { ECHO_CHANNELS, type EchoChannelId, type EchoProviderId } from "@pol/contract/svc/echo";
+import { SOCIAL_ENTITY_NAME_MAX, SOCIAL_ENTITY_TYPE, SOCIAL_PLATFORMS, type SocialPlatform } from "@pol/contract/svc/social";
 import { type EchoCommandOps, echoCommands } from "./commands.ts";
+import { deriveEchoFollowup, EMPTY_SENTIMENT } from "./followup.ts";
 import {
-  deriveEchoFollowup,
-  derivePeopleGraph,
-  discoverUntrackedPostAccounts,
-  EMPTY_SENTIMENT,
-  liveSummaryOf,
-  sentimentSummaryOf,
-} from "./followup.ts";
-import {
+  cityAccountRecordKey,
   identityKeyOf,
   isPlatformQuery,
   isPublicPlatformHost,
-  normalizeAccountInput,
   normalizeStoredHandle,
-  toAcctUri,
+  UNLINKED_ACCOUNT_TARGET,
 } from "./identity.ts";
-import {
-  categoryBandOf,
-  cityRipplesOf,
-  creatorWorksAndDualOf,
-  dayOf,
-  foldMentionsForEvent,
-  foldMentionsForTarget,
-  headlineOf,
-  outwardSummaryOf,
-  periodSummaryOf,
-  platformStatsOf,
-  resolveEventStructure,
-  retainMetrics,
-  timelineAndSpikes,
-  turnoutOf,
-} from "./metrics.ts";
 import {
   CAT_MAX,
   type Echo,
@@ -73,7 +25,6 @@ import {
   type EchoEvent,
   type EchoEventReport,
   type EchoEventWatchView,
-  type EchoIdentityInput,
   type EchoJobView,
   type EchoJudgeMeta,
   type EchoMentionRole,
@@ -87,7 +38,6 @@ import {
   type EchoResidentOption,
   type EchoSeed,
   type EchoServiceView,
-  type EchoUntrackedEvent,
   type EchoVerdict,
   type EchoViewerRole,
   type EchoViewpoint,
@@ -100,45 +50,31 @@ import { queriesOf, suggestPrompt, termsOf } from "./plan.ts";
 import {
   type CreatorHandleBody,
   Identities,
-  type IdentityBody,
   Judges,
   type LocalNote,
-  type MentionBody,
-  Mentions,
   Notes,
   Prefs,
   type ProcessStepBody,
   parseUrlLocally,
-  postText,
   Seeds,
-  type SnapBody,
+  SnapCache,
   type ViewpointBody,
   type WatchBody,
   Watches,
 } from "./records.ts";
-import { echoUnit } from "./units.ts";
 
-type Ctx = AppContext<
-  (typeof PAGE_SERVICES)[number] | "data",
-  "svc.echo" | "svc.link" | "svc.ai" | "domain.events" | "domain.card" | "domain.who"
->;
-
-interface LinkFacts {
-  readonly at?: number;
-  readonly author?: string;
-  readonly title?: string;
-  readonly quote?: string;
-  readonly snap?: SnapBody;
-}
+type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data", "svc.echo" | "svc.ai">;
 
 export const REFUSED = {
   signIn: "Sign in as a resident of this city to add a link.",
   resident: "Only residents of this city can add Echo links.",
   hostOrCoord: "Only this event’s hosts or this city’s coordinators can do this.",
-  creatorOrCoord: "Only this city’s coordinators or the creator linked to this account can do this.",
+  creatorOrCoord: "Only this city’s coordinators or entity operators can do this.",
   coordinator: "Only this city’s coordinators can do this.",
   badUrl: "Enter a link that starts with http:// or https://.",
   badTitle: "Enter a name to track.",
+  badAccount: "Enter a valid social media account or profile link.",
+  oauthAccount: "Disconnect accounts connected in Post from Embassy.",
   badReel: "Choose confirmed Instagram Reels and use current play counts.",
   privateEvent: "Private events open only to people with the link aren’t searched on the web.",
   noService: "Echo search isn’t turned on in this city.",
@@ -148,26 +84,16 @@ export const REFUSED = {
 
 const DEFAULT_SOURCES = ["hn", "github", "mastodon"] as const;
 const LEGACY_DEFAULT_SOURCES = ["bsky", "hn", "github", "mastodon", "reddit"];
+const ECHO_CHANNEL_SET: ReadonlySet<string> = new Set(ECHO_CHANNELS);
 
 function sourcesOf(saved: readonly string[]): string[] {
   const legacy = saved.length === LEGACY_DEFAULT_SOURCES.length && LEGACY_DEFAULT_SOURCES.every((id) => saved.includes(id));
   return saved.length === 0 || legacy ? [...DEFAULT_SOURCES] : [...saved];
 }
-const ECHO_CHANNEL_SET: ReadonlySet<string> = new Set(ECHO_CHANNELS);
 
 function handleChannelsOf(handles: readonly { readonly pf: string }[]): string[] {
   return [...new Set(handles.map((h) => h.pf.toLowerCase()).filter((pf) => ECHO_CHANNEL_SET.has(pf)))];
 }
-
-const EMPTY_SEED: EchoSeed = {
-  cat: "",
-  tags: [],
-  exclude: [],
-  accounts: [],
-  links: [],
-  queries: [],
-  sources: [...DEFAULT_SOURCES],
-};
 
 const EMPTY_PERIOD = (key: EchoPeriodKey) => ({
   key,
@@ -183,53 +109,21 @@ const EMPTY_PERIOD = (key: EchoPeriodKey) => ({
   pendingTotal: 0,
 });
 
-const EMPTY: Echo = {
-  loaded: false,
-  city: null,
-  me: undefined,
-  viewerRole: "visitor",
-  steward: false,
-  aiAvailable: false,
-  echoServiceAvailable: false,
-  events: [],
-  myEvents: [],
-  untrackedEvents: [],
-  residents: [],
-  badgeOptions: [],
-  reports: new Map(),
-  watches: [],
-  watchReports: new Map(),
-  periods: {
-    "30d": EMPTY_PERIOD("30d"),
-    "90d": EMPTY_PERIOD("90d"),
-    all: EMPTY_PERIOD("all"),
-  },
-  categories: [],
-  covers: new Map(),
-  service: null,
-  jobs: new Map(),
-  accounts: [],
-  contents: [],
-  topics: [],
-  people: [],
-  sentiment: EMPTY_SENTIMENT,
-  discoveredAccounts: [],
-};
-
 const json = (x: unknown): string => JSON.stringify(x, (_k, v: unknown) => (v instanceof Map ? [...v] : v));
-const same = (a: unknown, b: unknown): boolean => json(a) === json(b);
-const keepRef = <T>(was: T, next: T): T => (same(was, next) ? was : next);
+const same = (a: unknown, b: unknown): boolean => a === b || json(a) === json(b);
+const keepRef = <T>(was: T, next: T): T => (was === next || same(was, next) ? was : next);
 
 function keptMap<V>(was: ReadonlyMap<string, V>, next: ReadonlyMap<string, V>): ReadonlyMap<string, V> {
+  if (was === next) return was;
   const out = new Map<string, V>();
   let changed = was.size !== next.size;
   const before = [...was.keys()];
   let i = 0;
   for (const [key, value] of next) {
     const old = was.get(key);
-    const kept = old !== undefined && same(old, value) ? old : value;
-    if (kept !== old || before[i] !== key) changed = true;
-    out.set(key, kept);
+    const keptVal = old !== undefined && (old === value || same(old, value)) ? old : value;
+    if (keptVal !== old || before[i] !== key) changed = true;
+    out.set(key, keptVal);
     i += 1;
   }
   return changed ? out : was;
@@ -238,6 +132,7 @@ function keptMap<V>(was: ReadonlyMap<string, V>, next: ReadonlyMap<string, V>): 
 function kept(was: Echo, next: Echo): Echo {
   const out: Echo = {
     ...(next.loaded !== undefined ? { loaded: next.loaded } : {}),
+    ...(next.syncing ? { syncing: true } : {}),
     city: keepRef(was.city, next.city),
     me: next.me,
     viewerRole: next.viewerRole,
@@ -254,64 +149,23 @@ function kept(was: Echo, next: Echo): Echo {
     watchReports: keptMap(was.watchReports, next.watchReports),
     periods: keepRef(was.periods, next.periods),
     categories: keepRef(was.categories, next.categories),
-    covers: keepRef(was.covers, next.covers),
+    covers: keptMap(was.covers, next.covers),
     service: keepRef(was.service, next.service),
     jobs: keptMap(was.jobs, next.jobs),
     ...(next.accounts !== undefined ? { accounts: keepRef(was.accounts ?? [], next.accounts) } : {}),
     ...(next.contents !== undefined ? { contents: keepRef(was.contents ?? [], next.contents) } : {}),
     ...(next.topics !== undefined ? { topics: keepRef(was.topics ?? [], next.topics) } : {}),
-    ...(next.people !== undefined ? { people: keepRef(was.people ?? [], next.people) } : {}),
+    people: [],
     ...(next.sentiment !== undefined ? { sentiment: keepRef(was.sentiment ?? EMPTY_SENTIMENT, next.sentiment) } : {}),
     ...(next.discoveredAccounts !== undefined
       ? { discoveredAccounts: keepRef(was.discoveredAccounts ?? [], next.discoveredAccounts) }
       : {}),
   };
-  return (Object.keys(out) as (keyof Echo)[]).every((k) => out[k] === was[k]) ? was : out;
-}
-
-function coverOf(h: Happening, pictures: ReadonlyMap<string, EchoCover>): EchoCover | undefined {
-  const file = (h.body as { coverFile?: unknown }).coverFile;
-  if (file !== null && typeof file === "object") {
-    const blob = file as { $type?: unknown; ref?: unknown; mime?: unknown };
-    if (blob.$type === "blob" && blob.ref !== null && blob.ref !== undefined && typeof blob.mime === "string") {
-      return { cid: String(blob.ref), type: blob.mime };
-    }
-  }
-  return h.body.cover ? pictures.get(h.body.cover) : undefined;
-}
-
-function eventOf(
-  h: Happening,
-  city: string,
-  hosts: readonly string[],
-  coordinators: ReadonlySet<string>,
-  now: number,
-  cover = "",
-): EchoEvent {
-  const speakers = [...new Set((h.body.agenda ?? []).map((a) => a.who.trim().slice(0, 40)).filter((x) => x !== ""))].slice(0, 8);
-  return {
-    id: h.ref,
-    polis: city,
-    host: h.host,
-    hosts,
-    selfHosted: !coordinators.has(h.host),
-    title: h.body.title,
-    start: h.body.start,
-    end: h.body.end > h.body.start ? h.body.end : null,
-    tz: h.body.tz,
-    place: h.body.place,
-    about: h.body.about,
-    scope: h.body.scope === "link" ? "link" : "",
-    cover,
-    state:
-      h.body.cancelled || h.body.state === "cancelled"
-        ? "cancelled"
-        : h.body.state === "live" || h.body.state === "ended"
-          ? h.body.state
-          : "",
-    started: h.body.start <= now,
-    speakers,
-  };
+  return Boolean(out.syncing) === Boolean(was.syncing) &&
+    out.loaded === was.loaded &&
+    (Object.keys(out) as (keyof Echo)[]).every((k) => out[k] === was[k])
+    ? was
+    : out;
 }
 
 function parseAccountSync(entry: unknown): EchoAccountSync[] {
@@ -383,8 +237,10 @@ function parseAccountAudience(entry: unknown): EchoAccountAudience[] {
   ];
 }
 
-function parseServiceState(raw: Record<string, unknown>): EchoServiceView {
-  const rawCh = Array.isArray(raw.channels) ? raw.channels : [];
+function parseServiceState(raw: unknown): EchoServiceView | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const rawCh = Array.isArray(obj.channels) ? obj.channels : [];
   const channels: EchoChannelStatus[] = [];
   for (const x of rawCh) {
     if (!x || typeof x !== "object") continue;
@@ -399,7 +255,7 @@ function parseServiceState(raw: Record<string, unknown>): EchoServiceView {
       ...(typeof o.provider === "string" && o.provider ? { provider: o.provider } : {}),
     });
   }
-  const rawProv = Array.isArray(raw.providers) ? raw.providers : [];
+  const rawProv = Array.isArray(obj.providers) ? obj.providers : [];
   const providers: EchoProviderStatus[] = [];
   for (const x of rawProv) {
     if (!x || typeof x !== "object") continue;
@@ -409,21 +265,15 @@ function parseServiceState(raw: Record<string, unknown>): EchoServiceView {
     const from = o.from === "city" || o.from === "host" ? o.from : "";
     providers.push({ id, status, from });
   }
-  const capsObj = raw.caps && typeof raw.caps === "object" ? (raw.caps as Record<string, unknown>) : {};
-  const usageObj = raw.usage && typeof raw.usage === "object" ? (raw.usage as Record<string, unknown>) : {};
+  const capsObj = obj.caps && typeof obj.caps === "object" ? (obj.caps as Record<string, unknown>) : {};
+  const usageObj = obj.usage && typeof obj.usage === "object" ? (obj.usage as Record<string, unknown>) : {};
   return {
     channels,
     providers,
-    ...(Array.isArray(raw.audiences) ? { audiences: raw.audiences.flatMap(parseAccountAudience) } : {}),
-    ...(Array.isArray(raw.sync) ? { sync: raw.sync.flatMap(parseAccountSync) } : {}),
-    caps: {
-      run: Number(capsObj.run ?? 40),
-      month: Number(capsObj.month ?? 400),
-    },
-    usage: {
-      month: String(usageObj.month ?? ""),
-      calls: Number(usageObj.calls ?? 0),
-    },
+    ...(Array.isArray(obj.audiences) ? { audiences: obj.audiences.flatMap(parseAccountAudience) } : {}),
+    ...(Array.isArray(obj.sync) ? { sync: obj.sync.flatMap(parseAccountSync) } : {}),
+    caps: { run: Number(capsObj.run ?? 40), month: Number(capsObj.month ?? 400) },
+    usage: { month: String(usageObj.month ?? ""), calls: Number(usageObj.calls ?? 0) },
   };
 }
 
@@ -488,12 +338,7 @@ function cleanViewpoints(vps: readonly EchoViewpoint[] | undefined): ViewpointBo
     const title = vp.title.trim().slice(0, 100);
     const desc = vp.desc?.trim().slice(0, 280);
     if (!id || !title) continue;
-    out.push({
-      id,
-      stance: vp.stance,
-      title,
-      ...(desc ? { desc } : {}),
-    });
+    out.push({ id, stance: vp.stance, title, ...(desc ? { desc } : {}) });
   }
   return out;
 }
@@ -531,26 +376,351 @@ function cleanHandles(handles: readonly EchoCreatorHandle[] | undefined): Creato
   return out;
 }
 
+function cleanEntityKey(title: string, now: number): string {
+  const slug = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 36);
+  return slug.length >= 2 ? slug : `org-${newKey(now, title)}`;
+}
+
 function recapNote(value: LocalNote | undefined) {
   if (!value) return { note: "" };
   const { text, ...noteCredits } = value;
   return { note: text, noteCredits };
 }
 
+interface ParsedHostSnapshot {
+  readonly echo: Echo;
+  readonly recap: EchoRecap;
+  readonly domainGraph: EchoDomainSnapshot;
+}
+
+function parseHostSnapshot(raw: string, aiAvailable: boolean, echoServiceAvailable: boolean): ParsedHostSnapshot | undefined {
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) return undefined;
+  const root = data as Record<string, unknown>;
+  if (!root.echo || typeof root.echo !== "object") return undefined;
+  const e = root.echo as Record<string, unknown>;
+  const reports = new Map<string, EchoEventReport>(Array.isArray(e.reports) ? (e.reports as [string, EchoEventReport][]) : []);
+  const watchReports = new Map<string, EchoWatchView>(Array.isArray(e.watchReports) ? (e.watchReports as [string, EchoWatchView][]) : []);
+  for (const [evId, rep] of reports) {
+    if (watchReports.has(evId)) continue;
+    const evView: EchoEventWatchView = {
+      kind: "event",
+      id: rep.event.id,
+      polis: rep.event.polis,
+      title: rep.event.title,
+      about: rep.event.about,
+      start: rep.event.start,
+      end: rep.event.end,
+      tz: rep.event.tz,
+      place: rep.event.place,
+      speakers: rep.event.speakers,
+      cat: rep.seed.cat,
+      eventRef: rep.event.id,
+      canManage: rep.canManage,
+      canAddLink: rep.canManage,
+      terms: rep.seed.tags.length > 0 ? rep.seed.tags : [rep.event.title],
+      exclude: rep.seed.exclude ?? [],
+      accounts: rep.seed.accounts,
+      links: rep.seed.links,
+      queries: rep.seed.queries,
+      sources: rep.seed.sources,
+      steps: rep.steps ?? [],
+      viewpoints: rep.viewpoints ?? [],
+      platformStats: rep.platformStats ?? [],
+      mentions: rep.mentions,
+      confirmed: rep.confirmed,
+      pending: rep.pending,
+      excluded: rep.excluded ?? [],
+      excludedCount: rep.excludedCount,
+      outward: rep.outward,
+      timeline: rep.timeline,
+      spikes: rep.spikes,
+      turnout: rep.turnout,
+      city: rep.city,
+      band: rep.band,
+      headline: rep.headline,
+      note: rep.note,
+      ageDays: rep.ageDays,
+      ...(rep.sentiment ? { sentiment: rep.sentiment } : {}),
+      ...(rep.liveSummary ? { liveSummary: rep.liveSummary } : {}),
+    };
+    watchReports.set(evId, evView);
+  }
+  const covers = new Map<string, EchoCover>(Array.isArray(e.covers) ? (e.covers as [string, EchoCover][]) : []);
+  const jobs = new Map<string, EchoJobView>();
+  if (Array.isArray(e.jobs)) {
+    for (const entry of e.jobs) {
+      if (!Array.isArray(entry) || typeof entry[0] !== "string") continue;
+      const parsed = parseJobView(entry[1]);
+      if (parsed) jobs.set(entry[0], parsed);
+    }
+  }
+  const echoSnap: Echo = {
+    loaded: true,
+    city: (e.city as Echo["city"]) ?? null,
+    me: typeof e.me === "string" ? e.me : undefined,
+    viewerRole: (e.viewerRole as EchoViewerRole) ?? "visitor",
+    steward: e.steward === true,
+    aiAvailable,
+    echoServiceAvailable,
+    events: Array.isArray(e.events) ? (e.events as EchoEvent[]) : [],
+    myEvents: Array.isArray(e.myEvents) ? (e.myEvents as EchoEvent[]) : [],
+    untrackedEvents: Array.isArray(e.untrackedEvents) ? (e.untrackedEvents as Echo["untrackedEvents"]) : [],
+    residents: Array.isArray(e.residents) ? (e.residents as EchoResidentOption[]) : [],
+    badgeOptions: Array.isArray(e.badgeOptions) ? (e.badgeOptions as { readonly id: string; readonly title: string }[]) : [],
+    reports,
+    watches: Array.isArray(e.watches) ? (e.watches as EchoWatchSummary[]) : [],
+    watchReports,
+    periods: (e.periods as Echo["periods"]) ?? {
+      "30d": EMPTY_PERIOD("30d"),
+      "90d": EMPTY_PERIOD("90d"),
+      all: EMPTY_PERIOD("all"),
+    },
+    categories: Array.isArray(e.categories) ? (e.categories as string[]) : [],
+    covers,
+    service: parseServiceState(e.service),
+    jobs,
+    accounts: Array.isArray(e.accounts) ? (e.accounts as NonNullable<Echo["accounts"]>) : [],
+    contents: Array.isArray(e.contents) ? (e.contents as NonNullable<Echo["contents"]>) : [],
+    topics: Array.isArray(e.topics) ? (e.topics as NonNullable<Echo["topics"]>) : [],
+    people: [],
+    sentiment: (e.sentiment as NonNullable<Echo["sentiment"]>) ?? EMPTY_SENTIMENT,
+    discoveredAccounts: Array.isArray(e.discoveredAccounts) ? (e.discoveredAccounts as EchoCreatorHandle[]) : [],
+  };
+  const r = root.recap && typeof root.recap === "object" ? (root.recap as Record<string, unknown>) : undefined;
+  const recapRows = new Map<string, EchoRecapRow>(Array.isArray(r?.rows) ? (r.rows as [string, EchoRecapRow][]) : []);
+  const dg = root.domainGraph && typeof root.domainGraph === "object" ? (root.domainGraph as Record<string, unknown>) : undefined;
+  const domainGraph: EchoDomainSnapshot = {
+    accountsByDid: {},
+    people: [],
+    eventEchoes: (dg?.eventEchoes as EchoDomainSnapshot["eventEchoes"]) ?? {},
+    workEchoes: (dg?.workEchoes as EchoDomainSnapshot["workEchoes"]) ?? {},
+  };
+  return {
+    echo: echoSnap,
+    recap: { loaded: true, rows: recapRows },
+    domainGraph,
+  };
+}
+
+function emptyEchoFor(view: CityView, aiAvailable: boolean, echoServiceAvailable: boolean): Echo {
+  const isSteward = Boolean(view.me && view.roles.includes("coordinator"));
+  const viewerRole: EchoViewerRole = isSteward ? "coordinator" : view.me && view.residents.includes(view.me) ? "resident" : "visitor";
+  const residents: EchoResidentOption[] = view.me
+    ? view.residents.map((did) => ({ did, ...(view.openSeats?.[did] ? { name: view.openSeats[did] } : {}) }))
+    : [];
+  return {
+    loaded: true,
+    city: view.did ? { id: view.did, name: view.label } : null,
+    me: view.me,
+    viewerRole,
+    steward: isSteward,
+    aiAvailable,
+    echoServiceAvailable,
+    events: [],
+    myEvents: [],
+    untrackedEvents: [],
+    residents,
+    badgeOptions: [],
+    reports: new Map(),
+    watches: [],
+    watchReports: new Map(),
+    periods: {
+      "30d": EMPTY_PERIOD("30d"),
+      "90d": EMPTY_PERIOD("90d"),
+      all: EMPTY_PERIOD("all"),
+    },
+    categories: [],
+    covers: new Map(),
+    service: null,
+    jobs: new Map(),
+    accounts: [],
+    contents: [],
+    topics: [],
+    people: [],
+    sentiment: EMPTY_SENTIMENT,
+    discoveredAccounts: [],
+  };
+}
+
+interface LocalOverlay {
+  readonly watches: ReadonlyMap<string, EchoWatchView>;
+  readonly deletedWatches: ReadonlySet<string>;
+  readonly addedAccounts: ReadonlyMap<string, EchoCreatorHandle>;
+  readonly removedAccounts: ReadonlySet<string>;
+  readonly seedPatches: ReadonlyMap<string, Partial<EchoSeed>>;
+  readonly judgePatches: ReadonlyMap<string, { readonly v: EchoVerdict; readonly role?: EchoMentionRole; readonly meta?: EchoJudgeMeta }>;
+  readonly archivedUrls: ReadonlySet<string>;
+}
+
+const EMPTY_OVERLAY: LocalOverlay = {
+  watches: new Map(),
+  deletedWatches: new Set(),
+  addedAccounts: new Map(),
+  removedAccounts: new Set(),
+  seedPatches: new Map(),
+  judgePatches: new Map(),
+  archivedUrls: new Set(),
+};
+
+function applyOverlay(base: Echo, overlay: LocalOverlay, nowMs: number): Echo {
+  const hasAny =
+    overlay.watches.size > 0 ||
+    overlay.deletedWatches.size > 0 ||
+    overlay.addedAccounts.size > 0 ||
+    overlay.removedAccounts.size > 0 ||
+    overlay.seedPatches.size > 0 ||
+    overlay.judgePatches.size > 0 ||
+    overlay.archivedUrls.size > 0;
+  if (!hasAny) return base;
+
+  const reports = new Map(base.reports);
+  for (const [evId, patch] of overlay.seedPatches) {
+    const rep = reports.get(evId);
+    if (!rep) continue;
+    reports.set(evId, {
+      ...rep,
+      seed: { ...rep.seed, ...patch },
+      ...(patch.steps ? { steps: patch.steps } : {}),
+      ...(patch.viewpoints ? { viewpoints: patch.viewpoints } : {}),
+    });
+  }
+
+  const watchReports = new Map(base.watchReports);
+  for (const delId of overlay.deletedWatches) watchReports.delete(delId);
+  for (const [id, w] of overlay.watches) watchReports.set(id, w);
+
+  if (overlay.judgePatches.size > 0 || overlay.archivedUrls.size > 0) {
+    const patchMention = (targetId: string, m: EchoEventReport["mentions"][number]) => {
+      const j = overlay.judgePatches.get(`${targetId}~${m.key}`);
+      const archived = m.archived || overlay.archivedUrls.has(m.url);
+      if (!j && archived === m.archived) return m;
+      return {
+        ...m,
+        ...(j
+          ? {
+              human: j.v,
+              verdict: j.v,
+              ...(j.role ? { role: j.role } : {}),
+              ...(j.meta?.stance ? { stance: j.meta.stance } : {}),
+              ...(j.meta?.step ? { step: j.meta.step } : {}),
+              ...(j.meta?.topic ? { topic: j.meta.topic } : {}),
+              ...(j.meta?.replyTo ? { replyTo: j.meta.replyTo } : {}),
+            }
+          : {}),
+        archived,
+      };
+    };
+    for (const [id, w] of watchReports) {
+      const mentions = w.mentions.map((m) => patchMention(id, m));
+      const confirmed = mentions.filter((m) => m.verdict === "y");
+      const pending = mentions.filter((m) => m.verdict === "u");
+      const excluded = mentions.filter((m) => m.verdict === "n");
+      watchReports.set(id, { ...w, mentions, confirmed, pending, excluded, excludedCount: excluded.length });
+    }
+    for (const [id, r] of reports) {
+      const mentions = r.mentions.map((m) => patchMention(id, m));
+      const confirmed = mentions.filter((m) => m.verdict === "y");
+      const pending = mentions.filter((m) => m.verdict === "u");
+      const excluded = mentions.filter((m) => m.verdict === "n");
+      reports.set(id, { ...r, mentions, confirmed, pending, excluded, excludedCount: excluded.length });
+    }
+  }
+
+  const watches: EchoWatchSummary[] = base.watches.filter((s) => !overlay.deletedWatches.has(s.id));
+  for (const [id, w] of overlay.watches) {
+    const summary: EchoWatchSummary = {
+      id,
+      kind: w.kind,
+      title: w.title,
+      sub: w.kind === "creator" ? `${w.ownCount} 原发 · ${w.externalCount} 回声` : w.place || "事件追踪",
+      count: w.confirmed.length,
+      unsure: w.pending.length,
+      spark: w.outward.spark7d,
+      sortAt: w.kind === "event" ? w.start : nowMs,
+      ...(w.kind === "event" && w.eventRef ? { eventRef: w.eventRef } : {}),
+    };
+    const idx = watches.findIndex((s) => s.id === id);
+    if (idx >= 0) watches[idx] = summary;
+    else watches.unshift(summary);
+  }
+
+  const linkedKeys = new Set<string>();
+  for (const w of watchReports.values()) {
+    if (w.kind === "creator") {
+      for (const h of w.handles) linkedKeys.add(identityKeyOf(h.pf, h.handle));
+    }
+  }
+  const unassignedOverlay: EchoCreatorHandle[] = [];
+  const seenUnassigned = new Set<string>();
+  for (const acc of base.accounts ?? []) {
+    if (overlay.removedAccounts.has(acc.key) || linkedKeys.has(acc.key) || seenUnassigned.has(acc.key)) continue;
+    if ((acc.entityIds && acc.entityIds.length > 0) || acc.watchId) continue;
+    seenUnassigned.add(acc.key);
+    unassignedOverlay.push({
+      pf: acc.pf,
+      handle: acc.handle,
+      ...(acc.url ? { url: acc.url } : {}),
+      ...(acc.oauthId ? { id: acc.oauthId } : {}),
+      ...(acc.sourceKind ? { sourceKind: acc.sourceKind } : {}),
+    });
+  }
+  for (const [key, h] of overlay.addedAccounts) {
+    if (overlay.removedAccounts.has(key) || linkedKeys.has(key) || seenUnassigned.has(key)) continue;
+    seenUnassigned.add(key);
+    unassignedOverlay.push(h);
+  }
+
+  const followup = deriveEchoFollowup(watchReports, reports, unassignedOverlay);
+  return {
+    ...base,
+    reports,
+    watches,
+    watchReports,
+    accounts: followup.accounts,
+    contents: followup.contents,
+    topics: followup.topics,
+    sentiment: followup.sentiment,
+  };
+}
+
 export function echoOf(ctx: Ctx): EchoModel {
   const cityDid = ctx.city.now().did;
-  const sharedCalendar = domainCalendarOf(ctx["domain.events"]);
-  const calendarSource = sharedCalendar ?? cell<DomainCalendarSnap>({ ready: true, happenings: [] });
-  const slice = ctx.projections.register(echoUnit(cityDid));
   void ctx.city.refresh().catch(() => undefined);
 
   const pref = cell<EchoPref>({ period: "30d", sort: "start", intro: false });
   const notesCell = cell<ReadonlyMap<string, LocalNote>>(new Map());
   const serviceCell = cell<EchoServiceView | null>(null);
   const jobsCell = cell<ReadonlyMap<string, EchoJobView>>(new Map());
+  const hostSnapCell = cell<ParsedHostSnapshot | null>(null);
+  const overlayCell = cell<LocalOverlay>(EMPTY_OVERLAY);
+  const syncingCell = cell<boolean>(false);
 
-  const localReady = Promise.all([Prefs.list(ctx.data), Notes.list(ctx.data)])
-    .then(([prefs, notes]) => {
+  const cacheKeyFor = (did: string, me: string | undefined): string => `${did}|${me ?? "anon"}`;
+  let cachedSnaps = new Map<string, { readonly raw: string; readonly me?: string; readonly at: number }>();
+
+  const hydrateFromCache = (view: CityView): boolean => {
+    if (!view.did) return false;
+    const hit = cachedSnaps.get(cacheKeyFor(view.did, view.me));
+    if (!hit || (hit.me ?? "") !== (view.me ?? "")) return false;
+    const parsed = parseHostSnapshot(hit.raw, Boolean(ctx["svc.ai"]), Boolean(ctx["svc.echo"]));
+    if (!parsed) return false;
+    hostSnapCell.set(parsed);
+    if (parsed.echo.service) serviceCell.set(parsed.echo.service);
+    return true;
+  };
+
+  const localReady = Promise.all([Prefs.list(ctx.data), Notes.list(ctx.data), SnapCache.list(ctx.data)])
+    .then(([prefs, notes, snaps]) => {
       const chosen = prefs.find((p) => p.key === cityDid)?.value;
       if (chosen) {
         pref.set(
@@ -562,954 +732,183 @@ export function echoOf(ctx: Ctx): EchoModel {
         );
       }
       notesCell.set(new Map(notes.map((n) => [n.key, n.value])));
+      cachedSnaps = new Map(snaps.map((s) => [s.key, s.value]));
+      if (hostSnapCell.getSnapshot() === null) {
+        hydrateFromCache(ctx.city.source.getSnapshot());
+      }
     })
     .catch(() => undefined);
 
-  let siblingTitles: ReadonlyMap<string, string> = new Map();
-  let last: Echo = EMPTY;
+  let reqSeq = 0;
+  let inFlightKey = "";
+  let inFlight: Promise<void> | undefined;
+  let lastScopeKey = "";
+  let scopeQueued = false;
+  const refreshSnapshot = async (clearLocalOverlay = false): Promise<void> => {
+    const svcEcho = ctx["svc.echo"];
+    if (!svcEcho) return;
+    const reqView = ctx.city.source.getSnapshot();
+    const zone = String(ctx.clock.zone());
+    const reqKey = `${reqView.did}|${reqView.me ?? ""}|${zone}`;
+    if (!clearLocalOverlay && inFlight && inFlightKey === reqKey) {
+      return inFlight;
+    }
+    const seq = ++reqSeq;
+    inFlightKey = reqKey;
+    syncingCell.set(true);
+    const run = (async () => {
+      try {
+        const res = await svcEcho.call("snapshot", { zone });
+        if (seq !== reqSeq || typeof res?.snapshot !== "string") return;
+        const parsed = parseHostSnapshot(res.snapshot, Boolean(ctx["svc.ai"]), true);
+        if (!parsed) return;
+        if (clearLocalOverlay) overlayCell.set(EMPTY_OVERLAY);
+        hostSnapCell.set(parsed);
+        if (parsed.echo.service) serviceCell.set(parsed.echo.service);
+        const curView = ctx.city.source.getSnapshot();
+        const saveDid = parsed.echo.city?.id || curView.did;
+        const saveMe = parsed.echo.me ?? curView.me;
+        if (saveDid) {
+          const entry = { raw: res.snapshot, ...(saveMe ? { me: saveMe } : {}), at: ctx.clock.now() };
+          const ck = cacheKeyFor(saveDid, saveMe);
+          cachedSnaps.set(ck, entry);
+          void SnapCache.put(ctx.data, ck, entry).catch(() => undefined);
+        }
+      } catch {}
+    })();
+    inFlight = run;
+    try {
+      await run;
+    } finally {
+      if (inFlight === run) {
+        inFlight = undefined;
+        inFlightKey = "";
+        syncingCell.set(false);
+      }
+    }
+  };
+
+  const scopeKeyOf = (v: CityView): string => `${v.did}|${v.me ?? ""}|${[...v.roles].sort().join(",")}|${v.closed ?? ""}`;
+  lastScopeKey = scopeKeyOf(ctx.city.source.getSnapshot());
+  ctx.city.source.subscribe(() => {
+    if (scopeQueued) return;
+    scopeQueued = true;
+    queueMicrotask(() => {
+      scopeQueued = false;
+      const v = ctx.city.source.getSnapshot();
+      const nextKey = scopeKeyOf(v);
+      if (nextKey === lastScopeKey) return;
+      const prevParts = lastScopeKey.split("|");
+      const sameIdentity = prevParts[0] === v.did && prevParts[1] === (v.me ?? "");
+      lastScopeKey = nextKey;
+      if (!sameIdentity) {
+        if (!hydrateFromCache(v)) {
+          hostSnapCell.set(null);
+          serviceCell.set(null);
+          overlayCell.set(EMPTY_OVERLAY);
+        }
+      }
+      const zone = String(ctx.clock.zone());
+      const reqKey = `${v.did}|${v.me ?? ""}|${zone}`;
+      if (sameIdentity && inFlight && inFlightKey === reqKey) return;
+      if (
+        sameIdentity &&
+        hostSnapCell.getSnapshot()?.echo.steward === v.roles.includes("coordinator") &&
+        prevParts[3] === (v.closed ?? "")
+      ) {
+        return;
+      }
+      void refreshSnapshot(true);
+    });
+  });
+  void refreshSnapshot(false);
+
+  let last: Echo = emptyEchoFor(ctx.city.source.getSnapshot(), Boolean(ctx["svc.ai"]), Boolean(ctx["svc.echo"]));
 
   const echo = derive(
-    [slice, slice.status, ctx.city.source, notesCell, serviceCell, jobsCell, calendarSource],
-    (data, status, view, noteOf, svcState, jobs, cal): Echo => {
-      if (!status.ready || (sharedCalendar !== undefined && !cal.ready)) return last;
-      const to = view.did;
-      const now = ctx.clock.now();
-      const zone = ctx.clock.zone();
-      const me = view.me;
-      const residents = new Set(view.residents);
-      const coordinators = new Set(view.holders.coordinator);
-      const reviewers = reviewersOf(view);
-      const isSteward = me !== undefined && view.roles.includes("coordinator");
-
-      const gardenHandleByDid = new Map<string, string>();
-      for (const gn of [...data.gardenNames].sort((a, b) => a.at - b.at)) {
-        const by = resolveCityDid(view, gn.by);
-        if (residents.has(by)) gardenHandleByDid.set(by, gn.key);
-      }
-
-      const allCalendar = sharedCalendar ? cal.happenings : data.calendar(view);
-      const standingOn = allCalendar.filter((h) => h.standing === "on").sort((a, b) => b.body.start - a.body.start);
-
-      const postNotes = data.visiblePosts(view, allCalendar);
-      const archiveItems = data.archive(view);
-      const archiveFiles = data.archiveFiles(view);
-      const archiveDecks = data.archiveDecks(view);
-      const archiveArticles = data.archiveArticles(view);
-      const byEventArchiveNotes = new Map<string, { ref: string; kind: Material["kind"]; url?: string; at: number }[]>();
-      const allCityArchivedUrls = new Set<string>();
-      for (const item of archiveItems) {
-        if (item.body.kind === "link" && item.body.url) {
-          const p = parseUrlLocally(item.body.url);
-          allCityArchivedUrls.add(p ? p.url : item.body.url.trim());
-        }
-        if (!item.body.event) continue;
-        const arr = byEventArchiveNotes.get(item.body.event) ?? [];
-        arr.push({
-          ref: ref(item.by, item.key),
-          kind: item.body.kind,
-          ...(item.body.url ? { url: item.body.url } : {}),
-          at: item.at,
-        });
-        byEventArchiveNotes.set(item.body.event, arr);
-      }
-      const byEventArchiveFiles = new Map<string, { ref: string; at: number }[]>();
-      for (const f of archiveFiles) {
-        if (!f.body.event) continue;
-        const arr = byEventArchiveFiles.get(f.body.event) ?? [];
-        arr.push({ ref: ref(f.by, f.key), at: f.at });
-        byEventArchiveFiles.set(f.body.event, arr);
-      }
-      const takeEventByRef = new Map<string, string>();
-      for (const t of data.takes) {
-        if (t.body.event) takeEventByRef.set(ref(t.by, t.key), t.body.event);
-      }
-      const deckEventByRef = new Map<string, string>();
-      const byEventArchiveDecks = new Map<string, { ref: string; title?: string; at: number }[]>();
-      for (const d of archiveDecks) {
-        const dRef = ref(d.by, d.key);
-        const evRef = d.body.event || (d.body.take ? takeEventByRef.get(d.body.take) : undefined);
-        if (!evRef) continue;
-        deckEventByRef.set(dRef, evRef);
-        const arr = byEventArchiveDecks.get(evRef) ?? [];
-        arr.push({ ref: dRef, ...(d.body.title ? { title: d.body.title } : {}), at: d.at });
-        byEventArchiveDecks.set(evRef, arr);
-      }
-      const byEventArticleGroups = new Map<string, Map<string, { workKey: string; refs: string[]; title?: string; at: number }>>();
-      for (const a of archiveArticles) {
-        if (a.by === to && a.body.lang === "" && !a.body.title && !a.body.kind && !a.body.work && a.key.endsWith("-orig")) continue;
-        const evRef = a.body.event || (a.body.deck ? deckEventByRef.get(a.body.deck) : undefined);
-        if (!evRef) continue;
-        const workKey = articleWorkGroupKey(a);
-        const aRef = ref(a.by, a.key);
-        let groups = byEventArticleGroups.get(evRef);
-        if (!groups) {
-          groups = new Map();
-          byEventArticleGroups.set(evRef, groups);
-        }
-        const existing = groups.get(workKey);
-        if (existing) {
-          existing.refs.push(aRef);
-          if (!existing.title && a.body.title) existing.title = a.body.title;
-          if (a.at < existing.at) existing.at = a.at;
-        } else {
-          groups.set(workKey, {
-            workKey,
-            refs: [aRef],
-            ...(a.body.title ? { title: a.body.title } : {}),
-            at: a.at,
-          });
-        }
-      }
-
-      const pictures = new Map(
-        data.files.filter((f) => f.body.kind === "image").map((f) => [ref(f.by, f.key), { cid: f.body.file.cid, type: f.body.file.type }]),
-      );
-      const eventItemsByRef = new Map(data.events.map((x) => [ref(x.by, x.key), x]));
-      const evHostsByRef = new Map<string, readonly string[]>();
-
-      const covers = new Map<string, EchoCover>();
-      const triggeredEventIds = new Set<string>();
-      const prelimReports: {
-        h: Happening;
-        event: EchoEvent;
-        canManage: boolean;
-        seed: EchoSeed;
-        turnout: EchoEventReport["turnout"];
-        city: EchoEventReport["city"];
-        steps: readonly EchoProcessStep[];
-        viewpoints: readonly EchoViewpoint[];
-        platformStats: EchoEventReport["platformStats"];
-        mentions: EchoEventReport["mentions"];
-        confirmed: EchoEventReport["confirmed"];
-        pending: EchoEventReport["pending"];
-        excluded: readonly EchoEventReport["mentions"][number][];
-        excludedCount: number;
-        outward: EchoEventReport["outward"];
-        timeline: EchoEventReport["timeline"];
-        before7Count: number;
-        after30Count: number;
-        spikes: EchoEventReport["spikes"];
-        ageDays: number;
-      }[] = [];
-
-      let hostsAnyEvent = false;
-
-      for (const h of standingOn) {
-        const cover = coverOf(h, pictures);
-        if (cover) covers.set(h.ref, cover);
-        const evItem = eventItemsByRef.get(h.ref);
-        const hostTurns = evItem ? hostsOf(evItem, data.hosts, reviewers, undefined, undefined, view.seatDids) : undefined;
-        const evHosts = [
-          ...new Set((hostTurns ? (hostTurns.at(-1)?.hosts ?? [h.host]) : (h.hosts ?? [h.host])).map((d) => resolveCityDid(view, d))),
-        ];
-        evHostsByRef.set(h.ref, evHosts);
-        const managers = new Set([...evHosts, ...coordinators]);
-        const canManage = me !== undefined && managers.has(me);
-        if (me !== undefined && evHosts.includes(me)) hostsAnyEvent = true;
-
-        const ev = eventOf(h, to, evHosts, coordinators, now, cover?.cid ?? "");
-
-        const validSeeds = data.seeds.filter((s) => s.key === h.ref && managers.has(s.by)).sort((a, b) => a.at - b.at);
-        const latestSeed = validSeeds.at(-1)?.body;
-        const legacyPlan = data.plans
-          .filter((p) => p.key === h.ref && coordinators.has(p.by))
-          .sort((a, b) => a.at - b.at)
-          .at(-1)?.body;
-        const legacyCat = data.cats
-          .filter((c) => c.key === h.ref && coordinators.has(c.by))
-          .sort((a, b) => a.at - b.at)
-          .at(-1)?.body;
-
-        const seed: EchoSeed = {
-          cat: latestSeed?.cat ?? legacyCat?.cat ?? legacyPlan?.cat ?? "",
-          tags: latestSeed?.tags ?? legacyPlan?.terms ?? EMPTY_SEED.tags,
-          exclude: latestSeed?.exclude ?? [],
-          accounts: latestSeed?.accounts ?? legacyPlan?.accounts ?? EMPTY_SEED.accounts,
-          links: latestSeed?.links ?? legacyPlan?.links ?? EMPTY_SEED.links,
-          queries: latestSeed?.queries ?? legacyPlan?.queries ?? EMPTY_SEED.queries,
-          sources: latestSeed?.sources ?? legacyPlan?.sources ?? EMPTY_SEED.sources,
-          ...(latestSeed?.steps ? { steps: latestSeed.steps } : {}),
-          ...(latestSeed?.viewpoints ? { viewpoints: latestSeed.viewpoints } : {}),
-        };
-
-        const evJoins = data.joins.filter((j) => j.key === h.ref);
-        const evChecks =
-          evItem && hostTurns
-            ? [...checkedIn(evItem, data.seen, hostTurns, view).values()].map((x) => ({
-                who: x.body.who,
-                how: x.body.how,
-              }))
-            : h.seen.map((who) => ({ who }));
-        const turnout = turnoutOf(ev.start, evJoins, evChecks, zone);
-
-        const moderators = new Set([...evHosts, ...(h.body.mods ?? []).map((m) => resolveCityDid(view, m)), ...reviewers]);
-        const computedCity = cityRipplesOf(ev, {
-          residents,
-          moderators,
-          gardenHandleByDid,
-          liveSays: data.liveSays,
-          liveLeans: data.liveLeans,
-          liveHides: data.liveHides,
-          takes: data.takes,
-          archiveNotes: byEventArchiveNotes.get(h.ref) ?? [],
-          archiveFiles: byEventArchiveFiles.get(h.ref) ?? [],
-          archiveDecks: byEventArchiveDecks.get(h.ref) ?? [],
-          archiveArticles: [...(byEventArticleGroups.get(h.ref)?.values() ?? [])],
-          arcComments: data.arcComments,
-          arcConnects: data.arcConnects,
-          sitePages: data.sitePages,
-          postNotes,
-        });
-
-        const rawMentions = foldMentionsForEvent({
-          cityDid: to,
-          event: ev,
-          zone,
-          seed,
-          managers,
-          mentions: data.mentions,
-          judges: data.judges,
-          archivedUrls: computedCity.archivedUrls,
-          postReceipts: computedCity.postReceipts,
-        });
-
-        const rawConfirmed = rawMentions.filter((m) => m.verdict === "y");
-        const pending = rawMentions.filter((m) => m.verdict === "u");
-        const excluded = rawMentions.filter((m) => m.verdict === "n");
-
-        const hostDraft = data.drafts
-          .filter((d) => d.key === h.ref && (d.by === to || managers.has(d.by)))
-          .sort((a, b) => a.at - b.at)
-          .at(-1)?.body;
-
-        const structured = resolveEventStructure(rawConfirmed, seed.steps, seed.viewpoints, hostDraft, ev.start, zone);
-        const confirmedByKey = new Map(structured.confirmed.map((m) => [m.key, m]));
-        const mentions = rawMentions.map((m) => confirmedByKey.get(m.key) ?? m);
-        if (
-          latestSeed !== undefined ||
-          legacyPlan !== undefined ||
-          legacyCat !== undefined ||
-          hostDraft !== undefined ||
-          mentions.length > 0 ||
-          jobs.has(h.ref)
-        ) {
-          triggeredEventIds.add(h.ref);
-        }
-
-        const outward = outwardSummaryOf(mentions);
-        const ageDays = dayOf(now, ev.start, zone);
-        const { timeline, before7Count, after30Count, spikes } = timelineAndSpikes(
-          ev.start,
-          ageDays,
-          zone,
-          structured.confirmed,
-          computedCity.timestamps,
-        );
-        const platformStats = platformStatsOf(structured.confirmed, false);
-
-        prelimReports.push({
-          h,
-          event: ev,
-          canManage,
-          seed,
-          turnout,
-          city: computedCity.ripples,
-          steps: structured.steps,
-          viewpoints: structured.viewpoints,
-          platformStats,
-          mentions,
-          confirmed: structured.confirmed,
-          pending,
-          excluded,
-          excludedCount: excluded.length,
-          outward,
-          timeline,
-          before7Count,
-          after30Count,
-          spikes,
-          ageDays,
-        });
-      }
-
-      const maturePeers = prelimReports
-        .filter((p) => p.event.started && p.ageDays >= 7)
-        .map((p) => ({
-          id: p.event.id,
-          cat: p.seed.cat,
-          came: p.turnout.came,
-          cityTotal: p.city.total,
-          mentions7d: p.outward.mentions7d,
-        }));
-
-      const reports = new Map<string, EchoEventReport>();
-      const categoriesSet = new Set<string>();
-      for (const p of prelimReports) {
-        if (p.seed.cat) categoriesSet.add(p.seed.cat);
-        const band = categoryBandOf({ id: p.event.id, cat: p.seed.cat }, maturePeers);
-        const headline = headlineOf(p.event.started, p.turnout, p.city, p.outward);
-        reports.set(p.event.id, {
-          event: p.event,
-          canManage: p.canManage,
-          seed: p.seed,
-          turnout: p.turnout,
-          city: p.city,
-          steps: p.steps,
-          viewpoints: p.viewpoints,
-          ...(p.platformStats ? { platformStats: p.platformStats } : {}),
-          mentions: p.mentions,
-          confirmed: p.confirmed,
-          pending: p.pending,
-          excluded: p.excluded,
-          excludedCount: p.excludedCount,
-          outward: p.outward,
-          timeline: p.timeline,
-          before7Count: p.before7Count,
-          after30Count: p.after30Count,
-          spikes: p.spikes,
-          band,
-          headline,
-          ...recapNote(noteOf.get(p.event.id)),
-          ageDays: p.ageDays,
-          sentiment: sentimentSummaryOf(p.confirmed.filter((m) => m.role !== "own")),
-          liveSummary: liveSummaryOf(p.confirmed, p.viewpoints),
-        });
-      }
-
-      const watchReports = new Map<string, EchoWatchView>();
-      const watchSummaries: EchoWatchSummary[] = [];
-      const coveredEventRefs = new Set<string>();
-
-      const cohortsFolded = foldCohorts(view, {
-        badges: data.badgeDefs,
-        grants: data.badgeGrants,
-        cohorts: data.cohortDefs,
-        events: allCalendar,
-        now,
-      });
-      const badgeOptions = cohortsFolded.badges.map((b) => ({ id: `badge:${b.slug}`, title: b.title }));
-
-      const cardNameByDid = new Map<string, string>();
-      const cardAccountsByDid = new Map<string, EchoCreatorHandle[]>();
-      const latestCardByDid = new Map<string, (typeof data.siteCards)[number]>();
-      for (const c of [...data.siteCards].sort((a, b) => a.at - b.at)) {
-        const by = resolveCityDid(view, c.by);
-        if (!residents.has(by) && !coordinators.has(by)) continue;
-        if (c.key === "main" || !latestCardByDid.has(by)) latestCardByDid.set(by, c);
-      }
-      for (const [did, c] of latestCardByDid) {
-        if (c.body.name?.trim()) cardNameByDid.set(did, c.body.name.trim());
-        const handles: EchoCreatorHandle[] = [];
-        const seenKeys = new Set<string>();
-        for (const contact of resolveCardContacts(c.body.links)) {
-          let norm: ReturnType<typeof normalizeAccountInput> | undefined;
-          if (contact.mode === "open") {
-            norm = normalizeAccountInput(contact.href);
-          } else if (contact.mode === "copy" && (contact.kind === "x" || contact.kind === "github" || contact.kind === "telegram")) {
-            norm = normalizeAccountInput(`${contact.kind}:${contact.value}`);
+    [hostSnapCell, ctx.city.source, notesCell, serviceCell, jobsCell, overlayCell, syncingCell],
+    (hostSnap, view, noteOf, svcState, localJobs, overlay, syncing): Echo => {
+      const base = hostSnap
+        ? {
+            ...hostSnap.echo,
+            city: hostSnap.echo.city ?? (view.did ? { id: view.did, name: view.label } : null),
+            me: view.me ?? hostSnap.echo.me,
+            steward: view.me !== undefined ? view.roles.includes("coordinator") : hostSnap.echo.steward,
+            aiAvailable: Boolean(ctx["svc.ai"]),
+            echoServiceAvailable: Boolean(ctx["svc.echo"]),
           }
-          const nh = norm?.handle;
-          if (!nh || nh.pf === "web") continue;
-          const k = identityKeyOf(nh.pf, nh.handle);
-          if (seenKeys.has(k)) continue;
-          seenKeys.add(k);
-          handles.push({ ...nh, trust: "self" });
-        }
-        if (handles.length > 0) cardAccountsByDid.set(did, handles);
+        : {
+            ...emptyEchoFor(view, Boolean(ctx["svc.ai"]), Boolean(ctx["svc.echo"])),
+            ...(syncing ? { syncing: true } : {}),
+          };
+
+      let mergedJobs = base.jobs;
+      if (localJobs.size > 0) {
+        const nextJobs = new Map(base.jobs);
+        for (const [k, v] of localJobs) nextJobs.set(k, v);
+        mergedJobs = nextJobs;
       }
 
-      const identitiesByKey = new Map<string, Item<IdentityBody>[]>();
-      for (const idItem of data.identities) {
-        const by = resolveCityDid(view, idItem.by);
-        if (by !== to && !coordinators.has(by) && !residents.has(by)) continue;
-        const list = identitiesByKey.get(idItem.key) ?? [];
-        list.push(idItem);
-        identitiesByKey.set(idItem.key, list);
-      }
-      const explicitIdentities: {
-        readonly pf: string;
-        readonly handle: string;
-        readonly acct: string;
-        readonly id?: string;
-        readonly url?: string;
-        readonly actorDid?: string;
-        readonly actorName?: string;
-        readonly trust: "self" | "steward" | "observed";
-      }[] = [];
-      for (const records of identitiesByKey.values()) {
-        const sorted = [...records].sort((a, b) => a.at - b.at);
-        const hasAuthoritative = sorted.some((r) => {
-          const by = resolveCityDid(view, r.by);
-          const actor = r.body.actorDid ? resolveCityDid(view, r.body.actorDid) : undefined;
-          return by === to || coordinators.has(by) || (actor !== undefined && actor === by);
-        });
-        const candidates = hasAuthoritative
-          ? sorted.filter((r) => {
-              const by = resolveCityDid(view, r.by);
-              const actor = r.body.actorDid ? resolveCityDid(view, r.body.actorDid) : undefined;
-              return by === to || coordinators.has(by) || (actor !== undefined && actor === by);
-            })
-          : sorted;
-        const latestId = candidates.at(-1);
-        if (!latestId || latestId.body.off === true) continue;
-        const by = resolveCityDid(view, latestId.by);
-        const actorDid = latestId.body.actorDid ? resolveCityDid(view, latestId.body.actorDid) : undefined;
-        const std = normalizeStoredHandle(latestId.body);
-        explicitIdentities.push({
-          pf: std.pf,
-          handle: std.handle,
-          acct: std.acct ?? toAcctUri(std.pf, std.handle),
-          ...(std.id ? { id: std.id } : {}),
-          ...(std.url ? { url: std.url } : {}),
-          ...(actorDid ? { actorDid } : {}),
-          ...(latestId.body.actorName ? { actorName: latestId.body.actorName } : {}),
-          trust: actorDid !== undefined && actorDid === by ? "self" : "steward",
-        });
+      let reportsWithNotes = base.reports;
+      let watchesWithNotes = base.watchReports;
+      if (noteOf.size > 0) {
+        const nextReports = new Map<string, EchoEventReport>();
+        for (const [id, r] of base.reports) {
+          const note = noteOf.get(id);
+          nextReports.set(id, note ? { ...r, ...recapNote(note) } : r);
+        }
+        reportsWithNotes = nextReports;
+        const nextWatches = new Map<string, EchoWatchView>();
+        for (const [id, w] of base.watchReports) {
+          const note = noteOf.get(id);
+          nextWatches.set(id, note ? { ...w, ...recapNote(note) } : w);
+        }
+        watchesWithNotes = nextWatches;
       }
 
-      const curators = new Set(view.holders.curator);
-      const inviters = new Set(view.holders.inviter);
-      const allKnownPeopleDids = new Set([...residents, ...coordinators, ...curators, ...inviters]);
-      const rolesByDid = new Map<string, readonly string[]>();
-      for (const did of allKnownPeopleDids) {
-        const rs: string[] = [];
-        if (coordinators.has(did)) rs.push("coordinator");
-        if (curators.has(did)) rs.push("curator");
-        if (inviters.has(did)) rs.push("inviter");
-        if (residents.has(did)) rs.push("resident");
-        for (const b of cohortsFolded.badges) {
-          if (evalPersonCohort({ op: "atom", id: `badge:${b.slug}` }, cohortsFolded, did)) {
-            rs.push(`badge:${b.slug}`);
-          }
-        }
-        rolesByDid.set(did, rs);
-      }
-
-      const personMatchesRole = (did: string, roleToken: string): boolean => {
-        const trimmed = roleToken.trim();
-        if (!trimmed) return false;
-        const clean = trimmed.replace(/^city:/, "");
-        if (clean === "coordinator") return coordinators.has(did);
-        if (clean === "curator") return curators.has(did);
-        if (clean === "inviter") return inviters.has(did);
-        if (clean === "builder") return coordinators.has(did) || curators.has(did) || inviters.has(did);
-        if (clean === "resident") return residents.has(did);
-        if (trimmed.startsWith("badge:")) {
-          return evalPersonCohort({ op: "atom", id: `badge:${trimmed.slice(6)}` }, cohortsFolded, did);
-        }
-        if (trimmed.startsWith("cohort:")) {
-          return evalPersonCohort({ op: "ref", cohort: trimmed.slice(7) }, cohortsFolded, did);
-        }
-        return false;
+      const withLocal: Echo = {
+        ...base,
+        reports: reportsWithNotes,
+        watchReports: watchesWithNotes,
+        service: svcState ?? base.service,
+        jobs: mergedJobs,
       };
-
-      const watchesByKey = new Map<string, Item<WatchBody>[]>();
-      for (const w of data.watches) {
-        const list = watchesByKey.get(w.key) ?? [];
-        list.push(w);
-        watchesByKey.set(w.key, list);
-      }
-
-      for (const [watchKey, rawRecords] of watchesByKey) {
-        const isAuthorizedSigner = (item: Item<WatchBody>): boolean => {
-          const by = resolveCityDid(view, item.by);
-          if (coordinators.has(by)) return true;
-          if (item.body.kind === "event") {
-            const linkedHosts = item.body.eventRef ? (evHostsByRef.get(item.body.eventRef) ?? []) : [];
-            return linkedHosts.includes(by);
-          }
-          const targetDid = item.body.did ? resolveCityDid(view, item.body.did) : undefined;
-          return residents.has(by) && (targetDid === undefined || targetDid === by);
-        };
-
-        const valid = rawRecords.filter(isAuthorizedSigner).sort((a, b) => a.at - b.at);
-        const first = valid[0];
-        if (!first) continue;
-
-        const ownerDid = resolveCityDid(view, first.by);
-        const scoped = valid.filter((item) => {
-          const by = resolveCityDid(view, item.by);
-          if (coordinators.has(by)) return true;
-          if (first.body.kind === "creator") {
-            if (item.body.kind !== "creator") return false;
-            const firstTarget = first.body.did ? resolveCityDid(view, first.body.did) : undefined;
-            const itemTarget = item.body.did ? resolveCityDid(view, item.body.did) : undefined;
-            if (itemTarget !== undefined && itemTarget !== firstTarget && itemTarget !== by) return false;
-            return by === ownerDid || (firstTarget !== undefined && by === firstTarget);
-          }
-          const linkedRef = first.body.eventRef;
-          const linkedHosts = linkedRef ? (evHostsByRef.get(linkedRef) ?? []) : [];
-          return linkedHosts.includes(by);
-        });
-
-        const latestWatch = scoped.at(-1);
-        if (!latestWatch || latestWatch.body.off === true) continue;
-        const body = latestWatch.body;
-
-        if (body.kind === "event") {
-          const linkedRep = body.eventRef ? reports.get(body.eventRef) : undefined;
-          if (body.eventRef) coveredEventRefs.add(body.eventRef);
-          const evHosts = body.eventRef ? (evHostsByRef.get(body.eventRef) ?? []) : [];
-          const managers = new Set([...coordinators, ...evHosts]);
-          const canManage = me !== undefined && (isSteward || managers.has(me));
-          const canAddLink = me !== undefined && (isSteward || residents.has(me));
-
-          const rawMentions = foldMentionsForTarget({
-            cityDid: to,
-            targetId: watchKey,
-            start: body.start,
-            zone,
-            ownAccounts: linkedRep?.seed.accounts ?? [],
-            hostDids: evHosts,
-            managers,
-            mentions: data.mentions,
-            judges: data.judges,
-            archivedUrls: allCityArchivedUrls,
-          });
-
-          const rawConfirmed = rawMentions.filter((m) => m.verdict === "y");
-          const pending = rawMentions.filter((m) => m.verdict === "u");
-          const excluded = rawMentions.filter((m) => m.verdict === "n");
-          const hostDraft = data.drafts
-            .filter((d) => d.key === watchKey && (d.by === to || managers.has(d.by)))
-            .sort((a, b) => a.at - b.at)
-            .at(-1)?.body;
-
-          const structured = resolveEventStructure(rawConfirmed, body.steps, body.viewpoints, hostDraft, body.start, zone);
-          const confirmedByKey = new Map(structured.confirmed.map((m) => [m.key, m]));
-          const mentions = rawMentions.map((m) => confirmedByKey.get(m.key) ?? m);
-          const outward = outwardSummaryOf(mentions);
-          const ageDays = dayOf(now, body.start, zone);
-          const { timeline, spikes } = timelineAndSpikes(body.start, ageDays, zone, structured.confirmed, []);
-          const platformStats = platformStatsOf(structured.confirmed, false);
-          const headline = linkedRep
-            ? linkedRep.headline
-            : structured.confirmed.length > 0
-              ? `已收录 ${structured.confirmed.length} 篇帖子，覆盖 ${platformStats.length} 个平台、${structured.viewpoints.length} 派不同观点。`
-              : "已建立事件追踪单，可在下方单子内直接贴入链接或发起多渠道扫描。";
-
-          const viewObj: EchoEventWatchView = {
-            kind: "event",
-            id: watchKey,
-            polis: to,
-            title: body.title,
-            about: body.about ?? linkedRep?.event.about ?? "",
-            start: body.start,
-            end: body.end ?? linkedRep?.event.end ?? null,
-            tz: linkedRep?.event.tz,
-            place: body.place ?? linkedRep?.event.place ?? "",
-            speakers: body.speakers ?? linkedRep?.event.speakers ?? [],
-            cat: body.cat ?? linkedRep?.seed.cat ?? "",
-            ...(body.eventRef ? { eventRef: body.eventRef } : {}),
-            canManage,
-            canAddLink,
-            terms: body.terms,
-            exclude: body.exclude ?? [],
-            accounts: linkedRep?.seed.accounts ?? [],
-            links: linkedRep?.seed.links ?? [],
-            queries: body.queries ?? [],
-            sources: body.sources && body.sources.length > 0 ? body.sources : [...DEFAULT_SOURCES],
-            steps: structured.steps,
-            viewpoints: structured.viewpoints,
-            platformStats,
-            mentions,
-            confirmed: structured.confirmed,
-            pending,
-            excluded,
-            excludedCount: excluded.length,
-            outward,
-            timeline,
-            spikes,
-            ...(linkedRep ? { turnout: linkedRep.turnout, city: linkedRep.city, band: linkedRep.band } : {}),
-            headline,
-            ...recapNote(noteOf.get(watchKey)),
-            ageDays,
-            sentiment: sentimentSummaryOf(structured.confirmed.filter((m) => m.role !== "own")),
-            liveSummary: liveSummaryOf(structured.confirmed, structured.viewpoints),
-          };
-          watchReports.set(watchKey, viewObj);
-          watchSummaries.push({
-            id: watchKey,
-            kind: "event",
-            title: body.title,
-            sub: body.place || "事件追踪",
-            count: structured.confirmed.length,
-            unsure: pending.length,
-            spark: outward.spark7d,
-            sortAt: Math.max(body.start, latestWatch.at),
-            ...(body.eventRef ? { eventRef: body.eventRef } : {}),
-          });
-        } else {
-          const creatorDid = body.did ? resolveCityDid(view, body.did) : undefined;
-          const stewardDids = (body.stewards ?? []).map((d) => resolveCityDid(view, d)).filter((d) => allKnownPeopleDids.has(d));
-          const stewardRoles = body.stewardRoles ?? [];
-          const roleHolders: string[] = [];
-          if (stewardRoles.length > 0 || body.stewardCohort) {
-            for (const candDid of allKnownPeopleDids) {
-              if (
-                stewardRoles.some((rt) => personMatchesRole(candDid, rt)) ||
-                (body.stewardCohort !== undefined && evalPersonCohort(body.stewardCohort, cohortsFolded, candDid))
-              ) {
-                roleHolders.push(candDid);
-              }
-            }
-          }
-          const managers = new Set([
-            ...coordinators,
-            ...(allKnownPeopleDids.has(ownerDid) ? [ownerDid] : []),
-            ...(creatorDid && residents.has(creatorDid) ? [creatorDid] : []),
-            ...stewardDids,
-            ...roleHolders,
-          ]);
-          const canEditProfile = me !== undefined && (isSteward || me === ownerDid || (creatorDid !== undefined && me === creatorDid));
-          const canManage = me !== undefined && (canEditProfile || managers.has(me));
-          const canAddLink = canManage;
-
-          const mergedHandles: EchoCreatorHandle[] = [];
-          const seenHandleKeys = new Set<string>();
-          const pushHandle = (rawH: EchoCreatorHandle) => {
-            if (mergedHandles.length >= 24) return;
-            const std = normalizeStoredHandle(rawH);
-            if (!std.pf || !std.handle) return;
-            const hk = identityKeyOf(std.pf, std.handle);
-            if (seenHandleKeys.has(hk)) return;
-            seenHandleKeys.add(hk);
-            mergedHandles.push(std);
-          };
-          for (const h of body.handles) pushHandle(h);
-          if (body.memberCohort) {
-            for (const memberDid of allKnownPeopleDids) {
-              if (!evalPersonCohort(body.memberCohort, cohortsFolded, memberDid)) continue;
-              for (const ch of cardAccountsByDid.get(memberDid) ?? []) pushHandle(ch);
-              for (const ex of explicitIdentities) {
-                if (ex.actorDid === memberDid) pushHandle(ex);
-              }
-            }
-          }
-          const cleanDomains = (body.domains ?? []).filter((d) => !isPublicPlatformHost(d));
-
-          const creatorPostReceipts = creatorDid
-            ? postNotes.flatMap((n) => {
-                const credited = creatorMatches(n.body.creator, creatorDid, view);
-                const ownAccount = n.by === creatorDid;
-                if (!credited && !ownAccount) return [];
-                return (n.body.receipts ?? []).flatMap((r) => {
-                  if (!isCreditUrl(r.url)) return [];
-                  const handle = r.handle?.toLowerCase().replace(/^@/, "");
-                  if (
-                    !credited &&
-                    (!handle || !mergedHandles.some((h) => h.pf === r.platform && h.handle.toLowerCase().replace(/^@/, "") === handle))
-                  )
-                    return [];
-                  return [
-                    {
-                      post: { ref: ref(n.by, n.key), credited },
-                      by: n.by,
-                      at: n.at,
-                      text: postText(n.body).slice(0, 180),
-                      platform: r.platform,
-                      url: r.url,
-                      ...(r.handle ? { handle: r.handle } : {}),
-                    },
-                  ];
-                });
-              })
-            : [];
-
-          const rawMentions = foldMentionsForTarget({
-            cityDid: to,
-            targetId: watchKey,
-            start: null,
-            zone,
-            ownAccounts: [],
-            creatorAccounts: mergedHandles,
-            ownDomains: cleanDomains,
-            managers,
-            mentions: data.mentions,
-            judges: data.judges,
-            archivedUrls: allCityArchivedUrls,
-            postReceipts: creatorPostReceipts,
-          });
-
-          const rawConfirmed = rawMentions.filter((m) => m.verdict === "y");
-          const pending = rawMentions.filter((m) => m.verdict === "u");
-          const excluded = rawMentions.filter((m) => m.verdict === "n");
-          const creatorDraft = data.drafts
-            .filter((d) => d.key === watchKey && (d.by === to || managers.has(d.by)))
-            .sort((a, b) => a.at - b.at)
-            .at(-1)?.body;
-          const creatorFold = creatorWorksAndDualOf(rawConfirmed, zone);
-          const confirmedByKey = new Map(creatorFold.confirmed.map((m) => [m.key, m]));
-          const mentions = rawMentions.map((m) => confirmedByKey.get(m.key) ?? m);
-          const outward = outwardSummaryOf([...creatorFold.ownPosts, ...creatorFold.externalPosts, ...pending]);
-          const platformStats = platformStatsOf(creatorFold.externalPosts, true);
-          const ownCount = creatorFold.ownPosts.length;
-          const externalCount = creatorFold.externalPosts.length;
-          const ampRatio = ownCount > 0 ? Math.round((externalCount / ownCount) * 10) / 10 : null;
-          const latestPostAt = creatorFold.confirmed.reduce((mx, p) => Math.max(mx, p.at ?? 0), 0);
-
-          const viewObj: EchoCreatorWatchView = {
-            kind: "creator",
-            id: watchKey,
-            polis: to,
-            ownerDid,
-            title: body.title,
-            about: body.about ?? "",
-            roleLabel: body.roleLabel ?? "创作者",
-            ...(creatorDid ? { did: creatorDid } : {}),
-            handles: mergedHandles,
-            domains: cleanDomains,
-            ...(stewardDids.length > 0 ? { stewards: stewardDids } : {}),
-            ...(stewardRoles.length > 0 ? { stewardRoles } : {}),
-            ...(body.stewardCohort ? { stewardCohort: body.stewardCohort } : {}),
-            ...(body.memberCohort ? { memberCohort: body.memberCohort } : {}),
-            canManage,
-            canEditProfile,
-            canAddLink,
-            terms: body.terms.filter((t) => !isPlatformQuery(t)),
-            exclude: body.exclude ?? [],
-            queries: (body.queries ?? []).filter((q) => !isPlatformQuery(q)),
-            sources: body.sources && body.sources.length > 0 ? body.sources : [...DEFAULT_SOURCES],
-            ownPosts: creatorFold.ownPosts,
-            externalPosts: creatorFold.externalPosts,
-            ownCount,
-            externalCount,
-            ampRatio,
-            works: creatorFold.works,
-            dailyDual: creatorFold.dailyDual,
-            platformStats,
-            mentions,
-            confirmed: creatorFold.confirmed,
-            pending,
-            excluded,
-            excludedCount: excluded.length,
-            outward,
-            ...recapNote(noteOf.get(watchKey)),
-            sentiment: sentimentSummaryOf(creatorFold.externalPosts),
-            liveSummary: liveSummaryOf(creatorFold.externalPosts, creatorDraft?.viewpoints),
-          };
-          watchReports.set(watchKey, viewObj);
-          watchSummaries.push({
-            id: watchKey,
-            kind: "creator",
-            title: body.title,
-            sub: `${ownCount} 原发 · ${externalCount} 回声`,
-            count: creatorFold.confirmed.length,
-            unsure: pending.length,
-            spark: creatorFold.spark,
-            sortAt: Math.max(latestWatch.at, latestPostAt),
-            ...(creatorDid ? { did: creatorDid } : {}),
-          });
-        }
-      }
-
-      const untrackedEvents: EchoUntrackedEvent[] = [];
-      for (const rep of reports.values()) {
-        if (coveredEventRefs.has(rep.event.id) || watchReports.has(rep.event.id)) continue;
-        const canAddLink = me !== undefined && (isSteward || residents.has(me));
-        const evView: EchoEventWatchView = {
-          kind: "event",
-          id: rep.event.id,
-          polis: rep.event.polis,
-          title: rep.event.title,
-          about: rep.event.about,
-          start: rep.event.start,
-          end: rep.event.end,
-          tz: rep.event.tz,
-          place: rep.event.place,
-          speakers: rep.event.speakers,
-          cat: rep.seed.cat,
-          eventRef: rep.event.id,
-          canManage: rep.canManage,
-          canAddLink,
-          terms: rep.seed.tags.length > 0 ? rep.seed.tags : [rep.event.title],
-          exclude: rep.seed.exclude ?? [],
-          accounts: rep.seed.accounts,
-          links: rep.seed.links,
-          queries: rep.seed.queries,
-          sources: rep.seed.sources,
-          steps: rep.steps ?? [],
-          viewpoints: rep.viewpoints ?? [],
-          platformStats: rep.platformStats ?? [],
-          mentions: rep.mentions,
-          confirmed: rep.confirmed,
-          pending: rep.pending,
-          excluded: rep.excluded ?? [],
-          excludedCount: rep.excludedCount,
-          outward: rep.outward,
-          timeline: rep.timeline,
-          spikes: rep.spikes,
-          turnout: rep.turnout,
-          city: rep.city,
-          band: rep.band,
-          headline: rep.headline,
-          note: rep.note,
-          ...(rep.noteCredits ? { noteCredits: rep.noteCredits } : {}),
-          ageDays: rep.ageDays,
-          ...(rep.sentiment ? { sentiment: rep.sentiment } : {}),
-          ...(rep.liveSummary ? { liveSummary: rep.liveSummary } : {}),
-        };
-        watchReports.set(rep.event.id, evView);
-        if (triggeredEventIds.has(rep.event.id)) {
-          watchSummaries.push({
-            id: rep.event.id,
-            kind: "event",
-            title: rep.event.title,
-            sub: rep.event.place || rep.seed.cat || "本城活动",
-            count: rep.confirmed.length,
-            unsure: rep.pending.length,
-            spark: rep.outward.spark7d,
-            sortAt: rep.event.start,
-            eventRef: rep.event.id,
-          });
-        } else if (rep.event.state !== "cancelled") {
-          untrackedEvents.push({
-            id: rep.event.id,
-            title: rep.event.title,
-            start: rep.event.start,
-            end: rep.event.end,
-            tz: rep.event.tz,
-            place: rep.event.place,
-            about: rep.event.about,
-            scope: rep.event.scope,
-            speakers: rep.event.speakers,
-            canManage: rep.canManage,
-            came: rep.turnout.came,
-            registered: rep.turnout.registered,
-          });
-        }
-      }
-
-      untrackedEvents.sort((a, b) => b.start - a.start || a.id.localeCompare(b.id));
-      watchSummaries.sort((a, b) => b.sortAt - a.sortAt || a.id.localeCompare(b.id));
-
-      const isActiveEvent = (id: string): boolean => triggeredEventIds.has(id) || coveredEventRefs.has(id);
-
-      const startedReports = prelimReports
-        .filter((p) => p.event.started && isActiveEvent(p.event.id))
-        .map((p) => reports.get(p.event.id))
-        .filter((r): r is EchoEventReport => r !== undefined);
-
-      const startedEvents = startedReports.map((r) => r.event);
-      const myEvents = prelimReports
-        .filter(
-          (p) =>
-            isActiveEvent(p.event.id) &&
-            me !== undefined &&
-            (p.event.hosts.includes(me) || p.h.joined.includes(me) || p.h.seen.includes(me)),
-        )
-        .map((p) => p.event);
-
-      const residentOptions: EchoResidentOption[] = [...residents]
-        .sort((a, b) => {
-          const ha = gardenHandleByDid.get(a);
-          const hb = gardenHandleByDid.get(b);
-          if (ha && !hb) return -1;
-          if (!ha && hb) return 1;
-          return (ha ?? a).localeCompare(hb ?? b);
-        })
-        .map((did) => {
-          const handle = gardenHandleByDid.get(did);
-          const name = cardNameByDid.get(did) || view.openSeats?.[did];
-          return { did, ...(handle ? { handle } : {}), ...(name ? { name } : {}) };
-        });
-
-      const viewerRole: EchoViewerRole = isSteward
-        ? "coordinator"
-        : hostsAnyEvent
-          ? "host"
-          : me !== undefined && residents.has(me)
-            ? "resident"
-            : "visitor";
-
-      siblingTitles = new Map(allCalendar.map((h) => [h.ref, h.body.title]));
-      const followup = deriveEchoFollowup(watchReports, reports);
-      const peopleGraph = derivePeopleGraph({
-        residents: residentOptions,
-        rolesByDid,
-        cardAccountsByDid,
-        explicitIdentities,
-        watchReports,
-        eventReports: reports,
-      });
-      const visiblePostReceipts = postNotes
-        .filter((n) => isSteward || (me !== undefined && resolveCityDid(view, n.by) === me))
-        .flatMap((n) => (n.body.receipts ?? []).filter((r) => isCreditUrl(r.url)));
-      const discoveredAccounts = discoverUntrackedPostAccounts(visiblePostReceipts, followup.accounts);
-
-      last = kept(last, {
-        loaded: true,
-        city: { id: to, name: view.label },
-        me,
-        viewerRole,
-        steward: isSteward,
-        aiAvailable: Boolean(ctx["svc.ai"]),
-        echoServiceAvailable: Boolean(ctx["svc.echo"]),
-        events: startedEvents,
-        myEvents,
-        untrackedEvents,
-        residents: residentOptions,
-        badgeOptions,
-        reports,
-        watches: watchSummaries,
-        watchReports,
-        periods: {
-          "30d": periodSummaryOf("30d", now, startedReports),
-          "90d": periodSummaryOf("90d", now, startedReports),
-          all: periodSummaryOf("all", now, startedReports),
-        },
-        categories: [...categoriesSet].sort(),
-        covers,
-        service: svcState,
-        jobs,
-        accounts: followup.accounts,
-        contents: followup.contents,
-        topics: followup.topics,
-        people: peopleGraph.people,
-        sentiment: followup.sentiment,
-        discoveredAccounts,
-      });
+      last = kept(last, applyOverlay(withLocal, overlay, ctx.clock.now()));
       return last;
     },
   );
 
   let lastDomain: EchoDomainSnapshot = { accountsByDid: {}, people: [], eventEchoes: {}, workEchoes: {} };
-  const domainGraph = derive([echo], (snap): EchoDomainSnapshot => {
-    if (snap.loaded !== true) return lastDomain;
-    const people = snap.people ?? [];
-    const accountsByDid: Record<string, readonly EchoCreatorHandle[]> = {};
-    for (const p of people) {
-      if (p.did && p.identities.length > 0) accountsByDid[p.did] = p.identities;
+  const domainGraph = derive([echo, hostSnapCell], (snap, hostSnap): EchoDomainSnapshot => {
+    if (hostSnap) {
+      lastDomain = keepRef(lastDomain, hostSnap.domainGraph);
+      return lastDomain;
     }
     const eventEchoes: Record<
       string,
       { readonly mentions: number; readonly authors: number; readonly eng: number; readonly views: number }
     > = {};
     for (const [id, r] of snap.reports) {
-      eventEchoes[id] = {
-        mentions: r.outward.mentions,
-        authors: r.outward.authors,
-        eng: r.outward.eng,
-        views: r.outward.views,
-      };
+      eventEchoes[id] = { mentions: r.outward.mentions, authors: r.outward.authors, eng: r.outward.eng, views: r.outward.views };
     }
     const workEchoes: Record<string, { readonly replies: number; readonly eng: number; readonly views: number }> = {};
     for (const c of snap.contents ?? []) {
       workEchoes[c.url] = { replies: c.replyCount, eng: c.eng + c.replyEng, views: c.views ?? 0 };
     }
-    lastDomain = keepRef(lastDomain, { accountsByDid, people, eventEchoes, workEchoes });
+    lastDomain = keepRef(lastDomain, { accountsByDid: {}, people: [], eventEchoes, workEchoes });
     return lastDomain;
   });
 
-  let lastRecap: EchoRecap = { loaded: false, rows: new Map() };
-  const recap = derive([echo, slice, slice.status, ctx.city.source, calendarSource], (snap, data, status, view, cal): EchoRecap => {
-    if (snap.loaded !== true || !status.ready || (sharedCalendar !== undefined && !cal.ready)) return lastRecap;
+  let lastRecap: EchoRecap = { loaded: true, rows: new Map() };
+  const recap = derive([hostSnapCell, echo], (hostSnap, snap): EchoRecap => {
     const rows = new Map<string, EchoRecapRow>();
     if (snap.echoServiceAvailable) {
-      const happenings = sharedCalendar ? cal.happenings : data.calendar(view);
-      for (const h of happenings) {
-        const report = snap.reports.get(h.ref);
-        if (report)
-          rows.set(h.ref, { event: h.ref, inCity: report.city.total, outside: report.outward.mentions, pending: report.pending.length });
+      if (hostSnap) {
+        for (const [k, v] of hostSnap.recap.rows) rows.set(k, v);
+      } else {
+        for (const [id, rep] of snap.reports) {
+          rows.set(id, { event: id, inCity: rep.city.total, outside: rep.outward.mentions, pending: rep.pending.length });
+        }
       }
     }
     const nextRows = keptMap(lastRecap.rows, rows);
@@ -1532,9 +931,7 @@ export function echoOf(ctx: Ctx): EchoModel {
   const requireManager = (eventId: string): EchoEventReport => {
     const view = ctx.city.source.getSnapshot();
     const r = requireReport(eventId);
-    if (!view.me || !r.canManage || r.event.polis !== view.did) {
-      throw new Error(REFUSED.hostOrCoord);
-    }
+    if (!view.me || !r.canManage || r.event.polis !== view.did) throw new Error(REFUSED.hostOrCoord);
     return r;
   };
 
@@ -1555,67 +952,13 @@ export function echoOf(ctx: Ctx): EchoModel {
 
   const upsertJob = (job: EchoJobView | undefined): void => {
     if (!job) return;
+    const prev = jobsCell.getSnapshot().get(job.event);
     const next = new Map(jobsCell.getSnapshot());
     next.set(job.event, job);
     jobsCell.set(next);
-  };
-
-  const ownMention = (targetId: string, key: string): Item<MentionBody> | undefined => {
-    const me = ctx.city.source.getSnapshot().me;
-    return slice.getSnapshot().mentions.find((m) => m.by === me && m.key === key && m.body.of === targetId);
-  };
-
-  const inspectItem = async (url: string) => (await ctx["svc.echo"]?.call("inspect", { url }))?.item;
-  const factsOf = (it: NonNullable<Awaited<ReturnType<typeof inspectItem>>>): LinkFacts => {
-    const pairs: [string, number][] = (it.metrics ?? []).map((m) => [m.kind.slice(0, 16), Number(m.count)]);
-    const snap: SnapBody = {
-      at: ctx.clock.now(),
-      ...(pairs.length > 0 ? { n: pairs } : {}),
-      ...(it.views !== undefined ? { views: Number(it.views) } : {}),
-      ...(it.floor === true ? { floor: true } : {}),
-      ...(it.gone === true ? { gone: true } : {}),
-    };
-    return {
-      ...(it.at !== undefined ? { at: Number(it.at) } : {}),
-      ...(typeof it.author === "string" && it.author ? { author: it.author.slice(0, 120) } : {}),
-      ...(typeof it.title === "string" && it.title ? { title: it.title.slice(0, 200) } : {}),
-      ...(typeof it.text === "string" && it.text ? { quote: it.text.slice(0, 300) } : {}),
-      ...(Object.keys(snap).length > 1 ? { snap } : {}),
-    };
-  };
-  const inspectLink = async (url: string): Promise<LinkFacts | undefined> => {
-    const it = await inspectItem(url);
-    if (it) return factsOf(it);
-    const link = ctx["svc.link"];
-    if (!link) return undefined;
-    const card = await link.call("card", { url });
-    return {
-      ...(typeof card.site === "string" && card.site && card.site !== "Instagram" ? { author: card.site.slice(0, 120) } : {}),
-      ...(typeof card.title === "string" && card.title ? { title: card.title.slice(0, 200) } : {}),
-      ...(typeof card.desc === "string" && card.desc ? { quote: card.desc.slice(0, 300) } : {}),
-    };
-  };
-
-  const enrich = (was: MentionBody, facts: LinkFacts): MentionBody => {
-    const instagram = was.pf === "ins";
-    const freshAuthor = facts.author && !(instagram && facts.author === "Instagram") ? facts.author : undefined;
-    return {
-      ...was,
-      ...((instagram || was.at === undefined) && facts.at !== undefined ? { at: facts.at } : {}),
-      ...((instagram || !was.author) && freshAuthor ? { author: freshAuthor } : {}),
-      ...((instagram || !was.title) && facts.title ? { title: facts.title } : {}),
-      ...((instagram || !was.quote) && facts.quote ? { quote: facts.quote } : {}),
-      ...(facts.snap ? { snaps: [...(was.snaps ?? []), retainMetrics(was.snaps?.at(-1), facts.snap)].slice(-8) } : {}),
-    };
-  };
-  const describeLink = async (targetId: string, polis: string, key: string, url: string): Promise<void> => {
-    const facts = await inspectLink(url);
-    const held = facts && ownMention(targetId, key);
-    if (!facts || !held) return;
-    const was = held.body;
-    const body = enrich(was, facts);
-    if (sameData(body, was)) return;
-    await Mentions.put(ctx.store, { key, to: polis, body });
+    const wasActive = prev?.state === "running" || prev?.state === "judging";
+    const nowDone = job.state === "done" || job.state === "stopped" || job.state === "failed";
+    if (wasActive && nowDone) void refreshSnapshot(false);
   };
 
   const pollJob = async (targetId: string): Promise<void> => {
@@ -1636,7 +979,6 @@ export function echoOf(ctx: Ctx): EchoModel {
     },
 
     async saveSeed(eventId, patch) {
-      await unitReady(slice);
       const r = requireManager(eventId);
       const cur = r.seed;
       const cat = (patch.cat !== undefined ? patch.cat : cur.cat).trim().slice(0, CAT_MAX);
@@ -1668,20 +1010,22 @@ export function echoOf(ctx: Ctx): EchoModel {
           ...(viewpoints.length > 0 ? { viewpoints } : {}),
         },
       });
-      await unitReady(slice);
+      const prevOv = overlayCell.getSnapshot();
+      const seedPatches = new Map(prevOv.seedPatches);
+      seedPatches.set(r.event.id, { cat, tags, exclude, accounts, links, queries, sources, steps, viewpoints });
+      overlayCell.set({ ...prevOv, seedPatches });
+      await refreshSnapshot(true);
     },
 
     async saveWatch(input: EchoWatchInput, existingId?: string) {
-      await unitReady(slice);
       const view = ctx.city.source.getSnapshot();
       const me = view.me;
       const isSteward = Boolean(me && view.roles.includes("coordinator"));
-      const isResident = Boolean(me && view.residents.includes(me));
       const title = input.title.trim().slice(0, 120);
       if (!title) throw new Error(REFUSED.badTitle);
 
-      if (existingId) {
-        const existing = requireWatch(existingId);
+      const existing = existingId ? requireWatch(existingId) : undefined;
+      if (existing) {
         const canEdit = existing.kind === "creator" ? Boolean(existing.canEditProfile ?? existing.canManage) : existing.canManage;
         if (!me || !canEdit || existing.polis !== view.did) {
           throw new Error(existing.kind === "creator" ? REFUSED.creatorOrCoord : REFUSED.hostOrCoord);
@@ -1693,21 +1037,13 @@ export function echoOf(ctx: Ctx): EchoModel {
       const queries = cleanStrings(input.queries, 100, 8);
       const sources = cleanStrings(input.sources && input.sources.length > 0 ? input.sources : DEFAULT_SOURCES, 24, 30);
       const about = input.about?.trim().slice(0, 500);
-      const watchKey = existingId ?? `w-${newKey(ctx.clock.now(), title)}`;
 
       if (input.kind === "event") {
+        const watchKey = existingId ?? `w-${newKey(ctx.clock.now(), title)}`;
         const linkedReport = input.eventRef ? echo.getSnapshot().reports.get(input.eventRef) : undefined;
         if (linkedReport?.event.scope === "link") throw new Error(REFUSED.privateEvent);
-        if (!isSteward) {
-          if (!me || !linkedReport?.canManage) throw new Error(REFUSED.hostOrCoord);
-        }
-        const prevWatch = slice
-          .getSnapshot()
-          .watches.filter((w) => w.key === watchKey && w.body.kind === "event")
-          .sort((a, b) => a.at - b.at)
-          .at(-1)?.body;
-        const prevEv = prevWatch?.kind === "event" ? prevWatch : undefined;
-
+        if (!isSteward && (!me || !linkedReport?.canManage)) throw new Error(REFUSED.hostOrCoord);
+        const prevEv = existing?.kind === "event" ? existing : undefined;
         const body: WatchBody = {
           kind: "event",
           title,
@@ -1722,179 +1058,687 @@ export function echoOf(ctx: Ctx): EchoModel {
           ...(exclude.length > 0 ? { exclude } : {}),
           ...(queries.length > 0 ? { queries } : {}),
           ...(sources.length > 0 ? { sources } : {}),
-          ...(prevEv?.steps ? { steps: prevEv.steps } : {}),
-          ...(prevEv?.viewpoints ? { viewpoints: prevEv.viewpoints } : {}),
+          ...(prevEv?.steps && prevEv.steps.length > 0 ? { steps: cleanSteps(prevEv.steps) } : {}),
+          ...(prevEv?.viewpoints && prevEv.viewpoints.length > 0 ? { viewpoints: cleanViewpoints(prevEv.viewpoints) } : {}),
         };
         await Watches.put(ctx.store, { key: watchKey, to: view.did, body });
-      } else {
-        const rawDid = input.did?.trim().slice(0, 120);
-        const targetDid = rawDid ? resolveCityDid(view, rawDid) : undefined;
-        if (!isSteward) {
-          if (!isResident || !me || (targetDid !== undefined && targetDid !== me)) {
-            throw new Error(REFUSED.creatorOrCoord);
-          }
-        }
-        const handles = cleanHandles(input.handles);
-        const safeHandles = handles.length > 0 || targetDid || input.memberCohort ? handles : [{ pf: "web", handle: title.slice(0, 60) }];
-        const creatorSources =
-          input.sources && input.sources.length > 0
-            ? sources
-            : cleanStrings([...handleChannelsOf(safeHandles), ...DEFAULT_SOURCES], 24, 30);
-        const domains = cleanStrings(input.domains, 120, 8).filter((d) => !isPublicPlatformHost(d));
-        const stewards = cleanStrings(input.stewards, 120, 16);
-        const stewardRoles = cleanStrings(input.stewardRoles, 64, 12);
-        const body: WatchBody = {
-          kind: "creator",
+        const prevOv = overlayCell.getSnapshot();
+        const watches = new Map(prevOv.watches);
+        const deletedWatches = new Set(prevOv.deletedWatches);
+        deletedWatches.delete(watchKey);
+        const optimisticEvent: EchoEventWatchView = {
+          kind: "event",
+          id: watchKey,
+          polis: view.did,
           title,
-          ...(about ? { about } : {}),
-          ...(input.roleLabel?.trim() ? { roleLabel: input.roleLabel.trim().slice(0, 40) } : {}),
-          ...(targetDid ? { did: targetDid } : {}),
-          handles: safeHandles,
-          ...(domains.length > 0 ? { domains } : {}),
-          ...(stewards.length > 0 ? { stewards } : {}),
-          ...(stewardRoles.length > 0 ? { stewardRoles } : {}),
-          ...(input.stewardCohort ? { stewardCohort: input.stewardCohort } : {}),
-          ...(input.memberCohort ? { memberCohort: input.memberCohort } : {}),
-          terms: terms.filter((t) => !isPlatformQuery(t)),
-          ...(exclude.length > 0 ? { exclude } : {}),
-          ...(queries.length > 0 ? { queries: queries.filter((q) => !isPlatformQuery(q)) } : {}),
-          ...(creatorSources.length > 0 ? { sources: creatorSources } : {}),
+          about: about ?? "",
+          start: Math.round(input.start),
+          end: input.end !== undefined ? Math.round(input.end) : null,
+          tz: linkedReport?.event.tz,
+          place: input.place?.trim() ?? "",
+          speakers: input.speakers ?? [],
+          cat: input.cat?.trim() ?? "",
+          ...(input.eventRef ? { eventRef: input.eventRef } : {}),
+          canManage: true,
+          canAddLink: true,
+          terms,
+          exclude,
+          accounts: linkedReport?.seed.accounts ?? [],
+          links: linkedReport?.seed.links ?? [],
+          queries,
+          sources,
+          steps: prevEv?.steps ?? [],
+          viewpoints: prevEv?.viewpoints ?? [],
+          platformStats: prevEv?.platformStats ?? [],
+          mentions: prevEv?.mentions ?? [],
+          confirmed: prevEv?.confirmed ?? [],
+          pending: prevEv?.pending ?? [],
+          excluded: prevEv?.excluded ?? [],
+          excludedCount: prevEv?.excludedCount ?? 0,
+          outward: prevEv?.outward ?? {
+            mentions: 0,
+            authors: 0,
+            ownMentions: 0,
+            orgMentions: 0,
+            platforms: [],
+            eng: 0,
+            views: 0,
+            viewsFloor: false,
+            unsure: 0,
+            mentions7d: 0,
+            authors7d: 0,
+            eng7d: 0,
+            peakDay: null,
+            spark7d: [0, 0, 0, 0, 0, 0, 0, 0],
+          },
+          timeline: prevEv?.timeline ?? [],
+          spikes: prevEv?.spikes ?? [],
+          headline: prevEv?.headline ?? "",
+          note: prevEv?.note ?? "",
+          ageDays: prevEv?.ageDays ?? 0,
         };
-        await Watches.put(ctx.store, { key: watchKey, to: view.did, body });
+        watches.set(watchKey, optimisticEvent);
+        overlayCell.set({ ...prevOv, watches, deletedWatches });
+        await refreshSnapshot(true);
+        return watchKey;
       }
 
-      await unitReady(slice);
+      if (!existingId && !isSteward) throw new Error(REFUSED.coordinator);
+      const prevCreator = existing?.kind === "creator" ? existing : undefined;
+      const effectiveTitle = isSteward ? title : (prevCreator?.title ?? title);
+      const entityKey = existingId ? (prevCreator?.entityKey ?? existingId) : cleanEntityKey(effectiveTitle, ctx.clock.now());
+      const watchKey = existingId ?? entityKey;
+      const nowMs = ctx.clock.now();
+
+      const oauthHandles = prevCreator ? prevCreator.handles.filter((h) => h.sourceKind === "post") : [];
+      const oauthKeys = new Set(oauthHandles.map((h) => identityKeyOf(h.pf, h.handle)));
+      const supplementaryInput = input.handles.filter((h) => h.sourceKind !== "post" && !oauthKeys.has(identityKeyOf(h.pf, h.handle)));
+      const supplementaryHandles = cleanHandles(supplementaryInput);
+      const mergedDisplayHandles: EchoCreatorHandle[] = [
+        ...oauthHandles,
+        ...supplementaryHandles.map((h) => ({
+          ...h,
+          sourceKind: (h.pf === "substack" || h.pf === "web" || h.pf === "xyz" ? "feed" : "public") as "feed" | "public",
+        })),
+      ];
+
+      const creatorSources =
+        input.sources && input.sources.length > 0
+          ? sources
+          : cleanStrings([...handleChannelsOf(mergedDisplayHandles), ...DEFAULT_SOURCES], 24, 30);
+      const domains = cleanStrings(input.domains, 120, 8).filter((d) => !isPublicPlatformHost(d));
+      const stewards = isSteward ? cleanStrings(input.stewards, 120, 16) : [...(prevCreator?.stewards ?? [])];
+      const stewardRoles = isSteward ? cleanStrings(input.stewardRoles, 64, 12) : [...(prevCreator?.stewardRoles ?? [])];
+
+      if (isSteward) {
+        const entityAccounts = prevCreator?.entityAccounts ?? [];
+        const entitySince = prevCreator?.entitySince ?? nowMs;
+        await ctx.store.write({
+          type: SOCIAL_ENTITY_TYPE,
+          key: entityKey,
+          to: view.did,
+          body: {
+            name: effectiveTitle.slice(0, SOCIAL_ENTITY_NAME_MAX),
+            since: entitySince,
+            accounts: entityAccounts.map((a) => ({ platform: a.platform, account: a.account })),
+            removed: false,
+          },
+        });
+      }
+
+      const body: WatchBody = {
+        kind: "creator",
+        title: effectiveTitle,
+        ...(about ? { about } : {}),
+        roleLabel: "Organization",
+        handles: supplementaryHandles,
+        ...(domains.length > 0 ? { domains } : {}),
+        ...(stewards.length > 0 ? { stewards } : {}),
+        ...(stewardRoles.length > 0 ? { stewardRoles } : {}),
+        ...(isSteward && input.stewardCohort
+          ? { stewardCohort: input.stewardCohort }
+          : prevCreator?.stewardCohort
+            ? { stewardCohort: prevCreator.stewardCohort }
+            : {}),
+        terms: terms.filter((t) => !isPlatformQuery(t)),
+        ...(exclude.length > 0 ? { exclude } : {}),
+        ...(queries.length > 0 ? { queries: queries.filter((q) => !isPlatformQuery(q)) } : {}),
+        ...(creatorSources.length > 0 ? { sources: creatorSources } : {}),
+      };
+      await Watches.put(ctx.store, { key: watchKey, to: view.did, body });
+
+      const prevOv = overlayCell.getSnapshot();
+      const watches = new Map(prevOv.watches);
+      const deletedWatches = new Set(prevOv.deletedWatches);
+      deletedWatches.delete(watchKey);
+      const ownerDid = prevCreator?.ownerDid ?? me;
+      const optimisticCreator: EchoCreatorWatchView = {
+        kind: "creator",
+        id: watchKey,
+        polis: view.did,
+        ...(ownerDid ? { ownerDid } : {}),
+        title: effectiveTitle,
+        about: about ?? "",
+        roleLabel: "Organization",
+        handles: mergedDisplayHandles,
+        domains,
+        ...(stewards.length > 0 ? { stewards } : {}),
+        ...(stewardRoles.length > 0 ? { stewardRoles } : {}),
+        canManage: true,
+        canEditProfile: true,
+        canAddLink: true,
+        terms: terms.filter((t) => !isPlatformQuery(t)),
+        exclude,
+        queries: queries.filter((q) => !isPlatformQuery(q)),
+        sources: creatorSources,
+        ownPosts: prevCreator?.ownPosts ?? [],
+        externalPosts: prevCreator?.externalPosts ?? [],
+        ownCount: prevCreator?.ownCount ?? 0,
+        externalCount: prevCreator?.externalCount ?? 0,
+        ampRatio: prevCreator?.ampRatio ?? null,
+        works: prevCreator?.works ?? [],
+        dailyDual: prevCreator?.dailyDual ?? [],
+        platformStats: prevCreator?.platformStats ?? [],
+        mentions: prevCreator?.mentions ?? [],
+        confirmed: prevCreator?.confirmed ?? [],
+        pending: prevCreator?.pending ?? [],
+        excluded: prevCreator?.excluded ?? [],
+        excludedCount: prevCreator?.excludedCount ?? 0,
+        outward: prevCreator?.outward ?? {
+          mentions: 0,
+          authors: 0,
+          ownMentions: 0,
+          orgMentions: 0,
+          platforms: [],
+          eng: 0,
+          views: 0,
+          viewsFloor: false,
+          unsure: 0,
+          mentions7d: 0,
+          authors7d: 0,
+          eng7d: 0,
+          peakDay: null,
+          spark7d: [0, 0, 0, 0, 0, 0, 0, 0],
+        },
+        note: prevCreator?.note ?? "",
+        entityKey,
+        entitySince: prevCreator?.entitySince ?? nowMs,
+        entityAccounts: prevCreator?.entityAccounts ?? [],
+      };
+      watches.set(watchKey, optimisticCreator);
+      overlayCell.set({ ...prevOv, watches, deletedWatches });
+      await refreshSnapshot(true);
       return watchKey;
     },
 
     async deleteWatch(targetId) {
-      await unitReady(slice);
-      const view = ctx.city.source.getSnapshot();
+      const city = requireCoordinator();
       const w = requireWatch(targetId);
-      const canDelete =
-        w.kind === "creator" ? Boolean(w.canEditProfile ?? w.canManage) : Boolean(view.me && view.roles.includes("coordinator"));
-      if (!view.me || !canDelete || w.polis !== view.did) {
-        throw new Error(w.kind === "creator" ? REFUSED.creatorOrCoord : REFUSED.coordinator);
+      if (w.polis !== city) throw new Error(REFUSED.coordinator);
+      if (w.kind === "creator") {
+        const entityKey = w.entityKey ?? w.id;
+        await ctx.store.write({
+          type: SOCIAL_ENTITY_TYPE,
+          key: entityKey,
+          to: city,
+          body: {
+            name: w.title.slice(0, SOCIAL_ENTITY_NAME_MAX),
+            since: w.entitySince ?? ctx.clock.now(),
+            accounts: (w.entityAccounts ?? []).map((a) => ({ platform: a.platform, account: a.account })),
+            removed: true,
+          },
+        });
+        await Watches.put(ctx.store, {
+          key: w.id,
+          to: city,
+          body: {
+            kind: "creator",
+            title: w.title,
+            roleLabel: "Organization",
+            handles: [],
+            terms: [...w.terms],
+            off: true,
+          },
+        });
+      } else {
+        await Watches.put(ctx.store, {
+          key: w.id,
+          to: city,
+          body: {
+            kind: "event",
+            title: w.title,
+            start: w.start,
+            terms: [...w.terms],
+            off: true,
+          },
+        });
       }
-      const prev = slice
-        .getSnapshot()
-        .watches.filter((x) => x.key === targetId)
-        .sort((a, b) => a.at - b.at)
-        .at(-1);
-      if (!prev) throw new Error(REFUSED.unknownEvent);
-      await Watches.put(ctx.store, {
-        key: targetId,
-        to: w.polis,
-        body: { ...prev.body, off: true },
-      });
-      await unitReady(slice);
+      const prevOv = overlayCell.getSnapshot();
+      const watches = new Map(prevOv.watches);
+      const deletedWatches = new Set(prevOv.deletedWatches);
+      watches.delete(targetId);
+      deletedWatches.add(targetId);
+      overlayCell.set({ ...prevOv, watches, deletedWatches });
+      await refreshSnapshot(true);
     },
 
-    async bindIdentity(input: EchoIdentityInput) {
-      await unitReady(slice);
+    async saveAccount(input) {
       const view = ctx.city.source.getSnapshot();
       const me = view.me;
+      const isSteward = Boolean(me && view.roles.includes("coordinator"));
       if (!me) throw new Error(REFUSED.signIn);
-      const isSteward = view.roles.includes("coordinator");
-      if (!isSteward && !view.residents.includes(me)) throw new Error(REFUSED.resident);
-      const norm = normalizeAccountInput(input.acct || input.url || "");
-      const h = norm.handle;
-      if (!h) throw new Error(REFUSED.badUrl);
-      const acct = h.acct ?? toAcctUri(h.pf, h.handle);
-      const key = identityKeyOf(h.pf, h.handle);
-      const actorDid = input.actorDid?.trim() ? resolveCityDid(view, input.actorDid.trim()) : undefined;
-      const actorName = input.actorName?.trim().slice(0, 120);
-      const url = (input.url?.trim() || h.url || "").slice(0, 600);
-      const extId = (input.id?.trim() || h.id || "").slice(0, 160);
-      const body: IdentityBody = {
-        pf: h.pf,
-        handle: h.handle,
-        acct,
-        ...(extId ? { id: extId } : {}),
-        ...(url ? { url } : {}),
-        ...(actorDid ? { actorDid } : {}),
-        ...(actorName ? { actorName } : {}),
-        ...(h.mode ? { mode: h.mode } : {}),
-        trust: actorDid !== undefined && actorDid === me ? "self" : "steward",
-        ...(input.off ? { off: true } : {}),
+      const cleaned = cleanHandles(input.accounts);
+      if (cleaned.length === 0) throw new Error(REFUSED.badAccount);
+
+      const targetIds = [...new Set((input.entityIds ?? []).map((id) => id.trim()).filter(Boolean))];
+      const newTitle = input.newEntityTitle?.trim() ?? "";
+      if (newTitle) {
+        if (!isSteward) throw new Error(REFUSED.coordinator);
+        const createdId = await coreOps.saveWatch({
+          kind: "creator",
+          title: newTitle,
+          roleLabel: "Organization",
+          handles: [],
+          terms: [newTitle],
+        });
+        if (!targetIds.includes(createdId)) targetIds.push(createdId);
+      }
+
+      if (targetIds.length === 0 && !isSteward) throw new Error(REFUSED.coordinator);
+
+      const snap = echo.getSnapshot();
+      const targetWatches: EchoCreatorWatchView[] = [];
+      for (const id of targetIds) {
+        const w = snap.watchReports.get(id);
+        if (!w || w.kind !== "creator") throw new Error(REFUSED.unknownEvent);
+        if (!isSteward && !(w.canEditProfile ?? w.canManage)) throw new Error(REFUSED.creatorOrCoord);
+        targetWatches.push(w);
+      }
+
+      const existingByKey = new Map((snap.accounts ?? []).map((a) => [a.key, a]));
+      const discoveredByKey = new Map((snap.discoveredAccounts ?? []).map((d) => [identityKeyOf(d.pf, d.handle), d]));
+      const isSocialPlatform = (pf: string): pf is SocialPlatform => (SOCIAL_PLATFORMS as readonly string[]).includes(pf);
+      const prevOv = overlayCell.getSnapshot();
+      const nextWatches = new Map(prevOv.watches);
+      const nextAdded = new Map(prevOv.addedAccounts);
+      const nextRemoved = new Set(prevOv.removedAccounts);
+      const savedKeys: string[] = [];
+
+      for (const h of cleaned) {
+        const key = identityKeyOf(h.pf, h.handle);
+        savedKeys.push(key);
+        const knownAcc = existingByKey.get(key);
+        const knownDisc = discoveredByKey.get(key);
+        const oauthId = knownAcc?.sourceKind === "post" ? knownAcc.oauthId : knownDisc?.sourceKind === "post" ? knownDisc.id : undefined;
+        const isOAuth = Boolean(oauthId && isSocialPlatform(h.pf));
+        const sourceKind = isOAuth ? "post" : h.pf === "substack" || h.pf === "web" || h.pf === "xyz" ? "feed" : "public";
+        const displayHandle: EchoCreatorHandle = {
+          ...h,
+          ...(oauthId ? { id: oauthId } : {}),
+          sourceKind,
+        };
+
+        if (isSteward && !isOAuth) {
+          await Identities.put(ctx.store, {
+            key: cityAccountRecordKey(h.pf, h.handle),
+            to: view.did,
+            body: {
+              pf: h.pf,
+              handle: h.handle,
+              acct: h.acct ?? `acct:${h.handle.toLowerCase()}@${h.pf}`,
+              ...(h.id ? { id: h.id } : {}),
+              ...(h.url ? { url: h.url } : {}),
+              ...(h.mode ? { mode: h.mode } : {}),
+              trust: "steward",
+            },
+          });
+        }
+        nextRemoved.delete(key);
+        nextAdded.set(key, displayHandle);
+
+        if (targetWatches.length > 0) {
+          let oauthPrimaryId: string | undefined;
+          if (isOAuth && oauthId && isSteward) {
+            const pf = h.pf as SocialPlatform;
+            const currentHolder = [...snap.watchReports.values()].find(
+              (w): w is EchoCreatorWatchView =>
+                w.kind === "creator" && Boolean(w.entityAccounts?.some((a) => a.platform === pf && a.account === oauthId)),
+            );
+            const candidate = targetWatches.find(
+              (w) =>
+                w.entityAccounts?.some((a) => a.platform === pf && a.account === oauthId) ||
+                !w.entityAccounts?.some((a) => a.platform === pf),
+            );
+            if (candidate) {
+              oauthPrimaryId = candidate.id;
+              if (currentHolder && currentHolder.id !== candidate.id) {
+                const keptAccounts = (currentHolder.entityAccounts ?? []).filter((a) => !(a.platform === pf && a.account === oauthId));
+                await ctx.store.write({
+                  type: SOCIAL_ENTITY_TYPE,
+                  key: currentHolder.entityKey ?? currentHolder.id,
+                  to: view.did,
+                  body: {
+                    name: currentHolder.title.slice(0, SOCIAL_ENTITY_NAME_MAX),
+                    since: currentHolder.entitySince ?? ctx.clock.now(),
+                    accounts: keptAccounts.map((a) => ({ platform: a.platform, account: a.account })),
+                    removed: false,
+                  },
+                });
+              }
+              if (!candidate.entityAccounts?.some((a) => a.platform === pf && a.account === oauthId)) {
+                const nextEntityAccounts = [...(candidate.entityAccounts ?? []), { platform: pf, account: oauthId }];
+                await ctx.store.write({
+                  type: SOCIAL_ENTITY_TYPE,
+                  key: candidate.entityKey ?? candidate.id,
+                  to: view.did,
+                  body: {
+                    name: candidate.title.slice(0, SOCIAL_ENTITY_NAME_MAX),
+                    since: candidate.entitySince ?? ctx.clock.now(),
+                    accounts: nextEntityAccounts.map((a) => ({ platform: a.platform, account: a.account })),
+                    removed: false,
+                  },
+                });
+              }
+            }
+          }
+
+          for (const tw of targetWatches) {
+            const curWatch = (nextWatches.get(tw.id) as EchoCreatorWatchView | undefined) ?? tw;
+            const already = curWatch.handles.some((x) => identityKeyOf(x.pf, x.handle) === key);
+            if (oauthPrimaryId === tw.id) {
+              if (!already) {
+                nextWatches.set(tw.id, { ...curWatch, handles: [...curWatch.handles, displayHandle] });
+              }
+              continue;
+            }
+            if (already) continue;
+            const suppBefore = cleanHandles(curWatch.handles.filter((x) => x.sourceKind !== "post"));
+            const suppAfter = cleanHandles([...suppBefore, h]);
+            const nextSources = cleanStrings([...handleChannelsOf([...curWatch.handles, displayHandle]), ...curWatch.sources], 24, 30);
+            const nextTerms = cleanStrings([...curWatch.terms, ...(h.handle.startsWith("biz-") ? [] : [h.handle])], 60, 12).filter(
+              (t) => !isPlatformQuery(t),
+            );
+            await Watches.put(ctx.store, {
+              key: curWatch.id,
+              to: view.did,
+              body: {
+                kind: "creator",
+                title: curWatch.title,
+                ...(curWatch.about ? { about: curWatch.about } : {}),
+                roleLabel: "Organization",
+                handles: suppAfter,
+                ...(curWatch.domains.length > 0 ? { domains: [...curWatch.domains] } : {}),
+                ...(curWatch.stewards && curWatch.stewards.length > 0 ? { stewards: [...curWatch.stewards] } : {}),
+                ...(curWatch.stewardRoles && curWatch.stewardRoles.length > 0 ? { stewardRoles: [...curWatch.stewardRoles] } : {}),
+                ...(curWatch.stewardCohort ? { stewardCohort: curWatch.stewardCohort } : {}),
+                terms: nextTerms.length > 0 ? nextTerms : [curWatch.title],
+                ...(curWatch.exclude.length > 0 ? { exclude: [...curWatch.exclude] } : {}),
+                ...(curWatch.queries.length > 0 ? { queries: [...curWatch.queries] } : {}),
+                ...(nextSources.length > 0 ? { sources: nextSources } : {}),
+              },
+            });
+            nextWatches.set(tw.id, { ...curWatch, handles: [...curWatch.handles, displayHandle], sources: nextSources, terms: nextTerms });
+          }
+        }
+      }
+
+      overlayCell.set({ ...prevOv, watches: nextWatches, addedAccounts: nextAdded, removedAccounts: nextRemoved });
+      await refreshSnapshot(true);
+      return { keys: savedKeys, entityIds: targetIds };
+    },
+
+    async setAccountEntities(input) {
+      const view = ctx.city.source.getSnapshot();
+      const me = view.me;
+      const isSteward = Boolean(me && view.roles.includes("coordinator"));
+      if (!me) throw new Error(REFUSED.signIn);
+      const colon = input.accountKey.indexOf(":");
+      if (colon <= 0) throw new Error(REFUSED.badAccount);
+      const rawPf = input.accountKey.slice(0, colon);
+      const rawHandle = input.accountKey.slice(colon + 1);
+      const std = normalizeStoredHandle({ pf: rawPf, handle: rawHandle });
+      if (!std.pf || !std.handle) throw new Error(REFUSED.badAccount);
+      const normKey = identityKeyOf(std.pf, std.handle);
+
+      const desiredIds = [...new Set(input.entityIds.map((id) => id.trim()).filter(Boolean))];
+      const newTitle = input.newEntityTitle?.trim() ?? "";
+      if (newTitle) {
+        if (!isSteward) throw new Error(REFUSED.coordinator);
+        const createdId = await coreOps.saveWatch({
+          kind: "creator",
+          title: newTitle,
+          roleLabel: "Organization",
+          handles: [],
+          terms: [newTitle],
+        });
+        if (!desiredIds.includes(createdId)) desiredIds.push(createdId);
+      }
+
+      const snap = echo.getSnapshot();
+      const existingAcc = (snap.accounts ?? []).find((a) => a.key === normKey);
+      const handleObj: EchoCreatorHandle = {
+        pf: existingAcc?.pf ?? std.pf,
+        handle: existingAcc?.handle ?? std.handle,
+        acct: std.acct,
+        ...(existingAcc?.oauthId ? { id: existingAcc.oauthId } : {}),
+        ...((existingAcc?.url ?? std.url) ? { url: existingAcc?.url ?? std.url } : {}),
+        ...(std.mode ? { mode: std.mode } : {}),
+        ...(existingAcc?.sourceKind ? { sourceKind: existingAcc.sourceKind } : {}),
       };
-      await Identities.put(ctx.store, { key, to: view.did, body });
-      await unitReady(slice);
-      return { acct, key };
+      const isSocialPlatform = (pf: string): pf is SocialPlatform => (SOCIAL_PLATFORMS as readonly string[]).includes(pf);
+      const isOAuth = Boolean(existingAcc?.sourceKind === "post" && existingAcc.oauthId && isSocialPlatform(handleObj.pf));
+
+      const desiredSet = new Set(desiredIds);
+      for (const id of desiredSet) {
+        const w = snap.watchReports.get(id);
+        if (!w || w.kind !== "creator") throw new Error(REFUSED.unknownEvent);
+        if (!isSteward && !(w.canEditProfile ?? w.canManage)) throw new Error(REFUSED.creatorOrCoord);
+      }
+
+      if (isSteward && !isOAuth) {
+        await Identities.put(ctx.store, {
+          key: cityAccountRecordKey(handleObj.pf, handleObj.handle),
+          to: view.did,
+          body: {
+            pf: handleObj.pf,
+            handle: handleObj.handle,
+            acct: std.acct,
+            ...(handleObj.url ? { url: handleObj.url } : {}),
+            ...(std.mode ? { mode: std.mode } : {}),
+            trust: "steward",
+          },
+        });
+      }
+
+      const allCreators = [...snap.watchReports.values()].filter((w): w is EchoCreatorWatchView => w.kind === "creator");
+      const prevOv = overlayCell.getSnapshot();
+      const nextWatches = new Map(prevOv.watches);
+      const nextAdded = new Map(prevOv.addedAccounts);
+      const nextRemoved = new Set(prevOv.removedAccounts);
+      nextRemoved.delete(normKey);
+      nextAdded.set(normKey, handleObj);
+
+      let oauthPrimaryId: string | undefined;
+      if (isOAuth && existingAcc?.oauthId && isSteward) {
+        const pf = handleObj.pf as SocialPlatform;
+        const oauthId = existingAcc.oauthId;
+        const desiredCreators = desiredIds
+          .map((id) => snap.watchReports.get(id))
+          .filter((w): w is EchoCreatorWatchView => w?.kind === "creator");
+        const primary = desiredCreators.find(
+          (w) =>
+            w.entityAccounts?.some((a) => a.platform === pf && a.account === oauthId) || !w.entityAccounts?.some((a) => a.platform === pf),
+        );
+        oauthPrimaryId = primary?.id;
+        for (const w of allCreators) {
+          const hadOAuth = Boolean(w.entityAccounts?.some((a) => a.platform === pf && a.account === oauthId));
+          const shouldHoldOAuth = w.id === oauthPrimaryId;
+          if (hadOAuth === shouldHoldOAuth) continue;
+          const nextEntityAccounts = shouldHoldOAuth
+            ? [...(w.entityAccounts ?? []), { platform: pf, account: oauthId }]
+            : (w.entityAccounts ?? []).filter((a) => !(a.platform === pf && a.account === oauthId));
+          await ctx.store.write({
+            type: SOCIAL_ENTITY_TYPE,
+            key: w.entityKey ?? w.id,
+            to: view.did,
+            body: {
+              name: w.title.slice(0, SOCIAL_ENTITY_NAME_MAX),
+              since: w.entitySince ?? ctx.clock.now(),
+              accounts: nextEntityAccounts.map((a) => ({ platform: a.platform, account: a.account })),
+              removed: false,
+            },
+          });
+        }
+      }
+
+      for (const w of allCreators) {
+        if (!isSteward && !(w.canEditProfile ?? w.canManage)) continue;
+        const wantsWatchHandle = desiredSet.has(w.id) && w.id !== oauthPrimaryId;
+        const hasWatchHandle = w.handles.some((h) => identityKeyOf(h.pf, h.handle) === normKey && h.sourceKind !== "post");
+        const wantsAny = desiredSet.has(w.id);
+
+        if (wantsWatchHandle !== hasWatchHandle) {
+          const suppBefore = cleanHandles(w.handles.filter((h) => h.sourceKind !== "post"));
+          const suppAfter = wantsWatchHandle
+            ? cleanHandles([...suppBefore, handleObj])
+            : suppBefore.filter((h) => identityKeyOf(h.pf, h.handle) !== normKey);
+          const nextSources = wantsWatchHandle
+            ? cleanStrings([...handleChannelsOf([...w.handles, handleObj]), ...w.sources], 24, 30)
+            : [...w.sources];
+          await Watches.put(ctx.store, {
+            key: w.id,
+            to: view.did,
+            body: {
+              kind: "creator",
+              title: w.title,
+              ...(w.about ? { about: w.about } : {}),
+              roleLabel: "Organization",
+              handles: suppAfter,
+              ...(w.domains.length > 0 ? { domains: [...w.domains] } : {}),
+              ...(w.stewards && w.stewards.length > 0 ? { stewards: [...w.stewards] } : {}),
+              ...(w.stewardRoles && w.stewardRoles.length > 0 ? { stewardRoles: [...w.stewardRoles] } : {}),
+              ...(w.stewardCohort ? { stewardCohort: w.stewardCohort } : {}),
+              terms: [...w.terms],
+              ...(w.exclude.length > 0 ? { exclude: [...w.exclude] } : {}),
+              ...(w.queries.length > 0 ? { queries: [...w.queries] } : {}),
+              ...(nextSources.length > 0 ? { sources: nextSources } : {}),
+            },
+          });
+        }
+
+        const nextDisplayHandles = wantsAny
+          ? w.handles.some((h) => identityKeyOf(h.pf, h.handle) === normKey)
+            ? w.handles
+            : [...w.handles, handleObj]
+          : w.handles.filter((h) => identityKeyOf(h.pf, h.handle) !== normKey);
+        nextWatches.set(w.id, { ...w, handles: nextDisplayHandles });
+      }
+
+      overlayCell.set({ ...prevOv, watches: nextWatches, addedAccounts: nextAdded, removedAccounts: nextRemoved });
+      await refreshSnapshot(true);
+      return { key: normKey, entityIds: [...desiredSet] };
+    },
+
+    async removeAccount(accountKey) {
+      const city = requireCoordinator();
+      const colon = accountKey.indexOf(":");
+      if (colon <= 0) throw new Error(REFUSED.badAccount);
+      const std = normalizeStoredHandle({ pf: accountKey.slice(0, colon), handle: accountKey.slice(colon + 1) });
+      if (!std.pf || !std.handle) throw new Error(REFUSED.badAccount);
+      const normKey = identityKeyOf(std.pf, std.handle);
+      const snap = echo.getSnapshot();
+      const existingAcc = (snap.accounts ?? []).find((a) => a.key === normKey);
+      if (existingAcc?.sourceKind === "post") throw new Error(REFUSED.oauthAccount);
+
+      await Identities.put(ctx.store, {
+        key: cityAccountRecordKey(std.pf, std.handle),
+        to: city,
+        body: {
+          pf: std.pf,
+          handle: existingAcc?.handle ?? std.handle,
+          acct: std.acct,
+          trust: "steward",
+          off: true,
+        },
+      });
+
+      const prevOv = overlayCell.getSnapshot();
+      const nextWatches = new Map(prevOv.watches);
+      const nextAdded = new Map(prevOv.addedAccounts);
+      const nextRemoved = new Set(prevOv.removedAccounts);
+      nextAdded.delete(normKey);
+      nextRemoved.add(normKey);
+
+      for (const w of snap.watchReports.values()) {
+        if (w.kind !== "creator") continue;
+        const had = w.handles.some((h) => identityKeyOf(h.pf, h.handle) === normKey && h.sourceKind !== "post");
+        if (!had) continue;
+        const suppAfter = cleanHandles(w.handles.filter((h) => h.sourceKind !== "post" && identityKeyOf(h.pf, h.handle) !== normKey));
+        await Watches.put(ctx.store, {
+          key: w.id,
+          to: city,
+          body: {
+            kind: "creator",
+            title: w.title,
+            ...(w.about ? { about: w.about } : {}),
+            roleLabel: "Organization",
+            handles: suppAfter,
+            ...(w.domains.length > 0 ? { domains: [...w.domains] } : {}),
+            ...(w.stewards && w.stewards.length > 0 ? { stewards: [...w.stewards] } : {}),
+            ...(w.stewardRoles && w.stewardRoles.length > 0 ? { stewardRoles: [...w.stewardRoles] } : {}),
+            ...(w.stewardCohort ? { stewardCohort: w.stewardCohort } : {}),
+            terms: [...w.terms],
+            ...(w.exclude.length > 0 ? { exclude: [...w.exclude] } : {}),
+            ...(w.queries.length > 0 ? { queries: [...w.queries] } : {}),
+            ...(w.sources.length > 0 ? { sources: [...w.sources] } : {}),
+          },
+        });
+        nextWatches.set(w.id, { ...w, handles: w.handles.filter((h) => identityKeyOf(h.pf, h.handle) !== normKey) });
+      }
+
+      overlayCell.set({ ...prevOv, watches: nextWatches, addedAccounts: nextAdded, removedAccounts: nextRemoved });
+      await refreshSnapshot(true);
     },
 
     async saveEventStructure(targetId, patch) {
-      await unitReady(slice);
       const w = requireWatchManager(targetId);
       if (w.kind !== "event") throw new Error(REFUSED.hostOrCoord);
-
       const steps = patch.steps !== undefined ? cleanSteps(patch.steps) : cleanSteps(w.steps);
       const viewpoints = patch.viewpoints !== undefined ? cleanViewpoints(patch.viewpoints) : cleanViewpoints(w.viewpoints);
-
-      const explicitWatch = slice
-        .getSnapshot()
-        .watches.filter((x) => x.key === targetId && x.body.kind === "event")
-        .sort((a, b) => a.at - b.at)
-        .at(-1);
-
-      if (explicitWatch && explicitWatch.body.kind === "event") {
-        const body: WatchBody = {
-          ...explicitWatch.body,
-          ...(steps.length > 0 ? { steps } : {}),
-          ...(viewpoints.length > 0 ? { viewpoints } : {}),
-        };
-        await Watches.put(ctx.store, { key: targetId, to: w.polis, body });
-        await unitReady(slice);
+      if (echo.getSnapshot().reports.has(targetId) && !w.id.startsWith("w-")) {
+        await this.saveSeed(targetId, { steps, viewpoints });
         return;
       }
-
-      await this.saveSeed(targetId, { steps, viewpoints });
+      await Watches.put(ctx.store, {
+        key: w.id,
+        to: w.polis,
+        body: {
+          kind: "event",
+          title: w.title,
+          ...(w.about ? { about: w.about } : {}),
+          start: w.start,
+          ...(w.end !== null ? { end: w.end } : {}),
+          ...(w.eventRef ? { eventRef: w.eventRef } : {}),
+          ...(w.place ? { place: w.place } : {}),
+          ...(w.speakers.length > 0 ? { speakers: [...w.speakers] } : {}),
+          ...(w.cat ? { cat: w.cat } : {}),
+          terms: [...w.terms],
+          ...(w.exclude.length > 0 ? { exclude: [...w.exclude] } : {}),
+          ...(w.queries.length > 0 ? { queries: [...w.queries] } : {}),
+          ...(w.sources.length > 0 ? { sources: [...w.sources] } : {}),
+          ...(steps.length > 0 ? { steps } : {}),
+          ...(viewpoints.length > 0 ? { viewpoints } : {}),
+        },
+      });
+      await refreshSnapshot(true);
     },
 
     async addLink(targetId, rawUrl, opts?: EchoAddLinkOptions) {
-      await unitReady(slice);
       const view = ctx.city.source.getSnapshot();
       if (!view.me) throw new Error(REFUSED.signIn);
-      const w = requireWatch(targetId);
-
-      if (w.kind === "creator") {
-        if (!w.canAddLink) {
-          throw new Error(REFUSED.creatorOrCoord);
-        }
-      } else if (!view.residents.includes(view.me) && !view.roles.includes("coordinator")) {
-        throw new Error(REFUSED.resident);
-      }
-
+      const effectiveTarget =
+        targetId === UNLINKED_ACCOUNT_TARGET ? (requireCoordinator(), UNLINKED_ACCOUNT_TARGET) : requireWatchManager(targetId).id;
       const parsed = parseUrlLocally(rawUrl);
       if (!parsed) throw new Error(REFUSED.badUrl);
-
-      const selected =
-        parsed.pf === "ins" && opts?.role === "own" && w.kind === "creator"
-          ? w.handles.find((h) => h.pf === parsed.pf && identityKeyOf(h.pf, h.handle) === opts.accountKey)
-          : undefined;
-      if (!ownMention(w.id, parsed.key)) {
-        const body: MentionBody = {
-          of: w.id,
-          url: parsed.url,
-          pf: parsed.pf,
-          via: "hand",
-          ...(selected ? { author: selected.handle } : {}),
-          ...(opts?.role ? { role: opts.role } : {}),
-          ...(opts?.stance ? { stance: opts.stance } : {}),
-          ...(opts?.step ? { step: opts.step.slice(0, 32) } : {}),
-          ...(opts?.topic ? { topic: opts.topic.slice(0, 32) } : {}),
-          ...(opts?.replyTo ? { replyTo: opts.replyTo.slice(0, 200) } : {}),
-          snaps: [{ at: ctx.clock.now() }],
-        };
-        await Mentions.put(ctx.store, { key: parsed.key, to: w.polis, body });
-        await unitReady(slice);
-      }
-      void describeLink(w.id, w.polis, parsed.key, parsed.url).catch(() => undefined);
+      const svcEcho = ctx["svc.echo"];
+      if (!svcEcho) throw new Error(REFUSED.noService);
+      await svcEcho.call("putlink", {
+        target: effectiveTarget,
+        url: parsed.url,
+        ...(opts?.accountKey ? { accountKey: opts.accountKey } : {}),
+        ...(opts?.role ? { role: opts.role } : {}),
+        ...(opts?.stance ? { stance: opts.stance } : {}),
+        ...(opts?.step ? { step: opts.step.slice(0, 32) } : {}),
+        ...(opts?.topic ? { topic: opts.topic.slice(0, 32) } : {}),
+        ...(opts?.replyTo ? { replyTo: opts.replyTo.slice(0, 200) } : {}),
+      });
+      await refreshSnapshot(true);
     },
 
     async judge(targetId, keys, verdict: EchoVerdict, role?: EchoMentionRole, meta?: EchoJudgeMeta) {
-      await unitReady(slice);
       const w = requireWatchManager(targetId);
+      const prevOv = overlayCell.getSnapshot();
+      const judgePatches = new Map(prevOv.judgePatches);
       for (const mKey of keys) {
         if (!mKey) continue;
         await Judges.put(ctx.store, {
@@ -1909,107 +1753,66 @@ export function echoOf(ctx: Ctx): EchoModel {
             ...(meta?.replyTo ? { replyTo: meta.replyTo.slice(0, 200) } : {}),
           },
         });
+        judgePatches.set(`${w.id}~${mKey}`, { v: verdict, ...(role ? { role } : {}), ...(meta ? { meta } : {}) });
       }
-      await unitReady(slice);
+      overlayCell.set({ ...prevOv, judgePatches });
+      await refreshSnapshot(true);
     },
 
     async importReelPlays(targetId, items) {
-      await unitReady(slice);
       const w = requireWatchManager(targetId);
       if (w.kind !== "creator" || !items.length || items.length > 100) throw new Error(REFUSED.badReel);
-      const me = ctx.city.source.getSnapshot().me;
       const now = ctx.clock.now();
-      const records = slice.getSnapshot().mentions;
-      const accounts = new Set(w.handles.map((h) => identityKeyOf(h.pf, h.handle)));
       const seen = new Set<string>();
-      const writes = new Map<string, MentionBody>();
+      const validItems: { key: string; plays: number; at: number }[] = [];
       for (const { key, plays, at } of items) {
         if (seen.has(key) || !Number.isSafeInteger(plays) || plays < 0 || !Number.isSafeInteger(at) || at <= 0 || at > now + 60_000)
           throw new Error(REFUSED.badReel);
         seen.add(key);
         const post = w.ownPosts.find((p) => p.key === key && p.pf === "ins");
-        const city = records.find((m) => m.key === key && m.by === w.polis && (m.body.of === w.id || m.body.targets?.includes(w.id)))?.body;
-        if (
-          !post ||
-          !city ||
-          city.via !== "search" ||
-          city.pf !== "ins" ||
-          city.kind !== "post" ||
-          city.role !== "own" ||
-          city.ai !== "y" ||
-          !city.author ||
-          !accounts.has(identityKeyOf("ins", post.coauthor || city.author)) ||
-          !city.at ||
-          at < city.at
-        )
-          throw new Error(REFUSED.badReel);
-        const parsed = parseUrlLocally(city.url);
+        if (!post) throw new Error(REFUSED.badReel);
+        const parsed = parseUrlLocally(post.url);
         if (
           parsed?.pf !== "ins" ||
           parsed.key !== key ||
           !/^\/(?:[a-zA-Z0-9._]{1,30}\/)?reel\/[a-zA-Z0-9_-]+\/?$/.test(new URL(parsed.url).pathname)
         )
           throw new Error(REFUSED.badReel);
-        const held = records.find((m) => m.by === me && m.key === key)?.body;
-        if (held && (held.of !== w.id || held.targets?.some((t) => t !== w.id) || held.via !== "search" || held.pf !== "ins"))
-          throw new Error(REFUSED.badReel);
-        const known = held?.snaps?.find((s) => s.at === at && s.views !== undefined);
-        if (known) {
-          if (known.views !== plays) throw new Error(REFUSED.badReel);
-          continue;
-        }
-        if (at < (post.lastSnapAt ?? 0) && post.views !== undefined) throw new Error(REFUSED.badReel);
+        if (post.at !== undefined && at < post.at) throw new Error(REFUSED.badReel);
+        if (post.views !== undefined && at < (post.lastSnapAt ?? 0) && post.views !== plays) throw new Error(REFUSED.badReel);
         if (post.lastSnapAt === at && post.views !== undefined) {
           if (post.views !== plays) throw new Error(REFUSED.badReel);
           continue;
         }
-        const { targets: _targets, snaps: _snaps, ...source } = city;
-        const prior = held?.snaps ?? [];
-        const snaps = [...prior.slice(-7), { at, views: plays }].sort((a, b) => a.at - b.at);
-        writes.set(key, { ...source, of: w.id, snaps });
+        validItems.push({ key, plays, at });
       }
-      for (const [key, body] of writes) {
-        if (ctx.city.source.getSnapshot().me !== me || requireWatchManager(targetId).polis !== w.polis)
-          throw new Error(REFUSED.creatorOrCoord);
-        await Mentions.put(ctx.store, { key, to: w.polis, body });
-      }
-      if (writes.size) await unitReady(slice);
-      return writes.size;
+      if (validItems.length === 0) return 0;
+      const svcEcho = ctx["svc.echo"];
+      if (!svcEcho) throw new Error(REFUSED.noService);
+      const res = await svcEcho.call("importreels", { target: w.id, items: validItems });
+      await refreshSnapshot(true);
+      return Number(res.updated ?? 0);
     },
 
     async revisit(targetId) {
-      await unitReady(slice);
       const w = requireWatchManager(targetId);
       const svcEcho = ctx["svc.echo"];
       if (!svcEcho) throw new Error(REFUSED.noService);
       const batch = w.confirmed.slice(0, 20).map((m) => ({ key: m.key, url: m.url, pf: m.pf }));
       if (batch.length === 0) return 0;
-      const res = await svcEcho.call("revisit", { items: batch });
-      let updated = 0;
-      for (const it of res.items) {
-        const key = String(it.key ?? "");
-        if (!batch.some((p) => p.key === key)) continue;
-        const records = slice.getSnapshot().mentions.filter((m) => m.key === key);
-        const held = ownMention(w.id, key);
-        const city = records.find((m) => m.by === w.polis && (m.body.of === w.id || m.body.targets?.includes(w.id)));
-        const original = held ?? city;
-        if (!original || (!held && records.some((m) => m.by === ctx.city.source.getSnapshot().me))) continue;
-        const body = enrich(original.body, factsOf(it));
-        if (sameData(original.body, body)) continue;
-        await Mentions.put(ctx.store, { key, to: w.polis, body });
-        updated += 1;
-      }
-      await unitReady(slice);
-      return updated;
+      const res = await svcEcho.call("revisit", { target: w.id, items: batch });
+      await refreshSnapshot(true);
+      return Number(res.updated ?? res.items.length);
     },
 
     async keep(targetId, keys, hide, credits) {
       if (keys.length !== 1 && (credits.creator || credits.creditText)) throw new Error("Choose a single link to credit.");
-      await unitReady(slice);
       const w = requireWatchManager(targetId);
       const selected = new Set(keys);
       const me = ctx.city.source.getSnapshot().me ?? "";
       const eventField = w.kind === "event" ? (w.eventRef ?? (echo.getSnapshot().reports.has(w.id) ? w.id : undefined)) : undefined;
+      const prevOv = overlayCell.getSnapshot();
+      const archivedUrls = new Set(prevOv.archivedUrls);
       for (const m of w.confirmed) {
         if (!selected.has(m.key) || m.archived) continue;
         const title = (m.title || m.quote || m.author || m.url).slice(0, 120);
@@ -2030,13 +1833,14 @@ export function echoOf(ctx: Ctx): EchoModel {
         if (hide && me) {
           await Hidden.put(ctx.store, { key: ref(me, itemKey), to: w.polis, body: {} });
         }
+        archivedUrls.add(m.url);
       }
-      await unitReady(slice);
+      overlayCell.set({ ...prevOv, archivedUrls });
+      await refreshSnapshot(true);
     },
 
     async saveNote(targetId, text, credits, from) {
       await localReady;
-      await unitReady(slice);
       const w = requireWatchManager(targetId);
       const cut = text.slice(0, NOTE_MAX);
       const note = { text: cut, ...credits, ...(from?.length ? { from: [...new Set(from)] } : {}) };
@@ -2047,7 +1851,6 @@ export function echoOf(ctx: Ctx): EchoModel {
     },
 
     async publishNote(targetId, title, text, credits, from) {
-      await unitReady(slice);
       const w = requireWatchManager(targetId);
       const cleanText = text.trim().slice(0, NOTE_MAX);
       if (!cleanText) return;
@@ -2066,19 +1869,17 @@ export function echoOf(ctx: Ctx): EchoModel {
           ...(eventField ? { event: eventField } : {}),
         },
       });
-      await unitReady(slice);
+      await refreshSnapshot(false);
     },
 
     async suggest(targetId, terms) {
-      await unitReady(slice);
       const w = requireWatchManager(targetId);
-      const linkedReport = echo.getSnapshot().reports.get(targetId);
+      const snap = echo.getSnapshot();
+      const linkedReport = snap.reports.get(targetId);
       if (linkedReport?.event.scope === "link") throw new Error(REFUSED.privateEvent);
-      const others = [...siblingTitles].filter(([k]) => k !== w.id).map(([, t]) => t);
+      const others = snap.events.filter((e) => e.id !== w.id).map((e) => e.title);
       const ai = ctx["svc.ai"];
-      if (!ai) {
-        return terms.length > 0 ? [...terms].slice(0, 8) : termsOf(w.title, others);
-      }
+      if (!ai) return terms.length > 0 ? [...terms].slice(0, 8) : termsOf(w.title, others);
       const pseudoEvent: EchoEvent = linkedReport?.event ?? {
         id: w.id,
         polis: w.polis,
@@ -2104,7 +1905,6 @@ export function echoOf(ctx: Ctx): EchoModel {
     },
 
     async listen(eventId, seed, maxCalls) {
-      await unitReady(slice);
       requireCoordinator();
       const r = requireReport(eventId);
       if (r.event.scope === "link") throw new Error(REFUSED.privateEvent);
@@ -2133,7 +1933,31 @@ export function echoOf(ctx: Ctx): EchoModel {
     },
 
     async listenWatch(watchId, maxCalls) {
-      await unitReady(slice);
+      if (watchId === UNLINKED_ACCOUNT_TARGET) {
+        requireCoordinator();
+        const svcEcho = ctx["svc.echo"];
+        if (!svcEcho) throw new Error(REFUSED.noService);
+        const snap = echo.getSnapshot();
+        const unlinked = (snap.accounts ?? []).filter((a) => !(a.entityIds && a.entityIds.length > 0) && !a.watchId);
+        const channels = [...new Set([...handleChannelsOf(unlinked), ...DEFAULT_SOURCES])];
+        const res = await svcEcho.call("start", {
+          event: UNLINKED_ACCOUNT_TARGET,
+          kind: "creator",
+          title: snap.city?.name || "Zuzalu",
+          start: 0,
+          terms: unlinked
+            .map((a) => a.handle)
+            .filter((h) => !h.startsWith("biz-"))
+            .slice(0, 12),
+          accounts: unlinked.map((a) => `${a.pf}:${a.handle}`),
+          links: unlinked.map((a) => a.url ?? "").filter(Boolean),
+          queries: [],
+          channels,
+          max: Math.max(1, Math.min(200, Math.round(maxCalls))),
+        });
+        upsertJob(parseJobView(res.job));
+        return;
+      }
       const view = ctx.city.source.getSnapshot();
       const w = view.roles.includes("coordinator") ? requireWatch(watchId) : requireWatchManager(watchId);
       const linkedRef = w.kind === "event" ? (w.eventRef ?? w.id) : w.id;
@@ -2141,7 +1965,6 @@ export function echoOf(ctx: Ctx): EchoModel {
       if (linkedReport?.event.scope === "link") throw new Error(REFUSED.privateEvent);
       const svcEcho = ctx["svc.echo"];
       if (!svcEcho) throw new Error(REFUSED.noService);
-
       const res =
         w.kind === "event"
           ? await svcEcho.call("start", {
@@ -2179,15 +2002,12 @@ export function echoOf(ctx: Ctx): EchoModel {
               channels: [...new Set([...handleChannelsOf(w.handles), ...sourcesOf(w.sources)])],
               max: Math.max(1, Math.min(200, Math.round(maxCalls))),
             });
-
       upsertJob(parseJobView(res.job));
     },
 
     async stop(targetId) {
       const view = ctx.city.source.getSnapshot();
-      if (!view.roles.includes("coordinator")) {
-        requireWatchManager(targetId);
-      }
+      if (!view.roles.includes("coordinator")) requireWatchManager(targetId);
       const svcEcho = ctx["svc.echo"];
       if (!svcEcho) throw new Error(REFUSED.noService);
       const res = await svcEcho.call("stop", { event: targetId });
@@ -2199,8 +2019,10 @@ export function echoOf(ctx: Ctx): EchoModel {
       if (!svcEcho) return;
       try {
         const st = await svcEcho.call("state", {});
-        serviceCell.set(parseServiceState(st));
+        const parsed = parseServiceState(st);
+        if (parsed) serviceCell.set(parsed);
       } catch {}
+      await refreshSnapshot(false);
     },
 
     async setProviderKey(providerName, key) {
@@ -2209,7 +2031,9 @@ export function echoOf(ctx: Ctx): EchoModel {
       if (!svcEcho) throw new Error(REFUSED.noService);
       await svcEcho.call("key", { provider: providerName, key });
       const st = await svcEcho.call("state", {});
-      serviceCell.set(parseServiceState(st));
+      const parsed = parseServiceState(st);
+      if (parsed) serviceCell.set(parsed);
+      await refreshSnapshot(false);
     },
 
     async saveCaps(run, month) {
@@ -2218,25 +2042,16 @@ export function echoOf(ctx: Ctx): EchoModel {
       if (!svcEcho) throw new Error(REFUSED.noService);
       await svcEcho.call("caps", { run: Math.round(run), month: Math.round(month) });
       const st = await svcEcho.call("state", {});
-      serviceCell.set(parseServiceState(st));
+      const parsed = parseServiceState(st);
+      if (parsed) serviceCell.set(parsed);
+      await refreshSnapshot(false);
     },
-  };
-
-  const calendarReady = async (): Promise<void> => {
-    if (!sharedCalendar || sharedCalendar.getSnapshot().ready) return;
-    await new Promise<void>((resolve) => {
-      const off = sharedCalendar.subscribe(() => {
-        if (!sharedCalendar.getSnapshot().ready) return;
-        off();
-        resolve();
-      });
-    });
   };
 
   const commands = echoCommands({
     refused: REFUSED,
     async readEcho() {
-      await Promise.all([localReady, unitReady(slice), calendarReady()]);
+      await localReady;
       return echo.getSnapshot();
     },
     async readPref() {

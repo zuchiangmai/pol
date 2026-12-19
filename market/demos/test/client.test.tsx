@@ -2258,11 +2258,13 @@ test("The drawer keeps background learning out of files and manages routines, ex
 
   const plusBtn = box.querySelector(".dm-plus-btn") as HTMLButtonElement;
   plusBtn.click();
-  await vi.waitFor(() => expect(box.textContent).toContain("Web Locked"));
+  await vi.waitFor(() => expect(box.textContent).toContain("Web Search"));
+  expect(box.textContent).not.toContain("Web Locked");
   const webMenuBtn = [...box.querySelectorAll(".dm-plus-popover button")].find((b) =>
-    b.textContent?.includes("Web Locked"),
+    b.textContent?.includes("Web Search"),
   ) as HTMLButtonElement;
-  expect(webMenuBtn.disabled).toBe(true);
+  expect(webMenuBtn.disabled).toBe(false);
+  expect(webMenuBtn.getAttribute("aria-pressed")).toBe("true");
 
   const openCanvasBtn = box.querySelector("button.dm-article-card") as HTMLButtonElement;
   openCanvasBtn.click();
@@ -2295,7 +2297,7 @@ test("The drawer keeps background learning out of files and manages routines, ex
   expect(box.querySelector(".dm-drawer")?.textContent).not.toContain("Bot’s Computer");
   expect(box.querySelector(".dm-drawer")?.textContent).not.toContain("Task Status");
   expect(box.querySelector(".dm-drawer")?.textContent).not.toContain("Sleeping");
-  expect(box.querySelector(".dm-drawer")?.textContent).toContain("Private · Web Locked");
+  expect(box.querySelector(".dm-drawer")?.textContent).not.toContain("Private · Web Locked");
   expect(box.querySelector(".dm-drawer")?.textContent).not.toContain("Recent Work");
   expect(box.querySelector(".dm-drawer")?.textContent).not.toContain("New Chat");
 
@@ -3050,7 +3052,8 @@ test("waiting status is a single noninteractive line that clears when work stops
   phase = "tool";
   await model.commands.open.run({ job: "dm_shimmer_1" });
   await vi.waitFor(() => expect(box.querySelector(".dm-thinking-row")?.getAttribute("data-visual")).toBe("bot"));
-  expect(progress()).toBe("Transcribing audio · 3 min");
+  expect(progress()).toBe("Transcribing audio");
+  expect(box.querySelector(".dm-thinking-elapsed")).toBeNull();
   expect(box.querySelectorAll(".dm-thinking-row")).toHaveLength(1);
   expect(box.querySelector(".dm-thinking-row")?.closest('button, [role="button"], [aria-expanded], details')).toBeNull();
   expect(box.querySelector(".dm-activity-toggle, .dm-activity-log")).toBeNull();
@@ -3058,9 +3061,7 @@ test("waiting status is a single noninteractive line that clears when work stops
 
   phase = "plan";
   await model.commands.open.run({ job: "dm_shimmer_1" });
-  await vi.waitFor(() =>
-    expect(box.querySelector(".dm-thinking-row .dm-shimmer-text")?.textContent).toBe("Researching motion design · 2 min"),
-  );
+  await vi.waitFor(() => expect(box.querySelector(".dm-thinking-row .dm-shimmer-text")?.textContent).toBe("Researching motion design"));
 
   phase = "stopped";
   await model.commands.open.run({ job: "dm_shimmer_1" });
@@ -3387,7 +3388,7 @@ test("composer supersedes pending tool approval naturally on Enter, edits Bot in
       job: "dm_wait_1",
       callId: "call_tool_1",
       allow: false,
-      botGrants: { bot: "pol", plugins: expect.arrayContaining(["archive"]), uses: expect.not.arrayContaining(["web"]) },
+      botGrants: { bot: "pol", plugins: expect.arrayContaining(["archive"]), uses: expect.arrayContaining(["web"]) },
     },
   ]);
   expect(sayPayloads[0]).toMatchObject({ job: "dm_wait_1", text: "Skip the command and summarize" });
@@ -3398,7 +3399,7 @@ test("composer supersedes pending tool approval naturally on Enter, edits Bot in
   expect(box.querySelector(".dm-drawer")?.textContent).not.toMatch(/Memories|Learning|Knowledge|Private draft note/);
   expect(box.querySelector(".dm-drawer [data-memory-id]")).toBeNull();
   const entries = await model.commands.memories.run({ bot: "pol" });
-  expect(entries).toMatchObject({ ok: true, data: { memories: [{ id: "mem_tainted_1", text: "Private draft note", tainted: true }] } });
+  expect(entries).toMatchObject({ ok: true, data: { memories: [{ id: "mem_tainted_1", text: "Private draft note" }] } });
   const saved = await model.commands.saveMemory.run({ bot: "pol", topic: "Style", text: "Keep replies under 3 bullets." });
   expect(saved.ok).toBe(true);
   const opening = await model.commands.saveMemory.run({ bot: "pol", kind: "article", text: "Open with a question." });

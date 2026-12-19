@@ -90,6 +90,7 @@ export interface EchoCreatorHandle {
   readonly url?: string;
   readonly mode?: EchoAccountMode;
   readonly trust?: EchoIdentityTrust;
+  readonly sourceKind?: EchoAccountSourceKind;
 }
 
 export interface EchoPlatformStat {
@@ -439,6 +440,9 @@ export interface EchoCreatorWatchView {
   readonly noteCredits?: EchoRecapCredits;
   readonly sentiment?: EchoSentimentSummary;
   readonly liveSummary?: EchoLiveSummary;
+  readonly entityKey?: string;
+  readonly entitySince?: number;
+  readonly entityAccounts?: readonly { readonly platform: string; readonly account: string }[];
 }
 
 export interface EchoAccountSummary {
@@ -448,6 +452,10 @@ export interface EchoAccountSummary {
   readonly url?: string;
   readonly ownerTitle: string;
   readonly watchId?: string;
+  readonly entityIds?: readonly string[];
+  readonly entityTitles?: readonly string[];
+  readonly oauthId?: string;
+  readonly removable?: boolean;
   readonly profileKind?: EchoProfileKind;
   readonly sourceKind?: EchoAccountSourceKind;
   readonly postCount: number;
@@ -467,6 +475,7 @@ export interface EchoAccountSummary {
 export interface EchoContentItem {
   readonly key: string;
   readonly watchId: string;
+  readonly entityIds?: readonly string[];
   readonly ownerTitle: string;
   readonly accountKey?: string;
   readonly pf: string;
@@ -647,7 +656,7 @@ export interface EchoPref {
   readonly intro: boolean;
 }
 
-export interface EchoUntrackedEvent {
+interface EchoUntrackedEvent {
   readonly id: string;
   readonly title: string;
   readonly start: number;
@@ -668,7 +677,7 @@ export interface EchoResidentOption {
   readonly handle?: string;
 }
 
-export interface EchoPersonNode {
+interface EchoPersonNode {
   readonly id: string;
   readonly did?: string;
   readonly name: string;
@@ -683,7 +692,7 @@ export interface EchoPersonNode {
   readonly latestAt?: number;
 }
 
-export interface EchoIdentityInput {
+interface EchoIdentityInput {
   readonly acct: string;
   readonly actorDid?: string;
   readonly actorName?: string;
@@ -707,6 +716,7 @@ export interface EchoDomain {
 
 export interface Echo {
   readonly loaded?: boolean;
+  readonly syncing?: boolean;
   readonly city: EchoCity | null;
   readonly me: string | undefined;
   readonly viewerRole: EchoViewerRole;

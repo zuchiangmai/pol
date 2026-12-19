@@ -71,6 +71,7 @@ export function buildSwitchItems(
 ): SwitchItem[] {
   const items: SwitchItem[] = [];
   for (const app of installed) {
+    if (!includeExtendedShell && app.desk === false) continue;
     if (!canSee(app.for, { loaded, resident, roles })) continue;
     items.push({
       key: app.id,

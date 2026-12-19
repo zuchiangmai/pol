@@ -135,9 +135,21 @@ function stagedSeqs(rows: readonly SleepRow[]): Seq[] {
   const beds = union(by(IN_BED));
   const asleep = union([...parts.core, ...parts.deep, ...parts.rem, ...parts.unspecified]);
   const seqs = groupSeqs(asleep);
+  const at = (metric: string, wake: number) =>
+    num(rows.find((r) => r.metric === metric && r.end === null && r.start === wake)?.value ?? null);
   const bedOnly: Seq[] = beds
     .filter((b) => !seqs.some((s) => overlap(b, s) > 0))
-    .map((b): Seq => ({ ...b, kind: "bed", asleepMs: null, bedMs: b.end - b.start, stages: null, efficiency: null }));
+    .map((b): Seq => {
+      const asleepMs = at(TOTAL, b.end);
+      return {
+        ...b,
+        kind: asleepMs === null ? "bed" : "total",
+        asleepMs,
+        bedMs: b.end - b.start,
+        stages: null,
+        efficiency: at(EFFICIENCY, b.end),
+      };
+    });
   const staged = seqs.map((seq): Seq => {
     const asleepMs = total(asleep, seq);
     const touching = beds.filter((b) => overlap(b, seq) > 0);
@@ -276,12 +288,20 @@ export function better(a: Night, b: Night): number {
   return RANK[a.kind] - RANK[b.kind] || b.end - b.start - (a.end - a.start) || a.sourceId - b.sourceId;
 }
 
-export function pickNights(candidates: readonly Night[], preferred: number | null): Night[] {
+const NONE: ReadonlySet<number> = new Set();
+
+export function pickNights(candidates: readonly Night[], preferred: number | null, spare: ReadonlySet<number> = NONE): Night[] {
+  const standIn = (n: Night) => spare.has(n.sourceId);
+  const wins = (n: Night, cur: Night): boolean => {
+    if (standIn(n) === standIn(cur)) return better(n, cur) < 0;
+    const own = standIn(n) ? cur : n;
+    return own.asleepMs !== null ? own === n : better(n, cur) < 0;
+  };
   const byDay = new Map<string, Night>();
   for (const n of candidates) {
     const cur = byDay.get(n.day);
     if (!cur) byDay.set(n.day, n);
-    else if (cur.sourceId !== preferred && (n.sourceId === preferred || better(n, cur) < 0)) byDay.set(n.day, n);
+    else if (cur.sourceId !== preferred && (n.sourceId === preferred || wins(n, cur))) byDay.set(n.day, n);
   }
   return [...byDay.values()].sort((a, b) => (a.day < b.day ? -1 : 1));
 }

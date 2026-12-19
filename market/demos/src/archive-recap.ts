@@ -372,7 +372,7 @@ export async function archiveVerifiedRecap(opts: {
   const task = opts.task();
   const agent = ctx["svc.agent"];
   const { city, me } = opts.snapshot();
-  if (!city || !task || task.job !== input.job || task.owner !== me || task.tainted || task.state !== "done") return writeConflict();
+  if (!city || !task || task.job !== input.job || task.owner !== me || task.state !== "done") return writeConflict();
   const allowed = (allowCityScope = false) => {
     const state = opts.snapshot();
     const bot = state.bots.find((b) => b.id === task.bot);
@@ -398,7 +398,6 @@ export async function archiveVerifiedRecap(opts: {
     remote.job !== task.job ||
     remote.owner !== me ||
     (remote.profile !== "writing" && remote.profile !== "assistant") ||
-    remote.tainted !== false ||
     remote.state !== "done"
   )
     return writeConflict();

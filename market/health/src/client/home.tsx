@@ -141,8 +141,11 @@ const sources = (rows: LatestRow[]): LatestRow[] => {
   return [...newest.values()];
 };
 
-export function srcName(r: Pick<LatestRow, "connector" | "sourceName">): string {
+const isBed = (r: { externalId?: string }): boolean => !!r.externalId?.includes("/bed");
+
+export function srcName(r: Pick<LatestRow, "connector" | "sourceName"> & { externalId?: string }): string {
   const kind = sourceKind(r);
+  if (kind === "room" && isBed(r)) return "Eight Sleep";
   if (r.connector === "survey") return t("Self-reported");
   if (kind === "lab") return t("Testing room");
   if (kind === "staff") return t("Manual entry");
@@ -177,7 +180,7 @@ function Source({ r, nameOf }: { r: LatestRow; nameOf: (id: string) => string })
         </>
       ) : kind === "room" ? (
         <>
-          <span className="h-tag">{t("Sleep Room")}</span>
+          <span className="h-tag">{isBed(r) ? "Eight Sleep" : t("Sleep Room")}</span>
           {r.sourceName || r.externalId} · {day(when(r))}
         </>
       ) : r.connector === "ocr" ? (
@@ -226,7 +229,7 @@ interface HomeProps {
   room?: ReactNode;
   roomPast?: ReactNode;
   tracks?: ReactNode;
-  board?: { key: string; node: ReactNode }[] | undefined;
+  board?: { key: string; node: ReactNode; full?: boolean }[] | undefined;
   roomLive?: ReactNode;
 }
 
@@ -316,7 +319,7 @@ export function Home(p: HomeProps) {
   const latest = p.rows?.length ? Math.max(...p.rows.map(when)) : 0;
   const empty = view === "ready" && !!p.rows && !groups.length && !scans.length && !p.roomPast;
   const cards = useMasonry();
-  const sleepFirst = !!p.board?.some((c) => c.key === "sleep" && c.node) && groups.some((g) => g.category === "sleep");
+  const sleepFirst = !!p.board?.some((c) => c.key === "sleep" && c.node && (c.full || groups.some((g) => g.category === "sleep")));
   const start = empty || (view === "ready" && !!p.rows && !!p.keepStart);
   return (
     <div className="h-page h-dash">
@@ -405,7 +408,9 @@ export function Home(p: HomeProps) {
       {view === "ready" && p.rows ? p.tracks : null}
       {start ? <Start go={p.go} apple={p.apple} {...(p.upload ? { upload: p.upload } : {})} /> : null}
 
-      {view === "ready" && p.rows && (groups.length || p.roomPast || p.roomLive || p.board?.some((c) => c.key !== "sleep" && c.node)) ? (
+      {view === "ready" &&
+      p.rows &&
+      (groups.length || p.roomPast || p.roomLive || sleepFirst || p.board?.some((c) => c.key !== "sleep" && c.node)) ? (
         <div className="h-cards" ref={cards}>
           {p.board?.map((c) => (c.key === "sleep" && !sleepFirst ? null : <Fragment key={c.key}>{c.node}</Fragment>))}
           {p.roomLive}

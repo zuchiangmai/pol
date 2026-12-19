@@ -1,8 +1,16 @@
 import { createHash } from "node:crypto";
-import { expect, test, vi } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { zstdCompressSync } from "node:zlib";
+import { KeyState, memoryQuota, REASONING_MODEL_MAX_TOKENS } from "@pol/svc-kit";
+import { expect, onTestFinished, test, vi } from "vitest";
+import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { beginGardenTurn, type GardenTurn } from "../src/garden-direction.ts";
+import type { AgentCompleter } from "../src/pi-models.ts";
 import type { SandboxBackend } from "../src/sandbox.ts";
-import { createBuiltinTools, type ToolRunContext } from "../src/tools.ts";
+import { AgentStore, agentDbPath } from "../src/store.ts";
+import { createBuiltinTools, ToolRegistry, type ToolRunContext } from "../src/tools.ts";
 
 const bytes = Buffer.from("<!doctype html><h1>This site</h1>");
 const desktop = "data:image/jpeg;base64,/9j/AA==";
@@ -367,4 +375,326 @@ test("missing garden app grant directs the assistant to pol_ask_owner instead of
       blockedByEmbassy,
     ),
   ).rejects.toThrow("Garden is disabled for assistants in Embassy.");
+});
+
+test("gardenDesign and reviewGarden request 32768 reasoning budget directly and end-to-end through AgentRunner", async () => {
+  const s = setup();
+  s.callModel.mockResolvedValueOnce(result("<main>Designed opening</main>"));
+  await s.design();
+  expect(s.callModel.mock.calls[0]?.[0]).toMatchObject({
+    think: true,
+    maxTokens: REASONING_MODEL_MAX_TOKENS,
+  });
+
+  s.callModel.mockResolvedValueOnce(result(pass));
+  await expect(s.deliver()).resolves.toMatchObject({ ok: true });
+  expect(s.callModel.mock.calls[1]?.[0]).toMatchObject({
+    slot: "vision",
+    think: true,
+    maxTokens: REASONING_MODEL_MAX_TOKENS,
+  });
+
+  const dir = mkdtempSync(join(tmpdir(), "pol-garden-32k-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const city = "did:zu:cccccccccccccccccccccccc";
+  const owner = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
+  const cfg = Config({});
+  const store = new AgentStore(agentDbPath(dir));
+  onTestFinished(() => store.close());
+  const keys = new KeyState("sk-test");
+  const { meter } = memoryQuota(() => 10_000).register(agentMeter(cfg));
+
+  const capture = { desktop, mobile, hashes: [createHash("sha256").update(bytes).digest("hex")] };
+  const backend: SandboxBackend = {
+    name: "vm",
+    async exec(req) {
+      const data = req.code.includes("captureGarden")
+        ? capture
+        : req.code.includes("commission.md")
+          ? { commission: "Independent commission", images: [] }
+          : { b64: bytes.toString("base64") };
+      return { stdout: JSON.stringify(data), stderr: "", exitCode: 0 };
+    },
+    async exportWorkspace() {
+      return new Uint8Array(zstdCompressSync(Buffer.alloc(1024)));
+    },
+    async importWorkspace() {},
+  };
+  const fakeKeepBlob = () => ({ cid: "bafkreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", size: bytes.length });
+  const tools = new ToolRegistry(
+    createBuiltinTools({ store, keepBlob: fakeKeepBlob, getSandbox: () => backend, sandboxTimeoutMs: cfg.sandboxTimeoutMs }),
+  );
+  const isolatedBudgets: Array<{ readonly slot: string; readonly think: boolean; readonly maxTokens: number }> = [];
+  let mainTurnStep = 0;
+  const completer: AgentCompleter = {
+    provider: "DeepSeek",
+    model: "deepseek-flash",
+    async chat(req) {
+      const sys = req.messages.find((m) => m.role === "system")?.content ?? "";
+      if (sys.includes("commissioned designer")) {
+        isolatedBudgets.push({ slot: req.slot, think: req.think, maxTokens: req.maxTokens });
+        return { text: "<main>Original composition</main>", model: "deepseek-flash", tokens: 120, cut: false };
+      }
+      if (sys.includes("independent art director")) {
+        isolatedBudgets.push({ slot: req.slot, think: req.think, maxTokens: req.maxTokens });
+        return { text: pass, model: "deepseek-flash", tokens: 140, cut: false };
+      }
+      mainTurnStep += 1;
+      if (mainTurnStep === 1) {
+        return {
+          text: "",
+          model: "deepseek-flash",
+          tokens: 30,
+          cut: false,
+          calls: [
+            {
+              id: "call_design",
+              type: "function",
+              function: {
+                name: "pol_garden_design",
+                arguments: JSON.stringify({ brief: "Personal creator homepage", materials: "Verified essays" }),
+              },
+            },
+          ],
+        };
+      }
+      if (mainTurnStep === 2) {
+        return {
+          text: "",
+          model: "deepseek-flash",
+          tokens: 30,
+          cut: false,
+          calls: [
+            {
+              id: "call_deliver",
+              type: "function",
+              function: {
+                name: "pol_deliver_draft",
+                arguments: JSON.stringify({
+                  kind: "report",
+                  title: "Creator Site",
+                  summary: "Reviewed Garden site",
+                  body: { garden: true },
+                  files: [{ path: "out/index.html" }],
+                }),
+              },
+            },
+          ],
+        };
+      }
+      return { text: "Your Garden website draft is ready for review.", model: "deepseek-flash", tokens: 20, cut: false };
+    },
+  };
+
+  const { provider, runner } = agentProvider({
+    config: cfg,
+    city,
+    store,
+    tools,
+    keys,
+    completer,
+    meter,
+    keepBlob: fakeKeepBlob,
+    getSandbox: () => backend,
+    is: () => true,
+  });
+  onTestFinished(() => runner.dispose());
+
+  const started = await provider.call(
+    "start",
+    { bot: "studio", plugins: ["garden"], ask: "Create my Garden site." },
+    { asker: owner, to: city },
+  );
+  await runner.drain();
+  expect(store.getJob(String(started.job))?.state).toBe("done");
+  expect(isolatedBudgets).toEqual([
+    { slot: "assistant", think: true, maxTokens: 32_768 },
+    { slot: "vision", think: true, maxTokens: 32_768 },
+  ]);
+});
+
+test("PolGardenDoc survives interrupted turns for direct follow-up delivery, clears after delivery, and rewinds on checkpoint restore", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-garden-doc-durable-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const city = "did:zu:cccccccccccccccccccccccc";
+  const owner = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
+  const cfg = Config({});
+  const store = new AgentStore(agentDbPath(dir));
+  onTestFinished(() => store.close());
+  const keys = new KeyState("sk-test");
+  const { meter } = memoryQuota(() => 20_000).register(agentMeter(cfg));
+
+  const capture = { desktop, mobile, hashes: [createHash("sha256").update(bytes).digest("hex")] };
+  const backend: SandboxBackend = {
+    name: "vm",
+    async exec(req) {
+      const data = req.code.includes("captureGarden")
+        ? capture
+        : req.code.includes("commission.md")
+          ? { commission: "Independent commission", images: [] }
+          : { b64: bytes.toString("base64") };
+      return { stdout: JSON.stringify(data), stderr: "", exitCode: 0 };
+    },
+    async exportWorkspace() {
+      return new Uint8Array(zstdCompressSync(Buffer.alloc(1024)));
+    },
+    async importWorkspace() {},
+  };
+  const fakeKeepBlob = () => ({ cid: "bafkreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", size: bytes.length });
+  const tools = new ToolRegistry(
+    createBuiltinTools({ store, keepBlob: fakeKeepBlob, getSandbox: () => backend, sandboxTimeoutMs: cfg.sandboxTimeoutMs }),
+  );
+  const directorPrompts: string[] = [];
+  let phase: "turn1" | "turn2" | "turn3" | "restored" = "turn1";
+  let stepInPhase = 0;
+
+  const deliverCall = (id: string) => ({
+    id,
+    type: "function" as const,
+    function: {
+      name: "pol_deliver_draft",
+      arguments: JSON.stringify({
+        kind: "report",
+        title: "Creator Site",
+        summary: "Reviewed Garden site",
+        body: { garden: true },
+        files: [{ path: "out/index.html" }],
+      }),
+    },
+  });
+
+  const completer: AgentCompleter = {
+    provider: "DeepSeek",
+    model: "deepseek-flash",
+    async chat(req) {
+      const sys = req.messages.find((m) => m.role === "system")?.content ?? "";
+      if (sys.includes("commissioned designer")) {
+        return { text: "<main>Durable commissioned composition</main>", model: "deepseek-flash", tokens: 80, cut: false };
+      }
+      if (sys.includes("independent art director")) {
+        directorPrompts.push(JSON.stringify(req.messages));
+        return { text: pass, model: "deepseek-flash", tokens: 90, cut: false };
+      }
+      stepInPhase += 1;
+      if (phase === "turn1") {
+        if (stepInPhase === 1) {
+          return {
+            text: "",
+            model: "deepseek-flash",
+            tokens: 25,
+            cut: false,
+            calls: [
+              {
+                id: "turn1_design",
+                type: "function",
+                function: {
+                  name: "pol_garden_design",
+                  arguments: JSON.stringify({ brief: "Durable creator homepage", materials: "Verified essays and talks" }),
+                },
+              },
+            ],
+          };
+        }
+        return {
+          text: "",
+          model: "deepseek-flash",
+          tokens: 25,
+          cut: false,
+          calls: [
+            {
+              id: "turn1_plan",
+              type: "function",
+              function: {
+                name: "pol_update_plan",
+                arguments: JSON.stringify({ steps: [{ title: "Built index.html", status: "done" }] }),
+              },
+            },
+          ],
+        };
+      }
+      if (phase === "turn2") {
+        if (stepInPhase === 1) {
+          return { text: "", model: "deepseek-flash", tokens: 25, cut: false, calls: [deliverCall("turn2_deliver")] };
+        }
+        return { text: "Submitted your Garden draft.", model: "deepseek-flash", tokens: 20, cut: false };
+      }
+      if (phase === "turn3") {
+        if (stepInPhase === 1) {
+          return { text: "", model: "deepseek-flash", tokens: 25, cut: false, calls: [deliverCall("turn3_deliver_without_commission")] };
+        }
+        const lastToolMsg = [...req.messages].reverse().find((m) => m.role === "tool")?.content ?? "";
+        return { text: `Blocked as expected: ${lastToolMsg}`, model: "deepseek-flash", tokens: 20, cut: false };
+      }
+      if (stepInPhase === 1) {
+        return { text: "", model: "deepseek-flash", tokens: 25, cut: false, calls: [deliverCall("restored_deliver")] };
+      }
+      return { text: "Delivered from rewound checkpoint.", model: "deepseek-flash", tokens: 20, cut: false };
+    },
+  };
+
+  const { provider, runner } = agentProvider({
+    config: cfg,
+    city,
+    store,
+    tools,
+    keys,
+    completer,
+    meter,
+    keepBlob: fakeKeepBlob,
+    getSandbox: () => backend,
+    is: () => true,
+  });
+  onTestFinished(() => runner.dispose());
+  const callCtx = { asker: owner, to: city };
+
+  const started = await provider.call(
+    "start",
+    { bot: "studio", continueBot: true, plugins: ["garden"], maxSteps: 2, ask: "Design and build my Garden site." },
+    callCtx,
+  );
+  const job = String(started.job);
+  await runner.drain();
+
+  const afterTurn1 = store.getJob(job);
+  expect(afterTurn1?.state).toBe("stopped");
+  expect(afterTurn1?.stopReason).toBe("step limit reached");
+  expect(afterTurn1?.deliverables).toHaveLength(0);
+  const preDeliverySeq = afterTurn1?.checkpoints.at(-1)?.seq;
+  expect(preDeliverySeq).toBeDefined();
+
+  phase = "turn2";
+  stepInPhase = 0;
+  store.updateJob(job, { maxSteps: 6, updatedAt: Date.now() });
+  await provider.call("say", { job, text: "再提交一次" }, callCtx);
+  await runner.drain();
+
+  const afterTurn2 = store.getJob(job);
+  expect(afterTurn2?.state).toBe("done");
+  expect(afterTurn2?.deliverables).toHaveLength(1);
+  expect(afterTurn2?.deliverables[0]?.title).toBe("Creator Site");
+  expect(directorPrompts[0]).toContain("Durable creator homepage");
+  expect(directorPrompts[0]).toContain("Verified essays and talks");
+
+  phase = "turn3";
+  stepInPhase = 0;
+  await provider.call("say", { job, text: "Submit once more without commissioning" }, callCtx);
+  await runner.drain();
+
+  const afterTurn3 = store.getJob(job);
+  expect(afterTurn3?.state).toBe("stopped");
+  expect(afterTurn3?.deliverables).toHaveLength(1);
+  expect(afterTurn3?.stopReason).toBe("The Garden site has not passed visual review.");
+  expect(JSON.stringify(store.eventsAfter(job, 0))).toContain("Call pol_garden_design with the brief and verified materials");
+
+  phase = "restored";
+  stepInPhase = 0;
+  await provider.call("restore", { job, seq: preDeliverySeq!, ask: "再提交一次" }, callCtx);
+  await runner.drain();
+
+  const afterRestore = store.getJob(job);
+  expect(afterRestore?.state).toBe("done");
+  expect(afterRestore?.deliverables).toHaveLength(1);
+  expect(afterRestore?.text).toBe("Delivered from rewound checkpoint.");
+  expect(directorPrompts).toHaveLength(2);
+  expect(directorPrompts[1]).toContain("Durable creator homepage");
 });

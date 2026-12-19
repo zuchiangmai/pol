@@ -79,7 +79,6 @@ test("parseMemoryMarkdown and renderMemoryMarkdown round-trip free-form Markdown
       bot: "editor",
       topic: "Weekly Report",
       text: "Lead with decisions.",
-      tainted: false,
       updatedAt: 200,
     },
   ]);

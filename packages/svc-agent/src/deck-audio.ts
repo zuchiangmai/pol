@@ -95,7 +95,7 @@ export interface TranscribeHostAudioResult {
 export interface HostModelCallInput {
   readonly messages: readonly RoutedChatMessage[];
   readonly slot: AiSlot;
-  readonly maxTokens: number;
+  readonly maxTokens?: number;
   readonly think: boolean;
 }
 

@@ -25,7 +25,6 @@ export interface RemoteAgentGetPayload {
   readonly text?: string;
   readonly draftText?: string;
   readonly pollMs?: number | bigint;
-  readonly tainted?: boolean;
   readonly stopReason?: string;
   readonly unread?: number | bigint;
   readonly error?: string;
@@ -127,7 +126,6 @@ export function mergeRemoteTaskSnapshot(params: {
   const liveDraft =
     typeof remote.draftText === "string" && remote.draftText.trim() && remote.state === "running" ? remote.draftText : undefined;
   const pollMs = remote.pollMs !== undefined ? Number(remote.pollMs) : undefined;
-  const tainted = remote.tainted === true || existing?.tainted === true;
   const stopReason = typeof remote.stopReason === "string" && remote.stopReason.trim() ? remote.stopReason.trim() : undefined;
   const unread = remote.unread !== undefined ? Number(remote.unread) : undefined;
 
@@ -145,7 +143,6 @@ export function mergeRemoteTaskSnapshot(params: {
     ...(mergedText !== undefined ? { text: mergedText } : {}),
     ...(liveDraft !== undefined ? { draftText: liveDraft } : {}),
     ...(pollMs !== undefined && Number.isFinite(pollMs) ? { pollMs } : {}),
-    ...(tainted ? { tainted: true } : {}),
     ...(stopReason !== undefined ? { stopReason } : {}),
     ...(unread !== undefined && Number.isFinite(unread) ? { unread } : {}),
     ...(resolvedError !== undefined ? { error: resolvedError } : {}),
@@ -189,7 +186,6 @@ export function mergeListedJobSummary(params: {
     steps: Number(j.steps),
     tokens: Number(j.tokens),
     ...(existing?.text !== undefined ? { text: existing.text } : {}),
-    ...(existing?.tainted === true ? { tainted: true } : {}),
     ...(j.state === "stopped" && existing?.stopReason !== undefined ? { stopReason: existing.stopReason } : {}),
     ...(existing?.state === j.state && existing.error !== undefined ? { error: existing.error } : {}),
     ...(j.state === "waiting_approval" && existing?.pending !== undefined ? { pending: existing.pending } : {}),

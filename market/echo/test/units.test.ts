@@ -1,83 +1,183 @@
-import { checkUnit } from "@pol/app-kit";
-import { Cid, type ValueMap } from "@pol/zu";
+import { SOCIAL_ENTITY_TYPE } from "@pol/contract/svc/social";
+import type { ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
-import { echoUnit } from "../src/units.ts";
+import type { EchoModel } from "../src/model.ts";
+import { startEchoHost } from "./host-harness.ts";
 
 const CITY = "did:zu:city";
 const ALICE = "did:zu:alice";
+const NOW = 1_700_000_100_000;
 
-const rec = (n: number, type: string, key: string, body: ValueMap, to = CITY) => {
-  const cid = Cid.parse(`bafyrei${"a".repeat(50)}${String.fromCharCode(97 + n)}a`);
-  return {
-    cid,
-    header: {
-      $type: "record" as const,
-      v: 1 as const,
-      by: ALICE,
-      to,
-      type,
-      key,
-      at: 1000 + n,
-      prev: [],
-      body: cid,
-      pub: "",
-      sig: new Uint8Array(),
-    },
-    body,
-  };
-};
+interface SeedSpec {
+  readonly by: string;
+  readonly type: string;
+  readonly key: string;
+  readonly to: string;
+  readonly at: number;
+  readonly body: ValueMap;
+}
 
-test("echoUnit is order-invariant across echo/* and cross-app backlink records, and ignores unrelated records", () => {
-  const unit = echoUnit(CITY);
+async function foldOrder(records: readonly SeedSpec[]) {
+  const dev = startEchoHost({
+    me: ALICE,
+    city: CITY,
+    roles: ["coordinator"],
+    residents: [ALICE],
+    now: NOW,
+  });
+  try {
+    dev.office("coordinator", [ALICE]);
+    for (const r of records) {
+      dev.seed(r.by, { type: r.type, key: r.key, to: r.to, at: r.at, body: r.body });
+    }
+    await dev.syncHost();
+    const snap = dev.model<EchoModel>("echo").sources.echo.getSnapshot();
+    return {
+      events: snap.events.map((e) => e.id),
+      watches: snap.watches.map((w) => w.id).sort(),
+      reportConfirmed:
+        snap.reports
+          .get(`${ALICE}~e1`)
+          ?.confirmed.map((m) => m.key)
+          .sort() ?? [],
+      liveQuestions: snap.reports.get(`${ALICE}~e1`)?.city.live.questions ?? 0,
+      gardenEssays: snap.reports.get(`${ALICE}~e1`)?.city.garden.essays.length ?? 0,
+      seedCat: snap.reports.get(`${ALICE}~e1`)?.seed.cat ?? "",
+      draftSteps: (() => {
+        const w = snap.watchReports.get("w-sandbox");
+        return w?.kind === "event" ? w.steps.map((s) => s.title) : [];
+      })(),
+    };
+  } finally {
+    dev.dispose();
+  }
+}
+
+test("host snapshot folding is order-invariant across city ledger records, excludes personal watches, and ignores unrelated records", async () => {
   const evRef = `${ALICE}~e1`;
-  const res = checkUnit(
-    unit,
-    [
-      rec(1, "ev/event", "e1", { title: "Forum", start: 2000, end: 3000, place: "Hall", about: "" }),
-      rec(2, "echo/seed", evRef, { cat: "工作坊", tags: ["Forum"], accounts: ["alice"] }),
-      rec(3, "echo/mention", "bsky:alice_1", {
+  const records: SeedSpec[] = [
+    {
+      by: ALICE,
+      type: "ev/event",
+      key: "e1",
+      to: CITY,
+      at: 1001,
+      body: { title: "Forum", start: 2000, end: 3000, place: "Hall", about: "" },
+    },
+    { by: ALICE, type: "ev/review", key: evRef, to: CITY, at: 1002, body: { ok: true } },
+    { by: ALICE, type: "echo/seed", key: evRef, to: CITY, at: 1003, body: { cat: "工作坊", tags: ["Forum"], accounts: ["alice"] } },
+    {
+      by: ALICE,
+      type: "echo/mention",
+      key: "bsky:alice_1",
+      to: CITY,
+      at: 1004,
+      body: {
         of: evRef,
         url: "https://bsky.app/profile/alice/post/1",
         pf: "bsky",
         via: "hand",
         snaps: [{ at: 2500, n: [["like", 5]] }],
-      }),
-      rec(4, "echo/judge", `${evRef}~bsky:alice_1`, { v: "y", role: "person" }),
-      rec(5, "live/say", "s1", { event: evRef, text: "How does local-first sync work?" }),
-      rec(6, "site/page", "notes", { title: "Forum Notes", text: `See /events/${evRef} for context` }),
-      rec(7, "post/note", "p1", {
+      },
+    },
+    { by: ALICE, type: "echo/judge", key: `${evRef}~bsky:alice_1`, to: CITY, at: 1005, body: { v: "y", role: "person" } },
+    { by: ALICE, type: "live/say", key: "s1", to: CITY, at: 1006, body: { event: evRef, text: "How does local-first sync work?" } },
+    {
+      by: ALICE,
+      type: "site/page",
+      key: "notes",
+      to: CITY,
+      at: 1007,
+      body: { title: "Forum Notes", text: `See /events/${evRef} for context` },
+    },
+    {
+      by: ALICE,
+      type: "post/note",
+      key: "p1",
+      to: CITY,
+      at: 1008,
+      body: {
         text: "Cross-posted recap",
         event: evRef,
         receipts: [{ platform: "x", url: "https://x.com/alice/status/1234567890" }],
-      }),
-      rec(8, "echo/watch", "w-sandbox", {
+      },
+    },
+    {
+      by: ALICE,
+      type: "echo/watch",
+      key: "w-sandbox",
+      to: CITY,
+      at: 1009,
+      body: {
         kind: "event",
         title: "Sandbox × 项飙",
         start: 2000,
         terms: ["Sandbox 项飙"],
         exclude: ["docker"],
-      }),
-      rec(9, "echo/watch", "w-creator", {
+      },
+    },
+    {
+      by: ALICE,
+      type: SOCIAL_ENTITY_TYPE,
+      key: "ent-zcm",
+      to: CITY,
+      at: 1010,
+      body: { name: "ZuChiangMai", since: 1000, accounts: [], removed: false },
+    },
+    {
+      by: ALICE,
+      type: "echo/watch",
+      key: "ent-zcm",
+      to: CITY,
+      at: 1011,
+      body: {
         kind: "creator",
         title: "ZuChiangMai",
-        did: ALICE,
+        roleLabel: "Organization",
         handles: [{ pf: "x", handle: "zuchiangmai" }],
         terms: ["ZuChiangMai"],
-      }),
-      rec(10, "echo/draft", `${ALICE}~w-sandbox`, {
+      },
+    },
+    {
+      by: ALICE,
+      type: "echo/watch",
+      key: "w-personal-ignored",
+      to: CITY,
+      at: 1012,
+      body: {
+        kind: "creator",
+        title: "Personal Account",
+        did: ALICE,
+        roleLabel: "Person",
+        handles: [{ pf: "x", handle: "personal" }],
+        terms: ["Personal"],
+      },
+    },
+    {
+      by: ALICE,
+      type: "echo/draft",
+      key: "w-sandbox",
+      to: CITY,
+      at: 1013,
+      body: {
         steps: [{ id: "s1", date: "11.24", title: "现场对话首发" }],
         viewpoints: [{ id: "vp1", stance: "support", title: "共担具体麻烦" }],
-      }),
-    ],
-    [rec(11, "other/type", "x", { ok: true }), rec(12, "echo/seed", "y", { cat: "z" }, "did:zu:other")],
-  );
-  expect(res.events).toHaveLength(1);
-  expect(res.seeds).toHaveLength(1);
-  expect(res.watches).toHaveLength(2);
-  expect(res.drafts).toHaveLength(1);
-  expect(res.mentions).toHaveLength(1);
-  expect(res.judges).toHaveLength(1);
-  expect(res.liveSays).toHaveLength(1);
-  expect(res.sitePages).toHaveLength(1);
-  expect(res.postNotes).toHaveLength(1);
+      },
+    },
+    { by: ALICE, type: "other/type", key: "x", to: CITY, at: 1014, body: { ok: true } },
+    { by: ALICE, type: "echo/seed", key: "y", to: "did:zu:other", at: 1015, body: { cat: "z" } },
+  ];
+
+  const forward = await foldOrder(records);
+  const reversed = await foldOrder([...records].reverse());
+
+  expect(forward).toEqual(reversed);
+  expect(forward.events).toEqual([evRef]);
+  expect(forward.watches).toEqual([evRef, "ent-zcm", "w-sandbox"]);
+  expect(forward.watches).not.toContain("w-personal-ignored");
+  expect(forward.reportConfirmed).toEqual(["bsky:alice_1", "x:1234567890"]);
+  expect(forward.liveQuestions).toBe(1);
+  expect(forward.gardenEssays).toBe(1);
+  expect(forward.seedCat).toBe("工作坊");
+  expect(forward.draftSteps).toEqual(["现场对话首发"]);
 });

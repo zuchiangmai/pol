@@ -1,5 +1,14 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { ThinkingContent } from "@earendil-works/pi-ai";
+import {
+  appendOpenAIReasoningDetail,
+  decodeThinkingSignature,
+  encodeThinkingSignature,
+  OPENAI_COMPLETIONS_REASONING_FIELDS,
+  parseOpenAIReasoningDetail,
+} from "@earendil-works/pi-ai/api/openai-completions-reasoning";
+import { SseDecoder } from "@earendil-works/pi-ai/utils/sse";
 import { type Live, readLive } from "@pol/boot/config";
 import type { Context } from "cordis";
 import { type AiBilling, AiPreflightError, billingAttempt } from "./ai-execution.ts";
@@ -30,6 +39,7 @@ import {
 import { chatAttempt, type StreamUsage } from "./chat-billing.ts";
 import { chatParameters, modelMetadata } from "./model-metadata.ts";
 import { type ModelUsage, meterChat, projectedInput, useHighDetail } from "./model-usage.ts";
+import { fetchWithSplitTimeouts, modelStreamIdleTimeoutMs, modelStreamTimeoutMs, resolveCompletionMaxTokens } from "./pi-stream.ts";
 import { SvcFailure } from "./provider.ts";
 import { StateFile } from "./state-file.ts";
 import {
@@ -58,11 +68,19 @@ declare module "cordis" {
   }
 }
 
+export interface RoutedToolCallDelta {
+  readonly index: number;
+  readonly id?: string;
+  readonly name?: string;
+  readonly argumentsDelta?: string;
+}
+
 /** Chat message payload shared across routed LLM providers. */
 export interface RoutedChatMessage {
   readonly role: string;
   readonly content: string;
   readonly images?: readonly string[];
+  readonly thinking?: readonly ThinkingContent[];
   readonly tool_calls?: unknown;
   readonly tool_call_id?: string;
 }
@@ -82,8 +100,11 @@ export interface RoutedChatRequest {
   readonly tools?: readonly unknown[];
   readonly temperature?: number;
   readonly timeoutMs?: number;
+  readonly idleTimeoutMs?: number;
   readonly user?: string;
   readonly onDelta?: (delta: string) => void;
+  readonly onThinkingDelta?: (delta: string) => void;
+  readonly onToolCallDelta?: (delta: RoutedToolCallDelta) => void;
 }
 
 const COMPLEX_PROMPT_BYTES = 16_384;
@@ -142,6 +163,7 @@ function routeCandidates(chain: ModelTarget[], slot: AiSlot, req: RoutedChatRequ
 /** Standardized output from a routed multi-model chat call. */
 export interface RoutedChatAnswer {
   readonly text: string;
+  readonly thinking?: readonly ThinkingContent[];
   readonly calls?: unknown[];
   readonly provider: string;
   readonly model: string;
@@ -430,6 +452,7 @@ export interface CityServiceHubOptions {
   readonly now?: () => number;
   readonly probeMs?: Live<number>;
   readonly timeoutMs?: Live<number> | (() => number);
+  readonly idleTimeoutMs?: Live<number> | (() => number);
   readonly warn?: (msg: string) => void;
   readonly keyStore?: KeyStore;
 }
@@ -484,6 +507,7 @@ export class CityServiceHub {
   private readonly now: () => number;
   private readonly probeMs: Live<number>;
   private readonly timeoutMs: Live<number> | (() => number);
+  private readonly idleTimeoutMs: Live<number> | (() => number);
   private readonly fieldStates = new Map<string, KeyState>();
   private readonly fieldHostValues = new Map<string, string | undefined>();
   private readonly probes = new Map<string, KeyProbe>();
@@ -500,7 +524,8 @@ export class CityServiceHub {
     this.fetcher = opts.fetcher ?? fetch;
     this.now = opts.now ?? Date.now;
     this.probeMs = opts.probeMs ?? 0;
-    this.timeoutMs = opts.timeoutMs ?? 60_000;
+    this.timeoutMs = opts.timeoutMs ?? modelStreamTimeoutMs;
+    this.idleTimeoutMs = opts.idleTimeoutMs ?? modelStreamIdleTimeoutMs;
     this.reloadKeys();
   }
 
@@ -872,10 +897,19 @@ export class CityServiceHub {
       const key = this.keyOf(target.provider);
       if (!key) continue;
       const state = this.fieldStates.get(`${target.provider}:key`);
-      const isolateStream = candidates.length > 1 && req.onDelta && !req.liveDraft;
+      const hasStreamCallbacks = Boolean(req.onDelta || req.onThinkingDelta || req.onToolCallDelta);
+      const isolateStream = candidates.length > 1 && hasStreamCallbacks && !req.liveDraft;
       try {
         const routed = lastErr && request.billing ? { ...request, billing: billingAttempt(request.billing, "fallback") } : request;
-        const answer = await this.invokeTarget(target, isolateStream ? { ...routed, onDelta: () => {} } : routed, key);
+        const attemptReq = isolateStream
+          ? {
+              ...routed,
+              ...(routed.onDelta ? { onDelta: () => {} } : {}),
+              ...(routed.onThinkingDelta ? { onThinkingDelta: () => {} } : {}),
+              ...(routed.onToolCallDelta ? { onToolCallDelta: () => {} } : {}),
+            }
+          : routed;
+        const answer = await this.invokeTarget(target, attemptReq, key);
         req.signal?.throwIfAborted();
         if (req.turnRoutes && !answer.text.trim() && !answer.calls?.length && !answer.cut) {
           lastErr = new SvcFailure("busy", "The model returned no answer.", { kind: "empty_answer" });
@@ -884,7 +918,14 @@ export class CityServiceHub {
         state?.worked();
         if (answer.cut) req.turnRoutes?.delete(slot);
         else req.turnRoutes?.set(slot, target);
-        if (isolateStream && answer.text) emitDelta(req, answer.text);
+        if (isolateStream) {
+          if (answer.thinking) {
+            for (const block of answer.thinking) {
+              if (block.thinking) emitThinkingDelta(req, block.thinking);
+            }
+          }
+          if (answer.text) emitDelta(req, answer.text);
+        }
         return answer;
       } catch (err) {
         req.signal?.throwIfAborted();
@@ -906,6 +947,8 @@ export class CityServiceHub {
   private async invokeTarget(target: ModelTarget, req: RoutedChatRequest, key: string): Promise<RoutedChatAnswer> {
     const baseTimeoutMs = typeof this.timeoutMs === "function" ? this.timeoutMs() : readLive(this.timeoutMs);
     const timeoutMs = req.timeoutMs && req.timeoutMs > 0 ? Math.max(baseTimeoutMs, req.timeoutMs) : baseTimeoutMs;
+    const baseIdleTimeoutMs = typeof this.idleTimeoutMs === "function" ? this.idleTimeoutMs() : readLive(this.idleTimeoutMs);
+    const idleTimeoutMs = req.idleTimeoutMs !== undefined && req.idleTimeoutMs >= 0 ? req.idleTimeoutMs : baseIdleTimeoutMs;
     if (target.provider.startsWith("custom:")) {
       const id = target.provider.slice(7);
       const custom = this.routes().customProviders.find((c) => c.id === id);
@@ -918,6 +961,7 @@ export class CityServiceHub {
         key,
         req,
         timeoutMs,
+        idleTimeoutMs,
         fetcher: this.fetcher,
       });
     }
@@ -931,6 +975,7 @@ export class CityServiceHub {
         key,
         req,
         timeoutMs,
+        idleTimeoutMs,
         fetcher: this.fetcher,
       });
     }
@@ -942,79 +987,22 @@ export class CityServiceHub {
       key,
       req,
       timeoutMs,
+      idleTimeoutMs,
       fetcher: this.fetcher,
       ...(meta.id === "openrouter" && target.zdr ? { openRouterZdr: true } : {}),
     });
   }
 }
 
-function isCompleteSseDataFrame(candidate: string): boolean {
-  const trimmed = candidate.trim();
-  if (trimmed === "[DONE]") return true;
-  if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return false;
-  try {
-    JSON.parse(trimmed);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 async function readSseEvents(
   providerLabel: string,
   body: ReadableStream<Uint8Array>,
+  signal: AbortSignal | undefined,
   onEvent: (frame: { readonly event: string; readonly data: string }) => boolean | undefined,
 ): Promise<void> {
   const reader = body.getReader();
-  const decoder = new TextDecoder("utf-8");
-  let buffer = "";
-  let eventName = "";
-  let dataLines: string[] = [];
+  const decoder = new SseDecoder();
   let shouldCancel = false;
-
-  const flush = (): boolean => {
-    if (dataLines.length === 0) {
-      eventName = "";
-      return false;
-    }
-    const frame = { event: eventName, data: dataLines.join("\n") };
-    eventName = "";
-    dataLines = [];
-    return onEvent(frame) === true;
-  };
-
-  const processLine = (rawLine: string): boolean => {
-    const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
-    if (line === "") return flush();
-    if (line.startsWith(":")) return false;
-    const colon = line.indexOf(":");
-    const field = colon === -1 ? line : line.slice(0, colon);
-    let value = colon === -1 ? "" : line.slice(colon + 1);
-    if (value.startsWith(" ")) value = value.slice(1);
-    if (field === "event") {
-      if (dataLines.length > 0 && flush()) return true;
-      eventName = value;
-      return false;
-    }
-    if (field === "data") {
-      if (dataLines.length === 0 && isCompleteSseDataFrame(value)) {
-        const frame = { event: eventName, data: value };
-        eventName = "";
-        return onEvent(frame) === true;
-      }
-      if (dataLines.length > 0 && isCompleteSseDataFrame(dataLines.join("\n"))) {
-        if (flush()) return true;
-        if (isCompleteSseDataFrame(value)) {
-          const frame = { event: eventName, data: value };
-          eventName = "";
-          return onEvent(frame) === true;
-        }
-      }
-      dataLines.push(value);
-      if (isCompleteSseDataFrame(dataLines.join("\n"))) return flush();
-    }
-    return false;
-  };
 
   try {
     while (true) {
@@ -1022,35 +1010,25 @@ async function readSseEvents(
       try {
         chunkResult = await reader.read();
       } catch (err) {
+        signal?.throwIfAborted();
         if (err instanceof ProviderError) throw err;
-        throw new ProviderError(providerLabel, 0);
+        throw new ProviderError(providerLabel, 0, err instanceof Error ? err.message : "");
       }
       if (chunkResult.done) break;
-      buffer += decoder.decode(chunkResult.value, { stream: true });
-      let nl = buffer.indexOf("\n");
-      while (nl !== -1) {
-        const rawLine = buffer.slice(0, nl);
-        buffer = buffer.slice(nl + 1);
-        if (processLine(rawLine)) {
+      for (const ev of decoder.push(chunkResult.value)) {
+        if (onEvent({ event: ev.event ?? "", data: ev.data }) === true) {
           shouldCancel = true;
           break;
         }
-        nl = buffer.indexOf("\n");
       }
       if (shouldCancel) break;
     }
     if (!shouldCancel) {
-      buffer += decoder.decode();
-      if (buffer.length > 0) {
-        for (const rawLine of buffer.split("\n")) {
-          if (processLine(rawLine)) {
-            shouldCancel = true;
-            break;
-          }
+      for (const ev of decoder.end()) {
+        if (onEvent({ event: ev.event ?? "", data: ev.data }) === true) {
+          shouldCancel = true;
+          break;
         }
-      }
-      if (!shouldCancel && dataLines.length > 0) {
-        flush();
       }
     }
   } finally {
@@ -1111,6 +1089,79 @@ function emitDelta(req: RoutedChatRequest, text: string): void {
   if (!req.signal?.aborted) req.onDelta?.(text);
 }
 
+function emitThinkingDelta(req: RoutedChatRequest, text: string): void {
+  if (!req.signal?.aborted) req.onThinkingDelta?.(text);
+}
+
+function emitToolCallDelta(req: RoutedChatRequest, delta: RoutedToolCallDelta): void {
+  if (!req.signal?.aborted) req.onToolCallDelta?.(delta);
+}
+
+type OpenAiReasoningDetail = NonNullable<ReturnType<typeof parseOpenAIReasoningDetail>>;
+type OpenAiReasoningField = (typeof OPENAI_COMPLETIONS_REASONING_FIELDS)[number];
+
+function buildOpenAiThinkingBlocks(
+  thinkingText: string,
+  reasoningField: OpenAiReasoningField | undefined,
+  reasoningDetails: readonly OpenAiReasoningDetail[],
+  reasoningOpaque: string | undefined,
+): readonly ThinkingContent[] | undefined {
+  if (!thinkingText && reasoningDetails.length === 0 && !reasoningOpaque) return undefined;
+  let thinkingSignature: string | undefined;
+  if (reasoningDetails.length > 0) {
+    thinkingSignature = encodeThinkingSignature({ kind: "details", details: [...reasoningDetails] });
+  } else if (reasoningOpaque) {
+    thinkingSignature = encodeThinkingSignature({
+      kind: "opaque",
+      ...(reasoningField ? { field: reasoningField } : {}),
+      opaque: reasoningOpaque,
+    });
+  } else if (reasoningField) {
+    thinkingSignature = encodeThinkingSignature({ kind: "field", field: reasoningField });
+  }
+  return [
+    {
+      type: "thinking",
+      thinking: thinkingText,
+      ...(thinkingSignature ? { thinkingSignature } : {}),
+    },
+  ];
+}
+
+function serializeOpenAiAssistantThinking(
+  thinking: readonly ThinkingContent[] | undefined,
+  isDeepSeek: boolean,
+  thinkActive: boolean,
+  hasToolCalls: boolean,
+): Record<string, unknown> {
+  if (!thinking || thinking.length === 0) {
+    return isDeepSeek && thinkActive && hasToolCalls ? { reasoning_content: "" } : {};
+  }
+  const textParts = thinking.map((b) => b.thinking).filter((t) => t.length > 0);
+  const thinkingText = textParts.join("\n");
+  for (const block of thinking) {
+    const decoded = decodeThinkingSignature(block.thinkingSignature);
+    if (decoded?.kind === "details") {
+      return {
+        reasoning_details: decoded.details,
+        ...(isDeepSeek && thinkActive && hasToolCalls ? { reasoning_content: thinkingText } : {}),
+      };
+    }
+    if (decoded?.kind === "opaque") {
+      const field = decoded.field ?? (isDeepSeek ? "reasoning_content" : "reasoning");
+      return {
+        reasoning_opaque: decoded.opaque,
+        ...(thinkingText ? { [field]: thinkingText } : isDeepSeek && thinkActive && hasToolCalls ? { reasoning_content: "" } : {}),
+      };
+    }
+    if (decoded?.kind === "field") {
+      return { [decoded.field]: thinkingText };
+    }
+  }
+  const defaultField = isDeepSeek ? "reasoning_content" : "reasoning";
+  return { [defaultField]: thinkingText };
+}
+
 async function parseOpenAiSseStream(opts: {
   readonly provider: string;
   readonly providerLabel: string;
@@ -1126,9 +1177,13 @@ async function parseOpenAiSseStream(opts: {
   let created: number | undefined;
   let sawFrame = false;
   const textParts: string[] = [];
+  const thinkingParts: string[] = [];
+  let reasoningField: OpenAiReasoningField | undefined;
+  const reasoningDetails: OpenAiReasoningDetail[] = [];
+  let reasoningOpaque: string | undefined;
   const toolCallMap = new Map<number, { id: string; name: string; args: string }>();
 
-  await readSseEvents(opts.providerLabel, opts.body, ({ data }) => {
+  await readSseEvents(opts.providerLabel, opts.body, opts.req.signal, ({ data }) => {
     const trimmed = data.trim();
     if (!trimmed) return false;
     if (trimmed === "[DONE]") {
@@ -1152,7 +1207,10 @@ async function parseOpenAiSseStream(opts: {
       Object.assign(reported, usage);
     }
     const errObj = asObject(chunk.error);
-    if (errObj && (opts.req.turnRoutes || opts.req.liveDraft || (textParts.length === 0 && toolCallMap.size === 0))) {
+    if (
+      errObj &&
+      (opts.req.turnRoutes || opts.req.liveDraft || (textParts.length === 0 && thinkingParts.length === 0 && toolCallMap.size === 0))
+    ) {
       const code = typeof errObj.code === "number" && errObj.code >= 400 && errObj.code < 600 ? Math.round(errObj.code) : 502;
       const msg = typeof errObj.message === "string" ? errObj.message.slice(0, 200) : "stream error";
       throw new ProviderError(opts.providerLabel, code, msg);
@@ -1172,6 +1230,32 @@ async function parseOpenAiSseStream(opts: {
         }
         const delta = asObject(choice.delta) ?? asObject(choice.message);
         if (!delta) continue;
+        let sawReasoningText = false;
+        for (const field of OPENAI_COMPLETIONS_REASONING_FIELDS) {
+          const val = delta[field];
+          if (typeof val === "string" && val.length > 0) {
+            reasoningField ??= field;
+            thinkingParts.push(val);
+            emitThinkingDelta(opts.req, val);
+            sawReasoningText = true;
+            break;
+          }
+        }
+        const rawDetails = asArray(delta.reasoning_details);
+        if (rawDetails) {
+          for (const item of rawDetails) {
+            const detail = parseOpenAIReasoningDetail(item);
+            if (!detail) continue;
+            appendOpenAIReasoningDetail(reasoningDetails, detail);
+            if (!sawReasoningText && detail.type === "reasoning.text" && detail.text.length > 0) {
+              thinkingParts.push(detail.text);
+              emitThinkingDelta(opts.req, detail.text);
+            }
+          }
+        }
+        if (typeof delta.reasoning_opaque === "string" && delta.reasoning_opaque.length > 0) {
+          reasoningOpaque = delta.reasoning_opaque;
+        }
         if (typeof delta.content === "string" && delta.content.length > 0) {
           textParts.push(delta.content);
           emitDelta(opts.req, delta.content);
@@ -1189,6 +1273,7 @@ async function parseOpenAiSseStream(opts: {
             }
             if (typeof tc.id === "string" && tc.id !== "") entry.id = tc.id;
             const fn = asObject(tc.function);
+            let argsDelta: string | undefined;
             if (fn) {
               if (typeof fn.name === "string" && fn.name !== "") {
                 if (!entry.name) entry.name = fn.name;
@@ -1196,8 +1281,15 @@ async function parseOpenAiSseStream(opts: {
               }
               if (typeof fn.arguments === "string" && fn.arguments.length > 0) {
                 entry.args += fn.arguments;
+                argsDelta = fn.arguments;
               }
             }
+            emitToolCallDelta(opts.req, {
+              index: idx,
+              ...(entry.id ? { id: entry.id } : {}),
+              ...(entry.name ? { name: entry.name } : {}),
+              ...(argsDelta ? { argumentsDelta: argsDelta } : {}),
+            });
           }
         }
       }
@@ -1211,6 +1303,7 @@ async function parseOpenAiSseStream(opts: {
   if ((opts.req.turnRoutes || opts.req.liveDraft) && !complete && !finishReason)
     throw new ProviderError(opts.providerLabel, 502, "the stream ended early");
   const text = textParts.join("");
+  const thinking = buildOpenAiThinkingBlocks(thinkingParts.join(""), reasoningField, reasoningDetails, reasoningOpaque);
   const sortedCalls = [...toolCallMap.entries()]
     .sort(([a], [b]) => a - b)
     .filter(([, entry]) => entry.name !== "")
@@ -1225,6 +1318,7 @@ async function parseOpenAiSseStream(opts: {
   const calls = sortedCalls.length > 0 ? sortedCalls : undefined;
   return {
     text,
+    ...(thinking ? { thinking } : {}),
     ...(calls ? { calls } : {}),
     provider: opts.providerLabel,
     model: resolvedModel,
@@ -1244,9 +1338,10 @@ async function parseAnthropicSseStream(opts: {
   const reported = opts.report.usage;
   let sawFrame = false;
   const textParts: string[] = [];
+  const thinkingMap = new Map<number, { thinking: string; signature: string; redacted?: boolean }>();
   const toolBlocks = new Map<number, { id: string; name: string; jsonParts: string[]; initialInput?: Record<string, unknown> }>();
 
-  await readSseEvents("Anthropic", opts.body, ({ event, data }) => {
+  await readSseEvents("Anthropic", opts.body, opts.req.signal, ({ event, data }) => {
     const trimmed = data.trim();
     if (!trimmed || trimmed === "[DONE]") return trimmed === "[DONE]";
     let parsed: unknown;
@@ -1276,18 +1371,32 @@ async function parseAnthropicSseStream(opts: {
     }
     if (kind === "content_block_start") {
       sawFrame = true;
-      const idx = typeof payload.index === "number" && Number.isFinite(payload.index) ? payload.index : toolBlocks.size;
+      const idx = typeof payload.index === "number" && Number.isFinite(payload.index) ? payload.index : toolBlocks.size + thinkingMap.size;
       const block = asObject(payload.content_block);
       if (block?.type === "text" && typeof block.text === "string" && block.text.length > 0) {
         textParts.push(block.text);
         emitDelta(opts.req, block.text);
+      } else if (block?.type === "thinking") {
+        const initThink = typeof block.thinking === "string" ? block.thinking : "";
+        const initSig = typeof block.signature === "string" ? block.signature : "";
+        thinkingMap.set(idx, { thinking: initThink, signature: initSig });
+        if (initThink.length > 0) emitThinkingDelta(opts.req, initThink);
+      } else if (block?.type === "redacted_thinking") {
+        const dataStr = typeof block.data === "string" ? block.data : "";
+        thinkingMap.set(idx, { thinking: "", signature: dataStr, redacted: true });
       } else if (block?.type === "tool_use" && typeof block.name === "string" && block.name.trim() !== "") {
         const initInput = asObject(block.input);
+        const id = typeof block.id === "string" && block.id.trim() !== "" ? block.id : "";
         toolBlocks.set(idx, {
-          id: typeof block.id === "string" && block.id.trim() !== "" ? block.id : "",
+          id,
           name: block.name,
           jsonParts: [],
           ...(initInput && Object.keys(initInput).length > 0 ? { initialInput: initInput } : {}),
+        });
+        emitToolCallDelta(opts.req, {
+          index: idx,
+          ...(id ? { id } : {}),
+          name: block.name,
         });
       }
       return false;
@@ -1295,14 +1404,37 @@ async function parseAnthropicSseStream(opts: {
     if (kind === "content_block_delta") {
       sawFrame = true;
       const delta = asObject(payload.delta);
+      const idx = typeof payload.index === "number" && Number.isFinite(payload.index) ? payload.index : 0;
       if (delta?.type === "text_delta" && typeof delta.text === "string" && delta.text.length > 0) {
         textParts.push(delta.text);
         emitDelta(opts.req, delta.text);
+      } else if (delta?.type === "thinking_delta" && typeof delta.thinking === "string" && delta.thinking.length > 0) {
+        let entry = thinkingMap.get(idx);
+        if (!entry) {
+          entry = { thinking: "", signature: "" };
+          thinkingMap.set(idx, entry);
+        }
+        entry.thinking += delta.thinking;
+        emitThinkingDelta(opts.req, delta.thinking);
+      } else if (delta?.type === "signature_delta" && typeof delta.signature === "string" && delta.signature.length > 0) {
+        let entry = thinkingMap.get(idx);
+        if (!entry) {
+          entry = { thinking: "", signature: "" };
+          thinkingMap.set(idx, entry);
+        }
+        entry.signature += delta.signature;
       } else if (delta?.type === "input_json_delta" && typeof delta.partial_json === "string") {
-        const idx = typeof payload.index === "number" && Number.isFinite(payload.index) ? payload.index : Math.max(0, toolBlocks.size - 1);
-        const entry = toolBlocks.get(idx);
+        const toolIdx =
+          typeof payload.index === "number" && Number.isFinite(payload.index) ? payload.index : Math.max(0, toolBlocks.size - 1);
+        const entry = toolBlocks.get(toolIdx);
         if (entry && delta.partial_json.length > 0) {
           entry.jsonParts.push(delta.partial_json);
+          emitToolCallDelta(opts.req, {
+            index: toolIdx,
+            ...(entry.id ? { id: entry.id } : {}),
+            name: entry.name,
+            argumentsDelta: delta.partial_json,
+          });
         }
       }
       return false;
@@ -1327,6 +1459,15 @@ async function parseAnthropicSseStream(opts: {
   }
   if ((opts.req.turnRoutes || opts.req.liveDraft) && !stopReason) throw new ProviderError("Anthropic", 502, "the stream ended early");
   const text = textParts.join("");
+  const thinking: ThinkingContent[] = [...thinkingMap.entries()]
+    .sort(([a], [b]) => a - b)
+    .filter(([, b]) => b.thinking.length > 0 || b.signature.length > 0 || b.redacted)
+    .map(([, b]) => ({
+      type: "thinking",
+      thinking: b.thinking,
+      ...(b.signature ? { thinkingSignature: b.signature } : {}),
+      ...(b.redacted ? { redacted: true } : {}),
+    }));
   const calls = [...toolBlocks.entries()]
     .sort(([a], [b]) => a - b)
     .filter(([, b]) => b.name !== "")
@@ -1352,6 +1493,7 @@ async function parseAnthropicSseStream(opts: {
     });
   return {
     text,
+    ...(thinking.length > 0 ? { thinking } : {}),
     ...(calls.length > 0 ? { calls } : {}),
     provider: "Anthropic",
     model: resolvedModel,
@@ -1369,6 +1511,7 @@ export async function callOpenAiCompatible(opts: {
   readonly key: string;
   readonly req: RoutedChatRequest;
   readonly timeoutMs: number;
+  readonly idleTimeoutMs?: number;
   readonly fetcher?: typeof fetch;
   readonly openRouterZdr?: boolean;
 }): Promise<RoutedChatAnswer> {
@@ -1376,11 +1519,13 @@ export async function callOpenAiCompatible(opts: {
   const base = opts.baseUrl.replace(/\/+$/, "");
   const provider = opts.providerId ?? PROVIDER_CATALOG.find((meta) => meta.defaultBase === base)?.id ?? "custom";
   const url = `${base}/chat/completions`;
-  const wantStream = typeof opts.req.onDelta === "function";
-  const postResponse = async (body: Record<string, unknown>): Promise<Response> => {
-    const res = await timedFetch(
-      opts.providerLabel,
-      fetcher,
+  const wantStream =
+    typeof opts.req.onDelta === "function" ||
+    typeof opts.req.onThinkingDelta === "function" ||
+    typeof opts.req.onToolCallDelta === "function";
+  const idleTimeoutMs = opts.req.idleTimeoutMs ?? opts.idleTimeoutMs;
+  const postResponse = async (body: Record<string, unknown>): Promise<Response> =>
+    fetchWithSplitTimeouts(
       url,
       {
         method: "POST",
@@ -1391,10 +1536,14 @@ export async function callOpenAiCompatible(opts: {
         body: JSON.stringify(body),
         signal: opts.req.signal ?? null,
       },
-      opts.timeoutMs,
+      {
+        providerLabel: opts.providerLabel,
+        fetcher,
+        headerTimeoutMs: opts.timeoutMs,
+        ...(idleTimeoutMs !== undefined ? { idleTimeoutMs } : {}),
+        ...(opts.req.signal ? { signal: opts.req.signal } : {}),
+      },
     );
-    return res;
-  };
 
   const isDeepSeek = opts.providerLabel === "DeepSeek" || opts.baseUrl.includes("deepseek.com");
   const openRouterExplicitCache = provider === "openrouter" && /^(?:anthropic|google)\//i.test(opts.model);
@@ -1410,14 +1559,32 @@ export async function callOpenAiCompatible(opts: {
   }
   const cachedSystemIndices = new Set(systemIndices.slice(-2));
   const detail = useHighDetail({ provider, model: opts.model }) ? "high" : undefined;
+  const meta = modelMetadata({ provider, model: opts.model });
+  const paramReq =
+    opts.req.maxTokens === undefined && opts.req.think
+      ? {
+          ...opts.req,
+          maxTokens: resolveCompletionMaxTokens(meta.maxTokens, undefined, undefined, meta.reasoning !== false, meta.contextWindow),
+        }
+      : opts.req;
   const baseBody: Record<string, unknown> = {
     model: opts.model,
-    messages: opts.req.messages.map(({ images, ...message }, index) => {
+    messages: opts.req.messages.map(({ images, thinking, ...message }, index) => {
       const cacheText =
         openRouterExplicitCache && message.content.trim() !== "" && (cachedSystemIndices.has(index) || index === lastUserIndex);
+      const extraAssistant =
+        message.role === "assistant"
+          ? serializeOpenAiAssistantThinking(
+              thinking,
+              isDeepSeek,
+              opts.req.think === true,
+              Array.isArray(message.tool_calls) && message.tool_calls.length > 0,
+            )
+          : {};
       if (images?.length) {
         return {
           ...message,
+          ...extraAssistant,
           content: [
             ...(message.content
               ? [{ type: "text", text: message.content, ...(cacheText ? { cache_control: { type: "ephemeral" } } : {}) }]
@@ -1429,14 +1596,15 @@ export async function callOpenAiCompatible(opts: {
       if (cacheText) {
         return {
           ...message,
+          ...extraAssistant,
           content: [{ type: "text", text: message.content, cache_control: { type: "ephemeral" } }],
         };
       }
-      return message;
+      return Object.keys(extraAssistant).length > 0 ? { ...message, ...extraAssistant } : message;
     }),
     ...(wantStream ? { stream: true } : {}),
     ...(wantStream && provider === "openai" ? { stream_options: { include_usage: true } } : {}),
-    ...chatParameters({ provider, model: opts.model }, opts.req),
+    ...chatParameters({ provider, model: opts.model }, paramReq),
     ...(opts.req.user
       ? isDeepSeek
         ? { user_id: opts.req.user }
@@ -1471,6 +1639,32 @@ export async function callOpenAiCompatible(opts: {
     const choice = asObject(asArray(answer?.choices)?.[0]);
     const message = asObject(choice?.message);
     if (!message) throw new ProviderError(opts.providerLabel, 502, "the answer has no message");
+    let jsonReasoningField: OpenAiReasoningField | undefined;
+    let jsonThinkingText = "";
+    for (const field of OPENAI_COMPLETIONS_REASONING_FIELDS) {
+      const val = message[field];
+      if (typeof val === "string" && val.length > 0) {
+        jsonReasoningField = field;
+        jsonThinkingText = val;
+        break;
+      }
+    }
+    const jsonDetails: OpenAiReasoningDetail[] = [];
+    for (const item of asArray(message.reasoning_details) ?? []) {
+      const d = parseOpenAIReasoningDetail(item);
+      if (d) {
+        appendOpenAIReasoningDetail(jsonDetails, d);
+        if (!jsonThinkingText && d.type === "reasoning.text" && d.text.length > 0) {
+          jsonThinkingText = d.text;
+        }
+      }
+    }
+    const jsonOpaque =
+      typeof message.reasoning_opaque === "string" && message.reasoning_opaque.length > 0 ? message.reasoning_opaque : undefined;
+    const thinking = buildOpenAiThinkingBlocks(jsonThinkingText, jsonReasoningField, jsonDetails, jsonOpaque);
+    if (wantStream && jsonThinkingText.length > 0) {
+      emitThinkingDelta(req, jsonThinkingText);
+    }
     const text = typeof message.content === "string" ? message.content : "";
     if (wantStream && text.length > 0) {
       emitDelta(req, text);
@@ -1479,6 +1673,7 @@ export async function callOpenAiCompatible(opts: {
     const calls = rawCalls && rawCalls.length > 0 ? rawCalls : undefined;
     return {
       text,
+      ...(thinking ? { thinking } : {}),
       ...(calls ? { calls } : {}),
       provider: opts.providerLabel,
       model,
@@ -1489,25 +1684,41 @@ export async function callOpenAiCompatible(opts: {
   const req = opts.req.billing ? { ...opts.req, billing: billingAttempt(opts.req.billing) } : opts.req;
   const attempt = (body: Record<string, unknown>, compatibility = false) =>
     sendChatAttempt({ provider, label: opts.providerLabel, model: opts.model, req, body, send: postResponse, parse, compatibility });
-  if (!isDeepSeek || opts.req.think) return attempt(baseBody);
+  if (!isDeepSeek) return attempt(baseBody);
+  if (opts.req.think) {
+    try {
+      return await attempt(baseBody);
+    } catch (err) {
+      if (!(err instanceof ProviderError) || err.status !== 400 || !/thinking|reasoning_effort/i.test(err.said) || contextRejected(err))
+        throw err;
+      const fallbackBody = { ...baseBody };
+      delete fallbackBody.thinking;
+      delete fallbackBody.reasoning_effort;
+      return attempt(fallbackBody, true);
+    }
+  }
   try {
     return await attempt({ ...baseBody, thinking: { type: "disabled" } });
   } catch (err) {
     if (!(err instanceof ProviderError) || err.status !== 400 || !/thinking|reasoning_effort/i.test(err.said) || contextRejected(err))
       throw err;
-    return attempt({ ...baseBody, reasoning_effort: "low" }, true);
+    return attempt({ ...baseBody, reasoning_effort: meta.thinkingLevelMap?.off ?? "low" }, true);
   }
 }
 
-async function callAnthropic(opts: {
+export async function callAnthropic(opts: {
   readonly baseUrl: string;
   readonly model: string;
   readonly key: string;
   readonly req: RoutedChatRequest;
   readonly timeoutMs: number;
+  readonly idleTimeoutMs?: number;
   readonly fetcher: typeof fetch;
 }): Promise<RoutedChatAnswer> {
-  const wantStream = typeof opts.req.onDelta === "function";
+  const wantStream =
+    typeof opts.req.onDelta === "function" ||
+    typeof opts.req.onThinkingDelta === "function" ||
+    typeof opts.req.onToolCallDelta === "function";
   const systemParts: string[] = [];
   const messages: Array<{ role: "user" | "assistant"; content: string | Array<Record<string, unknown>> }> = [];
   for (const m of opts.req.messages) {
@@ -1517,10 +1728,20 @@ async function callAnthropic(opts: {
     }
     if (m.role === "assistant") {
       const rawCalls = asArray(m.tool_calls);
-      if (rawCalls && rawCalls.length > 0) {
+      const hasThinking = Boolean(m.thinking && m.thinking.length > 0);
+      if (hasThinking || (rawCalls && rawCalls.length > 0)) {
         const blocks: Array<Record<string, unknown>> = [];
+        for (const tb of m.thinking ?? []) {
+          if (tb.redacted && tb.thinkingSignature) {
+            blocks.push({ type: "redacted_thinking", data: tb.thinkingSignature });
+          } else if (tb.thinkingSignature && tb.thinkingSignature.trim() !== "") {
+            blocks.push({ type: "thinking", thinking: tb.thinking, signature: tb.thinkingSignature });
+          } else if (tb.thinking.trim() !== "") {
+            blocks.push({ type: "text", text: tb.thinking });
+          }
+        }
         if (m.content.trim() !== "") blocks.push({ type: "text", text: m.content });
-        for (const rawCall of rawCalls) {
+        for (const rawCall of rawCalls ?? []) {
           const callObj = asObject(rawCall);
           const fnObj = asObject(callObj?.function);
           const id = typeof callObj?.id === "string" && callObj.id.trim() !== "" ? callObj.id : "call_0";
@@ -1608,7 +1829,14 @@ async function callAnthropic(opts: {
     if (attached) break;
   }
   const systemText = systemParts.join("\n\n");
-  const maxTokens = opts.req.maxTokens ?? 4_096;
+  const anthropicMeta = modelMetadata({ provider: "anthropic", model: opts.model });
+  const maxTokens = resolveCompletionMaxTokens(
+    anthropicMeta.maxTokens,
+    opts.req.maxTokens,
+    undefined,
+    opts.req.think === true && anthropicMeta.reasoning !== false,
+    anthropicMeta.contextWindow,
+  );
   const adaptive = /^claude-(sonnet|haiku|opus)-5-5$/.test(opts.model);
   const thinkingBudget = !adaptive && opts.req.think && maxTokens >= 4_096 ? Math.min(8_192, Math.floor(maxTokens / 2)) : 0;
   const requestBody: Record<string, unknown> = {
@@ -1623,10 +1851,9 @@ async function callAnthropic(opts: {
     ...(opts.model === "claude-haiku-5-5" && !opts.req.think ? { thinking: { type: "disabled" } } : {}),
     messages: messages.length > 0 ? messages : [{ role: "user", content: "" }],
   };
+  const idleTimeoutMs = opts.req.idleTimeoutMs ?? opts.idleTimeoutMs;
   const send = (body: Record<string, unknown>) =>
-    timedFetch(
-      "Anthropic",
-      opts.fetcher,
+    fetchWithSplitTimeouts(
       `${opts.baseUrl.replace(/\/+$/, "")}/v1/messages`,
       {
         method: "POST",
@@ -1638,7 +1865,13 @@ async function callAnthropic(opts: {
         body: JSON.stringify(body),
         signal: opts.req.signal ?? null,
       },
-      opts.timeoutMs,
+      {
+        providerLabel: "Anthropic",
+        fetcher: opts.fetcher,
+        headerTimeoutMs: opts.timeoutMs,
+        ...(idleTimeoutMs !== undefined ? { idleTimeoutMs } : {}),
+        ...(opts.req.signal ? { signal: opts.req.signal } : {}),
+      },
     );
   const parse = async (
     res: Response,
@@ -1658,12 +1891,27 @@ async function callAnthropic(opts: {
 
     const blocks = asArray(answer?.content) ?? [];
     const textParts: string[] = [];
+    const thinkingBlocks: ThinkingContent[] = [];
     const calls: Array<Record<string, unknown>> = [];
     for (const b of blocks) {
       const o = asObject(b);
       if (!o) continue;
       if (o.type === "text" && typeof o.text === "string") {
         textParts.push(o.text);
+      } else if (o.type === "thinking" && typeof o.thinking === "string") {
+        thinkingBlocks.push({
+          type: "thinking",
+          thinking: o.thinking,
+          ...(typeof o.signature === "string" && o.signature !== "" ? { thinkingSignature: o.signature } : {}),
+        });
+        if (wantStream && o.thinking.length > 0) emitThinkingDelta(req, o.thinking);
+      } else if (o.type === "redacted_thinking" && typeof o.data === "string") {
+        thinkingBlocks.push({
+          type: "thinking",
+          thinking: "",
+          thinkingSignature: o.data,
+          redacted: true,
+        });
       } else if (o.type === "tool_use" && typeof o.name === "string") {
         calls.push({
           id: typeof o.id === "string" && o.id.trim() !== "" ? o.id : `call_${calls.length + 1}`,
@@ -1682,6 +1930,7 @@ async function callAnthropic(opts: {
     const model = typeof answer?.model === "string" ? answer.model : opts.model;
     return {
       text,
+      ...(thinkingBlocks.length > 0 ? { thinking: thinkingBlocks } : {}),
       ...(calls.length > 0 ? { calls } : {}),
       provider: "Anthropic",
       model,
@@ -1706,4 +1955,66 @@ async function callAnthropic(opts: {
     delete fallbackBody.thinking;
     return attempt(fallbackBody, true);
   }
+}
+
+export interface OpenAiChatCompleterOptions {
+  readonly billing?: AiBilling;
+  readonly onDelta?: (delta: string) => void;
+  readonly onThinkingDelta?: (delta: string) => void;
+  readonly onToolCallDelta?: (delta: RoutedToolCallDelta) => void;
+}
+
+export interface OpenAiChatCompleter {
+  readonly provider: string;
+  readonly model: string;
+  readonly metersAttempts: true;
+  chat(req: RoutedChatRequest, key: string, opts?: AiBilling | OpenAiChatCompleterOptions): Promise<RoutedChatAnswer>;
+}
+
+function isAiBillingOption(value: AiBilling | OpenAiChatCompleterOptions | undefined): value is AiBilling {
+  return value !== undefined && "ledger" in value;
+}
+
+export function openAiCompleter(
+  base: string,
+  model: Live<string>,
+  timeoutMs: Live<number>,
+  fetcher: typeof fetch = fetch,
+): OpenAiChatCompleter {
+  const providerLabel = "DeepSeek";
+  return {
+    provider: providerLabel,
+    metersAttempts: true,
+    get model() {
+      return readLive(model);
+    },
+    async chat(req, key, opts) {
+      const billing = isAiBillingOption(opts) ? opts : opts?.billing;
+      const onDelta = !isAiBillingOption(opts) && opts?.onDelta ? opts.onDelta : req.onDelta;
+      const onThinkingDelta = !isAiBillingOption(opts) && opts?.onThinkingDelta ? opts.onThinkingDelta : req.onThinkingDelta;
+      const onToolCallDelta = !isAiBillingOption(opts) && opts?.onToolCallDelta ? opts.onToolCallDelta : req.onToolCallDelta;
+      const baseMs = readLive(timeoutMs);
+      const effectiveTimeoutMs = req.timeoutMs && req.timeoutMs > 0 ? Math.max(baseMs, req.timeoutMs) : baseMs;
+      return callOpenAiCompatible({
+        providerLabel,
+        providerId: "deepseek",
+        baseUrl: base,
+        model: readLive(model),
+        key,
+        req: {
+          ...req,
+          ...(billing ? { billing } : {}),
+          ...(onDelta ? { onDelta } : {}),
+          ...(onThinkingDelta ? { onThinkingDelta } : {}),
+          ...(onToolCallDelta ? { onToolCallDelta } : {}),
+        },
+        timeoutMs: effectiveTimeoutMs,
+        fetcher,
+      });
+    },
+  };
+}
+
+export function deepseekProber(base: string, fetcher: typeof fetch = fetch): Prober {
+  return bearerProber("DeepSeek", `${base.replace(/\/+$/, "")}/user/balance`, fetcher, parseDeepSeekBalance);
 }

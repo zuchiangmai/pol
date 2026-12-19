@@ -71,49 +71,130 @@ function plant(device: ReturnType<typeof start>, echoOn: boolean): void {
   });
 }
 
+function recapSnapshotPayload() {
+  const base = makeEchoState();
+  const rep = base.reports.get(TALK);
+  const patchedRep = rep
+    ? {
+        ...rep,
+        confirmed: [{ ...rep.confirmed[0], via: "post", post: { ref: `${RES}~p1`, credited: false } }],
+        pending: [{ ...rep.confirmed[0], key: "m1", verdict: "u", via: "search" }],
+      }
+    : undefined;
+  return JSON.stringify({
+    echo: {
+      loaded: true,
+      city: { id: CITY, name: "Test" },
+      me: HOST,
+      viewerRole: "host",
+      steward: false,
+      events: base.events,
+      myEvents: base.events,
+      untrackedEvents: [],
+      residents: [],
+      badgeOptions: [],
+      reports: patchedRep ? [[TALK, patchedRep]] : [],
+      watches: base.watches,
+      watchReports: [],
+      periods: base.periods,
+      categories: [],
+      covers: [],
+      service: null,
+      jobs: [],
+      accounts: [],
+      contents: [],
+      topics: [],
+      people: [],
+      sentiment: base.sentiment,
+      discoveredAccounts: [],
+    },
+    recap: {
+      loaded: true,
+      rows: [[TALK, { event: TALK, inCity: 4, outside: 1, pending: 1 }]],
+    },
+    domainGraph: {
+      accountsByDid: {},
+      people: [],
+      eventEchoes: {},
+      workEchoes: {},
+    },
+  });
+}
+
 describe("the recap source", () => {
   test("has a row for an ended event with echo switched on while the city runs its echo service", async () => {
-    const device = start(echoApp, { me: HOST, now: NOW, residents: [HOST, RES], services: { echo: async () => ({}) } });
-    device.office("coordinator", [COORD]);
-    plant(device, true);
-    await device.settle();
-    const model = device.model<EchoModel>("echo");
-    await vi.waitFor(() => expect(model.sources.recap.getSnapshot().rows.get(TALK)).toBeDefined());
-    const row = model.sources.recap.getSnapshot().rows.get(TALK);
-    expect(row?.inCity).toBeGreaterThan(0);
-    expect(row?.pending).toBe(1);
-    expect(row?.outside).toBe(1);
-    expect(model.sources.echo.getSnapshot().reports.get(TALK)?.confirmed).toMatchObject([{ via: "post", post: { ref: `${RES}~p1` } }]);
+    const device = start(echoApp, {
+      me: HOST,
+      now: NOW,
+      residents: [HOST, RES],
+      services: { echo: async (call) => (call === "snapshot" ? { snapshot: recapSnapshotPayload() } : {}) },
+    });
+    try {
+      device.office("coordinator", [COORD]);
+      plant(device, true);
+      await device.settle();
+      const model = device.model<EchoModel>("echo");
+      await vi.waitFor(() => expect(model.sources.recap.getSnapshot().rows.get(TALK)).toBeDefined());
+      const row = model.sources.recap.getSnapshot().rows.get(TALK);
+      expect(row?.inCity).toBeGreaterThan(0);
+      expect(row?.pending).toBe(1);
+      expect(row?.outside).toBe(1);
+      expect(model.sources.echo.getSnapshot().reports.get(TALK)?.confirmed).toMatchObject([{ via: "post", post: { ref: `${RES}~p1` } }]);
+    } finally {
+      device.dispose();
+    }
   });
 
   test("has a row even when an old switch says echo is off for the event, and none at all when the city does not run the service", async () => {
-    const off = start(echoApp, { me: HOST, now: NOW, residents: [HOST, RES], services: { echo: async () => ({}) } });
-    off.office("coordinator", [COORD]);
-    plant(off, false);
-    await off.settle();
-    const offModel = off.model<EchoModel>("echo");
-    await vi.waitFor(() => expect(offModel.sources.recap.getSnapshot().rows.size).toBe(1));
+    const off = start(echoApp, {
+      me: HOST,
+      now: NOW,
+      residents: [HOST, RES],
+      services: { echo: async (call) => (call === "snapshot" ? { snapshot: recapSnapshotPayload() } : {}) },
+    });
+    try {
+      off.office("coordinator", [COORD]);
+      plant(off, false);
+      await off.settle();
+      const offModel = off.model<EchoModel>("echo");
+      await vi.waitFor(() => expect(offModel.sources.recap.getSnapshot().rows.size).toBe(1));
+    } finally {
+      off.dispose();
+    }
 
     const noService = start(echoApp, { me: HOST, now: NOW, residents: [HOST, RES] });
-    noService.office("coordinator", [COORD]);
-    plant(noService, true);
-    await noService.settle();
-    const bare = noService.model<EchoModel>("echo");
-    await vi.waitFor(() => expect(bare.sources.recap.getSnapshot().loaded).toBe(true));
-    expect(bare.sources.recap.getSnapshot().rows.size).toBe(0);
+    try {
+      noService.office("coordinator", [COORD]);
+      plant(noService, true);
+      await noService.settle();
+      const bare = noService.model<EchoModel>("echo");
+      await vi.waitFor(() => expect(bare.sources.recap.getSnapshot().loaded).toBe(true));
+      expect(bare.sources.recap.getSnapshot().rows.size).toBe(0);
+    } finally {
+      noService.dispose();
+    }
   });
 
   test("keeps the same snapshot when an unrelated record arrives", async () => {
-    const device = start(echoApp, { me: HOST, now: NOW, residents: [HOST, RES], services: { echo: async () => ({}) } });
-    device.office("coordinator", [COORD]);
-    plant(device, true);
-    await device.settle();
-    const model = device.model<EchoModel>("echo");
-    await vi.waitFor(() => expect(model.sources.recap.getSnapshot().rows.size).toBe(1));
-    const before = model.sources.recap.getSnapshot();
-    device.seed(RES, { type: "pod/show", key: "podcast", to: CITY, body: { title: "x", about: "" } });
-    await device.settle();
-    expect(model.sources.recap.getSnapshot()).toBe(before);
+    const device = start(echoApp, {
+      me: HOST,
+      now: NOW,
+      residents: [HOST, RES],
+      services: { echo: async (call) => (call === "snapshot" ? { snapshot: recapSnapshotPayload() } : {}) },
+    });
+    try {
+      device.office("coordinator", [COORD]);
+      plant(device, true);
+      await device.settle();
+      const model = device.model<EchoModel>("echo");
+      await vi.waitFor(() => expect(model.sources.recap.getSnapshot().rows.size).toBe(1));
+      const before = model.sources.recap.getSnapshot();
+      device.seed(RES, { type: "pod/show", key: "podcast", to: CITY, body: { title: "x", about: "" } });
+      await device.settle();
+      expect(model.sources.recap.getSnapshot()).toBe(before);
+    } finally {
+      device.dispose();
+    }
   });
 });
 
@@ -138,7 +219,9 @@ function modelOf(state: Echo, recap: EchoRecap) {
       saveSeed: nope,
       saveWatch: nope,
       deleteWatch: nope,
-      bindIdentity: nope,
+      saveAccount: nope,
+      setAccountEntities: nope,
+      removeAccount: nope,
       saveEventStructure: nope,
       addLink: nope,
       judge: nope,

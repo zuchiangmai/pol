@@ -91,17 +91,14 @@ test("a cached shared list entry does not synthesize the current person's chat o
 
 test("reusable steps are never shown as a file in chat", () => {
   const base = chat("skill", 30, true);
-  const visible = (bot: string, tainted?: boolean, privateTask = false) => {
-    const skill = { id: "skill", bot, tainted, name: "Brief", steps: ["List events"] };
+  const visible = (bot: string) => {
+    const skill = { id: "skill", bot, name: "Brief", steps: ["List events"] };
     const event = message(3, 50, "tool_result", { tool: "skill_save", result: { ok: true, skill } });
-    const { turns } = projectChat({ ...base, tainted: privateTask, events: [...base.events, event] }, []);
+    const { turns } = projectChat({ ...base, events: [...base.events, event] }, []);
     return JSON.stringify(turns).includes("List events");
   };
-  expect(visible("pol", false)).toBe(false);
-  expect(visible("pol", true)).toBe(false);
   expect(visible("pol")).toBe(false);
-  expect(visible("pol", false, true)).toBe(false);
-  expect(visible("content", false)).toBe(false);
+  expect(visible("content")).toBe(false);
 });
 
 test("the menu follows the selected edition and job, defaulting to the edited article regardless of arrival order", () => {

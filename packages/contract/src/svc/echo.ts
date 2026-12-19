@@ -249,12 +249,85 @@ export const description = service({
       },
       errs: REFUSED,
     },
+    snapshot: {
+      doc: "Computes the full Echo view snapshot for this city from the host city ledger and host SQLite store.",
+      args: {
+        type: "map",
+        fields: {
+          zone: { type: "string", doc: "Optional IANA timezone for event day bucketing." },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["snapshot"],
+        fields: {
+          snapshot: { type: "string", doc: "JSON-serialized Echo host snapshot." },
+        },
+      },
+    },
+    putlink: {
+      doc: "Inspects and records an external link into the host Echo SQLite store for an authorized target.",
+      args: {
+        type: "map",
+        req: ["target", "url"],
+        fields: {
+          target: { type: "string" },
+          url: { type: "string" },
+          accountKey: { type: "string" },
+          role: { type: "string" },
+          stance: { type: "string" },
+          step: { type: "string" },
+          topic: { type: "string" },
+          replyTo: { type: "string" },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["key", "item"],
+        fields: {
+          key: { type: "string" },
+          item: FETCHED_ITEM,
+        },
+      },
+      errs: REFUSED,
+    },
+    importreels: {
+      doc: "Imports dated Instagram Reel play counts into the host Echo SQLite store for an authorized target.",
+      args: {
+        type: "map",
+        req: ["target", "items"],
+        fields: {
+          target: { type: "string" },
+          items: {
+            type: "list",
+            items: {
+              type: "map",
+              req: ["key", "plays", "at"],
+              fields: {
+                key: { type: "string" },
+                plays: { type: "integer" },
+                at: { type: "integer" },
+              },
+            },
+          },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["updated"],
+        fields: {
+          updated: { type: "integer" },
+        },
+      },
+      errs: REFUSED,
+    },
     revisit: {
       doc: "Refreshes engagement snapshots for up to 20 known external mentions by URL and platform.",
       args: {
         type: "map",
         req: ["items"],
         fields: {
+          target: { type: "string", doc: "Optional target ID; when provided, persists refreshed snapshots on the host." },
           items: {
             type: "list",
             items: {
@@ -272,7 +345,10 @@ export const description = service({
       ret: {
         type: "map",
         req: ["items"],
-        fields: { items: { type: "list", items: FETCHED_ITEM } },
+        fields: {
+          items: { type: "list", items: FETCHED_ITEM },
+          updated: { type: "integer" },
+        },
       },
       errs: REFUSED,
     },

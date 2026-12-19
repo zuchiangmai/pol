@@ -197,7 +197,7 @@ test("transcribeHostAudio parses subtitles with zero network calls and routes bi
   expect(oaRes.segments.length).toBe(2);
 });
 
-test("deliver_draft promotion and bot handoff attachment forwarding", async () => {
+test("deliver_draft staged attachment promotion", async () => {
   const dir = makeTempDir();
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
@@ -219,7 +219,6 @@ test("deliver_draft promotion and bot handoff attachment forwarding", async () =
     attachments,
   );
 
-  let intakeCalls = 0;
   let editorCalls = 0;
   const { provider, runner, gate } = agentProvider({
     config: cfg,
@@ -235,34 +234,6 @@ test("deliver_draft promotion and bot handoff attachment forwarding", async () =
       model: "mock-1",
       chat: async (req) => {
         const sys = req.messages[0]?.content ?? "";
-        if (sys.includes("Active Demos bot identifier: intake-bot.")) {
-          intakeCalls += 1;
-          if (intakeCalls === 1) {
-            return {
-              text: "",
-              model: "mock-1",
-              tokens: 50,
-              cut: false,
-              calls: [
-                {
-                  id: "call_handoff",
-                  type: "function",
-                  function: {
-                    name: "handoff_to_bot",
-                    arguments: JSON.stringify({
-                      toBot: "editor-bot",
-                      toRole: "editor",
-                      summary: "Staged diagram ready",
-                      ask: "Promote inputs/figure.png into post_article",
-                      includeWorkspace: true,
-                    }),
-                  },
-                },
-              ],
-            };
-          }
-          return { text: "Handed off.", model: "mock-1", tokens: 20, cut: false };
-        }
         editorCalls += 1;
         if (editorCalls === 1) {
           expect(sys).toContain("/workspace/bots/editor-bot/inputs/figure.png");
@@ -311,20 +282,15 @@ test("deliver_draft promotion and bot handoff attachment forwarding", async () =
     const first = await provider.call(
       "start",
       {
-        bot: "intake-bot",
-        ask: "Intake figure and hand off to editor-bot.",
+        bot: "editor-bot",
+        role: "editor",
+        ask: "Promote inputs/figure.png into post_article.",
         attachments: [{ name: "figure.png", mime: "image/png", base64: Buffer.from(SAMPLE_PNG).toString("base64") }],
       },
       { asker: CURATOR, to: CITY },
     );
 
     await runner.drain();
-    for (let i = 0; i < 30; i++) {
-      await new Promise((r) => setTimeout(r, 15));
-      await runner.drain();
-      const list = store.listJobsForOwner(CITY, CURATOR, 10, "editor-bot");
-      if (list[0]?.state === "done" || list[0]?.state === "failed") break;
-    }
 
     expect(String(first.job)).toBeTruthy();
     const editorJobs = store.listJobsForOwner(CITY, CURATOR, 10, "editor-bot");

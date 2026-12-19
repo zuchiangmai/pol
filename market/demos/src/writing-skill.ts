@@ -66,8 +66,7 @@ export function privateWritingChat(snap: DemosSnapshot): boolean {
       !snap.cityClosed &&
       snap.scope === "self" &&
       snap.activeBot.scope === "self" &&
-      (!active ||
-        (active.owner === snap.me && active.bot === snap.activeBot.id && active.scope === "self" && !active.tainted && !delegated(active))),
+      (!active || (active.owner === snap.me && active.bot === snap.activeBot.id && active.scope === "self" && !delegated(active))),
   );
 }
 

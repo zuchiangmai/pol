@@ -99,6 +99,7 @@ export interface SwitchApp {
   readonly color: string;
   readonly path: string;
   readonly for: readonly string[];
+  readonly desk?: boolean;
 }
 
 export interface CityWords {

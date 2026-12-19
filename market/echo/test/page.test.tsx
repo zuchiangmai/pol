@@ -122,10 +122,29 @@ async function draw(sub: string, echoState: Echo = makeCoordinatorEcho(), overri
       return "did:zu:coord~new-watch";
     },
     deleteWatch: async (...args: unknown[]) => void asked.push(["deleteWatch", ...args]),
-    bindIdentity: async (...args: unknown[]) => {
-      asked.push(["bindIdentity", ...args]);
-      return { acct: "acct:test@x.com", key: "x:test" };
+    saveAccount: async (input: {
+      readonly accounts: readonly { readonly pf: string; readonly handle: string }[];
+      readonly entityIds?: readonly string[];
+      readonly newEntityTitle?: string;
+    }) => {
+      asked.push(["saveAccount", input]);
+      return {
+        keys: input.accounts.map((a) => `${a.pf}:${a.handle.toLowerCase()}`),
+        entityIds: [...(input.entityIds ?? []), ...(input.newEntityTitle ? ["ent-created"] : [])],
+      };
     },
+    setAccountEntities: async (input: {
+      readonly accountKey: string;
+      readonly entityIds: readonly string[];
+      readonly newEntityTitle?: string;
+    }) => {
+      asked.push(["setAccountEntities", input]);
+      return {
+        key: input.accountKey,
+        entityIds: [...input.entityIds, ...(input.newEntityTitle ? ["ent-created"] : [])],
+      };
+    },
+    removeAccount: async (...args: unknown[]) => void asked.push(["removeAccount", ...args]),
     saveEventStructure: async (...args: unknown[]) => void asked.push(["saveEventStructure", ...args]),
     addLink: async (...args: unknown[]) => void asked.push(["addLink", ...args]),
     judge: async (...args: unknown[]) => void asked.push(["judge", ...args]),
@@ -337,7 +356,7 @@ test("sync shows each channel's progress, why one was skipped, and what the run 
   expect(done.box.querySelector(".ec-wb-sync")).toBeNull();
 });
 
-test("first-open empty state imports discovered Post accounts in one tap and creates Organization or Person profiles", async () => {
+test("empty city renders 3-tab workbench with Add Account CTA, AddAccountSheet creates standalone or entity-linked accounts, and EditAccountSheet links multiple entities", async () => {
   const base = makeCoordinatorEcho();
   const emptyState: Echo = {
     ...base,
@@ -350,28 +369,135 @@ test("first-open empty state imports discovered Post accounts in one tap and cre
     discoveredAccounts: [{ pf: "x", handle: "zuchiangmai", url: "https://x.com/zuchiangmai/status/1" }],
   };
 
-  const { box, asked } = await draw("", emptyState);
-  expect(box.textContent).toContain("还没有追踪对象。");
-  expect(box.textContent).toContain("来自「发布」的账号");
+  const { box: emptyOverview } = await draw("", emptyState);
+  expect(emptyOverview.textContent).not.toContain("还没有追踪对象。");
+  expect(emptyOverview.querySelector(".ec-wb-scope-btn")?.textContent).toContain("0 个实体");
+  expect(emptyOverview.querySelector(".ec-wb-scope-btn")?.textContent).toContain("0 个账号");
 
-  const importBtn = [...box.querySelectorAll<HTMLButtonElement>("button.ec-btn.primary")].find((b) => b.textContent === "导入");
-  expect(importBtn).toBeDefined();
-  await press(importBtn);
-  expect(asked.some((c) => c[0] === "saveWatch")).toBe(true);
-  expect(asked.some((c) => c[0] === "listenWatch" && c[1] === "did:zu:coord~new-watch")).toBe(true);
+  const { box: emptyAccounts } = await draw("accounts", emptyState);
+  const addAccLink = emptyAccounts.querySelector<HTMLAnchorElement>('a[href="/echo/add-account"]');
+  expect(addAccLink?.textContent).toBe("添加账号");
+  expect(emptyAccounts.textContent).not.toContain("新建对象");
+
+  const { asked: addStandaloneAsked, went: addStandaloneWent } = await draw("add-account", emptyState);
+  const addSheet = document.body.querySelector("[role='dialog']") ?? document.body;
+  const discoveredChip = [...addSheet.querySelectorAll<HTMLButtonElement>("button.ec-chip")].find((b) =>
+    b.textContent?.includes("@zuchiangmai"),
+  );
+  expect(discoveredChip).toBeDefined();
+  await press(discoveredChip);
+  expect(addSheet.textContent).toContain("@zuchiangmai");
+  const submitAddBtn = [...addSheet.querySelectorAll<HTMLButtonElement>("button.ec-btn.primary")].find((b) => b.textContent === "添加账号");
+  await press(submitAddBtn);
+  expect(addStandaloneAsked).toContainEqual([
+    "saveAccount",
+    {
+      accounts: [{ pf: "x", handle: "zuchiangmai", url: "https://x.com/zuchiangmai/status/1" }],
+      entityIds: [],
+    },
+  ]);
+  expect(addStandaloneAsked).toContainEqual(["listenWatch", "__accounts__", 30]);
+  expect(addStandaloneWent).toContain("/echo/accounts");
+
+  const secondWatch: typeof CREATOR_WATCH = {
+    ...CREATOR_WATCH,
+    id: "ent-4seas",
+    title: "4Seas",
+    handles: [{ pf: "x", handle: "4seasdesoc" }],
+    confirmed: [],
+  };
+  const multiEntityState: Echo = {
+    ...base,
+    watchReports: new Map([
+      [CREATOR_WATCH.id, CREATOR_WATCH],
+      [secondWatch.id, secondWatch],
+    ]),
+    accounts: [
+      {
+        key: "x:zuchiangmai",
+        watchId: CREATOR_WATCH.id,
+        entityIds: [CREATOR_WATCH.id],
+        entityTitles: ["ZuChiangMai"],
+        ownerTitle: "ZuChiangMai",
+        pf: "x",
+        handle: "zuchiangmai",
+        sourceKind: "public",
+        removable: true,
+        postCount: 1,
+        views: 1200,
+        viewsFloor: false,
+        eng: 40,
+        replyCount: 0,
+        topMetrics: [],
+        baselineMultiple: null,
+        sentiment: { positive: 0, neutral: 0, negative: 0, total: 0, positivePct: 0, neutralPct: 0, negativePct: 0 },
+      },
+      {
+        key: "x:oauth_acc",
+        watchId: CREATOR_WATCH.id,
+        entityIds: [CREATOR_WATCH.id],
+        entityTitles: ["ZuChiangMai"],
+        oauthId: "oauth-1",
+        ownerTitle: "ZuChiangMai",
+        pf: "x",
+        handle: "oauth_acc",
+        sourceKind: "post",
+        removable: false,
+        postCount: 0,
+        views: 0,
+        viewsFloor: false,
+        eng: 0,
+        replyCount: 0,
+        topMetrics: [],
+        baselineMultiple: null,
+        sentiment: { positive: 0, neutral: 0, negative: 0, total: 0, positivePct: 0, neutralPct: 0, negativePct: 0 },
+      },
+    ],
+  };
+
+  const { asked: linkAsked, went: linkWent } = await draw("link/x%3Azuchiangmai", multiEntityState);
+  const linkSheet = document.body.querySelector("[role='dialog']") ?? document.body;
+  const fourSeasChip = [...linkSheet.querySelectorAll<HTMLButtonElement>("button.ec-chip")].find((b) => b.textContent === "4Seas");
+  await press(fourSeasChip);
+  const newEntChip = [...linkSheet.querySelectorAll<HTMLButtonElement>("button.ec-chip")].find((b) => b.textContent?.includes("新建实体"));
+  await press(newEntChip);
+  const newEntInput = linkSheet.querySelector<HTMLInputElement>('input[placeholder="实体名称"]');
+  if (newEntInput) await fillInput(newEntInput, "ZuMedia");
+  const saveLinkBtn = [...linkSheet.querySelectorAll<HTMLButtonElement>("button.ec-btn.primary")].find((b) => b.textContent === "保存");
+  await press(saveLinkBtn);
+  expect(linkAsked).toContainEqual([
+    "setAccountEntities",
+    {
+      accountKey: "x:zuchiangmai",
+      entityIds: [CREATOR_WATCH.id, "ent-4seas"],
+      newEntityTitle: "ZuMedia",
+    },
+  ]);
+  expect(linkWent).toContain("/echo/accounts");
+
+  const { asked: remAsked } = await draw("link/x%3Azuchiangmai", multiEntityState);
+  const remSheet = document.body.querySelector("[role='dialog']") ?? document.body;
+  const remBtn1 = remSheet.querySelector<HTMLButtonElement>("button.ec-btn.warn");
+  expect(remBtn1?.textContent).toBe("移除账号");
+  await press(remBtn1);
+  const remBtn2 = remSheet.querySelector<HTMLButtonElement>("button.ec-btn.warn");
+  expect(remBtn2?.textContent).toBe("确认移除");
+  await press(remBtn2);
+  expect(remAsked).toContainEqual(["removeAccount", "x:zuchiangmai"]);
+
+  await draw("link/x%3Aoauth_acc", multiEntityState);
+  const oauthSheet = document.body.querySelector("[role='dialog']") ?? document.body;
+  expect(oauthSheet.querySelector("button.ec-btn.warn")).toBeNull();
 
   const { asked: manualAsked, went } = await draw("new", base);
   const sheet = document.body.querySelector("[role='dialog']") ?? document.body;
-  const personBtn = [...sheet.querySelectorAll<HTMLButtonElement>("button.ec-seg-btn")].find((b) => b.textContent === "个人");
-  await press(personBtn);
-
   const nameIn = sheet.querySelector<HTMLInputElement>('input[placeholder="ZuChiangMai"]');
   const accIn = sheet.querySelector<HTMLInputElement>('input[placeholder="主页链接或 @账号名"]');
-  if (nameIn) await fillInput(nameIn, "林玛雅 Maya Lin");
-  if (accIn) await fillInput(accIn, "https://www.xiaohongshu.com/user/profile/mayalin");
+  if (nameIn) await fillInput(nameIn, "4Seas Media");
+  if (accIn) await fillInput(accIn, "https://www.xiaohongshu.com/user/profile/4seasmedia");
   const addBtn = [...sheet.querySelectorAll<HTMLButtonElement>("button.ec-btn")].find((b) => b.textContent === "添加");
   await press(addBtn);
-  expect(sheet.textContent).toContain("@mayalin");
+  expect(sheet.textContent).toContain("@4seasmedia");
 
   const saveBtn = [...sheet.querySelectorAll<HTMLButtonElement>("button.ec-btn.primary")].find((b) => b.textContent === "保存");
   await press(saveBtn);
@@ -383,20 +509,20 @@ test("first-open empty state imports discovered Post accounts in one tap and cre
     handles?: { pf: string; handle: string }[];
   };
   expect(savedInput?.kind).toBe("creator");
-  expect(savedInput?.title).toBe("林玛雅 Maya Lin");
-  expect(savedInput?.roleLabel).toBe("Person");
+  expect(savedInput?.title).toBe("4Seas Media");
+  expect(savedInput?.roleLabel).toBe("Organization");
   expect(savedInput?.handles).toContainEqual(
     expect.objectContaining({
       pf: "xhs",
-      handle: "mayalin",
-      acct: "acct:mayalin@xiaohongshu.com",
-      url: "https://www.xiaohongshu.com/user/profile/mayalin",
+      handle: "4seasmedia",
+      acct: "acct:4seasmedia@xiaohongshu.com",
+      url: "https://www.xiaohongshu.com/user/profile/4seasmedia",
     }),
   );
   expect(went).toContain("/echo");
 });
 
-test("ProfileForm normalizes Instagram & WeChat __biz URLs, delegates stewards/roles, edits & deletes profiles, and renders People graph", async () => {
+test("ProfileForm normalizes Instagram & WeChat __biz URLs, delegates stewards/roles, edits & deletes profiles, and omits People route", async () => {
   const base = makeCoordinatorEcho();
   const stateWithPeople: Echo = {
     ...base,
@@ -492,9 +618,9 @@ test("ProfileForm normalizes Instagram & WeChat __biz URLs, delegates stewards/r
   expect(editWent).toContain("/echo");
 
   const { box: peopleBox } = await draw("people", stateWithPeople);
-  expect(peopleBox.textContent).toContain("Bob Builder");
-  expect(peopleBox.textContent).toContain("@bobbuilder");
-  expect(peopleBox.textContent).toContain("@guest_writer");
+  expect(peopleBox.textContent).not.toContain("Bob Builder");
+  expect(peopleBox.textContent).not.toContain("@bobbuilder");
+  expect(peopleBox.textContent).not.toContain("@guest_writer");
 });
 
 test("account detail hides inline 添加作品 for unlinked residents and allows linked creator or coordinator; closed city hides 渠道设置", async () => {
@@ -1014,4 +1140,22 @@ test("Followers stay scoped to one profile, platform and handle, with dated obse
   expect(net).toEqual(["100", "±0", "历史不足", "历史不足"]);
   const inaccessible = await draw("accounts/ins%3Agallery", { ...state, service: null, viewerRole: "visitor" });
   expect(inaccessible.box.querySelector(".ec-audience-history")?.textContent).toContain("暂不可用");
+});
+
+test("EchoPage renders workbench SectionSkeleton while loaded is false or syncing is true even when city is known", async () => {
+  const cold = await draw(
+    "accounts",
+    makeEchoState({ loaded: false, city: { id: "did:zu:city", name: "Chiang Mai" }, watches: [], events: [], accounts: [] }),
+  );
+  expect(cold.box.querySelector(".ec-wb-shell")).not.toBeNull();
+  expect(cold.box.querySelector(".ui-sec-skel")).not.toBeNull();
+  expect(cold.box.textContent).not.toContain("还没有账号");
+
+  const syncing = await draw(
+    "accounts",
+    makeEchoState({ loaded: true, syncing: true, city: { id: "did:zu:city", name: "Chiang Mai" }, watches: [], events: [], accounts: [] }),
+  );
+  expect(syncing.box.querySelector(".ec-wb-shell")).not.toBeNull();
+  expect(syncing.box.querySelector(".ui-sec-skel")).not.toBeNull();
+  expect(syncing.box.textContent).not.toContain("还没有账号");
 });

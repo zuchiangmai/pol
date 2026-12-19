@@ -38,7 +38,6 @@ interface HomeComposerProps {
   readonly activeForCurrentBot?: DemosTaskDetail;
   readonly ui: ChatUiState;
   readonly skipQuestion: boolean;
-  readonly isWebLocked: boolean;
   readonly uiActions: DemosUiActions;
   readonly configure: DemosFace["configure"];
   readonly dispatch: DemosFace["dispatch"];
@@ -68,7 +67,6 @@ export function HomeComposer({
   activeForCurrentBot,
   ui,
   skipQuestion,
-  isWebLocked,
   uiActions,
   configure,
   dispatch,
@@ -141,7 +139,7 @@ export function HomeComposer({
   const [picker, showPicker] = useState<"upload" | "link">();
   const toolsDisabled = readingGarden || snap.busy || ui.readingFiles || (isWaitingQuestion && !skipQuestion);
   const invalidEvent = Boolean(ui.eventRef && !event);
-  const effectiveWebEnabled = snap.webEnabled && !isWebLocked;
+  const effectiveWebEnabled = snap.webEnabled;
   const hasMessage = Boolean(ui.draft.trim() || ui.attachments.length);
 
   const otherBots: readonly DemosBot[] = snap.bots.filter((b) => b.id !== snap.activeBot.id);
@@ -460,7 +458,7 @@ export function HomeComposer({
     }
   };
 
-  const hasChips = ui.attachments.length > 0 || ui.includeLocalContext || isWebLocked || !snap.webEnabled;
+  const hasChips = ui.attachments.length > 0 || ui.includeLocalContext || !snap.webEnabled;
   const showStop = Boolean(activeForCurrentBot && isRunning);
   const showSend = !showStop || hasMessage;
 
@@ -606,12 +604,11 @@ export function HomeComposer({
             type="button"
             className="dm-popover-item"
             aria-pressed={effectiveWebEnabled}
-            disabled={isWebLocked}
             onClick={() => void configure({ webEnabled: !snap.webEnabled })}
           >
-            <span>{isWebLocked ? t("Web Locked") : t("Web Search")}</span>
-            <span className="dm-badge" data-tone={effectiveWebEnabled ? "ok" : isWebLocked ? "warn" : undefined}>
-              {isWebLocked ? t("Locked") : effectiveWebEnabled ? t("On") : t("Off")}
+            <span>{t("Web Search")}</span>
+            <span className="dm-badge" data-tone={effectiveWebEnabled ? "ok" : undefined}>
+              {effectiveWebEnabled ? t("On") : t("Off")}
             </span>
           </button>
 
@@ -787,11 +784,7 @@ export function HomeComposer({
             </span>
           ) : null}
 
-          {isWebLocked ? (
-            <button type="button" className="dm-web-chip" aria-pressed="false" disabled>
-              {t("Web Locked")}
-            </button>
-          ) : !snap.webEnabled ? (
+          {!snap.webEnabled ? (
             <button type="button" className="dm-web-chip" aria-pressed="false" onClick={() => void configure({ webEnabled: true })}>
               {t("Web Off")}
             </button>

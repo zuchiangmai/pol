@@ -4,7 +4,7 @@ import type { HealthDeskModel, Signed } from "../model.ts";
 import type { BoardNow, DeskFace, Gate, PassNow, QrFigure } from "./face.ts";
 import { backendNet } from "./lib/backend.ts";
 import { deviceCodePath } from "./lib/board.ts";
-import { createDesk, type Net, type Result, type Retry } from "./lib/desk.ts";
+import { createDesk, type Net, type Result, type Retry, type RoomStay } from "./lib/desk.ts";
 import { buildSubmission } from "./lib/submit.ts";
 import { uuidv7Maker } from "./lib/uuidv7.ts";
 import { DeskPage } from "./page.tsx";
@@ -50,6 +50,7 @@ function faceOf(model: HealthDeskModel, deps: Deps): Desk {
   const uuid = uuidv7Maker({ now: deps.now });
   const gate = cell<Gate>(LOADING);
   const board = cell<BoardNow>(NO_BOARD);
+  const rooms = cell<readonly RoomStay[] | null>(null);
   let watchers = 0;
   let round = 0;
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -67,8 +68,10 @@ function faceOf(model: HealthDeskModel, deps: Deps): Desk {
     try {
       do {
         again = false;
-        const r = await desk.board();
+        const [r, stays] = await Promise.all([desk.board(), desk.stays()]);
         if (mine.round !== round) return;
+        if (stays.ok) rooms.set(stays.body);
+        else if (stays.code === "bad") rooms.set(null);
         if (r.ok) board.set({ board: r.body, at: deps.now(), err: null });
         else if (r.code === "auth") revoke();
         else board.set({ ...board.getSnapshot(), err: r.code });
@@ -113,6 +116,7 @@ function faceOf(model: HealthDeskModel, deps: Deps): Desk {
     stopPolling();
     gate.set(LOADING);
     board.set(NO_BOARD);
+    rooms.set(null);
   };
   const gateSource: Source<Gate> = {
     getSnapshot: gate.getSnapshot,
@@ -178,6 +182,7 @@ function faceOf(model: HealthDeskModel, deps: Deps): Desk {
     hooks: {
       gate: gateSource,
       board,
+      rooms,
       notes: model.sources.notes,
       recent: model.sources.recent,
       account: model.sources.account,
@@ -192,6 +197,7 @@ function faceOf(model: HealthDeskModel, deps: Deps): Desk {
         desk.start(qr, "device" in target ? { device: target.device } : { room: target.room, until: target.until }, o),
       ),
     stop: (session) => act(`stop:${session}`, (o) => desk.stop(session, o)),
+    release: (room, from) => act(`release:${room}:${from}`, (o) => desk.release(room, from, o)),
     submit: (a) => act(`submit:${a.id}`, (o) => desk.submit({ qr: a.qr, device: a.device, id: a.id, ct: a.ct }, o)),
     claim: (pending, qr) => act(`claim:${pending}:${qr}`, (o) => desk.claim(pending, qr, o)),
     staff: () => desk.staff(),

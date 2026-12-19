@@ -369,7 +369,6 @@ test("composer keeps Stop side-by-side with Send while steering and stops on Esc
             rows={active ? projectChat(active, []).rows : []}
             ui={{ ...getSnapshot(), ...draftFor(getSnapshot(), id) }}
             skipQuestion={false}
-            isWebLocked={false}
             uiActions={actions}
             configure={noop}
             dispatch={noop}
@@ -486,7 +485,6 @@ test("100-message transcript with 20 streaming draftText updates keeps bounded c
               find={findRef}
               target={undefined}
               context={undefined}
-              isWebLocked={false}
               composerInputRef={inputRef}
               useFile={useFile}
               snap={baseSnap}

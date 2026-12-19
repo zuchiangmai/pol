@@ -369,7 +369,6 @@ const memorySchema = s.object({
   bot: s.doc(s.string(80), "Persistent Agent identifier"),
   topic: s.doc(s.string(80), "Memory topic label"),
   text: s.doc(s.string(4000), "Persistent memory fact or standing preference"),
-  tainted: s.doc(s.boolean(), "Whether this memory entry carries restricted reader taint"),
   updatedAt: s.doc(s.int(), "Last update timestamp in milliseconds"),
 });
 

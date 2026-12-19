@@ -1,4 +1,5 @@
 import type { RoomImport } from "../lib/health/db/room.ts";
+import { guestsOwn, showsInBed } from "../lib/health/metrics/bed.ts";
 import { type Failure, type Net, readReply } from "../lib/health/proto/request.ts";
 import type { KeyStore } from "../lib/health/store/keys.ts";
 import { offsetIn } from "../lib/health/withings/decode.ts";
@@ -43,10 +44,13 @@ export interface RoomStay {
   gap: [number, number] | null;
   gapShown: boolean;
   endShown: boolean;
-  pre: Record<string, number>;
+  inBed: Record<string, number>;
   settle: number | null;
   finished: boolean;
 }
+
+export const heardOf = (stays: readonly RoomStay[]): Record<string, number> =>
+  Object.fromEntries(stays.filter((s) => s.to === null).map((s) => [s.room, s.winTo ?? s.reach]));
 
 interface Kept {
   gen: number;
@@ -103,8 +107,8 @@ function readStay(v: unknown): RoomStay | null {
   const from = int(v.from);
   const until = int(v.until);
   if (!stay || !STAY.test(stay) || !room || !ROOM.test(room) || from === null || until === null) return null;
-  const pre: Record<string, number> = {};
-  if (isObj(v.pre)) for (const [k, t] of Object.entries(v.pre)) if (typeof t === "number" && Number.isSafeInteger(t)) pre[k] = t;
+  const inBed: Record<string, number> = {};
+  if (isObj(v.inBed)) for (const [k, t] of Object.entries(v.inBed)) if (typeof t === "number" && Number.isSafeInteger(t)) inBed[k] = t;
   const gap = Array.isArray(v.gap) && int(v.gap[0]) !== null && int(v.gap[1]) !== null ? ([v.gap[0], v.gap[1]] as [number, number]) : null;
   return {
     stay,
@@ -125,7 +129,7 @@ function readStay(v: unknown): RoomStay | null {
     gap,
     gapShown: v.gapShown === true,
     endShown: v.endShown === true,
-    pre,
+    inBed,
     settle: int(v.settle),
     finished: v.finished === true,
   };
@@ -219,7 +223,7 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
     gap: null,
     gapShown: false,
     endShown: false,
-    pre: {},
+    inBed: {},
     settle: null,
     finished: false,
   });
@@ -309,6 +313,7 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
         if (ended) markEnded(k, ended);
         if (!stay || !now) return null;
         const s = k.stays[stay] ?? fresh(now.stay, now.room, now.name, now.from, now.until, null);
+        s.until = now.until;
         s.winTo = int(r.body.win_to) ?? s.winTo;
         s.seen = int(r.body.seen) ?? s.seen;
         k.stays[stay] = s;
@@ -366,8 +371,15 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
           const b = r.body;
           const next = int(b.next);
           if (next === null || !Array.isArray(b.points)) return { ok: false, code: "server" };
-          const pre = { ...s.pre };
           let reach = s.reach;
+          const inBed = { ...s.inBed };
+          for (const p of b.points) {
+            if (!isObj(p)) continue;
+            const t = int(p.t);
+            const code = str(p.code);
+            const bed = oneOf(SIDES, p.side) ?? "";
+            if (t !== null && code && showsInBed(code, p.v, t, s.from)) inBed[bed] = Math.min(inBed[bed] ?? t, t);
+          }
           const rows: RoomImport["rows"][number][] = [];
           for (const p of b.points) {
             if (!isObj(p)) continue;
@@ -377,26 +389,18 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
             const v = p.v === null ? null : typeof p.v === "number" && Number.isFinite(p.v) ? p.v : undefined;
             if (!code || !CODE.test(code) || t === null || !src || v === undefined) continue;
             const side = oneOf(SIDES, p.side);
-            const key = `${code} ${src}`;
-            const isPre = p.pre === true;
-            if (isPre ? t >= s.from : t < s.from) continue;
-            if (isPre) {
-              if (t <= (pre[key] ?? -1)) continue;
-              pre[key] = t;
-            } else {
-              if (t === s.from) pre[key] = Number.MAX_SAFE_INTEGER;
-              reach = Math.max(reach, t);
-            }
+            if (!guestsOwn(code, t, s.from, inBed[side ?? ""] ?? null)) continue;
+            reach = Math.max(reach, t);
             const unit = str(p.u);
             rows.push({
               metric: code,
-              start_ms: isPre ? s.from : t,
+              start_ms: t,
               end_ms: null,
-              tz_min: tzMin(s, isPre ? s.from : t),
+              tz_min: tzMin(s, t),
               value: v,
               ...(unit && v !== null ? { unit } : {}),
               ...(side ? { side } : {}),
-              detail: { s: src, ...(isPre ? { pre: true } : {}) },
+              detail: { s: src },
             });
           }
           const ended = isObj(b.ended) ? { reason: oneOf(REASONS, b.ended.reason), to: int(b.ended.to) } : null;
@@ -416,8 +420,8 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
           const done = await update((kk) => {
             const cur = kk.stays[stay];
             if (!cur || kk.gen !== gen) return null;
-            cur.after = Math.max(cur.after, next);
-            cur.pre = pre;
+            if (more || cur.to !== null || (winTo !== null && winTo >= cur.from)) cur.after = Math.max(cur.after, next);
+            cur.inBed = inBed;
             if (winTo !== null) cur.winTo = winTo;
             const seen = int(b.seen);
             if (seen !== null) cur.seen = seen;

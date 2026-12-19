@@ -164,8 +164,10 @@ export class UpgradeService extends Service {
         "upgrade.roles",
       );
     });
-    ctx.on("link/state", (state) => {
-      if (state === "up") this.w.model?.wake("link");
+    ctx.on("link/state", (state, was, origin) => {
+      const link = ctx.get("link");
+      if (origin !== undefined && link !== undefined && origin !== link.origin) return;
+      if (state === "up" && was === "down") this.w.model?.wake("link");
     });
     ctx.effect(
       () => () => {

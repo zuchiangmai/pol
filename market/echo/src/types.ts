@@ -11,4 +11,5 @@ export const types = declareTypes([
   { type: "echo/plan", word: "Echo", reach: "public", growth: "state", key: "the event's ref" },
   { type: "echo/pref", word: "Echo", reach: "device", growth: "state" },
   { type: "echo/note", word: "Echo", reach: "device", growth: "state" },
+  { type: "echo/cache", word: "Echo", reach: "device", growth: "state" },
 ]);

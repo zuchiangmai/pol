@@ -59,7 +59,6 @@ export interface UpdateScratchpadItemInput {
 
 export interface ScratchpadToolOptions {
   readonly now?: (() => number) | undefined;
-  readonly isTainted?: ((ctx: ToolRunContext) => boolean) | undefined;
 }
 
 function scopeArgs(scope: ScratchpadScope): readonly [string, string, string] {
@@ -383,10 +382,6 @@ export function shownOpenWork<T extends { readonly status: string }>(items: read
   return all ? [...open, ...items.filter((item) => item.status === "parked")] : open.slice(0, OPEN_WORK_PREVIEW_COUNT);
 }
 
-function contextTainted(ctx: ToolRunContext | undefined): boolean {
-  return Boolean(ctx && "tainted" in ctx && ctx.tainted);
-}
-
 function requireStringInput(value: unknown, field: string): string {
   if (typeof value !== "string") {
     throw new SvcFailure("bad", `Scratchpad ${field} must be a string.`);
@@ -410,10 +405,8 @@ function optionalBooleanInput(value: unknown, field: string): boolean | undefine
 export function createScratchpadTool(
   getStore: () => ScratchpadStore | undefined,
   nowOrOpts?: (() => number) | ScratchpadToolOptions,
-  isTainted?: (ctx: ToolRunContext) => boolean,
 ): AgentTool {
   const explicitNow = typeof nowOrOpts === "function" ? nowOrOpts : nowOrOpts?.now;
-  const taintCheck = isTainted ?? (typeof nowOrOpts === "function" ? undefined : nowOrOpts?.isTainted);
   const resolveNow = (ctx: ToolRunContext): number => explicitNow?.() ?? ctx.now?.() ?? Date.now();
 
   return {
@@ -434,11 +427,7 @@ export function createScratchpadTool(
         includeDone: { type: "boolean", description: "For list: include completed items." },
       },
     },
-    needsApproval: (input, ctx) => {
-      if (input.action === "list") return false;
-      if (taintCheck?.(ctx)) return true;
-      return contextTainted(ctx);
-    },
+    needsApproval: false,
     async execute(input, ctx) {
       const { city, owner, bot } = ctx;
       if (!bot || !owner || owner !== ctx.asker || owner === city || ctx.holder || ctx.cap) {
@@ -448,13 +437,6 @@ export function createScratchpadTool(
         throw new SvcFailure("deny", "Use your own assistant in a direct chat.");
       }
       const action = input.action;
-      const tainted = Boolean(taintCheck?.(ctx) || contextTainted(ctx));
-      if (action !== "list" && tainted) {
-        const approved = ctx.publication.kind === "approved" && ctx.publication.approver === owner && !ctx.publication.stale;
-        if (!approved) {
-          throw new SvcFailure("deny", "This change needs your confirmation.");
-        }
-      }
       const store = getStore() ?? ctx.store?.scratchpad;
       if (!store) {
         throw new SvcFailure("bad", "Scratchpad store is unavailable.");

@@ -1057,9 +1057,6 @@ export async function adoptDeliverable(input: {
       },
     };
   }
-  if (task.tainted && target !== "post_draft") {
-    return { ok: false, error: { code: "forbidden", retryable: false, messageKey: "Keep this private draft on your device." } };
-  }
   if (target === "post_draft" && deliverable.kind === "post_article") {
     const article = previewDeliverable(deliverable);
     if (

@@ -203,8 +203,9 @@ export function parseExternalUrl(raw: string): ParsedTarget | undefined {
   if (cleanHost === "bsky.app") {
     const m = /^\/profile\/([^/]+)\/post\/([A-Za-z0-9]+)/.exec(path);
     if (m?.[1] && m[2]) {
-      const id = `${m[1]}/${m[2]}`;
-      return { url: u.href, pf: "bsky", key: `bsky:${m[1]}_${m[2]}`, id };
+      const handle = m[1].toLowerCase();
+      const id = `${handle}/${m[2]}`;
+      return { url: u.href, pf: "bsky", key: `bsky:${handle}_${m[2]}`, id };
     }
     return { url: u.href, pf: "bsky", key: urlDigestKey("bsky", u.href) };
   }

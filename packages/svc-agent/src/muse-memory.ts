@@ -174,7 +174,6 @@ export function parseMemoryMarkdown(markdown: string, opts: ParseMemoryMarkdownO
       topic: entry.topic,
       text: entry.text,
       ...(endsOn ? { endsOn } : {}),
-      tainted: false,
       updatedAt,
     });
   }

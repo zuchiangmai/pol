@@ -29,6 +29,7 @@ export const OPS: Record<keyof Handlers, OpSpec> = {
   roomStays: read,
   roomLatest: read,
   roomSeries: read,
+  roomNights: read,
   roomFirst: read,
   setRoomFirst: main,
   importLink: main,

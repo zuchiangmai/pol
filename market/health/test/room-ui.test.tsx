@@ -112,7 +112,7 @@ const stayOf = (o: Partial<RoomStay> = {}): RoomStay => ({
   gap: null,
   gapShown: false,
   endShown: false,
-  pre: {},
+  inBed: {},
   settle: null,
   finished: false,
   ...o,
@@ -181,12 +181,52 @@ test("scanning a room's code shows what the room records and checks in, then sho
   expect(box.textContent).toContain(
     "This room’s sensors record around the clock. While you’re checked in, PhysiMind shows the readings from your stay.",
   );
-  expect(box.textContent).toContain("Sensor data from rooms isn’t encrypted for now and is kept on PhysiMind’s servers for 30 days.");
+  expect(box.textContent).not.toContain("Sensor data from rooms isn’t encrypted");
   await click(button(box, "Check In"));
   expect(calls.filter((c) => c !== "sync")).toEqual(["in e1-east", "pull AAAAAAAAAAAAAAAAAAAAAQ"]);
   expect(button(box, "I’ve Left")).toBeTruthy();
-  expect(box.textContent).toContain("Left side");
-  expect(box.textContent).toContain("No reading from the sensor");
+  expect(box.textContent).toContain("This room’s sensors aren’t sending data right now.");
+  expect(box.querySelector(".h-air")).toBeNull();
+});
+
+test("right after check-in the room's current air readings are on the page, with no chart yet", async () => {
+  vi.setSystemTime(NOW + 20_000);
+  const stays: RoomStay[] = [];
+  const { box } = await open("s/e1-east", (d) => {
+    d.fd.kind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: [] });
+    fakeRoom(d, stays);
+    const rpc = d.db.rpc;
+    const latest = async () => stays.map((s) => ({ side: null, code: "x:room_temperature", value: 22.5, at: s.from }));
+    d.db = { ...d.db, rpc: new Proxy(rpc, { get: (o, k) => (k === "roomLatest" ? latest : Reflect.get(o, k)) }) };
+  });
+  await click(button(box, "Check In"));
+  expect(box.querySelector(".h-air")?.textContent).toContain("22.5");
+  expect(box.querySelector(".h-trend")).toBeNull();
+  expect(box.textContent).not.toContain("Loading…");
+  expect(box.textContent).not.toContain("aren’t sending data");
+});
+
+test("a stay whose data couldn't be fetched says so instead of blaming the sensors", async () => {
+  vi.setSystemTime(NOW);
+  const { box } = await open("s/e1-east", (d) => {
+    d.fd.kind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: [] });
+    fakeRoom(d, [stayOf({ from: NOW - 1000, pulled: null, winTo: null })]);
+  });
+  expect(box.textContent).toContain("Couldn’t load this room’s data. Connect to the internet and try again.");
+  expect(box.textContent).not.toContain("aren’t sending data");
+});
+
+test("a room someone else is checked in to says so, without saying who or until when", async () => {
+  vi.setSystemTime(NOW);
+  const { box } = await open("s/e1-east", (d) => {
+    d.fd.kind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: [] });
+    fakeRoom(d, []);
+    d.room.checkIn = async () => ({ ok: false, code: "busy", status: 409 });
+  });
+  expect(box.textContent).toContain("One person at a time can be checked in to a room.");
+  await click(button(box, "Check In"));
+  expect(box.textContent).toContain("Someone is already checked in to E1 East. If this is your room, ask the staff to free it.");
+  expect(button(box, "Check In")).toBeTruthy();
 });
 
 test("checking in elsewhere says the current stay ends", async () => {
@@ -303,6 +343,8 @@ test("a bed side can be put first from the stay details, and the More page leads
   await click(box.querySelector(".h-sroom .h-sroom-go"));
   const sides = document.body.querySelectorAll(".h-bed");
   expect(sides).toHaveLength(2);
+  expect(sides[0]?.textContent).toContain("Left side");
+  expect(sides[1]?.textContent).toContain("No reading from the sensor");
   await click(button(sides[1] ?? document.body, "Set as Priority"));
   expect(set).toMatchObject([{ room: "e1-east", side: "right", first: true }]);
 
@@ -393,6 +435,107 @@ test("a room with one mattress shows its bed temperature once, with no sides to 
   expect(beds[0]?.textContent).toContain("31.5");
   expect(page.box.textContent).not.toContain("Left side");
   expect(button(page.box, "Set as Priority")).toBeUndefined();
+});
+
+const withReadings =
+  (readings: { side: null; code: string; value: number | null; at: number }[], series: unknown[] = [], hours = 10) =>
+  (d: Deps) => {
+    fakeRoom(d, [stayOf({ sides: [], from: NOW - hours * 3_600_000 })]);
+    d.fd.kind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: [] });
+    const rpc = d.db.rpc;
+    const latest = async () => readings;
+    const drawn = async () => series;
+    d.db = {
+      ...d.db,
+      rpc: new Proxy(rpc, { get: (o, k) => (k === "roomLatest" ? latest : k === "roomSeries" ? drawn : Reflect.get(o, k)) }),
+    };
+  };
+
+test("a connected mattress shows who-is-in-bed, its settings, time in bed and the latest night", async () => {
+  vi.setSystemTime(NOW);
+  const at = NOW - 600_000;
+  const r = (code: string, value: number | null) => ({ side: null, code, value, at });
+  const page = await open(
+    "s/e1-east",
+    withReadings(
+      [
+        r("x:room_temperature", 22.5),
+        r("x:bed_occupied", 1),
+        r("loinc:8867-4", 58),
+        r("x:bed_target_temperature", 24),
+        r("x:bed_level", -20),
+        r("x:bed_mode", 2),
+        r("x:bed_sleep_quality_score", 88),
+        r("x:bed_time_slept", 27_000),
+      ],
+      [
+        {
+          room: "e1-east",
+          name: "E1 East",
+          side: null,
+          code: "x:bed_occupied",
+          unit: "{state}",
+          tz_min: 420,
+          buckets: [{ at: NOW - 9 * 3_600_000, avg: 1, min: 1, max: 1, ms: 8 * 3_600_000, imp: "" }],
+        },
+      ],
+    ),
+  );
+  const text = page.box.querySelector(".h-matt")?.textContent ?? "";
+  for (const s of ["Bed presenceIn bed", "Heart rate58", "24 °C", "-20%", "Smart schedule", "Latest night", "88%", "Time slept7 hr 30 min"])
+    expect(text).toContain(s);
+  expect(text).toContain("Time in bed, last 24 hours8 hr");
+  expect(text).not.toContain("Bed temperature");
+  expect(page.box.textContent).not.toContain("No Eight Sleep data");
+});
+
+test("a night with a disconnect says the time in bed may be short, and a score missing from the latest night isn't last night's", async () => {
+  vi.setSystemTime(NOW);
+  const H = 3_600_000;
+  const r = (code: string, value: number, ago: number) => ({ side: null, code, value, at: NOW - ago * H });
+  const page = await open(
+    "s/e1-east",
+    withReadings(
+      [r("x:bed_occupied", 0, 1), r("x:bed_sleep_quality_score", 88, 1), r("x:bed_sleep_routine_score", 71, 25)],
+      [
+        {
+          room: "e1-east",
+          name: "E1 East",
+          side: null,
+          code: "x:bed_occupied",
+          unit: "{state}",
+          tz_min: 420,
+          buckets: [{ at: NOW - 9 * H, avg: 1, min: 1, max: 1, ms: 3 * H, imp: "" }],
+          gaps: [[NOW - 6 * H, NOW - H]],
+        },
+      ],
+      48,
+    ),
+  );
+  const text = page.box.querySelector(".h-matt")?.textContent ?? "";
+  expect(text).toContain("3 hr 0 minMay be too short: Eight Sleep disconnected for part of this time.");
+  expect(text).toContain("88%");
+  expect(text).toContain("No new result");
+  expect(text).not.toContain("71");
+});
+
+test("a mattress reading newer than this device's clock still shows", async () => {
+  vi.setSystemTime(NOW);
+  const page = await open("s/e1-east", withReadings([{ side: null, code: "loinc:8867-4", value: 58, at: NOW + 90_000 }]));
+  expect(page.box.querySelector(".h-matt")?.textContent).toContain("Heart rate58");
+});
+
+test("a room without mattress readings says so, and an older stay's mattress readings aren't shown as this one's", async () => {
+  vi.setSystemTime(NOW);
+  const page = await open(
+    "s/e1-east",
+    withReadings([
+      { side: null, code: "x:room_temperature", value: 22.5, at: NOW - 600_000 },
+      { side: null, code: "x:bed_sleep_quality_score", value: 88, at: NOW - 48 * 3_600_000 },
+    ]),
+  );
+  expect(page.box.querySelector(".h-matt")).toBeNull();
+  expect(page.box.textContent).toContain("No Eight Sleep data yet. Turn on the Eight Sleep in your room, and its data will show up here.");
 });
 
 test("the assistant offers to look at the Sleep Room only to someone who has stayed in one", async () => {
@@ -620,4 +763,72 @@ test("while checked in, the stay page leads to earlier stays", async () => {
   expect(row?.textContent).toContain("2 stays");
   await click(row);
   expect(went.at(-1)).toBe("health/sleep-room/history");
+});
+
+const MIN = 60_000;
+const bedNight = (day: string, up: number) => {
+  const end = Date.parse(`${day}T00:00:00Z`) + up * MIN;
+  const start = end - 8 * 60 * MIN;
+  return {
+    day,
+    sourceId: 1,
+    kind: "staged" as const,
+    start,
+    end,
+    tz: 420,
+    asleepMs: 7 * 60 * MIN,
+    bedMs: 8 * 60 * MIN,
+    stages: { awake: 60 * MIN, core: 240 * MIN, deep: 90 * MIN, rem: 90 * MIN },
+    efficiency: 87.5,
+    naps: [],
+    napMs: 0,
+  };
+};
+const bedOf = (side: "left" | "right" | null) => ({
+  side,
+  nights: [bedNight("2026-12-05", 0), bedNight("2026-12-06", 20), bedNight("2026-12-07", -15)],
+  daily: ["2026-12-05", "2026-12-06", "2026-12-07"].flatMap((day, i) => [
+    { code: "loinc:8867-4", day, value: 58 + i },
+    { code: "x:daily_sleep_avg_hrv", day, value: 44 - i },
+    { code: "x:daily_sleep_respiratory_rate", day, value: 14 + i / 2 },
+    { code: "x:bed_sleep_quality_score", day, value: 80 + i },
+  ]),
+});
+const withNights =
+  (sides: ("left" | "right" | null)[], first: string[] = []) =>
+  (d: Deps) => {
+    withReadings([{ side: null, code: "loinc:8867-4", value: 58, at: NOW - 600_000 }], [], 90)(d);
+    const rpc = d.db.rpc;
+    const fake: Record<string, unknown> = { roomNights: async () => sides.map(bedOf), roomFirst: async () => first };
+    d.db = { ...d.db, rpc: new Proxy(rpc, { get: (o, k) => (typeof k === "string" && k in fake ? fake[k] : Reflect.get(o, k)) }) };
+  };
+
+test("the stay page charts the Eight Sleep nights like the sleep page does", async () => {
+  vi.setSystemTime(NOW);
+  const { box } = await open("s/e1-east", withNights([null]));
+  const bed = box.querySelector(".h-bedsleep");
+  expect([...(bed?.querySelectorAll("h4") ?? [])].map((h) => h.textContent)).toEqual([
+    "Sleep",
+    "Duration",
+    "Timing",
+    "Stages",
+    "Night physiology",
+    "Eight Sleep scores",
+  ]);
+  expect(bed?.textContent).toContain("3 nights with data");
+  expect(bed?.textContent).toContain("Average heart rate during sleep");
+  expect(bed?.textContent).toContain("59 bpm");
+  expect(bed?.querySelectorAll(".h-sl-spark .h-sl-bar")).toHaveLength(3);
+  expect(bed?.querySelectorAll(".h-slp-trend")).toHaveLength(4);
+  expect(box.textContent).not.toContain("Someone slept on each side");
+  expect(box.textContent).not.toMatch(/mattress/i);
+});
+
+test("a bed slept in on both sides asks which side is the guest's until one is put first", async () => {
+  vi.setSystemTime(NOW);
+  const both = await open("s/e1-east", withNights(["left", "right"]));
+  expect(both.box.querySelectorAll(".h-bedsleep")).toHaveLength(2);
+  expect(both.box.textContent).toContain("Set your side as Priority");
+  const chosen = await open("s/e1-east", withNights(["left", "right"], ["left"]));
+  expect(chosen.box.textContent).not.toContain("Set your side as Priority");
 });

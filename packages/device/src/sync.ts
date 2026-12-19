@@ -26,6 +26,7 @@ import type { LinkState } from "./link.ts";
 import { LinkError, wordOfStatus } from "./link-error.ts";
 import type { MultiTabCoordEnv, OpfsChannelLike } from "./opfs-db.ts";
 import type { Arrival, Entry, RecordQuery } from "./records.ts";
+import type { RegistrationState } from "./registration.ts";
 import {
   comparesFrontier,
   covers,
@@ -131,6 +132,8 @@ export class SyncService extends Service {
     runs: new Map<string, Run>(),
     streams: new Map<string, Stream>(),
     unwatched: new Set<string>(),
+    authUnwatched: new Set<string>(),
+    authEpoch: 0,
     waiting: new Map<string, (word: string) => void>(),
     hints: new Map<string, RecordHint>(),
     following: false,
@@ -193,8 +196,18 @@ export class SyncService extends Service {
       else this.postSyncBus({ kind: "kick" });
       this.emitStatus();
     });
-    ctx.on("keys/loaded", (did) => {
+    const resumeOwnAuth = (did: string): void => {
+      this.s.authEpoch = ++this.s.seq;
       let reopened = false;
+      const ownStreamId = idOf({ by: did });
+      if (this.s.unwatched.delete(ownStreamId)) {
+        this.s.authUnwatched.delete(ownStreamId);
+        reopened = true;
+      }
+      for (const id of [...this.s.authUnwatched]) {
+        this.s.authUnwatched.delete(id);
+        if (this.s.unwatched.delete(id)) reopened = true;
+      }
       for (const [id, stream] of [...this.s.streams]) {
         if (stream.ctrl.signal.aborted) continue;
         if (stream.filter.by === did) {
@@ -209,7 +222,29 @@ export class SyncService extends Service {
           reopened = true;
         }
       }
-      if (reopened) this.kick();
+      if (reopened) {
+        if (this.s.liveRetryTimer !== undefined) {
+          clearTimeout(this.s.liveRetryTimer);
+          this.s.due.delete(this.s.liveRetryTimer);
+          this.s.liveRetryTimer = undefined;
+        }
+        this.s.liveFailures = 0;
+        if (this.leads()) this.kick();
+        else this.postSyncBus({ kind: "kick" });
+      }
+    };
+    let lastRegistrationState: RegistrationState | undefined = ctx.get("registration")?.status().state;
+    ctx.on("keys/loaded", (did) => {
+      resumeOwnAuth(did);
+    });
+    ctx.on("registration/status", () => {
+      const next = ctx.get("registration")?.status().state;
+      const was = lastRegistrationState;
+      lastRegistrationState = next;
+      if (next === "registered" && was !== "registered") {
+        const did = ctx.get("keys")?.did();
+        if (did !== undefined) resumeOwnAuth(did);
+      }
     });
     ctx.on("store/batch", (headers) => this.changed(headers));
     ctx.on("store/reset", () => this.reconcileOutboxState());
@@ -1039,12 +1074,12 @@ export class SyncService extends Service {
     const begunSeq = ++this.s.seq;
     run.begunSeq = begunSeq;
     const work = this.agree(run, begunSeq)
-      .catch((err: unknown) => this.report(run, err))
+      .catch((err: unknown) => this.report(run, err, begunSeq))
       .finally(() => {
         run.running = undefined;
         for (const done of run.paged.splice(0)) done();
         this.emitStatus();
-        if (run.again && !this.s.stopped && !this.s.busyRuns.has(run) && this.home.link.state === "up") {
+        if (run.again && !run.declined && !this.s.stopped && !this.s.busyRuns.has(run) && this.home.link.state === "up") {
           run.again = false;
           void this.run(run);
         }
@@ -1088,12 +1123,15 @@ export class SyncService extends Service {
     }
   }
 
-  private report(run: Run, err: unknown): void {
+  private report(run: Run, err: unknown, begunSeq = run.begunSeq ?? 0): void {
     if (err instanceof LinkError && err.step === "wait") {
       this.scheduleBusyRetry(run);
       return;
     }
-    if (err instanceof LinkError && err.step === "no") run.declined = true;
+    if (err instanceof LinkError && (err.step === "no" || err.step === "you") && begunSeq >= this.s.authEpoch) {
+      run.declined = true;
+      run.again = false;
+    }
     const detail = err instanceof LinkError ? err.detail : err instanceof Error ? err.message : String(err);
     this.home.logger("sync").warn("the set %s was not brought in line: %s", run.id, detail);
   }
@@ -1618,10 +1656,18 @@ export class SyncService extends Service {
       stream.idleTimer = timer;
       this.s.due.add(timer);
     };
+    const authEpoch = this.s.authEpoch;
+    let unwatched = false;
     const opening: typeof fetch = async (input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       const res = await link.fetch(input, await this.authInit(url, filter, init));
-      if (res.status === 400) this.s.unwatched.add(id);
+      if (res.status === 400 || res.status === 401 || res.status === 403) {
+        unwatched = true;
+        if (res.status === 400 || (this.s.authEpoch === authEpoch && !stream.ctrl.signal.aborted)) {
+          this.s.unwatched.add(id);
+          if (res.status === 401 || res.status === 403) this.s.authUnwatched.add(id);
+        }
+      }
       if (!res.ok || !res.body) return res;
       if ((res.headers.get("content-type") ?? "").toLowerCase().includes("text/html")) {
         link.lost();
@@ -1661,7 +1707,10 @@ export class SyncService extends Service {
           if (!run.declined && covers(filter, run.set)) this.rerun(run);
         }
       }
-      if (this.s.stopped || this.s.pageHidden || (stream.ctrl.signal.aborted && !stream.timedOut)) return;
+      if (unwatched || this.s.stopped || this.s.pageHidden || (stream.ctrl.signal.aborted && !stream.timedOut)) {
+        if (unwatched) this.emitStatus();
+        return;
+      }
       this.s.liveFailures += 1;
       const ceiling = Math.min(this.config.liveRetryMaxMs, this.config.liveRetryMs * 2 ** Math.min(this.s.liveFailures, 20));
       this.scheduleLiveRetry(Math.random() * ceiling);

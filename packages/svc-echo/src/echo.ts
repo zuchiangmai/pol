@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { ConfigIssue, field, fields, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { description, ECHO_CHANNELS, ECHO_PROVIDERS, type EchoChannelId, type EchoProviderId } from "@pol/contract/svc/echo";
 import type { Storage } from "@pol/host";
@@ -28,7 +30,7 @@ import {
   ward,
   whoField,
 } from "@pol/svc-kit";
-import { decode, resolvePath, type ValueMap } from "@pol/zu";
+import type { ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
 import {
   accountFetchSupported,
@@ -45,27 +47,46 @@ import {
 } from "./adapters.ts";
 import {
   type Account,
+  accountTargetsOf,
   dailySyncCalls,
+  dedupeWatchedAccounts,
   followerCursor,
   nextSync,
-  readWatches,
   syncAccount,
   syncGroup,
   syncId,
   syncInstagram,
   syncWeChat,
-  watchedAccounts,
   wechatCalls,
 } from "./auto-sync.ts";
+import { EMPTY_SENTIMENT } from "./fold.ts";
 import { instagramFetcher, instagramHandle } from "./instagram-feed.ts";
+import {
+  cityLedgerCacheStamp,
+  computeEchoSnapshot,
+  type HostCitiesFace,
+  type HostEchoSnapshotPayload,
+  importLegacyEchoRecords,
+  isTargetAuthorized,
+  readOrgAutoAccounts,
+} from "./ledger.ts";
 import {
   assignCreatorReplies,
   deduplicateCandidates,
   evaluateCandidateEvidence,
   isPublicPlatformDomain,
   type NormalizedCandidate,
+  parseExternalUrl,
 } from "./normalize.ts";
-import { type EchoAccountCursor, type EchoJobChannelState, type EchoJobRecord, type EchoStateStore, fileEchoStateStore } from "./store.ts";
+import {
+  type EchoAccountCursor,
+  type EchoJobChannelState,
+  type EchoJobRecord,
+  type EchoStateStore,
+  type EchoStoredMention,
+  type EchoStoredSnap,
+  fileEchoStateStore,
+} from "./store.ts";
 import { twitterApi, twitterReplyParents } from "./twitterapi.ts";
 
 export const name = "echo";
@@ -108,9 +129,9 @@ export const Config = fields<Config>({
     if (value === null || typeof value !== "object" || Array.isArray(value))
       throw new ConfigIssue("Use an object of prices per request in microdollars.");
     const prices: Partial<Record<EchoProviderId, number>> = {};
-    for (const [provider, cost] of Object.entries(value)) {
-      if (!isProvider(provider) || provider === "ai") throw new ConfigIssue("Unknown discovery provider.");
-      prices[provider] = field.integer(0, 1_000_000_000)(cost);
+    for (const [providerId, cost] of Object.entries(value)) {
+      if (!isProvider(providerId) || providerId === "ai") throw new ConfigIssue("Unknown discovery provider.");
+      prices[providerId] = field.integer(0, 1_000_000_000)(cost);
     }
     return prices;
   }),
@@ -134,8 +155,49 @@ export const Config = fields<Config>({
 const DAY = 86_400_000;
 const MINUTE = 60_000;
 const MAX_SNAPS = 8;
+const MAX_SNAPSHOT_CACHE = 24;
+const SNAPSHOT_TIME_BUCKET_MS = 30_000;
+
+function socialOAuthStamp(root: string, city: string): string {
+  const dir = join(root, "social", city.replace(/[^a-zA-Z0-9_-]/g, "_"));
+  const rootStat = statSync(dir, { throwIfNoEntry: false });
+  if (!rootStat?.isDirectory()) return "0";
+  let count = 0;
+  let maxMtime = Math.trunc(rootStat.mtimeMs);
+  for (const pf of readdirSync(dir)) {
+    const pfPath = join(dir, pf);
+    const pfStat = statSync(pfPath, { throwIfNoEntry: false });
+    if (!pfStat?.isDirectory()) continue;
+    if (pfStat.mtimeMs > maxMtime) maxMtime = Math.trunc(pfStat.mtimeMs);
+    for (const holder of readdirSync(pfPath)) {
+      const hPath = join(pfPath, holder);
+      const hStat = statSync(hPath, { throwIfNoEntry: false });
+      if (!hStat?.isDirectory()) continue;
+      if (hStat.mtimeMs > maxMtime) maxMtime = Math.trunc(hStat.mtimeMs);
+      for (const file of readdirSync(hPath)) {
+        if (!file.endsWith(".json")) continue;
+        const fStat = statSync(join(hPath, file), { throwIfNoEntry: false });
+        if (!fStat?.isFile()) continue;
+        count += 1;
+        if (fStat.mtimeMs > maxMtime) maxMtime = Math.trunc(fStat.mtimeMs);
+      }
+    }
+  }
+  return `${count}:${maxMtime}`;
+}
+
+function cityRolesStamp(cities: HostCitiesFace, city: string): string {
+  const st = cities.state(city);
+  const card = cities.card();
+  const roles = [...st.roles.entries()]
+    .map(([did, set]) => `${did}:${[...set].sort().join(",")}`)
+    .sort()
+    .join(";");
+  return `${card?.closed ?? ""}|${st.residents.size}|${roles}|${st.openSeats.size}|${st.seatDids.size}|${card?.name ?? ""}`;
+}
 
 const isChannel = (x: string): x is EchoChannelId => (ECHO_CHANNELS as readonly string[]).includes(x);
+const isProvider = (x: string): x is EchoProviderId => (ECHO_PROVIDERS as readonly string[]).includes(x);
 
 interface AccountRef {
   readonly pf?: EchoChannelId;
@@ -186,7 +248,6 @@ function parseAccountRef(raw: string): AccountRef {
   }
   return { handle: trimmed.replace(/^@/, "") };
 }
-const isProvider = (x: string): x is EchoProviderId => (ECHO_PROVIDERS as readonly string[]).includes(x);
 
 function monthKey(ms: number): string {
   return new Date(ms).toISOString().slice(0, 7);
@@ -270,15 +331,7 @@ function jobToValue(job: EchoJobRecord) {
   };
 }
 
-interface StoredSnap {
-  readonly at: number;
-  readonly n?: readonly (readonly [string, number])[];
-  readonly views?: number;
-  readonly floor?: boolean;
-  readonly gone?: boolean;
-}
-
-export function mergeSnapshots(existing: readonly StoredSnap[], fresh: StoredSnap): ValueMap[] {
+export function mergeSnapshots(existing: readonly EchoStoredSnap[], fresh: EchoStoredSnap): ValueMap[] {
   const MIN_GAP = 10 * MINUTE;
   const list = [...existing];
   const last = list.at(-1);
@@ -297,7 +350,7 @@ export function mergeSnapshots(existing: readonly StoredSnap[], fresh: StoredSna
     list.push(fresh);
   }
   const sorted = list.sort((a, b) => a.at - b.at);
-  const trimmed = sorted.length <= MAX_SNAPS ? sorted : [sorted[0] as StoredSnap, ...sorted.slice(-(MAX_SNAPS - 1))];
+  const trimmed = sorted.length <= MAX_SNAPS ? sorted : [sorted[0] as EchoStoredSnap, ...sorted.slice(-(MAX_SNAPS - 1))];
   return trimmed.map((s) => ({
     at: Math.round(s.at),
     ...(s.n && s.n.length > 0 ? { n: s.n.map(([k, v]) => [k, Math.round(v)]) } : {}),
@@ -307,91 +360,76 @@ export function mergeSnapshots(existing: readonly StoredSnap[], fresh: StoredSna
   }));
 }
 
-function readTargetAuthorized(
-  ctx: Context,
-  storage: Storage | undefined,
-  city: string,
-  asker: string | undefined,
-  targetId: string,
-): boolean {
-  if (!asker) return false;
-  if (isWho(ctx, city, asker, "coordinator")) return true;
-  const store = storage?.existing(city);
-  if (!store) return false;
-  const watchHeads = store.atPath("echo/watch", targetId);
-  const topWatch = resolvePath(watchHeads, storage?.lookup ?? (() => undefined)).refersTo;
-  if (topWatch && topWatch.header.to === city && topWatch.header.body !== null) {
-    if (topWatch.header.by === asker) return true;
-    const bytes = store.getBody(topWatch.header.body);
-    const decoded = bytes && decode(bytes);
-    if (decoded && typeof decoded === "object" && !Array.isArray(decoded)) {
-      const body = decoded as Record<string, unknown>;
-      if (body.off === true) return false;
-      if (typeof body.did === "string" && body.did === asker) return true;
-      if (Array.isArray(body.stewards) && body.stewards.includes(asker)) return true;
-      if (Array.isArray(body.stewardRoles)) {
-        for (const role of body.stewardRoles) {
-          if (typeof role !== "string") continue;
-          const clean = role.replace(/^city:/, "");
-          if (
-            (clean === "coordinator" || clean === "curator" || clean === "inviter" || clean === "resident") &&
-            isWho(ctx, city, asker, clean)
-          ) {
-            return true;
-          }
-          if (clean.startsWith("badge:")) {
-            const badgeSlug = clean.slice(6);
-            const grantHead = resolvePath(store.atPath("id/grant", `${badgeSlug}~${asker}`), storage?.lookup ?? (() => undefined)).refersTo;
-            if (grantHead && grantHead.header.to === city && grantHead.header.body !== null) {
-              const gBytes = store.getBody(grantHead.header.body);
-              const gBody = gBytes && decode(gBytes);
-              if (gBody && typeof gBody === "object" && !Array.isArray(gBody) && (gBody as { off?: unknown }).off !== true) return true;
-            }
-          }
-        }
-      }
-    }
-  }
-  return false;
-}
-function readExistingCityMention(storage: Storage | undefined, city: string, key: string): Record<string, unknown> | undefined {
-  const store = storage?.existing(city);
-  if (!store) return undefined;
-  const top = resolvePath(store.atPath("echo/mention", key), storage?.lookup ?? (() => undefined)).refersTo;
-  if (!top || top.header.to !== city || top.header.body === null) return undefined;
-  const bytes = store.getBody(top.header.body);
-  const body = bytes && decode(bytes);
-  return body && typeof body === "object" && !Array.isArray(body) && !(body instanceof Uint8Array)
-    ? (body as Record<string, unknown>)
-    : undefined;
+function storedMentionToMap(m: EchoStoredMention | undefined): Record<string, unknown> | undefined {
+  if (!m) return undefined;
+  return {
+    of: m.target,
+    ...(m.targets ? { targets: m.targets } : {}),
+    pf: m.pf,
+    url: m.url,
+    ...(m.kind ? { kind: m.kind } : {}),
+    ...(m.at !== undefined ? { at: m.at } : {}),
+    ...(m.author ? { author: m.author } : {}),
+    ...(m.authorId ? { authorId: m.authorId } : {}),
+    ...(m.role ? { role: m.role } : {}),
+    ...(m.title ? { title: m.title } : {}),
+    ...(m.quote ? { quote: m.quote } : {}),
+    ...(m.ai ? { ai: m.ai } : {}),
+    ...(m.snaps ? { snaps: m.snaps } : {}),
+  };
 }
 
-function parseStoredSnaps(raw: unknown): StoredSnap[] {
-  if (!Array.isArray(raw)) return [];
-  const out: StoredSnap[] = [];
-  for (const x of raw) {
-    if (!x || typeof x !== "object" || Array.isArray(x)) continue;
-    const obj = x as Record<string, unknown>;
-    const at = typeof obj.at === "number" ? obj.at : typeof obj.at === "bigint" ? Number(obj.at) : 0;
-    if (at <= 0) continue;
-    const pairs: [string, number][] = [];
-    if (Array.isArray(obj.n)) {
-      for (const p of obj.n) {
-        if (Array.isArray(p) && typeof p[0] === "string" && (typeof p[1] === "number" || typeof p[1] === "bigint")) {
-          pairs.push([p[0], Number(p[1])]);
-        }
-      }
-    }
-    const views = typeof obj.views === "number" ? obj.views : typeof obj.views === "bigint" ? Number(obj.views) : undefined;
-    out.push({
-      at,
-      ...(pairs.length > 0 ? { n: pairs } : {}),
-      ...(views !== undefined ? { views } : {}),
-      ...(obj.floor === true ? { floor: true } : {}),
-      ...(obj.gone === true ? { gone: true } : {}),
-    });
-  }
-  return out;
+function emptyPeriod(key: "30d" | "90d" | "all") {
+  return {
+    key,
+    eventsCount: 0,
+    selfHostedCount: 0,
+    selfHostedRate: null,
+    totalRegistered: 0,
+    totalCame: 0,
+    retainedCount: 0,
+    retainedRate: null,
+    externalMentions: 0,
+    externalAuthors: 0,
+    pendingTotal: 0,
+  };
+}
+
+function fallbackSnapshot(city: string, asker: string | undefined, steward: boolean, service: unknown): HostEchoSnapshotPayload {
+  return {
+    echo: {
+      loaded: true,
+      city: { id: city, name: "" },
+      me: asker,
+      viewerRole: steward ? "coordinator" : asker ? "resident" : "visitor",
+      steward,
+      events: [],
+      myEvents: [],
+      untrackedEvents: [],
+      residents: [],
+      badgeOptions: [],
+      reports: [],
+      watches: [],
+      watchReports: [],
+      periods: {
+        "30d": emptyPeriod("30d"),
+        "90d": emptyPeriod("90d"),
+        all: emptyPeriod("all"),
+      },
+      categories: [],
+      covers: [],
+      service,
+      jobs: [],
+      accounts: [],
+      contents: [],
+      topics: [],
+      people: [],
+      sentiment: EMPTY_SENTIMENT,
+      discoveredAccounts: [],
+    },
+    recap: { loaded: true, rows: [] },
+    domainGraph: { accountsByDid: {}, people: [], eventEchoes: {}, workEchoes: {} },
+  };
 }
 
 export interface EchoProviderOptions {
@@ -399,12 +437,12 @@ export interface EchoProviderOptions {
   readonly config: LiveFields<Config>;
   readonly keyStore: KeyStore;
   readonly stateStore: EchoStateStore;
+  readonly storage?: Storage;
+  readonly cities?: HostCitiesFace;
+  readonly root?: string;
   readonly autoAccounts?: () => readonly Account[];
   readonly is: (asker: string | undefined, who: Who) => boolean;
   readonly canManageTarget?: (asker: string | undefined, targetId: string) => boolean;
-  readonly signCityMention?: (key: string, body: ValueMap) => Promise<void>;
-  readonly signCityDraft?: (watchKey: string, body: ValueMap) => Promise<void>;
-  readonly readCityMention?: (key: string) => Record<string, unknown> | undefined;
   readonly fetcher?: typeof fetch;
   readonly checkHostPublic?: (hostname: string) => Promise<boolean>;
   readonly env?: NodeJS.ProcessEnv;
@@ -421,6 +459,8 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
   const now = opts.now ?? Date.now;
   const inspectAllowance = new Allowance(MINUTE, now);
   const activeStops = new Map<string, { cancelled: boolean }>();
+  const snapshotCache = new Map<string, string>();
+  let providerConfigRev = 1;
 
   const resolveProviderKey = (p: EchoProviderId): { key: string | undefined; from: "city" | "host" | "" } => {
     const cityKey =
@@ -435,6 +475,86 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
   };
 
   const keyOf = (p: EchoProviderId) => resolveProviderKey(p).key;
+
+  const listProviders = () =>
+    ECHO_PROVIDERS.map((id) => {
+      const { key, from } = resolveProviderKey(id);
+      const status = !key ? "missing" : stateStore.isProviderInvalid(id) ? "invalid" : "ok";
+      return { id, status, from };
+    });
+
+  const listChannels = () =>
+    CHANNEL_CATALOG.map((meta) => {
+      const prov = activeProviderFor(meta.id, keyOf);
+      return {
+        id: meta.id,
+        group: meta.group,
+        free: meta.free,
+        on: prov !== undefined,
+        ...(prov && prov !== "open" ? { provider: prov } : {}),
+      };
+    });
+
+  const automaticLimit = (monthly: number) => Math.floor(monthly * 0.8);
+
+  function wechatReady(handle: string, limit: number) {
+    return limit >= wechatCalls(handle) - 1 && Boolean(keyOf("justoneapi")) && !stateStore.isProviderInvalid("justoneapi");
+  }
+
+  function buildServiceState(accounts: readonly Account[]) {
+    const cur = stateStore.read();
+    const at = now();
+    const m = monthKey(at);
+    const expanded: { readonly pf: "ins" | "x" | "wx"; readonly target: string; readonly handle: string }[] = [];
+    for (const acct of accounts) {
+      const pf = acct.pf ?? "x";
+      for (const target of accountTargetsOf(acct)) {
+        expanded.push({ pf, target, handle: acct.handle });
+      }
+    }
+    return {
+      channels: listChannels(),
+      providers: listProviders(),
+      caps: { run: cur.settings.perEvent, month: cur.settings.perMonth },
+      usage: { month: m, calls: cur.usage[m] ?? 0 },
+      audiences: expanded.flatMap(({ pf, target, handle }) => {
+        if (pf === "wx") return [];
+        const history = stateStore.followerHistory(target, pf, handle, at);
+        const latest = history.at(-1);
+        const previous = history.at(-2);
+        return latest
+          ? [
+              {
+                target,
+                pf,
+                handle,
+                history,
+                at: latest.at,
+                followers: latest.count,
+                ...(previous ? { change: latest.count - previous.count } : {}),
+              },
+            ]
+          : [];
+      }),
+      sync: expanded.map(({ pf, target, handle }) => {
+        const progress = stateStore.syncProgress(target, pf === "x" ? handle : `${pf}:${handle}`);
+        const remaining = automaticLimit(cur.settings.perMonth) - (cur.usage[m] ?? 0);
+        const blocked =
+          !readLive(config.autoSyncMs) ||
+          (pf === "wx" && !wechatReady(handle, Math.min(cur.settings.perEvent, remaining))) ||
+          (pf === "x" && (!keyOf("twitterapi") || stateStore.isProviderInvalid("twitterapi") || remaining <= 0));
+        return {
+          target,
+          pf,
+          handle,
+          lastSuccess: progress.count === undefined ? 0 : progress.refreshed,
+          count: progress.count ?? 0,
+          coverage: blocked ? "paused" : (progress.coverage ?? "pending"),
+        };
+      }),
+    };
+  }
+
   function adapters(asker: string | undefined, task: string, onDispatch?: (id: EchoProviderId) => void): EchoAdapterEnv {
     const ledger = opts.ledger;
     const billing = (purpose: string): AiBilling | undefined =>
@@ -485,71 +605,58 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
       },
       keyOf,
       paidFetch,
-      lastObserved: (key) => parseStoredSnaps(opts.readCityMention?.(key)?.snaps).at(-1)?.at ?? 0,
+      lastObserved: (key) => stateStore.findMentionByKey(key)?.snaps?.at(-1)?.at ?? 0,
       ...(opts.checkHostPublic ? { checkHostPublic: opts.checkHostPublic } : {}),
       ...(chatJson ? { chatJson } : {}),
     };
   }
 
-  const listProviders = () =>
-    ECHO_PROVIDERS.map((id) => {
-      const { key, from } = resolveProviderKey(id);
-      const status = !key ? "missing" : stateStore.isProviderInvalid(id) ? "invalid" : "ok";
-      return { id, status, from };
-    });
-
-  const listChannels = () =>
-    CHANNEL_CATALOG.map((meta) => {
-      const prov = activeProviderFor(meta.id, keyOf);
-      return {
-        id: meta.id,
-        group: meta.group,
-        free: meta.free,
-        on: prov !== undefined,
-        ...(prov && prov !== "open" ? { provider: prov } : {}),
-      };
-    });
-
-  const persistCityMention = async (eventRef: string, item: NormalizedCandidate, capturedAt: number): Promise<void> => {
-    if (!opts.signCityMention || (item.ai !== "y" && item.ai !== "u")) return;
-    const prev = opts.readCityMention?.(item.key);
-    const prevSnaps = parseStoredSnaps(prev?.snaps);
-    const snap: StoredSnap = {
+  const persistMention = (
+    targetIds: readonly string[],
+    item: NormalizedCandidate,
+    capturedAt: number,
+    via: "search" | "hand" = "search",
+    by = opts.city,
+  ): void => {
+    if (via === "search" && item.ai !== "y" && item.ai !== "u") return;
+    const targets = [...new Set(targetIds.filter(Boolean))];
+    if (targets.length === 0) return;
+    const snap: EchoStoredSnap = {
       at: capturedAt,
       ...(item.metrics && item.metrics.length > 0 ? { n: item.metrics.map((m) => [m.kind, m.count] as const) } : {}),
       ...(item.views !== undefined ? { views: item.views } : {}),
       ...(item.floor ? { floor: true } : {}),
       ...(item.gone ? { gone: true } : {}),
     };
-    const snaps = mergeSnapshots(prevSnaps, snap);
-    const prevOf = typeof prev?.of === "string" && prev.of ? prev.of : undefined;
-    const prevTargets = Array.isArray(prev?.targets) ? prev.targets.filter((t): t is string => typeof t === "string" && t.length > 0) : [];
-    const mergedTargets = [...new Set([...(prevOf ? [prevOf] : []), ...prevTargets, eventRef])].slice(0, 32);
-    const body: ValueMap = {
-      of: prevOf ?? eventRef,
-      ...(mergedTargets.length > 0 ? { targets: mergedTargets } : {}),
-      url: item.url,
-      pf: item.pf,
-      ...(item.kind ? { kind: item.kind } : {}),
-      ...(item.at !== undefined ? { at: Math.round(item.at) } : prev?.at !== undefined ? { at: Number(prev.at) } : {}),
-      ...(item.author ? { author: item.author.slice(0, 80) } : {}),
-      ...(item.authorId ? { authorId: item.authorId.slice(0, 120) } : {}),
-      ...(item.role ? { role: item.role } : {}),
-      ...(item.title ? { title: item.title.slice(0, 160) } : {}),
-      ...(item.quote ? { quote: item.quote.slice(0, 200) } : item.text ? { quote: item.text.slice(0, 200) } : {}),
-      via: "search",
-      ...(item.q ? { q: item.q.slice(0, item.pf === "ins" ? 120 : 80) } : {}),
-      ...(item.ai ? { ai: item.ai } : {}),
-      ...(item.stance ? { stance: item.stance } : {}),
-      ...(item.step ? { step: item.step.slice(0, 32) } : {}),
-      ...(item.topic ? { topic: item.topic.slice(0, 32) } : {}),
-      ...(item.replyTo ? { replyTo: item.replyTo.slice(0, 200) } : {}),
-      snaps,
-    };
-    await opts.signCityMention(item.key, body);
+    const hasSnapData = Object.keys(snap).length > 1;
+    for (const target of targets) {
+      stateStore.upsertMention({
+        target,
+        targets,
+        key: item.key,
+        url: item.url,
+        pf: item.pf,
+        via,
+        by,
+        updatedAt: capturedAt,
+        ...(item.kind ? { kind: item.kind } : {}),
+        ...(item.at !== undefined ? { at: Math.round(item.at) } : {}),
+        ...(item.author ? { author: item.author.slice(0, 80) } : {}),
+        ...(item.authorId ? { authorId: item.authorId.slice(0, 120) } : {}),
+        ...(item.role ? { role: item.role } : {}),
+        ...(item.title ? { title: item.title.slice(0, 160) } : {}),
+        ...(item.quote ? { quote: item.quote.slice(0, 200) } : item.text ? { quote: item.text.slice(0, 200) } : {}),
+        ...(item.q ? { q: item.q.slice(0, item.pf === "ins" ? 120 : 80) } : {}),
+        ...(item.ai ? { ai: item.ai } : {}),
+        ...(item.stance ? { stance: item.stance } : {}),
+        ...(item.step ? { step: item.step.slice(0, 32) } : {}),
+        ...(item.topic ? { topic: item.topic.slice(0, 32) } : {}),
+        ...(item.replyTo ? { replyTo: item.replyTo.slice(0, 200) } : {}),
+        ...(hasSnapData ? { snaps: [snap] } : {}),
+      });
+    }
   };
 
-  const automaticLimit = (monthly: number) => Math.floor(monthly * 0.8);
   function chargeDiscovery(background: boolean): void {
     const month = monthKey(now());
     const { settings, usage } = stateStore.read();
@@ -563,7 +670,8 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
     return (pf, handle, count, sourceId) => {
       const key = `${pf}:${handle}`;
       if (stopped || seen.has(key) || !allowed(pf, handle)) return;
-      if (!opts.autoAccounts?.().some((a) => a.target === target && (a.pf ?? "x") === pf && a.handle === handle)) return;
+      const liveAccounts = dedupeWatchedAccounts(opts.autoAccounts?.() ?? []);
+      if (!liveAccounts.some((a) => (a.pf ?? "x") === pf && a.handle === handle)) return;
       const expected = stateStore.getCursor?.(key)?.sourceId;
       if (expected && expected !== sourceId) return;
       stateStore.recordFollowers(target, pf, handle, { at: now(), count, ...(sourceId ? { sourceId } : {}) });
@@ -572,12 +680,13 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
   }
 
   async function refreshMissingAudience(accounts: readonly Account[], at: number) {
-    for (const { target, pf = "x", handle } of accounts) {
+    for (const acct of accounts) {
+      const { target, pf = "x", handle } = acct;
       if (pf === "wx" || activeStops.has(target)) continue;
       const progress = stateStore.syncProgress(target, pf === "ins" ? `ins:${handle}` : handle);
       if (!progress.attempted || (progress.retryAt ?? 0) > at || at - Math.max(progress.attempted, progress.historyAttempted) < 15 * MINUTE)
         continue;
-      const key = followerCursor(target, pf, handle);
+      const key = followerCursor(pf, handle);
       const attempted = stateStore.getCursor?.(key)?.lastFetchedAt;
       if (attempted && at - attempted < DAY) continue;
       const last = stateStore.followerHistory(target, pf, handle, at).at(-1);
@@ -594,7 +703,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
         });
         await fetchFollowerProfile(pf, handle, {
           ...env,
-          onFollowers: observe(target, (platform, name) => active() && pf === platform && handle === name),
+          onFollowers: observe(target, (platform, acctName) => active() && pf === platform && handle === acctName),
         });
       } finally {
         activeStops.delete(target);
@@ -606,13 +715,10 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
 
   let stopped = false;
   let syncing = false;
-  function wechatReady(handle: string, limit: number) {
-    return limit >= wechatCalls(handle) - 1 && Boolean(keyOf("justoneapi")) && !stateStore.isProviderInvalid("justoneapi");
-  }
 
   async function syncDue() {
     const interval = readLive(config.autoSyncMs);
-    if (stopped || syncing || !interval || !opts.autoAccounts || !opts.signCityMention) return;
+    if (stopped || syncing || !interval || !opts.autoAccounts) return;
     const key = stateStore.isProviderInvalid("twitterapi") ? undefined : keyOf("twitterapi");
     const igAvailable = Boolean(keyOf("tikhub") && !stateStore.isProviderInvalid("tikhub"));
     const at = now();
@@ -620,7 +726,8 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
     const remaining = automaticLimit(settings.perMonth) - (usage[monthKey(at)] ?? 0);
     const paidLimit = Math.min(remaining, settings.perEvent);
     const igAvailableNow = igAvailable && paidLimit > 0;
-    const accounts = opts.autoAccounts().filter(({ pf, handle }) => {
+    const deduped = dedupeWatchedAccounts(opts.autoAccounts());
+    const accounts = deduped.filter(({ pf, handle }) => {
       if (pf === "wx") return wechatReady(handle, paidLimit);
       if (pf === "ins") return igAvailableNow || settings.perEvent >= 2;
       return Boolean(key) && paidLimit > 0;
@@ -654,14 +761,17 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
     const igPaid =
       igAvailableNow &&
       (job.kind === "history" || !economize || !job.progress.paidAt || at - job.progress.paidAt >= DAY || settings.perEvent < 2);
-    const group = [job.handle];
+    const groupAccounts: Account[] = [job];
     if (economize && job.kind === "recent" && !job.pf && !job.progress.incomplete) {
-      const handles = accounts.filter((a) => !a.pf && a.target === job.target).map((a) => a.handle);
+      const xAccounts = accounts.filter((a) => !a.pf && a.target === job.target);
+      const handles = xAccounts.map((a) => a.handle);
       const start = Math.floor(handles.indexOf(job.handle) / 4) * 4;
-      for (const handle of handles.slice(start, start + 4)) {
-        if (handle !== job.handle && !stateStore.syncProgress(job.target, handle).incomplete) group.push(handle);
+      for (const acct of xAccounts.slice(start, start + 4)) {
+        if (acct.handle !== job.handle && !stateStore.syncProgress(acct.target, acct.handle).incomplete) groupAccounts.push(acct);
       }
     }
+    const group = groupAccounts.map((a) => a.handle);
+    const targetsByHandle = new Map(groupAccounts.map((a) => [a.handle.toLowerCase(), accountTargetsOf(a)]));
     const limit =
       job.pf === "wx"
         ? Math.min(paidLimit, wechatCalls(job.handle))
@@ -675,8 +785,8 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
       let count = 0;
       const cancelled = () => stopped || token.cancelled || !readLive(config.autoSyncMs);
       const active = () => {
-        const live = cancelled() ? [] : (opts.autoAccounts?.() ?? []);
-        if (group.every((handle) => live.some((a) => a.target === job.target && a.handle === handle && a.pf === job.pf))) return true;
+        const live = cancelled() ? [] : dedupeWatchedAccounts(opts.autoAccounts?.() ?? []);
+        if (group.every((handle) => live.some((a) => a.handle === handle && a.pf === job.pf))) return true;
         token.cancelled = true;
         return false;
       };
@@ -693,21 +803,21 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
       const threads: NormalizedCandidate[] = [];
       const save = async (item: NormalizedCandidate) => {
         if (!active()) return;
+        const matchedTargets: readonly string[] =
+          (item.author ? targetsByHandle.get(item.author.trim().replace(/^@+/, "").toLowerCase()) : undefined) ?? accountTargetsOf(job);
         if (item.kind === "reply") {
-          if (item.role === "person" && item.replyTo) await persistCityMention(job.target, { ...item, ai: "y" }, at);
+          if (item.role === "person" && item.replyTo) persistMention(matchedTargets, { ...item, ai: "y" }, at);
           return;
         }
         if (item.pf === "x") threads.push(item);
         if (job.kind === "history" && !job.pf) {
-          const prev = opts.readCityMention?.(item.key);
-          if (
-            prev?.role === "own" &&
-            prev.ai === "y" &&
-            (prev.of === job.target || (Array.isArray(prev.targets) && prev.targets.includes(job.target)))
-          )
-            return;
+          const allPresent = matchedTargets.every((t) => {
+            const prev = stateStore.getMention(t, item.key);
+            return prev?.role === "own" && prev.ai === "y";
+          });
+          if (allPresent) return;
         }
-        await persistCityMention(job.target, { ...item, ai: "y", role: "own" }, at);
+        persistMention(matchedTargets, { ...item, ai: "y", role: "own" }, at);
       };
       if (job.pf === "wx") {
         await syncWeChat(job, stateStore, env, at, limit, save, active);
@@ -751,59 +861,148 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
     }
   }
 
-  const residentWard = ward(is, [config.who, "coordinator"]);
+  const authWard = ward(is, [config.who, "resident", "coordinator"]);
   const coordWard = ward(is, ["coordinator"]);
+
+  const checkTargetAllowed = (asker: string | undefined, target: string): void => {
+    if (!is(asker, "coordinator") && !opts.canManageTarget?.(asker, target)) {
+      throw new SvcFailure("deny", "not authorized to manage this target");
+    }
+  };
 
   const built = provider(
     description,
     {
       async state() {
-        const cur = stateStore.read();
-        const at = now();
-        const m = monthKey(at);
-        const accounts = opts.autoAccounts?.() ?? [];
+        return buildServiceState(opts.autoAccounts?.() ?? []);
+      },
+
+      async snapshot(input, callCtx) {
+        const rawZone = input.zone !== undefined ? Number(input.zone) : 0;
+        const zone = Number.isFinite(rawZone) ? Math.trunc(rawZone) : 0;
+        if (opts.storage && opts.cities && opts.root) {
+          const at = now();
+          const stateRev = stateStore.revision?.();
+          let cacheKey: string | undefined;
+          if (stateRev !== undefined) {
+            const ledgerStamp = cityLedgerCacheStamp(opts.storage, opts.city);
+            if (!ledgerStamp.endsWith(":1")) {
+              cacheKey = [
+                ledgerStamp,
+                stateRev,
+                providerConfigRev,
+                readLive(config.autoSyncMs),
+                cityRolesStamp(opts.cities, opts.city),
+                socialOAuthStamp(opts.root, opts.city),
+                zone,
+                callCtx.asker ?? "",
+                Math.floor(at / SNAPSHOT_TIME_BUCKET_MS),
+              ].join("|");
+              const hit = snapshotCache.get(cacheKey);
+              if (hit !== undefined) return { snapshot: hit };
+            }
+          }
+          const payload = computeEchoSnapshot({
+            storage: opts.storage,
+            cities: opts.cities,
+            root: opts.root,
+            city: opts.city,
+            stateStore,
+            asker: callCtx.asker,
+            zone,
+            now: at,
+            buildServiceState,
+          });
+          const serialized = JSON.stringify(payload);
+          if (cacheKey && !cityLedgerCacheStamp(opts.storage, opts.city).endsWith(":1")) {
+            if (snapshotCache.size >= MAX_SNAPSHOT_CACHE) {
+              const oldest = snapshotCache.keys().next().value;
+              if (oldest !== undefined) snapshotCache.delete(oldest);
+            }
+            snapshotCache.set(cacheKey, serialized);
+          }
+          return { snapshot: serialized };
+        }
+        const service = buildServiceState(opts.autoAccounts?.() ?? []);
         return {
-          channels: listChannels(),
-          providers: listProviders(),
-          caps: { run: cur.settings.perEvent, month: cur.settings.perMonth },
-          usage: { month: m, calls: cur.usage[m] ?? 0 },
-          audiences: accounts.flatMap(({ pf = "x", target, handle }) => {
-            if (pf === "wx") return [];
-            const history = stateStore.followerHistory(target, pf, handle, at);
-            const latest = history.at(-1);
-            const previous = history.at(-2);
-            return latest
-              ? [
-                  {
-                    target,
-                    pf,
-                    handle,
-                    history,
-                    at: latest.at,
-                    followers: latest.count,
-                    ...(previous ? { change: latest.count - previous.count } : {}),
-                  },
-                ]
-              : [];
-          }),
-          sync: accounts.map((account) => {
-            const { pf = "x", target, handle } = account;
-            const progress = stateStore.syncProgress(target, syncId(account));
-            const remaining = automaticLimit(cur.settings.perMonth) - (cur.usage[m] ?? 0);
-            const blocked =
-              !readLive(config.autoSyncMs) ||
-              (pf === "wx" && !wechatReady(handle, Math.min(cur.settings.perEvent, remaining))) ||
-              (pf === "x" && (!keyOf("twitterapi") || stateStore.isProviderInvalid("twitterapi") || remaining <= 0));
-            return {
-              target,
-              pf,
-              handle,
-              lastSuccess: progress.count === undefined ? 0 : progress.refreshed,
-              count: progress.count ?? 0,
-              coverage: blocked ? "paused" : (progress.coverage ?? "pending"),
-            };
-          }),
+          snapshot: JSON.stringify(fallbackSnapshot(opts.city, callCtx.asker, is(callCtx.asker, "coordinator"), service)),
         };
+      },
+
+      async putlink(input, callCtx) {
+        const target = String(input.target).trim();
+        const rawUrl = String(input.url).trim();
+        if (!target || !rawUrl) throw new SvcFailure("bad", "target and url are required");
+        checkTargetAllowed(callCtx.asker, target);
+        const parsed = parseExternalUrl(rawUrl);
+        if (!parsed) throw new SvcFailure("blocked", "Enter a link that starts with http:// or https://.");
+        const asker = callCtx.asker ?? "anon";
+        inspectAllowance.take([asker, config.inspectPerMinute]);
+        let item: NormalizedCandidate = {
+          key: parsed.key,
+          url: parsed.url,
+          pf: parsed.pf,
+          ...(parsed.inferredAt !== undefined ? { at: parsed.inferredAt } : {}),
+        };
+        try {
+          item = await inspectExternalUrl(parsed.url, adapters(callCtx.asker, randomUUID()));
+        } catch (err) {
+          if (err instanceof SvcFailure && err.word === "blocked") throw err;
+        }
+        const rawAccountKey = typeof input.accountKey === "string" ? input.accountKey.trim() : "";
+        const accountHandle = rawAccountKey.includes(":") ? rawAccountKey.slice(rawAccountKey.indexOf(":") + 1).trim() : "";
+        const explicitRole =
+          input.role === "own" || input.role === "org" || input.role === "person" ? input.role : rawAccountKey ? "own" : item.role;
+        const explicitStance =
+          input.stance === "support" || input.stance === "extend" || input.stance === "critique" || input.stance === "question"
+            ? input.stance
+            : item.stance;
+        const enriched: NormalizedCandidate = {
+          ...item,
+          key: parsed.key,
+          url: parsed.url,
+          pf: parsed.pf,
+          ...(!item.author && accountHandle ? { author: accountHandle } : {}),
+          ...(explicitRole ? { role: explicitRole } : {}),
+          ...(explicitStance ? { stance: explicitStance } : {}),
+          ...(typeof input.step === "string" && input.step.trim() ? { step: input.step.trim() } : {}),
+          ...(typeof input.topic === "string" && input.topic.trim() ? { topic: input.topic.trim() } : {}),
+          ...(typeof input.replyTo === "string" && input.replyTo.trim() ? { replyTo: input.replyTo.trim() } : {}),
+          ai: "y",
+        };
+        persistMention([target], enriched, now(), "hand", callCtx.asker ?? opts.city);
+        return { key: enriched.key, item: candidateToValue(enriched) };
+      },
+
+      async importreels(input, callCtx) {
+        const target = String(input.target).trim();
+        if (!target) throw new SvcFailure("bad", "target is required");
+        checkTargetAllowed(callCtx.asker, target);
+        if (!Array.isArray(input.items) || input.items.length === 0) throw new SvcFailure("bad", "items are required");
+        if (input.items.length > 100) throw new SvcFailure("big", "at most 100 reel items per import");
+        let updated = 0;
+        const capturedAt = now();
+        for (const row of input.items) {
+          const key = String(row.key).trim();
+          const plays = Number(row.plays);
+          const at = Number(row.at);
+          if (!key || !Number.isSafeInteger(plays) || plays < 0 || !Number.isSafeInteger(at) || at <= 0) continue;
+          const prev = stateStore.getMention(target, key);
+          if (!prev || prev.pf !== "ins") throw new SvcFailure("bad", "Choose confirmed Instagram Reels and use current play counts.");
+          const knownViews = (prev.snaps ?? []).filter((s) => s.views !== undefined);
+          if (knownViews.some((s) => s.at === at && s.views === plays)) continue;
+          if (knownViews.some((s) => s.at >= at)) {
+            throw new SvcFailure("bad", "Choose confirmed Instagram Reels and use current play counts.");
+          }
+          stateStore.upsertMention({
+            ...prev,
+            target,
+            updatedAt: Math.max(capturedAt, at),
+            snaps: [{ at, views: plays }],
+          });
+          updated++;
+        }
+        return { updated };
       },
 
       async key(input) {
@@ -814,6 +1013,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
         keyStore.write(`echo.${p}`, clean || undefined);
         if (p === "neynar") keyStore.write("farcaster.apiKey", clean || undefined);
         stateStore.markProviderInvalid(p, false);
+        providerConfigRev += 1;
         opts.onKeyChanged?.(`echo.${p}`);
         if (p === "neynar") opts.onKeyChanged?.("farcaster.apiKey");
         return {
@@ -832,6 +1032,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
           throw new SvcFailure("bad", "month cap must be between 1 and 50000");
         }
         const settings = stateStore.writeSettings({ perEvent, perMonth });
+        providerConfigRev += 1;
         return { caps: { run: settings.perEvent, month: settings.perMonth } };
       },
 
@@ -844,18 +1045,62 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
 
       async revisit(input, callCtx) {
         const asker = callCtx.asker ?? "anon";
-        if (input.items.length === 0) return { items: [] };
+        const target = typeof input.target === "string" ? input.target.trim() : "";
+        if (target) checkTargetAllowed(callCtx.asker, target);
+        if (input.items.length === 0) return { items: [], ...(target ? { updated: 0 } : {}) };
         if (input.items.length > 20) throw new SvcFailure("big", "revisit takes at most 20 items at once");
         inspectAllowance.take([asker, config.inspectPerMinute]);
         const out: ReturnType<typeof candidateToValue>[] = [];
         const adapterEnv = adapters(callCtx.asker, randomUUID());
+        const capturedAt = now();
+        let updated = 0;
         for (const reqItem of input.items) {
           try {
             const refreshed = await inspectExternalUrl(String(reqItem.url), adapterEnv);
-            out.push(candidateToValue({ ...refreshed, key: String(reqItem.key), pf: String(reqItem.pf) }));
+            const normalized: NormalizedCandidate = { ...refreshed, key: String(reqItem.key), pf: String(reqItem.pf) };
+            out.push(candidateToValue(normalized));
+            if (target) {
+              const prev = stateStore.getMention(target, normalized.key);
+              const snap: EchoStoredSnap = {
+                at: capturedAt,
+                ...(normalized.metrics && normalized.metrics.length > 0
+                  ? { n: normalized.metrics.map((m) => [m.kind, m.count] as const) }
+                  : {}),
+                ...(normalized.views !== undefined ? { views: normalized.views } : {}),
+                ...(normalized.floor ? { floor: true } : {}),
+                ...(normalized.gone ? { gone: true } : {}),
+              };
+              const hasSnap = Object.keys(snap).length > 1;
+              const authorChanged = Boolean(normalized.author && normalized.author !== prev?.author);
+              const titleChanged = Boolean(normalized.title && normalized.title !== prev?.title);
+              const quoteChanged = Boolean(normalized.text && normalized.text !== prev?.quote);
+              const atChanged = normalized.at !== undefined && Math.round(normalized.at) !== prev?.at;
+              if (!hasSnap && !authorChanged && !titleChanged && !quoteChanged && !atChanged) continue;
+              stateStore.upsertMention({
+                ...(prev ?? {
+                  target,
+                  key: normalized.key,
+                  url: normalized.url,
+                  pf: normalized.pf,
+                  via: "search",
+                  by: callCtx.asker ?? opts.city,
+                  updatedAt: capturedAt,
+                }),
+                target,
+                url: normalized.url || prev?.url || String(reqItem.url),
+                pf: normalized.pf || prev?.pf || String(reqItem.pf),
+                updatedAt: capturedAt,
+                ...(normalized.at !== undefined ? { at: Math.round(normalized.at) } : {}),
+                ...(normalized.author ? { author: normalized.author.slice(0, 80) } : {}),
+                ...(normalized.title ? { title: normalized.title.slice(0, 160) } : {}),
+                ...(normalized.text ? { quote: normalized.text.slice(0, 200) } : {}),
+                ...(hasSnap ? { snaps: [snap] } : {}),
+              });
+              updated++;
+            }
           } catch {}
         }
-        return { items: out };
+        return { items: out, ...(target ? { updated } : {}) };
       },
 
       async start(input, callCtx) {
@@ -863,9 +1108,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
         const eventRef = String(input.event).trim();
         const title = String(input.title).trim();
         if (!eventRef || !title) throw new SvcFailure("bad", "event and title are required");
-        if (!is(callCtx.asker, "coordinator") && !opts.canManageTarget?.(callCtx.asker, eventRef)) {
-          throw new SvcFailure("deny", "not authorized to run discovery for this target");
-        }
+        checkTargetAllowed(callCtx.asker, eventRef);
         if (activeStops.has(eventRef)) throw new SvcFailure("busy", "a discovery run for this event is already in progress");
 
         const cur = stateStore.read();
@@ -986,41 +1229,22 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
                 : terms.length > 0
                   ? terms
                   : [title];
-          const evCtx = {
-            kind: watchKind,
-            title,
-            start: startMs,
-            end: endMs,
-            place,
-            speakers,
-            terms,
-            exclude,
-            accounts,
-            domains,
-            links,
-          };
+          const evCtx = { kind: watchKind, title, start: startMs, end: endMs, place, speakers, terms, exclude, accounts, domains, links };
 
           try {
             for (let idx = 0; idx < chosen.length; idx++) {
               const ch = chosen[idx] as EchoChannelId;
               if (token.cancelled || callsUsed >= hardCap) {
-                channelStates[idx] = {
-                  id: ch,
-                  status: "skipped",
-                  found: 0,
-                  why: token.cancelled ? "stopped" : "quota cap reached",
-                };
+                channelStates[idx] = { id: ch, status: "skipped", found: 0, why: token.cancelled ? "stopped" : "quota cap reached" };
                 updateJob({ channels: [...channelStates] });
                 continue;
               }
-
               const prov = activeProviderFor(ch, adapterEnv.keyOf);
               if (!prov) {
                 channelStates[idx] = { id: ch, status: "skipped", found: 0, why: "no key configured" };
                 updateJob({ channels: [...channelStates] });
                 continue;
               }
-
               channelStates[idx] = { id: ch, status: "running", found: 0 };
               updateJob({ channels: [...channelStates] });
 
@@ -1045,7 +1269,9 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
                 }
                 if (linkedX) {
                   if (prov !== "twitterapi") throw new Error("TwitterAPI required for X replies");
-                  const parents = twitterReplyParents(links, eventRef, fromMs, opts.readCityMention);
+                  const parents = twitterReplyParents(links, eventRef, fromMs, (k) =>
+                    storedMentionToMap(stateStore.getMention(eventRef, k) ?? stateStore.findMentionByKey(k)),
+                  );
                   if (!parents.length) throw new Error("No confirmed X posts for this watch in the past 90 days");
                   for (const parent of parents) accountKeys.add(parent.key);
                   let issue: ProviderError | undefined;
@@ -1068,7 +1294,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
                   const twitter = prov === "twitterapi";
                   const batches: NormalizedCandidate[][] = [];
                   let accountError: ProviderError | undefined;
-                  for (const [i, ref] of refs.entries()) {
+                  for (const [i, refItem] of refs.entries()) {
                     if (token.cancelled) break;
                     const remaining = hardCap - callsUsed;
                     if (twitter && remaining < 1) throw accountError ?? new Error("quota cap reached before all X accounts were read");
@@ -1077,11 +1303,11 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
                     if (!twitter && ch !== "ins" && remaining < 2) break;
                     if (!twitter && ch !== "ins") callsUsed += 2;
 
-                    const cursorKey = `${ch}:${ref.handle.toLowerCase()}`;
+                    const cursorKey = `${ch}:${refItem.handle.toLowerCase()}`;
                     const cursor = stateStore.getCursor?.(cursorKey);
                     const overlap = twitter ? 7 * DAY : DAY;
                     const accountFromMs = cursor && ch !== "ins" ? Math.max(fromMs, cursor.sinceAt - overlap) : fromMs;
-                    const fetchHandle = ch === "wx" && cursor?.sourceId ? cursor.sourceId : ref.handle;
+                    const fetchHandle = ch === "wx" && cursor?.sourceId ? cursor.sourceId : refItem.handle;
                     let own: NormalizedCandidate[];
                     let discoveredSourceId = cursor?.sourceId;
                     try {
@@ -1106,10 +1332,10 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
                         ch === "ins"
                           ? {
                               ...adapterEnv,
-                              fetcher: async (input, init) => {
+                              fetcher: async (inputUrl, init) => {
                                 if (token.cancelled || callsUsed >= hardCap) throw new ProviderError("Echo", 429, "discovery stopped");
                                 callsUsed++;
-                                return adapterEnv.fetcher(input, init);
+                                return adapterEnv.fetcher(inputUrl, init);
                               },
                             }
                           : adapterEnv,
@@ -1125,9 +1351,9 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
                       if (post.at !== undefined && post.at > newestAt) newestAt = post.at;
                       if (post.authorId && ch !== "ins") discoveredSourceId = post.authorId;
                     }
-                    if (twitter) twitterAccounts.set(ref.handle.toLowerCase(), discoveredSourceId);
+                    if (twitter) twitterAccounts.set(refItem.handle.toLowerCase(), discoveredSourceId);
                     if (ch === "ins" || twitter)
-                      accountRefreshes.set(ch === "ins" ? cursorKey : ref.handle.toLowerCase(), {
+                      accountRefreshes.set(ch === "ins" ? cursorKey : refItem.handle.toLowerCase(), {
                         channel: ch,
                         count: new Set(own.map((p) => p.key)).size,
                       });
@@ -1158,21 +1384,14 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
                   if (token.cancelled || callsUsed >= hardCap) break;
                   const q = effectiveQueries[qi] as string;
                   if (prov !== "twitterapi") callsUsed += 1;
-
                   const hits = await searchChannel(
                     ch,
-                    {
-                      query: q,
-                      fromMs,
-                      toMs: twitterAccounts.size ? now() : toMs,
-                      twitterAccounts,
-                    },
+                    { query: q, fromMs, toMs: twitterAccounts.size ? now() : toMs, twitterAccounts },
                     adapterEnv,
                   );
                   chFound += hits.length;
                   collected.push(...hits);
                   updateJob({ calls: callsUsed, found: collected.length });
-
                   if (qi === 0 && hits.length >= 10) {
                     const prelimHits = hits.filter((h) => evaluateCandidateEvidence(h, evCtx).ai !== "n").length;
                     if (prelimHits / hits.length < 0.1) break;
@@ -1221,18 +1440,16 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
             const finalUnsure = refinedUnsure.filter((c) => c.ai === "u");
             const finalExcludedCount = no.length + refinedUnsure.filter((c) => c.ai === "n").length;
 
+            const capturedAt = now();
             let finalYes: readonly NormalizedCandidate[] = rawFinalYes;
             if (watchKind === "event" && rawFinalYes.length > 0) {
-              const drafted = await synthesizeEventDraft(rawFinalYes, summaryText, startMs > 0 ? startMs : now(), adapterEnv);
+              const drafted = await synthesizeEventDraft(rawFinalYes, summaryText, startMs > 0 ? startMs : capturedAt, adapterEnv);
               finalYes = drafted.items;
-              if (opts.signCityDraft && (drafted.steps.length > 0 || drafted.viewpoints.length > 0)) {
-                await opts.signCityDraft(eventRef, {
-                  steps: drafted.steps.map((s) => ({
-                    id: s.id,
-                    date: s.date,
-                    title: s.title,
-                    ...(s.desc ? { desc: s.desc } : {}),
-                  })),
+              if (drafted.steps.length > 0 || drafted.viewpoints.length > 0) {
+                stateStore.putDraft({
+                  target: eventRef,
+                  updatedAt: capturedAt,
+                  steps: drafted.steps.map((s) => ({ id: s.id, date: s.date, title: s.title, ...(s.desc ? { desc: s.desc } : {}) })),
                   viewpoints: drafted.viewpoints.map((v) => ({
                     id: v.id,
                     stance: v.stance,
@@ -1245,14 +1462,16 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
               const linked = assignCreatorReplies(rawFinalYes);
               const externalOnly = linked.filter((c) => c.role !== "own");
               if (externalOnly.length > 0) {
-                const drafted = await synthesizeEventDraft(externalOnly, summaryText, now(), adapterEnv);
+                const drafted = await synthesizeEventDraft(externalOnly, summaryText, capturedAt, adapterEnv);
                 const byKey = new Map(drafted.items.map((it) => [it.key, it]));
                 finalYes = linked.map((it) => {
                   const hit = byKey.get(it.key);
                   return hit ? { ...it, ...(hit.stance ? { stance: hit.stance } : {}), ...(hit.topic ? { topic: hit.topic } : {}) } : it;
                 });
-                if (opts.signCityDraft && drafted.viewpoints.length > 0) {
-                  await opts.signCityDraft(eventRef, {
+                if (drafted.viewpoints.length > 0) {
+                  stateStore.putDraft({
+                    target: eventRef,
+                    updatedAt: capturedAt,
                     viewpoints: drafted.viewpoints.map((v) => ({
                       id: v.id,
                       stance: v.stance,
@@ -1267,19 +1486,17 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
             }
 
             const survivors = [...finalYes, ...finalUnsure];
-
-            const capturedAt = now();
             if (finalUnsure.length > 0) {
               stateStore.putStaging?.(eventRef, finalUnsure, capturedAt);
             }
             let written = 0;
             for (const item of survivors) {
               if (token.cancelled) break;
-              await persistCityMention(eventRef, item, capturedAt);
+              persistMention([eventRef], item, capturedAt);
               written++;
             }
             const successful = new Set(channelStates.filter((c) => c.status === "done").map((c) => c.id));
-            if (!token.cancelled && opts.signCityMention) {
+            if (!token.cancelled) {
               for (const [id, refresh] of accountRefreshes) {
                 if (!successful.has(refresh.channel)) continue;
                 const previous = stateStore.syncProgress(eventRef, id);
@@ -1290,8 +1507,8 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
                   coverage: previous.coverage ?? "recent",
                 });
               }
-              for (const [key, { channel, ...cursor }] of pendingCursors) {
-                if (successful.has(channel)) stateStore.putCursor?.(key, cursor);
+              for (const [cursorKey, { channel, ...cursor }] of pendingCursors) {
+                if (successful.has(channel)) stateStore.putCursor?.(cursorKey, cursor);
               }
             }
             const failed =
@@ -1333,25 +1550,23 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
 
       async stop(input, callCtx) {
         const eventRef = String(input.event).trim();
-        if (!is(callCtx.asker, "coordinator") && !opts.canManageTarget?.(callCtx.asker, eventRef)) {
-          throw new SvcFailure("deny", "not authorized to stop discovery for this target");
-        }
+        checkTargetAllowed(callCtx.asker, eventRef);
         const active = activeStops.get(eventRef);
         if (active) active.cancelled = true;
         const found = stateStore.getJob(eventRef);
         return found ? { job: jobToValue(found) } : {};
       },
     },
-    (asker) => is(asker, readLive(config.who)) || is(asker, "coordinator"),
+    undefined,
     {
-      state: residentWard,
-      inspect: residentWard,
-      revisit: residentWard,
-      job: residentWard,
+      inspect: authWard,
+      revisit: authWard,
+      putlink: authWard,
+      importreels: authWard,
       key: coordWard,
       caps: coordWard,
-      start: residentWard,
-      stop: residentWard,
+      start: authWard,
+      stop: authWard,
     },
   );
 
@@ -1372,6 +1587,7 @@ export function apply(ctx: Context, config: Config): void {
   const keyStore = cityKeys(root, city);
   const logger = ctx.logger(name);
   const stateStore = fileEchoStateStore(root, city, { perEvent: config.perEvent, perMonth: config.perMonth }, (m) => logger.warn(m));
+  importLegacyEchoRecords(ctx.records.storage, city, stateStore);
   const hub = new CityServiceHub({ root, city, timeoutMs: config.timeoutMs, warn: (m) => logger.warn(m) });
   hub.bindContext(ctx);
   const ledger = ctx.quota.city.ai;
@@ -1385,34 +1601,29 @@ export function apply(ctx: Context, config: Config): void {
     config,
     keyStore,
     stateStore,
+    storage: ctx.records.storage,
+    cities: ctx.cities,
+    root,
     hub,
     ledger,
-    autoAccounts: () =>
-      watchedAccounts(
-        readWatches(ctx.records.storage, city),
-        (by) => by === city || isWho(ctx, city, by, "coordinator"),
-        (by) => isWho(ctx, city, by, "resident"),
-      ),
+    autoAccounts: () => readOrgAutoAccounts(ctx.records.storage, ctx.cities, root, city),
     onKeyChanged: (keyName) => ctx.emit("svc/key", keyName),
     is: (asker, who) => isWho(ctx, city, asker, who),
-    canManageTarget: (asker, targetId) => readTargetAuthorized(ctx, ctx.records.storage, city, asker, targetId),
-    signCityMention: async (key, body) => {
-      const result = await ctx.cities.put("echo/mention", key, body);
-      if (result !== "ok") throw new Error(`Echo write failed: ${result}`);
-    },
-    signCityDraft: async (watchKey, body) => {
-      await ctx.cities.put("echo/draft", watchKey, body);
-    },
-    readCityMention: (key) => readExistingCityMention(ctx.records.storage, city, key),
+    canManageTarget: (asker, targetId) => isTargetAuthorized(ctx.records.storage, ctx.cities, root, city, asker, targetId, Date.now()),
   });
   ctx.svc.provide(city, svc);
   ctx.effect(() => {
+    const warmTimer = setTimeout(() => {
+      void svc.call("snapshot", { zone: 0 }, { to: city }).catch(() => undefined);
+    }, 50);
+    warmTimer.unref?.();
     const timer = setInterval(
       () => void svc.syncDue().catch((err) => logger.warn(err instanceof Error ? err.message : "Echo sync failed")),
       MINUTE,
     );
     timer.unref?.();
     return () => {
+      clearTimeout(warmTimer);
       clearInterval(timer);
       svc.stopAll();
     };

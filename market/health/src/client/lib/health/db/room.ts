@@ -1,3 +1,4 @@
+import { BED_CODES, BED_VITALS, holdOf, isNightly, SIDE_PRIORITY } from "../metrics/bed.ts";
 import { localDay } from "./daily.ts";
 import type { Db } from "./engine.ts";
 import { begin, finish, HealthDbError, type ObsRow, parseMeta, type RejectReason, sourceId, type WriteResult, write } from "./write.ts";
@@ -18,12 +19,26 @@ export interface RoomImport {
 }
 
 const ROOM_PRIORITY = 50;
-export const SIDE_PRIORITY = 150;
 const PARSER = "room-v1";
 const ROOM = /^[a-z0-9-]{1,64}$/;
 const STAY = /^[A-Za-z0-9_-]{22}$/;
 const okTime = (r: { start_ms: number; tz_min: number }): boolean =>
   Number.isSafeInteger(r.start_ms) && r.start_ms >= 0 && Number.isSafeInteger(r.tz_min) && Math.abs(r.tz_min) <= 840;
+
+const sourceOf = (room: string, metric: string, side: Side | null): string =>
+  BED_VITALS.has(metric) ? `${room}/bed${side ? `-${side}` : ""}` : side ? `${room}/${side}` : room;
+const sourcesOf = (room: string): string[] => [
+  room,
+  `${room}/left`,
+  `${room}/right`,
+  `${room}/bed`,
+  `${room}/bed-left`,
+  `${room}/bed-right`,
+];
+const sideOf = (externalId: string): Side | null => {
+  const end = externalId.split("/")[1]?.replace(/^bed-/, "");
+  return end === "left" || end === "right" ? end : null;
+};
 
 const roomPriority = (externalId: string): number => (externalId.includes("/") ? SIDE_PRIORITY : ROOM_PRIORITY);
 
@@ -149,23 +164,28 @@ export function setRoomFirst(db: Db, a: { room: string; side: Side; first: boole
   });
 }
 
-export function roomLatest(db: Db, room: string): RoomReading[] {
+export function roomLatest(db: Db, room: string, before = Number.MAX_SAFE_INTEGER): RoomReading[] {
+  if (!Number.isSafeInteger(before)) throw new HealthDbError("bad_args", "before");
   if (!ROOM.test(room)) throw new HealthDbError("bad_args", "room");
   const sources = db.all<{ id: number; external_id: string }>(
-    "SELECT id, external_id FROM source WHERE connector = 'room' AND (external_id = ? OR external_id = ? OR external_id = ?)",
-    [room, `${room}/left`, `${room}/right`],
+    "SELECT id, external_id FROM source WHERE connector = 'room' AND external_id IN (?, ?, ?, ?, ?, ?)",
+    sourcesOf(room),
   );
   if (!sources.length) return [];
-  const metrics = db.all<{ id: number; code: string }>("SELECT id, code FROM metric WHERE agg = 'level'");
+  const bed = [...BED_CODES];
+  const metrics = db.all<{ id: number; code: string }>(
+    `SELECT id, code FROM metric WHERE agg = 'level' OR code IN (${bed.map(() => "?").join(", ")})`,
+    bed,
+  );
   const out: RoomReading[] = [];
   const stmt = db.prepare(
-    "SELECT start_ms, value FROM v_observation WHERE metric_id = ? AND source_id = ? AND (value IS NULL OR typeof(value) IN ('integer', 'real')) ORDER BY start_ms DESC LIMIT 1",
+    "SELECT start_ms, value FROM v_observation WHERE metric_id = ? AND source_id = ? AND start_ms <= ? AND (value IS NULL OR typeof(value) IN ('integer', 'real')) ORDER BY start_ms DESC LIMIT 1",
   );
   try {
     for (const s of sources) {
-      const side = s.external_id.endsWith("/left") ? "left" : s.external_id.endsWith("/right") ? "right" : null;
+      const side = sideOf(s.external_id);
       for (const m of metrics) {
-        const r = stmt.all<{ start_ms: number; value: number | null }>([m.id, s.id])[0];
+        const r = stmt.all<{ start_ms: number; value: number | null }>([m.id, s.id, before])[0];
         if (r) out.push({ side, code: m.code, value: r.value === null ? null : Number(r.value), at: Number(r.start_ms) });
       }
     }
@@ -192,11 +212,10 @@ export interface RoomSeries {
   unit: string;
   tz_min: number;
   buckets: RoomBucket[];
+  gaps?: [from: number, to: number][];
 }
 
 const MAX_BUCKETS = 2000;
-
-const MAX_HOLD = 2 * 3_600_000;
 
 export interface RoomPastStay {
   stay: string;
@@ -216,7 +235,10 @@ export function roomStays(db: Db): RoomPastStay[] {
       WHERE s.connector = 'room' AND i.parser = '${PARSER}' AND i.status IN ('running', 'done') AND json_valid(i.meta)
         AND json_type(i.meta, '$.stay') = 'text'`,
   );
-  const bed = db.all<{ id: number }>("SELECT id FROM metric WHERE code = 'x:bed_temperature'")[0]?.id;
+  const codes = [...BED_CODES];
+  const bed = new Set(
+    db.all<{ id: number }>(`SELECT id FROM metric WHERE code IN (${codes.map(() => "?").join(", ")})`, codes).map((r) => Number(r.id)),
+  );
   const tz = db.prepare("SELECT tz_min FROM observation WHERE metric_id = ? AND start_ms = ? AND source_id = ?");
   const by = new Map<string, RoomPastStay & { last: [number, number, number] }>();
   try {
@@ -235,13 +257,13 @@ export function roomStays(db: Db): RoomPastStay[] {
           from: lo,
           to: hi,
           tz_min: 0,
-          bed: Number(r.metric_id) === bed,
+          bed: bed.has(Number(r.metric_id)),
           last: [r.metric_id, hi, r.source_id],
         });
         continue;
       }
       if (!side) cur.name = r.name;
-      if (Number(r.metric_id) === bed) cur.bed = true;
+      if (bed.has(Number(r.metric_id))) cur.bed = true;
       cur.from = Math.min(cur.from, lo);
       if (hi > cur.to) {
         cur.to = hi;
@@ -261,7 +283,15 @@ export function roomStays(db: Db): RoomPastStay[] {
 
 export function roomSeries(
   db: Db,
-  a: { room?: string | undefined; from: number; to: number; size: number; shift?: number | undefined; until?: number | undefined },
+  a: {
+    room?: string | undefined;
+    from: number;
+    to: number;
+    size: number;
+    shift?: number | undefined;
+    until?: number | undefined;
+    heard?: Readonly<Record<string, number>> | undefined;
+  },
 ): RoomSeries[] {
   if (a.room !== undefined && !ROOM.test(a.room)) throw new HealthDbError("bad_args", "room");
   const ok = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n);
@@ -272,30 +302,31 @@ export function roomSeries(
   const sources = db.all<{ id: number; external_id: string; name: string }>(
     a.room === undefined
       ? "SELECT id, external_id, name FROM source WHERE connector = 'room'"
-      : "SELECT id, external_id, name FROM source WHERE connector = 'room' AND external_id IN (?, ?, ?)",
-    a.room === undefined ? [] : [a.room, `${a.room}/left`, `${a.room}/right`],
+      : "SELECT id, external_id, name FROM source WHERE connector = 'room' AND external_id IN (?, ?, ?, ?, ?, ?)",
+    a.room === undefined ? [] : sourcesOf(a.room),
   );
   if (!sources.length) return [];
   const metrics = db.all<{ id: number; code: string; unit: string; source_id: number }>(
     `SELECT DISTINCT m.id, m.code, m.unit, d.source_id FROM daily d JOIN metric m ON m.id = d.metric_id
-      WHERE m.agg = 'level' AND d.source_id IN (${sources.map(() => "?").join(", ")})`,
-    sources.map((s) => s.id),
+      WHERE (m.agg = 'level' OR m.code IN (${[...BED_CODES].map(() => "?").join(", ")}))
+        AND d.source_id IN (${sources.map(() => "?").join(", ")})`,
+    [...BED_CODES, ...sources.map((s) => s.id)],
   );
   const out: RoomSeries[] = [];
   const before = db.prepare(
-    `SELECT start_ms, tz_min, value, (SELECT uid FROM import WHERE id = import_id) AS imp
+    `SELECT start_ms, tz_min, value, value IS NULL AND detail IS NOT NULL AS cut, (SELECT uid FROM import WHERE id = import_id) AS imp
        FROM v_observation WHERE metric_id = ? AND source_id = ? AND start_ms < ? ORDER BY start_ms DESC LIMIT 1`,
   );
   const inside = db.prepare(
-    `SELECT start_ms, tz_min, value, (SELECT uid FROM import WHERE id = import_id) AS imp
+    `SELECT start_ms, tz_min, value, value IS NULL AND detail IS NOT NULL AS cut, (SELECT uid FROM import WHERE id = import_id) AS imp
        FROM v_observation WHERE metric_id = ? AND source_id = ? AND start_ms >= ? AND start_ms < ? ORDER BY start_ms`,
   );
-  type Row = { start_ms: number; tz_min: number; value: number | string | null; imp?: string | null };
+  type Row = { start_ms: number; tz_min: number; value: number | string | null; cut: number; imp?: string | null };
   const num = (v: Row["value"]): number | null => (v === null || v === "" ? null : Number.isFinite(Number(v)) ? Number(v) : null);
   try {
     for (const s of sources) {
-      const [room, sideText] = s.external_id.split("/");
-      const side: Side | null = sideText === "left" || sideText === "right" ? sideText : null;
+      const [room] = s.external_id.split("/");
+      const side = sideOf(s.external_id);
       for (const m of metrics) {
         if (m.source_id !== s.id) continue;
         const first = inside.all<Row>([m.id, s.id, a.from, a.to]);
@@ -310,16 +341,27 @@ export function roomSeries(
         const seed = before.all<Row>([m.id, s.id, lo])[0];
         const list: Row[] = seed ? [seed, ...rows] : rows;
         const acc = new Map<number, { sum: number; ms: number; min: number; max: number; imp: string }>();
+        const gaps: [number, number][] = [];
+        const known = Math.min(hi, a.heard?.[room ?? ""] ?? hi);
         for (const [i, r] of list.entries()) {
           const v = num(r.value);
+          if (Number(r.cut)) {
+            const gap: [number, number] = [Math.max(Number(r.start_ms), lo), Math.min(Number(list[i + 1]?.start_ms ?? known), hi)];
+            if (gap[1] > gap[0]) gaps.push(gap);
+          }
+          if (isNightly(m.code) && Number(r.start_ms) < lo) continue;
           if (v === null) continue;
           let t = Math.max(Number(r.start_ms), lo);
-          const end = Math.min(Number(list[i + 1]?.start_ms ?? hi), hi, Number(r.start_ms) + MAX_HOLD);
+          const end = Math.min(Number(list[i + 1]?.start_ms ?? known), hi, Number(r.start_ms) + holdOf(m.code));
           while (t < end) {
             const b = bucketOf(t);
             const stop = Math.min(end, b + a.size);
             const cur = acc.get(b) ?? { sum: 0, ms: 0, min: v, max: v, imp: "" };
             if (r.imp) cur.imp = r.imp;
+            if (isNightly(m.code)) {
+              acc.set(b, { sum: v, ms: 1, min: v, max: v, imp: cur.imp });
+              break;
+            }
             cur.sum += v * (stop - t);
             cur.ms += stop - t;
             cur.min = Math.min(cur.min, v);
@@ -332,7 +374,17 @@ export function roomSeries(
           .filter(([, c]) => c.ms > 0)
           .sort(([x], [y]) => x - y)
           .map(([at, c]) => ({ at, avg: c.sum / c.ms, min: c.min, max: c.max, ms: c.ms, imp: c.imp }));
-        if (buckets.length) out.push({ room: room ?? s.external_id, name: s.name, side, code: m.code, unit: m.unit, tz_min: tz, buckets });
+        if (buckets.length)
+          out.push({
+            room: room ?? s.external_id,
+            name: s.name,
+            side,
+            code: m.code,
+            unit: m.unit,
+            tz_min: tz,
+            buckets,
+            ...(gaps.length ? { gaps } : {}),
+          });
       }
     }
   } finally {
@@ -378,7 +430,7 @@ export function importRoom(db: Db, a: RoomImport, now: number): WriteResult {
       reject("time");
       continue;
     }
-    data.push([side === "left" || side === "right" ? `${a.room}/${side}` : a.room, row]);
+    data.push([sourceOf(a.room, row.metric, side === "left" || side === "right" ? side : null), row]);
   }
   return db.tx(() => {
     flush(data, true);

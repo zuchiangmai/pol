@@ -84,7 +84,6 @@ test("Open in Post follows refreshed sources without falling back to a withdrawn
   const { updated, trigger } = pairedTask();
   expect(recapPath(updated)).toBe("/post/recap/job");
   expect(recapPath({ ...updated, events: [...updated.events, trigger(3, "replacement")] })).toBeUndefined();
-  expect(recapPath({ ...updated, tainted: true })).toBeUndefined();
 });
 
 test("paired delivery keeps the drafts actionable without presenting a cached model reply as an Archive receipt", () => {
@@ -264,10 +263,6 @@ test("an unknown destination and a private draft cannot be published on retry", 
     },
   };
   try {
-    expect(await adoptDeliverable({ ...input, task: { ...task, tainted: true } })).toMatchObject({
-      ok: false,
-      error: { code: "forbidden" },
-    });
     for (let step = 0; step < 2; step++) {
       expect(await adoptDeliverable({ ...input, store, now: now + step })).toMatchObject({ ok: false, error: { code: "outcome_unknown" } });
     }
@@ -425,9 +420,6 @@ test("a partial, superseded, unapproved or unverified timeout cannot resume or s
       const draft = { ...archive, body: JSON.stringify(body) };
       expect((await adoptDeliverable({ ...input, task: timedOut(draft), deliverable: draft, target: "archive_item" })).ok).toBe(false);
     }
-    expect((await adoptDeliverable({ ...input, task: { ...ready, tainted: true }, deliverable: archive, target: "archive_item" })).ok).toBe(
-      false,
-    );
     expect(
       (await adoptDeliverable({ ...input, task: ready, deliverable: archive, target: "archive_item", stillAllowed: () => false })).ok,
     ).toBe(false);

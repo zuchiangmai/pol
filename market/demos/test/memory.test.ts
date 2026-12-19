@@ -19,7 +19,7 @@ function deferred<T>() {
 }
 
 function memory(bot: string, text: string, id = "style") {
-  return { id, bot, topic: "Style", text, updatedAt: 1, tainted: false };
+  return { id, bot, topic: "Style", text, updatedAt: 1 };
 }
 
 function task(state: string, eventData = '{"tool":"write","memorySynced":true,"result":{"output":"ok"}}') {

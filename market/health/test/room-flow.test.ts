@@ -18,6 +18,7 @@ interface Step {
 }
 const FLOW = JSON.parse(readFileSync(join(import.meta.dirname, "fixtures", "room", "flow.json"), "utf8")) as { steps: Step[] };
 const STAY1 = "stay1_________________";
+const STAY2 = "stay2_________________";
 const STAY3 = "stay3_________________";
 
 function world(who: string) {
@@ -62,11 +63,10 @@ function world(who: string) {
   return { db, h, room: createRoomSelf(deps), steps, sent };
 }
 
-const values = (db: ReturnType<typeof world>["db"], code: string) =>
-  db.all<{ external_id: string; start_ms: number; value: number | null; detail: string | null }>(
-    `SELECT s.external_id, o.start_ms, o.value, o.detail FROM observation o JOIN source s ON s.id = o.source_id JOIN metric m ON m.id = o.metric_id
-      WHERE m.code = ? ORDER BY s.external_id, o.start_ms`,
-    [code],
+const readings = (db: ReturnType<typeof world>["db"]) =>
+  db.all<{ ext: string; code: string; t: number; value: number | null }>(
+    `SELECT s.external_id AS ext, m.code, o.start_ms AS t, o.value FROM observation o
+       JOIN source s ON s.id = o.source_id JOIN metric m ON m.id = o.metric_id ORDER BY o.start_ms, m.code DESC`,
   );
 
 describe("room flow against the backend's vectors", () => {
@@ -82,39 +82,33 @@ describe("room flow against the backend's vectors", () => {
     expect(await room.checkIn("e1-east", east.place)).toMatchObject({ ok: true, again: true });
     expect(await room.refresh()).toEqual({ ok: true, current: STAY1 });
 
-    expect(await room.pull(STAY1)).toEqual({ ok: true, written: 5, finished: false, more: false });
-    const from = 1796688000000;
-    const tz = 420;
-    expect(values(db, "x:room_temperature").map((r) => [r.start_ms, r.value])).toEqual([
-      [from, 23.5],
-      [1796688030000, 24],
-    ]);
-    expect(JSON.parse(values(db, "x:room_temperature")[0]?.detail ?? "{}")).toEqual({
-      s: "zh/sensor.e1_east_airgradient_temperature",
-      pre: true,
-    });
-    expect(values(db, "x:bed_temperature").map((r) => [r.external_id, r.value])).toEqual([
-      ["e1-east/left", 31],
-      ["e1-east/right", 30],
-    ]);
-    expect(db.all<{ tz_min: number }>("SELECT DISTINCT tz_min FROM observation")).toEqual([{ tz_min: tz }]);
+    expect(await room.pull(STAY1)).toEqual({ ok: true, written: 4, finished: false, more: false });
+    const kept = [
+      { ext: "e1-east", code: "x:room_temperature", t: 1796688000000, value: 23.5 },
+      { ext: "e1-east", code: "x:room_humidity", t: 1796688000000, value: 58 },
+      { ext: "e1-east", code: "x:room_temperature", t: 1796688030000, value: 24 },
+      { ext: "e1-east/right", code: "x:bed_temperature", t: 1796688120000, value: 30 },
+    ];
+    expect(readings(db)).toEqual(kept);
+    expect(await room.pull(STAY1)).toEqual({ ok: true, written: 0, finished: false, more: false });
+    expect(await room.pull(STAY1)).toEqual({ ok: true, written: 0, finished: false, more: false });
+    expect(readings(db)).toEqual(kept);
+
+    expect(steps.shift()?.body).toMatchObject({ op: "data", after: 0 });
+    expect(await room.checkIn("e2-west", west.place)).toMatchObject({ ok: true, stay: { stay: STAY2 } });
+    expect(await room.checkIn("e1-east", east.place)).toEqual({ ok: false, code: "busy", status: 409 });
+    expect(await room.refresh()).toEqual({ ok: true, current: STAY2 });
+    const stays = await room.stays();
+    expect(stays.find((s) => s.stay === STAY1)).toMatchObject({ reason: "moved", to: 1796688600000, finished: false });
+    expect(stays.find((s) => s.stay === STAY2)).toMatchObject({ reason: null, to: null });
 
     expect(await room.pull(STAY1)).toEqual({ ok: true, written: 0, finished: false, more: false });
-    expect(await room.pull(STAY1)).toEqual({ ok: true, written: 1, finished: false, more: false });
-    expect(values(db, "x:room_humidity").map((r) => [r.start_ms, r.value])).toEqual([[from, 59]]);
-
-    expect(await room.checkIn("e2-west", west.place)).toMatchObject({ ok: true, stay: { stay: STAY3 } });
-    expect(await room.refresh()).toEqual({ ok: true, current: STAY3 });
-    const moved = (await room.stays()).find((s) => s.stay === STAY1);
-    expect(moved).toMatchObject({ reason: "moved", to: 1796688600000, finished: false });
-
-    expect(await room.pull(STAY1)).toEqual({ ok: true, written: 0, finished: false, more: false });
-    expect(values(db, "x:room_temperature").at(-1)).toMatchObject({ start_ms: 1796688600000, value: null });
-    expect(
-      values(db, "x:bed_temperature")
-        .filter((r) => r.value === null)
-        .map((r) => r.external_id),
-    ).toEqual(["e1-east/left", "e1-east/right"]);
+    expect(readings(db)).toEqual([
+      ...kept,
+      { ext: "e1-east", code: "x:room_temperature", t: 1796688600000, value: null },
+      { ext: "e1-east", code: "x:room_humidity", t: 1796688600000, value: null },
+      { ext: "e1-east/right", code: "x:bed_temperature", t: 1796688600000, value: null },
+    ]);
     expect((await room.stays()).find((s) => s.stay === STAY1)).toMatchObject({
       finished: false,
       settle: 1796688720000,
@@ -122,14 +116,27 @@ describe("room flow against the backend's vectors", () => {
       gap: null,
     });
 
-    expect(await room.leave(STAY3)).toEqual({ ok: true });
-    expect(await room.leave(STAY3)).toEqual({ ok: true });
+    expect(await room.leave(STAY2)).toEqual({ ok: true });
+    expect(await room.leave(STAY2)).toEqual({ ok: true });
     expect(await room.refresh()).toEqual({ ok: true, current: null });
-    expect((await room.stays()).find((s) => s.stay === STAY3)).toMatchObject({ reason: "left", to: 1796689200000 });
+    expect((await room.stays()).find((s) => s.stay === STAY2)).toMatchObject({ reason: "left", to: 1796689200000 });
 
     expect(steps.map((s) => s.name)).toHaveLength(2);
     steps.shift();
     expect(await room.checkIn("no-such-room")).toEqual({ ok: false, code: "gone", status: 410 });
+  });
+
+  it("plays bob's side: turned away while alice stays, let in once she has moved, and still in after thirty days", async () => {
+    const { room, steps } = world("bob");
+    const east = await room.place("e1-east");
+    if (!east.ok) throw new Error("no room");
+    expect(await room.checkIn("e1-east", east.place)).toEqual({ ok: false, code: "busy", status: 409 });
+    expect(await room.stays()).toEqual([]);
+    expect(await room.checkIn("e1-east", east.place)).toMatchObject({ ok: true, stay: { stay: STAY3 } });
+    steps.splice(0, 1);
+    expect(await room.refresh()).toEqual({ ok: true, current: STAY3 });
+    expect((await room.stays())[0]).toMatchObject({ stay: STAY3, to: null });
+    expect(steps).toEqual([]);
   });
 
   it("learns a stay from another device, fetching the room's time zone", async () => {
@@ -217,7 +224,7 @@ describe("room flow", () => {
       page({
         next: 1,
         win_to: IN.from + 60_000,
-        points: [{ seq: 1, code: "x:room_co2", s: "zh/sensor.co2", t: IN.from + 1000, v: 600, u: "[ppm]" }],
+        points: [{ seq: 1, code: "x:room_co2", s: "zh/sensor.co2", t: IN.from + 180_000, v: 600, u: "[ppm]" }],
       }),
       { err: "gone" },
     ]);
@@ -229,16 +236,52 @@ describe("room flow", () => {
     expect(db.all<{ value: number | null }>("SELECT value FROM observation ORDER BY start_ms")).toEqual([{ value: 600 }, { value: null }]);
   });
 
-  it("does not let a value from before check-in replace a reading taken at check-in", async () => {
+  it("shows the air as it was at check-in right away, but nothing from before it and no mattress reading from the first two minutes", async () => {
+    const pt = (seq: number, t: number, v: number, o = {}) => ({
+      seq,
+      code: "x:room_co2",
+      s: "zh/sensor.co2",
+      t: IN.from + t,
+      v,
+      u: "[ppm]",
+      ...o,
+    });
     const { room, db } = scripted([
       IN,
-      page({ next: 1, points: [{ seq: 1, code: "x:room_co2", s: "zh/sensor.co2", t: IN.from, v: 700, u: "[ppm]" }] }),
-      page({ next: 2, points: [{ seq: 2, code: "x:room_co2", s: "zh/sensor.co2", t: IN.from - 1000, v: 400, u: "[ppm]", pre: true }] }),
+      page({
+        next: 5,
+        points: [
+          pt(1, -1000, 400, { pre: true }),
+          pt(2, 0, 500),
+          pt(3, 119_999, 600),
+          pt(4, 0, 31, { code: "x:bed_temperature", u: "°C" }),
+          pt(5, 119_999, 1, { code: "x:bed_occupied", u: undefined }),
+        ],
+      }),
     ]);
     await room.checkIn("e1-east", PLACE);
     await room.pull(S1);
+    expect(readings(db)).toEqual([
+      { ext: "e1-east", code: "x:room_co2", t: IN.from, value: 500 },
+      { ext: "e1-east", code: "x:room_co2", t: IN.from + 119_999, value: 600 },
+    ]);
+  });
+
+  it("asks for the air at check-in again until the sensors have reported past check-in, so a late upload replaces it", async () => {
+    const co2 = (v: number | null) => ({ code: "x:room_co2", s: "zh/sensor.co2", t: IN.from, v, u: "[ppm]" });
+    const { room, h, sent } = scripted([
+      IN,
+      page({ next: 3, win_to: IN.from - 1000, points: [co2(null)] }),
+      page({ next: 5, win_to: IN.from + 60_000, points: [co2(600)] }),
+      page({ next: 5, win_to: IN.from + 120_000 }),
+    ]);
+    await room.checkIn("e1-east", PLACE);
     await room.pull(S1);
-    expect(db.all<{ value: number }>("SELECT value FROM observation")).toEqual([{ value: 700 }]);
+    expect(h.roomLatest({ room: "e1-east" })).toMatchObject([{ code: "x:room_co2", value: null, at: IN.from }]);
+    await room.pull(S1);
+    expect(h.roomLatest({ room: "e1-east" })).toMatchObject([{ code: "x:room_co2", value: 600, at: IN.from }]);
+    await room.pull(S1);
+    expect(sent.filter((b) => b.op === "data").map((b) => b.after)).toEqual([0, 0, 5]);
   });
 
   it("drops a stay thirty days after it ended, closing it first if it never finished", async () => {
@@ -247,6 +290,95 @@ describe("room flow", () => {
     at(IN.until + 31 * 86_400_000);
     expect(await room.sync()).toEqual({ ok: true, written: 0 });
     expect(await room.stays()).toEqual([]);
+  });
+
+  it("keeps only this guest's mattress data: nothing from before check-in, and nightly results only after they were in bed", async () => {
+    const H = 3_600_000;
+    const pt = (seq: number, code: string, t: number, v: number, o = {}) => ({ seq, code, s: `zh/sensor.${seq}`, t: IN.from + t, v, ...o });
+    const { room, db } = scripted([
+      IN,
+      page({
+        next: 5,
+        points: [
+          pt(1, "x:bed_target_temperature", -H, 18, { pre: true }),
+          pt(2, "x:bed_occupied", 60_000, 1),
+          pt(3, "x:bed_target_temperature", H, 24),
+          pt(4, "x:bed_sleep_quality_score", 4 * H, 41),
+        ],
+      }),
+      page({ next: 6, points: [pt(6, "x:bed_occupied", 5 * H, 1)] }),
+      page({ next: 7, points: [pt(7, "x:bed_sleep_quality_score", 13 * H, 88)] }),
+    ]);
+    await room.checkIn("e1-east", PLACE);
+    for (let i = 0; i < 3; i++) await room.pull(S1);
+    const got = db.all<{ code: string; value: number }>(
+      "SELECT m.code, o.value FROM observation o JOIN metric m ON m.id = o.metric_id ORDER BY o.start_ms",
+    );
+    expect(got).toEqual([
+      { code: "x:bed_target_temperature", value: 24 },
+      { code: "x:bed_occupied", value: 1 },
+      { code: "x:bed_sleep_quality_score", value: 88 },
+    ]);
+  });
+
+  it("keeps the night's results for a guest who lay down in the first two minutes and slept through", async () => {
+    const H = 3_600_000;
+    const pt = (seq: number, code: string, t: number, v: number, o = {}) => ({ seq, code, s: `zh/sensor.${seq}`, t: IN.from + t, v, ...o });
+    const { room, db } = scripted([
+      IN,
+      page({
+        next: 4,
+        points: [
+          pt(1, "x:bed_occupied", 9 * H, 0, { side: "left" }),
+          pt(2, "x:bed_sleep_quality_score", 9.5 * H, 88, { side: "left" }),
+          pt(3, "x:bed_sleep_quality_score", 9.5 * H, 41, { side: "right" }),
+        ],
+      }),
+    ]);
+    await room.checkIn("e1-east", PLACE);
+    await room.pull(S1);
+    expect(readings(db).filter((r) => r.code === "x:bed_sleep_quality_score")).toEqual([
+      { ext: "e1-east/left", code: "x:bed_sleep_quality_score", t: IN.from + 9.5 * H, value: 88 },
+    ]);
+  });
+
+  it("takes readings sent late for a stay that has ended, but none from after it, and shows the stay as ended by the operator", async () => {
+    const H = 3_600_000;
+    const pt = (seq: number, t: number, v: number) => ({ seq, code: "x:room_co2", s: "zh/sensor.co2", t: IN.from + t, v, u: "[ppm]" });
+    const { room, db } = scripted([
+      IN,
+      page({ next: 1, win_to: IN.from + H, points: [pt(1, H, 600)] }),
+      page({
+        next: 3,
+        win_to: IN.from + 6 * H,
+        points: [pt(2, 2 * H, 700), pt(3, 5 * H, 900)],
+        ended: { reason: "expired", to: IN.from + 4 * H },
+      }),
+    ]);
+    await room.checkIn("e1-east", PLACE);
+    await room.pull(S1);
+    await room.pull(S1);
+    expect(readings(db).map((r) => [r.t - IN.from, r.value])).toEqual([
+      [H, 600],
+      [2 * H, 700],
+      [4 * H, null],
+    ]);
+    expect((await room.stays())[0]).toMatchObject({ to: IN.from + 4 * H, reason: "expired" });
+  });
+
+  it("leaves the current stay alone when the next room is taken", async () => {
+    const { room } = scripted([IN, { err: "busy" }]);
+    await room.checkIn("e1-east", PLACE);
+    expect(await room.checkIn("e2-west", PLACE)).toEqual({ ok: false, code: "busy" });
+    expect(await room.stays()).toMatchObject([{ stay: S1, to: null, reason: null }]);
+  });
+
+  it("follows the server's end time, so a stay already open on this device no longer lapses after thirty days", async () => {
+    const far = IN.from + 3650 * 86_400_000;
+    const { room } = scripted([IN, { ...IN, until: far }]);
+    await room.checkIn("e1-east", PLACE);
+    await room.refresh();
+    expect((await room.stays())[0]?.until).toBe(far);
   });
 
   it("drops a reading from before check-in that the server didn't mark as one", async () => {
@@ -270,7 +402,7 @@ describe("room flow", () => {
     const store = new Map<string, unknown>();
     const replies: Record<string, unknown>[] = [
       IN,
-      page({ next: 1, points: [{ seq: 1, code: "x:room_co2", s: "zh/sensor.co2", t: IN.from + 1000, v: 600, u: "[ppm]" }] }),
+      page({ next: 1, points: [{ seq: 1, code: "x:room_co2", s: "zh/sensor.co2", t: IN.from + 180_000, v: 600, u: "[ppm]" }] }),
     ];
     const room = createRoomSelf({
       scratch: { get: async (k) => store.get(k), set: async (k, v) => store.set(k, v) },

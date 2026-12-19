@@ -156,25 +156,90 @@ describe("domain.events shared read-only projection source", () => {
       me: ada,
       city,
       residents: [ada],
-      offline: true,
-      hangHost: true,
-      services: { echo: async () => ({}) },
-    });
-    standaloneEcho.seed(ada, {
-      type: "ev/event",
-      key: "ev3",
-      to: city,
-      body: {
-        title: "独立回声夜谈",
-        start: standaloneEcho.ctx.clock.now() - 7_200_000,
-        end: standaloneEcho.ctx.clock.now() - 3_600_000,
-        place: "院子",
-        about: "",
+      services: {
+        echo: async (call) =>
+          call === "snapshot"
+            ? {
+                snapshot: JSON.stringify({
+                  echo: {
+                    loaded: true,
+                    city: { id: city, name: "" },
+                    me: ada,
+                    viewerRole: "resident",
+                    steward: false,
+                    events: [],
+                    myEvents: [],
+                    untrackedEvents: [],
+                    residents: [],
+                    badgeOptions: [],
+                    reports: [],
+                    watches: [],
+                    watchReports: [],
+                    periods: {
+                      "30d": {
+                        key: "30d",
+                        eventsCount: 0,
+                        selfHostedCount: 0,
+                        selfHostedRate: null,
+                        totalRegistered: 0,
+                        totalCame: 0,
+                        retainedCount: 0,
+                        retainedRate: null,
+                        externalMentions: 0,
+                        externalAuthors: 0,
+                        pendingTotal: 0,
+                      },
+                      "90d": {
+                        key: "90d",
+                        eventsCount: 0,
+                        selfHostedCount: 0,
+                        selfHostedRate: null,
+                        totalRegistered: 0,
+                        totalCame: 0,
+                        retainedCount: 0,
+                        retainedRate: null,
+                        externalMentions: 0,
+                        externalAuthors: 0,
+                        pendingTotal: 0,
+                      },
+                      all: {
+                        key: "all",
+                        eventsCount: 0,
+                        selfHostedCount: 0,
+                        selfHostedRate: null,
+                        totalRegistered: 0,
+                        totalCame: 0,
+                        retainedCount: 0,
+                        retainedRate: null,
+                        externalMentions: 0,
+                        externalAuthors: 0,
+                        pendingTotal: 0,
+                      },
+                    },
+                    categories: [],
+                    covers: [],
+                    service: null,
+                    jobs: [],
+                    accounts: [],
+                    contents: [],
+                    topics: [],
+                    people: [],
+                    sentiment: { positive: 0, neutral: 0, negative: 0, total: 0, positivePct: 0, neutralPct: 0, negativePct: 0 },
+                    discoveredAccounts: [],
+                  },
+                  recap: {
+                    loaded: true,
+                    rows: [[evRef, { event: evRef, inCity: 0, outside: 0, pending: 0 }]],
+                  },
+                  domainGraph: { accountsByDid: {}, people: [], eventEchoes: {}, workEchoes: {} },
+                }),
+              }
+            : {},
       },
     });
     await standaloneEcho.settle();
     const echoAloneEvQueries = standaloneEcho.queries.filter((q) => q.type === "ev/*").length;
-    expect(echoAloneEvQueries).toBeLessThanOrEqual(2);
+    expect(echoAloneEvQueries).toBe(0);
     expect(
       standaloneEcho
         .model<{ sources: { recap: { getSnapshot(): { rows: ReadonlyMap<string, unknown> } } } }>("echo")

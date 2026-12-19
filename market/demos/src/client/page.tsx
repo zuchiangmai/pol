@@ -94,7 +94,6 @@ function Workspace(props: DemosProps): ReactNode {
   const active = snap.active;
   const activeForCurrentBot = active && active.bot === snap.activeBot.id ? active : undefined;
   const activeDeliverables = activeForCurrentBot ? activeForCurrentBot.deliverables : [];
-  const isWebLocked = Boolean(activeForCurrentBot?.tainted || snap.botStatuses[snap.activeBot.id]?.tainted) || ui.includeLocalContext;
   const find = useRef<(() => void) | null>(null);
   const { search, move } = props.usePanelInfo((info) => info);
   const fromGardenSeat = fromGarden ? new URLSearchParams(search).get("seat")?.trim() || undefined : undefined;
@@ -286,7 +285,6 @@ function Workspace(props: DemosProps): ReactNode {
       activeForCurrentBot={activeForCurrentBot}
       ui={ui}
       uiActions={uiActions}
-      isWebLocked={isWebLocked}
       saving={lifecycle.saving}
       duplicate={lifecycle.duplicate}
       adopt={adopt}
@@ -445,7 +443,6 @@ function Workspace(props: DemosProps): ReactNode {
                 fromGarden={fromGarden}
                 fromGardenSeat={fromGardenSeat}
                 onAttachVisa={setVisaHandle}
-                isWebLocked={isWebLocked}
                 key={`chat-${source}`}
                 composerInputRef={lifecycle.composerInputRef}
                 useFile={useFile}
@@ -554,7 +551,6 @@ function Workspace(props: DemosProps): ReactNode {
                   {...(activeForCurrentBot ? { activeTask: activeForCurrentBot } : {})}
                   deliverables={activeDeliverables}
                   routines={snap.routines}
-                  webLocked={isWebLocked}
                   busy={snap.busy || snap.cityClosed}
                   mode={snap.mode}
                   ui={ui}
@@ -592,7 +588,6 @@ function Workspace(props: DemosProps): ReactNode {
               disabledPlugins={snap.disabledPlugins}
               shellAppTitles={shellAppTitles}
               webEnabled={snap.webEnabled}
-              webLocked={isWebLocked}
               mode={snap.mode}
               busy={snap.busy || lifecycle.saving || snap.cityClosed}
               configure={configure}

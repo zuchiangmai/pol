@@ -5,6 +5,7 @@ import type { Deps } from "../deps.ts";
 import type { RoomPastStay, RoomReading, RoomSeries } from "../lib/health/db/room.ts";
 import { metricName } from "../names.ts";
 import { RowButton, TopBar } from "../parts.tsx";
+import { Mattress } from "./mattress.tsx";
 import { AIR_CODES, summaryOf, withUnit, zoneOf } from "./room-chart.tsx";
 import { Beds, Now, type RoomSpan, sizeFor, Trend } from "./room-self.tsx";
 
@@ -65,6 +66,24 @@ function useAverages(deps: Deps, s: RoomPastStay | null): Map<string, number> | 
     };
   }, [deps, stay, room, from, until]);
   return got && stay !== undefined && got.stay === stay ? got.avg : null;
+}
+
+function useNights(deps: Deps, s: RoomPastStay | null): RoomReading[] {
+  const [got, setGot] = useState<RoomReading[]>([]);
+  const room = s?.room;
+  const to = s?.to;
+  useEffect(() => {
+    if (room === undefined || to === undefined) return;
+    let live = true;
+    void deps.db.rpc.roomLatest({ room, before: endOf(to) }).then(
+      (r) => live && setGot(r),
+      () => live && setGot([]),
+    );
+    return () => {
+      live = false;
+    };
+  }, [deps, room, to]);
+  return got;
 }
 
 function Averages({ avg }: { avg: Map<string, number> }) {
@@ -175,6 +194,7 @@ export function PastStayPage({ deps, stay, back }: { deps: Deps; stay: RoomPastS
   const avg = useAverages(deps, stay ?? null);
   const [code, setCode] = useState("x:room_temperature");
   const end = stay?.to ?? 0;
+  const nights = useNights(deps, stay ?? null);
   const readings = useMemo<RoomReading[]>(
     () => (avg ? [...avg].filter(([c]) => AIR_CODES.includes(c)).map(([c, v]) => ({ side: null, code: c, value: v, at: end })) : []),
     [avg, end],
@@ -213,6 +233,7 @@ export function PastStayPage({ deps, stay, back }: { deps: Deps; stay: RoomPastS
         )}
         {readings.length ? <Trend key={stay.stay} deps={deps} stay={span} code={shown} readings={readings} past /> : null}
         {stay.bed ? <Beds deps={deps} stay={span} readings={readings} first={[]} setFirst={null} past /> : null}
+        {stay.bed ? <Mattress deps={deps} stay={span} readings={nights} past /> : null}
       </div>
     </div>
   );

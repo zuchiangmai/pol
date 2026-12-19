@@ -187,7 +187,6 @@ test("HomeComposer attaches an unclaimed visa webpage in a new chat as Selected-
           snap={snap}
           ui={ui}
           skipQuestion={false}
-          isWebLocked={false}
           uiActions={store.actions}
           configure={noop as never}
           dispatch={dispatch as never}

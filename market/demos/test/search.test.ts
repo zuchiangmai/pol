@@ -118,7 +118,6 @@ test("search respects the current city, account, coordinator access, private his
       sharedByMe: { scope: "city" },
       unverified: { events: [event(1, "user", { text: "Find me" })] },
       excluded: { events: [event(1, "user", { text: "Find me", inChat: false })] },
-      restricted: { tainted: true },
       deleted: {},
       summary: { summaryOnly: true },
       retired: { bot: "city-editor" },

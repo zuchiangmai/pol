@@ -18,8 +18,16 @@ export function chatParameters(
   } else if (opts.think !== undefined) {
     const level = opts.think ? "high" : "off";
     const effort = gpt || oss ? (opts.think ? "high" : "low") : modelMetadata({ provider, model }).thinkingLevelMap?.[level];
-    if (effort && provider === "openrouter") fields.reasoning = { effort };
-    else if (effort) fields.reasoning_effort = effort;
+    if (provider === "deepseek") {
+      if (opts.think) {
+        fields.thinking = { type: "enabled" };
+        if (effort) fields.reasoning_effort = effort;
+      }
+    } else if (effort && provider === "openrouter") {
+      fields.reasoning = { effort };
+    } else if (effort) {
+      fields.reasoning_effort = effort;
+    }
   }
   return fields;
 }
@@ -57,9 +65,15 @@ function deepSeek(modelId: string, at: Date): ModelMetadata {
     case "deepseek-flash":
     case "deepseek-v4-flash":
     case "deepseek-v4-flash-vision-exp":
-      return model(1_000_000, 393_216, peak ? prices(0.3, 1.2, 0.006) : prices(0.15, 0.6, 0.003));
+      return {
+        ...model(1_000_000, 393_216, peak ? prices(0.3, 1.2, 0.006) : prices(0.15, 0.6, 0.003)),
+        thinkingLevelMap: { off: "low", high: "high" },
+      };
     case "deepseek-v4-pro":
-      return model(1_000_000, 393_216, peak ? prices(1.32, 3.96, 0.044) : prices(0.66, 1.98, 0.022), true, false);
+      return {
+        ...model(1_000_000, 393_216, peak ? prices(1.32, 3.96, 0.044) : prices(0.66, 1.98, 0.022), true, false),
+        thinkingLevelMap: { off: "low", high: "high" },
+      };
     default:
       return {};
   }

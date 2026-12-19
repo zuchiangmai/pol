@@ -207,7 +207,7 @@ test("writing capability profile enforces Embassy standing, routes to writing sl
     const firstReq = seenRequests[0]!;
     expect(firstReq.url).toContain("openrouter.ai/api/v1/chat/completions");
     expect(firstReq.body.model).toBe("anthropic/claude-opus-4.6");
-    expect(firstReq.body.max_tokens).toBe(16_384);
+    expect(firstReq.body.max_tokens).toBe(32_768);
 
     const sentTools = (firstReq.body.tools as Array<{ function: { name: string } }>).map((t) => t.function.name);
     expect(sentTools).toContain("pol_deliver_draft");

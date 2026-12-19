@@ -1,11 +1,10 @@
 import { unwrapOutcome } from "@pol/app-kit";
-import { start } from "@pol/app-kit/testing";
-import type { ValueMap } from "@pol/zu";
 import fc from "fast-check";
 import { expect, test } from "vitest";
-import * as echo from "../src/index.ts";
+import { parseExternalUrl } from "../../../packages/svc-echo/src/normalize.ts";
 import type { EchoModel } from "../src/model.ts";
 import { parseUrlLocally } from "../src/records.ts";
+import { startEchoHost } from "./host-harness.ts";
 
 const CITY = "did:zu:city";
 const COORD = "did:zu:coord";
@@ -25,72 +24,76 @@ const linkArb = fc
     fc.tuple(wordArb, wordArb).map(([site, page]) => `https://${site.toLowerCase()}.example/${page}`),
   )
   .chain((link) => tailArb.map((tail) => `${link}${tail}`));
-const textArb = fc.option(fc.string({ minLength: 1, maxLength: 20 }), { nil: undefined });
-const answerArb = fc.record({ key: fc.string({ maxLength: 30 }), author: textArb, title: textArb, text: textArb });
+const textArb = fc.option(
+  fc.stringMatching(/^[A-Za-z0-9 ]{1,20}$/).filter((s) => s.trim().length > 0),
+  { nil: undefined },
+);
+const answerArb = fc.record({ key: fc.string({ maxLength: 30 }), title: textArb });
 
-function plant(device: ReturnType<typeof start>): void {
-  device.seed(HOST, {
-    type: "ev/event",
-    key: "talk",
-    to: CITY,
-    body: { title: "城邦夜谈", start: START, end: START + 3_600_000, place: "大厅", about: "" },
+test("pasted links persist in Host SQLite strictly under the canonical parsed key and never sign client echo/mention records", async () => {
+  const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  let currentTitle: string | undefined;
+  const device = startEchoHost({
+    me: HOST,
+    roles: [],
+    residents: [COORD, HOST, RES],
+    now: NOW,
+    fetcher: async (input) => {
+      const u = String(input);
+      if (u.includes("getPostThread")) {
+        return new Response(
+          JSON.stringify({
+            thread: {
+              post: {
+                uri: "at://did:plc:x/app.bsky.feed.post/altkey",
+                author: { handle: "alt.bsky.social", displayName: "Alt" },
+                record: { text: currentTitle ?? "Note" },
+              },
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(`<html><head><title>${esc(currentTitle ?? "")}</title></head><body></body></html>`, { status: 200 });
+    },
   });
-  device.seed(COORD, { type: "ev/review", key: TALK, to: CITY, body: { ok: true } });
-  device.seed(RES, { type: "ev/join", key: TALK, to: CITY, at: START - 86_400_000, body: {} });
-}
+  try {
+    device.office("coordinator", [COORD]);
+    device.seed(HOST, {
+      type: "ev/event",
+      key: "talk",
+      to: CITY,
+      body: { title: "城邦夜谈", start: START, end: START + 3_600_000, place: "大厅", about: "" },
+    });
+    device.seed(COORD, { type: "ev/review", key: TALK, to: CITY, body: { ok: true } });
+    await device.syncHost();
+    const model = device.model<EchoModel>("echo");
 
-test("a pasted link is kept on the device at once under the key the device works out, before the city's service answers; its answer only fills in what the mention lacks and never moves it to another key (fix bf2741571)", async () => {
-  await fc.assert(
-    fc.asyncProperty(linkArb, answerArb, async (link, answer) => {
-      const parsed = parseUrlLocally(link);
-      if (!parsed) throw new Error(`the generator made a link the device cannot read: ${link}`);
-      let release: () => void = () => undefined;
-      const answered = new Promise<void>((done) => {
-        release = done;
-      });
-      const device = start(echo, {
-        me: RES,
-        roles: [],
-        residents: [COORD, HOST, RES],
-        now: NOW,
-        services: {
-          echo: async (call) => {
-            if (call !== "inspect") return {};
-            await answered;
-            const item: ValueMap = { key: answer.key, url: `${link}#host`, pf: "other" };
-            if (answer.author !== undefined) item.author = answer.author;
-            if (answer.title !== undefined) item.title = answer.title;
-            if (answer.text !== undefined) item.text = answer.text;
-            return { item };
-          },
-        },
-      });
-      device.office("coordinator", [COORD]);
-      plant(device);
-      const model = device.model<EchoModel>("echo");
-      await device.settle();
-      let added = false;
-      const adding = unwrapOutcome(model.commands.addLink.run({ target: TALK, url: link })).then(() => {
-        added = true;
-      });
-      await device.settle();
-      expect(added).toBe(true);
-      const kept = device.records("echo/mention");
-      expect(kept.map((r) => r.header.key)).toEqual([parsed.key]);
-      expect(kept[0]?.body).toMatchObject({ url: parsed.url, pf: parsed.pf });
-      release();
-      await adding;
-      await device.settle();
-      const after = device.records("echo/mention").filter((r) => r.body !== undefined);
-      expect(after.map((r) => r.header.key)).toEqual([parsed.key]);
-      expect(after[0]?.body).toMatchObject({
-        url: parsed.url,
-        pf: parsed.pf,
-        ...(answer.author ? { author: answer.author } : {}),
-        ...(answer.title ? { title: answer.title } : {}),
-        ...(answer.text ? { quote: answer.text } : {}),
-      });
-    }),
-    { numRuns: 60 },
-  );
+    await fc.assert(
+      fc.asyncProperty(linkArb, answerArb, async (link, answer) => {
+        const parsed = parseUrlLocally(link);
+        if (!parsed) throw new Error(`the generator made a link the device cannot read: ${link}`);
+        const hostParsed = parseExternalUrl(parsed.url);
+        if (!hostParsed) throw new Error(`host could not parse link: ${parsed.url}`);
+        device.tick(5_000);
+        currentTitle = answer.title?.trim() || undefined;
+        await unwrapOutcome(model.commands.addLink.run({ target: TALK, url: link }));
+        expect(device.records("echo/mention")).toHaveLength(0);
+        const stored = device.host.stateStore.getMention(TALK, hostParsed.key);
+        expect(stored).toMatchObject({
+          target: TALK,
+          key: hostParsed.key,
+          url: hostParsed.url,
+          pf: hostParsed.pf,
+          via: "hand",
+        });
+        if (answer.key && answer.key !== hostParsed.key) {
+          expect(device.host.stateStore.getMention(TALK, answer.key)).toBeUndefined();
+        }
+      }),
+      { numRuns: 30 },
+    );
+  } finally {
+    device.dispose();
+  }
 });

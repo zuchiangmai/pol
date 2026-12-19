@@ -12,25 +12,65 @@ const DAY = 86_400_000;
 export interface Account {
   readonly pf?: "ins" | "wx";
   readonly target: string;
+  readonly targets?: readonly string[];
   readonly handle: string;
 }
 type Watch = { target: string; by: string; body: Record<string, unknown> };
 
+function isPersonalWatch(body: Record<string, unknown>): boolean {
+  if (typeof body.did === "string" && body.did.trim().length > 0) return true;
+  if (typeof body.roleLabel === "string") {
+    const label = body.roleLabel.trim().toLowerCase();
+    if (label === "person" || label === "个人") return true;
+  }
+  return false;
+}
+
+function accountGlobalKey(account: Pick<Account, "pf" | "handle">): string {
+  return `${account.pf ?? "x"}:${account.handle.trim().replace(/^@+/, "").toLowerCase()}`;
+}
+
+export function accountTargetsOf(account: Pick<Account, "target" | "targets">): readonly string[] {
+  const list = account.targets && account.targets.length > 0 ? account.targets : [account.target];
+  return [...new Set(list.filter(Boolean))];
+}
+
+export function dedupeWatchedAccounts(accounts: readonly Account[]): Account[] {
+  const merged = new Map<string, { pf?: "ins" | "wx"; handle: string; targets: string[] }>();
+  for (const raw of accounts) {
+    const handle = raw.handle.trim().replace(/^@+/, "").toLowerCase();
+    if (!handle) continue;
+    const key = `${raw.pf ?? "x"}:${handle}`;
+    const targets = accountTargetsOf(raw);
+    if (targets.length === 0) continue;
+    const prev = merged.get(key);
+    if (!prev) {
+      merged.set(key, { ...(raw.pf ? { pf: raw.pf } : {}), handle, targets: [...targets] });
+    } else {
+      for (const t of targets) {
+        if (!prev.targets.includes(t)) prev.targets.push(t);
+      }
+    }
+  }
+  return [...merged.values()].map((item) => ({
+    ...(item.pf ? { pf: item.pf } : {}),
+    target: item.targets[0] as string,
+    targets: item.targets,
+    handle: item.handle,
+  }));
+}
+
 export function watchedAccounts(
   watches: readonly Watch[],
   coordinator: (did: string) => boolean,
-  resident: (did: string) => boolean,
+  _resident?: (did: string) => boolean,
+  extraAccounts: readonly Account[] = [],
 ): Account[] {
-  const owners = new Map<string, { by: string; did: unknown }>();
   const active = new Map<string, Account[]>();
   for (const { by, target, body } of watches) {
-    const trusted = coordinator(by);
-    if (!trusted && (!resident(by) || body.kind !== "creator" || (body.did !== undefined && body.did !== by))) continue;
-    const owner = owners.get(target);
-    if (!owner) owners.set(target, { by, did: body.did });
-    else if (!trusted && owner.by !== by && owner.did !== by) continue;
+    if (!coordinator(by)) continue;
     active.delete(target);
-    if (!trusted || body.kind !== "creator" || body.off === true || !Array.isArray(body.handles)) continue;
+    if (body.kind !== "creator" || body.off === true || isPersonalWatch(body) || !Array.isArray(body.handles)) continue;
     const handles = new Map<string, Account>();
     for (const item of body.handles.slice(0, 24)) {
       const h = asObject(item);
@@ -48,7 +88,7 @@ export function watchedAccounts(
     }
     active.set(target, [...handles.values()]);
   }
-  return [...active.values()].flat();
+  return dedupeWatchedAccounts([...extraAccounts, ...[...active.values()].flat()]);
 }
 
 export function readWatches(storage: Storage, city: string): Watch[] {
@@ -373,7 +413,7 @@ export async function syncAccount(
         maxCalls: Math.min(limit, sourceId ? 2 : 3),
         ...(sourceId ? { sourceId } : {}),
         onSourceId: (id) => {
-          store.putCursor?.(followerCursor(target, "x", handle), { sinceAt: 0, lastFetchedAt: now });
+          store.putCursor?.(followerCursor("x", handle), { sinceAt: 0, lastFetchedAt: now });
           sourceId = id;
         },
         onPartial: (e) => {
@@ -426,8 +466,8 @@ export async function syncAccount(
   store.saveSyncProgress(target, handle, { ...attempt, untilMs, cursor: page.next, coverage: untilMs ? "backfilling" : "complete" });
 }
 
-export function followerCursor(target: string, pf: string, handle: string) {
-  return `followers:${target}:${pf}:${handle}`;
+export function followerCursor(pf: string, handle: string) {
+  return `account:followers:${pf.trim().toLowerCase()}:${handle.trim().replace(/^@+/, "").toLowerCase()}`;
 }
 
 export function dailySyncCalls(accounts: readonly Account[], cadence: number) {

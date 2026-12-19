@@ -99,8 +99,6 @@ export function selectedDraft(active: DemosTaskDetail | undefined, source: Demos
     !source ||
     !READY_STATES.has(active.state) ||
     !READY_STATES.has(source.state) ||
-    active.tainted ||
-    source.tainted ||
     active.scope !== source.scope ||
     active.bot !== source.bot ||
     active.owner !== source.owner ||

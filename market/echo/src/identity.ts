@@ -167,7 +167,7 @@ function defaultModeForPlatform(pf: string): EchoAccountMode {
   return AUTO_FEED_PLATFORMS.has(normalizePlatformId(pf)) ? "auto" : "link_only";
 }
 
-export function toAcctUri(pfRaw: string, handleRaw: string): string {
+function toAcctUri(pfRaw: string, handleRaw: string): string {
   const pf = normalizePlatformId(pfRaw);
   const clean = handleRaw.trim().replace(/^@+/, "");
   const lower = clean.toLowerCase();
@@ -231,10 +231,19 @@ function canonicalAccountUrl(pfRaw: string, handleRaw: string, id?: string, fall
   return fallbackUrl;
 }
 
+export const UNLINKED_ACCOUNT_TARGET = "__accounts__";
+
 export function identityKeyOf(pfRaw: string, handleRaw: string): string {
   const pf = normalizePlatformId(pfRaw);
   const h = handleRaw.trim().replace(/^@+/, "").toLowerCase();
   return `${pf}:${h}`;
+}
+
+export function cityAccountRecordKey(pfRaw: string, handleRaw: string): string {
+  const pf = normalizePlatformId(pfRaw);
+  const norm = handleRaw.trim().replace(/^@+/, "").toLowerCase();
+  const safe = norm.replace(/[^a-z0-9._-]/g, (c) => `~${(c.codePointAt(0) ?? 0).toString(16)}~`);
+  return `acct~${pf}~${safe}`.slice(0, 240);
 }
 
 function buildStandardAccount(
