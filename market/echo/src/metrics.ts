@@ -100,6 +100,13 @@ interface CityRippleContext {
   readonly takes: readonly Take[];
   readonly archiveNotes: readonly { readonly ref: string; readonly kind: Material["kind"]; readonly url?: string; readonly at: number }[];
   readonly archiveFiles: readonly { readonly ref: string; readonly at: number }[];
+  readonly archiveDecks?: readonly { readonly ref: string; readonly title?: string; readonly at: number }[];
+  readonly archiveArticles?: readonly {
+    readonly workKey: string;
+    readonly refs: readonly string[];
+    readonly title?: string;
+    readonly at: number;
+  }[];
   readonly arcComments: readonly Item<ArcCommentBody>[];
   readonly arcConnects: readonly Item<ArcConnectBody>[];
   readonly sitePages: readonly Item<SitePage>[];
@@ -183,6 +190,18 @@ export function cityRipplesOf(event: EchoEvent, ctx: CityRippleContext): Compute
     materialRefs.add(f.ref);
     timestamps.push({ at: f.at, label: "档案文件" });
   }
+  const archiveDecks = ctx.archiveDecks ?? [];
+  for (const d of archiveDecks) {
+    materialRefs.add(d.ref);
+    timestamps.push({ at: d.at, label: d.title || "档案回放" });
+  }
+  const archiveArticles = ctx.archiveArticles ?? [];
+  for (const a of archiveArticles) {
+    materialRefs.add(a.workKey);
+    for (const r of a.refs) materialRefs.add(r);
+    notesCount += 1;
+    timestamps.push({ at: a.at, label: a.title || "档案纪要" });
+  }
   const activeConnects = ctx.arcConnects.filter((c) => c.body.off !== true);
   for (const c of activeConnects) {
     if (c.body.chan === event.id) materialRefs.add(c.body.to);
@@ -258,7 +277,8 @@ export function cityRipplesOf(event: EchoEvent, ctx: CityRippleContext): Compute
     }
   }
 
-  const materialsCount = notesCount + linksCount + ctx.archiveFiles.length;
+  const filesCount = ctx.archiveFiles.length + archiveDecks.length;
+  const materialsCount = notesCount + linksCount + filesCount;
   const total = visibleSays.length + eventTakes.length + materialsCount + eventComments.length + essays.length + notes.length;
   const retained = eventTakes.length > 0 || materialsCount > 0 || essays.length > 0;
 
@@ -281,7 +301,7 @@ export function cityRipplesOf(event: EchoEvent, ctx: CityRippleContext): Compute
         materials: materialsCount,
         notes: notesCount,
         links: linksCount,
-        files: ctx.archiveFiles.length,
+        files: filesCount,
         comments: eventComments.length,
         connects: connectsCount,
       },

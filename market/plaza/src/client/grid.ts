@@ -23,8 +23,8 @@ export function arrange(items: readonly PlazaWork[], width: number, limit: numbe
     const top = Math.min(...ends);
     const col = ends.indexOf(top);
     const cover = work.cover;
-    const ratio = cover?.w && cover.h ? cover.w / cover.h : work.kind === "video" ? 16 / 9 : work.kind === "article" ? 1.6 : 1;
-    const reading = work.kind === "article";
+    const reading = work.kind === "recap" || work.kind === "article";
+    const ratio = cover?.w && cover.h ? cover.w / cover.h : work.kind === "video" ? 16 / 9 : reading ? 1.6 : 1;
     const media = reading ? (cover ? Math.round(size * 0.55) : 0) : Math.round(size / Math.max(0.5, Math.min(2.3, ratio)));
     const height = media + (reading ? Math.max(224, Math.min(276, Math.round(size * 0.6 + 110))) : 0);
     const bottom = top + height;

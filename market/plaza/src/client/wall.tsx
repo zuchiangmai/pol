@@ -229,7 +229,8 @@ function CreatorName({ person, useName }: { readonly person: Creator; readonly u
 function Preview({ work, page, active, height }: { work: PlazaWork; page: PlazaProps; active: boolean; height: number }) {
   const edition = editionOf(work, lang());
   const seatDids = page.usePlaza((p) => p.seatDids);
-  const title = edition?.title || work.title || page.t("Recap");
+  const kindLabel = work.kind === "recap" ? page.t("Recap") : page.t("Article");
+  const title = edition?.title || work.title || kindLabel;
   const rawCreators = (edition ?? work).creator;
   const creators = useMemo(() => uniqueCreators(rawCreators, seatDids), [rawCreators, seatDids]);
   const cid = edition?.cid;
@@ -292,7 +293,7 @@ function Preview({ work, page, active, height }: { work: PlazaWork; page: PlazaP
     <span className="pz-preview" style={{ height }}>
       <span className="pz-reading-label">
         <BookOpen size={16} aria-hidden="true" />
-        {page.t("Recap")}
+        {kindLabel}
       </span>
       {edition && active && !direct
         ? (page.renderSlot(
@@ -444,7 +445,9 @@ function Gallery({ scroll, page, frame, works, ranking, codes, position, save, f
       <div className="pz-grid" ref={wall} style={{ height: grid.height }}>
         {tiles.map(({ work, top: y, bottom, left, media }) => {
           const near = height ? y < top + height * 1.25 && bottom > top - height * 0.2 : y === 0;
-          const kind = work.kind === "article" ? t("Recap") : work.kind === "photo" ? t("Photo") : t("Video");
+          const isReading = work.kind === "recap" || work.kind === "article";
+          const kind =
+            work.kind === "recap" ? t("Recap") : work.kind === "article" ? t("Article") : work.kind === "photo" ? t("Photo") : t("Video");
           const label = editionOf(work, language)?.title || work.title;
           const href = `/plaza/work/${recordSlug(work.id, label, codes)}`;
           const remember = (element: HTMLElement) => {
@@ -468,7 +471,7 @@ function Gallery({ scroll, page, frame, works, ranking, codes, position, save, f
                   if (e.key === "Enter") remember(e.currentTarget);
                 }}
               >
-                {work.kind === "article" && <Preview work={work} page={page} active={near} height={bottom - y - media} />}
+                {isReading && <Preview work={work} page={page} active={near} height={bottom - y - media} />}
                 {media > 0 && (
                   <span className="pz-media" style={{ height: media }}>
                     {work.cover && near && (!view.moving || seenCovers.current.has(work.cover.cid)) && (
@@ -497,7 +500,7 @@ function Gallery({ scroll, page, frame, works, ranking, codes, position, save, f
                     )}
                   </span>
                 )}
-                {work.kind !== "article" && label && (
+                {!isReading && label && (
                   <span className="pz-hover" dir="auto">
                     {label}
                   </span>
@@ -648,10 +651,11 @@ export function WorksPage(page: PlazaProps) {
   const events = available ? plaza.events : NO_EVENTS;
   const reading = sub.startsWith("work/");
   const codes = useMemo(() => recordCodeMap(works.map(idOf)), [works]);
-  const work = useMemo(
-    () => (reading ? resolveRecordSlug(sub.slice(5), works, idOf, undefined, codes) : undefined),
-    [works, codes, reading, sub],
-  );
+  const work = useMemo(() => {
+    if (!reading) return undefined;
+    const target = sub.slice(5);
+    return resolveRecordSlug(target, works, idOf, (w) => w.title, codes) ?? works.find((w) => w.blockId === target);
+  }, [works, codes, reading, sub]);
   const event = work?.eventId ? events.find((e) => e.id === work.eventId) : undefined;
   const back = useCallback(() => (up ? up("/plaza") : go("/plaza", { replace: true })), [up, go]);
   useEffect(() => {

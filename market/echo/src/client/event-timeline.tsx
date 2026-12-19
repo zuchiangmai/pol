@@ -129,7 +129,7 @@ export function TurnoutAndCitySection({
                 </span>
               </div>
               <p className="ec-backlink-sub">
-                {t("{n1} notes · {n2} links · {n3} files · {n4} connections across collections", {
+                {t("{n1} text · {n2} links · {n3} files · {n4} connections across collections", {
                   n1: city.archive.notes,
                   n2: city.archive.links,
                   n3: city.archive.files,
@@ -141,8 +141,8 @@ export function TurnoutAndCitySection({
             {city.garden.essays.length > 0 ? (
               <div className="ec-backlink-card">
                 <div className="ec-backlink-top">
-                  <strong>{t("Residents’ Garden essays")}</strong>
-                  <span>{t("{n} essays", { n: city.garden.essays.length })}</span>
+                  <strong>{t("Residents’ Garden articles")}</strong>
+                  <span>{t("{n} articles", { n: city.garden.essays.length })}</span>
                 </div>
                 <div className="ec-essay-links">
                   {city.garden.essays.slice(0, 3).map((es) => (

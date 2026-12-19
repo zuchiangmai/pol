@@ -311,11 +311,11 @@ function FilterMenu({ page: { usePlaza, useCity, t, go }, filter, change }: Pick
   const labels: Record<WorkFilter["kind"], string> = {
     all: t("All"),
     photo: t("Photos"),
-    article: t("Recaps"),
     recap: t("Recaps"),
+    article: t("Articles"),
     video: t("Videos"),
   };
-  const kinds: WorkFilter["kind"][] = ["all", "photo", "article", "video"];
+  const kinds: WorkFilter["kind"][] = ["all", "photo", "recap", "article", "video"];
   const sorts: WorkFilter["sort"][] = ["recommended", "latest", "oldest"];
   const sortLabels = { recommended: t("Recommended"), latest: t("Latest"), oldest: t("Oldest") };
   const name = useId();
@@ -338,7 +338,7 @@ function FilterMenu({ page: { usePlaza, useCity, t, go }, filter, change }: Pick
         </button>
       </PopoverTrigger>
       <PopoverContent align="end" className="pz-sort" aria-label={title}>
-        {kinds.map((kind) => option(labels[kind], filter.kind === kind || (kind === "article" && filter.kind === "recap"), { kind }))}
+        {kinds.map((kind) => option(labels[kind], filter.kind === kind, { kind }))}
         <hr />
         {sorts.map((sort) => (
           <label key={sort} className="pz-row pz-order">

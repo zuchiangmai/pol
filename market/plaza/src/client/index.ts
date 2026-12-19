@@ -75,7 +75,7 @@ export function apply(ctx: Context): void {
   const flash: DeskWidget = {
     shape: "wide",
     shapes: ["row"],
-    what: () => sentence("plaza", "Photos and notes people shared at recent events"),
+    what: () => sentence("plaza", "Photos and posts people shared at recent events"),
   };
   const windowWidget: DeskWidget = {
     shape: "small",

@@ -342,3 +342,27 @@ test("tape and file conversions truncate titles and filenames without splitting 
   expect(convertedFile?.body.title).toBe(`${"F".repeat(118)}…`);
   for (const row of plan.done) expect(() => encode(asBody(row))).not.toThrow();
 });
+
+test("untitled V0.2 deck blocks fall back to title Replay", async () => {
+  const speaker = person();
+  const deckBlock: Entry = {
+    v: 3,
+    type: "arc/block",
+    by: speaker.id,
+    key: `did:key:${speaker.signer.pub}`,
+    deps: [],
+    links: [],
+    body: {
+      kind: "deck",
+      title: "",
+      pages: 2,
+      files: [{ file: doc, type: "application/pdf", size: 123 }],
+    },
+    at: T0 + 3000,
+  };
+  const tag = `polis:${CITY.slice(0, 16)}`;
+  const corpus = collect([{ tag, raw: JSON.stringify(await signV3(speaker.signer, deckBlock)) }]);
+  const plan = convert(corpus, { city: CITY, cityDid: CITY_DID, successor: standIn, withheld: withheld(corpus), reading: true });
+  const convertedDeck = plan.done.find((r) => r.type === "arc/deck");
+  expect(convertedDeck?.body.title).toBe("Replay");
+});

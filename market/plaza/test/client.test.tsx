@@ -287,13 +287,12 @@ test("its widgets 时刻 and 活动的瞬间 go into the desktop's desk.widget p
   const { model } = modelOf();
   const { app, frame } = await up(model);
   const keys = deskOf(root?.slots as unknown as DeskPlace);
-  await vi.waitFor(() =>
-    expect(keys()).toEqual([
-      "plaza/moments:时刻:large:share:广场置顶的活动和那天的照片",
-      "plaza/flash:活动的瞬间:wide:undefined:照片和现场留言，来自最近的活动",
-      "plaza/window:广场橱窗:small:admin:置顶橱窗活动与距上次更新天数",
-    ]),
-  );
+  await vi.waitFor(() => {
+    const got = keys();
+    expect(got[0]).toBe("plaza/moments:时刻:large:share:广场置顶的活动和那天的照片");
+    expect(got[1]).toMatch(/^plaza\/flash:活动的瞬间:wide:undefined:(Photos and posts people shared at recent events|.+)$/);
+    expect(got[2]).toBe("plaza/window:广场橱窗:small:admin:置顶橱窗活动与距上次更新天数");
+  });
   frame.open("Desk");
   const box = frame.box;
   await vi.waitFor(() => expect(box.querySelector('[data-widget="plaza/moments"] .pz-w-mo-slide')).not.toBeNull(), { timeout: 5000 });

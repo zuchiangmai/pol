@@ -11,6 +11,7 @@ import {
 
 test("bakeStaticSite renders pure clean static /index.html and /<slug>/index.html in publish mode and plaintext-only bindings in preview mode", () => {
   const base = defaultStudioDraft({ name: "林清禾", bio: "声音田野记录", now: Date.UTC(2026, 11, 3) });
+  expect(base.profile.secArticlesTitle).toBe("文章");
   const studio = {
     ...base,
     profile: {

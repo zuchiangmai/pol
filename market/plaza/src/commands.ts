@@ -125,8 +125,8 @@ const materialSchema = s.object({
   who: s.optional(s.string()),
 });
 
-const workKind = s.oneOf("photo", "article", "video");
-const filterWorkKind = s.oneOf("photo", "article", "recap", "video");
+const workKind = s.oneOf("photo", "recap", "article", "video");
+const filterWorkKind = s.oneOf("photo", "recap", "article", "video");
 const editionSchema = s.object({ ...creatorFields, key: s.string(), lang: s.string(), title: s.string() });
 const workSchema = s.object({
   id: s.string(),
@@ -147,7 +147,7 @@ const workCursor: Schema<string | null> = {
   is: (value: unknown): value is string | null => value === null || typeof value === "string",
   field: { type: "any" },
 };
-const workLanguage = s.optional(s.doc(s.text(40), "Preferred manuscript language, such as en or zh-Hans"));
+const workLanguage = s.optional(s.doc(s.text(40), "Preferred work language, such as en or zh-Hans"));
 function exactWork(snap: Plaza, id: string) {
   return snap.works?.find((w) => w.id === id || w.blockId === id);
 }
@@ -308,12 +308,12 @@ export const settingsCommands = ["rules", "configure", "setCover"] as const sati
 export function plazaCommands(ops: PlazaCommandOps) {
   const defs = {
     works: cmd({
-      doc: "Browse recommended photos, recaps and videos with related events and explicit credits.",
+      doc: "Browse recommended photos, recaps, articles, and videos with related events and explicit credits.",
       effect: "read",
       args: s.object({
         q: s.optional(s.doc(s.string(256), "Search titles, creators or events")),
         eventId: s.optional(s.doc(s.text(), "Full event ID returned by plaza.list")),
-        kind: s.optional(s.doc(filterWorkKind, "Filter by medium: photo, recap or video")),
+        kind: s.optional(s.doc(filterWorkKind, "Filter by medium: photo, recap, article, or video")),
         lang: workLanguage,
         sort: s.optional(
           s.doc(
@@ -388,7 +388,7 @@ export function plazaCommands(ops: PlazaCommandOps) {
       doc: "List curated plaza events, upcoming events, and resident scholars with optional search and filters.",
       effect: "read",
       args: s.object({
-        q: s.optional(s.doc(s.string(256), "Full-text query matching event titles, organizers, tags, notes, or recordings")),
+        q: s.optional(s.doc(s.string(256), "Full-text query matching event titles, organizers, tags, posts, text, or audio")),
         tab: s.optional(s.doc(s.oneOf("all", "shown", "hidden", "library", "heroes", "scenes"), "Subset filter (default all)")),
         rule: s.optional(s.doc(s.string(80), "Filter events matching the given theme rule ID")),
         limit: s.optional(s.doc(s.int(), "Maximum number of events to return")),

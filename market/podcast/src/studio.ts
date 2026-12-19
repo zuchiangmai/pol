@@ -1,7 +1,9 @@
 import {
   type AppContext,
+  type ArchiveMaterialItem,
   calendarFromHeld,
   cell,
+  cleanManuscript,
   type DomainCalendarSnap,
   derive,
   domainCalendarOf,
@@ -10,11 +12,13 @@ import {
   extractTapeQuotes,
   type FoldedFormEntry,
   type FoldedSpaces,
+  fromUtf8,
   type HeldRecord,
   isPodcastSpace,
   keepSame,
   local,
   localReady,
+  materialWorkKind,
   newKey,
   type PAGE_SERVICES,
   podcastSpacesOf,
@@ -83,6 +87,7 @@ export type PodcastCtx = AppContext<PodcastRequired, PodcastOptional>;
 const EMPTY_FOLDED_SPACES: FoldedSpaces = { spaces: [], holds: [] };
 
 const HISTORY = 100;
+const MAX_ARTICLE_TEXT_ITEMS = 64;
 const MAX_STT_WAIT_MS = 40 * 60_000;
 const MAX_TRANSIENT_RETRIES = 3;
 const TRANSIENT_WORDS = new Set(["offline", "timeout", "busy"]);
@@ -675,6 +680,79 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
   void ctx.city.refresh().catch(() => undefined);
   const loaded = loadLocal().catch(() => undefined);
 
+  const articleTextsCell = cell<ReadonlyMap<string, { readonly excerpt: string; readonly fullText: string }>>(new Map());
+  const triedArticleCids = new Set<string>();
+
+  const requestArticleText = (cid: string, pages: number | undefined): void => {
+    if (disposed || !cid || triedArticleCids.has(cid)) return;
+    triedArticleCids.add(cid);
+    while (triedArticleCids.size > MAX_ARTICLE_TEXT_ITEMS * 2) {
+      const oldest = triedArticleCids.values().next().value;
+      if (oldest === undefined) break;
+      triedArticleCids.delete(oldest);
+    }
+    void ctx.files
+      .read(cid)
+      .then((bytes) => {
+        if (disposed || !bytes) return;
+        const text = fromUtf8(bytes);
+        if (!text) return;
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(text);
+        } catch {
+          return;
+        }
+        const manuscript = cleanManuscript(parsed, pages && pages > 0 ? pages : undefined);
+        if (!manuscript) return;
+        const lead = manuscript.lead?.trim() ?? "";
+        const blocks = [
+          lead,
+          ...manuscript.sections.flatMap((sec) => [
+            sec.title?.trim() ?? "",
+            ...sec.paragraphs.filter((p) => p.kind !== "figure").map((p) => p.text.trim()),
+          ]),
+        ].filter(Boolean);
+        const fullText = blocks.join("\n\n");
+        const excerpt = lead || (blocks[0] ?? "").slice(0, 240);
+        if (!fullText && !excerpt) return;
+        const next = new Map(articleTextsCell.getSnapshot());
+        next.delete(cid);
+        next.set(cid, { excerpt, fullText });
+        while (next.size > MAX_ARTICLE_TEXT_ITEMS) {
+          const oldest = next.keys().next().value;
+          if (oldest === undefined) break;
+          next.delete(oldest);
+        }
+        articleTextsCell.set(next);
+      })
+      .catch(() => undefined);
+  };
+
+  const enrichPickerMaterials = (
+    items: readonly ArchiveMaterialItem[],
+    takesByItemId: ReadonlyMap<string, Take>,
+    articleTexts: ReadonlyMap<string, { readonly excerpt: string; readonly fullText: string }>,
+  ): readonly ArchiveMaterialItem[] =>
+    items.map((item) => {
+      const resolvedKind = materialWorkKind(item);
+      const matchedTake = !item.tapeKey ? takesByItemId.get(item.id) : undefined;
+      const artCid = item.article?.articles[0]?.cid ?? (item.fileMime === "application/json" ? item.fileCid : undefined);
+      let hydrated: { readonly excerpt: string; readonly fullText: string } | undefined;
+      if (artCid && !item.fullText) {
+        hydrated = articleTexts.get(artCid);
+        if (!hydrated) requestArticleText(artCid, item.article?.pages);
+      }
+      if (resolvedKind === item.workKind && !matchedTake && !hydrated) return item;
+      return {
+        ...item,
+        workKind: resolvedKind,
+        ...(matchedTake ? { tapeKey: matchedTake.key } : {}),
+        ...(hydrated && !item.excerpt && hydrated.excerpt ? { excerpt: hydrated.excerpt } : {}),
+        ...(hydrated?.fullText && !item.fullText ? { fullText: hydrated.fullText } : {}),
+      };
+    });
+
   let last: PodcastSnapshot | undefined;
   const studio = derive(
     [
@@ -693,6 +771,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
       historyCell,
       sttCell,
       calendarSource,
+      articleTextsCell,
     ],
     (
       shows,
@@ -710,6 +789,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
       history,
       sttAvailable,
       cal,
+      articleTexts,
     ): PodcastSnapshot => {
       const me = city.me ?? "";
       const now = ctx.clock.now();
@@ -790,8 +870,8 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
         episodes: me ? episodes.filter((e) => e.by === me) : [],
         tapeTakes: visibleTapes,
         channels: resolved.channels,
-        archiveMaterials: resolved.archiveMaterials,
-        privateMaterials: resolved.ownPrivateMaterials,
+        archiveMaterials: enrichPickerMaterials(resolved.archiveMaterials, resolved.takesByItemId, articleTexts),
+        privateMaterials: enrichPickerMaterials(resolved.ownPrivateMaterials, resolved.takesByItemId, articleTexts),
         room,
         history,
       };

@@ -209,7 +209,7 @@ export function eventHeadlineText(
   if (p.liveQuestions > 0) cityBits.push(t("{n} live questions", { n: p.liveQuestions }));
   if (p.tapeTakes > 0) cityBits.push(t("{n} recordings", { n: p.tapeTakes }));
   if (p.archiveMaterials > 0) cityBits.push(t("{n} archive items", { n: p.archiveMaterials }));
-  if (p.gardenEssays > 0) cityBits.push(t("{n} Garden essays", { n: p.gardenEssays }));
+  if (p.gardenEssays > 0) cityBits.push(t("{n} Garden articles", { n: p.gardenEssays }));
   const cityText = cityBits.length > 0 ? t("In-city artifacts: {items}", { items: cityBits.join(t(", ")) }) : t("No in-city artifacts yet");
 
   const outwardText =

@@ -367,10 +367,11 @@ export function WorkReader({ work, event, page, onEvent }: ReaderProps): ReactNo
   const [attempt, setAttempt] = useState(0);
   const edition = (picked?.id === work.id ? work.editions?.find((v) => v.key === picked.key) : undefined) ?? editionOf(work, lang());
   const credits = edition ?? work;
-  const kind = work.kind === "article" ? t("Recap") : work.kind === "video" ? t("Video") : t("Photo");
+  const kind =
+    work.kind === "recap" ? t("Recap") : work.kind === "article" ? t("Article") : work.kind === "video" ? t("Video") : t("Photo");
   const title = edition?.title || work.title || kind;
   const source = { blockId: work.blockId, language: edition?.key ?? "", lang: edition?.lang ?? "" };
-  const article = work.kind === "article";
+  const article = work.kind === "recap" || work.kind === "article";
   const cid = article ? edition?.cid : undefined;
   const direct = Boolean(cid && readArticle);
   const requestKey = cid ? `${cid}:${work.slides?.pages ?? 0}:${attempt}` : "";

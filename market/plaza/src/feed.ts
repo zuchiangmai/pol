@@ -12,7 +12,6 @@ import {
   fromUtf8,
   type Happening,
   type Item,
-  isManuscript,
   keepSame,
   localReady,
   type Manuscript,
@@ -73,10 +72,11 @@ const MAX_ARTICLE_CACHE = 64;
 const UNCAPTIONED_FIGURE_SENTINEL = "__plaza_uncaptioned_figure__";
 
 export function cleanPlazaManuscript(raw: unknown, maxPages = Number.POSITIVE_INFINITY): Manuscript | null {
-  if (raw === null || typeof raw !== "object" || Array.isArray(raw) || typeof (raw as { lang?: unknown }).lang !== "string") {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
     return null;
   }
   const source = raw as Record<string, unknown>;
+  if (source.lang !== undefined && typeof source.lang !== "string") return null;
   if (!Array.isArray(source.sections)) return null;
   const photoAliases = new Map<string, string>();
   let aliasSeq = 0;
@@ -104,7 +104,7 @@ export function cleanPlazaManuscript(raw: unknown, maxPages = Number.POSITIVE_IN
     return { ...secMap, paragraphs };
   });
   const cleaned = cleanManuscript({ ...source, sections: normalizedSections }, maxPages);
-  if (!cleaned || !isManuscript(cleaned)) return null;
+  if (!cleaned) return null;
   const sections = cleaned.sections.map((sec) => ({
     ...sec,
     paragraphs: sec.paragraphs.map((p) => {
@@ -1066,7 +1066,7 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
 
       const works = domainArc?.works ?? data.works(city, calHint, files, decks);
       const deckRefSet = new Set(decks.map((d) => ref(d.by, d.key)));
-      const standaloneRecaps = works.filter((w) => w.kind === "article" && !deckRefSet.has(w.id));
+      const standaloneRecaps = works.filter((w) => (w.kind === "recap" || w.kind === "article") && !deckRefSet.has(w.id));
       const publicHeldOrNear = visibleCalendar.filter((e) => isPublicEvent(e) && e.body.start <= now + 21 * 86_400_000);
       const residents = residentsOf(data.cards, data.names, data.links, city, data.indexes, data.pages);
       const residentCount = Math.max(city.residents.length, residents.length);

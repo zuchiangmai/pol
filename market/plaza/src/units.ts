@@ -300,19 +300,22 @@ export function projectDomainArchive(arc: ArchiveDomainSnap, city: CityView, lin
     const key = splitKey(b.ref, b.by, b.id);
     const archivedFlag = b.archived === true ? { archived: true as const } : {};
     const isStandaloneArticle =
-      b.workKind === "article" || (b.kind === "article" && b.workKind !== "recap" && event === undefined && !b.ref.startsWith("deck:"));
+      b.workKind === "article" ||
+      b.ref.startsWith("article:") ||
+      (b.kind === "article" && b.workKind !== "recap" && event === undefined && !b.ref.startsWith("deck:"));
     const isStandaloneRecap =
       !isStandaloneArticle && (b.kind === "recap" || b.workKind === "recap" || (b.kind === "article" && Boolean(b.articleCredits?.size)));
     const isLegacyDeckRecap = b.kind === "deck" && b.workKind !== "replay" && !splitDeckRefs.has(b.ref) && Boolean(b.articleCredits?.size);
+    const isWrittenWork = (isStandaloneArticle && Boolean(b.articleCredits?.size)) || isStandaloneRecap || isLegacyDeckRecap;
 
-    if (!b.pending && !b.missingEvent && (b.kind === "image" || b.kind === "video" || isStandaloneRecap || isLegacyDeckRecap)) {
+    if (!b.pending && !b.missingEvent && (b.kind === "image" || b.kind === "video" || isWrittenWork)) {
       const file = b.kind === "video" ? b.files?.[0] : undefined;
-      const slideFile = isStandaloneRecap || isLegacyDeckRecap ? b.files?.[0] : undefined;
+      const slideFile = isWrittenWork ? b.files?.[0] : undefined;
       const editions: WorkArticle[] = [];
       for (const [editionKey, credit] of b.articleCredits ?? []) {
         if (credit.pending) continue;
         const article = b.articles?.get(editionKey);
-        if (article && !isManuscript(article)) continue;
+        if (article && isLegacyDeckRecap && !isManuscript(article)) continue;
         const cid = credit.cid ?? credit.file;
         const editionCreator = credit.creator?.map((c) => {
           const normalized = normalizeLegacyCompilerRole(c.roleName);
@@ -333,13 +336,14 @@ export function projectDomainArchive(arc: ArchiveDomainSnap, city: CityView, lin
               return normalized && normalized !== c.roleName ? { ...c, roleName: normalized } : c;
             })
           : b.creator;
-      const rawDeckRef = isStandaloneRecap ? (b.deckRef ?? (b.ref.startsWith("deck:") ? b.ref.slice(5) : undefined)) : undefined;
+      const rawDeckRef =
+        isStandaloneRecap || isStandaloneArticle ? (b.deckRef ?? (b.ref.startsWith("deck:") ? b.ref.slice(5) : undefined)) : undefined;
       const useLegacyDeckRef = Boolean(rawDeckRef && (!b.ref.startsWith("work:") || (deckRefCounts.get(rawDeckRef) ?? 0) <= 1));
       const workRef = useLegacyDeckRef && rawDeckRef ? rawDeckRef : b.ref;
       const workBlockId = useLegacyDeckRef && rawDeckRef ? recapBlockId(rawDeckRef) : b.id;
 
       const resolvedPhotos: PlazaWorkPhoto[] = [];
-      if (isStandaloneRecap || isLegacyDeckRecap) {
+      if (isWrittenWork) {
         const seenPhotoIds = new Set<string>();
         const pushPhoto = (photo: PlazaWorkPhoto | undefined) => {
           if (!photo || seenPhotoIds.has(photo.id)) return;
@@ -361,6 +365,7 @@ export function projectDomainArchive(arc: ArchiveDomainSnap, city: CityView, lin
         {
           ref: workRef,
           kind: b.kind,
+          workKind: isStandaloneArticle ? "article" : isStandaloneRecap || isLegacyDeckRecap ? "recap" : b.kind,
           title: b.title,
           at: b.at,
           ...(event ? { eventRef: event } : {}),

@@ -128,7 +128,7 @@ test("direct Recap reader renders slide-less manuscripts with uncaptioned room p
   const slideLessRecap: PlazaWork = {
     id: "work:sleep-recap",
     blockId: "c".repeat(64),
-    kind: "article",
+    kind: "recap",
     title: "Fallback Title",
     at: 2000,
     photos: [

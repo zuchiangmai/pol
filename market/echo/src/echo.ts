@@ -1,5 +1,6 @@
 import {
   type AppContext,
+  articleWorkGroupKey,
   cell,
   checkedIn,
   creatorMatches,
@@ -592,6 +593,8 @@ export function echoOf(ctx: Ctx): EchoModel {
       const postNotes = data.visiblePosts(view, allCalendar);
       const archiveItems = data.archive(view);
       const archiveFiles = data.archiveFiles(view);
+      const archiveDecks = data.archiveDecks(view);
+      const archiveArticles = data.archiveArticles(view);
       const byEventArchiveNotes = new Map<string, { ref: string; kind: Material["kind"]; url?: string; at: number }[]>();
       const allCityArchivedUrls = new Set<string>();
       for (const item of archiveItems) {
@@ -615,6 +618,47 @@ export function echoOf(ctx: Ctx): EchoModel {
         const arr = byEventArchiveFiles.get(f.body.event) ?? [];
         arr.push({ ref: ref(f.by, f.key), at: f.at });
         byEventArchiveFiles.set(f.body.event, arr);
+      }
+      const takeEventByRef = new Map<string, string>();
+      for (const t of data.takes) {
+        if (t.body.event) takeEventByRef.set(ref(t.by, t.key), t.body.event);
+      }
+      const deckEventByRef = new Map<string, string>();
+      const byEventArchiveDecks = new Map<string, { ref: string; title?: string; at: number }[]>();
+      for (const d of archiveDecks) {
+        const dRef = ref(d.by, d.key);
+        const evRef = d.body.event || (d.body.take ? takeEventByRef.get(d.body.take) : undefined);
+        if (!evRef) continue;
+        deckEventByRef.set(dRef, evRef);
+        const arr = byEventArchiveDecks.get(evRef) ?? [];
+        arr.push({ ref: dRef, ...(d.body.title ? { title: d.body.title } : {}), at: d.at });
+        byEventArchiveDecks.set(evRef, arr);
+      }
+      const byEventArticleGroups = new Map<string, Map<string, { workKey: string; refs: string[]; title?: string; at: number }>>();
+      for (const a of archiveArticles) {
+        if (a.by === to && a.body.lang === "" && !a.body.title && !a.body.kind && !a.body.work && a.key.endsWith("-orig")) continue;
+        const evRef = a.body.event || (a.body.deck ? deckEventByRef.get(a.body.deck) : undefined);
+        if (!evRef) continue;
+        const workKey = articleWorkGroupKey(a);
+        const aRef = ref(a.by, a.key);
+        let groups = byEventArticleGroups.get(evRef);
+        if (!groups) {
+          groups = new Map();
+          byEventArticleGroups.set(evRef, groups);
+        }
+        const existing = groups.get(workKey);
+        if (existing) {
+          existing.refs.push(aRef);
+          if (!existing.title && a.body.title) existing.title = a.body.title;
+          if (a.at < existing.at) existing.at = a.at;
+        } else {
+          groups.set(workKey, {
+            workKey,
+            refs: [aRef],
+            ...(a.body.title ? { title: a.body.title } : {}),
+            at: a.at,
+          });
+        }
       }
 
       const pictures = new Map(
@@ -709,6 +753,8 @@ export function echoOf(ctx: Ctx): EchoModel {
           takes: data.takes,
           archiveNotes: byEventArchiveNotes.get(h.ref) ?? [],
           archiveFiles: byEventArchiveFiles.get(h.ref) ?? [],
+          archiveDecks: byEventArchiveDecks.get(h.ref) ?? [],
+          archiveArticles: [...(byEventArticleGroups.get(h.ref)?.values() ?? [])],
           arcComments: data.arcComments,
           arcConnects: data.arcConnects,
           sitePages: data.sitePages,
@@ -2005,7 +2051,7 @@ export function echoOf(ctx: Ctx): EchoModel {
       const w = requireWatchManager(targetId);
       const cleanText = text.trim().slice(0, NOTE_MAX);
       if (!cleanText) return;
-      const cleanTitle = (title.trim() || `${w.title} · Recap note`).slice(0, 120);
+      const cleanTitle = (title.trim() || `${w.title} · Debrief`).slice(0, 120);
       const itemKey = newKey(ctx.clock.now(), `echo-note:${w.id}`);
       const eventField = w.kind === "event" ? (w.eventRef ?? (echo.getSnapshot().reports.has(w.id) ? w.id : undefined)) : undefined;
       await Materials.put(ctx.store, {

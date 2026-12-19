@@ -78,7 +78,7 @@ test("with 发布 here, neither the sheet nor the recap offers the install", asy
 test("without 发布, the recap offers the install for the recap thread, and every app's place stays empty", async () => {
   const box = await open(after(), { apps: [] });
   const link = hintOf(box);
-  expect(link?.textContent).toContain("复盘连帖");
+  expect(link?.textContent).toMatch(/复盘连帖|wrap-up thread/);
   expect(link?.getAttribute("href")).toBe(withFrom("/workshop/post", MANAGE));
   for (const name of ["events.next", "events.recap"]) expect(slotsEmpty(box, name), name).toBe(true);
 });

@@ -357,3 +357,24 @@ test("standalone /health omits anti-framing headers while all city and traversal
   expect(missingUri.headers.get("content-security-policy")).toBe("frame-ancestors 'none'");
   expect(missingUri.headers.get("x-frame-options")).toBe("DENY");
 });
+
+test("/plaza/ paths invoke head/preview so shared Plaza work links emit rich OpenGraph tags", async () => {
+  await start({ page: BUILT });
+  host?.ctx.on(
+    "head/preview",
+    async (reqPath: string) =>
+      reqPath === "/plaza/work/cool-rooms-kkw464e"
+        ? {
+            personal: false,
+            title: "Why Cool Rooms Deepen Slow-Wave Sleep",
+            description: "Thermal gradient mechanisms from the audio session.",
+            article: true,
+          }
+        : undefined,
+    true,
+  );
+  const html = await text(page("/plaza/work/cool-rooms-kkw464e"));
+  expect(html).toContain('property="og:type" content="article"');
+  expect(html).toContain('property="og:title" content="Why Cool Rooms Deepen Slow-Wave Sleep"');
+  expect(html).toContain('property="og:description" content="Thermal gradient mechanisms from the audio session."');
+});

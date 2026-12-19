@@ -1,6 +1,7 @@
 import {
   type AppContext,
   Marks as ArchiveMarks,
+  articleWorkGroupKey,
   type CityHold,
   type CitySpace,
   type CityView,
@@ -10,6 +11,7 @@ import {
   clock,
   DEFAULT_SPACE_HOLD_MS,
   Decisions,
+  DeckArticles,
   DeckMaterials,
   type DomainCalendarSnap,
   defineTable,
@@ -1414,15 +1416,26 @@ export function eventsBundleOf(ctx: Ctx): {
       const e = freshById(eventId);
       const city = ctx.city.now();
       const q = { to: e.polis };
-      const [pictures, hidden, put] = await Promise.all([
+      const [pictures, articles, decks, items, hidden, put] = await Promise.all([
         FileMaterials.list(ctx.store, q),
+        DeckArticles.list(ctx.store, q),
+        DeckMaterials.list(ctx.store, q),
+        Materials.list(ctx.store, q),
         Hidden.list(ctx.store, q),
         ArchiveMarks.list(ctx.store, q),
       ]);
       const office = reviewersOf(city);
       const coordinators = new Set(city.holders.coordinator);
       const gone = new Set(hidden.filter((h) => office.has(h.by)).map((h) => h.key));
-      const authors = new Map(pictures.map((p) => [ref(p.by, p.key), p.by]));
+      const authors = new Map<string, string>();
+      for (const p of pictures) authors.set(ref(p.by, p.key), p.by);
+      for (const d of decks) authors.set(ref(d.by, d.key), d.by);
+      for (const it of items) authors.set(ref(it.by, it.key), it.by);
+      for (const a of articles) {
+        authors.set(ref(a.by, a.key), a.by);
+        const gk = articleWorkGroupKey(a);
+        if (!authors.has(gk)) authors.set(gk, a.by);
+      }
       const newest = new Map<string, string>();
       for (const m of put) {
         const k = `${m.key}\u0000${m.by}`;
@@ -1430,15 +1443,42 @@ export function eventsBundleOf(ctx: Ctx): {
         newest.set(k, m.body.to);
         if (m.body.to !== "open" && (authors.get(m.key) === m.by || (coordinators.has(m.by) && m.body.to !== "mine"))) gone.add(m.key);
       }
+      const seen = new Set<string>();
       const out: { id: string; type: string; title: string }[] = [];
-      for (const p of pictures) {
-        const file: Record<string, unknown> = { ...p.body.file };
+      const addCover = (raw: unknown, title: string): void => {
+        if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return;
+        const file = raw as Record<string, unknown>;
         const cid = typeof file.cid === "string" ? file.cid : file.ref !== undefined ? String(file.ref) : "";
         const type = typeof file.type === "string" ? file.type : typeof file.mime === "string" ? file.mime : "";
-        if (p.body.event !== e.id || p.body.kind !== "image" || p.body.private === true || gone.has(ref(p.by, p.key))) continue;
-        if (cid === "" || !type.startsWith("image/")) continue;
+        if (cid === "" || !type.startsWith("image/") || seen.has(cid)) return;
+        seen.add(cid);
         offered.set(cid, type);
-        out.push({ id: cid, type, title: p.body.title });
+        out.push({ id: cid, type, title });
+      };
+      for (const p of pictures) {
+        if (p.body.event !== e.id || p.body.kind !== "image" || p.body.private === true || gone.has(ref(p.by, p.key))) continue;
+        addCover(p.body.file, p.body.title);
+      }
+      const deckEventByRef = new Map<string, string>();
+      const deckTitleByRef = new Map<string, string>();
+      for (const d of decks) {
+        const dRef = ref(d.by, d.key);
+        if (d.body.event) deckEventByRef.set(dRef, d.body.event);
+        deckTitleByRef.set(dRef, d.body.title);
+        if (d.body.event !== e.id || d.body.private === true || gone.has(dRef)) continue;
+        if (d.body.cover) addCover(d.body.cover, d.body.title);
+      }
+      for (const a of articles) {
+        const aRef = ref(a.by, a.key);
+        const gk = articleWorkGroupKey(a);
+        const evRef = a.body.event ?? (a.body.deck ? deckEventByRef.get(a.body.deck) : undefined);
+        if (evRef !== e.id || a.body.private === true || gone.has(aRef) || gone.has(gk) || (a.body.deck && gone.has(a.body.deck))) continue;
+        const title = a.body.title?.trim() || (a.body.deck ? deckTitleByRef.get(a.body.deck) : undefined) || e.title;
+        if (a.body.cover) addCover(a.body.cover, title);
+      }
+      for (const it of items) {
+        if (it.body.event !== e.id || it.body.private === true || gone.has(ref(it.by, it.key))) continue;
+        for (const fig of it.body.publication?.figures ?? []) addCover(fig, it.body.title);
       }
       return out;
     },

@@ -1,4 +1,6 @@
 import {
+  archiveArticlesFromHeld,
+  archiveDecksFromHeld,
   archiveFilesFromHeld,
   archiveFromHeld,
   archivePublicAccess,
@@ -12,6 +14,8 @@ import {
   type CohortDefBody,
   CohortDefs,
   calendarFromHeld,
+  type DeckArticle,
+  type DeckMaterial,
   EMPTY_PATHS,
   type EventBody,
   Events,
@@ -79,6 +83,8 @@ interface EchoSlice {
   readonly calendar: (city: CityView) => readonly Happening[];
   readonly archive: (city: CityView) => readonly Item<Material>[];
   readonly archiveFiles: (city: CityView) => readonly Item<FileMaterial>[];
+  readonly archiveDecks: (city: CityView) => readonly Item<DeckMaterial>[];
+  readonly archiveArticles: (city: CityView) => readonly Item<DeckArticle>[];
   readonly files: readonly Item<FileMaterial>[];
   readonly arcComments: readonly Item<ArcCommentBody>[];
   readonly arcConnects: readonly Item<ArcConnectBody>[];
@@ -140,9 +146,9 @@ export function echoUnit(city: string): Unit<Paths<HeldRecord>, EchoSlice> {
       { to: city, type: "sola/auto" },
       { to: city, by: city, type: "v02/link" },
       { to: city, by: city, type: "ev/*" },
-      { to: city, by: city, type: "arc/item" },
+      { to: city, by: city, type: "arc/*" },
     ],
-    version: 3,
+    version: 4,
     init: () => EMPTY_PATHS,
     apply(state, record, draft) {
       if (record.header.to !== city || !isRelevant(record.header.type)) return state;
@@ -168,6 +174,8 @@ export function echoUnit(city: string): Unit<Paths<HeldRecord>, EchoSlice> {
         calendar: (view) => calendarFromHeld(all, view, v02),
         archive: (view) => archiveFromHeld(all, view, v02),
         archiveFiles: (view) => archiveFilesFromHeld(all, view),
+        archiveDecks: (view) => archiveDecksFromHeld(all, view, v02),
+        archiveArticles: (view) => archiveArticlesFromHeld(all, view, v02),
         files: parseHeld(all, FileMaterials, city),
         arcComments: parseHeld(all, ArcComments, city),
         arcConnects: parseHeld(all, ArcConnects, city),

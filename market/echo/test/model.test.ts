@@ -662,3 +662,69 @@ test("creator watch auto-includes bound handle channels (wx, x) on saveWatch and
   expect(startCalls[0]?.channels).not.toContain("reddit");
   expect(startCalls[0]?.accounts).toEqual(["wx:zuchiangmai", "x:4seasDeSoc"]);
 });
+
+test("Echo folds Replay (arc/deck) and Recap/Article (arc/article) counts and publishes Debrief titles by default", async () => {
+  const dev = start(echo, {
+    me: HOST,
+    roles: [],
+    residents: [COORD, HOST, RES],
+    now: NOW,
+    offline: true,
+  });
+  dev.office("coordinator", [COORD]);
+  plant(dev);
+  dev.seed(RES, {
+    type: "arc/deck",
+    key: "talk-replay",
+    to: CITY,
+    at: START + 1_200_000,
+    body: {
+      title: "城邦夜谈回放",
+      pages: 5,
+      files: [{ cid: "cid-slides", type: "application/pdf", size: 120 }],
+      event: TALK,
+    },
+  });
+  dev.seed(RES, {
+    type: "arc/article",
+    key: "talk-recap:en",
+    to: CITY,
+    at: START + 1_800_000,
+    body: {
+      kind: "recap",
+      work: "talk-recap",
+      title: "Night Talk Recap",
+      event: TALK,
+      lang: "en",
+      file: "cid-recap-en",
+      size: 100,
+    },
+  });
+  dev.seed(RES, {
+    type: "arc/article",
+    key: "talk-recap:zh-Hans",
+    to: CITY,
+    at: START + 1_900_000,
+    body: {
+      kind: "recap",
+      work: "talk-recap",
+      title: "夜谈纪要",
+      event: TALK,
+      lang: "zh-Hans",
+      file: "cid-recap-zh",
+      size: 110,
+    },
+  });
+
+  const model = dev.model<EchoModel>("echo");
+  await dev.settle();
+  const rep = model.sources.echo.getSnapshot().reports.get(TALK);
+  expect(rep?.city.archive.files).toBe(1);
+  expect(rep?.city.archive.notes).toBe(1);
+
+  await unwrapOutcome(model.commands.publishNote.run({ target: TALK, text: "Key debrief takeaways." }));
+  await dev.settle();
+  expect(model.sources.echo.getSnapshot().reports.get(TALK)?.city.archive.notes).toBe(2);
+  const published = dev.records("arc/item").at(-1);
+  expect(published?.body?.title).toContain("· Debrief");
+});

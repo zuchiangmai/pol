@@ -1546,26 +1546,11 @@ export class VenueEngine {
     segs: readonly TranscriptSeg[],
     work: VenueWork | undefined,
   ): Promise<boolean> {
-    const nowMs = this.now();
     const durationMs = Math.max(1000, win.toMs - win.fromMs);
     const deckRef = `${cityDid}~${deckKey}`;
     const takeRef = `${cityDid}~${takeKey}`;
-    const { terms } = this.collectWindowHints(win.reelRefs);
     const flips = await this.composer.alignSlides(photos, segs, durationMs, win.fromMs, work);
     if (isDeckHumanEdited(this.storage, cityDid, deckKey)) return false;
-    const sections = await this.composer.composeDeckArticle(photos, flips, segs, { terms, work });
-    if (isDeckHumanEdited(this.storage, cityDid, deckKey)) return false;
-    const articleJson = utf8(
-      JSON.stringify({
-        lang: "",
-        sections: sections.map((s) => ({
-          slide: s.slide,
-          t: s.t,
-          paragraphs: s.paragraphs.map((p) => ({ t: p.t, text: p.text })),
-        })),
-      }),
-    );
-    const artCid = this.made.put(articleJson, nowMs);
 
     const files = photos.map((p) => {
       const cid = Cid.parse(p.cid);
@@ -1609,15 +1594,6 @@ export class VenueEngine {
       flips: flips.map((f) => ({ t: f.t, page: f.page })),
       end: flipEnd,
       src: "auto",
-    });
-
-    const artKey = `${createHash("sha256").update(deckRef).digest("hex").slice(0, 32)}-orig`;
-    await this.opts.putCityRecord("arc/article", artKey, {
-      deck: deckRef,
-      lang: "",
-      file: artCid.toString(),
-      size: articleJson.byteLength,
-      blob: makeBlobRef(artCid, TAPE_FILE_TYPE, articleJson.byteLength),
     });
     return true;
   }

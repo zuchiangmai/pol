@@ -157,11 +157,13 @@ export interface PlazaWorkPhoto {
   readonly h?: number;
 }
 
+export type PlazaWorkKind = "photo" | "recap" | "article" | "video";
+
 export interface PlazaWork extends CreatorCredits {
   readonly starred?: boolean;
   readonly id: string;
   readonly blockId: string;
-  readonly kind: "photo" | "article" | "video";
+  readonly kind: PlazaWorkKind;
   readonly at: number;
   readonly title: string;
   readonly eventId?: string;

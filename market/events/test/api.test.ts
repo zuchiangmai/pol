@@ -820,3 +820,81 @@ test("what a coordinator did to an event stays after they leave the office, and 
   await expect(api.state(one(api, id), "cancelled")).rejects.toThrow("Only hosts can do this.");
   await expect(api.undoCheck(one(api, id), GUEST)).rejects.toThrow("Only hosts can do this.");
 });
+
+test("covers includes archive photos as well as cover images from arc/deck, arc/article, and publication.figures", async () => {
+  const { Cid, RAW } = await import("@pol/zu");
+  const figBytes = new Uint8Array([1, 2, 3, 4]);
+  const figCid = Cid.of(RAW, figBytes);
+  const device = start(events, { me: HOST, residents: [HOST, GUEST], now: NOW });
+  const id = `${HOST}~k1`;
+  device.seed(HOST, { type: "ev/event", key: "k1", to: CITY, at: NOW - 60_000, body: body("读书会") });
+  device.seed(GUEST, {
+    type: "arc/file",
+    key: "photo-1",
+    to: CITY,
+    at: NOW - 50_000,
+    body: { kind: "image", title: "Room Photo", event: id, file: { cid: "cid-photo-1", type: "image/jpeg", size: 120 } },
+  });
+  device.seed(GUEST, {
+    type: "arc/deck",
+    key: "deck-1",
+    to: CITY,
+    at: NOW - 40_000,
+    body: {
+      title: "Talk Replay",
+      pages: 4,
+      files: [{ cid: "cid-pdf", type: "application/pdf", size: 200 }],
+      event: id,
+      cover: { cid: "cid-deck-cover", type: "image/png", size: 80, w: 1200, h: 675 },
+    },
+  });
+  device.seed(GUEST, {
+    type: "arc/article",
+    key: "recap-1",
+    to: CITY,
+    at: NOW - 30_000,
+    body: {
+      kind: "recap",
+      title: "Talk Recap",
+      event: id,
+      lang: "en",
+      file: "cid-recap-json",
+      size: 64,
+      cover: { cid: "cid-recap-cover", type: "image/webp", size: 90, w: 1200, h: 800 },
+    },
+  });
+  device.seed(GUEST, {
+    type: "arc/item",
+    key: "pub-1",
+    to: CITY,
+    at: NOW - 20_000,
+    body: {
+      kind: "text",
+      title: "Legacy Illustrated Recap",
+      event: id,
+      text: "Body",
+      publication: {
+        figures: [
+          {
+            slide: 1,
+            cid: figCid.toString(),
+            type: "image/jpeg",
+            size: figBytes.length,
+            w: 800,
+            h: 600,
+            blob: { $type: "blob", ref: figCid, mime: "image/jpeg", size: figBytes.length },
+          },
+        ],
+      },
+    },
+  });
+
+  const api = await modelOn(device);
+  const covers = await api.covers(one(api, id));
+  expect(covers.map((c) => [c.id, c.type, c.title])).toEqual([
+    ["cid-photo-1", "image/jpeg", "Room Photo"],
+    ["cid-deck-cover", "image/png", "Talk Replay"],
+    ["cid-recap-cover", "image/webp", "Talk Recap"],
+    [figCid.toString(), "image/jpeg", "Legacy Illustrated Recap"],
+  ]);
+});

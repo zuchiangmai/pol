@@ -462,7 +462,7 @@ export function carryTapesAndFiles(c: Carrying): void {
           return file;
         });
       body = {
-        title: text(f.title, 120, "title", cut) || "图文稿",
+        title: text(f.title, 120, "title", cut) || "Replay",
         pages: Math.max(0, Math.min(Math.round(num(b.pages) ?? 0), 2000)),
         files,
       };

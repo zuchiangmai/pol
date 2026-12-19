@@ -1,10 +1,10 @@
 import { type ArchiveMaterialItem, archiveCreditsOf, type CreatorCredits, recapBlockId, translationLang } from "@pol/app-kit";
-import type { PlazaEdition, PlazaSlideSource, PlazaWork, PlazaWorkPhoto, ShowcaseEvent } from "./model.ts";
+import type { PlazaEdition, PlazaSlideSource, PlazaWork, PlazaWorkKind, PlazaWorkPhoto, ShowcaseEvent } from "./model.ts";
 
-type WorkKind = PlazaWork["kind"];
+type WorkKind = PlazaWorkKind;
 
 interface WorkFilter {
-  readonly kind?: WorkKind | "recap" | undefined;
+  readonly kind?: WorkKind | undefined;
   readonly eventId?: string | undefined;
   readonly q?: string | undefined;
   readonly oldest?: boolean | undefined;
@@ -33,11 +33,10 @@ export function filterWorks(
   { kind, eventId, q, oldest }: WorkFilter,
 ): readonly PlazaWork[] {
   const words = q?.trim().toLowerCase().split(/\s+/).filter(Boolean) ?? [];
-  const targetKind = kind === "recap" ? "article" : kind;
-  if (!words.length && !targetKind && !eventId && !oldest) return works;
+  if (!words.length && !kind && !eventId && !oldest) return works;
   const titles = words.length ? new Map(events.map((e) => [e.id, e.title])) : undefined;
   const hits = works.filter((w) => {
-    if (targetKind && w.kind !== targetKind) return false;
+    if (kind && w.kind !== kind) return false;
     if (eventId && w.eventId !== eventId) return false;
     if (!titles) return true;
     const editions = w.editions?.flatMap((e) => [e.title, byline(e)]) ?? [];
@@ -73,6 +72,7 @@ interface WorkItem extends CreatorCredits {
   readonly at: number;
   readonly eventRef?: string;
   readonly kind: string;
+  readonly workKind?: string;
   readonly cid?: string;
   readonly mime?: string;
   readonly posterCid?: string;
@@ -124,9 +124,11 @@ export function asWork(item: WorkItem, articles: readonly WorkArticle[] = [], bl
     }))
     .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   const at = articles.reduce((time, a) => Math.min(time, a.at ?? item.at), Infinity);
+  const writtenKind: "recap" | "article" =
+    item.workKind === "article" ? "article" : item.workKind === "recap" ? "recap" : item.eventRef || item.slides ? "recap" : "article";
   return {
     ...common,
-    kind: "article",
+    kind: writtenKind,
     at,
     editions,
     ...(item.slides ? { slides: item.slides } : {}),
@@ -163,7 +165,7 @@ export function materialWorks(items: readonly ArchiveMaterialItem[], bound: Read
       }
       continue;
     }
-    if (item.workKind === "recap" && item.article?.articles.length && item.article.deckRef) {
+    if ((item.workKind === "recap" || item.workKind === "article") && item.article?.articles.length && item.article.deckRef) {
       deckRefCounts.set(item.article.deckRef, (deckRefCounts.get(item.article.deckRef) ?? 0) + 1);
     }
   }
@@ -172,8 +174,8 @@ export function materialWorks(items: readonly ArchiveMaterialItem[], bound: Read
   for (const item of items) {
     if (item.source !== "archive") continue;
     const isMedia = item.kind === "image" || item.kind === "video";
-    const isRecap = item.workKind === "recap" && Boolean(item.article?.articles.length);
-    if (!isMedia && !isRecap) continue;
+    const isWritten = (item.workKind === "recap" || item.workKind === "article") && Boolean(item.article?.articles.length);
+    if (!isMedia && !isWritten) continue;
 
     if (isMedia) {
       const eventRef = item.eventRef ?? bound.get(item.ref);
