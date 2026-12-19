@@ -654,6 +654,7 @@ export interface EchoPref {
   readonly period: EchoPeriodKey;
   readonly sort: EchoSortKey;
   readonly intro: boolean;
+  readonly dismissedJobAt?: number;
 }
 
 interface EchoUntrackedEvent {

@@ -1001,3 +1001,145 @@ test("visitor cold boot without svc.echo refreshes snapshot immediately when ser
     dev.dispose();
   }
 });
+
+test("visitor snapshot 429 keeps syncing skeleton active, retries automatically, strips legacy job HTML, and persists dismissedJobAt", async () => {
+  let snapshotCalls = 0;
+  let releaseRetry: (() => void) | undefined;
+  const retryGate = new Promise<void>((resolve) => {
+    releaseRetry = resolve;
+  });
+  const dev = start(echoApp, {
+    me: "",
+    resident: false,
+    residents: [],
+    city: CITY,
+    now: NOW,
+    services: {
+      echo: async (call) => {
+        if (call === "snapshot") {
+          snapshotCalls += 1;
+          if (snapshotCalls === 1) {
+            throw Object.assign(new Error("echo/snapshot answered 429: Too Many Requests"), {
+              status: 429,
+              word: "full",
+              err: "full",
+              step: "wait",
+            });
+          }
+          await retryGate;
+          return {
+            snapshot: JSON.stringify({
+              echo: {
+                loaded: true,
+                city: { id: CITY, name: "ZuChiangMai" },
+                viewerRole: "visitor",
+                steward: false,
+                events: [],
+                myEvents: [],
+                untrackedEvents: [],
+                residents: [],
+                badgeOptions: [],
+                reports: [],
+                watches: [
+                  {
+                    id: "ent-zcm",
+                    kind: "creator",
+                    title: "ZuChiangMai",
+                    sub: "1 post · 0 echoes",
+                    count: 1,
+                    unsure: 0,
+                    spark: [0, 0, 0, 0, 0, 0, 1],
+                    sortAt: NOW,
+                  },
+                ],
+                watchReports: [],
+                categories: [],
+                covers: [],
+                service: null,
+                jobs: [
+                  [
+                    "ent-zcm",
+                    {
+                      event: "ent-zcm",
+                      state: "done",
+                      at: 1797669568499,
+                      done: 1797669577040,
+                      calls: 8,
+                      max: 40,
+                      found: 0,
+                      kept: 0,
+                      unsure: 0,
+                      excluded: 0,
+                      channels: [
+                        {
+                          id: "bsky",
+                          status: "failed",
+                          found: 0,
+                          why: "Bluesky: 403 <html><head><title>403 Forbidden</title><link href='//fonts.bunny.net/css?family=Rubik:300' rel='st",
+                        },
+                      ],
+                    },
+                  ],
+                ],
+                accounts: [
+                  {
+                    key: "x:zuchiangmai",
+                    pf: "x",
+                    handle: "ZuChiangMai",
+                    ownerKind: "org",
+                    ownerTitle: "ZuChiangMai",
+                    entityIds: ["ent-zcm"],
+                    entityTitles: ["ZuChiangMai"],
+                    ownPostCount: 1,
+                    views: 1200,
+                    likes: 18,
+                    saves: 5,
+                    platformReplies: 2,
+                    replyCount: 0,
+                    replyEng: 0,
+                    sentiment: { support: 0, extend: 0, critique: 0, question: 0, positiveRate: null },
+                  },
+                ],
+                contents: [],
+                topics: [],
+                people: [],
+                discoveredAccounts: [],
+              },
+              recap: { rows: [] },
+              domainGraph: { eventEchoes: {}, workEchoes: {} },
+            }),
+          };
+        }
+        return {};
+      },
+    },
+  });
+  try {
+    const model = dev.model<EchoModel>("echo");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(snapshotCalls).toBe(1);
+    expect(model.sources.echo.getSnapshot().syncing).toBe(true);
+
+    await new Promise<void>((resolve) => setTimeout(resolve, 25));
+    expect(snapshotCalls).toBe(2);
+    expect(model.sources.echo.getSnapshot().syncing).toBe(true);
+
+    releaseRetry?.();
+    await dev.settle();
+    const after = model.sources.echo.getSnapshot();
+    expect(snapshotCalls).toBe(2);
+    expect(after.syncing).toBeUndefined();
+    expect((after.accounts ?? []).map((a) => a.key)).toEqual(["x:zuchiangmai"]);
+    const bskyWhy = after.jobs.get("ent-zcm")?.channels[0]?.why ?? "";
+    expect(bskyWhy).toContain("403 Forbidden");
+    expect(bskyWhy).not.toContain("<html");
+    expect(bskyWhy).not.toContain("<link");
+
+    const setRes = await model.commands.setPref.run({ dismissedJobAt: 1797669568499 });
+    expect(setRes.ok).toBe(true);
+    expect(model.sources.pref.getSnapshot().dismissedJobAt).toBe(1797669568499);
+  } finally {
+    dev.dispose();
+  }
+});

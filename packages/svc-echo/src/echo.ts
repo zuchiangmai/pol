@@ -250,10 +250,12 @@ function parseAccountRef(raw: string): AccountRef {
   return { handle: trimmed.replace(/^@/, "") };
 }
 
+function cleanJobText(raw: string): string {
+  return (stripHtmlTags(raw).replace(/\s+/g, " ").trim() || "failed").slice(0, 120);
+}
+
 function cleanErrorWhy(err: unknown): string {
-  const raw = err instanceof Error ? err.message : "failed";
-  const plain = stripHtmlTags(raw).replace(/\s+/g, " ").trim();
-  return (plain || "failed").slice(0, 120);
+  return cleanJobText(err instanceof Error ? err.message : "failed");
 }
 
 function monthKey(ms: number): string {
@@ -327,12 +329,12 @@ function jobToValue(job: EchoJobRecord) {
     kept: Math.round(job.kept),
     unsure: Math.round(job.unsure),
     excluded: Math.round(job.excluded),
-    ...(job.error ? { error: job.error } : {}),
+    ...(job.error ? { error: cleanJobText(job.error) } : {}),
     channels: job.channels.map((ch) => ({
       id: ch.id,
       status: ch.status,
       found: Math.round(ch.found),
-      ...(ch.why ? { why: ch.why } : {}),
+      ...(ch.why ? { why: cleanJobText(ch.why) } : {}),
     })),
     items: job.items.map(candidateToValue),
   };
@@ -878,6 +880,24 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
             retryAt: 0,
             paidAt: at,
             incomplete: false,
+          });
+        }
+      }
+      const syncedCh = job.pf ?? "x";
+      const prevJob = stateStore.getJob(job.target);
+      if (prevJob && (prevJob.state === "done" || prevJob.state === "failed")) {
+        const hadFailedCh = prevJob.channels.some((c) => c.id === syncedCh && c.status === "failed");
+        if (hadFailedCh) {
+          const nextChannels = prevJob.channels.map((c) =>
+            c.id === syncedCh && c.status === "failed" ? { id: c.id, status: "done" as const, found: c.found } : c,
+          );
+          const anyStillFailed = nextChannels.some((c) => c.status === "failed");
+          const { error: prevErr, ...restJob } = prevJob;
+          stateStore.putJob({
+            ...restJob,
+            state: anyStillFailed ? prevJob.state : "done",
+            ...(anyStillFailed && prevErr ? { error: prevErr } : {}),
+            channels: nextChannels,
           });
         }
       }

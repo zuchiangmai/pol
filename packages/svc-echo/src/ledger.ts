@@ -43,6 +43,7 @@ import { type CardBody, citySeatMaps } from "@pol/contract/city";
 import type { ResolvedSocialEntity, SocialGrant, SocialGrantRole } from "@pol/contract/svc/social";
 import type { Storage } from "@pol/host";
 import { Cid, type CityState, decode, decodeHeader, type OfficeTerm, type ValueMap } from "@pol/zu";
+import { stripHtmlTags } from "./adapters-cn.ts";
 import { type Account, dedupeWatchedAccounts } from "./auto-sync.ts";
 import {
   type CityOAuthAccount,
@@ -1032,6 +1033,10 @@ function eventOf(
   };
 }
 
+function cleanSummaryText(raw: string): string {
+  return (stripHtmlTags(raw).replace(/\s+/g, " ").trim() || "failed").slice(0, 120);
+}
+
 function jobRecordToSummary(job: EchoJobRecord) {
   return {
     event: job.event,
@@ -1044,12 +1049,12 @@ function jobRecordToSummary(job: EchoJobRecord) {
     kept: Math.round(job.kept),
     unsure: Math.round(job.unsure),
     excluded: Math.round(job.excluded),
-    ...(job.error ? { error: job.error } : {}),
+    ...(job.error ? { error: cleanSummaryText(job.error) } : {}),
     channels: job.channels.map((c) => ({
       id: c.id,
       status: c.status,
       found: Math.round(c.found),
-      ...(c.why ? { why: c.why } : {}),
+      ...(c.why ? { why: cleanSummaryText(c.why) } : {}),
     })),
   };
 }

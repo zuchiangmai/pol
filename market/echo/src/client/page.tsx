@@ -32,7 +32,7 @@ export type ShareCardRatio = "card" | "og";
 
 export interface EchoFace {
   readonly hooks: { readonly echo: Source<Echo>; readonly pref: Source<EchoPref>; readonly recap: Source<EchoRecap> };
-  setPref(key: "period" | "sort" | "intro", value: string | boolean): Promise<void>;
+  setPref(key: "period" | "sort" | "intro" | "dismissedJobAt", value: string | boolean | number): Promise<void>;
   saveSeed(eventId: string, patch: Partial<EchoSeed>): Promise<void>;
   saveWatch(input: EchoWatchInput, existingId?: string): Promise<string>;
   deleteWatch(targetId: string): Promise<void>;
