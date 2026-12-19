@@ -246,7 +246,7 @@ export const Notes = local("echo/note", NoteSchema);
 export const SnapCache = local(
   "echo/cache",
   s.object({
-    raw: s.string(4_000_000),
+    raw: s.string(8_000_000),
     me: s.optional(s.string(256)),
     at: s.int(),
   }),

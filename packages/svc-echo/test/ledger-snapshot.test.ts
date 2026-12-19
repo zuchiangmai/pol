@@ -594,8 +594,9 @@ test("snapshot caches serialized JSON, invalidates on ledger, stateStore, or rol
   expect(second.snapshot).toBe(first.snapshot);
 
   const parsedFirst = JSON.parse(first.snapshot) as HostEchoSnapshotPayload;
-  expect(new Map(parsedFirst.echo.reports).has(evId)).toBe(true);
+  expect(new Map(parsedFirst.echo.reports).has(evId)).toBe(false);
   expect(new Map(parsedFirst.echo.watchReports).has(evId)).toBe(false);
+  expect(parsedFirst.echo.untrackedEvents.map((u) => u.id)).toContain(evId);
 
   await putSignedRecord(
     storage,

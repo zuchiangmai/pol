@@ -1,4 +1,5 @@
 import { asArray, asObject, ProviderError, providerJson, timedFetch } from "@pol/svc-kit";
+import { type FollowerObserver, observeFollowers } from "./follower-profile.ts";
 import {
   isBlockedDomain,
   type MetricEntry,
@@ -326,7 +327,123 @@ export async function inspectTikHubDetail(
       ...(floor ? { floor: true } : {}),
     };
   }
+  if (target.pf === "x" && target.id) {
+    const res = await timedFetch(
+      "TikHub",
+      fetcher,
+      `https://api.tikhub.io/api/v1/twitter/web/fetch_tweet_detail?tweet_id=${encodeURIComponent(target.id)}`,
+      { headers },
+      timeoutMs,
+    );
+    const root = asObject(await providerJson("TikHub", res));
+    const data = asObject(root?.data);
+    const tweet = asObject(data?.tweet) ?? data;
+    const cand = twitterTweetToCandidate(tweet);
+    if (cand && cand.key === target.key) return cand;
+  }
   return undefined;
+}
+
+export async function xProfileTikHub(
+  handle: string,
+  key: string,
+  fetcher: typeof fetch,
+  timeoutMs: number,
+  onFollowers?: FollowerObserver,
+): Promise<string | undefined> {
+  const name = handle.trim().replace(/^@/, "");
+  if (!/^[a-zA-Z0-9_]{1,15}$/.test(name)) return undefined;
+  const res = await timedFetch(
+    "TikHub",
+    fetcher,
+    `https://api.tikhub.io/api/v1/twitter/web/fetch_user_profile?screen_name=${encodeURIComponent(name)}`,
+    { headers: { accept: "application/json", authorization: `Bearer ${key}` } },
+    timeoutMs,
+  );
+  const root = asObject(await providerJson("TikHub", res));
+  if (root && typeof root.code === "number" && root.code !== 200) {
+    throw new ProviderError("TikHub", 502, "X profile unavailable");
+  }
+  const data = asObject(root?.data);
+  observeFollowers("x", name, data, onFollowers);
+  const restId = str(data?.rest_id || data?.id);
+  return /^\d+$/.test(restId) ? restId : undefined;
+}
+
+export async function xAccountPostsTikHub(
+  handle: string,
+  win: AccountWindow,
+  key: string,
+  fetcher: typeof fetch,
+  timeoutMs: number,
+  onFollowers?: FollowerObserver,
+): Promise<NormalizedCandidate[]> {
+  const userName = handle.trim().replace(/^@/, "");
+  if (!/^[a-zA-Z0-9_]{1,15}$/.test(userName)) throw new ProviderError("TikHub", 400, "invalid X handle");
+  const maxPages = Math.min(3, Math.max(1, win.maxCalls ?? 2));
+  const headers = { accept: "application/json", authorization: `Bearer ${key}` };
+  const posts = new Map<string, NormalizedCandidate>();
+  const seenCursors = new Set<string>();
+  let cursor = "";
+  let knownId = win.sourceId && /^\d+$/.test(win.sourceId) ? win.sourceId : undefined;
+
+  for (let page = 0; page < maxPages; page++) {
+    const params = new URLSearchParams({ screen_name: userName, ...(cursor ? { cursor } : {}) });
+    const res = await timedFetch(
+      "TikHub",
+      fetcher,
+      `https://api.tikhub.io/api/v1/twitter/web/fetch_user_post_tweet?${params.toString()}`,
+      { headers },
+      timeoutMs,
+    );
+    const root = asObject(await providerJson("TikHub", res));
+    if (root && typeof root.code === "number" && root.code !== 200) {
+      throw new ProviderError("TikHub", 502, "X timeline unavailable");
+    }
+    const data = asObject(root?.data);
+    const topUser = asObject(data?.user);
+    if (topUser) {
+      observeFollowers("x", userName, topUser, onFollowers);
+      const topId = str(topUser.rest_id || topUser.id);
+      if (/^\d+$/.test(topId) && !knownId) {
+        knownId = topId;
+        win.onSourceId?.(topId);
+      }
+    }
+    const timeline = asArray(data?.timeline) ?? [];
+    let newest = 0;
+    for (const raw of timeline) {
+      const row = asObject(raw);
+      const cand = twitterTweetToCandidate(row);
+      if (!cand || cand.kind === "repost" || cand.kind === "reply") continue;
+      const author = asObject(row?.author) ?? asObject(row?.user_info) ?? topUser;
+      const authorName = str(author?.screen_name || author?.userName || author?.profile);
+      if (authorName && authorName.toLowerCase() !== userName.toLowerCase()) continue;
+      if (knownId && cand.authorId && cand.authorId !== knownId) continue;
+      observeFollowers("x", userName, author, onFollowers);
+      if (cand.authorId && /^\d+$/.test(cand.authorId) && !knownId) {
+        knownId = cand.authorId;
+        win.onSourceId?.(cand.authorId);
+      }
+      if (cand.at !== undefined) {
+        newest = Math.max(newest, cand.at);
+        if (cand.at < win.fromMs || cand.at > win.toMs) continue;
+      }
+      if (!posts.has(cand.key)) {
+        posts.set(cand.key, {
+          ...cand,
+          role: "own",
+          ...(cand.author ? {} : { author: userName }),
+          ...(knownId ? { authorId: knownId } : {}),
+        });
+      }
+    }
+    const next = str(data?.next_cursor);
+    if (!next || seenCursors.has(next) || (newest > 0 && newest < win.fromMs && page > 0)) break;
+    seenCursors.add(next);
+    cursor = next;
+  }
+  return [...posts.values()];
 }
 
 const JUSTONE_BASE = "https://api.justoneapi.com";
