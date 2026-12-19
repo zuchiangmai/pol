@@ -1,7 +1,11 @@
+import { execFileSync } from "node:child_process";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import {
   chmodSync,
+  copyFileSync,
+  cpSync,
   existsSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -13,36 +17,27 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, posix } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, join, type PlatformPath, posix } from "node:path";
 import { zstdCompressSync, zstdDecompressSync } from "node:zlib";
 import type { Storage } from "@pol/host";
 import { asArray, asObject } from "@pol/svc-kit";
 import { Cid, DRISL, decode, RAW, resolvePath, toHex } from "@pol/zu";
-import { CACHE_DIRECTORY_SIGNATURE, MAX_CACHE_DIRECTORY_TAG_BYTES, shouldSkipPortableWorkspaceFile } from "rakazo-computer";
+import { CACHE_DIRECTORY_SIGNATURE, MAX_CACHE_DIRECTORY_TAG_BYTES, shellQuote, shouldSkipPortableWorkspaceFile } from "rakazo-computer";
 import { classifyRecordScope } from "./record-scope.ts";
 import { isPrivateRecordType, type KeptBlobRef } from "./tools.ts";
 
 const WORKSPACE_CID_MIN_BYTES = 65_536;
 export const MAX_WORKSPACE_TRANSFER_BYTES = 104_857_600;
+export const MAX_WORKSPACE_ARCHIVE_ENTRIES = 16_384;
 const CID_MANIFEST_REL_PATH = ".pol/cid-files.json";
 const ARCHIVE_EXCLUDED_DIRS = new Set([".pytest_cache", ".mypy_cache", ".ruff_cache"]);
+const TAR_ENV = { ...process.env, COPYFILE_DISABLE: "1" };
 
 function isExcludedWorkspaceArchivePath(rel: string, isDir: boolean): boolean {
   if (rel === ".pol/plugins.json" || rel.endsWith("/.pol/plugins.json")) return true;
   if (isDir && ARCHIVE_EXCLUDED_DIRS.has(posix.basename(rel))) return true;
   return shouldSkipPortableWorkspaceFile(rel, isDir);
-}
-
-function isTaggedCacheDirSync(absDir: string): boolean {
-  const tagPath = join(absDir, "CACHEDIR.TAG");
-  if (!existsSync(tagPath)) return false;
-  try {
-    const tagStat = lstatSync(tagPath);
-    if (!tagStat.isFile() || tagStat.size >= MAX_CACHE_DIRECTORY_TAG_BYTES) return false;
-    return readFileSync(tagPath).subarray(0, CACHE_DIRECTORY_SIGNATURE.length).toString("utf8") === CACHE_DIRECTORY_SIGNATURE;
-  } catch {
-    return false;
-  }
 }
 
 interface WorkspaceCidFileEntry {
@@ -75,25 +70,25 @@ export function sha256HexOf(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-export function rawCidFromSha256Hex(sha256Hex: string): Cid {
+function rawCidFromSha256Hex(sha256Hex: string): Cid {
   const clean = sha256Hex.trim().toLowerCase();
-  if (!/^[0-9a-f]{64}$/.test(clean)) {
-    throw new Error("invalid sha256 hex digest");
-  }
-  const digest = Buffer.from(clean, "hex");
+  if (!/^[0-9a-f]{64}$/.test(clean)) throw new Error("invalid sha256 hex digest");
   const raw = new Uint8Array(36);
   raw.set([1, RAW, 0x12, 32], 0);
-  raw.set(digest, 4);
+  raw.set(Buffer.from(clean, "hex"), 4);
   return Cid.fromBytes(raw);
 }
 
-export function normalizeWorkspaceRelPath(rawPath: string): string {
+function normalizeWorkspaceRelPath(rawPath: string): string {
   const trimmed = rawPath
     .trim()
     .replace(/^(?:\.\/)+/, "")
     .replace(/\/+$/, "");
   if (!trimmed || trimmed === "." || trimmed.includes("\u0000")) {
     throw new Error("invalid workspace relative path");
+  }
+  if (trimmed.startsWith("/") || trimmed.split("/").includes("..")) {
+    throw new Error(`workspace path "${rawPath}" escapes /workspace`);
   }
   const normalized = posix.normalize(trimmed);
   if (
@@ -112,21 +107,18 @@ function isExternalizableWorkspacePath(relPath: string): boolean {
   return relPath !== ".pi" && !relPath.startsWith(".pi/") && relPath !== ".pol" && !relPath.startsWith(".pol/");
 }
 
-export function readHostBlobBytes(storage: Storage | undefined, cid: Cid): Uint8Array | undefined {
+function readHostBlobBytes(storage: Storage | undefined, cid: Cid): Uint8Array | undefined {
   if (!storage) return undefined;
-  if (cid.codec === DRISL) {
-    return storage.block(cid);
-  }
+  if (cid.codec === DRISL) return storage.block(cid);
   try {
     const file = join(storage.root, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString());
-    if (!existsSync(file)) return undefined;
-    return new Uint8Array(readFileSync(file));
+    return existsSync(file) ? new Uint8Array(readFileSync(file)) : undefined;
   } catch {
     return undefined;
   }
 }
 
-export function inspectHostBlobAccess(
+function inspectHostBlobAccess(
   storage: Storage | undefined,
   asker: string,
   owner: string,
@@ -137,9 +129,7 @@ export function inspectHostBlobAccess(
   readonly deniedByForeignRecord: boolean;
 } {
   const bytes = readHostBlobBytes(storage, cid);
-  if (!storage || !bytes) {
-    return { exists: false, authorizedByRecord: false, deniedByForeignRecord: false };
-  }
+  if (!storage || !bytes) return { exists: false, authorizedByRecord: false, deniedByForeignRecord: false };
   let sawPublic = false;
   let sawReadable = false;
   let sawForeignRestricted = false;
@@ -149,11 +139,8 @@ export function inspectHostBlobAccess(
       const top = resolvePath(holder.atPath(ref.type, ref.key), storage.lookup).current[0];
       if (!top?.cid.equals(ref.cid) || top.header.body === null) continue;
       if (isPrivateRecordType(top.header.type)) {
-        if (holder.did === asker || holder.did === owner) {
-          sawReadable = true;
-        } else {
-          sawForeignRestricted = true;
-        }
+        if (holder.did === asker || holder.did === owner) sawReadable = true;
+        else sawForeignRestricted = true;
         continue;
       }
       const bodyBytes = holder.getBody(top.header.body);
@@ -170,22 +157,17 @@ export function inspectHostBlobAccess(
         type: top.header.type,
         ...(bodyObj ? { body: bodyObj } : {}),
       });
-      if (classified.readers === "public") {
-        sawPublic = true;
-      } else if (classified.readers.has(asker) || classified.readers.has(owner)) {
-        sawReadable = true;
-      } else {
-        sawForeignRestricted = true;
-      }
+      if (classified.readers === "public") sawPublic = true;
+      else if (classified.readers.has(asker) || classified.readers.has(owner)) sawReadable = true;
+      else sawForeignRestricted = true;
     }
   }
 
   const authorizedByRecord = sawPublic || sawReadable;
-  const deniedByForeignRecord = !authorizedByRecord && sawForeignRestricted;
-  return { exists: true, authorizedByRecord, deniedByForeignRecord };
+  return { exists: true, authorizedByRecord, deniedByForeignRecord: !authorizedByRecord && sawForeignRestricted };
 }
 
-export function writeFallbackHostBlob(storage: Storage, bytes: Uint8Array): KeptBlobRef {
+function writeFallbackHostBlob(storage: Storage, bytes: Uint8Array): KeptBlobRef {
   const cid = Cid.of(RAW, bytes);
   const target = join(storage.root, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString());
   if (!existsSync(target)) {
@@ -197,182 +179,79 @@ export function writeFallbackHostBlob(storage: Storage, bytes: Uint8Array): Kept
   return { cid: cid.toString(), size: bytes.byteLength };
 }
 
-function writeTarOctal(header: Buffer, offset: number, width: number, value: number): void {
-  const digits = Math.max(0, Math.floor(value))
-    .toString(8)
-    .padStart(width - 1, "0");
-  header.write(digits.slice(-(width - 1)), offset, width - 1, "ascii");
-  header[offset + width - 1] = 0;
+interface ValidatedTarInfo {
+  readonly cleanTar: Buffer;
+  readonly manifestJson?: string;
+  readonly hasTeamRoots: boolean;
 }
 
-function buildTarHeader(name: string, mode: number, size: number, mtimeSec: number, typeflag: string, linkname = ""): Buffer {
-  const header = Buffer.alloc(512, 0);
-  header.write(name, 0, 100, "utf8");
-  writeTarOctal(header, 100, 8, mode & 0o7777);
-  writeTarOctal(header, 108, 8, 0);
-  writeTarOctal(header, 116, 8, 0);
-  writeTarOctal(header, 124, 12, size);
-  writeTarOctal(header, 136, 12, mtimeSec);
-  header.fill(0x20, 148, 156);
-  header[156] = typeflag.charCodeAt(0);
-  if (linkname) header.write(linkname, 157, 100, "utf8");
-  header.write("ustar\0", 257, 6, "ascii");
-  header.write("00", 263, 2, "ascii");
-  let sum = 0;
-  for (let i = 0; i < 512; i++) sum += header[i] ?? 0;
-  header.write(sum.toString(8).padStart(6, "0"), 148, 6, "ascii");
-  header[154] = 0;
-  header[155] = 0x20;
-  return header;
-}
-
-function appendTarEntry(
-  chunks: Buffer[],
-  entryPath: string,
-  mode: number,
-  mtimeSec: number,
-  typeflag: string,
-  payload?: Buffer,
-  linkname = "",
-): void {
-  if (Buffer.byteLength(entryPath, "utf8") > 99 || Buffer.byteLength(linkname, "utf8") > 99) {
-    if (Buffer.byteLength(linkname, "utf8") > 99) {
-      const longLink = Buffer.from(`${linkname}\0`, "utf8");
-      chunks.push(buildTarHeader("././@LongLink", 0o644, longLink.length, 0, "K"));
-      chunks.push(longLink);
-      const pad = (512 - (longLink.length % 512)) % 512;
-      if (pad > 0) chunks.push(Buffer.alloc(pad, 0));
-    }
-    if (Buffer.byteLength(entryPath, "utf8") > 99) {
-      const longName = Buffer.from(`${entryPath}\0`, "utf8");
-      chunks.push(buildTarHeader("././@LongLink", 0o644, longName.length, 0, "L"));
-      chunks.push(longName);
-      const pad = (512 - (longName.length % 512)) % 512;
-      if (pad > 0) chunks.push(Buffer.alloc(pad, 0));
-    }
-  }
-  const size = payload ? payload.length : 0;
-  chunks.push(buildTarHeader(entryPath, mode, size, mtimeSec, typeflag, linkname));
-  if (payload && size > 0) {
-    chunks.push(payload);
-    const pad = (512 - (size % 512)) % 512;
-    if (pad > 0) chunks.push(Buffer.alloc(pad, 0));
-  }
-}
-
-function packFilteredWorkspaceTar(
-  rootDir: string,
-  excludedRelPaths: ReadonlySet<string>,
-  injectedFiles: readonly {
-    readonly relPath: string;
-    readonly bytes: Uint8Array;
-    readonly mode?: number;
-  }[] = [],
-): Buffer {
-  const chunks: Buffer[] = [];
-  const emittedDirs = new Set<string>();
-  const nowSec = Math.floor(Date.now() / 1000);
-
-  const walk = (absDir: string, relPrefix: string): void => {
-    const entries = readdirSync(absDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
-    for (const entry of entries) {
-      const full = join(absDir, entry.name);
-      const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
-      if (excludedRelPaths.has(rel) || rel === CID_MANIFEST_REL_PATH) continue;
-      const stat = lstatSync(full);
-      if (isExcludedWorkspaceArchivePath(rel, stat.isDirectory())) continue;
-      if (stat.isDirectory() && isTaggedCacheDirSync(full)) continue;
-      const mtimeSec = Math.floor(stat.mtimeMs / 1000);
-      if (stat.isDirectory()) {
-        emittedDirs.add(rel);
-        appendTarEntry(chunks, `./${rel}/`, stat.mode || 0o755, mtimeSec, "5");
-        walk(full, rel);
-      } else if (stat.isSymbolicLink()) {
-        appendTarEntry(chunks, `./${rel}`, 0o777, mtimeSec, "2", undefined, readlinkSync(full));
-      } else if (stat.isFile()) {
-        appendTarEntry(chunks, `./${rel}`, stat.mode || 0o644, mtimeSec, "0", readFileSync(full));
-      }
-    }
-  };
-
-  if (existsSync(rootDir)) {
-    walk(rootDir, "");
-  }
-
-  for (const extra of injectedFiles) {
-    const cleanRel = normalizeWorkspaceRelPath(extra.relPath);
-    const parts = cleanRel.split("/");
-    for (let i = 1; i < parts.length; i++) {
-      const parent = parts.slice(0, i).join("/");
-      if (!emittedDirs.has(parent)) {
-        emittedDirs.add(parent);
-        appendTarEntry(chunks, `./${parent}/`, 0o755, nowSec, "5");
-      }
-    }
-    appendTarEntry(chunks, `./${cleanRel}`, extra.mode ?? 0o600, nowSec, "0", Buffer.from(extra.bytes));
-  }
-
-  chunks.push(Buffer.alloc(1024, 0));
-  return Buffer.concat(chunks);
-}
-
-interface ParsedTarEntry {
-  readonly relPath: string;
-  readonly typeflag: string;
-  readonly mode: number;
-  readonly data: Uint8Array;
-  readonly linkname: string;
-}
-
-function readTarString(buf: Uint8Array): string {
-  const zero = buf.indexOf(0);
-  const slice = zero >= 0 ? buf.subarray(0, zero) : buf;
-  return Buffer.from(slice).toString("utf8");
-}
-
-function readTarNumber(field: Uint8Array): number {
-  const first = field[0] ?? 0;
-  if ((first & 0x80) !== 0) {
-    let val = 0;
-    for (let i = 1; i < field.length; i++) {
-      val = val * 256 + (field[i] ?? 0);
-    }
-    return val;
-  }
-  const raw = readTarString(field).trim();
-  if (raw === "") return 0;
-  if (!/^[0-7]+$/.test(raw)) throw new Error("invalid tar octal field");
-  return Number.parseInt(raw, 8);
-}
-
-function parsePaxRecords(buf: Uint8Array): Record<string, string> {
-  const out: Record<string, string> = {};
-  let pos = 0;
-  while (pos < buf.byteLength) {
-    if (buf[pos] === 0) break;
-    const space = buf.indexOf(0x20, pos);
-    if (space < 0) break;
-    const len = Number.parseInt(Buffer.from(buf.subarray(pos, space)).toString("ascii"), 10);
-    if (!Number.isFinite(len) || len <= space - pos || pos + len > buf.byteLength) break;
-    const end = buf[pos + len - 1] === 0x0a ? pos + len - 1 : pos + len;
-    const rec = Buffer.from(buf.subarray(space + 1, end)).toString("utf8");
-    const eq = rec.indexOf("=");
-    if (eq > 0) out[rec.slice(0, eq)] = rec.slice(eq + 1);
-    pos += len;
-  }
-  return out;
-}
-
-function parseWorkspaceTar(tarBytes: Uint8Array): ParsedTarEntry[] {
-  if (tarBytes.byteLength < 512 || tarBytes.byteLength % 512 !== 0) {
+const inspectTarArchive = (tarBytes: Uint8Array, maxBytes: number, posixPath: PlatformPath, maxEntries = 16_384): ValidatedTarInfo => {
+  if (tarBytes.byteLength < 512 || tarBytes.byteLength > maxBytes || tarBytes.byteLength % 512 !== 0) {
     throw new Error("invalid tar archive size");
   }
-  const entries: ParsedTarEntry[] = [];
+  const readStr = (buf: Uint8Array): string => {
+    const zero = buf.indexOf(0);
+    return Buffer.from(zero >= 0 ? buf.subarray(0, zero) : buf).toString("utf8");
+  };
+  const readNum = (field: Uint8Array): number => {
+    if (((field[0] ?? 0) & 0x80) !== 0) {
+      let val = 0;
+      for (let i = 1; i < field.length; i++) val = val * 256 + (field[i] ?? 0);
+      return val;
+    }
+    const raw = readStr(field).trim();
+    if (raw === "") return 0;
+    if (!/^[0-7]+$/.test(raw)) throw new Error("invalid tar octal field");
+    return Number.parseInt(raw, 8);
+  };
+  const parsePax = (buf: Uint8Array): Record<string, string> => {
+    const out: Record<string, string> = {};
+    let pos = 0;
+    while (pos < buf.byteLength && buf[pos] !== 0) {
+      const space = buf.indexOf(0x20, pos);
+      if (space <= pos) throw new Error("invalid tar pax record");
+      const lenStr = Buffer.from(buf.subarray(pos, space)).toString("ascii");
+      if (!/^\d+$/.test(lenStr)) throw new Error("invalid tar pax record length");
+      const len = Number.parseInt(lenStr, 10);
+      if (!Number.isFinite(len) || len <= space - pos + 1 || pos + len > buf.byteLength || buf[pos + len - 1] !== 0x0a) {
+        throw new Error("invalid tar pax record bounds");
+      }
+      const rec = Buffer.from(buf.subarray(space + 1, pos + len - 1)).toString("utf8");
+      const eq = rec.indexOf("=");
+      if (eq <= 0) throw new Error("invalid tar pax key");
+      out[rec.slice(0, eq)] = rec.slice(eq + 1);
+      pos += len;
+    }
+    return out;
+  };
+  const normRel = (raw: string): string => {
+    const t = raw
+      .trim()
+      .replace(/^(?:\.\/)+/, "")
+      .replace(/\/+$/, "");
+    if (!t || t === "." || t.includes("\u0000") || t.startsWith("/") || t.split("/").includes("..")) {
+      throw new Error(`workspace path "${raw}" escapes /workspace`);
+    }
+    const n = posixPath.normalize(t);
+    if (n === "." || n === ".." || n.startsWith("/") || n.startsWith("../") || n.includes("/../")) {
+      throw new Error(`workspace path "${raw}" escapes /workspace`);
+    }
+    return n;
+  };
+
+  const seenPaths: string[] = [];
+  const symlinkTargets = new Map<string, string>();
+  const regularFiles = new Set<string>();
+  let manifestJson: string | undefined;
+  let hasTeamRoots = false;
   let offset = 0;
+  let headerCount = 0;
+  let totalBytes = 0;
   let nextLongName: string | undefined;
   let nextLongLink: string | undefined;
   let paxPath: string | undefined;
   let paxLink: string | undefined;
+  let paxSize: number | undefined;
 
   while (offset + 512 <= tarBytes.byteLength) {
     const header = tarBytes.subarray(offset, offset + 512);
@@ -385,7 +264,12 @@ function parseWorkspaceTar(tarBytes: Uint8Array): ParsedTarEntry[] {
     }
     if (allZero) break;
 
-    const expectedChk = readTarNumber(header.subarray(148, 156));
+    headerCount += 1;
+    if (headerCount > maxEntries) {
+      throw new Error("tar archive exceeds entry limit");
+    }
+
+    const expectedChk = readNum(header.subarray(148, 156));
     let unsignedSum = 0;
     let signedSum = 0;
     for (let i = 0; i < 512; i++) {
@@ -397,98 +281,531 @@ function parseWorkspaceTar(tarBytes: Uint8Array): ParsedTarEntry[] {
       throw new Error("corrupt tar header checksum");
     }
 
-    const size = readTarNumber(header.subarray(124, 136));
-    const mode = readTarNumber(header.subarray(100, 108));
+    const headerSize = readNum(header.subarray(124, 136));
+    const size = paxSize ?? headerSize;
+    if (paxSize !== undefined && headerSize !== 0 && headerSize !== paxSize) {
+      throw new Error("mismatched tar pax size");
+    }
+    paxSize = undefined;
+    if (!Number.isInteger(size) || size < 0 || size > maxBytes) {
+      throw new Error("invalid tar entry size");
+    }
+    totalBytes += size;
+    if (totalBytes > maxBytes) {
+      throw new Error("tar archive exceeds transfer limit");
+    }
+
     const flagByte = header[156] ?? 0;
     const typeflag = flagByte === 0 ? "0" : String.fromCharCode(flagByte);
     const dataStart = offset + 512;
-    const dataEnd = dataStart + size;
     const nextOffset = dataStart + Math.ceil(size / 512) * 512;
-    if (nextOffset > tarBytes.byteLength) {
-      throw new Error("truncated tar archive");
-    }
-    const payload = tarBytes.subarray(dataStart, dataEnd);
+    if (nextOffset > tarBytes.byteLength) throw new Error("truncated tar archive");
+    const payload = tarBytes.subarray(dataStart, dataStart + size);
 
     if (typeflag === "L") {
-      nextLongName = readTarString(payload);
+      nextLongName = readStr(payload);
       offset = nextOffset;
       continue;
     }
     if (typeflag === "K") {
-      nextLongLink = readTarString(payload);
+      nextLongLink = readStr(payload);
       offset = nextOffset;
       continue;
     }
     if (typeflag === "x") {
-      const pax = parsePaxRecords(payload);
+      const pax = parsePax(payload);
       if (pax.path !== undefined) paxPath = pax.path;
       if (pax.linkpath !== undefined) paxLink = pax.linkpath;
+      if (pax.size !== undefined) {
+        if (!/^\d+$/.test(pax.size)) throw new Error("invalid tar pax size");
+        paxSize = Number.parseInt(pax.size, 10);
+      }
       offset = nextOffset;
       continue;
     }
     if (typeflag === "g") {
+      const pax = parsePax(payload);
+      if (pax.path !== undefined || pax.linkpath !== undefined || pax.size !== undefined) {
+        throw new Error("disallowed global tar pax override");
+      }
       offset = nextOffset;
       continue;
     }
+    if (typeflag !== "0" && typeflag !== "5" && typeflag !== "2" && typeflag !== "1") {
+      throw new Error(`unsupported tar entry type: ${typeflag}`);
+    }
 
-    const name = readTarString(header.subarray(0, 100));
-    const magic = readTarString(header.subarray(257, 263));
-    const prefix = magic === "ustar" || magic === "ustar " ? readTarString(header.subarray(345, 500)) : "";
+    const name = readStr(header.subarray(0, 100));
+    const magic = readStr(header.subarray(257, 263));
+    const prefix = magic === "ustar" || magic === "ustar " ? readStr(header.subarray(345, 500)) : "";
     const rawPath = paxPath ?? nextLongName ?? (prefix ? `${prefix}/${name}` : name);
-    const linkname = paxLink ?? nextLongLink ?? readTarString(header.subarray(157, 257));
+    const linkname = paxLink ?? nextLongLink ?? readStr(header.subarray(157, 257));
     paxPath = undefined;
     paxLink = undefined;
     nextLongName = undefined;
     nextLongLink = undefined;
 
+    if (rawPath.startsWith("/") || rawPath.includes("\u0000")) {
+      throw new Error(`workspace path "${rawPath}" escapes /workspace`);
+    }
     const stripped = rawPath.replace(/^(?:\.\/)+/, "").replace(/\/+$/, "");
-    if (stripped !== "" && stripped !== ".") {
-      const normalized = normalizeWorkspaceRelPath(stripped);
-      if (typeflag === "2") {
-        if (!linkname || linkname.startsWith("/")) {
-          throw new Error(`tar symlink "${rawPath}" escapes workspace`);
-        }
-        const resolvedLink = posix.normalize(posix.join(posix.dirname(normalized), linkname));
-        if (resolvedLink === ".." || resolvedLink.startsWith("../") || resolvedLink.startsWith("/")) {
-          throw new Error(`tar symlink "${rawPath}" escapes workspace`);
-        }
+    if (stripped === "" || stripped === ".") {
+      if (typeflag !== "5") throw new Error("invalid root tar entry");
+      offset = nextOffset;
+      continue;
+    }
+
+    const relPath = normRel(stripped);
+    seenPaths.push(relPath);
+    if (typeflag === "2") {
+      if (!linkname || linkname.includes("\u0000") || linkname.startsWith("/")) {
+        throw new Error(`tar symlink "${rawPath}" escapes workspace`);
       }
-      entries.push({ relPath: normalized, typeflag, mode, data: payload, linkname });
+      const resolvedLink = posixPath.normalize(posixPath.join(posixPath.dirname(relPath), linkname));
+      if (resolvedLink === ".." || resolvedLink.startsWith("../") || resolvedLink.startsWith("/")) {
+        throw new Error(`tar symlink "${rawPath}" escapes workspace`);
+      }
+      regularFiles.delete(relPath);
+      symlinkTargets.set(relPath, linkname);
+    } else if (typeflag === "1") {
+      if (symlinkTargets.has(relPath)) throw new Error(`tar hardlink "${rawPath}" overwrites symlink`);
+      if (!linkname || linkname.startsWith("/")) throw new Error(`tar hardlink "${rawPath}" escapes workspace`);
+      const targetRel = normRel(linkname);
+      if (!regularFiles.has(targetRel)) throw new Error(`tar hardlink "${rawPath}" references missing file`);
+      seenPaths.push(targetRel);
+      regularFiles.add(relPath);
+    } else if (typeflag === "0") {
+      if (symlinkTargets.has(relPath)) throw new Error(`tar file "${rawPath}" overwrites symlink`);
+      regularFiles.add(relPath);
+      if (relPath === ".pol/cid-files.json") {
+        manifestJson = Buffer.from(payload).toString("utf8");
+      }
+    } else {
+      if (symlinkTargets.has(relPath)) throw new Error(`tar directory "${rawPath}" overwrites symlink`);
+      regularFiles.delete(relPath);
+    }
+
+    if (
+      relPath !== ".pol/cid-files.json" &&
+      (relPath === "bots" || relPath.startsWith("bots/") || relPath === "shared" || relPath.startsWith("shared/"))
+    ) {
+      hasTeamRoots = true;
     }
     offset = nextOffset;
   }
-  return entries;
-}
 
-function assertNoSymlinkAncestors(destDir: string, relPath: string): void {
-  const parts = relPath.split("/");
-  let current = destDir;
-  for (let i = 0; i < parts.length - 1; i++) {
-    const part = parts[i];
-    if (!part) continue;
-    current = join(current, part);
-    if (lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink()) {
-      throw new Error(`workspace entry "${relPath}" traverses symlinked directory`);
+  if (nextLongName !== undefined || nextLongLink !== undefined || paxPath !== undefined || paxLink !== undefined || paxSize !== undefined) {
+    throw new Error("dangling tar extended header");
+  }
+  if (symlinkTargets.size > 0) {
+    for (const relPath of seenPaths) {
+      let slash = relPath.indexOf("/");
+      while (slash !== -1) {
+        if (symlinkTargets.has(relPath.slice(0, slash))) {
+          throw new Error(`workspace entry "${relPath}" traverses symlinked directory`);
+        }
+        slash = relPath.indexOf("/", slash + 1);
+      }
+    }
+    for (const [symPath, target] of symlinkTargets) {
+      const cur = symPath.includes("/") ? symPath.slice(0, symPath.lastIndexOf("/")).split("/") : [];
+      const queue = target.split("/");
+      let hops = 0;
+      while (queue.length > 0) {
+        const seg = queue.shift() ?? "";
+        if (!seg || seg === ".") continue;
+        if (seg === "..") {
+          if (cur.length === 0) throw new Error(`tar symlink "${symPath}" escapes workspace`);
+          cur.pop();
+          continue;
+        }
+        cur.push(seg);
+        const nextTarget = symlinkTargets.get(cur.join("/"));
+        if (nextTarget !== undefined) {
+          hops += 1;
+          if (hops > 32) throw new Error(`tar symlink loop at "${symPath}"`);
+          cur.pop();
+          queue.unshift(...nextTarget.split("/"));
+        }
+      }
     }
   }
+
+  const cleanTar = Buffer.alloc(offset + 1024, 0);
+  cleanTar.set(tarBytes.subarray(0, offset), 0);
+  return { cleanTar, ...(manifestJson !== undefined ? { manifestJson } : {}), hasTeamRoots };
+};
+
+interface PortableTransferDeps {
+  readonly execFileSync: typeof execFileSync;
+  readonly createHash: typeof createHash;
+  readonly fs: {
+    readonly chmodSync: typeof chmodSync;
+    readonly copyFileSync: typeof copyFileSync;
+    readonly cpSync: typeof cpSync;
+    readonly existsSync: typeof existsSync;
+    readonly linkSync: typeof linkSync;
+    readonly lstatSync: typeof lstatSync;
+    readonly mkdirSync: typeof mkdirSync;
+    readonly mkdtempSync: typeof mkdtempSync;
+    readonly readdirSync: typeof readdirSync;
+    readonly readFileSync: typeof readFileSync;
+    readonly readlinkSync: typeof readlinkSync;
+    readonly renameSync: typeof renameSync;
+    readonly rmSync: typeof rmSync;
+    readonly symlinkSync: typeof symlinkSync;
+    readonly writeFileSync: typeof writeFileSync;
+  };
+  readonly path: {
+    readonly dirname: typeof dirname;
+    readonly join: typeof join;
+    readonly posix: PlatformPath;
+  };
+  readonly zlib: {
+    readonly zstdCompressSync: typeof zstdCompressSync;
+    readonly zstdDecompressSync: typeof zstdDecompressSync;
+  };
+  readonly fetchFn: typeof fetch;
+  readonly signal?: AbortSignal;
+  readonly workspaceDir: string;
+  readonly tmpRoot: string;
+  readonly endpoint: SandboxTransferEndpoint;
+  readonly maxBytes: number;
+  readonly maxEntries: number;
+  readonly minCidBytes: number;
+  readonly cacheSig: string;
+  readonly maxTagBytes: number;
+  readonly validateTar: typeof inspectTarArchive;
+  readonly skipFile?: (rel: string, isDir: boolean) => boolean;
 }
 
-function extractWorkspaceTar(destDir: string, tarZstBytes: Uint8Array): void {
-  const entries = parseWorkspaceTar(zstdDecompressSync(tarZstBytes));
-  for (const entry of entries) {
-    const full = join(destDir, ...entry.relPath.split("/"));
-    if (!full.startsWith(`${destDir}/`)) throw new Error("tar target escapes workspace");
-    assertNoSymlinkAncestors(destDir, entry.relPath);
-    if (entry.typeflag === "5") {
-      mkdirSync(full, { recursive: true, mode: (entry.mode || 0o755) | 0o700 });
-    } else if (entry.typeflag === "2") {
-      mkdirSync(dirname(full), { recursive: true });
-      rmSync(full, { recursive: true, force: true });
-      symlinkSync(entry.linkname, full);
-    } else if (entry.typeflag === "0") {
-      mkdirSync(dirname(full), { recursive: true });
-      rmSync(full, { recursive: true, force: true });
-      writeFileSync(full, entry.data, { mode: entry.mode || 0o644 });
+const runPortableWorkspaceTransfer = async (deps: PortableTransferDeps): Promise<void> => {
+  const { fs, path: p, zlib, endpoint, maxBytes, maxEntries, minCidBytes, cacheSig, maxTagBytes } = deps;
+  const baseUrl = String(endpoint.url || "").replace(/\/+$/, "");
+  const authHeaders = { authorization: `Bearer ${String(endpoint.token || "")}` };
+  const tarEnv = { ...process.env, COPYFILE_DISABLE: "1" };
+  const cidManifest = ".pol/cid-files.json";
+  const sha256 = (buf: Uint8Array): string => deps.createHash("sha256").update(buf).digest("hex");
+  const isExt = (rel: string): boolean => rel !== ".pi" && !rel.startsWith(".pi/") && rel !== ".pol" && !rel.startsWith(".pol/");
+  const normRel = (raw: unknown): string => {
+    const t = String(raw ?? "")
+      .trim()
+      .replace(/^(?:\.\/)+/, "")
+      .replace(/\/+$/, "");
+    if (!t || t === "." || t.includes("\u0000") || t.startsWith("/") || t.split("/").includes("..")) {
+      throw new Error("invalid workspace relative path");
+    }
+    const n = p.posix.normalize(t);
+    if (n === "." || n === ".." || n.startsWith("/") || n.startsWith("../") || n.includes("/../")) {
+      throw new Error("escaped workspace path");
+    }
+    return n;
+  };
+  const noSymAnc = (root: string, rel: string): void => {
+    const parts = rel.split("/");
+    let cur = root;
+    for (let i = 0; i < parts.length - 1; i++) {
+      const seg = parts[i];
+      if (!seg) continue;
+      cur = p.join(cur, seg);
+      if (fs.lstatSync(cur, { throwIfNoEntry: false })?.isSymbolicLink()) {
+        throw new Error(`workspace entry "${rel}" traverses symlinked directory`);
+      }
+    }
+  };
+  const writableDirs = (root: string): void => {
+    if (!fs.existsSync(root)) return;
+    for (const ent of fs.readdirSync(root, { withFileTypes: true })) {
+      const full = p.join(root, ent.name);
+      const st = fs.lstatSync(full, { throwIfNoEntry: false });
+      if (st?.isDirectory()) {
+        if ((st.mode & 0o700) !== 0o700) fs.chmodSync(full, (st.mode & 0o777) | 0o700);
+        writableDirs(full);
+      }
+    }
+  };
+
+  if (endpoint.mode === "pull") {
+    const reqInit = deps.signal ? { method: "GET", headers: authHeaders, signal: deps.signal } : { method: "GET", headers: authHeaders };
+    const res = await deps.fetchFn(`${baseUrl}/archive`, reqInit);
+    if (!res.ok) throw new Error(`workspace archive pull failed (${res.status})`);
+    const archiveBytes = new Uint8Array(await res.arrayBuffer());
+    if (archiveBytes.byteLength > maxBytes) throw new Error("workspace archive exceeds transfer limit");
+    const exp = endpoint.expectedSha256 ?? res.headers.get("x-pol-sha256") ?? undefined;
+    if (exp && sha256(archiveBytes) !== String(exp).toLowerCase()) throw new Error("workspace archive SHA-256 mismatch");
+    const { cleanTar } = deps.validateTar(
+      zlib.zstdDecompressSync(archiveBytes, { maxOutputLength: maxBytes }),
+      maxBytes,
+      p.posix,
+      maxEntries,
+    );
+
+    fs.mkdirSync(deps.tmpRoot, { recursive: true });
+    const stageDir = fs.mkdtempSync(p.join(deps.tmpRoot, "pol-restore-"));
+    try {
+      deps.execFileSync("tar", ["--no-same-owner", "-xf", "-", "-C", stageDir], {
+        input: cleanTar,
+        env: tarEnv,
+        maxBuffer: maxBytes,
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+      writableDirs(stageDir);
+      const mf = p.join(stageDir, ".pol", "cid-files.json");
+      if (fs.existsSync(mf)) {
+        let parsed: { files?: unknown[] } | undefined;
+        try {
+          parsed = JSON.parse(fs.readFileSync(mf, "utf8")) as { files?: unknown[] };
+        } catch {
+          parsed = undefined;
+        }
+        fs.rmSync(mf, { force: true });
+        for (const rawItem of Array.isArray(parsed?.files) ? parsed.files : []) {
+          if (!rawItem || typeof rawItem !== "object") continue;
+          const item = rawItem as Record<string, unknown>;
+          const cid = typeof item.cid === "string" ? item.cid.trim() : "";
+          const itemSha = typeof item.sha256 === "string" ? item.sha256.trim().toLowerCase() : "";
+          const size = typeof item.size === "number" && Number.isInteger(item.size) && item.size >= 0 ? item.size : -1;
+          if (!cid || !/^[0-9a-f]{64}$/.test(itemSha) || size < 0 || size > maxBytes) continue;
+          let rel: string;
+          try {
+            rel = normRel(item.path);
+          } catch {
+            continue;
+          }
+          if (!isExt(rel)) continue;
+          const bRes = await deps.fetchFn(`${baseUrl}/blob/${encodeURIComponent(cid)}`, reqInit);
+          if (bRes.status === 404) continue;
+          if (!bRes.ok) throw new Error(`workspace blob pull failed (${bRes.status})`);
+          const bBytes = new Uint8Array(await bRes.arrayBuffer());
+          if (bBytes.byteLength > maxBytes || bBytes.byteLength !== size || sha256(bBytes) !== itemSha) {
+            throw new Error(`workspace blob integrity check failed for ${rel}`);
+          }
+          const dest = p.join(stageDir, ...rel.split("/"));
+          if (!dest.startsWith(`${stageDir}/`)) throw new Error("blob destination escapes workspace");
+          noSymAnc(stageDir, rel);
+          fs.mkdirSync(p.dirname(dest), { recursive: true });
+          fs.rmSync(dest, { recursive: true, force: true });
+          const mode = typeof item.mode === "number" && Number.isInteger(item.mode) ? item.mode & 0o777 : 0o644;
+          fs.writeFileSync(dest, bBytes, { mode });
+          fs.chmodSync(dest, mode);
+        }
+      }
+
+      const rawSub = typeof endpoint.targetSubdir === "string" ? endpoint.targetSubdir.trim() : "";
+      if (rawSub && (rawSub.includes("..") || !/^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/.test(rawSub))) {
+        throw new Error(`invalid transfer targetSubdir: ${rawSub}`);
+      }
+      const alreadyScoped = Boolean(rawSub && deps.workspaceDir.endsWith(`/${rawSub}`));
+      if (rawSub) {
+        const rootBase = alreadyScoped ? deps.workspaceDir.slice(0, -(rawSub.length + 1)) : deps.workspaceDir;
+        noSymAnc(rootBase, `${rawSub}/_`);
+      }
+      const targetDir = rawSub && !alreadyScoped ? p.join(deps.workspaceDir, ...rawSub.split("/")) : deps.workspaceDir;
+      fs.mkdirSync(targetDir, { recursive: true });
+      for (const old of fs.readdirSync(targetDir)) fs.rmSync(p.join(targetDir, old), { recursive: true, force: true });
+      for (const nxt of fs.readdirSync(stageDir)) {
+        const src = p.join(stageDir, nxt);
+        const dst = p.join(targetDir, nxt);
+        try {
+          fs.renameSync(src, dst);
+        } catch {
+          fs.cpSync(src, dst, { recursive: true, verbatimSymlinks: true });
+        }
+      }
+    } finally {
+      writableDirs(stageDir);
+      fs.rmSync(stageDir, { recursive: true, force: true });
+    }
+    return;
+  }
+
+  if (endpoint.mode !== "push") throw new Error("unknown transfer mode");
+  if (!fs.existsSync(deps.workspaceDir) || fs.readdirSync(deps.workspaceDir).length === 0) {
+    throw new Error("workspace is empty");
+  }
+  const exclBase = new Set([
+    "__pycache__",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".cache",
+    "node_modules",
+    ".venv",
+    ".next",
+    ".turbo",
+    ".npm",
+    ".pnpm-store",
+  ]);
+  const defaultSkip = (rel: string, isDir: boolean): boolean => {
+    if (rel === ".pol/plugins.json" || rel.endsWith("/.pol/plugins.json")) return true;
+    if (isDir) {
+      return (
+        exclBase.has(p.posix.basename(rel)) || rel === "go/pkg/mod" || /(?:^|\/)(?:\.yarn\/cache|\.local\/share\/pnpm\/store)$/.test(rel)
+      );
+    }
+    const base = p.posix.basename(rel);
+    return base.endsWith(".log") || base === "core" || /^core\.\d+$/.test(base);
+  };
+  const skipArc = deps.skipFile ?? defaultSkip;
+  const isTagged = (dir: string): boolean => {
+    const tag = p.join(dir, "CACHEDIR.TAG");
+    const st = fs.lstatSync(tag, { throwIfNoEntry: false });
+    if (!st?.isFile() || st.size >= maxTagBytes) return false;
+    try {
+      return fs.readFileSync(tag).subarray(0, cacheSig.length).toString("utf8") === cacheSig;
+    } catch {
+      return false;
+    }
+  };
+
+  fs.mkdirSync(deps.tmpRoot, { recursive: true });
+  const packDir = fs.mkdtempSync(p.join(deps.tmpRoot, "pol-pack-"));
+  try {
+    const cands: Array<{
+      readonly path: string;
+      readonly fullPath: string;
+      readonly dstPath: string;
+      readonly sha256: string;
+      readonly size: number;
+      readonly mode: number;
+    }> = [];
+    const linkOrCopy = (src: string, dst: string, mode: number): void => {
+      fs.mkdirSync(p.dirname(dst), { recursive: true });
+      try {
+        fs.linkSync(src, dst);
+      } catch {
+        fs.copyFileSync(src, dst);
+        fs.chmodSync(dst, mode & 0o777 || 0o644);
+      }
+    };
+    const walk = (dir: string, pre: string): void => {
+      const entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+      for (const ent of entries) {
+        const full = p.join(dir, ent.name);
+        const rel = pre ? `${pre}/${ent.name}` : ent.name;
+        if (rel === cidManifest) continue;
+        const st = fs.lstatSync(full);
+        if (skipArc(rel, st.isDirectory())) continue;
+        const dst = p.join(packDir, ...rel.split("/"));
+        if (st.isDirectory()) {
+          if (isTagged(full)) continue;
+          fs.mkdirSync(dst, { recursive: true, mode: (st.mode & 0o777 || 0o755) | 0o700 });
+          walk(full, rel);
+        } else if (st.isSymbolicLink()) {
+          fs.mkdirSync(p.dirname(dst), { recursive: true });
+          fs.symlinkSync(fs.readlinkSync(full), dst);
+        } else if (st.isFile()) {
+          if (st.size >= minCidBytes && isExt(rel)) {
+            const buf = fs.readFileSync(full);
+            cands.push({ path: rel, fullPath: full, dstPath: dst, sha256: sha256(buf), size: buf.byteLength, mode: st.mode & 0o777 });
+          } else {
+            linkOrCopy(full, dst, st.mode);
+          }
+        }
+      }
+    };
+    walk(deps.workspaceDir, "");
+
+    const cidEntries: WorkspaceCidFileEntry[] = [];
+    if (cands.length > 0) {
+      const checkRes = await deps.fetchFn(`${baseUrl}/check`, {
+        method: "POST",
+        headers: { ...authHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ files: cands.map((c) => ({ path: c.path, sha256: c.sha256, size: c.size, mode: c.mode })) }),
+        ...(deps.signal ? { signal: deps.signal } : {}),
+      });
+      if (!checkRes.ok) throw new Error(`workspace cid check failed (${checkRes.status})`);
+      const checkBody = (await checkRes.json()) as { files?: Array<{ path?: unknown; cid?: unknown; needUpload?: unknown }> } | null;
+      const byPath = new Map<string, { readonly cid: string; readonly needUpload: boolean }>();
+      for (const item of Array.isArray(checkBody?.files) ? checkBody.files : []) {
+        if (item && typeof item.path === "string" && typeof item.cid === "string") {
+          byPath.set(item.path, { cid: item.cid, needUpload: item.needUpload !== false });
+        }
+      }
+      const uploaded = new Set<string>();
+      for (const cand of cands) {
+        const decision = byPath.get(cand.path);
+        if (!decision) {
+          linkOrCopy(cand.fullPath, cand.dstPath, cand.mode);
+          continue;
+        }
+        if (decision.needUpload && !uploaded.has(cand.sha256)) {
+          const upRes = await deps.fetchFn(`${baseUrl}/blob`, {
+            method: "POST",
+            headers: { ...authHeaders, "content-type": "application/octet-stream", "x-pol-sha256": cand.sha256 },
+            body: fs.readFileSync(cand.fullPath),
+            ...(deps.signal ? { signal: deps.signal } : {}),
+          });
+          if (!upRes.ok) throw new Error(`workspace blob upload failed (${upRes.status})`);
+          uploaded.add(cand.sha256);
+        }
+        cidEntries.push({ path: cand.path, cid: decision.cid, sha256: cand.sha256, size: cand.size, mode: cand.mode });
+      }
+    }
+
+    if (cidEntries.length > 0) {
+      const mf = p.join(packDir, ".pol", "cid-files.json");
+      fs.mkdirSync(p.dirname(mf), { recursive: true });
+      fs.writeFileSync(mf, JSON.stringify({ v: 1, files: cidEntries }), { mode: 0o600 });
+    }
+    const tarBytes = deps.execFileSync("tar", ["-cf", "-", "-C", packDir, "."], {
+      env: tarEnv,
+      maxBuffer: maxBytes,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const tarZst = new Uint8Array(zlib.zstdCompressSync(tarBytes));
+    if (tarZst.byteLength > maxBytes) throw new Error("compressed workspace archive exceeds transfer limit");
+    const pushRes = await deps.fetchFn(`${baseUrl}/archive`, {
+      method: "POST",
+      headers: { ...authHeaders, "content-type": "application/octet-stream", "x-pol-sha256": sha256(tarZst) },
+      body: tarZst,
+      ...(deps.signal ? { signal: deps.signal } : {}),
+    });
+    if (!pushRes.ok) throw new Error(`workspace archive upload failed (${pushRes.status})`);
+  } finally {
+    writableDirs(packDir);
+    fs.rmSync(packDir, { recursive: true, force: true });
+  }
+};
+
+const HOST_FS_DEPS: PortableTransferDeps["fs"] = {
+  chmodSync,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+};
+
+function decompressAndInspectTarZst(archiveBytes: Uint8Array): ValidatedTarInfo {
+  if (archiveBytes.byteLength === 0 || archiveBytes.byteLength > MAX_WORKSPACE_TRANSFER_BYTES) {
+    throw new Error("invalid workspace archive size");
+  }
+  return inspectTarArchive(
+    zstdDecompressSync(archiveBytes, { maxOutputLength: MAX_WORKSPACE_TRANSFER_BYTES }),
+    MAX_WORKSPACE_TRANSFER_BYTES,
+    posix,
+    MAX_WORKSPACE_ARCHIVE_ENTRIES,
+  );
+}
+
+function ensureOwnerWritableDirs(rootDir: string): void {
+  if (!existsSync(rootDir)) return;
+  for (const ent of readdirSync(rootDir, { withFileTypes: true })) {
+    const full = join(rootDir, ent.name);
+    const st = lstatSync(full, { throwIfNoEntry: false });
+    if (st?.isDirectory()) {
+      if ((st.mode & 0o700) !== 0o700) chmodSync(full, (st.mode & 0o777) | 0o700);
+      ensureOwnerWritableDirs(full);
     }
   }
 }
@@ -500,8 +817,7 @@ function parseCidManifestJson(raw: string): WorkspaceCidFileEntry[] {
   } catch {
     return [];
   }
-  const obj = asObject(parsed);
-  const files = asArray(obj?.files);
+  const files = asArray(asObject(parsed)?.files);
   if (!files) return [];
   const out: WorkspaceCidFileEntry[] = [];
   for (const item of files) {
@@ -512,7 +828,7 @@ function parseCidManifestJson(raw: string): WorkspaceCidFileEntry[] {
     const sha256 = typeof rec.sha256 === "string" ? rec.sha256.trim().toLowerCase() : "";
     const size = typeof rec.size === "number" && Number.isInteger(rec.size) && rec.size >= 0 ? rec.size : -1;
     const mode = typeof rec.mode === "number" && Number.isInteger(rec.mode) ? rec.mode : 0o644;
-    if (!rawPath || !cid || !/^[0-9a-f]{64}$/.test(sha256) || size < 0) continue;
+    if (!rawPath || !cid || !/^[0-9a-f]{64}$/.test(sha256) || size < 0 || size > MAX_WORKSPACE_TRANSFER_BYTES) continue;
     try {
       const path = normalizeWorkspaceRelPath(rawPath);
       if (!isExternalizableWorkspacePath(path)) continue;
@@ -523,15 +839,12 @@ function parseCidManifestJson(raw: string): WorkspaceCidFileEntry[] {
   return out;
 }
 
-export function extractArchiveCidRefs(archiveBytes: Uint8Array): Set<string> {
+function extractArchiveCidRefs(archiveBytes: Uint8Array): Set<string> {
   const cids = new Set<string>();
   try {
-    const entries = parseWorkspaceTar(zstdDecompressSync(archiveBytes));
-    const hit = entries.find((e) => e.relPath === CID_MANIFEST_REL_PATH && e.typeflag === "0");
-    if (!hit) return cids;
-    for (const item of parseCidManifestJson(Buffer.from(hit.data).toString("utf8"))) {
-      cids.add(item.cid);
-    }
+    const { manifestJson } = decompressAndInspectTarZst(archiveBytes);
+    if (!manifestJson) return cids;
+    for (const item of parseCidManifestJson(manifestJson)) cids.add(item.cid);
   } catch {
     return cids;
   }
@@ -541,570 +854,134 @@ export function extractArchiveCidRefs(archiveBytes: Uint8Array): Set<string> {
 export function scopeBotWorkspaceArchive(archiveBytes: Uint8Array, botSubdir: string): Uint8Array {
   const cleanBotSubdir = sanitizeTransferSubdir(botSubdir);
   if (!cleanBotSubdir) return archiveBytes;
-  const entries = parseWorkspaceTar(zstdDecompressSync(archiveBytes));
-  const manifestEntry = entries.find((e) => e.relPath === CID_MANIFEST_REL_PATH && e.typeflag === "0");
-  const cidItems = manifestEntry ? parseCidManifestJson(Buffer.from(manifestEntry.data).toString("utf8")) : [];
-  const isTeamArchive =
-    entries.some(
-      (e) =>
-        e.relPath !== CID_MANIFEST_REL_PATH &&
-        (e.relPath === "bots" || e.relPath.startsWith("bots/") || e.relPath === "shared" || e.relPath.startsWith("shared/")),
-    ) || cidItems.some((item) => item.path.startsWith("bots/") || item.path.startsWith("shared/"));
+  const { cleanTar, manifestJson, hasTeamRoots } = decompressAndInspectTarZst(archiveBytes);
+  const cidItems = manifestJson ? parseCidManifestJson(manifestJson) : [];
+  const isTeamArchive = hasTeamRoots || cidItems.some((item) => item.path.startsWith("bots/") || item.path.startsWith("shared/"));
   if (!isTeamArchive) return archiveBytes;
 
-  const prefix = `${cleanBotSubdir}/`;
-  const chunks: Buffer[] = [];
-  const emittedDirs = new Set<string>();
-  const nowSec = Math.floor(Date.now() / 1000);
-  const ensureParents = (relPath: string): void => {
-    const parts = relPath.split("/");
-    for (let i = 1; i < parts.length; i++) {
-      const parent = parts.slice(0, i).join("/");
-      if (!emittedDirs.has(parent)) {
-        emittedDirs.add(parent);
-        appendTarEntry(chunks, `./${parent}/`, 0o755, nowSec, "5");
-      }
+  const stageDir = mkdtempSync(join(tmpdir(), "pol-scope-"));
+  try {
+    execFileSync("tar", ["--no-same-owner", "-xf", "-", "-C", stageDir], {
+      input: cleanTar,
+      env: TAR_ENV,
+      maxBuffer: MAX_WORKSPACE_TRANSFER_BYTES,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    ensureOwnerWritableDirs(stageDir);
+    rmSync(join(stageDir, ...CID_MANIFEST_REL_PATH.split("/")), { force: true });
+    const botDir = join(stageDir, ...cleanBotSubdir.split("/"));
+    mkdirSync(botDir, { recursive: true });
+    const prefix = `${cleanBotSubdir}/`;
+    const scopedCids = cidItems
+      .filter((item) => item.path.startsWith(prefix))
+      .map((item) => ({ ...item, path: item.path.slice(prefix.length) }))
+      .filter((item) => item.path.length > 0);
+    if (scopedCids.length > 0) {
+      const manifestDst = join(botDir, ...CID_MANIFEST_REL_PATH.split("/"));
+      mkdirSync(dirname(manifestDst), { recursive: true });
+      writeFileSync(manifestDst, JSON.stringify({ v: 1, files: scopedCids }), { mode: 0o600 });
     }
-  };
-  for (const entry of entries) {
-    if (entry.relPath === CID_MANIFEST_REL_PATH || !entry.relPath.startsWith(prefix)) continue;
-    const subRel = entry.relPath.slice(prefix.length).replace(/\/+$/, "");
-    if (!subRel) continue;
-    ensureParents(subRel);
-    if (entry.typeflag === "5") {
-      if (!emittedDirs.has(subRel)) {
-        emittedDirs.add(subRel);
-        appendTarEntry(chunks, `./${subRel}/`, entry.mode || 0o755, nowSec, "5");
-      }
-    } else if (entry.typeflag === "2") {
-      appendTarEntry(chunks, `./${subRel}`, entry.mode || 0o777, nowSec, "2", undefined, entry.linkname);
-    } else if (entry.typeflag === "0") {
-      appendTarEntry(chunks, `./${subRel}`, entry.mode || 0o644, nowSec, "0", Buffer.from(entry.data));
+    const tarBytes = execFileSync("tar", ["-cf", "-", "-C", botDir, "."], {
+      env: TAR_ENV,
+      maxBuffer: MAX_WORKSPACE_TRANSFER_BYTES,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const compressed = new Uint8Array(zstdCompressSync(tarBytes));
+    if (compressed.byteLength > MAX_WORKSPACE_TRANSFER_BYTES) {
+      throw new Error("compressed workspace archive exceeds transfer limit");
     }
+    return compressed;
+  } finally {
+    ensureOwnerWritableDirs(stageDir);
+    rmSync(stageDir, { recursive: true, force: true });
   }
-  const scopedCids = cidItems
-    .filter((item) => item.path.startsWith(prefix))
-    .map((item) => ({ ...item, path: item.path.slice(prefix.length) }))
-    .filter((item) => item.path.length > 0);
-  if (scopedCids.length > 0) {
-    ensureParents(CID_MANIFEST_REL_PATH);
-    appendTarEntry(
-      chunks,
-      `./${CID_MANIFEST_REL_PATH}`,
-      0o600,
-      nowSec,
-      "0",
-      Buffer.from(JSON.stringify({ v: 1, files: scopedCids }), "utf8"),
-    );
-  }
-  chunks.push(Buffer.alloc(1024, 0));
-  return new Uint8Array(zstdCompressSync(Buffer.concat(chunks)));
 }
 
-export async function executeWorkspacePull(
+export function executeWorkspacePull(
   workspaceDir: string,
   tmpParentDir: string,
   endpoint: SandboxTransferEndpoint,
   fetchFn: typeof fetch,
   signal?: AbortSignal,
 ): Promise<void> {
-  const baseUrl = endpoint.url.replace(/\/+$/, "");
-  const headers = { authorization: `Bearer ${endpoint.token}` };
-  const archiveRes = await fetchFn(`${baseUrl}/archive`, {
-    method: "GET",
-    headers,
+  return runPortableWorkspaceTransfer({
+    execFileSync,
+    createHash,
+    fs: HOST_FS_DEPS,
+    path: { dirname, join, posix },
+    zlib: { zstdCompressSync, zstdDecompressSync },
+    fetchFn,
     ...(signal ? { signal } : {}),
+    workspaceDir,
+    tmpRoot: tmpParentDir,
+    endpoint,
+    maxBytes: MAX_WORKSPACE_TRANSFER_BYTES,
+    maxEntries: MAX_WORKSPACE_ARCHIVE_ENTRIES,
+    minCidBytes: WORKSPACE_CID_MIN_BYTES,
+    cacheSig: CACHE_DIRECTORY_SIGNATURE,
+    maxTagBytes: MAX_CACHE_DIRECTORY_TAG_BYTES,
+    validateTar: inspectTarArchive,
   });
-  if (!archiveRes.ok) {
-    throw new Error(`workspace archive pull failed (${archiveRes.status})`);
-  }
-  const archiveBytes = new Uint8Array(await archiveRes.arrayBuffer());
-  const expectedSha = endpoint.expectedSha256 ?? archiveRes.headers.get("x-pol-sha256") ?? undefined;
-  if (expectedSha && sha256HexOf(archiveBytes) !== expectedSha.toLowerCase()) {
-    throw new Error("workspace archive SHA-256 mismatch");
-  }
-
-  mkdirSync(tmpParentDir, { recursive: true });
-  const stageDir = mkdtempSync(join(tmpParentDir, "pol-restore-"));
-  try {
-    extractWorkspaceTar(stageDir, archiveBytes);
-    const manifestFile = join(stageDir, ...CID_MANIFEST_REL_PATH.split("/"));
-    if (existsSync(manifestFile)) {
-      const entries = parseCidManifestJson(readFileSync(manifestFile, "utf8"));
-      rmSync(manifestFile, { force: true });
-      for (const item of entries) {
-        const blobRes = await fetchFn(`${baseUrl}/blob/${encodeURIComponent(item.cid)}`, {
-          method: "GET",
-          headers,
-          ...(signal ? { signal } : {}),
-        });
-        if (blobRes.status === 404) continue;
-        if (!blobRes.ok) {
-          throw new Error(`workspace blob pull failed (${blobRes.status})`);
-        }
-        const blobBytes = new Uint8Array(await blobRes.arrayBuffer());
-        if (blobBytes.byteLength !== item.size || sha256HexOf(blobBytes) !== item.sha256) {
-          throw new Error(`workspace blob integrity check failed for ${item.path}`);
-        }
-        const dest = join(stageDir, ...item.path.split("/"));
-        if (!dest.startsWith(`${stageDir}/`)) throw new Error("blob destination escapes workspace");
-        assertNoSymlinkAncestors(stageDir, item.path);
-        mkdirSync(dirname(dest), { recursive: true });
-        writeFileSync(dest, blobBytes, { mode: item.mode & 0o777 });
-        chmodSync(dest, item.mode & 0o777);
-      }
-    }
-
-    const cleanSubdir = sanitizeTransferSubdir(endpoint.targetSubdir);
-    if (cleanSubdir) {
-      assertNoSymlinkAncestors(workspaceDir, `${cleanSubdir}/_`);
-    }
-    const targetWorkspaceDir = cleanSubdir ? join(workspaceDir, ...cleanSubdir.split("/")) : workspaceDir;
-    mkdirSync(targetWorkspaceDir, { recursive: true });
-    for (const old of readdirSync(targetWorkspaceDir)) {
-      rmSync(join(targetWorkspaceDir, old), { recursive: true, force: true });
-    }
-    for (const next of readdirSync(stageDir)) {
-      renameSync(join(stageDir, next), join(targetWorkspaceDir, next));
-    }
-  } finally {
-    rmSync(stageDir, { recursive: true, force: true });
-  }
 }
 
-export async function executeWorkspacePush(
+export function executeWorkspacePush(
   workspaceDir: string,
   endpoint: SandboxTransferEndpoint,
   fetchFn: typeof fetch,
   signal?: AbortSignal,
 ): Promise<void> {
-  if (!existsSync(workspaceDir) || readdirSync(workspaceDir).length === 0) {
-    throw new Error("workspace is empty");
-  }
-  const baseUrl = endpoint.url.replace(/\/+$/, "");
-  const authHeaders = { authorization: `Bearer ${endpoint.token}` };
-
-  interface CandidateLargeFile {
-    readonly path: string;
-    readonly fullPath: string;
-    readonly sha256: string;
-    readonly size: number;
-    readonly mode: number;
-  }
-
-  const candidates: CandidateLargeFile[] = [];
-  const scan = (absDir: string, relPrefix: string): void => {
-    const entries = readdirSync(absDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
-    for (const entry of entries) {
-      const full = join(absDir, entry.name);
-      const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
-      const stat = lstatSync(full);
-      if (stat.isDirectory()) {
-        scan(full, rel);
-      } else if (stat.isFile() && stat.size >= WORKSPACE_CID_MIN_BYTES && isExternalizableWorkspacePath(rel)) {
-        const buf = readFileSync(full);
-        candidates.push({
-          path: rel,
-          fullPath: full,
-          sha256: sha256HexOf(buf),
-          size: buf.byteLength,
-          mode: stat.mode & 0o777,
-        });
-      }
-    }
-  };
-  scan(workspaceDir, "");
-
-  const cidEntries: WorkspaceCidFileEntry[] = [];
-  const excluded = new Set<string>();
-
-  if (candidates.length > 0) {
-    const checkRes = await fetchFn(`${baseUrl}/check`, {
-      method: "POST",
-      headers: { ...authHeaders, "content-type": "application/json" },
-      body: JSON.stringify({
-        files: candidates.map((c) => ({ path: c.path, sha256: c.sha256, size: c.size, mode: c.mode })),
-      }),
-      ...(signal ? { signal } : {}),
-    });
-    if (!checkRes.ok) {
-      throw new Error(`workspace cid check failed (${checkRes.status})`);
-    }
-    const checkBody = asObject(await checkRes.json());
-    const results = asArray(checkBody?.files) ?? [];
-    const byPath = new Map<string, { readonly cid: string; readonly needUpload: boolean }>();
-    for (const item of results) {
-      const rec = asObject(item);
-      if (rec && typeof rec.path === "string" && typeof rec.cid === "string") {
-        byPath.set(rec.path, { cid: rec.cid, needUpload: rec.needUpload !== false });
-      }
-    }
-
-    const uploadedShas = new Set<string>();
-    for (const cand of candidates) {
-      const decision = byPath.get(cand.path);
-      if (!decision) continue;
-      if (decision.needUpload && !uploadedShas.has(cand.sha256)) {
-        const bytes = readFileSync(cand.fullPath);
-        const upRes = await fetchFn(`${baseUrl}/blob`, {
-          method: "POST",
-          headers: {
-            ...authHeaders,
-            "content-type": "application/octet-stream",
-            "x-pol-sha256": cand.sha256,
-          },
-          body: bytes,
-          ...(signal ? { signal } : {}),
-        });
-        if (!upRes.ok) {
-          throw new Error(`workspace blob upload failed (${upRes.status})`);
-        }
-        uploadedShas.add(cand.sha256);
-      }
-      excluded.add(cand.path);
-      cidEntries.push({
-        path: cand.path,
-        cid: decision.cid,
-        sha256: cand.sha256,
-        size: cand.size,
-        mode: cand.mode,
-      });
-    }
-  }
-
-  const injected =
-    cidEntries.length > 0
-      ? [
-          {
-            relPath: CID_MANIFEST_REL_PATH,
-            bytes: new Uint8Array(Buffer.from(JSON.stringify({ v: 1, files: cidEntries }), "utf8")),
-            mode: 0o600,
-          },
-        ]
-      : [];
-  const tarZst = new Uint8Array(zstdCompressSync(packFilteredWorkspaceTar(workspaceDir, excluded, injected)));
-  const archiveSha = sha256HexOf(tarZst);
-  const pushRes = await fetchFn(`${baseUrl}/archive`, {
-    method: "POST",
-    headers: {
-      ...authHeaders,
-      "content-type": "application/octet-stream",
-      "x-pol-sha256": archiveSha,
-    },
-    body: tarZst,
+  return runPortableWorkspaceTransfer({
+    execFileSync,
+    createHash,
+    fs: HOST_FS_DEPS,
+    path: { dirname, join, posix },
+    zlib: { zstdCompressSync, zstdDecompressSync },
+    fetchFn,
     ...(signal ? { signal } : {}),
+    workspaceDir,
+    tmpRoot: tmpdir(),
+    endpoint,
+    maxBytes: MAX_WORKSPACE_TRANSFER_BYTES,
+    maxEntries: MAX_WORKSPACE_ARCHIVE_ENTRIES,
+    minCidBytes: WORKSPACE_CID_MIN_BYTES,
+    cacheSig: CACHE_DIRECTORY_SIGNATURE,
+    maxTagBytes: MAX_CACHE_DIRECTORY_TAG_BYTES,
+    validateTar: inspectTarArchive,
+    skipFile: isExcludedWorkspaceArchivePath,
   });
-  if (!pushRes.ok) {
-    throw new Error(`workspace archive upload failed (${pushRes.status})`);
-  }
 }
 
-const VM_TRANSFER_SCRIPT = `
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { dirname, join, posix } from "node:path";
-import { zstdCompressSync, zstdDecompressSync } from "node:zlib";
-
-const cfg = JSON.parse(process.env.POL_XFER_JSON || "{}");
-const baseUrl = String(cfg.url || "").replace(/\\/+$/, "");
-const authHeaders = { authorization: "Bearer " + String(cfg.token || "") };
-const wsDir = process.env.POL_XFER_WS || "/workspace";
-const tmpRoot = process.env.POL_XFER_TMP || "/tmp";
-const CID_MANIFEST = ".pol/cid-files.json";
-const MIN_BYTES = 65536;
-
-const sha256Hex = (buf) => createHash("sha256").update(buf).digest("hex");
-
-function normRel(raw) {
-  const t = String(raw).trim().replace(/^(?:\\.\\/)+/, "").replace(/\\/+$/, "");
-  if (!t || t === "." || t.includes("\\0")) throw new Error("invalid path");
-  const n = posix.normalize(t);
-  if (n === "." || n === ".." || n.startsWith("/") || n.startsWith("../") || n.includes("/../")) throw new Error("escaped path");
-  return n;
-}
-
-function isExt(rel) {
-  return rel !== ".pi" && !rel.startsWith(".pi/") && rel !== ".pol" && !rel.startsWith(".pol/");
-}
-
-function noSymAnc(root, rel) {
-  const parts = rel.split("/");
-  let cur = root;
-  for (let i = 0; i < parts.length - 1; i++) {
-    if (!parts[i]) continue;
-    cur = join(cur, parts[i]);
-    if (lstatSync(cur, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error("symlink ancestor");
-  }
-}
-
-function readStr(b) {
-  const z = b.indexOf(0);
-  return Buffer.from(z >= 0 ? b.subarray(0, z) : b).toString("utf8");
-}
-
-function readNum(f) {
-  const first = f[0] ?? 0;
-  if ((first & 0x80) !== 0) {
-    let v = 0;
-    for (let i = 1; i < f.length; i++) v = v * 256 + (f[i] ?? 0);
-    return v;
-  }
-  const r = readStr(f).trim();
-  if (!r) return 0;
-  if (!/^[0-7]+$/.test(r)) throw new Error("bad tar octal");
-  return Number.parseInt(r, 8);
-}
-
-function parsePax(b) {
-  const out = {};
-  let p = 0;
-  while (p < b.byteLength && b[p] !== 0) {
-    const sp = b.indexOf(0x20, p);
-    if (sp < 0) break;
-    const len = Number.parseInt(Buffer.from(b.subarray(p, sp)).toString("ascii"), 10);
-    if (!Number.isFinite(len) || len <= sp - p || p + len > b.byteLength) break;
-    const end = b[p + len - 1] === 0x0a ? p + len - 1 : p + len;
-    const rec = Buffer.from(b.subarray(sp + 1, end)).toString("utf8");
-    const eq = rec.indexOf("=");
-    if (eq > 0) out[rec.slice(0, eq)] = rec.slice(eq + 1);
-    p += len;
-  }
-  return out;
-}
-
-function extractTar(destDir, tarBytes) {
-  if (tarBytes.byteLength < 512 || tarBytes.byteLength % 512 !== 0) throw new Error("bad tar size");
-  let off = 0, longN, longL, paxN, paxL;
-  while (off + 512 <= tarBytes.byteLength) {
-    const h = tarBytes.subarray(off, off + 512);
-    let zero = true;
-    for (let i = 0; i < 512; i++) if (h[i] !== 0) { zero = false; break; }
-    if (zero) break;
-    const chk = readNum(h.subarray(148, 156));
-    let us = 0, ss = 0;
-    for (let i = 0; i < 512; i++) {
-      const b = i >= 148 && i < 156 ? 0x20 : (h[i] ?? 0);
-      us += b;
-      ss += b >= 128 ? b - 256 : b;
-    }
-    if (chk !== us && chk !== ss) throw new Error("bad tar checksum");
-    const sz = readNum(h.subarray(124, 136));
-    const mode = readNum(h.subarray(100, 108));
-    const fb = h[156] ?? 0;
-    const tf = fb === 0 ? "0" : String.fromCharCode(fb);
-    const ds = off + 512, de = ds + sz, nxt = ds + Math.ceil(sz / 512) * 512;
-    if (nxt > tarBytes.byteLength) throw new Error("truncated tar");
-    const data = tarBytes.subarray(ds, de);
-    if (tf === "L") { longN = readStr(data); off = nxt; continue; }
-    if (tf === "K") { longL = readStr(data); off = nxt; continue; }
-    if (tf === "x") { const px = parsePax(data); if (px.path !== undefined) paxN = px.path; if (px.linkpath !== undefined) paxL = px.linkpath; off = nxt; continue; }
-    if (tf === "g") { off = nxt; continue; }
-    const nm = readStr(h.subarray(0, 100));
-    const mg = readStr(h.subarray(257, 263));
-    const pf = mg === "ustar" || mg === "ustar " ? readStr(h.subarray(345, 500)) : "";
-    const rawP = paxN ?? longN ?? (pf ? pf + "/" + nm : nm);
-    const link = paxL ?? longL ?? readStr(h.subarray(157, 257));
-    paxN = paxL = longN = longL = undefined;
-    const st = rawP.replace(/^(?:\\.\\/)+/, "").replace(/\\/+$/, "");
-    if (st && st !== ".") {
-      const rel = normRel(st);
-      if (tf === "2") {
-        if (!link || link.startsWith("/")) throw new Error("escaped symlink");
-        const rl = posix.normalize(posix.join(posix.dirname(rel), link));
-        if (rl === ".." || rl.startsWith("../") || rl.startsWith("/")) throw new Error("escaped symlink");
-      }
-      const full = join(destDir, ...rel.split("/"));
-      if (!full.startsWith(destDir + "/")) throw new Error("escaped target");
-      noSymAnc(destDir, rel);
-      if (tf === "5") mkdirSync(full, { recursive: true, mode: (mode || 0o755) | 0o700 });
-      else if (tf === "2") { mkdirSync(dirname(full), { recursive: true }); rmSync(full, { recursive: true, force: true }); symlinkSync(link, full); }
-      else if (tf === "0") { mkdirSync(dirname(full), { recursive: true }); rmSync(full, { recursive: true, force: true }); writeFileSync(full, data, { mode: mode || 0o644 }); }
-    }
-    off = nxt;
-  }
-}
-
-function writeOct(h, off, w, val) {
-  const d = Math.max(0, Math.floor(val)).toString(8).padStart(w - 1, "0");
-  h.write(d.slice(-(w - 1)), off, w - 1, "ascii");
-  h[off + w - 1] = 0;
-}
-
-function hdr(name, mode, size, mtime, flag, link = "") {
-  const h = Buffer.alloc(512, 0);
-  h.write(name, 0, 100, "utf8");
-  writeOct(h, 100, 8, mode & 0o7777);
-  writeOct(h, 108, 8, 0);
-  writeOct(h, 116, 8, 0);
-  writeOct(h, 124, 12, size);
-  writeOct(h, 136, 12, mtime);
-  h.fill(0x20, 148, 156);
-  h[156] = flag.charCodeAt(0);
-  if (link) h.write(link, 157, 100, "utf8");
-  h.write("ustar\\0", 257, 6, "ascii");
-  h.write("00", 263, 2, "ascii");
-  let s = 0;
-  for (let i = 0; i < 512; i++) s += h[i];
-  h.write(s.toString(8).padStart(6, "0"), 148, 6, "ascii");
-  h[154] = 0;
-  h[155] = 0x20;
-  return h;
-}
-
-function addEntry(chunks, p, mode, mtime, flag, data, link = "") {
-  if (Buffer.byteLength(link, "utf8") > 99) {
-    const ll = Buffer.from(link + "\\0", "utf8");
-    chunks.push(hdr("././@LongLink", 0o644, ll.length, 0, "K"), ll);
-    const pad = (512 - (ll.length % 512)) % 512;
-    if (pad) chunks.push(Buffer.alloc(pad, 0));
-  }
-  if (Buffer.byteLength(p, "utf8") > 99) {
-    const ln = Buffer.from(p + "\\0", "utf8");
-    chunks.push(hdr("././@LongLink", 0o644, ln.length, 0, "L"), ln);
-    const pad = (512 - (ln.length % 512)) % 512;
-    if (pad) chunks.push(Buffer.alloc(pad, 0));
-  }
-  const sz = data ? data.length : 0;
-  chunks.push(hdr(p, mode, sz, mtime, flag, link));
-  if (data && sz > 0) {
-    chunks.push(data);
-    const pad = (512 - (sz % 512)) % 512;
-    if (pad) chunks.push(Buffer.alloc(pad, 0));
-  }
-}
-
-if (cfg.mode === "pull") {
-  const res = await fetch(baseUrl + "/archive", { method: "GET", headers: authHeaders });
-  if (!res.ok) throw new Error("archive pull HTTP " + res.status);
-  const bytes = new Uint8Array(await res.arrayBuffer());
-  const exp = cfg.expectedSha256 || res.headers.get("x-pol-sha256");
-  if (exp && sha256Hex(bytes) !== String(exp).toLowerCase()) throw new Error("archive sha256 mismatch");
-  const stageDir = mkdtempSync(join(tmpRoot, "pol-restore-"));
-  try {
-    extractTar(stageDir, zstdDecompressSync(bytes));
-    const mf = join(stageDir, ".pol", "cid-files.json");
-    if (existsSync(mf)) {
-      const parsed = JSON.parse(readFileSync(mf, "utf8"));
-      rmSync(mf, { force: true });
-      for (const item of Array.isArray(parsed?.files) ? parsed.files : []) {
-        const rel = normRel(item.path);
-        if (!isExt(rel)) continue;
-        const bRes = await fetch(baseUrl + "/blob/" + encodeURIComponent(item.cid), { method: "GET", headers: authHeaders });
-        if (bRes.status === 404) continue;
-        if (!bRes.ok) throw new Error("blob pull HTTP " + bRes.status);
-        const bBytes = new Uint8Array(await bRes.arrayBuffer());
-        if (bBytes.byteLength !== item.size || sha256Hex(bBytes) !== String(item.sha256).toLowerCase()) throw new Error("blob integrity failed");
-        const dest = join(stageDir, ...rel.split("/"));
-        noSymAnc(stageDir, rel);
-        mkdirSync(dirname(dest), { recursive: true });
-        const m = typeof item.mode === "number" ? (item.mode & 0o777) : 0o644;
-        writeFileSync(dest, bBytes, { mode: m });
-        chmodSync(dest, m);
-      }
-    }
-    mkdirSync(wsDir, { recursive: true });
-    for (const old of readdirSync(wsDir)) rmSync(join(wsDir, old), { recursive: true, force: true });
-    for (const nxt of readdirSync(stageDir)) renameSync(join(stageDir, nxt), join(wsDir, nxt));
-  } finally {
-    rmSync(stageDir, { recursive: true, force: true });
-  }
-} else if (cfg.mode === "push") {
-  if (!existsSync(wsDir) || readdirSync(wsDir).length === 0) throw new Error("empty workspace");
-  const exclDirs = new Set(["__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".cache", "node_modules", ".venv", ".next", ".turbo", ".npm", ".pnpm-store"]);
-  const skipArc = (rel, isDir) => rel === ".pol/plugins.json" || rel.endsWith("/.pol/plugins.json") || (isDir && exclDirs.has(posix.basename(rel)));
-  const cands = [];
-  const scan = (dir, pre) => {
-    for (const ent of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-      const full = join(dir, ent.name);
-      const rel = pre ? pre + "/" + ent.name : ent.name;
-      const st = lstatSync(full);
-      if (skipArc(rel, st.isDirectory())) continue;
-      if (st.isDirectory()) scan(full, rel);
-      else if (st.isFile() && st.size >= MIN_BYTES && isExt(rel)) {
-        const buf = readFileSync(full);
-        cands.push({ path: rel, fullPath: full, sha256: sha256Hex(buf), size: buf.byteLength, mode: st.mode & 0o777 });
-      }
-    }
-  };
-  scan(wsDir, "");
-  const excl = new Set();
-  const cidEntries = [];
-  if (cands.length > 0) {
-    const cRes = await fetch(baseUrl + "/check", {
-      method: "POST",
-      headers: { ...authHeaders, "content-type": "application/json" },
-      body: JSON.stringify({ files: cands.map((c) => ({ path: c.path, sha256: c.sha256, size: c.size, mode: c.mode })) }),
-    });
-    if (!cRes.ok) throw new Error("cid check HTTP " + cRes.status);
-    const body = await cRes.json();
-    const map = new Map((body?.files || []).map((f) => [f.path, f]));
-    const sent = new Set();
-    for (const c of cands) {
-      const d = map.get(c.path);
-      if (!d) continue;
-      if (d.needUpload !== false && !sent.has(c.sha256)) {
-        const uRes = await fetch(baseUrl + "/blob", {
-          method: "POST",
-          headers: { ...authHeaders, "content-type": "application/octet-stream", "x-pol-sha256": c.sha256 },
-          body: readFileSync(c.fullPath),
-        });
-        if (!uRes.ok) throw new Error("blob upload HTTP " + uRes.status);
-        sent.add(c.sha256);
-      }
-      excl.add(c.path);
-      cidEntries.push({ path: c.path, cid: d.cid, sha256: c.sha256, size: c.size, mode: c.mode });
-    }
-  }
-  const chunks = [];
-  const dirs = new Set();
-  const nowSec = Math.floor(Date.now() / 1000);
-  const walk = (dir, pre) => {
-    for (const ent of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-      const full = join(dir, ent.name);
-      const rel = pre ? pre + "/" + ent.name : ent.name;
-      if (excl.has(rel) || rel === CID_MANIFEST) continue;
-      const st = lstatSync(full);
-      if (skipArc(rel, st.isDirectory())) continue;
-      const mt = Math.floor(st.mtimeMs / 1000);
-      if (st.isDirectory()) {
-        dirs.add(rel);
-        addEntry(chunks, "./" + rel + "/", st.mode || 0o755, mt, "5");
-        walk(full, rel);
-      } else if (st.isSymbolicLink()) {
-        addEntry(chunks, "./" + rel, 0o777, mt, "2", undefined, readlinkSync(full));
-      } else if (st.isFile()) {
-        addEntry(chunks, "./" + rel, st.mode || 0o644, mt, "0", readFileSync(full));
-      }
-    }
-  };
-  walk(wsDir, "");
-  if (cidEntries.length > 0) {
-    if (!dirs.has(".pol")) addEntry(chunks, "./.pol/", 0o755, nowSec, "5");
-    addEntry(chunks, "./" + CID_MANIFEST, 0o600, nowSec, "0", Buffer.from(JSON.stringify({ v: 1, files: cidEntries }), "utf8"));
-  }
-  chunks.push(Buffer.alloc(1024, 0));
-  const tarZst = zstdCompressSync(Buffer.concat(chunks));
-  const pRes = await fetch(baseUrl + "/archive", {
-    method: "POST",
-    headers: { ...authHeaders, "content-type": "application/octet-stream", "x-pol-sha256": sha256Hex(tarZst) },
-    body: tarZst,
-  });
-  if (!pRes.ok) throw new Error("archive upload HTTP " + pRes.status);
-} else {
-  throw new Error("unknown transfer mode");
-}
-`.trim();
-
-function shellSingleQuote(value: string): string {
-  return `'${value.replace(/'/g, `'"'"'`)}'`;
+function buildVmTransferScript(): string {
+  return [
+    'import { execFileSync } from "node:child_process";',
+    'import { createHash } from "node:crypto";',
+    'import * as fs from "node:fs";',
+    'import { dirname, join, posix } from "node:path";',
+    'import { zstdCompressSync, zstdDecompressSync } from "node:zlib";',
+    `const validateTar = ${inspectTarArchive.toString()};`,
+    `const runTransfer = ${runPortableWorkspaceTransfer.toString()};`,
+    "await runTransfer({",
+    "  execFileSync, createHash, fs, path: { dirname, join, posix }, zlib: { zstdCompressSync, zstdDecompressSync },",
+    "  fetchFn: fetch,",
+    '  workspaceDir: process.env.POL_XFER_WS || "/workspace",',
+    '  tmpRoot: process.env.POL_XFER_TMP || "/tmp",',
+    '  endpoint: JSON.parse(process.env.POL_XFER_JSON || "{}"),',
+    `  maxBytes: ${MAX_WORKSPACE_TRANSFER_BYTES},`,
+    `  maxEntries: ${MAX_WORKSPACE_ARCHIVE_ENTRIES},`,
+    `  minCidBytes: ${WORKSPACE_CID_MIN_BYTES},`,
+    `  cacheSig: ${JSON.stringify(CACHE_DIRECTORY_SIGNATURE)},`,
+    `  maxTagBytes: ${MAX_CACHE_DIRECTORY_TAG_BYTES},`,
+    "  validateTar,",
+    "});",
+  ].join("\n");
 }
 
 export function buildVmTransferCommand(endpoint: SandboxTransferEndpoint): string {
   const cleanSubdir = sanitizeTransferSubdir(endpoint.targetSubdir);
   const wsEnv = cleanSubdir ? `POL_XFER_WS=/workspace/${cleanSubdir}` : "POL_XFER_WS=/workspace";
   const json = JSON.stringify(endpoint);
-  const scriptB64 = Buffer.from(VM_TRANSFER_SCRIPT, "utf8").toString("base64");
-  return `${wsEnv} POL_XFER_TMP=/tmp POL_XFER_JSON=${shellSingleQuote(json)} node --input-type=module -e "$(printf %s ${shellSingleQuote(scriptB64)} | base64 -d)"`;
+  const scriptB64 = Buffer.from(buildVmTransferScript(), "utf8").toString("base64");
+  return `${wsEnv} POL_XFER_TMP=/tmp POL_XFER_JSON=${shellQuote(json)} node --input-type=module -e "$(printf %s ${shellQuote(scriptB64)} | base64 -d)"`;
 }
 
 export function parseVmTransferCommand(raw: string): SandboxTransferEndpoint | undefined {
@@ -1193,40 +1070,24 @@ class TransferHttpError extends Error {
 function transferJsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: {
-      "content-type": "application/json; charset=utf-8",
-      "cache-control": "no-store",
-    },
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
   });
 }
 
 function transferErrorResponse(status: number, message: string, type = "invalid_request_error"): Response {
-  return transferJsonResponse(status, {
-    error: {
-      message,
-      type,
-    },
-  });
+  return transferJsonResponse(status, { error: { message, type } });
 }
 
 function extractTransferBearer(header: string | null): string | undefined {
   if (!header) return undefined;
-  const m = /^Bearer\s+(\S+)$/i.exec(header.trim());
-  return m?.[1];
+  return /^Bearer\s+(\S+)$/i.exec(header.trim())?.[1];
 }
 
 function normalizeTransferPath(reqUrl: string, rest?: string): string {
-  if (rest !== undefined) {
-    return rest.replace(/^\/+|\/+$/g, "");
-  }
+  if (rest !== undefined) return rest.replace(/^\/+|\/+$/g, "");
   const pathname = new URL(reqUrl).pathname;
-  const wellKnownPrefix = "/.well-known/pol-agent-gate/";
-  if (pathname.startsWith(wellKnownPrefix)) {
-    return pathname.slice(wellKnownPrefix.length).replace(/^\/+|\/+$/g, "");
-  }
-  const shortPrefix = "/pol-agent-gate/";
-  if (pathname.startsWith(shortPrefix)) {
-    return pathname.slice(shortPrefix.length).replace(/^\/+|\/+$/g, "");
+  for (const prefix of ["/.well-known/pol-agent-gate/", "/pol-agent-gate/"]) {
+    if (pathname.startsWith(prefix)) return pathname.slice(prefix.length).replace(/^\/+|\/+$/g, "");
   }
   return pathname.replace(/^\/+|\/+$/g, "");
 }
@@ -1249,6 +1110,10 @@ async function readTransferJson(req: Request): Promise<Record<string, unknown>> 
 }
 
 async function readTransferBinary(req: Request, maxBytes: number): Promise<Uint8Array> {
+  const declared = Number.parseInt(req.headers.get("content-length") ?? "", 10);
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw new TransferHttpError(413, "binary payload exceeds workspace transfer limit");
+  }
   const buf = new Uint8Array(await req.arrayBuffer());
   if (buf.byteLength > maxBytes) {
     throw new TransferHttpError(413, "binary payload exceeds workspace transfer limit");
@@ -1301,12 +1166,7 @@ export class WorkspaceTransferServer {
       archive: opts.archive,
       expectedSha256,
     });
-    return {
-      mode: "pull",
-      url: `${opts.gateUrl.replace(/\/+$/, "")}/transfer`,
-      token,
-      expectedSha256,
-    };
+    return { mode: "pull", url: `${opts.gateUrl.replace(/\/+$/, "")}/transfer`, token, expectedSha256 };
   }
 
   issueWorkspacePush(opts: {
@@ -1345,9 +1205,7 @@ export class WorkspaceTransferServer {
 
   revokeJob(jobId: string): void {
     for (const [entryId, entry] of this.transfers) {
-      if (entry.jobId === jobId) {
-        this.transfers.delete(entryId);
-      }
+      if (entry.jobId === jobId) this.transfers.delete(entryId);
     }
   }
 
@@ -1369,8 +1227,7 @@ export class WorkspaceTransferServer {
     const candidateDigest = createHash("sha256").update(candidate).digest();
     let matched: TransferTicketEntry | undefined;
     for (const entry of this.transfers.values()) {
-      const digestEqual = timingSafeEqual(candidateDigest, entry.tokenDigest);
-      if (digestEqual && candidate.length === entry.tokenLength) {
+      if (timingSafeEqual(candidateDigest, entry.tokenDigest) && candidate.length === entry.tokenLength) {
         matched = entry;
       }
     }
@@ -1407,9 +1264,7 @@ export class WorkspaceTransferServer {
           return transferErrorResponse(403, "blob belongs to another user's private record", "permission_error");
         }
         const bytes = readHostBlobBytes(this.opts.storage, cid);
-        if (!bytes) {
-          return transferErrorResponse(404, "blob not found", "not_found_error");
-        }
+        if (!bytes) return transferErrorResponse(404, "blob not found", "not_found_error");
         return new Response(Buffer.from(bytes), {
           status: 200,
           headers: {
@@ -1424,13 +1279,8 @@ export class WorkspaceTransferServer {
 
     if (req.method === "POST" && subpath === "transfer/check") {
       const body = await readTransferJson(req);
-      const rawFiles = asArray(body.files) ?? [];
-      const out: Array<{
-        readonly path: string;
-        readonly cid: string;
-        readonly needUpload: boolean;
-      }> = [];
-      for (const item of rawFiles) {
+      const out: Array<{ readonly path: string; readonly cid: string; readonly needUpload: boolean }> = [];
+      for (const item of asArray(body.files) ?? []) {
         const rec = asObject(item);
         if (!rec || typeof rec.path !== "string" || typeof rec.sha256 !== "string") continue;
         const cleanPath = normalizeWorkspaceRelPath(rec.path);
