@@ -185,8 +185,35 @@ test("scanning a room's code shows what the room records and checks in, then sho
   await click(button(box, "Check In"));
   expect(calls.filter((c) => c !== "sync")).toEqual(["in e1-east", "pull AAAAAAAAAAAAAAAAAAAAAQ"]);
   expect(button(box, "I’ve Left")).toBeTruthy();
-  expect(box.textContent).toContain("No data yet. Readings show up here a few minutes after check-in.");
+  expect(box.textContent).toContain("This room’s sensors aren’t sending data right now.");
   expect(box.querySelector(".h-air")).toBeNull();
+});
+
+test("right after check-in the room's current air readings are on the page, with no chart yet", async () => {
+  vi.setSystemTime(NOW + 20_000);
+  const stays: RoomStay[] = [];
+  const { box } = await open("s/e1-east", (d) => {
+    d.fd.kind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: [] });
+    fakeRoom(d, stays);
+    const rpc = d.db.rpc;
+    const latest = async () => stays.map((s) => ({ side: null, code: "x:room_temperature", value: 22.5, at: s.from }));
+    d.db = { ...d.db, rpc: new Proxy(rpc, { get: (o, k) => (k === "roomLatest" ? latest : Reflect.get(o, k)) }) };
+  });
+  await click(button(box, "Check In"));
+  expect(box.querySelector(".h-air")?.textContent).toContain("22.5");
+  expect(box.querySelector(".h-trend")).toBeNull();
+  expect(box.textContent).not.toContain("Loading…");
+  expect(box.textContent).not.toContain("aren’t sending data");
+});
+
+test("a stay whose data couldn't be fetched says so instead of blaming the sensors", async () => {
+  vi.setSystemTime(NOW);
+  const { box } = await open("s/e1-east", (d) => {
+    d.fd.kind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: [] });
+    fakeRoom(d, [stayOf({ from: NOW - 1000, pulled: null, winTo: null })]);
+  });
+  expect(box.textContent).toContain("Couldn’t load this room’s data. Connect to the internet and try again.");
+  expect(box.textContent).not.toContain("aren’t sending data");
 });
 
 test("a room someone else is checked in to says so, without saying who or until when", async () => {
@@ -508,7 +535,7 @@ test("a room without mattress readings says so, and an older stay's mattress rea
     ]),
   );
   expect(page.box.querySelector(".h-matt")).toBeNull();
-  expect(page.box.textContent).toContain("No mattress data for this stay yet");
+  expect(page.box.textContent).toContain("No mattress data yet. Turn on the Eight Sleep in your room, and its data will show up here.");
 });
 
 test("the assistant offers to look at the Sleep Room only to someone who has stayed in one", async () => {

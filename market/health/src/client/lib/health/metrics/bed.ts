@@ -47,6 +47,6 @@ export const showsInBed = (code: string, value: unknown, at: number, checkedIn: 
       at >= checkedIn + SETTLED_MS;
 
 export function guestsOwn(code: string, at: number, checkedIn: number, firstInBed: number | null): boolean {
-  if (at < checkedIn + CLOCK_SLACK_MS) return false;
+  if (at < checkedIn + (BED_CODES.has(code) ? CLOCK_SLACK_MS : 0)) return false;
   return !NIGHT.has(code) || (at >= checkedIn + FIRST_NIGHT_MS && firstInBed !== null && firstInBed < at);
 }

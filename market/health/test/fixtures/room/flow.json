@@ -56,7 +56,7 @@
       }
     },
     {
-      "name": "Readings before check-in: never returned",
+      "name": "Readings before check-in: only each room sensor's latest one is used, as its value at check-in",
       "at": 1796687940000,
       "as": "gw",
       "body": {
@@ -158,7 +158,7 @@
       }
     },
     {
-      "name": "Readings after check-in: a bed side 30 s after check-in (too early, not returned), temperature and the other bed side exactly 2 min after",
+      "name": "Readings 30 s after check-in (temperature: returned; a bed side: too early, not returned) and the other bed side exactly 2 min after",
       "at": 1796688150000,
       "as": "gw",
       "body": {
@@ -177,7 +177,7 @@
             "room": "e1-east",
             "s": "zh/sensor.e1_east_airgradient_temperature",
             "code": "x:room_temperature",
-            "t": 1796688120000,
+            "t": 1796688030000,
             "v": 24,
             "u": "Cel"
           },
@@ -208,7 +208,7 @@
       }
     },
     {
-      "name": "alice's first pull: only points from 2 min after check-in; side tagged from beds",
+      "name": "alice's first pull: first each room sensor's value at check-in (no seq, t is the check-in time), then room sensors from check-in and bed codes from 2 min after; side tagged from beds",
       "at": 1796688150000,
       "as": "alice",
       "body": {
@@ -220,10 +220,24 @@
       "reply": {
         "points": [
           {
+            "code": "x:room_temperature",
+            "s": "zh/sensor.e1_east_airgradient_temperature",
+            "t": 1796688000000,
+            "v": 23.5,
+            "u": "Cel"
+          },
+          {
+            "code": "x:room_humidity",
+            "s": "zh/sensor.e1_east_airgradient_humidity",
+            "t": 1796688000000,
+            "v": 58,
+            "u": "%"
+          },
+          {
             "seq": 4,
             "code": "x:room_temperature",
             "s": "zh/sensor.e1_east_airgradient_temperature",
-            "t": 1796688120000,
+            "t": 1796688030000,
             "v": 24,
             "u": "Cel"
           },
@@ -309,6 +323,57 @@
       "status": 200,
       "reply": {
         "points": [],
+        "next": 7,
+        "more": false,
+        "seen": 1796688240000,
+        "win_to": 1796688210000,
+        "kept_from": 1796688000000
+      }
+    },
+    {
+      "name": "Pulling from the start again: the value at check-in now comes from the backfilled row, with the same t",
+      "at": 1796688240000,
+      "as": "alice",
+      "body": {
+        "op": "data",
+        "stay": "stay1_________________",
+        "after": 0
+      },
+      "status": 200,
+      "reply": {
+        "points": [
+          {
+            "code": "x:room_temperature",
+            "s": "zh/sensor.e1_east_airgradient_temperature",
+            "t": 1796688000000,
+            "v": 23.5,
+            "u": "Cel"
+          },
+          {
+            "code": "x:room_humidity",
+            "s": "zh/sensor.e1_east_airgradient_humidity",
+            "t": 1796688000000,
+            "v": 59,
+            "u": "%"
+          },
+          {
+            "seq": 4,
+            "code": "x:room_temperature",
+            "s": "zh/sensor.e1_east_airgradient_temperature",
+            "t": 1796688030000,
+            "v": 24,
+            "u": "Cel"
+          },
+          {
+            "seq": 6,
+            "code": "x:bed_temperature",
+            "s": "zh/sensor.e1_east_right_bed_temperature",
+            "t": 1796688120000,
+            "v": 30,
+            "u": "Cel",
+            "side": "right"
+          }
+        ],
         "next": 7,
         "more": false,
         "seen": 1796688240000,
