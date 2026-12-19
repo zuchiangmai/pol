@@ -1,7 +1,7 @@
 import { deliver } from "@pol/host";
-import { bodyCid, decode, encode, ROLE_TYPE, recordCid } from "@pol/zu";
+import { bodyCid, decode, encode, fromHex, ROLE_TYPE, recordCid } from "@pol/zu";
 import { afterEach, expect, test, vi } from "vitest";
-import type { RecordError } from "../src/index.ts";
+import { type RecordError, type RegistrationState, selfKey } from "../src/index.ts";
 import { covers, idOf, mayHoldRecord, paramsOf, setOf, setsOverlap } from "../src/sync-set.ts";
 import { ALICE, alice, BOB, bob, CITY, make, type Rig, rig, T } from "./rig.ts";
 
@@ -759,4 +759,108 @@ test("reconciles the affected set after HTTP 502 on a zu-live hinted RASL fetch 
     const held = await r.device.store.localQuery({ to: CITY, type: "pol/note" });
     expect(held.map((x) => x.header.key).sort()).toEqual(["n1", "n2"]);
   }, SYNCED);
+});
+
+test("401 and 403 on private sync runs and zu-live streams stop retrying without dropping link, and resume on registration transition or keys/loaded", async () => {
+  let authStatus: 200 | 401 | 403 = 401;
+  let privateReads = 0;
+  let privateDiffs = 0;
+  let privateLives = 0;
+  r = await rig({
+    intercept(call, url, _answer, req) {
+      const isPrivate =
+        url.searchParams.get("by") === ALICE || url.searchParams.get("type") === "me/box" || req.headers.has("authorization");
+      if (!isPrivate) return undefined;
+      if (call === "GET zu-recs") privateReads += 1;
+      if (call === "POST zu-diff") privateDiffs += 1;
+      if (call === "GET zu-live") privateLives += 1;
+      if (authStatus !== 200 && (call === "GET zu-recs" || call === "POST zu-diff" || call === "GET zu-live")) {
+        return new Response("auth rejected", { status: authStatus });
+      }
+      return undefined;
+    },
+    sync: { live: true, liveRetryMs: 15, liveRetryMaxMs: 30, liveSpreadMs: 0 },
+  });
+
+  let linkDrops = 0;
+  r.device.on("link/state", (state) => {
+    if (state !== "up") linkDrops += 1;
+  });
+
+  await r.hostGets(
+    await post("pub1", T, "public"),
+    await make(alice, { by: ALICE, type: "me/box", key: "slot-0", at: T }, { v: 1, box: new Uint8Array([1]) }),
+  );
+
+  expect(await texts()).toEqual(["public"]);
+  expect(await r.device.store.query({ by: ALICE, type: "me/box" })).toEqual([]);
+  await settled(1);
+  await vi.waitFor(() => {
+    expect(privateReads).toBe(1);
+    expect(privateLives).toBe(1);
+  });
+
+  r.device.emit("sync/go");
+  r.device.emit("link/state", "up", "retrying", r.device.link.origin);
+  await sleep(90);
+
+  expect(privateReads).toBe(1);
+  expect(privateDiffs).toBe(0);
+  expect(privateLives).toBe(1);
+  expect(linkDrops).toBe(0);
+  expect(r.device.link.state).toBe("up");
+
+  let regState: RegistrationState = "registering";
+  r.device.provide("registration", { status: () => ({ state: regState }) });
+  r.device.emit("registration/status");
+  await sleep(40);
+  expect(privateReads).toBe(1);
+  expect(privateLives).toBe(1);
+
+  authStatus = 403;
+  regState = "registered";
+  r.device.emit("registration/status");
+  await vi.waitFor(() => {
+    expect(privateReads).toBe(2);
+    expect(privateLives).toBe(2);
+  });
+
+  r.device.emit("registration/status");
+  r.device.emit("sync/go");
+  await sleep(90);
+  expect(privateReads).toBe(2);
+  expect(privateLives).toBe(2);
+  expect(linkDrops).toBe(0);
+
+  authStatus = 200;
+  regState = "unregistered";
+  r.device.emit("registration/status");
+  regState = "registered";
+  r.device.emit("registration/status");
+
+  await vi.waitFor(async () => {
+    expect(await r.device.store.localQuery({ by: ALICE, type: "me/box" })).toHaveLength(1);
+  }, SYNCED);
+  await settled(2);
+
+  authStatus = 401;
+  await r.device.sync.now({ by: ALICE, type: "me/box" });
+  const diffsAfter401 = privateDiffs;
+  expect(diffsAfter401).toBeGreaterThanOrEqual(1);
+  r.device.emit("sync/go");
+  r.device.emit("link/state", "up", "retrying", r.device.link.origin);
+  await sleep(80);
+  expect(privateDiffs).toBe(diffsAfter401);
+  expect(linkDrops).toBe(0);
+
+  authStatus = 200;
+  await r.hostGets(await make(alice, { by: ALICE, type: "me/box", key: "slot-1", at: T + 10 }, { v: 1, box: new Uint8Array([2]) }));
+  const aliceSecret = fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
+  r.device.keys.load({ did: ALICE, signer: alice, self: selfKey(aliceSecret) });
+
+  await vi.waitFor(async () => {
+    expect(await r.device.store.localQuery({ by: ALICE, type: "me/box" })).toHaveLength(2);
+  }, SYNCED);
+  await settled(2);
+  expect(linkDrops).toBe(0);
 });

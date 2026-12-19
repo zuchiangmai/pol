@@ -3,12 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadInCompartment, SandboxError } from "@pol/boot/sandbox";
 import { description as ai } from "@pol/contract/svc/ai";
+import { SWITCH_TYPE } from "@pol/contract/svc/switch";
 import { createHandler, type Provider, type Services, Storage, SvcFailure, SvcRegistry, staticKeys } from "@pol/host";
-import { type Description, readAuthorization } from "@pol/zu";
+import { type Description, type Header, ROLE_TYPE, readAuthorization } from "@pol/zu";
 import { Context } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { HostLink, KeyService, LinkService, ServiceError, ServiceTable } from "../src/index.ts";
-import { ALICE, alice, CITY, LINK } from "./rig.ts";
+import { HostLink, KeyService, LinkService, type RegistrationState, ServiceError, ServiceTable } from "../src/index.ts";
+import { ALICE, alice, bob, CITY, LINK } from "./rig.ts";
 
 const ORIGIN = LINK.origin;
 
@@ -226,4 +227,160 @@ test("a service whose allowance is used up says so, and does not say the person'
     call: "tidy",
   });
   expect((err as ServiceError).detail).toContain("the allowance for this period is used up");
+});
+
+const roleOrSwitchHeader = (by: string, to: string, type: string): Header => ({
+  $type: "record",
+  v: 1,
+  by,
+  to,
+  type,
+  key: "k",
+  at: 1,
+  prev: [],
+  body: null,
+  pub: "",
+  sig: new Uint8Array(),
+});
+
+test("401 on zu-svc with a rejected key falls back to anonymous public services without retry loops until keys reload or registration transitions", async () => {
+  const pubDesc: Description = {
+    $type: "svc",
+    v: 1,
+    name: "pub",
+    calls: {
+      ping: {
+        anon: true,
+        ret: { type: "map", req: ["ok"], fields: { ok: { type: "boolean" } } },
+      },
+    },
+  };
+  services.load(CITY, {
+    description: pubDesc,
+    allows: () => true,
+    async call() {
+      return { ok: true };
+    },
+  });
+
+  const handler = createHandler({ storage: new Storage(dir), keys: staticKeys({ [ALICE]: [alice.pub] }), services });
+  const authHeaders: (string | null)[] = [];
+  const sub = new Context();
+  sub.on("link/fetch", (request) => {
+    if (new URL(request.url).pathname === "/.well-known/zu-svc") {
+      authHeaders.push(request.headers.get("authorization"));
+    }
+    return handler(request);
+  });
+  await sub.use(KeyService, { sensitive: [] });
+  sub.keys.load({ did: ALICE, signer: bob });
+  await sub.use(LinkService, LINK);
+  await sub.use(ServiceTable);
+  await sub.use(HostLink, { origin: ORIGIN, city: CITY, retryMs: [20, 40] });
+
+  try {
+    await vi.waitFor(() => expect(sub.host.names).toEqual(["pub"]));
+    expect(authHeaders).toHaveLength(2);
+    expect(authHeaders[0]).toMatch(/^Zu /);
+    expect(authHeaders[1]).toBeNull();
+
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(authHeaders).toHaveLength(2);
+
+    sub.emit("city/changed");
+    sub.emit("link/state", "up", "down", ORIGIN);
+    sub.emit("store/batch", [roleOrSwitchHeader(CITY, CITY, ROLE_TYPE)]);
+    await sub.host.refresh();
+    expect(sub.host.names).toEqual(["pub"]);
+    expect(authHeaders.slice(2).every((h) => h === null)).toBe(true);
+
+    let regState: RegistrationState = "registering";
+    sub.provide("registration", { status: () => ({ state: regState }) });
+    const countBeforeReg = authHeaders.length;
+    sub.emit("registration/status");
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(authHeaders).toHaveLength(countBeforeReg);
+
+    regState = "registered";
+    sub.emit("registration/status");
+    await vi.waitFor(() => expect(authHeaders.length).toBe(countBeforeReg + 2));
+    expect(authHeaders[countBeforeReg]).toMatch(/^Zu /);
+    expect(authHeaders[countBeforeReg + 1]).toBeNull();
+    expect(sub.host.names).toEqual(["pub"]);
+
+    sub.emit("registration/status");
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(authHeaders.length).toBe(countBeforeReg + 2);
+
+    const beforeValidKey = authHeaders.length;
+    sub.keys.load({ did: ALICE, signer: alice });
+    await vi.waitFor(() => expect([...sub.host.names].sort()).toEqual(["note", "pub"]));
+    expect(authHeaders.slice(beforeValidKey)).toHaveLength(1);
+    expect(authHeaders[beforeValidKey]).toMatch(/^Zu /);
+  } finally {
+    await sub.fiber.dispose();
+  }
+});
+
+test("HostLink coalesces synchronous and in-flight again() bursts into at most one trailing zu-svc request", async () => {
+  open = true;
+  await device.host.refresh();
+  await device.services.settled();
+
+  let listCalls = 0;
+  let holdFirst = false;
+  let markInFlight: (() => void) | undefined;
+  const inFlight = new Promise<void>((resolve) => {
+    markInFlight = resolve;
+  });
+  let releaseGate: (() => void) | undefined;
+  const gate = new Promise<void>((resolve) => {
+    releaseGate = resolve;
+  });
+
+  const handler = createHandler({ storage: new Storage(dir), keys: staticKeys({ [ALICE]: [alice.pub] }), services });
+  const sub = new Context();
+  sub.on("link/fetch", async (request) => {
+    if (new URL(request.url).pathname === "/.well-known/zu-svc") {
+      listCalls += 1;
+      if (holdFirst) {
+        holdFirst = false;
+        markInFlight?.();
+        await gate;
+      }
+    }
+    return handler(request);
+  });
+  await sub.use(KeyService, { sensitive: [] });
+  await sub.use(LinkService, LINK);
+  await sub.use(ServiceTable);
+  await sub.use(HostLink, { origin: ORIGIN, city: CITY });
+
+  try {
+    await sub.host.refresh();
+    listCalls = 0;
+
+    sub.emit("city/changed");
+    sub.emit("link/state", "up", "retrying", ORIGIN);
+    sub.emit("store/batch", [roleOrSwitchHeader(CITY, CITY, SWITCH_TYPE), roleOrSwitchHeader(CITY, CITY, ROLE_TYPE)]);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(listCalls).toBe(1);
+
+    listCalls = 0;
+    holdFirst = true;
+    sub.emit("city/changed");
+    await inFlight;
+
+    sub.emit("city/changed");
+    sub.emit("link/state", "up", "retrying", ORIGIN);
+    sub.emit("store/batch", [roleOrSwitchHeader(CITY, CITY, SWITCH_TYPE)]);
+    sub.emit("store/batch", [roleOrSwitchHeader(CITY, CITY, ROLE_TYPE)]);
+    releaseGate?.();
+
+    await vi.waitFor(() => expect(listCalls).toBe(2));
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(listCalls).toBe(2);
+  } finally {
+    await sub.fiber.dispose();
+  }
 });

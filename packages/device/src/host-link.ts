@@ -4,7 +4,7 @@ import { type Context, type Fiber, Service } from "cordis";
 import type {} from "./city.ts";
 import { LinkError, ServiceError } from "./link-error.ts";
 import { reconcile } from "./reconcile.ts";
-import type {} from "./registration.ts";
+import type { RegistrationState } from "./registration.ts";
 import type { SvcBridge } from "./services.ts";
 import { VERSION } from "./version.ts";
 
@@ -33,26 +33,58 @@ export class HostLink extends Service {
   private readonly config: HostLinkConfig;
   private readonly home: Context;
   private readonly offered = new Map<string, { spec: Cid; fiber: Fiber }>();
-  private readonly s: { reading: Promise<void>; stopped: boolean; retries: number; timer: ReturnType<typeof setTimeout> | undefined };
+  private readonly s: {
+    inFlight: Promise<void> | undefined;
+    queued: Promise<void> | undefined;
+    retryQueued: Promise<void> | undefined;
+    stopped: boolean;
+    retries: number;
+    seq: number;
+    authEpoch: number;
+    rejectedKey: string | undefined;
+    lastRegistrationState: RegistrationState | undefined;
+    timer: ReturnType<typeof setTimeout> | undefined;
+  };
 
   constructor(ctx: Context, config: HostLinkConfig) {
     super(ctx, "host");
     this.home = ctx;
     this.config = config;
-    this.s = { reading: Promise.resolve(), stopped: false, retries: 0, timer: undefined };
-    const again = (): void => {
-      this.clearRetry();
-      this.s.retries = 0;
-      void this.refreshWithRetry();
+    this.s = {
+      inFlight: undefined,
+      queued: undefined,
+      retryQueued: undefined,
+      stopped: false,
+      retries: 0,
+      seq: 0,
+      authEpoch: 0,
+      rejectedKey: undefined,
+      lastRegistrationState: ctx.get("registration")?.status().state,
+      timer: undefined,
     };
-    ctx.on("keys/loaded", again);
-    ctx.on("city/changed", again);
+    ctx.on("keys/loaded", () => {
+      this.s.authEpoch += 1;
+      this.s.rejectedKey = undefined;
+      this.again();
+    });
+    ctx.on("keys/unloaded", () => {
+      this.s.authEpoch += 1;
+      this.s.rejectedKey = undefined;
+    });
+    ctx.on("city/changed", () => this.again());
     ctx.on("registration/status", () => {
-      if (ctx.get("registration")?.status().state === "registered") again();
+      const next = ctx.get("registration")?.status().state;
+      const was = this.s.lastRegistrationState;
+      this.s.lastRegistrationState = next;
+      if (next === "registered" && was !== "registered") {
+        this.s.authEpoch += 1;
+        this.s.rejectedKey = undefined;
+        this.again();
+      }
     });
     ctx.on("link/state", (state, _was, origin) => {
       if (origin !== undefined && origin !== ctx.get("link")?.origin) return;
-      if (state === "up") again();
+      if (state === "up") this.again();
     });
     ctx.on("store/batch", (headers) => {
       const city = this.config.city;
@@ -61,15 +93,21 @@ export class HostLink extends Service {
           ? h.by === h.to && (city === undefined || h.by === city)
           : h.type === ROLE_TYPE && (city === undefined || h.to === city),
       );
-      if (shouldRefresh) again();
+      if (shouldRefresh) this.again();
     });
     ctx.effect(() => {
-      again();
+      this.again();
       return () => {
         this.s.stopped = true;
         this.clearRetry();
       };
     }, "host.refresh");
+  }
+
+  private again(): void {
+    this.clearRetry();
+    this.s.retries = 0;
+    void this.refreshWithRetry();
   }
 
   private clearRetry(): void {
@@ -80,13 +118,19 @@ export class HostLink extends Service {
   }
 
   private async refreshWithRetry(): Promise<void> {
+    if (this.s.queued && this.s.retryQueued === this.s.queued) return;
+    const seq = ++this.s.seq;
+    const work = this.refresh();
+    this.s.retryQueued = work;
     try {
-      await this.refresh();
-      this.s.retries = 0;
-      this.clearRetry();
+      await work;
+      if (this.s.seq === seq) {
+        this.s.retries = 0;
+        this.clearRetry();
+      }
     } catch (err: unknown) {
       this.home.logger("host").debug(err);
-      if (this.s.stopped) return;
+      if (this.s.stopped || this.s.seq !== seq) return;
       const schedule = this.config.retryMs ?? DEFAULT_RETRY_MS;
       const delay = schedule[this.s.retries];
       if (delay === undefined) return;
@@ -96,31 +140,67 @@ export class HostLink extends Service {
         this.s.timer = undefined;
         if (!this.s.stopped) void this.refreshWithRetry();
       }, delay);
+    } finally {
+      if (this.s.retryQueued === work) this.s.retryQueued = undefined;
     }
   }
 
   refresh(): Promise<void> {
-    const next = this.s.reading.then(
-      () => this.read(),
-      () => this.read(),
-    );
-    this.s.reading = next.catch(() => undefined);
+    if (this.s.queued) return this.s.queued;
+    const wait = this.s.inFlight ?? Promise.resolve();
+    const next = wait.then(() => this.runRead());
+    this.s.queued = next;
     return next;
+  }
+
+  private runRead(): Promise<void> {
+    this.s.queued = undefined;
+    const work = this.read();
+    let settled: Promise<void>;
+    const tracked = work.finally(() => {
+      if (this.s.inFlight === settled) this.s.inFlight = undefined;
+    });
+    settled = tracked.catch(() => undefined);
+    this.s.inFlight = settled;
+    return tracked;
   }
 
   get names(): string[] {
     return [...this.offered.keys()];
   }
 
+  private currentKeyId(): string | undefined {
+    const keys = this.home.get("keys");
+    const did = keys?.did?.();
+    if (did === undefined) return undefined;
+    return `${did} ${keys?.pub?.() ?? ""}`;
+  }
+
   private async read(): Promise<void> {
     if (this.s.stopped) return;
     const { origin, city } = this.config;
-    const authorization = await this.statement();
-    const listed = await listServices(origin, {
-      ...(city ? { to: city } : {}),
-      ...(authorization ? { authorization } : {}),
-      ...this.via(),
-    });
+    const authEpoch = this.s.authEpoch;
+    const keyId = this.currentKeyId();
+    const authorization = keyId !== undefined && keyId === this.s.rejectedKey ? undefined : await this.statement();
+    let listed: Awaited<ReturnType<typeof listServices>>;
+    try {
+      listed = await listServices(origin, {
+        ...(city ? { to: city } : {}),
+        ...(authorization ? { authorization } : {}),
+        ...this.via(),
+      });
+    } catch (err) {
+      if (authorization && (err instanceof SvcError || err instanceof LinkError) && err.status === 401) {
+        if (this.s.authEpoch === authEpoch) this.s.rejectedKey = keyId ?? authorization;
+        if (this.s.stopped) return;
+        listed = await listServices(origin, {
+          ...(city ? { to: city } : {}),
+          ...this.via(),
+        });
+      } else {
+        throw err;
+      }
+    }
     if (this.s.stopped) return;
     const known = new Map([...this.offered].map(([name, o]) => [name, o.spec]));
     const plan = reconcile(known, listed.svcs);
@@ -160,7 +240,7 @@ export class HostLink extends Service {
         ...(authorization ? { authorization } : {}),
         ...this.via(name === "ai" && call === "chat" ? AI_CHAT_DEADLINE_MS : undefined),
       });
-      if (name === "switch" && call === "set") void this.refreshWithRetry();
+      if (name === "switch" && call === "set") this.again();
       return out;
     } catch (err) {
       const failure = failureOf(name, call, err);

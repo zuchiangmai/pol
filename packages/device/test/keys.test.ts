@@ -1,8 +1,18 @@
 import { guarded, SandboxError } from "@pol/boot/sandbox";
-import { bodyCid, checkSignature, fromHex, type RecordInput, secretKeySigner } from "@pol/zu";
+import {
+  bodyCid,
+  checkSignature,
+  checkStatement,
+  fromHex,
+  NonceStore,
+  type RecordInput,
+  readAuthorization,
+  STATEMENT_WINDOW_MS,
+  secretKeySigner,
+} from "@pol/zu";
 import { Context, Service } from "cordis";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { type Confirmer, type ConfirmRequest, KeyError, KeyService } from "../src/index.ts";
+import { ClockService, type Confirmer, type ConfirmRequest, KeyError, KeyService, LinkService } from "../src/index.ts";
 
 const DID = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
 const signer = secretKeySigner(fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"));
@@ -199,4 +209,44 @@ test("unload clears the active identity, emits keys/unloaded, refuses signing, a
 
   const out = await asApp("minutes", ["app.minutes.note"], (ctx) => ctx.keys.sign(note()));
   expect(out).toMatchObject({ name: "KeyError", message: "the keys are locked" });
+});
+
+test("authorize uses link.hostNow() for matching host origins and falls back to wallClockNow without leaking skew or virtual clock", async () => {
+  await device.use(ClockService);
+  const pinnedDeviceMs = 1_700_000_000_000;
+  device.clock.advanceTo(pinnedDeviceMs);
+  await device.use(LinkService, {
+    origin: "http://host.test",
+    deadlineMs: 400,
+    downAfterMs: 30,
+    retryBaseMs: 5,
+    retryMaxMs: 20,
+    probe: "/.well-known/zu-svc",
+  });
+
+  const wallBefore = Date.now();
+  const beforeHostDate = readAuthorization((await device.keys.authorize("http://host.test/.well-known/zu-diff")) ?? null);
+  expect(Math.abs(Number(beforeHostDate?.at) - wallBefore)).toBeLessThan(2_000);
+
+  const hostNowMs = Date.now() + STATEMENT_WINDOW_MS * 4;
+  device.on("link/fetch", async () => new Response("{}", { status: 200, headers: { date: new Date(hostNowMs).toUTCString() } }));
+  await device.link.request("/.well-known/pol-city");
+  expect(device.link.hostNow()).toBeDefined();
+
+  const hostToken = await device.keys.authorize("http://host.test:80/.well-known/zu-diff");
+  const hostStatement = readAuthorization(hostToken ?? null);
+  expect(hostStatement).toBeDefined();
+  if (!hostStatement) throw new Error("missing statement");
+  const checked = await checkStatement(hostStatement, {
+    origins: ["http://host.test"],
+    isCurrentKey: (by, pub) => by === DID && pub === signer.pub,
+    nonces: new NonceStore(),
+    now: hostNowMs,
+  });
+  expect(checked).toEqual({ ok: true, by: DID });
+
+  const wallAfter = Date.now();
+  const otherToken = await device.keys.authorize("http://other.test/.well-known/zu-diff");
+  const otherStatement = readAuthorization(otherToken ?? null);
+  expect(Math.abs(Number(otherStatement?.at) - wallAfter)).toBeLessThan(2_000);
 });
