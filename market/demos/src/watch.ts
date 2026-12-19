@@ -80,50 +80,49 @@ export function openTaskWatch(options: OpenTaskWatchOptions): TaskWatchHandle {
   let started = false;
   let cursor = options.startCursor;
   let consecutiveErrors = 0;
-  let forceFullSnapshot = false;
-  let wakePending = false;
+  let fullSnapshot = false;
   let wakeEpoch = 0;
   let interruptSleep: (() => void) | undefined;
 
+  const clearSleep = (): void => {
+    const fn = interruptSleep;
+    interruptSleep = undefined;
+    fn?.();
+  };
+
   const detach = (): void => {
     stopped = true;
-    const wakeSleep = interruptSleep;
-    interruptSleep = undefined;
-    wakeSleep?.();
+    clearSleep();
     options.onDetach?.();
   };
 
   const watch = new Watch<DemosTaskDetail>(options.initial, detach, options.onListenerError ?? (() => {}));
 
-  const sleep = async (ms: number): Promise<void> => {
-    if (stopped || wakePending) return;
+  const sleep = async (ms: number, epoch: number): Promise<void> => {
+    if (stopped || wakeEpoch !== epoch) return;
     const pause = options.pause;
     if (!pause) {
       stopped = true;
       watch.endAfterDelivery();
       return;
     }
-    let interrupted = false;
+    let cancel: (() => void) | undefined;
     const woken = new Promise<void>((resolve) => {
-      interruptSleep = () => {
-        interrupted = true;
-        resolve();
-      };
+      cancel = resolve;
+      interruptSleep = resolve;
     });
     try {
       await Promise.race([pause(ms), woken]);
     } finally {
-      if (!interrupted) interruptSleep = undefined;
+      if (interruptSleep === cancel) interruptSleep = undefined;
     }
   };
 
   const pump = async (): Promise<void> => {
     while (!stopped) {
-      const useFullSnapshot = forceFullSnapshot;
-      forceFullSnapshot = false;
-      wakePending = false;
-      const epochAtFetch = wakeEpoch;
-      const requestCursor = useFullSnapshot ? 0 : cursor;
+      const epoch = wakeEpoch;
+      const requestCursor = fullSnapshot ? 0 : cursor;
+      fullSnapshot = false;
       try {
         const step = await options.fetchSnapshot(requestCursor);
         if (stopped) return;
@@ -134,7 +133,7 @@ export function openTaskWatch(options: OpenTaskWatchOptions): TaskWatchHandle {
           return;
         }
         if (step.nextCursor > cursor) cursor = step.nextCursor;
-        if (step.changed || useFullSnapshot) {
+        if (step.changed) {
           watch.advance(
             {
               kind: "value",
@@ -150,9 +149,7 @@ export function openTaskWatch(options: OpenTaskWatchOptions): TaskWatchHandle {
           watch.endAfterDelivery();
           return;
         }
-        if (!wakePending) {
-          await sleep(step.delayMs);
-        }
+        await sleep(step.delayMs, epoch);
       } catch (error) {
         if (stopped) return;
         if (!isRetryableError(error)) {
@@ -160,18 +157,15 @@ export function openTaskWatch(options: OpenTaskWatchOptions): TaskWatchHandle {
           watch.end({ kind: "failed", error });
           return;
         }
-        if (wakeEpoch !== epochAtFetch) {
+        if (wakeEpoch !== epoch) {
           consecutiveErrors = 0;
-          forceFullSnapshot = true;
+          fullSnapshot = true;
           continue;
         }
         consecutiveErrors += 1;
-        forceFullSnapshot = true;
+        fullSnapshot = true;
         watch.fail(error, BACKGROUND_CONTEXT);
-        if (!wakePending) {
-          const delayMs = retryDelayMs(error, backoffBaseMs(consecutiveErrors), options.random);
-          await sleep(delayMs);
-        }
+        await sleep(retryDelayMs(error, backoffBaseMs(consecutiveErrors), options.random), epoch);
       }
     }
   };
@@ -180,11 +174,8 @@ export function openTaskWatch(options: OpenTaskWatchOptions): TaskWatchHandle {
     if (stopped) return;
     wakeEpoch += 1;
     consecutiveErrors = 0;
-    forceFullSnapshot = true;
-    wakePending = true;
-    const wakeSleep = interruptSleep;
-    interruptSleep = undefined;
-    wakeSleep?.();
+    fullSnapshot = true;
+    clearSleep();
   };
 
   return {

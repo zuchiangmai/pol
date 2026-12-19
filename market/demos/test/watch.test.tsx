@@ -164,6 +164,29 @@ test("openTaskWatch survives >= 12 consecutive transient errors with jittered ex
   const refusedEnd = await refusedWatch.closed;
   expect(permanentAttempts).toBe(1);
   expect(refusedEnd.kind).toBe("failed");
+
+  const unchangedCalls: WatchCall<DemosTaskDetail>[] = [];
+  let unchangedFetches = 0;
+  const unchangedWatch = openTaskWatch({
+    initial: makeTask(),
+    startCursor: 1,
+    pause: async () => {
+      if (unchangedFetches === 1) unchangedWatch.wake();
+    },
+    random: () => 0,
+    fetchSnapshot: async () => {
+      unchangedFetches += 1;
+      if (unchangedFetches < 3) {
+        return { kind: "continue", detail: makeTask(), nextCursor: 1, delayMs: 50, changed: false };
+      }
+      return { kind: "done", detail: doneTask, nextCursor: 2, delayMs: 0, changed: false };
+    },
+  });
+  unchangedWatch.start(async (call) => {
+    unchangedCalls.push(call);
+  });
+  expect(await unchangedWatch.closed).toEqual({ kind: "ended" });
+  expect(unchangedCalls).toEqual([]);
 });
 
 test("survives 14 consecutive transient busy/offline errors on agent.get and transitions UI out of running on recovery", async () => {

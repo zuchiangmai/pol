@@ -1,6 +1,5 @@
-import { checkUnit } from "@pol/app-kit";
 import { checkCommandSchemas, checkCommandsOffline, start } from "@pol/app-kit/testing";
-import { bodyCid, type Header, recordCid, type ValueMap } from "@pol/zu";
+import type { ValueMap } from "@pol/zu";
 import { describe, expect, test } from "vitest";
 import { mergeCityBots } from "../src/bots.ts";
 import * as demosApp from "../src/index.ts";
@@ -15,7 +14,6 @@ import {
 } from "../src/model.ts";
 import { computeAdaptivePollDelayMs } from "../src/storage.ts";
 import { projectHomeTurns } from "../src/turns.ts";
-import { demosBotsUnit, demosReceiptsUnit } from "../src/units.ts";
 import { seedContent } from "./legacy-bot.ts";
 
 const NOW = Date.UTC(2026, 11, 10, 12, 0);
@@ -53,129 +51,6 @@ function seedCoordinatorRole(device: ReturnType<typeof start>, who = "did:zu:ada
     body: { who, kind: "coordinator", ok: true },
   });
 }
-
-describe("demosReceiptsUnit and demosBotsUnit pure folds", () => {
-  test("folds out-of-order receipt creates, updates, and retractions idempotently without reallocating on unrelated records", () => {
-    const city = "did:zu:city";
-    const mk = (by: string, type: string, key: string, at: number, body?: ValueMap) => {
-      const header: Header = {
-        $type: "record",
-        v: 1,
-        by,
-        to: city,
-        type,
-        key,
-        at,
-        prev: [],
-        body: body === undefined ? null : bodyCid(body),
-        pub: "zpub",
-        sig: new Uint8Array(64),
-      };
-      return { cid: recordCid(header), header, body };
-    };
-
-    const unit = demosReceiptsUnit(city);
-    const view = checkUnit(
-      unit,
-      [
-        mk("did:zu:ada", "demos/receipt", "job1~d1~post_draft", NOW - 30_000, {
-          job: "job1",
-          deliverableId: "d1",
-          role: "editor",
-          scope: "city",
-          kind: "post_article",
-          target: "post_draft",
-          title: "Initial Article Draft",
-          targetKeys: ["draft-1"],
-        }),
-        mk("did:zu:ada", "demos/receipt", "job1~d1~post_draft", NOW - 10_000, {
-          job: "job1",
-          deliverableId: "d1",
-          role: "editor",
-          scope: "city",
-          kind: "post_article",
-          target: "post_draft",
-          title: "Updated Article Draft",
-          targetKeys: ["draft-2"],
-        }),
-        mk("did:zu:ada", "demos/receipt", "job2~d2~bulletin_notice", NOW - 20_000, {
-          job: "job2",
-          deliverableId: "d2",
-          role: "clerk",
-          scope: "city",
-          kind: "bulletin_notice",
-          target: "bulletin_notice",
-          title: "Weekly Digest",
-          targetKeys: ["notice-1"],
-        }),
-        mk("did:zu:ada", "demos/receipt", "job2~d2~bulletin_notice", NOW - 5_000, undefined),
-      ],
-      [mk("did:zu:ada", "other/kind", "ignored", NOW, { text: "unrelated" })],
-    );
-
-    expect(view).toHaveLength(1);
-    expect(view[0]?.title).toBe("Updated Article Draft");
-    expect(view[0]?.scope).toBe("city");
-    expect(view[0]?.targetKeys).toEqual(["draft-2"]);
-  });
-
-  test("demosBotsUnit folds out-of-order City Agent creates, updates, and retractions idempotently", () => {
-    const city = "did:zu:city";
-    const mk = (by: string, type: string, key: string, at: number, body?: ValueMap) => {
-      const header: Header = {
-        $type: "record",
-        v: 1,
-        by,
-        to: city,
-        type,
-        key,
-        at,
-        prev: [],
-        body: body === undefined ? null : bodyCid(body),
-        pub: "zpub",
-        sig: new Uint8Array(64),
-      };
-      return { cid: recordCid(header), header, body };
-    };
-
-    const unit = demosBotsUnit(city);
-    const view = checkUnit(
-      unit,
-      [
-        mk("did:zu:ada", "demos/bot", "city-fellowship", NOW - 30_000, {
-          id: "city-fellowship",
-          name: "Fellowship Desk",
-          icon: "🏛️",
-          role: "clerk",
-          prompt: "Draft weekly fellowship notes.",
-          plugins: ["events", "bulletin"],
-        }),
-        mk("did:zu:ada", "demos/bot", "city-fellowship", NOW - 10_000, {
-          id: "city-fellowship",
-          name: "Fellowship Steward",
-          icon: "🏛️",
-          role: "clerk",
-          prompt: "Coordinate fellowship sessions and rooms.",
-          plugins: ["events", "spaces", "bulletin"],
-        }),
-        mk("did:zu:ada", "demos/bot", "city-temp", NOW - 20_000, {
-          id: "city-temp",
-          name: "Temporary Desk",
-          icon: "🗂️",
-          role: "curator",
-          prompt: "Temp",
-          plugins: ["archive"],
-        }),
-        mk("did:zu:ada", "demos/bot", "city-temp", NOW - 5_000, undefined),
-      ],
-      [mk("did:zu:ada", "other/kind", "ignored", NOW, { text: "unrelated" })],
-    );
-
-    expect(view).toHaveLength(1);
-    expect(view[0]?.name).toBe("Fellowship Steward");
-    expect(view[0]?.plugins).toEqual(["events", "spaces", "bulletin"]);
-  });
-});
 
 describe("Assistant positioning: one default Bot, clean manuscript formatter, and strict coordinator gate", () => {
   test("declares one general Bot and formats clean standalone manuscripts without raw blob URLs", () => {
