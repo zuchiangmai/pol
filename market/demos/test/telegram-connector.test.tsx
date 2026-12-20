@@ -248,6 +248,28 @@ function connected(bot = "pol"): ValueMap {
   };
 }
 
+test("channel cursors page only the selected owner's connections and preserve unpaged reads", async () => {
+  const { device, channels } = startDemos();
+  channels.set("pol", connected());
+  channels.set("city", connected("city"));
+  channels.set("writing", connected("writing"));
+  try {
+    await device.settle();
+    const { commands } = device.model<DemosModel>("demos");
+    const all = await commands.channels.run({ scope: "self" });
+    const first = await commands.channels.run({ scope: "self", limit: 1 });
+    if (!all.ok || !first.ok || !first.data.nextCursor) throw new Error("Expected a second page");
+    const second = await commands.channels.run({ scope: "self", limit: 1, cursor: first.data.nextCursor });
+    if (!second.ok) throw new Error("Could not read the second page");
+    expect(all.data.channels.map((channel) => channel.bot).sort()).toEqual(["pol", "writing"]);
+    expect(first.data.channels).toHaveLength(1);
+    expect([...first.data.channels, ...second.data.channels]).toEqual(all.data.channels);
+    expect(second.data.nextCursor).toBeUndefined();
+  } finally {
+    device.dispose();
+  }
+});
+
 test("Connect Apps hands off to the conversation, saves a private token, checks pairing and pauses a connected bot", async () => {
   await applyLanguages(["en"]);
   const { device, calls, channels } = startDemos();

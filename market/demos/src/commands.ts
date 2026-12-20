@@ -1790,9 +1790,12 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       args: s.object({
         bot: s.optional(s.doc(s.string(80), "Optional Agent identifier filter")),
         scope: s.optional(s.doc(s.oneOf("self", "city"), "Optional channel ownership scope filter")),
+        limit: s.optional(s.doc(s.int(), "Maximum number of channels to return")),
+        cursor: s.optional(s.doc(s.string(400), "Pagination cursor from a previous call")),
       }),
       ret: s.object({
         channels: s.array(imChannelSchema),
+        nextCursor: s.optional(s.string()),
         managedTelegramBotUsername: s.optional(s.string()),
       }),
       async run(args) {
@@ -1812,10 +1815,12 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
           if (bot && channel.bot !== bot) return false;
           return true;
         });
+        const page = paginateByKey(filtered, (channel) => `${channel.owner}:${channel.platform}:${channel.bot}`, args.limit, args.cursor);
         return {
           ok: true,
           data: {
-            channels: filtered,
+            channels: [...page.items],
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
             ...(snap.managedTelegramBotUsername ? { managedTelegramBotUsername: snap.managedTelegramBotUsername } : {}),
           },
         };
@@ -1826,12 +1831,14 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       doc: "Prepare a Telegram conversation turn for the current owner.",
       effect: "read",
       args: telegramPrompt,
-      ret: telegramTurn,
+      ret: s.object({ turn: telegramTurn }),
       async run(args) {
         await ops.ensureReady();
         const denied = ensureCoordinator();
         if (denied) return denied;
-        return ops.guideChannel(args, ops.snapshot());
+        const outcome = await ops.guideChannel(args, ops.snapshot());
+        if (!outcome.ok) return outcome;
+        return { ok: true, data: { turn: outcome.data } };
       },
     }),
     confirmChannel: cmd({

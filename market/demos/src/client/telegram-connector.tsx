@@ -240,11 +240,12 @@ export function useTelegramGuide(snap: DemosSnapshot, props: DemosProps, openMai
     const report = input.bot ? props.cards?.telegram(input.bot) : undefined;
     const result = await guideChannel?.(input);
     if (session.current.revision !== revision) return true;
-    if (!result?.ok || result.data.bot !== input.bot) {
+    if (!result?.ok || result.data.turn.bot !== input.bot) {
       setError(failed);
       return true;
     }
-    const turn: GuideTurn = result.data.step === "scope" ? { ...result.data, step: "mode" } : result.data;
+    const { turn: reply } = result.data;
+    const turn: GuideTurn = reply.step === "scope" ? { ...reply, step: "mode" } : reply;
     if (retry) {
       if (
         turn.card !== "form" ||
