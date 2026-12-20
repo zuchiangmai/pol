@@ -8,22 +8,22 @@ import { AgentStore } from "../src/store.ts";
 
 const closers: Array<() => void> = [];
 
-afterEach(() => {
-  for (const close of closers.reverse()) close();
+afterEach(async () => {
+  for (const close of closers.reverse()) await close();
   closers.length = 0;
 });
 
 const request = { city: "city_zuzalu", asker: "did:example:owner", bot: "editor", ask: "hello", slot: "main", think: false, now: 1 };
 
-function openStore(path = ":memory:") {
-  const store = new AgentStore(path);
+async function openStore(path = ":memory:") {
+  const store = await AgentStore.open(path);
   closers.push(() => store.close());
   return store;
 }
 
 describe("TurnEnvelopeStore", () => {
-  test("seals per-turn suffixes and keeps Turn 1 and Turn 2 wire bytes 100% identical across memory mutations", () => {
-    const store = openStore();
+  test("seals per-turn suffixes and keeps Turn 1 and Turn 2 wire bytes 100% identical across memory mutations", async () => {
+    const store = await openStore();
     const envelopes = store.turnEnvelopes;
     const jobId = store.createJob(request).job.id;
     let memorySuffix = "\n\n<memory>\n- Prefers TypeScript\n</memory>";
@@ -89,8 +89,8 @@ describe("TurnEnvelopeStore", () => {
     expect(Buffer.from(JSON.stringify(turn4Replay)).equals(Buffer.from(JSON.stringify(turn4Wire)))).toBe(true);
   });
 
-  test("handles messages without user turns and isolates per-job deletion", () => {
-    const store = openStore();
+  test("handles messages without user turns and isolates per-job deletion", async () => {
+    const store = await openStore();
     const envelopes = store.turnEnvelopes;
     const job = store.createJob(request).job.id;
     let called = false;
@@ -111,11 +111,11 @@ describe("TurnEnvelopeStore", () => {
     expect(envelopes.get(other, 1)).toBe(" suffix-b");
   });
 
-  test("resetting a city's history removes only its sealed envelopes and Pi timelines", () => {
+  test("resetting a city's history removes only its sealed envelopes and Pi timelines", async () => {
     const root = mkdtempSync(join(tmpdir(), "memory-revisions-"));
     closers.push(() => rmSync(root, { recursive: true, force: true }));
     const dbPath = join(root, "agent.sqlite");
-    const agentStore = openStore(dbPath);
+    const agentStore = await openStore(dbPath);
     const { job } = agentStore.createJob(request);
     const { job: other } = agentStore.createJob({ ...request, city: "other", ask: "keep" });
     const linked = agentStore.turnEnvelopes;
@@ -125,20 +125,22 @@ describe("TurnEnvelopeStore", () => {
     const pi = new DatabaseSync(join(root, "agent", "durable.sqlite"), { readOnly: true });
     closers.push(() => pi.close());
     const prompts = pi.prepare(`select json_extract(record,'$.data.payload.text') as prompt from entries
-      where json_extract(record,'$.kind')='pol.job.event' order by id`);
+      where json_extract(record,'$.kind')='pol.display' order by id`);
+    await agentStore.persist();
     expect(prompts.all()).toEqual([{ prompt: "hello" }, { prompt: "keep" }]);
     agentStore.resetAgentHistory("city_zuzalu", () => {});
+    await agentStore.persist();
     expect(prompts.all()).toEqual([{ prompt: "keep" }]);
     expect(linked.get(job.id, 1)).toBeUndefined();
     expect(linked.get(other.id, 1)).toBe(" kept");
-    agentStore.close();
-    const reopened = openStore(dbPath);
+    await agentStore.close();
+    const reopened = await openStore(dbPath);
     expect(reopened.turnEnvelopes.get(job.id, 1)).toBeUndefined();
     expect(reopened.turnEnvelopes.sealOrReplay(other.id, 1, () => " changed")).toBe(" kept");
   });
 
-  test("skips synthetic tool-image user messages when locating lastUserIndex and replaying envelopes", () => {
-    const store = openStore();
+  test("skips synthetic tool-image user messages when locating lastUserIndex and replaying envelopes", async () => {
+    const store = await openStore();
     const envelopes = store.turnEnvelopes;
     const job = store.createJob(request).job.id;
     let computeCalls = 0;

@@ -173,7 +173,7 @@ test("0158 separates city ownership from the authenticated caller who pays for t
 
   const dir = mkdtempSync(join(tmpdir(), "pol-agent-0158-"));
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const cfg = Config({ tokensPerDay: 500, cityTokensPerDay: 5_000 });
   const vmMock = createPiVm(join(dir, "vms"));
   const sandbox = vmMock.sandbox();
@@ -261,7 +261,7 @@ test("0158 separates city ownership from the authenticated caller who pays for t
     expect(meter.used(CITY)).toBe(0);
   } finally {
     runner.dispose();
-    store.close();
+    await store.close();
     storage.close();
     rmSync(dir, { recursive: true, force: true });
   }
@@ -273,7 +273,7 @@ test("workflow tools (update_plan, ask_owner -> approve, draw_illustration, deli
   const vmMock = createPiVm(vmRoot);
 
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const checkpoints = new LocalDiskCheckpointStore(dir);
   const cfg = Config({});
   updateVolatile(cfg.sandboxEgress, createVolatile("all"));
@@ -650,7 +650,7 @@ test("workflow tools (update_plan, ask_owner -> approve, draw_illustration, deli
   } finally {
     runner.dispose();
     await sandbox.dispose?.();
-    store.close();
+    await store.close();
     storage.close();
     rmSync(dir, { recursive: true, force: true });
     rmSync(vmRoot, { recursive: true, force: true });
@@ -660,7 +660,7 @@ test("workflow tools (update_plan, ask_owner -> approve, draw_illustration, deli
 test("cross-user private CID attachment is denied while owner private CID attachment allows both post_article and report deliver_draft", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-agent-deliver-priv-cid-"));
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const cfg = Config({});
   const vmMock = createPiVm(join(dir, "vms"));
   const sandbox = vmMock.sandbox();
@@ -780,7 +780,7 @@ test("cross-user private CID attachment is denied while owner private CID attach
     expect(deliverables.map((d) => d?.kind)).toEqual(["post_article", "report"]);
   } finally {
     runner.dispose();
-    store.close();
+    await store.close();
     storage.close();
     rmSync(dir, { recursive: true, force: true });
   }
@@ -897,7 +897,7 @@ test("propose_actions emits plugin_actions deliverables with automatic checkpoin
   const vmRoot = mkdtempSync(join(tmpdir(), "pol-agent-actions-vm-"));
   const vmMock = createPiVm(vmRoot);
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const checkpoints = new LocalDiskCheckpointStore(dir);
   const cfg = Config({
     sandboxEgress: "all",
@@ -1141,7 +1141,7 @@ test("propose_actions emits plugin_actions deliverables with automatic checkpoin
   } finally {
     runner.dispose();
     await sandbox.dispose?.();
-    store.close();
+    await store.close();
     storage.close();
     rmSync(dir, { recursive: true, force: true });
     rmSync(vmRoot, { recursive: true, force: true });
@@ -1151,7 +1151,7 @@ test("propose_actions emits plugin_actions deliverables with automatic checkpoin
 test("security regressions: deliver_draft rejects plugin_actions bypass and empty plugins: [] fails closed across runner and gate", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-agent-allowlist-reg-"));
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const cfg = Config({ maxSteps: 12 });
   const vmMock = createPiVm(join(dir, "vms"));
   const sandbox = vmMock.sandbox();
@@ -1382,7 +1382,7 @@ test("security regressions: deliver_draft rejects plugin_actions bypass and empt
     expect(view3.deliverables).toBeUndefined();
   } finally {
     runner.dispose();
-    store.close();
+    await store.close();
     storage.close();
     rmSync(dir, { recursive: true, force: true });
   }

@@ -409,7 +409,7 @@ test("MCP executes svc.{list,describe,call} and host-agent.{start,watch,approve,
 
   const vm = createPiVm(join(dir, "vms"));
   const sandbox = vm.sandbox();
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const cfg = Config({});
   const { meter } = memoryQuota(() => 20_000).register(agentMeter(cfg));
   let turn = 0;
@@ -648,7 +648,7 @@ test("MCP executes svc.{list,describe,call} and host-agent.{start,watch,approve,
   } finally {
     expect(await client.close()).toBe(0);
     runner.dispose();
-    store.close();
+    await store.close();
     await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
   }
 

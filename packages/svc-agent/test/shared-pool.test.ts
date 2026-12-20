@@ -269,7 +269,7 @@ test("default pool config supports 1000 warm sessions, reuses the live VM across
 
   const root = mkdtempSync(join(tmpdir(), "pol-pool-warm-"));
   const storage = new Storage(root);
-  const store = new AgentStore(agentDbPath(root));
+  const store = await AgentStore.open(agentDbPath(root));
   const vm = createPiVm(join(root, "vms"));
   const sandbox = vm.sandbox();
   const checkpoints = new LocalDiskCheckpointStore(root);
@@ -394,7 +394,7 @@ test("default pool config supports 1000 warm sessions, reuses the live VM across
   } finally {
     runner.dispose();
     await sandbox.dispose?.();
-    store.close();
+    await store.close();
     storage.close();
     rmSync(root, { recursive: true, force: true });
   }
@@ -443,7 +443,7 @@ test("transient HTTP 422 during baseVm copy logs redacted detail and defers job 
   vi.useFakeTimers();
   const root = mkdtempSync(join(tmpdir(), "pol-422-retry-"));
   const storage = new Storage(root);
-  const store = new AgentStore(agentDbPath(root));
+  const store = await AgentStore.open(agentDbPath(root));
   const vm = createPiVm(join(root, "vms"));
   const cfg = Config({});
   const { meter } = memoryQuota(() => 50_000).register(agentMeter(cfg));
@@ -517,7 +517,7 @@ test("transient HTTP 422 during baseVm copy logs redacted detail and defers job 
   } finally {
     runner.dispose();
     await sandbox.dispose?.();
-    store.close();
+    await store.close();
     storage.close();
     rmSync(root, { recursive: true, force: true });
     vi.unstubAllEnvs();

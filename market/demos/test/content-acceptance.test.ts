@@ -57,7 +57,7 @@ function tool(name: string, id: string, args: unknown) {
 async function contentCity(script: "articles" | "notice" | "apps" = "articles") {
   const dir = mkdtempSync(join(tmpdir(), "pol-content-"));
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const secret = randomSecretKey();
   const signer = secretKeySigner(secret);
   const citySigner = secretKeySigner(randomSecretKey());
@@ -161,7 +161,7 @@ async function contentCity(script: "articles" | "notice" | "apps" = "articles") 
   onTestFinished(async () => {
     for (const root of devices) await root.fiber.dispose();
     runner.dispose();
-    store.close();
+    await store.close();
     quota.ledger.close();
     storage.close();
     rmSync(dir, { recursive: true, force: true });

@@ -16,8 +16,8 @@ const city = "did:zu:cccccccccccccccccccccccc";
 const asker = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 const cleanup: Array<() => void> = [];
 
-afterEach(() => {
-  for (const close of cleanup.splice(0).reverse()) close();
+afterEach(async () => {
+  for (const close of cleanup.splice(0).reverse()) await close();
 });
 
 function workspace() {
@@ -26,9 +26,9 @@ function workspace() {
   return root;
 }
 
-function mount(root: string, closeSandboxOnDone = true) {
+async function mount(root: string, closeSandboxOnDone = true) {
   const storage = new Storage(root);
-  const store = new AgentStore(agentDbPath(root));
+  const store = await AgentStore.open(agentDbPath(root));
   const vm = createPiVm(join(root, "vm"));
   const config = Config({});
   const { meter } = memoryQuota(() => 10_000).register(agentMeter(config));
@@ -97,11 +97,11 @@ function mount(root: string, closeSandboxOnDone = true) {
   });
   vm.attach(gate);
   let closed = false;
-  function close() {
+  async function close() {
     if (closed) return;
     closed = true;
     runner.dispose();
-    store.close();
+    await store.close();
     storage.close();
   }
   cleanup.push(close);
@@ -114,7 +114,7 @@ function attachment(name: string) {
 
 test("a cold personal chat reuses restored materials but updates changed and new inputs", async () => {
   const root = workspace();
-  const first = mount(root);
+  const first = await mount(root);
   const files = Array.from({ length: 40 }, (_, i) => ({
     name: `page-${i}.bin`,
     mime: "application/octet-stream",
@@ -128,9 +128,9 @@ test("a cold personal chat reuses restored materials but updates changed and new
   });
   await first.runner.drain();
   expect(first.store.getJob(job)?.state).toBe("done");
-  first.close();
+  await first.close();
 
-  const next = mount(root, false);
+  const next = await mount(root, false);
   next.runner.say(asker, job, "Write the article", {
     attachments: [{ ...attachment("notes"), text: "edits" }, attachment("outline")],
   });
@@ -148,15 +148,15 @@ test("a cold personal chat reuses restored materials but updates changed and new
 
 test("missing blobs and same-size replacements are staged even after a successful archive pull", async () => {
   const root = workspace();
-  const first = mount(root);
+  const first = await mount(root);
   const binary = (name: string) => ({ name, mime: "application/octet-stream", base64: randomBytes(90_000).toString("base64") });
   const missing = binary("a.bin");
   const updated = binary("b.bin");
   const { job } = first.runner.start(asker, { ask: "Save the inputs", attachments: [missing, binary("b.bin")] });
   await first.runner.drain();
   expect(first.store.getJob(job)?.state).toBe("done");
-  first.close();
-  const next = mount(root, false);
+  await first.close();
+  const next = await mount(root, false);
   let pulls = 0;
   next.vm.attach({
     async handle(request) {
@@ -175,13 +175,13 @@ test("missing blobs and same-size replacements are staged even after a successfu
 
 test("a branch still has its source workspace and all input files after a queued restart and another message", async () => {
   const root = workspace();
-  const first = mount(root);
+  const first = await mount(root);
   const source = first.runner.start(asker, { ask: "Source", attachments: [attachment("original")] });
   await first.runner.drain();
   const { job } = first.runner.start(asker, { ask: "Branch", fromJob: source.job, attachments: [attachment("branch")] });
-  first.close();
+  await first.close();
 
-  const next = mount(root, false);
+  const next = await mount(root, false);
   next.runner.say(asker, job, "Add this", { attachments: [attachment("later")] });
   await next.runner.drain();
   expect(next.store.getJob(job)?.state).toBe("done");
@@ -192,7 +192,7 @@ test("a branch still has its source workspace and all input files after a queued
 });
 
 test("a branch can chat before importing its files without forking Pi again", async () => {
-  const h = mount(workspace(), false);
+  const h = await mount(workspace(), false);
   const source = h.runner.start(asker, { ask: "Source" });
   await h.runner.drain();
   h.faults.chatOnly = true;
@@ -206,7 +206,7 @@ test("a branch can chat before importing its files without forking Pi again", as
 });
 
 test.each(["local", "provider"])("a %s eviction restores the Pi session even when the runner remembers a live VM", async (eviction) => {
-  const h = mount(workspace(), false);
+  const h = await mount(workspace(), false);
   const { job } = h.runner.start(asker, { ask: "First" });
   await h.runner.drain();
   if (eviction === "local") await h.sandbox.closeSession?.(job);
@@ -222,7 +222,7 @@ test.each(["local", "provider"])("a %s eviction restores the Pi session even whe
 });
 
 test("memory edits after eviction cannot start a blank computer over saved files", async () => {
-  const h = mount(workspace(), false);
+  const h = await mount(workspace(), false);
   const bot = "editor";
   const { job } = h.runner.start(asker, { bot, ask: "Start" });
   await h.runner.drain();
@@ -246,7 +246,7 @@ test("memory edits after eviction cannot start a blank computer over saved files
 
 test("damage detected while starting a tool cannot run it on an older archive", async () => {
   const root = workspace();
-  const h = mount(root, false);
+  const h = await mount(root, false);
   const { job } = h.runner.start(asker, { ask: "First" });
   await h.runner.drain();
   h.runner.say(asker, job, "Second");
@@ -273,7 +273,7 @@ test("damage detected while starting a tool cannot run it on an older archive", 
 
 test("only a new private job for the same Bot inherits its files through a chat-only start", async () => {
   const root = workspace();
-  const h = mount(root, false);
+  const h = await mount(root, false);
   const bot = "editor";
   const source = h.runner.start(asker, { bot, ask: "Start" });
   await h.runner.drain();
@@ -303,8 +303,8 @@ test("only a new private job for the same Bot inherits its files through a chat-
   await h.runner.drain();
   expect(h.faults.exports).toBe(exports);
   expect(h.store.getComputer(teamComputerKey(asker))?.homeSeq).toBe(2);
-  h.close();
-  const next = mount(root, false);
+  await h.close();
+  const next = await mount(root, false);
   next.runner.say(asker, job, "Read files");
   await next.runner.drain();
   const restored = next.vm.vmDirs.values().next().value?.workspace;
@@ -313,7 +313,7 @@ test("only a new private job for the same Bot inherits its files through a chat-
 });
 
 test("a plain task saves a conversation without a computer", async () => {
-  const h = mount(workspace());
+  const h = await mount(workspace());
   h.faults.refuseBoot = true;
   h.faults.chatOnly = true;
   const { job } = h.runner.start(asker, { ask: "First" });
@@ -327,7 +327,7 @@ test("a plain task saves a conversation without a computer", async () => {
 
 test("a text-only checkpoint can be branched or rewound before the first computer request", async () => {
   const root = workspace();
-  const first = mount(root);
+  const first = await mount(root);
   first.faults.chatOnly = true;
   const { job } = first.runner.start(asker, { ask: "Draft by Thursday" });
   await first.runner.drain();
@@ -339,8 +339,8 @@ test("a text-only checkpoint can be branched or rewound before the first compute
   expect(first.store.getJob(branch.job)?.state).toBe("done");
   await first.runner.restore(asker, { job, seq: 1 });
   expect(first.vm.rawCommands).toEqual([]);
-  first.close();
-  const next = mount(root);
+  await first.close();
+  const next = await mount(root);
   next.runner.say(asker, job, "Read the files");
   await next.runner.drain();
   expect(next.history.at(-1)).toEqual(["Draft by Thursday", "Read the files"]);
@@ -349,7 +349,7 @@ test("a text-only checkpoint can be branched or rewound before the first compute
 
 test("file versions survive chat, pruning, restart and a branch without rewinding Pi", async () => {
   const root = workspace();
-  const first = mount(root, false);
+  const first = await mount(root, false);
   const { job } = first.runner.start(asker, { ask: "Draft" });
   await first.runner.drain();
   const dir = first.vm.vmDirs.values().next().value?.workspace;
@@ -368,8 +368,8 @@ test("file versions survive chat, pruning, restart and a branch without rewindin
   const seq = edits.length + 2;
   expect(first.store.getCheckpointState(job, seq)).toMatchObject({ workspaceSeq: 2 });
   expect(first.checkpoints.list(city, asker, job).map((c) => c.seq)).toContain(2);
-  first.close();
-  const next = mount(root, false);
+  await first.close();
+  const next = await mount(root, false);
   next.runner.say(asker, job, "Apply");
   await next.runner.drain();
   expect(next.history.at(-1)).toEqual(["Draft", "Save", ...edits, "Apply"]);
@@ -384,7 +384,7 @@ test("file versions survive chat, pruning, restart and a branch without rewindin
 
 test("a damaged archive falls back to the newest verified one and an unreadable history never starts fresh", async () => {
   const root = workspace();
-  const h = mount(root);
+  const h = await mount(root);
   const { job } = h.runner.start(asker, { ask: "First" });
   await h.runner.drain();
   h.runner.say(asker, job, "Second");
@@ -404,7 +404,7 @@ test("a damaged archive falls back to the newest verified one and an unreadable 
 });
 
 test("pure chat cannot make a failed export look like a saved workspace", async () => {
-  const h = mount(workspace(), false);
+  const h = await mount(workspace(), false);
   const { job } = h.runner.start(asker, { ask: "First" });
   await h.runner.drain();
   h.faults.emptyExport = true;
@@ -427,7 +427,7 @@ test("pure chat cannot make a failed export look like a saved workspace", async 
 });
 
 test("an empty export never replaces the last full workspace when older snapshots are pruned", async () => {
-  const h = mount(workspace(), false);
+  const h = await mount(workspace(), false);
   const { job } = h.runner.start(asker, { ask: "First" });
   await h.runner.drain();
   h.faults.emptyExport = true;
@@ -445,7 +445,7 @@ test("an empty export never replaces the last full workspace when older snapshot
 });
 
 test("a follow-up submitted directly from a restored checkpoint is no longer pending", async () => {
-  const h = mount(workspace());
+  const h = await mount(workspace());
   const { job } = h.runner.start(asker, { ask: "Source" });
   await h.runner.drain();
   await h.runner.restore(asker, { job, seq: 1, ask: "Continue from here" });
@@ -457,14 +457,14 @@ test("a follow-up submitted directly from a restored checkpoint is no longer pen
 
 test.each([true, false])("a manual restore stays on the selected checkpoint after restart (queued follow-up %s)", async (queued) => {
   const root = workspace();
-  const first = mount(root);
+  const first = await mount(root);
   const { job } = first.runner.start(asker, { ask: "First" });
   await first.runner.drain();
   first.runner.say(asker, job, "Discard this version");
   await first.runner.drain();
   await first.runner.restore(asker, { job, seq: 1, ...(queued ? { ask: "After rewind" } : {}) });
-  first.close();
-  const next = mount(root);
+  await first.close();
+  const next = await mount(root);
   if (!queued) next.runner.say(asker, job, "After rewind");
   await next.runner.drain();
   expect(next.history.at(-1)).toEqual(["First", "After rewind"]);
@@ -474,7 +474,7 @@ test.each([true, false])("a manual restore stays on the selected checkpoint afte
 });
 
 test("a failed first export is retried before the VM is removed", async () => {
-  const h = mount(workspace());
+  const h = await mount(workspace());
   h.faults.failedExports = 1;
   const { job } = h.runner.start(asker, { ask: "First" });
   await h.runner.drain();
@@ -484,7 +484,7 @@ test("a failed first export is retried before the VM is removed", async () => {
 });
 
 test("a missing first archive is reported before Pi can silently start over", async () => {
-  const h = mount(workspace());
+  const h = await mount(workspace());
   h.faults.emptyExport = true;
   const { job } = h.runner.start(asker, { ask: "First" });
   await h.runner.drain();
@@ -551,7 +551,7 @@ test("in-process PiVm stages multi-chunk and long UTF-8 paths without spawning s
 
 test("a read-only workspace turn skips re-exporting and preserves workspaceSeq", async () => {
   const root = workspace();
-  const h = mount(root, false);
+  const h = await mount(root, false);
   const { job } = h.runner.start(asker, { ask: "Write a file" });
   await h.runner.drain();
   expect(h.store.getJob(job)?.state).toBe("done");

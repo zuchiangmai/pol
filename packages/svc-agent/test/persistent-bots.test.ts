@@ -71,7 +71,7 @@ test("1) continuous (owner, bot) Home Session persists .tar.zst workspace across
   const vmRoot = makeTempDir("pol-bot-vms-");
   const vmMock = createPiVm(vmRoot);
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const checkpoints = new LocalDiskCheckpointStore(dir);
   const cfg = Config({});
   const { meter } = memoryQuota(() => 500_000).register(agentMeter(cfg));
@@ -370,7 +370,7 @@ test("1) continuous (owner, bot) Home Session persists .tar.zst workspace across
   } finally {
     runner.dispose();
     await sandbox.dispose?.();
-    store.close();
+    await store.close();
     storage.close();
   }
 }, 30_000);
@@ -380,7 +380,7 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
   const vmRoot = makeTempDir("pol-bot-mem-vms-");
   const vmMock = createPiVm(vmRoot);
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const cfg = Config({});
   const { meter } = memoryQuota(() => 500_000).register(agentMeter(cfg));
 
@@ -662,15 +662,15 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
   } finally {
     runner.dispose();
     await sandbox.dispose?.();
-    store.close();
+    await store.close();
     storage.close();
   }
 }, 30_000);
 
-function eventRoutines() {
+async function eventRoutines() {
   const dir = makeTempDir("pol-routine-batch-");
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const vm = createPiVm(join(dir, "vm"));
   const sandbox = vm.sandbox();
   const config = Config({});
@@ -703,17 +703,17 @@ function eventRoutines() {
   const save = (bot: string) => routines.save(ALICE, { bot, name: bot, prompt: "Catalog these.", eventType: "arc/item" });
   const put = (index: number, at: number) =>
     putTestRecord(storage, BOB, CITY, "arc/item", `item-${index}`, { title: `Entry ${index}` }, at);
-  const close = () => {
+  const close = async () => {
     routines.dispose();
     runner.dispose();
     storage.close();
-    store.close();
+    await store.close();
   };
   return { provider, runner, routines, store, vm, prompts, save, put, close };
 }
 
 test("personal memory records the save channel and reserves article openings for explicit owner choices", async () => {
-  const { provider, store, close, prompts } = eventRoutines();
+  const { provider, store, close, prompts } = await eventRoutines();
   const bot = "writer";
   const ctx = { asker: ALICE, to: CITY };
   const input = { bot, kind: "article", text: "Open with a question." };
@@ -753,7 +753,7 @@ test("personal memory records the save channel and reserves article openings for
 });
 
 test("event routines share an ordered batch cursor across manual and automatic runs with timestamp ties", async () => {
-  const h = eventRoutines();
+  const h = await eventRoutines();
   try {
     await h.put(0, 200);
     const routine = h.save("catalog");
@@ -781,7 +781,7 @@ test("event routines share an ordered batch cursor across manual and automatic r
 }, 30_000);
 
 test("an event cursor and its queued work commit together, including after a failed start", async () => {
-  const h = eventRoutines();
+  const h = await eventRoutines();
   try {
     const routine = h.save("retry");
     await h.put(1, 200);
@@ -807,7 +807,7 @@ test("an event cursor and its queued work commit together, including after a fai
 });
 
 test("a manual event run during another routine does not cause the scheduler to replay stale work", async () => {
-  const h = eventRoutines();
+  const h = await eventRoutines();
   try {
     h.save("first");
     const second = h.save("second");
@@ -824,7 +824,7 @@ test("a manual event run during another routine does not cause the scheduler to 
 });
 
 test("event routines retain a numeric timestamp cursor without replaying older records", async () => {
-  const h = eventRoutines();
+  const h = await eventRoutines();
   try {
     const routine = h.save("prior");
     h.store.updateRoutineRun(CITY, routine.id, { lastCursor: "199", updatedAt: 10_001 });
@@ -842,7 +842,7 @@ test("event routines retain a numeric timestamp cursor without replaying older r
 test("4) RoutineScheduler deterministic .tick() enforces 0-token skipped_precheck on arc/item, wraps new records in <<< >>> fence, runs daily:HH:MM & once:<epochMs>, and increments/clears unread", async () => {
   const dir = makeTempDir("pol-bot-routines-");
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const cfg = Config({});
   const vmMock = createPiVm(join(dir, "vms"));
   const sandbox = vmMock.sandbox();
@@ -1010,7 +1010,7 @@ test("4) RoutineScheduler deterministic .tick() enforces 0-token skipped_prechec
     expect(deleted.deleted).toBe(true);
   } finally {
     runner.dispose();
-    store.close();
+    await store.close();
     storage.close();
   }
 });
@@ -1018,7 +1018,7 @@ test("4) RoutineScheduler deterministic .tick() enforces 0-token skipped_prechec
 test("6) preserves actionable sandbox Error.message, populates stopReason across limits/user stop, and resumes in-VM pi non-ask_owner tool approvals while draining mid-run steers", async () => {
   const dir = makeTempDir("pol-bot-bugs-");
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const cfg = Config({ wallTimeMs: 10_000 });
   const { meter } = memoryQuota(() => 500_000).register(agentMeter(cfg));
 
@@ -1168,13 +1168,13 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
   } finally {
     releaseHang();
     runner.dispose();
-    store.close();
+    await store.close();
     storage.close();
   }
 
   const piDir = makeTempDir("pol-pi-resume-");
   const piStorage = new Storage(piDir);
-  const piStore = new AgentStore(agentDbPath(piDir));
+  const piStore = await AgentStore.open(agentDbPath(piDir));
   const piCfg = Config({});
   const { meter: piMeter } = memoryQuota(() => 500_000).register(agentMeter(piCfg));
   const recordedPiPrompts: string[] = [];
@@ -1299,7 +1299,7 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
   } finally {
     releasePiTurn2();
     piHarness.runner.dispose();
-    piStore.close();
+    await piStore.close();
     piStorage.close();
   }
 });
@@ -1307,7 +1307,7 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
 test("7) skill_save and routine_save tools crystallize conversational workflows into persistent Skill memories and live Routine schedules", async () => {
   const dir = makeTempDir("pol-skill-routine-");
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const cfg = Config({});
   const vmMock = createPiVm(join(dir, "vms"));
   const sandbox = vmMock.sandbox();
@@ -1441,7 +1441,7 @@ test("7) skill_save and routine_save tools crystallize conversational workflows 
     });
   } finally {
     harness.runner.dispose();
-    store.close();
+    await store.close();
     storage.close();
   }
 });
@@ -1449,7 +1449,7 @@ test("7) skill_save and routine_save tools crystallize conversational workflows 
 test("slow routine on one bot does not block due routines on other bots across concurrent or overlapping ticks", async () => {
   const dir = makeTempDir("pol-parallel-routines-");
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const cfg = Config({});
   const vmMock = createPiVm(join(dir, "vms"));
   const sandbox = vmMock.sandbox();
@@ -1546,7 +1546,7 @@ test("slow routine on one bot does not block due routines on other bots across c
     expect(finishedOrder).toEqual(["fast-bot", "slow-bot"]);
   } finally {
     runner.dispose();
-    store.close();
+    await store.close();
     storage.close();
   }
 });

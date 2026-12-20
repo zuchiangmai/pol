@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { createSession } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { createControl } from "./pi-control.ts";
 
@@ -22,7 +23,7 @@ export async function openControlReader(root: string) {
     await backup(source, path);
     const storage = await openNodeSqliteStorage(path);
     dispose = () => storage.close(BACKGROUND_CONTEXT);
-    const control = await createControl(storage);
+    const control = createControl(storage, createSession(storage));
     dispose = control.close;
     const records = await control.load();
     return {

@@ -115,7 +115,6 @@ function archiveDraftBody(value: unknown, title: string) {
 }
 
 export type SubagentBatch = { readonly mode: "parallel" | "chain"; readonly tasks: readonly string[] };
-export type SubagentRequest = SubagentBatch | { readonly mode: "recover" };
 
 export interface KeptBlobRef {
   readonly cid: string;
@@ -176,7 +175,7 @@ export interface ToolRunContext {
     selection: string | RecapWait,
     request: ReturnType<typeof articleRequest>,
   ) => Promise<{ job: string; state: string; waitingFor?: string }>;
-  readonly onSubagents?: (batch: SubagentRequest) => Promise<unknown>;
+  readonly onSubagents?: (batch: SubagentBatch) => Promise<unknown>;
   readonly keepBlob?: (bytes: Uint8Array, mime: string) => Promise<KeptBlobRef> | KeptBlobRef;
   readonly drawIllustration?: (req: IllustrationRequest) => Promise<IllustrationPicture>;
   readonly attachments?: HostAttachmentStore;
@@ -2022,19 +2021,18 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     name: "subagents",
     order: 2,
     description:
-      "Delegate up to three analyses in parallel, or chain reviews with {previous}. Supply self-contained briefs. Children use this task's budget without tools or chat history. After an interruption, use recover without tasks to inspect the last batch before retrying. Verify results before delivery.",
+      "Delegate up to three analyses in parallel, or chain reviews with {previous}. Supply self-contained briefs. Children use this task's budget without tools or chat history. Verify results before delivery.",
     parameters: {
       type: "object",
       required: ["mode"],
       additionalProperties: false,
       properties: {
-        mode: { type: "string", enum: ["parallel", "chain", "recover"] },
+        mode: { type: "string", enum: ["parallel", "chain"] },
         tasks: { type: "array", minItems: 1, maxItems: 3, items: { type: "string", minLength: 1, maxLength: 6000 } },
       },
     },
     async execute({ mode, tasks }, ctx) {
       if (!ctx.onSubagents) throw new Error("Subagents need an active Pi session.");
-      if (mode === "recover" && tasks === undefined) return ctx.onSubagents({ mode });
       if (
         (mode !== "parallel" && mode !== "chain") ||
         !Array.isArray(tasks) ||

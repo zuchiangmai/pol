@@ -46,8 +46,8 @@ function source() {
   return { db, path, tables: () => count.get()?.n };
 }
 
-function checkHistory(path: string) {
-  const store = new AgentStore(path);
+async function checkHistory(path: string) {
+  const store = await AgentStore.open(path);
   try {
     const plan = [{ title: "Review", status: "in_progress" }];
     expect(store.getOwnedJob("first", "owner", "a")).toMatchObject({ state: "queued", ask: "Edit", plan, pendingTaskId: 7 });
@@ -69,41 +69,41 @@ function checkHistory(path: string) {
     expect(approvals.map((e) => e.seq)).toEqual([3, 4]);
     expect(approvals[0]?.data).toContain("Private change");
   } finally {
-    store.close();
+    await store.close();
   }
 }
 
-test("AgentStore retires all six legacy tables and safely reopens a restored source against the same Pi ledger", () => {
+test("AgentStore retires all six legacy tables and safely reopens a restored source against the same Pi ledger", async () => {
   const { db, path, tables } = source();
-  checkHistory(path);
+  await checkHistory(path);
   expect(tables()).toBe(0);
   db.exec(legacy);
-  checkHistory(path);
+  await checkHistory(path);
   expect(tables()).toBe(0);
-  checkHistory(path);
+  await checkHistory(path);
   expect(tables()).toBe(0);
 });
 
-test("an interrupted import preserves its source and can resume without duplicating the first job", () => {
+test("an interrupted import preserves its source and can resume without duplicating the first job", async () => {
   const { db, path, tables } = source();
   db.exec("update agent_events set payload_json='incomplete' where job_id='b' and seq=2");
-  expect(() => new AgentStore(path).close()).toThrow();
+  await expect(AgentStore.open(path)).rejects.toThrow();
   expect(tables()).toBe(6);
   expect(db.prepare("select count(*) n from agent_events").get()?.n).toBe(6);
   db.exec(`update agent_events set payload_json='{"reason":"Cancelled"}' where job_id='b' and seq=2`);
-  checkHistory(path);
+  await checkHistory(path);
   expect(tables()).toBe(0);
 });
 
-test("an existing Pi job with different content blocks legacy source deletion", () => {
+test("an existing Pi job with different content blocks legacy source deletion", async () => {
   const { db, path, tables } = source();
-  checkHistory(path);
+  await checkHistory(path);
   db.exec(legacy);
   db.exec(`update agent_events set payload_json='{"text":"New edit"}' where job_id='a' and seq=1`);
-  expect(() => new AgentStore(path).close()).toThrow();
+  await expect(AgentStore.open(path)).rejects.toThrow();
   expect(tables()).toBe(6);
   expect(db.prepare("select payload_json from agent_events where job_id='a' and seq=1").get()?.payload_json).toContain("New edit");
   db.exec(`update agent_events set payload_json='{"text":"Edit"}' where job_id='a' and seq=1`);
-  checkHistory(path);
+  await checkHistory(path);
   expect(tables()).toBe(0);
 });

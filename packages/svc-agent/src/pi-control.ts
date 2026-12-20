@@ -2,12 +2,12 @@ import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import {
   type ConversationId,
   type Cursor,
-  createSession,
   defineDoc,
   defineDocFamily,
   defineEntry,
   type EntryId,
   type JsonObject,
+  type Session,
   type Storage,
 } from "@earendil-works/pi-durable";
 import type { AgentEventRow, AgentJobRow, CheckpointStateSnapshot } from "./store.ts";
@@ -20,7 +20,7 @@ const Layout = defineDoc<{ references: boolean }>({
   checkpointWhen: () => true,
 });
 
-export const JobDoc = defineDocFamily<JsonObject, null>({
+const Legacy = defineDocFamily<JsonObject, null>({
   kind: "pol.job",
   version: 1,
   family: true,
@@ -28,7 +28,19 @@ export const JobDoc = defineDocFamily<JsonObject, null>({
   initial: () => ({}),
   checkpointWhen: () => true,
 });
-export const JobEvent = defineEntry<{ seq: number; kind: AgentEventRow["kind"]; at: number; payload: JsonObject }>("pol.job.event");
+export const ThreadDoc = defineDoc<JsonObject>({
+  kind: "pol.thread",
+  scope: "conversation",
+  history: "latest",
+  fork: "initial",
+  version: 1,
+  initial: () => ({}),
+  checkpointWhen: () => true,
+});
+const LegacyEvent = defineEntry<{ seq: number; kind: AgentEventRow["kind"]; at: number; payload: JsonObject }>("pol.job.event");
+export const DisplayEntry = defineEntry<{ key: string; seq: number; kind: AgentEventRow["kind"]; at: number; payload: JsonObject }>(
+  "pol.display",
+);
 
 export type Control = {
   job?: AgentJobRow;
@@ -110,21 +122,30 @@ function compact(state: Control, refs: Map<string, EntryId>) {
   return { value, used };
 }
 
-export function createControl(storage: Storage) {
-  const session = createSession(storage);
+export function createControl(storage: Storage, session: Session) {
+  const archives = new Map<string, ConversationId>();
   const refs = new Map<string, Map<string, EntryId>>();
   const timelines = new Map<string, ConversationId>();
 
   async function decode(key: string, doc: JsonObject) {
-    const timeline = doc.timeline as ConversationId;
+    const timeline = doc.conversationId as ConversationId;
+    const archive = doc.archive as ConversationId | undefined;
+    if (archive) archives.set(key, archive);
     const state = structuredClone(doc.state as JsonObject);
     const catalog = new Map<string, EntryId>();
     const loaded = new Map<number, JsonObject>();
     async function read(id: number, kind: string) {
       if (!timeline) throw new Error("Missing Pi job timeline.");
       if (!loaded.has(id)) {
-        const entry = (await storage.entry(timeline, id as EntryId, ctx))?.entry;
-        if (!entry || entry.conversationId !== timeline || !JobEvent.is(entry)) throw new Error("Invalid Pi job reference.");
+        const entry = (await storage.entry(id as EntryId, ctx))?.entry;
+        if (
+          !entry ||
+          !(
+            (entry.conversationId === timeline && DisplayEntry.is(entry) && entry.data.key === key) ||
+            (entry.conversationId === archive && LegacyEvent.is(entry))
+          )
+        )
+          throw new Error("Invalid Pi job reference.");
         const { payload, ...event } = entry.data;
         index({ ...event, data: JSON.stringify(payload) }, entry.id, catalog);
         loaded.set(id, entry.data);
@@ -162,41 +183,88 @@ export function createControl(storage: Storage) {
     return state;
   }
 
-  async function load(): Promise<Map<string, Control>> {
+  async function load(migrate = false): Promise<Map<string, Control>> {
     const rows = new Map<string, Control>();
     let cursor: Cursor | undefined;
     do {
+      const page = await storage.scanConversations({}, 128, cursor, ctx);
+      for (const { id } of page.items) {
+        const record = await storage.findDocument(
+          { scope: { kind: "conversation", conversationId: id }, kind: ThreadDoc.definition.kind },
+          "current",
+          ctx,
+        );
+        if (!record) continue;
+        const doc = await storage.document(record.id, "current", ctx);
+        if (!doc || doc.version !== 1) throw new Error("Unsupported Pi conversation metadata.");
+        const key = doc.value.key;
+        if (key === undefined) continue;
+        if (typeof key !== "string" || rows.has(key)) throw new Error("Invalid Pi conversation binding.");
+        rows.set(key, await decode(key, { ...doc.value, conversationId: id }));
+      }
+      cursor = page.next;
+    } while (cursor);
+    const legacy = [];
+    do {
       const page = await storage.scanDocuments(
-        { scope: { kind: "session" }, kind: JobDoc.definition.kind, at: "current" },
+        { scope: { kind: "session" }, kind: Legacy.definition.kind, at: "current" },
         128,
         cursor,
         ctx,
       );
       for (const record of page.items) {
         const doc = await storage.document(record.id, "current", ctx);
-        if (!record.key || !doc || doc.version !== 1) throw new Error("Unsupported Pi job document.");
-        rows.set(record.key, await decode(record.key, doc.value));
+        if (!record.key || !doc || doc.version !== 1 || rows.has(record.key)) throw new Error("Unsupported legacy Pi job.");
+        legacy.push({ key: record.key, doc: doc.value });
       }
       cursor = page.next;
     } while (cursor);
+    for (const { key, doc } of legacy) {
+      const archive = doc.timeline as ConversationId;
+      const state = await decode(key, { state: doc.state!, conversationId: archive, archive });
+      const id = state.job?.conversationId as ConversationId | undefined;
+      const target = id && (await storage.conversation(id, ctx)) ? id : archive;
+      if (!target) throw new Error("Missing legacy conversation.");
+      rows.set(key, state);
+      timelines.set(key, target);
+      if (!migrate) continue;
+      const history = await events(key, 0);
+      if (history.length !== state.seq || history.some((e, i) => e.seq !== i + 1)) throw new Error("Incomplete Pi history.");
+      await session.commit(async (tx) => {
+        const thread = await tx.doc(ThreadDoc, target);
+        if (thread.key !== undefined) throw new Error("Conflicting Pi conversation binding.");
+        thread.key = key;
+        thread.archive = archive;
+        thread.state = doc.state!;
+        await tx.retireDoc(Legacy, key);
+      }, ctx);
+    }
     return rows;
   }
 
   async function events(key: string, after: number): Promise<AgentEventRow[]> {
-    const conversationId = timelines.get(key);
-    if (!conversationId) return [];
-    let cursor: Cursor | undefined;
+    const home = timelines.get(key);
+    if (!home) return [];
+    const archive = archives.get(key);
     const rows: AgentEventRow[] = [];
-    do {
-      const page = await storage.scanEntries({ conversationId, order: "descending" }, 128, cursor, ctx);
-      for (const entry of page.items) {
-        if (!JobEvent.is(entry) || entry.conversationId !== conversationId) throw new Error("Invalid Pi job timeline.");
-        const { payload, ...event } = entry.data;
-        if (event.seq <= after) return rows.reverse();
-        rows.push({ ...event, data: JSON.stringify(payload) });
-      }
-      cursor = page.next;
-    } while (cursor);
+    for (const conversationId of new Set([home, ...(archive ? [archive] : [])])) {
+      let cursor: Cursor | undefined;
+      do {
+        const page = await storage.scanEntries({ conversationId, order: "descending" }, 128, cursor, ctx);
+        for (const entry of page.items) {
+          if (entry.conversationId !== conversationId) continue;
+          if (
+            !(conversationId === home && DisplayEntry.is(entry) && entry.data.key === key) &&
+            !(conversationId === archive && LegacyEvent.is(entry))
+          )
+            continue;
+          const { seq, kind, at, payload } = entry.data;
+          if (seq <= after) return rows.reverse();
+          rows.push({ seq, kind, at, data: JSON.stringify(payload) });
+        }
+        cursor = page.next;
+      } while (cursor);
+    }
     return rows.reverse();
   }
 
@@ -205,21 +273,23 @@ export function createControl(storage: Storage) {
       const result = [];
       for (const { key, state, events } of changes) {
         if (!state) {
-          await tx.retireDoc(JobDoc, key);
+          const home = timelines.get(key);
+          if (home) await tx.retireDoc(ThreadDoc, home);
           continue;
         }
-        const doc = await tx.doc(JobDoc, key, null);
-        const timeline = (doc.timeline as ConversationId) ?? (await tx.createConversation({ ownership: { kind: "ownerless" } })).id;
+        const timeline = timelines.get(key) ?? (await tx.createConversation({ ownership: { kind: "ownerless" } })).id;
+        const doc = await tx.doc(ThreadDoc, timeline);
+        doc.key = key;
         const catalog = new Map(refs.get(key));
         let seq = Number((doc.state as JsonObject | undefined)?.seq ?? 0);
         for (const event of events) {
           if (event.seq !== ++seq) throw new Error("Out of order Pi job event.");
           const { data, ...fields } = event;
-          const entry = await tx.appendEntry(JobEvent, timeline, { data: { ...fields, payload: JSON.parse(data) } });
+          const entry = await tx.appendEntry(DisplayEntry, timeline, { data: { key, ...fields, payload: JSON.parse(data) } });
           index(event, entry.id, catalog);
         }
         if (state.seq !== seq) throw new Error("Stale Pi job state.");
-        doc.timeline = timeline;
+
         const { value, used } = compact(state, catalog);
         doc.state = value;
         result.push({ key, timeline, catalog: used });
@@ -251,7 +321,8 @@ export function createControl(storage: Storage) {
     events,
     commit,
     references,
-    timelines: async (ids: string[]) =>
+    home: (key: string) => timelines.get(key),
+    timelines: (ids: string[]) =>
       new Map(
         ids.flatMap((id) => {
           const timeline = timelines.get(id);

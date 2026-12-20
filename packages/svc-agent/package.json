@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Host city service plugin `agent`: asynchronous cloud agent that runs every job through pi inside an exe.dev cloud computer, with SQLite event log, volatile hot config, and approval pauses.",
+  "description": "Host city service plugin `agent`: Pi Durable conversations and approvals on the city host with on-demand exe.dev workspaces.",
   "exports": {
     ".": "./src/index.ts",
     "./testing": "./src/testing.ts"
@@ -25,7 +25,6 @@
     "p-queue": "10.0.0",
     "rakazo-computer": "*",
     "rakazo-context": "*",
-    "rakazo-memory": "*",
-    "synckit": "0.12.3"
+    "rakazo-memory": "*"
   }
 }

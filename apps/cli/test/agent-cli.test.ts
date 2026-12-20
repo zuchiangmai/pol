@@ -23,7 +23,7 @@ test("pol host-agent CLI drives start, watch, approve, and list over authenticat
 
   const vm = createPiVm(join(dir, "vms"));
   const sandbox = vm.sandbox();
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const cfg = Config({});
   const { meter } = memoryQuota(() => 20_000).register(agentMeter(cfg));
   let step = 0;
@@ -153,7 +153,7 @@ test("pol host-agent CLI drives start, watch, approve, and list over authenticat
     expect(parsedList.jobs[0]).toMatchObject({ job, state: "done" });
   } finally {
     runner.dispose();
-    store.close();
+    await store.close();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     rmSync(dir, { recursive: true, force: true });
   }

@@ -6,8 +6,8 @@ const scope = { city: "room", owner: "reader", bot: "notes" };
 const article = { action: "save", kind: "article", text: "Open with a question." };
 const profile = { action: "save", kind: "profile", topic: "Style", text: "Start with a summary." };
 
-test("confirmation binds the exact note, reports its channel and never turns a skill or workspace edit into a confirmed fact", () => {
-  const store = new AgentStore(":memory:");
+test("confirmation binds the exact note, reports its channel and never turns a skill or workspace edit into a confirmed fact", async () => {
+  const store = await AgentStore.open(":memory:");
   try {
     const change = prepareMemoryChange(store, scope, profile);
     expect(store.listMemories(scope.city, scope.owner, scope.bot)).toEqual([]);
@@ -24,12 +24,12 @@ test("confirmation binds the exact note, reports its channel and never turns a s
     expect(recall()).toContainEqual(expect.objectContaining({ text: "A new fact", origin: "agent", source: "assistant workspace" }));
     expect(readChatMemories(store, { ...scope, bot: "other" }, {}, "conversation").memories).toEqual([]);
   } finally {
-    store.close();
+    await store.close();
   }
 });
 
-test("opening replacement and removal are scoped to the reviewed version, including stale creates", () => {
-  const store = new AgentStore(":memory:");
+test("opening replacement and removal are scoped to the reviewed version, including stale creates", async () => {
+  const store = await AgentStore.open(":memory:");
   try {
     const first = prepareMemoryChange(store, scope, article);
     const second = prepareMemoryChange(store, scope, { ...article, text: "Open with the main idea." });
@@ -48,12 +48,12 @@ test("opening replacement and removal are scoped to the reviewed version, includ
     expect(() => prepareMemoryChange(store, scope, { ...article, text: "Publish this." })).toThrow();
     expect(() => prepareMemoryChange(store, scope, { action: "forget" })).toThrow();
   } finally {
-    store.close();
+    await store.close();
   }
 });
 
-test("one approval cannot remove another entry by implicit matching or eviction", () => {
-  const store = new AgentStore(":memory:");
+test("one approval cannot remove another entry by implicit matching or eviction", async () => {
+  const store = await AgentStore.open(":memory:");
   try {
     for (let i = 0; i < MAX_BOT_MEMORIES; i++) store.saveMemory({ ...scope, text: "Note " + i, now: i + 1 });
     const rows = () => store.listMemories(scope.city, scope.owner, scope.bot);
@@ -63,6 +63,6 @@ test("one approval cannot remove another entry by implicit matching or eviction"
     expect(() => prepareMemoryChange(store, scope, { ...profile, text: "Note 0", topic: "General" })).toThrow();
     expect(() => prepareMemoryChange(store, scope, { ...profile, id: "unknown" })).toThrow();
   } finally {
-    store.close();
+    await store.close();
   }
 });

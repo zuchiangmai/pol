@@ -3,6 +3,7 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { CodemodeSandbox, type CodemodeSandboxBase } from "@earendil-works/pi-codemode";
 import {
   type ConversationId,
+  configure,
   type DocumentReader,
   defineDoc,
   defineExtension,
@@ -13,11 +14,15 @@ import {
   type HookApi,
   hook,
   type JsonObject,
+  ProviderDoc,
   type Registry,
   type SignalToken,
+  SubmissionSettled,
   type TaskId,
+  type ToolExecutionApi,
   type ToolExecutionResult,
   type ToolHookCall,
+  type ToolPark,
   type ToolRegistration,
   ToolTask,
   UsageDoc,
@@ -35,7 +40,7 @@ import { verifyLivePassCall } from "./city-pass.ts";
 import { PluginAgentTool } from "./plugin-tools.ts";
 import { MCP_READ_TOOLS } from "./sandbox-mcp.ts";
 import { boundCliToolOutput, searchIndex, type ToolOutputShortenInfo } from "./tool-results.ts";
-import type { AgentTool, ToolRunContext } from "./tools.ts";
+import type { AgentTool, SubagentBatch, ToolRunContext } from "./tools.ts";
 
 const checkpointAt16 = (_v: unknown, _ops: unknown, info: { readonly deltasSinceBase: number }) => info.deltasSinceBase >= 16;
 
@@ -88,7 +93,8 @@ export type PolSessionMetaState = {
   cap?: string;
   foreground?: boolean;
   maxTokensPerJob?: number;
-  subagentIds?: number[];
+  admission?: { id: number; digest: string };
+  approval?: { taskId: number; key: string; digest: string };
   styledArticle?: string;
 };
 
@@ -547,13 +553,88 @@ function errorText(err: unknown): string {
   return String(err);
 }
 
+async function delegate(batch: SubagentBatch, api: ToolExecutionApi, context: Context, meta: Readonly<PolSessionMetaState> | undefined) {
+  if (!meta?.jobId) throw new Error("A parent session is required.");
+  const { mode, tasks } = batch;
+  const agent = await api.agent(context);
+  const results: ({ status: "completed"; result: string } | { status: "failed" | "aborted" })[] = [];
+  const signals = [];
+  const children = await api.commit(async (tx) => {
+    const stored = await tx.scanConversations({ ownerTaskId: api.taskId }, tasks.length);
+    if (stored.items.length) return stored.items.map((c) => c.id).sort((a, b) => a - b);
+    const ids = [];
+    for (let i = 0; i < tasks.length; i++) {
+      const child = await tx.createConversation({ ownership: { kind: "task", taskId: api.taskId } });
+      await configure(tx, child.id, {
+        instructions: "Analyze only the supplied brief independently and concisely.",
+        model: agent.model ?? null,
+        tools: [],
+        maxTurns: 1,
+      });
+      (await tx.doc(ProviderDoc, child.id)).sessionId = `child:${child.id}:${meta.jobId}`;
+      const scope = await tx.doc(PolSessionMetaDoc, child.id);
+      scope.jobId = meta.jobId!;
+      scope.city = meta.city;
+      scope.asker = meta.asker;
+      scope.owner = meta.owner;
+      scope.payer = meta.payer ?? meta.asker;
+      scope.foreground = false;
+      ids.push(child.id);
+    }
+    return ids;
+  }, context);
+  if (children.length !== tasks.length) throw new Error("Delegated work has changed.");
+  let previous = "";
+  for (const [i, text] of tasks.entries()) {
+    const key = String(i);
+    const signal = await api.readSignal(SubmissionSettled, key, context);
+    if (signal?.kind === "value") {
+      const settled = signal.value;
+      const entry =
+        settled.status === "done" && settled.type !== "write" && settled.conversationId === children[i]
+          ? await api.commit((tx) => tx.entry(settled.answer), context)
+          : undefined;
+      const reply = entry?.model?.[0];
+      previous =
+        reply?.role === "assistant"
+          ? reply.content
+              .flatMap((p) => (p.type === "text" ? [p.text] : []))
+              .join("\n")
+              .trim()
+          : "";
+      results.push(
+        previous
+          ? { status: "completed", result: previous }
+          : { status: settled.status === "unanswered" && settled.reason === "aborted" ? "aborted" : "failed" },
+      );
+      if (!previous && mode === "chain") break;
+      continue;
+    }
+    const child = await api.conversation(children[i]!, context);
+    if (!child) throw new Error("Delegated conversation unavailable.");
+    const brief =
+      mode === "parallel" || i === 0
+        ? text
+        : text.includes("{previous}")
+          ? text.replaceAll("{previous}", () => previous)
+          : text + "\n\nPrevious result:\n" + previous;
+    await child.submit(
+      { type: "input", content: `Brief: ${brief}`, requestId: `child:${api.taskId}:${i}`, notify: { taskId: api.taskId, key } },
+      context,
+    );
+    signals.push(SubmissionSettled.key(key));
+    if (mode === "chain") break;
+  }
+  return signals.length ? { kind: "sleep" as const, signals } : { mode, results };
+}
+
 export function bridgePolToolsToDurable(options: BridgePolToolsOptions): ToolRegistration[] {
   const bridged = options.tools.map((agentTool) =>
     defineTool({
       name: agentTool.name,
       description: agentTool.description,
       parameters: normalizeToolParameters(agentTool.parameters),
-      ...(isReplaySafePolTool(agentTool) ? { replay: "safe" as const } : {}),
+      ...(agentTool.name === "subagents" || isReplaySafePolTool(agentTool) ? { replay: "safe" as const } : {}),
       ...(options.deferPredicate?.(agentTool) ? { deferred: true as const } : {}),
       async execute(args, api, context) {
         const meta = await api.snapshot(PolSessionMetaDoc, api.conversationId, context);
@@ -596,7 +677,20 @@ export function bridgePolToolsToDurable(options: BridgePolToolsOptions): ToolReg
         let rawOut: unknown;
         try {
           if (toolCtx.allowedTools && !toolCtx.allowedTools.has(liveTool.name)) throw new Error("This tool is no longer available.");
-          rawOut = await liveTool.execute((asObject(args) ?? {}) as Record<string, unknown>, toolCtx);
+          let park: ToolPark | undefined;
+          const scoped =
+            liveTool.name === "subagents"
+              ? {
+                  ...toolCtx,
+                  onSubagents: async (batch: SubagentBatch) => {
+                    const outcome = await delegate(batch, api, context, meta);
+                    if (outcome.kind === "sleep") park = outcome;
+                    return outcome;
+                  },
+                }
+              : toolCtx;
+          rawOut = await liveTool.execute((asObject(args) ?? {}) as Record<string, unknown>, scoped);
+          if (park) return park;
         } catch (err) {
           return {
             isError: true,

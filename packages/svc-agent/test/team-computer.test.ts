@@ -46,14 +46,14 @@ interface TeamHarness {
   cleanup(): Promise<void>;
 }
 
-function createTeamHarness(
+async function createTeamHarness(
   dir: string,
   handler: (req: AgentChatRequest) => Promise<AgentChatAnswer> | AgentChatAnswer,
   options?: {
     readonly existingStore?: boolean;
     readonly sandboxExtra?: Partial<ExeDevSandboxOptions>;
   },
-): TeamHarness {
+): Promise<TeamHarness> {
   const vm = createPiVm(join(dir, "vms"));
   const exportCalls: string[] = [];
   let flushIdle: ((sessionId: string) => Promise<void>) | undefined;
@@ -70,7 +70,7 @@ function createTeamHarness(
     },
   };
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir), options?.existingStore ? "preserve" : "initialize");
+  const store = await AgentStore.open(agentDbPath(dir), options?.existingStore ? "preserve" : "initialize");
   const checkpoints = new LocalDiskCheckpointStore(dir);
   const cfg = Config({ who: "anyone" });
   const quota = memoryQuota(() => 100_000);
@@ -120,7 +120,7 @@ function createTeamHarness(
     async cleanup() {
       runner.dispose();
       await sandbox.dispose?.();
-      store.close();
+      await store.close();
       storage.close();
     },
   };
@@ -149,7 +149,7 @@ describe("Team Computer shared VM runtime", () => {
     let botBStep = 0;
     let bobStep = 0;
     let botBSawShared = "";
-    const h = createTeamHarness(dir, async (req) => {
+    const h = await createTeamHarness(dir, async (req) => {
       const bot = activeBotPrompt(req);
       if (bot === "bot-a") {
         botAStep += 1;
@@ -289,7 +289,7 @@ describe("Team Computer shared VM runtime", () => {
     const stepCount = new Map<string, number>();
     let sawAfterRebuild = false;
 
-    const h = createTeamHarness(dir, async (req) => {
+    const h = await createTeamHarness(dir, async (req) => {
       const bot = activeBotPrompt(req);
       const step = (stepCount.get(bot) ?? 0) + 1;
       stepCount.set(bot, step);
@@ -412,7 +412,7 @@ describe("Team Computer shared VM runtime", () => {
   it("supports one-time legacy per-job archive seeding, dedicated scope override, and single-bot execution lease mutual exclusion", async () => {
     const dir = makeTempDir();
     const botSteps = new Map<string, number>();
-    const h = createTeamHarness(dir, async (req) => {
+    const h = await createTeamHarness(dir, async (req) => {
       const bot = activeBotPrompt(req);
       const bStep = (botSteps.get(bot) ?? 0) + 1;
       botSteps.set(bot, bStep);
@@ -530,7 +530,7 @@ describe("Team Computer shared VM runtime", () => {
   it("seeds legacy bot workspaces across 0-byte reference checkpoints and hydrates CID-externalized large files via HTTP pull", async () => {
     const dir = makeTempDir("pol-team-cid-seed-");
     let step = 0;
-    const h = createTeamHarness(dir, async (req) => {
+    const h = await createTeamHarness(dir, async (req) => {
       step += 1;
       if (step === 1) {
         return {
@@ -617,7 +617,7 @@ describe("Team Computer shared VM runtime", () => {
     const dir = makeTempDir("pol-team-restore-branch-");
     let jobA = "";
 
-    const h1 = createTeamHarness(dir, async (req) => {
+    const h1 = await createTeamHarness(dir, async (req) => {
       const bot = activeBotPrompt(req);
       const last = req.messages.at(-1);
       if (last?.role === "tool") {
@@ -716,7 +716,7 @@ describe("Team Computer shared VM runtime", () => {
       await h1.cleanup();
     }
 
-    const h2 = createTeamHarness(
+    const h2 = await createTeamHarness(
       dir,
       async (req) => {
         const last = req.messages.at(-1);
@@ -806,9 +806,9 @@ describe("Team Computer shared VM runtime", () => {
 
   it("legacy preserve-mode store parks pol_ask_owner and finishes clean turns without writing workspaceSeq references", async () => {
     const dir = mkdtempSync(join(tmpdir(), "pol-team-legacy-preserve-"));
-    new AgentStore(agentDbPath(dir), "preserve").close();
+    await (await AgentStore.open(agentDbPath(dir), "preserve")).close();
     let mode: "write" | "ask" | "read" = "write";
-    const h = createTeamHarness(
+    const h = await createTeamHarness(
       dir,
       (req) => {
         const last = req.messages.at(-1);

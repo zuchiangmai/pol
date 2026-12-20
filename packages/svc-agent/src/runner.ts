@@ -9,12 +9,14 @@ import {
   AssistantEntry,
   type Conversation,
   type ConversationId,
-  createRegistry,
   defineExtension,
   type EntryId,
-  Harness,
+  type Harness,
+  type InputSubmissionDraft,
+  LiveDoc,
   ProviderDoc,
   type Registry,
+  type SubmissionId,
   type TaskId,
   type ToolExecutionResult,
   type ToolRegistration,
@@ -143,7 +145,6 @@ import {
   detectMediaMime,
   isPrivateRecordType,
   needsComputer,
-  type SubagentRequest,
   type ToolRegistry,
   type ToolRunContext,
 } from "./tools.ts";
@@ -1529,7 +1530,6 @@ export class AgentRunner {
         }
         return { job: started.job, state: started.state };
       },
-      onSubagents: async (batch) => this.runDurableSubagents(job, batch, signal),
       ...(this.keepBlob ? { keepBlob: this.keepBlob } : {}),
       ...(this.drawIllustration ? { drawIllustration: this.drawIllustration } : {}),
       attachments: this.attachments,
@@ -1567,110 +1567,6 @@ export class AgentRunner {
       },
       now: () => nowMs,
     };
-  }
-
-  private async runDurableSubagents(job: AgentJobRow, batch: SubagentRequest, signal?: AbortSignal): Promise<unknown> {
-    const harness = await this.ensureHarness();
-    const ctx = signal ? withAbortSignal(signal, BACKGROUND_CONTEXT) : BACKGROUND_CONTEXT;
-    const parentConv = job.conversationId !== undefined ? await harness.conversation(job.conversationId as ConversationId, ctx) : undefined;
-    if (batch.mode === "recover") {
-      if (!parentConv) return { mode: "recover", results: [] };
-      const meta = await harness.snapshot(PolSessionMetaDoc, parentConv.id, ctx);
-      const ids = meta?.subagentIds ?? [];
-      const results: Array<{ status: "completed"; result: string } | { status: "failed" | "aborted" }> = [];
-      for (const rawId of ids) {
-        const sub = await harness.conversation(rawId as ConversationId, ctx);
-        if (!sub) {
-          results.push({ status: "failed" });
-          continue;
-        }
-        const msg = (await this.latestReply(sub, undefined, ctx))?.message;
-        if (!msg) {
-          results.push({ status: "aborted" });
-          continue;
-        }
-        const text = extractAssistantText(msg);
-        results.push(text ? { status: "completed", result: text } : { status: "failed" });
-      }
-      return { mode: "recover", results };
-    }
-
-    const slot = parseSlot(job.slot);
-    const createdConvs: Conversation[] = [];
-    for (let i = 0; i < batch.tasks.length; i++) {
-      const sub = await harness.createConversation(
-        {
-          ownership: { kind: "ownerless" },
-          agent: {
-            instructions: "Analyze the supplied brief independently and concisely.",
-            model: this.resolveConversationModel(slot),
-            tools: [],
-            maxTurns: 1,
-          },
-          init: async (tx, convId) => {
-            const providerDoc = await tx.doc(ProviderDoc, convId);
-            providerDoc.sessionId = job.id;
-            const meta = await tx.doc(PolSessionMetaDoc, convId);
-            meta.jobId = job.id;
-            meta.city = this.city;
-            meta.asker = job.asker;
-            meta.owner = job.owner;
-            meta.payer = job.payer;
-            meta.foreground = false;
-          },
-        },
-        ctx,
-      );
-      this.convToJob.set(Number(sub.id), job.id);
-      createdConvs.push(sub);
-    }
-
-    if (parentConv) {
-      await parentConv.commit(async (tx) => {
-        const meta = await tx.doc(PolSessionMetaDoc, parentConv.id);
-        meta.subagentIds = createdConvs.map((c) => Number(c.id));
-      }, ctx);
-    }
-
-    const runOne = async (
-      sub: Conversation,
-      brief: string,
-    ): Promise<{ status: "completed"; result: string } | { status: "failed" | "aborted" }> => {
-      try {
-        const submission = await sub.submit({ type: "input", content: `Brief: ${brief}` }, ctx);
-        const settled = await submission.wait(ctx);
-        if (settled.status !== "done" || settled.answer === undefined) {
-          return { status: signal?.aborted ? "aborted" : "failed" };
-        }
-        const msg = (await this.latestReply(sub, settled.answer, ctx))?.message;
-        const text = msg ? extractAssistantText(msg) : "";
-        return text ? { status: "completed", result: text } : { status: "failed" };
-      } catch {
-        return { status: signal?.aborted ? "aborted" : "failed" };
-      }
-    };
-
-    if (batch.mode === "parallel") {
-      const results = await Promise.all(batch.tasks.map((brief, idx) => runOne(createdConvs[idx]!, brief)));
-      return { mode: "parallel", results };
-    }
-
-    const results: Array<{ status: "completed"; result: string } | { status: "failed" | "aborted" }> = [];
-    let previousText = "";
-    for (let i = 0; i < batch.tasks.length; i++) {
-      const rawBrief = batch.tasks[i]!;
-      const brief =
-        i === 0
-          ? rawBrief
-          : rawBrief.includes("{previous}")
-            ? rawBrief.replace("{previous}", () => previousText)
-            : `${rawBrief}\n\nPrevious result:\n${previousText}`;
-      const outcome = await runOne(createdConvs[i]!, brief);
-      results.push(outcome);
-      if (outcome.status !== "completed") break;
-      previousText = outcome.result;
-    }
-    return { mode: "chain", results };
   }
 
   private syncDynamicTools(registry: Registry): void {
@@ -1721,7 +1617,7 @@ export class AgentRunner {
     }
 
     this.harnessOpenPromise = (async () => {
-      const registry = createRegistry();
+      const { registry, harness } = this.store.runtime;
       this.piRegistry = registry;
 
       const suite = installPolDurableSuite({
@@ -2242,7 +2138,7 @@ export class AgentRunner {
         resolveSlotForSession: (sessionId) => {
           if (!sessionId) return undefined;
           const convNum = Number(sessionId);
-          const jobId = Number.isFinite(convNum) ? this.convToJob.get(convNum) : sessionId;
+          const jobId = Number.isFinite(convNum) ? this.convToJob.get(convNum) : sessionId.replace(/^child:\d+:/, "");
           const job = jobId ? this.store.getJob(jobId) : undefined;
           return job ? parseSlot(job.slot) : undefined;
         },
@@ -2257,105 +2153,97 @@ export class AgentRunner {
         },
         invoke: async (req) => {
           const convNum = req.sessionId ? Number(req.sessionId) : Number.NaN;
-          const jobId = Number.isFinite(convNum) ? this.convToJob.get(convNum) : req.sessionId;
+          const jobId = Number.isFinite(convNum) ? this.convToJob.get(convNum) : req.sessionId?.replace(/^child:\d+:/, "");
           if (!jobId || !this.active.has(jobId) || this.store.getJob(jobId)?.state !== "running")
             throw new SvcFailure("closed", "This task is no longer running.");
-          return this.callModelForJob(jobId, req);
+          return this.callModelForJob(jobId, req, req.sessionId?.startsWith("child:"));
         },
       });
 
-      const harness = await Harness.open(
-        await this.store.openDurableStorage(),
-        {
-          models,
-          registry,
-          now: this.now,
-          settings: () => ({
-            steeringMode: "one-at-a-time",
-            followUpMode: "one-at-a-time",
-            toolExecution: "sequential",
-            retry: {
-              enabled: true,
-              maxRetries: 2,
-              baseDelayMs: this.customClock ? 0 : 50,
-              maxAgentDelayMs: this.customClock ? 0 : 250,
-            },
-          }),
-          env: async (target) => {
-            const jobId = this.convToJob.get(Number(target.conversationId));
-            if (!jobId || !this.getSandbox()) return undefined;
-            const queuedJob = this.store.getJob(jobId);
-            const initialCtx = queuedJob ? this.resolveComputerContext(queuedJob) : undefined;
-            return deferredExecutionEnv(
-              jobId,
-              async () => {
-                const job = await this.requireWorkspace(jobId);
-                const comp = this.resolveComputerContext(job);
-                const { sandbox } = this.cloudComputer();
-                const signal = this.active.get(jobId)?.controller.signal;
-                const site = this.getCitySite?.()?.trim();
-                const shellEnv: Record<string, string> = site ? { POL_CITY: site } : { POL_LOCAL: "1" };
-                if (job?.bot) shellEnv.POL_BOT = job.bot;
-                const webAllowed =
-                  (job?.uses === undefined || job.uses.includes("web")) && Boolean(this.readWebPage || this.searchWeb || this.hub);
-                if (webAllowed) shellEnv.POL_WEB = "1";
-                if (job?.holder && job.cap && job.owner === this.city) {
-                  const livePass = job.bot ? this.store.getCityPass(this.city, job.bot) : undefined;
-                  const stillValid = !livePass || verifyLiveCityPass(this.storage, this.city, livePass, this.now()).active;
-                  if (stillValid) {
-                    shellEnv.POL_AGENT_DID = job.holder;
-                    shellEnv.POL_CITY_DID = this.city;
-                    if (site) shellEnv.POL_CITY_URL = site;
-                  }
-                }
-                const env = await openSandboxExecutionEnv({
-                  sandbox,
-                  ...(signal ? { signal } : {}),
-                  ...(this.store.recap(jobId)?.presentationFile ? { allowNet: () => false } : {}),
-                  sessionId: comp.sessionId,
-                  cwd: comp.defaultCwd,
-                  ...(comp.teamScope ? { teamScope: comp.teamScope } : {}),
-                  defaultTimeoutMs: () => this.readSandboxTimeoutMs(),
-                  shellEnv,
-                });
-                try {
-                  const latest = await this.requireWorkspace(jobId);
-                  if (
-                    latest.holder !== job.holder ||
-                    latest.cap !== job.cap ||
-                    (webAllowed && latest.uses && !latest.uses.includes("web"))
-                  ) {
-                    throw new SvcFailure("deny", "Access changed while connecting. Retry the operation.");
-                  }
-                  return env;
-                } catch (err) {
-                  await env.cleanup(BACKGROUND_CONTEXT).catch(() => undefined);
-                  throw err;
-                }
-              },
-              {
-                onMutate: () => {
-                  const activeTurn = this.active.get(jobId);
-                  if (activeTurn) activeTurn.workspaceDirty = true;
-                  this.touchJobActivity(jobId);
-                  if (initialCtx?.isTeam || initialCtx?.scope === "dedicated") {
-                    this.dirtySharedComputers.add(initialCtx.computerKey);
-                  } else {
-                    const currentJob = this.store.getJob(jobId);
-                    if (currentJob) {
-                      const comp = this.resolveComputerContext(currentJob);
-                      if (comp.isTeam || comp.computerKey !== jobId) this.dirtySharedComputers.add(comp.computerKey);
-                    }
-                  }
-                },
-                ...(initialCtx ? { initialCwd: initialCtx.defaultCwd } : {}),
-                ...(initialCtx?.teamScope ? { teamScope: initialCtx.teamScope } : {}),
-              },
-            );
+      this.store.runtime.config = {
+        models,
+        registry,
+        now: this.now,
+        settings: () => ({
+          steeringMode: "one-at-a-time",
+          followUpMode: "one-at-a-time",
+          toolExecution: "sequential",
+          retry: {
+            enabled: true,
+            maxRetries: 2,
+            baseDelayMs: this.customClock ? 0 : 50,
+            maxAgentDelayMs: this.customClock ? 0 : 250,
           },
+        }),
+        env: async (target) => {
+          const jobId = this.convToJob.get(Number(target.conversationId));
+          if (!jobId || !this.getSandbox()) return undefined;
+          const queuedJob = this.store.getJob(jobId);
+          const initialCtx = queuedJob ? this.resolveComputerContext(queuedJob) : undefined;
+          return deferredExecutionEnv(
+            jobId,
+            async () => {
+              const job = await this.requireWorkspace(jobId);
+              const comp = this.resolveComputerContext(job);
+              const { sandbox } = this.cloudComputer();
+              const signal = this.active.get(jobId)?.controller.signal;
+              const site = this.getCitySite?.()?.trim();
+              const shellEnv: Record<string, string> = site ? { POL_CITY: site } : { POL_LOCAL: "1" };
+              if (job?.bot) shellEnv.POL_BOT = job.bot;
+              const webAllowed =
+                (job?.uses === undefined || job.uses.includes("web")) && Boolean(this.readWebPage || this.searchWeb || this.hub);
+              if (webAllowed) shellEnv.POL_WEB = "1";
+              if (job?.holder && job.cap && job.owner === this.city) {
+                const livePass = job.bot ? this.store.getCityPass(this.city, job.bot) : undefined;
+                const stillValid = !livePass || verifyLiveCityPass(this.storage, this.city, livePass, this.now()).active;
+                if (stillValid) {
+                  shellEnv.POL_AGENT_DID = job.holder;
+                  shellEnv.POL_CITY_DID = this.city;
+                  if (site) shellEnv.POL_CITY_URL = site;
+                }
+              }
+              const env = await openSandboxExecutionEnv({
+                sandbox,
+                ...(signal ? { signal } : {}),
+                ...(this.store.recap(jobId)?.presentationFile ? { allowNet: () => false } : {}),
+                sessionId: comp.sessionId,
+                cwd: comp.defaultCwd,
+                ...(comp.teamScope ? { teamScope: comp.teamScope } : {}),
+                defaultTimeoutMs: () => this.readSandboxTimeoutMs(),
+                shellEnv,
+              });
+              try {
+                const latest = await this.requireWorkspace(jobId);
+                if (latest.holder !== job.holder || latest.cap !== job.cap || (webAllowed && latest.uses && !latest.uses.includes("web"))) {
+                  throw new SvcFailure("deny", "Access changed while connecting. Retry the operation.");
+                }
+                return env;
+              } catch (err) {
+                await env.cleanup(BACKGROUND_CONTEXT).catch(() => undefined);
+                throw err;
+              }
+            },
+            {
+              onMutate: () => {
+                const activeTurn = this.active.get(jobId);
+                if (activeTurn) activeTurn.workspaceDirty = true;
+                this.touchJobActivity(jobId);
+                if (initialCtx?.isTeam || initialCtx?.scope === "dedicated") {
+                  this.dirtySharedComputers.add(initialCtx.computerKey);
+                } else {
+                  const currentJob = this.store.getJob(jobId);
+                  if (currentJob) {
+                    const comp = this.resolveComputerContext(currentJob);
+                    if (comp.isTeam || comp.computerKey !== jobId) this.dirtySharedComputers.add(comp.computerKey);
+                  }
+                }
+              },
+              ...(initialCtx ? { initialCwd: initialCtx.defaultCwd } : {}),
+              ...(initialCtx?.teamScope ? { teamScope: initialCtx.teamScope } : {}),
+            },
+          );
         },
-        BACKGROUND_CONTEXT,
-      );
+      };
       this.harness = harness;
       return harness;
     })();
@@ -4023,8 +3911,9 @@ export class AgentRunner {
       if (resetTurnMeta) delete meta.styledArticle;
     };
 
-    if (job.conversationId !== undefined && !resolvedFork) {
-      const existing = await harness.conversation(job.conversationId as ConversationId, BACKGROUND_CONTEXT);
+    const bound = job.conversationId ?? (changedMaterials ? undefined : await this.store.homeConversation(job.id));
+    if (bound !== undefined && !resolvedFork) {
+      const existing = await harness.conversation(bound as ConversationId, BACKGROUND_CONTEXT);
       if (existing) {
         this.convToJob.set(Number(existing.id), job.id);
         await existing.configure(
@@ -4038,6 +3927,7 @@ export class AgentRunner {
           BACKGROUND_CONTEXT,
         );
         await existing.commit((tx) => applyDocs(tx, existing.id), BACKGROUND_CONTEXT);
+        if (job.conversationId === undefined) this.store.updateJob(job.id, { conversationId: Number(existing.id), updatedAt: this.now() });
         return existing;
       }
     }
@@ -4224,11 +4114,15 @@ export class AgentRunner {
   }
 
   async startChat(asker: string, input: StartJobInput) {
-    return this.start(asker, input);
+    const accepted = this.start(asker, input);
+    await this.store.persist();
+    return accepted;
   }
 
   async sayChat(asker: string, jobId: string, text: string, options: SayJobOptions = {}) {
-    return this.say(asker, jobId, text, options);
+    const accepted = this.say(asker, jobId, text, options);
+    await this.store.persist();
+    return accepted;
   }
 
   start(
@@ -4944,6 +4838,42 @@ export class AgentRunner {
     );
   }
 
+  private async admitInput(
+    conv: Conversation,
+    job: AgentJobRow,
+    seq: number | undefined,
+    draft: InputSubmissionDraft,
+    ctx = BACKGROUND_CONTEXT,
+  ) {
+    const requestId = JSON.stringify([job.id, seq ?? job.taskId]);
+    const digest = hashCommandInput({
+      city: job.city,
+      owner: job.owner,
+      asker: job.asker,
+      content: draft.content,
+      mode: draft.whenBusy ?? "steer",
+    });
+    const id = await conv.commit(async (tx) => {
+      const previous = await tx.submissionByRequest(conv.id, requestId);
+      const meta = await tx.doc(PolSessionMetaDoc, conv.id);
+      if (meta.jobId !== job.id || meta.owner !== job.owner || meta.city !== job.city)
+        throw new SvcFailure("deny", "Conversation unavailable.");
+      if (previous) {
+        if (meta.admission?.id !== previous.id || meta.admission.digest !== digest)
+          throw new SvcFailure("conflict", "The original message has changed.");
+        return previous.id;
+      }
+      const id = await conv.admit(tx, { ...draft, requestId });
+      meta.admission = { id, digest };
+      return id;
+    }, ctx);
+    const harness = this.store.runtime.harness;
+    const submission = await harness.submission(id, ctx);
+    if (!submission) throw new SvcFailure("none", "This message is no longer available.");
+    harness.resume();
+    return submission;
+  }
+
   private submitLiveSteer(turn: TurnExecutionScope, conv: Conversation, steer: SteerInput, reconfigure: boolean) {
     const { jobId } = turn;
     const { text, whenBusy, images, seq } = steer;
@@ -4963,7 +4893,7 @@ export class AgentRunner {
         signal.throwIfAborted();
         if (this.disposed) return;
         const content: UserMessage["content"] = images.length > 0 ? [{ type: "text", text }, ...images] : text;
-        await conv.submit({ type: "input", content, whenBusy }, withAbortSignal(signal, BACKGROUND_CONTEXT));
+        await this.admitInput(conv, job, seq, { type: "input", content, whenBusy }, withAbortSignal(signal, BACKGROUND_CONTEXT));
         const latest = this.store.getJob(jobId);
         if (latest && seq !== undefined && seq > latest.submittedEventSeq) {
           this.store.updateJob(jobId, { submittedEventSeq: seq, updatedAt: this.now() });
@@ -5166,6 +5096,12 @@ export class AgentRunner {
     if (trigger && automaticArticle(trigger)?.id === row.id) this.cancelJob(job);
   }
 
+  async stopChat(asker: string, jobId: string) {
+    const stopped = this.stop(asker, jobId);
+    await Promise.all([this.pendingAborts.get(jobId), this.store.persist()]);
+    return stopped;
+  }
+
   stop(asker: string, jobId: string): { readonly job: string; readonly state: AgentJobState } {
     const job = this.requireAccessible(asker, jobId);
     if (job.owner === this.city && job.asker !== asker && !this.isCoordinator(asker)) {
@@ -5191,8 +5127,8 @@ export class AgentRunner {
       delete activeTurn.streamDraft;
       activeTurn.controller.abort(new Error("stopped by user"));
     }
-    if (job.conversationId !== undefined && this.harness) {
-      const abortPromise = this.harness
+    if (job.conversationId !== undefined) {
+      const abortPromise = this.store.runtime.harness
         .conversation(job.conversationId as ConversationId, BACKGROUND_CONTEXT)
         .then((conv) => (conv ? conv.abort(BACKGROUND_CONTEXT).then(() => undefined) : undefined))
         .catch(() => undefined)
@@ -5229,7 +5165,8 @@ export class AgentRunner {
     return { job: job.id, state: "stopped" };
   }
 
-  get(asker: string, jobId: string, after = 0) {
+  async get(asker: string, jobId: string, after = 0) {
+    await this.store.persist();
     const job = this.requireAccessible(asker, jobId);
     return this.store.transcript(job, Math.max(0, Math.trunc(after)));
   }
@@ -5609,6 +5546,7 @@ export class AgentRunner {
   }
 
   private async executeTurn(item: TurnInput, activeTurn: TurnExecutionScope): Promise<void> {
+    await this.store.persist();
     const pendingAbort = this.pendingAborts.get(item.jobId);
     if (pendingAbort) await pendingAbort;
     const job = this.store.getJob(item.jobId);
@@ -5875,15 +5813,8 @@ export class AgentRunner {
         maxProjectedEntryId = Number(obs.value.entries.at(-1)?.id ?? 0);
         observation = obs;
       };
-      if (!item.approvalWake) {
-        const snap = await harness.inspect(ctx);
-        const hasStaleLiveTask = snap.tasks.some(
-          (t) => Number(t.record.conversationId) === Number(conv.id) && t.record.state.status !== "terminal",
-        );
-        if (hasStaleLiveTask) {
-          await conv.abort(BACKGROUND_CONTEXT).catch(() => undefined);
-        }
-      }
+      const interrupted = (await harness.snapshot(LiveDoc, conv.id, ctx))?.run;
+      const admitted = interrupted && (await harness.snapshot(PolSessionMetaDoc, conv.id, ctx))?.admission;
       await attachObservation(conv);
       try {
         if (activeTurn.workspaceUsed && this.pendingBootstraps.get(job.id)?.stagedFiles.length) {
@@ -5894,7 +5825,7 @@ export class AgentRunner {
 
         const flushMissedDiskSteers = async (afterSeq: number): Promise<number> => {
           let maxSubmitted = afterSeq;
-          const inputs: ReturnType<typeof parseFollowupInput>[] = [];
+          const inputs: (ReturnType<typeof parseFollowupInput> & { seq: number })[] = [];
           for (const ev of this.store.eventsAfter(job.id, afterSeq)) {
             if (ev.kind !== "user" && ev.kind !== "steer") continue;
             const payload = asObject(JSON.parse(ev.data));
@@ -5908,11 +5839,12 @@ export class AgentRunner {
             if (!parsed.text) continue;
             const prev = inputs.at(-1);
             if (item.approvalWake?.callId.startsWith("inputs-") && prev?.whenBusy === "steer" && parsed.whenBusy === "steer")
-              inputs[inputs.length - 1] = { text: [prev.text, parsed.text].join("\n\n"), whenBusy: "steer" };
-            else inputs.push(parsed);
+              inputs[inputs.length - 1] = { text: [prev.text, parsed.text].join("\n\n"), whenBusy: "steer", seq: ev.seq };
+            else inputs.push({ ...parsed, seq: ev.seq });
             maxSubmitted = Math.max(maxSubmitted, ev.seq);
           }
-          for (const { text, whenBusy } of inputs) await conv.submit({ type: "input", content: text, whenBusy }, ctx);
+          for (const { text, whenBusy, seq } of inputs)
+            await this.admitInput(conv, latestJob, seq, { type: "input", content: text, whenBusy }, ctx);
           return maxSubmitted;
         };
         const acceptSteers = (seq = latestJob.submittedEventSeq) => {
@@ -5939,22 +5871,34 @@ export class AgentRunner {
             acceptSteers();
           } else if (item.approvalWake) {
             const submitted = await flushMissedDiskSteers(latestJob.submittedEventSeq);
-            let targetTaskId = item.approvalWake.taskId;
-            if (targetTaskId === undefined) {
-              const snap = await harness.inspect(ctx);
-              const sleepingTool = snap.tasks.find(
-                (t) =>
-                  Number(t.record.conversationId) === Number(conv.id) &&
-                  (t.record.state.status === "sleeping" || (t.record.state.status !== "terminal" && t.state.kind === "sleeping")),
-              );
-              if (sleepingTool) targetTaskId = Number(sleepingTool.record.id);
-            }
-            if (targetTaskId === undefined) throw new SvcFailure("conflict", "This approval is no longer available.");
-            const { signalCallId, decision } = item.approvalWake;
-            const result = await harness.signal(targetTaskId as TaskId, PolApprovalSignal, signalCallId, decision, ctx);
-            if (result !== "delivered" && result !== "duplicate") throw new SvcFailure("conflict", "This approval is no longer available.");
+            const { taskId, signalCallId, decision } = item.approvalWake;
+            if (taskId === undefined) throw new SvcFailure("conflict", "This approval has no matching task.");
+            const fingerprint = hashCommandInput({ job: job.id, taskId, signalCallId, decision });
+            await conv.commit(async (tx) => {
+              const target = await tx.task(taskId as TaskId);
+              const meta = await tx.doc(PolSessionMetaDoc, conv.id);
+              if (target?.conversationId !== conv.id || meta.jobId !== job.id || meta.city !== this.city || meta.owner !== job.owner)
+                throw new SvcFailure("conflict", "This approval is no longer available.");
+              if (meta.approval?.taskId === taskId && meta.approval.key === signalCallId) {
+                if (meta.approval.digest !== fingerprint) throw new SvcFailure("conflict", "The approved operation changed.");
+                return;
+              }
+              const result = await tx.signal(taskId as TaskId, PolApprovalSignal, signalCallId, decision);
+              if (result !== "delivered" && result !== "duplicate")
+                throw new SvcFailure("conflict", "This approval is no longer available.");
+              meta.approval = { taskId, key: signalCallId, digest: fingerprint };
+            }, ctx);
+            harness.resume();
             delete item.approvalWake;
             acceptSteers(submitted);
+          } else if (admitted && item.isResume && !changedMaterials) {
+            const submission = await harness.submission(admitted.id as SubmissionId, ctx);
+            if (!submission) throw new SvcFailure("none", "The interrupted message is no longer available.");
+            acceptSteers(item.promptSeq);
+            harness.resume();
+            const settled = await submission.wait(waiting);
+            if (settled.status === "done" && settled.type !== "write") settledAnswerId = settled.answer;
+            else if (settled.status === "unanswered") unansweredReason = settled.reason;
           } else if (item.isResume && !changedMaterials && !item.extraSteers?.length) {
             const view = await conv.context(ctx);
             const continuation = () => conv.submit({ type: "input", content: this.buildResumeContinuationPrompt(latestJob) }, ctx);
@@ -5988,7 +5932,7 @@ export class AgentRunner {
             } else this.pendingBootstraps.delete(latestJob.id);
             const content: UserMessage["content"] =
               inlineImages.length > 0 ? [{ type: "text", text: basePrompt }, ...inlineImages] : basePrompt;
-            const sub = await conv.submit({ type: "input", content }, ctx);
+            const sub = await this.admitInput(conv, latestJob, item.promptSeq, { type: "input", content }, ctx);
             acceptSteers(item.promptSeq);
             const settled = await sub.wait(waiting);
             if (settled.status === "done") settledAnswerId = settled.answer;
@@ -6249,6 +6193,7 @@ export class AgentRunner {
 
   async waitForJob(jobId: string): Promise<void> {
     await this.jobs.get(jobId)?.onIdle();
+    await this.store.persist();
   }
 
   async drain(): Promise<void> {
@@ -6263,6 +6208,7 @@ export class AgentRunner {
       ]);
     }
     const harness = this.harness;
+    await this.store.persist();
     if (!harness?.wake().active) return;
     let resolve!: () => void;
     const idle = new Promise<void>((done) => {
@@ -6330,16 +6276,7 @@ export class AgentRunner {
     this.computerSetupLocks.clear();
     this.dirtySharedComputers.clear();
     this.stagedBotKeys.clear();
-    if (this.harness) {
-      const h = this.harness;
-      this.harness = undefined;
-      const steers = Array.from(this.steers.values(), (queue) => queue.onIdle());
-      this.store.afterHarnessClose(
-        Promise.allSettled(steers)
-          .then(() => h.close(BACKGROUND_CONTEXT))
-          .catch(() => undefined),
-      );
-    }
+    this.harness = undefined;
     this.codemodeSandbox?.close();
     const sandbox = this.getSandbox();
     if (sandbox?.dispose) {

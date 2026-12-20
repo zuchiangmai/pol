@@ -3,7 +3,6 @@ import { EventEmitter } from "node:events";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Storage as PiStorage } from "@earendil-works/pi-durable";
 import { hashCommandInput, RECAP_BOT, recapDelay, recapSource } from "@pol/app-kit";
 import type { AgentDeliverableKind, AgentEventKind, AgentJobState, AgentRoleId, AgentRoutineTriggerKind } from "@pol/contract/svc/agent";
@@ -26,6 +25,7 @@ import {
   renderBotSkillMarkdown,
   renderMemoryMarkdown,
 } from "./muse-memory.ts";
+import { ThreadDoc } from "./pi-control.ts";
 import { removeAgentJobs } from "./reset-agent-history.ts";
 import { AGENT_ROLE_IDS } from "./roles.ts";
 import { RosterStore } from "./roster.ts";
@@ -875,15 +875,20 @@ export class AgentStore {
   private readonly controls: JobControls;
   readonly workspaceReferences: boolean;
   private readonly changes = new EventEmitter();
-  private readonly changed = new Set<string>();
-  private readonly closing: Promise<unknown>[] = [];
-
-  openDurableStorage(): Promise<PiStorage> {
-    return Promise.resolve(this.controls.storage);
+  get runtime() {
+    return this.controls.runtime;
+  }
+  async openDurableStorage(): Promise<PiStorage> {
+    await this.persist();
+    return this.controls.storage;
   }
 
-  afterHarnessClose(pending: Promise<unknown>): void {
-    this.closing.push(pending);
+  persist() {
+    return this.controls.persist();
+  }
+  async homeConversation(id: string) {
+    await this.persist();
+    return this.controls.home(id);
   }
 
   transcript(job: AgentJobRow, after = 0) {
@@ -902,30 +907,53 @@ export class AgentStore {
   }
 
   onChange(jobId: string, fn: () => void): () => void {
+    const watch = this.runtime.harness.observeCommits({
+      advance: ({ changes }) => {
+        if (
+          changes.some(
+            (change) =>
+              change.type === "document" &&
+              change.kind === "change" &&
+              change.record.kind === ThreadDoc.definition.kind &&
+              change.value.key === jobId,
+          )
+        )
+          fn();
+      },
+      end: () => this.changes.off(jobId, fn),
+    });
     this.changes.on(jobId, fn);
     return () => {
+      watch.detach();
       this.changes.off(jobId, fn);
     };
   }
 
   notifyChange(jobId: string): void {
-    if (this.db.isTransaction) this.changed.add(jobId);
-    else this.changes.emit(jobId);
+    this.changes.emit(jobId);
   }
 
-  constructor(dbPath: string, mode: "preserve" | "initialize" | "upgrade" = "upgrade") {
-    this.root = dbPath === ":memory:" ? undefined : dirname(dbPath);
-    if (this.root) mkdirSync(this.root, { recursive: true });
-    this.db = new DatabaseSync(dbPath);
-    if (dbPath !== ":memory:") this.db.exec("pragma journal_mode = WAL;");
-    this.db.exec("pragma busy_timeout = 5000;");
-    this.db.exec(SCHEMA);
+  static async open(dbPath: string, mode: "preserve" | "initialize" | "upgrade" = "upgrade") {
+    const root = dbPath === ":memory:" ? undefined : dirname(dbPath);
+    if (root) mkdirSync(root, { recursive: true });
+    const db = new DatabaseSync(dbPath);
+    let controls: JobControls | undefined;
     try {
-      this.controls = new JobControls(this.root, this.db, mode);
+      if (root) db.exec("pragma journal_mode = WAL;");
+      db.exec("pragma busy_timeout = 5000;");
+      db.exec(SCHEMA);
+      controls = await JobControls.open(root, db, mode);
+      return new AgentStore(root, db, controls, mode);
     } catch (error) {
-      this.db.close();
+      await controls?.release();
+      db.close();
       throw error;
     }
+  }
+  private constructor(root: string | undefined, db: DatabaseSync, controls: JobControls, mode: string) {
+    this.root = root;
+    this.db = db;
+    this.controls = controls;
     this.workspaceReferences = this.controls.references;
     const botHeadColumns = this.db.prepare("pragma table_info(agent_bot_heads)").all();
     if (!botHeadColumns.some((column) => column.name === "has_head")) {
@@ -1213,7 +1241,6 @@ export class AgentStore {
     if (!this.db.isOpen) return { seq: 0, kind, data: JSON.stringify(payload), at };
     return this.transaction(() => {
       const event = this.controls.append(jobId, kind, payload, at);
-      this.notifyChange(jobId);
       return event;
     });
   }
@@ -1325,7 +1352,6 @@ export class AgentStore {
       )
         this.studies.invalidate(previous, true);
       state.job = job;
-      this.notifyChange(id);
     });
   }
 
@@ -1350,7 +1376,7 @@ export class AgentStore {
       this.db.prepare("insert into agent_history_reset(city,exclude_event_decks) values (?,0)").run(city);
       return purge;
     });
-    cleanup?.();
+    if (cleanup) this.controls.afterCommit(cleanup);
   }
 
   recoverRunning(city: string, at: number): string[] {
@@ -2676,17 +2702,11 @@ export class AgentStore {
     });
   }
 
-  close(): void {
+  async close(): Promise<void> {
     if (!this.db.isOpen) return;
     this.changes.removeAllListeners();
     this.db.close();
-    this.controls.release();
-    const release = () => this.controls.storage.close(BACKGROUND_CONTEXT);
-    if (!this.closing.length) void release();
-    else
-      void Promise.allSettled(this.closing)
-        .then(release)
-        .catch(() => undefined);
+    await this.controls.release();
   }
 
   transaction<T>(work: () => T): T {
@@ -2698,14 +2718,10 @@ export class AgentStore {
       this.controls.flush();
       this.db.exec("commit");
     } catch (err) {
-      this.changed.clear();
       this.controls.rollback();
       this.db.exec("rollback");
       throw err;
     }
-    const ids = [...this.changed];
-    this.changed.clear();
-    for (const id of ids) this.changes.emit(id);
     return out;
   }
 }

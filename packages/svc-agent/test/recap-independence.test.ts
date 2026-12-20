@@ -62,7 +62,7 @@ async function setupSignedCity() {
   let nowMs = 1_797_050_000_000;
   const storage = new HostStorage(dir, { now: () => nowMs });
   onTestFinished(() => storage.close());
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   onTestFinished(() => store.close());
 
   const citySigner = secretKeySigner(randomSecretKey());

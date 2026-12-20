@@ -20,7 +20,7 @@ const skill = botSkill({
   steps: ["Compare reports · 2. preserve labels", "Write $(touch bogus) as plain text."],
 });
 
-test("migrating old Skill cards keeps them readable without activating them, and plain edits revoke approval", () => {
+test("migrating old Skill cards keeps them readable without activating them, and plain edits revoke approval", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-skill-migration-"));
   const path = agentDbPath(dir);
   const db = new DatabaseSync(path);
@@ -30,7 +30,7 @@ test("migrating old Skill cards keeps them readable without activating them, and
   ) strict;
   insert into agent_memories values ('city', 'owner', 'editor', 'old', 'Skill: Brief', 'Summary | 1. Legacy step', 1, 1)`);
   db.close();
-  const store = new AgentStore(path);
+  const store = await AgentStore.open(path);
   const skillFiles = () => store.listBotSkillFiles(scope.city, scope.owner, scope.bot);
   try {
     expect(skillFiles()).toEqual([]);
@@ -42,7 +42,7 @@ test("migrating old Skill cards keeps them readable without activating them, and
     store.saveMemory({ ...scope, id: "old", ...skillCard(skill), now: 3 });
     expect(skillFiles()).toEqual([]);
   } finally {
-    store.close();
+    await store.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -67,7 +67,7 @@ test("SYSTEM.md stays cache-stable across memory updates while MEMORY.md and .po
 
 test("stageBotMemory stages only the current bot's approved Markdown and clears restored or deleted files", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-pi-skills-"));
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const vm = createPiVm(join(dir, "vms"));
   const sandbox = vm.sandbox();
   const { job } = store.createJob({
@@ -118,7 +118,7 @@ test("stageBotMemory stages only the current bot's approved Markdown and clears 
     expect(existsSync(join(workspace, relSkillPath))).toBe(false);
   } finally {
     await sandbox.dispose?.();
-    store.close();
+    await store.close();
     rmSync(dir, { recursive: true, force: true });
   }
 }, 30_000);
@@ -129,7 +129,7 @@ test("writing .pol/bot-skills/<slug>/SKILL.md inside /workspace live-syncs to SQ
   const ctx = { asker: owner, to: city };
   const bot = "editor";
   const dir = mkdtempSync(join(tmpdir(), "pol-muse-live-sync-"));
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const vm = createPiVm(join(dir, "vms"));
   const sandbox = vm.sandbox();
   const config = Config({});
@@ -269,13 +269,13 @@ test("writing .pol/bot-skills/<slug>/SKILL.md inside /workspace live-syncs to SQ
   } finally {
     runner.dispose();
     await sandbox.dispose?.();
-    store.close();
+    await store.close();
     rmSync(dir, { recursive: true, force: true });
   }
 }, 30_000);
 
 test("stageBotMemory replaces stale skill files with clean MEMORY.md after deletion", async () => {
-  const store = new AgentStore(":memory:");
+  const store = await AgentStore.open(":memory:");
   const files: string[] = [];
   const sandbox: SandboxBackend = {
     name: "slow-workspace",
@@ -315,7 +315,7 @@ test("stageBotMemory replaces stale skill files with clean MEMORY.md after delet
     );
     expect(files).toEqual(["MEMORY.md", ".pol/MEMORY.md"]);
   } finally {
-    store.close();
+    await store.close();
   }
 });
 
@@ -326,7 +326,7 @@ test("Demos memory updates and deletions revoke only the matching bot's files, i
   const ctx = { asker: owner, to: city };
   const bot = "editor";
   const dir = mkdtempSync(join(tmpdir(), "pol-live-skills-"));
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const vm = createPiVm(join(dir, "vms"));
   const sandbox = vm.sandbox();
   const config = Config({});
@@ -398,7 +398,7 @@ test("Demos memory updates and deletions revoke only the matching bot's files, i
     expect(readFileSync(join(restored, "bots", bot, ".pol/MEMORY.md"), "utf8")).toContain("Unconfirmed step");
   } finally {
     runner.dispose();
-    store.close();
+    await store.close();
     rmSync(dir, { recursive: true, force: true });
   }
 }, 30_000);

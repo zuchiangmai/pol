@@ -15,7 +15,7 @@ test.each(["done", "failed"])("a Garden turn protects its portrait while waiting
   const bot = "self-garden-a";
   const portrait = "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA";
   const root = mkdtempSync(join(tmpdir(), "garden-workspace-"));
-  const store = new AgentStore(agentDbPath(root));
+  const store = await AgentStore.open(agentDbPath(root));
   const vm = createPiVm(join(root, "vm"));
   const sandbox = exeDevSandbox({
     baseUrl: "https://exe.dev",
@@ -84,7 +84,7 @@ test.each(["done", "failed"])("a Garden turn protects its portrait while waiting
     runner.dispose();
     await sandbox.dispose?.();
     vi.useRealTimers();
-    store.close();
+    await store.close();
     rmSync(root, { recursive: true, force: true });
   }
 });

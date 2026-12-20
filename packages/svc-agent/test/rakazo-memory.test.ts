@@ -26,7 +26,7 @@ afterEach(async () => {
   }
 });
 
-function makeHarness(
+async function makeHarness(
   chat: (req: AgentChatRequest) => Promise<Partial<AgentChatAnswer>> | Partial<AgentChatAnswer>,
   options?: {
     readonly now?: () => number;
@@ -34,7 +34,7 @@ function makeHarness(
 ) {
   const root = mkdtempSync(join(tmpdir(), "pol-rakazo-memory-"));
   const storage = new Storage(root);
-  const store = new AgentStore(agentDbPath(root));
+  const store = await AgentStore.open(agentDbPath(root));
   const vm = createPiVm(join(root, "vms"));
   const sandbox = vm.sandbox();
   const config = Config({ who: "anyone" });
@@ -70,7 +70,7 @@ function makeHarness(
   cleanups.push(async () => {
     runner.dispose();
     await sandbox.dispose?.();
-    store.close();
+    await store.close();
     storage.close();
     rmSync(root, { recursive: true, force: true });
   });
@@ -97,7 +97,7 @@ function toolOutputs(req: AgentChatRequest): string {
 
 test("injects <durable_memory> with prompt escaping, nearly-full cue, 32KB budget, and zero output when empty", async () => {
   let clock = Date.parse("2026-08-15T10:00:00Z");
-  const h = makeHarness(() => ({ text: "Ready." }), { now: () => clock });
+  const h = await makeHarness(() => ({ text: "Ready." }), { now: () => clock });
   const ownerCtx = { asker: OWNER, to: CITY };
 
   await h.provider.call("start", { bot: "bot-a", continueBot: true, ask: "Hello empty" }, ownerCtx);
@@ -179,7 +179,7 @@ test("injects <durable_memory> with prompt escaping, nearly-full cue, 32KB budge
 
 test("temporary memories with until auto-prune on turn start and restage Team VM MEMORY.md cleanly", async () => {
   let clock = Date.parse("2026-03-05T10:00:00Z");
-  const h = makeHarness(
+  const h = await makeHarness(
     (req) => {
       if (
         req.messages.filter((m) => m.role === "tool").length === 0 &&
@@ -238,7 +238,7 @@ test("personal_memory approval card, Team VM MEMORY.md mirror, 4KB budget guard,
   let queuedCall: { name: string; arguments: Record<string, unknown> } | undefined;
   let lastToolOut = "";
 
-  const h = makeHarness(
+  const h = await makeHarness(
     (req) => {
       const outputs = toolOutputs(req);
       if (outputs) lastToolOut = outputs;
@@ -339,7 +339,7 @@ test("zero durable memory leakage in privateCall, Garden, Recap, delegated, and 
   const botSecret = "BOT_SECRET_ALPHA_9182";
 
   const recordedRequests: AgentChatRequest[] = [];
-  const h = makeHarness(async (req) => {
+  const h = await makeHarness(async (req) => {
     recordedRequests.push(req);
     return { text: "Ok." };
   });

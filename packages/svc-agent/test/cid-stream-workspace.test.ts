@@ -62,9 +62,9 @@ async function seedRecordWithBlob(
 test("large workspace materials are externalized by Zu RAW CID instead of stuffed into checkpoint tarballs and restore via single stream", async () => {
   const root = tempDir("pol-cid-ws-");
   const storage = new Storage(root);
-  const store = new AgentStore(agentDbPath(root));
-  cleanups.push(() => {
-    store.close();
+  const store = await AgentStore.open(agentDbPath(root));
+  cleanups.push(async () => {
+    await store.close();
     storage.close();
   });
 
@@ -163,9 +163,9 @@ test("large workspace materials are externalized by Zu RAW CID instead of stuffe
 test("real HTTP gate transfer rescues a legacy monolithic multi-MB checkpoint in a single stream without 45KB SSH dd chunks", async () => {
   const root = tempDir("pol-legacy-rescue-");
   const storage = new Storage(root);
-  const store = new AgentStore(agentDbPath(root));
-  cleanups.push(() => {
-    store.close();
+  const store = await AgentStore.open(agentDbPath(root));
+  cleanups.push(async () => {
+    await store.close();
     storage.close();
   });
 
@@ -285,9 +285,9 @@ test("real HTTP gate transfer rescues a legacy monolithic multi-MB checkpoint in
 test("workspace CID check rejects cross-user private blob SHA-256 probing without plaintext possession", async () => {
   const root = tempDir("pol-cid-sec-");
   const storage = new Storage(root);
-  const store = new AgentStore(agentDbPath(root));
-  cleanups.push(() => {
-    store.close();
+  const store = await AgentStore.open(agentDbPath(root));
+  cleanups.push(async () => {
+    await store.close();
     storage.close();
   });
 
@@ -399,9 +399,9 @@ test("exeDevSandbox pauses idle VMs to free pool compute before reaping them at 
 test("job reading private me/note keeps VM egress open and exports/restores its workspace checkpoint cleanly across VM rotation", async () => {
   const root = tempDir("pol-priv-note-ws-");
   const storage = new Storage(root);
-  const store = new AgentStore(agentDbPath(root));
-  cleanups.push(() => {
-    store.close();
+  const store = await AgentStore.open(agentDbPath(root));
+  cleanups.push(async () => {
+    await store.close();
     storage.close();
   });
 

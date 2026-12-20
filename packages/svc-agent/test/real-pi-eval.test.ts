@@ -63,7 +63,7 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
     const sandbox = vm.sandbox();
     cleanup.push(() => sandbox.dispose?.());
 
-    const store = new AgentStore(agentDbPath(dir));
+    const store = await AgentStore.open(agentDbPath(dir));
     cleanup.push(() => store.close());
     const config = Config({});
     const { meter } = memoryQuota(() => 500_000).register(agentMeter(config));
@@ -220,7 +220,7 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
   test("all 6 everyday Chinese conversational prompts finish with state=done and zero false stopped kills", async () => {
     const dir = makeTempDir("pol-eval-zh6-");
     const storage = new Storage(dir);
-    const store = new AgentStore(agentDbPath(dir));
+    const store = await AgentStore.open(agentDbPath(dir));
     const vm = createPiVm(join(dir, "vms"));
     const sandbox = vm.sandbox();
     const config = Config({});
@@ -264,7 +264,7 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
     cleanup.push(async () => {
       runner.dispose();
       await sandbox.dispose?.();
-      store.close();
+      await store.close();
       storage.close();
     });
 
@@ -318,7 +318,7 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
   test("pol.delivery onYield projects one verified AssistantEntry on draft delivery and suppresses unverified draft claims", async () => {
     const dir = makeTempDir("pol-eval-onyield-");
     const storage = new Storage(dir);
-    const store = new AgentStore(agentDbPath(dir));
+    const store = await AgentStore.open(agentDbPath(dir));
     const vm = createPiVm(join(dir, "vms"));
     const sandbox = vm.sandbox();
     const config = Config({});
@@ -382,7 +382,7 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
     cleanup.push(async () => {
       runner.dispose();
       await sandbox.dispose?.();
-      store.close();
+      await store.close();
       storage.close();
     });
 
@@ -483,7 +483,7 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
 
     const dir = makeTempDir("pol-eval-retry-");
     const storage = new Storage(dir);
-    const store = new AgentStore(agentDbPath(dir));
+    const store = await AgentStore.open(agentDbPath(dir));
     const vm = createPiVm(join(dir, "vms"));
     const retrySandbox = vm.sandbox();
     const cfg = Config({});
@@ -513,7 +513,7 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
     cleanup.push(async () => {
       runner.dispose();
       await retrySandbox.dispose?.();
-      store.close();
+      await store.close();
       storage.close();
     });
     vi.stubEnv("POL_AGENT_ON_DEMAND", "0");
@@ -529,7 +529,7 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
   test("prompt-prefix stays immutable across memory_save and withHint, adaptive thinking scales by prompt, pol mcp uses --compact, and personal bot allows coordinator PluginAgentTool", async () => {
     const dir = makeTempDir("pol-eval-cache-mcp-");
     const storage = new Storage(dir);
-    const store = new AgentStore(agentDbPath(dir));
+    const store = await AgentStore.open(agentDbPath(dir));
     const vm = createPiVm(join(dir, "vms"));
     const sandbox = vm.sandbox();
     const config = Config({});
@@ -622,7 +622,7 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
     cleanup.push(async () => {
       runner.dispose();
       await sandbox.dispose?.();
-      store.close();
+      await store.close();
       storage.close();
     });
 
@@ -713,7 +713,7 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
   test("reading private me/box never calls restrictEgress, allows draw_illustration and external STT, and stages all saved memories cleanly", async () => {
     const dir = makeTempDir("pol-eval-priv-");
     const storage = new Storage(dir);
-    const store = new AgentStore(agentDbPath(dir));
+    const store = await AgentStore.open(agentDbPath(dir));
     const vm = createPiVm(join(dir, "vms"));
     const baseSandbox = vm.sandbox();
     const timeline: string[] = [];
@@ -843,7 +843,7 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
     cleanup.push(async () => {
       runner.dispose();
       await sandbox.dispose?.();
-      store.close();
+      await store.close();
       storage.close();
     });
 

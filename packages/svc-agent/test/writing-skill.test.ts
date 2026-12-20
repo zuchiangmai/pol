@@ -50,8 +50,8 @@ describe("writing skill", () => {
     }
   });
 
-  test("applies confirmed article openings and requested styles per bot without leaking across bots", () => {
-    const store = new AgentStore(":memory:");
+  test("applies confirmed article openings and requested styles per bot without leaking across bots", async () => {
+    const store = await AgentStore.open(":memory:");
     try {
       store.saveMemory({
         city: scope.city,
@@ -79,7 +79,7 @@ describe("writing skill", () => {
       expect(prefs).not.toContain("Private goal");
       expect(writingDirections(store, { ...scope, bot: "someone" }, false)).toBe("");
     } finally {
-      store.close();
+      await store.close();
     }
   });
 });

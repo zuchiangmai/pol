@@ -1,110 +1,158 @@
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
-import { createModels } from "@earendil-works/pi-ai";
-import { type ConversationId, createRegistry, Harness, StorageRequestError } from "@earendil-works/pi-durable";
+import { type ConversationId, createSession, defineDocFamily, type JsonObject, StorageRequestError } from "@earendil-works/pi-durable";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { expect, onTestFinished, test } from "vitest";
-import type { Change } from "../src/pi-control.ts";
-import { openPiStorage } from "../src/pi-storage.ts";
-
-const change: Change = {
-  key: "job",
-  state: { clients: [], checkpoints: [], seq: 1, restoreSeq: 0, approvalSeq: 0 },
-  events: [{ seq: 1, kind: "user", data: JSON.stringify({ text: "first" }), at: 1 }],
-};
+import { ThreadDoc } from "../src/pi-control.ts";
+import { AgentStore, agentDbPath } from "../src/store.ts";
 
 function database() {
-  const dir = mkdtempSync(join(tmpdir(), "pol-pi-storage-"));
-  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
-  return join(dir, "durable.sqlite");
+  const root = mkdtempSync(join(tmpdir(), "pol-pi-host-"));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  return agentDbPath(root);
 }
-
-test("a synchronous control commit survives immediate process exit without close", async () => {
+const input = { city: "test", asker: "owner", slot: "main", think: false, ask: "Hi", now: 1, clientId: "one" };
+test("a confirmed input survives SIGKILL without shutdown and binds its content", async () => {
   const path = database();
-  execFileSync(process.execPath, [
-    "--input-type=module",
-    "--eval",
-    `const { openPiStorage } = await import(process.argv[1]);
-     openPiStorage(process.argv[2]).control("commit", [JSON.parse(process.argv[3])]);
-     process.exit(0);`,
-    new URL("../src/pi-storage.ts", import.meta.url).href,
-    path,
-    JSON.stringify(change),
-  ]);
-  const pi = openPiStorage(path);
+  const child = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "--eval",
+      `
+   const {AgentStore}=await import(process.argv[1]);
+   const store=await AgentStore.open(process.argv[2]);
+   store.createJob(JSON.parse(process.argv[3]));
+   await store.persist();
+   process.kill(process.pid,"SIGKILL");
+ `,
+      new URL("../src/store.ts", import.meta.url).href,
+      path,
+      JSON.stringify(input),
+    ],
+    { encoding: "utf8", timeout: 30000 },
+  );
+  expect(child.signal, child.stderr).toBe("SIGKILL");
+  const cold = await AgentStore.open(path);
   try {
-    expect(pi.control("load").get(change.key)).toEqual(change.state);
-    expect(pi.control("events", change.key, 0)).toEqual(change.events);
+    const { created, job } = cold.createJob(input);
+    expect(created).toBe(false);
+    expect(() => cold.createJob({ ...input, ask: "changed" })).toThrow();
+    expect(cold.eventsAfter(job.id, 0)).toHaveLength(1);
+    const storage = await cold.openDurableStorage();
+    expect((await storage.scanConversations({}, 20, undefined, ctx)).items).toHaveLength(1);
   } finally {
-    await pi.storage.close(ctx);
+    await cold.close();
   }
 });
-
-test("handles share the file's allocator and release it on the last close", async () => {
+test("concurrent opens share one writer until the last handle closes", async () => {
   const path = database();
-  const a = openPiStorage(path);
-  const b = openPiStorage(path);
+  const [a, b] = await Promise.all([AgentStore.open(path), AgentStore.open(path)]);
+  expect(a.runtime.harness).toBe(b.runtime.harness);
+  const { job } = a.createJob(input);
+  await a.close();
+  expect(b.getJob(job.id)).toEqual(job);
+  b.appendEvent(job.id, "done", {}, 2);
+  await b.close();
+  const cold = await AgentStore.open(path);
   try {
-    const first = await a.storage.mintId();
-    expect(await b.storage.mintId()).toBeGreaterThan(first);
-    await a.storage.close(ctx);
-    await a.storage.close(ctx);
-    expect(() => a.control("load")).toThrow(/closed/);
-    b.control("commit", [change]);
+    expect(cold.eventsAfter(job.id, 1).map((e) => e.kind)).toEqual(["done"]);
   } finally {
-    await a.storage.close(ctx);
-    await b.storage.close(ctx);
-  }
-  const reopened = openPiStorage(path);
-  try {
-    expect(reopened.control("load").get(change.key)).toEqual(change.state);
-  } finally {
-    await reopened.storage.close(ctx);
+    await cold.close();
   }
 });
-
-test("control writes interleave with a Harness transaction without stealing its entry ID", async () => {
-  const pi = openPiStorage(":memory:");
-  const harness = await Harness.open(pi.storage, { registry: createRegistry(), models: createModels() }, ctx);
+test("metadata and execution commits share the Pi allocator", async () => {
+  const store = await AgentStore.open(":memory:");
   try {
-    const root = await harness.root(ctx);
+    const { job } = store.createJob(input);
+    const harness = store.runtime.harness;
+    const home = await store.homeConversation(job.id);
+    if (!home) throw new Error("Missing home.");
     const entry = await harness.commit(async (tx) => {
-      const result = await tx.appendEntry(root.id, { kind: "note", data: "only in the transcript" });
-      pi.control("commit", [change]);
+      const result = await tx.appendEntry(home, { kind: "note", data: "only in the transcript" });
+      store.appendEvent(job.id, "done", {}, 2);
       return result;
     }, ctx);
-    expect(pi.control("events", change.key, 0)).toEqual(change.events);
-    const local = { ...ctx, callback: () => {} };
-    expect((await pi.storage.entry(entry.id, local))?.entry).toEqual(entry);
-    expect((await pi.storage.entry(root.id, entry.id, local))?.entry).toEqual(entry);
-    expect(() => pi.control("commit", [change])).toThrow(/Out of order/);
-    expect(pi.control("events", change.key, 1)).toEqual([]);
+    const storage = await store.openDurableStorage();
+    expect((await storage.entry(home, entry.id, ctx))?.entry).toEqual(entry);
+    expect(store.eventsAfter(job.id, 0).map((e) => e.kind)).toEqual(["user", "done"]);
+    expect(await harness.snapshot(ThreadDoc, home, ctx)).toMatchObject({ key: job.id });
   } finally {
-    await harness.close(ctx);
+    await store.close();
   }
 });
-
-test("memory handles are independent and only committed batches receive ordered receipts", async () => {
-  const a = openPiStorage(":memory:");
-  const b = openPiStorage(":memory:");
+test("the previous Pi timeline is archived once and further events use the live conversation", async () => {
+  const path = database();
+  mkdirSync(join(path, "..", "agent"), { recursive: true });
+  const storage = await openNodeSqliteStorage(join(path, "..", "agent", "durable.sqlite"));
+  const session = createSession(storage);
+  const legacy = defineDocFamily<JsonObject, null>({
+    kind: "pol.job",
+    scope: "session",
+    version: 1,
+    family: true,
+    initial: () => ({}),
+    checkpointWhen: () => true,
+  });
+  const { home, archive } = await session.commit(async (tx) => {
+    const archive = (await tx.createConversation({ ownership: { kind: "ownerless" } })).id;
+    const home = (await tx.createConversation({ ownership: { kind: "ownerless" } })).id;
+    const prompt = await tx.appendEntry(archive, { kind: "pol.job.event", data: { seq: 1, kind: "user", payload: { text: "Hi" }, at: 1 } });
+    const doc = await tx.doc(legacy, "old", null);
+    doc.timeline = archive;
+    doc.state = {
+      job: { ...input, id: "old", owner: "owner", conversationId: home, state: "done", ask: prompt.id, deliverables: [] },
+      clients: [],
+      checkpoints: [],
+      restoreSeq: 0,
+      approvalSeq: 0,
+      seq: 1,
+    };
+    return { home, archive };
+  }, ctx);
+  await session.close(ctx);
+  const store = await AgentStore.open(path);
   try {
-    a.control("commit", [change]);
-    expect(b.control("load").size).toBe(0);
-    const create = async () => [{ type: "conversation" as const, value: { id: await b.storage.mintId<ConversationId>() } }];
+    expect(await store.homeConversation("old")).toBe(home);
+    expect(store.getJob("old")?.ask).toBe("Hi");
+    store.appendEvent("old", "done", {}, 2);
+    await store.persist();
+    const db = await store.openDurableStorage();
+    expect((await db.scanEntries({ conversationId: archive }, 10, undefined, ctx)).items).toHaveLength(1);
+    expect((await db.scanEntries({ conversationId: home }, 10, undefined, ctx)).items).toHaveLength(1);
+    expect(await db.findDocument({ kind: "pol.job", key: "old", scope: { kind: "session" } }, "current", ctx)).toBeUndefined();
+  } finally {
+    await store.close();
+  }
+  const cold = await AgentStore.open(path);
+  try {
+    expect(cold.eventsAfter("old", 0).map((e) => e.kind)).toEqual(["user", "done"]);
+  } finally {
+    await cold.close();
+  }
+});
+test("independent memory databases use native ordered receipts and reject invalid requests", async () => {
+  const a = await AgentStore.open(":memory:");
+  const b = await AgentStore.open(":memory:");
+  try {
+    const { job } = a.createJob(input);
+    expect(b.getJob(job.id)).toBeUndefined();
+    const db = await b.openDurableStorage();
+    const create = async () => [{ type: "conversation" as const, value: { id: await db.mintId<ConversationId>() } }];
     const first = await create();
     const receipts: number[][] = [];
-    const result = await b.storage.commit([first, await create(), first], (i, seq) => receipts.push([i, seq]), ctx);
+    const result = await db.commit([first, await create(), first], (i, seq) => receipts.push([i, seq]), ctx);
     expect(result).toMatchObject({ kind: "refused", stored: 2 });
-    expect(receipts).toEqual([
-      [0, 1],
-      [1, 2],
-    ]);
-    const conversationId = await b.storage.mintId<ConversationId>();
-    await expect(b.storage.scanEntries({ conversationId }, 10, undefined, ctx)).rejects.toBeInstanceOf(StorageRequestError);
+    expect(receipts.map(([i]) => i)).toEqual([0, 1]);
+    expect(receipts[0]![1]! + 1).toBe(receipts[1]![1]);
+    await expect(db.scanEntries({ conversationId: await db.mintId<ConversationId>() }, 10, undefined, ctx)).rejects.toBeInstanceOf(
+      StorageRequestError,
+    );
   } finally {
-    await a.storage.close(ctx);
-    await b.storage.close(ctx);
+    await a.close();
+    await b.close();
   }
 });

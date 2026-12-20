@@ -400,6 +400,13 @@ export function agentProvider(opts: AgentProviderOptions): {
   const shutdown = new AbortController();
   runner.onDispose(() => shutdown.abort());
 
+  function checkDelegation(ctx: CallContext, id: string) {
+    if (ctx.holder === undefined && ctx.cap === undefined) return;
+    const job = opts.store.getJobInCity(opts.city, id);
+    if (!job || !ctx.holder || !ctx.cap || job.holder !== ctx.holder || job.cap !== ctx.cap)
+      throw new SvcFailure("deny", "This pass does not control this conversation.");
+  }
+
   async function readJob(
     input: Args<typeof description, "get">,
     ctx: CallContext,
@@ -407,6 +414,8 @@ export function agentProvider(opts: AgentProviderOptions): {
   ): Promise<Ret<typeof description, "get">> {
     const asker = requireAsker(ctx.asker);
     const { job, events } = await runner.get(asker, input.job, input.after === undefined ? 0 : Number(input.after));
+    const delegated = ctx.holder !== undefined || ctx.cap !== undefined;
+    if (delegated && (job.holder !== undefined || job.cap !== undefined)) checkDelegation(ctx, job.id);
     const direct =
       job.asker === asker && job.holder === undefined && job.cap === undefined && ctx.holder === undefined && ctx.cap === undefined;
     const chat = job.bot && job.owner === asker && events.some((ev) => ev.kind === "user") && !opts.store.hasBackgroundOrigin(job.id);
@@ -462,9 +471,10 @@ export function agentProvider(opts: AgentProviderOptions): {
         : {}),
       ...(job.question && { question: { ...job.question, options: [...job.question.options] } }),
       ...(job.plan.length && { plan: job.plan.map(({ title, status }) => ({ title, status })) }),
-      ...(job.checkpoints.length && {
-        checkpoints: job.checkpoints.map(({ seq, label, createdAt, bytes }) => ({ seq, label, createdAt, bytes })),
-      }),
+      ...(!delegated &&
+        job.checkpoints.length && {
+          checkpoints: job.checkpoints.map(({ seq, label, createdAt, bytes }) => ({ seq, label, createdAt, bytes })),
+        }),
       ...(available &&
         job.deliverables.length && {
           deliverables: job.deliverables.map(({ blobs, ...item }) => ({
@@ -473,6 +483,7 @@ export function agentProvider(opts: AgentProviderOptions): {
           })),
         }),
       events: events.map((ev) => {
+        if (delegated && (ev.kind === "checkpoint" || ev.kind === "tool_call" || ev.kind === "tool_result")) return { ...ev, data: "{}" };
         const message = chat && ev.kind === "user" ? asObject(JSON.parse(ev.data)) : undefined;
         if (!message) return { ...ev };
         const inChat = direct && message.inChat !== false;
@@ -536,7 +547,8 @@ export function agentProvider(opts: AgentProviderOptions): {
       get: readJob,
       async approve(input, ctx) {
         const asker = requireAsker(ctx.asker);
-        return runner.approve(asker, {
+        checkDelegation(ctx, input.job);
+        const accepted = runner.approve(asker, {
           delegated: ctx.holder !== undefined || ctx.cap !== undefined,
           ...(input.botGrants !== undefined ? { botGrants: input.botGrants } : {}),
           ...(input.pluginSchemas !== undefined ? { pluginSchemas: input.pluginSchemas } : {}),
@@ -545,9 +557,12 @@ export function agentProvider(opts: AgentProviderOptions): {
           allow: input.allow,
           ...(input.input !== undefined ? { input: input.input } : {}),
         });
+        await opts.store.persist();
+        return accepted;
       },
       async say(input, ctx) {
         const asker = requireAsker(ctx.asker);
+        checkDelegation(ctx, input.job);
         const attachments = parseInputAttachments(input.attachments);
         return runner.sayChat(asker, input.job, input.text, {
           ...(input.articleStyles !== undefined ? { articleStyles: input.articleStyles } : {}),
@@ -562,37 +577,39 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async stop(input, ctx) {
         const asker = requireAsker(ctx.asker);
-        const res = runner.stop(asker, input.job);
-        await opts.getSandbox()?.closeSession?.(input.job);
-        return res;
+        checkDelegation(ctx, input.job);
+        return runner.stopChat(asker, input.job);
       },
       async list(input, ctx) {
         const asker = requireAsker(ctx.asker);
         const jobs = runner.list(asker, input.limit === undefined ? 20 : Number(input.limit), input.owner, input.bot);
         return {
-          jobs: jobs.map((j) => ({
-            job: j.id,
-            ...taskProject(j.clientId),
-            ...(j.bot !== undefined ? { bot: j.bot } : {}),
-            owner: j.owner,
-            ...(j.holder !== undefined ? { holder: j.holder } : {}),
-            ...(j.cap !== undefined ? { cap: j.cap } : {}),
-            role: j.role,
-            ...(j.profile !== undefined ? { profile: j.profile } : {}),
-            state: j.state,
-            ask: j.ask,
-            steps: j.stepsUsed,
-            tokens: j.tokensUsed,
-            ...(j.model !== undefined ? { model: j.model } : {}),
-            deliverableCount: j.deliverables.length,
-            checkpointCount: j.checkpoints.length,
-            createdAt: j.createdAt,
-            updatedAt: j.updatedAt,
-          })),
+          jobs: jobs
+            .filter((job) => (ctx.holder === undefined && ctx.cap === undefined) || (job.holder === ctx.holder && job.cap === ctx.cap))
+            .map((j) => ({
+              job: j.id,
+              ...taskProject(j.clientId),
+              ...(j.bot !== undefined ? { bot: j.bot } : {}),
+              owner: j.owner,
+              ...(j.holder !== undefined ? { holder: j.holder } : {}),
+              ...(j.cap !== undefined ? { cap: j.cap } : {}),
+              role: j.role,
+              ...(j.profile !== undefined ? { profile: j.profile } : {}),
+              state: j.state,
+              ask: j.ask,
+              steps: j.stepsUsed,
+              tokens: j.tokensUsed,
+              ...(j.model !== undefined ? { model: j.model } : {}),
+              deliverableCount: j.deliverables.length,
+              checkpointCount: j.checkpoints.length,
+              createdAt: j.createdAt,
+              updatedAt: j.updatedAt,
+            })),
         };
       },
       async checkpoints(input, ctx) {
         const asker = requireAsker(ctx.asker);
+        checkDelegation(ctx, input.job);
         const res = runner.checkpointsList(asker, input.job);
         return {
           job: res.job,
@@ -601,6 +618,7 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async restore(input, ctx) {
         const asker = requireAsker(ctx.asker);
+        checkDelegation(ctx, input.job);
         return runner.restore(asker, {
           delegated: ctx.holder !== undefined || ctx.cap !== undefined,
           ...(input.botGrants !== undefined ? { botGrants: input.botGrants } : {}),
@@ -1110,12 +1128,12 @@ function writeLocalAgentBlob(root: string, bytes: Uint8Array, at: number): Cid {
   return cid;
 }
 
-export function apply(ctx: Context, config: Config): void {
+export async function apply(ctx: Context, config: Config): Promise<void> {
   const city = operatedCity(ctx, name);
   const storage: Storage = ctx.records.storage;
   const root = storage.root;
   const requested = process.env.POL_AGENT_CHECKPOINTS ?? "upgrade";
-  const store = new AgentStore(agentDbPath(root), requested === "upgrade" || requested === "initialize" ? requested : "preserve");
+  const store = await AgentStore.open(agentDbPath(root), requested === "upgrade" || requested === "initialize" ? requested : "preserve");
   const checkpoints = new LocalDiskCheckpointStore(root);
   const log = ctx.logger(name);
 
@@ -1259,7 +1277,7 @@ export function apply(ctx: Context, config: Config): void {
       if (drainMs > 0) await runner.drainForShutdown(drainMs);
       runner.dispose();
       await Promise.allSettled([runner.drain(), defaultSandbox.dispose?.()]);
-      store.close();
+      await store.close();
     },
     "agent store and runner",
   );

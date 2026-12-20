@@ -25,7 +25,7 @@ afterEach(async () => {
   }
 });
 
-function makeHarness(
+async function makeHarness(
   chat: (req: AgentChatRequest) => Promise<Partial<AgentChatAnswer>> | Partial<AgentChatAnswer>,
   options?: {
     readonly root?: string;
@@ -38,7 +38,7 @@ function makeHarness(
   const root = options?.root ?? mkdtempSync(join(tmpdir(), "pol-rakazo-swarm-"));
   const shouldRemoveRoot = options?.cleanupRoot ?? options?.root === undefined;
   const storage = new Storage(root);
-  const store = new AgentStore(agentDbPath(root));
+  const store = await AgentStore.open(agentDbPath(root));
   const vm = createPiVm(join(root, "vms"));
   const sandbox = vm.sandbox();
   const config = Config({ who: "anyone" });
@@ -90,7 +90,7 @@ function makeHarness(
       closed = true;
       runner.dispose();
       await sandbox.dispose?.();
-      store.close();
+      await store.close();
       storage.close();
     }
     if (removeRoot) rmSync(root, { recursive: true, force: true });
@@ -112,7 +112,7 @@ test("multi-turn wire stability keeps system and earlier turn envelopes 100% byt
   let callCounter = 0;
   const queuedCalls: Array<{ name: string; arguments: Record<string, unknown> }> = [];
 
-  const h = makeHarness(
+  const h = await makeHarness(
     (req) => {
       const next = queuedCalls.shift();
       const cacheReadTokens = req.messages.length > 2 ? 120 : 0;
@@ -227,7 +227,7 @@ test("oversized JSON tool output shortens preserving id/cursor and recovers full
   let staleReadOutput = "";
   let callCounter = 0;
 
-  const h = makeHarness(
+  const h = await makeHarness(
     (req) => {
       if (stage === "call_catalog") {
         stage = "read_pages";
@@ -326,7 +326,7 @@ test("privacy isolation leaks zero durable memory in privateCall, Garden, Recap,
   const botSecret = "BOT_SWARM_SECRET_111";
 
   const recorded: AgentChatRequest[] = [];
-  const h = makeHarness(async (req) => {
+  const h = await makeHarness(async (req) => {
     recorded.push(req);
     return { text: "Ok." };
   });
@@ -474,7 +474,7 @@ test("delegated get sees zero personal_memory secrets in events and delegated wi
   const queuedCalls: Array<{ name: string; arguments: Record<string, unknown> }> = [];
   const recorded: AgentChatRequest[] = [];
 
-  const h = makeHarness(
+  const h = await makeHarness(
     (req) => {
       recorded.push(req);
       const next = queuedCalls.shift();
@@ -569,7 +569,7 @@ test("tool returning a PNG image does not receive a duplicate durable_memory env
   const queuedCalls: Array<{ name: string; arguments: Record<string, unknown> }> = [];
   const turnRequests: AgentChatRequest[] = [];
 
-  const h = makeHarness(
+  const h = await makeHarness(
     (req) => {
       turnRequests.push(req);
       const next = queuedCalls.shift();
@@ -634,7 +634,7 @@ test("post-approval wake for personal_memory preserves sealed Turn 1 envelope ac
   const queuedCalls: Array<{ name: string; arguments: Record<string, unknown> }> = [];
   const ownerCtx = { asker: OWNER, to: CITY };
 
-  const h1 = makeHarness(
+  const h1 = await makeHarness(
     () => {
       const next = queuedCalls.shift();
       if (next) {
@@ -674,7 +674,7 @@ test("post-approval wake for personal_memory preserves sealed Turn 1 envelope ac
   await h1.close(false);
 
   clock += 2_000;
-  const h2 = makeHarness(
+  const h2 = await makeHarness(
     () => {
       const next = queuedCalls.shift();
       if (next) {
