@@ -30,6 +30,7 @@ import {
   MEMORY_KINDS,
   stripStandingInstructionsPrefix,
 } from "./model.ts";
+import { messageTurnStart, parseEventJson, visibleMessage } from "./turns.ts";
 
 export const HISTORY_VERSION = 1;
 export const TASKS_STORE_TYPE = "demos/tasks";
@@ -76,6 +77,7 @@ export function eventBatch<T extends { readonly seq: number | bigint }>(events: 
 }
 
 export function needsRemoteHydration(task: DemosTaskDetail, remoteDeliverableCount?: number, remoteCheckpointCount?: number): boolean {
+  if (eventCursor(task.events) > task.events.length && messageTurnStart(task.events) !== undefined) return true;
   if (task.state === "done" || task.state === "stopped") {
     if (remoteDeliverableCount !== undefined && remoteDeliverableCount > task.deliverables.length) return true;
     if (remoteCheckpointCount !== undefined && remoteCheckpointCount > task.checkpoints.length) return true;
@@ -200,10 +202,18 @@ export function taskEvents(raw: unknown, existing: readonly DemosEventItem[] = [
   return added.length ? existing.concat(added) : existing;
 }
 
-export function taskContent(input: Readonly<Record<string, unknown>>) {
+export function taskContent(input: Readonly<Record<string, unknown>>, events: readonly DemosEventItem[]) {
   const stopReason = typeof input.stopReason === "string" && input.stopReason.trim();
+  const start = typeof input.text === "string" ? messageTurnStart(events) : undefined;
+  const confirmed =
+    start === undefined ||
+    events.some((event) => {
+      if (event.seq <= start || (event.kind !== "assistant" && event.kind !== "done")) return false;
+      const payload = parseEventJson(event.data);
+      return payload?.verified === true && !payload.awaitingVerification && !payload.calls && payload.text === input.text;
+    });
   return {
-    ...(typeof input.text === "string" ? { text: input.text } : {}),
+    ...(confirmed && typeof input.text === "string" ? { text: input.text } : {}),
     ...(stopReason ? { stopReason } : {}),
     plan: parsePlanList(input.plan),
     checkpoints: parseCheckpointList(input.checkpoints),
@@ -254,7 +264,7 @@ export function parseStoredTask(key: string, value: ValueMap, cityDid: string): 
     ...fields,
     ask,
     ...(typeof value.postDraftId === "string" ? { postDraftId: value.postDraftId } : {}),
-    ...taskContent(value),
+    ...taskContent(value, events),
     ...(typeof value.error === "string" && value.error ? { error: value.error } : {}),
     events,
     ...(summaryOnly ? { summaryOnly: true as const } : {}),
@@ -270,7 +280,9 @@ function recentEvents(events: readonly DemosEventItem[]): readonly DemosEventIte
   if (user) retained.add(user);
   for (let i = events.length - 1; i >= 0 && retained.size < MAX_STORED_EVENTS_ITEMS; i--) {
     const event = events[i];
-    if (event && !["tool_call", "tool_result", "checkpoint"].includes(event.kind)) retained.add(event);
+    if (!event || event.kind === "tool_call" || event.kind === "checkpoint") continue;
+    if (event.kind !== "tool_result" || (event.data.includes('"visibleMessage"') && visibleMessage(parseEventJson(event.data))))
+      retained.add(event);
   }
   for (let i = events.length - 1; i >= 0 && retained.size < MAX_STORED_EVENTS_ITEMS; i--) {
     const event = events[i];

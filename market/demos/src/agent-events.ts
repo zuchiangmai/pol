@@ -1,6 +1,6 @@
 import { readActivity, reportActivity } from "@pol/app-kit";
 import type { DemosTaskDetail } from "./model.ts";
-import { parseEventJson } from "./turns.ts";
+import { isMessageTool, messageTurnStart, parseEventJson, projectHomeTurns } from "./turns.ts";
 
 type Run = { threadId: string; runId: string };
 type Reply = { id: string; role: "assistant"; content: string };
@@ -29,6 +29,7 @@ export interface AgentCursor extends Run, Progress {
   readonly closed: boolean;
   readonly turn: number;
   readonly history: readonly Reply[];
+  readonly messageSeq?: number;
 }
 
 function interruptOf(task: DemosTaskDetail): Interrupt | undefined {
@@ -55,14 +56,24 @@ export function projectAgentEvents(task: DemosTaskDetail, previous?: AgentCursor
   const active = !task.accessError && (state === "running" || state === "queued");
   const cancelled = state === "stopped" && (!task.stopReason || task.stopReason === "stopped by user");
   const interrupt = interruptOf(task);
-  const text = task.accessError ? "" : state === "running" ? (task.draftText ?? "") : state === "done" ? (task.text ?? "") : "";
-  if (!task.accessError && last?.closed && last.state === state && last.text === text && last.interruptId === interrupt?.id)
+  const start = task.accessError ? undefined : messageTurnStart(task.events);
+  const messageSeq = start === undefined ? undefined : task.events.at(-1)?.seq;
+  const text =
+    task.accessError || start !== undefined ? "" : state === "running" ? (task.draftText ?? "") : state === "done" ? (task.text ?? "") : "";
+  if (
+    !task.accessError &&
+    last?.closed &&
+    last.state === state &&
+    last.text === text &&
+    last.interruptId === interrupt?.id &&
+    last.messageSeq === messageSeq
+  )
     return { cursor: last, events: [] };
   const continuing = last && !last.closed ? last : undefined;
   const turn = continuing?.turn ?? (last?.turn ?? 0) + 1;
   const runId = continuing?.runId ?? `${threadId}:${task.updatedAt}:${turn}`;
   const messageId = `${runId}:reply`;
-  const history = task.accessError ? [] : (last?.history ?? []);
+  let history = task.accessError ? [] : (last?.history ?? []);
   const events: AgentEvent[] = [];
   if (!continuing) events.push({ type: "RUN_STARTED", protocolVersion: "1.0", threadId, runId });
   if (!continuing || interrupt) {
@@ -74,6 +85,21 @@ export function projectAgentEvents(task: DemosTaskDetail, previous?: AgentCursor
     if (delta.length) events.push({ type: "STATE_DELTA", delta });
   }
 
+  if (start !== undefined && messageSeq !== last?.messageSeq) {
+    const after = Math.max(start, last?.messageSeq ?? 0);
+    const added: Reply[] = [];
+    for (const bubble of projectHomeTurns(task)) {
+      if (bubble.kind !== "assistant" || !bubble.replyPhase || bubble.seq <= after) continue;
+      const id = `${threadId}:${bubble.id}`;
+      added.push({ id, role: "assistant", content: bubble.text });
+      events.push(
+        { type: "TEXT_MESSAGE_START", messageId: id, role: "assistant" },
+        { type: "TEXT_MESSAGE_CONTENT", messageId: id, delta: bubble.text },
+        { type: "TEXT_MESSAGE_END", messageId: id },
+      );
+    }
+    if (added.length) history = [...history, ...added].slice(-120);
+  }
   let open = continuing?.open ?? false;
   const prior = continuing?.text ?? "";
   const replace = !text.startsWith(prior);
@@ -108,6 +134,7 @@ export function projectAgentEvents(task: DemosTaskDetail, previous?: AgentCursor
       turn,
       closed: !active,
       history: !active && text ? messages().slice(-120) : history,
+      ...(messageSeq === undefined ? {} : { messageSeq }),
       ...(interrupt ? { interruptId: interrupt.id } : {}),
     },
   };
@@ -205,9 +232,10 @@ export function watchAgentEvents(
       for (const event of task.events) {
         if (event.seq <= seq) continue;
         seq = event.seq;
-        if (event.kind !== "tool_call" && event.kind !== "tool_result") continue;
+        if (cursor.messageSeq !== undefined || (event.kind !== "tool_call" && event.kind !== "tool_result")) continue;
         const data = parseEventJson(event.data);
         if (!data || typeof data.callId !== "string" || !data.callId || data.callId.length > 256) continue;
+        if (isMessageTool(data.tool)) continue;
         const toolCallId = data.callId;
         if (
           event.kind === "tool_call" &&
