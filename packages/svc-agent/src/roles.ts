@@ -1,5 +1,6 @@
 import type { AgentRoleId } from "@pol/contract/svc/agent";
 import { AI_QUERYABLE_PLUGINS, SvcFailure } from "@pol/svc-kit";
+import { deviceActions } from "./device-actions.ts";
 
 export const AGENT_ROLE_IDS: readonly AgentRoleId[] = ["general", "editor", "curator", "clerk"];
 
@@ -112,6 +113,10 @@ export function buildSystemPrompt(
       );
     } else {
       parts.push("City record reads are disabled.");
+    }
+    if (!computer && opts.pluginSchemas && opts.plugins) {
+      const actions = deviceActions(opts.pluginSchemas, opts.plugins, opts.cityPlugins);
+      if (actions) parts.push(actions);
     }
     if (computer && opts.pluginSchemas?.trim()) {
       const pluginsJsonPath = opts.teamBot?.trim()
