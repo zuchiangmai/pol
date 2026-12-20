@@ -539,7 +539,7 @@ function matchingBlocks(snap: Archive, args: Infer<typeof indexArgs>) {
   if (channel && !chan) return;
   const blocks = chan
     ? orderedChannelBlocks(snap, chan)
-    : [...snap.blocks.values()].filter((b) => b.may.see).sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
+    : [...snap.blocks.values()].filter((b) => b.may.see && !b.supersededBy).sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
   const who = args.by?.trim();
   const creator = args.creator?.trim();
   const articleCreator = args.articleCreator?.trim();
@@ -551,6 +551,8 @@ function matchingBlocks(snap: Archive, args: Infer<typeof indexArgs>) {
       if (wallKindOf(b) !== "recap") return false;
     } else if (args.kind === "article") {
       if (wallKindOf(b) !== "article") return false;
+    } else if (args.kind === "deck") {
+      if (wallKindOf(b) !== "deck") return false;
     } else if (args.kind && b.kind !== args.kind) return false;
     if (who && b.by !== who) return false;
     if (creator && !creatorMatches(b.creator, creator, snap)) return false;
@@ -1775,7 +1777,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
       args: s.object({
         kind: s.doc(s.oneOf("b", "c"), "Target kind: 'b' for block, 'c' for channel"),
         id: s.doc(s.text(256), "Target ID, ref, short code, or slug"),
-        key: s.doc(s.oneOf("title", "body", "about", "status", "sharer", "keywords", "cover"), "Field to update"),
+        key: s.doc(s.oneOf("title", "body", "about", "status", "sharer", "keywords", "cover", "docRole"), "Field to update"),
         value: s.optional(s.doc(s.string(ARCHIVE_TEXT_LIMIT), "New string value for title, body, about, or status")),
         bytes: s.optional(s.doc(s.bytes(2 * 1024 * 1024), "Cover image bytes (JPEG, PNG, or WebP) when key='cover'")),
         type: s.optional(s.doc(s.string(120), "Optional cover image MIME type when key='cover'")),
@@ -1844,6 +1846,11 @@ export function archiveCommands(ops: ArchiveCommandOps) {
             }
             if (args.clearCover !== true && !args.picture && (!args.bytes || args.bytes.byteLength === 0)) {
               return invalid("bytes", "Can’t read this file.", "Pass --bytes @cover.jpg (or --picture) and retry archive.edit.");
+            }
+          } else if (args.key === "docRole") {
+            const targetBlock = snap.blocks.get(resolvedId);
+            if (targetBlock?.kind !== "file" || (args.value !== "slides" && args.value !== "file")) {
+              return invalid("value", "Field key or value is invalid.", "Pass --value slides or --value file on a file item.");
             }
           } else if (args.key !== "title" && args.key !== "body" && args.key !== "sharer") {
             return invalid(

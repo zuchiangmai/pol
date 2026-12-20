@@ -13,6 +13,7 @@
     "@pol/host": "*",
     "@pol/svc-kit": "*",
     "@pol/zu": "*",
-    "cordis": "*"
+    "cordis": "*",
+    "opencc-js": "1.4.2"
   }
 }

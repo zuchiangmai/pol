@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { DEFAULT_EDITION_LANGS } from "@pol/app-kit/kinds";
 import { field, fields, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import type {} from "@pol/host/blobs";
 import type {} from "@pol/host/cities";
@@ -18,6 +19,8 @@ import {
 } from "./pipeline.ts";
 import type { VenuePlanner } from "./reconcile.ts";
 
+export * from "./archive-editions.ts";
+export * from "./hant.ts";
 export * from "./ogg.ts";
 export * from "./pipeline.ts";
 export * from "./reconcile.ts";
@@ -45,7 +48,7 @@ export interface VenueConfig {
 export const Config = fields<VenueConfig>({
   enabled: field.volatile(field.boolean(true)),
   who: field.volatile(whoField("coordinator")),
-  langs: field.volatile(field.strings(["en", "zh"])),
+  langs: field.volatile(field.strings([...DEFAULT_EDITION_LANGS])),
   sonioxBase: field.string("https://api.soniox.com"),
   sonioxKeyEnv: field.string("SONIOX_API_KEY"),
   sonioxModel: field.volatile(field.string(SONIOX_ASYNC_MODEL)),
@@ -132,6 +135,7 @@ export function startVenueDaemon(ctx: Context, config: LiveFields<VenueConfig>, 
     ...(overrides.planner ? { planner: overrides.planner } : {}),
     ...(overrides.composer ? { composer: overrides.composer } : hub ? { composer: createDefaultVenueComposer(hub) } : {}),
     ...(hub ? { hub } : {}),
+    canTranslateEditions: () => overrides.composer !== undefined || Boolean(hub && hub.aiChain("fast").length > 0),
     ...(overrides.now ? { now: overrides.now } : {}),
     warn: (msg) => log.warn(msg),
   });

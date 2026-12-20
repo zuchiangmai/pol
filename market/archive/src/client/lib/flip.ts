@@ -1,4 +1,4 @@
-import { stillTranslates, translationLang } from "@pol/app-kit";
+import { DEFAULT_EDITION_LANGS, stillTranslates, translationLang } from "@pol/app-kit";
 import { buildAlignPayload, draftFlips, evenFlips, parseAlignResult, segMatchText } from "../../flip-align.ts";
 import type { ArcFlipSet, ArcTape, ArcTapeSeg } from "../../model.ts";
 import { clock, speaker } from "./tape.ts";
@@ -6,23 +6,7 @@ import { clock, speaker } from "./tape.ts";
 export { legacyCityPair, manuscriptLang } from "../../article-languages.ts";
 export { buildAlignPayload, draftFlips, evenFlips, parseAlignResult, segMatchText };
 
-export const TR_LANGS: readonly string[] = [
-  "en",
-  "zh-Hans",
-  "zh-Hant",
-  "th",
-  "ja",
-  "ko",
-  "vi",
-  "id",
-  "hi",
-  "es",
-  "fr",
-  "de",
-  "pt",
-  "ru",
-  "my",
-];
+export const TR_LANGS: readonly string[] = [...DEFAULT_EDITION_LANGS, "my"];
 
 interface DeckSection {
   readonly k: number;

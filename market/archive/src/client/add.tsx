@@ -6,7 +6,6 @@ import {
   isArchiveText,
   isCameraPhotoFileLike,
   PRESENTATION_ACCEPT,
-  SLIDE_FILE_ACCEPT,
 } from "@pol/app-kit";
 import { fmt, prepareCameraImageBlob } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
@@ -27,7 +26,6 @@ import {
   useState,
 } from "react";
 import type { ArcDest } from "../model.ts";
-import { extractSlideTerms } from "../query.ts";
 import { DestPick } from "./dest-pick.tsx";
 import {
   addable,
@@ -46,8 +44,8 @@ import {
   verdict,
   withCard,
 } from "./lib/intake.ts";
-import type { ArchiveFace, CreatedReplay, Shown, T } from "./store.ts";
-import { type DeckTakeOption, TakePick } from "./take-pick.tsx";
+import type { ArchiveFace, Shown, T } from "./store.ts";
+import type { DeckTakeOption } from "./take-pick.tsx";
 import { TidyFooter, type TidyOptions } from "./tidy.tsx";
 
 type Dest = ArcDest;
@@ -139,7 +137,6 @@ const fileLine = (f?: File): string => {
 
 export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAdded, onSee, initial, tidy, t }: AddSheetProps): ReactNode {
   const [dest, setDest] = useState(preset);
-  const [scopedDest, setScopedDest] = useState(preset);
   const [warn, setWarn] = useState(false);
   const [raw, setRaw] = useState<IntakeItem[]>(() => initial ?? []);
   const [draft, setDraft] = useState("");
@@ -151,17 +148,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
   const [over, setOver] = useState(false);
   const [run, setRun] = useState<Run | null>(null);
   const [quit, setQuit] = useState(false);
-  const [mode, setMode] = useState<"items" | "deck">("items");
   const [pasteKind, setPasteKind] = useState<ArchiveTextKind>();
-  const [presentation, setPresentation] = useState<File | string | null>(null);
-  const [slideTerms, setSlideTerms] = useState<readonly string[]>([]);
-  const [chosenTake, setChosenTake] = useState("");
-  const [deckAudio, setDeckAudio] = useState<File | null>(null);
-  const [deckTitle, setDeckTitle] = useState<string>();
-  const [deckBusy, setDeckBusy] = useState(false);
-  const [deckErr, setDeckErr] = useState("");
-  const [deckDone, setDeckDone] = useState<CreatedReplay | "uploaded" | null>(null);
-  const deckDocPicker = useRef<HTMLInputElement>(null);
   const seq = useRef(0);
   const newId = useCallback(() => `t${seq.current++}`, []);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -170,46 +157,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
 
   const options = useMemo(() => api.dests(preset), [api, preset]);
   const people = useMemo(() => api.people(dest), [api, dest]);
-  const takeOptions = useMemo(() => api.takes?.(dest) ?? [], [api, dest]);
-  const slideOptions = useMemo(() => api.slides?.(dest) ?? [], [api, dest]);
   const target = options.find((o) => o.id === dest) || null;
-  const defaultTake = useMemo(() => {
-    if (!dest) return "";
-    const candidates = takeOptions.filter((tk) => !tk.short && (tk.eventId ? tk.eventId === dest : tk.inDest));
-    return candidates.length === 1 ? (candidates[0]?.id ?? "") : "";
-  }, [dest, takeOptions]);
-  const deckTake = deckAudio ? "" : chosenTake || defaultTake;
-  const selectedTake = takeOptions.find((tk) => tk.id === deckTake);
-  const pickedSlide = typeof presentation === "string" ? slideOptions.find((sl) => sl.id === presentation) : undefined;
-  const localDoc = typeof presentation === "string" ? null : presentation;
-  const docName = pickedSlide?.name ?? localDoc?.name ?? "";
-  const defaultTitle = pickedSlide?.title || docName.replace(/\.[^.]+$/, "");
-  const composeSlide = mode === "deck" && deckTake && target?.kind !== "topic" ? pickedSlide : undefined;
-  const customCredits = !!(credits?.creator?.length || credits?.creditText);
-  let deckIssue = "";
-  if (typeof presentation === "string" && !pickedSlide) deckIssue = t("Choose a presentation first.");
-  else if (composeSlide) {
-    if ((!api.createReplay && !api.composeArticle) || !target?.files || !target.open) deckIssue = t("Files can’t be added to this event.");
-    else if (selectedTake?.eventId !== dest) deckIssue = t("Choose a recording from this event.");
-    else if (!selectedTake.audioPart) deckIssue = t("Choose a recording with audio.");
-    else if (priv) deckIssue = t("Turn off Private to reuse these items.");
-    else if (customCredits) deckIssue = t("Clear custom credits to keep the original creators.");
-  }
-
-  useEffect(() => {
-    let cancelled = false;
-    const match = async () => {
-      const stem = docName.replace(/\.[^.]+$/, "");
-      const file = localDoc ?? (api.firstPage && pickedSlide ? await api.readSlide?.(pickedSlide).catch(() => null) : null);
-      if (cancelled) return;
-      const first = file ? await api.firstPage?.(file).catch(() => "") : "";
-      if (!cancelled) setSlideTerms(extractSlideTerms([stem, first].join(" ")));
-    };
-    void match();
-    return () => {
-      cancelled = true;
-    };
-  }, [docName, localDoc, pickedSlide, api]);
   const ctx = {
     files: target ? target.files : null,
     have: dest ? api.have(dest) : [],
@@ -398,65 +346,6 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
     previewAsked.current.clear();
     setRaw([]);
     setRun(null);
-    setPresentation(null);
-    setSlideTerms([]);
-    setDeckAudio(null);
-    setChosenTake("");
-    setDeckTitle(undefined);
-    setDeckErr("");
-    setDeckDone(null);
-  };
-
-  const buildDeck = async (): Promise<void> => {
-    if (!api.addDeck || deckBusy || deckIssue) return;
-    if (!dest) {
-      setWarn(true);
-      destBox.current?.focus();
-      return;
-    }
-    if (!localDoc && !pickedSlide) {
-      setDeckErr(t("Choose a presentation first."));
-      return;
-    }
-    if (!selectedTake && !deckAudio) {
-      setDeckErr(t("Choose an existing recording or upload a local audio file."));
-      return;
-    }
-    setDeckErr("");
-    setDeckBusy(true);
-    try {
-      const title = deckTitle?.trim();
-      if (composeSlide) {
-        const pairReplay = api.createReplay ?? api.composeArticle;
-        if (!pairReplay) return;
-        const result = await pairReplay({
-          channel: dest,
-          slides: composeSlide.id,
-          recording: deckTake,
-          ...(title ? { title } : {}),
-        });
-        if (!alive.current) return;
-        setDeckDone(result);
-        if (locked && result.created) onAdded?.(1);
-        return;
-      }
-      const doc = localDoc ?? (pickedSlide ? await api.readSlide?.(pickedSlide) : null);
-      if (!doc) throw new Error(t("Can’t read this file."));
-      if (!alive.current) return;
-      await api.addDeck(
-        dest,
-        { title: title || defaultTitle, doc, ...(deckAudio ? { audio: deckAudio } : { take: deckTake }) },
-        priv,
-        credits,
-      );
-      if (!alive.current) return;
-      setDeckDone("uploaded");
-      if (locked) onAdded?.(1);
-    } catch (e) {
-      if (alive.current) setDeckErr(errText(e));
-    } finally {
-      if (alive.current) setDeckBusy(false);
-    }
   };
 
   const c = tally(items);
@@ -481,8 +370,8 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
       )
     : null;
   const count = typed ? addable(typed).length : c.add;
-  const offerTidy = mode === "items" && tidy?.able(dest) && (typed ?? items).some(canTidy);
-  const done = (!!run && !run.busy) || !!deckDone;
+  const offerTidy = Boolean(tidy?.able(dest) && (typed ?? items).some(canTidy));
+  const done = !!run && !run.busy;
 
   const thumbOf = (it: IntakeItem, Fallback: typeof FileText): ReactNode =>
     it.src ? (
@@ -595,14 +484,10 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
     </div>
   ) : (
     <div className="aa-foot">
-      {composeSlide && !priv ? (
-        <span className="aa-opt">{t("Public")}</span>
-      ) : (
-        <span className="aa-opt" title={t("Only you and coordinators can see this.")}>
-          <Switch id="aa-priv" checked={priv} onCheckedChange={setPriv} disabled={deckBusy} />
-          <label htmlFor="aa-priv">{t("Private")}</label>
-        </span>
-      )}
+      <span className="aa-opt" title={t("Only you and coordinators can see this.")}>
+        <Switch id="aa-priv" checked={priv} onCheckedChange={setPriv} />
+        <label htmlFor="aa-priv">{t("Private")}</label>
+      </span>
       {offerTidy && tidy ? (
         <TidyFooter
           on={tidyOn}
@@ -615,16 +500,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
         />
       ) : null}
       <span className="aa-grow" />
-      {mode === "deck" ? (
-        <Button
-          variant="primary"
-          className="aa-go"
-          disabled={deckBusy || !!deckIssue || (!localDoc && !pickedSlide) || (!selectedTake && !deckAudio)}
-          onClick={() => void buildDeck()}
-        >
-          {deckBusy ? t("Creating…") : t("Create Replay")}
-        </Button>
-      ) : empty && !count ? null : (
+      {empty && !count ? null : (
         <Button variant="primary" className="aa-go" disabled={!count} onClick={() => start()}>
           {t("{n, plural, one {Add # Item} other {Add # Items}}", { n: count })}
         </Button>
@@ -659,15 +535,9 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
               value={dest}
               onPick={(v) => {
                 setDest(v);
-                setScopedDest(v);
                 setWarn(false);
-                if (v !== dest) {
-                  setChosenTake("");
-                  setDeckErr("");
-                  if (typeof presentation === "string") setPresentation(null);
-                }
               }}
-              disabled={!!run || deckBusy}
+              disabled={!!run}
               invalid={warn && !dest}
               labelledBy="aa-dest-l"
               t={t}
@@ -679,28 +549,11 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
             ) : null}
           </div>
         )}
-        <div className="aa-who" hidden={done || (!!composeSlide && !customCredits)}>
-          <CreatorEditor value={credits ?? {}} onChange={setCredits} people={people} disabled={!!run || deckBusy} />
+        <div className="aa-who" hidden={done}>
+          <CreatorEditor value={credits ?? {}} onChange={setCredits} people={people} disabled={!!run} />
         </div>
 
-        {done && deckDone ? (
-          <div className="aa-done">
-            <div className="aa-done-n" role="status">
-              {deckDone === "uploaded" || deckDone.created || deckDone.articleCreated
-                ? t("Replay created")
-                : t("Already in the Archive", { $ctx: "Add items: group title in the tray" })}
-            </div>
-            {target ? <p className="aa-done-to">{target.title}</p> : null}
-            <div className="aa-done-a">
-              <Button variant="primary" onClick={() => (deckDone === "uploaded" ? onSee(dest) : onSee(dest, deckDone.href))}>
-                {t("View", {
-                  $ctx: "Button: go to the event or collection just added to",
-                })}
-              </Button>
-              <Button onClick={again}>{t("Add More")}</Button>
-            </div>
-          </div>
-        ) : done && run ? (
+        {done && run ? (
           <div className="aa-done">
             {run.added ? (
               <div className="aa-done-n" role="status">
@@ -744,183 +597,60 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
             </div>
           </div>
         ) : (
-          <div className="aa-edit" inert={run || deckBusy ? true : undefined}>
-            {api.addDeck ? (
-              <div className="ar-seg aa-mode" role="tablist" aria-label={t("Add mode")}>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === "items"}
-                  className={mode === "items" ? "on" : ""}
-                  onClick={() => setMode("items")}
+          <div className="aa-edit" inert={run ? true : undefined}>
+            <div className={`aa-zone${empty ? " big" : ""}`}>
+              {empty ? <div className="aa-zone-t">{t("Drop files here, or paste links and text")}</div> : null}
+              <textarea
+                ref={input}
+                className="aa-in"
+                rows={empty ? 3 : 1}
+                placeholder={
+                  pasteKind ? t("Write something") : empty ? t("You can paste several links at once.") : t("Paste more links or text")
+                }
+                aria-label={t("Paste links or text")}
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={onKey}
+                onPaste={onPaste}
+              />
+              <div className="aa-zone-a">
+                <select
+                  aria-label={t("Paste as")}
+                  value={pasteKind ?? ""}
+                  onChange={(e) => {
+                    const kind = e.currentTarget.value;
+                    setPasteKind(isArchiveText(kind) ? kind : undefined);
+                  }}
                 >
-                  {t("Files, links & text")}
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === "deck"}
-                  className={mode === "deck" ? "on" : ""}
-                  onClick={() => setMode("deck")}
-                >
-                  {t("Replay")}
-                </button>
+                  <option value="">{t("Links and Text")}</option>
+                  <option value="text">{t("Text")}</option>
+                  <option value="transcript">{t("Transcript")}</option>
+                  <option value="questions">{t("Sign-Up Questions")}</option>
+                </select>
+                <Button onClick={() => picker.current?.click()}>
+                  <Paperclip aria-hidden />
+                  {t("Choose Files")}
+                </Button>
               </div>
-            ) : null}
-            {mode === "deck" && api.addDeck ? (
-              <div className="aa-deck">
-                <div className="aa-deck-f">
-                  <span className="aa-dest-l">{t("Recording")}</span>
-                  <TakePick
-                    takes={takeOptions}
-                    dest={dest}
-                    scopedDest={scopedDest}
-                    value={deckTake}
-                    audioFile={deckAudio}
-                    slideTerms={slideTerms}
-                    onPickTake={(tk) => {
-                      setDeckErr("");
-                      setChosenTake(tk.id);
-                      setDeckAudio(null);
-                      if (!dest && !locked && tk.eventId && options.some((o) => o.id === tk.eventId)) {
-                        setDest(tk.eventId);
-                        setWarn(false);
-                      }
-                    }}
-                    onPickAudio={(f) => {
-                      setDeckErr("");
-                      setDeckAudio(f);
-                      if (f) setChosenTake("");
-                    }}
-                    {...(api.loadTapes ? { loadTapes: api.loadTapes } : {})}
-                    {...(api.transcribeTake ? { transcribeTake: api.transcribeTake } : {})}
-                    {...(api.fileUrl ? { fileUrl: api.fileUrl } : {})}
-                    t={t}
-                  />
-                </div>
-                <div className="aa-deck-f">
-                  <span className="aa-dest-l">{t("Slides (PDF, PPT, PPTX, or Keynote)")}</span>
-                  <div className="aa-deck-pick aa-slide-chips">
-                    {slideOptions.map((sl) => {
-                      const activeSlide = presentation === sl.id;
-                      return (
-                        <button
-                          key={sl.id}
-                          type="button"
-                          className={`aa-slide-chip${activeSlide ? " on" : ""}`}
-                          aria-pressed={activeSlide}
-                          onClick={() => {
-                            setDeckErr("");
-                            setPresentation(activeSlide ? null : sl.id);
-                          }}
-                        >
-                          <FileText size={15} aria-hidden="true" />
-                          <span>
-                            {sl.pages ? `${sl.name} · ${t("{n, plural, one {# page} other {# pages}}", { n: sl.pages })}` : sl.name}
-                          </span>
-                        </button>
-                      );
-                    })}
-                    <Button onClick={() => deckDocPicker.current?.click()}>
-                      <FileText aria-hidden />
-                      {localDoc ? `${localDoc.name} (${fileLine(localDoc)})` : t("Choose Presentation")}
-                    </Button>
-                    <input
-                      ref={deckDocPicker}
-                      type="file"
-                      hidden
-                      accept={SLIDE_FILE_ACCEPT}
-                      onChange={(e) => {
-                        const f = e.currentTarget.files?.[0] ?? null;
-                        if (f) {
-                          setDeckErr("");
-                          setPresentation(f);
-                        }
-                        e.currentTarget.value = "";
-                      }}
-                    />
-                  </div>
-                </div>
-                <div className="aa-deck-f">
-                  <label className="aa-dest-l" htmlFor="aa-deck-title">
-                    {t("Replay title")}
-                  </label>
-                  <input
-                    id="aa-deck-title"
-                    type="text"
-                    className="ar-sheet-in"
-                    maxLength={120}
-                    value={deckTitle ?? defaultTitle}
-                    placeholder={pickedSlide ? defaultTitle : t("Leave blank to use the slides file name")}
-                    onChange={(e) => {
-                      setDeckTitle(e.target.value);
-                      setDeckErr("");
-                    }}
-                  />
-                </div>
-                {deckIssue || deckErr ? (
-                  <p className="aa-warn" role="alert">
-                    {deckIssue || deckErr}
-                  </p>
-                ) : null}
+              <input
+                ref={picker}
+                type="file"
+                multiple
+                hidden
+                accept={ACCEPT}
+                onChange={(e) => {
+                  takeFiles(e.currentTarget.files);
+                  e.currentTarget.value = "";
+                }}
+              />
+            </div>
+            {empty ? null : (
+              <div className="aa-dg">
+                <b>{kinds.join(" · ")}</b>
+                {c.dup ? <span>{t("{n} already in the Archive", { n: c.dup })}</span> : null}
               </div>
-            ) : (
-              <>
-                <div className={`aa-zone${empty ? " big" : ""}`}>
-                  {empty ? <div className="aa-zone-t">{t("Drop files here, or paste links and text")}</div> : null}
-                  <textarea
-                    ref={input}
-                    className="aa-in"
-                    rows={empty ? 3 : 1}
-                    placeholder={
-                      pasteKind ? t("Write something") : empty ? t("You can paste several links at once.") : t("Paste more links or text")
-                    }
-                    aria-label={t("Paste links or text")}
-                    value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
-                    onKeyDown={onKey}
-                    onPaste={onPaste}
-                  />
-                  <div className="aa-zone-a">
-                    <select
-                      aria-label={t("Paste as")}
-                      value={pasteKind ?? ""}
-                      onChange={(e) => {
-                        const kind = e.currentTarget.value;
-                        setPasteKind(isArchiveText(kind) ? kind : undefined);
-                      }}
-                    >
-                      <option value="">{t("Links and Text")}</option>
-                      <option value="text">{t("Text")}</option>
-                      <option value="transcript">{t("Transcript")}</option>
-                      <option value="questions">{t("Sign-Up Questions")}</option>
-                    </select>
-                    <Button onClick={() => picker.current?.click()}>
-                      <Paperclip aria-hidden />
-                      {t("Choose Files")}
-                    </Button>
-                  </div>
-                  <input
-                    ref={picker}
-                    type="file"
-                    multiple
-                    hidden
-                    accept={ACCEPT}
-                    onChange={(e) => {
-                      takeFiles(e.currentTarget.files);
-                      e.currentTarget.value = "";
-                    }}
-                  />
-                </div>
-                {empty ? null : (
-                  <div className="aa-dg">
-                    <b>{kinds.join(" · ")}</b>
-                    {c.dup ? <span>{t("{n} already in the Archive", { n: c.dup })}</span> : null}
-                  </div>
-                )}
-                {tray}
-              </>
             )}
+            {tray}
           </div>
         )}
       </div>

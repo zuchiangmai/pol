@@ -76,7 +76,31 @@ export function Face({
     return <ReportWallFace b={b} c={c} wide={cell.wide} rep={b.report ? reports?.get(b.report) : undefined} t={t} />;
   }
   switch (cell.kind) {
-    case "deck":
+    case "deck": {
+      if (!b.files?.length && b.take) {
+        const tp = tapes.get(b.take);
+        const snip = tp?.segs
+          .slice(0, 3)
+          .map((s) => s.text)
+          .join(" ")
+          .trim();
+        return (
+          <span className={`ar-wc-box au${snip ? " has-snip" : ""}`}>
+            <span className="ar-wc-kd">{t("Replay")}</span>
+            {snip ? (
+              <span className="ar-wc-aus">{snip}</span>
+            ) : (
+              <span className="ar-wc-wave">
+                <Wave tapes={tapes} b={b} n={cell.wide ? 72 : 18} />
+              </span>
+            )}
+            <span className="ar-wc-bd quiet">
+              <PlayIcon />
+              <span>{lengthOf(b.dur || 0)}</span>
+            </span>
+          </span>
+        );
+      }
       return (
         <span className={`ar-wc-box sl${b.pic ? " pic" : ""}`}>
           <span className="ar-wc-sltop">
@@ -88,6 +112,7 @@ export function Face({
           </span>
         </span>
       );
+    }
     case "audio": {
       const tp = b.take ? tapes.get(b.take) : undefined;
       const snip = tp?.segs

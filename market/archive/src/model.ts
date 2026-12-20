@@ -146,8 +146,12 @@ export interface ArcBlock extends CreatorCredits {
   readonly files?: readonly ArcFile[];
   readonly pages?: number;
   readonly flip?: ArcFlipSet;
+  readonly docRole?: "slides" | "file";
+  readonly transcribed?: true;
+  readonly supersededBy?: string;
   readonly deckRef?: string;
   readonly pairedRecapId?: string;
+  readonly pairedReplayId?: string;
   readonly articles?: ReadonlyMap<string, LinkedArticle>;
   readonly articleCredits?: ReadonlyMap<string, ArticleCredits>;
   readonly from: readonly string[];

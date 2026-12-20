@@ -1,12 +1,13 @@
 import type { Manuscript, ManuscriptPara } from "@pol/app-kit";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
-import { Download, FileText, Layers } from "lucide-react";
+import { Download, FileText, Layers, Play } from "lucide-react";
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Archive, Block } from "../model.ts";
 import type { Deck } from "./lib/deck.ts";
 import { articleFileName, articleHtml, manuscriptGroups, textRuns } from "./lib/edited.ts";
 import { endonym } from "./lib/flip.ts";
 import { nearWatch } from "./lib/near.ts";
+import { blockCodesOf, blockHrefOf, chanCodesOf } from "./lib/routes.ts";
 import { Pic } from "./parts.tsx";
 import { TranslateBar, type TrPref, useReading } from "./reading.tsx";
 import { MaterialCredits } from "./sharer.tsx";
@@ -304,6 +305,7 @@ const sizeOf = (n: number): string =>
 
 export function ArticleRead({
   onEditionChange,
+  inChan,
   b,
   w,
   names = { of: (did) => did },
@@ -317,6 +319,7 @@ export function ArticleRead({
 }: {
   readonly b: Block;
   readonly w: Archive;
+  readonly inChan?: string;
   readonly title?: string;
   readonly onEditionChange?: (edition: { readonly draftId: string; readonly articleLang: string } | undefined) => void;
   readonly names?: Names;
@@ -455,6 +458,38 @@ export function ArticleRead({
   const hasSlideDl = Boolean(f && slideHref);
   const hasHtmlDl = Boolean(article && face.saveText);
   const hasAnyDl = hasHtmlDl || hasSlideDl;
+  const chanCodes = useMemo(() => chanCodesOf(w), [w]);
+  const blockCodes = useMemo(() => blockCodesOf(w), [w]);
+  const pairedReplay = useMemo(() => {
+    const isOpenReplay = (x: Block | undefined): x is Block =>
+      Boolean(
+        x &&
+          !x.supersededBy &&
+          x.may.see &&
+          x.state === "open" &&
+          !x.private &&
+          (x.kind === "deck" || (x.kind === "audio" && x.transcribed === true && !x.reel)),
+      );
+    if (b.pairedReplayId) {
+      const direct = w.blocks.get(b.pairedReplayId);
+      const resolved = direct?.supersededBy ? w.blocks.get(direct.supersededBy) : direct;
+      if (isOpenReplay(resolved)) return resolved;
+    }
+    if (b.kind !== "recap") return undefined;
+    for (const srcId of b.from) {
+      const src = w.blocks.get(srcId);
+      const resolved = src?.supersededBy ? w.blocks.get(src.supersededBy) : src;
+      if (isOpenReplay(resolved)) return resolved;
+    }
+    for (const candidate of w.blocks.values()) {
+      if (!isOpenReplay(candidate)) continue;
+      if ((b.deckRef && candidate.ref === b.deckRef) || (b.event && candidate.event === b.event)) {
+        return candidate;
+      }
+    }
+    return undefined;
+  }, [b.pairedReplayId, b.kind, b.from, b.deckRef, b.event, w.blocks]);
+  const replayHref = pairedReplay ? blockHrefOf(w, pairedReplay.id, inChan || undefined, chanCodes, blockCodes) : "";
 
   const downloadArticle = async (art: Manuscript): Promise<void> => {
     if (!face.saveText) return;
@@ -486,7 +521,7 @@ export function ArticleRead({
     );
   };
 
-  const showBar = edited.manuscripts.size > 0 || hasAnyDl;
+  const showBar = Boolean(replayHref) || edited.manuscripts.size > 0 || hasAnyDl;
 
   return (
     <section ref={sectionElRef} className="ar-dk-read" aria-label={workTitle}>
@@ -494,6 +529,12 @@ export function ArticleRead({
         <div className="ar-dk-bar" ref={barRef}>
           <div className="ar-dk-playrow">
             <div className="ar-dk-acts">
+              {replayHref ? (
+                <a className="ar-dk-pill" href={replayHref}>
+                  <Play size={13} aria-hidden="true" />
+                  <span>{t("Watch Replay")}</span>
+                </a>
+              ) : null}
               <TranslateBar key={b.id} w={w} block={b} {...edited} translateTake={face.translateTake} toast={toast} t={t} />
               {hasAnyDl ? (
                 <Popover open={dlOpen} onOpenChange={setDlOpen}>

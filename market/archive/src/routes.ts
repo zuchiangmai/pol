@@ -29,8 +29,9 @@ export function blockHrefOf(
   chanCodes?: ReadonlyMap<string, string>,
   blockCodes?: ReadonlyMap<string, string>,
 ): string {
-  const b = w.blocks.get(blockId);
-  const bSeg = b ? blockSlug(w, b, blockCodes) : recordSlug(blockId, "", blockCodes ?? blockCodesOf(w));
+  const canonicalId = w.blocks.get(blockId)?.supersededBy ?? blockId;
+  const b = w.blocks.get(canonicalId);
+  const bSeg = b ? blockSlug(w, b, blockCodes) : recordSlug(canonicalId, "", blockCodes ?? blockCodesOf(w));
   if (!chanId) return `/archive/b/${bSeg}`;
   const c = w.chans.get(chanId);
   const cSeg = c ? chanSlug(w, c, chanCodes) : recordSlug(chanId, "", chanCodes ?? chanCodesOf(w));
@@ -59,14 +60,14 @@ export function resolveChanId(w: Pick<Archive, "chans">, param: string, codes?: 
 
 export function resolveBlockId(w: Pick<Archive, "blocks">, param: string, codes?: ReadonlyMap<string, string>): string {
   if (!param) return "";
-  if (w.blocks.has(param)) return param;
-  return (
-    resolveRecordSlug(
-      param,
-      w.blocks.values(),
-      (b) => b.id,
-      (b) => b.title,
-      codes ?? blockCodesOf(w),
-    )?.id ?? param
-  );
+  const found = w.blocks.has(param)
+    ? param
+    : (resolveRecordSlug(
+        param,
+        w.blocks.values(),
+        (b) => b.id,
+        (b) => b.title,
+        codes ?? blockCodesOf(w),
+      )?.id ?? param);
+  return w.blocks.get(found)?.supersededBy ?? found;
 }

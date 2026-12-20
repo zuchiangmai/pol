@@ -38,6 +38,7 @@ const EditBody = s.object({
   pics: s.optional(s.array(Pic, 12)),
   cache: s.optional(CachePack),
   bare: s.optional(s.boolean()),
+  docRole: s.optional(s.oneOf("slides", "file")),
 });
 export type Edit = Infer<typeof EditBody>;
 export const Edits = record("arc/edit", EditBody);
@@ -98,7 +99,7 @@ const SttJob = s.object({
   n: s.int(),
   job: s.string(200),
   editionCity: s.optional(s.text(600)),
-  editions: s.optional(s.array(s.object({ lang: s.oneOf("en", "zh-Hans"), attempts: s.int() }), 2)),
+  editions: s.optional(s.array(s.object({ lang: s.string(35), attempts: s.int() }), 20)),
   mode: s.optional(s.oneOf("fill", "retry", "replace")),
   source: s.optional(s.text(64)),
   paused: s.optional(s.boolean()),

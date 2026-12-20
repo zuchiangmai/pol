@@ -8,6 +8,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { type AddApi, AddSheet } from "../src/client/add.tsx";
+import { AttachSlidesSheet } from "../src/client/attach-slides.tsx";
 import { resolveBlockId } from "../src/client/lib/routes.ts";
 import { ArchiveRecap } from "../src/client/materials.tsx";
 import { deckSlidesOf, deckTakesOf } from "../src/client/take-pick.tsx";
@@ -558,218 +559,16 @@ describe("Option 2 split recording finder UI in AddSheet and Event materials", (
     return node;
   }
 
-  const click = async (selector: string) => {
-    await act(async () => get<HTMLButtonElement>(selector).click());
-  };
+  test("AddSheet and Event recap upload modal omit duplicate Replay tab, while deckTakesOf searches spoken words and hides short clips", async () => {
+    mount(<AddSheet api={addApi()} onClose={vi.fn()} onSee={vi.fn()} t={t} />);
+    expect([...document.body.querySelectorAll("button")].find((b) => b.textContent?.trim() === "回放")).toBeUndefined();
+    expect(document.body.textContent).not.toContain("创建回放");
 
-  test("shows recording own name, linked event badge, and live right-pane transcript; searches spoken words, hides short clips, auto-fills empty event, and reuses existing event slides", async () => {
-    const addDeck = vi.fn(async () => "deck-created");
-    const composeArticle = vi.fn(async () => composed);
-    const loadTapes = vi.fn(async () => undefined);
-    const onSee = vi.fn();
-    mount(<AddSheet api={addApi({ addDeck, composeArticle, loadTapes })} onClose={vi.fn()} onSee={onSee} t={t} />);
+    const takes = deckTakesOf(WORLD, EV_BIO_ID, t);
+    expect(takes.map((tk) => tk.ownName)).toContain("11");
+    expect(takes.find((tk) => tk.ownName === "Test001")?.short).toBe(true);
+    expect(takes.find((tk) => tk.id === TAPE_SLEEP.id)?.segs?.[0]?.text).toContain("第一口早餐蛋白质");
 
-    const deckTab = [...document.body.querySelectorAll("button")].find((b) => b.textContent?.trim() === "回放");
-    expect(deckTab).toBeTruthy();
-    await act(async () => {
-      deckTab?.click();
-    });
-
-    expect(loadTapes).toHaveBeenCalled();
-
-    const finder = document.body.querySelector(".aa-finder") as HTMLElement;
-    expect(finder).toBeTruthy();
-    expect(finder.textContent).toContain("11");
-    expect(finder.textContent).toContain("Biohacking Week 1");
-    expect(finder.textContent).not.toContain("Test001");
-    expect(finder.textContent).toContain("短试音 · 1");
-
-    const reader = document.body.querySelector(".aa-tk-reader") as HTMLElement;
-    expect(reader.textContent).toContain("Dr. Lin:");
-    expect(reader.textContent).toContain("HRV 心率变异性指标与二区有氧");
-
-    const searchInput = finder.querySelector('input[type="search"]') as HTMLInputElement;
-    await act(async () => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-      setter?.call(searchInput, "早餐");
-      searchInput.dispatchEvent(new Event("input", { bubbles: true }));
-      searchInput.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-
-    expect(finder.querySelectorAll(".aa-tk-card")).toHaveLength(1);
-    expect(finder.textContent).toContain("ZOOM0014.m4a");
-    expect(finder.textContent).toContain("1 处命中");
-    expect(finder.querySelector("mark")?.textContent).toBe("早餐");
-
-    await act(async () => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-      setter?.call(searchInput, "");
-      searchInput.dispatchEvent(new Event("input", { bubbles: true }));
-      searchInput.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-
-    const card11 = [...finder.querySelectorAll<HTMLButtonElement>(".aa-tk-card")].find((el) => el.textContent?.includes("11"));
-    expect(card11).toBeTruthy();
-    await act(async () => {
-      card11?.click();
-    });
-
-    expect(document.body.querySelector("#aa-dest-v")?.textContent).toContain("Biohacking Week 1");
-
-    const existingSlideBtn = [...document.body.querySelectorAll<HTMLButtonElement>(".aa-slide-chip")].find((b) =>
-      b.textContent?.includes("HRV-Protocol.pdf"),
-    );
-    expect(existingSlideBtn).toBeTruthy();
-    await act(async () => {
-      existingSlideBtn?.click();
-    });
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    expect(finder.textContent).toContain("与幻灯片吻合");
-
-    const createBtn = [...document.body.querySelectorAll<HTMLButtonElement>("button.aa-go")].find((b) =>
-      b.textContent?.includes("创建回放"),
-    );
-    expect(createBtn?.disabled).toBe(false);
-    await act(async () => {
-      createBtn?.click();
-    });
-
-    expect(composeArticle).toHaveBeenCalledExactlyOnceWith({
-      channel: EV_BIO_ID,
-      slides: SLIDE_BLOCK.id,
-      recording: TAPE_11.id,
-    });
-    expect(addDeck).not.toHaveBeenCalled();
-    await click(".aa-done-a button");
-    expect(onSee).toHaveBeenCalledWith(EV_BIO_ID, composed.href);
-  });
-
-  test("reuses public source IDs without requiring the browser to read the slides, and reports an existing result honestly", async () => {
-    const composeArticle = vi.fn(async () => ({ ...composed, created: false }));
-    const addDeck = vi.fn(async () => "deck-new");
-    const api = addApi({ composeArticle, addDeck, readSlide: async () => null });
-    mount(<AddSheet api={api} dest={EV_BIO_ID} onClose={vi.fn()} onSee={vi.fn()} t={t} />);
-    await click(".aa-mode button:last-child");
-    await click(".aa-slide-chip");
-    expect(get(".aa-opt").textContent).toBe(t("Public"));
-    const input = get<HTMLInputElement>("#aa-deck-title");
-    expect(input.value).toBe(SLIDE_BLOCK.title);
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "New edition");
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await click(".aa-go");
-    expect(composeArticle).toHaveBeenCalledExactlyOnceWith({
-      channel: EV_BIO_ID,
-      slides: SLIDE_BLOCK.id,
-      recording: TAPE_11.id,
-      title: "New edition",
-    });
-    expect(addDeck).not.toHaveBeenCalled();
-    expect(get(".aa-done-n").textContent).toBe(t("Already in the Archive", { $ctx: "Add items: group title in the tray" }));
-    expect(document.body.querySelector(".aa-done-a button")).toBeTruthy();
-  });
-
-  test("blocks private publication and a recording from another event, keeping the local upload path", async () => {
-    const composeArticle = vi.fn(async () => composed);
-    const addDeck = vi.fn(async () => "deck-new");
-    mount(<AddSheet api={addApi({ composeArticle, addDeck })} dest={EV_BIO_ID} onClose={vi.fn()} onSee={vi.fn()} t={t} />);
-    await click(".aa-mode button:last-child");
-    await click("#aa-priv");
-    await click(".aa-slide-chip");
-    const create = get<HTMLButtonElement>(".aa-go");
-    expect(create.disabled).toBe(true);
-    expect(document.body.querySelector("#aa-priv")?.getAttribute("aria-checked")).toBe("true");
-    await click("#aa-priv");
-    expect(create.disabled).toBe(false);
-    await click(".aa-tk-chip.on");
-    await click(".aa-tk-card:not(.on)");
-    expect(create.disabled).toBe(true);
-    expect(document.body.querySelector(".aa-deck [role=alert]")).toBeTruthy();
-    const audio = new File([MP3], "Local.mp3", { type: "audio/mpeg" });
-    const picker = get<HTMLInputElement>(".aa-finder input[type=file]");
-    await act(async () => {
-      Object.defineProperty(picker, "files", { value: [audio], configurable: true });
-      picker.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    await click("#aa-priv");
-    await click(".aa-go");
-    expect(composeArticle).not.toHaveBeenCalled();
-    expect(addDeck).toHaveBeenCalledExactlyOnceWith(EV_BIO_ID, { title: SLIDE_BLOCK.title, doc: expect.any(File), audio }, true, null);
-  });
-
-  test("keeps custom credits and private settings for an uploaded presentation", async () => {
-    const composeArticle = vi.fn(async () => composed);
-    const addDeck = vi.fn(async () => "deck-new");
-    mount(<AddSheet api={addApi({ composeArticle, addDeck })} dest={EV_BIO_ID} onClose={vi.fn()} onSee={vi.fn()} t={t} />);
-    await click(".aa-mode button:last-child");
-    await click(".ui-credit-row button:last-child");
-    const note = get<HTMLTextAreaElement>(".ui-credit-editor textarea");
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(note, "Original editor");
-      note.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await click(".aa-slide-chip");
-    expect(get<HTMLButtonElement>(".aa-go").disabled).toBe(true);
-    expect(get(".aa-deck [role=alert]").textContent).toBe(t("Clear custom credits to keep the original creators."));
-    const doc = new File([PDF], "Local.pdf", { type: "application/pdf" });
-    const picker = get<HTMLInputElement>(".aa-slide-chips input[type=file]");
-    await act(async () => {
-      Object.defineProperty(picker, "files", { value: [doc], configurable: true });
-      picker.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    await click("#aa-priv");
-    await click(".aa-go");
-    expect(composeArticle).not.toHaveBeenCalled();
-    expect(addDeck).toHaveBeenCalledExactlyOnceWith(EV_BIO_ID, { title: "Local", doc, take: TAPE_11.id }, true, {
-      creditText: "Original editor",
-    });
-  });
-
-  test("does not offer hidden, private, pending-review or cross-event files as public sources", () => {
-    for (const flags of [{ private: true }, { state: "hide" as const }, { waiting: true }, { event: EV_SLEEP_ID }]) {
-      const blocks = new Map(WORLD.blocks);
-      blocks.set(SLIDE_BLOCK.id, { ...SLIDE_BLOCK, ...flags });
-      blocks.set("b-11", { ...makeAudioBlock("b-11", "Session", TAPE_11, EV_BIO_ID), ...flags });
-      const w = { ...WORLD, blocks };
-      expect(deckSlidesOf(w, EV_BIO_ID)).toEqual([]);
-      expect(deckTakesOf(w, EV_BIO_ID, t).find((take) => take.id === TAPE_11.id && take.eventId === EV_BIO_ID)).toBeUndefined();
-    }
-  });
-
-  test("asks for an explicit selection when an event has multiple recordings", async () => {
-    const takes = deckTakesOf(WORLD, EV_BIO_ID, t).map((tk) => ({ ...tk, eventId: EV_BIO_ID }));
-    mount(<AddSheet api={addApi({ takes: () => takes })} dest={EV_BIO_ID} onClose={vi.fn()} onSee={vi.fn()} t={t} />);
-    await click(".aa-mode button:last-child");
-    await click(".aa-slide-chip");
-    expect(document.body.querySelector(".aa-tk-card.on")).toBeNull();
-    expect(get<HTMLButtonElement>(".aa-go").disabled).toBe(true);
-    await click(".aa-tk-card");
-    expect(get<HTMLButtonElement>(".aa-go").disabled).toBe(false);
-  });
-
-  test("does not choose a same-named event or reuse a transcript without audio", async () => {
-    const takes = deckTakesOf(WORLD, EV_BIO_ID, t)
-      .filter((tk) => tk.id !== TAPE_11.id)
-      .map((tk) => ({ ...tk, event: WORLD.dests[0]?.title ?? "" }));
-    mount(<AddSheet api={addApi({ takes: () => takes })} dest={EV_BIO_ID} onClose={vi.fn()} onSee={vi.fn()} t={t} />);
-    await click(".aa-mode button:last-child");
-    await click(".aa-slide-chip");
-    expect(document.body.querySelector(".aa-tk-card.on")).toBeNull();
-    expect(get<HTMLButtonElement>(".aa-go").disabled).toBe(true);
-    const short = [...document.body.querySelectorAll<HTMLButtonElement>(".aa-tk-chip")].find((el) => el.textContent?.includes("短试音"));
-    await act(async () => short?.click());
-    const clip = [...document.body.querySelectorAll<HTMLButtonElement>(".aa-tk-card")].find((el) => el.textContent?.includes("Test001"));
-    await act(async () => clip?.click());
-    expect(get(".aa-deck [role=alert]").textContent).toBe(t("Choose a recording with audio."));
-    expect(get<HTMLButtonElement>(".aa-go").disabled).toBe(true);
-  });
-
-  test("Event recap uses the same command and keeps the selected pair after a retryable error", async () => {
-    const composeArticle = vi.fn(async () => composed).mockRejectedValueOnce(new Error("Try again."));
     const kit = standardKit();
     const owner = {
       event: { city: CITY, event: EV_BIO_REF },
@@ -790,75 +589,105 @@ describe("Option 2 split recording finder UI in AddSheet and Event materials", (
         setPref={vi.fn(async () => undefined)}
         add={vi.fn(async () => "id1")}
         addDeck={vi.fn(async () => "deck-1")}
-        composeArticle={composeArticle}
+        composeArticle={vi.fn(async () => composed)}
         card={vi.fn(async () => null)}
         preview={() => ""}
         unpreview={() => undefined}
         firstPage={vi.fn(async () => "")}
       />,
     );
-
     const uploadBtn = box.querySelector("[data-upload]") as HTMLButtonElement;
     expect(uploadBtn).toBeTruthy();
     await act(async () => {
       uploadBtn.click();
     });
-
-    const deckTab = [...document.body.querySelectorAll("button")].find((b) => b.textContent?.trim() === "回放");
-    expect(deckTab).toBeTruthy();
-    await act(async () => {
-      deckTab?.click();
-    });
-    expect(document.body.querySelector(".aa-finder")?.textContent).toContain("11");
-    await click(".aa-slide-chip");
-    await click(".aa-go");
-    expect(get(".aa-deck [role=alert]").textContent).toBe("Try again.");
-    await click(".aa-go");
-    const sources = { channel: EV_BIO_ID, slides: SLIDE_BLOCK.id, recording: TAPE_11.id };
-    expect(composeArticle.mock.calls).toEqual([[sources], [sources]]);
+    expect([...document.body.querySelectorAll("button")].find((b) => b.textContent?.trim() === "回放")).toBeUndefined();
   });
 
-  test("picking an event by calendar date in 添加至 automatically scopes Option 2 to that event's recordings and transcript", async () => {
-    mount(<AddSheet api={addApi()} dest="" onClose={vi.fn()} onSee={vi.fn()} t={t} />);
+  test("AttachSlidesSheet pairs an existing event Slides deck in place, retries cleanly on error, and falls back to addDeck for local or private uploads", async () => {
+    const createReplay = vi.fn(async () => composed).mockRejectedValueOnce(new Error("Try again."));
+    const addDeck = vi.fn(async () => "deck-new");
+    const go = vi.fn();
+    const onClose = vi.fn();
+    const replayBlock = WORLD.blocks.get("b-11") as Block;
 
-    const deckTab = [...document.body.querySelectorAll("button")].find((b) => b.textContent?.trim() === "回放");
-    await act(async () => {
-      deckTab?.click();
+    mount(<AttachSlidesSheet w={WORLD} b={replayBlock} inChan={EV_BIO_ID} face={{ createReplay, addDeck, go }} onClose={onClose} t={t} />);
+
+    const chip = get<HTMLButtonElement>(".aa-slide-chip");
+    expect(chip.getAttribute("aria-pressed")).toBe("true");
+    expect(chip.textContent).toContain("HRV-Protocol.pdf");
+
+    const submitBtn = () =>
+      [...document.body.querySelectorAll<HTMLButtonElement>(".ui-sheet button")].find(
+        (b) => b.textContent?.trim() === "挂接课件",
+      ) as HTMLButtonElement;
+
+    await act(async () => submitBtn().click());
+    expect(get(".aa-deck [role=alert]").textContent).toBe("Try again.");
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(async () => submitBtn().click());
+    expect(createReplay).toHaveBeenCalledTimes(2);
+    expect(createReplay).toHaveBeenLastCalledWith({
+      channel: EV_BIO_ID,
+      slides: SLIDE_BLOCK.id,
+      recording: TAPE_11.id,
+      title: "11",
     });
+    expect(addDeck).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(go).toHaveBeenCalledWith(composed.href);
+  });
 
-    await click(".aa-tk-card");
-    await click(".aa-slide-chip");
-    expect(get<HTMLButtonElement>(".aa-go").disabled).toBe(false);
-    const destTrigger = document.body.querySelector<HTMLButtonElement>(".aa-dest .aa-sel");
-    expect(destTrigger).toBeTruthy();
-    await act(async () => {
-      destTrigger?.click();
-    });
+  test("AttachSlidesSheet preserves private flag and creator credits when uploading a local presentation file", async () => {
+    const createReplay = vi.fn(async () => composed);
+    const addDeck = vi.fn(async () => "deck-new");
+    const go = vi.fn();
+    const onClose = vi.fn();
+    const privateReplay: Block = {
+      ...(WORLD.blocks.get("b-11") as Block),
+      private: true,
+      creditText: "Speaker credit",
+    };
 
-    const calPop = document.body.querySelector(".aa-cal") as HTMLElement;
-    expect(calPop).toBeTruthy();
-    const dayBtns = [...calPop.querySelectorAll<HTMLButtonElement>(".ui-cal-day.ar-cal-has button")];
-    expect(dayBtns.length).toBeGreaterThanOrEqual(2);
-    const dec2Btn = dayBtns.find((b) => b.textContent?.trim() === "2");
-    expect(dec2Btn).toBeTruthy();
-    await act(async () => {
-      dec2Btn?.click();
-    });
-
-    const sleepEventRow = [...calPop.querySelectorAll<HTMLButtonElement>(".ar-cal-ev-row")].find((b) =>
-      b.textContent?.includes("Sleep Week"),
+    mount(
+      <AttachSlidesSheet w={WORLD} b={privateReplay} inChan={EV_BIO_ID} face={{ createReplay, addDeck, go }} onClose={onClose} t={t} />,
     );
-    expect(sleepEventRow).toBeTruthy();
-    await act(async () => {
-      sleepEventRow?.click();
-    });
 
-    const finder = document.body.querySelector(".aa-finder") as HTMLElement;
-    expect(finder.querySelectorAll(".aa-tk-card")).toHaveLength(1);
-    expect(finder.textContent).toContain("ZOOM0014.m4a");
-    expect(finder.textContent).toContain("本场活动 · 1");
-    expect(get<HTMLButtonElement>(".aa-go").disabled).toBe(true);
-    expect(get<HTMLInputElement>("#aa-deck-title").value).toBe("");
-    expect(document.body.querySelector(".aa-tk-reader")?.textContent).toContain("第一口早餐蛋白质");
+    const doc = new File([PDF], "Local.pdf", { type: "application/pdf" });
+    const picker = get<HTMLInputElement>(".aa-slide-chips input[type=file]");
+    await act(async () => {
+      Object.defineProperty(picker, "files", { value: [doc], configurable: true });
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const submitBtn = [...document.body.querySelectorAll<HTMLButtonElement>(".ui-sheet button")].find(
+      (b) => b.textContent?.trim() === "挂接课件",
+    );
+    await act(async () => submitBtn?.click());
+    expect(createReplay).not.toHaveBeenCalled();
+    expect(addDeck).toHaveBeenCalledExactlyOnceWith(EV_BIO_ID, { title: "11", doc, take: TAPE_11.id }, true, {
+      creditText: "Speaker credit",
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  test("does not offer hidden, private, pending-review, cross-event, or portrait A4 summary PDFs as public Slides sources", () => {
+    for (const flags of [
+      { private: true },
+      { state: "hide" as const },
+      { waiting: true },
+      { event: EV_SLEEP_ID },
+      { w: 595, h: 842 },
+      { docRole: "file" as const },
+    ]) {
+      const blocks = new Map(WORLD.blocks);
+      blocks.set(SLIDE_BLOCK.id, { ...SLIDE_BLOCK, ...flags });
+      if ("private" in flags || "state" in flags || "waiting" in flags || "event" in flags) {
+        blocks.set("b-11", { ...makeAudioBlock("b-11", "Session", TAPE_11, EV_BIO_ID), ...flags });
+        const w = { ...WORLD, blocks };
+        expect(deckTakesOf(w, EV_BIO_ID, t).find((take) => take.id === TAPE_11.id && take.eventId === EV_BIO_ID)).toBeUndefined();
+      }
+      expect(deckSlidesOf({ ...WORLD, blocks }, EV_BIO_ID)).toEqual([]);
+    }
   });
 });

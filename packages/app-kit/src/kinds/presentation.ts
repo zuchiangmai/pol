@@ -29,6 +29,42 @@ export const presentationMime = (format: PresentationFormat) =>
   PRESENTATIONS.find((p) => p.format === format)?.mime ?? "application/octet-stream";
 export const presentationLabel = (format: PresentationFormat) => PRESENTATIONS.find((p) => p.format === format)?.label ?? "";
 
+export type DocumentMaterialRole = "slides" | "file";
+
+const DOC_FILE_LABEL_RE =
+  /\b(?:transcript|subtitles?|captions?|minutes|recap|summary|handout|paper|worksheet|whitepaper)\b|逐字稿|字幕文稿|字幕|纪要|总结|整理稿|讲义|白皮书/iu;
+const SLIDE_LABEL_RE = /\.(?:pptx?|key)\.pdf$|\b(?:slides?|presentation|deck|pptx?|keynote)\b|课件|幻灯片/iu;
+
+export function classifyDocumentRole(input: {
+  readonly title?: string | undefined;
+  readonly fileName?: string | undefined;
+  readonly mime?: string | undefined;
+  readonly pages?: number | undefined;
+  readonly width?: number | undefined;
+  readonly height?: number | undefined;
+  readonly explicitRole?: DocumentMaterialRole | undefined;
+}): DocumentMaterialRole {
+  if (input.explicitRole === "slides" || input.explicitRole === "file") return input.explicitRole;
+  const format = presentationFile({
+    ...(input.fileName !== undefined ? { name: input.fileName } : {}),
+    ...(input.mime !== undefined ? { type: input.mime } : {}),
+  });
+  if (!format) return "file";
+  if (format !== "pdf") return "slides";
+  const fileName = input.fileName?.trim() ?? "";
+  if (/\.(?:pptx?|key)\.pdf$/iu.test(fileName)) return "slides";
+  const label = `${input.title ?? ""} ${fileName}`.trim();
+  if (DOC_FILE_LABEL_RE.test(label)) return "file";
+  const w = input.width ?? 0;
+  const h = input.height ?? 0;
+  if (w > 0 && h > 0) {
+    if (w <= h * 1.12) return "file";
+    if ((input.pages ?? 2) > 1) return "slides";
+  }
+  if (SLIDE_LABEL_RE.test(label)) return "slides";
+  return (input.pages ?? 0) > 1 && w === 0 && h === 0 ? "slides" : "file";
+}
+
 const googlePath = /^\/presentation\/(?:u\/\d+\/)?d\/((?:e\/)?[\w-]+)(?:\/|$)/;
 
 export function presentationLink(value: string): PresentationProvider | undefined {

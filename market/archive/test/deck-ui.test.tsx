@@ -7,6 +7,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { type AddApi, AddSheet } from "../src/client/add.tsx";
+import { AttachSlidesSheet } from "../src/client/attach-slides.tsx";
 import { ArticleRead, DeckRead } from "../src/client/deck.tsx";
 import { openInZuPost } from "../src/client/lib/zupost.ts";
 import { PlazaArticle } from "../src/client/plaza-article.tsx";
@@ -1402,18 +1403,16 @@ test.each(["transcript", "questions"])("AddSheet keeps embedded URLs in a %s", a
   expect(api.card).not.toHaveBeenCalled();
 });
 
-test("AddSheet offers standalone Slide Transcript synthesis tab, auto-selects current event recording in finder, and allows switching to local WAV upload", async () => {
+test("AddSheet omits duplicate Create Replay tab while AttachSlidesSheet upgrades a Replay in place", async () => {
   const addDeck = vi.fn(async () => "deck-new");
+  const createReplay = vi.fn(async () => ({ href: "/archive/b/upgraded", created: true }));
   const api: AddApi = {
     dests: () => WORLD.dests,
     have: () => [],
     card: async () => null,
     addItem: async () => "id1",
     addDeck,
-    takes: (chanId) => [
-      { id: TAPE.id, title: "InfoFi Talk", dur: 120_000, event: "The Future Is Tradable", inDest: chanId === "ev1" },
-      { id: "other-take", title: "Other Session", dur: 90_000, event: "Other Event" },
-    ],
+    createReplay,
     me: WORLD.me,
     people: () => [{ did: WORLD.me, name: "Alice" }],
     preview: () => "",
@@ -1421,30 +1420,49 @@ test("AddSheet offers standalone Slide Transcript synthesis tab, auto-selects cu
   };
   mount(<AddSheet api={api} dest="ev1" onClose={vi.fn()} onSee={vi.fn()} t={t} />);
   const deckTab = [...document.body.querySelectorAll("button")].find((b) => b.textContent?.trim() === "回放");
-  expect(deckTab).toBeTruthy();
-  await act(async () => {
-    (deckTab as HTMLButtonElement).click();
-  });
-  expect(document.body.textContent).toContain("InfoFi Talk");
-  expect(document.body.textContent).toContain("创建回放");
+  expect(deckTab).toBeUndefined();
+  expect(document.body.textContent).not.toContain("创建回放");
 
-  const finder = document.body.querySelector(".aa-finder") as HTMLElement;
-  expect(finder).toBeTruthy();
-  expect(finder.textContent).toContain("本场活动 · 1");
-  const selectedCard = finder.querySelector<HTMLButtonElement>('[role="option"][aria-selected="true"]');
-  expect(selectedCard).toBeTruthy();
-  expect(selectedCard?.textContent).toContain("InfoFi Talk");
-  expect(selectedCard?.textContent).toContain("2:00");
-
-  const audioInput = finder.querySelector("input[accept*='audio']") as HTMLInputElement;
-  expect(audioInput).toBeTruthy();
-  const wavFile = new File([new Uint8Array(2048)], "Full recording.wav", { type: "audio/wav" });
+  const go = vi.fn();
+  const onClose = vi.fn();
+  const { files: _files, ...deckWithoutFiles } = DECK_BLOCK;
+  const replayAudioBlock = {
+    ...deckWithoutFiles,
+    id: "audio-replay-1",
+    kind: "audio" as const,
+    transcribed: true as const,
+    event: "ev1",
+    take: TAPE.id,
+  };
+  mount(
+    <AttachSlidesSheet
+      w={{ ...WORLD, blocks: new Map([...WORLD.blocks, [replayAudioBlock.id, replayAudioBlock]]) }}
+      b={replayAudioBlock}
+      inChan="ev1"
+      face={{ addDeck, createReplay, go }}
+      onClose={onClose}
+      t={t}
+    />,
+  );
+  expect(document.body.textContent).toContain("挂接课件");
+  const picker = document.body.querySelector<HTMLInputElement>(".aa-slide-chips input[type=file]");
+  expect(picker).toBeTruthy();
+  const pdfFile = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], "Talk-Slides.pdf", { type: "application/pdf" });
   await act(async () => {
-    Object.defineProperty(audioInput, "files", { value: [wavFile], configurable: true });
-    audioInput.dispatchEvent(new Event("change", { bubbles: true }));
+    if (!picker) return;
+    Object.defineProperty(picker, "files", { value: [pdfFile], configurable: true });
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
   });
-  expect(finder.querySelector(".aa-tk-local")?.textContent).toContain("Full recording.wav");
-  expect(finder.querySelector('[role="option"][aria-selected="true"]')).toBeNull();
+  const submitBtn = [...document.body.querySelectorAll<HTMLButtonElement>(".ui-sheet button")].find(
+    (b) => b.textContent?.trim() === "挂接课件",
+  );
+  expect(submitBtn?.disabled).toBe(false);
+  await act(async () => {
+    submitBtn?.click();
+  });
+  expect(addDeck).toHaveBeenCalledTimes(1);
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(go).toHaveBeenCalledTimes(1);
 });
 
 test("DeckRead downloads slides, translated transcript, and recording, aligns page turns with AI, and switches to the edited transcript", async () => {

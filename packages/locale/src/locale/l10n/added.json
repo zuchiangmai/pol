@@ -133,9 +133,6 @@
       "ctx": "Add items: group title in the tray"
     },
     {
-      "s": "Choose an existing recording or upload a local audio file."
-    },
-    {
       "s": "{n, plural, one {# video} other {# videos}}"
     },
     {
@@ -147,12 +144,6 @@
     },
     {
       "s": "Creator"
-    },
-    {
-      "s": "Add mode"
-    },
-    {
-      "s": "Files, links & text"
     },
     {
       "s": "Choose Presentation"
@@ -475,13 +466,7 @@
       "s": "Page turns aligned automatically."
     },
     {
-      "s": "Choose a presentation first."
-    },
-    {
       "s": "Slides (PDF, PPT, PPTX, or Keynote)"
-    },
-    {
-      "s": "Leave blank to use the slides file name"
     },
     {
       "s": "No transcript of a linked recording yet."
@@ -765,6 +750,21 @@
     },
     {
       "s": "Missing Media"
+    },
+    {
+      "s": "Write Recap"
+    },
+    {
+      "s": "Watch Replay"
+    },
+    {
+      "s": "Attach Slides"
+    },
+    {
+      "s": "Mark as Slides"
+    },
+    {
+      "s": "Mark as File"
     }
   ],
   "card": [

@@ -265,7 +265,16 @@ export function tapesOf(
     for (const tr of addedTrs) {
       const file = r.translations.get(tr.body.file);
       if (!file) continue;
-      const code = translationLang(tr.body.lang);
+      const rawLang = tr.body.lang.trim();
+      if (rawLang === "") {
+        for (const s of file.segs) {
+          if (s.text.trim() !== "" && !segs.has(s.t)) {
+            segs.set(s.t, { t: s.t, d: 2000, sp: "1", text: s.text });
+          }
+        }
+        continue;
+      }
+      const code = translationLang(rawLang);
       const lang = langs.get(code) ?? new Map<number, { text: string; of: string }>();
       for (const s of file.segs) {
         const line = segs.get(s.t);
@@ -292,7 +301,7 @@ export function tapesOf(
       tr: b.tr ?? "",
       trText: [...(transcript?.tr ?? [])].sort((a, c) => a.t - c.t),
       ...(take.archived === true ? { archived: true } : {}),
-      ...(b.text !== undefined ? { text: true as const } : {}),
+      ...(b.text !== undefined || segs.size > 0 ? { text: true as const } : {}),
     };
     out.set(ref, tape);
     memo?.set(ref, { from, tape });
@@ -664,6 +673,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
         b.kind = "audio";
         b.take = take.id;
         b.dur = take.dur;
+        if (!take.reel && (take.text === true || take.segs.length > 0)) b.transcribed = true;
         boundTakes.add(take.id);
       } else if (rep) {
         b.kind = "report";
@@ -711,6 +721,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       done: false,
       take: tape.id,
       dur: tape.dur,
+      ...(!tape.reel && (tape.text === true || tape.segs.length > 0) ? { transcribed: true as const } : {}),
       from: [],
       in: [],
       state: "open",
@@ -751,6 +762,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       done: false,
       take: tape.id,
       dur: tape.dur,
+      ...(!tape.reel && (tape.text === true || tape.segs.length > 0) ? { transcribed: true as const } : {}),
       from: [],
       in: [],
       state: "open",
@@ -1171,6 +1183,9 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
         }
         editedCoverBlocks.add(b.id);
       }
+    }
+    if (b.kind === "file" && (e.body.docRole === "slides" || e.body.docRole === "file") && (own || !b.private) && e.at >= b.at) {
+      b.docRole = e.body.docRole;
     }
     if (!own) {
       if (!b.private && b.kind === "link" && validPic && e.at >= b.at) {
@@ -1770,30 +1785,66 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     if (artBlock.state !== "open" || artBlock.private) continue;
     if (linkedDeck && splitRecapKeyByDeckRef.get(linkedDeck.ref) === workKey) {
       linkedDeck.pairedRecapId = artBlock.id;
+      if (linkedDeck.state === "open" && !linkedDeck.private) artBlock.pairedReplayId = linkedDeck.id;
     }
   }
-  for (const deckBlock of blocks.values()) {
-    if (deckBlock.kind !== "deck" || deckBlock.pairedRecapId) continue;
-    const slideCid = deckBlock.files?.[0]?.file;
+  const canonicalDeckByTake = new Map<string, Block>();
+  for (const b of blocks.values()) {
+    if (b.kind !== "deck" || !b.take || b.state === "drop") continue;
+    const prev = canonicalDeckByTake.get(b.take);
+    const rank = (x: Block) => (x.state === "open" && !x.private ? 2 : x.state === "open" ? 1 : 0);
+    if (!prev || rank(b) > rank(prev) || (rank(b) === rank(prev) && b.at >= prev.at)) {
+      canonicalDeckByTake.set(b.take, b);
+    }
+  }
+  for (const b of blocks.values()) {
+    if (b.kind !== "audio" || b.reel !== undefined || !b.take || b.state === "drop") continue;
+    const deck = canonicalDeckByTake.get(b.take);
+    if (!deck) continue;
+    if (b.state === "open" && !b.private && (deck.state !== "open" || deck.private)) continue;
+    b.supersededBy = deck.id;
+  }
+  for (const replayBlock of blocks.values()) {
+    const isReplay = replayBlock.kind === "deck" || (replayBlock.kind === "audio" && replayBlock.transcribed === true && !replayBlock.reel);
+    if (!isReplay || replayBlock.supersededBy || replayBlock.pairedRecapId) continue;
+    const slideCid = replayBlock.files?.[0]?.file;
     for (const { artBlock, accepted } of acceptedArticleById.values()) {
       if (artBlock.kind !== "recap" || artBlock.state !== "open" || artBlock.private) continue;
-      if (artBlock.deckRef === deckBlock.ref) {
-        deckBlock.pairedRecapId = artBlock.id;
+      if (artBlock.deckRef === replayBlock.ref) {
+        replayBlock.pairedRecapId = artBlock.id;
+        if (replayBlock.state === "open" && !replayBlock.private && !artBlock.pairedReplayId) artBlock.pairedReplayId = replayBlock.id;
         break;
       }
-      if (!deckBlock.event || artBlock.event !== deckBlock.event) continue;
+      if (!replayBlock.event || artBlock.event !== replayBlock.event) continue;
       const groupFrom = new Set<string>();
       for (const entry of accepted.values()) {
         for (const f of entry.art.body.from ?? []) groupFrom.add(here(f));
       }
       if (
-        (deckBlock.take !== "" && groupFrom.has(deckBlock.take)) ||
+        (replayBlock.take !== "" && groupFrom.has(replayBlock.take)) ||
         (slideCid !== undefined && artBlock.files?.[0]?.file === slideCid) ||
-        groupFrom.has(deckBlock.ref)
+        groupFrom.has(replayBlock.ref)
       ) {
-        deckBlock.pairedRecapId = artBlock.id;
+        replayBlock.pairedRecapId = artBlock.id;
+        if (replayBlock.state === "open" && !replayBlock.private && !artBlock.pairedReplayId) artBlock.pairedReplayId = replayBlock.id;
         break;
       }
+    }
+  }
+  for (const { artBlock } of acceptedArticleById.values()) {
+    if (artBlock.kind !== "recap" || artBlock.state !== "open" || artBlock.private || artBlock.pairedReplayId || !artBlock.event) continue;
+    const sameEventReplays = [...blocks.values()].filter(
+      (x) =>
+        !x.supersededBy &&
+        x.event === artBlock.event &&
+        x.state === "open" &&
+        !x.private &&
+        (x.kind === "deck" || (x.kind === "audio" && x.transcribed === true && !x.reel)),
+    );
+    const preferred = sameEventReplays.find((x) => x.kind === "deck") ?? sameEventReplays[0];
+    if (preferred) {
+      artBlock.pairedReplayId = preferred.id;
+      if (!preferred.pairedRecapId) preferred.pairedRecapId = artBlock.id;
     }
   }
 
@@ -1817,6 +1868,14 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     for (const b of blocks.values()) {
       if (acceptedArticleById.has(b.id)) continue;
       applyBlockCreditUpdate(b);
+    }
+  }
+  for (const b of blocks.values()) {
+    if (!b.supersededBy) continue;
+    const deck = blocks.get(b.supersededBy);
+    if (deck && !deck.creator && !deck.creditText && (b.creator || b.creditText)) {
+      if (b.creator) deck.creator = b.creator;
+      if (b.creditText) deck.creditText = b.creditText;
     }
   }
 

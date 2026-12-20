@@ -1,3 +1,22 @@
+export const DEFAULT_EDITION_LANGS = [
+  "en",
+  "zh-Hans",
+  "zh-Hant",
+  "th",
+  "vi",
+  "id",
+  "ja",
+  "ko",
+  "ru",
+  "es",
+  "pt",
+  "de",
+  "fr",
+  "hi",
+] as const;
+
+export type DefaultEditionLang = (typeof DEFAULT_EDITION_LANGS)[number];
+
 const TRANSLATE_LINES_PER_REQUEST = 24;
 const TRANSLATE_LINES_MOST = 40;
 const TRANSLATE_CHARS_PER_REQUEST = 3600;
