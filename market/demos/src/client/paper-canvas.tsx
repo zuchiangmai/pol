@@ -208,7 +208,8 @@ export function PaperCanvasPane({
   const activeDraftId = pair
     ? (resolvedPostDraftId ?? signedDraftId ?? receiptDraftId)
     : (signedDraftId ?? receiptDraftId ?? resolvedPostDraftId);
-  const zuPostStatus = useZuPostDraftStatus(activeDraftId);
+  const sourceLang = useMemo(() => parseBodyJson(deliverable.body)?.lang, [deliverable.body]);
+  const zuPostStatus = useZuPostDraftStatus(activeDraftId, typeof sourceLang === "string" && sourceLang.trim() ? sourceLang : edition);
 
   const handleAdopt = async (target: AdoptTarget): Promise<void> => {
     const res = await adopt({ job, deliverableId: deliverable.id, target });

@@ -151,19 +151,35 @@ function targetChannelsOf(job: Readonly<Record<string, unknown>>): ReadonlyMap<s
   return map;
 }
 
-function editionStates(job: Readonly<Record<string, unknown>>, states: Readonly<Record<string, unknown>>, draftId: string) {
+function editionStates(
+  job: Readonly<Record<string, unknown>>,
+  states: Readonly<Record<string, unknown>>,
+  draftId: string,
+  requested?: string,
+) {
   const targets = new Map<string, string>();
+  const languages = new Map<string, string>();
+  const editions = new Set<string>();
   if (Array.isArray(job.targets)) {
     for (const target of job.targets) {
       if (!isPlainRecord(target) || typeof target.id !== "string" || !isPlainRecord(target.edition)) continue;
       const source = target.edition.draftId;
+      const language = target.edition.lang;
+      if (source === draftId && typeof language === "string" && language.trim()) {
+        const tag = language.trim().toLowerCase();
+        languages.set(target.id, tag);
+        editions.add(tag);
+      }
       targets.set(target.id, typeof source === "string" && !targets.has(target.id) ? source : "");
     }
   }
+  const selected = requested?.trim().toLowerCase();
+  if (!selected && editions.size > 1) return {};
   return Object.fromEntries(
     Object.entries(states).filter(([id, entry]) => {
       if (!isPlainRecord(entry)) return false;
       const assigned = targets.get(id);
+      if (editions.size && selected && languages.get(id) !== selected) return false;
       const observed = isPlainRecord(entry.inspection) ? entry.inspection.draftId : undefined;
       if (assigned !== undefined && observed !== undefined && assigned !== observed) return false;
       return (assigned ?? observed ?? (targets.size ? undefined : job.draftId)) === draftId;
@@ -171,7 +187,7 @@ function editionStates(job: Readonly<Record<string, unknown>>, states: Readonly<
   );
 }
 
-export function selectZuPostDraftStatus(rawRuns: unknown, draftId: string | undefined): ZuPostDraftStatus {
+export function selectZuPostDraftStatus(rawRuns: unknown, draftId: string | undefined, lang?: string): ZuPostDraftStatus {
   if (!draftId || !Array.isArray(rawRuns)) return EMPTY_DRAFT_STATUS;
 
   let latestRun: Readonly<Record<string, unknown>> | undefined;
@@ -181,7 +197,7 @@ export function selectZuPostDraftStatus(rawRuns: unknown, draftId: string | unde
     if (!isPlainRecord(item) || !isPlainRecord(item.job)) continue;
     const states = isPlainRecord(item.states) ? item.states : isPlainRecord(item.channels) ? item.channels : undefined;
     if (!states) continue;
-    const relevant = editionStates(item.job, states, draftId);
+    const relevant = editionStates(item.job, states, draftId, lang);
     if (!Object.keys(relevant).length) continue;
     const stamp =
       typeof item.startedAt === "number" && Number.isFinite(item.startedAt)
@@ -275,7 +291,7 @@ export function selectZuPostDraftStatus(rawRuns: unknown, draftId: string | unde
   };
 }
 
-export function useZuPostDraftStatus(draftId: string | undefined): ZuPostDraftStatus {
+export function useZuPostDraftStatus(draftId: string | undefined, lang?: string): ZuPostDraftStatus {
   const [rawRuns, setRawRuns] = useState<unknown>([]);
 
   useEffect(() => {
@@ -293,7 +309,7 @@ export function useZuPostDraftStatus(draftId: string | undefined): ZuPostDraftSt
     };
   }, []);
 
-  return useMemo(() => selectZuPostDraftStatus(rawRuns, draftId), [rawRuns, draftId]);
+  return useMemo(() => selectZuPostDraftStatus(rawRuns, draftId, lang), [rawRuns, draftId, lang]);
 }
 
 function parseDataUrlImageAttachment(nameStem: string, dataUrl: string): DemosAttachment | undefined {

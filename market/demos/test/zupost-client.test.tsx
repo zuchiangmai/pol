@@ -881,3 +881,31 @@ test("only the selected edition reaches the verification card, including its ins
   expect(selectZuPostDraftStatus(legacy, "zh").readyCount).toBe(1);
   expect(selectZuPostDraftStatus(legacy, "en").readyCount).toBe(0);
 });
+
+test("a bilingual quick job sharing a draft ID sends only the current language to the reviewer", () => {
+  const runs = [
+    {
+      job: {
+        draftId: "shared",
+        targets: ["en", "zh-Hans"].map((lang) => ({ id: lang, channel: "x-article", edition: { draftId: "shared", lang, revision: 1 } })),
+      },
+      states: Object.fromEntries(
+        ["en", "zh-Hans"].map((lang) => [
+          lang,
+          {
+            state: "draft-ready",
+            activeHandle: lang,
+            inspection: { draftId: "shared", draftUrl: "https://example.org/edit", domAudit: { titleText: lang, bodyChars: 80 } },
+          },
+        ]),
+      ),
+    },
+  ];
+  for (const lang of ["en", "zh-Hans"]) {
+    const status = selectZuPostDraftStatus(runs, "shared", lang);
+    expect(status.readyCount).toBe(1);
+    expect(status.inspections.map((i) => i.domAudit.titleText)).toEqual([lang]);
+  }
+  expect(selectZuPostDraftStatus(runs, "shared").readyCount).toBe(0);
+  expect(selectZuPostDraftStatus(runs, "shared", "fr").readyCount).toBe(0);
+});
