@@ -2784,7 +2784,7 @@ export class AgentRunner {
   }
 
   private sharesBotWorkspace(job: AgentJobRow): boolean {
-    return Boolean(job.bot && this.resolveComputerContext(job).botId === job.bot.trim().toLowerCase());
+    return Boolean(job.bot && !job.holder && !job.cap && this.resolveComputerContext(job).botId === job.bot.trim().toLowerCase());
   }
 
   private async saveJobCheckpoint(
@@ -3826,6 +3826,10 @@ export class AgentRunner {
     };
 
     const bound = job.conversationId ?? (changedMaterials ? undefined : await this.store.homeConversation(job.id));
+    if (bound !== undefined && job.conversationId === undefined && resolvedFork) {
+      const { parent } = (await (await this.store.openDurableStorage()).conversation(bound as ConversationId, BACKGROUND_CONTEXT)) ?? {};
+      if (parent?.conversationId === resolvedFork.conversationId && parent.at === resolvedFork.entryId) resolvedFork = undefined;
+    }
     if (bound !== undefined && !resolvedFork) {
       const existing = await harness.conversation(bound as ConversationId, BACKGROUND_CONTEXT);
       if (existing) {
@@ -3895,7 +3899,7 @@ export class AgentRunner {
 
     const convNum = Number(conv.id);
     this.convToJob.set(convNum, job.id);
-    this.store.updateJob(job.id, { conversationId: convNum, updatedAt: this.now() });
+    this.store.bindConversation(job.id, convNum, this.now());
     return conv;
   }
 
@@ -4542,7 +4546,7 @@ export class AgentRunner {
 
     const explicitSoul = opts?.soul !== undefined ? opts.soul.trim() || undefined : undefined;
     const cleanSchemas = opts?.pluginSchemas !== undefined ? opts.pluginSchemas.trim() || undefined : undefined;
-    if (job.bot && !editorial && !taskProject(job.clientId).projectId) {
+    if (job.bot && !job.holder && !job.cap && !editorial && privateTurn(job.clientId) && !taskProject(job.clientId).projectId) {
       const botHead = this.store.getBotHead(this.city, job.owner, job.bot);
       this.store.upsertBotHead({
         city: this.city,
@@ -6004,7 +6008,14 @@ export class AgentRunner {
           text: answer,
         });
 
-        if (postCkptJob.bot && privateTurn(job.clientId) && !taskProject(job.clientId).projectId && !this.store.recap(job.id)) {
+        if (
+          postCkptJob.bot &&
+          !job.holder &&
+          !job.cap &&
+          privateTurn(job.clientId) &&
+          !taskProject(job.clientId).projectId &&
+          !this.store.recap(job.id)
+        ) {
           const unreadInc = (item.bgTriggers ?? []).some((b) => b.incrementUnreadOnDone) ? 1 : 0;
           this.store.upsertBotHead({
             city: this.city,

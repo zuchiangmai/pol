@@ -53,7 +53,7 @@ export type Control = {
   pendingRestore?: { seq: number; sourceBot?: string };
   seq: number;
 };
-export type Change = { key: string; state?: Control; events: AgentEventRow[] };
+export type Change = { key: string; state?: Control; events: AgentEventRow[]; bind?: number };
 
 function assertControl(value: unknown): asserts value is Control {
   if (
@@ -124,6 +124,7 @@ function compact(state: Control, refs: Map<string, EntryId>) {
 
 export function createControl(storage: Storage, session: Session) {
   const archives = new Map<string, ConversationId>();
+  const previous = new Map<string, ConversationId[]>();
   const refs = new Map<string, Map<string, EntryId>>();
   const timelines = new Map<string, ConversationId>();
 
@@ -131,6 +132,8 @@ export function createControl(storage: Storage, session: Session) {
     const timeline = doc.conversationId as ConversationId;
     const archive = doc.archive as ConversationId | undefined;
     if (archive) archives.set(key, archive);
+    const earlier = (doc.previous ?? []) as ConversationId[];
+    if (earlier.length) previous.set(key, earlier);
     const state = structuredClone(doc.state as JsonObject);
     const catalog = new Map<string, EntryId>();
     const loaded = new Map<number, JsonObject>();
@@ -141,7 +144,9 @@ export function createControl(storage: Storage, session: Session) {
         if (
           !entry ||
           !(
-            (entry.conversationId === timeline && DisplayEntry.is(entry) && entry.data.key === key) ||
+            ((entry.conversationId === timeline || earlier.includes(entry.conversationId)) &&
+              DisplayEntry.is(entry) &&
+              entry.data.key === key) ||
             (entry.conversationId === archive && LegacyEvent.is(entry))
           )
         )
@@ -247,17 +252,13 @@ export function createControl(storage: Storage, session: Session) {
     if (!home) return [];
     const archive = archives.get(key);
     const rows: AgentEventRow[] = [];
-    for (const conversationId of new Set([home, ...(archive ? [archive] : [])])) {
+    for (const conversationId of new Set([home, ...(previous.get(key) ?? []), ...(archive ? [archive] : [])])) {
       let cursor: Cursor | undefined;
       do {
         const page = await storage.scanEntries({ conversationId, order: "descending" }, 128, cursor, ctx);
         for (const entry of page.items) {
           if (entry.conversationId !== conversationId) continue;
-          if (
-            !(conversationId === home && DisplayEntry.is(entry) && entry.data.key === key) &&
-            !(conversationId === archive && LegacyEvent.is(entry))
-          )
-            continue;
+          if (!(DisplayEntry.is(entry) && entry.data.key === key) && !(conversationId === archive && LegacyEvent.is(entry))) continue;
           const { seq, kind, at, payload } = entry.data;
           if (seq <= after) return rows.reverse();
           rows.push({ seq, kind, at, data: JSON.stringify(payload) });
@@ -271,15 +272,35 @@ export function createControl(storage: Storage, session: Session) {
   async function commit(changes: Change[]) {
     const saved = await session.commit(async (tx) => {
       const result = [];
-      for (const { key, state, events } of changes) {
+      for (const { key, state, events, bind } of changes) {
         if (!state) {
           const home = timelines.get(key);
           if (home) await tx.retireDoc(ThreadDoc, home);
           continue;
         }
-        const timeline = timelines.get(key) ?? (await tx.createConversation({ ownership: { kind: "ownerless" } })).id;
+        const home = timelines.get(key);
+        const seed = !home && state.restoreSeq ? state.checkpoints.find((row) => row.seq === state.restoreSeq)?.state : undefined;
+        const timeline =
+          (bind as ConversationId | undefined) ??
+          home ??
+          (seed?.conversationId && seed.entryId
+            ? await tx.forkConversation(seed.conversationId as ConversationId, seed.entryId as EntryId, {
+                ownership: { kind: "ownerless" },
+              })
+            : await tx.createConversation({ ownership: { kind: "ownerless" } })
+          ).id;
         const doc = await tx.doc(ThreadDoc, timeline);
+        if (doc.key !== undefined && doc.key !== key) throw new Error("Conflicting Pi conversation binding.");
         doc.key = key;
+        const prior = home && home !== timeline ? [home, ...(previous.get(key) ?? [])] : undefined;
+        if (prior && home) {
+          const old = await tx.doc(ThreadDoc, home);
+          if (old.key !== key) throw new Error("Invalid previous conversation.");
+          doc.previous = prior;
+          if (old.archive) doc.archive = old.archive;
+          doc.state = old.state!;
+          await tx.retireDoc(ThreadDoc, home);
+        }
         const catalog = new Map(refs.get(key));
         let seq = Number((doc.state as JsonObject | undefined)?.seq ?? 0);
         for (const event of events) {
@@ -292,16 +313,19 @@ export function createControl(storage: Storage, session: Session) {
 
         const { value, used } = compact(state, catalog);
         doc.state = value;
-        result.push({ key, timeline, catalog: used });
+        result.push({ key, timeline, catalog: used, prior });
       }
       return result;
     }, ctx);
     for (const change of changes)
       if (!change.state) {
+        previous.delete(change.key);
+        archives.delete(change.key);
         timelines.delete(change.key);
         refs.delete(change.key);
       }
-    for (const { key, timeline, catalog } of saved) {
+    for (const { key, timeline, catalog, prior } of saved) {
+      if (prior) previous.set(key, prior);
       timelines.set(key, timeline);
       refs.set(key, catalog);
     }

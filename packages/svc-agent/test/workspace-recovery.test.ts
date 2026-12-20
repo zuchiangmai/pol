@@ -201,6 +201,7 @@ test("a branch can chat before importing its files without forking Pi again", as
   const { job } = h.runner.start(asker, { ask: "Branch", fromJob: source.job });
   await h.runner.drain();
   expect(h.store.getCheckpointState(job, 2)?.workspaceSeq).toBe(1);
+  expect(await h.store.homeConversation(job)).toBe(h.store.getJob(job)?.conversationId);
   h.faults.chatOnly = false;
   h.runner.say(asker, job, "Read files");
   await h.runner.drain();
@@ -469,6 +470,7 @@ test.each([true, false])("a manual restore stays on the selected checkpoint afte
   const next = await mount(root);
   if (!queued) next.runner.say(asker, job, "After rewind");
   await next.runner.drain();
+  expect(await next.store.homeConversation(job)).toBe(next.store.getJob(job)?.conversationId);
   expect(next.history.at(-1)).toEqual(["First", "After rewind"]);
   next.runner.say(asker, job, "Next");
   await next.runner.drain();

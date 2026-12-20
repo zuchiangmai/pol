@@ -177,6 +177,11 @@ export class JobControls {
     return state;
   }
 
+  bind(key: string, conversationId: number) {
+    this.edit(key);
+    this.changes.get(key)!.bind = conversationId;
+  }
+
   append(key: string, kind: Change["events"][number]["kind"], payload: unknown, at: number) {
     const state = this.edit(key);
     const event = { kind, seq: ++state.seq, data: JSON.stringify(payload), at };

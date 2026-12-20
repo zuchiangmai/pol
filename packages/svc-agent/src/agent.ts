@@ -80,7 +80,7 @@ import {
   type ServiceSummary,
   ToolRegistry,
 } from "./tools.ts";
-import { taskProject } from "./turn-context.ts";
+import { privateTurn, taskProject } from "./turn-context.ts";
 import { WorkspaceTransferServer } from "./workspace-transfer.ts";
 
 declare module "cordis" {
@@ -399,6 +399,19 @@ export function agentProvider(opts: AgentProviderOptions): {
   const shutdown = new AbortController();
   runner.onDispose(() => shutdown.abort());
 
+  function directCaller(ctx: CallContext) {
+    if (ctx.to !== opts.city || ctx.holder !== undefined || ctx.cap !== undefined)
+      throw new SvcFailure("deny", "Only the owner can change personal assistants.");
+    return requireAsker(ctx.asker);
+  }
+
+  function personalHome(owner: string, bot: string, id?: string) {
+    const job = id ? opts.store.getOwnedJob(opts.city, owner, id) : opts.store.listJobsForOwner(opts.city, owner, 1, bot)[0];
+    return job && job.bot === bot && !job.holder && !job.cap && privateTurn(job.clientId) && !taskProject(job.clientId).projectId
+      ? job
+      : undefined;
+  }
+
   function checkDelegation(ctx: CallContext, id: string) {
     if (ctx.holder === undefined && ctx.cap === undefined) return;
     const job = opts.store.getJobInCity(opts.city, id);
@@ -627,7 +640,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         });
       },
       async "bot-home"(input, ctx) {
-        const asker = requireAsker(ctx.asker);
+        const asker = directCaller(ctx);
         const bot = input.bot.trim();
         if (!bot) throw new SvcFailure("bad", "give a non-empty bot identifier");
         const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
@@ -642,9 +655,7 @@ export function agentProvider(opts: AgentProviderOptions): {
           });
           head = opts.store.getBotHead(opts.city, owner, bot);
         }
-        const homeJob = head?.homeJobId
-          ? opts.store.getOwnedJob(opts.city, owner, head.homeJobId)
-          : opts.store.listJobsForOwner(opts.city, owner, 1, bot).find((job) => !taskProject(job.clientId).projectId);
+        const homeJob = personalHome(owner, bot, head?.homeJobId);
         const memoryCount = opts.store.countMemories(opts.city, owner, bot);
         const routineCount = opts.store.countRoutines(opts.city, owner, bot);
         const updatedAt = head?.updatedAt ?? homeJob?.updatedAt;
@@ -663,14 +674,12 @@ export function agentProvider(opts: AgentProviderOptions): {
       async "bots-status"(input, ctx) {
         const asker = requireAsker(ctx.asker);
         const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
-        const direct = ctx.to === opts.city && ctx.holder === undefined && ctx.cap === undefined;
-        const studies = direct ? opts.store.studies.bots(opts.city, owner) : undefined;
-        const botIds = [...new Set([...opts.store.listKnownBotsForOwner(opts.city, owner), ...(studies ?? [])])];
+        if (ctx.holder !== undefined || ctx.cap !== undefined || ctx.to !== opts.city) return { bots: [] };
+        const studies = opts.store.studies.bots(opts.city, owner);
+        const botIds = [...new Set([...opts.store.listKnownBotsForOwner(opts.city, owner), ...studies])];
         const bots = botIds.map((bot) => {
           const head = opts.store.getBotHead(opts.city, owner, bot);
-          const homeJob = head?.homeJobId
-            ? opts.store.getOwnedJob(opts.city, owner, head.homeJobId)
-            : opts.store.listJobsForOwner(opts.city, owner, 1, bot).find((job) => !taskProject(job.clientId).projectId);
+          const homeJob = personalHome(owner, bot, head?.homeJobId);
           const memoryCount = opts.store.countMemories(opts.city, owner, bot);
           const routineCount = opts.store.countRoutines(opts.city, owner, bot);
           const lastSummary = head?.lastSummary ?? (homeJob?.text?.trim() ? homeJob.text.trim().slice(0, 280) : undefined);
@@ -678,7 +687,7 @@ export function agentProvider(opts: AgentProviderOptions): {
           return {
             bot,
             owner,
-            ...(studies?.has(bot) ? { hasStudy: true } : {}),
+            ...(studies.has(bot) ? { hasStudy: true } : {}),
             ...(homeJob ? { job: homeJob.id, state: homeJob.state } : {}),
             unread: head?.unread ?? 0,
             memoryCount,
@@ -706,7 +715,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         return opts.store.studies.save(scope, input.base, input.state, readNow());
       },
       async "memory-list"(input, ctx) {
-        const asker = requireAsker(ctx.asker);
+        const asker = directCaller(ctx);
         const bot = input.bot.trim();
         if (!bot) throw new SvcFailure("bad", "give a non-empty bot identifier");
         const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
@@ -714,14 +723,12 @@ export function agentProvider(opts: AgentProviderOptions): {
         return { memories: items.map(publicMemory) };
       },
       async "memory-save"(input, ctx) {
-        const asker = requireAsker(ctx.asker);
+        const asker = directCaller(ctx);
         const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
-        const direct = ctx.holder === undefined && ctx.cap === undefined;
         const kind = input.kind ?? "general";
         if (kind !== "general" && kind !== "profile" && kind !== "project" && kind !== "article") {
           throw new SvcFailure("bad", "Unknown memory category.");
         }
-        if (!direct && kind !== "general") throw new SvcFailure("deny", "Only the owner can set personal preferences.");
         if (kind === "article") {
           if (!isArticleOpening(input.text)) throw new SvcFailure("bad", "Choose an article opening.");
           if (
@@ -737,7 +744,8 @@ export function agentProvider(opts: AgentProviderOptions): {
           city: opts.city,
           owner,
           bot: input.bot,
-          ...(direct ? { origin: "owner", kind } : {}),
+          origin: "owner",
+          kind,
           ...(input.id !== undefined ? { id: input.id } : {}),
           ...(topic !== undefined ? { topic } : {}),
           text: input.text,
@@ -747,7 +755,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         return { memory: publicMemory(saved) };
       },
       async "memory-delete"(input, ctx) {
-        const asker = requireAsker(ctx.asker);
+        const asker = directCaller(ctx);
         const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
         const cleanBot = input.bot.trim();
         const deleted = opts.store.deleteMemory(opts.city, owner, input.bot, input.id);
@@ -755,7 +763,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         return { deleted };
       },
       async "routine-list"(input, ctx) {
-        const asker = requireAsker(ctx.asker);
+        const asker = directCaller(ctx);
         return {
           routines: routines
             .list(requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator), input.bot)
@@ -763,13 +771,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         };
       },
       async "routine-save"(input, ctx) {
-        const asker = requireAsker(ctx.asker);
-        if (
-          (ctx.holder || ctx.cap) &&
-          (input.schedule?.trim().startsWith("draft-event:") ||
-            (input.id && opts.store.getRoutine(opts.city, input.id.trim())?.schedule?.startsWith("draft-event:")))
-        )
-          throw new SvcFailure("deny", "Only the owner can set automatic event drafts.");
+        const asker = directCaller(ctx);
         const saved = routines.save(asker, {
           ...(input.id !== undefined ? { id: input.id } : {}),
           bot: input.bot,
@@ -788,16 +790,16 @@ export function agentProvider(opts: AgentProviderOptions): {
         };
       },
       async "routine-delete"(input, ctx) {
-        const asker = requireAsker(ctx.asker);
+        const asker = directCaller(ctx);
         const deleted = routines.delete(asker, input.id, input.owner);
         return { deleted };
       },
       async "routine-run"(input, ctx) {
-        const asker = requireAsker(ctx.asker);
+        const asker = directCaller(ctx);
         return routines.runNow(asker, input.id, input.owner);
       },
       async "pass-grant"(input, ctx) {
-        const asker = requireAsker(ctx.asker);
+        const asker = directCaller(ctx);
         if (!isCoordinator(asker)) throw new SvcFailure("deny", "only coordinators issue city agent passes");
         if (!opts.citySigner) throw new SvcFailure("busy", "city signer is not configured on this host");
         const bot = normalizeCityPassBotId(input.bot);
@@ -856,7 +858,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         };
       },
       async "pass-list"(input, ctx) {
-        const asker = requireAsker(ctx.asker);
+        const asker = directCaller(ctx);
         if (!isCoordinator(asker)) throw new SvcFailure("deny", "only coordinators list city agent passes");
         const now = Math.trunc(readNow());
         const rows = opts.store.listCityPasses(opts.city, input.bot);
@@ -875,7 +877,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         };
       },
       async "pass-revoke"(input, ctx) {
-        const asker = requireAsker(ctx.asker);
+        const asker = directCaller(ctx);
         if (!isCoordinator(asker)) throw new SvcFailure("deny", "only coordinators revoke city agent passes");
         if (!opts.citySigner) throw new SvcFailure("busy", "city signer is not configured on this host");
         const bot = normalizeCityPassBotId(input.bot);

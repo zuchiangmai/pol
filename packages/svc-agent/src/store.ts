@@ -1303,6 +1303,13 @@ export class AgentStore {
     return this.db.isOpen ? this.controls.events(jobId, after).map(publicEvent) : [];
   }
 
+  bindConversation(id: string, conversationId: number, updatedAt: number) {
+    this.transaction(() => {
+      this.controls.bind(id, conversationId);
+      this.updateJob(id, { conversationId, updatedAt });
+    });
+  }
+
   updateJob(id: string, patch: UpdateJobPatch): void {
     if (!this.db.isOpen) return;
     this.transaction(() => {
@@ -1470,7 +1477,7 @@ export class AgentStore {
         JSON.stringify(
           this.controls
             .jobs(city)
-            .filter((j) => j.owner === ownerDid && j.bot)
+            .filter((j) => j.owner === ownerDid && j.bot && !j.holder && !j.cap)
             .map(({ bot, updatedAt }) => ({ bot, updatedAt })),
         ),
       ) as Array<{ bot_id?: unknown }>;
