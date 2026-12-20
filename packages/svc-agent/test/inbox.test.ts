@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -2172,12 +2172,16 @@ test.each(["before", "after", "remount"])(
   },
 );
 
-test("a later Pi admission keeps an already displayed reply unique across restarts", async () => {
+test.each(["First", "Next"])("a later Pi admission during %s keeps all replies unique across restarts", async (during) => {
   const root = workspace();
   let snapshot = "";
   const h = await mount(root, async (prompt) => {
-    if (prompt === "First") h.runner.say(asker, job, "/followup Next");
-    if (prompt === "Next") {
+    if (prompt === "First") {
+      const { submittedEventSeq } = h.store.getJob(job)!;
+      h.runner.say(asker, job, "/followup Next");
+      await vi.waitFor(() => expect(h.store.getJob(job)?.submittedEventSeq).toBeGreaterThan(submittedEventSeq));
+    }
+    if (prompt === during) {
       const { submittedEventSeq } = h.store.getJob(job)!;
       h.runner.say(asker, job, "/followup Third");
       await vi.waitFor(() => expect(h.store.getJob(job)?.submittedEventSeq).toBeGreaterThan(submittedEventSeq));
@@ -2190,7 +2194,7 @@ test("a later Pi admission keeps an already displayed reply unique across restar
   await h.runner.drain();
   await h.close();
   expect(snapshot).toBeTruthy();
-  for (const prompts of [["Next", "Third"], []]) {
+  for (const prompts of [during === "First" ? ["First", "Next", "Third"] : ["Next", "Third"], []]) {
     const again = await mount(snapshot);
     await again.runner.drain();
     const { events } = await again.runner.get(asker, job);
@@ -2260,6 +2264,7 @@ test("a new host chat commits its model, owner and request together and delivers
   const duplicateWrites: unknown[] = [];
   let checkpoints = 0;
   const reopened = vi.spyOn(h.store.runtime.harness, "submission");
+  const reread = vi.spyOn(h.store, "openDurableStorage").mockRejectedValue(new Error("Expected the committed Pi settlement"));
   const answers = new Set<number>();
   const observation = h.store.runtime.harness.observeCommits({
     advance: ({ changes }) => {
@@ -2268,6 +2273,7 @@ test("a new host chat commits its model, owner and request together and delivers
         if (c.type === "document" && c.kind === "change" && c.record.kind === ThreadDoc.definition.kind) {
           const job = asObject(asObject(c.value.state)?.job);
           const state = asObject(c.value.state);
+          if (!bindings.length && job?.state === "running") duplicateWrites.push("running before Pi admission");
           if (job?.submittedEventSeq === 1 && job.stepsUsed === 0 && !state?.envelopes) duplicateWrites.push(job.state);
           if (Array.isArray(state?.checkpoints) && state.checkpoints.length && job?.state === "running") checkpoints++;
         }
@@ -2291,11 +2297,82 @@ test("a new host chat commits its model, owner and request together and delivers
     expect(view.job.submittedEventSeq).toBe(1);
     expect(checkpoints).toBe(1);
     expect(reopened).not.toHaveBeenCalled();
+    expect(reread).not.toHaveBeenCalled();
     expect(answers.size).toBe(1);
     expect(view.events.filter((e) => e.kind === "assistant").map((e) => JSON.parse(e.data).entryId)).toEqual([...answers]);
     expect(h.vm.createdVms).toHaveLength(0);
   } finally {
+    reread.mockRestore();
     observation.detach();
+  }
+});
+
+test("only the bound Pi request can supply the chat reply when another submission settles last", async () => {
+  const root = workspace();
+  let snapshot = "";
+  const h = await mount(root, async (prompt) => {
+    if (prompt === "First") {
+      const id = await h.store.homeConversation(job);
+      if (!id) throw new Error("Missing admitted conversation");
+      const conv = await h.store.runtime.harness.conversation(id, BACKGROUND_CONTEXT);
+      await conv?.submit({ type: "input", content: "Other", requestId: "independent", whenBusy: "followUp" }, BACKGROUND_CONTEXT);
+    } else if (prompt === "Other") {
+      await h.store.persist();
+      snapshot = snapshotRunningService(root);
+    }
+    return {};
+  });
+  const { job } = h.runner.start(asker, { ...home, ask: "First" });
+  await h.runner.drain();
+  expect(h.prompts).toEqual(["First", "Other"]);
+  const view = await h.runner.get(asker, job);
+  expect(view.job).toMatchObject({ state: "done", text: "Done First" });
+  expect(view.events.filter((e) => e.kind === "assistant").map((e) => JSON.parse(e.data).text)).toEqual(["Done First"]);
+  await h.close();
+  expect(snapshot).toBeTruthy();
+  const again = await mount(snapshot);
+  await again.runner.drain();
+  const restored = await again.runner.get(asker, job);
+  expect(restored.job).toMatchObject({ state: "done", text: "Done First" });
+  expect(restored.events.filter((e) => e.kind === "assistant").map((e) => JSON.parse(e.data).text)).toEqual(["Done First"]);
+  expect(again.prompts).toEqual([]);
+});
+
+test("Pi can rebuild a missing follow-up after a second turn settles before its display", async () => {
+  const root = workspace();
+  const h = await mount(root);
+  const { job } = h.runner.start(asker, { ...home, ask: "First" });
+  await h.runner.drain();
+  const append = h.store.appendEvent.bind(h.store);
+  vi.spyOn(h.store, "appendEvent").mockImplementation((key, kind, payload, at) =>
+    kind === "user" ? { seq: h.store.maxEventSeq(key) + 1, data: JSON.stringify(payload), kind, at } : append(key, kind, payload, at),
+  );
+  let snapshot = "";
+  const observer = h.store.runtime.harness.observeCommits({
+    advance: ({ changes }) => {
+      if (changes.some((c) => c.type === "submission" && c.value.status === "done")) snapshot = snapshotRunningService(root);
+    },
+    end: () => {},
+  });
+  h.runner.say(asker, job, "Second");
+  await h.runner.drain();
+  observer.detach();
+  expect(h.prompts).toEqual(["First", "Second"]);
+  expect(snapshot).toBeTruthy();
+  cpSync(join(root, "agent-checkpoints"), join(snapshot, "agent-checkpoints"), { recursive: true });
+  for (let i = 0; i < 2; i++) {
+    const service = await mount(snapshot);
+    await service.runner.drain();
+    const frame = await service.runner.get(asker, job);
+    expect(frame.job).toMatchObject({ state: "done", text: "Done Second" });
+    expect(frame.events.filter((e) => e.kind === "user" || e.kind === "assistant").map((e) => JSON.parse(e.data).text)).toEqual([
+      "First",
+      "Done First",
+      "Second",
+      "Done Second",
+    ]);
+    expect(service.prompts).toEqual([]);
+    await service.close();
   }
 });
 

@@ -28,11 +28,11 @@ import {
   renderMemoryMarkdown,
 } from "./muse-memory.ts";
 import { ThreadDoc } from "./pi-control.ts";
+import { PolSessionMetaDoc, REPLAY_SAFE_BUILTIN_TOOLS } from "./pi-extensions.ts";
 import { RecapWait } from "./recap-wait.ts";
 import { AGENT_ROLE_IDS } from "./roles.ts";
 import { RosterStore } from "./roster.ts";
 import { SandboxLeases } from "./sandbox-leases.ts";
-import { MCP_READ_TOOLS } from "./sandbox-mcp.ts";
 import { StudyStore } from "./study.ts";
 import { privateTurn, taskProject } from "./turn-context.ts";
 
@@ -915,23 +915,10 @@ function rowToRoutine(row: Record<string, unknown>): AgentRoutineRow {
   };
 }
 
-const restartableTools = new Set([
-  "message_user",
-  "subagents",
-  "read",
-  "ls",
-  "tool_search",
-  READ_TOOL_RESULT,
-  ...MCP_READ_TOOLS,
-  "list_services",
-  "search_records",
-  "get_record",
-  "web_search",
-  "web_fetch",
-  "update_plan",
-]);
+const legacyReads = new Set([...REPLAY_SAFE_BUILTIN_TOOLS, "subagents", "read", "ls", "tool_search", READ_TOOL_RESULT, "update_plan"]);
 
-function canRestartTurn(events: readonly AgentEventRow[], requested: boolean, acceptedSeq?: number): boolean {
+function canRestartTurn(events: readonly AgentEventRow[], replay?: ReadonlyMap<string, number>, acceptedSeq?: number): boolean {
+  let requested = !!replay;
   const unsettled = new Map<string, string>();
   const signals = new Map<string, string>();
   for (const event of events) {
@@ -949,7 +936,7 @@ function canRestartTurn(events: readonly AgentEventRow[], requested: boolean, ac
     if (typeof tool !== "string" || !tool) return false;
     if (event.kind === "tool_result" || accepted) {
       if (unsettled.get(id) === tool) unsettled.delete(id);
-    } else if (event.kind !== "tool_call" || !restartableTools.has(tool)) {
+    } else if (event.kind !== "tool_call" || !(replay ? replay.has(id) && replay.get(id) === data.entryId : legacyReads.has(tool))) {
       if (unsettled.has(id) && (event.kind === "tool_call" || unsettled.get(id) !== tool)) return false;
       unsettled.set(id, tool);
     }
@@ -1022,8 +1009,8 @@ export class AgentStore {
             (change) =>
               change.type === "document" &&
               change.kind === "change" &&
-              change.record.kind === ThreadDoc.definition.kind &&
-              change.value.key === jobId,
+              ((change.record.kind === ThreadDoc.definition.kind && change.value.key === jobId) ||
+                (change.record.kind === PolSessionMetaDoc.definition.kind && change.value.jobId === jobId && change.value.admission)),
           )
         )
           fn();
@@ -1620,37 +1607,39 @@ export class AgentStore {
     return this.transaction(() => {
       const rows = this.controls
         .jobs(city)
-        .filter((job) => job.state === "running")
+        .filter(
+          (job) =>
+            job.state === "running" ||
+            (job.state === "queued" &&
+              (this.runtime.interrupted.has(job.id) || (!job.retryAt && this.controls.lastEvent(job.id, () => true)?.kind === "done"))),
+        )
         .sort((a, b) => a.updatedAt - b.updatedAt);
       const recovered: string[] = [];
       for (const job of rows) {
         this.db.prepare("update agent_computer_execution_leases set expires_at = 0 where job_id = ? and expires_at > 0").run(job.id);
         recovered.push(job.id);
-        if (job.pending || job.question) {
-          this.updateJob(job.id, { state: "waiting_approval", updatedAt: at });
-          continue;
-        }
-        const approval = job.pendingTaskId !== undefined ? this.activeApproval(job.id) : undefined;
         const admission = this.runtime.interrupted.get(job.id);
         const native = !!admission && admission.turn === job.taskId;
         if (native && admission.input.status === "unanswered" && admission.input.reason === "aborted") {
           this.finishJob(job.id, { state: "stopped", reason: "interrupted" }, at);
           continue;
         }
-        if (native && admission.seq === 1 && !this.maxEventSeq(job.id))
-          this.appendEvent(
-            job.id,
-            "user",
-            { text: job.ask, owner: job.owner, role: job.role, profile: job.profile, bot: job.bot },
-            job.createdAt,
-          );
-        if (native && admission.input.status === "done") continue;
+        if (native && admission.input.status === "done") {
+          if (job.pending || job.question || job.pendingTaskId !== undefined)
+            this.updateJob(job.id, { pending: null, question: null, pendingTaskId: null, updatedAt: at });
+          continue;
+        }
+        if (job.pending || job.question) {
+          this.updateJob(job.id, { state: "waiting_approval", updatedAt: at });
+          continue;
+        }
+        const approval = job.pendingTaskId !== undefined ? this.activeApproval(job.id) : undefined;
         const { last, turn } = this.controls.currentTurn(job.id);
         if (!native && !turn.length && last?.kind === "done") {
           this.updateJob(job.id, { state: "done", updatedAt: at });
           continue;
         }
-        if (canRestartTurn(turn, native, approval?.acceptedSeq)) {
+        if (canRestartTurn(turn, native ? admission.replay : undefined, approval?.acceptedSeq)) {
           if (native) continue;
           this.updateJob(job.id, {
             state: "queued",

@@ -71,6 +71,26 @@ test("renaming a custom provider refreshes its Pi slot while keeping requested m
   expect(models.getModels("custom:example").filter((model) => model.id === "extra")).toHaveLength(1);
 });
 
+test("removing a custom route drops its Pi provider and the former model cannot be streamed", async () => {
+  let active = true;
+  const invoke = vi.fn();
+  const models = createPolPiModels({
+    resolveCustomProviders: () => (active ? [{ id: "example", label: "Custom", baseUrl: "https://example.invalid", models: [] }] : []),
+    resolveTargets: () => [{ slot: "main", provider: "custom:example", model: "old" }],
+    invoke,
+  });
+  const model = models.getModel("custom:example", "old");
+  if (!model) throw new Error("Missing custom model");
+  active = false;
+  const result = await models.completeSimple(model, { messages: [{ role: "user", content: "Test", timestamp: 1 }] });
+  expect(result.stopReason).toBe("error");
+  expect(invoke).not.toHaveBeenCalled();
+  expect(models.getProvider("custom:example")).toBeUndefined();
+  expect(models.getModel("custom:example", "old")).toBeUndefined();
+  expect(models.getModels("custom:example")).toEqual([]);
+  expect(await models.getAuth("custom:example")).toBeUndefined();
+});
+
 test("Pi catalog costs follow model metadata across a tariff change without rebuilding the registry", () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   onTestFinished(() => {
@@ -893,6 +913,29 @@ test("marks read-only Pol and plugin tools replay-safe while keeping mutating to
   } finally {
     await h2.close(BACKGROUND_CONTEXT);
   }
+});
+
+test.each([
+  [{ edits: '{"oldText":"one","newText":"two"}' }, { edits: [{ oldText: "one", newText: "two" }] }],
+  [{ edits: { oldText: "one", newText: "two" } }, { edits: [{ oldText: "one", newText: "two" }] }],
+  [{ oldText: "keep this" }, { oldText: "keep this" }],
+])("edit uses Pi preparation without inferring a deletion for %j", async (args, expected) => {
+  const models = createPolPiModels({
+    invoke: async () => ({
+      text: "",
+      tokens: 8,
+      cut: false,
+      model: "deepseek-flash",
+      calls: [{ type: "function", id: "one", function: { name: "pol_edit", arguments: JSON.stringify({ path: "notes", ...args }) } }],
+    }),
+  });
+  const model = models.getModel("deepseek", "deepseek-flash");
+  if (!model) throw new Error("Missing model");
+  const answer = await models.completeSimple(model, {
+    tools: [{ name: "edit", description: "Edit", parameters: { type: "object", properties: {} } }],
+    messages: [{ role: "user", content: "Change notes", timestamp: 1 }],
+  });
+  expect(answer.content).toEqual([{ type: "toolCall", name: "edit", id: "one", arguments: { path: "notes", ...expected } }]);
 });
 
 test("liveDraft routed stream discards pre-visible failover candidates, locks after visible text, and normalizes single-edit partial snapshots and closeOpenBlocks without mutating upstream blocks", async () => {

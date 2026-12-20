@@ -1,5 +1,5 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { AssistantMessage } from "@earendil-works/pi-ai";
+import { type AssistantMessage, contentText } from "@earendil-works/pi-ai";
 import {
   AssistantEntry,
   type ConversationId,
@@ -72,7 +72,7 @@ function toolResultPayload(entry: EntryRecord): unknown {
   if (isPrivateMemoryTool(msg.toolName)) return { ok: !msg.isError };
   const diagnostics = entry.data?.diagnostics ?? [];
   const output = diagnostics.length ? msg.content.slice(0, -1) : msg.content;
-  const text = output.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
+  const text = contentText(output);
   return parseToolResult(
     text ||
       diagnostics

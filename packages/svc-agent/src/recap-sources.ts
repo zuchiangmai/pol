@@ -40,6 +40,7 @@ import {
   type Take,
   Takes,
   type TranscriptGap,
+  turnsForDeck,
   v02FromHeld,
 } from "@pol/app-kit";
 import type { Storage } from "@pol/host";
@@ -1041,7 +1042,13 @@ async function prepareSession(
     .filter((f) => here(f.key) === deckRef && (office.includes(f.by) || f.by === candidate.deck.by))
     .sort((a, b) => b.at - a.at)[0];
   const presentation = candidate.deck.body.files[0]?.cid;
-  const recorded = take?.body.turns?.find((t) => (t.deck ? here(t.deck) === deckRef : t.src && t.src === presentation));
+  const group = turnsForDeck(take?.body.turns, presentation, (ref) => here(ref) === deckRef);
+  const recorded =
+    group?.deck ||
+    (presentation && group?.src === presentation) ||
+    (candidate.deck.body.take && here(candidate.deck.body.take) === recording.ref && media.slideCount > 0)
+      ? group
+      : undefined;
   const sync = flip?.body.src === "auto" ? recorded : (flip?.body ?? recorded);
   const turns = sync?.flips
     .filter((f) => f.t >= 0 && (sync.end === undefined || f.t < sync.end))

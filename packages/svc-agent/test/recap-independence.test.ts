@@ -1294,6 +1294,31 @@ test.each([
   30_000,
 );
 
+test("a recap uses the Archive slide reference in preference to a reused presentation file", async () => {
+  const { dir, HOST, hostSigner, put, event, opts, now, tr } = await setupPrivateWorkshop();
+  const audio = writeRawBlob(dir, SAMPLE_M4A);
+  const pdf = writeRawBlob(dir, SAMPLE_SLIDES_PDF_4P);
+  await put(HOST, hostSigner, "arc/file", "slides", {
+    event,
+    kind: "file",
+    title: "Workshop slides",
+    file: { ...pdf, blob: blobRef(SAMPLE_SLIDES_PDF_4P, "application/pdf"), type: "application/pdf", name: "slides.pptx.pdf" },
+  });
+  await put(HOST, hostSigner, "tape/take", "lesson", {
+    event,
+    title: "Session",
+    start: now() - 7_000_000,
+    end: now() - 6_100_000,
+    text: { file: tr.cid, size: tr.size },
+    parts: [0, 1, 2].map((n) => ({ n, file: audio.cid, mime: "audio/mp4", size: audio.size, dur: 300_000, t0: n * 300_000, lv: "5" })),
+    turns: [
+      { src: pdf.cid, flips: [{ t: 1000, page: 1 }] },
+      { deck: `${HOST}~slides`, flips: [{ t: 2000, page: 2 }] },
+    ],
+  });
+  expect((await nextRecap({ ...opts, articleOnly: true }))?.source.flips).toEqual([{ t: 2000, page: 2 }]);
+});
+
 test("a personal Recap refreshes changed slides and photos on its live computer without touching other work", async () => {
   const { dir, HOST, hostSigner, put, event, opts, vm, sandbox, runner, chat } = await setupPrivateWorkshop();
   const revise = async (pdf: Uint8Array, photo: Uint8Array, extension: string) => {

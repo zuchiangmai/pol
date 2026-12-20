@@ -8,12 +8,15 @@ import {
   createRegistry,
   Harness,
   type HarnessOptions,
+  LiveDoc,
   type Registry,
   type Storage,
   type SubmissionId,
   type SubmissionRecord,
+  ToolTask,
 } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { asObject } from "@pol/svc-kit";
 import { isShortTextTool, toolResultReference } from "./ledger.ts";
 import { backupLegacyJobs, dropLegacyJobs, legacyReferences, readLegacyJobs } from "./legacy-agent.ts";
 import { type Change, type Control, createControl } from "./pi-control.ts";
@@ -24,7 +27,10 @@ type Runtime = {
   registry: Registry;
   harness: Harness;
   config?: HarnessOptions;
-  interrupted: Map<string, { turn: string; seq: number | undefined; input: SubmissionRecord; foreground: boolean }>;
+  interrupted: Map<
+    string,
+    { turn: string; seq: number | undefined; input: SubmissionRecord; foreground: boolean; replay: Map<string, number> }
+  >;
 };
 const terminal = (e: AgentEventRow) => e.kind === "done" || e.kind === "stopped" || e.kind === "error";
 const closing = new Map<string, Promise<unknown>>();
@@ -96,7 +102,10 @@ export class JobControls {
         for (const change of changes) {
           if (change.type !== "document" || change.kind !== "change" || change.record.kind !== PolSessionMetaDoc.definition.kind) continue;
           const scope = change.record.scope;
-          if (scope.kind === "conversation") owner.projectAdmission(scope.conversationId, change.value as PolSessionMetaState);
+          if (scope.kind !== "conversation") continue;
+          const meta = change.value as PolSessionMetaState;
+          if (meta.admission && changes.some((c) => c.type === "submission" && c.value.id === meta.admission?.id))
+            owner.projectAdmission(scope.conversationId, meta, runtime.config?.now?.() ?? Date.now());
         }
       },
       end: () => {},
@@ -152,12 +161,30 @@ export class JobControls {
               )
                 throw new Error("Invalid Pi submission binding.");
               owner.projectAdmission(home, meta);
-              runtime.interrupted.set(key, { turn: job.taskId, seq, input, foreground: meta.foreground !== false });
-              if (input.status === "done" || input.status === "placed") {
+              const live = input.status === "queued" || input.status === "placed" ? await harness.snapshot(LiveDoc, home, ctx) : undefined;
+              const replay = new Map<string, number>();
+              for (const slot of live?.tools ?? []) {
+                if (!slot.taskId || slot.status === "done") continue;
+                const task = await storage.task(slot.taskId, ctx);
+                if (
+                  !task ||
+                  task.conversationId !== home ||
+                  task.kind !== ToolTask.definition.name ||
+                  task.abortRequested ||
+                  task.state.status === "terminal"
+                )
+                  continue;
+                const call = asObject(task.input);
+                const checkpoint = asObject(task.state.checkpoint);
+                if (call?.kind !== "model" || call.callId !== slot.callId || typeof call.assistant !== "number") continue;
+                if (checkpoint?.phase === "call" || checkpoint?.replay === "safe") replay.set(slot.callId, call.assistant);
+              }
+              runtime.interrupted.set(key, { turn: job.taskId, seq, input, foreground: meta.foreground !== false, replay });
+              if (input.status === "done" || input.status === "placed" || live?.run?.first !== undefined) {
                 const projected = new Set(
                   events.filter((event) => event.kind === "tool_result").map((event) => JSON.parse(event.data).entryId),
                 );
-                const minEntryId = input.entry ?? meta.admission.boundary;
+                const minEntryId = live?.run?.first ?? input.entry ?? meta.admission.boundary;
                 let cursor: Cursor | undefined;
                 let assistantId: number | undefined;
                 do {
@@ -174,6 +201,19 @@ export class JobControls {
                   );
                   for (const entry of page.items) {
                     if (entry.conversationId !== home || projected.has(entry.id)) continue;
+                    if (seq === events.length + 1 && input.type === "input" && entry.id === input.entry) {
+                      const msg = entry.model?.[0];
+                      const visible = entry.kind === "pol.user" && asObject(entry.data)?.turn === job.taskId;
+                      const text =
+                        visible && msg?.role === "user" && typeof msg.content === "string" ? msg.content : seq === 1 ? job.ask : undefined;
+                      if (text)
+                        owner.append(
+                          key,
+                          "user",
+                          { text, owner: job.owner, role: job.role, profile: job.profile, bot: job.bot },
+                          msg?.timestamp ?? job.createdAt,
+                        );
+                    }
                     if (job.replyMode === "messages" && AssistantEntry.is(entry)) assistantId = entry.id;
                     const result = toolResultReference(entry, undefined, assistantId);
                     if (result) owner.append(key, "tool_result", result, entry.model?.[0]?.timestamp ?? job.updatedAt);
@@ -212,13 +252,28 @@ export class JobControls {
     }
   }
 
-  private projectAdmission(conversation: number, { jobId, admission }: PolSessionMetaState) {
+  private projectAdmission(conversation: number, { jobId, admission, owner, city, asker }: PolSessionMetaState, at?: number) {
     if (!jobId || !admission?.seq) return;
     const record = this.records.get(jobId);
     const job = record?.state.job;
-    if (!record || !job || job.conversationId !== conversation || job.taskId !== admission.turn || job.submittedEventSeq >= admission.seq)
+    if (
+      !record ||
+      !job ||
+      job.conversationId !== conversation ||
+      job.taskId !== admission.turn ||
+      job.submittedEventSeq >= admission.seq ||
+      job.owner !== owner ||
+      job.city !== city ||
+      job.asker !== asker
+    )
       return;
-    const state = { ...record.state, job: { ...job, submittedEventSeq: admission.seq } };
+    const next = { ...job, submittedEventSeq: admission.seq };
+    if (at !== undefined && job.state === "queued") {
+      Object.assign(next, { state: "running", capacityAttempts: 0, retryAt: 0, queuedRoutine: false, updatedAt: at });
+      delete next.error;
+      delete next.stopReason;
+    }
+    const state = { ...record.state, job: next };
     this.records.set(jobId, { ...record, state });
   }
 

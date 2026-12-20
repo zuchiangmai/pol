@@ -373,9 +373,11 @@ test.each([
   "shown",
   "result",
   "resultLive",
+  "resultQueued",
   "resultShort",
   "resultShown",
   "child",
+  "beforeApproval",
   "wait",
   "decision",
   "signal",
@@ -406,14 +408,24 @@ test.each([
       disk.updateJob(id, { state: "queued", capacityAttempts: 1, retryAt: now, updatedAt: now });
       await disk.close();
     }
-    const result = invoke(stage === "wait" ? "approve" : "resume");
-    const approved = ["result", "resultLive", "resultShown", "wait", "decision", "signal", "steers"].includes(stage);
+    const result = invoke(stage === "wait" || stage === "beforeApproval" ? "approve" : "resume");
+    const approved = [
+      "result",
+      "resultLive",
+      "resultQueued",
+      "resultShown",
+      "beforeApproval",
+      "wait",
+      "decision",
+      "signal",
+      "steers",
+    ].includes(stage);
     const stopped = stage === "stop" || stage === "skip";
     expect(result.state).toBe(stopped ? "stopped" : "done");
     if (stage === "resultShort") expect(result.messages).toEqual(["Reading."]);
     if (stage.startsWith("result")) {
       expect(result.events.filter((kind: string) => kind === "tool_result")).toHaveLength(1);
-      expect(result.events.filter((kind: string) => kind === "assistant")).toHaveLength(1);
+      expect(result.events.filter((kind: string) => kind === "assistant")).toHaveLength(stage === "resultQueued" ? 2 : 1);
     }
     if (!stopped)
       expect(result.text).toBe(["answer", "missing", "shown", "retry", "resume"].includes(stage) ? "Already answered." : "Combined.");
@@ -428,13 +440,15 @@ test.each([
     expect(readFileSync(join(root, "calls"), "utf8").trim().split("\n")).toEqual(
       stage === "resume"
         ? ["request", "request"]
-        : stage === "steers"
-          ? ["request", "Please assist.|Again", "Please assist.|Again|Again|Later"]
-          : stage === "child"
-            ? ["request", "child", "child", "summary"]
-            : approved || stage === "resultShort"
-              ? ["request", "summary"]
-              : ["request"],
+        : stage === "resultQueued"
+          ? ["request", "summary", "Please assist.|Later"]
+          : stage === "steers"
+            ? ["request", "Please assist.|Again", "Please assist.|Again|Again|Later"]
+            : stage === "child"
+              ? ["request", "child", "child", "summary"]
+              : approved || stage === "resultShort"
+                ? ["request", "summary"]
+                : ["request"],
     );
   },
   70000,
