@@ -478,6 +478,9 @@ test("slide-less event Recaps save to standalone arc/article without deck, group
   });
   await device.settle();
 
+  const wrongLanguage = await ops.archiveRecap.run({ job: request.job, deliverableId: "recap-en", lang: "zh-Hans" });
+  expect(wrongLanguage.ok).toBe(false);
+  expect(device.records("arc/article")).toHaveLength(0);
   const savedEn = await ops.archiveRecap.run({ job: request.job, deliverableId: "recap-en", lang: "en", editedWithAgent: true });
   expect(savedEn.ok).toBe(true);
   const retried = await ops.archiveRecap.run({ job: request.job, deliverableId: "recap-en", lang: "en" });

@@ -461,7 +461,10 @@ export async function archiveVerifiedRecap(opts: {
     return writeConflict();
   const lang = translationLang(input.lang);
   const selected = task.deliverables.find((d) => d.id === draft.id);
-  const preview = selected && previewDeliverable(selected);
+  if (!selected) return writeConflict();
+  const metadata = postArticleMetaOf(selected);
+  if (metadata.lang && translationLang(metadata.lang) !== lang) return writeConflict();
+  const preview = previewDeliverable(selected);
   if (preview?.kind !== "post_article") return writeConflict();
   const hasAudioInput = Boolean(source.audio || source.parts?.length);
   if ((hasAudioInput && !source.recordingParts?.length) || (!source.transcript && !source.audio))
@@ -577,7 +580,7 @@ export async function archiveVerifiedRecap(opts: {
     view: cityView,
     event: happening,
     deckCreators: matchedDeck?.body.creator,
-    explicitSpeakers: postArticleMetaOf(draft).speakers,
+    explicitSpeakers: metadata.speakers,
   });
 
   const work = `recap-${recapBlockId(`${source.event}\0${compiled.recording}`).slice(0, 32)}`;

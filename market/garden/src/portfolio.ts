@@ -281,7 +281,6 @@ function collectPortfolio(index: CreatorCatalogue, owner: string, nameOf?: (did:
       const parent = entry.isBasedOn?.[0];
       const possibleDeck = parent ? index.read(parent) : undefined;
       const deckReading = possibleDeck?.id.includes("/arc/deck/") ? possibleDeck : undefined;
-      if (source.article.creditsCleared) continue;
       const attribution = buildAttribution(entry, ev.reading, deckReading, ownerId, true, index, nameOf);
       if (!attribution.credits.some((credit) => credit.owner)) continue;
       seenArticleIds.add(entry.id);

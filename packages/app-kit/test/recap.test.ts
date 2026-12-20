@@ -56,6 +56,8 @@ test("story metadata keeps alt text separate from the visible caption and valida
   const edition = { edition: "story", verbatim: undefined, subtitle: "About time" };
   expect(read([figure, cue], edition)?.blocks[0]).toEqual(figure);
   expect(read([figure, cue], { ...edition, subtitle: "line one\nline two" })).toBeUndefined();
+  expect(read([figure, cue], { ...edition, workKind: "article" })).toBeUndefined();
+  expect(read([figure, cue], { ...edition, eventRef: "different-event" })).toBeUndefined();
   expect(read([{ ...figure, alt: "x".repeat(1001) }, cue], edition)).toBeUndefined();
 });
 

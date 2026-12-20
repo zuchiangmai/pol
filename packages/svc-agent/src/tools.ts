@@ -1507,7 +1507,13 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
 
       function articleBody(body: Record<string, unknown> | undefined, subtitle: unknown = body?.subtitle) {
         if (!body) return parsedBody;
-        const legacyLead = body.lead === undefined && body.revise === undefined && subtitle === undefined && summary !== title;
+        const legacyLead =
+          body.workKind === undefined &&
+          body.eventRef === undefined &&
+          body.lead === undefined &&
+          body.revise === undefined &&
+          subtitle === undefined &&
+          summary !== title;
         return { ...body, title, subtitle, ...(legacyLead ? { lead: summary } : {}) };
       }
 

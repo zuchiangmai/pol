@@ -249,6 +249,7 @@ export function readRecapEdition(raw: string, source: RecapSource, extraBlobs: r
     return;
   }
   if (!RecapEdition.is(draft)) return;
+  if (draft.workKind === "article" || (draft.eventRef !== undefined && draft.eventRef !== source.event)) return;
   if (draft.subtitle !== undefined && !manuscriptSubtitle(draft.subtitle, undefined, draft.lead)) return;
   const { blocks, edition } = draft;
   if (!blocks.some((b) => b.kind === "paragraph" && (draft.verbatim ? b.text?.trim() : recapProse(b.text)))) return;

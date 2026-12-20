@@ -2078,7 +2078,7 @@ test("PlazaArticle renders both legacy deck-split Recaps and slide-less standalo
         t={t}
       />,
     );
-    expect(preview.querySelector(".ar-preview-title")?.textContent).toBe("Fireside Recap");
+    expect(preview.querySelector(".ar-preview-title")?.textContent).toBe("Dr. Chen on Fireside Recap");
     expect(preview.querySelector(".ar-preview-meta")?.textContent).toContain("Dr. Chen");
     expect(preview.textContent).not.toContain("Zu Agent");
     await act(async () => root?.unmount());
@@ -2098,7 +2098,7 @@ test("PlazaArticle renders both legacy deck-split Recaps and slide-less standalo
     );
     await act(async () => {});
     expect(openDeck).not.toHaveBeenCalled();
-    expect(slideLessBox.querySelector(".ar-ms-subhead")?.textContent).toBe("What we learnt together");
+    expect(slideLessBox.textContent).not.toContain("What we learnt together");
     expect(slideLessBox.querySelector(".ar-ms-text p.lead")?.textContent).toBe("A slide-less talk with room photos.");
     expect(slideLessBox.querySelector(".ar-ms-text figure img")?.getAttribute("src")).toBe("blob:bafy-hall");
     expect(slideLessBox.querySelector(".ar-ms-text figcaption")).toBeNull();

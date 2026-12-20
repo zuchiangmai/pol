@@ -24,7 +24,7 @@ export function named(ids: readonly string[], me: string, names: Names): Creator
     .sort((a, b) => Number(b.did === me) - Number(a.did === me) || a.name.localeCompare(b.name));
 }
 
-export function creatorLink(person: Creator, w: Archive, names: Names) {
+function creatorLink(person: Creator, w: Archive, names: Names) {
   const did = person.did;
   const label = person.name ?? (did ? names.of(did) : "");
   const href = did ? `/@${personSlug(did, names.handle?.(did), w.residents).replace(/^@/, "")}` : person.url;

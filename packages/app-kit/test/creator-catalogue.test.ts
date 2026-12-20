@@ -479,7 +479,7 @@ test("indexes standalone slide-less Recaps with event photos and authored Articl
   expect(recaps.some((r) => r.id === essayId)).toBe(false);
 });
 
-test("enriches did-less speaker credits from event performers or decks, classifies post/note as related, and propagates cover and about", () => {
+test("keeps name-only speakers unlinked, classifies post/note as related, and propagates cover and about", () => {
   const tom = "did:web:tom.example";
   const coSpeaker = "did:web:cospeaker.example";
   const device = start(probe, { me: publisher, residents: [tom, coSpeaker, host, editor, publisher], now: at });
@@ -583,13 +583,14 @@ test("enriches did-less speaker credits from event performers or decks, classifi
   const postId = `zu://${publisher}/post/note/copied-credit-post`;
 
   expect(index.read(namedRecapId)?.creator).toEqual([
-    { did: tom, name: "  tom   sanderson ", roleName: "Speaker" },
+    { name: "  tom   sanderson ", roleName: "Speaker" },
     { did: editor, name: "Editorial", roleName: "Editor" },
   ]);
   expect(index.profile(coSpeaker).some((r) => r.id === namedRecapId)).toBe(false);
 
   const tomRows = index.profile(tom);
-  expect(tomRows.find((r) => r.id === namedRecapId)).toMatchObject({
+  expect(tomRows.some((r) => r.id === namedRecapId)).toBe(false);
+  expect(index.eventArticles("zu://" + host + "/ev/event/talk-named").find((r) => r.id === namedRecapId)).toMatchObject({
     role: "creator",
     about: "Key findings from the morning lecture.",
     coverCid: "bafkrei-sanderson-cover",
@@ -602,13 +603,8 @@ test("enriches did-less speaker credits from event performers or decks, classifi
     cover: { cid: "bafkrei-sanderson-cover", type: "image/jpeg", size: 64_000, w: 1600, h: 900 },
   });
 
-  expect(tomRows.find((r) => r.id === aliasRecapId)).toMatchObject({
-    role: "creator",
-    creator: [
-      { name: "Dr. T.S.", roleName: "Speaker" },
-      { did: tom, name: "Tom Sanderson", roleName: "Speaker" },
-    ],
-  });
+  expect(tomRows.some((r) => r.id === aliasRecapId)).toBe(false);
+  expect(index.read(aliasRecapId)?.creator).toEqual([{ name: "Dr. T.S.", roleName: "Speaker" }]);
 
   expect(tomRows.find((r) => r.id === postId)).toMatchObject({
     kind: "post",
