@@ -1,0 +1,214 @@
+import { failure, start } from "@pol/app-kit/testing";
+import type { description } from "@pol/contract/svc/agent";
+import type { Ret, ValueMap } from "@pol/zu";
+import { expect, onTestFinished, test, vi } from "vitest";
+import * as demos from "../src/index.ts";
+import type { DemosModel } from "../src/model.ts";
+import type { DemosCtx } from "../src/studio.ts";
+
+const owner = "did:zu:owner";
+const city = "did:zu:city";
+type Snapshot = Ret<typeof description, "get">;
+interface Stream {
+  after: number;
+  job: string;
+  next: (snapshot: Snapshot) => Promise<void> | void;
+  end: (error?: Error) => void;
+  closed: boolean;
+}
+
+async function setup() {
+  const streams: Stream[] = [];
+  const list = vi.fn(async (): Promise<ValueMap> => ({ jobs: [] }));
+  const delays: number[] = [];
+  let starts = 0;
+  const app = {
+    ...demos,
+    apply(ctx: DemosCtx) {
+      const agent = ctx["svc.agent"];
+      if (!agent) throw new Error("Missing service");
+      demos.apply({
+        ...ctx,
+        clock: {
+          ...ctx.clock,
+          pause: async (ms = 0) => {
+            if (ms < 200) return;
+            delays.push(ms);
+            await new Promise(() => {});
+          },
+        },
+        "svc.agent": {
+          ...agent,
+          watch(method, input, next, end) {
+            expect(method).toBe("get");
+            const channel = { after: Number(input.after), job: input.job, next, end, closed: false };
+            streams.push(channel);
+            return () => {
+              channel.closed = true;
+            };
+          },
+        },
+      });
+    },
+  };
+  const device = start(app, {
+    me: owner,
+    city,
+    roles: ["coordinator"],
+    services: {
+      async agent(call, input): Promise<ValueMap> {
+        if (call === "state") return { key: "ok" };
+        if (call === "start") return { job: String(++starts), bot: String(input.bot), owner, role: "general", state: "running" };
+        if (call === "stop") return { job: String(input.job), state: "stopped" };
+        if (call === "get") throw failure("deny");
+        if (call === "list") return list();
+        return { jobs: [], bots: [], memories: [], routines: [] };
+      },
+    },
+  });
+  onTestFinished(() => device.dispose());
+  await device.settle();
+  delays.length = 0;
+  const model = device.model<DemosModel>("demos");
+  const stream = async (index: number) => {
+    await vi.waitFor(() => expect(streams[index]).toBeDefined());
+    const result = streams[index];
+    if (!result) throw new Error("Missing subscription");
+    return result;
+  };
+  return { device, stream, model, streams, delays, list, active: () => model.sources.state.getSnapshot().active };
+}
+
+const frame: Snapshot = { job: "1", owner, bot: "pol", steps: 1, tokens: 10, state: "running", events: [] };
+const user = { seq: 1, at: 1, kind: "user", data: '{"text":"Read this"}' };
+const reply = { seq: 2, at: 2, kind: "assistant", data: '{"text":"Ready"}' };
+
+test("one job stream carries drafts, resumes from the accepted cursor and detaches on completion without reads", async () => {
+  const { device, model, active, stream, streams, delays } = await setup();
+  expect((await model.commands.dispatch.run({ ask: "Read this", bot: "pol" })).ok).toBe(true);
+  const first = await stream(0);
+  expect(first.after).toBe(0);
+  await first.next({ ...frame, events: [user], draftText: "Re" });
+  const cached = device.kept.get("demos/tasks\u00001");
+  const events = active()?.events;
+  await first.next({ ...frame, draftText: "Rea" });
+  expect(cached).toBeDefined();
+  expect(device.kept.get("demos/tasks\u00001")).toBe(cached);
+  expect(active()?.events).toBe(events);
+  expect(active()?.draftText).toBe("Rea");
+  model.wake?.();
+  expect(streams).toHaveLength(1);
+  expect(delays).toHaveLength(0);
+  first.end(failure("offline"));
+  await vi.waitFor(() => expect(delays).toHaveLength(1));
+  model.wake?.();
+  const next = await stream(1);
+  expect(first.closed).toBe(true);
+  expect(next.after).toBe(1);
+  await first.next({ ...frame, state: "failed", error: "Stale" });
+  expect(active()?.state).toBe("running");
+  await next.next({ ...frame, events: [user, reply], state: "done", text: "Ready" });
+  next.end();
+  await vi.waitFor(() => expect(next.closed).toBe(true));
+  expect(active()?.events.map((e) => e.seq)).toEqual([1, 2]);
+  expect(active()?.text).toBe("Ready");
+  expect(device.calls.filter((c) => c.call === "get")).toHaveLength(0);
+});
+
+test.each(["wake", "refresh"])("a single response from an older host stays idle until %s resumes its cursor", async (action) => {
+  const { model, stream, streams, delays, active } = await setup();
+  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  const first = await stream(0);
+  await first.next({ ...frame, events: [user] });
+  first.end();
+  expect(first.closed).toBe(true);
+  expect(delays).toHaveLength(0);
+  expect(streams).toHaveLength(1);
+  if (action === "wake") model.wake?.();
+  else await model.commands.configure.run({ refresh: true });
+  const resumed = await stream(1);
+  expect(resumed.after).toBe(1);
+  await resumed.next({ ...frame, state: "done", events: [reply], text: "Ready" });
+  expect(active()?.text).toBe("Ready");
+  expect(resumed.closed).toBe(true);
+});
+
+test("a delayed history response cannot restart a job completed by its stream", async () => {
+  const { device, model, list, stream, streams, active } = await setup();
+  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  const first = await stream(0);
+  await first.next({ ...frame, events: [user] });
+  list.mockImplementationOnce(async () => {
+    await first.next({ ...frame, events: [reply], state: "done", text: "Ready" });
+    return {
+      jobs: [{ job: "1", owner, bot: "pol", steps: 1, tokens: 10, state: "running", ask: "Read this", createdAt: 1, updatedAt: 2 }],
+    };
+  });
+  model.wake?.();
+  await device.settle();
+  expect(active()?.state).toBe("done");
+  expect(active()?.text).toBe("Ready");
+  expect(streams).toHaveLength(1);
+});
+
+test("stopping a private job rejects late drafts and accepts the confirmed stop at its cursor", async () => {
+  const { model, stream, active } = await setup();
+  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  const first = await stream(0);
+  await first.next({ ...frame, events: [user], draftText: "Re" });
+  expect((await model.commands.stop.run({ job: "1" })).ok).toBe(true);
+  const final = await stream(1);
+  expect(first.closed).toBe(true);
+  expect(final.after).toBe(1);
+  await first.next({ ...frame, draftText: "Late" });
+  await final.next({ ...frame, draftText: "Earlier" });
+  expect(active()?.state).toBe("stopped");
+  expect(active()?.draftText).toBeUndefined();
+  await final.next({ ...frame, state: "stopped", stopReason: "stopped by user", events: [{ seq: 2, kind: "stopped", at: 2, data: "{}" }] });
+  expect(active()?.events.at(-1)?.kind).toBe("stopped");
+  expect(final.closed).toBe(true);
+});
+
+test("a stream with the wrong owner is refused without saving a private reply or retrying", async () => {
+  const { model, stream, active, delays } = await setup();
+  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  const first = await stream(0);
+  await first.next({ ...frame, owner: "did:zu:other", state: "done", text: "Private" });
+  expect(first.closed).toBe(true);
+  expect(delays).toHaveLength(0);
+  expect(active()?.text).toBeUndefined();
+  expect(model.sources.state.getSnapshot().error).toBeTruthy();
+});
+
+test("account changes discard in-flight snapshots and cancel the subscription", async () => {
+  const { device, model, stream, active } = await setup();
+  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  const stale = await stream(0);
+  device.as("did:zu:other", ["coordinator"]);
+  await device.settle();
+  expect(stale.closed).toBe(true);
+  await stale.next({ ...frame, state: "done", text: "Private" });
+  expect(active()).toBeUndefined();
+});
+
+test("group chat shares the push transport and cancels a stopped speaker before any late delegation", async () => {
+  const { model, device, stream, streams } = await setup();
+  const change = model.groupChat;
+  if (!change) throw new Error("Missing group chat");
+  const members = ["writer", "reader"];
+  for (const name of members) await model.commands.saveBot.run({ id: name, name });
+  const id = await change({ type: "save", title: "Authors", members });
+  if (!id) throw new Error("No group");
+  await change({ id, type: "send", text: "Read this" });
+  const first = await stream(0);
+  await first.next({ ...frame, bot: "writer", events: [user] });
+  await first.next({ ...frame, bot: "writer", state: "done", text: "Review\nNEXT: reader" });
+  const second = await stream(1);
+  expect(first.closed).toBe(true);
+  await change({ id, type: "stop" });
+  expect(second.closed).toBe(true);
+  await second.next({ ...frame, job: "2", bot: "reader", state: "done", text: "Late\nNEXT: writer" });
+  expect(model.sources.state.getSnapshot().groups?.[0]?.messages.map((m) => m.text)).toEqual(["Read this", "Review"]);
+  expect(streams).toHaveLength(2);
+  expect(device.calls.filter((c) => c.call === "get")).toHaveLength(0);
+});

@@ -15,7 +15,7 @@ import * as client from "../src/client/index.ts";
 import * as demosApp from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
 import type { DemosCtx } from "../src/studio.ts";
-import { backoffBaseMs, isRetryableError, jitterMs, openTaskWatch, type TaskWatchEnd } from "../src/watch.ts";
+import { backoffBaseMs, isRetryableError, jitterMs } from "../src/watch.ts";
 
 vi.hoisted(() => {
   globalThis.localStorage?.clear();
@@ -46,7 +46,7 @@ function seedCoordinator(device: ReturnType<typeof start>): void {
   });
 }
 
-test("openTaskWatch survives >= 12 consecutive transient errors with jittered exponential backoff, preserves incremental cursor on wake, and terminates on permanent 4xx refusals", async () => {
+test("retry policy backs off with jitter and never retries permanent 4xx refusals", () => {
   expect([1, 2, 3, 4, 5, 6, 12].map(backoffBaseMs)).toEqual([400, 800, 1600, 3200, 6400, 10_000, 10_000]);
   expect(jitterMs(10_000, () => 0)).toBe(10_000);
   expect(jitterMs(10_000, () => 1)).toBe(5_000);
@@ -79,78 +79,6 @@ test("openTaskWatch survives >= 12 consecutive transient errors with jittered ex
   ]) {
     expect(isRetryableError(permanent)).toBe(false);
   }
-
-  const sleepDurations: number[] = [];
-  const cursors: number[] = [];
-  let detached = 0;
-  let attempt = 0;
-
-  const handle = openTaskWatch({
-    startCursor: 1,
-    pause: async (ms = 0) => {
-      sleepDurations.push(ms);
-    },
-    random: () => 0.5,
-    onDetach: () => {
-      detached += 1;
-    },
-    fetchSnapshot: async (cursor) => {
-      cursors.push(cursor);
-      attempt += 1;
-      if (attempt <= 14) {
-        throw attempt % 2 === 1 ? failure("busy", "agent/get: 503", "agent", "get") : failure("offline", "agent/get: 0", "agent", "get");
-      }
-      return { kind: "done" };
-    },
-  });
-  handle.start();
-  const end: TaskWatchEnd = await handle.closed;
-  expect(end).toEqual({ kind: "ended" });
-  expect(detached).toBe(1);
-  expect(attempt).toBe(15);
-  expect(cursors[0]).toBe(1);
-  expect(cursors.at(-1)).toBe(0);
-  expect(sleepDurations.slice(0, 7)).toEqual([300, 600, 1200, 2400, 4800, 7500, 7500]);
-  expect(sleepDurations).toHaveLength(14);
-
-  let permanentAttempts = 0;
-  const refusedWatch = openTaskWatch({
-    startCursor: 1,
-    pause: async () => {},
-    random: () => 0,
-    fetchSnapshot: async () => {
-      permanentAttempts += 1;
-      throw failure("auth", "agent/get: 401", "agent", "get");
-    },
-  });
-  refusedWatch.start();
-  const refusedEnd = await refusedWatch.closed;
-  expect(permanentAttempts).toBe(1);
-  expect(refusedEnd.kind).toBe("failed");
-
-  const wakeCursors: number[] = [];
-  let wakeFetches = 0;
-  const incrementalWatch = openTaskWatch({
-    startCursor: 3,
-    pause: async () => {
-      if (wakeFetches === 1) incrementalWatch.wake();
-    },
-    random: () => 0,
-    fetchSnapshot: async (cursor) => {
-      wakeCursors.push(cursor);
-      wakeFetches += 1;
-      if (wakeFetches === 1) {
-        return { kind: "continue", nextCursor: 5, delayMs: 400 };
-      }
-      if (wakeFetches === 2) {
-        return { kind: "continue", nextCursor: 7, delayMs: 150 };
-      }
-      return { kind: "done" };
-    },
-  });
-  incrementalWatch.start();
-  expect(await incrementalWatch.closed).toEqual({ kind: "ended" });
-  expect(wakeCursors).toEqual([3, 5, 7]);
 });
 
 test("survives 14 consecutive transient busy/offline errors on agent.get and transitions UI out of running on recovery", async () => {
@@ -236,7 +164,7 @@ test("link/state up and browser wake events interrupt parked sleeps without dupl
   await applyLanguages(["en"]);
   let phase: "outage" | "recovered" | "streaming" = "outage";
   let parkedBackoffs = 0;
-  let parkedPolls = 0;
+  let idleReads = 0;
   const releaseParked: (() => void)[] = [];
   const watchedJob = "dm_wake_active";
   const backgroundJob = "dm_wake_bg";
@@ -258,7 +186,7 @@ test("link/state up and browser wake events interrupt parked sleeps without dupl
               });
             }
             if (ms >= 150 && phase === "streaming" && incrementalGets === 1) {
-              parkedPolls += 1;
+              idleReads += 1;
               return new Promise<void>((resolve) => {
                 releaseParked.push(resolve);
               });
@@ -459,7 +387,9 @@ test("link/state up and browser wake events interrupt parked sleeps without dupl
     phase = "streaming";
     const startedIncremental = await model.commands.dispatch.run({ ask: "Incremental wake", bot: "pol" });
     expect(startedIncremental.ok).toBe(true);
-    await vi.waitFor(() => expect(parkedPolls).toBe(1));
+    await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.events.at(-1)?.seq).toBe(2));
+    expect(incrementalGets).toBe(1);
+    expect(idleReads).toBe(0);
     window.dispatchEvent(new Event("focus"));
     await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.state).toBe("done"));
     const incrementalCalls = device.calls.filter((c) => c.call === "get" && c.input.job === incrementalJob);

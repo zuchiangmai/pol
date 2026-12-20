@@ -1,8 +1,9 @@
+import type { description } from "@pol/contract/svc/agent";
+import type { Ret } from "@pol/zu";
 import { inferBotIdForTask } from "./bots.ts";
 import {
   type AgentRoleId,
   type DemosEventItem,
-  type DemosPending,
   type DemosScope,
   type DemosTaskDetail,
   extractErrorEventText,
@@ -12,73 +13,26 @@ import {
 } from "./model.ts";
 import { parseCheckpointList, parseDeliverableList, parsePending, parsePlanList, parseQuestion } from "./storage.ts";
 
-export interface RemoteAgentGetPayload {
-  readonly projectId?: string;
-  readonly profile?: string;
-  readonly job?: string;
-  readonly bot?: string;
-  readonly owner?: string;
-  readonly role?: string;
-  readonly state: string;
-  readonly steps: number | bigint;
-  readonly tokens: number | bigint;
-  readonly text?: string;
-  readonly draftText?: string;
-  readonly pollMs?: number | bigint;
-  readonly stopReason?: string;
-  readonly unread?: number | bigint;
-  readonly error?: string;
-  readonly pending?: DemosPending;
-  readonly question?: { readonly callId: string; readonly prompt: string; readonly options: readonly string[] };
-  readonly plan?: readonly { readonly title: string; readonly status: string }[];
-  readonly checkpoints?: readonly {
-    readonly seq: number | bigint;
-    readonly label: string;
-    readonly createdAt: number | bigint;
-    readonly bytes: number | bigint;
-  }[];
-  readonly deliverables?: readonly {
-    readonly id: string;
-    readonly kind: string;
-    readonly title: string;
-    readonly summary: string;
-    readonly body: string;
-    readonly createdAt: number | bigint;
-    readonly blobs?: readonly {
-      readonly path: string;
-      readonly cid: string;
-      readonly mime: string;
-      readonly size: number | bigint;
-      readonly alt?: string;
-    }[];
-  }[];
-  readonly events: readonly {
-    readonly seq: number | bigint;
-    readonly kind: string;
-    readonly at: number | bigint;
-    readonly data: string;
-  }[];
-}
+type Snapshot<T> = { readonly [K in keyof T]: Snapshot<T[K]> };
+export type RemoteAgentGetPayload = Snapshot<Ret<typeof description, "get">>;
+type RemoteAgentListedJob = Ret<typeof description, "list">["jobs"][number];
 
-interface RemoteAgentListedJob {
-  readonly job: string;
-  readonly bot?: string;
-  readonly owner?: string;
-  readonly role?: string;
-  readonly state: string;
-  readonly ask: string;
-  readonly steps: number | bigint;
-  readonly tokens: number | bigint;
-  readonly deliverableCount?: number | bigint;
-  readonly checkpointCount?: number | bigint;
-  readonly createdAt: number | bigint;
-  readonly updatedAt: number | bigint;
+function mergeEvents(remote: Pick<RemoteAgentGetPayload, "events">, existing?: readonly DemosEventItem[]) {
+  const incomingEvents: DemosEventItem[] = remote.events.map((ev) => ({
+    seq: Number(ev.seq),
+    kind: ev.kind,
+    at: Number(ev.at),
+    data: ev.data,
+  }));
+  const baseEvents = existing ? existing.filter((e) => e.seq > 0) : [];
+  const incomingSeqs = new Set(incomingEvents.map((e) => e.seq));
+  return [...baseEvents.filter((e) => !incomingSeqs.has(e.seq)), ...incomingEvents].sort((a, b) => a.seq - b.seq);
 }
 
 export function mergeRemoteTaskSnapshot(params: {
   readonly timing?: DemosTaskDetail["timing"];
   readonly jobId: string;
-  readonly remote: RemoteAgentGetPayload;
+  readonly remote: Omit<RemoteAgentGetPayload, "job"> & { readonly job?: string };
   readonly existing?: DemosTaskDetail | undefined;
   readonly cityDid: string;
   readonly now: number;
@@ -90,15 +44,8 @@ export function mergeRemoteTaskSnapshot(params: {
   const role: AgentRoleId = isAgentRole(remote.role) ? remote.role : (existing?.role ?? "general");
   const bot = inferBotIdForTask(role, remote.bot ?? existing?.bot);
 
-  const incomingEvents: DemosEventItem[] = remote.events.map((ev) => ({
-    seq: Number(ev.seq),
-    kind: ev.kind,
-    at: Number(ev.at),
-    data: ev.data,
-  }));
-  const baseEvents = appendEvents && existing ? existing.events.filter((e) => e.seq > 0) : [];
-  const incomingSeqs = new Set(incomingEvents.map((e) => e.seq));
-  const events = [...baseEvents.filter((e) => !incomingSeqs.has(e.seq)), ...incomingEvents].sort((a, b) => a.seq - b.seq);
+  const events =
+    appendEvents && existing && !remote.events.length ? existing.events : mergeEvents(remote, appendEvents ? existing?.events : undefined);
 
   const userEventAsk = (() => {
     const firstUser = events.find((e) => e.kind === "user");
@@ -125,7 +72,6 @@ export function mergeRemoteTaskSnapshot(params: {
     remote.state === "failed" ? (remote.error ?? extractErrorEventText(events)) : remote.state === "queued" ? remote.error : undefined;
   const liveDraft =
     typeof remote.draftText === "string" && remote.draftText.trim() && remote.state === "running" ? remote.draftText : undefined;
-  const pollMs = remote.pollMs !== undefined ? Number(remote.pollMs) : undefined;
   const stopReason = typeof remote.stopReason === "string" && remote.stopReason.trim() ? remote.stopReason.trim() : undefined;
   const unread = remote.unread !== undefined ? Number(remote.unread) : undefined;
 
@@ -142,7 +88,6 @@ export function mergeRemoteTaskSnapshot(params: {
     tokens: Number(remote.tokens),
     ...(mergedText !== undefined ? { text: mergedText } : {}),
     ...(liveDraft !== undefined ? { draftText: liveDraft } : {}),
-    ...(pollMs !== undefined && Number.isFinite(pollMs) ? { pollMs } : {}),
     ...(stopReason !== undefined ? { stopReason } : {}),
     ...(unread !== undefined && Number.isFinite(unread) ? { unread } : {}),
     ...(resolvedError !== undefined ? { error: resolvedError } : {}),

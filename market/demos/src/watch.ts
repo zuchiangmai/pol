@@ -1,3 +1,6 @@
+import type { DemosCtx } from "./bus.ts";
+import type { RemoteAgentGetPayload } from "./remote.ts";
+
 const MAX_RETRY_AFTER_MS = 5 * 60_000;
 const WATCH_BACKOFF_BASE_MS = 400;
 const WATCH_BACKOFF_MAX_MS = 10_000;
@@ -21,12 +24,6 @@ export function isRetryableError(error: unknown): boolean {
   return status >= 500 || status === 429 || status === 425 || status === 408;
 }
 
-export function randomFraction(randomBytes: (count: number) => Uint8Array): number {
-  const b = randomBytes(4);
-  const u32 = (((b[0] ?? 0) << 24) | ((b[1] ?? 0) << 16) | ((b[2] ?? 0) << 8) | (b[3] ?? 0)) >>> 0;
-  return u32 / 0x1_0000_0000;
-}
-
 export function jitterMs(ms: number, random: () => number): number {
   return Math.round(ms - (random() * ms) / 2);
 }
@@ -41,131 +38,120 @@ function retryDelayMs(error: unknown, backoffMs: number, random: () => number): 
   if (typeof asked === "number" && Number.isFinite(asked) && asked >= 0) {
     return Math.min(Math.max(asked, backoffMs), MAX_RETRY_AFTER_MS);
   }
-  return error === undefined ? backoffMs : jitterMs(backoffMs, random);
+  return jitterMs(backoffMs, random);
 }
 
-export type TaskWatchEnd = { readonly kind: "ended" | "stopped" } | { readonly kind: "failed"; readonly error: unknown };
-
-type TaskWatchStep =
-  | { readonly kind: "stop" | "done" }
-  | {
-      readonly kind: "continue";
-      readonly nextCursor: number;
-      readonly delayMs: number;
-    };
-
-export interface TaskWatchHandle {
-  readonly closed: Promise<TaskWatchEnd>;
-  start(): void;
-  stop(): Promise<TaskWatchEnd>;
-  wake(): void;
+interface Subscription {
+  stop(): void;
+  wake(reconnect?: boolean): void;
 }
 
-interface OpenTaskWatchOptions {
-  readonly startCursor: number;
-  readonly pause: ((ms?: number) => Promise<void>) | undefined;
-  readonly random: () => number;
-  readonly fetchSnapshot: (cursor: number) => Promise<TaskWatchStep>;
-  readonly onDetach?: () => void;
-}
+export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.agent" | "clock" | "random">) {
+  const active = new Map<string, Subscription>();
+  const cancel = (job: string) => active.get(job)?.stop();
+  const random = () => (ctx.random.bytes(1)[0] ?? 0) / 256;
 
-export function openTaskWatch(options: OpenTaskWatchOptions): TaskWatchHandle {
-  let ended: TaskWatchEnd | undefined;
-  let started = false;
-  let cursor = options.startCursor;
-  let consecutiveErrors = 0;
-  let resetCursor = false;
-  let wakeEpoch = 0;
-  let interruptSleep: (() => void) | undefined;
-  let resolveClosed: ((end: TaskWatchEnd) => void) | undefined;
-  const closed = new Promise<TaskWatchEnd>((resolve) => {
-    resolveClosed = resolve;
-  });
+  function follow(
+    job: string,
+    after: number,
+    apply: (snap: RemoteAgentGetPayload, cursor: number) => void | Promise<void>,
+  ): Promise<RemoteAgentGetPayload | undefined> {
+    cancel(job);
+    return new Promise((resolve, reject) => {
+      let failures = 0;
+      let generation = 0;
+      let detach: (() => void) | undefined;
+      let waiting = false;
+      let refresh = false;
 
-  const clearSleep = (): void => {
-    const fn = interruptSleep;
-    interruptSleep = undefined;
-    fn?.();
-  };
-
-  const terminate = (end: TaskWatchEnd): TaskWatchEnd => {
-    if (ended !== undefined) return ended;
-    ended = end;
-    clearSleep();
-    options.onDetach?.();
-    resolveClosed?.(end);
-    return end;
-  };
-
-  const sleep = async (ms: number, epoch: number): Promise<void> => {
-    if (ended !== undefined || wakeEpoch !== epoch) return;
-    const pause = options.pause;
-    if (!pause) {
-      terminate({ kind: "ended" });
-      return;
-    }
-    let cancel: (() => void) | undefined;
-    const woken = new Promise<void>((resolve) => {
-      cancel = resolve;
-      interruptSleep = resolve;
+      const release = () => {
+        generation++;
+        const close = detach;
+        detach = undefined;
+        close?.();
+      };
+      const finish = (snapshot?: RemoteAgentGetPayload, error?: unknown) => {
+        active.delete(job);
+        release();
+        if (error !== undefined) reject(error);
+        else resolve(snapshot);
+      };
+      const connect = () => {
+        release();
+        waiting = false;
+        refresh = false;
+        const attempt = generation;
+        const agent = ctx["svc.agent"];
+        if (!agent) {
+          waiting = true;
+          return;
+        }
+        const watch = "watch" in agent ? agent.watch : undefined;
+        const receive = async (snapshot: RemoteAgentGetPayload) => {
+          if (generation !== attempt) return;
+          try {
+            await apply(snapshot, after);
+          } catch (error) {
+            if (generation === attempt) finish(undefined, error);
+            return;
+          }
+          if (generation !== attempt) return;
+          failures = 0;
+          if (snapshot.state !== "running" && snapshot.state !== "queued") return finish(snapshot);
+          for (const event of snapshot.events) after = Math.max(after, Number(event.seq));
+        };
+        const end = (error?: unknown) => {
+          if (generation !== attempt) return;
+          if (error !== undefined && !isRetryableError(error)) return finish(undefined, error);
+          release();
+          waiting = true;
+          if (error === undefined || !ctx.clock.pause) {
+            if (refresh) connect();
+            return;
+          }
+          const pending = generation;
+          const delay = retryDelayMs(error, backoffBaseMs(++failures), random);
+          void ctx.clock.pause(delay).then(
+            () => {
+              if (pending === generation) connect();
+            },
+            (err: unknown) => {
+              if (pending === generation) finish(undefined, err);
+            },
+          );
+        };
+        try {
+          if (!watch) {
+            void agent.call("get", { job, after }).then(receive).then(end, end);
+            return;
+          }
+          const close = watch("get", { job, after }, receive, end);
+          if (attempt === generation) detach = close;
+          else close();
+        } catch (error) {
+          end(error);
+        }
+      };
+      active.set(job, {
+        stop: () => finish(),
+        wake: (reconnect) => {
+          if (waiting || reconnect) connect();
+          else refresh = true;
+        },
+      });
+      connect();
     });
-    try {
-      await Promise.race([pause(ms), woken]);
-    } finally {
-      if (interruptSleep === cancel) interruptSleep = undefined;
-    }
-  };
-
-  const pump = async (): Promise<void> => {
-    while (ended === undefined) {
-      const epoch = wakeEpoch;
-      const requestCursor = resetCursor ? 0 : cursor;
-      resetCursor = false;
-      try {
-        const step = await options.fetchSnapshot(requestCursor);
-        if (ended !== undefined) return;
-        consecutiveErrors = 0;
-        if (step.kind !== "continue") {
-          terminate({ kind: "ended" });
-          return;
-        }
-        if (step.nextCursor > cursor) cursor = step.nextCursor;
-        await sleep(step.delayMs, epoch);
-      } catch (error) {
-        if (ended !== undefined) return;
-        if (!isRetryableError(error)) {
-          terminate({ kind: "failed", error });
-          return;
-        }
-        resetCursor = true;
-        if (wakeEpoch !== epoch) {
-          consecutiveErrors = 0;
-          continue;
-        }
-        consecutiveErrors += 1;
-        await sleep(retryDelayMs(error, backoffBaseMs(consecutiveErrors), options.random), epoch);
-      }
-    }
-  };
-
-  const wake = (): void => {
-    if (ended !== undefined) return;
-    wakeEpoch += 1;
-    consecutiveErrors = 0;
-    clearSleep();
-  };
+  }
 
   return {
-    closed,
-    start(): void {
-      if (started || ended !== undefined) return;
-      started = true;
-      void pump();
+    follow,
+    has: (job: string) => active.has(job),
+    cancel,
+    cancelAll: () => {
+      for (const subscription of active.values()) subscription.stop();
     },
-    stop(): Promise<TaskWatchEnd> {
-      terminate({ kind: "stopped" });
-      return closed;
+    wake: (reconnect = false) => {
+      for (const subscription of active.values()) subscription.wake(reconnect);
     },
-    wake,
   };
 }
