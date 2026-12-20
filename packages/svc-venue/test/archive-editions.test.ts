@@ -163,7 +163,7 @@ export async function setupHarness(opts: { readonly translateCalls: string[]; re
   await root.cities.settled();
 
   let offset = 0;
-  const deliver = async (actor: TestActor, type: string, key: string, body: ValueMap): Promise<void> => {
+  const deliver = async (actor: TestActor, type: string, key: string, body: ValueMap, futureAt?: number): Promise<void> => {
     const storage = root.records.storage;
     const isRole = type === ROLE_TYPE;
     const latestRole = isRole ? root.cities.chain(cityId.actor.did).chain.at(-1) : undefined;
@@ -176,7 +176,7 @@ export async function setupHarness(opts: { readonly translateCalls: string[]; re
         : 0
       : existing.reduce((m, r) => Math.max(m, Number(r.header.at)), 0);
     offset += 1;
-    const at = Math.max(Math.trunc(storage.now()) - 20_000 + offset, maxPrev + 1);
+    const at = Math.max(futureAt ?? Math.trunc(storage.now()) - 20_000 + offset, maxPrev + 1);
     const bCid = bodyCid(body);
     const signed = await signRecord(
       {
@@ -799,6 +799,13 @@ describe("city workflow replay handoff", () => {
     expect(h.root.records.storage.existing(h.cityDid)?.atPath(DeckMaterials.type, before[0]?.key ?? "")).toHaveLength(1);
     expect(h.listCityRecords(DeckFlips.type)).toHaveLength(1);
     resumed();
+  });
+
+  test("does not disclose or act on clock-deferred changes to public material", async () => {
+    const { h, board, m, data } = await boardFixture();
+    await h.deliver(h.speaker, FileMaterials.type, "slides", { ...data.slide, title: "Scheduled version" }, Date.now() + 900000);
+    const rows = await board.scan(0);
+    expect(rows).toEqual([m]);
   });
 
   test("refuses withdrawn authority and a changed source, even while work is queued", async () => {

@@ -45,7 +45,7 @@ import {
 } from "@pol/app-kit/kinds";
 import type { MadeBlobs, Stat, Storage } from "@pol/host";
 import type { AiBudget } from "@pol/svc-kit";
-import { type BlobRef, Cid, decode, resolvePath, type ValueMap } from "@pol/zu";
+import { type BlobRef, Cid, decode, isHeldBack, resolvePath, type ValueMap } from "@pol/zu";
 import { cityArchiveWork, type VenueWork, venueAttempt } from "./billing.ts";
 import { manuscriptToTraditionalChinese, toTraditionalChinese } from "./hant.ts";
 import { type CuratedVenuePhoto, isDeckHumanEdited, type VenueComposer, type VenueTranscriber } from "./pipeline.ts";
@@ -142,11 +142,14 @@ function normalizeSttHintLangs(langs: readonly string[]): string[] {
 
 export function selectRecords<T>(storage: Storage, cityDid: string, type: string, fits: (val: unknown) => val is T): ActiveRecord<T>[] {
   const out: ActiveRecord<T>[] = [];
+  const now = Math.trunc(storage.now());
+  const lookup = (id: string) => storage.activeLookup(id, now);
   for (const store of storage.holders({ type, to: cityDid })) {
     const keys = new Set<string>();
     for (const { header } of store.select({ type, to: cityDid })) keys.add(header.key);
     for (const key of keys) {
-      const top = resolvePath(store.atPath(type, key), storage.lookup).refersTo;
+      const active = store.atPath(type, key).filter((r) => !isHeldBack(r.header.at, now));
+      const top = resolvePath(active, lookup).refersTo;
       if (!top || top.header.to !== cityDid || top.header.body === null) continue;
       const bytes = store.getBody(top.header.body);
       const body = bytes ? decode(bytes) : undefined;
@@ -168,10 +171,13 @@ export function selectRecords<T>(storage: Storage, cityDid: string, type: string
 
 export function collectHiddenKeys(storage: Storage, cityDid: string, officeDids: ReadonlySet<string>): Set<string> {
   const hidden = new Set<string>();
+  const now = Math.trunc(storage.now());
+  const lookup = (id: string) => storage.activeLookup(id, now);
   for (const store of storage.holders({ type: Hidden.type, to: cityDid })) {
     if (!officeDids.has(store.did)) continue;
     for (const { header } of store.select({ type: Hidden.type, to: cityDid })) {
-      const top = resolvePath(store.atPath(Hidden.type, header.key), storage.lookup).refersTo;
+      const active = store.atPath(Hidden.type, header.key).filter((r) => !isHeldBack(r.header.at, now));
+      const top = resolvePath(active, lookup).refersTo;
       if (top && top.header.to === cityDid && top.header.body !== null) hidden.add(header.key);
     }
   }

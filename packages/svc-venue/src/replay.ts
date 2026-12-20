@@ -14,12 +14,16 @@ import {
   groupBy,
   HostLists,
   type HostsBody,
+  IntakeGrants,
   inferPresentationSlides,
   Reviews,
   readTranscript,
   readTranslation,
+  SourceAccounts,
   Trash,
   type TrashBody,
+  VisitorPolicy,
+  visitorsAllowed,
 } from "@pol/app-kit/kinds";
 import { readLive } from "@pol/boot/config";
 import { type CityView, citySeatMaps } from "@pol/contract/city";
@@ -73,6 +77,9 @@ function eventsOf(storage: Storage, view: CityView) {
     [],
     selectRecords(storage, did, Reviews.type, (v): v is { ok: boolean } => Reviews.fits(v)),
     {
+      grants: selectRecords(storage, did, IntakeGrants.type, (v): v is { on: boolean; key?: string } => IntakeGrants.fits(v)),
+      accounts: selectRecords(storage, did, SourceAccounts.type, SourceAccounts.fits),
+      allowVisitors: visitorsAllowed(view, selectRecords(storage, did, VisitorPolicy.type, VisitorPolicy.fits)),
       edits: selectRecords(storage, did, Edits.type, (v): v is EventBody => Edits.fits(v)),
       hosts: selectRecords(storage, did, HostLists.type, (v): v is HostsBody => HostLists.fits(v)),
       trash: selectRecords(storage, did, Trash.type, (v): v is TrashBody => Trash.fits(v)),
@@ -144,8 +151,8 @@ function inventory(opts: VenueEngineOptions, view: CityView, gaps?: PublicReplay
           deck.body.files[0]?.cid !== first?.body.file.cid ||
           !deck.body.from?.includes(take.ref) ||
           !first ||
-          !deck.body.from.includes(first.ref) ||
-          !isPublicOpen([deck.ref, sha256Hex(deck.ref)], new Set([deck.by]), !!deck.body.private, hidden, marks, office))) ||
+          !deck.body.from.includes(first.ref))) ||
+      (!!ref && !isPublicOpen([ref, sha256Hex(ref)], new Set([city]), !!deck?.body.private, hidden, marks, office)) ||
       (!!key && (isDeckHumanEdited(storage, city, key) || (!deck && !!storage.existing(city)?.atPath(DeckMaterials.type, key).length))) ||
       (!!turns && turns.src !== "auto");
     const conflict = slides.length > 1 || (recordings.get(eventRef)?.length ?? 0) > 1;
