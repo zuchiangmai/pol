@@ -174,12 +174,13 @@ export async function reviewRecap(input: ReviewInput): Promise<void> {
   const result = await input.callModel({
     slot: "writing",
     think: false,
-    maxTokens: 600,
+    maxTokens: 4096,
     messages: [
       { role: "system", content: prompt },
       { role: "user", content: reviewData(input), ...(input.slides?.length ? { images: input.slides.map((s) => s.image) } : {}) },
     ],
   });
   input.signal.throwIfAborted();
+  if (result.cut) throw new Error("Fact review reached its output limit. Stop and report the incomplete review.");
   requireApproval(result.text, input.draft.blocks.length);
 }
