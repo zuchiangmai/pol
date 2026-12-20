@@ -1,5 +1,5 @@
 import { isHandle, normalizeHandle } from "@pol/zu";
-import { appId, RESERVED_NAMES, SHORT_NAME } from "./market.ts";
+import { appId, isCityBoard, RESERVED_NAMES, SHORT_NAME } from "./market.ts";
 
 /** The page that draws an address nothing answers to. */
 export const MISSING_PAGE = "shell.missing";
@@ -394,6 +394,7 @@ export function leadOf(
   if (apps !== undefined) {
     const id = /^\/app\/([a-z2-7]{26})(?:\/|$)/.exec(path)?.[1];
     if (id !== undefined && !apps.some((a) => a.id === id)) {
+      if (isCityBoard(id)) return { kind: "app", name: "", title: "", id };
       const shipped = [...SHIPPED_APPS].find(([name]) => appId(POL, name) === id);
       return { kind: "app", name: shipped?.[0] ?? "", title: shipped?.[1] ?? "", id };
     }
@@ -405,6 +406,7 @@ export function leadOf(
   const to = moved(path);
   if (to !== undefined) return lead(to);
   const [first = ""] = path.slice(1).split("/");
+  if (first === "board") return { kind: "app", name: "", title: "", id: appId(POL, first) };
   const title = SHIPPED_APPS.get(first);
   if (title !== undefined) return { kind: "app", name: first, title };
   if (V02_GONE.has(first)) return { kind: "gone" };

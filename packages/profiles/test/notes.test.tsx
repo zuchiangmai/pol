@@ -161,3 +161,13 @@ test("one of V0.2's apps at its old address is missing until it is installed; th
   await vi.waitFor(() => expect(app.querySelector(".bb")).not.toBeNull(), { timeout: 5000 });
   expect(app.querySelector(".v2page")).toBeNull();
 }, 30_000);
+
+test("a resident following a board link sees no board title in the page or tab", async () => {
+  const { ctx, app } = await open();
+  ctx.layout.go("/board?task=review");
+  await vi.waitFor(() => expect(app.querySelector(".v2page .ui-empty-title")?.textContent).toBe("工坊中没有此应用"), {
+    timeout: 5000,
+  });
+  expect(app.textContent).not.toMatch(/城邦看板|City Board/);
+  expect(document.title).not.toMatch(/城邦看板|City Board/);
+}, 30_000);
