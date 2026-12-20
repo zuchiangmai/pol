@@ -1,7 +1,10 @@
 import {
   detectArticleLang,
   fillTranscriptGaps,
+  manuscriptSubtitle,
+  RECAP_SUBTITLE_MAX,
   type RecapSource,
+  RecapSpeakers,
   readRecapEdition,
   readTranscript,
   recapProse,
@@ -195,8 +198,13 @@ function checkHeadingText(value: unknown) {
     );
 }
 
-export function recapSession(site: string | undefined, material: Uint8Array | undefined) {
+export function recapSession(site: string | undefined, material: Uint8Array | undefined, source: RecapSource) {
   const data = material && asObject(JSON.parse(new TextDecoder().decode(material)));
+  if (
+    (data?.event !== undefined && data.event !== source.event) ||
+    (data?.recordingRef !== undefined && (typeof data.recordingRef !== "string" || !source.from.includes(data.recordingRef)))
+  )
+    throw new Error("The staged session does not match the current event and recording. Load its materials again.");
   const context = {
     ...(typeof data?.eventTitle === "string" ? { eventTitle: data.eventTitle.slice(0, 300) } : {}),
     ...(typeof data?.session === "string" ? { recording: data.session.slice(0, 300) } : {}),
@@ -213,14 +221,33 @@ export function recapSession(site: string | undefined, material: Uint8Array | un
   return { context, archiveUrl };
 }
 
+export function recapSpeakers(body: Record<string, unknown> | undefined): string[] | undefined {
+  const names = body?.speakers ?? (typeof body?.speaker === "string" && body.speaker.trim() ? [body.speaker] : undefined);
+  if (names === undefined) return;
+  if (!RecapSpeakers.is(names) || names.some((name) => /[\r\n]/u.test(name) || /^(?:did:|https?:)/iu.test(name.trim())))
+    throw new Error("Include up to 12 verified names in body.speakers, each on one line of up to 160 characters.");
+  return [...new Set(names.map(normalize))];
+}
+
+export function recapAlt(value: unknown) {
+  if (value === undefined) return;
+  if (typeof value !== "string" || value.length > 1000) throw new Error("Use up to 1000 characters for image alt text.");
+  checkArticleText(value);
+  return value.trim() || undefined;
+}
+
 export function recapSubtitle(value: unknown, title: unknown, lead: unknown) {
   if (value === undefined || (typeof value === "string" && !value.trim())) return;
-  if (typeof value !== "string" || value.trim().length > 160 || /[\r\n]/u.test(value.trim()))
-    throw new Error("Write body.subtitle as one line of up to 160 characters, or omit it.");
-  const subtitle = value.trim();
+  const subtitle = manuscriptSubtitle(
+    value,
+    typeof title === "string" ? normalize(title) : undefined,
+    typeof lead === "string" ? normalize(lead) : undefined,
+  );
+  if (!subtitle)
+    throw new Error(
+      `Write body.subtitle as one line of up to ${RECAP_SUBTITLE_MAX} characters distinct from the title and lead, or omit it.`,
+    );
   checkArticleText(subtitle);
-  if ([title, lead].some((part) => typeof part === "string" && normalize(part) === normalize(subtitle)))
-    throw new Error("Give body.subtitle a distinct detail from the title and lead, or omit it. Preserve the complete lead.");
   return subtitle;
 }
 
@@ -248,14 +275,17 @@ function correctedDraft(request: Record<string, unknown>, read: ReadAttempts): R
   if (!attempt) throw new Error("That draft version is unavailable for this article and the current event materials.");
   const fixes = asArray(request.corrections);
   const headerChange =
-    (typeof request.title === "string" && request.title !== attempt.title) || request.subtitle !== undefined || request.lead !== undefined;
+    (typeof request.title === "string" && request.title !== attempt.title) ||
+    request.subtitle !== undefined ||
+    request.lead !== undefined ||
+    request.speakers !== undefined;
   if (
     (request.corrections !== undefined && !fixes) ||
     (!fixes?.length && !headerChange) ||
     (fixes?.length ?? 0) > 360 ||
     request.blocks !== undefined
   )
-    throw new Error("Send a revised title, subtitle or lead, or corrections for specific blocks only.");
+    throw new Error("Send revised speakers, title, subtitle or lead, or corrections for specific blocks only.");
   const blocks = [...(asArray(attempt.body.blocks) ?? [])];
   const changed = new Set<number>();
   for (const item of fixes ?? []) {
@@ -272,6 +302,7 @@ function correctedDraft(request: Record<string, unknown>, read: ReadAttempts): R
     title: request.title ?? attempt.title,
     ...(request.subtitle !== undefined ? { subtitle: request.subtitle } : {}),
     ...(request.lead !== undefined ? { lead: request.lead } : {}),
+    ...(request.speakers !== undefined ? { speakers: request.speakers } : {}),
     blocks,
   };
 }
@@ -293,6 +324,9 @@ export function bindRecapEdition(
   if (body.edition === "manuscript" || body.verbatim === true) {
     throw new Error("Do not submit a raw manuscript edition. Deliver the complete illustrated Recap in body.blocks.");
   }
+  if (body.eventRef !== undefined && body.eventRef !== source.event)
+    throw new Error("Use the event reference from the recording or omit body.eventRef.");
+  const speakers = recapSpeakers(body);
   checkArticleText(body.lead);
   const subtitle = recapSubtitle(body.subtitle, body.title, body.lead);
   const issues: string[] = [];
@@ -315,7 +349,7 @@ export function bindRecapEdition(
     if (b.cover !== undefined && (typeof b.cover !== "boolean" || (b.kind !== "image" && b.kind !== "figure")))
       throw new Error("Use cover only on an image from this event.");
     const timeLabel = typeof b.timeLabel === "string" ? b.timeLabel.trim().replace(/^\[([\d:]+)\]$/, "$1") : b.timeLabel;
-    if (source.reviewOnly && b.kind === "quote" && !timeLabel)
+    if (b.kind === "quote" && !timeLabel)
       throw new Error("Add the verified recording time to each direct quote or paraphrase it in a paragraph.");
     if (timeLabel !== undefined) {
       try {
@@ -355,6 +389,7 @@ export function bindRecapEdition(
       if (!p && !matchedBlob) {
         throw new Error("Choose an original event photo asset, supplied slide CID, or promoted rendered slide mediaPath.");
       }
+      const alt = recapAlt(b.alt);
       const cleanCaption = typeof b.caption === "string" ? b.caption.trim() : "";
       if (p) {
         if (b.slide !== undefined && b.slide !== p.slide) throw new Error("Match the slide number to the selected image.");
@@ -367,6 +402,7 @@ export function bindRecapEdition(
           size: p.size,
           ...(p.slide ? { slide: p.slide } : {}),
           ...(keepCaption ? { caption: cleanCaption } : {}),
+          ...(alt ? { alt } : {}),
           ...(typeof timeLabel === "string" ? { timeLabel } : {}),
         };
       }
@@ -392,6 +428,7 @@ export function bindRecapEdition(
         size: blob.size,
         ...(slide !== undefined ? { slide } : {}),
         ...(cleanCaption ? { caption: cleanCaption } : {}),
+        ...(alt ? { alt } : {}),
         ...(typeof timeLabel === "string" ? { timeLabel } : {}),
       };
     }
@@ -454,6 +491,7 @@ export function bindRecapEdition(
     ...(captions?.length ? { captions } : {}),
     ...(source.slideCount && source.slideCount > 0 ? { slideCount: source.slideCount } : {}),
     title: body.title,
+    ...(speakers?.length ? { speakers } : {}),
     ...(subtitle ? { subtitle } : {}),
     lead: body.lead,
     blocks,

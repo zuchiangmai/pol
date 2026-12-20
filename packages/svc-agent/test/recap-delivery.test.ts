@@ -1,7 +1,7 @@
 import { alignmentOffset, type RecapSource, recapArticles, recordingBreaks } from "@pol/app-kit";
 import { describe, expect, test } from "vitest";
 import { HostAttachmentStore } from "../src/deck-audio.ts";
-import { bindRecapEdition, prepareRecapRecording, recapCaptions, recordingFile } from "../src/recap-delivery.ts";
+import { bindRecapEdition, prepareRecapRecording, recapCaptions, recapSession, recordingFile } from "../src/recap-delivery.ts";
 import { translateCaptions } from "../src/recap-tracks.ts";
 
 const source: RecapSource = {
@@ -53,6 +53,7 @@ test("a subtitle is optional, separate from the full lead, and survives a target
   expect(deliver({ ...raw, lead: lead + " " + url }).blocks).toHaveLength(raw.blocks.length);
   const headline = "Who can join the library?";
   expect(deliver({ lang: "en", revise: 3, title: headline })).toEqual({ ...first, title: headline });
+  expect(deliver({ lang: "en", revise: 3, speakers: ["Alice"] })).toEqual({ ...first, speakers: ["Alice"] });
   const revision = deliver({ lang: "en", revise: 3, subtitle: "A card on your first visit" });
   expect(revision).toEqual({ ...first, subtitle: "A card on your first visit" });
   const updated = deliver({ lang: "en", revise: 3, corrections: [{ block: 2, caption: "Doors open at ten." }] });
@@ -63,6 +64,55 @@ test("a subtitle is optional, separate from the full lead, and survives a target
   for (const invalid of [story.title, lead, "短".repeat(161), 10, "Two\nlines"]) {
     expect(() => deliver({ ...raw, subtitle: invalid })).toThrow(/subtitle/i);
   }
+});
+
+test("recording drafts retain only named speakers, independent image descriptions and verified quotes", () => {
+  const photo = { cid: "room", mime: "image/jpeg", size: 123, ref: "did:zu:city~photo" };
+  const blocks = [
+    intro,
+    { kind: "image", asset: 2, caption: "Room caption", alt: "An open reading room." },
+    { kind: "image", asset: 1, caption: "Hours changed.", alt: "A table of opening hours." },
+  ];
+  const draft = bindRecapEdition(
+    { ...source, pictures: [...source.pictures, photo] },
+    {
+      ...story,
+      speakers: [" Alice ", "Alice", "Bob"],
+      creator: [{ name: "Operator", roleName: "Editor" }],
+      blocks,
+    },
+    [],
+    segs,
+  );
+  expect(draft.speakers).toEqual(["Alice", "Bob"]);
+  expect(draft).not.toHaveProperty("creator");
+  expect(draft.blocks[1]).toMatchObject({ alt: "An open reading room." });
+  expect(draft.blocks[1]).not.toHaveProperty("caption");
+  expect(draft.blocks[2]).toMatchObject({ caption: "Hours changed.", alt: "A table of opening hours." });
+  expect(submit(story)).not.toHaveProperty("speakers");
+  expect(() => submit({ ...story, blocks: [intro, { kind: "image", asset: 1, alt: "x".repeat(1001) }] })).toThrow(/alt/i);
+});
+
+test("event metadata belongs to the supplied source and recording", () => {
+  const metadata = (fields: object) =>
+    new TextEncoder().encode(
+      JSON.stringify({
+        archivePath: "/archive/e/library",
+        agendaSpeakers: ["Alice"],
+        ...fields,
+      }),
+    );
+  const session = (fields: object) => recapSession("https://city.example.org", metadata(fields), source);
+  expect(session({ event: source.event, recordingRef: source.from[0] }).archiveUrl).toBe("https://city.example.org/archive/e/library");
+  expect(session({}).archiveUrl).toBe("https://city.example.org/archive/e/library");
+  expect(() => session({ event: "another-event" })).toThrow(/session/);
+  expect(() => session({ recordingRef: "another-recording" })).toThrow(/session/);
+  expect(() => submit({ ...story, eventRef: "another-event" })).toThrow(/event/);
+  expect(() => submit({ ...story, speakers: ["did:zu:operator"] })).toThrow(/speakers/);
+});
+
+test("all recorded Recap quotes require a verified timestamp, regardless of destination", () => {
+  expect(() => submit(article([intro, { kind: "quote", text: "Unsupported quotation" }]))).toThrow(/recording time/);
 });
 
 test("a requested quotation cannot turn editorial paraphrase into a speaker quote", () => {

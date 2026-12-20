@@ -33,6 +33,13 @@ python3 scripts/prepare.py \
 
 For `pol_deliver_draft`, send `kind` as `post_article`, a topic-led `title` and a private review `summary`. Put `workKind` (`recap`), `lang`, optional `subtitle`, full `lead` and ordered `blocks` inside `body`. Keep the subtitle to a single line of at most 160 characters. Omit it if redundant. Keep transcript caption tracks separate. Start the blocks after the lead and include each figure and source link once. Never copy the byline into the title. Deliver drafts for review only.
 
+For Recaps, use the following source fields.
+
+- Supply `body.eventRef` only for the matching Archive event. List verified speakers for this session in `body.speakers`. Omit names without evidence. Event hosts, operators and uploaders receive no automatic credit.
+- Preserve the selected edition’s language, speaker names, source references and image order when revising. Translate the optional subtitle with the lead for a new language. Never transfer an unrelated event’s credits.
+- Put verified recording times in `timeLabel` on direct quotes. Paraphrase if the exact words or time cannot be checked.
+- Keep `alt` separate from `caption` on image blocks. Describe only what the source image supports, in up to 1,000 characters. Leave room photos without visible captions. Mark at most one distinct image with `cover: true`.
+
 ### Portable Article JSON for offline HTML and PDF
 
 Use `dek` for the short subtitle when present and begin `blocks` with the full opening paragraph. If there is no subtitle, put the opening paragraph in `dek` once. Preserve the source text and keep the two formats distinct.

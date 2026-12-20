@@ -7,6 +7,7 @@ import {
   detectArticleLang,
   Materials,
   normalizeArticleLang,
+  RECAP_SUBTITLE_MAX,
   type RecapSource,
   readTranscript,
   readTranslation,
@@ -53,7 +54,16 @@ import { AgentInterruption } from "./interruption.ts";
 import type { TeamWorkspaceScope } from "./pi-env.ts";
 import { type AgentToolAccess, PluginAgentTool } from "./plugin-tools.ts";
 import { checkSlide, type RecapDeck } from "./recap-deck.ts";
-import { bindRecapEdition, prepareRecapRecording, recapCaptions, recapSession, recapSubtitle, recordingFile } from "./recap-delivery.ts";
+import {
+  bindRecapEdition,
+  prepareRecapRecording,
+  recapAlt,
+  recapCaptions,
+  recapSession,
+  recapSpeakers,
+  recapSubtitle,
+  recordingFile,
+} from "./recap-delivery.ts";
 import { checkRecapSpeech } from "./recap-quality.ts";
 import { reviewRecap } from "./recap-review.ts";
 import { eventMaterials, pendingMaterials, type RecapWait, stageEventMaterialsForChat } from "./recap-sources.ts";
@@ -78,6 +88,17 @@ export interface PublicationAuthority {
 }
 
 const DRAFT_KINDS = ["post_article", "archive_batch", "bulletin_notice", "report"] as const satisfies readonly AgentDeliverableKind[];
+
+function draftLanguage(body: Record<string, unknown>, blocks: readonly unknown[]) {
+  return detectArticleLang(
+    blocks.map((rawBlock) => {
+      const b = asObject(rawBlock);
+      return { kind: String(b?.kind ?? ""), ...(typeof b?.text === "string" ? { text: b.text } : {}) };
+    }),
+    typeof body.lead === "string" ? body.lead : undefined,
+    typeof body.lang === "string" ? body.lang : undefined,
+  );
+}
 
 function draftKind(value: unknown) {
   return DRAFT_KINDS.find((kind) => kind === value);
@@ -514,16 +535,18 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         readonly eventRef?: string;
         readonly speakers?: readonly string[];
         readonly subtitle?: string;
+        readonly lang?: string;
       }
     | undefined => {
     if (!bytes || bytes.byteLength === 0) return undefined;
-    const text = new TextDecoder().decode(bytes.subarray(0, Math.min(bytes.byteLength, 4096)));
+    const text = new TextDecoder().decode(bytes.subarray(0, 16384));
     const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(text);
     if (!match?.[1]) return undefined;
     let workKind: "recap" | "article" | undefined;
     let eventRef: string | undefined;
     let speakers: string[] | undefined;
     let subtitle: string | undefined;
+    let lang: string | undefined;
     for (const rawLine of match[1].split(/\r?\n/)) {
       const idx = rawLine.indexOf(":");
       if (idx <= 0) continue;
@@ -537,18 +560,17 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         } catch {
           eventRef = val;
         }
-      } else if (key === "subtitle" && val) {
+      } else if ((key === "lang" || key === "subtitle") && val) {
         try {
           const parsed: unknown = val.startsWith('"') ? JSON.parse(val) : val;
-          if (typeof parsed === "string" && parsed.trim()) subtitle = parsed.trim();
+          if (typeof parsed === "string" && parsed.trim()) {
+            if (key === "lang") lang = normalizeArticleLang(parsed);
+            else subtitle = parsed.trim();
+          }
         } catch {}
       } else if (key === "speakers" && val.startsWith("[")) {
         try {
-          const parsed: unknown = JSON.parse(val);
-          if (Array.isArray(parsed)) {
-            const clean = parsed.filter((s): s is string => typeof s === "string" && s.trim() !== "").map((s) => s.trim().slice(0, 160));
-            if (clean.length > 0) speakers = clean.slice(0, 12);
-          }
+          speakers = recapSpeakers({ speakers: JSON.parse(val) });
         } catch {}
       }
     }
@@ -558,6 +580,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           ...(eventRef ? { eventRef } : {}),
           ...(speakers ? { speakers } : {}),
           ...(subtitle ? { subtitle } : {}),
+          ...(lang ? { lang } : {}),
         }
       : undefined;
   };
@@ -1265,10 +1288,18 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
               type: "boolean",
               description: "For a Garden website report, set true and attach index.html plus its assets in files.",
             },
+            workKind: { type: "string", enum: ["recap", "article"] },
+            eventRef: { type: "string", maxLength: 600, description: "Only the matching Archive event reference, when supplied." },
+            speakers: {
+              type: "array",
+              maxItems: 12,
+              items: { type: "string", maxLength: 160 },
+              description: "Names of verified speakers of this talk. Omit uncertain names.",
+            },
             lang: { type: "string", description: "Article language code, e.g. 'en' or 'zh-Hans'." },
             subtitle: {
               type: "string",
-              maxLength: 160,
+              maxLength: RECAP_SUBTITLE_MAX,
               description:
                 "Optional single-line article subtitle. Add one detail beyond the title. Keep separate from the opening and transcript captions.",
             },
@@ -1302,6 +1333,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
                   level: { type: "integer" },
                   text: { type: "string" },
                   caption: { type: "string" },
+                  alt: { type: "string", maxLength: 1000, description: "Optional image description independent of the visible caption." },
                   cite: { type: "string" },
                   mediaPath: { type: "string" },
                   asset: { type: "integer" },
@@ -1490,6 +1522,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         const { archiveUrl, context } = recapSession(
           ctx.citySite,
           (ctx.attachments ?? attachments).readFile(ctx.jobId, "inputs/session.json"),
+          source,
         );
         const attempts = (await ctx.store?.draftAttempts(ctx.jobId)) ?? [];
         const edition = bindRecapEdition(
@@ -1553,20 +1586,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
               ? bodyObj.event.trim()
               : undefined;
         const explicitEventRef = rawEventRef ?? (explicitWorkKind !== "article" ? frontmatter?.eventRef : undefined);
-        const rawSpeakers =
-          typeof bodyObj?.speaker === "string" && bodyObj.speaker.trim()
-            ? [bodyObj.speaker.trim().slice(0, 160)]
-            : Array.isArray(bodyObj?.speakers)
-              ? bodyObj.speakers
-                  .filter((s): s is string => typeof s === "string" && s.trim() !== "")
-                  .map((s) => s.trim().slice(0, 160))
-                  .slice(0, 12)
-              : [];
-        const explicitSpeakers =
-          rawSpeakers.length > 0 ? rawSpeakers : explicitWorkKind !== "article" ? [...(frontmatter?.speakers ?? [])] : [];
-        const selectedSubtitle =
-          explicitWorkKind === "recap" && explicitEventRef === frontmatter?.eventRef ? frontmatter?.subtitle : undefined;
-        const subtitleInput = bodyObj?.subtitle === undefined ? selectedSubtitle : bodyObj.subtitle;
         const blocksList = asArray(bodyObj?.blocks) ?? [];
         const stagedInCurrentTurn =
           stagedEntry !== undefined &&
@@ -1587,6 +1606,16 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           (!explicitEventRef || explicitEventRef === stagedEntry.source.event) &&
           (explicitWorkKind === "recap" || blocksReferenceStaged || stagedInCurrentTurn);
 
+        const recap = explicitWorkKind === "recap" || useStagedRecap;
+        const eventRef = useStagedRecap ? stagedEntry?.source.event : explicitEventRef;
+        const selected =
+          recap && frontmatter?.workKind === "recap" && frontmatter.eventRef === eventRef && bodyObj?.revise === undefined
+            ? frontmatter
+            : undefined;
+        const speakers = recap ? (recapSpeakers(bodyObj) ?? selected?.speakers) : undefined;
+        const selectedSubtitle =
+          !selected?.lang || (bodyObj && selected.lang === draftLanguage(bodyObj, blocksList)) ? selected?.subtitle : undefined;
+        const subtitleInput = bodyObj?.subtitle === undefined ? selectedSubtitle : bodyObj.subtitle;
         if (useStagedRecap && stagedEntry) {
           if (title.length > 300) throw new Error("Shorten your draft title to 300 characters.");
           if (summary.length > 1000) throw new Error("Shorten your draft summary to 1000 characters.");
@@ -1626,11 +1655,11 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
             manifestPages && manifestPages > (stagedEntry.source.slideCount ?? 0)
               ? { ...stagedEntry.source, slideCount: manifestPages }
               : stagedEntry.source;
-          const { archiveUrl } = recapSession(ctx.citySite, activeAttachments.readFile(ctx.jobId, "inputs/session.json"));
+          const { archiveUrl } = recapSession(ctx.citySite, activeAttachments.readFile(ctx.jobId, "inputs/session.json"), effectiveSource);
           const attempts = (await ctx.store?.draftAttempts(ctx.jobId)) ?? [];
           const edition = bindRecapEdition(
             effectiveSource,
-            articleBody(bodyObj, subtitleInput),
+            articleBody(speakers && bodyObj ? { ...bodyObj, speakers } : bodyObj, subtitleInput),
             [],
             segs,
             () => attempts,
@@ -1642,17 +1671,17 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
             title,
             workKind: "recap" as const,
             eventRef: effectiveSource.event,
-            ...(explicitSpeakers.length > 0 ? { speakers: explicitSpeakers } : {}),
             recap: effectiveSource,
           };
         } else if (bodyObj) {
           const resolvedWorkKind: "recap" | "article" = explicitWorkKind ?? "article";
+          const { speaker: _speaker, speakers: _speakers, creator: _creator, ...fields } = bodyObj;
           parsedBody = {
-            ...bodyObj,
+            ...(recap ? fields : bodyObj),
             workKind: resolvedWorkKind,
             ...(resolvedWorkKind === "recap" ? { subtitle: recapSubtitle(subtitleInput, title, bodyObj.lead) } : {}),
             ...(resolvedWorkKind === "recap" && explicitEventRef ? { eventRef: explicitEventRef } : {}),
-            ...(resolvedWorkKind === "recap" && explicitSpeakers.length > 0 ? { speakers: explicitSpeakers } : {}),
+            ...(speakers?.length ? { speakers } : {}),
           };
         }
       }
@@ -1696,6 +1725,10 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         const nextBlocks = bodyRecord.blocks.map((rawBlock, blockIdx) => {
           const block = asObject(rawBlock);
           if (block?.kind !== "image" && block?.kind !== "figure") return rawBlock;
+          const alt =
+            bodyRecord.workKind === "recap"
+              ? recapAlt(block.alt)
+              : (typeof block.alt === "string" && block.alt.trim()) || (typeof block.caption === "string" && block.caption.trim());
           const mediaPath = typeof block.mediaPath === "string" ? block.mediaPath.trim() : "";
           const matched = mediaPath ? byPath.get(mediaPath) : undefined;
           const explicitCid = typeof block.cid === "string" && block.cid.trim() !== "" ? block.cid.trim() : "";
@@ -1705,12 +1738,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
             seenBlobCids.add(resolvedCid);
             const mime =
               typeof block.mime === "string" && block.mime.trim() !== "" ? block.mime.trim() : (matched?.mime ?? "image/svg+xml");
-            const altText =
-              typeof block.alt === "string" && block.alt.trim() !== ""
-                ? block.alt.trim()
-                : typeof block.caption === "string" && block.caption.trim() !== ""
-                  ? block.caption.trim()
-                  : undefined;
             const slideNum = typeof block.slide === "number" && Number.isFinite(block.slide) ? Math.trunc(block.slide) : undefined;
             const syntheticPath =
               mediaPath !== ""
@@ -1725,19 +1752,12 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
               cid: resolvedCid,
               mime,
               size,
-              ...(altText ? { alt: altText } : {}),
+              ...(alt ? { alt } : {}),
             });
           }
           return nextBlock;
         });
-        const lang = detectArticleLang(
-          nextBlocks.map((rawBlock) => {
-            const b = asObject(rawBlock);
-            return { kind: String(b?.kind ?? ""), ...(typeof b?.text === "string" ? { text: b.text } : {}) };
-          }),
-          typeof bodyRecord.lead === "string" ? bodyRecord.lead : undefined,
-          typeof bodyRecord.lang === "string" ? bodyRecord.lang : undefined,
-        );
+        const lang = draftLanguage(bodyRecord, nextBlocks);
         parsedBody = { ...bodyRecord, lang, blocks: nextBlocks };
       }
 
