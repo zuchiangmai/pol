@@ -48,7 +48,7 @@ const { provider, runner } = agentProvider({
       const last = request.messages.at(-1);
       const child = last?.content.startsWith("Brief:");
       const reply = { model: "test", tokens: 5, cut: false };
-      if (stage === "steers" && last?.role === "user" && last.content !== "Please assist.") {
+      if ((stage === "steers" || stage === "resultQueued") && last?.role === "user" && last.content !== "Please assist.") {
         const turns = request.messages.filter((m) => m.role === "user").map((m) => m.content);
         appendFileSync(join(root, "calls"), `${turns.join("|")}\n`);
         return { ...reply, text: "Combined." };
@@ -100,7 +100,13 @@ if (action === "interrupt") {
   harness.observeCommits({
     advance: ({ changes }) => {
       for (const c of changes) {
-        if ((stage === "resultLive" || stage === "resultShort") && c.type === "entry" && c.value.model?.[0]?.role === "toolResult") kill();
+        if (stage === "beforeApproval" && c.type === "entry" && DisplayEntry.is(c.value) && c.value.data.kind === "tool_call") kill();
+        if (
+          ["resultLive", "resultShort", "resultQueued"].includes(stage) &&
+          c.type === "entry" &&
+          c.value.model?.[0]?.role === "toolResult"
+        )
+          kill();
         if (c.type === "submission" && c.value.status === "done") {
           if (
             stage === "result" ||
@@ -143,6 +149,7 @@ if (action === "interrupt") {
     await runner.drain();
   }
   if (!job?.pending) throw new Error("Missing approval at interruption.");
+  if (stage === "resultQueued") await provider.call("say", { job: job.id, text: "/followup Later" }, owner);
   if (stage === "steers" || stage === "stop" || stage === "skip") {
     for (const text of ["Again", "Again", "/followup Later"]) await provider.call("say", { job: job.id, text }, owner);
   }
@@ -162,7 +169,7 @@ harness.resume();
 await runner.drain();
 const job = store.listJobsForOwner(city, asker, 1)[0];
 if (!job) throw new Error("No saved request.");
-if (stage === "wait" && action === "approve") {
+if (action === "approve") {
   if (!job.pending) throw new Error("Missing approval");
   await provider.call("approve", { job: job.id, callId: job.pending.callId, allow: true, input: '{"answer":"Yes"}' }, owner);
   await runner.drain();

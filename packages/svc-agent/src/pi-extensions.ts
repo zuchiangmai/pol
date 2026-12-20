@@ -1,5 +1,5 @@
 import type { Context } from "@earendil-works/chord/context";
-import type { AssistantMessage } from "@earendil-works/pi-ai";
+import { type AssistantMessage, contentText } from "@earendil-works/pi-ai";
 import { CodemodeSandbox, type CodemodeSandboxBase } from "@earendil-works/pi-codemode";
 import {
   type ConversationId,
@@ -502,7 +502,7 @@ function createReadToolResultTool(resolveRecovery: (sessionKey: string) => ToolR
   });
 }
 
-const REPLAY_SAFE_BUILTIN_TOOLS: ReadonlySet<string> = new Set([
+export const REPLAY_SAFE_BUILTIN_TOOLS: ReadonlySet<string> = new Set([
   ...MCP_READ_TOOLS,
   "message_user",
   "search_records",
@@ -583,13 +583,7 @@ async function delegate(batch: SubagentBatch, api: ToolExecutionApi, context: Co
           ? await api.commit((tx) => tx.entry(settled.answer), context)
           : undefined;
       const reply = entry?.model?.[0];
-      previous =
-        reply?.role === "assistant"
-          ? reply.content
-              .flatMap((p) => (p.type === "text" ? [p.text] : []))
-              .join("\n")
-              .trim()
-          : "";
+      previous = reply?.role === "assistant" ? contentText(reply.content).trim() : "";
       results.push(
         previous
           ? { status: "completed", result: previous }

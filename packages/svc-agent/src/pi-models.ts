@@ -22,6 +22,7 @@ import {
   type Usage,
 } from "@earendil-works/pi-ai";
 import { parsePiUsage } from "@earendil-works/pi-ai/api/json-request";
+import { createEditTool } from "@earendil-works/pi-durable/tools";
 import {
   type AiBilling,
   type AiBudget,
@@ -144,30 +145,8 @@ const BUILTIN_PI_PROVIDERS: readonly ProviderSpec[] = PROVIDER_CATALOG.flatMap((
     : [],
 );
 
-const BUILTIN_PI_PROVIDER_BY_ID: ReadonlyMap<string, ProviderSpec> = new Map(BUILTIN_PI_PROVIDERS.map((p) => [p.id, p]));
-
 export function normalizePolPiProviderId(raw: string | undefined): string {
   return raw?.trim().toLowerCase() || DEFAULT_POL_PI_PROVIDER_ID;
-}
-
-function resolveProviderSpec(rawProviderId: string | undefined, customProviders: readonly CustomProviderDef[] = []): ProviderSpec {
-  const id = normalizePolPiProviderId(rawProviderId);
-  const builtin = BUILTIN_PI_PROVIDER_BY_ID.get(id);
-  if (builtin) return builtin;
-  if (id.startsWith("custom:")) {
-    const customId = id.slice(7);
-    const custom = customProviders.find((item) => item.id.toLowerCase() === customId);
-    if (custom) {
-      return { id: `custom:${custom.id}`, name: custom.label || custom.id, api: "openai-completions", baseUrl: custom.baseUrl };
-    }
-  }
-  const catalogMeta = PROVIDER_BY_ID.get(id);
-  return {
-    id,
-    name: catalogMeta?.label ?? (rawProviderId?.trim() || "DeepSeek"),
-    api: "openai-completions",
-    baseUrl: catalogMeta?.defaultBase ?? "https://api.deepseek.com",
-  };
 }
 
 export interface PolPiModelsOptions {
@@ -280,22 +259,16 @@ function convertTranscript(messages: readonly Message[]): {
   return { stored: out, tools, activeToolNames };
 }
 
+const prepareEdit = createEditTool().prepareArguments;
+
 function localToolCall(block: ToolCall, active: ReadonlySet<string>, fallbackId: string): ToolCall {
   const bare = block.name.startsWith("pol_") ? block.name.slice(4) : block.name;
   const name = !active.has(block.name) && active.has(bare) ? bare : block.name;
-  const args = block.arguments;
-  const oldText = args.oldText;
-  const edit = name === "edit" && typeof oldText === "string" && !Array.isArray(args.edits);
   return {
     ...block,
     id: block.id || fallbackId,
     name,
-    arguments: edit
-      ? {
-          ...(args.path !== undefined ? { path: args.path } : {}),
-          edits: [{ oldText, newText: typeof args.newText === "string" ? args.newText : "" }],
-        }
-      : args,
+    arguments: name === "edit" && prepareEdit ? prepareEdit(block.arguments) : block.arguments,
   };
 }
 
@@ -565,57 +538,48 @@ export function createPolPiModels(options: PolPiModelsOptions): Models {
 
   for (const builtin of BUILTIN_PI_PROVIDERS) upsertProvider(builtin);
 
-  const syncProviders = (hintProviderId?: string, hintModelId?: string) => {
-    const customProviders = options.resolveCustomProviders?.() ?? [];
-    for (const custom of customProviders) {
-      upsertProvider(resolveProviderSpec(`custom:${custom.id}`, customProviders));
+  const syncProviders = () => {
+    const allowed = new Set<string>();
+    for (const custom of options.resolveCustomProviders?.() ?? []) {
+      const id = normalizePolPiProviderId(`custom:${custom.id}`);
+      if (allowed.has(id)) continue;
+      allowed.add(id);
+      upsertProvider({ id, name: custom.label || custom.id, api: "openai-completions", baseUrl: custom.baseUrl });
     }
-    for (const target of options.resolveTargets?.() ?? []) {
-      const spec = resolveProviderSpec(target.provider, customProviders);
-      upsertProvider(spec);
-      rememberRequestedModel(spec.id, target.model);
+    for (const { id } of inner.getProviders()) {
+      if (!id.startsWith("custom:") || allowed.has(id)) continue;
+      inner.deleteProvider(id);
+      requestedModelsByProvider.delete(id);
     }
-    if (hintProviderId && hintModelId) {
-      const normalized = normalizePolPiProviderId(hintProviderId);
-      if (inner.getProvider(normalized)) rememberRequestedModel(normalized, hintModelId);
+    for (const { provider, model } of options.resolveTargets?.() ?? []) {
+      const id = normalizePolPiProviderId(provider);
+      if (!inner.getProvider(id)) {
+        if (id.startsWith("custom:")) continue;
+        const meta = PROVIDER_BY_ID.get(id);
+        upsertProvider({
+          id,
+          name: meta?.label ?? (provider.trim() || "DeepSeek"),
+          api: "openai-completions",
+          baseUrl: meta?.defaultBase ?? "https://api.deepseek.com",
+        });
+      }
+      rememberRequestedModel(id, model);
     }
   };
 
-  syncProviders();
-
   return new Proxy(inner, {
-    get(target, prop, receiver) {
-      if (prop === "getModel") {
-        return (providerId: string, modelId: string) => {
-          const normalized = normalizePolPiProviderId(providerId);
-          syncProviders(normalized, modelId);
-          return target.getModel(normalized, modelId);
-        };
-      }
-      if (prop === "getProvider") {
-        return (providerId: string) => {
-          syncProviders();
-          return target.getProvider(normalizePolPiProviderId(providerId));
-        };
-      }
-      if (prop === "getModels" || prop === "getAllModels" || prop === "getProviders" || prop === "getAuth") {
-        return (...args: unknown[]) => {
-          syncProviders();
-          return Reflect.apply(Reflect.get(target, prop, receiver), target, args);
-        };
-      }
-      if (prop === "stream" || prop === "streamSimple" || prop === "complete" || prop === "completeSimple") {
-        return (...args: unknown[]) => {
-          const first = asObject(args[0]);
-          syncProviders(
-            typeof first?.provider === "string" ? first.provider : undefined,
-            typeof first?.id === "string" ? first.id : undefined,
-          );
-          return Reflect.apply(Reflect.get(target, prop, receiver), target, args);
-        };
-      }
-      const value = Reflect.get(target, prop, receiver);
-      return typeof value === "function" ? value.bind(target) : value;
+    get(target, prop) {
+      const method = Reflect.get(target, prop);
+      if (typeof method !== "function") return method;
+      return (...args: unknown[]) => {
+        syncProviders();
+        if (prop === "getModel" || prop === "getProvider")
+          args[0] = normalizePolPiProviderId(typeof args[0] === "string" ? args[0] : undefined);
+        const model = prop === "getModel" ? { provider: args[0], id: args[1] } : asObject(args[0]);
+        if (typeof model?.provider === "string" && typeof model.id === "string" && target.getProvider(model.provider))
+          rememberRequestedModel(model.provider, model.id);
+        return Reflect.apply(method, target, args);
+      };
     },
   });
 }
