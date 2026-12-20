@@ -597,6 +597,15 @@
   "1dewc49hdt3": "全部工作羣",
   "2a8jv3ljaig": "此工作羣暫時無法使用。"
  },
+ "board": {
+  "1pfzw17pvwc": "啓用上一個已批准的版本？",
+  "2bft3d7ezri": "已啓用",
+  "1axsqyz6yci": "已啓用規則",
+  "0trx7lmyj6u": "啓用",
+  "1fvt3nyctej": "打開工作羣",
+  "14smszhbqci": "工作羣",
+  "1mjku7vr111": "已開啓工作回覆"
+ },
  "pol-identity": {
   "014qgo0fjif": "點這裏，從密碼管理器填入",
   "047wdznkaba": "隨時可以在護照裏申請加入本城。",
@@ -715,14 +724,5 @@
  "pol-upgrade": {
   "0cncs3bxakz": "升級後你在新版裏還是同一個人。",
   "1i0rpmrs02s": "可以離開此頁，遷移會在後台繼續。"
- },
- "board": {
-  "1pfzw17pvwc": "啓用上一個已批准的版本？",
-  "2bft3d7ezri": "已啓用",
-  "1axsqyz6yci": "已啓用規則",
-  "0trx7lmyj6u": "啓用",
-  "1fvt3nyctej": "打開工作羣",
-  "14smszhbqci": "工作羣",
-  "1mjku7vr111": "已開啓工作回覆"
  }
 }
