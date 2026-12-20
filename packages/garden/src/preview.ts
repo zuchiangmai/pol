@@ -3,7 +3,15 @@ import type { PagePreview } from "@pol/city-head/head";
 import { type IconType, iconType, pictureSize } from "@pol/contract/logo";
 import { decodeHTML, decodeHTMLAttribute } from "entities";
 import { ELEMENT_NODE, parse, TEXT_NODE, walkSync } from "ultrahtml";
-import { type CreditedWorkSummary, escapeHtml, extractCardSameAs, extractStaticHtmlSeo, siteOf } from "./seo.ts";
+import {
+  type CreditedWorkSummary,
+  escapeHtml,
+  escapeMdLabel,
+  extractCardSameAs,
+  extractStaticHtmlSeo,
+  formatMarkdownTwin,
+  siteOf,
+} from "./seo.ts";
 
 const MAX_HTML_BYTES = 524_288;
 const MAX_PICTURE_BYTES = 3_145_728;
@@ -129,6 +137,7 @@ export interface Preview {
   readonly page: PagePreview;
   readonly image?: Picture;
   readonly icon?: Picture;
+  readonly sameAs?: readonly string[];
 }
 
 interface GardenPreviewExtra {
@@ -275,6 +284,60 @@ export async function gardenPreview(
     );
   }
   const pageLang = current?.seo.lang ?? root?.seo.lang;
+  const base = siteOrigin ?? "";
+  const mdSections: string[] = [];
+  if (description && description !== title) mdSections.push(description);
+  if (extracted?.markdownBlocks.length) {
+    let listRun: string[] = [];
+    const flushList = () => {
+      if (listRun.length > 0) {
+        mdSections.push(listRun.join("\n"));
+        listRun = [];
+      }
+    };
+    for (let i = 0; i < extracted.markdownBlocks.length; i++) {
+      const b = extracted.markdownBlocks[i];
+      if (!b) continue;
+      if (i === 0 && b.kind === "h1" && b.text === title) continue;
+      if (b.kind === "p" && b.text === description) continue;
+      if (b.kind === "li") {
+        listRun.push(`- ${b.text}`);
+        continue;
+      }
+      flushList();
+      if (b.kind === "h1" || b.kind === "h2") mdSections.push(`## ${b.text}`);
+      else if (b.kind === "h3") mdSections.push(`### ${b.text}`);
+      else if (b.kind === "quote") mdSections.push(`> ${b.text}`);
+      else mdSections.push(b.text);
+    }
+    flushList();
+  } else if (index.kind === "garden" && extra?.gardenPages?.length) {
+    let used = 0;
+    for (const gp of extra.gardenPages) {
+      const h = gp.title.trim();
+      const p = gp.text.replace(/\s+/g, " ").trim().slice(0, 600);
+      const chunk = [h ? `## ${h}` : "", p].filter(Boolean).join("\n\n");
+      if (!chunk) continue;
+      used += Buffer.byteLength(chunk, "utf8");
+      if (used > 16_384) break;
+      mdSections.push(chunk);
+    }
+  }
+  if (path === "/" && sameAs.length > 0) {
+    mdSections.push(["## Links", "", ...sameAs.map((u) => `- ${u}`)].join("\n"));
+  }
+  if (creditedWorks.length > 0) {
+    mdSections.push(
+      ["## Published Works", "", ...creditedWorks.map((w) => `- [${escapeMdLabel(w.title)}](${base}/archive/b/${w.slug}.md)`)].join("\n"),
+    );
+  }
+  const markdown = formatMarkdownTwin({
+    title,
+    url: `${base}${canonicalPath}`,
+    language: pageLang ?? "en",
+    author,
+    bodySections: mdSections,
+  });
 
   return {
     page: {
@@ -283,6 +346,9 @@ export async function gardenPreview(
       description,
       article: current?.article === true,
       canonicalPath,
+      markdown,
+      markdownPath: `${canonicalPath}.md`,
+      feedPath: `/@${name}/feed.xml`,
       ...(pageLang ? { lang: pageLang } : {}),
       ...(bodyHtml ? { bodyHtml } : {}),
       ...(jsonLd.length > 0 ? { jsonLd } : {}),
@@ -291,5 +357,6 @@ export async function gardenPreview(
     },
     ...(image ? { image } : {}),
     ...(icon ? { icon } : {}),
+    ...(sameAs.length > 0 ? { sameAs } : {}),
   };
 }

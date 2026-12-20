@@ -28,6 +28,14 @@ import type { PersonStore } from "@pol/host";
 import type {} from "@pol/host/quota";
 import { Cid, decode, type Header, hasRole, heldAt, INVITE_TYPE, isDid, ROLE_TYPE, resolvePath } from "@pol/zu";
 import type { Context } from "cordis";
+import {
+  buildCityFeedDocument,
+  buildCityLlmsFullTxt,
+  buildCityLlmsTxt,
+  buildCreatorFeedDocument,
+  buildCreatorLlmsTxt,
+  buildPublicAgentPages,
+} from "./aeo.ts";
 import { gardenPreview, type Preview, sitePath } from "./preview.ts";
 import {
   buildPublicIndex,
@@ -670,6 +678,94 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     try {
       const idx = readPublicIndex();
       return idx ? await buildPublicSitemapEntries(idx, seoCityContext(), readBlobBytes, manuscriptCache) : undefined;
+    } catch {
+      return undefined;
+    }
+  });
+  const resolveActiveCreator = async (rawHandle: string) => {
+    const who = rawHandle.toLowerCase();
+    if (!NAME.test(who)) return undefined;
+    const did = holder(who);
+    if (!did) return undefined;
+    const index = siteRecord(did, "site");
+    if (!index || index.off === true || (index.kind !== "static" && index.kind !== "garden")) return undefined;
+    const card = siteRecord(did, "card");
+    const pubIdx = readPublicIndex();
+    const dids = equivalentDidsOf(did);
+    const creditedWorks = pubIdx ? await creditedWorksForDids(pubIdx, dids, readBlobBytes, manuscriptCache) : [];
+    const gardenPages = index.kind === "garden" ? gardenPagesOf(resolvePersonDid(did)) : [];
+    const rootPreview = await gardenPreview(who, "/", index, card, ctx.cities.site(), readPreviewFile, {
+      creditedWorks,
+      gardenPages,
+    });
+    if (!rootPreview) return undefined;
+    const subpaths = index.kind === "static" && isMap(index.files) ? canonicalGardenSubpaths(index.files) : [];
+    const iconPath = rootPreview.page.icon?.href ?? rootPreview.page.image?.path;
+    return {
+      handle: who,
+      dids,
+      authorName: rootPreview.page.author ?? rootPreview.page.title,
+      bio: rootPreview.page.description,
+      subpaths,
+      sameAs: rootPreview.sameAs ?? [],
+      creditedWorks,
+      ...(iconPath ? { iconPath } : {}),
+      pubIdx,
+    };
+  };
+  ctx.on("head/llms", async (options) => {
+    try {
+      const cityCtx = seoCityContext();
+      if (options?.handle !== undefined) {
+        const creator = await resolveActiveCreator(options.handle);
+        if (!creator) return undefined;
+        return buildCreatorLlmsTxt({
+          handle: creator.handle,
+          authorName: creator.authorName,
+          bio: creator.bio,
+          subpaths: creator.subpaths,
+          sameAs: creator.sameAs,
+          creditedWorks: creator.creditedWorks,
+          city: cityCtx,
+        });
+      }
+      const idx = readPublicIndex();
+      if (!idx) return undefined;
+      return options?.full
+        ? await buildCityLlmsFullTxt(idx, cityCtx, readBlobBytes, manuscriptCache)
+        : await buildCityLlmsTxt(idx, cityCtx, readBlobBytes, manuscriptCache);
+    } catch {
+      return undefined;
+    }
+  });
+  ctx.on("head/feed", async (options) => {
+    try {
+      const cityCtx = seoCityContext();
+      if (options?.handle !== undefined) {
+        const creator = await resolveActiveCreator(options.handle);
+        if (!creator?.pubIdx) return undefined;
+        return await buildCreatorFeedDocument({
+          handle: creator.handle,
+          dids: creator.dids,
+          authorName: creator.authorName,
+          bio: creator.bio,
+          ...(creator.iconPath ? { iconPath: creator.iconPath } : {}),
+          index: creator.pubIdx,
+          city: cityCtx,
+          readBlob: readBlobBytes,
+          cache: manuscriptCache,
+        });
+      }
+      const idx = readPublicIndex();
+      return idx ? await buildCityFeedDocument(idx, cityCtx, readBlobBytes, manuscriptCache) : undefined;
+    } catch {
+      return undefined;
+    }
+  });
+  ctx.on("head/agent-pages", async () => {
+    try {
+      const idx = readPublicIndex();
+      return idx ? await buildPublicAgentPages(idx, seoCityContext(), readBlobBytes, manuscriptCache) : undefined;
     } catch {
       return undefined;
     }

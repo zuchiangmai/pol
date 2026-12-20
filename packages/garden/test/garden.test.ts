@@ -1644,3 +1644,649 @@ test("full semantic SSR, JSON-LD @graph, canonical consolidation, bilingual href
   const sitemapUnlisted = await (await fetch(`${origin}/.well-known/pol-head/sitemap.xml`)).text();
   expect(sitemapUnlisted).not.toContain("<url>");
 });
+
+test("Markdown twins, Accept content negotiation, llms.txt, <512KB llms-full.txt, Atom/JSON feeds, AgentMap v2, and 404 privacy guards", async () => {
+  await start(
+    {},
+    '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Default</title><link rel="icon" href="/icon-192.png"></head><body><main id="app"></main></body></html>',
+  );
+  expect(
+    await host.ctx.get("cities")?.put(CITY_CARD_TYPE, CITY_CARD_KEY, {
+      name: "Harbor Commons",
+      tagline: "Open research city",
+      about: "A federated city for public talks and long-form writing.",
+    }),
+  ).toBe("ok");
+
+  const speaker = await person();
+  await signIn(speaker);
+  await appoint(speaker.did);
+  await take("mira");
+
+  const blobs: Uint8Array[] = [];
+  const speakerFiles: Record<string, ValueMap> = {};
+  const addFile = (path: string, bytes: Uint8Array, mime = "text/html") => {
+    const ref = blobCid(bytes);
+    speakerFiles[path] = { hash: ref.toString(), mime, size: bytes.length, blob: { $type: "blob", ref, mime, size: bytes.length } };
+    blobs.push(bytes);
+  };
+  addFile(
+    "/index.html",
+    utf8(
+      '<!doctype html><html lang="en"><head><title>Dr. Mira Lin</title><meta name="description" content="Epigenetic reprogramming researcher."><link rel="me" href="https://orcid.org/0000-0002-1825-0097"></head><body><h1>Dr. Mira Lin</h1><h2>Lab Focus</h2><p>Studying partial reprogramming vectors.</p><p><a href="https://github.com/miralin">GitHub</a> <a href="https://x.com/miralin_bio">X</a></p></body></html>',
+    ),
+  );
+  addFile(
+    "/notes.html",
+    utf8(
+      '<!doctype html><html lang="en"><head><title>Lab Notes</title></head><body><h1>Lab Notes</h1><p>Bench protocols and safety assays.</p></body></html>',
+    ),
+  );
+
+  await granted([...NAME, "site/index"], async (s) => {
+    await s.write({
+      type: "site/card",
+      key: "card",
+      to: city,
+      body: {
+        name: "Dr. Mira Lin",
+        bio: "Epigenetic reprogramming researcher.",
+        links: [{ label: "LinkedIn", url: "https://www.linkedin.com/in/miralin" }],
+      },
+    });
+    await s.write({
+      type: "site/index",
+      key: "site",
+      to: city,
+      body: { kind: "static", files: speakerFiles },
+    });
+  });
+
+  const editor = await person();
+  await signIn(editor);
+  await take("kai");
+  await granted([...NAME, "site/index"], async (s) => {
+    await s.write({
+      type: "site/card",
+      key: "card",
+      to: city,
+      body: { name: "Kai Chen", bio: "Science editor.", links: [{ kind: "github", value: "kaichen" }] },
+    });
+    await s.write({
+      type: "site/index",
+      key: "site",
+      to: city,
+      body: { kind: "garden" },
+    });
+    await s.write({
+      type: "site/page",
+      key: "editorial",
+      to: city,
+      body: { title: "Editorial Standards", text: "Primary sources and verifiable citations." },
+    });
+  });
+
+  const guestRevoked = await person();
+  await signIn(guestRevoked, false);
+  await take("guestrev");
+  await granted([...NAME, "site/index"], async (s) => {
+    await s.write({ type: "site/card", key: "card", to: city, body: { name: "Revoked Guest", bio: "Temporary page." } });
+    await s.write({ type: "site/index", key: "site", to: city, body: { kind: "garden" } });
+  });
+
+  await signIn(speaker, false);
+  await granted([GARDEN_REVOKE_TYPE], (s) =>
+    s.write({ type: GARDEN_REVOKE_TYPE, key: guestRevoked.did, to: city, body: { reason: "expired guest" } }),
+  );
+
+  const zhManuscriptBytes = utf8(
+    JSON.stringify({
+      lang: "zh-Hans",
+      title: "细胞重编程递送载体",
+      lead: "多顺反子瞬时表达如何在保留细胞身份的同时逆转表观遗传年龄。",
+      sections: [
+        {
+          slide: 1,
+          t: 15000,
+          title: "瞬时脉冲动力学",
+          paragraphs: [
+            { t: 15000, text: "脉冲窗口控制去分化风险。" },
+            { t: 18000, kind: "point", text: "保留谱系记忆" },
+          ],
+        },
+      ],
+    }),
+  );
+  const zhCid = blobCid(zhManuscriptBytes);
+  blobs.push(zhManuscriptBytes);
+
+  const enManuscriptBytes = utf8(
+    JSON.stringify({
+      lang: "en",
+      title: "Cellular Reprogramming Vectors",
+      lead: "How transient polycistronic pulses reverse epigenetic age without erasing somatic identity.",
+      sections: [
+        {
+          slide: 1,
+          t: 12000,
+          title: "Pulse Kinetics",
+          paragraphs: [
+            { t: 12000, text: "Controlled expression windows bound dedifferentiation risk.", marks: [[0, 10]] },
+            { t: 13000, kind: "sub", text: "Dosage Thresholds" },
+            { t: 14000, kind: "point", text: "Preserve somatic lineage memory" },
+            { t: 15000, kind: "point", text: "Avoid teratoma formation" },
+            { t: 16000, kind: "step", text: "Prime chromatin accessibility" },
+            { t: 17000, kind: "step", text: "Withdraw vector before commitment loss" },
+            { t: 18000, kind: "quote", text: "Age reversal and identity retention are separable.", cite: "Dr. Mira Lin" },
+            { t: 19000, kind: "figure", slide: 1, text: "Figure 1: Methylation clock trajectory." },
+          ],
+        },
+      ],
+    }),
+  );
+  const enCid = blobCid(enManuscriptBytes);
+  blobs.push(enManuscriptBytes);
+
+  const essayBytes = utf8(
+    JSON.stringify({
+      lang: "en",
+      title: "Open Protocol Archives",
+      lead: "Why local-first research cities keep signed primary manuscripts.",
+      sections: [
+        {
+          slide: 0,
+          t: 0,
+          title: "Verifiable Provenance",
+          paragraphs: [{ t: 0, text: "Every edition carries cryptographic attribution." }],
+        },
+      ],
+    }),
+  );
+  const essayCid = blobCid(essayBytes);
+  blobs.push(essayBytes);
+
+  const rawPhotoBytes = webpVp8x(800, 600);
+  const rawPhotoCid = blobCid(rawPhotoBytes);
+  blobs.push(rawPhotoBytes);
+
+  const evRef = `${speaker.did}~reprog-symposium`;
+  const secretEvRef = `${speaker.did}~private-salon`;
+  const topicRef = `${speaker.did}~epigenetics`;
+  const emptyTopicRef = `${speaker.did}~empty-topic`;
+  const photoRef = `${speaker.did}~whiteboard-photo`;
+  const deckRef = `${speaker.did}~reprog-slides`;
+  const workRef = "work:cell-reprog";
+
+  await granted(["ev/event", "arc/channel", "arc/connect", "arc/file", "arc/deck", "arc/article"], async (s) => {
+    await s.write({
+      type: "ev/event",
+      key: "reprog-symposium",
+      to: city,
+      body: {
+        title: "Epigenetic Reprogramming Symposium",
+        start: 1_796_100_000_000,
+        end: 1_796_107_200_000,
+        tz: "UTC",
+        place: "Auditorium Hall A",
+        about: "Deep dive into partial cellular reprogramming vectors and safety assays.",
+        scope: "public",
+        agenda: [{ at: 1_796_100_000_000, title: "Keynote", who: "Dr. Mira Lin", by: speaker.did }],
+      },
+    });
+    await s.write({
+      type: "ev/event",
+      key: "private-salon",
+      to: city,
+      body: {
+        title: "Private Link-Only Salon",
+        start: 1_796_110_000_000,
+        end: 1_796_113_600_000,
+        tz: "UTC",
+        place: "Room B",
+        about: "Unlisted link session.",
+        scope: "link",
+      },
+    });
+    await s.write({
+      type: "arc/channel",
+      key: "epigenetics",
+      to: city,
+      body: { title: "Epigenetics & Aging", about: "Research notes on cellular aging.", owner: city },
+    });
+    await s.write({
+      type: "arc/channel",
+      key: "empty-topic",
+      to: city,
+      body: { title: "Empty Topic Archive", about: "No works yet.", owner: city },
+    });
+    await s.write({
+      type: "arc/file",
+      key: "whiteboard-photo",
+      to: city,
+      body: {
+        kind: "image",
+        title: "Whiteboard Kinetics Sketch",
+        about: "Raw session photo.",
+        event: evRef,
+        w: 800,
+        h: 600,
+        file: {
+          cid: rawPhotoCid.toString(),
+          type: "image/webp",
+          size: rawPhotoBytes.length,
+          blob: { $type: "blob", ref: rawPhotoCid, mime: "image/webp", size: rawPhotoBytes.length },
+        },
+      },
+    });
+    await s.write({
+      type: "arc/deck",
+      key: "reprog-slides",
+      to: city,
+      body: {
+        title: "Reprogramming Deck Replay",
+        pages: 8,
+        files: [],
+        event: evRef,
+        about: "Raw slide deck.",
+      },
+    });
+    await s.write({
+      type: "arc/article",
+      key: "cell-reprog:zh-Hans",
+      to: city,
+      body: {
+        kind: "recap",
+        work: "cell-reprog",
+        deck: deckRef,
+        title: "细胞重编程递送载体",
+        event: evRef,
+        from: [photoRef, deckRef],
+        pages: 8,
+        creator: [
+          { did: speaker.did, name: "Dr. Mira Lin", roleName: "Speaker" },
+          { did: editor.did, name: "Kai Chen", roleName: "Editor" },
+        ],
+        lang: "zh-Hans",
+        file: zhCid.toString(),
+        size: zhManuscriptBytes.length,
+        blob: { $type: "blob", ref: zhCid, mime: "application/json", size: zhManuscriptBytes.length },
+      },
+    });
+    await s.write({
+      type: "arc/article",
+      key: "cell-reprog:en",
+      to: city,
+      body: {
+        kind: "recap",
+        work: "cell-reprog",
+        deck: deckRef,
+        title: "细胞重编程递送载体",
+        event: evRef,
+        from: [photoRef, deckRef],
+        pages: 8,
+        creator: [
+          { did: speaker.did, name: "Dr. Mira Lin", roleName: "Speaker" },
+          { did: editor.did, name: "Kai Chen", roleName: "Editor" },
+        ],
+        lang: "en",
+        file: enCid.toString(),
+        size: enManuscriptBytes.length,
+        blob: { $type: "blob", ref: enCid, mime: "application/json", size: enManuscriptBytes.length },
+      },
+    });
+    await s.write({
+      type: "arc/article",
+      key: "open-protocol-archives",
+      to: city,
+      body: {
+        kind: "article",
+        title: "Open Protocol Archives",
+        creator: [{ did: editor.did, name: "Kai Chen", roleName: "Author" }],
+        lang: "en",
+        file: essayCid.toString(),
+        size: essayBytes.length,
+        blob: { $type: "blob", ref: essayCid, mime: "application/json", size: essayBytes.length },
+      },
+    });
+    await s.write({
+      type: "arc/connect",
+      key: "conn-topic-recap",
+      to: city,
+      body: { chan: topicRef, to: workRef },
+    });
+  });
+
+  const opts: HostOptions = {
+    storage: host.ctx.get("records")?.storage as HostOptions["storage"],
+    keys: host.ctx.get("did")?.resolver as HostOptions["keys"],
+    maxBlobTotalBytes: Number.MAX_SAFE_INTEGER,
+  };
+  for (const bytes of blobs) {
+    await vi.waitFor(async () =>
+      expect(await putBlob(opts, blobCid(bytes), new Blob([bytes.slice()]).stream(), bytes.length)).toBe("stored"),
+    );
+  }
+
+  const askPage = (uri: string, accept?: string) =>
+    fetch(`${origin}/.well-known/pol-head/page`, {
+      headers: { "x-original-uri": uri, ...(accept ? { accept } : {}) },
+    });
+
+  const recapShortCode = toHex(sha256(utf8(workRef))).slice(0, 10);
+  const recapSlug = `cellular-reprogramming-vectors-${recapShortCode}`;
+  const recapPath = `/archive/b/${recapSlug}`;
+  const essayBlockRef = `article:${speaker.did}~open-protocol-archives`;
+  const essayShortCode = toHex(sha256(utf8(essayBlockRef))).slice(0, 10);
+  const essaySlug = `open-protocol-archives-${essayShortCode}`;
+  const topicShortCode = toHex(sha256(utf8(topicRef))).slice(0, 10);
+  const topicSlug = `epigenetics-aging-${topicShortCode}`;
+  const emptyTopicShortCode = toHex(sha256(utf8(emptyTopicRef))).slice(0, 10);
+  const eventChanCode = toHex(sha256(utf8(evRef))).slice(0, 10);
+  const photoShortCode = toHex(sha256(utf8(photoRef))).slice(0, 10);
+  const deckShortCode = toHex(sha256(utf8(deckRef))).slice(0, 10);
+
+  const homeHtmlRes = await askPage("/", "text/html,application/xhtml+xml,*/*;q=0.8");
+  expect(homeHtmlRes.headers.get("content-type")).toBe("text/html; charset=utf-8");
+  expect(homeHtmlRes.headers.get("vary")).toBe("Accept, User-Agent");
+  const homeHtml = await homeHtmlRes.text();
+  expect(homeHtml).toContain(`<link rel="alternate" type="text/markdown" href="${origin}/index.md">`);
+  expect(homeHtml).toContain(`<link rel="alternate" type="application/atom+xml" href="${origin}/feed.xml">`);
+
+  const wildcardHtmlRes = await askPage(recapPath, "*/*");
+  expect(wildcardHtmlRes.headers.get("content-type")).toBe("text/html; charset=utf-8");
+  const recapHtml = await wildcardHtmlRes.text();
+  expect(recapHtml).toContain(`<link rel="alternate" type="text/markdown" href="${origin}${recapPath}.md">`);
+  expect(recapHtml).toContain(`<link rel="alternate" type="application/atom+xml" href="${origin}/feed.xml">`);
+
+  const recapZhHtml = await (await askPage(`${recapPath}?article=zh-Hans`)).text();
+  expect(recapZhHtml).toContain(`<link rel="alternate" type="text/markdown" href="${origin}${recapPath}.md?article=zh-Hans">`);
+
+  const miraHtml = await (await askPage("/@mira")).text();
+  expect(miraHtml).toContain(`<link rel="alternate" type="text/markdown" href="${origin}/@mira.md">`);
+  expect(miraHtml).toContain(`<link rel="alternate" type="application/atom+xml" href="${origin}/@mira/feed.xml">`);
+
+  const rawPhotoHtml = await (await askPage(`/archive/b/${photoShortCode}`)).text();
+  expect(rawPhotoHtml).not.toContain('type="text/markdown"');
+  expect(rawPhotoHtml).not.toContain('type="application/atom+xml"');
+
+  for (const res of [
+    await askPage(`${recapPath}.md`),
+    await askPage(recapPath, "text/markdown"),
+    await askPage(recapPath, "text/markdown, text/html;q=0.8"),
+    await askPage(`/plaza/work/${encodeURIComponent(workRef)}.md`),
+  ]) {
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
+    expect(res.headers.get("vary")).toBe("Accept, User-Agent");
+    const md = await res.text();
+    expect(res.headers.get("x-markdown-tokens")).toBe(String(Math.max(1, Math.ceil(md.length / 4))));
+    expect(md).toContain('title: "Cellular Reprogramming Vectors"');
+    expect(md).toContain(`url: "${origin}${recapPath}"`);
+    expect(md).toContain('language: "en"');
+    expect(md).toContain('speakers:\n  - "Dr. Mira Lin"');
+    expect(md).toContain("published: ");
+    expect(md).toContain("# Cellular Reprogramming Vectors");
+    expect(md).toContain(`Speaker: [Dr. Mira Lin](${origin}/@mira.md) · Editor: [Kai Chen](${origin}/@kai.md)`);
+    expect(md).toContain("## Pulse Kinetics");
+    expect(md).toContain("### Dosage Thresholds");
+    expect(md).toContain("**Controlled** expression windows bound dedifferentiation risk.");
+    expect(md).toContain("- Preserve somatic lineage memory\n\n- Avoid teratoma formation");
+    expect(md).toContain("1. Prime chromatin accessibility\n\n2. Withdraw vector before commitment loss");
+    expect(md).toContain("> Age reversal and identity retention are separable.\n> — Dr. Mira Lin");
+    expect(md).toContain("![Figure 1: Methylation clock trajectory.](slide:1)");
+    expect(md).not.toContain("[0:12]");
+  }
+
+  const recapZhMd = await (await askPage(`${recapPath}.md?article=zh-Hans`)).text();
+  expect(recapZhMd).toContain('title: "细胞重编程递送载体"');
+  expect(recapZhMd).toContain(`url: "${origin}${recapPath}?article=zh-Hans"`);
+  expect(recapZhMd).toContain('language: "zh-Hans"');
+  expect(recapZhMd).toContain("## 瞬时脉冲动力学");
+
+  const essayMd = await (await askPage(`/archive/b/${essaySlug}.md`)).text();
+  expect(essayMd).toContain('author: "Kai Chen"');
+  expect(essayMd).toContain("## Verifiable Provenance");
+
+  const homeMd = await (await askPage("/index.md")).text();
+  expect(homeMd).toContain("# Harbor Commons");
+  expect(homeMd).toContain(`- [Events](${origin}/events.md)`);
+  expect(homeMd).toContain(`- [Cellular Reprogramming Vectors](${origin}${recapPath}.md)`);
+
+  const eventsMd = await (await askPage("/events.md")).text();
+  expect(eventsMd).toContain("# Events");
+  expect(eventsMd).toContain("Epigenetic Reprogramming Symposium");
+  expect(eventsMd).not.toContain("Private Link-Only Salon");
+
+  const eventDetailMd = await (await askPage(`/events/${encodeURIComponent(evRef)}.md`)).text();
+  expect(eventDetailMd).toContain("# Epigenetic Reprogramming Symposium");
+  expect(eventDetailMd).toContain("- **Where**: Auditorium Hall A");
+  expect(eventDetailMd).toContain("## Agenda");
+  expect(eventDetailMd).toContain(`Keynote — [Dr. Mira Lin](${origin}/@mira.md)`);
+
+  const archiveMd = await (await askPage("/archive.md")).text();
+  expect(archiveMd).toContain("# Archive");
+  expect(archiveMd).toContain(`- [Epigenetics & Aging](${origin}/archive/c/${topicSlug}.md)`);
+
+  const topicMd = await (await askPage(`/archive/c/${topicSlug}.md`)).text();
+  expect(topicMd).toContain("# Epigenetics & Aging");
+  expect(topicMd).toContain(`- [Cellular Reprogramming Vectors](${origin}${recapPath}.md)`);
+
+  const archiveEventMd = await (await askPage(`/archive/e/${eventChanCode}.md`)).text();
+  expect(archiveEventMd).toContain("# Epigenetic Reprogramming Symposium");
+
+  const miraMd = await (await askPage("/@mira.md")).text();
+  expect(miraMd).toContain('author: "Dr. Mira Lin"');
+  expect(miraMd).toContain("# Dr. Mira Lin");
+  expect(miraMd).toContain("## Lab Focus");
+  expect(miraMd).toContain("https://orcid.org/0000-0002-1825-0097");
+  expect(miraMd).toContain(`- [Cellular Reprogramming Vectors](${origin}${recapPath}.md)`);
+
+  const miraNotesMd = await (await askPage("/@mira/notes.md")).text();
+  expect(miraNotesMd).toContain("# Lab Notes");
+  expect(miraNotesMd).toContain("Bench protocols and safety assays.");
+
+  const kaiMd = await (await askPage("/@kai.md")).text();
+  expect(kaiMd).toContain("# Kai Chen");
+  expect(kaiMd).toContain("## Editorial Standards");
+  expect(kaiMd).toContain("Primary sources and verifiable citations.");
+
+  for (const deniedMd of [
+    `/archive/b/${photoShortCode}.md`,
+    `/archive/b/${deckShortCode}.md`,
+    `/archive/c/${emptyTopicShortCode}.md`,
+    `/events/${encodeURIComponent(secretEvRef)}.md`,
+    "/@guestrev.md",
+    "/@nobody.md",
+    "/@mira/no-such-page.md",
+  ]) {
+    expect((await askPage(deniedMd)).status, deniedMd).toBe(404);
+  }
+  expect((await askPage(`/archive/b/${photoShortCode}`, "text/markdown")).status).toBe(404);
+
+  for (const llmsRes of [await fetch(`${origin}/.well-known/pol-head/llms.txt`), await askPage("/llms.txt")]) {
+    expect(llmsRes.status).toBe(200);
+    expect(llmsRes.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+    const llms = await llmsRes.text();
+    expect(llms.startsWith("# Harbor Commons\n\n> Open research city")).toBe(true);
+    expect(llms).toContain("## Overview");
+    expect(llms).toContain("## Featured Works");
+    expect(llms).toContain("## Events");
+    expect(llms).toContain("## Resident Creators");
+    expect(llms).toContain(`${origin}${recapPath}.md`);
+    expect(llms).toContain(`${origin}/@mira.md`);
+    expect(llms).toContain(`${origin}/@mira/llms.txt`);
+    expect(llms).not.toContain(photoShortCode);
+    expect(llms).not.toContain(deckShortCode);
+    expect(llms).not.toContain("Private Link-Only Salon");
+    expect(llms).not.toContain("guestrev");
+  }
+
+  const creatorLlmsRes = await askPage("/@mira/llms.txt");
+  expect(creatorLlmsRes.status).toBe(200);
+  expect(creatorLlmsRes.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+  const miraLlms = await creatorLlmsRes.text();
+  expect(miraLlms.startsWith("# Dr. Mira Lin (@mira)\n\n> Epigenetic reprogramming researcher.")).toBe(true);
+  expect(miraLlms).toContain("## Profile");
+  expect(miraLlms).toContain(`${origin}/@mira.md`);
+  expect(miraLlms).toContain(`${origin}/@mira/notes.md`);
+  expect(miraLlms).toContain("https://orcid.org/0000-0002-1825-0097");
+  expect(miraLlms).toContain("https://github.com/miralin");
+  expect(miraLlms).toContain("https://x.com/miralin_bio");
+  expect(miraLlms).toContain("https://www.linkedin.com/in/miralin");
+  expect(miraLlms).toContain("## Works & Talks");
+  expect(miraLlms).toContain(`${origin}${recapPath}.md`);
+
+  expect((await askPage("/@guestrev/llms.txt")).status).toBe(404);
+  expect((await askPage("/@nobody/llms.txt")).status).toBe(404);
+
+  for (const feedXmlRes of [await fetch(`${origin}/.well-known/pol-head/feed.xml`), await askPage("/feed.xml")]) {
+    expect(feedXmlRes.status).toBe(200);
+    expect(feedXmlRes.headers.get("content-type")).toBe("application/atom+xml; charset=utf-8");
+    const xml = await feedXmlRes.text();
+    expect(xml).toContain('<feed xmlns="http://www.w3.org/2005/Atom">');
+    expect(xml).toContain("<title>Harbor Commons</title>");
+    expect(xml).toContain(`${origin}${recapPath}`);
+    expect(xml).toContain("Epigenetic Reprogramming Symposium");
+    expect(xml).not.toContain("Whiteboard Kinetics Sketch");
+    expect(xml).not.toContain("Private Link-Only Salon");
+  }
+
+  for (const feedJsonRes of [await fetch(`${origin}/.well-known/pol-head/feed.json`), await askPage("/feed.json")]) {
+    expect(feedJsonRes.status).toBe(200);
+    expect(feedJsonRes.headers.get("content-type")).toBe("application/feed+json; charset=utf-8");
+    const feed = (await feedJsonRes.json()) as {
+      version: string;
+      title: string;
+      items: Array<{ id: string; title: string; content_html?: string }>;
+    };
+    expect(feed.version).toBe("https://jsonfeed.org/version/1.1");
+    expect(feed.title).toBe("Harbor Commons");
+    expect(feed.items.some((i) => i.title === "Cellular Reprogramming Vectors" && i.content_html?.includes("Pulse Kinetics"))).toBe(true);
+    expect(feed.items.some((i) => i.title === "Epigenetic Reprogramming Symposium")).toBe(true);
+    expect(feed.items.some((i) => i.title === "Whiteboard Kinetics Sketch")).toBe(false);
+  }
+
+  const miraFeedXmlRes = await askPage("/@mira/feed.xml");
+  expect(miraFeedXmlRes.status).toBe(200);
+  expect(miraFeedXmlRes.headers.get("content-type")).toBe("application/atom+xml; charset=utf-8");
+  const miraFeedXml = await miraFeedXmlRes.text();
+  expect(miraFeedXml).toContain("<title>Dr. Mira Lin</title>");
+  expect(miraFeedXml).toContain(`${origin}${recapPath}`);
+  expect(miraFeedXml).not.toContain("Open Protocol Archives");
+
+  const miraFeedJsonRes = await askPage("/@mira/feed.json");
+  expect(miraFeedJsonRes.status).toBe(200);
+  expect(miraFeedJsonRes.headers.get("content-type")).toBe("application/feed+json; charset=utf-8");
+  const miraFeedJson = (await miraFeedJsonRes.json()) as { version: string; items: Array<{ title: string }> };
+  expect(miraFeedJson.version).toBe("https://jsonfeed.org/version/1.1");
+  expect(miraFeedJson.items.some((i) => i.title === "Cellular Reprogramming Vectors")).toBe(true);
+  expect(miraFeedJson.items.some((i) => i.title === "Open Protocol Archives")).toBe(false);
+
+  expect((await askPage("/@guestrev/feed.xml")).status).toBe(404);
+  expect((await askPage("/@guestrev/feed.json")).status).toBe(404);
+  expect((await askPage("/@nobody/feed.xml")).status).toBe(404);
+  expect((await askPage("/@nobody/feed.json")).status).toBe(404);
+
+  for (const agentRes of [await fetch(`${origin}/.well-known/pol-head/agent.json`), await askPage("/.well-known/agent.json")]) {
+    expect(agentRes.status).toBe(200);
+    expect(agentRes.headers.get("content-type")).toBe("application/json; charset=utf-8");
+    const agent = (await agentRes.json()) as {
+      version: number;
+      site: { name: string; description: string; url: string; actions: unknown[] };
+      pages: Array<{ path: string; url: string; markdownUrl?: string; actions: unknown[] }>;
+    };
+    expect(agent.version).toBe(2);
+    expect(agent.site).toEqual({
+      name: "Harbor Commons",
+      description: "A federated city for public talks and long-form writing.",
+      url: `${origin}/`,
+      actions: [],
+    });
+    expect(agent.pages.every((p) => Array.isArray(p.actions) && p.actions.length === 0)).toBe(true);
+    expect(agent.pages.some((p) => p.path === "/" && p.markdownUrl === `${origin}/index.md`)).toBe(true);
+    expect(agent.pages.some((p) => p.path === recapPath && p.markdownUrl === `${origin}${recapPath}.md`)).toBe(true);
+    expect(agent.pages.some((p) => p.path === "/@mira" && p.markdownUrl === `${origin}/@mira.md`)).toBe(true);
+    expect(agent.pages.some((p) => p.path.includes(photoShortCode))).toBe(false);
+  }
+
+  const bulkBlobs: Uint8Array[] = [];
+  await granted(["arc/article"], async (s) => {
+    for (let i = 1; i <= 28; i++) {
+      const longPara = `Experiment batch ${i}: ${"epigenetic clock calibration across somatic tissues ".repeat(65)}`.slice(0, 3500);
+      const bytes = utf8(
+        JSON.stringify({
+          lang: "en",
+          title: `Bulk Study ${i}`,
+          lead: `Summary for bulk study ${i}.`,
+          sections: Array.from({ length: 7 }, (_, secIdx) => ({
+            slide: 0,
+            t: 0,
+            title: `Chapter ${secIdx + 1} of Study ${i}`,
+            paragraphs: [{ t: 0, text: longPara }],
+          })),
+        }),
+      );
+      const cid = blobCid(bytes);
+      bulkBlobs.push(bytes);
+      await s.write({
+        type: "arc/article",
+        key: `bulk-study-${i}`,
+        to: city,
+        body: {
+          kind: "article",
+          title: `Bulk Study ${i}`,
+          lang: "en",
+          file: cid.toString(),
+          size: bytes.length,
+          blob: { $type: "blob", ref: cid, mime: "application/json", size: bytes.length },
+        },
+      });
+    }
+  });
+  for (const bytes of bulkBlobs) {
+    await vi.waitFor(async () =>
+      expect(await putBlob(opts, blobCid(bytes), new Blob([bytes.slice()]).stream(), bytes.length)).toBe("stored"),
+    );
+  }
+
+  for (const fullRes of [await fetch(`${origin}/.well-known/pol-head/llms-full.txt`), await askPage("/llms-full.txt")]) {
+    expect(fullRes.status).toBe(200);
+    expect(fullRes.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+    const fullText = await fullRes.text();
+    expect(fullText.startsWith("# Harbor Commons\n\n> Open research city")).toBe(true);
+    expect(Buffer.byteLength(fullText, "utf8")).toBeLessThan(512 * 1024);
+    const includedBodies = fullText.match(/\n---\n\n# /g) ?? [];
+    expect(includedBodies.length).toBeGreaterThan(0);
+    expect(includedBodies.length).toBeLessThanOrEqual(25);
+  }
+
+  await granted([...NAME, "site/index"], (s) => s.write({ type: "site/index", key: "site", to: city, body: { off: true } }));
+  for (const miraOffUri of ["/@mira.md", "/@mira/notes.md", "/@mira/llms.txt", "/@mira/feed.xml", "/@mira/feed.json"]) {
+    expect((await askPage(miraOffUri)).status, miraOffUri).toBe(404);
+  }
+  expect((await askPage("/@mira", "text/markdown")).status).toBe(404);
+  expect(await (await askPage("/llms.txt")).text()).not.toContain("/@mira.md");
+
+  expect(await host.ctx.get("cities")?.put(CITY_CARD_TYPE, CITY_CARD_KEY, { name: "Harbor Commons", listed: false })).toBe("ok");
+  for (const endpoint of ["llms.txt", "llms-full.txt", "feed.xml", "feed.json", "agent.json"]) {
+    expect((await fetch(`${origin}/.well-known/pol-head/${endpoint}`)).status, endpoint).toBe(404);
+  }
+  for (const unlistedUri of [
+    "/llms.txt",
+    "/llms-full.txt",
+    "/feed.xml",
+    "/feed.json",
+    "/.well-known/agent.json",
+    "/@kai/llms.txt",
+    "/@kai/feed.xml",
+    "/@kai/feed.json",
+    "/index.md",
+    "/events.md",
+    "/archive.md",
+    `${recapPath}.md`,
+    "/@kai.md",
+  ]) {
+    expect((await askPage(unlistedUri)).status, unlistedUri).toBe(404);
+  }
+  expect((await askPage("/", "text/markdown")).status).toBe(404);
+});
