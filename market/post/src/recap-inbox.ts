@@ -406,7 +406,7 @@ export function recapInbox(
       const trigger = result.events.findLast((e) => e.kind === "routine");
       const editorial = trigger && cityArticle(trigger.data);
       if (editorial && requested !== job) continue;
-      const auto = editorial
+      const auto: { language: string; signature: string } | undefined = editorial
         ? { language: editorial.language, signature: hashCommandInput({ cityEditorial: true, city, viewer, bot: result.bot }) }
         : trigger && automaticArticle(trigger.data);
       const source = auto && trigger ? recapSource(trigger.data) : manualSource(trigger?.data ?? "");
