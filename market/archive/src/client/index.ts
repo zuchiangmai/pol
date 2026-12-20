@@ -699,7 +699,8 @@ export function apply(ctx: Context): void {
       : {}),
     ...(model.loadArticles
       ? {
-          loadArticles: (blockIds: readonly string[]) => model.loadArticles?.(blockIds).catch(() => undefined) ?? Promise.resolve(),
+          loadArticles: (blockIds: readonly string[], edition?: string) =>
+            model.loadArticles?.(blockIds, edition).catch(() => undefined) ?? Promise.resolve(),
         }
       : {}),
     ...(model.loadReports

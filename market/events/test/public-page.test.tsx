@@ -311,6 +311,8 @@ describe("the action card evolves with the phase", () => {
     const page = pub(box);
     const about = page.querySelector(".ev-about");
     const program = page.querySelector("#ev-agenda");
+    expect(box.querySelector(".ev-listcol")?.childElementCount ?? 0).toBe(0);
+    expect(page.querySelector(".ev-foot")).toBeNull();
     expect(about?.textContent).toBe("带一本书。");
     expect(program).toBeTruthy();
     expect(page.textContent).toContain("Open questions");

@@ -5,12 +5,13 @@ import { fmt } from "@pol/ui/helpers";
 import type { EventSlotOwner } from "@pol-market/events";
 import { ArrowRight, BookOpen, ChevronRight, Folder, Upload } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { preferredEdition } from "../article-languages.ts";
+import { inferredEditionLang, preferredEdition } from "../article-languages.ts";
 import { eventBlocks, eventRecaps, materialKind } from "../event-materials.ts";
 import type { Archive, ArchivePref, Block, Chan } from "../model.ts";
 import { type AddApi, AddSheet } from "./add.tsx";
 import { KindIcon, kindsName, nameOf } from "./home.tsx";
 import { mdLabel, wall } from "./lib/ev.ts";
+import { endonym } from "./lib/flip.ts";
 import { blockCodesOf, blockHrefOf, chanHrefById, eventMatsHref } from "./lib/routes.ts";
 import { viewOnly } from "./lib/shut.ts";
 import { clock } from "./lib/tape.ts";
@@ -423,55 +424,118 @@ export function ArchiveRecap(p: MaterialsProps): ReactNode {
 }
 
 function PublishedRecaps({ p, w, c, items }: { p: MaterialsProps; w: Archive; c: Chan; items: readonly Block[] }) {
-  const { t, loadArticles } = p;
-  const speakerOrder = c.ev?.speakerOrder;
-  const works = useMemo(() => eventRecaps(items, c.id, speakerOrder), [items, c.id, speakerOrder]);
-  const blocks = useMemo(() => works.map(({ block }) => block), [works]);
-  useMaterialArticles(blocks, loadArticles);
-  const ui = lang();
-  const ready = works.flatMap(({ block, published }) => {
-    const articles = new Map([...(block.articles ?? [])].filter(([, article]) => isManuscript(article)));
-    const edition = preferredEdition({ ...block, articles }, ui);
-    return edition ? [{ block, published, edition }] : [];
-  });
-  if (!ready.length) return null;
+  const works = useMemo(() => eventRecaps(items, c.id, c.ev?.speakerOrder), [items, c]);
+  if (!works.length) return null;
   const codes = blockCodesOf(w);
   return (
     <div className="arc-event-recaps">
-      {ready.map(({ block: b, published, edition }) => {
-        const language = edition.effective || undefined;
-        const href = blockHrefOf(w, b.id, undefined, undefined, codes);
-        const title = edition.art.title?.trim() || nameOf(b, undefined, t);
-        const lead = edition.art.lead?.trim();
-        return (
-          <article className="arc-event-recap" key={b.id}>
-            <header>
-              <strong>
-                <BookOpen aria-hidden="true" />
-                {t("Recap")}
-              </strong>
-              <span>
-                {t("Published {date}", { date: mdLabel(wall(published, c.ev?.tz)) })}
-                {language && <> · {fmt.language(language, ui)}</>}
-              </span>
-            </header>
-            <a href={`${href}?article=${encodeURIComponent(edition.key)}`} aria-label={`${t("Read Recap")} · ${title}`}>
-              <h3 lang={language} dir="auto">
-                {title}
-              </h3>
-              {lead && lead !== title && (
-                <p lang={language} dir="auto">
-                  {lead}
-                </p>
-              )}
-              <span>
-                {t("Read Recap")}
-                <ArrowRight aria-hidden="true" />
-              </span>
-            </a>
-          </article>
-        );
-      })}
+      {works.map(({ block, published }) => (
+        <RecapCard
+          key={block.id}
+          block={block}
+          t={p.t}
+          date={mdLabel(wall(published, c.ev?.tz))}
+          href={blockHrefOf(w, block.id, undefined, undefined, codes)}
+          load={p.loadArticles}
+        />
+      ))}
     </div>
+  );
+}
+
+function RecapCard({
+  block,
+  t,
+  date,
+  href,
+  load,
+}: {
+  readonly block: Block;
+  readonly t: T;
+  readonly date: string;
+  readonly href: string;
+  readonly load: MaterialsFace["loadArticles"];
+}) {
+  const ui = lang();
+  const [picked, pick] = useState<string>();
+  const [attempted, finish] = useState<readonly string[]>([]);
+  const keys = new Set([...(block.articleCredits?.keys() ?? []), ...(block.articles?.keys() ?? [])]);
+  const options = [...keys].flatMap((key) => {
+    const cached = block.articles?.get(key);
+    const meta = block.articleCredits?.get(key);
+    const art = cached && isManuscript(cached) ? cached : undefined;
+    const file = meta?.candidateFiles?.join(",") ?? meta?.file ?? key;
+    if (!art && (attempted.includes(file) || (cached && !meta?.candidateFiles?.some((cid) => cid !== meta.file)))) return [];
+    return [{ key, file, art, meta: cached ? undefined : meta, effective: inferredEditionLang(block, key, art) }];
+  });
+  const choice = options.find((o) => o.key === picked) ?? preferredEdition(options, ui);
+  const key = choice?.key;
+  const file = choice?.file;
+  const art = choice?.art;
+  useEffect(() => {
+    if (!load || art || key === undefined || file === undefined) return;
+    let active = true;
+    const done = () => {
+      if (active) finish((seen) => [...seen, file]);
+    };
+    void load([block.id], key).then(done, done);
+    return () => {
+      active = false;
+    };
+  }, [block.id, key, file, art, load]);
+  if (!choice) return null;
+  const title = art ? art.title?.trim() || nameOf(block, undefined, t) : choice.meta?.title?.trim();
+  if (!title && options.length === 1) return null;
+  const lead = (art ? art.lead : choice.meta?.about)?.trim();
+  const language = choice.effective || undefined;
+  const text = title && (
+    <>
+      <h3 lang={language} dir="auto">
+        {title}
+      </h3>
+      {lead && lead !== title && (
+        <p lang={language} dir="auto">
+          {lead}
+        </p>
+      )}
+    </>
+  );
+  return (
+    <article className="arc-event-recap" aria-busy={!art}>
+      <header>
+        <strong>
+          <BookOpen aria-hidden="true" />
+          {t("Recap")}
+        </strong>
+        <span className="arc-recap-meta">
+          {t("Published {date}", { date })}
+          {options.length > 1 ? (
+            <select value={choice.key} aria-label={t("Recap Language")} onChange={(e) => pick(e.currentTarget.value)}>
+              {options.map((o) => (
+                <option key={o.key} value={o.key} lang={o.effective || undefined}>
+                  {o.effective ? endonym(o.effective) : t("Original")}
+                </option>
+              ))}
+            </select>
+          ) : language ? (
+            ` · ${fmt.language(language, ui)}`
+          ) : null}
+        </span>
+      </header>
+      {art ? (
+        <a href={`${href}?article=${encodeURIComponent(choice.key)}`} aria-label={`${t("Read Recap")} · ${title}`}>
+          {text}
+          <span>
+            {t("Read Recap")}
+            <ArrowRight aria-hidden="true" />
+          </span>
+        </a>
+      ) : (
+        <div className="arc-recap-preview">
+          {text}
+          <span role="status">{t("Loading…")}</span>
+        </div>
+      )}
+    </article>
   );
 }
