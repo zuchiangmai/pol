@@ -221,6 +221,68 @@ test("one missing receipt, an offline server or a later interruption cannot rest
   }
 });
 
+test.each(["same", "newer", "approval", "different evidence", "switched back"])(
+  "resume rechecks a racing history refresh (%s)",
+  async (change) => {
+    const events = [
+      user,
+      { seq: 2, at: NOW, kind: "routine", data: "{}" },
+      ...Array.from({ length: 136 }, (_, i) => ({ seq: i + 3, at: NOW, kind: "tool_result", data: "{}" })),
+      { ...stopped, seq: 139 },
+    ];
+    const full = interrupted({ role: "editor", events });
+    let finishRefresh = () => {};
+    let finishCheck = () => {};
+    const refresh = new Promise<void>((resolve) => {
+      finishRefresh = resolve;
+    });
+    const check = new Promise<void>((resolve) => {
+      finishCheck = resolve;
+    });
+    let reads = 0;
+    const { device, commands, opened, serviceWrites } = await session(async (call) => {
+      if (call === "say") return { job: JOB, state: "queued" };
+      if (call !== "get") return {};
+      reads++;
+      if (reads === 1) return { ...full, events: [user, ...events.slice(-119)] };
+      if (reads === 3) {
+        await check;
+        return full;
+      }
+      await refresh;
+      if (change === "newer") return { ...full, events: [...events, { ...user, seq: 140 }, { ...stopped, seq: 141 }] };
+      if (change === "approval") return { ...full, state: "waiting_approval" };
+      if (change === "different evidence")
+        return { ...full, events: [{ ...user, data: '{"text":"Different request"}' }, ...events.slice(1)] };
+      return full;
+    });
+    try {
+      expect(opened).toMatchObject({ ok: true, data: { resumeSeq: 139 } });
+      expect(await commands.open.run({ job: JOB })).toMatchObject({ ok: true, data: { resumeSeq: 139 } });
+      const sending = commands.resume.run({ job: JOB, seq: 139 });
+      await vi.waitFor(() => expect(reads).toBe(3));
+      finishRefresh();
+      await device.settle();
+      if (change === "same") expect((await commands.resume.run({ job: JOB, seq: 139 })).ok).toBe(false);
+      if (change === "switched back") {
+        device.as("did:zu:other", ["coordinator"]);
+        await device.settle();
+        device.as(ME, ["coordinator"]);
+        await device.settle();
+        expect(await commands.open.run({ job: JOB })).toMatchObject({ ok: true, data: { resumeSeq: 139 } });
+      }
+      device.tick(100);
+      finishCheck();
+      expect((await sending).ok).toBe(change === "same");
+      expect(serviceWrites().map(({ input }) => input)).toEqual(change === "same" ? [{ job: JOB, text: "/resume 139", soul: "" }] : []);
+    } finally {
+      finishRefresh();
+      finishCheck();
+      device.dispose();
+    }
+  },
+);
+
 test("a saved checkpoint does not replace the turn to resume", async () => {
   const { device, commands, opened, serviceWrites } = await session(async (call) => {
     if (call === "get")
