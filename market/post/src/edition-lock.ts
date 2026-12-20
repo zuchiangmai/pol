@@ -104,7 +104,19 @@ export function eligibleEditions(active: PostDraft, snap: PostSnapshot, preferre
 
 export function prepareEditions(active: PostDraft, snap: PostSnapshot, request: EditionRequest): EditionPlan {
   if (!snap.me || active.updatedAt !== request.updatedAt || !isAvailable(active)) throw new Error("The draft changed. Review it again.");
-  const candidates = eligibleEditions(active, snap, request.entityId);
+  const review =
+    request.entityId && request.targetEditions.length
+      ? {
+          ...active,
+          targets: request.targetEditions.map(({ platform, owner, account, holder }) => ({
+            platform,
+            owner,
+            account,
+            ...(holder ? { holder } : {}),
+          })),
+        }
+      : active;
+  const candidates = eligibleEditions(review, snap, request.entityId);
   if (candidates[0]?.id !== active.id) throw new Error("The draft changed. Review it again.");
   const selected = new Set<string>();
   const targetEditions = request.targetEditions.map((choice): TargetEdition => {
@@ -118,7 +130,7 @@ export function prepareEditions(active: PostDraft, snap: PostSnapshot, request: 
       selected.has(key) ||
       !account ||
       (owner === "delegated" && !holder) ||
-      !active.targets.some((t) => t.platform === platform && t.owner === owner && t.account === account && t.holder === holder) ||
+      (!request.entityId && !active.targets.some((t) => targetKey(t) === key)) ||
       !status?.known ||
       !status.available ||
       !status.connected ||

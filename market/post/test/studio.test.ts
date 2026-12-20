@@ -844,3 +844,27 @@ test("stagePostsMedia stages host-held Archive media by CID with zero local read
   expect(uploadInputs[1]?.bytes).toEqual(localPng);
   readSpy.mockRestore();
 });
+
+test("empty articles are reused only for the same workspace and never after a subtitle edit", async () => {
+  const device = start(postApp, { me: ADA, now: NOW });
+  try {
+    await device.settle();
+    const model = device.model<PostModel>("post");
+    const city = [{ platform: "x", owner: "city", account: "group" }] as const;
+    const make = async (targets?: typeof city) => {
+      const result = await model.commands.create.run({ format: "article", ...(targets ? { targets } : {}) });
+      if (!result.ok) throw new Error(result.error.messageKey);
+      return result.data.id;
+    };
+    const first = await make(city);
+    const personal = await make();
+    expect(personal).not.toBe(first);
+    expect(await make(city)).toBe(first);
+    expect(model.sources.studio.getSnapshot().drafts.find((d) => d.id === first)?.targets).toEqual(city);
+    expect((await model.commands.update.run({ id: personal, subtitle: "One line" })).ok).toBe(true);
+    expect(await make()).not.toBe(personal);
+    expect(model.sources.studio.getSnapshot().drafts.find((d) => d.id === personal)?.subtitle).toBe("One line");
+  } finally {
+    device.dispose();
+  }
+});

@@ -74,11 +74,11 @@ function isDistinctChapterHeading(heading: string, title: string, paragraphs: re
   return true;
 }
 
-export function draftHasArticleContent(draft: Pick<PostDraft, "format" | "title" | "lead" | "blocks" | "segments">): boolean {
+export function draftHasArticleContent(draft: Pick<PostDraft, "format" | "title" | "subtitle" | "lead" | "blocks" | "segments">): boolean {
   if (draft.format !== "article") {
     return draft.segments.some((s) => s.text.trim().length > 0 || s.media.length > 0);
   }
-  if (cleanLine(draft.title).length > 0 || cleanLine(draft.lead).length > 0) return true;
+  if (cleanLine(draft.title).length > 0 || cleanLine(draft.subtitle).length > 0 || cleanLine(draft.lead).length > 0) return true;
   for (const b of draft.blocks ?? []) {
     if (b.kind === "divider") return true;
     if (cleanLine(b.text).length > 0 || b.media !== undefined || (b.gallery?.length ?? 0) > 0) return true;
