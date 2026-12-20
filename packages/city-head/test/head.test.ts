@@ -951,6 +951,7 @@ test("isKnownSpaShellRoute classifies shipped SPA shells and city switches while
     undefined,
     "/",
     "/settings",
+    "/board",
     "/settings/account",
     "/app/abcdefghijklmnopqrstuvwx23",
     "/notes",

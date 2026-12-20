@@ -209,6 +209,7 @@ const KNOWN_SPA_FIRST_SEGMENTS = new Set([
   "polis",
   "hall",
   "identity",
+  "board",
   "bulletin",
   "card",
   "clock",
