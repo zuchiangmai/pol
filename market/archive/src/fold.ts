@@ -549,16 +549,19 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     const id = idOf(e.ref);
     const seenPerformers = new Set<string>();
     const performers: Creator[] = [];
-    for (const entry of e.body.agenda ?? []) {
+    const speakerOrder: string[] = [];
+    for (const entry of [...(e.body.agenda ?? [])].sort((a, b) => a.at - b.at)) {
       const rawDid = entry.by?.trim();
       const did = rawDid && isCreatorDid(rawDid) ? resolveCityDid(city, rawDid) : undefined;
       const name = entry.who?.trim();
+      if (did) speakerOrder.push(did);
       if ((!did && !name) || (did && seenPerformers.has(did))) continue;
       if (did) seenPerformers.add(did);
       performers.push({ ...(did ? { did } : {}), ...(name ? { name } : {}) });
     }
     if (performers.length > 0) eventPerformersByChanId.set(id, performers);
     const ev: ArcEvent = {
+      ...(speakerOrder.length ? { speakerOrder } : {}),
       id,
       ref: e.ref,
       host: e.host,

@@ -4,7 +4,7 @@ import { shortName } from "@pol/ui";
 import { Sigil } from "@pol/ui-kit/figures";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { Link2 } from "lucide-react";
-import { Fragment, type ReactNode, useMemo } from "react";
+import { Fragment, type ReactNode, useMemo, useState } from "react";
 import type { Ev, PublicEventView } from "../model.ts";
 import { slotOwnerOf } from "../select.ts";
 import type { PageProps } from "./event.tsx";
@@ -34,6 +34,7 @@ import { SeasonLink } from "./season.tsx";
 export function PublicPage(props: PageProps): ReactNode {
   const { k, e, m, now, run, owner, view } = props;
   const { t } = k;
+  const [expanded, setExpanded] = useState(false);
   const role = view?.role ?? "visitor";
   const at = view?.phase ?? "before";
   const slotOwner = useMemo(() => slotOwnerOf(e, "public", role, at, `/events/${evSlug(k, e)}`), [k, e, role, at]);
@@ -56,6 +57,16 @@ export function PublicPage(props: PageProps): ReactNode {
     if (await k.a.copyText(url)) k.toast(t("Copied"));
     else k.toast(t("Couldn’t copy."), true);
   });
+  const cover = coverOf(e);
+  const poster = <Poster k={k} e={e} kind="big" cover={cover} />;
+  const heading = (
+    <>
+      {kicker ? <p className={`ev-kicker ${p}`}>{kicker}</p> : null}
+      <h2 className="ev-title" data-len={long}>
+        {e.title || t("No name")}
+      </h2>
+    </>
+  );
   return (
     <div className="ev-pub">
       {showPastFeedbackBar ? (
@@ -78,17 +89,36 @@ export function PublicPage(props: PageProps): ReactNode {
         }
         slot={() => k.renderSlot("events.banner", slotOwner)}
       />
-      <div className="ev-cover">
-        <Poster k={k} e={e} kind="big" cover={coverOf(e)} />
-      </div>
-      {kicker ? <p className={`ev-kicker ${p}`}>{kicker}</p> : null}
-      <h2 className="ev-title" data-len={long}>
-        {e.title || t("No name")}
-      </h2>
+      {at === "after" ? (
+        <div className="ev-past-heading">
+          <div>{heading}</div>
+          {cover && (
+            <button
+              type="button"
+              className="ev-past-poster"
+              aria-label={t("Poster")}
+              aria-expanded={expanded}
+              onClick={() => setExpanded(!expanded)}
+            >
+              {poster}
+            </button>
+          )}
+        </div>
+      ) : (
+        <>
+          <div className="ev-cover">{poster}</div>
+          {heading}
+        </>
+      )}
       {speakers.length > 0 && <SpeakerLine k={k} people={speakers} />}
       <WhenWhere k={k} e={e} />
       <SeasonLink k={k} e={e} />
       {nh ? <Unheld t={t} /> : null}
+      {at === "after" && (
+        <div className="ev-after">
+          <div className="ev-recap">{k.renderSlot("events.recap", slotOwner)}</div>
+        </div>
+      )}
       <ActionCard
         t={t}
         view={view}
@@ -104,12 +134,7 @@ export function PublicPage(props: PageProps): ReactNode {
         strip={strip}
       />
       {hosting && (view.phase === "day" || view.phase === "after") && k.closed === undefined ? <Strip slot={strip} /> : null}
-      {view.phase === "after" ? (
-        <div className="ev-after">
-          <div className="ev-recap">{k.renderSlot("events.recap", slotOwner)}</div>
-        </div>
-      ) : null}
-      {e.about ? (
+      {e.about?.trim() ? (
         <>
           <h4 className="ev-sec">
             {t("About the event", { $ctx: "Heading: event description section, used in the drawer and on the public page" })}
