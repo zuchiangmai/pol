@@ -109,7 +109,7 @@ import {
 } from "./pi-models.ts";
 import { PluginAgentTool } from "./plugin-tools.ts";
 import { canClip } from "./recap-audio.ts";
-import { inputTransfer, prepareRecapDeck, type RecapDeck } from "./recap-deck.ts";
+import { inputTransfer, prepareRecapDeck, type RecapDeck, recapTransferTimeout } from "./recap-deck.ts";
 import { IncompleteRecording } from "./recap-delivery.ts";
 import {
   inspectRecapWait,
@@ -3002,6 +3002,10 @@ export class AgentRunner {
     targetSubdir?: string,
   ): Promise<void> {
     if (!sandbox.importWorkspace) throw new SvcFailure("busy", "This computer can’t restore the saved workspace.");
+    if (allowNet === false && this.store.recap(job.id)?.presentationFile) {
+      const transferMs = recapTransferTimeout(archive.byteLength, timeoutMs);
+      return sandbox.importWorkspace(sessionId, archive, timeoutMs, signal, false, undefined, targetSubdir, transferMs);
+    }
     const gateUrl = allowNet === false ? undefined : isPublicHttpsUrl(this.getPublicGateUrl?.());
     const baseTicket =
       gateUrl && this.transfers

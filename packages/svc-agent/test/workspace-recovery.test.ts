@@ -112,6 +112,30 @@ function attachment(name: string) {
   return { name, mime: "text/plain", text: name };
 }
 
+test("only offline Recap restores with a deck size the transfer from the compressed archive", async () => {
+  const h = mount(workspace());
+  const load = vi.spyOn(h.sandbox, "importWorkspace").mockResolvedValue(undefined);
+  const job = { id: "restore", asker, owner: asker };
+  const source = { id: "b1".repeat(16), event: `${asker}~talk`, from: [`${asker}~recording`], pictures: [], transcript: "text" };
+  const deck = { ...source, presentationFile: { cid: "slides", mime: "application/pdf", size: 100 } };
+  const recap = vi.spyOn(h.store, "recap");
+  const signal = new AbortController().signal;
+  const archive = new Uint8Array(131_073);
+  const restore = (net: boolean) => h.runner["importSandboxWorkspace"](h.sandbox, job, archive, 120_000, signal, net);
+  recap.mockReturnValue(deck);
+  await restore(false);
+  expect(load).toHaveBeenLastCalledWith(job.id, archive, 120_000, signal, false, undefined, undefined, 122_000);
+  await restore(true);
+  expect(load).toHaveBeenLastCalledWith(job.id, archive, 120_000, signal, true, expect.objectContaining({ mode: "pull" }), undefined);
+  recap.mockReturnValue(source);
+  await restore(false);
+  expect(load).toHaveBeenLastCalledWith(job.id, archive, 120_000, signal, false, undefined, undefined);
+  recap.mockReturnValue(undefined);
+  await restore(false);
+  expect(load).toHaveBeenLastCalledWith(job.id, archive, 120_000, signal, false, undefined, undefined);
+  expect(load).toHaveBeenCalledTimes(4);
+});
+
 test("a cold personal chat reuses restored materials but updates changed and new inputs", async () => {
   const root = workspace();
   const first = mount(root);

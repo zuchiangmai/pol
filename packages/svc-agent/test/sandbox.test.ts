@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Connection } from "@earendil-works/pi-env";
 import { createVolatile, updateVolatile } from "cordis";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   assertSafeSandboxVmName,
   buildIronProxyEnv,
@@ -186,6 +186,51 @@ test("exeDevSandbox clones golden baseVm via cp + tag + egress all, falls back t
   expect(commands[1]).toMatch(/^new --pool=default --no-email --name pol-sbx-[a-z0-9]+ --image 'exeuntu' --egress=all$/);
   expect(commands[2]).toMatch(/^tag pol-sbx-[a-z0-9]+ pol-sbx$/);
 });
+
+test.each(["transfer", "normal", "connect", "cancel"])(
+  "workspace restore keeps separate connection and transfer limits (%s)",
+  async (mode) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const controller = new AbortController();
+    let verified = false;
+    const sandbox = exeDevSandbox({
+      baseUrl: "https://unit.invalid",
+      token: "exe1_restore_test",
+      image: "test",
+      egress: "none",
+      fetcher: async (_, init) => {
+        const body = String(init?.body);
+        if (body.startsWith("new ") && mode === "connect") vi.advanceTimersByTime(1100);
+        if (body.includes("dd of=")) {
+          vi.advanceTimersByTime(1100);
+          if (mode === "cancel") controller.abort(new Error("Cancelled"));
+        }
+        init?.signal?.throwIfAborted();
+        if (body.includes("tar -tf")) verified = true;
+        return new Response(body.startsWith("ssh ") ? '{"exit_code":0}\n' : "ok", { headers: { "x-exe-exit": "0" } });
+      },
+    });
+    try {
+      const transferMs = mode === "normal" ? undefined : 2000;
+      const result = sandbox.importWorkspace?.(
+        "restore",
+        new Uint8Array(1),
+        1000,
+        controller.signal,
+        false,
+        undefined,
+        undefined,
+        transferMs,
+      );
+      if (mode === "transfer") await result;
+      else await expect(result).rejects.toThrow(mode === "cancel" ? /Cancelled/ : /timed out after 1000ms/);
+      expect(verified).toBe(mode === "transfer");
+    } finally {
+      vi.useRealTimers();
+      await sandbox.dispose?.();
+    }
+  },
+);
 
 test("exeDevSandbox stageFiles chunks large inputs <= 36KB and exportWorkspace/importWorkspace round-trips .tar.zst archives", async () => {
   const vmRoot = mkdtempSync(join(tmpdir(), "pol-sbx-archive-"));
