@@ -1,12 +1,4 @@
-import {
-  CreatorCredits,
-  type DeckArticleContent,
-  type DeckArticleRef,
-  type DeckSlideFile,
-  recapBlockId,
-  recapHeadline,
-  ref,
-} from "@pol/app-kit";
+import { CreatorCredits, type DeckArticleContent, type DeckArticleRef, type DeckSlideFile, recapBlockId, ref } from "@pol/app-kit";
 import { lang } from "@pol/locale/words";
 import { useEffect, useState } from "react";
 import { readPostDeckArticle } from "../article.ts";
@@ -73,7 +65,6 @@ type CityArticleBlock = Pick<ArticleBlock, "kind" | "text" | "level" | "width" |
 
 interface CityManuscript {
   readonly title: string;
-  readonly subtitle?: string;
   readonly lead: string;
   readonly blocks: readonly CityArticleBlock[];
   readonly assets: readonly CityAssetSummary[];
@@ -86,7 +77,6 @@ interface CityDraftSummary extends RecapEdition, CreatorCredits {
   readonly workKind: BridgeWorkKind;
   readonly format: "article" | "short";
   readonly title: string;
-  readonly subtitle?: string;
   readonly lead: string;
   readonly plainText: string;
   readonly eventId?: string;
@@ -754,8 +744,7 @@ function mapArticleSource(draft: ArticleSource, recap: RecapEdition): CityDraftS
     ...(recap.edition === "manuscript" && draft.transcriptSlides ? { transcriptSlides: draft.transcriptSlides } : {}),
     workKind,
     format: effectiveFormat,
-    title: workKind === "recap" ? recapHeadline(title, draft.creator) : title,
-    ...(draft.subtitle ? { subtitle: draft.subtitle } : {}),
+    title,
     lead: draft.lead ?? "",
     plainText,
     ...(draft.event ? { eventId: draft.event } : {}),
@@ -979,13 +968,7 @@ function mapManuscript(
       });
     }
   }
-  return {
-    title: article.title ?? item.title,
-    ...(article.subtitle ? { subtitle: article.subtitle } : {}),
-    lead: article.lead ?? "",
-    blocks,
-    assets: [...assets.values()],
-  };
+  return { title: article.title ?? item.title, lead: article.lead ?? "", blocks, assets: [...assets.values()] };
 }
 
 function collectArchiveDraftSummaries(snap: PostSnapshot, deckArticles?: ReadonlyMap<string, DeckArticleContent>): CityDraftSummary[] {
@@ -1078,8 +1061,7 @@ function collectArchiveDraftSummaries(snap: PostSnapshot, deckArticles?: Readonl
         deckArticlesByLang[langKey] = mapArticleSections(hydratedArt);
         if (hydratedArt.manuscript) {
           const mappedMs = mapManuscript(item, hydratedArt.manuscript, eventId ? manuscriptPhotos.get(eventId) : undefined, slideImages);
-          deckManuscripts[langKey] =
-            workKind === "recap" ? { ...mappedMs, title: recapHeadline(mappedMs.title, editionCredits(artRef, item).creator) } : mappedMs;
+          deckManuscripts[langKey] = mappedMs;
         }
         if (artRef.by && artRef.key) articleRefs[langKey] = ref(artRef.by, artRef.key);
       }
@@ -1104,7 +1086,6 @@ function collectArchiveDraftSummaries(snap: PostSnapshot, deckArticles?: Readonl
     if (!deckFiles.some((f) => f.cid) && !plainText && articleEntries.length === 0 && (item.inlineQuotes?.length ?? 0) === 0) return;
     const assets = [...assetMap.values()];
     const assetCids = assets.map((f) => f.cid);
-    const subtitle = primaryManuscript?.subtitle || primaryHydratedArt?.subtitle;
     const lead = (
       primaryManuscript?.lead ||
       primaryHydratedArt?.lead ||
@@ -1113,7 +1094,6 @@ function collectArchiveDraftSummaries(snap: PostSnapshot, deckArticles?: Readonl
       plainText.split("\n")[0] ||
       ""
     ).slice(0, 600);
-    const title = primaryManuscript?.title || primaryHydratedArt?.title || item.title;
     const itemCredits = primaryArtRef ? editionCredits(primaryArtRef, item) : creditsOf(item);
     const fromRefs = [
       ...new Set([
@@ -1131,8 +1111,7 @@ function collectArchiveDraftSummaries(snap: PostSnapshot, deckArticles?: Readonl
       workKind,
       format: "article",
       ...itemCredits,
-      title: workKind === "recap" ? recapHeadline(title, itemCredits.creator) : title,
-      ...(subtitle ? { subtitle } : {}),
+      title: primaryManuscript?.title || primaryHydratedArt?.title || item.title,
       lead,
       plainText,
       ...(eventId ? { eventId } : {}),

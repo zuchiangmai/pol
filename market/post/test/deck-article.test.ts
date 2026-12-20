@@ -1,4 +1,4 @@
-import { recapBlockId } from "@pol/app-kit";
+import { recapBlockId, unwrapOutcome } from "@pol/app-kit";
 import { failure, start } from "@pol/app-kit/testing";
 import { utf8, type ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
@@ -63,9 +63,13 @@ test("converts Illustrated Deck (with arc/article) offline into article & thread
     body: { who: ADA, kind: "resident", ok: true },
   });
 
+  const subtitle = "社区决策中的信息金融";
+  const lead = "这场讨论从交易的定价开始，讨论信息如何引导社区决策。".repeat(30);
   const articleBytes = utf8(
     JSON.stringify({
       lang: "zh-Hans",
+      subtitle,
+      lead,
       sections: [
         {
           slide: 1,
@@ -154,7 +158,7 @@ test("converts Illustrated Deck (with arc/article) offline into article & thread
   const created = snapOffline.drafts.find((d) => d.id === draftId);
   expect(created?.format).toBe("article");
   expect(created?.workKind).toBe("recap");
-  expect(created?.title).toBe("从预测市场到信息金融");
+  expect(created).toMatchObject({ title: "从预测市场到信息金融", subtitle, lead });
   expect(created?.from).toEqual([`deck:${ADA}~deck-infofi`, `${ADA}~deck-infofi`, `${ADA}~deck-infofi-zh`]);
   expect((created?.blocks ?? []).filter((b) => b.kind === "image").length).toBe(2);
 
@@ -209,11 +213,27 @@ test("converts Illustrated Deck (with arc/article) offline into article & thread
 });
 
 test("createDraftFromDeck preserves full 7:2:1 Recap manuscript including subheadings, bold marks, quotes, slide figures, and inline event room photos with omitted empty captions", async () => {
+  let request = "";
   const device = start(postApp, {
     me: ADA,
     city: CITY,
     now: NOW,
     roles: ["coordinator"],
+    services: {
+      ai: async (_, args) => {
+        request = JSON.stringify(args);
+        return {
+          text: JSON.stringify({
+            title: "A classroom for local-first hardware",
+            lead: "Alice explained how community memory survives offline.",
+            blocks: [{ kind: "paragraph", text: "The workshop started with a device." }],
+          }),
+          model: "test",
+          tokens: 300,
+          cut: false,
+        };
+      },
+    },
   });
 
   device.seed(CITY, {
@@ -256,12 +276,17 @@ test("createDraftFromDeck preserves full 7:2:1 Recap manuscript including subhea
     },
   });
 
+  const title = "Alice on Sovereign Infrastructure in Practice";
+  const subtitle = "A device in the room";
+  const lead = "Why local-first hardware anchors community memory. ".repeat(25).trim();
+  const creator = [{ name: "Alice", roleName: "Speaker" }];
+  const contributor = [{ name: "Bob", roleName: "Editor" }];
   const recapManuscriptBytes = utf8(
     JSON.stringify({
       lang: "en",
-      title: "Sovereign Infrastructure in Practice",
-      subtitle: "A device in the room",
-      lead: "Why local-first hardware anchors community memory.",
+      title,
+      subtitle,
+      lead,
       sections: [
         {
           slide: 1,
@@ -270,8 +295,8 @@ test("createDraftFromDeck preserves full 7:2:1 Recap manuscript including subhea
           paragraphs: [
             { t: 5_000, kind: "sub", text: "Hardware Roots" },
             { t: 10_000, text: "Key insight from the workshop.", marks: [[4, 11]] },
-            { t: 18_000, kind: "figure", photo: recapBlockId(roomRef), text: "" },
-            { t: 32_000, kind: "figure", slide: 2, text: "Protocol stack on slide two" },
+            { t: 18_000, kind: "figure", photo: recapBlockId(roomRef), text: "", alt: "A reader at the front desk" },
+            { t: 32_000, kind: "figure", slide: 2, caption: "Protocol stack on slide two", alt: "A diagram with three layers" },
             { t: 62_000, kind: "quote", text: "Own the keys, share the memory.", cite: "Ada" },
           ],
         },
@@ -303,6 +328,8 @@ test("createDraftFromDeck preserves full 7:2:1 Recap manuscript including subhea
       event: eventRef,
       lang: "en",
       file: recapCid,
+      creator,
+      contributor,
       size: recapManuscriptBytes.byteLength,
       from: [roomRef],
     },
@@ -318,10 +345,12 @@ test("createDraftFromDeck preserves full 7:2:1 Recap manuscript including subhea
 
   const draft = model.sources.studio.getSnapshot().drafts.find((d) => d.id === draftId);
   if (!draft) throw new Error("Missing recap draft");
-  expect(draft.workKind).toBe("recap");
-  expect(draft.title).toBe("Sovereign Infrastructure in Practice");
-  expect(draft.subtitle).toBe("A device in the room");
-  expect(draft.lead).toBe("Why local-first hardware anchors community memory.");
+  const metadata = { title, subtitle, lead, creator, contributor, workKind: "recap", lang: "en" };
+  expect(draft).toMatchObject(metadata);
+  await unwrapOutcome(model.commands.update.run({ id: draftId, pinned: true }));
+  expect(await unwrapOutcome(model.commands.show.run({ id: draftId }))).toMatchObject(metadata);
+  const matches = await unwrapOutcome(model.commands.list.run({ query: subtitle }));
+  expect(matches.drafts.map((d) => d.id)).toContain(draftId);
   expect(draft.from).toContain(roomRef);
 
   const blocks = draft.blocks ?? [];
@@ -336,13 +365,14 @@ test("createDraftFromDeck preserves full 7:2:1 Recap manuscript including subhea
   expect(blocks[2]?.html).toBe("Key <strong>insight</strong> from the workshop.");
   expect(blocks[2]?.timeLabel).toBeUndefined();
   expect(blocks[3]?.media?.cid).toBe(roomPic.cid);
+  expect(blocks[3]?.media?.alt).toBe("A reader at the front desk");
   expect(blocks[3]?.caption).toBeUndefined();
   expect(blocks[3]?.timeLabel).toBeUndefined();
   expect(blocks[4]).toMatchObject({
     kind: "image",
     slide: 2,
     caption: "Protocol stack on slide two",
-    media: expect.objectContaining({ cid: slide2Pic.cid }),
+    media: expect.objectContaining({ cid: slide2Pic.cid, alt: "A diagram with three layers" }),
   });
   expect(blocks[5]).toMatchObject({
     kind: "quote",
@@ -350,6 +380,16 @@ test("createDraftFromDeck preserves full 7:2:1 Recap manuscript including subhea
     cite: "Ada",
   });
   expect(blocks[5]?.timeLabel).toBeUndefined();
+  await model.polishArticle(draftId);
+  expect(request).toContain("Draft Subtitle: " + subtitle);
+  expect(request).toContain("Speaker credits: Alice");
+  expect(request).not.toContain("Bob");
+  expect(await unwrapOutcome(model.commands.show.run({ id: draftId }))).toMatchObject({
+    title: "A classroom for local-first hardware",
+    creator,
+    contributor,
+    subtitle,
+  });
   device.dispose();
 });
 

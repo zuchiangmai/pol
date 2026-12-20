@@ -1,4 +1,4 @@
-import { buildDeckChapters, type CreatorCredits, type DeckArticleContent, type DeckChapter, recapHeadline, ref } from "@pol/app-kit";
+import { buildDeckChapters, type CreatorCredits, type DeckArticleContent, type DeckChapter, ref } from "@pol/app-kit";
 import { lang } from "@pol/locale/words";
 import { type OpenedDeckSlides, openDeckSlides } from "@pol/ui-kit/deck-slides";
 import {
@@ -297,7 +297,7 @@ export async function hydrateMaterialArticleBlocks(input: {
       ]),
     ];
     return {
-      title: workKind === "recap" ? recapHeadline(art.title, (extracted.chosenCredits ?? item).creator) : art.title,
+      title: art.title,
       ...(art.subtitle ? { subtitle: art.subtitle } : {}),
       lead: art.lead,
       blocks: art.blocks,
@@ -323,7 +323,8 @@ export async function hydrateMaterialArticleBlocks(input: {
     ]),
   ];
   return {
-    title: workKind === "recap" ? recapHeadline(fallback.title, (extracted.chosenCredits ?? item).creator) : fallback.title,
+    title: fallback.title,
+    ...(extracted.hydratedArticle?.subtitle ? { subtitle: extracted.hydratedArticle.subtitle } : {}),
     lead: fallback.lead,
     blocks: fallback.blocks,
     workKind,
