@@ -378,10 +378,6 @@ a.ev-due svg { width: 18px; height: 18px; flex: none; margin-inline-start: auto;
 .ev-past-poster[aria-expanded="true"] .ev-poster.cover img { max-height: 75dvh; }
 .ev-after { display: flex; flex-direction: column; }
 
-.ev-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 28px 0 8px; padding-top: 14px; border-top: 1px solid var(--ev-line); font-size: 13.5px; color: var(--muted); }
-.ev-foot-c { display: inline-flex; align-items: center; gap: 6px; color: inherit; text-decoration: none; font-weight: 600; }
-.ev-foot .ev-sec { display: none; }
-.ev-foot .ev-who, .ev-foot .sl-out { font-size: 13.5px; margin: 0; }
 
 .ev-ag-m { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .ev-sec:has(> span) { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }

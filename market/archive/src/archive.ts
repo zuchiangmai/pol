@@ -450,20 +450,30 @@ export function archiveOf(
 
   const readBytes = (cid: string) => files.read(cid).catch(() => undefined);
   const backgroundReads = new Map<string, ReturnType<typeof readBytes>>();
-  const waitingReads: (() => void)[] = [];
+  const waitingReads: { cid: string; resume: () => void }[] = [];
   let activeReads = 0;
   let disposed = false;
-  const readInBackground = (cid: string) => {
+  const readInBackground = (cid: string, priority = false) => {
     const existing = backgroundReads.get(cid);
-    if (existing) return existing;
+    if (existing) {
+      if (priority) {
+        const index = waitingReads.findIndex((r) => r.cid === cid);
+        if (index > 0) waitingReads.unshift(...waitingReads.splice(index, 1));
+      }
+      return existing;
+    }
     const task = (async () => {
-      if (activeReads === 2) await new Promise<void>((resume) => waitingReads.push(resume));
-      else activeReads++;
+      if (activeReads === 2) {
+        await new Promise<void>((resume) => {
+          if (priority) waitingReads.unshift({ cid, resume });
+          else waitingReads.push({ cid, resume });
+        });
+      } else activeReads++;
       return disposed ? undefined : readBytes(cid);
     })().finally(() => {
       backgroundReads.delete(cid);
-      const resume = waitingReads.shift();
-      if (resume) resume();
+      const next = waitingReads.shift();
+      if (next) next.resume();
       else activeReads--;
     });
     backgroundReads.set(cid, task);
@@ -1686,15 +1696,22 @@ export function archiveOf(
     }
   };
 
-  const loadArticles = async (blockIds: readonly string[]): Promise<void> => {
+  const loadArticles = async (blockIds: readonly string[], edition?: string): Promise<void> => {
     if (disposed || blockIds.length === 0) return;
     await localReady(slice);
     const data = slice.getSnapshot();
     const blocks = archive.getSnapshot().blocks;
     const targets = new Set<string>();
+    const selected = new Set<string>();
     for (const id of blockIds) {
       const block = blocks.get(id);
       if (!block?.may.see || (block.kind !== "recap" && block.kind !== "article")) continue;
+      if (edition !== undefined) {
+        const credit = block.articleCredits?.get(edition);
+        if (!credit?.file || credit.pending || block.private || block.waiting || block.state !== "open" || block.supersededBy) continue;
+        selected.add(credit.file);
+        for (const file of credit.candidateFiles ?? []) selected.add(file);
+      }
       targets.add(block.ref);
       if (block.deckRef) targets.add(block.deckRef);
     }
@@ -1704,11 +1721,12 @@ export function archiveOf(
         a.body.file !== "" &&
         !articles.has(a.body.file) &&
         !failedRemoteArticleCids.has(a.body.file) &&
+        (edition === undefined || selected.has(a.body.file)) &&
         [...targets].some((target) => matchesArticleTarget(a, target, data.v02.here)),
     );
     if (matching.length === 0) return;
     const loaded = await readArticleFiles(matching, async (cid) => {
-      const bytes = await readInBackground(cid);
+      const bytes = await readInBackground(cid, edition !== undefined);
       if (bytes === undefined) failedRemoteArticleCids.add(cid);
       return bytes;
     });
