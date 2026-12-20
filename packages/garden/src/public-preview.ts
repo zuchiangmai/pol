@@ -46,6 +46,8 @@ import {
   renderManuscriptBlocksHtml,
   resolveWorkCredits,
   type SeoCityContext,
+  workCreditsPerson,
+  workEditionCredits,
 } from "./seo.ts";
 
 const MAX_PICTURE_BYTES = 3_145_728;
@@ -420,11 +422,7 @@ export async function creditedWorksForDids(
   for (const block of index.blocks) {
     const { item } = block;
     if (item.workKind !== "recap" && item.workKind !== "article") continue;
-    const matchedCreator =
-      item.creator?.some((c) => c.did !== undefined && dids.has(c.did)) ||
-      item.article?.articles.some((a) => a.creator?.some((c) => c.did !== undefined && dids.has(c.did))) ||
-      (!item.creator?.length && item.authorDid !== undefined && dids.has(item.authorDid));
-    if (!matchedCreator) continue;
+    if (!workCreditsPerson(item, dids)) continue;
     const meta = await resolveBlockWorkMeta(block, index, readBlob, cache);
     if (!meta.indexed) continue;
     const publishedAt = meta.defaultEdition?.at ?? item.at;
@@ -1296,20 +1294,13 @@ export async function publicRoutePreview(
     }
     breadcrumbs.push({ name: displayTitle, path: canonicalPath });
 
-    const activeCreators = selectedEdition?.creator?.length ? selectedEdition.creator : item.creator;
-    const activeCreditText = selectedEdition?.creditText ?? item.creditText;
-    const resolvedCredits = resolveWorkCredits({
-      creators: activeCreators,
-      defaultRole: item.workKind === "recap" ? "speaker" : "author",
-      ...(item.authorDid ? { authorDid: item.authorDid } : {}),
-      ...(item.authorNameOverride ? { authorNameOverride: item.authorNameOverride } : {}),
-      ...(city ? { city } : {}),
-    });
+    const active = workEditionCredits(item, selectedEdition);
+    const resolvedCredits = resolveWorkCredits({ ...active, ...(city ? { city } : {}) });
 
     const htmlParts: string[] = [renderBreadcrumbsHtml(breadcrumbs), `<h1>${escapeHtml(displayTitle)}</h1>`];
     const leadText = (manuscript?.lead || item.excerpt || "").trim();
     if (leadText && leadText !== displayTitle) htmlParts.push(`<p>${escapeHtml(leadText)}</p>`);
-    const bylineHtml = renderBylineHtml(resolvedCredits, activeCreditText);
+    const bylineHtml = renderBylineHtml(resolvedCredits, active.creditText);
     if (bylineHtml) htmlParts.push(bylineHtml);
     if (parentEvent && parentEventSlug) {
       htmlParts.push(`<p>Event: <a href="/events/${escapeHtml(parentEventSlug)}">${escapeHtml(parentEvent.body.title)}</a></p>`);
@@ -1379,11 +1370,10 @@ export async function publicRoutePreview(
         isAlternateEdition && selectedLang
           ? `${baseCanonicalPath}.md?article=${encodeURIComponent(selectedLang)}`
           : `${baseCanonicalPath}.md`;
-      const speakerNames =
-        item.workKind === "recap" ? resolvedCredits.filter((c) => c.roleKind !== "editor").map((c) => c.displayName) : [];
+      const speakerNames = item.workKind === "recap" ? resolvedCredits.map((c) => c.displayName) : [];
       const authorNames =
         item.workKind === "article" ? resolvedCredits.filter((c) => c.roleKind !== "editor").map((c) => c.displayName) : [];
-      const bylineMd = renderBylineMarkdown(resolvedCredits, base, activeCreditText);
+      const bylineMd = renderBylineMarkdown(resolvedCredits, base, active.creditText);
       const contextLines: string[] = [];
       if (bylineMd) contextLines.push(bylineMd);
       if (parentEvent && parentEventSlug) {
