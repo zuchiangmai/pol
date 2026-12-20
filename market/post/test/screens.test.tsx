@@ -1461,6 +1461,59 @@ test("Post shelf filters Replays, Recaps, Articles and Text without Notes/Decks,
   }
 });
 
+test.each(["preview", "sidebar"])("the PDF stays busy in the %s until the file resolves, even after chapters arrive", async (mode) => {
+  let finish = () => {};
+  const file = new Promise<Uint8Array | undefined>((resolve) => {
+    finish = () => resolve(undefined);
+  });
+  const read = vi.fn(() => file);
+  const { box, root } = await draw(
+    [],
+    {
+      ...SAMPLE,
+      drafts: [{ ...SAMPLE.drafts[0]!, format: "article", blocks: [{ id: "p", kind: "paragraph", text: "Text" }] }],
+      archiveMaterials: [
+        {
+          id: "arc:deck:slow",
+          ref: "did:zu:bob~deck",
+          source: "archive",
+          kind: "file",
+          workKind: "replay",
+          title: "Workshop slides",
+          excerpt: "",
+          tags: [],
+          at: NOW,
+          deck: { key: "deck", pages: 2, files: [{ cid: "slow", type: "application/pdf", size: 512 }], articles: [] },
+        },
+      ],
+    },
+    { readMaterialFile: read },
+  );
+  const click = async (selector: string, match: string) => {
+    const btn = [...box.querySelectorAll<HTMLButtonElement>(selector)].find((b) => b.textContent?.includes(match));
+    expect(btn, match).toBeTruthy();
+    await act(async () => btn?.click());
+  };
+  try {
+    await click(".ps-substack-bar .ps-ed-tool", "素材");
+    if (mode === "sidebar") await click(".ps-ed-side .ps-cat-pill", domain("post")("Slides"));
+    await click(".ps-ed-side .ps-source-hit", "Workshop slides");
+    expect(read).toHaveBeenCalledWith("slow");
+    const button = box.querySelector<HTMLButtonElement>(
+      mode === "sidebar" ? ".ps-ref-stage-bar .accent" : ".ps-loupe-mask button.accent[aria-busy]",
+    );
+    expect(button?.disabled).toBe(true);
+    expect(button?.getAttribute("aria-busy")).toBe("true");
+    expect(button?.textContent).toBe(domain("post")("Loading image…"));
+    await act(async () => finish());
+    expect(button?.getAttribute("aria-busy")).toBe("false");
+    expect(button?.textContent).toBe(domain("post")("Slide unavailable."));
+    expect(button?.disabled).toBe(true);
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
 test("the article picker inserts a page past 24 and never substitutes a deck cover for an unavailable page", async () => {
   const snap: PostSnapshot = {
     ...SAMPLE,
