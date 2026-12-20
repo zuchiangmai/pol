@@ -720,6 +720,58 @@ test("Cordis tools reach Pi with the command schema and disappear on unload with
   }
 });
 
+test("native tool search loads only granted command schemas and forgets unmounted commands", async () => {
+  const root = new Context();
+  const requests: AgentChatRequest[] = [];
+  const run = vi.fn(async () => ({ ok: true as const, data: { status: "published" } }));
+  const h = makeFullHarness(mkdtempSync(join(tmpdir(), "pol-agent-discovery-")), (req) => {
+    requests.push(req);
+    const names = req.tools?.map((tool) => tool.function.name);
+    if (names?.includes("pol_calendar_summary") && !req.messages.some((m) => m.tool_call_id === "invoke"))
+      return { ...complete, calls: [{ id: "invoke", type: "function", function: { name: "pol_calendar_summary", arguments: "{}" } }] };
+    if (names?.includes("tool_search") && !req.messages.some((m) => m.tool_call_id === "discover"))
+      return {
+        ...complete,
+        calls: [{ id: "discover", type: "function", function: { name: "tool_search", arguments: '{"query":"calendar_summary"}' } }],
+      };
+    return complete;
+  });
+  try {
+    const service = new AgentToolsService(root, h.tools, CITY);
+    const remove = service.register({
+      plugin: "calendar",
+      name: "calendar_summary",
+      who: "resident",
+      capability: "records",
+      command: {
+        doc: "Summarize a calendar with optional date filters.",
+        effect: "read",
+        args: { type: "map", fields: Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`include${i}`, { type: "string" }])) },
+        run,
+      },
+    });
+    const attempt = async (plugins: string[]) => {
+      requests.length = 0;
+      await h.provider.call("start", { ...calendarJob, plugins }, calendarCaller);
+      await h.runner.drain();
+      expect(JSON.stringify(requests[0]?.tools)).not.toContain("calendar_summary");
+      return JSON.stringify(requests.at(-1)?.tools);
+    };
+    expect(await attempt(["calendar"])).toContain("pol_calendar_summary");
+    expect(requests[0]?.tools?.map((t) => t.function.name)).toContain("tool_search");
+    expect(requests).toHaveLength(3);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(await attempt(["archive"])).not.toContain("calendar_summary");
+    expect(JSON.stringify(requests.at(-1)?.messages.filter((m) => m.role === "tool"))).not.toContain("Summarize a calendar");
+    remove();
+    expect(await attempt(["calendar"])).not.toContain("calendar_summary");
+    expect(run).toHaveBeenCalledTimes(1);
+  } finally {
+    await root.fiber.dispose();
+    await h.cleanup();
+  }
+});
+
 test("new tools obey the city profile's plugin grants", async () => {
   const root = new Context();
   const calls = vi.fn();

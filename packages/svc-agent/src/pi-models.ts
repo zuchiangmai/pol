@@ -33,14 +33,16 @@ import {
   MODEL_STREAM_IDLE_TIMEOUT_MS,
   type ModelUsage,
   modelMetadata,
+  type OpenAiChatCompleterOptions,
   PROVIDER_BY_ID,
+  PROVIDER_CATALOG,
   REASONING_MODEL_MAX_TOKENS,
   type RoutedChatMessage,
   type RoutedChatRequest,
-  type RoutedToolCallDelta,
   readMeterNumber,
   resolveCompletionMaxTokens,
   routedAssistantContent,
+  routedMessage,
 } from "@pol/svc-kit";
 import { READ_TOOL_RESULT } from "rakazo-context";
 import { OMITTED_TOOL_IMAGE_CONTENT, SYNTHETIC_TOOL_IMAGE_CONTENT } from "./memory-revisions.ts";
@@ -55,29 +57,18 @@ const MIN_CONTEXT_WINDOW_TOKENS = 4_096;
 const MAX_CONTEXT_WINDOW_TOKENS = 10_000_000;
 const ALL_SLOTS: readonly AiSlot[] = ["main", "fast", "vision", "writing", "assistant", "curation", "operations"];
 
-export interface AgentChatRequest extends Pick<RoutedChatRequest, "liveDraft" | "onAttempt" | "idleTimeoutMs" | "onPiAiEvent"> {
-  readonly messages: readonly RoutedChatMessage[];
+export interface AgentChatRequest extends Omit<RoutedChatRequest, "billing" | "turnRoutes" | "json" | "temperature" | "tools"> {
   readonly slot: AiSlot;
   readonly maxTokens: number;
   readonly explicitMaxTokens?: boolean;
   readonly think: boolean;
   readonly tools?: readonly PolPiToolDefinitionWire[];
-  readonly timeoutMs?: number;
   readonly user: string;
   readonly sessionId?: string;
-  readonly signal?: AbortSignal;
-  readonly onDelta?: (delta: string) => void;
-  readonly onThinkingDelta?: (delta: string, signature?: string) => void;
-  readonly onToolCallDelta?: (delta: RoutedToolCallDelta) => void;
   readonly onTextDelta?: (draftText: string) => void;
 }
 
-export interface AgentChatOptions {
-  readonly billing?: AiBilling;
-  readonly onDelta?: (delta: string) => void;
-  readonly onThinkingDelta?: (delta: string, signature?: string) => void;
-  readonly onToolCallDelta?: (delta: RoutedToolCallDelta) => void;
-}
+export type AgentChatOptions = OpenAiChatCompleterOptions;
 
 export interface AgentChatAnswer {
   readonly text: string;
@@ -149,15 +140,18 @@ const BUILTIN_CODING_TOOLS: ReadonlySet<string> = new Set([
   READ_TOOL_RESULT,
 ]);
 
-const BUILTIN_PI_PROVIDERS: readonly ProviderSpec[] = [
-  { id: "deepseek", name: "DeepSeek", api: "openai-completions", baseUrl: "https://api.deepseek.com" },
-  { id: "openrouter", name: "OpenRouter", api: "openai-completions", baseUrl: "https://openrouter.ai/api/v1" },
-  { id: "openai", name: "OpenAI", api: "openai-completions", baseUrl: "https://api.openai.com/v1" },
-  { id: "anthropic", name: "Anthropic", api: "anthropic-messages", baseUrl: "https://api.anthropic.com" },
-  { id: "gemini", name: "Google Gemini", api: "google-generative-ai", baseUrl: "https://generativelanguage.googleapis.com/v1beta" },
-  { id: "groq", name: "Groq", api: "openai-completions", baseUrl: "https://api.groq.com/openai/v1" },
-  { id: "zhipu", name: "Zhipu GLM", api: "openai-completions", baseUrl: "https://open.bigmodel.cn/api/paas/v4" },
-];
+const BUILTIN_PI_PROVIDERS: readonly ProviderSpec[] = PROVIDER_CATALOG.flatMap(({ id, label, transport, defaultBase }) =>
+  defaultBase && (transport === "anthropic" || transport === "openai-compatible")
+    ? [
+        {
+          id,
+          name: label,
+          api: id === "gemini" ? "google-generative-ai" : transport === "anthropic" ? "anthropic-messages" : "openai-completions",
+          baseUrl: id === "gemini" ? defaultBase.replace(/\/openai$/, "") : defaultBase,
+        },
+      ]
+    : [],
+);
 
 const BUILTIN_PI_PROVIDER_BY_ID: ReadonlyMap<string, ProviderSpec> = new Map(BUILTIN_PI_PROVIDERS.map((p) => [p.id, p]));
 
@@ -193,7 +187,6 @@ export interface PolPiModelsOptions {
   readonly resolveTargets?: () => readonly { readonly slot: AiSlot; readonly provider: string; readonly model: string }[];
   readonly resolveSlotForSession?: (sessionId: string | undefined, modelId: string) => AiSlot | undefined;
   readonly defaultCostPerMillionMicros?: () => number;
-  readonly resolveWireToolSchema?: (toolName: string, sessionId?: string) => Record<string, unknown> | undefined;
   readonly resolveContextWindow?: (slot: AiSlot) => number | undefined;
   readonly idleTimeoutMs?: number | (() => number | undefined);
 }
@@ -207,10 +200,7 @@ function toWireToolName(name: string): string {
   return BUILTIN_CODING_TOOLS.has(name) || name.startsWith("pol_") ? name : `pol_${name}`;
 }
 
-function convertTranscript(
-  messages: readonly Message[],
-  resolveWireToolSchema?: (toolName: string) => Record<string, unknown> | undefined,
-): {
+function convertTranscript(messages: readonly Message[]): {
   readonly stored: readonly RoutedChatMessage[];
   readonly tools: readonly PolPiToolDefinitionWire[];
   readonly activeToolNames: ReadonlySet<string>;
@@ -222,7 +212,7 @@ function convertTranscript(
     function: {
       name: toWireToolName(tool.name),
       description: tool.description,
-      parameters: resolveWireToolSchema?.(tool.name) ?? asObject(tool.parameters) ?? { type: "object", properties: {} },
+      parameters: asObject(tool.parameters) ?? { type: "object", properties: {} },
     },
   }));
   const activeToolNames = new Set(activeTools.map((tool) => tool.name));
@@ -247,24 +237,32 @@ function convertTranscript(
         typeof msg.content === "string"
           ? []
           : msg.content.filter((b) => b.type === "image").map((b) => `data:${b.mimeType};base64,${b.data}`);
-      out.push({ role: "user", content: contentText(msg.content), ...(images.length ? { images } : {}) });
+      out.push(routedMessage(msg, { role: "user", content: contentText(msg.content), ...(images.length ? { images } : {}) }));
     } else if (msg.role === "assistant") {
       const thinking = msg.content.filter((b) => b.type === "thinking").filter((b) => b.thinking || b.thinkingSignature || b.redacted);
-      const calls = msg.content
-        .filter((b) => b.type === "toolCall")
-        .map((b) => ({
-          id: b.id,
-          type: "function",
-          ...(b.thoughtSignature ? { thoughtSignature: b.thoughtSignature } : {}),
-          function: { name: toWireToolName(b.name), arguments: JSON.stringify(b.arguments) },
-        }));
-      out.push({
-        role: "assistant",
-        [assistantOrigin]: { provider: msg.provider, api: msg.api, model: msg.model },
-        content: contentText(msg.content),
-        ...(thinking.length ? { thinking } : {}),
-        ...(calls.length ? { tool_calls: calls } : {}),
-      });
+      const content = msg.content.map((block) => (block.type === "toolCall" ? { ...block, name: toWireToolName(block.name) } : block));
+      const calls = content.filter((b) => b.type === "toolCall");
+      out.push(
+        routedMessage(
+          { ...msg, content },
+          {
+            role: "assistant",
+            [assistantOrigin]: { provider: msg.provider, api: msg.api, model: msg.model },
+            content: contentText(msg.content),
+            ...(thinking.length ? { thinking } : {}),
+            ...(calls.length
+              ? {
+                  tool_calls: calls.map((b) => ({
+                    id: b.id,
+                    type: "function",
+                    ...(b.thoughtSignature ? { thoughtSignature: b.thoughtSignature } : {}),
+                    function: { name: b.name, arguments: JSON.stringify(b.arguments) },
+                  })),
+                }
+              : {}),
+          },
+        ),
+      );
     } else if (msg.role === "toolResult") {
       const texts: string[] = [];
       for (const block of msg.content) {
@@ -274,7 +272,13 @@ function convertTranscript(
           toolImages.push(`data:${block.mimeType};base64,${block.data}`);
         }
       }
-      out.push({ role: "tool", tool_call_id: msg.toolCallId, content: texts.join("\n") });
+      const content = texts.join("\n");
+      out.push(
+        routedMessage(
+          { ...msg, toolName: toWireToolName(msg.toolName), content: [{ type: "text", text: content }] },
+          { role: "tool", tool_call_id: msg.toolCallId, content },
+        ),
+      );
     }
   }
   flushToolImages();
@@ -307,25 +311,29 @@ function localToolCall(block: ToolCall, active: ReadonlySet<string>, fallbackId:
   };
 }
 
-function buildUsage(model: Model<Api>, answer: AgentChatAnswer): Usage {
+function buildUsage(model: Model<Api>, answer: AgentChatAnswer, native?: Usage): Usage {
   const reported = answer.usage;
-  const input = Math.max(0, Math.trunc(reported?.inputTokens ?? 0));
+  const prompt = Math.max(0, Math.trunc(reported?.inputTokens ?? 0));
   const output = Math.max(0, Math.trunc(reported?.outputTokens ?? 0));
   const cacheRead = Math.max(0, Math.trunc(reported?.cacheReadTokens ?? 0));
   const cacheWrite = Math.max(0, Math.trunc(reported?.cacheWriteTokens ?? 0));
   const reasoning = reported?.reasoningTokens !== undefined ? Math.max(0, Math.trunc(reported.reasoningTokens)) : undefined;
+  const input = native ? Math.max(0, prompt - cacheRead - cacheWrite) : prompt;
   const totalTokens = reported ? input + output + cacheRead + cacheWrite : Math.max(0, Math.trunc(answer.tokens || 0));
-  const usage: Usage = {
-    input,
-    output,
-    cacheRead,
-    cacheWrite,
-    ...(reasoning !== undefined ? { reasoning } : {}),
-    totalTokens,
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-  };
+  const usage: Usage =
+    native && native.totalTokens === answer.tokens
+      ? { ...native, cost: { ...native.cost } }
+      : {
+          input,
+          output,
+          cacheRead,
+          cacheWrite,
+          ...(reasoning !== undefined ? { reasoning } : {}),
+          totalTokens,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        };
   if (reported) {
-    calculateCost(model, usage);
+    if (!native || native.totalTokens !== answer.tokens) calculateCost(model, usage);
     if (reported.costMicros !== undefined && Number.isFinite(reported.costMicros)) {
       usage.cost.total = Math.max(0, reported.costMicros) / 1_000_000;
       usage.cost.totalFromProvider = reported.costSource === "provider";
@@ -470,9 +478,7 @@ export function createPolPiModels(options: PolPiModelsOptions): Models {
       }
 
       try {
-        const { stored, tools, activeToolNames } = convertTranscript(context.messages, (toolName) =>
-          options.resolveWireToolSchema?.(toolName, streamOptions?.sessionId),
-        );
+        const { stored, tools, activeToolNames } = convertTranscript(context.messages);
         const slot = resolveSlot(model.id, streamOptions?.sessionId, options.resolveSlotForSession);
         const reasoningOpt = streamOptions && "reasoning" in streamOptions ? streamOptions.reasoning : undefined;
         const think = reasoningOpt !== undefined && reasoningOpt !== "minimal";
@@ -557,7 +563,7 @@ export function createPolPiModels(options: PolPiModelsOptions): Models {
             ...message,
             stopReason,
             ...(answer.model ? { responseModel: answer.model } : {}),
-            usage: buildUsage(model, answer),
+            usage: buildUsage(model, answer, latest?.usage),
           },
         });
       } catch (cause) {

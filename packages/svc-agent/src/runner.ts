@@ -1140,7 +1140,8 @@ export class AgentRunner {
     const allowed = this.allowedPolToolsForJob(job);
     const hostCode = !groupTurn(job.clientId) && !this.store.recap(job.id) && allowed.size > 0 ? ["codemode"] : [];
     const recovery = !groupTurn(job.clientId) && (coding.length > 0 || allowed.size > 0) ? [READ_TOOL_RESULT] : [];
-    return this.resolveRegisteredTools([...coding, ...hostCode, ...recovery, ...allowed]);
+    const enabled = this.resolveRegisteredTools([...coding, ...hostCode, ...recovery, ...allowed]);
+    return enabled.some((tool) => tool.deferred) ? [...enabled, ...this.resolveRegisteredTools(["tool_search"])] : enabled;
   }
 
   private allowedPolToolsForJob(job: AgentJobRow): ReadonlySet<string> {
@@ -1623,7 +1624,6 @@ export class AgentRunner {
       const suite = installPolDurableSuite({
         registry,
         enableCodemode: true,
-        enableToolSearch: false,
         resolveToolRecovery: (sessionKey) => this.active.get(sessionKey)?.toolRecovery,
         delivery: {
           verify: async (answer, api, context) => {
@@ -2127,7 +2127,6 @@ export class AgentRunner {
       this.syncDynamicTools(registry);
 
       const models = createPolPiModels({
-        resolveWireToolSchema: (toolName) => this.tools.get(toolName)?.parameters,
         resolveContextWindow: (slot) => this.resolveSlotContextWindow(slot),
         resolveCustomProviders: () => this.hub?.routes().customProviders ?? [],
         resolveTargets: () =>

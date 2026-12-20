@@ -635,14 +635,14 @@ export function bridgePolToolsToDurable(options: BridgePolToolsOptions): ToolReg
       description: agentTool.description,
       parameters: normalizeToolParameters(agentTool.parameters),
       ...(agentTool.name === "subagents" || isReplaySafePolTool(agentTool) ? { replay: "safe" as const } : {}),
-      ...(options.deferPredicate?.(agentTool) ? { deferred: true as const } : {}),
+      ...((options.deferPredicate?.(agentTool) ?? agentTool.deferred) ? { deferred: true as const } : {}),
       async execute(args, api, context) {
         const meta = await api.snapshot(PolSessionMetaDoc, api.conversationId, context);
         const sessionKey = meta?.jobId ?? String(api.conversationId);
         const sigState = await api.readSignal(PolApprovalSignal, api.callId, context);
         const approvedDecision = sigState?.kind === "value" && sigState.value.allow ? sigState.value : undefined;
         const liveTool = options.resolveTool ? options.resolveTool(agentTool.name) : agentTool;
-        if (!liveTool) {
+        if (!liveTool || (agentTool instanceof PluginAgentTool && liveTool !== agentTool)) {
           return {
             isError: true,
             output: [{ type: "text", text: JSON.stringify({ ok: false, error: "This agent tool is no longer available." }) }],

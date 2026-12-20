@@ -92,141 +92,6 @@ function isBrokenHttp2SessionError(error: unknown, depth = 0): boolean {
   return isBrokenHttp2SessionError(record.cause, depth + 1);
 }
 
-interface StreamIdleWatchdog {
-  readonly signal: AbortSignal;
-  ping(): void;
-  dispose(): void;
-}
-
-function modelStreamIdleWatchdog(upstream?: AbortSignal, idleTimeoutMs = modelStreamIdleTimeoutMs()): StreamIdleWatchdog {
-  const controller = new AbortController();
-  let disposed = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-
-  const onUpstreamAbort = () => controller.abort(upstream?.reason);
-  if (upstream?.aborted) controller.abort(upstream.reason);
-  else upstream?.addEventListener("abort", onUpstreamAbort, { once: true });
-
-  const arm = () => {
-    if (disposed || controller.signal.aborted || idleTimeoutMs <= 0) return;
-    timer = setTimeout(() => {
-      timer = undefined;
-      if (controller.signal.aborted) return;
-      controller.abort(new Error(MODEL_STREAM_IDLE_TIMEOUT_MESSAGE));
-    }, idleTimeoutMs);
-    timer.unref?.();
-  };
-
-  const dispose = () => {
-    disposed = true;
-    if (timer !== undefined) clearTimeout(timer);
-    timer = undefined;
-    upstream?.removeEventListener("abort", onUpstreamAbort);
-  };
-
-  const ping = () => {
-    if (timer !== undefined) clearTimeout(timer);
-    timer = undefined;
-    arm();
-  };
-
-  return { signal: controller.signal, ping, dispose };
-}
-
-const NULL_BODY_STATUSES = new Set([204, 205, 304]);
-
-function wrapResponseBody(
-  response: Response,
-  opts: {
-    readonly idleTimeoutMs?: number;
-    readonly signal?: AbortSignal;
-    readonly onActivity?: () => void;
-    readonly onEnd?: () => void;
-    readonly stripEncoding?: boolean;
-  },
-): Response {
-  const idleMs = opts.idleTimeoutMs ?? 0;
-  if (response.body == null || NULL_BODY_STATUSES.has(response.status) || (!opts.signal && idleMs <= 0)) {
-    opts.onEnd?.();
-    return response;
-  }
-  opts.onActivity?.();
-  const reader = response.body.getReader();
-  let ended = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const clearTimer = () => {
-    if (timer !== undefined) clearTimeout(timer);
-    timer = undefined;
-  };
-  const finish = () => {
-    clearTimer();
-    if (ended) return;
-    ended = true;
-    opts.onEnd?.();
-  };
-  const body = new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      if (opts.signal?.aborted) {
-        const reason = opts.signal.reason ?? new Error("Request aborted");
-        finish();
-        void reader.cancel(reason).catch(() => undefined);
-        controller.error(reason);
-        return;
-      }
-      let onAbort: (() => void) | undefined;
-      const races: Promise<{ kind: "chunk"; chunk: ReadableStreamReadResult<Uint8Array> } | { kind: "error"; error: unknown }>[] = [
-        reader.read().then(
-          (chunk) => ({ kind: "chunk" as const, chunk }),
-          (error: unknown) => ({ kind: "error" as const, error }),
-        ),
-      ];
-      if (opts.signal) {
-        const sig = opts.signal;
-        races.push(
-          new Promise((resolve) => {
-            onAbort = () => resolve({ kind: "error", error: sig.reason ?? new Error("Request aborted") });
-            sig.addEventListener("abort", onAbort, { once: true });
-          }),
-        );
-      }
-      if (idleMs > 0) {
-        races.push(
-          new Promise((resolve) => {
-            timer = setTimeout(() => resolve({ kind: "error", error: new Error(MODEL_STREAM_IDLE_TIMEOUT_MESSAGE) }), idleMs);
-            timer.unref?.();
-          }),
-        );
-      }
-      const outcome = await Promise.race(races);
-      clearTimer();
-      if (onAbort) opts.signal?.removeEventListener("abort", onAbort);
-      if (outcome.kind === "error") {
-        finish();
-        void reader.cancel(outcome.error).catch(() => undefined);
-        controller.error(outcome.error);
-        return;
-      }
-      if (outcome.chunk.done) {
-        finish();
-        controller.close();
-        return;
-      }
-      if (outcome.chunk.value.byteLength > 0) opts.onActivity?.();
-      controller.enqueue(outcome.chunk.value);
-    },
-    cancel(reason) {
-      finish();
-      return reader.cancel(reason);
-    },
-  });
-  const headers = new Headers(response.headers);
-  if (opts.stripEncoding) {
-    headers.delete("content-encoding");
-    headers.delete("content-length");
-  }
-  return new Response(body, { status: response.status, statusText: response.statusText, headers });
-}
-
 export function adaptJsonProxyResponseToSse(
   response: Response,
   parsed: Record<string, unknown>,
@@ -313,87 +178,6 @@ export function adaptJsonProxyResponseToSse(
   return new Response(sseText, { status: response.status, statusText: response.statusText, headers });
 }
 
-async function executeSplitTimeoutFetch(
-  input: string | URL | Request,
-  init: RequestInit | undefined,
-  opts: {
-    readonly fetcher?: typeof globalThis.fetch;
-    readonly headerTimeoutMs: number;
-    readonly idleTimeoutMs: number;
-    readonly watchdog: StreamIdleWatchdog;
-    readonly callerSignal?: AbortSignal;
-  },
-): Promise<Response> {
-  const fetcher = opts.fetcher ?? globalThis.fetch;
-  const requestSignal = opts.callerSignal ?? init?.signal ?? (input instanceof Request ? input.signal : undefined);
-  const requestController = new AbortController();
-  let headerTimedOut = false;
-  let headerTimer: ReturnType<typeof setTimeout> | undefined;
-
-  const onRequestAbort = () => {
-    if (!requestController.signal.aborted) requestController.abort(requestSignal?.reason);
-  };
-  const onWatchdogAbort = () => {
-    if (!requestController.signal.aborted) requestController.abort(opts.watchdog.signal.reason);
-  };
-  if (requestSignal?.aborted) requestController.abort(requestSignal.reason);
-  else requestSignal?.addEventListener("abort", onRequestAbort, { once: true });
-  if (opts.watchdog.signal.aborted) requestController.abort(opts.watchdog.signal.reason);
-  else opts.watchdog.signal.addEventListener("abort", onWatchdogAbort, { once: true });
-
-  const cleanup = () => {
-    requestSignal?.removeEventListener("abort", onRequestAbort);
-    opts.watchdog.signal.removeEventListener("abort", onWatchdogAbort);
-    opts.watchdog.dispose();
-  };
-
-  if (opts.headerTimeoutMs > 0) {
-    headerTimer = setTimeout(() => {
-      headerTimer = undefined;
-      if (!requestController.signal.aborted) {
-        headerTimedOut = true;
-        requestController.abort(new DOMException(MODEL_STREAM_HEADER_TIMEOUT_MESSAGE, "TimeoutError"));
-      }
-    }, opts.headerTimeoutMs);
-    headerTimer.unref?.();
-  }
-
-  const attachNodeDispatcher = !(init && "dispatcher" in init) && isNodeFetch(fetcher);
-  const usedDispatcher = attachNodeDispatcher ? getNodeModelStreamDispatcher() : undefined;
-  const requestInit: RequestInit = usedDispatcher
-    ? ({ ...init, signal: requestController.signal, dispatcher: usedDispatcher } as RequestInit)
-    : { ...init, signal: requestController.signal };
-
-  let response: Response;
-  try {
-    response = await fetcher(input, requestInit);
-  } catch (error) {
-    cleanup();
-    if (isBrokenHttp2SessionError(error)) {
-      resetBrokenModelStreamDispatcher(usedDispatcher);
-    }
-    if (headerTimedOut && !opts.watchdog.signal.aborted) {
-      throw new DOMException(MODEL_STREAM_HEADER_TIMEOUT_MESSAGE, "TimeoutError");
-    }
-    throw error;
-  } finally {
-    if (headerTimer !== undefined) clearTimeout(headerTimer);
-    headerTimer = undefined;
-  }
-
-  const ct = (response.headers.get("content-type") ?? "").toLowerCase();
-  if (!response.ok || !ct.includes("text/event-stream")) {
-    cleanup();
-    return wrapResponseBody(response, { idleTimeoutMs: opts.idleTimeoutMs, stripEncoding: true });
-  }
-
-  return wrapResponseBody(response, {
-    signal: opts.watchdog.signal,
-    onActivity: () => opts.watchdog.ping(),
-    onEnd: cleanup,
-  });
-}
-
 export interface SplitTimeoutFetchOptions {
   readonly providerLabel: string;
   readonly fetcher?: typeof fetch;
@@ -407,25 +191,51 @@ export async function fetchWithSplitTimeouts(
   init: RequestInit,
   opts: SplitTimeoutFetchOptions,
 ): Promise<Response> {
-  const callerSignal = opts.signal ?? init.signal ?? undefined;
-  callerSignal?.throwIfAborted();
-  const headerTimeoutMs = opts.headerTimeoutMs ?? modelStreamTimeoutMs();
-  const idleTimeoutMs = opts.idleTimeoutMs ?? modelStreamIdleTimeoutMs();
-  const watchdog = modelStreamIdleWatchdog(callerSignal, idleTimeoutMs);
+  const caller = opts.signal ?? init.signal ?? (url instanceof Request ? url.signal : undefined);
+  caller?.throwIfAborted();
+  const fetcher = opts.fetcher ?? globalThis.fetch;
+  const dispatcher = !("dispatcher" in init) && isNodeFetch(fetcher) ? getNodeModelStreamDispatcher() : undefined;
+  const timeout = new AbortController();
+  const onAbort = () => timeout.abort(caller?.reason);
+  caller?.addEventListener("abort", onAbort, { once: true });
+  const headerMs = opts.headerTimeoutMs ?? modelStreamTimeoutMs();
+  const idleMs = opts.idleTimeoutMs ?? modelStreamIdleTimeoutMs();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  if (headerMs > 0)
+    timer = setTimeout(() => timeout.abort(new DOMException(MODEL_STREAM_HEADER_TIMEOUT_MESSAGE, "TimeoutError")), headerMs).unref();
+  let response: Response;
   try {
-    return await executeSplitTimeoutFetch(url, init, {
-      ...(opts.fetcher ? { fetcher: opts.fetcher } : {}),
-      headerTimeoutMs,
-      idleTimeoutMs,
-      watchdog,
-      ...(callerSignal ? { callerSignal } : {}),
-    });
+    response = await fetcher(url, { ...init, signal: timeout.signal, ...(dispatcher ? { dispatcher } : {}) });
   } catch (error) {
-    const headerTimedOut = error instanceof DOMException && error.message === MODEL_STREAM_HEADER_TIMEOUT_MESSAGE;
-    if (callerSignal?.aborted && !headerTimedOut) {
-      callerSignal.throwIfAborted();
-    }
+    if (isBrokenHttp2SessionError(error)) resetBrokenModelStreamDispatcher(dispatcher);
+    caller?.throwIfAborted();
     if (error instanceof SvcFailure || error instanceof ProviderError) throw error;
-    throw new ProviderError(opts.providerLabel, 0, headerTimedOut ? MODEL_STREAM_HEADER_TIMEOUT_MESSAGE : "");
+    throw new ProviderError(opts.providerLabel, 0, timeout.signal.aborted ? MODEL_STREAM_HEADER_TIMEOUT_MESSAGE : "");
+  } finally {
+    caller?.removeEventListener("abort", onAbort);
+    clearTimeout(timer);
   }
+
+  if (!response.body) return response;
+  const idle = new AbortController();
+  const watch = () => {
+    if (idleMs <= 0) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => idle.abort(new Error(MODEL_STREAM_IDLE_TIMEOUT_MESSAGE)), idleMs).unref();
+  };
+  watch();
+  const tap = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      if (chunk.byteLength) watch();
+      controller.enqueue(chunk);
+    },
+  });
+  const clear = () => clearTimeout(timer);
+  const streaming = response.ok && response.headers.get("content-type")?.toLowerCase().includes("text/event-stream");
+  const signal = streaming && caller ? AbortSignal.any([caller, idle.signal]) : idle.signal;
+  void response.body.pipeTo(tap.writable, { signal }).then(clear, clear);
+  const headers = new Headers(response.headers);
+  headers.delete("content-encoding");
+  headers.delete("content-length");
+  return new Response(tap.readable, { status: response.status, statusText: response.statusText, headers });
 }

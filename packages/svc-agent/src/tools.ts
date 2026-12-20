@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
+import { TOOL_SEARCH_TOOL_NAME } from "@earendil-works/pi-durable/tool-search";
 import {
   ARCHIVE_TEXT_KINDS,
   ARCHIVE_TEXT_LIMIT,
@@ -191,6 +192,7 @@ export interface AgentTool {
   readonly description: string;
   readonly parameters: Record<string, unknown>;
   readonly order?: number;
+  readonly deferred?: boolean;
   readonly requiresBot?: boolean;
   readonly needsApproval?: boolean | ((input: Record<string, unknown>, ctx: ToolRunContext) => boolean);
   execute(input: Record<string, unknown>, ctx: ToolRunContext): Promise<unknown>;
@@ -737,6 +739,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
 
   const eventMaterialsTool: AgentTool = {
     name: "event_materials",
+    deferred: true,
     description:
       "After events.list and archive.materials, verify one exact public event. For explicit private Post drafts, use draft once per requested session and article language. Keep earlier requests when adding another event. Keep article language separate from subtitle languages. If waitingFor is returned, tell the owner what to add to Archive. The same draft resumes automatically. A queued draft is not a device receipt. Never publish. For inspection only use stage=true.",
     needsApproval: false,
@@ -2019,6 +2022,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
 
   const subagents: AgentTool = {
     name: "subagents",
+    deferred: true,
     order: 2,
     description:
       "Delegate up to three analyses in parallel, or chain reviews with {previous}. Supply self-contained briefs. Children use this task's budget without tools or chat history. Verify results before delivery.",
@@ -2541,6 +2545,7 @@ export class ToolRegistry {
   register(tool: AgentTool): () => void {
     const names = [tool.name, `pol_${tool.name}`, ...(tool.name.startsWith("pol_") ? [tool.name.slice(4)] : [])];
     if (
+      names.includes(TOOL_SEARCH_TOOL_NAME) ||
       names.some((name) => this.tools.get(name) instanceof PluginAgentTool) ||
       (tool instanceof PluginAgentTool && names.some((name) => this.tools.has(name) || this.builtins.has(name)))
     ) {

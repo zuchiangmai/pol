@@ -92,6 +92,11 @@ export interface RoutedToolCallDelta {
 
 /** Pi uses this origin on replay. A symbol survives object spreads without entering JSON or token estimates. */
 export const assistantOrigin = Symbol("assistantOrigin");
+const piMessage = Symbol("piMessage");
+
+export function routedMessage(original: Message, view: RoutedChatMessage): RoutedChatMessage {
+  return Object.defineProperty(view, piMessage, { value: original });
+}
 
 /** Chat message payload shared across routed LLM providers. */
 export interface RoutedChatMessage {
@@ -102,6 +107,7 @@ export interface RoutedChatMessage {
   readonly tool_calls?: unknown;
   readonly tool_call_id?: string;
   readonly [assistantOrigin]?: Pick<AssistantMessage, "provider" | "api" | "model">;
+  readonly [piMessage]?: Message;
 }
 
 /** Input to a routed multi-model chat call. */
@@ -122,7 +128,7 @@ export interface RoutedChatRequest {
   readonly idleTimeoutMs?: number;
   readonly user?: string;
   readonly onDelta?: (delta: string) => void;
-  readonly onThinkingDelta?: (delta: string) => void;
+  readonly onThinkingDelta?: (delta: string, signature?: string) => void;
   readonly onToolCallDelta?: (delta: RoutedToolCallDelta) => void;
   readonly onPiAiEvent?: (event: AssistantMessageEvent) => void;
 }
@@ -1171,7 +1177,11 @@ function transcript({ req, api, provider, model }: Target) {
   const messages: Message[] = [];
   const names = new Map<string, string>();
   for (const m of req.messages) {
-    if (m.role === "system") {
+    const native = m[piMessage];
+    if (native) {
+      messages.push(native);
+      if (native.role === "assistant") for (const block of native.content) if (block.type === "toolCall") names.set(block.id, block.name);
+    } else if (m.role === "system") {
       if (m.content.trim()) messages.push({ role: "system", content: m.content, timestamp: 0 });
     } else if (m.role === "assistant") {
       const content = routedAssistantContent(m.content, m.thinking, m.tool_calls);
@@ -1616,7 +1626,7 @@ export function callAnthropic(opts: ChatDriver): Promise<RoutedChatAnswer> {
 export interface OpenAiChatCompleterOptions {
   readonly billing?: AiBilling;
   readonly onDelta?: (delta: string) => void;
-  readonly onThinkingDelta?: (delta: string) => void;
+  readonly onThinkingDelta?: (delta: string, signature?: string) => void;
   readonly onToolCallDelta?: (delta: RoutedToolCallDelta) => void;
   readonly onPiAiEvent?: (event: AssistantMessageEvent) => void;
 }
