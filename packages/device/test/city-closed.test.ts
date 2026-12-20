@@ -95,3 +95,19 @@ test("a store that cannot read leaves the city open and settled() still answers"
   await tick();
   expect((await city.settled()).closed).toBeUndefined();
 });
+
+test("when configured with placeholder label, CityService upgrades CityView.label from the signed pol/city card", async () => {
+  const ctx = new Context();
+  ctx.provide("store");
+  ctx.set("store", {
+    query: async () => [],
+    localQuery: async (q: { by?: string; type?: string }) =>
+      q.type === "pol/city" && q.by === CITY
+        ? [{ header: { by: CITY, to: CITY, type: "pol/city", key: "card" }, body: { name: "ZuChiangMai" } }]
+        : [],
+  });
+  const city = new CityService(ctx, { city: CITY, label: "This city", freshMs: 5_000 });
+  await tick();
+  expect((await city.settled()).label).toBe("ZuChiangMai");
+  expect(city.now().label).toBe("ZuChiangMai");
+});

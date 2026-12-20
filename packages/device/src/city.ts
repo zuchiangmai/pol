@@ -91,6 +91,7 @@ export class CityService extends Service implements AppFacing, AppCity {
   private hydrated: CityCheckpoint | undefined;
   private hydratedClosed: number | undefined;
   private closedAt: number | undefined;
+  private cardName: string | undefined;
   private cardRead = false;
   private disposed = false;
   private carding: Promise<void> = Promise.resolve();
@@ -258,9 +259,11 @@ export class CityService extends Service implements AppFacing, AppCity {
           ...(saved?.seatDids && Object.keys(saved.seatDids).length > 0 ? { seatDids: { ...saved.seatDids } } : {}),
           ...(saved?.openSeats && Object.keys(saved.openSeats).length > 0 ? { openSeats: { ...saved.openSeats } } : {}),
         };
+    const label =
+      (this.config.label === "" || this.config.label === "This city") && this.cardName !== undefined ? this.cardName : this.config.label;
     return {
       did: this.config.city,
-      label: this.config.label,
+      label,
       me,
       resident: me !== undefined && (state ? state.residents.has(me) : (saved?.residents.includes(me) ?? false)),
       roles,
@@ -392,12 +395,16 @@ export class CityService extends Service implements AppFacing, AppCity {
         const city = this.config.city;
         if (!store || city === "") return;
         const held = await store.localQuery({ by: city, to: city, type: CITY_CARD_TYPE, key: CITY_CARD_KEY });
-        const closed = cardOf(held.find((r) => r.header.by === city)?.body)?.closed;
+        const card = cardOf(held.find((r) => r.header.by === city)?.body);
+        const closed = card?.closed;
+        const cardName = card?.name.trim() || undefined;
         const prevClosed = this.cardRead ? this.closedAt : (this.closedAt ?? this.hydratedClosed);
+        const prevCardName = this.cardName;
         this.cardRead = true;
         this.hydratedClosed = undefined;
         this.closedAt = closed;
-        if (closed === prevClosed) return;
+        this.cardName = cardName;
+        if (closed === prevClosed && cardName === prevCardName) return;
         this.publish();
         this.persistCheckpoint();
         this.home.emit("city/changed");
