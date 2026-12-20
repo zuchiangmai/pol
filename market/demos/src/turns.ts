@@ -8,6 +8,7 @@ import {
   isPlainRecord,
   stripStandingInstructionsPrefix,
 } from "./model.ts";
+import { verifiedArticle } from "./recap-delivery.ts";
 
 export interface DemosWebCitation {
   readonly index: number;
@@ -304,11 +305,41 @@ function cachedRecapPair(detail: DemosTaskDetail) {
   return editions.includes("story") && editions.includes("manuscript");
 }
 
+function materialReminder(payload: Record<string, unknown>) {
+  if (!isPlainRecord(payload.waitingFor)) return;
+  const title =
+    typeof payload.eventTitle === "string"
+      ? payload.eventTitle
+          .replace(/[[\]`]/g, "")
+          .replace(/\s+/g, " ")
+          .trim()
+      : "";
+  const path =
+    typeof payload.eventPath === "string" && /^\/archive\/e\/[a-z0-9-]+$/.test(payload.eventPath) ? payload.eventPath : "/archive";
+  const event = `[${title || "your event"}](${path})`;
+  switch (payload.waitingFor.status) {
+    case "missing_recording":
+      return `Please add the recording for ${event} in Archive. I’ll prepare a private draft when it’s ready.`;
+    case "missing_slides":
+      return `Please add the slides for ${event} in Archive so I can finish the draft.`;
+    case "incomplete_audio":
+      return `The audio for ${event} is incomplete. Please add the full recording in Archive so I can finish the draft.`;
+    case "missing_files":
+      return `I can’t access all the files for ${event}. Please check them in Archive. I’ll resume when they’re available.`;
+  }
+}
+
 export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly DemosHomeTurn[] {
   if (!detail) return [];
 
+  const latest = detail.events.findLast((event) => event.kind === "routine");
+  const trigger = latest && parseEventJson(latest.data);
+  const cityEditorial = trigger?.cityEditorial === true && trigger.manual === false;
+  if (cityEditorial && detail.scope !== "self") return [];
+  const verified = cityEditorial && !trigger.waitingFor && verifiedArticle(detail);
+  const deliverables = cityEditorial ? detail.deliverables.filter((item) => verified && item.kind === "post_article") : detail.deliverables;
   const turns: DemosHomeTurn[] = [];
-  const deliverablesById = new Map(detail.deliverables.map((d) => [d.id, d]));
+  const deliverablesById = new Map(deliverables.map((d) => [d.id, d]));
   const emittedDeliverableIds = new Set<string>();
   const checkpointsBySeq = new Map(detail.checkpoints.map((cp) => [cp.seq, cp]));
   const emittedCheckpointSeqs = new Set<number>();
@@ -316,7 +347,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
   const citationByUrl = new Map<string, DemosWebCitation>();
   let segmentCitationUrls = new Set<string>();
 
-  let sawAnyPromptOrTurn = false;
+  let sawAnyPromptOrTurn = cityEditorial;
   const completedQuestions = new Set<string>();
   const questionSignals = new Map<string, string>();
   const publications = new Map<string, number>();
@@ -376,7 +407,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
     | { readonly seq: number; readonly at: number; readonly text: string; readonly citations: readonly DemosWebCitation[] }
     | undefined;
   let skipRoutinePrompt = false;
-  let draftingRecap = cachedRecapPair(detail);
+  let draftingRecap = cityEditorial || cachedRecapPair(detail);
   const revisedSchedules = new Set<string>();
 
   const terminalFailedSeq = detail.state === "failed" ? detail.events.findLast((event) => event.kind === "error")?.seq : undefined;
@@ -459,7 +490,15 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       lastTurnAssistantText = undefined;
       segmentCitationUrls = new Set<string>();
       const payload = parseEventJson(ev.data);
-      draftingRecap = isPlainRecord(payload?.recap);
+      if (cityEditorial) {
+        if (ev !== latest || verified) continue;
+        const text = materialReminder(trigger);
+        if (text && (detail.state === "queued" || detail.state === "running")) {
+          turns.push({ id: `materials-${detail.job}`, kind: "assistant", seq: ev.seq, at: ev.at, text, streaming: false, citations: [] });
+          continue;
+        }
+      }
+      draftingRecap = cityEditorial || isPlainRecord(payload?.recap);
       const name = typeof payload?.name === "string" && payload.name.trim() ? payload.name.trim() : "Scheduled Routine";
       const triggerKind = payload?.triggerKind === "event" ? "event" : "schedule";
       const routineId = typeof payload?.routineId === "string" ? payload.routineId : undefined;
@@ -486,6 +525,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
 
     if (ev.kind === "user" || ev.kind === "steer") {
       lastPublication = undefined;
+      if (cityEditorial && i === 0 && ev.kind === "user" && detail.events[1]?.kind === "routine") continue;
       const meta = parseUserEventPayload(ev.data);
       if (skipRoutinePrompt && ev.kind === "user" && meta.text.startsWith("[Routine:")) {
         skipRoutinePrompt = false;
@@ -861,7 +901,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
     }
   }
 
-  for (const deliv of detail.deliverables) {
+  for (const deliv of deliverables) {
     if (emittedDeliverableIds.has(deliv.id)) continue;
     emittedDeliverableIds.add(deliv.id);
     const at = deliv.createdAt || detail.updatedAt;
