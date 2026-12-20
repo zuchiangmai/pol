@@ -41,7 +41,6 @@ import {
   CREATOR_ROLE_LABELS,
   type Creator,
   type CreatorCredits,
-  classifyCreatorRole,
   isCreatorDid,
   normalizeLegacyCompilerRole,
   pruneAgentCollaborators,
@@ -50,7 +49,7 @@ import {
 import { calendarFromHeld, coordinatorAt, type DomainCalendarSnap, type Happening, ref, seasonRefsFromHeld } from "./events.ts";
 import { formatLiveReportSummary, LIVE_PACK_TYPE, type LiveReport, LiveReports, liveReportArchiveKey } from "./live.ts";
 import { cleanManuscript, type Manuscript } from "./manuscript.ts";
-import { recapBlockId } from "./recap.ts";
+import { recapBlockId, resolveRecapCredits } from "./recap.ts";
 import { SpaceItems } from "./spaces.ts";
 import {
   defaultVenueReelTitle,
@@ -1518,8 +1517,6 @@ export function archiveMaterialsUnit(
             return list.length > 0 ? list : undefined;
           };
 
-          const normCreditName = (raw: string | undefined): string => (raw ?? "").trim().replace(/\s+/g, " ").toLowerCase();
-
           const resolveEditionCredits = (options: {
             readonly baseCredits: CreatorCredits;
             readonly cleared: boolean;
@@ -1533,98 +1530,8 @@ export function archiveMaterialsUnit(
             const { baseCredits, cleared, workKind, source, signerBy, sharerDid, parentDeckCredits, eventPerformers } = options;
             if (cleared) return {};
             const rawOwnCreators = normalizeCreators(baseCredits.creator);
-            if (workKind === "recap") {
-              const didByName = new Map<string, string | null>();
-              for (const cand of [...(parentDeckCredits?.creator ?? []), ...(eventPerformers ?? [])]) {
-                if (!cand.did) continue;
-                const key = normCreditName(cand.name);
-                if (!key) continue;
-                const had = didByName.get(key);
-                if (had === undefined) {
-                  didByName.set(key, cand.did);
-                } else if (had !== null && resolveCityDid(cityView, had) !== resolveCityDid(cityView, cand.did)) {
-                  didByName.set(key, null);
-                }
-              }
-              const ownCreators = rawOwnCreators?.map((person) => {
-                if (person.did || !person.name) return person;
-                const matchedDid = didByName.get(normCreditName(person.name));
-                return matchedDid ? { ...person, did: matchedDid } : person;
-              });
-              const hasAnySpeakerOrAuthor =
-                ownCreators?.some((c) => {
-                  const r = classifyCreatorRole(c.roleName);
-                  return r === "speaker" || r === "author";
-                }) === true;
-              const hasDidSpeakerOrAuthor =
-                ownCreators?.some((c) => {
-                  if (!c.did) return false;
-                  const r = classifyCreatorRole(c.roleName);
-                  return r === "speaker" || r === "author";
-                }) === true;
-              const fallback: Creator[] = [];
-              if (!hasDidSpeakerOrAuthor) {
-                if (parentDeckCredits?.creator?.length) {
-                  for (const c of parentDeckCredits.creator) {
-                    if (hasAnySpeakerOrAuthor && !c.did) continue;
-                    const r = classifyCreatorRole(c.roleName);
-                    if (r === "speaker" || r === "author") {
-                      fallback.push({
-                        ...c,
-                        roleName: c.roleName ? (normalizeLegacyCompilerRole(c.roleName) ?? c.roleName) : CREATOR_ROLE_LABELS.speaker,
-                      });
-                    } else if (!ownCreators?.length) {
-                      const role = normalizeLegacyCompilerRole(c.roleName);
-                      fallback.push(role && role !== c.roleName ? { ...c, roleName: role } : c);
-                    }
-                  }
-                }
-                if (
-                  !fallback.some((c) => Boolean(c.did)) &&
-                  eventPerformers?.length &&
-                  (!parentDeckCredits || eventPerformers.length === 1 || !ownCreators?.length || hasAnySpeakerOrAuthor)
-                ) {
-                  for (const p of eventPerformers) {
-                    if (hasAnySpeakerOrAuthor && !p.did) continue;
-                    if (!p.did && !p.name) continue;
-                    fallback.push({
-                      ...(p.did ? { did: p.did } : {}),
-                      ...(p.name ? { name: p.name } : {}),
-                      roleName: CREATOR_ROLE_LABELS.speaker,
-                    });
-                  }
-                }
-              }
-              const merged: Creator[] = [];
-              const seenSubjects = new Set<string>();
-              const seenNames = new Set<string>();
-              const orderedCandidates = hasAnySpeakerOrAuthor
-                ? [...(ownCreators ?? []), ...fallback]
-                : [...fallback, ...(ownCreators ?? [])];
-              for (const person of orderedCandidates) {
-                const roleBucket = classifyCreatorRole(person.roleName);
-                const nameKey = person.name ? `${normCreditName(person.name)}\0${roleBucket}` : "";
-                if (person.did) {
-                  const subject = resolveCityDid(cityView, person.did);
-                  const key = `${subject}\0${roleBucket}`;
-                  if (seenSubjects.has(key)) continue;
-                  seenSubjects.add(key);
-                  if (nameKey) seenNames.add(nameKey);
-                } else if (person.name) {
-                  if (seenNames.has(nameKey)) continue;
-                  seenNames.add(nameKey);
-                }
-                merged.push(person);
-              }
-              const creditText = baseCredits.creditText ?? parentDeckCredits?.creditText;
-              return pruneAgentCollaborators({
-                ...(baseCredits.contributor ? { contributor: baseCredits.contributor } : {}),
-                ...(baseCredits.translator ? { translator: baseCredits.translator } : {}),
-                ...(baseCredits.agent ? { agent: baseCredits.agent } : {}),
-                ...(merged.length > 0 ? { creator: merged } : {}),
-                ...(creditText ? { creditText } : {}),
-              });
-            }
+            if (workKind === "recap")
+              return resolveRecapCredits(normalizeCreditObject(baseCredits), parentDeckCredits, eventPerformers, cityView);
             if (rawOwnCreators?.length || baseCredits.creditText || baseCredits.contributor || baseCredits.translator || baseCredits.agent)
               return baseCredits;
             const candidateDid = sharerDid && isCreatorDid(sharerDid) ? sharerDid : signerBy;

@@ -1,7 +1,17 @@
+import { resolveCityDid } from "@pol/contract/city";
 import { recordSlug } from "@pol/contract/routes";
 import { sha256, toHex, utf8 } from "@pol/zu";
 import { type Infer, s } from "../schema.ts";
-import { type CityCreditScope, CREATOR_ROLE_LABELS, type Creator, isCitySelfCredit } from "./creator.ts";
+import {
+  type CityCreditScope,
+  CREATOR_ROLE_LABELS,
+  type Creator,
+  type CreatorCredits,
+  classifyCreatorRole,
+  isCitySelfCredit,
+  isCreatorDid,
+  pruneAgentCollaborators,
+} from "./creator.ts";
 import { manuscriptSubtitle, RECAP_SUBTITLE_MAX } from "./manuscript.ts";
 
 export function recapSpeakerCredits(names: readonly string[] | undefined, view: CityCreditScope): readonly Creator[] {
@@ -13,6 +23,48 @@ export function recapSpeakerCredits(names: readonly string[] | undefined, view: 
     if (!speakers.has(key)) speakers.set(key, { name, roleName: CREATOR_ROLE_LABELS.speaker });
   }
   return [...speakers.values()];
+}
+
+const speakerKey = (name?: string) => name?.trim().normalize("NFKC").replace(/\s+/gu, " ").toLowerCase();
+
+export function resolveRecapCredits(
+  base: CreatorCredits,
+  deck: CreatorCredits | undefined,
+  agenda: readonly Creator[] | undefined,
+  city: CityCreditScope,
+): CreatorCredits {
+  const usable = (person: Creator) =>
+    person.type !== "Organization" && !isCitySelfCredit(person, city) && Boolean(person.did || person.name?.trim());
+  const deckSpeakers = (deck?.creator ?? []).filter((person) => usable(person) && classifyCreatorRole(person.roleName) === "speaker");
+  const performers = (agenda ?? []).filter(usable);
+  const own = (base.creator ?? []).filter((person) => !isCitySelfCredit(person, city));
+  const hasCredit = own.some((person) => {
+    const role = classifyCreatorRole(person.roleName);
+    return role === "speaker" || role === "author";
+  });
+  const fallback = hasCredit ? [] : deckSpeakers.length ? deckSpeakers : performers.length === 1 ? performers : [];
+  const ids = new Map<string, string | null>();
+  for (const person of [...deckSpeakers, ...performers]) {
+    const key = speakerKey(person.name);
+    if (!key || !person.did || !isCreatorDid(person.did)) continue;
+    const prior = ids.get(key);
+    if (prior === undefined) ids.set(key, person.did);
+    else if (prior && resolveCityDid(city, prior) !== resolveCityDid(city, person.did)) ids.set(key, null);
+  }
+  const creator: Creator[] = [];
+  const seen = new Set<string>();
+  for (const person of [...fallback.map((p) => ({ ...p, roleName: CREATOR_ROLE_LABELS.speaker })), ...own]) {
+    const role = classifyCreatorRole(person.roleName);
+    const name = speakerKey(person.name);
+    const did = person.did ?? (role === "speaker" && name ? ids.get(name) : undefined);
+    const key = JSON.stringify([role, did ? resolveCityDid(city, did) : name]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    creator.push(did && !person.did ? { ...person, did } : person);
+  }
+  const creditText = base.creditText ?? deck?.creditText;
+  const { creator: _stored, ...credits } = base;
+  return pruneAgentCollaborators({ ...credits, ...(creator.length ? { creator } : {}), ...(creditText ? { creditText } : {}) });
 }
 
 export const RECAP_TASK_PREFIX = "[Event recap ";

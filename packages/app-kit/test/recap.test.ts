@@ -1,6 +1,6 @@
 import { sha256, toHex, utf8 } from "@pol/zu";
 import { expect, test } from "vitest";
-import { type RecapSource, readRecapEdition, recapSlidesHref, resolveRecordSlug } from "../src/index.ts";
+import { type RecapSource, readRecapEdition, recapSlidesHref, resolveRecapCredits, resolveRecordSlug } from "../src/index.ts";
 
 const ref = "did:zu:author~slides";
 const pages = Array.from({ length: 32 }, (_, i) => ({ cid: `slide-${i + 1}`, slide: i + 1, size: 25, mime: "image/png", ref }));
@@ -57,4 +57,14 @@ test("story metadata keeps alt text separate from the visible caption and valida
   expect(read([figure, cue], edition)?.blocks[0]).toEqual(figure);
   expect(read([figure, cue], { ...edition, subtitle: "line one\nline two" })).toBeUndefined();
   expect(read([{ ...figure, alt: "x".repeat(1001) }, cue], edition)).toBeUndefined();
+});
+
+test("a single session never inherits unrelated speakers or a guessed DID from a shared agenda", () => {
+  const alice = { did: "did:web:alice.example", name: "Alice" };
+  const bob = { did: "did:web:bob.example", name: "Bob" };
+  const base = { creator: [{ name: "Alice", roleName: "Speaker" }], contributor: [{ name: "Desk", roleName: "Editor" }] };
+  expect(resolveRecapCredits({}, undefined, [alice, bob], {})).toEqual({});
+  expect(resolveRecapCredits(base, undefined, [alice, bob], {})).toEqual({ ...base, creator: [{ ...alice, roleName: "Speaker" }] });
+  expect(resolveRecapCredits(base, undefined, [alice, { ...bob, name: "Alice" }], {})).toEqual(base);
+  expect(resolveRecapCredits(base, { creator: [{ ...bob, roleName: "Speaker" }] }, [bob], {})).toEqual(base);
 });
