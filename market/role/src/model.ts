@@ -29,6 +29,8 @@ export interface SaveRoleBadgeInput {
   readonly title: string;
   readonly about?: string;
   readonly issuer?: CohortExpr;
+  readonly includes?: readonly string[];
+  readonly permissions?: readonly string[];
 }
 
 export interface GrantRoleBadgeInput {

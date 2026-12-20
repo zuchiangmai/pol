@@ -2,11 +2,13 @@ import {
   type ActionOutcome,
   type CityHold,
   type CitySpace,
-  type CohortAtomId,
   type CommandDefinition,
   canIssueBadge,
   defineCommands,
   firstFreeSlotStart,
+  isCohortAtomId,
+  isRolePermission,
+  MAX_ROLE_PERMISSION_LENGTH,
   maxFreeHoursFrom,
   parseVenueQrToken,
   recordCodeMap,
@@ -33,6 +35,7 @@ import {
   HOLD_TITLE_MAX,
   REVIEW_WHY_MAX,
   SPACE_ABOUT_MAX,
+  SPACE_CREDENTIALS_MAX,
   SPACE_EXHIBITION_MAX,
   SPACE_HIGHLIGHT_MAX,
   SPACE_HOURS_MAX,
@@ -70,6 +73,7 @@ interface SaveSpaceCommandInput {
   readonly reviewMaxHours?: number;
   readonly access?: SimpleAccessSpec;
   readonly stewardBadge?: string;
+  readonly stewardPermission?: string;
   readonly screenForm?: string;
 }
 
@@ -132,7 +136,10 @@ const photoInputSchema = s.object({
 
 const accessSpecSchema = s.object({
   baseGroup: s.oneOf("member", "resident", "officer", "cohort", "none"),
-  needAny: s.array(s.string(120), 32),
+  needAny: s.doc(
+    s.array(s.string(180), SPACE_CREDENTIALS_MAX),
+    "Require any listed credential, like badge:artists or permission:Book Studio",
+  ),
   pauseCooldown: s.boolean(),
   cohortRef: s.optional(s.string(80)),
 });
@@ -182,7 +189,11 @@ const badgeSummarySchema = s.object({
   slug: s.string(),
   title: s.string(),
   about: s.string(),
-  holders: s.array(s.string()),
+  includes: s.doc(s.array(s.string()), "Directly included role slugs"),
+  permissions: s.doc(s.array(s.string()), "Direct permission names"),
+  effectivePermissions: s.doc(s.array(s.string()), "Direct and inherited permission names"),
+  holders: s.doc(s.array(s.string()), "Directly assigned member DIDs"),
+  members: s.doc(s.array(s.string()), "Direct and inherited member DIDs"),
 });
 
 const cityClosedError = () =>
@@ -198,18 +209,6 @@ const forbiddenManageSpaces = (nextStep: string) =>
 
 function canManageSpaceOnBoard(snap: SpacesBoard, spaceId: string): boolean {
   return snap.accessBySpace?.get(spaceId)?.canManage === true || snap.canManageCity === true;
-}
-
-function isAtomId(raw: string): raw is CohortAtomId {
-  return (
-    raw === "city:member" ||
-    raw === "city:resident" ||
-    raw === "city:coordinator" ||
-    raw === "city:curator" ||
-    raw === "city:inviter" ||
-    raw === "fact:spaces:cooldown" ||
-    raw.startsWith("badge:")
-  );
 }
 
 function resolveSpace(target: string, board: SpacesBoard, codes: ReadonlyMap<string, string>): CitySpace | undefined {
@@ -435,12 +434,17 @@ export function spacesCommands(ops: SpacesCommandOps) {
         const allSpaces = spaces.map((sp) => serializeSpace(sp, snap, spaceCodes));
         const allHolds = holds.map((h) => serializeHold(h, spaceById, spaceCodes, holdCodes));
         const allBadges = (snap.cohorts?.badges ?? []).map((b) => {
-          const atom = `badge:${b.slug}`;
-          const holders: string[] = [];
-          for (const [did, atoms] of snap.cohorts?.atomsByPerson ?? []) {
-            if (atoms.has(atom)) holders.push(did);
-          }
-          return { slug: b.slug, title: b.title, about: b.about ?? "", holders };
+          const holders = b.holders.map((holder) => holder.subject);
+          return {
+            slug: b.slug,
+            title: b.title,
+            about: b.about,
+            includes: b.includes ?? [],
+            permissions: b.permissions ?? [],
+            effectivePermissions: b.effectivePermissions ?? b.permissions ?? [],
+            holders,
+            members: b.members ?? holders,
+          };
         });
         const win = multiPageWindow([allSpaces.length, allHolds.length, allBadges.length], args.limit, args.cursor);
         return {
@@ -814,7 +818,8 @@ export function spacesCommands(ops: SpacesCommandOps) {
         maxHours: s.optional(s.doc(s.int(), "Maximum instant booking hours")),
         reviewMaxHours: s.optional(s.doc(s.int(), "Maximum reviewed booking hours")),
         access: s.optional(s.doc(accessSpecSchema, "Optional booking access policy")),
-        stewardBadge: s.optional(s.doc(s.string(80), "Optional steward badge slug")),
+        stewardBadge: s.optional(s.doc(s.string(80), "Steward role slug, or an empty string to clear delegation")),
+        stewardPermission: s.optional(s.doc(s.string(MAX_ROLE_PERMISSION_LENGTH), "Steward permission name instead of a role slug")),
         screenForm: s.optional(s.doc(s.string(SPACE_SCREEN_FORM_MAX), "Optional screening form ID")),
       }),
       ret: s.object({ id: s.string(), code: s.string(), name: s.string() }),
@@ -829,21 +834,42 @@ export function spacesCommands(ops: SpacesCommandOps) {
         const spaceCodes = recordCodeMap(snap.spaces.map((sp) => sp.id));
         const existing = args.id !== undefined && args.id.trim() !== "" ? resolveSpace(args.id, snap, spaceCodes) : undefined;
         const allowed = existing ? canManageSpaceOnBoard(snap, existing.id) : snap.canManageCity === true;
-        if (!allowed) {
+        const changesStewards = args.stewardBadge !== undefined || args.stewardPermission !== undefined;
+        if (!allowed || (changesStewards && !snap.canManageCity)) {
           return forbiddenManageSpaces("Sign in with a coordinator, curator, or space steward identity before managing spaces.");
         }
         if (args.name.trim() === "") {
           return refused("invalid", "Enter a space name.", "name", "Pass a non-empty space name in --name.");
         }
+        if (args.stewardPermission !== undefined && (args.stewardBadge !== undefined || !isRolePermission(args.stewardPermission))) {
+          return refused(
+            "invalid",
+            "Choose a role or permission.",
+            "stewardPermission",
+            "Use one permission name from spaces.list and omit --stewardBadge.",
+          );
+        }
+        if (args.stewardBadge && !isCohortAtomId(`badge:${args.stewardBadge.trim()}`)) {
+          return refused(
+            "invalid",
+            "Choose a role or permission.",
+            "stewardBadge",
+            "Use a role slug from spaces.list or an empty string to clear delegation.",
+          );
+        }
+        const needAny = args.access?.needAny ?? [];
+        if (
+          !needAny.every(isCohortAtomId) ||
+          (needAny.length > 0 && (args.access?.baseGroup === "cohort" || args.access?.baseGroup === "none"))
+        ) {
+          return refused(
+            "invalid",
+            "Choose a booking requirement.",
+            "access",
+            "Use valid credentials with the member, resident, or officer group.",
+          );
+        }
         const resolvedId = existing?.id ?? (args.id !== undefined && args.id.trim() !== "" ? args.id.trim() : undefined);
-        const access: SimpleAccessSpec | undefined = args.access
-          ? {
-              baseGroup: args.access.baseGroup,
-              needAny: args.access.needAny.filter(isAtomId),
-              pauseCooldown: args.access.pauseCooldown,
-              ...(args.access.cohortRef !== undefined ? { cohortRef: args.access.cohortRef } : {}),
-            }
-          : undefined;
         const key = await ops.saveSpace({
           ...(resolvedId !== undefined ? { id: resolvedId } : {}),
           name: args.name,
@@ -861,8 +887,9 @@ export function spacesCommands(ops: SpacesCommandOps) {
           ...(args.cooldownDays !== undefined ? { cooldownDays: args.cooldownDays } : {}),
           ...(args.maxHours !== undefined ? { maxHours: args.maxHours } : {}),
           ...(args.reviewMaxHours !== undefined ? { reviewMaxHours: args.reviewMaxHours } : {}),
-          ...(access !== undefined ? { access } : {}),
+          ...(args.access ? { access: { ...args.access, needAny } } : {}),
           ...(args.stewardBadge !== undefined ? { stewardBadge: args.stewardBadge } : {}),
+          ...(args.stewardPermission !== undefined ? { stewardPermission: args.stewardPermission } : {}),
           ...(args.screenForm !== undefined ? { screenForm: args.screenForm } : {}),
         });
         const after = await ops.readBoard();
@@ -993,6 +1020,9 @@ export function spacesCommands(ops: SpacesCommandOps) {
         }
         if (args.title.trim() === "") {
           return refused("invalid", "Enter a role name.", "title", "Pass a non-empty role title in --title.");
+        }
+        if (args.slug !== undefined && !isCohortAtomId(`badge:${args.slug.trim()}`)) {
+          return refused("invalid", "Enter a role name.", "slug", "Use 1–64 lowercase letters, digits and hyphens or omit --slug.");
         }
         const slug = await ops.saveBadge({
           ...(args.slug !== undefined ? { slug: args.slug } : {}),

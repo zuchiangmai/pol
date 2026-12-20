@@ -3867,6 +3867,9 @@
     },
     {
       "s": "Set Up {name}"
+    },
+    {
+      "s": "Roles"
     }
   ],
   "health": [
@@ -15321,6 +15324,30 @@
     },
     {
       "s": "Space"
+    },
+    {
+      "s": "Permission"
+    },
+    {
+      "s": "Also require any of these roles, permissions, or keepsakes (optional)"
+    },
+    {
+      "s": "Steward role or permission (optional)"
+    },
+    {
+      "s": "Manage Roles"
+    },
+    {
+      "s": "View Roles"
+    },
+    {
+      "s": "Choose a role or permission."
+    },
+    {
+      "s": "Choose a booking requirement."
+    },
+    {
+      "s": "Inactive"
     }
   ],
   "plaza": [
@@ -19666,18 +19693,18 @@
   ],
   "role": [
     {
-      "s": "身份组",
+      "s": "角色",
       "ctx": "manifest.name",
-      "en": "Role Groups"
+      "en": "Roles"
     },
     {
-      "s": "发放城邦专项身份并自由组合可复用人群",
+      "s": "管理角色的成员、权限和包含关系",
       "ctx": "manifest.about",
-      "en": "Issue city badges and compose reusable cohorts"
+      "en": "Manage members, permissions, and nested roles"
     },
     {
-      "s": "身份组",
-      "en": "Role Groups"
+      "s": "角色",
+      "en": "Roles"
     },
     {
       "s": "All members"
@@ -19911,6 +19938,150 @@
     },
     {
       "s": "Cohort not found."
+    },
+    {
+      "s": "Permission"
+    },
+    {
+      "s": "Custom rule"
+    },
+    {
+      "s": "Member added"
+    },
+    {
+      "s": "{n, plural, one {# member} other {# members}}"
+    },
+    {
+      "s": "Includes"
+    },
+    {
+      "s": "Belongs to"
+    },
+    {
+      "s": "Permissions"
+    },
+    {
+      "s": "Inherited permissions"
+    },
+    {
+      "s": "Assigned by"
+    },
+    {
+      "s": "Direct members"
+    },
+    {
+      "s": "Remove {name}"
+    },
+    {
+      "s": "From included roles"
+    },
+    {
+      "s": "Add Member"
+    },
+    {
+      "s": "Use at most {n} characters."
+    },
+    {
+      "s": "Start with a letter or number. Use letters, numbers, spaces, periods, underscores, slashes or hyphens."
+    },
+    {
+      "s": "Enter a role name."
+    },
+    {
+      "s": "Role created"
+    },
+    {
+      "s": "Edit Role"
+    },
+    {
+      "s": "New Role"
+    },
+    {
+      "s": "Confirm Delete"
+    },
+    {
+      "s": "Role name"
+    },
+    {
+      "s": "Podcast Host"
+    },
+    {
+      "s": "Hosts studio sessions"
+    },
+    {
+      "s": "Included roles"
+    },
+    {
+      "s": "Permission name"
+    },
+    {
+      "s": "Add"
+    },
+    {
+      "s": "Who can assign this role"
+    },
+    {
+      "s": "Rule"
+    },
+    {
+      "s": "Enter a rule name."
+    },
+    {
+      "s": "Choose a condition."
+    },
+    {
+      "s": "Rule created"
+    },
+    {
+      "s": "Edit Rule"
+    },
+    {
+      "s": "New Rule"
+    },
+    {
+      "s": "Rule name"
+    },
+    {
+      "s": "Active Residents"
+    },
+    {
+      "s": "Residents with studio access"
+    },
+    {
+      "s": "Roles"
+    },
+    {
+      "s": "Rules"
+    },
+    {
+      "s": "No roles yet."
+    },
+    {
+      "s": "No rules yet."
+    },
+    {
+      "s": "Only city coordinators or curators can manage roles."
+    },
+    {
+      "s": "Only city coordinators or curators can delete roles."
+    },
+    {
+      "s": "Invalid permission name."
+    },
+    {
+      "s": "Invalid role slug."
+    },
+    {
+      "s": "This role already exists."
+    },
+    {
+      "s": "A role can’t include itself."
+    },
+    {
+      "s": "Included role not found."
+    },
+    {
+      "s": "Inactive"
     }
   ],
   "pol-upgrade": [

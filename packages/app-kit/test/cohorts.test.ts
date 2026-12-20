@@ -10,6 +10,7 @@ import {
   type CohortExpr,
   CohortExprSchema,
   canIssueBadge,
+  canManageRoles,
   checkUnit,
   citySpacesUnit,
   compileSimpleAccessPolicy,
@@ -29,6 +30,8 @@ import {
   type PoapDropFactBody,
   type PoapGrantFactBody,
   parseVenueQrToken,
+  roleIncludesCycle,
+  rolePermissionsFor,
   type SpaceCheckinBody,
   type SpaceHoldBody,
   type SpaceItemBody,
@@ -513,4 +516,83 @@ test("foldCohorts resolves settled did:seat badge and POAP grants to personDid a
   expect(afterRevoke.badges[0]?.holders).toEqual([]);
   expect(evalPersonCohort({ op: "atom", id: "badge:speaker" }, afterRevoke, settledAlice)).toBe(false);
   expect(afterRevoke.poaps[0]?.holders.has(settledAlice)).toBe(false);
+});
+
+const roleDef = (key: string, includes: string[] = [], permissions: string[] = []) =>
+  mkItem(CURATOR, key, 1, { title: key, includes, permissions });
+const join = (badge: string, subject: string, active = true, at = 1) =>
+  mkItem(COORD, badgeGrantKey(badge, subject), at, { badge, subject, active });
+
+test("one role contains people, several permissions, and roles shared by multiple parents", () => {
+  const badges = [
+    roleDef("crew", ["audio", "editors"], ["Book", "布置场地"]),
+    roleDef("audio", ["assistants"], ["Mix"]),
+    roleDef("editors", [], ["Edit"]),
+    roleDef("assistants"),
+    roleDef("guests", ["audio"], ["Book", "Visit"]),
+    mkItem(ALICE, "audio", 10, { title: "Unauthorized", permissions: ["Issue"] }),
+  ];
+  const grants = [join("crew", STEWARD), join("assistants", ALICE), join("assistants", BOB), join("audio", ALICE)];
+  const folded = foldCohorts(city, { badges, grants });
+  const crew = folded.badges.find((b) => b.slug === "crew");
+  expect(crew?.holders.map((h) => h.subject)).toEqual([STEWARD]);
+  expect(crew?.members).toEqual([ALICE, BOB, STEWARD]);
+  expect(folded.badges.find((b) => b.slug === "audio")).toMatchObject({
+    parents: ["crew", "guests"],
+    includes: ["assistants"],
+    permissions: ["Mix"],
+    effectivePermissions: ["Book", "Mix", "Visit", "布置场地"],
+  });
+  expect(rolePermissionsFor(folded, ALICE)).toEqual(["Book", "Mix", "Visit", "布置场地"]);
+  expect(rolePermissionsFor(folded, STEWARD)).toEqual(["Book", "布置场地"]);
+  expect(evalPersonCohort({ op: "atom", id: "badge:crew" }, folded, BOB)).toBe(true);
+  expect(evalPersonCohort({ op: "atom", id: "permission:Visit" }, folded, BOB)).toBe(true);
+  expect(evalPersonCohort({ op: "atom", id: "badge:editors" }, folded, BOB)).toBe(false);
+  expect(canManageRoles(city, BOB)).toBe(false);
+  expect(roleIncludesCycle(folded.badges, "assistants", ["crew"])).toBe(true);
+  expect(roleIncludesCycle(folded.badges, "crew", ["crew"])).toBe(true);
+  expect(roleIncludesCycle(folded.badges, "crew", ["assistants"])).toBe(false);
+});
+
+test("local replay follows every level and removes only expired, disabled or revoked paths", () => {
+  const badges = Array.from({ length: 9 }, (_, i) => roleDef(`r${i}`, i === 8 ? [] : [`r${i + 1}`], i ? [] : ["Book"]));
+  const grants = [join("r8", ALICE), join("r8", BOB), join("r8", BOB, false, 2), join("r0", BOB)];
+  const replay = foldCohorts(city, { badges: [...badges].reverse(), grants: [...grants].reverse() });
+  expect(replay.badges).toEqual(foldCohorts(city, { badges, grants }).badges);
+  expect(rolePermissionsFor(replay, ALICE)).toEqual(["Book"]);
+  expect(rolePermissionsFor(replay, BOB)).toEqual(["Book"]);
+  const off = mkItem(COORD, "r3", 3, { title: "closed", off: true });
+  const expired = mkItem(COORD, badgeGrantKey("r0", BOB), 3, { badge: "r0", subject: BOB, active: true, expiresAt: 4 });
+  const later = foldCohorts(city, { badges: [...badges, off], grants: [...grants, expired], now: 4 });
+  expect(rolePermissionsFor(later, ALICE)).toEqual([]);
+  expect(rolePermissionsFor(later, BOB)).toEqual([]);
+});
+
+test("concurrent cycles and missing roles confer no inherited rights, independent edges still work", () => {
+  const badges = [roleDef("a", ["b", "missing", "other"], ["Book"]), roleDef("b", ["a"], ["Manage"]), roleDef("other")];
+  const grants = [join("b", BOB), join("other", ALICE)];
+  const folded = foldCohorts(city, { badges, grants });
+  expect(rolePermissionsFor(folded, BOB)).toEqual(["Manage"]);
+  expect(rolePermissionsFor(folded, ALICE)).toEqual(["Book"]);
+  expect(folded.badges).toEqual(foldCohorts(city, { badges: badges.reverse(), grants: grants.reverse() }).badges);
+  expect(CohortExprSchema.is({ op: "atom", id: "permission:city:coordinator" })).toBe(false);
+  expect(CohortExprSchema.is({ op: "atom", id: "permission:Book studio" })).toBe(true);
+});
+
+test("a delegated grant cannot outlive an issuer exclusion inherited through a role", () => {
+  const result = mkItem<BadgeDefBody>(CURATOR, "result", 1, {
+    title: "Result",
+    permissions: ["Enter"],
+    issuer: {
+      op: "diff",
+      base: { op: "atom", id: "city:resident" },
+      exclude: { op: "atom", id: "permission:Paused" },
+    },
+  });
+  const badges = [result, roleDef("paused", ["trial"], ["Paused"]), roleDef("trial")];
+  const grants = [mkItem(ALICE, badgeGrantKey("result", BOB), 3, { badge: "result", subject: BOB, active: true }), join("trial", ALICE)];
+  const folded = foldCohorts(city, { badges, grants });
+  expect(evalPersonCohort({ op: "atom", id: "badge:result" }, folded, BOB)).toBe(false);
+  expect(rolePermissionsFor(folded, BOB)).toEqual([]);
+  expect(folded.badges).toEqual(foldCohorts(city, { badges: badges.reverse(), grants }).badges);
 });

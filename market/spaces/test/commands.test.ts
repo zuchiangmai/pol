@@ -1,3 +1,4 @@
+import { unwrapOutcome } from "@pol/app-kit";
 import { checkCommandSchemas, checkCommandsOffline, start } from "@pol/app-kit/testing";
 import { describe, expect, test } from "vitest";
 import * as spacesApp from "../src/index.ts";
@@ -6,6 +7,8 @@ import type { SpacesModel } from "../src/model.ts";
 const CITY = "did:zu:city";
 const ADA = "did:zu:ada";
 const BOB = "did:zu:bob";
+const CAL = "did:zu:cal";
+const DEE = "did:zu:dee";
 const NOW = Date.UTC(2026, 10, 25, 10);
 const HOUR = 3_600_000;
 
@@ -14,7 +17,7 @@ function setup(me = ADA, roles: readonly ("coordinator" | "curator")[] = ["coord
     me,
     city: CITY,
     roles,
-    residents: [ADA, BOB],
+    residents: [ADA, BOB, CAL, DEE],
     now: NOW,
     offline: true,
     hangHost: true,
@@ -25,6 +28,124 @@ function setup(me = ADA, roles: readonly ("coordinator" | "curator")[] = ["coord
 }
 
 describe("spaces commands", () => {
+  test("nested role permissions allow instant booking and steward review for different residents", async () => {
+    const { device, model } = setup();
+    for (const [key, title, child, permission] of [
+      ["guests", "Guests", "artists", "Book Studio"],
+      ["stewards", "Stewards", "technicians", "管理空间"],
+    ] as const) {
+      device.seed(ADA, { type: "id/badge", key: child, to: CITY, at: NOW - 2000, body: { title: child } });
+      device.seed(ADA, {
+        type: "id/badge",
+        key,
+        to: CITY,
+        at: NOW - 1000,
+        body: { title, includes: [child], permissions: [permission] },
+      });
+    }
+    await device.settle();
+    const { commands } = model;
+    await unwrapOutcome(commands.grantBadge.run({ badge: "artists", subject: BOB }));
+    await unwrapOutcome(commands.grantBadge.run({ badge: "technicians", subject: CAL }));
+    const { badges } = await unwrapOutcome(commands.list.run({}));
+    expect(badges.find((b) => b.slug === "guests")).toMatchObject({
+      includes: ["artists"],
+      permissions: ["Book Studio"],
+      holders: [],
+      members: [BOB],
+    });
+    expect(badges.find((b) => b.slug === "artists")).toMatchObject({ holders: [BOB], effectivePermissions: ["Book Studio"] });
+    const other = await unwrapOutcome(commands.saveSpace.run({ name: "Booth", kind: "room", rule: "review" }));
+    const { id } = await unwrapOutcome(
+      commands.saveSpace.run({
+        name: "Studio",
+        kind: "room",
+        rule: "review",
+        access: { baseGroup: "resident", needAny: ["permission:Book Studio"], pauseCooldown: false },
+        stewardPermission: "管理空间",
+      }),
+    );
+    device.tick(1000);
+    await unwrapOutcome(commands.saveSpace.run({ id, name: "New Studio", kind: "room", rule: "review" }));
+    device.as(DEE, [], true);
+    await device.settle();
+    const pending = await unwrapOutcome(commands.book.run({ space: id, start: NOW + HOUR, end: NOW + 2 * HOUR, title: "Request" }));
+    expect((await unwrapOutcome(commands.show.run({ id: pending.id }))).hold?.standing).toBe("wait");
+    device.as(BOB, [], true);
+    await device.settle();
+    const instant = await unwrapOutcome(commands.book.run({ space: id, start: NOW + 3 * HOUR, end: NOW + 4 * HOUR, title: "Session" }));
+    expect((await unwrapOutcome(commands.show.run({ id: instant.id }))).hold?.standing).toBe("ok");
+    expect(await commands.approve.run({ id: pending.id })).toMatchObject({ ok: false, error: { code: "forbidden" } });
+    device.as(CAL, [], true);
+    await device.settle();
+    expect((await unwrapOutcome(commands.show.run({ id: other.id }))).space?.canManage).toBe(false);
+    await unwrapOutcome(commands.approve.run({ id: pending.id }));
+    expect((await unwrapOutcome(commands.show.run({ id: pending.id }))).hold?.standing).toBe("ok");
+    const before = device.records().length;
+    expect(await commands.saveSpace.run({ id, name: "Studio", kind: "room", rule: "review", stewardBadge: "artists" })).toMatchObject({
+      ok: false,
+      error: { code: "forbidden" },
+    });
+    expect(device.records()).toHaveLength(before);
+    device.dispose();
+  });
+
+  test("saveSpace rejects malformed credentials and conflicting steward choices before writing", async () => {
+    const { device, model } = setup();
+    await device.settle();
+    const before = device.records().length;
+    for (const options of [
+      { access: { baseGroup: "resident", needAny: ["permission:"], pauseCooldown: false } },
+      { access: { baseGroup: "resident", needAny: ["unsupported:atom"], pauseCooldown: false } },
+      { access: { baseGroup: "cohort", cohortRef: "guests", needAny: ["permission:Book Studio"], pauseCooldown: false } },
+      { stewardBadge: "artists", stewardPermission: "Manage Studio" },
+      { stewardBadge: "permission:Manage Studio" },
+      { stewardPermission: " " },
+    ] as const) {
+      const out = await model.commands.saveSpace.run({ name: "Studio", kind: "room", rule: "review", ...options });
+      expect(out).toMatchObject({ ok: false, error: { code: "invalid" } });
+    }
+    expect(device.records()).toHaveLength(before);
+    device.dispose();
+  });
+
+  test("renaming a space role preserves its delegated issuer, included roles, and permissions", async () => {
+    const { device, model } = setup();
+    const slug = "a".repeat(64);
+    const body = {
+      title: "Studio",
+      about: "Studio members",
+      issuer: { op: "atom", id: "badge:crew" },
+      includes: ["crew", "team"],
+      permissions: ["Book Studio"],
+    };
+    device.seed(ADA, { type: "id/badge", key: "crew", to: CITY, at: NOW - 2000, body: { title: "Crew" } });
+    device.seed(ADA, { type: "id/badge", key: slug, to: CITY, at: NOW - 1000, body });
+    expect(await unwrapOutcome(model.commands.saveBadge.run({ slug, title: "Studio Team" }))).toMatchObject({ slug });
+    device.seed(ADA, { type: "id/badge", key: "team", to: CITY, at: NOW - 2000, body: { title: "Team" } });
+    await device.settle();
+    const badge = model.sources.board.getSnapshot().cohorts?.badges.find((b) => b.slug === slug);
+    expect(badge).toMatchObject({ ...body, title: "Studio Team" });
+    device.dispose();
+  });
+
+  test("creating a role with a retired name does not restore earlier grants", async () => {
+    const { device, model } = setup();
+    device.seed(ADA, { type: "id/badge", key: "studio", to: CITY, at: NOW - 1000, body: { title: "Studio", off: true } });
+    device.seed(ADA, {
+      type: "id/grant",
+      key: `studio~${BOB}`,
+      to: CITY,
+      at: NOW - 2000,
+      body: { badge: "studio", subject: BOB, active: true },
+    });
+    const role = await unwrapOutcome(model.commands.saveBadge.run({ title: "Studio" }));
+    expect(role.slug).not.toBe("studio");
+    const { badges } = await unwrapOutcome(model.commands.list.run({}));
+    expect(badges).toMatchObject([{ slug: role.slug, members: [] }]);
+    device.dispose();
+  });
+
   test("pass schema and offline dead-host checks", async () => {
     const { device, model } = setup();
     await device.settle();

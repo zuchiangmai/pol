@@ -237,7 +237,7 @@ export function spacesUnit(city: string, includeEvents = true): Unit<Paths<Space
         : []),
       { to: city, by: city, type: LINK_TYPE },
     ],
-    version: 3,
+    version: 4,
     init: () => EMPTY_PATHS,
     apply(state, rec, draft) {
       if (rec.header.to !== city || !isRelevant(rec.header.type, includeEvents)) return state;
