@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
-import { editorialEvent, projectChat } from "../src/chat.ts";
+import { assignedRecaps, editorialEvent, projectChat } from "../src/chat.ts";
 import { Markdown } from "../src/client/markdown.tsx";
 import { recapPath } from "../src/client/shared.ts";
 import type { DemosTaskDetail } from "../src/model.ts";
@@ -121,4 +121,38 @@ test("a host sees the request on the first visit to the assigned assistant only"
   expect(projectChat(undefined, [task], { ...viewer, bot: "other" }).rows).toEqual([]);
   expect(projectChat(undefined, [task], { ...viewer, owner: "other" }).rows).toEqual([]);
   expect(projectChat(undefined, [{ ...task, scope: "city" }], viewer).rows).toEqual([]);
+});
+
+test("city work links to the existing assignment of this host's primary assistant without copying the draft or task prompt", () => {
+  const list = assignedRecaps(
+    [
+      task,
+      task,
+      { ...task, owner: "other" },
+      { ...task, bot: "other" },
+      { ...task, accessError: true, job: "old" },
+      { ...task, scope: "city" },
+    ],
+    owner,
+    "pol",
+  );
+  expect(list).toHaveLength(1);
+  const entry = list[0];
+  expect(entry?.title).toEqual(trigger.eventTitle);
+  expect(entry?.href).toEqual(`/demos?bot=pol&message=${encodeURIComponent(projectChat(task, [task]).rows[0]?.key ?? "")}`);
+  expect(JSON.stringify(list)).not.toContain(ask);
+  expect(assignedRecaps([task], "other", "pol")).toEqual([]);
+});
+
+test("an older assignment is reachable by exact event before applying the recent conversations limit", () => {
+  const newer = Array.from({ length: 15 }, (_, i) => ({
+    ...task,
+    job: "later" + i,
+    updatedAt: 3000 + i,
+    events: [first, row(2, "routine", { ...trigger, waitingFor: { event: "new" + i, status: "missing_recording" } })],
+  }));
+  const tasks = [...newer, task, { ...task, owner: "else", job: "private", updatedAt: 8000 }];
+  expect(assignedRecaps(tasks, owner, "pol")).toHaveLength(12);
+  expect(assignedRecaps(tasks, owner, "pol", event)).toEqual(assignedRecaps([task], owner, "pol"));
+  expect(assignedRecaps(tasks, owner, "pol", "absent")).toEqual([]);
 });

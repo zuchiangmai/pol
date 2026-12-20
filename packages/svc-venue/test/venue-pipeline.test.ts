@@ -146,6 +146,8 @@ async function makeIdentity(directoryRoutes: Map<string, () => Response>): Promi
 }
 
 async function createVenueHarness(opts?: {
+  readonly provideBoard?: boolean;
+  readonly onTranscribe?: () => void;
   readonly composer?: StartVenueDaemonOptions["composer"];
   readonly maxBlobTotalBytes?: number;
   readonly recorderBlobTotalBytes?: number;
@@ -303,11 +305,13 @@ async function createVenueHarness(opts?: {
   });
 
   const engine = startVenueDaemon(root, venueConfig, {
+    provideBoard: opts?.provideBoard ?? false,
     ...(opts?.composer ? { composer: opts.composer } : {}),
     transcriber: {
       async transcribe(audioBytes) {
         parseOggOpusStream(audioBytes, true);
         transcriptions.push(audioBytes.length);
+        opts?.onTranscribe?.();
         const queued = tokenQueue.shift();
         return queued ?? fallbackTokens;
       },
@@ -1032,8 +1036,13 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
     const translate = vi.fn(async (segs: readonly { t: number; text: string }[], lang: string) =>
       segs.map(({ t, text }) => ({ t: t + 400, text: lang, of: text })),
     );
-    const h = await createVenueHarness({ composer: { ...createDefaultVenueComposer(), translate } });
-    const start = Date.UTC(2026, 9, 11);
+    const progress: string[] = [];
+    const h = await createVenueHarness({
+      composer: { ...createDefaultVenueComposer(), translate },
+      provideBoard: true,
+      onTranscribe: () => progress.push(h.root.venueBoard.editorial?.(0)[0]?.replay ?? ""),
+    });
+    const start = Date.now() - 120_000;
     const title = "Shared kitchens and cooperative dining";
     const space = `${h.coordinator.did}~hall`;
     const event = { title, about: title, space, place: "Hall", start, end: start + 60000 };
@@ -1059,6 +1068,17 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
     await h.deliverSigned(h.coordinator, "ev/event", "kitchen", { ...event, about: "Updated" });
     await h.engine.settled();
     const win = h.engine.store.listAllWindows()[0];
+    expect(progress).toEqual(invalid ? ["waiting"] : ["waiting", "processing"]);
+    const read = () => h.root.venueBoard.editorial?.(start);
+    expect(read()).toEqual([
+      {
+        event: `${h.coordinator.did}~kitchen`,
+        title,
+        replay: result === "recovered" ? "ready" : "quality_hold",
+        href: result === "recovered" ? expect.stringMatching(/^\/archive\/b\//) : "",
+        updatedAt: expect.any(Number),
+      },
+    ]);
     expect(h.transcriptions).toHaveLength(invalid ? 1 : 2);
     const record = h.readActiveCityRecord(Takes.type, win?.takeKey ?? "");
     if (result === "recovered") {
@@ -1074,6 +1094,8 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
       expect(win?.replayCheck).toBe(invalid ? "audio_parts" : "speech_timeline");
       expect(record).toBeUndefined();
       expect(translate).not.toHaveBeenCalled();
+      expect(await h.deliverSigned(h.coordinator, Marks.type, `${h.coordinator.did}~reel-kitchen`, { to: "mine" })).toBe("ok");
+      expect(read()).toMatchObject([{ replay: "waiting", href: "" }]);
     }
     expect(h.root.records.storage.existing(h.cityDid)?.select({ type: ArchiveTranslations.type, to: h.cityDid })).toHaveLength(0);
     expect(await h.readHeldBlob(part.cid.toString())).toEqual(part.bytes);
@@ -2435,4 +2457,93 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
 
     customEngine.dispose();
   });
+});
+
+test.each(["managed", "competing", "takeover"])("keeps one replay deck when a photo arrives under %s ownership", async (mode) => {
+  const composer = createDefaultVenueComposer();
+  const align = vi.spyOn(composer, "alignSlides");
+  const h = await createVenueHarness({ composer, provideBoard: true });
+  const start = Date.now() - 3600000;
+  const space = `${h.coordinator.did}~hall`;
+  const event = `${h.coordinator.did}~talk`;
+  const part = makeOggPartBytes(60, 81);
+  expect(
+    await h.deliverSigned(h.coordinator, "ev/event", "talk", {
+      title: "River readings",
+      about: "A workshop on river readings.",
+      place: "Hall",
+      start,
+      end: start + 3600000,
+      space,
+    }),
+  ).toBe("ok");
+  let owns = mode === "managed";
+  h.root.venueBoard.manage(() => owns);
+  const bytes = new Uint8Array(512).fill(0x89);
+  const { cid } = await h.uploadRawBlob(bytes);
+  const file = {
+    cid: cid.toString(),
+    type: "image/jpeg",
+    size: bytes.length,
+    blob: { $type: "blob", ref: cid, mime: "image/jpeg", size: bytes.length },
+  };
+  async function photo() {
+    expect(
+      await h.deliverSigned(h.resident, "arc/file", "photo", {
+        kind: "image",
+        title: "River readings",
+        event,
+        w: 800,
+        h: 600,
+        file,
+      }),
+    ).toBe("ok");
+  }
+  if (mode === "managed") await photo();
+  h.enqueueTokens([
+    {
+      text: "Welcome to the river readings workshop. Thank you everyone for joining the discussion.",
+      startMs: 0,
+      endMs: 1150,
+      speaker: "1",
+    },
+  ]);
+  expect(
+    await h.deliverSigned(h.coordinator, Reels.type, "reel", {
+      space,
+      spaceName: "Hall",
+      start,
+      end: start + 3000000,
+      state: "sealed",
+      mime: "audio/ogg",
+      parts: [makePartEntry(0, part, 0)],
+    }),
+  ).toBe("ok");
+  await h.uploadRawBlob(part.bytes);
+  await h.engine.settled();
+  const [window] = h.engine.store.listAllWindows();
+  if (!window?.takeKey || window.eventRef !== event) throw new Error("Missing event recording.");
+  const take = `${h.cityDid}~${window.takeKey}`;
+  if (mode === "competing") {
+    expect(
+      await h.deliverSigned(h.coordinator, DeckMaterials.type, "public-slides", {
+        title: "Presentation",
+        event,
+        pages: 1,
+        take,
+        files: [file],
+      }),
+    ).toBe("ok");
+  }
+  if (mode === "takeover")
+    align.mockImplementationOnce(async () => {
+      owns = true;
+      return [{ page: 1, t: 0 }];
+    });
+  if (mode !== "managed") await photo();
+  await h.engine.flushTimers();
+  expect(align).toHaveBeenCalledTimes(mode === "takeover" ? 1 : 0);
+  expect(h.engine.store.getWindow(window.windowId)?.deckKey).toBeUndefined();
+  expect(h.readActiveCityRecord(DeckMaterials.type, `venue-deck-${window.windowId}`)).toBeUndefined();
+  expect(h.readActiveCityRecord(DeckFlips.type, `${h.cityDid}~venue-deck-${window.windowId}`)).toBeUndefined();
 });

@@ -38,6 +38,7 @@ import {
 import { recoveryFor } from "./recovery.ts";
 import type { MessageHit } from "./search.ts";
 import { type GuideInput, type GuideTurn, type ReviewInput, telegramPrompt, telegramReview, telegramTurn } from "./telegram.ts";
+import { type createWork, inbox, skillBook, skillFields, skillRecord, skillSelection, workIntent } from "./work.ts";
 
 function cmd<A = Record<never, never>, R = never>(spec: {
   readonly doc: string;
@@ -196,6 +197,7 @@ export interface RunPluginActionResult {
 }
 
 export interface DemosCommandOps extends GardenActions {
+  readonly work?: ReturnType<typeof createWork>;
   ensureReady(): Promise<void>;
   snapshot(): DemosSnapshot;
   search(query: string, bot?: string): readonly MessageHit[];
@@ -467,6 +469,21 @@ const taskSummarySchema = s.object({
   updatedAt: s.doc(s.int(), "Last update timestamp in milliseconds"),
 });
 
+const workPageFields = {
+  cursor: s.optional(s.doc(s.string(24), "Next cursor returned by the previous page")),
+  limit: s.optional(s.doc(s.int(), "Maximum number of entries per list. Omit for the full view.")),
+};
+
+function workPage({ limit, cursor }: { limit?: number; cursor?: string }, ...lists: readonly (readonly unknown[])[]) {
+  const size = Math.max(...lists.map((list) => list.length));
+  const start = !cursor ? 0 : /^\d+$/.test(cursor) ? Math.min(Number(cursor), size) : size;
+  const end = limit === undefined ? size : start + Math.max(limit, 0);
+  return {
+    slice: <T>(list: readonly T[]) => list.slice(start, end),
+    more: end > start && end < size ? { nextCursor: String(end) } : {},
+  };
+}
+
 function paginateByKey<T>(
   all: readonly T[],
   keyOf: (item: T) => string,
@@ -520,6 +537,96 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
   };
 
   const defs = {
+    skills: cmd({
+      doc: "Read private skills and completed examples for the current assistant and project.",
+      effect: "read",
+      args: s.object(workPageFields),
+      ret: skillBook,
+      async run(args): Promise<ActionOutcome<Infer<typeof skillBook>>> {
+        if (!ops.work) return coordinatorForbiddenOutcome();
+        const result = await ops.work.skills();
+        if (!result.ok) return result;
+        const { items, examples } = result.data;
+        const page = workPage(args, items, examples);
+        return { ok: true, data: { items: page.slice(items), examples: page.slice(examples), ...page.more } };
+      },
+    }),
+    dismissExample: cmd({
+      doc: "Dismiss one example from this assistant and project.",
+      effect: "write",
+      args: s.object({
+        id: s.doc(s.text(80), "Example ID from skills"),
+        bot: s.doc(s.text(80), "Current personal assistant ID"),
+        confirmed: s.doc(s.boolean(), "Confirm dismissal of this example"),
+      }),
+      ret: skillBook,
+      async run(args) {
+        return ops.work ? ops.work.dismiss(args) : coordinatorForbiddenOutcome();
+      },
+    }),
+    saveSkill: cmd({
+      doc: "Save a private working method to this assistant and project.",
+      effect: "write",
+      args: skillFields,
+      ret: skillRecord,
+      async run(args) {
+        return ops.work ? ops.work.edit(args) : coordinatorForbiddenOutcome();
+      },
+    }),
+    removeSkill: cmd({
+      doc: "Remove a private working method after confirmation.",
+      effect: "write",
+      confirm: true,
+      args: skillSelection,
+      ret: skillRecord,
+      async run(args) {
+        return ops.work ? ops.work.edit(args, true) : coordinatorForbiddenOutcome();
+      },
+    }),
+    shareSkill: cmd({
+      doc: "Share the exact reviewed version with the city after confirmation.",
+      effect: "write",
+      confirm: true,
+      args: skillSelection,
+      ret: s.object({ id: s.string() }),
+      async run(args) {
+        return ops.work ? ops.work.share(args) : coordinatorForbiddenOutcome();
+      },
+    }),
+    workInbox: cmd({
+      doc: "Read public agent progress, event handoffs and the coordinator’s own work chats.",
+      effect: "read",
+      args: s.object({ cityId: s.doc(s.text(256), "ID of the city currently open in Demos"), ...workPageFields }),
+      ret: inbox,
+      async run({ cityId, ...args }): Promise<ActionOutcome<Infer<typeof inbox>>> {
+        if (!cityId || cityId !== ops.snapshot().city || ensureCoordinator() || !ops.work) return coordinatorForbiddenOutcome();
+        const result = await ops.work.workInbox();
+        if (!result.ok) return result;
+        const { items, tasks, editorial, coordinators, ...detail } = result.data;
+        const page = workPage(args, items, tasks, editorial, coordinators);
+        return {
+          ok: true,
+          data: {
+            ...detail,
+            items: page.slice(items),
+            tasks: page.slice(tasks),
+            editorial: page.slice(editorial),
+            coordinators: page.slice(coordinators),
+            ...page.more,
+          },
+        };
+      },
+    }),
+    workDecision: cmd({
+      doc: "Confirm a city work reply, decision, or primary assistant choice.",
+      effect: "write",
+      confirm: true,
+      args: workIntent,
+      ret: inbox,
+      async run(args) {
+        return ops.work ? ops.work.workInbox(args) : coordinatorForbiddenOutcome();
+      },
+    }),
     status: cmd({
       doc: "Return local assistant mode, active personal Bot, and task count offline.",
       effect: "read",

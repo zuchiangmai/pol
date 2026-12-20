@@ -132,6 +132,11 @@
       "op": "disabled",
       "id": "venue",
       "disabled": false
+    },
+    {
+      "op": "disabled",
+      "id": "workflow",
+      "disabled": false
     }
   ]
 }

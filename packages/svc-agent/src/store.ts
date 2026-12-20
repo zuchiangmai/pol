@@ -12,6 +12,7 @@ import { READ_TOOL_RESULT } from "rakazo-context";
 import { endDate, latestEndedDate, stampMemoryEntry, wallClock } from "rakazo-memory";
 import { type BotSkill, readBotSkill, skillCard } from "./bot-skills.ts";
 import type { CheckpointRecord } from "./checkpoints.ts";
+import { CityWorkStore } from "./city-work.ts";
 import { JobControls } from "./control.ts";
 import { ImStore } from "./im-store.ts";
 import { isPrivateMemoryTool, isTextRef, readTranscript, type TextRef } from "./ledger.ts";
@@ -430,6 +431,7 @@ export interface UpsertCityPassInput {
 }
 
 const SCHEMA = `
+  create table if not exists agent_editorial_managed (city text primary key) strict;
   create table if not exists agent_editorial_start (city text primary key, since integer not null) strict;
   create table if not exists agent_history_reset (city text primary key, exclude_event_decks integer not null) strict;
 
@@ -962,6 +964,7 @@ export function agentDbPath(root: string): string {
 export class AgentStore {
   readonly root: string | undefined;
   readonly rosters: RosterStore;
+  readonly cityWork: CityWorkStore;
   readonly studies: StudyStore;
   readonly turnEnvelopes: TurnEnvelopeStore;
   readonly im: ImStore;
@@ -1120,6 +1123,7 @@ export class AgentStore {
     }
 
     this.rosters = new RosterStore(this.db, this);
+    this.cityWork = new CityWorkStore(this.db);
     this.studies = new StudyStore(this.db, this);
     this.turnEnvelopes = new TurnEnvelopeStore(this.controls, this);
     this.im = new ImStore(this.db, this);
@@ -1421,6 +1425,46 @@ export class AgentStore {
         (!wait.recordingRef || wait.recordingRef === recording || wait.recordingRef === original)
       );
     });
+  }
+
+  editorialAssignments(city: string, since: number) {
+    const result = [];
+    for (const job of this.controls.jobs(city)) {
+      if (
+        job.createdAt < since ||
+        job.payer !== city ||
+        job.owner === city ||
+        job.owner !== job.asker ||
+        !job.bot ||
+        !job.clientId?.startsWith("city-recap-")
+      )
+        continue;
+      const trigger = asObject(JSON.parse(this.recapTrigger(job.id) ?? "null"));
+      if (trigger?.cityEditorial !== true || trigger.manual !== false) continue;
+      const wait = RecapWait.is(trigger.waitingFor) ? trigger.waitingFor : undefined;
+      const source = asObject(trigger.recap);
+      const event = source?.event ?? wait?.event;
+      if (typeof event !== "string") continue;
+      result.push({
+        event,
+        owner: job.owner,
+        bot: job.bot,
+        state: job.state,
+        updatedAt: job.updatedAt,
+        source: source?.id,
+        wait: wait?.status,
+        delivered: job.deliverables.some((item) => item.kind === "post_article"),
+      });
+    }
+    return result;
+  }
+
+  editorialManaged(city: string) {
+    return !!this.db.prepare("select 1 from agent_editorial_managed where city=?").get(city);
+  }
+
+  manageEditorial(city: string) {
+    this.db.prepare("insert or ignore into agent_editorial_managed(city) values (?)").run(city);
   }
 
   editorialStart(city: string, now: number) {

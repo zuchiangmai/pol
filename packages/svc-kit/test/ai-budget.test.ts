@@ -200,3 +200,19 @@ test("legacy public services can report guest costs only until a budget takes ef
   expect(() => ai.reserve(attempt("after-policy", guest))).toThrow(/sign in/i);
   expect(ai.servicePayer(first)).toBe(first);
 });
+
+test("task reservations include held, pending, and charged attempts for the same payer", () => {
+  const { ai, other, attempt } = fixture();
+  const quote = (id: string) => ({ ...attempt(id, city, 50), taskLimitMicros: 100 });
+  ai.reserve(quote("first"));
+  other.reserve(quote("second"));
+  expect(() => ai.reserve(quote("third"))).toThrow();
+  ai.pending("first");
+  ai.settle("second", { cost: 30, source: "provider" });
+  expect(() => other.reserve(quote("third"))).toThrow();
+  expect(() => other.reserve({ ...quote("unknown"), ceiling: undefined })).toThrow();
+  expect(() => other.reserve({ ...quote("no-task"), task: "" })).toThrow();
+  other.reserve({ ...quote("third"), ceiling: 20 });
+  other.reserve({ ...quote("other"), payer: first });
+  expect(ai.reports().taskTotal(city, "article-1")).toMatchObject({ spent: 30, held: 20, pending: 50 });
+});

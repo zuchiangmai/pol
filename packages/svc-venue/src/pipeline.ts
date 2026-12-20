@@ -40,7 +40,7 @@ import {
   type Who,
 } from "@pol/svc-kit";
 import { type BlobRef, Cid, decode, type Header, resolvePath, type ValueMap } from "@pol/zu";
-import { reconcileArchiveEditions, venueSourcesPublic } from "./archive-editions.ts";
+import { reconcileArchiveEditions, selectRecords, venueSourcesPublic } from "./archive-editions.ts";
 import { type VenueWork, venueAttempt, venueChat, venueWork } from "./billing.ts";
 import { concatOggOpusParts, type VenueReelAudioSliceSource } from "./ogg.ts";
 import {
@@ -862,6 +862,7 @@ function stripPartSuffix(title: string): string {
 export type VenueTrigger = { readonly kind: "automatic" } | { readonly kind: "manual"; readonly asker: string };
 
 export interface VenueEngineOptions {
+  readonly managedReplay?: (take: string) => boolean;
   readonly storage: Storage;
   readonly made: MadeBlobs;
   readonly readBlob: (cid: Cid) => Promise<Uint8Array | undefined>;
@@ -900,6 +901,7 @@ export class VenueEngine {
   private photoTimer: ReturnType<typeof setTimeout> | undefined;
   private queue: Promise<void> = Promise.resolve();
   private pendingEditions: string | undefined;
+  private cutting: { city: string; win: StoredVenueWindow; updatedAt: number } | undefined;
   private calendarRevision = 0;
   private disposed = false;
 
@@ -1014,6 +1016,13 @@ export class VenueEngine {
     return collectCandidateEvents(this.storage, this.opts.getCityView(city), from - FOUR_HOURS_MS, to + FOUR_HOURS_MS);
   }
 
+  activeReplay(city: string) {
+    const active = this.cutting;
+    if (active?.city === city && active.win.eventRef && this.canPublish(city, active.win))
+      return { event: active.win.eventRef, updatedAt: active.updatedAt };
+    return undefined;
+  }
+
   private canPublish(city: string, win: StoredVenueWindow) {
     return (
       !this.disposed &&
@@ -1030,6 +1039,7 @@ export class VenueEngine {
     let calendar: ReturnType<typeof collectCandidateEvents> | undefined;
     let revision = this.calendarRevision;
     await reconcileArchiveEditions({
+      managedReplay: (take) => this.disposed || (this.opts.managedReplay?.(take) ?? false),
       storage: this.storage,
       store: this.store,
       made: this.made,
@@ -1636,8 +1646,18 @@ export class VenueEngine {
     const durationMs = Math.max(1000, win.toMs - win.fromMs);
     const deckRef = `${cityDid}~${deckKey}`;
     const takeRef = `${cityDid}~${takeKey}`;
+    const allowed = () =>
+      !this.disposed &&
+      readLive(this.opts.enabled) &&
+      this.canPublish(cityDid, win) &&
+      !this.opts.managedReplay?.(takeRef) &&
+      !isDeckHumanEdited(this.storage, cityDid, deckKey) &&
+      !selectRecords(this.storage, cityDid, DeckMaterials.type, DeckMaterials.fits).some(
+        (d) => d.body.take === takeRef && d.ref !== deckRef,
+      );
+    if (!allowed()) return false;
     const flips = await this.composer.alignSlides(photos, segs, durationMs, win.fromMs, work);
-    if (!this.canPublish(cityDid, win) || isDeckHumanEdited(this.storage, cityDid, deckKey)) return false;
+    if (!allowed()) return false;
 
     const files = photos.map((p) => {
       const cid = Cid.parse(p.cid);
@@ -1674,15 +1694,16 @@ export class VenueEngine {
     if (!DeckMaterials.fits(deckBody)) {
       throw new Error(`Invalid generated arc/deck body for window ${win.windowId}`);
     }
-    await this.opts.putCityRecord(DeckMaterials.type, deckKey, deckBody);
+    if ((await this.opts.putCityRecord(DeckMaterials.type, deckKey, deckBody)) !== "ok" || !allowed()) return false;
 
     const flipEnd = Math.max(durationMs, (flips[flips.length - 1]?.t ?? 0) + 1000);
-    await this.opts.putCityRecord(DeckFlips.type, deckRef, {
-      flips: flips.map((f) => ({ t: f.t, page: f.page })),
-      end: flipEnd,
-      src: "auto",
-    });
-    return true;
+    return (
+      (await this.opts.putCityRecord(DeckFlips.type, deckRef, {
+        flips: flips.map((f) => ({ t: f.t, page: f.page })),
+        end: flipEnd,
+        src: "auto",
+      })) === "ok"
+    );
   }
 
   private async publishWindowRecords(
@@ -1722,6 +1743,7 @@ export class VenueEngine {
     }
 
     const { shown: targetLangs, terms } = this.collectWindowHints(win.reelRefs);
+    this.cutting = { city: cityDid, win, updatedAt: nowMs };
     const replay = await prepareReplay({
       ...range,
       sources: reelSources,
@@ -1735,6 +1757,8 @@ export class VenueEngine {
         putBlob: (bytes) => ({ cid: this.made.put(bytes, nowMs), size: bytes.byteLength }),
         parseCid: (cid) => Cid.parse(cid),
       },
+    }).finally(() => {
+      this.cutting = undefined;
     });
     if (this.disposed) return original;
     if (!this.canPublish(cityDid, win)) return defer();

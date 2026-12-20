@@ -860,7 +860,18 @@ test("a private article reuses a timed transcript around isolated omissions when
   expect(await recapStillPublic({ ...opts, now: now() }, resumed.source)).toBe(false);
 });
 
-test.each(["ready", "late", "revoked", "reassigned", "previous", "personal"])(
+test.each([
+  "ready",
+  "late",
+  "revoked",
+  "reassigned",
+  "previous",
+  "personal",
+  "during-writing",
+  "during-review",
+  "during-revoke",
+  "other-event",
+])(
   "a public talk reaches the main assistant once and resumes after restart (%s)",
   async (scenario) => {
     const { dir, storage, store, CITY, HOST, hostSigner, citySigner, put, is, now } = await setupSignedCity();
@@ -878,15 +889,28 @@ test.each(["ready", "late", "revoked", "reassigned", "previous", "personal"])(
     };
     const title = "从例子理解选择的理由";
     const reviews: AgentChatRequest[] = [];
+    let revision = 0;
     let delivered = false;
     const chat = vi.fn(async (req: AgentChatRequest) => {
       const base = { model: "writing", tokens: 5, cut: false };
       if (req.messages[0]?.content.includes("independently for factual support")) {
         reviews.push(req);
+        if (scenario === "during-review") await put(HOST, hostSigner, "ev/hosts", event, { hosts: ["Organizers"] });
         return { ...base, text: JSON.stringify({ verdict: "pass", issues: [] }) };
       }
       if (!delivered && req.tools?.some((tool) => tool.function.name === "pol_deliver_draft")) {
         delivered = true;
+        if (scenario === "during-writing") await put(HOST, hostSigner, "ev/hosts", event, { hosts: ["Organizers"] });
+        if (scenario === "during-revoke") revision = -1;
+        if (scenario === "other-event")
+          await put(HOST, hostSigner, "ev/event", "next", {
+            title: "Another talk",
+            start: now() + 600_000,
+            end: now() + 900_000,
+            tz: "UTC",
+            place: "Hall",
+            about: "",
+          });
         return {
           ...base,
           text: "",
@@ -931,8 +955,14 @@ test.each(["ready", "late", "revoked", "reassigned", "previous", "personal"])(
     const end = scenario === "previous" ? now() - 1 : now() + 5;
     await put(HOST, hostSigner, "ev/event", "evening", { title: "Talk", start: end - 900000, end, tz: "UTC", place: "Hall", about: "" });
     await put(HOST, hostSigner, "ev/review", event, { ok: true });
+    const progress = (me = HOST) =>
+      service.runner.assigningEditor.progress(CITY, me, now() + elapsed, (since) => {
+        expect(since).toBeLessThan(end);
+        return [{ event, title: "Talk", href: "", updatedAt: end, replay: "waiting" }];
+      });
     let request: string | undefined;
     if (delayed) {
+      service.runner.assigningEditor.manage(CITY, () => 1);
       await service.routines.tick();
       expect(store.listJobsForOwner(CITY, HOST, 10, main)).toHaveLength(0);
       elapsed = 31 * 60000;
@@ -941,9 +971,12 @@ test.each(["ready", "late", "revoked", "reassigned", "previous", "personal"])(
       const pending = store.listJobsForOwner(CITY, HOST, 10, main)[0];
       if (!pending) throw new Error("Missing request");
       request = pending.id;
+      expect(progress()[0]).toMatchObject({ assignment: "needs_recording", owner: HOST, canOpen: true });
+      expect(progress(CITY)[0]?.canOpen).toBe(false);
       expect(JSON.parse(store.recapTrigger(request) ?? "null")).toMatchObject({
         cityEditorial: true,
         eventTitle: "Talk",
+        initiator: { agentId: "assigning-editor", city: CITY, revision: 1 },
         waitingFor: { status: "missing_recording", event },
       });
       expect(store.getBotHead(CITY, HOST, main)?.unread).toBe(1);
@@ -971,6 +1004,7 @@ test.each(["ready", "late", "revoked", "reassigned", "previous", "personal"])(
       sandbox = vm.sandbox();
       service = start();
       vm.attach(service.gate);
+      expect(service.runner.assigningEditor.active()).toBe(false);
     }
     if (scenario === "personal" || scenario === "previous") {
       if (scenario === "personal") {
@@ -997,6 +1031,24 @@ test.each(["ready", "late", "revoked", "reassigned", "previous", "personal"])(
       return;
     }
     const { runner, routines } = service;
+    const detach = runner.assigningEditor.manage(CITY, () => revision);
+    if (scenario === "ready") {
+      await routines.tick();
+      expect(store.listJobsForOwner(CITY, HOST, 10, main)).toHaveLength(0);
+      expect(chat).not.toHaveBeenCalled();
+    }
+    if (request) {
+      await runner.drain();
+      expect(store.getJob(request)?.state).toBe("queued");
+      elapsed += 65_000;
+      await runner.drain();
+      expect(store.getJob(request)?.state).toBe("queued");
+      expect(store.getBotHead(CITY, HOST, main)?.unread).toBe(1);
+      expect(chat).not.toHaveBeenCalled();
+    }
+    revision = 3;
+    elapsed += 65_000;
+    await runner.drain();
     if (scenario === "ready") {
       runner.ensureHarness();
       const failure = vi.fn();
@@ -1024,6 +1076,7 @@ test.each(["ready", "late", "revoked", "reassigned", "previous", "personal"])(
     expect(JSON.parse(store.recapTrigger(job.id) ?? "null")).toMatchObject({
       cityEditorial: true,
       manual: false,
+      initiator: { agentId: "assigning-editor", city: CITY, revision: delayed ? 1 : 3 },
       recap: { event, reviewOnly: true },
     });
     expect(store.getBotHead(CITY, HOST, main)?.homeJobId).toBeUndefined();
@@ -1032,6 +1085,17 @@ test.each(["ready", "late", "revoked", "reassigned", "previous", "personal"])(
     expect(chat, store.getJob(job.id)?.error).toHaveBeenCalled();
     const get = () => service.provider.call("get", { job: job.id, after: 0 }, { asker: HOST, to: CITY });
     const result = await get();
+    if (scenario.startsWith("during-")) {
+      const completed = scenario === "during-review" ? 2 : 1;
+      expect(chat).toHaveBeenCalledTimes(completed);
+      expect(store.getJob(job.id)?.tokensUsed).toBe(completed * 5);
+      expect(result.deliverables ?? []).toEqual([]);
+      expect(result.events).toEqual([]);
+      expect(store.getJob(job.id)?.deliverables).toEqual([]);
+      expect(["stopped", "failed"]).toContain(result.state);
+      expect(progress()[0]?.canOpen).toBe(false);
+      return;
+    }
     const events = (asArray(result.events) ?? []).map((row) => asObject(row));
     expect(result.state, store.getJob(job.id)?.error).toBe("done");
     expect(reviews).toHaveLength(1);
@@ -1055,9 +1119,42 @@ test.each(["ready", "late", "revoked", "reassigned", "previous", "personal"])(
     const done = events.filter((e) => e?.kind === "done");
     expect(done).toHaveLength(1);
     expect(JSON.parse(String(done[0]?.data ?? "{}"))).toMatchObject({ verified: true });
+    if (scenario === "other-event") {
+      await put(HOST, hostSigner, "ev/review", `${HOST}~next`, { ok: true });
+      expect(progress()[0]).toMatchObject({ assignment: "checking", owner: "", canOpen: false });
+      await routines.tick();
+      expect(store.listJobsForOwner(CITY, HOST, 10, main)).toHaveLength(1);
+      expect(chat).toHaveBeenCalledTimes(3);
+    }
+    expect(progress()).toHaveLength(1);
+    expect(progress()[0]).toMatchObject({ event, assignment: "review", owner: HOST, canOpen: true });
+    const publicView = progress(CITY);
+    expect(publicView[0]?.canOpen).toBe(false);
+    for (const hidden of [job.id, article.lead, title, tr.cid]) expect(JSON.stringify(publicView)).not.toContain(hidden);
+    expect(runner.checkpointsList(HOST, job.id).checkpoints).toEqual([]);
+    if (scenario === "ready") {
+      await expect(runner.restore(HOST, { job: job.id, seq: 1, ask: "Continue privately" })).rejects.toThrow("Edit the delivered draft");
+      expect(store.getJob(job.id)?.payer).toBe(CITY);
+      revision = 0;
+      expect(progress()[0]).toMatchObject({ assignment: "paused", canOpen: false });
+      const held = await get();
+      expect(held.deliverables ?? []).toEqual([]);
+      expect(held.events).toEqual([]);
+      expect(JSON.stringify(held)).not.toContain(article.lead);
+      revision = 5;
+      expect((await get()).deliverables).toEqual(deliverables);
+      detach();
+      expect((await get()).deliverables ?? []).toEqual([]);
+      expect(store.listJobsForOwner(CITY, HOST, 10, main)).toHaveLength(1);
+    }
     if (scenario === "reassigned") {
       await put(HOST, hostSigner, "ev/hosts", event, { hosts: ["Organizers"] });
-      expect((await get()).deliverables ?? []).toEqual([]);
+      const held = await get();
+      expect(held.deliverables ?? []).toEqual([]);
+      expect(held.events).toEqual([]);
+      expect(JSON.stringify(held)).not.toContain(title);
+      expect(progress()[0]?.canOpen).toBe(false);
+      expect((await service.provider.call("checkpoints", { job: job.id }, { asker: HOST, to: CITY })).checkpoints).toEqual([]);
     }
   },
   30_000,

@@ -2,7 +2,7 @@ import { loadAllAppSchemas } from "@pol/bundle-cli/catalog";
 import { expect, test } from "vitest";
 
 test("every built-in app command input has a description in the plugin and tool schemas", async () => {
-  const apps = await loadAllAppSchemas();
+  const apps = await loadAllAppSchemas(true);
   expect(apps.length).toBeGreaterThan(0);
   const missing: string[] = [];
   for (const { app, commands, tools } of apps) {

@@ -42,6 +42,7 @@ export interface AiAttempt {
   readonly provider: string;
   readonly model?: string;
   readonly ceiling?: number | undefined;
+  readonly taskLimitMicros?: number;
   readonly price?: string;
 }
 
@@ -376,8 +377,14 @@ export class AiBudget {
       const now = this.now();
       const amount = money(call.ceiling ?? 0);
       const b = this.check(call.payer, amount, now);
-      if ((b.limit !== undefined || b.total !== undefined) && call.ceiling === undefined)
+      if ((b.limit !== undefined || b.total !== undefined || call.taskLimitMicros !== undefined) && call.ceiling === undefined)
         throw new SvcFailure("busy", "No price is available for this AI request.", { kind: "price" });
+      if (call.taskLimitMicros !== undefined) {
+        if (!call.task) throw new SvcFailure("bad", "A task limit needs a task identifier.");
+        const totals = this.reports().taskTotal(b.payer, call.task);
+        const used = totals ? totals.spent + totals.held + totals.pending : 0;
+        if (used + Math.max(1, amount) > money(call.taskLimitMicros)) throw new SvcFailure("full", "This request exceeds the task budget.");
+      }
       this.db
         .prepare(`insert into ai_calls(id,payer,month,at,service,purpose,task,step,bundle,reason,provider,model,price,rule,revision,ceiling,state)
       values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'held')`)

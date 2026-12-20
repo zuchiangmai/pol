@@ -128,7 +128,8 @@ function Workshop({
   readonly useKeys: WorkshopProps["useKeys"];
 }): ReactNode {
   const { useMarket, useDevice, install, go, move, select } = parts;
-  const listings = useMarket((m) => m.listings);
+  const mayUse = useMayUse(useMarket);
+  const listings = useMarket((m) => m.listings).filter(mayUse);
   const shipped = useDevice((d) => d.shipped);
   const error = useMarket((m) => m.error);
   const place = placeOf(path);

@@ -79,9 +79,9 @@ test("a personal bot finishes three drafts after a fallback, a remount and a mon
     ai: { city, roles: () => ["coordinator"], aliases: () => new Map() },
   });
   const storage = new Storage(root, { now });
-  let unmount: (() => void) | undefined;
-  onTestFinished(() => {
-    unmount?.();
+  let unmount: (() => Promise<void>) | undefined;
+  onTestFinished(async () => {
+    await unmount?.();
     storage.close();
     quota.ledger.close();
     rmSync(root, { recursive: true, force: true });
@@ -139,7 +139,7 @@ test("a personal bot finishes three drafts after a fallback, a remount and a mon
     },
   });
   async function mount() {
-    unmount?.();
+    await unmount?.();
     const store = await AgentStore.open(agent);
     const vm = createPiVm(join(root, "vm"));
     const sandbox = vm.sandbox();

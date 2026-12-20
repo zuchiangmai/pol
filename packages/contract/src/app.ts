@@ -20,6 +20,7 @@ import type { bsky, farcaster, fb, ins, threads, x } from "./svc/social.ts";
 import type { description as sola } from "./svc/sola.ts";
 import type { description as stt } from "./svc/stt.ts";
 import type { description as switches } from "./svc/switch.ts";
+import type { description as workflow } from "./svc/workflow.ts";
 import type { AppPod } from "./table.ts";
 import type { SlotComponent, View } from "./view.ts";
 
@@ -171,6 +172,7 @@ export interface AppServices {
   readonly "svc.link": ServiceClient<CityServices["svc.link"]>;
   readonly "svc.live": ServiceClient<CityServices["svc.live"]>;
   readonly "svc.geo": ServiceClient<CityServices["svc.geo"]>;
+  readonly "svc.workflow": ServiceClient<CityServices["svc.workflow"]>;
   readonly "svc.sola": ServiceClient<CityServices["svc.sola"]>;
   readonly "svc.shot": ServiceClient<CityServices["svc.shot"]>;
   readonly "svc.art": ServiceClient<CityServices["svc.art"]>;
@@ -202,6 +204,7 @@ export interface CityServices {
   readonly "svc.link": typeof link;
   readonly "svc.live": typeof live;
   readonly "svc.geo": typeof geo;
+  readonly "svc.workflow": typeof workflow;
   readonly "svc.sola": typeof sola;
   readonly "svc.shot": typeof shot;
   readonly "svc.art": typeof art;

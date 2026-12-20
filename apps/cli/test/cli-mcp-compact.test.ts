@@ -265,8 +265,12 @@ test("--compact tools/list exposes exactly 3 meta-tools in <= 2500 bytes and sup
         commands: { name: string; effect: string; confirm?: boolean; doc: string }[];
       }[];
     };
-    expect(allAppsData.totalApps).toBe(APP_CATALOG.length + BUILTIN_CLI_TOOL_NAMES.length);
-    expect(allAppsData.apps).toHaveLength(APP_CATALOG.length + BUILTIN_CLI_TOOL_NAMES.length);
+    const expectedApps = [...APP_CATALOG.map(({ app }) => app), ...BUILTIN_CLI_TOOL_NAMES, "board"].sort();
+    expect(allAppsData.totalApps).toBe(expectedApps.length);
+    expect(allAppsData.apps.map(({ app }) => app).sort()).toEqual(expectedApps);
+    expect(allAppsData.apps.find((entry) => entry.app === "board")?.commands).toContainEqual(
+      expect.objectContaining({ name: "snapshot", effect: "read" }),
+    );
     const vaultApp = allAppsData.apps.find((entry) => entry.app === "vault");
     expect(vaultApp?.commands.find((cmd) => cmd.name === "rotateKey")?.confirm).toBe(true);
     const notesApp = allAppsData.apps.find((entry) => entry.app === "notes");

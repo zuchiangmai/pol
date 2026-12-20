@@ -20,7 +20,7 @@ import { field, fields } from "@pol/boot/config";
 import { appSurface, inspectBundleInWorker, type WorkerCommandDescriptor } from "@pol/boot/sandbox";
 import { readCityLocal } from "@pol/contract/city";
 import { decodeHeld } from "@pol/contract/identity";
-import { codeCid, marketOf } from "@pol/contract/market";
+import { boardAccess, codeCid, isCityBoard, marketOf } from "@pol/contract/market";
 import {
   type ActionError,
   type ActionOutcome,
@@ -919,6 +919,7 @@ export class CommandService extends Service {
     const cliToolCmds = this.ctx.get("cliTools", false)?.get(appName)?.commands;
     if (cliToolCmds) return cliToolCmds;
 
+    if (isCityBoard(appName) && !boardAccess(this.ctx.get("city", false)?.now())) return undefined;
     const cached = this.activated.get(appName);
     if (cached) return cached;
 
@@ -1007,7 +1008,7 @@ export class CommandService extends Service {
       typeof idempotencyKeyOrOptions === "string" ? { idempotencyKey: idempotencyKeyOrOptions } : (idempotencyKeyOrOptions ?? {});
     const trimmed = opts.idempotencyKey?.trim();
     const hasKey = trimmed !== undefined && trimmed !== "";
-    const store = hasKey ? this.retryStore : undefined;
+    const store = hasKey && !isCityBoard(appName) ? this.retryStore : undefined;
     const idempotencyStore: IdempotencyStore | undefined = store && {
       get: (app, command, key) => store.get(app, command, key),
       set: (record) => store.set(record),
@@ -1026,6 +1027,7 @@ export class CommandService extends Service {
   }
 
   peekCommandDescriptor(appName: string, cmdName: string): CommandDescriptor | undefined {
+    if (isCityBoard(appName) && !boardAccess(this.ctx.get("city", false)?.now())) return undefined;
     const cliTool = this.ctx.get("cliTools", false)?.get(appName)?.commands?.[cmdName];
     if (cliTool) return commandDescriptorOf(cliTool);
 

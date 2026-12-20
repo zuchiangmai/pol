@@ -63,6 +63,18 @@ export function appId(publisher: string, name: string): string {
   return base32Encode(sha256(utf8(`${publisher}\u0000${name}`))).slice(0, 26);
 }
 
+const boardId = appId("pol", "board");
+
+export function isCityBoard(nameOrId: string): boolean {
+  return nameOrId === "board" || nameOrId === boardId;
+}
+
+export function boardAccess(
+  view: { readonly loaded: boolean; readonly me?: string | undefined; readonly roles: readonly string[] } | undefined,
+): boolean {
+  return Boolean(view?.loaded && view.me && view.roles.includes("coordinator"));
+}
+
 export interface Listing {
   readonly id: string;
   /** The listing record's CID: one version of the app. */
@@ -227,6 +239,7 @@ export const APP_ART = [
   "p-passport",
   "p-acropolis",
   "p-pinakotheke",
+  "p-pinax",
   "p-layers",
   "p-symbolon",
   "p-shelves",

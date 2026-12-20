@@ -265,6 +265,7 @@ export class VenueStore {
       );
       CREATE INDEX IF NOT EXISTS idx_venue_windows_space_time ON venue_windows (space_ref, from_ms);
       CREATE INDEX IF NOT EXISTS idx_venue_windows_status ON venue_windows (status);
+      CREATE INDEX IF NOT EXISTS idx_venue_held_events ON venue_windows (event_ref, updated_at_ms) WHERE status = 'quality_hold';
 
       CREATE TABLE IF NOT EXISTS venue_archive_editions (
         target_key TEXT NOT NULL,
@@ -273,6 +274,10 @@ export class VenueStore {
         file_cid TEXT NOT NULL,
         updated_at_ms INTEGER NOT NULL,
         PRIMARY KEY (target_key, lang)
+      );
+
+      CREATE TABLE IF NOT EXISTS venue_board (
+        city TEXT PRIMARY KEY
       );
 
       CREATE TABLE IF NOT EXISTS venue_slide_conflicts (
@@ -605,6 +610,22 @@ export class VenueStore {
       );
   }
 
+  heldReplays(events: readonly string[]) {
+    if (!events.length) return [];
+    return this.db
+      .prepare(
+        `SELECT event_ref, reel_refs_json, updated_at_ms FROM venue_windows
+         WHERE status = 'quality_hold' AND event_ref IN (SELECT value FROM json_each(?))
+         ORDER BY updated_at_ms DESC`,
+      )
+      .all(JSON.stringify(events))
+      .map((row) => ({
+        event: String(row.event_ref),
+        refs: parseJsonArray<string>(row.reel_refs_json),
+        updatedAt: Number(row.updated_at_ms),
+      }));
+  }
+
   listWindowsByStatus(status: VenueWindowStatus): StoredVenueWindow[] {
     const rows = this.db.prepare("SELECT * FROM venue_windows WHERE status = ? ORDER BY from_ms ASC").all(status) as Record<
       string,
@@ -650,6 +671,14 @@ export class VenueStore {
            updated_at_ms = excluded.updated_at_ms`,
       )
       .run(targetKey, lang, sourceHash, fileCid, updatedAtMs);
+  }
+
+  boardActive(city: string): boolean {
+    return !!this.db.prepare("SELECT 1 FROM venue_board WHERE city=?").get(city);
+  }
+
+  registerBoard(city: string): void {
+    this.db.prepare("INSERT OR IGNORE INTO venue_board(city) VALUES(?)").run(city);
   }
 
   getSlideConflict(eventRef: string): StoredSlideConflict | undefined {

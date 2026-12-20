@@ -183,13 +183,13 @@ test("cli and mcp profiles exist, compose cleanly, and bind zero HTTP servers", 
 
 test("pol --schema and pol bulletin --schema emit valid schemas and tools without SQLite", async () => {
   const all = captureIo();
-  expect(await runSchemaCli(["--schema"], all.io)).toBe(0);
+  expect(await runSchemaCli(["--schema", "--dir", dir], all.io)).toBe(0);
   const allJson = JSON.parse(all.out.join("\n")) as { apps: { app: string }[] };
   expect(allJson.apps.map((a) => a.app)).toContain("bulletin");
   expect(allJson.apps.map((a) => a.app)).toContain("identity");
 
   const one = captureIo();
-  expect(await runSchemaCli(["bulletin", "--schema"], one.io)).toBe(0);
+  expect(await runSchemaCli(["bulletin", "--schema", "--dir", dir], one.io)).toBe(0);
   const oneJson = JSON.parse(one.out.join("\n")) as {
     app: string;
     commands: Record<string, { effect: string }>;
@@ -200,7 +200,7 @@ test("pol --schema and pol bulletin --schema emit valid schemas and tools withou
   expect(oneJson.tools.map((t) => t.name)).toContain("bulletin.list");
 
   const unknown = captureIo();
-  expect(await runSchemaCli(["nonexistent-app", "--schema"], unknown.io)).toBe(1);
+  expect(await runSchemaCli(["nonexistent-app", "--schema", "--dir", dir], unknown.io)).toBe(1);
   const errJson = JSON.parse(unknown.out.join("\n")) as { ok: boolean; error: { code: string } };
   expect(errJson.ok).toBe(false);
   expect(errJson.error.code).toBe("not_found");
@@ -630,20 +630,29 @@ test("loadAllAppSchemas exposes all 32 catalog apps and pol --schema includes al
   expect(names.filter((name) => name === "health" || name.startsWith("health-"))).toEqual([]);
 
   const all = captureIo();
-  expect(await runSchemaCli(["--schema"], all.io)).toBe(0);
+  expect(await runSchemaCli(["--schema", "--dir", dir], all.io)).toBe(0);
   const allJson = JSON.parse(all.out.join("\n")) as { apps: { app: string; tools: { name: string }[] }[] };
   expect(allJson.apps.map((entry) => entry.app).sort()).toEqual(ALL_CLI_MCP_APPS);
 
   for (const appName of ["passport", "hall", "workshop", "push", "services", "vault", "log", "upgrade", ...OPS_TOOL_APPS]) {
     const single = captureIo();
-    expect(await runSchemaCli([appName, "--schema"], single.io)).toBe(0);
+    expect(await runSchemaCli([appName, "--schema", "--dir", dir], single.io)).toBe(0);
     const singleJson = JSON.parse(single.out.join("\n")) as { app: string; tools: { name: string }[] };
     expect(singleJson.app).toBe(appName);
     expect(singleJson.tools.length).toBeGreaterThan(0);
   }
 });
 
-test("MCP tools/list covers all CLI/MCP apps (32 catalog + ops) and tools/call executes read commands on all 8 newly wired system apps", async () => {
+test("bundled CLI lists and describes the board for the signed-in coordinator", async () => {
+  const { cityDid } = await seedCoordinator(dir);
+  const args = ["--local", "--dir", dir, "--city", cityDid, "--json"];
+  const run = (...command: string[]) => JSON.parse(execFileSync(process.execPath, [POL_BIN, ...command, ...args], { encoding: "utf8" }));
+  expect(run("--list").apps).toContainEqual(expect.objectContaining({ app: "board", title: "City Board" }));
+  expect(run("board", "--schema").commands.snapshot.effect).toBe("read");
+  expect(run("board", "snapshot", "--city-id", cityDid, "--dry-run")).toMatchObject({ ok: true, dryRun: true });
+});
+
+test("MCP tools/list includes the board for a coordinator and tools/call executes system reads", async () => {
   const { cityDid } = await seedCoordinator(dir);
 
   const stdin = new PassThrough();
@@ -682,7 +691,7 @@ test("MCP tools/list covers all CLI/MCP apps (32 catalog + ops) and tools/call e
     result: { tools: { name: string }[] };
   };
   const advertisedApps = [...new Set(listRes.result.tools.map((tool) => tool.name.split(".")[0] ?? ""))].sort();
-  expect(advertisedApps).toEqual(ALL_CLI_MCP_APPS);
+  expect(advertisedApps).toEqual([...ALL_CLI_MCP_APPS, "board"].sort());
 
   const readCalls = [
     "hall.cities",
@@ -715,7 +724,7 @@ test("MCP tools/list covers all CLI/MCP apps (32 catalog + ops) and tools/call e
 });
 
 test("built pol.mjs executes one-shot vault status, log query, and full --schema cleanly", () => {
-  const schemaOut = execFileSync(process.execPath, [POL_BIN, "--schema"], {
+  const schemaOut = execFileSync(process.execPath, [POL_BIN, "--schema", "--dir", dir], {
     cwd: REPO_ROOT,
     encoding: "utf8",
     maxBuffer: 10 * 1024 * 1024,

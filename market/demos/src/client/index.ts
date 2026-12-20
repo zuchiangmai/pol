@@ -55,8 +55,12 @@ export function apply(ctx: Context): void {
   const store = demosUiStore();
   const raw = ctx["model.demos"];
   const rawWake = raw.wake;
+  const workWake = cell(0);
   if (rawWake) {
-    const wake = () => rawWake();
+    const wake = () => {
+      rawWake();
+      workWake.set(workWake.getSnapshot() + 1);
+    };
     ctx.on?.("link/state", (linkState: unknown) => {
       if (linkState === "up") wake();
     });
@@ -93,6 +97,16 @@ export function apply(ctx: Context): void {
     onDraftReview,
     cards: raw.cards,
     readDeck: raw.readDeck,
+    work: {
+      onWake: workWake.subscribe,
+      skills: cmds.skills,
+      dismissExample: cmds.dismissExample,
+      saveSkill: cmds.saveSkill,
+      removeSkill: cmds.removeSkill,
+      shareSkill: cmds.shareSkill,
+      workInbox: cmds.workInbox,
+      workDecision: cmds.workDecision,
+    },
     groupChat: raw.groupChat,
     learning: raw.learning,
     configure: cmds.configure,

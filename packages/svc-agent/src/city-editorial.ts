@@ -1,4 +1,5 @@
 import { draftSchedule, hashCommandInput, type RecapSource } from "@pol/app-kit";
+import { ASSIGNING_EDITOR, type BoardEditorial, type EditorialReplay } from "@pol/contract/svc/workflow";
 import type { Storage } from "@pol/host";
 import type { Who } from "@pol/svc-kit";
 import { type EditorialEvent, type EventEntry, editorialEvents, primaryEditor } from "./event-editors.ts";
@@ -71,6 +72,7 @@ export class CityEditorial {
     this.scope = scope;
     this.runner = runner;
     this.since = scope.store.editorialStart(scope.city, now);
+    runner.assigningEditor.observeFrom(this.since);
   }
 
   get enabled() {
@@ -82,113 +84,224 @@ export class CityEditorial {
   }
 
   async tick(now: number) {
-    const { city, store, storage, is, enabled } = this.scope;
-    if (this.scanning || this.disposed || !enabled() || !this.runner.isReady()) return [];
+    if (this.scanning || this.disposed || !this.runner.isReady()) return [];
     this.scanning = true;
     try {
-      const scan = { storage, city, is, now, since: Math.max(this.since, now - MAX_LOOKBACK_MS) };
-      const version = recapVersion(storage, city);
-      const events = await editorialEvents(scan);
-      const results = [];
-      const histories = new Map<string, ReturnType<AgentStore["recapHistory"]>>();
-      for (const entry of events) {
-        const { event, owner, title } = entry;
-        if (!owner || !is(owner, "coordinator")) continue;
-        const bot = primaryEditor(store, city, owner);
-        if (!bot) continue;
-        const personal = store
-          .listRoutines(city, owner)
-          .some(
-            (r) =>
-              r.enabled &&
-              r.plugins?.includes("archive") &&
-              r.plugins.includes("post") &&
-              draftSchedule(r.schedule) &&
-              Number(r.lastCursor?.split(":")[0]) < entry.end &&
-              (r.prompt === "*" || title.toLowerCase().includes(r.prompt.toLowerCase())),
-          );
-        for (const row of entry.items) {
-          if (personal && row.decks > 0 && row.deckRef !== row.recordingRef) continue;
-          if (this.disposed || !enabled() || version !== recapVersion(storage, city) || results.length >= MAX_DISPATCH) return results;
-          const plan = target(row, entry, now);
-          if (!plan) continue;
-          const id = "city-recap-" + hashCommandInput({ city, event, recording: entry.items.length > 1 ? row.recordingRef : "" });
-          const assigned = () =>
-            store.findJobByClientId(city, owner, id) ||
-            store.hasWaitingRecap(city, owner, event, row.recordingRef, row.originalRecordingRef);
-          if (assigned()) continue;
-          const history = histories.get(owner) ?? store.recapHistory(city, owner);
-          histories.set(owner, history);
-          if (history.some((h) => h.id === row.session)) continue;
-          try {
-            const input =
-              plan.kind === "draft"
-                ? await nextRecap({
-                    ...scan,
-                    event,
-                    selection: plan.session,
-                    manual: false,
-                    delay: 0,
-                    history,
-                    review: true,
-                    cityEditorial: true,
-                  })
-                : undefined;
-            if (plan.kind === "draft" && (!input || input.version !== version)) continue;
-            const wait = plan.kind === "request" ? plan.wait : undefined;
-            const job = store.transaction(() => {
-              if (
-                this.disposed ||
-                !enabled() ||
-                version !== recapVersion(storage, city) ||
-                !is(owner, "coordinator") ||
-                primaryEditor(store, city, owner) !== bot ||
-                assigned() ||
-                store.recapHistory(city, owner).some((h) => h.id === row.session)
-              )
-                return;
-              return this.runner.start(
-                owner,
-                {
-                  id,
-                  owner,
-                  bot,
-                  continueBot: false,
-                  role: "editor",
-                  profile: "writing",
-                  plugins: [],
-                  uses: ["blobs", "vision"],
-                  ask: "Prepare a private event Recap for the host. Use only the supplied public materials. Do not publish.",
-                  ...(input
-                    ? { attachments: [{ name: "session.json", mime: "application/json", text: input.material }, ...input.attachments] }
-                    : {}),
-                },
-                {
-                  kind: "routine",
-                  eventPayload: {
-                    manual: false,
-                    cityEditorial: true,
-                    triggerKind: "event",
-                    eventType: "tape/take",
-                    eventTitle: title.slice(0, 120),
-                    eventPath: row.path,
-                    name: assignmentName(title, wait),
-                    article: { language: "zh-Hans", subtitleLanguages: [] },
-                    ...(input ? { recap: input.source } : { waitingFor: wait }),
-                  },
-                  incrementUnreadOnDone: true,
-                },
-              );
-            });
-            if (job) results.push({ id, bot, triggered: true, job: job.job, status: wait ? "waiting" : "running" });
-          } catch {
-            results.push({ id, bot, triggered: false, status: "unavailable" });
-          }
-        }
-      }
-      return results;
+      return await this.runner.assigningEditor.dispatch(this.scope, this.runner, this.since, now, () => !this.disposed);
     } finally {
       this.scanning = false;
     }
+  }
+}
+
+type Assignment = ReturnType<AgentStore["editorialAssignments"]>[number];
+
+function stage(job: Assignment) {
+  if (job.state === "done") return job.delivered ? "review" : "failed";
+  if (job.state === "failed" || job.state === "stopped") return job.state;
+  if (job.state === "running") return "writing";
+  if (job.wait === "missing_recording") return "needs_recording";
+  if (job.wait === "missing_slides") return "needs_slides";
+  return job.wait ? "needs_check" : "queued";
+}
+
+export class CityAssigningEditor {
+  private latest?: { valid: () => boolean; events: Map<string, EditorialEvent> };
+  private since?: number;
+  private current: () => number;
+  private readonly store: AgentStore;
+  private readonly city: string;
+  private readonly enabled: () => boolean;
+
+  constructor(city: string, store: AgentStore, enabled: () => boolean) {
+    this.store = store;
+    this.current = store.editorialManaged(city) ? () => 0 : () => 1;
+    this.city = city;
+    this.enabled = enabled;
+  }
+
+  observeFrom(since: number) {
+    this.since = since;
+  }
+
+  manage(city: string, revision: () => number) {
+    if (city !== this.city) throw new Error("Wrong city for the assigning editor.");
+    this.store.manageEditorial(city);
+    this.current = revision;
+    return () => {
+      if (this.current === revision) this.current = () => 0;
+    };
+  }
+
+  paused() {
+    return this.current() === 0;
+  }
+
+  active() {
+    return this.enabled() && this.current() > 0;
+  }
+
+  progress(city: string, me: string, now: number, read: (since: number) => EditorialReplay[]): BoardEditorial[] {
+    if (city !== this.city || this.since === undefined) return [];
+    const since = Math.max(this.since, now - MAX_LOOKBACK_MS);
+    const events = this.latest?.valid() ? this.latest.events : undefined;
+    const revision = this.current();
+    const blocked = revision < 0 ? "revoked" : revision === 0 || !this.enabled() ? "paused" : "";
+    const jobs = events && !blocked ? this.store.editorialAssignments(city, since) : [];
+    return read(since)
+      .map(({ event, title, href, replay, updatedAt }) => {
+        const entry = events?.get(event);
+        const owner = entry?.owner ?? "";
+        const bot = owner && primaryEditor(this.store, city, owner);
+        const current = jobs.filter(
+          (j) =>
+            j.event === event &&
+            j.owner === owner &&
+            j.bot === bot &&
+            (!j.source || entry?.items.some((i) => i.session === j.source && !i.reviewOnly && i.article === "missing")),
+        );
+        const job = current.sort((a, b) => Number(a.state === "done") - Number(b.state === "done") || b.updatedAt - a.updatedAt)[0];
+        const published = entry?.items.length && entry.items.every((row) => row.article === "published");
+        const assignment = published
+          ? "published"
+          : blocked || (!events ? "checking" : job ? stage(job) : entry && !bot ? "unassigned" : "waiting");
+        return {
+          event,
+          title,
+          href,
+          owner,
+          replay,
+          assignment,
+          updatedAt: Math.max(updatedAt, job?.updatedAt ?? 0),
+          canOpen: !!job && !published && me === owner,
+        };
+      })
+      .sort((a, b) => Number(b.updatedAt) - Number(a.updatedAt) || a.event.localeCompare(b.event));
+  }
+
+  issuedBy(value: unknown) {
+    return (
+      this.active() &&
+      typeof value === "object" &&
+      value !== null &&
+      "agentId" in value &&
+      value.agentId === ASSIGNING_EDITOR &&
+      "city" in value &&
+      value.city === this.city &&
+      "revision" in value &&
+      value.revision === this.current()
+    );
+  }
+
+  async dispatch(scope: Scope, runner: AgentRunner, since: number, now: number, running: () => boolean) {
+    const { city, store, storage, is, enabled } = scope;
+    if (city !== this.city || !this.active() || !enabled()) return [];
+    const revision = this.current();
+    const active = () => running() && enabled() && this.active() && this.current() === revision;
+    const scan = { storage, city, is, now, since: Math.max(since, now - MAX_LOOKBACK_MS) };
+    const version = recapVersion(storage, city);
+    const events = await editorialEvents(scan);
+    if (!active() || version !== recapVersion(storage, city)) return [];
+    this.latest = {
+      valid: () => running() && version === recapVersion(storage, city),
+      events: new Map(events.map((entry) => [entry.event, entry])),
+    };
+    const results = [];
+    const histories = new Map<string, ReturnType<AgentStore["recapHistory"]>>();
+    for (const entry of events) {
+      const { event, owner, title } = entry;
+      if (!owner || !is(owner, "coordinator")) continue;
+      const bot = primaryEditor(store, city, owner);
+      if (!bot) continue;
+      const personal = store
+        .listRoutines(city, owner)
+        .some(
+          (r) =>
+            r.enabled &&
+            r.plugins?.includes("archive") &&
+            r.plugins.includes("post") &&
+            draftSchedule(r.schedule) &&
+            Number(r.lastCursor?.split(":")[0]) < entry.end &&
+            (r.prompt === "*" || title.toLowerCase().includes(r.prompt.toLowerCase())),
+        );
+      for (const row of entry.items) {
+        if (personal && row.decks > 0 && row.deckRef !== row.recordingRef) continue;
+        if (!active() || version !== recapVersion(storage, city) || results.length >= MAX_DISPATCH) return results;
+        const plan = target(row, entry, now);
+        if (!plan) continue;
+        const id = "city-recap-" + hashCommandInput({ city, event, recording: entry.items.length > 1 ? row.recordingRef : "" });
+        const assigned = () =>
+          store.findJobByClientId(city, owner, id) || store.hasWaitingRecap(city, owner, event, row.recordingRef, row.originalRecordingRef);
+        if (assigned()) continue;
+        const history = histories.get(owner) ?? store.recapHistory(city, owner);
+        histories.set(owner, history);
+        if (history.some((h) => h.id === row.session)) continue;
+        try {
+          const input =
+            plan.kind === "draft"
+              ? await nextRecap({
+                  ...scan,
+                  event,
+                  selection: plan.session,
+                  manual: false,
+                  delay: 0,
+                  history,
+                  review: true,
+                  cityEditorial: true,
+                })
+              : undefined;
+          if (plan.kind === "draft" && (!input || input.version !== version)) continue;
+          const wait = plan.kind === "request" ? plan.wait : undefined;
+          const job = store.transaction(() => {
+            if (
+              !active() ||
+              version !== recapVersion(storage, city) ||
+              !is(owner, "coordinator") ||
+              primaryEditor(store, city, owner) !== bot ||
+              assigned() ||
+              store.recapHistory(city, owner).some((h) => h.id === row.session)
+            )
+              return;
+            return runner.start(
+              owner,
+              {
+                id,
+                owner,
+                bot,
+                continueBot: false,
+                role: "editor",
+                profile: "writing",
+                plugins: [],
+                uses: ["blobs", "vision"],
+                ask: "Prepare a private event Recap for the host. Use only the supplied public materials. Do not publish.",
+                ...(input
+                  ? { attachments: [{ name: "session.json", mime: "application/json", text: input.material }, ...input.attachments] }
+                  : {}),
+              },
+              {
+                kind: "routine",
+                eventPayload: {
+                  manual: false,
+                  initiator: { agentId: ASSIGNING_EDITOR, city, revision },
+                  cityEditorial: true,
+                  triggerKind: "event",
+                  eventType: "tape/take",
+                  eventTitle: title.slice(0, 120),
+                  eventPath: row.path,
+                  name: assignmentName(title, wait),
+                  article: { language: "zh-Hans", subtitleLanguages: [] },
+                  ...(input ? { recap: input.source } : { waitingFor: wait }),
+                },
+                incrementUnreadOnDone: true,
+              },
+            );
+          });
+          if (job) results.push({ id, bot, triggered: true, job: job.job, status: wait ? "waiting" : "running" });
+        } catch {
+          results.push({ id, bot, triggered: false, status: "unavailable" });
+        }
+      }
+    }
+    return results;
   }
 }

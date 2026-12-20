@@ -5,6 +5,7 @@ import type { CommandDescriptorMap } from "@pol/contract/outcome";
 export type { AppCatalogMeta, AppSchemaEntry };
 
 interface AppCatalogSpec extends AppCatalogMeta {
+  readonly coordinator?: boolean;
   readonly exportName: string;
   readonly loadCommands: () => Promise<object>;
 }
@@ -17,6 +18,15 @@ const APP_SPECS: readonly AppCatalogSpec[] = [
     summary: "Collect and organize shared city materials",
     exportName: "archiveCommands",
     loadCommands: () => import("../../../market/archive/src/commands.ts"),
+  },
+  {
+    app: "board",
+    coordinator: true,
+    group: "market",
+    title: "City Board",
+    summary: "Manage public work, review results and track spending",
+    exportName: "boardCommands",
+    loadCommands: () => import("../../../market/board/src/commands.ts"),
   },
   {
     app: "bulletin",
@@ -277,16 +287,18 @@ const DUMMY_OPS = new Proxy<Record<string, unknown>>(
   },
 );
 
-export const APP_CATALOG: readonly AppCatalogMeta[] = APP_SPECS.map(({ app, group, title, summary }) => ({
-  app,
-  group,
-  title,
-  summary,
-}));
+export const APP_CATALOG: readonly AppCatalogMeta[] = APP_SPECS.filter((spec) => !spec.coordinator).map(
+  ({ app, group, title, summary }) => ({
+    app,
+    group,
+    title,
+    summary,
+  }),
+);
 
-export function findAppMeta(app: string): AppCatalogMeta | undefined {
+export function findAppMeta(app: string, coordinator = false): AppCatalogMeta | undefined {
   const spec = SPEC_BY_APP.get(app);
-  if (!spec) return undefined;
+  if (!spec || (spec.coordinator && !coordinator)) return undefined;
   return { app: spec.app, group: spec.group, title: spec.title, summary: spec.summary };
 }
 
@@ -298,7 +310,8 @@ async function extractDescriptors(mod: object, exportName: string): Promise<Comm
   return isCommandMap(raw) ? commandDescriptorsOf(raw) : {};
 }
 
-export async function loadAppSchema(app: string): Promise<AppSchemaEntry | undefined> {
+export async function loadAppSchema(app: string, coordinator = false): Promise<AppSchemaEntry | undefined> {
+  if (!findAppMeta(app, coordinator)) return undefined;
   const cached = SCHEMA_CACHE.get(app);
   if (cached) return cached;
   const spec = SPEC_BY_APP.get(app);
@@ -318,7 +331,7 @@ export async function loadAppSchema(app: string): Promise<AppSchemaEntry | undef
   return entry;
 }
 
-export async function loadAllAppSchemas(): Promise<readonly AppSchemaEntry[]> {
-  const loaded = await Promise.all(APP_SPECS.map((spec) => loadAppSchema(spec.app)));
+export async function loadAllAppSchemas(coordinator = false): Promise<readonly AppSchemaEntry[]> {
+  const loaded = await Promise.all(APP_SPECS.map((spec) => loadAppSchema(spec.app, coordinator)));
   return loaded.filter((entry): entry is AppSchemaEntry => entry !== undefined);
 }

@@ -1,0 +1,186 @@
+import { randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { start } from "@pol/app-kit/testing";
+import type { BoardAction, PublicReplay } from "@pol/contract/svc/workflow";
+import { Storage } from "@pol/host";
+import {
+  type AgentChatRequest,
+  AgentStore,
+  agentDbPath,
+  agentMeter,
+  agentProvider,
+  Config,
+  createBuiltinTools,
+  ToolRegistry,
+} from "@pol/svc-agent";
+import { KeyState, memoryLimits, Quota, QuotaLedger } from "@pol/svc-kit";
+import { expect, onTestFinished, test, vi } from "vitest";
+import * as demos from "../market/demos/src/index.ts";
+import type { DemosModel } from "../market/demos/src/model.ts";
+import { CityBoard } from "../packages/svc-workflow/src/board.ts";
+import { workflowProvider } from "../packages/svc-workflow/src/index.ts";
+import { openKernel } from "../packages/svc-workflow/src/kernel/index.ts";
+import { RegistryStore } from "../packages/svc-workflow/src/store.ts";
+
+const city = "did:zu:cccccccccccccccccccccccc";
+const owner = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
+const backup = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
+const actor = { asker: owner, to: city };
+
+async function host() {
+  const dir = mkdtempSync(join(tmpdir(), "pol-demos-loop-"));
+  const quota = new Quota({
+    ledger: new QuotaLedger(":memory:"),
+    limits: memoryLimits(),
+    ai: { city, roles: () => [], aliases: () => new Map() },
+  });
+  const ledger = quota.ai;
+  if (!ledger) throw new Error("Missing ledger");
+  const config = Config({});
+  const { meter } = quota.register(agentMeter(config));
+  const storage = new Storage(dir);
+  const store = await AgentStore.open(agentDbPath(dir));
+  const getSandbox = () => undefined;
+  const chat = vi.fn(async (req: AgentChatRequest) => ({
+    text: JSON.stringify(req.messages).includes("primary assistant responding")
+      ? "The records disagree. Please confirm the edition."
+      : "Which slide deck belongs to this talk?",
+    cut: false,
+    model: "test",
+    tokens: 300,
+  }));
+  const { runner, provider } = agentProvider({
+    city,
+    storage,
+    store,
+    ledger,
+    config,
+    meter,
+    getSandbox,
+    keys: new KeyState("mock"),
+    tools: new ToolRegistry(createBuiltinTools({ storage, store, getSandbox, sandboxTimeoutMs: config.sandboxTimeoutMs })),
+    is: (id) => id === owner || id === backup,
+    completer: { provider: "Mock", model: "test", chat },
+  });
+  const scope = { city, owner };
+  store.rosters.save(
+    scope,
+    store.rosters.read(scope).revision,
+    JSON.stringify({
+      main: "primary",
+      groups: {},
+      bots: [{ id: "primary", name: "Personal", icon: "bird", prompt: "Private instruction", removed: false, updatedAt: 1 }],
+    }),
+  );
+  const source: PublicReplay = {
+    id: "replay",
+    at: Date.now() - 1000,
+    href: "/archive/b/replay",
+    title: "Public talk",
+    version: "1",
+    slides: ["A", "B"],
+    evidence: "Two public decks",
+    state: "conflict",
+  };
+  const attach = vi.fn(async () => ({ href: source.href, evidence: "" }));
+  const board = new CityBoard({
+    city,
+    agents: runner.work,
+    kernel: openKernel(join(dir, "workflow.sqlite"), city),
+    store: new RegistryStore(join(dir, "board.sqlite"), city),
+    coordinators: () => [owner, backup],
+    now: Date.now,
+    replay: { scan: async () => [source], attach, editorial: () => [], manage: () => () => {} },
+  });
+  const workflow = workflowProvider(
+    city,
+    (id) => id === owner || id === backup,
+    (me, command) => (command ? board.act(me, command.requestId, command.input) : board.snapshot(me)),
+  );
+  const device = start(demos, {
+    me: owner,
+    city,
+    roles: ["coordinator"],
+    services: {
+      agent: (call, input) => provider.call(call, input, actor),
+      workflow: (call, input) => workflow.call(call, input, actor),
+    },
+  });
+  onTestFinished(async () => {
+    device.dispose();
+    board.close();
+    runner.dispose();
+    await runner.drain();
+    await store.close();
+    storage.close();
+    quota.ledger.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  await device.settle();
+  return { model: device.model<DemosModel>("demos"), board, workflow, runner, chat, attach };
+}
+
+test("a public conflict reaches only the designated Demos work chat and a human reply never approves a write", async () => {
+  const { model, board, workflow, runner, chat, attach } = await host();
+  const { workInbox, workDecision } = model.commands;
+  const act = (input: BoardAction) => board.act(owner, randomUUID(), input);
+  const inbox = async () => {
+    const result = await workInbox.run({ cityId: city });
+    if (!result.ok) throw Error(JSON.stringify(result.error));
+    return result.data;
+  };
+  await board.tick();
+  expect(await inbox()).toMatchObject({ primary: "primary", consent: false, items: [] });
+  expect((await workDecision.run({ action: "consent", confirmed: true, id: "primary", enabled: true })).ok).toBe(true);
+  act({
+    action: "save",
+    rule: {
+      name: "Check slides",
+      methodId: "replay",
+      agentId: "materials",
+      reviewerId: "pairing",
+      coordinator: owner,
+      backup,
+      time: "09:00",
+      timeZone: "UTC",
+      days: 7,
+      trigger: "both",
+      budgetMicros: 500000,
+      monthlyMicros: 5000000,
+      requireReview: false,
+      autoAttach: true,
+    },
+  });
+  for (const action of ["preview", "grant", "enable"]) {
+    const rule = board.snapshot(owner).rules[0];
+    if (!rule) throw Error("Missing rule");
+    if (action !== "grant" || rule.grantRequired) act({ action, id: rule.id, revision: rule.revision, confirmed: true });
+  }
+  for (let n = 0; n < 20 && board.snapshot(owner).tasks[0]?.status !== "waiting_review"; n++) {
+    await board.tick();
+    await runner.drain();
+  }
+  const pending = await inbox();
+  expect(pending.tasks).toMatchObject([{ mine: true, status: "waiting_review" }]);
+  expect(pending.items).toHaveLength(1);
+  const room = pending.items[0];
+  if (!room) throw Error("Missing work chat");
+  expect(room.bot).toBe("primary");
+  expect(room.messages.map((m) => m.role)).toEqual(["agent", "bot", "agent", "bot", "agent"]);
+  expect(room.messages[1]?.text).toContain("confirm the edition");
+  expect(JSON.stringify(chat.mock.calls)).not.toContain("Private instruction");
+  expect(board.snapshot(owner).tasks[0]?.spent).toBeGreaterThan(0);
+  expect(board.snapshot(backup).rooms).toEqual([]);
+  const reply = { action: "reply" as const, confirmed: true, id: room.taskId, revision: room.revision, text: "I will check both decks." };
+  await expect(workflow.call("act", { ...reply, requestId: randomUUID() }, { asker: backup, to: city })).rejects.toThrow();
+  expect((await workDecision.run(reply)).ok).toBe(true);
+  expect((await workDecision.run({ ...reply, action: "approve" })).ok).toBe(false);
+  await board.tick();
+  const updated = await inbox();
+  expect(updated.items[0]?.messages.at(-1)).toMatchObject({ role: "human", text: reply.text });
+  expect(updated.tasks[0]?.status).toBe("waiting_review");
+  expect(attach).not.toHaveBeenCalled();
+  expect(model.sources.state.getSnapshot().libraryTasks).toHaveLength(0);
+});

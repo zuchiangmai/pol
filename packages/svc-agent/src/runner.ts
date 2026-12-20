@@ -85,8 +85,9 @@ import {
   LocalDiskCheckpointStore,
   MemoryCheckpointStore,
 } from "./checkpoints.ts";
-import { stillAssigned } from "./city-editorial.ts";
+import { CityAssigningEditor, stillAssigned } from "./city-editorial.ts";
 import { buildArchivePublishRecord, buildNoticePublishRecord, type CityRecordSigner, verifyLiveCityPass } from "./city-pass.ts";
+import { type CityWorkService, createCityWork } from "./city-work.ts";
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { editorialInstructions, editorialSkills, pressSkill, writingSkill } from "./editorial-skills.ts";
 import { primaryEditor } from "./event-editors.ts";
@@ -664,6 +665,10 @@ function queueFor(queues: Map<string, PQueue>, key: string, concurrency = 1): PQ
 }
 
 export class AgentRunner {
+  readonly work: CityWorkService;
+  readonly assigningEditor: CityAssigningEditor;
+  private readonly cityWorkSize: () => number;
+  private readonly cityWorkInference: ReturnType<typeof createCityWork>["inference"];
   private readonly city: string;
   private readonly store: AgentStore;
   private readonly storage?: Storage;
@@ -742,7 +747,8 @@ export class AgentRunner {
     if (opts.getPublicGateUrl) this.getPublicGateUrl = opts.getPublicGateUrl;
     if (opts.getCitySite) this.getCitySite = opts.getCitySite;
     if (opts.citySigner) this.citySigner = opts.citySigner;
-    this.editorialEnabled = opts.editorialEnabled ?? (() => false);
+    this.assigningEditor = new CityAssigningEditor(opts.city, opts.store, opts.editorialEnabled ?? (() => false));
+    this.editorialEnabled = () => this.assigningEditor.active();
     this.isCoordinator = opts.isCoordinator ?? (opts.is ? (asker) => opts.is?.(asker, "coordinator") === true : () => false);
     if (opts.is) this.isFn = opts.is;
     if (opts.keepBlob) this.keepBlob = opts.keepBlob;
@@ -768,6 +774,42 @@ export class AgentRunner {
 
     const bootNow = this.now();
     this.store.recoverRunning(this.city, bootNow);
+    const work = createCityWork({
+      city: this.city,
+      store: this.store,
+      meter: this.meter,
+      ledger: this.ledger,
+      isCoordinator: this.isCoordinator,
+      now: this.now,
+      check: () => {
+        if (this.disposed || this.shuttingDown) throw new SvcFailure("busy", "The assistant is shutting down.");
+        this.assertEnabled();
+        this.assertCapacity(this.city);
+        this.checkBudget(this.city);
+      },
+      limits: () => ({
+        timeoutMs: this.turnWallTime(),
+        maxChars: readLive(this.limits.maxChars),
+        maxTokens: Math.min(2048, readLive(this.limits.defaultStepTokens), readLive(this.limits.maxTokensPerJob) || Infinity),
+      }),
+      schedule: async (job, run) => {
+        this.slots.concurrency = Math.max(1, readLive(this.limits.running));
+        const perPerson = Math.max(1, readLive(this.limits.maxPerPerson));
+        await queueFor(this.jobs, job).add(async () => {
+          await Promise.resolve();
+          const payer = queueFor(this.payers, this.city, perPerson);
+          payer.concurrency = perPerson;
+          await payer.add(() => this.slots.add(run));
+        });
+      },
+      harness: () => this.ensureHarness(),
+      target: (slot) => this.resolveSlotTarget(slot),
+    });
+    this.work = work.service;
+    this.cityWorkSize = work.size;
+    this.cityWorkInference = work.inference;
+    this.onDispose(work.dispose);
+
     let saved: Promise<HarnessInspection> | undefined;
     for (const job of this.store.listQueuedJobs(this.city, true)) {
       if (job.retryAt > bootNow) {
@@ -1084,8 +1126,8 @@ export class AgentRunner {
       ),
       ...Array.from(this.pending.values(), ({ input }) => input),
     ].filter((input) => input !== undefined);
-    const payerInFlight = admissions.filter((input) => input.payer === payer).length;
-    const totalInFlight = admissions.length;
+    const payerInFlight = admissions.filter((input) => input.payer === payer).length + (payer === this.city ? this.cityWorkSize() : 0);
+    const totalInFlight = admissions.length + this.cityWorkSize();
     const maxPerPersonQueue = Math.max(5, maxPerPerson * 5);
     const maxTotalQueue = Math.max(5, maxRunning * 5);
     if (payerInFlight >= maxPerPersonQueue || totalInFlight >= maxTotalQueue) {
@@ -1192,6 +1234,11 @@ export class AgentRunner {
       source,
       history,
     );
+  }
+
+  private async checkEditorialAssignment(job: AgentJobRow) {
+    const source = this.store.recap(job.id);
+    if (!source || !(await this.assignedToEditor(job, source.event, source))) throw new AgentInterruption("materials");
   }
 
   private requireTurnJob(payer: string, id: string) {
@@ -1726,6 +1773,7 @@ export class AgentRunner {
               updatedAt: this.now(),
             });
         }
+        if (job.clientId?.startsWith("city-recap-")) await this.checkEditorialAssignment(job);
         return { text: ans.text, model: ans.model, tokens: ans.tokens, cut: ans.cut };
       },
       now: () => nowMs,
@@ -1824,6 +1872,7 @@ export class AgentRunner {
             if (!jobId) return;
             await this.restoring.get(jobId)?.promise;
             const job = this.store.getJob(jobId);
+            if (job?.clientId?.startsWith("city-recap-")) await this.checkEditorialAssignment(job);
             const pending = this.pending.get(jobId);
             const parkedRetry = job?.state === "queued" && pending && "task" in pending && job.pendingTaskId === Number(api.taskId);
             if (!this.active.has(jobId) && job?.state !== "waiting_approval" && !parkedRetry)
@@ -2308,6 +2357,8 @@ export class AgentRunner {
           })),
         resolveSlotForSession: (sessionId) => {
           if (!sessionId) return undefined;
+          const publicTask = this.cityWorkInference(sessionId);
+          if (publicTask) return publicTask.slot;
           const convNum = Number(sessionId);
           const jobId = Number.isFinite(convNum) ? this.convToJob.get(convNum) : sessionId.replace(/^child:\d+:/, "");
           const job = jobId ? this.store.getJob(jobId) : undefined;
@@ -2323,6 +2374,18 @@ export class AgentRunner {
           return routed || this.keys.key !== undefined;
         },
         invoke: async (req) => {
+          const publicTask = req.sessionId && this.cityWorkInference(req.sessionId);
+          if (publicTask) {
+            try {
+              const billing = publicTask.authorize();
+              this.assertEnabled();
+              this.checkBudget(this.city);
+              return await this.invokeRawModel(req, billing);
+            } catch (error) {
+              publicTask.failed(error);
+              throw error;
+            }
+          }
           const convNum = req.sessionId ? Number(req.sessionId) : Number.NaN;
           const jobId = Number.isFinite(convNum) ? this.convToJob.get(convNum) : req.sessionId?.replace(/^child:\d+:/, "");
           if (jobId) await this.restoring.get(jobId)?.promise;
@@ -2668,6 +2731,10 @@ export class AgentRunner {
           },
         };
         try {
+          if (job?.clientId?.startsWith("city-recap-")) {
+            await this.checkEditorialAssignment(job);
+            req.signal?.throwIfAborted();
+          }
           const rawAnswer = await this.invokeRawModel(input, billing, activeTurn?.turnRoutes);
           activeTurn?.touchActivity();
           return rawAnswer;
@@ -4270,7 +4337,7 @@ export class AgentRunner {
     if (cleanClientId?.startsWith("city-recap-") && !sponsored) throw new SvcFailure("bad", "Reserved task identifier.");
     if (
       sponsored &&
-      (!this.editorialEnabled() ||
+      (!this.assigningEditor.issuedBy(bgTrigger?.eventPayload.initiator) ||
         !bot ||
         !cleanClientId?.startsWith("city-recap-") ||
         input.continueBot ||
@@ -5395,6 +5462,7 @@ export class AgentRunner {
     readonly checkpoints: readonly CheckpointRecord[];
   } {
     const job = this.requireAccessible(asker, jobId);
+    if (job.clientId?.startsWith("city-recap-")) return { job: job.id, checkpoints: [] };
     const stored = job.checkpoints.length > 0 ? job.checkpoints : this.checkpoints.list(this.city, job.owner, job.id);
     return { job: job.id, checkpoints: stored };
   }
@@ -5409,6 +5477,8 @@ export class AgentRunner {
   }> {
     this.assertEnabled();
     const stored = this.requireAccessible(asker, input.job);
+    if (stored.clientId?.startsWith("city-recap-"))
+      throw new SvcFailure("deny", "Edit the delivered draft in Post or start a personal request.");
     const access = this.chatAccess(asker, stored, input);
     const job = access ? { ...stored, ...access } : stored;
     if (groupTurn(job.clientId)) throw new SvcFailure("deny", "Continue in the group.");
@@ -5723,6 +5793,12 @@ export class AgentRunner {
     const job = this.store.getJob(item.jobId);
     if (!job || (job.state !== "queued" && job.state !== "running")) {
       this.releaseRecovery(item.jobId);
+      return;
+    }
+    if (job.payer === this.city && job.clientId?.startsWith("city-recap-") && this.assigningEditor.paused()) {
+      const retryAt = this.now() + 60_000;
+      this.store.updateJob(job.id, { state: "queued", retryAt, updatedAt: job.updatedAt });
+      await this.scheduleRetry(job.id, retryAt, item);
       return;
     }
 

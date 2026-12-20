@@ -1,0 +1,277 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { KeyState, memoryLimits, Quota, QuotaLedger } from "@pol/svc-kit";
+import { expect, onTestFinished, test, vi } from "vitest";
+import { agentMeter, agentProvider, Config } from "../src/agent.ts";
+import type { AgentChatRequest } from "../src/runner.ts";
+import { AgentStore, agentDbPath } from "../src/store.ts";
+import { ToolRegistry } from "../src/tools.ts";
+
+const city = "did:zu:cccccccccccccccccccccccc";
+const owner = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
+const outsider = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
+const work = { requestId: "attempt-1", agentId: "materials", prompt: "Which pages have a chart?", budgetMicros: 40_000 };
+
+function delayedReply() {
+  let send: (message: string) => void = () => {};
+  const promise = new Promise<string>((resolve) => {
+    send = resolve;
+  });
+  return { resolve: send, promise };
+}
+
+async function fixture(reply?: (req: AgentChatRequest) => Promise<string>) {
+  const dir = mkdtempSync(join(tmpdir(), "pol-city-work-"));
+  const quota = new Quota({
+    ledger: new QuotaLedger(":memory:"),
+    limits: memoryLimits(),
+    ai: { city, roles: () => [], aliases: () => new Map() },
+  });
+  const ledger = quota.ai;
+  if (!ledger) throw new Error("missing ledger");
+  let clock = Date.now();
+  const config = Config({});
+  const { meter } = quota.register(agentMeter(config));
+  const coordinators = new Set([owner]);
+  const getSandbox = vi.fn(() => undefined);
+  const chat = vi.fn(async (req: AgentChatRequest) => ({
+    text: reply ? await reply(req) : "Page 7.",
+    model: "test",
+    tokens: 300,
+    cut: false,
+  }));
+  async function open() {
+    const store = await AgentStore.open(agentDbPath(dir));
+    const { runner } = agentProvider({
+      city,
+      store,
+      ledger,
+      config,
+      now: () => clock,
+      meter,
+      getSandbox,
+      tools: new ToolRegistry(),
+      keys: new KeyState("mock"),
+      is: (did) => !!did && coordinators.has(did),
+      completer: { provider: "Mock", model: "test", chat },
+    });
+    const roster = (main: string, removed = false) => {
+      const scope = { city, owner };
+      return store.rosters.save(
+        scope,
+        store.rosters.read(scope).revision,
+        JSON.stringify({
+          main,
+          groups: {},
+          bots: [
+            { id: "secondary", name: "Private colleague", icon: "bird", prompt: "Hidden prompt", removed: false, updatedAt: 1 },
+            { id: "primary", name: "Private assistant", icon: "bird", prompt: "Private strategy", removed, updatedAt: 1 },
+          ],
+        }),
+      );
+    };
+    async function close() {
+      runner.dispose();
+      await runner.drain();
+      await store.close();
+    }
+    return { runner, store, service: runner.work, roster, close };
+  }
+  let current = await open();
+  onTestFinished(async () => {
+    await current.close();
+    quota.ledger.close();
+    rmSync(dir, { force: true, recursive: true });
+  });
+  return {
+    ...current,
+    expire: () => {
+      clock += 30 * 86_400_000;
+    },
+    ledger,
+    chat,
+    meter,
+    getSandbox,
+    coordinators,
+    restart: async () => {
+      await current.close();
+      current = await open();
+      return current;
+    },
+  };
+}
+
+test("the assigning editor cannot be used for an arbitrary city work request", async () => {
+  const f = await fixture();
+  expect(() => f.service.submit({ ...work, agentId: "assigning-editor" })).toThrow();
+  expect(f.service.get(work.requestId)).toBeUndefined();
+  expect(f.chat).not.toHaveBeenCalled();
+});
+
+test("one city-paid attempt survives reloading without a second charge or a personal session", async () => {
+  const f = await fixture();
+  const ticket = f.service.submit(work);
+  expect(f.service.submit(work).job).toBe(ticket.job);
+  expect(() => f.service.submit({ ...work, prompt: "Replaced" })).toThrow();
+  await f.runner.drain();
+  const result = f.service.get(work.requestId);
+  expect(result).toMatchObject({
+    job: ticket.job,
+    task: ticket.task,
+    city,
+    payer: city,
+    owner: city,
+    agentId: work.agentId,
+    state: "done",
+    tokens: 300,
+    text: "Page 7.",
+    spent: 126,
+    held: 0,
+    pending: 0,
+    unresolved: 0,
+    attempts: 1,
+  });
+  expect(f.ledger.history(city).items).toMatchObject([{ task: ticket.task, bot: work.agentId, cost: 126 }]);
+  expect(f.ledger.totals(owner).used).toBe(0);
+  expect(f.meter.used(city)).toBe(300);
+  expect(f.meter.used(owner)).toBe(0);
+  expect(f.runner.list(owner, 20, city)).toEqual([]);
+  expect(() => f.runner.get(owner, ticket.job)).toThrow();
+  expect(() => f.runner.say(owner, ticket.job, "Accept")).toThrow();
+  expect(() => f.runner.start(owner, { ask: "Use city", owner: city, bot: "primary" })).toThrow();
+  expect(f.getSandbox).not.toHaveBeenCalled();
+  const reopened = await f.restart();
+  expect(reopened.service.submit(work)).toEqual(result);
+  expect(reopened.service.stop(work.requestId)).toEqual(result);
+  expect(f.chat).toHaveBeenCalledTimes(1);
+});
+
+test("a selected built-in Pol can receive city work without a custom profile, but an absent selection cannot", async () => {
+  const f = await fixture();
+  f.roster("");
+  expect(f.service.primaryBinding(owner)).toBeUndefined();
+  f.roster("missing");
+  expect(f.service.primaryBinding(owner)).toBeUndefined();
+  const { revision } = f.roster("pol");
+  expect(f.service.primaryBinding(owner)).toEqual({ bot: "pol", revision });
+  const key = { city, owner };
+  f.store.rosters.save(
+    key,
+    revision,
+    JSON.stringify({
+      main: "pol",
+      groups: {},
+      bots: [{ id: "pol", name: "Pol", icon: "bird", prompt: "", removed: true, updatedAt: 2 }],
+    }),
+  );
+  expect(f.service.primaryBinding(owner)).toBeUndefined();
+});
+
+test("only the explicitly bound current primary may speak using the supplied evidence alone", async () => {
+  const f = await fixture();
+  const replyTo = { coordinator: owner, bot: "primary" };
+  f.roster("");
+  expect(f.service.primary(owner)).toBeUndefined();
+  expect(() => f.service.submit({ ...work, replyTo })).toThrow();
+  const { revision } = f.roster("primary");
+  expect(f.service.primary(outsider)).toBeUndefined();
+  expect(f.service.primaryBinding(owner)).toEqual({ bot: "primary", revision });
+  expect(() => f.service.submit({ ...work, replyTo: { ...replyTo, bot: "secondary" } })).toThrow();
+  expect(() => f.service.submit({ ...work, replyTo: { ...replyTo, revision: "older" } })).toThrow();
+  f.service.submit({ ...work, replyTo });
+  await f.runner.drain();
+  const req = f.chat.mock.calls[0]?.[0];
+  expect(req?.slot).toBe("assistant");
+  expect(req?.tools).toBeUndefined();
+  expect(req?.messages).toHaveLength(2);
+  expect(req?.messages[1]?.content).toBe(work.prompt);
+  expect(JSON.stringify(req)).not.toMatch(/Private|Hidden|secondary|did:zu/);
+  expect(f.service.get(work.requestId)).toMatchObject({ state: "done", bot: "primary", payer: city, spent: 126 });
+  expect(f.store.getBotHead(city, owner, "primary")).toBeUndefined();
+  f.expire();
+  expect(f.service.get(work.requestId)).toMatchObject({ text: "", spent: 126 });
+  f.roster("primary", true);
+  expect(f.service.primary(owner)).toBeUndefined();
+  f.roster("primary");
+  f.coordinators.clear();
+  expect(f.service.primary(owner)).toBeUndefined();
+});
+
+test("a revoked work grant blocks the model and a changed primary invalidates an in-flight answer", async () => {
+  const gate = delayedReply();
+  const f = await fixture(() => gate.promise);
+  f.roster("primary");
+  let enabled = true;
+  f.service.submit({ ...work, authorized: () => enabled });
+  enabled = false;
+  await f.runner.drain();
+  expect(f.service.get(work.requestId)?.state).toBe("stopped");
+  expect(f.chat).not.toHaveBeenCalled();
+  const requestId = "reply";
+  f.service.submit({ ...work, requestId, replyTo: { coordinator: owner, bot: "primary" } });
+  await vi.waitFor(() => expect(f.chat).toHaveBeenCalledTimes(1));
+  f.roster("secondary");
+  gate.resolve("Old answer");
+  await f.runner.drain();
+  expect(f.service.get(requestId)).toMatchObject({ state: "stopped", text: "", spent: 126 });
+});
+
+test("stop prevents late delivery and leaves unsettled costs visible", async () => {
+  const gate = delayedReply();
+  const f = await fixture(() => gate.promise);
+  expect(f.service.stop("missing")).toBeUndefined();
+  const ticket = f.service.submit(work);
+  await vi.waitFor(() => expect(f.chat).toHaveBeenCalledTimes(1));
+  const { tasks } = await f.store.runtime.harness.inspect(BACKGROUND_CONTEXT);
+  const task = tasks.find(({ record }) => record.kind === "pol.city-work");
+  expect(f.service.get(work.requestId)?.held).toBeGreaterThan(0);
+  expect(f.service.stop(work.requestId)?.state).toBe("stopped");
+  expect(f.chat.mock.calls[0]?.[0].signal?.aborted).toBe(true);
+  gate.resolve("Too late");
+  await f.runner.drain();
+  expect(task?.record.input).toEqual({ job: ticket.job });
+  expect(f.chat.mock.calls[0]?.[0].slot).toBe("operations");
+  expect(f.service.submit(work)).toMatchObject({ state: "stopped", text: "", unresolved: 1 });
+  expect(f.service.get(work.requestId)?.pending).toBeGreaterThan(0);
+  expect((await f.store.runtime.harness.inspect(BACKGROUND_CONTEXT)).tasks).toEqual([]);
+  expect(f.chat).toHaveBeenCalledTimes(1);
+});
+
+test("a failed public Pi task does not retry the provider on a duplicate request or restart", async () => {
+  const f = await fixture(async () => {
+    throw new Error("Provider unavailable");
+  });
+  const ticket = f.service.submit(work);
+  await f.runner.drain();
+  const failed = f.service.get(work.requestId);
+  expect(failed).toMatchObject({ job: ticket.job, state: "failed", text: "" });
+  const reopened = await f.restart();
+  expect(reopened.service.submit(work)).toEqual(failed);
+  expect(f.chat).toHaveBeenCalledTimes(1);
+});
+
+test("per-task limit applies before the provider can consume funds", async () => {
+  const f = await fixture();
+  f.service.submit({ ...work, budgetMicros: 1 });
+  await f.runner.drain();
+  expect(f.service.get(work.requestId)).toMatchObject({ state: "failed", text: "", spent: 0 });
+  expect(f.chat).not.toHaveBeenCalled();
+  expect(f.ledger.totals(city).used).toBe(0);
+});
+
+test("public agent follow-ups expire from the receipt store without erasing charges or stage evidence", async () => {
+  const f = await fixture();
+  f.service.submit(work);
+  await f.runner.drain();
+  const follow = { ...work, requestId: "follow-up", groupMessage: true };
+  f.service.submit(follow);
+  await f.runner.drain();
+  expect(f.service.get(follow.requestId)?.text).toBe("Page 7.");
+  f.expire();
+  expect(f.service.get(follow.requestId)).toMatchObject({ text: "", spent: 126 });
+  const next = await f.restart();
+  expect(next.service.get(follow.requestId)).toMatchObject({ text: "", spent: 126 });
+  expect(next.service.get(work.requestId)?.text).toBe("Page 7.");
+});

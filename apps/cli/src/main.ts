@@ -2,7 +2,14 @@ import "./suppress-sqlite-warning.ts";
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { APP_CATALOG, type AppCatalogMeta, type AppSchemaEntry, loadAllAppSchemas, loadAppSchema } from "@pol/bundle-cli/catalog";
+import {
+  APP_CATALOG,
+  type AppCatalogMeta,
+  type AppSchemaEntry,
+  findAppMeta,
+  loadAllAppSchemas,
+  loadAppSchema,
+} from "@pol/bundle-cli/catalog";
 import { formatAppList, formatMainHelp, publicAppSchema } from "@pol/command/catalog-format";
 import { suggestClosest } from "@pol/command/suggest";
 import pkg from "../package.json" with { type: "json" };
@@ -157,8 +164,9 @@ async function runFastCatalog(argv: readonly string[]): Promise<number> {
   let apps: readonly AppCatalogMeta[] = APP_CATALOG;
   if (hasDynamic) {
     const schemas = await loadDynamicSchemas(dataDir, city);
-    const installed = schemas.filter((entry) => entry.installed).map(({ app, group, title, summary }) => ({ app, group, title, summary }));
-    apps = [...APP_CATALOG, ...installed];
+    apps = schemas
+      .filter((entry) => entry.installed || entry.app === "board" || findAppMeta(entry.app))
+      .map(({ app, group, title, summary }) => ({ app, group, title, summary }));
   }
   process.stdout.write(`${help ? formatMainHelp(apps) : formatAppList(apps, jsonMode)}\n`);
   return 0;

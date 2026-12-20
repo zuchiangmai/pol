@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
+import { isCityBoard } from "@pol/contract/market";
 import type { ActionOutcome, CommandEffect } from "@pol/contract/outcome";
 import {
   base64urlDecode,
@@ -455,6 +456,7 @@ function normalizeScopePattern(pattern: string): string {
 }
 
 export function passAllows(pass: ScopedPass, app: string, command: string, effect?: CommandEffect): boolean {
+  if (isCityBoard(app)) return false;
   if (pass.effects !== undefined) {
     if (pass.effects.length === 0) return false;
     if (effect !== undefined && !pass.effects.includes(effect)) return false;

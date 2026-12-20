@@ -96,6 +96,10 @@ async function join_(who: Person): Promise<void> {
     { by: who.did, to: city, type: ROLE_TYPE, key: `k${n++}`, at: Date.now(), prev: latest ? [latest] : [], body: bodyCid(body) },
     who.signer,
   );
+  await deliver(header, body);
+}
+
+async function deliver(header: Header, body: ValueMap) {
   const res = await fetch(`${origin}/.well-known/zu-recs`, {
     method: "POST",
     headers: { "content-type": "application/cbor" },
@@ -250,4 +254,68 @@ test("shot offered with no browser on the machine: turning it on answers unready
   expect(has("shot")).toBe(false);
   expect(await audit(host?.loader as App["loader"], [])).toEqual([]);
   expect(await call(ada, "switch", "list", {})).toEqual({ rows: [expect.objectContaining({ id: "shot", on: false, by: ada.did })] });
+});
+
+test("the city board uses the host agent and venue, survives a restart and stays invisible to other residents", async () => {
+  await setUp();
+  const [lead, resident] = [await person(), await person()];
+  const enabled: Patch[] = ["agent", "venue", "workflow"].map((id) => ({ op: "disabled", id, disabled: false }));
+  await start([lead.did], enabled);
+  await Promise.all([lead.publish(), resident.publish()]);
+  await join_(lead);
+  const state = () => host?.ctx.get("cities")?.state(city);
+  await vi.waitFor(() => expect(hasRole(state() as NonNullable<ReturnType<typeof state>>, lead.did, "coordinator")).toBe(true));
+  await join_(resident);
+  await vi.waitFor(() => expect(state()?.residents.has(resident.did)).toBe(true));
+  expect(await listed(lead)).toContain("workflow");
+  expect(await listed(resident)).not.toContain("workflow");
+  await expect(call(resident, "workflow", "snapshot", {})).rejects.toMatchObject({ err: "deny", status: 403 });
+  const end = Date.now();
+  const event = `${lead.did}~talk`;
+  const write = async (type: string, key: string, body: ValueMap) => {
+    const signed = await signRecord({ by: lead.did, to: city, type, key, at: Date.now(), body: bodyCid(body) }, lead.signer);
+    await deliver(signed, body);
+  };
+  await write("ev/event", "talk", { title: "Open talk", start: end - 900_000, end, tz: "UTC", place: "Hall", about: "" });
+  await write("ev/review", event, { ok: true });
+  await write("ev/event", "private-talk", {
+    title: "Members only",
+    start: end - 900_000,
+    end,
+    tz: "UTC",
+    place: "Hall",
+    about: "",
+    scope: "polis",
+  });
+  const pause = { action: "pauseAgent", id: "assigning-editor", revision: 1, requestId: "pause-editor" };
+  const paused = { id: pause.id, status: "paused", revision: 2 };
+  await expect(call(lead, "workflow", "act", pause)).resolves.toMatchObject({
+    board: {
+      agents: expect.arrayContaining([expect.objectContaining(paused)]),
+      editorial: [{ event, title: "Open talk", assignment: "paused", replay: "waiting", canOpen: false, href: "" }],
+    },
+  });
+  const method = {
+    action: "share",
+    name: "Match slides",
+    steps: "Read the slide text.",
+    checks: "Verify the quote.",
+    exception: "Ask for evidence.",
+    confirmed: true,
+    requestId: "publish-method",
+  };
+  await expect(call(lead, "workflow", "act", method)).resolves.toMatchObject({
+    board: { me: lead.did, city, methods: expect.arrayContaining([expect.objectContaining({ name: method.name, contributor: lead.did })]) },
+  });
+  await host?.dispose();
+  await start([lead.did], enabled);
+  await expect(call(lead, "workflow", "snapshot", {})).resolves.toMatchObject({
+    board: {
+      city,
+      me: lead.did,
+      methods: expect.arrayContaining([expect.objectContaining({ name: method.name })]),
+      agents: expect.arrayContaining([expect.objectContaining(paused)]),
+      editorial: [{ event, assignment: "paused", replay: "waiting", canOpen: false }],
+    },
+  });
 });

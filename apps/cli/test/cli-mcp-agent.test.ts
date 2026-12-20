@@ -23,7 +23,10 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-async function seedCoordinator(dataDir: string): Promise<{
+async function seedUser(
+  dataDir: string,
+  role: "coordinator" | "resident" = "coordinator",
+): Promise<{
   readonly cityDid: string;
   readonly coordDid: string;
 }> {
@@ -82,7 +85,7 @@ async function seedCoordinator(dataDir: string): Promise<{
     for (const { h, body } of [
       { h: joinH, body: joinBody },
       { h: admitH, body: admitBody },
-      { h: coordH, body: coordBody },
+      ...(role === "coordinator" ? [{ h: coordH, body: coordBody }] : []),
     ]) {
       const bBytes = encode(body);
       const bCid = bodyCid(body).toString();
@@ -190,7 +193,7 @@ interface ToolCallRpcResult {
 }
 
 test("a signed-in assistant retry reaches the command without exposing its SQLite store", async () => {
-  const { cityDid } = await seedCoordinator(dir);
+  const { cityDid } = await seedUser(dir);
   const output: string[] = [];
   const io = { stdout: (line: string) => output.push(line), stderr: (line: string) => output.push(line) };
   const args = ["demos", "resume", "--local", "--city", cityDid, "--dir", dir, "--json", "--job", "missing", "--seq", "3"];
@@ -199,7 +202,7 @@ test("a signed-in assistant retry reaches the command without exposing its SQLit
 });
 
 test("a guarded Post command reuses the saved receipt across CLI and MCP", async () => {
-  const { cityDid } = await seedCoordinator(dir);
+  const { cityDid } = await seedUser(dir);
   const output: string[] = [];
   const io = { stdout: (line: string) => output.push(line), stderr: (line: string) => output.push(line) };
   const device = ["--local", "--city", cityDid, "--dir", dir];
@@ -253,7 +256,7 @@ test("CLI and MCP expose the choices for optional string fields and reject inval
 });
 
 test("MCP tools expose meta-arguments and execute _dryRun without mutating state or creating approvals", async () => {
-  const { cityDid } = await seedCoordinator(dir);
+  const { cityDid } = await seedUser(dir);
   const client = startMcpHarness(["--local", "--dir", dir, "--city", cityDid]);
 
   try {
@@ -356,7 +359,7 @@ test("MCP tools expose meta-arguments and execute _dryRun without mutating state
 });
 
 test("MCP _dryRun respects --pass authorization before validating arguments", async () => {
-  const { cityDid } = await seedCoordinator(dir);
+  const { cityDid } = await seedUser(dir);
   const readOnlyPass = JSON.stringify({ type: "cap/grant", allow: ["notes.*"], effects: ["read"] });
   const client = startMcpHarness(["--local", "--dir", dir, "--city", cityDid, "--pass", readOnlyPass]);
 
@@ -380,7 +383,7 @@ test("MCP _dryRun respects --pass authorization before validating arguments", as
 });
 
 test("MCP _fields and _maxItems shape notes.list output, emit truncation meta, and reject invalid values", async () => {
-  const { cityDid } = await seedCoordinator(dir);
+  const { cityDid } = await seedUser(dir);
   const client = startMcpHarness(["--local", "--dir", dir, "--city", cityDid]);
 
   try {
@@ -494,8 +497,39 @@ test("MCP _fields and _maxItems shape notes.list output, emit truncation meta, a
   }
 });
 
+test("a resident cannot discover or invoke the board from CLI or MCP", async () => {
+  const { cityDid } = await seedUser(dir, "resident");
+  const args = ["--local", "--dir", dir, "--city", cityDid];
+  const output: string[] = [];
+  const io = { stdout: (line: string) => output.push(line), stderr: (line: string) => output.push(line) };
+  expect(await runCommandCli(["--list", ...args, "--json"], io)).toBe(0);
+  expect(JSON.parse(output.join("")).apps).toEqual(APP_CATALOG);
+  output.length = 0;
+  expect(await runCommandCli(["board", "snapshot", ...args, "--city-id", cityDid, "--json"], io)).toBe(2);
+  expect(JSON.parse(output.join(""))).toMatchObject({ ok: false, error: { code: "not_found" } });
+  const client = startMcpHarness(args);
+  try {
+    const resources = await client.request<{ resources: { uri: string }[] }>("resources/list");
+    expect(resources.result?.resources.map((r) => r.uri)).toEqual([
+      "pol://apps",
+      ...APP_CATALOG.map(({ app }) => `pol://schema/${app}`),
+      ...BUILTIN_CLI_TOOL_NAMES.map((name) => `pol://schema/${name}`),
+    ]);
+    const schema = await client.request("resources/read", { uri: "pol://schema/board" });
+    expect(schema.error?.code).toBe(-32602);
+    const tools = await client.request<{ tools: { name: string }[] }>("tools/list");
+    expect(tools.result?.tools.map((t) => t.name)).not.toContain("board.snapshot");
+    const apps = await client.request<ToolCallRpcResult>("tools/call", { name: "pol.apps", arguments: {} });
+    expect(apps.result?.structuredContent.data).toMatchObject({ totalApps: APP_CATALOG.length + BUILTIN_CLI_TOOL_NAMES.length });
+    const call = await client.request<ToolCallRpcResult>("tools/call", { name: "board.snapshot", arguments: { cityId: cityDid } });
+    expect(call.result).toMatchObject({ isError: true, structuredContent: { ok: false, error: { code: "not_found" } } });
+  } finally {
+    expect(await client.close()).toBe(0);
+  }
+});
+
 test("MCP resources/list and resources/read expose app catalog, schemas, pass filtering, and -32602 errors", async () => {
-  const { cityDid } = await seedCoordinator(dir);
+  const { cityDid } = await seedUser(dir);
   const fullClient = startMcpHarness(["--local", "--dir", dir, "--city", cityDid]);
 
   try {
@@ -510,10 +544,10 @@ test("MCP resources/list and resources/read expose app catalog, schemas, pass fi
       mimeType: "application/json",
     });
     const expectedSchemaUris = [
-      ...APP_CATALOG.map((entry) => `pol://schema/${entry.app}`),
+      ...[...APP_CATALOG.map((entry) => entry.app), "board"].sort().map((name) => `pol://schema/${name}`),
       ...BUILTIN_CLI_TOOL_NAMES.map((name) => `pol://schema/${name}`),
     ];
-    expect(resources).toHaveLength(APP_CATALOG.length + BUILTIN_CLI_TOOL_NAMES.length + 1);
+    expect(resources).toHaveLength(expectedSchemaUris.length + 1);
     expect(resources.slice(1).map((r) => r.uri)).toEqual(expectedSchemaUris);
     expect(resources.some((r) => r.uri === "pol://schema/notes")).toBe(true);
     expect(resources.some((r) => r.uri === "pol://schema/host-agent")).toBe(true);
@@ -527,7 +561,7 @@ test("MCP resources/list and resources/read expose app catalog, schemas, pass fi
     const appsPayload = JSON.parse(appsRead.result?.contents[0]?.text ?? "{}") as {
       apps: { app: string; group: string; title: string; summary: string; commandCount: number }[];
     };
-    expect(appsPayload.apps).toHaveLength(APP_CATALOG.length + BUILTIN_CLI_TOOL_NAMES.length);
+    expect(appsPayload.apps.map((entry) => `pol://schema/${entry.app}`)).toEqual(expectedSchemaUris);
     const notesEntry = appsPayload.apps.find((a) => a.app === "notes");
     expect(notesEntry).toEqual({
       app: "notes",
@@ -617,7 +651,7 @@ test("MCP accepts its declared byte input and reports offline reads", async () =
 }, 30_000);
 
 test("MCP follows external CLI switches and reads the first new note after observing an empty account", async () => {
-  const { cityDid, coordDid } = await seedCoordinator(dir);
+  const { cityDid, coordDid } = await seedUser(dir);
   const options = ["--local", "--dir", dir, "--city", cityDid];
   const cli = (...args: string[]) =>
     promisify(execFile)(process.execPath, [join(import.meta.dirname, "../src/main.ts"), ...args, ...options, "--no-daemon", "--json"]);

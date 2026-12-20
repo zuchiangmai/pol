@@ -107,6 +107,7 @@ import {
 } from "./storage.ts";
 import { parseEventJson } from "./turns.ts";
 import { taskSubscriptions } from "./watch.ts";
+import { createWork } from "./work.ts";
 
 export type { DemosCtx };
 
@@ -3235,6 +3236,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   const commands = demosCommands(
     {
       ensureReady,
+      work: createWork(ctx, () => state.getSnapshot(), ensureReady),
       ...gardenActions(
         ctx,
         () => state.getSnapshot(),

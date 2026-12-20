@@ -10,9 +10,13 @@ import {
   DeckArticles,
   DeckFlips,
   DeckMaterials,
+  Edits,
+  Events,
   FileMaterials,
   fromUtf8,
   type Manuscript,
+  Marks,
+  readTranscript,
   readTranslation,
   TAPE_FILE_TYPE,
   Takes,
@@ -47,6 +51,9 @@ import {
 } from "@pol/zu";
 import { Context, Service } from "cordis";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { fold, visible } from "../../../market/archive/src/fold.ts";
+import { resolveBlockId } from "../../../market/archive/src/routes.ts";
+import { selectRecords } from "../src/archive-editions.ts";
 import {
   manuscriptToTraditionalChinese,
   startVenueDaemon,
@@ -55,6 +62,7 @@ import {
   Config as VenueConfig,
   type VenueSpeechToken,
 } from "../src/index.ts";
+import { publicReplayFixture } from "./public-replay.ts";
 
 class InMemoryHttpService extends HttpService {
   override async *[Service.init](): AsyncGenerator<() => void, void, unknown> {
@@ -106,7 +114,7 @@ async function makeActor(routes: Map<string, () => Response>): Promise<{
   return { actor: { did: gen.did, signer }, secretHex: toHex(secret), rotSecretHex: toHex(rotSecret) };
 }
 
-async function setupHarness(opts: { readonly translateCalls: string[]; readonly sttTokens?: readonly VenueSpeechToken[] }) {
+export async function setupHarness(opts: { readonly translateCalls: string[]; readonly sttTokens?: readonly VenueSpeechToken[] }) {
   const dataDir = mkdtempSync(join(tmpdir(), "pol-venue-editions-"));
   cleanupDirs.push(dataDir);
   const routes = new Map<string, () => Response>();
@@ -155,7 +163,7 @@ async function setupHarness(opts: { readonly translateCalls: string[]; readonly 
   await root.cities.settled();
 
   let offset = 0;
-  const deliver = async (actor: TestActor, type: string, key: string, body: ValueMap): Promise<void> => {
+  const deliver = async (actor: TestActor, type: string, key: string, body: ValueMap, futureAt?: number): Promise<void> => {
     const storage = root.records.storage;
     const isRole = type === ROLE_TYPE;
     const latestRole = isRole ? root.cities.chain(cityId.actor.did).chain.at(-1) : undefined;
@@ -168,7 +176,7 @@ async function setupHarness(opts: { readonly translateCalls: string[]; readonly 
         : 0
       : existing.reduce((m, r) => Math.max(m, Number(r.header.at)), 0);
     offset += 1;
-    const at = Math.max(Math.trunc(storage.now()) - 20_000 + offset, maxPrev + 1);
+    const at = Math.max(futureAt ?? Math.trunc(storage.now()) - 20_000 + offset, maxPrev + 1);
     const bCid = bodyCid(body);
     const signed = await signRecord(
       {
@@ -238,6 +246,7 @@ async function setupHarness(opts: { readonly translateCalls: string[]; readonly 
   expect(cfg.langs.get()).toEqual([...DEFAULT_EDITION_LANGS]);
 
   const engine = startVenueDaemon(root, cfg, {
+    provideBoard: true,
     composer,
     transcriber: {
       async transcribe(bytes) {
@@ -632,5 +641,216 @@ describe("Decision 0212 svc-venue 14-language editions, 0-LLM zh-Hant, gap repai
     const conflict = h.engine.store.getSlideConflict(evConflict);
     expect(conflict?.takeRef).toBe(`${h.speaker.did}~tk-conflict`);
     expect(conflict?.slideRefs).toEqual([`${h.speaker.did}~deck-a`, `${h.speaker.did}~deck-b`]);
+  });
+});
+
+export async function boardFixture() {
+  const h = await setupHarness({ translateCalls: [] });
+  const board = h.root.venueBoard;
+  const stop = board.manage(() => true);
+  const id = `${h.speaker.did}~recording`;
+  const ref = `${h.coordinator.did}~workshop`;
+  const data = publicReplayFixture(ref);
+  await h.deliver(h.coordinator, Events.type, "workshop", data.event);
+  await h.deliver(h.speaker, Takes.type, "recording", data.take);
+  await h.deliver(h.speaker, FileMaterials.type, "slides", data.slide);
+  for (const { cid, bytes } of data.blobs) {
+    expect(await h.root.records.putBlob(cid, new Blob([bytes.slice()]).stream(), bytes.length)).toBe("stored");
+  }
+  await h.engine.settled();
+  await h.root.cities.settled();
+  expect(h.listCityRecords(DeckMaterials.type)).toHaveLength(0);
+  const [m] = await board.scan(0);
+  if (!m) throw new Error("Expected a public replay");
+  expect(m).toMatchObject({ id, state: "ready" });
+  return { h, board, data, m, ref, stop };
+}
+
+describe("city workflow replay handoff", () => {
+  test("shows one read-only editorial update per finished public event, with only a visible replay link", async () => {
+    const { h, board, m, data, ref } = await boardFixture();
+    const end = Number(data.event.end);
+    const read = () => board.editorial?.(end - 1);
+    await h.deliver(h.coordinator, Events.type, "future", { ...data.event, end: Date.now() + 3_600_000 });
+    await h.deliver(h.coordinator, Events.type, "live", { ...data.event, state: "live" });
+    await h.deliver(h.coordinator, Events.type, "declined", data.event);
+    await h.deliver(h.coordinator, "ev/review", `${h.coordinator.did}~declined`, { ok: false });
+    const expected = [{ event: ref, title: data.event.title, replay: "ready", href: m.href, updatedAt: expect.any(Number) }];
+    expect(read()).toEqual(expected);
+    expect(board.editorial?.(end)).toEqual([]);
+    const open = vi.spyOn(h.root.records, "openBlob");
+    expect(read()).toEqual(expected);
+    expect(open).not.toHaveBeenCalled();
+    open.mockRestore();
+    expect(h.listCityRecords(DeckMaterials.type)).toHaveLength(0);
+    await h.deliver(h.speaker, Takes.type, "second", { ...data.take, title: "Second recording" });
+    expect(read()).toHaveLength(1);
+    await h.deliver(h.speaker, Marks.type, `${h.speaker.did}~tape-second`, { to: "mine" });
+    expect(read()).toEqual(expected);
+    await h.deliver(h.speaker, Marks.type, `${h.speaker.did}~tape-recording`, { to: "mine" });
+    expect(read()).toEqual([{ event: ref, title: data.event.title, replay: "waiting", href: "", updatedAt: end }]);
+    await h.deliver(h.coordinator, Edits.type, ref, { ...data.event, scope: "polis" });
+    expect(read()).toEqual([]);
+  });
+
+  test("keeps legacy pairing off, verifies public evidence and hands off one canonical replay", async () => {
+    const { h, board, m } = await boardFixture();
+    expect(JSON.parse(m.evidence)).toMatchObject({
+      transcript: [{ t: 0 }, { t: 10000 }],
+      candidates: [{ pages: [{ page: 1 }, { page: 2, text: "The blue curve shows a 23 percent change." }] }],
+    });
+    await expect(board.attach(m.id, m.version, () => false)).rejects.toThrow();
+    expect(h.listCityRecords(DeckMaterials.type)).toHaveLength(0);
+    const first = await board.attach(m.id, m.version, () => true);
+    expect(first.href).toMatch(/^\/archive\/b\/river-readings-/);
+    expect(first.evidence).toContain("River readings slides");
+    expect(first.evidence).toContain("Page 1 at 0:00");
+    expect(first.evidence).toContain("Page 2 at 0:10");
+    expect(first.evidence).toContain("The river sensors record hourly readings.");
+    expect(first.evidence).not.toContain("did:zu:");
+    expect(first.evidence.length).toBeLessThan(450);
+    const [published] = await board.scan(0);
+    expect(published).toMatchObject({ state: "attached", version: m.version, href: first.href });
+    expect(board.editorial?.(0)).toMatchObject([{ replay: "ready", href: first.href }]);
+    expect(await board.attach(m.id, m.version, () => true)).toEqual(first);
+    expect(h.listCityRecords(DeckMaterials.type)).toHaveLength(1);
+    expect(h.listCityRecords(DeckMaterials.type)[0]?.body).toMatchObject({ take: m.id, pages: 2 });
+    expect(h.listCityRecords(DeckFlips.type)[0]?.body).toMatchObject({
+      src: "auto",
+      flips: [
+        { page: 1, t: 0 },
+        { page: 2, t: 10000 },
+      ],
+    });
+    const key = h.listCityRecords(DeckMaterials.type)[0]?.key;
+    await h.deliver(h.coordinator, DeckFlips.type, `${h.cityDid}~${key}`, { src: "hand", flips: [{ page: 2, t: 0 }], end: 20000 });
+    expect((await board.scan(0))[0]?.state).toBe("locked");
+    await expect(board.attach(m.id, m.version, () => true)).rejects.toThrow();
+  });
+
+  test("fails closed when a second slide deck arrives, a source is hidden or an event changes visibility", async () => {
+    const { h, board, m, data, ref } = await boardFixture();
+    await h.deliver(h.speaker, FileMaterials.type, "private", { ...data.slide, title: "Private draft", private: true });
+    expect((await board.scan(0))[0]?.evidence).not.toContain("Private draft");
+    await h.deliver(h.speaker, FileMaterials.type, "second", { ...data.slide, title: "A different version" });
+    const [conflict] = await board.scan(0);
+    expect(conflict?.state).toBe("conflict");
+    expect(conflict?.version).not.toBe(m.version);
+    await expect(board.attach(m.id, m.version, () => true)).rejects.toThrow();
+    await h.deliver(h.coordinator, Edits.type, ref, { ...data.event, scope: "polis" });
+    expect(await board.scan(0)).toEqual([]);
+    await h.deliver(h.coordinator, Edits.type, ref, { ...data.event, scope: "public" });
+    await h.deliver(h.speaker, Marks.type, `${h.speaker.did}~tape-recording`, { to: "mine" });
+    expect(await board.scan(0)).toMatchObject([{ id: ref, state: "missing" }]);
+    expect(h.listCityRecords(DeckMaterials.type)).toHaveLength(0);
+  });
+
+  test("opens the original and delivered routes as one public Archive replay with timed slides and transcript", async () => {
+    const { h, board, m } = await boardFixture();
+    const output = await board.attach(m.id, m.version, () => true);
+    const { cityDid: did } = h,
+      storage = h.root.records.storage;
+    const takes = selectRecords(storage, did, Takes.type, Takes.fits);
+    const text = takes[0]?.body.text;
+    const bytes = text && (await h.readBlob(text.file));
+    const transcript = bytes && readTranscript(bytes);
+    if (!transcript || !text) throw new Error("Expected a transcript.");
+    const world = fold(
+      { did, label: "Test", residents: [h.speaker.did, h.coordinator.did], coordinators: [h.coordinator.did] },
+      {
+        decks: selectRecords(storage, did, DeckMaterials.type, DeckMaterials.fits),
+        flips: selectRecords(storage, did, DeckFlips.type, DeckFlips.fits),
+        files: selectRecords(storage, did, FileMaterials.type, FileMaterials.fits),
+        channels: [],
+        items: [],
+        connects: [],
+        edits: [],
+        sharers: [],
+        marks: [],
+        hides: [],
+        comments: [],
+        calendar: [],
+        tapes: { takes, transcripts: new Map([[text.file, transcript]]), translations: new Map() },
+      },
+      { tz: "UTC", waiting: () => false },
+    );
+    const blocks = new Map(
+      [...world.blocks].map(([id, b]) => [
+        id,
+        {
+          ...b,
+          inCity: true,
+          may: { see: visible(world, b, ""), talk: false, share: false, open: false, hide: false, drop: false, mine: false },
+        },
+      ]),
+    );
+    const key = (href: string) => resolveBlockId({ blocks }, href.split("/").at(-1) ?? "");
+    const replay = blocks.get(key(output.href));
+    expect(replay).toMatchObject({
+      kind: "deck",
+      take: m.id,
+      pages: 2,
+      may: { see: true },
+      creator: [{ name: "Presenter" }],
+      flip: {
+        src: "auto",
+        flips: [
+          { t: 0, page: 1 },
+          { t: 10000, page: 2 },
+        ],
+      },
+    });
+    expect(key(m.href)).toEqual(replay?.id);
+    const tape = world.tapes.get(m.id);
+    expect(tape?.names.get("1")).toBe("Presenter");
+    expect(tape?.dur).toBe(20000);
+    expect(tape?.segs.map((s) => s.t)).toEqual([0, 10000]);
+    expect(tape?.parts[0]?.mime).toBe("audio/wav");
+    expect([...blocks.values()].filter((b) => b.take === m.id && !b.supersededBy && b.may.see)).toHaveLength(1);
+  });
+
+  test("lists ended public events with no public recording, without exposing a withdrawn take", async () => {
+    const { h, board, m, data, ref } = await boardFixture();
+    await h.deliver(h.speaker, Marks.type, m.id, { to: "mine" });
+    await h.deliver(h.coordinator, Events.type, "future", { ...data.event, start: Date.now() + 100000, end: Date.now() + 200000 });
+    const list = await board.scan(0);
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ state: "missing", id: ref, title: data.event.title, href: expect.stringMatching(/^\/events\//) });
+    expect(list[0]?.evidence).not.toContain(m.id);
+  });
+
+  test("resumes a partial deck write after permission returns, without redelivering it", async () => {
+    const { h, board, m, stop } = await boardFixture();
+    await expect(board.attach(m.id, m.version, () => h.listCityRecords(DeckMaterials.type).length === 0)).rejects.toThrow();
+    const before = h.listCityRecords(DeckMaterials.type);
+    expect(before).toHaveLength(1);
+    expect(h.listCityRecords(DeckFlips.type)).toHaveLength(0);
+    stop();
+    const resumed = board.manage(() => true);
+    stop();
+    await board.attach(m.id, m.version, () => true);
+    expect(h.root.records.storage.existing(h.cityDid)?.atPath(DeckMaterials.type, before[0]?.key ?? "")).toHaveLength(1);
+    expect(h.listCityRecords(DeckFlips.type)).toHaveLength(1);
+    resumed();
+  });
+
+  test("does not disclose or act on clock-deferred changes to public material", async () => {
+    const { h, board, m, data } = await boardFixture();
+    await h.deliver(h.speaker, FileMaterials.type, "slides", { ...data.slide, title: "Scheduled version" }, Date.now() + 900000);
+    const rows = await board.scan(0);
+    expect(rows).toEqual([m]);
+  });
+
+  test("refuses withdrawn authority and a changed source, even while work is queued", async () => {
+    const { h, board, m, data, stop } = await boardFixture();
+    await h.deliver(h.speaker, FileMaterials.type, "slides", { ...data.slide, title: "Updated deck" });
+    const [changed] = await board.scan(0);
+    if (!changed) throw new Error("Missing replay");
+    expect(changed.version).not.toBe(m.version);
+    await expect(board.attach(m.id, m.version, () => true)).rejects.toThrow();
+    stop();
+    await expect(board.attach(m.id, changed.version, () => true)).rejects.toThrow();
+    await h.engine.settled();
+    expect(h.listCityRecords(DeckMaterials.type)).toHaveLength(0);
   });
 });
