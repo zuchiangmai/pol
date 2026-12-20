@@ -19,6 +19,7 @@ interface Stream {
 
 async function setup() {
   const streams: Stream[] = [];
+  const approve = vi.fn(async (): Promise<ValueMap> => ({ job: "1", state: "queued" }));
   const list = vi.fn(async (): Promise<ValueMap> => ({ jobs: [] }));
   const get = vi.fn(async (): Promise<ValueMap> => {
     throw failure("deny");
@@ -64,6 +65,7 @@ async function setup() {
         if (call === "start") return { job: String(++starts), bot: String(input.bot), owner, role: "general", state: "running" };
         if (call === "say") return { job: String(input.job), state: "running" };
         if (call === "stop") return { job: String(input.job), state: "stopped" };
+        if (call === "approve") return approve();
         if (call === "get") return get();
         if (call === "list") return list();
         return { jobs: [], bots: [], memories: [], routines: [] };
@@ -80,7 +82,7 @@ async function setup() {
     if (!result) throw new Error("Missing subscription");
     return result;
   };
-  return { device, stream, model, streams, delays, list, get, active: () => model.sources.state.getSnapshot().active };
+  return { device, stream, model, streams, delays, list, get, approve, active: () => model.sources.state.getSnapshot().active };
 }
 
 const frame: Snapshot = { job: "1", owner, bot: "pol", steps: 1, tokens: 10, state: "running", events: [] };
@@ -116,6 +118,25 @@ test("a gap keeps the accepted view and reopens from its cursor before showing a
   expect(streams).toHaveLength(2);
   expect(delays).toEqual([]);
   expect(device.calls.filter((c) => c.call === "get")).toHaveLength(0);
+});
+
+test("a late approval receipt does not reopen an already completed stream", async () => {
+  const { model, active, stream, streams, approve } = await setup();
+  const response = Promise.withResolvers<ValueMap>();
+  approve.mockReturnValueOnce(response.promise);
+  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  const first = await stream(0);
+  const pending = { callId: "review", tool: "ask_owner", input: '{"prompt":"Proceed?"}' };
+  const review = { seq: 2, at: 2, kind: "approval_req", data: JSON.stringify(pending) };
+  await first.next({ ...frame, state: "waiting_approval", pending, events: [user, review] });
+  const answer = model.commands.answer.run({ job: "1", callId: "review", choice: "Yes", allow: true });
+  await vi.waitFor(() => expect(approve).toHaveBeenCalledOnce());
+  const decision = { seq: 3, at: 3, kind: "approval_res", data: JSON.stringify({ callId: "review", allow: true }) };
+  await first.next({ ...frame, state: "done", text: "Ready", events: [decision, { seq: 4, at: 4, kind: "done", data: "{}" }] });
+  response.resolve({ job: "1", state: "queued" });
+  expect((await answer).ok).toBe(true);
+  expect(active()?.state).toBe("done");
+  expect(streams).toHaveLength(1);
 });
 
 test("replayed events cannot roll a live draft back or end a newer turn", async () => {

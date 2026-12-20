@@ -142,7 +142,6 @@ import {
 import { reviewCommand } from "./study.ts";
 import {
   type AgentTool,
-  buildProposedDraft,
   CITY_PUBLISH_TOOLS,
   detectMediaMime,
   isPrivateRecordType,
@@ -2138,12 +2137,6 @@ export class AgentRunner {
               } catch (err) {
                 return { block: err instanceof Error ? err.message : "Review this memory first." };
               }
-            }
-            if (info.toolName === "propose_draft") {
-              pendingInputObj = {
-                ...argsObj,
-                draft: buildProposedDraft(argsObj),
-              };
             }
             const serializedInput = JSON.stringify(pendingInputObj);
             const pending: PendingApproval = {

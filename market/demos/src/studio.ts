@@ -2026,7 +2026,11 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (!disposed) {
         access?.remember();
         if (resolveTargetTask(target.job) === target) await upsertTask(accepted(target, res.state));
-        if ((!input.skip || pendingInputs(target)) && !subscriptions.has(target.job)) void followJob(target.job);
+        const latest = resolveTargetTask(target.job);
+        if (latest && needsWatch(latest) && (!input.skip || pendingInputs(target))) {
+          if (subscriptions.has(target.job)) subscriptions.wakeJob(target.job);
+          else void followJob(target.job);
+        }
       }
       return { ok: true, data: { job: target.job, callId, allow, state: res.state } };
     } catch (err) {

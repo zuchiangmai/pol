@@ -574,7 +574,7 @@ function approvalDetails(pending: PendingApproval | undefined, legacy?: unknown)
   if (!raw || (!legacy && pending?.tool !== "ask_owner" && pending?.tool !== "propose_draft")) return {};
   try {
     const obj = asObject(JSON.parse(raw));
-    if (pending?.tool === "propose_draft") return { draft: obj?.draft };
+    if (pending?.tool === "propose_draft") return { draft: obj?.type && obj.key ? obj : obj?.draft };
     const callId = pending?.callId ?? obj?.callId;
     if (typeof callId !== "string" || typeof obj?.prompt !== "string") return {};
     const options = (asArray(obj.options) ?? []).filter((item): item is string => typeof item === "string");

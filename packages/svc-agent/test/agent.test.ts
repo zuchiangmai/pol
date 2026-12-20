@@ -190,6 +190,9 @@ test("async loop returns job id immediately, inherits record permissions, pauses
     const paused = await h.provider.call("get", { job: String(started.job), after: 0 }, { asker: ALICE, to: CITY });
     expect(paused.state).toBe("waiting_approval");
     expect(paused.pending).toMatchObject({ callId: "c_draft", tool: "propose_draft" });
+    const proposal = JSON.parse(String(asObject(paused.pending)?.input));
+    expect(proposal).not.toHaveProperty("draft");
+    expect(proposal).toHaveProperty("body");
     await expect(h.provider.call("get", { job: String(started.job) }, { asker: BOB, to: CITY })).rejects.toMatchObject({ word: "none" });
 
     h.runner.dispose();

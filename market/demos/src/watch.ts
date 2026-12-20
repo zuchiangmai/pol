@@ -165,6 +165,7 @@ export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.agent" | "clock" | "r
   return {
     follow,
     has: (job: string) => active.has(job),
+    wakeJob: (job: string) => active.get(job)?.wake(),
     cancel,
     cancelAll: () => {
       for (const subscription of active.values()) subscription.stop();
