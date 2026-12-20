@@ -108,15 +108,20 @@ export function articleFields(article: Manuscript) {
     t: section.t,
     title: section.title ? field(section.title, 200) : undefined,
     paragraphs: section.paragraphs.map((para) => {
-      const { text: _, marks: __, ...layout } = para;
-      return { layout, id: field(markedText(para)) };
+      const { text, marks: _marks, alt, cite, ...layout } = para;
+      return {
+        layout,
+        textId: text.trim() ? field(markedText(para)) : undefined,
+        altId: alt?.trim() ? field(alt, 1000) : undefined,
+        citeId: cite?.trim() ? field(cite, 200) : undefined,
+      };
     }),
   }));
   return {
     lines,
     build(translated: ReadonlyMap<number, string>): Manuscript {
       const get = (id: number) => {
-        const value = translated.get(id);
+        const value = translated.get(id)?.trim();
         if (!value) throw new Error("Couldn’t generate. Try again.");
         return value;
       };
@@ -128,7 +133,12 @@ export function articleFields(article: Manuscript) {
           slide: section.slide,
           t: section.t,
           ...(section.title !== undefined ? { title: get(section.title) } : {}),
-          paragraphs: section.paragraphs.map(({ layout, id }) => ({ ...layout, ...translatedText(get(id)) })),
+          paragraphs: section.paragraphs.map(({ layout, textId, altId, citeId }) => ({
+            ...layout,
+            ...(textId !== undefined ? translatedText(get(textId)) : { text: "" }),
+            ...(altId !== undefined ? { alt: get(altId) } : {}),
+            ...(citeId !== undefined ? { cite: get(citeId) } : {}),
+          })),
         })),
       };
     },

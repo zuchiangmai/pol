@@ -23,6 +23,43 @@ test("subtitle and lead survive edition translation as separate fields", () => {
   });
 });
 
+test("translation skips blank captions, translates image descriptions and quote citations, and keeps image references", () => {
+  const photo = {
+    kind: "figure",
+    t: 500,
+    text: "",
+    alt: "Two clocks",
+    photo: "room",
+    cid: "bafyroom",
+    mime: "image/jpeg",
+    w: 900,
+    h: 600,
+  } as const;
+  const slide = { kind: "figure", t: 700, text: " ", slide: 1 } as const;
+  const quote = { kind: "quote", t: 900, text: "The time", marks: [[4, 8]], cite: "Opening remarks" } as const;
+  const { lines, build } = articleFields({ sections: [{ t: 0, slide: 1, paragraphs: [photo, slide, quote] }] });
+  expect(lines).toEqual([
+    { t: 0, text: "Two clocks", limit: 1000 },
+    { t: 1, text: "The **time**", limit: 4000 },
+    { t: 2, text: "Opening remarks", limit: 200 },
+  ]);
+  const translated = new Map([
+    [0, "两只钟"],
+    [1, "**时间**"],
+    [2, "开场白"],
+  ]);
+  expect(build(translated).sections[0]?.paragraphs).toEqual([
+    { ...photo, alt: "两只钟" },
+    { ...slide, text: "" },
+    { ...quote, text: "时间", marks: [[0, 2]], cite: "开场白" },
+  ]);
+  translated.set(2, " ");
+  expect(() => build(translated)).toThrow();
+  translated.set(2, "开场白");
+  translated.delete(0);
+  expect(() => build(translated)).toThrow();
+});
+
 function reader() {
   const requests: string[] = [];
   const translate: FakeService = async (_, input) => {
