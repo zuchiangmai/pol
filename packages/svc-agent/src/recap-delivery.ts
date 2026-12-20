@@ -178,14 +178,21 @@ function matchesQuote(spoken: readonly TranscriptSeg[], time: number, text: stri
   });
 }
 
-const MARKDOWN_TABLE_SEPARATOR = /^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*(?::?-{3,}:?\s*)?$/m;
+const SELF_ANNOUNCING_HEADING_RE =
+  /^(?:先看结论|核心结论|核心要点|核心干货|一句话总结|内容摘要|全文总结|总结与展望|结语|小结|TL;?DR|Key\s+Takeaways?|Executive\s+Summary|Bottom\s+Line|In\s+Conclusion)\s*[:：]?$/iu;
 
-function checkArticleText(value: unknown, allowTables = false) {
+function checkArticleText(value: unknown) {
   if (typeof value !== "string") return;
   if (/^\s*(?:\[|【|<|（|\()\s*(?:插图占位|待补图|待插图|图片占位|insert (?:image|photo|figure)|image placeholder|todo:)/iu.test(value))
     throw new Error("Replace the placeholder with a supplied image block or finish the paragraph.");
-  if (!allowTables && MARKDOWN_TABLE_SEPARATOR.test(value))
-    throw new Error("Write continuous article prose instead of inserting a Markdown summary table.");
+}
+
+function checkHeadingText(value: unknown) {
+  if (typeof value !== "string") return;
+  if (SELF_ANNOUNCING_HEADING_RE.test(value.trim()))
+    throw new Error(
+      "Remove self-announcing summary headings (such as TL;DR, Key Takeaways, or Executive Summary); open directly on the concrete finding or name the section subject.",
+    );
 }
 
 export function recapArchiveUrl(site: string | undefined, material: Uint8Array | undefined) {
@@ -268,7 +275,8 @@ export function bindRecapEdition(
     const b = asObject(rawBlock);
     if (!b) throw new Error("Use a structured content block.");
     checkArticleText(b.text);
-    checkArticleText(b.caption, true);
+    if (b.kind === "heading") checkHeadingText(b.text);
+    checkArticleText(b.caption);
     if (b.cover !== undefined && (typeof b.cover !== "boolean" || (b.kind !== "image" && b.kind !== "figure")))
       throw new Error("Use cover only on an image from this event.");
     const timeLabel = typeof b.timeLabel === "string" ? b.timeLabel.trim().replace(/^\[([\d:]+)\]$/, "$1") : b.timeLabel;

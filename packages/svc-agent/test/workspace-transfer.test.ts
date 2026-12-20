@@ -106,7 +106,7 @@ function buildTarHeader(
 
 function makePaxRecord(kv: string | Uint8Array): Buffer {
   const body = typeof kv === "string" ? Buffer.from(`${kv}\n`, "utf8") : Buffer.concat([Buffer.from(kv), Buffer.from("\n")]);
-  let digits = String(body.byteLength + 2).length;
+  const digits = String(body.byteLength + 2).length;
   let total = digits + 1 + body.byteLength;
   if (String(total).length !== digits) {
     total += 1;

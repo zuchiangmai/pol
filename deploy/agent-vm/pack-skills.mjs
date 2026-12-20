@@ -9,6 +9,7 @@ const source = join(root, ".agents/skills/garden-creator-site");
 const kit = resolve(output, "garden-creator-site");
 mkdirSync(output);
 cpSync(join(import.meta.dirname, "skills"), output, { recursive: true });
+cpSync(join(root, ".agents/skills/press"), resolve(output, "press"), { recursive: true });
 for (const file of ["scripts/site.mjs", "scripts/check.mjs", "assets/preview.html"]) cpSync(join(source, file), join(kit, file));
 const bundle = await rolldown({
   cwd: root,

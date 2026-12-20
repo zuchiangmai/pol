@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="$lang">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'sha256-$digest'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>$title</title>
+<style>$css</style>
+</head>
+<body>
+<main>
+<article>
+<header>
+<div class="folio"><span>$kicker</span>$notes_link</div>
+<h1>$title</h1>
+<p class="dek">$dek</p>
+$byline
+</header>
+$cover
+<div class="story">
+$blocks
+</div>
+$notes
+</article>
+</main>
+<dialog aria-label="Image detail">
+<div class="controls"><button type="button" id="fit">Fit Image</button><button type="button" id="close">Close</button></div>
+<div class="detail" tabindex="0"></div>
+</dialog>
+<script>$script</script>
+</body>
+</html>

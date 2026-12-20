@@ -1,3 +1,7 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { buildBotMemoryFiles } from "../src/bot-skills.ts";
 import { editorialSkills } from "../src/editorial-skills.ts";
@@ -15,6 +19,35 @@ describe("writing skill", () => {
     const { files } = buildBotMemoryFiles("", editorialSkills);
     const doc = files.find((f) => f.path.endsWith("/writing/SKILL.md"));
     expect(Buffer.from(doc?.bytes ?? []).toString()).toContain("post-distribution");
+  });
+
+  test("city and personal assistants route to the single press skill packed from .agents/skills/press", () => {
+    const cityPrompt = buildSystemPrompt();
+    expect(cityPrompt).toContain("/opt/pol-agent/skills/press/SKILL.md");
+    expect(cityPrompt).not.toContain("illustrated-article");
+    expect(cityPrompt).not.toContain("illustrated-writing");
+    const cwd = mkdtempSync(join(tmpdir(), "pol-writing-kit-"));
+    try {
+      execFileSync(process.execPath, [join(import.meta.dirname, "../../../deploy/agent-vm/pack-skills.mjs"), "skills"], {
+        cwd,
+        stdio: "pipe",
+      });
+      const repoRoot = join(import.meta.dirname, "../../..");
+      expect(existsSync(join(cwd, "skills/illustrated-article"))).toBe(false);
+      expect(existsSync(join(cwd, "skills/illustrated-writing"))).toBe(false);
+      expect(existsSync(join(cwd, "skills/sepia"))).toBe(false);
+      for (const rel of [
+        "press/SKILL.md",
+        "press/references/domains/talk.md",
+        "press/references/domains/empirical.md",
+        "press/references/languages/zh.md",
+        "press/scripts/scan_tells.py",
+      ]) {
+        expect(readFileSync(join(cwd, "skills", rel), "utf8")).toBe(readFileSync(join(repoRoot, ".agents/skills", rel), "utf8"));
+      }
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
   });
 
   test("applies confirmed article openings and requested styles per bot without leaking across bots", () => {
@@ -53,7 +86,7 @@ describe("writing skill", () => {
 
 const event = { id: "source", event: "talk", from: [], pictures: [] };
 
-test("the staged writing router leads to a standalone explanation without bloating ordinary chat", () => {
+test("the staged writing router leads to practitioner Recaps and Articles without bloating ordinary chat", () => {
   const { files } = buildBotMemoryFiles("", editorialSkills);
   function read(slug: string) {
     const file = files.find((f) => f.path === `.pol/bot-skills/${slug}/SKILL.md`);
@@ -64,16 +97,19 @@ test("the staged writing router leads to a standalone explanation without bloati
   expect(prompt).toContain("bot-skills/writing/SKILL.md");
   expect(prompt).not.toContain("Make the phenomenon");
   for (const slug of ["writing", "event-recap"]) {
-    expect(read(slug)).toContain("../illustrated-writing/SKILL.md");
+    expect(read(slug)).toContain("../press/SKILL.md");
   }
-  const article = read("illustrated-writing");
+  const article = read("press");
   expect(article).toContain("Make the phenomenon");
-  expect(article).toContain("impersonal voice");
-  expect(article).toContain("70% Rigorous knowledge and mechanism");
+  expect(article).toContain("Carry speaker attribution and offline venue strictly in the opening quote/lead");
+  expect(article).toContain("never the city or assistant as Editor");
+  expect(article).toContain("Spoken-clear lab-notebook prose");
+  expect(article).toContain("Plain practitioner title & direct opening (zero TL;DR boxes)");
   expect(article).toContain("ZERO visible captions on room photos");
-  expect(article).toContain("Sepia prose calibration");
+  expect(article).toContain("Two-stage Sepia structural & prose calibration");
   expect(article).toContain("keep the images, sequence and credits");
   expect(article).not.toContain("pol_event_materials");
+  expect(article).not.toContain("<= 14 Chinese");
   expect(read("event-recap")).not.toMatch(/Keep all substantive|1-4 sharp/);
   expect(read("event-recap")).toContain("Replay");
   expect(read("event-recap")).toContain("Recap");
@@ -84,16 +120,18 @@ test.each([
   { source: { ...event, reviewOnly: true }, language: undefined },
   { source: { ...event, audio: "speech", reviewOnly: true }, language: "en" },
   { source: { ...event, reviewOnly: true }, language: "zh-Hans" },
-])("staged drafts apply the same subject-first style to $language", ({ source, language }) => {
+])("staged drafts apply the unified practitioner style to $language", ({ source, language }) => {
   const brief = writingBrief(source, language, "new transcript");
   expect(brief.match(/Make the phenomenon/g)).toHaveLength(1);
-  expect(brief).toContain("impersonal voice");
-  expect(brief).toContain("Markdown summary tables");
-  expect(brief).toContain("colon-free title");
+  expect(brief).toContain("Spoken-clear lab-notebook prose");
+  expect(brief).toContain("plain numbered steps or compact comparison tables");
+  expect(brief).toContain("Two-stage Sepia structural & prose calibration");
+  expect(brief).toContain("direct informative title");
   expect(brief).toContain("ZERO visible captions on room photos");
-  expect(brief).toContain("complementary");
   expect(brief).toContain("Never generate");
   expect(brief).toContain("new transcript");
-  expect(brief).not.toMatch(/Edited Article|Slide transcript|Keep all substantive|1-4 sharp|pol_event_materials|\.\.\/event-recap/);
+  expect(brief).not.toMatch(
+    /Edited Article|Slide transcript|Keep all substantive|1-4 sharp|pol_event_materials|\.\.\/event-recap|colon-free title/,
+  );
   expect(brief).toContain(language ? `in ${language} for the owner's private Post` : "bilingual editions");
 });

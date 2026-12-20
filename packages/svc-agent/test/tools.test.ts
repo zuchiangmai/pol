@@ -320,8 +320,8 @@ test.each([
       if (!workspace) throw new Error("Expected a bot workspace");
       expect(existsSync(join(workspace, "bots", "content", BOT_SKILL_DIR, "event-recap", "SKILL.md"))).toBe(false);
       expect(existsSync(join(workspace, "bots", "content", BOT_SKILL_DIR, "post-distribution", "SKILL.md"))).toBe(false);
-      const guide = readFileSync(join(workspace, "bots", "content", BOT_SKILL_DIR, "illustrated-writing", "SKILL.md"), "utf8");
-      expect(guide).toContain("impersonal voice");
+      const guide = readFileSync(join(workspace, "bots", "content", BOT_SKILL_DIR, "press", "SKILL.md"), "utf8");
+      expect(guide).toContain("Spoken-clear lab-notebook prose");
       expect(guide).not.toMatch(/pol_event_materials|pol_deliver_draft|pol_call/);
       expect(h.store.listMemories(CITY, scope.owner, "content")).toEqual([]);
     } finally {
