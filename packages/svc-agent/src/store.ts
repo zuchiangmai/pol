@@ -1553,7 +1553,7 @@ export class AgentStore {
 
   hasShownAnswer(id: string, entryId: number | undefined) {
     if (!entryId) return false;
-    return this.controls.events(id, this.controls.get(id)?.job?.submittedEventSeq ?? 0).some((event) => {
+    return this.controls.currentTurn(id).turn.some((event) => {
       if (event.kind !== "assistant") return false;
       const data = asObject(JSON.parse(event.data));
       return data?.verified === true && data.entryId === entryId;

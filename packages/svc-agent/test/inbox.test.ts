@@ -2134,33 +2134,70 @@ test.each(["/followup Next", "Next", ""])(
   },
 );
 
-test("Pi restart between a settled answer and its display keeps both replies without replaying the first", async () => {
+test.each(["before", "after", "remount"])(
+  "a follow-up %s restart between Pi settlement and display keeps both replies without replay",
+  async (timing) => {
+    const root = workspace();
+    let snapshot = "";
+    const h = await mount(root, async () => {
+      if (timing === "before" && h.prompts.length === 1) h.runner.say(asker, job, "/followup Next");
+      return {};
+    });
+    const observation = h.store.runtime.harness.observeCommits({
+      advance: ({ changes }) => {
+        if (!snapshot && changes.some((c) => c.type === "submission" && c.value.status === "done")) snapshot = snapshotRunningService(root);
+      },
+      end: () => {},
+    });
+    const { job } = h.runner.start(asker, { ...home, ask: "First" });
+    await h.runner.drain();
+    observation.detach();
+    await h.close();
+    expect(snapshot).toBeTruthy();
+    for (const prompts of [["Next"], []]) {
+      const reader = timing === "remount" && prompts.length ? await AgentStore.open(agentDbPath(snapshot)) : undefined;
+      if (reader) await (await mount(snapshot)).close();
+      const again = await mount(snapshot);
+      if (timing !== "before" && prompts.length) again.runner.say(asker, job, "/followup Next");
+      await reader?.close();
+      await again.runner.drain();
+      const view = await again.runner.get(asker, job);
+      expect(again.prompts).toEqual(prompts);
+      expect(view.job).toMatchObject({ state: "done", text: "Done Next" });
+      const replies = view.events.filter((e) => e.kind === "assistant").map((e) => JSON.parse(e.data));
+      expect(replies.map((r) => r.text)).toEqual(["Done First", "Done Next"]);
+      expect(new Set(replies.map((r) => r.entryId)).size).toBe(2);
+      await again.close();
+    }
+  },
+);
+
+test("a later Pi admission keeps an already displayed reply unique across restarts", async () => {
   const root = workspace();
   let snapshot = "";
-  const h = await mount(root, async () => {
-    if (h.prompts.length === 1) h.runner.say(asker, job, "/followup Next");
+  const h = await mount(root, async (prompt) => {
+    if (prompt === "First") h.runner.say(asker, job, "/followup Next");
+    if (prompt === "Next") {
+      const { submittedEventSeq } = h.store.getJob(job)!;
+      h.runner.say(asker, job, "/followup Third");
+      await vi.waitFor(() => expect(h.store.getJob(job)?.submittedEventSeq).toBeGreaterThan(submittedEventSeq));
+      await h.store.persist();
+      snapshot = snapshotRunningService(root);
+    }
     return {};
-  });
-  const observation = h.store.runtime.harness.observeCommits({
-    advance: ({ changes }) => {
-      if (!snapshot && changes.some((c) => c.type === "submission" && c.value.status === "done")) snapshot = snapshotRunningService(root);
-    },
-    end: () => {},
   });
   const { job } = h.runner.start(asker, { ...home, ask: "First" });
   await h.runner.drain();
-  observation.detach();
   await h.close();
   expect(snapshot).toBeTruthy();
-  for (const prompts of [["Next"], []]) {
+  for (const prompts of [["Next", "Third"], []]) {
     const again = await mount(snapshot);
     await again.runner.drain();
-    const view = await again.runner.get(asker, job);
+    const { events } = await again.runner.get(asker, job);
     expect(again.prompts).toEqual(prompts);
-    expect(view.job).toMatchObject({ state: "done", text: "Done Next" });
-    const replies = view.events.filter((e) => e.kind === "assistant").map((e) => JSON.parse(e.data));
-    expect(replies.map((r) => r.text)).toEqual(["Done First", "Done Next"]);
-    expect(new Set(replies.map((r) => r.entryId)).size).toBe(2);
+    const replies = events.filter((e) => e.kind === "assistant").map((e) => JSON.parse(e.data));
+    expect(replies.map((r) => r.text)).toEqual(["Done First", "Done Next", "Done Third"]);
+    expect(new Set(replies.map((r) => r.entryId)).size).toBe(3);
     await again.close();
   }
 });

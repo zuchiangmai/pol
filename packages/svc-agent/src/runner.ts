@@ -888,7 +888,6 @@ export class AgentRunner {
 
   private recoverInput(q: AgentJobRow): TurnInput {
     const saved = this.store.runtime.interrupted.get(q.id);
-    this.store.runtime.interrupted.delete(q.id);
     const native = saved?.turn === q.taskId ? saved : undefined;
     const approval = native?.input.status !== "done" && q.pendingTaskId !== undefined ? this.recoverApproval(q) : undefined;
     const base = {
@@ -5946,12 +5945,16 @@ export class AgentRunner {
           this.now(),
         );
       };
-      if (admitted?.seq && !editorialRun && !changedMaterials) {
+      if (admitted && !editorialRun && !changedMaterials) {
+        const answers = new Set<EntryId>();
         const storage = await this.store.openDurableStorage();
-        for (const { seq } of this.store.interruptedInputs(job.id, admitted.seq)) {
+        for (const { seq } of this.store.interruptedInputs(job.id, admitted.seq ?? 0)) {
           const settled = await storage.submissionByRequest(conv.id, submissionKey(job.id, seq, "input"), ctx);
-          if (settled?.type !== "input" || settled.status !== "done" || settled.answer === item.settledAnswer) continue;
-          const reply = await this.replyAt(conv, settled.answer);
+          if (settled?.type === "input" && settled.status === "done") answers.add(settled.answer);
+        }
+        if (item.settledAnswer !== undefined) answers.add(item.settledAnswer);
+        for (const answer of answers) {
+          const reply = await this.replyAt(conv, answer);
           const text = reply && extractAssistantText(reply.message);
           if (text && this.checkDeliveryFor(latestJob, text, gardenPending).ok && !this.isTurnStopped(activeTurn)) showAnswer(reply, text);
         }

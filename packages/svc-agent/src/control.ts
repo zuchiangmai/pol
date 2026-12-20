@@ -347,6 +347,7 @@ export class JobControls {
         this.failure = error;
       });
     for (const { key, state, events } of changes) {
+      if (events.some(terminal)) this.runtime.interrupted.delete(key);
       const previous = this.records.get(key);
       const rows = previous?.rows ?? [];
       rows.push(...events);
