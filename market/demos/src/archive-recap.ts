@@ -2,6 +2,10 @@ import {
   type ActionOutcome,
   type AgentContribution,
   type AppServices,
+  ArchiveCredits,
+  archiveCreatorKey,
+  archiveCreditsOf,
+  archiveCreditUpdates,
   type CityView,
   CREATOR_ROLE_LABELS,
   type Creator,
@@ -637,7 +641,15 @@ export async function archiveVerifiedRecap(opts: {
 
   const fromList = [...new Set([...source.from, ...promotedFromRefs])].slice(0, 60);
   const contribution = draftAgentCredit(remote, draft, city);
-  const prior = existing?.body.file === kept.cid ? existing.body : undefined;
+  const repeated = existing?.body.file === kept.cid ? existing : undefined;
+  let prior = repeated && archiveCreditsOf(repeated.body);
+  if (repeated && edit) {
+    const ref = `${repeated.by}~${repeated.key}`;
+    const rows = await ArchiveCredits.list(ctx.store, { to: city, key: archiveCreatorKey(ref, true) });
+    const update = archiveCreditUpdates(rows)(ref, (by) => by === me || cityView.holders.coordinator.includes(by), repeated);
+    if (update && !rows.some((row) => row.cid === update.cid && row.by === me)) return writeConflict();
+    prior = update?.credits ?? prior;
+  }
   const contributor = [...(prior?.contributor ?? [])];
   if (edit && !contributor.some((c) => c.did === me && c.roleName === CREATOR_ROLE_LABELS.editor)) {
     contributor.push({ did: me, roleName: CREATOR_ROLE_LABELS.editor });
@@ -665,9 +677,8 @@ export async function archiveVerifiedRecap(opts: {
     ...(resolvedSlides ? { slides: resolvedSlides } : {}),
     ...(resolvedPages !== undefined ? { pages: resolvedPages } : {}),
     ...(resolvedCover ? { cover: resolvedCover } : {}),
-    ...(creator.length > 0 ? { creator: [...creator] } : {}),
+    ...(prior ?? (creator.length > 0 ? { creator: [...creator] } : {})),
     ...(contributor.length ? { contributor } : {}),
-    ...(prior?.creditText ? { creditText: prior.creditText } : {}),
     agent: agentCredits,
     lang,
     file: kept.cid,
@@ -681,14 +692,14 @@ export async function archiveVerifiedRecap(opts: {
     for (const fig of promotedFigureWrites) {
       await FileMaterials.put(ctx.store, { key: fig.key, to: city, body: fig.body });
     }
-    await DeckArticles.put(ctx.store, { key, to: city, body: articleBody });
+    if (!repeated || edit) await DeckArticles.put(ctx.store, { key, to: city, body: articleBody });
   } catch {
     return reviewWrite();
   }
 
   const written = (await ctx.store.query({ type: DeckArticles.type, by: me, key, to: city, limit: 1 }))[0];
   const pending = written?.pending === true;
-  const created = !existing || existing.body.file !== kept.cid;
+  const created = !repeated;
   const id = recapBlockId(`work:${work}`);
   const code = id.slice(0, 10);
   const saved: ArchiveRecapResult = {

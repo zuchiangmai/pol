@@ -1,4 +1,4 @@
-import { cell, derive, recapBlockId } from "@pol/app-kit";
+import { ArchiveCredits, archiveCreatorKey, cell, derive, recapBlockId } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
 import { buildRecapCreators, draftAgentCredit } from "../src/archive-recap.ts";
@@ -186,6 +186,38 @@ test("archiveRecap accepts a signer opt-in only, never attribution supplied by a
   expect((await ops.archiveRecap.run(forged)).ok).toBe(false);
   expect((await ops.archiveRecap.run({ ...request, editedWithAgent: true })).ok).toBe(false);
   expect(device.records("arc/article")).toHaveLength(0);
+  device.dispose();
+});
+
+test("an identical Recap retry preserves withdrawn credits, and explicit re-crediting retains Archive corrections", async () => {
+  const editor = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
+  const { ops, device } = await setup(undefined, { ...remote, owner: editor }, editor);
+  const collaborate = { ...request, editedWithAgent: true };
+  expect((await ops.archiveRecap.run(collaborate)).ok).toBe(true);
+  const first = device.records("arc/article")[0];
+  if (!first) throw new Error("Missing published Recap");
+  expect(first.body?.agent).toEqual([{ name: "Demos", roleName: "Drafting", with: [editor] }]);
+  device.tick(100);
+  const credits = {
+    creator: [{ name: "Corrected speaker", roleName: "Speaker" }],
+    translator: [{ did: "did:web:translator.example" }],
+    creditText: "Translated for the workshop.",
+    agent: [{ name: "Translation assistant", roleName: "Translating", with: ["did:web:translator.example"] }],
+  };
+  const key = archiveCreatorKey(`${editor}~${first.header.key}`, true);
+  device.seed(editor, { type: ArchiveCredits.type, key, to: city, at: now + 100, body: { credits } });
+  await device.settle();
+  device.tick(100);
+  const retry = await ops.archiveRecap.run(request);
+  expect(retry.ok && !retry.data.created).toBe(true);
+  expect(device.records("arc/article")[0]?.cid.toString()).toBe(first.cid.toString());
+  device.tick(100);
+  expect((await ops.archiveRecap.run(collaborate)).ok).toBe(true);
+  expect(device.records("arc/article")[0]?.body).toMatchObject({
+    ...credits,
+    contributor: [{ did: editor, roleName: "Editor" }],
+    agent: [...credits.agent, { name: "Demos", roleName: "Drafting", with: [editor] }],
+  });
   device.dispose();
 });
 

@@ -476,13 +476,10 @@ describe("Decision 0212 svc-venue 14-language editions, 0-LLM zh-Hant, gap repai
     for (const code of DEFAULT_EDITION_LANGS) {
       if (code === "en" || code === "ja") continue;
       expect(cityArtLangs.has(code)).toBe(true);
-      expect(cityArts.find((r) => r.body.lang === code)?.body.agent).toEqual([
-        {
-          name: "Archive",
-          roleName: code === "zh-Hant" ? "Script conversion" : "Translation",
-          operator: { type: "Organization", did: h.cityDid },
-        },
-      ]);
+      const roles = code === "zh-Hant" ? ["Translation", "Script conversion"] : ["Translation"];
+      expect(cityArts.find((r) => r.body.lang === code)?.body.agent).toEqual(
+        roles.map((roleName) => ({ name: "Archive", roleName, operator: { type: "Organization", did: h.cityDid } })),
+      );
     }
 
     const hantRec = cityArts.find((r) => r.body.lang === "zh-Hant");
