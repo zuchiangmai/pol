@@ -120,7 +120,7 @@ export function draftOmissions(input: readonly TranscriptSeg[], checked: ReturnT
   for (const [i, line] of lines.entries()) {
     const gap = gaps[index];
     if (!gap || line.t !== gap.startMs) {
-      if (!/[\p{L}\p{N}]/u.test(line.text.replace(/\[[^\]]*\]|【[^】]*】|\([^)]*\)|<[^>]*>/gu, ""))) return;
+      if (!/[\p{L}\p{N}]/u.test(line.text.normalize("NFKC").replace(/\[[^\]]*\]|【[^】]*】|\([^)]*\)|<[^>]*>/gu, ""))) return;
       speechMs += Math.max(0, line.t + line.d - Math.max(covered, line.t));
       covered = Math.max(covered, line.t + line.d);
       continue;

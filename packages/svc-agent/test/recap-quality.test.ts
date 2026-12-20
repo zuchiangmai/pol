@@ -317,7 +317,7 @@ test("only short, isolated anonymous omissions in substantial speech qualify for
   const omit = (input: typeof lines) => draftOmissions(input, checkRecapSpeech(input, 440_000), transcriptBytes({ segs: input }));
   const draft = lines.with(10, marker);
   expect(omit(draft)).toEqual([{ startMs: 40_000, endMs: 44_000 }]);
-  for (const symbol of ["🎶", "~~~", "[music]", "【音乐】"]) {
+  for (const symbol of ["🎶", "~~~", "[music]", "【音乐】", "（掌声）", "［音乐］"]) {
     expect(omit(draft.with(9, cue(36_000, 3800, symbol)))).toBeUndefined();
     expect(omit(draft.with(11, cue(44_000, 3800, symbol)))).toBeUndefined();
   }
