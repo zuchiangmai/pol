@@ -8,6 +8,7 @@ export type LibraryFilter = "all" | "pages" | "media" | "files";
 type RoutineTriggerPreset = "daily_08" | "weekly_fri_09" | "event_archive" | "event_events";
 
 export interface BotEditorDraft {
+  readonly replyMode?: NonNullable<DemosBot["replyMode"]>;
   readonly restored?: boolean;
   readonly mode: "create" | "edit";
   readonly id?: string;

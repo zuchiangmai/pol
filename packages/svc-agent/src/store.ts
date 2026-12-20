@@ -89,6 +89,7 @@ export interface CheckpointStateSnapshot {
 }
 
 export interface AgentJobRow {
+  readonly replyMode?: "chat" | "messages";
   readonly id: string;
   readonly city: string;
   readonly asker: string;
@@ -144,6 +145,7 @@ export interface AgentEventRow {
 }
 
 export interface CreateJobInput {
+  readonly replyMode?: "chat" | "messages";
   readonly city: string;
   readonly uiLang?: string;
   readonly asker: string;
@@ -172,6 +174,7 @@ export interface CreateJobInput {
 }
 
 export interface UpdateJobPatch {
+  readonly replyMode?: "chat" | "messages";
   readonly approvalInput?: string;
   readonly state?: AgentJobState;
   readonly payer?: string;
@@ -913,6 +916,7 @@ function rowToRoutine(row: Record<string, unknown>): AgentRoutineRow {
 }
 
 const restartableTools = new Set([
+  "message_user",
   "subagents",
   "read",
   "ls",

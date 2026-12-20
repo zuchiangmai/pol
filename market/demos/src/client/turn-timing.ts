@@ -8,6 +8,7 @@ interface Pending {
   previous?: string | undefined;
   turn?: string;
   visible?: boolean;
+  finalVisible?: boolean;
   ended?: boolean;
 }
 
@@ -38,6 +39,7 @@ export function useTurnTiming(
   const timing = task?.timing;
   const outcome = task?.state;
   const streaming = latest?.kind === "assistant" && latest.text.trim() && latest.seq > (timing?.seq ?? 0) ? latest.streaming : undefined;
+  const phase = latest?.kind === "assistant" ? latest.replyPhase : undefined;
   useLayoutEffect(() => {
     const current = pending.current;
     if (!current || !timing || timing.turn === current.previous || (current.turn && current.turn !== timing.turn)) return;
@@ -51,19 +53,24 @@ export function useTurnTiming(
       measure("end", current.sent, { turn, outcome, snapshotMs });
     }
     const node = reply.current;
-    if (current.visible || streaming === undefined || !node) return;
+    if ((current.visible && (phase !== "final" || current.finalVisible)) || streaming === undefined || !node) return;
     const received = performance.now();
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => {
         if (pending.current !== current || !node.isConnected || document.visibilityState === "hidden" || !node.textContent?.trim()) return;
         const bounds = node.getBoundingClientRect();
         if (bounds.bottom < 0 || bounds.top >= window.innerHeight) return;
+        const detail = { turn, streaming, phase, snapshotMs, renderMs: Math.round(performance.now() - received) };
+        if (!current.visible) measure("frame", current.sent, detail);
         current.visible = true;
-        measure("frame", current.sent, { turn, streaming, snapshotMs, renderMs: Math.round(performance.now() - received) });
+        if (phase === "final" && !current.finalVisible) {
+          current.finalVisible = true;
+          measure("final-frame", current.sent, detail);
+        }
       });
     });
     return () => cancelAnimationFrame(frame);
-  }, [timing, outcome, streaming]);
+  }, [timing, outcome, streaming, phase]);
   return {
     reply,
     dispatch: (input: Parameters<typeof dispatch>[0]) => begin(() => dispatch(input)),

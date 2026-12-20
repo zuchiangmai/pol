@@ -125,6 +125,10 @@ function botRemovalKey(cityDid: string, me: string, bot: string): string {
   return `personal-removed.${hashCommandInput({ cityDid, me, bot })}`;
 }
 
+function shortTextKey(cityDid: string, me: string, bot: string): string {
+  return `short-texts.${hashCommandInput({ cityDid, me, bot })}`;
+}
+
 function personalBotScopeKey(cityDid: string, me: string): string {
   return JSON.stringify([cityDid, me]);
 }
@@ -185,6 +189,8 @@ interface LocalDemosState {
   readonly reminders: ReadonlyMap<string, EventReminderSettings>;
   readonly deletedJobs: ReadonlyMap<string, number>;
   readonly deviceRemovals: ReadonlySet<string>;
+  readonly shortTextBots: ReadonlySet<string>;
+  readonly supportsShortTexts: boolean;
   readonly personalBots: ReadonlyMap<string, ReadonlyMap<string, DemosPersonalBotRecord>>;
   readonly localReceipts: ReadonlyMap<string, DemosReceipt>;
   readonly botStatuses: ReadonlyMap<string, DemosBotStatus>;
@@ -266,6 +272,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     reminders: new Map(),
     deletedJobs: new Map(),
     deviceRemovals: new Set(),
+    shortTextBots: new Set(),
+    supportsShortTexts: false,
     personalBots: new Map(),
     localReceipts: new Map(),
     botStatuses: new Map(),
@@ -290,7 +298,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     if (pendingTurns.size > MAX_CACHED_TASKS_ITEMS) pendingTurns.delete(pendingTurns.keys().next().value ?? "");
   };
   const subscriptions = taskSubscriptions(ctx);
-  const pendingStarts = new Map<string, string>();
+  const pendingStarts = new Map<string, { requestId: string; replyMode?: "messages" }>();
   const jobGrants = new Map<string, { readonly plugins?: readonly string[]; readonly projectId?: string }>();
   const changedTask = (): ActionOutcome<never> => ({
     ok: false,
@@ -587,7 +595,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     for (const row of localReceiptRows) {
       if (!currentHistory(row.value, cityDid)) continue;
       if (row.key.startsWith("start.") && typeof row.value.requestId === "string") {
-        pendingStarts.set(row.key, row.value.requestId);
+        pendingStarts.set(row.key, {
+          requestId: row.value.requestId,
+          ...(row.value.replyMode === "messages" ? { replyMode: "messages" } : {}),
+        });
         continue;
       }
       const parsed = parseStoredLocalReceipt(row.key, row.value);
@@ -633,8 +644,14 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     groupChats.load(connectorRows, cityDid, me);
     learning.load(deviceBotRows, cityDid, me);
     const nextDeviceRemovals = new Set<string>();
+    const shortTextBots = new Set<string>();
     const nextPersonalBots = new Map<string, Map<string, DemosPersonalBotRecord>>();
     for (const row of deviceBotRows) {
+      if (row.key.startsWith("short-texts.")) {
+        const bot = row.value.bot;
+        if (typeof bot === "string" && row.key === shortTextKey(cityDid, me, bot)) shortTextBots.add(bot);
+        continue;
+      }
       if (row.key.startsWith("personal.")) {
         const parsedBot = parsePersonalBotRecord(row.value);
         if (
@@ -658,6 +675,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       reminders,
       deletedJobs: nextDeleted,
       deviceRemovals: nextDeviceRemovals,
+      shortTextBots,
       personalBots: nextPersonalBots,
       localReceipts: nextLocalReceipts,
       memories: readMemories(
@@ -725,6 +743,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       [...(local.personalBots.get(personalBotScopeKey(cityDid, me))?.values() ?? [])],
       removedHere,
       [...local.botStatuses.values()].filter((s) => s.owner === me && s.hasStudy).map((s) => s.bot),
+      local.supportsShortTexts ? local.shortTextBots : undefined,
     );
     const defaultVisibleBot =
       bots.length > 0
@@ -1338,17 +1357,20 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const check = ++agentCheck;
     const agent = ctx["svc.agent"];
     if (!agent) {
-      updateLocal({ connection: "absent", syncingHistory: false });
+      updateLocal({ connection: "absent", supportsShortTexts: false, syncingHistory: false });
       return;
     }
     if (localState.getSnapshot().connection !== "ready") updateLocal({ connection: "checking", syncingHistory: true });
     const pending = agent.call("state", {}).then(
-      (reply) => (isAgentStateUnconfigured(reply) ? ("setup" as const) : ("ready" as const)),
-      () => "offline" as const,
+      (reply) => ({
+        connection: isAgentStateUnconfigured(reply) ? ("setup" as const) : ("ready" as const),
+        supportsShortTexts: isPlainRecord(reply) && reply.shortTexts === true,
+      }),
+      () => ({ connection: "offline" as const, supportsShortTexts: false }),
     );
-    const apply = async (connection: Awaited<typeof pending>) => {
+    const apply = async ({ connection, supportsShortTexts }: Awaited<typeof pending>) => {
       if (disposed || check !== agentCheck) return;
-      updateLocal({ connection, syncingHistory: connection !== "offline" });
+      updateLocal({ connection, supportsShortTexts, syncingHistory: connection !== "offline" });
       if (connection === "offline") return;
       const sync = syncTasks(agent, owner, auth.cityDid, check).finally(() => {
         if (!disposed && check === agentCheck) updateLocal({ syncingHistory: false });
@@ -1365,7 +1387,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const result = timeout ? await Promise.race([pending, timeout]) : await pending;
     if (result !== "timeout") return apply(result);
     if (disposed || check !== agentCheck) return;
-    updateLocal({ connection: "offline", syncingHistory: false });
+    updateLocal({ connection: "offline", supportsShortTexts: false, syncingHistory: false });
     void pending.then(apply);
   };
 
@@ -1416,6 +1438,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       ok: false,
       error: { code: "invalid", field: "id", retryable: false, messageKey },
     });
+    if (input.replyMode !== undefined && (changingRoster || !localState.getSnapshot().supportsShortTexts)) {
+      return { ok: false, error: { code: "invalid", field: "replyMode", retryable: false, messageKey: "Short texts are unavailable." } };
+    }
     if (changingRoster) {
       const deviceOnly = target && !snap.managedBotIds.includes(target.id);
       if (!target || (removed && restoring) || deviceOnly !== Boolean(input.deviceOnly)) {
@@ -1439,24 +1464,35 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const id = target?.id ?? (requested ? slugBotId(requested, generated) : generated);
     if (!target && (reserved(id) || defaultBots.some((bot) => bot.id === id))) return refused("This Bot ID is already in use.");
     const plugins = input.plugins !== undefined ? cleanPluginsList(input.plugins) : (existing?.plugins ?? []);
+    const replyMode = input.replyMode ?? existing?.replyMode ?? (localState.getSnapshot().supportsShortTexts ? "chat" : undefined);
+    const onlyReplyMode =
+      input.replyMode !== undefined &&
+      existing &&
+      input.name.trim() === existing.name &&
+      (input.icon === undefined || input.icon === existing.icon) &&
+      (input.prompt === undefined || input.prompt === existing.prompt) &&
+      JSON.stringify(plugins) === JSON.stringify(existing.plugins);
     const savedBot: DemosBot =
       changingRoster && target
         ? target
-        : {
-            id,
-            name: (input.name.trim() || existing?.name || id).slice(0, 120),
-            icon: (input.icon?.trim() || existing?.icon || "seal:aegean").slice(0, 48),
-            scope: targetScope,
-            role: "general",
-            prompt: (input.prompt ?? existing?.prompt ?? "").slice(0, 4000),
-            plugins,
-            ...preferredApps(existing?.preferredApps ?? [], existing?.plugins ?? [], plugins),
-            ...(!plugins.length && (existing?.restored || existing?.plugins.length) ? { restored: true } : {}),
-            updatedAt: now,
-            ...(!defaultBots.some((bot) => bot.id === id) ? { custom: true } : {}),
-          };
+        : onlyReplyMode && existing && replyMode
+          ? { ...existing, replyMode }
+          : {
+              id,
+              ...(replyMode ? { replyMode } : {}),
+              name: (input.name.trim() || existing?.name || id).slice(0, 120),
+              icon: (input.icon?.trim() || existing?.icon || "seal:aegean").slice(0, 48),
+              scope: targetScope,
+              role: "general",
+              prompt: (input.prompt ?? existing?.prompt ?? "").slice(0, 4000),
+              plugins,
+              ...preferredApps(existing?.preferredApps ?? [], existing?.plugins ?? [], plugins),
+              ...(!plugins.length && (existing?.restored || existing?.plugins.length) ? { restored: true } : {}),
+              updatedAt: now,
+              ...(!defaultBots.some((bot) => bot.id === id) ? { custom: true } : {}),
+            };
     if (input.dryRun) return { ok: true, data: { bot: savedBot, dryRun: true } };
-    if (existing && (removed || input.plugins)) {
+    if (!onlyReplyMode && existing && (removed || input.plugins)) {
       const allowed = resolveBotConnectedPlugins(savedBot, snap.plugins, snap.disabledPlugins);
       if ((removed || !allowed.includes("post") || !allowed.includes("archive")) && (await draftsActive(auth.me, existing.id)))
         return refused("Pause automatic drafts first.");
@@ -1486,6 +1522,18 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       };
       await rosterSync.serial(async () => {
         if (disposed || revision !== revisionId) return;
+        if (input.replyMode !== undefined) {
+          const key = shortTextKey(auth.cityDid, auth.me, id);
+          const enabled = input.replyMode === "messages";
+          if (enabled) await ctx.data.write(DEVICE_BOTS, key, { bot: id });
+          else await ctx.data.remove(DEVICE_BOTS, key);
+          if (disposed || revision !== revisionId) return;
+          const shortTextBots = new Set(localState.getSnapshot().shortTextBots);
+          if (enabled) shortTextBots.add(id);
+          else shortTextBots.delete(id);
+          updateLocal({ shortTextBots });
+        }
+        if (onlyReplyMode) return;
         await rosterSync.saveBot(auth, record);
         if (disposed || revision !== revisionId) return;
         const scopeKey = personalBotScopeKey(auth.cityDid, auth.me);
@@ -1496,14 +1544,14 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         updateLocal({ personalBots: nextAll });
       });
       if (disposed || revision !== revisionId) return coordinatorForbiddenOutcome();
-      void rosterSync.sync(auth);
+      if (!onlyReplyMode) void rosterSync.sync(auth);
     }
     if (!removed) {
       updateLocal({ activeBotId: id, clearActiveJob: existing === undefined });
     } else if ((localState.getSnapshot().activeBotId ?? snap.activeBot.id) === id) {
       updateLocal({ clearActiveBot: true, clearActiveJob: true });
     }
-    if (!removed) retryPendingWork();
+    if (!removed && !onlyReplyMode) retryPendingWork();
     return { ok: true, data: { bot: savedBot, ...(removed ? { removed: true } : {}) } };
   };
 
@@ -1850,22 +1898,27 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const receiptKey = options.idempotencyKey
         ? undefined
         : `start.${hashCommandInput({ cityDid: auth.cityDid, me: auth.me, request: project ? { ...request, projectContext: project.id } : request })}`;
-      const retryId = receiptKey ? pendingStarts.get(receiptKey) : undefined;
-      const id = options.idempotencyKey ?? retryId ?? `dm_${hexId(ctx.random.bytes(16))}`;
+      const retry = receiptKey ? pendingStarts.get(receiptKey) : undefined;
+      const id = options.idempotencyKey ?? retry?.requestId ?? `dm_${hexId(ctx.random.bytes(16))}`;
+      const start = retry ?? {
+        requestId: id,
+        ...(targetBot.replyMode === "messages" && (project || /^dm_[a-f0-9]{32}$/.test(id)) ? { replyMode: targetBot.replyMode } : {}),
+      };
+      if (start.replyMode && !localState.getSnapshot().supportsShortTexts) return changedTask();
       if (receiptKey) {
-        if (!retryId && pendingStarts.size >= MAX_PENDING_STARTS_ITEMS) {
+        if (!retry && pendingStarts.size >= MAX_PENDING_STARTS_ITEMS) {
           throw new Error("Retry a pending request before sending more messages.");
         }
-        pendingStarts.set(receiptKey, id);
+        pendingStarts.set(receiptKey, start);
         await ctx.data.write(LOCAL_RECEIPTS_STORE_TYPE, receiptKey, {
           historyVersion: HISTORY_VERSION,
           cityDid: auth.cityDid,
-          requestId: id,
+          ...start,
         });
       }
       if (disposed) throw new Error("Assistant was unloaded.");
       const clearPending = async () => {
-        if (!receiptKey || pendingStarts.get(receiptKey) !== id) return;
+        if (!receiptKey || pendingStarts.get(receiptKey) !== start) return;
         pendingStarts.delete(receiptKey);
         await ctx.data.remove(LOCAL_RECEIPTS_STORE_TYPE, receiptKey).catch(() => {});
       };
@@ -1875,9 +1928,14 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
       const requestId = project ? `dmp_${project.id}_${hashCommandInput({ id })}` : id;
       const started = await agent
-        .call("start", { id: requestId, ...request, ...(options.uiLang && { uiLang: options.uiLang }) })
+        .call("start", {
+          id: requestId,
+          ...request,
+          ...(start.replyMode ? { replyMode: start.replyMode } : {}),
+          ...(options.uiLang && { uiLang: options.uiLang }),
+        })
         .catch(async (err: unknown) => {
-          if (!retryId && (agentLimitMessage(err) || agentQueueFullMessage(err))) await clearPending();
+          if (!retry && (agentLimitMessage(err) || agentQueueFullMessage(err))) await clearPending();
           throw err;
         });
       feedback?.ack();
@@ -2370,7 +2428,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         return canContinueTask(target) ? changedGrants() : changedTask();
       }
       const feedback = cardDevice.pending(target.bot, target.job, effectivePlugins);
+      const shortTexts = targetBot.replyMode === "messages" && localState.getSnapshot().supportsShortTexts;
       const res = await agent.call("say", {
+        ...(shortTexts && !target.events.some((event) => event.kind === "routine") ? { replyMode: "messages" } : {}),
         ...(feedback ? { interactionContext: feedback.context } : {}),
         ...settings.fields,
         job: target.job,
@@ -3077,10 +3137,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       agentCheck += 1;
       if (serviceChanged) subscriptions.wake(true);
       if (!auth.ok || !ctx["svc.agent"]) {
-        updateLocal({ connection: "absent", syncingHistory: false });
+        updateLocal({ connection: "absent", supportsShortTexts: false, syncingHistory: false });
         return;
       }
-      updateLocal({ connection: "checking", syncingHistory: true });
+      updateLocal({ connection: "checking", supportsShortTexts: false, syncingHistory: true });
       resumeCachedRunningWatches();
       retryPendingWork();
       void refresh();

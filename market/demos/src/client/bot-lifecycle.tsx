@@ -93,6 +93,7 @@ export function useBotLifecycle({
       icon: encodeBotIconSpec(shape, tone),
       scope: bot.scope,
       prompt: bot.prompt,
+      ...(bot.replyMode === "messages" ? { replyMode: bot.replyMode } : {}),
       plugins: bot.plugins,
     });
   };

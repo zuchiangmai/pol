@@ -309,6 +309,7 @@ test.each([
   "shown",
   "result",
   "resultLive",
+  "resultShort",
   "resultShown",
   "child",
   "wait",
@@ -338,6 +339,7 @@ test.each([
     const approved = ["result", "resultLive", "resultShown", "wait", "decision", "signal", "steers"].includes(stage);
     const stopped = stage === "stop" || stage === "skip";
     expect(result.state).toBe(stopped ? "stopped" : "done");
+    if (stage === "resultShort") expect(result.messages).toEqual(["Reading."]);
     if (stage.startsWith("result")) {
       expect(result.events.filter((kind: string) => kind === "tool_result")).toHaveLength(1);
       expect(result.events.filter((kind: string) => kind === "assistant")).toHaveLength(1);
@@ -356,7 +358,7 @@ test.each([
         ? ["request", "Please assist.|Again", "Please assist.|Again|Again|Later"]
         : stage === "child"
           ? ["request", "child", "child", "summary"]
-          : approved
+          : approved || stage === "resultShort"
             ? ["request", "summary"]
             : ["request"],
     );

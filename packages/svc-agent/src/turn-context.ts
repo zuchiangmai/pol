@@ -3,7 +3,12 @@ import { SvcFailure } from "@pol/svc-kit";
 import type { AgentJobRow } from "./store.ts";
 
 export const articleStyles = s.array(s.oneOf("question", "example", "idea", "headings", "short-paragraphs", "quotes"), 6);
+export function shortTextsEnabled() {
+  return process.env.POL_AGENT_SHORT_TEXTS !== "0";
+}
+
 export interface TurnContext {
+  readonly replyMode?: string;
   readonly interactionContext?: string;
   readonly articleStyles?: readonly string[];
   readonly projectContext?: string;
@@ -83,6 +88,8 @@ export function cardContext(raw: string | undefined, bot: string | undefined, jo
 }
 
 export function turnContext(input: TurnContext | undefined, id: string | undefined, feedback?: string) {
+  if (input?.replyMode !== undefined && input.replyMode !== "messages" && input.replyMode !== "chat")
+    throw new SvcFailure("bad", "Choose chat or messages.");
   const styles = input?.articleStyles;
   if (styles && !articleStyles.is(styles)) throw new SvcFailure("bad", "Choose a supported writing style.");
   const raw = input?.projectContext;

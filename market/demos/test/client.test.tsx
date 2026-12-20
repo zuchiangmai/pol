@@ -2976,7 +2976,7 @@ test("waiting status is a single noninteractive line that clears when work stops
   device.dispose();
 });
 
-test("optimistically renders user bubble and clears input before start/say resolves, restores draft on error, and keeps awaitingVerification reply visible", async () => {
+test.each([false, true])("renders optimistic input, restores errors and times visible replies, short texts %s", async (short) => {
   await applyLanguages(["en"]);
   const measurements = vi.spyOn(performance, "measure");
   const stage = (name: string) => measurements.mock.calls.find(([key]) => key === `pol:agent:${name}`)?.[1];
@@ -2987,7 +2987,7 @@ test("optimistically renders user bubble and clears input before start/say resol
   const firstBatch = [
     { seq: 1, kind: "user", at: NOW - 2, data: '{"text":"Last week"}' },
     { seq: 2, kind: "done", at: NOW - 1, data: "{}" },
-    { seq: 3, kind: "user", at: NOW, data: '{"text":"Draft today’s schedule"}' },
+    { seq: 3, kind: "user", at: NOW, data: JSON.stringify({ text: "Draft today’s schedule", replyMode: short ? "messages" : "chat" }) },
     { seq: 4, kind: "steer", at: NOW + 1, data: '{"text":"Keep it brief"}' },
   ];
 
@@ -3037,9 +3037,13 @@ test("optimistically renders user bubble and clears input before start/say resol
                 ...firstBatch,
                 {
                   seq: 5,
-                  kind: "assistant",
+                  kind: short ? "tool_result" : "assistant",
                   at: NOW + 5,
-                  data: JSON.stringify({ text: "Today’s schedule is ready.", awaitingVerification: true }),
+                  data: JSON.stringify(
+                    short
+                      ? { tool: "pol_message_user", callId: "m", result: { ok: true }, visibleMessage: "I’m checking the times." }
+                      : { text: "Today’s schedule is ready.", awaitingVerification: true },
+                  ),
                 },
               ],
             };
@@ -3060,7 +3064,7 @@ test("optimistically renders user bubble and clears input before start/say resol
             deliverables: [],
             events: [
               { seq: 6, kind: "steer", at: NOW + 6, data: '{"text":"Add times"}' },
-              { seq: 7, kind: "assistant", at: NOW + 7, data: '{"text":"It starts at noon."}' },
+              { seq: 7, kind: "assistant", at: NOW + 7, data: JSON.stringify({ text: "It starts at noon.", verified: short }) },
               { seq: 8, kind: "done", at: NOW + 8, data: "{}" },
             ],
           };
@@ -3098,15 +3102,17 @@ test("optimistically renders user bubble and clears input before start/say resol
 
   expect(stage("frame")).toBeUndefined();
   releaseStart?.();
-  await vi.waitFor(() => expect(box.textContent).toContain("Today’s schedule is ready."));
+  await vi.waitFor(() => expect(box.textContent).toContain(short ? "I’m checking the times." : "Today’s schedule is ready."));
   expect([...box.querySelectorAll(".dm-user-pill")].filter((node) => node.textContent === "Draft today’s schedule")).toHaveLength(1);
-  expect(box.querySelector(".dm-thinking-row")).toBeNull();
+  expect(box.querySelectorAll(".dm-thinking-row")).toHaveLength(short ? 1 : 0);
   expect(box.textContent).not.toContain("Thinking carefully");
 
   await vi.waitFor(() => expect(stage("frame")).toMatchObject({ detail: { turn: expect.stringMatching(/^[a-f0-9]{16}$/) } }));
   const timing = model.sources.state.getSnapshot().active?.timing;
   expect(timing?.seq).toBe(3);
-  expect(stage("frame")).toMatchObject({ detail: { turn: timing?.turn, streaming: true } });
+  expect(stage("frame")).toMatchObject({ detail: { turn: timing?.turn, streaming: !short } });
+  if (short) expect(stage("frame")).toMatchObject({ detail: { phase: "interim" } });
+  expect(stage("final-frame")).toBeUndefined();
   expect(JSON.stringify(stage("frame"))).not.toMatch(/bob|schedule|dm_opt_1/);
   expect(stage("end")).toBeUndefined();
   await typeRequest(box, "Add times");
@@ -3116,6 +3122,7 @@ test("optimistically renders user bubble and clears input before start/say resol
   expect(finalCursor).toBe(5);
   expect(model.sources.state.getSnapshot().active?.timing?.seq).toBe(3);
   await vi.waitFor(() => expect(stage("end")).toMatchObject({ detail: { turn: timing?.turn, outcome: "done" } }));
+  if (short) await vi.waitFor(() => expect(stage("final-frame")).toMatchObject({ detail: { turn: timing?.turn, phase: "final" } }));
   expect(measurements.mock.calls.filter(([name]) => name === "pol:agent:frame")).toHaveLength(1);
   measurements.mockRestore();
   await typeRequest(box, "Add lunch details");

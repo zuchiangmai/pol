@@ -15,3 +15,13 @@ Adapted for Pol's workspace TS configuration (`erasableSyntaxOnly`, `exactOption
 - `src/runtime-limits.ts`:
   From `packages/adapters/src/runtime/pi/pi-runtime-limits.ts` and `packages/adapters/src/models/endpoints/request-window.ts`.
   Kept `REASONING_MODEL_MAX_TOKENS` and `resolveCompletionMaxTokens` (with private 4,096-token default and 25% context-window output reserve).
+
+## Short texts
+
+The separate `rakazo-context/reply` export in `src/reply.ts` adapts
+[elie222/rakazo at d4db656a](https://github.com/elie222/rakazo/tree/d4db656ac589f1cd03ea3c2bb4ed189f4f92517d) under Apache-2.0 (see LICENSE).
+The guidance and steering come from `packages/adapters/src/runs/assembly/run-replies.prompt.ts`.
+The caller supplies page availability. The mode selector enumerates the supported triggers from
+`packages/core/src/runs/run-state.ts` and falls back to chat for unknown input.
+Interim text helpers from `packages/adapters/src/runs/lifecycle/user-progress.ts` use the existing
+local UTF-16 boundary function. Pol supplies the tool names and restricts eligibility to personal turns.

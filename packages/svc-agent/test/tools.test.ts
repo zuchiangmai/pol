@@ -171,7 +171,7 @@ const HOST_TOOLS = [
   "call",
   "subagents",
 ];
-const BOT_TOOLS = ["personal_memory", "routine_save"];
+const BOT_TOOLS = ["message_user", "personal_memory", "routine_save"];
 
 async function writeToolHarness(...writes: Array<{ readonly path: string; readonly content: string }>) {
   const requests: AgentChatRequest[] = [];
@@ -965,8 +965,15 @@ test("pi-durable exposes the live host schemas only within the session profile, 
     expect(botNames.has("pol_memory_remove")).toBe(false);
     expect(botNames.has("pol_skill_save")).toBe(false);
     for (const name of BOT_TOOLS) {
-      expect(botNames.has(`pol_${name}`)).toBe(true);
+      expect(botNames.has(`pol_${name}`)).toBe(name !== "message_user");
     }
+    await h.provider.call(
+      "start",
+      { id: "dm_" + "1".repeat(32), ask: "Check short texts", bot: "short", replyMode: "messages" },
+      { asker: ALICE, to: CITY },
+    );
+    await h.runner.drain();
+    expect(requests[2]?.tools?.some((t) => t.function.name === "pol_message_user")).toBe(true);
   } finally {
     await h.cleanup();
   }

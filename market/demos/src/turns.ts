@@ -51,6 +51,7 @@ interface DemosAssistantTurn {
   readonly at: number;
   readonly text: string;
   readonly streaming: boolean;
+  readonly replyPhase?: "interim" | "final";
   readonly citations: readonly DemosWebCitation[];
 }
 
@@ -247,8 +248,32 @@ function collectCitationsFromResult(
   }
 }
 
+export function isMessageTool(tool: unknown) {
+  return tool === "pol_message_user" || tool === "message_user";
+}
+
+export function visibleMessage(payload: Record<string, unknown> | undefined) {
+  if (!payload || !isMessageTool(payload.tool) || payload.isError || typeof payload.visibleMessage !== "string") return;
+  if (!isPlainRecord(payload.result) || payload.result.ok !== true || payload.result.error) return;
+  return payload.visibleMessage.trim() || undefined;
+}
+
+export function messageTurnStart(events: DemosTaskDetail["events"]) {
+  const start = events.findLast((event) => event.kind === "user" || event.kind === "routine");
+  if (start) return start.kind === "user" && parseEventJson(start.data)?.replyMode === "messages" ? start.seq : undefined;
+  if (
+    events.some((event) =>
+      event.kind === "assistant"
+        ? parseEventJson(event.data)?.replyMode === "messages"
+        : event.kind === "tool_result" && visibleMessage(parseEventJson(event.data)),
+    )
+  )
+    return 0;
+}
+
 export function parseUserEventPayload(raw: string): {
   readonly resumed?: boolean;
+  readonly replyMode?: "messages";
   readonly text: string;
   readonly attachments: readonly string[];
   readonly localContext: boolean;
@@ -267,6 +292,7 @@ export function parseUserEventPayload(raw: string): {
     text,
     attachments,
     localContext: parsed.localContext === true,
+    ...(parsed.replyMode === "messages" ? { replyMode: "messages" as const } : {}),
     ...(typeof parsed.resumeSeq === "number" && parsed.resumeSeq > 0 ? { resumed: true } : {}),
   };
 }
@@ -330,7 +356,7 @@ function materialReminder(payload: Record<string, unknown>) {
 }
 
 export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly DemosHomeTurn[] {
-  if (!detail) return [];
+  if (!detail || detail.accessError) return [];
 
   const latest = detail.events.findLast((event) => event.kind === "routine");
   const trigger = latest && parseEventJson(latest.data);
@@ -346,6 +372,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
 
   const citationByUrl = new Map<string, DemosWebCitation>();
   let segmentCitationUrls = new Set<string>();
+  let messages = false;
 
   let sawAnyPromptOrTurn = cityEditorial;
   const completedQuestions = new Set<string>();
@@ -393,13 +420,40 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       const hit = citationByUrl.get(url);
       if (hit) out.push(hit);
     }
-    if (out.length === 0 && citationByUrl.size > 0) {
+    if (!messages && out.length === 0 && citationByUrl.size > 0) {
       return [...citationByUrl.values()];
     }
     return out.sort((a, b) => a.index - b.index);
   };
 
   let sawAssistantBubble = false;
+  let previousMessage: number | undefined;
+  const commitMessage = (event: { seq: number; at: number }, text: string, replyPhase: "interim" | "final") => {
+    const prior = previousMessage !== undefined ? turns[previousMessage] : undefined;
+    const citations = currentCitations();
+    if (
+      previousMessage !== undefined &&
+      prior?.kind === "assistant" &&
+      prior.text === text &&
+      turns.findLast((item) => item.kind !== "checkpoint") === prior
+    ) {
+      turns[previousMessage] = { ...prior, citations, replyPhase };
+      return;
+    }
+    previousMessage = turns.length;
+    turns.push({
+      id: `message-${event.seq}`,
+      kind: "assistant",
+      seq: event.seq,
+      at: event.at,
+      text,
+      streaming: false,
+      citations,
+      replyPhase,
+    });
+    sawAssistantBubble = true;
+    sawAnyPromptOrTurn = true;
+  };
   let fallbackText = detail.text?.trim();
   const assistantTurnIndexByEntryId = new Map<string, number>();
   let lastTurnAssistantText: string | undefined;
@@ -423,6 +477,8 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
   for (let i = 0; i < detail.events.length; i++) {
     const ev = detail.events[i];
     if (!ev) continue;
+    if (ev.kind === "question" || ev.kind === "approval_req" || ev.kind === "approval_res" || ev.kind === "user" || ev.kind === "steer")
+      previousMessage = undefined;
 
     if (ev.kind === "question" || ev.kind === "approval_req") {
       pendingAssistant = undefined;
@@ -486,6 +542,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
     }
 
     if (ev.kind === "routine") {
+      messages = false;
       pendingAssistant = undefined;
       lastTurnAssistantText = undefined;
       segmentCitationUrls = new Set<string>();
@@ -527,6 +584,10 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       lastPublication = undefined;
       if (cityEditorial && i === 0 && ev.kind === "user" && detail.events[1]?.kind === "routine") continue;
       const meta = parseUserEventPayload(ev.data);
+      if (ev.kind === "user") {
+        if (messages || meta.replyMode === "messages") citationByUrl.clear();
+        messages = meta.replyMode === "messages";
+      }
       if (skipRoutinePrompt && ev.kind === "user" && meta.text.startsWith("[Routine:")) {
         skipRoutinePrompt = false;
         continue;
@@ -537,7 +598,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       if (!visibleText && meta.attachments.length === 0 && !meta.localContext) continue;
       pendingAssistant = undefined;
       lastTurnAssistantText = undefined;
-      segmentCitationUrls = new Set<string>();
+      if (!messages || ev.kind === "user") segmentCitationUrls = new Set<string>();
       turns.push({
         id: `${ev.kind}-${ev.seq}-${i}`,
         kind: "user",
@@ -572,6 +633,14 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
 
     if (ev.kind === "tool_result") {
       const payload = parseEventJson(ev.data);
+      if (isMessageTool(payload?.tool)) {
+        const text = visibleMessage(payload);
+        if (text && detail.scope === "self" && !draftingRecap) {
+          messages = true;
+          commitMessage(ev, text, "interim");
+        }
+        continue;
+      }
       const callId = typeof payload?.callId === "string" && payload.callId.trim() ? payload.callId.trim() : "";
       const tool = typeof payload?.tool === "string" && payload.tool.trim() ? payload.tool.trim() : "tool";
       const resVal = payload?.result ?? payload?.output ?? {};
@@ -714,6 +783,10 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       }
       const settledText = text || pendingAssistant?.text || "";
       pendingAssistant = undefined;
+      if (messages) {
+        if (settledText) commitMessage(ev, settledText, "final");
+        continue;
+      }
       if (!settledText || settledText === lastTurnAssistantText || repeatsPublication(settledText)) {
         lastTurnAssistantText = undefined;
         continue;
@@ -735,9 +808,14 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
 
     if (ev.kind === "assistant") {
       const payload = parseEventJson(ev.data);
+      if (payload?.replyMode === "messages") messages = true;
       const text = typeof payload?.text === "string" ? payload.text.trim() : "";
       if (!text || repeatsPublication(text)) continue;
       if (draftingRecap) continue;
+      if (messages) {
+        if (payload?.verified === true && !payload.awaitingVerification && !payload.calls) commitMessage(ev, text, "final");
+        continue;
+      }
       if (payload?.awaitingVerification === true) {
         if (detail.state !== "done" && fallbackText === text) fallbackText = undefined;
         if (detail.state === "running" && !(typeof payload?.calls === "number" && payload.calls > 0)) {
@@ -856,7 +934,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
     });
   }
 
-  if (!draftingRecap && !sawAssistantBubble && fallbackText && !repeatsPublication(fallbackText)) {
+  if (!messages && !draftingRecap && !sawAssistantBubble && fallbackText && !repeatsPublication(fallbackText)) {
     turns.push({
       id: `assistant-fallback-${detail.job}`,
       kind: "assistant",
@@ -869,7 +947,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
   }
 
   const liveDraft = detail.draftText?.trim();
-  if (!draftingRecap && liveDraft && detail.state === "running") {
+  if (!messages && !draftingRecap && liveDraft && detail.state === "running") {
     const lastAssistant = [...turns].reverse().find((t): t is DemosAssistantTurn => t.kind === "assistant");
     if (
       !lastAssistant ||
@@ -886,7 +964,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
         citations: currentCitations(),
       });
     }
-  } else if (pendingAssistant && detail.state === "running") {
+  } else if (!messages && pendingAssistant && detail.state === "running") {
     const lastAssistant = [...turns].reverse().find((t): t is DemosAssistantTurn => t.kind === "assistant");
     if (!lastAssistant || lastAssistant.text !== pendingAssistant.text) {
       turns.push({
@@ -1070,6 +1148,7 @@ export function resolveLiveActivityStatus(detail: DemosTaskDetail, turns: readon
 
   if (detail.state === "queued") return { visual: "dots", labelKey: detail.error || "Task queued" };
   if (detail.state !== "running") return { visual: "dots", labelKey: "Thinking carefully" };
+  if (messageTurnStart(detail.events) !== undefined) return { visual: "dots", labelKey: "Working on it" };
 
   const after = start?.seq ?? 0;
   const pending = pendingActivity(detail.events, after);

@@ -19,7 +19,7 @@ import { GroupList, GroupStage } from "./group-chat.tsx";
 import { HomeChatStage, InlinePluginActionsCard } from "./home-chat.tsx";
 import { useDraftReview } from "./learning-panel.tsx";
 import { PaperCanvasPane } from "./paper-canvas.tsx";
-import { type DemosFace, type DemosProps, outcomeErrorMessage, recapPath, recapSourceFor } from "./shared.ts";
+import { botTitleOf, type DemosFace, type DemosProps, outcomeErrorMessage, recapPath, recapSourceFor } from "./shared.ts";
 import { draftFor, draftOwner, personalLearning } from "./store.ts";
 import { useTelegramGuide } from "./telegram-connector.tsx";
 import { useWorkPanel } from "./work.tsx";
@@ -370,6 +370,8 @@ function Workspace(props: DemosProps): ReactNode {
     ) ?? plain;
   const line = renderFactorySlot("city.line", {});
 
+  const editedBot = ui.botEditor?.id ? snap.bots.find((bot) => bot.id === ui.botEditor?.id) : undefined;
+  const initialMode = editedBot?.replyMode ?? (snap.activeBot.replyMode || snap.deletedBots[0]?.replyMode ? "chat" : undefined);
   const onSaveBotEditor = async (removeBot = false): Promise<void> => {
     const ed = ui.botEditor;
     if (!ed) return;
@@ -378,9 +380,10 @@ function Workspace(props: DemosProps): ReactNode {
     if (!name) return;
     const saved = await lifecycle.save({
       ...(ed.id ? { id: ed.id } : {}),
-      name,
+      name: editedBot && name === botTitleOf(editedBot, t) ? editedBot.name : name,
       icon: ed.icon,
       prompt: ed.prompt,
+      ...(initialMode && ed.replyMode ? { replyMode: ed.replyMode } : {}),
     });
     if (!saved) return;
     if (ed.mode === "create" && ed.replaceSourceBotId) {
@@ -756,6 +759,7 @@ function Workspace(props: DemosProps): ReactNode {
           {ui.botEditor ? (
             <BotEditorSheet
               editor={ui.botEditor}
+              replyMode={initialMode && (ui.botEditor.replyMode ?? initialMode)}
               busy={snap.busy || lifecycle.saving || snap.cityClosed}
               onPatch={(patch) => uiActions.patchBotEditor(patch)}
               onSave={(removeBot) => void onSaveBotEditor(removeBot)}
