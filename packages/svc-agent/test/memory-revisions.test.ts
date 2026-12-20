@@ -93,7 +93,7 @@ describe("TurnEnvelopeStore", () => {
     expect(Buffer.from(JSON.stringify(turn4Replay)).equals(Buffer.from(JSON.stringify(turn4Wire)))).toBe(true);
   });
 
-  test("handles messages without user turns, isolates jobs, and cleans up via deleteJob or agent_jobs trigger", () => {
+  test("handles messages without user turns and isolates per-job deletion", () => {
     const db = openDb();
     const envelopes = new TurnEnvelopeStore(db);
     let called = false;
@@ -110,38 +110,37 @@ describe("TurnEnvelopeStore", () => {
       ),
     ).toEqual(noUsers);
     expect(called).toBe(false);
-    expect(envelopes.attachJobCleanupTrigger()).toBe(false);
 
     envelopes.sealOrReplay("ag_a", 1, () => " suffix-a", 10);
     envelopes.sealOrReplay("ag_b", 1, () => " suffix-b", 10);
     expect(envelopes.deleteJob("ag_a")).toBe(1);
     expect(envelopes.get("ag_a", 1)).toBeUndefined();
     expect(envelopes.get("ag_b", 1)).toBe(" suffix-b");
+  });
 
+  test("resetting a city's history removes only its sealed envelopes", () => {
     const root = mkdtempSync(join(tmpdir(), "memory-revisions-"));
     closers.push(() => rmSync(root, { recursive: true, force: true }));
     const dbPath = join(root, "agent.sqlite");
     const agentStore = new AgentStore(dbPath);
     closers.push(() => agentStore.close());
-    const created = agentStore.createJob({
-      city: "city_zuzalu",
+    const request = {
       asker: "did:example:owner",
       bot: "editor",
       ask: "hello",
       slot: "main",
       think: false,
       now: 1,
-    });
-    const sharedDb = new DatabaseSync(dbPath);
-    closers.push(() => {
-      if (sharedDb.isOpen) sharedDb.close();
-    });
-    const linked = new TurnEnvelopeStore(sharedDb);
-    expect(linked.attachJobCleanupTrigger()).toBe(true);
-    linked.sealOrReplay(created.job.id, 1, () => " sealed", 2);
-    expect(linked.get(created.job.id, 1)).toBe(" sealed");
+    };
+    const { job } = agentStore.createJob({ ...request, city: "city_zuzalu" });
+    const { job: other } = agentStore.createJob({ ...request, city: "other" });
+    const linked = agentStore.turnEnvelopes;
+    linked.sealOrReplay(job.id, 1, () => " sealed", 2);
+    linked.sealOrReplay(other.id, 1, () => " kept", 2);
+    expect(linked.get(job.id, 1)).toBe(" sealed");
     agentStore.resetAgentHistory("city_zuzalu", () => {});
-    expect(linked.get(created.job.id, 1)).toBeUndefined();
+    expect(linked.get(job.id, 1)).toBeUndefined();
+    expect(linked.get(other.id, 1)).toBe(" kept");
   });
 
   test("skips synthetic tool-image user messages when locating lastUserIndex and replaying envelopes", () => {

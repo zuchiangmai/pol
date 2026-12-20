@@ -193,8 +193,8 @@ test("a personal bot finishes three drafts after a fallback, a remount and a mon
   expect(paused.state).toBe("waiting_approval");
   const callId = asObject(paused.question)?.callId;
   if (typeof callId !== "string") throw new Error("Missing question.");
-  const december = { city, month: "2026-12", quota: path, agent, now: time, invoice: invoice.slice() };
-  const pending = audit(december);
+  const december = { city, month: "2026-12", quota: path, root, now: time, invoice: invoice.slice() };
+  const pending = await audit(december);
   expect(pending.cohort).toMatchObject({
     approvalWaitMs: { n: 0, p50: null, p95: null },
     accepted: 1,
@@ -228,9 +228,9 @@ test("a personal bot finishes three drafts after a fallback, a remount and a mon
   expect(attempts).toBe(13);
   expect(ledger.totals(city).used).toBe(0);
   expect(ledger.totals(asker).spent).toBe(36154);
-  const finished = audit({ ...december, now: time });
+  const finished = await audit({ ...december, now: time });
   expect(finished.calendar).toEqual(pending.calendar);
-  expect(audit({ ...december, city: "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb" }).cohort.accepted).toBe(0);
+  expect((await audit({ ...december, city: "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb" })).cohort.accepted).toBe(0);
   expect(finished.cohort).toMatchObject({
     accepted: 1,
     verified: 1,
@@ -247,7 +247,7 @@ test("a personal bot finishes three drafts after a fallback, a remount and a mon
   });
   expect(finished.cohort.approvalWaitMs.p50).toBeGreaterThan(59_000);
   expect(finished.cohort.approvalWaitMs.p95).toBeLessThan(61_000);
-  const january = audit({ ...december, month: "2027-01", now: time, invoice: invoice.slice(2) });
+  const january = await audit({ ...december, month: "2027-01", now: time, invoice: invoice.slice(2) });
   expect(january.calendar).toMatchObject({ attempts: 10, accountMismatches: 0, net: 36154, estimated: 0 });
   expect(january.cohort.accepted).toBe(0);
   expect(january.cohort.approvalWaitMs.n).toBe(0);

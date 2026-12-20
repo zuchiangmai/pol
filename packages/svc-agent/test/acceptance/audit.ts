@@ -2,11 +2,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
+import { openControlReader } from "../../src/control.ts";
 
 interface AuditOptions {
   readonly city: string;
   readonly quota: string;
-  readonly agent: string;
+  readonly root: string;
   readonly month: string;
   readonly now?: number;
   readonly invoice?: unknown;
@@ -108,81 +109,55 @@ function quantiles(values: number[]) {
   return { n: values.length, p50: at(0.5), p95: at(0.95) };
 }
 
-function cohort(host: DatabaseSync, db: DatabaseSync, city: string, start: number, end: number) {
-  const tasks = host
-    .prepare(`
-    select j.id as job_id, j.task_id, j.created_at as firstAt, j.state as job_state, j.updated_at,
-      1 + (
-        select count(*) from agent_events e where e.job_id = j.id and (
-          e.kind = 'approval_res'
-          or (e.kind = 'user' and json_extract(e.payload_json, '$.resumeSeq') is not null)
-          or (e.kind = 'user' and json_extract(e.payload_json, '$.restoredSeq') is not null)
-        )
-      ) as n,
-      case
-        when j.state in ('done', 'stopped', 'failed', 'waiting_approval') then j.state
-        else null
-      end as result,
-      coalesce(
-        (select max(e.at) from agent_events e where e.job_id = j.id and e.kind in ('done', 'stopped', 'error')),
-        j.updated_at
-      ) as finished_at,
-      j.state as state,
-      case when j.state = 'done' then 1 else 0 end as ok,
-      (select count(*) from agent_events e where e.job_id = j.id and e.kind = 'deliverable') as outputs,
-      (select min(e.at) from agent_events e where e.job_id = j.id and e.kind = 'deliverable') as firstDraft
-    from agent_jobs j
-    where j.city = ? and j.task_id is not null and j.created_at >= ? and j.created_at < ?
-  `)
-    .all(city, start, end);
+function cohort(host: Awaited<ReturnType<typeof openControlReader>>, db: DatabaseSync, city: string, start: number, end: number) {
   const states: Record<string, number> = {};
   const finished: number[] = [],
-    first: number[] = [];
+    first: number[] = [],
+    waits: number[] = [];
   const ids: string[] = [],
-    jobIds: string[] = [],
     draftIds: string[] = [];
   let verified = 0,
     drafts = 0,
     resumed = 0,
     resumedVerified = 0;
-  for (const task of tasks) {
-    ids.push(String(task.task_id));
-    jobIds.push(String(task.job_id));
-    const isDraftTask = task.firstDraft !== null;
-    if (isDraftTask) draftIds.push(String(task.task_id));
-    const success = task.result === "done" && task.ok === 1;
-    const state = success
-      ? "verified"
-      : task.state === "stopped" && task.ok === 0 && task.result !== "done"
-        ? "stopped"
-        : task.result === "done"
-          ? "unverified"
-          : String(task.result ?? task.state);
-    states[state] = (states[state] ?? 0) + 1;
-    if (Number(task.n) > 1) resumed++;
-    if (!success) continue;
-    verified++;
-    if (Number(task.n) > 1) resumedVerified++;
-    finished.push(Math.max(0, Number(task.finished_at) - Number(task.firstAt)));
-    if (isDraftTask) {
-      drafts += Number(task.outputs);
-      if (task.firstDraft !== null) first.push(Math.max(0, Number(task.firstDraft) - Number(task.firstAt)));
+  for (const job of host.jobs(city)) {
+    if (!job.taskId || job.createdAt < start || job.createdAt >= end) continue;
+    ids.push(job.taskId);
+    let requestedAt: number | undefined, finishedAt: number | undefined, firstDraft: number | undefined;
+    let continued = false,
+      outputs = 0;
+    for (const { kind, at, data } of host.eventsAfter(job.id, 0)) {
+      if (kind === "approval_req") requestedAt = Math.max(requestedAt ?? at, at);
+      if (kind === "approval_res") {
+        continued = true;
+        if (requestedAt !== undefined) waits.push(at - requestedAt);
+      }
+      if (kind === "user" && !continued) {
+        const input = JSON.parse(data);
+        continued = input?.resumeSeq != null || input?.restoredSeq != null;
+      }
+      if (kind === "done" || kind === "stopped" || kind === "error") finishedAt = Math.max(finishedAt ?? at, at);
+      if (kind === "deliverable") {
+        outputs++;
+        firstDraft = Math.min(firstDraft ?? at, at);
+      }
     }
+    const state = job.state === "done" ? "verified" : job.state;
+    states[state] = (states[state] ?? 0) + 1;
+    if (continued) resumed++;
+    if (outputs) draftIds.push(job.taskId);
+    if (state !== "verified") continue;
+    verified++;
+    if (continued) resumedVerified++;
+    finished.push(Math.max(0, (finishedAt ?? job.updatedAt) - job.createdAt));
+    drafts += outputs;
+    if (firstDraft !== undefined) first.push(Math.max(0, firstDraft - job.createdAt));
   }
   const costs = db.prepare(`${charges}
     select count(*) attempts,coalesce(sum(net),0) net,
      count(*) filter(where state in ('pending','held')) unresolved
     from charges where task in (select value from json_each(?))`);
-  const cohortIds = JSON.stringify(ids);
-  const waits = host
-    .prepare(`
-    select res.at - max(req.at) as delay
-    from agent_events res
-    join agent_events req on req.job_id = res.job_id and req.kind = 'approval_req' and req.seq < res.seq
-    where res.kind = 'approval_res' and res.job_id in (select value from json_each(?))
-    group by res.job_id, res.seq`)
-    .all(JSON.stringify(jobIds));
-  const totals = costs.get(cohortIds);
+  const totals = costs.get(JSON.stringify(ids));
   const writing = costs.get(JSON.stringify(draftIds));
   if (!totals || !writing) throw new Error("Missing task cost aggregate.");
   return {
@@ -200,11 +175,11 @@ function cohort(host: DatabaseSync, db: DatabaseSync, city: string, start: numbe
     costPerDraft: drafts && writing.unresolved === 0 ? Number(writing.net) / drafts : null,
     firstDraftMs: quantiles(first),
     finishedMs: quantiles(finished),
-    approvalWaitMs: quantiles(waits.map((r) => Number(r.delay))),
+    approvalWaitMs: quantiles(waits),
   };
 }
 
-export function audit(opts: AuditOptions) {
+export async function audit(opts: AuditOptions) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(opts.month)) throw new Error("Use a UTC month in YYYY-MM format.");
   const date = new Date(opts.month + "-01T00:00:00.000Z");
   const month = date.getUTCFullYear() * 12 + date.getUTCMonth();
@@ -212,9 +187,9 @@ export function audit(opts: AuditOptions) {
   const end = date.setUTCMonth(date.getUTCMonth() + 1);
   const ledger = new DatabaseSync(opts.quota, { readOnly: true });
   try {
-    const host = new DatabaseSync(opts.agent, { readOnly: true });
+    const host = await openControlReader(opts.root);
     try {
-      for (const db of [ledger, host]) db.exec("pragma query_only=on; begin");
+      ledger.exec("pragma query_only=on; begin");
       const breakdown = ledger
         .prepare(`${charges}
         select service,purpose,count(*) attempts,sum(net) net,sum(held) held,sum(pending) pending,
@@ -231,7 +206,7 @@ export function audit(opts: AuditOptions) {
         supplier: compare(ledger, month, opts.invoice),
       };
     } finally {
-      host.close();
+      await host.close();
     }
   } finally {
     ledger.close();
@@ -243,7 +218,6 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   if (!month || !city || !root || extra || !city.startsWith("did:"))
     throw new Error("Usage: audit.ts YYYY-MM <city-did> <snapshot-root> [receipts.json]");
   const quota = join(root, "quota", city.replace(/[^A-Za-z0-9._-]/g, "_") + ".sqlite");
-  const agent = join(root, "host.sqlite");
-  const report = audit({ month, city, quota, agent, ...(invoice ? { invoice: JSON.parse(readFileSync(invoice, "utf8")) } : {}) });
+  const report = await audit({ month, city, quota, root, ...(invoice ? { invoice: JSON.parse(readFileSync(invoice, "utf8")) } : {}) });
   console.log(JSON.stringify(report, null, 2));
 }

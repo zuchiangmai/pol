@@ -34,7 +34,7 @@ The fixture prices a text response at 22 millionths and an image at 12,000 milli
 
 ## Check a UTC month
 
-Use a consistent, private snapshot of a single host root, including the city's quota database under `quota/` and the corresponding host database. Preserve SQLite sidecars where necessary or use completed SQLite backups. Use snapshots from the same cutoff. The two databases have independent transactions. A snapshot taken while a task is still running may show pending work.
+Use a private snapshot of one host root that includes the city's quota database under `quota/` and Pi's task and conversation database at `agent/durable.sqlite`. Preserve SQLite sidecars where necessary or use completed SQLite backups. Use snapshots from the same cutoff. The two databases have independent transactions. A snapshot taken while a task is still running may show pending work.
 
 ```sh
 node --experimental-strip-types packages/svc-agent/test/acceptance/audit.ts \

@@ -1,6 +1,7 @@
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import type { AgentJobRow } from "./store.ts";
 
 function removeConversations(path: string, city: string, jobs: string) {
   if (!existsSync(path)) return;
@@ -46,17 +47,16 @@ export function removeAgentJobs(
   db: DatabaseSync,
   root: string | undefined,
   city: string,
+  rows: readonly Pick<AgentJobRow, "id" | "owner">[],
   removeFiles: (job: string, owner: string) => void,
 ) {
   const hasColumn = (table: string, column: string) => db.prepare("select 1 from pragma_table_info(?) where name=?").get(table, column);
   if (hasColumn("agent_bot_sessions", "city")) db.prepare("delete from agent_bot_sessions where city=?").run(city);
-  db.prepare("delete from agent_client_requests where city=?").run(city);
-  const rows = db.prepare("select id, coalesce(owner_did,asker) as owner from agent_jobs where city=?").all(city);
   if (!rows.length) return;
   const jobs = JSON.stringify(rows.map((row) => row.id));
   if (root) {
     const agent = join(root, "agent");
-    removeConversations(join(agent, "durable.sqlite"), city, JSON.stringify(rows));
+    removeConversations(join(agent, "durable.sqlite"), city, JSON.stringify(rows.map(({ id, owner }) => ({ id, owner }))));
     if (hasColumn("agent_runs", "workflow_key") && hasColumn("agent_runs", "job_id")) {
       const paths = db
         .prepare(`select workflow_key from agent_runs where job_id in (select value from json_each(?))
@@ -69,11 +69,10 @@ export function removeAgentJobs(
     }
   }
   for (const { id, owner } of rows) {
-    if (typeof id === "string" && typeof owner === "string" && /^[\w-]+$/.test(id)) removeFiles(id, owner);
+    if (/^[\w-]+$/.test(id)) removeFiles(id, owner);
   }
   for (const table of [
-    "agent_checkpoint_states",
-    "agent_events",
+    "agent_turn_envelopes",
     "agent_inputs",
     "agent_runs",
     "agent_checks",
@@ -83,5 +82,4 @@ export function removeAgentJobs(
   ]) {
     if (hasColumn(table, "job_id")) db.prepare(`delete from ${table} where job_id in (select value from json_each(?))`).run(jobs);
   }
-  db.prepare("delete from agent_jobs where city=?").run(city);
 }

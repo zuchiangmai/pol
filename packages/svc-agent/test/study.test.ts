@@ -362,6 +362,11 @@ test("new project tasks and continuing a chat preserve completed lessons across 
   expect(await read()).toEqual(updated);
   store.updateJob(a.job, { state: "done", updatedAt: 7 });
   expect(await read()).toEqual(updated);
+  store.updateJob(a.job, { deliverables: [], updatedAt: 8 });
+  const changed = await read();
+  expect(changed).toMatchObject({ learned: "[]", pending: true });
+  expect(JSON.parse(String(changed.state)).evidence).toEqual([b]);
+  expect((await save(JSON.parse(String(updated.state)), String(updated.revision))).conflict).toBe(true);
 });
 
 test("status advertises only study identifiers to the direct owner, with no configuration or draft data", async () => {

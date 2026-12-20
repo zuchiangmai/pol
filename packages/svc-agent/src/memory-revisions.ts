@@ -105,17 +105,4 @@ export class TurnEnvelopeStore {
     if (!this.db.isOpen) return 0;
     return Number(this.db.prepare("delete from agent_turn_envelopes where job_id = ?").run(jobId).changes ?? 0);
   }
-
-  attachJobCleanupTrigger(): boolean {
-    if (!this.db.isOpen) return false;
-    const row = this.db.prepare("select 1 from sqlite_master where type = 'table' and name = 'agent_jobs' limit 1").get();
-    if (!row) return false;
-    this.db.exec(`
-      create trigger if not exists agent_turn_envelopes_job_removed
-      after delete on agent_jobs begin
-        delete from agent_turn_envelopes where job_id = old.id;
-      end;
-    `);
-    return true;
-  }
 }
