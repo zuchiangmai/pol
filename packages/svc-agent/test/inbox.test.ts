@@ -373,6 +373,48 @@ test("an unrelated pending write cannot hold a committed conversation or its sub
   }
 });
 
+test("disconnect releases a subscriber during a blocked commit and closing Pi ends an idle stream", async () => {
+  const h = await mount(workspace());
+  const { job } = h.store.createJob({ city, asker, slot: "main", think: false, ask: "First", now: 1 });
+  const db = await h.store.openDurableStorage();
+  const commit = db.commit.bind(db);
+  let release!: () => void;
+  const gate = new Promise<void>((done) => {
+    release = done;
+  });
+  const start = (signal: AbortSignal) => {
+    const stream = h.provider.watch?.("get", { job: job.id }, { asker, to: city }, signal)[Symbol.asyncIterator]();
+    if (!stream) throw new Error("Missing stream");
+    return stream;
+  };
+  const idle = new AbortController();
+  const waiting = start(idle.signal);
+  expect((await waiting.next()).done).toBe(false);
+  db.commit = async (...args) => {
+    await gate;
+    return commit(...args);
+  };
+  try {
+    h.store.appendEvent(job.id, "user", { text: "Second" }, 2);
+    const disconnect = new AbortController();
+    const blocked = start(disconnect.signal).next();
+    await new Promise((resolve) => setImmediate(resolve));
+    disconnect.abort();
+    expect(await Promise.race([blocked, new Promise((resolve) => setImmediate(resolve))])).toMatchObject({ done: true });
+    release();
+    await h.store.persist();
+    db.commit = commit;
+    expect((await waiting.next()).done).toBe(false);
+    const closed = waiting.next();
+    await h.store.runtime.harness.close(BACKGROUND_CONTEXT);
+    expect(await Promise.race([closed, new Promise((resolve) => setImmediate(resolve))])).toMatchObject({ done: true });
+  } finally {
+    idle.abort();
+    release();
+    db.commit = commit;
+  }
+});
+
 test("a rejected host commit leaves no Pi display record on disk or in the live read model", async () => {
   const root = workspace();
   const h = await mount(root);
@@ -400,7 +442,7 @@ test("get and watch publish the captured Pi commit even while a later append is 
   const h = await mount(workspace());
   const {
     job: { id: job },
-  } = h.store.createJob({ city, asker, slot: "main", think: false, ask: "First", now: 1 });
+  } = h.store.createJob({ city, asker, bot: "pol", slot: "main", think: false, ask: "First", now: 1 });
   const ctx = { asker, to: city };
   const db = await h.store.openDurableStorage();
   const commit = db.commit.bind(db);
@@ -427,7 +469,7 @@ test("get and watch publish the captured Pi commit even while a later append is 
     const get = h.provider.call("get", { job, after: 1 }, ctx);
     await new Promise((done) => setImmediate(done));
     h.store.transaction(() => {
-      h.store.appendEvent(job, "user", { text: "Third" }, 3);
+      h.store.appendEvent(job, "routine", { text: "Third" }, 3);
       h.store.updateJob(job, { state: "running", updatedAt: 3 });
     });
     const early: string[] = [];
@@ -446,6 +488,7 @@ test("get and watch publish the captured Pi commit even while a later append is 
       first: Array(2).fill({ state: "queued", events: [{ seq: 2 }] }),
       early: [],
     });
+    for (const frame of first) expect(frame).toMatchObject({ events: [{ data: expect.stringContaining('"inChat":true') }] });
     releaseSecond();
     expect(await list).toMatchObject({ jobs: [{ state: "running" }] });
     expect(await empty).toMatchObject({ state: "running", events: [] });

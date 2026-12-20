@@ -184,9 +184,11 @@ test("Pi is the sole assistant and tool input ledger across restart, restore and
   cold.appendEvent(peer.id, "assistant", ref, 9);
   await expect(cold.transcript(peer)).rejects.toThrow(/Conversation unavailable/);
   await expect(cold.transcript({ ...current, owner: "other" })).rejects.toThrow(/Conversation unavailable/);
-  await expect(cold.transcript({ ...current, textRef: { conversationId, entryId: userId } }, 6)).rejects.toThrow(
-    /Assistant reply unavailable/,
-  );
+  const wrong = { conversationId, entryId: userId };
+  expect((await cold.transcript({ ...current, textRef: wrong }, 6)).job.text).toBe("Native answer");
+  cold.updateJob(job.id, { text: wrong, updatedAt: 9 });
+  await expect(cold.transcript(current, 6)).rejects.toThrow(/Assistant reply unavailable/);
+  cold.updateJob(job.id, { text: textRef, updatedAt: 9 });
   cold.appendEvent(job.id, "tool_result", { ...ref, entryId: resultId, tool: "different", callId: "draft" }, 10);
   await expect(cold.transcript(current, 7)).rejects.toThrow(/Tool result unavailable/);
   cold.appendEvent(job.id, "assistant", { ...ref, entryId: "123" }, 11);

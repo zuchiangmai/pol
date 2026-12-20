@@ -225,7 +225,8 @@ export class JobControls {
     if (!current?.state.job) return;
     await current.committed;
     if (this.failure) throw this.failure;
-    return { job: structuredClone(current.state.job), events: current.rows.slice(Math.max(0, after), current.state.seq) };
+    const through = current.state.seq;
+    return { job: structuredClone(current.state.job), through, events: current.rows.slice(Math.max(0, after), through) };
   }
   get(id: string) {
     return this.changes.get(id)?.state ?? this.records.get(id)?.state;
@@ -284,6 +285,10 @@ export class JobControls {
       delete state.approvalInput;
     }
     return event;
+  }
+
+  firstEvent(key: string, matches: (event: AgentEventRow) => boolean) {
+    return this.records.get(key)?.rows.find(matches) ?? this.changes.get(key)?.events.find(matches);
   }
 
   lastEvent(key: string, matches: (event: AgentEventRow) => boolean) {

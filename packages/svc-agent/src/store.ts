@@ -999,7 +999,8 @@ export class AgentStore {
   async transcript(job: AgentJobRow, after = 0) {
     const frame = await this.controls.snapshot(job.id, after);
     if (!frame || frame.job.city !== job.city || frame.job.owner !== job.owner) throw new SvcFailure("none", "Conversation unavailable.");
-    return readTranscript(frame.job, frame.events.map(publicEvent), this.controls.storage);
+    const view = await readTranscript(frame.job, frame.events.map(publicEvent), this.controls.storage);
+    return { ...view, through: frame.through };
   }
 
   async draftAttempts(jobId: string) {
@@ -1495,17 +1496,17 @@ export class AgentStore {
       );
   }
 
-  recapTrigger(jobId: string) {
+  recapTrigger(jobId: string, through = Infinity) {
     if (!this.db.isOpen) return;
     return this.controls.lastEvent(jobId, (event) => {
-      if (event.kind !== "routine") return false;
+      if (event.kind !== "routine" || event.seq > through) return false;
       const trigger = JSON.parse(event.data);
       return trigger.recap?.id != null || !!asObject(trigger.waitingFor);
     })?.data;
   }
 
-  recap(jobId: string) {
-    const trigger = this.recapTrigger(jobId);
+  recap(jobId: string, through?: number) {
+    const trigger = this.recapTrigger(jobId, through);
     return trigger ? recapSource(trigger) : undefined;
   }
 
@@ -1528,8 +1529,9 @@ export class AgentStore {
     return [job.ask, edits].filter(Boolean).join("\n\n");
   }
 
-  hasBackgroundOrigin(jobId: string) {
-    return this.eventsAfter(jobId, 0).find((e) => !["user", "steer", "checkpoint"].includes(e.kind))?.kind === "routine";
+  hasBackgroundOrigin(jobId: string, through = Infinity) {
+    const origin = this.controls.firstEvent(jobId, (e) => !["user", "steer", "checkpoint"].includes(e.kind));
+    return origin?.kind === "routine" && origin.seq <= through;
   }
 
   requestEvents(jobId: string) {
