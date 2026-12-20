@@ -2,6 +2,18 @@ import { recordSlug } from "@pol/contract/routes";
 import { sha256, toHex, utf8 } from "@pol/zu";
 import { type Infer, s } from "../schema.ts";
 
+import { type Creator, classifyCreatorRole } from "./creator.ts";
+
+export function recapHeadline(title: string, creators?: readonly Creator[]): string {
+  for (const person of creators ?? []) {
+    const name = person.name?.trim();
+    if (!name || classifyCreatorRole(person.roleName) !== "speaker") continue;
+    const prefix = name + " on ";
+    if (title.startsWith(prefix)) return title.slice(prefix.length).trim() || title;
+  }
+  return title;
+}
+
 export const RECAP_TASK_PREFIX = "[Event recap ";
 export const RECAP_DEFAULT_DELAY = 30;
 export const RECAP_BOT = "pol";
@@ -144,6 +156,7 @@ export const RecapEdition = s.object({
   captions: s.optional(s.array(RecapCaptionLine, 12_000)),
   captionTracks: s.optional(s.array(s.object({ lang: s.text(35), lines: s.array(s.text(4000), 12000) }), 8)),
   slideCount: s.optional(s.int()),
+  subtitle: s.optional(s.text(160)),
   lead: s.optional(s.string(2000)),
   blocks: s.array(RecapBlock, 360),
 });

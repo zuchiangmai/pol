@@ -50,7 +50,7 @@ import {
 import { calendarFromHeld, coordinatorAt, type DomainCalendarSnap, type Happening, ref, seasonRefsFromHeld } from "./events.ts";
 import { formatLiveReportSummary, LIVE_PACK_TYPE, type LiveReport, LiveReports, liveReportArchiveKey } from "./live.ts";
 import { cleanManuscript, type Manuscript } from "./manuscript.ts";
-import { recapBlockId } from "./recap.ts";
+import { recapBlockId, recapHeadline } from "./recap.ts";
 import { SpaceItems } from "./spaces.ts";
 import {
   defaultVenueReelTitle,
@@ -165,6 +165,7 @@ export interface DeckArticleContent {
   readonly lang: string;
   readonly manuscript?: Manuscript;
   readonly title?: string;
+  readonly subtitle?: string;
   readonly lead?: string;
   readonly sections: readonly DeckArticleSection[];
 }
@@ -817,6 +818,7 @@ export function readDeckArticle(bytes: Uint8Array): DeckArticleContent | undefin
   return {
     lang: value.lang,
     ...(edited && manuscript ? { manuscript } : {}),
+    ...(manuscript?.subtitle ? { subtitle: manuscript.subtitle } : {}),
     ...(title !== "" ? { title } : {}),
     ...(lead !== "" ? { lead } : {}),
     sections,
@@ -1889,7 +1891,7 @@ export function archiveMaterialsUnit(
                     : {}),
                   kind: "text",
                   workKind: recapKind,
-                  title: recapTitle,
+                  title: recapKind === "recap" ? recapHeadline(recapTitle, topCredits.creator) : recapTitle,
                   excerpt: recapAbout || about,
                   ...(recapCover?.cid
                     ? {
@@ -2186,7 +2188,7 @@ export function archiveMaterialsUnit(
                 : {}),
               kind: "text",
               workKind: resolvedWorkKind,
-              title: resolvedTitle,
+              title: resolvedWorkKind === "recap" ? recapHeadline(resolvedTitle, topCredits.creator) : resolvedTitle,
               excerpt: resolvedAbout,
               ...(cover?.cid
                 ? {

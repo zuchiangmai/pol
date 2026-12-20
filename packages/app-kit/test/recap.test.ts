@@ -1,6 +1,6 @@
 import { sha256, toHex, utf8 } from "@pol/zu";
 import { expect, test } from "vitest";
-import { type RecapSource, readRecapEdition, recapSlidesHref, resolveRecordSlug } from "../src/index.ts";
+import { type RecapSource, readRecapEdition, recapHeadline, recapSlidesHref, resolveRecordSlug } from "../src/index.ts";
 
 const ref = "did:zu:author~slides";
 const pages = Array.from({ length: 32 }, (_, i) => ({ cid: `slide-${i + 1}`, slide: i + 1, size: 25, mime: "image/png", ref }));
@@ -49,4 +49,15 @@ test("the original deck link resolves in Archive even after a title change", () 
       () => "Updated title",
     ),
   ).toBe(id);
+});
+
+test("Recap headlines drop a repeated speaker prefix only when the attribution matches", () => {
+  const speaker = { name: "Alex (A.)", roleName: "Speaker" };
+  const title = "Alex (A.) on Keeping Time";
+  expect(recapHeadline(title, [speaker])).toBe("Keeping Time");
+  expect(recapHeadline(title, [{ ...speaker, roleName: "Editor" }])).toBe(title);
+  expect(recapHeadline(title, [{ name: "Alex", roleName: "Speaker" }])).toBe(title);
+  expect(recapHeadline(title)).toBe(title);
+  expect(recapHeadline("Alex (A.) on ", [speaker])).toBe("Alex (A.) on ");
+  expect(recapHeadline("An essay by Alex (A.) on time", [speaker])).toBe("An essay by Alex (A.) on time");
 });
