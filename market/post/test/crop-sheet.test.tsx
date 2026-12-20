@@ -383,7 +383,7 @@ test("PostPage exposes crop entries on media thumbs, Material Studio cards, and 
             useCity: hookOf({ did: "did:zu:city", name: "zuchiangmai.com", loaded: true, resident: true, roles: [] }),
             useFile: (cid) => (cid ? `blob:${cid}` : undefined),
           })}
-          sub=""
+          sub="write"
           useStudio={hookOf(studioCell)}
           useNames={hookOf(cell({ of: (d: string) => d.slice(-4) }))}
           useSignIn={hookOf(cell(null))}

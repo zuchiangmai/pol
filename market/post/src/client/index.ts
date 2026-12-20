@@ -102,15 +102,18 @@ export function apply(ctx: Context): void {
   const face = (): PostFace => ({
     hooks: { studio: model.sources.studio, names, signIn },
     clearSignIn,
-    createDraft: async (initialText, scheduledAt, targets, relations) =>
+    createDraft: async (initialText, scheduledAt, targets, relations, media, format) =>
       (
         await cmds.create({
+          ...(media ? { media } : {}),
+          ...(format ? { format } : {}),
           ...(typeof initialText === "string" ? { text: initialText } : Array.isArray(initialText) ? { segments: initialText } : {}),
           ...(scheduledAt !== undefined ? { scheduledAt } : {}),
           ...(targets ? { targets } : {}),
           ...relationsOf(relations ?? {}),
         })
       ).id,
+
     prepareEditions: (args) => cmds.prepareEditions(args),
     saveDraft: async (draft) => {
       const existing = model.sources.studio.getSnapshot().drafts.find((d) => d.id === draft.id);
@@ -174,6 +177,10 @@ export function apply(ctx: Context): void {
           ...(video.height !== undefined ? { height: video.height } : {}),
           size: video.bytes.byteLength,
         });
+      }
+      if (file.type.startsWith("audio/")) {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        return cmds.uploadMedia({ bytes, mime: file.type, alt: file.name, origin: "local", size: bytes.byteLength });
       }
       const { bytes, mime } = await readFileBytes(file);
       const meta = probeImageMeta(bytes);
@@ -326,6 +333,7 @@ export function apply(ctx: Context): void {
           ...(Object.keys(slideTexts).length > 0 ? { slideTexts } : {}),
           ...(input.targets ? { targets: input.targets } : {}),
           ...(input.preferredLang ? { preferredLang: input.preferredLang } : {}),
+          ...(input.exactLang ? { exactLang: true } : {}),
         })
       ).id;
     },

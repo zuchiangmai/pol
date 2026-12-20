@@ -10,7 +10,7 @@ import {
   eligibleEditions,
   type TargetEdition,
 } from "../edition-lock.ts";
-import { accountOf, type PostDraft, type PostSnapshot, type SocialPlatform, targetKey } from "../model.ts";
+import { accountOf, type DraftTarget, type PostDraft, type PostSnapshot, type SocialPlatform, targetKey } from "../model.ts";
 import type { PostTranslate } from "./loupe.tsx";
 import { openDraftInZuPost } from "./zupost-bridge.ts";
 
@@ -28,14 +28,16 @@ interface EditionSheetProps {
   readonly snap: PostSnapshot;
   readonly platforms: Readonly<Record<SocialPlatform, string>>;
   readonly entityId?: string;
+  readonly available?: readonly DraftTarget[];
   readonly prepare: (input: EditionRequest) => Promise<EditionPlan>;
   readonly close: () => void;
   readonly t: PostTranslate;
 }
 
-function capture(draft: PostDraft, snap: PostSnapshot, entityId?: string) {
-  const editions = eligibleEditions(draft, snap, entityId);
-  const rows = draft.targets.map((target): TargetEdition => {
+function capture(draft: PostDraft, snap: PostSnapshot, available?: readonly DraftTarget[]) {
+  const choices = available ?? draft.targets;
+  const selected = new Set(draft.targets.map(targetKey));
+  const rows = choices.map((target): TargetEdition => {
     const account = accountOf(snap.platforms, target);
     return {
       ...target,
@@ -45,11 +47,11 @@ function capture(draft: PostDraft, snap: PostSnapshot, entityId?: string) {
       updatedAt: draft.updatedAt,
     };
   });
-  return { editions, rows, updatedAt: draft.updatedAt };
+  return { draft, snap, rows, selected, updatedAt: draft.updatedAt };
 }
 
-export function EditionSheet({ draft, snap, platforms, prepare, close, t, entityId }: EditionSheetProps): ReactNode {
-  const [selection, setSelection] = useState(() => capture(draft, snap, entityId));
+export function EditionSheet({ draft, snap, platforms, prepare, close, t, entityId, available }: EditionSheetProps): ReactNode {
+  const [selection, setSelection] = useState(() => capture(draft, snap, available));
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const alive = useRef(false);
@@ -59,25 +61,35 @@ export function EditionSheet({ draft, snap, platforms, prepare, close, t, entity
       alive.current = false;
     };
   }, []);
-  const { editions, rows, updatedAt } = selection;
+  const { rows, updatedAt, selected } = selection;
+  const checked = rows.filter((row) => selected.has(targetKey(row)));
+  const editions = eligibleEditions({ ...selection.draft, targets: checked }, selection.snap, entityId);
+  const entity = draftEntity(snap, checked, entityId);
+  const mixed = checked.length > 0 && !entity;
   const stale =
     updatedAt !== draft.updatedAt ||
-    rows.some(
+    (!mixed && checked.some((row) => !editions.some((d) => d.id === row.draftId))) ||
+    checked.some(
       (row) =>
+        (available && !available.some((target) => targetKey(target) === targetKey(row))) ||
         snap.drafts.find((d) => d.id === row.draftId)?.updatedAt !== row.updatedAt ||
         accountOf(snap.platforms, row)?.handle !== row.handle ||
         snap.revisions?.some((r) => r.proposed.id === row.draftId),
     );
   const submit = async () => {
-    if (busy || stale) return;
+    if (busy || stale || !checked.length || !entity) return;
     setBusy(true);
     setFailed(false);
     try {
-      const entity = draftEntity(snap, rows, entityId);
-      const plan = await prepare({ id: draft.id, updatedAt, targetEditions: rows, ...(entity ? { entityId: entity.entityId } : {}) });
+      const targetEditions = checked;
+      const plan = await prepare({ id: draft.id, updatedAt, targetEditions, entityId: entity.entityId });
       if (!alive.current) return;
-      const checked = plan.drafts.find((d) => d.id === draft.id);
-      if (!checked || !openDraftInZuPost(checked, plan.drafts, plan.targetEditions, plan)) {
+      const reviewed = plan.drafts.find((d) => d.id === draft.id);
+      if (
+        !reviewed ||
+        plan.targetEditions.length !== targetEditions.length ||
+        !openDraftInZuPost(reviewed, plan.drafts, plan.targetEditions, plan)
+      ) {
         setFailed(true);
         return;
       }
@@ -100,9 +112,11 @@ export function EditionSheet({ draft, snap, platforms, prepare, close, t, entity
       closeLabel={t("Close")}
       {...(stale
         ? { error: t("The draft changed. Review it again.") }
-        : failed
-          ? { error: t("Check the connected accounts and saved versions, then try again.") }
-          : {})}
+        : mixed
+          ? { error: t("Choose accounts from one workspace at a time.") }
+          : failed
+            ? { error: t("Check the connected accounts and saved versions, then try again.") }
+            : {})}
       actions={
         <>
           <Button variant="ghost" onClick={close}>
@@ -112,14 +126,14 @@ export function EditionSheet({ draft, snap, platforms, prepare, close, t, entity
             <Button
               variant="primary"
               onClick={() => {
-                setSelection(capture(draft, snap, entityId));
+                setSelection(capture(draft, snap, available));
                 setFailed(false);
               }}
             >
               {t("Review again")}
             </Button>
           ) : (
-            <Button variant="primary" disabled={busy} onClick={() => void submit()}>
+            <Button variant="primary" disabled={busy || !checked.length || mixed} onClick={() => void submit()}>
               {busy ? t("Checking…") : t("Open in ZuPost")}
             </Button>
           )}
@@ -127,17 +141,44 @@ export function EditionSheet({ draft, snap, platforms, prepare, close, t, entity
       }
     >
       {rows.map((row, idx) => {
-        const chosen = editions.find((d) => d.id === row.draftId) ?? draft;
+        const key = targetKey(row);
+        const enabled = selected.has(key);
+        const chosen = selection.snap.drafts.find((d) => d.id === row.draftId) ?? selection.draft;
         const name = row.handle ? `@${row.handle.replace(/^@/, "")}` : row.account;
         return (
           <div className="ps-edition-row" key={targetKey(row)}>
             <div>
-              <strong>
-                {platforms[row.platform]} · <bdi>{name}</bdi>
-              </strong>
-              <span dir="auto">{chosen.title || chosen.lead || t("Untitled Article")}</span>
+              {available ? (
+                <label className="ps-account-choice">
+                  <input
+                    type="checkbox"
+                    checked={enabled}
+                    disabled={busy || stale}
+                    onChange={() =>
+                      setSelection((prev) => {
+                        const next = new Set(prev.selected);
+                        if (next.has(key)) next.delete(key);
+                        else next.add(key);
+                        return { ...prev, selected: next };
+                      })
+                    }
+                  />
+                  <strong>
+                    {platforms[row.platform]} · <bdi>{name}</bdi>
+                  </strong>
+                </label>
+              ) : (
+                <strong>
+                  {platforms[row.platform]} · <bdi>{name}</bdi>
+                </strong>
+              )}
+              {enabled && (
+                <span dir="auto" lang={chosen.lang}>
+                  {chosen.title || chosen.lead || t("Untitled Article")}
+                </span>
+              )}
             </div>
-            {editions.length > 1 ? (
+            {!enabled ? null : editions.length > 1 ? (
               <Select
                 value={chosen.id}
                 disabled={busy || stale}

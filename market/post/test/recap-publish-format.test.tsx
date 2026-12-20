@@ -693,7 +693,7 @@ test("PostView locks single-language Recap drafts to X Articles + Substack proof
             }),
             useFile: (cid) => (cid ? `blob:${cid}` : undefined),
           })}
-          sub=""
+          sub="write"
           useStudio={hookOf(studioCell)}
           useNames={hookOf(cell({ of: (did: string) => did.slice(-3) }))}
           useSignIn={hookOf(signIn)}
