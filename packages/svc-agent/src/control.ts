@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import {
+  AssistantEntry,
   type Cursor,
   createRegistry,
   Harness,
@@ -13,7 +14,7 @@ import {
   type SubmissionRecord,
 } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { toolResultReference } from "./ledger.ts";
+import { isShortTextTool, toolResultReference } from "./ledger.ts";
 import { backupLegacyJobs, dropLegacyJobs, legacyReferences, readLegacyJobs } from "./legacy-agent.ts";
 import { type Change, type Control, createControl } from "./pi-control.ts";
 import { PolSessionMetaDoc } from "./pi-extensions.ts";
@@ -143,6 +144,7 @@ export class JobControls {
                   events.filter((event) => event.kind === "tool_result").map((event) => JSON.parse(event.data).entryId),
                 );
                 let cursor: Cursor | undefined;
+                let assistantId: number | undefined;
                 do {
                   const page = await storage.scanEntries(
                     { conversationId: home, minEntryId: input.entry, maxEntryId: input.answer, order: "ascending" },
@@ -152,7 +154,8 @@ export class JobControls {
                   );
                   for (const entry of page.items) {
                     if (entry.conversationId !== home || projected.has(entry.id)) continue;
-                    const result = toolResultReference(entry);
+                    if (job.replyMode === "messages" && AssistantEntry.is(entry)) assistantId = entry.id;
+                    const result = toolResultReference(entry, undefined, assistantId);
                     if (result) owner.append(key, "tool_result", result, entry.model?.[0]?.timestamp ?? job.updatedAt);
                   }
                   cursor = page.next;
@@ -236,6 +239,26 @@ export class JobControls {
 
   append(key: string, kind: Change["events"][number]["kind"], payload: unknown, at: number) {
     const state = this.edit(key);
+    if (state.job?.replyMode === "messages" && payload && typeof payload === "object") {
+      if (kind === "user" || kind === "assistant") payload = { ...payload, replyMode: "messages" };
+      else if (
+        kind === "tool_result" &&
+        "tool" in payload &&
+        isShortTextTool(payload.tool) &&
+        "durableConversation" in payload &&
+        "callId" in payload &&
+        !("callEntryId" in payload) &&
+        !("isError" in payload)
+      ) {
+        const result = payload;
+        const request = this.currentTurn(key).turn.findLast((e) => {
+          if (e.kind !== "tool_call") return false;
+          const call = JSON.parse(e.data);
+          return call.callId === result.callId && call.tool === result.tool && call.durableConversation === result.durableConversation;
+        });
+        if (request) payload = { ...result, callEntryId: JSON.parse(request.data).entryId };
+      }
+    }
     const event = { kind, seq: ++state.seq, data: JSON.stringify(payload), at };
     this.changes.get(key)?.events.push(event);
     if (kind === "approval_req") {

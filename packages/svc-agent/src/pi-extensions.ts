@@ -517,6 +517,7 @@ function createReadToolResultTool(resolveRecovery: (sessionKey: string) => ToolR
 
 const REPLAY_SAFE_BUILTIN_TOOLS: ReadonlySet<string> = new Set([
   ...MCP_READ_TOOLS,
+  "message_user",
   "search_records",
   "get_record",
   "list_services",

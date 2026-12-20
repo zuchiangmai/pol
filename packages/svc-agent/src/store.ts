@@ -914,6 +914,7 @@ function rowToRoutine(row: Record<string, unknown>): AgentRoutineRow {
 }
 
 const restartableTools = new Set([
+  "message_user",
   "subagents",
   "read",
   "ls",

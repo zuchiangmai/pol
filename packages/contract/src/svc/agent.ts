@@ -927,7 +927,10 @@ export const description = service({
     },
     state: {
       ...STATE_CALL,
-      ret: {...STATE_CALL.ret, fields:{...STATE_CALL.ret.fields, shortTexts: {type:"boolean",doc:"Personal chats support short texts."}}},
+      ret: {
+        ...STATE_CALL.ret,
+        fields: { ...STATE_CALL.ret.fields, shortTexts: { type: "boolean", doc: "Personal chats support short texts." } },
+      },
     },
     key: KEY_CALL,
   },

@@ -9,6 +9,7 @@ import {
   ToolResultEntry,
 } from "@earendil-works/pi-durable";
 import { asObject, SvcFailure } from "@pol/svc-kit";
+import { clampUserProgressMessage } from "rakazo-context/reply";
 import { PolSessionMetaDoc } from "./pi-extensions.ts";
 import type { AgentEventRow, AgentJobRow } from "./store.ts";
 
@@ -46,7 +47,11 @@ export function parseToolResult(rawResultText: string, isError: boolean): unknow
   }
 }
 
-export function toolResultReference(entry: EntryRecord, synced?: Set<string>) {
+export function isShortTextTool(name: unknown) {
+  return name === "message_user" || name === "pol_message_user";
+}
+
+export function toolResultReference(entry: EntryRecord, synced?: Set<string>, callEntryId?: number) {
   const msg = entry.model?.[0];
   if (!ToolResultEntry.is(entry) || msg?.role !== "toolResult" || isPrivateMemoryTool(msg.toolName)) return;
   return {
@@ -54,6 +59,7 @@ export function toolResultReference(entry: EntryRecord, synced?: Set<string>) {
     entryId: Number(entry.id),
     callId: msg.toolCallId,
     tool: msg.toolName,
+    ...(callEntryId && isShortTextTool(msg.toolName) && !msg.isError ? { callEntryId } : {}),
     ...(msg.isError ? { isError: true } : {}),
     ...(synced?.delete(msg.toolCallId) ? { memorySynced: true } : {}),
     ...(asObject(toolResultPayload(entry))?.published === true ? { published: true } : {}),
@@ -122,13 +128,24 @@ export async function readTranscript(
       events.push(event);
       continue;
     }
-    const { durableConversation, entryId, published, ...fields } = payload;
+    const { durableConversation, entryId, published, callEntryId, ...fields } = payload;
     const entry = await read({ conversationId: durableConversation, entryId });
     if (event.kind === "tool_result") {
       const msg = entry.model?.[0];
       if (msg?.role !== "toolResult" || msg.toolCallId !== fields.callId || msg.toolName !== fields.tool)
         throw new SvcFailure("none", "Tool result unavailable.");
-      events.push({ ...event, data: JSON.stringify({ ...fields, result: toolResultPayload(entry) }) });
+      const result = toolResultPayload(entry);
+      let visibleMessage: string | undefined;
+      if (isShortTextTool(msg.toolName) && callEntryId !== undefined && !msg.isError && asObject(result)?.ok === true) {
+        const original = await read({ conversationId: durableConversation, entryId: callEntryId });
+        const invocation = assistant(original).content.find(
+          (part) => part.type === "toolCall" && part.id === msg.toolCallId && part.name === msg.toolName,
+        );
+        if (invocation?.type !== "toolCall" || typeof invocation.arguments.message !== "string")
+          throw new SvcFailure("none", "Message unavailable.");
+        visibleMessage = clampUserProgressMessage(invocation.arguments.message);
+      }
+      events.push({ ...event, data: JSON.stringify({ ...fields, result, ...(visibleMessage ? { visibleMessage } : {}) }) });
       continue;
     }
     const message = assistant(entry);
@@ -137,7 +154,7 @@ export async function readTranscript(
     } else {
       const call = message.content.find((part) => part.type === "toolCall" && part.id === fields.callId && part.name === fields.tool);
       if (call?.type !== "toolCall") throw new SvcFailure("none", "Tool call unavailable.");
-      const input = isPrivateMemoryTool(call.name) ? {} : call.arguments;
+      const input = isPrivateMemoryTool(call.name) || isShortTextTool(call.name) ? {} : call.arguments;
       events.push({ ...event, data: JSON.stringify({ ...fields, input }) });
     }
   }

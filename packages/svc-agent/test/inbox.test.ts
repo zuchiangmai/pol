@@ -3006,3 +3006,65 @@ test("drainForShutdown stops queued jobs from starting, waits for an active turn
   releaseStuck();
   await closing;
 });
+
+test("short texts persist ordered Pi receipts across cursor reads without exposing working text", async () => {
+  const root = workspace();
+  let turn = 0;
+  const h = await mount(root, () =>
+    ++turn === 1
+      ? {
+          text: "INTERNAL WORKING TEXT",
+          calls: ["Checking the notes.", "Only one item is missing."].map((message, i) => ({
+            id: "note-" + i,
+            type: "function" as const,
+            function: { name: "pol_message_user", arguments: JSON.stringify({ message }) },
+          })),
+        }
+      : { text: "Here is the result." },
+  );
+  const ctx = { asker, to: city };
+  const input = { ...home, id: "dm_" + "a".repeat(32), role: "general", ask: "Review these notes", replyMode: "messages" };
+  const job = String((await h.provider.call("start", input, ctx)).job);
+  await h.runner.drain();
+  expect(h.systems[0]).toContain("pol_message_user");
+  expect(h.systems[0]).toContain("pol_deliver_draft");
+  const res = await h.provider.call("get", { job }, ctx);
+  expect(res).toMatchObject({ state: "done", text: "Here is the result." });
+  expect(JSON.stringify(res.events)).not.toContain("INTERNAL WORKING TEXT");
+  const visible = (await h.runner.get(asker, job)).events.filter((e) => e.kind === "tool_result" && JSON.parse(e.data).visibleMessage);
+  expect(visible.map((e) => JSON.parse(e.data).visibleMessage)).toEqual(["Checking the notes.", "Only one item is missing."]);
+  expect(
+    h.store
+      .eventsAfter(String(job), 0)
+      .map((e) => e.data)
+      .join(" "),
+  ).not.toContain("Checking the notes.");
+  expect(await h.provider.call("start", input, ctx)).toMatchObject({ job });
+  expect(turn).toBe(2);
+  const after = Number(visible[1]?.seq) - 1;
+  await h.close();
+  const cold = await mount(root);
+  const page = await cold.provider.call("get", { job, after }, ctx);
+  expect(page.events).toEqual(expect.arrayContaining([visible[1]]));
+  await expect(cold.provider.call("get", { job, after }, { asker: other, to: city })).rejects.toBeTruthy();
+  await cold.provider.call("say", { job, text: "New task" }, ctx);
+  await cold.runner.drain();
+  expect(cold.systems[0]).not.toContain("pol_message_user");
+  await cold.provider.call("say", { job, text: "Short again", replyMode: "messages" }, ctx);
+  await cold.runner.drain();
+  expect(cold.systems.at(-1)).toContain("pol_message_user");
+});
+
+test("short texts stay off for unknown origins and can be disabled for new turns", async () => {
+  const h = await mount(workspace());
+  const ctx = { asker, to: city };
+  await expect(h.provider.call("start", { ...home, ask: "Invalid", replyMode: "unknown" }, ctx)).rejects.toMatchObject({ word: "bad" });
+  const opts = { ...home, ask: "Test", role: "general", replyMode: "messages" };
+  await h.provider.call("start", { ...opts, id: "imported" }, ctx);
+  await h.runner.drain();
+  expect(h.systems[0]).not.toContain("pol_message_user");
+  vi.stubEnv("POL_AGENT_SHORT_TEXTS", "0");
+  await h.provider.call("start", { ...opts, id: "dm_" + "c".repeat(32) }, ctx);
+  await h.runner.drain();
+  expect(h.systems.at(-1)).not.toContain("pol_message_user");
+});
