@@ -367,5 +367,6 @@ test("signed-out Workshop hides the city board and refuses its direct link", asy
   const apps = await model.commands.list.run({});
   expect(apps.ok && apps.data.apps.some((item) => item.name === "board")).toBe(false);
   expect(await model.openForLink({ name: "board" })).toEqual({ status: "missing" });
+  expect(await model.openForLink({ id: appId("pol", "board") })).toEqual({ status: "missing" });
   expect((await model.commands.install.run({ app: "board" })).ok).toBe(false);
 });
