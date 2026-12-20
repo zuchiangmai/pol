@@ -1,4 +1,4 @@
-import { type Creator, isManuscript, type Manuscript, normalizeLegacyCompilerRole, recapHeadline, resolveCityDid } from "@pol/app-kit";
+import { type Creator, isManuscript, type Manuscript, normalizeLegacyCompilerRole, resolveCityDid } from "@pol/app-kit";
 import type { EntryProps, Source } from "@pol/ui";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -58,15 +58,16 @@ function CreatorName({ person, useName }: { readonly person: Creator; readonly u
 function Preview({
   article,
   creators,
-  title,
+  heading,
   lang,
   useName,
   t,
 }: Pick<Props, "lang" | "useName" | "t"> & {
   article: Manuscript | undefined;
   creators: readonly Creator[];
-  title: string;
+  heading: string;
 }): ReactNode {
+  const title = article?.title || heading;
   const sections = article?.sections;
   const lead = article?.lead?.trim() ?? "";
   const sample = useMemo(() => {
@@ -160,21 +161,19 @@ export function PlazaArticle({
       closed = true;
     };
   }, [which, ref, language, loadEdition]);
-  if (heading !== undefined) {
-    const headline = edition?.title || heading;
-    const title = block?.kind === "recap" ? recapHeadline(headline, creators) : headline;
-    if (!preview) return title;
+  if (preview && heading !== undefined) {
     return (
       <Preview
         article={edition && isManuscript(edition) ? edition : undefined}
         creators={creators}
-        title={title}
+        heading={heading}
         lang={lang}
         useName={useName}
         t={t}
       />
     );
   }
+  if (heading !== undefined) return edition?.title || heading;
   if (!visible || (!credit && !edition) || (edition && !isManuscript(edition))) return <Unavailable t={t} />;
   if (!edition)
     return failed === which ? (

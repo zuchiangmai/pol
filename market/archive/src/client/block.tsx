@@ -23,6 +23,7 @@ import { hostOf, linkParts } from "./lib/link.ts";
 import { nearWatch } from "./lib/near.ts";
 import type { OpeningPage } from "./lib/opening-pages.ts";
 import { blockCodesOf, blockHrefOf, chanCodesOf, chanHref, eventMatsHref, personHrefOf } from "./lib/routes.ts";
+import { readerCreators } from "./lib/shelf.ts";
 import {
   audioFormatLabel,
   audioPartFileName,
@@ -687,7 +688,10 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
           rows={[
             b.reel?.spaceName ? [t("Space", { $ctx: "Detail label: venue space name" }), b.reel.spaceName] : null,
             b.reel?.state === "recording" ? [t("Status", { $ctx: "Detail label: recording state" }), t("Recording live")] : null,
-            editable || (b.kind !== "recap" && (b.creator || b.creditText || b.agent || b.contributor || b.translator))
+            editable ||
+            (b.kind === "recap"
+              ? readerCreators(b.kind, b.creator)?.length
+              : b.creator || b.creditText || b.agent || b.contributor || b.translator)
               ? [t("Creator"), creator]
               : null,
             events.length

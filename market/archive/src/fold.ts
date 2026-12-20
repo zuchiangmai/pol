@@ -11,7 +11,6 @@ import {
   type Creator,
   type CreatorCredits,
   catalogCredits,
-  classifyCreatorRole,
   compareCid,
   defaultVenueReelTitle,
   type EventConnectionCandidate,
@@ -38,6 +37,7 @@ import {
   resolveArchiveChannels,
   resolveCityDid,
   resolveEffectiveEventRef,
+  resolveRecapCredits,
   type SpaceItemBody,
   stillTranslates,
   type Take,
@@ -1488,7 +1488,6 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   }
 
   const langPriority = (lang: string): number => (lang === "en" ? 0 : lang === "zh-Hans" ? 1 : lang !== "" ? 2 : 3);
-  const normCreditName = (raw: string | undefined): string => (raw ?? "").trim().replace(/\s+/g, " ").toLowerCase();
   const resolveEditionCredits = (options: {
     readonly baseCredits: CreatorCredits;
     readonly cleared: boolean;
@@ -1502,92 +1501,12 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     if (cleared) return {};
     const rawOwnCreators = normalizeCreators(baseCredits.creator);
     if (workKind === "recap") {
-      const didByName = new Map<string, string | null>();
-      for (const cand of [...(parentDeckCredits?.creator ?? []), ...(eventPerformers ?? [])]) {
-        if (!cand.did) continue;
-        const key = normCreditName(cand.name);
-        if (!key) continue;
-        const had = didByName.get(key);
-        if (had === undefined) {
-          didByName.set(key, cand.did);
-        } else if (had !== null && resolveCityDid(city, had) !== resolveCityDid(city, cand.did)) {
-          didByName.set(key, null);
-        }
-      }
-      const ownCreators = rawOwnCreators?.map((person) => {
-        if (person.did || !person.name) return person;
-        const matchedDid = didByName.get(normCreditName(person.name));
-        return matchedDid ? { ...person, did: matchedDid } : person;
-      });
-      const hasAnySpeakerOrAuthor =
-        ownCreators?.some((c) => {
-          const role = classifyCreatorRole(c.roleName);
-          return role === "speaker" || role === "author";
-        }) === true;
-      const hasDidSpeakerOrAuthor =
-        ownCreators?.some((c) => {
-          if (!c.did) return false;
-          const role = classifyCreatorRole(c.roleName);
-          return role === "speaker" || role === "author";
-        }) === true;
-      const fallback: Creator[] = [];
-      if (!hasDidSpeakerOrAuthor) {
-        if (parentDeckCredits?.creator?.length) {
-          for (const c of parentDeckCredits.creator) {
-            if (hasAnySpeakerOrAuthor && !c.did) continue;
-            const role = classifyCreatorRole(c.roleName);
-            if (role === "speaker" || role === "author") {
-              fallback.push({
-                ...c,
-                roleName: c.roleName ? (normalizeLegacyCompilerRole(c.roleName) ?? c.roleName) : CREATOR_ROLE_LABELS.speaker,
-              });
-            } else if (!ownCreators?.length) {
-              const norm = normalizeLegacyCompilerRole(c.roleName);
-              fallback.push(norm && norm !== c.roleName ? { ...c, roleName: norm } : c);
-            }
-          }
-        }
-        if (
-          !fallback.some((c) => Boolean(c.did)) &&
-          eventPerformers?.length &&
-          (!parentDeckCredits || eventPerformers.length === 1 || !ownCreators?.length || hasAnySpeakerOrAuthor)
-        ) {
-          for (const p of eventPerformers) {
-            if (hasAnySpeakerOrAuthor && !p.did) continue;
-            if (!p.did && !p.name) continue;
-            fallback.push({
-              ...(p.did ? { did: p.did } : {}),
-              ...(p.name ? { name: p.name } : {}),
-              roleName: CREATOR_ROLE_LABELS.speaker,
-            });
-          }
-        }
-      }
-      const merged: Creator[] = [];
-      const seenSubjects = new Set<string>();
-      const seenNames = new Set<string>();
-      const orderedCandidates = hasAnySpeakerOrAuthor ? [...(ownCreators ?? []), ...fallback] : [...fallback, ...(ownCreators ?? [])];
-      for (const person of orderedCandidates) {
-        const roleBucket = classifyCreatorRole(person.roleName);
-        const nameKey = person.name ? `${normCreditName(person.name)}\0${roleBucket}` : "";
-        if (person.did) {
-          const subject = resolveCityDid(city, person.did);
-          const key = `${subject}\0${roleBucket}`;
-          if (seenSubjects.has(key)) continue;
-          seenSubjects.add(key);
-          if (nameKey) seenNames.add(nameKey);
-        } else if (person.name) {
-          if (seenNames.has(nameKey)) continue;
-          seenNames.add(nameKey);
-        }
-        merged.push(person);
-      }
-      const creditText = baseCredits.creditText ?? parentDeckCredits?.creditText;
-      return pruneAgentCollaborators({
-        ...baseCredits,
-        ...(merged.length > 0 ? { creator: merged } : {}),
-        ...(creditText ? { creditText } : {}),
-      });
+      return resolveRecapCredits(
+        { ...baseCredits, ...(rawOwnCreators ? { creator: rawOwnCreators } : {}) },
+        parentDeckCredits,
+        eventPerformers,
+        city,
+      );
     }
     if (rawOwnCreators?.length || baseCredits.creditText || baseCredits.agent || baseCredits.contributor || baseCredits.translator)
       return baseCredits;

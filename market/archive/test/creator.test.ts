@@ -2,6 +2,7 @@ import { archiveCreatorKey, archiveMaterialsUnit, checkUnit, seatDid, seatInvite
 import { start } from "@pol/app-kit/testing";
 import { claimCode, INVITE_TYPE, sha256 } from "@pol/zu";
 import { expect, test } from "vitest";
+import { articleBytes } from "../src/article.ts";
 import { personBlocks } from "../src/client/lib/shelf.ts";
 import { idOf } from "../src/fold.ts";
 import * as archive from "../src/index.ts";
@@ -406,3 +407,75 @@ test("adding an agent to a legacy article never saves the uploader fallback as i
   expect(device.records("arc/sharer")[0]?.body).toEqual({ credits: { agent } });
   device.dispose();
 });
+
+test.each([undefined, "Custom summary."])(
+  "editing a Recap keeps the edition, byline and sources and refreshes only an automatic summary (%s)",
+  async (summary) => {
+    const { device, model, world, materials } = setup();
+    const work = "recap";
+    const ref = "work:recap";
+    const id = idOf(ref);
+    const title = "Alice on timing";
+    const subtitle = "A test of two clocks";
+    const lead = "Full introduction. ".repeat(65).trim();
+    const image = {
+      t: 0,
+      kind: "figure" as const,
+      text: "",
+      photo: "room",
+      cid: "bafyroomphotofile",
+      alt: "A table",
+      mime: "image/jpeg",
+      w: 900,
+      h: 600,
+    };
+    const sections = [{ title: "Opening", slide: 0, t: 0, paragraphs: [{ t: 0, text: "Context." }, image] }];
+    const {
+      cid,
+      size,
+      ref: blob,
+    } = await device.ctx.files.put(articleBytes("en", { title, subtitle, lead, sections }), "application/json");
+    const credits = { creator: [{ name: "Alice", roleName: "Speaker" }], contributor: [{ name: "Bob", roleName: "Editor" }] };
+    const from = [DESK + "~recording"];
+    const cover = { cid: "bafycoverfile", type: "image/jpeg", size: 32000, w: 1200, h: 800 };
+    device.seed(DESK, {
+      type: "arc/article",
+      key: "story",
+      to: CITY,
+      at: NOW - 20,
+      body: {
+        work,
+        kind: "recap",
+        title,
+        lang: "en",
+        file: cid,
+        size,
+        blob,
+        about: summary ?? lead.slice(0, 1000),
+        ...credits,
+        from,
+        cover,
+      },
+    });
+    device.seed(DESK, { type: "arc/connect", key: "place", to: CITY, at: NOW - 10, body: { chan: DESK + "~notes", to: ref } });
+    await device.settle();
+    const content = "# " + title + "\n\n### " + subtitle + "\n\n" + lead + "\n\n## Opening @0:00\n\n[0:00] Context.\n\n![](photo:room)\n";
+    const read = await model.commands.readRange.run({ ref, part: "article", lang: "en" });
+    expect(read).toMatchObject({ ok: true, data: { content } });
+    if (!read.ok) throw new Error(JSON.stringify(read.error));
+    const revised = "New introduction. ".repeat(70).trim();
+    const markdown = read.data.content.replace(lead, revised);
+    device.tick(1);
+    expect(await model.commands.saveArticle.run({ id, lang: "en", markdown })).toMatchObject({ ok: true });
+    expect(await model.commands.readRange.run({ ref, part: "article", lang: "en" })).toMatchObject({
+      ok: true,
+      data: { content: markdown },
+    });
+    const block = world().blocks.get(id);
+    expect(block?.articles?.get("en")).toMatchObject({ title, subtitle, lead: revised, sections });
+    expect(block?.articleCredits?.get("en")).toMatchObject(credits);
+    expect(device.records("arc/article").at(-1)?.body).toMatchObject({ ...credits, from, cover, about: summary ?? revised.slice(0, 1000) });
+    expect((await materials()).find((item) => item.ref === ref)?.article?.articles[0]).toMatchObject(credits);
+    device.dispose();
+  },
+);

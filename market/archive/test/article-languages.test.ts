@@ -176,3 +176,36 @@ test("an unlabelled manuscript without a paired city publication needs an explic
   });
   expect(requests).toEqual([]);
 });
+
+test("legacy editions without a title keep the opening paragraph when read by language", async () => {
+  const { device, commands } = reader();
+  const bytes = articleBytes("en", {
+    lead: "Old lead.",
+    sections: [{ title: "Opening", slide: 1, t: 0, paragraphs: [{ t: 0, text: "Context." }] }],
+  });
+  const { cid, size, ref: blob } = await device.ctx.files.put(bytes, "application/json");
+  device.seed(ME, { type: "arc/article", key: "legacy", to: CITY, body: { deck: ref, lang: "en", file: cid, size, blob } });
+  expect(await commands.readRange.run({ ref, part: "article", lang: "en" })).toMatchObject({
+    ok: true,
+    data: { content: "Old lead.\n\n## Opening @0:00 #1\n\n[0:00] Context.\n" },
+  });
+});
+
+test("saveArticle ignores empty subtitles, keeps chapter subheadings and rejects overlong subtitles", async () => {
+  const { commands, device } = reader();
+  const markdown = "# Title\n\n###   \n\nLead.\n\n## Opening @0:00 #1\n\n### Subheading\n\n[0:00] Context.\n";
+  expect(await commands.saveArticle.run({ id, lang: "en", markdown: markdown.replace("###   ", "### " + "a".repeat(161)) })).toMatchObject({
+    ok: false,
+    error: { code: "invalid", field: "markdown" },
+  });
+  expect(device.records("arc/article")).toHaveLength(0);
+  expect(await commands.saveArticle.run({ id, lang: "en", markdown })).toMatchObject({ ok: true });
+  expect(await commands.readRange.run({ ref, part: "article", lang: "en" })).toMatchObject({
+    ok: true,
+    data: { content: markdown.replace("###   \n\n", "") },
+  });
+  expect(await commands.readRange.run({ ref, chapter: 1, lang: "en" })).toMatchObject({
+    ok: true,
+    data: { content: markdown.slice(markdown.indexOf("## Opening")) },
+  });
+});

@@ -1524,6 +1524,16 @@ export function archiveOf(
     const eventChan = b.event ? w.chans.get(b.event) : undefined;
     const slideFile = standalone && b.files?.[0] ? b.files[0] : undefined;
     const data = slice.getSnapshot();
+    const previousBody = standalone && previous ? data.arts.find((a) => a.by === previous.by && a.key === previous.key)?.body : undefined;
+    const previousLead = artHolder?.articles?.get(lang)?.lead;
+    const about =
+      standalone && b.kind === "recap"
+        ? previousBody?.about && previousBody.about !== previousLead?.slice(0, 1000)
+          ? previousBody.about
+          : kept.lead?.slice(0, 1000)
+        : standalone && b.body
+          ? b.body
+          : undefined;
     const existingCover =
       standalone && b.pic
         ? data.arts.find((a) => matchesArticleTarget(a, b.ref, data.v02.here) && a.body.cover?.cid === b.pic)?.body.cover
@@ -1539,9 +1549,9 @@ export function archiveOf(
         kind: b.kind === "article" ? ("article" as const) : standalone && b.kind === "recap" ? ("recap" as const) : undefined,
         work: workName,
         title: standalone ? (kept.title ?? b.title) : undefined,
-        about: standalone && b.body ? b.body : undefined,
+        about,
         event: standalone && eventChan?.kind === "event" ? eventChan.ref : undefined,
-        from: existingFrom,
+        from: previousBody?.from ?? existingFrom,
         slides: slideFile
           ? { cid: slideFile.file, type: slideFile.type, size: slideFile.size, ...(slideFile.name ? { name: slideFile.name } : {}) }
           : undefined,

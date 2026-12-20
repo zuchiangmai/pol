@@ -5,6 +5,7 @@ import {
   type Infer,
   type Manuscript,
   type ManuscriptPara,
+  RECAP_SUBTITLE_MAX,
   s,
   transcriptGaps,
   utf8,
@@ -53,6 +54,32 @@ export function readArticle(bytes: Uint8Array): ArticleFile | undefined {
   return article ? { lang: value.lang, ...article, ...(supplement ? { supplement } : {}) } : undefined;
 }
 
+export function restoreFigureMetadata(article: Manuscript, previous?: Manuscript): Manuscript {
+  if (!previous) return article;
+  const key = (p: ManuscriptPara) => (p.photo ? "photo:" + p.photo : p.slide ? "slide:" + p.slide : "cid:" + p.cid);
+  const media = new Map<string, ManuscriptPara | undefined>();
+  for (const section of previous.sections) {
+    for (const p of section.paragraphs) {
+      if (p.kind !== "figure") continue;
+      const ref = key(p);
+      media.set(ref, media.has(ref) ? undefined : p);
+    }
+  }
+  if (!media.size) return article;
+  return {
+    ...article,
+    sections: article.sections.map((section) => ({
+      ...section,
+      paragraphs: section.paragraphs.map((p) => {
+        const old = p.kind === "figure" && media.get(key(p));
+        if (!old) return p;
+        const { text: _text, marks: _marks, t: _time, ...metadata } = old;
+        return { ...metadata, ...p };
+      }),
+    })),
+  };
+}
+
 function markedText({ marks, text }: ManuscriptPara): string {
   for (const [start, end] of [...(marks ?? [])].reverse()) {
     text = `${text.slice(0, start)}**${text.slice(start, end)}**${text.slice(end)}`;
@@ -74,7 +101,7 @@ export function articleFields(article: Manuscript) {
   const lines: { t: number; text: string; limit: number }[] = [];
   const field = (text: string, limit = 4000) => lines.push({ t: lines.length, text, limit }) - 1;
   const title = article.title ? field(article.title, 200) : undefined;
-  const subtitle = article.subtitle ? field(article.subtitle, 160) : undefined;
+  const subtitle = article.subtitle ? field(article.subtitle, RECAP_SUBTITLE_MAX) : undefined;
   const lead = article.lead ? field(article.lead) : undefined;
   const sections = article.sections.map((section) => ({
     slide: section.slide,

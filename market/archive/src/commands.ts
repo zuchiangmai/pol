@@ -35,7 +35,7 @@ import {
   translationLang,
   utf8,
 } from "@pol/app-kit";
-import { readingTape } from "./article.ts";
+import { readingTape, restoreFigureMetadata } from "./article.ts";
 import { legacyCityPair, manuscriptKeys, manuscriptLang, manuscriptStatus } from "./article-languages.ts";
 import { CatalogBody, catalogFields, TidyInput } from "./catalog.ts";
 import {
@@ -543,9 +543,11 @@ const rangePart = s.oneOf("body", "article", "transcript", "link");
 const rangeArgs = s.object({
   ref: s.doc(s.text(), "Full archive reference or ID returned by archive.index"),
   version: s.optional(s.doc(s.text(), "Expected source version from archive.index or the previous range")),
-  part: s.optional(s.doc(rangePart, "Read the body by default, a deck article, a standalone or recorded transcript, or cached link text")),
-  chapter: s.optional(s.doc(s.int(), "One-based chapter of a deck article")),
-  page: s.optional(s.doc(s.int(), "One-based slide number in a deck article")),
+  part: s.optional(
+    s.doc(rangePart, "Read an article, body, transcript or cached link. Recap and Article default to the selected manuscript."),
+  ),
+  chapter: s.optional(s.doc(s.int(), "One-based chapter of an article")),
+  page: s.optional(s.doc(s.int(), "One-based slide number in an article")),
   lang: s.optional(
     s.doc(
       s.string(40),
@@ -977,7 +979,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
       run: (args) => guard("Check local storage and retry archive.index.", async () => indexPage(await ops.readArchive("index"), args)),
     }),
     readRange: cmd({
-      doc: "Read selected text by exact archive ref or ID. Follow nextOffset with the same version and selection until hasMore is false.",
+      doc: "Read selected text by exact archive ref or ID. A full article uses archive.saveArticle Markdown with a title, optional subtitle and introduction. Chapter or slide selections omit the opening. Follow nextOffset with the same version and selection until hasMore is false.",
       effect: "read",
       args: rangeArgs,
       ret: s.object({
@@ -2100,15 +2102,15 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         }),
     }),
     saveArticle: cmd({
-      doc: "Save the edited transcript of a slide deck, written in Markdown.",
+      doc: "Save a complete language edition of a Recap, Article or deck manuscript in Markdown.",
       effect: "write",
       args: s.object({
-        id: s.doc(s.text(256), "Deck block ID or short code"),
+        id: s.doc(s.text(256), "Recap, article or deck block ID or short code"),
         lang: s.doc(s.string(35), "Language code (empty string for original language)"),
         ...creatorFields,
         markdown: s.doc(
           s.text(400_000),
-          "`# Title`, an introduction, then chapters such as `## Chapter title @12:30 #4` (time and slide). Start a paragraph with `[12:40]` to set its time; use `- `, `1. `, `### `, `> ` and `![caption](slide:4)` for points, steps, subheadings, quotes and slides.",
+          "`# Title`, an optional `### Subtitle` of up to 160 characters, the full introduction, then chapters such as `## Chapter title @12:30 #4` (time and slide). Inside a chapter, `### ` starts a subheading. Use `[12:40]` for times, `- ` for points, `1. ` for steps, `> ` for quotes and `![caption](slide:4)` for slides.",
         ),
       }),
       ret: s.object({
@@ -2124,8 +2126,8 @@ export function archiveCommands(ops: ArchiveCommandOps) {
       run: ({ id, lang, markdown, ...credits }) =>
         withBlock(
           id,
-          "Run archive.list --kind deck to inspect deck block IDs.",
-          "Verify deck permissions, then retry archive.saveArticle.",
+          "Run archive.index to find the Recap, article or deck ID.",
+          "Verify editing permissions, then retry archive.saveArticle.",
           async (b, snap) => {
             const article = compileManuscript(markdown);
             const durMs = Math.max(b.dur, snap.tapes.get(b.take)?.dur ?? 0);
@@ -2137,10 +2139,12 @@ export function archiveCommands(ops: ArchiveCommandOps) {
                 field: "markdown",
               });
             }
-            const current = pairedArticleBlockOf(snap.blocks, b)?.articleCredits?.get(lang === "" ? "" : translationLang(lang));
-            const next = revisedCredits(current, credits);
+            const holder = pairedArticleBlockOf(snap.blocks, b);
+            const language = lang === "" ? "" : translationLang(lang);
+            const next = revisedCredits(holder?.articleCredits?.get(language), credits);
             if (!CreatorCredits.is(next)) return invalidCredits();
-            await ops.saveArticle(b.id, lang, article, archiveCreditsOf(next));
+            const edited = restoreFigureMetadata(article, holder?.articles?.get(language));
+            await ops.saveArticle(b.id, lang, edited, archiveCreditsOf(next));
             return { ok: true, data: { id: b.id, lang, sections: article.sections.length } };
           },
         ),
