@@ -1507,7 +1507,6 @@ export class AgentRunner {
                 delay: 0,
                 since: 0,
                 ...(this.isFn ? { is: this.isFn } : {}),
-                ...(this.keepBlob ? { keepBlob: this.keepBlob } : {}),
               })
             : undefined;
         if (!allowed() || (!waitingFor && (!latest || recapVersion(storage, this.city) !== latest.version)))
@@ -3795,7 +3794,6 @@ export class AgentRunner {
         selection: selection ?? (cityRun ? source?.id : undefined),
         ...(cityRun ? { cityEditorial: true, event: cityEvent } : {}),
         ...(rule ? { personalRule: rule.prompt } : {}),
-        ...(this.keepBlob ? { keepBlob: this.keepBlob } : {}),
       },
       selection ? undefined : source,
     );

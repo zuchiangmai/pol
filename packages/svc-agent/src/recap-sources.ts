@@ -112,10 +112,6 @@ interface RecapOptions {
   readonly cityEditorial?: boolean;
   readonly selection?: string | undefined;
   readonly history: readonly { id: string; state: string; from?: readonly string[] }[];
-  readonly keepBlob?: (
-    bytes: Uint8Array,
-    mime: string,
-  ) => Promise<{ readonly cid: string; readonly size: number }> | { readonly cid: string; readonly size: number };
   readonly event?: string | undefined;
 }
 
@@ -982,7 +978,7 @@ export async function recapStillPublic(
 export async function nextRecap(input: RecapOptions, previous?: RecapSource): Promise<RecapInput | undefined> {
   if (input.cityEditorial && (!input.event || !input.selection || (previous && input.event !== previous.event))) return;
   const opts = input.cityEditorial ? { ...input, review: true } : input;
-  const { storage, city, manual } = opts;
+  const { manual } = opts;
   const automatic = opts.cityEditorial || opts.personalRule;
   const snapshot = await recapCandidates(
     opts,
@@ -990,10 +986,10 @@ export async function nextRecap(input: RecapOptions, previous?: RecapSource): Pr
     previous || opts.selection || opts.review ? "current" : "schedule",
   );
   if (!snapshot) return;
-  const { version, candidates, held, office, here } = snapshot;
+  const { version, candidates } = snapshot;
   let deckFailure: Error | undefined;
   for (const candidate of candidates) {
-    const { id, recording, deckRef, event } = candidate;
+    const { id, recording, deckRef } = candidate;
     if (
       previous &&
       id !== previous.id &&
@@ -1007,87 +1003,12 @@ export async function nextRecap(input: RecapOptions, previous?: RecapSource): Pr
     if (opts.personalRule && !manual && !candidate.deck.body.files.length) continue;
     const past = opts.history.filter((h) => h.id === id);
     if (past.length && (!manual || past.some((h) => h.state !== "failed" && h.state !== "stopped"))) continue;
-    const take = recording.take;
-    const transcript = recording.transcript;
-    const bytes = readStoredBlob(storage, transcript);
-    const decodedSegs = decodeStoredTranscriptSegs(bytes);
-    const checked = decodedSegs && checkRecapSpeech(decodedSegs, recording.durationMs);
-    const lines = checked?.usable;
-    const unverifiedGaps =
-      manual && opts.review && opts.articleOnly && !automatic && take && recording.audio && bytes && decodedSegs && checked
-        ? draftOmissions(decodedSegs, checked, bytes)
-        : undefined;
-    const audio = unverifiedGaps ? undefined : recording.audio;
-    if (!lines?.length && !recording.audio) continue;
-    if (
-      recording.parts
-        ? recording.parts.some((part) => part.offset < 0 || !readStoredBlob(storage, part.cid))
-        : recording.audio && !readStoredBlob(storage, recording.audio.cid)
-    )
-      continue;
-    const media = await preparePictures(opts, candidate).catch((err: unknown) => {
-      deckFailure = err instanceof Error ? err : new Error("Unable to prepare the event slides.");
-      return undefined;
+    const session = await prepareSession(opts, snapshot, candidate, opts, (error) => {
+      deckFailure = error;
     });
-    if (!media) continue;
-    const flip = parseHeld(held, DeckFlips, city)
-      .filter((f) => here(f.key) === deckRef && (office.includes(f.by) || f.by === candidate.deck.by))
-      .sort((a, b) => b.at - a.at)[0];
-    const presentation = candidate.deck.body.files[0]?.cid;
-    const recorded = take?.body.turns?.find((t) => (t.deck ? here(t.deck) === deckRef : t.src && t.src === presentation));
-    const sync = flip?.body.src === "auto" ? recorded : (flip?.body ?? recorded);
-    const turns = sync?.flips
-      .filter((f) => f.t >= 0 && (sync.end === undefined || f.t < sync.end))
-      .map((f) => ({ t: f.t, page: f.page > 0 && f.page <= media.slideCount ? f.page : 0 }))
-      .sort((a, b) => a.t - b.t);
-    const timeline = turns?.length
-      ? [{ t: 0, page: 0 }, ...turns, ...(sync?.end !== undefined ? [{ t: sync.end, page: 0 }] : [])]
-      : undefined;
-    const speakers = new Map(take?.body.speakers?.map((s) => [s.sp, s.name]));
-    const source: RecapSource = {
-      id,
-      event,
-      from: [...new Set([recording.ref, deckRef, ...media.pictures.map((p) => p.ref)])],
-      ...(presentation ? { presentation } : {}),
-      ...(media.presentationFile ? { presentationFile: media.presentationFile } : {}),
-      pictures: media.pictures,
-      slideCount: media.slideCount,
-      ...(turns?.length ? { flips: turns, ...(sync?.end !== undefined ? { flipEnd: sync.end } : {}) } : {}),
-      ...(transcript ? { transcript } : {}),
-      ...(recording.durationMs ? { durationMs: recording.durationMs } : {}),
-      ...(opts.review ? { reviewOnly: true } : {}),
-      ...(recording.replacement ? { replacement: recording.replacement } : {}),
-      ...(opts.review && take?.body.translations?.length
-        ? { translations: take.body.translations.map(({ lang, file }) => ({ lang, file })) }
-        : {}),
-      ...(audio ? { audio: audio.cid } : {}),
-      ...(recording.recordingParts.length ? { recording: take ? `${take.by}~tape-${take.key}` : recording.ref } : {}),
-      recordingParts: recording.recordingParts,
-      ...(audio && recording.parts ? { parts: recording.parts } : {}),
-    };
-    const material = JSON.stringify(
-      {
-        event,
-        recordingRef: recording.ref,
-        eventTitle: candidate.eventTitle,
-        agendaSpeakers: candidate.agendaSpeakers,
-        eventStart: candidate.eventStart,
-        eventEnd: candidate.eventEnd,
-        archivePath: candidate.path,
-        session: recording.title,
-        slides: candidate.deck.body.title,
-        ...(recording.replacement ? { replacement: recording.replacement } : {}),
-        ...(media.deckPath ? { deckPath: media.deckPath, slideCount: media.slideCount } : {}),
-        ...(recording.durationMs ? { recordingDurationMs: recording.durationMs } : {}),
-        pictures: media.visuals,
-        unverifiedGaps,
-        transcript: lines && !audio ? buildTranscriptPromptLines(lines, timeline, speakers) : undefined,
-        ...(audio && transcript ? { repair: true } : {}),
-        audio: audio ? { cid: audio.cid, mime: audio.type } : undefined,
-      },
-      null,
-      2,
-    );
+    if (!session) continue;
+    const { source, details, speech, transcriptLines, unverifiedGaps, media } = session;
+    const material = JSON.stringify({ ...details, unverifiedGaps, transcript: transcriptLines, ...speech }, null, 2);
     return {
       source,
       published: candidate.article === "published",
@@ -1101,54 +1022,122 @@ export async function nextRecap(input: RecapOptions, previous?: RecapSource): Pr
   return;
 }
 
-async function stageEventMaterialsForChat(
+type SessionSnapshot = NonNullable<Awaited<ReturnType<typeof recapCandidates>>>;
+
+async function prepareSession(
   { storage, city }: SourceReader,
-  snapshot: NonNullable<Awaited<ReturnType<typeof recapCandidates>>>,
+  { held, office, here }: SessionSnapshot,
+  candidate: Candidate,
+  draft?: RecapOptions,
+  failed?: (error: Error) => void,
 ) {
-  const { candidates, held, office, here } = snapshot;
-  for (const candidate of candidates) {
-    if (candidate.url) continue;
-    const { id, recording, deckRef, event } = candidate;
-    const take = recording.take;
-    const transcript = recording.transcript;
-    const bytes = readStoredBlob(storage, transcript);
-    const decodedSegs = decodeStoredTranscriptSegs(bytes);
-    const lines = decodedSegs && checkRecapSpeech(decodedSegs, recording.durationMs).usable;
-    if (!lines?.length && !recording.audio) continue;
-    const media = await preparePictures({ storage }, candidate).catch(() => undefined);
-    if (!media) continue;
-    const flip = parseHeld(held, DeckFlips, city)
-      .filter((f) => here(f.key) === deckRef && (office.includes(f.by) || f.by === candidate.deck.by))
-      .sort((a, b) => b.at - a.at)[0];
-    const presentation = candidate.deck.body.files[0]?.cid;
-    const recorded = take?.body.turns?.find((t) => (t.deck ? here(t.deck) === deckRef : t.src && t.src === presentation));
-    const sync = flip?.body.src === "auto" ? recorded : (flip?.body ?? recorded);
-    const turns = sync?.flips
-      .filter((f) => f.t >= 0 && (sync.end === undefined || f.t < sync.end))
-      .map((f) => ({ t: f.t, page: f.page > 0 && f.page <= media.slideCount ? f.page : 0 }))
-      .sort((a, b) => a.t - b.t);
-    const timeline = turns?.length
-      ? [{ t: 0, page: 0 }, ...turns, ...(sync?.end !== undefined ? [{ t: sync.end, page: 0 }] : [])]
+  const { id, event, recording, deckRef } = candidate;
+  const take = recording.take;
+  const transcript = recording.transcript;
+  const bytes = readStoredBlob(storage, transcript);
+  const decodedSegs = decodeStoredTranscriptSegs(bytes);
+  const checked = decodedSegs && checkRecapSpeech(decodedSegs, recording.durationMs);
+  const lines = checked?.usable;
+  const unverifiedGaps =
+    draft?.manual &&
+    draft.review &&
+    draft.articleOnly &&
+    !draft.cityEditorial &&
+    !draft.personalRule &&
+    take &&
+    recording.audio &&
+    bytes &&
+    decodedSegs &&
+    checked
+      ? draftOmissions(decodedSegs, checked, bytes)
       : undefined;
-    const speakers = new Map(take?.body.speakers?.map((s) => [s.sp, s.name]));
-    const source: RecapSource = {
-      id,
-      event,
-      from: [...new Set([recording.ref, deckRef, ...media.pictures.map((p) => p.ref)])],
-      ...(presentation ? { presentation } : {}),
-      ...(media.presentationFile ? { presentationFile: media.presentationFile } : {}),
-      pictures: media.pictures,
-      slideCount: media.slideCount,
-      ...(turns?.length ? { flips: turns, ...(sync?.end !== undefined ? { flipEnd: sync.end } : {}) } : {}),
-      ...(transcript ? { transcript } : {}),
-      ...(recording.durationMs ? { durationMs: recording.durationMs } : {}),
-      reviewOnly: true,
-      ...(recording.audio ? { audio: recording.audio.cid } : {}),
-      ...(recording.recordingParts.length ? { recording: take ? `${take.by}~tape-${take.key}` : recording.ref } : {}),
-      recordingParts: recording.recordingParts,
-      ...(recording.parts ? { parts: recording.parts } : {}),
-    };
-    const transcriptLines = lines?.length && !recording.audio ? buildTranscriptPromptLines(lines, timeline, speakers) : undefined;
+  const audio = unverifiedGaps ? undefined : recording.audio;
+  if (!lines?.length && !recording.audio) return;
+  if (
+    draft &&
+    (recording.parts
+      ? recording.parts.some((part) => part.offset < 0 || !readStoredBlob(storage, part.cid))
+      : recording.audio && !readStoredBlob(storage, recording.audio.cid))
+  )
+    return;
+  const media = await preparePictures({ storage }, candidate).catch((err: unknown) => {
+    failed?.(err instanceof Error ? err : new Error("Unable to prepare the event slides."));
+    return undefined;
+  });
+  if (!media) return;
+  const flip = parseHeld(held, DeckFlips, city)
+    .filter((f) => here(f.key) === deckRef && (office.includes(f.by) || f.by === candidate.deck.by))
+    .sort((a, b) => b.at - a.at)[0];
+  const presentation = candidate.deck.body.files[0]?.cid;
+  const recorded = take?.body.turns?.find((t) => (t.deck ? here(t.deck) === deckRef : t.src && t.src === presentation));
+  const sync = flip?.body.src === "auto" ? recorded : (flip?.body ?? recorded);
+  const turns = sync?.flips
+    .filter((f) => f.t >= 0 && (sync.end === undefined || f.t < sync.end))
+    .map((f) => ({ t: f.t, page: f.page > 0 && f.page <= media.slideCount ? f.page : 0 }))
+    .sort((a, b) => a.t - b.t);
+  const timeline = turns?.length
+    ? [{ t: 0, page: 0 }, ...turns, ...(sync?.end !== undefined ? [{ t: sync.end, page: 0 }] : [])]
+    : undefined;
+  const speakers = new Map(take?.body.speakers?.map((s) => [s.sp, s.name]));
+  const source: RecapSource = {
+    id,
+    event,
+    from: [...new Set([recording.ref, deckRef, ...media.pictures.map((p) => p.ref)])],
+    ...(presentation ? { presentation } : {}),
+    ...(media.presentationFile ? { presentationFile: media.presentationFile } : {}),
+    pictures: media.pictures,
+    slideCount: media.slideCount,
+    ...(turns?.length ? { flips: turns, ...(sync?.end !== undefined ? { flipEnd: sync.end } : {}) } : {}),
+    ...(transcript ? { transcript } : {}),
+    ...(recording.durationMs ? { durationMs: recording.durationMs } : {}),
+    ...(!draft || draft.review ? { reviewOnly: true } : {}),
+    ...(draft && recording.replacement ? { replacement: recording.replacement } : {}),
+    ...(draft?.review && take?.body.translations?.length
+      ? { translations: take.body.translations.map(({ lang, file }) => ({ lang, file })) }
+      : {}),
+    ...(audio ? { audio: audio.cid } : {}),
+    ...(recording.recordingParts.length ? { recording: take ? `${take.by}~tape-${take.key}` : recording.ref } : {}),
+    recordingParts: recording.recordingParts,
+    ...((!draft || audio) && recording.parts ? { parts: recording.parts } : {}),
+  };
+
+  const details = {
+    event,
+    recordingRef: recording.ref,
+    eventTitle: candidate.eventTitle,
+    agendaSpeakers: candidate.agendaSpeakers,
+    eventStart: candidate.eventStart,
+    eventEnd: candidate.eventEnd,
+    archivePath: candidate.path,
+    session: recording.title,
+    slides: candidate.deck.body.title,
+    ...(recording.replacement &&
+      (draft ? { replacement: recording.replacement } : { originalRecordingRef: recording.replacement.original })),
+    ...(media.deckPath ? { deckPath: media.deckPath, slideCount: media.slideCount } : {}),
+    ...(recording.durationMs ? { recordingDurationMs: recording.durationMs } : {}),
+    pictures: media.visuals,
+  };
+  const speech = {
+    ...(audio && transcript ? { repair: true } : {}),
+    audio: audio ? { cid: audio.cid, mime: audio.type } : undefined,
+  };
+  return {
+    source,
+    media,
+    details,
+    speech,
+    unverifiedGaps,
+    transcriptLines: lines && !audio ? buildTranscriptPromptLines(lines, timeline, speakers) : undefined,
+  };
+}
+
+async function stageEventMaterialsForChat(opts: SourceReader, snapshot: SessionSnapshot) {
+  const { storage } = opts;
+  for (const candidate of snapshot.candidates) {
+    if (candidate.url) continue;
+    const session = await prepareSession(opts, snapshot, candidate);
+    if (!session) continue;
+    const { source, details, media, transcriptLines, speech } = session;
     const encoder = new TextEncoder();
     const files: { path: string; bytes: Uint8Array }[] = [];
     const transcriptPath = transcriptLines?.length ? "/workspace/inputs/transcript.txt" : undefined;
@@ -1161,23 +1150,11 @@ async function stageEventMaterialsForChat(
     }
     const sessionJson = JSON.stringify(
       {
-        event: candidate.event,
-        eventTitle: candidate.eventTitle,
-        agendaSpeakers: candidate.agendaSpeakers,
-        eventStart: candidate.eventStart,
-        eventEnd: candidate.eventEnd,
-        archivePath: candidate.path,
-        deckRef,
-        recordingRef: recording.ref,
-        ...(recording.replacement ? { originalRecordingRef: recording.replacement.original } : {}),
-        session: recording.title,
-        slides: candidate.deck.body.title,
-        ...(media.deckPath ? { deckPath: media.deckPath, slideCount: media.slideCount } : { slideCount: media.slideCount }),
-        ...(recording.durationMs ? { recordingDurationMs: recording.durationMs } : {}),
+        ...details,
+        deckRef: candidate.deckRef,
+        slideCount: media.slideCount,
         ...(transcriptPath ? { transcriptPath } : {}),
-        pictures: media.visuals,
-        ...(recording.audio && transcript ? { repair: true } : {}),
-        audio: recording.audio ? { cid: recording.audio.cid, mime: recording.audio.type } : undefined,
+        ...speech,
       },
       null,
       2,
@@ -1192,7 +1169,7 @@ async function stageEventMaterialsForChat(
         ...(transcriptPath ? { transcriptPath } : {}),
         photoCount: media.pictures.filter((p) => !p.slide).length,
         slideCount: media.slideCount,
-        hasAudioToTranscribe: Boolean(recording.audio),
+        hasAudioToTranscribe: Boolean(candidate.recording.audio),
         stagedFiles: files.map((f) => `/workspace/${f.path}`),
       },
     };
