@@ -26,7 +26,6 @@ export type AgentEventKind =
   | "checkpoint"
   | "question"
   | "deliverable"
-  | "handoff"
   | "routine"
   | "done"
   | "stopped"
@@ -39,7 +38,7 @@ const EVENT_SHAPE = {
     seq: { type: "integer", doc: "Monotonic sequence number within the job." },
     kind: {
       type: "string",
-      doc: "Event kind: user, steer, assistant, tool_call, approval_req, approval_res, tool_result, plan, checkpoint, question, deliverable, handoff, routine, done, stopped, or error.",
+      doc: "Event kind: user, steer, assistant, tool_call, approval_req, approval_res, tool_result, plan, checkpoint, question, deliverable, routine, done, stopped, or error.",
     },
     at: { type: "integer", doc: "Timestamp in epoch milliseconds." },
     data: { type: "string", doc: "JSON-encoded event payload." },
@@ -166,7 +165,7 @@ const CITY_PASS_SHAPE = {
 
 const MEMORY_SHAPE = {
   type: "map",
-  req: ["id", "bot", "topic", "text", "tainted", "updatedAt"],
+  req: ["id", "bot", "topic", "text", "updatedAt"],
   fields: {
     id: { type: "string", doc: "Stable memory entry identifier." },
     bot: { type: "string", doc: "Persistent bot identifier." },
@@ -174,7 +173,6 @@ const MEMORY_SHAPE = {
     text: { type: "string", doc: "Memory entry text." },
     origin: { type: "string", doc: "Server-recorded save channel (owner or agent). Omitted for unknown sources." },
     kind: { type: "string", doc: "Owner-selected use (general, profile, project or article)." },
-    tainted: { type: "boolean", doc: "Whether this memory entry carries restricted reader taint." },
     updatedAt: { type: "integer", doc: "Last update timestamp in epoch milliseconds." },
   },
 } as const satisfies FieldShape;
@@ -295,7 +293,6 @@ export const description = service({
             doc: "Optional granted plugin names for semantic reads and action proposals.",
           },
           pluginSchemas: { type: "string", doc: "Optional JSON-encoded command schemas of granted device plugins." },
-          tainted: { type: "boolean", doc: "Mark session tainted at start when device-private plugin data is attached." },
           attachments: { type: "list", items: ATTACHMENT_SHAPE, doc: "Optional input files staged into /workspace/inputs/." },
           fromJob: { type: "string", doc: "Optional source job identifier when branching from a checkpoint." },
           fromCheckpoint: { type: "integer", doc: "Optional checkpoint sequence number to restore before running." },
@@ -346,12 +343,11 @@ export const description = service({
           text: { type: "string" },
           draftText: { type: "string", doc: "In-progress streaming assistant text for the active step." },
           pollMs: { type: "integer", doc: "Suggested client poll interval in milliseconds." },
-          tainted: { type: "boolean", doc: "Whether this session holds restricted or private reader taint." },
           stopReason: {
             type: "string",
             doc: "Reason when state is stopped (e.g. step limit reached, wall time limit reached, stopped by user).",
           },
-          unread: { type: "integer", doc: "Unread background routine or handoff items for this bot." },
+          unread: { type: "integer", doc: "Unread background routine items for this bot." },
           error: { type: "string" },
           pending: PENDING_SHAPE,
           question: QUESTION_SHAPE,
@@ -702,33 +698,6 @@ export const description = service({
           state: { type: "string" },
           skipped: { type: "boolean" },
           reason: { type: "string" },
-        },
-      },
-    },
-    handoff: {
-      doc: "Hands off context, reader taint, and optional workspace archive to another bot owned by the same principal.",
-      args: {
-        type: "map",
-        req: ["fromBot", "toBot", "summary", "ask"],
-        fields: {
-          fromJob: { type: "string", doc: "Optional source job identifier." },
-          fromBot: { type: "string", doc: "Source persistent bot identifier." },
-          toBot: { type: "string", doc: "Destination persistent bot identifier." },
-          owner: { type: "string", doc: "Optional owner DID (must match source job owner)." },
-          toRole: { type: "string", doc: "Optional specialist role for destination bot." },
-          summary: { type: "string", doc: "Concise handoff summary from source bot." },
-          ask: { type: "string", doc: "Task instruction for destination bot." },
-          uiLang: UI_LANG,
-          includeWorkspace: { type: "boolean", doc: "Import source bot workspace archive into destination bot." },
-        },
-      },
-      ret: {
-        type: "map",
-        req: ["job", "state", "toBot"],
-        fields: {
-          job: { type: "string" },
-          state: { type: "string" },
-          toBot: { type: "string" },
         },
       },
     },

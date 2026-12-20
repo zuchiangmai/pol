@@ -303,7 +303,6 @@ function publicMemory(m: AgentMemoryRow) {
     text: m.text,
     ...(m.origin && { origin: m.origin }),
     ...(m.kind && { kind: m.kind }),
-    tainted: false,
     updatedAt: m.updatedAt,
   };
 }
@@ -811,33 +810,6 @@ export function agentProvider(opts: AgentProviderOptions): {
       async "routine-run"(input, ctx) {
         const asker = requireAsker(ctx.asker);
         return routines.runNow(asker, input.id, input.owner);
-      },
-      async handoff(input, ctx) {
-        const asker = requireAsker(ctx.asker);
-        const fromBot = input.fromBot.trim();
-        const toBot = input.toBot.trim();
-        const summary = input.summary.trim();
-        const ask = input.ask.trim();
-        if (!fromBot) throw new SvcFailure("bad", "give a non-empty fromBot");
-        if (!toBot) throw new SvcFailure("bad", "give a non-empty toBot");
-        if (fromBot === toBot) throw new SvcFailure("bad", "cannot hand off a bot to itself");
-        if (!summary) throw new SvcFailure("bad", "give a non-empty handoff summary");
-        if (!ask) throw new SvcFailure("bad", "give a non-empty handoff ask");
-        const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
-        if (input.fromJob?.trim()) {
-          const src = runner.get(asker, input.fromJob.trim()).job;
-          if (src.owner !== owner) throw new SvcFailure("deny", "cannot hand off across different owners");
-          if (src.bot !== fromBot) throw new SvcFailure("bad", "Choose a task from the current Bot.");
-        }
-        const started = await runner.startChat(asker, {
-          bot: toBot,
-          continueBot: true,
-          owner,
-          ...(input.toRole !== undefined ? { role: input.toRole } : {}),
-          ask: `[Handoff from ${fromBot}]\nSummary: ${summary}\n\nTask: ${ask}`,
-          ...(input.uiLang ? { uiLang: input.uiLang } : {}),
-        });
-        return { job: started.job, state: started.state, toBot };
       },
       async "pass-grant"(input, ctx) {
         const asker = requireAsker(ctx.asker);

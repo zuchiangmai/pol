@@ -282,8 +282,9 @@ test("personal_memory approval card, Team VM MEMORY.md mirror, 4KB budget guard,
 
   const listedRpc = await h.provider.call("memory-list", { bot: "bot-a" }, ownerCtx);
   expect(listedRpc).toMatchObject({
-    memories: [expect.objectContaining({ bot: "bot-a", topic: "Finance", origin: "owner", tainted: false })],
+    memories: [expect.objectContaining({ bot: "bot-a", topic: "Finance", origin: "owner" })],
   });
+  expect(asObject((listedRpc.memories as unknown[])[0])).not.toHaveProperty("tainted");
 
   h.store.saveMemory({
     city: CITY,

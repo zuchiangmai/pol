@@ -878,7 +878,6 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
     await runner.drain();
     const freshView = await provider.call("get", { job: String(freshStart.job) }, { asker: ALICE, to: CITY });
     expect(freshView.state).toBe("done");
-    expect(freshView.tainted).toBeUndefined();
     expect(freshMemoryFile).toContain("Use markdown bullets");
     expect(freshMemoryFile).toContain("Private pin note");
   });

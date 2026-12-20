@@ -326,9 +326,6 @@ test("personal bots require current coordinator standing while independent app j
   expect(() => h.runner.say(asker, job, "Answer")).toThrow();
   expect(() => h.runner.approve(asker, { job, callId: pending.callId, allow: true })).toThrow();
   await expect(h.runner.restore(asker, { job, seq: 1 })).rejects.toMatchObject({ word: "deny" });
-  await expect(
-    h.provider.call("handoff", { fromJob: job, fromBot: home.bot, toBot: "reader", summary: "Check", ask: "Check" }, ctx),
-  ).rejects.toMatchObject({ word: "deny" });
   expect(() => h.runner.start(asker, { ask: "Fork", fromJob: job })).toThrow();
   await h.runner.drain();
   expect(h.prompts).toEqual(["Check"]);
