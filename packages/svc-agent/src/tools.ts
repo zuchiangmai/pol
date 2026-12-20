@@ -53,7 +53,7 @@ import { AgentInterruption } from "./interruption.ts";
 import type { TeamWorkspaceScope } from "./pi-env.ts";
 import { type AgentToolAccess, PluginAgentTool } from "./plugin-tools.ts";
 import { checkSlide, type RecapDeck } from "./recap-deck.ts";
-import { bindRecapEdition, prepareRecapRecording, recapArchiveUrl, recapCaptions, recordingFile } from "./recap-delivery.ts";
+import { bindRecapEdition, prepareRecapRecording, recapCaptions, recapSession, recapSubtitle, recordingFile } from "./recap-delivery.ts";
 import { checkRecapSpeech } from "./recap-quality.ts";
 import { reviewRecap } from "./recap-review.ts";
 import { eventMaterials, pendingMaterials, type RecapWait, stageEventMaterialsForChat } from "./recap-sources.ts";
@@ -508,7 +508,14 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
 
   const parseSelectedDraftFrontmatter = (
     bytes: Uint8Array | undefined,
-  ): { readonly workKind?: "recap" | "article"; readonly eventRef?: string; readonly speakers?: readonly string[] } | undefined => {
+  ):
+    | {
+        readonly workKind?: "recap" | "article";
+        readonly eventRef?: string;
+        readonly speakers?: readonly string[];
+        readonly subtitle?: string;
+      }
+    | undefined => {
     if (!bytes || bytes.byteLength === 0) return undefined;
     const text = new TextDecoder().decode(bytes.subarray(0, Math.min(bytes.byteLength, 4096)));
     const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(text);
@@ -516,6 +523,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     let workKind: "recap" | "article" | undefined;
     let eventRef: string | undefined;
     let speakers: string[] | undefined;
+    let subtitle: string | undefined;
     for (const rawLine of match[1].split(/\r?\n/)) {
       const idx = rawLine.indexOf(":");
       if (idx <= 0) continue;
@@ -529,6 +537,11 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         } catch {
           eventRef = val;
         }
+      } else if (key === "subtitle" && val) {
+        try {
+          const parsed: unknown = val.startsWith('"') ? JSON.parse(val) : val;
+          if (typeof parsed === "string" && parsed.trim()) subtitle = parsed.trim();
+        } catch {}
       } else if (key === "speakers" && val.startsWith("[")) {
         try {
           const parsed: unknown = JSON.parse(val);
@@ -539,8 +552,13 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         } catch {}
       }
     }
-    return workKind || eventRef || speakers
-      ? { ...(workKind ? { workKind } : {}), ...(eventRef ? { eventRef } : {}), ...(speakers ? { speakers } : {}) }
+    return workKind || eventRef || speakers || subtitle
+      ? {
+          ...(workKind ? { workKind } : {}),
+          ...(eventRef ? { eventRef } : {}),
+          ...(speakers ? { speakers } : {}),
+          ...(subtitle ? { subtitle } : {}),
+        }
       : undefined;
   };
 
@@ -1241,14 +1259,20 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         body: {
           type: "object",
           description:
-            "For post_article, provide { lang?: 'en' | 'zh-Hans', lead: string, blocks: [{ kind: 'heading' | 'paragraph' | 'quote' | 'image' | 'divider', level?, text?, caption?, cite?, mediaPath?, asset?, cid?, slide?, cover?, width? }] }.",
+            "For post_article, provide { lang?: 'en' | 'zh-Hans', subtitle?: string, lead: string, blocks: [{ kind: 'heading' | 'paragraph' | 'quote' | 'image' | 'divider', level?, text?, caption?, cite?, mediaPath?, asset?, cid?, slide?, cover?, width? }] }.",
           properties: {
             garden: {
               type: "boolean",
               description: "For a Garden website report, set true and attach index.html plus its assets in files.",
             },
             lang: { type: "string", description: "Article language code, e.g. 'en' or 'zh-Hans'." },
-            lead: { type: "string", description: "Reader-facing opening lead paragraph (never editorial work notes)." },
+            subtitle: {
+              type: "string",
+              maxLength: 160,
+              description:
+                "Optional single-line article subtitle. Add one detail beyond the title. Keep separate from the opening and transcript captions.",
+            },
+            lead: { type: "string", description: "The complete opening paragraph. Keep this text out of the subtitle and blocks." },
             markdown: { type: "string", description: "A single Archive text or a Post article without structured blocks." },
             items: {
               type: "array",
@@ -1441,11 +1465,18 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         }
         const checkedObj = asObject(parsedBody);
         const leadText = typeof checkedObj?.lead === "string" ? checkedObj.lead.trim() : "";
-        if (/待审草稿|素材完整性核查|核查说明|^Draft:\s/iu.test(`${title}\n${leadText}`)) {
+        const subtitleText = typeof checkedObj?.subtitle === "string" ? checkedObj.subtitle.trim() : "";
+        if (/待审草稿|素材完整性核查|核查说明|^Draft:\s/imu.test(`${title}\n${subtitleText}\n${leadText}`)) {
           throw new Error(
-            "Keep editorial status and material completeness notes in your chat reply, never inside the article title or lead.",
+            "Keep editorial status and material completeness notes in your chat reply, never inside the article title, subtitle or lead.",
           );
         }
+      }
+
+      function articleBody(body: Record<string, unknown> | undefined, subtitle: unknown = body?.subtitle) {
+        if (!body) return parsedBody;
+        const legacyLead = body.lead === undefined && body.revise === undefined && subtitle === undefined && summary !== title;
+        return { ...body, title, subtitle, ...(legacyLead ? { lead: summary } : {}) };
       }
 
       if (source) {
@@ -1456,19 +1487,14 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         const segs = raw
           ? checkRecapSpeech(decodeStoredTranscriptSegs(raw) ?? [], source.durationMs).usable
           : recapCaptions(ctx.attachments ?? attachments, ctx.jobId);
-        const archiveUrl = recapArchiveUrl(ctx.citySite, (ctx.attachments ?? attachments).readFile(ctx.jobId, "inputs/session.json"));
-        const parsedObj = asObject(parsedBody);
-        const withSummary = parsedObj
-          ? {
-              ...parsedObj,
-              ...(parsedObj.title === undefined ? { title } : {}),
-              ...(parsedObj.lead === undefined && summary !== title ? { lead: summary } : {}),
-            }
-          : parsedBody;
+        const { archiveUrl, context } = recapSession(
+          ctx.citySite,
+          (ctx.attachments ?? attachments).readFile(ctx.jobId, "inputs/session.json"),
+        );
         const attempts = (await ctx.store?.draftAttempts(ctx.jobId)) ?? [];
         const edition = bindRecapEdition(
           ctx.recapDeck ? { ...source, slideCount: ctx.recapDeck.pages.length } : source,
-          withSummary,
+          articleBody(asObject(parsedBody)),
           ctx.store?.getJob(ctx.jobId)?.deliverables ?? [],
           segs,
           () => attempts,
@@ -1482,6 +1508,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         await reviewRecap({
           title,
           draft: bound,
+          session: context,
           summary,
           slides,
           speech: segs ?? [],
@@ -1537,6 +1564,9 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
               : [];
         const explicitSpeakers =
           rawSpeakers.length > 0 ? rawSpeakers : explicitWorkKind !== "article" ? [...(frontmatter?.speakers ?? [])] : [];
+        const selectedSubtitle =
+          explicitWorkKind === "recap" && explicitEventRef === frontmatter?.eventRef ? frontmatter?.subtitle : undefined;
+        const subtitleInput = bodyObj?.subtitle === undefined ? selectedSubtitle : bodyObj.subtitle;
         const blocksList = asArray(bodyObj?.blocks) ?? [];
         const stagedInCurrentTurn =
           stagedEntry !== undefined &&
@@ -1596,16 +1626,17 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
             manifestPages && manifestPages > (stagedEntry.source.slideCount ?? 0)
               ? { ...stagedEntry.source, slideCount: manifestPages }
               : stagedEntry.source;
-          const archiveUrl = recapArchiveUrl(ctx.citySite, activeAttachments.readFile(ctx.jobId, "inputs/session.json"));
-          const withSummary = bodyObj
-            ? {
-                ...bodyObj,
-                ...(bodyObj.title === undefined ? { title } : {}),
-                ...(bodyObj.lead === undefined && summary !== title ? { lead: summary } : {}),
-              }
-            : parsedBody;
+          const { archiveUrl } = recapSession(ctx.citySite, activeAttachments.readFile(ctx.jobId, "inputs/session.json"));
           const attempts = (await ctx.store?.draftAttempts(ctx.jobId)) ?? [];
-          const edition = bindRecapEdition(effectiveSource, withSummary, [], segs, () => attempts, archiveUrl, blobs);
+          const edition = bindRecapEdition(
+            effectiveSource,
+            articleBody(bodyObj, subtitleInput),
+            [],
+            segs,
+            () => attempts,
+            archiveUrl,
+            blobs,
+          );
           parsedBody = {
             ...edition,
             title,
@@ -1619,6 +1650,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           parsedBody = {
             ...bodyObj,
             workKind: resolvedWorkKind,
+            ...(resolvedWorkKind === "recap" ? { subtitle: recapSubtitle(subtitleInput, title, bodyObj.lead) } : {}),
             ...(resolvedWorkKind === "recap" && explicitEventRef ? { eventRef: explicitEventRef } : {}),
             ...(resolvedWorkKind === "recap" && explicitSpeakers.length > 0 ? { speakers: explicitSpeakers } : {}),
           };

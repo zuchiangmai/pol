@@ -1,6 +1,6 @@
 import { type FakeService, start } from "@pol/app-kit/testing";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { articleBytes } from "../src/article.ts";
+import { articleBytes, articleFields } from "../src/article.ts";
 import { idOf } from "../src/fold.ts";
 import * as archive from "../src/index.ts";
 import type { ArchiveModel } from "../src/model.ts";
@@ -10,6 +10,18 @@ const ME = "did:zu:reader";
 const ref = `${ME}~deck`;
 const id = idOf(ref);
 const recapId = idOf(`deck:${ref}`);
+
+test("subtitle and lead survive edition translation as separate fields", () => {
+  const article = { title: "Title", subtitle: "Subtitle", lead: "Lead", sections: [] };
+  const { lines, build } = articleFields(article);
+  expect(lines.map(({ text }) => text)).toEqual(["Title", "Subtitle", "Lead"]);
+  expect(build(new Map(lines.map(({ t, text }) => [t, `${text} translated`])))).toEqual({
+    title: "Title translated",
+    subtitle: "Subtitle translated",
+    lead: "Lead translated",
+    sections: [],
+  });
+});
 
 function reader() {
   const requests: string[] = [];

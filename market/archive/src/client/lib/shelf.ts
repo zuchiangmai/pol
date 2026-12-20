@@ -1,4 +1,4 @@
-import { type CityView, creatorMatches, resolveCityDid, resolvedCreators } from "@pol/app-kit";
+import { type CityView, type Creator, classifyCreatorRole, creatorMatches, resolveCityDid, resolvedCreators } from "@pol/app-kit";
 import { catalogFields } from "../../catalog.ts";
 import { type ArchivePref, type Block, type Chan, isCommunityCollection } from "../../model.ts";
 import { listed } from "./ev.ts";
@@ -95,8 +95,12 @@ export function cityBlocks(w: Shelf, here: Here): Block[] {
   return out.sort(latestFirst);
 }
 
+export function readerCreators(kind: Block["kind"], creators: readonly Creator[] | undefined) {
+  return kind === "recap" ? creators?.filter((p) => classifyCreatorRole(p.roleName) === "speaker") : creators;
+}
+
 export function whoOf(b: Block, city: Pick<CityView, "seatDids">): string {
-  return resolvedCreators(b.creator, city)
+  return resolvedCreators(readerCreators(b.kind, b.creator), city)
     .map((p) => p.name ?? p.did)
     .join(", ");
 }

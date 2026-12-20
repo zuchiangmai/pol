@@ -285,6 +285,7 @@ describe("Decision 0212 svc-venue 14-language editions, 0-LLM zh-Hant, gap repai
     expect(toTraditionalChinese("签名与标签数据偏干")).toBe("簽名與標籤數據偏乾");
     const hans: Manuscript = {
       title: "压抑情绪如何缩短寿命",
+      subtitle: "数据与签名证据",
       lead: "来自修道院长期追踪的数据与签名证据。",
       sections: [
         {
@@ -309,6 +310,7 @@ describe("Decision 0212 svc-venue 14-language editions, 0-LLM zh-Hant, gap repai
     };
     const hant = manuscriptToTraditionalChinese(hans);
     expect(hant.title).toBe("壓抑情緒如何縮短壽命");
+    expect(hant.subtitle).toContain("簽名證據");
     expect(hant.lead).toContain("簽名證據");
     const firstPara = hant.sections[0]?.paragraphs[0];
     expect(firstPara?.text).toContain("長期忽視情緒信號");

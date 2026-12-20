@@ -195,13 +195,33 @@ function checkHeadingText(value: unknown) {
     );
 }
 
-export function recapArchiveUrl(site: string | undefined, material: Uint8Array | undefined) {
-  if (!site || !material || !URL.canParse(site)) return;
-  const host = new URL(site);
-  if (host.protocol !== "https:" || host.username || host.password) return;
-  const path = asObject(JSON.parse(new TextDecoder().decode(material)))?.archivePath;
-  if (typeof path !== "string" || !/^\/archive\/e\/[a-z0-9-]+$/i.test(path)) return;
-  return new URL(path, host.origin).href;
+export function recapSession(site: string | undefined, material: Uint8Array | undefined) {
+  const data = material && asObject(JSON.parse(new TextDecoder().decode(material)));
+  const context = {
+    ...(typeof data?.eventTitle === "string" ? { eventTitle: data.eventTitle.slice(0, 300) } : {}),
+    ...(typeof data?.session === "string" ? { recording: data.session.slice(0, 300) } : {}),
+    agendaSpeakers: (asArray(data?.agendaSpeakers) ?? [])
+      .filter((v): v is string => typeof v === "string" && !!v.trim() && v.length <= 160)
+      .slice(0, 50),
+  };
+  const host = site && URL.canParse(site) ? new URL(site) : undefined;
+  const path = data?.archivePath;
+  const archiveUrl =
+    host?.protocol === "https:" && !host.username && !host.password && typeof path === "string" && /^\/archive\/e\/[a-z0-9-]+$/i.test(path)
+      ? new URL(path, host.origin).href
+      : undefined;
+  return { context, archiveUrl };
+}
+
+export function recapSubtitle(value: unknown, title: unknown, lead: unknown) {
+  if (value === undefined || (typeof value === "string" && !value.trim())) return;
+  if (typeof value !== "string" || value.trim().length > 160 || /[\r\n]/u.test(value.trim()))
+    throw new Error("Write body.subtitle as one line of up to 160 characters, or omit it.");
+  const subtitle = value.trim();
+  checkArticleText(subtitle);
+  if ([title, lead].some((part) => typeof part === "string" && normalize(part) === normalize(subtitle)))
+    throw new Error("Give body.subtitle a distinct detail from the title and lead, or omit it. Preserve the complete lead.");
+  return subtitle;
 }
 
 type ReadAttempts = () => readonly Pick<AgentEventRow, "seq" | "kind" | "data">[];
@@ -217,7 +237,7 @@ function submittedDraft(read: ReadAttempts, lang: unknown, seq?: number) {
     if (call?.tool !== "deliver_draft" || input?.kind !== "post_article") continue;
     const body = asObject(input.body);
     if (Array.isArray(body?.blocks) && (lang === undefined || body.lang === lang || body.edition === lang)) {
-      return { seq: event.seq, body };
+      return { seq: event.seq, title: input.title ?? body.title, body };
     }
   }
 }
@@ -227,10 +247,18 @@ function correctedDraft(request: Record<string, unknown>, read: ReadAttempts): R
   const attempt = typeof revise === "number" && Number.isSafeInteger(revise) && submittedDraft(read, lang ?? edition, revise);
   if (!attempt) throw new Error("That draft version is unavailable for this article and the current event materials.");
   const fixes = asArray(request.corrections);
-  if (!fixes?.length || fixes.length > 360 || request.blocks !== undefined) throw new Error("Send corrections for specific blocks only.");
+  const headerChange =
+    (typeof request.title === "string" && request.title !== attempt.title) || request.subtitle !== undefined || request.lead !== undefined;
+  if (
+    (request.corrections !== undefined && !fixes) ||
+    (!fixes?.length && !headerChange) ||
+    (fixes?.length ?? 0) > 360 ||
+    request.blocks !== undefined
+  )
+    throw new Error("Send a revised title, subtitle or lead, or corrections for specific blocks only.");
   const blocks = [...(asArray(attempt.body.blocks) ?? [])];
   const changed = new Set<number>();
-  for (const item of fixes) {
+  for (const item of fixes ?? []) {
     const fix = asObject(item);
     const index = typeof fix?.block === "number" ? fix.block - 1 : -1;
     const old = asObject(blocks[index]);
@@ -239,7 +267,13 @@ function correctedDraft(request: Record<string, unknown>, read: ReadAttempts): R
     const { block, ...fields } = fix;
     blocks[index] = { ...old, ...fields };
   }
-  return { ...attempt.body, blocks };
+  return {
+    ...attempt.body,
+    title: request.title ?? attempt.title,
+    ...(request.subtitle !== undefined ? { subtitle: request.subtitle } : {}),
+    ...(request.lead !== undefined ? { lead: request.lead } : {}),
+    blocks,
+  };
 }
 
 export function bindRecapEdition(
@@ -260,6 +294,7 @@ export function bindRecapEdition(
     throw new Error("Do not submit a raw manuscript edition. Deliver the complete illustrated Recap in body.blocks.");
   }
   checkArticleText(body.lead);
+  const subtitle = recapSubtitle(body.subtitle, body.title, body.lead);
   const issues: string[] = [];
   const inputBlocks = asArray(body.blocks) ?? [];
   if (inputBlocks.length > 360) throw new Error("Use up to 360 blocks per article.");
@@ -393,7 +428,14 @@ export function bindRecapEdition(
   ) {
     throw new Error(`An article for language ${lang} has already been submitted. Deliver the paired language edition instead.`);
   }
-  const includeSource = archiveUrl && !blocks.some((b) => "text" in b && typeof b.text === "string" && b.text.includes(archiveUrl));
+  const hasSource = (text: unknown) => archiveUrl && typeof text === "string" && text.includes(archiveUrl);
+  const includeSource =
+    archiveUrl &&
+    !hasSource(body.lead) &&
+    !hasSource(subtitle) &&
+    !blocks.some(
+      (b) => ("text" in b && hasSource(b.text)) || ("cite" in b && hasSource(b.cite)) || ("caption" in b && hasSource(b.caption)),
+    );
   if (includeSource && blocks.length >= 360) throw new Error("Leave one block for the event source link.");
   const captions =
     (!source.transcript || source.reviewOnly || source.audio) && spoken.length <= 12_000
@@ -412,6 +454,7 @@ export function bindRecapEdition(
     ...(captions?.length ? { captions } : {}),
     ...(source.slideCount && source.slideCount > 0 ? { slideCount: source.slideCount } : {}),
     title: body.title,
+    ...(subtitle ? { subtitle } : {}),
     lead: body.lead,
     blocks,
   };

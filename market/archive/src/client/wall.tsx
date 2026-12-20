@@ -10,6 +10,7 @@ import { KindIcon, kindName, kindsName, nameOf, PlayIcon, Wave } from "./home.ts
 import { linkParts } from "./lib/link.ts";
 import { type Near, nearWatch } from "./lib/near.ts";
 import { blockCodesOf, blockHrefOf, chanCodesOf } from "./lib/routes.ts";
+import { readerCreators } from "./lib/shelf.ts";
 import { clock as lengthOf } from "./lib/tape.ts";
 import type { WallCell, WallCount, WallView } from "./lib/wall.ts";
 import { ReportWallFace } from "./live-report.tsx";
@@ -329,7 +330,7 @@ function Cell({
   };
   const marks = b.private || b.state === "hide" || b.waiting;
   const cls = `ar-wc${lifted ? " lifted" : ""} k-${cell.kind}${cell.wide ? " wide" : ""}${picking ? " picking" : ""}${picking || begin ? " can" : ""}${on ? " on" : ""}${b.state === "hide" || b.waiting ? " hid" : ""}${marks ? " marked" : ""}`;
-  const creators = resolvedCreators(b.creator, w);
+  const creators = resolvedCreators(readerCreators(b.kind, b.creator), w);
   const linked = !picking && creators.length > 0;
   const byline = (
     <span className="ar-wc-h">

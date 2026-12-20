@@ -107,6 +107,7 @@ export function articleHtml(
   slides: ReadonlyMap<number, string>,
   photos?: ReadonlyMap<string, string>,
   cover?: string,
+  byline?: string,
 ): string {
   const title = article.title ?? fallbackTitle;
   const inlineSrcs = new Set<string>();
@@ -119,6 +120,8 @@ export function articleHtml(
   }
   const coverSrc = resolveExportSrc(cover ?? photos?.get("cover"));
   const body: string[] = [`<h1>${esc(title)}</h1>`];
+  if (article.subtitle) body.push(`<p class="subtitle">${esc(article.subtitle)}</p>`);
+  if (byline) body.push(`<p class="byline">${esc(byline)}</p>`);
   if (coverSrc && !inlineSrcs.has(coverSrc)) {
     body.push(`<figure class="cover"><img src="${esc(coverSrc)}" alt="${esc(title)}"></figure>`);
   }

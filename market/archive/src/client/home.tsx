@@ -1,4 +1,4 @@
-import { defaultVenueReelTitle, isArchiveText } from "@pol/app-kit";
+import { defaultVenueReelTitle, isArchiveText, recapHeadline } from "@pol/app-kit";
 import { lang } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
@@ -101,6 +101,7 @@ export function nameOf(b: Block, c: Chan | null | undefined, t: T): string {
   const title = msTitle || (b.catalog?.title === b.title ? (catalogEntry(b.catalog, lang())?.title ?? b.title) : b.title);
   const n = niceTitle(title, b.kind, c?.title || "");
   if (n.whole) return t("Full recording");
+  if (n.text && b.kind === "recap") return recapHeadline(n.text, b.creator);
   if (n.text) return b.kind === "link" ? linkParts({ ...b, title: n.text }).main : n.text;
   if (b.kind === "link") return linkParts(b).main;
   if (isArchiveText(b.kind)) return excerptTitle(b.body || "") || t("No name");

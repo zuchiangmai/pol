@@ -37,6 +37,34 @@ const receipt = (body: unknown) => ({
   createdAt: 1,
   body: JSON.stringify(body),
 });
+test("a subtitle is optional, separate from the full lead, and survives a targeted correction", () => {
+  const lead = "The library opens at ten. Visitors can join at the front desk.";
+  const subtitle = "Membership starts at the door";
+  const raw = { ...story, lang: "en", subtitle, lead };
+  const events = [
+    { seq: 3, kind: "tool_call" as const, data: JSON.stringify({ tool: "deliver_draft", input: { kind: "post_article", body: raw } }) },
+  ];
+  const url = "https://city.example.org/archive/e/readings";
+  const deliver = (body: unknown) => bindRecapEdition(source, body, [], segs, () => events, url);
+  const first = deliver(raw);
+  expect(first).toMatchObject({ subtitle, lead });
+  expect(first.blocks).toHaveLength(raw.blocks.length + 1);
+  expect(submit(story)).not.toHaveProperty("subtitle");
+  expect(deliver({ ...raw, lead: lead + " " + url }).blocks).toHaveLength(raw.blocks.length);
+  const headline = "Who can join the library?";
+  expect(deliver({ lang: "en", revise: 3, title: headline })).toEqual({ ...first, title: headline });
+  const revision = deliver({ lang: "en", revise: 3, subtitle: "A card on your first visit" });
+  expect(revision).toEqual({ ...first, subtitle: "A card on your first visit" });
+  const updated = deliver({ lang: "en", revise: 3, corrections: [{ block: 2, caption: "Doors open at ten." }] });
+  expect(updated).toMatchObject({ subtitle, lead });
+  expect(updated.blocks[1]?.caption).toBe("Doors open at ten.");
+  expect(updated.blocks[0]).toEqual(first.blocks[0]);
+  expect(deliver({ ...raw, subtitle: "短".repeat(160) }).subtitle).toHaveLength(160);
+  for (const invalid of [story.title, lead, "短".repeat(161), 10, "Two\nlines"]) {
+    expect(() => deliver({ ...raw, subtitle: invalid })).toThrow(/subtitle/i);
+  }
+});
+
 test("a requested quotation cannot turn editorial paraphrase into a speaker quote", () => {
   const quotation = { ...final, text: "How do I join and get a free ticket?" };
   expect(() => submit(article([intro, middle, quotation]))).toThrow(/quote|quotation|verbatim|recording/i);

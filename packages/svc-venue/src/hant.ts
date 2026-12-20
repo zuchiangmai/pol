@@ -31,6 +31,7 @@ function markedToParaText(raw: string): Pick<ManuscriptPara, "text" | "marks"> {
 export function manuscriptToTraditionalChinese(source: Manuscript): Manuscript {
   return {
     ...(source.title !== undefined ? { title: toTraditionalChinese(source.title) } : {}),
+    ...(source.subtitle !== undefined ? { subtitle: toTraditionalChinese(source.subtitle) } : {}),
     ...(source.lead !== undefined ? { lead: toTraditionalChinese(source.lead) } : {}),
     sections: source.sections.map((sec) => ({
       slide: sec.slide,

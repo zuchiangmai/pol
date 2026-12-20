@@ -18,7 +18,7 @@ const JOB_LIMIT = 100;
 const REFRESH_MS = 30_000;
 const Verified = s.object({ verified: s.boolean() });
 const Trigger = s.object({ manual: s.boolean() });
-const Fingerprint = s.object({ title: s.text(64), lead: s.text(64), blocks: s.array(s.text(64), 360) });
+const Fingerprint = s.object({ title: s.text(64), subtitle: s.optional(s.text(64)), lead: s.text(64), blocks: s.array(s.text(64), 360) });
 const Receipt = s.object({
   autoBot: s.optional(s.text(100)),
   autoRule: s.optional(s.text(80)),
@@ -128,6 +128,7 @@ export function visibleDrafts(drafts: readonly PostDraft[], receipts: ReadonlyMa
 function fingerprint(draft: PostDraft) {
   return {
     title: hashCommandInput({ title: draft.title }),
+    ...(draft.subtitle ? { subtitle: hashCommandInput({ subtitle: draft.subtitle }) } : {}),
     lead: hashCommandInput({ lead: draft.lead }),
     blocks: (draft.blocks ?? []).map((block) => hashCommandInput({ block })),
   };
@@ -194,11 +195,13 @@ function mergeArticle(current: PostDraft, next: PostDraft, original: Infer<typeo
         ? next.blocks
         : current.blocks;
   const title = takeRevision(original.title, before.title, incoming.title) ? next.title : current.title;
+  const subtitle = takeRevision(original.subtitle, before.subtitle, incoming.subtitle) ? next.subtitle : current.subtitle;
   const lead = takeRevision(original.lead, before.lead, incoming.lead) ? next.lead : current.lead;
-  const { title: _title, lead: _lead, blocks: _blocks, ...rest } = current;
+  const { title: _title, subtitle: _subtitle, lead: _lead, blocks: _blocks, ...rest } = current;
   const merged = {
     ...rest,
     ...(title !== undefined ? { title } : {}),
+    ...(subtitle !== undefined ? { subtitle } : {}),
     ...(lead !== undefined ? { lead } : {}),
     ...(blocks ? { blocks } : {}),
     ...(next.from ? { from: next.from } : {}),
@@ -290,6 +293,7 @@ function recapDraft(source: RecapSource, article: RecapArticleItem, seed: PostDr
     format: "article",
     lang: article.lang,
     title: article.title,
+    ...(article.subtitle ? { subtitle: article.subtitle } : {}),
     ...(article.lead ? { lead: article.lead } : {}),
     blocks,
     event: source.event,

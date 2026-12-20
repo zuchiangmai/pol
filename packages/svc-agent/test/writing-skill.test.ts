@@ -129,6 +129,10 @@ test.each([
   expect(brief).toContain("plain numbered steps or compact comparison tables");
   expect(brief).toContain("Two-stage Sepia structural & prose calibration");
   expect(brief).toContain("direct informative title");
+  expect(brief).toContain("body.subtitle");
+  expect(brief).toContain("160 characters");
+  expect(brief).toContain("body.lead");
+  expect(brief).toContain("resubmit");
   expect(brief).toContain("ZERO visible captions on room photos");
   expect(brief).toContain("Never generate");
   expect(brief).toContain("new transcript");

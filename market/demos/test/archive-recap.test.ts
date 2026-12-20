@@ -799,6 +799,7 @@ test("foreground chat Recap preserves captions, figures, Speaker and agent credi
         eventRef: event,
         lang: "zh-Hans",
         slideCount: 7,
+        subtitle: "两组时钟的温漂差异",
         lead: "相位锁定取决于温漂补偿。",
         recap: fgSource,
         blocks: [
@@ -879,6 +880,7 @@ test("foreground chat Recap preserves captions, figures, Speaker and agent credi
     expect(recapSourceFor(taskDetail, fgEssayDeliverable)).toBeUndefined();
 
     const revMd = deliverableToMarkdown(fgRecapDeliverable, { frontmatter: true });
+    expect(revMd).toContain('subtitle: "两组时钟的温漂差异"');
     expect(revMd).toContain("workKind: recap");
     expect(revMd).toContain(`eventRef: ${JSON.stringify(event)}`);
     expect(deliverableToMarkdown(fgEssayDeliverable, { frontmatter: true })).not.toContain("workKind:");
@@ -906,6 +908,7 @@ test("foreground chat Recap preserves captions, figures, Speaker and agent credi
     expect(figFiles[0]?.body?.event).toBeUndefined();
 
     const storedMs = await readStoredArticleJson(device, String(artRecs[0]?.body?.file));
+    expect(storedMs).toMatchObject({ subtitle: "两组时钟的温漂差异", lead: "相位锁定取决于温漂补偿。" });
     const figParas = storedMs.sections[0].paragraphs.filter((p: { kind?: string }) => p.kind === "figure");
     expect(figParas).toEqual([
       { t: 0, kind: "figure", slide: 4, text: "图 4：温漂曲线" },
@@ -920,6 +923,7 @@ test("foreground chat Recap preserves captions, figures, Speaker and agent credi
     expect(adoptedDraft.ok).toBe(true);
     const postDrafts = await device.ctx.data.read("post/draft");
     expect(postDrafts[0]?.value).toMatchObject({
+      subtitle: "两组时钟的温漂差异",
       workKind: "recap",
       event,
       creator: [{ did: speakerDid, name: "Dr. Lin", roleName: "Speaker" }],

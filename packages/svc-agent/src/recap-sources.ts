@@ -14,12 +14,14 @@ import {
   DeckArticles,
   DeckFlips,
   type DeckMaterial,
+  eventCredits,
   type FileMaterial,
   googleSlidesShortcut,
   Hidden,
   type Infer,
   type Item,
   inferPresentationSlides,
+  isCitySelfCredit,
   Marks,
   Materials,
   parseHeld,
@@ -132,6 +134,7 @@ interface Candidate {
   readonly id: string;
   readonly event: string;
   readonly eventTitle: string;
+  readonly agendaSpeakers: readonly string[];
   readonly eventStart: number;
   readonly eventEnd: number;
   readonly path: string;
@@ -960,6 +963,9 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
           id,
           event,
           eventTitle: ev.body.title,
+          agendaSpeakers: (eventCredits(ev.body.agenda ?? [], []).performer ?? []).flatMap((p) =>
+            p.name && !isCitySelfCredit(p, view) ? [p.name] : [],
+          ),
           eventStart: ev.body.start,
           eventEnd: ev.body.end,
           path: basics.path,
@@ -1185,6 +1191,7 @@ export async function nextRecap(opts: RecapOptions, previous?: RecapSource): Pro
     const material = JSON.stringify(
       {
         eventTitle: candidate.eventTitle,
+        agendaSpeakers: candidate.agendaSpeakers,
         eventStart: candidate.eventStart,
         eventEnd: candidate.eventEnd,
         archivePath: candidate.path,
@@ -1301,6 +1308,7 @@ export async function stageEventMaterialsForChat(opts: {
       {
         event: candidate.event,
         eventTitle: candidate.eventTitle,
+        agendaSpeakers: candidate.agendaSpeakers,
         eventStart: candidate.eventStart,
         eventEnd: candidate.eventEnd,
         archivePath: candidate.path,

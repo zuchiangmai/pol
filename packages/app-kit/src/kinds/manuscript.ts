@@ -28,6 +28,7 @@ export interface ManuscriptSection {
 /** Edited article stored as the JSON body of an `arc/article` record. */
 export interface Manuscript {
   readonly title?: string;
+  readonly subtitle?: string;
   readonly lead?: string;
   readonly sections: readonly ManuscriptSection[];
 }
@@ -128,8 +129,14 @@ export function cleanManuscript(raw: unknown, maxSlide = Number.POSITIVE_INFINIT
   }
   if (sections.length === 0) return undefined;
   const title = line(raw.title, HEADING_MAX);
+  const subtitle = line(raw.subtitle, 160);
   const lead = line(raw.lead, PARA_MAX);
-  return { ...(title !== "" ? { title } : {}), ...(lead !== "" ? { lead } : {}), sections };
+  return {
+    ...(title !== "" ? { title } : {}),
+    ...(subtitle && subtitle !== title && subtitle !== lead ? { subtitle } : {}),
+    ...(lead !== "" ? { lead } : {}),
+    sections,
+  };
 }
 
 /** Whether the article is an edited manuscript rather than a transcript laid out by slide. */
@@ -165,6 +172,7 @@ function inline(raw: string): Pick<ManuscriptPara, "text" | "marks"> {
 
 interface Draft {
   title?: string;
+  subtitle?: string;
   lead: string[];
   sections: { title: string; slide: number; t: number; paragraphs: ManuscriptPara[] }[];
 }
@@ -235,11 +243,13 @@ export function compileManuscript(markdown: string, options?: { readonly forPubl
       if (options?.forPublication && /!\[.*\]\((?:slide|photo):/.test(raw) && !FIGURE.test(raw)) return;
       addBlock(sec, raw);
     } else if (raw.startsWith("# ")) draft.title = inline(raw.slice(2)).text;
+    else if (draft.title && !draft.lead.length && !draft.subtitle && raw.startsWith("### ")) draft.subtitle = raw.slice(4).trim();
     else draft.lead.push(inline(options?.forPublication ? raw.replace(STAMP, "") : raw).text);
   }
   if (options?.forPublication) {
     if (
       (draft.title?.length ?? 0) > HEADING_MAX ||
+      (draft.subtitle?.length ?? 0) > 160 ||
       draft.lead.join(" ").length > PARA_MAX ||
       draft.sections.some(
         (s) =>
@@ -253,7 +263,7 @@ export function compileManuscript(markdown: string, options?: { readonly forPubl
     )
       return;
   }
-  return cleanManuscript({ title: draft.title, lead: draft.lead.join(" "), sections: draft.sections });
+  return cleanManuscript({ title: draft.title, subtitle: draft.subtitle, lead: draft.lead.join(" "), sections: draft.sections });
 }
 
 function bold(p: ManuscriptPara): string {
@@ -292,6 +302,7 @@ function blockMarkdown(p: ManuscriptPara, step: number, previous: number, timed 
 export function manuscriptMarkdown(article: Manuscript): string {
   const rows: string[] = [];
   if (article.title) rows.push(`# ${article.title}`);
+  if (article.subtitle) rows.push(`### ${article.subtitle}`);
   if (article.lead) rows.push(article.lead);
   for (const sec of article.sections) {
     rows.push(`## ${sec.title ?? ""} @${clockOf(sec.t)}${sec.slide > 0 ? ` #${sec.slide}` : ""}`);

@@ -1673,6 +1673,18 @@
   color: var(--ps-ink-2);
 }
 
+.ps-article-dek {
+  color: var(--ps-ink-2);
+  font-style: italic;
+}
+
+.ps-substack-subtitle.ps-article-lead {
+  font-size: 1em;
+  color: inherit;
+  line-height: 1.65;
+  margin-bottom: 1em;
+}
+
 .ps-substack-title:focus,
 .ps-substack-subtitle:focus {
   outline: none;

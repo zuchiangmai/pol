@@ -655,6 +655,7 @@ interface DemosArticlePreview {
   readonly kind: "post_article";
   readonly transcriptSlides?: number;
   readonly title: string;
+  readonly subtitle?: string;
   readonly lead: string;
   readonly blocks: readonly DemosArticlePreviewBlock[];
 }
@@ -825,6 +826,7 @@ export function deliverableToCleanArticleText(d: DemosDeliverable): string {
   if (preview.kind === "post_article") {
     const parts: string[] = [];
     if (preview.title.trim()) parts.push(preview.title.trim());
+    if (preview.subtitle) parts.push(preview.subtitle);
     if (preview.lead.trim()) parts.push(preview.lead.trim());
     for (const block of preview.blocks) {
       if (block.kind === "image" || block.kind === "divider") continue;
@@ -917,14 +919,17 @@ export function deliverableToMarkdown(
     const isRecap = isRecapPostArticle(d, opts?.hasRoutineRecap === true);
     const meta = postArticleMetaOf(d);
     const parts: string[] = [];
-    if (opts?.frontmatter && (isRecap || Boolean(meta.eventRef || meta.speakers?.length))) {
+    const frontmatter = opts?.frontmatter && (isRecap || Boolean(meta.eventRef || meta.speakers?.length || preview.subtitle));
+    if (frontmatter) {
       const fmLines = [`workKind: ${isRecap ? "recap" : "article"}`];
       const eventRef = meta.eventRef ?? (isRecap ? opts.defaultEventRef : undefined);
       if (eventRef) fmLines.push(`eventRef: ${JSON.stringify(eventRef)}`);
+      if (preview.subtitle) fmLines.push(`subtitle: ${JSON.stringify(preview.subtitle)}`);
       if (meta.speakers?.length) fmLines.push(`speakers: ${JSON.stringify(meta.speakers)}`);
       parts.push(`---\n${fmLines.join("\n")}\n---`);
     }
     parts.push(`# ${preview.title}`);
+    if (!frontmatter && preview.subtitle) parts.push(preview.subtitle);
     if (preview.lead) parts.push(preview.lead);
     for (const block of preview.blocks) {
       if (block.timeLabel && block.kind !== "image" && !block.text?.startsWith(`[${block.timeLabel}]`)) parts.push(`[${block.timeLabel}]`);
@@ -1028,7 +1033,8 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
     const summary = transcriptSlides || d.summary.trim() === title.trim() ? "" : d.summary;
     const explicitLead = typeof parsed?.lead === "string" ? parsed.lead.trim() : "";
     const usedSummaryAsLead = !explicitLead && Boolean(summary.trim());
-    const lead = (explicitLead || summary).slice(0, 1000);
+    const subtitle = typeof parsed?.subtitle === "string" ? parsed.subtitle.trim().replace(/\s+/gu, " ") : "";
+    const lead = (explicitLead || (summary.trim() === subtitle ? "" : summary)).slice(0, 2000);
     const blocks: DemosArticlePreviewBlock[] = [];
     const usedCids = new Set<string>();
 
@@ -1119,7 +1125,14 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
       blocks.push({ id: `${d.id}-b-0`, kind: "paragraph", text: d.summary.trim() });
     }
 
-    return { kind: "post_article", title, lead, blocks, ...(transcriptSlides ? { transcriptSlides } : {}) };
+    return {
+      kind: "post_article",
+      title,
+      ...(subtitle && subtitle.length <= 160 && subtitle !== title && subtitle !== lead ? { subtitle } : {}),
+      lead,
+      blocks,
+      ...(transcriptSlides ? { transcriptSlides } : {}),
+    };
   }
 
   if (d.kind === "archive_batch") {

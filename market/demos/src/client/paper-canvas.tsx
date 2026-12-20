@@ -361,6 +361,11 @@ export function PaperCanvasPane({
                 <h2 className="dm-article-title" dir="auto">
                   {preview.title}
                 </h2>
+                {preview.subtitle ? (
+                  <p className="dm-article-lead" dir="auto">
+                    {preview.subtitle}
+                  </p>
+                ) : null}
                 {source ? <Captions key={deliverable.id} source={source} deliverable={deliverable} t={t} /> : null}
                 {deck && slides ? (
                   <a href={recapSlidesHref(deck)} className="dm-deck-link">

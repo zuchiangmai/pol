@@ -182,3 +182,12 @@ test("preserves figure cid/alt/mime/w/h metadata and emits direct RASL image URL
   expect(resolvedMd).toContain(`![](https://city.example/.well-known/rasl/${directPhotoCid})`);
   expect(resolvedMd).toContain(`![Short photo without direct CID](https://city.example/.well-known/rasl/${resolvedCid})`);
 });
+
+test("a publication subtitle is independent from its opening paragraph and survives editing", () => {
+  const fields = { title: "Keeping Time", subtitle: "Two clocks disagree", lead: "A longer introduction." };
+  const article = cleanManuscript({ ...fields, sections: [{ title: "Evidence", paragraphs: [{ text: "One finding." }] }] });
+  expect(article).toMatchObject(fields);
+  if (!article) throw new Error("Missing manuscript");
+  expect(compileManuscript(manuscriptMarkdown(article))).toMatchObject(fields);
+  expect(cleanManuscript({ ...article, subtitle: "  " })).not.toHaveProperty("subtitle");
+});
