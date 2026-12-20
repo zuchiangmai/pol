@@ -139,7 +139,9 @@ async function invokeAgent(
   try {
     return await send(auth);
   } catch (err) {
-    if (subscribe && err instanceof SvcError && err.status === 406) return invokeAgent(host, call, input, opts);
+    if (subscribe && err instanceof SvcError && (err.status === 406 || (err.status === 404 && err.err === "none"))) {
+      return invokeAgent(host, call, input, opts);
+    }
     if (!opts.fromKeyring || !isUnrecognizedKeyringAuthError(err)) {
       throw err;
     }
@@ -215,13 +217,14 @@ async function followJob(
             receive,
           )
       : undefined;
-  let res = await invokeAgent(host, "get", { job, after }, opts, subscribe);
+  const watchOptions = { ...opts, fromKeyring: false };
+  let res = await invokeAgent(host, "get", { job, after }, watchOptions, subscribe);
   while (true) {
     signal.throwIfAborted();
     receive(res);
     if (TERMINAL_STATES.has(String(res.state))) return res;
     await sleep(intervalMs, undefined, { signal });
-    res = await invokeAgent(host, "get", { job, after: cursor }, opts);
+    res = await invokeAgent(host, "get", { job, after: cursor }, watchOptions);
   }
 }
 
@@ -511,7 +514,7 @@ export async function runAgentCli(
       );
       if (values.watch) {
         const interval = values.interval !== undefined ? Math.max(50, Number.parseInt(values.interval, 10) || 400) : 400;
-        return watchJob(host, String(res.job), 0, interval, jsonMode, callOpts, io);
+        return await watchJob(host, String(res.job), 0, interval, jsonMode, callOpts, io);
       }
       io.stdout(jsonMode ? stringifyJson(res) : `job=${String(res.job)} state=${String(res.state)}`);
       return 0;
@@ -533,7 +536,7 @@ export async function runAgentCli(
       }
       const after = values.after !== undefined ? Number.parseInt(values.after, 10) || 0 : 0;
       const interval = values.interval !== undefined ? Math.max(50, Number.parseInt(values.interval, 10) || 400) : 400;
-      return watchJob(host, values.job, after, interval, jsonMode, callOpts, io);
+      return await watchJob(host, values.job, after, interval, jsonMode, callOpts, io);
     }
 
     if (sub === "approve") {

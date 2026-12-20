@@ -176,7 +176,7 @@ function testAccount() {
   return { dir, keyFile, host: "https://test.invalid" };
 }
 
-test.each(["CBOR", "406"])("signed watch resumes a legacy %s host at the last emitted event", async (mode) => {
+test.each(["CBOR", "404", "406"])("signed watch resumes a legacy %s host at the last emitted event", async (mode) => {
   const { dir, keyFile, host } = testAccount();
   const out: string[] = [];
   const requests: unknown[] = [];
@@ -193,9 +193,9 @@ test.each(["CBOR", "406"])("signed watch resumes a legacy %s host at the last em
         expect(request.headers.has("authorization")).toBe(true);
         expect(new URL(request.url).searchParams.get("to")).toBe(CITY);
         requests.push([request.headers.get("accept"), decode(new Uint8Array(await request.arrayBuffer()))]);
-        if (mode === "406" && requests.length === 1) return new Response(null, { status: 406 });
+        if (mode !== "CBOR" && requests.length === 1) return new Response(null, { status: Number(mode) });
         const current =
-          requests.length === (mode === "406" ? 2 : 1) ? { state: "running", events: [event] } : { state: "done", events: [event, end] };
+          requests.length === (mode === "CBOR" ? 1 : 2) ? { state: "running", events: [event] } : { state: "done", events: [event, end] };
         return new Response(encode({ job: "j", steps: 1, tokens: 2, ...current }).slice(), {
           headers: { "content-type": "application/cbor" },
         });
@@ -206,7 +206,7 @@ test.each(["CBOR", "406"])("signed watch resumes a legacy %s host at the last em
   expect(result, out.join("\n")).toBe(0);
   expect(requests).toEqual([
     ["text/event-stream", { job: "j", after: 2 }],
-    ...(mode === "406" ? [[null, { job: "j", after: 2 }]] : []),
+    ...(mode === "CBOR" ? [] : [[null, { job: "j", after: 2 }]]),
     [null, { job: "j", after: 3 }],
   ]);
   expect(out.map((line) => JSON.parse(line))).toEqual([event, end, { job: "j", state: "done", steps: 1, tokens: 2, events: [] }]);
