@@ -109,6 +109,25 @@ export function startVenueDaemon(ctx: Context, config: LiveFields<VenueConfig>, 
     },
     sqlitePath: join(root, "venue.sqlite"),
     getCityDid: cityDidNow,
+    getCityView: (city) => {
+      const state = ctx.cities.state(city);
+      const holding = (role: "coordinator" | "curator" | "inviter") =>
+        [...state.roles].filter(([, roles]) => roles.has(role)).map(([did]) => did);
+      const closed = ctx.cities.closedAt();
+      return {
+        did: city,
+        label: "",
+        me: undefined,
+        resident: false,
+        roles: [],
+        loaded: cityDidNow() === city,
+        residents: [...state.residents],
+        holders: { coordinator: holding("coordinator"), curator: holding("curator"), inviter: holding("inviter") },
+        terms: ctx.cities.terms(city),
+        seatDids: Object.fromEntries(state.seatDids),
+        ...(closed === undefined ? {} : { closed }),
+      };
+    },
     getLedger: () => ctx.quota.city.ai,
     microsPerMillionTokens: config.microsPerMillionTokens,
     isAuthorizedReelSigner: (cityDid, byDid) => {

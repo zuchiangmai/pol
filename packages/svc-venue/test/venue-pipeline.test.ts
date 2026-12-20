@@ -3,9 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
+  ArchiveTranslations,
+  DEFAULT_EDITION_LANGS,
   DeckArticles,
   DeckFlips,
   DeckMaterials,
+  Marks,
   Materials,
   Reels,
   readTranscript,
@@ -83,6 +86,7 @@ interface TestHarness {
   readonly stranger: TestActor;
   readonly venueConfig: ReturnType<typeof VenueConfig>;
   readonly engine: VenueEngine;
+  readonly transcriptions: number[];
   readonly storedBlobs: Array<{ readonly cid: string; readonly size: number }>;
   setNextTokens(tokens: readonly VenueSpeechToken[]): void;
   enqueueTokens(tokens: readonly VenueSpeechToken[]): void;
@@ -289,6 +293,7 @@ async function createVenueHarness(opts?: {
   await new Promise((r) => setTimeout(r, 25));
   await root.cities.settled();
 
+  const transcriptions: number[] = [];
   const tokenQueue: Array<readonly VenueSpeechToken[]> = [];
   let fallbackTokens: readonly VenueSpeechToken[] = [];
 
@@ -302,6 +307,7 @@ async function createVenueHarness(opts?: {
     transcriber: {
       async transcribe(audioBytes) {
         parseOggOpusStream(audioBytes, true);
+        transcriptions.push(audioBytes.length);
         const queued = tokenQueue.shift();
         return queued ?? fallbackTokens;
       },
@@ -319,6 +325,7 @@ async function createVenueHarness(opts?: {
     venueConfig,
     engine,
     storedBlobs,
+    transcriptions,
     setNextTokens(tokens) {
       fallbackTokens = tokens;
     },
@@ -488,7 +495,7 @@ function routedVenue(h: TestHarness) {
       if (!String(input).includes("chat/completions")) return Response.json({});
       return Response.json({
         id: `request-${++calls}`,
-        choices: [{ message: { content: "{}" } }],
+        choices: [{ message: { content: JSON.stringify({ segs: [{ t: 0, text: "Translated" }] }) } }],
         usage: { prompt_tokens: 8, completion_tokens: 4, cost_usd: 0.000012 },
       });
     },
@@ -647,13 +654,13 @@ describe("venue workflow billing", () => {
     await third.flushTimers();
     expect(third.store.listAllWindows()[0]?.status).toBe("unlinked_draft");
     expect(uploads()).toBe(1);
-    expect(chatCalls()).toBe(4);
+    expect(chatCalls()).toBe(1);
     expect(
       ai
         .history(h.resident.did)
         .items.map((item) => item.purpose)
         .sort(),
-    ).toEqual(["align_events", "summary", "transcribe", "translate", "translate"]);
+    ).toEqual(["align_events", "transcribe"]);
     expect(ai.history(h.cityDid).items).toEqual([]);
   });
 
@@ -774,14 +781,7 @@ describe("venue workflow billing", () => {
     await first.flushTimers();
     expect(first.store.listAllWindows()[0]?.status).toBe("unlinked_draft");
     const personal = ai.history(h.resident.did).items;
-    expect(personal.map((item) => item.purpose).sort()).toEqual([
-      "align_events",
-      "judge_break",
-      "summary",
-      "transcribe",
-      "translate",
-      "translate",
-    ]);
+    expect(personal.map((item) => item.purpose).sort()).toEqual(["align_events", "judge_break", "transcribe"]);
     expect(new Set(personal.map((row) => row.task)).size).toBe(1);
     expect(ai.history(h.cityDid).items).toEqual([]);
     first.dispose();
@@ -822,12 +822,12 @@ describe("venue workflow billing", () => {
         .history(h.cityDid)
         .items.map((row) => row.purpose)
         .sort(),
-    ).toEqual(["align_events", "align_slides", "summary"]);
+    ).toEqual(["align_events", "align_slides", ...Array.from({ length: 13 }, () => "translate")]);
     expect(ai.history(h.resident.did).items).toEqual(personal);
     expect(ai.history(h.coordinator.did).items).toEqual([]);
     expect(ai.history(h.curator.did).items).toEqual([]);
-    expect(chatCalls()).toBe(8);
-    expect(ai.totals()).toEqual({ spent: 116, pending: 0, held: 0, used: 116 });
+    expect(chatCalls()).toBe(17);
+    expect(ai.totals()).toEqual({ spent: 224, pending: 0, held: 0, used: 224 });
   });
 
   test("an interrupted accepted job is never resubmitted by replay or reassigned to a new requester", async () => {
@@ -960,8 +960,176 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
     expect(h.storedBlobs.some((b) => b.cid === bigCoordCid.toString() && b.size === 8_000)).toBe(true);
   });
 
-  test("2. matches late-starting + 40-min overrunning talk to its calendar event and emits tape/take + bilingual translations + manuscript", async () => {
+  test.each(["polis", "link", "hidden source"])("never publishes a take, slide deck or prose for %s", async (scope) => {
     const h = await createVenueHarness();
+    const space = `${h.coordinator.did}~hall`;
+    const start = Date.UTC(2026, 9, 10);
+    const title = "Shared kitchens and cooperative dining";
+    const event = { title, about: title, space, place: "Hall", start, end: start + 60000 };
+    expect(await h.deliverSigned(h.coordinator, "ev/event", "kitchen", scope === "hidden source" ? event : { ...event, scope })).toBe("ok");
+    const part = makeOggPartBytes(60);
+    h.enqueueTokens([{ text: title, startMs: 0, endMs: 1100 }]);
+    expect(
+      await h.deliverSigned(h.coordinator, Reels.type, "kitchen", {
+        space,
+        spaceName: "Hall",
+        start,
+        end: start + 1200,
+        state: "sealed",
+        mime: "audio/ogg",
+        parts: [makePartEntry(0, part, 0)],
+      }),
+    ).toBe("ok");
+    if (scope === "hidden source") {
+      expect(await h.deliverSigned(h.coordinator, Marks.type, `${h.coordinator.did}~reel-kitchen`, { to: "mine" })).toBe("ok");
+    }
+    await h.uploadRawBlob(part.bytes);
+    await h.engine.settled();
+    expect(h.engine.store.listAllWindows()).toMatchObject([{ status: "unlinked_draft" }]);
+    for (const type of [Takes.type, Materials.type, DeckMaterials.type, ArchiveTranslations.type]) {
+      expect(h.root.records.storage.existing(h.cityDid)?.select({ type, to: h.cityDid })).toHaveLength(0);
+    }
+  });
+
+  test.each([1, 3])("stops publishing if the event leaves the public calendar during translation %d", async (changeAt) => {
+    const start = Date.UTC(2026, 9, 10);
+    const title = "Shared kitchens and cooperative dining";
+    const composer = createDefaultVenueComposer();
+    const h = await createVenueHarness({ composer });
+    const space = `${h.coordinator.did}~hall`;
+    const event = { title, about: title, space, place: "Hall", start, end: start + 60000 };
+    let calls = 0;
+    const translate = vi.spyOn(composer, "translate").mockImplementation(async (segs) => {
+      calls++;
+      if (calls === changeAt) await h.deliverSigned(h.coordinator, "ev/event", "kitchen", { ...event, scope: "polis" });
+      return segs.map(({ t, text }) => ({ t, text: `Translated ${text}`, of: text }));
+    });
+    expect(await h.deliverSigned(h.coordinator, "ev/event", "kitchen", event)).toBe("ok");
+    const part = makeOggPartBytes(60);
+    h.enqueueTokens([{ text: title, startMs: 0, endMs: 1100 }]);
+    expect(
+      await h.deliverSigned(h.coordinator, Reels.type, "kitchen", {
+        space,
+        spaceName: "Hall",
+        start,
+        end: start + 1200,
+        state: "sealed",
+        mime: "audio/ogg",
+        parts: [makePartEntry(0, part, 0)],
+      }),
+    ).toBe("ok");
+    await h.uploadRawBlob(part.bytes);
+    await h.engine.settled();
+    expect(translate).toHaveBeenCalledTimes(changeAt);
+    expect(h.root.records.storage.existing(h.cityDid)?.select({ type: Takes.type, to: h.cityDid })).toHaveLength(changeAt === 1 ? 0 : 1);
+    const editions = h.root.records.storage.existing(h.cityDid)?.select({ type: ArchiveTranslations.type, to: h.cityDid });
+    expect(editions?.map(({ header }) => h.readActiveCityRecord(ArchiveTranslations.type, header.key)?.body?.lang)).toEqual(
+      changeAt === 1 ? [] : ["zh-Hant"],
+    );
+  });
+
+  test("edits sound checks and post-session chatter from the audio, rebases speech and completes languages once", async () => {
+    const translate = vi.fn(async (segs: readonly { t: number; text: string }[], code: string) =>
+      segs.map(({ t, text }) => ({ t, text: `${code} ${text}`, of: text })),
+    );
+    const h = await createVenueHarness({ composer: { ...createDefaultVenueComposer(), translate } });
+    const space = `${h.coordinator.did}~hall`;
+    const start = Date.UTC(2026, 9, 11);
+    const title = "Shared kitchens and cooperative dining";
+    const event = { title, about: title, space, place: "Hall", start, end: start + 60000 };
+    expect(await h.deliverSigned(h.coordinator, "ev/event", "kitchen", event)).toBe("ok");
+    const part = makeOggPartBytes(900);
+    h.enqueueTokens([
+      { text: "Mic check, one two three.", startMs: 0, endMs: 1200 },
+      { text: "Welcome to shared kitchens and cooperative dining.", startMs: 4000, endMs: 6000 },
+      { text: "Why are shared kitchens important?", speaker: "2", startMs: 6200, endMs: 7300 },
+      { text: "Thank you everyone, that concludes our session.", startMs: 8000, endMs: 10000 },
+      { text: "Can we turn the projector off?", startMs: 16000, endMs: 17000 },
+    ]);
+    expect(
+      await h.deliverSigned(h.coordinator, Reels.type, "kitchen", {
+        space,
+        spaceName: "Hall",
+        start,
+        end: start + 18000,
+        state: "sealed",
+        mime: "audio/ogg",
+        parts: [makePartEntry(0, part, 0)],
+      }),
+    ).toBe("ok");
+    await h.uploadRawBlob(part.bytes);
+    await h.engine.settled();
+    const win = h.engine.store.listAllWindows()[0];
+    expect(win?.status).toBe("settled");
+    const take = h.readActiveCityRecord(Takes.type, win?.takeKey ?? "");
+    if (!Takes.fits(take?.body)) throw new Error("Missing edited recording");
+    expect(take.body.start).toBe(start + 3700);
+    expect(take.body.end).toBe(start + 10300);
+    expect(take.body.parts?.[0]?.dur).toBe(6600);
+    const clip = await h.readHeldBlob(take.body.parts?.[0]?.file ?? "");
+    if (!clip) throw new Error("Missing edited audio");
+    expect(parseOggOpusStream(clip, true).packets.length).toBeLessThan(340);
+    expect(await h.readHeldBlob(part.cid.toString())).toEqual(part.bytes);
+    const text = await h.readHeldBlob(take.body.text?.file ?? "");
+    const lines = text && readTranscript(text)?.segs;
+    expect(lines?.map((l) => l.t)).toEqual([300, 2500, 4300]);
+    expect(lines?.[1]?.text).toMatch(/Why are shared kitchens/);
+    expect(h.readActiveCityRecord(Materials.type, `venue-note-${win?.windowId}`)).toBeUndefined();
+    h.engine.onBlobStored(part.cid);
+    await h.engine.settled();
+    expect(translate.mock.calls.map(([, code]) => code).sort()).toEqual(DEFAULT_EDITION_LANGS.filter((c) => c !== "zh-Hant").sort());
+    expect(h.root.records.storage.existing(h.cityDid)?.select({ type: ArchiveTranslations.type, to: h.cityDid })).toHaveLength(
+      DEFAULT_EDITION_LANGS.length - 2,
+    );
+  });
+
+  test("repairs a missing minute on the public cut only once, even after the blob signal is repeated", async () => {
+    const h = await createVenueHarness();
+    const space = `${h.coordinator.did}~gathering`;
+    const start = Date.UTC(2026, 9, 12);
+    const title = "Community garden planting";
+    expect(
+      await h.deliverSigned(h.coordinator, "ev/event", "garden", { title, about: title, space, start, end: start + 90000, place: "Hall" }),
+    ).toBe("ok");
+    const part = makeOggPartBytes(3600);
+    h.enqueueTokens([
+      { text: title, startMs: 0, endMs: 4000 },
+      { text: "Thank you everyone for joining community garden planting.", startMs: 69000, endMs: 71900 },
+    ]);
+    h.enqueueTokens([{ text: "Sow the peas.", startMs: 35000, endMs: 37000 }]);
+    expect(
+      await h.deliverSigned(h.coordinator, Reels.type, "garden", {
+        space,
+        spaceName: "Hall",
+        start,
+        end: start + part.durMs,
+        state: "sealed",
+        mime: "audio/ogg",
+        parts: [makePartEntry(0, part, 0)],
+      }),
+    ).toBe("ok");
+    await h.uploadRawBlob(part.bytes);
+    await h.engine.settled();
+    h.engine.onBlobStored(part.cid);
+    await h.engine.settled();
+    expect(h.transcriptions).toHaveLength(2);
+    const win = h.engine.store.listAllWindows()[0];
+    const rows = h.root.records.storage.existing(h.cityDid)?.select({ type: ArchiveTranslations.type, to: h.cityDid });
+    expect(rows).toHaveLength(1);
+    const body = h.readActiveCityRecord(ArchiveTranslations.type, rows?.[0]?.header.key ?? "")?.body;
+    if (!ArchiveTranslations.fits(body)) throw new Error("Missing original speech patch");
+    expect(body).toMatchObject({ lang: "", take: `${h.cityDid}~${win?.takeKey}` });
+    const patch = await h.readHeldBlob(body.file);
+    expect(patch && readTranslation(patch)?.segs).toEqual([{ t: 35000, text: "Sow the peas." }]);
+  });
+
+  test("2. matches an overrunning talk to its calendar event and emits one bilingual take without a duplicate manuscript", async () => {
+    const h = await createVenueHarness({
+      composer: {
+        ...createDefaultVenueComposer(),
+        translate: async (segs, lang) => segs.map((seg) => ({ t: seg.t, text: `${lang}: ${seg.text}`, of: seg.text })),
+      },
+    });
     const spaceRef = `${h.coordinator.did}~main-hall`;
     const schedStart = Date.UTC(2026, 10, 15, 14, 0, 0);
     const schedEnd = Date.UTC(2026, 10, 15, 15, 0, 0);
@@ -1049,14 +1217,8 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
     }
 
     const noteRec = h.readActiveCityRecord(Materials.type, win?.noteKey ?? "");
-    expect(noteRec?.by).toBe(h.cityDid);
-    expect(Materials.fits(noteRec?.body)).toBe(true);
-    if (Materials.fits(noteRec?.body)) {
-      expect(noteRec.body.event).toBe(evRef);
-      expect(noteRec.body.kind).toBe("text");
-      expect(noteRec.body.text).toContain("Zero-Knowledge City Governance");
-      expect(noteRec.body.tags).toEqual(["Recording"]);
-    }
+    expect(noteRec).toBeUndefined();
+    expect(h.root.records.storage.existing(h.cityDid)?.select({ type: Materials.type, to: h.cityDid })).toHaveLength(0);
   });
 
   test("3. splits two back-to-back talks inside a single continuous reel into 2 events with zero-copy + packet-sliced .ogg parts", async () => {
@@ -1161,7 +1323,7 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
     }
   });
 
-  test("4. holds mid-workshop 20-min coffee break into single merged dual-draft, and guards human edits on late resume (Loop B)", async () => {
+  test("4. holds mid-workshop 20-min coffee break into a single merged take, and guards human edits on late resume (Loop B)", async () => {
     const h = await createVenueHarness({ holdBreakMs: 25 * 60_000 });
     const spaceRef = `${h.coordinator.did}~workshop-room`;
     const tStart = Date.UTC(2026, 10, 17, 10, 0, 0);
@@ -1252,6 +1414,10 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
     expect(mergedWin?.reelRefs).toEqual([`${h.coordinator.did}~reel-ws-1`, `${h.coordinator.did}~reel-ws-2`]);
     const originalNoteKey = mergedWin?.noteKey ?? "";
     const originalTakeKey = mergedWin?.takeKey ?? "";
+    const firstCut = h.readActiveCityRecord(Takes.type, originalTakeKey);
+    if (!Takes.fits(firstCut?.body)) throw new Error("Missing merged take");
+    const captionBytes = await h.readHeldBlob(firstCut.body.text?.file ?? "");
+    expect(captionBytes && readTranscript(captionBytes)?.segs.find((line) => line.text.includes("Welcome back"))?.t).toBe(pA.durMs);
 
     const pC = makeOggPartBytes(50, 33, 0);
     const tLateUnedited = tAfterBreak + 80 * 60_000;
@@ -1290,6 +1456,14 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
     expect(afterUneditedResume[0]?.reelRefs).toHaveLength(3);
 
     const noteRef = `${h.cityDid}~${originalNoteKey}`;
+    expect(
+      await h.root.cities.put(Materials.type, originalNoteKey, {
+        kind: "text",
+        title: "Legacy transcript",
+        text: "Previously published minutes",
+        event: evRef,
+      }),
+    ).toBe("ok");
     expect(
       await h.deliverSigned(h.coordinator, "arc/edit", noteRef, {
         title: "Curator Polished Workshop Manuscript",
@@ -1334,7 +1508,7 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
     expect(noteAfterPart2?.at).toBe(noteBeforePart2?.at);
   });
 
-  test("5. publishes unlinked_draft for unscheduled talk, auto-claims on retroactive ev/event (Loop A), and builds arc/deck on late photos (Loop C)", async () => {
+  test("5. holds the unscheduled talk back from public records, auto-claims on retroactive ev/event (Loop A), and builds arc/deck on late photos (Loop C)", async () => {
     const composer = createDefaultVenueComposer();
     const h = await createVenueHarness({ photoDebounceMs: 30, composer });
     const spaceRef = `${h.coordinator.did}~garden-tent`;
@@ -1380,12 +1554,9 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
 
     const initialTakeKey = win0?.takeKey ?? "";
     const initialNoteKey = win0?.noteKey ?? "";
-    const unlinkedNote = h.readActiveCityRecord(Materials.type, initialNoteKey);
-    expect(Materials.fits(unlinkedNote?.body)).toBe(true);
-    if (Materials.fits(unlinkedNote?.body)) {
-      expect(unlinkedNote.body.event).toBeUndefined();
-      expect(unlinkedNote.body.tags).toEqual(["Recording", "Unlinked"]);
-    }
+    expect(h.readActiveCityRecord(Materials.type, initialNoteKey)).toBeUndefined();
+    expect(h.readActiveCityRecord(Takes.type, initialTakeKey)).toBeUndefined();
+    expect(h.root.records.storage.existing(h.cityDid)?.select({ type: Materials.type, to: h.cityDid })).toHaveLength(0);
 
     expect(
       await h.deliverSigned(h.coordinator, "ev/event", "ev-retro-fireside", {
@@ -1408,11 +1579,7 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
 
     const claimedTake = h.readActiveCityRecord(Takes.type, initialTakeKey);
     expect(Takes.fits(claimedTake?.body) && claimedTake.body.event).toBe(evRef);
-    const claimedNote = h.readActiveCityRecord(Materials.type, initialNoteKey);
-    expect(Materials.fits(claimedNote?.body) && claimedNote.body.event).toBe(evRef);
-    if (Materials.fits(claimedNote?.body)) {
-      expect(claimedNote.body.tags).toEqual(["Recording"]);
-    }
+    expect(h.readActiveCityRecord(Materials.type, initialNoteKey)).toBeUndefined();
 
     const imgBytes1 = new Uint8Array(512).fill(0x89);
     const imgBytes1Burst = new Uint8Array(1024).fill(0x8a);
@@ -2086,7 +2253,14 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
         const userPrompt = req.messages.find((m) => m.role === "user")?.content ?? "";
         chatPrompts.push(userPrompt);
         if (userPrompt.startsWith("Target language:")) {
-          return { text: JSON.stringify({ segs: [{ t: 0, text: "Translated Zuzalu line" }] }) };
+          return {
+            text: JSON.stringify({
+              segs: [
+                { t: 0, text: "Translated Zuzalu line" },
+                { t: 90000, text: "Translated ZuTalk line" },
+              ],
+            }),
+          };
         }
         if (userPrompt.startsWith("Slides:\n") && userPrompt.includes("Page turns:")) {
           return {
@@ -2201,10 +2375,10 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
     const noteRec = h.readActiveCityRecord(Materials.type, win?.noteKey ?? "");
     const deckRec = h.readActiveCityRecord(DeckMaterials.type, win?.deckKey ?? "");
     const takeRef = `${h.cityDid}~${win?.takeKey ?? ""}`;
-    expect(noteRec?.body.from).toEqual([takeRef, reelRef, photoRef]);
+    expect(noteRec).toBeUndefined();
     expect(deckRec?.body.from).toEqual([takeRef, reelRef, photoRef]);
 
-    expect(chatPrompts.some((p) => p.includes("Title: Zuzalu Architecture Workshop") && p.includes("Zuzalu, ZuTalk, Cordis"))).toBe(true);
+    expect(chatPrompts.some((p) => p.includes("Target language:") && p.includes("Zuzalu, ZuTalk, Cordis"))).toBe(true);
     expect(chatPrompts.some((p) => p.includes("Page turns:"))).toBe(false);
     expect(h.root.records.storage.existing(h.cityDid)?.select({ type: DeckArticles.type, to: h.cityDid }) ?? []).toHaveLength(0);
 

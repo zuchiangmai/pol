@@ -1,6 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
 import {
-  ARCHIVE_TEXT_LIMIT,
   ArchiveTranslations,
   DeckArticles,
   DeckFlips,
@@ -11,6 +10,7 @@ import {
   Marks,
   Materials,
   Reels,
+  readTranscript,
   segsOfTokens,
   TAPE_FILE_TYPE,
   Takes,
@@ -21,6 +21,7 @@ import {
   translationLang,
   utf8,
 } from "@pol/app-kit/kinds";
+import type { CityView } from "@pol/app-kit/projection";
 import { type Live, readLive } from "@pol/boot/config";
 import type { MadeBlobs, Stat, Storage } from "@pol/host";
 import {
@@ -39,13 +40,15 @@ import {
   type Who,
 } from "@pol/svc-kit";
 import { type BlobRef, Cid, decode, type Header, resolvePath, type ValueMap } from "@pol/zu";
-import { reconcileArchiveEditions } from "./archive-editions.ts";
+import { reconcileArchiveEditions, venueSourcesPublic } from "./archive-editions.ts";
 import { type VenueWork, venueAttempt, venueChat, venueWork } from "./billing.ts";
 import { concatOggOpusParts, slicePartsForWindow, type VenueReelAudioSliceSource } from "./ogg.ts";
 import {
+  CALENDAR_TYPES,
   type CandidateEvent,
   collectCandidateEvents,
   createDefaultVenuePlanner,
+  editorialRange,
   enforceAlignmentGuardrails,
   FOUR_HOURS_MS,
   findDuplicateBackupReel,
@@ -556,13 +559,14 @@ export function createDefaultVenueComposer(hub?: CityServiceHub): VenueComposer 
               }
             }
             for (const b of batch) {
-              out.push({ t: b.t, text: byT.get(b.t) ?? b.text, of: b.text });
+              const text = byT.get(b.t);
+              if (text) out.push({ t: b.t, text, of: b.text });
             }
           }
           return out;
         } catch {}
       }
-      return segs.map((s) => ({ t: s.t, text: s.text, of: s.text }));
+      return [];
     },
 
     async alignSlides(photos, segs, durationMs, windowStartMs, work) {
@@ -862,6 +866,7 @@ export interface VenueEngineOptions {
   readonly store?: VenueStore;
   readonly sqlitePath: string;
   readonly getCityDid: () => string | undefined;
+  readonly getCityView: (city: string) => CityView;
   readonly getLedger: () => AiBudget | undefined;
   readonly microsPerMillionTokens: Live<number>;
   readonly isAuthorizedReelSigner: (cityDid: string, byDid: string) => boolean;
@@ -892,6 +897,8 @@ export class VenueEngine {
   private readonly holdTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private photoTimer: ReturnType<typeof setTimeout> | undefined;
   private queue: Promise<void> = Promise.resolve();
+  private pendingEditions: string | undefined;
+  private calendarRevision = 0;
   private disposed = false;
 
   constructor(opts: VenueEngineOptions) {
@@ -951,7 +958,8 @@ export class VenueEngine {
       return;
     }
 
-    if (header.type === "ev/event" || header.type === "ev/edit") {
+    if (CALENDAR_TYPES.has(header.type)) {
+      this.calendarRevision++;
       this.enqueue(async () => {
         await this.reconcileRetroactiveCalendar(cityDid);
       });
@@ -1000,14 +1008,39 @@ export class VenueEngine {
     });
   }
 
+  private calendar(city: string, from = Number.NEGATIVE_INFINITY, to = Number.POSITIVE_INFINITY) {
+    return collectCandidateEvents(this.storage, this.opts.getCityView(city), from - FOUR_HOURS_MS, to + FOUR_HOURS_MS);
+  }
+
+  private canPublish(city: string, win: StoredVenueWindow) {
+    return (
+      !this.disposed &&
+      readLive(this.opts.enabled) &&
+      win.status === "settled" &&
+      this.calendar(city, win.fromMs, win.toMs).allows(win.eventRef, win) &&
+      venueSourcesPublic(this.storage, city, this.opts.getOfficeDids(city), this.store, win.reelRefs)
+    );
+  }
+
   private async reconcileArchive(cityDid: string): Promise<void> {
     if (this.disposed || !readLive(this.opts.enabled)) return;
+    this.pendingEditions = undefined;
+    let calendar: ReturnType<typeof collectCandidateEvents> | undefined;
+    let revision = this.calendarRevision;
     await reconcileArchiveEditions({
       storage: this.storage,
       store: this.store,
       made: this.made,
       cityDid,
       officeDids: this.opts.getOfficeDids(cityDid),
+      venueEventPublic: (ref) => {
+        if (this.disposed || !readLive(this.opts.enabled)) return false;
+        if (!calendar || revision !== this.calendarRevision) {
+          calendar = this.calendar(cityDid);
+          revision = this.calendarRevision;
+        }
+        return calendar.has(ref);
+      },
       langs: readLive(this.opts.langs),
       canTranslateEditions:
         this.opts.canTranslateEditions?.() ??
@@ -1063,6 +1096,7 @@ export class VenueEngine {
     this.queue = this.queue
       .then(async () => {
         if (!this.disposed) await task();
+        if (this.pendingEditions && !this.disposed) await this.reconcileArchive(this.pendingEditions);
       })
       .catch((err: unknown) => {
         const msg = err instanceof Error ? err.message : String(err);
@@ -1282,8 +1316,7 @@ export class VenueEngine {
     const spaceName = spaceReels[spaceReels.length - 1]?.spaceName ?? resolveSpaceName(this.storage, cityDid, spaceRef, "Venue");
     const minMs = unassigned[0]?.wallStartMs ?? 0;
     const maxMs = unassigned[unassigned.length - 1]?.wallEndMs ?? minMs;
-    const officeDids = this.opts.getOfficeDids(cityDid);
-    const candidates = collectCandidateEvents(this.storage, cityDid, officeDids, minMs - FOUR_HOURS_MS, maxMs + FOUR_HOURS_MS);
+    const candidates = this.calendar(cityDid, minMs, maxMs).events;
     const nowMs = this.now();
 
     const reelRefs = [...new Set(unassigned.map((u) => u.reelRef))];
@@ -1382,7 +1415,7 @@ export class VenueEngine {
             reelRefs: mergedReelRefs,
             updatedAtMs: this.now(),
           };
-          await this.publishWindowRecords(cityDid, mergedWin, mergedUtterances, candidates);
+          await this.publishWindowRecords(cityDid, mergedWin, mergedUtterances);
           continue;
         }
 
@@ -1412,7 +1445,7 @@ export class VenueEngine {
           plan.utterances.map((u) => u.id),
           companionId,
         );
-        await this.publishWindowRecords(cityDid, companionWin, plan.utterances, candidates);
+        await this.publishWindowRecords(cityDid, companionWin, plan.utterances);
         existingSettled.push(companionWin);
         continue;
       }
@@ -1439,7 +1472,7 @@ export class VenueEngine {
         plan.utterances.map((u) => u.id),
         winId,
       );
-      const published = await this.publishWindowRecords(cityDid, newWin, plan.utterances, candidates);
+      const published = await this.publishWindowRecords(cityDid, newWin, plan.utterances);
       existingSettled.push(published);
     }
   }
@@ -1462,12 +1495,12 @@ export class VenueEngine {
   private async reconcileRetroactiveCalendar(cityDid: string): Promise<void> {
     const unlinked = this.store.listWindowsByStatus("unlinked_draft");
     if (unlinked.length === 0) return;
-    const officeDids = this.opts.getOfficeDids(cityDid);
+    const { events } = this.calendar(cityDid);
 
     for (const win of unlinked) {
       const utterances = this.store.listWindowUtterances(win.windowId);
       if (utterances.length === 0) continue;
-      const candidates = collectCandidateEvents(this.storage, cityDid, officeDids, win.fromMs - FOUR_HOURS_MS, win.toMs + FOUR_HOURS_MS);
+      const candidates = events.filter((ev) => ev.end >= win.fromMs - FOUR_HOURS_MS && ev.start <= win.toMs + FOUR_HOURS_MS);
       if (candidates.length === 0) continue;
 
       const proposed = await this.planner.planAlignment({
@@ -1487,8 +1520,9 @@ export class VenueEngine {
           this.store.hasAudioInSpaceRange(ev.space ?? "", ev.spaceName ?? ev.place, ev.start - 30 * 60_000, ev.end + 60 * 60_000),
       });
 
-      const matched = guarded.find((g) => g.status === "settled" && g.eventRef !== undefined);
-      if (!matched?.eventRef) continue;
+      const matched = guarded[0];
+      if (guarded.length !== 1 || matched?.status !== "settled" || !matched.eventRef || matched.utterances.length !== utterances.length)
+        continue;
 
       const updatedWin: StoredVenueWindow = {
         ...win,
@@ -1498,7 +1532,7 @@ export class VenueEngine {
         title: matched.title,
         updatedAtMs: this.now(),
       };
-      await this.publishWindowRecords(cityDid, updatedWin, utterances, candidates, true);
+      await this.publishWindowRecords(cityDid, updatedWin, utterances, true);
     }
   }
 
@@ -1515,11 +1549,13 @@ export class VenueEngine {
   }
 
   private async reconcileLatePhotos(cityDid: string): Promise<void> {
-    const activeWindows = this.store.listAllWindows().filter((w) => w.status === "settled" || w.status === "unlinked_draft");
+    const activeWindows = this.store.listWindowsByStatus("settled");
     if (activeWindows.length === 0) return;
 
     const officeDids = this.opts.getOfficeDids(cityDid);
+    const calendar = this.calendar(cityDid);
     for (const win of activeWindows) {
+      if (!calendar.allows(win.eventRef, win)) continue;
       const photos = curateWindowPhotos(this.storage, cityDid, officeDids, win);
       if (photos.length === 0) continue;
       const nextCids = photos.map((p) => p.cid);
@@ -1530,10 +1566,16 @@ export class VenueEngine {
       const deckKey = win.deckKey ?? `venue-deck-${win.windowId}`;
       if (isDeckHumanEdited(this.storage, cityDid, deckKey)) continue;
 
-      const utterances = this.store.listWindowUtterances(win.windowId);
-      if (utterances.length === 0) continue;
-      const segs = this.rebasedSegs(win.fromMs, utterances);
-      const takeKey = win.takeKey ?? `venue-take-${win.windowId}`;
+      const takeKey = win.takeKey;
+      const cityStore = this.storage.existing(cityDid);
+      if (!cityStore || !takeKey) continue;
+      const head = resolvePath(cityStore.atPath(Takes.type, takeKey), this.storage.lookup).refersTo;
+      const bytes = head?.header.body && cityStore.getBody(head.header.body);
+      const take = bytes && decode(bytes);
+      if (!Takes.fits(take) || take.event !== win.eventRef || !take.text) continue;
+      const text = await this.readBlobBytes(take.text.file);
+      const segs = text && readTranscript(text)?.segs;
+      if (!segs?.length) continue;
       const written = await this.publishDeckForWindow(
         cityDid,
         win,
@@ -1580,13 +1622,22 @@ export class VenueEngine {
     };
   }
 
-  private rebasedSegs(windowFromMs: number, utterances: readonly StoredVenueUtterance[]): TranscriptSeg[] {
-    return utterances.map((u) => ({
-      t: Math.max(0, u.wallStartMs - windowFromMs),
-      d: Math.max(20, u.wallEndMs - u.wallStartMs),
-      sp: u.speaker || "1",
-      text: u.text,
-    }));
+  private rebasedSegs(
+    timeline: readonly { wall: number; playback: number }[],
+    utterances: readonly StoredVenueUtterance[],
+  ): TranscriptSeg[] {
+    let index = 0;
+    return utterances.map((u) => {
+      while ((timeline[index + 1]?.wall ?? Infinity) <= u.wallStartMs) index++;
+      const anchor = timeline[index];
+      if (!anchor) throw new Error("Missing audio timeline.");
+      return {
+        t: Math.max(0, anchor.playback + u.wallStartMs - anchor.wall),
+        d: Math.max(20, u.wallEndMs - u.wallStartMs),
+        sp: u.speaker || "1",
+        text: u.text,
+      };
+    });
   }
 
   private async publishDeckForWindow(
@@ -1602,7 +1653,7 @@ export class VenueEngine {
     const deckRef = `${cityDid}~${deckKey}`;
     const takeRef = `${cityDid}~${takeKey}`;
     const flips = await this.composer.alignSlides(photos, segs, durationMs, win.fromMs, work);
-    if (isDeckHumanEdited(this.storage, cityDid, deckKey)) return false;
+    if (!this.canPublish(cityDid, win) || isDeckHumanEdited(this.storage, cityDid, deckKey)) return false;
 
     const files = photos.map((p) => {
       const cid = Cid.parse(p.cid);
@@ -1652,15 +1703,23 @@ export class VenueEngine {
 
   private async publishWindowRecords(
     cityDid: string,
-    win: StoredVenueWindow,
+    original: StoredVenueWindow,
     utterances: readonly StoredVenueUtterance[],
-    candidates: readonly CandidateEvent[],
     background = false,
   ): Promise<StoredVenueWindow> {
+    const defer = () => {
+      const { eventRef: _event, ...detail } = original;
+      const pending: StoredVenueWindow = { ...detail, status: "unlinked_draft" };
+      this.store.upsertWindow(pending);
+      return pending;
+    };
+    const range = editorialRange(original.fromMs, original.toMs, utterances);
+    if (!range || !original.eventRef) return defer();
+    const win = { ...original, fromMs: range.fromMs, toMs: range.toMs, eventRef: original.eventRef };
+    if (!this.canPublish(cityDid, win)) return defer();
     const work = this.workFor(cityDid, win.reelRefs, background);
     const nowMs = this.now();
     const takeKey = win.takeKey ?? `venue-take-${win.windowId}`;
-    const noteKey = win.noteKey ?? `venue-note-${win.windowId}`;
     const deckCandidateKey = win.deckKey ?? `venue-deck-${win.windowId}`;
 
     const reelSources: VenueReelAudioSliceSource[] = [];
@@ -1676,6 +1735,7 @@ export class VenueEngine {
       }
     }
 
+    const timeline: { wall: number; playback: number }[] = [];
     const slicedParts = await slicePartsForWindow(reelSources, win.fromMs, win.toMs, {
       readBlob: (cidText) => this.readBlobBytes(cidText),
       putBlob: (bytes) => {
@@ -1683,16 +1743,21 @@ export class VenueEngine {
         return { cid, size: bytes.byteLength };
       },
       parseCid: (cidText) => Cid.parse(cidText),
+      onPart: (wall, playback) => timeline.push({ wall, playback }),
     });
 
-    const segs = this.rebasedSegs(win.fromMs, utterances);
+    if (!slicedParts.length) return defer();
+    const segs = this.rebasedSegs(timeline, range.lines);
     const trBytes = transcriptBytes({ segs });
     const trCid = this.made.put(trBytes, nowMs);
     const { shown: targetLangs, terms } = this.collectWindowHints(win.reelRefs);
 
+    const revision = this.calendarRevision;
     const translations: { readonly lang: string; readonly file: string; readonly size: number; readonly blob: BlobRef }[] = [];
     for (const targetLang of targetLangs) {
       const trSegs = await this.composer.translate(segs, targetLang, { terms, work });
+      if (revision !== this.calendarRevision && !this.canPublish(cityDid, win)) return defer();
+      if (!trSegs.length) continue;
       const bytes = translationBytes({ lang: targetLang, segs: trSegs });
       const cid = this.made.put(bytes, nowMs);
       translations.push({
@@ -1718,7 +1783,7 @@ export class VenueEngine {
     }));
 
     const takeBody: ValueMap = {
-      event: win.eventRef ?? "",
+      event: win.eventRef,
       title: win.title.slice(0, 80),
       start: win.fromMs,
       end: win.toMs,
@@ -1735,7 +1800,8 @@ export class VenueEngine {
     if (!Takes.fits(takeBody)) {
       throw new Error(`Invalid generated tape/take body for window ${win.windowId}`);
     }
-    await this.opts.putCityRecord(Takes.type, takeKey, takeBody);
+    if (!this.canPublish(cityDid, win)) return defer();
+    if ((await this.opts.putCityRecord(Takes.type, takeKey, takeBody)) !== "ok") return defer();
 
     const officeDids = this.opts.getOfficeDids(cityDid);
     const photos = curateWindowPhotos(this.storage, cityDid, officeDids, win);
@@ -1748,56 +1814,15 @@ export class VenueEngine {
       }
     }
 
-    if (!isNoteHumanEdited(this.storage, cityDid, noteKey)) {
-      const matchedEvent = win.eventRef ? candidates.find((c) => c.ref === win.eventRef) : undefined;
-      const manuscript = await this.composer.composeLongNote({
-        work,
-        title: win.title,
-        spaceName: win.spaceName,
-        segs,
-        ...(matchedEvent ? { event: matchedEvent } : {}),
-        ...(terms.length > 0 ? { terms } : {}),
-      });
-      const tags = win.eventRef ? ["Recording"] : ["Recording", "Unlinked"];
-      const fromRefs = [
-        ...new Set([`${cityDid}~${takeKey}`, ...win.reelRefs, ...photos.map((p) => p.itemRef)].filter((r) => r !== "")),
-      ].slice(0, 60);
-      const firstPhoto = photos[0];
-      const pic = firstPhoto
-        ? {
-            cid: firstPhoto.cid,
-            type: firstPhoto.mime,
-            size: firstPhoto.size,
-            w: firstPhoto.width,
-            h: firstPhoto.height,
-            blob: makeBlobRef(Cid.parse(firstPhoto.cid), firstPhoto.mime, firstPhoto.size),
-          }
-        : undefined;
-      const noteBody: ValueMap = {
-        kind: "text",
-        title: win.title.slice(0, 120),
-        text: manuscript.text,
-        about: manuscript.lead.slice(0, 1000),
-        ...(win.eventRef ? { event: win.eventRef } : {}),
-        tags,
-        ...(pic ? { pic } : {}),
-        from: fromRefs,
-      };
-      if (manuscript.text.length > ARCHIVE_TEXT_LIMIT || !Materials.fits(noteBody)) {
-        throw new Error(`Invalid generated arc/item note body for window ${win.windowId}`);
-      }
-      if (!isNoteHumanEdited(this.storage, cityDid, noteKey)) await this.opts.putCityRecord(Materials.type, noteKey, noteBody);
-    }
-
     const persisted: StoredVenueWindow = {
       ...win,
       takeKey,
       ...(savedDeckKey ? { deckKey: savedDeckKey } : {}),
-      noteKey,
       photoCids,
       updatedAtMs: nowMs,
     };
     this.store.upsertWindow(persisted);
+    this.pendingEditions = cityDid;
     return persisted;
   }
 }

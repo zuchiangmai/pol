@@ -66,6 +66,7 @@ export interface SlicePartsIo {
   readBlob(cidText: string): Promise<Uint8Array | undefined>;
   putBlob(bytes: Uint8Array): { readonly cid: Cid; readonly size: number };
   parseCid(cidText: string): Cid;
+  onPart?(wallStartMs: number, playbackMs: number): void;
 }
 
 function readAscii(bytes: Uint8Array, offset: number, length: number): string {
@@ -641,7 +642,8 @@ export async function slicePartsForWindow(
 
     const relFromMs = Math.max(0, clipStartWall - partActualWallStart);
     const relToMs = Math.min(item.part.dur, clipEndWall - partActualWallStart);
-    const untouched = relFromMs <= 20 && item.part.dur - relToMs <= 20;
+    const untouched = relFromMs === 0 && item.part.dur === relToMs;
+    io.onPart?.(clipStartWall, cursorT0);
 
     if (untouched) {
       const cid = io.parseCid(item.part.file);
@@ -660,21 +662,7 @@ export async function slicePartsForWindow(
     }
 
     const rawBytes = await io.readBlob(item.part.file);
-    if (!rawBytes) {
-      const cid = io.parseCid(item.part.file);
-      out.push({
-        n: nextN++,
-        file: item.part.file,
-        size: item.part.size,
-        t0: cursorT0,
-        dur: item.part.dur,
-        mime: "audio/ogg",
-        lv: item.part.lv || "5",
-        blob: makeBlobRef(cid, "audio/ogg", item.part.size),
-      });
-      cursorT0 += item.part.dur;
-      continue;
-    }
+    if (!rawBytes) return [];
 
     const sliced = sliceOggOpusBytes(rawBytes, relFromMs, relToMs);
     const stored = io.putBlob(sliced.bytes);
