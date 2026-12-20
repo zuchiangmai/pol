@@ -98,7 +98,7 @@ test("a post can credit one person and cover someone else's talk or work without
       ["Slides", "creator"],
       ["story", "related"],
       ["followup", "related"],
-      ["mine", "related"],
+      ["mine", "creator"],
     ]),
   );
   expect(rows).toHaveLength(5);

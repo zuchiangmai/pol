@@ -5,7 +5,15 @@ import { recordCodeMap, recordSlug } from "@pol/contract/routes";
 import { formatZuUri, isAcceptedDid, isKey, isType, sha256, toHex, utf8 } from "@pol/zu";
 import { type Infer, s } from "../schema.ts";
 import { type ArticleWorkKind, DeckArticles } from "./archive.ts";
-import { CREATOR_ROLE_LABELS, type Creator, type CreatorCredits, creatorFields, isCreatorDid, isCreditUrl } from "./creator.ts";
+import {
+  CREATOR_ROLE_LABELS,
+  type Creator,
+  type CreatorCredits,
+  classifyCreatorRole,
+  creatorFields,
+  isCreatorDid,
+  isCreditUrl,
+} from "./creator.ts";
 import { calendarFromHeld, type Happening, heldInCidOrder, ref, SourceAccounts } from "./events.ts";
 import {
   type ArchiveMaterialItem,
@@ -168,18 +176,25 @@ function catalogue(
   const sourcesById = new Map<string, CreatorSource>();
   const eventIds = new Map<string, string>();
   const direct = new Map<string, Set<string>>();
+  const relatedPostSubjects = new Map<string, Set<string>>();
   const people = new Set<string>();
   const entries = new Map<string, CreatorEntry>();
-  const credit = (id: string, creators: readonly Creator[] | undefined) => {
+  const credit = (id: string, creators: readonly Creator[] | undefined, kind?: Work["kind"]) => {
     const dids = new Set<string>();
-    for (const { did } of creators ?? []) {
+    const relatedDids = new Set<string>();
+    for (const { did, roleName } of creators ?? []) {
       if (!did) continue;
       const subject = resolveCityDid(city, did);
       people.add(did);
       people.add(subject);
-      dids.add(subject);
+      if (kind === "post" && classifyCreatorRole(roleName, "author") === "speaker") {
+        relatedDids.add(subject);
+      } else {
+        dids.add(subject);
+      }
     }
     if (dids.size) direct.set(id, dids);
+    if (relatedDids.size) relatedPostSubjects.set(id, relatedDids);
   };
   const eventCodes = recordCodeMap(visible.keys());
   for (const ev of visible.values()) {
@@ -261,7 +276,7 @@ function catalogue(
     }
     if (!blockIds.has(work.block)) blockIds.set(work.block, toHex(sha256(utf8(work.block))));
     workIds.set(work.id, work.id);
-    credit(work.id, work.creator);
+    credit(work.id, work.creator, work.kind);
     works.push(work);
   };
   for (const m of materials) {
@@ -423,8 +438,7 @@ function catalogue(
       const id = workIds.get(here(raw));
       if (id && id !== work.id) sources.add(id);
     }
-    const role: CreatorEntry["role"] = work.kind === "post" ? "related" : "creator";
-    entries.set(work.id, { ...work, type: "CreativeWork", role, href, ...(sources.size ? { isBasedOn: [...sources] } : {}) });
+    entries.set(work.id, { ...work, type: "CreativeWork", role: "creator", href, ...(sources.size ? { isBasedOn: [...sources] } : {}) });
   }
   const ordered = [...entries.values()].sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
   const byEvent = new Map<string, CreatorEntry[]>();
@@ -459,7 +473,10 @@ function catalogue(
       const results: CreatorEntry[] = [];
       for (const item of ordered) {
         if (matches(item.id)) results.push(item);
-        else if (item.kind === "post" && ((item.event && matches(item.event)) || item.isBasedOn?.some(matches))) {
+        else if (
+          item.kind === "post" &&
+          (relatedPostSubjects.get(item.id)?.has(subject) === true || (item.event && matches(item.event)) || item.isBasedOn?.some(matches))
+        ) {
           results.push({ ...item, role: "related" });
         }
       }
