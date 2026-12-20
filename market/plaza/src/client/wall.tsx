@@ -582,8 +582,8 @@ function Directory({
     [items, sort, event, events, heldStars],
   );
   const albums = useMemo(
-    () => (ranking && !query && kind === "all" ? recommendAlbums(items, events, ranking(12)) : []),
-    [items, events, ranking, query, kind],
+    () => (!oldest && !event && !query && kind === "all" ? recommendAlbums(items, events, ranking ? ranking(12) : items.slice(0, 12)) : []),
+    [items, events, ranking, oldest, event, query, kind],
   );
   useEffect(() => {
     const root = frame.current;
