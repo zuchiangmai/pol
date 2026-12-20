@@ -391,8 +391,7 @@
   "06rxx5vpxv5": "當前設備未啓用本機空間「{space}」。",
   "0jfzfxtb9gr": "這個文件是第 {v} 版的格式，這裏只認第 {supported} 版。",
   "29ljx7ureqq": "本城尚未啓用轉寫",
-  "0emgoqg8gxn": "搜索或輸入 @用户名",
-  "0idy9wndxbb": "請輸入 @用户名或 DID。"
+  "0emgoqg8gxn": "搜索或輸入 @用户名"
  },
  "podcast": {
   "0ucrnaq8ot7": "發佈播客節目，生成可供訂閲的地址",
@@ -550,7 +549,6 @@
  "demos": {
   "0k0jyy12s1x": "已開啓",
   "0trx7lmyj6u": "開啓",
-  "10qkvak3xr4": "已啓用 {count} 個",
   "1xupoxd8dbj": "正在查閲資料",
   "1maehjdlgvr": "請在大使館添加 exe.dev 密鑰，才能啓動雲電腦。",
   "21ldax5bdpt": "無法啓動雲電腦，請重試。",
@@ -590,8 +588,7 @@
   "1mk1ndm5d3n": "請先在「連接應用」中重新啓用 Telegram。",
   "1rnavo3er0h": "用户名",
   "23t3ldupath": "可在「連接應用」中繼續。",
-  "0emgoqg8gxn": "搜索或輸入 @用户名",
-  "0idy9wndxbb": "請輸入 @用户名或 DID。"
+  "0emgoqg8gxn": "搜索或輸入 @用户名"
  },
  "pol-identity": {
   "014qgo0fjif": "點這裏，從密碼管理器填入",

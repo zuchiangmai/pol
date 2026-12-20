@@ -1,26 +1,26 @@
 import { type Infer, s } from "@pol/app-kit";
 
 const preferences = {
-  notify: s.optional(s.oneOf("review", "all", "reply")),
-  inlineApproval: s.optional(s.boolean()),
-  routedBots: s.optional(s.array(s.text(64), 512)),
+  notify: s.optional(s.doc(s.oneOf("review", "all", "reply"), "Notify on reviews, all activity, or replies only")),
+  inlineApproval: s.optional(s.doc(s.boolean(), "Allow approval actions in the linked Telegram chat")),
+  routedBots: s.optional(s.doc(s.array(s.text(64), 512), "Personal bot identifiers selected from the reviewed channel targets")),
 };
 
 export const telegramPrompt = s.object({
-  bot: s.text(64),
-  text: s.text(5000),
-  step: s.optional(s.string(32)),
-  username: s.optional(s.string(64)),
-  display: s.optional(s.string(128)),
-  occupied: s.optional(s.array(s.string(64), 64)),
-  handle: s.optional(s.string(128)),
+  bot: s.doc(s.text(64), "Personal bot identifier for this conversation"),
+  text: s.doc(s.text(5000), "Message to interpret for the next Telegram setup or review step"),
+  step: s.optional(s.doc(s.string(32), "Current step from the previous guide turn")),
+  username: s.optional(s.doc(s.string(64), "Telegram bot username under consideration")),
+  display: s.optional(s.doc(s.string(128), "Proposed Telegram bot display name")),
+  occupied: s.optional(s.doc(s.array(s.string(64), 64), "Unavailable Telegram usernames to exclude from suggestions")),
+  handle: s.optional(s.doc(s.string(128), "Account handle to use when suggesting bot usernames")),
 });
 
 export const telegramReview = s.object({
-  bot: s.text(64),
-  step: s.oneOf("edit", "disconnect", "send"),
-  ticket: s.text(64),
-  message: s.optional(s.string(4096)),
+  bot: s.doc(s.text(64), "Bot identifier from the reviewed Telegram turn"),
+  step: s.doc(s.oneOf("edit", "disconnect", "send"), "Action the owner reviewed for this channel"),
+  ticket: s.doc(s.text(64), "Single-use ticket from the matching guide turn"),
+  message: s.optional(s.doc(s.string(4096), "Final text approved by the owner for the reviewed recipient")),
   ...preferences,
 });
 

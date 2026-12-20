@@ -8960,40 +8960,10 @@
       "s": "Add"
     },
     {
-      "s": "Enter a handle or DID."
-    },
-    {
       "s": "Already selected."
     },
     {
       "s": "Selection limit reached."
-    },
-    {
-      "s": "Show Map"
-    },
-    {
-      "s": "Hide Map"
-    },
-    {
-      "s": "Latitude"
-    },
-    {
-      "s": "Longitude"
-    },
-    {
-      "s": "Move Pin"
-    },
-    {
-      "s": "Clear Pin"
-    },
-    {
-      "s": "Use Pin"
-    },
-    {
-      "s": "Check the coordinates."
-    },
-    {
-      "s": "Shorten the place name."
     },
     {
       "s": "Start"
@@ -21175,9 +21145,6 @@
       "s": "Edit Bot avatar"
     },
     {
-      "s": "No activity yet"
-    },
-    {
       "s": "Transcription"
     },
     {
@@ -21818,40 +21785,10 @@
       "s": "Add"
     },
     {
-      "s": "Enter a handle or DID."
-    },
-    {
       "s": "Already selected."
     },
     {
       "s": "Selection limit reached."
-    },
-    {
-      "s": "Show Map"
-    },
-    {
-      "s": "Hide Map"
-    },
-    {
-      "s": "Latitude"
-    },
-    {
-      "s": "Longitude"
-    },
-    {
-      "s": "Move Pin"
-    },
-    {
-      "s": "Clear Pin"
-    },
-    {
-      "s": "Use Pin"
-    },
-    {
-      "s": "Check the coordinates."
-    },
-    {
-      "s": "Shorten the place name."
     },
     {
       "s": "Start"
@@ -21917,12 +21854,6 @@
       "s": "Hosts"
     },
     {
-      "s": "Crew"
-    },
-    {
-      "s": "Moderators"
-    },
-    {
       "s": "Event Name"
     },
     {
@@ -21932,13 +21863,7 @@
       "s": "Approved"
     },
     {
-      "s": "Cancel Signup"
-    },
-    {
       "s": "Apply"
-    },
-    {
-      "s": "Address"
     },
     {
       "s": "Please choose a rating from 1 to 5."
@@ -21986,28 +21911,10 @@
       "s": "Form unavailable."
     },
     {
-      "s": "Edit Time"
-    },
-    {
-      "s": "Hide Times"
-    },
-    {
       "s": "Show Details"
     },
     {
       "s": "Submitted"
-    },
-    {
-      "s": "Choose another time."
-    },
-    {
-      "s": "Select a space."
-    },
-    {
-      "s": "Signup confirmed"
-    },
-    {
-      "s": "Change Time"
     },
     {
       "s": "View Details"

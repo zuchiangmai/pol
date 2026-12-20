@@ -1862,7 +1862,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         scope: s.optional(s.doc(s.oneOf("self", "city"), "Channel ownership scope (self or city)")),
         token: s.optional(s.doc(s.string(256), "Write-only BotFather token for manual setup")),
         mode: s.optional(s.doc(s.oneOf("token", "managed", "reclaim"), "Provisioning mode: token, managed, or reclaim")),
-        username: s.optional(s.string(32)),
+        username: s.optional(s.doc(s.string(32), "Requested username for the managed Telegram bot")),
         botLabel: s.optional(s.doc(s.string(120), "Optional display name suggestion for managed bot creation")),
       }),
       ret: s.object({
