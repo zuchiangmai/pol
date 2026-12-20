@@ -10,8 +10,10 @@ import {
   type Conversation,
   type ConversationId,
   defineExtension,
+  defineTask,
   type EntryId,
   type Harness,
+  type HarnessInspection,
   type InputSubmissionDraft,
   LiveDoc,
   ProviderDoc,
@@ -685,7 +687,8 @@ export class AgentRunner {
     string,
     {
       at: number;
-      timer: ReturnType<typeof setTimeout>;
+      task: Promise<TaskId | undefined>;
+      detach: (() => void) | undefined;
       turn: TurnInput | undefined;
       triggers: BackgroundBotTrigger[] | undefined;
     }
@@ -738,9 +741,12 @@ export class AgentRunner {
       this.attachments.deleteJob(job);
     });
     this.store.recoverRunning(this.city, bootNow);
+    let saved: Promise<HarnessInspection> | undefined;
     for (const job of this.store.listQueuedJobs(this.city)) {
-      if (job.retryAt > bootNow) this.scheduleRetry(job.id, job.retryAt);
-      else {
+      if (job.retryAt > bootNow) {
+        saved ??= this.store.runtime.harness.inspect(BACKGROUND_CONTEXT);
+        this.scheduleRetry(job.id, job.retryAt, undefined, undefined, saved);
+      } else {
         if (job.conversationId !== undefined) {
           this.convToJob.set(job.conversationId, job.id);
           let resolve!: () => void;
@@ -831,24 +837,86 @@ export class AgentRunner {
     };
   }
 
-  private scheduleRetry(id: string, at: number, turn?: TurnInput, triggers = turn?.bgTriggers): void {
+  private readonly retryTask = defineTask<{ city: string; job: string; at: number }, { phase: "retry" }, null>({
+    name: "pol.retry",
+    version: 1,
+    initial: () => ({ phase: "retry" }),
+    phases: {
+      retry: async ({ input }, runtime, context) => {
+        const retry = this.retries.get(input.job);
+        if (input.city === this.city && retry?.at === input.at && (await retry.task) === runtime.taskId) {
+          if (input.at > runtime.now()) return runtime.sleepUntil(input.at, { phase: "retry" }, context);
+          if (this.retries.get(input.job) === retry) this.retry(input.job);
+        }
+        await runtime.commit(() => ({ status: "terminal", outcome: { status: "completed", result: null } }), context);
+      },
+    },
+    abort: (_, runtime, context) => runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context),
+  });
+
+  private scheduleRetry(id: string, at: number, turn?: TurnInput, triggers = turn?.bgTriggers, saved?: Promise<HarnessInspection>) {
     this.cancelRetry(id);
-    const timer = setTimeout(() => this.retry(id), Math.max(0, at - this.now()));
-    timer.unref?.();
-    this.retries.set(id, { at, timer, turn, triggers });
+    const arm = async () => {
+      await this.store.persist();
+      if (this.disposed || this.shuttingDown) return;
+      const harness = this.ensureHarness();
+      const previous = (await saved)?.tasks.find(({ record }) => {
+        if (record.kind !== this.retryTask.definition.name || record.abortRequested) return false;
+        const input = asObject(record.input);
+        return input?.city === this.city && input.job === id && input.at === at;
+      });
+      let task = previous?.record.id;
+      if (!task) {
+        const root = await harness.root(BACKGROUND_CONTEXT);
+        task = await root.commit(
+          (tx) =>
+            tx.createTask(this.retryTask, { city: this.city, job: id, at }, { ownership: { kind: "conversation" }, background: true }),
+          BACKGROUND_CONTEXT,
+        );
+      }
+      if (!this.disposed && !this.shuttingDown) harness.resume();
+      return task;
+    };
+    const detach = triggers?.some((bg) => bg.onComplete)
+      ? this.store.onChange(id, () => {
+          if (this.retries.get(id)?.task !== task) return;
+          const state = this.store.getJob(id)?.state;
+          if (state === "done" || state === "failed" || state === "stopped") {
+            this.cancelRetry(id);
+            for (const trigger of triggers) trigger.onComplete?.(id, state);
+          }
+        })
+      : undefined;
+    const task = arm().catch((error): undefined => {
+      if (this.disposed || this.shuttingDown || this.retries.get(id)?.task !== task) return;
+      detach?.();
+      this.retries.delete(id);
+      const failure = this.normalizeRunFailure(error);
+      this.store.finishJob(id, { state: "failed", word: failure.word, error: failure.message }, this.now());
+      for (const trigger of triggers ?? []) trigger.onComplete?.(id, "failed");
+    });
+    this.retries.set(id, { at, task, turn, triggers, detach });
+    return task;
   }
 
-  private cancelRetry(id: string) {
+  private cancelRetry(id: string, abort = true) {
     const retry = this.retries.get(id);
-    if (retry) {
-      clearTimeout(retry.timer);
-      this.retries.delete(id);
-    }
+    retry?.detach?.();
+    this.retries.delete(id);
+    if (abort && retry) void retry.task.then((task) => task && this.harness?.abortTask(task, BACKGROUND_CONTEXT)).catch(() => undefined);
     return retry;
   }
 
+  private async wakeRetries(job?: string) {
+    for (const retry of job ? [this.retries.get(job)] : [...this.retries.values()]) {
+      if (!retry) continue;
+      const task = await retry.task;
+      if (task && retry.at <= this.now() && !this.shuttingDown) await this.harness?.waitForTask(task, BACKGROUND_CONTEXT);
+    }
+  }
+
   private retry(id: string): void {
-    const retry = this.cancelRetry(id);
+    const retry = this.cancelRetry(id, false);
     if (!retry || this.disposed || this.shuttingDown) return;
     const job = this.store.getJob(id);
     if (!job) return;
@@ -1624,6 +1692,7 @@ export class AgentRunner {
     } else {
       const { registry, harness } = this.store.runtime;
       this.piRegistry = registry;
+      registry.install(defineExtension({ name: "pol.retry", tasks: [this.retryTask] }));
 
       const suite = installPolDurableSuite({
         registry,
@@ -1671,8 +1740,10 @@ export class AgentRunner {
             const jobId = this.resolveJobIdForConversation(api.conversationId, meta);
             if (!jobId) return;
             await this.restoring.get(jobId)?.promise;
-            const state = this.store.getJob(jobId)?.state;
-            if (!this.active.has(jobId) && state !== "waiting_approval") throw new SvcFailure("closed", "This task is no longer running.");
+            const job = this.store.getJob(jobId);
+            const parkedRetry = job?.state === "queued" && this.retries.has(jobId) && job.pendingTaskId === Number(api.taskId);
+            if (!this.active.has(jobId) && job?.state !== "waiting_approval" && !parkedRetry)
+              throw new SvcFailure("closed", "This task is no longer running.");
             this.touchJobActivity(jobId);
           },
           onAssistantResponse: async (message, api, meta) => {
@@ -5594,7 +5665,7 @@ export class AgentRunner {
               ...(err instanceof SandboxCapacityError ? { error: DEFERRED_CAPACITY_ERROR } : {}),
               updatedAt: this.now(),
             });
-            this.scheduleRetry(job.id, retryAt, item);
+            await this.scheduleRetry(job.id, retryAt, item);
             return;
           }
           throw connectionTimeout
@@ -6065,7 +6136,7 @@ export class AgentRunner {
             updatedAt: at,
           });
         });
-        this.scheduleRetry(job.id, at + 60_000, undefined, item.bgTriggers);
+        await this.scheduleRetry(job.id, at + 60_000, undefined, item.bgTriggers);
         this.pendingBootstraps.delete(job.id);
         const errSessionId = activeTurn.sandboxSessionId ?? this.resolveComputerContext(job).sessionId;
         if (this.liveSandboxSessions.has(errSessionId) && !this.hasOtherActiveSessionUser(errSessionId, job.id)) {
@@ -6136,14 +6207,13 @@ export class AgentRunner {
   }
 
   async waitForJob(jobId: string): Promise<void> {
+    await this.wakeRetries(jobId);
     await this.jobs.get(jobId)?.onIdle();
     await this.store.persist();
   }
 
   async drain(): Promise<void> {
-    for (const [id, { at }] of this.retries) {
-      if (at <= this.now()) this.retry(id);
-    }
+    await this.wakeRetries();
     while (this.pendingAborts.size || this.steers.size || this.jobs.size) {
       await Promise.allSettled([
         ...this.pendingAborts.values(),
@@ -6201,7 +6271,8 @@ export class AgentRunner {
     for (const { cancel } of this.pending.values()) cancel.abort();
     this.pending.clear();
     for (const id of this.restoring.keys()) this.releaseRecovery(id);
-    for (const id of this.retries.keys()) this.cancelRetry(id);
+    for (const retry of this.retries.values()) retry.detach?.();
+    this.retries.clear();
     this.pendingSteerUiLangs.clear();
     while (this.disposeCallbacks.length > 0) {
       const cb = this.disposeCallbacks.pop();

@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { start } from "@pol/app-kit/testing";
 import { Storage } from "@pol/host";
 import { asObject, KeyState, memoryLimits, memoryQuota, ProviderError, Quota, QuotaLedger, type Who } from "@pol/svc-kit";
@@ -15,6 +16,7 @@ import { projectHomeTurns } from "../../../market/demos/src/turns.ts";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
 import { HostAttachmentStore } from "../src/deck-audio.ts";
+import * as recapSources from "../src/recap-sources.ts";
 import { buildSystemPrompt } from "../src/roles.ts";
 import type { AgentChatAnswer } from "../src/runner.ts";
 import { SandboxCapacityError } from "../src/sandbox-capacity.ts";
@@ -51,6 +53,7 @@ async function mount(
   isResident: (who: Who) => boolean = () => true,
   quota = memoryQuota(() => 10_000),
   config = Config({}),
+  now?: () => number,
 ) {
   const storage = new Storage(root);
   const store = await AgentStore.open(agentDbPath(root));
@@ -70,6 +73,7 @@ async function mount(
     storage,
     meter,
     ...(quota.ai ? { ledger: quota.ai } : {}),
+    ...(now ? { now } : {}),
     checkpoints: new LocalDiskCheckpointStore(root),
     tools: new ToolRegistry(createBuiltinTools({ store, storage, getSandbox: () => sandbox, sandboxTimeoutMs: config.sandboxTimeoutMs })),
     getSandbox: () => sandbox,
@@ -720,6 +724,11 @@ test("unrecognized language hints cannot add prose to the model instructions", a
   expect(h.systems[0]).not.toContain("Use Italian");
 });
 
+async function liveRetries(store: AgentStore) {
+  const { tasks } = await store.runtime.harness.inspect(BACKGROUND_CONTEXT);
+  return tasks.filter(({ record }) => record.kind === "pol.retry").map(({ record }) => record);
+}
+
 test("an idle runner never scans the queue and only wakes at a deferred job's deadline", async () => {
   vi.stubEnv("POL_AGENT_ON_DEMAND", "0");
   vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
@@ -732,11 +741,16 @@ test("an idle runner never scans the queue and only wakes at a deferred job's de
   await h.runner.drain();
   const deadline = h.store.getJob(job)?.retryAt ?? 0;
   expect(deadline).toBeGreaterThan(Date.now());
+  expect(await liveRetries(h.store)).toMatchObject([
+    { background: true, input: { city, job, at: deadline }, state: { status: "sleeping", until: deadline } },
+  ]);
+  h.store.runtime.harness.resume();
   await vi.advanceTimersByTimeAsync(deadline - Date.now() - 1);
   expect(stage).toHaveBeenCalledTimes(1);
   await vi.advanceTimersByTimeAsync(1);
   await h.runner.waitForJob(job);
   expect(h.prompts).toEqual(["Prepare the recording"]);
+  expect(await liveRetries(h.store)).toEqual([]);
   expect(scans).not.toHaveBeenCalled();
 });
 
@@ -829,6 +843,8 @@ test("a full shared pool keeps the original input, corrections and request ID ac
     tokens: 0,
   });
   expect(first.runner.start(asker, request)).toMatchObject({ job, state: "queued" });
+  const [timer] = await liveRetries(first.store);
+  expect(timer?.id).toBeDefined();
   first.runner.say(asker, job, "Make it short");
   expect(stage).toHaveBeenCalledTimes(1);
   expect(first.prompts).toEqual([]);
@@ -836,6 +852,7 @@ test("a full shared pool keeps the original input, corrections and request ID ac
   const second = await mount(root);
   await second.runner.drain();
   expect(second.prompts).toEqual([]);
+  expect(await liveRetries(second.store)).toMatchObject([{ id: timer?.id }]);
   await vi.advanceTimersByTimeAsync(15_000);
   await second.runner.drain();
   expect(second.prompts).toEqual(["Draft", "Make it short"]);
@@ -855,6 +872,7 @@ test("cancelling a deferred job drops its retry and clears the queue message", a
   expect(h.runner.stop(asker, job)).toEqual({ job, state: "stopped" });
   await vi.advanceTimersByTimeAsync(60_000);
   await h.runner.drain();
+  expect(await liveRetries(h.store)).toEqual([]);
   expect(h.store.getJob(job)?.error).toBeUndefined();
   expect(stage).toHaveBeenCalledTimes(1);
   expect(h.prompts).toEqual([]);
@@ -928,12 +946,76 @@ test("repeated capacity failures back off, stop after a bounded wait and leave a
   expect(h.prompts).toEqual(["Try another task"]);
 });
 
-test("a pending approval answer is delivered once after the pool frees up", async () => {
+test("a missing recording survives a cold start and retries once per minute without calling a model or opening a computer", async () => {
+  const root = workspace();
+  let clock = Date.now();
+  const open = () => mount(root, undefined, undefined, undefined, undefined, undefined, () => clock);
+  const read = vi.spyOn(recapSources, "inspectRecapWait").mockResolvedValue({
+    ref: "recording",
+    title: "Sample",
+    path: "/event",
+    start: Date.now(),
+    recordings: 0,
+    decks: 0,
+    links: [],
+    photos: 0,
+    article: "missing",
+    ready: false,
+    status: "missing_recording",
+  });
+  try {
+    const h = await open();
+    const parent = h.runner.start(asker, { ...home, ask: "Request", plugins: ["archive", "post"] });
+    await h.runner.drain();
+    const { job } = h.runner.start(
+      asker,
+      { bot: home.bot, continueBot: false, role: "editor", profile: "writing", ask: "Write once ready", plugins: [] },
+      {
+        kind: "routine",
+        eventPayload: {
+          parentJob: parent.job,
+          manual: true,
+          waitingFor: { event: "recording", status: "missing_recording" },
+          article: { language: "en", subtitleLanguages: [] },
+        },
+      },
+    );
+    await h.runner.drain();
+    const at = clock + 60_000;
+    expect(h.store.getJob(job)).toMatchObject({ state: "queued", queuedRoutine: true, retryAt: at, stepsUsed: 0 });
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(h.prompts).toEqual(["Request"]);
+    const [saved] = await liveRetries(h.store);
+    expect(saved).toMatchObject({ state: { status: "sleeping", until: at } });
+    await h.close();
+    clock = at - 1;
+    const next = await open();
+    await next.runner.drain();
+    expect(await liveRetries(next.store)).toMatchObject([{ id: saved?.id }]);
+    expect(read).toHaveBeenCalledTimes(1);
+    clock = at;
+    await next.runner.drain();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(await liveRetries(next.store)).toMatchObject([{ state: { status: "sleeping", until: at + 60_000 } }]);
+    expect(next.prompts).toEqual([]);
+    expect(next.vm.createdVms).toEqual([]);
+    next.runner.stop(asker, job);
+    clock = at + 120_000;
+    await next.runner.drain();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(await liveRetries(next.store)).toEqual([]);
+  } finally {
+    read.mockRestore();
+  }
+});
+
+test.each([false, true])("a pending approval answer is delivered once after the pool frees up, restart = %s", async (restart) => {
   vi.stubEnv("POL_AGENT_ON_DEMAND", "0");
   vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
   const question = { id: "q", type: "function", function: { name: "ask_owner", arguments: JSON.stringify({ prompt: "Which?" }) } };
   let askedOnce = false;
-  const h = await mount(workspace(), () => {
+  const root = workspace();
+  let h = await mount(root, () => {
     if (!askedOnce) {
       askedOnce = true;
       return { calls: [question] };
@@ -948,6 +1030,13 @@ test("a pending approval answer is delivered once after the pool frees up", asyn
   await h.runner.drain();
   expect(h.store.getJob(job)?.state).toBe("queued");
   expect(() => h.runner.approve(asker, { job, callId: "q", allow: true })).toThrow(/not waiting/);
+  if (restart) {
+    await h.close();
+    h = await mount(root);
+    await h.runner.drain();
+    expect(h.prompts).toHaveLength(0);
+    expect(h.store.eventsAfter(job, 0).filter((event) => event.kind === "approval_req")).toHaveLength(1);
+  }
   await vi.advanceTimersByTimeAsync(15_000);
   await h.runner.drain();
   expect(h.toolOutputs.at(-1)).toContain("Green");
