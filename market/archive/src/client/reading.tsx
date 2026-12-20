@@ -104,7 +104,7 @@ function LanguageMenu(props: LanguageProps & LanguageTarget): ReactNode {
     published &&
     !w.closed &&
     w.me !== "" &&
-    w.here?.member &&
+    w.here?.member === true &&
     w.ai === w.here.id &&
     !!translateTake &&
     (manuscripts ? !block.archived && manuscripts.size > 0 : tp.segs.length > 0 && !tp.reel);
