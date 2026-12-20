@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { createHandlers } from "../src/client/db/handlers.ts";
 import { begin, finish, type ObsRow, write } from "../src/client/lib/health/db/write.ts";
 import { holdOf } from "../src/client/lib/health/metrics/bed.ts";
@@ -332,4 +332,69 @@ it("leaves naps and results without a night in bed out of the person's usual", (
   const lone = setup([...nights, pt(HRV, EVE + 11 * H + 8 * DAY, 10), ...full(9)]);
   const last = ask(lone.h, { to: EVE + 10 * DAY }).nights.at(-1);
   expect(last?.vitals.find((v) => v.key === "hrv")).toMatchObject({ usual: 50, nights: 8 });
+});
+
+describe("a mattress that drops off the network during the night", () => {
+  const cut = (at: number) => ({ ...pt("x:bed_occupied", at, null), detail: { s: "zh/sensor.bed" } });
+  const night = (rows: Row[]) =>
+    ask(setup([...air(EVE), ...air(EVE + 6 * H), ...rows, pt("x:bed_time_slept", EVE + 10.2 * H, 6 * 3600)]).h).nights[0];
+
+  it("keeps the person in bed through a short outage, without an efficiency figure", () => {
+    const n = night([
+      pt("x:bed_occupied", EVE + 3 * H, 1),
+      cut(EVE + 6 * H),
+      pt("x:bed_occupied", EVE + 8 * H, 1),
+      pt("x:bed_occupied", EVE + 10 * H, 0),
+    ]);
+    expect(n?.window).toMatchObject({ start: EVE + 3 * H, end: EVE + 10 * H });
+    expect(n?.sleep).toMatchObject({ asleepMs: 6 * H, efficiency: null });
+    expect(n?.findings.some((f) => f.id === "restless")).toBe(false);
+  });
+
+  it("also bridges an outage that the bed ends by sending out of bed", () => {
+    const n = night([
+      pt("x:bed_occupied", EVE + 3 * H, 1),
+      cut(EVE + 3.5 * H),
+      pt("x:bed_occupied", EVE + 6 * H, 1),
+      pt("x:bed_occupied", EVE + 10 * H, 0),
+    ]);
+    expect(n?.window).toMatchObject({ start: EVE + 3 * H, end: EVE + 10 * H });
+  });
+
+  it("doesn't guess through an outage longer than three hours", () => {
+    const n = night([pt("x:bed_occupied", EVE + 3 * H, 1), cut(EVE + 6 * H), pt("x:bed_occupied", EVE + 10 * H, 0)]);
+    expect(n?.window?.end).toBe(EVE + 6 * H);
+    expect(n?.sleep?.efficiency ?? null).toBeNull();
+  });
+
+  it("doesn't bridge the gap a checkout leaves", () => {
+    const n = night([pt("x:bed_occupied", EVE + 3 * H, 1), pt("x:bed_occupied", EVE + 6 * H, null), pt("x:bed_occupied", EVE + 7 * H, 0)]);
+    expect(n?.window?.end).toBe(EVE + 6 * H);
+  });
+  it("gives no efficiency to a night that starts when the mattress comes back", () => {
+    const n = night([
+      pt("x:bed_occupied", EVE + 2 * H, 0),
+      cut(EVE + 2.5 * H),
+      pt("x:bed_occupied", EVE + 4 * H, 1),
+      pt("x:bed_occupied", EVE + 10 * H, 0),
+    ]);
+    expect(n?.window).toMatchObject({ start: EVE + 4 * H, end: EVE + 10 * H });
+    expect(n?.sleep?.efficiency ?? null).toBeNull();
+  });
+
+  it("never bridges past a checkout that comes during the outage", () => {
+    const n = night([
+      pt("x:bed_occupied", EVE + 3 * H, 1),
+      cut(EVE + 6 * H),
+      pt("x:bed_occupied", EVE + 6.5 * H, null),
+      pt("x:bed_occupied", EVE + 7 * H, 0),
+    ]);
+    expect(n?.window?.end).toBe(EVE + 6 * H);
+  });
+
+  it("keeps the bed's own sleep time when the night is cut short by an outage", () => {
+    const n = night([pt("x:bed_occupied", EVE + 3 * H, 1), cut(EVE + 8 * H)]);
+    expect(n?.window?.end).toBe(EVE + 8 * H);
+    expect(n?.sleep).toMatchObject({ asleepMs: 6 * H, efficiency: null });
+  });
 });

@@ -41,6 +41,7 @@ interface SparkNight {
   day: string;
   asleep: number | null;
   bed: number;
+  efficiency: number | null;
 }
 
 const W = 300;
@@ -110,9 +111,7 @@ export function SleepSpark({
               <span>
                 {t("In bed")} <Duration ms={hit.bed * 60_000} />
               </span>
-              {hit.asleep !== null && hit.bed > 0 ? (
-                <span>{t("Efficiency {n, number}%", { n: Math.round((hit.asleep / hit.bed) * 100) })}</span>
-              ) : null}
+              {hit.efficiency !== null ? <span>{t("Efficiency {n, number}%", { n: Math.round(hit.efficiency) })}</span> : null}
             </>
           ) : (
             <span>{t("No sleep recorded")}</span>

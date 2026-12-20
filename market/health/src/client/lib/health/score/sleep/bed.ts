@@ -17,6 +17,7 @@ const GAP_MS = 60 * MIN;
 const SHORTEST_MS = 60 * MIN;
 const RESULT_AFTER_MS = 3 * 60 * MIN;
 const RESULT_WITHIN_MS = 12 * 60 * MIN;
+const BRIDGE_MS = 3 * 60 * MIN;
 
 type Held = Span & { value: number };
 
@@ -28,6 +29,22 @@ function held(rows: readonly SleepRow[]): Held[] {
       ? [{ start: r.start, end: next.start, tz: next.tz, value: r.value }]
       : [];
   });
+}
+
+function occupied(rows: readonly SleepRow[], bridge: boolean): { spans: Held[]; outages: Span[] } {
+  const sorted = [...rows].sort((a, b) => a.start - b.start);
+  const after = (i: number) => sorted.slice(i + 1).find((x) => !x.cut);
+  const outages = sorted.flatMap((r, i) =>
+    r.cut && !sorted[i - 1]?.cut ? [{ start: r.start, end: after(i)?.start ?? Number.POSITIVE_INFINITY, tz: r.tz }] : [],
+  );
+  const spans = sorted.flatMap((r, i) => {
+    const next = sorted[i + 1];
+    if (typeof r.value !== "number" || !next || next.start <= r.start) return [];
+    const back = bridge && next.cut && r.value === 1 ? after(i + 1) : undefined;
+    const end = typeof back?.value === "number" && back.start - next.start <= BRIDGE_MS ? back.start : next.start;
+    return [{ start: r.start, end, tz: next.tz, value: r.value }];
+  });
+  return { spans, outages };
 }
 
 function sessionsOf(spans: readonly Span[]): Span[] {
@@ -44,7 +61,8 @@ function sessionsOf(spans: readonly Span[]): Span[] {
 
 function oneBed(sourceId: number, rows: readonly SleepRow[]): SleepRow[] {
   const of = (metric: string) => rows.filter((r) => r.metric === metric);
-  const inBed = held(of(OCCUPIED)).filter((s) => s.value === 1);
+  const bed = occupied(of(OCCUPIED), !of(STAGE).length);
+  const inBed = bed.spans.filter((s) => s.value === 1);
   const stages = held(of(STAGE));
   const within = inBed.length ? inBed : stages.filter((s) => s.value > 0);
   const sessions = sessionsOf(within);
@@ -73,9 +91,11 @@ function oneBed(sourceId: number, rows: readonly SleepRow[]): SleepRow[] {
     if (parts.some((p) => p.metric !== STAGES[0]) || s.end - s.start < RESULT_AFTER_MS) return out;
     const until = Math.min(sessions[i + 1]?.start ?? Number.POSITIVE_INFINITY, s.end + RESULT_WITHIN_MS);
     const result = slept.filter((r) => r.start >= s.start + RESULT_AFTER_MS && r.start < until && typeof r.value === "number").at(-1);
-    const ms = Math.min(Number(result?.value ?? 0) * 1000, s.end - s.start);
-    if (ms > 0)
-      out.push(row("x:daily_total_sleep_time", s.end, null, ms), row("x:sleep_efficiency", s.end, null, (ms / (s.end - s.start)) * 100));
+    const broken = bed.outages.some((o) => o.start <= s.end && o.end >= s.start);
+    const reported = Number(result?.value ?? 0) * 1000;
+    const ms = broken ? reported : Math.min(reported, s.end - s.start);
+    if (ms > 0) out.push(row("x:daily_total_sleep_time", s.end, null, ms));
+    if (ms > 0 && !broken) out.push(row("x:sleep_efficiency", s.end, null, (ms / (s.end - s.start)) * 100));
     return out;
   });
 }

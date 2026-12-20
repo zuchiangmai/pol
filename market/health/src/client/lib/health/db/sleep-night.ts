@@ -7,7 +7,7 @@ import { type BedResult, type BedSide, bedOwner, bedResults, bedSideOf, bedSourc
 import type { Db } from "./engine.ts";
 import { getSettings, type SettingValue } from "./setting.ts";
 
-const SLEEP_VERSION = 3;
+const SLEEP_VERSION = 4;
 const DAY_MS = 86_400_000;
 const PAD_MS = 2 * DAY_MS;
 const TZ_PAD_MS = 14 * 3_600_000;
@@ -33,8 +33,16 @@ function loadSleepRows(db: Db, from: number, to: number, sourceId?: number): Sle
   if (!ids.length) return [];
   const bySource = sourceId === undefined ? "" : " AND o.source_id = ?";
   const rows = db
-    .all<{ code: string; source_id: number; start_ms: number; end_ms: number | null; tz_min: number; value: number | string | null }>(
-      `SELECT m.code, o.source_id, o.start_ms, o.end_ms, o.tz_min, o.value
+    .all<{
+      code: string;
+      source_id: number;
+      start_ms: number;
+      end_ms: number | null;
+      tz_min: number;
+      value: number | string | null;
+      cut: number;
+    }>(
+      `SELECT m.code, o.source_id, o.start_ms, o.end_ms, o.tz_min, o.value, o.value IS NULL AND o.detail IS NOT NULL AS cut
          FROM v_observation o JOIN metric m ON m.id = o.metric_id
         WHERE o.metric_id IN (${ids.map(() => "?").join(", ")})
           AND o.start_ms < ? AND coalesce(o.end_ms, o.start_ms) >= ?${bySource}`,
@@ -47,6 +55,7 @@ function loadSleepRows(db: Db, from: number, to: number, sourceId?: number): Sle
       end: r.end_ms === null ? null : Number(r.end_ms),
       tz: Number(r.tz_min),
       value: r.value,
+      cut: Number(r.cut) === 1,
     }));
   return [...rows.filter((r) => !BED_INPUT.has(r.metric)), ...bedSleepRows(rows.filter((r) => BED_INPUT.has(r.metric)))];
 }
