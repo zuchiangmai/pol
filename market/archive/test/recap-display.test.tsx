@@ -202,6 +202,7 @@ test("legacy split Recaps eagerly hydrate remote bilingual manuscripts and rank 
     body: { events: [evRef], tags: [] },
   });
 
+  const coverPic = await device.ctx.files.put(new Uint8Array([137, 80, 78, 71]), "image/png");
   const deckRef = `${UPLOADER}~gene-deck`;
   const deckId = idOf(deckRef);
   const splitRecapId = idOf(`deck:${deckRef}`);
@@ -214,6 +215,7 @@ test("legacy split Recaps eagerly hydrate remote bilingual manuscripts and rank 
       event: evRef,
       title: "Gene_Therapy_Field_Guide_AV",
       pages: 24,
+      cover: { cid: coverPic.cid, type: "image/png", size: coverPic.size, w: 640, h: 360, blob: coverPic.ref },
       creator: [{ name: "Dr. Guest Speaker", roleName: "Speaker" }],
       files: [{ cid: "bafy-gene-slides", type: "application/pdf", size: 4096, name: "Gene_Therapy_Field_Guide_AV.pdf" }],
     },
@@ -327,7 +329,11 @@ test("legacy split Recaps eagerly hydrate remote bilingual manuscripts and rank 
   });
 
   const recapEl = box.querySelector(`.ar-wall > .ar-wc[data-block="${splitRecapId}"]`) as HTMLElement;
-  expect(recapEl.textContent).toContain("基因治疗实战指南：从细胞基础到质粒 DNA 与 mRNA");
+  expect(recapEl.querySelector(".ar-wc-box.lk.pic .ar-wc-lkpic")).not.toBeNull();
+  expect(recapEl.querySelector(".ar-wc-lkw b")?.textContent).toBe("基因治疗实战指南：从细胞基础到质粒 DNA 与 mRNA");
+  expect(recapEl.querySelector(".ar-wc-t")).toBeNull();
+  expect(recapEl.querySelector(".ar-wc-ev")?.textContent).toBe("Zuzalu Longevity Day");
+  expect(recapEl.querySelector(".ar-wc-by")?.textContent).toContain("Dr. Guest Speaker");
   expect(recapEl.textContent).toContain("从细胞基础出发，拆解质粒 DNA 与 mRNA。");
   expect(recapEl.textContent).not.toContain("Gene_Therapy_Field_Guide_AV");
 

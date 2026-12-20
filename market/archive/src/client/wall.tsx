@@ -340,7 +340,7 @@ function Cell({
     <>
       <Face cell={cell} c={c} tapes={tapes} reports={reports} loadArticles={loadArticles} useFile={useFile} near={near} t={t} />
       <span className="ar-wc-cap">
-        {cell.kind === "text" ? null : <b className="ar-wc-t">{name}</b>}
+        {cell.kind === "text" || cell.kind === "recap" || cell.kind === "article" ? null : <b className="ar-wc-t">{name}</b>}
         {cell.kind === "transcript" || cell.kind === "questions" ? <span className="ar-wc-summary">{kindName(cell.kind, t)}</span> : null}
         {tags.length ? (
           <span className="ar-wc-evs">
