@@ -4991,7 +4991,11 @@ export class AgentRunner {
           if (this.isTurnStopped(turn)) return;
           controller.signal.throwIfAborted();
           const images = live?.images ?? source.pendingImages?.get(seq);
-          const content: UserMessage["content"] = images?.length ? [{ type: "text", text }, ...images] : text;
+          const note =
+            job.replyMode === "messages" && whenBusy === "steer" && source.directOwnerTurn
+              ? midTaskMessagePrompt(text, true, "pol_message_user")
+              : text;
+          const content: UserMessage["content"] = images?.length ? [{ type: "text", text: note }, ...images] : note;
           await this.admitInput(
             conv,
             job,

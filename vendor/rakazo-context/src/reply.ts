@@ -23,9 +23,9 @@ export function isProgressMessageTruncated(
   return text.trim().length > maxLength;
 }
 
-export function midTaskMessagePrompt(text: string, canMessageUser: boolean): string {
+export function midTaskMessagePrompt(text: string, canMessageUser: boolean, tool = "message_user"): string {
   const next = canMessageUser
-    ? "If it asks something or changes the plan, answer briefly with message_user, then continue the task."
+    ? `If it asks something or changes the plan, answer briefly with ${tool}, then continue the task.`
     : "Take it into account and continue the task.";
   return `The person sent this while you were working:\n\n${text}\n\n${next}`;
 }

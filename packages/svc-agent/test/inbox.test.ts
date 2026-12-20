@@ -3096,3 +3096,70 @@ test("short texts stay off for unknown origins and can be disabled for new turns
   await h.runner.drain();
   expect(h.systems.at(-1)).not.toContain("pol_message_user");
 });
+
+test("an interruption keeps the short-text preference, does not rewrite user words and leaves approval in control", async () => {
+  let job = "";
+  let step = 0;
+  const h = await mount(workspace(), () => {
+    step++;
+    if (step === 1) {
+      h.runner.say(asker, job, "Please change message_user", { replyMode: "chat" });
+      return {
+        text: "Working privately",
+        calls: [
+          { id: "stage", type: "function", function: { name: "pol_message_user", arguments: JSON.stringify({ message: "Checking." }) } },
+        ],
+      };
+    }
+    if (step === 2)
+      return {
+        text: "",
+        calls: [
+          {
+            id: "ask",
+            type: "function",
+            function: { name: "pol_ask_owner", arguments: JSON.stringify({ prompt: "Which day?", options: ["Monday", "Friday"] }) },
+          },
+        ],
+      };
+    return { text: "Changed." };
+  });
+  job = h.runner.start(asker, { ...home, role: "general", replyMode: "messages", id: "dm_" + "e".repeat(32), ask: "Organize this" }).job;
+  await h.runner.drain();
+  expect(h.prompts[1]).toContain("Please change message_user");
+  expect(h.prompts[1]).toContain("pol_message_user");
+  const waiting = await h.runner.get(asker, job);
+  expect(waiting.job.state).toBe("waiting_approval");
+  expect(waiting.events.filter((e) => e.kind === "tool_result" && JSON.parse(e.data).visibleMessage)).toHaveLength(1);
+  const pending = waiting.job.pending;
+  if (!pending) throw new Error("No pending choice");
+  h.runner.approve(asker, { job, callId: pending.callId, allow: true, input: "Monday" });
+  await h.runner.drain();
+  expect(h.systems.at(-1)).toContain("pol_message_user");
+  expect((await h.runner.get(asker, job)).job).toMatchObject({ state: "done", text: "Changed." });
+});
+
+test("failed progress and empty short-mode report bodies are not delivered", async () => {
+  let step = 0;
+  const h = await mount(workspace(), () => {
+    if (++step > 1) return { text: "I could not save the plan." };
+    return {
+      text: "",
+      calls: [
+        { id: "empty", type: "function", function: { name: "pol_message_user", arguments: '{"message":" "}' } },
+        {
+          id: "blank",
+          type: "function",
+          function: { name: "pol_deliver_draft", arguments: '{"kind":"report","title":"Blank","body":{"markdown":" "}}' },
+        },
+      ],
+    };
+  });
+  const { job } = h.runner.start(asker, { ...home, id: "dm_" + "b".repeat(32), ask: "Plan", replyMode: "messages" });
+  await h.runner.drain();
+  const snapshot = await h.runner.get(asker, job);
+  expect(snapshot.job.deliverables).toHaveLength(0);
+  const receipts = snapshot.events.filter((e) => e.kind === "tool_result").map((e) => JSON.parse(e.data));
+  expect(receipts.length).toBe(2);
+  expect(receipts.every((r) => r.isError && !r.visibleMessage)).toBe(true);
+});
