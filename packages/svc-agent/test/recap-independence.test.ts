@@ -24,7 +24,7 @@ import {
 } from "@pol/zu";
 import { expect, onTestFinished, test } from "vitest";
 import { HostAttachmentStore } from "../src/deck-audio.ts";
-import { eventMaterials, nextRecap, stageEventMaterialsForChat } from "../src/recap-sources.ts";
+import { eventMaterials, nextRecap } from "../src/recap-sources.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
 import { SAMPLE_M4A, SAMPLE_PNG } from "./fixtures/event-media.ts";
@@ -196,6 +196,10 @@ test("multi-recording events stage normal, arc/connect, and GIF photos while sta
     h: 1,
     file: { cid: gifBlob.cid, type: "image/gif", size: gifBlob.size, name: "anim.gif" },
   });
+  const pinned = writeRawBlob(
+    dir,
+    Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNISXkIAALZAapAVR8qAAAAAElFTkSuQmCC", "base64"),
+  );
   await put(HOST, hostSigner, "arc/file", "pinned-take2-only", {
     event: evRef,
     from: [`${HOST}~take-2`],
@@ -203,17 +207,15 @@ test("multi-recording events stage normal, arc/connect, and GIF photos while sta
     title: "Session 2 Exclusive",
     w: 64,
     h: 64,
-    file: { cid: pngBlob.cid, type: "image/png", size: pngBlob.size, name: "only2.png" },
+    file: { ...pinned, type: "image/png", name: "only2.png" },
   });
 
   const evChannelId = createHash("sha256").update(evRef).digest("hex");
-  const staged1 = await stageEventMaterialsForChat({
-    city: CITY,
-    storage,
-    now: now(),
-    slug: evChannelId,
-    is,
-  });
+  const first = `${HOST}~take-1`;
+  const second = `${HOST}~take-2`;
+  const stage = (recording: string) =>
+    eventMaterials({ city: CITY, storage, now: now(), is }, { slug: evChannelId, recording, stage: true });
+  const { staged: staged1 } = await stage(first);
   expect(staged1).toBeDefined();
   if (!staged1) throw new Error("Expected staged session");
   expect(
@@ -226,6 +228,12 @@ test("multi-recording events stage normal, arc/connect, and GIF photos while sta
   expect(refs1).not.toContain(`${HOST}~pinned-take2-only`);
   expect(staged1.files.some((f) => f.path.endsWith(".gif"))).toBe(true);
 
+  const { staged: staged2, items } = await stage(second);
+  expect(items.map((item) => item.recordingRef)).toEqual([second]);
+  expect(staged2?.source.from[0]).toBe(second);
+  expect(staged2?.source.pictures.some((p) => p.ref === `${HOST}~pinned-take2-only`)).toBe(true);
+  expect((await stage(`${HOST}~missing`)).staged).toBeUndefined();
+
   const artJson = writeRawBlob(
     dir,
     new TextEncoder().encode(
@@ -236,7 +244,7 @@ test("multi-recording events stage normal, arc/connect, and GIF photos while sta
       }),
     ),
   );
-  await put(HOST, hostSigner, "arc/article", "recap-s1:en", {
+  const article = {
     kind: "recap",
     work: "recap-s1",
     title: "Session 1 Recap",
@@ -245,7 +253,11 @@ test("multi-recording events stage normal, arc/connect, and GIF photos while sta
     lang: "en",
     file: artJson.cid,
     size: artJson.size,
-  });
+  };
+  await put(HOST, hostSigner, "arc/article", "recap-s1:en", { ...article, private: true });
+  const before = await eventMaterials({ city: CITY, storage, now: now(), is }, { slug: evChannelId });
+  expect(before.items.find((s) => s.recordingRef === `${HOST}~take-1`)?.article).toBe("missing");
+  await put(HOST, hostSigner, "arc/article", "recap-s1:en", article);
 
   const mats = await eventMaterials({ city: CITY, storage, now: now(), is }, { slug: evChannelId });
   const s1 = mats.items.find((s) => s.recordingRef === `${HOST}~take-1`);

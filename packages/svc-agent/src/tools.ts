@@ -67,7 +67,7 @@ import {
 } from "./recap-delivery.ts";
 import { checkRecapSpeech } from "./recap-quality.ts";
 import { reviewRecap } from "./recap-review.ts";
-import { eventMaterials, pendingMaterials, type RecapWait, stageEventMaterialsForChat } from "./recap-sources.ts";
+import { eventMaterials, pendingMaterials, type RecapWait } from "./recap-sources.ts";
 import { articleRequest, personalArticle, translateCaptions } from "./recap-tracks.ts";
 import { classifyRecordScope } from "./record-scope.ts";
 import { requirePersonalBotOwner } from "./roles.ts";
@@ -800,9 +800,21 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       if (!slug) throw new SvcFailure("bad", "Provide the Archive event link.");
       const is = ctx.is ?? opts.is;
       const request = input.draft === undefined ? undefined : articleRequest(input.draft);
-      const list = await eventMaterials(
+      if (
+        (input.recording !== undefined && typeof input.recording !== "string") ||
+        (input.deck !== undefined && typeof input.deck !== "string")
+      )
+        throw new SvcFailure("bad", "Choose a recording or deck reference from Archive.");
+      const { staged, ...list } = await eventMaterials(
         { city: ctx.city, storage: opts.storage, now: readNow(ctx), ...(is ? { is } : {}) },
-        { slug, privateDraft: !!request, allowTranscriptOnly: request?.allowTranscriptOnly === true },
+        {
+          slug,
+          privateDraft: !!request,
+          allowTranscriptOnly: request?.allowTranscriptOnly === true,
+          stage: !request && input.stage === true,
+          ...(input.recording ? { recording: input.recording } : {}),
+          ...(input.deck ? { deck: input.deck } : {}),
+        },
       );
       if (request) {
         if (
@@ -813,18 +825,15 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           !ctx.allowedPlugins.includes("archive")
         )
           throw new SvcFailure("deny", "Connect Archive and Post to your personal assistant and select an exact event.");
-        const matches = list.items.filter(
-          (row) => (!input.recording || row.recordingRef === input.recording) && (!input.deck || row.deckRef === input.deck),
-        );
-        const selected = matches[0];
-        const waiting = selected && matches.length === 1 && !list.nextCursor && pendingMaterials(selected);
+        const selected = list.items[0];
+        const waiting = selected && list.total === 1 && pendingMaterials(selected);
         if (waiting) return { draft: await ctx.onArticle(waiting, request) };
-        if (!selected || matches.length !== 1 || !selected.ready || !selected.session || list.nextCursor)
+        if (!selected || list.total !== 1 || !selected.ready || !selected.session)
           throw new SvcFailure(
             "bad",
             selected?.status === "transcript_only"
               ? "Only a transcript is available. Ask the editor before drafting without audio."
-              : matches.length > 1
+              : list.total > 1
                 ? "Choose a single recording and deck."
                 : selected?.breaks?.length
                   ? `No verified audio at ${selected.breaks.map((g) => g.startMs + "–" + g.endMs + " ms").join(", ")}. Ask for a complete recording before quoting.`
@@ -832,35 +841,26 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           );
         return { draft: await ctx.onArticle(selected.session, request) };
       }
-      if (input.stage === true && slug) {
-        const staged = await stageEventMaterialsForChat({
-          city: ctx.city,
-          storage: opts.storage,
-          now: readNow(ctx),
-          slug,
-          ...(is ? { is } : {}),
-        });
-        if (staged) {
-          const activeAttachments = ctx.attachments ?? attachments;
-          activeAttachments.stageFiles(ctx.jobId, staged.files);
-          if (!ctx.store?.recap(ctx.jobId)) {
-            const eventCount = ctx.store?.eventsAfter(ctx.jobId, 0).length ?? 0;
-            stagedRecapsByJob.set(ctx.jobId, { source: staged.source, eventCount });
-          }
-          if (opts.getSandbox()) {
-            for (const file of staged.files) {
-              await stageBinaryToWorkspace(ctx, file.path, file.bytes);
-            }
-          }
-          return {
-            ...list,
-            staged: {
-              ...staged.summary,
-              nextStep:
-                'For an illustrated Recap draft in Post, prefer pol_event_materials with draft: { brief, language }, or call pol_deliver_draft (kind "post_article", body.workKind "recap") using supplied asset numbers (without caption on room photos) and rendered work/deck/slide-NNN.png files. For a Replay only, align slide turn timestamps and propose archive.createReplay via pol_propose_actions.',
-            },
-          };
+      if (staged) {
+        const activeAttachments = ctx.attachments ?? attachments;
+        activeAttachments.stageFiles(ctx.jobId, staged.files);
+        if (!ctx.store?.recap(ctx.jobId)) {
+          const eventCount = ctx.store?.eventsAfter(ctx.jobId, 0).length ?? 0;
+          stagedRecapsByJob.set(ctx.jobId, { source: staged.source, eventCount });
         }
+        if (opts.getSandbox()) {
+          for (const file of staged.files) {
+            await stageBinaryToWorkspace(ctx, file.path, file.bytes);
+          }
+        }
+        return {
+          ...list,
+          staged: {
+            ...staged.summary,
+            nextStep:
+              'For an illustrated Recap draft in Post, prefer pol_event_materials with draft: { brief, language }, or call pol_deliver_draft (kind "post_article", body.workKind "recap") using supplied asset numbers (without caption on room photos) and rendered work/deck/slide-NNN.png files. For a Replay only, align slide turn timestamps and propose archive.createReplay via pol_propose_actions.',
+          },
+        };
       }
       return list;
     },

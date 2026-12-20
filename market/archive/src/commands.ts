@@ -24,6 +24,7 @@ import {
   manuscriptMarkdown,
   manuscriptProblems,
   type NextStepResolver,
+  paginateEventItems as paginateItems,
   pruneAgentCollaborators,
   recordCodeMap,
   recordingBreaks,
@@ -148,31 +149,6 @@ function parseCursorOffset(cursor: string | undefined): number | undefined {
   const match = /^(?:offset:)?(\d+)$/.exec(trimmed);
   const offset = Number(match?.[1]);
   return Number.isSafeInteger(offset) ? offset : undefined;
-}
-
-function paginateItems<T>(
-  all: readonly T[],
-  limit: number | undefined,
-  cursor: string | undefined,
-  keyOf?: (item: T) => string,
-): { readonly items: readonly T[]; readonly nextCursor?: string } {
-  const trimmed = cursor?.trim() ?? "";
-  let start = 0;
-  if (trimmed !== "") {
-    const matched = keyOf ? all.findIndex((item) => keyOf(item) === trimmed) : -1;
-    start = matched >= 0 ? matched + 1 : (parseCursorOffset(trimmed) ?? all.length);
-  }
-  if (limit === undefined && trimmed === "") {
-    return { items: all };
-  }
-  const cap = limit !== undefined ? Math.max(0, Math.trunc(limit)) : all.length;
-  const page = cap === 0 ? [] : all.slice(start, start + cap);
-  if (cap === 0 || start + page.length >= all.length) {
-    return { items: page };
-  }
-  const last = page.at(-1);
-  const lastKey = last !== undefined && keyOf ? keyOf(last) : "";
-  return { items: page, nextCursor: lastKey !== "" ? lastKey : String(start + page.length) };
 }
 
 const pictureSchema = s.object({
