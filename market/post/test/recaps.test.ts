@@ -409,6 +409,13 @@ test("a new bilingual recap opens the Chinese edition first and preserves slides
   if (!zh || !en) throw new Error("Missing bilingual pair");
   expect(zh).toMatchObject({ id: `recap-${id}-zh-Hans`, lang: "zh-Hans", targets: [] });
   expect(en).toMatchObject({ id: `recap-${id}-en`, lang: "en", targets: [] });
+  const listed = await model.commands.list.run({});
+  if (!listed.ok) throw new Error("Missing language editions");
+  for (const { id, lang } of [zh, en]) {
+    const identity = { id, lang, workKind: "recap", format: "article" };
+    expect(listed.data.drafts).toContainEqual(expect.objectContaining(identity));
+    expect(await model.commands.show.run({ id })).toMatchObject({ ok: true, data: identity });
+  }
   expect(zh.blocks?.map((b) => b.slide)).toEqual([1, 1, 2, 2]);
   expect(zh.blocks?.[2]?.media).toMatchObject({ cid, fromRef: from[1] });
   const roundtrip = tiptapDocToBlocks(blocksToTiptapDoc(zh.blocks), now, zh.blocks);

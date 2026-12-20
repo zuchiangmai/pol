@@ -321,7 +321,7 @@ test("articleToXArticlePayload peels cover blocks, manuscriptToArticle strips ti
   expect(presetPayload.article.blocks.some((b) => b.kind === "image" && b.media?.cid === "cid-hero-cover")).toBe(false);
 });
 
-test("ZuPost bridge preserves cover when photos Map misses or deckRef is set, strips timeLabel, emits italic note marks, keeps 600-char leads, and follows UI lang in pickArticleEntry", () => {
+test("ZuPost bridge preserves cover when photos Map misses or deckRef is set, strips timeLabel, emits italic note marks, keeps full leads, and follows UI lang in pickArticleEntry", () => {
   const eventRef = `${ADA}~summit`;
   const roomRef = `${ADA}~room-1`;
   const longEnglishLead = `${"Bilingual long-form English lead preserving full editorial context across sentences without mid-sentence truncation. ".repeat(4)}Closing sentence intact.`;
@@ -392,6 +392,7 @@ test("ZuPost bridge preserves cover when photos Map misses or deckRef is set, st
     ...zhContent,
     manuscript: {
       title: "中文峰会整理稿",
+      subtitle: "关于实验的一点新发现",
       lead: over600Lead,
       sections: [
         {
@@ -421,6 +422,11 @@ test("ZuPost bridge preserves cover when photos Map misses or deckRef is set, st
     at: NOW - 10_000,
   };
 
+  const byline = {
+    creator: [{ name: "Speaker" }],
+    contributor: [{ did: ADA, roleName: "Editor" }],
+    agent: [{ name: "Recap Agent", model: "example/writer-3", roleName: "Drafting", operator: { did: CITY }, with: [ADA] }],
+  };
   const recapWithDeckAndCover: MaterialItem = {
     id: `arc:deck:${ADA}~summit-deck`,
     ref: `deck:${ADA}~summit-deck`,
@@ -442,7 +448,7 @@ test("ZuPost bridge preserves cover when photos Map misses or deckRef is set, st
       from: [`${ADA}~summit-deck`],
       articles: [
         { lang: "zh-Hans", cid: "cid-art-zh", size: 500, at: NOW },
-        { lang: "en", cid: "cid-art-en", size: 600, at: NOW },
+        { lang: "en", cid: "cid-art-en", size: 600, at: NOW, ...byline },
       ],
     },
   };
@@ -479,6 +485,10 @@ test("ZuPost bridge preserves cover when photos Map misses or deckRef is set, st
   if (!enDraft) throw new Error("Missing bridged archive recap draft");
   expect(enDraft.title).toBe("English Summit Recap");
   expect(enDraft.lead).toBe(longEnglishLead);
+  expect(enDraft).toMatchObject({ lang: "en", ...byline });
+  expect(enDraft.deckManuscripts?.en).toMatchObject(byline);
+  expect(enDraft.deckManuscripts?.["zh-Hans"]).not.toHaveProperty("agent");
+  expect(enDraft.assets?.find((a) => a.cid === "cid-explicit-recap-cover")?.alt).toBe(recapWithDeckAndCover.title);
   expect(enDraft.assetCids).toContain("cid-explicit-recap-cover");
   expect(enDraft.articleBlocks?.[0]).toEqual({
     kind: "image",
@@ -519,7 +529,11 @@ test("ZuPost bridge preserves cover when photos Map misses or deckRef is set, st
   );
   const zhDraft = zhPayload.drafts.find((d) => d.id === recapWithDeckAndCover.ref);
   expect(zhDraft?.title).toBe("中文峰会整理稿");
-  expect(zhDraft?.lead).toHaveLength(600);
+  expect(zhDraft?.lang).toBe("zh-Hans");
+  expect(zhDraft).not.toHaveProperty("agent");
+  expect(zhDraft?.lead).toBe(over600Lead);
+  expect(zhDraft?.subtitle).toBe("关于实验的一点新发现");
+  expect(zhDraft?.deckManuscripts?.["zh-Hans"]).toMatchObject({ subtitle: zhDraft?.subtitle, lead: over600Lead });
 
   const localDraftWithNoteAndTime: PostDraft = {
     id: "draft-single-recap",

@@ -148,6 +148,7 @@ test("converts Illustrated Deck (with arc/article) offline into article & thread
   const draftId = await model.createDraftFromDeck({
     itemId: recapItemId,
     format: "article",
+    preferredLang: "zh",
     slides: [
       { page: 1, media: { cid: coverPic.cid, mime: "image/jpeg", alt: "Slide 1" } },
       { page: 2, media: { cid: slide2Pic.cid, mime: "image/jpeg", alt: "Slide 2" } },
@@ -159,6 +160,13 @@ test("converts Illustrated Deck (with arc/article) offline into article & thread
   expect(created?.format).toBe("article");
   expect(created?.workKind).toBe("recap");
   expect(created).toMatchObject({ title: "从预测市场到信息金融", subtitle, lead });
+  expect(created?.lang).toBe("zh-Hans");
+  const edition = { id: draftId, format: "article", workKind: "recap", lang: "zh-Hans" };
+  expect(await model.commands.list.run({ query: "信息金融" })).toMatchObject({
+    ok: true,
+    data: { drafts: [{ ...edition, title: created?.title }] },
+  });
+  expect(await model.commands.show.run({ id: draftId })).toMatchObject({ ok: true, data: edition });
   expect(created?.from).toEqual([`deck:${ADA}~deck-infofi`, `${ADA}~deck-infofi`, `${ADA}~deck-infofi-zh`]);
   expect((created?.blocks ?? []).filter((b) => b.kind === "image").length).toBe(2);
 

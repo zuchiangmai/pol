@@ -12,8 +12,8 @@ export function isRecapDraft(
   },
   materials?: readonly MaterialItem[],
 ): boolean {
-  if (draft.workKind === "recap" || /^recap-[0-9a-fA-F]+(?:-|$)/.test(draft.id)) return true;
   if (draft.workKind === "article" || draft.workKind === "transcript" || draft.workKind === "text") return false;
+  if (draft.workKind === "recap" || /^recap-[0-9a-fA-F]+(?:-|$)/.test(draft.id)) return true;
   if (!materials?.length || !draft.from?.length) return false;
   const fromSet = new Set(draft.from);
   return materials.some(
@@ -48,13 +48,14 @@ export function availableDrafts(drafts: readonly PostDraft[]): Map<string, PostD
 }
 
 export function recapEdition(draft: PostDraft, drafts?: ReadonlyMap<string, PostDraft>): RecapEdition {
-  if (draft.format !== "article") return {};
+  if (draft.format !== "article" || !isRecapDraft(draft)) return {};
   const legacy = /^(recap-[0-9a-fA-F]+)-(story|manuscript)$/.exec(draft.id);
   if (legacy) {
     const edition = legacy[2] === "story" ? "story" : "manuscript";
     const peer = drafts?.get(`${legacy[1]}-${edition === "story" ? "manuscript" : "story"}`);
     if (
       peer?.format !== "article" ||
+      !isRecapDraft(peer) ||
       !draft.event ||
       draft.event !== peer.event ||
       !draft.from?.length ||
@@ -70,7 +71,7 @@ export function recapEdition(draft: PostDraft, drafts?: ReadonlyMap<string, Post
   const lang = draft.lang || byLang[2] || "";
   if (!drafts) return { lang };
   for (const peer of drafts.values()) {
-    if (peer.id === draft.id || peer.format !== "article" || !peer.id.startsWith(prefix)) continue;
+    if (peer.id === draft.id || peer.format !== "article" || !isRecapDraft(peer) || !peer.id.startsWith(prefix)) continue;
     if (
       !draft.event ||
       draft.event !== peer.event ||

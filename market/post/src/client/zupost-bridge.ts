@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { readPostDeckArticle } from "../article.ts";
 import { archivePairs, availableDrafts, isRecapDraft, type RecapEdition, recapEdition } from "../bridge-pairs.ts";
 import { receiptContext } from "../bridge-receipts.ts";
+import { draftEntity, type EditionPlan, editionCandidates, type TargetEdition, targetEntities } from "../edition-lock.ts";
 import type {
   AccountOwner,
   ArticleBlock,
@@ -63,20 +64,27 @@ type CityArticleBlock = Pick<ArticleBlock, "kind" | "text" | "level" | "width" |
   readonly marks?: readonly InlineTextMark[];
 };
 
-interface CityManuscript {
+interface CityManuscript extends CreatorCredits {
   readonly title: string;
+  readonly subtitle?: string;
   readonly lead: string;
   readonly blocks: readonly CityArticleBlock[];
   readonly assets: readonly CityAssetSummary[];
 }
 
 interface CityDraftSummary extends RecapEdition, CreatorCredits {
+  readonly entityId?: string;
+  readonly owner?: AccountOwner;
+  readonly targets?: readonly DraftTarget[];
+  readonly editionIds?: readonly string[];
+  readonly targetEditions?: readonly TargetEdition[];
   readonly autoFill?: { readonly bot: string; readonly source: string; readonly revision: string; readonly received: number };
   readonly id: string;
   readonly origin?: "archive-deck";
   readonly workKind: BridgeWorkKind;
   readonly format: "article" | "short";
   readonly title: string;
+  readonly subtitle?: string;
   readonly lead: string;
   readonly plainText: string;
   readonly eventId?: string;
@@ -663,7 +671,9 @@ function mapMaterialForZuPost(
 }
 
 export function mapDraftForZuPost(draft: PostDraft, drafts?: ReadonlyMap<string, PostDraft>): CityDraftSummary {
-  return mapArticleSource(draft, recapEdition(draft, drafts));
+  const mapped = mapArticleSource(draft, recapEdition(draft, drafts));
+  const choices = drafts && draft.format === "article" ? editionCandidates(draft, drafts.values()) : [];
+  return choices.length > 1 ? { ...mapped, editionIds: choices.map((d) => d.id) } : mapped;
 }
 
 function mapArticleSource(draft: ArticleSource, recap: RecapEdition): CityDraftSummary {
@@ -731,7 +741,7 @@ function mapArticleSource(draft: ArticleSource, recap: RecapEdition): CityDraftS
     explicitWorkKind ??
     (recap.edition === "manuscript" && !draft.transcriptSlides
       ? "transcript"
-      : recap.edition || recap.lang || draft.id.startsWith("recap-") || (effectiveFormat === "article" && Boolean(draft.event))
+      : isRecap || recap.edition
         ? "recap"
         : effectiveFormat === "article"
           ? "article"
@@ -745,6 +755,7 @@ function mapArticleSource(draft: ArticleSource, recap: RecapEdition): CityDraftS
     workKind,
     format: effectiveFormat,
     title,
+    ...(draft.subtitle ? { subtitle: draft.subtitle } : {}),
     lead: draft.lead ?? "",
     plainText,
     ...(draft.event ? { eventId: draft.event } : {}),
@@ -781,11 +792,39 @@ export function useZuPostExtension(): boolean {
   return present;
 }
 
-export function openDraftInZuPost(draft: PostDraft, drafts: readonly PostDraft[] = []): void {
-  if (typeof window === "undefined" || typeof window.postMessage !== "function") return;
+export function hasZuPostEditions(): boolean {
+  return typeof document !== "undefined" && document.documentElement?.dataset.zupostEditions === "1";
+}
+
+function wireTargets(targets: readonly DraftTarget[]) {
+  return targets.map(({ platform, owner, account, holder }) => ({ platform, owner, account, ...(holder ? { holder } : {}) }));
+}
+
+export function openDraftInZuPost(
+  draft: PostDraft,
+  drafts: readonly PostDraft[] = [],
+  targets: readonly TargetEdition[] = [],
+  identity?: Pick<EditionPlan, "entityId" | "owner">,
+): boolean {
+  if (typeof window === "undefined" || typeof window.postMessage !== "function") return false;
   const byId = availableDrafts([...drafts, draft]);
-  const mapped = mapDraftForZuPost(draft, byId);
-  const peer = mapped.pairedDraftId ? byId.get(mapped.pairedDraftId) : undefined;
+  const source = mapDraftForZuPost(draft, byId);
+  if ((draft.targets.length > 1 || targets.length > 1 || source.editionIds?.length) && !hasZuPostEditions()) return false;
+  if (targets.length && (!identity?.entityId || !identity.owner || targets.some((t) => t.owner !== identity.owner))) return false;
+  const subject = identity?.entityId && identity.owner ? { entityId: identity.entityId, owner: identity.owner } : {};
+  const mapped = targets.length
+    ? {
+        ...source,
+        ...subject,
+        targets: wireTargets(targets),
+        editionIds: source.editionIds ?? [draft.id],
+        targetEditions: targets,
+      }
+    : source;
+  const peers = (mapped.editionIds ?? (mapped.pairedDraftId ? [mapped.pairedDraftId] : [])).flatMap((id) => {
+    const peer = id === draft.id ? undefined : byId.get(id);
+    return peer ? [{ ...mapDraftForZuPost(peer, byId), ...subject }] : [];
+  });
   window.postMessage(
     {
       channel: BRIDGE_CHANNEL,
@@ -794,10 +833,11 @@ export function openDraftInZuPost(draft: PostDraft, drafts: readonly PostDraft[]
       draftId: draft.id,
       ...(draft.event ? { eventId: draft.event } : {}),
       draft: mapped,
-      ...(peer ? { drafts: [mapped, mapDraftForZuPost(peer, byId)] } : {}),
+      ...(peers.length || targets.length ? { drafts: [mapped, ...peers] } : {}),
     },
     window.location.origin,
   );
+  return true;
 }
 
 function mapPostedForZuPost(note: PublishedNote): Readonly<Record<string, unknown>> {
@@ -827,6 +867,7 @@ function buildArchiveAssetSummary(cid: string, mime: string, name: string, size:
     name: `${name || "media"}.${ext}`,
     mime,
     size,
+    ...(mime.startsWith("image/") && name.trim() ? { alt: name } : {}),
     origin: "archive",
     fromRef,
     source: { kind: "url", url: bridgeMediaPath(cid, ext) },
@@ -934,9 +975,10 @@ function mapManuscript(
       if (p.kind !== "step") step = 0;
       if (p.kind === "figure") {
         const cleanCaption = p.text.trim();
+        const alt = p.alt?.trim() || cleanCaption;
         if (p.slide) {
           const slideAsset = slideImages?.get(p.slide);
-          if (slideAsset) assets.set(slideAsset.cid, slideAsset);
+          if (slideAsset && !assets.has(slideAsset.cid)) assets.set(slideAsset.cid, alt ? { ...slideAsset, alt } : slideAsset);
           blocks.push({
             kind: "image",
             slide: p.slide,
@@ -945,7 +987,7 @@ function mapManuscript(
           });
         } else {
           const photo = p.photo && photos?.get(p.photo);
-          if (photo) assets.set(photo.cid, photo);
+          if (photo && !assets.has(photo.cid)) assets.set(photo.cid, alt ? { ...photo, alt } : photo);
           blocks.push({
             kind: "image",
             assetCids: photo ? [photo.cid] : [],
@@ -968,7 +1010,13 @@ function mapManuscript(
       });
     }
   }
-  return { title: article.title ?? item.title, lead: article.lead ?? "", blocks, assets: [...assets.values()] };
+  return {
+    title: article.title ?? item.title,
+    ...(article.subtitle ? { subtitle: article.subtitle } : {}),
+    lead: article.lead ?? "",
+    blocks,
+    assets: [...assets.values()],
+  };
 }
 
 function collectArchiveDraftSummaries(snap: PostSnapshot, deckArticles?: ReadonlyMap<string, DeckArticleContent>): CityDraftSummary[] {
@@ -1061,7 +1109,13 @@ function collectArchiveDraftSummaries(snap: PostSnapshot, deckArticles?: Readonl
         deckArticlesByLang[langKey] = mapArticleSections(hydratedArt);
         if (hydratedArt.manuscript) {
           const mappedMs = mapManuscript(item, hydratedArt.manuscript, eventId ? manuscriptPhotos.get(eventId) : undefined, slideImages);
-          deckManuscripts[langKey] = mappedMs;
+          const credits = editionCredits(artRef, item);
+          deckManuscripts[langKey] = {
+            ...mappedMs,
+            ...credits,
+            ...(!mappedMs.subtitle && hydratedArt.subtitle ? { subtitle: hydratedArt.subtitle } : {}),
+            ...(!mappedMs.lead && hydratedArt.lead ? { lead: hydratedArt.lead } : {}),
+          };
         }
         if (artRef.by && artRef.key) articleRefs[langKey] = ref(artRef.by, artRef.key);
       }
@@ -1072,6 +1126,7 @@ function collectArchiveDraftSummaries(snap: PostSnapshot, deckArticles?: Readonl
     const primaryLangKey = primaryArtRef ? primaryArtRef.lang.trim() || "original" : "";
     const deckSections = primaryLangKey ? deckArticlesByLang[primaryLangKey] : undefined;
     const primaryManuscript = primaryLangKey ? deckManuscripts[primaryLangKey] : undefined;
+    for (const a of primaryManuscript?.assets ?? []) assetMap.set(a.cid, a);
     for (const ms of Object.values(deckManuscripts)) {
       for (const a of ms.assets) {
         if (!assetMap.has(a.cid)) assetMap.set(a.cid, a);
@@ -1086,14 +1141,15 @@ function collectArchiveDraftSummaries(snap: PostSnapshot, deckArticles?: Readonl
     if (!deckFiles.some((f) => f.cid) && !plainText && articleEntries.length === 0 && (item.inlineQuotes?.length ?? 0) === 0) return;
     const assets = [...assetMap.values()];
     const assetCids = assets.map((f) => f.cid);
-    const lead = (
+    const subtitle = primaryManuscript?.subtitle || primaryHydratedArt?.subtitle;
+    const lead =
       primaryManuscript?.lead ||
       primaryHydratedArt?.lead ||
       deckSections?.[0]?.paragraphs[0] ||
       item.excerpt ||
       plainText.split("\n")[0] ||
-      ""
-    ).slice(0, 600);
+      "";
+    const title = primaryManuscript?.title || primaryHydratedArt?.title || item.title;
     const itemCredits = primaryArtRef ? editionCredits(primaryArtRef, item) : creditsOf(item);
     const fromRefs = [
       ...new Set([
@@ -1111,7 +1167,9 @@ function collectArchiveDraftSummaries(snap: PostSnapshot, deckArticles?: Readonl
       workKind,
       format: "article",
       ...itemCredits,
-      title: primaryManuscript?.title || primaryHydratedArt?.title || item.title,
+      ...(primaryArtRef?.lang.trim() ? { lang: primaryArtRef.lang.trim() } : {}),
+      title,
+      ...(subtitle ? { subtitle } : {}),
       lead,
       plainText,
       ...(eventId ? { eventId } : {}),
@@ -1168,7 +1226,7 @@ function collectArchiveDraftSummaries(snap: PostSnapshot, deckArticles?: Readonl
         : [];
       const assets = [...ownAsset, ...eventAssets.filter((a) => a.cid !== ownCid)];
       const assetCids = assets.map((a) => a.cid);
-      const lead = (paragraphs[0] ?? item.excerpt ?? plainText).slice(0, 600);
+      const lead = paragraphs[0] ?? item.excerpt ?? plainText;
       const wk = resolvedMaterialWorkKind(item);
       const workKind: BridgeWorkKind = wk === "recap" || wk === "article" || wk === "transcript" ? wk : "text";
       raw.push({
@@ -1196,11 +1254,18 @@ function collectArchiveDraftSummaries(snap: PostSnapshot, deckArticles?: Readonl
   });
 }
 
-function bridgeDraft(snap: PostSnapshot, draft: PostDraft, byId: ReadonlyMap<string, PostDraft>) {
-  const mapped = mapDraftForZuPost(draft, byId);
+function bridgeDraft(snap: PostSnapshot, draft: PostDraft, byId: ReadonlyMap<string, PostDraft>): CityDraftSummary {
+  let identity = draftEntity(snap, draft.targets);
+  const summary = mapDraftForZuPost(draft, byId);
+  if (!draft.targets.length && summary.editionIds) {
+    const assigned = summary.editionIds.flatMap((id) => byId.get(id)?.targets ?? []);
+    identity = draftEntity(snap, assigned);
+  }
+  const mapped = { ...summary, ...identity, ...(identity && draft.targets.length ? { targets: wireTargets(draft.targets) } : {}) };
   const fill = snap.readyForFill?.find((item) => item.id === draft.id);
   if (
     !fill ||
+    (draft.targets.length > 0 && identity?.owner !== "me") ||
     !snap.me ||
     !snap.cityDid ||
     draft.withdrawn ||
@@ -1212,7 +1277,7 @@ function bridgeDraft(snap: PostSnapshot, draft: PostDraft, byId: ReadonlyMap<str
   )
     return mapped;
   const { bot, source, revision, received } = fill;
-  return { ...mapped, owner: "me", entityId: "me:" + snap.me, autoFill: { bot, source, revision, received } };
+  return { ...mapped, owner: "me", entityId: `me:${snap.me}`, autoFill: { bot, source, revision, received } };
 }
 
 export function buildZuPostCityPayload(
@@ -1226,7 +1291,6 @@ export function buildZuPostCityPayload(
 } {
   const allAccounts = snap.platforms.flatMap((p) => p.accounts);
   const cityHandles = handlesForAccounts(allAccounts.filter((a) => a.owner === "city" || a.owner === "delegated"));
-  const delegatedHandles = handlesForAccounts(allAccounts.filter((a) => a.owner === "delegated"));
   const meHandles = handlesForAccounts(allAccounts.filter((a) => a.owner === "me"));
   const fallbackHandles = handlesForAccounts(allAccounts);
 
@@ -1248,7 +1312,7 @@ export function buildZuPostCityPayload(
     seenEntityKeys.add(ent.key);
     const entHandles: Record<string, string> = {};
     for (const ref of ent.accounts) {
-      const matched = allAccounts.find((a) => !a.broken && a.platform === ref.platform && a.id === ref.account);
+      const matched = allAccounts.find((a) => !a.broken && a.owner === "city" && a.platform === ref.platform && a.id === ref.account);
       if (matched?.handle) {
         entHandles[matched.platform] = matched.handle;
         if (matched.platform === "x") entHandles["x-article"] = matched.handle;
@@ -1271,43 +1335,35 @@ export function buildZuPostCityPayload(
     });
   }
 
-  if (Object.keys(delegatedHandles).length > 0 && entitiesList.every((e) => e.kind !== "delegated")) {
-    const firstDelegated = allAccounts.find((a) => !a.broken && a.owner === "delegated" && a.handle);
-    if (firstDelegated?.handle) {
-      entitiesList.push({
-        id: `delegated:${firstDelegated.holder ?? firstDelegated.id}`,
-        kind: "delegated",
-        name: `@${firstDelegated.handle.replace(/^@/, "")}`,
-        expectedHandles: delegatedHandles,
-      });
-    }
+  const byHolder = new Map<string, SocialAccount[]>();
+  for (const acc of allAccounts) {
+    if (acc.broken || acc.owner !== "delegated" || !acc.holder || !acc.handle) continue;
+    const entries = byHolder.get(acc.holder) ?? [];
+    entries.push(acc);
+    byHolder.set(acc.holder, entries);
+  }
+  for (const [holder, accounts] of byHolder) {
+    const first = accounts[0];
+    if (!first) continue;
+    entitiesList.push({
+      id: `delegated:${holder}`,
+      kind: "delegated",
+      name: `@${first.handle.replace(/^@/, "")}`,
+      expectedHandles: handlesForAccounts(accounts),
+    });
   }
 
   const hasCityMain = entitiesList.some((e) => e.id === "city:main");
   const schedulableAccounts: ZuPostSchedulableAccount[] = snap.platforms
     .flatMap((p) => p.accounts.filter((a) => !a.broken))
     .map((acc) => {
-      const entityIds: string[] = [];
-      const addEntityId = (id: string): void => {
-        if (!entityIds.includes(id)) entityIds.push(id);
-      };
-      if (acc.owner === "me" && meDid) {
-        addEntityId(`me:${meDid}`);
-      }
-      let matchedExplicitEntity = false;
-      for (const ent of snap.entities ?? []) {
-        if (ent.accounts.some((r) => r.platform === acc.platform && r.account === acc.id)) {
-          addEntityId(`entity:${ent.key}`);
-          matchedExplicitEntity = true;
-        }
-      }
-      if (acc.owner === "city" && hasCityMain && !matchedExplicitEntity) {
-        addEntityId("city:main");
-      }
-      if (acc.owner === "delegated") {
-        addEntityId(`delegated:${acc.holder ?? acc.id}`);
-        if (hasCityMain) addEntityId("city:main");
-      }
+      const entityIds = targetEntities(snap, {
+        platform: acc.platform,
+        owner: acc.owner,
+        account: acc.id,
+        ...(acc.holder ? { holder: acc.holder } : {}),
+      });
+      if (acc.owner === "delegated" && hasCityMain) entityIds.push("city:main");
       return {
         platform: acc.platform,
         id: acc.id,

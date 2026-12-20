@@ -13417,6 +13417,60 @@
   ],
   "post": [
     {
+      "s": "Choose accounts from one workspace at a time."
+    },
+    {
+      "s": "Drafts by account"
+    },
+    {
+      "s": "Choose a saved version for each account. Review it in ZuPost before saving a platform draft."
+    },
+    {
+      "s": "Check the connected accounts and saved versions, then try again."
+    },
+    {
+      "s": "Review again"
+    },
+    {
+      "s": "Checking…"
+    },
+    {
+      "s": "Draft version for {account}"
+    },
+    {
+      "s": "Update ZuPost to choose draft versions by account."
+    },
+    {
+      "s": "Check the connected accounts and try again."
+    },
+    {
+      "s": "Check the source and language of the imported article."
+    },
+    {
+      "s": "Open in ZuPost"
+    },
+    {
+      "s": "Review the accounts and saved editions."
+    },
+    {
+      "s": "Introduction"
+    },
+    {
+      "s": "Slides"
+    },
+    {
+      "s": "More"
+    },
+    {
+      "s": "Retry"
+    },
+    {
+      "s": "Show More"
+    },
+    {
+      "s": "Slide unavailable."
+    },
+    {
       "s": "Choose collaborators credited on this post."
     },
     {
@@ -20291,6 +20345,9 @@
     }
   ],
   "demos": [
+    {
+      "s": "Needs review"
+    },
     {
       "s": "Book"
     },
