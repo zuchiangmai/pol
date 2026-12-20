@@ -92,11 +92,11 @@ test("disposing during Pi inspection cannot cancel the city's sleeping editorial
   await routines.start(failed);
   const abort = vi.spyOn(harness, "abortTask");
   const inspect = harness.inspect.bind(harness);
-  const closed = Promise.withResolvers<void>();
+  const closed = vi.fn();
   vi.spyOn(harness, "inspect").mockImplementationOnce(async (...args) => {
     const snapshot = await inspect(...args);
     routines.dispose();
-    closed.resolve();
+    closed();
     return snapshot;
   });
   routines.save(owner, {
@@ -107,7 +107,7 @@ test("disposing during Pi inspection cannot cancel the city's sleeping editorial
     timezone: "UTC",
     enabled: false,
   });
-  await closed.promise;
+  await vi.waitFor(() => expect(closed).toHaveBeenCalledOnce());
   await store.persist();
   await new Promise<void>((resolve) => setImmediate(resolve));
   expect(abort).not.toHaveBeenCalled();

@@ -2,11 +2,14 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import type { ConversationId } from "@earendil-works/pi-durable";
 import { Storage } from "@pol/host";
 import { KeyState, memoryQuota } from "@pol/svc-kit";
 import { afterEach, expect, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { DEFAULT_CHECKPOINT_KEEP_COUNT, LocalDiskCheckpointStore } from "../src/checkpoints.ts";
+import { PolSessionMetaDoc } from "../src/pi-extensions.ts";
 import type { SandboxBackend } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath, teamComputerKey } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
@@ -407,6 +410,13 @@ test("a text-only checkpoint can be branched or rewound before the first compute
   await first.runner.drain();
   expect(first.history.at(-1)).toEqual(["Draft by Thursday", "Move to Friday", "Confirm"]);
   expect(first.store.getJob(branch.job)?.state).toBe("done");
+  for (const id of [job, branch.job]) {
+    const conversation = first.store.getJob(id)?.conversationId as ConversationId;
+    expect(await first.store.runtime.harness.snapshot(PolSessionMetaDoc, conversation, BACKGROUND_CONTEXT)).toMatchObject({
+      jobId: id,
+      owner: asker,
+    });
+  }
   await first.runner.restore(asker, { job, seq: 1 });
   expect(first.vm.rawCommands).toEqual([]);
   await first.close();

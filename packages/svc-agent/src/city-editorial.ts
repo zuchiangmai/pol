@@ -274,9 +274,7 @@ export class CityAssigningEditor {
                 plugins: [],
                 uses: ["blobs", "vision"],
                 ask: "Prepare a private event Recap for the host. Use only the supplied public materials. Do not publish.",
-                ...(input
-                  ? { attachments: [{ name: "session.json", mime: "application/json", text: input.material }, ...input.attachments] }
-                  : {}),
+                ...(input ? { attachments: input.attachments } : {}),
               },
               {
                 kind: "routine",

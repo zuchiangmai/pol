@@ -1478,7 +1478,7 @@ export class AgentStore {
       .filter((job) => job.owner === owner)
       .sort((a, b) => b.createdAt - a.createdAt)
       .flatMap((job) =>
-        this.eventsAfter(job.id, 0).flatMap((event) => {
+        this.controls.events(job.id, 0).flatMap((event) => {
           if (event.kind !== "routine") return [];
           const { recap, waitingFor } = JSON.parse(event.data);
           if (recap?.id == null || waitingFor !== undefined) return [];
@@ -1495,7 +1495,8 @@ export class AgentStore {
   }
 
   recapTrigger(jobId: string) {
-    return this.eventsAfter(jobId, 0).findLast((event) => {
+    if (!this.db.isOpen) return;
+    return this.controls.lastEvent(jobId, (event) => {
       if (event.kind !== "routine") return false;
       const trigger = JSON.parse(event.data);
       return trigger.recap?.id != null || !!asObject(trigger.waitingFor);
@@ -1528,6 +1529,19 @@ export class AgentStore {
 
   hasBackgroundOrigin(jobId: string) {
     return this.eventsAfter(jobId, 0).find((e) => !["user", "steer", "checkpoint"].includes(e.kind))?.kind === "routine";
+  }
+
+  requestEvents(jobId: string) {
+    if (!this.db.isOpen) return [];
+    const request = this.controls.lastEvent(
+      jobId,
+      (event) => event.kind === "user" && typeof asObject(JSON.parse(event.data))?.resumeSeq !== "number",
+    );
+    return this.controls.events(jobId, request ? request.seq - 1 : 0);
+  }
+
+  interruptedInputs(jobId: string, before: number) {
+    return this.controls.currentTurn(jobId).turn.filter((event) => event.seq < before && (event.kind === "user" || event.kind === "steer"));
   }
 
   eventsAfter(jobId: string, after: number): AgentEventRow[] {

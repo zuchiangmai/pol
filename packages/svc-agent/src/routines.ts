@@ -572,7 +572,7 @@ export class RoutineScheduler {
         return { ...result, status: input ? "match:" + input.title.slice(0, 100) : "waiting" };
       }
       if (!input) return { ...result, status: "waiting" };
-      const { source, material, attachments } = input;
+      const { source, attachments } = input;
       const id = "auto-" + hashCommandInput({ city: this.city, owner: row.owner, rule: row.id, event: source.event, version: source.id });
       if (this.store.findJobByClientId(this.city, row.owner, id)) return { ...result, status: "duplicate" };
       const next = used + 1;
@@ -588,7 +588,7 @@ export class RoutineScheduler {
           plugins: [],
           uses: ["blobs", "vision"],
           ask: "Prepare one event article for my private Post drafts. Do not publish.",
-          attachments: [{ name: "session.json", mime: "application/json", text: material }, ...attachments],
+          attachments,
         },
         {
           kind: "routine",

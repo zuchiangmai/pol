@@ -281,8 +281,12 @@ export class JobControls {
     return event;
   }
 
+  lastEvent(key: string, matches: (event: AgentEventRow) => boolean) {
+    return this.changes.get(key)?.events.findLast(matches) ?? this.rows.get(key)?.findLast(matches);
+  }
+
   currentTurn(key: string) {
-    const last = this.changes.get(key)?.events.findLast(terminal) ?? this.rows.get(key)?.findLast(terminal);
+    const last = this.lastEvent(key, terminal);
     return { last, turn: this.events(key, last?.seq ?? 0) };
   }
 

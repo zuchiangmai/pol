@@ -9,11 +9,13 @@ import {
   articleWorkKind,
   calendarFromHeld,
   classifyArchiveTextItem,
+  classifyDocumentRole,
   DeckFlips,
   type DeckMaterial,
   eventCredits,
   type FileMaterial,
   googleSlidesShortcut,
+  groupBy,
   type Item,
   inferPresentationSlides,
   isCitySelfCredit,
@@ -92,8 +94,9 @@ interface Candidate {
 interface RecapInput {
   readonly source: RecapSource;
   readonly published: boolean;
+  readonly title: string;
   readonly material: string;
-  readonly attachments: readonly { name: string; cid: string; mime: string }[];
+  readonly attachments: readonly { name: string; mime: string; text?: string; cid?: string }[];
   readonly version: string;
   readonly attempt: number;
 }
@@ -140,9 +143,6 @@ const watchedTypes = [
 export function recapVersion(storage: Storage, city: string): string {
   return watchedTypes.map((type) => storage.catalog.version(city, type)).join(",");
 }
-const SLIDE_PDF_HINT = /\.(?:pptx?|key)\.pdf$|\b(?:slides?|presentation|deck|pptx?|keynote)\b|课件|幻灯片/i;
-const TRANSCRIPT_PDF_HINT = /\b(?:transcript|subtitles?|captions?|minutes)\b|逐字稿|字幕文稿|字幕|纪要/i;
-
 export function pdfBoxAspectRatio(bytes: Uint8Array): number | undefined {
   if (bytes.byteLength < 5 || bytes[0] !== 0x25 || bytes[1] !== 0x50 || bytes[2] !== 0x44 || bytes[3] !== 0x46 || bytes[4] !== 0x2d) {
     return undefined;
@@ -173,29 +173,15 @@ export function pdfBoxAspectRatio(bytes: Uint8Array): number | undefined {
   return mediaRatio;
 }
 
-export function isSlidePdf(
-  file: { readonly name?: string; readonly type?: string },
-  title: string,
-  bytes?: Uint8Array,
-  pages?: number,
-): boolean {
-  const label = `${title} ${file.name ?? ""}`.trim();
-  const hinted = SLIDE_PDF_HINT.test(label);
-  const transcriptNamed = TRANSCRIPT_PDF_HINT.test(label) && !/\.(?:pptx?|key)\.pdf$/i.test(file.name ?? "");
-  if (bytes) {
-    const head = new TextDecoder("latin1").decode(bytes.subarray(0, Math.min(bytes.byteLength, 16_384)));
-    const isSkia = /Skia\/PDF/i.test(head);
-    const ratio = pdfBoxAspectRatio(bytes);
-    if (ratio !== undefined) {
-      if (ratio < 1) return false;
-      if (ratio >= 1.25) return !transcriptNamed;
-      return hinted && !isSkia && !transcriptNamed;
-    }
-    if (isSkia) return false;
-    if (hinted) return !transcriptNamed;
-    if ((pages ?? 0) >= 2 && !transcriptNamed) return true;
+function documentRole(storage: Storage, { file, title, pages, cover, w, h }: FileMaterial) {
+  let width = cover?.w ?? w;
+  let height = cover?.h ?? h;
+  if (!width || !height) {
+    const bytes = readStoredBlob(storage, file.cid);
+    width = bytes && pdfBoxAspectRatio(bytes);
+    height = width ? 1 : undefined;
   }
-  return hinted && !transcriptNamed;
+  return classifyDocumentRole({ title, fileName: file.name, mime: file.type, pages, width, height });
 }
 
 const isSlides = (file: FileEntry) => presentationFile(file) !== undefined;
@@ -464,16 +450,10 @@ export async function recapCandidates(opts: ScanOptions, filter: Search = {}, ph
     );
   const decks = archiveDecksFromHeld(held, view, old).filter(published);
   function byLink<T>(rows: readonly T[], link: (item: T) => string | undefined) {
-    const groups = new Map<string, T[]>();
-    for (const row of rows) {
-      const value = link(row);
-      if (!value) continue;
-      const key = here(value);
-      const current = groups.get(key);
-      if (current) current.push(row);
-      else groups.set(key, [row]);
-    }
-    return groups;
+    return groupBy(
+      rows.filter((row) => link(row)),
+      (row) => here(link(row)!),
+    );
   }
   const links = visibleItems.filter((item) => item.body.kind === "link" && item.body.url && presentationLink(item.body.url));
   const heldBodyByRecordCid = new Map<string, string>();
@@ -492,21 +472,15 @@ export async function recapCandidates(opts: ScanOptions, filter: Search = {}, ph
   const eventLinks = byLink(links, (x) => x.body.event);
   const parsedArticles = archiveArticlesFromHeld(held, view, old).filter(published);
   const articles = byLink(parsedArticles, (item) => item.body.deck);
+  const standalone = parsedArticles.filter((art) => !art.body.deck?.trim() && articleWorkKind(art.body) === "recap");
+  const standaloneRecapsByEvent = byLink(standalone, (art) => art.body.event);
   const standaloneRecapsBySource = new Map<string, typeof parsedArticles>();
-  const standaloneRecapsByEvent = new Map<string, typeof parsedArticles>();
-  for (const art of parsedArticles) {
-    if (art.body.deck?.trim() || articleWorkKind(art.body) !== "recap") continue;
+  for (const art of standalone) {
     for (const src of art.body.from ?? []) {
       const key = here(src);
       const list = standaloneRecapsBySource.get(key);
       if (list) list.push(art);
       else standaloneRecapsBySource.set(key, [art]);
-    }
-    if (art.body.event) {
-      const evKey = here(art.body.event);
-      const list = standaloneRecapsByEvent.get(evKey);
-      if (list) list.push(art);
-      else standaloneRecapsByEvent.set(evKey, [art]);
     }
   }
   const residents = new Set(view.residents);
@@ -649,12 +623,9 @@ export async function recapCandidates(opts: ScanOptions, filter: Search = {}, ph
     for (const f of materials) {
       const format = presentationFile(f.body.file);
       if (!format || eventDecks.some((d) => d.body.files.some((p) => p.cid === f.body.file.cid))) continue;
-      if (format === "pdf") {
-        const pdfBytes = readStoredBlob(storage, f.body.file.cid);
-        if (!isSlidePdf(f.body.file, f.body.title, pdfBytes, f.body.pages)) {
-          documents++;
-          continue;
-        }
+      if (format === "pdf" && documentRole(storage, f.body) === "file") {
+        documents++;
+        continue;
       }
       if (format === "gslides") {
         formats.push(format);
@@ -1013,7 +984,8 @@ export async function nextRecap(input: RecapOptions, previous?: RecapSource): Pr
       source,
       published: candidate.article === "published",
       material,
-      attachments: media.attachments,
+      title: candidate.eventTitle,
+      attachments: [{ name: "session.json", mime: "application/json", text: material }, ...media.attachments],
       version,
       attempt: past.length + 1,
     };

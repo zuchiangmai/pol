@@ -26,6 +26,7 @@ import {
   type ToolExecutionResult,
   type ToolRegistration,
   ToolTask,
+  type Tx,
 } from "@earendil-works/pi-durable";
 import {
   ARCHIVE_TEXT_LIMIT,
@@ -96,6 +97,7 @@ import { AgentInterruption, modelInterruption, serviceInterruption } from "./int
 import { extractAssistantText, isPrivateMemoryTool, parseToolResult, toolResultReference } from "./ledger.ts";
 import { isSyntheticToolImageMessage } from "./memory-revisions.ts";
 import { EMPTY_MEMORY_MARKDOWN, isValidSkillSlug, normalizeSkillSlug, renderBotSkillMarkdown } from "./muse-memory.ts";
+import { ThreadDoc } from "./pi-control.ts";
 import { deferredExecutionEnv, openSandboxExecutionEnv, WORKSPACE_ROOT } from "./pi-env.ts";
 import {
   bridgePolToolsToDurable,
@@ -103,6 +105,7 @@ import {
   installPolDurableSuite,
   type PolApprovalDecision,
   PolApprovalSignal,
+  PolGardenDoc,
   PolSessionMetaDoc,
   type PolSessionMetaState,
   PolWorkspaceDoc,
@@ -1676,9 +1679,7 @@ export class AgentRunner {
             plugins: [],
             uses: ["blobs", "vision"],
             ask: brief,
-            ...(latest
-              ? { attachments: [{ name: "session.json", mime: "application/json", text: latest.material }, ...latest.attachments] }
-              : {}),
+            ...(latest ? { attachments: latest.attachments } : {}),
           },
           {
             kind: "routine",
@@ -3768,7 +3769,7 @@ export class AgentRunner {
           const trigger = this.store.recapTrigger(job);
           return trigger && (automaticArticle(trigger)?.id === row.id || cityArticle(trigger));
         });
-    const result = await nextRecap({
+    return nextRecap({
       storage: this.storage,
       city: this.city,
       manual: false,
@@ -3780,9 +3781,6 @@ export class AgentRunner {
       history,
       ...(this.isFn ? { is: this.isFn } : {}),
     });
-    if (!result) return;
-    const title = asObject(JSON.parse(result.material))?.eventTitle;
-    return { ...result, title: typeof title === "string" ? title : "" };
   }
 
   private async refreshRecap(
@@ -3886,7 +3884,7 @@ export class AgentRunner {
     }
     const { stagedFiles, allPublic } = this.prepareAttachments(
       undefined,
-      [{ name: "session.json", mime: "application/json", text: latest.material }, ...latest.attachments],
+      latest.attachments,
       job.uses === undefined || job.uses.includes("blobs"),
     );
     if (!allPublic) throw new AgentInterruption("materials");
@@ -4015,6 +4013,27 @@ export class AgentRunner {
     };
   }
 
+  private async bindSession(tx: Tx, convId: ConversationId, job: AgentJobRow, foreground: boolean, resetTurnMeta: boolean) {
+    const providerDoc = await tx.doc(ProviderDoc, convId);
+    providerDoc.sessionId = job.id;
+    const meta = await tx.doc(PolSessionMetaDoc, convId);
+    if (meta.jobId !== job.id || resetTurnMeta) {
+      delete meta.admission;
+      delete meta.approval;
+    }
+    meta.jobId = job.id;
+    meta.city = this.city;
+    meta.asker = job.asker;
+    meta.owner = job.owner;
+    meta.payer = job.payer;
+    for (const field of ["bot", "holder", "cap"] as const) {
+      if (job[field]) meta[field] = job[field];
+      else delete meta[field];
+    }
+    meta.foreground = foreground;
+    if (resetTurnMeta) delete meta.styledArticle;
+  }
+
   private async ensureJobConversation(
     harness: Harness,
     job: AgentJobRow,
@@ -4023,7 +4042,7 @@ export class AgentRunner {
     changedMaterials?: string,
     resetTurnMeta = false,
   ): Promise<Conversation> {
-    const agent = this.conversationSettings(job, changedMaterials);
+    const agent = () => this.conversationSettings(job, changedMaterials);
     let resolvedFork = changedMaterials ? undefined : forkSource;
     if (!resolvedFork && !changedMaterials && job.conversationId === undefined) {
       const selectedSeq = this.store.selectedWorkspace(job.id) ?? job.checkpoints.at(-1)?.seq;
@@ -4033,46 +4052,40 @@ export class AgentRunner {
       }
     }
 
-    const applyDocs = async (tx: Parameters<Parameters<Conversation["commit"]>[0]>[0], convId: ConversationId) => {
-      const providerDoc = await tx.doc(ProviderDoc, convId);
-      providerDoc.sessionId = job.id;
-      const meta = await tx.doc(PolSessionMetaDoc, convId);
-      if (meta.jobId !== job.id || resetTurnMeta || resolvedFork) {
-        delete meta.admission;
-        delete meta.approval;
-      }
-      meta.jobId = job.id;
-      meta.city = this.city;
-      meta.asker = job.asker;
-      meta.owner = job.owner;
-      meta.payer = job.payer;
-      for (const field of ["bot", "holder", "cap"] as const) {
-        if (job[field]) meta[field] = job[field];
-        else delete meta[field];
-      }
-      meta.foreground = foreground;
-      if (resetTurnMeta) delete meta.styledArticle;
-    };
-
     const bound = job.conversationId ?? (changedMaterials ? undefined : await this.store.homeConversation(job.id));
+    let seeded = false;
     if (bound !== undefined && job.conversationId === undefined && resolvedFork) {
       const { parent } = (await (await this.store.openDurableStorage()).conversation(bound as ConversationId, BACKGROUND_CONTEXT)) ?? {};
-      if (parent?.conversationId === resolvedFork.conversationId && parent.at === resolvedFork.entryId) resolvedFork = undefined;
+      seeded = parent?.conversationId === resolvedFork.conversationId && parent.at === resolvedFork.entryId;
+      if (seeded) resolvedFork = undefined;
     }
     if (bound !== undefined && !resolvedFork) {
       const existing = await harness.conversation(bound as ConversationId, BACKGROUND_CONTEXT);
       if (existing) {
         this.convToJob.set(Number(existing.id), job.id);
-        await existing.commit(async (tx) => {
-          await configure(tx, existing.id, agent);
-          await applyDocs(tx, existing.id);
-        }, BACKGROUND_CONTEXT);
+        if (!resetTurnMeta || seeded) {
+          const settings = agent();
+          await existing.commit(async (tx) => {
+            const meta = await tx.doc(PolSessionMetaDoc, existing.id);
+            if (
+              meta.jobId &&
+              ((!seeded && meta.jobId !== job.id) || meta.city !== job.city || meta.owner !== job.owner || meta.asker !== job.asker)
+            )
+              throw new SvcFailure("deny", "Conversation unavailable.");
+            await configure(tx, existing.id, settings);
+            await this.bindSession(tx, existing.id, job, foreground, seeded);
+          }, BACKGROUND_CONTEXT);
+        }
         if (job.conversationId === undefined) this.store.updateJob(job.id, { conversationId: Number(existing.id), updatedAt: this.now() });
         return existing;
       }
     }
 
-    const options = { ownership: { kind: "ownerless" }, agent, init: applyDocs } as const;
+    const options = {
+      ownership: { kind: "ownerless" },
+      agent: agent(),
+      init: (tx: Tx, id: ConversationId) => this.bindSession(tx, id, job, foreground, resetTurnMeta || !!resolvedFork),
+    } as const;
     let conv: Conversation;
     if (resolvedFork) {
       const source = await harness.conversation(resolvedFork.conversationId as ConversationId, BACKGROUND_CONTEXT);
@@ -4957,7 +4970,9 @@ export class AgentRunner {
     seq: number | undefined,
     draft: Exclude<SubmissionDraft, { type: "write" }>,
     ctx = BACKGROUND_CONTEXT,
+    foreground?: boolean,
   ) {
+    const settings = foreground === undefined ? undefined : this.conversationSettings(job);
     const requestId = submissionKey(job.id, seq ?? job.taskId, draft.type);
     const digest = hashCommandInput({
       city: job.city,
@@ -4970,13 +4985,21 @@ export class AgentRunner {
     return conv.commit(async (tx) => {
       const previous = await tx.submissionByRequest(conv.id, requestId);
       const meta = await tx.doc(PolSessionMetaDoc, conv.id);
-      if (meta.jobId !== job.id || meta.owner !== job.owner || meta.city !== job.city)
+      if (
+        meta.jobId === undefined
+          ? (await tx.doc(ThreadDoc, conv.id)).key !== job.id
+          : meta.jobId !== job.id || meta.owner !== job.owner || meta.city !== job.city || meta.asker !== job.asker
+      )
         throw new SvcFailure("deny", "Conversation unavailable.");
       if (previous) {
         if (meta.admission?.id !== previous.id || meta.admission.digest !== digest)
           throw new SvcFailure("conflict", "The original message has changed.");
         return previous.id;
       }
+      if (settings && foreground !== undefined) {
+        await configure(tx, conv.id, settings);
+        await this.bindSession(tx, conv.id, job, foreground, true);
+      } else if (!meta.jobId) throw new SvcFailure("deny", "Conversation unavailable.");
       const boundary = draft.type === "continue" ? await tx.latestEntryId(conv.id) : undefined;
       const id = await conv.admit(tx, { ...draft, requestId });
       meta.admission = {
@@ -5654,18 +5677,6 @@ export class AgentRunner {
     return new SvcFailure("busy", safeMsg);
   }
 
-  private turnEvents(jobId: string): readonly AgentEventRow[] {
-    const all = this.store.eventsAfter(jobId, 0);
-    for (let i = all.length - 1; i >= 0; i--) {
-      const ev = all[i]!;
-      if (ev.kind !== "user") continue;
-      const data = asObject(JSON.parse(ev.data));
-      if (typeof data?.resumeSeq === "number") continue;
-      return all.slice(i);
-    }
-    return all;
-  }
-
   private checkDeliveryFor(
     targetJob: AgentJobRow,
     candidateText: string,
@@ -5694,36 +5705,26 @@ export class AgentRunner {
         }
       }
     }
-    const events = this.turnEvents(targetJob.id);
-    const declinedPublishCalls = new Set<string>();
-    for (const ev of events) {
-      if (ev.kind !== "approval_res") continue;
-      const data = asObject(JSON.parse(ev.data));
-      const tool = typeof data?.tool === "string" ? data.tool : "";
-      if (CITY_PUBLISH_TOOLS.has(tool) && data?.allow === false && typeof data.callId === "string") {
-        declinedPublishCalls.add(data.callId);
-      }
+    const events = this.store.requestEvents(targetJob.id);
+    const declined = new Set<string>();
+    let unconfirmed: string | undefined;
+    for (const event of events) {
+      if (event.kind !== "approval_res" && event.kind !== "tool_result") continue;
+      const data = asObject(JSON.parse(event.data));
+      if (typeof data?.tool !== "string" || !CITY_PUBLISH_TOOLS.has(data.tool)) continue;
+      if (event.kind === "approval_res") {
+        if (data.allow === false && typeof data.callId === "string") declined.add(data.callId);
+      } else if (data.published === true || asObject(data.result)?.published === true) {
+        unconfirmed = undefined;
+        break;
+      } else unconfirmed = typeof data.callId === "string" ? data.callId : "";
     }
-    let attemptedPublish = false;
-    let confirmedPublish = false;
-    let lastFailedWasDeclined = false;
-    for (const ev of events) {
-      if (ev.kind !== "tool_result") continue;
-      const data = asObject(JSON.parse(ev.data));
-      const tool = typeof data?.tool === "string" ? data.tool : "";
-      if (!CITY_PUBLISH_TOOLS.has(tool)) continue;
-      attemptedPublish = true;
-      if (data?.published === true || asObject(data?.result)?.published === true) {
-        confirmedPublish = true;
-      } else {
-        const callId = typeof data?.callId === "string" ? data.callId : "";
-        lastFailedWasDeclined = declinedPublishCalls.has(callId);
-      }
-    }
-    if (attemptedPublish && !confirmedPublish) {
+    if (unconfirmed !== undefined) {
       return {
         ok: false,
-        reason: lastFailedWasDeclined ? PUBLICATION_DECLINED : "Publication was not confirmed. Check the destination before trying again.",
+        reason: declined.has(unconfirmed)
+          ? PUBLICATION_DECLINED
+          : "Publication was not confirmed. Check the destination before trying again.",
       };
     }
     if (candidateText.trim().length === 0) {
@@ -5733,7 +5734,7 @@ export class AgentRunner {
   }
 
   private buildResumeContinuationPrompt(job: AgentJobRow): string {
-    const events = this.turnEvents(job.id);
+    const events = this.store.requestEvents(job.id);
     const first = events[0];
     const request = first?.kind === "user" ? asObject(JSON.parse(first.data))?.text : undefined;
     const confirmedTitles: string[] = [];
@@ -5954,9 +5955,46 @@ export class AgentRunner {
       const existing = live?.inputs.at(-1) ?? admitted?.id;
       let outcome: SubmissionRecord | undefined;
       let failedEntry: EntryId | undefined;
+      let gardenPending = (await snapshotGardenDoc(harness, conv.id, latestJob.plugins))?.pending;
+      const showAnswer = (reply: Awaited<ReturnType<AgentRunner["replyAt"]>>, text: string) => {
+        if (!text.trim() || !reply || this.store.hasShownAnswer(job.id, reply.ref.entryId)) return;
+        const { message, ref } = reply;
+        this.store.appendEvent(
+          job.id,
+          "assistant",
+          {
+            entryId: ref.entryId,
+            ...(text === extractAssistantText(message) ? { durableConversation: ref.conversationId } : { text }),
+            step: this.store.getJob(job.id)?.stepsUsed,
+            tokens: message.usage.totalTokens,
+            model: message.responseModel ?? message.model,
+            calls: 0,
+            verified: true,
+          },
+          this.now(),
+        );
+      };
+      if (admitted?.seq && !editorialRun && !changedMaterials) {
+        const storage = await this.store.openDurableStorage();
+        for (const { seq } of this.store.interruptedInputs(job.id, admitted.seq)) {
+          const settled = await storage.submissionByRequest(conv.id, submissionKey(job.id, seq, "input"), ctx);
+          if (settled?.type !== "input" || settled.status !== "done" || settled.answer === item.settledAnswer) continue;
+          const reply = await this.replyAt(conv, settled.answer);
+          const text = reply && extractAssistantText(reply.message);
+          if (text && this.checkDeliveryFor(latestJob, text, gardenPending).ok && !this.isTurnStopped(activeTurn)) showAnswer(reply, text);
+        }
+      }
       const observation = harness.observeCommits({
         advance: ({ changes }) => {
           for (const change of changes) {
+            if (
+              change.type === "document" &&
+              change.record.kind === PolGardenDoc.definition.kind &&
+              change.record.scope.kind === "conversation" &&
+              change.record.scope.conversationId === conv.id
+            ) {
+              gardenPending = change.kind === "change" && typeof change.value.pending === "string" ? change.value.pending : undefined;
+            }
             if (change.type === "submission" && change.value.conversationId === conv.id && change.value.type !== "write") {
               if (change.value.status === "done" || change.value.status === "unanswered") outcome = change.value;
               continue;
@@ -6024,14 +6062,14 @@ export class AgentRunner {
               continue;
             }
             if (
-              item.hadSteer &&
               !editorialRun &&
-              !current.plugins?.includes("garden") &&
-              changes.some((c) => c.type === "submission" && c.value.status === "done" && c.value.answer === entry.id) &&
-              changes.some((c) => c.type === "entry" && c.value.conversationId === conv.id && c.value.model?.[0]?.role === "user") &&
-              this.checkDeliveryFor(current, rawText).ok
+              changes.some(
+                (c) =>
+                  c.type === "submission" && c.value.conversationId === conv.id && c.value.status === "done" && c.value.answer === entry.id,
+              ) &&
+              this.checkDeliveryFor(current, rawText, gardenPending).ok
             )
-              this.store.appendEvent(job.id, "assistant", { ...basePayload, durableConversation, calls: 0, verified: true }, at);
+              showAnswer({ message: msg, ref: { conversationId: durableConversation, entryId: numericId } }, rawText);
           }
         },
         end: (end) => {
@@ -6153,7 +6191,14 @@ export class AgentRunner {
             } else this.pendingBootstraps.delete(latestJob.id);
             const content: UserMessage["content"] =
               inlineImages.length > 0 ? [{ type: "text", text: basePrompt }, ...inlineImages] : basePrompt;
-            const id = await this.admitSubmission(conv, latestJob, item.promptSeq, { type: "input", content }, ctx);
+            const id = await this.admitSubmission(
+              conv,
+              latestJob,
+              item.promptSeq,
+              { type: "input", content },
+              ctx,
+              resetTurnMeta && !changedMaterials ? foreground : undefined,
+            );
             await waitForInput(id, item.promptSeq);
           }
           await conv.waitForIdle(waiting);
@@ -6238,27 +6283,12 @@ export class AgentRunner {
               : "The article draft is ready for review."
             : rawFinalText;
 
-        const answerId = reply?.ref.entryId;
         const answer = reply && finalText === rawFinalText && finalText ? reply.ref : finalText;
-        const showAnswer = () => {
-          if (!finalText.trim() || this.store.hasShownAnswer(job.id, answerId)) return;
-          this.store.appendEvent(
-            job.id,
-            "assistant",
-            {
-              ...(answerId !== undefined ? { entryId: answerId } : {}),
-              ...(typeof answer === "string" ? { text: answer } : { durableConversation: answer.conversationId }),
-              step: postTurnJob.stepsUsed,
-              tokens: reply?.message.usage.totalTokens ?? postTurnJob.tokensUsed,
-              calls: 0,
-              verified: true,
-            },
-            this.now(),
-          );
-        };
         if (!recap && verdict.ok && finalText.trim() !== "") {
-          showAnswer();
-          this.store.updateJob(job.id, { text: answer, updatedAt: this.now() });
+          this.store.transaction(() => {
+            showAnswer(reply, finalText);
+            this.store.updateJob(job.id, { text: answer, updatedAt: this.now() });
+          });
         }
         activeTurn.timing.mark(finalText ? "final" : "artifact");
         await this.saveJobCheckpoint(job.id, verdict.ok ? "Turn complete" : "Progress saved", conv.id);
@@ -6292,7 +6322,7 @@ export class AgentRunner {
           return;
         }
 
-        if (recap) showAnswer();
+        if (recap) showAnswer(reply, finalText);
         if (hasQueuedFollowup) return;
         this.store.finishJob(job.id, { state: "done", steps: postCkptJob.stepsUsed, tokens: postCkptJob.tokensUsed, verified: true }, at, {
           text: answer,

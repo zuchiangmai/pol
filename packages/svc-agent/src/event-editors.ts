@@ -1,4 +1,4 @@
-import { isAccountHost, parseAssistantRoster, resolveCityDid } from "@pol/app-kit";
+import { groupBy, isAccountHost, parseAssistantRoster, resolveCityDid } from "@pol/app-kit";
 import { type EditorialScan, type EventEntry, recapCandidates, recapVersion } from "./recap-sources.ts";
 import type { AgentStore } from "./store.ts";
 
@@ -16,12 +16,7 @@ export async function editorialEvents(opts: EditorialScan & { readonly event?: s
   const snapshot = await recapCandidates({ ...opts, cityEditorial: true, manual: false, review: true, delay: 0 }, { event: opts.event });
   if (!snapshot || snapshot.version !== recapVersion(opts.storage, opts.city)) return [];
   const { view, here, events, items } = snapshot;
-  const byEvent = new Map<string, EventEntry[]>();
-  for (const item of items) {
-    const placed = byEvent.get(item.ref);
-    if (placed) placed.push(item);
-    else byEvent.set(item.ref, [item]);
-  }
+  const byEvent = groupBy(items, (item) => item.ref);
   const coordinators = new Set(view.holders.coordinator);
   return events
     .filter((row) => !opts.event || here(row.ref) === opts.event)

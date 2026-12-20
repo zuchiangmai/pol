@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai";
-import { LiveDoc } from "@earendil-works/pi-durable";
+import { AgentDoc, LiveDoc } from "@earendil-works/pi-durable";
 import { start } from "@pol/app-kit/testing";
 import { Storage } from "@pol/host";
 import { asObject, KeyState, memoryLimits, memoryQuota, ProviderError, Quota, QuotaLedger, type Who } from "@pol/svc-kit";
@@ -2033,6 +2033,37 @@ test.each(["/followup Next", "Next", ""])(
   },
 );
 
+test("Pi restart between a settled answer and its display keeps both replies without replaying the first", async () => {
+  const root = workspace();
+  let snapshot = "";
+  const h = await mount(root, async () => {
+    if (h.prompts.length === 1) h.runner.say(asker, job, "/followup Next");
+    return {};
+  });
+  const observation = h.store.runtime.harness.observeCommits({
+    advance: ({ changes }) => {
+      if (!snapshot && changes.some((c) => c.type === "submission" && c.value.status === "done")) snapshot = snapshotRunningService(root);
+    },
+    end: () => {},
+  });
+  const { job } = h.runner.start(asker, { ...home, ask: "First" });
+  await h.runner.drain();
+  observation.detach();
+  await h.close();
+  expect(snapshot).toBeTruthy();
+  for (const prompts of [["Next"], []]) {
+    const again = await mount(snapshot);
+    await again.runner.drain();
+    const view = await again.runner.get(asker, job);
+    expect(again.prompts).toEqual(prompts);
+    expect(view.job).toMatchObject({ state: "done", text: "Done Next" });
+    const replies = view.events.filter((e) => e.kind === "assistant").map((e) => JSON.parse(e.data));
+    expect(replies.map((r) => r.text)).toEqual(["Done First", "Done Next"]);
+    expect(new Set(replies.map((r) => r.entryId)).size).toBe(2);
+    await again.close();
+  }
+});
+
 test("a live Pi follow-up takes precedence over a saved answer on restart", async () => {
   const root = workspace();
   let snapshot = "";
@@ -2054,6 +2085,67 @@ test("a live Pi follow-up takes precedence over a saved answer on restart", asyn
   expect(again.userTurns).toEqual([["First", "Next"]]);
   expect(again.systems[0]).toContain("UI language: fr");
   expect((await again.runner.get(asker, job)).job).toMatchObject({ state: "done", text: "Done Next" });
+});
+
+test.each([{ plugins: [] }, { plugins: ["garden"] }])(
+  "a follow-up at the Pi settlement boundary keeps each answer once with $plugins",
+  async ({ plugins }) => {
+    const h = await mount(workspace());
+    let sent = false;
+    const observation = h.store.runtime.harness.observeCommits({
+      advance: ({ changes }) => {
+        if (!sent && changes.some((c) => c.type === "submission" && c.value.status === "done")) {
+          sent = true;
+          h.runner.say(asker, job, "/followup Next");
+        }
+      },
+      end: () => {},
+    });
+    const { job } = h.runner.start(asker, { ...home, ask: "First", plugins });
+    try {
+      await h.runner.waitForJob(job);
+      expect(h.prompts).toEqual(["First", "Next"]);
+      const { events } = await h.runner.get(asker, job);
+      const replies = events.filter((e) => e.kind === "assistant").map((e) => JSON.parse(e.data));
+      expect(replies.map((r) => r.text)).toEqual(["Done First", "Done Next"]);
+      expect(replies.every((r) => r.model && r.verified)).toBe(true);
+      expect(new Set(replies.map((r) => r.entryId)).size).toBe(2);
+    } finally {
+      observation.detach();
+    }
+  },
+);
+
+test("a new host chat commits its model, owner and request together and delivers the settled answer", async () => {
+  const h = await mount(workspace());
+  const bindings: boolean[] = [];
+  const answers = new Set<number>();
+  const observation = h.store.runtime.harness.observeCommits({
+    advance: ({ changes }) => {
+      for (const c of changes) {
+        if (c.type === "submission" && c.value.type === "input" && c.value.status === "done") answers.add(c.value.answer);
+        if (c.type !== "document" || c.kind !== "change" || c.record.kind !== PolSessionMetaDoc.definition.kind) continue;
+        const admission = asObject(c.value.admission);
+        const configured = changes.some((d) => d.type === "document" && d.record.kind === AgentDoc.definition.kind);
+        bindings.push(
+          c.value.owner === asker && configured && changes.some((d) => d.type === "submission" && d.value.id === admission?.id),
+        );
+      }
+    },
+    end: () => {},
+  });
+  try {
+    const { job } = await h.runner.startChat(asker, { ...home, id: "message-1", ask: "Read the schedule" });
+    await h.runner.waitForJob(job);
+    const view = await h.runner.get(asker, job);
+    expect(view.job).toMatchObject({ state: "done", text: "Done Read the schedule" });
+    expect(bindings).toEqual([true]);
+    expect(answers.size).toBe(1);
+    expect(view.events.filter((e) => e.kind === "assistant").map((e) => JSON.parse(e.data).entryId)).toEqual([...answers]);
+    expect(h.vm.createdVms).toHaveLength(0);
+  } finally {
+    observation.detach();
+  }
 });
 
 test("Pi no_model cannot deliver the preceding turn's answer", async () => {

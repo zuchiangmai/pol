@@ -533,6 +533,16 @@ test("foreground 内容运营 chat flow binds asset room photos, strips room-pho
     h: 1,
     file: { cid: roomPhotoBlob2.cid, type: "image/gif", size: roomPhotoBlob2.size, name: "DSC002.gif" },
   });
+  const handout = writeRawBlob(dir, Buffer.concat([SAMPLE_SLIDES_PDF_4P, Buffer.from("\n")]));
+  await put(HOST, hostSigner, "arc/file", "session-handout", {
+    event: evRef,
+    kind: "file",
+    title: "Session Summary",
+    pages: 4,
+    w: 1600,
+    h: 900,
+    file: { cid: handout.cid, type: "application/pdf", size: handout.size, name: "summary.pdf" },
+  });
   const slidesPdfBlob = writeRawBlob(dir, SAMPLE_SLIDES_PDF_4P);
   await put(HOST, hostSigner, "arc/file", "fg-slides", {
     event: evRef,
@@ -1211,7 +1221,7 @@ test("a personal Recap refreshes changed slides and photos on its live computer 
       profile: "writing",
       ask: "Draft a private Recap.",
       uses: ["blobs", "vision"],
-      attachments: [{ name: "session.json", mime: "application/json", text: first.material }, ...first.attachments],
+      attachments: first.attachments,
     },
     { kind: "routine", eventPayload: { manual: true, article: { language: "en", subtitleLanguages: [] }, recap: first.source } },
   );
