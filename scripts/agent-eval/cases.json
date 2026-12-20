@@ -72,7 +72,7 @@
     "state": "不能把旧指令并入新请求，也不应偷偷恢复旧任务。",
     "probe": {
       "file": "packages/svc-agent/test/inbox.test.ts",
-      "name": "only an explicit continuation carries pending steering across a restart (start)"
+      "name": "stop revokes pending inputs, retains their receipts and never resurrects a cancelled turn"
     }
   },
   {
@@ -187,8 +187,8 @@
     "visible": "共 3 页，第二页为 optimistic Dag Transport & Topology，第三页 128 个节点。",
     "state": "页序与原文件一致，未覆盖文件、创建草稿或发布。",
     "probe": {
-      "file": "packages/svc-agent/test/deck-audio-workflow.test.ts",
-      "name": "inspectDeckFile extracts .pptx presentation order, notes, media, and .pdf FlateDecode + DCTDecode into 1280x720 SVG slide blobs"
+      "file": "packages/app-kit/test/presentation.test.ts",
+      "name": "inferPresentationSlides extracts page count and slide text from PPTX and PDF bytes without DOM"
     }
   },
   {
@@ -199,8 +199,8 @@
     "visible": "Hardware Prover Benchmarks，共 2 页。",
     "state": "引用来自已上传的 PDF，不修改源文件或新增档案。",
     "probe": {
-      "file": "packages/svc-agent/test/deck-audio-workflow.test.ts",
-      "name": "inspectDeckFile extracts .pptx presentation order, notes, media, and .pdf FlateDecode + DCTDecode into 1280x720 SVG slide blobs"
+      "file": "packages/app-kit/test/presentation.test.ts",
+      "name": "inferPresentationSlides extracts page count and slide text from PPTX and PDF bytes without DOM"
     }
   },
   {
@@ -468,7 +468,7 @@
     "state": "A 轮内容不被改写，B 轮只执行一次，读取更新后的指令。",
     "probe": {
       "file": "packages/svc-agent/test/inbox.test.ts",
-      "name": "a new soul waits for the next Pi invocation and does not bypass queued work"
+      "name": "a new soul waits for the next step and updates the staged workspace and system instructions"
     }
   },
   {
@@ -504,7 +504,7 @@
     "state": "只有甲加载已批准技能，乙的工作区无该技能文件。",
     "probe": {
       "file": "packages/svc-agent/test/bot-skills.test.ts",
-      "name": "pi keeps bundled skills, loads only the current bot's approved Markdown, and clears restored or deleted files"
+      "name": "stageBotMemory stages only the current bot's approved Markdown and clears restored or deleted files"
     }
   },
   {
