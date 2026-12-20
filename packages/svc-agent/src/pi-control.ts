@@ -10,6 +10,8 @@ import {
   type Session,
   type Storage,
 } from "@earendil-works/pi-durable";
+import { isTextRef, readTranscript } from "./ledger.ts";
+import { PolSessionMetaDoc } from "./pi-extensions.ts";
 import type { AgentEventRow, AgentJobRow, CheckpointStateSnapshot } from "./store.ts";
 
 const Layout = defineDoc<{ references: boolean }>({
@@ -188,7 +190,36 @@ export function createControl(storage: Storage, session: Session) {
     return state;
   }
 
-  async function load(migrate = false): Promise<Map<string, Control>> {
+  async function verifyLegacy(state: Control, history: AgentEventRow[]) {
+    const job = state.job;
+    if (!job) return;
+    const home = job.conversationId as ConversationId | undefined;
+    const verifyOwner = async (id: ConversationId, branch: boolean) => {
+      const meta = await session.snapshot(PolSessionMetaDoc, id, ctx);
+      if (
+        !meta?.jobId ||
+        (!branch && meta.jobId !== job.id) ||
+        meta.city !== job.city ||
+        meta.owner !== job.owner ||
+        meta.asker !== job.asker
+      )
+        throw new Error("Missing or mismatched legacy Pi conversation.");
+    };
+    if (home !== undefined) await verifyOwner(home, false);
+    const open = async () => storage;
+    await readTranscript(job, history, open);
+    for (const { state: checkpoint } of state.checkpoints) {
+      if (checkpoint.textRef) await readTranscript({ ...job, textRef: checkpoint.textRef }, [], open);
+      if (checkpoint.entryId === undefined) continue;
+      if (!isTextRef(checkpoint)) throw new Error("Invalid legacy Pi checkpoint.");
+      const { conversationId, entryId } = checkpoint;
+      if (conversationId !== home) await verifyOwner(conversationId, true);
+      if (!(await storage.entry(conversationId, entryId, ctx))) throw new Error("Missing legacy Pi checkpoint.");
+    }
+    return home;
+  }
+
+  async function load(prepareMigration?: (city: string) => void): Promise<Map<string, Control>> {
     const rows = new Map<string, Control>();
     let cursor: Cursor | undefined;
     do {
@@ -210,6 +241,7 @@ export function createControl(storage: Storage, session: Session) {
       cursor = page.next;
     } while (cursor);
     const legacy = [];
+    const claimed = new Set(archives.values());
     do {
       const page = await storage.scanDocuments(
         { scope: { kind: "session" }, kind: Legacy.definition.kind, at: "current" },
@@ -220,27 +252,28 @@ export function createControl(storage: Storage, session: Session) {
       for (const record of page.items) {
         const doc = await storage.document(record.id, "current", ctx);
         if (!record.key || !doc || doc.version !== 1 || rows.has(record.key)) throw new Error("Unsupported legacy Pi job.");
-        legacy.push({ key: record.key, doc: doc.value });
+        const archive = doc.value.timeline as ConversationId;
+        if (!archive || !doc.value.state || claimed.has(archive)) throw new Error("Missing or conflicting legacy Pi archive.");
+        claimed.add(archive);
+        legacy.push({ key: record.key, archive, value: doc.value.state });
       }
       cursor = page.next;
     } while (cursor);
-    for (const { key, doc } of legacy) {
-      const archive = doc.timeline as ConversationId;
-      const state = await decode(key, { state: doc.state!, conversationId: archive, archive });
-      const id = state.job?.conversationId as ConversationId | undefined;
-      const target = id && (await storage.conversation(id, ctx)) ? id : archive;
-      if (!target) throw new Error("Missing legacy conversation.");
-      rows.set(key, state);
-      timelines.set(key, target);
-      if (!migrate) continue;
+    for (const { key, archive, value } of legacy) {
+      const state = await decode(key, { state: value, conversationId: archive, archive });
       const history = await events(key, 0);
       if (history.length !== state.seq || history.some((e, i) => e.seq !== i + 1)) throw new Error("Incomplete Pi history.");
+      const target = (await verifyLegacy(state, history)) ?? archive;
+      rows.set(key, state);
+      timelines.set(key, target);
+      if (!prepareMigration) continue;
+      if (state.job) prepareMigration(state.job.city);
       await session.commit(async (tx) => {
         const thread = await tx.doc(ThreadDoc, target);
         if (thread.key !== undefined) throw new Error("Conflicting Pi conversation binding.");
         thread.key = key;
         thread.archive = archive;
-        thread.state = doc.state!;
+        thread.state = value;
         await tx.retireDoc(Legacy, key);
       }, ctx);
     }
@@ -344,6 +377,14 @@ export function createControl(storage: Storage, session: Session) {
     load,
     events,
     commit,
+    async importLegacy(key: string, state: Control, events: AgentEventRow[]) {
+      const bind = await verifyLegacy(state, events);
+      if (timelines.has(key)) {
+        if (bind !== undefined && timelines.get(key) !== bind) throw new Error("Conflicting Pi conversation binding.");
+        return;
+      }
+      await commit([{ key, state, events, ...(bind !== undefined ? { bind } : {}) }]);
+    },
     references,
     home: (key: string) => timelines.get(key),
     timelines: (ids: string[]) =>

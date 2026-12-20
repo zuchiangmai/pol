@@ -2,11 +2,13 @@ import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { type ConversationId, createSession, defineDocFamily, type JsonObject, StorageRequestError } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { expect, onTestFinished, test } from "vitest";
 import { ThreadDoc } from "../src/pi-control.ts";
+import { PolSessionMetaDoc } from "../src/pi-extensions.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 
 function database() {
@@ -85,7 +87,7 @@ test("metadata and execution commits share the Pi allocator", async () => {
     await store.close();
   }
 });
-test("the previous Pi timeline is archived once and further events use the live conversation", async () => {
+async function previousJob(broken?: string) {
   const path = database();
   mkdirSync(join(path, "..", "agent"), { recursive: true });
   const storage = await openNodeSqliteStorage(join(path, "..", "agent", "durable.sqlite"));
@@ -98,25 +100,112 @@ test("the previous Pi timeline is archived once and further events use the live 
     initial: () => ({}),
     checkpointWhen: () => true,
   });
-  const { home, archive } = await session.commit(async (tx) => {
+  const { home, archive, second } = await session.commit(async (tx) => {
     const archive = (await tx.createConversation({ ownership: { kind: "ownerless" } })).id;
     const home = (await tx.createConversation({ ownership: { kind: "ownerless" } })).id;
+    if (broken !== "metadata") {
+      const meta = await tx.doc(PolSessionMetaDoc, home);
+      meta.jobId = broken === "job" ? "another" : "old";
+      meta.city = broken === "city" ? "second" : input.city;
+      meta.owner = broken === "owner" ? "another" : "owner";
+      meta.asker = broken === "asker" ? "another" : input.asker;
+    }
     const prompt = await tx.appendEntry(archive, { kind: "pol.job.event", data: { seq: 1, kind: "user", payload: { text: "Hi" }, at: 1 } });
     const doc = await tx.doc(legacy, "old", null);
     doc.timeline = archive;
     doc.state = {
-      job: { ...input, id: "old", owner: "owner", conversationId: home, state: "done", ask: prompt.id, deliverables: [] },
+      job: {
+        ...input,
+        id: "old",
+        owner: "owner",
+        conversationId: broken === "conversation" ? 927 : home,
+        state: "done",
+        ask: prompt.id,
+        deliverables: [],
+      },
       clients: [],
       checkpoints: [],
       restoreSeq: 0,
       approvalSeq: 0,
       seq: 1,
     };
-    return { home, archive };
+    const second = broken === "interrupted" ? (await tx.createConversation({ ownership: { kind: "ownerless" } })).id : undefined;
+    if (broken === "shared archive" || second) {
+      const next = await tx.doc(legacy, "second", null);
+      const log = second ? (await tx.createConversation({ ownership: { kind: "ownerless" } })).id : archive;
+      if (second) await tx.appendEntry(log, { kind: "pol.job.event", data: { seq: 1, kind: "user", payload: { text: "Replay" }, at: 1 } });
+      next.timeline = log;
+      next.state = {
+        job: {
+          ...input,
+          id: "second",
+          owner: "another",
+          state: "queued",
+          ask: "Replay",
+          deliverables: [],
+          ...(second ? { conversationId: second } : {}),
+        },
+        clients: [],
+        checkpoints: [],
+        restoreSeq: 0,
+        approvalSeq: 0,
+        seq: 1,
+      };
+    }
+    return { home, archive, second };
   }, ctx);
   await session.close(ctx);
+  return { path, home, archive, second };
+}
+
+test.each(["owner", "asker", "city", "job", "metadata", "conversation", "shared archive"])(
+  "legacy Pi refuses invalid %s before retiring its job",
+  async (broken) => {
+    const { path, home } = await previousJob(broken);
+    await expect(AgentStore.open(path).then((store) => store.close())).rejects.toThrow();
+    const storage = await openNodeSqliteStorage(join(path, "..", "agent", "durable.sqlite"));
+    try {
+      expect(await storage.findDocument({ kind: "pol.job", key: "old", scope: { kind: "session" } }, "current", ctx)).toBeDefined();
+      expect(
+        await storage.findDocument({ kind: "pol.thread", scope: { kind: "conversation", conversationId: home } }, "current", ctx),
+      ).toBeUndefined();
+    } finally {
+      await storage.close(ctx);
+    }
+  },
+);
+
+test("a partially migrated Pi ledger resumes from the first unbound conversation", async () => {
+  const { path, home, second } = await previousJob("interrupted");
+  if (!second) throw new Error("Expected second conversation.");
+  await expect(AgentStore.open(path).then((store) => store.close())).rejects.toThrow(/legacy Pi conversation/);
+  const pi = createSession(await openNodeSqliteStorage(join(path, "..", "agent", "durable.sqlite")));
+  try {
+    expect((await pi.snapshot(ThreadDoc, home, ctx))?.key).toBe("old");
+    expect(await pi.snapshot(ThreadDoc, second, ctx)).toBeUndefined();
+    await pi.commit(async (tx) => {
+      Object.assign(await tx.doc(PolSessionMetaDoc, second), { city: input.city, jobId: "second", owner: "another", asker: input.asker });
+    }, ctx);
+  } finally {
+    await pi.close(ctx);
+  }
   const store = await AgentStore.open(path);
   try {
+    expect(await store.homeConversation("old")).toBe(home);
+    expect(await store.homeConversation("second")).toBe(second);
+    expect(store.eventsAfter("old", 0)).toHaveLength(1);
+    expect(store.eventsAfter("second", 0)).toHaveLength(1);
+  } finally {
+    await store.close();
+  }
+});
+
+test("the previous Pi timeline is archived once and further events use the live conversation", async () => {
+  const { path, home, archive } = await previousJob();
+  const store = await AgentStore.open(path);
+  try {
+    using host = new DatabaseSync(path, { readOnly: true });
+    expect(host.prepare("select city from agent_history_reset").all()).toEqual([{ city: input.city }]);
     expect(await store.homeConversation("old")).toBe(home);
     expect(store.getJob("old")?.ask).toBe("Hi");
     store.appendEvent("old", "done", {}, 2);

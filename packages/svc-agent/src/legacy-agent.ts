@@ -304,7 +304,7 @@ export function dropLegacyJobs(db: DatabaseSync): void {
 
 export async function backupLegacyJobs(path: string, host: DatabaseSync, storage: Storage) {
   if (path === ":memory:") return;
-  const legacy = host.prepare("select 1 from main.sqlite_schema where type='table' and name='agent_jobs'").get();
+  const legacy = host.prepare("select 1 from main.sqlite_schema where type='table' and lower(name)='agent_jobs'").get();
   if (
     !legacy &&
     !(await storage.scanDocuments({ scope: { kind: "session" }, kind: "pol.job", at: "current" }, 1, undefined, ctx)).items.length
@@ -314,7 +314,11 @@ export async function backupLegacyJobs(path: string, host: DatabaseSync, storage
   const directory = join(parent, "pi-native-v1");
   const check = (file: string) => {
     using snapshot = new DatabaseSync(file, { readOnly: true });
-    if (snapshot.prepare("pragma integrity_check").get()?.integrity_check !== "ok") throw new Error("Invalid agent migration backup.");
+    if (
+      !snapshot.prepare("pragma page_count").get()?.page_count ||
+      snapshot.prepare("pragma integrity_check").get()?.integrity_check !== "ok"
+    )
+      throw new Error("Invalid agent migration backup.");
   };
   if (existsSync(directory)) {
     check(join(directory, "host.sqlite"));

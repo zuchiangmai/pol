@@ -78,7 +78,8 @@ export class JobControls {
     const owner = new JobControls(path, storage, runtime);
     try {
       const pi = owner.pi;
-      const loaded = await pi.load(true);
+      const mark = db.prepare("insert or ignore into agent_history_reset(city,exclude_event_decks) values (?,0)");
+      const loaded = await pi.load((city) => mark.run(city));
       owner.references = await pi.references(mode, legacyReferences(db));
       db.exec("begin immediate");
       try {
@@ -86,7 +87,7 @@ export class JobControls {
         for (const { events, ...legacy } of readLegacyJobs(db)) {
           const key = legacy.job.id;
           const state = { ...legacy, seq: events.length };
-          if (!loaded.has(key)) await pi.commit([{ key, state, events }]);
+          await pi.importLegacy(key, state, events);
           migrated = true;
         }
         const records = migrated ? await pi.load() : loaded;
@@ -97,7 +98,6 @@ export class JobControls {
           owner.rows.set(key, events);
         }
         if (migrated) {
-          const mark = db.prepare("insert or ignore into agent_history_reset(city,exclude_event_decks) values (?,0)");
           for (const { events, ...legacy } of readLegacyJobs(db)) {
             if (
               !isDeepStrictEqual(records.get(legacy.job.id), { ...legacy, seq: events.length }) ||
