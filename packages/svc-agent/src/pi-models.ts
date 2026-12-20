@@ -6,8 +6,8 @@ import {
   contentText,
   createAssistantMessageEventStream,
   createModels,
-  getCurrentSystemPrompt,
-  getCurrentTools,
+  getCurrentSystemMessage,
+  getSystemMessageText,
   type Message,
   type Model,
   type ModelCost,
@@ -195,8 +195,9 @@ function convertTranscript(messages: readonly Message[]): {
   readonly tools: readonly PolPiToolDefinitionWire[];
   readonly activeToolNames: ReadonlySet<string>;
 } {
-  const systemText = getCurrentSystemPrompt(messages).trim();
-  const activeTools = getCurrentTools(messages);
+  const system = getCurrentSystemMessage(messages);
+  const systemText = system ? getSystemMessageText(system).trim() : "";
+  const activeTools = system?.toolsAdded ?? [];
   const tools: PolPiToolDefinitionWire[] = activeTools.map((tool) => ({
     type: "function",
     function: {

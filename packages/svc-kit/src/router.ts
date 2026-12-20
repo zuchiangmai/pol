@@ -1023,46 +1023,23 @@ export class CityServiceHub {
     const timeoutMs = req.timeoutMs && req.timeoutMs > 0 ? Math.max(baseTimeoutMs, req.timeoutMs) : baseTimeoutMs;
     const baseIdleTimeoutMs = typeof this.idleTimeoutMs === "function" ? this.idleTimeoutMs() : readLive(this.idleTimeoutMs);
     const idleTimeoutMs = req.idleTimeoutMs !== undefined && req.idleTimeoutMs >= 0 ? req.idleTimeoutMs : baseIdleTimeoutMs;
-    if (target.provider.startsWith("custom:")) {
-      const id = target.provider.slice(7);
+    const driver = { model: target.model, key, req, timeoutMs, idleTimeoutMs, fetcher: this.fetcher };
+    const providerId = target.provider;
+    if (providerId.startsWith("custom:")) {
+      const id = providerId.slice(7);
       const custom = this.routes().customProviders.find((c) => c.id === id);
-      if (!custom) throw new ProviderError(target.provider, 502, "missing custom endpoint");
-      return callOpenAiCompatible({
-        providerLabel: custom.label,
-        providerId: target.provider,
-        baseUrl: custom.baseUrl,
-        model: target.model,
-        key,
-        req,
-        timeoutMs,
-        idleTimeoutMs,
-        fetcher: this.fetcher,
-      });
+      if (!custom) throw new ProviderError(providerId, 502, "missing custom endpoint");
+      return callOpenAiCompatible({ ...driver, providerId, providerLabel: custom.label, baseUrl: custom.baseUrl });
     }
 
-    const meta = PROVIDER_BY_ID.get(target.provider);
-    if (!meta) throw new ProviderError(target.provider, 502, "unknown provider");
-    if (meta.transport === "anthropic") {
-      return callAnthropic({
-        baseUrl: meta.defaultBase ?? "https://api.anthropic.com",
-        model: target.model,
-        key,
-        req,
-        timeoutMs,
-        idleTimeoutMs,
-        fetcher: this.fetcher,
-      });
-    }
+    const meta = PROVIDER_BY_ID.get(providerId);
+    if (!meta) throw new ProviderError(providerId, 502, "unknown provider");
+    if (meta.transport === "anthropic") return callAnthropic({ ...driver, baseUrl: meta.defaultBase ?? "https://api.anthropic.com" });
     return callOpenAiCompatible({
+      ...driver,
+      providerId,
       providerLabel: meta.label,
-      providerId: target.provider,
       baseUrl: meta.defaultBase ?? "https://openrouter.ai/api/v1",
-      model: target.model,
-      key,
-      req,
-      timeoutMs,
-      idleTimeoutMs,
-      fetcher: this.fetcher,
       ...(meta.id === "openrouter" && target.zdr ? { openRouterZdr: true } : {}),
     });
   }

@@ -1,3 +1,4 @@
+import { combineAbortSignals } from "@earendil-works/pi-ai/utils/abort-signals";
 import { REASONING_MODEL_MAX_TOKENS, resolveCompletionMaxTokens } from "rakazo-context";
 import { SvcFailure } from "./provider.ts";
 import { asObject, ProviderError } from "./svc-kit.ts";
@@ -199,8 +200,7 @@ export async function fetchWithSplitTimeouts(
   const fetcher = opts.fetcher ?? globalThis.fetch;
   const dispatcher = !("dispatcher" in init) && isNodeFetch(fetcher) ? getNodeModelStreamDispatcher() : undefined;
   const timeout = new AbortController();
-  const onAbort = () => timeout.abort(caller?.reason);
-  caller?.addEventListener("abort", onAbort, { once: true });
+  const headerRequest = combineAbortSignals([caller, timeout.signal]);
   const headerMs = opts.headerTimeoutMs ?? modelStreamTimeoutMs();
   const idleMs = opts.idleTimeoutMs ?? modelStreamIdleTimeoutMs();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -208,14 +208,14 @@ export async function fetchWithSplitTimeouts(
     timer = setTimeout(() => timeout.abort(new DOMException(MODEL_STREAM_HEADER_TIMEOUT_MESSAGE, "TimeoutError")), headerMs).unref();
   let response: Response;
   try {
-    response = await fetcher(url, { ...init, signal: timeout.signal, ...(dispatcher ? { dispatcher } : {}) });
+    response = await fetcher(url, { ...init, signal: headerRequest.signal ?? timeout.signal, ...(dispatcher ? { dispatcher } : {}) });
   } catch (error) {
     if (isBrokenHttp2SessionError(error)) resetBrokenModelStreamDispatcher(dispatcher);
     caller?.throwIfAborted();
     if (error instanceof SvcFailure || error instanceof ProviderError) throw error;
     throw new ProviderError(opts.providerLabel, 0, timeout.signal.aborted ? MODEL_STREAM_HEADER_TIMEOUT_MESSAGE : "");
   } finally {
-    caller?.removeEventListener("abort", onAbort);
+    headerRequest.cleanup();
     clearTimeout(timer);
   }
 

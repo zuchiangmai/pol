@@ -249,6 +249,15 @@ test("Pi replays signed thinking only for the original provider, API and model a
         {
           role: "system",
           content: "You are helpful.",
+          sections: { policy: "Old instructions" },
+          toolsAdded: [{ name: "retired", description: "Retired", parameters: { type: "object" } }],
+          timestamp: 0,
+        },
+        {
+          role: "system",
+          content: "",
+          sections: { policy: "Use current records." },
+          toolsRemoved: [{ name: "retired" }],
           toolsAdded: [
             {
               name: "search_records",
@@ -267,6 +276,8 @@ test("Pi replays signed thinking only for the original provider, API and model a
     events.push(ev.type);
   }
   const firstMsg = await stream.result();
+  expect(requests[0]?.messages[0]?.content).toBe("You are helpful.\n\nUse current records.");
+  expect(requests[0]?.tools?.map((tool) => tool.function.name)).toEqual(["pol_search_records"]);
   expect(requests[0]?.maxTokens).toBe(32_768);
   expect(events).toContain("thinking_start");
   expect(events).toContain("thinking_delta");
