@@ -87,7 +87,8 @@ async function home(sub: string, over: Partial<Setting> = {}, give?: (name: stri
     ...over,
   });
   drawn = page;
-  await vi.waitFor(() => expect(page.box.querySelector(".ev-list")).not.toBeNull());
+  const surface = !sub || sub.startsWith("peek/") ? ".ev-list" : ".ev-page";
+  await vi.waitFor(() => expect(page.box.querySelector(surface)).not.toBeNull());
   await settle();
   return Object.assign(page, { duties, banners });
 }

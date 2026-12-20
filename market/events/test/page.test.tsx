@@ -646,6 +646,8 @@ test("an event the city keeps from V0.2 shows as any event, unmarked, and is sig
   await shown(box, ".ev-page");
   const page = box.querySelector(".ev-page") as HTMLElement;
   expect(page.textContent).toContain("去年的分享会");
+  expect(page.textContent).not.toContain("Social Layer · g");
+  expect(page.querySelector('.ev-who a[href="https://app.sola.day/event/detail/42"]')?.textContent).toBe("g");
   expect(page.textContent).not.toContain("旧版");
   expect(page.textContent).not.toContain("暂时不能在这里报名");
   expect(page.querySelector('a[href$="/manage"]')).toBeNull();

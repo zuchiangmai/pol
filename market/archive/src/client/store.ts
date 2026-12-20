@@ -128,7 +128,7 @@ export interface ArchiveFace {
   design(payload: unknown): Promise<unknown>;
   fillCard(id: string): Promise<void>;
   loadTapes?: (takeIds?: readonly string[]) => Promise<void>;
-  loadArticles?: (blockIds: readonly string[]) => Promise<void>;
+  loadArticles?: (blockIds: readonly string[], edition?: string) => Promise<void>;
   loadReports?: (reportIds?: readonly string[]) => Promise<void>;
   loadLinkCaches?: (cids?: readonly string[]) => Promise<void>;
 
