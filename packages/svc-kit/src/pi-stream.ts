@@ -1,4 +1,5 @@
 import { combineAbortSignals } from "@earendil-works/pi-ai/utils/abort-signals";
+import { type ServerSentEvent, SseDecoder } from "@earendil-works/pi-ai/utils/sse";
 import { REASONING_MODEL_MAX_TOKENS, resolveCompletionMaxTokens } from "rakazo-context";
 import { SvcFailure } from "./provider.ts";
 import { asObject, ProviderError } from "./svc-kit.ts";
@@ -182,7 +183,23 @@ function replaceBody(response: Response, body: string | ReadableStream<Uint8Arra
   return new Response(body, { status: response.status, statusText: response.statusText, headers });
 }
 
+export interface PiStreamTrace {
+  readonly api: "openai-completions" | "anthropic-messages";
+  transportError?: unknown;
+  done?: boolean;
+  fault?: Record<string, unknown>;
+}
+
+export function piStreamFault(data: string | undefined, explicit = true) {
+  if (!data || Buffer.byteLength(data) > 64 * 1024) return;
+  try {
+    const parsed = asObject(JSON.parse(data));
+    if (explicit || parsed?.type === "error" || asObject(parsed?.error)) return parsed;
+  } catch {}
+}
+
 export interface SplitTimeoutFetchOptions {
+  readonly trace?: PiStreamTrace;
   readonly providerLabel: string;
   readonly fetcher?: typeof fetch;
   readonly headerTimeoutMs?: number;
@@ -227,15 +244,38 @@ export async function fetchWithSplitTimeouts(
     timer = setTimeout(() => idle.abort(new Error(MODEL_STREAM_IDLE_TIMEOUT_MESSAGE)), idleMs).unref();
   };
   watch();
+  const streaming = response.ok && response.headers.get("content-type")?.toLowerCase().includes("text/event-stream");
+  const trace = streaming ? opts.trace : undefined;
+  const decoder = trace?.api === "openai-completions" ? new SseDecoder() : undefined;
+  const encoder = decoder && new TextEncoder();
+  const forward = (frames: ServerSentEvent[], out: TransformStreamDefaultController<Uint8Array>) => {
+    if (!trace || !encoder) return;
+    for (const { event, data, raw } of frames) {
+      const value = data.trim();
+      if (!event && !value) continue;
+      if (value === "[DONE]") trace.done = true;
+      if (!trace.fault && (event === "error" || data.includes('"error"'))) {
+        const fault = piStreamFault(data, event === "error");
+        if (fault) trace.fault = fault;
+      }
+      out.enqueue(encoder.encode(`${raw.join("\n")}\n\n`));
+    }
+  };
   const tap = new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
       if (chunk.byteLength) watch();
-      controller.enqueue(chunk);
+      if (decoder) forward(decoder.push(chunk), controller);
+      else controller.enqueue(chunk);
+    },
+    flush(controller) {
+      if (decoder) forward(decoder.end(), controller);
     },
   });
   const clear = () => clearTimeout(timer);
-  const streaming = response.ok && response.headers.get("content-type")?.toLowerCase().includes("text/event-stream");
   const signal = streaming && caller ? AbortSignal.any([caller, idle.signal]) : idle.signal;
-  void response.body.pipeTo(tap.writable, { signal }).then(clear, clear);
+  void response.body.pipeTo(tap.writable, { signal }).then(clear, (error) => {
+    clear();
+    if (trace) trace.transportError = error;
+  });
   return replaceBody(response, tap.readable);
 }

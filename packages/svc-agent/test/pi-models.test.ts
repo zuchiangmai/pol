@@ -362,6 +362,44 @@ test("one SDK request counts cached prompt tokens once and preserves the provide
   });
 });
 
+test("a private compatibility endpoint cannot silently weaken a required Pi tool constraint", async () => {
+  const fetcher = vi.fn(async () => Response.json({ choices: [{ message: { content: "unexpected" } }] }));
+  const requests: AgentChatRequest[] = [];
+  const models = createPolPiModels({
+    invoke(req) {
+      requests.push(req);
+      return callOpenAiCompatible({
+        providerId: "custom:private",
+        providerLabel: "Private",
+        baseUrl: "https://example.invalid",
+        model: "private",
+        key: "demo",
+        timeoutMs: 1_000,
+        req,
+        fetcher,
+      });
+    },
+  });
+  const model = models.getModel(DEFAULT_POL_PI_PROVIDER_ID, "assistant");
+  if (!model) throw new Error("Missing model");
+  const tool = {
+    name: "records",
+    description: "Search records",
+    parameters: { type: "object", properties: {} },
+    constrainedSampling: { type: "json_schema", strict: "require" } as const,
+    localLabel: "internal",
+  };
+  const reply = await models.complete(model, { tools: [tool], messages: [{ role: "user", content: "List records.", timestamp: 1 }] });
+  expect(requests[0]?.tools?.[0]?.function).toEqual({
+    name: "pol_records",
+    description: tool.description,
+    parameters: tool.parameters,
+    constrainedSampling: tool.constrainedSampling,
+  });
+  expect(reply).toMatchObject({ stopReason: "error", errorMessage: expect.stringMatching(/strict tools are unsupported/) });
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
 test("native Pi history retains ordered blocks and tool errors but edited projections discard the original", async () => {
   const bodies: string[] = [];
   const models = createPolPiModels({

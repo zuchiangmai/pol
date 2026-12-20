@@ -17,7 +17,6 @@ import {
 import { stream as streamAnthropicMessages } from "@earendil-works/pi-ai/api/anthropic-messages";
 import { stream as streamOpenAiCompletions } from "@earendil-works/pi-ai/api/openai-completions";
 import { decodeThinkingSignature } from "@earendil-works/pi-ai/api/openai-completions-reasoning";
-import { type ServerSentEvent, SseDecoder } from "@earendil-works/pi-ai/utils/sse";
 import { type Live, readLive } from "@pol/boot/config";
 import type { Context } from "cordis";
 import { type AiBilling, AiPreflightError, billingAttempt } from "./ai-execution.ts";
@@ -53,6 +52,8 @@ import {
   fetchWithSplitTimeouts,
   modelStreamIdleTimeoutMs,
   modelStreamTimeoutMs,
+  piStreamFault,
+  type PiStreamTrace,
   resolveCompletionMaxTokens,
 } from "./pi-stream.ts";
 import { SvcFailure } from "./provider.ts";
@@ -1140,11 +1141,17 @@ export function routedAssistantContent(text: string, thinking?: readonly Thinkin
   return content;
 }
 
+function isPiTool(value: unknown): value is Tool {
+  const tool = asObject(value);
+  return typeof tool?.name === "string" && typeof tool.description === "string" && !!asObject(tool.parameters);
+}
+
 function transcript({ req, api, provider, model }: Target) {
   const tools: Tool[] = [];
   for (const item of req.tools ?? []) {
     const fn = asObject(asObject(item)?.function);
-    if (typeof fn?.name === "string")
+    if (isPiTool(fn)) tools.push(fn);
+    else if (typeof fn?.name === "string")
       tools.push({
         name: fn.name,
         description: typeof fn.description === "string" ? fn.description : "",
@@ -1291,54 +1298,22 @@ function payloadFor(target: Target, raw: unknown, compatibility: boolean) {
   return body;
 }
 
-function streamTrace() {
-  let transportError: unknown;
-  let done = false;
-  let fault: Record<string, unknown> | undefined;
-  return {
-    observe(res: Response) {
-      if (!res.body) return res;
-      const decoder = new SseDecoder();
-      const encoder = new TextEncoder();
-      const forward = (frames: ServerSentEvent[], out: TransformStreamDefaultController<Uint8Array>) => {
-        for (const { event, data, raw } of frames) {
-          const value = data.trim();
-          if (!event && !value) continue;
-          if (value === "[DONE]") done = true;
-          if (!fault && (event === "error" || data.includes('"error"')) && Buffer.byteLength(data) <= 64 * 1024) {
-            try {
-              const parsed = asObject(JSON.parse(data));
-              if (event === "error" || parsed?.type === "error" || asObject(parsed?.error)) fault = parsed ?? {};
-            } catch {}
-          }
-          out.enqueue(encoder.encode(`${raw.join("\n")}\n\n`));
-        }
-      };
-      const tap = new TransformStream<Uint8Array, Uint8Array>({
-        transform: (chunk, out) => forward(decoder.push(chunk), out),
-        flush: (out) => forward(decoder.end(), out),
-      });
-      void res.body.pipeTo(tap.writable).catch((error) => {
-        transportError = error;
-      });
-      return new Response(tap.readable, { status: res.status, headers: res.headers });
-    },
-    check(target: Target, report: StreamUsage, msg: AssistantMessage) {
-      const failed = msg.stopReason === "error" || msg.stopReason === "aborted";
-      const needsDone = target.api === "openai-completions" && !msg.rawStopReason && (target.req.turnRoutes || target.req.liveDraft);
-      if (!failed && !needsDone) return;
-      if (transportError instanceof ProviderError) throw transportError;
-      if (transportError) throw new ProviderError(target.label, 0, transportError instanceof Error ? transportError.message : "");
-      if (fault) {
-        const error = asObject(fault.error);
-        Object.assign(report.usage, asObject(fault.usage));
-        const code = typeof error?.code === "number" && error.code >= 400 && error.code < 600 ? Math.round(error.code) : 502;
-        throw new ProviderError(target.label, code, typeof error?.message === "string" ? error.message.slice(0, 200) : "stream error");
-      }
-      if (!failed && done) return;
-      throw new ProviderError(target.label, 502, (msg.errorMessage ?? "the stream ended early").slice(0, 200));
-    },
-  };
+function checkStream(target: Target, report: StreamUsage, msg: AssistantMessage, trace: PiStreamTrace) {
+  const failed = msg.stopReason === "error" || msg.stopReason === "aborted";
+  const needsDone = target.api === "openai-completions" && !msg.rawStopReason && (target.req.turnRoutes || target.req.liveDraft);
+  if (!failed && !needsDone) return;
+  const { transportError } = trace;
+  if (transportError instanceof ProviderError) throw transportError;
+  if (transportError) throw new ProviderError(target.label, 0, transportError instanceof Error ? transportError.message : "");
+  const fault = target.api === "anthropic-messages" ? piStreamFault(msg.errorMessage) : trace.fault;
+  if (fault) {
+    const error = asObject(fault.error);
+    Object.assign(report.usage, asObject(fault.usage));
+    const code = typeof error?.code === "number" && error.code >= 400 && error.code < 600 ? Math.round(error.code) : 502;
+    throw new ProviderError(target.label, code, typeof error?.message === "string" ? error.message.slice(0, 200) : "stream error");
+  }
+  if (!failed && trace.done) return;
+  throw new ProviderError(target.label, 502, (msg.errorMessage ?? "the stream ended early").slice(0, 200));
 }
 
 async function consumePiStream(
@@ -1346,7 +1321,7 @@ async function consumePiStream(
   req: RoutedChatRequest,
   stream: AssistantMessageEventStream,
   report: StreamUsage,
-  trace: ReturnType<typeof streamTrace>,
+  trace: PiStreamTrace,
 ) {
   const tools = new Map<number, { index: number; id?: string; name?: string; args: string }>();
   let thinking = false;
@@ -1393,7 +1368,7 @@ async function consumePiStream(
     if (!req.signal?.aborted) req.onPiAiEvent?.(ev);
   }
   const msg = await stream.result();
-  trace.check(target, report, msg);
+  checkStream(target, report, msg, trace);
   const model = msg.responseModel?.trim() || target.model;
   const text = contentText(msg.content, "");
   const thoughts = msg.content.filter((b) => b.type === "thinking").filter((b) => b.thinking || b.thinkingSignature || b.redacted);
@@ -1443,7 +1418,7 @@ async function attemptPi(target: Target, compatibility = false): Promise<RoutedC
   let body: Record<string, unknown>;
   let report: StreamUsage;
   let sawFrame = false;
-  const trace = streamTrace();
+  const trace: PiStreamTrace = { api };
   const stop = new AbortController();
   const signal = req.signal ? AbortSignal.any([req.signal, stop.signal]) : stop.signal;
   const idleTimeoutMs = req.idleTimeoutMs ?? target.idleTimeoutMs;
@@ -1486,6 +1461,7 @@ async function attemptPi(target: Target, compatibility = false): Promise<RoutedC
               { method: "POST", headers, body: JSON.stringify(request) },
               {
                 providerLabel: label,
+                trace,
                 headerTimeoutMs: target.timeoutMs,
                 ...(target.fetcher ? { fetcher: target.fetcher } : {}),
                 signal,
@@ -1494,7 +1470,7 @@ async function attemptPi(target: Target, compatibility = false): Promise<RoutedC
             ),
           async parse(res, data, usage, observed) {
             report = usage;
-            const input = data ? adaptJsonProxyResponseToSse(res, data, api) : trace.observe(res);
+            const input = data ? adaptJsonProxyResponseToSse(res, data, api) : res;
             if (!input) throw new ProviderError(label, 502, "the answer has no message");
             accept(input);
             const answer = await consumePiStream(target, observed, stream, usage, trace);

@@ -198,6 +198,32 @@ test("stalled initial headers past timeoutMs and silent SSE body past idleTimeou
   } satisfies Partial<ProviderError>);
 });
 
+test("the native Anthropic reader still distinguishes a silent transport from an invalid reply", async () => {
+  let cancelled = false;
+  await expect(
+    callAnthropic({
+      baseUrl: "https://example.invalid",
+      model: "claude-sonnet-4-6",
+      key: "demo",
+      timeoutMs: 1_000,
+      req: { messages: [{ role: "user", content: "Hello" }], idleTimeoutMs: 40, onPiAiEvent: () => {} },
+      fetcher: async () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode(": ping\r\n\r\n"));
+            },
+            cancel() {
+              cancelled = true;
+            },
+          }),
+          { headers: { "content-type": "text/event-stream" } },
+        ),
+    }),
+  ).rejects.toMatchObject({ status: 0, said: MODEL_STREAM_IDLE_TIMEOUT_MESSAGE });
+  expect(cancelled).toBe(true);
+});
+
 test("Node built-in undici dispatcher disables default 5m timers while custom test fetcher receives clean RequestInit", async () => {
   expect(MODEL_STREAM_AGENT_TIMEOUTS).toEqual({
     headersTimeout: 0,
@@ -332,7 +358,7 @@ test("an error split across transport reads keeps its upstream status", async ()
   const chunks = [
     'data: {"choices":[{"delta":{"reasoning_content":"thinking"}}]}\n\ndata: {"err',
     'or":{"code":429,',
-    '"message":"busy"}}\n\n',
+    '"message":"busy"}}\n\ndata: {"error":null}\n\n',
   ];
   await expect(
     callOpenAiCompatible({

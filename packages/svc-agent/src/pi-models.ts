@@ -17,6 +17,7 @@ import {
   type StreamOptions,
   type Tool,
   type ToolCall,
+  toToolDeclaration,
   type TranscriptContext,
   type Usage,
 } from "@earendil-works/pi-ai";
@@ -108,7 +109,7 @@ export function agentBilling(
 
 export interface PolPiToolDefinitionWire {
   readonly type: "function";
-  readonly function: Tool<Record<string, unknown>>;
+  readonly function: Tool;
 }
 
 interface ProviderSpec {
@@ -200,11 +201,7 @@ function convertTranscript(messages: readonly Message[]): {
   const activeTools = system?.toolsAdded ?? [];
   const tools: PolPiToolDefinitionWire[] = activeTools.map((tool) => ({
     type: "function",
-    function: {
-      name: toWireToolName(tool.name),
-      description: tool.description,
-      parameters: asObject(tool.parameters) ?? { type: "object", properties: {} },
-    },
+    function: { ...toToolDeclaration(tool), name: toWireToolName(tool.name) },
   }));
   const activeToolNames = new Set(activeTools.map((tool) => tool.name));
 
