@@ -772,6 +772,7 @@ export class AgentRunner {
           });
           this.restoring.set(job.id, { promise, resolve });
         }
+        if (job.retryAt) this.store.updateJob(job.id, { retryAt: 0, updatedAt: job.updatedAt });
         this.enqueueTurn(this.recoverInput(job));
       }
     }
