@@ -66,3 +66,57 @@
 .dm-edit-time summary { cursor: pointer; padding: 10px 0; }
 .dm-action-item .dm-schema-field[data-field="stepper"] > label { margin: 0; }
 .dm-action-item .dm-schema-field[data-field="stepper"] > .ui-gen-counter { margin: 0; }
+
+.dm-action-item .dm-edit-time summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ui-ink);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+  padding: 10px 12px;
+  min-height: 44px;
+  box-sizing: border-box;
+  list-style: none;
+}
+.dm-edit-time summary::-webkit-details-marker { display:none; }
+.dm-edit-time summary > svg { color:var(--ui-muted); width: 18px; height:18px; flex: none; }
+.dm-edit-time summary::after {
+  content: "";
+  flex: none;
+  margin-inline: auto 5px;
+  height: 6px;
+  width: 6px;
+  border-block-end: 1.5px solid var(--ui-muted);
+  border-inline-end: 1.5px solid var(--ui-muted);
+  transform: translateY(-2px) rotate(45deg);
+}
+.dm-edit-time[open] summary::after { transform: translateY(2px) rotate(225deg); }
+.dm-edit-time[open] summary { margin-block-end: var(--ui-space-2); }
+
+.dm-action-box .dm-action-item[data-action]:only-of-type { border: 0; padding-top: 0; }
+.dm-action-name { grid-column: 1/-1; min-width: 0; }
+.dm-action-name input {
+  box-sizing: border-box;
+  padding: 8px 0;
+  width: 100%;
+  background: transparent;
+  color: var(--ui-ink);
+  border: 0;
+  font: inherit;
+  font-size: 20px;
+  font-weight: 550;
+  line-height: 1.35;
+  border-bottom: 1px solid var(--ui-line);
+  border-radius: 0;
+}
+.dm-action-name input:focus { outline: none; border-bottom-color: var(--ui-accent); }
+.dm-action-box:has(.dm-action-name) .dm-action-title { color: var(--ui-muted); font-size: 13px; font-weight: 500; }
+.dm-action-box:has(.dm-action-name) .dm-action-head { margin-bottom: -10px; }
+.dm-time-conflict { font-size: 13px; color: var(--ui-muted); }
+.dm-action-item[data-action="signup"] .dm-place-ref span { font-size: 14px; }
+.dm-action-box .dm-action-submit button { min-height: 40px; border-radius: var(--ui-radius-full); }
+@media (pointer: coarse) {
+  .dm-action-box .dm-action-submit button { min-height: 44px; }
+}

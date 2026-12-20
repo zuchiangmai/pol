@@ -2,6 +2,7 @@ import {
   type CapabilityProof,
   type CityView,
   calendarOf,
+  citySpacesUnit,
   type DecisionBody,
   Decisions,
   Edits,
@@ -48,6 +49,7 @@ import {
   type SpacePlacesBody,
   type SpaceReviewBody,
   SpaceReviews,
+  type SpaceSlice,
   seasonRefsOf,
   Trash,
   type TrashBody,
@@ -405,6 +407,10 @@ export function eventsProofUnit(city: string): Unit<Paths<CapabilityProof>, Read
       return out;
     },
   };
+}
+
+export function eventVenuesUnit(city: string): Unit<Paths<HeldRecord>, SpaceSlice> {
+  return citySpacesUnit(city, "events.venues", false);
 }
 
 export function eventFormsUnit(city: string): Unit<Paths<HeldRecord>, FormsUnitView> {

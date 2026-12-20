@@ -1835,7 +1835,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       async run(args) {
         await ops.ensureReady();
         const denied = ensureCoordinator();
-        if (denied) return denied;
+        if (denied && !denied.ok) return denied;
         const outcome = await ops.guideChannel(args, ops.snapshot());
         if (!outcome.ok) return outcome;
         return { ok: true, data: { turn: outcome.data } };

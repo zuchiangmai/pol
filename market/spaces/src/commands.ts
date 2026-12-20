@@ -26,6 +26,9 @@ import {
   shortCodeOfId,
   spaceCategoryOf,
   spaceConflict,
+  venueOptions,
+  venueOptionsArgs,
+  venueOptionsResult,
   withInteraction,
   ymdOf,
 } from "@pol/app-kit";
@@ -384,7 +387,23 @@ function multiPageWindow(
   };
 }
 
+type BookingSlot = Pick<CityHold, "by" | "space" | "start" | "end">;
+
+export function hasBookingConflict(
+  board: SpacesBoard,
+  space: string,
+  start: number,
+  end: number,
+  submitting: Iterable<BookingSlot> = [],
+): boolean {
+  if (spaceConflict(board.holds, space, start, end)) return true;
+  const overlaps = (h: BookingSlot) => h.by === board.me && h.space === space && start < h.end && end > h.start;
+  for (const slot of submitting) if (overlaps(slot)) return true;
+  return board.holds.some((h) => h.standing === "wait" && overlaps(h));
+}
+
 export function spacesCommands(ops: SpacesCommandOps) {
+  const submitting = new Set<BookingSlot>();
   const defs = {
     list: cmd({
       doc: "List city spaces, active bookings, and space roles from local state.",
@@ -523,6 +542,18 @@ export function spacesCommands(ops: SpacesCommandOps) {
         };
       },
     }),
+    venueOptions: cmd({
+      doc: "Find up to 20 local venues by name, address, time and group size.",
+      effect: "read",
+      args: venueOptionsArgs,
+      ret: venueOptionsResult,
+      nextStep: "Check local device storage and retry spaces.venueOptions.",
+      async run(args) {
+        const board = await ops.readBoard();
+        if (!board.loaded || !board.city) return { ok: true, data: { items: [] } };
+        return { ok: true, data: venueOptions({ ...board, closed: ops.isClosed?.() === true }, args) };
+      },
+    }),
     availability: cmd({
       doc: "Check whether a space is free for a time range and compute conflict and maximum free duration.",
       effect: "read",
@@ -598,12 +629,13 @@ export function spacesCommands(ops: SpacesCommandOps) {
             command: "show",
             argument: "id",
             name: "space.name",
+            id: "space.id",
             detail: "space.place",
             form: "screening",
             editable: true,
           },
           fields: {
-            space: { control: "text", maxLength: 256 },
+            space: { control: "place", maxLength: 256, source: "venueOptions", countField: "attendees", localOnly: true },
             start: { control: "datetime" },
             end: { control: "datetime", after: "start" },
             title: { control: "text", maxLength: HOLD_TITLE_MAX },
@@ -662,7 +694,7 @@ export function spacesCommands(ops: SpacesCommandOps) {
             : [args.note?.trim(), `Expected attendance: ${args.attendees}`].filter(Boolean).join("\n");
         if (note && note.length > HOLD_NOTE_MAX)
           return refused("invalid", "Shorten the booking note.", "note", "Leave room for the expected attendance in the booking note.");
-        if (spaceConflict(snap.holds, sp.id, args.start, args.end)) {
+        if (hasBookingConflict(snap, sp.id, args.start, args.end, submitting)) {
           return refused(
             "conflict",
             "This time slot is already booked.",
@@ -670,35 +702,41 @@ export function spacesCommands(ops: SpacesCommandOps) {
             "Run spaces.availability to find an open time range and retry spaces.book.",
           );
         }
-        const key = await ops.book({
-          space: sp.id,
-          start: args.start,
-          end: args.end,
-          title: args.title,
-          ...(note !== undefined ? { note } : {}),
-          ...(args.tz !== undefined ? { tz: args.tz } : {}),
-          ...(args.from !== undefined ? { from: args.from } : {}),
-          ...(args.ref !== undefined ? { ref: args.ref } : {}),
-          ...(args.answers !== undefined ? { answers: args.answers } : {}),
-        });
-        const after = await ops.readBoard();
-        const holdCodes = recordCodeMap(after.holds.map((h) => h.id));
-        const hold = after.holds.find((h) => h.key === key && h.space === sp.id && h.by === after.me);
-        const id = hold?.id ?? `${after.me}~${key}`;
-        return {
-          ok: true,
-          data: {
-            key,
-            id,
-            code: holdCodes.get(id) ?? shortCodeOfId(id, holdCodes),
+        const slot = { by: snap.me, space: sp.id, start: args.start, end: args.end };
+        submitting.add(slot);
+        try {
+          const key = await ops.book({
             space: sp.id,
-            start: Math.floor(args.start),
-            end: Math.floor(args.end),
-            title: args.title.trim().slice(0, HOLD_TITLE_MAX),
-            ...(hold ? { standing: hold.standing } : {}),
-            ...(args.attendees !== undefined ? { attendees: args.attendees } : {}),
-          },
-        };
+            start: args.start,
+            end: args.end,
+            title: args.title,
+            ...(note !== undefined ? { note } : {}),
+            ...(args.tz !== undefined ? { tz: args.tz } : {}),
+            ...(args.from !== undefined ? { from: args.from } : {}),
+            ...(args.ref !== undefined ? { ref: args.ref } : {}),
+            ...(args.answers !== undefined ? { answers: args.answers } : {}),
+          });
+          const after = await ops.readBoard();
+          const holdCodes = recordCodeMap(after.holds.map((h) => h.id));
+          const hold = after.holds.find((h) => h.key === key && h.space === sp.id && h.by === after.me);
+          const id = hold?.id ?? `${after.me}~${key}`;
+          return {
+            ok: true,
+            data: {
+              key,
+              id,
+              code: holdCodes.get(id) ?? shortCodeOfId(id, holdCodes),
+              space: sp.id,
+              start: Math.floor(args.start),
+              end: Math.floor(args.end),
+              title: args.title.trim().slice(0, HOLD_TITLE_MAX),
+              ...(hold ? { standing: hold.standing } : {}),
+              ...(args.attendees !== undefined ? { attendees: args.attendees } : {}),
+            },
+          };
+        } finally {
+          submitting.delete(slot);
+        }
       },
     }),
     approve: cmd({

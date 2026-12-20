@@ -1,10 +1,27 @@
-import { type ActionOutcome, type CardFeedback, interactionFormSchema, readInteraction, requiresSecretInput } from "@pol/app-kit";
+import {
+  type ActionOutcome,
+  type CardFeedback,
+  interactionFormSchema,
+  readInteraction,
+  requiresSecretInput,
+  s,
+  venueOptionsArgs,
+  venueOptionsResult,
+} from "@pol/app-kit";
 import type { DemosCtx } from "./bus.ts";
 import type { RunPluginActionInput, RunPluginActionResult } from "./commands.ts";
-import { type CardBridge, type CardSnapshot, currentCardScope, type interactionQueue } from "./interaction-loop.ts";
+import {
+  type CardBridge,
+  type CardSnapshot,
+  currentCardScope,
+  type interactionQueue,
+  type PlaceSource,
+  type VenueList,
+} from "./interaction-loop.ts";
 import { isPlainRecord, previewDeliverable, resolveBotConnectedPlugins } from "./model.ts";
 import { writeConflict } from "./operations.ts";
 
+const suggestions = s.object({ items: s.array(s.object({ label: s.text(512), place: s.text(256) }), 5) });
 type Submit = (input: RunPluginActionInput, file?: Parameters<CardBridge["upload"]>[1]) => Promise<ActionOutcome<RunPluginActionResult>>;
 function decode(text?: string): unknown {
   try {
@@ -51,6 +68,44 @@ export function deviceCards(
     }
     return res;
   }
+  function access(job: string, app: string) {
+    const snap = snapshot();
+    const scope = currentCardScope(snap);
+    if (!scope || scope.job !== job || !resolveBotConnectedPlugins(snap.activeBot, snap.plugins, snap.disabledPlugins).includes(app))
+      return;
+    return () => {
+      const now = snapshot();
+      const here = currentCardScope(now);
+      return (
+        here?.job === job &&
+        here.city === scope.city &&
+        here.owner === scope.owner &&
+        here.bot === scope.bot &&
+        resolveBotConnectedPlugins(now.activeBot, now.plugins, now.disabledPlugins).includes(app)
+      );
+    };
+  }
+  async function placeRead({ job, app, command, field }: PlaceSource, kind: "source" | "search", args: Record<string, unknown>) {
+    const current = access(job, app);
+    if (!current || !bus) throw new Error("Conversation changed.");
+    const desc = await bus.describeApp(app);
+    const declared = desc && Object.hasOwn(desc.commands, command) && readInteraction(desc.commands[command]?.args);
+    const hint = declared && Object.hasOwn(declared.fields, field) && declared.fields[field];
+    const name = hint && hint.control === "place" && hint[kind];
+    if (!desc || !name || !Object.hasOwn(desc.commands, name) || requiresSecretInput(app, name)) throw new Error("Lookup unavailable.");
+    const read = desc.commands[name];
+    if (
+      read?.effect !== "read" ||
+      read.confirm ||
+      read.args.req?.some((k) => !Object.hasOwn(args, k)) ||
+      Object.entries(args).some(([key, val]) => read.args.fields?.[key]?.type !== (typeof val === "number" ? "integer" : "string"))
+    )
+      throw new Error("Lookup unavailable.");
+    if (!current()) throw new Error("Conversation changed.");
+    const res = await bus.invoke(app, name, args);
+    if (!current() || !res.ok) throw new Error("Check the selection.");
+    return res.data;
+  }
   const cards: CardBridge = {
     change(input) {
       const snap = snapshot();
@@ -93,12 +148,39 @@ export function deviceCards(
       };
     },
     upload: submit,
+    async venues(source, input) {
+      if (!venueOptionsArgs.is(input)) throw new Error("Check the selection.");
+      const args = Object.fromEntries(
+        Object.entries(input).filter(([k, v]) => v !== undefined && Object.hasOwn(venueOptionsArgs.shape ?? {}, k)),
+      );
+      const current = access(source.job, source.app);
+      const all = new Map<string, VenueList[number]>();
+      const cursors = new Set<string>();
+      while (current?.()) {
+        const result = await placeRead(source, "source", { ...args });
+        if (!current() || !venueOptionsResult.is(result)) throw new Error("Lookup unavailable.");
+        for (const { id, name, detail, capacity, state } of result.items) {
+          if (all.has(id)) throw new Error("Lookup unavailable.");
+          all.set(id, { id, name, ...(detail ? { detail } : {}), ...(capacity ? { capacity } : {}), ...(state ? { state } : {}) });
+        }
+        const cursor = result.nextCursor;
+        if (!cursor) return [...all.values()];
+        if (!result.items.length || cursors.has(cursor) || cursors.size >= 99) throw new Error("Lookup unavailable.");
+        cursors.add(cursor);
+        args.cursor = cursor;
+      }
+      throw new Error("Conversation changed.");
+    },
+    async addresses(source, query, lang) {
+      if (!s.text(100).is(query) || query.trim().length < 2 || !s.text(16).is(lang)) throw new Error("Check the selection.");
+      const result = await placeRead(source, "search", { query, lang, limit: 5 });
+      if (!suggestions.is(result)) throw new Error("Lookup unavailable.");
+      return result.items.map(({ label, place }) => ({ label, place }));
+    },
     async form(job, app, command, id) {
       if (!bus || !id || id.length > 600) return;
-      const snap = snapshot();
-      const scope = currentCardScope(snap);
-      if (!scope || scope.job !== job || !resolveBotConnectedPlugins(snap.activeBot, snap.plugins, snap.disabledPlugins).includes(app))
-        return;
+      const current = access(job, app);
+      if (!current) return;
       const desc = await bus.describeApp(app);
       const lookup = readInteraction(desc?.commands[command]?.args)?.lookup;
       if (!lookup || !desc || !Object.hasOwn(desc.commands, lookup.command) || requiresSecretInput(app, lookup.command))
@@ -111,17 +193,6 @@ export function deviceCards(
         read.args?.req?.some((k) => k !== lookup.argument)
       )
         throw new Error("Lookup unavailable.");
-      const current = () => {
-        const now = snapshot();
-        const here = currentCardScope(now);
-        return (
-          here?.job === job &&
-          here.city === scope.city &&
-          here.owner === scope.owner &&
-          here.bot === scope.bot &&
-          resolveBotConnectedPlugins(now.activeBot, now.plugins, now.disabledPlugins).includes(app)
-        );
-      };
       if (!current()) throw new Error("Conversation changed.");
       const res = await bus.invoke(app, lookup.command, { [lookup.argument]: id });
       if (!current() || !res.ok || !isPlainRecord(res.data)) throw new Error("Check the selection.");
@@ -139,8 +210,14 @@ export function deviceCards(
       const def = field(lookup.form);
       if (def !== undefined && !interactionFormSchema.is(def)) throw new Error("Form unavailable.");
       const detail = field(lookup.detail);
+      const start = field(lookup.start);
+      const end = field(lookup.end);
+      const reference = field(lookup.id);
       return {
         name: label.slice(0, 256),
+        ...(typeof reference === "string" && reference.trim() && reference.length <= 200 ? { id: reference } : {}),
+        ...(typeof start === "number" && Number.isSafeInteger(start) ? { start } : {}),
+        ...(typeof end === "number" && Number.isSafeInteger(end) ? { end } : {}),
         detail: typeof detail === "string" ? detail.slice(0, 256) : "",
         ...(def ? { definition: def } : {}),
       };

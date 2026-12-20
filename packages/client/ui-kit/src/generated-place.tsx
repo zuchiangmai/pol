@@ -1,187 +1,321 @@
-import { MapPin } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { Check, ChevronDown, Globe2, MapPin, Search, X } from "lucide-react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ControlProps } from "./generated-controls.tsx";
-import { GeneratedField } from "./generated-field.tsx";
+import "./generated-place.css";
 
+export interface PlaceOption {
+  readonly id: string;
+  readonly name: string;
+  readonly detail?: string;
+  readonly capacity?: number;
+  readonly state?: "available" | "busy" | "review" | "mine" | "pending" | "small" | "closed";
+}
+type Address = { readonly label: string; readonly place: string };
 type PlaceProps = ControlProps & {
   readonly value: string;
-  readonly onChange: (value: string) => void;
+  readonly onChange: (value: string, id?: string) => void;
   readonly maxLength?: number | undefined;
+  readonly options?: readonly PlaceOption[] | undefined;
+  readonly selectedId?: string | undefined;
+  readonly loading?: boolean | undefined;
+  readonly failed?: boolean | undefined;
+  readonly retry?: (() => void) | undefined;
+  readonly localOnly?: boolean | undefined;
+  readonly search?: ((query: string) => Promise<readonly Address[]>) | undefined;
+  readonly onOpenChange?: ((open: boolean) => void) | undefined;
 };
-
-type Pin = { lat: string; lon: string };
-const decode = (value: string) => {
-  const match = /^(.*?)\s*\((-?\d+(?:\.\d+)?), (-?\d+(?:\.\d+)?)\)$/u.exec(value);
-  return match ? { name: match[1] ?? "", lat: match[2] ?? "", lon: match[3] ?? "" } : { name: value, lat: "", lon: "" };
-};
-function coordinate(value: string, bound: number) {
-  const n = Number(value);
-  return /^-?(?:\d+\.?\d*|\.\d+)$/u.test(value) && Math.abs(n) <= bound ? n : undefined;
+function norm(text: string) {
+  return text.normalize("NFKC").trim().toLocaleLowerCase().replace(/\s+/g, " ");
 }
-function quantize(n: number, bound: number) {
-  return String(+Math.max(-bound, Math.min(bound, n)).toFixed(6));
+export function placeUnavailable(item: PlaceOption) {
+  return item.state === "mine" || item.state === "busy" || item.state === "closed" || item.state === "pending" || item.state === "small";
 }
-
-function World() {
-  return (
-    <svg className="ui-gen-world" aria-hidden="true" viewBox="-180 -90 360 180" preserveAspectRatio="none">
-      <path d="M-168 -66l25 -5 31 2 13 -5 11 8 24 8 12 10-18 5-10 13 -1 6-6 -5-8 1-3 9 11 2 8 10-10 -3-9 -7-10 -5-7 -9-5 -1-9 -18-11 -11-18 -3-9 -4 11 -7-10 -2-10 4Z M-74 -76l14 -5 31 -2 13 5-6 10-20 9-7 -5-4 -6-13 -2Z M-80 -8l10 -4 18 5 7 5 11 9-5 10-3 7-8 4-9 12-10 14-5 -6 2 -16-4 -13-5 -8 3 -12Z M-17 -15l5 -15 10 -6 12 -1 5 5 9 1 9 5 4 10 10 7 5 -2-4 10-7 6-3 16-11 14-8 1-6 -8-2 -13-3 -10-10 1-11 -7Z M-10 -36l1 -8 10 -1-7 -5 12 -8 5 1-5 -4 11 -7 11 -3 5 4-8 9 8 -4 8 -7 13 -4 9 5 20 -4 22 -4 14 5 20 1 10 4 17 1 13 6-14 4-9 10-5 -10-11 1-7 12-12 6 1 8-6 5-8 2-1 8-6 4-2 -6-5 -3-9 -2-6 12-4 1-7 -15-7 -3-7 -3-2 6-9 5-6 -7-4 -11-8 -3-6 5-6 -7-4 -1 2 6-6 -4-4 2-3 3Z M-9 -52l5 -7 6 6-5 4Z M131 -33l9 -10 4 2-5 9-8 3Z M109 1l9 -5 2 6-5 5Z M95 -5l11 8 6 6-11 -3Z M131 1l13 3 7 6-10 -1Z M113 22l9 -4 8 -7 7 3 5 -3 6 8 5 7-4 10-7 2-11 -6-13 3-5 -6Z M168 46l7 -9 2 4-7 6Z M47 15l3 3-4 8-2 -3Z M-180 78l52 -5 30 2 15 -8 18 10 24 -3 12 6 32 -7 34 1 25 -6 30 4 40 -4 33 5 15 4v13h-360Z" />
-    </svg>
-  );
+function stateOf(item: PlaceOption, t: (s: string) => string) {
+  switch (item.state) {
+    case "available":
+      return t("Available");
+    case "busy":
+      return t("Time taken");
+    case "review":
+      return t("Approval required");
+    case "mine":
+      return t("Your booking");
+    case "pending":
+      return t("Awaiting approval");
+    case "closed":
+      return t("Unavailable");
+    case "small":
+      return t("Too small");
+  }
 }
-
 export function GeneratedPlacePicker({
   label,
   value,
   onChange,
+  options = [],
+  selectedId,
+  localOnly = false,
+  loading = false,
+  failed = false,
+  retry,
+  search,
   disabled = false,
   maxLength = 120,
   required = false,
   className = "",
+  onOpenChange,
   t = (s) => s,
 }: PlaceProps) {
   const id = useId();
-  const toggle = useRef<HTMLButtonElement>(null);
-  const current = decode(value);
-  const [point, setPoint] = useState<Pin>();
-  const lat = coordinate(point?.lat ?? "", 90);
-  const lon = coordinate(point?.lon ?? "", 180);
-  const valid = lat !== undefined && lon !== undefined;
-  const proposed = `${current.name} (${String(lat)}, ${String(lon)})`.trim();
-  const error = !valid
-    ? point?.lat && point.lon
-      ? t("Check the coordinates.")
-      : ""
-    : proposed.length > maxLength
-      ? t("Shorten the place name.")
-      : "";
-  const close = () => {
-    setPoint(undefined);
-    toggle.current?.focus();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const field = useRef<HTMLFieldSetElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const revision = useRef(0);
+  const restoreFocus = useRef(false);
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [active, setActive] = useState(-1);
+  const [addresses, setAddresses] = useState<readonly Address[] | "searching" | "error">();
+  const matches = options.filter((v) => norm(v.name) === norm(value));
+  const selected = selectedId ? options.find((v) => v.id === selectedId) : matches.length === 1 ? matches[0] : undefined;
+  const text = query.trim();
+  const exact = options.some((v) => norm(v.name) === norm(text));
+  const custom = !loading && !failed && !localOnly && !!text && !exact && text.length <= maxLength;
+  const filtered = options.filter((v) => !text || norm(`${v.name} ${v.detail ?? ""}`).includes(norm(text)));
+  const info = (v: PlaceOption) => {
+    const detail = [
+      v.detail !== v.name ? v.detail : "",
+      v.capacity && v.capacity > 0 ? t("Up to {n} people").replace("{n}", String(v.capacity)) : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    return (
+      <>
+        <span className="ui-venue-copy">
+          <strong dir="auto">{v.name}</strong>
+          {detail && <small dir="auto">{detail}</small>}
+        </span>
+        {v.state && (
+          <span className="ui-venue-status" data-status={v.state}>
+            {stateOf(v, t)}
+          </span>
+        )}
+      </>
+    );
   };
-  const apply = () => {
-    if (disabled || !valid || error) return;
-    onChange(proposed);
-    close();
+  const changeOpen = useCallback(
+    (next: boolean, focus = true) => {
+      revision.current++;
+      setAddresses(undefined);
+      setQuery("");
+      setActive(-1);
+      restoreFocus.current = !next && focus;
+      setOpen(next);
+      onOpenChange?.(next);
+    },
+    [onOpenChange],
+  );
+  useLayoutEffect(() => {
+    if (!open && restoreFocus.current) {
+      restoreFocus.current = false;
+      trigger.current?.focus({ preventScroll: true });
+    }
+    if (open) input.current?.focus({ preventScroll: true });
+    return () => {
+      revision.current++;
+    };
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const closeOutside = (e: PointerEvent) => {
+      if (e.target instanceof Node && !field.current?.contains(e.target)) changeOpen(false, false);
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    return () => document.removeEventListener("pointerdown", closeOutside);
+  }, [open, changeOpen]);
+  useEffect(() => {
+    if (active >= 0) list.current?.children.item(active)?.scrollIntoView?.({ block: "nearest" });
+  }, [active]);
+  const pick = (item: PlaceOption) => {
+    if (disabled || placeUnavailable(item) || loading) return;
+    onChange(item.name, item.id);
+    changeOpen(false);
   };
-  const place = (y: number, x: number) => setPoint({ lat: quantize(y, 90), lon: quantize(x, 180) });
+  const applyAddress = (place: string) => {
+    if ((place && (loading || failed)) || localOnly || disabled || place.length > maxLength || (!place && required)) return;
+    onChange(place);
+    changeOpen(false);
+  };
+  const find = async () => {
+    if (!search || text.length < 2 || text.length > 100 || disabled) return;
+    const seq = ++revision.current;
+    setAddresses("searching");
+    try {
+      const results = await search(text);
+      if (seq === revision.current) setAddresses(results.filter((a) => a.place.trim() && a.place.length <= maxLength));
+    } catch {
+      if (seq === revision.current) setAddresses("error");
+    }
+  };
+  const shown = selected?.name ?? (localOnly && selectedId === value ? "" : value);
   return (
-    <div className={`ui-gen-field ui-gen-control ${className}`} data-field="place">
-      <GeneratedField
-        field={{ type: "text", label, maxLength, disabled, required }}
-        value={value}
-        onChange={(v) => {
-          setPoint(undefined);
-          onChange(String(v));
-        }}
-        action={
-          <button
-            type="button"
-            ref={toggle}
-            aria-label={point ? t("Hide Map") : t("Show Map")}
-            disabled={disabled}
-            aria-expanded={!!point}
-            aria-controls={point ? id : undefined}
-            onClick={() => setPoint(point ? undefined : { lat: current.lat, lon: current.lon })}
-          >
-            <MapPin size={17} aria-hidden />
-          </button>
+    <fieldset
+      className={`ui-gen-field ui-gen-control ui-venue ${className}`}
+      ref={field}
+      data-field="place"
+      data-expanded={open}
+      aria-label={label}
+      onBlur={(e) => {
+        if (open && e.relatedTarget instanceof Node && !e.currentTarget.contains(e.relatedTarget)) changeOpen(false, false);
+      }}
+      onKeyDown={(e) => {
+        if (!e.nativeEvent.isComposing && open && e.key === "Escape") {
+          e.stopPropagation();
+          e.preventDefault();
+          changeOpen(false);
         }
-      />
-      {point && (
-        <fieldset
-          id={id}
-          disabled={disabled}
-          aria-label={label}
-          className="ui-gen-map"
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing) return;
-            if (e.key === "Escape") {
-              e.preventDefault();
-              e.stopPropagation();
-              close();
-            } else if (e.key === "Enter" && e.target instanceof HTMLInputElement) {
-              e.preventDefault();
-              e.stopPropagation();
-              apply();
-            }
-          }}
-        >
-          <button
-            className="ui-gen-map-canvas"
-            type="button"
-            aria-label={t("Move Pin")}
-            onClick={(e) => {
-              if (!e.detail) {
-                if (!valid) place(0, 0);
-                return;
-              }
-              const bounds = e.currentTarget.getBoundingClientRect();
-              if (bounds.width && bounds.height)
-                place(90 - (180 * (e.clientY - bounds.top)) / bounds.height, (360 * (e.clientX - bounds.left)) / bounds.width - 180);
-            }}
-            onKeyDown={(e) => {
-              const step = e.shiftKey ? 0.01 : 1;
-              const x = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
-              const y = e.key === "ArrowDown" ? -step : e.key === "ArrowUp" ? step : 0;
-              if (x || y) {
-                e.preventDefault();
-                place((lat ?? 0) + y, (lon ?? 0) + x);
-              }
-            }}
-          >
-            <World />
-            {valid && <span style={{ left: `${(lon + 180) / 3.6}%`, top: `${(90 - lat) / 1.8}%` }} />}
-          </button>
-          <div className="ui-gen-coordinates">
-            {(["lat", "lon"] as const).map((key) => {
-              const label = key === "lat" ? t("Latitude") : t("Longitude");
-              return (
-                <label key={key}>
-                  {label}
-                  <span className="ui-gen-input">
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      dir="ltr"
-                      value={point[key]}
-                      aria-label={label}
-                      maxLength={16}
-                      aria-invalid={!!point[key] && (key === "lat" ? lat : lon) === undefined}
-                      aria-describedby={error ? `${id}-error` : undefined}
-                      onChange={(e) => setPoint({ ...point, [key]: e.target.value.trim().replace(",", ".") })}
-                    />
-                  </span>
-                </label>
-              );
-            })}
+      }}
+    >
+      <button
+        type="button"
+        className="ui-venue-trigger"
+        ref={trigger}
+        hidden={open}
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        disabled={disabled}
+        aria-label={[label, shown, selected && stateOf(selected, t)].filter(Boolean).join(" · ")}
+        onClick={() => changeOpen(!open)}
+      >
+        <MapPin size={18} aria-hidden />
+        {selected ? (
+          info(selected)
+        ) : (
+          <span className="ui-venue-copy">
+            <strong dir="auto" data-empty={!shown}>
+              {shown || (loading ? t("Checking…") : localOnly ? t("Choose Space") : t("Add Location"))}
+            </strong>
+          </span>
+        )}
+        {!open && failed && <small role="status">{t("Couldn’t load spaces.")}</small>}
+        <ChevronDown size={16} aria-hidden />
+      </button>
+      {open && (
+        <div id={id} className="ui-venue-panel">
+          <div className="ui-venue-query">
+            <Search size={16} aria-hidden />
+            <input
+              ref={input}
+              type="text"
+              aria-label={label}
+              autoComplete="off"
+              placeholder={localOnly ? t("Search spaces") : t("Search spaces or enter an address")}
+              maxLength={maxLength}
+              value={query}
+              role="combobox"
+              aria-expanded={true}
+              aria-autocomplete="list"
+              aria-controls={`${id}-list`}
+              aria-activedescendant={filtered[active] ? `${id}-${active}` : undefined}
+              disabled={disabled}
+              onChange={(e) => {
+                revision.current++;
+                setAddresses(undefined);
+                setActive(-1);
+                setQuery(e.target.value);
+              }}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  const dir = e.key === "ArrowDown" ? 1 : -1;
+                  for (let i = 1; i <= filtered.length; i++) {
+                    const index = ((active < 0 && dir === -1 ? 0 : active) + dir * i + filtered.length) % filtered.length;
+                    const next = filtered[index];
+                    if (next && !placeUnavailable(next)) {
+                      setActive(index);
+                      break;
+                    }
+                  }
+                } else if (e.key === "Enter") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const hit =
+                    filtered[active] ?? (filtered.length === 1 && norm(filtered[0]?.name ?? "") === norm(text) ? filtered[0] : undefined);
+                  if (hit) pick(hit);
+                  else if (custom && !filtered.length) applyAddress(text);
+                }
+              }}
+            />
+            <button type="button" aria-label={t("Close")} onClick={() => changeOpen(false)}>
+              <X size={16} aria-hidden />
+            </button>
           </div>
-          {error && (
-            <div id={`${id}-error`} role="alert">
-              {error}
-            </div>
-          )}
-          <div className="ui-gen-actions">
-            {current.lat && (
+          <div className="ui-venue-list" id={`${id}-list`} role="listbox" aria-label={label} ref={list} aria-busy={loading}>
+            {filtered.map((v, i) => (
               <button
                 type="button"
-                onClick={() => {
-                  onChange(current.name);
-                  close();
-                }}
+                key={v.id}
+                id={`${id}-${i}`}
+                role="option"
+                aria-selected={selected?.id === v.id}
+                data-active={active === i}
+                disabled={disabled || loading || placeUnavailable(v)}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => pick(v)}
               >
-                {t("Clear Pin")}
+                {info(v)}
+                {selected?.id === v.id && <Check size={16} aria-hidden />}
               </button>
-            )}
-            <button type="button" onClick={close}>
-              {t("Cancel")}
-            </button>
-            <button type="button" data-use-pin="" disabled={!valid || !!error} onClick={apply}>
-              {t("Use Pin")}
-            </button>
+            ))}
           </div>
-        </fieldset>
+          {loading ? (
+            <small role="status">{t("Checking…")}</small>
+          ) : failed ? (
+            <div className="ui-venue-note">
+              <small role="status">{t("Couldn’t load spaces.")}</small>
+              {retry && (
+                <button type="button" onClick={retry}>
+                  {t("Try Again")}
+                </button>
+              )}
+            </div>
+          ) : !filtered.length && localOnly ? (
+            <small role="status">{t("No matching spaces.")}</small>
+          ) : null}
+          {custom && (
+            <button type="button" data-place-use="" onClick={() => applyAddress(text)}>
+              <MapPin size={16} aria-hidden />
+              {t("Use “{place}”").replace("{place}", () => text)}
+            </button>
+          )}
+          {search && !failed && !loading && !localOnly && text.length >= 2 && text.length <= 100 && !exact && (
+            <button type="button" data-place-search="" onClick={() => void find()} disabled={addresses === "searching"}>
+              <Globe2 size={16} aria-hidden />
+              {addresses === "searching" ? t("Searching…") : addresses === "error" ? t("Retry Search") : t("Search Addresses")}
+            </button>
+          )}
+          {addresses === "error" && <small role="status">{t("Address search unavailable.")}</small>}
+          {Array.isArray(addresses) && !addresses.length && <small role="status">{t("No addresses found.")}</small>}
+          {Array.isArray(addresses) &&
+            addresses.map((a) => (
+              <button
+                type="button"
+                key={JSON.stringify([a.place, a.label])}
+                className="ui-venue-address"
+                onClick={() => applyAddress(a.place)}
+              >
+                {a.label}
+              </button>
+            ))}
+          {!text && !required && !localOnly && value && (
+            <button type="button" data-place-remove="" onClick={() => applyAddress("")}>
+              {t("Remove Location")}
+            </button>
+          )}
+        </div>
       )}
-    </div>
+    </fieldset>
   );
 }

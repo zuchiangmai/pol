@@ -112,19 +112,28 @@ test("date range reads epoch times locally and exposes invalid order without sub
   expect(box.querySelector("[role=alert]")).toBeNull();
 });
 
-test("the offline map is optional, coordinates are checked before an explicit placement", async () => {
+test("a venue picker uses local names, excludes busy slots and binds a real venue id", async () => {
   const changed = vi.fn();
-  await render(<GeneratedPlacePicker label="Place" value="Room" onChange={changed} />);
+  await render(
+    <GeneratedPlacePicker
+      label="Place"
+      value="Room"
+      onChange={changed}
+      options={[
+        { id: "a", name: "Room", detail: "Ground floor", capacity: 8, state: "busy" },
+        { id: "b", name: "Studio", detail: "Upstairs", capacity: 12, state: "available" },
+      ]}
+    />,
+  );
+  expect(box.textContent).toContain("Ground floor");
+  expect(box.querySelector("svg.ui-gen-world,input,iframe")).toBeNull();
   await click("button[aria-expanded]");
-  await enter('input[aria-label="Latitude"]', "99");
-  await enter('input[aria-label="Longitude"]', "0");
-  expect(get<HTMLButtonElement>("[data-use-pin]").disabled).toBe(true);
-  await enter('input[aria-label="Latitude"]', "0");
-  expect(changed).not.toHaveBeenCalled();
-  await press('button[aria-label="Move Pin"]', "ArrowRight");
-  await click("[data-use-pin]");
-  expect(changed).toHaveBeenCalledWith("Room (0, 1)");
-  expect(box.querySelector("img,iframe,a")).toBeNull();
+  expect(get<HTMLButtonElement>("[role=option]").disabled).toBe(true);
+  await enter("input", "Upstairs");
+  await press("input", "ArrowDown");
+  await press("input", "Enter");
+  expect(changed).toHaveBeenCalledWith("Studio", "b");
+  expect(document.activeElement).toBe(get("button[aria-expanded]"));
 });
 
 test("the questionnaire reuses the host schema without nesting forms or copying stale answers", async () => {
@@ -232,23 +241,60 @@ test("a late file read cannot replace the selected image after cancel or replace
   expect(changed).toHaveBeenCalledWith(expect.objectContaining({ name: "new.png" }));
 });
 
-test("coordinates stay local on Escape and Enter commits only the pin", async () => {
-  const changed = vi.fn();
-  const submit = vi.fn();
+test("an unsaved address is discarded on Escape and a custom venue needs a deliberate choice", async () => {
+  const changed = vi.fn(),
+    submit = vi.fn();
   await render(
     <form onSubmit={submit}>
-      <GeneratedPlacePicker label="Place" value="Room (1, 2)" onChange={changed} />
+      <GeneratedPlacePicker label="Venue" value="Room" onChange={changed} />
     </form>,
   );
   await click("button[aria-expanded]");
-  await enter('input[aria-label="Latitude"]', "-1");
-  await press('input[aria-label="Latitude"]', "Escape");
+  await enter("input", "Terrace");
+  await press("input", "Escape");
   expect(changed).not.toHaveBeenCalled();
   expect(document.activeElement).toBe(get("button[aria-expanded]"));
   await click("button[aria-expanded]");
-  expect(get<HTMLInputElement>('input[aria-label="Latitude"]').value).toBe("1");
-  await enter('input[aria-label="Longitude"]', "3");
-  await press('input[aria-label="Longitude"]', "Enter");
-  expect(changed).toHaveBeenCalledWith("Room (1, 3)");
+  await enter("input", "Upstairs");
+  await click("[data-place-use]");
+  expect(changed).toHaveBeenCalledWith("Upstairs");
   expect(submit).not.toHaveBeenCalled();
+});
+
+test("room searches stay local, an explicit address result is discarded if the question has changed", async () => {
+  type Addresses = readonly { label: string; place: string }[];
+  let finish: ((v: Addresses) => void) | undefined;
+  const online = vi.fn(
+    () =>
+      new Promise<Addresses>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const change = vi.fn();
+  await render(
+    <GeneratedPlacePicker
+      label="Location"
+      value="Hall"
+      onChange={change}
+      options={[{ id: "h", name: "Hall", state: "mine" }]}
+      search={online}
+    />,
+  );
+  await click(".ui-venue-trigger");
+  await enter("input", "Hall");
+  await press("input", "Enter");
+  expect(online).not.toHaveBeenCalled();
+  expect(change).not.toHaveBeenCalled();
+  expect(box.querySelector("[data-place-use]")).toBeNull();
+  await enter("input", "Garden");
+  await click("[data-place-search]");
+  expect(online).toHaveBeenCalledWith("Garden");
+  await enter("input", "Street");
+  await act(async () => finish?.([{ label: "Stale address", place: "Garden" }]));
+  expect(box.textContent).not.toContain("Stale address");
+  await act(async () => {
+    document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  });
+  expect(box.querySelector(".ui-venue-panel")).toBeNull();
+  expect(change).not.toHaveBeenCalled();
 });

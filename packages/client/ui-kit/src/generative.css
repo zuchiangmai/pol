@@ -355,7 +355,7 @@
 }
 .ui-gen-control .ui-gen-input > button { margin-inline-end: -8px; }
 .ui-gen-control .ui-gen-input > button[aria-expanded=true] { color: var(--ui-gen-action,var(--ui-accent)); }
-.ui-gen-file, .ui-gen-find, .ui-gen-map {
+.ui-gen-file, .ui-gen-find {
   display: grid;
   margin: 0;
   min-inline-size: 0;
@@ -456,51 +456,6 @@
   background: var(--ui-hover);
   color: var(--ui-ink);
 }
-.ui-gen-map { padding: var(--ui-space-3); gap: var(--ui-space-3); }
-.ui-gen-map-canvas {
-  padding: 0;
-  position: relative;
-  cursor: crosshair;
-  width: 100%;
-  aspect-ratio: 2;
-  border: 0;
-  border-radius: var(--ui-radius-sm);
-  touch-action: manipulation;
-  color: var(--ui-gen-action,var(--ui-accent));
-  background-color: color-mix(in srgb, currentColor 6%, var(--ui-raised));
-}
-.ui-gen-world {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  fill: color-mix(in srgb, currentColor 25%, var(--ui-raised));
-}
-.ui-gen-map-canvas span {
-  position: absolute;
-  width: 12px;
-  height: 12px;
-  transform: translate(-50%,-50%);
-  border-radius: var(--ui-radius-full);
-  border: 2px solid var(--ui-raised);
-  background: currentColor;
-  box-shadow: 0 0 0 1px currentColor;
-}
-.ui-gen-map .ui-gen-actions [data-use-pin] {
-  color: var(--ui-gen-action-text,var(--ui-on-accent));
-  background: var(--ui-gen-action,var(--ui-accent));
-}
-.ui-gen-coordinates {
-  display: grid;
-  grid-template-columns: repeat(2,minmax(0,1fr));
-  gap: var(--ui-space-2);
-}
-.ui-gen-coordinates label {
-  min-width: 0;
-  color: var(--ui-muted);
-  font-size: 13px;
-}
-.ui-gen-coordinates .ui-gen-input { margin-block-start: 4px; padding-inline: 8px; }
 .ui-gen-control .ui-field-box, .ui-gen-control .ui-form-star {
   border-radius: var(--ui-gen-input-radius,var(--ui-radius-md));
   border-color: var(--ui-gen-line,var(--ui-line));
@@ -525,5 +480,12 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .ui-gen-control button, .ui-gen-file { transition: background-color .14s, color .14s, border-color .14s; }
-  .ui-gen-map-canvas span { transition: left .1s, top .1s; }
+}
+
+.ui-gen-field:is(.ui-venue,.ui-gen-people) {
+  --control-input-radius: var(--ui-gen-input-radius,var(--ui-radius-md));
+  --control-input: var(--ui-gen-input,var(--ui-raised));
+  --control-line: var(--ui-gen-line,var(--ui-line));
+  --control-action: var(--ui-gen-action,var(--ui-accent));
+  --control-success: var(--ui-gen-success,var(--ui-ok));
 }

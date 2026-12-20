@@ -72,3 +72,22 @@ test("plugin references use bounded paths and a field on this command", () => {
   ])
     expect(readInteraction({ ...decl.field, interaction: { ...valid, lookup: { ...lookup, ...patch } } })).toBeUndefined();
 });
+
+test("locations can only bind to an existing string, and counts and time paths are checked", () => {
+  const fields = s.object({ name: s.text(), room: s.text(), plan: s.int() }).field;
+  const location = { control: "place", source: "listRooms", binding: "room", expectedField: "plan", search: "suggestions" };
+  const check = (patch: Record<string, unknown>) =>
+    readInteraction({ ...fields, interaction: { action: "publish", fields: { name: { ...location, ...patch } } } });
+  expect(check({})?.fields.name).toEqual(location);
+  for (const patch of [
+    { binding: "name" },
+    { binding: "plan" },
+    { expectedField: "room" },
+    { countField: "missing" },
+    { source: "__proto__" },
+    { search: "constructor" },
+    { localOnly: true },
+  ]) {
+    expect(check(patch)).toBeUndefined();
+  }
+});

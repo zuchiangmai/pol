@@ -103,5 +103,5 @@ export { applySurface, POL_CATALOG, readActivity, reportActivity, type SurfaceMo
 export { GeneratedDateRange, GeneratedQuestionnaire } from "./generated-controls.tsx";
 export { type GeneratedFile, GeneratedFilePicker } from "./generated-file.tsx";
 export { GeneratedPeoplePicker } from "./generated-people.tsx";
-export { GeneratedPlacePicker } from "./generated-place.tsx";
+export { GeneratedPlacePicker, type PlaceOption, placeUnavailable } from "./generated-place.tsx";
 export { GeneratedSurface } from "./generated-surface.tsx";

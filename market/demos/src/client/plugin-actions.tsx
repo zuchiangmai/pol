@@ -2,6 +2,7 @@ import type { AppCommandSummary } from "@pol/app-kit";
 import { interactionFormSchema, normalizeFormAnswers, readInteraction, requiresSecretInput, validateFormAnswers } from "@pol/app-kit";
 import { lang } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
+import { Icon } from "@pol/ui-kit/figures";
 import {
   applySurface,
   GeneratedCard,
@@ -31,6 +32,7 @@ import {
 } from "../model.ts";
 import { actionName, fieldNameOf, ReviewValue } from "./action-review.tsx";
 import { type DemosFace, type DemosTranslator, outcomeErrorMessage, pluginTitleOf } from "./shared.ts";
+import { useVenueOptions, venueRequest } from "./use-venue-options.ts";
 import "./plugin-actions.css";
 
 function own<T>(values: Readonly<Record<string, T>>, key: string): T | undefined {
@@ -88,7 +90,16 @@ function choiceSurface(act: DemosPluginActionItem, selected: string | undefined,
   }
 }
 
-type Lookup = { key: string; name?: string; detail?: string; definition?: unknown; failed?: boolean };
+type Lookup = {
+  key: string;
+  id?: string;
+  start?: number;
+  end?: number;
+  name?: string;
+  detail?: string;
+  definition?: unknown;
+  failed?: boolean;
+};
 function actionForm(
   act: DemosPluginActionItem,
   plugin: AppCommandSummary | undefined,
@@ -131,6 +142,13 @@ function actionForm(
   if (order.has("start") && hintsByKey?.end?.after === "start") order.add("end");
   if (attachment) order.add(attachment[0]);
   const args = new Map<string, unknown>();
+  for (const [key, hint] of Object.entries(hintsByKey ?? {})) {
+    if (hint.control !== "place") continue;
+    order.add(key);
+    if (!hint.binding) continue;
+    hidden.add(hint.binding);
+    if (typeof values[hint.binding] === "string" && values[hint.binding]) args.set(hint.binding, values[hint.binding]);
+  }
   const fields = [...order]
     .filter((key) => isActionField(key) && !hidden.has(key))
     .map((key) => {
@@ -218,17 +236,31 @@ function actionForm(
   };
 }
 
+function when(start: unknown, end: unknown) {
+  if (typeof start !== "number" || !Number.isFinite(new Date(start).getTime())) return "";
+  const date = new Intl.DateTimeFormat(lang(), {
+    month: "long",
+    day: "numeric",
+    weekday: "short",
+    ...(new Date().getFullYear() === new Date(start).getFullYear() ? {} : { year: "numeric" }),
+  });
+  const time = new Intl.DateTimeFormat(lang(), { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const from = [date.format(start), time.format(start)].join(" · ");
+  if (typeof end !== "number" || end <= start || !Number.isFinite(new Date(end).getTime())) return from;
+  if (new Date(start).toDateString() === new Date(end).toDateString()) return `${from}–${time.format(end)}`;
+  return `${from} – ${date.format(end)} · ${time.format(end)}`;
+}
 function bookingSummary(args: Record<string, unknown>) {
   const { space, title, start, end } = args;
-  if (typeof space !== "string" || typeof title !== "string" || typeof start !== "number" || typeof end !== "number") return;
-  if (!(start < end) || !Number.isFinite(new Date(start).getTime()) || !Number.isFinite(new Date(end).getTime())) return;
-  const time = new Intl.DateTimeFormat(lang(), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  if (typeof space !== "string" || typeof title !== "string" || typeof start !== "number") return;
+  if (!when(start, end)) return;
+
   return (
     <div className="dm-booked">
       <span dir="auto">
         {space} · {title}
       </span>
-      <span>{time.formatRange(start, end)}</span>
+      <span>{when(start, end)}</span>
     </div>
   );
 }
@@ -291,6 +323,7 @@ function ActionProposal({
   const [running, setRunning] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const [failure, setFailure] = useState<string>();
+  const [changedSpace, setChangedSpace] = useState(false);
   const [files, setFiles] = useState<Record<string, GeneratedFile | undefined>>({});
   const [reading, setReading] = useState<Record<string, boolean>>({});
   const [lookups, setLookups] = useState<Record<string, Lookup>>({});
@@ -331,8 +364,9 @@ function ActionProposal({
     };
   };
 
-  const setField = (act: DemosPluginActionItem, field: string, value: unknown): void => {
+  const setField = (act: DemosPluginActionItem, field: string, value: unknown, related: Record<string, unknown> = {}): void => {
     setFailure(undefined);
+    setChangedSpace(false);
     const declaration = readInteraction(pluginMap.get(act.app)?.commands[act.command]?.args);
     const clear =
       declaration?.lookup?.field === field
@@ -342,18 +376,41 @@ function ActionProposal({
               .map(([k]) => [k, undefined]),
           )
         : {};
-    feedback(act, "edited", { ...effectiveArgsFor(act), [field]: value, ...clear });
+    feedback(act, "edited", { ...effectiveArgsFor(act), [field]: value, ...related, ...clear });
     setEditedArgsByAction((prev) => ({
       ...prev,
-      [act.id]: { ...own(prev, act.id), [field]: value, ...clear },
+      [act.id]: { ...own(prev, act.id), [field]: value, ...related, ...clear },
     }));
   };
-  const forms = preview.actions.map((act) => {
+  const proposals = preview.actions.map((act) => {
     const form = actionForm(act, pluginMap.get(act.app), effectiveArgsFor(act), own(files, act.id), own(lookups, act.id));
+    const places = form.fields.flatMap(({ key, rule }) =>
+      rule?.control === "place" && rule.source ? [venueRequest(job, act, key, rule, form.args, form.current?.name, form.current?.id)] : [],
+    );
     return {
       ...form,
+      places,
       surface: choiceSurface(act, own(selectedChoiceByAction, act.id), `${deliverable.id}-${act.id}`, form.args),
     };
+  });
+  const venues = useVenueOptions(cards, dismissed ? [] : proposals.flatMap((p) => (signed(p.act) ? [] : p.places)));
+  const forms = proposals.map((form) => {
+    const args = { ...form.args };
+    let valid = form.valid;
+    const selections = new Map(
+      form.places.map((req) => {
+        const option = venues.options(req);
+        const key = req.source.field;
+        const hint = form.declaration?.fields[key];
+        if (option.selected && hint?.binding) {
+          args[hint.binding] = option.selected.id;
+          args[key] = option.selected.name;
+        }
+        if (option.invalid && (hint?.localOnly || req.selectedId || req.name.trim())) valid = false;
+        return [key, option] as const;
+      }),
+    );
+    return { ...form, selections, args, valid };
   });
   const queries = JSON.stringify(
     forms
@@ -412,7 +469,7 @@ function ActionProposal({
               : verb === "publish" || (single?.app === "events" && single.command === "create")
                 ? t("Publish Event")
                 : t("Sign & Run");
-  const slotKey = (id: string, args: Record<string, unknown>) => JSON.stringify([id, args.space, args.start, args.end]);
+  const slotKey = (id: string, args: Record<string, unknown>) => JSON.stringify([id, args.space, args.place, args.start, args.end]);
   const slotTaken = !!blockedSlot && checkedActions.some(({ act, args }) => slotKey(act.id, args) === blockedSlot);
   const receiptLabel =
     verb === "book"
@@ -428,6 +485,7 @@ function ActionProposal({
               : t("Signed Off");
   const canRun =
     !slotTaken &&
+    !venues.open &&
     !uncertain &&
     !dismissed &&
     !locked &&
@@ -438,11 +496,24 @@ function ActionProposal({
     if (!canRun || inFlight.current) return;
     inFlight.current = true;
     setRunning(true);
+    setChangedSpace(false);
     setFailure(undefined);
     try {
-      for (const { act, args } of checkedActions) {
+      for (const { act, args, places, selections } of checkedActions) {
         const file = own(files, act.id);
         feedback(act, "confirmed", args);
+        for (const place of places) {
+          const selected = selections.get(place.source.field)?.selected;
+          if (!selected || !cards?.venues) continue;
+          const fresh = await cards.venues(place.source, { ...place.filter, id: selected.id }).catch(() => []);
+          const latest = fresh.find((v) => v.id === selected.id);
+          if (!latest || latest.state !== selected.state || latest.name !== selected.name || latest.capacity !== selected.capacity) {
+            venues.retry();
+            cards.change({ job, surface: deliverable.id, action: act.id, phase: "failed", args });
+            setChangedSpace(true);
+            return;
+          }
+        }
         const request = {
           job,
           deliverableId: deliverable.id,
@@ -455,12 +526,14 @@ function ActionProposal({
         if (!res.ok) {
           if (
             res.error.code === "conflict" &&
-            res.error.field === "start" &&
-            act.command === "book" &&
+            (res.error.field === "start" ||
+              ("conflict" in res.error && isPlainRecord(res.error.conflict) && res.error.conflict.space === args.space)) &&
+            (act.command === "book" || act.command === "create") &&
             typeof args.start === "number" &&
-            typeof args.end === "number"
+            (args.end === undefined || typeof args.end === "number")
           ) {
             setBlockedSlot(slotKey(act.id, args));
+            venues.retry();
             return;
           }
           if (res.error.code === "outcome_unknown") setUncertain(true);
@@ -542,23 +615,25 @@ function ActionProposal({
         </p>
       ) : null}
 
-      {forms.map(({ act, fields, surface, invalidTime, args, ref, current, def, declaration }) => {
+      {forms.map(({ act, fields, surface, invalidTime, args, ref, current, def, declaration, selections }) => {
         const done = signed(act);
         const multi = forms.length > 1;
+        const clash = [...selections.values()].find((v) => v.invalid && !v.props.loading && !v.props.failed);
         const target = (
           <span className="dm-action-target">
             {pluginTitleOf(act.app, pluginMap.get(act.app)?.title, undefined, t)} · {actionName(act.command, t)}
           </span>
         );
         if (done && !multi) {
-          if (signedHere.has(act.id) && act.app === "spaces" && act.command === "book") {
-            const summary = bookingSummary({ ...args, space: current?.name ?? args.space });
+          if (signedHere.has(act.id) && (declaration?.action === "publish" || (act.app === "spaces" && act.command === "book"))) {
+            const summary = bookingSummary({ ...args, space: current?.name ?? args.place });
             if (summary) return <div key={act.id}>{summary}</div>;
           }
           if (current?.name)
             return (
               <div className="dm-booked" key={act.id}>
-                <span dir="auto">{current.name}</span>
+                <span dir="auto">{[current.name, current.detail].filter(Boolean).join(" · ")}</span>
+                {current.start !== undefined && <span>{when(current.start, current.end)}</span>}
               </div>
             );
           const first = signedHere.has(act.id) && fields.find((field) => !field.complex && field.text.trim());
@@ -574,7 +649,14 @@ function ActionProposal({
           );
         }
         return (
-          <fieldset key={act.id} disabled={locked} className="dm-action-item" data-action-id={act.id} aria-label={act.label}>
+          <fieldset
+            key={act.id}
+            data-action={declaration?.action}
+            disabled={locked}
+            className="dm-action-item"
+            data-action-id={act.id}
+            aria-label={act.label}
+          >
             {(multi || !declaration) && (
               <div className="dm-row">
                 {multi ? (
@@ -602,10 +684,11 @@ function ActionProposal({
                 {target}
               </div>
             )}
-            {!done && current?.name && !own(editing, act.id) ? (
+            {!done && current?.name && !selections.has(declaration?.lookup?.field ?? "") && !own(editing, act.id) ? (
               <div className="dm-place-ref">
                 <div>
-                  <strong dir="auto">{current.name}</strong>
+                  {current.name !== preview.title && !preview.title.endsWith(current.name) && <strong dir="auto">{current.name}</strong>}
+                  {current.start !== undefined && <span>{when(current.start, current.end)}</span>}
                   {current.detail && current.detail !== current.name ? <span dir="auto">{current.detail}</span> : null}
                 </div>
                 {declaration?.lookup?.editable ? (
@@ -623,6 +706,7 @@ function ActionProposal({
                   const choice = act.choices?.find((c) => c.id === v);
                   if (!choice) return;
                   feedback(act, "selected", { ...args, ...choice.args }, choice.id);
+                  setChangedSpace(false);
                   setSelectedChoiceByAction((prev) => ({ ...prev, [act.id]: choice.id }));
                   setEditedArgsByAction((prev) => ({
                     ...prev,
@@ -639,6 +723,7 @@ function ActionProposal({
               <div className="dm-schema-fields">
                 {fields.map(({ rule, key, label, required, choices, numeric, boolean, multiline, complex, text, valid, value }) => {
                   if (
+                    rule?.control !== "place" &&
                     (key === declaration?.lookup?.field || (declaration?.lookup?.form && key === declaration.lookup.argument)) &&
                     ref &&
                     !own(editing, act.id) &&
@@ -659,6 +744,22 @@ function ActionProposal({
                             : fieldNameOf(key, t));
                   const update = (next: unknown) => setField(act, key, next);
                   const props = { label: caption, required, t, className: "dm-schema-field" };
+                  if (key === "title" && declaration?.action === "publish" && rule?.control === "text") {
+                    return (
+                      <div className="dm-action-name" key={key} data-field="text">
+                        <input
+                          type="text"
+                          dir="auto"
+                          value={text}
+                          required={required}
+                          aria-label={caption}
+                          placeholder={caption}
+                          maxLength={rule.maxLength}
+                          onChange={(e) => update(e.target.value)}
+                        />
+                      </div>
+                    );
+                  }
                   if (rule?.control === "file")
                     return (
                       <GeneratedFilePicker
@@ -686,8 +787,23 @@ function ActionProposal({
                         onChange={update}
                       />
                     );
-                  if (rule?.control === "place")
-                    return <GeneratedPlacePicker key={key} {...props} maxLength={rule.maxLength ?? 120} value={text} onChange={update} />;
+                  if (rule?.control === "place") {
+                    const selection = selections.get(key);
+                    const read = cards?.addresses;
+                    const source = { job, app: act.app, command: act.command, field: key };
+                    return (
+                      <GeneratedPlacePicker
+                        key={key}
+                        {...props}
+                        {...selection?.props}
+                        localOnly={rule.localOnly}
+                        maxLength={rule.maxLength ?? 120}
+                        value={rule.localOnly ? (current?.name ?? "") : text}
+                        search={rule.search && read ? (query) => read(source, query, lang()) : undefined}
+                        onChange={(name, id) => setField(act, key, rule.localOnly ? id : name, rule.binding ? { [rule.binding]: id } : {})}
+                      />
+                    );
+                  }
                   if (rule?.control === "people")
                     return (
                       <GeneratedPeoplePicker
@@ -714,6 +830,7 @@ function ActionProposal({
                           }}
                           onChange={(range) => {
                             setFailure(undefined);
+                            setChangedSpace(false);
                             feedback(act, "edited", { ...args, start: range.start, end: range.end });
                             setEditedArgsByAction((prev) => ({
                               ...prev,
@@ -722,15 +839,13 @@ function ActionProposal({
                           }}
                         />
                       );
-                      if (!surface) return rangeControl;
-                      const date =
-                        typeof args.start === "number" && Number.isFinite(new Date(args.start).getTime())
-                          ? new Intl.DateTimeFormat(lang(), { month: "short", day: "numeric", weekday: "short" }).format(args.start)
-                          : "";
+                      if (typeof args.start !== "number" || !Number.isFinite(new Date(args.start).getTime())) return rangeControl;
+                      const date = when(args.start, args.end);
                       return (
-                        <details className="dm-edit-time" key={key}>
-                          <summary>
-                            {date} · {t("Change Time")}
+                        <details className="dm-edit-time" key={key} open={invalidTime || undefined}>
+                          <summary className="ui-gen-input">
+                            <Icon name="a-cal" />
+                            <span>{date}</span>
                           </summary>
                           {rangeControl}
                         </details>
@@ -779,8 +894,20 @@ function ActionProposal({
                 })}
               </div>
             ) : null}
+            {!done && !slotTaken && !failure && !venues.open && changedSpace && !clash && (
+              <small className="dm-time-conflict" role="alert">
+                {t("Check the updated space before confirming.")}
+              </small>
+            )}
+            {!done && !slotTaken && !failure && !venues.open && clash && (
+              <small role="status" className="dm-time-conflict">
+                {clash.missing ? t("Choose Space") : t("Choose a different time or space.")}
+              </small>
+            )}
             {def && !def.open && !done ? <div role="alert">{t("Form unavailable.")}</div> : null}
-            {ref && !done && own(lookups, act.id)?.key !== ref ? <small role="status">{t("Checking…")}</small> : null}
+            {ref && !done && !selections.has(declaration?.lookup?.field ?? "") && own(lookups, act.id)?.key !== ref ? (
+              <small role="status">{t("Checking…")}</small>
+            ) : null}
             {ref && !done && own(lookups, act.id)?.key === ref && own(lookups, act.id)?.failed ? (
               <div role="alert">
                 {t("Couldn’t load questions.")}{" "}
@@ -810,6 +937,7 @@ function ActionProposal({
             onClick={() => {
               if (!inFlight.current) {
                 for (const f of checkedActions) feedback(f.act, "cancelled", f.args);
+                venues.close();
                 setDismissed(true);
               }
             }}

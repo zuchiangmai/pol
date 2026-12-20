@@ -167,3 +167,82 @@ test("a new plugin can resolve its own display data but cannot turn a lookup int
   stale = true;
   await expect(lookup()).rejects.toThrow("Check the selection.");
 });
+
+test("venue reads follow only the declared local command and drop private fields and late pages", async () => {
+  const snap: CardSnapshot = {
+    city: "city",
+    me: "ada",
+    activeBot: { scope: "self", id: "pol", plugins: ["library"] },
+    canManageCity: true,
+    active: { job: "draft", owner: "ada", bot: "pol", scope: "self", deliverables: [] },
+    disabledPlugins: [],
+    plugins: [],
+  };
+  let current = snap;
+  let change = false;
+  let confirm = false;
+  const calls: unknown[] = [];
+  const { cards } = deviceCards(
+    interactionQueue(),
+    () => current,
+    {
+      async listApps() {
+        return [];
+      },
+      async describeApp() {
+        return {
+          app: "library",
+          title: "Library",
+          summary: "",
+          commands: {
+            reserve: {
+              doc: "Reserve",
+              effect: "write",
+              confirm: true,
+              args: {
+                type: "map",
+                fields: { office: { type: "string" } },
+                interaction: { action: "book", fields: { office: { control: "place", source: "locations", localOnly: true } } },
+              },
+            },
+            locations: {
+              doc: "Find",
+              effect: "read",
+              confirm,
+              args: { type: "map", fields: { cursor: { type: "string" }, start: { type: "integer" } } },
+            },
+          },
+        };
+      },
+      async invoke(app, name, args) {
+        calls.push([app, name, args]);
+        if (!Object.hasOwn(args, "cursor"))
+          return { ok: true, data: { items: [{ id: "a", name: "First", author: "hidden" }], nextCursor: "a" } };
+        if (change) current = { ...snap, city: "changed" };
+        return { ok: true, data: { items: [{ id: "b", name: "Second", state: "busy", description: "hidden" }] } };
+      },
+    },
+    async () => {
+      throw new Error("No writes");
+    },
+  );
+  const source = { job: "draft", app: "library", command: "reserve", field: "office" };
+  const read = () => cards.venues?.(source, { start: 20 });
+  expect(await read()).toEqual([
+    { id: "a", name: "First" },
+    { id: "b", name: "Second", state: "busy" },
+  ]);
+  expect(calls).toEqual([
+    ["library", "locations", { start: 20 }],
+    ["library", "locations", { start: 20, cursor: "a" }],
+  ]);
+  await expect(cards.addresses?.(source, "test", "en")).rejects.toThrow();
+  await expect(cards.venues?.({ ...source, field: "notDeclared" }, {})).rejects.toThrow();
+  confirm = true;
+  await expect(read()).rejects.toThrow();
+  expect(calls).toHaveLength(2);
+  confirm = false;
+  change = true;
+  await expect(read()).rejects.toThrow();
+  expect(calls).toHaveLength(4);
+});

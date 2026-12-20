@@ -727,3 +727,177 @@ test("a space proposal updates both timestamps together and runs only the review
   await vi.waitFor(() => expect(runAction).toHaveBeenCalledOnce());
   expect(JSON.parse(runAction.mock.calls[0]?.[0].argsJson)).toEqual({ ...action.args, start: start + 4 * hour, end: start + 5 * hour });
 });
+
+test("a booking slug resolves through the plugin before comparing identically named rooms", async () => {
+  const action = { app: "spaces", command: "book", label: "Book", args: { space: "garden-long", start: 500, end: 1500 } };
+  const deliverable = {
+    id: "booking",
+    title: "Book",
+    summary: "",
+    kind: "plugin_actions" as const,
+    body: JSON.stringify({ actions: [action] }),
+    createdAt: 1,
+    blobs: [],
+  };
+  const preview = previewDeliverable(deliverable);
+  if (preview.kind !== "plugin_actions") throw new Error("Missing proposal");
+  const run = vi.fn().mockResolvedValue({ ok: true, data: { executed: true } });
+  const change = vi.fn();
+  const host = render(
+    <InlinePluginActionsCard
+      job="room"
+      deliverable={deliverable}
+      preview={preview}
+      cards={{
+        change,
+        form: async () => ({ name: "Garden", detail: "West", id: "hall" }),
+        venues: async () => [
+          { id: "a", name: "Garden", detail: "East", state: "busy" },
+          { id: "hall", name: "Garden", detail: "West", state: "available" },
+        ],
+        upload: vi.fn(),
+        telegram: vi.fn(),
+      }}
+      plugins={[
+        {
+          app: "spaces",
+          title: "Spaces",
+          summary: "",
+          commands: {
+            book: {
+              doc: "",
+              effect: "write",
+              confirm: true,
+              args: {
+                type: "map",
+                req: ["space", "start", "end"],
+                fields: { space: { type: "string" }, start: { type: "integer" }, end: { type: "integer" } },
+                interaction: {
+                  action: "book",
+                  lookup: { command: "show", field: "space", argument: "id", id: "space.id", name: "space.name" },
+                  fields: {
+                    space: { control: "place", localOnly: true, source: "venueOptions" },
+                    start: { control: "datetime" },
+                    end: { control: "datetime", after: "start" },
+                  },
+                },
+              },
+            },
+          },
+        },
+      ]}
+      receipts={[]}
+      cityClosed={false}
+      busy={false}
+      runAction={run}
+      t={(s) => s}
+    />,
+  );
+  await vi.waitFor(() => expect(host.querySelector("[data-status=available]")).not.toBeNull());
+  expect(host.textContent).toContain("West");
+  expect(host.textContent).not.toMatch(/East|garden-long/);
+  get("[data-generated-primary]").click();
+  await vi.waitFor(() => expect(run).toHaveBeenCalledOnce());
+  expect(JSON.parse(run.mock.calls[0]?.[0].argsJson)).toEqual(action.args);
+});
+
+test("event proposals check expected attendance, unlink free text and retire a stale venue even without an end time", async () => {
+  const action = { app: "events", command: "create", label: "Publish", args: { place: "Room", space: "hall", plan: 8, start: 900 } };
+  const deliverable = {
+    id: "event",
+    title: "Event",
+    summary: "",
+    kind: "plugin_actions" as const,
+    body: JSON.stringify({ actions: [action] }),
+    createdAt: 1,
+    blobs: [],
+  };
+  const preview = previewDeliverable(deliverable);
+  if (preview.kind !== "plugin_actions") throw new Error("Missing proposal");
+  const run = vi.fn().mockResolvedValue({ ok: false, error: { code: "conflict", conflict: { space: "long" } } });
+  const change = vi.fn();
+  const counts: number[] = [];
+  const host = render(
+    <InlinePluginActionsCard
+      job="room"
+      deliverable={deliverable}
+      preview={preview}
+      cards={{
+        change,
+        form: vi.fn(),
+        venues: async (_source, { count }) => {
+          if (count !== undefined) counts.push(count);
+          return [
+            { id: "hall", name: "Room", state: "small" },
+            { id: "long", name: "Gallery", state: run.mock.calls.length ? "busy" : "available" },
+          ];
+        },
+        upload: vi.fn(),
+        telegram: vi.fn(),
+      }}
+      plugins={[
+        {
+          app: "events",
+          title: "Events",
+          summary: "",
+          commands: {
+            create: {
+              doc: "",
+              effect: "write",
+              confirm: true,
+              args: {
+                type: "map",
+                req: ["start"],
+                fields: {
+                  space: { type: "string" },
+                  place: { type: "string" },
+                  start: { type: "integer" },
+                  end: { type: "integer" },
+                  plan: { type: "integer" },
+                },
+                interaction: {
+                  action: "publish",
+                  fields: {
+                    place: { control: "place", binding: "space", expectedField: "plan", source: "venueOptions" },
+                    start: { control: "datetime" },
+                    end: { control: "datetime", after: "start" },
+                    plan: { control: "stepper" },
+                  },
+                },
+              },
+            },
+          },
+        },
+      ]}
+      receipts={[]}
+      cityClosed={false}
+      busy={false}
+      runAction={run}
+      t={(s) => s}
+    />,
+  );
+  const submit = () => host.querySelector<HTMLButtonElement>("[data-generated-primary]");
+  await vi.waitFor(() => expect(host.querySelector("[data-status=small]")).not.toBeNull());
+  expect(counts).toEqual([8]);
+  expect(submit()?.disabled).toBe(true);
+  expect(host.textContent).not.toContain("hall");
+  get(".ui-venue-trigger").click();
+  await vi.waitFor(() => expect(host.querySelector("[role=option]:not([disabled])")).not.toBeNull());
+  get("[role=option]:not([disabled])").click();
+  await vi.waitFor(() => expect(submit()?.disabled).toBe(false));
+  submit()?.click();
+  await vi.waitFor(() => expect(host.querySelector("[data-status=busy]")).not.toBeNull());
+  expect(submit()?.disabled).toBe(true);
+  expect(host.textContent).not.toMatch(/Available|Try Again/);
+  expect(JSON.parse(run.mock.calls[0]?.[0].argsJson)).toEqual({ ...action.args, space: "long", place: "Gallery" });
+  get(".ui-venue-trigger").click();
+  await vi.waitFor(() => expect(host.querySelector("[role=listbox][aria-busy=false]")).not.toBeNull());
+  const input = get(".ui-venue-query input");
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "North entrance");
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  await vi.waitFor(() => expect(host.querySelector("[data-place-use]")).not.toBeNull());
+  get("[data-place-use]").click();
+  await vi.waitFor(() => expect(submit()?.disabled).toBe(false));
+  const last = JSON.parse(JSON.stringify(change.mock.calls.at(-1)?.[0]?.args));
+  expect(last).toEqual({ place: "North entrance", plan: 8, start: 900 });
+});

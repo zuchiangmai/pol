@@ -4633,7 +4633,33 @@
   "2dbuzyt09sd": "请缩短地点名称。",
   "1k9urgr2bx8": "开始",
   "0c214cub0o3": "结束",
-  "1bm5zscauco": "取消"
+  "1bm5zscauco": "取消",
+  "05oh4lfelwg": "可用",
+  "1nalkmqawpe": "需审批",
+  "24f1aoe3n49": "你已预约",
+  "0q5tfwhef0i": "审批中",
+  "1hikkpwixsm": "不可用",
+  "1p9jwkp4ebc": "人数超限",
+  "07inl99p54w": "最多 {n} 人",
+  "23cyz5p1uz1": "搜索空间或输入地址",
+  "0j8ugwohyzy": "添加地点",
+  "0c8e0d248zb": "使用“{place}”",
+  "1r0muke0y3x": "查询中…",
+  "18wfwzajsw7": "选择空间",
+  "2831necx1nj": "搜索空间",
+  "1ck1xvxhugj": "暂时无法加载空间。",
+  "149bitjuv60": "重试",
+  "0pcotfrtaq9": "未找到匹配的空间。",
+  "0w1gq0z0lu9": "搜索中…",
+  "2684kdv4xjb": "重新搜索",
+  "297ua0d21ut": "在线搜索地址",
+  "0jsk23joho4": "暂时无法搜索地址。",
+  "1pt2ta3jz97": "未找到地址。",
+  "0zq5vck5o69": "移除地点",
+  "1eystbqfqpi": "成员",
+  "183cwjcvfrn": "未找到匹配的成员。",
+  "0qq9fja5a1e": "请选择一位成员。",
+  "0or38tf1q4t": "已占用"
  },
  "pol-push": {
   "01586hzte0x": "AI",
@@ -10166,6 +10192,8 @@
   "1ajuoro6znp": "已创建",
   "072yctbp7rt": "已上传",
   "21fag3wauda": "已取消",
-  "0al9dqvt8go": "暂时无法读取所选内容。"
+  "0al9dqvt8go": "暂时无法读取所选内容。",
+  "1qvhww9r85z": "请换个时间或场地。",
+  "22yyslpnxp4": "场地状态已变，请重新核对。"
  }
 }

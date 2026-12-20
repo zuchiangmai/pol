@@ -25,6 +25,7 @@ import {
   EventCapabilities,
   type EventSource,
   EventsTable,
+  evaluateSpaceForPerson,
   eventCredits,
   FileMaterials,
   type FileRef,
@@ -105,7 +106,7 @@ import {
   WHY_MAX,
 } from "./model.ts";
 import { eventKeyOf, hasControls, publicEventOf } from "./select.ts";
-import { eventFormsUnit, eventsProofUnit, eventsUnit } from "./units.ts";
+import { eventFormsUnit, eventsProofUnit, eventsUnit, eventVenuesUnit } from "./units.ts";
 
 export const OPTIONAL = ["svc.link", "svc.geo", "svc.sola"] as const;
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "pod" | "data" | "files" | "keys", (typeof OPTIONAL)[number]>;
@@ -1121,7 +1122,29 @@ export function eventsBundleOf(ctx: Ctx): {
     return written;
   };
 
+  const registerVenues = () => ctx.projections.register(eventVenuesUnit(cityDid));
+  let venueSlice: ReturnType<typeof registerVenues> | undefined;
+
   const commands = eventsCommands({
+    async readVenues() {
+      venueSlice ??= registerVenues();
+      await Promise.all([unitReady(venueSlice), unitReady(slice), unitReady(formSlice)]);
+      const view = ctx.city.source.getSnapshot();
+      const at = now();
+      if (!view.did || view.did !== cityDid || !view.loaded) return { spaces: [], holds: [], now: at, me: "" };
+      const { spaces, holds, policies, cohorts } = venueSlice.getSnapshot().fold(view, at, calendar.getSnapshot());
+      return {
+        spaces,
+        holds,
+        policies,
+        cohorts,
+        now: at,
+        me: view.me ?? "",
+        closed: view.closed !== undefined,
+        accessBySpace: new Map(spaces.map((sp) => [sp.id, evaluateSpaceForPerson(view, sp, policies?.get(sp.id), cohorts, view.me)])),
+        screenDefs: formsSnap.getSnapshot().defs,
+      };
+    },
     async readState() {
       await load();
       return {

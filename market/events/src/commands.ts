@@ -11,6 +11,7 @@ import {
   creatorMatches,
   defaultEventFeedbackDef,
   defineCommands,
+  effectiveSpaceEnd,
   eventCredits,
   eventIdentity,
   interactionForm,
@@ -26,6 +27,10 @@ import {
   type Schema,
   s,
   shortCodeOfId,
+  type VenueBoard,
+  venueOptions,
+  venueOptionsArgs,
+  venueOptionsResult,
   withInteraction,
 } from "@pol/app-kit";
 import { exportGuestsData } from "./guests.ts";
@@ -56,6 +61,7 @@ interface EventsStateRead {
 
 interface EventsCommandOps {
   readState(): Promise<EventsStateRead>;
+  readVenues?(): Promise<VenueBoard>;
   queryRange(from: number, until: number, limit?: number): Promise<readonly Ev[]>;
   handles(): Promise<ReadonlyMap<string, string>>;
   setPref(key: string, value: string): Promise<void>;
@@ -121,7 +127,15 @@ const agendaPartSchema = s.object({
   use: s.optional(s.string(64)),
 });
 
-const eventLookup = { field: "event", command: "show", argument: "event", name: "view.event.title", detail: "view.event.place" } as const;
+const eventLookup = {
+  field: "event",
+  command: "show",
+  argument: "event",
+  name: "view.event.title",
+  detail: "view.event.place",
+  start: "view.event.start",
+  end: "view.event.end",
+} as const;
 const signupTarget = s.object({ event: s.doc(s.text(256), "Event short code, slug, key, or ID") });
 const personalSignup = {
   ...signupTarget,
@@ -832,6 +846,18 @@ export function eventsCommands(ops: EventsCommandOps) {
           };
         }),
     }),
+    venueOptions: cmd({
+      doc: "Find up to 20 local venues by name, address, time and group size.",
+      effect: "read",
+      args: venueOptionsArgs,
+      ret: venueOptionsResult,
+      run: (args) =>
+        guard("Check local device storage and retry events.venueOptions.", async () => {
+          const board = await ops.readVenues?.();
+          const query = args.start !== undefined && args.end === undefined ? { ...args, end: effectiveSpaceEnd(args.start) } : args;
+          return { ok: true, data: board ? venueOptions(board, query) : { items: [] } };
+        }),
+    }),
     spaces: cmd({
       doc: "List city spaces and active space hold counts known locally.",
       effect: "read",
@@ -1002,7 +1028,15 @@ export function eventsCommands(ops: EventsCommandOps) {
             title: { control: "text", maxLength: TITLE_MAX },
             start: { control: "datetime" },
             end: { control: "datetime", after: "start" },
-            place: { control: "place", maxLength: 120 },
+            place: {
+              control: "place",
+              maxLength: 120,
+              source: "venueOptions",
+              binding: "space",
+              search: "places",
+              countField: "cap",
+              expectedField: "plan",
+            },
             cap: { control: "stepper", min: 1, max: PLAN_MAX },
             plan: { control: "stepper", min: 1, max: PLAN_MAX },
             approve: { control: "boolean" },

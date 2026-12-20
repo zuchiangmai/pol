@@ -1,4 +1,4 @@
-import type { ActionOutcome } from "@pol/app-kit";
+import type { ActionOutcome, Infer, venueOptionsArgs, venueOptionsResult } from "@pol/app-kit";
 import { type CardFeedback, type CardPhase, sanitizeFeedback } from "@pol/app-kit";
 import type { RunPluginActionInput, RunPluginActionResult } from "./commands.ts";
 import type { DemosSnapshot } from "./model.ts";
@@ -18,18 +18,33 @@ interface CardInteraction {
   readonly job: string;
   readonly surface: string;
   readonly action?: string;
-  readonly phase: Extract<CardPhase, "selected" | "edited" | "cancelled" | "resumed" | "confirmed">;
+  readonly phase: Extract<CardPhase, "selected" | "edited" | "cancelled" | "resumed" | "confirmed" | "failed">;
   readonly choice?: string;
   readonly args?: Readonly<Record<string, unknown>>;
 }
+export type VenueQuery = Infer<typeof venueOptionsArgs>;
+export type VenueList = Infer<typeof venueOptionsResult>["items"];
+export interface PlaceSource {
+  job: string;
+  app: string;
+  command: string;
+  field: string;
+}
 export interface CardBridge {
+  venues?(source: PlaceSource, input: VenueQuery): Promise<VenueList>;
+  addresses?(source: PlaceSource, query: string, lang: string): Promise<readonly { label: string; place: string }[]>;
   change(item: CardInteraction): void;
   telegram(bot: string): (command: string, phase: CardPhase) => void;
   upload(
     input: RunPluginActionInput,
     file: { bytes: Uint8Array; type: string; name: string },
   ): Promise<ActionOutcome<RunPluginActionResult>>;
-  form(job: string, app: string, command: string, id: string): Promise<{ name: string; detail: string; definition?: unknown } | undefined>;
+  form(
+    job: string,
+    app: string,
+    command: string,
+    id: string,
+  ): Promise<{ name: string; detail: string; id?: string; start?: number; end?: number; definition?: unknown } | undefined>;
 }
 
 export function currentCardScope(snapshot: CardSnapshot): CardScope | undefined {

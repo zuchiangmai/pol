@@ -1,4 +1,4 @@
-import { draftSchedule, RECAP_BOT, recapDelay } from "@pol/app-kit";
+import { draftSchedule, RECAP_BOT, readInteraction, recapDelay } from "@pol/app-kit";
 import { Button } from "@pol/ui-kit/button";
 import { GeneratedSurface, readActivity } from "@pol/ui-kit/generative";
 import { Unsent } from "@pol/ui-kit/unsent";
@@ -1016,10 +1016,14 @@ export function HomeChatStage({
                       return (
                         <InlinePluginActionsCard
                           people={
-                            parsed.actions.some((a) => a.app === "events")
+                            parsed.actions.some((a) =>
+                              Object.values(
+                                readInteraction(snap.plugins.find((p) => p.app === a.app)?.commands[a.command]?.args)?.fields ?? {},
+                              ).some((h) => h.control === "people"),
+                            )
                               ? (snap.residents ?? []).map((did) => {
                                   const h = names.handle(did);
-                                  return { value: did, label: names.of(did), ...(h ? { detail: "@" + h.replace(/^@+/, "") } : {}) };
+                                  return { value: did, label: names.of(did), ...(h ? { detail: `@${h.replace(/^@+/, "")}` } : {}) };
                                 })
                               : []
                           }
