@@ -1,6 +1,8 @@
 # City Board on a Pol host
 
-City Board coordinates public replay work for one city. It runs inside the existing Pol host. The [workflow kernel](../../vendor/dsh-kanban/README.md) keeps attempts, stage history, reviews, and recovery state in `workflow.sqlite`. The host keeps methods, releases, assignments, room messages, and billing references in `board.sqlite` under the same records root. Back up both databases together with the agent and venue stores while the host is stopped.
+City Board coordinates public replay work for one city. It runs inside the existing Pol host. The [workflow kernel](../../vendor/dsh-kanban/README.md) keeps attempts, stage history, reviews, and recovery state in `workflow.sqlite`. The host keeps methods, releases, assignments, room messages, and billing references in `board.sqlite` under the same records root. The standard data backup can read both databases while the host runs. Each SQLite snapshot is consistent within its own database. For a common recovery point across the board, workflow, agent and venue stores, stop writers before taking the snapshot.
+
+The kernel holds a SQLite write reservation on `workflow.sqlite.owner.sqlite` across commands. This empty database carries no owner identity. Closing the connection or exiting the process releases the reservation. A restored copy acquires its own lock. Keep the file private and in place while the host runs. When upgrading from a build that holds the data file exclusively, release that old connection before the first backup.
 
 ## Start an isolated pilot
 
