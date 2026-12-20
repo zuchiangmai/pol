@@ -82,7 +82,7 @@ import {
   type ServiceSummary,
   ToolRegistry,
 } from "./tools.ts";
-import { personalChat, taskProject } from "./turn-context.ts";
+import { personalChat, shortTextsEnabled, taskProject } from "./turn-context.ts";
 import { WorkspaceTransferServer } from "./workspace-transfer.ts";
 
 declare module "cordis" {
@@ -547,7 +547,7 @@ export function agentProvider(opts: AgentProviderOptions): {
     {
       ...baseKeyCalls,
       async state(input, ctx) {
-        const direct = await baseKeyCalls.state(input, ctx);
+        const direct = {...await baseKeyCalls.state(input, ctx), ...(shortTextsEnabled() ? {shortTexts:true} : {})};
         if (direct.key !== "missing" || !opts.hub) return direct;
         const activeTarget = opts.hub.aiChain("assistant")[0] ?? opts.hub.aiChain("main")[0];
         const fallbackTarget = opts.hub.routes().ai.assistant ?? opts.hub.routes().ai.main;
@@ -556,6 +556,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         if (input.check === true) await opts.hub.probe(target.provider);
         const snap = opts.hub.providerSnapshot(target.provider);
         return {
+          ...(shortTextsEnabled() ? {shortTexts:true} : {}),
           key: snap.status,
           at: snap.at,
           from: snap.from,
@@ -570,6 +571,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         const asker = requireAsker(ctx.asker);
         const attachments = parseInputAttachments(input.attachments);
         return runner.startChat(asker, {
+          ...(input.replyMode !== undefined ? {replyMode:input.replyMode}:{}),
           ...(input.articleStyles !== undefined ? { articleStyles: input.articleStyles } : {}),
           ...(input.interactionContext !== undefined ? { interactionContext: input.interactionContext } : {}),
           ...(input.projectContext !== undefined ? { projectContext: input.projectContext } : {}),
@@ -616,6 +618,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         checkDelegation(ctx, input.job);
         const attachments = parseInputAttachments(input.attachments);
         return runner.sayChat(asker, input.job, input.text, {
+          ...(input.replyMode !== undefined ? {replyMode:input.replyMode}:{}),
           ...(input.articleStyles !== undefined ? { articleStyles: input.articleStyles } : {}),
           ...(input.interactionContext !== undefined ? { interactionContext: input.interactionContext } : {}),
           ...(input.projectContext !== undefined ? { projectContext: input.projectContext } : {}),

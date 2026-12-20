@@ -73,6 +73,7 @@ import { Cid, DRISL } from "@pol/zu";
 import PQueue from "p-queue";
 import { EXECUTION_LEASE_MS, needsWorkspaceRestore, teamBotWorkspaceDirectory } from "rakazo-computer";
 import { READ_TOOL_RESULT, ToolResultRecovery } from "rakazo-context";
+import { runReplyMode } from "rakazo-context/reply";
 import { agentMemoryMaxBytes, buildAgentMemoryPrompt, type MemoryPromptDocument } from "rakazo-memory";
 import { archiveReading, BOT_SKILL_DIR, type BotSkill, buildBotMemoryFiles, stageBotMemory } from "./bot-skills.ts";
 import { applyMemoryChange, prepareMemoryChange, readChatMemories } from "./chat-memory.ts";
@@ -152,7 +153,7 @@ import {
   type ToolRegistry,
   type ToolRunContext,
 } from "./tools.ts";
-import { cardContext, personalChat, privateTurn, projectId, type TurnContext, taskProject, turnContext } from "./turn-context.ts";
+import { cardContext, personalChat, privateTurn, projectId, shortTextsEnabled, type TurnContext, taskProject, turnContext } from "./turn-context.ts";
 import { startTurnTiming, type TurnTiming } from "./turn-timing.ts";
 import { scopeBotWorkspaceArchive, type WorkspaceTransferServer } from "./workspace-transfer.ts";
 import { writingBrief, writingDirections } from "./writing-skill.ts";
@@ -1119,6 +1120,12 @@ export class AgentRunner {
     const nonCityDevicePlugins = requestedPlugins ? requestedPlugins.filter((p) => !isQueryableCityPlugin(p)) : [];
     const plugins: readonly string[] | undefined = narrowed ? [...narrowed.plugins, ...nonCityDevicePlugins] : requestedPlugins;
     return { plugins, uses: effectiveUses };
+  }
+
+  private replyMode(mode: string | undefined, id: string | undefined, eligible: boolean) {
+    if (!eligible || mode !== "messages" || !shortTextsEnabled() || !this.tools.get("message_user")) return "chat";
+    const personal = /^dm_[a-f0-9]{32}$/.test(id ?? "") || Boolean(projectId(id));
+    return runReplyMode(personal ? "user" : "other", mode);
   }
 
   private directBotJob(asker: string, job: AgentJobRow) {
@@ -4184,6 +4191,8 @@ export class AgentRunner {
     const { plugins, uses: effectiveUses } = this.resolveAccess(input, resolvedProfile);
     const eligibleForCards =
       !bgTrigger && !input.cap && !input.holder && owner === asker && owner !== this.city && !groupTurn(cleanClientId) && !input.fromJob;
+    const replyMode = this.replyMode(input.replyMode,cleanClientId,
+      Boolean(eligibleForCards && bot && role==="general" && (!profileId || profileId==="assistant") && isPersonalBotOwner(this.city,asker,owner,this.isCoordinator) && (!home || this.directBotJob(asker,home))));
     const context = turnContext(input, project, cardContext(input.interactionContext, eligibleForCards ? bot : undefined, "", plugins));
     if (project && !context.projectContext) throw new SvcFailure("bad", "Select this project before continuing.");
     const pluginSchemas = input.pluginSchemas !== undefined && input.pluginSchemas.trim() !== "" ? input.pluginSchemas.trim() : undefined;
@@ -4383,6 +4392,7 @@ export class AgentRunner {
         state: "queued",
         payer: asker,
         taskId: freshTaskId,
+        replyMode,
         beginTurn: true,
         capacityAttempts: 0,
         retryAt: 0,
@@ -4453,6 +4463,7 @@ export class AgentRunner {
       payer,
       ...(cleanUiLang ? { uiLang: cleanUiLang } : {}),
       digest,
+      ...(replyMode==="messages"? {replyMode}:{}),
       ...(cleanClientId !== undefined ? { clientId: cleanClientId } : {}),
       ...(resolvedHolder !== undefined ? { holder: resolvedHolder } : {}),
       ...(resolvedCap !== undefined ? { cap: resolvedCap } : {}),
@@ -4684,6 +4695,7 @@ export class AgentRunner {
       state: "queued",
       payer: asker,
       taskId: nextTaskId,
+      ...(resumeSeq===undefined ? {replyMode:this.replyMode(opts?.replyMode,job.clientId, Boolean(eligibleForCards && job.role==="general" && (!job.profile || job.profile==="assistant") && this.directBotJob(asker,job) && this.isCoordinator(asker)))}:{}),
       beginTurn: true,
       capacityAttempts: 0,
       retryAt: 0,
@@ -4852,6 +4864,7 @@ export class AgentRunner {
       asker: job.asker,
       content: draft.content,
       mode: draft.whenBusy ?? "steer",
+      ...(job.replyMode==="messages" ? {replyMode:job.replyMode}:{}),
     });
     return conv.commit(async (tx) => {
       const previous = await tx.submissionByRequest(conv.id, requestId);
