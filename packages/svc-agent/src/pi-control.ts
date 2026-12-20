@@ -55,7 +55,7 @@ export type Control = {
   pendingRestore?: { seq: number; sourceBot?: string };
   seq: number;
 };
-export type Change = { key: string; state?: Control; events: AgentEventRow[]; bind?: number };
+export type Change = { key: string; state: Control; events: AgentEventRow[]; bind?: number };
 
 function assertControl(value: unknown): asserts value is Control {
   if (
@@ -306,11 +306,6 @@ export function createControl(storage: Storage, session: Session) {
     const saved = await session.commit(async (tx) => {
       const result = [];
       for (const { key, state, events, bind } of changes) {
-        if (!state) {
-          const home = timelines.get(key);
-          if (home) await tx.retireDoc(ThreadDoc, home);
-          continue;
-        }
         const home = timelines.get(key);
         const seed = !home && state.restoreSeq ? state.checkpoints.find((row) => row.seq === state.restoreSeq)?.state : undefined;
         const timeline =
@@ -350,13 +345,6 @@ export function createControl(storage: Storage, session: Session) {
       }
       return result;
     }, ctx);
-    for (const change of changes)
-      if (!change.state) {
-        previous.delete(change.key);
-        archives.delete(change.key);
-        timelines.delete(change.key);
-        refs.delete(change.key);
-      }
     for (const { key, timeline, catalog, prior } of saved) {
       if (prior) previous.set(key, prior);
       timelines.set(key, timeline);
@@ -387,13 +375,6 @@ export function createControl(storage: Storage, session: Session) {
     },
     references,
     home: (key: string) => timelines.get(key),
-    timelines: (ids: string[]) =>
-      new Map(
-        ids.flatMap((id) => {
-          const timeline = timelines.get(id);
-          return timeline ? [[id, timeline] as const] : [];
-        }),
-      ),
     close: () => session.close(ctx),
   };
 }

@@ -6,9 +6,11 @@ import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/conte
 import type { ImageContent, TextContent, UserMessage } from "@earendil-works/pi-ai";
 import type { CodemodeSandboxBase } from "@earendil-works/pi-codemode";
 import {
+  type AgentChange,
   AssistantEntry,
   type Conversation,
   type ConversationId,
+  configure,
   defineExtension,
   defineTask,
   type EntryId,
@@ -3850,6 +3852,16 @@ export class AgentRunner {
     return undefined;
   }
 
+  private conversationSettings(job: AgentJobRow, changedMaterials?: string): AgentChange {
+    return {
+      instructions: this.buildJobSystemPrompt(job, changedMaterials),
+      model: this.resolveConversationModel(parseSlot(job.slot)),
+      tools: this.toolsForConversation(job),
+      maxTurns: job.maxSteps ?? readLive(this.limits.maxSteps),
+      thinkingLevel: job.think ? "high" : "minimal",
+    };
+  }
+
   private async ensureJobConversation(
     harness: Harness,
     job: AgentJobRow,
@@ -3858,11 +3870,7 @@ export class AgentRunner {
     changedMaterials?: string,
     resetTurnMeta = false,
   ): Promise<Conversation> {
-    const slot = parseSlot(job.slot);
-    const activeTools = this.toolsForConversation(job);
-    const systemPrompt = this.buildJobSystemPrompt(job, changedMaterials);
-    const maxTurns = job.maxSteps ?? readLive(this.limits.maxSteps);
-    const thinkingLevel = job.think ? ("high" as const) : ("minimal" as const);
+    const agent = this.conversationSettings(job, changedMaterials);
     let resolvedFork = changedMaterials ? undefined : forkSource;
     if (!resolvedFork && !changedMaterials && job.conversationId === undefined) {
       const selectedSeq = this.store.selectedWorkspace(job.id) ?? job.checkpoints.at(-1)?.seq;
@@ -3885,9 +3893,10 @@ export class AgentRunner {
       meta.asker = job.asker;
       meta.owner = job.owner;
       meta.payer = job.payer;
-      if (job.bot) meta.bot = job.bot;
-      if (job.holder) meta.holder = job.holder;
-      if (job.cap) meta.cap = job.cap;
+      for (const field of ["bot", "holder", "cap"] as const) {
+        if (job[field]) meta[field] = job[field];
+        else delete meta[field];
+      }
       meta.foreground = foreground;
       if (resetTurnMeta) delete meta.styledArticle;
     };
@@ -3901,68 +3910,30 @@ export class AgentRunner {
       const existing = await harness.conversation(bound as ConversationId, BACKGROUND_CONTEXT);
       if (existing) {
         this.convToJob.set(Number(existing.id), job.id);
-        await existing.configure(
-          {
-            instructions: systemPrompt,
-            model: this.resolveConversationModel(slot),
-            tools: activeTools,
-            maxTurns,
-            thinkingLevel,
-          },
-          BACKGROUND_CONTEXT,
-        );
-        await existing.commit((tx) => applyDocs(tx, existing.id), BACKGROUND_CONTEXT);
+        await existing.commit(async (tx) => {
+          await configure(tx, existing.id, agent);
+          await applyDocs(tx, existing.id);
+        }, BACKGROUND_CONTEXT);
         if (job.conversationId === undefined) this.store.updateJob(job.id, { conversationId: Number(existing.id), updatedAt: this.now() });
         return existing;
       }
     }
 
-    let conv: Conversation | undefined;
+    const options = { ownership: { kind: "ownerless" }, agent, init: applyDocs } as const;
+    let conv: Conversation;
     if (resolvedFork) {
-      const srcConv = await harness.conversation(resolvedFork.conversationId as ConversationId, BACKGROUND_CONTEXT);
-      if (srcConv) {
-        conv = await srcConv.fork(
-          resolvedFork.entryId as EntryId,
-          {
-            ownership: { kind: "ownerless" },
-            agent: {
-              instructions: systemPrompt,
-              model: this.resolveConversationModel(slot),
-              tools: activeTools,
-              maxTurns,
-              thinkingLevel,
-            },
-            init: (tx, convId) => applyDocs(tx, convId),
-          },
-          BACKGROUND_CONTEXT,
-        );
-        const forkedWs = await harness.snapshot(PolWorkspaceDoc, conv.id, BACKGROUND_CONTEXT);
-        if (
-          typeof forkedWs?.checkpointSeq === "number" &&
-          this.store.selectedWorkspace(job.id) === undefined &&
-          job.checkpoints.some((c) => c.seq === forkedWs.checkpointSeq)
-        ) {
-          this.store.selectWorkspace(job.id, forkedWs.checkpointSeq);
-        }
+      const source = await harness.conversation(resolvedFork.conversationId as ConversationId, BACKGROUND_CONTEXT);
+      if (!source) throw new SvcFailure("none", "The selected conversation is unavailable.");
+      conv = await source.fork(resolvedFork.entryId as EntryId, options, BACKGROUND_CONTEXT);
+      const forkedWs = await harness.snapshot(PolWorkspaceDoc, conv.id, BACKGROUND_CONTEXT);
+      if (
+        typeof forkedWs?.checkpointSeq === "number" &&
+        this.store.selectedWorkspace(job.id) === undefined &&
+        job.checkpoints.some((c) => c.seq === forkedWs.checkpointSeq)
+      ) {
+        this.store.selectWorkspace(job.id, forkedWs.checkpointSeq);
       }
-    }
-
-    if (!conv) {
-      conv = await harness.createConversation(
-        {
-          ownership: { kind: "ownerless" },
-          agent: {
-            instructions: systemPrompt,
-            model: this.resolveConversationModel(slot),
-            tools: activeTools,
-            maxTurns,
-            thinkingLevel,
-          },
-          init: (tx, convId) => applyDocs(tx, convId),
-        },
-        BACKGROUND_CONTEXT,
-      );
-    }
+    } else conv = await harness.createConversation(options, BACKGROUND_CONTEXT);
 
     const convNum = Number(conv.id);
     this.convToJob.set(convNum, job.id);
@@ -4809,18 +4780,7 @@ export class AgentRunner {
     if (this.active.get(jobId)?.workspaceUsed && updates.length > 0 && sandbox?.stageFiles) {
       await sandbox.stageFiles(comp.sessionId, updates, this.readSandboxTimeoutMs(), new AbortController().signal).catch(() => undefined);
     }
-    const slot = parseSlot(job.slot);
-    const activeTools = this.toolsForConversation(job);
-    await conv.configure(
-      {
-        instructions: this.buildJobSystemPrompt(job),
-        model: this.resolveConversationModel(slot),
-        tools: activeTools,
-        maxTurns: job.maxSteps ?? readLive(this.limits.maxSteps),
-        thinkingLevel: job.think ? "high" : "minimal",
-      },
-      BACKGROUND_CONTEXT,
-    );
+    await conv.configure(this.conversationSettings(job), BACKGROUND_CONTEXT);
   }
 
   private async admitInput(

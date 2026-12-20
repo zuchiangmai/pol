@@ -137,25 +137,12 @@ export class JobControls {
   home(key: string) {
     return this.pi.home(key);
   }
-  timelines(ids: string[]) {
-    return this.pi.timelines(ids);
-  }
-  afterCommit(cleanup: () => void) {
-    this.pending = this.pending
-      .then(() => {
-        if (!this.failure) cleanup();
-      })
-      .catch((error) => {
-        this.failure = error;
-      });
-  }
   async persist() {
     await this.pending;
     if (this.failure) throw this.failure;
   }
   get(id: string) {
-    const change = this.changes.get(id);
-    return change ? change.state : this.records.get(id);
+    return this.changes.get(id)?.state ?? this.records.get(id);
   }
 
   jobs(city: string): AgentJobRow[] {
@@ -199,10 +186,6 @@ export class JobControls {
     return rows.concat(this.changes.get(key)?.events.filter((row) => row.seq > after) ?? []);
   }
 
-  remove(key: string) {
-    this.changes.set(key, { key, events: [] });
-  }
-
   rollback() {
     this.changes.clear();
   }
@@ -212,15 +195,10 @@ export class JobControls {
     if (this.failure) throw this.failure;
     const changes = [...this.changes.values()];
     for (const { key, state, events } of changes) {
-      if (state) {
-        this.records.set(key, state);
-        const rows = this.rows.get(key) ?? [];
-        rows.push(...events);
-        this.rows.set(key, rows);
-      } else {
-        this.records.delete(key);
-        this.rows.delete(key);
-      }
+      this.records.set(key, state);
+      const rows = this.rows.get(key) ?? [];
+      rows.push(...events);
+      this.rows.set(key, rows);
     }
     this.changes.clear();
     this.pending = this.pending
