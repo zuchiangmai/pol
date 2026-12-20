@@ -91,6 +91,10 @@ export function EventsPage(props: EventsProps): ReactNode {
   const peek = !peekSub && id === PEEK && sid !== "" ? peekId : "";
   const hostApply = id === "host-apply";
   const one = looking || hostApply || (id === "new" && closed === undefined);
+  const [visitedList, setVisitedList] = useState(!one);
+  useEffect(() => {
+    if (!one) setVisitedList(true);
+  }, [one]);
   const back = backOf(k, world.get(looking), sid, spage, props.query("from"), id);
   const goUp = (): void => (props.up ? props.up(back) : go(back));
 
@@ -187,7 +191,7 @@ export function EventsPage(props: EventsProps): ReactNode {
         {/* biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: a click on the list's empty space puts the drawer away; the keyboard does it with Escape and the close button */}
         <div className="ev-cols" onClick={peek ? (x) => besidePeek(k, x) : undefined}>
           <section className="ev-listcol">
-            <Home k={k} looking={looking || peek} peek={peek} run={run} />
+            {!one || visitedList ? <Home k={k} looking={looking || peek} peek={peek} run={run} /> : null}
           </section>
           <section className="ev-onecol">{one ? <EventPage k={k} sub={resolvedSub} run={run} /> : null}</section>
         </div>

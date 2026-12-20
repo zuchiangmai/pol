@@ -1,7 +1,6 @@
 import { hostsEvent, isStandIn } from "@pol/app-kit";
 import { type InternalRoute, withFrom } from "@pol/contract/routes";
 import { shortName } from "@pol/ui";
-import { Sigil } from "@pol/ui-kit/figures";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { Link2 } from "lucide-react";
 import { Fragment, type ReactNode, useMemo, useState } from "react";
@@ -9,8 +8,8 @@ import type { Ev, PublicEventView } from "../model.ts";
 import { slotOwnerOf } from "../select.ts";
 import type { PageProps } from "./event.tsx";
 import { CAL, Raw } from "./icons.tsx";
-import { cityOf, coverOf, evSlug, handleOf, isAccountHost, type Kit, type T } from "./kit.ts";
-import { ics, phase, SCOPES, unheld } from "./lib/ev.ts";
+import { coverOf, evSlug, handleOf, isAccountHost, type Kit, type T } from "./kit.ts";
+import { ics, phase, unheld } from "./lib/ev.ts";
 import { StatusBadge } from "./manage/ui.tsx";
 import {
   Agenda,
@@ -40,7 +39,6 @@ export function PublicPage(props: PageProps): ReactNode {
   const slotOwner = useMemo(() => slotOwnerOf(e, "public", role, at, `/events/${evSlug(k, e)}`), [k, e, role, at]);
   if (!view) return null;
   const p = phase(e, now);
-  const city = cityOf(k, e);
   const nh = unheld(e, k.closed);
   const kicker = nh ? "" : kickerOf(t, p, m, e);
   const long = [...e.title].length > 16 ? "long" : undefined;
@@ -179,29 +177,7 @@ export function PublicPage(props: PageProps): ReactNode {
           </div>
         </>
       )}
-      <div className="ev-foot">
-        {city ? (
-          <a className="ev-foot-c" href="/passport">
-            <Raw>
-              <Sigil value={city.id} size={18} />
-            </Raw>
-            <span>{city.name}</span>
-          </a>
-        ) : null}
-        <span className="m">{SCOPES(t)[e.scope]}</span>
-        {e.src ? (
-          <span className="m">
-            {e.src.url ? (
-              <a className="link" href={e.src.url} target="_blank" rel="noopener">
-                {e.src.from} · {e.src.group}
-              </a>
-            ) : (
-              `${e.src.from} · ${e.src.group}`
-            )}
-          </span>
-        ) : null}
-        {k.renderSlot("events.out", owner)}
-      </div>
+      {!e.src ? k.renderSlot("events.out", owner) : null}
     </div>
   );
 }
