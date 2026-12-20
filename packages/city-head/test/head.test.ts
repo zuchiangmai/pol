@@ -379,13 +379,27 @@ test("a public city content page (/events/..., /archive/...) keeps the city icon
   expect(filled).not.toContain('name="author"');
 });
 
-test("isScriptlessCrawlerUa matches explicit AI and social crawlers while sparing search indexers, headless automation, and browsers", () => {
+test("isScriptlessCrawlerUa matches explicit search, AI, and social crawlers while sparing headless automation and browsers", () => {
   const scriptless = [
+    "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+    "Mozilla/5.0 (compatible; Google-InspectionTool/1.0;)",
+    "GoogleOther",
+    "Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_5) Applebot/0.1",
+    "DuckDuckBot/1.1; (+http://duckduckgo.com/duckduckbot.html)",
+    "DuckAssistBot/1.0",
+    "Mozilla/5.0 (compatible; Baiduspider/2.0; +http://www.baidu.com/search/spider.html)",
+    "Mozilla/5.0 (compatible; YandexBot/3.0; +http://yandex.com/bots)",
+    "Mozilla/5.0 (compatible; AhrefsBot/7.0; +http://ahrefs.com/robot/)",
+    "Mozilla/5.0 (compatible; SemrushBot/7~bl; +http://www.semrush.com/bot.html)",
+    "WebForAgents/1.0",
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Reflectionbot/1.0 (+https://reflection.ai/bot) Chrome/159",
     "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.0; +https://openai.com/gptbot)",
     "OAI-SearchBot/1.0; +https://openai.com/searchbot",
     "ChatGPT-User/1.0; +https://openai.com/bot",
     "ClaudeBot/1.0; +claudebot@anthropic.com",
+    "Claude-SearchBot/1.0",
+    "Claude-User/1.0",
     "Claude-Web/1.0",
     "anthropic-ai",
     "Mozilla/5.0 (compatible; Bytespider; spider-feedback@bytedance.com)",
@@ -414,14 +428,6 @@ test("isScriptlessCrawlerUa matches explicit AI and social crawlers while sparin
     undefined,
     null,
     "",
-    "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
-    "Mozilla/5.0 (compatible; Google-InspectionTool/1.0;)",
-    "GoogleOther",
-    "Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)",
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_5) Applebot/0.1",
-    "DuckDuckBot/1.1; (+http://duckduckgo.com/duckduckbot.html)",
-    "Mozilla/5.0 (compatible; Baiduspider/2.0; +http://www.baidu.com/search/spider.html)",
-    "Mozilla/5.0 (compatible; YandexBot/3.0; +http://yandex.com/bots)",
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36",
     "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36 MicroMessenger/8.0.50",
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
@@ -535,9 +541,11 @@ test("PagePreview supports keepHomeTitle, canonicalPath, lang, alternates, noind
 
   const filledHome = fillPage(PAGE, homeHead);
   expect(filledHome).toContain('<html lang="zh-CN">');
-  expect(filledHome).toContain('<style data-pol-ssr="1">');
-  expect(filledHome).toContain(
-    '<main id="app"><article data-pol-ssr="1"><h1>Harbor City</h1><p>Price $&amp; and $1 literal</p><a href="/events">Events</a></article></main>',
+  expect(filledHome).not.toContain("data-pol-ssr");
+  expect(filledHome).toContain('<main id="app"></main>');
+  const crawlerHome = crawlerPage(card, homeHead, homePreview);
+  expect(crawlerHome).toContain(
+    '<article data-pol-ssr="1"><h1>Harbor City</h1><p>Price $&amp; and $1 literal</p><a href="/events">Events</a></article>',
   );
   expect(filledHome.match(/<script>alert/g)).toBeNull();
   const ldMatch = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(filledHome);

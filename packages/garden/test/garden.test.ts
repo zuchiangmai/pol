@@ -1433,10 +1433,21 @@ test("full semantic SSR, JSON-LD @graph, canonical consolidation, bilingual href
     );
   }
 
-  const fetchPage = (uri: string, ua?: string) =>
+  const BOT_UA = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)";
+  const fetchPage = (uri: string, ua: string | undefined = BOT_UA) =>
     fetch(`${origin}/.well-known/pol-head/page`, {
       headers: { "x-original-uri": uri, ...(ua ? { "user-agent": ua } : {}) },
     });
+  const browserHomeHtml = await (
+    await fetch(`${origin}/.well-known/pol-head/page`, {
+      headers: {
+        "x-original-uri": "/",
+        "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15",
+      },
+    })
+  ).text();
+  expect(browserHomeHtml).toContain('<main id="app"></main>');
+  expect(browserHomeHtml).not.toContain("data-pol-ssr");
   const parseJsonLd = (html: string): { "@context": string; "@graph": Record<string, unknown>[] } => {
     const raw = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html)?.[1] ?? "{}";
     return JSON.parse(raw) as { "@context": string; "@graph": Record<string, unknown>[] };

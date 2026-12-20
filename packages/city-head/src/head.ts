@@ -353,7 +353,7 @@ function withPersonalHead(built: string, head: Head): string {
 }
 
 const SCRIPTLESS_CRAWLER_UA =
-  /\b(?:Reflectionbot|GPTBot|OAI-SearchBot|ChatGPT-User|ClaudeBot|Claude-Web|anthropic-ai|Bytespider|CCBot|PerplexityBot|Perplexity-User|Amazonbot|Meta-ExternalAgent|Meta-ExternalFetcher|FacebookBot|facebookexternalhit|Facebot|Twitterbot|Slackbot|Slack-ImgProxy|TelegramBot|Discordbot|LinkedInBot|WhatsApp|Pinterestbot|Embedly)\b/i;
+  /\b(?:Googlebot|Google-InspectionTool|GoogleOther|Google-Extended|Storebot-Google|bingbot|adidxbot|MicrosoftPreview|Applebot|Applebot-Extended|Baiduspider|DuckDuckBot|DuckAssistBot|YandexBot|Slurp|Sogou|Yeti|SeznamBot|AhrefsBot|SemrushBot|MJ12bot|DotBot|PetalBot|YouBot|WebForAgents|Reflectionbot|GPTBot|OAI-SearchBot|ChatGPT-User|ClaudeBot|Claude-SearchBot|Claude-User|Claude-Web|anthropic-ai|Bytespider|CCBot|PerplexityBot|Perplexity-User|Amazonbot|Meta-ExternalAgent|Meta-ExternalFetcher|FacebookBot|facebookexternalhit|Facebot|Twitterbot|Slackbot|Slack-ImgProxy|TelegramBot|Discordbot|LinkedInBot|WhatsApp|Pinterestbot|Embedly)\b/i;
 
 export function isScriptlessCrawlerUa(userAgent: string | null | undefined): boolean {
   return Boolean(userAgent && SCRIPTLESS_CRAWLER_UA.test(userAgent));
@@ -430,9 +430,6 @@ export function crawlerPage(card: Card | undefined, head: Head, preview?: PagePr
   ].join("\n");
 }
 
-const SSR_STYLE =
-  '<style data-pol-ssr="1">[data-pol-ssr="1"]{max-width:44rem;margin:0 auto;padding:24px 20px 64px;color:#14202B;font:16px/1.65 system-ui,-apple-system,sans-serif;overflow-wrap:anywhere}[data-pol-ssr="1"] a{color:#23614F}[data-pol-ssr="1"] nav ol,[data-pol-ssr="1"] nav ul{display:flex;flex-wrap:wrap;gap:8px;list-style:none;padding:0;margin:0 0 16px;font-size:14px}[data-pol-ssr="1"] figure{margin:20px 0}[data-pol-ssr="1"] img{max-width:100%;height:auto;border-radius:8px}[data-pol-ssr="1"] blockquote{margin:16px 0;padding-left:14px;border-left:3px solid #23614F}@media(prefers-color-scheme:dark){html:not([data-theme="light"]) [data-pol-ssr="1"]{color:#E6EDF3}html:not([data-theme="light"]) [data-pol-ssr="1"] a{color:#87D6BB}html:not([data-theme="light"]) [data-pol-ssr="1"] blockquote{border-left-color:#87D6BB}}[data-pol-ready="1"] [data-pol-ssr="1"]{display:none}</style>';
-const APP_MAIN = /(<main\b[^>]*\sid\s*=\s*(?:"app"|'app'|app(?=\s|>))[^>]*>)\s*(<\/main>)/i;
 const HTML_OPEN = /<html\b[^>]*>/i;
 
 function withHtmlLang(page: string, lang: string): string {
@@ -448,26 +445,15 @@ export function fillPage(built: string, head: Head): string {
   if (head.lang && BCP47_LANG.test(head.lang)) page = withHtmlLang(page, head.lang);
   const end = HEAD_END.exec(page);
   if (end === null) return page;
-  const hasBody = head.bodyHtml !== undefined && head.bodyHtml !== "";
-  const tags = hasBody ? [...head.tags, SSR_STYLE] : head.tags;
   const found = TITLE.exec(page);
   const title = found !== null && found.index < end.index ? found : null;
-  let filled: string;
   if (title === null) {
-    const added = [...(head.title === undefined ? [] : [`<title>${escapeHtml(head.title)}</title>`]), ...tags];
-    filled = page.slice(0, end.index) + added.join("") + page.slice(end.index);
-  } else {
-    const element = head.title === undefined ? title[0] : `<title>${escapeHtml(head.title)}</title>`;
-    const lines = tags.map((tag) => `\n    ${tag}`).join("");
-    filled = page.slice(0, title.index) + element + lines + page.slice(title.index + title[0].length);
+    const added = [...(head.title === undefined ? [] : [`<title>${escapeHtml(head.title)}</title>`]), ...head.tags];
+    return page.slice(0, end.index) + added.join("") + page.slice(end.index);
   }
-  if (hasBody) {
-    filled = filled.replace(
-      APP_MAIN,
-      (_, open: string, close: string) => `${open}<article data-pol-ssr="1">${head.bodyHtml}</article>${close}`,
-    );
-  }
-  return filled;
+  const element = head.title === undefined ? title[0] : `<title>${escapeHtml(head.title)}</title>`;
+  const lines = head.tags.map((tag) => `\n    ${tag}`).join("");
+  return page.slice(0, title.index) + element + lines + page.slice(title.index + title[0].length);
 }
 
 export function robotsTxt(site: string | undefined, indexed: boolean): string {

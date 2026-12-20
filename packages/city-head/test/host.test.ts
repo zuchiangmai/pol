@@ -413,6 +413,7 @@ test("AI and social bots receive scriptless preview HTML with Vary: User-Agent, 
   });
 
   for (const botUa of [
+    "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
     "Mozilla/5.0 Reflectionbot/1.0 (+https://reflection.ai/bot) Chrome/159",
     "Mozilla/5.0 (compatible; GPTBot/1.0; +https://openai.com/gptbot)",
     "Twitterbot/1.0",
@@ -443,9 +444,9 @@ test("AI and social bots receive scriptless preview HTML with Vary: User-Agent, 
   expect(archiveBot).not.toContain("/assets/index-AbCdEf12.js");
 
   for (const shellUa of [
-    "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36",
     "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148 MicroMessenger/8.0.50",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
   ]) {
     const res = await page("/", shellUa);
     expect(res.headers.get("vary"), shellUa).toBe("Accept, User-Agent");
@@ -514,7 +515,11 @@ test("head/preview forwards ?article=<lang>, marks missing entity routes noindex
   expect(homeHtml).toContain("<title>Harbor · Open port</title>");
   expect(homeHtml).toContain('<meta property="og:type" content="website">');
   expect(homeHtml).toContain('<link rel="canonical" href="https://city.test/">');
-  expect(homeHtml).toContain('<article data-pol-ssr="1"><h1>Harbor</h1></article>');
+  expect(homeHtml).toContain('<main id="app"></main>');
+  expect(homeHtml).not.toContain("data-pol-ssr");
+
+  const googlebotHomeHtml = await text(page("/", "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"));
+  expect(googlebotHomeHtml).toContain('<article data-pol-ssr="1"><h1>Harbor</h1></article>');
 
   const smokeRes = await page("/@smoke-check");
   expect(smokeRes.status).toBe(200);

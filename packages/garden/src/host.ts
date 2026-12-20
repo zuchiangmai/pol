@@ -544,7 +544,6 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     }
     const r = read();
     for (const n of r.names.keys()) if (NAME.test(n)) candidates.add(n);
-    for (const [short, full] of r.shorts) if (full !== null && NAME.test(short)) candidates.add(short);
 
     const out: ActiveGardenSummary[] = [];
     for (const who of [...candidates].sort()) {
