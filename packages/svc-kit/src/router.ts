@@ -90,6 +90,9 @@ export interface RoutedToolCallDelta {
   readonly argumentsDelta?: string;
 }
 
+/** Pi uses this origin on replay. A symbol survives object spreads without entering JSON or token estimates. */
+export const assistantOrigin = Symbol("assistantOrigin");
+
 /** Chat message payload shared across routed LLM providers. */
 export interface RoutedChatMessage {
   readonly role: string;
@@ -98,6 +101,7 @@ export interface RoutedChatMessage {
   readonly thinking?: readonly ThinkingContent[];
   readonly tool_calls?: unknown;
   readonly tool_call_id?: string;
+  readonly [assistantOrigin]?: Pick<AssistantMessage, "provider" | "api" | "model">;
 }
 
 /** Input to a routed multi-model chat call. */
@@ -1135,6 +1139,24 @@ interface Target extends ChatDriver {
   readonly openRouterZdr?: boolean;
 }
 
+export function routedAssistantContent(text: string, thinking?: readonly ThinkingContent[], calls?: unknown): AssistantMessage["content"] {
+  const content: AssistantMessage["content"] = [...(thinking ?? [])];
+  if (text) content.push({ type: "text", text });
+  for (const item of asArray(calls) ?? []) {
+    const raw = asObject(item);
+    const fn = asObject(raw?.function);
+    if (typeof fn?.name !== "string" || !fn.name) continue;
+    content.push({
+      type: "toolCall",
+      id: typeof raw?.id === "string" && raw.id ? raw.id : `call_${content.length}`,
+      name: fn.name,
+      ...parseToolCallArguments(typeof fn.arguments === "string" ? fn.arguments : JSON.stringify(fn.arguments)),
+      ...(typeof raw?.thoughtSignature === "string" && { thoughtSignature: raw.thoughtSignature }),
+    });
+  }
+  return content;
+}
+
 function transcript({ req, api, provider, model }: Target) {
   const tools: Tool[] = [];
   for (const item of req.tools ?? []) {
@@ -1152,28 +1174,14 @@ function transcript({ req, api, provider, model }: Target) {
     if (m.role === "system") {
       if (m.content.trim()) messages.push({ role: "system", content: m.content, timestamp: 0 });
     } else if (m.role === "assistant") {
-      const content: AssistantMessage["content"] = [...(m.thinking ?? [])];
-      if (m.content) content.push({ type: "text", text: m.content });
-      for (const item of asArray(m.tool_calls) ?? []) {
-        const raw = asObject(item);
-        const fn = asObject(raw?.function);
-        if (typeof fn?.name !== "string") continue;
-        const id = typeof raw?.id === "string" && raw.id ? raw.id : "call_0";
-        names.set(id, fn.name);
-        content.push({
-          type: "toolCall",
-          id,
-          name: fn.name,
-          ...parseToolCallArguments(typeof fn.arguments === "string" ? fn.arguments : JSON.stringify(fn.arguments)),
-          ...(typeof raw?.thoughtSignature === "string" && { thoughtSignature: raw.thoughtSignature }),
-        });
-      }
+      const content = routedAssistantContent(m.content, m.thinking, m.tool_calls);
+      for (const block of content) if (block.type === "toolCall") names.set(block.id, block.name);
       messages.push({
         role: "assistant",
         content,
-        provider,
-        api,
-        model,
+        provider: m[assistantOrigin]?.provider ?? provider,
+        api: m[assistantOrigin]?.api ?? api,
+        model: m[assistantOrigin]?.model ?? model,
         timestamp: 0,
         stopReason: "stop",
         usage: {

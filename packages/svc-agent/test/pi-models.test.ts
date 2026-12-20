@@ -145,8 +145,9 @@ test("keeps pol_personal_memory tool call arguments byte-identical across follow
   });
 });
 
-test("exposes real pi-ai providers without fake pol-chat and forwards real pi-ai ThinkingContent signatures and toolcall_delta across turns", async () => {
+test("Pi replays signed thinking only for the original provider, API and model after message edits", async () => {
   const requests: AgentChatRequest[] = [];
+  const bodies: string[] = [];
   let turn = 0;
   const encoder = new TextEncoder();
   const models = createPolPiModels({
@@ -157,9 +158,10 @@ test("exposes real pi-ai providers without fake pol-chat and forwards real pi-ai
         baseUrl: "https://api.anthropic.com",
         model: "claude-sonnet-5-5",
         key: "sk-ant-test",
-        req,
+        req: { ...req, messages: req.messages.map((m) => (m.role === "assistant" ? { ...m, content: "Public reply" } : m)) },
         timeoutMs: 5_000,
-        fetcher: async () => {
+        fetcher: async (_url, init) => {
+          bodies.push(String(init?.body));
           if (turn === 1) {
             const chunks = [
               'event: message_start\ndata: {"type":"message_start","message":{"id":"msg_1","model":"claude-sonnet-5-5","usage":{"input_tokens":30}}}\n\n',
@@ -271,6 +273,19 @@ test("exposes real pi-ai providers without fake pol-chat and forwards real pi-ai
     { type: "thinking", thinking: "Checking records.", thinkingSignature: "sig_turn1" },
     { type: "thinking", thinking: "", thinkingSignature: "redacted_payload_1", redacted: true },
   ]);
+  expect(bodies[1]).toContain("sig_turn1");
+  expect(bodies[1]).toContain("redacted_payload_1");
+  expect(bodies[1]).toContain("Public reply");
+  expect(bodies[1]).not.toContain("Looking up...");
+  for (const origin of [{ model: "claude-opus-5-5" }, { provider: "openrouter" }, { api: "openai-completions" }]) {
+    const messages = transcript.map((m) => (m.role === "assistant" ? { ...m, ...origin } : m));
+    const next = await models.completeSimple(anthropicModel, { messages }, { reasoning: "high" });
+    expect(next.stopReason).toBe("stop");
+    const body = bodies.at(-1);
+    expect(body).toContain("Public reply");
+    expect(body).toContain("pol_search_records");
+    expect(body).not.toMatch(/Checking records|sig_turn1|redacted_payload_1|Looking up/);
+  }
 });
 
 test("routed hub mode forwards real pi-ai events across turns and isolates failed fallback candidates when liveDraft is false", async () => {

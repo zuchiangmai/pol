@@ -14,10 +14,10 @@ import {
   type ModelCost,
   type Models,
   type Provider,
-  parseToolCallArguments,
   type SimpleStreamOptions,
   type StreamOptions,
   type ThinkingContent,
+  type Tool,
   type ToolCall,
   type TranscriptContext,
   type Usage,
@@ -27,6 +27,7 @@ import {
   type AiBudget,
   type AiSlot,
   asObject,
+  assistantOrigin,
   type CustomProviderDef,
   type Meter,
   MODEL_STREAM_IDLE_TIMEOUT_MS,
@@ -39,6 +40,7 @@ import {
   type RoutedToolCallDelta,
   readMeterNumber,
   resolveCompletionMaxTokens,
+  routedAssistantContent,
 } from "@pol/svc-kit";
 import { READ_TOOL_RESULT } from "rakazo-context";
 import { OMITTED_TOOL_IMAGE_CONTENT, SYNTHETIC_TOOL_IMAGE_CONTENT } from "./memory-revisions.ts";
@@ -125,11 +127,7 @@ export function agentBilling(
 
 export interface PolPiToolDefinitionWire {
   readonly type: "function";
-  readonly function: {
-    readonly name: string;
-    readonly description: string;
-    readonly parameters: Record<string, unknown>;
-  };
+  readonly function: Tool<Record<string, unknown>>;
 }
 
 interface ProviderSpec {
@@ -224,9 +222,7 @@ function convertTranscript(
     function: {
       name: toWireToolName(tool.name),
       description: tool.description,
-      parameters:
-        resolveWireToolSchema?.(tool.name) ??
-        ((asObject(tool.parameters) ?? { type: "object", properties: {} }) as Record<string, unknown>),
+      parameters: resolveWireToolSchema?.(tool.name) ?? asObject(tool.parameters) ?? { type: "object", properties: {} },
     },
   }));
   const activeToolNames = new Set(activeTools.map((tool) => tool.name));
@@ -264,6 +260,7 @@ function convertTranscript(
         }));
       out.push({
         role: "assistant",
+        [assistantOrigin]: { provider: msg.provider, api: msg.api, model: msg.model },
         content: contentText(msg.content),
         ...(thinking.length ? { thinking } : {}),
         ...(calls.length ? { tool_calls: calls } : {}),
@@ -308,24 +305,6 @@ function localToolCall(block: ToolCall, active: ReadonlySet<string>, fallbackId:
         }
       : args,
   };
-}
-
-function completedContent(answer: AgentChatAnswer): AssistantMessage["content"] {
-  const blocks: AssistantMessage["content"] = [...(answer.thinking ?? [])];
-  if (answer.text) blocks.push({ type: "text", text: answer.text });
-  for (const raw of answer.calls ?? []) {
-    const call = asObject(raw);
-    const fn = asObject(call?.function);
-    if (typeof fn?.name !== "string" || !fn.name) continue;
-    blocks.push({
-      type: "toolCall",
-      id: typeof call?.id === "string" ? call.id : "",
-      name: fn.name,
-      ...parseToolCallArguments(typeof fn.arguments === "string" ? fn.arguments : undefined),
-      ...(typeof call?.thoughtSignature === "string" && { thoughtSignature: call.thoughtSignature }),
-    });
-  }
-  return blocks;
 }
 
 function buildUsage(model: Model<Api>, answer: AgentChatAnswer): Usage {
@@ -558,7 +537,7 @@ export function createPolPiModels(options: PolPiModelsOptions): Models {
           return;
         }
 
-        const message = local(latest ?? { ...output, content: completedContent(answer) }, true);
+        const message = local(latest ?? { ...output, content: routedAssistantContent(answer.text, answer.thinking, answer.calls) }, true);
         for (const contentIndex of pending) {
           const toolCall = message.content[contentIndex];
           if (toolCall?.type === "toolCall") stream.push({ type: "toolcall_end", contentIndex, toolCall, partial: message });
