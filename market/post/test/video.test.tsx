@@ -433,6 +433,7 @@ test("PostPage renders Archive video filter, video duration & poster in draft an
       createElement(PostPage, {
         ...kit,
         useStudio: hookOf(studioCell),
+        useArticlePreviews: hookOf(new Map()),
         useNames: hookOf(cell({ of: (d: string) => (d === BOB ? "Bob" : "Ada") })),
         useSignIn: hookOf(cell(null)),
         clearSignIn: () => {},

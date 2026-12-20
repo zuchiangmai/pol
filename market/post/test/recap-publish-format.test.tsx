@@ -695,6 +695,7 @@ test("PostView locks single-language Recap drafts to X Articles + Substack proof
           })}
           sub="write"
           useStudio={hookOf(studioCell)}
+          useArticlePreviews={hookOf(new Map())}
           useNames={hookOf(cell({ of: (did: string) => did.slice(-3) }))}
           useSignIn={hookOf(signIn)}
           clearSignIn={() => signIn.set(null)}

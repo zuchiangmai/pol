@@ -10,7 +10,7 @@ import { hookOf, standardKit } from "@pol/ui/testing";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import { shelfEntries } from "../src/client/content.ts";
+import { type ArticlePreviews, shelfEntries } from "../src/client/content.ts";
 import type { SignInReturn } from "../src/client/sign-in.ts";
 import type {
   CreateDeckDraftInput,
@@ -136,6 +136,7 @@ async function draw(
   opts?: {
     readonly sub?: string;
     readonly appSwitch?: boolean;
+    readonly previews?: ArticlePreviews;
     readonly roles?: readonly string[];
     readonly resident?: boolean;
     readonly city?: Source<CityNow>;
@@ -207,6 +208,7 @@ async function draw(
           : {})}
         sub={opts?.sub ?? "write"}
         useStudio={hookOf(studioCell)}
+        useArticlePreviews={hookOf(opts?.previews ?? new Map())}
         useNames={hookOf(cell({ of: (did: string) => did.slice(-3) }))}
         useSignIn={hookOf(signIn)}
         clearSignIn={() => signIn.set(null)}
@@ -1853,5 +1855,76 @@ test("a failed handoff cannot drop a hidden destination from the saved article",
   } finally {
     act(() => root.unmount());
     box.remove();
+  }
+});
+
+test("a language preview follows the selected manuscript while saved titles stay independent", async () => {
+  const source = {
+    id: "arc:talk",
+    ref: "talk~recap",
+    kind: "text",
+    source: "archive",
+    workKind: "recap",
+    title: "Shared event title",
+    excerpt: "Shared summary",
+    eventRef: "talk",
+    tags: [],
+    at: NOW,
+    article: {
+      workKey: "talk",
+      kind: "recap",
+      pages: 0,
+      articles: [
+        { lang: "en", cid: "one", size: 10 },
+        { lang: "zh-Hans", cid: "two", size: 10 },
+        { lang: "ja", cid: "three", size: 10 },
+      ],
+    },
+  } satisfies NonNullable<PostSnapshot["archiveMaterials"]>[number];
+  const previews = new Map([
+    ["one", { lang: "en", title: "Who joins the circle?", lead: "Leave one chair open." }],
+    ["two", { lang: "zh-Hans", title: "谁能入座？", lead: "留一把空椅子。" }],
+    ["three", { lang: "en", title: "Mismatched title", lead: "Unrelated" }],
+  ]);
+  const rows = shelfEntries([], [source], previews);
+  expect(rows.map((row) => [row.lang, row.title, row.excerpt])).toEqual([
+    ["en", "Who joins the circle?", "Leave one chair open."],
+    ["zh-Hans", "谁能入座？", "留一把空椅子。"],
+    ["ja", source.title, source.excerpt],
+  ]);
+  const saved: PostDraft = {
+    ...SAMPLE.drafts[0]!,
+    format: "article",
+    workKind: "recap",
+    event: "talk",
+    editionSource: source.ref,
+    from: [source.ref],
+    lang: "en",
+    title: "My edit",
+    lead: "My introduction",
+  };
+  expect(shelfEntries([saved], [source], previews).filter((row) => row.lang === "en")).toMatchObject([
+    { title: "My edit", excerpt: "My introduction" },
+  ]);
+  const { box, root, deckConversions, savedDrafts, published } = await draw(
+    [],
+    { ...SAMPLE, drafts: [], archiveMaterials: [source] },
+    { sub: "", previews },
+  );
+  try {
+    const card = () => box.querySelector<HTMLButtonElement>(".ps-home-card")!;
+    expect(card().textContent).toContain("谁能入座？");
+    await act(async () => box.querySelector<HTMLButtonElement>(".ps-language button")!.click());
+    const en = [...document.querySelectorAll<HTMLButtonElement>("button")].find((el) => el.textContent === "English");
+    await act(async () => en!.click());
+    expect(card().textContent).toContain("Who joins the circle?");
+    expect(card().textContent).not.toContain("留一把空椅子。");
+    expect(deckConversions).toEqual([]);
+    await act(async () => card().click());
+    expect(deckConversions).toMatchObject([{ itemId: source.id, preferredLang: "en", exactLang: true }]);
+    expect(savedDrafts).toEqual([]);
+    expect(published).toEqual([]);
+  } finally {
+    act(() => root.unmount());
   }
 });
