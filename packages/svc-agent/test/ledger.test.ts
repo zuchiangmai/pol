@@ -351,3 +351,34 @@ test("a crash between accepting and signalling wakes only the matching, unsettle
     store.close();
   }
 });
+
+test("a single commit exposes the terminal event and job together and a new turn clears the reference", ({ onTestFinished }) => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-outcome-"));
+  const path = agentDbPath(dir);
+  const store = new AgentStore(path);
+  const raw = new DatabaseSync(path, { readOnly: true });
+  onTestFinished(() => {
+    raw.close();
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const { job } = store.createJob(start);
+  const changes: unknown[] = [];
+  const unsubscribe = store.onChange(job.id, () => {
+    const current = store.getJob(job.id);
+    changes.push([current?.state, current?.stopReason, current?.error, store.eventsAfter(job.id, 0).at(-1)?.kind]);
+  });
+  store.finishJob(job.id, { state: "failed", word: "busy", error: "Interrupted" }, 2);
+  unsubscribe();
+  expect(changes).toEqual([["failed", "Interrupted", "Interrupted", "error"]]);
+  expect(raw.prepare("select error,stop_reason,outcome_seq from agent_jobs where id=?").get(job.id)).toEqual({
+    error: null,
+    stop_reason: null,
+    outcome_seq: 2,
+  });
+  store.updateJob(job.id, { state: "queued", updatedAt: 3 });
+  expect(store.getJob(job.id)?.error).toBeUndefined();
+  expect(store.getJob(job.id)?.stopReason).toBeUndefined();
+  store.finishJob(job.id, { state: "stopped", reason: "Cancelled" }, 4);
+  expect(store.getJob(job.id)).toMatchObject({ state: "stopped", stopReason: "Cancelled" });
+});

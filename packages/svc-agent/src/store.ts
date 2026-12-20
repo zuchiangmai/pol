@@ -178,6 +178,7 @@ export interface CreateJobInput {
 
 export interface UpdateJobPatch {
   readonly approvalInput?: string;
+  readonly outcomeSeq?: number;
   readonly state?: AgentJobState;
   readonly payer?: string;
   readonly taskId?: string | null;
@@ -479,6 +480,7 @@ const SCHEMA = `
     stop_reason       text,
     error             text,
     ask_seq           integer,
+    outcome_seq       integer,
     approval_seq      integer default 0,
     approval_input    text,
     pending_json      text,
@@ -887,7 +889,11 @@ const JOB_QUERY = `select *, case when ask = '' then
     else ask end as prompt,
     case when state='waiting_approval' then
       (select payload_json from agent_events where job_id=agent_jobs.id and seq=agent_jobs.approval_seq and kind='approval_req')
-    end as approval
+    end as approval,
+    case when outcome_seq is not null and state in ('failed','stopped') then
+      (select coalesce(json_extract(payload_json,'$.error'),json_extract(payload_json,'$.reason'))
+        from agent_events where job_id=agent_jobs.id and seq=agent_jobs.outcome_seq and kind in ('error','stopped'))
+    end as outcome
     from agent_jobs`;
 
 function rowToEvent(row: Record<string, unknown>): AgentEventRow {
@@ -914,7 +920,9 @@ function rowToJob(row: Record<string, unknown>, source: StatementSync): AgentJob
   const uses = parseUses(typeof row.uses_json === "string" ? row.uses_json : null);
   const bot = typeof row.bot_id === "string" && row.bot_id.trim() !== "" ? row.bot_id : undefined;
   const soul = typeof row.soul_text === "string" && row.soul_text.trim() !== "" ? row.soul_text : undefined;
-  const stopReason = typeof row.stop_reason === "string" && row.stop_reason.trim() !== "" ? row.stop_reason : undefined;
+  const reason = row.outcome ?? row.stop_reason;
+  const stopReason = typeof reason === "string" && reason.trim() !== "" ? reason : undefined;
+  const error = row.state === "failed" ? (row.outcome ?? row.error) : row.error;
   const plugins = parsePlugins(typeof row.plugins_json === "string" ? row.plugins_json : null);
   const pluginSchemas =
     typeof row.plugin_schemas_json === "string" && row.plugin_schemas_json.trim() !== "" ? row.plugin_schemas_json : undefined;
@@ -956,7 +964,7 @@ function rowToJob(row: Record<string, unknown>, source: StatementSync): AgentJob
     ...(typeof row.text === "string" ? { text: row.text } : {}),
     ...(isTextRef(textRef) ? { textRef } : {}),
     ...(stopReason !== undefined ? { stopReason } : {}),
-    ...(typeof row.error === "string" ? { error: row.error } : {}),
+    ...(typeof error === "string" ? { error } : {}),
     ...(pending ? { pending } : {}),
     ...(question ? { question } : {}),
     plan: parsePlan(row.plan_json, source, String(row.id)),
@@ -1326,7 +1334,7 @@ export class AgentStore {
         this.db.exec(`alter table agent_jobs add column ${col} integer not null default 0`);
       }
     }
-    for (const col of ["conversation_id", "pending_task_id", "approval_seq", "ask_seq"]) {
+    for (const col of ["conversation_id", "pending_task_id", "approval_seq", "ask_seq", "outcome_seq"]) {
       if (!existingCols.has(col)) {
         this.db.exec(`alter table agent_jobs add column ${col} integer`);
       }
@@ -1562,6 +1570,32 @@ export class AgentStore {
     return items.map((item) => this.deliverySeq.get(jobId, item.id)?.seq ?? item);
   }
 
+  finishJob(
+    jobId: string,
+    outcome:
+      | { state: "done"; steps: number; tokens: number; verified: true }
+      | { state: "stopped"; reason: string }
+      | { state: "failed"; word: string; error: string; kind?: string },
+    at: number,
+    patch: Pick<UpdateJobPatch, "text" | "submittedEventSeq" | "capacityAttempts" | "retryAt" | "queuedRoutine"> = {},
+  ): void {
+    this.transaction(() => {
+      const { state, ...data } = outcome;
+      const { seq } = this.appendEvent(jobId, state === "failed" ? "error" : state, data, at);
+      this.updateJob(jobId, {
+        ...patch,
+        state,
+        outcomeSeq: seq,
+        error: null,
+        stopReason: null,
+        pending: null,
+        question: null,
+        pendingTaskId: null,
+        updatedAt: at,
+      });
+    });
+  }
+
   savePlan(jobId: string, steps: readonly PlanStepItem[], at: number): void {
     this.transaction(() => {
       const { seq } = this.appendEvent(jobId, "plan", { steps }, at);
@@ -1789,8 +1823,8 @@ export class AgentStore {
     const sets: string[] = ["updated_at = ?"];
     const args: Array<string | number | null> = [patch.updatedAt];
     if (patch.state !== undefined) {
-      sets.push("state = ?");
-      args.push(patch.state);
+      sets.push("state = ?", "outcome_seq = ?");
+      args.push(patch.state, patch.outcomeSeq ?? null);
     }
     if (patch.payer !== undefined) {
       sets.push("payer_did = ?");
@@ -1995,15 +2029,7 @@ export class AgentStore {
           });
           continue;
         }
-        this.updateJob(row.id, {
-          state: "stopped",
-          stopReason: "interrupted",
-          pending: null,
-          question: null,
-          pendingTaskId: null,
-          updatedAt: at,
-        });
-        this.appendEvent(row.id, "stopped", { reason: "interrupted" }, at);
+        this.finishJob(row.id, { state: "stopped", reason: "interrupted" }, at);
       }
       return recovered;
     });

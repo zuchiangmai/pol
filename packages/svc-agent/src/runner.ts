@@ -5199,21 +5199,12 @@ export class AgentRunner {
       return { job: job.id, state: job.state };
     }
     const now = this.now();
-    const maxSeq = this.store.maxEventSeq(job.id);
-    this.store.updateJob(job.id, {
-      state: "stopped",
-      stopReason: "stopped by user",
-      error: null,
+    this.store.finishJob(job.id, { state: "stopped", reason: "stopped by user" }, now, {
       capacityAttempts: 0,
       retryAt: 0,
       queuedRoutine: false,
-      submittedEventSeq: maxSeq + 1,
-      pending: null,
-      question: null,
-      pendingTaskId: null,
-      updatedAt: now,
+      submittedEventSeq: this.store.maxEventSeq(job.id) + 1,
     });
-    this.store.appendEvent(job.id, "stopped", { reason: "stopped by user" }, now);
     if (activeTurn) {
       for (const bg of activeTurn.source.bgTriggers ?? []) bg.onComplete?.(job.id, "stopped");
     }
@@ -5455,8 +5446,7 @@ export class AgentRunner {
         const job = this.store.getJob(jobId);
         if (!job || (job.state !== "queued" && job.state !== "running")) return;
         const at = this.now();
-        this.store.updateJob(jobId, { state: "failed", error: failure.message, updatedAt: at });
-        this.store.appendEvent(jobId, "error", { word: failure.word, error: failure.message }, at);
+        this.store.finishJob(jobId, { state: "failed", word: failure.word, error: failure.message }, at);
       });
   }
 
@@ -5663,10 +5653,9 @@ export class AgentRunner {
         const at = this.now();
         this.store.transaction(() => {
           this.store.studies.setReview(botScope, review.enabled, at);
-          const receipt = { steps: job.stepsUsed, tokens: job.tokensUsed, verified: true };
+          const receipt = { steps: job.stepsUsed, tokens: job.tokensUsed, verified: true } as const;
           this.store.appendEvent(job.id, "assistant", { ...receipt, text: review.reply, calls: 0 }, at);
-          this.store.appendEvent(job.id, "done", receipt, at);
-          this.store.updateJob(job.id, { state: "done", text: review.reply, submittedEventSeq: promptSeq, updatedAt: at });
+          this.store.finishJob(job.id, { state: "done", ...receipt }, at, { text: review.reply, submittedEventSeq: promptSeq });
           if (!taskProject(job.clientId).projectId) this.store.upsertBotHead({ ...botScope, lastSummary: review.reply, updatedAt: at });
         });
         this.pendingBootstraps.delete(job.id);
@@ -6099,13 +6088,7 @@ export class AgentRunner {
 
         if (!verdict.ok) {
           if (hasQueuedFollowup) return;
-          this.store.updateJob(job.id, {
-            state: "stopped",
-            text: null,
-            stopReason: verdict.reason,
-            updatedAt: at,
-          });
-          this.store.appendEvent(job.id, "stopped", { reason: verdict.reason }, at);
+          this.store.finishJob(job.id, { state: "stopped", reason: verdict.reason }, at, { text: null });
           notifyComplete("stopped");
           return;
         }
@@ -6126,16 +6109,8 @@ export class AgentRunner {
           );
         }
         if (hasQueuedFollowup) return;
-        this.store.appendEvent(job.id, "done", { steps: postCkptJob.stepsUsed, tokens: postCkptJob.tokensUsed, verified: true }, at);
-
-        this.store.updateJob(job.id, {
-          state: "done",
+        this.store.finishJob(job.id, { state: "done", steps: postCkptJob.stepsUsed, tokens: postCkptJob.tokensUsed, verified: true }, at, {
           text: answer,
-          stopReason: null,
-          error: null,
-          pending: null,
-          question: null,
-          updatedAt: at,
         });
 
         if (postCkptJob.bot && privateTurn(job.clientId) && !taskProject(job.clientId).projectId && !this.store.recap(job.id)) {
@@ -6219,30 +6194,18 @@ export class AgentRunner {
           );
         }
       }
-      const at = this.now();
-      if (failure instanceof AgentInterruption && failure.state === "stopped") {
-        this.store.updateJob(job.id, {
-          state: "stopped",
-          stopReason: failure.message,
-          updatedAt: at,
-        });
-        this.store.appendEvent(job.id, "stopped", { reason: failure.message }, at);
-        notifyComplete("stopped");
-        return;
-      }
-      this.store.updateJob(job.id, {
-        state: "failed",
-        error: failure.message,
-        stopReason: failure.message,
-        updatedAt: at,
-      });
-      this.store.appendEvent(
-        job.id,
-        "error",
-        { word: failure.word, error: failure.message, ...(failure instanceof AgentInterruption ? { kind: failure.kind } : {}) },
-        at,
-      );
-      notifyComplete("failed");
+      if (this.pending.has(job.id)) return;
+      const outcome =
+        failure instanceof AgentInterruption && failure.state === "stopped"
+          ? { state: "stopped" as const, reason: failure.message }
+          : {
+              state: "failed" as const,
+              word: failure.word,
+              error: failure.message,
+              ...(failure instanceof AgentInterruption ? { kind: failure.kind } : {}),
+            };
+      this.store.finishJob(job.id, outcome, this.now());
+      notifyComplete(outcome.state);
     } finally {
       clearLivenessWatchdog();
       delete activeTurn.streamDraft;
