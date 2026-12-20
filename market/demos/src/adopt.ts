@@ -780,7 +780,6 @@ async function buildStandalonePostArticleTargets(opts: {
       if (!stored) return undefined;
       const creator = buildRecapCreators({
         view: city,
-        me,
         event: happening,
         deckCreators: matchedDeck?.body.creator,
         explicitSpeakers: spec.speakers,
@@ -876,7 +875,7 @@ async function buildStandalonePostArticleTargets(opts: {
   const isRecap = spec.workKind === "recap";
   const happening = isRecap && spec.eventRef ? await resolveEventHappeningFromStore(store, city, city.did, spec.eventRef) : undefined;
   const creators: readonly Creator[] = isRecap
-    ? buildRecapCreators({ view: city, me, event: happening, explicitSpeakers: spec.speakers })
+    ? buildRecapCreators({ view: city, event: happening, explicitSpeakers: spec.speakers })
     : isCreatorDid(me) && !isCitySelfCredit({ did: me }, city)
       ? [{ did: me, roleName: CREATOR_ROLE_LABELS.author }]
       : [];
@@ -1184,7 +1183,6 @@ export async function adoptDeliverable(input: {
             const matchedDeck = eventRef ? decks.find((d) => d.body.private !== true && d.body.event === eventRef) : undefined;
             const creators = buildRecapCreators({
               view: city,
-              me,
               event: happening,
               deckCreators: matchedDeck?.body.creator,
               explicitSpeakers: meta.speakers,

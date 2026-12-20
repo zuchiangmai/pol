@@ -1,6 +1,6 @@
 # Domain — Live Talk, Panel, Workshop, or Recording (`Recap`)
 
-Distills a raw talk, workshop, multi-speaker panel, recording, or transcript into a standalone empirical piece that serious practitioners want to read, test, and share—even if they never attended the session. Loads with `references/professional-pass.md` and `references/discourse-pass.md` §1–3. Credits: `Speaker` (plus an optional named human `Editor`; never the city or assistant).
+Distills a raw talk, workshop, multi-speaker panel, recording, or transcript into a standalone empirical piece that serious practitioners want to read, test, and share—even if they never attended the session. Loads with `references/professional-pass.md` and `references/discourse-pass.md` §1–3. Credit only verified speakers in the byline. If no speaker can be verified, omit the byline.
 
 ## Human baseline
 

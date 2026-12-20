@@ -429,10 +429,8 @@ test("slide-less event Recaps save to standalone arc/article without deck, group
   expect(enRec?.body?.deck).toBeUndefined();
   expect(enRec?.body?.slides).toBeUndefined();
   expect(enRec?.body?.pages).toBeUndefined();
-  expect(enRec?.body?.creator).toEqual([
-    { did: speakerDid, name: "Dr. Lin", roleName: "Speaker" },
-    { did: editorDid, roleName: "Editor" },
-  ]);
+  expect(enRec?.body?.creator).toEqual([{ did: speakerDid, name: "Dr. Lin", roleName: "Speaker" }]);
+  expect(zhRec?.body?.creator).toEqual(enRec?.body?.creator);
   expect(JSON.stringify(enRec?.body?.creator)).not.toContain("Compiler");
   device.dispose();
 
@@ -464,8 +462,8 @@ test("slide-less event Recaps save to standalone arc/article without deck, group
     work: expectedWork,
     pages: 5,
     slides: { cid: "deck-cid", type: "application/pdf", size: 2048, name: "clocks.pptx.pdf" },
-    creator: [{ did: editorDid, roleName: "Editor" }],
   });
+  expect(pairedRec?.body).not.toHaveProperty("creator");
   paired.device.dispose();
 });
 
@@ -582,7 +580,7 @@ test("a conversation opens its writing job in the background and only a confirme
   }
 });
 
-test("foreground chat Recap preserves empty photo captions, slide figure helpers, Recap labels, Speaker + Editor credits, and separate Replay action prompts", async () => {
+test("foreground chat Recap preserves empty photo captions, slide figure helpers, Recap labels, speaker-only credits, and separate Replay action prompts", async () => {
   const { isRecapDeliverable, recapSourceFor } = await import("../src/client/shared.ts");
   const { materialRequest } = await import("../src/client/event-message.tsx");
   const { deliverableToMarkdown } = await import("../src/model.ts");
@@ -832,10 +830,7 @@ test("foreground chat Recap preserves empty photo captions, slide figure helpers
       event,
       pages: 7,
       slides: { cid: deckPdfBlob.cid, type: "application/pdf", size: deckPdfBlob.size, name: "clocks.pptx.pdf" },
-      creator: [
-        { did: speakerDid, name: "Dr. Lin", roleName: "Speaker" },
-        { did: editorDid, roleName: "Editor" },
-      ],
+      creator: [{ did: speakerDid, name: "Dr. Lin", roleName: "Speaker" }],
     });
     const figFiles = device.records("arc/file").filter((r) => r.header.key.endsWith("-fig-4"));
     expect(figFiles).toHaveLength(1);
@@ -858,10 +853,7 @@ test("foreground chat Recap preserves empty photo captions, slide figure helpers
     expect(postDrafts[0]?.value).toMatchObject({
       workKind: "recap",
       event,
-      creator: [
-        { did: speakerDid, name: "Dr. Lin", roleName: "Speaker" },
-        { did: editorDid, roleName: "Editor" },
-      ],
+      creator: [{ did: speakerDid, name: "Dr. Lin", roleName: "Speaker" }],
     });
     const adoptedRecapBlocks = (postDrafts[0]?.value as { blocks?: { kind?: string; slide?: number; caption?: string }[] })?.blocks ?? [];
     expect(adoptedRecapBlocks.find((b) => b.kind === "image" && !b.slide)?.caption).toBeUndefined();
@@ -887,10 +879,7 @@ test("foreground chat Recap preserves empty photo captions, slide figure helpers
     const rawArtRec = device.records("arc/article").find((r) => r.body?.title === "无活动粘贴逐字稿整理");
     expect(rawArtRec?.body).toMatchObject({
       kind: "recap",
-      creator: [
-        { name: "Dr. Lin", roleName: "Speaker" },
-        { did: expect.any(String), roleName: "Editor" },
-      ],
+      creator: [{ name: "Dr. Lin", roleName: "Speaker" }],
     });
 
     const adoptedEssay = await model.commands.adopt.run({
@@ -909,24 +898,30 @@ test("foreground chat Recap preserves empty photo captions, slide figure helpers
   }
 });
 
-test("buildRecapCreators omits Editor self-credits when signed by the city itself", () => {
+test("Recap credits come from speakers, never from signing or editing alone", () => {
+  const cityDid = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
+  const speaker = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
   const device = start(demos, {
-    city,
+    city: cityDid,
     label: "ZuChiangMai",
-    me: city,
-    residents: [me],
+    me: cityDid,
+    residents: [speaker],
     roles: ["coordinator"],
     now,
     offline: true,
   });
   try {
     const view = device.ctx.city.now();
+    expect(buildRecapCreators({ view, deckCreators: [{ did: cityDid, roleName: "Speaker" }] })).toEqual([]);
     const creators = buildRecapCreators({
       view,
-      me: city,
-      explicitSpeakers: ["Tom Sanderson"],
+      explicitSpeakers: ["Speaker One"],
     });
-    expect(creators).toEqual([{ name: "Tom Sanderson", roleName: "Speaker" }]);
+    expect(creators).toEqual([{ name: "Speaker One", roleName: "Speaker" }]);
+    expect(buildRecapCreators({ view, deckCreators: [{ did: speaker, roleName: "Editor" }] })).toEqual([]);
+    expect(buildRecapCreators({ view, deckCreators: [{ did: speaker, roleName: "Speaker" }] })).toEqual([
+      { did: speaker, roleName: "Speaker" },
+    ]);
   } finally {
     device.dispose();
   }
