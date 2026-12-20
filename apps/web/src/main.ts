@@ -264,7 +264,9 @@ const bootCityPage = async (): Promise<App> => {
 
     const city = shown?.did ?? ownCity;
     const cityHost = shown?.host ?? HOST;
-    const ownLabel = typeof running?.name === "string" && running.name !== "" ? running.name : "This city";
+    const headSiteName = document.querySelector('meta[property="og:site_name"]')?.getAttribute("content")?.trim() ?? "";
+    const ownLabel =
+      typeof running?.name === "string" && running.name !== "" ? running.name : headSiteName !== "" ? headSiteName : "This city";
     const cityLabel = shown ? shown.name || "This city" : ownLabel;
     const cityAbout = shown ? (shown.about ?? "") : typeof running?.about === "string" ? running.about : "";
     const scope = accountScope(account, city, shown !== undefined);
