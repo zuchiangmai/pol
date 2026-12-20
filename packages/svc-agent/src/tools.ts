@@ -55,6 +55,7 @@ import { requiresPublicProjection } from "./host-reads.ts";
 import { AgentInterruption } from "./interruption.ts";
 import type { TeamWorkspaceScope } from "./pi-env.ts";
 import { type AgentToolAccess, PluginAgentTool } from "./plugin-tools.ts";
+import { clipTranscript, cutRecapAudio, recapWindow } from "./recap-audio.ts";
 import { checkSlide, type RecapDeck } from "./recap-deck.ts";
 import {
   bindRecapEdition,
@@ -195,6 +196,7 @@ export interface ToolRunContext {
   readonly onRecall?: (input: Record<string, unknown>) => void;
   readonly onPlanUpdated?: (steps: readonly PlanStepItem[]) => Promise<void> | void;
   readonly onDeliverableAdded?: (deliverable: DeliverableItem) => Promise<void> | void;
+  readonly onArticleStatus?: (job: string) => { job: string; state: string; stepCount: number; articleCount: number } | undefined;
   readonly onArticle?: (
     selection: string | RecapWait,
     request: ReturnType<typeof articleRequest>,
@@ -853,11 +855,12 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   const eventMaterialsTool: AgentTool = {
     name: "event_materials",
     description:
-      "After events.list and archive.materials, verify one exact public event. For explicit private Post drafts, use draft once per requested session and article language. Keep earlier requests when adding another event. Keep article language separate from subtitle languages. If waitingFor is returned, tell the owner what to add to Archive. The same draft resumes automatically. A queued draft is not a device receipt. Never publish. For inspection only use stage=true.",
+      "For progress on a draft from this conversation, pass statusJob alone to read its current state. Otherwise, after events.list and archive.materials, verify one exact public event. For explicit private Post drafts, use draft once per requested session and article language. Keep earlier requests when adding another event. Keep article language separate from subtitle languages. If waitingFor is returned, tell the owner what to add to Archive. The same draft resumes automatically. A queued draft is not a device receipt. Never publish. For inspection only use stage=true.",
     needsApproval: false,
     parameters: {
       type: "object",
       properties: {
+        statusJob: { type: "string", description: "Previously returned writing job ID. Read only. Cannot restart or schedule a draft." },
         event: { type: "string", description: "An exact Archive href from archive.materials." },
         recording: { type: "string", description: "Exact Audio recording ref from archive.materials for a multi-session event." },
         deck: { type: "string", description: "Exact Slides ref from archive.materials for a multi-session event." },
@@ -877,9 +880,15 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           },
         },
       },
-      required: ["event"],
     },
     async execute(input, ctx) {
+      if (input.statusJob !== undefined) {
+        if (typeof input.statusJob !== "string" || !/^ag_[a-f0-9]{16}$/.test(input.statusJob) || Object.keys(input).length !== 1)
+          throw new SvcFailure("bad", "Provide only statusJob to check a draft.");
+        const status = ctx.onArticleStatus?.(input.statusJob);
+        if (!status) throw new SvcFailure("none", "Writing job unavailable in this conversation.");
+        return { draft: status };
+      }
       if (!opts.storage || (ctx.allowedPlugins && !ctx.allowedPlugins.includes("archive")))
         throw new SvcFailure("deny", "Archive is unavailable.");
       const raw = typeof input.event === "string" ? input.event.trim() : "";
@@ -2368,15 +2377,19 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     throw new Error(`staged attachment "${rawPath}" not found`);
   };
 
+  const clipChecks = new Map<string, Promise<ReturnType<typeof clipTranscript>>>();
   const activeRecordings = new Map<string, Promise<unknown>>();
   const transcribeAudioTool: AgentTool = {
     name: "transcribe_audio",
     description:
-      "Transcribe an audio recording (`.m4a`, `.mp3`, `.wav`, `.webm`, `.ogg`, `.aac`, `.flac`) or parse subtitles/transcripts (`.srt`, `.vtt`, `.txt`, `.md`, `.json`) from staged attachments (`path`) or a host blob (`cid`) into timestamped speech segments.",
+      "Transcribe an audio recording (`.m4a`, `.mp3`, `.wav`, `.webm`, `.ogg`, `.aac`, `.flac`) or parse subtitles/transcripts (`.srt`, `.vtt`, `.txt`, `.md`, `.json`) from staged attachments (`path`) or a host blob (`cid`) into timestamped speech segments. For a Recap spot check supply only startMs, endMs and optional lang or clipOnly. The clip uses the current recording and returns original timestamps, without changing captions.",
     needsApproval: false,
     parameters: {
       type: "object",
       properties: {
+        startMs: { type: "integer", minimum: 0, description: "Absolute clip start on the Recap timeline, in milliseconds." },
+        endMs: { type: "integer", minimum: 1, description: "Exclusive clip end in milliseconds. Maximum clip length is 60 seconds." },
+        clipOnly: { type: "boolean", description: "Save a local WAV for FFmpeg analysis without calling the transcription provider." },
         path: { type: "string", description: "Staged attachment path such as `/workspace/inputs/talk.m4a` or `inputs/captions.srt`." },
         cid: { type: "string", description: "Host blob CID of the audio recording or transcript file." },
         transcriptText: { type: "string", description: "Optional raw transcript or subtitle text to segment directly." },
@@ -2392,6 +2405,51 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const mimeArg = typeof input.mime === "string" && input.mime.trim() !== "" ? input.mime.trim() : undefined;
       const activeAttachments = ctx.attachments ?? attachments;
       const source = ctx.store?.recap(ctx.jobId);
+      const window = recapWindow(source, input);
+      if (window && source) {
+        await ctx.prepareComputer?.();
+        ctx.signal.throwIfAborted();
+        ctx.assertToolAllowed?.("transcribe_audio");
+        const sandbox = opts.getSandbox();
+        if (!sandbox || ctx.teamScope) throw new Error("Use this Recap's own workspace to check audio.");
+        const clip = await cutRecapAudio(
+          window,
+          sandbox,
+          ctx.sandboxSessionId ?? ctx.jobId,
+          (c) => readAuthorizedHostBlob(ctx, c),
+          readLive(opts.sandboxTimeoutMs),
+          ctx.signal,
+          source.presentationFile ? false : undefined,
+        );
+        const info = { path: clip.path, startMs: window.startMs, endMs: window.endMs, durationMs: window.endMs - window.startMs };
+        if (window.clipOnly) return info;
+        ctx.signal.throwIfAborted();
+        ctx.assertToolAllowed?.("transcribe_audio");
+        if (ctx.store?.recap(ctx.jobId)?.id !== source.id) throw new Error("The recording changed. Check the new source.");
+        const cid = Cid.of(RAW, clip.bytes).toString();
+        const key = JSON.stringify([ctx.city, ctx.owner, ctx.jobId, ctx.runKey, source.id, cid, window.startMs, langArg]);
+        let check = clipChecks.get(key);
+        if (!check) {
+          check = transcribeHostAudio({
+            jobId: ctx.jobId,
+            cid,
+            mime: "audio/wav",
+            readBlob: () => clip.bytes,
+            requireTiming: true,
+            billing: charge(ctx, "transcription"),
+            signal: ctx.signal,
+            ...(langArg ? { lang: langArg } : {}),
+            ...((ctx.transcribeAudio ?? opts.transcribeAudio) ? { transcribeAudio: ctx.transcribeAudio ?? opts.transcribeAudio } : {}),
+            ...((ctx.hub ?? opts.hub) ? { hub: ctx.hub ?? opts.hub } : {}),
+          }).then((res) => clipTranscript(window, res));
+          if (clipChecks.size >= 32) clipChecks.delete(clipChecks.keys().next().value ?? "");
+          clipChecks.set(key, check);
+          void check.catch(() => {
+            if (clipChecks.get(key) === check) clipChecks.delete(key);
+          });
+        }
+        return { ...info, ...(await check) };
+      }
       if (source) {
         if (!source.audio || cidArg !== source.audio || pathArg || textArg)
           throw new Error("Use only this event’s recording or its existing transcript.");

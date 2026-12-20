@@ -33,6 +33,7 @@ import { RosterStore } from "./roster.ts";
 import { SandboxLeases } from "./sandbox-leases.ts";
 import { MCP_READ_TOOLS } from "./sandbox-mcp.ts";
 import { StudyStore } from "./study.ts";
+import { privateTurn, taskProject } from "./turn-context.ts";
 
 export interface PendingApproval {
   readonly callId: string;
@@ -1323,6 +1324,51 @@ export class AgentStore {
       this.notifyChange(jobId);
       return event;
     });
+  }
+
+  recapsForChat(parent: AgentJobRow, id?: string) {
+    if (
+      !this.db.isOpen ||
+      !parent.bot ||
+      parent.holder ||
+      parent.cap ||
+      parent.owner !== parent.asker ||
+      !privateTurn(parent.clientId) ||
+      !parent.plugins?.includes("archive") ||
+      !parent.plugins.includes("post")
+    )
+      return [];
+    const project = taskProject(parent.clientId).projectId;
+    const candidates = id ? [this.controls.get(id)?.job] : this.controls.jobs(parent.city);
+    const rows = candidates
+      .filter(
+        (job): job is AgentJobRow =>
+          !!job &&
+          job.city === parent.city &&
+          job.owner === parent.owner &&
+          job.asker === parent.asker &&
+          job.bot === parent.bot &&
+          !job.holder &&
+          !job.cap &&
+          job.profile === "writing" &&
+          privateTurn(job.clientId) &&
+          taskProject(job.clientId).projectId === project,
+      )
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, 32);
+    const result = [];
+    for (const job of rows) {
+      const trigger = asObject(JSON.parse(this.recapTrigger(job.id) ?? "null"));
+      if (trigger?.parentJob !== parent.id || trigger.manual !== true || !trigger.article) continue;
+      result.push({
+        job: job.id,
+        state: job.state,
+        stepCount: job.stepsUsed,
+        articleCount: job.deliverables.filter((d) => d.kind === "post_article").length,
+      });
+      if (result.length === 6) break;
+    }
+    return result;
   }
 
   recapHistory(city: string, owner = city): { id: string; job: string; state: string; from: string[] }[] {
