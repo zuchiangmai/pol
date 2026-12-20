@@ -102,6 +102,7 @@ export interface HostModelCallOutput {
   readonly text: string;
   readonly model: string;
   readonly tokens: number;
+  readonly cut?: boolean;
 }
 
 const CJK_CHAR_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303f\uff00-\uffef]/u;

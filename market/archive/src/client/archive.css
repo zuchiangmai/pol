@@ -1962,3 +1962,24 @@ button.ar-check:hover .ar-check-o { background: color-mix(in srgb, var(--ui-ink)
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.arc-event-recaps { display: grid; gap: var(--ui-space-4); margin-block: var(--ui-space-3); min-width: 0; }
+.arc-event-recap { min-width: 0; padding-inline: clamp(16px, 4cqi, 26px); border: 1px solid var(--ui-line); border-radius: var(--ui-radius-lg); background: color-mix(in srgb, var(--ui-soft) 65%, var(--ui-bg)); color: var(--ui-ink); overflow-wrap: anywhere; }
+.arc-event-recap header, .arc-event-recap strong, .arc-event-recap a > span { display: flex; align-items: center; gap: var(--ui-space-2); }
+.arc-event-recap header { flex-wrap: wrap; justify-content: space-between; padding-block: 14px; border-bottom: 1px solid var(--ui-line); color: var(--ui-muted); font-size: 14px; }
+.arc-event-recap strong { color: color-mix(in srgb, var(--ui-accent) 84%, var(--ui-ink)); font-size: 17px; }
+.arc-event-recap svg, .arc-mat-published svg { flex: none; width: 20px; height: 20px; }
+.arc-event-recap a { display: block; color: inherit; text-decoration: none; padding-block: 18px 22px; }
+.arc-event-recap h3 { font-family: Georgia, var(--serif); font-size: clamp(22px, 4.5cqi, 31px); font-weight: 600; line-height: 1.2; letter-spacing: -.02em; margin: 0; text-wrap: balance; }
+.arc-event-recap a:hover h3 { color: var(--ui-accent); }
+.arc-event-recap p { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; margin: 12px 0 0; overflow: hidden; font-size: 16px; line-height: 1.55; }
+.arc-event-recap a > span { width: fit-content; min-height: var(--ui-control-h); margin-top: 18px; padding: 0 16px; background: var(--ui-accent); color: var(--ui-on-accent); border-radius: var(--ui-radius-md); font-size: 16px; font-weight: 600; }
+.arc-mat.arc-mat-published { width: 100%; height: auto; min-height: 52px; border-radius: 0; border-bottom: 1px solid var(--ui-line); background: transparent; }
+.arc-mat-published .arc-mat-see { flex: 1; padding: 8px 0; gap: 10px; }
+.arc-mat-published .arc-mat-n { flex-wrap: wrap; white-space: normal; overflow-wrap: anywhere; }
+.arc-mat-published .arc-mat-chev { margin-inline-start: auto; }
+.arc-mat-published .arc-mat-up { flex: none; }
+@container ev-main (max-width: 480px) {
+  .arc-event-recap p { -webkit-line-clamp: 4; }
+  .arc-event-recap header { font-size: 13px; }
+}

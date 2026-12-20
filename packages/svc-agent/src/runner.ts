@@ -1633,7 +1633,7 @@ export class AgentRunner {
               updatedAt: this.now(),
             });
         }
-        return { text: ans.text, model: ans.model, tokens: ans.tokens };
+        return { text: ans.text, model: ans.model, tokens: ans.tokens, cut: ans.cut };
       },
       now: () => nowMs,
     };
@@ -2737,12 +2737,7 @@ export class AgentRunner {
         req.think
       ) {
         const firstTokens = answer.usage
-          ? Math.max(
-              0,
-              Math.trunc(
-                answer.usage.inputTokens + answer.usage.outputTokens + answer.usage.cacheReadTokens + answer.usage.cacheWriteTokens,
-              ),
-            )
+          ? Math.max(0, Math.trunc(answer.usage.inputTokens + answer.usage.outputTokens))
           : Math.max(0, Math.trunc(answer.tokens || 0));
         if (firstTokens > 0) this.meter.add(payer, firstTokens, firstBilling ? 0 : undefined);
         if (job) {
