@@ -19,6 +19,8 @@ interface Identity {
 
 class SmokeError extends Error {}
 
+const HEAD_FILES_WAIT_MS = 60_000;
+
 function fail(what: string): never {
   throw new SmokeError(what);
 }
@@ -43,6 +45,18 @@ async function expectStatus(url: string, status: number): Promise<Response> {
   const res = await get(url);
   if (res.status !== status) fail(`${url}: ${res.status}, expected ${status}`);
   return res;
+}
+
+async function expectStatusWithin(url: string, status: number, waitMs: number): Promise<Response> {
+  const until = Date.now() + waitMs;
+  for (;;) {
+    const res = await get(url);
+    if (res.status === status || Date.now() >= until) {
+      if (res.status !== status) fail(`${url}: ${res.status}, expected ${status} within ${waitMs / 1000}s`);
+      return res;
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
 }
 
 function cacheControl(res: Response): string {
@@ -131,9 +145,9 @@ async function checkHead(origin: string): Promise<void> {
       fail(`${origin}${path}: the icon is a logo a search engine does not take: ${link}`);
   }
   const noindex = home.includes('<meta name="robots" content="noindex">');
-  const robots = await (await expectStatus(`${origin}/robots.txt`, 200)).text();
+  const robots = await (await expectStatusWithin(`${origin}/robots.txt`, 200, HEAD_FILES_WAIT_MS)).text();
   if (!robots.startsWith("User-agent: *")) fail(`${origin}/robots.txt: not the host's: ${JSON.stringify(robots.slice(0, 40))}`);
-  const sitemap = await (await expectStatus(`${origin}/sitemap.xml`, 200)).text();
+  const sitemap = await (await expectStatusWithin(`${origin}/sitemap.xml`, 200, HEAD_FILES_WAIT_MS)).text();
   if (!sitemap.includes("<urlset")) fail(`${origin}/sitemap.xml: not the host's: ${JSON.stringify(sitemap.slice(0, 40))}`);
   if (noindex && sitemap.includes("<url>")) fail(`${origin}/sitemap.xml: lists an address of a site kept out of search engines`);
   const iconSaid = icon

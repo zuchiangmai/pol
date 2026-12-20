@@ -88,6 +88,27 @@ test("with nothing installed, head passes on a city whose logo is the site's ico
   expect(code).toBe(0);
 }, 30_000);
 
+test("head waits for a freshly started host to answer sitemap.xml instead of failing on its first cold 404", async () => {
+  const origin = await host({ name: "测试城" }, false);
+  const ready = server?.listeners("request")[0] as ((req: unknown, res: unknown) => void) | undefined;
+  let cold = 3;
+  server?.removeAllListeners("request");
+  server?.on("request", (req, res) => {
+    const path = new URL(req.url ?? "/", "http://x").pathname;
+    if (path === "/sitemap.xml" && cold > 0) {
+      cold -= 1;
+      res.writeHead(404, { "content-type": "text/plain" });
+      res.end("not yet\n");
+      return;
+    }
+    ready?.(req, res);
+  });
+  const { code, out } = await smoke(origin);
+  expect(cold).toBe(0);
+  expect(out).toContain("robots.txt and sitemap.xml are the host's");
+  expect(code).toBe(0);
+}, 30_000);
+
 test("head still fails a page whose title is not the host's", async () => {
   const origin = await host({ name: "测试城", tagline: "A lasting Zuzalu hub" }, false);
   server?.removeAllListeners("request");
