@@ -170,7 +170,7 @@ const EXPORT_WORKSPACE_EXCLUDES = [
   "--exclude='.npm'",
   "--exclude='.pnpm-store'",
 ].join(" ");
-export const EXPORT_WORKSPACE_SH = `test -d /workspace && test -n "$(ls -A /workspace)" && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then tar ${EXPORT_WORKSPACE_EXCLUDES} -cf - -C /workspace . | zstd -q -c | base64; else tar ${EXPORT_WORKSPACE_EXCLUDES} --zstd -cf - -C /workspace . | base64; fi'`;
+export const EXPORT_WORKSPACE_SH = `test -d /workspace && test -n "$(ls -A /workspace)" && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then tar ${EXPORT_WORKSPACE_EXCLUDES} -cf - -C /workspace . | zstd -q -c; else tar ${EXPORT_WORKSPACE_EXCLUDES} --zstd -cf - -C /workspace .; fi'`;
 
 function isHostMetaPath(relPath: string): boolean {
   const leaf = relPath.startsWith("bots/") ? relPath.slice(relPath.indexOf("/", 5) + 1) : relPath;
@@ -178,6 +178,7 @@ function isHostMetaPath(relPath: string): boolean {
 }
 
 interface ExeReply {
+  readonly stdoutBytes?: Uint8Array;
   readonly data?: unknown;
   readonly status: number;
   readonly exitCode: number;
@@ -273,16 +274,6 @@ function resolveSandboxFilePath(rawPath: string): {
     throw new Error("a file path inside /workspace is required");
   }
   return { relPath, absPath, dirPath: posix.dirname(absPath) };
-}
-
-function splitBase64Chunks(b64: string, maxChunkChars = STAGE_BASE64_CHUNK_BYTES): string[] {
-  const aligned = Math.max(4, maxChunkChars - (maxChunkChars % 4));
-  if (b64.length === 0) return [];
-  const chunks: string[] = [];
-  for (let offset = 0; offset < b64.length; offset += aligned) {
-    chunks.push(b64.slice(offset, offset + aligned));
-  }
-  return chunks;
 }
 
 export function isBlockedHost(raw: string): boolean {
@@ -485,6 +476,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
   const execute = async (command: string, token: string, signal: AbortSignal, vmName?: string): Promise<ExeReply> => {
     let exit = 0;
     let legacy: Response | undefined;
+    const binary = command === EXPORT_WORKSPACE_SH;
     const client = exedev({
       token,
       baseURL: base,
@@ -500,10 +492,14 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     });
     try {
       if (vmName) {
-        const { stdout, stderr, exitCode } = await client
-          .vm(vmName)
-          .ssh(command, command === EXPORT_WORKSPACE_SH ? { signal, maxOutputBytes: MAX_WORKSPACE_TRANSFER_BYTES * 2 } : { signal });
-        return { status: 200, stdout, stderr, exitCode };
+        const result = await client.vm(vmName).ssh(command, binary ? { signal, maxOutputBytes: MAX_WORKSPACE_TRANSFER_BYTES } : { signal });
+        return {
+          status: 200,
+          stdout: binary ? "" : result.stdout,
+          stderr: result.stderr,
+          exitCode: result.exitCode,
+          stdoutBytes: result.stdoutBytes,
+        };
       }
       const data = await client.exec(command, { signal });
       const code = asObject(Array.isArray(data) ? data.at(-1) : data)?.exit_code;
@@ -516,7 +512,9 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       };
     } catch (error) {
       if (error instanceof ExeProtocolError && legacy)
-        return { status: legacy.status, exitCode: exit, stdout: await legacy.text(), stderr: "" };
+        return binary
+          ? { status: legacy.status, exitCode: exit, stdout: "", stderr: "", stdoutBytes: new Uint8Array(await legacy.arrayBuffer()) }
+          : { status: legacy.status, exitCode: exit, stdout: await legacy.text(), stderr: "" };
       if (error instanceof ExeAPIError) return { status: error.status, exitCode: exit || 1, stdout: "", stderr: error.details().body };
       throw error;
     }
@@ -836,10 +834,10 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     return vmName;
   };
 
-  const runSshVmChecked = async (vmName: string, token: string, inner: string, signal: AbortSignal, label: string): Promise<string> => {
+  const runSshVmChecked = async (vmName: string, token: string, inner: string, signal: AbortSignal, label: string): Promise<ExeReply> => {
     for (let attempt = 0; ; attempt++) {
       const res = await execute(inner, token, signal, vmName);
-      if (res.status < 400 && res.exitCode === 0) return res.stdout;
+      if (res.status < 400 && res.exitCode === 0) return res;
       if (attempt === 0 && (res.status === 502 || res.status === 504) && !signal.aborted) {
         await delay(200, undefined, { signal });
         continue;
@@ -993,24 +991,25 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       return acquireSession(sessionId, cfg, timeoutMs, outerSignal);
     }
 
+    const sessionEntry = (vmName: string, egress: ExeEgressPolicy, createdAt: number): SessionEntry => ({
+      sessionId,
+      vmName,
+      egress,
+      lastToken: cfg.token,
+      createdAt,
+      lastUsedAt: Date.now(),
+      activeCount: 1,
+      pins: 0,
+      paused: false,
+      pausing: undefined,
+      closed: false,
+      idleTimer: undefined,
+      hostMetaDigests: new Map(),
+    });
     const tryClaimWarm = (): SessionEntry | undefined => {
       const claimed = claimStandby(cfg.egress);
       if (!claimed) return undefined;
-      const entry: SessionEntry = {
-        sessionId,
-        vmName: claimed.vmName,
-        egress: claimed.egress,
-        lastToken: cfg.token,
-        createdAt: claimed.createdAt,
-        lastUsedAt: Date.now(),
-        activeCount: 1,
-        pins: 0,
-        paused: false,
-        pausing: undefined,
-        closed: false,
-        idleTimer: undefined,
-        hostMetaDigests: new Map(),
-      };
+      const entry = sessionEntry(claimed.vmName, claimed.egress, claimed.createdAt);
       sessions.set(sessionId, entry);
       void replenishStandby();
       return entry;
@@ -1053,21 +1052,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         const createdAt = Date.now();
         vmName = await createVm(cfg, bootSignal.signal);
         await runSshVmChecked(vmName, cfg.token, ENSURE_WORKSPACE_SH, bootSignal.signal, "workspace");
-        const entry: SessionEntry = {
-          sessionId,
-          vmName,
-          egress: cfg.egress,
-          lastToken: cfg.token,
-          createdAt,
-          lastUsedAt: Date.now(),
-          activeCount: 1,
-          pins: 0,
-          paused: false,
-          pausing: undefined,
-          closed: false,
-          idleTimer: undefined,
-          hostMetaDigests: new Map(),
-        };
+        const entry = sessionEntry(vmName, cfg.egress, createdAt);
         if (disposed || closedDuringBoot.has(sessionId)) {
           closedDuringBoot.delete(sessionId);
           entry.closed = true;
@@ -1096,9 +1081,6 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     return bootTask;
   };
 
-  const runSshChecked = (entry: SessionEntry, token: string, inner: string, signal: AbortSignal, label: string): Promise<string> =>
-    runSshVmChecked(entry.vmName, token, inner, signal, label);
-
   function verifyBytes(path: string, expected: string) {
     return `digest=$(if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi < ${shellQuote(path)}) && test "\${digest%% *}" = "${expected}"`;
   }
@@ -1123,14 +1105,14 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       readonly hostMeta: boolean;
       readonly reuseIfUnchanged: boolean;
     }[],
-    send: (body: string) => Promise<string>,
+    send: (body: string) => Promise<ExeReply>,
   ) {
     const matches = new Set<number>();
     let script = "";
     let scriptBytes = 0;
     const flush = async () => {
       if (!script) return;
-      for (const index of (await send(script)).split("\n")) {
+      for (const index of (await send(script)).stdout.split("\n")) {
         if (/^\d+$/.test(index)) matches.add(Number(index));
       }
       script = "";
@@ -1161,15 +1143,13 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     }
   }
 
-  function writeParts(
-    chunks: readonly string[],
-    dest: string,
-    width: number,
-    send: (body: string) => Promise<string>,
-    limit = transferLimit,
-  ) {
-    return transferBatch(chunks, limit, (part, index) =>
-      send(`printf %s ${shellQuote(part)} | base64 -d | dd of=${shellQuote(dest)} bs=${width} seek=${index} conv=notrunc 2>/dev/null`),
+  function writeParts(data: Uint8Array, dest: string, width: number, send: (body: string) => Promise<ExeReply>, limit = transferLimit) {
+    const bytes = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+    const parts = Array.from({ length: Math.ceil(bytes.length / width) }, (_, index) => bytes.subarray(index * width, (index + 1) * width));
+    return transferBatch(parts, limit, (part, index) =>
+      send(
+        `printf %s ${shellQuote(part.toString("base64"))} | base64 -d | dd of=${shellQuote(dest)} bs=${width} seek=${index} conv=notrunc 2>/dev/null`,
+      ),
     );
   }
 
@@ -1381,7 +1361,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       const cfg = readVmConfig(effectiveAllowNet);
       const entry = await acquireSession(key, cfg, timeoutMs, signal);
       const guard = combineSignals(timeoutMs, signal);
-      const send = (body: string) => runSshChecked(entry, cfg.token, body, guard.signal, "stageFiles");
+      const send = (body: string) => runSshVmChecked(entry.vmName, cfg.token, body, guard.signal, "stageFiles");
       try {
         for (const path of entry.hostMetaDigests.keys()) {
           if (cleared(path)) entry.hostMetaDigests.delete(path);
@@ -1404,16 +1384,17 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         const encode = (item: PreparedFile) => {
           const gz = shouldPack && item.bytes.byteLength > 128 ? gzipSync(item.bytes, { level: 9 }) : undefined;
           const gzipped = gz !== undefined && gz.byteLength < item.bytes.byteLength;
-          const b64 = Buffer.from(gzipped ? gz : item.bytes).toString("base64");
+          const data = gzipped ? gz : item.bytes;
+          const inline = data.byteLength <= (BUNDLE_SINGLE_FILE_MAX_B64 * 3) / 4 ? Buffer.from(data).toString("base64") : "";
           const stage = `${item.dirPath}/.pol-stage-${randomUUID()}`;
           const temp = shellQuote(stage);
           const dest = shellQuote(item.absPath);
           const commit = `${verifyBytes(stage, item.digest)} && test ! -d ${dest} && mv -f ${temp} ${dest}`;
-          return { ...item, stage, temp, b64, gzipped, commit };
+          return { ...item, stage, temp, data, inline, gzipped, commit };
         };
         type EncodedEntry = ReturnType<typeof encode>;
         const writeInline = (item: EncodedEntry) =>
-          `printf %s ${shellQuote(item.b64)} | base64 -d${item.gzipped ? " | gzip -dc" : ""} > ${item.temp} && ${item.commit}`;
+          `printf %s ${shellQuote(item.inline)} | base64 -d${item.gzipped ? " | gzip -dc" : ""} > ${item.temp} && ${item.commit}`;
 
         const stageChunkedFile = async (item: EncodedEntry, perFileLimit: number) => {
           const { temp, stage, gzipped, commit } = item;
@@ -1423,12 +1404,12 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
           const guardedSend = (script: string) => send(`${guards} && ${script}`);
           const setup = `${ENSURE_WORKSPACE_SH} && mkdir -p ${shellQuote(item.dirPath)} && umask 077 && set -C`;
           try {
-            if (item.b64.length <= STAGE_BASE64_CHUNK_BYTES) {
+            if (item.data.byteLength <= (STAGE_BASE64_CHUNK_BYTES * 3) / 4) {
               await guardedSend(`${setup} && ${writeInline(item)}`);
               return;
             }
             await guardedSend(`${setup} && : > ${dest}`);
-            await writeParts(splitBase64Chunks(item.b64), upload, (STAGE_BASE64_CHUNK_BYTES * 3) / 4, guardedSend, perFileLimit);
+            await writeParts(item.data, upload, (STAGE_BASE64_CHUNK_BYTES * 3) / 4, guardedSend, perFileLimit);
             await guardedSend(gzipped ? `gzip -dc ${dest} > ${temp} && rm -f ${dest} && ${commit}` : commit);
           } catch (error) {
             await guardedSend(gzipped ? `rm -f ${temp} ${dest}` : `rm -f ${temp}`).catch(() => undefined);
@@ -1452,7 +1433,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         const large: EncodedEntry[] = [];
         for (const item of deduped.values()) {
           const encoded = encode(item);
-          if (encoded.b64.length <= BUNDLE_SINGLE_FILE_MAX_B64) small.push(encoded);
+          if (encoded.data.byteLength <= (BUNDLE_SINGLE_FILE_MAX_B64 * 3) / 4) small.push(encoded);
           else large.push(encoded);
         }
 
@@ -1547,19 +1528,13 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
           if (changed.status >= 400 || changed.exitCode !== 0) throw startFailure("restrict", changed);
         }
         await ensureResumed(entry, cfg.token, guard.signal);
-        if (transfer?.mode === "push") {
-          await runSshChecked(entry, cfg.token, buildVmTransferCommand(transfer), guard.signal, "exportWorkspace");
-          const pushed = transfer.takeArchive?.();
-          if (!pushed || pushed.byteLength === 0) {
-            throw new Error("Couldn’t read the workspace archive.");
-          }
-          return pushed;
-        }
-        const rawOut = await runSshChecked(entry, cfg.token, EXPORT_WORKSPACE_SH, guard.signal, "exportWorkspace");
-        const cleaned = rawOut.replace(/\s+/g, "");
-        if (!cleaned || cleaned.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(cleaned))
+        const push = transfer?.mode === "push" ? transfer : undefined;
+        const cmd = push ? buildVmTransferCommand(push) : EXPORT_WORKSPACE_SH;
+        const result = await runSshVmChecked(entry.vmName, cfg.token, cmd, guard.signal, "exportWorkspace");
+        const archive = push ? push.takeArchive?.() : result.stdoutBytes;
+        if (!archive?.byteLength || archive.byteLength > MAX_WORKSPACE_TRANSFER_BYTES)
           throw new Error("Couldn’t read the workspace archive.");
-        return new Uint8Array(Buffer.from(cleaned, "base64"));
+        return archive;
       } finally {
         guard.cleanup();
         endUse(entry);
@@ -1585,7 +1560,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       const cfg = readVmConfig(effectiveAllowNet);
       const entry = await acquireSession(key, cfg, timeoutMs, signal);
       const guard = combineSignals(timeoutMs, signal);
-      const send = (body: string) => runSshChecked(entry, cfg.token, body, guard.signal, "importWorkspace");
+      const send = (body: string) => runSshVmChecked(entry.vmName, cfg.token, body, guard.signal, "importWorkspace");
       const scope = { ...(cleanSubdir ? { targetSubdir: cleanSubdir } : {}), merge };
       let archivePath: string | undefined;
       try {
@@ -1596,9 +1571,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
           const file = `pol-ckpt.tar.zst.${randomUUID()}`;
           archivePath = `/tmp/${file}`;
           await send(`umask 077 && set -C && : > ${archivePath}`);
-          const width = 45_000;
-          const chunks = splitBase64Chunks(Buffer.from(archive).toString("base64"), (width * 4) / 3);
-          await writeParts(chunks, archivePath, width, send);
+          await writeParts(archive, archivePath, 45_000, send);
           endpoint = { mode: "disk" as const, file, expectedSha256: sha256HexOf(archive), ...scope };
         }
         await send(`${ENSURE_WORKSPACE_SH} && ${buildVmTransferCommand(endpoint)}`);

@@ -499,17 +499,15 @@ const transferLimits = {
   maxTagBytes: MAX_CACHE_DIRECTORY_TAG_BYTES,
 };
 
-const transferTools = {
-  fs,
-  path,
-  zlib,
-  execFileSync,
-  createHash,
+const transferRules = {
   validateTar: inspectTarArchive,
   normalizePath: normalizeWorkspaceRelPath,
+  sanitizeSubdir: sanitizeTransferSubdir,
+  manifestEntries,
   isExternalizable: isExternalizableWorkspacePath,
   writableDirs: ensureOwnerWritableDirs,
 };
+const transferTools = { fs, path, zlib, execFileSync, createHash, ...transferRules };
 
 type PortableTransferDeps = typeof transferLimits &
   typeof transferTools & {
@@ -578,33 +576,15 @@ const runPortableWorkspaceTransfer = async (deps: PortableTransferDeps): Promise
       deps.writableDirs(stageDir, fs, p);
       const mf = p.join(stageDir, ".pol", "cid-files.json");
       if (fs.existsSync(mf)) {
-        let parsed: { files?: unknown[] } | undefined;
-        try {
-          parsed = JSON.parse(fs.readFileSync(mf, "utf8")) as { files?: unknown[] };
-        } catch {
-          parsed = undefined;
-        }
+        const entries = deps.manifestEntries(fs.readFileSync(mf, "utf8"), deps);
         fs.rmSync(mf, { force: true });
-        for (const rawItem of Array.isArray(parsed?.files) ? parsed.files : []) {
-          if (!rawItem || typeof rawItem !== "object") continue;
-          const item = rawItem as Record<string, unknown>;
-          const cid = typeof item.cid === "string" ? item.cid.trim() : "";
-          const itemSha = typeof item.sha256 === "string" ? item.sha256.trim().toLowerCase() : "";
-          const size = typeof item.size === "number" && Number.isInteger(item.size) && item.size >= 0 ? item.size : -1;
-          if (!cid || !/^[0-9a-f]{64}$/.test(itemSha) || size < 0 || size > maxBytes) continue;
-          let rel: string;
-          try {
-            rel = deps.normalizePath(String(item.path ?? ""), p.posix);
-          } catch {
-            continue;
-          }
-          if (!deps.isExternalizable(rel)) continue;
+        for (const { path: rel, cid, sha256: expected, size, mode } of entries) {
           if (endpoint.mode === "disk") throw new Error("workspace blob transfer requires a connection");
           const bRes = await deps.fetchFn(`${baseUrl}/blob/${encodeURIComponent(cid)}`, reqInit);
           if (bRes.status === 404 && !endpoint.merge) continue;
           if (!bRes.ok) throw new Error(`workspace blob pull failed (${bRes.status})`);
           const bBytes = new Uint8Array(await bRes.arrayBuffer());
-          if (bBytes.byteLength > maxBytes || bBytes.byteLength !== size || sha256(bBytes) !== itemSha) {
+          if (bBytes.byteLength > maxBytes || bBytes.byteLength !== size || sha256(bBytes) !== expected) {
             throw new Error(`workspace blob integrity check failed for ${rel}`);
           }
           const dest = p.join(stageDir, ...rel.split("/"));
@@ -612,19 +592,12 @@ const runPortableWorkspaceTransfer = async (deps: PortableTransferDeps): Promise
           noSymAnc(stageDir, rel);
           fs.mkdirSync(p.dirname(dest), { recursive: true });
           fs.rmSync(dest, { recursive: true, force: true });
-          const mode = typeof item.mode === "number" && Number.isInteger(item.mode) ? item.mode & 0o777 : 0o644;
-          fs.writeFileSync(dest, bBytes, { mode });
-          fs.chmodSync(dest, mode);
+          fs.writeFileSync(dest, bBytes, { mode: mode & 0o777 });
+          fs.chmodSync(dest, mode & 0o777);
         }
       }
 
-      const rawSub = typeof endpoint.targetSubdir === "string" ? endpoint.targetSubdir.trim() : "";
-      if (
-        endpoint.targetSubdir !== undefined &&
-        (rawSub.split("/").includes(".") || rawSub.includes("..") || !/^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/.test(rawSub))
-      ) {
-        throw new Error(`invalid transfer targetSubdir: ${rawSub}`);
-      }
+      const rawSub = deps.sanitizeSubdir(endpoint.targetSubdir) ?? "";
       const alreadyScoped = Boolean(rawSub && deps.workspaceDir.endsWith(`/${rawSub}`));
       const rootBase = alreadyScoped ? deps.workspaceDir.slice(0, -(rawSub.length + 1)) : deps.workspaceDir;
       if (fs.lstatSync(rootBase, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error("workspace root is a symlink");
@@ -858,33 +831,43 @@ function ensureOwnerWritableDirs(rootDir: string, files: typeof fs, paths: typeo
   }
 }
 
-function parseCidManifestJson(raw: string): WorkspaceCidFileEntry[] {
+function manifestEntries(
+  raw: string,
+  deps: {
+    path: typeof path;
+    maxBytes: number;
+    normalizePath: typeof normalizeWorkspaceRelPath;
+    isExternalizable: typeof isExternalizableWorkspacePath;
+  },
+): WorkspaceCidFileEntry[] {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
     return [];
   }
-  const files = asArray(asObject(parsed)?.files);
-  if (!files) return [];
+  if (!parsed || typeof parsed !== "object" || !("files" in parsed) || !Array.isArray(parsed.files)) return [];
   const out: WorkspaceCidFileEntry[] = [];
-  for (const item of files) {
-    const rec = asObject(item);
-    if (!rec) continue;
+  for (const rec of parsed.files) {
+    if (!rec || typeof rec !== "object") continue;
     const rawPath = typeof rec.path === "string" ? rec.path : "";
     const cid = typeof rec.cid === "string" ? rec.cid.trim() : "";
     const sha256 = typeof rec.sha256 === "string" ? rec.sha256.trim().toLowerCase() : "";
     const size = typeof rec.size === "number" && Number.isInteger(rec.size) && rec.size >= 0 ? rec.size : -1;
     const mode = typeof rec.mode === "number" && Number.isInteger(rec.mode) ? rec.mode : 0o644;
-    if (!rawPath || !cid || !/^[0-9a-f]{64}$/.test(sha256) || size < 0 || size > MAX_WORKSPACE_TRANSFER_BYTES) continue;
+    if (!rawPath || !cid || !/^[0-9a-f]{64}$/.test(sha256) || size < 0 || size > deps.maxBytes) continue;
     try {
-      const path = normalizeWorkspaceRelPath(rawPath, posix);
-      if (!isExternalizableWorkspacePath(path)) continue;
-      if (rawCidFromSha256Hex(sha256).toString() !== cid) continue;
-      out.push({ path, cid, sha256, size, mode });
+      const path = deps.normalizePath(rawPath, deps.path.posix);
+      if (deps.isExternalizable(path)) out.push({ path, cid, sha256, size, mode });
     } catch {}
   }
   return out;
+}
+
+function parseCidManifestJson(raw: string): WorkspaceCidFileEntry[] {
+  return manifestEntries(raw, { ...transferTools, ...transferLimits }).filter(
+    (file) => rawCidFromSha256Hex(file.sha256).toString() === file.cid,
+  );
 }
 
 function extractArchiveCidRefs(archiveBytes: Uint8Array): Set<string> {
@@ -996,10 +979,7 @@ function buildVmTransferScript(): string {
     "await runTransfer({",
     "  execFileSync, createHash, fs, path, zlib,",
     `  ...${JSON.stringify(transferLimits)},`,
-    `  validateTar: ${inspectTarArchive.toString()},`,
-    `  normalizePath: ${normalizeWorkspaceRelPath.toString()},`,
-    `  isExternalizable: ${isExternalizableWorkspacePath.toString()},`,
-    `  writableDirs: ${ensureOwnerWritableDirs.toString()},`,
+    ...Object.entries(transferRules).map(([key, fn]) => `  ${key}: ${fn.toString()},`),
     "  fetchFn: fetch,",
     '  workspaceDir: process.env.POL_XFER_WS || "/workspace",',
     '  tmpRoot: process.env.POL_XFER_TMP || "/tmp",',
@@ -1012,47 +992,19 @@ export function buildVmTransferCommand(endpoint: WorkspaceTransfer): string {
   const cleanSubdir = sanitizeTransferSubdir(endpoint.targetSubdir);
   const wsEnv = cleanSubdir ? `POL_XFER_WS=/workspace/${cleanSubdir}` : "POL_XFER_WS=/workspace";
   const json = JSON.stringify(endpoint);
-  const scriptB64 = Buffer.from(buildVmTransferScript(), "utf8").toString("base64");
-  return `${wsEnv} POL_XFER_TMP=/tmp POL_XFER_JSON=${shellQuote(json)} node --input-type=module -e "$(printf %s ${shellQuote(scriptB64)} | base64 -d)"`;
+  const scriptB64 = zlib.gzipSync(buildVmTransferScript()).toString("base64");
+  return `script=$(printf %s ${shellQuote(scriptB64)} | base64 -d | gzip -dc) && ${wsEnv} POL_XFER_TMP=/tmp POL_XFER_JSON=${shellQuote(json)} node --input-type=module -e "$script"`;
 }
 
 export function parseVmTransferCommand(raw: string): WorkspaceTransfer | undefined {
-  let trimmed = raw.trim();
-  const ensureIdx = trimmed.indexOf("POL_XFER_WS=/workspace");
-  if (ensureIdx > 0 && trimmed.slice(0, ensureIdx).trimEnd().endsWith("&&")) {
-    trimmed = trimmed.slice(ensureIdx);
-  }
-  const prefixMatch = /^POL_XFER_WS=\/workspace(?:\/([A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*))? POL_XFER_TMP=\/tmp POL_XFER_JSON='/.exec(
-    trimmed,
-  );
-  if (!prefixMatch) return undefined;
-  let envSubdir: string | undefined;
-  if (prefixMatch[1]) {
-    try {
-      envSubdir = sanitizeTransferSubdir(prefixMatch[1]);
-    } catch {
-      return undefined;
-    }
-  }
-  let pos = prefixMatch[0].length;
-  let out = "";
-  while (pos < trimmed.length) {
-    const ch = trimmed[pos];
-    if (ch === "'") {
-      if (trimmed.slice(pos, pos + 5) === `'"'"'`) {
-        out += "'";
-        pos += 5;
-        continue;
-      }
-      pos += 1;
-      break;
-    }
-    out += ch;
-    pos += 1;
-  }
-  if (!trimmed.slice(pos).startsWith(" node --input-type=module -e ")) return undefined;
+  const match =
+    /(?:^|&&\s*)POL_XFER_WS=\/workspace(?:\/([\w./-]+))? POL_XFER_TMP=\/tmp POL_XFER_JSON='((?:[^']|'"'"')*)' node --input-type=module -e /.exec(
+      raw.trim(),
+    );
+  if (!match?.[2]) return undefined;
   try {
-    const parsed = asObject(JSON.parse(out));
+    const envSubdir = sanitizeTransferSubdir(match[1]);
+    const parsed = asObject(JSON.parse(match[2].replaceAll(`'"'"'`, "'")));
     if (!parsed) return undefined;
     const mode = parsed.mode === "pull" || parsed.mode === "push" ? parsed.mode : undefined;
     const url = typeof parsed.url === "string" ? parsed.url : undefined;

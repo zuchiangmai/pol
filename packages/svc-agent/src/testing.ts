@@ -123,7 +123,7 @@ interface VmDirs {
 }
 
 interface FastSshReply {
-  readonly stdout: string;
+  readonly stdout: string | Buffer;
   readonly stderr: string;
   readonly exitCode: number;
 }
@@ -310,8 +310,7 @@ function tryFastSsh(raw: string, dirs: VmDirs): FastSshReply | undefined {
     if (!existsSync(dirs.workspace) || readdirSync(dirs.workspace).length === 0) {
       return { stdout: "", stderr: "", exitCode: 1 };
     }
-    const archive = zstdCompressSync(packTarDirectory(dirs.workspace));
-    return { stdout: `${Buffer.from(archive).toString("base64")}\n`, stderr: "", exitCode: 0 };
+    return { stdout: zstdCompressSync(packTarDirectory(dirs.workspace)), stderr: "", exitCode: 0 };
   }
 
   if (raw.startsWith(STAGE_ENSURE_PREFIX)) {
@@ -581,15 +580,15 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
   };
 
   const ok = (text: string): Response => new Response(text, { status: 200, headers: { "x-exe-exit": "0" } });
-  const frames = (stream: "stdout" | "stderr", text: string): string[] => {
-    const bytes = Buffer.from(text);
+  const frames = (stream: "stdout" | "stderr", data: string | Buffer): string[] => {
+    const bytes = typeof data === "string" ? Buffer.from(data) : data;
     const output: string[] = [];
     for (let i = 0; i < bytes.length; i += 65536) {
       output.push(JSON.stringify({ [stream]: bytes.subarray(i, i + 65536).toString("base64") }));
     }
     return output;
   };
-  const ndjson = (stdout: string, stderr: string, exitCode: number): Response =>
+  const ndjson = (stdout: string | Buffer, stderr: string, exitCode: number): Response =>
     new Response([...frames("stdout", stdout), ...frames("stderr", stderr), JSON.stringify({ exit_code: exitCode })].join("\n"), {
       status: 200,
       headers: { "content-type": "application/x-ndjson" },
@@ -714,7 +713,7 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
         shellCommands.push(inner);
       }
       const proc = await new Promise<{
-        readonly stdout: string;
+        readonly stdout: string | Buffer;
         readonly stderr: string;
         readonly status: number;
       }>((resolve) => {
@@ -732,7 +731,7 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
         child.on("close", (code) => {
           clearTimeout(timer);
           resolve({
-            stdout: Buffer.concat(outChunks).toString("utf8"),
+            stdout: Buffer.concat(outChunks),
             stderr: Buffer.concat(errChunks).toString("utf8"),
             status: code ?? 1,
           });

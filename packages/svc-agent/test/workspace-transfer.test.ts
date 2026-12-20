@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { zstdCompressSync } from "node:zlib";
+import { Storage } from "@pol/host";
 import { Cid, RAW } from "@pol/zu";
 import { afterEach, expect, test } from "vitest";
 import {
@@ -521,7 +522,9 @@ test("rejects tar path traversal, symlink chains, hardlink escapes, PAX override
 
 test("VM transfer command roundtrips push and pull over live HTTP and rejects malicious archives in subprocess", async () => {
   const root = tempDir("pol-xfer-vm-");
-  const server = new WorkspaceTransferServer();
+  const storage = new Storage(root);
+  cleanups.push(() => storage.close());
+  const server = new WorkspaceTransferServer({ storage });
 
   const parsedCmd = parseVmTransferCommand(
     buildVmTransferCommand({
@@ -578,6 +581,8 @@ test("VM transfer command roundtrips push and pull over live HTTP and rejects ma
   mkdirSync(join(pushSrc, ".pol"), { recursive: true });
   writeFileSync(join(pushSrc, ".pol", "plugins.json"), "{}");
   writeFileSync(join(pushSrc, "debug.log"), "noisy");
+  const asset = randomBytes(80_000);
+  writeFileSync(join(pushSrc, "asset.bin"), asset, { mode: 0o600 });
   writeFileSync(join(pushSrc, "keep.txt"), "hello from vm");
   symlinkSync("keep.txt", join(pushSrc, "keep-link.txt"));
 
@@ -585,12 +590,14 @@ test("VM transfer command roundtrips push and pull over live HTTP and rejects ma
   const pushCmd = buildVmTransferCommand(vmPush)
     .replace("POL_XFER_WS=/workspace", `POL_XFER_WS=${pushSrc}`)
     .replace("POL_XFER_TMP=/tmp", `POL_XFER_TMP=${join(root, "tmp")}`);
+  expect(Buffer.byteLength(pushCmd)).toBeLessThan(64_000);
   const pushOut = await runShell(pushCmd);
   expect(pushOut.status, pushOut.stderr).toBe(0);
 
   const pushedArchive = vmPush.takeArchive();
   expect(pushedArchive?.byteLength).toBeGreaterThan(0);
   if (!pushedArchive) throw new Error("expected VM pushed archive");
+  expect(pushedArchive.byteLength).toBeLessThan(asset.byteLength);
 
   const vmDst = join(root, "vm-dst");
   const vmPull = server.issueWorkspacePull({
@@ -605,6 +612,8 @@ test("VM transfer command roundtrips push and pull over live HTTP and rejects ma
     .replace("POL_XFER_TMP=/tmp", `POL_XFER_TMP=${join(root, "tmp")}`);
   const pullOut = await runShell(pullCmd);
   expect(pullOut.status, pullOut.stderr).toBe(0);
+  expect(readFileSync(join(vmDst, "asset.bin")).equals(asset)).toBe(true);
+  expect(lstatSync(join(vmDst, "asset.bin")).mode & 0o777).toBe(0o600);
   expect(readFileSync(join(vmDst, "keep.txt"), "utf8")).toBe("hello from vm");
   expect(readlinkSync(join(vmDst, "keep-link.txt"))).toBe("keep.txt");
   expect(lstatSync(join(vmDst, "cached-dir"), { throwIfNoEntry: false })).toBeUndefined();
