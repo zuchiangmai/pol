@@ -135,9 +135,7 @@ function expectedSignature(schema) {
 const EXPECTED_V1 = expectedSignature(SCHEMA_V1)
 const EXPECTED_SCHEMA = expectedSignature(`${SCHEMA_V1}\n${SCHEDULE_SCHEMA}`)
 
-/** Trusted Host path only. Never pass a model- or browser-selected database path. */
-export function openWorkflowStore(path, workspaceId?: string) {
-  check(typeof path === 'string' && (path === ':memory:' || isAbsolute(path)), 'DB_PATH', 'Use :memory: or a trusted absolute database path')
+function privateFile(path: string) {
   let fresh = path === ':memory:'
   if (!fresh) {
     const target = resolve(path)
@@ -153,11 +151,23 @@ export function openWorkflowStore(path, workspaceId?: string) {
     if (process.platform !== 'win32') check((stat.mode & 0o077) === 0 && stat.uid === process.getuid!(), 'DB_PERMISSIONS', 'Database must be owned by this user with owner-only permissions')
     path = realpathSync(target)
   }
+  return { path, fresh }
+}
+
+/** Trusted Host path only. Never pass a model- or browser-selected database path. */
+export function openWorkflowStore(path, workspaceId?: string) {
+  check(typeof path === 'string' && (path === ':memory:' || isAbsolute(path)), 'DB_PATH', 'Use :memory: or a trusted absolute database path')
   let db
+  let owner
   try {
-    db = new DatabaseSync(path)
-    db.exec('PRAGMA busy_timeout=0; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE;')
-    if (fresh) {
+    if (path !== ':memory:') {
+      owner = new DatabaseSync(privateFile(resolve(path) + '.owner.sqlite').path)
+      owner.exec('PRAGMA busy_timeout=0; BEGIN IMMEDIATE')
+    }
+    const file = privateFile(path)
+    db = new DatabaseSync(file.path)
+    db.exec('PRAGMA busy_timeout=0; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; BEGIN IMMEDIATE;')
+    if (file.fresh) {
       db.exec(SCHEMA_V1)
       db.exec(SCHEDULE_SCHEMA)
       db.exec(`PRAGMA application_id=${APPLICATION_ID}; PRAGMA user_version=${SCHEMA_VERSION};`)
@@ -180,28 +190,29 @@ export function openWorkflowStore(path, workspaceId?: string) {
         'WORKSPACE_MISMATCH', 'Workflow storage belongs to a different workspace')
     }
     db.exec('COMMIT')
-    // ponytail: one lifecycle-exclusive writer per PoC DB, including between
-    // commands. SQLite releases its OS lock on process death; no expiry/stealing.
+    if (owner) db.exec('PRAGMA journal_mode=WAL; BEGIN IMMEDIATE')
   } catch (error) {
     try { db?.exec('ROLLBACK') } catch { /* BEGIN may have failed. */ }
     try { db?.close() } catch { /* Preserve the original failure. */ }
+    try { owner?.close() } catch {}
     if (/database is locked|SQLITE_BUSY/.test(error.message)) fail('DB_BUSY', 'Workflow database already has an exclusive owner')
     throw error
   }
   let closed = false
   function transaction(operation) {
     check(!closed, 'STORE_CLOSED', 'Workflow store is closed')
-    db.exec('BEGIN IMMEDIATE')
+    if (!owner) db.exec('BEGIN IMMEDIATE')
     try {
       const result = operation()
       check(!result || typeof result.then !== 'function', 'ASYNC_TRANSACTION', 'Transactions must never await')
-      db.exec('COMMIT')
+      db.exec(owner ? 'COMMIT; BEGIN IMMEDIATE' : 'COMMIT')
       return result
     } catch (error) {
-      try { db.exec('ROLLBACK') }
+      try { db.exec(owner ? 'ROLLBACK; BEGIN IMMEDIATE' : 'ROLLBACK') }
       catch {
         // An uncertain commit/rollback must never leave a usable writer behind.
         try { db.close() } catch { /* Preserve the uncertain outcome. */ }
+        try { owner?.close() } catch {}
         closed = true
         fail('STORE_UNCERTAIN', 'Transaction outcome is unknown; close and reconcile after reopening')
       }
@@ -989,6 +1000,6 @@ export function openWorkflowStore(path, workspaceId?: string) {
         return recovered
       })
     },
-    close() { if (!closed) { db.close(); closed = true } },
+    close() { if (!closed) { db.close(); owner?.close(); closed = true } },
   }
 }

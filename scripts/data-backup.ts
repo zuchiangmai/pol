@@ -464,7 +464,9 @@ export async function copyData(data: string, target: string): Promise<{ database
   for (const path of catalogFirst(listed.filter((p) => kindOf(p, migrated) === "database"))) {
     if (seenOf(join(data, path)) === undefined) continue;
     mkdirSync(dirname(join(target, path)), { recursive: true });
-    await takeDatabase(join(data, path), join(target, path));
+    const to = join(target, path);
+    closeSync(openSync(to, "wx", 0o600));
+    await takeDatabase(join(data, path), to);
     done.databases++;
   }
   for (const path of listed.filter((p) => kindOf(p, migrated) === "file")) {
