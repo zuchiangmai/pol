@@ -1,6 +1,6 @@
 import { type ActionOutcome, hashCommandInput, type Infer, s } from "@pol/app-kit";
 import { containsTelegramToken } from "@pol/contract/svc/telegram";
-import type { BoardAction, BoardSnapshot } from "@pol/contract/svc/workflow";
+import { type BoardAction, type BoardSnapshot, replaySourceQuestion } from "@pol/contract/svc/workflow";
 import { hexId } from "./bots.ts";
 import type { DemosCtx } from "./bus.ts";
 import type { DemosReceipt, DemosSnapshot, DemosTaskDetail } from "./model.ts";
@@ -75,6 +75,7 @@ export const inbox = s.object({
       taskId: s.text(128),
       title: s.string(),
       summary: s.string(),
+      source: s.optional(s.object({ titles: s.string(), multiple: s.boolean(), href: s.string() })),
       bot: s.string(),
       state: s.string(),
       active: s.boolean(),
@@ -352,6 +353,20 @@ export function createWork(
     const items = board.rooms.flatMap((r) => {
       const task = board.tasks.find((item) => item.id === r.taskId);
       if (r.owner !== board.me || !task) return [];
+      const first = r.messages[0];
+      const material = board.materials?.find((m) => m.id === task.materialId && m.href === task.href);
+      const question = material && replaySourceQuestion(material.slides);
+      const source =
+        question &&
+        question.summary === task.summary &&
+        first?.role === "agent" &&
+        first.text === [task.title, task.summary, task.href].join("\n")
+          ? {
+              titles: question.titles,
+              multiple: question.multiple,
+              href: /^\/archive\/b\/[A-Za-z0-9_-]+$/.test(task.href) ? task.href : "",
+            }
+          : undefined;
       return [
         {
           id: r.id,
@@ -362,13 +377,14 @@ export function createWork(
           state: r.state,
           title: task.title,
           summary: task.summary,
+          ...(source ? { source } : {}),
           active:
             r.state !== "closed" &&
             task.owner === board.me &&
             task.roomId === r.id &&
             ["consulting", "waiting_review"].includes(task.status),
           messages: r.messages.map((m) => ({
-            name: board.agents.find((a) => a.id === m.author)?.name ?? m.author,
+            name: m.role === "agent" ? (agents.get(m.author) ?? m.author) : m.author,
             role: m.role,
             text: m.text,
             at: Number(m.at),

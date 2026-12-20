@@ -138,6 +138,22 @@ export type BoardMaterial = FieldValue<typeof material>;
 export type WorkRoom = FieldValue<typeof room>;
 export type BoardAction = Omit<Args<typeof description, "act">, "requestId">;
 
+export function replaySourceQuestion(slides: readonly string[]) {
+  const titles = slides
+    .map((s) => s.split(" · did:")[0])
+    .slice(0, 4)
+    .join(" / ");
+  const issue =
+    slides.length > 1
+      ? "Multiple slide decks. Which one belongs to this recording?"
+      : "The recording and slide text could not be verified. Which source supports the match?";
+  return {
+    multiple: slides.length > 1,
+    titles,
+    summary: [issue, titles, "Approval records a report only. No slides will be changed."].join("\n"),
+  };
+}
+
 export interface PublicReplay {
   id: string;
   title: string;

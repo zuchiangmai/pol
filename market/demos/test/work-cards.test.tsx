@@ -36,7 +36,9 @@ function Harness({ model, search }: { model: DemosModel; search: string }) {
   return useWorkPanel(props, snap, true, search).dialog;
 }
 
-async function setup(search: string) {
+const report =
+  "Multiple slide decks. Which one belongs to this recording?\nA / B\nApproval records a report only. No slides will be changed.";
+async function setup(search: string, source?: string) {
   const me = "did:zu:holder",
     city = "did:zu:city",
     bot = "one";
@@ -70,7 +72,11 @@ async function setup(search: string) {
             consent: false,
             coordinators: [me],
             methods: [{ ...args, id: "method", contributor: me }],
-            agents: [{ id: "slides", name: "Slides", status: "active" }],
+            agents: [
+              { id: "slides", name: "Slides", status: "active" },
+              { id: bot, name: "Other city agent", status: "active" },
+            ],
+            materials: [{ id: "talk", href: source ?? "", slides: ["A", "B"] }],
             editorial: [
               {
                 event: "older + event",
@@ -103,7 +109,9 @@ async function setup(search: string) {
                 owner: me,
                 title: "Compare slides",
                 revision: 4,
-                summary: "Conflicting sources",
+                materialId: "talk",
+                href: source ?? "",
+                summary: source ? report : "Conflicting sources",
                 status: "consulting",
                 canReturn: false,
               },
@@ -115,7 +123,13 @@ async function setup(search: string) {
                 owner: me,
                 bot,
                 state: "open",
-                messages: [{ author: "agent", role: "agent", text: "Which version?", at: 1 }],
+                messages: source
+                  ? [
+                      { author: "slides", role: "agent", text: ["Compare slides", report, source].join("\n"), at: 1 },
+                      { author: bot, role: "bot", text: "Let me check.", at: 2 },
+                      { author: me, role: "human", text: "Keep this original wording.", at: 3 },
+                    ]
+                  : [{ author: "agent", role: "agent", text: "Which version?", at: 1 }],
               },
             ],
           },
@@ -227,3 +241,27 @@ test("stopping assigned work in Demos needs confirmation for the current revisio
   await click("Confirm Stop");
   expect(calls).toMatchObject([{ action: "defer", id: "t", revision: 4, confirmed: true }]);
 });
+
+test("a source request shows the candidates once, opens the recording and keeps assistant identities separate", async () => {
+  const { button } = await setup("?room=r", "/archive/b/talk");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Let me check."));
+  expect(document.body.textContent?.match(/A \/ B/g)).toHaveLength(1);
+  expect(document.body.textContent).toContain("Which slides go with this recording?");
+  expect(document.body.textContent).toContain("Approval saves the report and leaves the slides unchanged.");
+  expect(document.body.textContent).not.toContain("/archive/b/talk");
+  expect(button("Open Recording")).toBeDefined();
+  expect([...document.querySelectorAll('[role="log"] article strong')].map((node) => node.textContent)).toEqual([
+    "Slides",
+    "Personal",
+    "You",
+  ]);
+  expect(document.body.textContent).toContain("Keep this original wording.");
+});
+test.each(["//other.example/recording", "/archive/b/../../other"])(
+  "untrusted source %s cannot turn into a recording action",
+  async (url) => {
+    const { button } = await setup("?room=r", url);
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Let me check."));
+    expect(button("Open Recording")).toBeUndefined();
+  },
+);

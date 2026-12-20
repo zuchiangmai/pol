@@ -2,6 +2,7 @@
 .dm-work{gap:16px;color:var(--ui-ink)}
 .dm-work :is(p,h3){margin:0;white-space:pre-wrap}
 .dm-work :is(article,section){padding:12px;border-radius:var(--ui-radius-lg);border:1px solid var(--ui-line)}
+.dm-work section[role=log]{padding:0;border:0}
 .dm-work article[data-own=true]{background:var(--ui-hover);margin-inline-start:10%}
 .dm-work :is(textarea,input:not([type=checkbox]),select){box-sizing:border-box;background:var(--ui-bg);padding:9px;min-width:0;width:100%;font:inherit;color:inherit;border-radius:var(--ui-radius-lg);border:1px solid var(--ui-line)}
 .dm-work textarea{min-height:76px;resize:vertical}

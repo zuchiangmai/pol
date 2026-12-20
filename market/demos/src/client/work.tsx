@@ -153,6 +153,7 @@ function WorkChats({ panel, snap, props, close }: WorkProps) {
     }
   };
   const room = data?.items.find((i) => i.id === picked);
+  const source = room?.source;
   const primary = snap.bots.find((b) => b.id === data?.primary);
   const choose = async () => {
     setBusy(true);
@@ -184,7 +185,7 @@ function WorkChats({ panel, snap, props, close }: WorkProps) {
       closable={!busy}
     >
       <div className="dm-work">
-        {picked && (
+        {picked && !room && (
           <Button variant="ghost" onClick={() => select("")}>
             {t("All Chats")}
           </Button>
@@ -227,17 +228,43 @@ function WorkChats({ panel, snap, props, close }: WorkProps) {
         ) : room ? (
           <>
             <div className="dm-work-row">
+              <Button variant="ghost" onClick={() => select("")}>
+                {t("All Chats")}
+              </Button>
               <Button variant="ghost" onClick={() => go(`/board?task=${encodeURIComponent(room.taskId)}`)}>
                 {t("Open Task")}
               </Button>
               {!room.active && <span>{t("Closed")}</span>}
             </div>
-            {room.summary && <p>{room.summary}</p>}
+            {!source && room.summary && <p>{room.summary}</p>}
             <section role="log">
               {room.messages.map((m, index) => (
                 <article key={JSON.stringify([m.at, index])} data-own={m.role === "human"}>
-                  <strong>{m.name === snap.me ? t("You") : (snap.bots.find((b) => b.id === m.name)?.name ?? m.name)}</strong>
-                  <p>{m.text}</p>
+                  <strong>
+                    {m.role === "human" && m.name === snap.me
+                      ? t("You")
+                      : m.role === "bot"
+                        ? (snap.bots.find((b) => b.id === m.name && b.scope === "self")?.name ?? m.name)
+                        : m.name}
+                  </strong>
+                  {index === 0 && source ? (
+                    <>
+                      <p>
+                        {source.multiple
+                          ? t("Which slides go with this recording?")
+                          : t("What confirms that these slides match the recording?")}
+                      </p>
+                      {source.titles && <p>{source.titles}</p>}
+                      <p>{t("Approval saves the report and leaves the slides unchanged.")}</p>
+                      {source.href && (
+                        <Button variant="ghost" onClick={() => go(source.href)}>
+                          {t("Open Recording")}
+                        </Button>
+                      )}
+                    </>
+                  ) : (
+                    <p>{m.text}</p>
+                  )}
                 </article>
               ))}
             </section>

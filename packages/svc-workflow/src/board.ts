@@ -9,6 +9,7 @@ import type {
   RuleInput,
   WorkRoom,
 } from "@pol/contract/svc/workflow";
+import { replaySourceQuestion } from "@pol/contract/svc/workflow";
 import type { CityAssigningEditor, CityWorkReceipt, CityWorkService } from "@pol/svc-agent";
 import { asArray, asObject } from "@pol/svc-kit";
 import type { Kernel, KernelTask, Stage } from "./kernel/index.ts";
@@ -67,17 +68,6 @@ function expands(next: BoardRule, current?: BoardRule) {
         Number(next.monthlyMicros) > Number(current.monthlyMicros) ||
         (next.autoAttach && current.requireReview && !next.requireReview)))
   );
-}
-function askForSources(material: PublicReplay) {
-  const titles = material.slides
-    .map((s) => s.split(" · did:")[0])
-    .slice(0, 4)
-    .join(" / ");
-  const issue =
-    material.slides.length > 1
-      ? "Multiple slide decks. Which one belongs to this recording?"
-      : "The recording and slide text could not be verified. Which source supports the match?";
-  return [issue, titles, "Approval records a report only. No slides will be changed."].join("\n");
 }
 function publishSteps(rule: BoardRule, source: BoardAgent, pair: BoardAgent): Stage[] {
   const stages: Stage[] = [
@@ -894,7 +884,7 @@ export class CityBoard {
     const evidence = k.outputs.at(-1)?.output ?? "";
     const match = this.verifies(evidence, m) || w.selected === m.version;
     if (!match && !w.reviewed) {
-      t.summary = askForSources(m);
+      t.summary = replaySourceQuestion(m.slides).summary;
       w.question = [m.title, t.summary, m.href].join("\n");
       const recipient = this.authorized(t.owner) ? t.owner : this.authorized(r.backup) ? r.backup : "";
       this.route(w, recipient);
@@ -984,7 +974,7 @@ export class CityBoard {
     }
     if (k.state === "waiting_review") {
       if (!w.question && !w.reviewed && w.selected !== source.version && !this.verifies(k.outputs.at(-1)?.output ?? "", source)) {
-        t.summary = askForSources(source);
+        t.summary = replaySourceQuestion(source.slides).summary;
         w.question = [source.title, t.summary, source.href].join("\n");
         this.route(w, this.authorized(t.owner) ? t.owner : this.authorized(w.release.rule.backup) ? w.release.rule.backup : "");
         this.save(w, "Asked for evidence");
