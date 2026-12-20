@@ -55,6 +55,52 @@ test("checks all published text in a fresh call using only the supplied event ev
   expect(callModel).toHaveBeenCalledTimes(1);
 });
 
+test("Press checks the actual subtitle and flags editorial risks for the reviewer without rewriting prose", async () => {
+  const subtitle = "What an 85-person cohort can tell us";
+  const article = {
+    ...draft,
+    subtitle,
+    blocks: [
+      { kind: "paragraph" as const, text: "- **Scope**: sleep\n- **Sample**: 85\n- **Time**: morning" },
+      { kind: "image" as const, slide: 7, cid: "private-slide" },
+      { kind: "image" as const, cid: "private-room" },
+    ],
+  };
+  const original = JSON.stringify(article);
+  await reviewRecap({
+    ...input,
+    title: "Alex on Light and sleep",
+    draft: article,
+    session: { eventTitle: "Morning light", agendaSpeakers: ["Alex"] },
+    callModel: async ({ messages }) => {
+      const data = JSON.parse(messages[1]?.content ?? "{}");
+      expect(data.article.subtitle).toBe(subtitle);
+      expect(data.session).toEqual({ eventTitle: "Morning light", agendaSpeakers: ["Alex"] });
+      expect(data.checks).toMatchObject({ repeatedSpeaker: true, uncaptionedSlides: [2], listBlocks: [1] });
+      expect(messages[0]?.content).toContain("subtitle");
+      expect(messages[1]?.content).not.toContain("private-");
+      return reply(pass);
+    },
+  });
+  expect(JSON.stringify(article)).toEqual(original);
+});
+
+test("sends the writer bounded repair instructions for the headline, lead, list and slide", async () => {
+  const issues = [
+    { block: 0, reason: "headline" },
+    { block: 0, reason: "subtitle" },
+    { block: 0, reason: "lead" },
+    { block: 1, reason: "list" },
+    { block: 2, reason: "slide" },
+  ];
+  await expect(
+    reviewRecap({
+      ...input,
+      callModel: async () => reply(JSON.stringify({ verdict: "revise", issues })),
+    }),
+  ).rejects.toThrow(/resubmit.*speaker.*subtitle.*lead.*block 1.*prose.*block 2.*caption/i);
+});
+
 test("maps chart evidence to its verified original page and reviews the delivery summary", async () => {
   const image = "data:image/png;base64,ZmFrZQ==";
   await reviewRecap({

@@ -122,6 +122,7 @@ test("multi-recording events stage normal, arc/connect, and GIF photos while sta
   const evRef = `${HOST}~multi-ev`;
   await put(HOST, hostSigner, "ev/event", "multi-ev", {
     title: "Multi Session Symposium",
+    agenda: [{ at: now() - 7_100_000, title: "Opening", who: "Alex" }],
     start: now() - 7_200_000,
     end: now() - 3_600_000,
     tz: "UTC",
@@ -215,6 +216,9 @@ test("multi-recording events stage normal, arc/connect, and GIF photos while sta
   });
   expect(staged1).toBeDefined();
   if (!staged1) throw new Error("Expected staged session");
+  expect(
+    JSON.parse(new TextDecoder().decode(staged1.files.find((file) => file.path === "inputs/session.json")?.bytes)).agendaSpeakers,
+  ).toEqual(["Alex"]);
   const refs1 = staged1.source.pictures.map((p) => p.ref);
   expect(refs1).toContain(`${HOST}~room-general`);
   expect(refs1).toContain(`${HOST}~room-connected`);
@@ -261,6 +265,7 @@ test("multi-recording events stage normal, arc/connect, and GIF photos while sta
     personalRule: "*",
     review: true,
   });
+  expect(JSON.parse(next?.material ?? "{}").agendaSpeakers).toEqual(["Alex"]);
   expect(next?.source.from).toContain(`${HOST}~take-2`);
   expect(next?.source.from).not.toContain(`${HOST}~take-1`);
 });
@@ -430,6 +435,7 @@ test("foreground 内容运营 chat flow binds asset room photos, strips room-pho
       files: [{ path: "work/deck/slide-002.png", mime: "image/png" }],
       body: {
         lang: "zh-Hans",
+        subtitle: "如何界定干预的剂量边界",
         lead: "衰老细胞清除效果取决于组织纤维化基线。",
         blocks: [
           { kind: "image", asset: 1, cover: true, caption: "活动全场视角：主讲人在台上" },
@@ -446,6 +452,7 @@ test("foreground 内容运营 chat flow binds asset room photos, strips room-pho
 
   const dlv1 = deliverRes.deliverable;
   const body1 = JSON.parse(dlv1.body);
+  expect(body1.subtitle).toBe("如何界定干预的剂量边界");
   expect(body1.workKind).toBe("recap");
   expect(body1.eventRef).toBe(evRef);
   expect(body1.slideCount).toBe(4);
@@ -481,7 +488,7 @@ test("foreground 内容运营 chat flow binds asset room photos, strips room-pho
     {
       path: "inputs/Selected-draft.md",
       bytes: new TextEncoder().encode(
-        `---\nworkKind: recap\neventRef: ${JSON.stringify(evRef)}\nspeakers: ["Dr. Chen"]\n---\n\n# 衰老细胞清除与组织纤维化边界\n\n修订稿`,
+        `---\nworkKind: recap\neventRef: ${JSON.stringify(evRef)}\nspeakers: ["Dr. Chen"]\nsubtitle: "从组织基线看剂量边界"\n---\n\n# 衰老细胞清除与组织纤维化边界\n\n修订稿`,
       ),
     },
   ]);
@@ -504,6 +511,7 @@ test("foreground 内容运营 chat flow binds asset room photos, strips room-pho
   )) as { deliverable: { id: string; body: string } };
   const body3 = JSON.parse(turn3Res.deliverable.body);
   expect(body3.workKind).toBe("recap");
+  expect(body3.subtitle).toBe("从组织基线看剂量边界");
   expect(body3.eventRef).toBe(evRef);
   expect(body3.speakers).toEqual(["Dr. Chen"]);
 });

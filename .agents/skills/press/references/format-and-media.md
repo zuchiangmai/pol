@@ -27,7 +27,15 @@ python3 scripts/prepare.py \
   ```
   Inspect stderr for uncovered `>= 30s` intervals or empty chunks; listen to distinguish trailing room silence from truncated speech, and read through the final closing Q&A line.
 
-## 2. Portable Article JSON Schema (for Offline HTML / PDF Press Sheets)
+## 2. Delivery formats
+
+### Post drafts
+
+For `pol_deliver_draft`, send `kind` as `post_article`, a topic-led `title` and a private review `summary`. Put `workKind` (`recap`), `lang`, optional `subtitle`, full `lead` and ordered `blocks` inside `body`. Keep the subtitle to a single line of at most 160 characters. Omit it if redundant. Keep transcript caption tracks separate. Start the blocks after the lead and include each figure and source link once. Never copy the byline into the title. Deliver drafts for review only.
+
+### Portable Article JSON for offline HTML and PDF
+
+Use `dek` for the short subtitle when present and begin `blocks` with the full opening paragraph. If there is no subtitle, put the opening paragraph in `dek` once. Preserve the source text and keep the two formats distinct.
 
 Write plain UTF-8 JSON (`render.py` escapes markup):
 
