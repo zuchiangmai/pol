@@ -8,7 +8,7 @@ import { REPLY_STYLE_JUDGE_CALIBRATION } from "./upstream/reply-style.ts";
 const cases = scenarios.slice(0, 1);
 const manifest = { ...versions, commit: "abc", ids: cases.map((s) => s.id), trials: 1, fixtures: digest(cases) };
 const batch = digest(manifest);
-const paid = { model: "a", micros: 1 };
+const paid = { model: "a", micros: 1, source: "rate estimate", input: 1, output: 1 };
 const yes = { pass: true, reason: "ok", attempts: 1 };
 const anchors = {
   batch,
@@ -34,6 +34,8 @@ test("rotates pair order, counts wins once and blocks projection errors", () => 
     ["messages", "chat"],
   ]);
   const { report } = compare(manifest, anchors, [chat, short]);
+  expect(report.totalMicros).toBe(anchors.receipts.length + 6);
+  expect(report.estimatedReceipts).toBe(anchors.receipts.length + 6);
   expect(report.all).toMatchObject({ wins: 1, ties: 0, losses: 0, messages: { combined: 1, generationMicros: 1, judgeMicros: 2 } });
   expect(
     compare(manifest, anchors, [chat, { ...short, view: { ...short.view, faults: ["missing report"] } }]).report.all.messages.combined,
@@ -46,6 +48,9 @@ test("refuses uncalibrated, incomplete, unmatched and mixed model pairs", () => 
     [chat, chat],
     [chat, { ...short, batch: "other" }],
     [chat, { ...short, generation: [] }],
+    [chat, { ...short, job: { ...yes, attempts: 0 }, scoring: [paid] }],
+    [chat, { ...short, generation: [{ model: "a", micros: 1 }] }],
+    [chat, { ...short, generation: [{ ...paid, input: 0 }] }],
     [chat, { ...short, generation: [{ ...paid, model: "other" }] }],
   ]) {
     expect(() => compare(manifest, anchors, rows)).toThrow();

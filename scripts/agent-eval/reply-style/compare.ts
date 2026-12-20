@@ -16,8 +16,15 @@ const manifestShape = s.object({
   suite: s.text(),
   extension: s.text(),
 });
-const receipt = s.object({ model: s.text(), micros: s.int() });
-const verdict = s.object({ pass: s.boolean(), reason: s.text(), attempts: s.int() });
+const receipt = s.object({
+  model: s.text(),
+  micros: s.int(),
+  input: s.int(),
+  output: s.int(),
+  source: s.oneOf("provider", "rate estimate"),
+});
+const attempts = { is: (v: unknown): v is number => v === 1 || v === 2 };
+const verdict = s.object({ pass: s.boolean(), reason: s.text(), attempts });
 const calibrationShape = s.object({
   batch: s.text(),
   status: s.oneOf("ready"),
@@ -102,7 +109,7 @@ export function compare(manifest: unknown, anchors: unknown, lines: unknown[]) {
   const subjects = lines.flatMap((r) => r.generation);
   const judges = [...anchors.receipts, ...lines.flatMap((r) => r.scoring)];
   for (const receipts of [subjects, judges])
-    if (new Set(receipts.map((r) => r.model)).size !== 1 || receipts.some((r) => r.micros < 0))
+    if (new Set(receipts.map((r) => r.model)).size !== 1 || receipts.some((r) => r.micros < 0 || r.input <= 0 || r.output < 0))
       throw new Error("Inconsistent model or fee");
   const pairs = cases.flatMap((c) =>
     Array.from({ length: manifest.trials }, (_, i) => {
@@ -144,6 +151,9 @@ export function compare(manifest: unknown, anchors: unknown, lines: unknown[]) {
     judge: judges[0]?.model,
     batch,
     calibrationMicros: cost(anchors.receipts),
+    totalMicros: cost(subjects) + cost(judges),
+    receiptCount: subjects.length + judges.length,
+    estimatedReceipts: [...subjects, ...judges].filter((r) => r.source === "rate estimate").length,
     all: group(pairs),
     zh: group(zh),
     en: group(pairs.filter((p) => !zh.includes(p))),
@@ -205,6 +215,8 @@ if (import.meta.main) {
         const r = all[k];
         return `| ${k} | ${r.n} | ${r.style} | ${r.job} | ${r.combined} | ${r.errors} |`;
       }),
+      "",
+      `Model fees including calibration total USD ${(report.totalMicros / 1e6).toFixed(6)}. Of ${report.receiptCount} receipts, ${report.estimatedReceipts} use rate estimates. Tools ran locally.`,
       "",
       "See comparison.json for language splits, timing, fees and per-trial decisions. Review blind.json before opening key.json.",
       "",
