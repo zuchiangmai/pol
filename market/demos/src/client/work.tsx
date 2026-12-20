@@ -1,0 +1,275 @@
+import { Button } from "@pol/ui-kit/button";
+import { Sheet } from "@pol/ui-kit/sheet";
+import { useEffect, useRef, useState } from "react";
+import type { DemosSnapshot } from "../model.ts";
+import type { WorkInbox, WorkIntent } from "../work.ts";
+import type { DemosProps } from "./shared.ts";
+import { PrivateSkills, type SkillsFace } from "./work-skills.tsx";
+import "./work.css";
+
+type Panel = { kind: "skills" } | { kind: "work"; room: string };
+type WorkFace = SkillsFace & Pick<DemosProps, "work" | "actions" | "home" | "configure">;
+type WorkProps = { panel: Panel; snap: DemosSnapshot; props: WorkFace; close: () => void };
+type Decision = WorkIntent["action"];
+
+export function useWorkPanel(props: WorkFace, snap: DemosSnapshot, ready: boolean, search: string) {
+  const [panel, setPanel] = useState<Panel>();
+  const { actions, t } = props;
+  const active = ready && snap.me && snap.city && snap.canManageCity && !snap.cityClosed;
+  const open = (next: Panel) => {
+    actions.setDrawerOpen(false);
+    actions.setShareMenuOpen(false);
+    actions.setAllAgentsOpen(false);
+    setPanel(next);
+  };
+  useEffect(() => {
+    if (!active) {
+      setPanel(undefined);
+      return;
+    }
+    const params = new URLSearchParams(search);
+    const room = params.get("room");
+    if (room || params.get("work") === "1") setPanel({ kind: "work", room: room ?? "" });
+    else if (params.get("skills") === "1") setPanel({ kind: "skills" });
+    else setPanel(undefined);
+  }, [active, search]);
+  if (!active || !props.work) return {};
+  const close = () => {
+    setPanel(undefined);
+    const params = new URLSearchParams(search);
+    if (params.has("room") || params.has("work") || params.has("skills")) props.go(props.home ? "/" : "/demos");
+  };
+  const menu = (
+    <div className="dm-groups">
+      <button type="button" onClick={() => open({ kind: "work", room: "" })}>
+        {t("City Work")}
+      </button>
+      {snap.bots.length > 0 && (
+        <button type="button" onClick={() => open({ kind: "skills" })}>
+          {t("My Skills")}
+        </button>
+      )}
+    </div>
+  );
+  const dialog =
+    panel?.kind === "work" ? (
+      <WorkChats key={JSON.stringify([snap.city, snap.me, panel.room])} panel={panel} props={props} snap={snap} close={close} />
+    ) : panel?.kind === "skills" ? (
+      <PrivateSkills
+        key={JSON.stringify([snap.city, snap.me, snap.activeBot.id, snap.learning?.current])}
+        api={props.work}
+        props={props}
+        snap={snap}
+        close={close}
+      />
+    ) : null;
+  return { menu, dialog };
+}
+
+function WorkChats({ panel, snap, props, close }: WorkProps) {
+  const { work, t, configure, go } = props;
+  const [data, setData] = useState<WorkInbox>();
+  const [picked, setPicked] = useState(panel.kind === "work" ? panel.room : "");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [text, setText] = useState("");
+  const [next, setNext] = useState("");
+  const [approved, setApproved] = useState<string>();
+  const generation = useRef(0);
+  const refresh = work?.workInbox;
+  useEffect(() => {
+    if (!refresh || busy) return;
+    let live = true;
+    const read = async () => {
+      const request = ++generation.current;
+      const result = await refresh({}).catch(() => undefined);
+      if (!live || request !== generation.current) return;
+      if (result?.ok) setData(result.data);
+      else {
+        setData(undefined);
+        setError(t("Couldn’t open city work. Try again."));
+      }
+    };
+    void read();
+    const timer = setInterval(() => {
+      if (!document.hidden) void read();
+    }, 8000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [refresh, busy, t]);
+  const send = async (action: Decision) => {
+    if (!data || busy || !work) return;
+    const selected = data.items.find((i) => i.id === picked);
+    const consent = action === "consent";
+    if (!consent && !selected?.active) return;
+    ++generation.current;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await work.workDecision({
+        action,
+        id: consent ? data.primary : (selected?.taskId ?? ""),
+        confirmed: true,
+        ...(consent ? { enabled: !data.consent } : selected ? { revision: selected.revision } : {}),
+        ...(action === "reply" || action === "return" ? { text: text.trim() } : {}),
+        ...(action === "transfer" ? { coordinator: next } : {}),
+      });
+      if (!result.ok) {
+        setError(t("Review the latest task and try again."));
+        return;
+      }
+      setData(result.data);
+      setText("");
+      setNext("");
+      setApproved(undefined);
+    } catch {
+      setError(t("Review the latest task and try again."));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const room = data?.items.find((i) => i.id === picked);
+  const primary = snap.bots.find((b) => b.id === data?.primary);
+  const choose = async () => {
+    setBusy(true);
+    try {
+      const result = await configure({ mainBot: snap.activeBot.id });
+      if (!result.ok) setError(t("Choose a main assistant first."));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const select = (id: string) => {
+    setPicked(id);
+    setApproved(undefined);
+    setText("");
+    setNext("");
+    setError("");
+  };
+  const stamp = room ? JSON.stringify([room.id, room.revision]) : "";
+  return (
+    <Sheet
+      open
+      title={room?.title || t("City Work")}
+      closeLabel={t("Close")}
+      onOpenChange={(value) => {
+        if (!value) close();
+      }}
+      error={error}
+      closable={!busy}
+    >
+      <div className="dm-work">
+        {picked && (
+          <Button variant="ghost" onClick={() => select("")}>
+            {t("All Chats")}
+          </Button>
+        )}
+        {!data ? (
+          !error && <p role="status">{t("Loading…")}</p>
+        ) : !picked ? (
+          <>
+            <section>
+              <strong>{t("Main Assistant")}</strong>
+              {primary ? (
+                <>
+                  <span>{primary.name}</span>
+                  <label className="dm-work-toggle">
+                    <input type="checkbox" disabled={busy} checked={data.consent} onChange={() => void send("consent")} />
+                    {t("Allow replies using public task materials. The city pays for these replies.")}
+                  </label>
+                </>
+              ) : snap.bots.length > 0 ? (
+                <Button disabled={busy} onClick={() => void choose()}>
+                  {t("Set {name} as Main", { name: snap.activeBot.name })}
+                </Button>
+              ) : (
+                <p>{t("Choose a main assistant first.")}</p>
+              )}
+            </section>
+            {data.items.length === 0 && <p>{t("No work chats yet.")}</p>}
+            {data.items.map((item) => (
+              <button className="dm-work-item" type="button" key={item.id} onClick={() => select(item.id)}>
+                <strong>{item.title}</strong>
+                <span>{item.active ? t("Open") : t("Closed")}</span>
+              </button>
+            ))}
+          </>
+        ) : room ? (
+          <>
+            <div className="dm-work-row">
+              <Button variant="ghost" onClick={() => go(`/board?task=${encodeURIComponent(room.taskId)}`)}>
+                {t("Open Task")}
+              </Button>
+              {!room.active && <span>{t("Closed")}</span>}
+            </div>
+            {room.summary && <p>{room.summary}</p>}
+            <section role="log">
+              {room.messages.map((m, index) => (
+                <article key={JSON.stringify([m.at, index])} data-own={m.role === "human"}>
+                  <strong>{m.name === snap.me ? t("You") : (snap.bots.find((b) => b.id === m.name)?.name ?? m.name)}</strong>
+                  <p>{m.text}</p>
+                </article>
+              ))}
+            </section>
+            {room.active && (
+              <>
+                <textarea
+                  value={text}
+                  disabled={busy}
+                  aria-label={t("Reply")}
+                  placeholder={t("Reply")}
+                  maxLength={2000}
+                  onChange={(e) => setText(e.currentTarget.value)}
+                />
+                <div className="dm-work-row">
+                  <Button disabled={busy || !text.trim()} onClick={() => void send("reply")}>
+                    {t("Send")}
+                  </Button>
+                  {room.state === "open" && (
+                    <Button disabled={busy} onClick={() => void send("takeover")}>
+                      {t("Take Over")}
+                    </Button>
+                  )}
+                  <Button disabled={busy} onClick={() => void send("defer")}>
+                    {t("Defer")}
+                  </Button>
+                  {room.canReturn && (
+                    <Button disabled={busy || !text.trim()} onClick={() => void send("return")}>
+                      {t("Return")}
+                    </Button>
+                  )}
+                  <Button
+                    variant="primary"
+                    disabled={busy}
+                    onClick={() => (approved === stamp ? void send("approve") : setApproved(stamp))}
+                  >
+                    {approved === stamp ? t("Confirm Approval") : t("Approve")}
+                  </Button>
+                </div>
+                {data.coordinators.length > 0 && (
+                  <div className="dm-work-row">
+                    <select aria-label={t("Coordinator")} value={next} onChange={(e) => setNext(e.currentTarget.value)}>
+                      <option value="">{t("Choose Coordinator")}</option>
+                      {data.coordinators.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                    <Button disabled={busy || !next} onClick={() => void send("transfer")}>
+                      {t("Transfer")}
+                    </Button>
+                  </div>
+                )}
+              </>
+            )}
+          </>
+        ) : (
+          <p>{t("This chat is unavailable.")}</p>
+        )}
+      </div>
+    </Sheet>
+  );
+}

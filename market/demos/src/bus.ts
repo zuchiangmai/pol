@@ -20,7 +20,7 @@ import { reviewWrite, runDeviceWrite, writeConflict } from "./operations.ts";
 
 export type DemosCtx = AppContext<
   (typeof PAGE_SERVICES)[number] | "data" | "random" | "files",
-  "svc.agent" | "commandBus" | "domain.events" | "domain.post"
+  "svc.agent" | "svc.workflow" | "commandBus" | "domain.events" | "domain.post"
 >;
 
 export function signInRequiredOutcome(): ActionOutcome<never> {
