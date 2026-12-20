@@ -665,7 +665,9 @@ export class FileService extends Service implements AppFacing, AppFiles {
     const writeOrigin = this.linkForWrite(header.to)?.origin ?? "";
     let queuedAny = false;
     for (const cid of cids) {
-      const existing = this.m.files.get(cid);
+      const known = this.m.files.get(cid);
+      if (!known) continue;
+      const existing = writeOrigin !== "" && known.sentOrigins?.includes(writeOrigin) ? await this.recheckSent(known, writeOrigin) : known;
       if (!existing) continue;
       if (writeOrigin !== "" && !(existing.sentOrigins?.includes(writeOrigin) ?? false)) {
         const replaceSpeculative =
@@ -679,6 +681,23 @@ export class FileService extends Service implements AppFacing, AppFiles {
       }
     }
     if (queuedAny) this.drain();
+  }
+
+  private async recheckSent(file: StoredFile, origin: string): Promise<StoredFile | undefined> {
+    const link = this.resolveOriginLink(origin);
+    if (!link || link.state === "down" || this.m.stopped) return undefined;
+    try {
+      await link.request(`/.well-known/rasl/${file.cid}`, { method: "HEAD", credentials: "omit" }, { retry: false });
+      return undefined;
+    } catch (err) {
+      if (!(err instanceof LinkError)) throw err;
+      if (err.status !== 404) return undefined;
+    }
+    const latest = this.m.files.get(file.cid);
+    if (this.m.stopped || !latest?.sentOrigins?.includes(origin)) return undefined;
+    const { sentOrigins: _, ...rest } = latest;
+    const sentOrigins = latest.sentOrigins.filter((o) => o !== origin);
+    return sentOrigins.length > 0 ? { ...rest, sentOrigins } : rest;
   }
 
   private armLater(): void {
