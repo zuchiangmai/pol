@@ -7773,7 +7773,24 @@
   "0fk0jwbabzt": "已導入整理稿。",
   "0jkutm0qqyn": "請選擇整理稿或文章以導入為文章草稿。",
   "1kuf9q807gt": "搜索回放、整理稿、金句…",
-  "08w5dr4z6aa": "整理稿只能作為文章發佈。"
+  "08w5dr4z6aa": "整理稿只能作為文章發佈。",
+  "0lcvf0vx7vk": "請分開處理不同主體的賬號，每次只選一個主體。",
+  "2ba3ry9crue": "分賬號備稿",
+  "1v9oi2hsmof": "為每個賬號選擇稿件版本，可在 ZuPost 核對後再寫入平臺草稿箱。",
+  "0w4gsfpkcn8": "請核對賬號連接和稿件版本後重試。",
+  "0vv1hxu5skj": "重新核對",
+  "1r0muke0y3x": "正在核對…",
+  "0edzev2e1rl": "{account} 的稿件版本",
+  "0dkljh8edrv": "請更新 ZuPost 擴展，再為各賬號選擇稿件版本。",
+  "0nb9kgf6oqh": "請檢查賬號連接後重試。",
+  "1xafkcliw54": "請核對導入文章的來源和語言。",
+  "10y2b3myfyz": "請核對賬號和已保存的稿件版本。",
+  "0ik6jdos2ei": "導語",
+  "0qec6fwqwid": "課件",
+  "05ko7d20n8t": "更多",
+  "0gsjgemvudl": "重試",
+  "0dhyivlhqsp": "查看更多",
+  "164uqsflhqv": "此頁暫時不可用。"
  },
  "spaces": {
   "13ifropim7h": "空間",
@@ -9157,7 +9174,8 @@
   "1dni1it3saq": "在不改動原文的前提下介紹現有整理稿。",
   "20fr6norqmf": "使用現有的公開素材。如需合成回放，請同時上傳錄音和課件。",
   "0cmeyti39zr": "在 ZuPost 中打開",
-  "18taaprohjo": "核對草稿"
+  "18taaprohjo": "核對草稿",
+  "1l5cuqhr2h9": "需核對"
  },
  "pol-identity": {
   "0000cc15qdv": "你已登錄的其他設備照常可以用。",

@@ -16,7 +16,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import * as demosClient from "../src/client/index.ts";
 import { PaperCanvasPane, resolveRecapEditionDraftId } from "../src/client/paper-canvas.tsx";
 import type { DemosTranslator } from "../src/client/shared.ts";
-import { buildZuPostVerifyInput, type ZuPostVerifyInput } from "../src/client/zupost-client.ts";
+import { buildZuPostVerifyInput, selectZuPostDraftStatus, type ZuPostVerifyInput } from "../src/client/zupost-client.ts";
 import * as demosApp from "../src/index.ts";
 import type { DemosDeliverable, DemosModel } from "../src/model.ts";
 
@@ -843,4 +843,41 @@ test("DemosPage cold Verify Draft attaches Selected-draft.md and desktop PaperCa
     device.dispose();
     document.body.replaceChildren();
   }
+});
+
+test("only the selected edition reaches the verification card, including its inspections and screenshots", () => {
+  const audit = (id: string) => ({
+    state: "draft-ready",
+    activeHandle: id,
+    inspection: {
+      draftId: id,
+      draftUrl: "https://example.org/edit",
+      screenshotDataUrl: `data:image/png;base64,${id}`,
+      domAudit: { url: "https://example.org/edit", titleText: id, bodyChars: 250, imageCount: 1, hasRichBlocks: true },
+    },
+  });
+  const runs = [
+    {
+      job: {
+        jobId: "batch",
+        draftId: "zh",
+        targets: [
+          { id: "one", channel: "x-article", edition: { draftId: "zh" } },
+          { id: "two", channel: "x-article", edition: { draftId: "en" } },
+          { id: "mismatch", channel: "x-article", edition: { draftId: "zh" } },
+        ],
+      },
+      states: { one: audit("zh"), two: audit("en"), mismatch: audit("en"), unknown: { state: "draft-ready" } },
+    },
+  ];
+  for (const id of ["en", "zh"]) {
+    const selected = selectZuPostDraftStatus(runs, id);
+    expect(selected.readyCount).toBe(1);
+    expect(selected.inspections).toHaveLength(1);
+    expect(selected.inspections[0]).toMatchObject({ domAudit: { titleText: id }, screenshotDataUrl: `data:image/png;base64,${id}` });
+  }
+  expect(selectZuPostDraftStatus(runs, "other").readyCount).toBe(0);
+  const legacy = [{ job: { draftId: "zh" }, states: { x: { state: "draft-ready" } } }];
+  expect(selectZuPostDraftStatus(legacy, "zh").readyCount).toBe(1);
+  expect(selectZuPostDraftStatus(legacy, "en").readyCount).toBe(0);
 });

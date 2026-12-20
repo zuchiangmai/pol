@@ -460,7 +460,7 @@ test("an account pins one revision of the same work, even after edits to another
   const calls: string[] = [];
   const targets = [
     { platform: "x", owner: "me", account: "notes" },
-    { platform: "x", owner: "city", account: "news" },
+    { platform: "x", owner: "me", account: "news" },
   ] as const;
   const dev = start(postApp, {
     me: viewerDid,
@@ -519,6 +519,10 @@ test("an account pins one revision of the same work, even after edits to another
       if (!show.ok) throw new Error(show.error.messageKey);
       return show.data;
     };
+    expect(await cmds.accounts.run({ platform: "x" })).toMatchObject({
+      ok: true,
+      data: { platforms: [{ accounts: targets.map(() => ({ entityIds: [`me:${viewerDid}`] })) }] },
+    });
     const base = await importEdition("zh-Hans");
     const peer = await importEdition("en");
     expect(peer.editionIds).toEqual([peer.id, base.id]);
@@ -534,17 +538,31 @@ test("an account pins one revision of the same work, even after edits to another
     const result = await cmds.prepareEditions.run(request);
     if (!result.ok) throw new Error(result.error.messageKey);
     expect(result.data.targetEditions).toEqual(request.targetEditions);
+    expect(result.data).toMatchObject({ owner: "me", entityId: `me:${viewerDid}` });
+    const mapped = buildZuPostCityPayload(model.sources.studio.getSnapshot()).drafts.find((d) => d.id === base.id);
+    expect(mapped).toMatchObject({ owner: "me", entityId: `me:${viewerDid}`, targets });
+    expect(await cmds.prepareEditions.run({ ...request, entityId: "city:main" })).toMatchObject({ ok: false });
     const postMessage = vi.fn();
     vi.stubGlobal("window", { location: { origin }, postMessage });
-    expect(openDraftInZuPost(base, result.data.drafts, result.data.targetEditions)).toBe(false);
+    expect(openDraftInZuPost(base, result.data.drafts, result.data.targetEditions, result.data)).toBe(false);
     expect(postMessage).not.toHaveBeenCalled();
     vi.stubGlobal("document", { documentElement: { dataset: { zupostEditions: "1" } } });
-    expect(openDraftInZuPost(base, result.data.drafts, result.data.targetEditions)).toBe(true);
+    expect(openDraftInZuPost(base, result.data.drafts, result.data.targetEditions, result.data)).toBe(true);
     expect(postMessage).toHaveBeenCalledWith(
       expect.objectContaining({
         type: "ZUPOST_OPEN_STUDIO",
-        draft: expect.objectContaining({ id: base.id, editionIds: [base.id, peer.id], targetEditions: request.targetEditions }),
-        drafts: [expect.objectContaining({ id: base.id, lang: "zh-Hans" }), expect.objectContaining({ id: peer.id, lang: "en" })],
+        draft: expect.objectContaining({
+          id: base.id,
+          entityId: `me:${viewerDid}`,
+          owner: "me",
+          targets,
+          editionIds: [base.id, peer.id],
+          targetEditions: request.targetEditions,
+        }),
+        drafts: [
+          expect.objectContaining({ id: base.id, lang: "zh-Hans" }),
+          expect.objectContaining({ id: peer.id, lang: "en", entityId: `me:${viewerDid}`, owner: "me" }),
+        ],
       }),
       origin,
     );

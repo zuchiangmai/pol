@@ -2,7 +2,14 @@ import { Button } from "@pol/ui-kit/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@pol/ui-kit/select";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { draftLanguage, type EditionPlan, type EditionRequest, editionCandidates, type TargetEdition } from "../edition-lock.ts";
+import {
+  draftEntity,
+  draftLanguage,
+  type EditionPlan,
+  type EditionRequest,
+  eligibleEditions,
+  type TargetEdition,
+} from "../edition-lock.ts";
 import { accountOf, type PostDraft, type PostSnapshot, type SocialPlatform, targetKey } from "../model.ts";
 import type { PostTranslate } from "./loupe.tsx";
 import { openDraftInZuPost } from "./zupost-bridge.ts";
@@ -20,13 +27,14 @@ interface EditionSheetProps {
   readonly draft: PostDraft;
   readonly snap: PostSnapshot;
   readonly platforms: Readonly<Record<SocialPlatform, string>>;
+  readonly entityId?: string;
   readonly prepare: (input: EditionRequest) => Promise<EditionPlan>;
   readonly close: () => void;
   readonly t: PostTranslate;
 }
 
-function capture(draft: PostDraft, snap: PostSnapshot) {
-  const editions = editionCandidates(draft, snap.drafts).filter((d) => d === draft || !snap.revisions?.some((r) => r.proposed.id === d.id));
+function capture(draft: PostDraft, snap: PostSnapshot, entityId?: string) {
+  const editions = eligibleEditions(draft, snap, entityId);
   const rows = draft.targets.map((target): TargetEdition => {
     const account = accountOf(snap.platforms, target);
     return {
@@ -40,8 +48,8 @@ function capture(draft: PostDraft, snap: PostSnapshot) {
   return { editions, rows, updatedAt: draft.updatedAt };
 }
 
-export function EditionSheet({ draft, snap, platforms, prepare, close, t }: EditionSheetProps): ReactNode {
-  const [selection, setSelection] = useState(() => capture(draft, snap));
+export function EditionSheet({ draft, snap, platforms, prepare, close, t, entityId }: EditionSheetProps): ReactNode {
+  const [selection, setSelection] = useState(() => capture(draft, snap, entityId));
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const alive = useRef(false);
@@ -65,10 +73,11 @@ export function EditionSheet({ draft, snap, platforms, prepare, close, t }: Edit
     setBusy(true);
     setFailed(false);
     try {
-      const plan = await prepare({ id: draft.id, updatedAt, targetEditions: rows });
+      const entity = draftEntity(snap, rows, entityId);
+      const plan = await prepare({ id: draft.id, updatedAt, targetEditions: rows, ...(entity ? { entityId: entity.entityId } : {}) });
       if (!alive.current) return;
       const checked = plan.drafts.find((d) => d.id === draft.id);
-      if (!checked || !openDraftInZuPost(checked, plan.drafts, plan.targetEditions)) {
+      if (!checked || !openDraftInZuPost(checked, plan.drafts, plan.targetEditions, plan)) {
         setFailed(true);
         return;
       }
@@ -103,7 +112,7 @@ export function EditionSheet({ draft, snap, platforms, prepare, close, t }: Edit
             <Button
               variant="primary"
               onClick={() => {
-                setSelection(capture(draft, snap));
+                setSelection(capture(draft, snap, entityId));
                 setFailed(false);
               }}
             >

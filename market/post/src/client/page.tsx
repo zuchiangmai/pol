@@ -44,7 +44,7 @@ import {
   threadSegmentsToArticle,
 } from "../article.ts";
 import { availableDrafts, isRecapDraft, recapEdition, supportsDraft } from "../bridge-pairs.ts";
-import { type EditionPlan, type EditionRequest, editionCandidates } from "../edition-lock.ts";
+import { draftEntity, type EditionPlan, type EditionRequest, editionCandidates } from "../edition-lock.ts";
 import {
   cityAccounts,
   cityWaiting,
@@ -677,6 +677,11 @@ export function PostPage(props: PostPageProps): ReactNode {
       return;
     }
     if (activeDraft.targets.length && props.prepareEditions && hasZuPostEditions()) {
+      if (!draftEntity(snap, activeDraft.targets, scope.startsWith("entity:") ? scope : undefined)) {
+        setArticleDistributeOpen(true);
+        toast(t("Choose accounts from one workspace at a time."));
+        return;
+      }
       setEditionSheet(selectionKey);
       return;
     }
@@ -1351,6 +1356,7 @@ export function PostPage(props: PostPageProps): ReactNode {
           ...activeDraft,
           ...hydrated.credits,
           workKind: hydrated.workKind,
+          ...(hydrated.lang ? { lang: hydrated.lang, editionSource: input.item.ref } : {}),
           format: "article",
           title: hydrated.title,
           subtitle: hydrated.subtitle ?? "",
@@ -3677,6 +3683,7 @@ export function PostPage(props: PostPageProps): ReactNode {
           snap={snap}
           platforms={PLATFORM_NAMES}
           prepare={props.prepareEditions}
+          {...(scope.startsWith("entity:") ? { entityId: scope } : {})}
           close={() => setEditionSheet(undefined)}
           t={t}
         />

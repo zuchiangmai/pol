@@ -20,7 +20,7 @@ import {
 } from "@pol/app-kit";
 import { draftHasArticleContent } from "./article.ts";
 import { ARTICLE_TARGET_ERROR, isRecapDraft, supportsDraft } from "./bridge-pairs.ts";
-import { editionCandidates, prepareEditions } from "./edition-lock.ts";
+import { eligibleEditions, prepareEditions, targetEntities } from "./edition-lock.ts";
 import type {
   AccountOwner,
   ConnectPlatformInput,
@@ -376,7 +376,7 @@ function summarizeDraft(draft: PostDraft, codes: ReadonlyMap<string, string>, qu
   };
 }
 
-function serializePlatform(p: PlatformStatus) {
+function serializePlatform(p: PlatformStatus, snap: PostSnapshot) {
   return {
     platform: p.platform,
     available: p.available,
@@ -390,6 +390,7 @@ function serializePlatform(p: PlatformStatus) {
       handle: a.handle,
       name: a.name,
       owner: a.owner,
+      entityIds: targetEntities(snap, { platform: a.platform, owner: a.owner, account: a.id, ...(a.holder ? { holder: a.holder } : {}) }),
       ...(a.holder ? { holder: a.holder } : {}),
       ...(a.shared ? { shared: true } : {}),
       broken: a.broken,
@@ -616,12 +617,15 @@ export function postCommands(ops: PostCommandOps) {
       args: s.object({
         id: s.doc(s.text(128), "Source draft ID or short code"),
         updatedAt: s.doc(s.int(), "Source revision from post.show"),
+        entityId: s.optional(s.doc(s.text(600), "Publishing identity for accounts shared across workspaces")),
         targetEditions: s.doc(
           s.array(targetEditionSchema, 32),
           "One entry per selected target. Use each edition’s exact ID, language (und if unknown) and updatedAt. Leave empty when choosing browser accounts in ZuPost.",
         ),
       }),
       ret: s.object({
+        entityId: s.optional(s.string()),
+        owner: s.optional(ownerSchema),
         editionIds: s.array(s.string()),
         targetEditions: s.array(targetEditionSchema),
         drafts: s.array(s.object({ id: s.string(), ...savedDraftFields })),
@@ -675,7 +679,7 @@ export function postCommands(ops: PostCommandOps) {
             data: {
               ...draft,
               ...draftEdition(draft),
-              ...(draft.format === "article" ? { editionIds: editionCandidates(draft, snap.drafts).map((d) => d.id) } : {}),
+              ...(draft.format === "article" ? { editionIds: eligibleEditions(draft, snap).map((d) => d.id) } : {}),
               ...(recapJob && recapVersion ? { recapJob, recapVersion } : {}),
               code,
               ...(win.active
@@ -717,6 +721,7 @@ export function postCommands(ops: PostCommandOps) {
                 handle: s.string(),
                 name: s.string(),
                 owner: ownerSchema,
+                entityIds: s.array(s.string()),
                 holder: s.optional(s.string()),
                 shared: s.optional(s.boolean()),
                 broken: s.boolean(),
@@ -729,7 +734,9 @@ export function postCommands(ops: PostCommandOps) {
       run: ({ platform, limit, cursor }) =>
         guard("Check local device state and retry post.accounts.", async () => {
           const snap = await ops.readStudio();
-          const list = (platform ? snap.platforms.filter((p) => p.platform === platform) : snap.platforms).map(serializePlatform);
+          const list = (platform ? snap.platforms.filter((p) => p.platform === platform) : snap.platforms).map((p) =>
+            serializePlatform(p, snap),
+          );
           const page = paginateItems(list, limit, cursor, (p) => p.platform);
           return {
             ok: true,

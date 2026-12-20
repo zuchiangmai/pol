@@ -13417,6 +13417,9 @@
   ],
   "post": [
     {
+      "s": "Choose accounts from one workspace at a time."
+    },
+    {
       "s": "Drafts by account"
     },
     {

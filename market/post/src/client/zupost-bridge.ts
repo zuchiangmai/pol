@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { readPostDeckArticle } from "../article.ts";
 import { archivePairs, availableDrafts, isRecapDraft, type RecapEdition, recapEdition } from "../bridge-pairs.ts";
 import { receiptContext } from "../bridge-receipts.ts";
-import { editionCandidates, type TargetEdition } from "../edition-lock.ts";
+import { draftEntity, type EditionPlan, editionCandidates, type TargetEdition, targetEntities } from "../edition-lock.ts";
 import type {
   AccountOwner,
   ArticleBlock,
@@ -73,6 +73,9 @@ interface CityManuscript extends CreatorCredits {
 }
 
 interface CityDraftSummary extends RecapEdition, CreatorCredits {
+  readonly entityId?: string;
+  readonly owner?: AccountOwner;
+  readonly targets?: readonly DraftTarget[];
   readonly editionIds?: readonly string[];
   readonly targetEditions?: readonly TargetEdition[];
   readonly autoFill?: { readonly bot: string; readonly source: string; readonly revision: string; readonly received: number };
@@ -793,15 +796,34 @@ export function hasZuPostEditions(): boolean {
   return typeof document !== "undefined" && document.documentElement?.dataset.zupostEditions === "1";
 }
 
-export function openDraftInZuPost(draft: PostDraft, drafts: readonly PostDraft[] = [], targets: readonly TargetEdition[] = []): boolean {
+function wireTargets(targets: readonly DraftTarget[]) {
+  return targets.map(({ platform, owner, account, holder }) => ({ platform, owner, account, ...(holder ? { holder } : {}) }));
+}
+
+export function openDraftInZuPost(
+  draft: PostDraft,
+  drafts: readonly PostDraft[] = [],
+  targets: readonly TargetEdition[] = [],
+  identity?: Pick<EditionPlan, "entityId" | "owner">,
+): boolean {
   if (typeof window === "undefined" || typeof window.postMessage !== "function") return false;
   const byId = availableDrafts([...drafts, draft]);
   const source = mapDraftForZuPost(draft, byId);
   if ((draft.targets.length > 1 || targets.length > 1 || source.editionIds?.length) && !hasZuPostEditions()) return false;
-  const mapped = targets.length ? { ...source, editionIds: source.editionIds ?? [draft.id], targetEditions: targets } : source;
+  if (targets.length && (!identity?.entityId || !identity.owner || targets.some((t) => t.owner !== identity.owner))) return false;
+  const subject = identity?.entityId && identity.owner ? { entityId: identity.entityId, owner: identity.owner } : {};
+  const mapped = targets.length
+    ? {
+        ...source,
+        ...subject,
+        targets: wireTargets(targets),
+        editionIds: source.editionIds ?? [draft.id],
+        targetEditions: targets,
+      }
+    : source;
   const peers = (mapped.editionIds ?? (mapped.pairedDraftId ? [mapped.pairedDraftId] : [])).flatMap((id) => {
     const peer = id === draft.id ? undefined : byId.get(id);
-    return peer ? [mapDraftForZuPost(peer, byId)] : [];
+    return peer ? [{ ...mapDraftForZuPost(peer, byId), ...subject }] : [];
   });
   window.postMessage(
     {
@@ -1233,10 +1255,17 @@ function collectArchiveDraftSummaries(snap: PostSnapshot, deckArticles?: Readonl
 }
 
 function bridgeDraft(snap: PostSnapshot, draft: PostDraft, byId: ReadonlyMap<string, PostDraft>) {
-  const mapped = mapDraftForZuPost(draft, byId);
+  let identity = draftEntity(snap, draft.targets);
+  const summary = mapDraftForZuPost(draft, byId);
+  if (!draft.targets.length && summary.editionIds) {
+    const assigned = summary.editionIds.flatMap((id) => byId.get(id)?.targets ?? []);
+    identity = draftEntity(snap, assigned);
+  }
+  const mapped = { ...summary, ...identity, ...(identity && draft.targets.length ? { targets: wireTargets(draft.targets) } : {}) };
   const fill = snap.readyForFill?.find((item) => item.id === draft.id);
   if (
     !fill ||
+    (draft.targets.length > 0 && identity?.owner !== "me") ||
     !snap.me ||
     !snap.cityDid ||
     draft.withdrawn ||
@@ -1262,7 +1291,6 @@ export function buildZuPostCityPayload(
 } {
   const allAccounts = snap.platforms.flatMap((p) => p.accounts);
   const cityHandles = handlesForAccounts(allAccounts.filter((a) => a.owner === "city" || a.owner === "delegated"));
-  const delegatedHandles = handlesForAccounts(allAccounts.filter((a) => a.owner === "delegated"));
   const meHandles = handlesForAccounts(allAccounts.filter((a) => a.owner === "me"));
   const fallbackHandles = handlesForAccounts(allAccounts);
 
@@ -1284,7 +1312,7 @@ export function buildZuPostCityPayload(
     seenEntityKeys.add(ent.key);
     const entHandles: Record<string, string> = {};
     for (const ref of ent.accounts) {
-      const matched = allAccounts.find((a) => !a.broken && a.platform === ref.platform && a.id === ref.account);
+      const matched = allAccounts.find((a) => !a.broken && a.owner === "city" && a.platform === ref.platform && a.id === ref.account);
       if (matched?.handle) {
         entHandles[matched.platform] = matched.handle;
         if (matched.platform === "x") entHandles["x-article"] = matched.handle;
@@ -1307,43 +1335,35 @@ export function buildZuPostCityPayload(
     });
   }
 
-  if (Object.keys(delegatedHandles).length > 0 && entitiesList.every((e) => e.kind !== "delegated")) {
-    const firstDelegated = allAccounts.find((a) => !a.broken && a.owner === "delegated" && a.handle);
-    if (firstDelegated?.handle) {
-      entitiesList.push({
-        id: `delegated:${firstDelegated.holder ?? firstDelegated.id}`,
-        kind: "delegated",
-        name: `@${firstDelegated.handle.replace(/^@/, "")}`,
-        expectedHandles: delegatedHandles,
-      });
-    }
+  const byHolder = new Map<string, SocialAccount[]>();
+  for (const acc of allAccounts) {
+    if (acc.broken || acc.owner !== "delegated" || !acc.holder || !acc.handle) continue;
+    const entries = byHolder.get(acc.holder) ?? [];
+    entries.push(acc);
+    byHolder.set(acc.holder, entries);
+  }
+  for (const [holder, accounts] of byHolder) {
+    const first = accounts[0];
+    if (!first) continue;
+    entitiesList.push({
+      id: `delegated:${holder}`,
+      kind: "delegated",
+      name: `@${first.handle.replace(/^@/, "")}`,
+      expectedHandles: handlesForAccounts(accounts),
+    });
   }
 
   const hasCityMain = entitiesList.some((e) => e.id === "city:main");
   const schedulableAccounts: ZuPostSchedulableAccount[] = snap.platforms
     .flatMap((p) => p.accounts.filter((a) => !a.broken))
     .map((acc) => {
-      const entityIds: string[] = [];
-      const addEntityId = (id: string): void => {
-        if (!entityIds.includes(id)) entityIds.push(id);
-      };
-      if (acc.owner === "me" && meDid) {
-        addEntityId(`me:${meDid}`);
-      }
-      let matchedExplicitEntity = false;
-      for (const ent of snap.entities ?? []) {
-        if (ent.accounts.some((r) => r.platform === acc.platform && r.account === acc.id)) {
-          addEntityId(`entity:${ent.key}`);
-          matchedExplicitEntity = true;
-        }
-      }
-      if (acc.owner === "city" && hasCityMain && !matchedExplicitEntity) {
-        addEntityId("city:main");
-      }
-      if (acc.owner === "delegated") {
-        addEntityId(`delegated:${acc.holder ?? acc.id}`);
-        if (hasCityMain) addEntityId("city:main");
-      }
+      const entityIds = targetEntities(snap, {
+        platform: acc.platform,
+        owner: acc.owner,
+        account: acc.id,
+        ...(acc.holder ? { holder: acc.holder } : {}),
+      });
+      if (acc.owner === "delegated" && hasCityMain) entityIds.push("city:main");
       return {
         platform: acc.platform,
         id: acc.id,

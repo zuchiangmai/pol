@@ -151,7 +151,27 @@ function targetChannelsOf(job: Readonly<Record<string, unknown>>): ReadonlyMap<s
   return map;
 }
 
-function selectZuPostDraftStatus(rawRuns: unknown, draftId: string | undefined): ZuPostDraftStatus {
+function editionStates(job: Readonly<Record<string, unknown>>, states: Readonly<Record<string, unknown>>, draftId: string) {
+  const targets = new Map<string, string>();
+  if (Array.isArray(job.targets)) {
+    for (const target of job.targets) {
+      if (!isPlainRecord(target) || typeof target.id !== "string" || !isPlainRecord(target.edition)) continue;
+      const source = target.edition.draftId;
+      targets.set(target.id, typeof source === "string" && !targets.has(target.id) ? source : "");
+    }
+  }
+  return Object.fromEntries(
+    Object.entries(states).filter(([id, entry]) => {
+      if (!isPlainRecord(entry)) return false;
+      const assigned = targets.get(id);
+      const observed = isPlainRecord(entry.inspection) ? entry.inspection.draftId : undefined;
+      if (assigned !== undefined && observed !== undefined && assigned !== observed) return false;
+      return (assigned ?? observed ?? (targets.size ? undefined : job.draftId)) === draftId;
+    }),
+  );
+}
+
+export function selectZuPostDraftStatus(rawRuns: unknown, draftId: string | undefined): ZuPostDraftStatus {
   if (!draftId || !Array.isArray(rawRuns)) return EMPTY_DRAFT_STATUS;
 
   let latestRun: Readonly<Record<string, unknown>> | undefined;
@@ -160,7 +180,9 @@ function selectZuPostDraftStatus(rawRuns: unknown, draftId: string | undefined):
   for (const item of rawRuns) {
     if (!isPlainRecord(item) || !isPlainRecord(item.job)) continue;
     const states = isPlainRecord(item.states) ? item.states : isPlainRecord(item.channels) ? item.channels : undefined;
-    if (!states || item.job.draftId !== draftId) continue;
+    if (!states) continue;
+    const relevant = editionStates(item.job, states, draftId);
+    if (!Object.keys(relevant).length) continue;
     const stamp =
       typeof item.startedAt === "number" && Number.isFinite(item.startedAt)
         ? item.startedAt
@@ -169,7 +191,7 @@ function selectZuPostDraftStatus(rawRuns: unknown, draftId: string | undefined):
           : 0;
     if (!latestRun || stamp >= latestAt) {
       latestRun = item;
-      latestStates = states;
+      latestStates = relevant;
       latestAt = stamp;
     }
   }

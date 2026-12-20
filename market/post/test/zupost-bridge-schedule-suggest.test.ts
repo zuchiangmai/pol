@@ -181,6 +181,40 @@ test("buildZuPostCityPayload maps session.aiAvailable and schedulableAccounts ac
     },
   ]);
 
+  const delegatedBundle = buildZuPostCityPayload({
+    ...entitySnap,
+    platforms: entitySnap.platforms.map((p) =>
+      p.platform !== "farcaster"
+        ? p
+        : {
+            ...p,
+            accounts: [
+              ...p.accounts,
+              {
+                platform: "farcaster",
+                id: "fid-901",
+                handle: "other.eth",
+                name: "Another editor",
+                owner: "delegated",
+                holder: "did:zu:other",
+                broken: false,
+              },
+            ],
+          },
+    ),
+  });
+  expect(delegatedBundle.entities).toContainEqual(
+    expect.objectContaining({
+      id: "delegated:did:zu:other",
+      expectedHandles: { farcaster: "other.eth" },
+    }),
+  );
+  expect(delegatedBundle.entities).toContainEqual(
+    expect.objectContaining({
+      id: "delegated:did:zu:curator",
+      expectedHandles: { farcaster: "curator.eth" },
+    }),
+  );
   const serialized = JSON.stringify(payload);
   expect(serialized).not.toContain("bsky-app-password-secret");
   expect(serialized).not.toContain("oauth-token-leak");
