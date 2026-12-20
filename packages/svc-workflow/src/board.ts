@@ -15,7 +15,7 @@ import type { Kernel, KernelTask, Stage } from "./kernel/index.ts";
 import { approve, candidates, check, clean, DAY, hash, nextAt, type Release, required, ruleInput, trial } from "./rules.ts";
 import type { RegistryStore, Work } from "./store.ts";
 
-export interface BoardPorts {
+interface BoardPorts {
   city: string;
   store: RegistryStore;
   kernel: Kernel;
@@ -562,19 +562,64 @@ export class CityBoard {
   }
   private charge(w: Work, r: CityWorkReceipt) {
     check(r.city === this.ports.city && r.owner === r.city && r.payer === r.city);
+    const { requestId, agentId, job } = r;
+    const last = w.pendingBill;
+    check(!last || (last.requestId === requestId && last.agentId === agentId && last.job === job));
+    const collecting = ["queued", "running"].includes(r.state) || r.unresolved > 0 || r.held > 0 || r.pending > 0;
+    const previous = w.task.charges.find((c) => c.job === job);
+    if (
+      collecting &&
+      last &&
+      previous &&
+      previous.spent === r.spent &&
+      previous.held === r.held &&
+      previous.pending === r.pending &&
+      previous.tokens === r.tokens
+    )
+      return;
+    if (collecting) w.pendingBill = { requestId, job, agentId };
+    else delete w.pendingBill;
+    if (r.spent || r.held || r.pending || r.unresolved) {
+      w.chargeMonths ??= {};
+      w.chargeMonths[job] ??= month(this.now());
+    }
     const t = w.task;
     t.charges = t.charges.filter((c) => c.job !== r.job);
     t.charges.push({ job: r.job, agentId: r.agentId, spent: r.spent, held: r.held, pending: r.pending, tokens: r.tokens });
     for (const field of ["spent", "held", "pending"] as const) t[field] = t.charges.reduce((s, c) => s + Number(c[field]), 0);
     this.save(w);
   }
+  private reconcile() {
+    for (const w of this.db.unsettled()) {
+      const pending = w.pendingBill;
+      if (!pending) continue;
+      let receipt: CityWorkReceipt | undefined;
+      try {
+        receipt = this.agents.get(pending.requestId);
+      } catch {
+        continue;
+      }
+      if (
+        !receipt ||
+        receipt.requestId !== pending.requestId ||
+        receipt.job !== pending.job ||
+        receipt.agentId !== pending.agentId ||
+        receipt.city !== this.ports.city ||
+        receipt.owner !== receipt.city ||
+        receipt.payer !== receipt.city
+      )
+        continue;
+      this.charge(w, receipt);
+    }
+  }
   private allowance(w: Work) {
     const cost = this.db.cost(w.release.rule, month(this.now()));
     const t = w.task;
     const r = w.release.rule;
+    const live = required(this.db.get("live", r.id)).rule;
     return Math.min(
-      Number(r.budgetMicros) - Number(t.spent) - Number(t.held) - Number(t.pending),
-      Number(r.monthlyMicros) - cost.spent - cost.held,
+      Math.min(Number(r.budgetMicros), Number(live.budgetMicros)) - Number(t.spent) - Number(t.held) - Number(t.pending),
+      Math.min(Number(r.monthlyMicros), Number(live.monthlyMicros)) - cost.spent - cost.held,
     );
   }
   private message(w: Work, source: PublicReplay) {
@@ -592,7 +637,6 @@ export class CityBoard {
     const turn = w.rounds;
     const isReply = turn % 2 === 0;
     const requestId = w.pendingReply || hash(room.id, turn);
-    const budgetMicros = this.allowance(w);
     const fresh = () => this.mayRun(w) && this.binding(owner)?.revision === w.binding && this.db.get("room", room.id)?.state === "open";
     const prompt = [
       "Review this public question and answer the sender. Cite the source. Ask one precise follow-up if necessary.",
@@ -603,6 +647,8 @@ export class CityBoard {
       .slice(0, 12500);
     let receipt = this.agents.get(requestId);
     if (!receipt) {
+      if (this.db.paying(w.task.ruleId)) return;
+      const budgetMicros = this.allowance(w);
       if (budgetMicros <= 0) {
         this.handoff(w, "Work limit reached.");
         return;
@@ -626,7 +672,7 @@ export class CityBoard {
     check(receipt.requestId === requestId && receipt.agentId === w.release.rule.reviewerId && (!isReply || receipt.bot === room.bot));
     this.charge(w, receipt);
     if (["running", "queued"].includes(receipt.state)) return;
-    if (receipt.state !== "done" || !receipt.text) {
+    if (w.pendingBill || receipt.state !== "done" || !receipt.text) {
       this.handoff(w, "Review the sources.");
       return;
     }
@@ -700,14 +746,14 @@ export class CityBoard {
     check(a.id === r.requestId && a.visitId === k.currentVisitId && r.agentId === w.task.agentId && !r.bot);
     this.charge(w, r);
     if (r.state === "queued" || r.state === "running") return;
-    const ok = r.state === "done" && r.text.trim() && r.unresolved === 0;
+    const ok = r.state === "done" && r.text.trim() && !w.pendingBill;
     const result = this.kernel.finish({
       attemptId: a.id,
       taskId: k.id,
       jobId: a.id,
       ...(ok
         ? { outcome: "succeeded", output: r.text.slice(0, 64000) }
-        : { outcome: r.unresolved ? "unknown" : "failed", error: r.error ?? "Check the job receipt." }),
+        : { outcome: w.pendingBill ? "unknown" : "failed", error: r.error ?? "Check the job receipt." }),
     });
     w.task.canReturn = !!result.review;
     w.task.status = result.state;
@@ -735,7 +781,7 @@ export class CityBoard {
       }
       return;
     }
-    if (k.state !== "queued") return;
+    if (k.state !== "queued" || this.db.paying(t.ruleId)) return;
     const prompt = this.prompt(w, k, source);
     const allowance = this.allowance(w);
     const a = this.kernel.prepare(k.id, k.revision, prompt);
@@ -900,6 +946,7 @@ export class CityBoard {
     this.busy = true;
     try {
       const at = this.now();
+      this.reconcile();
       if (!this.lastPurge || at - this.lastPurge >= 3600000) {
         this.db.purge(at - 30 * DAY);
         this.lastPurge = at;

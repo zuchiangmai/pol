@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BoardAction, BoardTask, PublicReplay, RuleInput } from "@pol/contract/svc/workflow";
-import type { CityWorkReceipt, CityWorkService } from "@pol/svc-agent";
+import type { CityWorkInput, CityWorkReceipt, CityWorkService } from "@pol/svc-agent";
 import { expect, onTestFinished, test } from "vitest";
 import { CityBoard } from "../src/board.ts";
 import { openKernel } from "../src/kernel/index.ts";
@@ -76,8 +76,9 @@ function scenario(overrides: Partial<RuleInput> = {}, conflict = false, response
       return receipt;
     },
   };
+  const sources = [source];
   const replay = {
-    scan: async () => [source],
+    scan: async () => sources,
     attach: async (id: string, version: string, allowed: () => boolean) => {
       expect(allowed()).toBe(true);
       expect(version).toBe(source.version);
@@ -124,6 +125,8 @@ function scenario(overrides: Partial<RuleInput> = {}, conflict = false, response
     act({ action, id: t.id, revision: t.revision, text: "Check the source", confirmed: true }, actor);
   return {
     source,
+    sources,
+    agents,
     start,
     current,
     task,
@@ -234,4 +237,92 @@ test.each([
   await h.start();
   await h.tick(7);
   expect(h.writes).toHaveLength(matched ? 1 : 0);
+});
+
+test("the monthly total tracks each billable call, even for a task opened in the previous month", async () => {
+  const h = scenario();
+  const shift = Date.UTC(2026, 0, 31, 23, 59, 50) - Date.UTC(2026, 0, 2, 8, 59, 50);
+  h.advance(shift);
+  h.source.at += shift;
+  await h.start();
+  await h.tick();
+  expect(h.current().rules[0]?.spent).toBe(500);
+  h.advance(20_000);
+  await h.tick(2);
+  expect(h.task().spent).toBe(1000);
+  expect(h.current().rules[0]?.spent).toBe(500);
+});
+
+test.each([true, false])(
+  "an outstanding paid call including a room reply (%s) protects the rule budget through cancellation and restart",
+  async (reply) => {
+    const h = scenario({ budgetMicros: 2000, monthlyMicros: 2500 }, reply);
+    const submitted: CityWorkInput[] = [];
+    const submit = h.agents.submit;
+    const enqueue = (input: CityWorkInput) => {
+      submitted.push(input);
+      const done = submit(input);
+      const queued = { ...done, spent: 0, attempts: 0, state: "queued" as const };
+      h.jobs.set(input.requestId, queued);
+      return queued;
+    };
+    h.agents.stop = (id) => {
+      const receipt = required(h.jobs.get(id));
+      const held = { ...receipt, unresolved: 1, attempts: 1, held: 700, state: "stopped" as const };
+      h.jobs.set(id, held);
+      return held;
+    };
+    await h.start();
+    if (reply) {
+      await h.tick(3);
+      expect(h.task().status).toBe("consulting");
+    }
+    h.agents.submit = enqueue;
+    await h.tick();
+    const first = h.task();
+    const request = required(submitted[0]);
+    expect(!!request.replyTo).toBe(reply);
+    h.sources.push({ ...h.source, id: "fresh" });
+    h.update();
+    await h.tick();
+    expect(submitted).toHaveLength(1);
+    h.decide("stop", first);
+    expect(h.current().rules[0]?.held).toBe(700);
+    h.restart();
+    const stopped = required(h.jobs.get(request.requestId));
+    h.jobs.set(request.requestId, { ...stopped, held: 0, pending: 700 });
+    await h.tick();
+    expect(submitted).toHaveLength(1);
+    expect(h.current().tasks.find((t) => t.id === first.id)).toMatchObject({ status: "terminated", held: 0, pending: 700 });
+    h.jobs.delete(request.requestId);
+    await h.tick();
+    expect(submitted).toHaveLength(1);
+    h.jobs.set(request.requestId, { ...stopped, held: 0, spent: 600, unresolved: 0 });
+    await h.tick(2);
+    expect(h.current().tasks.find((t) => t.id === first.id)).toMatchObject({
+      status: "terminated",
+      spent: reply ? 1600 : 600,
+      held: 0,
+      pending: 0,
+    });
+    expect(h.current().rules[0]).toMatchObject({ spent: reply ? 1600 : 600, held: 0 });
+    expect(submitted).toHaveLength(2);
+    expect(submitted[1]?.budgetMicros).toBe(reply ? 900 : 1900);
+  },
+);
+
+test("a work reply awaiting billing verification cannot choose a deck or resume the task", async () => {
+  const h = scenario({}, false, "Ask which source to use.");
+  await h.start();
+  await h.tick(3);
+  const submit = h.agents.submit;
+  h.agents.submit = (input) => {
+    const pending = { ...submit(input), text: `MATCH: ${quote}`, spent: 0, pending: 250, unresolved: 1 };
+    h.jobs.set(input.requestId, pending);
+    return pending;
+  };
+  await h.tick(3);
+  expect(h.writes).toEqual([]);
+  expect(h.task()).toMatchObject({ status: "waiting_review", pending: 250 });
+  expect(h.current().rooms[0]?.messages.map((m) => m.role)).toEqual(["agent"]);
 });

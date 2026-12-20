@@ -1,7 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import type { BoardAgent, BoardRule, BoardTask, Method, WorkRoom } from "@pol/contract/svc/workflow";
 import { type Release, seedAgents, seedMethod } from "./rules.ts";
-export type Consent = { bot: string; revision: string };
+
+type Consent = { bot: string; revision: string };
 export interface Work {
   key: string;
   task: BoardTask;
@@ -12,12 +13,14 @@ export interface Work {
   rounds: number;
   binding: string;
   pendingReply: string;
+  pendingBill?: { requestId: string; job: string; agentId: string };
+  chargeMonths?: Record<string, number>;
   pausedByHuman: boolean;
   reviewed: boolean;
   revoked: boolean;
   completedWrite: boolean;
 }
-export interface Registry {
+interface Registry {
   agent: BoardAgent;
   method: Method;
   rule: Release;
@@ -35,6 +38,9 @@ export class RegistryStore {
     this.db = new DatabaseSync(path);
     this.db.exec(
       "PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS board(kind TEXT,id TEXT,body TEXT NOT NULL, PRIMARY KEY(kind,id)) STRICT; CREATE INDEX IF NOT EXISTS board_work ON board(json_extract(body,'$.task.ruleId')) WHERE kind='work';",
+    );
+    this.db.exec(
+      "CREATE INDEX IF NOT EXISTS board_payments ON board(json_extract(body,'$.task.ruleId')) WHERE kind='work' AND json_type(body,'$.pendingBill')='object'",
     );
     if (!this.get("receipt", "city")) {
       this.atomic(() => {
@@ -85,10 +91,28 @@ export class RegistryStore {
       .all()
       .map((r) => JSON.parse(String(r.body)));
   }
+  paying(ruleId: string) {
+    return !!this.db
+      .prepare(
+        "SELECT 1 FROM board WHERE kind='work' AND json_type(body,'$.pendingBill')='object' AND json_extract(body,'$.task.ruleId')=? LIMIT 1",
+      )
+      .get(ruleId);
+  }
+  unsettled(): Work[] {
+    return this.db
+      .prepare("SELECT body FROM board WHERE kind='work' AND json_type(body,'$.pendingBill')='object'")
+      .all()
+      .map((row) => JSON.parse(String(row.body)));
+  }
   cost(rule: BoardRule, start: number) {
     const row = this.db
       .prepare(
-        "SELECT sum(case when json_extract(body,'$.task.createdAt')>=? then json_extract(body,'$.task.spent') else 0 end) spent,sum(json_extract(body,'$.task.held')+json_extract(body,'$.task.pending')) held FROM board WHERE kind='work' AND json_extract(body,'$.task.ruleId')=?",
+        `SELECT sum(CASE WHEN coalesce(period.value,json_extract(work.body,'$.task.createdAt'))>=?
+             THEN json_extract(charge.value,'$.spent') ELSE 0 END) spent,
+             sum(json_extract(charge.value,'$.held')+json_extract(charge.value,'$.pending')) held
+         FROM board work JOIN json_each(work.body,'$.task.charges') charge
+         LEFT JOIN json_each(work.body,'$.chargeMonths') period ON period.key=json_extract(charge.value,'$.job')
+         WHERE work.kind='work' AND json_extract(work.body,'$.task.ruleId')=?`,
       )
       .get(start, rule.id);
     return { spent: Number(row?.spent ?? 0), held: Number(row?.held ?? 0) };
