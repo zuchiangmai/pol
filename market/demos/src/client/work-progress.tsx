@@ -21,26 +21,36 @@ export function WorkProgress({ data, snap, eventRef, go, t }: Props) {
     followed.current = true;
     go(target);
   }, [target, go]);
-  const taskRows = data.tasks.map((task) => ({
-    id: "task:" + task.id,
-    updated: task.updatedAt,
-    attention: taskNeedsReview(task),
-    entry: (
-      <button type="button" className="dm-work-task" onClick={() => go(`/board?task=${encodeURIComponent(task.id)}`)}>
-        <strong>{task.title}</strong>
-        <span>{[task.agent, task.stage !== task.agent && task.stage].filter(Boolean).join(" · ")}</span>
+  const taskLink = (task: WorkInbox["tasks"][number]) => {
+    const room = data.items.find((item) => item.active && item.taskId === task.id);
+    const href = room ? `/demos?room=${encodeURIComponent(room.id)}` : `/board?task=${encodeURIComponent(task.id)}`;
+    const names = [...task.contributors, task.agent].join(" → ");
+    const stage = task.stage === "Delivery" ? t("Delivery") : task.stage === "Review" ? t("Review") : task.stage;
+    return (
+      <button key={task.id} type="button" className="dm-work-task" onClick={() => go(href)}>
+        {!task.event && <strong>{task.title}</strong>}
+        <span>{[names, task.stage !== task.agent && stage].filter(Boolean).join(" · ")}</span>
         <span>{cityWorkStatus(t, task.status)}</span>
       </button>
-    ),
-  }));
+    );
+  };
+  const taskRows = data.tasks
+    .filter((task) => !task.event)
+    .map((task) => ({
+      id: `task:${task.id}`,
+      updated: task.updatedAt,
+      attention: taskNeedsReview(task),
+      entry: taskLink(task),
+    }));
   const eventRows = data.editorial
     .filter((item) => !eventRef || item.event === eventRef)
     .map((item) => {
+      const related = data.tasks.filter((task) => task.event === item.event);
       const links = item.canOpen ? assigned.filter((link) => link.event === item.event) : [];
       return {
-        id: "event:" + item.event,
-        attention: eventNeedsReview(item),
-        updated: item.updatedAt,
+        id: `event:${item.event}`,
+        attention: eventNeedsReview(item) || related.some(taskNeedsReview),
+        updated: Math.max(item.updatedAt, ...related.map((task) => task.updatedAt)),
         entry: (
           <>
             <strong>{item.title}</strong>
@@ -54,6 +64,7 @@ export function WorkProgress({ data, snap, eventRef, go, t }: Props) {
                 <dd>{cityWorkStatus(t, item.assignment)}</dd>
               </div>
             </dl>
+            {related.map(taskLink)}
             {(item.href || links.length > 0 || (item.canOpen && !eventRef)) && (
               <div className="dm-work-row">
                 {links.map((link) => (
@@ -100,6 +111,11 @@ export function WorkProgress({ data, snap, eventRef, go, t }: Props) {
             <section key={row.id}>
               {row.attention && <strong className="dm-work-attention">{t("Needs your attention")}</strong>}
               {row.entry}
+              {row.updated > 0 && (
+                <time dateTime={new Date(row.updated).toISOString()}>
+                  {new Date(row.updated).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                </time>
+              )}
             </section>
           ))}
           {rows.length > 4 && (

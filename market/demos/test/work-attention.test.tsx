@@ -36,6 +36,8 @@ function snapshot(status: string, room = true) {
     status,
     stage: "Check",
     agentId: "slides",
+    href: "",
+    charges: [],
     revision: 2,
     updatedAt: 1,
   };

@@ -32,7 +32,7 @@ function setup() {
                 owner: me,
                 assignment: "needs_slides",
                 replay: "ready",
-                href: "/archive/e/talk",
+                href: "/archive/b/talk",
                 canOpen: true,
                 updatedAt: 2,
               },
@@ -66,6 +66,8 @@ function setup() {
               {
                 id: "t",
                 agentId: "slides",
+                href: "/archive/b/talk",
+                charges: [{ agentId: "source" }, { agentId: "source" }, { agentId: "slides" }],
                 stage: "Check sources",
                 updatedAt: 4,
                 roomId: "r",
@@ -130,9 +132,9 @@ test("work chats only return the current owner’s rooms and send a human decisi
   expect(inbox).toMatchObject({
     ok: true,
     data: {
-      tasks: [{ id: "t", agent: "Slides", stage: "Check sources", status: "consulting" }],
+      tasks: [{ id: "t", agent: "Slides", event: "older + event", contributors: ["source"], stage: "Check sources", status: "consulting" }],
       editorial: [
-        { event: "older + event", canOpen: true, href: "/archive/e/talk" },
+        { event: "older + event", canOpen: true, href: "/archive/b/talk" },
         { event: "other", canOpen: false, href: "" },
       ],
     },
