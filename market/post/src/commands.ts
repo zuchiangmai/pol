@@ -618,6 +618,8 @@ export function postCommands(ops: PostCommandOps) {
         id: s.doc(s.text(128), "Source draft ID or short code"),
         updatedAt: s.doc(s.int(), "Source revision from post.show"),
         entityId: s.optional(s.doc(s.text(600), "Publishing identity for accounts shared across workspaces")),
+        limit: s.optional(s.doc(s.int(), "Maximum number of saved drafts per page. Each draft includes all its account assignments.")),
+        cursor: CURSOR_ARG,
         targetEditions: s.doc(
           s.array(targetEditionSchema, 32),
           "One entry per selected target. Use each edition’s exact ID, language (und if unknown) and updatedAt. Leave empty when choosing browser accounts in ZuPost.",
@@ -629,16 +631,28 @@ export function postCommands(ops: PostCommandOps) {
         editionIds: s.array(s.string()),
         targetEditions: s.array(targetEditionSchema),
         drafts: s.array(s.object({ id: s.string(), ...savedDraftFields })),
+        nextCursor: s.optional(s.string()),
       }),
       errs: { not_found: "Couldn’t find this draft.", invalid: "Review the accounts and saved editions." },
       run: (args) =>
         withDraft(
           args.id,
           "Run post.show and post.accounts to review the current versions and accounts.",
-          async (draft, _code, snap) => ({
-            ok: true,
-            data: prepareEditions(draft, snap, args),
-          }),
+          async (draft, _code, snap) => {
+            const plan = prepareEditions(draft, snap, args);
+            const page = paginateItems(plan.drafts, args.limit, args.cursor, (d) => d.id);
+            const editionIds = page.items.map((d) => d.id);
+            return {
+              ok: true,
+              data: {
+                ...plan,
+                drafts: page.items,
+                editionIds,
+                targetEditions: plan.targetEditions.filter((target) => editionIds.includes(target.draftId)),
+                ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}),
+              },
+            };
+          },
           () => ({ code: "invalid", field: "targetEditions" }),
         ),
     }),

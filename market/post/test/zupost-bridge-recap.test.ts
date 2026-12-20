@@ -538,6 +538,23 @@ test("an account pins one revision of the same work, even after edits to another
     const result = await cmds.prepareEditions.run(request);
     if (!result.ok) throw new Error(result.error.messageKey);
     expect(result.data.targetEditions).toEqual(request.targetEditions);
+    const page = await cmds.prepareEditions.run({ ...request, limit: 1 });
+    if (!page.ok) throw new Error(page.error.messageKey);
+    expect(page.data).toMatchObject({
+      editionIds: [base.id],
+      drafts: [{ id: base.id }],
+      targetEditions: [request.targetEditions[1]],
+      nextCursor: base.id,
+    });
+    const last = await cmds.prepareEditions.run({ ...request, limit: 1, cursor: page.data.nextCursor ?? "" });
+    if (!last.ok) throw new Error(last.error.messageKey);
+    expect(last.data).toMatchObject({ editionIds: [peer.id], drafts: [{ id: peer.id }], targetEditions: [request.targetEditions[0]] });
+    expect(last.data).not.toHaveProperty("nextCursor");
+    const together = request.targetEditions.map((row) => ({ ...row, draftId: base.id, lang: "zh-Hans", updatedAt: base.updatedAt }));
+    expect(await cmds.prepareEditions.run({ ...request, limit: 1, targetEditions: together })).toMatchObject({
+      ok: true,
+      data: { targetEditions: together },
+    });
     expect(result.data).toMatchObject({ owner: "me", entityId: `me:${viewerDid}` });
     const mapped = buildZuPostCityPayload(model.sources.studio.getSnapshot()).drafts.find((d) => d.id === base.id);
     expect(mapped).toMatchObject({ owner: "me", entityId: `me:${viewerDid}`, targets });
@@ -581,6 +598,7 @@ test("an account pins one revision of the same work, even after edits to another
       expect(await cmds.prepareEditions.run({ ...request, targetEditions })).toMatchObject({ ok: false, error: { code: "invalid" } });
     expect(await cmds.update.run({ id: peer.id, title: "Revised" })).toMatchObject({ ok: true });
     expect(await cmds.prepareEditions.run(request)).toMatchObject({ ok: false, error: { code: "invalid" } });
+    expect(await cmds.prepareEditions.run({ ...request, limit: 1 })).toMatchObject({ ok: false, error: { code: "invalid" } });
     expect(result.data.drafts.find((d) => d.id === peer.id)?.title).toBe(peer.title);
     expect(calls).toEqual([]);
   } finally {
