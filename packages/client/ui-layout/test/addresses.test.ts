@@ -228,3 +228,13 @@ test("pol's newer shipped apps (/spaces, /post) also resolve on demand when not 
   expect(lead("/post")).toEqual({ kind: "app", name: "post", title: "发布" });
   expect(lead(`/app/${SPACES}`)).toEqual({ kind: "app", name: "spaces", title: "空间", id: SPACES });
 });
+
+test("a board link uses only its id until the city board is available to the person", () => {
+  const id = appId("pol", "board");
+  const unresolved = { kind: "app", name: "", title: "", id };
+  expect(lead("/board?task=review")).toEqual(unresolved);
+  expect(lead(`/app/${id}?task=review`)).toEqual(unresolved);
+  const available = [...APPS, pol(id, "board")];
+  expect(lead("/board?task=review", available)).toEqual({ kind: "here" });
+  expect(lead(`/app/${id}?task=review`, available)).toEqual({ kind: "to", address: "/board?task=review" });
+});
