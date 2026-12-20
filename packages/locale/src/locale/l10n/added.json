@@ -1,6 +1,30 @@
 {
   "archive": [
     {
+      "s": "Clear Search"
+    },
+    {
+      "s": "Clear Filters"
+    },
+    {
+      "s": "Searching…"
+    },
+    {
+      "s": "No results on this device"
+    },
+    {
+      "s": "{n} outside this filter"
+    },
+    {
+      "s": "Some results may be missing."
+    },
+    {
+      "s": "Edit credits · {language}"
+    },
+    {
+      "s": "Edit work credits"
+    },
+    {
       "s": "Contributions"
     },
     {
@@ -425,10 +449,6 @@
     },
     {
       "s": "No materials from this event yet"
-    },
-    {
-      "s": "Events and Collections",
-      "ctx": "Space page view: this city's events and collections, one per row"
     },
     {
       "s": "Awaiting approval"

@@ -1,6 +1,7 @@
 import { formatLivePackForMinutes, formatLiveReportSummary, recordSlug } from "@pol/app-kit";
 import { clockOpts } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
+import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ArcEvent, Archive, Block } from "../model.ts";
@@ -77,6 +78,7 @@ export function Sheets({ open, ...common }: Common & { readonly open: SheetAsk |
 
 function NewChannel({ w, face, close, go, t, owner }: Common & { readonly owner: string }): ReactNode {
   const [title, setTitle] = useState("");
+  const input = useRef<HTMLInputElement>(null);
   const [set, setSet] = useState(false);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -86,6 +88,7 @@ function NewChannel({ w, face, close, go, t, owner }: Common & { readonly owner:
     const name = title.trim();
     if (!name) {
       setErr(t("Enter a name."));
+      input.current?.focus();
       return;
     }
     busyRef.current = true;
@@ -107,6 +110,10 @@ function NewChannel({ w, face, close, go, t, owner }: Common & { readonly owner:
       onOpenChange={(on) => {
         if (!on && !busyRef.current) close();
       }}
+      onOpenAutoFocus={(e) => {
+        e.preventDefault();
+        input.current?.focus();
+      }}
       title={t("New Collection")}
       closeLabel={t("Cancel")}
       closable={false}
@@ -114,12 +121,12 @@ function NewChannel({ w, face, close, go, t, owner }: Common & { readonly owner:
       {...(err ? { error: err } : {})}
       actions={
         <div className="ar-sheet-acts">
-          <button type="button" className="ar-sbtn primary" data-yes disabled={busy} onClick={() => void yes()}>
-            {t("Create", { $ctx: "Button: create a new collection" })}
-          </button>
-          <button type="button" className="ar-slink" disabled={busy} onClick={close}>
+          <Button variant="primary" data-yes disabled={busy} onClick={() => void yes()}>
+            {busy ? t("Saving…") : t("Create", { $ctx: "Button: create a new collection" })}
+          </Button>
+          <Button variant="ghost" disabled={busy} onClick={close}>
             {t("Cancel")}
-          </button>
+          </Button>
         </div>
       }
     >
@@ -129,14 +136,24 @@ function NewChannel({ w, face, close, go, t, owner }: Common & { readonly owner:
         maxLength={80}
         autoComplete="off"
         aria-label={t("Name", { $ctx: "collection name field" })}
-        // biome-ignore lint/a11y/noAutofocus: the sheet is opened to type this one name
-        autoFocus
+        ref={input}
+        aria-invalid={!!err && !title.trim()}
+        required
+        disabled={busy}
         value={title}
-        onChange={(e) => setTitle(e.target.value)}
+        onChange={(e) => {
+          setTitle(e.target.value);
+          setErr("");
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          void yes();
+        }}
       />
       {w.here?.steward ? (
         <label className="ar-only">
-          <input type="checkbox" checked={set} onChange={(e) => setSet(e.target.checked)} />
+          <input type="checkbox" disabled={busy} checked={set} onChange={(e) => setSet(e.target.checked)} />
           <span>{t("Coordinators only")}</span>
         </label>
       ) : null}
@@ -211,8 +228,73 @@ function Connect({ w, face, close, toast, t, target }: Common & { readonly targe
   );
 }
 
-function Drop({ w, face, close, t, id, after }: Common & { readonly id: string; readonly after?: () => void }): ReactNode {
+function Removal({
+  t,
+  title,
+  description,
+  close,
+  remove,
+  hide,
+}: Pick<Common, "t" | "close"> & {
+  readonly title: string;
+  readonly description: string;
+  readonly remove: () => Promise<void>;
+  readonly hide?: () => Promise<void>;
+}): ReactNode {
+  const cancel = useRef<HTMLButtonElement>(null);
+  const pending = useRef(false);
+  const [busy, setBusy] = useState<"drop" | "hide" | null>(null);
   const [err, setErr] = useState("");
+  const run = async (what: "drop" | "hide"): Promise<void> => {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(what);
+    setErr("");
+    try {
+      if (what === "drop") await remove();
+      else await hide?.();
+    } catch (x) {
+      pending.current = false;
+      setBusy(null);
+      setErr(said(x));
+    }
+  };
+  return (
+    <Sheet
+      open
+      onOpenChange={(on) => {
+        if (!on && !pending.current) close();
+      }}
+      onOpenAutoFocus={(e) => {
+        e.preventDefault();
+        cancel.current?.focus();
+      }}
+      title={title}
+      description={description}
+      closeLabel={t("Cancel")}
+      closable={false}
+      className="ar-sheet"
+      {...(err ? { error: err } : {})}
+      actions={
+        <div className="ar-sheet-acts">
+          <Button variant="danger" data-yes disabled={!!busy} onClick={() => void run("drop")}>
+            {busy === "drop" ? t("Working on it…") : t("Delete", { $ctx: "Button: confirm deleting an item" })}
+          </Button>
+          {hide ? (
+            <Button disabled={!!busy} onClick={() => void run("hide")}>
+              {busy === "hide" ? t("Working on it…") : t("Hide Instead")}
+            </Button>
+          ) : null}
+          <Button ref={cancel} variant="ghost" disabled={!!busy} onClick={close}>
+            {t("Cancel")}
+          </Button>
+        </div>
+      }
+    />
+  );
+}
+
+function Drop({ w, face, close, t, id, after }: Common & { readonly id: string; readonly after?: () => void }): ReactNode {
   const b = w.blocks.get(id);
   if (!b) return null;
   const cityName =
@@ -226,21 +308,17 @@ function Drop({ w, face, close, t, id, after }: Common & { readonly id: string; 
           .filter((n): n is string => !!n),
       ),
     ][0] || "";
-  const run = async (what: "drop" | "hide"): Promise<void> => {
-    try {
-      await face.mark(id, what);
-      close();
-      if (what === "drop") after?.();
-    } catch (x) {
-      setErr(said(x));
-    }
+  const mark = async (what: "drop" | "hide"): Promise<void> => {
+    await face.mark(id, what);
+    close();
+    if (what === "drop") after?.();
   };
   return (
-    <Sheet
-      open
-      onOpenChange={(on) => {
-        if (!on) close();
-      }}
+    <Removal
+      t={t}
+      close={close}
+      remove={() => mark("drop")}
+      {...(b.state !== "hide" && !b.private ? { hide: () => mark("hide") } : {})}
       title={t("Delete this item?")}
       description={
         cityName
@@ -250,63 +328,23 @@ function Drop({ w, face, close, t, id, after }: Common & { readonly id: string; 
             })
           : t("This deletes its text and file from the server and can’t be undone. The log keeps a record of the deletion.", { $key: true })
       }
-      closeLabel={t("Cancel")}
-      closable={false}
-      className="ar-sheet"
-      {...(err ? { error: err } : {})}
-      actions={
-        <div className="ar-sheet-acts">
-          <button type="button" className="ar-sbtn danger" data-yes onClick={() => void run("drop")}>
-            {t("Delete", { $ctx: "Button: confirm deleting an item" })}
-          </button>
-          {b.state !== "hide" && !b.private ? (
-            <button type="button" className="ar-sbtn" onClick={() => void run("hide")}>
-              {t("Hide Instead")}
-            </button>
-          ) : null}
-          <button type="button" className="ar-slink" onClick={close}>
-            {t("Cancel")}
-          </button>
-        </div>
-      }
     />
   );
 }
 
 function DropChan({ w, face, close, go, t, chan }: Common & { readonly chan: string }): ReactNode {
-  const [err, setErr] = useState("");
   if (!w.chans.get(chan)) return null;
-  const yes = async (): Promise<void> => {
-    try {
-      await face.dropChannel(chan);
-      close();
-      go("/archive");
-    } catch (x) {
-      setErr(said(x));
-    }
-  };
   return (
-    <Sheet
-      open
-      onOpenChange={(on) => {
-        if (!on) close();
+    <Removal
+      t={t}
+      close={close}
+      remove={async () => {
+        await face.dropChannel(chan);
+        close();
+        go("/archive");
       }}
       title={t("Delete this collection?")}
       description={t("The items in it are kept; only the collection is deleted. This can’t be undone.")}
-      closeLabel={t("Cancel")}
-      closable={false}
-      className="ar-sheet"
-      {...(err ? { error: err } : {})}
-      actions={
-        <div className="ar-sheet-acts">
-          <button type="button" className="ar-sbtn danger" data-yes onClick={() => void yes()}>
-            {t("Delete", { $ctx: "Button: confirm deleting an item" })}
-          </button>
-          <button type="button" className="ar-slink" onClick={close}>
-            {t("Cancel")}
-          </button>
-        </div>
-      }
     />
   );
 }

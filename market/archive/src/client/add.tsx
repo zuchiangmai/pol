@@ -98,6 +98,7 @@ type Run = {
   busy: boolean;
 };
 
+const tooLong = (item: IntakeItem) => isArchiveText(item.kind) && (item.body?.length ?? 0) > ARCHIVE_TEXT_LIMIT;
 const CARDS_AT_ONCE = 3;
 const ACCEPT = `${CAMERA_IMAGE_ACCEPT},video/mp4,video/webm,video/quicktime,.mp4,.m4v,.mov,.webm,audio/*,.mp3,.m4a,.wav,.ogg,.aac,.flac,${PRESENTATION_ACCEPT}`;
 const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -147,7 +148,9 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
   const [credits, setCredits] = useState<CreatorCredits | null>(null);
   const [over, setOver] = useState(false);
   const [run, setRun] = useState<Run | null>(null);
-  const [quit, setQuit] = useState(false);
+  const [quit, setQuit] = useState<"close" | "view" | null>(null);
+  const saving = useRef(false);
+  const earlier = useRef(0);
   const [pasteKind, setPasteKind] = useState<ArchiveTextKind>();
   const seq = useRef(0);
   const newId = useCallback(() => `t${seq.current++}`, []);
@@ -252,6 +255,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>): void => {
     if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
     e.preventDefault();
+    if (overLimit) return;
     take(e.currentTarget.value);
     setDraft("");
   };
@@ -263,22 +267,22 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
       return;
     }
     const text = e.clipboardData?.getData("text") || "";
-    if (pasteKind || !/https?:\/\//i.test(text)) return;
+    if (pasteKind || text.length > ARCHIVE_TEXT_LIMIT || !/https?:\/\//i.test(text)) return;
     e.preventDefault();
     take(text);
   };
   const drop = {
     onDragOver: (e: DragEvent) => {
-      if (run) return;
       e.preventDefault();
+      if (run || quit) return;
       setOver(true);
     },
     onDragLeave: (e: DragEvent) => {
       if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
     },
     onDrop: (e: DragEvent) => {
-      if (run) return;
       e.preventDefault();
+      if (run || quit) return;
       setOver(false);
       if (e.dataTransfer.files.length) takeFiles(e.dataTransfer.files);
       else take(e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain"));
@@ -296,6 +300,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
       setRaw((xs) => retitle(xs, id, title));
 
   const start = async (list?: IntakeItem[]): Promise<void> => {
+    if (saving.current || quit || overLimit) return;
     let tray = items;
     if (!list && draft.trim()) {
       const next = addPaste(raw, draft, newId, pasteKind);
@@ -311,15 +316,15 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
     }
     const todo = list ?? addable(tray);
     if (!todo.length) return;
-    const before = run?.added ?? 0;
+    saving.current = true;
+    const before = run?.added ?? earlier.current;
     const failed: Fail[] = [];
     let added = 0;
     setRun({ done: 0, total: todo.length, added: before, failed, busy: true });
     for (let k = 0; k < todo.length; k++) {
       const item = todo[k] as IntakeItem;
       try {
-        if (isArchiveText(item.kind) && (item.body?.length ?? 0) > ARCHIVE_TEXT_LIMIT)
-          throw new Error(t("This text is too long. Shorten it and try again."));
+        if (tooLong(item)) throw new Error(t("This text is too long. Shorten it and try again."));
         const organize = tidyOn && !priv && tidy?.able(dest) && canTidy(item);
         await api.addItem(dest, organize ? { ...item, tidy: true } : item, priv, credits);
         added++;
@@ -335,11 +340,25 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
         busy: k + 1 < todo.length,
       });
     }
+    saving.current = false;
     if (locked && !failed.length && added > 0) {
       onAdded?.(before + added);
     }
   };
   const again = (): void => {
+    if (run?.failed.length) {
+      earlier.current = run.added;
+      const failed = run.failed.map((f) => f.item);
+      const long = failed.find(tooLong);
+      if (long && isArchiveText(long.kind)) {
+        setDraft(long.body ?? "");
+        setPasteKind(long.kind);
+      }
+      setRaw(failed.filter((it) => it !== long));
+      setRun(null);
+      return;
+    }
+    earlier.current = 0;
     for (const u of previews.current) api.unpreview(u);
     previews.current = [];
     asked.current.clear();
@@ -369,6 +388,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
         ctx,
       )
     : null;
+  const overLimit = typed?.some((it) => !it.id && tooLong(it)) ?? false;
   const count = typed ? addable(typed).length : c.add;
   const offerTidy = Boolean(tidy?.able(dest) && (typed ?? items).some(canTidy));
   const done = !!run && !run.busy;
@@ -456,9 +476,15 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
     </section>
   ));
 
-  const left = done ? 0 : count;
-  const close = (): void => (left ? setQuit(true) : onClose());
-  const foot = done ? null : quit ? (
+  const left = done ? run.failed.length : count;
+  const finish = (action: "close" | "view"): void => (action === "view" ? onSee(dest) : onClose());
+  const close = (action: "close" | "view" = "close"): void => {
+    if (saving.current) return;
+    if (quit) setQuit(null);
+    else if (left) setQuit(action);
+    else finish(action);
+  };
+  const foot = quit ? (
     <div className="aa-foot aa-quit" role="alertdialog" aria-labelledby="aa-quit-t" aria-describedby="aa-quit-d">
       <div className="aa-quit-m">
         <b id="aa-quit-t">
@@ -469,15 +495,16 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
         <span id="aa-quit-d">{t("They haven’t been added yet and won’t be kept after you close.")}</span>
       </div>
       <span className="aa-grow" />
-      <Button autoFocus onClick={() => setQuit(false)}>
+      <Button autoFocus onClick={() => setQuit(null)}>
         {t("Cancel")}
       </Button>
-      <Button variant="danger" onClick={onClose}>
+      <Button variant="danger" onClick={() => finish(quit)}>
         {t("Discard")}
       </Button>
     </div>
-  ) : run ? (
+  ) : done ? null : run ? (
     <div className="aa-foot">
+      <progress max={run.total} value={run.done} aria-hidden="true" />
       <span className="aa-prog" role="status">
         {t("Adding {done} of {total}…", { done: run.done, total: run.total })}
       </span>
@@ -501,7 +528,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
       ) : null}
       <span className="aa-grow" />
       {empty && !count ? null : (
-        <Button variant="primary" className="aa-go" disabled={!count} onClick={() => start()}>
+        <Button variant="primary" className="aa-go" disabled={!count || overLimit} onClick={() => start()}>
           {t("{n, plural, one {Add # Item} other {Add # Items}}", { n: count })}
         </Button>
       )}
@@ -516,9 +543,10 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
       closeLabel={t("Close")}
       className="aa-sheet"
       actions={foot}
-      dismissOutside={!raw.length && !draft.trim()}
+      closable={!run?.busy}
+      dismissOutside={!quit && !run?.busy && (done ? !left : !raw.length && !draft.trim())}
     >
-      <div className={`aa-body${over ? " over" : ""}`} {...drop}>
+      <div className={`aa-body${over ? " over" : ""}`} inert={!!quit} {...drop}>
         {locked && dest ? (
           <div className="aa-dest aa-locked" hidden={done}>
             <span className="aa-dest-l">{t("Add to")}</span>
@@ -534,6 +562,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
               options={options}
               value={dest}
               onPick={(v) => {
+                if (v !== dest) earlier.current = 0;
                 setDest(v);
                 setWarn(false);
               }}
@@ -564,7 +593,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
             ) : null}
             {target ? <p className="aa-done-to">{target.title}</p> : null}
             {run.failed.length ? (
-              <section className="aa-grp g-fail" aria-label={t("Couldn’t add.")}>
+              <section className="aa-grp g-fail" role="alert" aria-label={t("Couldn’t add.")}>
                 <h3 className="aa-grp-h">
                   {t("Couldn’t add.")}
                   <small>{fmt.number(run.failed.length)}</small>
@@ -581,19 +610,19 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
               </section>
             ) : null}
             <div className="aa-done-a">
-              {run.failed.length ? (
+              {run.failed.length && !run.failed.some((f) => tooLong(f.item)) ? (
                 <Button variant="primary" onClick={() => start(run.failed.map((f) => f.item))}>
                   {t("Try Again")}
                 </Button>
               ) : null}
               {run.added ? (
-                <Button variant={run.failed.length ? "secondary" : "primary"} onClick={() => onSee(dest)}>
+                <Button variant={run.failed.length ? "secondary" : "primary"} onClick={() => close("view")}>
                   {t("View", {
                     $ctx: "Button: go to the event or collection just added to",
                   })}
                 </Button>
               ) : null}
-              <Button onClick={again}>{t("Add More")}</Button>
+              <Button onClick={again}>{run.failed.length ? t("Edit") : t("Add More")}</Button>
             </div>
           </div>
         ) : (
@@ -608,6 +637,8 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
                   pasteKind ? t("Write something") : empty ? t("You can paste several links at once.") : t("Paste more links or text")
                 }
                 aria-label={t("Paste links or text")}
+                aria-invalid={overLimit || undefined}
+                aria-describedby={overLimit ? "aa-long" : undefined}
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={onKey}
@@ -632,6 +663,11 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
                   {t("Choose Files")}
                 </Button>
               </div>
+              {overLimit ? (
+                <span className="aa-warn" role="alert" id="aa-long">
+                  {t("This text is too long. Shorten it and try again.")}
+                </span>
+              ) : null}
               <input
                 ref={picker}
                 type="file"

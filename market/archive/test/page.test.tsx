@@ -1580,3 +1580,77 @@ test("a document has one localized summary, selectable keywords and a cross-lang
   expect(box.querySelectorAll(".ar-hit")).toHaveLength(1);
   expect(box.querySelector(".ar-hit .ar-sn")?.textContent).toBe("peripheral clocks");
 });
+
+test("space search uses the visible item scope, can widen in place and clears back to browsing", async () => {
+  const box = await page("", { community: true }, blocksView);
+  await act(async () => click(box, ".ar-look button:nth-child(4)"));
+  const field = box.querySelector(".ar-search input") as HTMLInputElement;
+  await act(async () => type(field, "身份"));
+  expect([...box.querySelectorAll(".ar-hit")].map((a) => a.textContent)).toEqual([expect.stringContaining("合影")]);
+  await act(async () => click(box, ".ar-scope button"));
+  expect(box.querySelector(".ar-hit.tr")).not.toBeNull();
+  expect(field.value).toBe("身份");
+  await act(async () => click(box, ".ar-search button"));
+  expect(document.activeElement).toBe(field);
+  expect(wallOf(box)).toHaveLength(10);
+});
+
+test("cross-filter selections can be reviewed without losing any picked items", async () => {
+  const box = await page("", { community: true }, blocksView);
+  await choosing(box, [data.MINUTES, data.PHOTO]);
+  await act(async () => click(box, ".ar-look button:nth-child(4)"));
+  expect(selected(box)).toEqual([data.PHOTO]);
+  await act(async () => click(box, ".ar-reveal"));
+  expect(selected(box)).toEqual([data.MINUTES, data.PHOTO]);
+  expect(box.querySelector(".ar-reveal")).toBeNull();
+});
+
+test("a search session loads transcripts once and waits before declaring no matches", async () => {
+  let finish!: () => void;
+  const promise = new Promise<void>((done) => {
+    finish = done;
+  });
+  const loadTapes = vi.fn(() => promise);
+  const box = await page("", { community: true }, blocksView, [], { loadTapes });
+  const field = box.querySelector(".ar-search input") as HTMLInputElement;
+  await act(async () => type(field, "zzz"));
+  await act(async () => type(field, "zzzzz"));
+  expect(loadTapes).toHaveBeenCalledTimes(1);
+  expect(box.querySelector(".ar-none")).toBeNull();
+  expect(box.querySelector(".ar-results")?.getAttribute("aria-busy")).toBe("true");
+  await act(async () => finish());
+  expect(box.querySelector(".ar-none")).not.toBeNull();
+  await act(async () => {
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  expect(field.value).toBe("");
+});
+
+test("a failed search keeps local matches available and retries without retyping", async () => {
+  const loadTapes = vi.fn(async () => {}).mockRejectedValueOnce(new Error("offline"));
+  const box = await page("", { community: true }, blocksView, [], { loadTapes });
+  const field = box.querySelector(".ar-search input") as HTMLInputElement;
+  await act(async () => type(field, "合影"));
+  expect(box.querySelector(".ar-hit")?.textContent).toContain("合影");
+  await act(async () => click(box, ".ar-results button"));
+  expect(loadTapes).toHaveBeenCalledTimes(2);
+  expect(box.querySelector(".ar-progress")).toBeNull();
+  expect(field.value).toBe("合影");
+});
+
+test("the recording slider seeks with the keyboard, clamps to the recording and stays paused", async () => {
+  const box = await page(`c/${data.EVENT}/b/${data.AUDIO}`);
+  const slider = box.querySelector(".ar-wave") as HTMLElement;
+  async function seek(key: string, seconds: number) {
+    await act(async () => {
+      slider.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    });
+    expect(slider.getAttribute("aria-valuenow")).toBe(String(seconds));
+    expect(box.querySelector("audio")?.paused).toBe(true);
+  }
+  await seek("ArrowRight", 5);
+  await seek("ArrowDown", 0);
+  await seek("End", 125);
+  await seek("ArrowUp", 125);
+  await seek("Home", 0);
+});

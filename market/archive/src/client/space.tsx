@@ -5,10 +5,10 @@ import { Calendar } from "@pol/ui-kit/calendar";
 import { dayText } from "@pol/ui-kit/date-picker";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
-import { Calendar as CalendarIcon, ChevronDown, Lock, Search, Shield, X } from "lucide-react";
-import { type ReactNode, useDeferredValue, useMemo, useState } from "react";
+import { Calendar as CalendarIcon, ChevronDown, FolderPlus, Lock, Search, Shield, X } from "lucide-react";
+import { type ReactNode, useDeferredValue, useMemo, useRef, useState } from "react";
 import { type Archive, type Block, type Chan, isCommunityCollection } from "../model.ts";
-import { KindIcon, Results } from "./home.tsx";
+import { KindIcon, kindsName, Results } from "./home.tsx";
 import { autoLine } from "./lib/auto.ts";
 import { monLabel, noonInZone, openDay, wall, weekday } from "./lib/ev.ts";
 import { canSelect } from "./lib/pick.ts";
@@ -276,6 +276,7 @@ export function SpacePage({
     select.stop();
     if (pickEvent) pickEvent(id);
     else setLocalEvent(id);
+    setEvSearch("");
     setCalOpen(false);
   };
 
@@ -387,13 +388,34 @@ export function SpacePage({
   const sel = select.sel;
   const can = view === "blocks" && canSelect({ cells: cells.length, add: false, dests: w.dests.length });
   const query = useDeferredValue(q.trim());
+  const input = useRef<HTMLInputElement>(null);
+  const scope =
+    view === "blocks"
+      ? [
+          effectiveOnEvent ? effectiveOnEvent.title || t("No name") : "",
+          !onEvent && tagFilter ? `#${tagFilter}` : "",
+          !onEvent && dayFilter ? dayText(dayFilter, lang(), blockEventMeta.tz) : "",
+          kind === "all" ? "" : kindsName(kind, t),
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : "";
+  const visible = useMemo(() => new Set(order), [order]);
+  const outside = sel ? [...sel].filter((id) => !visible.has(id)).length : 0;
+  const resetFilters = (): void => {
+    setDayFilter("");
+    setLocalEvent("");
+    setTagFilter("");
+    actions.setLook({ ...look, kind: "all" });
+    if (onEvent) leaveEvent();
+  };
   const type = (v: string): void => {
     actions.setQuery(v);
-    if (v.trim() !== "") {
-      select.stop();
-      void loadTapes?.();
-      void loadReports?.();
-    }
+    if (v.trim()) select.stop();
+  };
+  const clearSearch = (): void => {
+    type("");
+    input.current?.focus();
   };
   const slots = slotsOf(wide);
   const chanCodes = useMemo(() => chanCodesOf(w), [w]);
@@ -407,16 +429,27 @@ export function SpacePage({
     count("blocks", t("{n, plural, one {# item} other {# items}}", { $ctx: "space stats item count", n: blocks.length })),
   ];
   const search = (
-    <label className="ar-search">
+    <div className="ar-search">
       <KindIcon k="search" />
       <input
+        ref={input}
         type="search"
         value={q}
-        placeholder={t("Search")}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape" || e.nativeEvent.isComposing || !q) return;
+          e.preventDefault();
+          clearSearch();
+        }}
+        placeholder={t("Search", { $ctx: "Search field" })}
         aria-label={t("Search items and transcripts")}
         onChange={(e) => type(e.target.value)}
       />
-    </label>
+      {q ? (
+        <button type="button" className="ar-search-clear" aria-label={t("Clear Search")} onClick={clearSearch}>
+          <X size={17} aria-hidden="true" />
+        </button>
+      ) : null}
+    </div>
   );
   const head =
     who !== null ? (
@@ -505,7 +538,13 @@ export function SpacePage({
         ) : null}
         {blockEventMeta.allDays.size > 0 || blockEventMeta.events.length > 0 ? (
           <div className="ar-date-filter">
-            <Popover open={calOpen} onOpenChange={setCalOpen}>
+            <Popover
+              open={calOpen}
+              onOpenChange={(open) => {
+                setCalOpen(open);
+                if (!open) setEvSearch("");
+              }}
+            >
               <PopoverTrigger asChild>
                 <button
                   type="button"
@@ -523,7 +562,7 @@ export function SpacePage({
                   <ChevronDown size={12} className="ar-chev" aria-hidden="true" />
                 </button>
               </PopoverTrigger>
-              <PopoverContent className="ar-cal-pop ar-cal-dual" align="start">
+              <PopoverContent className="ar-cal-pop ar-cal-dual" aria-label={t("Filter by calendar or event")} align="start">
                 <div className="ar-cal-pane">
                   <Calendar
                     mode="single"
@@ -558,6 +597,7 @@ export function SpacePage({
                   <div className="ar-cal-ev-list">
                     <button
                       type="button"
+                      aria-pressed={!effectiveOnEvent && !dayFilter}
                       className={`ar-cal-ev-row${!effectiveOnEvent && !dayFilter ? " on" : ""}`}
                       onClick={() => {
                         setDayFilter("");
@@ -573,6 +613,7 @@ export function SpacePage({
                         <button
                           key={ev.id}
                           type="button"
+                          aria-pressed={effectiveOnEvent?.id === ev.id}
                           className={`ar-cal-ev-row${effectiveOnEvent?.id === ev.id ? " on" : ""}`}
                           onClick={() => chooseEvent(ev.id)}
                         >
@@ -613,33 +654,35 @@ export function SpacePage({
     <>
       {onEvent ? <EventOn c={onEvent} clear={leaveEvent} t={t} /> : null}
       {pool.length ? (
-        <>
-          {onEvent ? null : blocksFilterBar}
+        <div className="ar-sp-blocks">
+          <div className="ar-sp-look">
+            {onEvent ? null : blocksFilterBar}
+            {cells.length ? (
+              <Looks icons total={cells.length} counts={counts} on={kind} look={(k) => actions.setLook({ ...look, kind: k })} t={t} />
+            ) : null}
+          </div>
           {cells.length ? (
-            <div className="ar-sp-blocks">
-              <div className="ar-sp-look">
-                <h3 className="ar-wh-l">{t("Show")}</h3>
-                <Looks total={cells.length} counts={counts} on={kind} look={(k) => actions.setLook({ ...look, kind: k })} t={t} />
-              </div>
-              <Wall
-                w={w}
-                names={names}
-                cells={shown}
-                openCreator={openCreator}
-                tapes={w.tapes}
-                reports={w.reports}
-                loadArticles={loadArticles}
-                pick={sel ? select.pick : undefined}
-                begin={!sel && can ? select.begin : undefined}
-                sel={sel}
-                useFile={useFile}
-                t={t}
-              />
-            </div>
+            <Wall
+              w={w}
+              names={names}
+              cells={shown}
+              openCreator={openCreator}
+              tapes={w.tapes}
+              reports={w.reports}
+              loadArticles={loadArticles}
+              pick={sel ? select.pick : undefined}
+              begin={!sel && can ? select.begin : undefined}
+              sel={sel}
+              useFile={useFile}
+              t={t}
+            />
           ) : (
-            <p className="ar-none">{t("No items match this filter")}</p>
+            <div className="ar-none">
+              <p>{t("No items match this filter")}</p>
+              <Button onClick={resetFilters}>{t("Clear Filters")}</Button>
+            </div>
           )}
-        </>
+        </div>
       ) : (
         <p className="ar-none">
           {onEvent ? t("No materials from this event yet") : who === null ? t("No items yet") : t("Nothing here yet")}
@@ -650,6 +693,11 @@ export function SpacePage({
   const bar = sel ? (
     <SelectBar
       n={sel.size}
+      outside={outside}
+      reveal={() => {
+        if (onEvent) actions.setLook({ ...look, kind: "all" });
+        else resetFilters();
+      }}
       addTo={() => {
         ask({ kind: "addTo", ids: [...sel] });
         select.stop();
@@ -663,19 +711,44 @@ export function SpacePage({
       {tabs ? <SpaceSwitch tabs={tabs} t={t} /> : null}
       {head}
       {query ? (
-        <Results w={w} rows={rows} blocks={blocks} q={query} tapes={w.tapes} useFile={useFile} t={t} />
+        <>
+          {scope ? (
+            <div className="ar-scope">
+              <span dir="auto">{scope}</span>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  resetFilters();
+                  input.current?.focus();
+                }}
+              >
+                {t("Clear Filters")}
+              </Button>
+            </div>
+          ) : null}
+          <Results
+            key={hereId}
+            w={w}
+            rows={rows}
+            blocks={blocks}
+            q={query}
+            scope={scope ? visible : undefined}
+            event={onEvent?.id}
+            loading={loading || query !== q.trim()}
+            loadTapes={loadTapes}
+            loadReports={loadReports}
+            tapes={w.tapes}
+            useFile={useFile}
+            t={t}
+          />
+        </>
       ) : (
         <>
           <div className="ar-sp-tools">
             <Seg
               label={t("Show")}
               items={[
-                [
-                  "chans",
-                  who === null
-                    ? t("Events and Collections", { $ctx: "Space page view: this city's events and collections, one per row" })
-                    : t("Collections"),
-                ],
+                ["chans", t("Collections")],
                 ["blocks", t("Items")],
               ]}
               on={view}
@@ -687,9 +760,9 @@ export function SpacePage({
             />
             {can ? <SelectButton s={select} t={t} /> : null}
             {canNew ? (
-              <Button className="ar-new-t" onClick={onNew}>
-                <KindIcon k="plus" />
-                {t("New Collection")}
+              <Button className="ar-new-t" aria-label={t("New Collection")} title={t("New Collection")} onClick={onNew}>
+                <FolderPlus className="ar-ic" aria-hidden="true" />
+                <span>{t("New Collection")}</span>
               </Button>
             ) : null}
           </div>
