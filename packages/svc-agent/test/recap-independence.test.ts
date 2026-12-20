@@ -3,9 +3,9 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { recapSource, transcriptBytes } from "@pol/app-kit";
+import { recapArticles, recapSource, transcriptBytes } from "@pol/app-kit";
 import { deliver, Storage as HostStorage, staticKeys } from "@pol/host";
-import { KeyState, memoryQuota } from "@pol/svc-kit";
+import { asArray, asObject, KeyState, memoryQuota } from "@pol/svc-kit";
 import {
   bodyCid,
   Cid,
@@ -839,16 +839,50 @@ test("a private article reuses a timed transcript around isolated omissions when
   expect(await recapStillPublic({ ...opts, now: now() }, resumed.source)).toBe(false);
 });
 
-test.each(["ready", "late", "revoked"])(
+test.each(["ready", "late", "revoked", "reassigned"])(
   "a public talk reaches the main assistant once and resumes after restart (%s)",
   async (scenario) => {
     const { dir, storage, store, CITY, HOST, hostSigner, citySigner, put, is, now } = await setupSignedCity();
-    const event = HOST + "~evening";
+    const event = `${HOST}~evening`;
+    const delayed = scenario === "late" || scenario === "revoked";
     const config = Config({});
     const vm = createPiVm(join(dir, "editorial"));
     let sandbox = vm.sandbox();
     const attachments = new HostAttachmentStore(dir);
-    const chat = vi.fn(async () => ({ text: "Incomplete", model: "writing", tokens: 5, cut: false }));
+    const article = {
+      workKind: "recap",
+      lang: "zh-Hans",
+      lead: "讨论从一个具体例子开始，接着逐一解释每个例子背后的理由。",
+      blocks: [{ kind: "paragraph", text: "把理由和对应的例子放在一起，可以看清讲者是如何解释每一种选择的。" }],
+    };
+    const title = "从例子理解选择的理由";
+    const reviews: AgentChatRequest[] = [];
+    let delivered = false;
+    const chat = vi.fn(async (req: AgentChatRequest) => {
+      const base = { model: "writing", tokens: 5, cut: false };
+      if (req.messages[0]?.content.includes("independently for factual support")) {
+        reviews.push(req);
+        return { ...base, text: JSON.stringify({ verdict: "pass", issues: [] }) };
+      }
+      if (!delivered && req.tools?.some((tool) => tool.function.name === "pol_deliver_draft")) {
+        delivered = true;
+        return {
+          ...base,
+          text: "",
+          calls: [
+            {
+              id: "deliver-recap",
+              type: "function" as const,
+              function: {
+                name: "pol_deliver_draft",
+                arguments: JSON.stringify({ kind: "post_article", title, summary: "讲者逐一解释例子。", body: article }),
+              },
+            },
+          ],
+        };
+      }
+      return { ...base, text: "The draft is ready for review." };
+    });
     let elapsed = 0;
     const start = () =>
       agentProvider({
@@ -877,7 +911,7 @@ test.each(["ready", "late", "revoked"])(
     await put(HOST, hostSigner, "ev/event", "evening", { title: "Talk", start: end - 900000, end, tz: "UTC", place: "Hall", about: "" });
     await put(HOST, hostSigner, "ev/review", event, { ok: true });
     let request: string | undefined;
-    if (scenario !== "ready") {
+    if (delayed) {
       await service.routines.tick();
       expect(store.listJobsForOwner(CITY, HOST, 10, main)).toHaveLength(0);
       elapsed = 31 * 60000;
@@ -911,7 +945,7 @@ test.each(["ready", "late", "revoked"])(
       text: { file: tr.cid, size: tr.size },
       parts: [{ n: 0, file: audio.cid, mime: "audio/mp4", size: audio.size, dur: 60000, t0: 0, lv: "5" }],
     });
-    if (scenario !== "ready") {
+    if (delayed) {
       if (scenario === "revoked") await put(HOST, hostSigner, "ev/hosts", event, { hosts: ["Organizers"] });
       sandbox = vm.sandbox();
       service = start();
@@ -942,5 +976,35 @@ test.each(["ready", "late", "revoked"])(
     await expect(async () => runner.get(CITY, job.id, 0)).rejects.toThrow();
     await runner.drain();
     expect(chat, store.getJob(job.id)?.error).toHaveBeenCalled();
+    const get = () => service.provider.call("get", { job: job.id, after: 0 }, { asker: HOST, to: CITY });
+    const result = await get();
+    const events = (asArray(result.events) ?? []).map((row) => asObject(row));
+    expect(result.state, store.getJob(job.id)?.error).toBe("done");
+    expect(reviews).toHaveLength(1);
+    const review = reviews[0];
+    expect(review?.tools?.length ?? 0).toBe(0);
+    expect(review?.messages).toHaveLength(2);
+    expect(review?.messages[1]?.content).toContain(title);
+    expect(review?.messages[1]?.content).toContain("Here is a reason for this example 59");
+    const source = store.recap(job.id);
+    if (!source) throw new Error("Missing recording source");
+    expect(source).toMatchObject({ event, pictures: [], transcript: tr.cid, from: [`${CITY}~venue-take-sample`] });
+    expect(source.presentationFile).toBeUndefined();
+    const deliverables = store.getJob(job.id)?.deliverables ?? [];
+    expect(deliverables).toHaveLength(1);
+    expect(result.deliverables).toEqual(deliverables);
+    const articles = recapArticles(deliverables, source);
+    expect(articles).toHaveLength(1);
+    expect(articles?.[0]).toMatchObject({ ...article, title, eventRef: event });
+    expect(articles?.[0]?.captions).toHaveLength(60);
+    expect(articles?.[0]?.captions?.at(-1)).toMatchObject({ t: 59000, text: "Here is a reason for this example 59" });
+    const done = events.filter((e) => e?.kind === "done");
+    expect(done).toHaveLength(1);
+    expect(JSON.parse(String(done[0]?.data ?? "{}"))).toMatchObject({ verified: true });
+    if (scenario === "reassigned") {
+      await put(HOST, hostSigner, "ev/hosts", event, { hosts: ["Organizers"] });
+      expect((await get()).deliverables ?? []).toEqual([]);
+    }
   },
+  30_000,
 );
