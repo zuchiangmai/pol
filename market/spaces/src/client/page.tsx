@@ -11,9 +11,11 @@ import {
   recordSlug,
   resolveSpaceScreenDef,
   type SimpleAccessGroup,
+  type SimpleAccessSpec,
   SLOT_TAKEN,
   SPACE_CATEGORIES,
   type SpaceCategory,
+  sameData,
   spaceCategoryOf,
   spaceConflict,
   validateFormAnswers,
@@ -37,6 +39,7 @@ import {
   HOLD_TITLE_MAX,
   REVIEW_WHY_MAX,
   SPACE_ABOUT_MAX,
+  SPACE_CREDENTIALS_MAX,
   SPACE_EXHIBITION_MAX,
   SPACE_HOURS_MAX,
   SPACE_NAME_MAX,
@@ -155,6 +158,7 @@ function accessOfSpace(board: SpacesBoard, sp: CitySpace): SpacePersonAccess {
 }
 
 function atomTitleOf(atom: CohortAtomId, board: SpacesBoard, t: T): string {
+  if (atom.startsWith("permission:")) return atom.slice(11);
   if (atom.startsWith("badge:")) {
     const slug = atom.slice(6);
     return board.cohorts?.badges.find((b) => b.slug === slug)?.title ?? slug;
@@ -1603,19 +1607,14 @@ function SpaceEditSheet({
 }): ReactNode {
   const idPrefix = useId();
   const existingPolicy = edit ? board.policies?.get(edit.id) : undefined;
-  const parsedSpec = useMemo(() => {
+  const parsedSpec = useMemo<SimpleAccessSpec>(() => {
     if (existingPolicy?.instant) return inspectSimpleAccessPolicy(existingPolicy.instant);
-    if (!edit) return { baseGroup: "resident" as SimpleAccessGroup, needAny: [] as CohortAtomId[], pauseCooldown: false };
-    if (edit.rule === "direct")
-      return { baseGroup: "member" as SimpleAccessGroup, needAny: [] as CohortAtomId[], pauseCooldown: Boolean(edit.graceMin) };
-    return { baseGroup: "none" as SimpleAccessGroup, needAny: [] as CohortAtomId[], pauseCooldown: Boolean(edit.graceMin) };
+    if (!edit) return { baseGroup: "resident", needAny: [], pauseCooldown: false };
+    return { baseGroup: !existingPolicy && edit.rule === "direct" ? "member" : "none", needAny: [], pauseCooldown: Boolean(edit.graceMin) };
   }, [existingPolicy, edit]);
 
-  const initialStewardBadge = useMemo(() => {
-    const st = existingPolicy?.stewards;
-    if (st?.op === "atom" && st.id.startsWith("badge:")) return st.id.slice(6);
-    return "";
-  }, [existingPolicy]);
+  const currentStewards = existingPolicy?.stewards;
+  const currentSteward = currentStewards?.op === "atom" ? currentStewards.id : "";
 
   const [section, setSection] = useState<"gallery" | "access">("gallery");
   const [name, setName] = useState(edit?.name ?? "");
@@ -1642,7 +1641,7 @@ function SpaceEditSheet({
   const [cohortRef, setCohortRef] = useState(parsedSpec.cohortRef ?? "");
   const [needAny, setNeedAny] = useState<readonly CohortAtomId[]>(parsedSpec.needAny);
   const [requireCheckin, setRequireCheckin] = useState(Boolean(edit?.graceMin && edit.graceMin > 0) || parsedSpec.pauseCooldown);
-  const [stewardBadge, setStewardBadge] = useState(initialStewardBadge);
+  const [steward, setSteward] = useState<string>();
   const [qrToken, setQrToken] = useState("");
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [error, setError] = useState("");
@@ -1670,16 +1669,22 @@ function SpaceEditSheet({
     return out;
   }, [board.screenDefs, screenForm, t]);
 
-  const credentialChoices = useMemo(() => {
-    const items: Array<{ readonly id: CohortAtomId; readonly label: string }> = [];
-    for (const b of board.cohorts?.badges ?? []) {
-      items.push({ id: `badge:${b.slug}`, label: b.title });
+  const { stewardChoices, credentialChoices } = useMemo(() => {
+    const badges = board.cohorts?.badges ?? [];
+    const stewards: Array<{ readonly id: CohortAtomId; readonly label: string }> = [];
+    for (const b of badges) stewards.push({ id: `badge:${b.slug}`, label: b.title });
+    for (const name of [...new Set(badges.flatMap((b) => b.permissions ?? []))].sort()) {
+      stewards.push({ id: `permission:${name}`, label: `${t("Permission")} · ${name}` });
     }
+    const items = [...stewards];
     for (const p of board.cohorts?.poaps ?? []) {
       items.push({ id: `fact:poap:${p.id}`, label: `${t("Keepsake")} · ${p.title}` });
     }
-    return items;
-  }, [board.cohorts, t]);
+    for (const id of parsedSpec.needAny) {
+      if (!items.some((item) => item.id === id)) items.push({ id, label: `${t("Inactive")} · ${atomTitleOf(id, board, t)}` });
+    }
+    return { stewardChoices: stewards, credentialChoices: items };
+  }, [board, parsedSpec, t]);
 
   const toggleNeedAtom = (id: CohortAtomId): void => {
     setNeedAny((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -1727,6 +1732,12 @@ function SpaceEditSheet({
     const cleanScreen = screenForm.trim().slice(0, SPACE_SCREEN_FORM_MAX);
     const kind: SpaceKind = category === "venue" || category === "commons" ? "public" : "room";
     const rule: SpaceRule = isOpenWalkin ? "open" : baseGroup === "member" && needAny.length === 0 && !cleanScreen ? "direct" : "review";
+    const access: SimpleAccessSpec = {
+      baseGroup: isOpenWalkin ? "none" : baseGroup,
+      needAny: isOpenWalkin || baseGroup === "none" || baseGroup === "cohort" ? [] : needAny,
+      pauseCooldown: requireCheckin,
+      ...(!isOpenWalkin && baseGroup === "cohort" && cohortRef ? { cohortRef } : {}),
+    };
     const highlights = highlightsText
       .split(/[,，、\n]+/)
       .map((s) => s.trim())
@@ -1748,13 +1759,12 @@ function SpaceEditSheet({
         photos,
         graceMin: requireCheckin ? 15 : 0,
         cooldownDays: 7,
-        access: {
-          baseGroup: isOpenWalkin ? "none" : baseGroup,
-          needAny,
-          pauseCooldown: requireCheckin,
-          ...(baseGroup === "cohort" && cohortRef ? { cohortRef } : {}),
-        },
-        ...(canManageCity ? { stewardBadge } : {}),
+        ...(!existingPolicy || !sameData(access, parsedSpec) ? { access } : {}),
+        ...(canManageCity && steward !== undefined
+          ? steward.startsWith("permission:")
+            ? { stewardPermission: steward.slice(11) }
+            : { stewardBadge: steward.slice(6) }
+          : {}),
         screenForm: cleanScreen,
       });
       onClose();
@@ -2045,8 +2055,8 @@ function SpaceEditSheet({
 
                 {baseGroup !== "none" && baseGroup !== "cohort" && credentialChoices.length > 0 ? (
                   <div className="sp-field">
-                    <span>{t("Also require any of these roles or keepsakes (optional)")}</span>
-                    <div className="sp-slot-pills">
+                    <span>{t("Also require any of these roles, permissions, or keepsakes (optional)")}</span>
+                    <div className="sp-credentials">
                       {credentialChoices.map((c) => {
                         const on = needAny.includes(c.id);
                         return (
@@ -2054,6 +2064,8 @@ function SpaceEditSheet({
                             key={c.id}
                             type="button"
                             className={on ? "sp-pill-btn on" : "sp-pill-btn"}
+                            aria-pressed={on}
+                            disabled={!on && needAny.length >= SPACE_CREDENTIALS_MAX}
                             onClick={() => toggleNeedAtom(c.id)}
                           >
                             {c.label}
@@ -2099,14 +2111,17 @@ function SpaceEditSheet({
               </>
             ) : null}
 
-            {canManageCity && (board.cohorts?.badges.length ?? 0) > 0 ? (
+            {canManageCity && (stewardChoices.length > 0 || currentSteward) ? (
               <label className="sp-field" htmlFor={`${idPrefix}-steward`}>
-                <span>{t("Delegated steward role (optional)")}</span>
-                <select id={`${idPrefix}-steward`} value={stewardBadge} onChange={(e) => setStewardBadge(e.target.value)}>
+                <span>{t("Steward role or permission (optional)")}</span>
+                <select id={`${idPrefix}-steward`} value={steward ?? currentSteward} onChange={(e) => setSteward(e.target.value)}>
                   <option value="">{t("Coordinators & curators only")}</option>
-                  {(board.cohorts?.badges ?? []).map((b) => (
-                    <option key={b.slug} value={b.slug}>
-                      {b.title}
+                  {currentSteward && !stewardChoices.some((choice) => choice.id === currentSteward) ? (
+                    <option value={currentSteward}>{atomTitleOf(currentSteward, board, t)}</option>
+                  ) : null}
+                  {stewardChoices.map((choice) => (
+                    <option key={choice.id} value={choice.id}>
+                      {choice.label}
                     </option>
                   ))}
                 </select>
@@ -2122,7 +2137,7 @@ function SpaceEditSheet({
                   go(canManageCity ? "/embassy/roles" : "/role");
                 }}
               >
-                {canManageCity ? t("Manage role groups in Embassy →") : t("Open role groups →")}
+                {canManageCity ? t("Manage Roles") : t("View Roles")}
               </button>
             </div>
           </>

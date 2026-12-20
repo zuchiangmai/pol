@@ -8,8 +8,8 @@ import { type FileRef, FileRefSchema, type Happening, ref } from "./events.ts";
 /** Built-in city role atoms available in every city without extra records. */
 export type CityAtomId = "city:member" | "city:resident" | "city:curator" | "city:coordinator" | "city:builder";
 
-/** Atomic predicate identifier in a cohort expression: a city role, an issued badge, or a verified activity fact. */
-export type CohortAtomId = CityAtomId | `badge:${string}` | `fact:${string}:${string}`;
+/** Atomic predicate identifier in a cohort expression: a city role, an issued role, a named permission, or a verified activity fact. */
+export type CohortAtomId = CityAtomId | `badge:${string}` | `permission:${string}` | `fact:${string}:${string}`;
 
 /** Set-algebra expression over city roles, delegated badges, verified facts, and named cohorts. */
 export type CohortExpr =
@@ -30,9 +30,26 @@ export const VENUE_TOKEN_PREFIX = "zsp1:";
 
 const isObj = (v: unknown): v is Readonly<Record<string, unknown>> => typeof v === "object" && v !== null && !Array.isArray(v);
 
+/** Maximum size of a city-local permission name. */
+export const MAX_ROLE_PERMISSION_LENGTH = 64;
+
+/** Trim and collapse whitespace while preserving case and spelling. */
+export function normalizeRolePermission(value: string): string {
+  return value.trim().replace(/\s+/gu, " ");
+}
+
+/** A canonical name cannot introduce another atom namespace. */
+export function isRolePermission(value: string): boolean {
+  return (
+    value.length <= MAX_ROLE_PERMISSION_LENGTH &&
+    /^[\p{L}\p{N}][\p{L}\p{N}\p{M}._ /-]*$/u.test(value) &&
+    value === normalizeRolePermission(value)
+  );
+}
+
 /** Whether `value` is a valid `CohortAtomId` string. */
 export function isCohortAtomId(value: unknown): value is CohortAtomId {
-  return typeof value === "string" && ATOM_RE.test(value);
+  return typeof value === "string" && (ATOM_RE.test(value) || (value.startsWith("permission:") && isRolePermission(value.slice(11))));
 }
 
 /** Schema validating `CohortAtomId`. */
@@ -81,6 +98,8 @@ const BadgeDefBody = s.object({
   title: s.text(80),
   about: s.optional(s.string(300)),
   issuer: s.optional(CohortExprSchema),
+  includes: s.optional(s.array(s.text(64))),
+  permissions: s.optional(s.array(s.text(MAX_ROLE_PERMISSION_LENGTH))),
   off: s.optional(s.boolean()),
 });
 /** Record body schema for a city badge definition (`id/badge`, keyed by badge slug). */
@@ -167,7 +186,17 @@ export interface FoldedBadge {
   readonly by: string;
   readonly at: number;
   readonly pending: boolean;
+  /** Only these direct grants are individually revocable on this role. */
   readonly holders: readonly FoldedBadgeHolder[];
+  /** Original links retained on unrelated edits while a child is still syncing. */
+  readonly declaredIncludes?: readonly string[];
+  readonly includes?: readonly string[];
+  readonly parents?: readonly string[];
+  readonly permissions?: readonly string[];
+  /** Direct and inherited members, with seats resolved and duplicates removed. */
+  readonly members?: readonly string[];
+  /** Direct permissions plus permissions passed down from all parents. */
+  readonly effectivePermissions?: readonly string[];
 }
 
 /** Summary of a verified POAP drop available as a `fact:poap:<id>` credential option. */
@@ -195,6 +224,7 @@ export interface FoldedCohorts {
   readonly knownAtoms: ReadonlySet<string>;
   readonly atomsByPerson: ReadonlyMap<string, ReadonlySet<string>>;
   readonly badges: readonly FoldedBadge[];
+  readonly retiredRoleSlugs?: ReadonlySet<string>;
   readonly cohorts: ReadonlyMap<string, CohortExpr>;
   readonly cohortTitles: ReadonlyMap<string, string>;
   readonly cohortList?: readonly FoldedCohort[];
@@ -289,12 +319,90 @@ export function evalPersonCohort(expr: CohortExpr, folded: FoldedCohorts, person
   return evalCohort(expr, folded.knownAtoms, atoms, folded.cohorts, 1);
 }
 
+/** City officers can define roles and rules. A permission name never grants an office. */
+export function canManageRoles(city: CityView, person: string | undefined): boolean {
+  if (!person) return false;
+  const did = resolveCityDid(city, person);
+  return city.holders.coordinator.includes(did) || city.holders.curator.includes(did);
+}
+
+/** All named permissions available to a person in this city snapshot. */
+export function rolePermissionsFor(folded: FoldedCohorts, person: string): string[] {
+  const atoms = folded.atomsByPerson.get(resolveCityDid(folded.city, person));
+  return [...(atoms ?? [])]
+    .filter((id) => id.startsWith("permission:"))
+    .map((id) => id.slice(11))
+    .sort();
+}
+
 /** Whether `person` is authorized to issue or revoke `badge` in `folded`. */
 export function canIssueBadge(badge: Pick<FoldedBadge, "issuer">, folded: FoldedCohorts, person: string | undefined): boolean {
   if (!person) return false;
   const resolved = resolveCityDid(folded.city, person);
   if (folded.city.holders.coordinator.includes(resolved)) return true;
   return evalPersonCohort(badge.issuer, folded, resolved);
+}
+
+function reachable(links: ReadonlyMap<string, readonly string[]>, from: readonly string[]): Set<string> {
+  const found = new Set(from);
+  for (const id of found) {
+    for (const next of links.get(id) ?? []) found.add(next);
+  }
+  return found;
+}
+
+/** Choose a fresh slug for a new role so it cannot silently reactivate deleted grants. */
+export function newRoleSlug(folded: FoldedCohorts | null | undefined, slug: string): string {
+  const retired = folded?.retiredRoleSlugs;
+  if (!retired?.has(slug)) return slug;
+  const used = new Set(folded?.badges.map((b) => b.slug));
+  for (let index = 2; ; index++) {
+    const suffix = `-${index}`;
+    const candidate = slug.slice(0, 64 - suffix.length) + suffix;
+    if (!retired.has(candidate) && !used.has(candidate)) return candidate;
+  }
+}
+
+/** True if any proposed child already contains this role, directly or through other roles. */
+export function roleIncludesCycle(badges: readonly FoldedBadge[], slug: string, includes: readonly string[]): boolean {
+  return reachable(new Map(badges.map((b) => [b.slug, b.declaredIncludes ?? b.includes ?? []])), includes).has(slug);
+}
+
+function roleGraph(defs: ReadonlyMap<string, Item<BadgeDefBody>>, knownAtoms: Set<string>) {
+  const children = new Map<string, string[]>();
+  const parents = new Map<string, string[]>();
+  const permissions = new Map<string, string[]>();
+  for (const [slug, { body }] of defs) {
+    if (body.off) continue;
+    knownAtoms.add(`badge:${slug}`);
+    parents.set(slug, []);
+    children.set(slug, [...new Set(body.includes)].sort());
+    const names = [...new Set(body.permissions)].filter(isRolePermission).sort();
+    permissions.set(slug, names);
+    for (const name of names) knownAtoms.add(`permission:${name}`);
+  }
+  const includes = new Map<string, string[]>();
+  for (const [slug, links] of children) {
+    const valid = links.filter((id) => parents.has(id) && !reachable(children, [id]).has(slug));
+    includes.set(slug, valid);
+    for (const child of valid) parents.get(child)?.push(slug);
+  }
+  const roles = new Map<
+    string,
+    { includes: string[]; parents: string[]; permissions: string[]; effectivePermissions: string[]; atoms: string[] }
+  >();
+  for (const [slug, direct] of parents) {
+    const ancestors = [...reachable(parents, [slug])];
+    const effectivePermissions = [...new Set(ancestors.flatMap((id) => permissions.get(id) ?? []))].sort();
+    roles.set(slug, {
+      includes: includes.get(slug) ?? [],
+      parents: direct.sort(),
+      permissions: permissions.get(slug) ?? [],
+      effectivePermissions,
+      atoms: [...ancestors.map((id) => `badge:${id}`), ...effectivePermissions.map((name) => `permission:${name}`)],
+    });
+  }
+  return roles;
 }
 
 /** Inputs accepted by `foldCohorts`. */
@@ -456,65 +564,84 @@ export function foldCohorts(city: CityView, input: FoldCohortsInput = {}): Folde
     if (!had || newer(b, had)) latestOfficerBadge.set(b.key, b);
   }
 
-  for (const [slug, item] of latestOfficerBadge) {
-    if (item.body.off === true) continue;
-    knownAtoms.add(`badge:${slug}`);
-  }
-
-  const allGrants = input.grants ?? [];
-  for (const g of allGrants) {
+  const roles = roleGraph(latestOfficerBadge, knownAtoms);
+  const pending = new Map<string, Item<BadgeGrantBody>[]>();
+  for (const g of input.grants ?? []) {
+    if (!roles.has(g.body.badge)) continue;
     ensurePerson(g.by);
-    ensurePerson(resolveCityDid(city, g.body.subject));
+    const subject = resolveCityDid(city, g.body.subject);
+    ensurePerson(subject);
+    const key = badgeGrantKey(g.body.badge, subject);
+    const list = pending.get(key) ?? [];
+    list.push(g);
+    pending.set(key, list);
   }
+  for (const list of pending.values()) list.sort((a, b) => b.at - a.at || compareCid(b.cid, a.cid));
 
-  const activeHoldersByBadge = new Map<string, Map<string, FoldedBadgeHolder>>();
-  for (let pass = 0; pass < MAX_DELEGATION_PASSES; pass++) {
-    let changed = false;
-    for (const [slug, defItem] of latestOfficerBadge) {
-      if (defItem.body.off === true) continue;
-      const issuerExpr = defItem.body.issuer ?? DEFAULT_BADGE_ISSUER;
-      const newestPerSubject = new Map<string, Item<BadgeGrantBody>>();
-      for (const g of allGrants) {
-        if (g.body.badge !== slug) continue;
-        const signerAtoms = ensurePerson(g.by);
-        const authorized = coordinators.has(g.by) || evalCohort(issuerExpr, knownAtoms, signerAtoms, cohorts, 1);
-        if (!authorized) continue;
-        const subject = resolveCityDid(city, g.body.subject);
-        const had = newestPerSubject.get(subject);
-        if (!had || newer(g, had)) newestPerSubject.set(subject, g);
+  const activeHoldersByBadge = new Map<string, FoldedBadgeHolder[]>();
+  const members = new Map<string, Set<string>>();
+  const signers = new Set((input.grants ?? []).map((g) => g.by));
+  for (let pass = 0; pass < MAX_DELEGATION_PASSES && pending.size; pass++) {
+    const knownBySigner = new Map<string, Set<string>>();
+    for (const list of pending.values()) {
+      const g = list[0];
+      if (!g) continue;
+      const subject = resolveCityDid(city, g.body.subject);
+      if (!signers.has(subject) || coordinators.has(subject)) continue;
+      const known = knownBySigner.get(subject) ?? new Set(knownAtoms);
+      for (const atom of roles.get(g.body.badge)?.atoms ?? []) {
+        if (!ensurePerson(subject).has(atom)) known.delete(atom);
       }
-      const holdersMap = new Map<string, FoldedBadgeHolder>();
-      for (const [subject, g] of newestPerSubject) {
-        const notExpired = g.body.expiresAt === undefined || input.now === undefined || g.body.expiresAt > input.now;
-        if (g.body.active && notExpired) {
-          holdersMap.set(subject, {
-            subject,
-            by: g.by,
-            at: g.at,
-            note: (g.body.note ?? "").trim(),
-            ...(g.body.expiresAt !== undefined ? { expiresAt: g.body.expiresAt } : {}),
-            pending: g.pending,
-          });
-          const subjAtoms = ensurePerson(subject);
-          const atomId = `badge:${slug}`;
-          if (!subjAtoms.has(atomId)) {
-            subjAtoms.add(atomId);
-            changed = true;
-          }
-        }
-      }
-      activeHoldersByBadge.set(slug, holdersMap);
+      knownBySigner.set(subject, known);
     }
-    if (!changed) break;
+    const previousSize = pending.size;
+    for (const [key, list] of pending) {
+      let waiting = false;
+      for (const g of list) {
+        const slug = g.body.badge;
+        const issuer = latestOfficerBadge.get(slug)?.body.issuer ?? DEFAULT_BADGE_ISSUER;
+        const known = knownBySigner.get(g.by) ?? knownAtoms;
+        const signer = ensurePerson(g.by);
+        if (!coordinators.has(g.by) && !evalCohort(issuer, known, signer, cohorts)) {
+          if (known !== knownAtoms && evalCohort(issuer, known, signer, cohorts, -1)) {
+            waiting = true;
+            break;
+          }
+          continue;
+        }
+        if (!g.body.active || (g.body.expiresAt !== undefined && input.now !== undefined && g.body.expiresAt <= input.now)) break;
+        const subject = resolveCityDid(city, g.body.subject);
+        const holders = activeHoldersByBadge.get(slug) ?? [];
+        holders.push({
+          subject,
+          by: g.by,
+          at: g.at,
+          note: (g.body.note ?? "").trim(),
+          ...(g.body.expiresAt !== undefined ? { expiresAt: g.body.expiresAt } : {}),
+          pending: g.pending,
+        });
+        activeHoldersByBadge.set(slug, holders);
+        for (const atom of roles.get(slug)?.atoms ?? []) {
+          ensurePerson(subject).add(atom);
+          if (!atom.startsWith("badge:")) continue;
+          const id = atom.slice(6);
+          const people = members.get(id) ?? new Set<string>();
+          people.add(subject);
+          members.set(id, people);
+        }
+        break;
+      }
+      if (!waiting) pending.delete(key);
+    }
+    if (previousSize === pending.size) break;
   }
 
   const badges: FoldedBadge[] = [...latestOfficerBadge.entries()]
     .filter(([, item]) => item.body.off !== true)
     .sort((a, b) => (a[1].at !== b[1].at ? a[1].at - b[1].at : a[0] < b[0] ? -1 : 1))
     .map(([slug, item]) => {
-      const holders = [...(activeHoldersByBadge.get(slug)?.values() ?? [])].sort((a, b) =>
-        b.at !== a.at ? b.at - a.at : a.subject < b.subject ? -1 : 1,
-      );
+      const role = roles.get(slug);
+      const holders = (activeHoldersByBadge.get(slug) ?? []).sort((a, b) => (b.at !== a.at ? b.at - a.at : a.subject < b.subject ? -1 : 1));
       return {
         slug,
         title: item.body.title.trim(),
@@ -524,6 +651,12 @@ export function foldCohorts(city: CityView, input: FoldCohortsInput = {}): Folde
         at: item.at,
         pending: item.pending,
         holders,
+        declaredIncludes: item.body.includes ?? [],
+        includes: role?.includes ?? [],
+        parents: role?.parents ?? [],
+        permissions: role?.permissions ?? [],
+        effectivePermissions: role?.effectivePermissions ?? [],
+        members: [...(members.get(slug) ?? [])].sort(),
       };
     });
 
@@ -531,6 +664,7 @@ export function foldCohorts(city: CityView, input: FoldCohortsInput = {}): Folde
     city,
     knownAtoms,
     atomsByPerson: mutableAtoms,
+    retiredRoleSlugs: new Set([...latestOfficerBadge].filter(([, item]) => item.body.off).map(([slug]) => slug)),
     badges,
     cohorts,
     cohortTitles,

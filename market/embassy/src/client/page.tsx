@@ -40,7 +40,7 @@ const GROUPS = (t: T): readonly Group[] => [
         tab: true,
       },
       { key: "people", icon: "people", label: t("Residents"), tab: true },
-      { key: "roles", icon: "badge", label: t("Role Groups", { $ctx: "Embassy section: special roles and composable groups of people" }) },
+      { key: "roles", icon: "badge", label: t("Roles") },
       {
         key: "grants",
         icon: "badge",
@@ -555,7 +555,7 @@ const ROLES_OWNER = { sub: "roles" } as const;
 function CityRolesPage({ t, renderSlot }: { readonly t: T; readonly renderSlot: EmbassyProps["renderSlot"] }): ReactNode {
   return (
     <>
-      <Head title={t("Role Groups", { $ctx: "Embassy section: special roles and composable groups of people" })} />
+      <Head title={t("Roles")} />
       <div className="em-set">
         <div className="em-stack">
           <Card>{renderSlot("embassy.roles", ROLES_OWNER)}</Card>

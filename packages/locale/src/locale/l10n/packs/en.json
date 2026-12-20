@@ -255,7 +255,6 @@
   "2b3bq6wmscs": "All",
   "16ksdebywv5": "Events",
   "28um0vsr9z6": "Name",
-  "14gk0w01wco": "Role Groups",
   "0gmdbtzil3f": "Unified Login Config ID",
   "21do2plj90s": "App ID (leave empty to reuse Facebook)",
   "0zxrdgoqvwy": "App secret (leave empty to reuse Facebook)",
@@ -963,9 +962,9 @@
   "1hjwnic4oc9": "Contact Channels"
  },
  "role": {
-  "1h7jwvpth5d": "Role Groups",
-  "1nw67w4w9ra": "Issue city badges and compose reusable cohorts",
-  "03eprowaien": "Role Groups"
+  "1h7jwvpth5d": "Roles",
+  "0kempg2rlpx": "Manage members, permissions, and nested roles",
+  "03eprowaien": "Roles"
  },
  "who": {
   "0oy2uhg6a4c": "Everyone in the city, reserved visas and hosted data"

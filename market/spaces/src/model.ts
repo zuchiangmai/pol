@@ -24,6 +24,7 @@ export const SPACE_ABOUT_MAX = 400;
 export const SPACE_EXHIBITION_MAX = 160;
 export const SPACE_HIGHLIGHT_MAX = 60;
 export const SPACE_SCREEN_FORM_MAX = 200;
+export const SPACE_CREDENTIALS_MAX = 16;
 export const HOLD_TITLE_MAX = 120;
 export const HOLD_NOTE_MAX = 400;
 export const REVIEW_WHY_MAX = 400;

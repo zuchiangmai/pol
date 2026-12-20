@@ -2236,11 +2236,6 @@
       "en": "All"
     },
     {
-      "s": "身份组",
-      "ctx": "Embassy section: special roles and composable groups of people",
-      "en": "Role Groups"
-    },
-    {
       "s": "统一登录配置编号 (Config ID)",
       "ctx": "Instagram Unified Login configuration ID (Config ID), generated in the Meta developer console",
       "en": "Unified Login Config ID"
@@ -2428,10 +2423,6 @@
     {
       "s": "People",
       "ctx": "Embassy navigation group: joining, residents, roles"
-    },
-    {
-      "s": "Role Groups",
-      "ctx": "Embassy section: special roles and composable groups of people"
     },
     {
       "s": "City",
@@ -3876,6 +3867,9 @@
     },
     {
       "s": "Set Up {name}"
+    },
+    {
+      "s": "Roles"
     }
   ],
   "health": [
@@ -15246,9 +15240,6 @@
       "s": "Choose cohort"
     },
     {
-      "s": "Also require any of these roles or keepsakes (optional)"
-    },
-    {
       "s": "Require QR check-in within 15 min (7-day pause on no-show)"
     },
     {
@@ -15261,16 +15252,7 @@
       "s": "Show Door Check-in QR"
     },
     {
-      "s": "Delegated steward role (optional)"
-    },
-    {
       "s": "Coordinators & curators only"
-    },
-    {
-      "s": "Manage role groups in Embassy →"
-    },
-    {
-      "s": "Open role groups →"
     },
     {
       "s": "Check-in complete"
@@ -15333,6 +15315,30 @@
     },
     {
       "s": "Space"
+    },
+    {
+      "s": "Permission"
+    },
+    {
+      "s": "Also require any of these roles, permissions, or keepsakes (optional)"
+    },
+    {
+      "s": "Steward role or permission (optional)"
+    },
+    {
+      "s": "Manage Roles"
+    },
+    {
+      "s": "View Roles"
+    },
+    {
+      "s": "Choose a role or permission."
+    },
+    {
+      "s": "Choose a booking requirement."
+    },
+    {
+      "s": "Inactive"
     }
   ],
   "plaza": [
@@ -19680,16 +19686,16 @@
     {
       "s": "身份组",
       "ctx": "manifest.name",
-      "en": "Role Groups"
+      "en": "Roles"
     },
     {
-      "s": "发放城邦专项身份并自由组合可复用人群",
+      "s": "管理角色的成员、权限和包含关系",
       "ctx": "manifest.about",
-      "en": "Issue city badges and compose reusable cohorts"
+      "en": "Manage members, permissions, and nested roles"
     },
     {
       "s": "身份组",
-      "en": "Role Groups"
+      "en": "Roles"
     },
     {
       "s": "All members"
@@ -19707,37 +19713,19 @@
       "s": "Coordinators & Curators"
     },
     {
-      "s": "Designated role group"
-    },
-    {
-      "s": "Granted"
-    },
-    {
       "s": "Removed"
-    },
-    {
-      "s": "{n, plural, one {# holder} other {# holders}}"
     },
     {
       "s": "Edit"
     },
     {
-      "s": "Issuers"
-    },
-    {
       "s": "Remove"
-    },
-    {
-      "s": "Not granted to anyone yet"
     },
     {
       "s": "Select resident"
     },
     {
       "s": "Note (optional)"
-    },
-    {
-      "s": "Grant to resident"
     },
     {
       "s": "{n, plural, one {# match} other {# matches}}"
@@ -19761,25 +19749,10 @@
       "s": "No residents match yet"
     },
     {
-      "s": "Please enter a badge title"
-    },
-    {
       "s": "Updated"
     },
     {
-      "s": "Badge created"
-    },
-    {
       "s": "Deleted"
-    },
-    {
-      "s": "Edit badge"
-    },
-    {
-      "s": "New badge"
-    },
-    {
-      "s": "Confirm delete"
     },
     {
       "s": "Delete"
@@ -19791,55 +19764,13 @@
       "s": "Create"
     },
     {
-      "s": "Badge name"
-    },
-    {
-      "s": "e.g., Audio Pass, Podcast Steward, Artist"
-    },
-    {
-      "s": "Purpose (optional)"
-    },
-    {
-      "s": "e.g., Granted after studio equipment orientation"
-    },
-    {
-      "s": "Who can issue this badge"
-    },
-    {
-      "s": "Default: Coordinators & Curators"
-    },
-    {
-      "s": "Delegate to \"{title}\" holders"
-    },
-    {
       "s": "Cohort"
     },
     {
       "s": "Please enter a cohort name"
     },
     {
-      "s": "Please select at least one condition"
-    },
-    {
-      "s": "Cohort created"
-    },
-    {
-      "s": "Edit cohort"
-    },
-    {
-      "s": "New cohort"
-    },
-    {
-      "s": "Cohort name"
-    },
-    {
-      "s": "e.g., Verified Podcasters, Active Residents"
-    },
-    {
       "s": "Description (optional)"
-    },
-    {
-      "s": "Reusable across Spaces, Podcast, and Events"
     },
     {
       "s": "Base audience"
@@ -19866,39 +19797,10 @@
       "s": "Role Groups"
     },
     {
-      "s": "Badges"
-    },
-    {
-      "s": "Cohorts"
-    },
-    {
-      "s": "New badge",
-      "ctx": "badges tab button"
-    },
-    {
-      "s": "New cohort",
-      "ctx": "cohorts tab button"
-    },
-    {
-      "s": "No badges yet"
-    },
-    {
-      "s": "Create badges like Audio Pass or Podcast Steward for Spaces, Podcast, and Events"
-    },
-    {
-      "s": "No cohorts yet"
-    },
-    {
-      "s": "Compose resident roles, badges, and POAPs with AND / OR / EXCLUDE rules"
-    },
-    {
       "s": "Not currently in a city."
     },
     {
       "s": "This city has closed; role groups can no longer be changed."
-    },
-    {
-      "s": "Only city coordinators or curators can manage badge definitions."
     },
     {
       "s": "Only city coordinators or curators can delete badge definitions."
@@ -19923,6 +19825,150 @@
     },
     {
       "s": "Cohort not found."
+    },
+    {
+      "s": "Permission"
+    },
+    {
+      "s": "Custom rule"
+    },
+    {
+      "s": "Member added"
+    },
+    {
+      "s": "{n, plural, one {# member} other {# members}}"
+    },
+    {
+      "s": "Includes"
+    },
+    {
+      "s": "Belongs to"
+    },
+    {
+      "s": "Permissions"
+    },
+    {
+      "s": "Inherited permissions"
+    },
+    {
+      "s": "Assigned by"
+    },
+    {
+      "s": "Direct members"
+    },
+    {
+      "s": "Remove {name}"
+    },
+    {
+      "s": "From included roles"
+    },
+    {
+      "s": "Add Member"
+    },
+    {
+      "s": "Use at most {n} characters."
+    },
+    {
+      "s": "Start with a letter or number. Use letters, numbers, spaces, periods, underscores, slashes or hyphens."
+    },
+    {
+      "s": "Enter a role name."
+    },
+    {
+      "s": "Role created"
+    },
+    {
+      "s": "Edit Role"
+    },
+    {
+      "s": "New Role"
+    },
+    {
+      "s": "Confirm Delete"
+    },
+    {
+      "s": "Role name"
+    },
+    {
+      "s": "Podcast Host"
+    },
+    {
+      "s": "Hosts studio sessions"
+    },
+    {
+      "s": "Included roles"
+    },
+    {
+      "s": "Permission name"
+    },
+    {
+      "s": "Add"
+    },
+    {
+      "s": "Who can assign this role"
+    },
+    {
+      "s": "Rule"
+    },
+    {
+      "s": "Enter a rule name."
+    },
+    {
+      "s": "Choose a condition."
+    },
+    {
+      "s": "Rule created"
+    },
+    {
+      "s": "Edit Rule"
+    },
+    {
+      "s": "New Rule"
+    },
+    {
+      "s": "Rule name"
+    },
+    {
+      "s": "Active Residents"
+    },
+    {
+      "s": "Residents with studio access"
+    },
+    {
+      "s": "Roles"
+    },
+    {
+      "s": "Rules"
+    },
+    {
+      "s": "No roles yet."
+    },
+    {
+      "s": "No rules yet."
+    },
+    {
+      "s": "Only city coordinators or curators can manage roles."
+    },
+    {
+      "s": "Only city coordinators or curators can delete roles."
+    },
+    {
+      "s": "Invalid permission name."
+    },
+    {
+      "s": "Invalid role slug."
+    },
+    {
+      "s": "This role already exists."
+    },
+    {
+      "s": "A role can’t include itself."
+    },
+    {
+      "s": "Included role not found."
+    },
+    {
+      "s": "Inactive"
     }
   ],
   "pol-upgrade": [

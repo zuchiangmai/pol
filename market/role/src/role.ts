@@ -5,27 +5,23 @@ import {
   badgeGrantKey,
   CohortDefs,
   canIssueBadge,
-  canManageSpaces,
+  canManageRoles,
   cohortSlugOf,
-  derive,
+  deriveKept,
   foldCohorts,
   localReady,
   type PAGE_SERVICES,
   refusal,
   resolveCityDid,
-  sameData,
 } from "@pol/app-kit";
-import { roleCommands } from "./commands.ts";
+import { type RoleCommandOps, roleCommands } from "./commands.ts";
 import {
   type GrantRoleBadgeInput,
-  ROLE_BADGE_ABOUT_MAX,
-  ROLE_BADGE_TITLE_MAX,
   ROLE_COHORT_ABOUT_MAX,
   ROLE_COHORT_TITLE_MAX,
   ROLE_GRANT_NOTE_MAX,
   type RoleBoard,
   type RoleModel,
-  type SaveRoleBadgeInput,
   type SaveRoleCohortInput,
 } from "./model.ts";
 import { roleRecordsUnit } from "./units.ts";
@@ -45,39 +41,16 @@ const EMPTY_BOARD: RoleBoard = {
 
 const clip = (text: string | undefined, max: number): string => (text ?? "").trim().slice(0, max);
 
-function keep<T>(was: T, next: T): T {
-  return sameData(was, next) ? was : next;
-}
-
-function keepBoard(was: RoleBoard, next: RoleBoard): RoleBoard {
-  if (!was.loaded) return next;
-  const out: RoleBoard = {
-    loaded: next.loaded,
-    city: keep(was.city, next.city),
-    me: next.me,
-    now: next.now,
-    canManage: next.canManage,
-    canIssueAny: next.canIssueAny,
-    residents: keep(was.residents, next.residents),
-    cohorts: keep(was.cohorts, next.cohorts),
-  };
-  return (Object.keys(out) as (keyof RoleBoard)[]).every((k) => out[k] === was[k]) ? was : out;
-}
-
 export function roleOf(ctx: RoleCtx): RoleModel {
   const cityDid = ctx.city.now().did;
   const slice = ctx.projections.register(roleRecordsUnit(cityDid));
   void ctx.city.refresh().catch(() => undefined);
 
-  let lastBoard: RoleBoard = EMPTY_BOARD;
-  const board = derive([slice, slice.status, ctx.city.source], (data, status, view): RoleBoard => {
-    if (!status.ready) return lastBoard;
+  const board = deriveKept(EMPTY_BOARD, [slice, slice.status, ctx.city.source], (prev, data, status, view): RoleBoard => {
+    if (!status.ready) return prev;
     const now = ctx.clock.now();
     const me = view.me ?? "";
-    if (!view.did) {
-      lastBoard = keepBoard(lastBoard, { ...EMPTY_BOARD, loaded: true, now, me });
-      return lastBoard;
-    }
+    if (!view.did) return { ...EMPTY_BOARD, loaded: true, now, me };
     const cohorts = foldCohorts(view, {
       badges: data.badges,
       grants: data.grants,
@@ -87,12 +60,12 @@ export function roleOf(ctx: RoleCtx): RoleModel {
       poapGrants: data.poapGrants,
       now,
     });
-    const canManage = canManageSpaces(view, me);
+    const canManage = canManageRoles(view, me);
     const canIssueAny = canManage || cohorts.badges.some((b) => canIssueBadge(b, cohorts, me));
     const residents = [
       ...new Set([...view.residents, ...view.holders.coordinator, ...view.holders.curator, ...view.holders.inviter, ...(me ? [me] : [])]),
     ].sort();
-    lastBoard = keepBoard(lastBoard, {
+    return {
       loaded: true,
       city: {
         id: view.did,
@@ -105,8 +78,7 @@ export function roleOf(ctx: RoleCtx): RoleModel {
       canIssueAny,
       residents,
       cohorts,
-    });
-    return lastBoard;
+    };
   });
 
   const requireActiveCity = () => {
@@ -116,32 +88,17 @@ export function roleOf(ctx: RoleCtx): RoleModel {
     return view;
   };
 
-  const saveBadge = async (input: SaveRoleBadgeInput): Promise<string> => {
+  const saveBadge: RoleCommandOps["saveBadge"] = async ({ slug, ...body }) => {
     const view = requireActiveCity();
-    const me = view.me ?? "";
-    if (!canManageSpaces(view, me)) throw refusal("Only city coordinators or curators can manage badge definitions.");
-    const title = clip(input.title, ROLE_BADGE_TITLE_MAX);
-    if (!title) throw refusal("Please enter a badge title");
-    const slug = cohortSlugOf(input.slug?.trim() || title);
-    const about = clip(input.about, ROLE_BADGE_ABOUT_MAX);
-    await BadgeDefs.put(ctx.store, {
-      to: view.did,
-      key: slug,
-      body: {
-        title,
-        ...(about ? { about } : {}),
-        ...(input.issuer ? { issuer: input.issuer } : {}),
-      },
-    });
-    return slug;
+    if (!canManageRoles(view, view.me)) throw refusal("Only city coordinators or curators can manage roles.");
+    await BadgeDefs.put(ctx.store, { to: view.did, key: slug, body });
   };
 
   const removeBadge = async (slug: string): Promise<void> => {
-    const view = requireActiveCity();
-    const me = view.me ?? "";
-    if (!canManageSpaces(view, me)) throw refusal("Only city coordinators or curators can delete badge definitions.");
-    const clean = slug.trim();
     await localReady(slice);
+    const view = requireActiveCity();
+    if (!canManageRoles(view, view.me)) throw refusal("Only city coordinators or curators can delete roles.");
+    const clean = slug.trim();
     const existing = board.getSnapshot().cohorts?.badges.find((b) => b.slug === clean);
     if (!existing) throw refusal("Badge not found.");
     await BadgeDefs.put(ctx.store, {
@@ -152,9 +109,9 @@ export function roleOf(ctx: RoleCtx): RoleModel {
   };
 
   const grantBadge = async (input: GrantRoleBadgeInput): Promise<void> => {
+    await localReady(slice);
     const view = requireActiveCity();
     const me = view.me ?? "";
-    await localReady(slice);
     const snap = board.getSnapshot();
     const badge = snap.cohorts?.badges.find((b) => b.slug === input.badge.trim());
     if (!badge || !snap.cohorts) throw refusal("Badge not found.");
@@ -176,9 +133,9 @@ export function roleOf(ctx: RoleCtx): RoleModel {
   };
 
   const revokeBadge = async (badgeSlug: string, subject: string): Promise<void> => {
+    await localReady(slice);
     const view = requireActiveCity();
     const me = view.me ?? "";
-    await localReady(slice);
     const snap = board.getSnapshot();
     const badge = snap.cohorts?.badges.find((b) => b.slug === badgeSlug.trim());
     if (!badge || !snap.cohorts) throw refusal("Badge not found.");
@@ -197,9 +154,9 @@ export function roleOf(ctx: RoleCtx): RoleModel {
   };
 
   const saveCohort = async (input: SaveRoleCohortInput): Promise<string> => {
+    await localReady(slice);
     const view = requireActiveCity();
-    const me = view.me ?? "";
-    if (!canManageSpaces(view, me)) throw refusal("Only city coordinators or curators can manage cohorts.");
+    if (!canManageRoles(view, view.me)) throw refusal("Only city coordinators or curators can manage cohorts.");
     const title = clip(input.title, ROLE_COHORT_TITLE_MAX);
     if (!title) throw refusal("Please enter a cohort name");
     const slug = cohortSlugOf(input.slug?.trim() || title);
@@ -217,11 +174,10 @@ export function roleOf(ctx: RoleCtx): RoleModel {
   };
 
   const removeCohort = async (slug: string): Promise<void> => {
-    const view = requireActiveCity();
-    const me = view.me ?? "";
-    if (!canManageSpaces(view, me)) throw refusal("Only city coordinators or curators can delete cohorts.");
-    const clean = slug.trim();
     await localReady(slice);
+    const view = requireActiveCity();
+    if (!canManageRoles(view, view.me)) throw refusal("Only city coordinators or curators can delete cohorts.");
+    const clean = slug.trim();
     const existing = board.getSnapshot().cohorts?.cohortList?.find((c) => c.slug === clean);
     if (!existing) throw refusal("Cohort not found.");
     await CohortDefs.put(ctx.store, {
