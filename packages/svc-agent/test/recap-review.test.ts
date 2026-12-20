@@ -126,6 +126,33 @@ test("accepts speech even without extracted slides, or slides when there is no s
   await reviewRecap({ ...input, speech: [], deckText: "The final sample is 85." });
 });
 
+test("reserves room for reasoning and a complete verdict in a single fact review", async () => {
+  const callModel = vi.fn(async (req: HostModelCallInput) => {
+    const cut = (req.maxTokens ?? 0) <= 600;
+    return { ...reply(cut ? "" : pass), cut };
+  });
+  await reviewRecap({ ...input, callModel });
+  expect(callModel).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ slot: "writing", think: false, maxTokens: 4096 }));
+});
+
+test.each(["", '{"verdict":"pa', pass])("never accepts or retries a truncated review (%#)", async (text) => {
+  const callModel = vi.fn(async () => ({ ...reply(text), cut: true }));
+  await expect(reviewRecap({ ...input, callModel })).rejects.toThrow(/^Fact review reached its output limit/);
+  expect(callModel).toHaveBeenCalledTimes(1);
+});
+
+test("a complete review can still request all eight revisions", async () => {
+  const issues = ["headline", "subtitle", "lead", "number", "speaker", "caption", "quote", "unsupported"].map((reason, i) => ({
+    block: Math.floor(i / 2),
+    reason,
+  }));
+  const callModel = vi.fn(async () => ({ ...reply(JSON.stringify({ verdict: "revise", issues })), cut: false }));
+  await expect(reviewRecap({ ...input, callModel })).rejects.toThrow(
+    /Revise and resubmit.*byline.*subtitle.*lead.*number.*name.*caption.*quote.*ground/,
+  );
+  expect(callModel).toHaveBeenCalledTimes(1);
+});
+
 test("requires a real reviewer and evidence before delivery", async () => {
   const callModel = vi.fn(input.callModel);
   await expect(reviewRecap({ ...input, callModel: undefined })).rejects.toThrow(/model/i);
@@ -153,6 +180,7 @@ test("returns actionable locations for revisions without echoing untrusted text"
 });
 
 test.each([
+  "",
   "pass",
   "{}",
   "null",
