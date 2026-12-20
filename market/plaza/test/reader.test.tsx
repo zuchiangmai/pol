@@ -181,3 +181,64 @@ test("direct Recap reader renders slide-less manuscripts with uncaptioned room p
   expect(figures[1]?.querySelector("img")?.getAttribute("src")).toBe("blob:chart-photo-cid");
   expect(figures[1]?.querySelector("figcaption")?.textContent).toBe("Distal-proximal skin temperature gradient (N=24).");
 });
+
+test("RecapManuscript renders hero cover from work.cover without photos entry, falls back to RASL path, and skips duplicate cover when already inline", async () => {
+  const coverCid = "bafkreiplazaherocover00000000000000000000000000000000000000";
+  const recapWithCover: PlazaWork = {
+    id: "work:hero-cover-recap",
+    blockId: "d".repeat(64),
+    kind: "recap",
+    title: "Card Fallback Title",
+    at: 3000,
+    cover: { cid: coverCid, mime: "image/jpeg", w: 1600, h: 900 },
+    editions: [{ key: "en", lang: "en", cid: "hero-recap-json", title: "Edition Title" }],
+  };
+  const coldUseFile = vi.fn(() => undefined);
+  const readArticle = vi.fn(async () => ({
+    title: "Hero Cover Recap",
+    lead: "Cover renders above lead even with no arc/file photo list.",
+    sections: [
+      {
+        t: 0,
+        slide: 0,
+        title: "Opening",
+        paragraphs: [{ t: 1, text: "First chapter paragraph." }],
+      },
+    ],
+  }));
+
+  const page = { ...standardKit({ useFile: coldUseFile }), t: appWords("plaza"), renderSlot, readArticle };
+  await act(async () => {
+    root.render(<WorkReader work={recapWithCover} page={page} event={undefined} onEvent={onEvent} />);
+  });
+
+  const coverFigures = [...box.querySelectorAll('.pz-paper figure[data-cover="true"]')];
+  expect(coverFigures).toHaveLength(1);
+  expect(coverFigures[0]?.querySelector("img")?.getAttribute("src")).toBe(`/.well-known/rasl/${coverCid}`);
+  expect(coverFigures[0]?.querySelector("figcaption")).toBeNull();
+
+  const readInlineSameCover = vi.fn(async () => ({
+    title: "Hero Cover Recap",
+    lead: "Cover already appears inline.",
+    sections: [
+      {
+        t: 0,
+        slide: 0,
+        title: "Opening",
+        paragraphs: [
+          { t: 1, kind: "figure" as const, cid: coverCid, text: "Inline hero image" },
+          { t: 2, text: "First chapter paragraph." },
+        ],
+      },
+    ],
+  }));
+  const dedupPage = { ...standardKit({ useFile }), t: appWords("plaza"), renderSlot, readArticle: readInlineSameCover };
+  await act(async () => {
+    root.render(
+      <WorkReader work={{ ...recapWithCover, id: "work:hero-cover-dedup" }} page={dedupPage} event={undefined} onEvent={onEvent} />,
+    );
+  });
+
+  expect(box.querySelectorAll('.pz-paper figure[data-cover="true"]')).toHaveLength(0);
+  expect(box.querySelectorAll(".pz-paper figure")).toHaveLength(1);
+});

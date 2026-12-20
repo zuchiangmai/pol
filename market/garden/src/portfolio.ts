@@ -32,14 +32,29 @@ interface ArticleAttribution {
   readonly note?: string;
 }
 
-interface Article {
+interface PortfolioCover {
+  readonly cid: string;
+  readonly mime: string;
+  readonly size: number;
+  readonly w?: number;
+  readonly h?: number;
+}
+
+interface PortfolioArticle {
   readonly id: string;
   readonly kind: "article";
   readonly title: string;
   readonly at: number;
   readonly lang?: string;
   readonly editorial?: true;
+  readonly lead?: string;
+  readonly summary?: string;
+  readonly coverCid?: string;
+  readonly cover?: PortfolioCover;
 }
+
+type Article = PortfolioArticle;
+
 interface PortfolioEvent {
   readonly id: string;
   readonly title: string;
@@ -52,11 +67,12 @@ interface PortfolioEvent {
   readonly ended: boolean;
   readonly liveUntil?: number;
   readonly canAttend: boolean;
-  readonly articles: Article[];
+  readonly articles: PortfolioArticle[];
 }
+
 export interface Portfolio {
   readonly events: readonly PortfolioEvent[];
-  readonly articles: readonly Article[];
+  readonly articles: readonly PortfolioArticle[];
 }
 
 type Content =
@@ -104,6 +120,8 @@ function version(source: ArticleSource) {
     source.article.lang,
     source.article.size,
     source.pages,
+    source.about,
+    source.cover?.cid,
     source.slides?.cid,
     source.photos?.map((p) => `${p.key}:${p.cid}`),
   ]);
@@ -344,6 +362,8 @@ function portfolioFromCollected(collected: CollectedPortfolio, editions: Readonl
   for (const item of collected.articles) {
     const text = editions.get(version(item.source));
     if (!text?.title) continue;
+    const lead = text.lead?.trim() || item.source.about?.trim() || item.entry.about?.trim();
+    const rawCover = item.source.cover ?? item.entry.cover;
     const summary: Article = {
       id: refOf(item.source),
       kind: "article",
@@ -351,6 +371,19 @@ function portfolioFromCollected(collected: CollectedPortfolio, editions: Readonl
       at: item.entry.at,
       ...(item.source.article.lang ? { lang: item.source.article.lang } : {}),
       ...(item.editorial ? { editorial: true as const } : {}),
+      ...(lead ? { lead, summary: lead } : {}),
+      ...(rawCover
+        ? {
+            coverCid: rawCover.cid,
+            cover: {
+              cid: rawCover.cid,
+              mime: rawCover.type,
+              size: rawCover.size,
+              ...(rawCover.w ? { w: rawCover.w } : {}),
+              ...(rawCover.h ? { h: rawCover.h } : {}),
+            },
+          }
+        : {}),
     };
     const group = item.eventId ? eventMap.get(item.eventId) : undefined;
     if (group) group.articles.push(summary);
@@ -472,12 +505,13 @@ export function publicReader(
         return now?.kind === "article" && version(now) === version(source);
       };
       if (photo !== undefined) {
-        if (
-          page !== undefined ||
-          !photo ||
-          !article.sections.some((s) => s.paragraphs.some((p) => p.kind === "figure" && p.photo === photo))
-        )
-          return;
+        if (page !== undefined || !photo) return;
+        if (source.cover && (photo === "cover" || photo === source.cover.cid)) {
+          const bytes = await readFile(ctx, source.cover.cid, source.cover.size, 32 * 1024 * 1024);
+          if (!bytes || !current()) return;
+          return { kind: "image", mime: source.cover.type, bytes };
+        }
+        if (!article.sections.some((s) => s.paragraphs.some((p) => p.kind === "figure" && (p.photo === photo || p.cid === photo)))) return;
         const entry = source.photos?.find((item) => item.key === photo || item.cid === photo);
         if (!entry) return;
         const bytes = await readFile(ctx, entry.cid, entry.size, 32 * 1024 * 1024);

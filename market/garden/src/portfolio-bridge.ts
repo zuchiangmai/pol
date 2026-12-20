@@ -1276,6 +1276,7 @@ ${readerStyle(READER_CSS)}</style>
       for (const entry of key === "events" ? previewEvents(node, rows) : rows) {
         const row = pattern.content.cloneNode(true);
         for (const title of $$("[data-title]", row)) title.textContent = entry.title;
+        for (const summary of $$("[data-summary],[data-lead]", row)) summary.textContent = entry.lead || entry.summary || entry.about || "";
         for (const date of $$("time[data-date]", row)) {
           const time = new Date(entry.at);
           if (Number.isFinite(time.getTime())) date.dateTime = time.toISOString();

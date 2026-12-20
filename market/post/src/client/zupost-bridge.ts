@@ -1,7 +1,8 @@
 import { CreatorCredits, type DeckArticleContent, type DeckArticleRef, type DeckSlideFile, recapBlockId, ref } from "@pol/app-kit";
+import { lang } from "@pol/locale/words";
 import { useEffect, useState } from "react";
 import { readPostDeckArticle } from "../article.ts";
-import { archivePairs, availableDrafts, type RecapEdition, recapEdition } from "../bridge-pairs.ts";
+import { archivePairs, availableDrafts, isRecapDraft, type RecapEdition, recapEdition } from "../bridge-pairs.ts";
 import { receiptContext } from "../bridge-receipts.ts";
 import type {
   AccountOwner,
@@ -22,7 +23,7 @@ import type {
 import { articleParts, creditsOf, materialEvent, resolvedMaterialWorkKind } from "../model.ts";
 import { type ArticleSource, archivedPublication } from "../publication.ts";
 import type { XDraftReceipt, XDraftRequest } from "../x-draft.ts";
-import { boldRanges } from "./article-doc.ts";
+import { type InlineTextMark, inlineMarks } from "./article-doc.ts";
 import { saveFromZuPost } from "./x-draft-bridge.ts";
 
 const BRIDGE_CHANNEL = "zupost-city-bridge";
@@ -57,9 +58,9 @@ interface CityAssetSummary {
   readonly source: { readonly kind: "url"; readonly url: string };
 }
 
-type CityArticleBlock = Pick<ArticleBlock, "kind" | "text" | "level" | "width" | "cover" | "caption" | "cite" | "slide" | "timeLabel"> & {
+type CityArticleBlock = Pick<ArticleBlock, "kind" | "text" | "level" | "width" | "cover" | "caption" | "cite" | "slide"> & {
   readonly assetCids?: readonly string[];
-  readonly marks?: readonly (readonly [number, number])[];
+  readonly marks?: readonly InlineTextMark[];
 };
 
 interface CityManuscript {
@@ -666,7 +667,9 @@ export function mapDraftForZuPost(draft: PostDraft, drafts?: ReadonlyMap<string,
 }
 
 function mapArticleSource(draft: ArticleSource, recap: RecapEdition): CityDraftSummary {
-  const segments = recap.edition || recap.lang ? [] : draft.segments;
+  const isRecap = isRecapDraft({ id: draft.id, workKind: draft.workKind, format: draft.format, from: draft.from });
+  const effectiveFormat: "article" | "short" = draft.format === "article" || isRecap ? "article" : "short";
+  const segments = isRecap || recap.edition || recap.lang ? [] : draft.segments;
   const { body, ordered } = articleParts(draft.blocks);
   const segText = segments
     .map((s) => s.text.trim())
@@ -676,7 +679,7 @@ function mapArticleSource(draft: ArticleSource, recap: RecapEdition): CityDraftS
     .map((b) => (b.text ?? "").trim())
     .filter(Boolean)
     .join("\n\n");
-  const plainText = draft.format === "article" ? blockText || segText : segText || blockText;
+  const plainText = effectiveFormat === "article" ? blockText || segText : segText || blockText;
   const title = draft.title?.trim() || plainText.split("\n")[0]?.slice(0, 80) || "";
   const seenCids = new Set<string>();
   const assets: CityAssetSummary[] = [];
@@ -701,8 +704,8 @@ function mapArticleSource(draft: ArticleSource, recap: RecapEdition): CityDraftS
     });
   };
   const articleBlocks = ordered.map((block): CityArticleBlock => {
-    const { kind, text, level, caption, cite, slide, timeLabel, width } = block;
-    const marks = boldRanges(block);
+    const { kind, text, level, caption, cite, slide, width } = block;
+    const marks = inlineMarks(block);
     const media = [...(block.media ? [block.media] : []), ...(block.gallery ?? [])];
     for (const image of media) pushMedia(image, caption || title);
     const cids = [...new Set(media.map((m) => m.cid).filter(Boolean))];
@@ -715,7 +718,6 @@ function mapArticleSource(draft: ArticleSource, recap: RecapEdition): CityDraftS
       ...(caption ? { caption } : {}),
       ...(cite ? { cite } : {}),
       ...(slide !== undefined ? { slide } : {}),
-      ...(timeLabel ? { timeLabel } : {}),
       ...(width ? { width } : {}),
       ...(cids.length > 0 ? { assetCids: cids } : {}),
     };
@@ -729,9 +731,9 @@ function mapArticleSource(draft: ArticleSource, recap: RecapEdition): CityDraftS
     explicitWorkKind ??
     (recap.edition === "manuscript" && !draft.transcriptSlides
       ? "transcript"
-      : recap.edition || recap.lang || draft.id.startsWith("recap-") || (draft.format === "article" && Boolean(draft.event))
+      : recap.edition || recap.lang || draft.id.startsWith("recap-") || (effectiveFormat === "article" && Boolean(draft.event))
         ? "recap"
-        : draft.format === "article"
+        : effectiveFormat === "article"
           ? "article"
           : "text");
   return {
@@ -741,7 +743,7 @@ function mapArticleSource(draft: ArticleSource, recap: RecapEdition): CityDraftS
     ...(draft.lang ? { lang: draft.lang } : {}),
     ...(recap.edition === "manuscript" && draft.transcriptSlides ? { transcriptSlides: draft.transcriptSlides } : {}),
     workKind,
-    format: draft.format === "article" ? "article" : "short",
+    format: effectiveFormat,
     title,
     lead: draft.lead ?? "",
     plainText,
@@ -749,7 +751,7 @@ function mapArticleSource(draft: ArticleSource, recap: RecapEdition): CityDraftS
     ...(draft.from && draft.from.length > 0 ? { fromRefs: draft.from } : {}),
     mediaCount: assetCids.length,
     updatedAt: draft.updatedAt,
-    ...(draft.format === "article" && articleBlocks?.length ? { articleBlocks } : {}),
+    ...(effectiveFormat === "article" && articleBlocks?.length ? { articleBlocks } : {}),
     ...(assetCids.length > 0 ? { assetCids, assets } : {}),
   };
 }
@@ -876,6 +878,30 @@ function buildSlideImagesMap(
   return out;
 }
 
+export function pickArticleEntry<T extends { readonly lang: string }>(entries: readonly T[], preferredLang?: string): T | undefined {
+  if (entries.length === 0) return undefined;
+  const matchLang = (raw: string | undefined): T | undefined => {
+    const want = raw?.trim() ?? "";
+    if (!want || want === "x-pseudo") return undefined;
+    const lower = want.toLowerCase();
+    const base = lower.split("-")[0];
+    return (
+      entries.find((a) => a.lang.trim().toLowerCase() === lower) ??
+      entries.find((a) => {
+        const entryLang = a.lang.trim().toLowerCase();
+        return entryLang !== "" && entryLang.split("-")[0] === base;
+      })
+    );
+  };
+  const activeUiLang = lang();
+  return (
+    matchLang(preferredLang) ??
+    matchLang(activeUiLang === "x-pseudo" ? "en" : activeUiLang) ??
+    entries.find((a) => a.lang.trim() === "") ??
+    entries[0]
+  );
+}
+
 function mapManuscript(
   item: MaterialItem,
   article: NonNullable<DeckArticleContent["manuscript"]>,
@@ -884,20 +910,19 @@ function mapManuscript(
 ): CityManuscript {
   const assets = new Map<string, CityAssetSummary>();
   const blocks: CityArticleBlock[] = [];
-  const coverCid = item.posterCid ?? item.article?.cover?.cid;
+  const articleCover = item.article?.cover?.cid && item.article.cover.type.startsWith("image/") ? item.article.cover : undefined;
+  const coverCid = articleCover?.cid ?? item.posterCid;
   const itemFrom = item.from ?? item.article?.from;
+  const photoHit = coverCid ? photos?.get(coverCid) : undefined;
+  const authorizedPhoto =
+    photoHit && (articleCover !== undefined || !itemFrom || (photoHit.fromRef !== undefined && itemFrom.includes(photoHit.fromRef)))
+      ? photoHit
+      : undefined;
   const cover =
-    coverCid && photos
-      ? [...photos.values()].find((a) => a.cid === coverCid && (!itemFrom || (a.fromRef !== undefined && itemFrom.includes(a.fromRef))))
-      : item.article?.cover?.cid && item.article.cover.type.startsWith("image/") && !item.article.deckRef
-        ? buildArchiveAssetSummary(
-            item.article.cover.cid,
-            item.article.cover.type,
-            item.title || "cover",
-            item.article.cover.size,
-            item.ref,
-          )
-        : undefined;
+    authorizedPhoto ??
+    (articleCover
+      ? buildArchiveAssetSummary(articleCover.cid, articleCover.type, item.title || "cover", articleCover.size, item.ref)
+      : undefined);
   if (cover) {
     assets.set(cover.cid, cover);
     blocks.push({ kind: "image", cover: true, assetCids: [cover.cid] });
@@ -930,12 +955,16 @@ function mapManuscript(
         continue;
       }
       const prefix = p.kind === "step" ? `${++step}. ` : p.kind === "point" ? "• " : "";
+      const text = prefix + p.text;
+      const boldMarks: InlineTextMark[] =
+        p.marks?.map(([start, end]): InlineTextMark => [start + prefix.length, end + prefix.length]) ?? [];
+      const marks: InlineTextMark[] = p.kind === "note" && text.length > 0 ? [[0, text.length, "italic"], ...boldMarks] : boldMarks;
       blocks.push({
         kind: p.kind === "quote" ? "quote" : p.kind === "sub" ? "heading" : "paragraph",
         ...(p.kind === "sub" ? { level: 3 } : {}),
         ...(p.cite ? { cite: p.cite } : {}),
-        ...(p.marks ? { marks: p.marks.map(([start, end]) => [start + prefix.length, end + prefix.length] as const) } : {}),
-        text: prefix + p.text,
+        ...(marks.length > 0 ? { marks } : {}),
+        text,
       });
     }
   }
@@ -1038,13 +1067,13 @@ function collectArchiveDraftSummaries(snap: PostSnapshot, deckArticles?: Readonl
       }
     }
 
-    const primaryArtRef = articleEntries.find((a) => a.lang === "") ?? articleEntries[0];
+    const primaryArtRef = pickArticleEntry(articleEntries);
     const primaryHydratedArt = primaryArtRef ? deckArticles?.get(primaryArtRef.cid) : undefined;
     const primaryLangKey = primaryArtRef ? primaryArtRef.lang.trim() || "original" : "";
     const deckSections = primaryLangKey ? deckArticlesByLang[primaryLangKey] : undefined;
     const primaryManuscript = primaryLangKey ? deckManuscripts[primaryLangKey] : undefined;
-    if (primaryManuscript) {
-      for (const a of primaryManuscript.assets) {
+    for (const ms of Object.values(deckManuscripts)) {
+      for (const a of ms.assets) {
         if (!assetMap.has(a.cid)) assetMap.set(a.cid, a);
       }
     }
@@ -1064,7 +1093,7 @@ function collectArchiveDraftSummaries(snap: PostSnapshot, deckArticles?: Readonl
       item.excerpt ||
       plainText.split("\n")[0] ||
       ""
-    ).slice(0, 220);
+    ).slice(0, 600);
     const itemCredits = creditsOf(primaryArtRef && (primaryArtRef.creator || primaryArtRef.creditText) ? primaryArtRef : item);
     const fromRefs = [
       ...new Set([
@@ -1139,7 +1168,7 @@ function collectArchiveDraftSummaries(snap: PostSnapshot, deckArticles?: Readonl
         : [];
       const assets = [...ownAsset, ...eventAssets.filter((a) => a.cid !== ownCid)];
       const assetCids = assets.map((a) => a.cid);
-      const lead = (paragraphs[0] ?? item.excerpt ?? plainText).slice(0, 220);
+      const lead = (paragraphs[0] ?? item.excerpt ?? plainText).slice(0, 600);
       const wk = resolvedMaterialWorkKind(item);
       const workKind: BridgeWorkKind = wk === "recap" || wk === "article" || wk === "transcript" ? wk : "text";
       raw.push({

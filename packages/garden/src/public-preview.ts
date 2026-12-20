@@ -212,6 +212,70 @@ function itemImageCid(item: ArchiveMaterialItem): string | undefined {
   return item.article?.cover?.cid ?? item.publication?.figures[0]?.cid ?? item.article?.legacyPublication?.figures[0]?.cid;
 }
 
+const DIRECT_PHOTO_CID = /^(?:baf[ky][a-z0-9_-]{6,200}|Qm[1-9A-HJ-NP-Za-km-z]{44})$/i;
+
+export function workPhotoCids(item: ArchiveMaterialItem, index: PublicIndex): ReadonlyMap<string, string> {
+  const out = new Map<string, string>();
+  const register = (m: ArchiveMaterialItem, rawRef?: string, overwrite = true) => {
+    const cid = itemImageCid(m);
+    if (!cid) return;
+    const put = (key: string | undefined) => {
+      if (!key) return;
+      if (overwrite || !out.has(key)) out.set(key, cid);
+    };
+    put(rawRef);
+    if (rawRef) put(sha256Hex(rawRef));
+    put(m.ref);
+    put(sha256Hex(m.ref));
+    put(m.manuscriptPhotoId);
+    if (m.origin) {
+      const originRef = `${m.origin.by}~${m.origin.key}`;
+      put(originRef);
+      put(sha256Hex(originRef));
+    }
+    put(cid);
+  };
+  for (const rawRef of item.from ?? item.article?.from ?? []) {
+    const linked = index.materials.find(
+      (m) => m.kind === "image" && (m.ref === rawRef || (m.origin !== undefined && `${m.origin.by}~${m.origin.key}` === rawRef)),
+    );
+    if (linked) register(linked, rawRef, true);
+  }
+  const evRef = item.sourceEvent ?? item.eventRef;
+  if (evRef) {
+    for (const m of index.materials) {
+      if (m.kind === "image" && (m.sourceEvent === evRef || m.eventRef === evRef)) {
+        register(m, undefined, false);
+      }
+    }
+  }
+  const coverCid = item.article?.cover?.cid ?? item.posterCid;
+  if (coverCid && !out.has(coverCid)) out.set(coverCid, coverCid);
+  return out;
+}
+
+export function workSlideCids(item: ArchiveMaterialItem): ReadonlyMap<number, string> {
+  const out = new Map<number, string>();
+  for (const fig of item.publication?.figures ?? item.article?.legacyPublication?.figures ?? []) {
+    if (fig.slide > 0 && fig.cid && !out.has(fig.slide)) out.set(fig.slide, fig.cid);
+  }
+  return out;
+}
+
+export function resolveWorkImageSrc(
+  para: { readonly cid?: string; readonly photo?: string; readonly slide?: number },
+  photoCids: ReadonlyMap<string, string>,
+  slideCids: ReadonlyMap<number, string>,
+  base: string,
+): string | undefined {
+  const cleanBase = base.replace(/\/+$/, "");
+  const cid =
+    para.cid ??
+    (para.photo ? (photoCids.get(para.photo) ?? (DIRECT_PHOTO_CID.test(para.photo) ? para.photo : undefined)) : undefined) ??
+    (para.slide ? slideCids.get(para.slide) : undefined);
+  return cid ? `${cleanBase}/.well-known/rasl/${cid}` : undefined;
+}
+
 function firstEventMaterial(index: PublicIndex, eventRef: string): readonly ArchiveMaterialItem[] {
   return index.materials.filter((m) => m.sourceEvent === eventRef || m.eventRef === eventRef);
 }
@@ -1231,8 +1295,10 @@ export async function publicRoutePreview(
       }
     }
 
+    const workPhotos = workPhotoCids(item, index);
+    const workSlides = workSlideCids(item);
     if (manuscript && isWrittenIndexed) {
-      htmlParts.push(renderManuscriptBlocksHtml(manuscript));
+      htmlParts.push(renderManuscriptBlocksHtml(manuscript, { photoCids: workPhotos, slideCids: workSlides }));
     } else if (isWrittenIndexed && item.fullText?.trim()) {
       htmlParts.push(renderAboutParagraphs(item.fullText));
     }
@@ -1288,7 +1354,12 @@ export async function publicRoutePreview(
         const tpSlug = recordSlug(tp.id, tp.title, index.topicChannelCodes);
         contextLines.push(`Topic: [${escapeMdLabel(tp.title)}](${base}/archive/c/${tpSlug}.md)`);
       }
-      const articleBodyMd = manuscript ? publicationBody(manuscript) : (item.fullText ?? "").trim();
+      const articleBodyMd = manuscript
+        ? publicationBody(manuscript, {
+            baseUrl: base,
+            resolveImageSrc: (p) => resolveWorkImageSrc(p, workPhotos, workSlides, base),
+          })
+        : (item.fullText ?? "").trim();
       workMarkdown = formatMarkdownTwin({
         title: displayTitle,
         url: `${base}${canonicalPath}`,

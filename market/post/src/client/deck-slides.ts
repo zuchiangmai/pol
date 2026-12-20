@@ -1,4 +1,5 @@
 import { buildDeckChapters, type CreatorCredits, type DeckArticleContent, type DeckChapter, ref } from "@pol/app-kit";
+import { lang } from "@pol/locale/words";
 import { type OpenedDeckSlides, openDeckSlides } from "@pol/ui-kit/deck-slides";
 import {
   buildItemSlidesMap,
@@ -23,14 +24,27 @@ import {
 } from "../model.ts";
 import { archivedPublication } from "../publication.ts";
 
-function pickArticleEntry(item: MaterialItem, preferredLang?: string) {
+export function pickArticleEntry(item: MaterialItem, preferredLang?: string) {
   const list = isImportableArticleMaterial(item) ? (item.article?.articles ?? item.deck?.articles ?? []) : [];
   if (list.length === 0) return undefined;
-  const want = preferredLang?.trim() ?? "";
+  const matchLang = (raw: string | undefined) => {
+    const want = raw?.trim() ?? "";
+    if (!want || want === "x-pseudo") return undefined;
+    const lower = want.toLowerCase();
+    const base = lower.split("-")[0];
+    return (
+      list.find((a) => a.lang.trim().toLowerCase() === lower) ??
+      list.find((a) => {
+        const entryLang = a.lang.trim().toLowerCase();
+        return entryLang !== "" && entryLang.split("-")[0] === base;
+      })
+    );
+  };
+  const activeUiLang = lang();
   return (
-    list.find((a) => a.lang === want) ??
-    (want ? list.find((a) => a.lang.split("-")[0] === want.split("-")[0]) : undefined) ??
-    list.find((a) => a.lang === "") ??
+    matchLang(preferredLang) ??
+    matchLang(activeUiLang === "x-pseudo" ? "en" : activeUiLang) ??
+    list.find((a) => a.lang.trim() === "") ??
     list[0]
   );
 }

@@ -83,7 +83,7 @@ test("ordinary articles retain ordered figures, repeated placements, metadata an
     { kind: "heading", level: 2, text: "Opening" },
     { kind: "paragraph", text: "First." },
     { kind: "image", assetCids: ["photo", "slide"], width: "wide", caption: "Hall", slide: 3 },
-    { kind: "quote", text: "Again.", cite: "Speaker", timeLabel: "01:02" },
+    { kind: "quote", text: "Again.", cite: "Speaker" },
     { kind: "divider" },
     { kind: "image", assetCids: ["photo"], width: "column" },
   ]);

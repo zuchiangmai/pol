@@ -10,6 +10,11 @@ export interface ManuscriptPara {
   readonly cite?: string;
   readonly slide?: number;
   readonly photo?: string;
+  readonly alt?: string;
+  readonly cid?: string;
+  readonly mime?: string;
+  readonly w?: number;
+  readonly h?: number;
 }
 
 /** One titled chapter of an edited manuscript, anchored to a slide and a moment in the recording. */
@@ -60,14 +65,32 @@ function cleanMarks(raw: unknown, length: number): (readonly [number, number])[]
   return out;
 }
 
+const TOKEN_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,199}$/;
+const DIRECT_CID = /^(?:baf[ky][a-z0-9_-]{6,200}|Qm[1-9A-HJ-NP-Za-km-z]{44})$/i;
+const IMAGE_MIME = /^image\/[a-z0-9.+-]{1,60}$/;
+
+const dim = (x: unknown): number | undefined => {
+  const n = typeof x === "number" && Number.isFinite(x) ? Math.trunc(x) : 0;
+  return n > 0 ? n : undefined;
+};
+
 function cleanPara(raw: unknown, at: number, maxSlide: number): ManuscriptPara | undefined {
   if (!isMap(raw)) return undefined;
-  const text = line(raw.text, PARA_MAX);
   const kind = isKind(raw.kind) ? raw.kind : undefined;
+  const rawText = raw.text !== undefined ? raw.text : kind === "figure" ? raw.caption : undefined;
+  const text = line(rawText, PARA_MAX);
   if (text === "" && kind !== "figure") return undefined;
   const slide = kind === "figure" ? pageIn(raw.slide, maxSlide) : 0;
-  const photo = kind === "figure" && !slide && typeof raw.photo === "string" && /^[a-f0-9]{64}$/.test(raw.photo) ? raw.photo : undefined;
-  if (kind === "figure" && slide === 0 && !photo) return undefined;
+  const rawPhoto = kind === "figure" && !slide && typeof raw.photo === "string" ? raw.photo.trim() : "";
+  const photo = rawPhoto !== "" && TOKEN_ID.test(rawPhoto) ? rawPhoto : undefined;
+  const rawCid = kind === "figure" && typeof raw.cid === "string" ? raw.cid.trim() : "";
+  const cid = rawCid !== "" && TOKEN_ID.test(rawCid) ? rawCid : undefined;
+  if (kind === "figure" && slide === 0 && !photo && !cid) return undefined;
+  const alt = kind === "figure" ? line(raw.alt, PARA_MAX) : "";
+  const rawMime = kind === "figure" && typeof raw.mime === "string" ? raw.mime.trim().toLowerCase() : "";
+  const mime = IMAGE_MIME.test(rawMime) ? rawMime : undefined;
+  const w = kind === "figure" ? dim(raw.w) : undefined;
+  const h = kind === "figure" ? dim(raw.h) : undefined;
   const marks = text === raw.text ? cleanMarks(raw.marks, text.length) : [];
   const cite = kind === "quote" ? line(raw.cite, HEADING_MAX) : "";
   return {
@@ -78,6 +101,11 @@ function cleanPara(raw: unknown, at: number, maxSlide: number): ManuscriptPara |
     ...(cite !== "" ? { cite } : {}),
     ...(slide > 0 ? { slide } : {}),
     ...(photo ? { photo } : {}),
+    ...(alt !== "" ? { alt } : {}),
+    ...(cid ? { cid } : {}),
+    ...(mime ? { mime } : {}),
+    ...(w !== undefined ? { w } : {}),
+    ...(h !== undefined ? { h } : {}),
   };
 }
 
@@ -111,7 +139,8 @@ export const isManuscript = (article: Manuscript): boolean =>
 const CLOCK = String.raw`(\d{1,3}(?::\d{2}){1,2})`;
 const SECTION = new RegExp(String.raw`^##\s+(.+?)(?:\s+@${CLOCK})?(?:\s+#(\d+))?$`);
 const STAMP = new RegExp(String.raw`^\[${CLOCK}\]\s*`);
-const FIGURE = /^!\[(.*)\]\((?:slide:(\d+)|photo:([a-f0-9]{64}))\)$/;
+const FIGURE =
+  /^!\[(.*)\]\((?:slide:(\d+)|photo:([A-Za-z0-9][A-Za-z0-9_-]{0,199})|(?:https?:\/\/[^)\s]+)?\/\.well-known\/rasl\/([A-Za-z0-9][A-Za-z0-9_-]{0,199}))\)$/;
 
 const clockMs = (clock: string): number => clock.split(":").reduce((sum, part) => sum * 60 + Number(part), 0) * 1000;
 
@@ -142,7 +171,11 @@ interface Draft {
 
 function addBlock(sec: Draft["sections"][number], raw: string): void {
   const at = sec.paragraphs.at(-1)?.t ?? sec.t;
-  const push = (kind: ManuscriptKind | undefined, body: string, extra: Pick<ManuscriptPara, "cite" | "slide" | "photo"> = {}): void => {
+  const push = (
+    kind: ManuscriptKind | undefined,
+    body: string,
+    extra: Pick<ManuscriptPara, "cite" | "slide" | "photo" | "cid"> = {},
+  ): void => {
     const stamp = STAMP.exec(body);
     const parts = inline(stamp ? body.slice(stamp[0].length) : body);
     if (parts.text === "" && kind !== "figure") return;
@@ -150,7 +183,8 @@ function addBlock(sec: Draft["sections"][number], raw: string): void {
   };
   const figure = FIGURE.exec(raw);
   if (figure) {
-    push("figure", figure[1] ?? "", figure[3] ? { photo: figure[3] } : { slide: Number(figure[2]) });
+    const extra = figure[4] ? { cid: figure[4] } : figure[3] ? { photo: figure[3] } : { slide: Number(figure[2]) };
+    push("figure", figure[1] ?? "", extra);
     return;
   }
   if (raw.startsWith("### ")) {
@@ -213,7 +247,7 @@ export function compileManuscript(markdown: string, options?: { readonly forPubl
           s.title.length > HEADING_MAX ||
           !s.paragraphs.length ||
           s.paragraphs.some(
-            (p) => p.text.length > PARA_MAX || (p.cite?.length ?? 0) > HEADING_MAX || p.photo || (p.kind === "figure" && !p.slide),
+            (p) => p.text.length > PARA_MAX || (p.cite?.length ?? 0) > HEADING_MAX || p.photo || p.cid || (p.kind === "figure" && !p.slide),
           ),
       )
     )
@@ -303,6 +337,12 @@ export interface PublicationBlock {
   readonly caption?: string;
   readonly cite?: string;
   readonly slide?: number;
+  readonly photo?: string;
+  readonly cid?: string;
+  readonly mime?: string;
+  readonly w?: number;
+  readonly h?: number;
+  readonly alt?: string;
 }
 
 function markedHtml(p: ManuscriptPara): string {
@@ -326,7 +366,17 @@ export function publicationBlocks(article: Manuscript): PublicationBlock[] {
       const p = section.paragraphs[i];
       if (!p) continue;
       if (p.kind === "figure") {
-        blocks.push({ kind: "image", caption: p.text, ...(p.slide ? { slide: p.slide } : {}) });
+        blocks.push({
+          kind: "image",
+          caption: p.text,
+          ...(p.slide ? { slide: p.slide } : {}),
+          ...(p.photo ? { photo: p.photo } : {}),
+          ...(p.cid ? { cid: p.cid } : {}),
+          ...(p.mime ? { mime: p.mime } : {}),
+          ...(p.w ? { w: p.w } : {}),
+          ...(p.h ? { h: p.h } : {}),
+          ...(p.alt ? { alt: p.alt } : {}),
+        });
         continue;
       }
       if (p.kind === "step" || p.kind === "point") {
@@ -356,14 +406,35 @@ export function publicationBlocks(article: Manuscript): PublicationBlock[] {
   return blocks;
 }
 
-/** Serialize only the article body. Keep time and source-page anchors in the editor's original Markdown. */
-export function publicationBody(article: Manuscript): string {
+export interface PublicationBodyOptions {
+  readonly baseUrl?: string;
+  readonly resolveImageSrc?: (p: ManuscriptPara) => string | undefined;
+}
+
+function figurePublicationSrc(p: ManuscriptPara, options?: PublicationBodyOptions): string | undefined {
+  const custom = options?.resolveImageSrc?.(p)?.trim();
+  if (custom) return custom;
+  const base = (options?.baseUrl ?? "").replace(/\/+$/, "");
+  if (p.cid) return `${base}/.well-known/rasl/${p.cid}`;
+  if (p.photo && DIRECT_CID.test(p.photo)) return `${base}/.well-known/rasl/${p.photo}`;
+  return undefined;
+}
+
+export function publicationBody(article: Manuscript, options?: PublicationBodyOptions): string {
   const lines: string[] = [];
   for (const section of article.sections) {
     if (section.title) lines.push(`## ${section.title}`);
     let step = 0;
     for (const p of section.paragraphs) {
       step = p.kind === "step" ? step + 1 : 0;
+      if (p.kind === "figure") {
+        const src = figurePublicationSrc(p, options);
+        if (src) {
+          const altOrCaption = (p.alt ?? "").trim() || bold(p);
+          lines.push(`![${altOrCaption}](${src})`);
+          continue;
+        }
+      }
       lines.push(blockMarkdown(p, step, p.t, false));
     }
   }

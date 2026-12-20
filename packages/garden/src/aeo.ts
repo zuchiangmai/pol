@@ -9,6 +9,9 @@ import {
   type PublicIndex,
   type ResolvedWorkMeta,
   resolveBlockWorkMeta,
+  resolveWorkImageSrc,
+  workPhotoCids,
+  workSlideCids,
 } from "./public-preview.ts";
 import {
   type CreditedWorkSummary,
@@ -182,7 +185,14 @@ export async function buildCityLlmsFullTxt(
   for (const entry of works) {
     const { item } = entry.block;
     const manuscript = await loadDefaultManuscript(entry, readBlob, cache);
-    const bodyMd = manuscript ? publicationBody(manuscript) : (item.fullText ?? "").trim();
+    const photoCids = workPhotoCids(item, index);
+    const slideCids = workSlideCids(item);
+    const bodyMd = manuscript
+      ? publicationBody(manuscript, {
+          baseUrl: base,
+          resolveImageSrc: (p) => resolveWorkImageSrc(p, photoCids, slideCids, base),
+        })
+      : (item.fullText ?? "").trim();
     if (!bodyMd) continue;
 
     const activeCreators = entry.meta.defaultEdition?.creator?.length ? entry.meta.defaultEdition.creator : item.creator;
@@ -269,6 +279,7 @@ interface RankedFeedItem {
 
 async function workToFeedItem(
   entry: IndexedWorkEntry,
+  index: PublicIndex,
   site: string,
   city: SeoCityContext,
   readBlob: ReadBlobBytes,
@@ -276,8 +287,10 @@ async function workToFeedItem(
 ): Promise<RankedFeedItem> {
   const { item } = entry.block;
   const manuscript = await loadDefaultManuscript(entry, readBlob, cache);
+  const photoCids = workPhotoCids(item, index);
+  const slideCids = workSlideCids(item);
   const contentHtml = manuscript
-    ? renderManuscriptBlocksHtml(manuscript)
+    ? renderManuscriptBlocksHtml(manuscript, { site, photoCids, slideCids })
     : item.fullText?.trim()
       ? `<p>${escapeHtml(item.fullText.trim())}</p>`
       : undefined;
@@ -360,7 +373,7 @@ export async function buildCityFeedDocument(
   const works = (await collectIndexedWorks(index, readBlob, cache)).slice(0, MAX_FEED_ITEMS);
   const ranked: RankedFeedItem[] = [];
   for (const w of works) {
-    ranked.push(await workToFeedItem(w, site, city, readBlob, cache));
+    ranked.push(await workToFeedItem(w, index, site, city, readBlob, cache));
   }
   for (const ev of index.visibleEvents) {
     const item = eventToFeedItem(ev, index, site, city);
@@ -402,7 +415,7 @@ export async function buildCreatorFeedDocument(options: {
   const works = (await collectIndexedWorks(index, readBlob, cache, dids)).slice(0, MAX_FEED_ITEMS);
   const ranked: RankedFeedItem[] = [];
   for (const w of works) {
-    ranked.push(await workToFeedItem(w, site, city, readBlob, cache));
+    ranked.push(await workToFeedItem(w, index, site, city, readBlob, cache));
   }
   for (const ev of index.visibleEvents) {
     const involved =

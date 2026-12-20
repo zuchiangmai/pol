@@ -604,3 +604,159 @@ test("slide-less Recaps resolve room photos without deck or dummy captions while
   stop();
   device.dispose();
 });
+
+test("propagates hero cover and lead/about summary into portfolio items and classifies post/note social receipts under related", async () => {
+  const editor = "did:web:editor.example";
+  const device = start(garden, {
+    me: desk,
+    city,
+    residents: [desk, speaker, editor],
+    now: at,
+    offline: true,
+    hangHost: true,
+  });
+  const model = device.model<GardenModel>("garden");
+
+  const evRef = `${desk}~keynote`;
+  device.seed(desk, {
+    type: "ev/event",
+    key: "keynote",
+    to: city,
+    body: {
+      title: "Morning Keynote",
+      start: at,
+      end: at + 3_600_000,
+      place: "Auditorium",
+      about: "Opening session",
+      agenda: [{ at, title: "Keynote", by: speaker, who: "Tom Sanderson" }],
+    },
+  });
+
+  const coverBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
+  const storedCover = await device.ctx.files.put(coverBytes, "image/png");
+  const coverFile = device.files.get(storedCover.cid);
+  if (coverFile) coverFile.state = "sent";
+
+  const recapBytes = new TextEncoder().encode(
+    JSON.stringify({
+      lang: "en",
+      title: "How Local-First Archives Preserve Talks",
+      lead: "Signed editions keep talks readable across decades.",
+      sections: [{ t: 0, slide: 0, title: "Architecture", paragraphs: [{ t: 1, text: "Content-addressed blobs." }] }],
+    }),
+  );
+  const storedRecap = await device.ctx.files.put(recapBytes, "application/json");
+  const recapFile = device.files.get(storedRecap.cid);
+  if (recapFile) recapFile.state = "sent";
+
+  device.seed(editor, {
+    type: "arc/article",
+    key: "keynote-recap:en",
+    to: city,
+    body: {
+      kind: "recap",
+      work: "keynote-recap",
+      title: "How Local-First Archives Preserve Talks",
+      about: "Fallback about summary",
+      event: evRef,
+      lang: "en",
+      file: storedRecap.cid,
+      size: storedRecap.size,
+      cover: { cid: storedCover.cid, type: "image/png", size: storedCover.size, w: 1400, h: 788 },
+      creator: [
+        { name: "Tom Sanderson", roleName: "Speaker" },
+        { did: editor, name: "Desk", roleName: "Editor" },
+      ],
+    },
+  });
+
+  const essayBytes = new TextEncoder().encode(
+    JSON.stringify({
+      lang: "en",
+      title: "Notes on Durable Publishing",
+      sections: [{ t: 0, slide: 0, title: "Part I", paragraphs: [{ t: 1, text: "Plain durable formats." }] }],
+    }),
+  );
+  const storedEssay = await device.ctx.files.put(essayBytes, "application/json");
+  const essayFile = device.files.get(storedEssay.cid);
+  if (essayFile) essayFile.state = "sent";
+
+  device.seed(speaker, {
+    type: "arc/article",
+    key: "durable-notes:en",
+    to: city,
+    body: {
+      kind: "article",
+      title: "Notes on Durable Publishing",
+      about: "About-derived summary when manuscript lead is omitted.",
+      lang: "en",
+      file: storedEssay.cid,
+      size: storedEssay.size,
+      cover: { cid: storedCover.cid, type: "image/png", size: storedCover.size, w: 1200, h: 630 },
+      creator: [{ did: speaker, name: "Tom Sanderson", roleName: "Author" }],
+    },
+  });
+
+  device.seed(editor, {
+    type: "post/note",
+    key: "social-share",
+    to: city,
+    body: {
+      event: evRef,
+      segments: ["Shared thread"],
+      text: "Shared thread",
+      creator: [{ did: speaker, name: "Tom Sanderson", roleName: "Speaker" }],
+      receipts: [{ platform: "x", id: "101", url: "https://x.com/example/status/101" }],
+    },
+  });
+
+  const feed = vi.fn<(data: Portfolio, access: PortfolioAccess) => void>();
+  const stop = model.watchPortfolio(speaker, feed);
+
+  await vi.waitFor(() => {
+    const p = feed.mock.lastCall?.[0];
+    expect(p?.events[0]?.articles).toHaveLength(1);
+    expect(p?.articles).toHaveLength(1);
+  });
+
+  const portfolio = feed.mock.lastCall?.[0];
+  const access = feed.mock.lastCall?.[1];
+  if (!portfolio || !access) throw new Error("Missing portfolio");
+
+  const recapItem = portfolio.events[0]?.articles[0];
+  expect(recapItem).toMatchObject({
+    title: "How Local-First Archives Preserve Talks",
+    editorial: true,
+    lead: "Signed editions keep talks readable across decades.",
+    summary: "Signed editions keep talks readable across decades.",
+    coverCid: storedCover.cid,
+    cover: { cid: storedCover.cid, mime: "image/png", size: storedCover.size, w: 1400, h: 788 },
+  });
+
+  const articleItem = portfolio.articles[0];
+  expect(articleItem).toMatchObject({
+    title: "Notes on Durable Publishing",
+    lead: "About-derived summary when manuscript lead is omitted.",
+    summary: "About-derived summary when manuscript lead is omitted.",
+    coverCid: storedCover.cid,
+    cover: { cid: storedCover.cid, mime: "image/png", size: storedCover.size, w: 1200, h: 630 },
+  });
+
+  expect(await access.read(recapItem?.id ?? "", undefined, "cover")).toEqual({
+    kind: "image",
+    mime: "image/png",
+    bytes: coverBytes,
+  });
+
+  const speakerCredits = await unwrapOutcome(model.commands.credits.run({ target: speaker }));
+  const socialCredit = speakerCredits.items.find((item) => item.kind === "post");
+  expect(socialCredit).toMatchObject({
+    kind: "post",
+    role: "related",
+    url: "https://x.com/example/status/101",
+  });
+  expect(speakerCredits.items.filter((item) => item.kind === "post" && item.role === "creator")).toEqual([]);
+
+  stop();
+  device.dispose();
+});

@@ -10,9 +10,12 @@ import { hasMainEntry } from "@pol/ui/testing";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { articleBytes } from "../src/article.ts";
 import * as client from "../src/client/index.ts";
+import { articleHtml } from "../src/client/lib/edited.ts";
+import { ManuscriptText } from "../src/client/manuscript.tsx";
 import { idOf } from "../src/fold.ts";
 import * as archiveApp from "../src/index.ts";
 import type { ArchiveModel } from "../src/model.ts";
@@ -358,5 +361,129 @@ test("legacy split Recaps eagerly hydrate remote bilingual manuscripts and rank 
     expect(mineIds).toEqual([splitRecapId, deckId]);
   });
 
+  device.dispose();
+});
+
+test("ManuscriptText and articleHtml render hero cover from arc/article.body.cover without a matching arc/file block and avoid duplicate cover rendering", async () => {
+  const device = start(archiveApp, {
+    city: CITY,
+    me: EDITOR,
+    residents: [HOST, UPLOADER, EDITOR, COORD],
+    now: NOW,
+  });
+  device.office("coordinator", [COORD]);
+
+  const coverCid = "bafkreiherocoveronlyonarticlebody00000000000000000000000000";
+  const manuscriptPayload = {
+    title: "Standalone Recap With Direct Hero Cover",
+    lead: "Hero cover lives on arc/article.body.cover without arc/file in from.",
+    sections: [
+      {
+        t: 0,
+        slide: 0,
+        title: "Section One",
+        paragraphs: [{ t: 0, text: "Body paragraph." }],
+      },
+    ],
+  };
+  const storedMs = await device.ctx.files.put(articleBytes("en", manuscriptPayload), "application/json");
+  device.seed(EDITOR, {
+    type: "arc/article",
+    key: "direct-cover:en",
+    to: CITY,
+    at: NOW - 10_000,
+    body: {
+      kind: "recap",
+      work: "direct-cover",
+      title: manuscriptPayload.title,
+      lang: "en",
+      file: storedMs.cid,
+      size: storedMs.size,
+      blob: storedMs.ref,
+      cover: { cid: coverCid, type: "image/jpeg", size: 54_000, w: 1600, h: 900 },
+    },
+  });
+
+  await device.settle();
+  const snap = device.model<ArchiveModel>("archive").sources.archive.getSnapshot();
+  const workBlock = snap.blocks.get(idOf("work:direct-cover"));
+  expect(workBlock).toBeDefined();
+  if (!workBlock) return;
+  expect(workBlock.from).toEqual([]);
+  expect(workBlock.pic).toBe(coverCid);
+  expect(workBlock.coverCid).toBe(coverCid);
+
+  const hostEl = document.createElement("div");
+  document.body.append(hostEl);
+  const reactRoot = createRoot(hostEl);
+
+  await act(async () => {
+    reactRoot.render(
+      <ManuscriptText
+        article={manuscriptPayload}
+        deck={workBlock}
+        blocks={snap.blocks}
+        useFile={(cid) => (cid ? `/.well-known/rasl/${cid}` : undefined)}
+        lang="en"
+        d={null}
+        Slide={() => null}
+        pageName={(n) => `Slide ${n}`}
+        t={(s) => s}
+      />,
+    );
+  });
+
+  const coverImgs = [...hostEl.querySelectorAll('figure[data-cover="true"] img')];
+  expect(coverImgs).toHaveLength(1);
+  expect(coverImgs[0]?.getAttribute("src")).toBe(`/.well-known/rasl/${coverCid}`);
+
+  const duplicatePayload = {
+    ...manuscriptPayload,
+    sections: [
+      {
+        t: 0,
+        slide: 0,
+        title: "Section One",
+        paragraphs: [
+          { t: 0, kind: "figure" as const, cid: coverCid, text: "Already inline" },
+          { t: 5, text: "Body paragraph." },
+        ],
+      },
+    ],
+  };
+
+  await act(async () => {
+    reactRoot.render(
+      <ManuscriptText
+        article={duplicatePayload}
+        deck={workBlock}
+        blocks={snap.blocks}
+        useFile={(cid) => (cid ? `blob:${cid}` : undefined)}
+        title={duplicatePayload.title}
+        lang="en"
+        d={null}
+        Slide={() => null}
+        pageName={(n) => `Slide ${n}`}
+        t={(s) => s}
+      />,
+    );
+  });
+
+  expect(hostEl.querySelectorAll('figure[data-cover="true"]')).toHaveLength(0);
+  expect(hostEl.querySelectorAll("figure img")).toHaveLength(1);
+
+  const exportedWithHero = articleHtml("Fallback", "en", manuscriptPayload, new Map(), new Map(), coverCid);
+  expect(exportedWithHero).toContain(
+    `<figure class="cover"><img src="/.well-known/rasl/${coverCid}" alt="${manuscriptPayload.title}"></figure>`,
+  );
+
+  const exportedDedup = articleHtml("Fallback", "en", duplicatePayload, new Map(), new Map(), coverCid);
+  expect(exportedDedup).not.toContain('<figure class="cover">');
+  expect(exportedDedup).toContain(
+    `<figure><img src="/.well-known/rasl/${coverCid}" alt="Already inline"><figcaption>Already inline</figcaption></figure>`,
+  );
+
+  await act(async () => reactRoot.unmount());
+  hostEl.remove();
   device.dispose();
 });

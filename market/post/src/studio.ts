@@ -52,7 +52,7 @@ import {
   readPostDeckArticle,
   threadSegmentsToArticle,
 } from "./article.ts";
-import { ARTICLE_TARGET_ERROR, recapEdition, supportsDraft } from "./bridge-pairs.ts";
+import { ARTICLE_TARGET_ERROR, isRecapDraft, recapEdition, supportsDraft } from "./bridge-pairs.ts";
 import { receiptContext, serializeReceiptWrites } from "./bridge-receipts.ts";
 import { postCommands } from "./commands.ts";
 import { extractTapeQuotes, postMaterialsUnit } from "./materials.ts";
@@ -506,6 +506,11 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
   const rowsNow = (): AccountBody[] => accountRows.getSnapshot().map((r) => r.body);
   const cityNow = (): string => ctx.city.now().did ?? "";
   const platformsNow = (): PlatformStatus[] => withRecordedAccounts(localCell.getSnapshot().platforms, rowsNow(), cityNow());
+  const allMaterialsNow = (): readonly MaterialItem[] => {
+    const resolved = materialsSlice.getSnapshot().resolve(ctx.city.now(), sharedCalendar?.getSnapshot());
+    return [...resolved.archiveMaterials, ...resolved.ownPrivateMaterials];
+  };
+  const isDraftRecap = (draft: Pick<PostDraft, "id" | "workKind" | "format" | "from">): boolean => isRecapDraft(draft, allMaterialsNow());
 
   const settleAccounts = async (platform: SocialPlatform, hostOwn: readonly SocialAccount[]): Promise<ReadonlySet<string>> => {
     const gone = new Set<string>();
@@ -538,6 +543,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
         const added: DraftTarget = { platform, owner: "me", account: newlyConnected.id };
         for (const d of localCell.getSnapshot().drafts) {
           if (
+            !isDraftRecap(d) &&
             !recapEdition(d).edition &&
             !recapEdition(d).lang &&
             d.scheduledAt === undefined &&
@@ -1134,9 +1140,10 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
   };
 
   const contentOf = (draft: PostDraft): ThreadSegment[] => {
-    if (draft.format === "article") {
-      if (!draftHasArticleContent(draft)) return [];
-      if (recapEdition(draft).edition || recapEdition(draft).lang) return [{ id: draft.id, ...articleToLongPostText(draft) }];
+    const recap = isDraftRecap(draft);
+    if (draft.format === "article" || recap) {
+      if (!draftHasArticleContent({ ...draft, format: "article" })) return [];
+      if (recap || recapEdition(draft).edition || recapEdition(draft).lang) return [{ id: draft.id, ...articleToLongPostText(draft) }];
       const built = articleToThreadSegments(draft, draft.updatedAt || ctx.clock.now());
       return built.filter((s) => s.text.trim().length > 0 || s.media.length > 0);
     }
@@ -1144,8 +1151,8 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
   };
 
   const postsFor = (draft: PostDraft, platform: SocialPlatform, insSlides: readonly MediaAttachment[] | undefined): SocialPost[] => {
-    if (!supportsDraft(draft, platform)) throw refusal(ARTICLE_TARGET_ERROR);
-    if (draft.format === "article") {
+    if (!supportsDraft(draft, platform, allMaterialsNow())) throw refusal(ARTICLE_TARGET_ERROR);
+    if (draft.format === "article" || isDraftRecap(draft)) {
       const long = articleToLongPostText(draft);
       const caption = (draft.caption.trim() || long.text).slice(0, 2200);
       if (platform === "ins" && insSlides && insSlides.length > 0) {
@@ -1300,7 +1307,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
   };
 
   const assertXWithinLimit = (draft: PostDraft): void => {
-    if (draft.format === "article") {
+    if (draft.format === "article" || isDraftRecap(draft)) {
       const longText = articleToLongPostText(draft).text;
       if (longText.length > 100_000) {
         throw refusal("Article exceeds X’s 100,000-character limit.");
@@ -1344,8 +1351,12 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
     const svc = socialBridge(ctx, target.platform);
     if (!svc || !account || account.broken) return { ...base, state: "undelivered" };
     try {
+      const recap = isDraftRecap(draft);
+      if (recap && target.platform === "x" && draft.format !== "article") {
+        throw refusal("Recaps can only be published as an article.");
+      }
       const posts = postsFor(draft, target.platform, insSlides);
-      const xArticle = draft.format === "article" && target.platform === "x" ? articleToXArticlePayload(draft) : undefined;
+      const xArticle = (draft.format === "article" || recap) && target.platform === "x" ? articleToXArticlePayload(draft) : undefined;
       const stageTarget = staged ?? new Map();
       await stagePostsMedia(svc, target.platform, posts, stageTarget);
       if (xArticle && xArticle.media.length > 0) {
@@ -1703,6 +1714,30 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
 
     async saveDraft(draft) {
       await loaded;
+      const existing = localCell.getSnapshot().drafts.find((d) => d.id === draft.id);
+      const recap = (existing !== undefined && isDraftRecap(existing)) || isDraftRecap(draft);
+      if (recap) {
+        if (draft.format === "short") {
+          throw refusal("Recaps can only be published as an article.");
+        }
+        const convertedBlocks =
+          draft.blocks && draft.blocks.length > 0
+            ? draft.blocks
+            : existing?.blocks && existing.blocks.length > 0
+              ? existing.blocks
+              : threadSegmentsToArticle(draft, ctx.clock.now()).blocks;
+        const preserveLegacyEdition = /^recap-[0-9a-fA-F]+(?:-|$)/.test(draft.id) && !draft.workKind && !existing?.workKind;
+        await putDraft({
+          ...draft,
+          ...(preserveLegacyEdition
+            ? {}
+            : { workKind: draft.workKind === "transcript" || existing?.workKind === "transcript" ? "transcript" : "recap" }),
+          format: "article",
+          blocks: convertedBlocks,
+          segments: [],
+        });
+        return;
+      }
       await putDraft(draft);
     },
 
@@ -1833,8 +1868,12 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
           continue;
         }
         try {
+          const recap = isDraftRecap(draft);
+          if (recap && target.platform === "x" && (draft.format !== "article" || skip > 0)) {
+            throw refusal("Recaps can only be published as an article.");
+          }
           const xArticle =
-            draft.format === "article" && target.platform === "x" && skip === 0 ? articleToXArticlePayload(draft) : undefined;
+            (draft.format === "article" || recap) && target.platform === "x" && skip === 0 ? articleToXArticlePayload(draft) : undefined;
           await stagePostsMedia(svc, target.platform, posts, staged);
           if (xArticle && xArticle.media.length > 0) {
             await stagePostsMedia(svc, target.platform, [{ text: "", media: [...xArticle.media] }], staged);
@@ -1878,6 +1917,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
             const combinedErrText = `${messageOf(firstErr)} ${errDetail}`.trim();
             const canFallbackThread =
               draft.format === "article" &&
+              !recap &&
               !recapEdition(draft).edition &&
               !recapEdition(draft).lang &&
               target.platform === "x" &&
@@ -2161,7 +2201,14 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
       if (input.owner === "city") return;
       const added: DraftTarget = { platform, owner: "me", account: res.account.id };
       for (const d of localCell.getSnapshot().drafts) {
-        if (d.scheduledAt === undefined && !d.targets.some((tg) => tg.platform === platform)) {
+        if (
+          supportsDraft(d, platform, allMaterialsNow()) &&
+          !isDraftRecap(d) &&
+          !recapEdition(d).edition &&
+          !recapEdition(d).lang &&
+          d.scheduledAt === undefined &&
+          !d.targets.some((tg) => tg.platform === platform)
+        ) {
           await putDraft({ ...d, targets: [...d.targets, added] });
         }
       }
@@ -2857,13 +2904,116 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
         const article = archivedPublication(item);
         if (!article) throw refusal("Check the article and its images in Archive before creating a draft.");
         const base = defaultDraft(now, platformsNow());
+        const isRecap = article.workKind === "recap" || item.workKind === "recap" || resolvedMaterialWorkKind(item) === "recap";
+        const nextWorkKind = isRecap ? "recap" : article.workKind;
         await putDraft({
           ...base,
           ...article,
           id: base.id,
+          ...(nextWorkKind ? { workKind: nextWorkKind } : {}),
+          format: "article",
+          targets: isRecap ? base.targets.filter((t) => t.platform === "x") : base.targets,
           updatedAt: now,
-          segments: articleToThreadSegments(article, now),
+          segments: isRecap ? [] : articleToThreadSegments(article, now),
           ...(detectedEvent ? { event: detectedEvent } : {}),
+        });
+        return base.id;
+      }
+
+      const recapItem = matched.find((m) => m.workKind === "recap" || resolvedMaterialWorkKind(m) === "recap");
+      if (recapItem) {
+        const base = defaultDraft(now, platformsNow());
+        const xTargets = base.targets.filter((t) => t.platform === "x");
+        const extraItems = matched.filter((m) => m !== recapItem);
+        const extraSegs = extraItems.length > 0 ? await segmentsFrom(extraItems, now + 40) : { segments: [], from: [] };
+        const extraBlocks =
+          extraSegs.segments.length > 0 ? threadSegmentsToArticle({ segments: extraSegs.segments, tag: "" }, now + 80).blocks : [];
+
+        if (recapItem.publication) {
+          const pub = archivedPublication(recapItem);
+          if (!pub) throw refusal("Check the article and its images in Archive before creating a draft.");
+          await putDraft({
+            ...base,
+            ...pub,
+            id: base.id,
+            workKind: "recap",
+            format: "article",
+            targets: xTargets,
+            blocks: [...(pub.blocks ?? []), ...extraBlocks],
+            segments: [],
+            from: [...new Set([...(pub.from ?? [recapItem.ref]), ...extraSegs.from])],
+            ...(detectedEvent ? { event: detectedEvent } : {}),
+            updatedAt: now,
+          });
+          return base.id;
+        }
+
+        if (isImportableArticleMaterial(recapItem)) {
+          const {
+            pool: matPool,
+            chapters,
+            article: hydratedArticle,
+            chosenCredits,
+            articleRef,
+          } = await readDeckChaptersInternal(recapItem.id);
+          const art = buildArticleFromMaterial({
+            item: recapItem,
+            pool: matPool,
+            chapters,
+            ...(hydratedArticle ? { hydratedArticle } : {}),
+            now,
+          });
+          const from = [
+            ...new Set([
+              recapItem.ref,
+              ...(recapItem.article?.deckRef ? [recapItem.article.deckRef] : []),
+              ...(articleRef ? [articleRef] : []),
+              ...(recapItem.from ?? []),
+              ...(recapItem.article?.from ?? []),
+              ...art.usedFromRefs,
+              ...extraSegs.from,
+            ]),
+          ];
+          await putDraft({
+            ...base,
+            ...creditsOf(chosenCredits ?? recapItem),
+            workKind: "recap",
+            format: "article",
+            targets: xTargets,
+            title: art.title,
+            lead: art.lead,
+            blocks: [...art.blocks, ...extraBlocks],
+            segments: [],
+            ...(detectedEvent ? { event: detectedEvent } : {}),
+            from,
+            updatedAt: now,
+          });
+          return base.id;
+        }
+
+        const { segments: recapSegs, from: readRefs } = await segmentsFrom(matched, now);
+        const converted = threadSegmentsToArticle(
+          {
+            title: recapItem.title,
+            lead: recapItem.excerpt,
+            segments: recapSegs,
+            tag: "",
+          },
+          now,
+        );
+        await putDraft({
+          ...base,
+          ...creditsOf(recapItem),
+          workKind: "recap",
+          format: "article",
+          targets: xTargets,
+          title: converted.title || recapItem.title,
+          lead: converted.lead,
+          blocks: converted.blocks,
+          segments: [],
+          ...(detectedEvent ? { event: detectedEvent } : {}),
+          ...(readRefs.length > 0 ? { from: readRefs } : {}),
+          updatedAt: now,
         });
         return base.id;
       }
@@ -2977,16 +3127,24 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
       if (item.publication && !item.article) {
         const pub = archivedPublication(item);
         if (!pub) throw refusal("Check the article and its images in Archive before creating a draft.");
-        const syncSegs = articleToThreadSegments(pub, now + 100);
+        const isRecap = pub.workKind !== "article" || item.workKind === "recap" || resolvedMaterialWorkKind(item) === "recap";
+        const effectiveFormat = isRecap ? "article" : input.format;
+        const resolvedTargets = input.targets
+          ? [...input.targets]
+          : isRecap
+            ? base.targets.filter((t) => t.platform === "x")
+            : base.targets;
+        const syncSegs = isRecap ? [] : articleToThreadSegments(pub, now + 100);
         const draft: PostDraft =
-          input.format === "article"
+          effectiveFormat === "article"
             ? {
                 ...base,
                 ...pub,
                 id: base.id,
-                workKind: pub.workKind === "article" ? "article" : "recap",
+                workKind: isRecap ? "recap" : "article",
+                format: "article",
                 segments: syncSegs,
-                ...(input.targets ? { targets: [...input.targets] } : {}),
+                targets: resolvedTargets,
                 ...(event ? { event } : {}),
                 updatedAt: now,
               }
@@ -2995,7 +3153,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
                 ...creditsOf(pub),
                 format: "short",
                 segments: syncSegs,
-                ...(input.targets ? { targets: [...input.targets] } : {}),
+                targets: resolvedTargets,
                 ...(event ? { event } : {}),
                 ...(pub.from ? { from: pub.from } : {}),
                 updatedAt: now,
@@ -3032,9 +3190,16 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
           ...art.usedFromRefs,
         ]),
       ];
-      const syncSegs = articleToThreadSegments({ ...art, segments: [] }, now + 100);
-      if (input.format === "article") {
-        const draftWorkKind: "recap" | "article" = resolvedMaterialWorkKind(item) === "article" ? "article" : "recap";
+      const draftWorkKind: "recap" | "article" =
+        resolvedMaterialWorkKind(item) === "article" && item.workKind !== "recap" ? "article" : "recap";
+      const effectiveFormat = draftWorkKind === "recap" ? "article" : input.format;
+      const resolvedTargets = input.targets
+        ? [...input.targets]
+        : draftWorkKind === "recap"
+          ? base.targets.filter((t) => t.platform === "x")
+          : base.targets;
+      const syncSegs = draftWorkKind === "recap" ? [] : articleToThreadSegments({ ...art, segments: [] }, now + 100);
+      if (effectiveFormat === "article") {
         const draft: PostDraft = {
           ...base,
           ...credits,
@@ -3044,7 +3209,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
           lead: art.lead,
           blocks: art.blocks,
           segments: syncSegs,
-          ...(input.targets ? { targets: [...input.targets] } : {}),
+          targets: resolvedTargets,
           ...(event ? { event } : {}),
           from,
         };
@@ -3056,7 +3221,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
         ...credits,
         format: "short",
         segments: syncSegs,
-        ...(input.targets ? { targets: [...input.targets] } : {}),
+        targets: resolvedTargets,
         ...(event ? { event } : {}),
         from,
       };
@@ -3306,8 +3471,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
       const account = exactXAccount(platformsNow(), target);
       const { cover } = articleParts(found.blocks);
       const { article } = articleToXArticlePayload(found, { draftOnly: true });
-      const first = article.blocks[0];
-      if (cover && (!first?.media || first.kind !== "image")) throw refusal("Check the cover image.");
+      if (cover && !article.cover) throw refusal("Check the cover image.");
       const viewer = ctx.city.now();
       const input = {
         cityDid: viewer.did,
@@ -3315,10 +3479,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
         sourceId: found.id,
         target,
         expectedHandle: account.handle,
-        article: {
-          ...article,
-          ...(cover ? { cover: first?.media, blocks: article.blocks.slice(1) } : {}),
-        },
+        article,
       };
       if (!draftCommand.is(input)) throw refusal("Check the article and its X account.");
       const { id, url, handle } = await saveXDraft(input);

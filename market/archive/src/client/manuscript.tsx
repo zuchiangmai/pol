@@ -40,6 +40,10 @@ interface SheetProps extends TextProps {
   readonly onOpen: (at: number) => void;
 }
 
+const DIRECT_RASL_CID = /^(?:baf[ky][a-z0-9_-]{6,200}|Qm[1-9A-HJ-NP-Za-km-z]{44})$/i;
+
+type PhotoAsset = Pick<Block, "pic" | "picType" | "title" | "w" | "h">;
+
 function articlePhotos(article: Manuscript, deck: Block, blocks: Archive["blocks"]) {
   const photo = (id: string) => {
     const b = blocks.get(id);
@@ -56,11 +60,10 @@ function articlePhotos(article: Manuscript, deck: Block, blocks: Archive["blocks
     return b;
   };
 
-  const inline = new Map<ManuscriptPara, Block>();
-  const slideImages = new Map<number, Block>();
-  for (const srcId of deck.from) {
-    const b = photo(srcId);
-    if (!b) continue;
+  const fromBlocks = deck.from.map(photo).filter((b): b is Block => b !== undefined);
+  const inline = new Map<ManuscriptPara, PhotoAsset>();
+  const slideImages = new Map<number, PhotoAsset>();
+  for (const b of fromBlocks) {
     const m = /-fig-(\d+)$/.exec(b.ref);
     if (!m) continue;
     const slideNum = Number(m[1]);
@@ -71,36 +74,87 @@ function articlePhotos(article: Manuscript, deck: Block, blocks: Archive["blocks
   const seen = new Set<string>();
   for (const section of article.sections) {
     for (const p of section.paragraphs) {
-      if (p.kind !== "figure" || !p.photo) continue;
-      const image = photo(p.photo);
-      if (!image || seen.has(image.pic)) continue;
-      seen.add(image.pic);
-      inline.set(p, image);
+      if (p.kind !== "figure") continue;
+      if (p.photo) {
+        const byBlock = photo(p.photo) ?? fromBlocks.find((b) => b.pic === p.photo);
+        const directCid = !byBlock ? (p.cid ?? (DIRECT_RASL_CID.test(p.photo) ? p.photo : undefined)) : undefined;
+        const asset: PhotoAsset | undefined =
+          byBlock ??
+          (directCid
+            ? {
+                pic: directCid,
+                picType: p.mime || "image/jpeg",
+                title: p.alt ?? p.text,
+                w: p.w ?? 0,
+                h: p.h ?? 0,
+              }
+            : undefined);
+        if (!asset || seen.has(asset.pic)) continue;
+        seen.add(asset.pic);
+        inline.set(p, asset);
+        continue;
+      }
+      if (p.cid && !p.slide) {
+        const byBlock = fromBlocks.find((b) => b.pic === p.cid);
+        const asset: PhotoAsset = byBlock ?? {
+          pic: p.cid,
+          picType: p.mime || "image/jpeg",
+          title: p.alt ?? p.text,
+          w: p.w ?? 0,
+          h: p.h ?? 0,
+        };
+        if (seen.has(asset.pic)) continue;
+        seen.add(asset.pic);
+        inline.set(p, asset);
+      }
     }
   }
-  const covers = deck.pic && !seen.has(deck.pic) ? deck.from.map(photo).filter((b) => b?.pic === deck.pic) : [];
-  return { inline, slideImages, cover: covers.length === 1 ? covers[0] : undefined };
+  const covers = deck.pic && !seen.has(deck.pic) ? fromBlocks.filter((b) => b.pic === deck.pic) : [];
+  let cover: PhotoAsset | undefined = covers.length === 1 ? covers[0] : undefined;
+  if (
+    !cover &&
+    covers.length === 0 &&
+    deck.coverCid &&
+    deck.pic === deck.coverCid &&
+    (!deck.picType || deck.picType.startsWith("image/")) &&
+    !seen.has(deck.coverCid) &&
+    ![...blocks.values()].some((b) => b.id !== deck.id && b.pic === deck.coverCid)
+  ) {
+    cover = {
+      pic: deck.coverCid,
+      picType: deck.picType || "image/jpeg",
+      title: article.title ?? deck.title,
+      w: deck.w,
+      h: deck.h,
+    };
+  }
+  return { inline, slideImages, cover };
 }
 
 function EventPhoto({
   image,
   caption,
+  alt,
   photoId,
+  isCover,
   useFile,
 }: {
-  readonly image: Block;
+  readonly image: PhotoAsset;
   readonly caption: string;
-  readonly photoId?: string;
+  readonly alt?: string | undefined;
+  readonly photoId?: string | undefined;
+  readonly isCover?: boolean | undefined;
   readonly useFile: ArchiveProps["useFile"];
 }): ReactNode {
-  const url = useFile(image.pic, image.picType);
+  const url = useFile(image.pic, image.picType || "image/jpeg");
   const [failed, setFailed] = useState<string>();
   if (!url || url === failed) return null;
   const cleanCaption = caption.trim();
+  const altText = (alt ?? "").trim() || cleanCaption || image.title;
   return (
-    <figure data-photo-id={photoId} onErrorCapture={() => setFailed(url)}>
+    <figure data-photo-id={photoId} data-cover={isCover ? "true" : undefined} onErrorCapture={() => setFailed(url)}>
       <div className="ar-post-media">
-        <Pic useFile={() => url} b={image} className="ar-post-img" alt={cleanCaption || image.title} loading="lazy" />
+        <Pic useFile={() => url} b={image} className="ar-post-img" alt={altText} loading={isCover ? "eager" : "lazy"} />
       </div>
       {cleanCaption ? <figcaption>{cleanCaption}</figcaption> : null}
     </figure>
@@ -170,9 +224,9 @@ export function ManuscriptText(props: TextProps): ReactNode {
             </figure>
           );
         }
-        if (p.photo !== undefined) {
+        if (p.photo !== undefined || (p.cid !== undefined && p.slide === undefined)) {
           const image = inline.get(p);
-          return image ? <Photo image={image} caption={p.text} photoId={p.photo} useFile={useFile} /> : null;
+          return image ? <Photo image={image} caption={p.text} alt={p.alt} photoId={p.photo ?? p.cid} useFile={useFile} /> : null;
         }
         if (!d && p.slide !== undefined) {
           const helperSlide = slideImages.get(p.slide);
@@ -196,7 +250,7 @@ export function ManuscriptText(props: TextProps): ReactNode {
     <article className="ar-ms-text" lang={lang || undefined}>
       {props.heading ?? (title !== undefined ? <h2>{article.title ?? title}</h2> : null)}
       {props.credits}
-      {cover ? <Photo image={cover} caption="" useFile={useFile} /> : null}
+      {cover ? <EventPhoto image={cover} caption="" isCover useFile={useFile} /> : null}
       {article.lead ? <p className="lead">{article.lead}</p> : null}
       {article.sections.map((sec, i) => (
         <section key={keyOf(`${sec.t}-${sec.slide}-${sec.title}`)} ref={sectionRef?.(sec.t)} data-t={deck.publication ? undefined : sec.t}>
@@ -422,8 +476,11 @@ export function ArticleRead({
       const src = fig.querySelector("img")?.getAttribute("src");
       if (pid && src) photoUrls.set(pid, src);
     }
+    const coverSrc =
+      sectionElRef.current?.querySelector<HTMLImageElement>('figure[data-cover="true"] img')?.getAttribute("src") ??
+      (b.pic ? (DIRECT_RASL_CID.test(b.pic) ? `/.well-known/rasl/${b.pic}` : b.pic) : undefined);
     face.saveText(
-      articleHtml(workTitle, articleLang, art, pics, photoUrls),
+      articleHtml(workTitle, articleLang, art, pics, photoUrls, coverSrc),
       articleFileName(art.title ?? workTitle),
       "text/html;charset=utf-8",
     );

@@ -510,7 +510,7 @@ export function ArticleSideArchive(props: ArticleSideArchiveProps): ReactNode {
                 {t("Merge")}
               </button>
             ) : null}
-            {onBatchSplitItems ? (
+            {onBatchSplitItems && !selectedBatchItems.some((m) => m.workKind === "recap" || resolvedMaterialWorkKind(m) === "recap") ? (
               <button
                 type="button"
                 className="ps-mat-btn"

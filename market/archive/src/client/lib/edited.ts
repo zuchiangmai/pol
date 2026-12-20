@@ -55,6 +55,31 @@ const runsHtml = (p: ManuscriptPara): string =>
     .map((r) => (r.bold ? `<strong>${esc(r.text)}</strong>` : esc(r.text)))
     .join("");
 
+const DIRECT_EXPORT_CID = /^(?:baf[ky][a-z0-9_-]{6,200}|Qm[1-9A-HJ-NP-Za-km-z]{44})$/i;
+
+function resolveExportSrc(raw: string | undefined): string | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed) return undefined;
+  if (/^(?:https?:|data:|blob:|\/|\.)/i.test(trimmed)) return trimmed;
+  if (DIRECT_EXPORT_CID.test(trimmed)) return `/.well-known/rasl/${trimmed}`;
+  return trimmed;
+}
+
+function figureExportSrc(p: ManuscriptPara, slides: ReadonlyMap<number, string>, photos?: ReadonlyMap<string, string>): string | undefined {
+  if (p.photo) {
+    const byPhoto = photos?.get(p.photo);
+    if (byPhoto) return resolveExportSrc(byPhoto);
+  }
+  if (p.cid) {
+    const byCid = photos?.get(p.cid);
+    return resolveExportSrc(byCid ?? p.cid);
+  }
+  if (p.photo && DIRECT_EXPORT_CID.test(p.photo)) {
+    return `/.well-known/rasl/${p.photo}`;
+  }
+  return resolveExportSrc(slides.get(p.slide ?? 0));
+}
+
 function blockHtml(p: ManuscriptPara, slides: ReadonlyMap<number, string>, photos?: ReadonlyMap<string, string>): string {
   switch (p.kind) {
     case "sub":
@@ -62,10 +87,11 @@ function blockHtml(p: ManuscriptPara, slides: ReadonlyMap<number, string>, photo
     case "quote":
       return `<blockquote><p>${runsHtml(p)}</p>${p.cite ? `<cite>${esc(p.cite)}</cite>` : ""}</blockquote>`;
     case "figure": {
-      const pic = p.photo ? photos?.get(p.photo) : slides.get(p.slide ?? 0);
+      const pic = figureExportSrc(p, slides, photos);
       if (!pic) return "";
       const cap = p.text.trim();
-      return `<figure><img src="${esc(pic)}" alt="${esc(cap)}">${cap ? `<figcaption>${esc(cap)}</figcaption>` : ""}</figure>`;
+      const alt = (p.alt ?? "").trim() || cap;
+      return `<figure><img src="${esc(pic)}" alt="${esc(alt)}">${cap ? `<figcaption>${esc(cap)}</figcaption>` : ""}</figure>`;
     }
     case "note":
       return `<p class="note">${runsHtml(p)}</p>`;
@@ -80,9 +106,22 @@ export function articleHtml(
   article: Manuscript,
   slides: ReadonlyMap<number, string>,
   photos?: ReadonlyMap<string, string>,
+  cover?: string,
 ): string {
   const title = article.title ?? fallbackTitle;
+  const inlineSrcs = new Set<string>();
+  for (const sec of article.sections) {
+    for (const p of sec.paragraphs) {
+      if (p.kind !== "figure") continue;
+      const src = figureExportSrc(p, slides, photos);
+      if (src) inlineSrcs.add(src);
+    }
+  }
+  const coverSrc = resolveExportSrc(cover ?? photos?.get("cover"));
   const body: string[] = [`<h1>${esc(title)}</h1>`];
+  if (coverSrc && !inlineSrcs.has(coverSrc)) {
+    body.push(`<figure class="cover"><img src="${esc(coverSrc)}" alt="${esc(title)}"></figure>`);
+  }
   if (article.lead) body.push(`<p class="lead">${esc(article.lead)}</p>`);
   for (const sec of article.sections) {
     if (sec.title) body.push(`<h2>${esc(sec.title)}</h2>`);

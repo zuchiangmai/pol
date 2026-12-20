@@ -1,5 +1,5 @@
 import { creatorFields, type Infer, local, newKey, s } from "@pol/app-kit";
-import { recapEdition } from "./bridge-pairs.ts";
+import { isRecapDraft, recapEdition } from "./bridge-pairs.ts";
 import {
   ARTICLE_BLOCK_LIMIT,
   type ArticleBlock,
@@ -422,7 +422,9 @@ export function hydrateDraft(raw: Infer<typeof DraftSchema>): PostDraft {
     media: seg.media.map(cleanMediaItem),
   }));
   const blocks = cleanArticleBlocks(raw.blocks as readonly ArticleBlock[] | undefined, raw.updatedAt, raw.id);
-  const format: DraftFormat | undefined = raw.format === "article" ? "article" : raw.format === "short" ? "short" : undefined;
+  const recapLocked = raw.workKind === "recap" || /^recap-[0-9a-fA-F]+(?:-|$)/.test(raw.id);
+  const format: DraftFormat | undefined =
+    recapLocked || raw.format === "article" ? "article" : raw.format === "short" ? "short" : undefined;
   const targets = storedTargets(raw);
   const outcomes = cleanOutcomes(raw.outcomes, targets);
   return {
@@ -457,18 +459,22 @@ export function hydrateDraft(raw: Infer<typeof DraftSchema>): PostDraft {
 }
 
 export function cleanDraft(draft: PostDraft, now: number): PostDraft {
-  const segments: ThreadSegment[] =
-    draft.segments.length > 0
-      ? draft.segments.slice(0, 25).map((seg, i) => ({
-          id: seg.id || newKey(now + i, `seg${i}`),
-          text: seg.text.slice(0, 5000),
-          media: seg.media.slice(0, 10).map(cleanMediaItem),
-        }))
-      : recapEdition(draft).edition || recapEdition(draft).lang
-        ? []
-        : [{ id: newKey(now, "seg0"), text: "", media: [] }];
   const blocks = cleanArticleBlocks(draft.blocks, now, draft.id);
-  const format: DraftFormat | undefined = draft.format === "article" ? "article" : draft.format === "short" ? "short" : undefined;
+  const recapLocked = isRecapDraft(draft);
+  const segments: ThreadSegment[] =
+    recapLocked && blocks && blocks.length > 0
+      ? []
+      : draft.segments.length > 0
+        ? draft.segments.slice(0, 25).map((seg, i) => ({
+            id: seg.id || newKey(now + i, `seg${i}`),
+            text: seg.text.slice(0, 5000),
+            media: seg.media.slice(0, 10).map(cleanMediaItem),
+          }))
+        : recapLocked || recapEdition(draft).edition || recapEdition(draft).lang
+          ? []
+          : [{ id: newKey(now, "seg0"), text: "", media: [] }];
+  const format: DraftFormat | undefined =
+    recapLocked || draft.format === "article" ? "article" : draft.format === "short" ? "short" : undefined;
   const targets = cleanTargets(draft.targets);
   const outcomes = cleanOutcomes(draft.outcomes, targets);
   const insTheme: InsTheme = isInsTheme(draft.insTheme) ? draft.insTheme : draft.insDark ? "noir" : "paper";

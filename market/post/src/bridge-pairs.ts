@@ -1,9 +1,28 @@
 import { parseRef, ref } from "@pol/app-kit";
-import { type MaterialItem, materialEvent, type PostDraft, type SocialPlatform } from "./model.ts";
+import { type MaterialItem, materialEvent, type PostDraft, resolvedMaterialWorkKind, type SocialPlatform } from "./model.ts";
 
 export const ARTICLE_TARGET_ERROR = "Choose a platform that supports articles.";
 
-export function supportsDraft(draft: PostDraft, platform: SocialPlatform): boolean {
+export function isRecapDraft(
+  draft: {
+    readonly id: string;
+    readonly workKind?: PostDraft["workKind"] | undefined;
+    readonly format?: PostDraft["format"] | undefined;
+    readonly from?: readonly string[] | undefined;
+  },
+  materials?: readonly MaterialItem[],
+): boolean {
+  if (draft.workKind === "recap" || /^recap-[0-9a-fA-F]+(?:-|$)/.test(draft.id)) return true;
+  if (draft.workKind === "article" || draft.workKind === "transcript" || draft.workKind === "text") return false;
+  if (!materials?.length || !draft.from?.length) return false;
+  const fromSet = new Set(draft.from);
+  return materials.some(
+    (m) => (fromSet.has(m.ref) || fromSet.has(m.id)) && (m.workKind === "recap" || resolvedMaterialWorkKind(m) === "recap"),
+  );
+}
+
+export function supportsDraft(draft: PostDraft, platform: SocialPlatform, materials?: readonly MaterialItem[]): boolean {
+  if (isRecapDraft(draft, materials)) return platform === "x";
   const info = recapEdition(draft);
   return platform === "x" || (!info.edition && !info.lang);
 }

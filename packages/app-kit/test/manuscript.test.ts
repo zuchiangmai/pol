@@ -97,3 +97,88 @@ test("publication strips editorial anchors without losing lists, notes, normal t
   expect(compileManuscript("## Heading\n\n" + "a".repeat(4001), { forPublication: true })).toBeUndefined();
   expect(compileManuscript("## Heading\n\n![Broken](slide:oops)", { forPublication: true })).toBeUndefined();
 });
+
+test("preserves figure cid/alt/mime/w/h metadata and emits direct RASL image URLs in publicationBody", () => {
+  const shortPhoto = "a".repeat(64);
+  const directPhotoCid = "bafkreidirectphotocid00000000000000000000000000000000000000";
+  const explicitCid = "bafkreiexplicitfigurecid0000000000000000000000000000000000";
+  const resolvedCid = "bafkreiresolvedfromlookup000000000000000000000000000000000";
+
+  const cleaned = cleanManuscript({
+    title: "Illustrated Long-Form Recap",
+    lead: "Visual evidence stays addressable across readers and crawlers.",
+    sections: [
+      {
+        t: 0,
+        slide: 0,
+        title: "Opening Room",
+        paragraphs: [
+          { t: 0, text: "The room filled early." },
+          {
+            t: 5_000,
+            kind: "figure",
+            photo: shortPhoto,
+            cid: explicitCid,
+            mime: "image/jpeg",
+            w: 1600,
+            h: 1066,
+            alt: "Packed room facing the whiteboard",
+            text: "Morning roundtable.",
+          },
+          {
+            t: 10_000,
+            kind: "figure",
+            photo: directPhotoCid,
+            text: "",
+          },
+          {
+            t: 15_000,
+            kind: "figure",
+            photo: shortPhoto,
+            text: "Short photo without direct CID",
+          },
+        ],
+      },
+    ],
+  });
+
+  expect(cleaned).toBeDefined();
+  if (!cleaned) return;
+
+  const blocks = publicationBlocks(cleaned);
+  expect(blocks.filter((b) => b.kind === "image")).toEqual([
+    {
+      kind: "image",
+      caption: "Morning roundtable.",
+      photo: shortPhoto,
+      cid: explicitCid,
+      mime: "image/jpeg",
+      w: 1600,
+      h: 1066,
+      alt: "Packed room facing the whiteboard",
+    },
+    {
+      kind: "image",
+      caption: "",
+      photo: directPhotoCid,
+    },
+    {
+      kind: "image",
+      caption: "Short photo without direct CID",
+      photo: shortPhoto,
+    },
+  ]);
+
+  const defaultMd = publicationBody(cleaned);
+  expect(defaultMd).toContain(`![Packed room facing the whiteboard](/.well-known/rasl/${explicitCid})`);
+  expect(defaultMd).toContain(`![](/.well-known/rasl/${directPhotoCid})`);
+  expect(defaultMd).toContain(`![Short photo without direct CID](photo:${shortPhoto})`);
+
+  const resolvedMd = publicationBody(cleaned, {
+    baseUrl: "https://city.example",
+    resolveImageSrc: (p) => (p.photo === shortPhoto && !p.cid ? `https://city.example/.well-known/rasl/${resolvedCid}` : undefined),
+  });
+  expect(resolvedMd).toContain(`![Packed room facing the whiteboard](https://city.example/.well-known/rasl/${explicitCid})`);
+  expect(resolvedMd).toContain(`![](https://city.example/.well-known/rasl/${directPhotoCid})`);
+  expect(resolvedMd).toContain(`![Short photo without direct CID](https://city.example/.well-known/rasl/${resolvedCid})`);
+});

@@ -43,7 +43,7 @@ import {
   draftHasArticleContent,
   threadSegmentsToArticle,
 } from "../article.ts";
-import { availableDrafts, recapEdition, supportsDraft } from "../bridge-pairs.ts";
+import { availableDrafts, isRecapDraft, recapEdition, supportsDraft } from "../bridge-pairs.ts";
 import {
   cityAccounts,
   cityWaiting,
@@ -656,15 +656,18 @@ export function PostPage(props: PostPageProps): ReactNode {
     () => scopedDrafts.find((d) => d.id === selectedId) ?? unscheduledDrafts[0] ?? scopedDrafts[0] ?? snap.drafts[0],
     [scopedDrafts, selectedId, snap.drafts, unscheduledDrafts],
   );
+  const allMaterials = useMemo(() => [...archiveMaterials, ...privateMaterials], [archiveMaterials, privateMaterials]);
+  const isRecap = useMemo(() => (activeDraft ? isRecapDraft(activeDraft, allMaterials) : false), [activeDraft, allMaterials]);
 
   const revision = snap.revisions?.find((r) => r.proposed.id === activeDraft?.id);
   const recordingRef = snap.recordings?.find((r) => activeDraft?.id.startsWith(r.prefix))?.ref;
-  const isArticle = activeDraft?.format === "article";
+  const isArticle = activeDraft?.format === "article" || isRecap;
   const autoCredit = Boolean(snap.materialPrefs?.autoCredit);
   const hasZuPost = useZuPostExtension();
   const recap = useMemo(
-    () => (activeDraft?.id.startsWith("recap-") ? recapEdition(activeDraft, availableDrafts(snap.drafts)) : undefined),
-    [activeDraft, snap.drafts],
+    () =>
+      activeDraft && (activeDraft.id.startsWith("recap-") || isRecap) ? recapEdition(activeDraft, availableDrafts(snap.drafts)) : undefined,
+    [activeDraft, isRecap, snap.drafts],
   );
   const peer = recap?.pairedDraftId ? snap.drafts.find((d) => d.id === recap.pairedDraftId) : undefined;
   const editions =
@@ -678,7 +681,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     activeDraft?.transcriptSlides && recap?.edition === "manuscript"
       ? activeDraft.blocks?.find((b) => b.kind === "image" && b.slide && b.media?.fromRef)?.media?.fromRef
       : undefined;
-  const proofTab = (recap?.edition || recap?.lang) && selectedProofTab !== "substack" ? "x-article" : selectedProofTab;
+  const proofTab = isRecap && selectedProofTab !== "substack" ? "x-article" : selectedProofTab;
 
   useEffect(() => {
     if (!syncRecaps) return;
@@ -701,14 +704,20 @@ export function PostPage(props: PostPageProps): ReactNode {
   }, [syncRecaps, props.sub, snap.drafts.length]);
 
   useEffect(() => {
-    if (!activeDraft || lastProofSyncedDraftRef.current === activeDraft.id) return;
-    lastProofSyncedDraftRef.current = activeDraft.id;
-    if (activeDraft.format === "article" && proofTab === "x") {
+    if (!activeDraft) return;
+    if (isRecap && selectedProofTab !== "x-article" && selectedProofTab !== "substack") {
+      lastProofSyncedDraftRef.current = activeDraft.id;
       uiActions.setProofTab("x-article");
-    } else if (activeDraft.format !== "article" && (proofTab === "x-article" || proofTab === "substack")) {
+      return;
+    }
+    if (lastProofSyncedDraftRef.current === activeDraft.id) return;
+    lastProofSyncedDraftRef.current = activeDraft.id;
+    if ((activeDraft.format === "article" || isRecap) && selectedProofTab === "x") {
+      uiActions.setProofTab("x-article");
+    } else if (activeDraft.format !== "article" && !isRecap && (selectedProofTab === "x-article" || selectedProofTab === "substack")) {
       uiActions.setProofTab("x");
     }
-  }, [activeDraft, proofTab, uiActions]);
+  }, [activeDraft, isRecap, selectedProofTab, uiActions]);
 
   useEffect(() => {
     if (sentKey && sentBy) {
@@ -803,7 +812,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   const articleAccounts = activeEntityAccounts.filter(
     (a) =>
       !activeDraft ||
-      supportsDraft(activeDraft, a.platform) ||
+      supportsDraft(activeDraft, a.platform, allMaterials) ||
       activeDraft.targets.some((tg) => sameTarget(snap.platforms, tg, { ...a, account: a.id })),
   );
 
@@ -899,7 +908,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   }, [undoEntry]);
 
   const switchFormat = (nextFormat: DraftFormat): void => {
-    if (!activeDraft || (activeDraft.format ?? "short") === nextFormat) return;
+    if (!activeDraft || (isRecap && nextFormat !== "article") || (activeDraft.format ?? "short") === nextFormat) return;
     const now = snap.now || Date.now();
     if (nextFormat === "article") {
       const converted = threadSegmentsToArticle(activeDraft, now);
@@ -1026,8 +1035,6 @@ export function PostPage(props: PostPageProps): ReactNode {
     commitDraft({ ...activeDraft, segments: segs, ...(nextFrom ? { from: nextFrom } : {}) }, t("Attached media"));
   };
 
-  const allMaterials = useMemo(() => [...archiveMaterials, ...privateMaterials], [archiveMaterials, privateMaterials]);
-
   const handleBatchMergeMaterials = async (items: readonly MaterialItem[]): Promise<void> => {
     if (!activeDraft || items.length === 0) return;
     const now = snap.now || Date.now();
@@ -1111,7 +1118,7 @@ export function PostPage(props: PostPageProps): ReactNode {
           ...(nextTitle !== undefined ? { title: nextTitle } : {}),
           ...(nextLead !== undefined ? { lead: nextLead } : {}),
           blocks,
-          segments: recap?.edition || recap?.lang ? [] : articleToThreadSegments({ ...activeDraft, blocks }, now + 50),
+          segments: isRecap ? [] : articleToThreadSegments({ ...activeDraft, blocks }, now + 50),
           from: nextFrom,
         },
         t("Merged {n} sources", { n: items.length }),
@@ -1179,9 +1186,11 @@ export function PostPage(props: PostPageProps): ReactNode {
     try {
       const id = await createDraftFromRefs(items.map((m) => m.ref));
       uiActions.setSelectedId(id);
-      if (items.length === 1 && items[0]?.publication) {
+      const recapItem = items.find((m) => m.workKind === "recap" || resolvedMaterialWorkKind(m) === "recap");
+      const articleItem = recapItem ?? (items.length === 1 && items[0]?.publication ? items[0] : undefined);
+      if (articleItem) {
         uiActions.setProofTab("x-article");
-        toast(importedArticleMaterialToast(items[0], t));
+        toast(importedArticleMaterialToast(articleItem, t));
         return;
       }
       toast(t("Created thread from {n} sources.", { n: items.length }));
@@ -1283,20 +1292,22 @@ export function PostPage(props: PostPageProps): ReactNode {
       toast(t("Select a Recap or Article to import as an article draft."));
       return;
     }
+    const itemIsRecap = input.item.workKind === "recap" || resolvedMaterialWorkKind(input.item) === "recap";
+    const effectiveFormat: DraftFormat = itemIsRecap ? "article" : input.format;
     const targets = scopeTargets(scope, views, snap.platforms);
     if (createDraftFromDeck) {
       const id = await createDraftFromDeck({
         itemId: input.item.id,
         ...(input.preferredLang ? { preferredLang: input.preferredLang } : {}),
-        format: input.format,
+        format: effectiveFormat,
         slides: input.slides,
         slideTexts: input.slideTexts,
         ...(targets ? { targets } : {}),
       });
       uiActions.setSelectedId(id);
-      uiActions.setProofTab(input.format === "article" ? "x-article" : "x");
-      if (input.format === "article") setArticleDistributeOpen(true);
-      toast(input.format === "article" ? importedArticleMaterialToast(input.item, t) : t("Distilled into Thread"));
+      uiActions.setProofTab(effectiveFormat === "article" ? "x-article" : "x");
+      if (effectiveFormat === "article") setArticleDistributeOpen(true);
+      toast(effectiveFormat === "article" ? importedArticleMaterialToast(input.item, t) : t("Distilled into Thread"));
       return;
     }
     if (!activeDraft) return;
@@ -1311,7 +1322,7 @@ export function PostPage(props: PostPageProps): ReactNode {
       saveMedia: saveCroppedMedia,
     });
     const event = materialEvent(input.item);
-    if (input.format === "article") {
+    if (effectiveFormat === "article") {
       commitDraft(
         {
           ...activeDraft,
@@ -1321,7 +1332,7 @@ export function PostPage(props: PostPageProps): ReactNode {
           title: hydrated.title,
           lead: hydrated.lead,
           blocks: hydrated.blocks,
-          segments: articleToThreadSegments({ ...hydrated, segments: [] }, now + 50),
+          segments: hydrated.workKind === "recap" ? [] : articleToThreadSegments({ ...hydrated, segments: [] }, now + 50),
           ...(event && !activeDraft.event ? { event } : {}),
           from: [...new Set([...(activeDraft.from ?? []), ...hydrated.fromRefs])],
         },
@@ -1479,7 +1490,7 @@ export function PostPage(props: PostPageProps): ReactNode {
         {
           ...activeDraft,
           blocks: nextBlocks,
-          segments: recap?.edition || recap?.lang ? [] : articleToThreadSegments({ ...activeDraft, blocks: nextBlocks }, now + 200),
+          segments: isRecap ? [] : articleToThreadSegments({ ...activeDraft, blocks: nextBlocks }, now + 200),
         },
         t("Polished article"),
       );
@@ -2416,18 +2427,22 @@ export function PostPage(props: PostPageProps): ReactNode {
                       >
                         {t("Merge")}
                       </button>
-                      <button
-                        type="button"
-                        className="ps-mat-btn"
-                        onClick={() => {
-                          const picked = filteredMaterials.filter((m) => threadSelectedIds.includes(m.id));
-                          void handleBatchSplitMaterials(picked);
-                          setThreadSelectedIds([]);
-                          setThreadBatchMode(false);
-                        }}
-                      >
-                        {t("To Thread")}
-                      </button>
+                      {!filteredMaterials.some(
+                        (m) => threadSelectedIds.includes(m.id) && (m.workKind === "recap" || resolvedMaterialWorkKind(m) === "recap"),
+                      ) ? (
+                        <button
+                          type="button"
+                          className="ps-mat-btn"
+                          onClick={() => {
+                            const picked = filteredMaterials.filter((m) => threadSelectedIds.includes(m.id));
+                            void handleBatchSplitMaterials(picked);
+                            setThreadSelectedIds([]);
+                            setThreadBatchMode(false);
+                          }}
+                        >
+                          {t("To Thread")}
+                        </button>
+                      ) : null}
                     </div>
                   </div>
                 ) : null}
@@ -2752,7 +2767,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                         t={t}
                         useFile={useFile}
                         onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
-                        {...(recap?.edition || recap?.lang ? {} : { onSwitchToThread: () => switchFormat("short") })}
+                        {...(isRecap ? {} : { onSwitchToThread: () => switchFormat("short") })}
                         onToggleSidebar={() => setArticleSidebarOpen((v) => !v)}
                         onToggleDistribute={() => setArticleDistributeOpen((v) => !v)}
                         {...(hasZuPost && !articleDistributeOpen
@@ -3181,7 +3196,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                         ["fb", "Facebook"],
                       ] as const)
                   )
-                    .filter(([id]) => (!recap?.edition && !recap?.lang) || id === "x-article" || id === "substack")
+                    .filter(([id]) => !isRecap || id === "x-article" || id === "substack")
                     .map(([id, label]) => (
                       <button
                         key={id}
