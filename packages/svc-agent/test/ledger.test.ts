@@ -7,7 +7,7 @@ import { AssistantEntry, type ConversationId, type DocumentId, type EntryId, Too
 import { expect, test } from "vitest";
 import { DisplayEntry, ThreadDoc } from "../src/pi-control.ts";
 import { PolSessionMetaDoc } from "../src/pi-extensions.ts";
-import { AgentStore, agentDbPath, type DeliverableItem, type PlanStepItem, parsePending } from "../src/store.ts";
+import { AgentStore, agentDbPath, type DeliverableItem, type PlanStepItem } from "../src/store.ts";
 
 async function inspectJob(store: AgentStore, key: string) {
   const pi = await store.openDurableStorage();
@@ -250,11 +250,11 @@ test("approval, plan and deliveries survive a cold restore from job-local event 
   const store = await AgentStore.open(path);
   onTestFinished(() => store.close());
   expect(store.getJob(previous.id)).toMatchObject({ plan, deliverables: [item], pending, question });
-  expect(store.approvalEvents(previous.id).map((e) => e.kind)).toEqual(["approval_req"]);
+  expect(store.activeApproval(previous.id)).toMatchObject({ pending, decision: undefined });
   store.appendEvent(previous.id, "approval_res", { callId: pending.callId, allow: true }, 3);
-  expect(store.approvalEvents(previous.id).map((e) => e.kind)).toEqual(["approval_req", "approval_res"]);
+  expect(store.activeApproval(previous.id)).toMatchObject({ pending, decision: { allow: true } });
   store.appendEvent(previous.id, "done", {}, 3);
-  expect(store.approvalEvents(previous.id)).toEqual([]);
+  expect(store.activeApproval(previous.id)).toBeUndefined();
   expect(store.getCheckpointState(previous.id, 1)).toMatchObject({ plan, deliverables: [item] });
   const { job } = store.createJob(start);
   store.savePlan(job.id, plan, 2);
@@ -331,15 +331,15 @@ test("an accepted override is scoped to the native wait until wake, while ordina
   const persisted = await inspectJob(cold, job.id);
   expect(persisted.job.ask).toBe(persisted.entries[2]?.id);
   expect(cold.getJob(job.id)?.ask).toBe("Follow up");
-  expect(cold.approvalEvents(job.id).map((e) => e.kind)).toEqual(["approval_req", "approval_res"]);
+  expect(cold.activeApproval(job.id)?.decision).toMatchObject({ allow: true, callId: proposal.callId });
   expect(JSON.parse(cold.eventsAfter(job.id, 4)[0]?.data ?? "{}")).toEqual({ ...proposal, draft });
-  expect(parsePending(cold.approvalEvents(job.id)[0]?.data ?? null)).toEqual({ ...proposal, input: override });
-  expect(parsePending(cold.approvalEvents(secret.id)[0]?.data ?? null)).toEqual(memory);
+  expect(cold.activeApproval(job.id)?.pending).toEqual({ ...proposal, input: override });
+  expect(cold.activeApproval(secret.id)?.pending).toEqual(memory);
   for (const id of [job.id, secret.id]) {
     expect(JSON.stringify(cold.eventsAfter(id, 0))).not.toMatch(/Private override|Secret proposal/);
     expect(cold.getJob(id)?.pending).toBeUndefined();
     cold.updateJob(id, { pendingTaskId: null, updatedAt: 9 });
-    expect(cold.approvalEvents(id)).toEqual([]);
+    expect(cold.activeApproval(id)).toBeUndefined();
     expect((await inspectJob(cold, id)).state.approvalInput).toBeUndefined();
   }
   using raw = new DatabaseSync(join(dir, "agent", "durable.sqlite"), { readOnly: true });
@@ -359,7 +359,7 @@ test("a second approval cannot inherit a private decision from the first wait", 
     store.updateJob(job.id, { pending: null, state: "queued", updatedAt: 3 });
     const next = { callId: "two", tool: "ask_owner", input: '{"prompt":"Confirm?"}' };
     store.parkApproval(job.id, 32, next, undefined, 4);
-    expect(parsePending(store.approvalEvents(job.id)[0]?.data ?? null)).toEqual(next);
+    expect(store.activeApproval(job.id)?.pending).toEqual(next);
     expect(JSON.stringify(store.eventsAfter(job.id, 0))).not.toContain("Secret proposal");
   } finally {
     await store.close();
@@ -379,16 +379,19 @@ test("a crash between accepting and signalling wakes only the matching, unsettle
     const awaiting = startApproval();
     const settled = startApproval();
     const wrong = startApproval();
-    for (const id of [awaiting, settled, wrong]) {
+    const unrelated = startApproval();
+    store.appendEvent(unrelated, "tool_call", { callId: "other", tool: "publish_city_archive" }, 4);
+    for (const id of [awaiting, settled, wrong, unrelated]) {
       store.appendEvent(id, "approval_res", { callId: id === wrong ? "other" : "review", tool: "publish_city_notice", allow: true }, 5);
     }
     store.appendEvent(settled, "tool_result", { tool: "publish_city_notice", callId: "native" }, 6);
     store.recoverRunning(start.city, 7);
     expect(store.getJob(awaiting)).toMatchObject({ state: "queued", pendingTaskId: 21 });
-    expect(store.approvalEvents(awaiting).map((e) => e.kind)).toEqual(["approval_req", "approval_res"]);
-    expect(store.approvalEvents(settled)).toEqual([]);
-    expect(store.approvalEvents(wrong)).toEqual([]);
+    expect(store.activeApproval(awaiting)?.decision).toMatchObject({ allow: true, callId: "review" });
+    expect(store.activeApproval(settled)).toBeUndefined();
+    expect(store.activeApproval(wrong)).toBeUndefined();
     expect(store.getJob(wrong)?.state).toBe("stopped");
+    expect(store.getJob(unrelated)).toMatchObject({ state: "stopped", stopReason: "interrupted" });
   } finally {
     await store.close();
   }

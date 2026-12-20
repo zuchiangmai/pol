@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { LiveDoc } from "@earendil-works/pi-durable";
 import { start } from "@pol/app-kit/testing";
 import { Storage } from "@pol/host";
 import { asObject, KeyState, memoryLimits, memoryQuota, ProviderError, Quota, QuotaLedger, type Who } from "@pol/svc-kit";
@@ -16,6 +17,7 @@ import { projectHomeTurns } from "../../../market/demos/src/turns.ts";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
 import { HostAttachmentStore } from "../src/deck-audio.ts";
+import { PolSessionMetaDoc } from "../src/pi-extensions.ts";
 import * as recapSources from "../src/recap-sources.ts";
 import { buildSystemPrompt } from "../src/roles.ts";
 import type { AgentChatAnswer } from "../src/runner.ts";
@@ -1709,6 +1711,31 @@ test.each(["queued", "running"] as const)(
   },
 );
 
+test("a stale approval cursor cannot deliver an owner decision to another native task in the same conversation", async () => {
+  const root = workspace();
+  const h = await mount(root, () => ({
+    calls: [{ id: "question", type: "function", function: { name: "ask_owner", arguments: JSON.stringify({ prompt: "Which?" }) } }],
+  }));
+  const { job } = h.runner.start(asker, { ...home, ask: "Choose" });
+  await h.runner.drain();
+  const id = await h.store.homeConversation(job);
+  if (!id) throw new Error("Expected a Pi conversation.");
+  const live = (await h.store.runtime.harness.snapshot(LiveDoc, id, BACKGROUND_CONTEXT))?.run;
+  if (!live) throw new Error("Expected the suspended parent task.");
+  expect(h.store.getJob(job)?.pendingTaskId).not.toBe(live.taskId);
+  h.runner.approve(asker, { job, callId: "question", allow: true, input: "green" });
+  h.store.updateJob(job, { pendingTaskId: live.taskId, updatedAt: Date.now() });
+  await h.close();
+  const next = await mount(root);
+  const receipt = async () => (await next.store.runtime.harness.snapshot(PolSessionMetaDoc, id, BACKGROUND_CONTEXT))?.approval;
+  await vi.waitFor(
+    async () => expect(Boolean(await receipt()) || ["failed", "stopped"].includes(next.store.getJob(job)?.state ?? "")).toBe(true),
+    { timeout: 10000 },
+  );
+  expect(await receipt()).toBeUndefined();
+  expect(next.prompts).toEqual([]);
+});
+
 test("queued recovery rechecks the original requester's current access before contacting Pi", async () => {
   const root = workspace();
   const first = await mount(root);
@@ -1819,6 +1846,50 @@ test.each(["stop", "followup", "home"])("a late checkpoint respects %s while the
     expect(events.filter((e) => e.kind === "done")).toHaveLength(1);
   }
 });
+
+test.each(["/followup Next", "Next", ""])(
+  "a restart after a failed generation only delivers an independent pending follow-up (%s)",
+  async (input) => {
+    const root = workspace();
+    let snapshot = "";
+    const h = await mount(root, async () => {
+      if (input && h.prompts.length === 1) {
+        h.runner.say(asker, job, input);
+        await vi.waitFor(() => expect(h.store.getJob(job)?.submittedEventSeq).toBe(2));
+        await h.store.persist();
+      }
+      throw new Error("Request failed.");
+    });
+    const commits = h.store.runtime.harness.observeCommits({
+      advance: ({ changes }) => {
+        if (
+          !snapshot &&
+          changes.some(
+            (c) => c.type === "document" && c.kind === "change" && c.record.kind === LiveDoc.definition.kind && c.value.runFailure,
+          )
+        )
+          snapshot = snapshotRunningService(root);
+      },
+      end: () => {},
+    });
+    const { job } = h.runner.start(asker, { ...home, ask: "First" });
+    await h.runner.drain();
+    commits.detach();
+    expect(snapshot).toBeTruthy();
+    expect(h.prompts).toEqual(["First"]);
+    await h.close();
+    const next = await mount(snapshot);
+    const followUp = input.startsWith("/followup");
+    await vi.waitFor(() => expect(next.store.getJob(job)?.state).toMatch(/^(done|stopped|failed)$/), { timeout: 5000 });
+    await next.runner.drain();
+    expect(next.userTurns).toEqual(followUp ? [["First", "Next"]] : []);
+    expect(next.store.getJob(job)?.state === "done").toBe(followUp);
+    await next.close();
+    const final = await mount(snapshot);
+    await final.runner.drain();
+    expect(final.prompts).toEqual([]);
+  },
+);
 
 test("a live Pi follow-up takes precedence over a saved answer on restart", async () => {
   const root = workspace();

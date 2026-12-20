@@ -924,7 +924,7 @@ const restartableTools = new Set([
   "update_plan",
 ]);
 
-function canRestartTurn(events: readonly AgentEventRow[]): boolean {
+function canRestartTurn(events: readonly AgentEventRow[], acceptedSeq?: number): boolean {
   const unsettled = new Map<string, string>();
   const signals = new Map<string, string>();
   let requested = false;
@@ -934,13 +934,17 @@ function canRestartTurn(events: readonly AgentEventRow[]): boolean {
       continue;
     const data = asObject(JSON.parse(event.data));
     if (!data) return false;
-    const { callId, tool, signalCallId } = data;
-    if (typeof callId !== "string" || !callId || typeof tool !== "string" || !tool) return false;
+    const { callId, signalCallId } = data;
+    if (typeof callId !== "string" || !callId) return false;
     if (event.kind === "approval_req" && typeof signalCallId === "string" && signalCallId) signals.set(callId, signalCallId);
     const id = signals.get(callId) ?? callId;
-    if (event.kind === "tool_result") {
+    const accepted = event.kind === "approval_res" && event.seq === acceptedSeq;
+    const tool = data.tool ?? (accepted ? unsettled.get(id) : undefined);
+    if (typeof tool !== "string" || !tool) return false;
+    if (event.kind === "tool_result" || accepted) {
       if (unsettled.get(id) === tool) unsettled.delete(id);
     } else if (event.kind !== "tool_call" || !restartableTools.has(tool)) {
+      if (unsettled.has(id) && (event.kind === "tool_call" || unsettled.get(id) !== tool)) return false;
       unsettled.set(id, tool);
     }
   }
@@ -1271,36 +1275,40 @@ export class AgentStore {
     });
   }
 
-  approvalEvents(jobId: string): AgentEventRow[] {
+  activeApproval(jobId: string) {
     const current = this.controls.get(jobId);
-    if (!current?.approvalSeq) return [];
-    const events = this.eventsAfter(jobId, current.approvalSeq - 1);
-    const request = events[0];
-    if (request?.kind !== "approval_req" || events.some((e) => e.kind === "done" || e.kind === "stopped" || e.kind === "error")) return [];
-    const response = events.find((e) => e.kind === "approval_res");
-    if (response) {
-      const pending = parsePending(request.data);
-      const decision = asObject(JSON.parse(response.data));
-      if (
-        !pending ||
-        decision?.callId !== pending.callId ||
-        (decision.tool !== undefined && decision.tool !== pending.tool) ||
-        decision.skipped === true
-      )
-        return [];
-      for (const event of events) {
-        if (event.kind !== "tool_result" || event.seq <= response.seq) continue;
+    if (!current?.approvalSeq) return;
+    const [request, ...tail] = this.controls.events(jobId, current.approvalSeq - 1);
+    const saved = request?.kind === "approval_req" && parsePending(request.data);
+    if (!saved) return;
+    const pending = current.job?.pending;
+    const input = current.approvalInput ?? (pending?.callId === saved.callId ? pending.input : saved.input);
+    let decision: Record<string, unknown> | undefined;
+    let acceptedSeq: number | undefined;
+    let stale = false;
+    let delegated = false;
+    for (const event of tail) {
+      if (event.kind === "done" || event.kind === "stopped" || event.kind === "error") return;
+      if (event.kind === "approval_res") {
+        if (decision) return;
+        acceptedSeq = event.seq;
+        decision = asObject(JSON.parse(event.data));
+        if (
+          decision?.callId !== saved.callId ||
+          (decision.tool !== undefined && decision.tool !== saved.tool) ||
+          decision.skipped === true ||
+          typeof decision.allow !== "boolean"
+        )
+          return;
+      } else if (!decision && (event.kind === "user" || event.kind === "steer")) {
+        stale = true;
+        delegated ||= asObject(JSON.parse(event.data))?.delegated === true;
+      } else if (decision && event.kind === "tool_result") {
         const call = asObject(JSON.parse(event.data))?.callId;
-        if (typeof call === "string" && (call === pending.callId || call === pending.signalCallId)) return [];
+        if (typeof call === "string" && (call === saved.callId || call === saved.signalCallId)) return;
       }
     }
-    const override =
-      current.approvalInput ??
-      (current.job?.pending?.callId === parsePending(request.data)?.callId ? current.job?.pending?.input : undefined);
-    if (typeof override === "string") {
-      events[0] = { ...request, data: JSON.stringify({ ...JSON.parse(request.data), input: override }) };
-    }
-    return events;
+    return { pending: { ...saved, input }, decision, acceptedSeq, stale, delegated };
   }
 
   saveCheckpointState(jobId: string, seq: number, snapshot: CheckpointStateSnapshot): void {
@@ -1521,28 +1529,20 @@ export class AgentStore {
         .filter((job) => job.state === "running")
         .sort((a, b) => a.updatedAt - b.updatedAt);
       const recovered: string[] = [];
-      for (const row of rows) {
-        if (typeof row.id !== "string") continue;
-        this.db.prepare("update agent_computer_execution_leases set expires_at = 0 where job_id = ? and expires_at > 0").run(row.id);
-        const job = this.getJob(row.id);
-        if (!job) continue;
-        recovered.push(row.id);
+      for (const job of rows) {
+        this.db.prepare("update agent_computer_execution_leases set expires_at = 0 where job_id = ? and expires_at > 0").run(job.id);
+        recovered.push(job.id);
         if (job.pending || job.question) {
           this.updateJob(job.id, { state: "waiting_approval", updatedAt: at });
           continue;
         }
-        if (job.pendingTaskId !== undefined && this.approvalEvents(job.id).some((event) => event.kind === "approval_res")) {
-          this.updateJob(job.id, { state: "queued", updatedAt: at });
-          continue;
-        }
-        const events = this.eventsAfter(job.id, 0);
-        const last = events.findLast((e) => e.kind === "done" || e.kind === "stopped" || e.kind === "error");
-        const turn = events.slice(last?.seq ?? 0);
+        const approval = job.pendingTaskId !== undefined ? this.activeApproval(job.id) : undefined;
+        const { last, turn } = this.controls.currentTurn(job.id);
         if (!turn.length && last?.kind === "done") {
           this.updateJob(job.id, { state: "done", updatedAt: at });
           continue;
         }
-        if (canRestartTurn(turn)) {
+        if (canRestartTurn(turn, approval?.acceptedSeq)) {
           this.updateJob(job.id, {
             state: "queued",
             queuedRoutine: job.queuedRoutine || turn.some((e) => e.kind === "routine"),
@@ -1550,7 +1550,7 @@ export class AgentStore {
           });
           continue;
         }
-        this.finishJob(row.id, { state: "stopped", reason: "interrupted" }, at);
+        this.finishJob(job.id, { state: "stopped", reason: "interrupted" }, at);
       }
       return recovered;
     });

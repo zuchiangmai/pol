@@ -180,6 +180,12 @@ export class JobControls {
     return event;
   }
 
+  currentTurn(key: string) {
+    const terminal = (e: AgentEventRow) => e.kind === "done" || e.kind === "stopped" || e.kind === "error";
+    const last = this.changes.get(key)?.events.findLast(terminal) ?? this.rows.get(key)?.findLast(terminal);
+    return { last, turn: this.events(key, last?.seq ?? 0) };
+  }
+
   events(key: string, after: number) {
     if ((this.get(key)?.seq ?? 0) <= after) return [];
     const rows = (this.records.get(key)?.seq ?? 0) > after ? (this.rows.get(key) ?? []).slice(Math.max(0, after)) : [];

@@ -15,6 +15,7 @@ import {
   type EntryId,
   type Harness,
   type HarnessInspection,
+  InboxDoc,
   type InputSubmissionDraft,
   LiveDoc,
   ProviderDoc,
@@ -24,6 +25,7 @@ import {
   type ToolExecutionResult,
   type ToolRegistration,
   ToolResultEntry,
+  ToolTask,
 } from "@earendil-works/pi-durable";
 import {
   ARCHIVE_TEXT_LIMIT,
@@ -136,7 +138,6 @@ import {
   type DeliverableItem,
   type PendingApproval,
   type PlanStepItem,
-  parsePending,
   teamComputerKey,
 } from "./store.ts";
 import { reviewCommand } from "./study.ts";
@@ -776,19 +777,15 @@ export class AgentRunner {
   }
 
   private recoverApproval(job: AgentJobRow): TurnInput | undefined {
-    const events = this.store.approvalEvents(job.id);
-    const pending = parsePending(events[0]?.data ?? null);
-    const response = events.find((event) => event.kind === "approval_res");
-    if (!pending || !response) return undefined;
-    const decision = asObject(JSON.parse(response.data));
-    if (!decision) return undefined;
+    const approval = this.store.activeApproval(job.id);
+    if (!approval?.decision) return;
+    const { pending, decision, stale, delegated } = approval;
     const { callId, tool, signalCallId = callId } = pending;
-    const steers = events.filter((event) => (event.kind === "user" || event.kind === "steer") && event.seq < response.seq);
     const allow = decision.allow === true;
     const approver = typeof decision.approver === "string" ? decision.approver : job.asker;
     const directOwnerTurn =
       !decision.delegated &&
-      !steers.some((event) => asObject(JSON.parse(event.data))?.delegated === true) &&
+      !delegated &&
       approver === job.owner &&
       job.owner === job.asker &&
       !job.holder &&
@@ -818,7 +815,7 @@ export class AgentRunner {
           approvalId: callId,
           ...(pending.targetKey !== undefined ? { targetKey: pending.targetKey } : {}),
           ...(pending.priorCid !== undefined ? { priorCid: pending.priorCid ?? "" } : {}),
-          ...(steers.length ? { stale: true } : {}),
+          ...(stale ? { stale: true } : {}),
         },
       },
     };
@@ -2020,13 +2017,10 @@ export class AgentRunner {
             const jobId = this.resolveJobIdForConversation(info.conversationId, info.meta);
             if (!jobId) return undefined;
             const existingActive = this.active.get(jobId);
-            if (existingActive?.source.approvalWake?.signalCallId && existingActive.source.approvalWake.signalCallId === info.callId) {
-              return undefined;
-            }
             const job = this.store.getJob(jobId);
             if (!job) return { block: "This task is no longer running." };
             if (job.pendingTaskId === Number(info.taskId)) {
-              const existing = job.pending ?? parsePending(this.store.approvalEvents(job.id)[0]?.data ?? null);
+              const existing = job.pending ?? this.store.activeApproval(job.id)?.pending;
               if (existing?.tool === info.toolName && (existing.signalCallId ?? existing.callId) === info.callId) return undefined;
               return { block: "The approved operation changed." };
             }
@@ -5931,16 +5925,44 @@ export class AgentRunner {
                 if (meta.approval.digest !== fingerprint) throw new SvcFailure("conflict", "The approved operation changed.");
                 return;
               }
-              const result = await tx.signal(taskId as TaskId, PolApprovalSignal, signalCallId, decision);
+              const input = asObject(target.input);
+              const call = input?.kind === "nested" ? asObject(input.call)?.id : input?.callId;
+              const state = target.state;
+              const waiting =
+                state.status === "sleeping"
+                  ? state.signals?.some(({ signal, key }) => signal === PolApprovalSignal.name && key === signalCallId)
+                  : (state.status === "pending" || state.status === "running") && asObject(state.checkpoint)?.phase === "call";
+              if (target.kind !== ToolTask.definition.name || call !== signalCallId || !waiting)
+                throw new SvcFailure("conflict", "This approval is no longer available.");
+              const result = await tx.signal(target.id, PolApprovalSignal, signalCallId, decision);
               if (result !== "delivered" && result !== "duplicate")
                 throw new SvcFailure("conflict", "This approval is no longer available.");
               meta.approval = { taskId, key: signalCallId, digest: fingerprint };
             }, ctx);
-            harness.resume();
             delete item.approvalWake;
           } else if (existing !== undefined && !changedMaterials) {
-            if (admitted && existing !== admitted.id) item.hadSteer = true;
-            await waitForInput(existing, admitted?.seq ?? item.promptSeq);
+            const id = live
+              ? existing
+              : await conv.commit(async (tx) => {
+                  const current = await tx.submission(existing);
+                  if (!current || current.type !== "input" || current.conversationId !== conv.id)
+                    throw new SvcFailure("conflict", "This message is no longer available.");
+                  if (current.status !== "queued") return existing;
+                  const { run, runFailure } = await tx.doc(LiveDoc, conv.id);
+                  if (run) return existing;
+                  const { items } = await tx.doc(InboxDoc, conv.id);
+                  if (
+                    current.requestId !== JSON.stringify([job.id, admitted?.seq ?? job.taskId]) ||
+                    runFailure?.reason !== "model_error" ||
+                    runFailure.inputs.includes(existing) ||
+                    !items.some((item) => item.id === existing) ||
+                    items.some((item) => item.mode !== "followUp")
+                  )
+                    throw new AgentInterruption("incomplete", "Check the previous reply before continuing.");
+                  return conv.admit(tx, { type: "continue" });
+                }, ctx);
+            if (admitted && id !== admitted.id) item.hadSteer = true;
+            await waitForInput(id, admitted?.seq ?? item.promptSeq);
           } else if (item.isResume && !changedMaterials && !item.hadSteer) {
             const view = await conv.context(ctx);
             const continuation = () => conv.submit({ type: "input", content: this.buildResumeContinuationPrompt(latestJob) }, ctx);

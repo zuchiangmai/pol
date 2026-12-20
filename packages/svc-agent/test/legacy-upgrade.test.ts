@@ -69,9 +69,10 @@ async function checkHistory(path: string) {
     expect(events.map((e) => e.seq)).toEqual([1, 2, 3, 4]);
     expect(store.eventsAfter("b", 0).map((e) => e.seq)).toEqual([1, 2]);
     expect(JSON.stringify(events)).not.toContain("Private change");
-    const approvals = store.approvalEvents("a");
-    expect(approvals.map((e) => e.seq)).toEqual([3, 4]);
-    expect(approvals[0]?.data).toContain("Private change");
+    expect(events.slice(2).map((e) => e.kind)).toEqual(["approval_req", "approval_res"]);
+    const approval = store.activeApproval("a");
+    expect(approval?.pending.input).toContain("Private change");
+    expect(approval?.decision).toMatchObject({ callId: "call", allow: true });
   } finally {
     await store.close();
   }
