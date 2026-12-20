@@ -845,11 +845,20 @@ export function eventsBundleOf(ctx: Ctx): {
     if (items.some((item) => item.status === "ok")) await load();
     return { items };
   };
+  const checkCapacity = (body: EventBody, space?: CitySpace) => {
+    if (space && space.cap > 0 && Math.max(body.cap ?? 0, body.plan ?? 0) > space.cap) {
+      throw refusal("Up to {n} people", { n: space.cap });
+    }
+  };
   const writeRules = async (x: Ev, fields: EvFields): Promise<void> => {
     if (Object.keys(fields).length === 0) return;
     const base = read?.bodies.get(x.id);
     if (!base) throw new Error("Event not found");
-    await write(x, bodyFor(fields, base, now(), undefined, ctx.city.source.getSnapshot()));
+    const body = bodyFor(fields, base, now(), undefined, ctx.city.source.getSnapshot());
+    if (fields.plan !== undefined && fields.plan !== null && body.kind !== "season") {
+      checkCapacity(body, matchCitySpace(snap.getSnapshot().city?.spaces, body.place, body.space));
+    }
+    await write(x, body);
   };
   const writeCapability = (x: Pick<Ev, "id" | "polis">, capability: CapabilityId, enabled: boolean): Promise<void> =>
     EventCapabilities.put(ctx.store, {
@@ -875,15 +884,37 @@ export function eventsBundleOf(ctx: Ctx): {
     files.set(kept.cid, refFile);
     return refFile;
   };
-  const checkSpaceSlot = (body: EventBody, spaces: readonly CitySpace[], holds: readonly CityHold[], eventRef?: string): void => {
-    if (!body.space) return;
-    const hit = spaceConflict(holds, body.space, body.start, body.end, eventRef ? { eventRef } : undefined);
-    if (!hit) return;
+  type Slot = Pick<CityHold, "by" | "space" | "start" | "end">;
+  const submitting = new Set<Slot>();
+  const writeInSpace = async (
+    body: EventBody,
+    spaces: readonly CitySpace[],
+    holds: readonly CityHold[],
+    commit: () => Promise<void>,
+    eventRef?: string,
+  ): Promise<void> => {
+    if (!body.space) return commit();
+    const space = spaces.find((sp) => sp.id === body.space);
+    const slot = { by: me(), space: body.space, start: body.start, end: body.end };
+    const overlaps = (h: Slot) => h.by === slot.by && h.space === slot.space && h.end > slot.start && h.start < slot.end;
+    const hit =
+      spaceConflict(holds, slot.space, slot.start, slot.end, eventRef ? { eventRef } : undefined) ??
+      holds.find((h) => h.standing === "wait" && h.ref !== eventRef && overlaps(h));
+    if (!hit) {
+      checkCapacity(body, space);
+      for (const active of submitting) if (overlaps(active)) throw refusal("This time slot is already booked.");
+      submitting.add(slot);
+      try {
+        return await commit();
+      } finally {
+        submitting.delete(slot);
+      }
+    }
     const rawZone = body.tz || hit.tz;
     const time = rawZone
       ? formatConflictSpan(hit.start, hit.end, rawZone)
       : `${clock(hit.start, ctx.clock.zone(hit.start))}–${clock(hit.end, ctx.clock.zone(hit.end))}`;
-    const spaceName = spaces.find((sp) => sp.id === body.space)?.name;
+    const spaceName = space?.name;
     const conflict: SpaceSlotConflict = {
       space: hit.space,
       ...(spaceName === undefined ? {} : { spaceName }),
@@ -893,7 +924,11 @@ export function eventsBundleOf(ctx: Ctx): {
       tz: rawZone,
       ...(hit.ref === "" ? {} : { ref: hit.ref }),
     };
-    throw Object.assign(refusal("This time is already taken ({time}).", { time }), { conflict });
+    const error =
+      hit.standing === "wait" && spaceName
+        ? refusal("{space}: booking awaits approval", { space: spaceName })
+        : refusal("This time is already taken ({time}).", { time });
+    throw Object.assign(error, { conflict });
   };
   const spaceState = async (): Promise<{ readonly spaces: readonly CitySpace[]; readonly holds: readonly CityHold[] }> => {
     await unitReady(slice);
@@ -1011,8 +1046,7 @@ export function eventsBundleOf(ctx: Ctx): {
       for (const who of next) if (!previous.has(who) && !x.going.has(who)) confirmed++;
       if (confirmed > body.cap) throw new Error("List full");
     }
-    checkSpaceSlot(body, spaces, holds, x.id);
-    await write(x, body);
+    await writeInSpace(body, spaces, holds, () => write(x, body), x.id);
   };
   const keepMarks = (key: "review" | "join"): void => {
     if (!marks) return;
@@ -1035,9 +1069,8 @@ export function eventsBundleOf(ctx: Ctx): {
     const file = await coverFile(fields.cover);
     const { spaces, holds } = await spaceState();
     const body = resolveSpace(bodyFor(fields, undefined, at, file, ctx.city.source.getSnapshot(), hosts), fields, undefined, spaces);
-    checkSpaceSlot(body, spaces, holds);
     const key = newKey(at, body.title);
-    await EventsTable.put(ctx.pod, { key, to: to(), body });
+    await writeInSpace(body, spaces, holds, () => EventsTable.put(ctx.pod, { key, to: to(), body }));
     return { id: ref(me(), key), key };
   };
 
@@ -1292,13 +1325,11 @@ export function eventsBundleOf(ctx: Ctx): {
       if (target === "cancelled") Object.assign(rest, { state: "cancelled", cancelled: true });
       else if (target === "live" || target === "ended" || target === "removed") rest.state = target;
       else if (target !== "upcoming") throw new Error(`no such state: ${target}`);
-      let nextBody: EventBody = rest;
       if (target === "upcoming" || target === "live") {
         const { spaces, holds } = await spaceState();
-        nextBody = resolveSpace(rest, {}, base, spaces);
-        checkSpaceSlot(nextBody, spaces, holds, x.id);
-      }
-      await write(x, nextBody);
+        const body = resolveSpace(rest, {}, base, spaces);
+        await writeInSpace(body, spaces, holds, () => write(x, body), x.id);
+      } else await write(x, rest);
       await load();
     },
     async setHosts(eventId, hosts) {
