@@ -16,11 +16,12 @@ import {
   type Harness,
   type HarnessInspection,
   InboxDoc,
-  type InputSubmissionDraft,
   LiveDoc,
   ProviderDoc,
   type Registry,
+  type SubmissionDraft,
   type SubmissionId,
+  type SubmissionRecord,
   type TaskId,
   type ToolExecutionResult,
   type ToolRegistration,
@@ -104,6 +105,7 @@ import {
   PolSessionMetaDoc,
   type PolSessionMetaState,
   PolWorkspaceDoc,
+  submissionKey,
 } from "./pi-extensions.ts";
 import {
   type AgentChatAnswer,
@@ -780,6 +782,7 @@ export class AgentRunner {
           });
           this.restoring.set(job.id, { promise, resolve });
         }
+        if (job.retryAt) this.store.updateJob(job.id, { retryAt: 0, updatedAt: job.updatedAt });
         this.enqueueTurn(this.recoverInput(job));
       }
     }
@@ -854,7 +857,7 @@ export class AgentRunner {
         isResume: false,
         ...approval,
         admitted: { id: input.id, seq },
-        ...(input.status === "done" && input.type === "input" ? { settledAnswer: input.answer } : {}),
+        ...(input.status === "done" && input.type !== "write" ? { settledAnswer: input.answer } : {}),
       };
     }
     if (approval) return approval;
@@ -3954,17 +3957,12 @@ export class AgentRunner {
     return out;
   }
 
-  private async latestReply(conv: Conversation, entryId?: EntryId, ctx = BACKGROUND_CONTEXT) {
-    const entries =
-      entryId === undefined
-        ? await conv.entries({}, 10, undefined, ctx)
-        : await conv.entries({ minEntryId: entryId, maxEntryId: entryId }, 1, undefined, ctx);
-    for (const entry of entries.items) {
-      const message = entry.model?.[0];
-      if (AssistantEntry.is(entry) && message?.role === "assistant")
-        return { message, ref: { conversationId: Number(entry.conversationId), entryId: Number(entry.id) } };
-    }
-    return undefined;
+  private async replyAt(conv: Conversation, entryId?: EntryId) {
+    if (entryId === undefined) return;
+    const [entry] = (await conv.entries({ minEntryId: entryId, maxEntryId: entryId }, 1, undefined, BACKGROUND_CONTEXT)).items;
+    const message = entry?.model?.[0];
+    if (entry && AssistantEntry.is(entry) && message?.role === "assistant")
+      return { message, ref: { conversationId: Number(entry.conversationId), entryId: Number(entry.id) } };
   }
 
   private conversationSettings(job: AgentJobRow, changedMaterials?: string): AgentChange {
@@ -4814,7 +4812,7 @@ export class AgentRunner {
     return (
       job.state === "queued" ||
       job.state === "waiting_approval" ||
-      (job.state === "running" && this.active.get(job.id)?.finishing === false)
+      (job.state === "running" && (this.pending.has(job.id) || this.active.get(job.id)?.finishing === false))
     );
   }
 
@@ -4924,14 +4922,20 @@ export class AgentRunner {
     await conv.configure(this.conversationSettings(job), withAbortSignal(signal, BACKGROUND_CONTEXT));
   }
 
-  private admitInput(conv: Conversation, job: AgentJobRow, seq: number | undefined, draft: InputSubmissionDraft, ctx = BACKGROUND_CONTEXT) {
-    const requestId = JSON.stringify([job.id, seq ?? job.taskId]);
+  private admitSubmission(
+    conv: Conversation,
+    job: AgentJobRow,
+    seq: number | undefined,
+    draft: Exclude<SubmissionDraft, { type: "write" }>,
+    ctx = BACKGROUND_CONTEXT,
+  ) {
+    const requestId = submissionKey(job.id, seq ?? job.taskId, draft.type);
     const digest = hashCommandInput({
       city: job.city,
       owner: job.owner,
       asker: job.asker,
       content: draft.content,
-      mode: draft.whenBusy ?? "steer",
+      mode: draft.type === "continue" ? draft.type : (draft.whenBusy ?? "steer"),
       ...(job.replyMode === "messages" ? { replyMode: job.replyMode } : {}),
     });
     return conv.commit(async (tx) => {
@@ -4944,8 +4948,15 @@ export class AgentRunner {
           throw new SvcFailure("conflict", "The original message has changed.");
         return previous.id;
       }
+      const boundary = draft.type === "continue" ? await tx.latestEntryId(conv.id) : undefined;
       const id = await conv.admit(tx, { ...draft, requestId });
-      meta.admission = { id, digest, ...(seq !== undefined ? { seq } : {}), ...(job.taskId ? { turn: job.taskId } : {}) };
+      meta.admission = {
+        id,
+        digest,
+        ...(boundary !== undefined ? { boundary } : {}),
+        ...(seq !== undefined ? { seq } : {}),
+        ...(job.taskId ? { turn: job.taskId } : {}),
+      };
       return id;
     }, ctx);
   }
@@ -5007,7 +5018,7 @@ export class AgentRunner {
               ? midTaskMessagePrompt(text, true, "pol_message_user")
               : text;
           const content: UserMessage["content"] = images?.length ? [{ type: "text", text: note }, ...images] : note;
-          await this.admitInput(
+          await this.admitSubmission(
             conv,
             job,
             seq,
@@ -5903,9 +5914,15 @@ export class AgentRunner {
       const live = reopening ? (await harness.snapshot(LiveDoc, conv.id, ctx))?.run : undefined;
       const admitted = item.admitted;
       const existing = live?.inputs.at(-1) ?? admitted?.id;
+      let outcome: SubmissionRecord | undefined;
+      let failedEntry: EntryId | undefined;
       const observation = harness.observeCommits({
         advance: ({ changes }) => {
           for (const change of changes) {
+            if (change.type === "submission" && change.value.conversationId === conv.id && change.value.type !== "write") {
+              if (change.value.status === "done" || change.value.status === "unanswered") outcome = change.value;
+              continue;
+            }
             if (change.type !== "entry" || change.value.conversationId !== conv.id) continue;
             const entry = change.value;
             const numericId = Number(entry.id);
@@ -5924,6 +5941,7 @@ export class AgentRunner {
               continue;
             }
             if (!AssistantEntry.is(entry) || msg.role !== "assistant") continue;
+            if (msg.stopReason === "error" || msg.stopReason === "aborted") failedEntry = entry.id;
             const yieldOutcome = activeTurn.pendingYieldOutcome;
             delete activeTurn.pendingYieldOutcome;
             if ((msg.stopReason === "error" || msg.stopReason === "aborted") && msg.content.length === 0) {
@@ -6010,13 +6028,16 @@ export class AgentRunner {
 
         let settledAnswerId: EntryId | undefined;
         let unansweredReason: string | undefined;
-        const waitForInput = async (id: SubmissionId, seq?: number) => {
+        const waitForInput = async (id: SubmissionId, seq?: number): Promise<void> => {
           const submission = await harness.submission(id, ctx);
           if (!submission) throw new SvcFailure("none", "This message is no longer available.");
           acceptSteers(seq);
           const settled = await submission.wait(waiting);
-          if (settled.status === "done" && settled.type !== "write") settledAnswerId = settled.answer;
-          else if (settled.status === "unanswered") unansweredReason = settled.reason;
+          if (settled.type === "continue" && settled.status === "unanswered" && settled.reason === "nothing_to_answer") {
+            const draft = { type: "input", content: this.buildResumeContinuationPrompt(latestJob) } as const;
+            return waitForInput(await this.admitSubmission(conv, latestJob, seq, draft, ctx), seq);
+          }
+          outcome ??= settled;
         };
 
         for (;;) {
@@ -6062,14 +6083,14 @@ export class AgentRunner {
               ? existing
               : await conv.commit(async (tx) => {
                   const current = await tx.submission(existing);
-                  if (!current || current.type !== "input" || current.conversationId !== conv.id)
+                  if (!current || current.type === "write" || current.conversationId !== conv.id)
                     throw new SvcFailure("conflict", "This message is no longer available.");
                   if (current.status !== "queued") return existing;
                   const { run, runFailure } = await tx.doc(LiveDoc, conv.id);
                   if (run) return existing;
                   const { items } = await tx.doc(InboxDoc, conv.id);
                   if (
-                    current.requestId !== JSON.stringify([job.id, admitted?.seq ?? job.taskId]) ||
+                    current.requestId !== submissionKey(job.id, admitted?.seq ?? job.taskId, current.type) ||
                     runFailure?.reason !== "model_error" ||
                     runFailure.inputs.includes(existing) ||
                     !items.some((item) => item.id === existing) ||
@@ -6081,19 +6102,8 @@ export class AgentRunner {
             if (admitted && id !== admitted.id) item.hadSteer = true;
             await waitForInput(id, admitted?.seq ?? item.promptSeq);
           } else if (item.isResume && !changedMaterials && !item.hadSteer) {
-            const view = await conv.context(ctx);
-            const continuation = () => conv.submit({ type: "input", content: this.buildResumeContinuationPrompt(latestJob) }, ctx);
-            const submission = view.messages.some((m) => m.role !== "system")
-              ? await conv.submit({ type: "continue" }, ctx).catch(() => {
-                  waiting.abortSignal?.throwIfAborted();
-                  return continuation();
-                })
-              : await continuation();
-            acceptSteers(item.promptSeq);
-            let settled = await submission.wait(waiting);
-            if (settled.status !== "done" && settled.reason === "nothing_to_answer") settled = await (await continuation()).wait(waiting);
-            if (settled.status === "done") settledAnswerId = settled.answer;
-            else unansweredReason = settled.reason;
+            const id = await this.admitSubmission(conv, latestJob, item.promptSeq, { type: "continue" }, ctx);
+            await waitForInput(id, item.promptSeq);
           } else {
             const basePrompt = changedMaterials
               ? this.store.recapPrompt(latestJob)
@@ -6111,7 +6121,7 @@ export class AgentRunner {
             } else this.pendingBootstraps.delete(latestJob.id);
             const content: UserMessage["content"] =
               inlineImages.length > 0 ? [{ type: "text", text: basePrompt }, ...inlineImages] : basePrompt;
-            const id = await this.admitInput(conv, latestJob, item.promptSeq, { type: "input", content }, ctx);
+            const id = await this.admitSubmission(conv, latestJob, item.promptSeq, { type: "input", content }, ctx);
             await waitForInput(id, item.promptSeq);
           }
           await conv.waitForIdle(waiting);
@@ -6119,11 +6129,10 @@ export class AgentRunner {
             await activeTurn.admitting;
             await conv.waitForIdle(waiting);
           }
-          if (item.hadSteer) {
-            settledAnswerId = undefined;
-          }
+          if (outcome?.status === "done" && outcome.type !== "write") settledAnswerId = outcome.answer;
+          if (outcome?.status === "unanswered") unansweredReason = outcome.reason;
 
-          if (editorialRun && unansweredReason !== "turn_limit" && unansweredReason !== "model_error") {
+          if (editorialRun && !unansweredReason) {
             const refreshedJob = this.store.getJob(job.id) ?? latestJob;
             const fresh = await this.refreshRecap(refreshedJob, editorialRun, refreshedJob.asker, rewritten);
             if (fresh) {
@@ -6134,6 +6143,8 @@ export class AgentRunner {
               await this.prepareJobSandbox(latestJob, activeTurn);
               conv = await this.ensureJobConversation(harness, latestJob, foreground, undefined, changedMaterials);
               delete activeTurn.conv;
+              outcome = undefined;
+              failedEntry = undefined;
               continue;
             }
           }
@@ -6153,19 +6164,23 @@ export class AgentRunner {
         }
 
         const storedIntr = this.lastJobInterruptions.get(job.id);
-        const reply = unansweredReason === "turn_limit" ? undefined : await this.latestReply(conv, settledAnswerId);
+        const reply = await this.replyAt(conv, unansweredReason ? failedEntry : settledAnswerId);
         const lastMsg = reply?.message;
         const interruption =
           unansweredReason === "turn_limit"
             ? new AgentInterruption("turn_steps", "step limit reached")
             : (storedIntr ??
-              (lastMsg?.stopReason === "error" || unansweredReason === "model_error"
-                ? !this.isReady()
-                  ? new AgentInterruption("provider_setup")
-                  : modelInterruption(new Error(lastMsg?.errorMessage || "Model generation failed."))
-                : lastMsg?.stopReason === "length"
-                  ? new AgentInterruption("output")
-                  : undefined));
+              (unansweredReason === "no_model"
+                ? new AgentInterruption("provider_setup")
+                : unansweredReason && unansweredReason !== "model_error"
+                  ? new AgentInterruption("incomplete")
+                  : lastMsg?.stopReason === "error" || unansweredReason === "model_error"
+                    ? !this.isReady()
+                      ? new AgentInterruption("provider_setup")
+                      : modelInterruption(new Error(lastMsg?.errorMessage || "Model generation failed."))
+                    : lastMsg?.stopReason === "length"
+                      ? new AgentInterruption("output")
+                      : undefined));
         if (interruption) {
           this.lastJobInterruptions.delete(job.id);
           await this.saveJobCheckpoint(

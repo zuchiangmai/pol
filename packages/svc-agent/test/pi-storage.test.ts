@@ -305,6 +305,8 @@ test("independent memory databases use native ordered receipts and reject invali
 
 test.each([
   "answer",
+  "retry",
+  "resume",
   "missing",
   "shown",
   "result",
@@ -320,7 +322,7 @@ test.each([
   "skip",
 ])(
   "process death at %s preserves the committed turn without repeating work",
-  (stage) => {
+  async (stage) => {
     const root = join(database(), "..");
     const invoke = (action: string) => {
       const child = spawnSync(process.execPath, [join(import.meta.dirname, "fixtures", "interrupt.ts"), root, stage, action], {
@@ -335,6 +337,13 @@ test.each([
       return JSON.parse(child.stdout.trim().split("\n").at(-1) ?? "");
     };
     invoke("interrupt");
+    if (stage === "retry") {
+      const disk = await AgentStore.open(agentDbPath(root));
+      const id = [...disk.runtime.interrupted.keys()][0]!;
+      const now = Date.now();
+      disk.updateJob(id, { state: "queued", capacityAttempts: 1, retryAt: now, updatedAt: now });
+      await disk.close();
+    }
     const result = invoke(stage === "wait" ? "approve" : "resume");
     const approved = ["result", "resultLive", "resultShown", "wait", "decision", "signal", "steers"].includes(stage);
     const stopped = stage === "stop" || stage === "skip";
@@ -344,7 +353,8 @@ test.each([
       expect(result.events.filter((kind: string) => kind === "tool_result")).toHaveLength(1);
       expect(result.events.filter((kind: string) => kind === "assistant")).toHaveLength(1);
     }
-    if (!stopped) expect(result.text).toBe(["answer", "missing", "shown"].includes(stage) ? "Already answered." : "Combined.");
+    if (!stopped)
+      expect(result.text).toBe(["answer", "missing", "shown", "retry", "resume"].includes(stage) ? "Already answered." : "Combined.");
     if (["answer", "missing", "shown"].includes(stage)) {
       expect(result.events.filter((kind: string) => kind === "assistant")).toHaveLength(1);
       expect(result.events.filter((kind: string) => kind === "user")).toHaveLength(1);
@@ -354,13 +364,15 @@ test.each([
     expect(result.queued).toBe(0);
     expect(invoke("resume")).toEqual(result);
     expect(readFileSync(join(root, "calls"), "utf8").trim().split("\n")).toEqual(
-      stage === "steers"
-        ? ["request", "Please assist.|Again", "Please assist.|Again|Again|Later"]
-        : stage === "child"
-          ? ["request", "child", "child", "summary"]
-          : approved || stage === "resultShort"
-            ? ["request", "summary"]
-            : ["request"],
+      stage === "resume"
+        ? ["request", "request"]
+        : stage === "steers"
+          ? ["request", "Please assist.|Again", "Please assist.|Again|Again|Later"]
+          : stage === "child"
+            ? ["request", "child", "child", "summary"]
+            : approved || stage === "resultShort"
+              ? ["request", "summary"]
+              : ["request"],
     );
   },
   70000,

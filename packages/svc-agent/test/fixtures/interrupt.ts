@@ -15,6 +15,7 @@ const owner = { asker, to: city };
 const storage = new Storage(root);
 const store = await AgentStore.open(agentDbPath(root));
 const queued: number[] = [];
+let failOnce = stage === "resume" && action === "interrupt";
 if (action === "resume")
   store.runtime.harness.observeCommits({
     advance: ({ changes }) => {
@@ -53,9 +54,13 @@ const { provider, runner } = agentProvider({
         return { ...reply, text: "Combined." };
       }
       appendFileSync(join(root, "calls"), child ? "child\n" : last?.role === "tool" ? "summary\n" : "request\n");
+      if (failOnce) {
+        failOnce = false;
+        throw new Error("Request failed.");
+      }
       if (child) return { ...reply, text: "Research complete." };
       if (last?.role === "tool") return { ...reply, text: "Combined." };
-      if (stage === "answer" || stage === "missing" || stage === "shown") return { ...reply, text: "Already answered." };
+      if (["answer", "missing", "shown", "retry", "resume"].includes(stage)) return { ...reply, text: "Already answered." };
       if (stage === "resultShort") {
         return {
           ...reply,
@@ -99,8 +104,7 @@ if (action === "interrupt") {
         if (c.type === "submission" && c.value.status === "done") {
           if (
             stage === "result" ||
-            stage === "answer" ||
-            stage === "missing" ||
+            ["answer", "missing", "retry", "resume"].includes(stage) ||
             (stage === "child" && c.value.requestId?.startsWith("child:"))
           )
             kill();
@@ -134,6 +138,10 @@ if (action === "interrupt") {
   await runner.drain();
   if (stage === "wait") kill();
   const job = store.getJob(String(started.job));
+  if (stage === "resume" && job) {
+    runner.say(asker, job.id, `/resume ${store.maxEventSeq(job.id)}`);
+    await runner.drain();
+  }
   if (!job?.pending) throw new Error("Missing approval at interruption.");
   if (stage === "steers" || stage === "stop" || stage === "skip") {
     for (const text of ["Again", "Again", "/followup Later"]) await provider.call("say", { job: job.id, text }, owner);
