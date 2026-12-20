@@ -363,6 +363,7 @@ test("routed hub mode forwards real pi-ai events across turns and isolates faile
   const turn1 = await stream1.result();
   expect(seenTextDeltas).toEqual([]);
   expect(turn1.stopReason).toBe("toolUse");
+  expect(turn1).toMatchObject({ responseId: "c1", rawStopReason: "tool_calls", provider: "deepseek" });
   expect(turn1.content).toEqual([
     { type: "thinking", thinking: "First reasoning.", thinkingSignature: "reasoning_content" },
     { type: "toolCall", id: "call_1", name: "lookup", arguments: { q: "zu" } },

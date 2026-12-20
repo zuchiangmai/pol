@@ -117,7 +117,7 @@ export function chatAttempt(options: {
       const raw = billing && !res.ok ? res.clone() : undefined;
       const report: StreamUsage = { usage: {} };
       const streaming =
-        !!(req.onDelta || req.onThinkingDelta || req.onToolCallDelta) &&
+        !!(req.onDelta || req.onThinkingDelta || req.onToolCallDelta || req.onPiAiEvent) &&
         res.headers.get("content-type")?.toLowerCase().includes("text/event-stream") &&
         res.body;
       let data: Record<string, unknown> | undefined;

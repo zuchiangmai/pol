@@ -4,6 +4,7 @@ import {
   type AssistantMessageEvent,
   type AssistantMessageEventStream,
   calculateCost,
+  contentText,
   createAssistantMessageEventStream,
   createModels,
   getCurrentSystemPrompt,
@@ -13,9 +14,9 @@ import {
   type ModelCost,
   type Models,
   type Provider,
+  parseToolCallArguments,
   type SimpleStreamOptions,
   type StreamOptions,
-  type TextContent,
   type ThinkingContent,
   type ToolCall,
   type TranscriptContext,
@@ -122,16 +123,6 @@ export function agentBilling(
   };
 }
 
-interface ToolCallWire {
-  readonly id: string;
-  readonly type: "function";
-  readonly thoughtSignature?: string;
-  readonly function: {
-    readonly name: string;
-    readonly arguments: string;
-  };
-}
-
 export interface PolPiToolDefinitionWire {
   readonly type: "function";
   readonly function: {
@@ -218,15 +209,6 @@ function toWireToolName(name: string): string {
   return BUILTIN_CODING_TOOLS.has(name) || name.startsWith("pol_") ? name : `pol_${name}`;
 }
 
-function serializeToolCallArguments(args: unknown): string {
-  if (args === undefined) return "{}";
-  try {
-    return JSON.stringify(args) ?? "{}";
-  } catch {
-    return "{}";
-  }
-}
-
 function convertTranscript(
   messages: readonly Message[],
   resolveWireToolSchema?: (toolName: string) => Record<string, unknown> | undefined,
@@ -265,47 +247,26 @@ function convertTranscript(
     if (msg.role === "system") continue;
     if (msg.role !== "toolResult") flushToolImages();
     if (msg.role === "user") {
-      if (typeof msg.content === "string") {
-        out.push({ role: "user", content: msg.content });
-      } else {
-        const images: string[] = [];
-        const textLines: string[] = [];
-        for (const block of msg.content) {
-          if (block.type === "text") textLines.push(block.text);
-          else if (block.type === "image") images.push(`data:${block.mimeType};base64,${block.data}`);
-        }
-        out.push({ role: "user", content: textLines.join("\n"), ...(images.length > 0 ? { images } : {}) });
-      }
+      const images =
+        typeof msg.content === "string"
+          ? []
+          : msg.content.filter((b) => b.type === "image").map((b) => `data:${b.mimeType};base64,${b.data}`);
+      out.push({ role: "user", content: contentText(msg.content), ...(images.length ? { images } : {}) });
     } else if (msg.role === "assistant") {
-      const textParts: string[] = [];
-      const thinkingBlocks: ThinkingContent[] = [];
-      const calls: ToolCallWire[] = [];
-      for (const block of msg.content) {
-        if (block.type === "thinking") {
-          if (block.thinking.length > 0 || block.thinkingSignature || block.redacted) {
-            thinkingBlocks.push({
-              type: "thinking",
-              thinking: block.thinking,
-              ...(block.thinkingSignature !== undefined ? { thinkingSignature: block.thinkingSignature } : {}),
-              ...(block.redacted !== undefined ? { redacted: block.redacted } : {}),
-            });
-          }
-        } else if (block.type === "text" && block.text.length > 0) {
-          textParts.push(block.text);
-        } else if (block.type === "toolCall") {
-          calls.push({
-            id: block.id,
-            type: "function",
-            ...(block.thoughtSignature ? { thoughtSignature: block.thoughtSignature } : {}),
-            function: { name: toWireToolName(block.name), arguments: serializeToolCallArguments(block.arguments) },
-          });
-        }
-      }
+      const thinking = msg.content.filter((b) => b.type === "thinking").filter((b) => b.thinking || b.thinkingSignature || b.redacted);
+      const calls = msg.content
+        .filter((b) => b.type === "toolCall")
+        .map((b) => ({
+          id: b.id,
+          type: "function",
+          ...(b.thoughtSignature ? { thoughtSignature: b.thoughtSignature } : {}),
+          function: { name: toWireToolName(b.name), arguments: JSON.stringify(b.arguments) },
+        }));
       out.push({
         role: "assistant",
-        content: textParts.join("\n"),
-        ...(thinkingBlocks.length > 0 ? { thinking: thinkingBlocks } : {}),
-        ...(calls.length > 0 ? { tool_calls: calls } : {}),
+        content: contentText(msg.content),
+        ...(thinking.length ? { thinking } : {}),
+        ...(calls.length ? { tool_calls: calls } : {}),
       });
     } else if (msg.role === "toolResult") {
       const texts: string[] = [];
@@ -330,46 +291,41 @@ function convertTranscript(
   return { stored: out, tools, activeToolNames };
 }
 
-function parseToolCallArgs(raw: string): Record<string, unknown> {
-  try {
-    return asObject(JSON.parse(raw || "{}")) ?? {};
-  } catch {
-    return {};
-  }
+function localToolCall(block: ToolCall, active: ReadonlySet<string>, fallbackId: string): ToolCall {
+  const bare = block.name.startsWith("pol_") ? block.name.slice(4) : block.name;
+  const name = !active.has(block.name) && active.has(bare) ? bare : block.name;
+  const args = block.arguments;
+  const oldText = args.oldText;
+  const edit = name === "edit" && typeof oldText === "string" && !Array.isArray(args.edits);
+  return {
+    ...block,
+    id: block.id || fallbackId,
+    name,
+    arguments: edit
+      ? {
+          ...(args.path !== undefined ? { path: args.path } : {}),
+          edits: [{ oldText, newText: typeof args.newText === "string" ? args.newText : "" }],
+        }
+      : args,
+  };
 }
 
-function cloneJsonValue(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(cloneJsonValue);
-  if (value && typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value)) {
-      if (v !== undefined) out[k] = cloneJsonValue(v);
-    }
-    return out;
+function completedContent(answer: AgentChatAnswer): AssistantMessage["content"] {
+  const blocks: AssistantMessage["content"] = [...(answer.thinking ?? [])];
+  if (answer.text) blocks.push({ type: "text", text: answer.text });
+  for (const raw of answer.calls ?? []) {
+    const call = asObject(raw);
+    const fn = asObject(call?.function);
+    if (typeof fn?.name !== "string" || !fn.name) continue;
+    blocks.push({
+      type: "toolCall",
+      id: typeof call?.id === "string" ? call.id : "",
+      name: fn.name,
+      ...parseToolCallArguments(typeof fn.arguments === "string" ? fn.arguments : undefined),
+      ...(typeof call?.thoughtSignature === "string" && { thoughtSignature: call.thoughtSignature }),
+    });
   }
-  return value;
-}
-
-function normalizeIncomingToolCall(
-  rawName: string,
-  parsedArgs: Record<string, unknown>,
-  activeToolNames: ReadonlySet<string>,
-): { readonly name: string; readonly args: Record<string, unknown> } {
-  let name = rawName;
-  if (!activeToolNames.has(name) && name.startsWith("pol_")) {
-    const bare = name.slice(4);
-    if (activeToolNames.has(bare)) name = bare;
-  }
-  if (name === "edit" && typeof parsedArgs.oldText === "string" && !Array.isArray(parsedArgs.edits)) {
-    return {
-      name,
-      args: {
-        ...(parsedArgs.path !== undefined ? { path: cloneJsonValue(parsedArgs.path) } : {}),
-        edits: [{ oldText: parsedArgs.oldText, newText: typeof parsedArgs.newText === "string" ? parsedArgs.newText : "" }],
-      },
-    };
-  }
-  return { name, args: cloneJsonValue(parsedArgs) as Record<string, unknown> };
+  return blocks;
 }
 
 function buildUsage(model: Model<Api>, answer: AgentChatAnswer): Usage {
@@ -521,127 +477,66 @@ export function createPolPiModels(options: PolPiModelsOptions): Models {
       timestamp: Date.now(),
     };
 
-    const snapshotOutput = (): AssistantMessage => ({
-      ...output,
-      content: output.content.map((b) =>
-        b.type === "toolCall" ? { ...b, arguments: cloneJsonValue(b.arguments) as ToolCall["arguments"] } : { ...b },
-      ),
-    });
-
     const emitError = (reason: "aborted" | "error", message: string) => {
       output.stopReason = reason;
       output.errorMessage = message;
-      const failed = snapshotOutput();
-      stream.push({ type: "error", reason, error: failed });
-      stream.end(failed);
+      stream.push({ type: "error", reason, error: output });
     };
 
     void (async () => {
-      stream.push({ type: "start", partial: snapshotOutput() });
+      stream.push({ type: "start", partial: { ...output } });
       if (signal?.aborted) {
         emitError("aborted", "Request aborted");
         return;
       }
 
-      const { stored, tools, activeToolNames } = convertTranscript(context.messages, (toolName) =>
-        options.resolveWireToolSchema?.(toolName, streamOptions?.sessionId),
-      );
-      const slot = resolveSlot(model.id, streamOptions?.sessionId, options.resolveSlotForSession);
-      const reasoningOpt = streamOptions && "reasoning" in streamOptions ? streamOptions.reasoning : undefined;
-      const think = reasoningOpt !== undefined && reasoningOpt !== "minimal";
-      const reasoningEnabled = think && model.reasoning !== false;
-      const explicitMaxTokens = streamOptions?.maxTokens !== undefined;
-      const maxTokens = resolveCompletionMaxTokens(
-        model.maxTokens,
-        undefined,
-        streamOptions?.maxTokens,
-        reasoningEnabled,
-        model.contextWindow,
-        reasoningEnabled ? undefined : 8_000,
-      );
-
-      let sawPiAiEvents = false;
-      const openBlocks = new Set<number>();
-      const rawBlocks = new Map<number, TextContent | ThinkingContent | ToolCall>();
-
-      const mapBlock = (
-        b: TextContent | ThinkingContent | ToolCall,
-        idx: number,
-        finalCall = false,
-      ): TextContent | ThinkingContent | ToolCall => {
-        if (b.type === "thinking") {
-          return {
-            type: "thinking",
-            thinking: b.redacted ? "" : b.thinking,
-            ...(b.thinkingSignature ? { thinkingSignature: b.thinkingSignature } : {}),
-            ...(b.redacted ? { redacted: true } : {}),
-          };
-        }
-        if (b.type === "text") return { ...b };
-        const parsedArgs = (asObject(b.arguments) ?? {}) as Record<string, unknown>;
-        const normalized = normalizeIncomingToolCall(b.name, parsedArgs, activeToolNames);
-        return {
-          ...b,
-          id: finalCall ? b.id || `call_${idx}` : b.id,
-          name: b.name ? normalized.name : "",
-          arguments: normalized.args as ToolCall["arguments"],
-        };
-      };
-
-      const closeOpenBlocks = () => {
-        for (const idx of openBlocks) {
-          const b = output.content[idx];
-          if (!b) continue;
-          if (b.type === "thinking") {
-            stream.push({ type: "thinking_end", contentIndex: idx, content: b.thinking, partial: snapshotOutput() });
-          } else if (b.type === "text") {
-            stream.push({ type: "text_end", contentIndex: idx, content: b.text, partial: snapshotOutput() });
-          } else if (b.type === "toolCall") {
-            const finalized = mapBlock(rawBlocks.get(idx) ?? b, idx, true) as ToolCall;
-            output.content[idx] = finalized;
-            stream.push({
-              type: "toolcall_end",
-              contentIndex: idx,
-              toolCall: { ...finalized, arguments: cloneJsonValue(finalized.arguments) as ToolCall["arguments"] },
-              partial: snapshotOutput(),
-            });
-          }
-        }
-        openBlocks.clear();
-        rawBlocks.clear();
-      };
-
-      const onPiAiEvent = (ev: AssistantMessageEvent) => {
-        if (signal?.aborted || ev.type === "done" || ev.type === "error") return;
-        if (ev.type === "start") {
-          closeOpenBlocks();
-          output.content.length = 0;
-          return;
-        }
-        sawPiAiEvents = true;
-        const idx = ev.contentIndex;
-        const src = ev.partial.content[idx];
-        if (src) rawBlocks.set(idx, src);
-        const mapped = src ? mapBlock(src, idx, ev.type === "toolcall_end") : undefined;
-        if (mapped) output.content[idx] = mapped;
-        if (ev.type.endsWith("_start")) openBlocks.add(idx);
-        else if (ev.type.endsWith("_end")) {
-          openBlocks.delete(idx);
-          rawBlocks.delete(idx);
-        }
-        const partial = snapshotOutput();
-        stream.push(
-          ev.type === "toolcall_end" && mapped?.type === "toolCall"
-            ? {
-                ...ev,
-                toolCall: { ...mapped, arguments: cloneJsonValue(mapped.arguments) as ToolCall["arguments"] },
-                partial,
-              }
-            : { ...ev, partial },
-        );
-      };
-
       try {
+        const { stored, tools, activeToolNames } = convertTranscript(context.messages, (toolName) =>
+          options.resolveWireToolSchema?.(toolName, streamOptions?.sessionId),
+        );
+        const slot = resolveSlot(model.id, streamOptions?.sessionId, options.resolveSlotForSession);
+        const reasoningOpt = streamOptions && "reasoning" in streamOptions ? streamOptions.reasoning : undefined;
+        const think = reasoningOpt !== undefined && reasoningOpt !== "minimal";
+        const reasoningEnabled = think && model.reasoning !== false;
+        const explicitMaxTokens = streamOptions?.maxTokens !== undefined;
+        const maxTokens = resolveCompletionMaxTokens(
+          model.maxTokens,
+          undefined,
+          streamOptions?.maxTokens,
+          reasoningEnabled,
+          model.contextWindow,
+          reasoningEnabled ? undefined : 8_000,
+        );
+
+        let latest: AssistantMessage | undefined;
+        const pending = new Set<number>();
+        const local = (message: AssistantMessage, final = false): AssistantMessage => ({
+          ...message,
+          content: message.content.map((b, i) =>
+            b.type === "toolCall"
+              ? localToolCall(b, activeToolNames, final ? `call_${i}` : "")
+              : b.type === "thinking" && b.redacted
+                ? { ...b, thinking: "" }
+                : { ...b },
+          ),
+        });
+        const onPiAiEvent = (ev: AssistantMessageEvent) => {
+          if (signal?.aborted || ev.type === "error" || ev.type === "start") return;
+          if (ev.type === "done") {
+            latest = ev.message;
+            return;
+          }
+          latest = ev.partial;
+          if (ev.type === "toolcall_start") pending.add(ev.contentIndex);
+          if (ev.type === "toolcall_end") pending.delete(ev.contentIndex);
+          const partial = local(ev.partial, ev.type === "toolcall_end");
+          stream.push(
+            ev.type === "toolcall_end"
+              ? { ...ev, partial, toolCall: localToolCall(ev.toolCall, activeToolNames, `call_${ev.contentIndex}`) }
+              : { ...ev, partial },
+          );
+        };
+
         await options.beforeInvoke?.({ slot, ...(streamOptions?.sessionId ? { sessionId: streamOptions.sessionId } : {}) });
         const answer = await options.invoke({
           messages: stored,
@@ -663,67 +558,29 @@ export function createPolPiModels(options: PolPiModelsOptions): Models {
           return;
         }
 
-        if (!sawPiAiEvents) {
-          for (const item of answer.thinking ?? []) {
-            const block: ThinkingContent = {
-              type: "thinking",
-              thinking: item.thinking,
-              ...(item.thinkingSignature !== undefined ? { thinkingSignature: item.thinkingSignature } : {}),
-              ...(item.redacted !== undefined ? { redacted: item.redacted } : {}),
-            };
-            const contentIndex = output.content.push(block) - 1;
-            stream.push({ type: "thinking_start", contentIndex, partial: snapshotOutput() });
-            if (block.thinking.length > 0) {
-              stream.push({ type: "thinking_delta", contentIndex, delta: block.thinking, partial: snapshotOutput() });
-            }
-            stream.push({ type: "thinking_end", contentIndex, content: block.thinking, partial: snapshotOutput() });
-          }
-          if (answer.text) {
-            const block: TextContent = { type: "text", text: answer.text };
-            const contentIndex = output.content.push(block) - 1;
-            stream.push({ type: "text_start", contentIndex, partial: snapshotOutput() });
-            stream.push({ type: "text_delta", contentIndex, delta: answer.text, partial: snapshotOutput() });
-            stream.push({ type: "text_end", contentIndex, content: answer.text, partial: snapshotOutput() });
-          }
-          for (const rawCall of answer.calls ?? []) {
-            const callObj = asObject(rawCall);
-            const fnObj = asObject(callObj?.function);
-            const rawName = typeof fnObj?.name === "string" ? fnObj.name : "";
-            if (!rawName) continue;
-            const rawArgStr = typeof fnObj?.arguments === "string" ? fnObj.arguments : "{}";
-            const thoughtSignature = typeof callObj?.thoughtSignature === "string" ? callObj.thoughtSignature : undefined;
-            const normalized = normalizeIncomingToolCall(rawName, parseToolCallArgs(rawArgStr), activeToolNames);
-            const toolBlock: ToolCall = {
-              type: "toolCall",
-              id: typeof callObj?.id === "string" && callObj.id ? callObj.id : `call_${output.content.length}`,
-              name: normalized.name,
-              arguments: {},
-              ...(thoughtSignature ? { thoughtSignature } : {}),
-            };
-            const contentIndex = output.content.push(toolBlock) - 1;
-            stream.push({ type: "toolcall_start", contentIndex, partial: snapshotOutput() });
-            toolBlock.arguments = normalized.args as ToolCall["arguments"];
-            if (rawArgStr.length > 0) {
-              stream.push({ type: "toolcall_delta", contentIndex, delta: rawArgStr, partial: snapshotOutput() });
-            }
-            stream.push({
-              type: "toolcall_end",
-              contentIndex,
-              toolCall: { ...toolBlock, arguments: cloneJsonValue(toolBlock.arguments) as ToolCall["arguments"] },
-              partial: snapshotOutput(),
-            });
-          }
-        } else {
-          closeOpenBlocks();
+        const message = local(latest ?? { ...output, content: completedContent(answer) }, true);
+        for (const contentIndex of pending) {
+          const toolCall = message.content[contentIndex];
+          if (toolCall?.type === "toolCall") stream.push({ type: "toolcall_end", contentIndex, toolCall, partial: message });
         }
-
-        const stopReason = output.content.some((b) => b.type === "toolCall") ? "toolUse" : answer.cut ? "length" : "stop";
-        output.stopReason = stopReason;
-        if (answer.model) output.responseModel = answer.model;
-        output.usage = buildUsage(model, answer);
-        const completed = snapshotOutput();
-        stream.push({ type: "done", reason: stopReason, message: completed });
-        stream.end(completed);
+        const stopReason =
+          message.stopReason === "stop" || message.stopReason === "length" || message.stopReason === "toolUse"
+            ? message.stopReason
+            : answer.cut
+              ? "length"
+              : message.content.some((b) => b.type === "toolCall")
+                ? "toolUse"
+                : "stop";
+        stream.push({
+          type: "done",
+          reason: stopReason,
+          message: {
+            ...message,
+            stopReason,
+            ...(answer.model ? { responseModel: answer.model } : {}),
+            usage: buildUsage(model, answer),
+          },
+        });
       } catch (cause) {
         const isAbort = Boolean(signal?.aborted);
         emitError(isAbort ? "aborted" : "error", cause instanceof Error ? cause.message : String(cause));
