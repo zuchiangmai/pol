@@ -13,6 +13,7 @@ import {
   fillPage,
   hasHead,
   headOf,
+  isKnownSpaShellRoute,
   isPublicMarkdownRoute,
   isScriptlessCrawlerUa,
   jsonFeedText,
@@ -23,6 +24,7 @@ import {
   type Place,
   pathOf,
   prefersMarkdown,
+  renderCityManifest,
   robotsTxt,
   sitemapXml,
   siteOf,
@@ -54,10 +56,12 @@ const PAGE = [
 test("the city's name is the title, the site's name and og:title; its description the description and og:description", () => {
   const head = headOf({ name: "ZuChiangMai", about: "A city in Chiang Mai." }, home);
   expect(head.title).toBe("ZuChiangMai");
+  expect(head.appTitle).toBe("ZuChiangMai");
   expect(head.indexed).toBe(true);
   expect(head.tags).toEqual([
     '<meta name="description" content="A city in Chiang Mai.">',
     '<meta property="og:site_name" content="ZuChiangMai">',
+    '<meta name="application-name" content="ZuChiangMai">',
     '<meta property="og:title" content="ZuChiangMai">',
     '<meta property="og:description" content="A city in Chiang Mai.">',
     '<meta property="og:type" content="website">',
@@ -102,9 +106,11 @@ test("an empty name, or no card: the built title stays, and nothing names the si
   for (const card of [{ name: "" }, { name: "  " }, undefined]) {
     const head = headOf(card, home);
     expect(head.title).toBeUndefined();
+    expect(head.appTitle).toBeUndefined();
     const page = fillPage(PAGE, head);
     expect(page).toContain("<title>城</title>");
     expect(page).not.toContain("og:site_name");
+    expect(page).not.toContain("application-name");
     expect(page).not.toContain("og:title");
     expect(page).not.toContain("application/ld+json");
     expect(page).toContain('<link rel="canonical" href="https://zuchiangmai.com/">');
@@ -177,7 +183,7 @@ const ROBOTS_RULES = [
   "Disallow: /.well-known/zu-blob/",
 ].join("\n");
 
-const ROBOTS_INDEXED = `User-agent: *\nContent-Signal: search=yes, ai-input=yes, ai-train=no\n${ROBOTS_RULES}`;
+const ROBOTS_INDEXED = `User-agent: *\nContent-Signal: search=yes, ai-input=yes, ai-train=yes\n${ROBOTS_RULES}`;
 const ROBOTS_UNINDEXED = `User-agent: *\n${ROBOTS_RULES}`;
 
 test("robots.txt allows public pages, preview assets, and read endpoints, disallows sync and service endpoints, and emits Content-Signal and Sitemap while indexed", () => {
@@ -335,14 +341,23 @@ test("a personal page uses the author's own image, icon and title while retainin
 test("the community manifest stays on the city page and out of personal pages", () => {
   const manifest = '<LINK rel=manifest href="/manifest.webmanifest">';
   const body = '<body><link rel=icon href="/example.png"></body>';
-  const built = `<head>${manifest}<link rel="shortcut icon" href="/city.png"><link rel=APPLE-TOUCH-ICON href="/touch.png"><meta name="apple-mobile-web-app-title" content="City"></head>${body}`;
-  const card = { name: "City" };
-  expect(fillPage(built, headOf(card, home))).toContain(manifest);
+  const built = `<head>${manifest}<link rel="shortcut icon" href="/city.png"><link rel=APPLE-TOUCH-ICON href="/touch.png"><meta name="apple-mobile-web-app-title" content="Polis" /></head>${body}`;
+  const card = { name: "Harbor & Co", tagline: "Open port" };
+  const cityHome = fillPage(built, headOf(card, home));
+  expect(cityHome).toContain(manifest);
+  expect(cityHome).toContain('<meta name="apple-mobile-web-app-title" content="Harbor &amp; Co">');
+  expect(cityHome).toContain('<meta name="application-name" content="Harbor &amp; Co">');
+  const citySubpage = fillPage(
+    built,
+    headOf(card, { ...home, path: "/events" }, { personal: false, title: "Events", description: "Gatherings.", article: false }),
+  );
+  expect(citySubpage).toContain('<meta name="apple-mobile-web-app-title" content="Harbor &amp; Co">');
+  expect(citySubpage).toContain('<meta name="application-name" content="Harbor &amp; Co">');
   const page = fillPage(
     built,
     headOf(card, { ...home, path: "/@river" }, { author: "River", title: "Reeds & Water", description: "Marshes", article: false }),
   );
-  expect(page).not.toMatch(/manifest|city|touch.png/i);
+  expect(page).not.toMatch(/manifest|Harbor|touch.png|application-name/i);
   expect(page).toContain('name="apple-mobile-web-app-title" content="Reeds &amp; Water"');
   expect(page).toContain(body);
 });
@@ -777,7 +792,16 @@ test("fallback markdown, llms.txt, Atom 1.0, JSON Feed 1.1, and AgentMap v2 form
 
   const llms = cityLlmsTxt(card, SITE);
   expect(llms.startsWith("# Harbor Commons\n\n> Open port")).toBe(true);
+  expect(llms).toContain(`Official website: ${SITE}/`);
+  expect(llms).toContain(`- [Website](${SITE}/): Canonical web home for Harbor Commons`);
   expect(llms).toContain(`- [Home](${SITE}/index.md): Open port`);
+  expect(llms).toContain(`- [JSON Feed](${SITE}/feed.json): JSON Feed 1.1 stream of public works and events`);
+  expect(llms).toContain(`- [Sitemap](${SITE}/sitemap.xml): Complete public URL index`);
+  expect(llms).toContain(`- [Agent Map](${SITE}/.well-known/agent.json): Read-only machine page directory`);
+  const offlineLlms = cityLlmsTxt(undefined, undefined);
+  expect(offlineLlms).not.toContain("Official website:");
+  expect(offlineLlms).not.toContain("- [Website](");
+  expect(offlineLlms).toContain("- [Sitemap](/sitemap.xml): Complete public URL index");
 
   const emptyFeed = emptyCityFeed(card, SITE, "/.well-known/pol-head/logo?v=1234");
   const populatedFeed = {
@@ -826,4 +850,181 @@ test("fallback markdown, llms.txt, Atom 1.0, JSON Feed 1.1, and AgentMap v2 form
       },
     ],
   });
+});
+
+test("renderCityManifest aligns manifest name, short_name, description, and versioned icons dynamically from card", () => {
+  const raw = JSON.stringify({
+    name: "Polis",
+    short_name: "Polis",
+    description: "Your identity, cities, events, and records, signed by you.",
+    id: "/",
+    start_url: "/",
+    icons: [
+      { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
+      { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+      { src: "/custom.png", sizes: "64x64", type: "image/png" },
+    ],
+  });
+
+  const full = JSON.parse(
+    renderCityManifest(raw, { name: " Harbor Commons ", tagline: "Open port", about: "Civic research hub." }, "0123456789abcdef"),
+  ) as Record<string, unknown>;
+  expect(full).toMatchObject({
+    name: "Harbor Commons",
+    short_name: "Harbor Commons",
+    description: "Civic research hub.",
+    icons: [
+      { src: "/icon-192.png?v=0123456789abcdef", sizes: "192x192", type: "image/png" },
+      { src: "/icon-512.png?v=0123456789abcdef", sizes: "512x512", type: "image/png", purpose: "any" },
+      { src: "/custom.png", sizes: "64x64", type: "image/png" },
+    ],
+  });
+
+  const taglineFallback = JSON.parse(renderCityManifest(raw, { name: "Harbor Commons", tagline: "Open port" })) as Record<string, unknown>;
+  expect(taglineFallback.name).toBe("Harbor Commons");
+  expect(taglineFallback.short_name).toBe("Harbor Commons");
+  expect(taglineFallback.description).toBe("Open port");
+  expect(taglineFallback.icons).toEqual([
+    { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
+    { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+    { src: "/custom.png", sizes: "64x64", type: "image/png" },
+  ]);
+
+  const keepBuiltDesc = JSON.parse(renderCityManifest(raw, { name: "Harbor Commons" })) as Record<string, unknown>;
+  expect(keepBuiltDesc.description).toBe("Your identity, cities, events, and records, signed by you.");
+
+  const minimal = JSON.parse(renderCityManifest(JSON.stringify({ name: "Polis", id: "/" }), { name: "Harbor", about: "Hub" })) as Record<
+    string,
+    unknown
+  >;
+  expect(minimal).toEqual({ name: "Harbor", id: "/" });
+
+  const unnamed = JSON.parse(renderCityManifest(raw, { name: "  " }, "fedcba9876543210")) as Record<string, unknown>;
+  expect(unnamed.name).toBe("Polis");
+  expect(unnamed.short_name).toBe("Polis");
+  expect(unnamed.icons).toEqual([
+    { src: "/icon-192.png?v=fedcba9876543210", sizes: "192x192", type: "image/png" },
+    { src: "/icon-512.png?v=fedcba9876543210", sizes: "512x512", type: "image/png", purpose: "any" },
+    { src: "/custom.png", sizes: "64x64", type: "image/png" },
+  ]);
+
+  expect(renderCityManifest('{"icons":["/icon-192.png"', { name: "Harbor" }, "abcd")).toBe('{"icons":["/icon-192.png?v=abcd"');
+  expect(renderCityManifest('["/icon-512.png"]', { name: "Harbor" }, "abcd")).toBe('["/icon-512.png?v=abcd"]');
+  expect(renderCityManifest("not-json", { name: "Harbor" })).toBe("not-json");
+});
+
+test("isKnownSpaShellRoute classifies shipped SPA shells and city switches while rejecting unknown, entity, static, and traversal paths", () => {
+  for (const okPath of [
+    undefined,
+    "/",
+    "/settings",
+    "/settings/account",
+    "/app/abcdefghijklmnopqrstuvwx23",
+    "/notes",
+    "/login",
+    "/passport/join/did:zu:123",
+    "/events",
+    "/events/",
+    "/events/new",
+    "/events/new/",
+    "/events/host-apply",
+    "/events/peek",
+    "/archive",
+    "/archive/",
+    "/plaza",
+    "/plaza/",
+    "/did:zu:abc123",
+    "/did:zu:abc123/",
+    "/polis.exe.xyz",
+    "/harbor-city.example.org/",
+    "/health",
+    "/health/whoop",
+    "/health-desk",
+    "/garden",
+    "/podcast-r2",
+    "/spaces/hall-a",
+    "/who",
+    "/zutalk",
+  ]) {
+    expect(isKnownSpaShellRoute(okPath), String(okPath)).toBe(true);
+  }
+
+  for (const missingPath of [
+    "",
+    "settings",
+    "/does-not-exist-xyz",
+    "/@nobody",
+    "/@mira/missing-page",
+    "/events/missing-talk",
+    "/archive/b/missing-work",
+    "/archive/c/missing-topic",
+    "/archive/e/missing-event",
+    "/plaza/work/missing-work",
+    "/missing.html",
+    "/wp-login.php",
+    "/sitemap.xml",
+    "/feed.json",
+    "/readme.md",
+    "/bundle.js",
+    "/logo.png",
+    "/app.webmanifest",
+    "/settings/../admin",
+    "/%2e%2e/settings",
+    "/settings/%2f/sub",
+    "/settings//sub",
+    "/settings\\sub",
+  ]) {
+    expect(isKnownSpaShellRoute(missingPath), missingPath).toBe(false);
+  }
+});
+
+test("headOf emits 1200x630 og.png summary_large_image fallback on non-personal pages without overriding explicit preview images", () => {
+  const card: Card = { name: "Harbor Commons", tagline: "Open port", about: "Civic hub." };
+  const ogPlace: Place = {
+    ...home,
+    logo: ICON,
+    ogImage: { path: "/.well-known/pol-head/og.png?v=0123456789abcdef", width: 1200, height: 630 },
+  };
+
+  const rootHead = headOf(card, ogPlace);
+  expect(rootHead.tags).toContain(`<meta property="og:image" content="${SITE}/.well-known/pol-head/og.png?v=0123456789abcdef">`);
+  expect(rootHead.tags).toContain('<meta property="og:image:width" content="1200">');
+  expect(rootHead.tags).toContain('<meta property="og:image:height" content="630">');
+  expect(rootHead.tags).toContain(`<meta name="twitter:image" content="${SITE}/.well-known/pol-head/og.png?v=0123456789abcdef">`);
+  expect(rootHead.tags).toContain('<meta name="twitter:card" content="summary_large_image">');
+
+  const dirPreviewHead = headOf(
+    card,
+    { ...ogPlace, path: "/events" },
+    { personal: false, canonicalPath: "/events", title: "Events", description: "Gatherings.", article: false },
+  );
+  expect(dirPreviewHead.tags).toContain(`<meta property="og:image" content="${SITE}/.well-known/pol-head/og.png?v=0123456789abcdef">`);
+  expect(dirPreviewHead.tags).toContain('<meta property="og:image:width" content="1200">');
+  expect(dirPreviewHead.tags).toContain('<meta property="og:image:height" content="630">');
+  expect(dirPreviewHead.tags).toContain('<meta name="twitter:card" content="summary_large_image">');
+
+  const customImgHead = headOf(
+    card,
+    { ...ogPlace, path: "/events/talk-1" },
+    {
+      personal: false,
+      canonicalPath: "/events/talk-1",
+      title: "Talk",
+      description: "Desc.",
+      article: false,
+      image: { path: "/.well-known/pol-garden/public-preview/events/talk-1?v=aaaa", wide: false },
+    },
+  );
+  expect(customImgHead.tags).toContain(
+    `<meta property="og:image" content="${SITE}/.well-known/pol-garden/public-preview/events/talk-1?v=aaaa">`,
+  );
+  expect(customImgHead.tags.join("\n")).not.toContain("og:image:width");
+  expect(customImgHead.tags).toContain('<meta name="twitter:card" content="summary">');
+
+  const personalHead = headOf(
+    card,
+    { ...ogPlace, path: "/@mira" },
+    { author: "Mira", title: "Mira", description: "Notes.", article: false },
+  );
+  expect(personalHead.tags.join("\n")).not.toContain("og.png");
 });

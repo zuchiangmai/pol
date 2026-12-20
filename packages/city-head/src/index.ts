@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { readFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import { ConfigIssue, type Field, field, fields, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { CORS, problem } from "@pol/boot/http";
 import { iconTypeOf } from "@pol/contract/logo";
@@ -21,6 +22,7 @@ import {
   hasHead,
   headOf,
   isIndexed,
+  isKnownSpaShellRoute,
   isPublicMarkdownRoute,
   isScriptlessCrawlerUa,
   jsonFeedText,
@@ -28,8 +30,10 @@ import {
   logoOf,
   markdownTargetOf,
   markdownTokensOf,
+  type Place,
   pathOf,
   prefersMarkdown,
+  renderCityManifest,
   robotsTxt,
   sitemapXml,
   siteOf,
@@ -75,7 +79,6 @@ function cardOf(body: CardBody | undefined): Card | undefined {
 }
 
 const PREVIEW_ROUTE = /^\/(?:$|@|events(?:\/|$)|archive(?:\/|$)|plaza(?:\/|$))/;
-const ENTITY_ROUTE = /^\/(?:@[^/]+|events\/(?!new(?:\/|$)|host-apply(?:\/|$)|peek(?:\/|$))[^/]+|archive\/[ecb]\/|plaza\/work\/)/;
 const CREATOR_LLMS_ROUTE = /^\/@([^/]+)\/llms\.txt$/;
 const CREATOR_FEED_ROUTE = /^\/@([^/]+)\/feed\.(xml|json)$/;
 
@@ -94,8 +97,8 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     return seen;
   };
 
-  const text = (body: string, type: string, extra: Record<string, string> = {}) =>
-    new Response(body, { status: 200, headers: { "content-type": type, "cache-control": "no-cache", ...CORS, ...extra } });
+  const text = (body: string, type: string, extra: Record<string, string> = {}, status = 200) =>
+    new Response(body, { status, headers: { "content-type": type, "cache-control": "no-cache", ...CORS, ...extra } });
 
   ctx.http.mount({
     path: PREFIX,
@@ -184,21 +187,59 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
             reqPath && PREVIEW_ROUTE.test(reqPath)
               ? ctx.bail("head/preview", reqPath, articleLang ? { lang: articleLang } : undefined)
               : undefined;
-          const hasPreviewListener = pendingPreview !== undefined;
           const preview = await pendingPreview;
-          const missingEntity = hasPreviewListener && preview === undefined && reqPath !== undefined && ENTITY_ROUTE.test(reqPath);
-          const head = headOf(card, { site, path: reqPath, logo, noindex: noindex || missingEntity }, preview);
+          let pageStatus = 200;
+          let routeNoindex = false;
+          if (preview !== undefined) {
+            pageStatus = 200;
+            routeNoindex = false;
+          } else if (reqPath === undefined || reqPath === "/") {
+            pageStatus = 200;
+            routeNoindex = false;
+          } else if (isKnownSpaShellRoute(reqPath)) {
+            pageStatus = 200;
+            routeNoindex = true;
+          } else {
+            pageStatus = 404;
+            routeNoindex = true;
+          }
+          let ogImage: Place["ogImage"];
+          if (body?.logo !== undefined) {
+            const current = look(body.logo);
+            if (current.at.icon) {
+              current.icons ??= renderIcons(body.logo, current.at.icon);
+              if ((await current.icons).has("og.png")) {
+                ogImage = { path: `/.well-known/${PREFIX}og.png?v=${current.version}`, width: 1200, height: 630 };
+              }
+            }
+          }
+          const head = headOf(
+            card,
+            {
+              site,
+              path: reqPath,
+              logo,
+              ...(ogImage ? { ogImage } : {}),
+              noindex: noindex || routeNoindex,
+            },
+            preview,
+          );
           const html = isScriptlessCrawlerUa(req.headers.get("user-agent")) ? crawlerPage(card, head, preview) : fillPage(page, head);
-          return text(html, "text/html; charset=utf-8", {
-            vary: "Accept, User-Agent",
-            ...(allowsFraming(reqPath)
-              ? {}
-              : {
-                  "content-security-policy": "frame-ancestors 'none'",
-                  "x-frame-options": "DENY",
-                }),
-            ...(head.indexed ? {} : { "x-robots-tag": "noindex" }),
-          });
+          return text(
+            html,
+            "text/html; charset=utf-8",
+            {
+              vary: "Accept, User-Agent",
+              ...(allowsFraming(reqPath)
+                ? {}
+                : {
+                    "content-security-policy": "frame-ancestors 'none'",
+                    "x-frame-options": "DENY",
+                  }),
+              ...(head.indexed ? {} : { "x-robots-tag": "noindex" }),
+            },
+            pageStatus,
+          );
         }
         case "robots.txt":
           return text(robotsTxt(site, indexed), "text/plain; charset=utf-8");
@@ -216,29 +257,55 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
           return serveCityFeed("json");
         case "agent.json":
           return serveAgentMap();
+        case "manifest.webmanifest": {
+          let iconVersion: string | undefined;
+          if (body?.logo !== undefined) {
+            const current = look(body.logo);
+            if (current.at.icon) {
+              current.icons ??= renderIcons(body.logo, current.at.icon);
+              if ((await current.icons).has("icon-192.png")) iconVersion = current.version;
+            }
+          }
+          if (iconVersion === undefined && (card?.name.trim() ?? "") === "") {
+            return problem(404, "the city's card has no name or logo");
+          }
+          const rawManifest = await readFile(join(dirname(file), "manifest.webmanifest"), "utf8").catch(() => undefined);
+          if (rawManifest === undefined) return problem(404, "no manifest for this page");
+          const bytes = new TextEncoder().encode(renderCityManifest(rawManifest, card, iconVersion));
+          const tag = createHash("sha256").update(bytes).digest("hex").slice(0, 16);
+          const etag = `"${tag}"`;
+          const headers = { "content-type": "application/manifest+json", "cache-control": "no-cache", etag, ...CORS };
+          if (req.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers });
+          return new Response(req.method === "HEAD" ? null : bytes, {
+            status: 200,
+            headers: { ...headers, "content-length": String(bytes.length) },
+          });
+        }
         case "logo":
+        case "og.png":
         case "icon-180.png":
         case "icon-192.png":
         case "icon-512.png":
-        case "favicon.ico":
-        case "manifest.webmanifest": {
+        case "favicon.ico": {
           if (body?.logo === undefined) return problem(404, "the city's card has no logo");
           const current = look(body.logo);
           const { version, at } = current;
           let picture: ReturnType<typeof logoOf>;
           if (rest === "logo") picture = logoOf(body.logo);
           else if (at.icon) {
-            current.icons ??= renderIcons(body.logo, at.icon, file, version);
+            current.icons ??= renderIcons(body.logo, at.icon);
             picture = (await current.icons).get(rest);
           }
           if (!picture) return problem(404, "no image for this city icon");
-          const tag = rest === "manifest.webmanifest" ? createHash("sha256").update(picture.bytes).digest("hex").slice(0, 16) : version;
-          const etag = `"${tag}"`;
-          const pinned = rest !== "manifest.webmanifest" && new URL(req.url).searchParams.get("v") === version;
+          const etag = `"${version}"`;
+          const pinned = new URL(req.url).searchParams.get("v") === version;
           const keep = pinned ? "public, max-age=31536000, immutable" : "no-cache";
           const headers = { "content-type": picture.type, "cache-control": keep, etag, ...CORS };
           if (req.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers });
-          return new Response(picture.bytes, { status: 200, headers: { ...headers, "content-length": String(picture.bytes.length) } });
+          return new Response(req.method === "HEAD" ? null : picture.bytes, {
+            status: 200,
+            headers: { ...headers, "content-length": String(picture.bytes.length) },
+          });
         }
         default:
           return problem(404, "not found");

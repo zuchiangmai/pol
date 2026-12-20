@@ -268,6 +268,7 @@ test("creator machine files and Markdown twins route to pol-head/page with @miss
 
     const indexHtml = resolveLocation(blocks, "/index.html");
     expect(indexHtml?.kind, path).toBe("exact");
-    expect(indexHtml?.body, path).toContain("= @page_as_built;");
+    expect(indexHtml?.body, path).toContain("error_page 400 403 405 429 500 502 503 504 = @page_as_built;");
+    expect(indexHtml?.body, path).not.toMatch(/\berror_page\b[^;]*\b404\b/);
   }
 });

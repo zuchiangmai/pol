@@ -24,6 +24,7 @@ import {
 } from "@pol/app-kit/kinds";
 import { ConfigIssue, type Field, field, fields, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { CORS, problem } from "@pol/boot/http";
+import { iconTypeOf } from "@pol/contract/logo";
 import type { PersonStore } from "@pol/host";
 import type {} from "@pol/host/quota";
 import { Cid, decode, type Header, hasRole, heldAt, INVITE_TYPE, isDid, ROLE_TYPE, resolvePath } from "@pol/zu";
@@ -580,6 +581,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     const cityAbout = card?.about?.trim() ?? "";
     const logoHash = card?.logo ? createHash("sha256").update(card.logo).digest("hex").slice(0, 16) : undefined;
     const logoPath = logoHash ? `/.well-known/pol-head/logo?v=${logoHash}` : undefined;
+    const ogImagePath = card?.logo && logoHash && iconTypeOf(card.logo) ? `/.well-known/pol-head/og.png?v=${logoHash}` : undefined;
     const currentCity = city();
     return {
       ...(site ? { site } : {}),
@@ -588,6 +590,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       cityTagline,
       cityAbout,
       ...(logoPath ? { logoPath } : {}),
+      ...(ogImagePath ? { ogImagePath } : {}),
       now: storage.now(),
       resolvePerson,
       activeGardens,

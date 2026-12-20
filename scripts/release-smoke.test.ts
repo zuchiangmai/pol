@@ -4,7 +4,7 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, expect, test } from "vitest";
-import { type Card, fillPage, headOf, type Logo, robotsTxt, sitemapXml } from "../packages/city-head/src/head.ts";
+import { type Card, fillPage, headOf, isKnownSpaShellRoute, type Logo, robotsTxt, sitemapXml } from "../packages/city-head/src/head.ts";
 
 const ROOT = join(import.meta.dirname, "..");
 const FILES = ["scripts/release-smoke.ts", "scripts/version.ts", "packages/contract/src/logo.ts"];
@@ -50,7 +50,8 @@ async function host(card: Card & { readonly tagline?: string }, logo: boolean): 
       return logo ? send(200, "image/png", SQUARE_PNG, { etag: `"${VERSION}"` }) : send(404, "text/plain", "no logo\n");
     if (path === "/robots.txt") return send(200, "text/plain; charset=utf-8", robotsTxt(site, true));
     if (path === "/sitemap.xml") return send(200, "application/xml; charset=utf-8", sitemapXml(site, true));
-    send(200, "text/html; charset=utf-8", fillPage(PAGE, headOf(card, { site, path, logo: at, noindex: false })));
+    const known = isKnownSpaShellRoute(path);
+    send(known ? 200 : 404, "text/html; charset=utf-8", fillPage(PAGE, headOf(card, { site, path, logo: at, noindex: path !== "/" })));
   });
   const listening = server;
   await new Promise<void>((done) => listening.listen(0, "127.0.0.1", done));
@@ -105,5 +106,26 @@ test("head still fails a page whose title is not the host's", async () => {
   const { code, out } = await smoke(origin);
   expect(out).toContain("FAIL ");
   expect(out).toContain("测试城 · Another line");
+  expect(code).not.toBe(0);
+}, 30_000);
+
+test("head fails when a missing handle route returns a soft-404 200 instead of 404", async () => {
+  const origin = await host({ name: "测试城", tagline: "A lasting Zuzalu hub" }, false);
+  server?.removeAllListeners("request");
+  server?.on("request", (req, res) => {
+    const path = new URL(req.url ?? "/", "http://x").pathname;
+    if (path === "/.well-known/pol-city") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ did: "did:zu:smoke", name: "测试城", tagline: "A lasting Zuzalu hub", listed: true }));
+      return;
+    }
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    res.end(
+      fillPage(PAGE, headOf({ name: "测试城", tagline: "A lasting Zuzalu hub" }, { site: origin, path, logo: undefined, noindex: false })),
+    );
+  });
+  const { code, out } = await smoke(origin);
+  expect(out).toContain("FAIL ");
+  expect(out).toContain("/@smoke-check: 200, expected 404");
   expect(code).not.toBe(0);
 }, 30_000);

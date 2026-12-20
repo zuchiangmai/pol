@@ -122,7 +122,7 @@ test("the page's head is the city's card, and follows the card at the next reque
   ].join("\n");
   expect(await text(fetch(`${origin}/.well-known/pol-head/sitemap.xml`))).toContain("<loc>https://city.test/</loc>");
   expect(await text(fetch(`${origin}/.well-known/pol-head/robots.txt`))).toBe(
-    `User-agent: *\nContent-Signal: search=yes, ai-input=yes, ai-train=no\n${robotsRules}\n\nSitemap: https://city.test/sitemap.xml\n`,
+    `User-agent: *\nContent-Signal: search=yes, ai-input=yes, ai-train=yes\n${robotsRules}\n\nSitemap: https://city.test/sitemap.xml\n`,
   );
 
   await card({ name: "Zu & Co", about: "A city <here>.", listed: false });
@@ -207,6 +207,8 @@ test("city icons follow the card through replacement and removal, preserving the
   await start({ page: BUILT });
   const manifest = {
     name: "Polis",
+    short_name: "Polis",
+    description: "Your identity, cities, events, and records, signed by you.",
     id: "/",
     start_url: "/",
     icons: [
@@ -216,7 +218,8 @@ test("city icons follow the card through replacement and removal, preserving the
   };
   writeFileSync(join(dir, "manifest.webmanifest"), JSON.stringify(manifest));
   expect((await asset("favicon.ico")).status).toBe(404);
-  await card({ name: "Zuzalu", logo: square("#00796b") });
+  expect((await asset("og.png")).status).toBe(404);
+  await card({ name: "Zuzalu", about: "Community research city.", logo: square("#00796b") });
   const logo = await asset("logo");
   const version = logo.headers.get("etag")?.replaceAll('"', "");
   expect(version).toMatch(/^[a-f0-9]{16}$/);
@@ -256,6 +259,30 @@ test("city icons follow the card through replacement and removal, preserving the
     expect(head.headers.get("etag")).toBe(current.headers.get("etag"));
     expect(await head.text()).toBe("");
   }
+  const ogRes = await asset("og.png");
+  expect(ogRes.status).toBe(200);
+  expect(ogRes.headers.get("content-type")).toBe("image/png");
+  expect(ogRes.headers.get("cache-control")).toBe("no-cache");
+  const ogImg = await loadImage(Buffer.from(await ogRes.arrayBuffer()));
+  expect([ogImg.width, ogImg.height]).toEqual([1200, 630]);
+  const ogProbe = createCanvas(1200, 630).getContext("2d");
+  ogProbe.drawImage(ogImg, 0, 0);
+  expect(Array.from(ogProbe.getImageData(10, 10, 1, 1).data)).toEqual([247, 246, 242, 255]);
+  expect(Array.from(ogProbe.getImageData(600, 315, 1, 1).data)).toEqual([0, 121, 107, 255]);
+  expect((await asset("og.png", { headers: { "if-none-match": `"${version}"` } })).status).toBe(304);
+  const ogHead = await asset(url("og.png"), { method: "HEAD" });
+  expect(ogHead.status).toBe(200);
+  expect(ogHead.headers.get("cache-control")).toContain("immutable");
+  expect(ogHead.headers.get("etag")).toBe(`"${version}"`);
+  expect(Number(ogHead.headers.get("content-length") ?? "0")).toBeGreaterThan(0);
+  expect(await ogHead.text()).toBe("");
+  const homeHtmlWithOg = await text(page("/"));
+  expect(homeHtmlWithOg).toContain(`<meta property="og:image" content="https://city.test/.well-known/pol-head/${url("og.png")}">`);
+  expect(homeHtmlWithOg).toContain('<meta property="og:image:width" content="1200">');
+  expect(homeHtmlWithOg).toContain('<meta property="og:image:height" content="630">');
+  expect(homeHtmlWithOg).toContain('<meta name="twitter:card" content="summary_large_image">');
+  expect(homeHtmlWithOg).toContain('<meta name="application-name" content="Zuzalu">');
+
   const manifestRes = await asset("manifest.webmanifest");
   expect(manifestRes.headers.get("content-type")).toContain("application/manifest+json");
   expect(manifestRes.headers.get("cache-control")).toBe("no-cache");
@@ -264,7 +291,18 @@ test("city icons follow the card through replacement and removal, preserving the
     .digest("hex")
     .slice(0, 16);
   expect(manifestRes.headers.get("etag")).toBe(`"${manifestHash}"`);
-  expect(await manifestRes.json()).toEqual({ ...manifest, icons: manifest.icons.map((i) => ({ ...i, src: url(i.src) })) });
+  expect((await asset("manifest.webmanifest", { headers: { "if-none-match": `"${manifestHash}"` } })).status).toBe(304);
+  const manifestHead = await asset("manifest.webmanifest", { method: "HEAD" });
+  expect(manifestHead.status).toBe(200);
+  expect(manifestHead.headers.get("etag")).toBe(`"${manifestHash}"`);
+  expect(await manifestHead.text()).toBe("");
+  expect(await manifestRes.json()).toEqual({
+    ...manifest,
+    name: "Zuzalu",
+    short_name: "Zuzalu",
+    description: "Community research city.",
+    icons: manifest.icons.map((i) => ({ ...i, src: url(i.src) })),
+  });
   expect(await text(page("/archive"))).toContain(`href="${url("/icon-180.png")}"`);
   await card({ name: "Zuzalu", logo: square("#852e17", "jpeg") });
   const next = await asset("favicon.ico", { headers: { "if-none-match": etag } });
@@ -273,9 +311,19 @@ test("city icons follow the card through replacement and removal, preserving the
   expect((await asset(url("icon-192.png"))).headers.get("cache-control")).toBe("no-cache");
   expect(await text(asset("manifest.webmanifest"))).not.toContain(version);
   expect(await text(page())).not.toContain(version);
-  await card({ name: "Zuzalu" });
-  for (const file of ["icon-192.png", "manifest.webmanifest", "favicon.ico"]) expect((await asset(file)).status).toBe(404);
+  await card({ name: "Zuzalu", tagline: "Open city without logo" });
+  for (const file of ["icon-192.png", "og.png", "favicon.ico"]) expect((await asset(file)).status).toBe(404);
+  const noLogoManifestRes = await asset("manifest.webmanifest");
+  expect(noLogoManifestRes.status).toBe(200);
+  expect(await noLogoManifestRes.json()).toEqual({
+    ...manifest,
+    name: "Zuzalu",
+    short_name: "Zuzalu",
+    description: "Open city without logo",
+  });
   expect(await text(page())).toContain('href="/icon-180.png"');
+  await card({ name: "" });
+  expect((await asset("manifest.webmanifest")).status).toBe(404);
 });
 
 test("invalid or unsupported city logos leave the built icons available", async () => {
@@ -365,11 +413,17 @@ test("standalone /health omits anti-framing headers while all city and traversal
     expect(res.headers.get("content-security-policy"), allowed).toBeNull();
     expect(res.headers.get("x-frame-options"), allowed).toBeNull();
   }
-  for (const denied of ["/", "/login", "/health-desk", "/@logan", "/health/../login", "/health/%2e%2e/login"]) {
+  for (const denied of ["/", "/login", "/health-desk"]) {
     const res = await page(denied);
     expect(res.status, denied).toBe(200);
     expect(res.headers.get("content-security-policy"), denied).toBe("frame-ancestors 'none'");
     expect(res.headers.get("x-frame-options"), denied).toBe("DENY");
+  }
+  for (const deniedMissing of ["/@logan", "/health/../login", "/health/%2e%2e/login"]) {
+    const res = await page(deniedMissing);
+    expect(res.status, deniedMissing).toBe(404);
+    expect(res.headers.get("content-security-policy"), deniedMissing).toBe("frame-ancestors 'none'");
+    expect(res.headers.get("x-frame-options"), deniedMissing).toBe("DENY");
   }
   const missingUri = await fetch(`${origin}/.well-known/pol-head/page`);
   expect(missingUri.headers.get("content-security-policy")).toBe("frame-ancestors 'none'");
@@ -521,17 +575,27 @@ test("head/preview forwards ?article=<lang>, marks missing entity routes noindex
   const googlebotHomeHtml = await text(page("/", "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"));
   expect(googlebotHomeHtml).toContain('<article data-pol-ssr="1"><h1>Harbor</h1></article>');
 
-  const smokeRes = await page("/@smoke-check");
-  expect(smokeRes.status).toBe(200);
-  expect(smokeRes.headers.get("x-robots-tag")).toBe("noindex");
-  const smokeHtml = await smokeRes.text();
-  expect(smokeHtml).toContain("<title>Harbor</title>");
-  expect(smokeHtml).toContain('<meta property="og:type" content="website">');
-  expect(smokeHtml).toContain('<meta name="robots" content="noindex">');
-  expect(smokeHtml).not.toContain('<link rel="canonical"');
-  expect(smokeHtml).toMatch(/<link rel="icon" href="\/\.well-known\/pol-head\/logo\?v=[0-9a-f]{16}" type="image\/png" \/>/);
+  const settingsRes = await page("/settings");
+  expect(settingsRes.status).toBe(200);
+  expect(settingsRes.headers.get("x-robots-tag")).toBe("noindex");
+  const settingsHtml = await settingsRes.text();
+  expect(settingsHtml).toContain("<title>Harbor</title>");
+  expect(settingsHtml).toContain('<meta property="og:type" content="website">');
+  expect(settingsHtml).toContain('<meta name="robots" content="noindex">');
+  expect(settingsHtml).not.toContain('<link rel="canonical"');
+  expect(settingsHtml).toMatch(/<link rel="icon" href="\/\.well-known\/pol-head\/logo\?v=[0-9a-f]{16}" type="image\/png" \/>/);
+
+  for (const spaShellPath of ["/events/new", "/plaza", "/did:zu:city123", "/polis.exe.xyz"]) {
+    const res = await page(spaShellPath);
+    expect(res.status, spaShellPath).toBe(200);
+    expect(res.headers.get("x-robots-tag"), spaShellPath).toBe("noindex");
+    expect(await res.text(), spaShellPath).toContain('<meta name="robots" content="noindex">');
+  }
 
   for (const missing of [
+    "/@smoke-check",
+    "/does-not-exist-xyz",
+    "/wp-login.php",
     "/events/no-such-talk",
     "/archive/b/no-such-work",
     "/archive/e/no-such",
@@ -539,11 +603,16 @@ test("head/preview forwards ?article=<lang>, marks missing entity routes noindex
     "/plaza/work/no-such",
   ]) {
     const res = await page(missing);
+    expect(res.status, missing).toBe(404);
     expect(res.headers.get("x-robots-tag"), missing).toBe("noindex");
-    expect(await res.text(), missing).toContain('<meta name="robots" content="noindex">');
+    const html = await res.text();
+    expect(html, missing).toContain('<meta name="robots" content="noindex">');
+    expect(html, missing).toContain('<main id="app"></main>');
+    const botRes = await page(missing, "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)");
+    expect(botRes.status, `bot ${missing}`).toBe(404);
+    expect(botRes.headers.get("x-robots-tag"), `bot ${missing}`).toBe("noindex");
+    expect(await botRes.text(), `bot ${missing}`).toContain('<meta name="robots" content="noindex">');
   }
-  const eventNewRes = await page("/events/new");
-  expect(eventNewRes.headers.get("x-robots-tag")).toBeNull();
 
   const zhRes = await page("/archive/b/work-1?article=zh-Hans&utm_source=test");
   expect(zhRes.headers.get("x-robots-tag")).toBeNull();
