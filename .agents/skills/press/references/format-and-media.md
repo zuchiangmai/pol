@@ -55,7 +55,7 @@ Write plain UTF-8 JSON (`render.py` escapes markup):
 }
 ```
 
-- `byline`: Authorized human credits only (`Speaker` + optional human `Editor` on `Recap`; `Author` on `Article`; never city or assistant).
+- `byline` displays only verified speakers for a `Recap` and authors for an `Article`. Keep `contributor` metadata out of this text.
 - `image` figures: Every `slide` requires a concise read-the-plot `caption` and `Slide N` in `source`. Every on-site `photo` **omits `caption`** in `--mode recap` (rendering `<figure class="photo">` without `<figcaption>`) and records `photo-NNN` in `source`.
 - `notes` & `evidence`: Number inline citations `[1]`, `[2]` in order matching `notes`. Put timestamped transcript excerpts in `evidence` (`HH:MM:SS`) for `check.py` audio-bound verification (`render.py` strips `evidence` from reader output).
 - **Optional newly drawn charts**: Use authentic supplied slides/figures first. Draw a clean mobile-legible bar or line plot locally only when explicitly requested from a verified numeric table; credit the data and mark the chart as newly drawn.

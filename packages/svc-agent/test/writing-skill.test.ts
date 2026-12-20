@@ -102,7 +102,9 @@ test("the staged writing router leads to practitioner Recaps and Articles withou
   const article = read("press");
   expect(article).toContain("Make the phenomenon");
   expect(article).toContain("Carry speaker attribution and offline venue strictly in the opening quote/lead");
-  expect(article).toContain("never the city or assistant as Editor");
+  expect(article).toContain("Credit only verified speakers");
+  expect(article).toContain("contributor");
+  expect(article).not.toContain("optional human Editor");
   expect(article).toContain("Spoken-clear lab-notebook prose");
   expect(article).toContain("Plain practitioner title & direct opening (zero TL;DR boxes)");
   expect(article).toContain("ZERO visible captions on room photos");

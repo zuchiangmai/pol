@@ -314,12 +314,11 @@ export async function resolveEventHappeningFromStore(
 
 export function buildRecapCreators(opts: {
   readonly view: CityView;
-  readonly me: string;
   readonly event?: Happening | undefined;
   readonly deckCreators?: readonly Creator[] | undefined;
   readonly explicitSpeakers?: readonly string[] | undefined;
 }): readonly Creator[] {
-  const { view, me, event, deckCreators, explicitSpeakers } = opts;
+  const { view, event, deckCreators, explicitSpeakers } = opts;
   const out: Creator[] = [];
   const seen = new Set<string>();
   const add = (person: Creator) => {
@@ -346,8 +345,7 @@ export function buildRecapCreators(opts: {
   }
   if (!out.length && deckCreators?.length) {
     for (const c of deckCreators) {
-      const role = classifyCreatorRole(c.roleName);
-      if (role === "speaker" || role === "author") {
+      if (classifyCreatorRole(c.roleName) === "speaker") {
         add({ ...c, roleName: CREATOR_ROLE_LABELS.speaker });
       }
     }
@@ -356,9 +354,6 @@ export function buildRecapCreators(opts: {
     for (const name of explicitSpeakers) {
       add({ name, roleName: CREATOR_ROLE_LABELS.speaker });
     }
-  }
-  if (isCreatorDid(me) && !isCitySelfCredit({ did: me }, view)) {
-    add({ did: me, roleName: CREATOR_ROLE_LABELS.editor });
   }
   return CreatorList.is(out) ? out : [];
 }
@@ -558,7 +553,6 @@ export async function archiveVerifiedRecap(opts: {
     : undefined;
   const creator = buildRecapCreators({
     view: cityView,
-    me,
     event: happening,
     deckCreators: matchedDeck?.body.creator,
     explicitSpeakers,
