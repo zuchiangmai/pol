@@ -178,6 +178,7 @@ export function projectPersonalBotRoster(
   records: readonly DemosPersonalBotRecord[],
   removedHere: (id: string) => boolean,
   studies: readonly string[] = [],
+  shortTextBots?: ReadonlySet<string>,
 ): { bots: DemosBot[]; deletedBots: DemosBot[]; managedBotIds: string[] } {
   const byId = new Map<string, DemosPersonalBotRecord>();
   for (const rec of records) {
@@ -248,7 +249,9 @@ export function projectPersonalBotRoster(
     deletedBots.push(bot);
     return false;
   });
-  return { bots, deletedBots, managedBotIds };
+  const localMode = (bot: DemosBot): DemosBot =>
+    shortTextBots ? { ...bot, replyMode: shortTextBots.has(bot.id) ? "messages" : "chat" } : bot;
+  return { bots: bots.map(localMode), deletedBots: deletedBots.map(localMode), managedBotIds };
 }
 
 export function hasOpenTask(state?: string) {

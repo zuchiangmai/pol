@@ -137,6 +137,7 @@ export function resolveBotConnectedPlugins(
 }
 
 export interface DemosBot {
+  readonly replyMode?: "chat" | "messages";
   readonly restored?: boolean;
   readonly preferredApps?: readonly string[];
   readonly id: string;

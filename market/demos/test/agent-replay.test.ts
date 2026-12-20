@@ -42,6 +42,7 @@ async function device(store: Map<string, Map<string, ValueMap>>, starts: string[
   dev.seed(city, { type: "city/role", key: "coord", to: city, at: now - 1, body: { who: me, kind: "coordinator", ok: true } });
   await seedContent(dev);
   dev.serve("agent", async (call, input) => {
+    if (call === "state") return { key: "ok", shortTexts: true };
     if (call === "start") {
       starts.push(String(input.id));
       if (disconnect) throw new Error("Connection lost after acceptance");
@@ -60,18 +61,27 @@ test("retry after losing a start response reuses its ID across reload, then a ne
   const request = { ask: "Prepare a recap", bot: "content" };
   const first = await device(rows, starts, true);
   await first.settle();
+  const source = { id: "content", name: "Content" };
+  expect(await first.model<DemosModel>("demos").commands.saveBot.run({ ...source, replyMode: "messages" })).toMatchObject({ ok: true });
   expect((await first.model<DemosModel>("demos").commands.dispatch.run(request)).ok).toBe(false);
+  expect(first.calls.find((item) => item.call === "start")?.input.replyMode).toBe("messages");
   first.dispose();
   const resumed = await device(rows, starts);
   try {
     await resumed.settle();
     const dispatch = resumed.model<DemosModel>("demos").commands.dispatch;
+    expect(await resumed.model<DemosModel>("demos").commands.bots.run({})).toMatchObject({
+      ok: true,
+      data: { bots: expect.arrayContaining([expect.objectContaining({ ...source, replyMode: "messages" })]) },
+    });
+    expect(await resumed.model<DemosModel>("demos").commands.saveBot.run({ ...source, replyMode: "chat" })).toMatchObject({ ok: true });
     expect(starts).toHaveLength(1);
     expect((await dispatch.run({ ...request, uiLang: "zh-Hans" })).ok).toBe(true);
     expect((await dispatch.run(request)).ok).toBe(true);
     expect(starts).toHaveLength(3);
     expect(starts[0]).toBe(starts[1]);
     expect(starts[1]).not.toBe(starts[2]);
+    expect(resumed.calls.filter((item) => item.call === "start").map((item) => item.input.replyMode)).toEqual(["messages", undefined]);
   } finally {
     resumed.dispose();
   }

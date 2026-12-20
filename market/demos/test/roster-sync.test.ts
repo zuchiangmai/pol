@@ -40,6 +40,52 @@ async function session(call: FakeService) {
   return { device, commands: model.commands, view: () => model.sources.state.getSnapshot() };
 }
 
+test("short texts stay on this device, with this account and Bot, without writing the roster", async () => {
+  const server = host();
+  const call: FakeService = async (method, input) => (method === "state" ? { key: "ok", shortTexts: true } : server.call(method, input));
+  const a = await session(call);
+  await vi.waitFor(() => expect(a.view().activeBot.replyMode).toBe("chat"));
+  const profile = { id: "pol", name: "Pol", replyMode: "messages" } as const;
+  const writes = server.writes.length;
+  const before = a.device.calls.length;
+  expect(await a.commands.saveBot.run({ ...profile, dryRun: true })).toMatchObject({ ok: true, data: { bot: profile, dryRun: true } });
+  expect(a.view().activeBot.replyMode).toBe("chat");
+  expect(await a.commands.saveBot.run(profile)).toMatchObject({ ok: true, data: { bot: profile } });
+  await a.device.settle();
+  expect(a.view().activeBot).toMatchObject(profile);
+  expect(a.device.calls.slice(before).map((item) => item.call)).toEqual([]);
+  expect(server.writes).toHaveLength(writes);
+  expect(await a.commands.saveBot.run({ id: "pol", name: "Reader" })).toMatchObject({ ok: true });
+  await vi.waitFor(() => expect(server.last()).toContain("Reader"));
+  expect(server.last()).not.toMatch(/replyMode|shortTexts/);
+  expect(a.view().activeBot.replyMode).toBe("messages");
+  const b = await session(call);
+  await vi.waitFor(() => expect(b.view().activeBot.name).toBe("Reader"));
+  expect(b.view().activeBot.replyMode).toBe("chat");
+  expect(await a.commands.saveBot.run({ id: "helper", name: "Helper" })).toMatchObject({ ok: true, data: { bot: { replyMode: "chat" } } });
+  expect(a.view().activeBot.replyMode).toBe("chat");
+  a.device.office("coordinator", [me, other]);
+  a.device.as(other, ["coordinator"]);
+  await a.device.settle();
+  await vi.waitFor(() => expect(a.view().bots.find((bot) => bot.id === "pol")?.replyMode).toBe("chat"));
+  a.device.as(me, ["coordinator"]);
+  await a.device.settle();
+  await vi.waitFor(() => expect(a.view().bots.find((bot) => bot.id === "pol")?.replyMode).toBe("messages"));
+  expect(await a.commands.saveBot.run({ id: "pol", name: "Reader", replyMode: "chat" })).toMatchObject({ ok: true });
+  expect(a.view().activeBot.replyMode).toBe("chat");
+});
+
+test("hosts without short texts keep ordinary requests and cannot opt in", async () => {
+  const server = host();
+  const a = await session(server.call);
+  expect(a.view().activeBot.replyMode).toBeUndefined();
+  expect(await a.commands.saveBot.run({ id: "pol", name: "Pol", replyMode: "messages" })).toMatchObject({ ok: false });
+  await a.commands.dispatch.run({ ask: "What changed?" });
+  const request = a.device.calls.find((item) => item.call === "start")?.input;
+  expect(request).toBeDefined();
+  expect(request).not.toHaveProperty("replyMode");
+});
+
 test("a clean device recovers assistant instructions, groups and the main assistant without app grants", async () => {
   const server = host();
   const a = await session(server.call);

@@ -129,7 +129,7 @@ test("Demos starts separate project conversations, reopens the first and never s
     roles: ["coordinator"],
     services: {
       agent: async (method, args) => {
-        if (method === "state") return { key: "ok" };
+        if (method === "state") return { key: "ok", shortTexts: true };
         if (method === "list") return { jobs: [] };
         if (method === "bots-status") return { bots: [] };
         if (method === "start") return { job: `work-${++next}`, owner, bot, state: "done" };
@@ -164,10 +164,12 @@ test("Demos starts separate project conversations, reopens the first and never s
       await dev.settle();
       return dev.calls.findLast((call) => call.call === "start")?.input;
     };
+    expect(await commands.saveBot.run({ id: bot, name: view().activeBot.name, replyMode: "messages" })).toMatchObject({ ok: true });
     await change({ type: "create", title: first.title, brief: first.brief });
     const id = view().learning?.current;
     if (!id) throw new Error("Project not selected");
     const a = await begin("Start");
+    expect(a?.replyMode).toBe("messages");
     expect(a).toMatchObject({ continueBot: false, ask: "Start", id: expect.stringMatching(new RegExp(`^dmp_${id}_[0-9a-f]{64}$`)) });
     expect(a?.projectContext).toContain(first.brief);
     expect(a?.soul).not.toContain(first.brief);
@@ -187,7 +189,7 @@ test("Demos starts separate project conversations, reopens the first and never s
     await change({ type: "select", id });
     expect((await commands.steer.run({ job: "work-1", text: "Continue" })).ok).toBe(true);
     const reply = dev.calls.findLast((call) => call.call === "say")?.input;
-    expect(reply).toMatchObject({ job: "work-1", text: "Continue" });
+    expect(reply).toMatchObject({ job: "work-1", text: "Continue", replyMode: "messages" });
     expect(reply?.projectContext).toContain(first.brief);
     expect(reply?.projectContext).toContain("work-1");
     expect(reply?.projectContext).not.toMatch(/work-2|mentors|private conversation/);
