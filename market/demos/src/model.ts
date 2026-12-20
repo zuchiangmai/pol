@@ -10,7 +10,13 @@ import {
   recapSource,
   type Source,
 } from "@pol/app-kit";
-import type { AgentDeliverableKind, AgentRoleId, AgentRoutineTriggerKind } from "@pol/contract/svc/agent";
+import type {
+  AgentDeliverableKind,
+  AgentImChannelStatus,
+  AgentImPlatformId,
+  AgentRoleId,
+  AgentRoutineTriggerKind,
+} from "@pol/contract/svc/agent";
 import type { DemosCommands, EventReminderSettings } from "./commands.ts";
 import type { CalendarEntry } from "./event-calendar.ts";
 import type { GroupChat, GroupCommand } from "./group-chat.ts";
@@ -287,6 +293,38 @@ export function isDemosReceiptTarget(value: unknown): value is DemosReceiptTarge
   return isAdoptTarget(value) || value === "plugin_command";
 }
 
+export type DemosImPlatformId = AgentImPlatformId;
+export type DemosImChannelStatus = AgentImChannelStatus;
+
+export interface DemosImChannel {
+  readonly platform: DemosImPlatformId;
+  readonly bot: string;
+  readonly owner: string;
+  readonly enabled: boolean;
+  readonly status: DemosImChannelStatus;
+  readonly botUsername?: string;
+  readonly botDisplayName?: string;
+  readonly linkedAccountLabel?: string;
+  readonly chatTitle?: string;
+  readonly claimUrl?: string;
+  readonly claimExpiresAt?: number;
+  readonly notify?: "review" | "all" | "reply";
+  readonly inlineApproval?: boolean;
+  readonly routedBots?: readonly string[];
+  readonly managedCreateUrl?: string;
+  readonly lastError?: string;
+  readonly createdAt?: number;
+  readonly updatedAt: number;
+}
+
+export function isImPlatformId(value: unknown): value is DemosImPlatformId {
+  return value === "telegram";
+}
+
+export function isImChannelStatus(value: unknown): value is DemosImChannelStatus {
+  return value === "pending_claim" || value === "connected" || value === "error";
+}
+
 export function isRoutineTriggerKind(value: unknown): value is AgentRoutineTriggerKind {
   return value === "schedule" || value === "event";
 }
@@ -403,7 +441,18 @@ export interface DemosEventItem {
   readonly data: string;
 }
 
+export function pluginOutcome(app: string, command: string, data: unknown): DemosReceipt["outcome"] {
+  if (!isPlainRecord(data)) return;
+  if (app === "events" && command === "create" && Array.isArray(data.unfinished) && data.unfinished.length) return "partial";
+  if (app === "events" && command === "join" && data.status === "pending") return "waiting";
+  if (app === "spaces" && command === "book") {
+    if (data.standing === "wait") return "waiting";
+    if (data.standing === "no") return "declined";
+  }
+}
+
 export interface DemosReceipt {
+  readonly outcome?: "partial" | "waiting" | "declined";
   readonly key: string;
   readonly cid: string;
   readonly by: string;
@@ -701,6 +750,7 @@ interface DemosNoticePreview {
 
 interface DemosReportPreview {
   readonly kind: "report";
+  readonly activity?: unknown;
   readonly title: string;
   readonly text: string;
   readonly tags: readonly string[];
@@ -713,7 +763,14 @@ interface DemosPluginActionChoice {
   readonly args?: Readonly<Record<string, unknown>>;
 }
 
+interface DemosPluginField {
+  readonly key: string;
+  readonly label: string;
+  readonly control?: "text" | "textarea";
+}
+
 export interface DemosPluginActionItem {
+  readonly fields?: readonly DemosPluginField[];
   readonly id: string;
   readonly app: string;
   readonly command: string;
@@ -797,6 +854,53 @@ function parseArgsObject(raw: unknown): Readonly<Record<string, unknown>> {
   }
   if (isPlainRecord(raw)) return raw;
   return {};
+}
+
+function isPrivateField(key: string): boolean {
+  return /(?:password|passphrase|token|secret|privatekey|apikey|accesskey|credential|authorization|cookie|seedphrase|mnemonic)$/i.test(
+    key.replace(/[\s_-]/g, ""),
+  );
+}
+
+export function hasPrivateValue(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(hasPrivateValue);
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    Object.entries(value).some(([key, nested]) => isPrivateField(key) || hasPrivateValue(nested))
+  );
+}
+
+export function isActionField(key: string): boolean {
+  return (
+    /^[a-z][a-z0-9_-]{0,63}$/i.test(key) &&
+    !isPrivateField(key) &&
+    !["constructor", "prototype", "limit", "cursor", "idempotencyKey", "dryRun"].includes(key)
+  );
+}
+
+function parsePluginFields(raw: unknown): readonly DemosPluginField[] {
+  if (!Array.isArray(raw) || raw.length > 24) return [];
+  const fields: DemosPluginField[] = [];
+  for (const item of raw) {
+    if (!isPlainRecord(item)) continue;
+    const key = typeof item.key === "string" ? item.key : "";
+    const label = typeof item.label === "string" ? item.label.trim() : "";
+    const control = item.control;
+    if (
+      Object.keys(item).some((name) => !["key", "label", "control"].includes(name)) ||
+      !isActionField(key) ||
+      fields.some((field) => field.key === key) ||
+      !label ||
+      label.length > 80 ||
+      isPrivateField(label) ||
+      /[<>\p{Cc}\p{Cf}]|(?:https?:|javascript:|data:|www\.)/iu.test(label) ||
+      (control !== undefined && control !== "text" && control !== "textarea")
+    )
+      continue;
+    fields.push({ key, label, ...(control ? { control } : {}) });
+  }
+  return fields;
 }
 
 function parsePluginChoices(raw: unknown): readonly DemosPluginActionChoice[] {
@@ -1009,6 +1113,7 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
             : `${app}.${command}`;
       const args = parseArgsObject(item.args ?? item.arguments ?? item.input);
       const choices = parsePluginChoices(item.choices);
+      const fields = parsePluginFields(item.fields);
       actions.push({
         id,
         app,
@@ -1016,6 +1121,7 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
         label,
         args,
         ...(choices.length > 0 ? { choices } : {}),
+        ...(fields.length ? { fields } : {}),
       });
     }
     return {
@@ -1235,6 +1341,7 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
     title: reportTitle || "Report",
     text: reportText || reportTitle || "Report",
     tags: reportTags,
+    ...(parsed?.activity ? { activity: parsed.activity } : {}),
   };
 }
 
@@ -1275,6 +1382,7 @@ export function extractErrorEventText(events: readonly DemosEventItem[]): string
 }
 
 export interface DemosSnapshot {
+  readonly residents?: readonly string[];
   readonly syncingHistory?: boolean;
   readonly groups?: readonly GroupChat[];
   readonly learning?: LearningView;
@@ -1295,6 +1403,8 @@ export interface DemosSnapshot {
   readonly botStatuses: Readonly<Record<string, DemosBotStatus>>;
   readonly memories: readonly DemosMemoryItem[];
   readonly routines: readonly DemosRoutineItem[];
+  readonly imChannels?: readonly DemosImChannel[];
+  readonly managedTelegramBotUsername?: string;
   readonly plugins: readonly AppCommandSummary[];
   readonly disabledPlugins: readonly string[];
   readonly pinnedBots: readonly string[];
@@ -1313,6 +1423,8 @@ export interface DemosSnapshot {
 }
 
 export interface DemosModel extends Model {
+  readonly cards?: import("./interaction-loop.ts").CardBridge;
+  readonly watchAgent?: (job: string, emit: (event: import("./agent-events.ts").ClientEvent) => void) => () => void;
   readonly wake?: () => void;
   readonly registerSlideRenderer?: (open: SlideSource["open"]) => () => void;
   readonly readDeck?: (job: string, deliverableId: string, cid: string) => Promise<Uint8Array | undefined>;

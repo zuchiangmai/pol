@@ -1,4 +1,4 @@
-import { unwrapOutcome } from "@pol/app-kit";
+import { readInteraction, unwrapOutcome } from "@pol/app-kit";
 import { checkCommandSchemas, checkCommandsOffline, start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
 import * as events from "../src/index.ts";
@@ -184,7 +184,7 @@ test("commands address events by short code or slug and people by @handle across
 
   device.as(GUEST);
   const joined = await model.commands.join.run({ event: code });
-  expect(joined.ok).toBe(true);
+  expect(joined).toMatchObject({ ok: true, data: { status: "pending" } });
 
   device.as(COHOST);
   const approved = await model.commands.decide.run({ event: code, whos: ["@bob"], decision: "approve" });
@@ -499,4 +499,187 @@ test("events list, seasons, spaces, guests, and exportGuests paginate via limit 
   expect(exp2.data.nextCursor).toBeUndefined();
 
   device.dispose();
+});
+
+test("declared controls submit to the offline event commands, retry safely and surface a full list", async () => {
+  const device = start(events, {
+    me: HOST,
+    city: CITY,
+    roles: ["coordinator"],
+    residents: [HOST, GUEST, COHOST],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  try {
+    await device.settle();
+    const { commands, sources } = device.model<EventsModel>("events");
+    expect(readInteraction(commands.create.args)?.fields.hosts).toMatchObject({ control: "people", maxItems: 100 });
+    expect(readInteraction(commands.create.args)?.fields.place).toMatchObject({ control: "place" });
+    expect(readInteraction(commands.uploadCover.args)?.fields.bytes).toMatchObject({
+      control: "file",
+      nameField: "name",
+      maxBytes: 10_000_000,
+    });
+    expect(readInteraction(commands.join.args)?.selfOnly).toBe(true);
+    const input = {
+      title: "Community Salon",
+      hosts: [HOST],
+      start: NOW + HOUR,
+      end: NOW + 2 * HOUR,
+      place: "Garden (0.001, 0.002)",
+      plan: 2,
+      cap: 1,
+    };
+    expect((await commands.create.run({ ...input, cap: 0 })).ok).toBe(false);
+    const env = { app: "events", idempotencyKey: "salon-1" };
+    const created = await unwrapOutcome(commands.create.run(input, env));
+    expect(await unwrapOutcome(commands.create.run(input, env))).toEqual(created);
+    expect((await commands.create.run({ ...input, title: "Different" }, env)).ok).toBe(false);
+    expect(sources.events.getSnapshot().world.get(created.id)).toMatchObject({ place: input.place, plan: 2, cap: 1 });
+    device.as(GUEST, [], true);
+    await device.settle();
+    const event = created.id;
+    const wrongPerson = { event, who: COHOST };
+    expect(await commands.join.run(wrongPerson)).toMatchObject({ ok: false, error: { code: "invalid" } });
+    expect(sources.events.getSnapshot().world.get(event)?.going.size).toBe(0);
+    const result = await unwrapOutcome(commands.join.run({ event }));
+    expect(result.status).toBe("going");
+    expect(await unwrapOutcome(commands.join.run({ event }))).toEqual(result);
+    expect(sources.events.getSnapshot().world.get(event)?.going.size).toBe(1);
+    const shown = await unwrapOutcome(commands.show.run({ event }));
+    expect(shown.feedback?.fields.some((f) => f.kind === "rating")).toBe(true);
+    expect(shown.feedback).not.toHaveProperty("answers");
+    device.as(COHOST, [], true);
+    await device.settle();
+    expect((await commands.join.run({ event })).ok).toBe(false);
+    expect(sources.events.getSnapshot().world.get(event)?.going.size).toBe(1);
+  } finally {
+    device.dispose();
+  }
+});
+
+test("pre-invites, approvals and walk-ins share the confirmed signup limit, including within one batch", async () => {
+  const device = start(events, { me: HOST, city: CITY, roles: ["coordinator"], residents: [HOST, GUEST, COHOST], now: NOW, offline: true });
+  try {
+    await device.settle();
+    const { commands, sources } = device.model<EventsModel>("events");
+    const input = { title: "Salon", place: "Hall", start: NOW + HOUR, cap: 1, approve: true };
+    const full = { ok: false, error: { code: "conflict", retryable: false } };
+    expect(await commands.create.run({ ...input, guests: [GUEST, COHOST] })).toMatchObject(full);
+    expect(device.records("ev/event")).toHaveLength(0);
+    const { id: event } = await unwrapOutcome(commands.create.run(input));
+    const current = () => sources.events.getSnapshot().world.get(event);
+    for (const who of [GUEST, COHOST]) {
+      device.tick(1000);
+      device.as(who, [], true);
+      await device.settle();
+      expect(await unwrapOutcome(commands.join.run({ event }))).toMatchObject({ status: "pending" });
+    }
+    device.as(HOST, ["coordinator"], true);
+    device.tick(1000);
+    await device.settle();
+    const approve = () => unwrapOutcome(commands.decide.run({ event, whos: [GUEST, COHOST], decision: "approve" }));
+    const batch = await approve();
+    expect(batch.items).toMatchObject([
+      { who: GUEST, status: "ok" },
+      { who: COHOST, status: "failed", error: full.error },
+    ]);
+    expect(await approve()).toEqual(batch);
+    expect(await commands.update.run({ event, guests: [COHOST] })).toMatchObject(full);
+    expect(await commands.checkin.run({ event, who: COHOST, approve: true })).toMatchObject(full);
+    expect(await commands.checkin.run({ event, who: HOST, addWalkin: true })).toMatchObject(full);
+    expect(device.records("ev/ok")).toHaveLength(1);
+    expect([...(current()?.going.keys() ?? [])]).toEqual([GUEST]);
+    expect(current()?.people.get(COHOST)?.status).toBe("pending");
+    device.tick(1000);
+    await unwrapOutcome(commands.decide.run({ event, whos: [GUEST], decision: "decline" }));
+    device.tick(1000);
+    await unwrapOutcome(commands.decide.run({ event, whos: [COHOST], decision: "approve" }));
+    expect([...(current()?.going.keys() ?? [])]).toEqual([COHOST]);
+  } finally {
+    device.dispose();
+  }
+});
+
+test("duplicate and replaced pre-invites count once, copies keep the limit and pending applications do not take a place", async () => {
+  const device = start(events, { me: HOST, city: CITY, roles: ["coordinator"], residents: [HOST, GUEST, COHOST], now: NOW, offline: true });
+  try {
+    await device.settle();
+    const { commands, sources } = device.model<EventsModel>("events");
+    const input = { title: "Salon", place: "Hall", start: NOW + HOUR, cap: 1, approve: true, guests: [GUEST, GUEST] };
+    const { id: event } = await unwrapOutcome(commands.create.run(input));
+    const current = () => sources.events.getSnapshot().world.get(event);
+    expect([...(current()?.going.keys() ?? [])]).toEqual([GUEST]);
+    device.tick(1000);
+    await unwrapOutcome(commands.update.run({ event, guests: [COHOST] }));
+    expect([...(current()?.going.keys() ?? [])]).toEqual([COHOST]);
+    device.tick(1000);
+    const copy = await unwrapOutcome(commands.copy.run({ event, title: "Next salon" }));
+    expect(sources.events.getSnapshot().world.get(copy.id)?.cap).toBe(1);
+    device.as(GUEST, [], true);
+    await device.settle();
+    expect(await unwrapOutcome(commands.join.run({ event }))).toMatchObject({ status: "pending" });
+    expect([...(current()?.going.keys() ?? [])]).toEqual([COHOST]);
+  } finally {
+    device.dispose();
+  }
+});
+
+test("replaying stale host approvals and guest additions keeps only the first available place", async () => {
+  const device = start(events, { me: HOST, city: CITY, roles: ["coordinator"], residents: [HOST, GUEST, COHOST], now: NOW, offline: true });
+  try {
+    const event = `${HOST}~salon`;
+    device.seed(HOST, {
+      type: "ev/event",
+      key: "salon",
+      to: CITY,
+      at: NOW - 6000,
+      body: {
+        title: "Salon",
+        place: "Hall",
+        about: "",
+        start: NOW + HOUR,
+        end: NOW + 2 * HOUR,
+        cap: 1,
+        approve: true,
+        guests: [{ who: HOST, at: NOW - 1000 }],
+      },
+    });
+    for (const who of [COHOST, GUEST]) {
+      device.seed(who, { type: "ev/join", key: event, to: CITY, at: NOW - 5000, body: {} });
+      device.seed(HOST, {
+        type: "ev/ok",
+        key: `${event}~${who}`,
+        to: CITY,
+        at: NOW - (who === GUEST ? 4000 : 2000),
+        body: { event, who, ok: true },
+      });
+    }
+    await device.settle();
+    const current = device.model<EventsModel>("events").sources.events.getSnapshot().world.get(event);
+    expect([...(current?.going.keys() ?? [])]).toEqual([GUEST]);
+    expect(current?.people.get(COHOST)?.status).toBe("pending");
+  } finally {
+    device.dispose();
+  }
+});
+
+test("event submissions use the stored form definition and never accept a model-supplied replacement", async () => {
+  const device = start(events, { me: HOST, roles: ["coordinator"], residents: [HOST, GUEST], city: CITY, now: NOW, offline: true });
+  try {
+    await device.settle();
+    const { commands, sources } = device.model<EventsModel>("events");
+    const { id: event } = await unwrapOutcome(commands.create.run({ title: "Open room", place: "Garden", start: NOW + HOUR }));
+    device.as(GUEST, [], true);
+    await device.settle();
+    const { feedback } = await unwrapOutcome(commands.show.run({ event }));
+    if (!feedback) throw new Error("Feedback unavailable");
+    expect((await commands.submitForm.run({ def: { ...feedback, fields: [] }, answers: {} })).ok).toBe(false);
+    expect(sources.forms?.getSnapshot().entries).toHaveLength(0);
+    expect((await commands.submitForm.run({ def: feedback, answers: { overall: 4, communication: 5, support: 5 } })).ok).toBe(true);
+    expect(sources.forms?.getSnapshot().entries).toHaveLength(1);
+  } finally {
+    device.dispose();
+  }
 });

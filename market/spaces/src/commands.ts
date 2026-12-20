@@ -7,12 +7,15 @@ import {
   canIssueBadge,
   defineCommands,
   firstFreeSlotStart,
+  interactionForm,
+  interactionFormSchema,
   maxFreeHoursFrom,
   parseVenueQrToken,
   recordCodeMap,
   refused,
   resolvePersonSlug,
   resolveRecordSlug,
+  resolveSpaceScreenDef,
   runCommand,
   type Schema,
   type SimpleAccessSpec,
@@ -23,6 +26,7 @@ import {
   shortCodeOfId,
   spaceCategoryOf,
   spaceConflict,
+  withInteraction,
   ymdOf,
 } from "@pol/app-kit";
 import {
@@ -467,6 +471,7 @@ export function spacesCommands(ops: SpacesCommandOps) {
       }),
       ret: s.object({
         kind: s.oneOf("space", "hold"),
+        screening: s.optional(interactionFormSchema),
         id: s.string(),
         code: s.string(),
         space: s.optional(spaceSummarySchema),
@@ -499,6 +504,7 @@ export function spacesCommands(ops: SpacesCommandOps) {
         const code = sp
           ? (spaceCodes.get(sp.id) ?? shortCodeOfId(sp.id, spaceCodes))
           : (holdCodes.get(itemId) ?? shortCodeOfId(itemId, holdCodes));
+        const screening = sp?.screenForm ? interactionForm(resolveSpaceScreenDef(sp, snap.screenDefs)) : undefined;
         const allHolds = spHolds.map((h) => serializeHold(h, spaceById, spaceCodes, holdCodes));
         const page = paginateItems(allHolds, limit, cursor, (h) => h.id);
         return {
@@ -508,6 +514,7 @@ export function spacesCommands(ops: SpacesCommandOps) {
             id: itemId,
             code,
             ...(spaceOut ? { space: spaceOut } : {}),
+            ...(screening ? { screening: { ...screening, open: screening.open && !ops.isClosed?.() } } : {}),
             ...(holdOut ? { hold: holdOut } : {}),
             holds: page.items,
             ...(nextFreeStart !== undefined ? { nextFreeStart } : {}),
@@ -571,17 +578,41 @@ export function spacesCommands(ops: SpacesCommandOps) {
     book: cmd({
       doc: "Submit a space booking (or screened booking request) for a time slot.",
       effect: "write",
-      args: s.object({
-        space: s.doc(s.text(256), "Space short code, slug, or ID"),
-        start: s.doc(s.int(), "Start timestamp in epoch milliseconds"),
-        end: s.doc(s.int(), "End timestamp in epoch milliseconds"),
-        title: s.doc(s.string(HOLD_TITLE_MAX), "Booking purpose or title"),
-        note: s.optional(s.doc(s.string(HOLD_NOTE_MAX), "Optional booking note")),
-        tz: s.optional(s.doc(s.string(80), "Optional IANA timezone")),
-        from: s.optional(s.doc(s.string(80), "Source app tag")),
-        ref: s.optional(s.doc(s.string(256), "Optional related record reference")),
-        answers: s.optional(s.doc(s.record({ is: (v): v is unknown => v !== undefined }), "Optional screening form answers")),
-      }),
+      args: withInteraction(
+        s.object({
+          space: s.doc(s.text(256), "Space short code, slug, or ID"),
+          start: s.doc(s.int(), "Start timestamp in epoch milliseconds"),
+          end: s.doc(s.int(), "End timestamp in epoch milliseconds"),
+          title: s.doc(s.string(HOLD_TITLE_MAX), "Booking purpose or title"),
+          note: s.optional(s.doc(s.string(HOLD_NOTE_MAX), "Optional booking note")),
+          attendees: s.optional(s.doc(s.int(), "Expected attendance, checked against capacity and included in the booking note")),
+          tz: s.optional(s.doc(s.string(80), "Optional IANA timezone")),
+          from: s.optional(s.doc(s.string(80), "Source app tag")),
+          ref: s.optional(s.doc(s.string(256), "Optional related record reference")),
+          answers: s.optional(s.doc(s.record({ is: (v): v is unknown => v !== undefined }), "Optional screening form answers")),
+        }),
+        {
+          action: "book",
+          lookup: {
+            field: "space",
+            command: "show",
+            argument: "id",
+            name: "space.name",
+            detail: "space.place",
+            form: "screening",
+            editable: true,
+          },
+          fields: {
+            space: { control: "text", maxLength: 256 },
+            start: { control: "datetime" },
+            end: { control: "datetime", after: "start" },
+            title: { control: "text", maxLength: HOLD_TITLE_MAX },
+            attendees: { control: "stepper", min: 1 },
+            note: { control: "textarea", maxLength: HOLD_NOTE_MAX },
+            answers: { control: "form" },
+          },
+        },
+      ),
       ret: s.object({
         key: s.string(),
         id: s.string(),
@@ -590,6 +621,8 @@ export function spacesCommands(ops: SpacesCommandOps) {
         start: s.int(),
         end: s.int(),
         title: s.string(),
+        attendees: s.optional(s.int()),
+        standing: s.optional(s.oneOf("wait", "ok", "no")),
       }),
       errs: {
         not_found: "Space not found.",
@@ -615,11 +648,25 @@ export function spacesCommands(ops: SpacesCommandOps) {
         const spaceCodes = recordCodeMap(snap.spaces.map((sp) => sp.id));
         const sp = resolveSpace(args.space, snap, spaceCodes);
         if (!sp) return refused("not_found", "Space not found", "space", "Run spaces.list to inspect available space codes and IDs.");
+        if (args.attendees !== undefined && (args.attendees < 1 || (sp.cap > 0 && args.attendees > sp.cap))) {
+          return refused(
+            "invalid",
+            "Choose a group size within the room’s capacity.",
+            "attendees",
+            "Check the space capacity with spaces.show.",
+          );
+        }
+        const note =
+          args.attendees === undefined
+            ? args.note
+            : [args.note?.trim(), `Expected attendance: ${args.attendees}`].filter(Boolean).join("\n");
+        if (note && note.length > HOLD_NOTE_MAX)
+          return refused("invalid", "Shorten the booking note.", "note", "Leave room for the expected attendance in the booking note.");
         if (spaceConflict(snap.holds, sp.id, args.start, args.end)) {
           return refused(
             "conflict",
             "This time slot is already booked.",
-            undefined,
+            "start",
             "Run spaces.availability to find an open time range and retry spaces.book.",
           );
         }
@@ -628,7 +675,7 @@ export function spacesCommands(ops: SpacesCommandOps) {
           start: args.start,
           end: args.end,
           title: args.title,
-          ...(args.note !== undefined ? { note: args.note } : {}),
+          ...(note !== undefined ? { note } : {}),
           ...(args.tz !== undefined ? { tz: args.tz } : {}),
           ...(args.from !== undefined ? { from: args.from } : {}),
           ...(args.ref !== undefined ? { ref: args.ref } : {}),
@@ -636,7 +683,8 @@ export function spacesCommands(ops: SpacesCommandOps) {
         });
         const after = await ops.readBoard();
         const holdCodes = recordCodeMap(after.holds.map((h) => h.id));
-        const id = after.holds.find((h) => h.key === key && h.space === sp.id)?.id ?? `${after.me}~${key}`;
+        const hold = after.holds.find((h) => h.key === key && h.space === sp.id && h.by === after.me);
+        const id = hold?.id ?? `${after.me}~${key}`;
         return {
           ok: true,
           data: {
@@ -647,6 +695,8 @@ export function spacesCommands(ops: SpacesCommandOps) {
             start: Math.floor(args.start),
             end: Math.floor(args.end),
             title: args.title.trim().slice(0, HOLD_TITLE_MAX),
+            ...(hold ? { standing: hold.standing } : {}),
+            ...(args.attendees !== undefined ? { attendees: args.attendees } : {}),
           },
         };
       },
@@ -906,11 +956,14 @@ export function spacesCommands(ops: SpacesCommandOps) {
     uploadPhoto: cmd({
       doc: "Store a space image into device/city file storage and return its CID descriptor.",
       effect: "write",
-      args: s.object({
-        bytes: s.doc(s.bytes(4_000_000), "Image file bytes"),
-        type: s.doc(s.text(120), "Image MIME type"),
-        caption: s.optional(s.doc(s.string(120), "Optional photo caption")),
-      }),
+      args: withInteraction(
+        s.object({
+          bytes: s.doc(s.bytes(4_000_000), "Image file bytes"),
+          type: s.doc(s.text(120), "Image MIME type"),
+          caption: s.optional(s.doc(s.string(120), "Optional photo caption")),
+        }),
+        { action: "upload", fields: { bytes: { control: "file", typeField: "type", accept: "image/*", maxBytes: 4_000_000 } } },
+      ),
       ret: s.object({ cid: s.string(), mime: s.string(), size: s.int(), caption: s.optional(s.string()) }),
       errs: { unavailable: "Photo storage isn’t available on this device." },
       nextStep: "Ensure file storage is enabled and image is under 4 MB, then retry spaces.uploadPhoto.",
@@ -922,6 +975,9 @@ export function spacesCommands(ops: SpacesCommandOps) {
             undefined,
             "Enable device file storage before running spaces.uploadPhoto.",
           );
+        }
+        if (!/^image\/[a-zA-Z0-9.+_-]+$/.test(args.type) || !args.bytes.byteLength) {
+          return refused("invalid", "Images only", "bytes", "Choose a non-empty image and its matching media type.");
         }
         const draft = await ops.uploadPhoto({
           bytes: args.bytes,

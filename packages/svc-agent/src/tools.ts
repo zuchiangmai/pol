@@ -11,6 +11,8 @@ import {
   type RecapSource,
   readTranscript,
   readTranslation,
+  reportActivity,
+  requiresSecretInput,
   transcriptBytes,
 } from "@pol/app-kit";
 import { type Live, readLive } from "@pol/boot/config";
@@ -498,6 +500,95 @@ function putStorageAgentBlob(root: string, bytes: Uint8Array, at: number): Cid {
   mkdirSync(markDir, { recursive: true });
   writeFileSync(join(markDir, cid.toString()), String(at));
   return cid;
+}
+
+function isPrivateField(key: string): boolean {
+  return /(?:password|passphrase|token|secret|privatekey|apikey|accesskey|credential|authorization|cookie|seedphrase|mnemonic)$/i.test(
+    key.replace(/[\s_-]/g, ""),
+  );
+}
+
+function hasDisallowedField(value: unknown, disallowed: (key: string) => boolean): boolean {
+  if (Array.isArray(value)) return value.some((nested) => hasDisallowedField(nested, disallowed));
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    Object.entries(value).some(([key, nested]) => disallowed(key) || hasDisallowedField(nested, disallowed))
+  );
+}
+
+function isActionField(key: string): boolean {
+  return (
+    /^[a-z][a-z0-9_-]{0,63}$/i.test(key) &&
+    !isPrivateField(key) &&
+    !["constructor", "prototype", "limit", "cursor", "idempotencyKey", "dryRun"].includes(key)
+  );
+}
+
+function plainProposalLabel(text: string): boolean {
+  return (
+    text.length > 0 && text.length <= 80 && !isPrivateField(text) && !/[<>\p{Cc}\p{Cf}]|(?:https?:|javascript:|data:|www\.)/iu.test(text)
+  );
+}
+
+function proposalChoices(value: unknown) {
+  if (value === undefined) return [];
+  const choices = asArray(value);
+  if (!choices?.length || choices.length > 24) throw new Error("Expected 1 to 24 proposal choices");
+  const seen = new Set<string>();
+  let keys: string | undefined;
+  return choices.map((item) => {
+    const choice = asObject(item);
+    const id = typeof choice?.id === "string" ? choice.id.trim() : "";
+    const label = typeof choice?.label === "string" ? choice.label.trim() : "";
+    const badge = typeof choice?.badge === "string" ? choice.badge.trim() : "";
+    const args = asObject(choice?.args);
+    if (
+      !choice ||
+      Object.keys(choice).some((key) => !["id", "label", "badge", "args"].includes(key)) ||
+      !/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(id) ||
+      seen.has(id) ||
+      !plainProposalLabel(label) ||
+      (choice.badge !== undefined && !plainProposalLabel(badge)) ||
+      !args ||
+      hasDisallowedField(args, (key) => !isActionField(key))
+    )
+      throw new Error("Each choice needs a unique ID, short plain labels and non-sensitive arguments");
+    const names = Object.keys(args);
+    if (!names.length || names.length > 24) throw new Error("Expected 1 to 24 editable arguments per choice");
+    const current = names.sort().join(",");
+    if (keys !== undefined && keys !== current) throw new Error("All choices must set the same argument keys");
+    keys = current;
+    seen.add(id);
+    return { id, label, ...(badge ? { badge } : {}), args };
+  });
+}
+
+function proposalFields(value: unknown) {
+  if (value === undefined) return [];
+  const fields = asArray(value);
+  if (!fields || fields.length > 24) throw new Error("Expected up to 24 proposal fields");
+  const seen = new Set<string>();
+  return fields.map((item) => {
+    const field = asObject(item);
+    const key = typeof field?.key === "string" ? field.key : "";
+    const label = typeof field?.label === "string" ? field.label.trim() : "";
+    const control = field?.control;
+    if (
+      !field ||
+      Object.keys(field).some((name) => !["key", "label", "control"].includes(name)) ||
+      !isActionField(key) ||
+      seen.has(key) ||
+      !plainProposalLabel(label) ||
+      (control !== undefined && control !== "text" && control !== "textarea")
+    ) {
+      throw new Error(
+        "Each proposal field needs a unique, non-sensitive argument key, a short plain label and an optional text or textarea control",
+      );
+    }
+    seen.add(key);
+    return { key, label, ...(control ? { control } : {}) };
+  });
 }
 
 export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool[] {
@@ -1284,6 +1375,32 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           description:
             "For post_article, provide { lang?: 'en' | 'zh-Hans', subtitle?: string, lead: string, blocks: [{ kind: 'heading' | 'paragraph' | 'quote' | 'image' | 'divider', level?, text?, caption?, cite?, mediaPath?, asset?, cid?, slide?, cover?, width? }] }.",
           properties: {
+            visual: {
+              type: "object",
+              additionalProperties: false,
+              required: ["kind", "rows"],
+              description:
+                "For reports only. Compare a few choices or plot non-negative counts using observed data. Include markdown as an accessible summary. For a simple question, answer in text.",
+              properties: {
+                kind: { type: "string", enum: ["comparison", "chart"] },
+                unit: { type: "string", maxLength: 24 },
+                rows: {
+                  type: "array",
+                  minItems: 1,
+                  maxItems: 24,
+                  items: {
+                    type: "object",
+                    additionalProperties: false,
+                    required: ["label", "value"],
+                    properties: {
+                      label: { type: "string", minLength: 1, maxLength: 80 },
+                      value: { type: "number", minimum: 0 },
+                      detail: { type: "string", maxLength: 140 },
+                    },
+                  },
+                },
+              },
+            },
             garden: {
               type: "boolean",
               description: "For a Garden website report, set true and attach index.html plus its assets in files.",
@@ -1767,8 +1884,18 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         parsedBody = { ...bodyRecord, lang, blocks: nextBlocks };
       }
 
+      const id = `dlv_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+      if (kind === "report" && bodyRecord) {
+        if ("activity" in bodyRecord) throw new Error("Use visual to describe a report");
+        if ("visual" in bodyRecord) {
+          const { visual, ...report } = bodyRecord;
+          const activity = reportActivity(id, visual);
+          if (!activity) throw new Error("Expected a supported report with distinct labels and non-negative values");
+          parsedBody = { ...report, activity };
+        }
+      }
       const deliverable: DeliverableItem = {
-        id: `dlv_${randomUUID().replace(/-/g, "").slice(0, 12)}`,
+        id,
         kind,
         title,
         summary,
@@ -1799,7 +1926,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   const proposeActionsTool: AgentTool = {
     name: "propose_actions",
     description:
-      "Propose a structured batch of device plugin command invocations (`plugin_actions` deliverable) for local owner confirmation and signing.",
+      "Propose a structured batch of device plugin command invocations (`plugin_actions` deliverable) for local owner confirmation and signing. Use the actual granted command schema. Pre-fill known values and order the editable fields for this task in the user’s language. Ask questions in chat for ambiguous intent. Never request credentials or put secrets in proposals.",
     parameters: {
       type: "object",
       required: ["title", "summary", "actions"],
@@ -1818,6 +1945,53 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
               command: { type: "string", description: "Command name defined by the target plugin." },
               label: { type: "string", description: "Optional short UI label for this action." },
               args: { type: "object", description: "Structured command arguments object." },
+              choices: {
+                type: "array",
+                minItems: 1,
+                maxItems: 24,
+                description:
+                  "Alternatives for one command. Each choice overrides the same set of argument keys. For a booking, supply both start and end for each available slot. Only offer valid choices.",
+                items: {
+                  type: "object",
+                  additionalProperties: false,
+                  required: ["id", "label", "args"],
+                  properties: {
+                    id: {
+                      type: "string",
+                      pattern: "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$",
+                      description: "Stable ID unique within this action.",
+                    },
+                    label: { type: "string", minLength: 1, maxLength: 80 },
+                    badge: { type: "string", minLength: 1, maxLength: 80 },
+                    args: {
+                      type: "object",
+                      minProperties: 1,
+                      maxProperties: 24,
+                      description: "Editable, non-sensitive command arguments.",
+                    },
+                  },
+                },
+              },
+              fields: {
+                type: "array",
+                maxItems: 24,
+                description:
+                  "Optional ordered fields. Show only relevant arguments. The device enforces types, choices and required fields and always shows any other supplied arguments.",
+                items: {
+                  type: "object",
+                  additionalProperties: false,
+                  required: ["key", "label"],
+                  properties: {
+                    key: { type: "string", description: "Exact non-sensitive top-level argument name from the plugin schema." },
+                    label: { type: "string", maxLength: 80, description: "Plain label for this argument, without links or markup." },
+                    control: {
+                      type: "string",
+                      enum: ["text", "textarea"],
+                      description: "Optional for strings. Use textarea for multi-line content.",
+                    },
+                  },
+                },
+              },
             },
           },
         },
@@ -1843,6 +2017,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         readonly app: string;
         readonly command: string;
         readonly label?: string;
+        readonly fields?: ReturnType<typeof proposalFields>;
+        readonly choices?: ReturnType<typeof proposalChoices>;
         readonly args: Record<string, unknown>;
       }> = [];
 
@@ -1854,6 +2030,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         if (!app || !command) {
           throw new Error(`actions[${i}] requires non-empty app and command strings`);
         }
+        if (requiresSecretInput(app, command)) throw new Error("Use the app’s private credentials control");
         if (allowedSet && !allowedSet.has(app)) {
           return {
             blocked: true,
@@ -1876,7 +2053,13 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         if (actionIds.has(id)) throw new Error(`actions[${i}].id must be unique within the batch`);
         actionIds.add(id);
         const label = typeof item.label === "string" && item.label.trim() !== "" ? item.label.trim() : undefined;
+        if (hasDisallowedField(argsObj, isPrivateField)) throw new Error("Do not include secrets in plugin proposals");
+        if (Object.keys(argsObj).some((key) => !isActionField(key))) throw new Error("Unsupported internal proposal field");
+        const fields = proposalFields(item.fields);
+        const choices = proposalChoices(item.choices);
         normalizedActions.push({
+          ...(choices.length ? { choices } : {}),
+          ...(fields.length ? { fields } : {}),
           id,
           app,
           command,

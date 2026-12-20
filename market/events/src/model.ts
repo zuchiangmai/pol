@@ -503,6 +503,7 @@ export interface EvFields extends Pick<CreatorCredits, "contributor" | "agent"> 
   readonly mods?: readonly string[];
   readonly guests?: readonly string[];
   readonly plan?: number | null;
+  readonly cap?: number;
   readonly approve?: boolean;
   readonly checkin?: CheckinMode;
   readonly checkinCode?: string;

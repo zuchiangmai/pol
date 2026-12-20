@@ -1,0 +1,16 @@
+.dm-tg-chat, .dm-tg-line {
+  display:flex;
+  flex-direction:column;
+  gap:12px;
+  min-width:0;
+}
+.dm-tg-chat { gap:18px; }
+.dm-tg-card { align-self:flex-start; width:min(100%,440px); font-size:14px; line-height:1.5; }
+.dm-tg-card p { margin:0; color:var(--ui-muted); font-size:13px; }
+.dm-tg-card .dm-tg-hint { margin-top:-6px; }
+.dm-tg-peer { width:36px; height:36px; }
+.dm-tg-card .ui-connection-icon svg { width:23px; height:23px; }
+.dm-tg-row { flex-wrap:wrap; }
+.dm-tg-row .dm-work-main { min-width:96px; }
+.dm-tg-card .ui-gen-actions [data-generated-primary] { order:2; }
+.dm-tg-card .ui-gen-actions .dm-tg-danger { margin-inline-end:auto; order:-1; color:var(--ui-danger); }

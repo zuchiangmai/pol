@@ -9,14 +9,15 @@ import { afterEach, expect, test, vi } from "vitest";
 import { projectChat } from "../src/chat.ts";
 import { actionName, ReviewValue } from "../src/client/action-review.tsx";
 import { HomeComposer } from "../src/client/composer.tsx";
-import { HomeChatStage } from "../src/client/home-chat.tsx";
+import { HomeChatStage, InlinePluginActionsCard } from "../src/client/home-chat.tsx";
 import { Markdown } from "../src/client/markdown.tsx";
 import { Message, UserText } from "../src/client/message-actions.tsx";
 import { tableCsv, tableHtml, tableText } from "../src/client/message-export.ts";
 import { demosUiStore, draftFor } from "../src/client/store.ts";
 import * as demos from "../src/index.ts";
-import type { DemosModel, DemosTaskDetail } from "../src/model.ts";
+import { type DemosModel, type DemosTaskDetail, previewDeliverable } from "../src/model.ts";
 import { mergeRemoteTaskSnapshot } from "../src/remote.ts";
+import { testNames } from "./names.ts";
 
 let root: Root | undefined;
 
@@ -476,6 +477,7 @@ test("100-message transcript with 20 streaming draftText updates keeps bounded c
             }}
           >
             <HomeChatStage
+              names={testNames}
               cityName="Zuzalu"
               find={findRef}
               target={undefined}
@@ -531,4 +533,197 @@ test("100-message transcript with 20 streaming draftText updates keeps bounded c
     box.remove();
     device.dispose();
   }
+});
+
+test("generated action fields follow the proposal order, keep all arguments visible and defer to command types", async () => {
+  const action = {
+    app: "spaces",
+    command: "book",
+    args: { room: "Garden", notes: "Quiet", hours: 2, floor: "East" },
+    fields: [
+      { key: "notes", label: "Event notes", control: "textarea" },
+      { key: "hours", label: "Duration", control: "textarea" },
+      { key: "room", label: "Venue" },
+      { key: "invented", label: "Unknown property" },
+      { key: "apiKey", label: "Credentials" },
+    ],
+  };
+  const deliverable = {
+    id: "booking",
+    title: "Book",
+    summary: "Room",
+    kind: "plugin_actions" as const,
+    body: JSON.stringify({ actions: [action] }),
+    createdAt: 1,
+    blobs: [],
+  };
+  const preview = previewDeliverable(deliverable);
+  if (preview.kind !== "plugin_actions") throw new Error("Missing proposal");
+  const runAction = vi
+    .fn()
+    .mockResolvedValueOnce({ ok: true, data: { executed: false } })
+    .mockResolvedValue({ ok: true, data: { executed: true } });
+  const host = render(
+    <InlinePluginActionsCard
+      job="room"
+      deliverable={deliverable}
+      preview={preview}
+      plugins={[
+        {
+          app: "spaces",
+          title: "Spaces",
+          summary: "",
+          commands: {
+            book: {
+              doc: "",
+              effect: "write",
+              args: {
+                type: "map",
+                req: ["hours", "seat"],
+                fields: {
+                  room: { type: "string", enum: ["Garden", "Hall"] },
+                  notes: { type: "string" },
+                  hours: { type: "integer" },
+                  seat: { type: "string" },
+                  unused: { type: "string" },
+                  apiKey: { type: "string" },
+                },
+              },
+            },
+          },
+        },
+      ]}
+      receipts={[]}
+      cityClosed={false}
+      busy={false}
+      runAction={runAction}
+      t={(key) => key}
+    />,
+  );
+  await vi.waitFor(() => expect(host.querySelector("textarea")).not.toBeNull());
+  const fields = [...host.querySelectorAll(".dm-schema-field")];
+  expect(fields.map((field) => field.querySelector("span")?.textContent)).toEqual(["Event notes", "Duration", "Venue", "Floor", "Seat"]);
+  expect(fields[0]?.querySelector("textarea")?.value).toBe("Quiet");
+  expect(fields[1]?.querySelector("input")?.type).toBe("number");
+  expect(fields[2]?.querySelector("select")?.value).toBe("Garden");
+  const submit = host.querySelector<HTMLButtonElement>("button[data-variant=primary]");
+  if (!submit) throw new Error("Missing submit");
+  expect(submit.disabled).toBe(true);
+  const edit = (field: Element | undefined, value: string) => {
+    const el = field?.querySelector("input,textarea");
+    if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) throw new Error("Missing input");
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")?.set?.call(el, value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  edit(fields[4], "A");
+  await vi.waitFor(() => expect(submit.disabled).toBe(false));
+  edit(fields[1], "");
+  await vi.waitFor(() => expect(submit.disabled).toBe(true));
+  edit(fields[1], "3");
+  edit(fields[0], "Quiet\nProjector");
+  await vi.waitFor(() => expect(submit.disabled).toBe(false));
+  submit.click();
+  submit.click();
+  await vi.waitFor(() => expect(host.querySelector('[role="alert"]')).not.toBeNull());
+  expect(runAction).toHaveBeenCalledOnce();
+  expect(JSON.parse(runAction.mock.calls[0]?.[0].argsJson)).toEqual({ ...action.args, hours: 3, seat: "A", notes: "Quiet\nProjector" });
+  submit.click();
+  await vi.waitFor(() => expect(host.textContent).toContain("Signed Off"));
+  expect(host.querySelector("textarea,button")).toBeNull();
+});
+
+test("legacy action cards never display or execute sensitive arguments from untrusted proposals", async () => {
+  const deliverable = {
+    id: "booking",
+    title: "Book",
+    summary: "Room",
+    kind: "plugin_actions" as const,
+    body: JSON.stringify({ actions: [{ app: "spaces", command: "book", args: { account: { access_token: "do-not-display" } } }] }),
+    createdAt: 1,
+    blobs: [],
+  };
+  const preview = previewDeliverable(deliverable);
+  if (preview.kind !== "plugin_actions") throw new Error("Missing proposal");
+  const host = render(
+    <InlinePluginActionsCard
+      job="room"
+      deliverable={deliverable}
+      preview={preview}
+      plugins={[]}
+      receipts={[]}
+      cityClosed={false}
+      busy={false}
+      runAction={vi.fn()}
+      t={(key) => key}
+    />,
+  );
+  await vi.waitFor(() => expect(host.querySelector('[role="alert"]')).not.toBeNull());
+  expect(host.innerHTML).not.toContain("do-not-display");
+  expect(host.querySelector("input,textarea,button")).toBeNull();
+});
+
+test("a space proposal updates both timestamps together and runs only the reviewed slot", async () => {
+  const start = Date.UTC(2030, 1, 2, 10);
+  const hour = 3600000;
+  const action = {
+    app: "spaces",
+    command: "book",
+    label: "Choose a slot",
+    args: { space: "hall", title: "Reading" },
+    choices: [
+      { id: "am", label: "Morning", args: { start, end: start + hour } },
+      { id: "pm", label: "Afternoon", args: { start: start + 4 * hour, end: start + 5 * hour } },
+    ],
+  };
+  const deliverable = {
+    id: "room_pick",
+    title: "Book space",
+    summary: "",
+    kind: "plugin_actions" as const,
+    body: JSON.stringify({ actions: [action] }),
+    createdAt: 1,
+    blobs: [],
+  };
+  const preview = previewDeliverable(deliverable);
+  if (preview.kind !== "plugin_actions") throw new Error("Missing proposal");
+  const runAction = vi.fn().mockResolvedValue({ ok: true, data: { executed: true } });
+  const host = render(
+    <InlinePluginActionsCard
+      job="room"
+      deliverable={deliverable}
+      preview={preview}
+      plugins={[
+        {
+          app: "spaces",
+          title: "Spaces",
+          summary: "",
+          commands: {
+            book: {
+              doc: "",
+              effect: "write",
+              args: {
+                type: "map",
+                req: ["space", "start", "end", "title"],
+                fields: { space: { type: "string" }, title: { type: "string" }, start: { type: "integer" }, end: { type: "integer" } },
+              },
+            },
+          },
+        },
+      ]}
+      receipts={[]}
+      cityClosed={false}
+      busy={false}
+      runAction={runAction}
+      t={(s) => s}
+    />,
+  );
+  await vi.waitFor(() => expect(host.querySelectorAll('input[type="datetime-local"]')).toHaveLength(2));
+  const pm = host.querySelector<HTMLInputElement>("[data-field=slots] input[value=pm]");
+  if (!pm) throw new Error("Missing second slot");
+  pm.click();
+  await vi.waitFor(() => expect(pm.checked).toBe(true));
+  expect(runAction).not.toHaveBeenCalled();
+  host.querySelector<HTMLButtonElement>("button[data-generated-primary]")?.click();
+  await vi.waitFor(() => expect(runAction).toHaveBeenCalledOnce());
+  expect(JSON.parse(runAction.mock.calls[0]?.[0].argsJson)).toEqual({ ...action.args, start: start + 4 * hour, end: start + 5 * hour });
 });

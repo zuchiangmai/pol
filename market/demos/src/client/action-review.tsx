@@ -15,6 +15,10 @@ function readableName(key: string): string {
 
 export function actionName(tool: string, t: DemosTranslator): string {
   switch (tool) {
+    case "join":
+      return t("Join");
+    case "create":
+      return t("Create");
     case "book":
       return t("Book");
     case "publish_city_notice":
@@ -125,6 +129,20 @@ export function ActionReceipt({ turn, city, cityName, t }: ActionContext & { rea
 
 export function fieldNameOf(key: string, t: DemosTranslator): string {
   switch (key) {
+    case "start":
+      return t("Start");
+    case "end":
+      return t("End");
+    case "space":
+      return t("Space");
+    case "place":
+      return t("Location");
+    case "event":
+      return t("Event Name");
+    case "guests":
+      return t("Guests");
+    case "hosts":
+      return t("Hosts");
     case "title":
       return t("Title");
     case "text":

@@ -139,3 +139,34 @@ test("empty binary files are rejected before sending a group message", async () 
   await vi.waitFor(() => expect(box.querySelector('[role="alert"]')?.textContent).toContain("empty.pdf is empty"));
   expect(send()?.disabled).toBe(true);
 });
+
+test("Telegram tokens cannot enter a group draft or replace a safe message", () => {
+  const { box, input, change, send } = setup();
+  const type = (text: string) => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(input, text);
+    flushSync(() => input.dispatchEvent(new Event("input", { bubbles: true })));
+  };
+  type("Review");
+  const secret = `Token 123456:${"x".repeat(35)}`;
+  const clipboard = new DataTransfer();
+  clipboard.setData("text/plain", secret);
+  const paste = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(paste, "clipboardData", { value: clipboard });
+  flushSync(() => input.dispatchEvent(paste));
+  expect(paste.defaultPrevented).toBe(true);
+  type(secret);
+  expect(input.value).toBe("Review");
+  expect(box.querySelector('[role="alert"]')?.textContent).toContain("Connect Apps");
+  expect(change).not.toHaveBeenCalled();
+  send()?.click();
+  expect(change).toHaveBeenCalledWith({ id: "group", type: "send", text: "Review" });
+});
+
+test("a plain text attachment with a Telegram token stays out of a group message", async () => {
+  const { box, transfer, send, change } = setup();
+  transfer("drop", new File([`123456:${"x".repeat(35)}`], "secret.txt", { type: "text/plain" }));
+  await vi.waitFor(() => expect(box.querySelector('[role="alert"]')?.textContent).toContain("Connect Apps"));
+  expect(box.textContent).not.toContain("secret.txt");
+  expect(send()?.disabled).toBe(true);
+  expect(change).not.toHaveBeenCalled();
+});

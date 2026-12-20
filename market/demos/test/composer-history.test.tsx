@@ -13,6 +13,7 @@ import { demosUiStore, draftFor } from "../src/client/store.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel, DemosTaskDetail } from "../src/model.ts";
 import { mergeRemoteTaskSnapshot } from "../src/remote.ts";
+import { useTestNames } from "./names.ts";
 
 test("ArrowUp recalls only the current Bot’s last visible request as an editable draft", async () => {
   const device = start(demos, { me: "did:zu:writer", city: "did:zu:city", roles: ["coordinator"] });
@@ -262,6 +263,7 @@ test("Find stays inside the visible Bot chat, holds a match through updates and 
         root.render(
           <DemosPage
             {...standardKit()}
+            useNames={useTestNames}
             useFactorySlot={() => () => null}
             onChatFind={onChatFind}
             usePanelInfo={(pick) =>
@@ -368,7 +370,9 @@ test("Find stays inside the visible Bot chat, holds a match through updates and 
     expect(highlights.size).toBe(0);
     expect(document.activeElement).toBe(input);
     expect([input.value, input.selectionStart, input.selectionEnd]).toEqual(["Draft A+B", 1, 4]);
-    flushSync(() => host.querySelector<HTMLButtonElement>(".dm-share-pill")?.click());
+    flushSync(() => host.querySelector<HTMLButtonElement>(".dm-agent-capsule")?.click());
+    flushSync(() => host.querySelector<HTMLButtonElement>(".dm-bot-settings")?.click());
+    flushSync(() => host.querySelector<HTMLElement>(".dm-manage-more summary")?.click());
     flushSync(() => [...host.querySelectorAll("button")].find((button) => button.textContent?.includes("Find in Chat"))?.click());
     expect(host.querySelector(".dm-find")).not.toBeNull();
     const link = (job: string) => {
@@ -393,4 +397,79 @@ test("Find stays inside the visible Bot chat, holds a match through updates and 
     device.dispose();
   }
   expect(key(document.body, "f", { metaKey: true })).toBe(false);
+});
+
+test("Telegram secrets never replace a safe draft, reach a guide or send to the model", async () => {
+  const device = start(demos, { me: "did:zu:writer", city: "did:zu:city", roles: ["coordinator"] });
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  try {
+    await device.settle();
+    const snap = device.model<DemosModel>("demos").sources.state.getSnapshot();
+    const { actions, getSnapshot } = demosUiStore().create();
+    const { id } = snap.activeBot;
+    const send = vi.fn().mockResolvedValue({ ok: true });
+    const guide = vi.fn(async (text: string) => text === "Connect Telegram" || text === "[redacted]");
+    actions.syncDraftBot(id);
+    const draft = () => draftFor(getSnapshot(), id);
+    const render = (override?: string) => {
+      flushSync(() =>
+        root.render(
+          <HomeComposer
+            attachmentInput={{ takeFiles: send, onPaste: send }}
+            snap={{ ...snap, mode: "agent", busy: false }}
+            rows={[]}
+            ui={{ ...getSnapshot(), ...draft(), draft: override ?? draft().draft }}
+            skipQuestion={false}
+            uiActions={actions}
+            configure={send}
+            dispatch={send}
+            answer={send}
+            steer={send}
+            resume={send}
+            stop={send}
+            toast={send}
+            t={(key) => key}
+            onTelegram={guide}
+          />,
+        ),
+      );
+      const input = box.querySelector("textarea");
+      if (!input) throw new Error("Missing composer");
+      return input;
+    };
+    actions.setDraft(id, "Safe draft");
+    const input = render();
+    const secret = `Token 123456:${"x".repeat(35)}`;
+    const clipboard = new DataTransfer();
+    clipboard.setData("text/plain", secret);
+    const paste = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, "clipboardData", { value: clipboard });
+    input.dispatchEvent(paste);
+    expect(paste.defaultPrevented).toBe(true);
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(input, secret);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(input.value).toBe("Safe draft");
+    expect(draft().draft).toBe("Safe draft");
+    const enter = () => input.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter" }));
+    render(secret);
+    enter();
+    expect(guide.mock.calls).toEqual([["[redacted]"], ["[redacted]"], ["[redacted]"]]);
+    expect(send).not.toHaveBeenCalled();
+    actions.setDraft(id, "Connect Telegram");
+    render();
+    enter();
+    await vi.waitFor(() => expect(draft().draft).toBe(""));
+    expect(guide).toHaveBeenLastCalledWith("Connect Telegram");
+    expect(send).not.toHaveBeenCalled();
+    actions.setDraft(id, "Write a poem");
+    render();
+    enter();
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+  } finally {
+    root.unmount();
+    box.remove();
+    device.dispose();
+  }
 });

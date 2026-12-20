@@ -3123,6 +3123,8 @@
   border-radius: 22px;
 }
 
+
+
 .dm-action-box .dm-badge,
 .dm-skipped .dm-badge,
 .dm-control-card .dm-badge {
@@ -3160,7 +3162,7 @@
   white-space: normal;
 }
 
-.dm-action-box .dm-control-row[data-plugin-app] {
+.dm-action-box[data-control="access"] > [data-plugin-app] {
   padding-top: 10px;
   border-top: 1px solid var(--ui-line);
 }

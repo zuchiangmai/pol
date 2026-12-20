@@ -454,6 +454,10 @@ test("spaceFormsUnit is order-invariant and spaces reviewHold inspects screening
   ).id;
   await reviewer.settle();
   expect(model.sources.board.getSnapshot().spaces[0]?.screenForm).toBe("space-screen:podcast");
+  const screen = await unwrapOutcome(model.commands.show.run({ id: podId }));
+  expect(screen.screening?.scope).toBe("space-screen");
+  expect(screen.screening?.fields.map((f) => f.id)).toContain("topic");
+  expect(screen.screening).not.toHaveProperty("answers");
 
   await expect(
     unwrapOutcome(

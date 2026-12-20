@@ -1,0 +1,68 @@
+.dm-action-box[data-control="actions"] {
+  container-type: inline-size;
+}
+
+.dm-action-target {
+  color: var(--ui-muted);
+  font-size: 12px;
+}
+
+.dm-action-item .dm-schema-fields {
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+}
+
+.dm-action-item .dm-schema-field:is([data-field="text"],[data-field="textarea"],[data-field="boolean"],[data-field="stepper"]) { grid-column: 1 / -1; }
+.dm-action-item .dm-schema-field[data-required="true"] > label::after { content: " *"; color: var(--ui-muted); }
+
+.dm-action-box[data-control="actions"] .dm-committed-v {
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dm-action-box .dm-action-submit {
+  flex-direction: row-reverse;
+  gap: 12px;
+}
+
+@container (width <= 340px) {
+  .dm-action-submit > button {
+    flex: 1;
+    min-height: 44px;
+  }
+}
+.dm-visual {padding:0 14px 12px;}
+.dm-paused[data-generated] {flex-direction:row;align-items:center;justify-content:space-between;}
+.dm-paused .dm-pill-btn {min-height:44px;}
+
+.dm-booked {
+  display: grid;
+  gap: var(--ui-space-1);
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+
+.dm-booked > :last-child {
+  color: var(--ui-muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dm-action-item .dm-schema-field.ui-gen-control { grid-column: 1 / -1; min-width: 0; }
+
+.dm-place-ref, .dm-action-item .dm-schema-field[data-field="stepper"] {
+ display: flex;
+ flex-direction: row;
+ align-items: center;
+ justify-content: space-between;
+ gap: var(--ui-space-3);
+}
+.dm-place-ref > div { display: grid; gap: var(--ui-space-1); overflow-wrap: anywhere; }
+.dm-place-ref strong { font-size: 14px; font-weight: 500; }
+.dm-place-ref span, .dm-edit-time summary { font-size: 13px; color: var(--ui-muted); }
+.dm-edit-time { grid-column: 1/-1; min-width: 0; }
+.dm-edit-time summary { cursor: pointer; padding: 10px 0; }
+.dm-action-item .dm-schema-field[data-field="stepper"] > label { margin: 0; }
+.dm-action-item .dm-schema-field[data-field="stepper"] > .ui-gen-counter { margin: 0; }

@@ -1,3 +1,4 @@
+import { containsTelegramToken } from "@pol/contract/svc/telegram";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type GroupChat, type GroupCommand, validGroup } from "../group-chat.ts";
 import type { DemosAttachment, DemosBot } from "../model.ts";
@@ -44,6 +45,7 @@ function Members({ bots, room, t, change, open, close, locked }: RoomProps & { c
   const [title, setTitle] = useState(room?.title ?? "");
   const [failed, setFailed] = useState(false);
   const [remove, setRemove] = useState(false);
+  const [blocked, setBlocked] = useState(false);
   const [saving, setSaving] = useState(false);
   const names = bots
     .filter((b) => ids.includes(b.id))
@@ -56,6 +58,7 @@ function Members({ bots, room, t, change, open, close, locked }: RoomProps & { c
       onSubmit={async (e) => {
         e.preventDefault();
         if (locked || saving || !validGroup(ids, bots)) return;
+        if (containsTelegramToken(title.trim() || names)) return setBlocked(true);
         setSaving(true);
         const id = await change({ type: "save", ...(room ? { id: room.id } : {}), members: ids, title: title.trim() || names });
         setSaving(false);
@@ -77,8 +80,13 @@ function Members({ bots, room, t, change, open, close, locked }: RoomProps & { c
         value={title}
         aria-label={t("Group Name")}
         placeholder={names || t("Group Name")}
-        onChange={(e) => setTitle(e.target.value)}
+        onChange={(e) => {
+          if (containsTelegramToken(e.target.value)) return setBlocked(true);
+          setBlocked(false);
+          setTitle(e.target.value);
+        }}
       />
+      {blocked && <p role="alert">{t("Use Connect Apps to enter your Telegram token.")}</p>}
       <div className="dm-group-row">
         <span>{t("Choose 2–6 Bots")}</span>
         <small>{ids.length} / 6</small>
@@ -125,9 +133,11 @@ export function GroupStage(props: RoomProps): ReactNode {
   const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const upload = useRef<HTMLInputElement>(null);
+  const tokenWarning = t("Use Connect Apps to enter your Telegram token.");
   const attach = async (files: File[]) => {
     const [next] = files;
     if (!next || busy || locked) return;
+    if (containsTelegramToken(next.name)) return setError(tokenWarning);
     if (file || files.length > 1) return setError(t("Attach one file at a time."));
     if (next.size > 1_000_000) return setError(t("Choose a file under 1 MB."));
     setBusy(true);
@@ -139,6 +149,7 @@ export function GroupStage(props: RoomProps): ReactNode {
           ? t("{name} is empty. Choose another file.", { name: next.name })
           : t("Couldn’t attach {name}. Choose a smaller file.", { name: next.name }),
       );
+    if (containsTelegramToken(result.attachment.text ?? "")) return setError(tokenWarning);
     setFile(result.attachment);
     setError("");
   };
@@ -169,6 +180,7 @@ export function GroupStage(props: RoomProps): ReactNode {
   const message = text.trim() || (file ? t("Review the attachment.") : "");
   const send = async () => {
     if (!message || busy || locked || missing) return;
+    if (containsTelegramToken(message)) return setError(tokenWarning);
     setBusy(true);
     const ok = await change({
       id: room.id,
@@ -309,8 +321,18 @@ export function GroupStage(props: RoomProps): ReactNode {
             placeholder={t("Message group")}
             value={text}
             maxLength={8000}
-            onPaste={onPaste}
-            onChange={(e) => setText(e.target.value)}
+            onPaste={(e) => {
+              if (containsTelegramToken(e.clipboardData?.getData?.("text/plain") ?? "")) {
+                e.preventDefault();
+                e.stopPropagation();
+                setError(tokenWarning);
+              } else onPaste(e);
+            }}
+            onChange={(e) => {
+              if (containsTelegramToken(e.target.value)) return setError(tokenWarning);
+              if (error === tokenWarning) setError("");
+              setText(e.target.value);
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();

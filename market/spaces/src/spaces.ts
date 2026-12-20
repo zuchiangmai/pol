@@ -287,8 +287,7 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
 
   const uploadPhoto: SpacesCommandOps["uploadPhoto"] = async (input) => {
     if (!ctx.files) throw refusal(ERR_FILES_UNAVAILABLE);
-    const mime = input.type.startsWith("image/") ? input.type : "image/jpeg";
-    const kept = await ctx.files.put(input.bytes, mime);
+    const kept = await ctx.files.put(input.bytes, input.type);
     uploadedRefs.set(kept.cid, kept.ref);
     return {
       cid: kept.cid,
