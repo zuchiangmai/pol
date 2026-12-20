@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { Storage } from "@pol/host";
 import { KeyState, memoryQuota } from "@pol/svc-kit";
 import { agentMeter, agentProvider, Config } from "../../src/agent.ts";
+import { DisplayEntry } from "../../src/pi-control.ts";
 import { AgentStore, agentDbPath } from "../../src/store.ts";
 import { createBuiltinTools, ToolRegistry } from "../../src/tools.ts";
 
@@ -52,22 +53,29 @@ const { provider, runner } = agentProvider({
 const harness = runner.ensureHarness();
 const kill = () => process.kill(process.pid, "SIGKILL");
 if (action === "interrupt") {
-  if (stage !== "wait") {
-    harness.observeCommits({
-      advance: ({ changes }) => {
-        if (
-          changes.some(
-            (c) => c.type === "submission" && c.value.status === "done" && (stage === "answer" || c.value.requestId?.startsWith("child:")),
-          )
-        )
-          kill();
-      },
-      end: () => {},
-    });
-  }
-  await provider.call("start", { bot: "test", ask: "Please assist.", id: "crash-test" }, owner);
+  harness.observeCommits({
+    advance: ({ changes }) => {
+      for (const c of changes) {
+        if (c.type === "submission" && c.value.status === "done") {
+          if (stage === "answer" || (stage === "child" && c.value.requestId?.startsWith("child:"))) kill();
+        }
+        if (stage === "decision" && c.type === "entry" && DisplayEntry.is(c.value) && c.value.data.kind === "approval_res") kill();
+        if (stage === "signal" && c.type === "document" && c.kind === "change" && c.record.kind === "pol.meta" && c.value.approval) kill();
+      }
+    },
+    end: () => {},
+  });
+  const started = await provider.call("start", { bot: "test", ask: "Please assist.", id: "crash-test" }, owner);
   await runner.drain();
   if (stage === "wait") kill();
+  const job = store.getJob(String(started.job));
+  if (!job?.pending) throw new Error("Missing approval at interruption.");
+  if (stage === "stop") {
+    await provider.call("stop", { job: job.id }, owner);
+    kill();
+  }
+  await provider.call("approve", { job: job.id, callId: job.pending.callId, allow: true, input: '{"answer":"Yes"}' }, owner);
+  await runner.drain();
   throw new Error("The fixture did not reach the interruption.");
 }
 harness.resume();

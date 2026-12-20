@@ -172,8 +172,8 @@ test("independent memory databases use native ordered receipts and reject invali
   }
 });
 
-test.each(["answer", "child", "wait"])(
-  "process death at %s leaves one native answer per input and one approval",
+test.each(["answer", "child", "wait", "decision", "signal", "stop"])(
+  "process death at %s preserves the committed turn without repeating work",
   (stage) => {
     const root = join(database(), "..");
     const invoke = (action: string) => {
@@ -190,13 +190,14 @@ test.each(["answer", "child", "wait"])(
     };
     invoke("interrupt");
     const result = invoke(stage === "wait" ? "approve" : "resume");
-    expect(result.state).toBe("done");
-    expect(result.text).toBe(stage === "answer" ? "Already answered." : "Combined.");
-    expect(result.events.filter((kind: string) => kind === "approval_req")).toHaveLength(stage === "wait" ? 1 : 0);
-    expect(result.events.filter((kind: string) => kind === "approval_res")).toHaveLength(stage === "wait" ? 1 : 0);
+    const approved = ["wait", "decision", "signal"].includes(stage);
+    expect(result.state).toBe(stage === "stop" ? "stopped" : "done");
+    if (stage !== "stop") expect(result.text).toBe(stage === "answer" ? "Already answered." : "Combined.");
+    expect(result.events.filter((kind: string) => kind === "approval_req")).toHaveLength(approved || stage === "stop" ? 1 : 0);
+    expect(result.events.filter((kind: string) => kind === "approval_res")).toHaveLength(approved ? 1 : 0);
     expect(invoke("resume")).toEqual(result);
     expect(readFileSync(join(root, "calls"), "utf8").trim().split("\n")).toEqual(
-      stage === "answer" ? ["request"] : stage === "wait" ? ["request", "summary"] : ["request", "child", "child", "summary"],
+      stage === "child" ? ["request", "child", "child", "summary"] : approved ? ["request", "summary"] : ["request"],
     );
   },
   70000,
