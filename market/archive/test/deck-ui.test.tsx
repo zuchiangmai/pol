@@ -624,6 +624,109 @@ test("ArticleRead lays the recap out as an article and downloads it as one HTML 
   expect(type).toBe("text/html;charset=utf-8");
 });
 
+test("ArticleRead keeps chapters with the same playback time independently navigable", async () => {
+  const article = { ...EDITED, sections: EDITED.sections.map((s) => ({ ...s, t: 0 })) };
+  const box = articleWith({ ...RECAP_BLOCK, articles: new Map([["", article]]) });
+  await act(async () => {});
+  const headings = box.querySelectorAll(".ar-ms-text h3");
+  const chapters = box.querySelectorAll<HTMLButtonElement>(".ar-ms-toc button");
+  await act(async () => chapters[1]?.click());
+  expect(document.activeElement === headings[1]).toBe(true);
+  expect(chapters[1]?.getAttribute("aria-current")).toBe("true");
+  expect(chapters[0]?.hasAttribute("aria-current")).toBe(false);
+  await act(async () => chapters[0]?.click());
+  expect(document.activeElement === headings[0]).toBe(true);
+});
+
+test("the compact contents picker opens the selected section and leaves focus on its heading", async () => {
+  const box = articleWith({ ...RECAP_BLOCK, articles: new Map([["", EDITED]]) });
+  await act(async () => {});
+  const contents = box.querySelector<HTMLButtonElement>(`.ar-dk-bar button[aria-label="${t("Contents")}"]`);
+  expect(contents).toBeTruthy();
+  await act(async () => contents?.click());
+  await flushFocusScope();
+  const buttons = document.querySelectorAll<HTMLButtonElement>('[role="dialog"] nav button');
+  expect(buttons).toHaveLength(2);
+  await act(async () => buttons[1]?.click());
+  await flushFocusScope();
+  expect(contents?.getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement === box.querySelectorAll(".ar-ms-text h3")[1]).toBe(true);
+});
+
+const creditedArticle: Block = {
+  ...RECAP_BLOCK,
+  kind: "article",
+  articles: new Map([["en", EDITED]]),
+  articleCredits: new Map([
+    [
+      "en",
+      {
+        by: WORLD.me,
+        key: "en",
+        lang: "en",
+        creator: [{ name: "Speaker One", roleName: "Speaker", url: "https://example.org" }],
+        contributor: [{ name: "Editor One", roleName: "Editor" }],
+      },
+    ],
+  ]),
+};
+
+test("a Recap reader sees only the speaker, with no access to contributor or edit controls", async () => {
+  const box = articleWith({ ...creditedArticle, kind: "recap" });
+  await act(async () => {});
+  expect(box.querySelector(".ar-ms-byline")?.textContent).toBe(`${t("A talk by")} Speaker One`);
+  expect(box.querySelector(".ar-ms-bar .ar-sharer-e")).toBeNull();
+  expect(box.querySelector(`button[aria-label="${t("Contributions")}"]`)).toBeNull();
+  expect(box.textContent).not.toContain("Editor One");
+});
+
+test("the byline names the speaker and keeps other credits behind a separate article action", async () => {
+  const box = articleWith(creditedArticle);
+  await act(async () => {});
+  const byline = box.querySelector(".ar-ms-text .ar-credits");
+  expect(byline?.querySelector("a")?.textContent).toBe("Speaker One");
+  expect(byline?.textContent).toContain(t("Speaker"));
+  expect(byline?.querySelector("button")).toBeNull();
+  expect(box.textContent).not.toContain("Editor One");
+  const opener = box.querySelector<HTMLButtonElement>(`.ar-dk-bar button[aria-label="${t("Contributions")}"]`);
+  await act(async () => opener?.click());
+  expect(document.querySelector(".ar-contributions-list")?.textContent).toContain("Editor One");
+});
+
+test("an editor can retry a failed edition credit change without losing contributors", async () => {
+  const setCredits = vi.fn(async () => undefined).mockRejectedValueOnce(new Error("Connection lost"));
+  const box = mount(
+    <ArticleRead
+      b={{ ...creditedArticle, may: { ...creditedArticle.may, creditArticle: ["en"] } }}
+      w={WORLD}
+      face={{ openDeck: async () => STAND_IN_DECK, articleLanguage: () => "en", ...prefOf(), setCredits }}
+      toast={vi.fn()}
+      useFile={() => undefined}
+      Slide={() => null}
+      t={t}
+    />,
+  );
+  const opener = box.querySelector<HTMLButtonElement>('.ar-ms-bar button[aria-haspopup="menu"]');
+  await act(async () => {
+    opener?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  await flushFocusScope();
+  const items = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+  expect(items.map((item) => item.textContent)).toEqual([t("Contributions"), t("Edit creator")]);
+  await act(async () => items[1]?.click());
+  await flushFocusScope();
+  await act(async () => buttonNamed(t("Save"))?.click());
+  expect(document.querySelector('[role="alert"]')?.textContent).toBe("Connection lost");
+  await act(async () => buttonNamed(t("Save"))?.click());
+  expect(setCredits).toHaveBeenCalledTimes(2);
+  expect(setCredits).toHaveBeenLastCalledWith(
+    creditedArticle.id,
+    expect.objectContaining({ contributor: [{ name: "Editor One", roleName: "Editor" }] }),
+    "en",
+  );
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+});
+
 test("ArticleRead shows the original manuscript when the chosen language only has one from before titles", async () => {
   const old = { sections: [{ slide: 1, t: 0, paragraphs: [{ t: 0, text: "旧稿逐句译文。" }] }] };
   const box = articleWith(
