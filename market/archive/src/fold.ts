@@ -1527,6 +1527,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     readonly artBlock: Block;
     readonly workKey: string;
     readonly linkedDeck: Block | undefined;
+    readonly candidates: ReadonlyMap<string, readonly string[]>;
     readonly accepted: ReadonlyMap<
       string,
       {
@@ -1570,6 +1571,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
         readonly cleared: boolean;
       }
     >();
+    const candidates = new Map<string, string[]>();
     const loadedArticles = new Map<string, ArticleFile>();
     for (const a of meta.group) {
       if (linkedDeck?.archived && a.by !== city.did) continue;
@@ -1593,6 +1595,11 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       const baseCredits = normalizedCreditsOf(rawUpdateCredits ?? a.body);
       const at = accepted.get(lang)?.at ?? a.at;
       const pending = a.pending || how.waiting(a.body.file);
+      if (!pending) {
+        const files = candidates.get(lang);
+        if (files) files.push(a.body.file);
+        else candidates.set(lang, [a.body.file]);
+      }
       accepted.set(lang, { art: a, lang, at, pending, baseCredits, cleared });
       if (file) {
         const { supplement, ...text } = file;
@@ -1633,7 +1640,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
         }
       }
     }
-    acceptedArticleById.set(id, { artBlock, workKey: meta.workKey, linkedDeck, accepted });
+    acceptedArticleById.set(id, { artBlock, workKey: meta.workKey, linkedDeck, accepted, candidates });
   }
 
   type Marking = { readonly key: string; readonly by: string; readonly at: number; readonly cid: string; readonly to: ArcMarkTo };
@@ -1804,7 +1811,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     }
   }
 
-  for (const { artBlock, linkedDeck, accepted } of acceptedArticleById.values()) {
+  for (const { artBlock, linkedDeck, accepted, candidates } of acceptedArticleById.values()) {
     const linkedUpdateCid = linkedDeck ? blockCreditUpdateCids.get(linkedDeck.id) : undefined;
     if (linkedUpdateCid) artBlock.revision = sha256(`${artBlock.revision}:${linkedUpdateCid}`);
     const workKind: ArticleWorkKind = artBlock.kind === "article" ? "article" : "recap";
@@ -1822,12 +1829,16 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
         parentDeckCredits,
         eventPerformers: performers,
       });
+      const files = candidates.get(lang);
       creditEntries.set(lang, {
         declaredCredits: entry.baseCredits,
         by: entry.art.by,
         key: entry.art.key,
         lang,
         file: entry.art.body.file,
+        ...(files && files.length > 1 ? { candidateFiles: files } : {}),
+        ...(entry.art.body.title ? { title: entry.art.body.title } : {}),
+        ...(entry.art.body.about ? { about: entry.art.body.about } : {}),
         at: entry.at,
         ...(entry.pending ? { pending: true as const } : {}),
         ...(entry.cleared ? { creditsCleared: true as const } : {}),
