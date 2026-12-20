@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -144,6 +144,16 @@ describe("uploading a blob", () => {
   test("references deep in a body count", async () => {
     await send([await post("p1", { pages: [{ figures: [{ image: photoRef }] }] })]);
     expect(await put(photo)).toBe(201);
+  });
+
+  test("agent marker cleanup leaves Pi storage and its journal untouched", () => {
+    const made = madeBlobs(storage, "agent");
+    const generated = made.put(utf8("old"), T);
+    const files = ["durable.sqlite", "durable.sqlite-wal", "durable.sqlite-shm"].map((name) => join(root, "agent", name));
+    for (const path of files) writeFileSync(path, new Uint8Array([83, 81, 76, 0]));
+    made.sweep(Date.now() + 1000);
+    expect(made.has(generated)).toBe(false);
+    expect(files.filter((path) => existsSync(path))).toEqual(files);
   });
 
   test("stored and host-made blobs are immutable read-only files (0444) that still unlink on discard", async () => {
