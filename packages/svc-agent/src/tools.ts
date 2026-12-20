@@ -61,6 +61,7 @@ import { eventMaterials, pendingMaterials, type RecapWait, stageEventMaterialsFo
 import { articleRequest, personalArticle, translateCaptions } from "./recap-tracks.ts";
 import { classifyRecordScope } from "./record-scope.ts";
 import { requirePersonalBotOwner } from "./roles.ts";
+import { isRoutineEventType, parseRoutineSchedule, ROUTINE_EVENT_TYPES, validateRoutineTimezone } from "./routine-schedule.ts";
 import type { SandboxBackend } from "./sandbox.ts";
 import { createSandboxReads } from "./sandbox-mcp.ts";
 import type { AgentStore, DeliverableBlobItem, DeliverableItem, PlanStepItem, PlanStepStatus } from "./store.ts";
@@ -1909,19 +1910,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     },
   };
 
-  const VALID_ROUTINE_EVENTS = new Set(["ev/event", "arc/item", "bulletin/notice", "tape/take", "tape/reel", "post/page"]);
-
-  const isValidRoutineScheduleString = (raw: string): boolean => {
-    if (/^once:(\d+)$/.test(raw)) {
-      const ms = Number(raw.slice(5));
-      return Number.isSafeInteger(ms) && ms > 0;
-    }
-    if (/^daily:([01]?\d|2[0-3]):([0-5]\d)$/.test(raw)) return true;
-    if (/^weekdays:([01]?\d|2[0-3]):([0-5]\d)$/.test(raw)) return true;
-    if (/^weekly:([0-6]):([01]?\d|2[0-3]):([0-5]\d)$/.test(raw)) return true;
-    return false;
-  };
-
   const saveChatRoutine = (input: Record<string, unknown>, ctx: ToolRunContext) => {
     const bot = ctx.bot?.trim();
     if (!bot) throw new Error("routine_save requires an active persistent bot session");
@@ -1940,19 +1928,12 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     const prompt = typeof input.prompt === "string" ? input.prompt.trim().slice(0, 4000) : "";
     if (!prompt) throw new Error("routine_save requires a non-empty prompt");
     const rawEvent = typeof input.eventType === "string" && input.eventType.trim() !== "" ? input.eventType.trim() : undefined;
-    if (rawEvent !== undefined && !VALID_ROUTINE_EVENTS.has(rawEvent)) {
-      throw new Error(`eventType must be one of ${[...VALID_ROUTINE_EVENTS].join(", ")}`);
+    if (rawEvent !== undefined && !isRoutineEventType(rawEvent)) {
+      throw new Error(`eventType must be one of ${[...ROUTINE_EVENT_TYPES].join(", ")}`);
     }
     const schedule = rawEvent === undefined ? (rawSchedule ?? "daily:08:00") : undefined;
-    if (schedule !== undefined && !isValidRoutineScheduleString(schedule)) {
-      throw new Error("schedule must match daily:HH:MM, weekdays:HH:MM, weekly:<0-6>:HH:MM or once:<epochMs>");
-    }
-    const rawTz = typeof input.timezone === "string" && input.timezone.trim() !== "" ? input.timezone.trim() : "UTC";
-    try {
-      new Intl.DateTimeFormat("en-US", { timeZone: rawTz }).format(new Date(0));
-    } catch {
-      throw new Error(`invalid timezone ${rawTz}`);
-    }
+    if (schedule !== undefined) parseRoutineSchedule(schedule);
+    const rawTz = validateRoutineTimezone(typeof input.timezone === "string" ? input.timezone : undefined);
     return store.saveRoutine({
       ...(id ? { id } : {}),
       city: ctx.city,
@@ -1987,7 +1968,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         },
         eventType: {
           type: "string",
-          enum: [...VALID_ROUTINE_EVENTS],
+          enum: [...ROUTINE_EVENT_TYPES],
           description: "City record event trigger instead of a clock schedule.",
         },
         timezone: { type: "string", description: "Optional IANA timezone (defaults to `UTC`)." },

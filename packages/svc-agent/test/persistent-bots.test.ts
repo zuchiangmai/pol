@@ -1,6 +1,7 @@
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { description } from "@pol/contract/svc/agent";
 import { Storage } from "@pol/host";
 import { asArray, asObject, KeyState, memoryQuota, ProviderError } from "@pol/svc-kit";
@@ -8,6 +9,7 @@ import { bodyCid, encode, randomSecretKey, recordCid, retOf, secretKeySigner, si
 import { afterEach, expect, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
+import { routineSlot } from "../src/routine-schedule.ts";
 import { ORCA_UNTRUSTED_RECORDS_PREAMBLE } from "../src/routines.ts";
 import type { AgentChatAnswer, AgentChatRequest } from "../src/runner.ts";
 import { exeDevSandbox, type SandboxBackend } from "../src/sandbox.ts";
@@ -667,8 +669,8 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
   }
 }, 30_000);
 
-async function eventRoutines() {
-  const dir = makeTempDir("pol-routine-batch-");
+async function eventRoutines(options?: { dir: string; now: () => number; allowed: () => boolean }) {
+  const dir = options?.dir ?? makeTempDir("pol-routine-batch-");
   const storage = new Storage(dir);
   const store = await AgentStore.open(agentDbPath(dir));
   const vm = createPiVm(join(dir, "vm"));
@@ -696,8 +698,8 @@ async function eventRoutines() {
     },
     getSandbox: () => sandbox,
     getPublicGateUrl: vm.getPublicGateUrl,
-    is: (asker) => asker === ALICE,
-    now: () => ++clock,
+    is: (asker) => asker === ALICE && (options?.allowed() ?? true),
+    now: options?.now ?? (() => ++clock),
   });
   vm.attach(gate);
   const save = (bot: string) => routines.save(ALICE, { bot, name: bot, prompt: "Catalog these.", eventType: "arc/item" });
@@ -709,8 +711,136 @@ async function eventRoutines() {
     storage.close();
     await store.close();
   };
-  return { provider, runner, routines, store, vm, prompts, save, put, close };
+  const failure = vi.fn();
+  if (options) {
+    runner.ensureHarness();
+    await routines.start(failure);
+  }
+  return { provider, runner, routines, store, vm, prompts, save, put, close, failure, harness: store.runtime.harness };
 }
+
+test("Croner finds local weekdays, catches up today only and fires once across daylight-saving transitions", () => {
+  const timezone = "America/New_York";
+  const slot = (schedule: string, instant: string, lastCursor?: string) =>
+    routineSlot({ schedule, timezone, ...(lastCursor ? { lastCursor } : {}) }, Date.parse(instant));
+  expect(slot("weekdays:08:00", "2026-03-07T12:00:00Z")).toMatchObject({ due: false, nextAt: Date.parse("2026-03-09T12:00:00Z") });
+  expect(slot("weekly:0:02:30", "2026-03-08T06:59:59.999Z")).toMatchObject({ due: false, nextAt: Date.parse("2026-03-08T07:00:00Z") });
+  expect(slot("weekly:0:02:30", "2026-03-08T07:00:00Z")).toMatchObject({ due: true, nextCursor: "slot:2026-03-08" });
+  expect(slot("weekly:0:02:30", "2026-03-09T04:00:00Z")).toMatchObject({ due: false });
+  expect(slot("daily:01:30", "2026-11-01T05:30:00Z")).toMatchObject({ due: true, nextCursor: "slot:2026-11-01" });
+  expect(slot("daily:01:30", "2026-11-01T06:30:00Z", "slot:2026-11-01")).toMatchObject({
+    due: false,
+    nextAt: Date.parse("2026-11-02T06:30:00Z"),
+  });
+});
+
+test("Pi keeps one background reminder across cold starts, rechecks access and reads only the due row on wake", async () => {
+  const dir = makeTempDir("pol-routine-durable-");
+  const target = Date.parse("2026-06-11T08:00:00Z");
+  let now = target - 120_000;
+  let allowed = true;
+  const setup = () => eventRoutines({ dir, now: () => now, allowed: () => allowed });
+  const h = await setup();
+  const input = { bot: "writer", name: "Digest", prompt: "Only this assistant should read my prompt.", schedule: "daily:08:00" };
+  let persistent: number | undefined;
+  try {
+    const row = h.routines.save(ALICE, input);
+    await vi.waitFor(() => expect(h.harness.wake().at).toBe(target));
+    const live = (await h.harness.inspect(BACKGROUND_CONTEXT)).tasks;
+    expect(live).toHaveLength(1);
+    expect(live[0]?.record).toMatchObject({ kind: "pol.routine", background: true, input: { id: row.id } });
+    expect(JSON.stringify(live)).not.toContain(input.prompt);
+    persistent = live[0]?.record.id;
+    expect(h.prompts).toHaveLength(0);
+  } finally {
+    await h.close();
+  }
+  const next = await setup();
+  try {
+    expect((await next.harness.inspect(BACKGROUND_CONTEXT)).tasks.map(({ record }) => record.id)).toEqual([persistent]);
+    const scan = vi.spyOn(next.store, "listEnabledRoutinesInCity");
+    now = target + 3_600_000;
+    next.harness.resume();
+    await vi.waitFor(() => expect(next.harness.wake().at).toBe(target + 86_400_000), { timeout: 10000 });
+    expect(next.prompts).toHaveLength(1);
+    expect(next.routines.list(ALICE)[0]?.lastCursor).toBe("slot:2026-06-11");
+    expect(scan).not.toHaveBeenCalled();
+    next.harness.resume();
+    allowed = false;
+    now += 86_400_000;
+    next.harness.resume();
+    await vi.waitFor(async () => expect((await next.harness.inspect(BACKGROUND_CONTEXT)).tasks).toHaveLength(0));
+    expect(next.prompts).toHaveLength(1);
+    expect(next.failure).not.toHaveBeenCalled();
+  } finally {
+    await next.close();
+  }
+}, 30_000);
+
+test("only committed routine edits reschedule Pi, delete cancels, one-off work stops after delivery", async () => {
+  let now = 1_000;
+  const h = await eventRoutines({ dir: makeTempDir("pol-routine-edits-"), now: () => now, allowed: () => true });
+  const input = { bot: "writer", name: "Reminder", prompt: "Read my notes.", schedule: "once:500000" };
+  try {
+    const refresh = vi.fn();
+    h.store.onRoutinesChanged(CITY, refresh);
+    expect(() =>
+      h.store.transaction(() => {
+        h.routines.save(ALICE, input);
+        throw new Error("rollback");
+      }),
+    ).toThrow("rollback");
+    expect(refresh).not.toHaveBeenCalled();
+    const row = h.routines.save(ALICE, input);
+    await vi.waitFor(() => expect(h.harness.wake().at).toBe(500_000));
+    h.store.saveRoutine({ ...row, schedule: "once:250000", now });
+    await vi.waitFor(() => expect(h.harness.wake().at).toBe(250_000));
+    expect(h.routines.delete(ALICE, row.id)).toBe(true);
+    await vi.waitFor(async () => expect((await h.harness.inspect(BACKGROUND_CONTEXT)).tasks).toHaveLength(0));
+    const reminder = h.routines.save(ALICE, input);
+    await vi.waitFor(() => expect(h.harness.wake().at).toBe(500_000));
+    now = 550_000;
+    h.harness.resume();
+    await vi.waitFor(async () => expect((await h.harness.inspect(BACKGROUND_CONTEXT)).tasks).toHaveLength(0), { timeout: 10000 });
+    expect(h.prompts).toHaveLength(1);
+    expect(h.store.getRoutine(CITY, reminder.id)).toMatchObject({ enabled: false, lastCursor: "once:fired" });
+    expect(h.failure).not.toHaveBeenCalled();
+  } finally {
+    await h.close();
+  }
+}, 30_000);
+
+test("Pi rechecks only the event rule, leaving scheduled work asleep and skipping model calls without new records", async () => {
+  let now = 1_000;
+  const h = await eventRoutines({ dir: makeTempDir("pol-routine-events-"), now: () => now, allowed: () => true });
+  try {
+    const [event, scheduled] = h.store.transaction(
+      () =>
+        [h.save("watcher"), h.routines.save(ALICE, { bot: "later", name: "Later", prompt: "Write.", schedule: "once:800000" })] as const,
+    );
+    await vi.waitFor(async () => {
+      const tasks = (await h.harness.inspect(BACKGROUND_CONTEXT)).tasks;
+      expect(tasks.map((t) => t.record.state.status)).toEqual(["sleeping", "sleeping"]);
+      expect(h.harness.wake().at).toBe(61_000);
+    });
+    const scan = vi.spyOn(h.store, "listEnabledRoutinesInCity");
+    now += 60_000;
+    h.harness.resume();
+    await vi.waitFor(() => expect(h.harness.wake().at).toBe(121_000));
+    expect(h.store.getRoutine(CITY, event.id)?.lastStatus).toBe("skipped_precheck");
+    expect(h.store.getRoutine(CITY, scheduled.id)?.lastRunAt).toBeUndefined();
+    expect(h.prompts).toHaveLength(0);
+    await h.put(1, now + 1);
+    now += 60_000;
+    h.harness.resume();
+    await vi.waitFor(() => expect(h.harness.wake().at).toBe(181_000), { timeout: 10000 });
+    expect(h.prompts).toHaveLength(1);
+    expect(scan).not.toHaveBeenCalled();
+    expect(h.failure).not.toHaveBeenCalled();
+  } finally {
+    await h.close();
+  }
+}, 30_000);
 
 test("personal memory records the save channel and reserves article openings for explicit owner choices", async () => {
   const { provider, store, close, prompts } = await eventRoutines();

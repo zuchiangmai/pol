@@ -23,6 +23,7 @@
     "@pol/svc-kit": "*",
     "@pol/zu": "*",
     "cordis": "*",
+    "croner": "11.2.0",
     "p-queue": "10.0.0",
     "rakazo-computer": "*",
     "rakazo-context": "*",

@@ -862,6 +862,14 @@ export class AgentStore {
   private readonly controls: JobControls;
   readonly workspaceReferences: boolean;
   private readonly changes = new EventEmitter();
+  private readonly changedRoutines = new Set<string>();
+
+  onRoutinesChanged(city: string, refresh: () => void) {
+    const key = "routines:" + city;
+    this.changes.on(key, refresh);
+    return () => this.changes.off(key, refresh);
+  }
+
   get runtime() {
     return this.controls.runtime;
   }
@@ -2304,6 +2312,7 @@ export class AgentStore {
 
       const saved = this.getRoutine(input.city, id);
       if (!saved) throw new Error("failed to save routine");
+      this.changedRoutines.add(input.city);
       return saved;
     });
   }
@@ -2340,8 +2349,11 @@ export class AgentStore {
     if (!this.db.isOpen) return false;
     const cleanId = id.trim();
     if (!cleanId) return false;
-    const res = this.db.prepare("delete from agent_routines where city = ? and owner_did = ? and id = ?").run(city, ownerDid, cleanId);
-    return Number(res.changes ?? 0) > 0;
+    return this.transaction(() => {
+      const res = this.db.prepare("delete from agent_routines where city = ? and owner_did = ? and id = ?").run(city, ownerDid, cleanId);
+      if (res.changes) this.changedRoutines.add(city);
+      return Boolean(res.changes);
+    });
   }
 
   upsertCityPass(input: UpsertCityPassInput): AgentCityPassRow {
@@ -2687,9 +2699,15 @@ export class AgentStore {
       this.controls.flush();
       this.db.exec("commit");
     } catch (err) {
+      this.changedRoutines.clear();
       this.controls.rollback();
       this.db.exec("rollback");
       throw err;
+    }
+    if (this.changedRoutines.size) {
+      const cities = [...this.changedRoutines];
+      this.changedRoutines.clear();
+      for (const city of cities) this.changes.emit("routines:" + city);
     }
     return out;
   }

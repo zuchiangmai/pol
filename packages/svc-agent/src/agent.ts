@@ -376,7 +376,6 @@ export function agentProvider(opts: AgentProviderOptions): {
     isCoordinator,
     now: readNow,
   });
-  routines.startTimer();
   const reviews = opts.store.studies.start({ ...opts, now: readNow });
   runner.onDispose(reviews.dispose);
   runner.onDispose(() => routines.dispose());
@@ -1229,6 +1228,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const {
     provider: svc,
     runner,
+    routines,
     gate,
   } = agentProvider({
     config: {
@@ -1262,6 +1262,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     onStudyError: () => log.warn("Could not finish a writing review. Retrying later."),
     now: storage.now,
   });
+  runner.ensureHarness();
+  await routines.start(() => log.warn("Could not refresh assistant reminders."));
   flushIdleComputer = (sessionId) => runner.flushComputerCheckpoint(sessionId);
 
   ctx.inject(["http"], (httpCtx) => {
