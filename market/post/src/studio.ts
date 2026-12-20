@@ -154,6 +154,14 @@ export type PostCtx = AppContext<PostRequired, PostOptional>;
 
 const SLOT_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
+function editionLead(
+  item: MaterialItem,
+  article?: DeckArticleContent,
+  editionCount = (item.article?.articles ?? item.deck?.articles ?? []).length,
+): string {
+  return article?.lead ?? (editionCount > 1 ? "" : item.excerpt);
+}
+
 function digestHex(raw: string): string {
   let h1 = 0x811c9dc5;
   let h2 = 0x01000193;
@@ -1473,9 +1481,10 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
     }
     const flips = item.deck?.flips ?? parentDeck?.deck?.flips;
     const flipEnd = item.deck?.flipEnd ?? parentDeck?.deck?.flipEnd;
+    const about = editionLead(item, article, articleList.length);
     const chapters = buildDeckChapters({
       title: article?.title || item.title,
-      ...(article?.lead ? { about: article.lead } : item.excerpt ? { about: item.excerpt } : {}),
+      ...(about ? { about } : {}),
       pages: item.deck?.pages ?? item.article?.pages ?? parentDeck?.deck?.pages ?? 1,
       ...(article ? { article } : {}),
       ...(flips ? { flips } : {}),
@@ -1525,6 +1534,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
             fromRef: item.ref,
           }
         : undefined;
+    const fallbackLead = editionLead(item, hydratedArticle);
     if (hydratedArticle?.manuscript) {
       const itemFrom = item.from ?? item.article?.from ?? [];
       const linkedCoverPhoto =
@@ -1541,7 +1551,6 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
               fromRef: item.ref,
             }
           : undefined);
-      const fallbackLead = hydratedArticle.lead ?? item.excerpt;
       return manuscriptToArticle({
         title: hydratedArticle.title || item.title,
         ...(fallbackLead ? { fallbackLead } : {}),
@@ -1555,7 +1564,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
     }
     const fallback = deckChaptersToArticle({
       title: hydratedArticle?.title || item.title,
-      lead: hydratedArticle?.lead ?? item.excerpt,
+      lead: fallbackLead,
       chapters,
       slidesByPage,
       ...(coverMedia ? { coverMedia } : {}),
