@@ -1360,7 +1360,7 @@ test("pi-models and pi-durable accept pol-* host plugin tools by both canonical 
     const activeNames = (requests[0]?.tools ?? []).map((t) => t.function.name);
     expect(activeNames).toContain("pol_ops_status");
 
-    const evs = h.store.eventsAfter(String(job), 0).filter((e) => e.kind === "tool_result");
+    const evs = (await h.runner.get(ALICE, String(job))).events.filter((e) => e.kind === "tool_result");
     expect(evs).toHaveLength(2);
     expect(JSON.parse(evs[0]!.data)).toMatchObject({ callId: "c_pref", tool: "pol_ops_status", result: { healthy: true } });
     expect(JSON.parse(evs[1]!.data)).toMatchObject({ callId: "c_canon", tool: "pol_ops_status", result: { healthy: true } });
@@ -1541,10 +1541,7 @@ test("deliver_draft rejects empty shells, manuscript dumps and meta-memo leads, 
   try {
     const { job } = await h.provider.call("start", { ask: "Write article", role: "editor", profile: "writing" }, calendarCaller);
     await h.runner.drain();
-    const results = h.store
-      .eventsAfter(String(job), 0)
-      .filter((e) => e.kind === "tool_result")
-      .map((e) => JSON.parse(e.data));
+    const results = (await h.runner.get(ALICE, String(job))).events.filter((e) => e.kind === "tool_result").map((e) => JSON.parse(e.data));
     expect(results[0]).toMatchObject({ callId: "c_empty", isError: true });
     expect(results[1]).toMatchObject({ callId: "c_ms", isError: true });
     expect(results[2]).toMatchObject({ callId: "c_memo", isError: true });

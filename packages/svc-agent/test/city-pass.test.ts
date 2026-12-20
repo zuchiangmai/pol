@@ -378,7 +378,7 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
       expect(h.store.getJob(h.job)?.state).toBe(fault === "after" ? "done" : "stopped");
       if (fault === "after") {
         const cid = h.notices()[0]?.cid.toString();
-        const results = h.store.eventsAfter(h.job, 0).filter((e) => e.kind === "tool_result");
+        const results = (await h.runner.get(h.COORD, h.job)).events.filter((e) => e.kind === "tool_result");
         expect(results.map((e) => e.data).join("")).toContain(cid);
       }
       expect(h.scriptedReplies).toHaveLength(0);
