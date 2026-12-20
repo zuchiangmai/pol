@@ -1570,12 +1570,14 @@ export class AgentStore {
             { text: job.ask, owner: job.owner, role: job.role, profile: job.profile, bot: job.bot },
             job.createdAt,
           );
+        if (native && admission.input.status === "done") continue;
         const { last, turn } = this.controls.currentTurn(job.id);
         if (!native && !turn.length && last?.kind === "done") {
           this.updateJob(job.id, { state: "done", updatedAt: at });
           continue;
         }
         if (canRestartTurn(turn, native, approval?.acceptedSeq)) {
+          if (native) continue;
           this.updateJob(job.id, {
             state: "queued",
             queuedRoutine: job.queuedRoutine || turn.some((e) => e.kind === "routine"),
@@ -1589,12 +1591,12 @@ export class AgentStore {
     });
   }
 
-  listQueuedJobs(city: string): AgentJobRow[] {
+  listQueuedJobs(city: string, includeInterrupted = false): AgentJobRow[] {
     if (!this.db.isOpen) return [];
     return structuredClone(
       this.controls
         .jobs(city)
-        .filter((job) => job.state === "queued")
+        .filter((job) => job.state === "queued" || (includeInterrupted && job.state === "running" && this.runtime.interrupted.has(job.id)))
         .sort((a, b) => a.updatedAt - b.updatedAt),
     );
   }

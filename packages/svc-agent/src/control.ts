@@ -23,7 +23,7 @@ type Runtime = {
   registry: Registry;
   harness: Harness;
   config?: HarnessOptions;
-  interrupted: Map<string, { turn: string; seq: number | undefined; input: SubmissionRecord }>;
+  interrupted: Map<string, { turn: string; seq: number | undefined; input: SubmissionRecord; foreground: boolean }>;
 };
 const terminal = (e: AgentEventRow) => e.kind === "done" || e.kind === "stopped" || e.kind === "error";
 const closing = new Map<string, Promise<unknown>>();
@@ -137,7 +137,7 @@ export class JobControls {
                 input.requestId !== JSON.stringify([key, seq ?? job.taskId])
               )
                 throw new Error("Invalid Pi submission binding.");
-              runtime.interrupted.set(key, { turn: job.taskId, seq, input });
+              runtime.interrupted.set(key, { turn: job.taskId, seq, input, foreground: meta.foreground !== false });
               if (input.status === "done") {
                 const projected = new Set(
                   events.filter((event) => event.kind === "tool_result").map((event) => JSON.parse(event.data).entryId),

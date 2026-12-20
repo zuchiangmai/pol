@@ -335,6 +335,7 @@ test.each(["answer", "missing", "shown", "result", "resultShown", "child", "wait
     }
     expect(result.events.filter((kind: string) => kind === "approval_req")).toHaveLength(approved || stopped ? 1 : 0);
     expect(result.events.filter((kind: string) => kind === "approval_res")).toHaveLength(approved || stage === "skip" ? 1 : 0);
+    expect(result.queued).toBe(0);
     expect(invoke("resume")).toEqual(result);
     expect(readFileSync(join(root, "calls"), "utf8").trim().split("\n")).toEqual(
       stage === "steers"

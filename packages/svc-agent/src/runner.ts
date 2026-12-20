@@ -758,7 +758,7 @@ export class AgentRunner {
     const bootNow = this.now();
     this.store.recoverRunning(this.city, bootNow);
     let saved: Promise<HarnessInspection> | undefined;
-    for (const job of this.store.listQueuedJobs(this.city)) {
+    for (const job of this.store.listQueuedJobs(this.city, true)) {
       if (job.retryAt > bootNow) {
         saved ??= this.store.runtime.harness.inspect(BACKGROUND_CONTEXT);
         this.scheduleRetry(job.id, job.retryAt, undefined, undefined, saved);
@@ -829,10 +829,12 @@ export class AgentRunner {
   private recoverInput(q: AgentJobRow): TurnInput {
     const saved = this.store.runtime.interrupted.get(q.id);
     this.store.runtime.interrupted.delete(q.id);
-    const settled = saved && saved.turn === q.taskId && saved.input.status === "done" ? saved.input : undefined;
-    if (!settled) {
+    const native = saved?.turn === q.taskId ? saved : undefined;
+    const settled = native?.input.status === "done" ? native.input : undefined;
+    const admitted = native && { id: native.input.id, seq: native.seq };
+    if (!settled && q.pendingTaskId !== undefined) {
       const approval = this.recoverApproval(q);
-      if (approval) return approval;
+      if (approval) return admitted ? { ...approval, admitted } : approval;
     }
     const events = this.store.eventsAfter(q.id, q.submittedEventSeq);
     const tail = events.findLast((event) => (settled ? event.kind === "assistant" : event.kind !== "checkpoint"));
@@ -846,10 +848,8 @@ export class AgentRunner {
       jobId: q.id,
       payer: q.payer,
       ...(verified !== undefined ? { verifiedAnswer: verified } : {}),
-      ...(settled
-        ? { admitted: { id: settled.id, seq: saved?.seq }, prompt: "", isResume: verified !== undefined }
-        : queuedInput(q, events)),
-      ...(q.queuedRoutine ? { bgTriggers: [{ kind: "routine", eventPayload: {} }] } : {}),
+      ...(admitted ? { admitted, prompt: q.ask, isResume: verified !== undefined } : queuedInput(q, events)),
+      ...(q.queuedRoutine || native?.foreground === false ? { bgTriggers: [{ kind: "routine", eventPayload: {} }] } : {}),
     };
   }
 
@@ -5821,18 +5821,8 @@ export class AgentRunner {
       let verifiedEntryId: number | undefined;
       const reopening = item.recovered || item.isResume || item.approvalWake;
       const live = reopening ? (await harness.snapshot(LiveDoc, conv.id, ctx))?.run : undefined;
-      const admission = reopening && !item.admitted ? (await harness.snapshot(PolSessionMetaDoc, conv.id, ctx))?.admission : undefined;
-      const admitted =
-        item.admitted ??
-        (admission &&
-        admission.turn === latestJob.taskId &&
-        (live ||
-          ((item.recovered || item.approvalWake) &&
-            admission.seq !== undefined &&
-            admission.seq >= Math.max(latestJob.submittedEventSeq, item.promptSeq ?? 0)))
-          ? admission
-          : undefined);
-      const existing = live?.inputs.at(-1) ?? (admitted ? (admitted.id as SubmissionId) : undefined);
+      const admitted = item.admitted;
+      const existing = live?.inputs.at(-1) ?? admitted?.id;
       const observation = harness.observeCommits({
         advance: ({ changes }) => {
           for (const change of changes) {

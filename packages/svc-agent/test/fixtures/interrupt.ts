@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { Storage } from "@pol/host";
 import { KeyState, memoryQuota } from "@pol/svc-kit";
 import { agentMeter, agentProvider, Config } from "../../src/agent.ts";
-import { DisplayEntry } from "../../src/pi-control.ts";
+import { DisplayEntry, ThreadDoc } from "../../src/pi-control.ts";
 import { AgentStore, agentDbPath } from "../../src/store.ts";
 import { createBuiltinTools, ToolRegistry } from "../../src/tools.ts";
 
@@ -14,6 +14,19 @@ const asker = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 const owner = { asker, to: city };
 const storage = new Storage(root);
 const store = await AgentStore.open(agentDbPath(root));
+const queued: number[] = [];
+if (action === "resume")
+  store.runtime.harness.observeCommits({
+    advance: ({ changes }) => {
+      for (const change of changes) {
+        if (change.type === "document" && change.kind === "change" && change.record.kind === ThreadDoc.definition.kind) {
+          const doc = change.value.state as { job?: { state?: string } } | undefined;
+          if (doc?.job?.state === "queued") queued.push(1);
+        }
+      }
+    },
+    end: () => {},
+  });
 const config = Config({});
 const { meter } = memoryQuota(() => 10000).register(agentMeter(config));
 const getSandbox = () => undefined;
@@ -123,7 +136,9 @@ if (stage === "wait" && action === "approve") {
   await runner.drain();
 }
 const frame = await runner.get(asker, job.id);
-console.log(JSON.stringify({ state: frame.job.state, text: frame.job.text, events: frame.events.map((e) => e.kind) }));
+console.log(
+  JSON.stringify({ queued: queued.length, state: frame.job.state, text: frame.job.text, events: frame.events.map((e) => e.kind) }),
+);
 runner.dispose();
 await store.close();
 storage.close();
