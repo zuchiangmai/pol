@@ -38,7 +38,7 @@ export function editorialInstructions(audio: boolean, language?: string) {
     ...recordingMaterials.steps,
     audio
       ? "Read /workspace/inputs/recording.txt through the final line."
-      : "Use the complete provided transcript, including the closing discussion. Do not transcribe it again.",
+      : "Read the supplied transcript through the closing discussion. Skip unverifiedGaps in session.json. Never infer or quote missing words or start another transcription.",
     ...pressSkill.steps,
     "Before submitting, edit repeated names, missing data captions and lists that replace an argument. Check all claims, units and qualifiers against the recording and slides. Distinguish correlation from causation. On a review error, fix the cited fields or blocks and resubmit that edition with the rest intact. If evidence is missing, qualify the claim or report the gap privately. Wait for a receipt before claiming success.",
     eventPictures,

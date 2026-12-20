@@ -8,6 +8,7 @@ import {
   readRecapEdition,
   readTranscript,
   recapProse,
+  type TranscriptGap,
   type TranscriptSeg,
   transcriptBytes,
 } from "@pol/app-kit";
@@ -161,7 +162,7 @@ function seconds(label: unknown) {
 const normalize = (s: string) => s.replace(/\s+/gu, " ").trim();
 const covers = (cue: TranscriptSeg, time: number) => time >= Math.floor(cue.t / 1000) && time <= Math.floor((cue.t + cue.d) / 1000);
 
-function matchesQuote(spoken: readonly TranscriptSeg[], time: number, text: string): boolean {
+function matchesQuote(spoken: readonly TranscriptSeg[], time: number, text: string, gaps: readonly TranscriptGap[]): boolean {
   const wanted = normalize(text);
   if (!wanted) return false;
   return spoken.some((cue, index) => {
@@ -172,6 +173,7 @@ function matchesQuote(spoken: readonly TranscriptSeg[], time: number, text: stri
       const next = spoken[i],
         prev = spoken[i - 1];
       if (!next || !prev || next.t > prev.t + prev.d + 2000 || next.sp !== cue.sp) break;
+      if (gaps.some((gap) => gap.startMs >= prev.t && gap.startMs < next.t)) break;
       words.push(normalize(next.text));
     }
     return [" ", ""].some((separator) => {
@@ -315,6 +317,7 @@ export function bindRecapEdition(
   read: ReadAttempts = () => [],
   archiveUrl?: string,
   promotedBlobs: readonly DeliverableBlobItem[] = [],
+  unverifiedGaps: readonly TranscriptGap[] = [],
 ) {
   const request = asObject(raw);
   const body = request && request.revise !== undefined ? correctedDraft(request, read) : request;
@@ -356,7 +359,7 @@ export function bindRecapEdition(
         const time = seconds(timeLabel);
         if (!Number.isSafeInteger(time) || !spoken.some((cue) => covers(cue, time)))
           throw new Error("Use a timestamp from an actual spoken segment of this recording.");
-        if (b.kind === "quote" && (typeof b.text !== "string" || !matchesQuote(spoken, time, b.text)))
+        if (b.kind === "quote" && (typeof b.text !== "string" || !matchesQuote(spoken, time, b.text, unverifiedGaps)))
           throw new Error("Use an exact quotation at its actual recording time or convert it to a paraphrased paragraph.");
       } catch (error) {
         issues.push(`block ${index + 1}: ${error instanceof Error ? error.message : "Check this time."}`);
@@ -475,7 +478,7 @@ export function bindRecapEdition(
     );
   if (includeSource && blocks.length >= 360) throw new Error("Leave one block for the event source link.");
   const captions =
-    (!source.transcript || source.reviewOnly || source.audio) && spoken.length <= 12_000
+    !unverifiedGaps.length && (!source.transcript || source.reviewOnly || source.audio) && spoken.length <= 12_000
       ? spoken.map((seg) => ({
           t: seg.t,
           ...(seg.d !== undefined && seg.d >= 0 ? { d: seg.d } : {}),

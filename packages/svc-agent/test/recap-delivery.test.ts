@@ -589,3 +589,25 @@ describe("scheduled event draft evidence", () => {
     }
   });
 });
+
+test("unverified ranges cannot become captions or join a quote across missing speech", () => {
+  const draft = { ...source, transcript: "original", reviewOnly: true };
+  const bind = (text: string) =>
+    bindRecapEdition(
+      draft,
+      {
+        ...story,
+        lead: "A library for residents.",
+        lang: "en",
+        blocks: [intro, { kind: "quote", text, timeLabel: "0:01" }, ...story.blocks],
+      },
+      [],
+      segs,
+      undefined,
+      undefined,
+      [],
+      [{ startMs: 3200, endMs: 3400 }],
+    );
+  expect(() => bind("Welcome to the neighborhood.")).toThrow(/exact quotation/);
+  expect(bind("Welcome to").captions).toBeUndefined();
+});
