@@ -113,7 +113,7 @@ import {
 import { renderInlineRichReact, renderRichParagraphOrListReact } from "./article-doc.ts";
 import { type ArticleEditorHandle, SubstackArticleEditor } from "./article-editor.tsx";
 import { ArticleSideArchive } from "./article-reference.tsx";
-import type { ContentEntry } from "./content.ts";
+import type { ArticlePreviews, ContentEntry } from "./content.ts";
 import { ContentHome, type Shelf } from "./content-home.tsx";
 import { EditionSheet, languageName } from "./edition-sheet.tsx";
 import { hasZuPostEditions, openDraftInZuPost, useZuPostExtension } from "./zupost-bridge.ts";
@@ -137,6 +137,7 @@ export interface PostNames {
 export interface PostFace {
   readonly hooks: {
     readonly studio: Source<PostSnapshot>;
+    readonly articlePreviews: Source<ArticlePreviews>;
     readonly names: Source<PostNames>;
     readonly signIn: Source<SignInReturn | null>;
   };
@@ -554,6 +555,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   } = props;
 
   const snap = useStudio((s) => s);
+  const previews = props.useArticlePreviews((s) => s);
   const names = useNames((n) => n);
   const people = useMemo(() => {
     const dids = [...(snap.me ? [snap.me] : []), ...(snap.residents ?? []), ...(names.known?.() ?? [])];
@@ -3894,6 +3896,7 @@ export function PostPage(props: PostPageProps): ReactNode {
         plans={() => uiActions.setModule("schedule")}
         inbox={() => uiActions.setModule("reply")}
         items={allMaterials}
+        previews={previews}
         drafts={scopedDrafts}
         notes={scopedNotes}
         now={snap.now || Date.now()}

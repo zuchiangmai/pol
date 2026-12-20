@@ -25,6 +25,7 @@ import { articleParts, creditsOf, editionCredits, materialEvent, resolvedMateria
 import { type ArticleSource, archivedPublication } from "../publication.ts";
 import type { XDraftReceipt, XDraftRequest } from "../x-draft.ts";
 import { type InlineTextMark, inlineMarks } from "./article-doc.ts";
+import type { ArticlePreviews } from "./content.ts";
 import { saveFromZuPost } from "./x-draft-bridge.ts";
 
 const BRIDGE_CHANNEL = "zupost-city-bridge";
@@ -1453,6 +1454,7 @@ export function attachZuPostBridge(
   subscribeSnap: (fn: () => void) => () => void,
   rpc: ZuPostBridgeRpc,
   extras?: {
+    readonly onArticlePreviews?: (items: ArticlePreviews) => void;
     readonly readEvents?: () => PostEvents;
     readonly subscribeEvents?: (fn: () => void) => () => void;
     readonly readViewerName?: () => string;
@@ -1462,12 +1464,19 @@ export function attachZuPostBridge(
 
   const deckArticles = new Map<string, DeckArticleContent>();
   const loadingArticles = new Set<string>();
+  let batch: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
 
+  let previews: ArticlePreviews = new Map();
   const hydrateDeckArticles = (snap: PostSnapshot): void => {
+    const visible = new Set<string>();
     for (const item of [...(snap.archiveMaterials ?? []), ...(snap.privateMaterials ?? [])]) {
       for (const art of [...(item.deck?.articles ?? []), ...(item.article?.articles ?? [])]) {
-        if (!art.cid || deckArticles.has(art.cid) || loadingArticles.has(art.cid)) continue;
+        if (deckArticles.has(art.cid)) {
+          visible.add(art.cid);
+          continue;
+        }
+        if (!art.cid || loadingArticles.has(art.cid)) continue;
         loadingArticles.add(art.cid);
         void rpc
           .readFile(art.cid)
@@ -1477,19 +1486,40 @@ export function attachZuPostBridge(
             const parsed = readPostDeckArticle(bytes);
             if (!parsed) return;
             deckArticles.set(art.cid, parsed);
-            pushState();
+            if (batch !== undefined) return;
+            batch = setTimeout(() => {
+              batch = undefined;
+              if (!disposed) pushState();
+            }, 50);
           })
           .catch(() => {
             loadingArticles.delete(art.cid);
           });
       }
     }
+    if (!extras?.onArticlePreviews) return;
+    if (previews.size === visible.size && [...visible].every((cid) => previews.has(cid))) return;
+    const next = new Map<string, Pick<DeckArticleContent, "lang" | "title" | "lead">>();
+    for (const cid of visible) {
+      const article = deckArticles.get(cid);
+      if (!article) continue;
+      const { lang, title, lead } = article;
+      next.set(cid, { lang, ...(title ? { title } : {}), ...(lead ? { lead } : {}) });
+    }
+    previews = next;
+    extras.onArticlePreviews(previews);
   };
 
   const pushState = (): void => {
     if (disposed) return;
     const snap = readSnap();
-    if (!snap.me && !(snap.entities && snap.entities.length > 0)) return;
+    if (!snap.me && !(snap.entities && snap.entities.length > 0)) {
+      if (previews.size) {
+        previews = new Map();
+        extras?.onArticlePreviews?.(previews);
+      }
+      return;
+    }
     hydrateDeckArticles(snap);
     window.postMessage(
       {
@@ -1765,6 +1795,7 @@ export function attachZuPostBridge(
 
   return () => {
     disposed = true;
+    clearTimeout(batch);
     window.removeEventListener("message", onMessage);
     window.removeEventListener("zupost:ready", pushState);
     unsubStudio();

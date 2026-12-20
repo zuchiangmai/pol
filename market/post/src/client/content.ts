@@ -1,3 +1,4 @@
+import type { DeckArticleContent } from "@pol/app-kit";
 import { isRecapDraft } from "../bridge-pairs.ts";
 import { draftLanguage } from "../edition-lock.ts";
 import {
@@ -9,6 +10,8 @@ import {
   type PublishedNote,
   resolvedMaterialWorkKind,
 } from "../model.ts";
+
+export type ArticlePreviews = ReadonlyMap<string, Pick<DeckArticleContent, "lang" | "title" | "lead">>;
 
 export type ContentKind = "recap" | "short" | "video" | "article" | "podcast";
 export interface ContentEntry {
@@ -40,7 +43,7 @@ function editionId(source: MaterialItem, lang: string) {
   return JSON.stringify([source.ref, materialEvent(source), lang]);
 }
 
-export function shelfEntries(drafts: readonly PostDraft[], materials: readonly MaterialItem[]): ContentEntry[] {
+export function shelfEntries(drafts: readonly PostDraft[], materials: readonly MaterialItem[], previews?: ArticlePreviews): ContentEntry[] {
   const rows: ContentEntry[] = [];
   const used = new Set<string>();
   const byRef = new Map(materials.map((item) => [item.ref, item]));
@@ -121,6 +124,8 @@ export function shelfEntries(drafts: readonly PostDraft[], materials: readonly M
       if (used.has(id)) continue;
       used.add(id);
       const credit = editions.find((e) => e.lang === lang);
+      const candidate = credit && previews?.get(credit.cid);
+      const preview = candidate?.lang === lang ? candidate : undefined;
       const speakers = (credit ? editionCredits(credit, item).creator : item.creator)
         ?.map((p) => p.name)
         .filter(Boolean)
@@ -131,9 +136,9 @@ export function shelfEntries(drafts: readonly PostDraft[], materials: readonly M
         lang,
         source: item,
         at: item.eventStart ?? item.at,
-        title: item.title,
+        title: preview?.title?.trim() || item.title,
         subtitle: [speakers, item.eventTitle].filter(Boolean).join(" · "),
-        excerpt: item.excerpt,
+        excerpt: preview ? preview.lead || "" : item.excerpt,
         cover: image(item),
         duration: item.durationMs,
       });

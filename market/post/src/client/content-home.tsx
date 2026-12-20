@@ -27,7 +27,16 @@ import {
 } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { MaterialItem, PostDraft, PublishedNote } from "../model.ts";
-import { type ContentEntry, type ContentKind, contentAgenda, dayKey, monthCells, moveMonth, shelfEntries } from "./content.ts";
+import {
+  type ArticlePreviews,
+  type ContentEntry,
+  type ContentKind,
+  contentAgenda,
+  dayKey,
+  monthCells,
+  moveMonth,
+  shelfEntries,
+} from "./content.ts";
 import { languageName } from "./edition-sheet.tsx";
 import type { PostTranslate } from "./loupe.tsx";
 import "./content-home.css";
@@ -50,6 +59,7 @@ interface HomeProps {
   inbox: () => void;
   plans: () => void;
   items: readonly MaterialItem[];
+  previews: ArticlePreviews;
   drafts: readonly PostDraft[];
   notes: readonly PublishedNote[];
   now: number;
@@ -163,7 +173,7 @@ export function ContentHome(p: HomeProps) {
     card?.focus({ preventScroll: true });
     lastPosition.current = undefined;
   }, [p.visible]);
-  const rows = useMemo(() => shelfEntries(p.drafts, p.items), [p.drafts, p.items]);
+  const rows = useMemo(() => shelfEntries(p.drafts, p.items, p.previews), [p.drafts, p.items, p.previews]);
   const languages = useMemo(() => [...new Set(rows.map((row) => row.lang).filter((l) => l !== "und"))], [rows]);
   const locale = lang();
   const picked = languages.includes(language)

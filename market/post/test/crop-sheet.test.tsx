@@ -385,6 +385,7 @@ test("PostPage exposes crop entries on media thumbs, Material Studio cards, and 
           })}
           sub="write"
           useStudio={hookOf(studioCell)}
+          useArticlePreviews={hookOf(new Map())}
           useNames={hookOf(cell({ of: (d: string) => d.slice(-4) }))}
           useSignIn={hookOf(cell(null))}
           clearSignIn={() => {}}

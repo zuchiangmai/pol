@@ -19,6 +19,7 @@ import type {
 import { creditsOf, mediaForPlatform, relationsOf } from "../model.ts";
 import { draftHasVideo } from "../video.ts";
 import { copyText, readFileBytes, renderCarouselPack, renderWaveQuoteJpeg } from "./cards.ts";
+import type { ArticlePreviews } from "./content.ts";
 import { type PostEventFace, PostNext, PostPromote } from "./event.tsx";
 import { type PostFace, PostPage, postUiStore } from "./page.tsx";
 import { SIGN_IN_PARAMS, type SignInReturn, signInFrom } from "./sign-in.ts";
@@ -99,8 +100,9 @@ export function apply(ctx: Context): void {
     window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
   };
 
+  const articlePreviews = cell<ArticlePreviews>(new Map());
   const face = (): PostFace => ({
-    hooks: { studio: model.sources.studio, names, signIn },
+    hooks: { studio: model.sources.studio, names, signIn, articlePreviews },
     clearSignIn,
     createDraft: async (initialText, scheduledAt, targets, relations, media, format) =>
       (
@@ -534,6 +536,7 @@ export function apply(ctx: Context): void {
           },
         },
         {
+          onArticlePreviews: (items) => articlePreviews.set(items),
           readEvents: () => model.sources.events.getSnapshot(),
           subscribeEvents: (fn) => model.sources.events.subscribe(fn),
           readViewerName: () => {
