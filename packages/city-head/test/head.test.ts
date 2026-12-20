@@ -1,17 +1,28 @@
 import { expect, test } from "vitest";
 import {
+  agentMapOf,
   articleLangOf,
+  atomFeedXml,
   type Card,
+  cityLlmsTxt,
   crawlerPage,
+  emptyCityFeed,
   escapeHtml,
+  fallbackHomeMarkdown,
+  fallbackPreviewMarkdown,
   fillPage,
   hasHead,
   headOf,
+  isPublicMarkdownRoute,
   isScriptlessCrawlerUa,
+  jsonFeedText,
   jsonLd,
   logoOf,
+  markdownTargetOf,
+  markdownTokensOf,
   type Place,
   pathOf,
+  prefersMarkdown,
   robotsTxt,
   sitemapXml,
   siteOf,
@@ -151,8 +162,7 @@ test("a page with no title in its head: the title and tags go before </head>; wi
   expect(fillPage("<p>no head</p>", { title: "Z", tags: ["<meta>"], icon: undefined, indexed: true })).toBe("<p>no head</p>");
 });
 
-const ROBOTS_BODY = [
-  "User-agent: *",
+const ROBOTS_RULES = [
   "Allow: /",
   "Allow: /.well-known/pol-head/",
   "Allow: /.well-known/pol-garden/public-preview/",
@@ -167,10 +177,13 @@ const ROBOTS_BODY = [
   "Disallow: /.well-known/zu-blob/",
 ].join("\n");
 
-test("robots.txt allows public pages, preview assets, and read endpoints, disallows sync and service endpoints, and names the sitemap while indexed", () => {
-  expect(robotsTxt(SITE, true)).toBe(`${ROBOTS_BODY}\n\nSitemap: https://zuchiangmai.com/sitemap.xml\n`);
-  expect(robotsTxt(SITE, false)).toBe(`${ROBOTS_BODY}\n`);
-  expect(robotsTxt(undefined, true)).toBe(`${ROBOTS_BODY}\n`);
+const ROBOTS_INDEXED = `User-agent: *\nContent-Signal: search=yes, ai-input=yes, ai-train=no\n${ROBOTS_RULES}`;
+const ROBOTS_UNINDEXED = `User-agent: *\n${ROBOTS_RULES}`;
+
+test("robots.txt allows public pages, preview assets, and read endpoints, disallows sync and service endpoints, and emits Content-Signal and Sitemap while indexed", () => {
+  expect(robotsTxt(SITE, true)).toBe(`${ROBOTS_INDEXED}\n\nSitemap: https://zuchiangmai.com/sitemap.xml\n`);
+  expect(robotsTxt(SITE, false)).toBe(`${ROBOTS_UNINDEXED}\n`);
+  expect(robotsTxt(undefined, true)).toBe(`${ROBOTS_INDEXED}\n`);
 });
 
 test("sitemap.xml lists the home page while the site is indexed, and no address when it is not", () => {
@@ -612,4 +625,197 @@ test("sitemapXml renders deduplicated entries with optional lastmod, keeps root 
     ].join("\n"),
   );
   expect(sitemapXml(SITE, false, [{ path: "/events" }])).not.toContain("<url>");
+});
+
+test("prefersMarkdown negotiates Markdown only when Accept explicitly prefers text/markdown over text/html", () => {
+  for (const accept of [
+    "text/markdown",
+    "text/markdown; charset=utf-8",
+    "text/markdown, text/html;q=0.8",
+    "text/html;q=0.5, text/markdown;q=0.9",
+    "text/markdown, */*;q=0.8",
+    "text/markdown, */*",
+  ]) {
+    expect(prefersMarkdown(accept), accept).toBe(true);
+  }
+  for (const accept of [
+    undefined,
+    null,
+    "",
+    "*/*",
+    "text/*",
+    "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "text/html, text/markdown",
+    "text/html, text/markdown;q=0.9",
+    "text/markdown;q=0",
+    "text/markdown;q=0.4, */*;q=0.8",
+  ]) {
+    expect(prefersMarkdown(accept), String(accept)).toBe(false);
+  }
+});
+
+test("markdownTargetOf and isPublicMarkdownRoute resolve canonical preview targets and reject traversal or UI-only routes", () => {
+  expect(markdownTargetOf("/index.md")).toBe("/");
+  expect(markdownTargetOf("/events.md")).toBe("/events");
+  expect(markdownTargetOf("/events/symposium-123.md")).toBe("/events/symposium-123");
+  expect(markdownTargetOf("/archive.md")).toBe("/archive");
+  expect(markdownTargetOf("/archive/c/topic-1.md")).toBe("/archive/c/topic-1");
+  expect(markdownTargetOf("/archive/e/event-1.md")).toBe("/archive/e/event-1");
+  expect(markdownTargetOf("/archive/b/work-1.md")).toBe("/archive/b/work-1");
+  expect(markdownTargetOf("/plaza/work/work-1.md")).toBe("/plaza/work/work-1");
+  expect(markdownTargetOf("/@mira.md")).toBe("/@mira");
+  expect(markdownTargetOf("/@mira/notes.md")).toBe("/@mira/notes");
+
+  for (const bad of [
+    undefined,
+    "/.md",
+    "/settings.md",
+    "/events/new.md",
+    "/events/host-apply.md",
+    "/events/peek.md",
+    "/../index.md",
+    "/%2e%2e/index.md",
+    "/@mira//notes.md",
+  ]) {
+    expect(markdownTargetOf(bad), String(bad)).toBeUndefined();
+  }
+
+  expect(isPublicMarkdownRoute("/")).toBe(true);
+  expect(isPublicMarkdownRoute("/@mira")).toBe(true);
+  expect(isPublicMarkdownRoute("/@mira/llms.txt")).toBe(false);
+  expect(isPublicMarkdownRoute("/@mira/feed.xml")).toBe(false);
+  expect(isPublicMarkdownRoute("/@mira/feed.json")).toBe(false);
+  expect(isPublicMarkdownRoute("/events/new")).toBe(false);
+  expect(isPublicMarkdownRoute("/settings")).toBe(false);
+});
+
+test("headOf emits Markdown and Atom alternate links on indexed pages and omits them when noindex or unlisted", () => {
+  const card: Card = { name: "Harbor Commons", tagline: "Open research city", about: "Civic commons." };
+  const cityHead = headOf(card, home, {
+    personal: false,
+    keepHomeTitle: true,
+    canonicalPath: "/",
+    markdownPath: "/index.md",
+    title: "Harbor Commons",
+    description: "Civic commons.",
+    article: false,
+  });
+  expect(cityHead.tags).toContain(`<link rel="alternate" type="text/markdown" href="${SITE}/index.md">`);
+  expect(cityHead.tags).toContain(`<link rel="alternate" type="application/atom+xml" href="${SITE}/feed.xml">`);
+
+  const creatorHead = headOf(
+    card,
+    { ...home, path: "/@mira/notes" },
+    {
+      author: "Dr. Mira Lin",
+      canonicalPath: "/@mira/notes",
+      markdownPath: "/@mira/notes.md",
+      title: "Lab Notes",
+      description: "Protocols.",
+      article: true,
+    },
+  );
+  expect(creatorHead.tags).toContain(`<link rel="alternate" type="text/markdown" href="${SITE}/@mira/notes.md">`);
+  expect(creatorHead.tags).toContain(`<link rel="alternate" type="application/atom+xml" href="${SITE}/@mira/feed.xml">`);
+
+  const noindexHead = headOf(
+    card,
+    { ...home, path: "/archive/b/raw-photo" },
+    {
+      personal: false,
+      canonicalPath: "/archive/b/raw-photo",
+      markdownPath: "/archive/b/raw-photo.md",
+      title: "Raw Photo",
+      description: "",
+      article: false,
+      noindex: true,
+    },
+  );
+  expect(noindexHead.tags.join("\n")).not.toContain('type="text/markdown"');
+  expect(noindexHead.tags.join("\n")).not.toContain('type="application/atom+xml"');
+
+  const unlistedHead = headOf({ ...card, listed: false }, home, {
+    personal: false,
+    keepHomeTitle: true,
+    canonicalPath: "/",
+    markdownPath: "/index.md",
+    title: "Harbor Commons",
+    description: "Civic commons.",
+    article: false,
+  });
+  expect(unlistedHead.tags.join("\n")).not.toContain('type="text/markdown"');
+  expect(unlistedHead.tags.join("\n")).not.toContain('type="application/atom+xml"');
+});
+
+test("fallback markdown, llms.txt, Atom 1.0, JSON Feed 1.1, and AgentMap v2 formatters escape untrusted content cleanly", () => {
+  const card: Card = { name: "Harbor Commons", tagline: "Open port", about: "Public talks and essays." };
+  const homeMd = fallbackHomeMarkdown(card, SITE);
+  expect(homeMd).toContain('title: "Harbor Commons"');
+  expect(homeMd).toContain(`url: "${SITE}/"`);
+  expect(homeMd).toContain('language: "en"');
+  expect(homeMd).toContain("# Harbor Commons");
+  expect(markdownTokensOf(homeMd)).toBe(String(Math.max(1, Math.ceil(homeMd.length / 4))));
+
+  const previewMd = fallbackPreviewMarkdown(card, SITE, "/@mira", {
+    author: "Dr. Mira Lin",
+    canonicalPath: "/@mira",
+    lang: "en",
+    title: 'Mira: "Notes"',
+    description: "Field experiments.",
+    article: false,
+  });
+  expect(previewMd).toContain('author: "Dr. Mira Lin"');
+  expect(previewMd).toContain('title: "Mira: \\"Notes\\""');
+
+  const llms = cityLlmsTxt(card, SITE);
+  expect(llms.startsWith("# Harbor Commons\n\n> Open port")).toBe(true);
+  expect(llms).toContain(`- [Home](${SITE}/index.md): Open port`);
+
+  const emptyFeed = emptyCityFeed(card, SITE, "/.well-known/pol-head/logo?v=1234");
+  const populatedFeed = {
+    ...emptyFeed,
+    updated: "2026-06-10T12:00:00.000Z",
+    items: Array.from({ length: 55 }, (_, i) => ({
+      id: `${SITE}/archive/b/work-${i + 1}`,
+      url: `${SITE}/archive/b/work-${i + 1}`,
+      title: `Work ${i + 1} & <script>\u0007`,
+      summary: `Summary ${i + 1}`,
+      contentHtml: `<p>Body ${i + 1}</p>`,
+      published: "2026-06-10T12:00:00.000Z",
+      updated: "2026-06-10T12:00:00.000Z",
+      language: "en",
+      authors: [{ name: "Dr. Mira Lin", url: `${SITE}/@mira` }],
+      tags: ["recap"],
+    })),
+  };
+  const atom = atomFeedXml(populatedFeed);
+  expect(atom.startsWith('<?xml version="1.0" encoding="utf-8"?>\n<feed xmlns="http://www.w3.org/2005/Atom">')).toBe(true);
+  expect(atom).not.toContain("\u0007");
+  expect(atom).toContain("Work 1 &amp; &lt;script&gt;");
+  expect(atom.match(/<entry\b/g)?.length).toBe(50);
+
+  const jf = JSON.parse(jsonFeedText(populatedFeed)) as { version: string; items: unknown[] };
+  expect(jf.version).toBe("https://jsonfeed.org/version/1.1");
+  expect(jf.items).toHaveLength(50);
+
+  const agentMap = agentMapOf(card, SITE);
+  expect(agentMap).toEqual({
+    version: 2,
+    site: {
+      name: "Harbor Commons",
+      description: "Public talks and essays.",
+      url: `${SITE}/`,
+      actions: [],
+    },
+    pages: [
+      {
+        path: "/",
+        url: `${SITE}/`,
+        title: "Harbor Commons",
+        description: "Public talks and essays.",
+        markdownUrl: `${SITE}/index.md`,
+        actions: [],
+      },
+    ],
+  });
 });

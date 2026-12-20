@@ -16,6 +16,7 @@ import {
   type Manuscript,
   normalizeArticleLang,
   publicationBlocks,
+  publicationBody,
   resolveEventSlug,
   v02FromHeld,
 } from "@pol/app-kit/kinds";
@@ -33,12 +34,15 @@ import {
   type CreditedWorkSummary,
   creditsToJsonLdActors,
   escapeHtml,
+  escapeMdLabel,
+  formatMarkdownTwin,
   isoDateOf,
   loadCachedManuscript,
   type ManuscriptCache,
   type ReadBlobBytes,
   renderBreadcrumbsHtml,
   renderBylineHtml,
+  renderBylineMarkdown,
   renderManuscriptBlocksHtml,
   resolveWorkCredits,
   type SeoCityContext,
@@ -75,7 +79,7 @@ export function isPublicPreviewRecordType(type: string): boolean {
   );
 }
 
-interface BlockEntry {
+export interface BlockEntry {
   readonly id: string;
   readonly item: ArchiveMaterialItem;
 }
@@ -222,11 +226,11 @@ async function loadPictureByCid(cidText: string | undefined, readBlob: ReadBlobB
   }
 }
 
-function eventIso(ts: number, tz: string | undefined): string {
+export function eventIso(ts: number, tz: string | undefined): string {
   return tz ? formatEventTime(ts, tz) : new Date(ts).toISOString();
 }
 
-function eventEndOf(ev: Happening): number {
+export function eventEndOf(ev: Happening): number {
   return ev.body.end > ev.body.start ? ev.body.end : ev.body.start + EVENT_SPAN_MS;
 }
 
@@ -250,7 +254,7 @@ async function editionLangOf(
   return BCP47_LANG.test(detected) ? detected : "en";
 }
 
-interface ResolvedWorkMeta {
+export interface ResolvedWorkMeta {
   readonly slug: string;
   readonly defaultTitle: string;
   readonly defaultLead: string;
@@ -260,7 +264,7 @@ interface ResolvedWorkMeta {
   readonly editions: readonly { readonly ref: DeckArticleRef; readonly lang: string }[];
 }
 
-async function resolveBlockWorkMeta(
+export async function resolveBlockWorkMeta(
   block: BlockEntry,
   index: PublicIndex,
   readBlob: ReadBlobBytes,
@@ -348,7 +352,14 @@ export async function creditedWorksForDids(
     if (!matchedCreator) continue;
     const meta = await resolveBlockWorkMeta(block, index, readBlob, cache);
     if (!meta.indexed) continue;
-    out.push({ slug: meta.slug, title: meta.defaultTitle, workKind: item.workKind });
+    const publishedAt = meta.defaultEdition?.at ?? item.at;
+    out.push({
+      slug: meta.slug,
+      title: meta.defaultTitle,
+      workKind: item.workKind,
+      ...(meta.defaultLead ? { lead: meta.defaultLead } : {}),
+      ...(publishedAt > 0 ? { publishedAt } : {}),
+    });
   }
   return out;
 }
@@ -454,7 +465,7 @@ function encodePreviewPath(path: string, version: string): string {
   return `/.well-known/pol-garden/public-preview/${encoded}?v=${version}`;
 }
 
-function orderEventsForDirectory(events: readonly Happening[], now: number): readonly Happening[] {
+export function orderEventsForDirectory(events: readonly Happening[], now: number): readonly Happening[] {
   const upcoming: Happening[] = [];
   const past: Happening[] = [];
   for (const ev of events) {
@@ -492,6 +503,7 @@ export async function publicRoutePreview(
   const segments = parts as string[];
   const city = options?.city;
   const site = city?.site;
+  const base = site ?? "";
   const cityName = city?.cityName ?? "";
   const homeCrumbName = cityName || "Home";
   const cache = options?.cache;
@@ -508,12 +520,20 @@ export async function publicRoutePreview(
     const gardens = (city?.activeGardens() ?? []).slice(0, 20);
 
     const htmlParts: string[] = [];
+    const mdSections: string[] = [];
     if (cityName) htmlParts.push(`<h1>${escapeHtml(cityName)}</h1>`);
-    if (city?.cityTagline) htmlParts.push(`<p>${escapeHtml(city.cityTagline)}</p>`);
-    if (city?.cityAbout) htmlParts.push(`<p>${escapeHtml(city.cityAbout)}</p>`);
+    if (city?.cityTagline) {
+      htmlParts.push(`<p>${escapeHtml(city.cityTagline)}</p>`);
+      mdSections.push(`> ${city.cityTagline.replace(/\s+/g, " ").trim()}`);
+    }
+    if (city?.cityAbout) {
+      htmlParts.push(`<p>${escapeHtml(city.cityAbout)}</p>`);
+      mdSections.push(city.cityAbout.trim());
+    }
     htmlParts.push(
       '<nav aria-label="City sections"><ul><li><a href="/events">Events</a></li><li><a href="/archive">Archive</a></li></ul></nav>',
     );
+    mdSections.push(["## Sections", "", `- [Events](${base}/events.md)`, `- [Archive](${base}/archive.md)`].join("\n"));
     if (orderedEvents.length > 0) {
       const items = orderedEvents
         .map((ev) => {
@@ -524,14 +544,32 @@ export async function publicRoutePreview(
         })
         .join("");
       htmlParts.push(`<section><h2>Events</h2><ul>${items}</ul></section>`);
+      mdSections.push(
+        [
+          "## Events",
+          "",
+          ...orderedEvents.map((ev) => {
+            const slug = eventSlug(ev, index.eventCodes);
+            const startIso = eventIso(ev.body.start, ev.body.tz);
+            const place = ev.body.place ? ` · ${ev.body.place.replace(/\s+/g, " ").trim()}` : "";
+            return `- [${escapeMdLabel(ev.body.title)}](${base}/events/${slug}.md) (${startIso}${place})`;
+          }),
+        ].join("\n"),
+      );
     }
     if (writtenWorks.length > 0) {
       const items = writtenWorks.map((w) => `<li><a href="/archive/b/${escapeHtml(w.slug)}">${escapeHtml(w.title)}</a></li>`).join("");
       htmlParts.push(`<section><h2>Archive</h2><ul>${items}</ul></section>`);
+      mdSections.push(
+        ["## Archive", "", ...writtenWorks.map((w) => `- [${escapeMdLabel(w.title)}](${base}/archive/b/${w.slug}.md)`)].join("\n"),
+      );
     }
     if (gardens.length > 0) {
       const items = gardens.map((g) => `<li><a href="/@${escapeHtml(g.handle)}">${escapeHtml(g.name || `@${g.handle}`)}</a></li>`).join("");
       htmlParts.push(`<section><h2>Residents</h2><ul>${items}</ul></section>`);
+      mdSections.push(
+        ["## Residents", "", ...gardens.map((g) => `- [${escapeMdLabel(g.name || `@${g.handle}`)}](${base}/@${g.handle}.md)`)].join("\n"),
+      );
     }
 
     const jsonLd: Record<string, unknown>[] = [];
@@ -556,15 +594,26 @@ export async function publicRoutePreview(
       );
     }
 
+    const homeTitleText = cityName || "Polis";
+    const markdown = formatMarkdownTwin({
+      title: homeTitleText,
+      url: `${base}/`,
+      language: "en",
+      bodySections: mdSections,
+    });
+
     return {
       page: {
         personal: false,
         keepHomeTitle: true,
         canonicalPath: "/",
-        title: cityName || "Polis",
+        title: homeTitleText,
         description: city?.cityAbout ?? "",
         article: false,
         bodyHtml: htmlParts.join(""),
+        markdown,
+        markdownPath: "/index.md",
+        feedPath: "/feed.xml",
         ...(jsonLd.length > 0 ? { jsonLd } : {}),
       },
     };
@@ -588,6 +637,25 @@ export async function publicRoutePreview(
           .join("")}</ul>`
       : "";
     const bodyHtml = `${renderBreadcrumbsHtml(breadcrumbs)}<h1>Events</h1><p>${escapeHtml(description)}</p>${listHtml}`;
+    const mdSections = [
+      description,
+      ordered.length > 0
+        ? ordered
+            .map((ev) => {
+              const slug = eventSlug(ev, index.eventCodes);
+              const startIso = eventIso(ev.body.start, ev.body.tz);
+              const place = ev.body.place ? ` · ${ev.body.place.replace(/\s+/g, " ").trim()}` : "";
+              return `- [${escapeMdLabel(ev.body.title)}](${base}/events/${slug}.md) (${startIso}${place})`;
+            })
+            .join("\n")
+        : "",
+    ];
+    const markdown = formatMarkdownTwin({
+      title: "Events",
+      url: `${base}/events`,
+      language: "en",
+      bodySections: mdSections,
+    });
     const jsonLd = site
       ? [
           {
@@ -609,6 +677,9 @@ export async function publicRoutePreview(
         description,
         article: false,
         bodyHtml,
+        markdown,
+        markdownPath: "/events.md",
+        feedPath: "/feed.xml",
         ...(jsonLd.length > 0 ? { jsonLd } : {}),
       },
     };
@@ -635,6 +706,7 @@ export async function publicRoutePreview(
     const eventCollections = index.eventChannels.filter((ec) => firstEventMaterial(index, ec.ev.ref).length > 0).slice(0, 30);
 
     const htmlParts = [renderBreadcrumbsHtml(breadcrumbs), `<h1>Archive</h1>`, `<p>${escapeHtml(description)}</p>`];
+    const mdSections: string[] = [description];
     if (nonEmptyTopics.length > 0) {
       const items = nonEmptyTopics
         .map((t) => {
@@ -643,10 +715,23 @@ export async function publicRoutePreview(
         })
         .join("");
       htmlParts.push(`<section><h2>Topics</h2><ul>${items}</ul></section>`);
+      mdSections.push(
+        [
+          "## Topics",
+          "",
+          ...nonEmptyTopics.map((t) => {
+            const slug = recordSlug(t.id, t.title, index.topicChannelCodes);
+            return `- [${escapeMdLabel(t.title)}](${base}/archive/c/${slug}.md)`;
+          }),
+        ].join("\n"),
+      );
     }
     if (works.length > 0) {
       const items = works.map((w) => `<li><a href="/archive/b/${escapeHtml(w.slug)}">${escapeHtml(w.title)}</a></li>`).join("");
       htmlParts.push(`<section><h2>Published Works</h2><ul>${items}</ul></section>`);
+      mdSections.push(
+        ["## Published Works", "", ...works.map((w) => `- [${escapeMdLabel(w.title)}](${base}/archive/b/${w.slug}.md)`)].join("\n"),
+      );
     }
     if (eventCollections.length > 0) {
       const items = eventCollections
@@ -656,7 +741,23 @@ export async function publicRoutePreview(
         })
         .join("");
       htmlParts.push(`<section><h2>Event Archives</h2><ul>${items}</ul></section>`);
+      mdSections.push(
+        [
+          "## Event Archives",
+          "",
+          ...eventCollections.map((ec) => {
+            const slug = recordSlug(ec.id, ec.ev.body.title, index.eventChannelCodes);
+            return `- [${escapeMdLabel(ec.ev.body.title)}](${base}/archive/e/${slug}.md)`;
+          }),
+        ].join("\n"),
+      );
     }
+    const markdown = formatMarkdownTwin({
+      title: "Archive",
+      url: `${base}/archive`,
+      language: "en",
+      bodySections: mdSections,
+    });
     const jsonLd = site
       ? [
           {
@@ -678,6 +779,9 @@ export async function publicRoutePreview(
         description,
         article: false,
         bodyHtml: htmlParts.join(""),
+        markdown,
+        markdownPath: "/archive.md",
+        feedPath: "/feed.xml",
         ...(jsonLd.length > 0 ? { jsonLd } : {}),
       },
     };
@@ -721,11 +825,23 @@ export async function publicRoutePreview(
       `<h1>${escapeHtml(cleanTitle)}</h1>`,
       `<p><time datetime="${escapeHtml(startIso)}">${escapeHtml(startIso)}</time> – <time datetime="${escapeHtml(endIso)}">${escapeHtml(endIso)}</time></p>`,
     ];
-    if (ev.body.place) htmlParts.push(`<p>${escapeHtml(ev.body.place)}</p>`);
-    if (ev.body.about) htmlParts.push(renderAboutParagraphs(ev.body.about));
+    const metaLines = [`- **When**: ${startIso} – ${endIso}`];
+    if (ev.body.place) {
+      htmlParts.push(`<p>${escapeHtml(ev.body.place)}</p>`);
+      metaLines.push(`- **Where**: ${ev.body.place.replace(/\s+/g, " ").trim()}`);
+    }
+    const mdSections: string[] = [metaLines.join("\n")];
+    if (ev.body.about) {
+      htmlParts.push(renderAboutParagraphs(ev.body.about));
+      const aboutParas = ev.body.about
+        .split(/\r?\n\s*\r?\n/)
+        .map((p) => p.replace(/\s+/g, " ").trim())
+        .filter(Boolean);
+      if (aboutParas.length > 0) mdSections.push(aboutParas.join("\n\n"));
+    }
     if (ev.body.agenda?.length) {
-      const agendaItems = [...ev.body.agenda]
-        .sort((a, b) => a.at - b.at)
+      const sortedAgenda = [...ev.body.agenda].sort((a, b) => a.at - b.at);
+      const agendaItems = sortedAgenda
         .map((part) => {
           const resolved = part.by && isCreatorDid(part.by) ? city?.resolvePerson(part.by) : undefined;
           const whoText = part.who.trim() || resolved?.name || (resolved?.handle ? `@${resolved.handle}` : "");
@@ -735,16 +851,41 @@ export async function publicRoutePreview(
         })
         .join("");
       htmlParts.push(`<section><h2>Agenda</h2><ul>${agendaItems}</ul></section>`);
+      mdSections.push(
+        [
+          "## Agenda",
+          "",
+          ...sortedAgenda.map((part) => {
+            const resolved = part.by && isCreatorDid(part.by) ? city?.resolvePerson(part.by) : undefined;
+            const whoText = part.who.trim() || resolved?.name || (resolved?.handle ? `@${resolved.handle}` : "");
+            const whoMd =
+              whoText && resolved?.handle ? `[${escapeMdLabel(whoText)}](${base}/@${resolved.handle}.md)` : escapeMdLabel(whoText);
+            return `- ${escapeMdLabel(part.title)}${whoMd ? ` — ${whoMd}` : ""}`;
+          }),
+        ].join("\n"),
+      );
     }
     if (canonicalPath.startsWith("/archive/e/")) {
       htmlParts.push(`<p>Event: <a href="/events/${escapeHtml(evCanonicalSlug)}">${escapeHtml(cleanTitle)}</a></p>`);
+      mdSections.push(`Event: [${escapeMdLabel(cleanTitle)}](${base}/events/${evCanonicalSlug}.md)`);
     }
     if (linkedWorks.length > 0) {
       const items = linkedWorks.map((w) => `<li><a href="/archive/b/${escapeHtml(w.slug)}">${escapeHtml(w.title)}</a></li>`).join("");
       htmlParts.push(`<section><h2>Published Works</h2><ul>${items}</ul></section>`);
+      mdSections.push(
+        ["## Published Works", "", ...linkedWorks.map((w) => `- [${escapeMdLabel(w.title)}](${base}/archive/b/${w.slug}.md)`)].join("\n"),
+      );
     }
 
     const description = cleanText(overrideDesc || ev.body.about || ev.body.place, 400);
+    const markdown = noindex
+      ? undefined
+      : formatMarkdownTwin({
+          title: cleanTitle,
+          url: `${base}${canonicalPath}`,
+          language: "en",
+          bodySections: mdSections,
+        });
     const jsonLd: Record<string, unknown>[] = [];
     if (site && !noindex) {
       jsonLd.push(
@@ -779,6 +920,7 @@ export async function publicRoutePreview(
         article: false,
         ...(noindex ? { noindex: true } : {}),
         bodyHtml: htmlParts.join(""),
+        ...(markdown ? { markdown, markdownPath: `${canonicalPath}.md`, feedPath: "/feed.xml" } : {}),
         ...(jsonLd.length > 0 ? { jsonLd } : {}),
         ...(image && imagePath ? { image: { path: imagePath, wide: image.wide } } : {}),
       },
@@ -856,15 +998,29 @@ export async function publicRoutePreview(
       { name: "Archive", path: "/archive" },
       { name: cleanTitle, path: canonicalPath },
     ];
-    const workLinks: { readonly slug: string; readonly title: string }[] = [];
+    const workLinks: { readonly slug: string; readonly title: string; readonly indexed: boolean }[] = [];
     for (const b of topicBlocks.slice(0, 100)) {
       const meta = await resolveBlockWorkMeta(b, index, readBlob, cache);
-      workLinks.push({ slug: meta.slug, title: meta.defaultTitle });
+      workLinks.push({ slug: meta.slug, title: meta.defaultTitle, indexed: meta.indexed });
     }
     const listHtml = workLinks.length
       ? `<ul>${workLinks.map((w) => `<li><a href="/archive/b/${escapeHtml(w.slug)}">${escapeHtml(w.title)}</a></li>`).join("")}</ul>`
       : "";
     const bodyHtml = `${renderBreadcrumbsHtml(breadcrumbs)}<h1>${escapeHtml(cleanTitle)}</h1>${description ? `<p>${escapeHtml(description)}</p>` : ""}${listHtml}`;
+    const indexedTopicWorks = workLinks.filter((w) => w.indexed);
+    const topicMarkdown = noindex
+      ? undefined
+      : formatMarkdownTwin({
+          title: cleanTitle,
+          url: `${base}${canonicalPath}`,
+          language: "en",
+          bodySections: [
+            description,
+            indexedTopicWorks.length > 0
+              ? indexedTopicWorks.map((w) => `- [${escapeMdLabel(w.title)}](${base}/archive/b/${w.slug}.md)`).join("\n")
+              : "",
+          ],
+        });
 
     const jsonLd =
       site && !noindex
@@ -890,6 +1046,7 @@ export async function publicRoutePreview(
         article: false,
         ...(noindex ? { noindex: true } : {}),
         bodyHtml,
+        ...(topicMarkdown ? { markdown: topicMarkdown, markdownPath: `${canonicalPath}.md`, feedPath: "/feed.xml" } : {}),
         ...(jsonLd.length > 0 ? { jsonLd } : {}),
         ...(image && imagePath ? { image: { path: imagePath, wide: image.wide } } : {}),
       },
@@ -1080,10 +1237,10 @@ export async function publicRoutePreview(
       htmlParts.push(renderAboutParagraphs(item.fullText));
     }
 
+    const publishedIso = isoDateOf(selectedEdition?.at ?? item.at);
     const jsonLd: Record<string, unknown>[] = [];
     if (site && isWrittenIndexed) {
       const actors = creditsToJsonLdActors(site, resolvedCredits);
-      const publishedIso = isoDateOf(selectedEdition?.at ?? item.at);
       jsonLd.push(
         {
           "@type": "Article",
@@ -1110,6 +1267,39 @@ export async function publicRoutePreview(
       );
     }
 
+    let workMarkdown: string | undefined;
+    let workMarkdownPath: string | undefined;
+    if (isWrittenIndexed) {
+      workMarkdownPath =
+        isAlternateEdition && selectedLang
+          ? `${baseCanonicalPath}.md?article=${encodeURIComponent(selectedLang)}`
+          : `${baseCanonicalPath}.md`;
+      const speakerNames =
+        item.workKind === "recap" ? resolvedCredits.filter((c) => c.roleKind !== "editor").map((c) => c.displayName) : [];
+      const authorNames =
+        item.workKind === "article" ? resolvedCredits.filter((c) => c.roleKind !== "editor").map((c) => c.displayName) : [];
+      const bylineMd = renderBylineMarkdown(resolvedCredits, base, activeCreditText);
+      const contextLines: string[] = [];
+      if (bylineMd) contextLines.push(bylineMd);
+      if (parentEvent && parentEventSlug) {
+        contextLines.push(`Event: [${escapeMdLabel(parentEvent.body.title)}](${base}/events/${parentEventSlug}.md)`);
+      }
+      for (const tp of topics) {
+        const tpSlug = recordSlug(tp.id, tp.title, index.topicChannelCodes);
+        contextLines.push(`Topic: [${escapeMdLabel(tp.title)}](${base}/archive/c/${tpSlug}.md)`);
+      }
+      const articleBodyMd = manuscript ? publicationBody(manuscript) : (item.fullText ?? "").trim();
+      workMarkdown = formatMarkdownTwin({
+        title: displayTitle,
+        url: `${base}${canonicalPath}`,
+        language: selectedLang ?? "en",
+        ...(authorNames.length > 0 ? { author: authorNames.join(", ") } : {}),
+        ...(speakerNames.length > 0 ? { speakers: speakerNames } : {}),
+        ...(publishedIso ? { published: publishedIso } : {}),
+        bodySections: [leadText && leadText !== displayTitle ? leadText : "", contextLines.join("\n"), articleBodyMd],
+      });
+    }
+
     const isArticleOg = item.article !== undefined || item.deck !== undefined || item.kind === "text";
 
     return {
@@ -1123,6 +1313,7 @@ export async function publicRoutePreview(
         ...(alternates.length > 0 ? { alternates } : {}),
         ...(noindex ? { noindex: true } : {}),
         bodyHtml: htmlParts.join(""),
+        ...(workMarkdown && workMarkdownPath ? { markdown: workMarkdown, markdownPath: workMarkdownPath, feedPath: "/feed.xml" } : {}),
         ...(jsonLd.length > 0 ? { jsonLd } : {}),
         ...(image && imagePath ? { image: { path: imagePath, wide: image.wide } } : {}),
       },

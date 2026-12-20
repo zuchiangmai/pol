@@ -88,7 +88,7 @@ test("the page's head is the city's card, and follows the card at the next reque
   expect(first.status).toBe(200);
   expect(first.headers.get("content-type")).toBe("text/html; charset=utf-8");
   expect(first.headers.get("cache-control")).toBe("no-cache");
-  expect(first.headers.get("vary")).toBe("User-Agent");
+  expect(first.headers.get("vary")).toBe("Accept, User-Agent");
   expect(first.headers.get("content-security-policy")).toBe("frame-ancestors 'none'");
   expect(first.headers.get("x-frame-options")).toBe("DENY");
   expect(first.headers.get("x-robots-tag")).toBeNull();
@@ -106,8 +106,7 @@ test("the page's head is the city's card, and follows the card at the next reque
   expect(named).toContain("<title>Zu &amp; Co</title>");
   expect(named).toContain('<meta name="description" content="A city &lt;here&gt;.">');
   expect(named).not.toContain("noindex");
-  const robotsLines = [
-    "User-agent: *",
+  const robotsRules = [
     "Allow: /",
     "Allow: /.well-known/pol-head/",
     "Allow: /.well-known/pol-garden/public-preview/",
@@ -122,7 +121,9 @@ test("the page's head is the city's card, and follows the card at the next reque
     "Disallow: /.well-known/zu-blob/",
   ].join("\n");
   expect(await text(fetch(`${origin}/.well-known/pol-head/sitemap.xml`))).toContain("<loc>https://city.test/</loc>");
-  expect(await text(fetch(`${origin}/.well-known/pol-head/robots.txt`))).toBe(`${robotsLines}\n\nSitemap: https://city.test/sitemap.xml\n`);
+  expect(await text(fetch(`${origin}/.well-known/pol-head/robots.txt`))).toBe(
+    `User-agent: *\nContent-Signal: search=yes, ai-input=yes, ai-train=no\n${robotsRules}\n\nSitemap: https://city.test/sitemap.xml\n`,
+  );
 
   await card({ name: "Zu & Co", about: "A city <here>.", listed: false });
   const hidden = await page();
@@ -131,7 +132,7 @@ test("the page's head is the city's card, and follows the card at the next reque
   const sitemap = await fetch(`${origin}/.well-known/pol-head/sitemap.xml`);
   expect(sitemap.headers.get("content-type")).toBe("application/xml; charset=utf-8");
   expect(await sitemap.text()).not.toContain("<url>");
-  expect(await text(fetch(`${origin}/.well-known/pol-head/robots.txt`))).toBe(`${robotsLines}\n`);
+  expect(await text(fetch(`${origin}/.well-known/pol-head/robots.txt`))).toBe(`User-agent: *\n${robotsRules}\n`);
 
   const other = await text(page("/@logan?x=1"));
   expect(other).toContain('<meta property="og:url" content="https://city.test/@logan">');
@@ -418,7 +419,7 @@ test("AI and social bots receive scriptless preview HTML with Vary: User-Agent, 
   ]) {
     const res = await page("/", botUa);
     expect(res.status, botUa).toBe(200);
-    expect(res.headers.get("vary"), botUa).toBe("User-Agent");
+    expect(res.headers.get("vary"), botUa).toBe("Accept, User-Agent");
     const html = await res.text();
     expect(html, botUa).toContain("<title>ZuChiangMai · Zuzalu hub</title>");
     expect(html, botUa).toContain("<h1>ZuChiangMai</h1>");
@@ -447,7 +448,7 @@ test("AI and social bots receive scriptless preview HTML with Vary: User-Agent, 
     "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148 MicroMessenger/8.0.50",
   ]) {
     const res = await page("/", shellUa);
-    expect(res.headers.get("vary"), shellUa).toBe("User-Agent");
+    expect(res.headers.get("vary"), shellUa).toBe("Accept, User-Agent");
     const html = await res.text();
     expect(html, shellUa).toContain('<script type="module" crossorigin src="/assets/index-AbCdEf12.js"></script>');
     expect(html, shellUa).toContain('<main id="app"></main>');
@@ -560,4 +561,195 @@ test("head/preview forwards ?article=<lang>, marks missing entity routes noindex
 
   await card({ name: "Harbor", listed: false });
   expect(await text(fetch(`${origin}/.well-known/pol-head/sitemap.xml`))).not.toContain("<url>");
+});
+
+test("Markdown twins, Accept content negotiation, llms.txt, Atom/JSON feeds, agent.json, and 404 unlisted/noindex guards", async () => {
+  await start({ page: BUILT });
+  await host?.loader.update("garden", { disabled: true });
+  await host?.loader.await();
+  await card({ name: "Harbor Commons", tagline: "Open port", about: "Public talks and research." });
+
+  host?.ctx.on("head/preview", async (reqPath, options) => {
+    if (reqPath === "/") {
+      return {
+        personal: false,
+        keepHomeTitle: true,
+        canonicalPath: "/",
+        markdownPath: "/index.md",
+        feedPath: "/feed.xml",
+        markdown: '---\ntitle: "Harbor Commons"\nurl: "https://city.test/"\nlanguage: "en"\n---\n\n# Harbor Commons\n',
+        title: "Harbor Commons",
+        description: "Public talks and research.",
+        article: false,
+        bodyHtml: "<h1>Harbor Commons</h1>",
+      };
+    }
+    if (reqPath === "/archive/b/work-1") {
+      const zh = options?.lang === "zh-Hans";
+      return {
+        personal: false,
+        canonicalPath: zh ? "/archive/b/work-1?article=zh-Hans" : "/archive/b/work-1",
+        markdownPath: zh ? "/archive/b/work-1.md?article=zh-Hans" : "/archive/b/work-1.md",
+        feedPath: "/feed.xml",
+        lang: zh ? "zh-Hans" : "en",
+        title: zh ? "作品一" : "Work One",
+        description: "Summary.",
+        article: true,
+        markdown: zh
+          ? '---\ntitle: "作品一"\nurl: "https://city.test/archive/b/work-1?article=zh-Hans"\nlanguage: "zh-Hans"\n---\n\n# 作品一\n'
+          : '---\ntitle: "Work One"\nurl: "https://city.test/archive/b/work-1"\nlanguage: "en"\n---\n\n# Work One\n',
+      };
+    }
+    if (reqPath === "/archive/b/photo-raw") {
+      return {
+        personal: false,
+        canonicalPath: "/archive/b/photo-raw",
+        title: "Raw Photo",
+        description: "Photo.",
+        article: false,
+        noindex: true,
+      };
+    }
+    if (reqPath === "/@mira") {
+      return {
+        author: "Dr. Mira Lin",
+        canonicalPath: "/@mira",
+        markdownPath: "/@mira.md",
+        feedPath: "/@mira/feed.xml",
+        title: "Dr. Mira Lin",
+        description: "Biologist.",
+        article: false,
+        markdown:
+          '---\ntitle: "Dr. Mira Lin"\nurl: "https://city.test/@mira"\nlanguage: "en"\nauthor: "Dr. Mira Lin"\n---\n\n# Dr. Mira Lin\n',
+      };
+    }
+    return undefined;
+  });
+
+  host?.ctx.on("head/llms", async (options) => {
+    if (options?.handle === "mira") return "# Dr. Mira Lin (@mira)\n\n> Biologist.\n";
+    if (options?.handle) return undefined;
+    return options?.full ? "# Harbor Commons\n\n> Open port\n\n---\n\n# Work One\n" : "# Harbor Commons\n\n> Open port\n";
+  });
+
+  host?.ctx.on("head/feed", async (options) => {
+    if (options?.handle && options.handle !== "mira") return undefined;
+    const isCreator = options?.handle === "mira";
+    const baseUrl = isCreator ? "https://city.test/@mira" : "https://city.test";
+    return {
+      id: isCreator ? baseUrl : `${baseUrl}/`,
+      title: isCreator ? "Dr. Mira Lin" : "Harbor Commons",
+      homePageUrl: isCreator ? baseUrl : `${baseUrl}/`,
+      feedXmlUrl: `${baseUrl}/feed.xml`,
+      feedJsonUrl: `${baseUrl}/feed.json`,
+      updated: "2026-06-01T12:00:00.000Z",
+      authors: [{ name: isCreator ? "Dr. Mira Lin" : "Harbor Commons" }],
+      items: [
+        {
+          id: "https://city.test/archive/b/work-1",
+          url: "https://city.test/archive/b/work-1",
+          title: "Work One",
+          summary: "Summary.",
+          contentHtml: "<p>Body.</p>",
+          published: "2026-06-01T12:00:00.000Z",
+          updated: "2026-06-01T12:00:00.000Z",
+        },
+      ],
+    };
+  });
+
+  const askPage = (uri: string, accept?: string) =>
+    fetch(`${origin}/.well-known/pol-head/page`, {
+      headers: { "x-original-uri": uri, ...(accept ? { accept } : {}) },
+    });
+
+  const homeHtml = await (await askPage("/", "text/html,application/xhtml+xml,*/*;q=0.8")).text();
+  expect(homeHtml).toContain('<link rel="alternate" type="text/markdown" href="https://city.test/index.md">');
+  expect(homeHtml).toContain('<link rel="alternate" type="application/atom+xml" href="https://city.test/feed.xml">');
+
+  const wildcardRes = await askPage("/archive/b/work-1", "*/*");
+  expect(wildcardRes.headers.get("content-type")).toBe("text/html; charset=utf-8");
+
+  for (const res of [
+    await askPage("/index.md"),
+    await askPage("/", "text/markdown"),
+    await askPage("/", "text/markdown, text/html;q=0.8"),
+  ]) {
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
+    expect(res.headers.get("vary")).toBe("Accept, User-Agent");
+    const body = await res.text();
+    expect(res.headers.get("x-markdown-tokens")).toBe(String(Math.max(1, Math.ceil(body.length / 4))));
+    expect(body).toContain("# Harbor Commons");
+  }
+
+  const zhMdRes = await askPage("/archive/b/work-1.md?article=zh-Hans");
+  expect(zhMdRes.status).toBe(200);
+  expect(await zhMdRes.text()).toContain("# 作品一");
+
+  expect((await askPage("/archive/b/photo-raw.md")).status).toBe(404);
+  expect((await askPage("/archive/b/photo-raw", "text/markdown")).status).toBe(404);
+  expect((await askPage("/@nobody.md")).status).toBe(404);
+  expect((await askPage("/@nobody", "text/markdown")).status).toBe(404);
+  expect((await askPage("/settings.md")).status).toBe(404);
+
+  for (const url of [`${origin}/.well-known/pol-head/llms.txt`]) {
+    const r1 = await fetch(url);
+    const r2 = await askPage("/llms.txt");
+    expect(r1.status).toBe(200);
+    expect(r2.status).toBe(200);
+    expect(r1.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+    expect(await r1.text()).toBe("# Harbor Commons\n\n> Open port\n");
+    expect(await r2.text()).toBe("# Harbor Commons\n\n> Open port\n");
+  }
+
+  expect(await (await fetch(`${origin}/.well-known/pol-head/llms-full.txt`)).text()).toContain("# Work One");
+  expect(await (await askPage("/llms-full.txt")).text()).toContain("# Work One");
+  expect(await (await askPage("/@mira/llms.txt")).text()).toContain("# Dr. Mira Lin (@mira)");
+  expect((await askPage("/@nobody/llms.txt")).status).toBe(404);
+
+  for (const r of [await fetch(`${origin}/.well-known/pol-head/feed.xml`), await askPage("/feed.xml")]) {
+    expect(r.status).toBe(200);
+    expect(r.headers.get("content-type")).toBe("application/atom+xml; charset=utf-8");
+    expect(await r.text()).toContain('<feed xmlns="http://www.w3.org/2005/Atom">');
+  }
+  for (const r of [await fetch(`${origin}/.well-known/pol-head/feed.json`), await askPage("/feed.json")]) {
+    expect(r.status).toBe(200);
+    expect(r.headers.get("content-type")).toBe("application/feed+json; charset=utf-8");
+    expect((await r.json()) as { version: string }).toMatchObject({ version: "https://jsonfeed.org/version/1.1" });
+  }
+  expect((await askPage("/@mira/feed.xml")).status).toBe(200);
+  expect((await askPage("/@mira/feed.json")).status).toBe(200);
+  expect((await askPage("/@nobody/feed.xml")).status).toBe(404);
+  expect((await askPage("/@nobody/feed.json")).status).toBe(404);
+
+  for (const r of [await fetch(`${origin}/.well-known/pol-head/agent.json`), await askPage("/.well-known/agent.json")]) {
+    expect(r.status).toBe(200);
+    expect(r.headers.get("content-type")).toBe("application/json; charset=utf-8");
+    const agent = (await r.json()) as { version: number; site: { actions: unknown[] }; pages: Array<{ actions: unknown[] }> };
+    expect(agent.version).toBe(2);
+    expect(agent.site.actions).toEqual([]);
+    expect(agent.pages[0]?.actions).toEqual([]);
+  }
+
+  await card({ name: "Harbor Commons", listed: false });
+  for (const endpoint of ["llms.txt", "llms-full.txt", "feed.xml", "feed.json", "agent.json"]) {
+    expect((await fetch(`${origin}/.well-known/pol-head/${endpoint}`)).status, endpoint).toBe(404);
+  }
+  for (const uri of [
+    "/llms.txt",
+    "/llms-full.txt",
+    "/feed.xml",
+    "/feed.json",
+    "/.well-known/agent.json",
+    "/@mira/llms.txt",
+    "/@mira/feed.xml",
+    "/@mira/feed.json",
+    "/index.md",
+    "/archive/b/work-1.md",
+    "/@mira.md",
+  ]) {
+    expect((await askPage(uri)).status, uri).toBe(404);
+  }
+  expect((await askPage("/", "text/markdown")).status).toBe(404);
 });

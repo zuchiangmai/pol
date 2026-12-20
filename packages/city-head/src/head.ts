@@ -23,6 +23,57 @@ export interface SitemapEntry {
   readonly lastmod?: string;
 }
 
+export interface FeedAuthor {
+  readonly name: string;
+  readonly url?: string;
+}
+
+export interface FeedItem {
+  readonly id: string;
+  readonly url: string;
+  readonly title: string;
+  readonly summary?: string;
+  readonly contentHtml?: string;
+  readonly published: string;
+  readonly updated: string;
+  readonly language?: string;
+  readonly authors?: readonly FeedAuthor[];
+  readonly tags?: readonly string[];
+}
+
+export interface FeedDocument {
+  readonly id: string;
+  readonly title: string;
+  readonly subtitle?: string;
+  readonly homePageUrl: string;
+  readonly feedXmlUrl: string;
+  readonly feedJsonUrl: string;
+  readonly iconUrl?: string;
+  readonly updated: string;
+  readonly authors?: readonly FeedAuthor[];
+  readonly items: readonly FeedItem[];
+}
+
+export interface AgentMapPage {
+  readonly path: string;
+  readonly url: string;
+  readonly title: string;
+  readonly description?: string;
+  readonly markdownUrl?: string;
+  readonly actions: readonly never[];
+}
+
+export interface AgentMap {
+  readonly version: 2;
+  readonly site: {
+    readonly name: string;
+    readonly description: string;
+    readonly url: string;
+    readonly actions: readonly never[];
+  };
+  readonly pages: readonly AgentMapPage[];
+}
+
 export interface PagePreview {
   readonly author?: string;
   readonly title: string;
@@ -38,12 +89,18 @@ export interface PagePreview {
   readonly noindex?: boolean;
   readonly bodyHtml?: string;
   readonly jsonLd?: readonly Record<string, unknown>[];
+  readonly markdown?: string;
+  readonly markdownPath?: string;
+  readonly feedPath?: string;
 }
 
 declare module "cordis" {
   interface Events {
     "head/preview"(path: string, options?: { readonly lang?: string }): Promise<PagePreview | undefined>;
     "head/sitemap"(): Promise<readonly SitemapEntry[] | undefined>;
+    "head/llms"(options?: { readonly full?: boolean; readonly handle?: string }): Promise<string | undefined>;
+    "head/feed"(options?: { readonly handle?: string }): Promise<FeedDocument | undefined>;
+    "head/agent-pages"(): Promise<readonly AgentMapPage[] | undefined>;
   }
 }
 
@@ -124,6 +181,11 @@ export function headOf(card: Card | undefined, place: Place, preview?: PagePrevi
   const tags: string[] = [];
   const meta = (attr: "name" | "property", key: string, content: string) =>
     tags.push(`<meta ${attr}="${key}" content="${escapeHtml(content)}">`);
+  const defaultFeedPath = (p: PagePreview): string | undefined => {
+    if (p.personal === false) return "/feed.xml";
+    const handle = /^\/@([^/?#]+)/.exec(p.canonicalPath ?? place.path ?? "")?.[1];
+    return handle ? `/@${handle.toLowerCase()}/feed.xml` : undefined;
+  };
   const appendPreviewExtras = (p: PagePreview) => {
     meta("name", "generator", "Pol");
     if (place.site && p.alternates && p.alternates.length > 0) {
@@ -131,6 +193,13 @@ export function headOf(card: Card | undefined, place: Place, preview?: PagePrevi
         if ((alt.hreflang === "x-default" || BCP47_LANG.test(alt.hreflang)) && alt.path.startsWith("/")) {
           tags.push(`<link rel="alternate" hreflang="${escapeHtml(alt.hreflang)}" href="${escapeHtml(place.site + alt.path)}">`);
         }
+      }
+    }
+    if (indexed && place.site && p.markdownPath?.startsWith("/")) {
+      tags.push(`<link rel="alternate" type="text/markdown" href="${escapeHtml(place.site + p.markdownPath)}">`);
+      const feedPath = p.feedPath ?? defaultFeedPath(p);
+      if (feedPath?.startsWith("/")) {
+        tags.push(`<link rel="alternate" type="application/atom+xml" href="${escapeHtml(place.site + feedPath)}">`);
       }
     }
     if (place.site && p.jsonLd && p.jsonLd.length > 0) {
@@ -404,6 +473,7 @@ export function fillPage(built: string, head: Head): string {
 export function robotsTxt(site: string | undefined, indexed: boolean): string {
   const lines = [
     "User-agent: *",
+    ...(indexed ? ["Content-Signal: search=yes, ai-input=yes, ai-train=no"] : []),
     "Allow: /",
     "Allow: /.well-known/pol-head/",
     "Allow: /.well-known/pol-garden/public-preview/",
@@ -419,6 +489,236 @@ export function robotsTxt(site: string | undefined, indexed: boolean): string {
   ];
   if (indexed && site !== undefined) lines.push("", `Sitemap: ${site}/sitemap.xml`);
   return `${lines.join("\n")}\n`;
+}
+
+const PUBLIC_MD_ROUTE =
+  /^\/(?:$|events(?:\/(?!new$|host-apply$|peek$)[^/]+)?$|archive(?:\/(?:[ceb]\/[^/]+|c\/[^/]+\/b\/[^/]+))?$|plaza\/work\/[^/]+$|@[^/]+(?:\/[^/]+)*$)/;
+
+export function isPublicMarkdownRoute(path: string | undefined): boolean {
+  if (!path || DOT_OR_ENCODED_SLASH.test(path) || /\\|\/\//.test(path)) return false;
+  if (/^\/@[^/]+\/(?:llms\.txt|feed\.(?:xml|json))$/.test(path)) return false;
+  return PUBLIC_MD_ROUTE.test(path);
+}
+
+export function markdownTargetOf(reqPath: string | undefined): string | undefined {
+  if (!reqPath?.endsWith(".md") || DOT_OR_ENCODED_SLASH.test(reqPath) || /\\|\/\//.test(reqPath)) return undefined;
+  if (reqPath === "/index.md") return "/";
+  const stem = reqPath.slice(0, -3);
+  return stem !== "/" && isPublicMarkdownRoute(stem) ? stem : undefined;
+}
+
+export function prefersMarkdown(accept: string | null | undefined): boolean {
+  if (!accept) return false;
+  let mdQ = 0;
+  let htmlQ = -1;
+  let wildQ = -1;
+  for (const part of accept.split(",")) {
+    const segments = part.split(";").map((s) => s.trim());
+    const media = (segments[0] ?? "").toLowerCase();
+    if (!media) continue;
+    let q = 1;
+    for (let i = 1; i < segments.length; i++) {
+      const param = segments[i] ?? "";
+      const eq = param.indexOf("=");
+      if (eq === -1) continue;
+      if (param.slice(0, eq).trim().toLowerCase() !== "q") continue;
+      const parsed = Number(param.slice(eq + 1).trim());
+      q = Number.isFinite(parsed) && parsed >= 0 && parsed <= 1 ? parsed : 0;
+    }
+    if (media === "text/markdown") {
+      if (q > mdQ) mdQ = q;
+    } else if (media === "text/html" || media === "application/xhtml+xml") {
+      if (q > htmlQ) htmlQ = q;
+    } else if (media === "text/*" || media === "*/*") {
+      if (q > wildQ) wildQ = q;
+    }
+  }
+  if (mdQ <= 0) return false;
+  if (htmlQ >= 0) return mdQ > htmlQ;
+  if (wildQ >= 0) return mdQ >= wildQ;
+  return true;
+}
+
+export function markdownTokensOf(markdown: string): string {
+  return String(Math.max(1, Math.ceil(markdown.length / 4)));
+}
+
+function yamlQuote(value: string): string {
+  return JSON.stringify(value.replace(/\s+/g, " ").trim());
+}
+
+export function fallbackHomeMarkdown(card: Card | undefined, site: string | undefined): string {
+  const name = card?.name.trim() || "Polis";
+  const tagline = card?.name.trim() ? (card?.tagline?.trim() ?? "") : "";
+  const about = card?.about?.trim() ?? "";
+  const url = site ? `${site}/` : "/";
+  const body = [`# ${name}`];
+  if (tagline) body.push(`> ${tagline}`);
+  if (about) body.push(about);
+  return [`---`, `title: ${yamlQuote(name)}`, `url: ${yamlQuote(url)}`, `language: "en"`, `---`, "", body.join("\n\n"), ""].join("\n");
+}
+
+export function fallbackPreviewMarkdown(card: Card | undefined, site: string | undefined, reqPath: string, preview: PagePreview): string {
+  if (preview.keepHomeTitle && reqPath === "/") return fallbackHomeMarkdown(card, site);
+  const title = preview.title.trim() || card?.name.trim() || "Polis";
+  const canonical = preview.canonicalPath ?? reqPath;
+  const url = site ? `${site}${canonical}` : canonical;
+  const lang = preview.lang && BCP47_LANG.test(preview.lang) ? preview.lang : "en";
+  const fm = [`---`, `title: ${yamlQuote(title)}`, `url: ${yamlQuote(url)}`, `language: ${yamlQuote(lang)}`];
+  if (preview.author?.trim()) fm.push(`author: ${yamlQuote(preview.author)}`);
+  fm.push(`---`);
+  const body = [`# ${title}`];
+  if (preview.description.trim() && preview.description.trim() !== title) body.push(preview.description.trim());
+  return `${fm.join("\n")}\n\n${body.join("\n\n")}\n`;
+}
+
+export function cityLlmsTxt(card: Card | undefined, site: string | undefined): string {
+  const name = card?.name.trim() || "Polis";
+  const tagline = card?.name.trim() ? (card?.tagline?.trim() ?? "") : "";
+  const about = card?.about?.trim() ?? "";
+  const base = site ?? "";
+  const lines: string[] = [`# ${name}`];
+  const summary = tagline || about;
+  if (summary) lines.push("", `> ${summary.replace(/\s+/g, " ").trim()}`);
+  if (tagline && about && about !== tagline) lines.push("", about.replace(/\s+/g, " ").trim());
+  lines.push(
+    "",
+    "## Overview",
+    `- [Home](${base}/index.md)${tagline ? `: ${tagline.replace(/\s+/g, " ").trim()}` : ""}`,
+    `- [Atom Feed](${base}/feed.xml): Latest public updates`,
+  );
+  return `${lines.join("\n")}\n`;
+}
+
+const MAX_FEED_OUTPUT_ITEMS = 50;
+
+function stripIllegalXmlChars(value: string): string {
+  let out = "";
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code >= 0x20 || code === 0x09 || code === 0x0a || code === 0x0d) out += value[i];
+  }
+  return out;
+}
+
+function escapeXml(value: string): string {
+  return escapeHtml(stripIllegalXmlChars(value));
+}
+
+export function emptyCityFeed(card: Card | undefined, site: string, logoPath?: string): FeedDocument {
+  const title = card?.name.trim() || "Polis";
+  const subtitle = card?.about?.trim() || (card?.name.trim() ? card?.tagline?.trim() : undefined);
+  return {
+    id: `${site}/`,
+    title,
+    ...(subtitle ? { subtitle } : {}),
+    homePageUrl: `${site}/`,
+    feedXmlUrl: `${site}/feed.xml`,
+    feedJsonUrl: `${site}/feed.json`,
+    ...(logoPath ? { iconUrl: `${site}${logoPath}` } : {}),
+    updated: "1970-01-01T00:00:00.000Z",
+    authors: [{ name: title, url: `${site}/` }],
+    items: [],
+  };
+}
+
+export function atomFeedXml(doc: FeedDocument): string {
+  const authors = doc.authors && doc.authors.length > 0 ? doc.authors : [{ name: doc.title, url: doc.homePageUrl }];
+  const lines: string[] = [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    '<feed xmlns="http://www.w3.org/2005/Atom">',
+    `  <id>${escapeXml(doc.id)}</id>`,
+    `  <title>${escapeXml(doc.title)}</title>`,
+  ];
+  if (doc.subtitle) lines.push(`  <subtitle>${escapeXml(doc.subtitle)}</subtitle>`);
+  lines.push(
+    `  <updated>${escapeXml(doc.updated)}</updated>`,
+    `  <link rel="alternate" type="text/html" href="${escapeXml(doc.homePageUrl)}"/>`,
+    `  <link rel="self" type="application/atom+xml" href="${escapeXml(doc.feedXmlUrl)}"/>`,
+    `  <link rel="alternate" type="application/feed+json" href="${escapeXml(doc.feedJsonUrl)}"/>`,
+  );
+  if (doc.iconUrl) lines.push(`  <icon>${escapeXml(doc.iconUrl)}</icon>`);
+  for (const author of authors) {
+    lines.push(`  <author><name>${escapeXml(author.name)}</name>${author.url ? `<uri>${escapeXml(author.url)}</uri>` : ""}</author>`);
+  }
+  for (const item of doc.items.slice(0, MAX_FEED_OUTPUT_ITEMS)) {
+    const langAttr = item.language && BCP47_LANG.test(item.language) ? ` xml:lang="${escapeXml(item.language)}"` : "";
+    lines.push(
+      `  <entry${langAttr}>`,
+      `    <id>${escapeXml(item.id)}</id>`,
+      `    <title>${escapeXml(item.title)}</title>`,
+      `    <link rel="alternate" type="text/html" href="${escapeXml(item.url)}"/>`,
+      `    <published>${escapeXml(item.published)}</published>`,
+      `    <updated>${escapeXml(item.updated)}</updated>`,
+    );
+    for (const author of item.authors ?? []) {
+      lines.push(`    <author><name>${escapeXml(author.name)}</name>${author.url ? `<uri>${escapeXml(author.url)}</uri>` : ""}</author>`);
+    }
+    for (const tag of item.tags ?? []) {
+      if (tag.trim()) lines.push(`    <category term="${escapeXml(tag.trim())}"/>`);
+    }
+    if (item.summary) lines.push(`    <summary>${escapeXml(item.summary)}</summary>`);
+    if (item.contentHtml) lines.push(`    <content type="html">${escapeXml(item.contentHtml)}</content>`);
+    lines.push("  </entry>");
+  }
+  lines.push("</feed>", "");
+  return lines.join("\n");
+}
+
+export function jsonFeedText(doc: FeedDocument): string {
+  const payload: Record<string, unknown> = {
+    version: "https://jsonfeed.org/version/1.1",
+    title: doc.title,
+    home_page_url: doc.homePageUrl,
+    feed_url: doc.feedJsonUrl,
+    ...(doc.subtitle ? { description: doc.subtitle } : {}),
+    ...(doc.iconUrl ? { icon: doc.iconUrl } : {}),
+    ...(doc.authors && doc.authors.length > 0
+      ? { authors: doc.authors.map((a) => ({ name: a.name, ...(a.url ? { url: a.url } : {}) })) }
+      : {}),
+    items: doc.items.slice(0, MAX_FEED_OUTPUT_ITEMS).map((item) => ({
+      id: item.id,
+      url: item.url,
+      title: item.title,
+      ...(item.contentHtml
+        ? { content_html: item.contentHtml }
+        : { content_text: item.summary && item.summary.trim() !== "" ? item.summary : item.title }),
+      ...(item.summary ? { summary: item.summary } : {}),
+      date_published: item.published,
+      date_modified: item.updated,
+      ...(item.language && BCP47_LANG.test(item.language) ? { language: item.language } : {}),
+      ...(item.authors && item.authors.length > 0
+        ? { authors: item.authors.map((a) => ({ name: a.name, ...(a.url ? { url: a.url } : {}) })) }
+        : {}),
+      ...(item.tags && item.tags.length > 0 ? { tags: [...item.tags] } : {}),
+    })),
+  };
+  return `${JSON.stringify(payload, null, 2)}\n`;
+}
+
+export function agentMapOf(card: Card | undefined, site: string, pages?: readonly AgentMapPage[]): AgentMap {
+  const name = card?.name.trim() || "Polis";
+  const description = card?.about?.trim() || (card?.name.trim() ? (card?.tagline?.trim() ?? "") : "");
+  const defaultPages: readonly AgentMapPage[] = [
+    {
+      path: "/",
+      url: `${site}/`,
+      title: name,
+      ...(description ? { description } : {}),
+      markdownUrl: `${site}/index.md`,
+      actions: [],
+    },
+  ];
+  return {
+    version: 2,
+    site: {
+      name,
+      description,
+      url: `${site}/`,
+      actions: [],
+    },
+    pages: pages && pages.length > 0 ? pages : defaultPages,
+  };
 }
 
 const ISO_LASTMOD = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$/;

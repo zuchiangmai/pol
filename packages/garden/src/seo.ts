@@ -56,6 +56,8 @@ export interface CreditedWorkSummary {
   readonly slug: string;
   readonly title: string;
   readonly workKind: "recap" | "article";
+  readonly lead?: string;
+  readonly publishedAt?: number;
 }
 
 export interface SeoCityContext {
@@ -228,6 +230,68 @@ export function renderBylineHtml(credits: readonly ResolvedCreditEntry[], credit
   return items.length > 0 ? `<p>${items.join(" · ")}</p>` : "";
 }
 
+export function escapeMdLabel(text: string): string {
+  return text
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/([[\]\\])/g, "\\$1");
+}
+
+export function renderBylineMarkdown(credits: readonly ResolvedCreditEntry[], base: string, creditText?: string): string {
+  const items: string[] = [];
+  for (const c of credits) {
+    const nameMd = c.handle
+      ? `[${escapeMdLabel(c.displayName)}](${base}/@${c.handle}.md)`
+      : c.externalUrl
+        ? `[${escapeMdLabel(c.displayName)}](${c.externalUrl})`
+        : escapeMdLabel(c.displayName);
+    items.push(`${c.roleLabel}: ${nameMd}`);
+  }
+  const note = (creditText ?? "").replace(/\s+/g, " ").trim();
+  if (note) items.push(note);
+  return items.join(" · ");
+}
+
+interface MarkdownTwinOptions {
+  readonly title: string;
+  readonly url: string;
+  readonly language: string;
+  readonly author?: string;
+  readonly speakers?: readonly string[];
+  readonly published?: string;
+  readonly bodySections: readonly string[];
+}
+
+function yamlScalar(value: string): string {
+  return JSON.stringify(value.replace(/\s+/g, " ").trim());
+}
+
+export function formatMarkdownTwin(options: MarkdownTwinOptions): string {
+  const title = options.title.replace(/\s+/g, " ").trim();
+  const fm: string[] = [
+    "---",
+    `title: ${yamlScalar(title)}`,
+    `url: ${yamlScalar(options.url)}`,
+    `language: ${yamlScalar(options.language || "en")}`,
+  ];
+  if (options.author?.trim()) {
+    fm.push(`author: ${yamlScalar(options.author)}`);
+  }
+  if (options.speakers && options.speakers.length > 0) {
+    const cleaned = options.speakers.map((s) => s.replace(/\s+/g, " ").trim()).filter(Boolean);
+    if (cleaned.length > 0) {
+      fm.push("speakers:");
+      for (const sp of cleaned) fm.push(`  - ${yamlScalar(sp)}`);
+    }
+  }
+  if (options.published?.trim()) {
+    fm.push(`published: ${yamlScalar(options.published)}`);
+  }
+  fm.push("---");
+  const sections = [`# ${title}`, ...options.bodySections.map((s) => s.trim()).filter(Boolean)];
+  return `${fm.join("\n")}\n\n${sections.join("\n\n")}\n`;
+}
+
 export function creditsToJsonLdActors(
   site: string,
   credits: readonly ResolvedCreditEntry[],
@@ -313,9 +377,15 @@ function hasNestedBlockElement(node: Node): boolean {
   return false;
 }
 
+interface StaticHtmlMarkdownBlock {
+  readonly kind: "h1" | "h2" | "h3" | "quote" | "li" | "p";
+  readonly text: string;
+}
+
 interface StaticHtmlSeoExtract {
   readonly lang?: string;
   readonly blocksHtml: string;
+  readonly markdownBlocks: readonly StaticHtmlMarkdownBlock[];
   readonly hasH1: boolean;
   readonly sameAs: readonly string[];
 }
@@ -326,6 +396,7 @@ export function extractStaticHtmlSeo(html: string, siteOrigin: string | undefine
   let usedBytes = 0;
   let lastLine = "";
   const blocks: string[] = [];
+  const markdownBlocks: StaticHtmlMarkdownBlock[] = [];
   const sameAsSet = new Set<string>();
 
   const addSameAs = (raw: string | undefined, rel: string | undefined) => {
@@ -378,21 +449,31 @@ export function extractStaticHtmlSeo(html: string, siteOrigin: string | undefine
       lastLine = clean;
       const escaped = escapeHtml(clean);
       let chunk: string;
+      let mdKind: StaticHtmlMarkdownBlock["kind"];
       if (tag === "h1" && !hasH1) {
         hasH1 = true;
         chunk = `<h1>${escaped}</h1>`;
+        mdKind = "h1";
       } else if (tag === "h1" || tag === "h2") {
         chunk = `<h2>${escaped}</h2>`;
+        mdKind = "h2";
       } else if (tag === "h3" || tag === "h4") {
         chunk = `<h3>${escaped}</h3>`;
+        mdKind = "h3";
       } else if (tag === "blockquote") {
         chunk = `<blockquote><p>${escaped}</p></blockquote>`;
+        mdKind = "quote";
+      } else if (tag === "li") {
+        chunk = `<p>${escaped}</p>`;
+        mdKind = "li";
       } else {
         chunk = `<p>${escaped}</p>`;
+        mdKind = "p";
       }
       const nextBytes = usedBytes + Buffer.byteLength(chunk, "utf8");
       if (nextBytes <= MAX_STATIC_BODY_BYTES) {
         blocks.push(chunk);
+        markdownBlocks.push({ kind: mdKind, text: clean });
         usedBytes = nextBytes;
       }
       return;
@@ -414,6 +495,7 @@ export function extractStaticHtmlSeo(html: string, siteOrigin: string | undefine
   return {
     ...(lang ? { lang } : {}),
     blocksHtml: blocks.join(""),
+    markdownBlocks,
     hasH1,
     sameAs: [...sameAsSet],
   };
