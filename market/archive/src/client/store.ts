@@ -153,6 +153,7 @@ export interface ArchiveFace {
     onProgress?: (done: number, total: number) => void,
     stop?: AbortSignal,
     part?: "article",
+    sourceLang?: string,
   ) => Promise<{ readonly done: number; readonly total: number }>;
   transcribeTake?: (takeId: string, mode?: TranscriptMode) => Promise<void>;
   compareTranscript?: (takeId: string, cursor: string) => Promise<TranscriptComparison>;

@@ -617,7 +617,7 @@ export function apply(ctx: Context): void {
     createReplay,
     composeArticle,
     saveFlips: async (id, flips, end) => void (await cmds.saveFlips({ id, flips, end })),
-    translateTake: async (takeId, trLang, onProgress, stop, part) => {
+    translateTake: async (takeId, trLang, onProgress, stop, part, sourceLang) => {
       const progress = model.sources.translateProgress;
       const stopWatch =
         onProgress && progress
@@ -627,7 +627,10 @@ export function apply(ctx: Context): void {
             })
           : undefined;
       try {
-        const res = await cmds.translate({ takeId, lang: trLang, ...(part ? { part } : {}) }, { signal: stop });
+        const res = await cmds.translate(
+          { takeId, lang: trLang, ...(part ? { part } : {}), ...(sourceLang !== undefined ? { sourceLang } : {}) },
+          { signal: stop },
+        );
         return { done: res.done, total: res.total };
       } finally {
         stopWatch?.();
