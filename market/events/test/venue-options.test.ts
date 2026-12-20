@@ -138,6 +138,91 @@ test("a personal reservation still conflicts, while publishing in the next slot 
   }
 });
 
+test("creating, moving and updating an event enforce both headcounts against the selected room", async () => {
+  const { device, commands, room } = setup();
+  try {
+    room("small", "Small", { cap: 6 });
+    room("large", "Large", { cap: 12 });
+    const fields = { title: "Workshop", start: slot.start, place: "Small" };
+    const blocked = { ok: false, error: { code: "conflict", retryable: false, messageValues: { n: 6 } } };
+    for (const size of [{ cap: 8 }, { plan: 8 }, { cap: 6, plan: 8 }, { cap: 8, plan: 6 }]) {
+      expect(await commands.create.run({ ...fields, ...size })).toMatchObject(blocked);
+    }
+    expect(device.records("ev/event")).toHaveLength(0);
+    const { id: event } = await unwrapOutcome(commands.create.run({ ...fields, place: "Large", plan: 8 }));
+    expect(await commands.copy.run({ event, title: "Copy", ...slot, place: "Small", space: "small" })).toMatchObject(blocked);
+    expect(await commands.update.run({ event, space: "small", place: "Small" })).toMatchObject(blocked);
+    await unwrapOutcome(commands.update.run({ event, space: "small", place: "Small", plan: 6 }));
+    expect(await commands.update.run({ event, plan: 7 })).toMatchObject(blocked);
+    expect(await commands.saveRules.run({ event, plan: 7 })).toMatchObject(blocked);
+    const eventsSource = device.model<EventsModel>("events").sources.events;
+    expect(eventsSource.getSnapshot().world.get(event)).toMatchObject({ cap: null, plan: 6 });
+    await unwrapOutcome(commands.saveRules.run({ event, clearPlan: true }));
+    const shown = await unwrapOutcome(commands.show.run({ event }));
+    expect(shown.space).toMatchObject({ id: "small", state: "ok" });
+    expect(eventsSource.getSnapshot().world.get(event)).toMatchObject({ cap: null, plan: null });
+  } finally {
+    device.dispose();
+  }
+});
+
+test("restoring an event checks the current capacity without preventing cancellation", async () => {
+  const { device, commands, room } = setup();
+  try {
+    room("room", "Room", { cap: 8 });
+    const { id: event } = await unwrapOutcome(commands.create.run({ ...slot, title: "Workshop", space: "room", cap: 8 }));
+    device.seed(manager, {
+      type: "space/item",
+      key: "room",
+      to: city,
+      at: now - 100,
+      body: { name: "Room", rule: "direct", cap: 6 },
+    });
+    await device.settle();
+    await unwrapOutcome(commands.cancel.run({ event }));
+    for (const state of ["upcoming", "live"] as const) {
+      expect(await commands.setState.run({ event, state })).toMatchObject({ ok: false, error: { code: "conflict" } });
+    }
+  } finally {
+    device.dispose();
+  }
+});
+
+test("a pending space request blocks another overlapping event only for its owner", async () => {
+  const { device, commands, room } = setup();
+  try {
+    room("studio", "Studio", { screenForm: "space-screen:podcast" });
+    const fields = { space: "studio", title: "Recording" };
+    device.seed(me, { type: "space/hold", key: "original", to: city, at: now - 100, body: { ...fields, ...slot, screen: true } });
+    expect((await unwrapOutcome(commands.venueOptions.run(slot))).items[0]?.state).toBe("pending");
+    const blocked = { ok: false, error: { code: "conflict", retryable: false, conflict: { space: "studio" } } };
+    expect(await commands.create.run({ ...fields, start: slot.start + 1 })).toMatchObject(blocked);
+    const { id: event } = await unwrapOutcome(commands.create.run({ ...fields, start: slot.end }));
+    await unwrapOutcome(commands.update.run({ event, title: "Interview" }));
+    expect(await commands.update.run({ event, ...slot })).toMatchObject(blocked);
+    expect(await commands.create.run({ ...fields, title: "Another", start: slot.end })).toMatchObject(blocked);
+    device.as(manager, ["coordinator"], true);
+    await device.settle();
+    await unwrapOutcome(commands.create.run({ ...fields, title: "Other host", ...slot }));
+    expect(device.records("space/hold")).toHaveLength(1);
+  } finally {
+    device.dispose();
+  }
+});
+
+test("simultaneous requests for the same screened slot produce one event", async () => {
+  const { device, commands, room } = setup();
+  try {
+    room("studio", "Studio", { screenForm: "space-screen:podcast" });
+    const results = await Promise.all(["Recording", "Interview"].map((title) => commands.create.run({ ...slot, space: "studio", title })));
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(results.find((r) => !r.ok)).toMatchObject({ error: { code: "conflict" } });
+    expect(device.records("ev/event")).toHaveLength(1);
+  } finally {
+    device.dispose();
+  }
+});
+
 test("an open commons still needs an event request and closed screening prevents a new request", async () => {
   const { device, commands, room } = setup();
   try {

@@ -120,3 +120,4 @@
 @media (pointer: coarse) {
   .dm-action-box .dm-action-submit button { min-height: 44px; }
 }
+.dm-action-item .dm-audience { grid-column: 1 / -1; min-width: 0; }

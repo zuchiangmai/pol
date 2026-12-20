@@ -1026,6 +1026,7 @@ export function eventsCommands(ops: EventsCommandOps) {
           action: "publish",
           fields: {
             title: { control: "text", maxLength: TITLE_MAX },
+            scope: { control: "slots" },
             start: { control: "datetime" },
             end: { control: "datetime", after: "start" },
             place: {
