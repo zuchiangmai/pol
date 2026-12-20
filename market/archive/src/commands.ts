@@ -123,6 +123,7 @@ interface ArchiveCommandOps {
     lang: string,
     stop?: AbortSignal,
     part?: "transcript" | "article",
+    sourceLang?: string,
   ): Promise<{ readonly done: number; readonly total: number }>;
   transcribeTake(takeId: string, mode?: TranscriptMode): Promise<void>;
   transcriptVersions(takeId: string): Promise<{ previous: TranscriptFile; current: TranscriptFile }>;
@@ -2456,6 +2457,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
       args: s.object({
         takeId: s.doc(s.text(256), "Recording take ID or audio/deck block ID"),
         lang: s.doc(s.text(35), "Target BCP-47 language code"),
+        sourceLang: s.optional(s.doc(s.string(35), "Source article language code (empty string for the original edition)")),
         part: s.optional(
           s.doc(s.oneOf("transcript", "article"), "Translate the timed transcript by default, or the edited article for a deck block ID."),
         ),
@@ -2470,20 +2472,23 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         not_found: "Item not found",
         unavailable: "Sync this item before retrying.",
       },
-      run: ({ takeId, lang, part }, env) =>
+      run: ({ takeId, lang, part, sourceLang }, env) =>
         guard("Check city AI service availability and retry archive.translate.", async () => {
           const snap = await ops.readArchive("index");
           const block = resolveBlock(takeId, snap);
           if (block && (!block.may.see || block.private || block.waiting || block.state !== "open")) return cannotRead("takeId");
           if (part === "article" && block?.kind !== "deck" && block?.kind !== "recap" && block?.kind !== "article")
             return invalid("takeId", "Select a recap, article, or deck.", "Run archive.list --kind recap.");
+          if (sourceLang !== undefined && part !== "article")
+            return invalid("sourceLang", "Only articles have source editions.", "Omit sourceLang for transcripts.");
           const target = translationLang(lang);
+          let source = sourceLang === undefined ? undefined : translationLang(sourceLang);
           const artBlock = part === "article" && block ? pairedArticleBlockOf(snap.blocks, block) : undefined;
           if (part === "article" && block) {
             if (!artBlock) return notFound("takeId", "Save an article before translating it.");
             if (manuscriptStatus(artBlock, target, snap.here?.id) !== "published") {
               if (block.archived || artBlock.archived) return cannotRead("takeId");
-              for (const code of manuscriptKeys(artBlock, snap.here?.id)) {
+              for (const code of manuscriptKeys(artBlock, snap.here?.id, source)) {
                 const fresh = await ops.readArchive({ deck: artBlock.ref, lang: code });
                 const live = fresh.blocks.get(block.id);
                 const liveArt = live ? pairedArticleBlockOf(fresh.blocks, live) : undefined;
@@ -2505,12 +2510,18 @@ export function archiveCommands(ops: ArchiveCommandOps) {
                 const article = liveArt.articles?.get(code);
                 if (manuscriptStatus(liveArt, target, fresh.here?.id) === "pending")
                   return errOutcome("unavailable", "The selected text is unavailable.", "Sync this item before retrying.", "lang");
+                if (source !== undefined) {
+                  if (!article || !isManuscript(article) || (code !== source && manuscriptLang(liveArt, code, fresh.here?.id) !== source))
+                    return errOutcome("unavailable", "The selected text is unavailable.", "Sync this item before retrying.", "sourceLang");
+                  source = code;
+                  break;
+                }
                 if (article && isManuscript(article) && manuscriptLang(liveArt, code, fresh.here?.id)) break;
               }
             }
           }
           const resolvedTake = part === "article" && block ? block.id : block?.take || takeId.trim();
-          const res = await ops.translateTake(resolvedTake, lang, env?.signal, part);
+          const res = await ops.translateTake(resolvedTake, lang, env?.signal, part, source);
           return {
             ok: true,
             data: {
