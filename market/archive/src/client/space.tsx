@@ -445,7 +445,7 @@ export function SpacePage({
         onChange={(e) => type(e.target.value)}
       />
       {q ? (
-        <button type="button" aria-label={t("Clear Search")} onClick={clearSearch}>
+        <button type="button" className="ar-search-clear" aria-label={t("Clear Search")} onClick={clearSearch}>
           <X size={17} aria-hidden="true" />
         </button>
       ) : null}
