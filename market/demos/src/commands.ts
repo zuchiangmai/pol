@@ -38,6 +38,7 @@ import {
 import { recoveryFor } from "./recovery.ts";
 import type { MessageHit } from "./search.ts";
 import { type GuideInput, type GuideTurn, type ReviewInput, telegramPrompt, telegramReview, telegramTurn } from "./telegram.ts";
+import { type createWork, inbox, skillBook, skillFields, skillRecord, skillSelection, workIntent } from "./work.ts";
 
 function cmd<A = Record<never, never>, R = never>(spec: {
   readonly doc: string;
@@ -195,6 +196,7 @@ export interface RunPluginActionResult {
 }
 
 export interface DemosCommandOps extends GardenActions {
+  readonly work?: ReturnType<typeof createWork>;
   ensureReady(): Promise<void>;
   snapshot(): DemosSnapshot;
   search(query: string, bot?: string): readonly MessageHit[];
@@ -516,6 +518,72 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
   };
 
   const defs = {
+    skills: cmd({
+      doc: "Read private skills and completed examples for the current assistant and project.",
+      effect: "read",
+      ret: skillBook,
+      async run() {
+        return ops.work ? ops.work.skills() : coordinatorForbiddenOutcome();
+      },
+    }),
+    dismissExample: cmd({
+      doc: "Dismiss one example from this assistant and project.",
+      effect: "write",
+      args: s.object({ id: s.text(80), bot: s.text(80), confirmed: s.boolean() }),
+      ret: skillBook,
+      async run(args) {
+        return ops.work ? ops.work.dismiss(args) : coordinatorForbiddenOutcome();
+      },
+    }),
+    saveSkill: cmd({
+      doc: "Save a private working method to this assistant and project.",
+      effect: "write",
+      args: skillFields,
+      ret: skillRecord,
+      async run(args) {
+        return ops.work ? ops.work.edit(args) : coordinatorForbiddenOutcome();
+      },
+    }),
+    removeSkill: cmd({
+      doc: "Remove a private working method after confirmation.",
+      effect: "write",
+      confirm: true,
+      args: skillSelection,
+      ret: skillRecord,
+      async run(args) {
+        return ops.work ? ops.work.edit(args, true) : coordinatorForbiddenOutcome();
+      },
+    }),
+    shareSkill: cmd({
+      doc: "Share the exact reviewed version with the city after confirmation.",
+      effect: "write",
+      confirm: true,
+      args: skillSelection,
+      ret: s.object({ id: s.string() }),
+      async run(args) {
+        return ops.work ? ops.work.share(args) : coordinatorForbiddenOutcome();
+      },
+    }),
+    workInbox: cmd({
+      doc: "Read city work chats assigned to the signed-in coordinator.",
+      effect: "read",
+      args: s.object({ cityId: s.text(256) }),
+      ret: inbox,
+      async run({ cityId }) {
+        if (!cityId || cityId !== ops.snapshot().city || ensureCoordinator()) return coordinatorForbiddenOutcome();
+        return ops.work ? ops.work.workInbox() : coordinatorForbiddenOutcome();
+      },
+    }),
+    workDecision: cmd({
+      doc: "Confirm a city work reply, decision, or primary assistant choice.",
+      effect: "write",
+      confirm: true,
+      args: workIntent,
+      ret: inbox,
+      async run(args) {
+        return ops.work ? ops.work.workInbox(args) : coordinatorForbiddenOutcome();
+      },
+    }),
     status: cmd({
       doc: "Return local assistant mode, active personal Bot, and task count offline.",
       effect: "read",

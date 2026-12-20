@@ -146,6 +146,7 @@ async function makeIdentity(directoryRoutes: Map<string, () => Response>): Promi
 }
 
 async function createVenueHarness(opts?: {
+  readonly provideBoard?: boolean;
   readonly composer?: StartVenueDaemonOptions["composer"];
   readonly maxBlobTotalBytes?: number;
   readonly recorderBlobTotalBytes?: number;
@@ -303,6 +304,7 @@ async function createVenueHarness(opts?: {
   });
 
   const engine = startVenueDaemon(root, venueConfig, {
+    provideBoard: opts?.provideBoard ?? false,
     ...(opts?.composer ? { composer: opts.composer } : {}),
     transcriber: {
       async transcribe(audioBytes) {
@@ -2435,4 +2437,93 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
 
     customEngine.dispose();
   });
+});
+
+test.each(["managed", "competing", "takeover"])("keeps one replay deck when a photo arrives under %s ownership", async (mode) => {
+  const composer = createDefaultVenueComposer();
+  const align = vi.spyOn(composer, "alignSlides");
+  const h = await createVenueHarness({ composer, provideBoard: true });
+  const start = Date.now() - 3600000;
+  const space = `${h.coordinator.did}~hall`;
+  const event = `${h.coordinator.did}~talk`;
+  const part = makeOggPartBytes(60, 81);
+  expect(
+    await h.deliverSigned(h.coordinator, "ev/event", "talk", {
+      title: "River readings",
+      about: "A workshop on river readings.",
+      place: "Hall",
+      start,
+      end: start + 3600000,
+      space,
+    }),
+  ).toBe("ok");
+  let owns = mode === "managed";
+  h.root.venueBoard.manage(() => owns);
+  const bytes = new Uint8Array(512).fill(0x89);
+  const { cid } = await h.uploadRawBlob(bytes);
+  const file = {
+    cid: cid.toString(),
+    type: "image/jpeg",
+    size: bytes.length,
+    blob: { $type: "blob", ref: cid, mime: "image/jpeg", size: bytes.length },
+  };
+  async function photo() {
+    expect(
+      await h.deliverSigned(h.resident, "arc/file", "photo", {
+        kind: "image",
+        title: "River readings",
+        event,
+        w: 800,
+        h: 600,
+        file,
+      }),
+    ).toBe("ok");
+  }
+  if (mode === "managed") await photo();
+  h.enqueueTokens([
+    {
+      text: "Welcome to the river readings workshop. Thank you everyone for joining the discussion.",
+      startMs: 0,
+      endMs: 1150,
+      speaker: "1",
+    },
+  ]);
+  expect(
+    await h.deliverSigned(h.coordinator, Reels.type, "reel", {
+      space,
+      spaceName: "Hall",
+      start,
+      end: start + 3000000,
+      state: "sealed",
+      mime: "audio/ogg",
+      parts: [makePartEntry(0, part, 0)],
+    }),
+  ).toBe("ok");
+  await h.uploadRawBlob(part.bytes);
+  await h.engine.settled();
+  const [window] = h.engine.store.listAllWindows();
+  if (!window?.takeKey || window.eventRef !== event) throw new Error("Missing event recording.");
+  const take = `${h.cityDid}~${window.takeKey}`;
+  if (mode === "competing") {
+    expect(
+      await h.deliverSigned(h.coordinator, DeckMaterials.type, "public-slides", {
+        title: "Presentation",
+        event,
+        pages: 1,
+        take,
+        files: [file],
+      }),
+    ).toBe("ok");
+  }
+  if (mode === "takeover")
+    align.mockImplementationOnce(async () => {
+      owns = true;
+      return [{ page: 1, t: 0 }];
+    });
+  if (mode !== "managed") await photo();
+  await h.engine.flushTimers();
+  expect(align).toHaveBeenCalledTimes(mode === "takeover" ? 1 : 0);
+  expect(h.engine.store.getWindow(window.windowId)?.deckKey).toBeUndefined();
+  expect(h.readActiveCityRecord(DeckMaterials.type, `venue-deck-${window.windowId}`)).toBeUndefined();
+  expect(h.readActiveCityRecord(DeckFlips.type, `${h.cityDid}~venue-deck-${window.windowId}`)).toBeUndefined();
 });

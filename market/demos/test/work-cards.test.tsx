@@ -1,0 +1,173 @@
+// @vitest-environment happy-dom
+
+import { start } from "@pol/app-kit/testing";
+import { bindCommands } from "@pol/ui";
+import { hookOf, standardKit } from "@pol/ui/testing";
+import type { ValueMap } from "@pol/zu";
+import { useMemo } from "react";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
+import { expect, onTestFinished, test, vi } from "vitest";
+import { demosUiStore } from "../src/client/store.ts";
+import { useWorkPanel } from "../src/client/work.tsx";
+import * as app from "../src/index.ts";
+import type { DemosModel } from "../src/model.ts";
+
+function Harness({ model, search }: { model: DemosModel; search: string }) {
+  const useSnap = hookOf(model.sources.state);
+  const snap = useSnap((s) => s);
+  const cmds = useMemo(() => bindCommands(model.commands, "demos"), [model]);
+  const store = useMemo(() => demosUiStore().create(), []);
+  const props = useMemo<Parameters<typeof useWorkPanel>[0]>(
+    () => ({
+      ...standardKit(),
+      actions: store.actions,
+      home: false,
+      work: cmds,
+      configure: cmds.configure,
+      open: (job) => cmds.open({ job }),
+      saveRoutine: cmds.saveRoutine,
+      runRoutine: cmds.runRoutine,
+      dispatch: cmds.dispatch,
+      t: (key) => key,
+    }),
+    [cmds, store],
+  );
+  return useWorkPanel(props, snap, true, search).dialog;
+}
+
+async function setup(search: string) {
+  const me = "did:zu:holder",
+    city = "did:zu:city",
+    bot = "one";
+  const calls: ValueMap[] = [],
+    saved: ValueMap[] = [],
+    runs: ValueMap[] = [];
+  const device = start(app, {
+    me,
+    city,
+    roles: ["coordinator"],
+    services: {
+      agent: async (call, input): Promise<ValueMap> => {
+        if (call === "state") return { key: "ok" };
+        if (call === "routine-save") {
+          saved.push(input);
+          return { routine: { ...input, id: "routine", triggerKind: "schedule", createdAt: 1, updatedAt: 2 } };
+        }
+        if (call === "routine-run") {
+          runs.push(input);
+          return { state: "skipped", reason: "No new slides", skipped: true };
+        }
+        return {};
+      },
+      workflow: async (call, args): Promise<ValueMap> => {
+        if (call === "act") calls.push(args);
+        return {
+          board: {
+            city,
+            me,
+            primary: bot,
+            consent: false,
+            coordinators: [me],
+            methods: [{ ...args, id: "method", contributor: me }],
+            agents: [],
+            tasks: [
+              {
+                id: "t",
+                roomId: "r",
+                owner: me,
+                title: "Compare slides",
+                revision: 4,
+                summary: "Conflicting sources",
+                status: "consulting",
+                canReturn: false,
+              },
+            ],
+            rooms: [
+              {
+                id: "r",
+                taskId: "t",
+                owner: me,
+                bot,
+                state: "open",
+                messages: [{ author: "agent", role: "agent", text: "Which version?", at: 1 }],
+              },
+            ],
+          },
+        };
+      },
+    },
+  });
+  await device.settle();
+  const model = device.model<DemosModel>("demos");
+  await model.commands.saveBot.run({ id: bot, name: "Personal" });
+  await model.commands.configure.run({ bot });
+
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  onTestFinished(() => {
+    root.unmount();
+    host.remove();
+    device.dispose();
+  });
+  flushSync(() => root.render(<Harness model={model} search={search} />));
+  const button = (text: string) =>
+    Array.from(document.querySelectorAll<HTMLButtonElement>(".dm-work button")).find((b) => b.textContent === text);
+  const click = async (text: string) => {
+    await vi.waitFor(() => expect(button(text)?.disabled).toBe(false));
+    flushSync(() => button(text)?.click());
+  };
+  return { calls, saved, runs, button, click };
+}
+
+test("a direct work room link opens the assigned question, with review of a single revision before approval", async () => {
+  const { calls, button, click } = await setup("?room=r");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Which version?"));
+  expect(button("Return")).toBeUndefined();
+  await click("Approve");
+  expect(calls).toHaveLength(0);
+  await click("Confirm Approval");
+  expect(calls).toMatchObject([{ action: "approve", id: "t", confirmed: true, revision: 4 }]);
+});
+
+test("a personal skill can run privately, pause and share the reviewed copy without its prompt metadata", async () => {
+  const { calls, saved, runs, button, click } = await setup("?skills=1");
+  await click("New Skill");
+  const fields = [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(".dm-work input,.dm-work textarea")];
+  expect(fields).toHaveLength(4);
+  const values = ["Check slides", "Compare titles", "Verify citations", "Stop on conflicts"];
+  fields.forEach((f, index) => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(f), "value")?.set?.call(f, values[index]);
+    flushSync(() => f.dispatchEvent(new Event("input", { bubbles: true })));
+  });
+  await click("Save Skill");
+  await click("Test Run");
+  await vi.waitFor(() => expect(runs).toHaveLength(1));
+  expect(saved[0]).toMatchObject({
+    bot: "one",
+    name: "Check slides",
+    schedule: "daily:09:00",
+    enabled: false,
+    prompt: expect.stringContaining("Compare titles"),
+  });
+  await click("Enable");
+  await vi.waitFor(() => expect(button("Share Copy")?.disabled).toBe(true));
+  await click("Pause");
+  await click("Share Copy");
+  expect(calls).toHaveLength(0);
+  await click("Share Copy");
+  await vi.waitFor(() =>
+    expect(calls).toEqual([
+      {
+        requestId: expect.any(String),
+        action: "share",
+        confirmed: true,
+        name: "Check slides",
+        steps: "Compare titles",
+        checks: "Verify citations",
+        exception: "Stop on conflicts",
+      },
+    ]),
+  );
+});

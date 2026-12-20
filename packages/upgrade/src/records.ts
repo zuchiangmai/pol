@@ -229,6 +229,7 @@ export function asBodyFromBefore(body: ValueMap | undefined): { type: string; bo
 
 export const POL_APPS: readonly string[] = [
   "archive",
+  "board",
   "bulletin",
   "card",
   "clock",

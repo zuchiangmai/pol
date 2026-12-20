@@ -52,7 +52,7 @@ function hasListing(recordsDbPath: string): boolean {
   let db: DatabaseSync | undefined;
   try {
     db = new DatabaseSync(recordsDbPath, { readOnly: true });
-    const row = db.prepare("SELECT 1 AS ok FROM records WHERE type = 'app/listing' LIMIT 1").get();
+    const row = db.prepare("SELECT 1 AS ok FROM records WHERE type IN ('app/listing','city/role') LIMIT 1").get();
     return row !== undefined;
   } catch {
     return false;
@@ -63,7 +63,7 @@ function hasListing(recordsDbPath: string): boolean {
   }
 }
 
-/** Checks whether `dataDir` contains persisted third-party apps or `app/listing` records on disk. */
+/** Checks whether `dataDir` contains persisted third-party apps or local listings and city roles affecting the app catalog. */
 export function hasMarketplaceStateOnDisk(dataDir: string, rawCity?: string): boolean {
   const city = localCity(rawCity?.trim() || process.env.POL_CITY?.trim() || "", dataDir).did;
   const scope = podScope(readActiveDid(dataDir), city, false);

@@ -101,6 +101,18 @@
       "offlineReady": true
     },
     {
+      "id": "board",
+      "package": "@pol-market/board",
+      "route": "/board",
+      "title": "City Board",
+      "summary": "Review public work and track costs.",
+      "category": "AI",
+      "audience": ["coordinator"],
+      "defaultInstalled": true,
+      "bundledClient": true,
+      "offlineReady": true
+    },
+    {
       "id": "bulletin",
       "package": "@pol-market/bulletin",
       "route": "/bulletin",

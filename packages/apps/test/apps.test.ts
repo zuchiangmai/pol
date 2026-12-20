@@ -9,10 +9,10 @@ const MODULES = {
   ...deviceModules,
   "@pol/apps": async () => (await import("../src/index.ts")).AppsService,
   "@pol/views": async () => (await import("@pol/views")).ViewService,
-  "@pol-market/board": async () => ({
-    name: "board",
+  "@pol-market/pinboard": async () => ({
+    name: "pinboard",
     apply(ctx: Context) {
-      ctx.provide("model.board", { sources: {} });
+      ctx.provide("model.pinboard", { sources: {} });
     },
   }),
   "@pol-market/post": async () => ({
@@ -424,23 +424,23 @@ test("what was carried from V0.2 is the person's choice too, and goes to their o
   expect(laptop.installed(ID)).toMatchObject({ byDefault: false, grants: DATA });
 });
 
-const BOARD = appId("pol", "board");
+const PINBOARD = appId("pol", "pinboard");
 
-function board(publisher = "pol"): Listing {
+function pinboard(publisher = "pol"): Listing {
   return {
     ...version("0.1.0"),
-    id: appId(publisher, "board"),
-    cid: `cid-board-${publisher}`,
+    id: appId(publisher, "pinboard"),
+    cid: `cid-pinboard-${publisher}`,
     publisher,
-    name: "board",
-    code: publisher === "pol" ? "" : `(require) => ({ name: "board", apply() {} })`,
+    name: "pinboard",
+    code: publisher === "pol" ? "" : `(require) => ({ name: "pinboard", apply() {} })`,
   };
 }
 
 async function withInterface(): Promise<{ apps: AppsService; running: App; seen: { loads: number; up: number; down: number } }> {
   const seen = { loads: 0, up: 0, down: 0 };
   const client = {
-    inject: ["model.board"],
+    inject: ["model.pinboard"],
     apply(ctx: Context) {
       seen.up += 1;
       ctx.effect(() => () => {
@@ -451,7 +451,7 @@ async function withInterface(): Promise<{ apps: AppsService; running: App; seen:
   const running = await boot({ ...profile, layers: [{ source: "test", patches: [...(profile.layers[0]?.patches ?? []), VIEWS] }] }, [], {
     modules: {
       ...MODULES,
-      "@pol-market/board/client": async () => {
+      "@pol-market/pinboard/client": async () => {
         seen.loads += 1;
         return client;
       },
@@ -466,28 +466,31 @@ test("an app pol published comes with its interface: loaded only when installed,
   const { apps, running, seen } = await withInterface();
   expect(seen.loads).toBe(0);
 
-  await apps.install(board(), CITY, {});
+  await apps.install(pinboard(), CITY, {});
   await running.loader.await();
   expect(seen.loads).toBeGreaterThan(0);
   expect(seen).toMatchObject({ up: 1, down: 0 });
-  expect(running.loader.store[`app-${BOARD}-ui`]?.options).toMatchObject({ name: "@pol-market/board/client", inject: ["model.board"] });
-  expect(apps.shipped().map((row) => row.name)).not.toContain("@pol-market/board/client");
+  expect(running.loader.store[`app-${PINBOARD}-ui`]?.options).toMatchObject({
+    name: "@pol-market/pinboard/client",
+    inject: ["model.pinboard"],
+  });
+  expect(apps.shipped().map((row) => row.name)).not.toContain("@pol-market/pinboard/client");
   expect(await audit(running.loader, [])).toEqual([]);
 
-  await running.loader.remove(`app-${BOARD}`);
+  await running.loader.remove(`app-${PINBOARD}`);
   await running.loader.await();
   expect(seen.down).toBe(1);
   expect(await audit(running.loader, [])).toEqual([]);
 
-  await apps.uninstall(BOARD);
-  expect(running.loader.store[`app-${BOARD}-ui`]).toBeUndefined();
+  await apps.uninstall(PINBOARD);
+  expect(running.loader.store[`app-${PINBOARD}-ui`]).toBeUndefined();
 });
 
 test("uninstall updates the roster immediately but waits for the interface's asynchronous effect cleanup", async () => {
   const { apps, running, seen } = await withInterface();
-  await apps.install(board(), CITY, {});
+  await apps.install(pinboard(), CITY, {});
   await running.loader.await();
-  const client = running.loader.store[`app-${BOARD}-ui`]?.innerFiber;
+  const client = running.loader.store[`app-${PINBOARD}-ui`]?.innerFiber;
   if (!client) throw new Error("missing interface");
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
@@ -502,11 +505,11 @@ test("uninstall updates the roster immediately but waits for the interface's asy
       cleaned = true;
     });
   });
-  const removal = apps.uninstall(BOARD).then(() => {
+  const removal = apps.uninstall(PINBOARD).then(() => {
     returned = true;
   });
   try {
-    expect(apps.installed(BOARD)).toBeUndefined();
+    expect(apps.installed(PINBOARD)).toBeUndefined();
     await started;
     await Promise.resolve();
     expect(returned).toBe(false);
@@ -516,32 +519,32 @@ test("uninstall updates the roster immediately but waits for the interface's asy
   }
   expect(cleaned).toBe(true);
   expect(seen.down).toBe(1);
-  expect(running.loader.store[`app-${BOARD}`]).toBeUndefined();
-  expect(running.loader.store[`app-${BOARD}-ui`]).toBeUndefined();
+  expect(running.loader.store[`app-${PINBOARD}`]).toBeUndefined();
+  expect(running.loader.store[`app-${PINBOARD}-ui`]).toBeUndefined();
 });
 
 test("stopping the apps service removes its interface, object and worker rows before the next account starts", async () => {
   const { apps, running, seen } = await withInterface();
   const worker = version("1.0.0");
-  await apps.install(board(), CITY, {});
+  await apps.install(pinboard(), CITY, {});
   await apps.install(worker, CITY, {});
   const roster = apps.serializeRoster();
   const { loader, ctx } = running;
-  const rows = [`app-${BOARD}`, `app-${BOARD}-ui`, `app-${worker.id}`];
+  const rows = [`app-${PINBOARD}`, `app-${PINBOARD}-ui`, `app-${worker.id}`];
   expect(rows.every((row) => loader.store[row]?.innerFiber)).toBe(true);
   expect(apps.workerCommandsOf(worker.id)).toBeDefined();
   await loader.update("apps", { disabled: true });
   await loader.await();
   expect(rows.filter((row) => loader.store[row])).toEqual([]);
   expect(seen.down).toBe(1);
-  expect(ctx.get("model.board", false)).toBeUndefined();
+  expect(ctx.get("model.pinboard", false)).toBeUndefined();
   expect(ctx.get("commandBus", false)).toBeUndefined();
   await loader.update("apps", { disabled: false });
   await loader.await();
   const next = ctx.get("apps") as AppsService;
   expect(next).not.toBe(apps);
   next.hydrateRoster(roster);
-  await next.activate(BOARD);
+  await next.activate(PINBOARD);
   await next.activate(worker.id);
   expect(next.workerCommandsOf(worker.id)).toBeDefined();
   expect(seen.up).toBe(2);
@@ -550,16 +553,16 @@ test("stopping the apps service removes its interface, object and worker rows be
 
 test("an app another publisher put in the workshop gets no interface of pol's, nor does a tree without the interface's code", async () => {
   const { apps, running, seen } = await withInterface();
-  await apps.install(board(PUBLISHER), CITY, {});
+  await apps.install(pinboard(PUBLISHER), CITY, {});
   await running.loader.await();
   expect(seen.loads).toBe(0);
-  expect(running.loader.store[`app-${appId(PUBLISHER, "board")}-ui`]).toBeUndefined();
+  expect(running.loader.store[`app-${appId(PUBLISHER, "pinboard")}-ui`]).toBeUndefined();
   await stop?.();
 
   const { apps: plain } = await device();
-  await plain.install(board(), CITY, {});
-  expect(plain.installed(BOARD)?.error).toBeUndefined();
-  expect(Object.keys((plain as unknown as { loader: { store: object } }).loader.store)).not.toContain(`app-${BOARD}-ui`);
+  await plain.install(pinboard(), CITY, {});
+  expect(plain.installed(PINBOARD)?.error).toBeUndefined();
+  expect(Object.keys((plain as unknown as { loader: { store: object } }).loader.store)).not.toContain(`app-${PINBOARD}-ui`);
 });
 
 test("each account's roster key keeps its own apps, and an empty key (signed-out visitor view) starts clean with only city defaults", async () => {
@@ -776,4 +779,59 @@ test("the order kept after a choice keeps the places of apps chosen elsewhere th
   expect(keepOrder(["a", "c"], ["x", "a", "b", "y", "c", "z"], (id) => id === "b")).toEqual(["x", "a", "y", "c", "z"]);
   expect(keepOrder(["c", "a"], ["a", "x", "c"], () => false)).toEqual(["c", "a", "x"]);
   expect(inOrder([{ id: "a" }, { id: "b" }, { id: "c" }], ["c", "q"]).map((x) => x.id)).toEqual(["c", "a", "b"]);
+});
+
+test("the city board is not mounted or advertised before the coordinator role is known", async () => {
+  const { apps } = await device();
+  const BOARD = appId("pol", "board");
+  await apps.install({ ...pinboard(), name: "board", id: BOARD, for: ["coordinator"] }, CITY, {}, true);
+  expect(apps.list().some((a) => a.id === BOARD)).toBe(false);
+  expect(await apps.activateTarget("board", { city: CITY })).toBeUndefined();
+  expect(await apps.activateTarget(BOARD, { city: CITY })).toBeUndefined();
+  expect(apps.resolveCommandApp("board").kind).toBe("not_found");
+  expect(apps.modelOf(BOARD)).toBeUndefined();
+});
+
+test("a coordinator can open the board, but other apps and a later resident cannot use its commands", async () => {
+  let coordinator = true;
+  const running = await boot(
+    {
+      ...profile,
+      layers: [
+        { source: "test", patches: [{ op: "insert", row: { id: "standing", name: "standing" } }, ...(profile.layers[0]?.patches ?? [])] },
+      ],
+    },
+    [],
+    {
+      modules: {
+        ...MODULES,
+        standing: async () => ({
+          apply(ctx: Context) {
+            ctx.provide("city", { now: () => ({ loaded: true, did: CITY, me: PUBLISHER, roles: coordinator ? ["coordinator"] : [] }) });
+          },
+        }),
+        "@pol-market/board": async () => ({
+          name: "board",
+          apply(ctx: Context) {
+            ctx.provide("model.board", { sources: {} });
+          },
+        }),
+      },
+    },
+  );
+  stop = running.dispose;
+  const apps = running.ctx.get("apps") as AppsService;
+  const id = appId("pol", "board");
+  await apps.install({ ...pinboard(), name: "board", id, for: ["coordinator"] }, CITY, {}, true);
+  await running.loader.await();
+  expect(apps.list().some((row) => row.id === id)).toBe(true);
+  expect(await apps.activateTarget("board", { city: CITY })).toMatchObject({ id });
+  expect(apps.resolveCommandApp("board").kind).toBe("ok");
+  expect(apps.modelOf(id)).toBeDefined();
+  expect(await running.ctx.commandBus.describeApp("board")).toBeUndefined();
+  coordinator = false;
+  running.ctx.emit("city/changed");
+  expect(apps.installed(id)).toBeUndefined();
+  expect(apps.modelOf(id)).toBeUndefined();
+  expect(await apps.activateTarget("board", { city: CITY })).toBeUndefined();
 });

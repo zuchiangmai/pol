@@ -399,6 +399,13 @@ const PICTURES = {
       crowd(38, 15, 3.6, [PAPYRUS, SEA_LIGHT, CLAY_LIGHT, OLIVE_LIGHT, BRONZE, MARBLE]),
   ),
 
+  pinax: svg(
+    `<rect x="12" y="20" width="72" height="60" rx="6" fill="${BRONZE_DARK}"/><rect x="12" y="16" width="72" height="60" rx="6" fill="${BRONZE}"/>` +
+      `<rect x="17" y="22" width="62" height="49" rx="2" fill="${PAPYRUS}"/><path d="M38 24v44M58 24v44" stroke="${BRONZE}"/>` +
+      `<path d="M21 28h13v15H21zM21 47h13v8H21z" fill="${CLAY}"/><path d="M42 28h12v8H42zM42 40h12v18H42z" fill="${SEA_LIGHT}"/>` +
+      `<path d="M62 28h13v15H62zM62 47h13v14H62z" fill="${OLIVE_LIGHT}"/><path d="m65 53 3 3 5-6" fill="none" stroke="#1D4C42" stroke-width="2"/>`,
+  ),
+
   tholos: svg(
     `<path d="M48 14L80 38H16z" fill="${CLAY}"/>` +
       `<path d="M48 14L80 38H56z" fill="${CLAY_DARK}" opacity=".55"/>` +
@@ -447,6 +454,7 @@ export const TILE: Readonly<Record<ArtName, { readonly c: string; readonly l: st
   deskstaff: { c: "#5B4A1F", l: "#F0E8D2" },
   kline: { c: "#1C2541", l: "#F3D98B" },
   orchestra: { c: "#2E6FA6", l: "#EAF3FB" },
+  pinax: { c: "#17545A", l: "#D5ECE6" },
   tholos: { c: "#2A3B33", l: "#CFE0D2" },
   pithos: { c: "#3A2840", l: "#F6DCC6" },
 };

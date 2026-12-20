@@ -15,11 +15,13 @@ import {
   DEFAULT_PHOTO_DEBOUNCE_MS,
   type VenueComposer,
   VenueEngine,
+  type VenueEngineOptions,
   type VenueTranscriber,
 } from "./pipeline.ts";
 import type { VenuePlanner } from "./reconcile.ts";
+import { VenueBoard } from "./replay.ts";
 
-export * from "./archive-editions.ts";
+export { type ReconcileArchiveEditionsOptions, reconcileArchiveEditions } from "./archive-editions.ts";
 export * from "./hant.ts";
 export * from "./ogg.ts";
 export * from "./pipeline.ts";
@@ -62,6 +64,7 @@ export const Config = fields<VenueConfig>({
 });
 
 export interface StartVenueDaemonOptions {
+  readonly provideBoard?: boolean;
   readonly transcriber?: VenueTranscriber;
   readonly planner?: VenuePlanner;
   readonly composer?: VenueComposer;
@@ -95,7 +98,8 @@ export function startVenueDaemon(ctx: Context, config: LiveFields<VenueConfig>, 
       pollMs: config.pollMs,
     });
 
-  const engine = new VenueEngine({
+  const options: VenueEngineOptions = {
+    managedReplay: (take) => board.owns(take),
     storage,
     made: ctx.records.madeBlobs("venue-blobs"),
     readBlob: async (cid) => {
@@ -157,7 +161,10 @@ export function startVenueDaemon(ctx: Context, config: LiveFields<VenueConfig>, 
     canTranslateEditions: () => overrides.composer !== undefined || Boolean(hub && hub.aiChain("fast").length > 0),
     ...(overrides.now ? { now: overrides.now } : {}),
     warn: (msg) => log.warn(msg),
-  });
+  };
+  const engine = new VenueEngine(options);
+  const board = new VenueBoard(ctx, engine.store, options);
+  if (overrides.provideBoard) ctx.provide("venueBoard", board);
 
   const offCheck = ctx.on("records/check", (header) => engine.checkRecord(header));
   const offKept = ctx.on("records/kept", (header) => engine.onRecordKept(header));
@@ -177,5 +184,5 @@ export function startVenueDaemon(ctx: Context, config: LiveFields<VenueConfig>, 
 }
 
 export function apply(ctx: Context, config: LiveFields<VenueConfig>): void {
-  startVenueDaemon(ctx, config);
+  startVenueDaemon(ctx, config, { provideBoard: true });
 }

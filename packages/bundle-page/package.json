@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@pol-market/archive": "*",
+    "@pol-market/board": "*",
     "@pol-market/bulletin": "*",
     "@pol-market/card": "*",
     "@pol-market/clock": "*",

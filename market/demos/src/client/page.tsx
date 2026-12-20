@@ -22,6 +22,7 @@ import { PaperCanvasPane } from "./paper-canvas.tsx";
 import { type DemosFace, type DemosProps, outcomeErrorMessage, recapPath, recapSourceFor } from "./shared.ts";
 import { draftFor, draftOwner, personalLearning } from "./store.ts";
 import { useTelegramGuide } from "./telegram-connector.tsx";
+import { useWorkPanel } from "./work.tsx";
 import type { ZuPostVerifyInput } from "./zupost-client.ts";
 import "@pol/ui-kit/kiln.css";
 import "./demos.css";
@@ -122,6 +123,7 @@ function Workspace(props: DemosProps): ReactNode {
   const cityLoaded = useCity((c) => c.loaded);
   const signedIn = Boolean(snap.me) && snap.canManageCity;
   const ready = snap.ready && !identityLoading && (!snap.me || cityLoaded);
+  const work = useWorkPanel(props, snap, ready && signedIn, search);
   useDraftReview(ready && signedIn && !snap.cityClosed ? learning : undefined, props.learning, props.onDraftReview);
   const activated = useRef(false);
   useEffect(() => {
@@ -521,7 +523,12 @@ function Workspace(props: DemosProps): ReactNode {
             <AgentRosterDock
               onResize={setDockWidth}
               onConnectApps={() => uiActions.setConnectorsOpen(true)}
-              groupChats={props.groupChat ? <GroupList rooms={snap.groups ?? []} open={openGroup} t={t} locked={snap.cityClosed} /> : null}
+              groupChats={
+                <>
+                  {work.menu}
+                  {props.groupChat ? <GroupList rooms={snap.groups ?? []} open={openGroup} t={t} locked={snap.cityClosed} /> : null}
+                </>
+              }
               activeBot={snap.activeBot}
               bots={snap.bots}
               deletedBots={snap.deletedBots}
@@ -735,6 +742,7 @@ function Workspace(props: DemosProps): ReactNode {
             ) : null}
           </section>
 
+          {work.dialog}
           {draftDialog}
           {lifecycle.dialog}
           {ui.botEditor ? (

@@ -13,7 +13,9 @@ import {
   type Audience,
   appId,
   audienceOf,
+  boardAccess,
   forPerson,
+  isCityBoard,
   type Listing,
   manifestFromExports,
   outdated,
@@ -522,6 +524,15 @@ export class AppsService extends Service {
       this.idleCancel = undefined;
       await Promise.all(mounted.map((id) => this.clearEntries(id)));
     };
+    let boardVisible = this.canExpose("board");
+    this.ctx.on("city/changed", () => {
+      const visible = this.canExpose("board");
+      if (boardVisible === visible) return;
+      boardVisible = visible;
+      if (!visible) void this.unmount(appId(POL, "board"));
+      else if (!this.lazy) void this.syncRoute();
+      this.changed();
+    });
     if (this.target !== "" || this.lazy) {
       if (this.target !== "") {
         this.ctx.inject(["apps"], () => {
@@ -564,7 +575,7 @@ export class AppsService extends Service {
       sub.effect(() => this.watchZuPostBridge(), "apps.zupost");
     });
     this.scheduleBundleWarm();
-    const routePrimaries = this.roster.apps.filter((app) => app.enabled !== false && this.isRoutePrimary(app));
+    const routePrimaries = this.roster.apps.filter((app) => app.enabled !== false && this.visible(app) && this.isRoutePrimary(app));
     const primaryIds = new Set(routePrimaries.map((app) => app.id));
     if (routePrimaries.length > 0) {
       const entries = routePrimaries.map((app) => ({ app, mount: this.mountFor(app.id) }));
@@ -584,7 +595,9 @@ export class AppsService extends Service {
         });
       });
     }
-    const starting = this.roster.apps.filter((app) => app.enabled !== false && !primaryIds.has(app.id) && !this.isLazyCatalogApp(app));
+    const starting = this.roster.apps.filter(
+      (app) => app.enabled !== false && this.visible(app) && !primaryIds.has(app.id) && !this.isLazyCatalogApp(app),
+    );
     if (starting.length > 0) {
       this.ctx.inject(["apps"], () => {
         const bootEntries = starting
@@ -609,8 +622,16 @@ export class AppsService extends Service {
     }
   }
 
+  private canExpose(nameOrId: string): boolean {
+    return !isCityBoard(nameOrId) || boardAccess((this.ctx.get("city", false) as CityMirror | undefined)?.now());
+  }
+
+  private visible(app: Installed): boolean {
+    return app.publisher !== POL || !isCityBoard(app.name) || (this.canExpose(app.name) && (!app.city || app.city === this.scopeCity()));
+  }
+
   list(): AppStatus[] {
-    return this.roster.apps.map((app) => this.statusOf(app));
+    return this.roster.apps.filter((app) => this.visible(app)).map((app) => this.statusOf(app));
   }
 
   private modulesOf(app: Installed): AppModules | undefined {
@@ -641,7 +662,7 @@ export class AppsService extends Service {
 
   modelOf(id: string): unknown {
     const app = this.findApp(id);
-    if (!app?.enabled || !this.mounts.has(id)) return undefined;
+    if (!app?.enabled || !this.visible(app) || !this.mounts.has(id)) return undefined;
     const fiber = this.loader?.store[rowId(id)]?.innerFiber;
     return fiber?.isReady ? fiber.ctx.get(`model.${app.name}`, false) : undefined;
   }
@@ -694,6 +715,7 @@ export class AppsService extends Service {
   }
 
   resolveCommandApp(idOrName: string): ThirdPartyResolution {
+    if (!this.canExpose(idOrName)) return { kind: "not_found" };
     const bundled = this.roster.apps.find((app) => app.publisher === POL && (app.id === idOrName || app.name === idOrName));
     return bundled ? classify(this.statusOf(bundled)) : this.resolveThirdPartyApp(idOrName);
   }
@@ -997,8 +1019,9 @@ export class AppsService extends Service {
     options: ActivateTargetOptions,
     visited: Set<string>,
   ): Promise<AppStatus | undefined> {
+    if (!this.canExpose(nameOrId)) return undefined;
     const app = await this.resolveTargetApp(nameOrId, options.city ?? "", options.handleResolver);
-    if (!app) return undefined;
+    if (!app || !this.visible(app) || (isCityBoard(app.id) && options.city && this.scopeCity() !== options.city)) return undefined;
     if (visited.has(app.id)) return this.statusOf(app);
     visited.add(app.id);
     const deps = await this.domainDepsOf(app, options.includeOptionalDomains === true);
@@ -1402,7 +1425,7 @@ export class AppsService extends Service {
     for (const listing of ordered) {
       const wanted = this.roster.wanted.includes(listing.id);
       const choice = this.roster.chosen[listing.id];
-      const existing = this.installed(listing.id);
+      const existing = this.roster.apps.find((app) => app.id === listing.id);
       if (!existing) {
         if (choice?.on === true) await this.take(listing, city, choice, defaults.has(listing.id));
         else if (choice?.on === false) {
@@ -1825,7 +1848,7 @@ export class AppsService extends Service {
       if (this.disposed) return;
     }
     const current = this.findApp(app.id);
-    if (this.disposed || !current || current.enabled === false) return;
+    if (this.disposed || !current || current.enabled === false || !this.visible(current)) return;
     const mount = this.mountFor(current.id);
     if (mount.pending) await mount.pending;
     if (!mount.current()) return;

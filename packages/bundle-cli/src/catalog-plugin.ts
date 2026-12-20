@@ -1,4 +1,5 @@
 import type {} from "@pol/command";
+import { boardAccess } from "@pol/contract/market";
 import type { Context } from "cordis";
 import { APP_CATALOG, findAppMeta, loadAllAppSchemas, loadAppSchema } from "./catalog.ts";
 
@@ -11,10 +12,11 @@ export const about = {
 };
 
 export function apply(ctx: Context): void {
+  const canManage = () => boardAccess(ctx.get("city", false)?.now());
   ctx.provide("commandCatalog", {
     catalog: APP_CATALOG,
-    loadAppSchema,
-    loadAllAppSchemas,
-    findAppMeta,
+    loadAppSchema: (app) => loadAppSchema(app, canManage()),
+    loadAllAppSchemas: () => loadAllAppSchemas(canManage()),
+    findAppMeta: (app) => findAppMeta(app, canManage()),
   });
 }

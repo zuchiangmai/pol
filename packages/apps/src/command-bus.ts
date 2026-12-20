@@ -1,7 +1,7 @@
 import type { PolLoader } from "@pol/boot";
 import { type AppFacing, appSurface, type PreparedWorkerPlugin, SandboxError } from "@pol/boot/sandbox";
 import type { AppCommandBus, AppCommandInvokeOptions, AppCommandSummary } from "@pol/contract/app";
-import { SHORT_NAME } from "@pol/contract/market";
+import { isCityBoard, SHORT_NAME } from "@pol/contract/market";
 import {
   type ActionError,
   type ActionErrorCode,
@@ -317,7 +317,7 @@ export class DeviceCommandBus implements AppCommandBus, AppFacing {
     wake: boolean,
     installed = this.apps.resolveCommandApp(name),
   ): Promise<ResolvedCommands | undefined> {
-    if (this.disposed) return;
+    if (this.disposed || isCityBoard(name)) return;
     if (installed.kind === "ok") {
       const app = installed.app;
       if (!this.apps.modelOf(app.id)) await this.apps.activateTarget(app.id, { withClient: false });

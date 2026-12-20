@@ -46,14 +46,14 @@ import {
 } from "@pol/app-kit/kinds";
 import type { MadeBlobs, Stat, Storage } from "@pol/host";
 import type { AiBudget } from "@pol/svc-kit";
-import { type BlobRef, Cid, decode, resolvePath, type ValueMap } from "@pol/zu";
+import { type BlobRef, Cid, decode, isHeldBack, resolvePath, type ValueMap } from "@pol/zu";
 import { cityArchiveWork, type VenueWork, venueAttempt } from "./billing.ts";
 import { manuscriptToTraditionalChinese, toTraditionalChinese } from "./hant.ts";
 import { type CuratedVenuePhoto, isDeckHumanEdited, type VenueComposer, type VenueTranscriber } from "./pipeline.ts";
 import { alignReplayCaptions } from "./replay-quality.ts";
 import type { VenueStore } from "./store.ts";
 
-interface ActiveRecord<T> {
+export interface ActiveRecord<T> {
   readonly by: string;
   readonly to: string;
   readonly key: string;
@@ -71,7 +71,7 @@ interface ActiveMark {
   readonly to: "open" | "hide" | "drop" | "mine";
 }
 
-function sha256Hex(input: string): string {
+export function sha256Hex(input: string): string {
   return createHash("sha256").update(input).digest("hex");
 }
 
@@ -142,13 +142,16 @@ function normalizeSttHintLangs(langs: readonly string[]): string[] {
   return out.length > 0 ? out : ["en", "zh"];
 }
 
-function selectRecords<T>(storage: Storage, cityDid: string, type: string, fits: (val: unknown) => val is T): ActiveRecord<T>[] {
+export function selectRecords<T>(storage: Storage, cityDid: string, type: string, fits: (val: unknown) => val is T): ActiveRecord<T>[] {
   const out: ActiveRecord<T>[] = [];
+  const now = Math.trunc(storage.now());
+  const lookup = (id: string) => storage.activeLookup(id, now);
   for (const store of storage.holders({ type, to: cityDid })) {
     const keys = new Set<string>();
     for (const { header } of store.select({ type, to: cityDid })) keys.add(header.key);
     for (const key of keys) {
-      const top = resolvePath(store.atPath(type, key), storage.lookup).refersTo;
+      const active = store.atPath(type, key).filter((r) => !isHeldBack(r.header.at, now));
+      const top = resolvePath(active, lookup).refersTo;
       if (!top || top.header.to !== cityDid || top.header.body === null) continue;
       const bytes = store.getBody(top.header.body);
       const body = bytes ? decode(bytes) : undefined;
@@ -168,19 +171,22 @@ function selectRecords<T>(storage: Storage, cityDid: string, type: string, fits:
   return out.sort((a, b) => a.at - b.at || (a.cid < b.cid ? -1 : a.cid > b.cid ? 1 : 0));
 }
 
-function collectHiddenKeys(storage: Storage, cityDid: string, officeDids: ReadonlySet<string>): Set<string> {
+export function collectHiddenKeys(storage: Storage, cityDid: string, officeDids: ReadonlySet<string>): Set<string> {
   const hidden = new Set<string>();
+  const now = Math.trunc(storage.now());
+  const lookup = (id: string) => storage.activeLookup(id, now);
   for (const store of storage.holders({ type: Hidden.type, to: cityDid })) {
     if (!officeDids.has(store.did)) continue;
     for (const { header } of store.select({ type: Hidden.type, to: cityDid })) {
-      const top = resolvePath(store.atPath(Hidden.type, header.key), storage.lookup).refersTo;
+      const active = store.atPath(Hidden.type, header.key).filter((r) => !isHeldBack(r.header.at, now));
+      const top = resolvePath(active, lookup).refersTo;
       if (top && top.header.to === cityDid && top.header.body !== null) hidden.add(header.key);
     }
   }
   return hidden;
 }
 
-function collectMarksByKey(storage: Storage, cityDid: string): Map<string, ActiveMark[]> {
+export function collectMarksByKey(storage: Storage, cityDid: string): Map<string, ActiveMark[]> {
   const marks = selectRecords(storage, cityDid, Marks.type, (v): v is { readonly to: ActiveMark["to"] } => Marks.fits(v));
   const byKey = new Map<string, ActiveMark[]>();
   for (const m of marks) {
@@ -192,7 +198,7 @@ function collectMarksByKey(storage: Storage, cityDid: string): Map<string, Activ
   return byKey;
 }
 
-function isPublicOpen(
+export function isPublicOpen(
   keys: readonly string[],
   owners: ReadonlySet<string>,
   initialPrivate: boolean,
@@ -281,7 +287,7 @@ function resolveDocRoleOverride(
   return latest?.role;
 }
 
-function collectEventConnections(storage: Storage, cityDid: string): Map<string, string> {
+export function collectEventConnections(storage: Storage, cityDid: string): Map<string, string> {
   const connects = selectRecords(
     storage,
     cityDid,
@@ -337,6 +343,7 @@ function evenSlideFlips(pages: number, durationMs: number): { readonly t: number
 }
 
 export interface ReconcileArchiveEditionsOptions {
+  readonly managedReplay?: (take: string) => boolean;
   readonly storage: Storage;
   readonly store: VenueStore;
   readonly made: MadeBlobs;
@@ -379,6 +386,38 @@ export async function reconcileArchiveEditions(opts: ReconcileArchiveEditionsOpt
   await reconcileEventSingleSlides(opts, publicTakes, hidden, marksByKey, connectedEvents, makeWork);
 }
 
+export function publicTakeSources(
+  storage: Storage,
+  cityDid: string,
+  officeDids: ReadonlySet<string>,
+  hidden: ReadonlySet<string>,
+  marksByKey: ReadonlyMap<string, readonly ActiveMark[]>,
+  connectedEvents: ReadonlyMap<string, string>,
+) {
+  const takes = selectRecords(storage, cityDid, Takes.type, (v): v is TakeBody => Takes.fits(v));
+  const items = selectRecords(storage, cityDid, Materials.type, (v): v is Material => Materials.fits(v));
+  const itemBySynthRef = new Map<string, ActiveRecord<Material>>();
+  for (const item of items) {
+    if (item.key.startsWith("tape-")) itemBySynthRef.set(`${item.by}~${item.key}`, item);
+  }
+
+  const sources = [];
+  for (const take of takes) {
+    const synthItemRef = `${take.by}~tape-${take.key}`;
+    const linkedItem = itemBySynthRef.get(synthItemRef);
+    const visKeys = [synthItemRef, take.ref, sha256Hex(synthItemRef), sha256Hex(take.ref)];
+    const initialPrivate = linkedItem?.body.private === true;
+    if (!isPublicOpen(visKeys, new Set([take.by]), initialPrivate, hidden, marksByKey, officeDids)) continue;
+
+    const eventRef =
+      take.body.event.trim() || linkedItem?.body.event?.trim() || connectedEvents.get(synthItemRef) || connectedEvents.get(take.ref) || "";
+    const title = cleanReplayTitle(linkedItem?.body.title || take.body.title) || "Replay";
+
+    sources.push({ take, synthItemRef, eventRef, title, itemCid: linkedItem?.cid });
+  }
+  return sources;
+}
+
 async function reconcilePublicTakes(
   opts: ReconcileArchiveEditionsOptions,
   hidden: ReadonlySet<string>,
@@ -388,12 +427,6 @@ async function reconcilePublicTakes(
   makeWork: (scopeKey: string) => VenueWork | undefined,
 ): Promise<ResolvedPublicTake[]> {
   const { storage, store, made, cityDid, officeDids } = opts;
-  const takes = selectRecords(storage, cityDid, Takes.type, (v): v is TakeBody => Takes.fits(v));
-  const items = selectRecords(storage, cityDid, Materials.type, (v): v is Material => Materials.fits(v));
-  const itemBySynthRef = new Map<string, ActiveRecord<Material>>();
-  for (const item of items) {
-    if (item.key.startsWith("tape-")) itemBySynthRef.set(`${item.by}~${item.key}`, item);
-  }
   const allTrs = selectRecords(storage, cityDid, ArchiveTranslations.type, (v): v is ArchiveTranslation => ArchiveTranslations.fits(v));
   const trsByTake = new Map<string, ActiveRecord<ArchiveTranslation>[]>();
   for (const tr of allTrs) {
@@ -405,16 +438,10 @@ async function reconcilePublicTakes(
   const sttHintLangs = normalizeSttHintLangs(targetLangs);
   const resolvedPublic: ResolvedPublicTake[] = [];
 
-  for (const take of takes) {
+  for (const { take, eventRef, title } of publicTakeSources(storage, cityDid, officeDids, hidden, marksByKey, connectedEvents)) {
     const venueCut = take.by === cityDid && take.key.startsWith("venue-take-");
     const eventVisible = () => !venueCut || opts.venueEventPublic(take.body.event);
     if (!eventVisible()) continue;
-    const synthItemRef = `${take.by}~tape-${take.key}`;
-    const linkedItem = itemBySynthRef.get(synthItemRef);
-    const visKeys = linkedItem ? [linkedItem.ref, take.ref] : [synthItemRef, take.ref];
-    const initialPrivate = linkedItem?.body.private === true;
-    if (!isPublicOpen(visKeys, new Set([take.by]), initialPrivate, hidden, marksByKey, officeDids)) continue;
-
     const segMap = new Map<number, TranscriptSeg>();
     if (take.body.text) {
       const textBytes = await opts.readBlobBytes(take.body.text.file);
@@ -522,10 +549,6 @@ async function reconcilePublicTakes(
         }
       }
     }
-
-    const eventRef =
-      take.body.event.trim() || linkedItem?.body.event?.trim() || connectedEvents.get(synthItemRef) || connectedEvents.get(take.ref) || "";
-    const title = cleanReplayTitle(linkedItem?.body.title || take.body.title) || "Replay";
 
     if (currentSegs.length === 0) continue;
     resolvedPublic.push({ record: take, eventRef, title, durationMs, segs: currentSegs });
@@ -865,6 +888,98 @@ async function reconcilePublicRecaps(
   }
 }
 
+export function publicSlides(
+  storage: Storage,
+  cityDid: string,
+  officeDids: ReadonlySet<string>,
+  hidden: ReadonlySet<string>,
+  marksByKey: ReadonlyMap<string, readonly ActiveMark[]>,
+  connectedEvents: ReadonlyMap<string, string>,
+) {
+  const docRoleOverrides = collectDocRoleOverrides(storage, cityDid, officeDids);
+  const files = selectRecords(storage, cityDid, FileMaterials.type, (v): v is FileMaterial => FileMaterials.fits(v));
+  const slidesByEvent = new Map<string, ActiveRecord<FileMaterial>[]>();
+
+  for (const f of files) {
+    if (f.body.kind !== "file") continue;
+    if (!isPublicOpen([f.ref, sha256Hex(f.ref)], new Set([f.by]), f.body.private === true, hidden, marksByKey, officeDids)) continue;
+    const evRef = f.body.event?.trim() || connectedEvents.get(f.ref) || "";
+    if (!evRef) continue;
+    const explicitRole = resolveDocRoleOverride(f, docRoleOverrides, officeDids);
+    const role = classifyDocumentRole({
+      title: f.body.title,
+      fileName: f.body.file.name,
+      mime: f.body.file.type,
+      pages: f.body.pages,
+      width: f.body.cover?.w ?? f.body.w,
+      height: f.body.cover?.h ?? f.body.h,
+      explicitRole,
+    });
+    if (role !== "slides") continue;
+    const list = slidesByEvent.get(evRef);
+    if (list) list.push(f);
+    else slidesByEvent.set(evRef, [f]);
+  }
+
+  return slidesByEvent;
+}
+
+export function replayDeckKey(ref: string, slideRef: string) {
+  return `venue-slide-deck-${sha256Hex(`${ref}:${slideRef}`).slice(0, 24)}`;
+}
+
+export function replayDeckBody(
+  onlyTake: Pick<ResolvedPublicTake, "title" | "record" | "eventRef">,
+  slide: ActiveRecord<FileMaterial>,
+  pages: number,
+) {
+  const { eventRef } = onlyTake;
+  let slideCid: Cid;
+  try {
+    slideCid = Cid.parse(slide.body.file.cid);
+  } catch {
+    return undefined;
+  }
+
+  let coverVal: ValueMap | undefined;
+  if (slide.body.cover) {
+    try {
+      const cCid = Cid.parse(slide.body.cover.cid);
+      coverVal = {
+        cid: slide.body.cover.cid,
+        type: slide.body.cover.type,
+        size: slide.body.cover.size,
+        w: slide.body.cover.w,
+        h: slide.body.cover.h,
+        blob: makeBlobRef(cCid, slide.body.cover.type, slide.body.cover.size),
+      };
+    } catch {}
+  }
+
+  const credits = archiveCreditsOf(onlyTake.record.body).creator ? archiveCreditsOf(onlyTake.record.body) : archiveCreditsOf(slide.body);
+  const deckCreatorVal = creatorListToValue(credits.creator);
+  const deckBody: ValueMap = {
+    title: (onlyTake.title || slide.body.title || "Replay").slice(0, 120),
+    pages,
+    files: [
+      {
+        cid: slide.body.file.cid,
+        type: slide.body.file.type,
+        size: slide.body.file.size,
+        ...(slide.body.file.name ? { name: slide.body.file.name } : {}),
+        blob: makeBlobRef(slideCid, slide.body.file.type, slide.body.file.size),
+      },
+    ],
+    take: onlyTake.record.ref,
+    ...(coverVal ? { cover: coverVal } : {}),
+    event: eventRef,
+    from: [onlyTake.record.ref, slide.ref],
+    ...(deckCreatorVal ? { creator: deckCreatorVal } : {}),
+    ...(credits.creditText ? { creditText: credits.creditText } : {}),
+  };
+  return DeckMaterials.fits(deckBody) ? deckBody : undefined;
+}
+
 async function reconcileEventSingleSlides(
   opts: ReconcileArchiveEditionsOptions,
   publicTakes: readonly ResolvedPublicTake[],
@@ -891,30 +1006,7 @@ async function reconcileEventSingleSlides(
     activeDeckTakes.add(d.body.take);
   }
 
-  const docRoleOverrides = collectDocRoleOverrides(storage, cityDid, officeDids);
-  const files = selectRecords(storage, cityDid, FileMaterials.type, (v): v is FileMaterial => FileMaterials.fits(v));
-  const slidesByEvent = new Map<string, ActiveRecord<FileMaterial>[]>();
-
-  for (const f of files) {
-    if (f.body.kind !== "file") continue;
-    if (!isPublicOpen([f.ref], new Set([f.by]), f.body.private === true, hidden, marksByKey, officeDids)) continue;
-    const evRef = f.body.event?.trim() || connectedEvents.get(f.ref) || "";
-    if (!evRef) continue;
-    const explicitRole = resolveDocRoleOverride(f, docRoleOverrides, officeDids);
-    const role = classifyDocumentRole({
-      title: f.body.title,
-      fileName: f.body.file.name,
-      mime: f.body.file.type,
-      pages: f.body.pages,
-      width: f.body.cover?.w ?? f.body.w,
-      height: f.body.cover?.h ?? f.body.h,
-      explicitRole,
-    });
-    if (role !== "slides") continue;
-    const list = slidesByEvent.get(evRef);
-    if (list) list.push(f);
-    else slidesByEvent.set(evRef, [f]);
-  }
+  const slidesByEvent = publicSlides(storage, cityDid, officeDids, hidden, marksByKey, connectedEvents);
 
   for (const [eventRef, eventTakes] of takesByEvent) {
     const unattachedTakes = eventTakes.filter((t) => !activeDeckTakes.has(t.record.ref));
@@ -923,7 +1015,7 @@ async function reconcileEventSingleSlides(
       continue;
     }
     const onlyTake = unattachedTakes[0];
-    if (!onlyTake) continue;
+    if (!onlyTake || opts.managedReplay?.(onlyTake.record.ref)) continue;
 
     const candidates = slidesByEvent.get(eventRef) ?? [];
     if (candidates.length === 0) {
@@ -944,8 +1036,7 @@ async function reconcileEventSingleSlides(
     const slide = candidates[0];
     if (!slide) continue;
 
-    const pairHash = sha256Hex(`${onlyTake.record.ref}:${slide.ref}`).slice(0, 24);
-    const deckKey = `venue-slide-deck-${pairHash}`;
+    const deckKey = replayDeckKey(onlyTake.record.ref, slide.ref);
     const deckRef = `${cityDid}~${deckKey}`;
     if (isDeckHumanEdited(storage, cityDid, deckKey)) continue;
 
@@ -957,13 +1048,6 @@ async function reconcileEventSingleSlides(
         })
       : undefined;
     const pages = Math.max(1, Math.min(2000, slide.body.pages || inferred?.pages || 1));
-
-    let slideCid: Cid;
-    try {
-      slideCid = Cid.parse(slide.body.file.cid);
-    } catch {
-      continue;
-    }
 
     const pageEntries: CuratedVenuePhoto[] = Array.from({ length: pages }, (_, idx) => ({
       itemRef: slide.ref,
@@ -980,50 +1064,16 @@ async function reconcileEventSingleSlides(
     }));
 
     const durationMs = Math.max(1000, onlyTake.durationMs);
+    if (opts.managedReplay?.(onlyTake.record.ref)) continue;
     const alignWork = makeWork(`slide-align:${deckKey}:${onlyTake.record.cid}:${slide.cid}`);
     const aligned = await opts.composer.alignSlides(pageEntries, onlyTake.segs, durationMs, onlyTake.record.body.start, alignWork);
     const flips = aligned.length > 0 ? aligned : evenSlideFlips(pages, durationMs);
     if (isDeckHumanEdited(storage, cityDid, deckKey)) continue;
 
-    let coverVal: ValueMap | undefined;
-    if (slide.body.cover) {
-      try {
-        const cCid = Cid.parse(slide.body.cover.cid);
-        coverVal = {
-          cid: slide.body.cover.cid,
-          type: slide.body.cover.type,
-          size: slide.body.cover.size,
-          w: slide.body.cover.w,
-          h: slide.body.cover.h,
-          blob: makeBlobRef(cCid, slide.body.cover.type, slide.body.cover.size),
-        };
-      } catch {}
-    }
-
-    const credits = archiveCreditsOf(onlyTake.record.body).creator ? archiveCreditsOf(onlyTake.record.body) : archiveCreditsOf(slide.body);
-    const deckCreatorVal = creatorListToValue(credits.creator);
-    const deckBody: ValueMap = {
-      title: (onlyTake.title || slide.body.title || "Replay").slice(0, 120),
-      pages,
-      files: [
-        {
-          cid: slide.body.file.cid,
-          type: slide.body.file.type,
-          size: slide.body.file.size,
-          ...(slide.body.file.name ? { name: slide.body.file.name } : {}),
-          blob: makeBlobRef(slideCid, slide.body.file.type, slide.body.file.size),
-        },
-      ],
-      take: onlyTake.record.ref,
-      ...(coverVal ? { cover: coverVal } : {}),
-      event: eventRef,
-      from: [onlyTake.record.ref, slide.ref],
-      ...(deckCreatorVal ? { creator: deckCreatorVal } : {}),
-      ...(credits.creditText ? { creditText: credits.creditText } : {}),
-    };
-    if (!DeckMaterials.fits(deckBody)) continue;
-
+    const deckBody = replayDeckBody(onlyTake, slide, pages);
+    if (!deckBody || opts.managedReplay?.(onlyTake.record.ref)) continue;
     await opts.putCityRecord(DeckMaterials.type, deckKey, deckBody);
+    if (opts.managedReplay?.(onlyTake.record.ref) || isDeckHumanEdited(storage, cityDid, deckKey)) continue;
     const flipEnd = Math.max(durationMs, (flips.at(-1)?.t ?? 0) + 1000);
     await opts.putCityRecord(DeckFlips.type, deckRef, {
       flips: flips.map((f) => ({ t: f.t, page: f.page })),
