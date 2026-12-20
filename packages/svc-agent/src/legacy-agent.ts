@@ -1,0 +1,288 @@
+import type { DatabaseSync } from "node:sqlite";
+import { arr, compile, int, obj, oneOf, opt, str, type Validator } from "@earendil-works/pi-schema";
+import { AI_SUB_CAPABILITIES, asObject, isAiCapabilityProfileId } from "@pol/svc-kit";
+import { isTextRef } from "./ledger.ts";
+import { AGENT_ROLE_IDS } from "./roles.ts";
+import { type AgentEventRow, type AgentJobRow, type CheckpointStateSnapshot, parsePending } from "./store.ts";
+
+export interface LegacyJob {
+  job: AgentJobRow;
+  events: AgentEventRow[];
+  checkpoints: { seq: number; state: CheckpointStateSnapshot }[];
+  restoreSeq: number;
+  approvalSeq: number;
+  approvalInput?: string;
+  clients: { city: string; asker: string; clientId: string; digest: string; createdAt: number }[];
+  pendingRestore?: { seq: number; sourceBot?: string };
+}
+
+const children = ["agent_events", "agent_checkpoint_states", "agent_client_requests", "agent_pending_bot_restores"];
+const tables = [...children, "agent_jobs"];
+const positive = int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER });
+const nonNegative = compile(int({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }));
+const text = compile(str());
+const strings = compile(arr(str()));
+const state = compile(oneOf(["queued", "running", "waiting_approval", "done", "stopped", "failed"]));
+const event = compile(
+  obj({
+    seq: positive,
+    at: int(),
+    data: str(),
+    kind: oneOf([
+      "user",
+      "steer",
+      "assistant",
+      "tool_call",
+      "approval_req",
+      "approval_res",
+      "tool_result",
+      "plan",
+      "checkpoint",
+      "question",
+      "deliverable",
+      "routine",
+      "done",
+      "stopped",
+      "error",
+    ]),
+  }),
+);
+const plan = compile(arr(obj({ title: str(), status: oneOf(["pending", "in_progress", "done", "skipped"]) })));
+const delivery = compile(
+  obj({
+    id: str(),
+    kind: oneOf(["post_article", "archive_batch", "bulletin_notice", "report", "plugin_actions"]),
+    title: str(),
+    summary: str(),
+    body: str(),
+    createdAt: int(),
+    blobs: opt(arr(obj({ path: str(), cid: str(), mime: str(), size: int(), alt: opt(str()) }))),
+  }),
+);
+const records = compile(arr(obj({ seq: positive, label: str(), createdAt: int(), bytes: int(), sha256: opt(str()) })));
+const client = compile(obj({ city: str(), asker: str(), clientId: str(), digest: str(), createdAt: int() }));
+const question = compile(obj({ callId: str(), prompt: str(), options: arr(str()) }));
+
+function checked<T>(validator: Validator<T>, value: unknown): T {
+  if (!validator.check(value)) throw new Error("Invalid legacy agent data.");
+  return value;
+}
+
+function json(value: unknown): unknown {
+  if (typeof value !== "string") return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    throw new Error("Invalid legacy agent JSON.");
+  }
+}
+
+function names(value: unknown) {
+  return [
+    ...new Set(
+      checked(strings, json(value))
+        .map((name) => name.trim().toLowerCase())
+        .filter(Boolean),
+    ),
+  ];
+}
+
+function readJob(row: Record<string, unknown>, events: AgentEventRow[], snapshots: Record<string, unknown>[]) {
+  const bySeq = new Map(events.map((e) => [e.seq, e]));
+  function payload(seq: unknown, kind: AgentEventRow["kind"]) {
+    const entry = bySeq.get(checked(nonNegative, seq));
+    const data = entry?.kind === kind && asObject(json(entry.data));
+    if (!data) throw new Error("Missing legacy agent event reference.");
+    return data;
+  }
+  function controls(steps: unknown, drafts: unknown, ref: unknown) {
+    if (ref != null && !isTextRef(ref)) throw new Error("Invalid legacy Pi entry reference.");
+    if (drafts != null && !Array.isArray(drafts)) throw new Error("Invalid legacy deliveries.");
+    return {
+      plan: checked(plan, typeof steps === "number" ? payload(steps, "plan").steps : (asObject(steps)?.steps ?? steps ?? [])),
+      deliverables: (drafts ?? []).map((item: unknown) =>
+        checked(delivery, typeof item === "number" ? payload(item, "deliverable") : item),
+      ),
+      ...(ref ? { textRef: ref } : {}),
+    };
+  }
+  const checkpoints = snapshots.map((record) => {
+    const seq = checked(nonNegative, record.seq);
+    const data = asObject(json(record.snapshot_v2_json ?? record.snapshot_json));
+    if (!seq || !data || (data.workspaceSeq != null && (checked(nonNegative, data.workspaceSeq) === 0 || Number(data.workspaceSeq) >= seq)))
+      throw new Error("Invalid legacy agent checkpoint.");
+    return {
+      seq,
+      state: {
+        ...controls(data.plan, data.deliverables, data.textRef),
+        ...(data.conversationId != null ? { conversationId: checked(nonNegative, data.conversationId) } : {}),
+        ...(data.entryId != null ? { entryId: checked(nonNegative, data.entryId) } : {}),
+        ...(typeof data.text === "string" ? { text: data.text } : {}),
+        workspaceArchive: data.workspaceArchive === true,
+        ...(data.workspaceSeq === null || typeof data.workspaceSeq === "number" ? { workspaceSeq: data.workspaceSeq } : {}),
+        ...(data.workspaceUnavailable === true ? { workspaceUnavailable: true } : {}),
+      },
+    };
+  });
+  const jobState = checked(state, row.state);
+  const last = events.findLast((e) => e.kind === "approval_req" || e.kind === "done" || e.kind === "stopped" || e.kind === "error");
+  const approvalSeq = checked(nonNegative, row.approval_seq ?? (last?.kind === "approval_req" ? last.seq : 0));
+  const request = approvalSeq ? payload(approvalSeq, "approval_req") : undefined;
+  if (request && !parsePending(JSON.stringify(request))) throw new Error("Invalid legacy agent request.");
+  if (row.outcome_seq != null && jobState === "done") payload(row.outcome_seq, "done");
+  const pendingJson = row.pending_json ?? (jobState === "waiting_approval" && request ? JSON.stringify(request) : null);
+  const approval = pendingJson != null ? parsePending(checked(text, pendingJson)) : undefined;
+  if ((pendingJson != null || jobState === "waiting_approval") && !approval) throw new Error("Invalid legacy agent approval.");
+  const pending = approval && typeof row.approval_input === "string" ? { ...approval, input: row.approval_input } : approval;
+  const askOwner = pending?.tool === "ask_owner" ? asObject(json(pending.input)) : undefined;
+  const prompt =
+    json(row.question_json) ??
+    (askOwner && pending ? { callId: pending.callId, prompt: askOwner.prompt, options: askOwner.options ?? [] } : undefined);
+  const outcome =
+    row.outcome_seq != null && (jobState === "failed" || jobState === "stopped")
+      ? payload(row.outcome_seq, jobState === "failed" ? "error" : "stopped")
+      : undefined;
+  const reason = outcome?.error ?? outcome?.reason ?? row.stop_reason;
+  const error = jobState === "failed" ? (outcome?.error ?? row.error) : row.error;
+  const asker = checked(text, row.asker);
+  const uses = row.uses_json != null ? names(row.uses_json) : undefined;
+  const job: AgentJobRow = {
+    id: checked(text, row.id),
+    city: checked(text, row.city),
+    asker,
+    owner: typeof row.owner_did === "string" && row.owner_did.trim() ? row.owner_did : asker,
+    payer: typeof row.payer_did === "string" && row.payer_did.trim() ? row.payer_did : asker,
+    ...(row.task_id ? { taskId: checked(text, row.task_id) } : {}),
+    ...(row.conversation_id != null ? { conversationId: checked(nonNegative, row.conversation_id) } : {}),
+    ...(row.pending_task_id != null ? { pendingTaskId: checked(nonNegative, row.pending_task_id) } : {}),
+    ...(row.ui_lang ? { uiLang: checked(text, row.ui_lang) } : {}),
+    ...(row.holder_did ? { holder: checked(text, row.holder_did) } : {}),
+    ...(row.cap_cid ? { cap: checked(text, row.cap_cid) } : {}),
+    role: AGENT_ROLE_IDS.find((role) => role === row.role_id) ?? "general",
+    ...(isAiCapabilityProfileId(row.profile_id) ? { profile: row.profile_id } : {}),
+    ...(uses ? { uses: uses.flatMap((name) => AI_SUB_CAPABILITIES.filter((cap) => cap === name)) } : {}),
+    ...(row.bot_id ? { bot: checked(text, row.bot_id) } : {}),
+    ...(row.soul_text ? { soul: checked(text, row.soul_text) } : {}),
+    ...(row.plugins_json != null ? { plugins: names(row.plugins_json) } : {}),
+    ...(row.plugin_schemas_json ? { pluginSchemas: checked(text, row.plugin_schemas_json) } : {}),
+    ...(row.client_id != null ? { clientId: checked(text, row.client_id) } : {}),
+    ...(row.client_digest != null ? { clientDigest: checked(text, row.client_digest) } : {}),
+    ask: checked(text, row.ask === "" ? payload(row.ask_seq ?? 1, "user").text : row.ask),
+    state: jobState,
+    slot: checked(text, row.slot),
+    think: row.think === 1,
+    ...(row.max_steps != null ? { maxSteps: checked(nonNegative, row.max_steps) } : {}),
+    ...(row.model != null ? { model: checked(text, row.model) } : {}),
+    stepsUsed: checked(nonNegative, row.steps_used ?? 0),
+    tokensUsed: checked(nonNegative, row.tokens_used ?? 0),
+    turnStartSteps: checked(nonNegative, row.turn_start_steps ?? 0),
+    turnStartTokens: checked(nonNegative, row.turn_start_tokens ?? 0),
+    capacityAttempts: checked(nonNegative, row.capacity_attempts ?? 0),
+    retryAt: checked(nonNegative, row.retry_at ?? 0),
+    queuedRoutine: row.queued_routine === 1,
+    submittedEventSeq: checked(nonNegative, row.submitted_event_seq ?? 0),
+    ...(typeof row.text === "string" ? { text: row.text } : {}),
+    ...(typeof reason === "string" && reason.trim() ? { stopReason: reason } : {}),
+    ...(typeof error === "string" ? { error } : {}),
+    ...(pending ? { pending } : {}),
+    ...(prompt ? { question: checked(question, prompt) } : {}),
+    ...controls(json(row.plan_json), json(row.deliverables_json), json(row.text_ref)),
+    checkpoints: checked(records, json(row.checkpoints_json) ?? []).map((record) => ({ ...record, sha256: record.sha256 ?? "" })),
+    createdAt: checked(nonNegative, row.created_at),
+    updatedAt: checked(nonNegative, row.updated_at),
+  };
+  if (job.submittedEventSeq > events.length) throw new Error("Invalid submitted event sequence.");
+  return {
+    job,
+    events,
+    checkpoints,
+    restoreSeq: checked(nonNegative, row.restore_seq ?? 0),
+    approvalSeq,
+    ...(typeof row.approval_input === "string" ? { approvalInput: row.approval_input } : {}),
+  };
+}
+
+export function* readLegacyJobs(db: DatabaseSync): Generator<LegacyJob> {
+  const present = new Set(
+    db
+      .prepare("select name from main.sqlite_schema where type='table' and name glob 'agent_*'")
+      .all()
+      .map((r) => r.name),
+  );
+  for (const table of children) {
+    if (!present.has(table)) continue;
+    const orphan = present.has("agent_jobs") ? "where not exists (select 1 from main.agent_jobs j where j.id=e.job_id)" : "";
+    if (db.prepare(`select 1 from main.${table} e ${orphan} limit 1`).get()) throw new Error(`Orphan records in ${table}.`);
+  }
+  if (!present.has("agent_jobs")) return;
+  const entries =
+    present.has("agent_events") && db.prepare("select seq,kind,payload_json as data,at from main.agent_events where job_id=? order by seq");
+  const states = present.has("agent_checkpoint_states")
+    ? db.prepare("select * from main.agent_checkpoint_states where job_id=? order by seq")
+    : undefined;
+  const requests = new Map<string, LegacyJob["clients"]>();
+  if (present.has("agent_client_requests")) {
+    const rows = db.prepare(
+      "select job_id,city,asker,client_id as clientId,client_digest as digest,created_at as createdAt from main.agent_client_requests order by city,asker,client_id",
+    );
+    for (const { job_id, ...value } of rows.iterate()) {
+      const id = checked(text, job_id);
+      const clients = requests.get(id) ?? [];
+      clients.push(checked(client, value));
+      requests.set(id, clients);
+    }
+  }
+  const restores = present.has("agent_pending_bot_restores")
+    ? db.prepare("select * from main.agent_pending_bot_restores where job_id=?")
+    : undefined;
+  for (const row of db.prepare("select * from main.agent_jobs order by id").iterate()) {
+    const id = checked(text, row.id);
+    if (!entries) throw new Error("Missing legacy agent events.");
+    const events = entries.all(id).map((r, i) => {
+      const value = checked(event, r);
+      const data = asObject(json(value.data));
+      if (
+        value.seq !== i + 1 ||
+        !data ||
+        (data.durableConversation !== undefined && !isTextRef({ conversationId: data.durableConversation, entryId: data.entryId }))
+      )
+        throw new Error("Invalid legacy agent timeline.");
+      return value;
+    });
+    if (events[0]?.kind !== "user") throw new Error("Missing initial agent request.");
+    const clients = requests.get(id) ?? [];
+    if (clients.some((c) => c.city !== row.city)) throw new Error("Mismatched legacy agent city.");
+    const restore = restores?.get(id);
+    yield {
+      ...readJob(row, events, states?.all(id) ?? []),
+      clients,
+      ...(restore
+        ? {
+            pendingRestore: {
+              seq: checked(nonNegative, restore.seq),
+              ...(restore.source_bot ? { sourceBot: checked(text, restore.source_bot) } : {}),
+            },
+          }
+        : {}),
+    };
+  }
+}
+
+export function dropLegacyJobs(db: DatabaseSync): void {
+  db.exec("savepoint retire_legacy_jobs");
+  try {
+    const names = JSON.stringify(tables);
+    if (
+      db
+        .prepare(`select 1 from main.sqlite_schema s,pragma_foreign_key_list(s.name) fk where s.type='table'
+      and s.name not in (select value from json_each(?)) and fk."table" in (select value from json_each(?)) limit 1`)
+        .get(names, names)
+    )
+      throw new Error("Legacy agent data is referenced by another table.");
+    for (const table of tables) db.exec(`drop table if exists main.${table}`);
+    db.exec("release retire_legacy_jobs");
+  } catch (error) {
+    db.exec("rollback to retire_legacy_jobs; release retire_legacy_jobs");
+    throw error;
+  }
+}
