@@ -138,14 +138,19 @@ export class JobControls {
               )
                 throw new Error("Invalid Pi submission binding.");
               runtime.interrupted.set(key, { turn: job.taskId, seq, input, foreground: meta.foreground !== false });
-              if (input.status === "done") {
+              if (input.status === "done" || input.status === "placed") {
                 const projected = new Set(
                   events.filter((event) => event.kind === "tool_result").map((event) => JSON.parse(event.data).entryId),
                 );
                 let cursor: Cursor | undefined;
                 do {
                   const page = await storage.scanEntries(
-                    { conversationId: home, minEntryId: input.entry, maxEntryId: input.answer, order: "ascending" },
+                    {
+                      conversationId: home,
+                      minEntryId: input.entry,
+                      ...(input.answer ? { maxEntryId: input.answer } : {}),
+                      order: "ascending",
+                    },
                     128,
                     cursor,
                     ctx,

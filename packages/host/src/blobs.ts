@@ -157,7 +157,7 @@ export interface MadeBlobs {
   put(bytes: Uint8Array, at: number): Cid;
   has(cid: Cid): boolean;
   /** Discards the blobs made before `before` that no record refers to. */
-  sweep(before: number): void;
+  sweep(before: number, retained?: () => ReadonlySet<string>): void;
 }
 
 /**
@@ -188,7 +188,8 @@ export function madeBlobs(storage: Storage, marks: string): MadeBlobs {
       return cid;
     },
     has: (cid) => blobSize(storage.root, cid) !== undefined,
-    sweep(before) {
+    sweep(before, retained) {
+      let keep: ReadonlySet<string> | undefined;
       let names: string[];
       try {
         names = readdirSync(dir);
@@ -204,6 +205,8 @@ export function madeBlobs(storage: Storage, marks: string): MadeBlobs {
         } catch {
           continue;
         }
+        keep ??= retained?.();
+        if (keep?.has(n)) continue;
         if (referrers(storage, cid).length === 0) rmSync(blobPath(storage.root, cid), { force: true });
         rmSync(mark, { force: true });
       }

@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { asArray, asObject } from "@pol/svc-kit";
+import { extractArchiveCidRefs } from "./workspace-transfer.ts";
 
 export interface CheckpointRecord {
   readonly seq: number;
@@ -134,6 +135,17 @@ export class LocalDiskCheckpointStore implements CheckpointStore {
 
   constructor(root: string) {
     this.baseDir = join(root, "agent-checkpoints");
+  }
+
+  retainedBlobs(): ReadonlySet<string> {
+    const cids = new Set<string>();
+    if (!existsSync(this.baseDir)) return cids;
+    for (const file of readdirSync(this.baseDir, { recursive: true, withFileTypes: true })) {
+      if (!file.isFile() || !/^\d+\.tar\.zst$/.test(file.name)) continue;
+      const archive = readFileSync(join(file.parentPath, file.name));
+      if (archive.length) for (const cid of extractArchiveCidRefs(archive, true)) cids.add(cid);
+    }
+    return cids;
   }
 
   private jobDir(city: string, ownerDid: string, jobId: string): string {
