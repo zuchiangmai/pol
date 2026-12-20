@@ -3,7 +3,7 @@ import { posix } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { gzipSync } from "node:zlib";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
-import { type Connection, type SshConnectOptions, sshConnection } from "@earendil-works/pi-env";
+import { Connection, type SshConnectOptions, sshArguments, sshConnection } from "@earendil-works/pi-env";
 import { ExeAPIError, ExeProtocolError, exedev } from "@exedev/sdk";
 import { type Live, readLive, type VolatileSnapshot } from "@pol/boot/config";
 import { asObject } from "@pol/svc-kit";
@@ -67,6 +67,7 @@ export interface SandboxBackend {
   readonly name: string;
   readonly supportsClearDirs?: boolean;
   exec(req: SandboxExecRequest): Promise<SandboxExecResult>;
+  openOfflineEnv?(opts: SandboxOpenEnvOptions, directory: string): Promise<ExecutionEnv>;
   openExecutionEnv?(opts: SandboxOpenEnvOptions): Promise<ExecutionEnv> | ExecutionEnv;
   vmNameOf?(sessionId: string): string | undefined;
   hasSession?(sessionId: string, allowNet?: boolean): boolean;
@@ -1158,6 +1159,50 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     const egress = allowNet === false ? "none" : (readLive(opts.egress) ?? "integrations");
     return !!entry && !entry.closed && !disposed && (entry.egress === egress || entry.egress === "none");
   };
+  async function openExecutionEnv(envOpts: SandboxOpenEnvOptions, root?: string): Promise<ExecutionEnv> {
+    const identityFile = typeof opts.sshIdentityFile === "function" ? opts.sshIdentityFile() : opts.sshIdentityFile;
+    const knownHostsFile = opts.sshKnownHostsFile;
+    if (!identityFile || !knownHostsFile) {
+      throw new Error("SSH identity and known_hosts files are required for pi-env SSH transport");
+    }
+    if (root !== undefined && !/^\/workspace\/bots\/\.task-ag_[a-f0-9]{16}$/.test(root)) throw new Error("Invalid writing workspace.");
+    const cfg = readVmConfig(root ? undefined : envOpts.allowNet);
+    const entry = await acquireSession(envOpts.sessionId, cfg, envOpts.timeoutMs ?? LIFECYCLE_TIMEOUT_MS, envOpts.signal);
+    endUse(entry);
+    let connection = root ? undefined : sshDaemonConnections.get(entry.vmName);
+    if (!connection) {
+      const domain = opts.sshDomain ?? "exe.xyz";
+      const connectOpts: SshConnectOptions = {
+        host: `${entry.vmName}.${domain}`,
+        user: opts.sshUser ?? "exedev",
+        identityFile,
+        knownHostsFile,
+        hostKeyAlias: `pol-sbx-${entry.vmName}`,
+        binary: "/usr/local/bin/pi-env",
+      };
+      if (root) {
+        connection = new Connection({
+          command: ["ssh", ...sshArguments(connectOpts), "/usr/local/bin/pol-offline", root, WORKSPACE_ROOT, "/usr/local/bin/pi-env"],
+        });
+      } else {
+        connection = opts.createSshConnection ? opts.createSshConnection(connectOpts) : sshConnection(connectOpts).connection;
+        sshDaemonConnections.set(entry.vmName, connection);
+      }
+    }
+    const mergedShellEnv: Record<string, string> = root ? {} : { ...envOpts.shellEnv, ...cfg.proxyEnv };
+    const hasShellEnv = Object.keys(mergedShellEnv).length > 0;
+    return createPiDaemonExecutionEnv({
+      connection,
+      sessionId: envOpts.sessionId,
+      realWorkspaceRoot: WORKSPACE_ROOT,
+      local: false,
+      ...(envOpts.cwd ? { cwd: envOpts.cwd } : {}),
+      ...(envOpts.teamScope ? { teamScope: envOpts.teamScope } : {}),
+      ...(envOpts.timeoutMs !== undefined ? { defaultTimeoutMs: envOpts.timeoutMs } : {}),
+      ...(hasShellEnv ? { shellEnv: mergedShellEnv } : {}),
+      closeConnectionOnCleanup: Boolean(root),
+    });
+  }
   return {
     name: "exe.dev",
     supportsClearDirs: true,
@@ -1613,47 +1658,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       return entry && !entry.closed ? entry.vmName : undefined;
     },
 
-    ...(opts.sshIdentityFile && opts.sshKnownHostsFile
-      ? {
-          async openExecutionEnv(envOpts: SandboxOpenEnvOptions): Promise<ExecutionEnv> {
-            const identityFile = typeof opts.sshIdentityFile === "function" ? opts.sshIdentityFile() : opts.sshIdentityFile;
-            const knownHostsFile = opts.sshKnownHostsFile;
-            if (!identityFile || !knownHostsFile) {
-              throw new Error("SSH identity and known_hosts files are required for pi-env SSH transport");
-            }
-            const cfg = readVmConfig(envOpts.allowNet);
-            const entry = await acquireSession(envOpts.sessionId, cfg, envOpts.timeoutMs ?? LIFECYCLE_TIMEOUT_MS, envOpts.signal);
-            endUse(entry);
-            let connection = sshDaemonConnections.get(entry.vmName);
-            if (!connection) {
-              const domain = opts.sshDomain ?? "exe.xyz";
-              const connectOpts: SshConnectOptions = {
-                host: `${entry.vmName}.${domain}`,
-                user: opts.sshUser ?? "exedev",
-                identityFile,
-                knownHostsFile,
-                hostKeyAlias: `pol-sbx-${entry.vmName}`,
-                binary: "/usr/local/bin/pi-env",
-              };
-              connection = opts.createSshConnection ? opts.createSshConnection(connectOpts) : sshConnection(connectOpts).connection;
-              sshDaemonConnections.set(entry.vmName, connection);
-            }
-            const mergedShellEnv: Record<string, string> = { ...envOpts.shellEnv, ...cfg.proxyEnv };
-            const hasShellEnv = Object.keys(mergedShellEnv).length > 0;
-            return createPiDaemonExecutionEnv({
-              connection,
-              sessionId: envOpts.sessionId,
-              realWorkspaceRoot: WORKSPACE_ROOT,
-              local: false,
-              ...(envOpts.cwd ? { cwd: envOpts.cwd } : {}),
-              ...(envOpts.teamScope ? { teamScope: envOpts.teamScope } : {}),
-              ...(envOpts.timeoutMs !== undefined ? { defaultTimeoutMs: envOpts.timeoutMs } : {}),
-              ...(hasShellEnv ? { shellEnv: mergedShellEnv } : {}),
-              closeConnectionOnCleanup: false,
-            });
-          },
-        }
-      : {}),
+    ...(opts.sshIdentityFile && opts.sshKnownHostsFile ? { openExecutionEnv, openOfflineEnv: openExecutionEnv } : {}),
 
     async closeSession(sessionId: string): Promise<void> {
       const key = sessionId.trim();

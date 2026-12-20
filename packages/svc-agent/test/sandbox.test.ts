@@ -817,6 +817,15 @@ test("exeDevSandbox openExecutionEnv forwards proxyEnv over shellEnv and closes 
     GITHUB_TOKEN: "iron_tok_real",
   });
 
+  const options = { sessionId: "ssh-session-1", allowNet: false };
+  await expect(sandbox.openOfflineEnv!(options, "/workspace/bots/editor")).rejects.toThrow("Invalid writing workspace");
+  const offline = await sandbox.openOfflineEnv!(options, "/workspace/bots/.task-ag_0123456789abcdef");
+  expect(offline.cwd).toBe("/workspace");
+  await offline.cleanup(BACKGROUND_CONTEXT);
+  expect(sandbox.vmNameOf?.(options.sessionId)).toBe(vm1);
+  expect(conn1?.closed).toBe(0);
+  expect(conn1?.execEnvs).toHaveLength(1);
+
   await sandbox.closeSession?.("ssh-session-1");
   expect(conn1?.closed).toBe(1);
 

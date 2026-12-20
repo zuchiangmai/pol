@@ -44,6 +44,7 @@ fi
 
 sudo npm install -g --offline --no-audit --no-fund --ignore-scripts "$SRC/pol.tgz"
 sudo npm cache clean --force >/dev/null 2>&1 || true
+sudo install -m 755 "$SRC/bin/pol-offline" /usr/local/bin/pol-offline
 sudo install -m 755 "$SRC/bin/pol-media-prep" /usr/local/bin/pol-media-prep
 sudo install -m 755 "$SRC/bin/pol-mcp-read" /usr/local/bin/pol-mcp-read
 if [ -f "$SRC/pi-env" ]; then
@@ -62,7 +63,19 @@ done
 pi-env --version | grep -E '^pi-env [0-9]+\.[0-9]+\.[0-9]+' >/dev/null || { echo "broken: pi-env"; fail=1; }
 pol-py -c 'import pptx, pymupdf, docx, openpyxl, pypdf, markdown, PIL, numpy, matplotlib, bs4, requests' || fail=1
 if [ "$MODE" = full ]; then
-  bwrap --unshare-all --ro-bind / / -- /usr/bin/true || { echo "broken: offline workspace"; fail=1; }
+  (
+    work="$(mktemp -d)"
+    trap 'rm -rf "$work"' EXIT
+    pol-offline "$work" /workspace sh -ec '
+      pi-env --version
+      node -e "require(\"node:fs\").writeFileSync(\"note\", \"ok\")"
+      test "$(cat note)" = ok
+      pol-py -c "from pptx import Presentation; p=Presentation(); p.slides.add_slide(p.slide_layouts[6]); p.save(\"deck.pptx\")"
+      soffice --headless --convert-to pdf deck.pptx
+      pdftotext deck.pdf -
+      ffmpeg -v error -f lavfi -i anullsrc -t 0.1 -f null -
+    '
+  )
   for b in heif-convert qpdf zip unzip; do
     command -v "$b" >/dev/null || { echo "missing: $b"; fail=1; }
   done

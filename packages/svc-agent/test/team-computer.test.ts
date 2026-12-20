@@ -331,9 +331,8 @@ describe("Team Computer shared VM runtime", () => {
           expect(call.sessionId).toBe(key);
           expect(call.cwd).toBe("/workspace/" + comp.recapDirectory);
           expect(call.allowNet).toBeUndefined();
-          expect(call.code).toContain("/usr/bin/bwrap");
-          expect(call.code).toContain("--unshare-all");
-          expect(call.code).toContain("--clearenv");
+          expect(call.code).toContain("exec /usr/local/bin/pol-offline");
+          expect(call.code).toContain("/workspace/" + comp.recapDirectory);
         } finally {
           run.mockRestore();
         }

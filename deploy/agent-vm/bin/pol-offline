@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+root=$1
+cwd=$2
+shift 2
+cd "$root"
+test "$(pwd -P)" = "$root"
+exec /usr/bin/bwrap --unshare-all --die-with-parent --new-session --clearenv \
+  --ro-bind /usr /usr --ro-bind /etc /etc --ro-bind /opt /opt \
+  --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
+  --proc /proc --dev /dev --tmpfs /tmp --bind . /workspace \
+  --setenv HOME /tmp --setenv PATH /usr/local/bin:/usr/bin:/bin \
+  --chdir "$cwd" -- "$@"

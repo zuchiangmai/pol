@@ -9,28 +9,15 @@ export function recapWorkspace(backend: SandboxBackend, sessionId: string, direc
   const root = `/workspace/${directory}`;
   return {
     name: backend.name,
+    ...(backend.openOfflineEnv ? { openExecutionEnv: (options) => backend.openOfflineEnv!({ ...options, sessionId }, root) } : {}),
     exec({ language, code, cwd = "/workspace", env, timeoutMs, maxOutputBytes, signal }) {
       const command = language === "js" ? ["node", "--input-type=module", "-e"] : language === "py" ? ["python3", "-c"] : ["sh", "-c"];
-      const bind = [
-        "/usr/bin/bwrap --unshare-all --die-with-parent --new-session --clearenv",
-        "--ro-bind /usr /usr --ro-bind /etc /etc --ro-bind /opt /opt",
-        "--symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64",
-        "--proc /proc --dev /dev --tmpfs /tmp --bind . /workspace",
-        "--setenv HOME /tmp --setenv PATH /usr/local/bin:/usr/bin:/bin",
-      ].join(" ");
-      const args = [
-        "--chdir",
-        cwd,
-        ...Object.entries(env ?? {}).flatMap(([key, value]) => ["--setenv", key, value]),
-        "--",
-        ...command,
-        code,
-      ];
+      const args = [root, cwd, "env", "--", ...Object.entries(env ?? {}).map(([key, value]) => `${key}=${value}`), ...command, code];
       return backend.exec({
         language: "sh",
         sessionId,
         cwd: root,
-        code: `test "$(pwd -P)" = ${shellQuote(root)} && exec ${bind} ${args.map(shellQuote).join(" ")}`,
+        code: `exec /usr/local/bin/pol-offline ${args.map(shellQuote).join(" ")}`,
         timeoutMs,
         ...(maxOutputBytes !== undefined ? { maxOutputBytes } : {}),
         ...(signal ? { signal } : {}),

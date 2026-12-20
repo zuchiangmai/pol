@@ -24,6 +24,7 @@ import {
 import { type Connection, RemoteExecutionEnv } from "@earendil-works/pi-env";
 import { type ComputerMode, resolveBotWorkspaceCwd, resolveBotWorkspacePath, shellQuote, WorkspacePathError } from "rakazo-computer";
 import type { SandboxBackend } from "./sandbox.ts";
+import { MAX_WORKSPACE_TRANSFER_BYTES } from "./workspace-transfer.ts";
 
 export const WORKSPACE_ROOT = "/workspace";
 
@@ -480,7 +481,17 @@ try {
     if (st.isDirectory()) fail("EISDIR", "Is a directory");
     if (arg === "nofollow" && st.isSymbolicLink()) fail("EINVAL", "Symbolic link not allowed");
     if (!st.isFile()) fail("EINVAL", "Not a regular file");
-    value = { info: infoOf(full, st), base64: fs.readFileSync(full).toString("base64") };
+    const fd = fs.openSync(full, fs.constants.O_RDONLY | (arg === "nofollow" ? fs.constants.O_NOFOLLOW : 0));
+    try {
+      const current = fs.fstatSync(fd, { bigint: true });
+      const version = [current.dev, current.ino, current.size, current.ctimeNs].join("/");
+      const offset = Number(process.env.POL_OFFSET || 0);
+      if (!current.isFile() || (process.env.POL_VERSION && process.env.POL_VERSION !== version)) fail("EINVAL", "File changed during read");
+      const data = Buffer.alloc(Math.min(2 * 1024 * 1024, Number(current.size) - offset));
+      const count = fs.readSync(fd, data, 0, data.length, offset);
+      if (count !== data.length || fs.fstatSync(fd, { bigint: true }).ctimeNs !== current.ctimeNs) fail("EINVAL", "File changed during read");
+      value = { info: infoOf(full, st), version, base64: data.toString("base64") };
+    } finally { fs.closeSync(fd); }
   } else if (op === "write" || op === "append") {
     fs.mkdirSync(path.dirname(full), { recursive: true });
     fs.writeFileSync(full, Buffer.from(arg, "base64"), { flag: op === "append" ? "a" : "w" });
@@ -664,13 +675,31 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
 
   const readWholeFile = (rawPath: string, noFollow: boolean, context: Context) =>
     withNorm(rawPath, async (norm) => {
-      const reply = await runFsOp<{ readonly info: FileInfo; readonly base64: string }>(
-        "read",
-        norm,
-        context,
-        noFollow ? { POL_ARG: "nofollow" } : undefined,
-      );
-      return reply.ok ? ok({ info: reply.value.info, bytes: new Uint8Array(Buffer.from(reply.value.base64, "base64")) }) : reply;
+      const read = (offset: number, version?: string) =>
+        runFsOp<{ info: FileInfo; version: string; base64: string }>("read", norm, context, {
+          ...(noFollow ? { POL_ARG: "nofollow" } : {}),
+          POL_OFFSET: String(offset),
+          ...(version ? { POL_VERSION: version } : {}),
+        });
+      const first = await read(0);
+      if (!first.ok) return first;
+      const { info, version, base64 } = first.value;
+      if (!Number.isSafeInteger(info.size) || info.size < 0 || info.size > MAX_WORKSPACE_TRANSFER_BYTES)
+        return err(new FileError("invalid", "Invalid file size or workspace transfer limit exceeded", rawPath));
+      const bytes = new Uint8Array(info.size);
+      let block = Buffer.from(base64, "base64");
+      let offset = 0;
+      for (;;) {
+        if (block.length > bytes.length - offset) return err(new FileError("invalid", "File changed during read", rawPath));
+        bytes.set(block, offset);
+        offset += block.length;
+        if (offset === bytes.length) return ok({ info, bytes });
+
+        const next = await read(offset, version);
+        if (!next.ok) return next;
+        block = Buffer.from(next.value.base64, "base64");
+        if (!block.length || next.value.version !== version) return err(new FileError("invalid", "File changed during read", rawPath));
+      }
     });
 
   const write = (op: "write" | "append", path: string, content: string | Uint8Array, context: Context) =>
