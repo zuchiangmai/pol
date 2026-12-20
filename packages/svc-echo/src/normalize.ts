@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { checkUrl } from "@pol/svc-kit";
+import { asArray, asObject, checkUrl } from "@pol/svc-kit";
 
 export interface MetricEntry {
   readonly kind: string;
@@ -153,6 +153,60 @@ export function xSnowflakeTime(tweetId: string): number | undefined {
   } catch {
     return undefined;
   }
+}
+
+const X_ARTICLE_OR_SHORTLINK_TOKEN =
+  /^https?:\/\/(?:t\.co\/[A-Za-z0-9_-]+|(?:www\.)?(?:x|twitter)\.com\/i\/article\/[A-Za-z0-9_-]+)\/?(?:\?[^\s#]*)?(?:#\S*)?$/i;
+
+export function isBareXArticleOrShortlink(raw: string | undefined): boolean {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return true;
+  return trimmed.split(/\s+/).every((tok) => X_ARTICLE_OR_SHORTLINK_TOKEN.test(tok));
+}
+
+function stripBareXArticleTokens(raw: string): string {
+  return raw
+    .split(/\s+/)
+    .filter((tok) => Boolean(tok) && !X_ARTICLE_OR_SHORTLINK_TOKEN.test(tok))
+    .join(" ")
+    .trim();
+}
+
+const strField = (v: unknown): string => (typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : "");
+
+export function extractXArticleAndText(tweet: Record<string, unknown>): { readonly title?: string; readonly text?: string } {
+  const rawArticle = asObject(tweet.article);
+  const articleObj = asObject(asObject(rawArticle?.article_results)?.result) ?? rawArticle;
+  const rawTitle = strField(articleObj?.title);
+  const articleTitle = rawTitle ? rawTitle.slice(0, 160) : undefined;
+  const rawPreview = strField(articleObj?.preview_text);
+  const preview = rawPreview && !isBareXArticleOrShortlink(rawPreview) ? stripBareXArticleTokens(rawPreview) : "";
+  const contentObj = asObject(articleObj?.content) ?? asObject(articleObj?.content_state);
+  const blocks = (asArray(contentObj?.blocks) ?? [])
+    .map((b) => strField(asObject(b)?.text))
+    .filter((t) => Boolean(t) && !isBareXArticleOrShortlink(t))
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const articleBody = preview || blocks;
+
+  const noteObj = asObject(tweet.note_tweet);
+  const noteResult = asObject(asObject(noteObj?.note_tweet_results)?.result) ?? noteObj;
+  const noteText = strField(noteResult?.text);
+  const rawTweetText = noteText || strField(tweet.full_text) || strField(tweet.text) || strField(asObject(tweet.raw_text)?.text);
+
+  if (articleTitle) {
+    const cleanedTweet = stripBareXArticleTokens(rawTweetText);
+    const distinctTweet = cleanedTweet && cleanedTweet !== rawTitle ? cleanedTweet : "";
+    const chosen = (distinctTweet || articleBody).slice(0, 360);
+    return {
+      title: articleTitle,
+      ...(chosen ? { text: chosen } : {}),
+    };
+  }
+
+  const fallback = (rawTweetText || articleBody).slice(0, 360);
+  return fallback ? { text: fallback } : {};
 }
 
 export interface ParsedTarget {

@@ -24,11 +24,15 @@ import {
   type CandidateStance,
   type DraftProcessStep,
   type DraftViewpoint,
+  extractXArticleAndText,
+  isBareXArticleOrShortlink,
   type NormalizedCandidate,
   type ParsedTarget,
   parseExternalUrl,
   parseMetricCount,
+  urlAccountHandleOf,
   verifyVerbatimQuote,
+  xSnowflakeTime,
 } from "./normalize.ts";
 import { type AccountWindow, twitterAccountPosts, twitterApi, twitterSearchHit } from "./twitterapi.ts";
 
@@ -90,8 +94,11 @@ function paid(env: EchoAdapterEnv, provider: EchoProviderId) {
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : "");
 const isoDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 
+export const MAX_X_ARTICLE_ENRICH_PER_BATCH = 4;
+
 async function defaultHostPublic(hostname: string): Promise<boolean> {
-  const bare = hostname.replace(/^\[|\]$/g, "");
+  const bare = hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  if (!bare || bare === "localhost" || bare.endsWith(".localhost") || bare.endsWith(".local")) return false;
   if (isIP(bare)) return isPublicAddress(bare);
   try {
     const addrs = await lookup(bare, { all: true });
@@ -108,6 +115,84 @@ async function assertPublicUrl(rawUrl: string, env: EchoAdapterEnv): Promise<URL
   const ok = await checkFn(parsed.hostname);
   if (!ok) throw new SvcFailure("blocked", "private or local addresses are not allowed");
   return parsed;
+}
+
+export async function fetchFxTwitterTweet(
+  tweetId: string,
+  handle: string | undefined,
+  fetcher: typeof fetch,
+  timeoutMs: number,
+): Promise<NormalizedCandidate | undefined> {
+  const cleanId = tweetId.trim();
+  if (!/^\d{1,25}$/.test(cleanId)) return undefined;
+  const cleanHandle = (handle ?? "").trim().replace(/^@+/, "");
+  const screen = /^[A-Za-z0-9_]{1,30}$/.test(cleanHandle) && cleanHandle.toLowerCase() !== "i" ? cleanHandle : "i";
+  const apiUrl = `https://api.fxtwitter.com/${encodeURIComponent(screen)}/status/${encodeURIComponent(cleanId)}`;
+  try {
+    const res = await timedFetch(
+      "FxTwitter",
+      fetcher,
+      apiUrl,
+      { headers: { accept: "application/json", "user-agent": "pol-echo" } },
+      timeoutMs,
+    );
+    if (!res.ok) return undefined;
+    const root = asObject(await providerJson("FxTwitter", res));
+    if (root && typeof root.code === "number" && root.code !== 200) return undefined;
+    const tweet = asObject(root?.tweet) ?? asObject(asObject(root?.data)?.tweet);
+    const cand = twitterTweetToCandidate(tweet);
+    if (!cand || cand.key !== `x:${cleanId}`) return undefined;
+    return cand;
+  } catch {
+    return undefined;
+  }
+}
+
+export function mergeEnrichedXCandidate(orig: NormalizedCandidate, fx: NormalizedCandidate): NormalizedCandidate {
+  const hasRichTitle = Boolean(fx.title);
+  const hasRichText = Boolean(fx.text && !isBareXArticleOrShortlink(fx.text));
+  if (!hasRichTitle && !hasRichText) return orig;
+  const { text: _oldText, title: _oldTitle, ...rest } = orig;
+  return {
+    ...rest,
+    url: urlAccountHandleOf(orig.url) ? orig.url : fx.url || orig.url,
+    ...(orig.at !== undefined ? { at: orig.at } : fx.at !== undefined ? { at: fx.at } : {}),
+    ...(orig.author ? { author: orig.author } : fx.author ? { author: fx.author } : {}),
+    ...(orig.authorId ? { authorId: orig.authorId } : fx.authorId ? { authorId: fx.authorId } : {}),
+    ...(hasRichTitle && fx.title ? { title: fx.title } : {}),
+    ...(hasRichText && fx.text ? { text: fx.text } : !hasRichTitle && orig.text ? { text: orig.text } : {}),
+    metrics: orig.metrics && orig.metrics.length > 0 ? orig.metrics : (fx.metrics ?? []),
+    ...(orig.views !== undefined ? { views: orig.views } : fx.views !== undefined ? { views: fx.views } : {}),
+  };
+}
+
+async function enrichBareXCandidates(
+  posts: readonly NormalizedCandidate[],
+  fallbackHandle: string,
+  fetcher: typeof fetch,
+  timeoutMs: number,
+): Promise<NormalizedCandidate[]> {
+  let used = 0;
+  const out: NormalizedCandidate[] = [];
+  for (const cand of posts) {
+    if (
+      used < MAX_X_ARTICLE_ENRICH_PER_BATCH &&
+      cand.pf === "x" &&
+      /^x:\d+$/.test(cand.key) &&
+      !cand.title &&
+      cand.text?.trim() &&
+      isBareXArticleOrShortlink(cand.text)
+    ) {
+      used += 1;
+      const tweetId = cand.key.slice(2);
+      const handle = cand.author || urlAccountHandleOf(cand.url) || fallbackHandle;
+      const fx = await fetchFxTwitterTweet(tweetId, handle, fetcher, timeoutMs);
+      out.push(fx ? mergeEnrichedXCandidate(cand, fx) : cand);
+    } else {
+      out.push(cand);
+    }
+  }
+  return out;
 }
 
 export function activeProviderFor(channel: EchoChannelId, keyOf: (p: EchoProviderId) => string | undefined): string | undefined {
@@ -239,6 +324,9 @@ async function inspectPlatformDetail(target: ParsedTarget, env: EchoAdapterEnv):
   }
 
   if (target.pf === "x" && target.id) {
+    const urlHandle = urlAccountHandleOf(target.url) || undefined;
+    let got: NormalizedCandidate | undefined;
+    let twError: unknown;
     const twKey = keyOf("twitterapi");
     if (twKey) {
       try {
@@ -246,33 +334,61 @@ async function inspectPlatformDetail(target: ParsedTarget, env: EchoAdapterEnv):
         const { tweets } = await api.page("tweets", { tweet_ids: target.id });
         const match = tweets.map((t) => twitterTweetToCandidate(asObject(t))).find((t) => t?.key === target.key);
         if (!match) throw new ProviderError("TwitterAPI", 502, "tweet data unavailable");
-        return match;
+        got = match;
       } catch (err) {
+        if (err instanceof ProviderError && err.status === 404) throw err;
         if (err instanceof ProviderError && [401, 403, 410].includes(err.status)) {
           env.onProviderInvalid?.("twitterapi");
-          if (!keyOf("socialdata") && !keyOf("tikhub")) throw err;
         } else {
-          throw err;
+          twError = err;
         }
       }
     }
     const sdKey = keyOf("socialdata");
-    if (sdKey) {
-      const res = await timedFetch(
-        "SocialData",
-        paid(env, "socialdata"),
-        `https://api.socialdata.tools/twitter/tweets/${encodeURIComponent(target.id)}`,
-        { headers: { accept: "application/json", authorization: `Bearer ${sdKey}` } },
-        timeoutMs,
-      );
-      const tweet = asObject(await providerJson("SocialData", res));
-      if (tweet) return socialDataTweetToCandidate(tweet);
+    if (!got && sdKey) {
+      try {
+        const res = await timedFetch(
+          "SocialData",
+          paid(env, "socialdata"),
+          `https://api.socialdata.tools/twitter/tweets/${encodeURIComponent(target.id)}`,
+          { headers: { accept: "application/json", authorization: `Bearer ${sdKey}` } },
+          timeoutMs,
+        );
+        const tweet = asObject(await providerJson("SocialData", res));
+        if (tweet) got = socialDataTweetToCandidate(tweet);
+      } catch (err) {
+        if (err instanceof ProviderError && err.status === 404) throw err;
+        if (err instanceof ProviderError && [401, 403, 410].includes(err.status)) {
+          env.onProviderInvalid?.("socialdata");
+        } else if (!(err instanceof ProviderError)) {
+          throw err;
+        }
+      }
     }
     const thXKey = keyOf("tikhub");
-    if (thXKey) {
-      const got = await inspectTikHubDetail(target, thXKey, paid(env, "tikhub"), timeoutMs);
-      if (got) return got;
+    if (!got && thXKey) {
+      try {
+        got = await inspectTikHubDetail(target, thXKey, paid(env, "tikhub"), timeoutMs);
+      } catch (err) {
+        if (err instanceof ProviderError && err.status === 404) throw err;
+        if (err instanceof ProviderError && [401, 403, 410].includes(err.status)) {
+          env.onProviderInvalid?.("tikhub");
+        } else if (!(err instanceof ProviderError)) {
+          throw err;
+        }
+      }
     }
+    if (!got) {
+      const fx = await fetchFxTwitterTweet(target.id, urlHandle, fetcher, timeoutMs);
+      if (fx) return fx;
+      if (twError) throw twError;
+      return undefined;
+    }
+    if (!got.title && isBareXArticleOrShortlink(got.text)) {
+      const fx = await fetchFxTwitterTweet(target.id, got.author || urlHandle, fetcher, timeoutMs);
+      return fx ? mergeEnrichedXCandidate(got, fx) : got;
+    }
+    return got;
   }
 
   const ytKey = keyOf("youtube");
@@ -465,7 +581,8 @@ export async function fetchAccountPosts(
     const thKey = env.keyOf("tikhub");
     if (twKey) {
       try {
-        return await twitterAccountPosts(handle, win, twitterApi(twKey, paid(env, "twitterapi"), env.timeoutMs, env.onFollowers));
+        const posts = await twitterAccountPosts(handle, win, twitterApi(twKey, paid(env, "twitterapi"), env.timeoutMs, env.onFollowers));
+        return enrichBareXCandidates(posts, handle, env.fetcher, env.timeoutMs);
       } catch (err) {
         if (err instanceof ProviderError && [401, 403, 410].includes(err.status)) {
           env.onProviderInvalid?.("twitterapi");
@@ -475,9 +592,12 @@ export async function fetchAccountPosts(
         }
       }
     }
-    if (thKey) return xAccountPostsTikHub(handle, win, thKey, paid(env, "tikhub"), env.timeoutMs, env.onFollowers);
-    if (joaKey)
-      return accountPostsJustOne(
+    if (thKey) {
+      const posts = await xAccountPostsTikHub(handle, win, thKey, paid(env, "tikhub"), env.timeoutMs, env.onFollowers);
+      return enrichBareXCandidates(posts, handle, env.fetcher, env.timeoutMs);
+    }
+    if (joaKey) {
+      const posts = await accountPostsJustOne(
         "x",
         win.sourceId && /^\d+$/.test(win.sourceId) ? win.sourceId : handle,
         win,
@@ -485,6 +605,8 @@ export async function fetchAccountPosts(
         paid(env, "justoneapi"),
         env.timeoutMs,
       );
+      return enrichBareXCandidates(posts, handle, env.fetcher, env.timeoutMs);
+    }
   }
   return [];
 }
@@ -1012,14 +1134,15 @@ function socialDataTweetToCandidate(tweet: Record<string, unknown> | undefined, 
     ["save", tweet.bookmark_count],
   ]);
   const viewsParsed = parseMetricCount(tweet.views_count);
-  const at = parseEpochMs(tweet.tweet_created_at ?? tweet.created_at);
-  const text = str(tweet.full_text || tweet.text).slice(0, 360);
+  const at = parseEpochMs(tweet.tweet_created_at ?? tweet.created_at) ?? xSnowflakeTime(id);
+  const { title, text } = extractXArticleAndText(tweet);
   return {
     key: `x:${id}`,
     url: `https://x.com/${screenName}/status/${id}`,
     pf: "x",
     ...(at !== undefined ? { at } : {}),
     ...(str(user?.name || screenName) ? { author: str(user?.name || screenName) } : {}),
+    ...(title ? { title } : {}),
     ...(text ? { text } : {}),
     ...(q ? { q } : {}),
     metrics,
