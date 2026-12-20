@@ -505,6 +505,7 @@ test("MCP executes svc.{list,describe,call} and host-agent.{start,watch,approve,
     isKeyOf: (by: string, pub: string) => by === ALICE && pub === signer.pub,
   };
 
+  const watchResponses: string[] = [];
   const server = createServer(async (req, res) => {
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}${req.url ?? "/"}`;
     const chunks: Buffer[] = [];
@@ -521,6 +522,7 @@ test("MCP executes svc.{list,describe,call} and host-agent.{start,watch,approve,
         : path.startsWith("zu-svc/")
           ? await svcCall.handle(webReq, path.slice("zu-svc/".length), { services, keys, nonces })
           : new Response("not found", { status: 404 });
+    if (path === "zu-svc/agent/get") watchResponses.push(response.headers.get("content-type")?.split(";")[0] ?? "");
     res.statusCode = response.status;
     response.headers.forEach((v, k) => {
       res.setHeader(k, v);
@@ -627,6 +629,8 @@ test("MCP executes svc.{list,describe,call} and host-agent.{start,watch,approve,
       arguments: { host, keyFile, job: job2, intervalMs: 50 },
     });
     expect(watched2.result?.isError).toBe(false);
+
+    expect(watchResponses).toEqual(["text/event-stream", "text/event-stream", "text/event-stream"]);
 
     const listPage1 = await client.request<ToolCallRpcResult>("tools/call", {
       name: "host-agent.list",

@@ -3,13 +3,14 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runAgentCli } from "@pol/command/agent";
+import { createHostAgentCommands, runAgentCli } from "@pol/command/agent";
+import { streamAgentGet } from "@pol/device/agent-watch";
 import { Services, svcCall, svcList } from "@pol/host";
 import { AgentStore, agentDbPath, agentMeter, agentProvider, Config, createBuiltinTools, ToolRegistry } from "@pol/svc-agent";
 import { createPiVm } from "@pol/svc-agent/testing";
 import { KeyState, memoryQuota } from "@pol/svc-kit";
-import { NonceStore, randomSecretKey, secretKeySigner, toHex } from "@pol/zu";
-import { expect, test } from "vitest";
+import { decode, encode, NonceStore, randomSecretKey, secretKeySigner, toHex } from "@pol/zu";
+import { expect, onTestFinished, test } from "vitest";
 
 const CITY = "did:zu:cccccccccccccccccccccccc";
 const ALICE = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -80,6 +81,7 @@ test("pol host-agent CLI drives start, watch, approve, and list over authenticat
     isKeyOf: (by: string, pub: string) => by === ALICE && pub === signer.pub,
   };
 
+  const watchResponses: string[] = [];
   const server = createServer(async (req, res) => {
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}${req.url ?? "/"}`;
     const chunks: Buffer[] = [];
@@ -96,6 +98,7 @@ test("pol host-agent CLI drives start, watch, approve, and list over authenticat
         : path.startsWith("zu-svc/")
           ? await svcCall.handle(webReq, path.slice("zu-svc/".length), { services, keys, nonces })
           : new Response("not found", { status: 404 });
+    if (path === "zu-svc/agent/get") watchResponses.push(response.headers.get("content-type")?.split(";")[0] ?? "");
     res.statusCode = response.status;
     response.headers.forEach((v, k) => {
       res.setHeader(k, v);
@@ -109,10 +112,14 @@ test("pol host-agent CLI drives start, watch, approve, and list over authenticat
   const capture = async (argv: string[]) => {
     const out: string[] = [];
     const err: string[] = [];
-    const code = await runAgentCli(argv, {
-      stdout: (line) => out.push(line),
-      stderr: (line) => err.push(line),
-    });
+    const code = await runAgentCli(
+      argv,
+      {
+        stdout: (line) => out.push(line),
+        stderr: (line) => err.push(line),
+      },
+      streamAgentGet,
+    );
     return { code, out, err };
   };
 
@@ -147,6 +154,8 @@ test("pol host-agent CLI drives start, watch, approve, and list over authenticat
     expect(watched2.out.join("\n")).toContain("state=done");
     expect(watched2.out.join("\n")).toContain("All done via CLI.");
 
+    expect(watchResponses).toEqual(["text/event-stream", "text/event-stream"]);
+
     const listed = await capture(["list", "--host", host, "--key-file", keyFile, "--json"]);
     expect(listed.code).toBe(0);
     const parsedList = JSON.parse(listed.out[0] ?? "{}") as { jobs: Array<{ job: string; state: string }> };
@@ -157,4 +166,70 @@ test("pol host-agent CLI drives start, watch, approve, and list over authenticat
     await new Promise<void>((resolve) => server.close(() => resolve()));
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+function testAccount() {
+  const dir = mkdtempSync(join(tmpdir(), "pol-cli-observe-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const keyFile = join(dir, "test.json");
+  writeFileSync(keyFile, JSON.stringify({ did: ALICE, secret: toHex(randomSecretKey()) }));
+  return { dir, keyFile, host: "https://test.invalid" };
+}
+
+test.each(["CBOR", "406"])("signed watch resumes a legacy %s host at the last emitted event", async (mode) => {
+  const { dir, keyFile, host } = testAccount();
+  const out: string[] = [];
+  const requests: unknown[] = [];
+  const event = { seq: 3, kind: "user", at: 0, data: "{}" };
+  const end = { seq: 4, kind: "done", at: 1, data: "{}" };
+  const target = ["--host", host, "--city", CITY, "--dir", dir, "--key-file", keyFile];
+  const result = await runAgentCli(
+    ["watch", ...target, "--job", "j", "--after", "2", "--interval", "50", "--json"],
+    {
+      stdout: (line) => out.push(line),
+      stderr: (line) => out.push(line),
+      fetch: async (input, init) => {
+        const request = new Request(input, init);
+        expect(request.headers.has("authorization")).toBe(true);
+        expect(new URL(request.url).searchParams.get("to")).toBe(CITY);
+        requests.push([request.headers.get("accept"), decode(new Uint8Array(await request.arrayBuffer()))]);
+        if (mode === "406" && requests.length === 1) return new Response(null, { status: 406 });
+        const current =
+          requests.length === (mode === "406" ? 2 : 1) ? { state: "running", events: [event] } : { state: "done", events: [event, end] };
+        return new Response(encode({ job: "j", steps: 1, tokens: 2, ...current }).slice(), {
+          headers: { "content-type": "application/cbor" },
+        });
+      },
+    },
+    streamAgentGet,
+  );
+  expect(result, out.join("\n")).toBe(0);
+  expect(requests).toEqual([
+    ["text/event-stream", { job: "j", after: 2 }],
+    ...(mode === "406" ? [[null, { job: "j", after: 2 }]] : []),
+    [null, { job: "j", after: 3 }],
+  ]);
+  expect(out.map((line) => JSON.parse(line))).toEqual([event, end, { job: "j", state: "done", steps: 1, tokens: 2, events: [] }]);
+});
+
+test.each(["cancel", "deny"])("MCP watch does not poll after %s", async (mode) => {
+  const { dir, keyFile, host } = testAccount();
+  const controller = new AbortController();
+  const signals: (AbortSignal | null | undefined)[] = [];
+  const mock: typeof fetch = async (_input, init) => {
+    signals.push(init?.signal);
+    expect(new Headers(init?.headers).get("accept")).toBe("text/event-stream");
+    if (mode === "deny") return new Response(null, { status: 403 });
+    controller.abort();
+    init?.signal?.throwIfAborted();
+    throw new Error("Missing cancellation signal");
+  };
+  const commands = createHostAgentCommands({ stream: streamAgentGet, getFetch: () => mock, getDataDir: () => dir });
+  const outcome = await commands.watch?.run({ host, keyFile, job: "j" }, { signal: controller.signal });
+  expect(signals).toHaveLength(1);
+  expect(signals[0]?.aborted).toBe(mode === "cancel");
+  expect(outcome).toMatchObject({
+    ok: false,
+    error: mode === "deny" ? { code: "forbidden", retryable: false } : { code: "unavailable", messageKey: "Agent watch was cancelled." },
+  });
 });
