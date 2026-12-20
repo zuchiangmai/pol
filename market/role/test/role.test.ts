@@ -90,6 +90,11 @@ test("offline roles list direct and inherited members and check effective permis
 
   const before = await unwrapOutcome(check.run({ target: "permission:入场", person: ALICE }));
   expect(before.matched).toBe(true);
+  const first = await unwrapOutcome(check.run({ target: "permission:入场", person: ALICE, limit: 2 }));
+  expect(first).toMatchObject({ matched: true, roles: ["editors", "staff"], permissions: ["Edit", "Review drafts"], nextCursor: "2" });
+  const last = await unwrapOutcome(check.run({ target: "permission:入场", person: ALICE, limit: 2, cursor: first.nextCursor ?? "" }));
+  expect(last).toMatchObject({ matched: true, roles: ["team"], permissions: ["入场"] });
+  expect(last.nextCursor).toBeUndefined();
   expect(before.roles.slice().sort()).toEqual(["editors", "staff", "team"]);
   expect(before.permissions.slice().sort()).toEqual(["Edit", "Review drafts", "入场"]);
   expect(await unwrapOutcome(check.run({ target: "badge:staff", person: ALICE }))).toMatchObject({ matched: true });

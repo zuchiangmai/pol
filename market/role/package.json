@@ -6,7 +6,7 @@
   "description": "City roles with members, permissions, nested roles, and reusable rules in Embassy.",
   "pol": {
     "name": "role",
-    "title": "角色",
+    "title": "身份组",
     "summary": "管理角色的成员、权限和包含关系",
     "default": true,
     "desk": false,

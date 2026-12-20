@@ -2227,11 +2227,6 @@
       "en": "All"
     },
     {
-      "s": "身份组",
-      "ctx": "Embassy section: special roles and composable groups of people",
-      "en": "Role Groups"
-    },
-    {
       "s": "统一登录配置编号 (Config ID)",
       "ctx": "Instagram Unified Login configuration ID (Config ID), generated in the Meta developer console",
       "en": "Unified Login Config ID"
@@ -2419,10 +2414,6 @@
     {
       "s": "People",
       "ctx": "Embassy navigation group: joining, residents, roles"
-    },
-    {
-      "s": "Role Groups",
-      "ctx": "Embassy section: special roles and composable groups of people"
     },
     {
       "s": "City",
@@ -15237,9 +15228,6 @@
       "s": "Choose cohort"
     },
     {
-      "s": "Also require any of these roles or keepsakes (optional)"
-    },
-    {
       "s": "Require QR check-in within 15 min (7-day pause on no-show)"
     },
     {
@@ -15252,16 +15240,7 @@
       "s": "Show Door Check-in QR"
     },
     {
-      "s": "Delegated steward role (optional)"
-    },
-    {
       "s": "Coordinators & curators only"
-    },
-    {
-      "s": "Manage role groups in Embassy →"
-    },
-    {
-      "s": "Open role groups →"
     },
     {
       "s": "Check-in complete"
@@ -19693,7 +19672,7 @@
   ],
   "role": [
     {
-      "s": "角色",
+      "s": "身份组",
       "ctx": "manifest.name",
       "en": "Roles"
     },
@@ -19703,7 +19682,7 @@
       "en": "Manage members, permissions, and nested roles"
     },
     {
-      "s": "角色",
+      "s": "身份组",
       "en": "Roles"
     },
     {
@@ -19722,37 +19701,19 @@
       "s": "Coordinators & Curators"
     },
     {
-      "s": "Designated role group"
-    },
-    {
-      "s": "Granted"
-    },
-    {
       "s": "Removed"
-    },
-    {
-      "s": "{n, plural, one {# holder} other {# holders}}"
     },
     {
       "s": "Edit"
     },
     {
-      "s": "Issuers"
-    },
-    {
       "s": "Remove"
-    },
-    {
-      "s": "Not granted to anyone yet"
     },
     {
       "s": "Select resident"
     },
     {
       "s": "Note (optional)"
-    },
-    {
-      "s": "Grant to resident"
     },
     {
       "s": "{n, plural, one {# match} other {# matches}}"
@@ -19776,25 +19737,10 @@
       "s": "No residents match yet"
     },
     {
-      "s": "Please enter a badge title"
-    },
-    {
       "s": "Updated"
     },
     {
-      "s": "Badge created"
-    },
-    {
       "s": "Deleted"
-    },
-    {
-      "s": "Edit badge"
-    },
-    {
-      "s": "New badge"
-    },
-    {
-      "s": "Confirm delete"
     },
     {
       "s": "Delete"
@@ -19806,55 +19752,13 @@
       "s": "Create"
     },
     {
-      "s": "Badge name"
-    },
-    {
-      "s": "e.g., Audio Pass, Podcast Steward, Artist"
-    },
-    {
-      "s": "Purpose (optional)"
-    },
-    {
-      "s": "e.g., Granted after studio equipment orientation"
-    },
-    {
-      "s": "Who can issue this badge"
-    },
-    {
-      "s": "Default: Coordinators & Curators"
-    },
-    {
-      "s": "Delegate to \"{title}\" holders"
-    },
-    {
       "s": "Cohort"
     },
     {
       "s": "Please enter a cohort name"
     },
     {
-      "s": "Please select at least one condition"
-    },
-    {
-      "s": "Cohort created"
-    },
-    {
-      "s": "Edit cohort"
-    },
-    {
-      "s": "New cohort"
-    },
-    {
-      "s": "Cohort name"
-    },
-    {
-      "s": "e.g., Verified Podcasters, Active Residents"
-    },
-    {
       "s": "Description (optional)"
-    },
-    {
-      "s": "Reusable across Spaces, Podcast, and Events"
     },
     {
       "s": "Base audience"
@@ -19881,39 +19785,10 @@
       "s": "Role Groups"
     },
     {
-      "s": "Badges"
-    },
-    {
-      "s": "Cohorts"
-    },
-    {
-      "s": "New badge",
-      "ctx": "badges tab button"
-    },
-    {
-      "s": "New cohort",
-      "ctx": "cohorts tab button"
-    },
-    {
-      "s": "No badges yet"
-    },
-    {
-      "s": "Create badges like Audio Pass or Podcast Steward for Spaces, Podcast, and Events"
-    },
-    {
-      "s": "No cohorts yet"
-    },
-    {
-      "s": "Compose resident roles, badges, and POAPs with AND / OR / EXCLUDE rules"
-    },
-    {
       "s": "Not currently in a city."
     },
     {
       "s": "This city has closed; role groups can no longer be changed."
-    },
-    {
-      "s": "Only city coordinators or curators can manage badge definitions."
     },
     {
       "s": "Only city coordinators or curators can delete badge definitions."

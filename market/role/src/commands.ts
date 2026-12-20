@@ -230,6 +230,8 @@ export function roleCommands(ops: RoleCommandOps) {
       effect: "read",
       args: s.object({
         target: s.doc(s.text(80), "Role or cohort slug, badge:<slug>, cohort:<slug>, or permission:<name>"),
+        limit: LIMIT_ARG,
+        cursor: CURSOR_ARG,
         person: s.optional(s.doc(s.text(256), "Person DID or u-code (defaults to current signed-in user)")),
       }),
       ret: s.object({
@@ -238,6 +240,7 @@ export function roleCommands(ops: RoleCommandOps) {
         matched: s.boolean(),
         roles: s.array(s.string()),
         permissions: s.array(s.string()),
+        nextCursor: s.optional(s.string()),
       }),
       errs: {
         invalid: "Invalid permission name.",
@@ -245,7 +248,7 @@ export function roleCommands(ops: RoleCommandOps) {
         forbidden: "Sign in first or pass --person <did>.",
       },
       nextStep: "Run role.list to inspect available slugs and retry role.check.",
-      async run({ target, person }) {
+      async run({ target, person, limit, cursor }) {
         const board = await ops.readBoard();
         const did = person !== undefined && person.trim() !== "" ? resolveSubject(person, board.residents) : board.me;
         if (did === "") {
@@ -278,17 +281,21 @@ export function roleCommands(ops: RoleCommandOps) {
           return refused("not_found", "Badge or cohort not found.", "target", "Run role.list to inspect available badge and cohort slugs.");
         }
         const atoms = cohorts.atomsByPerson.get(resolveCityDid(cohorts.city, did));
+        const roles = [...(atoms ?? [])]
+          .filter((id) => id.startsWith("badge:"))
+          .map((id) => id.slice(6))
+          .sort();
+        const permissions = rolePermissionsFor(cohorts, did);
+        const win = multiPageWindow([roles.length, permissions.length], limit, cursor);
         return {
           ok: true,
           data: {
             target: raw,
             person: did,
             matched: evalPersonCohort(expr, cohorts, did),
-            roles: [...(atoms ?? [])]
-              .filter((id) => id.startsWith("badge:"))
-              .map((id) => id.slice(6))
-              .sort(),
-            permissions: rolePermissionsFor(cohorts, did),
+            roles: roles.slice(win.start, win.end),
+            permissions: permissions.slice(win.start, win.end),
+            ...(win.nextCursor !== undefined ? { nextCursor: win.nextCursor } : {}),
           },
         };
       },
