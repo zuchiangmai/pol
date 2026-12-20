@@ -50,7 +50,7 @@ import {
 import { calendarFromHeld, coordinatorAt, type DomainCalendarSnap, type Happening, ref, seasonRefsFromHeld } from "./events.ts";
 import { formatLiveReportSummary, LIVE_PACK_TYPE, type LiveReport, LiveReports, liveReportArchiveKey } from "./live.ts";
 import { cleanManuscript, type Manuscript } from "./manuscript.ts";
-import { recapBlockId, recapHeadline } from "./recap.ts";
+import { recapBlockId } from "./recap.ts";
 import { SpaceItems } from "./spaces.ts";
 import {
   defaultVenueReelTitle,
@@ -1891,7 +1891,7 @@ export function archiveMaterialsUnit(
                     : {}),
                   kind: "text",
                   workKind: recapKind,
-                  title: recapKind === "recap" ? recapHeadline(recapTitle, topCredits.creator) : recapTitle,
+                  title: recapTitle,
                   excerpt: recapAbout || about,
                   ...(recapCover?.cid
                     ? {
@@ -2188,7 +2188,7 @@ export function archiveMaterialsUnit(
                 : {}),
               kind: "text",
               workKind: resolvedWorkKind,
-              title: resolvedWorkKind === "recap" ? recapHeadline(resolvedTitle, topCredits.creator) : resolvedTitle,
+              title: resolvedTitle,
               excerpt: resolvedAbout,
               ...(cover?.cid
                 ? {

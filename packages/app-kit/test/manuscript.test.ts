@@ -191,3 +191,25 @@ test("a publication subtitle is independent from its opening paragraph and survi
   expect(compileManuscript(manuscriptMarkdown(article))).toMatchObject(fields);
   expect(cleanManuscript({ ...article, subtitle: "  " })).not.toHaveProperty("subtitle");
 });
+
+test("the optional subtitle is bounded independently of the lead and section subheadings", () => {
+  const draft = (subtitle: string) => `# Findings\n\n### ${subtitle}\n\nOpening.\n\n## Evidence\n\n### Limits\n\nEnd.`;
+  const article = compileManuscript(draft(""));
+  expect(article?.lead).toBe("Opening.");
+  expect(article).not.toHaveProperty("subtitle");
+  expect(article?.sections[0]?.paragraphs[0]).toMatchObject({ kind: "sub", text: "Limits" });
+  expect(compileManuscript(draft("x".repeat(161)))).toBeUndefined();
+  expect(compileManuscript(draft("x".repeat(160)))?.subtitle).toHaveLength(160);
+  expect(cleanManuscript({ ...article, subtitle: "x".repeat(161) })).not.toHaveProperty("subtitle");
+  expect(cleanManuscript({ ...article, subtitle: "Line\nbreak" })).not.toHaveProperty("subtitle");
+});
+
+test("a directly referenced figure keeps its CID when a Recap is edited", () => {
+  const article = compileManuscript("# A talk\nOpening.\n## Results\n![Mean temperature](/.well-known/rasl/bafytestimage)");
+  if (!article) throw new Error("Missing article");
+  expect(compileManuscript(manuscriptMarkdown(article))?.sections[0]?.paragraphs[0]).toMatchObject({
+    kind: "figure",
+    cid: "bafytestimage",
+    text: "Mean temperature",
+  });
+});

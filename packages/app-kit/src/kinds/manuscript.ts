@@ -42,6 +42,14 @@ export interface ManuscriptBounds {
 const KINDS: ReadonlySet<string> = new Set<ManuscriptKind>(["sub", "point", "step", "quote", "figure", "note"]);
 const PARA_MAX = 4000;
 const HEADING_MAX = 200;
+export const RECAP_SUBTITLE_MAX = 160;
+
+export function manuscriptSubtitle(value: unknown, title?: string, lead?: string): string | undefined {
+  if (typeof value !== "string" || /[\r\n]/u.test(value)) return;
+  const subtitle = value.trim().replace(/\s+/gu, " ");
+  if (!subtitle || subtitle.length > RECAP_SUBTITLE_MAX || subtitle === title || subtitle === lead) return;
+  return subtitle;
+}
 
 const isMap = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === "object" && !Array.isArray(x);
 const isKind = (x: unknown): x is ManuscriptKind => typeof x === "string" && KINDS.has(x);
@@ -129,11 +137,11 @@ export function cleanManuscript(raw: unknown, maxSlide = Number.POSITIVE_INFINIT
   }
   if (sections.length === 0) return undefined;
   const title = line(raw.title, HEADING_MAX);
-  const subtitle = line(raw.subtitle, 160);
   const lead = line(raw.lead, PARA_MAX);
+  const subtitle = manuscriptSubtitle(raw.subtitle, title, lead);
   return {
     ...(title !== "" ? { title } : {}),
-    ...(subtitle && subtitle !== title && subtitle !== lead ? { subtitle } : {}),
+    ...(subtitle ? { subtitle } : {}),
     ...(lead !== "" ? { lead } : {}),
     sections,
   };
@@ -243,13 +251,16 @@ export function compileManuscript(markdown: string, options?: { readonly forPubl
       if (options?.forPublication && /!\[.*\]\((?:slide|photo):/.test(raw) && !FIGURE.test(raw)) return;
       addBlock(sec, raw);
     } else if (raw.startsWith("# ")) draft.title = inline(raw.slice(2)).text;
-    else if (draft.title && !draft.lead.length && !draft.subtitle && raw.startsWith("### ")) draft.subtitle = raw.slice(4).trim();
-    else draft.lead.push(inline(options?.forPublication ? raw.replace(STAMP, "") : raw).text);
+    else if (draft.title && !draft.lead.length && /^###(?:\s|$)/u.test(raw)) {
+      const subtitle = raw.slice(3).trim();
+      if (!subtitle) continue;
+      if (draft.subtitle || subtitle.length > RECAP_SUBTITLE_MAX) return;
+      draft.subtitle = subtitle;
+    } else draft.lead.push(inline(options?.forPublication ? raw.replace(STAMP, "") : raw).text);
   }
   if (options?.forPublication) {
     if (
       (draft.title?.length ?? 0) > HEADING_MAX ||
-      (draft.subtitle?.length ?? 0) > 160 ||
       draft.lead.join(" ").length > PARA_MAX ||
       draft.sections.some(
         (s) =>
@@ -289,6 +300,7 @@ function blockMarkdown(p: ManuscriptPara, step: number, previous: number, timed 
       return `> ${stamp}${bold(p)}${p.cite ? `\n> — ${p.cite}` : ""}`;
     case "figure": {
       const caption = (p.t === previous && !STAMP.test(p.text) ? "" : stamp) + bold(p);
+      if (p.cid && !p.photo && !p.slide) return `![${caption}](/.well-known/rasl/${p.cid})`;
       return p.photo ? `![${caption}](photo:${p.photo})` : `![${caption}](slide:${p.slide ?? 0})`;
     }
     case "note":
