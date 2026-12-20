@@ -2,7 +2,7 @@ import { defaultVenueReelTitle, isArchiveText, recapHeadline } from "@pol/app-ki
 import { lang } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { preferredManuscript } from "../article-languages.ts";
 import { catalogEntry } from "../catalog.ts";
 import type { Archive, ArcTape, Block, Chan } from "../model.ts";
@@ -12,7 +12,7 @@ import { blockCodesOf, blockHrefOf, chanCodesOf } from "./lib/routes.ts";
 import { type Doc, type Hit, type LineHit, niceTitle, poolOf, type Row, searchItems, searchLines, whoOf } from "./lib/shelf.ts";
 import { bars, clock as lengthOf } from "./lib/tape.ts";
 import { Pic } from "./parts.tsx";
-import type { ArchiveProps, T } from "./store.ts";
+import type { ArchiveFace, ArchiveProps, T } from "./store.ts";
 
 type UseFile = ArchiveProps["useFile"];
 type Tapes = Archive["tapes"];
@@ -157,22 +157,52 @@ export function Results({
   w,
   rows,
   blocks = [],
+  scope,
+  event,
+  loading,
+  loadTapes,
+  loadReports,
   q,
   tapes,
   useFile,
   t,
-}: Shared & { readonly w: Archive; readonly rows: readonly Row[]; readonly blocks?: readonly Block[]; readonly q: string }): ReactNode {
+}: Shared & {
+  readonly w: Archive;
+  readonly rows: readonly Row[];
+  readonly blocks?: readonly Block[];
+  readonly q: string;
+  readonly scope: ReadonlySet<string> | undefined;
+  readonly event: string | undefined;
+  readonly loading: boolean;
+  readonly loadTapes: ArchiveFace["loadTapes"];
+  readonly loadReports: ArchiveFace["loadReports"];
+}): ReactNode {
+  const [index, setIndex] = useState<"pending" | "ready" | "failed">("pending");
+  const pending = index === "pending";
+  useEffect(() => {
+    if (!pending) return;
+    let active = true;
+    void Promise.allSettled([loadTapes?.(), loadReports?.()]).then((parts) => {
+      if (active) setIndex(parts.some((p) => p.status === "rejected") ? "failed" : "ready");
+    });
+    return () => {
+      active = false;
+    };
+  }, [loadTapes, loadReports, pending]);
+  const busy = loading || pending || !!w.loadingTranscripts;
   const chanCodes = useMemo(() => chanCodesOf(w), [w]);
   const blockCodes = useMemo(() => blockCodesOf(w), [w]);
   const pool: Doc[] = useMemo(() => {
-    const base = poolOf(rows, (b, c) => nameOf(b, c, t));
+    const base = poolOf(event ? rows.filter((r) => r.chan.id === event) : rows, (b, c) => nameOf(b, c, t)).filter(
+      (d) => !scope || scope.has(d.block.id),
+    );
     if (!blocks.length) return base;
     const seen = new Set(base.map((d) => d.block.id));
     const out = [...base];
     for (const b of blocks) {
-      if (!b.may.see || seen.has(b.id)) continue;
+      if (!b.may.see || seen.has(b.id) || (scope && !scope.has(b.id))) continue;
       seen.add(b.id);
-      const linked = b.in.map((x) => w.chans.get(x.chan)).find((c) => c !== undefined);
+      const linked = event ? w.chans.get(event) : b.in.map((x) => w.chans.get(x.chan)).find((c) => c !== undefined);
       if (linked) {
         out.push({ block: b, chan: linked, name: nameOf(b, linked, t) });
         continue;
@@ -196,7 +226,7 @@ export function Results({
       out.push({ block: b, chan: synthChan, name: nameOf(b, undefined, t) });
     }
     return out;
-  }, [rows, blocks, w.chans, w.here?.id, t]);
+  }, [rows, blocks, w.chans, w.here?.id, t, scope, event]);
   const segs = useMemo(
     () =>
       (b: Block): ArcTape["segs"] | null =>
@@ -207,7 +237,14 @@ export function Results({
   const items = useMemo(() => searchItems(pool, q), [pool, q]);
   const [all, setAll] = useState({ q: "", lines: false, items: false });
   const more = all.q === q ? all : { q, lines: false, items: false };
-  if (!lines.length && !items.length) return <p className="ar-none">{t("No items found")}</p>;
+  const empty = !lines.length && !items.length;
+  const status = busy
+    ? t("Searching…")
+    : index === "failed"
+      ? t("Some results may be missing.")
+      : empty
+        ? t("No results on this device")
+        : "";
   const meta = (b: Block): string =>
     b.kind === "audio"
       ? lengthOf(b.dur || 0)
@@ -225,7 +262,11 @@ export function Results({
                 ? b.site || linkParts(b).host
                 : "";
   return (
-    <div className="ar-results">
+    <div className="ar-results" aria-busy={busy}>
+      <div aria-live="polite">
+        {status ? <p className={empty && !busy ? "ar-none" : "ar-progress"}>{status}</p> : null}
+        {index === "failed" && !busy ? <Button onClick={() => setIndex("pending")}>{t("Try Again")}</Button> : null}
+      </div>
       {lines.length ? (
         <section aria-label={t("Transcript")}>
           <h3 className="ar-g">
@@ -236,7 +277,7 @@ export function Results({
             <a
               key={`${l.block.id}:${l.t}`}
               className="ar-hit tr"
-              href={`${blockHrefOf(w, l.block.id, l.chan.id, chanCodes, blockCodes)}?t=${l.t / 1000}`}
+              href={`${blockHrefOf(w, l.block.id, l.chan.id || undefined, chanCodes, blockCodes)}?t=${l.t / 1000}`}
             >
               <span className="ar-tm">{lengthOf(l.t)}</span>
               <span className="ar-hit-m">
@@ -249,9 +290,9 @@ export function Results({
               </span>
             </a>
           ))}
-          {!more.lines && lines.length > LIMIT ? (
-            <Button className="ar-more" onClick={() => setAll({ ...more, lines: true })}>
-              {t("Show All")}
+          {lines.length > LIMIT ? (
+            <Button className="ar-more" aria-expanded={more.lines} onClick={() => setAll({ ...more, lines: !more.lines })}>
+              {more.items ? t("Show Less") : t("Show All")}
             </Button>
           ) : null}
         </section>
@@ -284,9 +325,9 @@ export function Results({
               </span>
             </a>
           ))}
-          {!more.items && items.length > LIMIT ? (
-            <Button className="ar-more" onClick={() => setAll({ ...more, items: true })}>
-              {t("Show All")}
+          {items.length > LIMIT ? (
+            <Button className="ar-more" aria-expanded={more.items} onClick={() => setAll({ ...more, items: !more.items })}>
+              {more.lines ? t("Show Less") : t("Show All")}
             </Button>
           ) : null}
         </section>

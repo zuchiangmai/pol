@@ -2,7 +2,7 @@ import { resolvedCreators } from "@pol/app-kit";
 import { lang } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { Unsent } from "@pol/ui-kit/unsent";
-import { Layers } from "lucide-react";
+import { Layers, LayoutGrid } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { preferredManuscript } from "../article-languages.ts";
 import type { Archive, Block, Chan } from "../model.ts";
@@ -366,7 +366,12 @@ function Cell({
     <>
       <Face cell={cell} c={c} tapes={tapes} reports={reports} loadArticles={loadArticles} useFile={useFile} near={near} t={t} />
       <span className="ar-wc-cap">
-        {cell.kind === "text" || cell.kind === "recap" || cell.kind === "article" ? null : <b className="ar-wc-t">{name}</b>}
+        {cell.kind === "text" ||
+        cell.kind === "recap" ||
+        cell.kind === "article" ||
+        (cell.kind === "link" && linkParts(b).main === name) ? null : (
+          <b className="ar-wc-t">{name}</b>
+        )}
         {cell.kind === "transcript" || cell.kind === "questions" ? <span className="ar-wc-summary">{kindName(cell.kind, t)}</span> : null}
         {tags.length ? (
           <span className="ar-wc-evs">
@@ -533,6 +538,7 @@ export function Wall({
 }
 
 export function Looks({
+  icons = false,
   total,
   counts,
   on,
@@ -540,6 +546,7 @@ export function Looks({
   t,
 }: {
   readonly total: number;
+  readonly icons?: boolean;
   readonly counts: readonly WallCount[];
   readonly on: WallView;
   readonly look: (view: WallView) => void;
@@ -554,6 +561,7 @@ export function Looks({
     <div className="ar-look" role="group" aria-label={t("Show")}>
       {items.map(([k, name, n]) => (
         <button type="button" key={k} className={k === on ? "on" : ""} aria-pressed={k === on} onClick={() => look(k)}>
+          {icons ? k === "all" ? <LayoutGrid className="ar-ic" aria-hidden="true" /> : <KindIcon k={k} /> : null}
           <span>{name}</span>
           <span className="n">{fmt.number(n)}</span>
         </button>

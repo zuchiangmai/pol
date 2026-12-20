@@ -403,7 +403,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
   const cacheCid = b && b.kind === "link" && b.linkCache?.file && b.state !== "drop" && b.may.see ? b.linkCache.file : "";
   useEffect(() => {
     if (fillId) void face.fillCard(fillId);
-    if (reportId) void face.loadReports?.([reportId]);
+    if (reportId) void face.loadReports?.([reportId]).catch(() => undefined);
     if (cacheCid) void face.loadLinkCaches?.([cacheCid]);
   }, [fillId, reportId, cacheCid, face]);
   if (!b) return <p className="ar-none">{t("Item not found")}</p>;

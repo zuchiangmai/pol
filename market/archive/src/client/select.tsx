@@ -81,19 +81,34 @@ export function SelectButton({ s, t }: { readonly s: Selecting; readonly t: T })
 
 export function SelectBar({
   n,
+  outside,
+  reveal,
   addTo,
   stop,
   children,
   t,
 }: {
   readonly n: number;
+  readonly outside?: number;
+  readonly reveal?: () => void;
   readonly addTo: (() => void) | null;
   readonly stop: () => void;
   readonly children?: ReactNode;
   readonly t: T;
 }): ReactNode {
   return (
-    <BulkBar label={t("{n} selected", { n })} onClear={stop} clearLabel={t("Cancel")}>
+    <BulkBar
+      extra={
+        outside && reveal ? (
+          <Button className="ar-reveal" variant="ghost" onClick={reveal}>
+            {t("{n} outside this filter", { n: outside })} · {t("Show All")}
+          </Button>
+        ) : null
+      }
+      label={t("{n} selected", { n })}
+      onClear={stop}
+      clearLabel={t("Cancel")}
+    >
       {addTo ? (
         <Button variant="primary" disabled={!n} onClick={addTo}>
           {t("Add To…", { $ctx: "Button: add this item to other events or collections" })}
