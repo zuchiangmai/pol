@@ -2132,11 +2132,15 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const action = recoveryFor(task);
       return action.kind === "resume" && action.seq === input.seq && (!action.after || ctx.clock.now() >= action.after);
     };
+    const revision = revisionId;
+    let checked: DemosTaskDetail | undefined;
     const current = (): boolean => {
       const snap = state.getSnapshot();
       const liveAuth = requireMember();
+      const latest = resolveTargetTask(target.job);
       return (
         !disposed &&
+        revision === revisionId &&
         liveAuth.ok &&
         snap.canManageCity &&
         !snap.cityClosed &&
@@ -2144,7 +2148,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         snap.city === auth.cityDid &&
         state.getSnapshot().bots.some((b) => b.id === target.bot) &&
         canContinueTask(target) &&
-        resolveTargetTask(target.job) === target
+        (latest === target ||
+          (latest !== undefined &&
+            checked !== undefined &&
+            JSON.stringify({ ...latest, updatedAt: checked.updatedAt }) === JSON.stringify(checked)))
       );
     };
     if (separateAccess(target)) return changedGrants();
@@ -2154,7 +2161,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     updateLocal({ busy: true, clearError: true });
     try {
       const remote = await agent.call("get", { job: target.job, after: 0 });
-      if (!current() || remote.job !== target.job || remote.owner !== target.owner || remote.bot !== target.bot) return changedTask();
+      if (remote.job !== target.job || remote.owner !== target.owner || remote.bot !== target.bot) return changedTask();
       const fresh = mergeRemoteTaskSnapshot({
         jobId: target.job,
         remote,
@@ -2163,6 +2170,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         now: ctx.clock.now(),
         appendEvents: false,
       });
+      checked = fresh;
+      if (!current()) return changedTask();
       if (!canResume(fresh)) {
         await upsertTask(fresh);
         if (!disposed && (fresh.state === "running" || fresh.state === "queued")) void followJob(fresh.job);
