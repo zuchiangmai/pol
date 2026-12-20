@@ -111,7 +111,8 @@ export async function streamAgentGet(opts: WatchOptions, args: Args<typeof descr
   signal.throwIfAborted();
   const url = new URL("/.well-known/zu-svc/agent/get", opts.origin);
   if (opts.city) url.searchParams.set("to", opts.city);
-  const res = await opts.fetch(url, {
+  const { fetch: fetcher } = opts;
+  const res = await fetcher(url, {
     method: "POST",
     headers: { "content-type": "application/cbor", accept: "text/event-stream", authorization },
     body,
