@@ -783,6 +783,130 @@ async function setupPrivateWorkshop() {
   return { dir, now, store, CITY, HOST, hostSigner, put, event, opts, tr, vm, sandbox, runner, chat, attachments, transcribeAudio };
 }
 
+test("an image-only title page supports the same fact review without appearing in the article", async () => {
+  const { store, CITY, HOST, now } = await setupSignedCity();
+  const { job } = store.createJob({
+    city: CITY,
+    asker: HOST,
+    owner: HOST,
+    bot: "desk",
+    role: "editor",
+    uses: ["vision"],
+    ask: "Draft",
+    slot: "writing",
+    think: false,
+    now: now(),
+  });
+  const ref = HOST + "~photo";
+  const recap = {
+    id: "f1".repeat(16),
+    event: HOST + "~session",
+    from: [HOST + "~recording", HOST + "~deck", ref],
+    presentationFile: { cid: "deck", mime: "application/pdf", size: 1234 },
+    pictures: [{ ref, cid: "room", mime: "image/png", size: 100 }],
+  };
+  store.appendEvent(job.id, "routine", { manual: true, recap }, now());
+  const attachments = new HostAttachmentStore();
+  attachments.stageFiles(job.id, [
+    {
+      path: "inputs/recap-captions.json",
+      bytes: transcriptBytes({ segs: [{ t: 100, d: 2300, sp: "1", text: "The sample included 85 people." }] }),
+    },
+    { path: "inputs/session.json", bytes: new TextEncoder().encode(JSON.stringify({ agendaSpeakers: ["Alex", "Sam", "Lee", "Chen"] })) },
+  ]);
+  const tool = new ToolRegistry(createBuiltinTools({ store, attachments, getSandbox: () => undefined, sandboxTimeoutMs: 1000 })).get(
+    "deliver_draft",
+  );
+  if (!tool) throw new Error("Missing draft tool");
+  const titlePage = Buffer.from([255, 216, 255, 222, 255, 217]);
+  const pages = Array.from({ length: 10 }, (_, i) => {
+    const bytes = i === 9 ? new Uint8Array(4 * 1024 * 1024 - 2) : Buffer.concat([PNG_1X1, Buffer.from([i])]);
+    const path = "work/deck/slide-" + String(i + 1).padStart(3, "0") + ".png";
+    attachments.stageFiles(job.id, [{ path, bytes }]);
+    return { path, digest: createHash("sha256").update(bytes).digest("hex"), text: "" };
+  });
+  const recapDeck = { pages, titlePage };
+  const input = {
+    kind: "post_article",
+    title: "How light affects sleep",
+    body: {
+      lang: "en",
+      speakers: ["Alex"],
+      lead: "A workshop on sleep.",
+      blocks: [
+        { kind: "paragraph", text: "Researchers studied sleep in a group of 85 participants." },
+        { kind: "image", asset: 1 },
+      ],
+    },
+  };
+  const save = vi.fn();
+  let calls = 0;
+  const run = (speakers: string[], verdict: string, expected: number[], selected: number[] = []) =>
+    tool.execute(
+      {
+        ...input,
+        body: {
+          ...input.body,
+          speakers,
+          blocks: [...input.body.blocks, ...selected.map((slide) => ({ kind: "image", slide, mediaPath: pages[slide - 1]?.path }))],
+        },
+        files: selected.map((page) => ({ path: pages[page - 1]?.path, mime: "image/png" })),
+      },
+      {
+        city: CITY,
+        asker: HOST,
+        owner: HOST,
+        jobId: job.id,
+        store,
+        attachments,
+        recapDeck,
+        signal: new AbortController().signal,
+        onDeliverableAdded: save,
+        callModel: async (request, purpose) => {
+          calls++;
+          expect(purpose).toBe("recap-review");
+          const user = request.messages[1];
+          const data = JSON.parse(user?.content ?? "{}");
+          expect(data.article.speakers).toEqual(speakers.length ? speakers : undefined);
+          expect(data.slideImages).toEqual(expected);
+          expect(user?.images?.length ?? 0).toBe(expected.length);
+          for (const [index, page] of expected.entries()) {
+            const encoded = user?.images?.[index] ?? "";
+            if (page === 1 && !selected.includes(1)) expect(encoded).toBe("data:image/jpeg;base64," + titlePage.toString("base64"));
+            else
+              expect(
+                createHash("sha256")
+                  .update(Buffer.from(encoded.split(",")[1] ?? "", "base64"))
+                  .digest("hex"),
+              ).toBe(pages[page - 1]?.digest);
+          }
+          return { model: "review", tokens: 5, text: verdict };
+        },
+      },
+    );
+  await expect(run(["Alex", "Sam"], '{"verdict":"revise","issues":[{"block":0,"reason":"speaker"}]}', [1])).rejects.toThrow(
+    /verify each name/,
+  );
+  expect(save).not.toHaveBeenCalled();
+  const pass = '{"verdict":"pass","issues":[]}';
+  await run(["Alex"], pass, [1]);
+  expect(save).toHaveBeenCalledTimes(1);
+  const saved = save.mock.calls[0]?.[0];
+  expect(JSON.parse(saved.body)).toMatchObject({ speakers: ["Alex"], blocks: [input.body.blocks[0], { kind: "image", cid: "room" }] });
+  expect(saved.blobs).toMatchObject([{ cid: "room" }]);
+  await run([], pass, []);
+  await run(["Alex"], pass, [3, 2, 1], [3, 2]);
+  await run(["Alex"], pass, [2, 1], [2, 1]);
+  const full = [2, 3, 4, 5, 6, 7, 8, 9];
+  await run(["Alex"], pass, full, full);
+  await run(["Alex"], pass, [10], [10]);
+  const current = store.getJob(job.id);
+  if (!current) throw new Error("Missing job");
+  vi.spyOn(store, "getJob").mockReturnValue({ ...current, uses: [] });
+  await run(["Alex"], pass, [], [2]);
+  expect(calls).toBe(8);
+});
+
 test("a private article reuses a timed transcript around isolated omissions when resuming an old repair", async () => {
   const { now, store, CITY, HOST, hostSigner, put, event, opts, tr, runner, chat, attachments, transcribeAudio } =
     await setupPrivateWorkshop();

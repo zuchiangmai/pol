@@ -10,7 +10,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
 import { articleToXArticlePayload, manuscriptToArticle } from "../src/article.ts";
 import { blocksToTiptapDoc, inlineMarks, tiptapDocToBlocks } from "../src/client/article-doc.ts";
-import { pickArticleEntry as pickDeckSlideArticleEntry } from "../src/client/deck-slides.ts";
+import { hydrateMaterialArticleBlocks, pickArticleEntry as pickDeckSlideArticleEntry } from "../src/client/deck-slides.ts";
 import { PostPage } from "../src/client/page.tsx";
 import type { SignInReturn } from "../src/client/sign-in.ts";
 import { buildZuPostCityPayload, mapDraftForZuPost, pickArticleEntry as pickBridgeArticleEntry } from "../src/client/zupost-bridge.ts";
@@ -24,6 +24,48 @@ const ADA = "did:zu:ada";
 
 afterEach(() => {
   applyLanguages(["zh-Hans"]);
+});
+
+test.each([false, true])("inserting an English edition keeps a missing lead blank (edited %s)", async (edited) => {
+  const item: MaterialItem = {
+    id: "arc:clock",
+    ref: "clock",
+    source: "archive",
+    kind: "text",
+    workKind: "recap",
+    title: "Clocks",
+    excerpt: "中文摘要",
+    tags: [],
+    at: NOW,
+    article: {
+      workKey: "clock",
+      kind: "recap",
+      pages: 1,
+      articles: [
+        { lang: "zh-Hans", cid: "zh", size: 180 },
+        { lang: "en", cid: "en", size: 180 },
+      ],
+    },
+  };
+  const inserted = await hydrateMaterialArticleBlocks({
+    item,
+    allMaterials: [item],
+    preferredLang: "en",
+    now: NOW,
+    readMaterialFile: async (cid) =>
+      utf8(
+        JSON.stringify({
+          lang: cid,
+          title: "Two clocks",
+          sections: [{ slide: 1, t: 0, ...(edited ? { title: "Why" } : {}), paragraphs: [{ t: 0, text: "They drift apart." }] }],
+        }),
+      ),
+    saveMedia: async () => {
+      throw new Error("No images in this article");
+    },
+  });
+  expect(inserted).toMatchObject({ lang: "en", title: "Two clocks", lead: "" });
+  expect(inserted.blocks).toContainEqual(expect.objectContaining({ text: "They drift apart." }));
 });
 
 test("Recap materials lock strictly to article format and X Article payload without thread conversion or long-tweet fallback", async () => {
@@ -695,6 +737,7 @@ test("PostView locks single-language Recap drafts to X Articles + Substack proof
           })}
           sub="write"
           useStudio={hookOf(studioCell)}
+          useArticlePreviews={hookOf(new Map())}
           useNames={hookOf(cell({ of: (did: string) => did.slice(-3) }))}
           useSignIn={hookOf(signIn)}
           clearSignIn={() => signIn.set(null)}

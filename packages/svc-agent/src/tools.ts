@@ -1474,6 +1474,12 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const roomPhotoSource = source ?? stagedEntry?.source;
       const slides: { page: number; image: string }[] = [];
       let remainingBytes = 4 * 1024 * 1024;
+      const addReviewImage = (page: number, bytes: Uint8Array, mime: "png" | "jpeg") => {
+        if (slides.length >= 8 || !bytes.byteLength || bytes.byteLength > remainingBytes) return;
+        if (!ctx.store?.getJob(ctx.jobId)?.uses?.includes("vision")) return;
+        remainingBytes -= bytes.byteLength;
+        slides.push({ page, image: "data:image/" + mime + ";base64," + Buffer.from(bytes).toString("base64") });
+      };
       const rawFiles = asArray(input.files) ?? [];
       if ((source || stagedEntry) && rawFiles.length > 80) throw new Error("Use up to 80 rendered slides per article.");
       const blobs: DeliverableBlobItem[] = [];
@@ -1538,13 +1544,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
             bytes = stagedBytes;
           }
           reviewed?.(relPath, bytes);
-          if (source) {
-            const page = checkSlide(ctx.recapDeck, relPath, bytes);
-            if (ctx.store?.getJob(ctx.jobId)?.uses?.includes("vision") && slides.length < 8 && bytes.length <= remainingBytes) {
-              remainingBytes -= bytes.length;
-              slides.push({ page, image: "data:image/png;base64," + Buffer.from(bytes).toString("base64") });
-            }
-          }
+          if (source) addReviewImage(checkSlide(ctx.recapDeck, relPath, bytes), bytes, "png");
           const explicitMime = typeof fileObj.mime === "string" ? fileObj.mime : undefined;
           const mime = detectMediaMime(bytes, displayPath, explicitMime);
           const kept = await storeBlob(ctx, bytes, mime);
@@ -1624,6 +1624,9 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         const bound = { ...edition, title };
         const request = personalArticle(ctx.store?.recapTrigger(ctx.jobId));
         if (request && bound.lang !== request.language) throw new Error("Deliver the requested article language only: " + request.language);
+        const titlePage = ctx.recapDeck?.titlePage;
+        if (bound.speakers?.length && source.presentationFile && titlePage && !slides.some((slide) => slide.page === 1))
+          addReviewImage(1, titlePage, "jpeg");
         const call = ctx.callModel;
         await reviewRecap({
           title,

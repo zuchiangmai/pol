@@ -15,6 +15,54 @@ function modelOf(device: ReturnType<typeof start>): PostDriver {
   return drivePost(device.model<PostModel>("post"));
 }
 
+test.each([false, true])(
+  "an edited manuscript without a lead uses the shared description only for a single edition (bilingual %s)",
+  async (bilingual) => {
+    const device = start(postApp, { me: ADA, city: CITY, now: NOW, residents: [ADA] });
+    try {
+      const deck = `${ADA}~editions`;
+      device.seed(ADA, {
+        type: "arc/deck",
+        key: "editions",
+        to: CITY,
+        at: NOW - 10,
+        body: {
+          title: "Two clocks",
+          about: "Shared description",
+          pages: 1,
+          files: [{ cid: "slides", type: "application/pdf", size: 400 }],
+        },
+      });
+      for (const lang of bilingual ? ["en", "zh-Hans"] : ["en"]) {
+        const file = `edition-${lang}`;
+        const bytes = utf8(
+          JSON.stringify({
+            lang,
+            title: "Two clocks",
+            sections: [{ slide: 1, t: 0, title: "The difference", paragraphs: [{ t: 0, text: "A few seconds apart." }] }],
+          }),
+        );
+        device.files.set(file, { bytes, type: "application/json", state: "sent" });
+        device.seed(ADA, {
+          type: "arc/article",
+          key: file,
+          to: CITY,
+          at: NOW - 5,
+          body: { deck, lang, file, size: bytes.byteLength },
+        });
+      }
+      await device.settle();
+      device.online(false);
+      const model = modelOf(device);
+      const id = await model.createDraftFromDeck({ itemId: `arc:deck:${deck}`, format: "article", preferredLang: "en", exactLang: true });
+      const draft = model.sources.studio.getSnapshot().drafts.find((item) => item.id === id);
+      expect(draft?.lead).toBe(bilingual ? "" : "Shared description");
+    } finally {
+      device.dispose();
+    }
+  },
+);
+
 test("converts Illustrated Deck (with arc/article) offline into article & thread drafts, stages media, and exports watermark-free rich HTML", async () => {
   const uploadedBlobs: { mime: string; size: number }[] = [];
   const xPublished: unknown[] = [];

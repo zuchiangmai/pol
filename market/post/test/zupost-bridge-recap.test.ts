@@ -496,6 +496,7 @@ test("an account pins one revision of the same work, even after edits to another
         JSON.stringify({
           title: `Saved ${lang}`,
           lang,
+          ...(lang === "zh-Hans" ? { lead: "本版导语" } : {}),
           sections: [{ slide: 1, t: 0, paragraphs: [{ t: 0, text: `Body ${lang}` }] }],
         }),
       );
@@ -505,7 +506,7 @@ test("an account pins one revision of the same work, even after edits to another
         key: cid,
         to: cityDid,
         at: now - 5,
-        body: { deck, lang, file: cid, size: bytes.byteLength },
+        body: { deck, lang, file: cid, size: bytes.byteLength, ...(lang === "zh-Hans" ? { about: "共享的中文摘要" } : {}) },
       });
     }
     await dev.settle();
@@ -525,6 +526,8 @@ test("an account pins one revision of the same work, even after edits to another
     });
     const base = await importEdition("zh-Hans");
     const peer = await importEdition("en");
+    expect(base.lead).toBe("本版导语");
+    expect(peer.lead).toBe("");
     expect(peer.editionIds).toEqual([peer.id, base.id]);
     expect(peer.editionSource).toBe(`deck:${deck}`);
     const request = {
@@ -588,8 +591,8 @@ test("an account pins one revision of the same work, even after edits to another
           targetEditions: request.targetEditions,
         }),
         drafts: [
-          expect.objectContaining({ id: base.id, lang: "zh-Hans" }),
-          expect.objectContaining({ id: peer.id, lang: "en", entityId: `me:${viewerDid}`, owner: "me" }),
+          expect.objectContaining({ id: base.id, lang: "zh-Hans", lead: "本版导语" }),
+          expect.objectContaining({ id: peer.id, lang: "en", lead: "", entityId: `me:${viewerDid}`, owner: "me" }),
         ],
       }),
       origin,
@@ -629,4 +632,61 @@ test("language and event do not turn an independent article into a Recap or conn
   expect(mapped).toMatchObject({ workKind: "article", lang: "en", editionIds: [local.id, "article-fr"] });
   expect(mapped).not.toHaveProperty("pairedDraftId");
   expect(mapDraftForZuPost({ ...story, id: "independent", lang: "en" }).workKind).toBe("article");
+});
+
+test("language previews reuse article reads and batch the completed versions without extra writes", async () => {
+  const postMessage = vi.fn();
+  vi.stubGlobal("window", Object.assign(new EventTarget(), { location: { origin }, postMessage }));
+  const source: MaterialItem = {
+    ...material("round", false),
+    workKind: "recap",
+    article: {
+      workKey: "round",
+      kind: "recap",
+      pages: 0,
+      articles: ["en", "zh"].map((lang) => ({ lang, cid: lang, size: 40 })),
+    },
+  };
+  const readFile = vi.fn(async (lang: string) =>
+    new TextEncoder().encode(
+      JSON.stringify({
+        lang,
+        title: lang + " title",
+        lead: lang + " lead",
+        sections: [{ paragraphs: [{ text: "First" }] }],
+      }),
+    ),
+  );
+  const previews = vi.fn();
+  let current: PostSnapshot = { ...snap, drafts: [], archiveMaterials: [source] };
+  let refresh = () => {};
+  const detach = attachZuPostBridge(
+    () => current,
+    (fn) => {
+      refresh = fn;
+      return () => {};
+    },
+    { readFile, loadTapeQuotes: async () => [], upsertReceipt: async () => ({ noteKey: "unused", receiptCount: 0 }) },
+    { onArticlePreviews: previews },
+  );
+  try {
+    await vi.waitFor(() => expect(postMessage).toHaveBeenCalledTimes(2));
+    expect(readFile).toHaveBeenCalledTimes(2);
+    expect(previews).toHaveBeenCalledTimes(1);
+    expect(previews.mock.calls[0]?.[0]).toEqual(
+      new Map(["en", "zh"].map((lang) => [lang, { lang, title: lang + " title", lead: lang + " lead" }])),
+    );
+    current = { ...snap, archiveMaterials: [] };
+    refresh();
+    expect(previews).toHaveBeenLastCalledWith(new Map());
+    current = { ...snap, archiveMaterials: [source] };
+    refresh();
+    expect(previews.mock.calls.at(-1)?.[0].size).toBe(2);
+    expect(readFile).toHaveBeenCalledTimes(2);
+    current = { ...current, me: null };
+    refresh();
+    expect(previews).toHaveBeenLastCalledWith(new Map());
+  } finally {
+    detach();
+  }
 });

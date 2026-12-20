@@ -48,6 +48,7 @@ import {
   draftHasArticleContent,
   EDITORIAL_ARTICLE_PROMPT_RUBRIC,
   type EditorialCandidateMedia,
+  editionLead,
   isXLongPostTierRejection,
   manuscriptToArticle,
   normalizePolishedArticleDeliverable,
@@ -1473,9 +1474,10 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
     }
     const flips = item.deck?.flips ?? parentDeck?.deck?.flips;
     const flipEnd = item.deck?.flipEnd ?? parentDeck?.deck?.flipEnd;
+    const about = editionLead(item, article, articleList.length);
     const chapters = buildDeckChapters({
       title: article?.title || item.title,
-      ...(article?.lead ? { about: article.lead } : item.excerpt ? { about: item.excerpt } : {}),
+      ...(about ? { about } : {}),
       pages: item.deck?.pages ?? item.article?.pages ?? parentDeck?.deck?.pages ?? 1,
       ...(article ? { article } : {}),
       ...(flips ? { flips } : {}),
@@ -1525,6 +1527,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
             fromRef: item.ref,
           }
         : undefined;
+    const fallbackLead = editionLead(item, hydratedArticle);
     if (hydratedArticle?.manuscript) {
       const itemFrom = item.from ?? item.article?.from ?? [];
       const linkedCoverPhoto =
@@ -1541,7 +1544,6 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
               fromRef: item.ref,
             }
           : undefined);
-      const fallbackLead = hydratedArticle.lead ?? item.excerpt;
       return manuscriptToArticle({
         title: hydratedArticle.title || item.title,
         ...(fallbackLead ? { fallbackLead } : {}),
@@ -1555,7 +1557,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
     }
     const fallback = deckChaptersToArticle({
       title: hydratedArticle?.title || item.title,
-      lead: hydratedArticle?.lead ?? item.excerpt,
+      lead: fallbackLead,
       chapters,
       slidesByPage,
       ...(coverMedia ? { coverMedia } : {}),

@@ -41,6 +41,36 @@ test("the rendered deck must match this job’s original attachment", async () =
   await expect(run(hash(image))).rejects.toThrow(/do not match/);
 });
 
+test("a review image must match the verified first page and its own independent digest", async () => {
+  const jpeg = Buffer.from([255, 216, 255, 222, 255, 217]);
+  const preview = { original: hash(image), digest: hash(jpeg), jpeg: jpeg.toString("base64") };
+  const read = (titlePage = preview, vision = true, text = "") =>
+    prepareRecapDeck(
+      {
+        async exec(req) {
+          expect(req.allowNet).toBe(false);
+          expect(req.maxOutputBytes).toBe(2_000_000);
+          const stdout = JSON.stringify({ source: hash(original), pages: [{ digest: hash(image), text }], titlePage });
+          return { exitCode: 0, stderr: "", stdout };
+        },
+      },
+      "talk",
+      files,
+      new AbortController().signal,
+      1000,
+      vision,
+    );
+  const deck = await read();
+  expect(deck.titlePage).toEqual(jpeg);
+  expect(checkSlide(deck, path, image)).toBe(1);
+  expect(() => checkSlide(deck, path, jpeg)).toThrow(/unchanged PNG/);
+  expect((await read({ ...preview, original: hash(original) })).titlePage).toBeUndefined();
+  expect((await read({ ...preview, digest: preview.original })).titlePage).toBeUndefined();
+  expect((await read({ ...preview, jpeg: Buffer.from("different").toString("base64") })).titlePage).toBeUndefined();
+  expect((await read(preview, false)).titlePage).toBeUndefined();
+  expect((await read(preview, true, "Readable title and speaker")).titlePage).toBeUndefined();
+});
+
 test("a changed, swapped or unverified slide is rejected before promotion", async () => {
   const deck = await run(hash(original));
   expect(checkSlide(deck, path, image)).toBe(1);
