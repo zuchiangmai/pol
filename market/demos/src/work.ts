@@ -1,6 +1,6 @@
 import { type ActionOutcome, hashCommandInput, type Infer, s } from "@pol/app-kit";
 import { containsTelegramToken } from "@pol/contract/svc/telegram";
-import { type BoardAction, type BoardSnapshot, replaySourceQuestion } from "@pol/contract/svc/workflow";
+import { type BoardAction, type BoardSnapshot, eventsByReplay, replaySourceQuestion, taskContributors } from "@pol/contract/svc/workflow";
 import { hexId } from "./bots.ts";
 import type { DemosCtx } from "./bus.ts";
 import type { DemosReceipt, DemosSnapshot, DemosTaskDetail } from "./model.ts";
@@ -346,10 +346,7 @@ export function createWork(
     if (!result.ok) return result;
     const board = result.data;
     const agents = new Map(board.agents.map((a) => [a.id, a.name]));
-    const events = new Map<string, string>();
-    for (const item of board.editorial) {
-      if (item.href.startsWith("/archive/b/") && !item.href.includes("\\")) events.set(item.href, events.has(item.href) ? "" : item.event);
-    }
+    const events = eventsByReplay(board.editorial);
     const items = board.rooms.flatMap((r) => {
       const task = board.tasks.find((item) => item.id === r.taskId);
       if (r.owner !== board.me || !task) return [];
@@ -403,9 +400,7 @@ export function createWork(
           id: task.id,
           title: task.title,
           agent: agents.get(task.agentId) ?? task.agentId,
-          contributors: [...new Set((task.charges ?? []).map((c) => c.agentId))]
-            .filter((id) => id !== task.agentId)
-            .map((id) => agents.get(id) ?? id),
+          contributors: taskContributors(task).map((id) => agents.get(id) ?? id),
           event: events.get(task.href) ?? "",
           stage: task.stage,
           status: task.status,

@@ -173,7 +173,7 @@ export function Board({
       {active ? (
         <TaskDetails task={active} panel={panel} close={() => open("")} />
       ) : tab === "editorial" ? (
-        <Editorial panel={panel} />
+        <Editorial panel={panel} open={open} />
       ) : tab === "rules" ? (
         <Rules panel={panel} />
       ) : tab === "agents" ? (

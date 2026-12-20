@@ -1,7 +1,17 @@
-import { at, Badge, Evidence, owner, type Panel } from "./shared.tsx";
+import { type BoardTask, eventsByReplay, taskContributors } from "@pol/contract/svc/workflow";
+import { agentName, at, Badge, Evidence, owner, type Panel } from "./shared.tsx";
 
-export function Editorial({ panel }: { panel: Panel }) {
+export function Editorial({ panel, open }: { panel: Panel; open: (id: string) => void }) {
   const { board, go, t, readOnly } = panel;
+  const events = eventsByReplay(board.editorial);
+  const work = new Map<string, BoardTask[]>();
+  for (const task of board.tasks) {
+    const event = events.get(task.href);
+    if (!event) continue;
+    const tasks = work.get(event) ?? [];
+    tasks.push(task);
+    work.set(event, tasks);
+  }
   return (
     <>
       <h2>{t("Editorial")}</h2>
@@ -29,6 +39,18 @@ export function Editorial({ panel }: { panel: Panel }) {
                     <Badge t={t} value={item.assignment} />
                   </dd>
                 </div>
+                {work.get(item.event)?.map((task) => (
+                  <div className="cb-head" key={task.id}>
+                    <dt>
+                      <button type="button" onClick={() => open(task.id)}>
+                        {[...taskContributors(task), task.agentId].map((id) => agentName(board, id)).join(" → ")}
+                      </button>
+                    </dt>
+                    <dd>
+                      <Badge t={t} value={task.status} />
+                    </dd>
+                  </div>
+                ))}
                 {item.owner ? (
                   <div className="cb-head">
                     <dt>{t("Host")}</dt>

@@ -138,6 +138,18 @@ export type BoardMaterial = FieldValue<typeof material>;
 export type WorkRoom = FieldValue<typeof room>;
 export type BoardAction = Omit<Args<typeof description, "act">, "requestId">;
 
+export function eventsByReplay(editorial: readonly BoardEditorial[]) {
+  const events = new Map<string, string>();
+  for (const { href, event } of editorial) {
+    if (href.startsWith("/archive/b/") && !href.includes("\\")) events.set(href, events.has(href) ? "" : event);
+  }
+  return events;
+}
+
+export function taskContributors(task: BoardTask) {
+  return [...new Set((task.charges ?? []).map((c) => c.agentId))].filter((id) => id !== task.agentId);
+}
+
 export function replaySourceQuestion(slides: readonly string[]) {
   const titles = slides
     .map((s) => s.split(" · did:")[0])

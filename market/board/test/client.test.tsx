@@ -105,6 +105,28 @@ test("each open task counts only for its current agent and editorial progress ex
   expect(el.textContent).toContain("Neighborhood Assembly");
 });
 
+test("same-minute events show their own specialist work and never claim an ambiguous replay", async () => {
+  const event = board.editorial[0];
+  if (!event) throw new Error("Missing event");
+  const { el, click } = await draw("", false, {
+    ...board,
+    editorial: ["one", "two", "shared", "shared"].map((key, i) => ({ ...event, event: String(i), href: "/archive/b/" + key })),
+    tasks: [
+      { ...task, href: "/archive/b/one" },
+      { ...task, id: "past", status: "completed", href: "/archive/b/two" },
+      { ...task, id: "other", status: "terminated", href: "/archive/b/shared" },
+    ],
+  });
+  await click("Editorial");
+  const cards = Array.from(el.querySelectorAll("article"));
+  expect(cards[0]?.textContent).toContain("pairing");
+  expect(cards[0]?.textContent).toContain("Review needed");
+  expect(cards[1]?.textContent).toContain("Completed");
+  for (const card of cards.slice(2)) expect(card.textContent).not.toContain("pairing");
+  await act(async () => cards[0]?.querySelector("button")?.click());
+  expect(el.textContent).toContain("Check page 4");
+});
+
 test("the city board shows replay and assignment status per event and only links the host to private work", async () => {
   const { el, click, execute, go } = await draw();
   await click("Editorial");
