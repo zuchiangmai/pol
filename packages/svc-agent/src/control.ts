@@ -23,6 +23,7 @@ type Runtime = {
   config?: HarnessOptions;
   interrupted: Map<string, { turn: string; seq: number | undefined; input: SubmissionRecord }>;
 };
+const terminal = (e: AgentEventRow) => e.kind === "done" || e.kind === "stopped" || e.kind === "error";
 const closing = new Map<string, Promise<unknown>>();
 const live = new Map<string, Promise<JobControls>>();
 export class JobControls {
@@ -118,7 +119,8 @@ export class JobControls {
           const home = pi.home(key);
           if (job?.taskId && home && home === job.conversationId && (job.state === "running" || job.state === "queued") && !job.retryAt) {
             const meta = await harness.snapshot(PolSessionMetaDoc, home, ctx);
-            if (meta?.admission?.turn === job.taskId) {
+            const last = events.findLast(terminal);
+            if (meta?.admission?.turn === job.taskId && (!last || (meta.admission.seq ?? 0) > last.seq)) {
               const { id, seq } = meta.admission;
               const input = await storage.submission(id as SubmissionId, ctx);
               if (
@@ -220,7 +222,6 @@ export class JobControls {
   }
 
   currentTurn(key: string) {
-    const terminal = (e: AgentEventRow) => e.kind === "done" || e.kind === "stopped" || e.kind === "error";
     const last = this.changes.get(key)?.events.findLast(terminal) ?? this.rows.get(key)?.findLast(terminal);
     return { last, turn: this.events(key, last?.seq ?? 0) };
   }

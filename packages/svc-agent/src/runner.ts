@@ -825,28 +825,26 @@ export class AgentRunner {
   private recoverInput(q: AgentJobRow): TurnInput {
     const saved = this.store.runtime.interrupted.get(q.id);
     this.store.runtime.interrupted.delete(q.id);
-    if (saved && saved.turn === q.taskId && saved.input.status === "done") {
-      return {
-        recovered: true,
-        jobId: q.id,
-        payer: q.payer,
-        prompt: "",
-        isResume: false,
-        admitted: { id: saved.input.id, seq: saved.seq },
-        ...(q.queuedRoutine ? { bgTrigger: { kind: "routine", eventPayload: {} } } : {}),
-      };
+    const settled = saved && saved.turn === q.taskId && saved.input.status === "done" ? saved.input : undefined;
+    if (!settled) {
+      const approval = this.recoverApproval(q);
+      if (approval) return approval;
     }
-    const approval = this.recoverApproval(q);
-    if (approval) return approval;
     const events = this.store.eventsAfter(q.id, q.submittedEventSeq);
     const tail = events.findLast((event) => event.kind !== "checkpoint");
     const answer = tail?.kind === "assistant" ? asObject(JSON.parse(tail.data)) : undefined;
+    const verified =
+      answer?.verified === true && typeof answer.entryId === "number" && (!settled || answer.entryId === settled.answer)
+        ? (answer.entryId as EntryId)
+        : undefined;
     return {
       recovered: true,
       jobId: q.id,
       payer: q.payer,
-      ...(answer?.verified === true && typeof answer.entryId === "number" ? { verifiedAnswer: answer.entryId as EntryId } : {}),
-      ...queuedInput(q, events),
+      ...(verified !== undefined ? { verifiedAnswer: verified } : {}),
+      ...(settled
+        ? { admitted: { id: settled.id, seq: saved?.seq }, prompt: "", isResume: verified !== undefined }
+        : queuedInput(q, events)),
       ...(q.queuedRoutine ? { bgTrigger: { kind: "routine", eventPayload: {} } } : {}),
     };
   }
@@ -3921,7 +3919,7 @@ export class AgentRunner {
       const providerDoc = await tx.doc(ProviderDoc, convId);
       providerDoc.sessionId = job.id;
       const meta = await tx.doc(PolSessionMetaDoc, convId);
-      if (meta.jobId !== job.id || resetTurnMeta) {
+      if (meta.jobId !== job.id || resetTurnMeta || resolvedFork) {
         delete meta.admission;
         delete meta.approval;
       }
@@ -5319,6 +5317,7 @@ export class AgentRunner {
       this.checkBudget(asker);
       const followUp = this.store.transaction(() => {
         this.store.updateJob(job.id, {
+          taskId: `tsk_${randomUUID().replace(/-/g, "").slice(0, 16)}`,
           state: "queued",
           ...access,
           payer: asker,

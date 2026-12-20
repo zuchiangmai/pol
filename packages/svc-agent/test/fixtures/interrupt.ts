@@ -42,7 +42,7 @@ const { provider, runner } = agentProvider({
       appendFileSync(join(root, "calls"), child ? "child\n" : last?.role === "tool" ? "summary\n" : "request\n");
       if (child) return { ...reply, text: "Research complete." };
       if (last?.role === "tool") return { ...reply, text: "Combined." };
-      if (stage === "answer" || stage === "missing") return { ...reply, text: "Already answered." };
+      if (stage === "answer" || stage === "missing" || stage === "shown") return { ...reply, text: "Already answered." };
       const delegated = stage === "child";
       const args = delegated ? { mode: "chain", tasks: ["Read A", "Review {previous}"] } : { prompt: "Continue?", options: ["Yes", "No"] };
       return {
@@ -70,6 +70,14 @@ if (action === "interrupt") {
         if (c.type === "submission" && c.value.status === "done") {
           if (stage === "answer" || stage === "missing" || (stage === "child" && c.value.requestId?.startsWith("child:"))) kill();
         }
+        if (
+          stage === "shown" &&
+          c.type === "entry" &&
+          DisplayEntry.is(c.value) &&
+          c.value.data.kind === "assistant" &&
+          c.value.data.payload.verified
+        )
+          kill();
         if (stage === "steers" && c.type === "submission" && c.value.status === "queued" && ++queued === 2) kill();
         if (stage === "decision" && c.type === "entry" && DisplayEntry.is(c.value) && c.value.data.kind === "approval_res") kill();
         if (stage === "signal" && c.type === "document" && c.kind === "change" && c.record.kind === "pol.meta" && c.value.approval) kill();
