@@ -400,7 +400,6 @@ interface TurnExecutionScope {
   readonly timing: TurnTiming;
   conv?: Conversation;
   admitting?: Promise<void>;
-  reconfigure?: boolean;
   computerLease?: TurnComputerLease;
   workspaceDirty: boolean;
   committingDelivery: boolean;
@@ -2647,7 +2646,7 @@ export class AgentRunner {
       };
       const answer = await invoke(req.think, firstBilling);
 
-      await activeTurn?.admitting;
+      while (activeTurn?.admitting) await activeTurn.admitting;
       req.signal?.throwIfAborted();
       if (
         answer.cut &&
@@ -4338,7 +4337,10 @@ export class AgentRunner {
           this.store.appendEvent(homeJob.id, bgTrigger.kind, bgTrigger.eventPayload, now);
           const pending = this.pending.get(homeJob.id);
           const turn = pending && "task" in pending ? pending : (pending?.input ?? this.active.get(homeJob.id)?.source);
-          if (turn) (turn.bgTriggers ??= []).push(bgTrigger);
+          if (turn) {
+            turn.bgTriggers ??= [];
+            turn.bgTriggers.push(bgTrigger);
+          }
         }
         this.store.updateJob(homeJob.id, {
           ...(input.soul !== undefined ? { soul: explicitSoul ?? null } : {}),
@@ -4770,13 +4772,16 @@ export class AgentRunner {
     const input = queued ?? active?.source;
     if (!input) return;
     input.hadSteer = true;
-    if (files.inlineImages.length) {
+    if (!queued && active?.conv && !active.finishing) {
+      this.admitSteers(active, active.conv, {
+        ...message,
+        seq: ev.seq,
+        images: files.inlineImages,
+        reconfigure: reconfigure || files.stagedFiles.length > 0,
+      });
+    } else if (files.inlineImages.length) {
       input.pendingImages ??= new Map();
       input.pendingImages.set(ev.seq, files.inlineImages);
-    }
-    if (!queued && active?.conv && !active.finishing) {
-      if (reconfigure || files.stagedFiles.length) active.reconfigure = true;
-      this.admitSteers(active, active.conv);
     }
   }
 
@@ -4818,7 +4823,8 @@ export class AgentRunner {
     }
   }
 
-  private async configureLiveChat(job: AgentJobRow, conv: Conversation) {
+  private async configureLiveChat(job: AgentJobRow, conv: Conversation, signal: AbortSignal) {
+    signal.throwIfAborted();
     const jobId = job.id;
     const comp = this.resolveComputerContext(job);
     const sandbox = this.getSandbox();
@@ -4839,9 +4845,9 @@ export class AgentRunner {
       });
     }
     if (this.active.get(jobId)?.workspaceUsed && updates.length > 0 && sandbox?.stageFiles) {
-      await sandbox.stageFiles(comp.sessionId, updates, this.readSandboxTimeoutMs(), new AbortController().signal).catch(() => undefined);
+      await sandbox.stageFiles(comp.sessionId, updates, this.readSandboxTimeoutMs(), signal).catch(() => undefined);
     }
-    await conv.configure(this.conversationSettings(job), BACKGROUND_CONTEXT);
+    await conv.configure(this.conversationSettings(job), withAbortSignal(signal, BACKGROUND_CONTEXT));
   }
 
   private admitInput(conv: Conversation, job: AgentJobRow, seq: number | undefined, draft: InputSubmissionDraft, ctx = BACKGROUND_CONTEXT) {
@@ -4869,61 +4875,69 @@ export class AgentRunner {
     }, ctx);
   }
 
-  private admitSteers(turn: TurnExecutionScope, conv: Conversation) {
-    if (turn.admitting) return;
+  private admitSteers(
+    turn: TurnExecutionScope,
+    conv: Conversation,
+    live?: ReturnType<typeof parseFollowupInput> & {
+      seq: number;
+      uiLang: string | undefined;
+      images: readonly ImageContent[];
+      reconfigure: boolean;
+    },
+  ) {
     const { jobId, source, controller } = turn;
+    const job = this.store.getJob(jobId);
+    if (job?.state !== "running") return;
+    const inputs: (ReturnType<typeof parseFollowupInput> & { seq: number; uiLang?: string | undefined })[] = live ? [live] : [];
+    if (!live) {
+      for (const event of this.store.eventsAfter(jobId, job.submittedEventSeq)) {
+        if (event.kind !== "user" && event.kind !== "steer") continue;
+        const data = asObject(JSON.parse(event.data));
+        if (typeof data?.resumeSeq === "number" || typeof data?.text !== "string") continue;
+        const parsed = parseFollowupInput(data.text.trim(), data.whenBusy);
+        if (!parsed.text) continue;
+        const prev = inputs.at(-1);
+        const merge = source.approvalWake?.callId.startsWith("inputs-") && prev?.whenBusy === "steer" && parsed.whenBusy === "steer";
+        const uiLang = typeof data.uiLang === "string" ? normalizeUiLang(data.uiLang) : merge ? prev.uiLang : undefined;
+        if (merge) inputs.pop();
+        inputs.push({
+          text: merge ? [prev.text, parsed.text].join("\n\n") : parsed.text,
+          whenBusy: parsed.whenBusy,
+          seq: event.seq,
+          ...(uiLang ? { uiLang } : {}),
+        });
+      }
+    }
+    const last = inputs.at(-1);
+    if (!last) return;
+    source.hadSteer = true;
+    turn.toolRepeat = undefined;
     const ctx = withAbortSignal(controller.signal, BACKGROUND_CONTEXT);
-    turn.admitting = Promise.resolve().then(async () => {
+    const admission = Promise.resolve(turn.admitting).then(async () => {
       try {
-        while (!this.isTurnStopped(turn)) {
+        controller.signal.throwIfAborted();
+        await this.store.persist();
+        if (this.isTurnStopped(turn)) return;
+        const attachments = this.pendingBootstraps.get(jobId);
+        if (attachments?.stagedFiles.length) await this.stagePendingAttachments(job, controller.signal);
+        controller.signal.throwIfAborted();
+        await markGardenRevisionIfSelected(conv, job.plugins, attachments?.turnAttachments);
+        if (live?.reconfigure) await this.configureLiveChat(job, conv, controller.signal);
+        for (const { text, whenBusy, seq, uiLang } of inputs) {
+          if (this.isTurnStopped(turn)) return;
           controller.signal.throwIfAborted();
-          const job = this.store.getJob(jobId);
-          if (job?.state !== "running") return;
-          const inputs: (ReturnType<typeof parseFollowupInput> & { seq: number; uiLang?: string })[] = [];
-          for (const event of this.store.eventsAfter(jobId, job.submittedEventSeq)) {
-            if (event.kind !== "user" && event.kind !== "steer") continue;
-            const data = asObject(JSON.parse(event.data));
-            if (typeof data?.resumeSeq === "number" || typeof data?.text !== "string") continue;
-            const parsed = parseFollowupInput(data.text.trim(), data.whenBusy);
-            if (!parsed.text) continue;
-            const prev = inputs.at(-1);
-            const merge = source.approvalWake?.callId.startsWith("inputs-") && prev?.whenBusy === "steer" && parsed.whenBusy === "steer";
-            const uiLang = typeof data.uiLang === "string" ? normalizeUiLang(data.uiLang) : merge ? prev.uiLang : undefined;
-            if (merge) inputs.pop();
-            inputs.push({
-              text: merge ? [prev.text, parsed.text].join("\n\n") : parsed.text,
-              whenBusy: parsed.whenBusy,
-              seq: event.seq,
-              ...(uiLang ? { uiLang } : {}),
-            });
-          }
-          const last = inputs.at(-1);
-          if (!last) return;
-          source.hadSteer = true;
-          turn.toolRepeat = undefined;
-          const reconfigure = turn.reconfigure;
-          delete turn.reconfigure;
-          await this.store.persist();
-          const attachments = this.pendingBootstraps.get(jobId);
-          if (attachments?.stagedFiles.length) await this.stagePendingAttachments(job, controller.signal);
-          await markGardenRevisionIfSelected(conv, job.plugins, attachments?.turnAttachments);
-          if (reconfigure) await this.configureLiveChat(job, conv);
-          for (const { text, whenBusy, seq, uiLang } of inputs) {
-            if (this.isTurnStopped(turn)) return;
-            controller.signal.throwIfAborted();
-            const images = source.pendingImages?.get(seq);
-            const content: UserMessage["content"] = images ? [{ type: "text", text }, ...images] : text;
-            await this.admitInput(
-              conv,
-              job,
-              seq,
-              { type: "input", content, whenBusy, ...(uiLang ? { entry: { kind: "pol.user", data: uiLang } } : {}) },
-              ctx,
-            );
-            source.pendingImages?.delete(seq);
-          }
-          if (!this.isTurnStopped(turn)) this.store.updateJob(jobId, { submittedEventSeq: last.seq, updatedAt: this.now() });
+          const images = live?.images ?? source.pendingImages?.get(seq);
+          const content: UserMessage["content"] = images?.length ? [{ type: "text", text }, ...images] : text;
+          await this.admitInput(
+            conv,
+            job,
+            seq,
+            { type: "input", content, whenBusy, ...(uiLang ? { entry: { kind: "pol.user", data: uiLang } } : {}) },
+            ctx,
+          );
+          source.pendingImages?.delete(seq);
         }
+        if (!this.isTurnStopped(turn)) this.store.updateJob(jobId, { submittedEventSeq: last.seq, updatedAt: this.now() });
       } catch (err) {
         if (controller.signal.aborted || this.disposed) return;
         controller.abort(
@@ -4932,9 +4946,10 @@ export class AgentRunner {
             : new AgentInterruption("incomplete", "The new message could not be applied. Retry to continue."),
         );
       } finally {
-        delete turn.admitting;
+        if (turn.admitting === admission) delete turn.admitting;
       }
     });
+    turn.admitting = admission;
   }
 
   approve(asker: string, input: ApproveJobInput): { readonly job: string; readonly state: AgentJobState } {
@@ -5482,9 +5497,10 @@ export class AgentRunner {
     void queueFor(this.jobs, jobId)
       .add(async () => {
         await Promise.resolve();
+        await Promise.all([this.store.persist(), this.pendingAborts.get(jobId)]);
         if (this.disposed || this.shuttingDown || cancel.signal.aborted) return;
         await queueFor(this.payers, payer, Math.max(1, readLive(this.limits.maxPerPerson))).add(
-          () => this.slots.add(() => this.launchTurn(input), options),
+          () => this.slots.add(() => this.executeTurn(input), options),
           options,
         );
       }, options)
@@ -5514,40 +5530,6 @@ export class AgentRunner {
     const keyVal = this.keys.key?.trim();
     const safeMsg = keyVal && rawMsg.includes(keyVal) ? rawMsg.split(keyVal).join("[redacted]") : rawMsg;
     return new SvcFailure("busy", safeMsg);
-  }
-
-  private async launchTurn(item: TurnInput): Promise<void> {
-    if (this.disposed || this.shuttingDown || this.pending.get(item.jobId)?.input !== item) return;
-    this.pending.delete(item.jobId);
-    const scope: TurnExecutionScope = {
-      turnRoutes: new Map(),
-      parked: new AbortController(),
-      touchActivity: () => undefined,
-      clearWatchdog: () => undefined,
-      startedAtMs: this.now(),
-      finishing: false,
-      cancelled: false,
-      toolRecovery: this.createTurnToolRecovery(),
-      runId: randomUUID(),
-      jobId: item.jobId,
-      payer: item.payer,
-      source: item,
-      controller: new AbortController(),
-      timing: startTurnTiming(item.jobId, item.promptSeq ?? this.store.getJob(item.jobId)?.submittedEventSeq ?? 0, item.receivedAt),
-      workspaceDirty: false,
-      committingDelivery: false,
-    };
-    this.active.set(item.jobId, scope);
-    scope.timing.mark("execution");
-    try {
-      await this.executeTurn(item, scope);
-    } finally {
-      scope.clearWatchdog();
-      await scope.admitting;
-      this.releaseRecovery(item.jobId);
-      this.active.delete(item.jobId);
-      scope.timing.finish(this.disposed ? "cancelled" : (this.store.getJob(item.jobId)?.state ?? "interrupted"));
-    }
   }
 
   private turnEvents(jobId: string): readonly AgentEventRow[] {
@@ -5645,12 +5627,14 @@ export class AgentRunner {
     return `Continue the interrupted task (${typeof request === "string" && request.trim() ? request : job.ask}) from its last confirmed progress.${progress}`;
   }
 
-  private async executeTurn(item: TurnInput, activeTurn: TurnExecutionScope): Promise<void> {
-    await this.store.persist();
-    const pendingAbort = this.pendingAborts.get(item.jobId);
-    if (pendingAbort) await pendingAbort;
+  private async executeTurn(item: TurnInput): Promise<void> {
+    if (this.disposed || this.shuttingDown || this.pending.get(item.jobId)?.input !== item) return;
+    this.pending.delete(item.jobId);
     const job = this.store.getJob(item.jobId);
-    if (!job || this.isTurnStopped(activeTurn)) return;
+    if (!job || (job.state !== "queued" && job.state !== "running")) {
+      this.releaseRecovery(item.jobId);
+      return;
+    }
 
     let livenessTimer: ReturnType<typeof setTimeout> | undefined;
     const clearLivenessWatchdog = () => {
@@ -5674,8 +5658,26 @@ export class AgentRunner {
       }, idleLimitMs);
       livenessTimer.unref?.();
     };
-    activeTurn.touchActivity = armLivenessWatchdog;
-    activeTurn.clearWatchdog = clearLivenessWatchdog;
+    const activeTurn: TurnExecutionScope = {
+      turnRoutes: new Map(),
+      parked: new AbortController(),
+      touchActivity: armLivenessWatchdog,
+      clearWatchdog: clearLivenessWatchdog,
+      startedAtMs: this.now(),
+      finishing: false,
+      cancelled: false,
+      toolRecovery: this.createTurnToolRecovery(),
+      runId: randomUUID(),
+      jobId: item.jobId,
+      payer: item.payer,
+      source: item,
+      controller: new AbortController(),
+      timing: startTurnTiming(item.jobId, item.promptSeq ?? job.submittedEventSeq, item.receivedAt),
+      workspaceDirty: false,
+      committingDelivery: false,
+    };
+    this.active.set(item.jobId, activeTurn);
+    activeTurn.timing.mark("execution");
     armLivenessWatchdog();
 
     const emitTurnFinished = async (
@@ -5920,7 +5922,7 @@ export class AgentRunner {
       try {
         if (activeTurn.workspaceUsed && this.pendingBootstraps.get(job.id)?.stagedFiles.length) {
           await this.stagePendingAttachments(latestJob, activeTurn.controller.signal);
-          await this.configureLiveChat(this.store.getJob(job.id) ?? latestJob, conv);
+          await this.configureLiveChat(this.store.getJob(job.id) ?? latestJob, conv, activeTurn.controller.signal);
         }
         const waiting = withAbortSignal(AbortSignal.any([activeTurn.controller.signal, activeTurn.parked.signal]), BACKGROUND_CONTEXT);
 
@@ -5952,7 +5954,7 @@ export class AgentRunner {
             acceptSteers();
           } else if (item.approvalWake) {
             acceptSteers(admitted?.seq);
-            await activeTurn.admitting;
+            while (activeTurn.admitting) await activeTurn.admitting;
             activeTurn.controller.signal.throwIfAborted();
             const { taskId, signalCallId, decision } = item.approvalWake;
             if (taskId === undefined) throw new SvcFailure("conflict", "This approval has no matching task.");
@@ -6282,28 +6284,35 @@ export class AgentRunner {
       await notifyComplete(outcome.state, { error: failure.message });
     } finally {
       clearLivenessWatchdog();
-      delete activeTurn.streamDraft;
-      await activeTurn.workspaceReady?.catch(() => undefined);
-      if (!this.disposed) {
-        const releasedKey = activeTurn.computerLease?.computerKey;
-        this.releaseTurnComputerLease(activeTurn);
-        if (releasedKey && this.dirtySharedComputers.has(releasedKey)) {
-          await this.flushComputerCheckpoint(releasedKey).catch(() => undefined);
+      try {
+        delete activeTurn.streamDraft;
+        await activeTurn.workspaceReady?.catch(() => undefined);
+        if (!this.disposed) {
+          const releasedKey = activeTurn.computerLease?.computerKey;
+          this.releaseTurnComputerLease(activeTurn);
+          if (releasedKey && this.dirtySharedComputers.has(releasedKey)) {
+            await this.flushComputerCheckpoint(releasedKey).catch(() => undefined);
+          }
+        } else if (activeTurn.computerLease) {
+          clearInterval(activeTurn.computerLease.timer);
+          delete activeTurn.computerLease;
         }
-      } else if (activeTurn.computerLease) {
-        clearInterval(activeTurn.computerLease.timer);
-        delete activeTurn.computerLease;
+        const finSessionId = activeTurn.sandboxSessionId ?? (!this.disposed ? this.resolveComputerContext(job).sessionId : job.id);
+        if (
+          !this.liveSandboxSessions.has(finSessionId) &&
+          !this.disposed &&
+          this.store.getJob(job.id)?.state === "done" &&
+          !this.pending.has(job.id)
+        ) {
+          this.pendingBootstraps.delete(job.id);
+        }
+        activeTurn.heldWorkspace?.releaseSession?.(finSessionId);
+      } finally {
+        await activeTurn.admitting;
+        this.releaseRecovery(job.id);
+        this.active.delete(job.id);
+        activeTurn.timing.finish(this.disposed ? "cancelled" : (this.store.getJob(job.id)?.state ?? "interrupted"));
       }
-      const finSessionId = activeTurn.sandboxSessionId ?? (!this.disposed ? this.resolveComputerContext(job).sessionId : job.id);
-      if (
-        !this.liveSandboxSessions.has(finSessionId) &&
-        !this.disposed &&
-        this.store.getJob(job.id)?.state === "done" &&
-        !this.pending.has(job.id)
-      ) {
-        this.pendingBootstraps.delete(job.id);
-      }
-      activeTurn.heldWorkspace?.releaseSession?.(finSessionId);
     }
   }
 
