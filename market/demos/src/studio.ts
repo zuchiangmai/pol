@@ -2399,7 +2399,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       } else {
         access.remember();
         if (resolveTargetTask(target.job) === target && res.state !== target.state) await upsertTask(accepted(target, res.state));
-        // A queued turn can race the preceding turn’s closing frame.
         if (res.state !== "queued" && needsWatch(res)) wakeActiveJob(target.job);
         else void followJob(target.job);
       }

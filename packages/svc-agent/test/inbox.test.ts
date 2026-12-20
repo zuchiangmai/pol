@@ -1686,6 +1686,34 @@ test("identical pending messages follow their own language only when Pi places t
   expect(h.systems.map((system) => /UI language: (\S+)/.exec(system)?.[1])).toEqual(["en", "th", "fr"]);
 });
 
+test("live steering reaches the Pi inbox without reconstructing input from the display log", async () => {
+  let job = "";
+  let reads = 0;
+  const h = await mount(workspace(), async (prompt) => {
+    if (prompt !== "Original") return {};
+    const id = await h.store.homeConversation(job);
+    if (!id) throw new Error("Missing conversation");
+    const storage = await h.store.openDurableStorage();
+    const spy = vi.spyOn(h.store, "eventsAfter");
+    try {
+      h.runner.say(asker, job, "Correction");
+      h.runner.say(asker, job, "/followup Later");
+      await vi.waitFor(async () => {
+        const page = await storage.scanSubmissions({ conversationId: id }, 8, undefined, BACKGROUND_CONTEXT);
+        expect(page.items.filter((item) => item.type === "input" && item.status === "queued")).toHaveLength(2);
+      });
+      reads = spy.mock.calls.filter(([key, after]) => key === job && after && after > 0).length;
+    } finally {
+      spy.mockRestore();
+    }
+    return {};
+  });
+  job = h.runner.start(asker, { ...home, ask: "Original" }).job;
+  await h.runner.drain();
+  expect(h.userTurns.at(-1)).toEqual(["Original", "Correction", "Later"]);
+  expect(reads).toBe(0);
+});
+
 test("repeated text keeps separate queue positions even when the client resends its unchanged context", async () => {
   const context = { soul: "Be brief", pluginSchemas: "{}" };
   let job = "";

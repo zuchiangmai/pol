@@ -197,18 +197,11 @@ export function madeBlobs(storage: Storage, marks: string): MadeBlobs {
       }
       for (const n of names) {
         const mark = join(dir, n);
-        let at: number;
-        try {
-          at = madeAt(mark);
-        } catch {
-          continue;
-        }
-        if (at >= before) continue;
         let cid: Cid;
         try {
           cid = Cid.parse(n);
+          if (cid.toString() !== n || madeAt(mark) >= before) continue;
         } catch {
-          rmSync(mark, { force: true });
           continue;
         }
         if (referrers(storage, cid).length === 0) rmSync(blobPath(storage.root, cid), { force: true });

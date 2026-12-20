@@ -150,7 +150,10 @@ test("only a newly queued turn reopens the stream when a send receipt arrives af
       ...frame,
       state: "done",
       text: "Ready",
-      events: [{ ...user, kind: "steer", seq: 2 }, { ...reply, seq: 3 }],
+      events: [
+        { ...user, kind: "steer", seq: 2 },
+        { ...reply, seq: 3 },
+      ],
     });
     return { job, state: "running" };
   });

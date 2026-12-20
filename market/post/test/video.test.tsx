@@ -470,7 +470,7 @@ test("PostPage renders Archive video filter, video duration & poster in draft an
         createEventDraft: async () => "d5",
         backTo: (fb) => fb,
         splitTextToSegments: async (_, tx) => [tx],
-        sub: "",
+        sub: "write",
         t: appWords("post"),
       }),
     );

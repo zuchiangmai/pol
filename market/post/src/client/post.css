@@ -3558,6 +3558,6 @@
 }
 
 @media (max-width: 380px) {
-  .ps-edition-row { grid-template-columns: 1fr; }
+  .ps-edition-row { grid-template-columns: minmax(0,1fr) 105px; gap: 8px; }
   .ps-edition-row .ui-select { width: 100%; max-width: 100%; }
 }

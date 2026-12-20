@@ -14947,6 +14947,135 @@
     },
     {
       "s": "Select a Recap or Article to import as an article draft."
+    },
+    {
+      "s": "Photo & Text"
+    },
+    {
+      "s": "Podcast"
+    },
+    {
+      "s": "Publishing History"
+    },
+    {
+      "s": "Draft Language"
+    },
+    {
+      "s": "Channel Accounts"
+    },
+    {
+      "s": "Calendar"
+    },
+    {
+      "s": "Content"
+    },
+    {
+      "s": "Theme"
+    },
+    {
+      "s": "Settings"
+    },
+    {
+      "s": "Opening…"
+    },
+    {
+      "s": "Recent Edits"
+    },
+    {
+      "s": "Search content, speakers or events…"
+    },
+    {
+      "s": "Previous Month"
+    },
+    {
+      "s": "Next Month"
+    },
+    {
+      "s": "Posts Only"
+    },
+    {
+      "s": "Events & Posts"
+    },
+    {
+      "s": "Nothing on this day."
+    },
+    {
+      "s": "No matches."
+    },
+    {
+      "s": "No published posts yet."
+    },
+    {
+      "s": "No content yet."
+    },
+    {
+      "s": "Clear Filters"
+    },
+    {
+      "s": "Covers"
+    },
+    {
+      "s": "List"
+    },
+    {
+      "s": "Link Account"
+    },
+    {
+      "s": "Prepare Drafts"
+    },
+    {
+      "s": "Connect ZuPost"
+    },
+    {
+      "s": "Couldn’t open this item."
+    },
+    {
+      "s": "Untitled"
+    },
+    {
+      "s": "Search"
+    },
+    {
+      "s": "Saving…"
+    },
+    {
+      "s": "Saved"
+    },
+    {
+      "s": "Couldn’t save"
+    },
+    {
+      "s": "Details"
+    },
+    {
+      "s": "Insert Materials"
+    },
+    {
+      "s": "Subtitle"
+    },
+    {
+      "s": "Get ZuPost"
+    },
+    {
+      "s": "Install ZuPost in this browser, then return to link your accounts. You can keep editing here."
+    },
+    {
+      "s": "No name"
+    },
+    {
+      "s": "This language version is unavailable. Refresh the article and try again."
+    },
+    {
+      "s": "Use an article block for this attachment."
+    },
+    {
+      "s": "Draft Only"
+    },
+    {
+      "s": "Choose a supported file up to 64 MB."
+    },
+    {
+      "s": "Temporary draft. Refreshing clears it."
     }
   ],
   "spaces": [

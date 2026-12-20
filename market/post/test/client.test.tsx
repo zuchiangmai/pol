@@ -138,9 +138,28 @@ test("post interface plugin registers into main when model arrives and unregiste
 
   frame.open("post");
   await vi.waitFor(() => expect(frame.box.textContent).toContain("Hello decentralized publishing"));
-  expect(frame.box.querySelector(".v2bar")).not.toBeNull();
+  expect(frame.box.querySelector(".v2bar")).toBeNull();
+  const switcher = frame.box.querySelector<HTMLButtonElement>(".ps-home-rail .city-switch");
+  expect(switcher?.getAttribute("title")).toBe("Switch App");
+  expect(switcher?.textContent).toContain("Post");
+  switcher!.click();
+  await vi.waitFor(() => expect(document.querySelector(".city-switch-pop .city-switch-home")).not.toBeNull());
+  switcher!.click();
+  await vi.waitFor(() => expect(document.querySelector(".city-switch-pop")).toBeNull());
   expect(frame.box.querySelector("[data-home]")).toBeNull();
-  expect(frame.box.textContent).toContain("Sources");
+  expect(frame.box.querySelector(".ps-home")).not.toBeNull();
+  frame.box.querySelector<HTMLButtonElement>(".ps-home-card")!.click();
+  await vi.waitFor(() => expect(frame.box.querySelector(".ps-writing-head")).not.toBeNull());
+  frame.box.querySelector<HTMLButtonElement>(".ps-writing-head button")!.click();
+  await vi.waitFor(() => expect(frame.box.querySelector(".ps-home")).not.toBeNull());
+  const openStudio = async () => {
+    frame.box.querySelector<HTMLButtonElement>('.ps-home-foot [aria-label="Settings"]')!.click();
+    await vi.waitFor(() => expect(document.querySelector(".ps-home-menu")).not.toBeNull());
+    const studio = [...document.querySelectorAll<HTMLButtonElement>(".ps-home-menu button")].find((b) => b.textContent === "Studio");
+    studio!.click();
+  };
+  await openStudio();
+  await vi.waitFor(() => expect(frame.box.textContent).toContain("Sources"));
   expect(frame.box.textContent).toContain("Drafts");
   expect(frame.box.textContent).toContain("Studio");
 
@@ -278,6 +297,8 @@ test("post interface plugin registers into main when model arrives and unregiste
   await appAudio;
   await vi.waitFor(() => expect(hasMainEntry(root, "post")).toBe(true));
   frame.open("post");
+  await vi.waitFor(() => expect(frame.box.querySelector(".ps-home")).not.toBeNull());
+  await openStudio();
   await vi.waitFor(() => expect(frame.box.querySelector(".ps-seg-btn")).not.toBeNull());
   const sourcesTab = [...frame.box.querySelectorAll(".ps-seg-btn")].find((b) => b.textContent?.startsWith("Sources")) as HTMLButtonElement;
   sourcesTab.click();
