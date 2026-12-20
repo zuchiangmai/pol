@@ -210,7 +210,9 @@ export function createCityWork(host: WorkHost) {
     if (!coordinator || coordinator === city || !host.isCoordinator(coordinator)) return;
     const { state, revision } = store.rosters.read({ city, owner: coordinator });
     const roster = parseAssistantRoster(state);
-    if (!roster?.main || !roster.bots.some((b) => b.id === roster.main && !b.removed)) return;
+    if (!roster?.main) return;
+    const selected = roster.bots.find((bot) => bot.id === roster.main);
+    if (selected?.removed || (!selected && roster.main !== "pol")) return;
     return { bot: roster.main, revision };
   }
 
