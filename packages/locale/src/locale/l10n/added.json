@@ -22753,6 +22753,102 @@
     },
     {
       "s": "Visibility"
+    },
+    {
+      "s": "Needs your attention"
+    },
+    {
+      "s": "Confirm Stop"
+    },
+    {
+      "s": "Stop Task"
+    },
+    {
+      "s": "Stop this task without changing the recording?"
+    },
+    {
+      "s": "City Board"
+    },
+    {
+      "s": "Open Assistant"
+    },
+    {
+      "s": "Open Archive"
+    },
+    {
+      "s": "Show Less"
+    },
+    {
+      "s": "This task is unavailable."
+    },
+    {
+      "s": "Assigning editor"
+    },
+    {
+      "s": "Replay agent"
+    },
+    {
+      "s": "Asking an assistant"
+    },
+    {
+      "s": "Needs attention"
+    },
+    {
+      "s": "Review needed"
+    },
+    {
+      "s": "In progress"
+    },
+    {
+      "s": "Queued"
+    },
+    {
+      "s": "Processing"
+    },
+    {
+      "s": "Ready"
+    },
+    {
+      "s": "Waiting"
+    },
+    {
+      "s": "Check quality"
+    },
+    {
+      "s": "Slides needed"
+    },
+    {
+      "s": "Recording needed"
+    },
+    {
+      "s": "Check recording"
+    },
+    {
+      "s": "Draft ready for review"
+    },
+    {
+      "s": "Preparing draft"
+    },
+    {
+      "s": "Couldn’t prepare draft"
+    },
+    {
+      "s": "Unassigned"
+    },
+    {
+      "s": "Revoked"
+    },
+    {
+      "s": "Active"
+    },
+    {
+      "s": "Tested"
+    },
+    {
+      "s": "Completed"
+    },
+    {
+      "s": "Stopped"
     }
   ]
 }

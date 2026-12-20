@@ -1,4 +1,4 @@
-import type { ActionOutcome } from "@pol/app-kit";
+import { type ActionOutcome, cityWorkStatus } from "@pol/app-kit";
 import type { BoardAgent, BoardRule, BoardSnapshot, BoardTask } from "@pol/contract/svc/workflow";
 import type { BoundCommands } from "@pol/ui/helpers";
 import type { ReactNode } from "react";
@@ -19,61 +19,7 @@ export interface Panel {
   go: (path: string) => void;
   run: (call: () => Promise<ActionOutcome<unknown>>, after?: () => void) => Promise<void>;
 }
-export function status(t: T, key: string) {
-  switch (key) {
-    case "active":
-      return t("Active");
-    case "paused":
-      return t("Paused");
-    case "revoked":
-      return t("Revoked");
-    case "draft":
-      return t("Draft");
-    case "previewed":
-      return t("Tested");
-    case "running":
-      return t("In progress");
-    case "consulting":
-      return t("Asking an assistant");
-    case "waiting_review":
-      return t("Review needed");
-    case "waiting":
-      return t("Waiting");
-    case "processing":
-      return t("Processing");
-    case "quality_hold":
-      return t("Check quality");
-    case "ready":
-      return t("Ready");
-    case "unassigned":
-      return t("Unassigned");
-    case "needs_recording":
-      return t("Recording needed");
-    case "needs_slides":
-      return t("Slides needed");
-    case "needs_check":
-      return t("Check recording");
-    case "writing":
-      return t("Preparing draft");
-    case "review":
-      return t("Draft ready for review");
-    case "failed":
-      return t("Couldn’t prepare draft");
-    case "published":
-      return t("Published");
-    case "needs_attention":
-      return t("Needs attention");
-    case "queued":
-      return t("Queued");
-    case "completed":
-      return t("Completed");
-    case "stopped":
-    case "terminated":
-      return t("Stopped");
-    default:
-      return key;
-  }
-}
+export const status = cityWorkStatus;
 export function Badge({ t, value }: { t: T; value: string }) {
   return (
     <span className="cb-badge" data-state={value}>
