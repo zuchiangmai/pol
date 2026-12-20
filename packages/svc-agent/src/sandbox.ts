@@ -1104,6 +1104,19 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     return `digest=$(if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi < ${shellQuote(path)}) && test "\${digest%% *}" = "${expected}"`;
   }
 
+  function stageGuards(paths: readonly string[]): string {
+    const checks = new Set([WORKSPACE_ROOT]);
+    for (const path of paths) {
+      let current: string = WORKSPACE_ROOT;
+      for (const part of path.slice(WORKSPACE_ROOT.length + 1).split("/")) {
+        if (!part) continue;
+        current += `/${part}`;
+        checks.add(current);
+      }
+    }
+    return Array.from(checks, (path) => `test ! -L ${shellQuote(path)}`).join(" && ");
+  }
+
   async function matchingFiles(
     files: readonly {
       readonly absPath: string;
@@ -1126,9 +1139,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     for (const [i, file] of files.entries()) {
       if (!file.reuseIfUnchanged) continue;
       const path = shellQuote(file.absPath);
-      const guards = [];
-      for (let p = file.absPath; p !== "/workspace"; p = posix.dirname(p)) guards.push(`test ! -L ${shellQuote(p)}`);
-      const check = `if ${guards.reverse().join(" && ")} && test -f ${path} && ${verifyBytes(file.absPath, file.bytes)}; then echo ${i}; fi\n`;
+      const check = `if ${stageGuards([file.absPath])} && test -f ${path} && ${verifyBytes(file.absPath, file.bytes)}; then echo ${i}; fi\n`;
       const bytes = Buffer.byteLength(shellQuote(check));
       if (bytes > STAGE_BASE64_CHUNK_BYTES) continue;
       if (scriptBytes + bytes > STAGE_BASE64_CHUNK_BYTES) await flush();
@@ -1429,6 +1440,8 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
           const temp = shellQuote(stage);
           const tempGz = shellQuote(gzStage);
           const dest = shellQuote(item.absPath);
+          const guards = stageGuards(item.gzipped ? [item.absPath, stage, gzStage] : [item.absPath, stage]);
+          const guardedSend = (script: string) => send(`${guards} && ${script}`);
           const setup = `${ENSURE_WORKSPACE_SH} && mkdir -p ${shellQuote(item.dirPath)} && umask 077 && set -C`;
           const commit = `${verifyBytes(stage, item.bytes)} && test ! -d ${dest} && mv -f ${temp} ${dest}`;
           try {
@@ -1436,18 +1449,18 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
               const decode = item.gzipped
                 ? `printf %s ${shellQuote(chunks[0] ?? "")} | base64 -d | gzip -dc > ${temp}`
                 : `printf %s ${shellQuote(chunks[0] ?? "")} | base64 -d > ${temp}`;
-              await send(`${setup} && ${decode} && ${commit}`);
+              await guardedSend(`${setup} && ${decode} && ${commit}`);
             } else if (item.gzipped) {
-              await send(`${setup} && : > ${tempGz}`);
-              await writeParts(chunks, gzStage, (STAGE_BASE64_CHUNK_BYTES * 3) / 4, send, perFileLimit);
-              await send(`gzip -dc ${tempGz} > ${temp} && rm -f ${tempGz} && ${commit}`);
+              await guardedSend(`${setup} && : > ${tempGz}`);
+              await writeParts(chunks, gzStage, (STAGE_BASE64_CHUNK_BYTES * 3) / 4, guardedSend, perFileLimit);
+              await guardedSend(`gzip -dc ${tempGz} > ${temp} && rm -f ${tempGz} && ${commit}`);
             } else {
-              await send(`${setup} && : > ${temp}`);
-              await writeParts(chunks, stage, (STAGE_BASE64_CHUNK_BYTES * 3) / 4, send, perFileLimit);
-              await send(commit);
+              await guardedSend(`${setup} && : > ${temp}`);
+              await writeParts(chunks, stage, (STAGE_BASE64_CHUNK_BYTES * 3) / 4, guardedSend, perFileLimit);
+              await guardedSend(commit);
             }
           } catch (error) {
-            await send(item.gzipped ? `rm -f ${temp} ${tempGz}` : `rm -f ${temp}`).catch(() => undefined);
+            await guardedSend(item.gzipped ? `rm -f ${temp} ${tempGz}` : `rm -f ${temp}`).catch(() => undefined);
             throw error;
           }
         };
@@ -1499,32 +1512,17 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
           }
         }
 
-        const clearAncestors = [
-          ...new Set(
-            clearResolved.flatMap((d) => {
-              const parts = d.relPath.split("/").filter(Boolean);
-              const ancestors: string[] = [];
-              for (let i = 1; i < parts.length; i++) {
-                ancestors.push(`/workspace/${parts.slice(0, i).join("/")}`);
-              }
-              return ancestors;
-            }),
-          ),
-        ];
-        const clearClauses =
-          clearResolved.length > 0
-            ? [
-                ...clearAncestors.map((anc) => `test ! -L ${shellQuote(anc)}`),
-                `rm -rf -- ${clearResolved.map((d) => shellQuote(d.absPath)).join(" ")}`,
-              ].join(" && ")
-            : "";
+        const clearPaths = clearResolved.map((d) => d.absPath);
+        const ensurePaths = ensureResolved.map((d) => d.absPath);
+        const preparePaths = [...clearPaths, ...ensurePaths];
+        const clearPart = clearPaths.length ? ` && rm -rf -- ${clearPaths.map(shellQuote).join(" ")}` : "";
 
         const buildBatchScript = (
           batch: readonly EncodedEntry[],
           includeClear: boolean,
-        ): { readonly script: string; readonly temps: readonly string[] } => {
-          const clearPart = includeClear && clearClauses ? ` && ${clearClauses}` : "";
-          const extraDirs = includeClear ? ensureResolved.map((d) => d.absPath) : [];
+        ): { readonly script: string; readonly cleanup: string } => {
+          const guards = stageGuards([...(includeClear ? preparePaths : []), ...batch.map((item) => item.absPath)]);
+          const extraDirs = includeClear ? ensurePaths : [];
           const dirs = [...new Set([...extraDirs, ...batch.map((item) => item.dirPath)])].map(shellQuote).join(" ");
           const temps: string[] = [];
           const steps: string[] = [];
@@ -1538,13 +1536,13 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
               : `printf %s ${shellQuote(item.b64)} | base64 -d > ${temp}`;
             steps.push(`${decodeCmd} && ${verifyBytes(stage, item.bytes)} && test ! -d ${dest} && mv -f ${temp} ${dest}`);
           }
-          const script = `${ENSURE_WORKSPACE_SH}${clearPart} && mkdir -p ${dirs} && umask 077 && set -C && ${steps.join(" && ")}`;
-          return { script, temps };
+          const script = `${guards} && ${ENSURE_WORKSPACE_SH}${includeClear ? clearPart : ""} && mkdir -p ${dirs} && umask 077 && set -C && ${steps.join(" && ")}`;
+          return { script, cleanup: `${guards} && rm -f ${temps.join(" ")}` };
         };
 
-        if (small.length === 0 && (clearClauses || ensureResolved.length > 0)) {
-          const extraMkdir = ensureResolved.length > 0 ? ` && mkdir -p ${ensureResolved.map((d) => shellQuote(d.absPath)).join(" ")}` : "";
-          await send(`${ENSURE_WORKSPACE_SH}${clearClauses ? ` && ${clearClauses}` : ""}${extraMkdir}`);
+        if (small.length === 0 && preparePaths.length > 0) {
+          const extraMkdir = ensurePaths.length > 0 ? ` && mkdir -p ${ensurePaths.map(shellQuote).join(" ")}` : "";
+          await send(`${stageGuards(preparePaths)} && ${ENSURE_WORKSPACE_SH}${clearPart}${extraMkdir}`);
         } else if (small.length > 0) {
           const maxBatchBytes = Math.max(STAGE_BASE64_CHUNK_BYTES, BUNDLE_SINGLE_FILE_MAX_B64 + 2_048);
           const batches: EncodedEntry[][] = [];
@@ -1563,11 +1561,11 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
           if (current.length > 0) batches.push(current);
 
           const runBatch = async (batch: readonly EncodedEntry[], includeClear: boolean): Promise<void> => {
-            const { script, temps } = buildBatchScript(batch, includeClear);
+            const { script, cleanup } = buildBatchScript(batch, includeClear);
             try {
               await send(script);
             } catch (error) {
-              await send(`rm -f ${temps.join(" ")}`).catch(() => undefined);
+              await send(cleanup).catch(() => undefined);
               throw error;
             }
           };

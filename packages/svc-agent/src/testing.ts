@@ -294,6 +294,13 @@ function runStageCommit(dirs: VmDirs, src: string): FastSshReply | undefined {
 }
 
 function tryFastSsh(raw: string, dirs: VmDirs): FastSshReply | undefined {
+  while (raw.startsWith("test ! -L '")) {
+    const q = parseShellQuoted(raw, 10);
+    const local = resolveVmTarget(dirs, q.value);
+    if (!local || !raw.startsWith(" && ", q.end)) return undefined;
+    if (lstatSync(local, { throwIfNoEntry: false })?.isSymbolicLink()) return { stdout: "", stderr: "", exitCode: 1 };
+    raw = raw.slice(q.end + 4);
+  }
   if (raw === ENSURE_WORKSPACE_SH) {
     mkdirSync(dirs.workspace, { recursive: true });
     return { stdout: "", stderr: "", exitCode: 0 };
@@ -309,16 +316,6 @@ function tryFastSsh(raw: string, dirs: VmDirs): FastSshReply | undefined {
 
   if (raw.startsWith(STAGE_ENSURE_PREFIX)) {
     let pos = STAGE_ENSURE_PREFIX.length;
-    const noSymlinkLocals: string[] = [];
-    while (raw.startsWith("test ! -L '", pos)) {
-      const q = parseShellQuoted(raw, pos + 10);
-      const local = resolveVmTarget(dirs, q.value);
-      if (!local) return undefined;
-      noSymlinkLocals.push(local);
-      pos = q.end;
-      if (raw.startsWith(" && ", pos)) pos += 4;
-      else break;
-    }
     const clearLocals: string[] = [];
     if (raw.startsWith("rm -rf -- '", pos)) {
       pos += 10;
@@ -333,18 +330,11 @@ function tryFastSsh(raw: string, dirs: VmDirs): FastSshReply | undefined {
       }
       if (pos === raw.length) {
         mkdirSync(dirs.workspace, { recursive: true });
-        for (const anc of noSymlinkLocals) {
-          if (lstatSync(anc, { throwIfNoEntry: false })?.isSymbolicLink()) {
-            return { stdout: "", stderr: "", exitCode: 1 };
-          }
-        }
         for (const target of clearLocals) rmSync(target, { recursive: true, force: true });
         return { stdout: "", stderr: "", exitCode: 0 };
       }
       if (!raw.startsWith(" && ", pos)) return undefined;
       pos += 4;
-    } else if (noSymlinkLocals.length > 0) {
-      return undefined;
     }
 
     if (!raw.startsWith("mkdir -p '", pos)) return undefined;
@@ -425,11 +415,6 @@ function tryFastSsh(raw: string, dirs: VmDirs): FastSshReply | undefined {
       }
       if (steps.length === 0) return undefined;
       mkdirSync(dirs.workspace, { recursive: true });
-      for (const anc of noSymlinkLocals) {
-        if (lstatSync(anc, { throwIfNoEntry: false })?.isSymbolicLink()) {
-          return { stdout: "", stderr: "", exitCode: 1 };
-        }
-      }
       for (const target of clearLocals) rmSync(target, { recursive: true, force: true });
       for (const dirLocal of mkdirLocals) mkdirSync(dirLocal, { recursive: true });
       for (const step of steps) {

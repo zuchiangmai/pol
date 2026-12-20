@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Storage } from "@pol/host";
@@ -575,6 +575,49 @@ test("in-process PiVm stages multi-chunk and long UTF-8 paths without spawning s
     await shellSandbox.dispose?.();
   }
 });
+
+test.each([false, true])(
+  "staging never follows another assistant's directory or file aliases (shell %s)",
+  async (shell) => {
+    const root = workspace();
+    const vm = createPiVm(join(root, "guest"), shell ? { piBinDir: root } : {});
+    const sandbox = vm.sandbox();
+    const id = "team:fixture";
+    try {
+      await sandbox.ensureSession?.(id, 10000);
+      const dir = vm.vmDirs.get(sandbox.vmNameOf?.(id) ?? "")?.workspace;
+      if (!dir) throw new Error("missing fixture workspace");
+      const editor = join(dir, "bots", "editor"),
+        peer = join(dir, "bots", "peer");
+      mkdirSync(editor, { recursive: true });
+      mkdirSync(peer, { recursive: true });
+      writeFileSync(join(peer, "note.txt"), "peer-original");
+      symlinkSync("../peer", join(editor, "inputs"));
+      symlinkSync("../peer/note.txt", join(editor, "alias.txt"));
+      const path = "bots/editor/inputs/note.txt";
+      const bytes = Buffer.from("staged");
+      for (const file of [
+        { path, bytes, reuseIfUnchanged: true, clearDirs: ["bots/editor/.pol/skills"], ensureDirs: ["shared"] },
+        { path, bytes: randomBytes(90013) },
+        { path: "bots/editor/alias.txt", bytes },
+        { path: "bots/editor/.pol/SESSION.txt", bytes, ensureDirs: ["bots/editor/inputs/new"] },
+        { path: "bots/editor/.pol/SESSION.txt", bytes, clearDirs: ["bots/editor/inputs/note.txt"] },
+      ]) {
+        await expect(sandbox.stageFiles?.(id, [file], 10000)).rejects.toThrow();
+        expect(readFileSync(join(peer, "note.txt"), "utf8")).toBe("peer-original");
+        expect(readlinkSync(join(editor, "alias.txt"))).toBe("../peer/note.txt");
+        expect(existsSync(join(peer, "new"))).toBe(false);
+      }
+      rmSync(join(editor, "inputs"));
+      await sandbox.stageFiles?.(id, [{ path, bytes, ensureDirs: ["shared"] }], 10000);
+      expect(readFileSync(join(editor, "inputs", "note.txt"), "utf8")).toBe("staged");
+      expect(readFileSync(join(peer, "note.txt"), "utf8")).toBe("peer-original");
+    } finally {
+      await sandbox.dispose?.();
+    }
+  },
+  45000,
+);
 
 test("a read-only workspace turn skips re-exporting and preserves workspaceSeq", async () => {
   const root = workspace();
