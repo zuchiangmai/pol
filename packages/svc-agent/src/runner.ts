@@ -326,6 +326,7 @@ interface TurnInput {
   extraSteers?: SteerInput[];
   readonly isResume: boolean;
   readonly verifiedAnswer?: EntryId;
+  readonly recovered?: boolean;
   approvalWake?: ApprovalWake;
   readonly bgTrigger?: BackgroundBotTrigger;
   bgTriggers?: BackgroundBotTrigger[];
@@ -675,6 +676,7 @@ export class AgentRunner {
   private readonly jobs = new Map<string, PQueue>();
   private readonly pending = new Map<string, { input: TurnInput; cancel: AbortController }>();
   private readonly active = new Map<string, TurnExecutionScope>();
+  private readonly restoring = new Map<string, { promise: Promise<void>; resolve: () => void }>();
   private readonly pendingAborts = new Map<string, Promise<void>>();
   private readonly steers = new Map<string, PQueue>();
   private readonly pendingSteerUiLangs = new Map<string, Array<{ readonly text: string; readonly uiLang: string }>>();
@@ -737,8 +739,23 @@ export class AgentRunner {
     this.store.recoverRunning(this.city, bootNow);
     for (const job of this.store.listQueuedJobs(this.city)) {
       if (job.retryAt > bootNow) this.scheduleRetry(job.id, job.retryAt);
-      else this.enqueueTurn(this.recoverInput(job));
+      else {
+        if (job.conversationId !== undefined) {
+          this.convToJob.set(job.conversationId, job.id);
+          let resolve!: () => void;
+          const promise = new Promise<void>((done) => {
+            resolve = done;
+          });
+          this.restoring.set(job.id, { promise, resolve });
+        }
+        this.enqueueTurn(this.recoverInput(job));
+      }
     }
+  }
+
+  private releaseRecovery(id: string) {
+    this.restoring.get(id)?.resolve();
+    this.restoring.delete(id);
   }
 
   private queuePendingSteerUiLang(jobId: string, text: string, uiLang: string | undefined): void {
@@ -804,6 +821,7 @@ export class AgentRunner {
     const tail = events.findLast((event) => event.kind !== "checkpoint");
     const answer = tail?.kind === "assistant" ? asObject(JSON.parse(tail.data)) : undefined;
     return {
+      recovered: true,
       jobId: q.id,
       payer: q.payer,
       ...(answer?.verified === true && typeof answer.entryId === "number" ? { verifiedAnswer: answer.entryId as EntryId } : {}),
@@ -1648,9 +1666,13 @@ export class AgentRunner {
           meter: this.meter,
           ...(this.ledger ? { ledger: this.ledger } : {}),
           payerOf: (_convId, meta) => meta?.payer || meta?.owner || meta?.asker || "anonymous",
-          onToolStart: (_call, api, meta) => {
+          onToolStart: async (_call, api, meta) => {
             const jobId = this.resolveJobIdForConversation(api.conversationId, meta);
-            if (jobId) this.touchJobActivity(jobId);
+            if (!jobId) return;
+            await this.restoring.get(jobId)?.promise;
+            const state = this.store.getJob(jobId)?.state;
+            if (!this.active.has(jobId) && state !== "waiting_approval") throw new SvcFailure("closed", "This task is no longer running.");
+            this.touchJobActivity(jobId);
           },
           onAssistantResponse: async (message, api, meta) => {
             const jobId = this.resolveJobIdForConversation(api.conversationId, meta);
@@ -1919,7 +1941,13 @@ export class AgentRunner {
               return undefined;
             }
             const job = this.store.getJob(jobId);
-            if (!job) return undefined;
+            if (!job) return { block: "This task is no longer running." };
+            if (job.pendingTaskId === Number(info.taskId)) {
+              const existing = job.pending ?? parsePending(this.store.approvalEvents(job.id)[0]?.data ?? null);
+              if (existing?.tool === info.toolName && (existing.signalCallId ?? existing.callId) === info.callId) return undefined;
+              return { block: "The approved operation changed." };
+            }
+            if (!existingActive) return { block: "This task is no longer running." };
             const argsObj = (asObject(info.args) ?? {}) as Record<string, unknown>;
 
             let publishTargetKey: string | undefined;
@@ -2142,6 +2170,7 @@ export class AgentRunner {
         invoke: async (req) => {
           const convNum = req.sessionId ? Number(req.sessionId) : Number.NaN;
           const jobId = Number.isFinite(convNum) ? this.convToJob.get(convNum) : req.sessionId?.replace(/^child:\d+:/, "");
+          if (jobId) await this.restoring.get(jobId)?.promise;
           if (!jobId || !this.active.has(jobId) || this.store.getJob(jobId)?.state !== "running")
             throw new SvcFailure("closed", "This task is no longer running.");
           return this.callModelForJob(jobId, req, req.sessionId?.startsWith("child:"));
@@ -3776,6 +3805,10 @@ export class AgentRunner {
       const providerDoc = await tx.doc(ProviderDoc, convId);
       providerDoc.sessionId = job.id;
       const meta = await tx.doc(PolSessionMetaDoc, convId);
+      if (meta.jobId !== job.id || resetTurnMeta) {
+        delete meta.admission;
+        delete meta.approval;
+      }
       meta.jobId = job.id;
       meta.city = this.city;
       meta.asker = job.asker;
@@ -4741,7 +4774,7 @@ export class AgentRunner {
         return previous.id;
       }
       const id = await conv.admit(tx, { ...draft, requestId });
-      meta.admission = { id, digest };
+      meta.admission = { id, digest, ...(seq !== undefined ? { seq } : {}), ...(job.taskId ? { turn: job.taskId } : {}) };
       return id;
     }, ctx);
     const harness = this.store.runtime.harness;
@@ -4995,6 +5028,7 @@ export class AgentRunner {
     const queuedBg = queued?.input.bgTrigger;
     this.pending.delete(job.id);
     queued?.cancel.abort();
+    this.releaseRecovery(job.id);
     const deferredBgs = this.cancelRetry(job.id)?.triggers;
     this.pendingSteerUiLangs.delete(job.id);
     const activeTurn = this.active.get(job.id);
@@ -5049,8 +5083,10 @@ export class AgentRunner {
   }
 
   get(asker: string, jobId: string, after = 0) {
-    this.requireAccessible(asker, jobId);
-    return this.store.persist().then(() => this.store.transcript(this.requireAccessible(asker, jobId), Math.max(0, Math.trunc(after))));
+    const job = this.requireAccessible(asker, jobId);
+    const cursor = Math.max(0, Math.trunc(after));
+    if (job.state === "running" && !job.textRef && this.store.maxEventSeq(jobId) <= cursor) return this.store.transcript(job, cursor);
+    return this.store.persist().then(() => this.store.transcript(this.requireAccessible(asker, jobId), cursor));
   }
 
   list(asker: string, limit = 20, requestedOwner?: string, bot?: string): readonly AgentJobRow[] {
@@ -5276,6 +5312,7 @@ export class AgentRunner {
         if (owner && owner !== input) return;
         const failure = this.normalizeRunFailure(error);
         this.pending.delete(jobId);
+        this.releaseRecovery(jobId);
         const job = this.store.getJob(jobId);
         if (!job || (job.state !== "queued" && job.state !== "running")) return;
         const at = this.now();
@@ -5327,6 +5364,7 @@ export class AgentRunner {
       await this.executeTurn(item, scope);
     } finally {
       scope.clearWatchdog();
+      this.releaseRecovery(item.jobId);
       this.active.delete(item.jobId);
       scope.timing.finish(this.disposed ? "cancelled" : (this.store.getJob(item.jobId)?.state ?? "interrupted"));
     }
@@ -5573,7 +5611,7 @@ export class AgentRunner {
       const foreground = !job.queuedRoutine && !(item.bgTriggers ?? []).some((b) => b.kind === "routine");
       let latestJob = this.store.getJob(job.id) ?? job;
       const turnAttachments = this.pendingBootstraps.get(job.id)?.turnAttachments;
-      const resetTurnMeta = !item.isResume && !item.approvalWake && !changedMaterials;
+      const resetTurnMeta = !item.isResume && !item.approvalWake && !changedMaterials && !item.recovered;
       let conv = await this.ensureJobConversation(harness, latestJob, foreground, prepRes.fallbackFork, changedMaterials, resetTurnMeta);
       await markGardenRevisionIfSelected(conv, latestJob.plugins, turnAttachments);
       const ctx = withAbortSignal(activeTurn.controller.signal, BACKGROUND_CONTEXT);
@@ -5696,8 +5734,19 @@ export class AgentRunner {
         observation = obs;
       };
       const interrupted = (await harness.snapshot(LiveDoc, conv.id, ctx))?.run;
-      const admitted = interrupted && (await harness.snapshot(PolSessionMetaDoc, conv.id, ctx))?.admission;
+      const admission = (interrupted || item.recovered) && (await harness.snapshot(PolSessionMetaDoc, conv.id, ctx))?.admission;
+      const admitted =
+        admission &&
+        (interrupted ||
+          (item.recovered &&
+            admission.turn === latestJob.taskId &&
+            admission.seq !== undefined &&
+            admission.seq >= latestJob.submittedEventSeq &&
+            (item.promptSeq === undefined || admission.seq >= item.promptSeq)))
+          ? admission
+          : undefined;
       await attachObservation(conv);
+      this.releaseRecovery(job.id);
       try {
         if (activeTurn.workspaceUsed && this.pendingBootstraps.get(job.id)?.stagedFiles.length) {
           await this.stagePendingAttachments(latestJob, activeTurn.controller.signal);
@@ -5773,10 +5822,10 @@ export class AgentRunner {
             harness.resume();
             delete item.approvalWake;
             acceptSteers(submitted);
-          } else if (admitted && item.isResume && !changedMaterials) {
+          } else if (admitted && (item.isResume || item.recovered) && !changedMaterials) {
             const submission = await harness.submission(admitted.id as SubmissionId, ctx);
             if (!submission) throw new SvcFailure("none", "The interrupted message is no longer available.");
-            acceptSteers(item.promptSeq);
+            acceptSteers(admitted.seq ?? item.promptSeq);
             harness.resume();
             const settled = await submission.wait(waiting);
             if (settled.status === "done" && settled.type !== "write") settledAnswerId = settled.answer;
@@ -6136,6 +6185,7 @@ export class AgentRunner {
     this.disposed = true;
     for (const { cancel } of this.pending.values()) cancel.abort();
     this.pending.clear();
+    for (const id of this.restoring.keys()) this.releaseRecovery(id);
     for (const id of this.retries.keys()) this.cancelRetry(id);
     this.pendingSteerUiLangs.clear();
     while (this.disposeCallbacks.length > 0) {

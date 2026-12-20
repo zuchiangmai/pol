@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { createRegistry, Harness, type HarnessOptions, type Registry, type Storage } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { dropLegacyJobs, legacyReferences, readLegacyJobs } from "./legacy-agent.ts";
+import { backupLegacyJobs, dropLegacyJobs, legacyReferences, readLegacyJobs } from "./legacy-agent.ts";
 import { type Change, type Control, createControl } from "./pi-control.ts";
 import type { AgentEventRow, AgentJobRow } from "./store.ts";
 
@@ -48,6 +48,12 @@ export class JobControls {
   }
   private static async initialize(path: string, db: DatabaseSync, mode: string) {
     const storage = await openNodeSqliteStorage(path);
+    try {
+      await backupLegacyJobs(path, db, storage);
+    } catch (error) {
+      await storage.close(ctx);
+      throw error;
+    }
     const registry = createRegistry();
     let runtime: Runtime;
     const harness = await Harness.open(

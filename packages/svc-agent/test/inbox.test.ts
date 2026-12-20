@@ -260,6 +260,11 @@ test("a memory review survives a restart and delivers the owner's decision back 
   await first.close();
 
   const resumed = await memoryChat(root);
+  resumed.runner.ensureHarness().resume();
+  await resumed.runner.drain();
+  expect(resumed.store.eventsAfter(review.job, 0).filter((e) => e.kind === "approval_req")).toHaveLength(1);
+  expect(resumed.store.getJob(review.job)?.pending?.callId).toBe(review.callId);
+  expect(resumed.prompts).toHaveLength(0);
   const approval = { job: review.job, callId: review.callId, allow: true };
   await expect(resumed.provider.call("approve", approval, resumed.pass)).rejects.toMatchObject({ word: "deny" });
   expect(resumed.memories()).toEqual([]);
@@ -2658,7 +2663,7 @@ test("buildSystemPrompt encodes natural human conversational judgment and on-dem
 });
 
 test("personal instructions route writing to a skill without embedding procedures or private text", () => {
-  const prompt = buildSystemPrompt({ bot: "writer" });
+  const prompt = buildSystemPrompt({ bot: "writer", skills: [] });
   expect(prompt).toContain("tests, quotes");
   expect(prompt).toContain("writing/SKILL.md");
   expect(prompt).not.toContain("Article opening");

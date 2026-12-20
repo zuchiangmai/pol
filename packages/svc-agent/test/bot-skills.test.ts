@@ -54,7 +54,7 @@ test("SYSTEM.md stays cache-stable across memory updates while MEMORY.md and .po
     { id: "long", topic: "Research", text: large },
     { id: "old", topic: "Style", text: "Keep replies short" },
   ];
-  const prompt = buildSystemPrompt(scope);
+  const prompt = buildSystemPrompt({ ...scope, skills: [] });
   expect(prompt).toContain("MEMORY.md");
   expect(prompt).toContain(".pol/MEMORY.md");
   expect(prompt).toContain(".pol/bot-skills/<name>/SKILL.md");

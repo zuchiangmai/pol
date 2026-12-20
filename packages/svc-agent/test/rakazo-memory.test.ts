@@ -330,9 +330,9 @@ test("personal_memory approval card, Team VM MEMORY.md mirror, 4KB budget guard,
   await h.runner.drain();
   expect(lastUserText(h.requests.at(-1)!)).not.toContain("Invoices go to finance.");
 
-  const delegated = await h.provider.call("get", { job: jobPriv }, { asker: OWNER, to: CITY, holder: "guest", cap: "guest-pass" });
-  expect(asObject(delegated)).toBeTruthy();
-  expect(JSON.stringify(delegated)).not.toContain("Invoices go to finance.");
+  await expect(
+    h.provider.call("get", { job: jobPriv }, { asker: OWNER, to: CITY, holder: "guest", cap: "guest-pass" }),
+  ).rejects.toMatchObject({ word: "deny" });
 }, 30_000);
 
 test("zero durable memory leakage in privateCall, Garden, Recap, delegated, and routine runs", async () => {

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
@@ -36,6 +36,7 @@ test("a confirmed input survives SIGKILL without shutdown and binds its content"
     { encoding: "utf8", timeout: 30000 },
   );
   expect(child.signal, child.stderr).toBe("SIGKILL");
+  expect(existsSync(join(path, "..", "agent", "migrations"))).toBe(false);
   const cold = await AgentStore.open(path);
   try {
     const { created, job } = cold.createJob(input);
@@ -133,6 +134,20 @@ test("the previous Pi timeline is archived once and further events use the live 
   } finally {
     await cold.close();
   }
+  const backup = join(path, "..", "agent", "migrations", "pi-native-v1");
+  const restored = database();
+  for (const file of ["host.sqlite", "agent/durable.sqlite"]) {
+    expect(statSync(join(backup, file)).mode & 0o777).toBe(0o600);
+    cpSync(join(backup, file), join(restored, "..", file));
+  }
+  const copy = await AgentStore.open(restored);
+  try {
+    expect(await copy.homeConversation("old")).toBe(home);
+    expect(copy.getJob("old")).toMatchObject({ state: "done", ask: "Hi" });
+    expect(copy.eventsAfter("old", 0).map((e) => e.kind)).toEqual(["user"]);
+  } finally {
+    await copy.close();
+  }
 });
 test("independent memory databases use native ordered receipts and reject invalid requests", async () => {
   const a = await AgentStore.open(":memory:");
@@ -156,3 +171,33 @@ test("independent memory databases use native ordered receipts and reject invali
     await b.close();
   }
 });
+
+test.each(["answer", "child", "wait"])(
+  "process death at %s leaves one native answer per input and one approval",
+  (stage) => {
+    const root = join(database(), "..");
+    const invoke = (action: string) => {
+      const child = spawnSync(process.execPath, [join(import.meta.dirname, "fixtures", "interrupt.ts"), root, stage, action], {
+        encoding: "utf8",
+        timeout: 20000,
+      });
+      if (action === "interrupt") {
+        expect(child.signal, child.stderr).toBe("SIGKILL");
+        return;
+      }
+      expect(child.status, child.stderr).toBe(0);
+      return JSON.parse(child.stdout.trim().split("\n").at(-1) ?? "");
+    };
+    invoke("interrupt");
+    const result = invoke(stage === "wait" ? "approve" : "resume");
+    expect(result.state).toBe("done");
+    expect(result.text).toBe(stage === "answer" ? "Already answered." : "Combined.");
+    expect(result.events.filter((kind: string) => kind === "approval_req")).toHaveLength(stage === "wait" ? 1 : 0);
+    expect(result.events.filter((kind: string) => kind === "approval_res")).toHaveLength(stage === "wait" ? 1 : 0);
+    expect(invoke("resume")).toEqual(result);
+    expect(readFileSync(join(root, "calls"), "utf8").trim().split("\n")).toEqual(
+      stage === "answer" ? ["request"] : stage === "wait" ? ["request", "summary"] : ["request", "child", "child", "summary"],
+    );
+  },
+  70000,
+);

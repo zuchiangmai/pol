@@ -272,7 +272,7 @@ describe("Team Computer shared VM runtime", () => {
   }, 45_000);
 
   it("keeps every private context on one computer while confining group reads and separating city jobs", async () => {
-    const h = createTeamHarness(makeTempDir(), (req) => {
+    const h = await createTeamHarness(makeTempDir(), (req) => {
       if (req.messages.at(-1)?.role === "tool")
         return { text: collectToolOutputs(req) || "done", model: "pol-main", tokens: 10, cut: false };
       const group = req.messages.at(-1)?.content.includes("Read private");
@@ -326,7 +326,7 @@ describe("Team Computer shared VM runtime", () => {
   }, 45_000);
 
   it("isolates a delegated continuation and rejects a private checkpoint under a different credential", async () => {
-    const h = createTeamHarness(makeTempDir(), (req) => {
+    const h = await createTeamHarness(makeTempDir(), (req) => {
       if (req.messages.at(-1)?.role === "tool")
         return { text: collectToolOutputs(req) || "done", model: "pol-main", tokens: 10, cut: false };
       const delegated = req.messages.at(-1)?.content.includes("Guest");
@@ -354,7 +354,7 @@ describe("Team Computer shared VM runtime", () => {
   });
 
   it("imports a matching old team without modifying it and refuses a competing dedicated home", async () => {
-    const h = createTeamHarness(makeTempDir(), (req) =>
+    const h = await createTeamHarness(makeTempDir(), (req) =>
       req.messages.at(-1)?.role === "tool"
         ? { text: collectToolOutputs(req) || "done", model: "pol-main", tokens: 10, cut: false }
         : {

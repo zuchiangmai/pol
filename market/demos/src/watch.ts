@@ -99,7 +99,7 @@ export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.agent" | "clock" | "r
             const events = eventBatch(snapshot.events, accepted);
             if (!events.length) return;
             if (eventCursor(events) !== accepted + events.length) {
-              if (failures) end(new Error("Missing conversation updates."));
+              if (failures) end(new Error("This conversation is unavailable."));
               else {
                 failures++;
                 connect();

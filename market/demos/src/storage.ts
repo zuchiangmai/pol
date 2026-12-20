@@ -93,7 +93,7 @@ function isPlanStatus(value: unknown): value is DemosPlanStatus {
   return value === "pending" || value === "in_progress" || value === "done" || value === "skipped";
 }
 
-export function parsePlanList(raw: unknown): DemosPlanStep[] {
+function parsePlanList(raw: unknown): DemosPlanStep[] {
   if (!Array.isArray(raw)) return [];
   const out: DemosPlanStep[] = [];
   for (const item of raw) {
@@ -106,7 +106,7 @@ export function parsePlanList(raw: unknown): DemosPlanStep[] {
   return out;
 }
 
-export function parseCheckpointList(raw: unknown): DemosCheckpoint[] {
+function parseCheckpointList(raw: unknown): DemosCheckpoint[] {
   if (!Array.isArray(raw)) return [];
   const out: DemosCheckpoint[] = [];
   for (const item of raw) {
@@ -140,7 +140,7 @@ function parseBlobList(raw: unknown): DemosBlobItem[] {
   return out;
 }
 
-export function parseDeliverableList(raw: unknown): DemosDeliverable[] {
+function parseDeliverableList(raw: unknown): DemosDeliverable[] {
   if (!Array.isArray(raw)) return [];
   const out: DemosDeliverable[] = [];
   for (const item of raw) {

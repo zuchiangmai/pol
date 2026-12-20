@@ -813,6 +813,7 @@ function rowToRoutine(row: Record<string, unknown>): AgentRoutineRow {
 }
 
 const restartableTools = new Set([
+  "subagents",
   "read",
   "ls",
   "tool_search",

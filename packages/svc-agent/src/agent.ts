@@ -414,8 +414,8 @@ export function agentProvider(opts: AgentProviderOptions): {
     const asker = requireAsker(ctx.asker);
     checkDelegation(ctx, input.job);
     const { job, events } = await runner.get(asker, input.job, input.after === undefined ? 0 : Number(input.after));
-    const direct =
-      job.asker === asker && job.holder === undefined && job.cap === undefined && ctx.holder === undefined && ctx.cap === undefined;
+    const delegated = ctx.holder !== undefined || ctx.cap !== undefined;
+    const direct = job.asker === asker && job.holder === undefined && job.cap === undefined && !delegated;
     const chat = job.bot && job.owner === asker && events.some((ev) => ev.kind === "user") && !opts.store.hasBackgroundOrigin(job.id);
     const recap = job.deliverables.length ? opts.store.recap(job.id) : undefined;
     const available =

@@ -93,7 +93,7 @@ export type PolSessionMetaState = {
   cap?: string;
   foreground?: boolean;
   maxTokensPerJob?: number;
-  admission?: { id: number; digest: string };
+  admission?: { id: number; digest: string; seq?: number; turn?: string };
   approval?: { taskId: number; key: string; digest: string };
   styledArticle?: string;
 };
