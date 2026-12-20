@@ -13,7 +13,7 @@ import { useWorkPanel } from "../src/client/work.tsx";
 import * as app from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
 
-function Harness({ model, search }: { model: DemosModel; search: string }) {
+function Harness({ model, search, go }: { model: DemosModel; search: string; go: (href: string) => void }) {
   const useSnap = hookOf(model.sources.state);
   const snap = useSnap((s) => s);
   const cmds = useMemo(() => bindCommands(model.commands, "demos"), [model]);
@@ -21,6 +21,7 @@ function Harness({ model, search }: { model: DemosModel; search: string }) {
   const props = useMemo<Parameters<typeof useWorkPanel>[0]>(
     () => ({
       ...standardKit(),
+      go,
       actions: store.actions,
       home: false,
       work: cmds,
@@ -31,7 +32,7 @@ function Harness({ model, search }: { model: DemosModel; search: string }) {
       dispatch: cmds.dispatch,
       t: (key) => key,
     }),
-    [cmds, store],
+    [cmds, store, go],
   );
   return useWorkPanel(props, snap, true, search).dialog;
 }
@@ -150,14 +151,15 @@ async function setup(search: string, source?: string) {
     host.remove();
     device.dispose();
   });
-  flushSync(() => root.render(<Harness model={model} search={search} />));
+  const go = vi.fn();
+  flushSync(() => root.render(<Harness model={model} search={search} go={go} />));
   const button = (text: string) =>
     Array.from(document.querySelectorAll<HTMLButtonElement>(".dm-work button")).find((b) => b.textContent === text);
   const click = async (text: string) => {
     await vi.waitFor(() => expect(button(text)?.disabled).toBe(false));
     flushSync(() => button(text)?.click());
   };
-  return { calls, saved, runs, button, click };
+  return { calls, saved, runs, button, click, go };
 }
 
 test("a direct work room link opens the assigned question, with review of a single revision before approval", async () => {
@@ -243,13 +245,15 @@ test("stopping assigned work in Demos needs confirmation for the current revisio
 });
 
 test("a source request shows the candidates once, opens the recording and keeps assistant identities separate", async () => {
-  const { button } = await setup("?room=r", "/archive/b/talk");
+  const { button, click, go } = await setup("?room=r", "/archive/b/talk");
   await vi.waitFor(() => expect(document.body.textContent).toContain("Let me check."));
   expect(document.body.textContent?.match(/A \/ B/g)).toHaveLength(1);
   expect(document.body.textContent).toContain("Which slides go with this recording?");
   expect(document.body.textContent).toContain("Approval saves the report and leaves the slides unchanged.");
   expect(document.body.textContent).not.toContain("/archive/b/talk");
   expect(button("Open Recording")).toBeDefined();
+  await click("Open Recording");
+  expect(go).toHaveBeenCalledExactlyOnceWith("/archive/b/talk");
   expect([...document.querySelectorAll('[role="log"] article strong')].map((node) => node.textContent)).toEqual([
     "Slides",
     "Personal",

@@ -175,6 +175,7 @@ function WorkChats({ panel, snap, props, close }: WorkProps) {
   const stamp = room ? JSON.stringify([room.id, room.revision]) : "";
   return (
     <Sheet
+      className="dm-work-sheet"
       open
       title={room?.title || t("City Work")}
       closeLabel={t("Close")}

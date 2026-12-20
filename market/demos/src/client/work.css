@@ -1,3 +1,4 @@
+.dm-work-sheet .ui-sheet-close{width:var(--ui-control-h);height:var(--ui-control-h)}
 .dm-work,.dm-work section,.dm-work label,.dm-work article{display:flex;flex-direction:column;min-width:0;gap:10px;overflow-wrap:anywhere}
 .dm-work{gap:16px;color:var(--ui-ink)}
 .dm-work :is(p,h3){margin:0;white-space:pre-wrap}
