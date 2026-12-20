@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -432,181 +432,41 @@ function simulateUpgrade(root: string) {
   }
 }
 
-test("upgrading resets old Agent tasks, approvals, inputs, checkpoints and schedules once in this city", async () => {
+test("an absent reset marker preserves files, memory and approvals without replaying old work", async () => {
   const root = workspace();
-  const h = await mount(root);
-  const ctx = { asker, to: city };
-  const old = { city, asker, owner: city, bot: "pol", ask: "City job", slot: "main", think: false, now: 100 };
-  const { job: done } = h.store.createJob(old);
-  h.store.updateJob(done.id, { state: "done", text: "Old draft", updatedAt: 101 });
-  const { job: queued } = h.store.createJob({ ...old, ask: "Pending" });
-  const { job: running } = h.store.createJob({ ...old, ask: "In flight" });
-  h.store.updateJob(running.id, { state: "running", updatedAt: 102 });
-  const { job: waiting } = h.store.createJob({ ...old, ask: "Awaiting review" });
-  const pending = { callId: "review", tool: "routine_save", input: JSON.stringify({ schedule: "after-event:30" }) };
-  h.store.updateJob(waiting.id, { state: "waiting_approval", pending, updatedAt: 103 });
-  const rec = h.store.saveRoutine({
-    city,
-    owner: city,
-    asker,
-    bot: "pol",
-    name: "Old recap",
-    prompt: "Check",
-    role: "general",
-    enabled: true,
-    triggerKind: "schedule",
-    schedule: "after-event:30",
-    now: 100,
-  });
-  h.store.saveRoutine({
-    city,
-    owner: city,
-    asker,
-    bot: "content",
-    name: "Old post",
-    prompt: "Publish",
-    role: "general",
-    enabled: true,
-    triggerKind: "schedule",
-    schedule: "once:1000",
-    now: 100,
-  });
-  await expect(h.provider.call("start", { owner: city, bot: "pol", ask: "City" }, ctx)).rejects.toMatchObject({ word: "deny" });
-  await expect(h.provider.call("memory-save", { owner: city, bot: "pol", text: "Shared" }, ctx)).rejects.toMatchObject({ word: "deny" });
-  const personal = h.store.createJob({ ...old, owner: asker, ask: "My own" }).job;
-  const another = h.store.createJob({ ...old, city: other, owner: other, ask: "Elsewhere" }).job;
-  const generic = h.store.createJob({ city, owner: city, asker, ask: "Independent", slot: "main", think: false, now: 100 }).job;
-  const keep = [another];
-  const inputs = new HostAttachmentStore(root);
+  const h = await memoryChat(root);
+  const approval = await h.propose("Use a question", { action: "save", kind: "article", text: "Open with a question." });
+  const files = new HostAttachmentStore(root);
   const checkpoints = new LocalDiskCheckpointStore(root);
-  for (const job of [done, personal, generic, ...keep]) {
-    h.store.updateJob(job.id, { state: "done", updatedAt: 105 });
-    h.store.recordClientRequest(job.city, asker, job.id, "digest", job.id, 110);
-    h.store.appendEvent(job.id, "user", { text: job.ask }, 110);
-    inputs.stageFiles(job.id, [{ path: "inputs/event.md", bytes: new Uint8Array([1, 2, 3]) }]);
-    checkpoints.save(job.city, job.owner, job.id, "Work", new Uint8Array([1, 2, 3]), 120);
-    h.store.saveCheckpointState(job.id, 1, { plan: [], deliverables: [], workspaceArchive: true });
-    if (job.bot) h.store.upsertBotHead({ city: job.city, owner: job.owner, bot: job.bot, homeJobId: job.id, updatedAt: 120 });
-  }
-  const keptEvents = keep.map((job) => h.store.eventsAfter(job.id, 0));
-  h.store.upsertBotHead({ city, owner: asker, bot: old.bot, lastSummary: "Old draft", soul: "Be brief", unreadDelta: 2, updatedAt: 130 });
-  h.store.saveMemory({ city, owner: asker, bot: old.bot, text: "Keep this preference", now: 130 });
-  h.store.saveMemory({ city, owner: city, bot: old.bot, text: "Old shared context", now: 130 });
-  expect(h.store.getMemoryMarkdown(city, city, old.bot)).toContain("Old shared context");
-  const mine = h.routines.save(asker, { bot: "pol", name: "Personal", schedule: "daily:08:00", prompt: "Keep", enabled: false });
-  const foreign = h.store.saveRoutine({ ...rec, id: "another-city", city: other, owner: other, now: 130 });
+  files.stageFiles(approval.job, [{ path: "inputs/event.md", bytes: new Uint8Array([1, 2, 3]) }]);
+  const checkpoint = checkpoints.save(city, asker, approval.job, "Work", new Uint8Array([1, 2, 3]), 120);
+  h.store.saveCheckpointState(approval.job, checkpoint.seq, { plan: [], deliverables: [], workspaceArchive: true });
+  const schedule = h.routines.save(asker, { bot: home.bot, name: "Personal", schedule: "daily:08:00", prompt: "Keep", enabled: false });
+  h.store.saveMemory({ city, owner: asker, bot: home.bot, text: "Keep this preference", now: 130 });
+  const events = h.store.eventsAfter(approval.job, 0);
   await h.close();
-  simulateUpgrade(root);
-  let newJob = "",
-    newSchedule = "";
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const next = await mount(root);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    simulateUpgrade(root);
+    const next = await memoryChat(root);
     await next.runner.drain();
-    for (const job of [done, queued, running, waiting, personal, generic]) {
-      expect(next.store.getJob(job.id)).toBeUndefined();
-      expect(next.store.eventsAfter(job.id, 0)).toEqual([]);
-      expect(next.store.findJobByClientId(city, asker, job.id)).toBeUndefined();
-      expect(next.store.getCheckpointState(job.id, 1)).toBeUndefined();
-      expect(inputs.listFiles(job.id)).toEqual([]);
-      expect(checkpoints.list(city, job.owner, job.id)).toEqual([]);
-      expect(() => next.runner.get(asker, job.id)).toThrow();
-    }
-    expect(next.store.getMemoryMarkdown(city, asker, old.bot)).toContain("Keep this preference");
-    expect(next.store.getMemoryMarkdown(city, city, old.bot)).not.toContain("Old shared context");
-    expect(next.store.getBotHead(city, asker, old.bot)).toMatchObject({ soul: "Be brief", unread: 0 });
-    expect(next.store.getBotHead(city, asker, old.bot)?.homeJobId).toBeUndefined();
-    expect(next.store.getBotHead(city, asker, old.bot)?.lastSummary).toBeUndefined();
-    expect(next.store.getBotHead(city, city, old.bot)).toBeUndefined();
-    expect(next.store.listRoutines(city, city)).toEqual([]);
-    expect(next.store.getRoutine(city, mine.id)).toBeUndefined();
-    expect(next.store.getRoutine(other, foreign.id)).toEqual(foreign);
-    expect(() => next.runner.approve(asker, { job: waiting.id, callId: pending.callId, allow: true })).toThrow();
-    await expect(next.provider.call("routine-list", { owner: city, bot: "pol" }, ctx)).rejects.toMatchObject({ word: "deny" });
-    expect(await next.routines.tick()).toEqual([]);
-    for (const [index, job] of keep.entries()) {
-      expect(next.store.findJobByClientId(job.city, asker, job.id)?.id).toBe(job.id);
-      expect(next.store.getCheckpointState(job.id, 1)).toBeDefined();
-      expect(next.store.eventsAfter(job.id, 0)).toEqual(keptEvents[index]);
-      expect(inputs.listFiles(job.id)).toHaveLength(1);
-      expect(checkpoints.list(job.city, job.owner, job.id)).toHaveLength(1);
-      if (job.bot) expect(next.store.getBotHead(job.city, job.owner, job.bot)?.homeJobId).toBe(job.id);
-    }
+    expect(next.store.getJob(approval.job)).toMatchObject({ state: "waiting_approval", pending: { callId: approval.callId } });
+    expect(next.store.eventsAfter(approval.job, 0)).toEqual(events);
+    expect(next.store.getMemoryMarkdown(city, asker, home.bot)).toContain("Keep this preference");
+    expect(next.store.getRoutine(city, schedule.id)).toMatchObject({ enabled: false, name: "Personal" });
+    expect(next.store.getCheckpointState(approval.job, checkpoint.seq)).toBeDefined();
+    expect(files.listFiles(approval.job)).toHaveLength(1);
+    expect(checkpoints.load(city, asker, approval.job, checkpoint.seq)).toEqual(new Uint8Array([1, 2, 3]));
     expect(next.prompts).toEqual([]);
-    expect(next.meter.used(city)).toBe(0);
-    expect(next.meter.used(asker)).toBe(0);
-    if (attempt === 0) {
-      newJob = next.runner.start(asker, { ...home, ask: "After migration" }).job;
-      await next.runner.drain();
-      newSchedule = next.routines.save(asker, {
-        bot: home.bot,
-        name: "Keep this schedule",
-        schedule: "daily:08:00",
-        prompt: "Keep",
-        enabled: false,
-      }).id;
+    expect(() => next.runner.get(other, approval.job)).toThrow();
+    if (attempt === 1) {
+      await next.answer(approval, false);
+      expect(next.store.getJob(approval.job)?.state).toBe("done");
     }
-    expect(next.store.getJob(newJob)?.ask).toBe("After migration");
-    expect(next.store.getRoutine(city, newSchedule)?.name).toBe("Keep this schedule");
     await next.close();
   }
 });
 
-test("an interrupted history reset is retried before the next boot", async () => {
-  const root = workspace();
-  const store = await AgentStore.open(agentDbPath(root));
-  const job = store.createJob({ city, owner: asker, asker, ask: "Old", slot: "main", think: false, now: 100 }).job;
-  expect(() =>
-    store.resetAgentHistory(city, () => {
-      throw new Error("File busy");
-    }),
-  ).toThrow("File busy");
-  expect(store.getJob(job.id)).toBeDefined();
-  await store.close();
-  const next = await mount(root);
-  expect(next.store.getJob(job.id)).toBeUndefined();
-});
-
-test("an upgraded host removes legacy task rows and only the unshared city workflow", async () => {
-  const root = workspace();
-  const h = await mount(root);
-  const old = { city, asker, owner: city, bot: "pol", ask: "Legacy", slot: "main", think: false, now: 100 };
-  const gone = h.store.createJob(old).job.id;
-  const keep = h.store.createJob({ ...old, city: other, owner: asker }).job.id;
-  h.store.updateJob(keep, { state: "done", updatedAt: 101 });
-  await h.close();
-  simulateUpgrade(root);
-  const db = new DatabaseSync(agentDbPath(root));
-  try {
-    const tables = ["agent_runs", "agent_inputs", "agent_checks", "agent_writes", "agent_pi_sessions", "agent_pi_checkpoints"];
-    const directory = join(root, "agent", "workflows");
-    mkdirSync(directory, { recursive: true });
-    new DatabaseSync(join(root, "agent", "durable.sqlite")).close();
-    const unique = "a".repeat(64);
-    const shared = "b".repeat(64);
-    for (const table of tables) {
-      db.exec(`create table ${table}(job_id text,workflow_key text)`);
-      const insert = db.prepare(`insert into ${table} values (?,?)`);
-      insert.run(gone, unique);
-      insert.run(gone, shared);
-      insert.run(keep, shared);
-    }
-    db.exec("create table agent_bot_sessions(city text, home_job_id text)");
-    db.prepare("insert into agent_bot_sessions values (?,?),(?,?)").run(city, gone, other, "foreign");
-    for (const key of [unique, shared])
-      for (const suffix of [".sqlite", ".sqlite-wal", ".sqlite-shm"]) writeFileSync(join(directory, key + suffix), "fixture");
-    await mount(root);
-    for (const table of tables) expect(db.prepare(`select * from ${table}`).all()).toEqual([{ job_id: keep, workflow_key: shared }]);
-    expect(db.prepare("select * from agent_bot_sessions").all()).toEqual([{ city: other, home_job_id: "foreign" }]);
-    for (const suffix of [".sqlite", ".sqlite-wal", ".sqlite-shm"]) {
-      expect(existsSync(join(directory, unique + suffix))).toBe(false);
-      expect(existsSync(join(directory, shared + suffix))).toBe(true);
-    }
-  } finally {
-    db.close();
-  }
-});
-
-test("the upgrade removes historical Pi messages and generated documents but preserves the ledger", async () => {
+test("an upgrade keeps historical Pi messages, forks and verified charges intact", async () => {
   const root = workspace();
   const { quota, ai, set } = accounts(root);
   set(asker, 1_000_000);
@@ -620,27 +480,15 @@ test("the upgrade removes historical Pi messages and generated documents but pre
   expect(history).toHaveLength(2);
   await h.close();
   simulateUpgrade(root);
-  const pi = new DatabaseSync(join(root, "agent", "durable.sqlite"));
-  try {
-    pi.prepare(`update document_revisions set content=json_remove(content,'$.jobId') where kind='base'
-      and document_id in (select id from documents where kind='pol.meta' and owner_id=?)`).run(ids[0] ?? 0);
-  } finally {
-    pi.close();
-  }
   const reopened = accounts(root);
   const again = await mount(root, undefined, undefined, undefined, reopened.quota);
+  await again.runner.drain();
   expect(reopened.ai.history(asker).items).toEqual(history);
-  const db = new DatabaseSync(join(root, "agent", "durable.sqlite"), { readOnly: true });
-  try {
-    for (const id of ids) {
-      if (!id) throw new Error("Missing historical Pi conversation");
-      for (const table of ["entries", "tasks", "submissions"])
-        expect(db.prepare(`select id from ${table} where conversation_id=?`).all(id)).toHaveLength(0);
-      expect(db.prepare("select id from documents where scope_kind='conversation' and owner_id=?").all(id)).toEqual([]);
-      expect(db.prepare("select id from conversations where id=?").get(id)).toBeUndefined();
-    }
-  } finally {
-    db.close();
+  expect(again.prompts).toEqual([]);
+  for (const [index, id] of [first, second].entries()) {
+    const record = await again.runner.get(asker, id);
+    expect(record.job).toMatchObject({ state: "done", conversationId: ids[index] });
+    expect(record.events.some((event) => event.kind === "assistant")).toBe(true);
   }
   const newJob = again.runner.start(asker, { ...home, ask: "Fresh" }).job;
   await again.runner.drain();

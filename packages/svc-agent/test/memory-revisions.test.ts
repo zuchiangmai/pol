@@ -111,7 +111,7 @@ describe("TurnEnvelopeStore", () => {
     expect(envelopes.get(other, 1)).toBe(" suffix-b");
   });
 
-  test("resetting a city's history removes only its sealed envelopes and Pi timelines", async () => {
+  test("reopening a host retains both cities’ sealed envelopes and Pi histories", async () => {
     const root = mkdtempSync(join(tmpdir(), "memory-revisions-"));
     closers.push(() => rmSync(root, { recursive: true, force: true }));
     const dbPath = join(root, "agent.sqlite");
@@ -128,14 +128,10 @@ describe("TurnEnvelopeStore", () => {
       where json_extract(record,'$.kind')='pol.display' order by id`);
     await agentStore.persist();
     expect(prompts.all()).toEqual([{ prompt: "hello" }, { prompt: "keep" }]);
-    agentStore.resetAgentHistory("city_zuzalu", () => {});
-    await agentStore.persist();
-    expect(prompts.all()).toEqual([{ prompt: "keep" }]);
-    expect(linked.get(job.id, 1)).toBeUndefined();
-    expect(linked.get(other.id, 1)).toBe(" kept");
     await agentStore.close();
     const reopened = await openStore(dbPath);
-    expect(reopened.turnEnvelopes.get(job.id, 1)).toBeUndefined();
+    expect(prompts.all()).toEqual([{ prompt: "hello" }, { prompt: "keep" }]);
+    expect(reopened.turnEnvelopes.get(job.id, 1)).toBe(" sealed");
     expect(reopened.turnEnvelopes.sealOrReplay(other.id, 1, () => " changed")).toBe(" kept");
   });
 

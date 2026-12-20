@@ -736,10 +736,6 @@ export class AgentRunner {
     this.customClock = opts.now !== undefined;
 
     const bootNow = this.now();
-    this.store.resetAgentHistory(this.city, (job, owner) => {
-      this.checkpoints.deleteJob(this.city, owner, job);
-      this.attachments.deleteJob(job);
-    });
     this.store.recoverRunning(this.city, bootNow);
     let saved: Promise<HarnessInspection> | undefined;
     for (const job of this.store.listQueuedJobs(this.city)) {

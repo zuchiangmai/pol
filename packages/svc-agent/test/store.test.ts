@@ -453,7 +453,6 @@ test("AgentStore upgrades purge retired 0207 taint, reflection, observation, scr
     }
 
     store.studies.setReview({ city: CITY, owner: ALICE, bot: "pol" }, false, 25);
-    store.resetAgentHistory(CITY, () => {});
   } finally {
     await store.close();
   }

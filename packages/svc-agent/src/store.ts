@@ -26,7 +26,6 @@ import {
   renderMemoryMarkdown,
 } from "./muse-memory.ts";
 import { ThreadDoc } from "./pi-control.ts";
-import { removeAgentJobs } from "./reset-agent-history.ts";
 import { AGENT_ROLE_IDS } from "./roles.ts";
 import { RosterStore } from "./roster.ts";
 import { SandboxLeases } from "./sandbox-leases.ts";
@@ -1357,30 +1356,6 @@ export class AgentStore {
         this.studies.invalidate(previous, true);
       state.job = job;
     });
-  }
-
-  resetAgentHistory(city: string, removeFiles: (job: string, owner: string) => void): void {
-    const cleanup = this.transaction(() => {
-      if (this.db.prepare("select 1 from agent_history_reset where city=?").get(city)) return;
-      this.db.prepare("delete from agent_routines where city=?").run(city);
-      for (const table of ["agent_bot_heads", "agent_memories", "agent_bot_skills"]) {
-        this.db.prepare(`delete from ${table} where city=? and owner_did=?`).run(city, city);
-      }
-      this.db
-        .prepare(`update agent_bot_heads set home_job_id=null,latest_ckpt_job_id=null,
-        latest_ckpt_seq=null,latest_ckpt_bytes=null,last_summary=null,unread_count=0 where city=?`)
-        .run(city);
-      const rows = this.controls.jobs(city);
-      const timelines = this.controls.timelines(rows.map((row) => row.id));
-      for (const job of rows) {
-        this.studies.invalidate(job);
-        this.controls.remove(job.id);
-      }
-      const purge = removeAgentJobs(this.db, this.root, city, rows, removeFiles, timelines);
-      this.db.prepare("insert into agent_history_reset(city,exclude_event_decks) values (?,0)").run(city);
-      return purge;
-    });
-    if (cleanup) this.controls.afterCommit(cleanup);
   }
 
   recoverRunning(city: string, at: number): string[] {
