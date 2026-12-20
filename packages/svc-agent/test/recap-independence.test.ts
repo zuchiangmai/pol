@@ -270,6 +270,60 @@ test("multi-recording events stage normal, arc/connect, and GIF photos while sta
   expect(next?.source.from).not.toContain(`${HOST}~take-1`);
 });
 
+test("a revision inherits names from its own event and subtitles from its own language only", async () => {
+  const attachments = new HostAttachmentStore();
+  const registry = new ToolRegistry(createBuiltinTools({ getSandbox: () => undefined, sandboxTimeoutMs: 1000, attachments }));
+  const jobId = "revision";
+  attachments.stageFiles(jobId, [
+    {
+      path: "inputs/Selected-draft.md",
+      bytes: new TextEncoder().encode(
+        '---\nworkKind: recap\nlang: "en"\neventRef: "event-a"\nspeakers: ["Alice"]\nsubtitle: "Entry rules"\n---\n\n# Visiting the library',
+      ),
+    },
+  ]);
+  const revise = async (patch: object) => {
+    let saved: unknown;
+    await registry.get("deliver_draft")!.execute(
+      {
+        kind: "post_article",
+        title: "Library access",
+        body: { workKind: "recap", lang: "en-US", blocks: [{ kind: "paragraph", text: "Bring your card." }], ...patch },
+      },
+      {
+        jobId,
+        city: "did:zu:city",
+        asker: "did:zu:alice",
+        attachments,
+        signal: new AbortController().signal,
+        onDeliverableAdded(d) {
+          saved = JSON.parse(d.body);
+        },
+      },
+    );
+    return saved;
+  };
+  expect(await revise({})).toMatchObject({ eventRef: "event-a", speakers: ["Alice"], subtitle: "Entry rules" });
+  const translated = await revise({ lang: "zh-Hans" });
+  expect(translated).toMatchObject({ speakers: ["Alice"] });
+  expect(translated).not.toHaveProperty("subtitle");
+  const different = await revise({ eventRef: "event-b" });
+  expect(different).not.toHaveProperty("speakers");
+  expect(different).not.toHaveProperty("subtitle");
+  expect(await revise({ speakers: [] })).not.toHaveProperty("speakers");
+  expect(await revise({ creator: [{ name: "Operator", roleName: "Editor" }] })).not.toHaveProperty("creator");
+  await expect(
+    revise({
+      blocks: [
+        { kind: "paragraph", text: "Bring your card." },
+        { kind: "image", alt: "x".repeat(1001) },
+      ],
+    }),
+  ).rejects.toThrow(/alt/);
+  expect(await revise({ workKind: "article" })).not.toHaveProperty("subtitle");
+  expect(await revise({ lang: "zh-Hans", subtitle: "借书证的有效期" })).toMatchObject({ subtitle: "借书证的有效期" });
+});
+
 test("foreground 内容运营 chat flow binds asset room photos, strips room-photo captions, persists slideCount, and isolates Turn 2 Articles", async () => {
   const { dir, now, storage, store, CITY, HOST, hostSigner, put, is } = await setupSignedCity();
 

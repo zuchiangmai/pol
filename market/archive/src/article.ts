@@ -53,57 +53,28 @@ export function readArticle(bytes: Uint8Array): ArticleFile | undefined {
   return article ? { lang: value.lang, ...article, ...(supplement ? { supplement } : {}) } : undefined;
 }
 
-function markedText({ marks, text }: ManuscriptPara): string {
-  for (const [start, end] of [...(marks ?? [])].reverse()) {
-    text = `${text.slice(0, start)}**${text.slice(start, end)}**${text.slice(end)}`;
+export function restoreFigureMetadata(article: Manuscript, previous?: Manuscript): Manuscript {
+  if (!previous) return article;
+  const key = (p: ManuscriptPara) => (p.photo ? "photo:" + p.photo : p.slide ? "slide:" + p.slide : "cid:" + p.cid);
+  const media = new Map<string, ManuscriptPara | undefined>();
+  for (const section of previous.sections) {
+    for (const p of section.paragraphs) {
+      if (p.kind !== "figure") continue;
+      const ref = key(p);
+      media.set(ref, media.has(ref) ? undefined : p);
+    }
   }
-  return text;
-}
-
-function translatedText(raw: string): Pick<ManuscriptPara, "text" | "marks"> {
-  const marks: [number, number][] = [];
-  let text = "";
-  for (const [i, part] of raw.split("**").entries()) {
-    if (i % 2 && part) marks.push([text.length, text.length + part.length]);
-    text += part;
-  }
-  return { text, ...(marks.length ? { marks } : {}) };
-}
-
-export function articleFields(article: Manuscript) {
-  const lines: { t: number; text: string; limit: number }[] = [];
-  const field = (text: string, limit = 4000) => lines.push({ t: lines.length, text, limit }) - 1;
-  const title = article.title ? field(article.title, 200) : undefined;
-  const subtitle = article.subtitle ? field(article.subtitle, 160) : undefined;
-  const lead = article.lead ? field(article.lead) : undefined;
-  const sections = article.sections.map((section) => ({
-    slide: section.slide,
-    t: section.t,
-    title: section.title ? field(section.title, 200) : undefined,
-    paragraphs: section.paragraphs.map((para) => {
-      const { text: _, marks: __, ...layout } = para;
-      return { layout, id: field(markedText(para)) };
-    }),
-  }));
+  if (!media.size) return article;
   return {
-    lines,
-    build(translated: ReadonlyMap<number, string>): Manuscript {
-      const get = (id: number) => {
-        const value = translated.get(id);
-        if (!value) throw new Error("Couldn’t generate. Try again.");
-        return value;
-      };
-      return {
-        ...(title !== undefined ? { title: get(title) } : {}),
-        ...(subtitle !== undefined ? { subtitle: get(subtitle) } : {}),
-        ...(lead !== undefined ? { lead: get(lead) } : {}),
-        sections: sections.map((section) => ({
-          slide: section.slide,
-          t: section.t,
-          ...(section.title !== undefined ? { title: get(section.title) } : {}),
-          paragraphs: section.paragraphs.map(({ layout, id }) => ({ ...layout, ...translatedText(get(id)) })),
-        })),
-      };
-    },
+    ...article,
+    sections: article.sections.map((section) => ({
+      ...section,
+      paragraphs: section.paragraphs.map((p) => {
+        const old = p.kind === "figure" && media.get(key(p));
+        if (!old) return p;
+        const { text: _text, marks: _marks, t: _time, ...metadata } = old;
+        return { ...metadata, ...p };
+      }),
+    })),
   };
 }

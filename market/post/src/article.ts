@@ -1,12 +1,11 @@
 import {
-  type DeckArticleContent,
   type DeckChapter,
   type DeckSlideFile,
   formatMaterialClock,
   type Manuscript,
   type ManuscriptPara,
+  manuscriptSubtitle,
   newKey,
-  readDeckArticle,
   recapBlockId,
 } from "@pol/app-kit";
 import type { SocialPlatform } from "@pol/contract/svc/social";
@@ -64,7 +63,7 @@ function deriveLeadFromChapters(title: string, chapters: readonly DeckChapter[],
     }
     if (ch.quote && normCompare(ch.quote) === normLead) return "";
   }
-  return explicit.slice(0, 600);
+  return explicit.slice(0, 2000);
 }
 
 function isDistinctChapterHeading(heading: string, title: string, paragraphs: readonly string[]): boolean {
@@ -87,54 +86,7 @@ export function draftHasArticleContent(draft: Pick<PostDraft, "format" | "title"
   return draft.segments.some((s) => s.text.trim().length > 0 || s.media.length > 0);
 }
 
-const EMPTY_FIG_CAPTION_TOKEN = "__POST_EMPTY_FIGURE_CAPTION__";
-
-function isPlainRecord(x: unknown): x is Record<string, unknown> {
-  return x !== null && typeof x === "object" && !Array.isArray(x);
-}
-
-export function readPostDeckArticle(bytes: Uint8Array): DeckArticleContent | undefined {
-  let rawText: string;
-  try {
-    rawText = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
-    return undefined;
-  }
-  let parsedJson: unknown;
-  try {
-    parsedJson = JSON.parse(rawText);
-  } catch {
-    return undefined;
-  }
-  if (!isPlainRecord(parsedJson) || !Array.isArray(parsedJson.sections)) return readDeckArticle(bytes);
-  let patched = false;
-  const nextSections = parsedJson.sections.map((sec) => {
-    if (!isPlainRecord(sec) || !Array.isArray(sec.paragraphs)) return sec;
-    const nextParas = sec.paragraphs.map((p) => {
-      if (!isPlainRecord(p)) return p;
-      if (p.kind === "figure" && (p.text === undefined || (typeof p.text === "string" && p.text.trim() === ""))) {
-        patched = true;
-        return { ...p, text: EMPTY_FIG_CAPTION_TOKEN };
-      }
-      return p;
-    });
-    return { ...sec, paragraphs: nextParas };
-  });
-  if (!patched) return readDeckArticle(bytes);
-  const encoded = new TextEncoder().encode(JSON.stringify({ ...parsedJson, sections: nextSections }));
-  const content = readDeckArticle(encoded);
-  if (!content?.manuscript) return content;
-  return {
-    ...content,
-    manuscript: {
-      ...content.manuscript,
-      sections: content.manuscript.sections.map((sec) => ({
-        ...sec,
-        paragraphs: sec.paragraphs.map((p) => (p.kind === "figure" && p.text === EMPTY_FIG_CAPTION_TOKEN ? { ...p, text: "" } : p)),
-      })),
-    },
-  };
-}
+export { readDeckArticle as readPostDeckArticle } from "@pol/app-kit";
 
 export function collectManuscriptSlidePages(manuscript: Manuscript | undefined): number[] {
   if (!manuscript) return [];
@@ -304,6 +256,7 @@ export function manuscriptToArticle(input: {
       if (!p) continue;
       if (p.kind === "figure") {
         const rawCaption = p.text.trim();
+        const alt = p.alt?.trim() || rawCaption;
         if (p.slide && p.slide > 0) {
           const slideMedia = input.slidesByPage?.get(p.slide) ?? (p.slide === 1 ? input.fallbackSlide1Media : undefined);
           if (slideMedia) {
@@ -312,21 +265,21 @@ export function manuscriptToArticle(input: {
             blocks.push({
               id: nextId("bi"),
               kind: "image",
-              media: rawCaption ? { ...slideMedia, alt: rawCaption } : slideMedia,
+              media: alt ? { ...slideMedia, alt } : slideMedia,
               ...(rawCaption ? { caption: rawCaption } : {}),
               slide: p.slide,
               ...(p.t > 0 ? { timeLabel: formatMaterialClock(p.t) } : {}),
             });
           }
-        } else if (p.photo) {
-          const photoMedia = input.photosByKey?.get(p.photo);
+        } else if (p.photo || p.cid) {
+          const photoMedia = (p.photo && input.photosByKey?.get(p.photo)) || (p.cid && input.photosByKey?.get(p.cid));
           if (photoMedia) {
             if (photoMedia.fromRef) usedFromRefs.add(photoMedia.fromRef);
             usedImageCids.add(photoMedia.cid);
             blocks.push({
               id: nextId("bi"),
               kind: "image",
-              media: rawCaption ? { ...photoMedia, alt: rawCaption } : photoMedia,
+              media: alt ? { ...photoMedia, alt } : photoMedia,
               ...(rawCaption ? { caption: rawCaption } : {}),
               ...(rawCaption && p.t > 0 ? { timeLabel: formatMaterialClock(p.t) } : {}),
             });
@@ -844,17 +797,12 @@ export function articleToXFallbackPosts(
   });
 }
 
-function distinctSubtitle(value: string | undefined, title: string, lead: string) {
-  const subtitle = cleanLine(value);
-  return subtitle && ![title, lead].some((text) => normCompare(text) === normCompare(subtitle)) ? subtitle : "";
-}
-
 interface RichHtmlExportOptions {
   readonly mode?: "web-html" | "x-articles";
 }
 
 export function articleToRichHtml(
-  draft: Pick<PostDraft, "title" | "subtitle" | "lead" | "blocks" | "segments">,
+  draft: Pick<PostDraft, "title" | "lead" | "blocks" | "segments">,
   resolveMediaUrl?: (media: MediaAttachment) => string | undefined,
   opts?: RichHtmlExportOptions,
 ): { readonly html: string; readonly markdown: string; readonly plainText: string } {
@@ -870,15 +818,9 @@ export function articleToRichHtml(
     mdParts.push(`# ${title}`);
     plainParts.push(title);
   }
-  const subtitle = distinctSubtitle(draft.subtitle, title, lead);
-  if (subtitle) {
-    htmlParts.push(`<p><em>${escHtml(subtitle)}</em></p>`);
-    mdParts.push(`_${subtitle}_`);
-    plainParts.push(subtitle);
-  }
   if (lead && normCompare(lead) !== normCompare(title)) {
-    htmlParts.push(subtitle ? `<p>${escHtml(lead)}</p>` : `<p><em>${escHtml(lead)}</em></p>`);
-    mdParts.push(subtitle ? lead : `_${lead}_`);
+    htmlParts.push(`<p><em>${escHtml(lead)}</em></p>`);
+    mdParts.push(`_${lead}_`);
     plainParts.push(lead);
   }
 
@@ -968,7 +910,7 @@ interface XArticlePayloadBlock {
 }
 
 export function articleToXArticlePayload(
-  draft: Pick<PostDraft, "title" | "subtitle" | "lead" | "blocks" | "segments"> & {
+  draft: Pick<PostDraft, "title" | "lead" | "blocks" | "segments"> & {
     readonly cover?: { readonly cid: string; readonly mime: string; readonly alt?: string };
   },
   opts?: { readonly draftOnly?: boolean; readonly cover?: { readonly cid: string; readonly mime: string; readonly alt?: string } },
@@ -996,7 +938,6 @@ export function articleToXArticlePayload(
   const lead = converted.lead && normCompare(converted.lead) !== normCompare(title) ? converted.lead : "";
 
   const outBlocks: XArticlePayloadBlock[] = [];
-  const subtitle = distinctSubtitle(draft.subtitle, title, lead);
   const mediaList: { cid: string; mime: string; alt?: string }[] = [];
   const seenCids = new Set<string>();
   const presetCover = draft.cover ?? opts?.cover;
@@ -1070,7 +1011,6 @@ export function articleToXArticlePayload(
     });
   }
 
-  if (subtitle && lead) outBlocks.unshift({ kind: "paragraph", text: lead });
   if (outBlocks.length === 0) {
     outBlocks.push({ kind: "paragraph", text: title });
   }
@@ -1078,7 +1018,7 @@ export function articleToXArticlePayload(
   return {
     article: {
       title,
-      ...(subtitle || lead ? { lead: subtitle || lead } : {}),
+      ...(lead ? { lead } : {}),
       ...(coverEntry ? { cover: coverEntry } : {}),
       blocks: outBlocks,
       ...(opts?.draftOnly ? { draftOnly: true } : {}),
@@ -1270,8 +1210,8 @@ export function normalizePolishedArticleDeliverable(input: {
 
   const title = cleanLine(typeof obj.title === "string" ? obj.title : "") || cleanLine(input.fallbackTitle) || "Untitled";
   const lead = cleanLine(typeof obj.lead === "string" ? obj.lead : "") || cleanLine(input.fallbackLead);
-  const subtitle = typeof obj.subtitle === "string" ? cleanLine(obj.subtitle) : "";
-  if (subtitle.length > 160) return undefined;
+  const subtitle = manuscriptSubtitle(obj.subtitle, title, lead);
+  if (obj.subtitle !== undefined && !subtitle) return undefined;
   const hookTweet = cleanLine(typeof obj.hookTweet === "string" ? obj.hookTweet : typeof obj.hook === "string" ? obj.hook : "");
 
   const byCid = new Map<string, MediaAttachment>();
@@ -1320,10 +1260,12 @@ export function normalizePolishedArticleDeliverable(input: {
       if (!resolvedMedia || resolvedMedia.cid === input.originalCover?.media?.cid || usedImageCids.has(resolvedMedia.cid)) continue;
       usedImageCids.add(resolvedMedia.cid);
       const caption = cleanLine(typeof b.caption === "string" ? b.caption : "");
+      const alt = typeof b.alt === "string" ? b.alt.trim() : "";
+      if (alt.length > 1000) return undefined;
       blocks.push({
         id: nextId("bi"),
         kind: "image",
-        media: resolvedMedia,
+        media: alt ? { ...resolvedMedia, alt } : resolvedMedia,
         caption,
         ...(b.width === "wide" ? { width: "wide" } : {}),
         ...(slideNum !== undefined ? { slide: slideNum } : {}),
@@ -1442,7 +1384,7 @@ export function normalizePolishedArticleDeliverable(input: {
   return {
     title,
     lead,
-    ...(subtitle && subtitle !== title && subtitle !== lead ? { subtitle } : {}),
+    ...(subtitle ? { subtitle } : {}),
     ...(hookTweet ? { hookTweet } : {}),
     blocks,
     segments,

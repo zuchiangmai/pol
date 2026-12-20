@@ -25,6 +25,8 @@ import {
   renderManuscriptBlocksHtml,
   resolveWorkCredits,
   type SeoCityContext,
+  workCreditsPerson,
+  workEditionCredits,
 } from "./seo.ts";
 
 const MAX_LLMS_FEATURED_WORKS_ITEMS = 50;
@@ -56,13 +58,7 @@ async function collectIndexedWorks(
   for (const block of index.blocks) {
     const { item } = block;
     if (item.workKind !== "recap" && item.workKind !== "article") continue;
-    if (dids) {
-      const matched =
-        item.creator?.some((c) => c.did !== undefined && dids.has(c.did)) ||
-        item.article?.articles.some((a) => a.creator?.some((c) => c.did !== undefined && dids.has(c.did))) ||
-        (!item.creator?.length && item.authorDid !== undefined && dids.has(item.authorDid));
-      if (!matched) continue;
-    }
+    if (dids && !workCreditsPerson(item, dids)) continue;
     const meta = await resolveBlockWorkMeta(block, index, readBlob, cache);
     if (!meta.indexed) continue;
     const atMs = meta.defaultEdition?.at ?? item.at;
@@ -203,16 +199,9 @@ export async function buildCityLlmsFullTxt(
       : (item.fullText ?? "").trim();
     if (!bodyMd) continue;
 
-    const activeCreators = entry.meta.defaultEdition?.creator?.length ? entry.meta.defaultEdition.creator : item.creator;
-    const activeCreditText = entry.meta.defaultEdition?.creditText ?? item.creditText;
-    const credits = resolveWorkCredits({
-      creators: activeCreators,
-      defaultRole: item.workKind === "recap" ? "speaker" : "author",
-      ...(item.authorDid ? { authorDid: item.authorDid } : {}),
-      ...(item.authorNameOverride ? { authorNameOverride: item.authorNameOverride } : {}),
-      city,
-    });
-    const byline = renderBylineMarkdown(credits, base, activeCreditText);
+    const active = workEditionCredits(item, entry.meta.defaultEdition);
+    const credits = resolveWorkCredits({ ...active, city });
+    const byline = renderBylineMarkdown(credits, base, active.creditText);
     const publishedIso = isoDateOf(entry.atMs);
     const title = cleanLine(entry.meta.defaultTitle, 200);
     const lead = cleanLine(entry.meta.defaultLead, 400);
@@ -302,14 +291,8 @@ async function workToFeedItem(
     : item.fullText?.trim()
       ? `<p>${escapeHtml(item.fullText.trim())}</p>`
       : undefined;
-  const activeCreators = entry.meta.defaultEdition?.creator?.length ? entry.meta.defaultEdition.creator : item.creator;
-  const credits = resolveWorkCredits({
-    creators: activeCreators,
-    defaultRole: item.workKind === "recap" ? "speaker" : "author",
-    ...(item.authorDid ? { authorDid: item.authorDid } : {}),
-    ...(item.authorNameOverride ? { authorNameOverride: item.authorNameOverride } : {}),
-    city,
-  });
+  const active = workEditionCredits(item, entry.meta.defaultEdition);
+  const credits = resolveWorkCredits({ ...active, city });
   const authors: FeedAuthor[] = credits
     .filter((c) => c.roleKind !== "editor")
     .map((c) => ({

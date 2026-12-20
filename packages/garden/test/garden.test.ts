@@ -1483,7 +1483,7 @@ test("full semantic SSR, JSON-LD @graph, canonical consolidation, bilingual href
   expect(recapEnHtml).toContain(`<link rel="alternate" hreflang="x-default" href="${origin}${expectedCanonicalPath}">`);
   expect(recapEnHtml).toContain('<nav aria-label="Breadcrumb">');
   expect(recapEnHtml).toContain('Speaker: <a href="/@mira">Dr. Mira Lin</a>');
-  expect(recapEnHtml).toContain('Editor: <a href="/@kai">Kai Chen</a>');
+  expect(recapEnHtml).not.toContain('href="/@kai"');
   expect(recapEnHtml).toContain("<h2>Pulse Kinetics</h2>");
   expect(recapEnHtml).toContain("<h3>Dosage Thresholds</h3>");
   expect(recapEnHtml).toContain("<strong>Controlled</strong>");
@@ -1506,8 +1506,8 @@ test("full semantic SSR, JSON-LD @graph, canonical consolidation, bilingual href
     url: `${origin}${expectedCanonicalPath}`,
     publisher: { "@id": `${origin}/#organization` },
     author: [{ "@type": "Person", "@id": `${origin}/@mira#person`, name: "Dr. Mira Lin", url: `${origin}/@mira` }],
-    editor: [{ "@type": "Person", "@id": `${origin}/@kai#person`, name: "Kai Chen", url: `${origin}/@kai` }],
   });
+  expect(articleNode).not.toHaveProperty("editor");
   expect(recapLd["@graph"].some((n) => n["@type"] === "BreadcrumbList")).toBe(true);
 
   const recapZhHtml = await (await fetchPage(`${expectedCanonicalPath}?article=zh-Hans`)).text();
@@ -2148,7 +2148,8 @@ test("Markdown twins, Accept content negotiation, llms.txt, <512KB llms-full.txt
     expect(md).toContain('speakers:\n  - "Dr. Mira Lin"');
     expect(md).toContain("published: ");
     expect(md).toContain("# Cellular Reprogramming Vectors");
-    expect(md).toContain(`Speaker: [Dr. Mira Lin](${origin}/@mira.md) · Editor: [Kai Chen](${origin}/@kai.md)`);
+    expect(md).toContain(`Speaker: [Dr. Mira Lin](${origin}/@mira.md)`);
+    expect(md).not.toContain("Editor: ");
     expect(md).toContain("## Pulse Kinetics");
     expect(md).toContain("### Dosage Thresholds");
     expect(md).toContain("**Controlled** expression windows bound dedifferentiation risk.");
@@ -2209,6 +2210,7 @@ test("Markdown twins, Accept content negotiation, llms.txt, <512KB llms-full.txt
 
   const kaiMd = await (await askPage("/@kai.md")).text();
   expect(kaiMd).toContain("# Kai Chen");
+  expect(kaiMd).not.toContain(recapPath);
   expect(kaiMd).toContain("## Editorial Standards");
   expect(kaiMd).toContain("Primary sources and verifiable citations.");
 

@@ -4,6 +4,8 @@ import {
   type ArchiveTextKind,
   isArchiveText,
   type Model,
+  manuscriptSubtitle,
+  normalizeArticleLang,
   type RecapSource,
   recapSource,
   type Source,
@@ -860,6 +862,7 @@ export function deliverableToCleanArticleText(d: DemosDeliverable): string {
 }
 
 export interface PostArticleMeta {
+  readonly lang?: string;
   readonly workKind?: "recap" | "article";
   readonly eventRef?: string;
   readonly speakers?: readonly string[];
@@ -870,6 +873,7 @@ export function postArticleMetaOf(d: Pick<DemosDeliverable, "kind" | "body">): P
   if (d.kind !== "post_article") return {};
   const parsed = parseBodyJson(d.body);
   const embeddedRecap = recapSource(d.body);
+  const lang = typeof parsed?.lang === "string" && parsed.lang.length <= 35 ? normalizeArticleLang(parsed.lang) : undefined;
   const explicitWorkKind = parsed?.workKind === "recap" || parsed?.workKind === "article" ? parsed.workKind : undefined;
   const workKind = explicitWorkKind ?? (embeddedRecap ? "recap" : undefined);
   const rawEventRef =
@@ -890,6 +894,7 @@ export function postArticleMetaOf(d: Pick<DemosDeliverable, "kind" | "body">): P
         : undefined;
   return {
     ...(workKind ? { workKind } : {}),
+    ...(lang ? { lang } : {}),
     ...(eventRef ? { eventRef } : {}),
     ...(speakers && speakers.length > 0 ? { speakers } : {}),
     ...(embeddedRecap && workKind !== "article" ? { recap: embeddedRecap } : {}),
@@ -924,6 +929,7 @@ export function deliverableToMarkdown(
       const fmLines = [`workKind: ${isRecap ? "recap" : "article"}`];
       const eventRef = meta.eventRef ?? (isRecap ? opts.defaultEventRef : undefined);
       if (eventRef) fmLines.push(`eventRef: ${JSON.stringify(eventRef)}`);
+      if (meta.lang) fmLines.push(`lang: ${JSON.stringify(meta.lang)}`);
       if (preview.subtitle) fmLines.push(`subtitle: ${JSON.stringify(preview.subtitle)}`);
       if (meta.speakers?.length) fmLines.push(`speakers: ${JSON.stringify(meta.speakers)}`);
       parts.push(`---\n${fmLines.join("\n")}\n---`);
@@ -1030,10 +1036,11 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
       parsed.slideCount > 0
         ? parsed.slideCount
         : undefined;
-    const summary = transcriptSlides || d.summary.trim() === title.trim() ? "" : d.summary;
+    const isRecapBody = parsed?.workKind === "recap" || Boolean(recapSource(d.body));
+    const summary = transcriptSlides || isRecapBody || d.summary.trim() === title.trim() ? "" : d.summary;
     const explicitLead = typeof parsed?.lead === "string" ? parsed.lead.trim() : "";
     const usedSummaryAsLead = !explicitLead && Boolean(summary.trim());
-    const subtitle = typeof parsed?.subtitle === "string" ? parsed.subtitle.trim().replace(/\s+/gu, " ") : "";
+    const subtitle = manuscriptSubtitle(parsed?.subtitle, title, explicitLead);
     const lead = (explicitLead || (summary.trim() === subtitle ? "" : summary)).slice(0, 2000);
     const blocks: DemosArticlePreviewBlock[] = [];
     const usedCids = new Set<string>();
@@ -1051,13 +1058,15 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
         if (kind === "image") {
           const blob = findBlobRef(item, d.blobs ?? []);
           const slide = typeof item.slide === "number" && Number.isSafeInteger(item.slide) && item.slide > 0 ? item.slide : undefined;
-          const isRecapBody = parsed?.workKind === "recap" || Boolean(recapSource(d.body));
+          const alt = typeof item.alt === "string" ? item.alt.trim().slice(0, 1000) : "";
           const isRoomPhoto = isRecapBody && !slide;
           const caption = isRoomPhoto
             ? undefined
             : typeof item.caption === "string" && item.caption.trim()
               ? item.caption.trim()
-              : blob?.alt;
+              : isRecapBody
+                ? undefined
+                : blob?.alt;
           const width = item.width === "wide" ? "wide" : "column";
           if (blob) usedCids.add(blob.cid);
           blocks.push({
@@ -1068,7 +1077,7 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
             ...(typeof item.cover === "boolean" ? { cover: item.cover } : {}),
             ...(timeLabel ? { timeLabel } : {}),
             ...(caption ? { caption } : {}),
-            ...(blob ? { blob } : {}),
+            ...(blob ? { blob: alt ? { ...blob, alt } : blob } : {}),
           });
           continue;
         }
@@ -1121,14 +1130,14 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
       }
     }
 
-    if (blocks.length === 0 && !usedSummaryAsLead && d.summary.trim()) {
+    if (!isRecapBody && blocks.length === 0 && !usedSummaryAsLead && d.summary.trim()) {
       blocks.push({ id: `${d.id}-b-0`, kind: "paragraph", text: d.summary.trim() });
     }
 
     return {
       kind: "post_article",
       title,
-      ...(subtitle && subtitle.length <= 160 && subtitle !== title && subtitle !== lead ? { subtitle } : {}),
+      ...(subtitle && subtitle !== lead ? { subtitle } : {}),
       lead,
       blocks,
       ...(transcriptSlides ? { transcriptSlides } : {}),

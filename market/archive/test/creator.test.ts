@@ -2,6 +2,7 @@ import { archiveCreatorKey, archiveMaterialsUnit, checkUnit, seatDid, seatInvite
 import { start } from "@pol/app-kit/testing";
 import { claimCode, INVITE_TYPE, sha256 } from "@pol/zu";
 import { expect, test } from "vitest";
+import { articleBytes } from "../src/article.ts";
 import { personBlocks } from "../src/client/lib/shelf.ts";
 import { idOf } from "../src/fold.ts";
 import * as archive from "../src/index.ts";
@@ -404,5 +405,154 @@ test("adding an agent to a legacy article never saves the uploader fallback as i
   expect(article()?.agent).toEqual(agent);
   expect(article()?.creator).toBeUndefined();
   expect(device.records("arc/sharer")[0]?.body).toEqual({ credits: { agent } });
+  device.dispose();
+});
+
+test.each([undefined, "Custom summary."])(
+  "editing a Recap keeps the edition, byline and sources and refreshes only an automatic summary (%s)",
+  async (summary) => {
+    const { device, model, world, materials } = setup();
+    const work = "recap";
+    const ref = "work:recap";
+    const id = idOf(ref);
+    const title = "Alice on timing";
+    const subtitle = "A test of two clocks";
+    const lead = "Full introduction. ".repeat(65).trim();
+    const image = {
+      t: 0,
+      kind: "figure" as const,
+      text: "",
+      photo: "room",
+      cid: "bafyroomphotofile",
+      alt: "A table",
+      mime: "image/jpeg",
+      w: 900,
+      h: 600,
+    };
+    const sections = [{ title: "Opening", slide: 0, t: 0, paragraphs: [{ t: 0, text: "Context." }, image] }];
+    const {
+      cid,
+      size,
+      ref: blob,
+    } = await device.ctx.files.put(articleBytes("en", { title, subtitle, lead, sections }), "application/json");
+    const credits = { creator: [{ name: "Alice", roleName: "Speaker" }], contributor: [{ name: "Bob", roleName: "Editor" }] };
+    const from = [DESK + "~recording"];
+    const cover = { cid: "bafycoverfile", type: "image/jpeg", size: 32000, w: 1200, h: 800 };
+    device.seed(DESK, {
+      type: "arc/article",
+      key: "story",
+      to: CITY,
+      at: NOW - 20,
+      body: {
+        work,
+        kind: "recap",
+        title,
+        lang: "en",
+        file: cid,
+        size,
+        blob,
+        about: summary ?? lead.slice(0, 1000),
+        ...credits,
+        from,
+        cover,
+      },
+    });
+    device.seed(DESK, { type: "arc/connect", key: "place", to: CITY, at: NOW - 10, body: { chan: DESK + "~notes", to: ref } });
+    await device.settle();
+    const content = "# " + title + "\n\n### " + subtitle + "\n\n" + lead + "\n\n## Opening @0:00\n\n[0:00] Context.\n\n![](photo:room)\n";
+    const read = await model.commands.readRange.run({ ref, part: "article", lang: "en" });
+    expect(read).toMatchObject({ ok: true, data: { content } });
+    if (!read.ok) throw new Error(JSON.stringify(read.error));
+    const revised = "New introduction. ".repeat(70).trim();
+    const markdown = read.data.content.replace(lead, revised);
+    device.tick(1);
+    expect(await model.commands.saveArticle.run({ id, lang: "en", markdown })).toMatchObject({ ok: true });
+    expect(await model.commands.readRange.run({ ref, part: "article", lang: "en" })).toMatchObject({
+      ok: true,
+      data: { content: markdown },
+    });
+    const block = world().blocks.get(id);
+    expect(block?.articles?.get("en")).toMatchObject({ title, subtitle, lead: revised, sections });
+    expect(block?.articleCredits?.get("en")).toMatchObject(credits);
+    expect(device.records("arc/article").at(-1)?.body).toMatchObject({ ...credits, from, cover, about: summary ?? revised.slice(0, 1000) });
+    expect((await materials()).find((item) => item.ref === ref)?.article?.articles[0]).toMatchObject(credits);
+    device.dispose();
+  },
+);
+
+test.each([
+  { deck: false, changeEditor: false },
+  { deck: false, changeEditor: true },
+  { deck: true, changeEditor: false },
+  { deck: true, changeEditor: true },
+])("a text edit respects cleared speaker credits (deck $deck, new editor $changeEditor)", async ({ deck, changeEditor }) => {
+  const { device, model, world, materials } = setup();
+  const creator = [{ did: WRITER, name: "Alice", roleName: "Speaker" }];
+  const event = DESK + "~talk";
+  device.seed(DESK, {
+    type: "ev/event",
+    key: "talk",
+    to: CITY,
+    at: NOW - 100,
+    body: {
+      title: "Session",
+      start: NOW,
+      end: NOW + 3_600_000,
+      place: "Room",
+      about: "",
+      agenda: [{ at: NOW, title: "Talk", who: "Alice", by: WRITER }],
+    },
+  });
+  const deckRef = DESK + "~deck";
+  if (deck)
+    device.seed(DESK, {
+      type: "arc/deck",
+      key: "deck",
+      to: CITY,
+      at: NOW - 80,
+      body: { title: "Talk", pages: 1, files: [{ cid: "bafy-deck", type: "application/pdf", size: 20 }], creator, event },
+    });
+  const ref = deck ? "deck:" + deckRef : "work:session";
+  const id = idOf(ref);
+  device.seed(DESK, {
+    type: "arc/article",
+    key: "story",
+    to: CITY,
+    at: NOW - 60,
+    body: {
+      ...(deck ? { deck: deckRef } : { work: "session", event, title: "Talk", kind: "recap" }),
+      lang: "en",
+      file: "bafy-old",
+      size: 20,
+      creator,
+    },
+  });
+  device.seed(DESK, {
+    type: "arc/connect",
+    key: "filed",
+    to: CITY,
+    at: NOW - 40,
+    body: { chan: DESK + "~notes", to: deck ? deckRef : ref },
+  });
+  await device.settle();
+  const edition = () => world().blocks.get(id)?.articleCredits?.get("en");
+  const listed = async () => (await materials()).find((m) => m.ref === ref)?.article?.articles.find((a) => a.lang === "en");
+  expect(edition()?.creator).toEqual(creator);
+  expect(await model.commands.setCredits.run({ id, articleLanguage: "en", clear: true })).toMatchObject({ ok: true });
+  expect(edition()?.creditsCleared).toBe(true);
+  expect((await listed())?.creditsCleared).toBe(true);
+  if (changeEditor) device.as(COORD, ["coordinator"]);
+  device.tick(5);
+  const markdown = "# Talk\n\nA short introduction.\n\n## Session\n\nRevised text.";
+  expect(await model.commands.saveArticle.run({ id, lang: "en", markdown })).toMatchObject({ ok: true });
+  expect(edition()?.by).toBe(changeEditor ? COORD : DESK);
+  expect(edition()?.creator).toBeUndefined();
+  expect(edition()?.creditsCleared).toBe(true);
+  expect((await listed())?.creator).toBeUndefined();
+  expect((await listed())?.creditsCleared).toBe(true);
+  device.tick(5);
+  expect(await model.commands.saveArticle.run({ id, lang: "en", markdown, creator })).toMatchObject({ ok: true });
+  expect(edition()?.creator).toEqual(creator);
+  expect((await listed())?.creator).toEqual(creator);
   device.dispose();
 });

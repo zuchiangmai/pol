@@ -11,7 +11,7 @@ import { CreatorEditor, type CreatorEditorProps } from "@pol/ui-kit/creator-edit
 import { Menu } from "@pol/ui-kit/menu";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Ellipsis, Pencil, UsersRound } from "lucide-react";
-import { Fragment, type ReactNode, useState } from "react";
+import { type ReactNode, useState } from "react";
 import type { Archive, Block } from "../model.ts";
 import type { ArchiveFace, Names, T } from "./store.ts";
 
@@ -24,34 +24,11 @@ export function named(ids: readonly string[], me: string, names: Names): Creator
     .sort((a, b) => Number(b.did === me) - Number(a.did === me) || a.name.localeCompare(b.name));
 }
 
-export function creatorLink(person: Creator, w: Archive, names: Names) {
+function creatorLink(person: Creator, w: Archive, names: Names) {
   const did = person.did;
   const label = person.name ?? (did ? names.of(did) : "");
   const href = did ? `/@${personSlug(did, names.handle?.(did), w.residents).replace(/^@/, "")}` : person.url;
   return { label, href };
-}
-
-export function RecapByline({ speakers, t }: { readonly speakers: readonly ReturnType<typeof creatorLink>[]; readonly t: T }) {
-  if (!speakers.length) return null;
-  return (
-    <div className="ar-credits ar-ms-byline">
-      {t("A talk by")}{" "}
-      {speakers.map(({ label, href }, i) => (
-        <Fragment key={JSON.stringify([href, label, i])}>
-          {i ? t(", ", { $ctx: "Separator between several names in a list" }) : ""}
-          <bdi>
-            {href ? (
-              <a href={href} rel="noopener noreferrer">
-                {label}
-              </a>
-            ) : (
-              label
-            )}
-          </bdi>
-        </Fragment>
-      ))}
-    </div>
-  );
 }
 
 interface BylineProps {

@@ -2,6 +2,7 @@ import { archiveCreatorKey, recapBlockId, unwrapOutcome } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { expect, onTestFinished, test, vi } from "vitest";
 import * as archive from "../../archive/src/index.ts";
+import { parseArticleManuscript, parseArticlePreview } from "../src/feed.ts";
 import * as plaza from "../src/index.ts";
 import type { PlazaModel } from "../src/model.ts";
 import { recommend } from "../src/recommend.ts";
@@ -844,3 +845,12 @@ test.each([false, true])(
     }
   },
 );
+
+test("Recap preview and full manuscript expose the subtitle without replacing the lead", () => {
+  const intro = { title: "A new result", subtitle: "A small sample", lead: "Read the measurements in context." };
+  const data = new TextEncoder().encode(
+    JSON.stringify({ ...intro, lang: "en", sections: [{ title: "Evidence", paragraphs: [{ text: "Findings." }] }] }),
+  );
+  expect(parseArticleManuscript(data)).toMatchObject(intro);
+  expect(parseArticlePreview(data)).toMatchObject({ title: intro.title, subtitle: intro.subtitle, excerpt: intro.lead });
+});

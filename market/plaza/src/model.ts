@@ -136,6 +136,7 @@ export interface PlazaEdition extends CreatorCredits {
 }
 
 export interface PlazaArticlePreview {
+  readonly subtitle?: string;
   readonly title?: string;
   readonly excerpt: string;
   readonly sections: number;

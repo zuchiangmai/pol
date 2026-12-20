@@ -21,7 +21,7 @@ export function manuscriptLang(deck: ArcBlock, code: string, city: string | unde
   if (code || !legacyCityPair(deck, city)) return code;
   const art = deck.articles?.get("");
   if (!art || !isManuscript(art)) return code;
-  const text = [art.title, art.lead, ...art.sections.flatMap((s) => [s.title, ...s.paragraphs.map((p) => p.text)])].join(" ");
+  const text = [art.title, art.subtitle, art.lead, ...art.sections.flatMap((s) => [s.title, ...s.paragraphs.map((p) => p.text)])].join(" ");
   return /[A-Za-z]/.test(text) && !/[^\p{Script=Latin}\P{Letter}]/u.test(text) ? "en" : code;
 }
 
@@ -48,7 +48,9 @@ function inferredEditionLang(
   if (key !== "") return translationLang(key);
   const credited = block.articleCredits?.get("")?.language;
   if (credited) return translationLang(credited);
-  const sample = [art.title, art.lead, art.sections[0]?.title, art.sections[0]?.paragraphs[0]?.text].filter(Boolean).join(" ");
+  const sample = [art.title, art.subtitle, art.lead, art.sections[0]?.title, art.sections[0]?.paragraphs[0]?.text]
+    .filter(Boolean)
+    .join(" ");
   if (/[\u4e00-\u9fff]/u.test(sample)) return "zh-Hans";
   if (/[A-Za-z]/.test(sample)) return "en";
   return "";

@@ -221,6 +221,24 @@ test("an identical Recap retry preserves withdrawn credits, and explicit re-cred
   device.dispose();
 });
 
+test("a revised manuscript keeps a corrected speaker and a real contributor without crediting the signer", async () => {
+  const { ops, device } = await setup();
+  const key = expectedWork + ":en";
+  const credits = { creator: [{ name: "Alice", roleName: "Speaker" }], contributor: [{ name: "Bob", roleName: "Editor" }] };
+  device.seed(me, {
+    type: "arc/article",
+    key,
+    to: city,
+    at: now - 500,
+    body: { kind: "recap", work: expectedWork, event, lang: "en", title: "Prior", file: "prior", size: 200 },
+  });
+  device.seed(me, { type: ArchiveCredits.type, key: archiveCreatorKey(me + "~" + key, true), to: city, at: now - 400, body: { credits } });
+  await device.settle();
+  expect((await ops.archiveRecap.run(request)).ok).toBe(true);
+  expect(device.records("arc/article")[0]?.body).toMatchObject(credits);
+  device.dispose();
+});
+
 test("a cached draft, withdrawn or unverified work, changed body, mismatched owner, extra draft or stale source cannot be published", async () => {
   const { ops, device, change } = await setup();
   for (const invalid of [
@@ -460,6 +478,9 @@ test("slide-less event Recaps save to standalone arc/article without deck, group
   });
   await device.settle();
 
+  const wrongLanguage = await ops.archiveRecap.run({ job: request.job, deliverableId: "recap-en", lang: "zh-Hans" });
+  expect(wrongLanguage.ok).toBe(false);
+  expect(device.records("arc/article")).toHaveLength(0);
   const savedEn = await ops.archiveRecap.run({ job: request.job, deliverableId: "recap-en", lang: "en", editedWithAgent: true });
   expect(savedEn.ok).toBe(true);
   const retried = await ops.archiveRecap.run({ job: request.job, deliverableId: "recap-en", lang: "en" });
@@ -813,7 +834,15 @@ test("foreground chat Recap preserves captions, figures, Speaker and agent credi
           },
           { kind: "heading", level: 2, text: "温漂补偿机制" },
           { kind: "paragraph", text: "实验对比了两组晶振。" },
-          { kind: "image", cid: slideFigBlob.cid, mime: "image/png", size: slideFigBlob.size, slide: 4, caption: "图 4：温漂曲线" },
+          {
+            kind: "image",
+            cid: slideFigBlob.cid,
+            mime: "image/png",
+            size: slideFigBlob.size,
+            slide: 4,
+            alt: "两条曲线",
+            caption: "图 4：温漂曲线",
+          },
           { kind: "image", cid: photoBlob.cid, mime: "image/png", size: photoBlob.size },
         ],
       }),
@@ -880,6 +909,7 @@ test("foreground chat Recap preserves captions, figures, Speaker and agent credi
     expect(recapSourceFor(taskDetail, fgEssayDeliverable)).toBeUndefined();
 
     const revMd = deliverableToMarkdown(fgRecapDeliverable, { frontmatter: true });
+    expect(revMd).toContain('lang: "zh-Hans"');
     expect(revMd).toContain('subtitle: "两组时钟的温漂差异"');
     expect(revMd).toContain("workKind: recap");
     expect(revMd).toContain(`eventRef: ${JSON.stringify(event)}`);
@@ -900,7 +930,7 @@ test("foreground chat Recap preserves captions, figures, Speaker and agent credi
       event,
       pages: 7,
       slides: { cid: deckPdfBlob.cid, type: "application/pdf", size: deckPdfBlob.size, name: "clocks.pptx.pdf" },
-      creator: [{ did: speakerDid, name: "Dr. Lin", roleName: "Speaker" }],
+      creator: [{ name: "Dr. Lin", roleName: "Speaker" }],
       agent: [{ name: "Demos", roleName: "Drafting", model: "writer-4", operator: { type: "Person", did: editorDid } }],
     });
     const figFiles = device.records("arc/file").filter((r) => r.header.key.endsWith("-fig-4"));
@@ -911,7 +941,7 @@ test("foreground chat Recap preserves captions, figures, Speaker and agent credi
     expect(storedMs).toMatchObject({ subtitle: "两组时钟的温漂差异", lead: "相位锁定取决于温漂补偿。" });
     const figParas = storedMs.sections[0].paragraphs.filter((p: { kind?: string }) => p.kind === "figure");
     expect(figParas).toEqual([
-      { t: 0, kind: "figure", slide: 4, text: "图 4：温漂曲线" },
+      { t: 0, kind: "figure", slide: 4, text: "图 4：温漂曲线", alt: "两条曲线" },
       { t: 0, kind: "figure", photo: recapBlockId(photo), text: "" },
     ]);
 
@@ -926,7 +956,7 @@ test("foreground chat Recap preserves captions, figures, Speaker and agent credi
       subtitle: "两组时钟的温漂差异",
       workKind: "recap",
       event,
-      creator: [{ did: speakerDid, name: "Dr. Lin", roleName: "Speaker" }],
+      creator: [{ name: "Dr. Lin", roleName: "Speaker" }],
       agent: [{ name: "Demos", roleName: "Drafting", model: "writer-4", operator: { type: "Person", did: editorDid } }],
     });
     const adoptedRecapBlocks = (postDrafts[0]?.value as { blocks?: { kind?: string; slide?: number; caption?: string }[] })?.blocks ?? [];

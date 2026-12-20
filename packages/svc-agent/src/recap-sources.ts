@@ -1190,6 +1190,8 @@ export async function nextRecap(opts: RecapOptions, previous?: RecapSource): Pro
     };
     const material = JSON.stringify(
       {
+        event,
+        recordingRef: recording.ref,
         eventTitle: candidate.eventTitle,
         agendaSpeakers: candidate.agendaSpeakers,
         eventStart: candidate.eventStart,

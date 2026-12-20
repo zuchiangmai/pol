@@ -3,8 +3,8 @@ import { recapBlockId } from "@pol/app-kit/kinds";
 import { recordCodeMap } from "@pol/contract/routes";
 import { sha256, toHex, utf8 } from "@pol/zu";
 import { describe, expect, test } from "vitest";
-import { buildCityFeedDocument, buildCityLlmsFullTxt } from "../src/aeo.ts";
-import { type BlockEntry, type PublicIndex, publicRoutePreview } from "../src/public-preview.ts";
+import { buildCityFeedDocument, buildCityLlmsFullTxt, buildCreatorFeedDocument } from "../src/aeo.ts";
+import { type BlockEntry, creditedWorksForDids, type PublicIndex, publicRoutePreview } from "../src/public-preview.ts";
 import { renderManuscriptBlocksHtml, resolveWorkCredits, type SeoCityContext } from "../src/seo.ts";
 
 const sha256Hex = (value: string): string => toHex(sha256(utf8(value)));
@@ -51,6 +51,35 @@ describe("SEO & AEO direct RASL image rendering", () => {
       },
     ],
   };
+
+  test("Recap bylines only collapse equal resolved identities and never infer speakers", () => {
+    const city: SeoCityContext = {
+      site: "https://city.example",
+      cityName: "Zuzalu",
+      cityTagline: "",
+      cityAbout: "",
+      now: 1_800_000_020_000,
+      resolvePerson: () => ({ did: "did:zu:one", handle: "one", name: "Alex" }),
+      activeGardens: () => [],
+    };
+    const missing = { creators: undefined, authorDid: "did:zu:uploader", city };
+    expect(resolveWorkCredits({ ...missing, defaultRole: "speaker" })).toEqual([]);
+    expect(resolveWorkCredits({ ...missing, defaultRole: "author" })[0]?.roleKind).toEqual("author");
+    const speakers = resolveWorkCredits({
+      defaultRole: "speaker",
+      creators: [
+        { name: "Alex", roleName: "Speaker", url: "https://one.example/" },
+        { name: "Alex", roleName: "Speaker", url: "https://two.example/" },
+        { name: "Alex", did: "did:zu:seat", roleName: "Speaker" },
+        { name: "Duplicate", did: "did:zu:one", roleName: "Speaker" },
+        { name: "Recorder", roleName: "Editor" },
+        { name: "Writer", roleName: "Author" },
+        { name: "Unknown" },
+      ],
+      city,
+    });
+    expect(speakers.map((c) => c.externalUrl ?? c.handle)).toEqual(["https://one.example/", "https://two.example/", "one"]);
+  });
 
   test("renderManuscriptBlocksHtml renders uncaptioned room photos, direct CIDs, and slide caption fallback", () => {
     const html = renderManuscriptBlocksHtml(manuscript, {
@@ -173,6 +202,43 @@ describe("SEO & AEO direct RASL image rendering", () => {
     expect(feed?.items[0]?.contentHtml).toContain(
       `<img src="https://city.example/.well-known/rasl/${roomPhotoCid}" alt="" loading="lazy" />`,
     );
+
+    const en = recapItem.article!.articles[0]!;
+    const zh = { ...en, lang: "zh-Hans", creditsCleared: true as const };
+    const withdrawn = {
+      ...recapItem,
+      creditText: "Hidden credits",
+      authorDid: "did:zu:publisher",
+      article: { ...recapItem.article!, articles: [en, zh] },
+    };
+    const withWork = (item: ArchiveMaterialItem): PublicIndex => ({
+      ...index,
+      materials: [item],
+      blocks: [{ ...recapBlock, item }],
+    });
+    const path = "/archive/b/" + recapWorkKey;
+    const selected = await publicRoutePreview(path, withWork(withdrawn), readBlob, { city, lang: "zh-Hans" });
+    expect(selected?.page.markdown).toContain('language: "zh-Hans"');
+    expect(selected?.page.markdown).not.toMatch(/speakers:|Hidden credits|Dr. Sid/);
+    expect(selected?.page.bodyHtml).not.toMatch(/Speaker:|Hidden credits|Dr. Sid/);
+    const indexCleared = withWork({ ...withdrawn, article: { ...withdrawn.article, articles: [zh] } });
+    const clearedDefault = await publicRoutePreview(path, indexCleared, readBlob, { city });
+    expect(clearedDefault?.page.markdown).not.toMatch(/speakers:|Hidden credits|Dr. Sid/);
+    expect(await buildCityLlmsFullTxt(indexCleared, city, readBlob)).not.toMatch(/Speaker:|Hidden credits|Dr. Sid/);
+    expect((await buildCityFeedDocument(indexCleared, city, readBlob))?.items[0]?.authors ?? []).toEqual([]);
+    const subjects = new Set(["did:web:speaker.example", "did:zu:publisher"]);
+    expect(await creditedWorksForDids(indexCleared, subjects, readBlob)).toEqual([]);
+    const creatorFeed = await buildCreatorFeedDocument({
+      handle: "drsid",
+      dids: subjects,
+      authorName: "Dr. Sid",
+      bio: "",
+      index: indexCleared,
+      city,
+      readBlob,
+    });
+    expect(creatorFeed?.items ?? []).toEqual([]);
+    expect(await creditedWorksForDids(withWork(withdrawn), subjects, readBlob)).toHaveLength(1);
 
     const credits = resolveWorkCredits({
       creators: [

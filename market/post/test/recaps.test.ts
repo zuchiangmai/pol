@@ -808,6 +808,37 @@ test.each(["keep", "apply"] as const)("verifies actual images and resolves a per
   device.dispose();
 });
 
+test("an explicit Recap keeps speakers, subtitle and the full introduction through an offline edit", async () => {
+  const lead = "An opening supported by the recording. ".repeat(32).trim();
+  const subtitle = "A library run by readers";
+  const blocks = [storyEn[0], { kind: "image", cid, alt: "Two shelves with a map" }];
+  const body = JSON.stringify({ workKind: "recap", lang: "en", subtitle, lead, speakers: ["Alice"], blocks });
+  const { device, model, drafts } = setup({
+    ...complete,
+    deliverables: [{ ...draft("en", storyEn), body }, draft("zh-Hans", storyZh)],
+  });
+  try {
+    await device.settle();
+    await vi.waitFor(() => expect(drafts()).toHaveLength(2));
+    const en = drafts().find((d) => d.lang === "en");
+    if (!en) throw new Error("Missing Recap");
+    const metadata = { workKind: "recap", creator: [{ name: "Alice", roleName: "Speaker" }], subtitle, lead, event, from };
+    expect(en).toMatchObject(metadata);
+    expect(en).not.toHaveProperty("contributor");
+    expect(en.blocks?.[1]?.media?.alt).toBe("Two shelves with a map");
+    expect(en.blocks?.[1]?.caption).toBeUndefined();
+    const other = drafts().find((d) => d.lang === "zh-Hans");
+    expect(other?.creator).toBeUndefined();
+    expect(other?.subtitle).toBeUndefined();
+    await model.saveDraft({ ...en, title: "An edited headline" });
+    const row = (await DraftStore.list(device.ctx.data)).find((item) => item.key === en.id);
+    if (!row) throw new Error("Missing saved Recap");
+    expect(hydrateDraft(row.value)).toMatchObject({ ...metadata, title: "An edited headline" });
+  } finally {
+    device.dispose();
+  }
+});
+
 test("a single-language ad hoc recap imports cleanly into Post", async () => {
   const single = { ...finished, deliverableCount: 1, deliverables: [draft("en", storyEn)] };
   const { device, drafts } = editorial(async (method) => (method === "list" ? { jobs: [{ ...comms, deliverableCount: 1 }] } : single));

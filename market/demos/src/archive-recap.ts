@@ -33,7 +33,8 @@ import {
   recapArticles,
   recapBlockId,
   recapSource,
-  resolveCityDid,
+  recapSpeakerCredits,
+  resolveRecapCredits,
   s,
   translationLang,
   v02FromHeld,
@@ -47,6 +48,7 @@ import {
   type DemosSnapshot,
   type DemosTaskDetail,
   parseBodyJson,
+  postArticleMetaOf,
   previewDeliverable,
   resolveBotConnectedPlugins,
 } from "./model.ts";
@@ -259,6 +261,7 @@ export function compileRecapArticle(source: RecapSource, story: RecapArticleItem
         section.paragraphs.push({
           kind: "figure",
           text: caption,
+          ...(block.alt ? { alt: block.alt } : {}),
           t: time,
           slide: slideNum,
         });
@@ -266,6 +269,7 @@ export function compileRecapArticle(source: RecapSource, story: RecapArticleItem
         section.paragraphs.push({
           kind: "figure",
           text: "",
+          ...(block.alt ? { alt: block.alt } : {}),
           t: time,
           photo: recapBlockId(picture.ref),
         });
@@ -293,7 +297,16 @@ export function compileRecapArticle(source: RecapSource, story: RecapArticleItem
     recording,
     ...(slides ? { slides } : {}),
     ...(cover ? { cover } : {}),
-    manuscript: check,
+    manuscript: {
+      ...check,
+      sections: check.sections.map((sec, i) => ({
+        ...sec,
+        paragraphs: sec.paragraphs.map((para, j) => {
+          const original = sections[i]?.paragraphs[j];
+          return para.kind === "figure" && original?.kind === "figure" && original.alt ? { ...para, alt: original.alt } : para;
+        }),
+      })),
+    },
     photos: [...photos].map(([id, cid]) => ({ id, cid })),
     promotedSlides: [...promotedBySlide.values()].sort((a, b) => a.slide - b.slide),
   };
@@ -328,43 +341,11 @@ export function buildRecapCreators(opts: {
   readonly explicitSpeakers?: readonly string[] | undefined;
 }): readonly Creator[] {
   const { view, event, deckCreators, explicitSpeakers } = opts;
-  const out: Creator[] = [];
-  const seen = new Set<string>();
-  const add = (person: Creator) => {
-    const cleanDid = person.did && isCreatorDid(person.did) ? person.did : undefined;
-    const cleanName = person.name?.trim().slice(0, 160);
-    if (!cleanDid && !cleanName) return;
-    if (isCitySelfCredit({ ...(cleanDid ? { did: cleanDid } : {}), ...(cleanName ? { name: cleanName } : {}) }, view)) return;
-    const roleName = person.roleName ?? CREATOR_ROLE_LABELS.speaker;
-    const subjectKey = cleanDid ? `${resolveCityDid(view, cleanDid)}\0${roleName}` : `name:${cleanName}\0${roleName}`;
-    if (seen.has(subjectKey)) return;
-    const entry: Creator = {
-      ...(cleanDid ? { did: cleanDid } : {}),
-      ...(cleanName ? { name: cleanName } : {}),
-      roleName,
-    };
-    seen.add(subjectKey);
-    out.push(entry);
-  };
-  if (event) {
-    const performers = eventCredits(event.body.agenda ?? [], event.hosts ?? [event.host]).performer ?? [];
-    for (const performer of performers) {
-      add({ ...performer, roleName: CREATOR_ROLE_LABELS.speaker });
-    }
-  }
-  if (!out.length && deckCreators?.length) {
-    for (const c of deckCreators) {
-      if (classifyCreatorRole(c.roleName) === "speaker") {
-        add({ ...c, roleName: CREATOR_ROLE_LABELS.speaker });
-      }
-    }
-  }
-  if (!out.length && explicitSpeakers?.length) {
-    for (const name of explicitSpeakers) {
-      add({ name, roleName: CREATOR_ROLE_LABELS.speaker });
-    }
-  }
-  return CreatorList.is(out) ? out : [];
+  const explicit = recapSpeakerCredits(explicitSpeakers, view);
+  const performers = event && eventCredits(event.body.agenda ?? [], event.hosts ?? [event.host]).performer;
+  const deck = deckCreators?.filter((person) => classifyCreatorRole(person.roleName) === "speaker");
+  const resolved = resolveRecapCredits({ creator: explicit }, deck?.length ? { creator: deck } : undefined, performers, view);
+  return CreatorList.is(resolved.creator) ? resolved.creator : [];
 }
 
 export function draftAgentCredit(
@@ -480,7 +461,10 @@ export async function archiveVerifiedRecap(opts: {
     return writeConflict();
   const lang = translationLang(input.lang);
   const selected = task.deliverables.find((d) => d.id === draft.id);
-  const preview = selected && previewDeliverable(selected);
+  if (!selected) return writeConflict();
+  const metadata = postArticleMetaOf(selected);
+  if (metadata.lang && translationLang(metadata.lang) !== lang) return writeConflict();
+  const preview = previewDeliverable(selected);
   if (preview?.kind !== "post_article") return writeConflict();
   const hasAudioInput = Boolean(source.audio || source.parts?.length);
   if ((hasAudioInput && !source.recordingParts?.length) || (!source.transcript && !source.audio))
@@ -592,15 +576,11 @@ export async function archiveVerifiedRecap(opts: {
     }
   }
 
-  const parsedDraftBody = parseBodyJson(draft.body);
-  const explicitSpeakers = Array.isArray(parsedDraftBody?.speakers)
-    ? parsedDraftBody.speakers.filter((s): s is string => typeof s === "string" && s.trim() !== "").map((s) => s.trim())
-    : undefined;
   const creator = buildRecapCreators({
     view: cityView,
     event: happening,
     deckCreators: matchedDeck?.body.creator,
-    explicitSpeakers,
+    explicitSpeakers: metadata.speakers,
   });
 
   const work = `recap-${recapBlockId(`${source.event}\0${compiled.recording}`).slice(0, 32)}`;
@@ -643,12 +623,13 @@ export async function archiveVerifiedRecap(opts: {
   const contribution = draftAgentCredit(remote, draft, city);
   const repeated = existing?.body.file === kept.cid ? existing : undefined;
   let prior = repeated && archiveCreditsOf(repeated.body);
-  if (repeated && edit) {
-    const ref = `${repeated.by}~${repeated.key}`;
+  if (existing && (!repeated || edit)) {
+    const ref = `${existing.by}~${existing.key}`;
     const rows = await ArchiveCredits.list(ctx.store, { to: city, key: archiveCreatorKey(ref, true) });
-    const update = archiveCreditUpdates(rows)(ref, (by) => by === me || cityView.holders.coordinator.includes(by), repeated);
-    if (update && !rows.some((row) => row.cid === update.cid && row.by === me)) return writeConflict();
-    prior = update?.credits ?? prior;
+    const update = archiveCreditUpdates(rows)(ref, (by) => by === me || cityView.holders.coordinator.includes(by), existing);
+    if (edit && update && !rows.some((row) => row.cid === update.cid && row.by === me)) return writeConflict();
+    const original = archiveCreditsOf(existing.body);
+    prior = update?.credits ?? { ...original, ...(!original.creator?.length && creator.length ? { creator: [...creator] } : {}) };
   }
   const contributor = [...(prior?.contributor ?? [])];
   if (edit && !contributor.some((c) => c.did === me && c.roleName === CREATOR_ROLE_LABELS.editor)) {
