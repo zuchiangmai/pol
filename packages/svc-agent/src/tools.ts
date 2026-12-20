@@ -69,7 +69,7 @@ import {
 } from "./recap-delivery.ts";
 import { checkRecapSpeech } from "./recap-quality.ts";
 import { reviewRecap } from "./recap-review.ts";
-import { eventMaterials, pendingMaterials, type RecapWait, stageEventMaterialsForChat } from "./recap-sources.ts";
+import { eventMaterials, pendingMaterials, type RecapWait, recapStillPublic, stageEventMaterialsForChat } from "./recap-sources.ts";
 import { articleRequest, personalArticle, translateCaptions } from "./recap-tracks.ts";
 import { classifyRecordScope } from "./record-scope.ts";
 import { requirePersonalBotOwner } from "./roles.ts";
@@ -196,7 +196,7 @@ export interface ToolRunContext {
   readonly onRecall?: (input: Record<string, unknown>) => void;
   readonly onPlanUpdated?: (steps: readonly PlanStepItem[]) => Promise<void> | void;
   readonly onDeliverableAdded?: (deliverable: DeliverableItem) => Promise<void> | void;
-  readonly onArticleStatus?: (job: string) => { job: string; state: string; stepCount: number; articleCount: number } | undefined;
+  readonly onArticleStatus?: (job: string) => ReturnType<AgentStore["recapsForChat"]>[number] | undefined;
   readonly onArticle?: (
     selection: string | RecapWait,
     request: ReturnType<typeof articleRequest>,
@@ -2407,9 +2407,20 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const source = ctx.store?.recap(ctx.jobId);
       const window = recapWindow(source, input);
       if (window && source) {
+        const checkRecording = async () => {
+          const is = ctx.is ?? opts.is;
+          ctx.signal.throwIfAborted();
+          if (
+            !opts.storage ||
+            !(await recapStillPublic({ storage: opts.storage, city: ctx.city, now: readNow(ctx), ...(is ? { is } : {}) }, source)) ||
+            ctx.store?.recap(ctx.jobId)?.id !== source.id
+          )
+            throw new SvcFailure("deny", "The recording changed or is no longer public. Check the new source.");
+          ctx.signal.throwIfAborted();
+          ctx.assertToolAllowed?.("transcribe_audio");
+        };
         await ctx.prepareComputer?.();
-        ctx.signal.throwIfAborted();
-        ctx.assertToolAllowed?.("transcribe_audio");
+        await checkRecording();
         const sandbox = opts.getSandbox();
         if (!sandbox || ctx.teamScope) throw new Error("Use this Recap's own workspace to check audio.");
         const clip = await cutRecapAudio(
@@ -2422,10 +2433,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           source.presentationFile ? false : undefined,
         );
         const info = { path: clip.path, startMs: window.startMs, endMs: window.endMs, durationMs: window.endMs - window.startMs };
+        await checkRecording();
         if (window.clipOnly) return info;
-        ctx.signal.throwIfAborted();
-        ctx.assertToolAllowed?.("transcribe_audio");
-        if (ctx.store?.recap(ctx.jobId)?.id !== source.id) throw new Error("The recording changed. Check the new source.");
         const cid = Cid.of(RAW, clip.bytes).toString();
         const key = JSON.stringify([ctx.city, ctx.owner, ctx.jobId, ctx.runKey, source.id, cid, window.startMs, langArg]);
         let check = clipChecks.get(key);

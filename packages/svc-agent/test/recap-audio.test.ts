@@ -6,8 +6,9 @@ import { Storage } from "@pol/host";
 import { Cid, RAW, toHex } from "@pol/zu";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { HostAttachmentStore } from "../src/deck-audio.ts";
-import type { SandboxBackend } from "../src/sandbox.ts";
+import * as sources from "../src/recap-sources.ts";
 import { AgentStore } from "../src/store.ts";
+import { createPiVm } from "../src/testing.ts";
 import { createBuiltinTools } from "../src/tools.ts";
 import { writingBrief } from "../src/writing-skill.ts";
 
@@ -60,22 +61,12 @@ function fixture() {
   });
   const source = { ...transcript, recordingParts };
   store.appendEvent(job.id, "routine", { manual: true, recap: source }, 2);
-  const staged: string[] = [];
-  const sandbox: SandboxBackend = {
-    name: "test",
-    async stageFiles(_session, files) {
-      for (const file of files) {
-        const path = join(dir, file.path);
-        mkdirSync(dirname(path), { recursive: true });
-        writeFileSync(path, file.bytes);
-        staged.push(file.path);
-      }
-    },
-    async exec(req) {
-      const proc = spawnSync("python3", ["-c", req.code], { cwd: dir, encoding: "utf8", maxBuffer: 4000000 });
-      return { exitCode: proc.status ?? 1, stdout: proc.stdout, stderr: proc.stderr };
-    },
-  };
+  const vm = createPiVm(join(dir, "vm"));
+  const sandbox = vm.sandbox();
+  const stage = vi.spyOn(sandbox, "stageFiles");
+  onTestFinished(async () => {
+    await sandbox.closeSession?.(job.id);
+  });
   const transcribeAudio = vi.fn(async ({ bytes }: { bytes: Uint8Array }) => {
     expect(bytes.length).toBe(16044);
     return { segments: [{ index: 1, timeLabel: "0:00", startMs: 100, endMs: 400, text: "A phrase" }] };
@@ -87,8 +78,12 @@ function fixture() {
   const ctx = { city, asker, owner: asker, jobId: job.id, store, attachments, signal: new AbortController().signal };
   return {
     source,
-    staged,
-    dir,
+    get staged() {
+      return stage.mock.calls.flatMap((call) => call[1].map((file) => file.path));
+    },
+    get dir() {
+      return [...vm.vmDirs.values()][0]?.workspace ?? dir;
+    },
     attachments,
     job,
     transcribeAudio,
@@ -122,9 +117,45 @@ test("rejects unbound audio, source overrides and invalid windows without stagin
   expect(f.staged).toEqual([]);
   expect(f.transcribeAudio).not.toHaveBeenCalled();
 });
+function allowRecording() {
+  const visible = vi.spyOn(sources, "recapStillPublic").mockResolvedValue(true);
+  onTestFinished(() => visible.mockRestore());
+  return visible;
+}
+
+test("a cached blob with no live recording cannot be clipped", async () => {
+  const f = fixture();
+  await expect(f.run({ startMs: 750, endMs: 1250, clipOnly: true })).rejects.toThrow(/no longer public/);
+  expect(f.staged).toEqual([]);
+  expect(f.transcribeAudio).not.toHaveBeenCalled();
+});
+
+test.runIf(hasFfmpeg)("losing access during a cut cancels the check before recognition", async () => {
+  const f = fixture();
+  const visible = allowRecording();
+  visible.mockResolvedValueOnce(true).mockResolvedValue(false);
+  await expect(f.run({ startMs: 750, endMs: 1250 })).rejects.toThrow(/no longer public/);
+  expect(f.transcribeAudio).not.toHaveBeenCalled();
+});
+
+test.runIf(hasFfmpeg)("a failed check or an out-of-range timestamp leaves captions intact and permits a retry", async () => {
+  const f = fixture();
+  allowRecording();
+  const range = { startMs: 750, endMs: 1250 };
+  f.transcribeAudio
+    .mockRejectedValueOnce(new Error("unavailable"))
+    .mockResolvedValueOnce({ segments: [{ index: 1, timeLabel: "0:00", startMs: 10, endMs: 501, text: "outside" }] });
+  await expect(f.run(range)).rejects.toThrow();
+  await expect(f.run(range)).rejects.toThrow(/outside/);
+  expect(f.attachments.readFile(f.job.id, "inputs/recap-captions.json")).toBeUndefined();
+  await expect(f.run(range)).resolves.toMatchObject({ segments: [{ startMs: 850, endMs: 1150 }] });
+  expect(f.transcribeAudio).toHaveBeenCalledTimes(3);
+});
+
 test.runIf(hasFfmpeg)("real FFmpeg joins only selected samples across parts and returns original recording times", async () => {
   const f = fixture();
   const range = { startMs: 750, endMs: 1250 };
+  allowRecording();
   const clip = (await f.run({ ...range, clipOnly: true })) as { path: string };
   expect(f.transcribeAudio).not.toHaveBeenCalled();
   const pcm = readFileSync(join(f.dir, clip.path));

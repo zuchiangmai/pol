@@ -18,7 +18,6 @@ import {
   type FileMaterial,
   googleSlidesShortcut,
   Hidden,
-  type Infer,
   type Item,
   inferPresentationSlides,
   isCitySelfCredit,
@@ -38,7 +37,6 @@ import {
   resolveCityDid,
   resolveCityRef,
   resolveRecordSlug,
-  s,
   type Take,
   Takes,
   type TranscriptGap,
@@ -53,7 +51,10 @@ import { createStorageCityReader, loadFoldedCityView } from "./city-reader.ts";
 import { decodeStoredTranscriptSegs, parseTextTranscriptToFile } from "./deck-audio.ts";
 import { checkRecapSpeech, draftOmissions } from "./recap-quality.ts";
 import { buildTranscriptPromptLines, slideSample } from "./recap-transcript.ts";
+import { RecapWait, WaitReason } from "./recap-wait.ts";
 import { detectMediaMime } from "./tools.ts";
+
+export { RecapWait };
 
 function sha256Hex(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex");
@@ -405,17 +406,6 @@ interface EventEntry {
   readonly deckRef?: string;
   readonly breaks?: readonly TranscriptGap[];
 }
-const WaitReason = s.oneOf("missing_recording", "missing_slides", "missing_files", "incomplete_audio");
-export const RecapWait = s.object({
-  event: s.text(600),
-  recordingRef: s.optional(s.text(600)),
-  deckRef: s.optional(s.text(600)),
-  status: WaitReason,
-  existingArticle: s.optional(s.boolean()),
-  failedAudio: s.optional(s.text(128)),
-});
-export type RecapWait = Infer<typeof RecapWait>;
-
 export function pendingMaterials(row: EventEntry): RecapWait | undefined {
   if (
     !WaitReason.is(row.status) ||

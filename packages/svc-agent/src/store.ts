@@ -27,6 +27,7 @@ import {
   renderBotSkillMarkdown,
   renderMemoryMarkdown,
 } from "./muse-memory.ts";
+import { RecapWait } from "./recap-wait.ts";
 import { removeAgentJobs } from "./reset-agent-history.ts";
 import { AGENT_ROLE_IDS } from "./roles.ts";
 import { RosterStore } from "./roster.ts";
@@ -1345,6 +1346,7 @@ export class AgentStore {
         (job): job is AgentJobRow =>
           !!job &&
           job.city === parent.city &&
+          job.createdAt >= parent.createdAt &&
           job.owner === parent.owner &&
           job.asker === parent.asker &&
           job.bot === parent.bot &&
@@ -1354,8 +1356,7 @@ export class AgentStore {
           privateTurn(job.clientId) &&
           taskProject(job.clientId).projectId === project,
       )
-      .sort((a, b) => b.updatedAt - a.updatedAt)
-      .slice(0, 32);
+      .sort((a, b) => b.updatedAt - a.updatedAt);
     const result = [];
     for (const job of rows) {
       const trigger = asObject(JSON.parse(this.recapTrigger(job.id) ?? "null"));
@@ -1364,6 +1365,7 @@ export class AgentStore {
         job: job.id,
         state: job.state,
         stepCount: job.stepsUsed,
+        ...(job.state === "queued" && RecapWait.is(trigger.waitingFor) ? { waitingFor: trigger.waitingFor.status } : {}),
         articleCount: job.deliverables.filter((d) => d.kind === "post_article").length,
       });
       if (result.length === 6) break;

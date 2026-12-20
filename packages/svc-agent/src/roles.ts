@@ -61,8 +61,8 @@ export function buildSystemPrompt(
   ];
   if (opts.recapJobs) {
     parts.push(
-      "Current private writing jobs from this conversation: " + opts.recapJobs,
-      "Use these live states for follow-ups. A failed or stopped job is inactive. Never infer generation from post.list. A completed article still needs a matching device receipt. Never submit a new draft just to check progress.",
+      `Current private writing jobs from this conversation: ${opts.recapJobs}`,
+      "Use these live states for follow-ups. A failed or stopped job is inactive. A queued job with waitingFor needs the indicated materials before it can start. Never infer generation from post.list. A completed article still needs a matching device receipt. Never submit a new draft just to check progress.",
     );
   }
   if (computer) {
