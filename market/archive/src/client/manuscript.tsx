@@ -1,6 +1,6 @@
 import { type Manuscript, type ManuscriptPara, recapHeadline, resolvedCreators } from "@pol/app-kit";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
-import { Download, FileText, Layers, Play } from "lucide-react";
+import { Download, FileText, Layers, List, Play } from "lucide-react";
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Archive, Block } from "../model.ts";
 import type { Deck } from "./lib/deck.ts";
@@ -11,7 +11,7 @@ import { blockCodesOf, blockHrefOf, chanCodesOf } from "./lib/routes.ts";
 import { readerCreators } from "./lib/shelf.ts";
 import { Pic } from "./parts.tsx";
 import { TranslateBar, type TrPref, useReading } from "./reading.tsx";
-import { creatorLink, MaterialCredits, RecapByline } from "./sharer.tsx";
+import { creatorLink, MaterialByline, MaterialCredits, RecapByline } from "./sharer.tsx";
 import type { ArchiveFace, ArchiveProps, Names, T } from "./store.ts";
 
 export type SlideView = (props: { readonly d: Deck | null; readonly i: number; readonly label: string; readonly t: T }) => ReactNode;
@@ -29,7 +29,7 @@ interface TextProps {
   readonly d: Deck | null;
   readonly Slide: SlideView;
   readonly pageName: (page: number) => string;
-  readonly sectionRef?: (at: number) => (el: HTMLElement | null) => void;
+  readonly sectionRef?: (index: number) => (el: HTMLElement | null) => void;
   readonly nowRef?: (el: HTMLElement | null) => void;
   readonly t: T;
 }
@@ -37,9 +37,7 @@ interface TextProps {
 interface SheetProps extends TextProps {
   readonly title: string;
   readonly top: number;
-  readonly active: number;
-  readonly onPlay?: (at: number) => void;
-  readonly onOpen: (at: number) => void;
+  readonly contents?: ReactNode;
 }
 
 const DIRECT_RASL_CID = /^(?:baf[ky][a-z0-9_-]{6,200}|Qm[1-9A-HJ-NP-Za-km-z]{44})$/i;
@@ -176,18 +174,22 @@ function InlinePhoto(props: Parameters<typeof EventPhoto>[0]): ReactNode {
   return visible ? <EventPhoto {...props} /> : <div ref={box} aria-hidden="true" style={{ aspectRatio: w && h ? w / h : 1.5 }} />;
 }
 
+function manuscriptKeys() {
+  const counts = new Map<string, number>();
+  return (text: string) => {
+    const count = counts.get(text) ?? 0;
+    counts.set(text, count + 1);
+    return `${count}:${text}`;
+  };
+}
+
 export function ManuscriptText(props: TextProps): ReactNode {
   const { article, deck, blocks, useFile, title, lang, now, d, Slide, pageName, sectionRef, nowRef, t } = props;
   const Photo = title === undefined ? InlinePhoto : EventPhoto;
   const { inline, slideImages, cover } = useMemo(() => articlePhotos(article, deck, blocks), [article, deck, blocks]);
   const name = (i: number): string => article.sections[i]?.title ?? pageName(article.sections[i]?.slide ?? 0);
 
-  const counts = new Map<string, number>();
-  const keyOf = (text: string) => {
-    const count = counts.get(text) ?? 0;
-    counts.set(text, count + 1);
-    return `${count}:${text}`;
-  };
+  const keyOf = manuscriptKeys();
 
   const held = (p: ManuscriptPara): { readonly className: string; readonly ref?: (el: HTMLElement | null) => void } =>
     p.t === now && nowRef ? { className: "now", ref: nowRef } : { className: "" };
@@ -260,8 +262,13 @@ export function ManuscriptText(props: TextProps): ReactNode {
       {cover ? <EventPhoto image={cover} caption="" isCover useFile={useFile} /> : null}
       {article.lead ? <p className="lead">{article.lead}</p> : null}
       {article.sections.map((sec, i) => (
-        <section key={keyOf(`${sec.t}-${sec.slide}-${sec.title}`)} ref={sectionRef?.(sec.t)} data-t={deck.publication ? undefined : sec.t}>
-          {deck.publication && !sec.title ? null : <h3>{name(i)}</h3>}
+        <section
+          key={keyOf(`${sec.t}-${sec.slide}-${sec.title}`)}
+          ref={sectionRef?.(i)}
+          data-chapter={sectionRef ? i : undefined}
+          data-t={deck.publication ? undefined : sec.t}
+        >
+          {deck.publication && !sec.title ? null : <h3 tabIndex={sectionRef ? -1 : undefined}>{name(i)}</h3>}
           {manuscriptGroups(sec.paragraphs).map((group) => {
             const first = group.items[0];
             if (!first) return null;
@@ -281,25 +288,10 @@ export function ManuscriptText(props: TextProps): ReactNode {
 }
 
 function ManuscriptSheet(props: SheetProps): ReactNode {
-  const { article, top, active, pageName, onOpen, t } = props;
-  const name = (i: number): string => article.sections[i]?.title ?? pageName(article.sections[i]?.slide ?? 0);
-
   return (
-    <div className="ar-ms" style={{ "--ms-top": `${top + 24}px` } as CSSProperties}>
+    <div className="ar-ms" style={{ "--ms-top": `${props.top + 24}px` } as CSSProperties}>
       <div className="ar-ms-sheet">
-        <nav className="ar-ms-toc" aria-label={t("Contents")}>
-          {article.sections.map((sec, i) => (
-            <button
-              key={`${sec.t}-${sec.slide}`}
-              type="button"
-              className={i === active ? "on" : ""}
-              aria-current={i === active ? "true" : undefined}
-              onClick={() => onOpen(sec.t)}
-            >
-              <span>{name(i)}</span>
-            </button>
-          ))}
-        </nav>
+        {props.contents}
         <ManuscriptText {...props} />
       </div>
     </div>
@@ -340,7 +332,7 @@ export function ArticleRead({
 }): ReactNode {
   const needsLoad = !b.articles?.size && (b.articleCredits?.size ?? 0) > 0;
   useEffect(() => {
-    if (needsLoad) void face.loadTapes?.([b.id]);
+    if (needsLoad) void face.loadTapes?.([b.id]).catch(() => undefined);
   }, [needsLoad, b.id, face]);
 
   const { articleKey, article: edited } = useReading(undefined, face, b, w.here?.id);
@@ -422,27 +414,17 @@ export function ArticleRead({
   const barRef = useRef<HTMLDivElement | null>(null);
   const readRefs = useRef<Map<number, HTMLElement>>(new Map());
   const [barH, setBarH] = useState(0);
-  const [readT, setReadT] = useState<number | null>(null);
+  const [readChapter, setReadChapter] = useState(0);
+  const [contentsOpen, setContentsOpen] = useState(false);
   const [dlOpen, setDlOpen] = useState(false);
 
   useEffect(() => {
-    const bar = barRef.current;
-    if (!bar || typeof ResizeObserver === "undefined") return undefined;
-    const fit = (): void => setBarH(Math.ceil(bar.getBoundingClientRect().height));
-    const ro = new ResizeObserver(fit);
-    ro.observe(bar);
-    fit();
-    return () => ro.disconnect();
-  }, []);
-
-  useEffect(() => {
-    void article;
-    if (typeof IntersectionObserver === "undefined") return undefined;
+    if (!article || typeof IntersectionObserver === "undefined") return undefined;
     const io = new IntersectionObserver(
       (xs) => {
         for (const x of xs) {
-          const at = x.target instanceof HTMLElement ? Number(x.target.dataset.t) : Number.NaN;
-          if (x.isIntersecting && Number.isFinite(at)) setReadT(at);
+          const at = x.target instanceof HTMLElement ? Number(x.target.dataset.chapter) : Number.NaN;
+          if (x.isIntersecting && Number.isFinite(at)) setReadChapter(at);
         }
       },
       { rootMargin: "-30% 0px -69% 0px" },
@@ -451,25 +433,42 @@ export function ArticleRead({
     return () => io.disconnect();
   }, [article]);
 
-  const activeChapter = useMemo(() => {
-    const chapters = article?.sections ?? [];
-    return Math.max(
-      0,
-      chapters.findIndex((x) => x.t === readT),
-    );
-  }, [article, readT]);
-
   const readRef =
-    (at: number) =>
+    (index: number) =>
     (el: HTMLElement | null): void => {
-      if (el) readRefs.current.set(at, el);
-      else readRefs.current.delete(at);
+      if (el) readRefs.current.set(index, el);
+      else readRefs.current.delete(index);
     };
 
-  const openChapter = (at: number): void => {
-    setReadT(at);
-    readRefs.current.get(at)?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  const openChapter = (index: number): void => {
+    const section = readRefs.current.get(index);
+    if (!section) return;
+    setReadChapter(index);
+    setContentsOpen(false);
+    section.querySelector("h3")?.focus({ preventScroll: true });
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    section.scrollIntoView?.({ behavior: reduce ? "instant" : "smooth", block: "start" });
   };
+
+  const pageName = (n: number) => (n ? t("Page {n}", { n }) : t("No slide"));
+  const activeChapter = article?.sections[readChapter] ? readChapter : 0;
+  const keyOf = manuscriptKeys();
+  const contents =
+    article && article.sections.length > 1 ? (
+      <nav className="ar-ms-toc" aria-label={t("Contents")}>
+        {article.sections.map((sec, i) => (
+          <button
+            key={keyOf(`${sec.t}-${sec.slide}-${sec.title}`)}
+            type="button"
+            className={i === activeChapter ? "on" : ""}
+            aria-current={i === activeChapter ? "true" : undefined}
+            onClick={() => openChapter(i)}
+          >
+            <span dir="auto">{sec.title ?? pageName(sec.slide)}</span>
+          </button>
+        ))}
+      </nav>
+    ) : null;
 
   const workTitle = (recap && article?.title) || title || b.title || (b.kind === "article" ? "Article" : "Recap");
   const saveCredits = !closed && !w.closed && b.may.creditArticle?.includes(articleKey) ? face.setCredits : undefined;
@@ -544,20 +543,55 @@ export function ArticleRead({
 
   const showBar = Boolean(replayHref) || edited.manuscripts.size > 0 || hasAnyDl;
 
+  useEffect(() => {
+    const bar = barRef.current;
+    if (!showBar || !bar || typeof ResizeObserver === "undefined") return undefined;
+    const fit = (): void => setBarH(Math.ceil(bar.getBoundingClientRect().height));
+    const ro = new ResizeObserver(fit);
+    ro.observe(bar);
+    fit();
+    return () => ro.disconnect();
+  }, [showBar]);
+
   return (
     <section ref={sectionElRef} className="ar-dk-read" aria-label={workTitle}>
       {showBar ? (
-        <div className="ar-dk-bar" ref={barRef}>
+        <div className="ar-dk-bar ar-ms-bar" ref={barRef}>
           <div className="ar-dk-playrow">
             <div className="ar-dk-acts">
+              {contents ? (
+                <Popover open={contentsOpen} onOpenChange={setContentsOpen}>
+                  <PopoverTrigger asChild>
+                    <button type="button" className="ar-dk-ic ar-ms-jump" aria-label={t("Contents")} title={t("Contents")}>
+                      <List size={17} aria-hidden="true" />
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent
+                    className="ar-ms-pop"
+                    aria-label={t("Contents")}
+                    onOpenAutoFocus={(event) => {
+                      const current =
+                        event.target instanceof HTMLElement ? event.target.querySelector<HTMLButtonElement>('[aria-current="true"]') : null;
+                      if (!current) return;
+                      event.preventDefault();
+                      current.focus();
+                    }}
+                    onCloseAutoFocus={(event) => {
+                      if (sectionElRef.current?.querySelector(".ar-ms-text h3:focus")) event.preventDefault();
+                    }}
+                  >
+                    {contents}
+                  </PopoverContent>
+                </Popover>
+              ) : null}
               {replayHref ? (
-                <a className="ar-dk-pill" href={replayHref}>
+                <a className="ar-dk-pill" href={replayHref} aria-label={t("Watch Replay")} title={t("Watch Replay")}>
                   <Play size={13} aria-hidden="true" />
                   <span>{t("Watch Replay")}</span>
                 </a>
               ) : null}
               <TranslateBar key={b.id} w={w} block={b} {...edited} translateTake={face.translateTake} toast={toast} t={t} />
-              {recap && article && credits && saveCredits ? (
+              {article && credits && (!recap || saveCredits) ? (
                 <MaterialCredits
                   key={`${credits.by}~${credits.key}`}
                   w={w}
@@ -609,28 +643,17 @@ export function ArticleRead({
           credits={
             recap ? (
               <RecapByline speakers={speakers} t={t} />
-            ) : credits &&
-              (credits.creator || credits.creditText || credits.agent || credits.contributor || credits.translator || saveCredits) ? (
-              <MaterialCredits
-                key={`${credits.by}~${credits.key}`}
-                w={w}
-                b={b}
-                value={credits}
-                names={names}
-                t={t}
-                save={saveCredits}
-                articleLanguage={articleKey}
-              />
+            ) : credits && (credits.creator?.length || credits.creditText) ? (
+              <MaterialByline w={w} value={credits} names={names} t={t} />
             ) : null
           }
           title={workTitle}
           lang={articleLang}
           top={barH}
-          active={activeChapter}
+          contents={contents}
           d={fail ? null : d}
           Slide={Slide}
-          pageName={(n) => (n ? t("Page {n}", { n }) : t("No slide"))}
-          onOpen={openChapter}
+          pageName={pageName}
           sectionRef={readRef}
           t={t}
         />

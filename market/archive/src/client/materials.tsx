@@ -276,9 +276,24 @@ function OrganizedMaterials({ p, w, items }: { p: UploadProps; w: Archive; items
     if (group) group.push(b);
     else groups.set(k, [b]);
   }
-  const order: Block["kind"][] = ["audio", "deck", "recap", "article", "image", "video", "file", "link", "report", "text", "post"];
+  const order: Block["kind"][] = [
+    "audio",
+    "deck",
+    "recap",
+    "article",
+    "image",
+    "video",
+    "file",
+    "link",
+    "report",
+    "transcript",
+    "questions",
+    "text",
+    "post",
+  ];
   return (
     <div className="arc-agent-organized">
+      {!items.length ? <span role="status">{w.syncing ? t("Loading…") : t("No materials yet")}</span> : null}
       {order.map((kind) => {
         const group = groups.get(kind);
         if (!group) return null;
@@ -335,7 +350,11 @@ export function ArchiveEventUpload(p: EntryProps<"demos.materials", MaterialsFac
           </span>
         )}
         <strong>
-          {items.length ? t("{n, plural, one {# material} other {# materials}}", { n: items.length }) : t("No materials yet")}
+          {items.length
+            ? t("{n, plural, one {# material} other {# materials}}", { n: items.length })
+            : w.syncing
+              ? t("Loading…")
+              : t("No materials yet")}
         </strong>
         {items.length > 0 && <span>{kinds.map((k) => materialLabel(k, t)).join(" · ")}</span>}
         <ChevronRight aria-hidden="true" />

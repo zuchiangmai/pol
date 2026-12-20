@@ -694,7 +694,7 @@ export function apply(ctx: Context): void {
       ),
     ...(model.loadTapes
       ? {
-          loadTapes: (takeIds?: readonly string[]) => model.loadTapes?.(takeIds).catch(() => undefined) ?? Promise.resolve(),
+          loadTapes: (takeIds?: readonly string[]) => model.loadTapes?.(takeIds) ?? Promise.resolve(),
         }
       : {}),
     ...(model.loadArticles
@@ -704,7 +704,7 @@ export function apply(ctx: Context): void {
       : {}),
     ...(model.loadReports
       ? {
-          loadReports: (reportIds?: readonly string[]) => model.loadReports?.(reportIds).catch(() => undefined) ?? Promise.resolve(),
+          loadReports: (reportIds?: readonly string[]) => model.loadReports?.(reportIds) ?? Promise.resolve(),
         }
       : {}),
     ...(model.loadLinkCaches

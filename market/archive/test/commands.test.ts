@@ -535,6 +535,46 @@ test("archive show, design, channels, list, search, and parseIntake enforce ret 
   device.dispose();
 });
 
+test("discovery and search open the same material and pin subsequent reads to its version", async ({ onTestFinished }) => {
+  const device = start(archive, { me: ME, city: CITY, residents: [ME], offline: true, hangHost: true });
+  onTestFinished(() => device.dispose());
+  const { commands } = device.model<ArchiveModel>("archive");
+  const ref = `${ME}~source`;
+  device.seed(ME, { type: "arc/item", key: "source", to: CITY, body: { kind: "note", title: "Orbit", text: "Moon phases" } });
+  const found = await commands.search.run({ query: "moon" });
+  if (!found.ok || !found.data.items[0]) throw new Error("Missing material");
+  const hit = found.data.items[0];
+  expect(hit).toMatchObject({ ref, version: expect.any(String), href: expect.stringMatching(/^\/archive\/b\/orbit-/) });
+  const { href, version } = hit;
+  expect(await commands.index.run({ query: "moon" })).toMatchObject({ ok: true, data: { items: [{ href, ref, version }] } });
+  expect(await commands.readRange.run({ ref, version })).toMatchObject({ ok: true, data: { content: "Moon phases" } });
+  device.seed(ME, { type: "arc/edit", key: ref, to: CITY, body: { body: "Revised" } });
+  expect(await commands.readRange.run({ ref, version })).toMatchObject({ ok: false, error: { code: "conflict", field: "version" } });
+});
+
+test("invalid search pagination is distinguishable from no matches", async ({ onTestFinished }) => {
+  const device = start(archive, { me: ME, city: CITY, offline: true, hangHost: true });
+  onTestFinished(() => device.dispose());
+  const { commands } = device.model<ArchiveModel>("archive");
+  const query = "absent";
+  expect(await commands.search.run({ query })).toMatchObject({
+    ok: true,
+    data: { items: [], lines: [], hasMore: false, incomplete: false, syncing: true },
+  });
+  for (const limit of [0, -1]) {
+    expect(await commands.search.run({ query, limit })).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "limit", nextStep: expect.any(String) },
+    });
+  }
+  for (const cursor of ["bad", "-1", "3"]) {
+    expect(await commands.search.run({ query, cursor })).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "cursor", nextStep: expect.stringContaining("archive.search") },
+    });
+  }
+});
+
 test("archive index pages by full reference and refuses stale cursors and changed sources", async ({ onTestFinished }) => {
   const device = start(archive, { me: ME, city: CITY, residents: [ME], roles: ["coordinator"], offline: true, hangHost: true });
   onTestFinished(() => device.dispose());
