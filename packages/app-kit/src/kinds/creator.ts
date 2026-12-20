@@ -1,12 +1,16 @@
 import { type CityView, resolveCityDid } from "@pol/contract/city";
 import { Cid, DRISL, isAcceptedDid, seatOfDid } from "@pol/zu";
-import { type Infer, type Schema, s } from "../schema.ts";
+import { type Infer, type ObjectSchema, type Schema, s } from "../schema.ts";
 
-const CreatorShape = s.object({
+const identityFields = {
   did: s.optional(s.text(512)),
   name: s.optional(s.text(160)),
   type: s.optional(s.oneOf("Person", "Organization")),
   url: s.optional(s.text(2000)),
+};
+
+const CreatorShape = s.object({
+  ...identityFields,
   roleName: s.optional(s.text(160)),
 });
 
@@ -76,6 +80,10 @@ export function isCreditUrl(url: string): boolean {
   }
 }
 
+function validIdentity({ did, name, url }: Creator): boolean {
+  return !!(name || did) && (!did || isCreatorDid(did)) && (!url || isCreditUrl(url));
+}
+
 const CreditListShape = s.array(CreatorShape, MAX_CREATORS);
 export const CreatorList: Schema<readonly Creator[]> = {
   ...CreditListShape,
@@ -85,7 +93,7 @@ export const CreatorList: Schema<readonly Creator[]> = {
     for (const person of value) {
       if (Object.keys(person).some((key) => !Object.hasOwn(CreatorShape.field.fields ?? {}, key))) return false;
       const { did, name, type, url, roleName } = person;
-      if ((!name && !did) || (did && !isCreatorDid(did)) || (url && !isCreditUrl(url))) return false;
+      if (!validIdentity(person)) return false;
       const key = JSON.stringify([did, name, type, url, roleName]);
       if (seen.has(key)) return false;
       seen.add(key);
@@ -94,7 +102,50 @@ export const CreatorList: Schema<readonly Creator[]> = {
   },
 };
 
-export const creatorFields = {
+const agentFields = {
+  name: s.optional(s.text(160)),
+  url: s.optional(s.text(2000)),
+  operator: s.optional(s.object(identityFields)),
+  model: s.optional(s.text(512)),
+  roleName: s.text(160),
+  with: s.optional(s.array(s.text(512), MAX_CREATORS * 3)),
+};
+const AgentShape = s.object(agentFields);
+export type AgentContribution = Infer<typeof AgentShape>;
+const AgentListShape = s.array(AgentShape, MAX_CREATORS);
+
+function agentKey({ name, url, operator, model, roleName, with: partners }: AgentContribution): string {
+  return JSON.stringify([name, url, operator?.did, operator?.name, operator?.type, operator?.url, model, roleName, partners]);
+}
+
+export const AgentList: Schema<readonly AgentContribution[]> = {
+  ...AgentListShape,
+  is(value): value is readonly AgentContribution[] {
+    if (!AgentListShape.is(value) || !value.length) return false;
+    const seen = new Set<string>();
+    for (const entry of value) {
+      if (Object.keys(entry).some((key) => !Object.hasOwn(agentFields, key))) return false;
+      const { name, url, operator, model, with: partners } = entry;
+      if ((!name && !model) || (url && !isCreditUrl(url))) return false;
+      if (operator && (!validIdentity(operator) || Object.keys(operator).some((key) => !Object.hasOwn(identityFields, key)))) return false;
+      if (partners && (!partners.length || !partners.every(isCreatorDid) || new Set(partners).size !== partners.length)) return false;
+      const key = agentKey(entry);
+      if (seen.has(key)) return false;
+      seen.add(key);
+    }
+    return true;
+  },
+};
+
+export const contributionFields = {
+  contributor: s.optional(s.doc(CreatorList, "Other people or organizations credited for this work.")),
+  agent: s.optional(
+    s.doc(AgentList, "One contribution per role and model. Give name or model. Link collaborators by credited DID in with."),
+  ),
+};
+
+export const collectionCreditFields = {
+  ...contributionFields,
   creator: s.optional(
     s.doc(CreatorList, "Creators in credit order. Give each a DID, a reserved DID or a name. Only DIDs link to profiles."),
   ),
@@ -102,8 +153,58 @@ export const creatorFields = {
     s.doc(s.text(2000), "Credit note for contributions, uploaders or thanks. This text does not create profile links."),
   ),
 };
-export const CreatorCredits = s.object(creatorFields);
-export type CreatorCredits = Infer<typeof CreatorCredits>;
+export const creatorFields = {
+  ...collectionCreditFields,
+  translator: s.optional(s.doc(CreatorList, "People or organizations credited with translating this work.")),
+};
+const CreditShape = s.object(creatorFields);
+export type CreatorCredits = Infer<typeof CreditShape>;
+export const CreatorCredits = withCreatorChecks(CreditShape);
+
+function creditedDids(credits: CreatorCredits, extra: readonly Creator[]) {
+  return new Set(
+    [...(credits.creator ?? []), ...(credits.contributor ?? []), ...(credits.translator ?? []), ...extra].map((person) => person.did),
+  );
+}
+
+export function validAgentCollaborators(credits: CreatorCredits, extra: readonly Creator[] = []): boolean {
+  if (!credits.agent) return true;
+  const dids = creditedDids(credits, extra);
+  return credits.agent.every((a) => !a.with || a.with.every((did) => dids.has(did)));
+}
+
+export function withCreatorChecks<T extends CreatorCredits>(
+  schema: ObjectSchema<T>,
+  extra?: (body: T) => readonly Creator[],
+): ObjectSchema<T> {
+  return {
+    ...schema,
+    is: (value): value is T => schema.is(value) && (!value.agent || validAgentCollaborators(value, extra?.(value))),
+  };
+}
+
+export function pruneAgentCollaborators(
+  credits: CreatorCredits,
+  extra: readonly Creator[] = [],
+  actorBindings?: Readonly<Record<string, string>>,
+): CreatorCredits {
+  if (!credits.agent) return credits;
+  const dids = creditedDids(credits, extra);
+  const kept = new Map<string, AgentContribution>();
+  for (const { with: partners, ...entry } of credits.agent) {
+    const linked = new Set<string>();
+    for (const did of partners ?? []) {
+      if (dids.has(did)) linked.add(did);
+      else {
+        const actor = actorBindings?.[did];
+        if (actor && extra.some((person) => person.did === actor)) linked.add(actor);
+      }
+    }
+    const next = linked.size ? { ...entry, with: [...linked] } : entry;
+    kept.set(agentKey(next), next);
+  }
+  return { ...credits, agent: [...kept.values()] };
+}
 
 type Bindings = Pick<CityView, "seatDids">;
 

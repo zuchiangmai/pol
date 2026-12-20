@@ -1,6 +1,21 @@
 {
   "archive": [
     {
+      "s": "Contributions"
+    },
+    {
+      "s": "Contributor"
+    },
+    {
+      "s": "Translator"
+    },
+    {
+      "s": "Run by {name}"
+    },
+    {
+      "s": "With {names}"
+    },
+    {
       "s": "{n} min read"
     },
     {
@@ -1315,6 +1330,9 @@
     }
   ],
   "events": [
+    {
+      "s": "Choose collaborators credited on this event."
+    },
     {
       "s": "新建活动、报名、签到",
       "ctx": "manifest.about",
@@ -13379,6 +13397,9 @@
   ],
   "post": [
     {
+      "s": "Choose collaborators credited on this post."
+    },
+    {
       "s": "Recaps can only be published as an article."
     },
     {
@@ -21520,6 +21541,12 @@
     },
     {
       "s": "Write an independent Recap from the recording, slides, and event photos."
+    },
+    {
+      "s": "The Recap and linked sources will be public, including the assistant’s model and operator when known."
+    },
+    {
+      "s": "Credit me publicly for editing with Demos"
     },
     {
       "s": "Create Replay"

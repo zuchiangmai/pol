@@ -130,6 +130,39 @@ test("compose a public linked transcript and article from existing event assets 
   device.dispose();
 });
 
+test("article credits follow the edition across edits without crediting the replay or another language", async () => {
+  const { device, model, compose, count } = await setup();
+  const did = "did:web:translator.example";
+  const agent = [{ model: "example-model", roleName: "Translation", with: [did] }];
+  const translator = [{ did }];
+  const contributor = [{ name: "Editor" }];
+  const credits = { agent, translator, contributor };
+  expect((await compose.run({ ...args, agent })).ok).toBe(false);
+  expect((await compose.run({ channel: event, slides, recording: take, ...credits })).ok).toBe(false);
+  expect(count()).toEqual([0, 0]);
+  const outcome = await compose.run({ ...args, ...credits });
+  if (!outcome.ok) throw new Error(JSON.stringify(outcome.error));
+  const { id } = outcome.data;
+  const world = () => model.sources.archive.getSnapshot();
+  const ref = world().blocks.get(id)?.ref ?? "";
+  const recap = () => world().blocks.get(idOf(`deck:${ref}`));
+  const edition = () => recap()?.articleCredits?.get("en");
+  expect(edition()).toMatchObject(credits);
+  expect(world().blocks.get(id)?.agent).toBeUndefined();
+  expect(device.records("arc/article")[0]?.body).toMatchObject(credits);
+  expect(device.records("arc/deck")[0]?.body).not.toHaveProperty("agent");
+  expect(await compose.run({ ...args, ...credits })).toMatchObject({ ok: true, data: { created: false, articleCreated: false } });
+  expect((await compose.run({ ...args, ...credits, agent: [{ model: "example-model", roleName: "Drafting" }] })).ok).toBe(false);
+  expect((await model.commands.saveArticle.run({ id, lang: "en", markdown, creator: [{ name: "Writer" }] })).ok).toBe(true);
+  expect(edition()).toMatchObject(credits);
+  expect((await model.commands.saveArticle.run({ id, lang: "fr", markdown })).ok).toBe(true);
+  expect(recap()?.articleCredits?.get("fr")?.agent).toBeUndefined();
+  expect((await model.commands.setCredits.run({ id, articleLanguage: "en", remove: ["translator"] })).ok).toBe(true);
+  expect(edition()?.agent).toEqual([{ model: "example-model", roleName: "Translation" }]);
+  expect(edition()?.translator).toBeUndefined();
+  device.dispose();
+});
+
 test("resolve the actual recording and fail before writing anything for changed, private, mismatched, unsupported or malformed input", async () => {
   const { device, compose, count } = await setup();
   for (const changes of [

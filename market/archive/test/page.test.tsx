@@ -1390,6 +1390,22 @@ test("wall cards and item details omit uploaders while showing explicit creators
   expect(rowOf(detailCanEdit, "上传者")).toBeUndefined();
 });
 
+test("agent credits open separately from a material’s primary byline", async () => {
+  const editor = "did:web:editor.example";
+  const box = await drawWith(`c/${data.EVENT}/b/${data.TEXT}`, data.TEXT, {
+    creator: [{ name: "Speaker" }],
+    contributor: [{ did: editor, name: "Editor", roleName: "Editing" }],
+    agent: [{ name: "Recap Agent", operator: { name: "City" }, model: "example/writer-3", roleName: "Drafting", with: [editor] }],
+  });
+  expect(box.querySelector(".ar-sharer-v")?.textContent).toBe("Speaker");
+  expect(box.textContent).not.toContain("Recap Agent");
+  await act(async () => click(box, ".ar-contributions"));
+  const list = document.querySelector(".ar-contributions-list");
+  expect(list?.textContent).toContain("Editor");
+  const contribution = list?.lastElementChild?.textContent;
+  for (const value of ["Recap Agent", "Drafting", "example/writer-3", "City", "Editor"]) expect(contribution).toContain(value);
+});
+
 test("wall credits open an explicit creator’s works or search a plain byline without intercepting selection", async () => {
   const went: string[] = [];
   const did = "did:web:author.example";

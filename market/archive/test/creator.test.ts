@@ -292,3 +292,117 @@ test("city self-credits are stripped from standalone recaps and coordinator cred
   ]);
   device.dispose();
 });
+
+const editor = [{ did: COORD, roleName: "Editor" }];
+const drafting = {
+  name: "Recap Agent",
+  model: "example/writer-3.2",
+  operator: { type: "Organization" as const, did: CITY },
+  roleName: "Drafting",
+  with: [COORD],
+};
+
+test("an offline correction keeps contributions separate, removes dangling links and accepts explicit withdrawals", async () => {
+  const { device, model, world, materials } = setup();
+  const item = { channel: "Notes", kind: "text" as const, title: "Recap", body: "A report" };
+  const agent = [drafting];
+  const creator = [{ did: WRITER }];
+  expect((await model.commands.addItem.run({ ...item, creator, agent })).ok).toBe(false);
+  const added = await model.commands.addItem.run({ ...item, creator, contributor: editor, agent });
+  expect(added.ok).toBe(true);
+  if (!added.ok) throw new Error("Missing item");
+  const id = added.data.id;
+  const block = () => world().blocks.get(id);
+  const show = await model.commands.show.run({ id });
+  expect(show.ok && show.data.block).toMatchObject({ creator, contributor: editor, agent });
+  expect((await materials())[0]).toMatchObject({ creator, contributor: editor, agent });
+  for (const did of [COORD, CITY]) {
+    const found = await model.commands.list.run({ creator: did });
+    expect(found.ok && found.data.blocks).toEqual([]);
+  }
+  const author = [{ name: "Writer" }];
+  expect((await model.commands.setCredits.run({ id, creator: author })).ok).toBe(true);
+  expect(block()).toMatchObject({ creator: author, contributor: editor, agent });
+  device.tick(5);
+  const revision = [{ ...drafting, roleName: "Editing" }];
+  expect((await model.commands.setCredits.run({ id, agent: revision })).ok).toBe(true);
+  expect(block()).toMatchObject({ creator: author, contributor: editor, agent: revision });
+  expect((await model.commands.setCredits.run({ id, agent: [{ ...drafting, with: [CITY] }] })).ok).toBe(false);
+  device.tick(5);
+  expect((await model.commands.setCredits.run({ id, remove: ["contributor"] })).ok).toBe(true);
+  expect(block()?.contributor).toBeUndefined();
+  const { with: _partners, ...unlinked } = drafting;
+  expect(block()?.agent).toEqual([{ ...unlinked, roleName: "Editing" }]);
+  device.tick(5);
+  expect((await model.commands.setCredits.run({ id, clear: true })).ok).toBe(true);
+  expect(block()?.agent).toBeUndefined();
+  expect((await materials())[0]?.agent).toBeUndefined();
+  device.dispose();
+});
+
+test("agent credits on a collection are independent from the works and only its owner may edit them", async () => {
+  const { device, model } = setup();
+  const agent = [{ name: "Shelf", roleName: "Curation" }];
+  const created = await model.commands.newChannel.run({ title: "Library", agent });
+  if (!created.ok) throw new Error("Missing collection");
+  const id = created.data.id;
+  const channel = async () => {
+    const list = await model.commands.channels.run({});
+    if (!list.ok) throw new Error("Missing channels");
+    return list.data.channels.find((c) => c.id === id);
+  };
+  expect((await channel())?.agent).toEqual(agent);
+  const added = await model.commands.addItem.run({ channel: id, title: "Talk", kind: "text", body: "Notes" });
+  if (!added.ok) throw new Error("Missing item");
+  const read = await model.commands.show.run({ id: added.data.id });
+  expect(read.ok && read.data.block?.agent).toBeUndefined();
+  device.as(WRITER);
+  await device.settle();
+  expect((await model.commands.setCredits.run({ id, collection: true, clear: true })).ok).toBe(false);
+  device.as(DESK);
+  await device.settle();
+  expect((await model.commands.setCredits.run({ id, collection: true, clear: true })).ok).toBe(true);
+  expect((await channel())?.agent).toBeUndefined();
+  device.dispose();
+});
+
+test("a city collection takes independent contribution edits, excluding translation credits", async () => {
+  const { device, model, world } = setup();
+  device.as(COORD, ["coordinator"]);
+  await device.settle();
+  const created = await model.commands.newChannel.run({ title: "Talks", owner: CITY });
+  if (!created.ok) throw new Error(JSON.stringify(created.error));
+  const { id } = created.data;
+  const target = { id, collection: true };
+  const credits = { contributor: editor, agent: [drafting] };
+  expect((await model.commands.setCredits.run({ ...target, translator: editor })).ok).toBe(false);
+  expect((await model.commands.setCredits.run({ ...target, ...credits })).ok).toBe(true);
+  expect(world().chans.get(id)).toMatchObject(credits);
+  device.tick(5);
+  expect((await model.commands.setCredits.run({ ...target, clear: true })).ok).toBe(true);
+  expect(world().chans.get(id)?.agent).toBeUndefined();
+  device.dispose();
+});
+
+test("adding an agent to a legacy article never saves the uploader fallback as its creator", async () => {
+  const { device, model, world } = setup();
+  const work = "old-article";
+  const id = idOf(`work:${work}`);
+  device.seed(DESK, {
+    type: "arc/article",
+    key: "old",
+    to: CITY,
+    at: NOW - 20,
+    body: { work, kind: "article", title: "News", lang: "en", file: "bafy-old", size: 42 },
+  });
+  await device.settle();
+  const article = () => world().blocks.get(id);
+  expect(article()?.creator?.[0]?.did).toBe(DESK);
+  const agent = [{ name: "Assistant", roleName: "Editing" }];
+  expect((await model.commands.setCredits.run({ id, articleLanguage: "en", agent })).ok).toBe(true);
+  expect(article()?.articleCredits?.get("en")?.creator).toBeUndefined();
+  expect(article()?.agent).toEqual(agent);
+  expect(article()?.creator).toBeUndefined();
+  expect(device.records("arc/sharer")[0]?.body).toEqual({ credits: { agent } });
+  device.dispose();
+});

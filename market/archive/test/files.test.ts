@@ -1017,6 +1017,26 @@ test.each([HOST, cohost, COORD])("a photo without evidence stays unsigned until 
   device.dispose();
 });
 
+test("a host can fill a missing photographer without modifying existing contributions", async () => {
+  const { api, device, read, world } = open();
+  const credits = { agent: [{ name: "Studio", roleName: "Retouching" }], contributor: [{ name: "Editor" }] };
+  await read();
+  const result = await api.commands.addItem.run({ ...photo, channel: EVENT, ...credits });
+  if (!result.ok) throw new Error(result.error.code);
+  const { id } = result.data;
+  device.as(HOST);
+  await read();
+  device.online(false);
+  expect((await api.commands.setCredits.run({ id, creator: photographer, agent: [{ name: "Another", roleName: "Camera" }] })).ok).toBe(
+    false,
+  );
+  expect((await api.commands.setCredits.run({ id, creator: photographer, remove: ["agent"] })).ok).toBe(false);
+  expect((await api.commands.setCredits.run({ id, creator: photographer })).ok).toBe(true);
+  expect(world().blocks.get(id)).toMatchObject({ ...credits, creator: photographer });
+  expect(device.records("arc/sharer")[0]?.body).toEqual({ credits: { creator: photographer } });
+  device.dispose();
+});
+
 test("hosting another event or adding a link to it does not grant creator rights", async () => {
   const { api, read, device, world } = open();
   const stranger = "did:zu:other";

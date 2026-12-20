@@ -7,6 +7,7 @@ import {
   type CommandConfirm,
   type CommandEffect,
   type CommandEnv,
+  contributionFields,
   creatorMatches,
   defineCommands,
   eventCredits,
@@ -15,6 +16,7 @@ import {
   FORM_SCOPES,
   type NextStepResolver,
   paginateEventItems,
+  pruneAgentCollaborators,
   recordSlug,
   resolveCityDid,
   resolvePersonSlug,
@@ -124,6 +126,8 @@ const agendaPartSchema = s.object({
 });
 
 const eventFieldSchemas = {
+  ...contributionFields,
+  clearContributions: s.optional(s.doc(s.boolean(), "Remove previous contributor and agent credits before applying new ones")),
   end: s.optional(s.doc(s.int(), "End timestamp in milliseconds")),
   tz: s.optional(s.doc(s.string(64), "IANA timezone name")),
   place: s.optional(s.doc(s.string(160), "Venue or place text")),
@@ -152,10 +156,17 @@ const eventFieldSchemas = {
 };
 
 const credit = s.object({ did: s.optional(s.string(512)), name: s.optional(s.string(512)) });
-const eventCreditFields = { performer: s.optional(s.array(credit, 50)), organizer: s.optional(s.array(credit, 100)) };
+const eventCreditFields = {
+  ...contributionFields,
+  performer: s.optional(s.array(credit, 50)),
+  organizer: s.optional(s.array(credit, 100)),
+};
 
 function eventByline(e: Ev) {
-  return eventCredits(e.agenda, e.src ? hostFaces(e).map((f) => ("who" in f ? f.who : f.name)) : e.hosts);
+  const roles = eventCredits(e.agenda, e.src ? hostFaces(e).map((f) => ("who" in f ? f.who : f.name)) : e.hosts);
+  const extra = [...(roles.performer ?? []), ...(roles.organizer ?? [])];
+  const credits = { ...(e.contributor ? { contributor: e.contributor } : {}), ...(e.agent ? { agent: e.agent } : {}) };
+  return { ...roles, ...pruneAgentCollaborators(credits, extra) };
 }
 
 const summarySchema = s.object({
@@ -480,7 +491,7 @@ async function runGuestBatch(
   return { items };
 }
 
-type FieldInput = {
+type FieldInput = Pick<EvFields, "contributor" | "agent" | "clearContributions"> & {
   readonly title?: string;
   readonly start?: number;
   readonly end?: number;
@@ -554,6 +565,9 @@ async function resolveEvFields(
     ...(hosts !== undefined ? { hosts } : {}),
     ...(input.scope !== undefined ? { scope: input.scope } : {}),
     ...(agenda !== undefined ? { agenda } : {}),
+    ...(input.contributor ? { contributor: input.contributor } : {}),
+    ...(input.agent ? { agent: input.agent } : {}),
+    ...(input.clearContributions ? { clearContributions: true } : {}),
     ...(input.cover !== undefined ? { cover: input.cover } : {}),
     ...(input.tint !== undefined ? { tint: input.tint } : {}),
     ...(input.motif !== undefined ? { motif: input.motif } : {}),

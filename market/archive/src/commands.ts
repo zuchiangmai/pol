@@ -11,6 +11,7 @@ import {
   type CommandEffect,
   type CommandEnv,
   CreatorCredits,
+  collectionCreditFields,
   compileManuscript,
   creatorFields,
   creatorMatches,
@@ -23,6 +24,7 @@ import {
   manuscriptMarkdown,
   manuscriptProblems,
   type NextStepResolver,
+  pruneAgentCollaborators,
   recordCodeMap,
   recordingBreaks,
   resolveRecordSlug,
@@ -99,7 +101,8 @@ interface ArchiveCommandOps {
       | { readonly link: string },
   ): Promise<Archive>;
   setPref(key: "space" | "tidy" | "tr", value: string | boolean): Promise<void>;
-  newChannel(title: string, set?: boolean, owner?: string): Promise<string>;
+  newChannel(title: string, set?: boolean, owner?: string, credits?: CreatorCredits): Promise<string>;
+  setCollectionCredits(id: string, credits: CreatorCredits): Promise<void>;
   addItem(chanId: string, item: ArcNewItem, priv?: boolean, sharer?: ArcSharer | null): Promise<string>;
   composeArticle(input: Composition): Promise<CompositionResult>;
   addDeck(chanId: string, deck: ArchiveDeckInput, priv?: boolean, sharer?: ArcSharer | null): Promise<string>;
@@ -190,6 +193,7 @@ const flipSchema = s.object({
 });
 
 const channelSummarySchema = s.object({
+  ...collectionCreditFields,
   id: s.string(),
   code: s.string(),
   href: s.string(),
@@ -376,6 +380,29 @@ const notFound = (field: string, nextStep: string, messageKey = "Item not found"
 
 const invalid = (field: string, messageKey: string, nextStep: string): ErrOutcome => errOutcome("invalid", messageKey, nextStep, field);
 
+const creditShape = s.object(creatorFields);
+const invalidCredits = () =>
+  invalid(
+    "agent",
+    "Check the contribution and collaborators.",
+    "Use a name or model and roleName. Each with DID must appear in creator, contributor or translator on this object.",
+  );
+
+function revisedCredits(
+  current: (CreatorCredits & { readonly declaredCredits?: CreatorCredits }) | undefined,
+  patch: CreatorCredits,
+  remove: readonly (keyof CreatorCredits)[] = [],
+) {
+  const next = { ...archiveCreditsOf(current?.declaredCredits ?? current) };
+  if (patch.creator || patch.creditText) {
+    delete next.creator;
+    delete next.creditText;
+  }
+  for (const key of remove) delete next[key];
+  const updated = { ...next, ...patch };
+  return patch.agent || !creditShape.is(updated) ? updated : pruneAgentCollaborators(updated);
+}
+
 const channelCodeMap = (snap: Archive): ReadonlyMap<string, string> => recordCodeMap([...snap.chans.keys()]);
 const blockCodeMap = (snap: Archive): ReadonlyMap<string, string> => recordCodeMap([...snap.blocks.keys()]);
 
@@ -420,6 +447,7 @@ function resolveBlock(raw: string, snap: Archive): Block | undefined {
 
 function serializeChannel(c: Chan, snap: Archive, codes: ReadonlyMap<string, string>) {
   return {
+    ...archiveCreditsOf(c),
     id: c.id,
     code: codes.get(c.id) ?? shortCodeOfId(c.id, codes),
     href: c.kind === "event" ? eventMatsHref(snap, c, codes) : chanHref(snap, c, codes),
@@ -1305,6 +1333,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
       doc: "Create a personal collection or, as a coordinator, a city collection.",
       effect: "write",
       args: s.object({
+        ...collectionCreditFields,
         title: s.doc(s.text(80), "Channel title"),
         owner: s.optional(s.doc(s.text(128), "Your DID (default) or the current city DID for a city collection")),
         set: s.optional(s.doc(s.boolean(), "Create a collection set to which only coordinators can add items")),
@@ -1319,10 +1348,11 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         forbidden: "Only coordinators can change this.",
         invalid: "Enter a name.",
       },
-      run: ({ title, set, owner }) =>
+      run: ({ title, set, owner, ...credits }) =>
         guard("Provide a non-empty channel title and check permissions, then retry archive.newChannel.", async () => {
           await ops.readArchive();
-          const id = await ops.newChannel(title, set === true, owner);
+          if (!CreatorCredits.is(credits) || credits.translator) return invalidCredits();
+          const id = await ops.newChannel(title, set === true, owner, archiveCreditsOf(credits));
           const snap = await ops.readArchive();
           const codes = channelCodeMap(snap);
           return {
@@ -1387,6 +1417,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           "Run archive.channels to inspect valid channel IDs or short codes.",
           "Verify channel permissions and item fields, then retry archive.addItem.",
           async (chan, snap) => {
+            if (!CreatorCredits.is(args)) return invalidCredits();
             const resolvedFrom = args.from?.map((raw) => resolveBlock(raw, snap)?.id ?? raw);
             const item: ArcNewItem = {
               ...archiveCreditsOf(args),
@@ -1510,6 +1541,10 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           const cover = args.cover ? resolveBlock(args.cover, snap) : undefined;
           if (!slides || !recording || (args.cover && !cover))
             return notFound("slides", "Select the public recording, slides and any photos again.", composeMissing);
+          if (!CreatorCredits.is(args)) return invalidCredits();
+          const credits = archiveCreditsOf(args);
+          if (Object.keys(credits).length && !args.markdown)
+            return invalid("markdown", composeInvalid, "Only supply article credits with a manuscript.");
           const article = args.markdown !== undefined ? compileManuscript(args.markdown) : undefined;
           if (args.markdown !== undefined && !article)
             return invalid("markdown", composeInvalid, "Use the Markdown from archive.saveArticle.");
@@ -1521,6 +1556,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
             ...(cover ? { cover: cover.id } : {}),
             ...(args.lang !== undefined ? { lang: args.lang } : {}),
             ...(article ? { article } : {}),
+            ...(Object.keys(credits).length ? { credits } : {}),
             ...(args.captions ? { captions: args.captions } : {}),
             ...(args.expect ? { expect: args.expect } : {}),
           });
@@ -1595,6 +1631,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           "Run archive.channels to pick a destination channel that accepts files.",
           "Verify channel file permissions and deck bytes, then retry archive.addDeck.",
           async (chan, snap) => {
+            if (!CreatorCredits.is(args)) return invalidCredits();
             const id = await ops.addDeck(
               chan.id,
               {
@@ -2012,10 +2049,14 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         ),
     }),
     setCredits: cmd({
-      doc: "Replace explicit creator credits on a material or a single manuscript without changing publishing or editing rights.",
+      doc: "Update credits on a material, manuscript or collection. Creator and creditText replace the byline together. Omitted agent, contributor and translator lists are kept.",
       effect: "write",
       args: s.object({
-        id: s.doc(s.text(800), "Material ID, full reference, or short code"),
+        id: s.doc(s.text(800), "Material or collection ID, full reference, or short code"),
+        collection: s.optional(s.doc(s.boolean(), "Target an Archive collection instead of a material")),
+        remove: s.optional(
+          s.doc(s.array(s.oneOf("creator", "creditText", "contributor", "translator", "agent"), 5), "Remove only these credit fields"),
+        ),
         articleLanguage: s.optional(s.doc(s.string(35), "Target a manuscript by language. An empty string selects the original.")),
         ...creatorFields,
         clear: s.optional(s.doc(s.boolean(), "Clear all credits and the credit note on this work")),
@@ -2026,19 +2067,35 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         not_found: "Item not found",
         invalid: "Choose creators or clear the credits.",
       },
-      run: (args) =>
-        withBlock(args.id, "Run archive.list to select a material.", "Check permissions and retry archive.setCredits.", async (b, snap) => {
+      run: ({ id, collection, articleLanguage: lang, remove, clear, ...patch }) =>
+        guard("Check permissions and retry archive.setCredits.", async () => {
+          const edited = !!(patch.creator || patch.creditText || patch.contributor || patch.translator || patch.agent || remove?.length);
+          if (edited === (clear === true) || remove?.some((key) => patch[key] !== undefined)) {
+            return invalid("creator", "Choose credits or clear them.", "Pass credits, remove individual fields, or use clear by itself.");
+          }
+          const snap = await ops.readArchive();
+          if (collection) {
+            if (patch.translator || remove?.includes("translator"))
+              return invalid("translator", "Choose a work.", "Credit translators on individual works.");
+            if (lang !== undefined) return invalid("articleLanguage", "Choose a material.", "Omit articleLanguage for collections.");
+            const c = resolveChannel(id, snap);
+            if (!c || c.kind === "event") return notFound("id", "Run archive.channels to select a collection.");
+            const credits = clear ? {} : revisedCredits(c, patch, remove);
+            if (!CreatorCredits.is(credits)) return invalidCredits();
+            await ops.setCollectionCredits(c.id, archiveCreditsOf(credits));
+            return { ok: true, data: { id: c.id } };
+          }
+          const b = resolveBlock(id, snap);
+          if (!b) return notFound("id", "Run archive.list to select a material.");
           if (!b.may.see) return cannotRead("id");
-          const hasCredits = !!(args.creator || args.creditText);
-          if (!CreatorCredits.is(args) || hasCredits === (args.clear === true)) {
-            return invalid("creator", "Choose creators or clear the credits.", "Pass creator, creditText, or clear by itself.");
-          }
-          const lang = args.articleLanguage;
-          const artHolder = lang !== undefined ? pairedArticleBlockOf(snap.blocks, b) : undefined;
-          if (lang !== undefined && !artHolder?.articleCredits?.has(lang)) {
-            return notFound("articleLanguage", "Run archive.show to find the exact manuscript language.");
-          }
-          await ops.setCredits(b.id, archiveCreditsOf(args), lang);
+          const current = lang === undefined ? b : pairedArticleBlockOf(snap.blocks, b)?.articleCredits?.get(lang);
+          if (!current) return notFound("articleLanguage", "Run archive.show to find the exact manuscript language.");
+          const fill = lang === undefined && b.may.addCreator && !b.may.share;
+          if (fill && (patch.agent || patch.contributor || patch.translator || remove?.length))
+            return errOutcome("forbidden", "You can only add missing creators.", "Ask the owner to update other credits.");
+          const credits = clear ? {} : revisedCredits(fill ? undefined : current, patch, remove);
+          if (!CreatorCredits.is(credits)) return invalidCredits();
+          await ops.setCredits(b.id, archiveCreditsOf(credits), lang);
           return { ok: true, data: { id: b.id } };
         }),
     }),
@@ -2080,7 +2137,10 @@ export function archiveCommands(ops: ArchiveCommandOps) {
                 field: "markdown",
               });
             }
-            await ops.saveArticle(b.id, lang, article, credits.creator || credits.creditText ? credits : undefined);
+            const current = pairedArticleBlockOf(snap.blocks, b)?.articleCredits?.get(lang === "" ? "" : translationLang(lang));
+            const next = revisedCredits(current, credits);
+            if (!CreatorCredits.is(next)) return invalidCredits();
+            await ops.saveArticle(b.id, lang, article, archiveCreditsOf(next));
             return { ok: true, data: { id: b.id, lang, sections: article.sections.length } };
           },
         ),

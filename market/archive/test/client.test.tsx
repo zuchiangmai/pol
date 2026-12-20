@@ -64,6 +64,7 @@ function modelOf(archive: Archive = archiveOf({})) {
     composeArticle: no,
     saveFlips: async () => {},
     setCredits: async () => {},
+    setCollectionCredits: async () => {},
     saveArticle: async () => {},
     translateTake: async () => ({ done: 0, total: 0 }),
     transcribeTake: async () => {},
@@ -504,7 +505,7 @@ test("the client passes the requested collection owner to the model through the 
   const { model, newChannel } = modelOf(archiveOf({ steward: true }));
   const { face } = await up(model);
   await face.newChannel("Townhall", false, data.CITY.id);
-  expect(newChannel).toHaveBeenCalledWith("Townhall", false, data.CITY.id);
+  expect(newChannel).toHaveBeenCalledWith("Townhall", false, data.CITY.id, {});
 });
 
 test("an item of the add sheet reaches the model as the app takes it; a link's card is asked once and fills in what was added", async () => {

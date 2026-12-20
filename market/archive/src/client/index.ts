@@ -853,7 +853,9 @@ export function apply(ctx: Context): void {
       await cmds.setCredits({
         id,
         ...(articleLanguage !== undefined ? { articleLanguage } : {}),
-        ...(credits.creator || credits.creditText ? credits : { clear: true }),
+        ...(credits.creator ? { creator: credits.creator } : {}),
+        ...(credits.creditText ? { creditText: credits.creditText } : {}),
+        ...(!credits.creator && !credits.creditText ? { remove: ["creator", "creditText"] } : {}),
       });
     },
   };

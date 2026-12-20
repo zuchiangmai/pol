@@ -1311,7 +1311,25 @@ test("a change of coordinator preserves placements, credits and authorized edits
   ]);
   const chan = `${HOST}~shared`;
   const item = `${ADA}~source`;
+  const credits = {
+    contributor: [{ did: "did:web:editor.example" }],
+    agent: [{ name: "Library Agent", roleName: "Curation", with: ["did:web:editor.example"] }],
+  };
   device.seed(HOST, { type: "arc/channel", key: "shared", to: CITY, at: NOW - 410, body: { owner: CITY, title: "Reading", set: true } });
+  device.seed(COORD, {
+    type: "arc/edit",
+    key: collectionEditKey(chan, "credits"),
+    to: CITY,
+    at: NOW - 110,
+    body: { collection: { credits } },
+  });
+  device.seed(ADA, {
+    type: "arc/edit",
+    key: collectionEditKey(chan, "credits"),
+    to: CITY,
+    at: NOW - 70,
+    body: { collection: { credits: {} } },
+  });
   device.seed(ADA, { type: "arc/item", key: "source", to: CITY, at: NOW - 400, body: { title: "Source", kind: "note", text: "Notes" } });
   device.seed(HOST, { type: "arc/connect", key: "link", to: CITY, at: NOW - 390, body: { chan, to: item } });
   device.seed(COORD, {
@@ -1345,6 +1363,8 @@ test("a change of coordinator preserves placements, credits and authorized edits
   await device.settle();
   const resolved = checkUnit(archiveMaterialsUnit(CITY), device.records()).resolve(device.ctx.city.now());
   expect(resolved.channels.find((c) => c.id === chan)?.title).toBe("Library");
+  expect(resolved.channels.find((c) => c.id === chan)).toMatchObject(credits);
+  expect(resolved.archiveMaterials[0]).not.toHaveProperty("agent");
   expect(resolved.archiveMaterials[0]).toMatchObject({
     title: "Source",
     creator: [{ did: "did:web:writer.example" }],

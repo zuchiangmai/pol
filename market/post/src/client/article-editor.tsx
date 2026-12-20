@@ -930,7 +930,7 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
           setPairTargetPos(null);
           const nextDraft: PostDraft = {
             ...cur,
-            ...(cur.creator?.length || cur.creditText ? {} : hydrated.credits),
+            ...(cur.creator?.length || cur.creditText || cur.agent || cur.contributor || cur.translator ? {} : hydrated.credits),
             workKind: hydrated.workKind,
             format: "article",
             title: hydrated.title,

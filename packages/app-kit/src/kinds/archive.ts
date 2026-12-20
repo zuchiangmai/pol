@@ -5,7 +5,7 @@ import { type BlobRef, isBlobRef, sha256, toHex, utf8 } from "@pol/zu";
 import type { AppServices } from "../context.ts";
 import { type Item, record } from "../record.ts";
 import { type Infer, type Schema, s } from "../schema.ts";
-import { CreatorCredits, creatorFields } from "./creator.ts";
+import { CreatorCredits, collectionCreditFields, creatorFields, validAgentCollaborators, withCreatorChecks } from "./creator.ts";
 import { ref } from "./events.ts";
 import { cutFieldsOf, parseHeld, readV02, type V02Archive, v02FromHeld, v02IdOf } from "./v02.ts";
 
@@ -23,8 +23,14 @@ export const blobSchema: Schema<BlobRef> = {
 
 export function archiveCreditsOf(body: unknown): CreatorCredits {
   if (!CreatorCredits.is(body)) return {};
-  const { creator, creditText } = body;
-  return { ...(creator ? { creator } : {}), ...(creditText ? { creditText } : {}) };
+  const { creator, creditText, contributor, translator, agent } = body;
+  return {
+    ...(creator ? { creator } : {}),
+    ...(creditText ? { creditText } : {}),
+    ...(contributor ? { contributor } : {}),
+    ...(translator ? { translator } : {}),
+    ...(agent ? { agent } : {}),
+  };
 }
 
 const ArchiveKeywordList = s.array(s.text(60), 8);
@@ -39,7 +45,7 @@ export type ArchiveCatalog = Infer<typeof ArchiveCatalog>;
 export function catalogCredits(credits: CreatorCredits, catalog?: ArchiveCatalog): CreatorCredits {
   if (credits.creator || credits.creditText || !catalog?.byline?.length) return credits;
   const unique = new Map(catalog.byline.map(({ name, roleName }) => [JSON.stringify([name, roleName]), { name, roleName }]));
-  return { creator: [...unique.values()] };
+  return { ...credits, creator: [...unique.values()] };
 }
 
 export function archiveCreatorKey(source: string, article = false): string {
@@ -52,7 +58,7 @@ export type ArchiveCreditUpdate = Item<{ readonly credits: CreatorCredits }>;
 export function archiveCreditUpdates(records: readonly ArchiveCreditUpdate[]) {
   const byKey = new Map<string, ArchiveCreditUpdate[]>();
   for (const record of [...records].sort((a, b) => b.at - a.at || compareCid(b.cid, a.cid))) {
-    if (Object.keys(record.body.credits).some((field) => field !== "creator" && field !== "creditText")) continue;
+    if (Object.keys(record.body.credits).some((field) => !Object.hasOwn(creatorFields, field))) continue;
     const rows = byKey.get(record.key);
     if (rows) rows.push(record);
     else byKey.set(record.key, [record]);
@@ -65,21 +71,32 @@ export function archiveCreditUpdates(records: readonly ArchiveCreditUpdate[]) {
   ) => {
     const rows = byKey.get(archiveCreatorKey(source, article !== undefined));
     if (!rows) return;
-    let applied = rows.find((row) => (!article || row.at >= article.at) && allowed(row.by));
+    const applied = rows.find((row) => (!article || row.at >= article.at) && allowed(row.by));
     if (fill?.hosts) {
       const current = applied?.body.credits ?? fill.original;
       if (!current.creator && !current.creditText) {
         const after = applied?.at ?? -Infinity;
         const hosts = fill.hosts;
-        const added = rows.findLast((row) => row.at > after && row.body.credits.creator?.length && hosts.includes(row.by));
-        if (added) applied = added;
+        const added = rows.findLast(
+          ({ at, body: { credits }, by }) =>
+            at > after && credits.creator?.length && !credits.agent && !credits.contributor && !credits.translator && hosts.includes(by),
+        );
+        if (added) return { cid: added.cid, credits: { ...archiveCreditsOf(current), ...archiveCreditsOf(added.body.credits) } };
       }
     }
     return applied ? { cid: applied.cid, credits: archiveCreditsOf(applied.body.credits) } : undefined;
   };
 }
 
+function collectionSchema<T extends CreatorCredits>(schema: Schema<T>): Schema<T> {
+  return {
+    ...schema,
+    is: (value): value is T => schema.is(value) && !("translator" in value) && validAgentCollaborators(value),
+  };
+}
+
 const ChannelBody = s.object({
+  ...collectionCreditFields,
   title: s.text(80),
   about: s.optional(s.string(400)),
   status: s.optional(s.oneOf("open", "closed")),
@@ -87,9 +104,10 @@ const ChannelBody = s.object({
   owner: s.optional(s.text(128)),
 });
 export type ArchiveChannel = Infer<typeof ChannelBody>;
-export const ArchiveChannels = record("arc/channel", ChannelBody);
+export const ArchiveChannels = record("arc/channel", collectionSchema(ChannelBody));
 
 export const CollectionChange = s.object({
+  credits: s.optional(collectionSchema(s.object(collectionCreditFields))),
   title: s.optional(s.text(80)),
   about: s.optional(s.string(400)),
   status: s.optional(s.oneOf("open", "closed")),
@@ -153,11 +171,20 @@ export function resolveArchiveChannels(
     const title = value("title") ?? body.title;
     const about = value("about") ?? body.about;
     const status = body.set ? body.status : (value("status") ?? body.status);
+    const credits = value("credits");
+    const { creator, contributor, agent, creditText, ...base } = body;
     result.push({
       ...channel,
       at,
       pending,
-      body: { ...body, title, ...(about !== undefined ? { about } : {}), ...(status ? { status } : {}), owner },
+      body: {
+        ...base,
+        ...archiveCreditsOf(credits ?? body),
+        title,
+        ...(about !== undefined ? { about } : {}),
+        ...(status ? { status } : {}),
+        owner,
+      },
     });
   }
   return result;
@@ -233,7 +260,7 @@ const ItemBody = s.object({
 });
 export type Material = Infer<typeof ItemBody>;
 
-export const Materials = record("arc/item", ItemBody);
+export const Materials = record("arc/item", withCreatorChecks(ItemBody));
 export const Hidden = record("arc/hide", s.object({}));
 
 export interface ArchiveItem extends Item<Material> {
@@ -304,7 +331,7 @@ const FileBody = s.object({
   from: s.optional(s.array(s.string(600), 60)),
 });
 export type FileMaterial = Infer<typeof FileBody>;
-export const FileMaterials = record("arc/file", FileBody);
+export const FileMaterials = record("arc/file", withCreatorChecks(FileBody));
 
 const SharerSchema = s.object({
   by: s.optional(s.string(600)),
@@ -328,7 +355,7 @@ const DeckBody = s.object({
 /** Archive Illustrated Deck (`arc/deck`) record body. */
 export type DeckMaterial = Infer<typeof DeckBody>;
 /** Record descriptor for Illustrated Decks (`arc/deck`). */
-export const DeckMaterials = record("arc/deck", DeckBody);
+export const DeckMaterials = record("arc/deck", withCreatorChecks(DeckBody));
 
 const FlipBody = s.object({
   flips: s.array(s.object({ t: s.int(), page: s.int() }), 2000),
@@ -375,7 +402,7 @@ const ArticleBody = s.object({
 /** Archive standalone or deck-paired Recap / Article (`arc/article`) record body. */
 export type DeckArticle = Infer<typeof ArticleBody>;
 /** Record descriptor for standalone or deck-paired Recaps and Articles (`arc/article`). */
-export const DeckArticles = record("arc/article", ArticleBody);
+export const DeckArticles = record("arc/article", withCreatorChecks(ArticleBody));
 export type ArchiveArticle = DeckArticle;
 export const ArchiveArticles = DeckArticles;
 

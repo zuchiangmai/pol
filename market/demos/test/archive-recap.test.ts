@@ -1,7 +1,7 @@
-import { cell, derive, recapBlockId } from "@pol/app-kit";
+import { ArchiveCredits, archiveCreatorKey, cell, derive, recapBlockId } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
-import { buildRecapCreators } from "../src/archive-recap.ts";
+import { buildRecapCreators, draftAgentCredit } from "../src/archive-recap.ts";
 import { projectChat, selectedDraft } from "../src/chat.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
@@ -155,6 +155,9 @@ test("archiveRecap writes a standalone Recap arc/article without calling archive
     lang: "en",
   });
   expect(savedRecord?.body?.deck).toBeUndefined();
+  expect(savedRecord?.body?.agent).toEqual([{ name: "Demos", roleName: "Drafting" }]);
+  expect(savedRecord?.body?.creator).toBeUndefined();
+  expect(savedRecord?.body?.contributor).toBeUndefined();
   const storedJson = await readStoredArticleJson(device, String(savedRecord?.body?.file));
   expect(storedJson).toMatchObject({
     lang: "en",
@@ -174,6 +177,47 @@ test("archiveRecap writes a standalone Recap arc/article without calling archive
     ],
   });
   expect(device.records("arc/item")).toHaveLength(0);
+  device.dispose();
+});
+
+test("archiveRecap accepts a signer opt-in only, never attribution supplied by an action", async () => {
+  const { ops, device } = await setup();
+  const forged = { ...request, agent: [{ name: "Other", roleName: "Drafting" }], contributor: [{ did: city }] };
+  expect((await ops.archiveRecap.run(forged)).ok).toBe(false);
+  expect((await ops.archiveRecap.run({ ...request, editedWithAgent: true })).ok).toBe(false);
+  expect(device.records("arc/article")).toHaveLength(0);
+  device.dispose();
+});
+
+test("an identical Recap retry preserves withdrawn credits, and explicit re-crediting retains Archive corrections", async () => {
+  const editor = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
+  const { ops, device } = await setup(undefined, { ...remote, owner: editor }, editor);
+  const collaborate = { ...request, editedWithAgent: true };
+  expect((await ops.archiveRecap.run(collaborate)).ok).toBe(true);
+  const first = device.records("arc/article")[0];
+  if (!first) throw new Error("Missing published Recap");
+  expect(first.body?.agent).toEqual([{ name: "Demos", roleName: "Drafting", with: [editor] }]);
+  device.tick(100);
+  const credits = {
+    creator: [{ name: "Corrected speaker", roleName: "Speaker" }],
+    translator: [{ did: "did:web:translator.example" }],
+    creditText: "Translated for the workshop.",
+    agent: [{ name: "Translation assistant", roleName: "Translating", with: ["did:web:translator.example"] }],
+  };
+  const key = archiveCreatorKey(`${editor}~${first.header.key}`, true);
+  device.seed(editor, { type: ArchiveCredits.type, key, to: city, at: now + 100, body: { credits } });
+  await device.settle();
+  device.tick(100);
+  const retry = await ops.archiveRecap.run(request);
+  expect(retry.ok && !retry.data.created).toBe(true);
+  expect(device.records("arc/article")[0]?.cid.toString()).toBe(first.cid.toString());
+  device.tick(100);
+  expect((await ops.archiveRecap.run(collaborate)).ok).toBe(true);
+  expect(device.records("arc/article")[0]?.body).toMatchObject({
+    ...credits,
+    contributor: [{ did: editor, roleName: "Editor" }],
+    agent: [...credits.agent, { name: "Demos", roleName: "Drafting", with: [editor] }],
+  });
   device.dispose();
 });
 
@@ -394,7 +438,9 @@ test("slide-less event Recaps save to standalone arc/article without deck, group
     deliverables: [enDraft, zhDraft],
     events: [
       { seq: 1, at: now - 5, kind: "routine", data: JSON.stringify({ manual: true, recap: slidelessSource }) },
-      { seq: 2, at: now - 1, kind: "done", data: JSON.stringify({ verified: true }) },
+      { seq: 2, at: now - 3, kind: "deliverable", data: JSON.stringify({ ...enDraft, model: "writer-2", botOwner: editorDid }) },
+      { seq: 3, at: now - 2, kind: "deliverable", data: JSON.stringify({ ...zhDraft, model: "writer-3", botOwner: editorDid }) },
+      { seq: 4, at: now - 1, kind: "done", data: JSON.stringify({ verified: true }) },
     ],
   };
   const { ops, device } = await setup(undefined, slidelessRemote, editorDid);
@@ -414,8 +460,10 @@ test("slide-less event Recaps save to standalone arc/article without deck, group
   });
   await device.settle();
 
-  const savedEn = await ops.archiveRecap.run({ job: request.job, deliverableId: "recap-en", lang: "en" });
+  const savedEn = await ops.archiveRecap.run({ job: request.job, deliverableId: "recap-en", lang: "en", editedWithAgent: true });
   expect(savedEn.ok).toBe(true);
+  const retried = await ops.archiveRecap.run({ job: request.job, deliverableId: "recap-en", lang: "en" });
+  expect(retried.ok && !retried.data.created).toBe(true);
   const savedZh = await ops.archiveRecap.run({ job: request.job, deliverableId: "recap-zh", lang: "zh-Hans" });
   expect(savedZh.ok).toBe(true);
 
@@ -431,6 +479,11 @@ test("slide-less event Recaps save to standalone arc/article without deck, group
   expect(enRec?.body?.pages).toBeUndefined();
   expect(enRec?.body?.creator).toEqual([{ did: speakerDid, name: "Dr. Lin", roleName: "Speaker" }]);
   expect(zhRec?.body?.creator).toEqual(enRec?.body?.creator);
+  expect(enRec?.body?.contributor).toEqual([{ did: editorDid, roleName: "Editor" }]);
+  const operator = { type: "Person", did: editorDid };
+  expect(enRec?.body?.agent).toEqual([{ name: "Demos", roleName: "Drafting", model: "writer-2", operator, with: [editorDid] }]);
+  expect(zhRec?.body?.agent).toEqual([{ name: "Demos", roleName: "Drafting", model: "writer-3", operator }]);
+  expect(zhRec?.body?.contributor).toBeUndefined();
   expect(JSON.stringify(enRec?.body?.creator)).not.toContain("Compiler");
   device.dispose();
 
@@ -462,8 +515,10 @@ test("slide-less event Recaps save to standalone arc/article without deck, group
     work: expectedWork,
     pages: 5,
     slides: { cid: "deck-cid", type: "application/pdf", size: 2048, name: "clocks.pptx.pdf" },
+    agent: [{ name: "Demos", roleName: "Drafting" }],
   });
   expect(pairedRec?.body).not.toHaveProperty("creator");
+  expect(pairedRec?.body?.contributor).toBeUndefined();
   paired.device.dispose();
 });
 
@@ -580,7 +635,7 @@ test("a conversation opens its writing job in the background and only a confirme
   }
 });
 
-test("foreground chat Recap preserves empty photo captions, slide figure helpers, Recap labels, speaker-only credits, and separate Replay action prompts", async () => {
+test("foreground chat Recap preserves captions, figures, Speaker and agent credits, and separate Replay action prompts", async () => {
   const { isRecapDeliverable, recapSourceFor } = await import("../src/client/shared.ts");
   const { materialRequest } = await import("../src/client/event-message.tsx");
   const { deliverableToMarkdown } = await import("../src/model.ts");
@@ -794,7 +849,20 @@ test("foreground chat Recap preserves empty photo captions, slide figure helpers
       }),
     };
 
-    fgRemote = { ...fgRemote, deliverables: [fgRecapDeliverable, fgEssayDeliverable, rawTranscriptRecap] };
+    fgRemote = {
+      ...fgRemote,
+      deliverables: [fgRecapDeliverable, fgEssayDeliverable, rawTranscriptRecap],
+      events: [
+        ...fgRemote.events.slice(0, 1),
+        {
+          seq: 2,
+          at: now - 2,
+          kind: "deliverable",
+          data: JSON.stringify({ ...fgRecapDeliverable, model: "writer-4", botOwner: editorDid }),
+        },
+        { seq: 3, at: now - 1, kind: "done", data: JSON.stringify({ ok: true }) },
+      ],
+    };
     await device.settle();
 
     const model = device.model<DemosModel>("demos");
@@ -831,6 +899,7 @@ test("foreground chat Recap preserves empty photo captions, slide figure helpers
       pages: 7,
       slides: { cid: deckPdfBlob.cid, type: "application/pdf", size: deckPdfBlob.size, name: "clocks.pptx.pdf" },
       creator: [{ did: speakerDid, name: "Dr. Lin", roleName: "Speaker" }],
+      agent: [{ name: "Demos", roleName: "Drafting", model: "writer-4", operator: { type: "Person", did: editorDid } }],
     });
     const figFiles = device.records("arc/file").filter((r) => r.header.key.endsWith("-fig-4"));
     expect(figFiles).toHaveLength(1);
@@ -854,6 +923,7 @@ test("foreground chat Recap preserves empty photo captions, slide figure helpers
       workKind: "recap",
       event,
       creator: [{ did: speakerDid, name: "Dr. Lin", roleName: "Speaker" }],
+      agent: [{ name: "Demos", roleName: "Drafting", model: "writer-4", operator: { type: "Person", did: editorDid } }],
     });
     const adoptedRecapBlocks = (postDrafts[0]?.value as { blocks?: { kind?: string; slide?: number; caption?: string }[] })?.blocks ?? [];
     expect(adoptedRecapBlocks.find((b) => b.kind === "image" && !b.slide)?.caption).toBeUndefined();
@@ -880,6 +950,7 @@ test("foreground chat Recap preserves empty photo captions, slide figure helpers
     expect(rawArtRec?.body).toMatchObject({
       kind: "recap",
       creator: [{ name: "Dr. Lin", roleName: "Speaker" }],
+      agent: [{ name: "Demos", roleName: "Drafting" }],
     });
 
     const adoptedEssay = await model.commands.adopt.run({
@@ -896,6 +967,22 @@ test("foreground chat Recap preserves empty photo captions, slide figure helpers
   } finally {
     device.dispose();
   }
+});
+
+test("the agent operator and model come from an exact delivery, never from draft text or the most recent model", () => {
+  const owner = "did:web:city.example";
+  const draft = { ...story, body: JSON.stringify({ ...JSON.parse(story.body), model: "forged", botOwner: owner }) };
+  const delivery = { kind: "deliverable", data: JSON.stringify({ ...draft, botOwner: owner, model: "writer-2" }) };
+  const task = { owner, events: [delivery] };
+  expect(draftAgentCredit(task, draft, owner)).toEqual({
+    name: "Demos",
+    roleName: "Drafting",
+    operator: { type: "Organization", did: owner },
+    model: "writer-2",
+  });
+  expect(draftAgentCredit({ ...task, owner: "did:web:someone.example" }, draft, owner)).not.toHaveProperty("operator");
+  expect(draftAgentCredit(task, story, owner)).toEqual({ name: "Demos", roleName: "Drafting" });
+  expect(draftAgentCredit({ owner, events: [] }, draft, owner)).toEqual({ name: "Demos", roleName: "Drafting" });
 });
 
 test("Recap credits come from speakers, never from signing or editing alone", () => {

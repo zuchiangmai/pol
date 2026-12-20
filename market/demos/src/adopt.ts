@@ -1,5 +1,6 @@
 import {
   type ActionOutcome,
+  type AgentContribution,
   type AppServices,
   ARCHIVE_TEXT_LIMIT,
   type ArchivePublication,
@@ -30,7 +31,7 @@ import {
 } from "@pol/app-kit";
 import type { CityView } from "@pol/contract/city";
 import { blobRef, utf8, type ValueMap } from "@pol/zu";
-import { buildRecapCreators, compileRecapArticle, resolveEventHappeningFromStore } from "./archive-recap.ts";
+import { buildRecapCreators, compileRecapArticle, draftAgentCredit, resolveEventHappeningFromStore } from "./archive-recap.ts";
 import {
   type AdoptTarget,
   archiveEntries,
@@ -665,6 +666,7 @@ async function buildPublicationArticleTargets(opts: {
 
 async function buildStandalonePostArticleTargets(opts: {
   readonly spec: StandalonePostArticleSpec;
+  readonly contribution: AgentContribution;
   readonly deliverable: DemosDeliverable;
   readonly store: AppServices["store"];
   readonly city: CityView;
@@ -797,6 +799,7 @@ async function buildStandalonePostArticleTargets(opts: {
         ...(resolvedPages !== undefined ? { pages: resolvedPages } : {}),
         ...(resolvedCover ? { cover: resolvedCover } : {}),
         ...(creator.length > 0 ? { creator: [...creator] } : {}),
+        agent: [opts.contribution],
         lang: spec.lang,
         file: stored.cid,
         size: stored.size,
@@ -888,6 +891,7 @@ async function buildStandalonePostArticleTargets(opts: {
     ...(fromRefs.length > 0 ? { from: fromRefs } : {}),
     ...(resolvedCover ? { cover: resolvedCover } : {}),
     ...(creators.length > 0 ? { creator: [...creators] } : {}),
+    agent: [opts.contribution],
     lang: spec.lang,
     file: stored.cid,
     size: stored.size,
@@ -1164,6 +1168,7 @@ export async function adoptDeliverable(input: {
           readonly event?: string;
           readonly from?: readonly string[];
           readonly creator?: readonly Creator[];
+          readonly agent?: readonly AgentContribution[];
         } = {};
         if (deliverable.kind === "post_article") {
           const routineTrigger = task.events.findLast((e) => e.kind === "routine");
@@ -1189,6 +1194,7 @@ export async function adoptDeliverable(input: {
             });
             postMetaPatch = {
               workKind: "recap",
+              agent: [draftAgentCredit(task, deliverable, cityDid)],
               ...langPatch,
               ...(eventRef ? { event: eventRef } : {}),
               ...(activeRecap?.from.length ? { from: [...activeRecap.from] } : {}),
@@ -1197,6 +1203,7 @@ export async function adoptDeliverable(input: {
           } else {
             postMetaPatch = {
               workKind: "article",
+              agent: [draftAgentCredit(task, deliverable, cityDid)],
               ...langPatch,
               ...(isCreatorDid(me) && !isCitySelfCredit({ did: me }, city)
                 ? { creator: [{ did: me, roleName: CREATOR_ROLE_LABELS.author }] }
@@ -1243,6 +1250,7 @@ export async function adoptDeliverable(input: {
           : standalonePostArticle
             ? await buildStandalonePostArticleTargets({
                 spec: standalonePostArticle,
+                contribution: draftAgentCredit(task, deliverable, cityDid),
                 deliverable,
                 store,
                 city,

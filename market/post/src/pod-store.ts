@@ -1,4 +1,4 @@
-import { creatorFields, type Infer, local, newKey, s } from "@pol/app-kit";
+import { creatorFields, type Infer, local, newKey, s, withCreatorChecks } from "@pol/app-kit";
 import { isRecapDraft, recapEdition } from "./bridge-pairs.ts";
 import {
   ARTICLE_BLOCK_LIMIT,
@@ -94,37 +94,39 @@ const ArticleBlockLocal = s.object({
   timeLabel: s.optional(s.string(32)),
 });
 
-export const DraftSchema = s.object({
-  ...creatorFields,
-  id: s.string(64),
-  workKind: s.optional(s.oneOf("recap", "article", "transcript", "text")),
-  format: s.optional(s.oneOf("short", "article")),
-  lang: s.optional(s.string(35)),
-  title: s.optional(s.string(300)),
-  lead: s.optional(s.string(2000)),
-  transcriptSlides: s.optional(s.int()),
-  blocks: s.optional(s.array(ArticleBlockLocal, ARTICLE_BLOCK_LIMIT)),
-  segments: s.array(SegmentLocal, 25),
-  targets: s.array(s.oneOf("bsky", "farcaster", "x", "ins", "fb", "threads", "garden"), 7),
-  to: s.optional(s.array(TargetLocal, 20)),
-  outcomes: s.optional(s.array(OutcomeLocal, 20)),
-  submitted: s.optional(s.boolean()),
-  withdrawn: s.optional(s.boolean()),
-  channel: s.string(64),
-  insDark: s.boolean(),
-  insTheme: s.optional(s.oneOf("paper", "noir", "sand", "emerald")),
-  insCover: s.optional(s.boolean()),
-  insFrame: s.optional(s.oneOf("matte", "crop")),
-  xNumbered: s.optional(s.boolean()),
-  xLinkLast: s.optional(s.boolean()),
-  caption: s.string(2500),
-  tag: s.string(40),
-  pinned: s.boolean(),
-  updatedAt: s.int(),
-  scheduledAt: s.optional(s.int()),
-  event: s.optional(s.string(600)),
-  from: s.optional(s.array(s.string(600), 60)),
-});
+export const DraftSchema = withCreatorChecks(
+  s.object({
+    ...creatorFields,
+    id: s.string(64),
+    workKind: s.optional(s.oneOf("recap", "article", "transcript", "text")),
+    format: s.optional(s.oneOf("short", "article")),
+    lang: s.optional(s.string(35)),
+    title: s.optional(s.string(300)),
+    lead: s.optional(s.string(2000)),
+    transcriptSlides: s.optional(s.int()),
+    blocks: s.optional(s.array(ArticleBlockLocal, ARTICLE_BLOCK_LIMIT)),
+    segments: s.array(SegmentLocal, 25),
+    targets: s.array(s.oneOf("bsky", "farcaster", "x", "ins", "fb", "threads", "garden"), 7),
+    to: s.optional(s.array(TargetLocal, 20)),
+    outcomes: s.optional(s.array(OutcomeLocal, 20)),
+    submitted: s.optional(s.boolean()),
+    withdrawn: s.optional(s.boolean()),
+    channel: s.string(64),
+    insDark: s.boolean(),
+    insTheme: s.optional(s.oneOf("paper", "noir", "sand", "emerald")),
+    insCover: s.optional(s.boolean()),
+    insFrame: s.optional(s.oneOf("matte", "crop")),
+    xNumbered: s.optional(s.boolean()),
+    xLinkLast: s.optional(s.boolean()),
+    caption: s.string(2500),
+    tag: s.string(40),
+    pinned: s.boolean(),
+    updatedAt: s.int(),
+    scheduledAt: s.optional(s.int()),
+    event: s.optional(s.string(600)),
+    from: s.optional(s.array(s.string(600), 60)),
+  }),
+);
 
 const SlotPrefsSchema = s.object({
   times: s.array(s.string(8), 12),

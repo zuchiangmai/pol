@@ -872,6 +872,9 @@ async function reconcilePublicRecaps(
       }
 
       const creatorVal = creatorListToValue(baseCredits.creator);
+      const roles: string[] = [];
+      if (targetLang !== "zh-Hant" || (sourceLang !== "zh-Hans" && (editions.get("zh-Hans")?.byCity ?? true))) roles.push("Translation");
+      if (targetLang === "zh-Hant") roles.push("Script conversion");
       const artBody: ValueMap = {
         ...(deckRef ? { deck: deckRef } : {}),
         ...(standalone ? { kind: "recap" } : {}),
@@ -889,6 +892,7 @@ async function reconcilePublicRecaps(
         ...(coverVal ? { cover: coverVal } : {}),
         ...(creatorVal ? { creator: creatorVal } : {}),
         ...(baseCredits.creditText ? { creditText: baseCredits.creditText } : {}),
+        agent: roles.map((roleName) => ({ name: "Archive", roleName, operator: { type: "Organization", did: cityDid } })),
         lang: targetLang,
         file: cidStr,
         size: bytes.byteLength,

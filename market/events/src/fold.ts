@@ -428,6 +428,8 @@ export function fold(city: CityView, r: Records): Folded {
       sequence: Math.floor(bodyAt / 60_000),
       updated: bodyAt,
       agenda: cleanAgenda(body.agenda, who),
+      ...(body.contributor ? { contributor: body.contributor } : {}),
+      ...(body.agent ? { agent: body.agent } : {}),
       steps: [],
       cover: body.coverFile ? fileCid(body.coverFile) : (body.cover ?? ""),
       coverType: body.coverFile?.mime ?? "",

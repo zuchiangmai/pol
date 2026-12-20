@@ -138,7 +138,7 @@ export function PlazaArticle({
     !credit?.pending;
   const rawCreators = !visible
     ? undefined
-    : credit && (credit.creator || credit.creditText || credit.creditsCleared)
+    : credit && (credit.creator || credit.creditText || credit.agent || credit.contributor || credit.translator || credit.creditsCleared)
       ? credit.creator
       : block.creator;
   const creators = useMemo(() => uniqueCreators(rawCreators, seatDids), [rawCreators, seatDids]);

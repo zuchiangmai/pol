@@ -14,6 +14,31 @@ const creator = [{ did: author, name: "Studio" }, { name: "Guest" }];
 const creditText = "Recorded by Studio. Uploaded by the event team.";
 const now = 1_700_000_000_000;
 
+test("a post keeps each model and collaborator through the draft and receipt, then removes stale references", async () => {
+  const dev = start(post, { me, city, now, residents: [me, author], offline: true });
+  try {
+    const cmds = dev.model<PostModel>("post").commands;
+    const contributor = [{ did: me, roleName: "Editor" }];
+    const agent = [{ name: "Recap Agent", model: "example/writer-3", roleName: "Drafting", operator: { did: city }, with: [author, me] }];
+    expect((await cmds.create.run({ text: "No credits", agent })).ok).toBe(false);
+    const { id } = await unwrapOutcome(cmds.create.run({ text: "Transcript", creator, contributor, agent }));
+    expect(await unwrapOutcome(cmds.show.run({ id }))).toMatchObject({ creator, contributor, agent });
+    await unwrapOutcome(cmds.update.run({ id, creator: [{ name: "Speaker" }] }));
+    const edited = [{ ...agent[0], with: [me] }];
+    expect(await unwrapOutcome(cmds.show.run({ id }))).toMatchObject({ contributor, agent: edited });
+    const { noteKey } = await unwrapOutcome(cmds.upsertReceipt.run({ draftId: id, platform: "x", url: "https://post.example/recap" }));
+    await dev.settle();
+    expect(dev.records("post/note")[0]?.body).toMatchObject({ contributor, agent: edited });
+    expect((await cmds.setCredits.run({ id: noteKey, agent })).ok).toBe(false);
+    await unwrapOutcome(cmds.setCredits.run({ id: noteKey }));
+    await dev.settle();
+    expect(dev.records("post/note")[0]?.body).not.toHaveProperty("agent");
+    expect(dev.records("post/note")[0]?.body).not.toHaveProperty("contributor");
+  } finally {
+    dev.dispose();
+  }
+});
+
 test("draft and receipt edits preserve explicit credits, event and sources while the publisher keeps the record", async () => {
   const dev = start(post, { me, city, now, residents: [me, author], offline: true });
   try {

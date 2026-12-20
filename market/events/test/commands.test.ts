@@ -1,3 +1,4 @@
+import { unwrapOutcome } from "@pol/app-kit";
 import { checkCommandSchemas, checkCommandsOffline, start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
 import * as events from "../src/index.ts";
@@ -9,6 +10,41 @@ const GUEST = "did:zu:guest2222222222222222222222";
 const COHOST = "did:zu:cohost333333333333333333333";
 const HOUR = 3_600_000;
 const NOW = Date.UTC(2026, 10, 18, 12, 0);
+
+test("events keep agent contributions separate from speakers and prune withdrawn collaboration links offline", async () => {
+  const me = "did:web:host.example";
+  const editor = "did:web:editor.example";
+  const speaker = "did:web:speaker.example";
+  const contributor = [{ did: editor, roleName: "Editor" }];
+  const agent = [{ name: "Interpreter", model: "example/live-2", roleName: "Interpretation", with: [speaker, editor, me] }];
+  const dev = start(events, {
+    me,
+    city: "did:web:city.example",
+    roles: ["coordinator"],
+    residents: [me, editor, speaker],
+    now: NOW,
+    offline: true,
+  });
+  try {
+    const cmds = dev.model<EventsModel>("events").commands;
+    const start = NOW + HOUR;
+    const fields = { start, title: "Roundtable", contributor, agent, agenda: [{ at: start, by: speaker, who: "Speaker", title: "Talk" }] };
+    const { id: event } = await unwrapOutcome(cmds.create.run(fields));
+    const show = () => unwrapOutcome(cmds.show.run({ event }));
+    expect(await show()).toMatchObject({ performer: [{ did: speaker }], organizer: [{ did: me }], contributor, agent });
+    expect((await cmds.update.run({ event, agent: [{ roleName: "Drafting", name: "Bot", with: ["did:web:stranger.example"] }] })).ok).toBe(
+      false,
+    );
+    await unwrapOutcome(cmds.update.run({ event, agenda: [] }));
+    expect(await show()).toMatchObject({ contributor, agent: [{ ...agent[0], with: [editor, me] }] });
+    await unwrapOutcome(cmds.update.run({ event, clearContributions: true }));
+    expect(await show()).not.toHaveProperty("agent");
+    expect(await show()).not.toHaveProperty("contributor");
+  } finally {
+    dev.dispose();
+  }
+});
+
 const at = (day: number, hour: number): number => Date.UTC(2026, 10, day, hour, 0);
 
 test("cold-start CLI commands succeed immediately on a freshly seeded offline device without any UI subscriber", async () => {

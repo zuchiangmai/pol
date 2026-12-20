@@ -1,6 +1,7 @@
 import {
   type AppContext,
   buildDeckChapters,
+  type CreatorCredits,
   calendarFromHeld,
   cell,
   type DeckArticleContent,
@@ -68,6 +69,7 @@ import {
   type DraftTarget,
   type EventDraftInput,
   type ExternalReceipt,
+  editionCredits,
   isImportableArticleMaterial,
   isVideoMime,
   type MaterialItem,
@@ -95,6 +97,7 @@ import {
   type ThreadSegment,
   targetKey,
   type UpsertExternalReceiptInput,
+  updatedCredits,
 } from "./model.ts";
 import {
   cleanDraft,
@@ -419,7 +422,8 @@ function sameEventRow(a: PostEventRow, b: PostEventRow): boolean {
 }
 
 function isBlankDraft(d: PostDraft): boolean {
-  if (d.scheduledAt !== undefined || d.creator || d.creditText || d.event || d.from?.length) return false;
+  if (d.scheduledAt !== undefined || d.creator || d.creditText || d.contributor || d.translator || d.agent || d.event || d.from?.length)
+    return false;
   if (d.format === "article") return !draftHasArticleContent(d);
   return d.segments.length === 1 && (d.segments[0]?.text.trim().length ?? 0) === 0 && (d.segments[0]?.media.length ?? 0) === 0;
 }
@@ -1403,7 +1407,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
     readonly chapters: readonly DeckChapter[];
     readonly article?: DeckArticleContent;
     readonly chosenLang?: string;
-    readonly chosenCredits?: { readonly creator?: MaterialItem["creator"]; readonly creditText?: string };
+    readonly chosenCredits?: CreatorCredits;
     readonly articleRef?: string;
   }> => {
     const resolved = materialsSlice.getSnapshot().resolve(ctx.city.now(), sharedCalendar?.getSnapshot());
@@ -1423,7 +1427,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
     let article: DeckArticleContent | undefined;
     let articleRef: string | undefined;
     let chosenLang: string | undefined;
-    let chosenCredits: { readonly creator?: MaterialItem["creator"]; readonly creditText?: string } | undefined;
+    let chosenCredits: CreatorCredits | undefined;
     if (articleList.length > 0) {
       const want = preferredLang?.trim() ?? "";
       const chosen =
@@ -1435,7 +1439,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
         if (chosen.lang.trim()) chosenLang = chosen.lang.trim();
         const bytes = await ctx.files.read(chosen.cid).catch(() => undefined);
         if (bytes) article = readPostDeckArticle(bytes);
-        if (chosen.creator || chosen.creditText) chosenCredits = creditsOf(chosen);
+        chosenCredits = editionCredits(chosen, item);
         if (article && chosen.by && chosen.key) articleRef = ref(chosen.by, chosen.key);
       }
     }
@@ -2148,7 +2152,14 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
         if (!note || note.by !== me || note.key !== key) throw refusal("Published note not found.");
         if (ctx.city.now().did !== to || ctx.city.now().me !== me) throw refusal("The viewer or city changed. Reopen Post and retry.");
         if (sameData(creditsOf(note.body), credits)) return;
-        const { creator: _creator, creditText: _creditText, ...body } = note.body;
+        const {
+          creator: _creator,
+          creditText: _creditText,
+          contributor: _contributor,
+          translator: _translator,
+          agent: _agent,
+          ...body
+        } = note.body;
         await Notes.put(ctx.store, { to, key, at: Math.max(ctx.clock.now(), note.at + 1), body: { ...body, ...credits } });
       }),
 
@@ -3357,7 +3368,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
           owner: input.owner ?? "me",
         };
 
-        const credits = { ...creditsOf(existing ?? draft ?? {}), ...creditsOf(input) };
+        const credits = updatedCredits(existing ?? draft ?? {}, input);
         const mergedReceipts = [...(existing?.receipts ?? [])];
         const index = mergedReceipts.findIndex((r) => r.platform === incomingReceipt.platform && r.url === incomingReceipt.url);
         if (index >= 0) mergedReceipts[index] = incomingReceipt;

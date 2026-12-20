@@ -23,6 +23,7 @@ import {
   EventCapabilities,
   type EventSource,
   EventsTable,
+  eventCredits,
   FileMaterials,
   type FileRef,
   type FoldedForms,
@@ -42,6 +43,7 @@ import {
   matchCitySpace,
   newKey,
   type PAGE_SERVICES,
+  pruneAgentCollaborators,
   record,
   recordCodeMap,
   ref,
@@ -63,6 +65,7 @@ import {
   Takes,
   type Tile,
   localReady as unitReady,
+  validAgentCollaborators,
   verifiedEventSignalsOf,
   verifiedHostSinceOf,
   verifiedHostsOf,
@@ -250,6 +253,7 @@ export function bodyFor(
   now: number,
   file?: FileRef,
   seatCity?: Pick<CityView, "seatDids">,
+  hosts?: readonly string[],
 ): EventBody {
   const start = fields.start ?? base?.start ?? now;
   const title = clip((fields.title ?? base?.title ?? "").trim(), TITLE_MAX);
@@ -297,6 +301,21 @@ export function bodyFor(
       ...(a.by === undefined ? {} : { by: isAccountHost(a.by) ? resolveCityDid(seatCity, a.by) : a.by }),
       ...(a.use === undefined ? {} : { use: a.use }),
     }));
+  }
+  if (fields.clearContributions) {
+    delete out.agent;
+    delete out.contributor;
+  }
+  if (fields.contributor) out.contributor = fields.contributor;
+  if (fields.agent) out.agent = fields.agent;
+  if (out.agent && hosts) {
+    const roles = eventCredits(out.agenda ?? [], hosts);
+    const extra = [...(roles.performer ?? []), ...(roles.organizer ?? [])];
+    if (fields.agent && !validAgentCollaborators(out, extra)) {
+      throw new Error("Choose collaborators credited on this event.");
+    }
+    const kept = pruneAgentCollaborators(out, extra).agent;
+    if (kept) out.agent = kept;
   }
   if (fields.cover !== undefined) {
     delete out.cover;
@@ -971,7 +990,9 @@ export function eventsBundleOf(ctx: Ctx): {
     const base = read?.bodies.get(x.id);
     const file = await coverFile(patch.cover);
     const { spaces, holds } = await spaceState();
-    const body = resolveSpace(bodyFor(patch, base, now(), file, ctx.city.source.getSnapshot()), patch, base, spaces);
+    const city = ctx.city.source.getSnapshot();
+    const hosts = patch.hosts === undefined ? x.hosts : desiredHosts(patch.hosts);
+    const body = resolveSpace(bodyFor(patch, base, now(), file, city, hosts), patch, base, spaces);
     checkSpaceSlot(body, spaces, holds, x.id);
     await write(x, body);
   };
@@ -987,11 +1008,15 @@ export function eventsBundleOf(ctx: Ctx): {
     await load();
     return { id, unfinished };
   };
-  const make = async (fields: EvFields): Promise<{ id: string; key: string }> => {
+  const desiredHosts = (hosts: readonly string[]) => {
+    const clean = cleanHostEntries(hosts, ctx.city.source.getSnapshot());
+    return reviewer() && clean.length > 0 ? clean : clean.some(isAccountHost) ? clean : [me(), ...clean];
+  };
+  const make = async (fields: EvFields, hosts: readonly string[]): Promise<{ id: string; key: string }> => {
     const at = now();
     const file = await coverFile(fields.cover);
     const { spaces, holds } = await spaceState();
-    const body = resolveSpace(bodyFor(fields, undefined, at, file, ctx.city.source.getSnapshot()), fields, undefined, spaces);
+    const body = resolveSpace(bodyFor(fields, undefined, at, file, ctx.city.source.getSnapshot(), hosts), fields, undefined, spaces);
     checkSpaceSlot(body, spaces, holds);
     const key = newKey(at, body.title);
     await EventsTable.put(ctx.pod, { key, to: to(), body });
@@ -1021,9 +1046,8 @@ export function eventsBundleOf(ctx: Ctx): {
   const createEvent = async (fields: EvFields, capabilities: readonly CapabilityId[] = []): Promise<Created> => {
     await load();
     const on = withLive(capabilityIds(capabilities), fields.live);
-    const { id } = await make(fields);
-    const clean = fields.hosts === undefined ? [] : cleanHostEntries(fields.hosts, ctx.city.source.getSnapshot());
-    const desired = reviewer() && clean.length > 0 ? clean : clean.some(isAccountHost) ? clean : [me(), ...clean];
+    const desired = desiredHosts(fields.hosts ?? []);
+    const { id } = await make(fields, desired);
     const hosts = fields.hosts !== undefined && desired.length > 0 && (desired.length !== 1 || desired[0] !== me()) ? desired : null;
     return finish(id, hosts, on);
   };
@@ -1175,25 +1199,23 @@ export function eventsBundleOf(ctx: Ctx): {
       const on = withLive(capabilityIds(capabilities), fields.live ?? (like.live ? true : undefined));
       const start = fields.start ?? like.start;
       const shift = start - like.start;
-      const { id } = await make({
-        ...(like.agenda.length ? { agenda: like.agenda.map((a) => ({ ...a, at: a.at + shift })) } : {}),
-        ...(like.tint ? { tint: like.tint } : {}),
-        ...(like.motif ? { motif: like.motif } : {}),
-        ...(like.plan !== null ? { plan: like.plan } : {}),
-        ...(like.approve ? { approve: true } : {}),
-        ...(like.checkin !== "off" ? { checkin: like.checkin } : {}),
-        ...(like.tags.length ? { tags: like.tags } : {}),
-        ...(like.link ? { link: like.link } : {}),
-        ...(like.allDay ? { allDay: true } : {}),
-        scope: like.scope,
-        ...fields,
-      });
-      const view = ctx.city.source.getSnapshot();
-      const raw =
-        fields.hosts !== undefined
-          ? cleanHostEntries(fields.hosts, view)
-          : cleanHostEntries([me(), ...like.hosts.filter((x) => x !== me())], view);
-      const desired = reviewer() && raw.length > 0 ? raw : raw.some(isAccountHost) ? raw : [me(), ...raw];
+      const desired = desiredHosts(fields.hosts ?? [me(), ...like.hosts.filter((x) => x !== me())]);
+      const { id } = await make(
+        {
+          ...(like.agenda.length ? { agenda: like.agenda.map((a) => ({ ...a, at: a.at + shift })) } : {}),
+          ...(like.tint ? { tint: like.tint } : {}),
+          ...(like.motif ? { motif: like.motif } : {}),
+          ...(like.plan !== null ? { plan: like.plan } : {}),
+          ...(like.approve ? { approve: true } : {}),
+          ...(like.checkin !== "off" ? { checkin: like.checkin } : {}),
+          ...(like.tags.length ? { tags: like.tags } : {}),
+          ...(like.link ? { link: like.link } : {}),
+          ...(like.allDay ? { allDay: true } : {}),
+          scope: like.scope,
+          ...fields,
+        },
+        desired,
+      );
       return finish(id, desired.length !== 1 || desired[0] !== me() ? desired : null, on);
     },
     async edit(eventId, patch) {
@@ -1201,8 +1223,7 @@ export function eventsBundleOf(ctx: Ctx): {
       await change(eventId, patch);
       if (patch.hosts !== undefined) {
         const x = freshById(eventId);
-        const clean = cleanHostEntries(patch.hosts, ctx.city.source.getSnapshot());
-        const desired = reviewer() && clean.length > 0 ? clean : clean.some(isAccountHost) ? clean : [me(), ...clean];
+        const desired = desiredHosts(patch.hosts);
         if (!same(desired, x.hosts)) await HostLists.put(ctx.store, { key: x.id, to: x.polis, body: { hosts: desired } });
       }
       await load();

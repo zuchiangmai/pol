@@ -100,6 +100,7 @@ export interface ArcReelMeta {
 }
 
 interface ArticleCredits extends CreatorCredits {
+  readonly declaredCredits?: CreatorCredits;
   readonly at?: number;
   readonly creditsCleared?: true;
   readonly file?: string;
@@ -112,6 +113,7 @@ interface ArticleCredits extends CreatorCredits {
 }
 
 export interface ArcBlock extends CreatorCredits {
+  readonly declaredCredits?: CreatorCredits;
   readonly id: string;
   readonly revision?: string;
   readonly catalog?: Catalog;
@@ -189,7 +191,7 @@ export interface ArcEvent {
   readonly here: ReadonlySet<string>;
 }
 
-export interface ArcChan {
+export interface ArcChan extends CreatorCredits {
   readonly id: string;
   readonly ref: string;
   readonly kind: "channel" | "set" | "event";

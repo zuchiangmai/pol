@@ -279,13 +279,21 @@ test("only the story offers public addition, confirms its language, submits once
     expect(paper.button("Add to Archive")).toBeDefined();
     paper.button("Add to Archive")?.click();
     await vi.waitFor(() => expect(dialog()?.textContent).toContain(story.title));
-    expect(dialog()?.textContent).toContain("The Recap and its linked event sources will be public.");
+    expect(dialog()?.textContent).toContain(
+      "The Recap and linked sources will be public, including the assistant’s model and operator when known.",
+    );
+    expect(dialog()?.textContent).toContain("Credit me publicly for editing with Demos");
+    const editor = dialog()?.querySelector<HTMLButtonElement>('[role="switch"]');
+    expect(editor?.getAttribute("aria-checked")).toBe("false");
+    editor?.click();
+    await vi.waitFor(() => expect(editor?.getAttribute("aria-checked")).toBe("true"));
     expect(dialog()?.querySelector("select")?.value).toBe("en");
     action("Cancel")?.click();
     await vi.waitFor(() => expect(dialog()).toBeNull());
     expect(archiveRecap).not.toHaveBeenCalled();
     paper.button("Add to Archive")?.click();
     await vi.waitFor(() => expect(dialog()).not.toBeNull());
+    expect(dialog()?.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe("false");
     const language = dialog()?.querySelector("select");
     if (!language) throw new Error("Missing language choice");
     language.value = "zh-Hans";
@@ -326,10 +334,13 @@ test("body language wins over the English title, and a failed or interrupted add
     expect(paper.button("Add to Archive")).toBeDefined();
     paper.button("Add to Archive")?.click();
     await vi.waitFor(() => expect(dialog()?.querySelector("select")?.value).toBe("zh-Hans"));
+    dialog()?.querySelector<HTMLButtonElement>('[role="switch"]')?.click();
+    await vi.waitFor(() => expect(dialog()?.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe("true"));
     const fallback = "Couldn’t add to Archive. Try again.";
     for (const [index, message] of [error, fallback, fallback, fallback].entries()) {
       flushSync(() => action("Publish")?.click());
       expect(archiveRecap).toHaveBeenCalledTimes(index + 1);
+      expect(archiveRecap).toHaveBeenLastCalledWith({ job: "garden", deliverableId: zh.id, lang: "zh-Hans", editedWithAgent: true });
       expect(dialog()?.querySelector('[role="alert"]')).toBeNull();
       await vi.waitFor(() => expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe(message));
       expect(paper.button("Open Archive")).toBeUndefined();

@@ -129,6 +129,16 @@
   overflow-wrap: anywhere;
 }
 
+.dm-archive-credit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-4);
+  margin-block-start: var(--ui-space-4);
+  font-size: var(--ui-text-sm);
+  cursor: pointer;
+}
+
 .dm-canvas-pane[data-reader] .dm-canvas-foot .ui-button {
   height: 38px;
   font-size: 14px;
