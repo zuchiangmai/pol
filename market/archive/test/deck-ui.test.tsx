@@ -1856,6 +1856,39 @@ test("a reader never gets a raw transcript choice when a published language exis
   expect(document.body.textContent).not.toContain(t("Original"));
 });
 
+test("a linked recap waits for its requested source before offering translation into multiple languages", async () => {
+  const translateTake = vi.fn(async () => ({ done: 1, total: 1 }));
+  const face = { ...prefOf(), openDeck: async () => STAND_IN_DECK, setCredits: vi.fn(), articleLanguage: () => "ja", translateTake };
+  const render = (b: Block) => (
+    <ArticleRead b={b} w={WORLD} face={face} toast={vi.fn()} useFile={() => "blob:mock"} Slide={() => null} t={t} />
+  );
+  const box = mount(render({ ...RECAP_BLOCK, articles: new Map([["en", EDITED]]) }));
+  expect(box.querySelector(".ar-ms-wait")).not.toBeNull();
+  await act(async () => box.querySelector<HTMLButtonElement>(".ar-lang-btn")?.click());
+  expect(document.body.querySelector('.ar-lang-opt[lang="en"]')).not.toBeNull();
+  expect(document.body.querySelector(".ar-lang-ai")).toBeNull();
+  expect(translateTake).not.toHaveBeenCalled();
+  await act(async () =>
+    root?.render(
+      render({
+        ...RECAP_BLOCK,
+        articles: new Map([
+          ["en", EDITED],
+          ["ja", { ...EDITED, title: "日本語版" }],
+        ]),
+      }),
+    ),
+  );
+  expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe("日本語版");
+  await toggleLanguage("th");
+  await toggleLanguage("fr");
+  await act(async () => buttonNamed("翻译")?.click());
+  expect(translateTake).toHaveBeenCalledTimes(2);
+  for (const code of ["th", "fr"]) {
+    expect(translateTake).toHaveBeenCalledWith(RECAP_BLOCK.id, code, expect.any(Function), expect.any(AbortSignal), "article", "ja");
+  }
+});
+
 test("another recap language requires confirmation and targets the recap block without changing the current version on error", async () => {
   const translateTake = vi.fn(async () => ({ done: 1, total: 1 })).mockRejectedValueOnce(new Error("Offline"));
   const toast = vi.fn();

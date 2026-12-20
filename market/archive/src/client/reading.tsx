@@ -107,7 +107,7 @@ function LanguageMenu(props: LanguageProps & LanguageTarget): ReactNode {
     w.here?.member === true &&
     w.ai === w.here.id &&
     !!translateTake &&
-    (manuscripts ? !block.archived && manuscripts.size > 0 : tp.segs.length > 0 && !tp.reel);
+    (manuscripts ? !block.archived && manuscripts.has(lang) : tp.segs.length > 0 && !tp.reel);
   const hasComplete = useMemo(() => [...versions.values()].includes(true), [versions]);
   const canInspect = manuscripts
     ? manuscripts.has("") && (block.may.creditArticle?.includes("") || block.by === w.me || block.may.flip)
@@ -277,7 +277,7 @@ function LanguageMenu(props: LanguageProps & LanguageTarget): ReactNode {
                     variant="primary"
                     disabled={!selected.length}
                     aria-describedby={noticeId}
-                    onClick={() => void runTranslate({ targets: selected, ...(manuscripts?.has(lang) ? { source: lang } : {}) })}
+                    onClick={() => void runTranslate({ targets: selected, ...(manuscripts ? { source: lang } : {}) })}
                   >
                     {t("Translate")}
                   </Button>
