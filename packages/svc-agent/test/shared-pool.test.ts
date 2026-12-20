@@ -13,6 +13,10 @@ import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
 
+function ok() {
+  return new Response('{"exit_code":0}', { headers: { "content-type": "application/x-ndjson" } });
+}
+
 function setup(calls: string[], handle: (s: string) => Promise<Response> | Response, maximum = 4, pool?: string) {
   return exeDevSandbox({
     baseUrl: "https://exe.dev",
@@ -32,7 +36,7 @@ function setup(calls: string[], handle: (s: string) => Promise<Response> | Respo
 
 test.each([undefined, "pol"])("clones, image fallback and short-lived work use the selected pool (%s)", async (pool) => {
   const calls: string[] = [];
-  const vm = setup(calls, (s) => (s.startsWith("cp ") ? new Response("VM base not found", { status: 404 }) : new Response("ok")), 4, pool);
+  const vm = setup(calls, (s) => (s.startsWith("cp ") ? new Response("VM base not found", { status: 404 }) : ok()), 4, pool);
   try {
     for (const req of [{ sessionId: "sticky" }, {}]) await vm.exec({ ...req, language: "sh", code: "true", timeoutMs: 2000 });
     const starts = calls.filter((s) => /^(cp|new) /.test(s));
@@ -48,7 +52,7 @@ test.each([undefined, "pol"])("clones, image fallback and short-lived work use t
 
 test.each(["", " --sandbox", "--standalone", "pol --pool=another", "pool\nnew", "3"])("invalid pool %j blocks launch", async (pool) => {
   const calls: string[] = [];
-  const vm = setup(calls, () => new Response("ok"), 4, pool);
+  const vm = setup(calls, () => ok(), 4, pool);
   try {
     await expect(vm.ensureSession?.("refused", 2000)).rejects.toThrow(/pool/i);
     expect(calls).toHaveLength(0);
@@ -74,7 +78,7 @@ test("a paused session owns its slot while the provider is resuming it", async (
         markReady();
         await resumed;
       }
-      return new Response("ok");
+      return ok();
     },
     1,
   );
@@ -115,9 +119,7 @@ test.each<[number, string]>([
 test("capacity from a file transfer or a command never passes provider output to the job", async () => {
   const calls: string[] = [];
   let fail = false;
-  const vm = setup(calls, (cmd) =>
-    cmd.startsWith("ssh ") && fail ? new Response("private provider text", { status: 429 }) : new Response("ok"),
-  );
+  const vm = setup(calls, (cmd) => (cmd.startsWith("ssh ") && fail ? new Response("private provider text", { status: 429 }) : ok()));
   try {
     await vm.ensureSession?.("busy", 4000);
     fail = true;
@@ -159,7 +161,7 @@ test("a second user cannot evict an active session or oversubscribe a pending bo
         resolve();
         await deferred;
       }
-      return new Response("ok");
+      return ok();
     },
     1,
   );
@@ -179,7 +181,7 @@ test("a second user cannot evict an active session or oversubscribe a pending bo
 
 test("export of an evicted workspace never creates a blank replacement", async () => {
   const calls: string[] = [];
-  const vm = setup(calls, () => new Response("ok"));
+  const vm = setup(calls, () => ok());
   try {
     await expect(vm.exportWorkspace?.("gone", 5000)).rejects.toThrow();
     expect(calls).toEqual([]);
@@ -191,7 +193,7 @@ test("export of an evicted workspace never creates a blank replacement", async (
 test("active work remains pinned between tool calls, while a paused approval still expires", async () => {
   vi.useFakeTimers();
   const calls: string[] = [];
-  const backend = setup(calls, () => new Response("ok"), 1);
+  const backend = setup(calls, () => ok(), 1);
   try {
     await backend.ensureSession?.("active", 5000);
     await vi.advanceTimersByTimeAsync(650000);
@@ -213,7 +215,7 @@ test("transient inventory failures cannot be interpreted as a lost working folde
   let missing = false;
   const backend = setup(calls, (cmd) => {
     if (cmd === "ls --json") return missing ? Response.json({ vms: [] }) : new Response("busy", { status: 503 });
-    return new Response("ok");
+    return ok();
   });
   try {
     await backend.ensureSession?.("active", 5000);
@@ -245,7 +247,7 @@ test("a confirmed successful allocation is removed exactly once when it is close
       resolve();
       await deferred;
     }
-    return new Response("ok");
+    return ok();
   });
   try {
     const boot = backend.ensureSession?.("closing", 5000);
@@ -269,7 +271,7 @@ test("default pool config supports 1000 warm sessions, reuses the live VM across
 
   const root = mkdtempSync(join(tmpdir(), "pol-pool-warm-"));
   const storage = new Storage(root);
-  const store = new AgentStore(agentDbPath(root));
+  const store = await AgentStore.open(agentDbPath(root));
   const vm = createPiVm(join(root, "vms"));
   const sandbox = vm.sandbox();
   const checkpoints = new LocalDiskCheckpointStore(root);
@@ -394,7 +396,7 @@ test("default pool config supports 1000 warm sessions, reuses the live VM across
   } finally {
     runner.dispose();
     await sandbox.dispose?.();
-    store.close();
+    await store.close();
     storage.close();
     rmSync(root, { recursive: true, force: true });
   }
@@ -422,7 +424,7 @@ test("concurrent cp calls on the same baseVm serialize cleanly without colliding
         inFlightCp--;
         if (collided) return new Response("base VM is busy copying", { status: 422 });
       }
-      return new Response("ok");
+      return ok();
     },
   });
 
@@ -440,15 +442,16 @@ test("concurrent cp calls on the same baseVm serialize cleanly without colliding
 });
 
 test("transient HTTP 422 during baseVm copy logs redacted detail and defers job for automatic retry instead of failing", async () => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
   const root = mkdtempSync(join(tmpdir(), "pol-422-retry-"));
   const storage = new Storage(root);
-  const store = new AgentStore(agentDbPath(root));
+  const store = await AgentStore.open(agentDbPath(root));
   const vm = createPiVm(join(root, "vms"));
   const cfg = Config({});
   const { meter } = memoryQuota(() => 50_000).register(agentMeter(cfg));
   const failures: Array<{ phase: string; category: string; status: number; exit: number; detail?: string }> = [];
-  let rejectNextCp = true;
+  let copies = 0;
+  let replies = 0;
 
   const sandbox = exeDevSandbox({
     baseUrl: "https://exe.dev",
@@ -461,8 +464,7 @@ test("transient HTTP 422 during baseVm copy logs redacted detail and defers job 
     },
     async fetcher(input, init) {
       const cmd = String(init?.body ?? "");
-      if (cmd.startsWith("cp ") && rejectNextCp) {
-        rejectNextCp = false;
+      if (cmd.startsWith("cp ") && ++copies === 1) {
         return new Response("source VM state locked (token exe1_super_secret_value)", { status: 422, headers: { "x-exe-exit": "1" } });
       }
       return vm.fetcher(input, init);
@@ -486,6 +488,7 @@ test("transient HTTP 422 during baseVm copy logs redacted detail and defers job 
       provider: "Mock",
       model: "mock-422",
       async chat() {
+        replies++;
         return { model: "mock-422", tokens: 8, cut: false, text: "Recovered after 422" };
       },
     },
@@ -509,15 +512,20 @@ test("transient HTTP 422 during baseVm copy logs redacted detail and defers job 
     expect(queued.state).toBe("queued");
     expect(JSON.stringify(queued)).not.toContain("source VM state locked");
 
-    await vi.advanceTimersByTimeAsync(15_000);
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(copies).toBe(1);
+    expect(replies).toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
     await runner.drain();
 
     const finished = await provider.call("get", { job }, ctx);
     expect(finished).toMatchObject({ state: "done", text: "Recovered after 422" });
+    expect(copies).toBe(2);
+    expect(replies).toBe(1);
   } finally {
     runner.dispose();
     await sandbox.dispose?.();
-    store.close();
+    await store.close();
     storage.close();
     rmSync(root, { recursive: true, force: true });
     vi.unstubAllEnvs();

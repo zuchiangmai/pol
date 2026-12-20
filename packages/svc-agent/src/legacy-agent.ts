@@ -1,4 +1,8 @@
-import type { DatabaseSync } from "node:sqlite";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { backup, DatabaseSync } from "node:sqlite";
+import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
+import type { Storage } from "@earendil-works/pi-durable";
 import { arr, compile, int, obj, oneOf, opt, str, type Validator } from "@earendil-works/pi-schema";
 import { AI_SUB_CAPABILITIES, asObject, isAiCapabilityProfileId } from "@pol/svc-kit";
 import { isTextRef } from "./ledger.ts";
@@ -295,5 +299,48 @@ export function dropLegacyJobs(db: DatabaseSync): void {
   } catch (error) {
     db.exec("rollback to retire_legacy_jobs; release retire_legacy_jobs");
     throw error;
+  }
+}
+
+export async function backupLegacyJobs(path: string, host: DatabaseSync, storage: Storage) {
+  if (path === ":memory:") return;
+  const legacy = host.prepare("select 1 from main.sqlite_schema where type='table' and lower(name)='agent_jobs'").get();
+  if (
+    !legacy &&
+    !(await storage.scanDocuments({ scope: { kind: "session" }, kind: "pol.job", at: "current" }, 1, undefined, ctx)).items.length
+  )
+    return;
+  const parent = join(dirname(path), "migrations");
+  const directory = join(parent, "pi-native-v1");
+  const check = (file: string) => {
+    using snapshot = new DatabaseSync(file, { readOnly: true });
+    if (
+      !snapshot.prepare("pragma page_count").get()?.page_count ||
+      snapshot.prepare("pragma integrity_check").get()?.integrity_check !== "ok"
+    )
+      throw new Error("Invalid agent migration backup.");
+  };
+  if (existsSync(directory)) {
+    check(join(directory, "host.sqlite"));
+    check(join(directory, "agent", "durable.sqlite"));
+    return;
+  }
+  mkdirSync(parent, { recursive: true, mode: 0o700 });
+  const temp = mkdtempSync(join(parent, ".pi-native-"));
+  try {
+    mkdirSync(join(temp, "agent"), { mode: 0o700 });
+    using pi = new DatabaseSync(path, { readOnly: true });
+    for (const [db, name] of [
+      [host, "host.sqlite"],
+      [pi, "agent/durable.sqlite"],
+    ] as const) {
+      const file = join(temp, name);
+      await backup(db, file);
+      chmodSync(file, 0o600);
+      check(file);
+    }
+    renameSync(temp, directory);
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
   }
 }

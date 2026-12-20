@@ -494,6 +494,7 @@ test("an older host can answer the negotiated get once in CBOR", async () => {
   await expect(new Promise((end) => watch("get", { job: "j" }, next, end))).resolves.toBeUndefined();
   expect(next).toHaveBeenCalledWith(state);
   expect(fetch).toHaveBeenCalledOnce();
+  expect(fetch.mock.contexts[0]).toBeUndefined();
 });
 
 test("an answer for another job never reaches the app", async () => {

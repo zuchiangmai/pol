@@ -84,8 +84,8 @@ test("parseMemoryMarkdown and renderMemoryMarkdown round-trip free-form Markdown
   ]);
 });
 
-test("a correction must identify the preference, a second fact can be explicitly distinct", () => {
-  const store = new AgentStore(":memory:");
+test("a correction must identify the preference, a second fact can be explicitly distinct", async () => {
+  const store = await AgentStore.open(":memory:");
   const read = () => store.listMemories(scope.city, scope.owner, scope.bot);
   try {
     const firstChinese = store.saveMemory({ ...scope, topic: "稿件语言", text: "双稿默认用繁体中文", now: 1 });
@@ -120,11 +120,11 @@ test("a correction must identify the preference, a second fact can be explicitly
     expect(read().map((row) => row.text)).toEqual(["摘要另附英文版"]);
     expect(store.getMemoryMarkdown(scope.city, scope.owner, scope.bot)).not.toContain("双稿默认");
   } finally {
-    store.close();
+    await store.close();
   }
 });
 
-test("lazy migration converts legacy agent_memories rows into MEMORY.md and agent_bot_skills losslessly", () => {
+test("lazy migration converts legacy agent_memories rows into MEMORY.md and agent_bot_skills losslessly", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-muse-mem-mig-"));
   const dbPath = agentDbPath(dir);
   const rawDb = new DatabaseSync(dbPath);
@@ -154,7 +154,7 @@ test("lazy migration converts legacy agent_memories rows into MEMORY.md and agen
     .run(scope.city, scope.owner, scope.bot, "mem_skill", card.topic, card.text, JSON.stringify(skill), 30);
   rawDb.close();
 
-  const store = new AgentStore(dbPath);
+  const store = await AgentStore.open(dbPath);
   try {
     const doc = store.getMemoryMarkdown(scope.city, scope.owner, scope.bot);
     expect(doc).toContain("## Style\n- Tone: concise");
@@ -171,13 +171,13 @@ test("lazy migration converts legacy agent_memories rows into MEMORY.md and agen
     expect(all.map((m) => m.id)).toEqual(["mem_skill", "mem_duty", "mem_tone"]);
     expect(all[0]?.skill).toEqual(skill);
   } finally {
-    store.close();
+    await store.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("saveMemory upserts named fields, syncWorkspaceBotSkills syncs SKILL.md files, and size/count bounds hold", () => {
-  const store = new AgentStore(":memory:");
+test("saveMemory upserts named fields, syncWorkspaceBotSkills syncs SKILL.md files, and size/count bounds hold", async () => {
+  const store = await AgentStore.open(":memory:");
   const read = () => store.listMemories(scope.city, scope.owner, scope.bot);
   try {
     const original = store.saveMemory({ ...scope, topic: "Style", text: "Tone: concise", now: 1 });
@@ -205,6 +205,6 @@ test("saveMemory upserts named fields, syncWorkspaceBotSkills syncs SKILL.md fil
     expect(read().find((row) => row.id === "skill:sleep-coach")).toBeDefined();
     expect(() => store.saveMemory({ ...scope, text: "x".repeat(MAX_BOT_MEMORY_BYTES + 1), now: 200 })).toThrow();
   } finally {
-    store.close();
+    await store.close();
   }
 });

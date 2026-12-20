@@ -1,6 +1,6 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, posix } from "node:path";
+import { createHash, randomUUID } from "node:crypto";
+import { posix } from "node:path";
+import { TOOL_SEARCH_TOOL_NAME } from "@earendil-works/pi-durable/tool-search";
 import {
   ARCHIVE_TEXT_KINDS,
   ARCHIVE_TEXT_LIMIT,
@@ -37,7 +37,7 @@ import {
   searchPublicWeb,
   type Who,
 } from "@pol/svc-kit";
-import { bodyCid, Cid, DRISL, decode, RAW, resolvePath, toHex } from "@pol/zu";
+import { bodyCid, Cid, decode, RAW, resolvePath } from "@pol/zu";
 import { displayBotWorkspacePath, resolveBotWorkspacePath, WorkspacePathError } from "rakazo-computer";
 import { personalMemoryTool } from "./chat-memory.ts";
 import { buildArchivePublishRecord, buildNoticePublishRecord, type CityRecordSigner, verifyLivePassCall } from "./city-pass.ts";
@@ -56,7 +56,7 @@ import { AgentInterruption } from "./interruption.ts";
 import type { TeamWorkspaceScope } from "./pi-env.ts";
 import { type AgentToolAccess, PluginAgentTool } from "./plugin-tools.ts";
 import { clipTranscript, cutRecapAudio, recapWindow } from "./recap-audio.ts";
-import { checkSlide, type RecapDeck } from "./recap-deck.ts";
+import { checkSlide, type RecapDeck, recapWorkspace } from "./recap-deck.ts";
 import {
   bindRecapEdition,
   prepareRecapRecording,
@@ -69,10 +69,11 @@ import {
 } from "./recap-delivery.ts";
 import { checkRecapSpeech } from "./recap-quality.ts";
 import { reviewRecap } from "./recap-review.ts";
-import { eventMaterials, pendingMaterials, type RecapWait, recapStillPublic, stageEventMaterialsForChat } from "./recap-sources.ts";
+import { eventMaterials, pendingMaterials, type RecapWait, recapStillPublic } from "./recap-sources.ts";
 import { articleRequest, personalArticle, translateCaptions } from "./recap-tracks.ts";
-import { classifyRecordScope } from "./record-scope.ts";
+import { blobSize, classifyRecordScope, putStorageAgentBlob, readHostBlob } from "./record-scope.ts";
 import { requirePersonalBotOwner } from "./roles.ts";
+import { isRoutineEventType, parseRoutineSchedule, ROUTINE_EVENT_TYPES, validateRoutineTimezone } from "./routine-schedule.ts";
 import type { SandboxBackend } from "./sandbox.ts";
 import { createSandboxReads } from "./sandbox-mcp.ts";
 import type { AgentStore, DeliverableBlobItem, DeliverableItem, PlanStepItem, PlanStepStatus } from "./store.ts";
@@ -139,7 +140,6 @@ function archiveDraftBody(value: unknown, title: string) {
 }
 
 export type SubagentBatch = { readonly mode: "parallel" | "chain"; readonly tasks: readonly string[] };
-export type SubagentRequest = SubagentBatch | { readonly mode: "recover" };
 
 export interface KeptBlobRef {
   readonly cid: string;
@@ -184,6 +184,7 @@ export interface ToolRunContext {
   readonly jobId: string;
   readonly sandboxSessionId?: string;
   readonly teamScope?: TeamWorkspaceScope;
+  readonly recapDirectory?: string;
   readonly runKey?: string;
   readonly signal: AbortSignal;
   readonly allowedPlugins?: readonly string[];
@@ -201,7 +202,7 @@ export interface ToolRunContext {
     selection: string | RecapWait,
     request: ReturnType<typeof articleRequest>,
   ) => Promise<{ job: string; state: string; waitingFor?: string }>;
-  readonly onSubagents?: (batch: SubagentRequest) => Promise<unknown>;
+  readonly onSubagents?: (batch: SubagentBatch) => Promise<unknown>;
   readonly keepBlob?: (bytes: Uint8Array, mime: string) => Promise<KeptBlobRef> | KeptBlobRef;
   readonly drawIllustration?: (req: IllustrationRequest) => Promise<IllustrationPicture>;
   readonly attachments?: HostAttachmentStore;
@@ -217,6 +218,7 @@ export interface AgentTool {
   readonly description: string;
   readonly parameters: Record<string, unknown>;
   readonly order?: number;
+  readonly deferred?: boolean;
   readonly requiresBot?: boolean;
   readonly needsApproval?: boolean | ((input: Record<string, unknown>, ctx: ToolRunContext) => boolean);
   execute(input: Record<string, unknown>, ctx: ToolRunContext): Promise<unknown>;
@@ -486,22 +488,9 @@ export interface BuiltinToolOptions {
   readonly now?: () => number;
 }
 
-function putStorageAgentBlob(root: string, bytes: Uint8Array, at: number): Cid {
-  const cid = Cid.of(RAW, bytes);
-  const target = join(root, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString());
-  if (!existsSync(target)) {
-    const tmpDir = join(root, "blobs", "tmp");
-    mkdirSync(tmpDir, { recursive: true });
-    const tmp = join(tmpDir, randomBytes(16).toString("hex"));
-    writeFileSync(tmp, bytes, { flag: "wx" });
-    mkdirSync(dirname(target), { recursive: true });
-    chmodSync(tmp, 0o444);
-    renameSync(tmp, target);
-  }
-  const markDir = join(root, "agent");
-  mkdirSync(markDir, { recursive: true });
-  writeFileSync(join(markDir, cid.toString()), String(at));
-  return cid;
+export function privateReader(ctx: Pick<ToolRunContext, "asker" | "city" | "owner" | "holder" | "cap">): string | undefined {
+  const owner = ctx.owner ?? ctx.asker;
+  return ctx.holder === undefined && ctx.cap === undefined && ctx.asker === owner && owner !== ctx.city ? owner : undefined;
 }
 
 function isPrivateField(key: string): boolean {
@@ -698,10 +687,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     if (cached !== undefined) return cached;
     if (storageRoot) {
       try {
-        const parsed = Cid.parse(rawCid.trim());
-        const p = join(storageRoot, "blobs", toHex(parsed.digest.subarray(0, 1)), parsed.toString());
-        const st = statSync(p, { throwIfNoEntry: false });
-        if (st?.isFile()) return st.size;
+        return blobSize(storageRoot, Cid.parse(rawCid.trim())) ?? 0;
       } catch {
         return 0;
       }
@@ -709,72 +695,12 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     return 0;
   };
 
-  const readAuthorizedHostBlob = async (ctx: ToolRunContext, rawCid: string): Promise<Uint8Array | undefined> => {
-    if (!opts.storage) return undefined;
-    let cid: Cid;
-    try {
-      cid = Cid.parse(rawCid.trim());
-    } catch {
-      throw new SvcFailure("bad", `invalid blob cid: ${rawCid}`);
-    }
-    let bytes: Uint8Array | undefined;
-    if (cid.codec === DRISL) {
-      bytes = opts.storage.block(cid);
-    } else {
-      try {
-        const hostBlobFile = join(opts.storage.root, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString());
-        bytes = new Uint8Array(readFileSync(hostBlobFile));
-      } catch {
-        bytes = undefined;
-      }
-    }
-    if (!bytes) return undefined;
+  const readAuthorizedHostBlob = async (ctx: ToolRunContext, rawCid: string) =>
+    opts.storage ? readHostBlob(opts.storage, rawCid, privateReader(ctx))?.bytes : undefined;
 
-    const ownerDid = ctx.owner ?? ctx.asker;
-    let sawPublic = false;
-    let sawReadable = false;
-    let sawForeignRestricted = false;
-
-    for (const holder of opts.storage.blobHolders(cid)) {
-      for (const ref of holder.referring(cid)) {
-        const top = resolvePath(holder.atPath(ref.type, ref.key), opts.storage.lookup).current[0];
-        if (!top?.cid.equals(ref.cid) || top.header.body === null) continue;
-        if (isPrivateRecordType(top.header.type)) {
-          if (holder.did === ctx.asker || holder.did === ownerDid) {
-            sawReadable = true;
-          } else {
-            sawForeignRestricted = true;
-          }
-          continue;
-        }
-        const bodyBytes = holder.getBody(top.header.body);
-        let bodyObj: Record<string, unknown> | undefined;
-        if (bodyBytes) {
-          try {
-            bodyObj = asObject(decode(bodyBytes));
-          } catch {
-            bodyObj = undefined;
-          }
-        }
-        const classified = classifyRecordScope({
-          by: holder.did,
-          type: top.header.type,
-          ...(bodyObj ? { body: bodyObj } : {}),
-        });
-        if (classified.readers === "public") {
-          sawPublic = true;
-        } else if (classified.readers.has(ctx.asker) || classified.readers.has(ownerDid)) {
-          sawReadable = true;
-        } else {
-          sawForeignRestricted = true;
-        }
-      }
-    }
-
-    if (!sawPublic && !sawReadable && sawForeignRestricted) {
-      throw new SvcFailure("deny", "blob belongs to another user's private record");
-    }
-    return bytes;
+  const workspaceFor = (ctx: ToolRunContext) => {
+    const backend = opts.getSandbox();
+    return backend && ctx.recapDirectory ? recapWorkspace(backend, ctx.sandboxSessionId ?? ctx.jobId, ctx.recapDirectory) : backend;
   };
 
   const runWorkspaceJs = async (
@@ -786,7 +712,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     await ctx.prepareComputer?.();
     ctx.signal.throwIfAborted();
     if (ctx.currentTool) ctx.assertToolAllowed?.(ctx.currentTool);
-    const backend = opts.getSandbox();
+    const backend = workspaceFor(ctx);
     if (!backend) throw new Error("sandbox backend is not configured");
     const timeoutMs = readLive(opts.sandboxTimeoutMs);
     const maxBytes = maxOutputOverride ?? 64_000;
@@ -827,7 +753,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     await ctx.prepareComputer?.();
     ctx.signal.throwIfAborted();
     if (ctx.currentTool) ctx.assertToolAllowed?.(ctx.currentTool);
-    const backend = opts.getSandbox();
+    const backend = workspaceFor(ctx);
     if (!backend) return;
     const timeoutMs = readLive(opts.sandboxTimeoutMs);
     const targetRelPath = resolveWorkspacePathForContext(ctx, relPath, false).relPath;
@@ -854,6 +780,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
 
   const eventMaterialsTool: AgentTool = {
     name: "event_materials",
+    deferred: true,
     description:
       "For progress on a draft from this conversation, pass statusJob alone to read its current state. Otherwise, after events.list and archive.materials, verify one exact public event. For explicit private Post drafts, use draft once per requested session and article language. Keep earlier requests when adding another event. Keep article language separate from subtitle languages. If waitingFor is returned, tell the owner what to add to Archive. The same draft resumes automatically. A queued draft is not a device receipt. Never publish. For inspection only use stage=true.",
     needsApproval: false,
@@ -897,9 +824,21 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       if (!slug) throw new SvcFailure("bad", "Provide the Archive event link.");
       const is = ctx.is ?? opts.is;
       const request = input.draft === undefined ? undefined : articleRequest(input.draft);
-      const list = await eventMaterials(
+      if (
+        (input.recording !== undefined && typeof input.recording !== "string") ||
+        (input.deck !== undefined && typeof input.deck !== "string")
+      )
+        throw new SvcFailure("bad", "Choose a recording or deck reference from Archive.");
+      const { staged, ...list } = await eventMaterials(
         { city: ctx.city, storage: opts.storage, now: readNow(ctx), ...(is ? { is } : {}) },
-        { slug, privateDraft: !!request, allowTranscriptOnly: request?.allowTranscriptOnly === true },
+        {
+          slug,
+          privateDraft: !!request,
+          allowTranscriptOnly: request?.allowTranscriptOnly === true,
+          stage: !request && input.stage === true,
+          ...(input.recording ? { recording: input.recording } : {}),
+          ...(input.deck ? { deck: input.deck } : {}),
+        },
       );
       if (request) {
         if (
@@ -910,18 +849,15 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           !ctx.allowedPlugins.includes("archive")
         )
           throw new SvcFailure("deny", "Connect Archive and Post to your personal assistant and select an exact event.");
-        const matches = list.items.filter(
-          (row) => (!input.recording || row.recordingRef === input.recording) && (!input.deck || row.deckRef === input.deck),
-        );
-        const selected = matches[0];
-        const waiting = selected && matches.length === 1 && !list.nextCursor && pendingMaterials(selected);
+        const selected = list.items[0];
+        const waiting = selected && list.total === 1 && pendingMaterials(selected);
         if (waiting) return { draft: await ctx.onArticle(waiting, request) };
-        if (!selected || matches.length !== 1 || !selected.ready || !selected.session || list.nextCursor)
+        if (!selected || list.total !== 1 || !selected.ready || !selected.session)
           throw new SvcFailure(
             "bad",
             selected?.status === "transcript_only"
               ? "Only a transcript is available. Ask the editor before drafting without audio."
-              : matches.length > 1
+              : list.total > 1
                 ? "Choose a single recording and deck."
                 : selected?.breaks?.length
                   ? `No verified audio at ${selected.breaks.map((g) => g.startMs + "–" + g.endMs + " ms").join(", ")}. Ask for a complete recording before quoting.`
@@ -929,35 +865,26 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           );
         return { draft: await ctx.onArticle(selected.session, request) };
       }
-      if (input.stage === true && slug) {
-        const staged = await stageEventMaterialsForChat({
-          city: ctx.city,
-          storage: opts.storage,
-          now: readNow(ctx),
-          slug,
-          ...(is ? { is } : {}),
-        });
-        if (staged) {
-          const activeAttachments = ctx.attachments ?? attachments;
-          activeAttachments.stageFiles(ctx.jobId, staged.files);
-          if (!ctx.store?.recap(ctx.jobId)) {
-            const eventCount = ctx.store?.eventsAfter(ctx.jobId, 0).length ?? 0;
-            stagedRecapsByJob.set(ctx.jobId, { source: staged.source, eventCount });
-          }
-          if (opts.getSandbox()) {
-            for (const file of staged.files) {
-              await stageBinaryToWorkspace(ctx, file.path, file.bytes);
-            }
-          }
-          return {
-            ...list,
-            staged: {
-              ...staged.summary,
-              nextStep:
-                'For an illustrated Recap draft in Post, prefer pol_event_materials with draft: { brief, language }, or call pol_deliver_draft (kind "post_article", body.workKind "recap") using supplied asset numbers (without caption on room photos) and rendered work/deck/slide-NNN.png files. For a Replay only, align slide turn timestamps and propose archive.createReplay via pol_propose_actions.',
-            },
-          };
+      if (staged) {
+        const activeAttachments = ctx.attachments ?? attachments;
+        activeAttachments.stageFiles(ctx.jobId, staged.files);
+        if (!ctx.store?.recap(ctx.jobId)) {
+          const eventCount = ctx.store?.eventsAfter(ctx.jobId, 0).length ?? 0;
+          stagedRecapsByJob.set(ctx.jobId, { source: staged.source, eventCount });
         }
+        if (opts.getSandbox()) {
+          for (const file of staged.files) {
+            await stageBinaryToWorkspace(ctx, file.path, file.bytes);
+          }
+        }
+        return {
+          ...list,
+          staged: {
+            ...staged.summary,
+            nextStep:
+              'For an illustrated Recap draft in Post, prefer pol_event_materials with draft: { brief, language }, or call pol_deliver_draft (kind "post_article", body.workKind "recap") using supplied asset numbers (without caption on room photos) and rendered work/deck/slide-NNN.png files. For a Replay only, align slide turn timestamps and propose archive.createReplay via pol_propose_actions.',
+          },
+        };
       }
       return list;
     },
@@ -1003,7 +930,9 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       }> = [];
       const targetCount = limit + 1;
 
-      const scanStore = (did: string, includePrivate: boolean): void => {
+      const reader = privateReader(ctx);
+      const scanStore = (did: string): void => {
+        const includePrivate = did === reader;
         if (matches.length >= targetCount) return;
         const order = didOrderKey(did);
         if (cursorDidOrder !== undefined && order < cursorDidOrder) return;
@@ -1048,16 +977,16 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
             type: recType,
             ...(bodyObj ? { body: bodyObj } : {}),
           });
-          if (classified.readers !== "public" && !classified.readers.has(ctx.asker)) continue;
+          if (classified.readers !== "public" && (!reader || !classified.readers.has(reader))) continue;
           if (!matchesQuery({ type: recType, key: recKey, body: decoded }, query)) continue;
           matches.push({ by: did, type: recType, key: recKey, at: Number(top.header.at), body: decoded });
         }
       };
 
       if (byFilter !== undefined) {
-        scanStore(byFilter, byFilter === ctx.asker);
+        scanStore(byFilter);
       } else {
-        if (ctx.asker) scanStore(ctx.asker, true);
+        if (ctx.asker) scanStore(ctx.asker);
         const holders = storage.holders({
           to: ctx.city,
           ...(type !== undefined ? { type } : {}),
@@ -1069,7 +998,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           .sort();
         for (const did of otherDids) {
           if (matches.length >= targetCount) break;
-          scanStore(did, false);
+          scanStore(did);
         }
       }
 
@@ -1100,7 +1029,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const key = typeof input.key === "string" ? input.key.trim() : "";
       if (!by || !type || !key) return { found: false, error: "by, type, and key are required" };
       if (requiresPublicProjection(type)) return { found: false, error: "Use pol_call for public app data." };
-      if (isPrivateRecordType(type) && by !== ctx.asker) {
+      const reader = privateReader(ctx);
+      if (isPrivateRecordType(type) && by !== reader) {
         return { found: false, error: "private records belong to their writer" };
       }
       const store = opts.storage.existing(by);
@@ -1117,7 +1047,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         type,
         ...(bodyObj ? { body: bodyObj } : {}),
       });
-      if (classified.readers !== "public" && !classified.readers.has(ctx.asker)) {
+      if (classified.readers !== "public" && (!reader || !classified.readers.has(reader))) {
         return { found: false, error: "private records belong to their writer" };
       }
       return {
@@ -2125,19 +2055,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     },
   };
 
-  const VALID_ROUTINE_EVENTS = new Set(["ev/event", "arc/item", "bulletin/notice", "tape/take", "tape/reel", "post/page"]);
-
-  const isValidRoutineScheduleString = (raw: string): boolean => {
-    if (/^once:(\d+)$/.test(raw)) {
-      const ms = Number(raw.slice(5));
-      return Number.isSafeInteger(ms) && ms > 0;
-    }
-    if (/^daily:([01]?\d|2[0-3]):([0-5]\d)$/.test(raw)) return true;
-    if (/^weekdays:([01]?\d|2[0-3]):([0-5]\d)$/.test(raw)) return true;
-    if (/^weekly:([0-6]):([01]?\d|2[0-3]):([0-5]\d)$/.test(raw)) return true;
-    return false;
-  };
-
   const saveChatRoutine = (input: Record<string, unknown>, ctx: ToolRunContext) => {
     const bot = ctx.bot?.trim();
     if (!bot) throw new Error("routine_save requires an active persistent bot session");
@@ -2156,19 +2073,12 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     const prompt = typeof input.prompt === "string" ? input.prompt.trim().slice(0, 4000) : "";
     if (!prompt) throw new Error("routine_save requires a non-empty prompt");
     const rawEvent = typeof input.eventType === "string" && input.eventType.trim() !== "" ? input.eventType.trim() : undefined;
-    if (rawEvent !== undefined && !VALID_ROUTINE_EVENTS.has(rawEvent)) {
-      throw new Error(`eventType must be one of ${[...VALID_ROUTINE_EVENTS].join(", ")}`);
+    if (rawEvent !== undefined && !isRoutineEventType(rawEvent)) {
+      throw new Error(`eventType must be one of ${[...ROUTINE_EVENT_TYPES].join(", ")}`);
     }
     const schedule = rawEvent === undefined ? (rawSchedule ?? "daily:08:00") : undefined;
-    if (schedule !== undefined && !isValidRoutineScheduleString(schedule)) {
-      throw new Error("schedule must match daily:HH:MM, weekdays:HH:MM, weekly:<0-6>:HH:MM or once:<epochMs>");
-    }
-    const rawTz = typeof input.timezone === "string" && input.timezone.trim() !== "" ? input.timezone.trim() : "UTC";
-    try {
-      new Intl.DateTimeFormat("en-US", { timeZone: rawTz }).format(new Date(0));
-    } catch {
-      throw new Error(`invalid timezone ${rawTz}`);
-    }
+    if (schedule !== undefined) parseRoutineSchedule(schedule);
+    const rawTz = validateRoutineTimezone(typeof input.timezone === "string" ? input.timezone : undefined);
     return store.saveRoutine({
       ...(id ? { id } : {}),
       city: ctx.city,
@@ -2203,7 +2113,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         },
         eventType: {
           type: "string",
-          enum: [...VALID_ROUTINE_EVENTS],
+          enum: [...ROUTINE_EVENT_TYPES],
           description: "City record event trigger instead of a clock schedule.",
         },
         timezone: { type: "string", description: "Optional IANA timezone (defaults to `UTC`)." },
@@ -2240,19 +2150,18 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     name: "subagents",
     order: 2,
     description:
-      "Delegate up to three analyses in parallel, or chain reviews with {previous}. Supply self-contained briefs. Children use this task's budget without tools or chat history. After an interruption, use recover without tasks to inspect the last batch before retrying. Verify results before delivery.",
+      "Delegate up to three analyses in parallel, or chain reviews with {previous}. Supply self-contained briefs. Children use this task's budget without tools or chat history. Verify results before delivery.",
     parameters: {
       type: "object",
       required: ["mode"],
       additionalProperties: false,
       properties: {
-        mode: { type: "string", enum: ["parallel", "chain", "recover"] },
+        mode: { type: "string", enum: ["parallel", "chain"] },
         tasks: { type: "array", minItems: 1, maxItems: 3, items: { type: "string", minLength: 1, maxLength: 6000 } },
       },
     },
     async execute({ mode, tasks }, ctx) {
       if (!ctx.onSubagents) throw new Error("Subagents need an active Pi session.");
-      if (mode === "recover" && tasks === undefined) return ctx.onSubagents({ mode });
       if (
         (mode !== "parallel" && mode !== "chain") ||
         !Array.isArray(tasks) ||
@@ -2421,7 +2330,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         };
         await ctx.prepareComputer?.();
         await checkRecording();
-        const sandbox = opts.getSandbox();
+        const sandbox = workspaceFor(ctx);
         if (!sandbox || ctx.teamScope) throw new Error("Use this Recap's own workspace to check audio.");
         const clip = await cutRecapAudio(
           window,
@@ -2819,6 +2728,7 @@ export class ToolRegistry {
   register(tool: AgentTool): () => void {
     const names = [tool.name, `pol_${tool.name}`, ...(tool.name.startsWith("pol_") ? [tool.name.slice(4)] : [])];
     if (
+      names.includes(TOOL_SEARCH_TOOL_NAME) ||
       names.some((name) => this.tools.get(name) instanceof PluginAgentTool) ||
       (tool instanceof PluginAgentTool && names.some((name) => this.tools.has(name) || this.builtins.has(name)))
     ) {

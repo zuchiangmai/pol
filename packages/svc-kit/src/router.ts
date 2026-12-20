@@ -17,7 +17,6 @@ import {
 import { stream as streamAnthropicMessages } from "@earendil-works/pi-ai/api/anthropic-messages";
 import { stream as streamOpenAiCompletions } from "@earendil-works/pi-ai/api/openai-completions";
 import { decodeThinkingSignature } from "@earendil-works/pi-ai/api/openai-completions-reasoning";
-import { SseDecoder } from "@earendil-works/pi-ai/utils/sse";
 import { type Live, readLive } from "@pol/boot/config";
 import type { Context } from "cordis";
 import { type AiBilling, AiPreflightError, billingAttempt } from "./ai-execution.ts";
@@ -53,6 +52,8 @@ import {
   fetchWithSplitTimeouts,
   modelStreamIdleTimeoutMs,
   modelStreamTimeoutMs,
+  type PiStreamTrace,
+  piStreamFault,
   resolveCompletionMaxTokens,
 } from "./pi-stream.ts";
 import { SvcFailure } from "./provider.ts";
@@ -92,6 +93,11 @@ export interface RoutedToolCallDelta {
 
 /** Pi uses this origin on replay. A symbol survives object spreads without entering JSON or token estimates. */
 export const assistantOrigin = Symbol("assistantOrigin");
+const piMessage = Symbol("piMessage");
+
+export function routedMessage(original: Message, view: RoutedChatMessage): RoutedChatMessage {
+  return Object.defineProperty(view, piMessage, { value: original });
+}
 
 /** Chat message payload shared across routed LLM providers. */
 export interface RoutedChatMessage {
@@ -102,6 +108,7 @@ export interface RoutedChatMessage {
   readonly tool_calls?: unknown;
   readonly tool_call_id?: string;
   readonly [assistantOrigin]?: Pick<AssistantMessage, "provider" | "api" | "model">;
+  readonly [piMessage]?: Message;
 }
 
 /** Input to a routed multi-model chat call. */
@@ -122,7 +129,7 @@ export interface RoutedChatRequest {
   readonly idleTimeoutMs?: number;
   readonly user?: string;
   readonly onDelta?: (delta: string) => void;
-  readonly onThinkingDelta?: (delta: string) => void;
+  readonly onThinkingDelta?: (delta: string, signature?: string) => void;
   readonly onToolCallDelta?: (delta: RoutedToolCallDelta) => void;
   readonly onPiAiEvent?: (event: AssistantMessageEvent) => void;
 }
@@ -1017,46 +1024,23 @@ export class CityServiceHub {
     const timeoutMs = req.timeoutMs && req.timeoutMs > 0 ? Math.max(baseTimeoutMs, req.timeoutMs) : baseTimeoutMs;
     const baseIdleTimeoutMs = typeof this.idleTimeoutMs === "function" ? this.idleTimeoutMs() : readLive(this.idleTimeoutMs);
     const idleTimeoutMs = req.idleTimeoutMs !== undefined && req.idleTimeoutMs >= 0 ? req.idleTimeoutMs : baseIdleTimeoutMs;
-    if (target.provider.startsWith("custom:")) {
-      const id = target.provider.slice(7);
+    const driver = { model: target.model, key, req, timeoutMs, idleTimeoutMs, fetcher: this.fetcher };
+    const providerId = target.provider;
+    if (providerId.startsWith("custom:")) {
+      const id = providerId.slice(7);
       const custom = this.routes().customProviders.find((c) => c.id === id);
-      if (!custom) throw new ProviderError(target.provider, 502, "missing custom endpoint");
-      return callOpenAiCompatible({
-        providerLabel: custom.label,
-        providerId: target.provider,
-        baseUrl: custom.baseUrl,
-        model: target.model,
-        key,
-        req,
-        timeoutMs,
-        idleTimeoutMs,
-        fetcher: this.fetcher,
-      });
+      if (!custom) throw new ProviderError(providerId, 502, "missing custom endpoint");
+      return callOpenAiCompatible({ ...driver, providerId, providerLabel: custom.label, baseUrl: custom.baseUrl });
     }
 
-    const meta = PROVIDER_BY_ID.get(target.provider);
-    if (!meta) throw new ProviderError(target.provider, 502, "unknown provider");
-    if (meta.transport === "anthropic") {
-      return callAnthropic({
-        baseUrl: meta.defaultBase ?? "https://api.anthropic.com",
-        model: target.model,
-        key,
-        req,
-        timeoutMs,
-        idleTimeoutMs,
-        fetcher: this.fetcher,
-      });
-    }
+    const meta = PROVIDER_BY_ID.get(providerId);
+    if (!meta) throw new ProviderError(providerId, 502, "unknown provider");
+    if (meta.transport === "anthropic") return callAnthropic({ ...driver, baseUrl: meta.defaultBase ?? "https://api.anthropic.com" });
     return callOpenAiCompatible({
+      ...driver,
+      providerId,
       providerLabel: meta.label,
-      providerId: target.provider,
       baseUrl: meta.defaultBase ?? "https://openrouter.ai/api/v1",
-      model: target.model,
-      key,
-      req,
-      timeoutMs,
-      idleTimeoutMs,
-      fetcher: this.fetcher,
       ...(meta.id === "openrouter" && target.zdr ? { openRouterZdr: true } : {}),
     });
   }
@@ -1157,11 +1141,17 @@ export function routedAssistantContent(text: string, thinking?: readonly Thinkin
   return content;
 }
 
+function isPiTool(value: unknown): value is Tool {
+  const tool = asObject(value);
+  return typeof tool?.name === "string" && typeof tool.description === "string" && !!asObject(tool.parameters);
+}
+
 function transcript({ req, api, provider, model }: Target) {
   const tools: Tool[] = [];
   for (const item of req.tools ?? []) {
     const fn = asObject(asObject(item)?.function);
-    if (typeof fn?.name === "string")
+    if (isPiTool(fn)) tools.push(fn);
+    else if (typeof fn?.name === "string")
       tools.push({
         name: fn.name,
         description: typeof fn.description === "string" ? fn.description : "",
@@ -1171,7 +1161,11 @@ function transcript({ req, api, provider, model }: Target) {
   const messages: Message[] = [];
   const names = new Map<string, string>();
   for (const m of req.messages) {
-    if (m.role === "system") {
+    const native = m[piMessage];
+    if (native) {
+      messages.push(native);
+      if (native.role === "assistant") for (const block of native.content) if (block.type === "toolCall") names.set(block.id, block.name);
+    } else if (m.role === "system") {
       if (m.content.trim()) messages.push({ role: "system", content: m.content, timestamp: 0 });
     } else if (m.role === "assistant") {
       const content = routedAssistantContent(m.content, m.thinking, m.tool_calls);
@@ -1304,76 +1298,22 @@ function payloadFor(target: Target, raw: unknown, compatibility: boolean) {
   return body;
 }
 
-const STREAM_TRAILER_BYTES = 64 * 1024;
-
-function streamTrace() {
-  let transportError: unknown;
-  const tail = Buffer.alloc(STREAM_TRAILER_BYTES);
-  let cursor = 0;
-  let full = false;
-  return {
-    observe(res: Response) {
-      if (!res.body) return res;
-      let prefix = Buffer.alloc(0);
-      const tap = new TransformStream<Uint8Array, Uint8Array>({
-        transform(chunk, out) {
-          const bytes = chunk.subarray(-tail.length);
-          const n = Math.min(bytes.length, tail.length - cursor);
-          tail.set(bytes.subarray(0, n), cursor);
-          tail.set(bytes.subarray(n));
-          full ||= cursor + bytes.length >= tail.length;
-          cursor = (cursor + bytes.length) % tail.length;
-
-          const data = prefix.length ? Buffer.concat([prefix, chunk]) : Buffer.from(chunk.buffer, chunk.byteOffset, chunk.length);
-          const line = data.lastIndexOf(10) + 1;
-          const last = data.length - line < 16 ? data.toString("latin1", line) : "";
-          const end = last && ("data:".startsWith(last) || /^data:[ \t]*\r?$/.test(last)) ? line : data.length;
-          prefix = Buffer.from(data.subarray(end));
-          let start = 0;
-          for (let i = data.indexOf("data:"); i >= 0 && i < end; i = data.indexOf("data:", i + 5)) {
-            if (i > 0 && data[i - 1] !== 10) continue;
-            const next = data.indexOf(10, i);
-            if (next < 0 || next - i > 16 || !/^data:\s*$/.test(data.toString("latin1", i, next))) continue;
-            if (i > start) out.enqueue(data.subarray(start, i));
-            start = next + 1;
-          }
-          if (start < end) out.enqueue(data.subarray(start, end));
-        },
-        flush(out) {
-          if (prefix.length) out.enqueue(prefix);
-        },
-      });
-      void res.body.pipeTo(tap.writable).catch((error) => {
-        transportError = error;
-      });
-      return new Response(tap.readable, { status: res.status, headers: res.headers });
-    },
-    check(target: Target, report: StreamUsage, msg: AssistantMessage) {
-      const failed = msg.stopReason === "error" || msg.stopReason === "aborted";
-      const needsDone = target.api === "openai-completions" && !msg.rawStopReason && (target.req.turnRoutes || target.req.liveDraft);
-      if (!failed && !needsDone) return;
-      if (transportError instanceof ProviderError) throw transportError;
-      if (transportError) throw new ProviderError(target.label, 0, transportError instanceof Error ? transportError.message : "");
-      const decoder = new SseDecoder();
-      const frames = [...(full ? decoder.push(tail.subarray(cursor)) : []), ...decoder.push(tail.subarray(0, cursor)), ...decoder.end()];
-      for (const ev of frames) {
-        if (ev.data.trim() === "[DONE]" && !failed) return;
-        if (ev.event !== "error" && !ev.data.includes('"error"')) continue;
-        let parsed: Record<string, unknown> | undefined;
-        try {
-          parsed = asObject(JSON.parse(ev.data));
-        } catch {
-          continue;
-        }
-        const error = asObject(parsed?.error);
-        if (!error && ev.event !== "error" && parsed?.type !== "error") continue;
-        Object.assign(report.usage, asObject(parsed?.usage));
-        const code = typeof error?.code === "number" && error.code >= 400 && error.code < 600 ? Math.round(error.code) : 502;
-        throw new ProviderError(target.label, code, typeof error?.message === "string" ? error.message.slice(0, 200) : "stream error");
-      }
-      throw new ProviderError(target.label, 502, (msg.errorMessage ?? "the stream ended early").slice(0, 200));
-    },
-  };
+function checkStream(target: Target, report: StreamUsage, msg: AssistantMessage, trace: PiStreamTrace) {
+  const failed = msg.stopReason === "error" || msg.stopReason === "aborted";
+  const needsDone = target.api === "openai-completions" && !msg.rawStopReason && (target.req.turnRoutes || target.req.liveDraft);
+  if (!failed && !needsDone) return;
+  const { transportError } = trace;
+  if (transportError instanceof ProviderError) throw transportError;
+  if (transportError) throw new ProviderError(target.label, 0, transportError instanceof Error ? transportError.message : "");
+  const fault = target.api === "anthropic-messages" ? piStreamFault(msg.errorMessage) : trace.fault;
+  if (fault) {
+    const error = asObject(fault.error);
+    Object.assign(report.usage, asObject(fault.usage));
+    const code = typeof error?.code === "number" && error.code >= 400 && error.code < 600 ? Math.round(error.code) : 502;
+    throw new ProviderError(target.label, code, typeof error?.message === "string" ? error.message.slice(0, 200) : "stream error");
+  }
+  if (!failed && trace.done) return;
+  throw new ProviderError(target.label, 502, (msg.errorMessage ?? "the stream ended early").slice(0, 200));
 }
 
 async function consumePiStream(
@@ -1381,7 +1321,7 @@ async function consumePiStream(
   req: RoutedChatRequest,
   stream: AssistantMessageEventStream,
   report: StreamUsage,
-  trace: ReturnType<typeof streamTrace>,
+  trace: PiStreamTrace,
 ) {
   const tools = new Map<number, { index: number; id?: string; name?: string; args: string }>();
   let thinking = false;
@@ -1428,7 +1368,7 @@ async function consumePiStream(
     if (!req.signal?.aborted) req.onPiAiEvent?.(ev);
   }
   const msg = await stream.result();
-  trace.check(target, report, msg);
+  checkStream(target, report, msg, trace);
   const model = msg.responseModel?.trim() || target.model;
   const text = contentText(msg.content, "");
   const thoughts = msg.content.filter((b) => b.type === "thinking").filter((b) => b.thinking || b.thinkingSignature || b.redacted);
@@ -1478,7 +1418,7 @@ async function attemptPi(target: Target, compatibility = false): Promise<RoutedC
   let body: Record<string, unknown>;
   let report: StreamUsage;
   let sawFrame = false;
-  const trace = streamTrace();
+  const trace: PiStreamTrace = { api };
   const stop = new AbortController();
   const signal = req.signal ? AbortSignal.any([req.signal, stop.signal]) : stop.signal;
   const idleTimeoutMs = req.idleTimeoutMs ?? target.idleTimeoutMs;
@@ -1521,6 +1461,7 @@ async function attemptPi(target: Target, compatibility = false): Promise<RoutedC
               { method: "POST", headers, body: JSON.stringify(request) },
               {
                 providerLabel: label,
+                trace,
                 headerTimeoutMs: target.timeoutMs,
                 ...(target.fetcher ? { fetcher: target.fetcher } : {}),
                 signal,
@@ -1529,7 +1470,7 @@ async function attemptPi(target: Target, compatibility = false): Promise<RoutedC
             ),
           async parse(res, data, usage, observed) {
             report = usage;
-            const input = data ? adaptJsonProxyResponseToSse(res, data, api) : trace.observe(res);
+            const input = data ? adaptJsonProxyResponseToSse(res, data, api) : res;
             if (!input) throw new ProviderError(label, 502, "the answer has no message");
             accept(input);
             const answer = await consumePiStream(target, observed, stream, usage, trace);
@@ -1613,23 +1554,16 @@ export function callAnthropic(opts: ChatDriver): Promise<RoutedChatAnswer> {
   });
 }
 
-export interface OpenAiChatCompleterOptions {
-  readonly billing?: AiBilling;
-  readonly onDelta?: (delta: string) => void;
-  readonly onThinkingDelta?: (delta: string) => void;
-  readonly onToolCallDelta?: (delta: RoutedToolCallDelta) => void;
-  readonly onPiAiEvent?: (event: AssistantMessageEvent) => void;
-}
+export type OpenAiChatCompleterOptions = Pick<
+  RoutedChatRequest,
+  "billing" | "onDelta" | "onThinkingDelta" | "onToolCallDelta" | "onPiAiEvent"
+>;
 
 export interface OpenAiChatCompleter {
   readonly provider: string;
   readonly model: string;
   readonly metersAttempts: true;
   chat(req: RoutedChatRequest, key: string, opts?: AiBilling | OpenAiChatCompleterOptions): Promise<RoutedChatAnswer>;
-}
-
-function isAiBillingOption(value: AiBilling | OpenAiChatCompleterOptions | undefined): value is AiBilling {
-  return value !== undefined && "ledger" in value;
 }
 
 export function openAiCompleter(
@@ -1646,11 +1580,8 @@ export function openAiCompleter(
       return readLive(model);
     },
     async chat(req, key, opts) {
-      const billing = isAiBillingOption(opts) ? opts : opts?.billing;
-      const onDelta = !isAiBillingOption(opts) && opts?.onDelta ? opts.onDelta : req.onDelta;
-      const onThinkingDelta = !isAiBillingOption(opts) && opts?.onThinkingDelta ? opts.onThinkingDelta : req.onThinkingDelta;
-      const onToolCallDelta = !isAiBillingOption(opts) && opts?.onToolCallDelta ? opts.onToolCallDelta : req.onToolCallDelta;
-      const onPiAiEvent = !isAiBillingOption(opts) && opts?.onPiAiEvent ? opts.onPiAiEvent : req.onPiAiEvent;
+      const { billing, onDelta, onThinkingDelta, onToolCallDelta, onPiAiEvent }: OpenAiChatCompleterOptions =
+        opts && "ledger" in opts ? { billing: opts } : (opts ?? {});
       const baseMs = readLive(timeoutMs);
       const effectiveTimeoutMs = req.timeoutMs && req.timeoutMs > 0 ? Math.max(baseMs, req.timeoutMs) : baseMs;
       return callOpenAiCompatible({

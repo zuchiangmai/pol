@@ -1,4 +1,5 @@
 import { type CommandMap, commandDescriptorsOf } from "@pol/contract/outcome";
+import type { streamAgentGet } from "@pol/device/agent-watch";
 import { type Context, Service } from "cordis";
 import { createHostAgentCommands, runAgentCli } from "./agent.ts";
 import { buildToolSchemas } from "./args.ts";
@@ -54,7 +55,7 @@ export function cliToolSchemaOf(entry: CliToolEntry): AppSchemaEntry | undefined
   };
 }
 
-function buildBuiltinCliToolEntries(ctx?: Context): readonly CliToolEntry[] {
+function buildBuiltinCliToolEntries(ctx?: Context, stream?: typeof streamAgentGet): readonly CliToolEntry[] {
   const getCliIo = (): CliToolIo | undefined => (ctx ? (ctx.get("cliIo", false) as CliToolIo | undefined) : undefined);
   const getDataDir = (): string | undefined => ctx?.get("commands", false)?.dataDir;
   const getCity = (): string | undefined => {
@@ -83,8 +84,8 @@ function buildBuiltinCliToolEntries(ctx?: Context): readonly CliToolEntry[] {
       name: "host-agent",
       title: "Host Agent",
       summary: "Drive host agent jobs over zu-svc",
-      commands: createHostAgentCommands({ getDataDir, getCity, getFetch }),
-      run: (argv, io) => runAgentCli(argv, io),
+      commands: createHostAgentCommands({ getDataDir, getCity, getFetch, stream }),
+      run: (argv, io) => runAgentCli(argv, io, stream),
     },
     {
       name: "svc",
@@ -170,9 +171,9 @@ export class CliToolsService extends Service {
 
   private readonly entries = new Map<string, CliToolEntry>();
 
-  constructor(ctx: Context) {
+  constructor(ctx: Context, stream?: typeof streamAgentGet) {
     super(ctx, "cliTools");
-    for (const entry of buildBuiltinCliToolEntries(ctx)) {
+    for (const entry of buildBuiltinCliToolEntries(ctx, stream)) {
       this.register(entry);
     }
   }

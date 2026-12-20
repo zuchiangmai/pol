@@ -16,13 +16,13 @@ const city = "did:zu:cccccccccccccccccccccccc";
 const asker = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 const transcript = { id: "a".repeat(32), event: "talk", from: ["talk"], pictures: [], transcript: "captions", durationMs: 3000 };
 const hasFfmpeg = spawnSync("ffmpeg", ["-version"]).status === 0;
-function fixture() {
+async function fixture() {
   const dir = mkdtempSync(join(tmpdir(), "recap-clip-"));
   const storage = new Storage(dir);
-  const store = new AgentStore(":memory:");
+  const store = await AgentStore.open(":memory:");
   const attachments = new HostAttachmentStore();
-  onTestFinished(() => {
-    store.close();
+  onTestFinished(async () => {
+    await store.close();
     storage.close();
     rmSync(dir, { recursive: true, force: true });
   });
@@ -91,13 +91,13 @@ function fixture() {
     run: (input: Record<string, unknown>) => tool.execute(input, ctx),
   };
 }
-test("a completed transcript allows optional spot checks only when recording parts exist", () => {
-  const f = fixture();
+test("a completed transcript allows optional spot checks only when recording parts exist", async () => {
+  const f = await fixture();
   expect(writingBrief(f.source, "zh-Hans")).toContain("pol_transcribe_audio");
   expect(writingBrief(transcript, "zh-Hans")).not.toContain("pol_transcribe_audio");
 });
 test("rejects unbound audio, source overrides and invalid windows without staging or charging", async () => {
-  const f = fixture();
+  const f = await fixture();
   const range = { startMs: 750, endMs: 1250 };
   for (const input of [
     { ...range, cid: "other" },
@@ -124,14 +124,14 @@ function allowRecording() {
 }
 
 test("a cached blob with no live recording cannot be clipped", async () => {
-  const f = fixture();
+  const f = await fixture();
   await expect(f.run({ startMs: 750, endMs: 1250, clipOnly: true })).rejects.toThrow(/no longer public/);
   expect(f.staged).toEqual([]);
   expect(f.transcribeAudio).not.toHaveBeenCalled();
 });
 
 test.runIf(hasFfmpeg)("losing access during a cut cancels the check before recognition", async () => {
-  const f = fixture();
+  const f = await fixture();
   const visible = allowRecording();
   visible.mockResolvedValueOnce(true).mockResolvedValue(false);
   await expect(f.run({ startMs: 750, endMs: 1250 })).rejects.toThrow(/no longer public/);
@@ -139,7 +139,7 @@ test.runIf(hasFfmpeg)("losing access during a cut cancels the check before recog
 });
 
 test.runIf(hasFfmpeg)("a failed check or an out-of-range timestamp leaves captions intact and permits a retry", async () => {
-  const f = fixture();
+  const f = await fixture();
   allowRecording();
   const range = { startMs: 750, endMs: 1250 };
   f.transcribeAudio
@@ -153,7 +153,7 @@ test.runIf(hasFfmpeg)("a failed check or an out-of-range timestamp leaves captio
 });
 
 test.runIf(hasFfmpeg)("real FFmpeg joins only selected samples across parts and returns original recording times", async () => {
-  const f = fixture();
+  const f = await fixture();
   const range = { startMs: 750, endMs: 1250 };
   allowRecording();
   const clip = (await f.run({ ...range, clipOnly: true })) as { path: string };

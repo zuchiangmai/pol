@@ -1,6 +1,5 @@
-import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { ConfigIssue, field, fields, type Live, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { description } from "@pol/contract/svc/agent";
 import type { Services, Storage } from "@pol/host";
@@ -32,7 +31,7 @@ import {
   watchKey,
   whoField,
 } from "@pol/svc-kit";
-import { type Args, CAP_GRANT_TYPE, Cid, RAW, type Ret, toHex, type ValueMap } from "@pol/zu";
+import { type Args, CAP_GRANT_TYPE, type Ret, type ValueMap } from "@pol/zu";
 import { type Context, createVolatile, Service, updateVolatile } from "cordis";
 import { type CheckpointStore, LocalDiskCheckpointStore } from "./checkpoints.ts";
 import {
@@ -55,6 +54,7 @@ import { isPrivateMemoryTool } from "./ledger.ts";
 import type { AgentCompleter } from "./pi-models.ts";
 import { type AgentToolRegistration, PluginAgentTool } from "./plugin-tools.ts";
 import { recapStillPublic } from "./recap-sources.ts";
+import { putStorageAgentBlob } from "./record-scope.ts";
 import { requirePersonalBotOwner } from "./roles.ts";
 import { rosterScope } from "./roster.ts";
 import { RoutineScheduler } from "./routines.ts";
@@ -82,7 +82,7 @@ import {
   type ServiceSummary,
   ToolRegistry,
 } from "./tools.ts";
-import { taskProject } from "./turn-context.ts";
+import { personalChat, taskProject } from "./turn-context.ts";
 import { WorkspaceTransferServer } from "./workspace-transfer.ts";
 
 declare module "cordis" {
@@ -414,7 +414,6 @@ export function agentProvider(opts: AgentProviderOptions): {
     editorialEnabled: () => readLive(opts.config.enabled) && readLive(opts.config.cityEditorial),
     now: readNow,
   });
-  routines.startTimer();
   const reviews = opts.store.studies.start({ ...opts, now: readNow });
   runner.onDispose(reviews.dispose);
   runner.onDispose(() => routines.dispose());
@@ -439,15 +438,34 @@ export function agentProvider(opts: AgentProviderOptions): {
   const shutdown = new AbortController();
   runner.onDispose(() => shutdown.abort());
 
+  function directCaller(ctx: CallContext) {
+    if (ctx.to !== opts.city || ctx.holder !== undefined || ctx.cap !== undefined)
+      throw new SvcFailure("deny", "Only the owner can access personal assistants.");
+    return requireAsker(ctx.asker);
+  }
+
+  function personalHome(owner: string, bot: string, id?: string) {
+    const job = id ? opts.store.getOwnedJob(opts.city, owner, id) : opts.store.listJobsForOwner(opts.city, owner, 1, bot)[0];
+    return job && personalChat(job, opts.city, owner, bot) ? job : undefined;
+  }
+
+  function checkDelegation(ctx: CallContext, id: string) {
+    if (ctx.holder === undefined && ctx.cap === undefined) return;
+    const job = opts.store.getJobInCity(opts.city, id);
+    if (!job || !ctx.holder || !ctx.cap || job.holder !== ctx.holder || job.cap !== ctx.cap)
+      throw new SvcFailure("deny", "This pass does not control this conversation.");
+  }
+
   async function readJob(
     input: Args<typeof description, "get">,
     ctx: CallContext,
     stream = false,
   ): Promise<Ret<typeof description, "get">> {
     const asker = requireAsker(ctx.asker);
+    checkDelegation(ctx, input.job);
     const { job, events } = await runner.get(asker, input.job, input.after === undefined ? 0 : Number(input.after));
-    const direct =
-      job.asker === asker && job.holder === undefined && job.cap === undefined && ctx.holder === undefined && ctx.cap === undefined;
+    const delegated = ctx.holder !== undefined || ctx.cap !== undefined;
+    const direct = job.asker === asker && job.holder === undefined && job.cap === undefined && !delegated;
     const chat = job.bot && job.owner === asker && events.some((ev) => ev.kind === "user") && !opts.store.hasBackgroundOrigin(job.id);
     const recap = job.deliverables.length ? opts.store.recap(job.id) : undefined;
     const available =
@@ -460,6 +478,7 @@ export function agentProvider(opts: AgentProviderOptions): {
           recap,
           job.state === "done" ? "history" : "delivery",
         )));
+    checkDelegation(ctx, job.id);
     const withheld = job.clientId?.startsWith("city-recap-") && (!available || !runner.assigningEditor.active());
     const draftText = withheld ? undefined : runner.getLiveDraft(job.id);
     const botHead = job.bot !== undefined ? opts.store.getBotHead(opts.city, job.owner, job.bot) : undefined;
@@ -503,9 +522,10 @@ export function agentProvider(opts: AgentProviderOptions): {
         : {}),
       ...(job.question && { question: { ...job.question, options: [...job.question.options] } }),
       ...(job.plan.length && { plan: job.plan.map(({ title, status }) => ({ title, status })) }),
-      ...(job.checkpoints.length && {
-        checkpoints: job.checkpoints.map(({ seq, label, createdAt, bytes }) => ({ seq, label, createdAt, bytes })),
-      }),
+      ...(!delegated &&
+        job.checkpoints.length && {
+          checkpoints: job.checkpoints.map(({ seq, label, createdAt, bytes }) => ({ seq, label, createdAt, bytes })),
+        }),
       ...(available &&
         job.deliverables.length && {
           deliverables: job.deliverables.map(({ blobs, ...item }) => ({
@@ -514,6 +534,7 @@ export function agentProvider(opts: AgentProviderOptions): {
           })),
         }),
       events: (withheld ? [] : events).map((ev) => {
+        if (delegated && (ev.kind === "checkpoint" || ev.kind === "tool_call" || ev.kind === "tool_result")) return { ...ev, data: "{}" };
         const message = chat && ev.kind === "user" ? asObject(JSON.parse(ev.data)) : undefined;
         if (!message) return { ...ev };
         const inChat = direct && message.inChat !== false;
@@ -578,7 +599,8 @@ export function agentProvider(opts: AgentProviderOptions): {
       get: readJob,
       async approve(input, ctx) {
         const asker = requireAsker(ctx.asker);
-        return runner.approve(asker, {
+        checkDelegation(ctx, input.job);
+        const accepted = runner.approve(asker, {
           delegated: ctx.holder !== undefined || ctx.cap !== undefined,
           ...(input.botGrants !== undefined ? { botGrants: input.botGrants } : {}),
           ...(input.pluginSchemas !== undefined ? { pluginSchemas: input.pluginSchemas } : {}),
@@ -587,9 +609,12 @@ export function agentProvider(opts: AgentProviderOptions): {
           allow: input.allow,
           ...(input.input !== undefined ? { input: input.input } : {}),
         });
+        await opts.store.persist();
+        return accepted;
       },
       async say(input, ctx) {
         const asker = requireAsker(ctx.asker);
+        checkDelegation(ctx, input.job);
         const attachments = parseInputAttachments(input.attachments);
         return runner.sayChat(asker, input.job, input.text, {
           ...(input.articleStyles !== undefined ? { articleStyles: input.articleStyles } : {}),
@@ -605,38 +630,43 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async stop(input, ctx) {
         const asker = requireAsker(ctx.asker);
-        const res = runner.stop(asker, input.job);
-        await opts.getSandbox()?.closeSession?.(input.job);
-        return res;
+        checkDelegation(ctx, input.job);
+        return runner.stopChat(asker, input.job);
       },
       async list(input, ctx) {
         const asker = requireAsker(ctx.asker);
         const jobs = runner.list(asker, input.limit === undefined ? 20 : Number(input.limit), input.owner, input.bot);
+        await opts.store.persist();
         return {
-          jobs: jobs.map((j) => ({
-            job: j.id,
-            ...taskProject(j.clientId),
-            ...(j.bot !== undefined ? { bot: j.bot } : {}),
-            owner: j.owner,
-            ...(j.holder !== undefined ? { holder: j.holder } : {}),
-            ...(j.cap !== undefined ? { cap: j.cap } : {}),
-            role: j.role,
-            ...(j.profile !== undefined ? { profile: j.profile } : {}),
-            state: j.state,
-            ask: j.ask,
-            steps: j.stepsUsed,
-            tokens: j.tokensUsed,
-            ...(j.model !== undefined ? { model: j.model } : {}),
-            deliverableCount: j.deliverables.length,
-            checkpointCount: j.checkpoints.length,
-            createdAt: j.createdAt,
-            updatedAt: j.updatedAt,
-          })),
+          jobs: jobs
+            .filter((job) => (ctx.holder === undefined && ctx.cap === undefined) || (job.holder === ctx.holder && job.cap === ctx.cap))
+            .map((j) => ({
+              job: j.id,
+              ...taskProject(j.clientId),
+              ...(j.bot !== undefined ? { bot: j.bot } : {}),
+              owner: j.owner,
+              ...(j.holder !== undefined ? { holder: j.holder } : {}),
+              ...(j.cap !== undefined ? { cap: j.cap } : {}),
+              role: j.role,
+              ...(j.profile !== undefined ? { profile: j.profile } : {}),
+              state: j.state,
+              ask: j.ask,
+              steps: j.stepsUsed,
+              tokens: j.tokensUsed,
+              ...(j.model !== undefined ? { model: j.model } : {}),
+              deliverableCount: j.deliverables.length,
+              checkpointCount: j.checkpoints.length,
+              createdAt: j.createdAt,
+              updatedAt: j.updatedAt,
+            })),
         };
       },
       async checkpoints(input, ctx) {
         const asker = requireAsker(ctx.asker);
+        checkDelegation(ctx, input.job);
         const res = runner.checkpointsList(asker, input.job);
+        await opts.store.persist();
+        checkDelegation(ctx, input.job);
         return {
           job: res.job,
           checkpoints: res.checkpoints.map(({ seq, label, createdAt, bytes }) => ({ seq, label, createdAt, bytes })),
@@ -644,6 +674,7 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async restore(input, ctx) {
         const asker = requireAsker(ctx.asker);
+        checkDelegation(ctx, input.job);
         return runner.restore(asker, {
           delegated: ctx.holder !== undefined || ctx.cap !== undefined,
           ...(input.botGrants !== undefined ? { botGrants: input.botGrants } : {}),
@@ -654,7 +685,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         });
       },
       async "bot-home"(input, ctx) {
-        const asker = requireAsker(ctx.asker);
+        const asker = directCaller(ctx);
         const bot = input.bot.trim();
         if (!bot) throw new SvcFailure("bad", "give a non-empty bot identifier");
         const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
@@ -669,12 +700,11 @@ export function agentProvider(opts: AgentProviderOptions): {
           });
           head = opts.store.getBotHead(opts.city, owner, bot);
         }
-        const homeJob = head?.homeJobId
-          ? opts.store.getOwnedJob(opts.city, owner, head.homeJobId)
-          : opts.store.listJobsForOwner(opts.city, owner, 1, bot).find((job) => !taskProject(job.clientId).projectId);
+        const homeJob = personalHome(owner, bot, head?.homeJobId);
         const memoryCount = opts.store.countMemories(opts.city, owner, bot);
         const routineCount = opts.store.countRoutines(opts.city, owner, bot);
         const updatedAt = head?.updatedAt ?? homeJob?.updatedAt;
+        await opts.store.persist();
         return {
           bot,
           owner,
@@ -690,14 +720,12 @@ export function agentProvider(opts: AgentProviderOptions): {
       async "bots-status"(input, ctx) {
         const asker = requireAsker(ctx.asker);
         const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
-        const direct = ctx.to === opts.city && ctx.holder === undefined && ctx.cap === undefined;
-        const studies = direct ? opts.store.studies.bots(opts.city, owner) : undefined;
-        const botIds = [...new Set([...opts.store.listKnownBotsForOwner(opts.city, owner), ...(studies ?? [])])];
+        if (ctx.holder !== undefined || ctx.cap !== undefined || ctx.to !== opts.city) return { bots: [] };
+        const studies = opts.store.studies.bots(opts.city, owner);
+        const botIds = [...new Set([...opts.store.listKnownBotsForOwner(opts.city, owner), ...studies])];
         const bots = botIds.map((bot) => {
           const head = opts.store.getBotHead(opts.city, owner, bot);
-          const homeJob = head?.homeJobId
-            ? opts.store.getOwnedJob(opts.city, owner, head.homeJobId)
-            : opts.store.listJobsForOwner(opts.city, owner, 1, bot).find((job) => !taskProject(job.clientId).projectId);
+          const homeJob = personalHome(owner, bot, head?.homeJobId);
           const memoryCount = opts.store.countMemories(opts.city, owner, bot);
           const routineCount = opts.store.countRoutines(opts.city, owner, bot);
           const lastSummary = head?.lastSummary ?? (homeJob?.text?.trim() ? homeJob.text.trim().slice(0, 280) : undefined);
@@ -705,7 +733,7 @@ export function agentProvider(opts: AgentProviderOptions): {
           return {
             bot,
             owner,
-            ...(studies?.has(bot) ? { hasStudy: true } : {}),
+            ...(studies.has(bot) ? { hasStudy: true } : {}),
             ...(homeJob ? { job: homeJob.id, state: homeJob.state } : {}),
             unread: head?.unread ?? 0,
             memoryCount,
@@ -714,6 +742,7 @@ export function agentProvider(opts: AgentProviderOptions): {
             updatedAt,
           };
         });
+        await opts.store.persist();
         return { bots };
       },
       async "roster-read"(_input, ctx) {
@@ -733,7 +762,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         return opts.store.studies.save(scope, input.base, input.state, readNow());
       },
       async "memory-list"(input, ctx) {
-        const asker = requireAsker(ctx.asker);
+        const asker = directCaller(ctx);
         const bot = input.bot.trim();
         if (!bot) throw new SvcFailure("bad", "give a non-empty bot identifier");
         const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
@@ -741,14 +770,18 @@ export function agentProvider(opts: AgentProviderOptions): {
         return { memories: items.map(publicMemory) };
       },
       async "memory-save"(input, ctx) {
+        const delegated = ctx.holder !== undefined || ctx.cap !== undefined;
+        if (
+          delegated &&
+          (!ctx.holder || !ctx.cap || ctx.to !== opts.city || input.id !== undefined || (input.kind ?? "general") !== "general")
+        )
+          throw new SvcFailure("deny", "Only the owner can set personal preferences.");
         const asker = requireAsker(ctx.asker);
         const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
-        const direct = ctx.holder === undefined && ctx.cap === undefined;
         const kind = input.kind ?? "general";
         if (kind !== "general" && kind !== "profile" && kind !== "project" && kind !== "article") {
           throw new SvcFailure("bad", "Unknown memory category.");
         }
-        if (!direct && kind !== "general") throw new SvcFailure("deny", "Only the owner can set personal preferences.");
         if (kind === "article") {
           if (!isArticleOpening(input.text)) throw new SvcFailure("bad", "Choose an article opening.");
           if (
@@ -764,7 +797,7 @@ export function agentProvider(opts: AgentProviderOptions): {
           city: opts.city,
           owner,
           bot: input.bot,
-          ...(direct ? { origin: "owner", kind } : {}),
+          ...(delegated ? { appendOnly: true } : { origin: "owner", kind }),
           ...(input.id !== undefined ? { id: input.id } : {}),
           ...(topic !== undefined ? { topic } : {}),
           text: input.text,
@@ -774,7 +807,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         return { memory: publicMemory(saved) };
       },
       async "memory-delete"(input, ctx) {
-        const asker = requireAsker(ctx.asker);
+        const asker = directCaller(ctx);
         const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
         const cleanBot = input.bot.trim();
         const deleted = opts.store.deleteMemory(opts.city, owner, input.bot, input.id);
@@ -782,7 +815,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         return { deleted };
       },
       async "routine-list"(input, ctx) {
-        const asker = requireAsker(ctx.asker);
+        const asker = directCaller(ctx);
         return {
           routines: routines
             .list(requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator), input.bot)
@@ -790,13 +823,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         };
       },
       async "routine-save"(input, ctx) {
-        const asker = requireAsker(ctx.asker);
-        if (
-          (ctx.holder || ctx.cap) &&
-          (input.schedule?.trim().startsWith("draft-event:") ||
-            (input.id && opts.store.getRoutine(opts.city, input.id.trim())?.schedule?.startsWith("draft-event:")))
-        )
-          throw new SvcFailure("deny", "Only the owner can set automatic event drafts.");
+        const asker = directCaller(ctx);
         const saved = routines.save(asker, {
           ...(input.id !== undefined ? { id: input.id } : {}),
           bot: input.bot,
@@ -815,16 +842,16 @@ export function agentProvider(opts: AgentProviderOptions): {
         };
       },
       async "routine-delete"(input, ctx) {
-        const asker = requireAsker(ctx.asker);
+        const asker = directCaller(ctx);
         const deleted = routines.delete(asker, input.id, input.owner);
         return { deleted };
       },
       async "routine-run"(input, ctx) {
-        const asker = requireAsker(ctx.asker);
+        const asker = directCaller(ctx);
         return routines.runNow(asker, input.id, input.owner);
       },
       async "pass-grant"(input, ctx) {
-        const asker = requireAsker(ctx.asker);
+        const asker = directCaller(ctx);
         if (!isCoordinator(asker)) throw new SvcFailure("deny", "only coordinators issue city agent passes");
         if (!opts.citySigner) throw new SvcFailure("busy", "city signer is not configured on this host");
         const bot = normalizeCityPassBotId(input.bot);
@@ -883,7 +910,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         };
       },
       async "pass-list"(input, ctx) {
-        const asker = requireAsker(ctx.asker);
+        const asker = directCaller(ctx);
         if (!isCoordinator(asker)) throw new SvcFailure("deny", "only coordinators list city agent passes");
         const now = Math.trunc(readNow());
         const rows = opts.store.listCityPasses(opts.city, input.bot);
@@ -902,7 +929,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         };
       },
       async "pass-revoke"(input, ctx) {
-        const asker = requireAsker(ctx.asker);
+        const asker = directCaller(ctx);
         if (!isCoordinator(asker)) throw new SvcFailure("deny", "only coordinators revoke city agent passes");
         if (!opts.citySigner) throw new SvcFailure("busy", "city signer is not configured on this host");
         const bot = normalizeCityPassBotId(input.bot);
@@ -1064,7 +1091,7 @@ export function agentProvider(opts: AgentProviderOptions): {
             if (closed.aborted) break;
             after = Number(frame.events.at(-1)?.seq ?? after);
             yield frame;
-            if (frame.state !== "running" && frame.state !== "queued") break;
+            if (frame.state !== "running" && frame.state !== "queued" && frame.state !== "waiting_approval") break;
           }
         } finally {
           closed.removeEventListener("abort", stop);
@@ -1197,30 +1224,12 @@ function createHostSandbox(
   });
 }
 
-function writeLocalAgentBlob(root: string, bytes: Uint8Array, at: number): Cid {
-  const cid = Cid.of(RAW, bytes);
-  const target = join(root, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString());
-  if (!existsSync(target)) {
-    const tmpDir = join(root, "blobs", "tmp");
-    mkdirSync(tmpDir, { recursive: true });
-    const tmp = join(tmpDir, randomBytes(16).toString("hex"));
-    writeFileSync(tmp, bytes, { flag: "wx" });
-    mkdirSync(dirname(target), { recursive: true });
-    chmodSync(tmp, 0o444);
-    renameSync(tmp, target);
-  }
-  const markDir = join(root, "agent");
-  mkdirSync(markDir, { recursive: true });
-  writeFileSync(join(markDir, cid.toString()), String(at));
-  return cid;
-}
-
-export function apply(ctx: Context, config: Config): void {
+export async function apply(ctx: Context, config: Config): Promise<void> {
   const city = operatedCity(ctx, name);
   const storage: Storage = ctx.records.storage;
   const root = storage.root;
   const requested = process.env.POL_AGENT_CHECKPOINTS ?? "upgrade";
-  const store = new AgentStore(agentDbPath(root), requested === "upgrade" || requested === "initialize" ? requested : "preserve");
+  const store = await AgentStore.open(agentDbPath(root), requested === "upgrade" || requested === "initialize" ? requested : "preserve");
   const checkpoints = new LocalDiskCheckpointStore(root);
   const log = ctx.logger(name);
 
@@ -1241,7 +1250,7 @@ export function apply(ctx: Context, config: Config): void {
   const agentBlobs = ctx.records.madeBlobs
     ? ctx.records.madeBlobs("agent")
     : {
-        put: (bytes: Uint8Array, at: number) => writeLocalAgentBlob(root, bytes, at),
+        put: (bytes: Uint8Array, at: number) => putStorageAgentBlob(root, bytes, at),
         sweep: () => undefined,
       };
 
@@ -1315,6 +1324,7 @@ export function apply(ctx: Context, config: Config): void {
   const {
     provider: svc,
     runner,
+    routines,
     gate,
     im,
   } = agentProvider({
@@ -1350,6 +1360,9 @@ export function apply(ctx: Context, config: Config): void {
     now: storage.now,
   });
   hostSvc = new AgentHostService(ctx, runner);
+  runner.ensureHarness();
+  ctx.on("records/kept", (header) => routines.onRecordKept(header));
+  await routines.start(() => log.warn("Could not refresh assistant reminders."));
   flushIdleComputer = (sessionId) => runner.flushComputerCheckpoint(sessionId);
 
   ctx.inject(["http"], (httpCtx) => {
@@ -1366,7 +1379,7 @@ export function apply(ctx: Context, config: Config): void {
       if (drainMs > 0) await runner.drainForShutdown(drainMs);
       runner.dispose();
       await Promise.allSettled([runner.drain(), im.drain(), defaultSandbox.dispose?.()]);
-      store.close();
+      await store.close();
     },
     "agent store and runner",
   );

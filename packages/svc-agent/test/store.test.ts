@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Storage } from "@pol/host";
 import { expect, test } from "vitest";
-import { AgentStore, agentDbPath, dedicatedComputerKey, teamComputerKey } from "../src/store.ts";
+import { AgentStore, agentDbPath, teamComputerKey } from "../src/store.ts";
 
 const legacyTables = `
 create table agent_jobs(id text primary key,city text,asker text,ask text,state text,slot text,think integer,steps_used integer,tokens_used integer,created_at integer,updated_at integer);
@@ -15,28 +15,28 @@ const CITY = "did:zu:cccccccccccccccccccccccc";
 const ALICE = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 const BOB = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
 
-test("initialization upgrades new stores without migrating cities that still need the compatibility release", () => {
+test("initialization upgrades new stores without migrating cities that still need the compatibility release", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-checkpoint-init-"));
   try {
     const old = agentDbPath(dir);
-    new AgentStore(old, "preserve").close();
+    await (await AgentStore.open(old, "preserve")).close();
     for (const [path, expected] of [
       [old, false],
       [agentDbPath(join(dir, "new")), true],
     ] as const) {
-      const store = new AgentStore(path, "initialize");
+      const store = await AgentStore.open(path, "initialize");
       expect(store.workspaceReferences).toBe(expected);
-      store.close();
-      const reopened = new AgentStore(path, "preserve");
+      await store.close();
+      const reopened = await AgentStore.open(path, "preserve");
       expect(reopened.workspaceReferences).toBe(expected);
-      reopened.close();
+      await reopened.close();
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("checkpoint migration preserves old archives and failures and blocks legacy writes", () => {
+test("checkpoint migration preserves old archives and failures and blocks legacy writes", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-checkpoints-"));
   const path = agentDbPath(dir);
   const legacy = new DatabaseSync(path);
@@ -53,14 +53,14 @@ test("checkpoint migration preserves old archives and failures and blocks legacy
     const write = legacy.prepare(sql);
     write.run("a", 1, JSON.stringify({ workspaceArchive: true }));
     write.run("a", 2, JSON.stringify({ workspaceArchive: false, workspaceUnavailable: true }));
-    const bridge = new AgentStore(path, "preserve");
+    const bridge = await AgentStore.open(path, "preserve");
     expect(bridge.workspaceReferences).toBe(false);
     bridge.saveCheckpointState("c", 1, { plan: [], deliverables: [], workspaceArchive: true });
     expect(() => bridge.saveCheckpointState("b", 1, { plan: [], deliverables: [], workspaceArchive: false, workspaceSeq: null })).toThrow();
     bridge.saveCheckpointState("c", 2, { plan: [], deliverables: [], workspaceArchive: true });
-    bridge.close();
+    await bridge.close();
     for (let i = 0; i < 2; i++) {
-      const store = new AgentStore(path, i === 0 ? "upgrade" : "preserve");
+      const store = await AgentStore.open(path, i === 0 ? "upgrade" : "preserve");
       expect(store.workspaceReferences).toBe(true);
       expect(store.workspaceVersion("c", 1)).toBe(1);
       expect(store.workspaceVersion("c", 2)).toBe(2);
@@ -82,19 +82,19 @@ test("checkpoint migration preserves old archives and failures and blocks legacy
           restarted.close();
         }
       } finally {
-        store.close();
+        await store.close();
       }
     }
   } finally {
-    legacy.close();
+    await legacy.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("AgentStore coexists in host.sqlite, deduplicates by clientId, isolates owners, and recovers interrupted runs", () => {
+test("AgentStore coexists in host.sqlite, deduplicates by clientId, isolates owners, and recovers interrupted runs", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-agent-store-"));
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   try {
     const first = store.createJob({
       city: CITY,
@@ -163,23 +163,20 @@ test("AgentStore coexists in host.sqlite, deduplicates by clientId, isolates own
     expect(store.getJob(paused.job.id)?.state).toBe("waiting_approval");
     expect(store.getJob(paused.job.id)?.pending?.callId).toBe("c1");
   } finally {
-    store.close();
+    await store.close();
     storage.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("agent_computers and fenced per-bot execution leases support multi-bot team concurrency and single-bot mutual exclusion", () => {
+test("agent_computers and fenced per-bot execution leases support multi-bot team concurrency and single-bot mutual exclusion", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-team-computer-store-"));
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   try {
-    const key = teamComputerKey(ALICE);
-    expect(key).toBe(`team:${ALICE}`);
-    expect(dedicatedComputerKey(ALICE, "writer")).toBe(`dedicated:${ALICE}:writer`);
-    expect(store.getBotComputerScope(CITY, ALICE, "writer")).toBe("team");
-    expect(store.setBotComputerScope(CITY, ALICE, "writer", "dedicated", 100)).toBe("dedicated");
-    expect(store.getBotComputerScope(CITY, ALICE, "writer")).toBe("dedicated");
-    expect(store.setBotComputerScope(CITY, ALICE, "writer", "team", 101)).toBe("team");
+    const key = teamComputerKey(CITY, ALICE);
+    expect(key).toBe(teamComputerKey(CITY, ALICE));
+    expect(key).not.toBe(teamComputerKey("other-city", ALICE));
+    expect(key).not.toBe(teamComputerKey(CITY, "other-owner"));
 
     const row = store.upsertComputer({
       computerKey: key,
@@ -285,12 +282,40 @@ test("agent_computers and fenced per-bot execution leases support multi-bot team
     store.markTeamBotSeeded(CITY, ALICE, "bot-a", "legacy-job-1", 6_000);
     expect(store.hasTeamBotSeed(CITY, ALICE, "bot-a")).toBe(true);
   } finally {
-    store.close();
+    await store.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("AgentStore upgrades purge retired 0207 taint, reflection, observation, scratchpad, and duplicate memory tables and triggers", () => {
+test("renewal accepts only an unexpired computer lease with the current run and fence", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-team-lease-"));
+  const store = await AgentStore.open(agentDbPath(dir));
+  try {
+    const input = { computerKey: teamComputerKey(CITY, ALICE), bot: "bot-a", jobId: "one", runId: "run", ttlMs: 100 };
+    const first = store.acquireComputerExecutionLease({ ...input, now: 1000 });
+    if (!first.acquired) throw new Error("expected first lease");
+    const token = { ...input, fence: first.lease.fence };
+    expect(store.renewComputerExecutionLease({ ...token, now: 1099 })).toBe(true);
+    expect(store.renewComputerExecutionLease({ ...token, now: 1199 })).toBe(false);
+    expect(store.renewComputerExecutionLease({ ...token, now: 1200 })).toBe(false);
+    expect(store.hasAnyLiveComputerLease(input.computerKey, 1200)).toBe(false);
+
+    const next = store.acquireComputerExecutionLease({ ...input, now: 1200 });
+    if (!next.acquired) throw new Error("expected a new lease");
+    expect(next.lease.fence).toBeGreaterThan(token.fence);
+    expect(store.renewComputerExecutionLease({ ...token, now: 1201 })).toBe(false);
+    expect(store.renewComputerExecutionLease({ ...next.lease, runId: "other", now: 1202 })).toBe(false);
+    expect(store.releaseComputerExecutionLease(token)).toBe(false);
+    expect(store.releaseComputerExecutionLease(next.lease)).toBe(true);
+    expect(store.renewComputerExecutionLease({ ...next.lease, now: 1203 })).toBe(false);
+    expect(store.hasAnyLiveComputerLease(input.computerKey, 1203)).toBe(false);
+  } finally {
+    await store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("AgentStore upgrades purge retired 0207 taint, reflection, observation, scratchpad, and duplicate memory tables and triggers", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-store-clean-"));
   const dbPath = agentDbPath(dir);
   const retiredTables = [
@@ -325,7 +350,7 @@ test("AgentStore upgrades purge retired 0207 taint, reflection, observation, scr
     "agent_observation_delete",
     "agent_observation_update",
   ] as const;
-  const seed = new AgentStore(dbPath);
+  const seed = await AgentStore.open(dbPath);
   seed.close();
   const raw = new DatabaseSync(dbPath);
   try {
@@ -411,7 +436,7 @@ test("AgentStore upgrades purge retired 0207 taint, reflection, observation, scr
     raw.close();
   }
 
-  const preserved = new AgentStore(dbPath, "preserve");
+  const preserved = await AgentStore.open(dbPath, "preserve");
   preserved.close();
   const afterPreserve = new DatabaseSync(dbPath);
   try {
@@ -425,7 +450,7 @@ test("AgentStore upgrades purge retired 0207 taint, reflection, observation, scr
     afterPreserve.close();
   }
 
-  const store = new AgentStore(dbPath);
+  const store = await AgentStore.open(dbPath);
   try {
     expect(store.getCityPass(CITY, "pol")?.secretHex).toBe("");
     store.upsertCityPass({
@@ -456,9 +481,8 @@ test("AgentStore upgrades purge retired 0207 taint, reflection, observation, scr
     }
 
     store.studies.setReview({ city: CITY, owner: ALICE, bot: "pol" }, false, 25);
-    store.resetAgentHistory(CITY, () => {});
   } finally {
-    store.close();
+    await store.close();
   }
 
   const inspect = new DatabaseSync(dbPath);

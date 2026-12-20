@@ -538,6 +538,17 @@ test("an account pins one revision of the same work, even after edits to another
     const result = await cmds.prepareEditions.run(request);
     if (!result.ok) throw new Error(result.error.messageKey);
     expect(result.data.targetEditions).toEqual(request.targetEditions);
+    const one = { ...request, entityId: "me:" + viewerDid, targetEditions: [request.targetEditions[0]!] };
+    const before = model.sources.studio.getSnapshot().drafts;
+    const reviewed = await cmds.prepareEditions.run(one);
+    expect(reviewed).toMatchObject({
+      ok: true,
+      data: { targetEditions: one.targetEditions, drafts: [{ id: base.id, targets: [targets[0]] }, { id: peer.id }] },
+    });
+    expect(await cmds.prepareEditions.run({ ...one, targetEditions: [{ ...one.targetEditions[0]!, account: "unbound" }] })).toMatchObject({
+      ok: false,
+    });
+    expect(model.sources.studio.getSnapshot().drafts).toEqual(before);
     const page = await cmds.prepareEditions.run({ ...request, limit: 1 });
     if (!page.ok) throw new Error(page.error.messageKey);
     expect(page.data).toMatchObject({

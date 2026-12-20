@@ -1,46 +1,172 @@
 import { resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { dropLegacyJobs, legacyReferences, readLegacyJobs } from "./legacy-agent.ts";
-import type { Change, Control } from "./pi-control.ts";
-import { openPiStorage } from "./pi-storage.ts";
-import type { AgentJobRow } from "./store.ts";
+import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
+import {
+  type Cursor,
+  createRegistry,
+  Harness,
+  type HarnessOptions,
+  type Registry,
+  type Storage,
+  type SubmissionId,
+  type SubmissionRecord,
+} from "@earendil-works/pi-durable";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { toolResultReference } from "./ledger.ts";
+import { backupLegacyJobs, dropLegacyJobs, legacyReferences, readLegacyJobs } from "./legacy-agent.ts";
+import { type Change, type Control, createControl } from "./pi-control.ts";
+import { PolSessionMetaDoc } from "./pi-extensions.ts";
+import type { AgentEventRow, AgentJobRow } from "./store.ts";
 
-const live = new Map<string, { records: Map<string, Control>; users: number }>();
+type Runtime = {
+  registry: Registry;
+  harness: Harness;
+  config?: HarnessOptions;
+  interrupted: Map<string, { turn: string; seq: number | undefined; input: SubmissionRecord; foreground: boolean }>;
+};
+const terminal = (e: AgentEventRow) => e.kind === "done" || e.kind === "stopped" || e.kind === "error";
+const closing = new Map<string, Promise<unknown>>();
+const live = new Map<string, Promise<JobControls>>();
 export class JobControls {
-  readonly references: boolean;
-  private readonly path: string;
-  private readonly pi: ReturnType<typeof openPiStorage>;
   private readonly changes = new Map<string, Change>();
-  private readonly records: Map<string, Control>;
-
-  constructor(root: string | undefined, db: DatabaseSync, mode: string) {
-    this.path = root ? resolve(root, "agent", "durable.sqlite") : ":memory:";
-    this.pi = openPiStorage(this.path);
+  private readonly records = new Map<string, Control>();
+  private readonly rows = new Map<string, AgentEventRow[]>();
+  private readonly pi: ReturnType<typeof createControl>;
+  readonly storage: Storage;
+  readonly runtime: Runtime;
+  private closed = false;
+  private users = 0;
+  private pending = Promise.resolve();
+  private failure: unknown;
+  references = false;
+  private constructor(storage: Storage, runtime: Runtime) {
+    this.storage = storage;
+    this.runtime = runtime;
+    this.pi = createControl(storage, runtime.harness);
+  }
+  static async open(root: string | undefined, db: DatabaseSync, mode: string): Promise<JobControls> {
+    const path = root ? resolve(root, "agent", "durable.sqlite") : ":memory:";
+    const existing = root && live.get(path);
+    const opening = existing || JobControls.initialize(path, db, mode);
+    if (root) live.set(path, opening);
     try {
-      const shared = live.get(this.path);
+      const current = await opening;
+      if (current.closed) return JobControls.open(root, db, mode);
+      current.users++;
+      return current;
+    } catch (error) {
+      if (live.get(path) === opening) live.delete(path);
+      throw error;
+    }
+  }
+  private static async initialize(path: string, db: DatabaseSync, mode: string) {
+    await closing.get(path);
+    const storage = await openNodeSqliteStorage(path);
+    try {
+      await backupLegacyJobs(path, db, storage);
+    } catch (error) {
+      await storage.close(ctx);
+      throw error;
+    }
+    const registry = createRegistry();
+    let runtime: Runtime;
+    const harness = await Harness.open(
+      storage,
+      {
+        registry,
+        now: () => runtime?.config?.now?.() ?? Date.now(),
+        settings: () => {
+          const value = runtime.config?.settings;
+          return typeof value === "function" ? value() : value;
+        },
+        env: (target, context) => runtime.config?.env?.(target, context),
+        models: () => {
+          const value = runtime.config?.models;
+          if (!value) throw new Error("Agent models are unavailable.");
+          return typeof value === "function" ? value() : value;
+        },
+      },
+      ctx,
+    );
+    runtime = { registry, harness, interrupted: new Map() };
+    const owner = new JobControls(storage, runtime);
+    const closed = harness.closed;
+    harness.subscribeClose(() => {
+      owner.closed = true;
+      if (path === ":memory:") return;
+      live.delete(path);
+      closing.set(path, closed);
+      void closed.then(() => closing.delete(path));
+    });
+    try {
+      const pi = owner.pi;
+      const mark = db.prepare("insert or ignore into agent_history_reset(city,exclude_event_decks) values (?,0)");
+      const loaded = await pi.load((city) => mark.run(city));
+      owner.references = await pi.references(mode, legacyReferences(db));
       db.exec("begin immediate");
       try {
-        this.records = shared?.records ?? this.pi.control("load");
-        this.references = this.pi.control("references", mode, legacyReferences(db));
         let migrated = false;
         for (const { events, ...legacy } of readLegacyJobs(db)) {
           const key = legacy.job.id;
           const state = { ...legacy, seq: events.length };
-          if (!this.records.has(key)) this.pi.control("commit", [{ key, state, events }]);
+          await pi.importLegacy(key, state, events);
           migrated = true;
         }
+        const records = migrated ? await pi.load() : loaded;
+        for (const [key, state] of records) {
+          const events = await pi.events(key, 0);
+          if (events.length !== state.seq || events.some((e, i) => e.seq !== i + 1)) throw new Error("Incomplete Pi conversation history.");
+          owner.records.set(key, state);
+          owner.rows.set(key, events);
+          const job = state.job;
+          const home = pi.home(key);
+          if (job?.taskId && home && home === job.conversationId && (job.state === "running" || job.state === "queued") && !job.retryAt) {
+            const meta = await harness.snapshot(PolSessionMetaDoc, home, ctx);
+            const last = events.findLast(terminal);
+            if (meta?.admission?.turn === job.taskId && (!last || (meta.admission.seq ?? 0) > last.seq)) {
+              const { id, seq } = meta.admission;
+              const input = await storage.submission(id as SubmissionId, ctx);
+              if (
+                meta.jobId !== key ||
+                meta.owner !== job.owner ||
+                meta.asker !== job.asker ||
+                meta.city !== job.city ||
+                input?.type !== "input" ||
+                input.conversationId !== home ||
+                input.requestId !== JSON.stringify([key, seq ?? job.taskId])
+              )
+                throw new Error("Invalid Pi submission binding.");
+              runtime.interrupted.set(key, { turn: job.taskId, seq, input, foreground: meta.foreground !== false });
+              if (input.status === "done") {
+                const projected = new Set(
+                  events.filter((event) => event.kind === "tool_result").map((event) => JSON.parse(event.data).entryId),
+                );
+                let cursor: Cursor | undefined;
+                do {
+                  const page = await storage.scanEntries(
+                    { conversationId: home, minEntryId: input.entry, maxEntryId: input.answer, order: "ascending" },
+                    128,
+                    cursor,
+                    ctx,
+                  );
+                  for (const entry of page.items) {
+                    if (entry.conversationId !== home || projected.has(entry.id)) continue;
+                    const result = toolResultReference(entry);
+                    if (result) owner.append(key, "tool_result", result, entry.model?.[0]?.timestamp ?? job.updatedAt);
+                  }
+                  cursor = page.next;
+                } while (cursor);
+              }
+            }
+          }
+        }
         if (migrated) {
-          this.records = this.pi.control("load");
-          const mark = db.prepare("insert or ignore into agent_history_reset(city,exclude_event_decks) values (?,0)");
           for (const { events, ...legacy } of readLegacyJobs(db)) {
-            const state = this.records.get(legacy.job.id);
-            const rows = this.pi.control("events", legacy.job.id, 0);
             if (
-              !isDeepStrictEqual(state, { ...legacy, seq: events.length }) ||
+              !isDeepStrictEqual(records.get(legacy.job.id), { ...legacy, seq: events.length }) ||
               !isDeepStrictEqual(
-                rows,
+                owner.rows.get(legacy.job.id),
                 events.map((e) => ({ ...e, data: JSON.stringify(JSON.parse(e.data)) })),
               )
             )
@@ -48,34 +174,40 @@ export class JobControls {
             mark.run(legacy.job.city);
           }
         }
+        owner.flush();
+        await owner.persist();
         dropLegacyJobs(db);
         db.exec("commit");
-        if (shared) shared.users++;
-        else if (root) live.set(this.path, { records: this.records, users: 1 });
       } catch (error) {
         db.exec("rollback");
         throw error;
       }
+      return owner;
     } catch (error) {
-      void this.pi.storage.close(BACKGROUND_CONTEXT);
+      await runtime.harness.close(ctx);
       throw error;
     }
   }
 
-  release() {
-    const shared = live.get(this.path);
-    if (shared && --shared.users === 0) live.delete(this.path);
+  async release() {
+    if (--this.users > 0) return;
+    try {
+      await this.persist();
+    } finally {
+      if (this.users === 0) {
+        await this.runtime.harness.close(ctx);
+      }
+    }
   }
-  timelines(ids: string[]) {
-    return this.pi.control("timelines", ids);
+  home(key: string) {
+    return this.pi.home(key);
   }
-  get storage() {
-    return this.pi.storage;
+  async persist() {
+    await this.pending;
+    if (this.failure) throw this.failure;
   }
-
   get(id: string) {
-    const change = this.changes.get(id);
-    return change ? change.state : this.records.get(id);
+    return this.changes.get(id)?.state ?? this.records.get(id);
   }
 
   jobs(city: string): AgentJobRow[] {
@@ -97,6 +229,11 @@ export class JobControls {
     return state;
   }
 
+  bind(key: string, conversationId: number) {
+    this.edit(key);
+    this.changes.get(key)!.bind = conversationId;
+  }
+
   append(key: string, kind: Change["events"][number]["kind"], payload: unknown, at: number) {
     const state = this.edit(key);
     const event = { kind, seq: ++state.seq, data: JSON.stringify(payload), at };
@@ -108,14 +245,15 @@ export class JobControls {
     return event;
   }
 
-  events(key: string, after: number) {
-    if ((this.get(key)?.seq ?? 0) <= after) return [];
-    const rows = (this.records.get(key)?.seq ?? 0) > after ? this.pi.control("events", key, after) : [];
-    return rows.concat(this.changes.get(key)?.events.filter((row) => row.seq > after) ?? []);
+  currentTurn(key: string) {
+    const last = this.changes.get(key)?.events.findLast(terminal) ?? this.rows.get(key)?.findLast(terminal);
+    return { last, turn: this.events(key, last?.seq ?? 0) };
   }
 
-  remove(key: string) {
-    this.changes.set(key, { key, events: [] });
+  events(key: string, after: number) {
+    if ((this.get(key)?.seq ?? 0) <= after) return [];
+    const rows = (this.records.get(key)?.seq ?? 0) > after ? (this.rows.get(key) ?? []).slice(Math.max(0, after)) : [];
+    return rows.concat(this.changes.get(key)?.events.filter((row) => row.seq > after) ?? []);
   }
 
   rollback() {
@@ -124,11 +262,21 @@ export class JobControls {
 
   flush() {
     if (!this.changes.size) return;
-    this.pi.control("commit", [...this.changes.values()]);
-    for (const { key, state } of this.changes.values()) {
-      if (state) this.records.set(key, state);
-      else this.records.delete(key);
+    if (this.failure) throw this.failure;
+    const changes = [...this.changes.values()];
+    for (const { key, state, events } of changes) {
+      this.records.set(key, state);
+      const rows = this.rows.get(key) ?? [];
+      rows.push(...events);
+      this.rows.set(key, rows);
     }
     this.changes.clear();
+    this.pending = this.pending
+      .then(async () => {
+        if (!this.failure) await this.pi.commit(changes);
+      })
+      .catch((error) => {
+        this.failure = error;
+      });
   }
 }

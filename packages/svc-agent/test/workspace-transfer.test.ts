@@ -1,10 +1,11 @@
 import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { zstdCompressSync } from "node:zlib";
+import { Storage } from "@pol/host";
 import { Cid, RAW } from "@pol/zu";
 import { afterEach, expect, test } from "vitest";
 import {
@@ -15,6 +16,7 @@ import {
   MAX_WORKSPACE_TRANSFER_BYTES,
   parseVmTransferCommand,
   scopeBotWorkspaceArchive,
+  sha256HexOf,
   WorkspaceTransferServer,
 } from "../src/workspace-transfer.ts";
 
@@ -147,6 +149,68 @@ function makeArchive(entries: readonly SyntheticTarEntry[]): Uint8Array {
   return new Uint8Array(zstdCompressSync(Buffer.concat(chunks)));
 }
 
+test("the offline VM command restores only the selected assistant, preserving sibling changes and local conflicts", async () => {
+  const root = tempDir("pol-offline-merge-");
+  const storage = new Storage(root);
+  cleanups.push(() => storage.close());
+  const server = new WorkspaceTransferServer({ storage });
+  const owner = { jobId: "restore", asker: "alice", owner: "alice" };
+  const src = join(root, "source");
+  mkdirSync(src);
+  const bytes = randomBytes(85_000);
+  writeFileSync(join(src, "large.bin"), bytes, { mode: 0o600 });
+  writeFileSync(join(src, "history.txt"), "earlier");
+  const push = server.issueWorkspacePush({ ...owner, gateUrl: "https://gate.test" });
+  await executeWorkspacePush(src, push, async (input, init) => server.handle(new Request(input, init)));
+  const archive = push.takeArchive();
+  if (!archive || archive.length >= bytes.length) throw new Error("Expected externalized workspace file");
+  const packed = await server.issueWorkspacePull({ ...owner, archive }).forDisk();
+  const file = `pol-ckpt.tar.zst.${randomUUID()}`;
+  writeFileSync(join(root, file), packed);
+  const dst = join(root, "workspace");
+  for (const name of ["alpha", "beta"]) {
+    mkdirSync(join(dst, "bots", name), { recursive: true });
+    writeFileSync(join(dst, "bots", name, "history.txt"), "later");
+  }
+  const command = buildVmTransferCommand({
+    mode: "disk",
+    file,
+    expectedSha256: sha256HexOf(packed),
+    targetSubdir: "bots/alpha",
+    merge: true,
+  })
+    .replace("POL_XFER_WS=/workspace", `POL_XFER_WS=${dst}`)
+    .replace("POL_XFER_TMP=/tmp", `POL_XFER_TMP=${root}`);
+  const result = await runShell(command);
+  expect(result.status, result.stderr).toBe(0);
+  expect(readFileSync(join(dst, "bots/alpha/large.bin")).equals(bytes)).toBe(true);
+  expect(lstatSync(join(dst, "bots/alpha/large.bin")).mode & 0o777).toBe(0o600);
+  expect(readFileSync(join(dst, "bots/alpha/history.txt"), "utf8")).toBe("later");
+  expect(readFileSync(join(dst, "bots/beta/history.txt"), "utf8")).toBe("later");
+  expect(lstatSync(join(dst, "bots/beta/large.bin"), { throwIfNoEntry: false })).toBeUndefined();
+});
+
+test("disk imports enforce aggregate CID sizes and counts before looking up any blob", async () => {
+  const server = new WorkspaceTransferServer();
+  const cid = Cid.of(RAW, new Uint8Array([1]));
+  const ref = { cid: cid.toString(), sha256: Buffer.from(cid.digest).toString("hex"), path: "file.bin", size: 1 };
+  const issue = (files: (typeof ref)[]) =>
+    server.issueWorkspacePull({
+      jobId: "restore",
+      asker: "alice",
+      owner: "alice",
+      archive: makeArchive([{ name: ".pol/cid-files.json", data: JSON.stringify({ v: 1, files }) }]),
+    });
+  await expect(issue([{ ...ref, size: MAX_WORKSPACE_TRANSFER_BYTES }]).forDisk()).rejects.toThrow(/transfer limits/);
+  await expect(
+    issue(Array.from({ length: MAX_WORKSPACE_ARCHIVE_ENTRIES }, (_, i) => ({ ...ref, path: String(i) }))).forDisk(),
+  ).rejects.toThrow(/transfer limits/);
+  const ticket = issue([ref]);
+  await expect(ticket.forDisk()).rejects.toThrow(/blob not found/);
+  server.revokeToken(ticket.token);
+  await expect(ticket.forDisk()).rejects.toThrow(/expired/);
+});
+
 test("host push, bot archive scoping, and pull roundtrip files, symlinks, and externalized CID blobs while excluding caches", async () => {
   const root = tempDir("pol-xfer-host-");
   const blobs = new Map<string, Uint8Array>();
@@ -185,6 +249,7 @@ test("host push, bot archive scoping, and pull roundtrip files, symlinks, and ex
   writeFileSync(join(src, "shared", "common.txt"), "team shared");
   writeFileSync(join(src, "node_modules", "pkg", "index.js"), "ignored");
   writeFileSync(join(src, "tagged-cache", "CACHEDIR.TAG"), "Signature: 8a477f597d28d172789f06886806bc55\n");
+  symlinkSync("alpha", join(src, "bots", "alias"));
   writeFileSync(join(src, "tagged-cache", "artifact.bin"), "ignored");
   writeFileSync(join(src, ".pol", "plugins.json"), "{}");
   writeFileSync(join(src, "noisy.log"), "ignored");
@@ -214,6 +279,9 @@ test("host push, bot archive scoping, and pull roundtrip files, symlinks, and ex
   expect(lstatSync(join(dst, ".pol", "plugins.json"), { throwIfNoEntry: false })).toBeUndefined();
   expect(lstatSync(join(dst, "noisy.log"), { throwIfNoEntry: false })).toBeUndefined();
 
+  for (const invalid of ["", ".", "bots/.", "bots/../alpha", "bots/alias"]) {
+    expect(() => scopeBotWorkspaceArchive(fullArchive, invalid)).toThrow();
+  }
   const scopedArchive = scopeBotWorkspaceArchive(fullArchive, "bots/alpha");
   const scopedDst = join(root, "scoped-dst");
   const scopedPull = server.issueWorkspacePull({
@@ -517,7 +585,9 @@ test("rejects tar path traversal, symlink chains, hardlink escapes, PAX override
 
 test("VM transfer command roundtrips push and pull over live HTTP and rejects malicious archives in subprocess", async () => {
   const root = tempDir("pol-xfer-vm-");
-  const server = new WorkspaceTransferServer();
+  const storage = new Storage(root);
+  cleanups.push(() => storage.close());
+  const server = new WorkspaceTransferServer({ storage });
 
   const parsedCmd = parseVmTransferCommand(
     buildVmTransferCommand({
@@ -574,6 +644,8 @@ test("VM transfer command roundtrips push and pull over live HTTP and rejects ma
   mkdirSync(join(pushSrc, ".pol"), { recursive: true });
   writeFileSync(join(pushSrc, ".pol", "plugins.json"), "{}");
   writeFileSync(join(pushSrc, "debug.log"), "noisy");
+  const asset = randomBytes(80_000);
+  writeFileSync(join(pushSrc, "asset.bin"), asset, { mode: 0o600 });
   writeFileSync(join(pushSrc, "keep.txt"), "hello from vm");
   symlinkSync("keep.txt", join(pushSrc, "keep-link.txt"));
 
@@ -581,12 +653,14 @@ test("VM transfer command roundtrips push and pull over live HTTP and rejects ma
   const pushCmd = buildVmTransferCommand(vmPush)
     .replace("POL_XFER_WS=/workspace", `POL_XFER_WS=${pushSrc}`)
     .replace("POL_XFER_TMP=/tmp", `POL_XFER_TMP=${join(root, "tmp")}`);
+  expect(Buffer.byteLength(pushCmd)).toBeLessThan(64_000);
   const pushOut = await runShell(pushCmd);
   expect(pushOut.status, pushOut.stderr).toBe(0);
 
   const pushedArchive = vmPush.takeArchive();
   expect(pushedArchive?.byteLength).toBeGreaterThan(0);
   if (!pushedArchive) throw new Error("expected VM pushed archive");
+  expect(pushedArchive.byteLength).toBeLessThan(asset.byteLength);
 
   const vmDst = join(root, "vm-dst");
   const vmPull = server.issueWorkspacePull({
@@ -601,6 +675,8 @@ test("VM transfer command roundtrips push and pull over live HTTP and rejects ma
     .replace("POL_XFER_TMP=/tmp", `POL_XFER_TMP=${join(root, "tmp")}`);
   const pullOut = await runShell(pullCmd);
   expect(pullOut.status, pullOut.stderr).toBe(0);
+  expect(readFileSync(join(vmDst, "asset.bin")).equals(asset)).toBe(true);
+  expect(lstatSync(join(vmDst, "asset.bin")).mode & 0o777).toBe(0o600);
   expect(readFileSync(join(vmDst, "keep.txt"), "utf8")).toBe("hello from vm");
   expect(readlinkSync(join(vmDst, "keep-link.txt"))).toBe("keep.txt");
   expect(lstatSync(join(vmDst, "cached-dir"), { throwIfNoEntry: false })).toBeUndefined();

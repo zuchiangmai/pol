@@ -1,12 +1,14 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { recapArticles, recapSource, transcriptBytes } from "@pol/app-kit";
 import { deliver, Storage as HostStorage, staticKeys } from "@pol/host";
 import { asArray, asObject, KeyState, memoryQuota } from "@pol/svc-kit";
 import {
+  blobRef,
   bodyCid,
   Cid,
   createGenesis,
@@ -29,8 +31,8 @@ import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
 import { HostAttachmentStore } from "../src/deck-audio.ts";
 import { editorialEvents, primaryEditor } from "../src/event-editors.ts";
-import { eventMaterials, nextRecap, recapStillPublic, stageEventMaterialsForChat } from "../src/recap-sources.ts";
-import type { AgentChatRequest } from "../src/runner.ts";
+import { eventMaterials, nextRecap, recapStillPublic } from "../src/recap-sources.ts";
+import type { AgentChatRequest, AgentCompleter } from "../src/runner.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
@@ -69,7 +71,7 @@ async function setupSignedCity() {
   let nowMs = 1_797_050_000_000;
   const storage = new HostStorage(dir, { now: () => nowMs });
   onTestFinished(() => storage.close());
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   onTestFinished(() => store.close());
 
   const citySigner = secretKeySigner(randomSecretKey());
@@ -334,6 +336,10 @@ test("multi-recording events stage normal, arc/connect, and GIF photos while sta
     h: 1,
     file: { cid: gifBlob.cid, type: "image/gif", size: gifBlob.size, name: "anim.gif" },
   });
+  const pinned = writeRawBlob(
+    dir,
+    Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNISXkIAALZAapAVR8qAAAAAElFTkSuQmCC", "base64"),
+  );
   await put(HOST, hostSigner, "arc/file", "pinned-take2-only", {
     event: evRef,
     from: [`${HOST}~take-2`],
@@ -341,17 +347,15 @@ test("multi-recording events stage normal, arc/connect, and GIF photos while sta
     title: "Session 2 Exclusive",
     w: 64,
     h: 64,
-    file: { cid: pngBlob.cid, type: "image/png", size: pngBlob.size, name: "only2.png" },
+    file: { ...pinned, type: "image/png", name: "only2.png" },
   });
 
   const evChannelId = createHash("sha256").update(evRef).digest("hex");
-  const staged1 = await stageEventMaterialsForChat({
-    city: CITY,
-    storage,
-    now: now(),
-    slug: evChannelId,
-    is,
-  });
+  const first = `${HOST}~take-1`;
+  const second = `${HOST}~take-2`;
+  const stage = (recording: string) =>
+    eventMaterials({ city: CITY, storage, now: now(), is }, { slug: evChannelId, recording, stage: true });
+  const { staged: staged1 } = await stage(first);
   expect(staged1).toBeDefined();
   if (!staged1) throw new Error("Expected staged session");
   expect(
@@ -364,6 +368,12 @@ test("multi-recording events stage normal, arc/connect, and GIF photos while sta
   expect(refs1).not.toContain(`${HOST}~pinned-take2-only`);
   expect(staged1.files.some((f) => f.path.endsWith(".gif"))).toBe(true);
 
+  const { staged: staged2, items } = await stage(second);
+  expect(items.map((item) => item.recordingRef)).toEqual([second]);
+  expect(staged2?.source.from[0]).toBe(second);
+  expect(staged2?.source.pictures.some((p) => p.ref === `${HOST}~pinned-take2-only`)).toBe(true);
+  expect((await stage(`${HOST}~missing`)).staged).toBeUndefined();
+
   const artJson = writeRawBlob(
     dir,
     new TextEncoder().encode(
@@ -374,7 +384,7 @@ test("multi-recording events stage normal, arc/connect, and GIF photos while sta
       }),
     ),
   );
-  await put(HOST, hostSigner, "arc/article", "recap-s1:en", {
+  const article = {
     kind: "recap",
     work: "recap-s1",
     title: "Session 1 Recap",
@@ -383,7 +393,11 @@ test("multi-recording events stage normal, arc/connect, and GIF photos while sta
     lang: "en",
     file: artJson.cid,
     size: artJson.size,
-  });
+  };
+  await put(HOST, hostSigner, "arc/article", "recap-s1:en", { ...article, private: true });
+  const before = await eventMaterials({ city: CITY, storage, now: now(), is }, { slug: evChannelId });
+  expect(before.items.find((s) => s.recordingRef === `${HOST}~take-1`)?.article).toBe("missing");
+  await put(HOST, hostSigner, "arc/article", "recap-s1:en", article);
 
   const mats = await eventMaterials({ city: CITY, storage, now: now(), is }, { slug: evChannelId });
   const s1 = mats.items.find((s) => s.recordingRef === `${HOST}~take-1`);
@@ -708,7 +722,7 @@ test("foreground 内容运营 chat flow binds asset room photos, strips room-pho
   expect(body3.speakers).toEqual(["Dr. Chen"]);
 });
 
-test("a private article reuses a timed transcript around isolated omissions when resuming an old repair", async () => {
+async function setupPrivateWorkshop() {
   const { dir, now, storage, store, CITY, HOST, hostSigner, put, is } = await setupSignedCity();
   const event = HOST + "~workshop";
   await put(HOST, hostSigner, "ev/event", "workshop", {
@@ -739,6 +753,39 @@ test("a private article reuses a timed transcript around isolated omissions when
   });
   await put(HOST, hostSigner, "arc/item", "tape-lesson", { kind: "audio", title: "Session", text: "", event });
   const opts = { city: CITY, storage, now: now(), is, history: [], manual: true, review: true, since: 0, delay: 0 };
+  const config = Config({});
+  const vm = createPiVm(join(dir, "vm"));
+  const sandbox = vm.sandbox();
+  const attachments = new HostAttachmentStore(dir);
+  const transcribeAudio = vi.fn(async () => {
+    throw new Error("Unexpected transcription");
+  });
+  const chat = vi.fn<AgentCompleter["chat"]>();
+  const { runner, gate } = agentProvider({
+    city: CITY,
+    config,
+    storage,
+    store,
+    is,
+    now,
+    attachments,
+    transcribeAudio,
+    getSandbox: () => sandbox,
+    getPublicGateUrl: vm.getPublicGateUrl,
+    tools: new ToolRegistry(createBuiltinTools({ store, storage, attachments, getSandbox: () => sandbox, sandboxTimeoutMs: 5000 })),
+    checkpoints: new LocalDiskCheckpointStore(dir),
+    meter: memoryQuota(() => 10_000).register(agentMeter(config)).meter,
+    keys: new KeyState("mock"),
+    completer: { provider: "Mock", model: "writing", chat },
+  });
+  vm.attach(gate);
+  onTestFinished(() => runner.dispose());
+  return { dir, now, store, CITY, HOST, hostSigner, put, event, opts, tr, vm, sandbox, runner, chat, attachments, transcribeAudio };
+}
+
+test("a private article reuses a timed transcript around isolated omissions when resuming an old repair", async () => {
+  const { now, store, CITY, HOST, hostSigner, put, event, opts, tr, runner, chat, attachments, transcribeAudio } =
+    await setupPrivateWorkshop();
   const original = await nextRecap(opts);
   expect(original?.source.parts).toHaveLength(3);
   const request = { ...opts, articleOnly: true };
@@ -764,15 +811,8 @@ test("a private article reuses a timed transcript around isolated omissions when
   expect((await nextRecap({ ...request, articleOnly: false }, resumed?.source))?.source).toEqual(original?.source);
 
   if (!original) throw new Error("Missing source");
-  const config = Config({});
-  const vm = createPiVm(join(dir, "vm"));
-  const sandbox = vm.sandbox();
-  const attachments = new HostAttachmentStore(dir);
-  const transcribeAudio = vi.fn(async () => {
-    throw new Error("Unexpected transcription");
-  });
   const requests: AgentChatRequest[] = [];
-  const chat = vi.fn(async (req: AgentChatRequest) => {
+  chat.mockImplementation(async (req: AgentChatRequest) => {
     requests.push(req);
     return {
       text: requests.length === 1 ? "" : "Read the transcript.",
@@ -792,25 +832,6 @@ test("a private article reuses a timed transcript around isolated omissions when
         : {}),
     };
   });
-  const { runner, gate } = agentProvider({
-    city: CITY,
-    config,
-    storage,
-    store,
-    is,
-    now,
-    attachments,
-    transcribeAudio,
-    getSandbox: () => sandbox,
-    getPublicGateUrl: vm.getPublicGateUrl,
-    tools: new ToolRegistry(createBuiltinTools({ store, storage, attachments, getSandbox: () => sandbox, sandboxTimeoutMs: 5000 })),
-    checkpoints: new LocalDiskCheckpointStore(dir),
-    meter: memoryQuota(() => 10_000).register(agentMeter(config)).meter,
-    keys: new KeyState("mock"),
-    completer: { provider: "Mock", model: "writing", chat },
-  });
-  vm.attach(gate);
-  onTestFinished(() => runner.dispose());
   const { job } = store.createJob({
     city: CITY,
     asker: HOST,
@@ -998,6 +1019,15 @@ test.each(["ready", "late", "revoked", "reassigned", "previous", "personal"])(
     revision = 3;
     elapsed += 65_000;
     await runner.drain();
+    if (scenario === "ready") {
+      runner.ensureHarness();
+      const failure = vi.fn();
+      await routines.start(failure);
+      await vi.waitFor(() => expect(store.listJobsForOwner(CITY, HOST, 10, main)).toHaveLength(1), { timeout: 10000 });
+      const state = await store.runtime.harness.inspect(BACKGROUND_CONTEXT);
+      expect(state.tasks.filter(({ record }) => record.kind === "pol.city-editorial")).toHaveLength(1);
+      expect(failure).not.toHaveBeenCalled();
+    }
     await Promise.all([routines.tick(), routines.tick()]);
     await routines.tick();
     const jobs = store.listJobsForOwner(CITY, HOST, 10, main);
@@ -1072,3 +1102,112 @@ test.each(["ready", "late", "revoked", "reassigned", "previous", "personal"])(
   },
   30_000,
 );
+
+test("a personal Recap refreshes changed slides and photos on its live computer without touching other work", async () => {
+  const { dir, HOST, hostSigner, put, event, opts, vm, sandbox, runner, chat } = await setupPrivateWorkshop();
+  const revise = async (pdf: Uint8Array, photo: Uint8Array, extension: string) => {
+    await put(HOST, hostSigner, "arc/file", "slides", {
+      event,
+      kind: "file",
+      title: "Workshop slides",
+      file: { ...writeRawBlob(dir, pdf), blob: blobRef(pdf, "application/pdf"), type: "application/pdf", name: "slides.pptx.pdf" },
+    });
+    await put(HOST, hostSigner, "arc/file", "photo", {
+      event,
+      kind: "image",
+      title: "Workshop photo",
+      file: {
+        ...writeRawBlob(dir, photo),
+        blob: blobRef(photo, "image/" + extension),
+        type: "image/" + extension,
+        name: "photo." + extension,
+      },
+    });
+  };
+  const updated = Buffer.concat([SAMPLE_SLIDES_PDF_4P, Buffer.from("\n% revised\n")]);
+  await revise(SAMPLE_SLIDES_PDF_4P, SAMPLE_PNG, "png");
+  const first = await nextRecap({ ...opts, articleOnly: true });
+  if (!first?.source.presentationFile) throw new Error("Missing presentation");
+  const rendered: Buffer[] = [];
+  const workspace = () => vm.vmDirs.get(vm.createdVms[0]!)!.workspace;
+  const task = () => join(workspace(), "bots", ".task-" + job);
+  vi.spyOn(sandbox, "exec").mockImplementation(async (request) => {
+    if (!request.code.includes("pol-media-prep")) throw new Error("Unexpected command");
+    const bytes = readFileSync(join(workspace(), request.cwd!.slice("/workspace/".length), "inputs/deck.pdf"));
+    rendered.push(bytes);
+    const source = createHash("sha256").update(bytes).digest("hex");
+    return { exitCode: 0, stderr: "", stdout: JSON.stringify({ source, pages: [{ digest: source, text: "Slide" }] }) };
+  });
+  chat.mockImplementation(async () => {
+    if (rendered.length === 1) {
+      mkdirSync(join(workspace(), "bots/peer"), { recursive: true });
+      writeFileSync(join(workspace(), "bots/peer/note"), "Peer notes");
+      writeFileSync(join(task(), "draft.md"), "Keep this draft");
+      await revise(updated, GIF_1X1, "gif");
+    }
+    return { text: "Read the event.", model: "writing", tokens: 10, cut: false };
+  });
+  const { job } = runner.start(
+    HOST,
+    {
+      bot: "pol",
+      profile: "writing",
+      ask: "Draft a private Recap.",
+      uses: ["blobs", "vision"],
+      attachments: [{ name: "session.json", mime: "application/json", text: first.material }, ...first.attachments],
+    },
+    { kind: "routine", eventPayload: { manual: true, article: { language: "en", subtitleLanguages: [] }, recap: first.source } },
+  );
+  await runner.drain();
+  expect(rendered).toEqual([Buffer.from(SAMPLE_SLIDES_PDF_4P), updated]);
+  expect(chat).toHaveBeenCalledTimes(2);
+  expect(vm.createdVms).toHaveLength(1);
+  expect(vm.removedVms).toHaveLength(0);
+  expect(readFileSync(join(workspace(), "bots/peer/note"), "utf8")).toBe("Peer notes");
+  expect(readFileSync(join(task(), "draft.md"), "utf8")).toBe("Keep this draft");
+  expect(readFileSync(join(task(), "inputs/session.json"), "utf8")).toContain("visual-1.gif");
+  expect(readFileSync(join(task(), "inputs/visual-1.gif"))).toEqual(Buffer.from(GIF_1X1));
+  expect(existsSync(join(task(), "inputs/visual-1.png"))).toBe(false);
+});
+
+test("a personal Recap waiting for a recording leaves the owner's idle computer in place", async () => {
+  const { HOST, hostSigner, put, now, vm, runner, store, chat } = await setupPrivateWorkshop();
+  const event = HOST + "~pending";
+  await put(HOST, hostSigner, "ev/event", "pending", {
+    title: "Pending",
+    start: now() - 7_200_000,
+    end: now() - 3_600_000,
+    tz: "UTC",
+    place: "Hall",
+    about: "",
+  });
+  await put(HOST, hostSigner, "ev/review", event, { ok: true });
+  const answer = { text: "Ready.", model: "writing", tokens: 10, cut: false };
+  chat
+    .mockResolvedValueOnce({
+      ...answer,
+      text: "",
+      calls: [{ id: "inspect", type: "function", function: { name: "ls", arguments: "{}" } }],
+    })
+    .mockResolvedValue(answer);
+  const parent = runner.start(HOST, { bot: "pol", ask: "Check files", plugins: ["archive", "post"] });
+  await runner.drain();
+  expect(vm.createdVms).toHaveLength(1);
+  const { job } = runner.start(
+    HOST,
+    { bot: "pol", role: "editor", profile: "writing", ask: "Draft once ready", plugins: [] },
+    {
+      kind: "routine",
+      eventPayload: {
+        parentJob: parent.job,
+        manual: true,
+        waitingFor: { event, status: "missing_recording" },
+        article: { language: "en", subtitleLanguages: [] },
+      },
+    },
+  );
+  await runner.drain();
+  expect(store.getJob(job)).toMatchObject({ state: "queued", queuedRoutine: true });
+  expect(vm.createdVms).toHaveLength(1);
+  expect(vm.removedVms).toEqual([]);
+});

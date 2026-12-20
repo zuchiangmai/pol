@@ -200,7 +200,7 @@ test("transcribeHostAudio parses subtitles with zero network calls and routes bi
 test("deliver_draft staged attachment promotion", async () => {
   const dir = makeTempDir();
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const cfg = Config({});
   const vm = createPiVm(join(dir, "vms"));
   const sandbox = vm.sandbox();
@@ -302,7 +302,7 @@ test("deliver_draft staged attachment promotion", async () => {
     expect(dlv?.blobs?.[0]?.mime).toBe("image/png");
   } finally {
     runner.dispose();
-    store.close();
+    await store.close();
     storage.close();
   }
 });

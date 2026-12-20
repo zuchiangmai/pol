@@ -218,6 +218,7 @@ function main(): void {
   if (data !== undefined) {
     if (!data.startsWith("/") || data.endsWith("/")) throw new Error("--data is an absolute directory, without a trailing slash");
     out = moveData(out, data) as typeof out;
+    out.patches = out.patches.map((p) => (p.op === "disabled" && p.id === "agent" ? { ...p, disabled: true } : p));
     const sola = out.patches.find((p) => p.op === "config" && p.id === "sola");
     if (sola?.config) sola.config.auto = false;
     const echo = out.patches.find((p) => p.op === "config" && p.id === "echo");

@@ -64,7 +64,7 @@ interface HarnessOptions {
   readonly gateUrl?: () => string | undefined;
 }
 
-function makeHarness(
+async function makeHarness(
   dir: string,
   script: (req: AgentChatRequest) => Promise<AgentChatAnswer> | AgentChatAnswer,
   opts: HarnessOptions = {},
@@ -73,7 +73,7 @@ function makeHarness(
   const vm = createPiVm(vmRoot);
   const sandbox = opts.sandbox ? opts.sandbox(vm) : vm.sandbox();
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const cfg = Config({});
   const quota = memoryQuota(() => 10_000);
   const { meter } = quota.register(agentMeter(cfg));
@@ -116,9 +116,9 @@ function makeHarness(
     runner,
     vm,
     sandbox,
-    cleanup: () => {
+    cleanup: async () => {
       runner.dispose();
-      store.close();
+      await store.close();
       storage.close();
       rmSync(dir, { recursive: true, force: true });
       rmSync(vmRoot, { recursive: true, force: true });
@@ -129,7 +129,7 @@ function makeHarness(
 test("async loop returns job id immediately, inherits record permissions, pauses for approval, and resumes across restarts", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-agent-loop-"));
   let turn = 0;
-  const h = makeHarness(dir, (req) => {
+  const h = await makeHarness(dir, (req) => {
     turn++;
     if (turn === 1) {
       return {
@@ -190,12 +190,15 @@ test("async loop returns job id immediately, inherits record permissions, pauses
     const paused = await h.provider.call("get", { job: String(started.job), after: 0 }, { asker: ALICE, to: CITY });
     expect(paused.state).toBe("waiting_approval");
     expect(paused.pending).toMatchObject({ callId: "c_draft", tool: "propose_draft" });
+    const proposal = JSON.parse(String(asObject(paused.pending)?.input));
+    expect(proposal).not.toHaveProperty("draft");
+    expect(proposal).toHaveProperty("body");
     await expect(h.provider.call("get", { job: String(started.job) }, { asker: BOB, to: CITY })).rejects.toMatchObject({ word: "none" });
 
     h.runner.dispose();
-    h.store.close();
+    await h.store.close();
 
-    const store2 = new AgentStore(agentDbPath(dir));
+    const store2 = await AgentStore.open(agentDbPath(dir));
     expect(store2.recoverRunning(CITY, 11_000)).toEqual([]);
     const resumedSandbox = h.vm.sandbox();
     const resumedHarness = agentProvider({
@@ -235,10 +238,10 @@ test("async loop returns job id immediately, inherits record permissions, pauses
       expect(done.text).toBe("Draft approved after restart.");
     } finally {
       resumedHarness.runner.dispose();
-      store2.close();
+      await store2.close();
     }
   } finally {
-    h.cleanup();
+    await h.cleanup();
   }
 });
 
@@ -252,7 +255,7 @@ test("mid-run say() steers the in-VM pi run, bash runs inside the cloud computer
   const seenUserMessages: string[] = [];
   let bashOutput = "";
 
-  const h = makeHarness(dir, async (req) => {
+  const h = await makeHarness(dir, async (req) => {
     callCount++;
     for (const m of req.messages) {
       if (m.role === "user") seenUserMessages.push(m.content);
@@ -291,7 +294,7 @@ test("mid-run say() steers the in-VM pi run, bash runs inside the cloud computer
       word: "busy",
     });
   } finally {
-    h.cleanup();
+    await h.cleanup();
   }
 });
 
@@ -325,7 +328,7 @@ test.each(["create", "init", "network"])("a cloud computer %s failure hides prov
       return new Response("ok");
     },
   });
-  const h = makeHarness(
+  const h = await makeHarness(
     mkdtempSync(join(tmpdir(), "pol-agent-cloud-")),
     () => ({ text: "", model: "mock-model", tokens: 1, cut: false, calls: [listWorkspace] }),
     { sandbox: () => sandbox },
@@ -338,13 +341,13 @@ test.each(["create", "init", "network"])("a cloud computer %s failure hides prov
     expect(failed.error).toBe("Couldn’t start the cloud computer. Try again.");
     expect(JSON.stringify(failed.events)).not.toContain("private provider details");
   } finally {
-    h.cleanup();
+    await h.cleanup();
     await sandbox.dispose?.();
   }
 });
 
 test("only the owner's personal chat carries draft selection across messages", async () => {
-  const h = makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-chat-")), () => ({
+  const h = await makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-chat-")), () => ({
     text: "Done.",
     model: "mock-model",
     tokens: 10,
@@ -367,7 +370,7 @@ test("only the owner's personal chat carries draft selection across messages", a
     await h.provider.call("say", { job, text: "Update the title." }, ctx);
     await h.runner.drain();
     expect(await read(job, cursor)).toEqual([true]);
-    expect(await read(job, cursor, { ...ctx, holder: BOB, cap: "delegated" })).toEqual([false]);
+    await expect(read(job, cursor, { ...ctx, holder: BOB, cap: "delegated" })).rejects.toMatchObject({ word: "deny" });
     await expect(h.provider.call("get", { job }, { asker: BOB, to: CITY })).rejects.toMatchObject({ word: "none" });
     h.store.appendEvent(job, "user", { text: "Excluded", inChat: false }, 10_000);
     expect(await read(job)).toEqual([true, true, false]);
@@ -380,7 +383,7 @@ test("only the owner's personal chat carries draft selection across messages", a
     await h.runner.drain();
     expect(await read(background.job)).not.toContain(true);
   } finally {
-    h.cleanup();
+    await h.cleanup();
   }
 });
 
@@ -388,7 +391,7 @@ test("a writing bot can finish a large task and reuse an exhausted home job with
   let calls = 0;
   const routes: string[] = [];
   let lastUserHistory: string[] = [];
-  const h = makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-home-")), (req) => {
+  const h = await makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-home-")), (req) => {
     routes.push(`${req.slot}:${req.think}`);
     lastUserHistory = req.messages.filter((m) => m.role === "user").map((m) => m.content);
     calls++;
@@ -438,13 +441,13 @@ test("a writing bot can finish a large task and reuse an exhausted home job with
     expect(routes.slice(-2)).toEqual(["main:true", "main:true"]);
     expect(lastUserHistory).toEqual(["Prepare a draft", "Revise the draft", "Polish"]);
   } finally {
-    h.cleanup();
+    await h.cleanup();
   }
 });
 
 test("a new message replaces a parked question without supplying an answer or resuming an obsolete choice", async () => {
   let calls = 0;
-  const h = makeHarness(mkdtempSync(join(tmpdir(), "pol-question-switch-")), () => {
+  const h = await makeHarness(mkdtempSync(join(tmpdir(), "pol-question-switch-")), () => {
     if (++calls === 1) {
       return {
         text: "Choose a format",
@@ -489,13 +492,13 @@ test("a new message replaces a parked question without supplying an answer or re
     await expect(h.provider.call("approve", { job, callId: "format", allow: true }, ctx)).rejects.toThrow(/not waiting/);
     expect(calls).toBe(2);
   } finally {
-    h.cleanup();
+    await h.cleanup();
   }
 });
 
 test("an explicit token limit applies to each turn, including writing, and survives an approval", async () => {
   let calls = 0;
-  const h = makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-cap-")), () => {
+  const h = await makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-cap-")), () => {
     calls++;
     if (calls === 2) {
       return {
@@ -528,12 +531,12 @@ test("an explicit token limit applies to each turn, including writing, and survi
     await h.runner.drain();
     expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "done", steps: 3, tokens: 1_800 });
   } finally {
-    h.cleanup();
+    await h.cleanup();
   }
 });
 
 test("steering shares the current step allowance while a checkpoint follow-up starts a fresh turn", async () => {
-  const h = makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-steer-cap-")), () => ({
+  const h = await makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-steer-cap-")), () => ({
     text: "Finished",
     model: "mock-model",
     tokens: 200,
@@ -556,7 +559,7 @@ test("steering shares the current step allowance while a checkpoint follow-up st
     await h.runner.drain();
     expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "done", steps: 3, tokens: 600 });
   } finally {
-    h.cleanup();
+    await h.cleanup();
   }
 });
 
@@ -579,7 +582,7 @@ test("a turn keeps its working model after a fallback and starts a new route on 
         : {}),
     };
   });
-  const h = makeHarness(
+  const h = await makeHarness(
     dir,
     () => {
       throw new Error("Expected a routed call");
@@ -595,7 +598,7 @@ test("a turn keeps its working model after a fallback and starts a new route on 
     expect(selected).toEqual(["primary", "working", "primary"]);
   } finally {
     chat.mockRestore();
-    h.cleanup();
+    await h.cleanup();
   }
 });
 
@@ -603,7 +606,7 @@ test("a long turn saves completed steps before the next model request and keeps 
   let now = 10_000;
   let calls = 0;
   let saved = false;
-  const h = makeHarness(
+  const h = await makeHarness(
     mkdtempSync(join(tmpdir(), "pol-agent-progress-")),
     async (req) => {
       calls++;
@@ -638,7 +641,7 @@ test("a long turn saves completed steps before the next model request and keeps 
     expect(h.store.getCheckpointState(job, 1)?.plan).toEqual([{ title: "Step 1", status: "done" }]);
     expect(h.store.getCheckpointState(job, 2)?.plan).toEqual([{ title: "Step 2", status: "done" }]);
   } finally {
-    h.cleanup();
+    await h.cleanup();
   }
 });
 
@@ -646,7 +649,7 @@ test("the wall deadline cancels the live request, saves work before stopping and
   let requests = 0;
   let cancelled = false;
   let resumedWithProgress = false;
-  const h = makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-timeout-")), async (req) => {
+  const h = await makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-timeout-")), async (req) => {
     requests++;
     const response = { model: "mock-model", text: "Finished", tokens: 20, cut: false };
     if (requests === 1)
@@ -721,13 +724,13 @@ test("the wall deadline cancels the live request, saves work before stopping and
     expect(requests).toBe(3);
     expect(h.store.eventsAfter(job, 0).some((e) => e.data.includes("Late"))).toBe(false);
   } finally {
-    h.cleanup();
+    await h.cleanup();
   }
 });
 
 test("storage errors during a timeout still leave a terminal event and keep the last recovery point", async () => {
   const checkpoints = new MemoryCheckpointStore();
-  const h = makeHarness(
+  const h = await makeHarness(
     mkdtempSync(join(tmpdir(), "pol-agent-full-")),
     async (req) => {
       if (req.messages.some((m) => m.content === "Continue"))
@@ -750,13 +753,13 @@ test("storage errors during a timeout still leave a terminal event and keep the 
     expect(h.store.selectedWorkspace(job)).toBe(1);
     expect(h.store.eventsAfter(job, 0).at(-1)?.kind).toBe("stopped");
   } finally {
-    h.cleanup();
+    await h.cleanup();
   }
 });
 
 test("a timeout while saving an approval cannot leave a stopped conversation waiting for an answer", async () => {
   let saves = 0;
-  const h = makeHarness(
+  const h = await makeHarness(
     mkdtempSync(join(tmpdir(), "pol-agent-approval-timeout-")),
     () => ({
       model: "mock-model",
@@ -794,14 +797,14 @@ test("a timeout while saving an approval cannot leave a stopped conversation wai
     expect(events.some((e) => e.kind === "approval_req")).toBe(false);
     expect(events.at(-1)?.kind).toBe("stopped");
   } finally {
-    h.cleanup();
+    await h.cleanup();
   }
 });
 
 test("an approval pause excludes owner wait time and active steps after approval complete cleanly", async () => {
   let now = 10_000;
   let calls = 0;
-  const h = makeHarness(
+  const h = await makeHarness(
     mkdtempSync(join(tmpdir(), "pol-agent-deadline-")),
     () => {
       calls++;
@@ -844,7 +847,7 @@ test("an approval pause excludes owner wait time and active steps after approval
       steps: 3,
     });
   } finally {
-    h.cleanup();
+    await h.cleanup();
   }
 });
 
@@ -858,7 +861,7 @@ test("a follow-up during checkpoint export waits for the finished turn and reach
     finishSaving = resolve;
   });
   const seenTurns: string[][] = [];
-  const h = makeHarness(
+  const h = await makeHarness(
     mkdtempSync(join(tmpdir(), "pol-agent-queue-")),
     (req) => {
       if (!req.messages.some((m) => m.role === "tool"))
@@ -895,7 +898,7 @@ test("a follow-up during checkpoint export waits for the finished turn and reach
     expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "done", steps: 3, tokens: 51 });
   } finally {
     finishSaving();
-    h.cleanup();
+    await h.cleanup();
   }
 });
 
@@ -905,7 +908,7 @@ test("the agent preserves provider usage and cache details returned by the city 
   const usage = { inputTokens: 165, outputTokens: 35, cacheReadTokens: 80, cacheWriteTokens: 0, estimated: false };
   const answer = { provider: "mock", model: "mock-model", text: "Finished", tokens: 200, cut: false, usage };
   const chat = vi.spyOn(hub, "chat").mockResolvedValue(answer);
-  const h = makeHarness(
+  const h = await makeHarness(
     dir,
     () => {
       throw new Error("Expected a routed call");
@@ -924,13 +927,13 @@ test("the agent preserves provider usage and cache details returned by the city 
     expect(result).toMatchObject({ tokens: 200, usage });
   } finally {
     chat.mockRestore();
-    h.cleanup();
+    await h.cleanup();
   }
 });
 
 test.each([true, false])("chat needs no computer, configured = %s", async (configured) => {
   const requests: AgentChatRequest[] = [];
-  const h = makeHarness(
+  const h = await makeHarness(
     mkdtempSync(join(tmpdir(), "pol-agent-nocloud-")),
     (req) => {
       requests.push(req);
@@ -951,13 +954,13 @@ test.each([true, false])("chat needs no computer, configured = %s", async (confi
     for (const tool of ["read", "write", "bash", "edit", "ls"]) expect(names.includes(tool)).toBe(configured);
     if (!configured) expect(requests[0]?.messages[0]?.content).not.toContain("/workspace");
   } finally {
-    h.cleanup();
+    await h.cleanup();
   }
 });
 
 test("an authorized inline image and a routine ask no computer, then the first file tool sees the current files", async () => {
   const requests: AgentChatRequest[] = [];
-  const h = makeHarness(mkdtempSync(join(tmpdir(), "pol-on-demand-")), (req) => {
+  const h = await makeHarness(mkdtempSync(join(tmpdir(), "pol-on-demand-")), (req) => {
     requests.push(req);
     const answer = { text: "Ready.", model: "mock-model", tokens: 1, cut: false };
     if (req.messages.at(-1)?.content === "List files") return { ...answer, text: "", calls: [listWorkspace] };
@@ -987,7 +990,7 @@ test("an authorized inline image and a routine ask no computer, then the first f
     expect(h.vm.rawCommands).toHaveLength(before);
     expect(h.store.getCheckpointState(job, 3)?.workspaceSeq).toBe(2);
   } finally {
-    h.cleanup();
+    await h.cleanup();
   }
 });
 
@@ -1003,7 +1006,7 @@ test.each(["cancel", "revoke"])("during first activation, %s prevents staging an
   });
   const stage = vi.fn();
   const open = vi.fn();
-  const h = makeHarness(
+  const h = await makeHarness(
     mkdtempSync(join(tmpdir(), "pol-workspace-access-")),
     () => ({
       text: "",
@@ -1037,13 +1040,13 @@ test.each(["cancel", "revoke"])("during first activation, %s prevents staging an
     expect(h.store.getJob(job)?.state).toBe(mode === "cancel" ? "stopped" : "failed");
   } finally {
     proceed();
-    h.cleanup();
+    await h.cleanup();
   }
 });
 
 test("a busy pool retries only workspace setup without replaying the paid model call", async () => {
   const requests: AgentChatRequest[] = [];
-  const h = makeHarness(mkdtempSync(join(tmpdir(), "pol-retry-workspace-")), (req) => {
+  const h = await makeHarness(mkdtempSync(join(tmpdir(), "pol-retry-workspace-")), (req) => {
     requests.push(req);
     return { text: "ok", model: "mock-model", tokens: 5, cut: false, ...(requests.length === 1 ? { calls: [listWorkspace] } : {}) };
   });
@@ -1058,14 +1061,14 @@ test("a busy pool retries only workspace setup without replaying the paid model 
     expect(h.vm.createdVms).toHaveLength(1);
     expect(requests[1]?.messages.at(-1)?.role).toBe("tool");
   } finally {
-    h.cleanup();
+    await h.cleanup();
   }
 });
 
 test("state call reflects CityServiceHub AI provider credentials when legacy agent key slot is empty", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-agent-hub-state-"));
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const cfg = Config({});
   const quota = memoryQuota(() => 10_000);
   const { meter } = quota.register(agentMeter(cfg));
@@ -1104,7 +1107,7 @@ test("state call reflects CityServiceHub AI provider credentials when legacy age
     expect(hubState.provider).toBe("DeepSeek");
   } finally {
     runner.dispose();
-    store.close();
+    await store.close();
     storage.close();
     rmSync(dir, { recursive: true, force: true });
   }
@@ -1115,7 +1118,7 @@ test("apply runs chat turns on demand without a computer, honors bot selection a
   const storage = new Storage(dir);
   const vm = createPiVm(join(dir, "vms"));
   const quota = memoryQuota(() => 10_000);
-  new AgentStore(agentDbPath(dir), "preserve").close();
+  await (await AgentStore.open(agentDbPath(dir), "preserve")).close();
   cityKeys(dir, CITY).write("deepseek", "ds_apply_tok");
 
   vi.stubGlobal("fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
@@ -1277,7 +1280,7 @@ test("apply upgrades legacy checkpoint stores on non-preview cities by default a
     const dir = mkdtempSync(join(tmpdir(), "pol-agent-ckpt-default-"));
     const storage = new Storage(dir);
     const quota = memoryQuota(() => 10_000);
-    new AgentStore(agentDbPath(dir), "preserve").close();
+    await (await AgentStore.open(agentDbPath(dir), "preserve")).close();
     if (envMode !== undefined) vi.stubEnv("POL_AGENT_CHECKPOINTS", envMode);
     else vi.unstubAllEnvs();
     const root = new Context();
@@ -1340,7 +1343,7 @@ test("apply upgrades legacy checkpoint stores on non-preview cities by default a
       await root.use(PolLoader, { modules: { "@pol/svc-agent": async () => svcAgent } });
       await root.loader.create({ id: "agent", name: "@pol/svc-agent", config: baseCfg });
       await root.fiber.dispose();
-      const check = new AgentStore(agentDbPath(dir), "preserve");
+      const check = await AgentStore.open(agentDbPath(dir), "preserve");
       const upgraded = check.workspaceReferences;
       check.close();
       return upgraded;
@@ -1406,7 +1409,7 @@ test("Embassy-disabled assistant plugins block waitForApps instead of parking an
     }
     return { provider: "mock", text: "A coordinator needs to enable Garden in Embassy.", model: "mock-model", tokens: 10, cut: false };
   });
-  const h = makeHarness(
+  const h = await makeHarness(
     dir,
     () => {
       throw new Error("Expected routed call");
@@ -1435,13 +1438,13 @@ test("Embassy-disabled assistant plugins block waitForApps instead of parking an
     expect(systemPrompts[0]).toContain("Disabled in Embassy (cannot be connected via pol_ask_owner):");
     expect(toolMessages.join("\n")).toContain("garden is disabled for assistants in Embassy.");
   } finally {
-    h.cleanup();
+    await h.cleanup();
   }
 });
 
 test("liveness watchdog lets an active multi-step turn exceed wallTimeMs and deliver while stopping a single stalled step", async () => {
   let activeStep = 0;
-  const h = makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-liveness-")), async (req) => {
+  const h = await makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-liveness-")), async (req) => {
     if (req.messages.some((m) => m.content === "Stall silently")) {
       await new Promise<void>((resolve) => req.signal?.addEventListener("abort", () => resolve(), { once: true }));
       return { text: "Unreachable", model: "mock", tokens: 5, cut: false };
@@ -1540,27 +1543,31 @@ test("liveness watchdog lets an active multi-step turn exceed wallTimeMs and del
       stopReason: "wall time limit reached",
     });
   } finally {
-    h.cleanup();
+    await h.cleanup();
   }
 });
 
 test("a writing follow-up supplies actual child state and supports a live read without resubmitting", async () => {
   const requests: AgentChatRequest[] = [];
   let child = "";
-  const h = makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-recap-progress-")), (req) => {
+  const h = await makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-recap-progress-")), (req) => {
     requests.push(req);
+    const lookup = requests.length === 2;
+    const status = requests.length === 3;
+    const base = { model: "mock-model", tokens: 15, cut: false };
+    if (!lookup && !status) return { ...base, text: "Checked." };
     return {
-      text: requests.length === 2 ? "" : "Checked.",
-      model: "mock-model",
-      tokens: 15,
-      cut: false,
-      ...(requests.length === 2
-        ? {
-            calls: [
-              { id: "progress", type: "function", function: { name: "event_materials", arguments: JSON.stringify({ statusJob: child }) } },
-            ],
-          }
-        : {}),
+      ...base,
+      text: "",
+      calls: [
+        {
+          id: lookup ? "discover" : "progress",
+          type: "function",
+          function: lookup
+            ? { name: "tool_search", arguments: JSON.stringify({ query: "event_materials" }) }
+            : { name: "event_materials", arguments: JSON.stringify({ statusJob: child }) },
+        },
+      ],
     };
   });
   const ctx = { asker: ALICE, to: CITY };
@@ -1600,13 +1607,14 @@ test("a writing follow-up supplies actual child state and supports a live read w
     const context = JSON.stringify(requests[1]?.messages);
     expect(context.includes(child)).toBe(true);
     expect(context.includes("failed")).toBe(true);
-    const output = JSON.stringify(requests[2]?.messages.at(-1));
+    expect(requests[2]?.tools?.map((t) => t.function.name)).toContain("pol_event_materials");
+    const output = JSON.stringify(requests[3]?.messages.at(-1));
     expect(output).toContain(child);
     expect(output).toContain("failed");
     expect(output).not.toContain("private error");
     expect(h.store.maxEventSeq(child)).toBe(seq);
     expect(h.store.getJob(child)?.state).toBe("failed");
   } finally {
-    h.cleanup();
+    await h.cleanup();
   }
 });

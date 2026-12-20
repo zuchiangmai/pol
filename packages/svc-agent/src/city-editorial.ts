@@ -73,6 +73,10 @@ export class CityEditorial {
     this.since = scope.store.editorialStart(scope.city, now);
   }
 
+  get enabled() {
+    return !this.disposed && this.scope.enabled();
+  }
+
   dispose() {
     this.disposed = true;
   }

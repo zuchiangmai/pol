@@ -1,8 +1,12 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, statSync, truncateSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
+import { createSession } from "@earendil-works/pi-durable";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { expect, onTestFinished, test } from "vitest";
+import { PolSessionMetaDoc } from "../src/pi-extensions.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 
 const legacy = `
@@ -46,8 +50,8 @@ function source() {
   return { db, path, tables: () => count.get()?.n };
 }
 
-function checkHistory(path: string) {
-  const store = new AgentStore(path);
+async function checkHistory(path: string) {
+  const store = await AgentStore.open(path);
   try {
     const plan = [{ title: "Review", status: "in_progress" }];
     expect(store.getOwnedJob("first", "owner", "a")).toMatchObject({ state: "queued", ask: "Edit", plan, pendingTaskId: 7 });
@@ -65,45 +69,134 @@ function checkHistory(path: string) {
     expect(events.map((e) => e.seq)).toEqual([1, 2, 3, 4]);
     expect(store.eventsAfter("b", 0).map((e) => e.seq)).toEqual([1, 2]);
     expect(JSON.stringify(events)).not.toContain("Private change");
-    const approvals = store.approvalEvents("a");
-    expect(approvals.map((e) => e.seq)).toEqual([3, 4]);
-    expect(approvals[0]?.data).toContain("Private change");
+    expect(events.slice(2).map((e) => e.kind)).toEqual(["approval_req", "approval_res"]);
+    const approval = store.activeApproval("a");
+    expect(approval?.pending.input).toContain("Private change");
+    expect(approval?.decision).toMatchObject({ callId: "call", allow: true });
   } finally {
-    store.close();
+    await store.close();
   }
 }
 
-test("AgentStore retires all six legacy tables and safely reopens a restored source against the same Pi ledger", () => {
+test("AgentStore retires all six legacy tables and safely reopens a restored source against the same Pi ledger", async () => {
   const { db, path, tables } = source();
-  checkHistory(path);
+  await checkHistory(path);
   expect(tables()).toBe(0);
   db.exec(legacy);
-  checkHistory(path);
+  await checkHistory(path);
   expect(tables()).toBe(0);
-  checkHistory(path);
+  await checkHistory(path);
   expect(tables()).toBe(0);
 });
 
-test("an interrupted import preserves its source and can resume without duplicating the first job", () => {
+test("an interrupted import preserves its source and can resume without duplicating the first job", async () => {
   const { db, path, tables } = source();
   db.exec("update agent_events set payload_json='incomplete' where job_id='b' and seq=2");
-  expect(() => new AgentStore(path).close()).toThrow();
+  await expect(AgentStore.open(path)).rejects.toThrow();
   expect(tables()).toBe(6);
   expect(db.prepare("select count(*) n from agent_events").get()?.n).toBe(6);
   db.exec(`update agent_events set payload_json='{"reason":"Cancelled"}' where job_id='b' and seq=2`);
-  checkHistory(path);
+  await checkHistory(path);
   expect(tables()).toBe(0);
 });
 
-test("an existing Pi job with different content blocks legacy source deletion", () => {
+test("an existing Pi job with different content blocks legacy source deletion", async () => {
   const { db, path, tables } = source();
-  checkHistory(path);
+  await checkHistory(path);
   db.exec(legacy);
   db.exec(`update agent_events set payload_json='{"text":"New edit"}' where job_id='a' and seq=1`);
-  expect(() => new AgentStore(path).close()).toThrow();
+  await expect(AgentStore.open(path)).rejects.toThrow();
   expect(tables()).toBe(6);
   expect(db.prepare("select payload_json from agent_events where job_id='a' and seq=1").get()?.payload_json).toContain("New edit");
   db.exec(`update agent_events set payload_json='{"text":"Edit"}' where job_id='a' and seq=1`);
-  checkHistory(path);
+  await checkHistory(path);
   expect(tables()).toBe(0);
+});
+
+async function executingJob() {
+  const { path, db, tables } = source();
+  const pi = createSession(await openNodeSqliteStorage(join(path, "..", "agent", "durable.sqlite")));
+  const { home, marker } = await pi.commit(async (tx) => {
+    const { id } = await tx.createConversation({ ownership: { kind: "ownerless" } });
+    Object.assign(await tx.doc(PolSessionMetaDoc, id), { jobId: "b", city: "second", asker: "caller", owner: "other" });
+    const entry = await tx.appendEntry(id, { kind: "pol.checkpoint", data: { seq: 1 } });
+    return { home: id, marker: entry.id };
+  }, ctx);
+  await pi.close(ctx);
+  db.exec("alter table agent_jobs add column conversation_id integer");
+  db.prepare("update agent_jobs set conversation_id=? where id='b'").run(home);
+  return { path, db, tables, home, marker };
+}
+
+test("legacy SQL binds to the original Pi conversation and preserves terminal state on cold start", async () => {
+  const { path, home, db, tables } = await executingJob();
+  db.exec("update agent_jobs set state='running' where id='a'");
+  for (const state of ["running", "queued"]) {
+    const store = await AgentStore.open(path);
+    try {
+      expect(await store.homeConversation("b")).toBe(home);
+      expect(store.getJob("a")?.state).toBe(state);
+      expect(store.recoverRunning("first", 5)).toEqual(state === "running" ? ["a"] : []);
+      expect(store.recoverRunning("second", 5)).toEqual([]);
+      expect(store.getJob("b")?.state).toBe("stopped");
+      expect(store.eventsAfter("b", 0)).toHaveLength(2);
+      expect(tables()).toBe(0);
+    } finally {
+      await store.close();
+    }
+  }
+});
+
+test.each([
+  "update agent_jobs set owner_did='another' where id='b'",
+  "update agent_jobs set conversation_id=927 where id='b'",
+  "update agent_events set kind='assistant',payload_json=json_object('durableConversation',19,'entryId',97) where job_id='b' and seq=2",
+])("legacy SQL leaves the source intact for invalid Pi references %s", async (statement) => {
+  const { path, db, tables } = await executingJob();
+  db.exec("update agent_jobs set outcome_seq=null where id='b'");
+  db.exec(statement);
+  await expect(AgentStore.open(path).then((store) => store.close())).rejects.toThrow();
+  expect(tables()).toBe(6);
+});
+
+test("case-insensitive SQL sources receive private snapshots of both stores before cleanup", async () => {
+  const { path, db } = source();
+  db.exec("alter table agent_jobs rename to jobs; alter table jobs rename to AGENT_JOBS");
+  await checkHistory(path);
+  const backup = join(path, "..", "agent", "migrations", "pi-native-v1");
+  for (const file of ["host.sqlite", "agent/durable.sqlite"]) expect(statSync(join(backup, file)).mode & 0o777).toBe(0o600);
+  using before = new DatabaseSync(join(backup, "host.sqlite"), { readOnly: true });
+  expect(before.prepare("select count(*) n from agent_jobs").get()?.n).toBe(2);
+});
+
+test.each([true, false])("a checkpoint branch requires the same city and owner, matching = %s", async (matching) => {
+  const { path, db, tables, home, marker } = await executingJob();
+  db.prepare("update agent_checkpoint_states set snapshot_v2_json=json_set(snapshot_v2_json,'$.conversationId',?,'$.entryId',?)").run(
+    home,
+    marker,
+  );
+  if (matching) {
+    db.exec(
+      "update agent_jobs set city='second', owner_did='other' where id='a'; update agent_client_requests set city='second', client_id='branch' where job_id='a'",
+    );
+    const store = await AgentStore.open(path);
+    try {
+      expect(store.getCheckpointState("a", 1)).toMatchObject({ conversationId: home, entryId: marker });
+      expect(await store.homeConversation("a")).not.toBe(home);
+    } finally {
+      await store.close();
+    }
+  } else {
+    await expect(AgentStore.open(path).then((store) => store.close())).rejects.toThrow();
+    expect(tables()).toBe(6);
+  }
+});
+
+test("a truncated backup blocks a retry before the original tables are removed", async () => {
+  const { path, db, tables } = source();
+  await checkHistory(path);
+  db.exec(legacy);
+  truncateSync(join(path, "..", "agent", "migrations", "pi-native-v1", "host.sqlite"));
+  await expect(AgentStore.open(path).then((store) => store.close())).rejects.toThrow();
+  expect(tables()).toBe(6);
 });

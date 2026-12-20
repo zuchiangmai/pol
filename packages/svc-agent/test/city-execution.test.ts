@@ -21,7 +21,7 @@ function delayedReply() {
   return { resolve: send, promise };
 }
 
-function fixture(reply?: (req: AgentChatRequest) => Promise<string>) {
+async function fixture(reply?: (req: AgentChatRequest) => Promise<string>) {
   const dir = mkdtempSync(join(tmpdir(), "pol-city-work-"));
   const quota = new Quota({
     ledger: new QuotaLedger(":memory:"),
@@ -41,8 +41,8 @@ function fixture(reply?: (req: AgentChatRequest) => Promise<string>) {
     tokens: 300,
     cut: false,
   }));
-  function open() {
-    const store = new AgentStore(agentDbPath(dir));
+  async function open() {
+    const store = await AgentStore.open(agentDbPath(dir));
     const { runner } = agentProvider({
       city,
       store,
@@ -74,11 +74,11 @@ function fixture(reply?: (req: AgentChatRequest) => Promise<string>) {
     async function close() {
       runner.dispose();
       await runner.drain();
-      store.close();
+      await store.close();
     }
     return { runner, store, service: runner.work, roster, close };
   }
-  let current = open();
+  let current = await open();
   onTestFinished(async () => {
     await current.close();
     quota.ledger.close();
@@ -96,21 +96,21 @@ function fixture(reply?: (req: AgentChatRequest) => Promise<string>) {
     coordinators,
     restart: async () => {
       await current.close();
-      current = open();
+      current = await open();
       return current;
     },
   };
 }
 
-test("the assigning editor cannot be used for an arbitrary city work request", () => {
-  const f = fixture();
+test("the assigning editor cannot be used for an arbitrary city work request", async () => {
+  const f = await fixture();
   expect(() => f.service.submit({ ...work, agentId: "assigning-editor" })).toThrow();
   expect(f.service.get(work.requestId)).toBeUndefined();
   expect(f.chat).not.toHaveBeenCalled();
 });
 
 test("one city-paid attempt survives reloading without a second charge or a personal session", async () => {
-  const f = fixture();
+  const f = await fixture();
   const ticket = f.service.submit(work);
   expect(f.service.submit(work).job).toBe(ticket.job);
   expect(() => f.service.submit({ ...work, prompt: "Replaced" })).toThrow();
@@ -148,7 +148,7 @@ test("one city-paid attempt survives reloading without a second charge or a pers
 });
 
 test("only the explicitly bound current primary may speak using the supplied evidence alone", async () => {
-  const f = fixture();
+  const f = await fixture();
   const replyTo = { coordinator: owner, bot: "primary" };
   f.roster("");
   expect(f.service.primary(owner)).toBeUndefined();
@@ -178,7 +178,7 @@ test("only the explicitly bound current primary may speak using the supplied evi
 
 test("a revoked work grant blocks the model and a changed primary invalidates an in-flight answer", async () => {
   const gate = delayedReply();
-  const f = fixture(() => gate.promise);
+  const f = await fixture(() => gate.promise);
   f.roster("primary");
   let enabled = true;
   f.service.submit({ ...work, authorized: () => enabled });
@@ -197,7 +197,7 @@ test("a revoked work grant blocks the model and a changed primary invalidates an
 
 test("stop prevents late delivery and leaves unsettled costs visible", async () => {
   const gate = delayedReply();
-  const f = fixture(() => gate.promise);
+  const f = await fixture(() => gate.promise);
   expect(f.service.stop("missing")).toBeUndefined();
   f.service.submit(work);
   await vi.waitFor(() => expect(f.chat).toHaveBeenCalledTimes(1));
@@ -212,7 +212,7 @@ test("stop prevents late delivery and leaves unsettled costs visible", async () 
 });
 
 test("per-task limit applies before the provider can consume funds", async () => {
-  const f = fixture();
+  const f = await fixture();
   f.service.submit({ ...work, budgetMicros: 1 });
   await f.runner.drain();
   expect(f.service.get(work.requestId)).toMatchObject({ state: "failed", text: "", spent: 0 });
@@ -221,7 +221,7 @@ test("per-task limit applies before the provider can consume funds", async () =>
 });
 
 test("public agent follow-ups expire from the receipt store without erasing charges or stage evidence", async () => {
-  const f = fixture();
+  const f = await fixture();
   f.service.submit(work);
   await f.runner.drain();
   const follow = { ...work, requestId: "follow-up", groupMessage: true };

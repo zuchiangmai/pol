@@ -81,7 +81,7 @@ async function putRecord(
   return cid;
 }
 
-function makeFullHarness(
+async function makeFullHarness(
   dir: string,
   script: (req: AgentChatRequest) => Promise<AgentChatAnswer> | AgentChatAnswer,
   opts?: {
@@ -94,7 +94,7 @@ function makeFullHarness(
   const vm = createPiVm(join(dir, "vms"), opts?.piBinDir ? { piBinDir: opts.piBinDir } : {});
   const sandbox = vm.sandbox(opts?.sandbox ?? {});
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const cfg = Config({ who: "anyone" });
   const quota = memoryQuota(() => 10_000);
   const { meter } = quota.register(agentMeter(cfg));
@@ -142,7 +142,7 @@ function makeFullHarness(
     cleanup: async () => {
       runner.dispose();
       await sandbox.dispose?.();
-      store.close();
+      await store.close();
       storage.close();
       rmSync(dir, { recursive: true, force: true });
     },
@@ -173,9 +173,9 @@ const HOST_TOOLS = [
 ];
 const BOT_TOOLS = ["personal_memory", "routine_save"];
 
-function writeToolHarness(...writes: Array<{ readonly path: string; readonly content: string }>) {
+async function writeToolHarness(...writes: Array<{ readonly path: string; readonly content: string }>) {
   const requests: AgentChatRequest[] = [];
-  const h = makeFullHarness(mkdtempSync(join(tmpdir(), "pol-city-skills-")), (req) => {
+  const h = await makeFullHarness(mkdtempSync(join(tmpdir(), "pol-city-skills-")), (req) => {
     const item = writes.shift();
     requests.push(req);
     const result = { model: "mock-model", tokens: 20, cut: false };
@@ -230,7 +230,7 @@ test("an eligible custom personal bot can read the shared editorial skills and s
     ...template.steps.map((step, i) => `${i + 1}. ${step}`),
     "",
   ].join("\n");
-  const h = writeToolHarness({ path: `${BOT_SKILL_DIR}/custom-event-recap/SKILL.md`, content: customDoc });
+  const h = await writeToolHarness({ path: `${BOT_SKILL_DIR}/custom-event-recap/SKILL.md`, content: customDoc });
   try {
     const started = await h.provider.call("start", { ask: "Keep the event recap method.", bot, owner: ALICE, plugins: ["archive"] }, user);
     const job = String(started.job);
@@ -281,7 +281,7 @@ test("an eligible custom personal bot can read the shared editorial skills and s
 test("invalid SKILL.md slugs, missing frontmatter, or disable-model-invocation directives are rejected and reverted", async () => {
   const bot = "community-editor";
   const user = { asker: ALICE, to: CITY };
-  const h = writeToolHarness(
+  const h = await writeToolHarness(
     { path: `${BOT_SKILL_DIR}/BAD_SLUG/SKILL.md`, content: "---\nname: bad\ndescription: Invalid dir\n---\n\n1. Step\n" },
     { path: `${BOT_SKILL_DIR}/no-frontmatter/SKILL.md`, content: "# Missing frontmatter\n\n1. Step\n" },
     {
@@ -312,7 +312,7 @@ test.each([
 ])(
   "private writing without Archive access gets only style guidance in $owner / $plugins / $uses",
   async (scope) => {
-    const h = writeToolHarness({ path: "check.txt", content: "check" });
+    const h = await writeToolHarness({ path: "check.txt", content: "check" });
     try {
       await h.provider.call("start", { ask: "Inspect workspace.", bot: "content", ...scope }, { asker: ALICE, to: CITY });
       await h.runner.drain();
@@ -333,7 +333,7 @@ test.each([
 
 test("neither chat nor prior approval enables legacy event triggers or edits a city routine", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-event-routine-"));
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const tool = createBuiltinTools({ getSandbox: () => undefined, sandboxTimeoutMs: 1000, store }).find((t) => t.name === "routine_save");
   if (!tool) throw new Error("Missing routine_save");
   const ctx = {
@@ -385,7 +385,7 @@ test("neither chat nor prior approval enables legacy event triggers or edits a c
     await tool.execute({ name: regular.name, prompt: regular.prompt, schedule: regular.schedule }, personal);
     expect(store.listRoutines(CITY, ALICE)).toMatchObject([{ owner: ALICE, schedule: regular.schedule }]);
   } finally {
-    store.close();
+    await store.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -530,7 +530,7 @@ test("Pi runs compact MCP in the job VM and rechecks the installed CLI and read 
   writeFileSync(cli, `#!/bin/sh\necho "$1" >> "${log}"\nexec node "${repo}/apps/cli/bin/pol.mjs" "$@"\n`, { mode: 0o755 });
   const requests: AgentChatRequest[] = [];
   const steps: [string, object][] = [];
-  const h = makeFullHarness(
+  const h = await makeFullHarness(
     dir,
     (req) => {
       requests.push(req);
@@ -658,7 +658,7 @@ test("a live plugin refresh removes access immediately even when the job is stil
   const pending = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const h = makeFullHarness(mkdtempSync(join(tmpdir(), "pol-live-grants-")), async () => {
+  const h = await makeFullHarness(mkdtempSync(join(tmpdir(), "pol-live-grants-")), async () => {
     await pending;
     return complete;
   });
@@ -680,7 +680,7 @@ test("Cordis tools reach Pi with the command schema and disappear on unload with
   const root = new Context();
   const calls = vi.fn();
   const requests: AgentChatRequest[] = [];
-  const h = makeFullHarness(mkdtempSync(join(tmpdir(), "pol-agent-tool-")), (req) => {
+  const h = await makeFullHarness(mkdtempSync(join(tmpdir(), "pol-agent-tool-")), (req) => {
     requests.push(req);
     return requests.length === 1 ? { ...complete, calls: [calendarCall] } : complete;
   });
@@ -720,11 +720,63 @@ test("Cordis tools reach Pi with the command schema and disappear on unload with
   }
 });
 
+test("native tool search loads only granted command schemas and forgets unmounted commands", async () => {
+  const root = new Context();
+  const requests: AgentChatRequest[] = [];
+  const run = vi.fn(async () => ({ ok: true as const, data: { status: "published" } }));
+  const h = await makeFullHarness(mkdtempSync(join(tmpdir(), "pol-agent-discovery-")), (req) => {
+    requests.push(req);
+    const names = req.tools?.map((tool) => tool.function.name);
+    if (names?.includes("pol_calendar_summary") && !req.messages.some((m) => m.tool_call_id === "invoke"))
+      return { ...complete, calls: [{ id: "invoke", type: "function", function: { name: "pol_calendar_summary", arguments: "{}" } }] };
+    if (names?.includes("tool_search") && !req.messages.some((m) => m.tool_call_id === "discover"))
+      return {
+        ...complete,
+        calls: [{ id: "discover", type: "function", function: { name: "tool_search", arguments: '{"query":"calendar_summary"}' } }],
+      };
+    return complete;
+  });
+  try {
+    const service = new AgentToolsService(root, h.tools, CITY);
+    const remove = service.register({
+      plugin: "calendar",
+      name: "calendar_summary",
+      who: "resident",
+      capability: "records",
+      command: {
+        doc: "Summarize a calendar with optional date filters.",
+        effect: "read",
+        args: { type: "map", fields: Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`include${i}`, { type: "string" }])) },
+        run,
+      },
+    });
+    const attempt = async (plugins: string[]) => {
+      requests.length = 0;
+      await h.provider.call("start", { ...calendarJob, plugins }, calendarCaller);
+      await h.runner.drain();
+      expect(JSON.stringify(requests[0]?.tools)).not.toContain("calendar_summary");
+      return JSON.stringify(requests.at(-1)?.tools);
+    };
+    expect(await attempt(["calendar"])).toContain("pol_calendar_summary");
+    expect(requests[0]?.tools?.map((t) => t.function.name)).toContain("tool_search");
+    expect(requests).toHaveLength(3);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(await attempt(["archive"])).not.toContain("calendar_summary");
+    expect(JSON.stringify(requests.at(-1)?.messages.filter((m) => m.role === "tool"))).not.toContain("Summarize a calendar");
+    remove();
+    expect(await attempt(["calendar"])).not.toContain("calendar_summary");
+    expect(run).toHaveBeenCalledTimes(1);
+  } finally {
+    await root.fiber.dispose();
+    await h.cleanup();
+  }
+});
+
 test("new tools obey the city profile's plugin grants", async () => {
   const root = new Context();
   const calls = vi.fn();
   const seen: string[] = [];
-  const h = makeFullHarness(mkdtempSync(join(tmpdir(), "pol-agent-profile-")), (req) => {
+  const h = await makeFullHarness(mkdtempSync(join(tmpdir(), "pol-agent-profile-")), (req) => {
     seen.push(JSON.stringify(req.tools));
     return seen.length === 2 ? { ...complete, calls: [calendarCall] } : complete;
   });
@@ -772,7 +824,7 @@ test("the runtime rechecks caller access and the live Cordis tool instance acros
   const vm = createPiVm(join(dir, "vms"));
   const sandbox = vm.sandbox();
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const cfg = Config({ who: "anyone" });
   const { meter } = memoryQuota(() => 50_000).register(agentMeter(cfg));
   const tools = new ToolRegistry(
@@ -845,7 +897,7 @@ test("the runtime rechecks caller access and the live Cordis tool instance acros
     await root.fiber.dispose();
     runner.dispose();
     await sandbox.dispose?.();
-    store.close();
+    await store.close();
     storage.close();
     rmSync(dir, { recursive: true, force: true });
   }
@@ -855,7 +907,7 @@ test.each([false, true])("approval authorizes only the original Cordis command (
   const root = new Context();
   const calls = vi.fn();
   let turn = 0;
-  const h = makeFullHarness(mkdtempSync(join(tmpdir(), "pol-agent-approval-")), () =>
+  const h = await makeFullHarness(mkdtempSync(join(tmpdir(), "pol-agent-approval-")), () =>
     turn++ === 0 ? { ...complete, calls: [calendarCall] } : complete,
   );
   try {
@@ -883,7 +935,7 @@ test.each([false, true])("approval authorizes only the original Cordis command (
 
 test("pi-durable exposes the live host schemas only within the session profile, web, bot and pass gates", async () => {
   const requests: AgentChatRequest[] = [];
-  const h = makeFullHarness(mkdtempSync(join(tmpdir(), "pi-tool-schemas-")), (req) => {
+  const h = await makeFullHarness(mkdtempSync(join(tmpdir(), "pi-tool-schemas-")), (req) => {
     requests.push(req);
     return complete;
   });
@@ -954,12 +1006,12 @@ test("every builtin host tool is bridged into pi-durable, and /workspace path bo
   expect(() => resolveWorkspacePath(".", false)).toThrow(/file path inside \/workspace is required/);
 });
 
-test("multi-turn pi job keeps one cloud computer across write, edit, bash, read, and a say() follow-up, then removes it on stop()", async () => {
+test("multi-turn pi job keeps one cloud computer across write, edit, bash, read, and a say() follow-up, then keeps the shared computer on stop()", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-agent-session-vm-"));
   let step = 0;
   const observedToolMessages: string[] = [];
 
-  const h = makeFullHarness(dir, (req) => {
+  const h = await makeFullHarness(dir, (req) => {
     step++;
     observedToolMessages.push(...req.messages.filter((m) => m.role === "tool").map((m) => m.content));
     if (step === 1) {
@@ -1056,7 +1108,7 @@ test("multi-turn pi job keeps one cloud computer across write, edit, bash, read,
 
     await h.provider.call("stop", { job: jobId }, { asker: ALICE, to: CITY });
     expect(h.vm.createdVms.length).toBe(1);
-    expect(h.vm.removedVms).toEqual([h.vm.createdVms[0]]);
+    expect(h.vm.removedVms).toEqual([]);
   } finally {
     await h.cleanup();
   }
@@ -1117,7 +1169,7 @@ test("search_records paginates and list_services shows only available service ca
     ),
   );
 
-  const h = makeFullHarness(
+  const h = await makeFullHarness(
     dir,
     async () => ({
       text: "done",
@@ -1177,6 +1229,20 @@ test("search_records paginates and list_services shows only available service ca
     const bobOnly = asObject(await searchTool.execute({ by: BOB, type: "me/private" }, ctx));
     expect(bobOnly?.records).toEqual([]);
 
+    await putRecord(h.storage, ALICE, CITY, "note/item", "personal", { visibility: "private" }, 2_002);
+    const delegated = { ...ctx, owner: ALICE, holder: BOB, cap: "pass" };
+    const get = h.tools.get("get_record");
+    for (const [type, key] of [
+      ["me/private", "secret-1"],
+      ["note/item", "personal"],
+    ] as const) {
+      const record = { by: ALICE, type, key };
+      expect(await get?.execute(record, ctx)).toMatchObject({ found: true });
+      expect(await get?.execute(record, delegated)).toMatchObject({ found: false });
+      expect(await searchTool.execute({ by: ALICE, type }, delegated)).toMatchObject({ records: [] });
+    }
+    expect(await get?.execute({ by: BOB, type: "note/item", key: "item-01" }, delegated)).toMatchObject({ found: true });
+
     const listSvcTool = h.tools.get("list_services");
     if (!listSvcTool) throw new Error("missing list_services");
     const listedForAlice = asObject(await listSvcTool.execute({}, ctx));
@@ -1194,7 +1260,7 @@ test("search_records paginates and list_services shows only available service ca
 test("finished pi job keeps its cloud computer alive briefly for follow-ups, then expires it after the idle TTL", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-agent-idle-ttl-"));
   let callIdx = 0;
-  const h = makeFullHarness(
+  const h = await makeFullHarness(
     dir,
     () => {
       callIdx++;
@@ -1224,7 +1290,7 @@ test("finished pi job keeps its cloud computer alive briefly for follow-ups, the
     expect(h.vm.createdVms.length).toBe(1);
     expect(h.vm.removedVms.length).toBe(0);
     const workspace = h.vm.vmDirs.get(h.vm.createdVms[0] ?? "")?.workspace ?? "";
-    expect(readFileSync(join(workspace, "hello.txt"), "utf8")).toBe("hi\n");
+    expect(readFileSync(join(workspace, "bots", `.task-${started.job}`, "hello.txt"), "utf8")).toBe("hi\n");
 
     const release = `rm ${h.vm.createdVms[0]}`;
     await vi.advanceTimersByTimeAsync(59);
@@ -1323,7 +1389,7 @@ test("pi-models and pi-durable accept pol-* host plugin tools by both canonical 
   const root = new Context();
   const requests: AgentChatRequest[] = [];
   let step = 0;
-  const h = makeFullHarness(mkdtempSync(join(tmpdir(), "pol-agent-pol-prefix-")), (req) => {
+  const h = await makeFullHarness(mkdtempSync(join(tmpdir(), "pol-agent-pol-prefix-")), (req) => {
     requests.push(req);
     step += 1;
     if (step === 1) {
@@ -1476,7 +1542,7 @@ test("deliver_draft rejects malformed Archive drafts before saving", async () =>
 
 test("deliver_draft rejects empty shells, manuscript dumps and meta-memo leads, and parses markdown fallback", async () => {
   let step = 0;
-  const h = makeFullHarness(mkdtempSync(join(tmpdir(), "pol-agent-deliver-guard-")), () => {
+  const h = await makeFullHarness(mkdtempSync(join(tmpdir(), "pol-agent-deliver-guard-")), () => {
     step += 1;
     if (step === 1) {
       return {
@@ -1562,7 +1628,7 @@ test("deliver_draft rejects empty shells, manuscript dumps and meta-memo leads, 
 
 test("a personal bot cannot claim a new site is ready after skipping the designer and receiving a refused Garden receipt", async () => {
   const requests: AgentChatRequest[] = [];
-  const h = makeFullHarness(mkdtempSync(join(tmpdir(), "pol-garden-review-")), (req) => {
+  const h = await makeFullHarness(mkdtempSync(join(tmpdir(), "pol-garden-review-")), (req) => {
     requests.push(req);
     const result = { model: "mock-model", tokens: 20, cut: false };
     if (requests.length > 1) return { ...result, text: "The new site is ready." };
@@ -1701,7 +1767,7 @@ test.each([true, false])("Pi answers a public week query on Host Storage without
     ["describe", { app: "events", command: "list" }],
     ["call", { tool: "events.list", arguments: { from: 100_000, until: 200_000, tab: "city" } }],
   ];
-  const h = makeFullHarness(
+  const h = await makeFullHarness(
     dir,
     (req) => {
       requests.push(req);
@@ -1812,7 +1878,7 @@ test("Host codemode queries public events and formats results in QuickJS without
   const dir = mkdtempSync(join(tmpdir(), "pol-host-codemode-"));
   const requests: AgentChatRequest[] = [];
   let step = 0;
-  const h = makeFullHarness(dir, (req) => {
+  const h = await makeFullHarness(dir, (req) => {
     requests.push(req);
     step++;
     if (step === 1) {
@@ -1888,7 +1954,7 @@ test("POL_AGENT_STREAM=0 suppresses liveDraft even on a single-candidate route w
     vi.stubEnv("POL_AGENT_STREAM", mode);
     const dir = mkdtempSync(join(tmpdir(), `pol-stream-gate-${mode}-`));
     const observedDrafts: Array<string | undefined> = [];
-    const h = makeFullHarness(dir, (req) => {
+    const h = await makeFullHarness(dir, (req) => {
       req.onDelta?.("Hel");
       observedDrafts.push(h.runner.getLiveDraft(req.user));
       req.onDelta?.("lo");
@@ -1917,7 +1983,7 @@ test("Host codemode bounds memory and caps nested tool calls at 32", async () =>
   const dir = mkdtempSync(join(tmpdir(), "pol-host-codemode-bounds-"));
   const requests: AgentChatRequest[] = [];
   let step = 0;
-  const h = makeFullHarness(dir, (req) => {
+  const h = await makeFullHarness(dir, (req) => {
     requests.push(req);
     step += 1;
     if (step === 1) {

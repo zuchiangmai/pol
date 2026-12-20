@@ -10,6 +10,7 @@ import {
   creatorFields,
   defineCommands,
   type NextStepResolver,
+  paginateEventItems as paginateItems,
   RECAP_SUBTITLE_MAX,
   recordCodeMap,
   resolveRecordSlug,
@@ -60,6 +61,8 @@ interface PostCommandOps {
     scheduledAt?: number,
     targets?: readonly DraftTarget[],
     relations?: PostRelations,
+    media?: MediaAttachment,
+    format?: "short" | "article",
   ): Promise<string>;
   saveDraft(draft: PostDraft): Promise<void>;
   duplicateDraft(draftId: string): Promise<string>;
@@ -427,33 +430,6 @@ type RetOf<D> = {
 const LIMIT_ARG = s.optional(s.doc(s.int(), "Maximum number of items to return"));
 const CURSOR_ARG = s.optional(s.doc(s.string(256), "Pagination cursor from a previous call"));
 
-function paginateItems<T>(
-  all: readonly T[],
-  limit: number | undefined,
-  cursor: string | undefined,
-  keyOf?: (item: T) => string,
-): { readonly items: readonly T[]; readonly nextCursor?: string } {
-  const trimmed = cursor?.trim() ?? "";
-  if (limit === undefined && trimmed === "") return { items: all };
-  let start = 0;
-  if (trimmed !== "") {
-    const byKey = keyOf ? all.findIndex((item) => keyOf(item) === trimmed) : -1;
-    if (byKey >= 0) {
-      start = byKey + 1;
-    } else {
-      const m = /^(?:offset:)?(\d+)$/.exec(trimmed);
-      start = m ? Math.min(all.length, Number.parseInt(m[1] ?? "0", 10)) : all.length;
-    }
-  }
-  const cap = limit !== undefined ? Math.max(1, Math.trunc(limit)) : undefined;
-  const items = cap !== undefined ? all.slice(start, start + cap) : all.slice(start);
-  const end = start + items.length;
-  if (end >= all.length || items.length === 0) return { items };
-  const last = items.at(-1);
-  const token = keyOf && last !== undefined ? keyOf(last) : String(end);
-  return { items, nextCursor: token !== "" ? token : String(end) };
-}
-
 function multiPageWindow(
   lengths: readonly number[],
   limit: number | undefined,
@@ -751,7 +727,7 @@ export function postCommands(ops: PostCommandOps) {
           const list = (platform ? snap.platforms.filter((p) => p.platform === platform) : snap.platforms).map((p) =>
             serializePlatform(p, snap),
           );
-          const page = paginateItems(list, limit, cursor, (p) => p.platform);
+          const page = paginateItems(list, limit === undefined ? undefined : Math.max(1, limit), cursor, (p) => p.platform);
           return {
             ok: true,
             data: {
@@ -767,6 +743,8 @@ export function postCommands(ops: PostCommandOps) {
       doc: "Create a new multi-platform post draft.",
       effect: "write",
       args: s.object({
+        media: s.optional(s.doc(mediaAttachmentSchema, "A stored attachment for the first segment.")),
+        format: s.optional(s.doc(draftFormatSchema, "Choose a short post or an article")),
         ...relationFields,
         text: s.optional(s.doc(s.string(5000), "Initial post text, up to 5,000 characters. Ignored when segments are supplied.")),
         segments: s.optional(s.doc(s.array(s.string(5000), 25), "Up to 25 thread entries in order, each up to 5,000 characters")),
@@ -780,7 +758,14 @@ export function postCommands(ops: PostCommandOps) {
         guard("Check local device storage and retry post.create.", async () => {
           await ops.readStudio();
           const relations = { ...relationsOf(args), ...updatedCredits({}, args) };
-          const id = await ops.createDraft(args.segments ?? args.text ?? "", args.scheduledAt, args.targets, relations);
+          const id = await ops.createDraft(
+            args.segments ?? args.text ?? "",
+            args.scheduledAt,
+            args.targets,
+            relations,
+            args.media,
+            args.format,
+          );
           return { ok: true, data: await created(id) };
         }),
     }),
@@ -928,11 +913,11 @@ export function postCommands(ops: PostCommandOps) {
         }),
     }),
     uploadMedia: cmd({
-      doc: "Store raw image or video bytes in local device storage and return a media attachment reference.",
+      doc: "Store raw image, audio or video bytes in local device storage and return a media attachment reference.",
       effect: "write",
       args: s.object({
-        bytes: s.doc(s.bytes(64 * 1024 * 1024), "Raw image or video bytes"),
-        mime: s.doc(s.text(80), "Media MIME type (image/* or video/*)"),
+        bytes: s.doc(s.bytes(64 * 1024 * 1024), "Raw image, audio or video bytes"),
+        mime: s.doc(s.text(80), "Media MIME type (image/*, audio/* or video/*)"),
         alt: s.optional(s.doc(s.string(1000), "Accessible description of the media, up to 1,000 characters")),
         origin: s.optional(s.doc(mediaOriginSchema, "Source of the media file, from Archive, the personal Pod or this device")),
         fromRef: s.optional(s.doc(s.string(256), "Source material reference for the attachment")),
@@ -945,7 +930,7 @@ export function postCommands(ops: PostCommandOps) {
       }),
       ret: mediaAttachmentSchema,
       run: (args) =>
-        guard("Ensure media MIME is image/* or video/* within size limits and retry post.uploadMedia.", async () => {
+        guard("Ensure media MIME is image/*, audio/* or video/* within size limits and retry post.uploadMedia.", async () => {
           const opts = {
             ...(args.origin !== undefined ? { origin: args.origin } : {}),
             ...(args.fromRef !== undefined ? { fromRef: args.fromRef } : {}),
@@ -1521,7 +1506,7 @@ export function postCommands(ops: PostCommandOps) {
       run: ({ itemId, limit, cursor }) =>
         guard("Verify material item ID and retry post.loadTapeQuotes.", async () => {
           await ops.readStudio();
-          const page = paginateItems(await ops.loadTapeQuotes(itemId), limit, cursor);
+          const page = paginateItems(await ops.loadTapeQuotes(itemId), limit === undefined ? undefined : Math.max(1, limit), cursor);
           return {
             ok: true,
             data: {
@@ -1621,7 +1606,7 @@ export function postCommands(ops: PostCommandOps) {
       run: ({ itemId, preferredLang, limit, cursor }) =>
         guard("Verify material item ID and retry post.loadDeckChapters.", async () => {
           const allChapters = ops.loadDeckChapters ? await ops.loadDeckChapters(itemId, preferredLang) : [];
-          const page = paginateItems(allChapters, limit, cursor);
+          const page = paginateItems(allChapters, limit === undefined ? undefined : Math.max(1, limit), cursor);
           return {
             ok: true,
             data: {
@@ -1646,6 +1631,9 @@ export function postCommands(ops: PostCommandOps) {
           s.doc(s.array(targetSchema, 32), "Up to 32 publishing targets with platform, owner, account ID and optional holder DID"),
         ),
         preferredLang: s.optional(s.doc(s.string(40), "Preferred language tag. A different edition may be used if unavailable.")),
+        exactLang: s.optional(
+          s.doc(s.boolean(), "Require the selected manuscript in this language. Do not fall back to another translation."),
+        ),
       }),
       ret: s.object({ id: s.string(), code: s.string() }),
       run: (args) =>
@@ -1666,6 +1654,7 @@ export function postCommands(ops: PostCommandOps) {
                 ...(Object.keys(numericSlideTexts).length > 0 ? { slideTexts: numericSlideTexts } : {}),
                 ...(args.targets ? { targets: args.targets } : {}),
                 ...(args.preferredLang ? { preferredLang: args.preferredLang } : {}),
+                ...(args.exactLang ? { exactLang: true } : {}),
               })
             : await ops.createDraftFromRefs([args.itemId]);
           return { ok: true, data: await created(id) };

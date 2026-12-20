@@ -57,7 +57,7 @@ function tool(name: string, id: string, args: unknown) {
 async function contentCity(script: "articles" | "notice" | "apps" = "articles") {
   const dir = mkdtempSync(join(tmpdir(), "pol-content-"));
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const secret = randomSecretKey();
   const signer = secretKeySigner(secret);
   const citySigner = secretKeySigner(randomSecretKey());
@@ -115,6 +115,14 @@ async function contentCity(script: "articles" | "notice" | "apps" = "articles") 
           if (hasArticle && prompt.includes("Find session notes") && input.messages.at(-1)?.role !== "tool") {
             return { ...base, calls: [tool("search_records", "notes", { type: "arc/item", limit: 3 })] };
           }
+          if (
+            hasArticle &&
+            tools.at(-1)?.includes("tool_search") &&
+            !tools.at(-1)?.includes("pol_event_materials") &&
+            input.messages.at(-1)?.tool_call_id !== "discover"
+          ) {
+            return { ...base, calls: [tool("tool_search", "discover", { query: "event_materials" })] };
+          }
           return { ...base, text: "Done." };
         }
         if (script === "notice") {
@@ -161,7 +169,7 @@ async function contentCity(script: "articles" | "notice" | "apps" = "articles") 
   onTestFinished(async () => {
     for (const root of devices) await root.fiber.dispose();
     runner.dispose();
-    store.close();
+    await store.close();
     quota.ledger.close();
     storage.close();
     rmSync(dir, { recursive: true, force: true });

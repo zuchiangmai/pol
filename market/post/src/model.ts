@@ -151,6 +151,7 @@ export interface CreateDeckDraftInput {
   readonly slideTexts?: Readonly<Record<number, string>>;
   readonly targets?: readonly DraftTarget[];
   readonly preferredLang?: string;
+  readonly exactLang?: boolean;
 }
 
 export const RECEIPT_CHANNEL_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;

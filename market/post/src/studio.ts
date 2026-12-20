@@ -430,6 +430,20 @@ function sameEventRow(a: PostEventRow, b: PostEventRow): boolean {
 }
 
 function isBlankDraft(d: PostDraft): boolean {
+  if (
+    d.pinned ||
+    d.submitted ||
+    d.withdrawn ||
+    d.outcomes?.length ||
+    d.caption ||
+    d.tag ||
+    d.title ||
+    d.subtitle ||
+    d.lead ||
+    d.editionSource ||
+    d.lang
+  )
+    return false;
   if (d.scheduledAt !== undefined || d.creator || d.creditText || d.contributor || d.translator || d.agent || d.event || d.from?.length)
     return false;
   if (d.format === "article") return !draftHasArticleContent(d);
@@ -1697,28 +1711,34 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
       const { drafts, recaps } = localCell.getSnapshot();
       return alive && drafts.includes(draft) && matchesPersonalRecap(draft, recaps, ctx.city.now(), job, version);
     },
-    async createDraft(initial = "", scheduledAt, targets, relations = {}) {
+    async createDraft(initial = "", scheduledAt, targets, relations = {}, media, format) {
       await loaded;
       const snap = localCell.getSnapshot();
       const rawTexts = typeof initial === "string" ? [initial] : [...initial];
       const hasInitialContent = rawTexts.some((t) => t.trim().length > 0);
-      if (!hasInitialContent && scheduledAt === undefined) {
-        const existingBlank = snap.drafts.find(isBlankDraft);
-        if (existingBlank) {
-          await putDraft({ ...existingBlank, ...relations, ...(targets ? { targets: [...targets] } : {}) });
-          return existingBlank.id;
-        }
+      if (media && format === "article") throw refusal("Use an article block for this attachment.");
+      if (!media && !hasInitialContent && scheduledAt === undefined) {
+        const desired = new Set((targets ?? defaultTargets(platformsNow())).map(targetKey));
+        const existingBlank = snap.drafts.find(
+          (d) =>
+            isBlankDraft(d) &&
+            (d.format ?? "short") === (format ?? "short") &&
+            d.targets.length === desired.size &&
+            d.targets.every((t) => desired.has(targetKey(t))),
+        );
+        if (existingBlank && Object.keys(relations).length === 0) return existingBlank.id;
       }
       const now = ctx.clock.now();
       const segments: ThreadSegment[] = (rawTexts.length > 0 ? rawTexts : [""]).slice(0, 25).map((text, idx) => ({
         id: newKey(now + idx, `seg${idx + 1}`),
         text: text.slice(0, 5000),
-        media: [],
+        media: media && idx === 0 ? [media] : [],
       }));
       const draft: PostDraft = {
         ...defaultDraft(now, platformsNow(), localCell.getSnapshot().drafts),
         ...relations,
         segments,
+        ...(format === "article" ? { format, blocks: [] } : {}),
         ...(targets ? { targets: [...targets] } : {}),
         ...(scheduledAt !== undefined ? { scheduledAt: Math.round(scheduledAt), submitted: false } : {}),
       };
@@ -3164,6 +3184,14 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
       }
       const now = ctx.clock.now();
       const event = materialEvent(item);
+      if (
+        input.exactLang &&
+        (!input.preferredLang ||
+          !hydratedArticle ||
+          chosenLang !== input.preferredLang ||
+          (hydratedArticle.lang && hydratedArticle.lang !== input.preferredLang))
+      )
+        throw refusal("This language version is unavailable. Refresh the article and try again.");
       const base = defaultDraft(now, platformsNow(), localCell.getSnapshot().drafts);
       if (item.publication && !item.article) {
         const pub = archivedPublication(item);

@@ -1,6 +1,7 @@
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { description } from "@pol/contract/svc/agent";
 import { Storage } from "@pol/host";
 import { asArray, asObject, KeyState, memoryQuota, ProviderError } from "@pol/svc-kit";
@@ -8,6 +9,7 @@ import { bodyCid, encode, randomSecretKey, recordCid, retOf, secretKeySigner, si
 import { afterEach, expect, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
+import { routineSlot } from "../src/routine-schedule.ts";
 import { ORCA_UNTRUSTED_RECORDS_PREAMBLE } from "../src/routines.ts";
 import type { AgentChatAnswer, AgentChatRequest } from "../src/runner.ts";
 import { exeDevSandbox, type SandboxBackend } from "../src/sandbox.ts";
@@ -42,7 +44,8 @@ async function putTestRecord(
   key: string,
   body: ValueMap,
   at: number,
-): Promise<void> {
+  headerOnly = false,
+) {
   const signer = secretKeySigner(randomSecretKey());
   const bytes = encode(body);
   const bCid = bodyCid(body);
@@ -62,8 +65,9 @@ async function putTestRecord(
   const headerBytes = encode(header);
   storage.write(() => {
     storage.catalog.add(cid, headerBytes, header, false);
-    storage.catalog.putBody(by, bCid, bytes);
+    if (!headerOnly) storage.catalog.putBody(by, bCid, bytes);
   }, at);
+  return header;
 }
 
 test("1) continuous (owner, bot) Home Session persists .tar.zst workspace across VM teardowns, stages follow-up say attachments, exposes live draftText + pollMs, and prunes checkpoints above keepCount=6", async () => {
@@ -71,7 +75,7 @@ test("1) continuous (owner, bot) Home Session persists .tar.zst workspace across
   const vmRoot = makeTempDir("pol-bot-vms-");
   const vmMock = createPiVm(vmRoot);
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const checkpoints = new LocalDiskCheckpointStore(dir);
   const cfg = Config({});
   const { meter } = memoryQuota(() => 500_000).register(agentMeter(cfg));
@@ -370,7 +374,7 @@ test("1) continuous (owner, bot) Home Session persists .tar.zst workspace across
   } finally {
     runner.dispose();
     await sandbox.dispose?.();
-    store.close();
+    await store.close();
     storage.close();
   }
 }, 30_000);
@@ -380,7 +384,7 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
   const vmRoot = makeTempDir("pol-bot-mem-vms-");
   const vmMock = createPiVm(vmRoot);
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const cfg = Config({});
   const { meter } = memoryQuota(() => 500_000).register(agentMeter(cfg));
 
@@ -662,18 +666,18 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
   } finally {
     runner.dispose();
     await sandbox.dispose?.();
-    store.close();
+    await store.close();
     storage.close();
   }
 }, 30_000);
 
-function eventRoutines() {
-  const dir = makeTempDir("pol-routine-batch-");
+async function eventRoutines(options?: { dir: string; now: () => number; allowed: () => boolean }) {
+  const dir = options?.dir ?? makeTempDir("pol-routine-batch-");
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const vm = createPiVm(join(dir, "vm"));
   const sandbox = vm.sandbox();
-  const config = Config({});
+  const config = Config({ cityEditorial: false });
   const { meter } = memoryQuota(() => 500_000).register(agentMeter(config));
   let clock = 10_000;
   const prompts: string[] = [];
@@ -696,24 +700,283 @@ function eventRoutines() {
     },
     getSandbox: () => sandbox,
     getPublicGateUrl: vm.getPublicGateUrl,
-    is: (asker) => asker === ALICE,
-    now: () => ++clock,
+    is: (asker) => asker === ALICE && (options?.allowed() ?? true),
+    now: options?.now ?? (() => ++clock),
   });
   vm.attach(gate);
   const save = (bot: string) => routines.save(ALICE, { bot, name: bot, prompt: "Catalog these.", eventType: "arc/item" });
   const put = (index: number, at: number) =>
     putTestRecord(storage, BOB, CITY, "arc/item", `item-${index}`, { title: `Entry ${index}` }, at);
-  const close = () => {
+  const close = async () => {
     routines.dispose();
     runner.dispose();
     storage.close();
-    store.close();
+    await store.close();
   };
-  return { provider, runner, routines, store, vm, prompts, save, put, close };
+  const failure = vi.fn();
+  if (options) {
+    runner.ensureHarness();
+    await routines.start(failure);
+  }
+  return { provider, runner, routines, store, storage, vm, prompts, save, put, close, failure, harness: store.runtime.harness };
 }
 
+test("Croner finds local weekdays, catches up today only and fires once across daylight-saving transitions", () => {
+  const timezone = "America/New_York";
+  const slot = (schedule: string, instant: string, lastCursor?: string) =>
+    routineSlot({ schedule, timezone, ...(lastCursor ? { lastCursor } : {}) }, Date.parse(instant));
+  expect(slot("weekdays:08:00", "2026-03-07T12:00:00Z")).toMatchObject({ due: false, nextAt: Date.parse("2026-03-09T12:00:00Z") });
+  expect(slot("weekly:0:02:30", "2026-03-08T06:59:59.999Z")).toMatchObject({ due: false, nextAt: Date.parse("2026-03-08T07:00:00Z") });
+  expect(slot("weekly:0:02:30", "2026-03-08T07:00:00Z")).toMatchObject({ due: true, nextCursor: "slot:2026-03-08" });
+  expect(slot("weekly:0:02:30", "2026-03-09T04:00:00Z")).toMatchObject({ due: false });
+  expect(slot("daily:01:30", "2026-11-01T05:30:00Z")).toMatchObject({ due: true, nextCursor: "slot:2026-11-01" });
+  expect(slot("daily:01:30", "2026-11-01T06:30:00Z", "slot:2026-11-01")).toMatchObject({
+    due: false,
+    nextAt: Date.parse("2026-11-02T06:30:00Z"),
+  });
+});
+
+test("Pi keeps one background reminder across cold starts, rechecks access and reads only the due row on wake", async () => {
+  const dir = makeTempDir("pol-routine-durable-");
+  const target = Date.parse("2026-06-11T08:00:00Z");
+  let now = target - 120_000;
+  let allowed = true;
+  const setup = () => eventRoutines({ dir, now: () => now, allowed: () => allowed });
+  const h = await setup();
+  const input = { bot: "writer", name: "Digest", prompt: "Only this assistant should read my prompt.", schedule: "daily:08:00" };
+  let persistent: number | undefined;
+  try {
+    const row = h.routines.save(ALICE, input);
+    await vi.waitFor(() => expect(h.harness.wake().at).toBe(target));
+    const live = (await h.harness.inspect(BACKGROUND_CONTEXT)).tasks;
+    expect(live).toHaveLength(1);
+    expect(live[0]?.record).toMatchObject({ kind: "pol.routine", background: true, input: { id: row.id } });
+    expect(JSON.stringify(live)).not.toContain(input.prompt);
+    persistent = live[0]?.record.id;
+    expect(h.prompts).toHaveLength(0);
+  } finally {
+    await h.close();
+  }
+  const next = await setup();
+  try {
+    expect((await next.harness.inspect(BACKGROUND_CONTEXT)).tasks.map(({ record }) => record.id)).toEqual([persistent]);
+    const scan = vi.spyOn(next.store, "listEnabledRoutinesInCity");
+    now = target + 3_600_000;
+    next.harness.resume();
+    await vi.waitFor(() => expect(next.harness.wake().at).toBe(target + 86_400_000), { timeout: 10000 });
+    expect(next.prompts).toHaveLength(1);
+    expect(next.routines.list(ALICE)[0]?.lastCursor).toBe("slot:2026-06-11");
+    expect(scan).not.toHaveBeenCalled();
+    next.harness.resume();
+    allowed = false;
+    now += 86_400_000;
+    next.harness.resume();
+    await vi.waitFor(async () => expect((await next.harness.inspect(BACKGROUND_CONTEXT)).tasks).toHaveLength(0));
+    expect(next.prompts).toHaveLength(1);
+    expect(next.failure).not.toHaveBeenCalled();
+  } finally {
+    await next.close();
+  }
+}, 30_000);
+
+test("only committed routine edits reschedule Pi, delete cancels, one-off work stops after delivery", async () => {
+  let now = 1_000;
+  const h = await eventRoutines({ dir: makeTempDir("pol-routine-edits-"), now: () => now, allowed: () => true });
+  const input = { bot: "writer", name: "Reminder", prompt: "Read my notes.", schedule: "once:500000" };
+  try {
+    const refresh = vi.fn();
+    h.store.onRoutinesChanged(CITY, refresh);
+    expect(() =>
+      h.store.transaction(() => {
+        h.routines.save(ALICE, input);
+        throw new Error("rollback");
+      }),
+    ).toThrow("rollback");
+    expect(refresh).not.toHaveBeenCalled();
+    const row = h.routines.save(ALICE, input);
+    await vi.waitFor(() => expect(h.harness.wake().at).toBe(500_000));
+    h.store.saveRoutine({ ...row, schedule: "once:250000", now });
+    await vi.waitFor(() => expect(h.harness.wake().at).toBe(250_000));
+    expect(h.routines.delete(ALICE, row.id)).toBe(true);
+    await vi.waitFor(async () => expect((await h.harness.inspect(BACKGROUND_CONTEXT)).tasks).toHaveLength(0));
+    const reminder = h.routines.save(ALICE, input);
+    await vi.waitFor(() => expect(h.harness.wake().at).toBe(500_000));
+    now = 550_000;
+    h.harness.resume();
+    await vi.waitFor(async () => expect((await h.harness.inspect(BACKGROUND_CONTEXT)).tasks).toHaveLength(0), { timeout: 10000 });
+    expect(h.prompts).toHaveLength(1);
+    expect(h.store.getRoutine(CITY, reminder.id)).toMatchObject({ enabled: false, lastCursor: "once:fired" });
+    expect(h.failure).not.toHaveBeenCalled();
+  } finally {
+    await h.close();
+  }
+}, 30_000);
+
+test("Pi wakes only matching record rules and leaves idle event rules and the calendar asleep", async () => {
+  let now = 1_000;
+  const h = await eventRoutines({ dir: makeTempDir("pol-routine-events-"), now: () => now, allowed: () => true });
+  try {
+    const [event, scheduled] = h.store.transaction(
+      () =>
+        [h.save("watcher"), h.routines.save(ALICE, { bot: "later", name: "Later", prompt: "Write.", schedule: "once:800000" })] as const,
+    );
+    await vi.waitFor(async () => {
+      const tasks = (await h.harness.inspect(BACKGROUND_CONTEXT)).tasks;
+      expect(tasks.map((t) => t.record.state.status)).toEqual(["sleeping", "sleeping"]);
+      expect(h.harness.wake().at).toBe(800_000);
+    });
+    const scan = vi.spyOn(h.store, "listEnabledRoutinesInCity");
+    const signal = vi.spyOn(h.harness, "signal");
+    const before = h.store.getRoutine(CITY, event.id);
+    now += 60_000;
+    h.harness.resume();
+    const header = await h.put(1, now);
+    h.routines.onRecordKept({ ...header, type: "post/page" });
+    h.routines.onRecordKept({ ...header, to: BOB });
+    h.routines.onRecordKept({ by: BOB, type: header.type });
+    expect(signal).not.toHaveBeenCalled();
+    expect(h.store.getRoutine(CITY, event.id)).toEqual(before);
+    expect(h.store.getRoutine(CITY, scheduled.id)?.lastRunAt).toBeUndefined();
+    expect(h.prompts).toHaveLength(0);
+    h.routines.onRecordKept(header);
+    h.routines.onRecordKept(header);
+    await vi.waitFor(() => expect(h.prompts).toHaveLength(1), { timeout: 10000 });
+    await h.runner.drain();
+    expect(signal).toHaveBeenCalledTimes(1);
+    expect(h.harness.wake()).toEqual({ active: false, at: 800_000 });
+    expect(h.prompts[0]).toContain("Entry 1");
+    expect(scan).not.toHaveBeenCalled();
+    expect(h.failure).not.toHaveBeenCalled();
+  } finally {
+    await h.close();
+  }
+}, 30_000);
+
+test("a long-lived rule rolls over its signal keys with one active task and the same cursor", async () => {
+  const h = await eventRoutines({ dir: makeTempDir("pol-routine-keys-"), now: () => 1000, allowed: () => true });
+  try {
+    const old = await h.put(0, 100);
+    const routine = h.save("long");
+    const active = async () => {
+      const { tasks } = await h.harness.inspect(BACKGROUND_CONTEXT);
+      expect(tasks).toHaveLength(1);
+      expect(tasks[0]?.record.state.status).toBe("sleeping");
+      return tasks[0]?.record.id;
+    };
+    const first = await vi.waitFor(active);
+    const signal = vi.spyOn(h.harness, "signal");
+    for (let i = 0; i < 255; i++) {
+      h.routines.onRecordKept(old);
+      await signal.mock.results[i]?.value;
+      await h.runner.drain();
+    }
+    expect(await active()).toBe(first);
+    expect(h.prompts).toHaveLength(0);
+    expect(h.store.getRoutine(CITY, routine.id)?.lastCursor).toBe(routine.lastCursor);
+    h.routines.onRecordKept(await h.put(1, 101));
+    await vi.waitFor(() => expect(h.prompts).toHaveLength(1), { timeout: 10000 });
+    await h.runner.drain();
+    expect(await active()).not.toBe(first);
+    expect(signal).toHaveBeenCalledTimes(256);
+    expect(h.prompts[0]).toContain("Entry 1");
+    expect(h.prompts[0]).not.toContain("Entry 0");
+    expect(h.failure).not.toHaveBeenCalled();
+  } finally {
+    await h.close();
+  }
+}, 30_000);
+
+test("a record with a late body retries without a second notification, then leaves no timer", async () => {
+  let now = 1_000;
+  const h = await eventRoutines({ dir: makeTempDir("pol-routine-body-"), now: () => now, allowed: () => true });
+  try {
+    const routine = h.routines.save(ALICE, { bot: "notice", name: "Notice", prompt: "Read.", eventType: "bulletin/notice" });
+    await vi.waitFor(async () => expect((await h.harness.inspect(BACKGROUND_CONTEXT)).tasks[0]?.record.state.status).toBe("sleeping"));
+    const body = { title: "Late text" };
+    const header = await putTestRecord(h.storage, BOB, CITY, "notice/post", "one", body, now, true);
+    await putTestRecord(h.storage, BOB, CITY, "notice/post", "two", { title: "Later notice" }, now + 1);
+    h.routines.onRecordKept(header);
+    await vi.waitFor(() => expect(h.harness.wake().at).toBe(61_000));
+    expect(h.prompts).toHaveLength(0);
+    expect(h.store.getRoutine(CITY, routine.id)?.lastCursor).toBe(routine.lastCursor);
+    h.storage.write(() => h.storage.catalog.putBody(BOB, bodyCid(body), encode(body)));
+    now += 60_000;
+    h.harness.resume();
+    await vi.waitFor(() => expect(h.prompts).toHaveLength(1), { timeout: 10000 });
+    await h.runner.drain();
+    expect(h.prompts[0]).toContain("Late text");
+    expect(h.prompts[0]).toContain("Later notice");
+    expect(h.harness.wake().at).toBeUndefined();
+    expect(h.failure).not.toHaveBeenCalled();
+  } finally {
+    await h.close();
+  }
+}, 30_000);
+
+test("a failed event start retries its cursor and a record arriving during that run wakes the next wait", async () => {
+  let now = 1_000;
+  const h = await eventRoutines({ dir: makeTempDir("pol-routine-busy-"), now: () => now, allowed: () => true });
+  try {
+    const routine = h.save("busy");
+    await vi.waitFor(async () => expect((await h.harness.inspect(BACKGROUND_CONTEXT)).tasks[0]?.record.state.status).toBe("sleeping"));
+    vi.spyOn(h.runner, "start").mockImplementationOnce(() => {
+      throw new Error("Cannot start");
+    });
+    h.routines.onRecordKept(await h.put(1, 200));
+    await vi.waitFor(() => expect(h.harness.wake().at).toBe(61_000));
+    expect(h.store.getRoutine(CITY, routine.id)?.lastCursor).toBe(routine.lastCursor);
+    const wait = h.runner.waitForJob.bind(h.runner);
+    vi.spyOn(h.runner, "waitForJob").mockImplementationOnce(async (job) => {
+      h.routines.onRecordKept(await h.put(2, 201));
+      await wait(job);
+    });
+    now += 60_000;
+    h.harness.resume();
+    await vi.waitFor(() => expect(h.prompts).toHaveLength(2), { timeout: 10000 });
+    await h.runner.drain();
+    expect(h.prompts[0]).toContain("Entry 1");
+    expect(h.prompts[1]).toContain("Entry 2");
+    expect(h.harness.wake().at).toBeUndefined();
+    expect(h.failure).not.toHaveBeenCalled();
+  } finally {
+    await h.close();
+  }
+}, 30_000);
+
+test("a single restart catches up every event batch and a revoked owner cannot consume the next record", async () => {
+  let allowed = true;
+  const options = { dir: makeTempDir("pol-routine-offline-"), now: () => 10_000, allowed: () => allowed };
+  const h = await eventRoutines(options);
+  const event = h.save("catchup");
+  try {
+    await vi.waitFor(async () => {
+      const [task] = (await h.harness.inspect(BACKGROUND_CONTEXT)).tasks;
+      expect(task?.record.state).toMatchObject({ status: "sleeping", signals: [expect.anything()] });
+    });
+    for (let i = 0; i < 21; i++) await h.put(i, 200);
+  } finally {
+    await h.close();
+  }
+  const next = await eventRoutines(options);
+  try {
+    await vi.waitFor(() => expect(next.prompts).toHaveLength(2), { timeout: 10000 });
+    await next.runner.drain();
+    const cursor = next.store.getRoutine(CITY, event.id)?.lastCursor;
+    expect(JSON.parse(cursor ?? "{}").cids).toHaveLength(21);
+    expect(next.harness.wake().at).toBeUndefined();
+    allowed = false;
+    next.routines.onRecordKept(await next.put(22, 201));
+    await vi.waitFor(async () => expect((await next.harness.inspect(BACKGROUND_CONTEXT)).tasks).toHaveLength(0));
+    expect(next.store.getRoutine(CITY, event.id)?.lastCursor).toBe(cursor);
+    expect(next.prompts).toHaveLength(2);
+    expect(next.failure).not.toHaveBeenCalled();
+  } finally {
+    await next.close();
+  }
+}, 30_000);
+
 test("personal memory records the save channel and reserves article openings for explicit owner choices", async () => {
-  const { provider, store, close, prompts } = eventRoutines();
+  const { provider, store, close, prompts } = await eventRoutines();
   const bot = "writer";
   const ctx = { asker: ALICE, to: CITY };
   const input = { bot, kind: "article", text: "Open with a question." };
@@ -739,6 +1002,14 @@ test("personal memory records the save channel and reserves article openings for
       { ...ctx, holder: "did:key:delegate", cap: "pass" },
     );
     expect(asObject(delegated.memory)?.origin).not.toBe("owner");
+    const guest = { ...ctx, holder: "did:key:delegate", cap: "pass" };
+    await expect(
+      provider.call("memory-save", { bot, id: String(asObject(second.memory)?.id), text: "Replace" }, guest),
+    ).rejects.toMatchObject({ word: "deny" });
+    await expect(
+      provider.call("memory-save", { bot, topic: "Article opening", text: "Open with the main idea." }, guest),
+    ).rejects.toMatchObject({ word: "conflict" });
+    expect((await provider.call("memory-list", { bot }, ctx)).memories).toContainEqual(second.memory);
     for (const kind of ["profile", "project"]) {
       const saved = await provider.call("memory-save", { bot, kind, topic: "Note", text: kind }, ctx);
       expect(saved.memory).toMatchObject({ origin: "owner", kind });
@@ -753,7 +1024,7 @@ test("personal memory records the save channel and reserves article openings for
 });
 
 test("event routines share an ordered batch cursor across manual and automatic runs with timestamp ties", async () => {
-  const h = eventRoutines();
+  const h = await eventRoutines();
   try {
     await h.put(0, 200);
     const routine = h.save("catalog");
@@ -781,7 +1052,7 @@ test("event routines share an ordered batch cursor across manual and automatic r
 }, 30_000);
 
 test("an event cursor and its queued work commit together, including after a failed start", async () => {
-  const h = eventRoutines();
+  const h = await eventRoutines();
   try {
     const routine = h.save("retry");
     await h.put(1, 200);
@@ -807,7 +1078,7 @@ test("an event cursor and its queued work commit together, including after a fai
 });
 
 test("a manual event run during another routine does not cause the scheduler to replay stale work", async () => {
-  const h = eventRoutines();
+  const h = await eventRoutines();
   try {
     h.save("first");
     const second = h.save("second");
@@ -824,7 +1095,7 @@ test("a manual event run during another routine does not cause the scheduler to 
 });
 
 test("event routines retain a numeric timestamp cursor without replaying older records", async () => {
-  const h = eventRoutines();
+  const h = await eventRoutines();
   try {
     const routine = h.save("prior");
     h.store.updateRoutineRun(CITY, routine.id, { lastCursor: "199", updatedAt: 10_001 });
@@ -842,7 +1113,7 @@ test("event routines retain a numeric timestamp cursor without replaying older r
 test("4) RoutineScheduler deterministic .tick() enforces 0-token skipped_precheck on arc/item, wraps new records in <<< >>> fence, runs daily:HH:MM & once:<epochMs>, and increments/clears unread", async () => {
   const dir = makeTempDir("pol-bot-routines-");
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const cfg = Config({});
   const vmMock = createPiVm(join(dir, "vms"));
   const sandbox = vmMock.sandbox();
@@ -1010,7 +1281,7 @@ test("4) RoutineScheduler deterministic .tick() enforces 0-token skipped_prechec
     expect(deleted.deleted).toBe(true);
   } finally {
     runner.dispose();
-    store.close();
+    await store.close();
     storage.close();
   }
 });
@@ -1018,7 +1289,7 @@ test("4) RoutineScheduler deterministic .tick() enforces 0-token skipped_prechec
 test("6) preserves actionable sandbox Error.message, populates stopReason across limits/user stop, and resumes in-VM pi non-ask_owner tool approvals while draining mid-run steers", async () => {
   const dir = makeTempDir("pol-bot-bugs-");
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const cfg = Config({ wallTimeMs: 10_000 });
   const { meter } = memoryQuota(() => 500_000).register(agentMeter(cfg));
 
@@ -1168,13 +1439,13 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
   } finally {
     releaseHang();
     runner.dispose();
-    store.close();
+    await store.close();
     storage.close();
   }
 
   const piDir = makeTempDir("pol-pi-resume-");
   const piStorage = new Storage(piDir);
-  const piStore = new AgentStore(agentDbPath(piDir));
+  const piStore = await AgentStore.open(agentDbPath(piDir));
   const piCfg = Config({});
   const { meter: piMeter } = memoryQuota(() => 500_000).register(agentMeter(piCfg));
   const recordedPiPrompts: string[] = [];
@@ -1299,7 +1570,7 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
   } finally {
     releasePiTurn2();
     piHarness.runner.dispose();
-    piStore.close();
+    await piStore.close();
     piStorage.close();
   }
 });
@@ -1307,7 +1578,7 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
 test("7) skill_save and routine_save tools crystallize conversational workflows into persistent Skill memories and live Routine schedules", async () => {
   const dir = makeTempDir("pol-skill-routine-");
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const cfg = Config({});
   const vmMock = createPiVm(join(dir, "vms"));
   const sandbox = vmMock.sandbox();
@@ -1441,7 +1712,7 @@ test("7) skill_save and routine_save tools crystallize conversational workflows 
     });
   } finally {
     harness.runner.dispose();
-    store.close();
+    await store.close();
     storage.close();
   }
 });
@@ -1449,7 +1720,7 @@ test("7) skill_save and routine_save tools crystallize conversational workflows 
 test("slow routine on one bot does not block due routines on other bots across concurrent or overlapping ticks", async () => {
   const dir = makeTempDir("pol-parallel-routines-");
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const cfg = Config({});
   const vmMock = createPiVm(join(dir, "vms"));
   const sandbox = vmMock.sandbox();
@@ -1546,7 +1817,7 @@ test("slow routine on one bot does not block due routines on other bots across c
     expect(finishedOrder).toEqual(["fast-bot", "slow-bot"]);
   } finally {
     runner.dispose();
-    store.close();
+    await store.close();
     storage.close();
   }
 });

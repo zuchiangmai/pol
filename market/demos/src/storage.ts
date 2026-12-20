@@ -65,6 +65,16 @@ export function eventCursor(events?: readonly { readonly seq: number | bigint }[
   return Number(events?.at(-1)?.seq ?? 0);
 }
 
+export function eventBatch<T extends { readonly seq: number | bigint }>(events: readonly T[], after: number): readonly T[] {
+  if (events.every((event, i) => Number(event.seq) === after + i + 1)) return events;
+  const bySeq = new Map<number, T>();
+  for (const event of events) {
+    const seq = Number(event.seq);
+    if (Number.isSafeInteger(seq) && seq > after) bySeq.set(seq, event);
+  }
+  return [...bySeq.values()].sort((a, b) => Number(a.seq) - Number(b.seq));
+}
+
 export function needsRemoteHydration(task: DemosTaskDetail, remoteDeliverableCount?: number, remoteCheckpointCount?: number): boolean {
   if (task.state === "done" || task.state === "stopped") {
     if (remoteDeliverableCount !== undefined && remoteDeliverableCount > task.deliverables.length) return true;
@@ -87,7 +97,7 @@ function isPlanStatus(value: unknown): value is DemosPlanStatus {
   return value === "pending" || value === "in_progress" || value === "done" || value === "skipped";
 }
 
-export function parsePlanList(raw: unknown): DemosPlanStep[] {
+function parsePlanList(raw: unknown): DemosPlanStep[] {
   if (!Array.isArray(raw)) return [];
   const out: DemosPlanStep[] = [];
   for (const item of raw) {
@@ -100,7 +110,7 @@ export function parsePlanList(raw: unknown): DemosPlanStep[] {
   return out;
 }
 
-export function parseCheckpointList(raw: unknown): DemosCheckpoint[] {
+function parseCheckpointList(raw: unknown): DemosCheckpoint[] {
   if (!Array.isArray(raw)) return [];
   const out: DemosCheckpoint[] = [];
   for (const item of raw) {
@@ -134,7 +144,7 @@ function parseBlobList(raw: unknown): DemosBlobItem[] {
   return out;
 }
 
-export function parseDeliverableList(raw: unknown): DemosDeliverable[] {
+function parseDeliverableList(raw: unknown): DemosDeliverable[] {
   if (!Array.isArray(raw)) return [];
   const out: DemosDeliverable[] = [];
   for (const item of raw) {
@@ -176,15 +186,29 @@ function parsePending(raw: unknown): DemosPending | undefined {
 
 export function taskEvents(raw: unknown, existing: readonly DemosEventItem[] = []): readonly DemosEventItem[] {
   if (!Array.isArray(raw) || !raw.length) return existing;
-  const after = eventCursor(existing);
-  const bySeq = new Map<number, DemosEventItem>();
+  const events: DemosEventItem[] = [];
   for (const item of raw) {
-    if (!isPlainRecord(item)) continue;
-    const seq = Number(item.seq);
-    if (!Number.isSafeInteger(seq) || seq <= after || typeof item.kind !== "string" || !item.kind) continue;
-    bySeq.set(seq, { seq, kind: item.kind, at: Number(item.at ?? 0), data: typeof item.data === "string" ? item.data : "{}" });
+    if (!isPlainRecord(item) || typeof item.kind !== "string" || !item.kind) continue;
+    events.push({
+      seq: Number(item.seq),
+      kind: item.kind,
+      at: Number(item.at ?? 0),
+      data: typeof item.data === "string" ? item.data : "{}",
+    });
   }
-  return bySeq.size ? [...existing, ...[...bySeq.values()].sort((a, b) => a.seq - b.seq)] : existing;
+  const added = eventBatch(events, eventCursor(existing));
+  return added.length ? existing.concat(added) : existing;
+}
+
+export function taskContent(input: Readonly<Record<string, unknown>>) {
+  const stopReason = typeof input.stopReason === "string" && input.stopReason.trim();
+  return {
+    ...(typeof input.text === "string" ? { text: input.text } : {}),
+    ...(stopReason ? { stopReason } : {}),
+    plan: parsePlanList(input.plan),
+    checkpoints: parseCheckpointList(input.checkpoints),
+    deliverables: parseDeliverableList(input.deliverables),
+  };
 }
 
 export function taskFields(input: Readonly<Record<string, unknown>>, cityDid: string, existing?: DemosTaskDetail) {
@@ -230,12 +254,8 @@ export function parseStoredTask(key: string, value: ValueMap, cityDid: string): 
     ...fields,
     ask,
     ...(typeof value.postDraftId === "string" ? { postDraftId: value.postDraftId } : {}),
-    ...(typeof value.text === "string" ? { text: value.text } : {}),
-    ...(typeof value.stopReason === "string" && value.stopReason ? { stopReason: value.stopReason } : {}),
+    ...taskContent(value),
     ...(typeof value.error === "string" && value.error ? { error: value.error } : {}),
-    plan: parsePlanList(value.plan),
-    checkpoints: parseCheckpointList(value.checkpoints),
-    deliverables: parseDeliverableList(value.deliverables),
     events,
     ...(summaryOnly ? { summaryOnly: true as const } : {}),
     createdAt: Number(value.createdAt ?? 0),

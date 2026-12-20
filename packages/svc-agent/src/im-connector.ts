@@ -21,6 +21,8 @@ import {
 import { requirePersonalBotOwner, resolveJobOwner } from "./roles.ts";
 import type { AgentJobRow, AgentStore, DeliverableItem, OwnerQuestion, PendingApproval } from "./store.ts";
 
+import { personalChat } from "./turn-context.ts";
+
 export const AGENT_IM_MOUNT_PATH = "pol-agent-im/";
 export const AGENT_IM_METHODS = ["POST"] as const;
 
@@ -868,7 +870,7 @@ export class ImConnectorService {
       return jsonResponse(200, { ok: true });
     }
     if (update.callback_query) {
-      await this.handleInboundTelegramCallback(channel, update.callback_query, now);
+      await this.handleInboundTelegramCallback(channel, update.callback_query);
       return jsonResponse(200, { ok: true });
     }
     return jsonResponse(200, { ok: true });
@@ -909,7 +911,8 @@ export class ImConnectorService {
     const replyToMessageId = String(message.message_id);
     if (channel.owner !== this.city) {
       const botHead = this.store.getBotHead(this.city, channel.owner, channel.bot);
-      const homeJob = botHead?.homeJobId ? this.store.getOwnedJob(this.city, channel.owner, botHead.homeJobId) : undefined;
+      const candidate = botHead?.homeJobId ? this.store.getJob(botHead.homeJobId) : undefined;
+      const homeJob = candidate && personalChat(candidate, this.city, channel.owner, channel.bot) ? candidate : undefined;
       if (
         homeJob &&
         (homeJob.state === "queued" || homeJob.state === "running" || homeJob.state === "waiting_approval") &&
@@ -946,6 +949,7 @@ export class ImConnectorService {
           allow: true,
           input: JSON.stringify({ answer: rawText }),
         });
+        await this.store.persist();
         return;
       }
       if (homeJob) {
@@ -1058,12 +1062,12 @@ export class ImConnectorService {
   }
 
   private personalRoute(job: AgentJobRow, channel: AgentImChannelRow, chatId: string): boolean {
-    if (job.owner === this.city || job.owner !== job.asker || channel.owner !== job.owner || job.bot !== channel.bot) return false;
+    if (!personalChat(job, this.city, channel.owner, channel.bot)) return false;
     const route = this.store.im.getJobRoute(job.id);
     return route?.channelId === channel.channelId && route.chatId === chatId && channel.targetChatId === chatId;
   }
 
-  private async handleInboundTelegramCallback(channel: AgentImChannelRow, cb: TelegramCallbackQuery, now: number): Promise<void> {
+  private async handleInboundTelegramCallback(channel: AgentImChannelRow, cb: TelegramCallbackQuery): Promise<void> {
     if (cb.from.is_bot || cb.message?.chat.type !== "private" || cb.message.chat.id !== cb.from.id) return;
     const match = CALLBACK_TOKEN_RE.exec(cb.data ?? "");
     if (!match?.[1]) return;
@@ -1072,45 +1076,26 @@ export class ImConnectorService {
     if (!row || row.channelId !== channel.channelId) return;
     if (String(cb.message?.chat.id ?? "") !== row.chatId) return;
     const job = this.store.getOwnedJob(this.city, channel.owner, row.jobId);
-    if (!job) return;
+    if (!job || !personalChat(job, this.city, channel.owner, channel.bot)) return;
     if (row.settledAt === undefined && (!channel.inlineApproval || !this.personalRoute(job, channel, row.chatId))) return;
 
     const allowed = this.store.im.getAllowedUser(channel.channelId, String(cb.from.id));
     if (channel.status !== "connected" || !allowed || !this.canAct(channel, allowed.polDid)) return;
 
-    const client = channel.botToken ? this.telegramAdapter.clientFor(channel.botToken) : undefined;
-    const settled = this.store.im.settleCallbacksAtomically(row.jobId, row.callId, row.label, now);
-    if (settled.length === 0) {
-      if (client) {
-        await client.answerCallbackQuery(cb.id, { text: "Already settled." }).catch(() => undefined);
-      }
-      return;
-    }
-
-    let approvedOk = false;
-    try {
+    const pending = row.settledAt === undefined && job.state === "waiting_approval" && job.pending?.callId === row.callId;
+    if (pending) {
       this.runner.approve(allowed.polDid, {
         job: row.jobId,
         callId: row.callId,
         allow: row.allow,
         ...(row.answerJson !== undefined ? { input: row.answerJson } : {}),
       });
-      approvedOk = true;
-    } catch {
-      approvedOk = false;
     }
-
-    if (client) {
-      await client.answerCallbackQuery(cb.id, { text: approvedOk ? row.label : "Already settled." }).catch(() => undefined);
+    await this.store.persist();
+    if (channel.botToken) {
+      const client = this.telegramAdapter.clientFor(channel.botToken);
+      await client.answerCallbackQuery(cb.id, { text: pending ? row.label : "Already settled." }).catch(() => undefined);
     }
-    const suffix = approvedOk ? row.label : "Already settled";
-    await this.telegramAdapter
-      .editCard(channel, {
-        chatId: row.chatId,
-        messageId: row.messageId,
-        text: `${row.promptText}\n\n✓ ${suffix}`,
-      })
-      .catch(() => undefined);
   }
 
   private resolveTargetForJob(job: AgentJobRow):
@@ -1122,7 +1107,11 @@ export class ImConnectorService {
         readonly fromRoute: boolean;
       }
     | undefined {
-    if (job.city !== this.city || (job.owner !== this.city && !this.isCoordinator(job.owner))) return;
+    if (
+      job.city !== this.city ||
+      (job.owner !== this.city && (!this.isCoordinator(job.owner) || !personalChat(job, this.city, job.owner, job.bot)))
+    )
+      return;
     const botKey = job.bot ?? "city";
     try {
       const route = this.store.im.getJobRoute(job.id);
@@ -1352,18 +1341,20 @@ export class ImConnectorService {
   }
 
   onApprovalSettled(job: AgentJobRow, callId: string, resolution: ApprovalSettledResolution): void {
-    if (this.disposed) return;
+    if (this.disposed || job.city !== this.city || (job.owner !== this.city && !personalChat(job, this.city, job.owner, job.bot))) return;
     const key = `${job.id}:${callId}`;
     const target = this.resolveTargetForJob(job);
     const personal = target?.channel.inlineApproval && this.personalRoute(job, target.channel, target.chatId) ? target : undefined;
     const summary = personal ? summarizeSettlement(resolution) : "Reviewed in Pol.";
     const task = (async () => {
+      await this.store.persist();
       const pendingSend = this.inflightApprovals.get(key);
       if (pendingSend) await pendingSend;
       const targets = this.store.im.settleCallbacksAtomically(job.id, callId, summary, this.now());
       for (const item of targets) {
         const channel = this.store.im.getChannelById(item.channelId);
         if (!channel?.botToken || !channel.enabled || channel.status !== "connected") continue;
+        if (channel.city !== job.city || channel.owner !== job.owner || channel.bot !== (job.bot ?? "city")) continue;
         if (channel.owner !== this.city && (!this.isCoordinator(channel.owner) || item.chatId !== channel.targetChatId)) continue;
         const adapter = this.adapters.get(channel.platform);
         if (!adapter) continue;

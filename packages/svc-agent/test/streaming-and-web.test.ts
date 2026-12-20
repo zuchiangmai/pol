@@ -74,7 +74,7 @@ function allowStanding(asker: string | undefined, who: string): boolean {
 test("live tokens push without polling or SQLite writes and clear on completion for both get and watch", async () => {
   const dir = makeTempDir();
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const cfg = Config({});
   const vm = createPiVm(join(dir, "vms"));
   const sandbox = vm.sandbox();
@@ -298,7 +298,7 @@ test("live tokens push without polling or SQLite writes and clear on completion 
     }
   } finally {
     runner.dispose();
-    store.close();
+    await store.close();
     storage.close();
   }
 });
@@ -306,7 +306,7 @@ test("live tokens push without polling or SQLite writes and clear on completion 
 test("web_search and web_fetch return structured citations when web capability is permitted, expose pol-bridge tools when POL_WEB=1, and cap per-run calls at 12", async () => {
   const dir = makeTempDir();
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const cfg = Config({});
   const vm = createPiVm(join(dir, "vms"));
   const sandbox = vm.sandbox();
@@ -509,7 +509,7 @@ test("web_search and web_fetch return structured citations when web capability i
     if (prevWebEnv === undefined) delete process.env.POL_WEB;
     else process.env.POL_WEB = prevWebEnv;
     runner.dispose();
-    store.close();
+    await store.close();
     storage.close();
   }
 });
@@ -517,7 +517,7 @@ test("web_search and web_fetch return structured citations when web capability i
 test("capability profile without web (operations default) strips web_search and web_fetch and rejects forced calls", async () => {
   const dir = makeTempDir();
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const cfg = Config({});
   const vm = createPiVm(join(dir, "vms"));
   const sandbox = vm.sandbox();
@@ -613,7 +613,7 @@ test("capability profile without web (operations default) strips web_search and 
     expect(outboundCount).toBe(0);
   } finally {
     runner.dispose();
-    store.close();
+    await store.close();
     storage.close();
   }
 });
@@ -621,7 +621,7 @@ test("capability profile without web (operations default) strips web_search and 
 test("sessions with mid-run me/* reads allow web_search and web_fetch cleanly", async () => {
   const dir = makeTempDir();
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const cfg = Config({});
   const vm = createPiVm(join(dir, "vms"));
   const sandbox = vm.sandbox();
@@ -746,7 +746,7 @@ test("sessions with mid-run me/* reads allow web_search and web_fetch cleanly", 
     expect(lastToolResults[1]).toContain("Public Doc");
   } finally {
     runner.dispose();
-    store.close();
+    await store.close();
     storage.close();
   }
 });

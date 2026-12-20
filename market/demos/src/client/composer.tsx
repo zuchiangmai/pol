@@ -22,7 +22,7 @@ import { DrawerIcon } from "./drawer-icon.tsx";
 import type { ToggleDrafts } from "./event-drafts.tsx";
 import { EventPicker, type HomeContext } from "./event-home.tsx";
 import { attachmentMediaBadge, botTitleOf, type DemosFace, type DemosProps, type DemosTranslator, outcomeErrorMessage } from "./shared.ts";
-import { type ChatUiState, type DemosUiActions, draftOwner } from "./store.ts";
+import { type ChatUiState, type DemosUiActions, draftOwner, outgoingDraft } from "./store.ts";
 
 interface HomeComposerProps {
   readonly onTelegram?: ((text: string) => Promise<boolean | "busy">) | undefined;
@@ -239,18 +239,7 @@ export function HomeComposer({
     if (files.some((file) => blockTelegramToken(file.name) || blockTelegramToken(file.text ?? ""))) return;
     const attachments = files.length > 0 ? { attachments: files } : {};
     const local = ui.includeLocalContext ? { includeLocalPluginContext: true } : {};
-    const sentDraft = {
-      eventRef: ui.eventRef,
-      eventQuestion: ui.eventQuestion,
-      draft: ui.draft,
-      replyQuote: ui.replyQuote,
-      attachments: ui.attachments,
-      includeLocalContext: ui.includeLocalContext,
-      fileError: ui.fileError,
-      readingFiles: ui.readingFiles,
-      revision: ui.revision,
-      draftRef: ui.draftRef,
-    };
+    const sentDraft = outgoingDraft(ui, owner);
     sending.current = true;
     try {
       if (
@@ -402,10 +391,7 @@ export function HomeComposer({
       if (!res.ok) {
         uiActions.restoreDraft(owner, sentDraft);
         toast(outcomeErrorMessage(res, t("Couldn’t send message. Try again.")), true);
-      } else {
-        if (sentDraft.eventRef && ui.eventRef === sentDraft.eventRef) uiActions.selectEvent(owner, "");
-        if (garden) setGarden(undefined);
-      }
+      } else if (garden) setGarden(undefined);
     } finally {
       sending.current = false;
     }

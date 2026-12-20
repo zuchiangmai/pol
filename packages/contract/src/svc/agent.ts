@@ -295,7 +295,7 @@ export const description = service({
   $type: "svc",
   v: 1,
   name: "agent",
-  doc: "Asynchronous cloud agent that runs every job in a cloud computer, with persistent event log, approval pause, steering, and checkpoints.",
+  doc: "Host-managed assistant with durable conversations, approvals, steering, checkpoints, and on-demand cloud computing.",
   calls: {
     start: {
       doc: "Queues a new cloud agent job under personal or city ownership and returns its job id immediately.",

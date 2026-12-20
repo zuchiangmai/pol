@@ -1,9 +1,11 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { SseDecoder } from "@earendil-works/pi-ai/utils/sse";
 import { expect, onTestFinished, test, vi } from "vitest";
 import {
   CityServiceHub,
+  callAnthropic,
   callOpenAiCompatible,
   defaultCityRoutes,
   memoryLimits,
@@ -492,6 +494,42 @@ test("an interrupted attempt stays accountable, blocks an unaffordable follow-up
   if (!attempt) throw new Error("Missing attempt");
   ai.settle(attempt.id, { source: "reconciled", receipt: "supplier-receipt", cost: 41 });
   expect(ai.balance(payer)).toMatchObject({ held: 0, pending: 0, available: 59, spent: 41 });
+});
+test("a native Anthropic error settles its final usage once, including when the error crosses reads", async () => {
+  const { req, ai, bodies, fetcher, responses } = fixture();
+  const decoder = vi.spyOn(SseDecoder.prototype, "push");
+  onTestFinished(() => {
+    decoder.mockRestore();
+  });
+  const chunks = [
+    'event: message_start\ndata: {"type":"message_start","message":{"id":"partial","usage":{"input_tokens":30}}}\n\n',
+    'event: error\ndata: {"type":"error","error":{"code":529,"message":"busy"},"usa',
+    'ge":{"output_tokens":8,"cost_usd":0.00009}}\n\n',
+  ];
+  responses.push(
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(chunk));
+          controller.close();
+        },
+      }),
+      { headers: { "content-type": "text/event-stream" } },
+    ),
+  );
+  await expect(
+    callAnthropic({
+      baseUrl: "https://example.invalid",
+      key: "demo",
+      model: "claude-sonnet-4-6",
+      timeoutMs: 1_000,
+      fetcher,
+      req: { ...req, onPiAiEvent: () => {} },
+    }),
+  ).rejects.toMatchObject({ status: 529, said: "busy" });
+  expect(decoder.mock.calls.reduce((total, [chunk]) => total + chunk.byteLength, 0)).toBe(Buffer.byteLength(chunks.join("")));
+  expect(bodies).toHaveLength(1);
+  expect(ai.history(payer).items).toMatchObject([{ state: "settled", failed: true, cost: 90, input: 30, output: 8 }]);
 });
 test("a known stream charge survives a fault and duplicate usage snapshots are not added", async () => {
   const { hub, req, responses, ai } = fixture();

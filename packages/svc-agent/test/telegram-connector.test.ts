@@ -248,7 +248,7 @@ describe("Telegram IM connector, webhooks, bidirectional approvals, and safety g
 
     const vm = createPiVm(join(dir, "vms"));
     const sandbox = vm.sandbox();
-    const store = new AgentStore(join(dir, "agent.sqlite"));
+    const store = await AgentStore.open(join(dir, "agent.sqlite"));
     const cfg = Config({
       ...(opts.managedBotUsername ? { telegramManagerBotUsername: opts.managedBotUsername } : {}),
     });
@@ -329,7 +329,8 @@ describe("Telegram IM connector, webhooks, bidirectional approvals, and safety g
       dispose: async () => {
         runner.dispose();
         await Promise.allSettled([runner.drain(), im.drain()]);
-        store.close();
+        await store.close();
+        storage.close();
       },
     };
   }
@@ -539,19 +540,19 @@ describe("Telegram IM connector, webhooks, bidirectional approvals, and safety g
       h.store.im.updateChannel(saved.channelId, { ...prefs, updatedAt: saved.updatedAt + 1 });
       verify();
       expect(h.im.listChannels(h.ALICE, { bot: "muse" }).channels[0]).toMatchObject(prefs);
-      const restored = new AgentStore(path);
+      const restored = await AgentStore.open(path);
       try {
         expect(restored.im.getChannelById(saved.channelId)).toMatchObject({ ...prefs, botToken: token, webhookSecret: secret });
         expect(restored.im.getActiveClaimForChannel(saved.channelId, saved.createdAt)?.claimCode).toBe(claim);
       } finally {
-        restored.close();
+        await restored.close();
       }
       vi.stubEnv("POL_AGENT_IM_VAULT_KEY", randomBytes(32).toString("hex"));
-      const wrong = new AgentStore(path);
+      const wrong = await AgentStore.open(path);
       try {
         expect(() => wrong.im.getChannelById(saved.channelId)).toThrow("Messaging credentials are unavailable.");
       } finally {
-        wrong.close();
+        await wrong.close();
       }
       db.exec("update agent_im_channels set webhook_secret = bot_token");
       expect(() => h.store.im.getChannelById(saved.channelId)).toThrow("Messaging credentials are unavailable.");
@@ -1016,7 +1017,16 @@ describe("Telegram IM connector, webhooks, bidirectional approvals, and safety g
       const homeJobId = required(h.store.getBotHead(h.CITY, h.ALICE, "muse")?.homeJobId);
       expect(h.store.getJob(homeJobId)?.state).toBe("waiting_approval");
 
-      const tapRes = await postWebhook(h.im, hook.url, hook.secretToken, {
+      let release!: () => void;
+      const barrier = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const persist = h.store.persist.bind(h.store);
+      const blocked = vi.spyOn(h.store, "persist").mockImplementation(async () => {
+        await barrier;
+        await persist();
+      });
+      const tap = postWebhook(h.im, hook.url, hook.secretToken, {
         update_id: 4,
         callback_query: {
           id: "cb-alice-1",
@@ -1025,7 +1035,16 @@ describe("Telegram IM connector, webhooks, bidirectional approvals, and safety g
           data: required(buttons[1]?.callback_data),
         },
       });
-      expect(tapRes.status).toBe(200);
+      try {
+        await vi.waitFor(() => expect(h.store.getJob(homeJobId)?.state).not.toBe("waiting_approval"));
+        const token = required(buttons[1]?.callback_data).slice(5);
+        expect(required(h.store.im.getCallback(token)).settledAt).toBeUndefined();
+        expect(h.tg.calls.some((c) => c.method === "editMessageText" || c.method === "answerCallbackQuery")).toBe(false);
+      } finally {
+        blocked.mockRestore();
+        release();
+      }
+      expect((await tap).status).toBe(200);
       await h.runner.drain();
       await h.im.drain();
 
@@ -1387,6 +1406,85 @@ describe("Telegram IM connector, webhooks, bidirectional approvals, and safety g
     }
   });
 
+  test.each(["project", "previous project", "group", "holder", "cap", "different bot", "different asker"])(
+    "personal Telegram ignores an unrelated %s session even with a stale route and home",
+    async (kind) => {
+      const h = await makeHarness();
+      try {
+        await pair(h);
+        const channel = required(h.store.im.getChannel(h.CITY, h.ALICE, "muse", "telegram"));
+        const hook = required(h.tg.webhooks.get("123456:TEST_OWNER_APPROVAL_TOKEN"));
+        const { job } = h.store.createJob({
+          city: h.CITY,
+          asker: kind === "different asker" ? h.RESIDENT : h.ALICE,
+          owner: h.ALICE,
+          bot: kind === "different bot" ? "other" : "muse",
+          ask: "Private question",
+          slot: "main",
+          think: false,
+          now: 1,
+          ...(kind === "holder" ? { holder: h.RESIDENT } : {}),
+          ...(kind === "cap" ? { cap: "private" } : {}),
+          ...(kind === "project" ? { clientId: "dmp_" + "a".repeat(24) + "_" + "b".repeat(64) } : {}),
+          ...(kind === "previous project" ? { clientId: "personal-" + "c".repeat(64) + "-1-" + "a".repeat(24) } : {}),
+          ...(kind === "group" ? { clientId: "dmr_" + "a".repeat(24) + "_" + "b".repeat(24) + "_0" } : {}),
+        });
+        h.store.upsertBotHead({ city: h.CITY, owner: h.ALICE, bot: "muse", homeJobId: job.id, updatedAt: 2 });
+        h.store.im.setJobRoute({ jobId: job.id, channelId: channel.channelId, chatId: "55501", updatedAt: 2 });
+        const pending = { callId: "review", tool: "ask_owner", input: "{}" };
+        const token = "1".repeat(24);
+        h.store.im.saveCallbacks([
+          {
+            ...pending,
+            jobId: job.id,
+            channelId: channel.channelId,
+            chatId: "55501",
+            messageId: "101",
+            promptText: "Private question",
+            label: "Agree",
+            allow: true,
+            token,
+            createdAt: 2,
+          },
+        ]);
+        h.store.parkApproval(job.id, 7, pending, undefined, 2);
+        await h.store.persist();
+        const start = h.tg.calls.length;
+        h.im.onApprovalParked(job, pending);
+        await h.im.drain();
+        const from = { id: 55501, is_bot: false, first_name: "Owner" };
+        const chat = { id: 55501, type: "private" };
+        await postWebhook(h.im, hook.url, hook.secretToken, {
+          update_id: 2,
+          callback_query: { id: "cb-stale", from, message: { message_id: 101, chat }, data: "pol1:" + token },
+        });
+        expect(h.store.getJob(job.id)?.state).toBe("waiting_approval");
+        h.im.onApprovalSettled(job, pending.callId, { allow: true, approver: h.ALICE });
+        h.store.finishJob(job.id, { state: "stopped", reason: "stopped" }, 3);
+        h.im.onTurnFinished(job, { state: "done", text: "Private text" });
+        await h.im.drain();
+        expect(h.store.im.getJobRoute(job.id)).toBeUndefined();
+        h.store.im.updateChannel(channel.channelId, { notify: "all", updatedAt: channel.updatedAt + 1 });
+        h.im.onApprovalParked(job, { ...pending, callId: "unrouted" });
+        h.im.onTurnFinished(job, { state: "done", text: "Private text" });
+        await h.im.drain();
+        expect(h.tg.calls.slice(start)).toEqual([]);
+        await postWebhook(h.im, hook.url, hook.secretToken, {
+          update_id: 3,
+          message: { message_id: 3, from, chat, text: "New personal conversation" },
+        });
+        await h.runner.drain();
+        await h.im.drain();
+        const current = required(h.store.getBotHead(h.CITY, h.ALICE, "muse")?.homeJobId);
+        expect(current).not.toBe(job.id);
+        expect(h.store.getJob(current)).toMatchObject({ state: "done", asker: h.ALICE, owner: h.ALICE, bot: "muse" });
+        expect(h.modelTurns).toEqual(["New personal conversation"]);
+      } finally {
+        await h.dispose();
+      }
+    },
+  );
+
   test("a private chat cannot see or answer a question opened in Pol", async () => {
     const h = await makeHarness();
     try {
@@ -1482,7 +1580,7 @@ describe("Telegram IM connector, webhooks, bidirectional approvals, and safety g
       };
       const first = send("notice");
       const duplicate = send("notice");
-      const restored = new AgentStore(join(required(h.store.root), "agent.sqlite"));
+      const restored = await AgentStore.open(join(required(h.store.root), "agent.sqlite"));
       try {
         const other = new ImConnectorService({
           city: h.CITY,
@@ -1501,7 +1599,7 @@ describe("Telegram IM connector, webhooks, bidirectional approvals, and safety g
         expect(restored.im.getReceipt("notice")?.status).toBe("confirmed");
         other.dispose();
       } finally {
-        restored.close();
+        await restored.close();
       }
       await expect(send("notice")).resolves.toMatchObject({ status: "confirmed", skipped: true });
       for (const id of ["interrupted", "truncated", "missing-id"]) {

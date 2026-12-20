@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { ModuleTable } from "@pol/boot";
 import { deviceModules, workshopModules } from "@pol/bundle-device/modules";
 import { SHORT_NAME, type ShippedEntry } from "@pol/contract/market";
+import type { Context } from "cordis";
 
 export function readShippedEntries(marketDistDir: string | undefined): ShippedEntry[] {
   if (!marketDistDir) return [];
@@ -39,7 +40,15 @@ export function buildCliModules(marketDistDir?: string): ModuleTable {
     "@pol/bundle-cli/preferences": () => import("./preferences.ts"),
     "@pol/command": async () => (await import("@pol/command")).CommandService,
     "@pol/command/cli-runner": async () => (await import("@pol/command/cli-runner")).CliRunnerService,
-    "@pol/command/cli-tools": async () => (await import("@pol/command/cli-tools")).CliToolsService,
+    "@pol/command/cli-tools": async () => {
+      const { CliToolsService } = await import("@pol/command/cli-tools");
+      const { streamAgentGet } = await import("@pol/device/agent-watch");
+      return class extends CliToolsService {
+        constructor(ctx: Context) {
+          super(ctx, streamAgentGet);
+        }
+      };
+    },
     "@pol/command/mcp": async () => (await import("@pol/command/mcp")).McpServerService,
     "@pol/command/daemon": async () => (await import("@pol/command/daemon")).DaemonServerService,
     "@pol/device/node-storage": async () => (await import("@pol/device/node-storage")).NodeStorageService,

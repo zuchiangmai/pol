@@ -264,6 +264,7 @@ export function drivePost(model: PostModel): PostDriver {
             ...(Object.keys(slideTexts).length > 0 ? { slideTexts } : {}),
             ...(input.targets ? { targets: input.targets } : {}),
             ...(input.preferredLang ? { preferredLang: input.preferredLang } : {}),
+            ...(input.exactLang ? { exactLang: true } : {}),
           }),
         )
       ).id;

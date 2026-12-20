@@ -34,8 +34,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function start(path = ":memory:", interactive = false) {
-  const store = new AgentStore(path);
+async function start(path = ":memory:", interactive = false) {
+  const store = await AgentStore.open(path);
   const config = Config({});
   const root = mkdtempSync(join(tmpdir(), "pol-study-material-"));
   const storage = new Storage(root);
@@ -57,12 +57,12 @@ function start(path = ":memory:", interactive = false) {
     getSandbox: () => (interactive ? { name: "unused", exec: chat } : undefined),
     is: (asker) => asker === owner || asker === other,
   });
-  const stop = () => {
+  const stop = async () => {
     const index = close.indexOf(stop);
     if (index < 0) return;
     close.splice(index, 1);
     runner.dispose();
-    store.close();
+    await store.close();
     storage.close();
     rmSync(root, { recursive: true, force: true });
   };
@@ -93,7 +93,7 @@ test("review controls require a standalone unambiguous request", () => {
 });
 
 test("an owner can pause and resume only this assistant in chat without invoking a model or replaying the command", async () => {
-  const { store, provider, runner, read, chat } = start(":memory:", true);
+  const { store, provider, runner, read, chat } = await start(":memory:", true);
   const request = { bot, id: "pause-1", ask: "请暂停自动复盘。", continueBot: true };
   const { job } = await provider.call("start", request, ctx);
   await runner.drain();
@@ -164,7 +164,7 @@ function article(
 }
 
 test("a paused assistant keeps projects and manual choices while a stale device cannot silently resume or submit samples", async () => {
-  const { store, provider, runner, save, read } = start(":memory:", true);
+  const { store, provider, runner, save, read } = await start(":memory:", true);
   const a = article(store, "first");
   const b = article(store, "second");
   const area = { ...home, id: project, title: "Workshop", jobs: [a.job], rules: ["headings" as const] };
@@ -192,7 +192,7 @@ test("a paused assistant keeps projects and manual choices while a stale device 
 });
 
 test("a delegated, group, quoted or attached message cannot change review", async () => {
-  const { provider, runner, read } = start(":memory:", true);
+  const { provider, runner, read } = await start(":memory:", true);
   const ask = "Pause automatic learning.";
   const group = `dmr_${"e".repeat(24)}_${"f".repeat(24)}_0`;
   for (const input of [
@@ -215,7 +215,7 @@ test("review survives a host restart and finishes without a browser, model or an
   const root = mkdtempSync(join(tmpdir(), "pol-study-"));
   close.push(() => rmSync(root, { recursive: true, force: true }));
   const path = agentDbPath(root);
-  const first = start(path);
+  const first = await start(path);
   const one = article(first.store, "one"),
     two = article(first.store, "two");
   const input = { book, evidence: [one, two] };
@@ -224,7 +224,7 @@ test("review survives a host restart and finishes without a browser, model or an
   expect(valueProblem(retOf(description, "study-save"), saved)).toBeUndefined();
   expect(await first.read()).toEqual(saved);
   first.stop();
-  const host = start(path);
+  const host = await start(path);
   await vi.advanceTimersByTimeAsync(6500);
   const result = await host.read();
   expect(result).toMatchObject({ revision: saved.revision, pending: false, conflict: false });
@@ -245,7 +245,7 @@ test("review survives a host restart and finishes without a browser, model or an
   expect(host.chat).not.toHaveBeenCalled();
   expect(host.store.listMemories(city, owner, bot)).toEqual([]);
   host.stop();
-  const next = start(path);
+  const next = await start(path);
   await vi.advanceTimersByTimeAsync(6500);
   expect(await next.read()).toEqual(result);
   next.store.updateJob(one.job, { state: "failed", updatedAt: Date.now() });
@@ -257,7 +257,7 @@ test("review survives a host restart and finishes without a browser, model or an
 
 test("only the authenticated owner can access a bot's project and a stale device cannot undo a pause", async () => {
   vi.useFakeTimers();
-  const { read, save, provider } = start();
+  const { read, save, provider } = await start();
   expect(await read()).toEqual(empty);
   const initial = await save(clean);
   expect(await provider.call("study-read", { bot }, { ...ctx, asker: other })).toEqual(empty);
@@ -280,7 +280,7 @@ test("only the authenticated owner can access a bot's project and a stale device
 });
 
 test("state accepts no extra draft fields, unbounded text or plaintext evidence at any level", async () => {
-  const { read, store, provider } = start();
+  const { read, store, provider } = await start();
   const sample = article(store, "one");
   const extra = { text: "Private lead" };
   for (const value of [
@@ -302,7 +302,7 @@ test("state accepts no extra draft fields, unbounded text or plaintext evidence 
 
 test("only verified personal deliveries count, within the originating project and once per event", async () => {
   vi.useFakeTimers();
-  const { store, save, read } = start();
+  const { store, save, read } = await start();
   const a = article(store, "first", { project }),
     b = article(store, "second", { project });
   const elsewhere = { ...home, id: project, title: "Archive", brief: "Use clear section headers.", jobs: [a.job, b.job] };
@@ -335,7 +335,7 @@ test("only verified personal deliveries count, within the originating project an
 
 test("new project tasks and continuing a chat preserve completed lessons across devices", async () => {
   vi.useFakeTimers();
-  const { store, save, read } = start();
+  const { store, save, read } = await start();
   const a = article(store, "first", { project }),
     b = article(store, "second", { project });
   const area = { ...home, id: project, title: "Workshop", jobs: [a.job, b.job] };
@@ -370,7 +370,7 @@ test("new project tasks and continuing a chat preserve completed lessons across 
 });
 
 test("status advertises only study identifiers to the direct owner, with no configuration or draft data", async () => {
-  const { provider } = start();
+  const { provider } = await start();
   const id = `self-${"a".repeat(48)}-1234abcd`;
   await provider.call(
     "study-save",
@@ -390,7 +390,7 @@ test("status advertises only study identifiers to the direct owner, with no conf
 
 test("a withdrawn archive source stops contributing before the next read, with retry on temporary errors", async () => {
   vi.useFakeTimers();
-  const { store, read, save, allowed, version } = start();
+  const { store, read, save, allowed, version } = await start();
   const one = article(store, "first"),
     two = article(store, "second");
   await save({ book, evidence: [one, two] });

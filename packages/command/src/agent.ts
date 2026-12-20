@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { type ActionErrorCode, type ActionOutcome, type CommandMap, type CommandRunContext, defineCommands, s } from "@pol/app-kit";
-import { authorize, callService, fromHex, SvcError, secretKeySigner, type ValueMap } from "@pol/zu";
+import type { streamAgentGet } from "@pol/device/agent-watch";
+import { authorize, callService, fromHex, isValueMap, SvcError, secretKeySigner, type ValueMap } from "@pol/zu";
 import { ConfigSecurityError, ConfigValidationError, nonEmptyEnv, readCliConfig, resolveConfigDataDir } from "./config-store.ts";
 import { stringifyJson } from "./json-codec.ts";
 import { identityFromScopedPass, type KeyringIdentity, loadDefaultKeyringIdentity } from "./keyring-auth.ts";
@@ -98,18 +99,33 @@ function isUnrecognizedKeyringAuthError(err: unknown): boolean {
   return (err instanceof SvcError && err.status === 401) || (err instanceof Error && err.name === "Unauthorized");
 }
 
+interface AgentOptions {
+  readonly city?: string;
+  readonly identity?: KeyringIdentity;
+  readonly fromKeyring?: boolean;
+  readonly fetch?: typeof fetch;
+  readonly stream?: typeof streamAgentGet | undefined;
+}
+
 async function invokeAgent(
   host: string,
   call: string,
   input: ValueMap,
-  opts: { readonly city?: string; readonly identity?: KeyringIdentity; readonly fromKeyring?: boolean; readonly fetch?: typeof fetch },
+  opts: AgentOptions,
+  subscribe?: (authorization: string) => Promise<ValueMap | undefined>,
 ): Promise<ValueMap> {
-  const send = (auth: string | undefined): Promise<ValueMap> =>
-    callService(host, "agent", call, input, {
+  const send = async (auth: string | undefined): Promise<ValueMap> => {
+    if (auth && subscribe) {
+      const last = await subscribe(auth);
+      if (!last) throw new Error("No job snapshot received.");
+      return last;
+    }
+    return callService(host, "agent", call, input, {
       ...(opts.city !== undefined ? { to: opts.city } : {}),
       ...(auth !== undefined ? { authorization: auth } : {}),
       ...(opts.fetch !== undefined ? { fetch: opts.fetch } : {}),
     });
+  };
 
   if (!opts.identity) {
     return send(undefined);
@@ -123,6 +139,9 @@ async function invokeAgent(
   try {
     return await send(auth);
   } catch (err) {
+    if (subscribe && err instanceof SvcError && (err.status === 406 || (err.status === 404 && err.err === "none"))) {
+      return invokeAgent(host, call, input, opts);
+    }
     if (!opts.fromKeyring || !isUnrecognizedKeyringAuthError(err)) {
       throw err;
     }
@@ -144,7 +163,7 @@ function formatEvent(ev: ValueMap): string {
   return `[#${seq} ${kind}] ${data}`;
 }
 
-function printGetResult(res: ValueMap, jsonMode: boolean, io: AgentCliIo): void {
+function printGetResult(res: ValueMap, jsonMode: boolean, io: AgentCliIo, includeText = true): void {
   if (jsonMode) {
     io.stdout(stringifyJson(res));
     return;
@@ -159,8 +178,55 @@ function printGetResult(res: ValueMap, jsonMode: boolean, io: AgentCliIo): void 
     const pending = res.pending as ValueMap;
     io.stdout(`approval required: call=${String(pending.callId)} tool=${String(pending.tool)} input=${String(pending.input)}`);
   }
-  if (typeof res.text === "string" && res.text.length > 0) io.stdout(res.text);
+  if (includeText && typeof res.text === "string" && res.text.length > 0) io.stdout(res.text);
   if (typeof res.error === "string" && res.error.length > 0) io.stderr(`error: ${res.error}`);
+}
+
+async function followJob(
+  host: string,
+  job: string,
+  after: number,
+  intervalMs: number,
+  opts: AgentOptions,
+  emit: (event: ValueMap) => void,
+  signal = new AbortController().signal,
+): Promise<ValueMap> {
+  signal.throwIfAborted();
+  let cursor = after;
+  const receive = (res: ValueMap) => {
+    if (!Array.isArray(res.events)) return;
+    for (const ev of res.events) {
+      if (!isValueMap(ev) || Number(ev.seq) <= cursor) continue;
+      cursor = Number(ev.seq);
+      emit(ev);
+    }
+  };
+  const { stream } = opts;
+  const subscribe =
+    stream && new URL(host).pathname === "/"
+      ? (authorization: string) =>
+          stream(
+            {
+              origin: host,
+              ...(opts.city && { city: opts.city }),
+              fetch: opts.fetch ?? fetch,
+              statement: async () => authorization,
+              lifetime: signal,
+              stopAtApproval: true,
+            },
+            { job, after },
+            receive,
+          )
+      : undefined;
+  const watchOptions = { ...opts, fromKeyring: false };
+  let res = await invokeAgent(host, "get", { job, after }, watchOptions, subscribe);
+  while (true) {
+    signal.throwIfAborted();
+    receive(res);
+    if (TERMINAL_STATES.has(String(res.state))) return res;
+    await sleep(intervalMs, undefined, { signal });
+    res = await invokeAgent(host, "get", { job, after: cursor }, watchOptions);
+  }
 }
 
 async function watchJob(
@@ -169,34 +235,12 @@ async function watchJob(
   startAfter: number,
   intervalMs: number,
   jsonMode: boolean,
-  opts: { readonly city?: string; readonly identity?: KeyringIdentity; readonly fromKeyring?: boolean; readonly fetch?: typeof fetch },
+  opts: AgentOptions,
   io: AgentCliIo,
 ): Promise<number> {
-  let cursor = startAfter;
-  while (true) {
-    const res = await invokeAgent(host, "get", { job, after: cursor }, opts);
-    const events = Array.isArray(res.events) ? (res.events as ValueMap[]) : [];
-    for (const ev of events) {
-      const seq = Number(ev.seq ?? 0);
-      if (seq > cursor) cursor = seq;
-      io.stdout(jsonMode ? stringifyJson(ev) : formatEvent(ev));
-    }
-    const state = String(res.state ?? "");
-    if (TERMINAL_STATES.has(state)) {
-      if (jsonMode) {
-        io.stdout(stringifyJson({ ...res, events: [] }));
-      } else {
-        io.stdout(`job=${job} state=${state} steps=${Number(res.steps ?? 0)} tokens=${Number(res.tokens ?? 0)}`);
-        if (res.pending && typeof res.pending === "object" && !Array.isArray(res.pending)) {
-          const pending = res.pending as ValueMap;
-          io.stdout(`approval required: call=${String(pending.callId)} tool=${String(pending.tool)} input=${String(pending.input)}`);
-        }
-        if (typeof res.error === "string" && res.error.length > 0) io.stderr(`error: ${res.error}`);
-      }
-      return state === "failed" ? 1 : 0;
-    }
-    await sleep(intervalMs);
-  }
+  const res = await followJob(host, job, startAfter, intervalMs, opts, (ev) => io.stdout(jsonMode ? stringifyJson(ev) : formatEvent(ev)));
+  printGetResult({ ...res, events: [] }, jsonMode, io, false);
+  return res.state === "failed" ? 1 : 0;
 }
 
 function normalizeLeadingPassArgs(argv: readonly string[]): readonly string[] {
@@ -213,6 +257,7 @@ function normalizeLeadingPassArgs(argv: readonly string[]): readonly string[] {
 export async function runAgentCli(
   rawArgv: readonly string[],
   io: AgentCliIo = { stdout: (line) => console.log(line), stderr: (line) => console.error(line) },
+  stream?: typeof streamAgentGet,
 ): Promise<number> {
   const argv = normalizeLeadingPassArgs(rawArgv);
   const [sub, ...rest] = argv;
@@ -426,6 +471,7 @@ export async function runAgentCli(
       fromKeyring = !values["key-file"] && identity !== undefined;
     }
     const callOpts = {
+      stream,
       ...(effectiveCity !== undefined ? { city: effectiveCity } : {}),
       ...(identity !== undefined ? { identity, ...(fromKeyring ? { fromKeyring: true } : {}) } : {}),
       ...(io.fetch !== undefined ? { fetch: io.fetch } : {}),
@@ -469,7 +515,7 @@ export async function runAgentCli(
       );
       if (values.watch) {
         const interval = values.interval !== undefined ? Math.max(50, Number.parseInt(values.interval, 10) || 400) : 400;
-        return watchJob(host, String(res.job), 0, interval, jsonMode, callOpts, io);
+        return await watchJob(host, String(res.job), 0, interval, jsonMode, callOpts, io);
       }
       io.stdout(jsonMode ? stringifyJson(res) : `job=${String(res.job)} state=${String(res.state)}`);
       return 0;
@@ -491,7 +537,7 @@ export async function runAgentCli(
       }
       const after = values.after !== undefined ? Number.parseInt(values.after, 10) || 0 : 0;
       const interval = values.interval !== undefined ? Math.max(50, Number.parseInt(values.interval, 10) || 400) : 400;
-      return watchJob(host, values.job, after, interval, jsonMode, callOpts, io);
+      return await watchJob(host, values.job, after, interval, jsonMode, callOpts, io);
     }
 
     if (sub === "approve") {
@@ -608,6 +654,7 @@ export async function runAgentCli(
 }
 
 export interface HostAgentCommandDefaults {
+  readonly stream?: typeof streamAgentGet | undefined;
   readonly getDataDir?: () => string | undefined;
   readonly getCity?: () => string | undefined;
   readonly getFetch?: () => typeof fetch | undefined;
@@ -669,12 +716,7 @@ async function resolveAgentConnection(
   | {
       readonly ok: true;
       readonly host: string;
-      readonly callOpts: {
-        readonly city?: string;
-        readonly identity?: KeyringIdentity;
-        readonly fromKeyring?: boolean;
-        readonly fetch?: typeof fetch;
-      };
+      readonly callOpts: AgentOptions;
     }
   | Extract<ActionOutcome<never>, { readonly ok: false }>
 > {
@@ -841,6 +883,7 @@ async function resolveAgentConnection(
     ok: true,
     host,
     callOpts: {
+      stream: defaults.stream,
       ...(effectiveCity !== undefined ? { city: effectiveCity } : {}),
       ...(identity !== undefined ? { identity, ...(fromKeyring ? { fromKeyring: true } : {}) } : {}),
       ...(fetchImpl !== undefined ? { fetch: fetchImpl } : {}),
@@ -1061,13 +1104,13 @@ export function createHostAgentCommands(defaults: HostAgentCommandDefaults = {})
       },
     },
     watch: {
-      doc: "Poll a host agent job until it reaches a terminal or approval-waiting state.",
+      doc: "Follow a host agent job until it reaches a terminal or approval-waiting state.",
       effect: "read",
       args: s.object({
         ...connFields,
         job: s.doc(s.text(256), "Agent job identifier"),
         after: s.optional(s.doc(s.int(), "Initial event sequence cursor")),
-        intervalMs: s.optional(s.doc(s.int(), "Polling interval in milliseconds")),
+        intervalMs: s.optional(s.doc(s.int(), "Polling interval in milliseconds for older hosts")),
         limit: s.optional(s.doc(s.int(), "Maximum number of events to return")),
         cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
@@ -1082,44 +1125,27 @@ export function createHostAgentCommands(defaults: HostAgentCommandDefaults = {})
         const conn = await resolveAgentConnection(args, defaults, env);
         if (!conn.ok) return conn;
         const intervalMs = Math.max(50, args.intervalMs ?? 400);
-        let seqCursor = args.after ?? 0;
         const collected: ValueMap[] = [];
         try {
-          while (true) {
-            if (env?.signal?.aborted) {
-              return {
-                ok: false,
-                error: {
-                  code: "unavailable",
-                  retryable: true,
-                  messageKey: "Agent watch was cancelled.",
-                  nextStep: "Re-run host-agent.get or host-agent.watch to inspect job state.",
-                },
-              };
-            }
-            const res = await invokeAgent(conn.host, "get", { job: args.job, after: seqCursor }, conn.callOpts);
-            const events = Array.isArray(res.events) ? (res.events as ValueMap[]) : [];
-            for (const ev of events) {
-              const seq = Number(ev.seq ?? 0);
-              if (seq > seqCursor) seqCursor = seq;
+          const res = await followJob(
+            conn.host,
+            args.job,
+            args.after ?? 0,
+            intervalMs,
+            conn.callOpts,
+            (ev) => {
               collected.push(ev);
               env?.emit?.({
                 type: "agent_event",
                 job: args.job,
-                seq,
+                seq: Number(ev.seq),
                 kind: String(ev.kind ?? ""),
                 message: formatEvent(ev),
               });
-            }
-            const state = String(res.state ?? "");
-            if (TERMINAL_STATES.has(state)) {
-              return {
-                ok: true,
-                data: normalizeAgentJobDetail({ ...res, events: collected }, args.job, args.limit, args.cursor),
-              };
-            }
-            await sleep(intervalMs, undefined, env?.signal ? { signal: env.signal } : undefined);
-          }
+            },
+            env?.signal,
+          );
+          return { ok: true, data: normalizeAgentJobDetail({ ...res, events: collected }, args.job, args.limit, args.cursor) };
         } catch (err) {
           if (env?.signal?.aborted) {
             return {

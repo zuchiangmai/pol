@@ -20,13 +20,13 @@ const note = "Keep summaries under three sentences.";
 const clock = 1_800_000_000_000;
 const reminder = "Review the agenda.";
 
-function setup(configured = true, mode: "preserve" | "upgrade" = "upgrade") {
+async function setup(configured = true, mode: "preserve" | "upgrade" = "upgrade") {
   const root = mkdtempSync(join(tmpdir(), "pol-no-computer-"));
   let coordinator = true;
   const requests: AgentChatRequest[] = [];
-  const open = (format = mode) => {
+  const open = async (format = mode) => {
     const storage = new Storage(root);
-    const store = new AgentStore(agentDbPath(root), format);
+    const store = await AgentStore.open(agentDbPath(root), format);
     const config = Config({});
     const { meter } = memoryQuota(() => 10_000).register(agentMeter(config));
     const getSandbox = () => undefined;
@@ -50,6 +50,24 @@ function setup(configured = true, mode: "preserve" | "upgrade" = "upgrade") {
           requests.push(req);
           const last = req.messages.at(-1);
           const base = { model: "test", tokens: 5, cut: false };
+          if (last?.role === "user" && last.content.startsWith("Delegate ")) {
+            const mode = last.content.startsWith("Delegate parallel") ? "parallel" : "chain";
+            return {
+              ...base,
+              text: "",
+              calls: [
+                {
+                  id: "delegate",
+                  type: "function",
+                  function: { name: "subagents", arguments: JSON.stringify({ mode, tasks: ["Read A", "Review {previous}"] }) },
+                },
+              ],
+            };
+          }
+          if (last?.role === "user" && last.content.startsWith("Brief: "))
+            return { ...base, text: last.content === "Brief: Read A" ? "Alpha" : "Beta" };
+          if (last?.role === "tool" && last.content.includes("Alpha") && last.content.includes("Beta"))
+            return { ...base, text: "Combined." };
           if (last?.role === "user" && last.content === "Run a command") {
             return {
               ...base,
@@ -79,24 +97,24 @@ function setup(configured = true, mode: "preserve" | "upgrade" = "upgrade") {
       provider,
       runner,
       routines,
-      close() {
+      async close() {
         runner.dispose();
-        store.close();
+        await store.close();
         storage.close();
       },
     };
   };
-  let current = open();
-  onTestFinished(() => {
-    current.close();
+  let current = await open();
+  onTestFinished(async () => {
+    await current.close();
     rmSync(root, { recursive: true, force: true });
   });
   return {
     first: current,
     requests,
-    restart(format = mode) {
-      current.close();
-      current = open(format);
+    async restart(format = mode) {
+      await current.close();
+      current = await open(format);
       return current;
     },
     revoke() {
@@ -106,7 +124,7 @@ function setup(configured = true, mode: "preserve" | "upgrade" = "upgrade") {
 }
 
 test("preserve mode keeps a one-time reminder pending without a computer until the store is upgraded", async () => {
-  const { first, restart, requests } = setup(true, "preserve");
+  const { first, restart, requests } = await setup(true, "preserve");
   const due = clock + 60_000;
   await first.provider.call("routine-save", { bot, name: "Agenda", prompt: reminder, schedule: `once:${due}` }, owner);
   const attempt = await first.routines.tick(due);
@@ -116,18 +134,18 @@ test("preserve mode keeps a one-time reminder pending without a computer until t
   expect(first.runner.isReady()).toBe(false);
   expect(requests).toHaveLength(0);
 
-  const upgraded = restart("upgrade");
+  const upgraded = await restart("upgrade");
   expect(await upgraded.routines.tick(due + 1)).toMatchObject([{ bot, triggered: true }]);
   await upgraded.runner.drain();
   expect(await upgraded.provider.call("routine-list", { bot }, owner)).toMatchObject({
     routines: [{ enabled: false, lastStatus: "done" }],
   });
-  expect(await restart().routines.tick(due + 2)).toEqual([]);
+  expect(await (await restart()).routines.tick(due + 2)).toEqual([]);
   expect(requests).toHaveLength(1);
 });
 
 test("a private assistant recalls notes and delivers a reminder once after restarting a city without a computer", async () => {
-  const { first, restart, requests } = setup();
+  const { first, restart, requests } = await setup();
   expect(first.runner.isReady()).toBe(true);
   expect(first.runner.cloudComputerProblem()).toContain("exe.dev");
   const job = String((await first.provider.call("start", { bot, continueBot: true, ask: "Hello" }, owner)).job);
@@ -136,7 +154,7 @@ test("a private assistant recalls notes and delivers a reminder once after resta
   await first.provider.call("memory-save", { bot, kind: "profile", topic: "Style", text: note }, owner);
   const due = clock + 60_000;
   await first.provider.call("routine-save", { bot, name: "Agenda", prompt: reminder, schedule: `once:${due}` }, owner);
-  const next = restart();
+  const next = await restart();
   expect(await next.provider.call("bot-home", { bot }, owner)).toMatchObject({ job, memoryCount: 1, routineCount: 1, workspaceBytes: 0 });
   expect(await next.provider.call("memory-list", { bot }, owner)).toMatchObject({ memories: [{ text: note }] });
   await next.provider.call("say", { job, text: recall }, owner);
@@ -161,7 +179,7 @@ test("a private assistant recalls notes and delivers a reminder once after resta
   expect(await next.provider.call("routine-list", { bot }, owner)).toMatchObject({
     routines: [{ enabled: false, lastStatus: "done", lastJob: job }],
   });
-  expect(await restart().routines.tick(due + 1)).toEqual([]);
+  expect(await (await restart()).routines.tick(due + 1)).toEqual([]);
   expect(requests).toHaveLength(4);
   expect(requests.at(-1)?.tools?.map((t) => t.function.name) ?? []).not.toContain("pol_personal_memory");
   for (const request of requests) {
@@ -177,7 +195,7 @@ test("personal grants and revocation still apply without a computer", async () =
     first: { provider, runner, routines },
     requests,
     revoke,
-  } = setup();
+  } = await setup();
   await provider.call("memory-save", { bot, kind: "profile", topic: "Style", text: note }, owner);
   const second = { asker: other, to: city };
   expect((await provider.call("memory-list", { bot }, second)).memories).toEqual([]);
@@ -211,7 +229,7 @@ test("a model that requests an unavailable shell receives a tool error without e
   const {
     first: { runner, provider },
     requests,
-  } = setup();
+  } = await setup();
   const job = String((await provider.call("start", { bot, ask: "Run a command" }, owner)).job);
   await runner.drain();
   expect(await provider.call("get", { job }, owner)).toMatchObject({ state: "done" });
@@ -224,7 +242,7 @@ test("a city with no model credentials reports the missing AI service independen
   const {
     first: { runner, provider },
     requests,
-  } = setup(false);
+  } = await setup(false);
   expect(runner.isReady()).toBe(false);
   expect(await provider.call("state", {}, owner)).toMatchObject({ key: "missing" });
   const job = String((await provider.call("start", { bot, ask: "Hello" }, owner)).job);
@@ -234,4 +252,23 @@ test("a city with no model credentials reports the missing AI service independen
     error: expect.stringMatching(/city needs access to the AI service/),
   });
   expect(requests).toEqual([]);
+});
+
+test.each(["parallel", "chain"])("Pi resumes the parent once after %s delegation without copying personal context", async (mode) => {
+  const { first, requests } = await setup();
+  await first.provider.call("memory-save", { bot, kind: "profile", topic: "Style", text: note }, owner);
+  const job = String((await first.provider.call("start", { bot, ask: "Delegate " + mode + " private parent detail" }, owner)).job);
+  await first.runner.drain();
+  expect(await first.provider.call("get", { job }, owner)).toMatchObject({ state: "done", text: "Combined." });
+  expect(requests).toHaveLength(4);
+  const children = requests.filter((request) => request.messages.at(-1)?.content.startsWith("Brief: "));
+  expect(children).toHaveLength(2);
+  for (const child of children) {
+    expect(child.tools ?? []).toHaveLength(0);
+    expect(JSON.stringify(child.messages)).not.toContain(note);
+    expect(JSON.stringify(child.messages)).not.toContain("private parent detail");
+  }
+  expect(children.map((req) => req.messages.at(-1)?.content)).toContain(
+    mode === "chain" ? "Brief: Review Alpha" : "Brief: Review {previous}",
+  );
 });

@@ -143,7 +143,7 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
     const vm = createPiVm(join(dir, "vms"));
     const sandbox = vm.sandbox();
 
-    const store = new AgentStore(join(dir, "agent.sqlite"));
+    const store = await AgentStore.open(join(dir, "agent.sqlite"));
     const cfg = Config({});
 
     const tools = new ToolRegistry(
@@ -257,7 +257,7 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
     const close = async (alreadyClosed = false) => {
       h.runner.dispose();
       await h.sandbox.dispose?.();
-      if (!alreadyClosed) h.store.close();
+      if (!alreadyClosed) await h.store.close();
       h.storage.close();
     };
     return { ...h, ctx, job, pending, post, notices, approve, close };
@@ -398,7 +398,7 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
     } finally {
       h.runner.dispose();
       await h.sandbox.dispose?.();
-      h.store.close();
+      await h.store.close();
       h.storage.close();
     }
   });
@@ -572,7 +572,7 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
     } finally {
       h.runner.dispose();
       await h.sandbox.dispose?.();
-      h.store.close();
+      await h.store.close();
       h.storage.close();
     }
   });
@@ -614,7 +614,7 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
     } finally {
       h.runner.dispose();
       await h.sandbox.dispose?.();
-      h.store.close();
+      await h.store.close();
       h.storage.close();
     }
   });

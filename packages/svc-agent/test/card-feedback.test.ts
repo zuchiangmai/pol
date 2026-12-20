@@ -18,10 +18,10 @@ const bot = "planner";
 const ask = "Help me plan a workshop.";
 const open = { bot, ask, continueBot: true, plugins: ["spaces", "events"] };
 
-function setup() {
+async function setup() {
   const root = mkdtempSync(join(tmpdir(), "pol-card-feedback-"));
   const storage = new Storage(root);
-  const store = new AgentStore(agentDbPath(root));
+  const store = await AgentStore.open(agentDbPath(root));
   const config = Config({ who: "anyone" });
   const { meter } = memoryQuota(() => 100_000).register(agentMeter(config));
   const getSandbox = () => undefined;
@@ -47,9 +47,10 @@ function setup() {
       },
     },
   });
-  onTestFinished(() => {
+  onTestFinished(async () => {
     runner.dispose();
-    store.close();
+    await runner.drain();
+    await store.close();
     storage.close();
     rmSync(root, { recursive: true, force: true });
   });
@@ -74,7 +75,7 @@ function observations(messages: AgentChatRequest["messages"]): unknown {
 }
 
 test("start and say add only this owner's current card observations and keep form responses and Telegram content private", async () => {
-  const { provider, next, requests } = setup();
+  const { provider, next, requests } = await setup();
   const channel = { app: "telegram", command: "send", phase: "succeeded" };
   const report = { app: "report", command: "select", phase: "selected", surface: "chart-1", choice: "Workshop" };
   const privateText = "private message with private account";
@@ -142,7 +143,7 @@ test("start and say add only this owner's current card observations and keep for
 });
 
 test("invalid, mismatched or delegated card observations are refused before the model runs", async () => {
-  const { provider, next, requests } = setup();
+  const { provider, next, requests } = await setup();
   const entry = { app: "spaces", command: "book", phase: "cancelled" };
   for (const interactionContext of [
     feedback("", [entry], "other-bot"),
@@ -169,7 +170,7 @@ test("invalid, mismatched or delegated card observations are refused before the 
 });
 
 test("a caller cannot present card feedback for a plugin removed by the city's profile", async () => {
-  const { provider, requests } = setup();
+  const { provider, requests } = await setup();
   const interactionContext = feedback("", [{ app: "spaces", command: "book", phase: "succeeded", result: { id: "notAllowed" } }]);
   await expect(provider.call("start", { ...open, profile: "writing", interactionContext }, owner)).rejects.toThrow();
   expect(requests).toHaveLength(0);

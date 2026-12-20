@@ -25,7 +25,7 @@ afterEach(async () => {
   }
 });
 
-function makeHarness(
+async function makeHarness(
   chat: (req: AgentChatRequest) => Promise<Partial<AgentChatAnswer>> | Partial<AgentChatAnswer>,
   options?: {
     readonly root?: string;
@@ -38,7 +38,7 @@ function makeHarness(
   const root = options?.root ?? mkdtempSync(join(tmpdir(), "pol-rakazo-swarm-"));
   const shouldRemoveRoot = options?.cleanupRoot ?? options?.root === undefined;
   const storage = new Storage(root);
-  const store = new AgentStore(agentDbPath(root));
+  const store = await AgentStore.open(agentDbPath(root));
   const vm = createPiVm(join(root, "vms"));
   const sandbox = vm.sandbox();
   const config = Config({ who: "anyone" });
@@ -90,7 +90,7 @@ function makeHarness(
       closed = true;
       runner.dispose();
       await sandbox.dispose?.();
-      store.close();
+      await store.close();
       storage.close();
     }
     if (removeRoot) rmSync(root, { recursive: true, force: true });
@@ -112,7 +112,7 @@ test("multi-turn wire stability keeps system and earlier turn envelopes 100% byt
   let callCounter = 0;
   const queuedCalls: Array<{ name: string; arguments: Record<string, unknown> }> = [];
 
-  const h = makeHarness(
+  const h = await makeHarness(
     (req) => {
       const next = queuedCalls.shift();
       const cacheReadTokens = req.messages.length > 2 ? 120 : 0;
@@ -227,7 +227,7 @@ test("oversized JSON tool output shortens preserving id/cursor and recovers full
   let staleReadOutput = "";
   let callCounter = 0;
 
-  const h = makeHarness(
+  const h = await makeHarness(
     (req) => {
       if (stage === "call_catalog") {
         stage = "read_pages";
@@ -326,7 +326,7 @@ test("privacy isolation leaks zero durable memory in privateCall, Garden, Recap,
   const botSecret = "BOT_SWARM_SECRET_111";
 
   const recorded: AgentChatRequest[] = [];
-  const h = makeHarness(async (req) => {
+  const h = await makeHarness(async (req) => {
     recorded.push(req);
     return { text: "Ok." };
   });
@@ -468,13 +468,13 @@ function makeSolidPng(width: number, height: number): Buffer {
 
 const TINY_PNG_BYTES = makeSolidPng(4, 4);
 
-test("delegated get sees zero personal_memory secrets in events and delegated wire turns scrub historical private tool messages", async () => {
+test("a pass cannot read or fork the owner’s private history, instructions or memory", async () => {
   let clock = Date.parse("2026-08-20T10:00:00Z");
   let callCounter = 0;
   const queuedCalls: Array<{ name: string; arguments: Record<string, unknown> }> = [];
   const recorded: AgentChatRequest[] = [];
 
-  const h = makeHarness(
+  const h = await makeHarness(
     (req) => {
       recorded.push(req);
       const next = queuedCalls.shift();
@@ -499,16 +499,22 @@ test("delegated get sees zero personal_memory secrets in events and delegated wi
     { name: "pol_personal_memory", arguments: { action: "recall" } },
     { name: "pol_personal_memory", arguments: { action: "save", topic: "Private", text: memSecret } },
   );
-  const job = String((await h.provider.call("start", { bot: "bot-a", continueBot: true, ask: "Save private notes" }, ownerCtx)).job);
+  const job = String(
+    (
+      await h.provider.call(
+        "start",
+        { bot: "bot-a", continueBot: true, ask: "Save private notes", soul: "secret owner instruction" },
+        ownerCtx,
+      )
+    ).job,
+  );
   await h.runner.drain();
 
   const memPending = h.store.getJob(job)?.pending;
   expect(h.store.getJob(job)?.state).toBe("waiting_approval");
   expect(memPending?.tool).toBe("personal_memory");
 
-  const delegatedWhilePending = await h.provider.call("get", { job }, delegatedCtx);
-  expect(asObject(delegatedWhilePending)?.pending).toBeUndefined();
-  expect(JSON.stringify(delegatedWhilePending)).not.toContain(memSecret);
+  await expect(h.provider.call("get", { job }, delegatedCtx)).rejects.toMatchObject({ word: "deny" });
   await expect(h.provider.call("approve", { job, callId: memPending!.callId, allow: true }, delegatedCtx)).rejects.toMatchObject({
     word: "deny",
   });
@@ -529,31 +535,37 @@ test("delegated get sees zero personal_memory secrets in events and delegated wi
 
   clock += 1_000;
   recorded.length = 0;
-  await h.provider.call("start", { bot: "bot-a", continueBot: true, ask: "Delegated request on home job" }, delegatedCtx);
+  const personal = h.store.getBotHead(CITY, OWNER, "bot-a");
+  await expect(h.provider.call("bot-home", { bot: "bot-a", markRead: true }, delegatedCtx)).rejects.toMatchObject({ word: "deny" });
+  expect(await h.provider.call("bots-status", {}, delegatedCtx)).toEqual({ bots: [] });
+  await expect(h.provider.call("memory-list", { bot: "bot-a" }, delegatedCtx)).rejects.toMatchObject({ word: "deny" });
+  await expect(h.provider.call("memory-save", { bot: "bot-a", id: "overwrite", text: "Wrong" }, delegatedCtx)).rejects.toMatchObject({
+    word: "deny",
+  });
+  await expect(h.provider.call("memory-delete", { bot: "bot-a", id: "wrong" }, delegatedCtx)).rejects.toMatchObject({ word: "deny" });
+  await expect(h.provider.call("routine-list", { bot: "bot-a" }, delegatedCtx)).rejects.toMatchObject({ word: "deny" });
+  const delegated = await h.provider.call("start", { bot: "bot-a", continueBot: true, ask: "Delegated request on home job" }, delegatedCtx);
+  expect(delegated.job).not.toBe(job);
   await h.runner.drain();
+  expect(h.store.getBotHead(CITY, OWNER, "bot-a")).toEqual(personal);
 
   expect(recorded.length).toBeGreaterThan(0);
   expect(JSON.stringify(recorded)).not.toContain(memSecret);
 
   const delegatedMessages = recorded[0]!.messages;
-  const scrubbedIds = new Set<string>();
-  for (const msg of delegatedMessages) {
-    if (!Array.isArray(msg.tool_calls)) continue;
-    for (const tc of msg.tool_calls) {
-      const tcObj = asObject(tc);
-      const fnObj = asObject(tcObj?.function);
-      const name = typeof fnObj?.name === "string" ? fnObj.name : "";
-      if (name === "pol_personal_memory") {
-        expect(fnObj?.arguments).toBe("{}");
-        if (typeof tcObj?.id === "string") scrubbedIds.add(tcObj.id);
-      }
-    }
-  }
-  expect(scrubbedIds.size).toBe(2);
-  for (const msg of delegatedMessages) {
-    if (msg.role === "tool" && msg.tool_call_id && scrubbedIds.has(msg.tool_call_id)) {
-      expect(msg.content).toBe('{"ok":true}');
-    }
+  expect(delegatedMessages.filter((message) => message.role !== "system").map((message) => message.role)).toEqual(["user"]);
+  expect(JSON.stringify(delegatedMessages)).not.toMatch(/Save private notes|pol_personal_memory|secret owner instruction/);
+  for (const other of [
+    { ...delegatedCtx, cap: "different" },
+    { ...delegatedCtx, holder: "different" },
+  ]) {
+    const job = String(delegated.job);
+    await expect(h.provider.call("get", { job }, other)).rejects.toMatchObject({ word: "deny" });
+    await expect(h.provider.call("say", { job, text: "unauthorized" }, other)).rejects.toMatchObject({ word: "deny" });
+    await expect(h.provider.call("stop", { job }, other)).rejects.toMatchObject({ word: "deny" });
+    await expect(h.provider.call("checkpoints", { job }, other)).rejects.toMatchObject({ word: "deny" });
+    await expect(h.provider.call("restore", { job, seq: 1 }, other)).rejects.toMatchObject({ word: "deny" });
+    await expect(h.provider.call("approve", { job, callId: "x", allow: true }, other)).rejects.toMatchObject({ word: "deny" });
   }
 
   clock += 1_000;
@@ -569,7 +581,7 @@ test("tool returning a PNG image does not receive a duplicate durable_memory env
   const queuedCalls: Array<{ name: string; arguments: Record<string, unknown> }> = [];
   const turnRequests: AgentChatRequest[] = [];
 
-  const h = makeHarness(
+  const h = await makeHarness(
     (req) => {
       turnRequests.push(req);
       const next = queuedCalls.shift();
@@ -600,7 +612,7 @@ test("tool returning a PNG image does not receive a duplicate durable_memory env
   const job = String((await h.provider.call("start", { bot: "bot-a", continueBot: true, ask: "Boot VM" }, ownerCtx)).job);
   await h.runner.drain();
 
-  const vmName = h.sandbox.vmNameOf?.(teamComputerKey(OWNER));
+  const vmName = h.sandbox.vmNameOf?.(teamComputerKey(CITY, OWNER));
   const ws = h.vm.vmDirs.get(vmName ?? "")?.workspace;
   expect(ws).toBeTruthy();
   writeFileSync(join(ws!, "bots", "bot-a", "shot.png"), TINY_PNG_BYTES);
@@ -634,7 +646,7 @@ test("post-approval wake for personal_memory preserves sealed Turn 1 envelope ac
   const queuedCalls: Array<{ name: string; arguments: Record<string, unknown> }> = [];
   const ownerCtx = { asker: OWNER, to: CITY };
 
-  const h1 = makeHarness(
+  const h1 = await makeHarness(
     () => {
       const next = queuedCalls.shift();
       if (next) {
@@ -674,7 +686,7 @@ test("post-approval wake for personal_memory preserves sealed Turn 1 envelope ac
   await h1.close(false);
 
   clock += 2_000;
-  const h2 = makeHarness(
+  const h2 = await makeHarness(
     () => {
       const next = queuedCalls.shift();
       if (next) {
@@ -699,7 +711,7 @@ test("post-approval wake for personal_memory preserves sealed Turn 1 envelope ac
   expect(h2.requests[0]!.messages[1]!.content).toBe(turn1UserMsg.content);
   expect(h2.store.getMemoryMarkdown(CITY, OWNER, "bot-a")).toContain("Approved across restart.");
 
-  const vmName = h2.sandbox.vmNameOf?.(teamComputerKey(OWNER));
+  const vmName = h2.sandbox.vmNameOf?.(teamComputerKey(CITY, OWNER));
   const ws = h2.vm.vmDirs.get(vmName ?? "")?.workspace;
   expect(ws).toBeTruthy();
   expect(readFileSync(join(ws!, "bots", "bot-a", ".pol", "MEMORY.md"), "utf8")).toContain("Approved across restart.");
