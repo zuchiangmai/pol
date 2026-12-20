@@ -49,6 +49,7 @@ import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { isArticleOpening } from "./editorial-preferences.ts";
 import { registerPublicReads } from "./host-reads.ts";
 import { describeStop } from "./interruption.ts";
+import { isPrivateMemoryTool } from "./ledger.ts";
 import type { AgentCompleter } from "./pi-models.ts";
 import { type AgentToolRegistration, PluginAgentTool } from "./plugin-tools.ts";
 import { recapStillPublic } from "./recap-sources.ts";
@@ -450,7 +451,7 @@ export function agentProvider(opts: AgentProviderOptions): {
       ...(job.bot !== undefined ? { unread: botHead?.unread ?? 0 } : {}),
       ...(job.error !== undefined ? { error: job.error } : {}),
       ...(job.pending &&
-      (job.pending.tool !== "personal_memory" || (ctx.holder === undefined && ctx.cap === undefined && asker === job.owner))
+      (!isPrivateMemoryTool(job.pending.tool) || (ctx.holder === undefined && ctx.cap === undefined && asker === job.owner))
         ? {
             pending: {
               callId: job.pending.callId,

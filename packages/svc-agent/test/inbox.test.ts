@@ -1037,6 +1037,45 @@ test("a saturated payer waits in order without blocking another payer or exceedi
   expect(h.prompts).toEqual(["Running", "Free slot", "First in line", "Second in line"]);
 });
 
+test("stopping a queued job frees admission immediately without waiting for a running job", async () => {
+  let release!: () => void;
+  let entered!: () => void;
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const running = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const h = mount(
+    workspace(),
+    async (prompt) => {
+      if (prompt === "Hold") {
+        entered();
+        await hold;
+      }
+      return {};
+    },
+    undefined,
+    undefined,
+    undefined,
+    Config({ running: 1, maxPerPerson: 1 }),
+  );
+  h.runner.start(asker, { ask: "Hold" });
+  await running;
+  try {
+    const { job } = h.runner.start(asker, { ask: "Withdrawn" });
+    const waiting = h.runner.waitForJob(job);
+    h.runner.stop(asker, job);
+    await waiting;
+    expect(h.store.getJob(job)?.state).toBe("stopped");
+    for (let i = 0; i < 4; i++) h.runner.start(asker, { ask: String(i) });
+  } finally {
+    release();
+    await h.runner.drain();
+  }
+  expect(h.prompts).toEqual(["Hold", "0", "1", "2", "3"]);
+});
+
 test("a bounded waiting list refuses excess requests before accepting their request IDs", async () => {
   const h = mount(workspace(), undefined, undefined, undefined, undefined, Config({ running: 1, maxPerPerson: 1 }));
   for (let i = 0; i < 5; i++) h.runner.start(asker, { ask: String(i) });
@@ -1666,23 +1705,27 @@ test("steering before and during approval survives restart and old say calls kee
   expect(() => again.runner.approve(asker, { job, callId: "q", allow: true })).toThrow();
 });
 
-test("an approval survives a second restart and preserves the original payer", async () => {
-  const root = workspace();
-  const question = { id: "q", type: "function", function: { name: "ask_owner", arguments: JSON.stringify({ prompt: "Which?" }) } };
-  const first = mount(root, () => ({ calls: [question] }));
-  const { job } = first.runner.start(asker, { ...home, ask: "Choose" });
-  await first.runner.drain();
-  first.close();
-  const second = mount(root);
-  expect(() => second.runner.approve(other, { job, callId: "q", allow: true, input: "red" })).toThrow();
-  second.runner.approve(asker, { job, callId: "q", allow: true, input: "green" });
-  second.close();
-  const last = mount(root);
-  await last.runner.drain();
-  expect(last.toolOutputs.at(-1)).toContain("green");
-  expect([last.meter.used(asker), last.meter.used(other), last.meter.used(city)]).toEqual([10, 0, 0]);
-  expect(last.store.eventsAfter(job, 0).filter((e) => e.kind === "approval_res")).toHaveLength(1);
-});
+test.each(["queued", "running"] as const)(
+  "an approval survives a second restart while %s and preserves the original payer",
+  async (state) => {
+    const root = workspace();
+    const question = { id: "q", type: "function", function: { name: "ask_owner", arguments: JSON.stringify({ prompt: "Which?" }) } };
+    const first = mount(root, () => ({ calls: [question] }));
+    const { job } = first.runner.start(asker, { ...home, ask: "Choose" });
+    await first.runner.drain();
+    first.close();
+    const second = mount(root);
+    expect(() => second.runner.approve(other, { job, callId: "q", allow: true, input: "red" })).toThrow();
+    second.runner.approve(asker, { job, callId: "q", allow: true, input: "green" });
+    if (state === "running") second.store.updateJob(job, { state, updatedAt: Date.now() });
+    second.close();
+    const last = mount(root);
+    await last.runner.drain();
+    expect(last.toolOutputs.at(-1)).toContain("green");
+    expect([last.meter.used(asker), last.meter.used(other), last.meter.used(city)]).toEqual([10, 0, 0]);
+    expect(last.store.eventsAfter(job, 0).filter((e) => e.kind === "approval_res")).toHaveLength(1);
+  },
+);
 
 test("queued recovery rechecks the original requester's current access before contacting Pi", async () => {
   const root = workspace();
@@ -1743,6 +1786,54 @@ test("a service restart continues an in-flight request after a read without dupl
   const next = mount(snapshot);
   await next.runner.drain();
   expect(next.prompts).toEqual([]);
+});
+
+test("a failed tool event projection cannot be acknowledged as a completed turn", async () => {
+  const h = mount(workspace(), () => (h.prompts.length === 1 ? inspectWorkspace() : {}));
+  const append = h.store.appendEvent.bind(h.store);
+  let failed = false;
+  vi.spyOn(h.store, "appendEvent").mockImplementation((...args) => {
+    if (args[1] === "tool_result") {
+      failed = true;
+      throw new Error("Unable to save an event");
+    }
+    return append(...args);
+  });
+  const { job } = h.runner.start(asker, { ...home, ask: "List files" });
+  await h.runner.drain();
+  expect(failed).toBe(true);
+  expect(h.store.getJob(job)?.state).toMatch(/^(stopped|failed)$/);
+  expect(h.store.eventsAfter(job, 0).some((event) => event.kind === "done")).toBe(false);
+});
+
+test.each(["stop", "followup"])("a late checkpoint respects %s while the previous answer is being saved", async (action) => {
+  vi.stubEnv("POL_AGENT_ON_DEMAND", "0");
+  const h = mount(workspace());
+  const save = h.sandbox.exportWorkspace?.bind(h.sandbox);
+  if (!save) throw new Error("Expected workspace export");
+  let handled = false;
+  vi.spyOn(h.sandbox, "exportWorkspace").mockImplementation(async (...args) => {
+    if (!handled && h.store.getJob(job)?.textRef) {
+      handled = true;
+      if (action === "stop") h.runner.stop(asker, job);
+      else {
+        h.runner.say(asker, job, "Next");
+        h.runner.say(asker, job, "Also");
+      }
+    }
+    return save(...args);
+  });
+  const { job } = h.runner.start(asker, { ...home, ask: "First" });
+  await h.runner.drain();
+  expect(handled).toBe(true);
+  const events = h.store.eventsAfter(job, 0);
+  if (action === "stop") {
+    expect(h.store.getJob(job)?.state).toBe("stopped");
+    expect(events.at(-1)?.kind).toBe("stopped");
+  } else {
+    expect(h.userTurns.at(-1)).toEqual(["First", "Next", "Also"]);
+    expect(events.filter((e) => e.kind === "done")).toHaveLength(1);
+  }
 });
 
 test("a restart during the final checkpoint finishes the verified answer without asking twice", async () => {

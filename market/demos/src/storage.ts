@@ -258,7 +258,7 @@ function recentEvents(events: readonly DemosEventItem[]): readonly DemosEventIte
 export function serializeTask(task: DemosTaskDetail): ValueMap {
   const { timing, draftText, unread, accessError, ...saved } = task;
   const record = { ...saved, historyVersion: HISTORY_VERSION, events: recentEvents(task.events) };
-  if (!isValueMap(record)) throw new Error("Invalid conversation history.");
+  if (!isValueMap(record)) throw new Error("Couldn’t save changes. Try again.");
   return record;
 }
 
