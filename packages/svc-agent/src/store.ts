@@ -431,6 +431,7 @@ export interface UpsertCityPassInput {
 }
 
 const SCHEMA = `
+  create table if not exists agent_editorial_start (city text primary key, since integer not null) strict;
   create table if not exists agent_history_reset (city text primary key, exclude_event_decks integer not null) strict;
 
   create table if not exists agent_bot_heads (
@@ -1371,6 +1372,11 @@ export class AgentStore {
       if (result.length === 6) break;
     }
     return result;
+  }
+
+  editorialStart(city: string, now: number) {
+    this.db.prepare("insert or ignore into agent_editorial_start(city,since) values (?,?)").run(city, now);
+    return Number(this.db.prepare("select since from agent_editorial_start where city=?").get(city)?.since ?? now);
   }
 
   recapHistory(city: string, owner = city): { id: string; job: string; state: string; from: string[] }[] {

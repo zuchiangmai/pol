@@ -1,5 +1,6 @@
 import {
   automaticArticle,
+  cityArticle,
   hashCommandInput,
   normalizeArticleLang,
   parseCueTranslations,
@@ -32,7 +33,7 @@ const Request = s.object({
 export function personalArticle(trigger?: string) {
   if (!trigger) return;
   const event: unknown = JSON.parse(trigger);
-  return Trigger.is(event) && (event.manual || automaticArticle(trigger)) ? event.article : undefined;
+  return Trigger.is(event) && (event.manual || automaticArticle(trigger) || cityArticle(trigger)) ? event.article : undefined;
 }
 const Edition = s.object({ manual: s.boolean(), parentJob: s.text(200), article: LanguageRequest });
 export function siblingEdition(trigger: string, candidate?: string) {

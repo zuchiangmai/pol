@@ -1,4 +1,4 @@
-import { automaticArticle, recapSource } from "@pol/app-kit";
+import { automaticArticle, cityArticle, recapSource } from "@pol/app-kit";
 import { hasOpenTask } from "./bots.ts";
 import { isGardenSite } from "./garden.ts";
 import {
@@ -23,6 +23,15 @@ interface ChatRow {
 
 export function inChat(task: DemosTaskDetail): boolean | undefined {
   if (task.summaryOnly) return false;
+  if (
+    task.scope === "self" &&
+    task.events.some(
+      (e) =>
+        e.kind === "routine" &&
+        (cityArticle(e.data) || (parseBodyJson(e.data)?.cityEditorial === true && parseBodyJson(e.data)?.waitingFor)),
+    )
+  )
+    return true;
   for (const event of task.events) {
     if (
       event.kind === "routine" &&

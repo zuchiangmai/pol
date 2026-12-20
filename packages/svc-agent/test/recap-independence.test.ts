@@ -10,6 +10,7 @@ import {
   bodyCid,
   Cid,
   createGenesis,
+  encode,
   nextAt,
   RAW,
   randomRotationSecret,
@@ -27,6 +28,7 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
 import { HostAttachmentStore } from "../src/deck-audio.ts";
+import { editorialEvents, primaryEditor } from "../src/event-editors.ts";
 import { eventMaterials, nextRecap, recapStillPublic, stageEventMaterialsForChat } from "../src/recap-sources.ts";
 import type { AgentChatRequest } from "../src/runner.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
@@ -120,6 +122,137 @@ async function setupSignedCity() {
 
   return { dir, now: () => nowMs, storage, store, CITY, HOST, citySigner, hostSigner, put, is };
 }
+
+test("city editorial selects only the current responsible coordinator after a public event, including empty sessions", async () => {
+  const { storage, CITY, HOST, hostSigner, put, is, now } = await setupSignedCity();
+  const end = now();
+  const since = end - 2_000;
+  const event = `${HOST}~public`;
+  const body = { title: "Open workshop", about: "", place: "Hall", start: end - 3_600_000, end };
+  await put(HOST, hostSigner, "ev/event", "public", body);
+  await put(HOST, hostSigner, "ev/event", "earlier", { ...body, end: since });
+  await put(HOST, hostSigner, "ev/event", "later", { ...body, end: end + 60_000 });
+  await put(HOST, hostSigner, "ev/event", "private", { ...body, scope: "polis" });
+  await put(HOST, hostSigner, "ev/event", "link", { ...body, scope: "link" });
+  await put(HOST, hostSigner, "ev/event", "removed", { ...body, state: "removed" });
+  await put(HOST, hostSigner, "ev/event", "cancelled", { ...body, cancelled: true });
+  await put(HOST, hostSigner, "ev/event", "live", { ...body, state: "live" });
+  const query = () => ({ storage, city: CITY, now: now(), since, is });
+  expect(await editorialEvents(query())).toMatchObject([
+    { event, owner: HOST, end, title: body.title, items: [{ ref: event, ready: false, status: "missing_recording" }] },
+  ]);
+  expect(await editorialEvents({ ...query(), event: `${HOST}~earlier` })).toEqual([]);
+  expect((await editorialEvents({ ...query(), event }))[0]?.owner).toBe(HOST);
+  const second = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
+  await put(HOST, hostSigner, "ev/hosts", event, { hosts: ["Organizers", second] });
+  expect((await editorialEvents(query()))[0]?.owner).toBe(second);
+  await put(HOST, hostSigner, "ev/hosts", event, { hosts: [second, HOST] });
+  expect((await editorialEvents(query()))[0]?.owner).toBeUndefined();
+  await put(HOST, hostSigner, "ev/hosts", event, { hosts: ["Organizers"] });
+  expect((await editorialEvents(query()))[0]?.owner).toBeUndefined();
+  await put(HOST, hostSigner, "ev/hosts", event, { hosts: [HOST] });
+  expect((await editorialEvents({ ...query(), is: (_, role) => role === "resident" }))[0]?.owner).toBeUndefined();
+});
+
+test("city editorial accepts a specific trusted, slide-free take and rechecks public access before drafting", async () => {
+  const { dir, storage, CITY, HOST, hostSigner, citySigner, put, is, now } = await setupSignedCity();
+  const end = now();
+  const event = `${HOST}~public`;
+  const audio = writeRawBlob(dir, SAMPLE_M4A);
+  const tr = writeRawBlob(dir, transcriptBytes({ segs: [{ t: 0, d: 8_000, sp: "1", text: "Planning the reading group." }] }));
+  const body = { title: "Workshop", about: "", place: "Hall", start: end - 8_000, end };
+  await put(HOST, hostSigner, "ev/event", "public", body);
+  const take = {
+    event,
+    title: "Workshop",
+    start: body.start,
+    end,
+    text: { file: tr.cid, size: tr.size },
+    parts: [{ n: 0, file: audio.cid, mime: "audio/mp4", size: audio.size, dur: 8_000, t0: 0, lv: "5" }],
+  };
+  await put(CITY, citySigner, "tape/take", "venue-take-1", take);
+  const opts = { city: CITY, storage, now: now(), is, history: [], manual: false, review: true, since: end - 1, delay: 0 };
+  const [row] = await editorialEvents(opts);
+  expect(row?.items).toMatchObject([{ ready: true, reviewOnly: false, decks: 0, recordingRef: `${CITY}~venue-take-1` }]);
+  const selection = row?.items[0]?.session;
+  expect(selection).toBeTruthy();
+  const request = { ...opts, event, selection, cityEditorial: true };
+  const answer = await nextRecap(request);
+  expect(answer?.source).toMatchObject({ event, id: selection, transcript: tr.cid, from: [`${CITY}~venue-take-1`] });
+  expect(await nextRecap({ ...opts, personalRule: "*" })).toBeUndefined();
+  expect(await nextRecap({ ...request, event: undefined })).toBeUndefined();
+  expect(await nextRecap({ ...request, selection: undefined })).toBeUndefined();
+  expect(await nextRecap({ ...request, event: `${HOST}~elsewhere` })).toBeUndefined();
+  expect(await nextRecap({ ...request, since: end })).toBeUndefined();
+  const lateAudio = new Uint8Array([...SAMPLE_M4A, 1]);
+  const lateTake = {
+    ...take,
+    parts: take.parts.map((part) => ({ ...part, file: Cid.of(RAW, lateAudio).toString(), size: lateAudio.length })),
+  };
+  await put(CITY, citySigner, "tape/take", "venue-take-1", lateTake);
+  const delayed = (await editorialEvents({ ...opts, now: now() }))[0]?.items[0];
+  expect(delayed).toMatchObject({ ready: false, status: "missing_files" });
+  expect(await nextRecap({ ...request, selection: delayed?.session, now: now() })).toBeUndefined();
+  writeRawBlob(dir, lateAudio);
+  expect((await nextRecap({ ...request, selection: delayed?.session, now: now() }))?.source.event).toBe(event);
+  await put(CITY, citySigner, "arc/mark", `${CITY}~venue-take-1`, { to: "mine" });
+  expect(await nextRecap({ ...request, selection: delayed?.session, now: now() })).toBeUndefined();
+  expect((await editorialEvents({ ...opts, now: now() }))[0]?.items).toMatchObject([{ status: "missing_recording" }]);
+});
+
+test("a pending host reassignment delays delivery, and a previous host cannot supply trusted media", async () => {
+  const { dir, storage, CITY, HOST, hostSigner, put, is, now } = await setupSignedCity();
+  const event = `${HOST}~lesson`;
+  const end = now();
+  const second = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
+  await put(HOST, hostSigner, "ev/event", "lesson", { title: "Workshop", about: "", place: "Hall", start: end - 8_000, end });
+  const audio = writeRawBlob(dir, SAMPLE_M4A);
+  await put(HOST, hostSigner, "arc/file", "recording", {
+    event,
+    kind: "audio",
+    title: "Recording",
+    file: { cid: audio.cid, size: audio.size, type: "audio/mp4" },
+  });
+  const body = { hosts: [second] };
+  const id = bodyCid(body);
+  const header = await signRecord({ by: HOST, to: CITY, type: "ev/hosts", key: event, at: now(), body: id }, hostSigner);
+  storage.write(() => storage.catalog.add(recordCid(header), encode(header), header, false), now());
+  const opts = { city: CITY, storage, now: now(), since: end - 1, is };
+  expect(await editorialEvents(opts)).toEqual([]);
+  storage.write(() => storage.catalog.putBody(HOST, id, encode(body)), now());
+  const current = {
+    ...opts,
+    is: (who: string | undefined, role: import("@pol/svc-kit").Who) => role === "resident" || (role === "coordinator" && who === second),
+  };
+  const [row] = await editorialEvents(current);
+  expect(row).toMatchObject({ owner: second, items: [{ reviewOnly: true, ready: false }] });
+  const selection = row?.items[0]?.session;
+  expect(selection).toBeTruthy();
+  expect(await nextRecap({ ...current, event, selection, cityEditorial: true, manual: false, delay: 0, history: [] })).toBeUndefined();
+});
+
+test("the recipient is local to a saved roster and never inferred from random profiles or app preferences", async () => {
+  const { store, CITY, HOST } = await setupSignedCity();
+  const scope = { city: CITY, owner: HOST };
+  const reader = { id: "reader", name: "Reader", icon: "book", prompt: "", updatedAt: 1, removed: false };
+  const save = (main: string, bots: (typeof reader)[]) =>
+    store.rosters.save(scope, store.rosters.read(scope).revision, JSON.stringify({ main, bots, groups: {} }));
+  expect(primaryEditor(store, CITY, HOST)).toBeUndefined();
+  save("reader", [reader]);
+  expect(primaryEditor(store, CITY, HOST)).toBe("reader");
+  expect(primaryEditor(store, "did:zu:another", HOST)).toBeUndefined();
+  expect(primaryEditor(store, CITY, "did:zu:another")).toBeUndefined();
+  save("reader", [{ ...reader, removed: true }]);
+  expect(primaryEditor(store, CITY, HOST)).toBeUndefined();
+  save("other", [reader]);
+  expect(primaryEditor(store, CITY, HOST)).toBeUndefined();
+  save("pol", [reader]);
+  expect(primaryEditor(store, CITY, HOST)).toBe("pol");
+  save("", [{ ...reader, id: "pol" }]);
+  expect(primaryEditor(store, CITY, HOST)).toBe("pol");
+  save("", [{ ...reader, id: "pol", removed: true }]);
+  expect(primaryEditor(store, CITY, HOST)).toBeUndefined();
+});
 
 test("multi-recording events stage normal, arc/connect, and GIF photos while standalone work Recaps prevent duplicate sweeps", async () => {
   const { dir, now, storage, CITY, HOST, hostSigner, put, is } = await setupSignedCity();
@@ -705,3 +838,109 @@ test("a private article reuses a timed transcript around isolated omissions when
   await put(HOST, hostSigner, "ev/review", event, { ok: false });
   expect(await recapStillPublic({ ...opts, now: now() }, resumed.source)).toBe(false);
 });
+
+test.each(["ready", "late", "revoked"])(
+  "a public talk reaches the main assistant once and resumes after restart (%s)",
+  async (scenario) => {
+    const { dir, storage, store, CITY, HOST, hostSigner, citySigner, put, is, now } = await setupSignedCity();
+    const event = HOST + "~evening";
+    const config = Config({});
+    const vm = createPiVm(join(dir, "editorial"));
+    let sandbox = vm.sandbox();
+    const attachments = new HostAttachmentStore(dir);
+    const chat = vi.fn(async () => ({ text: "Incomplete", model: "writing", tokens: 5, cut: false }));
+    let elapsed = 0;
+    const start = () =>
+      agentProvider({
+        city: CITY,
+        config,
+        storage,
+        store,
+        is,
+        now: () => now() + elapsed,
+        attachments,
+        getSandbox: () => sandbox,
+        getPublicGateUrl: vm.getPublicGateUrl,
+        tools: new ToolRegistry(createBuiltinTools({ store, storage, attachments, getSandbox: () => sandbox, sandboxTimeoutMs: 5000 })),
+        checkpoints: new LocalDiskCheckpointStore(dir),
+        meter: memoryQuota(() => 10000).register(agentMeter(config)).meter,
+        keys: new KeyState("mock"),
+        completer: { provider: "Mock", model: "writing", chat },
+      });
+    let service = start();
+    vm.attach(service.gate);
+    onTestFinished(() => service.runner.dispose());
+    const main = "desk";
+    const bot = { id: main, name: "Desk", icon: "book", prompt: "", removed: false, updatedAt: now() };
+    store.rosters.save({ city: CITY, owner: HOST }, "", JSON.stringify({ bots: [bot], main, groups: {} }));
+    const end = now() + 5;
+    await put(HOST, hostSigner, "ev/event", "evening", { title: "Talk", start: end - 900000, end, tz: "UTC", place: "Hall", about: "" });
+    await put(HOST, hostSigner, "ev/review", event, { ok: true });
+    let request: string | undefined;
+    if (scenario !== "ready") {
+      await service.routines.tick();
+      expect(store.listJobsForOwner(CITY, HOST, 10, main)).toHaveLength(0);
+      elapsed = 31 * 60000;
+      await service.routines.tick();
+      await vi.waitFor(() => expect(store.listJobsForOwner(CITY, HOST, 10, main)[0]?.error).toContain("Archive"));
+      const pending = store.listJobsForOwner(CITY, HOST, 10, main)[0];
+      if (!pending) throw new Error("Missing request");
+      request = pending.id;
+      expect(JSON.parse(store.recapTrigger(request) ?? "null")).toMatchObject({
+        cityEditorial: true,
+        eventTitle: "Talk",
+        waitingFor: { status: "missing_recording", event },
+      });
+      expect(store.getBotHead(CITY, HOST, main)?.unread).toBe(1);
+      expect(chat).not.toHaveBeenCalled();
+      service.runner.dispose();
+      elapsed += 65000;
+    }
+    const tr = writeRawBlob(
+      dir,
+      transcriptBytes({
+        segs: Array.from({ length: 60 }, (_, i) => ({ t: i * 1000, d: 1000, sp: "1", text: "Here is a reason for this example " + i })),
+      }),
+    );
+    const audio = writeRawBlob(dir, SAMPLE_M4A);
+    await put(CITY, citySigner, "tape/take", "venue-take-sample", {
+      event,
+      title: "Talk",
+      start: end - 60000,
+      end,
+      text: { file: tr.cid, size: tr.size },
+      parts: [{ n: 0, file: audio.cid, mime: "audio/mp4", size: audio.size, dur: 60000, t0: 0, lv: "5" }],
+    });
+    if (scenario !== "ready") {
+      if (scenario === "revoked") await put(HOST, hostSigner, "ev/hosts", event, { hosts: ["Organizers"] });
+      sandbox = vm.sandbox();
+      service = start();
+      vm.attach(service.gate);
+    }
+    const { runner, routines } = service;
+    await Promise.all([routines.tick(), routines.tick()]);
+    await routines.tick();
+    const jobs = store.listJobsForOwner(CITY, HOST, 10, main);
+    expect(jobs).toHaveLength(1);
+    const job = jobs[0];
+    if (!job) throw new Error("Expected a city editorial job");
+    if (request) expect(job.id).toBe(request);
+    if (scenario === "revoked") {
+      await runner.drain();
+      expect(chat).not.toHaveBeenCalled();
+      expect(store.getJob(job.id)?.state).not.toBe("queued");
+      return;
+    }
+    await vi.waitFor(() => expect(store.recap(job.id)?.event).toBe(event));
+    expect(job).toMatchObject({ owner: HOST, bot: main, payer: CITY, profile: "writing", plugins: [] });
+    expect(JSON.parse(store.recapTrigger(job.id) ?? "null")).toMatchObject({
+      cityEditorial: true,
+      manual: false,
+      recap: { event, reviewOnly: true },
+    });
+    expect(store.getBotHead(CITY, HOST, main)?.homeJobId).toBeUndefined();
+    await expect(async () => runner.get(CITY, job.id, 0)).rejects.toThrow();
+    await runner.drain();
+    expect(chat, store.getJob(job.id)?.error).toHaveBeenCalled();
+  },
+);

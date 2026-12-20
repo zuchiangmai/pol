@@ -21,6 +21,7 @@ import {
   type Item,
   inferPresentationSlides,
   isCitySelfCredit,
+  LIVE_GRACE_MS,
   Marks,
   Materials,
   parseHeld,
@@ -167,6 +168,7 @@ interface RecapOptions {
   readonly privateDraft?: boolean;
   readonly articleOnly?: boolean;
   readonly personalRule?: string;
+  readonly cityEditorial?: boolean;
   readonly selection?: string | undefined;
   readonly history: readonly { id: string; state: string; from?: readonly string[] }[];
   readonly keepBlob?: (
@@ -385,7 +387,7 @@ async function preparePictures(
   return { pictures, visuals, attachments, slideCount };
 }
 
-interface EventEntry {
+export interface EventEntry {
   readonly ref: string;
   readonly title: string;
   readonly path: string;
@@ -454,7 +456,9 @@ export async function inspectRecapWait(
   return !list.nextCursor && matching.length === 1 ? matching[0] : undefined;
 }
 
-type ScanOptions = Pick<RecapOptions, "storage" | "city" | "now" | "delay" | "manual" | "since" | "is" | "review" | "personalRule"> &
+export type EditorialScan = Pick<RecapOptions, "storage" | "city" | "now" | "since" | "is">;
+type ScanOptions = EditorialScan &
+  Pick<RecapOptions, "delay" | "manual" | "review" | "personalRule" | "cityEditorial"> &
   Partial<Pick<RecapOptions, "history">>;
 interface Search {
   readonly slug?: string | undefined;
@@ -472,12 +476,19 @@ function canDraft(article: Candidate["article"], privateDraft = false) {
 }
 
 const MAX_SESSION_PHOTOS = 36;
-async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor: "current" | "schedule" | RecapSource = "current") {
+export async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor: "current" | "schedule" | RecapSource = "current") {
   const { storage, city, now, delay, manual, since } = opts;
   const version = recapVersion(storage, city);
   const { reader, queryMany } = createStorageCityReader(storage, city, now);
-  const { view } = await loadFoldedCityView(storage, reader, city, city, city, opts.is);
-  if (view.closed) return;
+  let incomplete = false;
+  const checked: typeof reader.query = async (query) => {
+    const rows = await reader.query(query);
+    if (rows.some((row) => row.header.body !== null && row.body === undefined)) incomplete = true;
+    return rows;
+  };
+  const cityReader = opts.cityEditorial ? { query: checked, localQuery: checked } : reader;
+  const { view } = await loadFoldedCityView(storage, cityReader, city, city, city, opts.is);
+  if (view.closed !== undefined || incomplete) return;
   const held = await queryMany([
     { to: city, type: "ev/*" },
     { to: city, type: "sola/auto" },
@@ -486,6 +497,7 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
     { to: city, type: "tape/take" },
     { to: city, by: city, type: "v02/link" },
   ]);
+  if (opts.cityEditorial && held.some((row) => row.body === undefined && watchedTypes.includes(row.header.type))) return;
   const old = v02FromHeld(held, city);
   const here = (value: string) => resolveCityRef(view, old.here(value));
   const ref = (item: { by: string; key: string }) => here(`${item.by}~${item.key}`);
@@ -496,6 +508,7 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
         !e.archived &&
         (!e.body.scope || e.body.scope === "public") &&
         e.body.end > e.body.start &&
+        (!opts.cityEditorial || (e.body.end > since && (e.body.state !== "live" || now > Math.max(e.body.end, e.at) + LIVE_GRACE_MS))) &&
         (!opts.personalRule ||
           (e.body.end > since && (opts.personalRule === "*" || e.body.title.toLowerCase().includes(opts.personalRule.toLowerCase())))) &&
         e.body.end + delay * 60_000 <= now,
@@ -528,7 +541,12 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
     )
       blocked.add(here(mark.key));
   }
-  const takes = publicRecordings(held, view, old).filter((t) => !blocked.has(ref(t)) && (!t.body.end || t.body.end <= now));
+  const takes = publicRecordings(held, view, old).filter(
+    (t) =>
+      !blocked.has(ref(t)) &&
+      (!t.body.end || t.body.end <= now) &&
+      (!opts.cityEditorial || (t.body.end !== undefined && t.body.end > t.body.start)),
+  );
   const files = archiveFilesFromHeld(held, view, old).filter((f) => !f.body.private && !f.archived);
   const decks = archiveDecksFromHeld(held, view, old).filter((d) => !d.body.private && !d.archived);
   function byLink<T>(rows: readonly T[], link: (item: T) => string | undefined) {
@@ -664,7 +682,8 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
     if ((filter.slug && selectedEvent !== ev) || !inPeriod(ev.body.start, now, filter.period, ev.body.tz)) continue;
     const event = here(ev.ref);
     if (filter.event && event !== filter.event) continue;
-    const speakers = new Set([...office, ev.host, ...(ev.hosts ?? [])].map((did) => resolveCityDid(view, did)));
+    const hosts = opts.cityEditorial ? (ev.hosts ?? [ev.host]) : [ev.host, ...(ev.hosts ?? [])];
+    const speakers = new Set([...office, ...hosts].map((did) => resolveCityDid(view, did)));
     const trusted = (item: { by: string }) => speakers.has(resolveCityDid(view, item.by));
     const readable = (item: { by: string; key: string }) => !blocked.has(ref(item)) && (trusted(item) || opts.review === true);
     const seenMaterialRefs = new Set<string>();
@@ -911,6 +930,7 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
       );
       const draftable = canDraft(article, filter.privateDraft && !filter.missingOnly);
       const missingMedia =
+        (opts.cityEditorial && recording.recordingParts.some((part) => !hasStoredBlob(storage, part.cid))) ||
         deck.body.files.some((f) => !hasStoredBlob(storage, f.cid, f.size)) ||
         (recording.parts
           ? recording.parts.some((p) => !hasStoredBlob(storage, p.cid))
@@ -946,7 +966,7 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
         slides: deck.body.title,
         article,
         reviewOnly,
-        ready: !needsConfirmation && !url && !missingMedia && !recording.incomplete && draftable,
+        ready: !needsConfirmation && !url && !missingMedia && !recording.incomplete && draftable && !(opts.cityEditorial && reviewOnly),
         status,
       });
       if (!missingMedia && !recording.incomplete)
@@ -975,6 +995,7 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
         materials.length ||
         linked.length ||
         eventDecks.length ||
+        opts.cityEditorial ||
         (filter.privateDraft && (filter.slug || filter.event)))
     )
       items.push({
@@ -1016,7 +1037,7 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
                 : "missing_slides",
       });
   }
-  return { version, candidates, held, office, here, ref, items };
+  return { version, candidates, held, office, here, ref, items, events, view };
 }
 
 const PAGE_SIZE = 12;
@@ -1099,8 +1120,11 @@ export async function recapStillPublic(
   );
 }
 
-export async function nextRecap(opts: RecapOptions, previous?: RecapSource): Promise<RecapInput | undefined> {
+export async function nextRecap(input: RecapOptions, previous?: RecapSource): Promise<RecapInput | undefined> {
+  if (input.cityEditorial && (!input.event || !input.selection || (previous && input.event !== previous.event))) return;
+  const opts = input.cityEditorial ? { ...input, review: true } : input;
   const { storage, city, manual } = opts;
+  const automatic = opts.cityEditorial || opts.personalRule;
   const snapshot = await recapCandidates(
     opts,
     { event: previous?.event ?? opts.event },
@@ -1119,12 +1143,9 @@ export async function nextRecap(opts: RecapOptions, previous?: RecapSource): Pro
     )
       continue;
     if (opts.selection && id !== opts.selection) continue;
-    if (candidate.url || !canDraft(candidate.article, opts.privateDraft && opts.manual && opts.review && !opts.personalRule)) continue;
-    if (
-      opts.personalRule &&
-      (candidate.reviewOnly || (!opts.manual && !candidate.deck.body.files.length) || !recording.recordingParts.length)
-    )
-      continue;
+    if (candidate.url || !canDraft(candidate.article, opts.privateDraft && opts.manual && opts.review && !automatic)) continue;
+    if (automatic && (candidate.reviewOnly || !recording.recordingParts.length)) continue;
+    if (opts.personalRule && !manual && !candidate.deck.body.files.length) continue;
     const past = opts.history.filter((h) => h.id === id);
     if (past.length && (!manual || past.some((h) => h.state !== "failed" && h.state !== "stopped"))) continue;
     const take = recording.take;
@@ -1134,7 +1155,7 @@ export async function nextRecap(opts: RecapOptions, previous?: RecapSource): Pro
     const checked = decodedSegs && checkRecapSpeech(decodedSegs, recording.durationMs);
     const lines = checked?.usable;
     const unverifiedGaps =
-      manual && opts.review && opts.articleOnly && !opts.personalRule && take && recording.audio && bytes && decodedSegs && checked
+      manual && opts.review && opts.articleOnly && !automatic && take && recording.audio && bytes && decodedSegs && checked
         ? draftOmissions(decodedSegs, checked, bytes)
         : undefined;
     const audio = unverifiedGaps ? undefined : recording.audio;

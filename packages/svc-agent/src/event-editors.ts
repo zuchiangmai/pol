@@ -1,0 +1,50 @@
+import { isAccountHost, parseAssistantRoster, resolveCityDid } from "@pol/app-kit";
+import { type EditorialScan, type EventEntry, recapCandidates, recapVersion } from "./recap-sources.ts";
+import type { AgentStore } from "./store.ts";
+
+export type { EventEntry };
+
+export interface EditorialEvent {
+  readonly event: string;
+  readonly title: string;
+  readonly end: number;
+  readonly owner?: string;
+  readonly items: readonly EventEntry[];
+}
+
+export async function editorialEvents(opts: EditorialScan & { readonly event?: string }): Promise<readonly EditorialEvent[]> {
+  const snapshot = await recapCandidates({ ...opts, cityEditorial: true, manual: false, review: true, delay: 0 }, { event: opts.event });
+  if (!snapshot || snapshot.version !== recapVersion(opts.storage, opts.city)) return [];
+  const { view, here, events, items } = snapshot;
+  const byEvent = new Map<string, EventEntry[]>();
+  for (const item of items) {
+    const placed = byEvent.get(item.ref);
+    if (placed) placed.push(item);
+    else byEvent.set(item.ref, [item]);
+  }
+  const coordinators = new Set(view.holders.coordinator);
+  return events
+    .filter((row) => !opts.event || here(row.ref) === opts.event)
+    .map(({ ref, host, hosts, body }) => {
+      const event = here(ref);
+      const eligible = new Set<string>();
+      for (const entry of hosts ?? [host]) {
+        if (!isAccountHost(entry)) continue;
+        const did = resolveCityDid(view, entry);
+        if (did !== opts.city && (opts.is?.(did, "coordinator") ?? coordinators.has(did))) eligible.add(did);
+      }
+      const owner = eligible.size === 1 ? eligible.values().next().value : undefined;
+      return { event, title: body.title, end: body.end, ...(owner ? { owner } : {}), items: byEvent.get(event) ?? [] };
+    });
+}
+
+export function primaryEditor(store: AgentStore, city: string, owner: string): string | undefined {
+  if (owner === city || !isAccountHost(owner)) return;
+  const roster = parseAssistantRoster(store.rosters.read({ city, owner }).state);
+  if (!roster) return;
+  const main = roster.main || "pol";
+  const bot = roster.bots.find((entry) => entry.id === main);
+  if (bot?.removed || (!bot && main !== "pol")) return;
+  if (!roster.main && roster.bots.some((entry) => !entry.removed && entry.id !== "pol")) return;
+  return main;
+}
