@@ -86,6 +86,11 @@ test.each([
   "阅览室已占用，换一个能坐下八个人的空间",
   "用我自己的账号报名",
   "把活动邀请发送给报名的人",
+  "帮我发一条活动通知给报名的人",
+  "不要给我发送Telegram消息，帮我找会议室",
+  "帮我预约8人会议室，稍后通过Telegram通知我",
+  "Don't send a Telegram message, just find a meeting room",
+  "Book a meeting room, then notify me on Telegram",
   "接入另一个应用",
   "断开日历连接",
   "Review the existing bookings and notify me if any need approval.",
@@ -122,6 +127,21 @@ test("personal notification choices still work as direct replies or explicit Tel
   expect(reply("把 Telegram 设置成只回复")).toMatchObject({ step: "edit", notify: "reply" });
   expect(reply("发给自己：全部活动都需要审批吗？")).toMatchObject({ step: "send", message: "全部活动都需要审批吗？" });
   expect(() => reply("123456:TEST_SECRET_NEVER_SEND")).toThrow();
+});
+
+test.each(["prefs", "edit"])("a clear self-addressed message still starts a review from %s", (step) => {
+  for (const [text, message] of [
+    ["Please send to myself: meeting starts", "meeting starts"],
+    ["帮我把日程发给自己：明天", "明天"],
+    ["给我发一条消息：明天", "明天"],
+  ] as const) {
+    expect(nextTelegramTurn({ ...base, bot: "iris", step, text }, { ...context, channel }), text).toEqual({
+      bot: "iris",
+      step: "send",
+      card: "form",
+      message,
+    });
+  }
 });
 
 test("city terms and setup commands in a message remain content on the personal binding", () => {

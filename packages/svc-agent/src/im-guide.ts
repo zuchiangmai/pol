@@ -52,8 +52,9 @@ const createBot =
   /(?:新建|创建|新开|新注册|注册).*(?:机器人|telegram|bot)|(?:^|[\s,，。:：])(?:想|要|我要|我想要?|请?帮我|那就)?(?:新建|创建|建|弄)(?:一个|个)?[吧。！!]?$|^(?:我)?(?:没有|还没|没)(?:有|有过)?(?:令牌|token|机器人)?[。！!]?$|新机器人|\b(?:new|create)\b(?:.*\bbot\b|[.!]?$)/i;
 const telegram = /telegram|电报|\btg\b/i;
 const sendMessage = /发送|推送一条|发(?=到|给|一?[条个]|消息|信息|[:：])|\bsend\b/i;
-const directMessage =
-  /^(?:给(?:我|自己|本人))?(?:发(?:送)?(?:给(?:自己|本人|我)|一?条|消息|信息|[：:])|推送一条)|^send(?: (?:me|myself|a message)\b|:)/i;
+const selfAddressed = /发(?:送)?给(?:我自己|自己|本人|我)(?=$|[\s:：])|^send (?:to )?(?:me|myself)\b/i;
+const sendPrompt = /^(?:(?:给(?:我自己|自己|本人|我))?发(?:送)?(?:一?[条个])?(?:消息|信息)?|推送一条|send(?: a message)?)\s*(?:[：:]|$)/i;
+const negated = /不要|不用|无需|别|请勿|\b(?:never|do not|don['’]t)\b/i;
 const prefs =
   /推送|接上|接入|通知|审批|只回复|只要|全部|仅回复|[配设]置|notify|review|approv|only replies|all updates|preferences|settings/i;
 
@@ -94,14 +95,15 @@ export function nextTelegramTurn(input: TelegramRequest, context: GuideContext):
   const channel = context.channel;
   if (containsTelegramToken(text)) throw new SvcFailure("bad");
   if (/^(?:不用了|取消|停止配置|cancel|never mind)[。.!！]?$/i.test(text)) return { bot, step: "cancel" };
-  const explicit = telegram.test(text);
   const reply = text
     .replace(/^(?:请?帮我|请|please\s+)/i, "")
     .replace(/[。！!.]+$/, "")
     .trim();
   const answer = reply.split(/[，,。；;]/, 1)[0]?.trim() ?? "";
-  const direct = (step === "prefs" || step === "edit") && directMessage.test(reply);
+  const explicit = telegram.test(answer);
+  const direct = (step === "prefs" || step === "edit") && (selfAddressed.test(answer) || sendPrompt.test(answer));
   const action = explicit || direct ? sendMessage.exec(text) : null;
+  if (step !== "compose" && action && negated.test(text.slice(0, action.index))) return { bot, step: "pass" };
   if (step === "compose" || action) {
     if (channel && !channel.enabled) return { bot, step: "paused" };
     const message = step === "compose" || !action ? text : personalMessage(text, action);
@@ -115,7 +117,7 @@ export function nextTelegramTurn(input: TelegramRequest, context: GuideContext):
     return channel ? { bot, step: "disconnect", card: "form" } : { bot, step: "missing" };
   const manual = text.match(/(?:用户名(?:改成|改为|换成)?|username(?: to)?)\s*[:：]?\s*@?([a-z0-9_]+)/i)?.[1]?.toLowerCase();
   const rotate = collision.test(answer) && !manual;
-  const creating = createBot.test(text);
+  const creating = createBot.test(explicit ? text : answer);
   const token =
     text === "[redacted]" ||
     existingToken.test(reply) ||
