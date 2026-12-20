@@ -344,10 +344,19 @@ interface TurnInput {
   readonly verifiedAnswer?: EntryId;
   readonly recovered?: boolean;
   approvalWake?: ApprovalWake;
-  readonly bgTrigger?: BackgroundBotTrigger;
   bgTriggers?: BackgroundBotTrigger[];
   hadSteer?: boolean;
 }
+
+type PendingTurn =
+  | { input: TurnInput; cancel: AbortController }
+  | {
+      input: TurnInput | undefined;
+      at: number;
+      task: Promise<TaskId | undefined>;
+      detach: (() => void) | undefined;
+      bgTriggers: BackgroundBotTrigger[];
+    };
 
 interface TurnComputerLease {
   readonly computerKey: string;
@@ -696,20 +705,10 @@ export class AgentRunner {
   private readonly slots = new PQueue();
   private readonly payers = new Map<string, PQueue>();
   private readonly jobs = new Map<string, PQueue>();
-  private readonly pending = new Map<string, { input: TurnInput; cancel: AbortController }>();
+  private readonly pending = new Map<string, PendingTurn>();
   private readonly active = new Map<string, TurnExecutionScope>();
   private readonly restoring = new Map<string, { promise: Promise<void>; resolve: () => void }>();
   private readonly pendingAborts = new Map<string, Promise<void>>();
-  private readonly retries = new Map<
-    string,
-    {
-      at: number;
-      task: Promise<TaskId | undefined>;
-      detach: (() => void) | undefined;
-      turn: TurnInput | undefined;
-      triggers: BackgroundBotTrigger[] | undefined;
-    }
-  >();
   private readonly disposeCallbacks: Array<() => void> = [];
   private disposed = false;
   private shuttingDown = false;
@@ -850,7 +849,7 @@ export class AgentRunner {
       ...(settled
         ? { admitted: { id: settled.id, seq: saved?.seq }, prompt: "", isResume: verified !== undefined }
         : queuedInput(q, events)),
-      ...(q.queuedRoutine ? { bgTrigger: { kind: "routine", eventPayload: {} } } : {}),
+      ...(q.queuedRoutine ? { bgTriggers: [{ kind: "routine", eventPayload: {} }] } : {}),
     };
   }
 
@@ -860,10 +859,25 @@ export class AgentRunner {
     initial: () => ({ phase: "retry" }),
     phases: {
       retry: async ({ input }, runtime, context) => {
-        const retry = this.retries.get(input.job);
-        if (input.city === this.city && retry?.at === input.at && (await retry.task) === runtime.taskId) {
-          if (input.at > runtime.now()) return runtime.sleepUntil(input.at, { phase: "retry" }, context);
-          if (this.retries.get(input.job) === retry) this.retry(input.job);
+        const { job: id, at } = input;
+        const retry = this.pending.get(id);
+        if (
+          input.city === this.city &&
+          retry &&
+          "task" in retry &&
+          retry.at === at &&
+          (await retry.task) === runtime.taskId &&
+          this.pending.get(id) === retry
+        ) {
+          if (at > runtime.now()) return runtime.sleepUntil(at, { phase: "retry" }, context);
+          const job = this.store.getJobInCity(this.city, id);
+          if (job?.state === "queued" && job.retryAt === at && !this.shuttingDown) {
+            this.pending.delete(id);
+            retry.detach?.();
+            const turn = retry.input ?? this.recoverInput(job);
+            if (retry.bgTriggers.length) turn.bgTriggers = retry.bgTriggers;
+            this.enqueueTurn(turn);
+          } else if (!retry.detach) this.pending.delete(id);
         }
         await runtime.commit(() => ({ status: "terminal", outcome: { status: "completed", result: null } }), context);
       },
@@ -871,11 +885,10 @@ export class AgentRunner {
     abort: (_, runtime, context) => runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context),
   });
 
-  private scheduleRetry(id: string, at: number, turn?: TurnInput, triggers = turn?.bgTriggers, saved?: Promise<HarnessInspection>) {
-    this.cancelRetry(id);
+  private scheduleRetry(id: string, at: number, turn?: TurnInput, bgTriggers = turn?.bgTriggers ?? [], saved?: Promise<HarnessInspection>) {
     const arm = async () => {
       await this.store.persist();
-      if (this.disposed || this.shuttingDown) return;
+      if (this.disposed || this.shuttingDown || this.pending.get(id) !== pending) return;
       const harness = this.ensureHarness();
       const previous = (await saved)?.tasks.find(({ record }) => {
         if (record.kind !== this.retryTask.definition.name || record.abortRequested) return false;
@@ -894,65 +907,48 @@ export class AgentRunner {
       if (!this.disposed && !this.shuttingDown) harness.resume();
       return task;
     };
-    const detach = triggers?.some((bg) => bg.onComplete)
+    const detach = bgTriggers.some((bg) => bg.onComplete)
       ? this.store.onChange(id, () => {
-          if (this.retries.get(id)?.task !== task) return;
+          if (this.pending.get(id) !== pending) return;
           const state = this.store.getJob(id)?.state;
           if (state === "done" || state === "failed" || state === "stopped") {
-            this.cancelRetry(id);
-            for (const trigger of triggers) trigger.onComplete?.(id, state);
+            this.cancelPending(id);
+            for (const trigger of bgTriggers) trigger.onComplete?.(id, state);
           }
         })
       : undefined;
     const task = arm().catch((error): undefined => {
-      if (this.disposed || this.shuttingDown || this.retries.get(id)?.task !== task) return;
+      if (this.disposed || this.shuttingDown || this.pending.get(id) !== pending) return;
       detach?.();
-      this.retries.delete(id);
+      this.pending.delete(id);
       const failure = this.normalizeRunFailure(error);
       this.store.finishJob(id, { state: "failed", word: failure.word, error: failure.message }, this.now());
-      for (const trigger of triggers ?? []) trigger.onComplete?.(id, "failed");
+      for (const trigger of bgTriggers) trigger.onComplete?.(id, "failed");
     });
-    this.retries.set(id, { at, task, turn, triggers, detach });
+    const pending: PendingTurn = { at, task, input: turn, bgTriggers, detach };
+    this.pending.set(id, pending);
     return task;
   }
 
-  private cancelRetry(id: string, abort = true) {
-    const retry = this.retries.get(id);
-    retry?.detach?.();
-    this.retries.delete(id);
-    if (abort && retry) void retry.task.then((task) => task && this.harness?.abortTask(task, BACKGROUND_CONTEXT)).catch(() => undefined);
-    return retry;
+  private cancelPending(id: string) {
+    const pending = this.pending.get(id);
+    this.pending.delete(id);
+    if (!pending) return;
+    if ("cancel" in pending) {
+      pending.cancel.abort();
+      return pending.input.bgTriggers;
+    }
+    pending.detach?.();
+    void pending.task.then((task) => task && this.harness?.abortTask(task, BACKGROUND_CONTEXT)).catch(() => undefined);
+    return pending.bgTriggers;
   }
 
   private async wakeRetries(job?: string) {
-    for (const retry of job ? [this.retries.get(job)] : [...this.retries.values()]) {
-      if (!retry) continue;
+    for (const retry of job ? [this.pending.get(job)] : [...this.pending.values()]) {
+      if (!retry || !("task" in retry)) continue;
       const task = await retry.task;
       if (task && retry.at <= this.now() && !this.shuttingDown) await this.harness?.waitForTask(task, BACKGROUND_CONTEXT);
     }
-  }
-
-  private retry(id: string): void {
-    const retry = this.cancelRetry(id, false);
-    if (!retry || this.disposed || this.shuttingDown) return;
-    const job = this.store.getJob(id);
-    if (!job) return;
-    const { turn, triggers } = retry;
-    if (job.state === "done" || job.state === "failed" || job.state === "stopped") {
-      for (const trigger of triggers ?? []) trigger.onComplete?.(id, job.state);
-      return;
-    }
-    if (job.state !== "queued" || this.active.has(id)) {
-      if (triggers?.some((bg) => bg.onComplete) || job.state === "queued") this.scheduleRetry(id, this.now() + 1000, turn, triggers);
-      return;
-    }
-    if (job.retryAt > this.now()) {
-      this.scheduleRetry(id, job.retryAt, turn, triggers);
-      return;
-    }
-    if (!job.retryAt || this.pending.has(id)) return;
-    const saved = turn ?? this.recoverInput(job);
-    this.enqueueTurn(triggers?.[0] ? { ...saved, bgTrigger: triggers[0], bgTriggers: triggers } : saved);
   }
 
   private resolveSlotContextWindow(slot: AiSlot): number | undefined {
@@ -1062,9 +1058,10 @@ export class AgentRunner {
     const maxRunning = Math.max(1, readLive(this.limits.running));
     const maxPerPerson = Math.max(1, readLive(this.limits.maxPerPerson));
     const admissions = [
-      ...Array.from(this.active.values(), (run) => (run.parked.signal.aborted ? undefined : run.source)),
+      ...Array.from(this.active.values(), (run) =>
+        run.parked.signal.aborted || this.pending.get(run.jobId)?.input === run.source ? undefined : run.source,
+      ),
       ...Array.from(this.pending.values(), ({ input }) => input),
-      ...Array.from(this.retries.values(), ({ turn }) => turn),
     ].filter((input) => input !== undefined);
     const payerInFlight = admissions.filter((input) => input.payer === payer).length;
     const totalInFlight = admissions.length;
@@ -1795,7 +1792,8 @@ export class AgentRunner {
             if (!jobId) return;
             await this.restoring.get(jobId)?.promise;
             const job = this.store.getJob(jobId);
-            const parkedRetry = job?.state === "queued" && this.retries.has(jobId) && job.pendingTaskId === Number(api.taskId);
+            const pending = this.pending.get(jobId);
+            const parkedRetry = job?.state === "queued" && pending && "task" in pending && job.pendingTaskId === Number(api.taskId);
             if (!this.active.has(jobId) && job?.state !== "waiting_approval" && !parkedRetry)
               throw new SvcFailure("closed", "This task is no longer running.");
             this.touchJobActivity(jobId);
@@ -4338,11 +4336,9 @@ export class AgentRunner {
         else this.updateTurnContext(homeJob.id, context);
         if (bgTrigger) {
           this.store.appendEvent(homeJob.id, bgTrigger.kind, bgTrigger.eventPayload, now);
-          const act = this.active.get(homeJob.id);
-          if (act) {
-            act.source.bgTriggers ??= [];
-            act.source.bgTriggers.push(bgTrigger);
-          }
+          const pending = this.pending.get(homeJob.id);
+          const turn = pending && "task" in pending ? pending : (pending?.input ?? this.active.get(homeJob.id)?.source);
+          if (turn) (turn.bgTriggers ??= []).push(bgTrigger);
         }
         this.store.updateJob(homeJob.id, {
           ...(input.soul !== undefined ? { soul: explicitSoul ?? null } : {}),
@@ -4436,7 +4432,7 @@ export class AgentRunner {
         receivedAt,
         promptSeq: userEv.seq,
         isResume: false,
-        ...(bgTrigger ? { bgTrigger } : {}),
+        ...(bgTrigger ? { bgTriggers: [bgTrigger] } : {}),
       });
       return {
         job: homeJob.id,
@@ -4531,7 +4527,7 @@ export class AgentRunner {
         receivedAt,
         promptSeq: 1,
         isResume: false,
-        ...(bgTrigger ? { bgTrigger } : {}),
+        ...(bgTrigger ? { bgTriggers: [bgTrigger] } : {}),
       });
     }
 
@@ -4756,7 +4752,7 @@ export class AgentRunner {
     delegated = false,
   ) {
     const active = this.active.get(job.id);
-    const queued = this.pending.get(job.id)?.input ?? this.retries.get(job.id)?.turn;
+    const queued = this.pending.get(job.id)?.input;
     const resuming = (queued ?? active?.source)?.isResume;
     const ev = this.store.appendEvent(
       job.id,
@@ -5208,12 +5204,8 @@ export class AgentRunner {
     readonly job: string;
     readonly state: AgentJobState;
   } {
-    const queued = this.pending.get(job.id);
-    const queuedBg = queued?.input.bgTrigger;
-    this.pending.delete(job.id);
-    queued?.cancel.abort();
+    const queued = this.cancelPending(job.id);
     this.releaseRecovery(job.id);
-    const deferredBgs = this.cancelRetry(job.id)?.triggers;
     const activeTurn = this.active.get(job.id);
     if (activeTurn) {
       activeTurn.cancelled = true;
@@ -5266,13 +5258,7 @@ export class AgentRunner {
         undefined;
       }
     }
-    if (activeTurn) {
-      for (const bg of activeTurn.source.bgTriggers ?? []) bg.onComplete?.(job.id, "stopped");
-    }
-    if (deferredBgs) {
-      for (const bg of deferredBgs) bg.onComplete?.(job.id, "stopped");
-    }
-    queuedBg?.onComplete?.(job.id, "stopped");
+    for (const bg of new Set([...(activeTurn?.source.bgTriggers ?? []), ...(queued ?? [])])) bg.onComplete?.(job.id, "stopped");
     return { job: job.id, state: "stopped" };
   }
 
@@ -5470,12 +5456,12 @@ export class AgentRunner {
   }
 
   private updateTurnContext(jobId: string, context: TurnContext): void {
-    const turn = this.pending.get(jobId)?.input ?? this.retries.get(jobId)?.turn ?? this.active.get(jobId)?.source;
+    const turn = this.pending.get(jobId)?.input ?? this.active.get(jobId)?.source;
     if (turn?.directOwnerTurn) turn.context = context;
   }
   private suppressPersonalChoices(jobId: string): void {
     const queued = this.pending.get(jobId)?.input;
-    for (const turn of [this.active.get(jobId)?.source, queued, this.retries.get(jobId)?.turn]) {
+    for (const turn of [this.active.get(jobId)?.source, queued]) {
       if (turn) {
         turn.directOwnerTurn = false;
         turn.directOwnerResume = false;
@@ -5533,9 +5519,6 @@ export class AgentRunner {
   private async launchTurn(item: TurnInput): Promise<void> {
     if (this.disposed || this.shuttingDown || this.pending.get(item.jobId)?.input !== item) return;
     this.pending.delete(item.jobId);
-    if (item.bgTrigger) {
-      item.bgTriggers = item.bgTriggers?.length ? item.bgTriggers : [item.bgTrigger];
-    }
     const scope: TurnExecutionScope = {
       turnRoutes: new Map(),
       parked: new AbortController(),
@@ -6392,11 +6375,12 @@ export class AgentRunner {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    for (const { cancel } of this.pending.values()) cancel.abort();
+    for (const pending of this.pending.values()) {
+      if ("cancel" in pending) pending.cancel.abort();
+      else pending.detach?.();
+    }
     this.pending.clear();
     for (const id of this.restoring.keys()) this.releaseRecovery(id);
-    for (const retry of this.retries.values()) retry.detach?.();
-    this.retries.clear();
     while (this.disposeCallbacks.length > 0) {
       const cb = this.disposeCallbacks.pop();
       try {

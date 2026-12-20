@@ -825,6 +825,46 @@ test("cancelling a deferred job drops its retry and clears the queue message", a
   expect(h.prompts).toEqual(["A fresh request"]);
 });
 
+test("routines joining a queued bot each get one completion", async () => {
+  const h = await mount(workspace());
+  const first = vi.fn();
+  const next = vi.fn();
+  const { job } = h.runner.start(asker, { ...home, ask: "Review" }, { kind: "routine", eventPayload: {}, onComplete: first });
+  const joined = h.runner.start(asker, { ...home, ask: "Check" }, { kind: "routine", eventPayload: {}, onComplete: next });
+  expect(joined.job).toBe(job);
+  await h.runner.drain();
+  expect(first).toHaveBeenCalledExactlyOnceWith(job, "done");
+  expect(next).toHaveBeenCalledExactlyOnceWith(job, "done");
+});
+
+test.each(["stop", "wake"])("a capacity deadline can %s while the previous turn is releasing its slot", async (action) => {
+  vi.stubEnv("POL_AGENT_ON_DEMAND", "0");
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  const h = await mount(workspace());
+  const stage = vi.spyOn(h.sandbox, "stageFiles").mockRejectedValueOnce(new SandboxCapacityError());
+  const onComplete = vi.fn();
+  const { job } = h.runner.start(asker, { ...home, ask: "Brief" }, { kind: "routine", eventPayload: {}, onComplete });
+  let deadline = 0;
+  const unsubscribe = h.store.onChange(job, () => {
+    if (deadline) return;
+    deadline = h.store.getJob(job)?.retryAt ?? 0;
+    if (!deadline) return;
+    if (action === "stop") h.runner.stop(asker, job);
+    else vi.setSystemTime(deadline);
+  });
+  try {
+    await h.runner.drain();
+    await h.runner.waitForJob(job);
+    expect(deadline).toBeGreaterThan(0);
+    expect(await liveRetries(h.store)).toEqual([]);
+    expect(onComplete).toHaveBeenCalledExactlyOnceWith(job, action === "stop" ? "stopped" : "done");
+    expect(h.prompts).toEqual(action === "stop" ? [] : ["Brief"]);
+    expect(stage).toHaveBeenCalledTimes(action === "stop" ? 1 : 2);
+  } finally {
+    unsubscribe();
+  }
+});
+
 test("a deferred routine retains its restrictions and notifies the scheduler once when another runner picks it up", async () => {
   vi.stubEnv("POL_AGENT_ON_DEMAND", "0");
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
