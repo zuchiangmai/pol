@@ -6,7 +6,7 @@ import type { BoardCommands } from "../commands.ts";
 import type { BoardProps } from "./page.tsx";
 import { workflowScheduleTime } from "./presentation.ts";
 
-export const ASSIGNING_EDITOR = "assigning-editor";
+export { ASSIGNING_EDITOR } from "@pol/contract/svc/workflow";
 
 export type T = BoardProps["t"];
 export type Commands = BoundCommands<BoardCommands>;
