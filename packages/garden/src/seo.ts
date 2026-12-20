@@ -132,8 +132,26 @@ export function buildBreadcrumbJsonLd(site: string, items: readonly BreadcrumbIt
   };
 }
 
-export function renderManuscriptBlocksHtml(manuscript: Manuscript): string {
+const DIRECT_IMAGE_CID = /^(?:baf[ky][a-z0-9_-]{6,200}|Qm[1-9A-HJ-NP-Za-km-z]{44})$/i;
+
+interface RenderManuscriptHtmlOptions {
+  readonly site?: string;
+  readonly photoCids?: ReadonlyMap<string, string> | Readonly<Record<string, string>>;
+  readonly slideCids?: ReadonlyMap<number, string>;
+}
+
+function lookupPhotoCid(photoCids: RenderManuscriptHtmlOptions["photoCids"], key: string): string | undefined {
+  if (!photoCids) return undefined;
+  if (photoCids instanceof Map) return photoCids.get(key);
+  const mapLike = photoCids as { readonly get?: (k: string) => string | undefined };
+  if (typeof mapLike.get === "function") return mapLike.get(key);
+  const rec = photoCids as Readonly<Record<string, string>>;
+  return Object.hasOwn(rec, key) ? rec[key] : undefined;
+}
+
+export function renderManuscriptBlocksHtml(manuscript: Manuscript, options?: RenderManuscriptHtmlOptions): string {
   const parts: string[] = [];
+  const base = (options?.site ?? "").replace(/\/+$/, "");
   for (const block of publicationBlocks(manuscript)) {
     if (block.kind === "heading") {
       const tag = block.level === 3 ? "h3" : "h2";
@@ -149,6 +167,21 @@ export function renderManuscriptBlocksHtml(manuscript: Manuscript): string {
       continue;
     }
     if (block.kind === "image") {
+      const resolvedCid =
+        block.cid ??
+        (block.photo
+          ? (lookupPhotoCid(options?.photoCids, block.photo) ?? (DIRECT_IMAGE_CID.test(block.photo) ? block.photo : undefined))
+          : undefined) ??
+        (block.slide ? options?.slideCids?.get(block.slide) : undefined);
+      if (resolvedCid) {
+        const src = `${base}/.well-known/rasl/${resolvedCid}`;
+        const rawCaption = (block.caption ?? "").trim();
+        const alt = (block.alt ?? "").trim() || rawCaption;
+        parts.push(
+          `<figure><img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" loading="lazy" />${rawCaption ? `<figcaption>${escapeHtml(rawCaption)}</figcaption>` : ""}</figure>`,
+        );
+        continue;
+      }
       const caption = (block.caption ?? "").trim() || (block.slide ? `Slide ${block.slide}` : "");
       if (caption) parts.push(`<figure><figcaption>${escapeHtml(caption)}</figcaption></figure>`);
       continue;

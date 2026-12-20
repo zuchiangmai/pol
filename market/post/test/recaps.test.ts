@@ -252,9 +252,9 @@ test("both bilingual recap editions keep a distinct cover and full source text f
       kind: "image",
       assetCids: [cid],
       caption: opening.caption,
-      timeLabel: "0:02",
       slide: 3,
     });
+    expect(article.articleBlocks?.[1]).not.toHaveProperty("timeLabel");
     expect(article.articleBlocks?.[1]).not.toHaveProperty("cover");
     expect(article.assets?.[0]).toMatchObject({ cid: "banner", fromRef: from[0], alt: cover.caption });
     expect(article.plainText).toContain(link);
@@ -262,7 +262,7 @@ test("both bilingual recap editions keep a distinct cover and full source text f
   const outgoing = payload.drafts.find((d) => d.id === edited);
   expect(outgoing).toMatchObject({ ...credits, title: "Reviewed", lang: "en" });
   expect(outgoing?.articleBlocks).toHaveLength(360);
-  expect(outgoing?.articleBlocks?.at(-1)).toEqual(closing);
+  expect(outgoing?.articleBlocks?.at(-1)).toEqual({ kind: "quote", text: closing.text, cite: closing.cite });
   expect(drafts().every((d) => !d.segments.length && !d.targets.length)).toBe(true);
 });
 

@@ -265,8 +265,9 @@ function delegatedDenied(messageKey: string, nextStep: string): ErrOutcome {
   return { ok: false, error: { code: "forbidden", field: "owner", retryable: false, messageKey, nextStep } };
 }
 
-function unsupportedTarget(draft: PostDraft): ErrOutcome | undefined {
-  if (draft.targets.every((target) => supportsDraft(draft, target.platform))) return;
+function unsupportedTarget(draft: PostDraft, snap?: PostSnapshot): ErrOutcome | undefined {
+  const materials = snap ? [...(snap.archiveMaterials ?? []), ...(snap.privateMaterials ?? [])] : undefined;
+  if (draft.targets.every((target) => supportsDraft(draft, target.platform, materials))) return;
   return {
     ok: false,
     error: {
@@ -852,8 +853,8 @@ export function postCommands(ops: PostCommandOps) {
         withDraft(
           id,
           "Check draft content, target accounts, and network connection, then retry post.publish.",
-          async (draft) => {
-            const invalid = unsupportedTarget(draft);
+          async (draft, _code, snap) => {
+            const invalid = unsupportedTarget(draft, snap);
             if (invalid) return invalid;
             if (!draftHasArticleContent(draft)) {
               return {
@@ -903,7 +904,7 @@ export function postCommands(ops: PostCommandOps) {
           id,
           "Verify draft content, target accounts, and future timestamp, then retry post.schedule.",
           async (draft, code, snap) => {
-            const invalid = unsupportedTarget(draft);
+            const invalid = unsupportedTarget(draft, snap);
             if (invalid) return invalid;
             if (runAt <= snap.now) {
               return {

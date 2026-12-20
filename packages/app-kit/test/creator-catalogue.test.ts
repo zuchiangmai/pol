@@ -397,3 +397,140 @@ test("indexes standalone slide-less Recaps with event photos and authored Articl
   });
   expect(recaps.some((r) => r.id === essayId)).toBe(false);
 });
+
+test("enriches did-less speaker credits from event performers or decks, classifies post/note as related, and propagates cover and about", () => {
+  const tom = "did:web:tom.example";
+  const coSpeaker = "did:web:cospeaker.example";
+  const device = start(probe, { me: publisher, residents: [tom, coSpeaker, host, editor, publisher], now: at });
+  device.office("coordinator", [host]);
+
+  const evNamedRef = `${host}~talk-named`;
+  device.seed(host, {
+    type: "ev/event",
+    key: "talk-named",
+    to: city,
+    at: at - 30_000,
+    body: {
+      title: "Sanderson Lecture",
+      start: at,
+      end: at + 3_600_000,
+      tz: "UTC",
+      place: "Main Hall",
+      about: "",
+      agenda: [
+        { at, title: "Part 1", who: "Tom Sanderson", by: tom },
+        { at: at + 1000, title: "Part 2", who: "Co Speaker", by: coSpeaker },
+      ],
+    },
+  });
+
+  device.seed(publisher, {
+    type: "arc/article",
+    key: "sanderson-recap:en",
+    to: city,
+    at: at - 25_000,
+    body: {
+      kind: "recap",
+      work: "sanderson-recap",
+      title: "Sanderson Lecture Recap",
+      about: "Key findings from the morning lecture.",
+      event: evNamedRef,
+      lang: "en",
+      file: "bafkrei-sanderson-en",
+      size: 2100,
+      cover: { cid: "bafkrei-sanderson-cover", type: "image/jpeg", size: 64_000, w: 1600, h: 900 },
+      creator: [
+        { name: "  tom   sanderson ", roleName: "Speaker" },
+        { did: editor, name: "Editorial", roleName: "Editor" },
+      ],
+    },
+  });
+
+  const evAliasRef = `${host}~talk-alias`;
+  device.seed(host, {
+    type: "ev/event",
+    key: "talk-alias",
+    to: city,
+    at: at - 20_000,
+    body: {
+      title: "Solo Workshop",
+      start: at,
+      end: at + 3_600_000,
+      tz: "UTC",
+      place: "Studio",
+      about: "",
+      agenda: [{ at, title: "Session", who: "Tom Sanderson", by: tom }],
+    },
+  });
+
+  device.seed(publisher, {
+    type: "arc/article",
+    key: "alias-recap:en",
+    to: city,
+    at: at - 15_000,
+    body: {
+      kind: "recap",
+      work: "alias-recap",
+      title: "Solo Workshop Recap",
+      event: evAliasRef,
+      lang: "en",
+      file: "bafkrei-alias-en",
+      size: 1800,
+      creator: [{ name: "Dr. T.S.", roleName: "Speaker" }],
+    },
+  });
+
+  device.seed(publisher, {
+    type: "post/note",
+    key: "copied-credit-post",
+    to: city,
+    at: at - 5_000,
+    body: {
+      event: evNamedRef,
+      segments: ["Thread recap"],
+      text: "Thread recap",
+      creator: [{ did: tom, name: "Tom Sanderson", roleName: "Speaker" }],
+      receipts: [{ platform: "x", id: "99", url: "https://x.com/example/status/99" }],
+    },
+  });
+
+  const unit = creatorCatalogueUnit(city, "probe.enrichment");
+  const index = checkUnit(unit, device.records()).resolve(device.ctx.city.now());
+
+  const namedRecapId = `zu://${publisher}/arc/article/sanderson-recap:en`;
+  const aliasRecapId = `zu://${publisher}/arc/article/alias-recap:en`;
+  const postId = `zu://${publisher}/post/note/copied-credit-post`;
+
+  expect(index.read(namedRecapId)?.creator).toEqual([
+    { did: tom, name: "  tom   sanderson ", roleName: "Speaker" },
+    { did: editor, name: "Editorial", roleName: "Editor" },
+  ]);
+  expect(index.profile(coSpeaker).some((r) => r.id === namedRecapId)).toBe(false);
+
+  const tomRows = index.profile(tom);
+  expect(tomRows.find((r) => r.id === namedRecapId)).toMatchObject({
+    role: "creator",
+    about: "Key findings from the morning lecture.",
+    coverCid: "bafkrei-sanderson-cover",
+    cover: { cid: "bafkrei-sanderson-cover", type: "image/jpeg", size: 64_000, w: 1600, h: 900 },
+  });
+  expect(index.source(namedRecapId)).toMatchObject({
+    kind: "article",
+    workKind: "recap",
+    about: "Key findings from the morning lecture.",
+    cover: { cid: "bafkrei-sanderson-cover", type: "image/jpeg", size: 64_000, w: 1600, h: 900 },
+  });
+
+  expect(tomRows.find((r) => r.id === aliasRecapId)).toMatchObject({
+    role: "creator",
+    creator: [
+      { name: "Dr. T.S.", roleName: "Speaker" },
+      { did: tom, name: "Tom Sanderson", roleName: "Speaker" },
+    ],
+  });
+
+  expect(tomRows.find((r) => r.id === postId)).toMatchObject({
+    kind: "post",
+    role: "related",
+  });
+});

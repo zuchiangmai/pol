@@ -12,9 +12,7 @@ const CITY = "did:zu:city";
 const ADA = "did:zu:ada";
 
 function modelOf(device: ReturnType<typeof start>): PostDriver {
-  const handed = device.allShown().find((s) => s.view === "post");
-  if (!handed) throw new Error("post model not provided");
-  return drivePost(handed.api as unknown as PostModel);
+  return drivePost(device.model<PostModel>("post"));
 }
 
 test("converts Illustrated Deck (with arc/article) offline into article & thread drafts, stages media, and exports watermark-free rich HTML", async () => {
@@ -334,8 +332,10 @@ test("createDraftFromDeck preserves full 7:2:1 Recap manuscript including subhea
     ["quote", 0],
   ]);
   expect(blocks[2]?.html).toBe("Key <strong>insight</strong> from the workshop.");
+  expect(blocks[2]?.timeLabel).toBeUndefined();
   expect(blocks[3]?.media?.cid).toBe(roomPic.cid);
   expect(blocks[3]?.caption).toBeUndefined();
+  expect(blocks[3]?.timeLabel).toBeUndefined();
   expect(blocks[4]).toMatchObject({
     kind: "image",
     slide: 2,
@@ -346,8 +346,8 @@ test("createDraftFromDeck preserves full 7:2:1 Recap manuscript including subhea
     kind: "quote",
     text: "Own the keys, share the memory.",
     cite: "Ada",
-    timeLabel: "01:02",
   });
+  expect(blocks[5]?.timeLabel).toBeUndefined();
   device.dispose();
 });
 
@@ -524,13 +524,43 @@ test("falls back automatically from X Long Post to chapter-aligned illustrated X
   });
 
   const outcome = await model.publishDraft({ draftId });
-  expect(outcome.sentCount).toBe(1);
-  expect(outcome.errors).toEqual([]);
-  expect(xCalls.length).toBe(2);
-  expect(xCalls[0]?.length).toBe(1);
-  expect(xCalls[1]?.length ?? 0).toBeGreaterThanOrEqual(2);
-  expect(xCalls[1]?.some((p) => p.media?.some((m) => m.cid === s1Pic.cid))).toBe(true);
-  expect(xCalls[1]?.some((p) => p.media?.some((m) => m.cid === s2Pic.cid))).toBe(true);
+  expect(outcome.sentCount).toBe(0);
+  expect(outcome.errors).toHaveLength(1);
+  expect(xCalls.length).toBe(1);
+
+  device.seed(ADA, {
+    type: "arc/article",
+    key: "standalone-essay-zh",
+    to: CITY,
+    at: NOW - 25_000,
+    body: {
+      work: "standalone-essay",
+      lang: "zh-Hans",
+      file: rawRecapCid,
+      size: rawRecapBytes.byteLength,
+      pages: 2,
+      slides: { cid: "bafkreipptx1", type: "application/pdf", size: 4096 },
+    },
+  });
+  await device.settle();
+  const essayItem = model.sources.studio.getSnapshot().archiveMaterials?.find((m) => m.workKind === "article");
+  if (!essayItem) throw new Error("Missing standalone article material");
+  const essayDraftId = await model.createDraftFromDeck({
+    itemId: essayItem.id,
+    format: "article",
+    slides: [
+      { page: 1, media: { cid: s1Pic.cid, mime: "image/jpeg", alt: "Page 1" } },
+      { page: 2, media: { cid: s2Pic.cid, mime: "image/jpeg", alt: "Page 2" } },
+    ],
+  });
+  const essayOutcome = await model.publishDraft({ draftId: essayDraftId });
+  expect(essayOutcome.sentCount).toBe(1);
+  expect(essayOutcome.errors).toEqual([]);
+  expect(xCalls.length).toBe(3);
+  expect(xCalls[1]?.length).toBe(1);
+  expect(xCalls[2]?.length ?? 0).toBeGreaterThanOrEqual(2);
+  expect(xCalls[2]?.some((p) => p.media?.some((m) => m.cid === s1Pic.cid))).toBe(true);
+  expect(xCalls[2]?.some((p) => p.media?.some((m) => m.cid === s2Pic.cid))).toBe(true);
 
   const manualDraftId = await model.createDraftFromDeck({
     itemId: `arc:deck:${ADA}~deck-raw`,

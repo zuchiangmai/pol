@@ -40,8 +40,8 @@ test("a long manuscript keeps its cover outside the editable body and every para
   expect(articleToLongPostText(article).text).toContain("https://example.org/source");
   expect(articleToRichHtml(article, undefined, { mode: "x-articles" }).html).not.toContain("Cover credit");
   const x = articleToXArticlePayload(article);
-  expect(x.article.blocks[0]).toEqual({ kind: "image", media: { cid: "cover", mime: "image/jpeg", alt: "Cover credit" } });
-  expect(x.article.blocks[1]).toMatchObject({ kind: "image", media: { cid: "opening" }, caption: "Opening scene" });
+  expect(x.article.cover).toEqual({ cid: "cover", mime: "image/jpeg", alt: "Cover credit" });
+  expect(x.article.blocks[0]).toMatchObject({ kind: "image", media: { cid: "opening" }, caption: "Opening scene" });
   expect(x.article.blocks.at(-1)?.text).toContain("https://example.org/source");
 
   doc.content?.unshift({ type: "paragraph", content: [{ type: "text", text: "New introduction" }] });

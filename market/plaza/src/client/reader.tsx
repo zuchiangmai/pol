@@ -102,28 +102,36 @@ function Credit({ person, page: { useName, t } }: { person: Creator; page: Page 
   );
 }
 
+const DIRECT_PLAZA_CID = /^(?:baf[ky][a-z0-9_-]{6,200}|Qm[1-9A-HJ-NP-Za-km-z]{44})$/i;
+
 function RecapPhotoFigure({
   photo,
   caption,
+  alt,
+  isCover,
   useFile,
 }: {
   readonly photo: PlazaWorkPhoto;
   readonly caption: string;
+  readonly alt?: string | undefined;
+  readonly isCover?: boolean | undefined;
   readonly useFile: Page["useFile"];
 }): ReactNode {
-  const url = useFile(photo.cid, photo.mime || "image/jpeg");
+  const fileUrl = useFile(photo.cid, photo.mime || "image/jpeg");
+  const url = fileUrl || (DIRECT_PLAZA_CID.test(photo.cid) ? `/.well-known/rasl/${photo.cid}` : undefined);
   const [failed, setFailed] = useState<string>();
   if (!url || failed === url) return null;
   const trimmed = caption.trim();
+  const altText = (alt ?? "").trim() || trimmed;
   return (
-    <figure>
+    <figure data-cover={isCover ? "true" : undefined}>
       <img
         className="pz-recap-img"
         src={url}
-        alt={trimmed}
+        alt={altText}
         width={photo.w || undefined}
         height={photo.h || undefined}
-        loading="lazy"
+        loading={isCover ? "eager" : "lazy"}
         onError={() => setFailed(url)}
       />
       {trimmed ? <figcaption>{trimmed}</figcaption> : null}
@@ -209,12 +217,45 @@ function RecapManuscript({
     };
   }, [hasSlideFigures, readSlideBytes, work.slides]);
 
-  const resolvePhoto = (token: string): PlazaWorkPhoto | undefined => {
-    const match = work.photos?.find((item) => item.id === token || item.cid === token);
+  const resolvePhoto = (p: ManuscriptPara): PlazaWorkPhoto | undefined => {
+    const token = p.photo ?? p.cid;
+    if (!token) return undefined;
+    const match = work.photos?.find((item) => item.id === token || item.cid === token || (p.cid !== undefined && item.cid === p.cid));
     if (match) return match;
-    if (work.cover && work.cover.cid === token) return { id: work.cover.cid, ...work.cover };
+    if (work.cover && (work.cover.cid === token || (p.cid !== undefined && work.cover.cid === p.cid))) {
+      return { id: work.cover.cid, ...work.cover };
+    }
+    const directCid = p.cid ?? (DIRECT_PLAZA_CID.test(token) ? token : undefined);
+    if (directCid) {
+      return {
+        id: token,
+        cid: directCid,
+        mime: p.mime || "image/jpeg",
+        ...(p.w ? { w: p.w } : {}),
+        ...(p.h ? { h: p.h } : {}),
+      };
+    }
     return undefined;
   };
+
+  const inlinePhotoCids = new Set<string>();
+  for (const sec of manuscript.sections) {
+    for (const p of sec.paragraphs) {
+      if (p.kind !== "figure") continue;
+      const resolved = resolvePhoto(p);
+      if (resolved?.cid) inlinePhotoCids.add(resolved.cid);
+    }
+  }
+  const heroCover: PlazaWorkPhoto | undefined =
+    work.cover?.cid && !inlinePhotoCids.has(work.cover.cid)
+      ? {
+          id: work.cover.cid,
+          cid: work.cover.cid,
+          mime: work.cover.mime || "image/jpeg",
+          ...(work.cover.w > 0 ? { w: work.cover.w } : {}),
+          ...(work.cover.h > 0 ? { h: work.cover.h } : {}),
+        }
+      : undefined;
 
   const counts = new Map<string, number>();
   const keyOf = (text: string): string => {
@@ -238,9 +279,9 @@ function RecapManuscript({
           </blockquote>
         );
       case "figure": {
-        if (p.photo !== undefined) {
-          const photo = resolvePhoto(p.photo);
-          return photo ? <RecapPhotoFigure photo={photo} caption={p.text} useFile={useFile} /> : null;
+        if (p.photo !== undefined || (p.cid !== undefined && (p.slide === undefined || p.slide <= 0))) {
+          const photo = resolvePhoto(p);
+          return photo ? <RecapPhotoFigure photo={photo} caption={p.text} alt={p.alt} useFile={useFile} /> : null;
         }
         if (p.slide !== undefined && p.slide > 0 && work.slides) {
           return <RecapSlideFigure deck={deck} pageNumber={p.slide} caption={p.text} />;
@@ -256,6 +297,7 @@ function RecapManuscript({
 
   return (
     <article className="ar-ms-text" lang={editionLang || undefined}>
+      {heroCover ? <RecapPhotoFigure photo={heroCover} caption="" alt={manuscript.title || work.title} isCover useFile={useFile} /> : null}
       {manuscript.lead ? <p className="lead">{manuscript.lead}</p> : null}
       {manuscript.sections.map((sec) => {
         const heading = sec.title?.trim() || (sec.slide > 0 && work.slides ? t("Page {n}", { n: sec.slide }) : "");

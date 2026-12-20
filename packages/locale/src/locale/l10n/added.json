@@ -13379,6 +13379,9 @@
   ],
   "post": [
     {
+      "s": "Recaps can only be published as an article."
+    },
+    {
       "s": "Check the article and its images in Archive before creating a draft."
     },
     {

@@ -106,15 +106,44 @@ function inlineHtmlToNodes(html: string): JSONContent[] {
   return out;
 }
 
-export function boldRanges(block: ArticleBlock): [number, number][] | undefined {
-  if ((block.kind !== "paragraph" && block.kind !== "quote") || !block.text || !block.html || !/<(?:strong|b)\b/i.test(block.html)) return;
-  const ranges: [number, number][] = [];
+export type InlineTextMark = readonly [number, number] | readonly [number, number, "italic"];
+
+export function inlineMarks(block: ArticleBlock): InlineTextMark[] | undefined {
+  if ((block.kind !== "paragraph" && block.kind !== "quote") || !block.text || !block.html || !/<(?:strong|b|em|i)\b/i.test(block.html)) {
+    return;
+  }
+  const boldSpans: [number, number][] = [];
+  const italicSpans: [number, number][] = [];
   let text = "";
+  const pushSpan = (list: [number, number][], start: number, end: number) => {
+    if (end <= start) return;
+    const prev = list.at(-1);
+    if (prev && prev[1] === start) {
+      prev[1] = end;
+    } else {
+      list.push([start, end]);
+    }
+  };
   const append = (nodes: readonly JSONContent[]) => {
-    for (const node of nodes) {
+    for (let idx = 0; idx < nodes.length; idx++) {
+      const node = nodes[idx];
+      if (!node) continue;
       const start = text.length;
-      text += node.type === "hardBreak" ? "\n" : (node.text ?? "");
-      if (node.marks?.some((mark) => mark.type === "bold")) ranges.push([start, text.length]);
+      if (node.type === "hardBreak") {
+        text += "\n";
+        const prev = nodes[idx - 1];
+        const next = nodes[idx + 1];
+        if (prev?.marks?.some((m) => m.type === "bold") && next?.marks?.some((m) => m.type === "bold")) {
+          pushSpan(boldSpans, start, text.length);
+        }
+        if (prev?.marks?.some((m) => m.type === "italic") && next?.marks?.some((m) => m.type === "italic")) {
+          pushSpan(italicSpans, start, text.length);
+        }
+        continue;
+      }
+      text += node.text ?? "";
+      if (node.marks?.some((mark) => mark.type === "bold")) pushSpan(boldSpans, start, text.length);
+      if (node.marks?.some((mark) => mark.type === "italic")) pushSpan(italicSpans, start, text.length);
     }
   };
   const list = parseListBlockHtml(block.html);
@@ -124,8 +153,15 @@ export function boldRanges(block: ArticleBlock): [number, number][] | undefined 
       text += list.type === "orderedList" ? `${i + 1}. ` : "• ";
       append(item.content?.[0]?.content ?? []);
     }
-  } else append(inlineHtmlToNodes(block.html));
-  return text === block.text && ranges.length ? ranges : undefined;
+  } else {
+    append(inlineHtmlToNodes(block.html));
+  }
+  if (text !== block.text) return;
+  const out: InlineTextMark[] = [
+    ...italicSpans.map(([s, e]): InlineTextMark => [s, e, "italic"]),
+    ...boldSpans.map(([s, e]): InlineTextMark => [s, e]),
+  ].sort((a, b) => a[0] - b[0] || b[1] - b[0] - (a[1] - a[0]));
+  return out.length > 0 ? out : undefined;
 }
 
 function parseListBlockHtml(html: string): JSONContent | undefined {
@@ -308,6 +344,9 @@ function serializeInlineNodes(nodes: readonly JSONContent[] | undefined): {
   const textParts: string[] = [];
   const htmlParts: string[] = [];
   let hasRich = false;
+  const nonEmptyTextNodes = nodes.filter((n) => n.type === "text" && typeof n.text === "string" && n.text.length > 0);
+  const wrapWholeItalic = nonEmptyTextNodes.length > 0 && nonEmptyTextNodes.every((n) => n.marks?.some((mk) => mk.type === "italic"));
+  if (wrapWholeItalic) hasRich = true;
 
   for (const n of nodes) {
     if (n.type === "hardBreak") {
@@ -322,7 +361,7 @@ function serializeInlineNodes(nodes: readonly JSONContent[] | undefined): {
         if (mk.type === "bold") {
           chunk = `<strong>${chunk}</strong>`;
           hasRich = true;
-        } else if (mk.type === "italic") {
+        } else if (mk.type === "italic" && !wrapWholeItalic) {
           chunk = `<em>${chunk}</em>`;
           hasRich = true;
         } else if (mk.type === "code") {
@@ -340,9 +379,10 @@ function serializeInlineNodes(nodes: readonly JSONContent[] | undefined): {
     }
   }
 
+  const joinedHtml = htmlParts.join("");
   return {
     text: textParts.join(""),
-    html: htmlParts.join(""),
+    html: wrapWholeItalic ? `<em>${joinedHtml}</em>` : joinedHtml,
     hasRich,
   };
 }

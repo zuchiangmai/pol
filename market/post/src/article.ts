@@ -327,7 +327,7 @@ export function manuscriptToArticle(input: {
               kind: "image",
               media: rawCaption ? { ...photoMedia, alt: rawCaption } : photoMedia,
               ...(rawCaption ? { caption: rawCaption } : {}),
-              ...(p.t > 0 ? { timeLabel: formatMaterialClock(p.t) } : {}),
+              ...(rawCaption && p.t > 0 ? { timeLabel: formatMaterialClock(p.t) } : {}),
             });
           }
         }
@@ -349,11 +349,10 @@ export function manuscriptToArticle(input: {
           kind: "paragraph",
           text: textRows.join("\n"),
           html: `<${tag}>${htmlItems.join("")}</${tag}>`,
-          ...(p.t > 0 ? { timeLabel: formatMaterialClock(p.t) } : {}),
         });
         continue;
       }
-      const html = (p.marks && p.marks.length > 0) || p.kind === "note" ? markedManuscriptHtml(p) : undefined;
+      const html = (p.marks && p.marks.length > 0) || (p.kind === "note" && p.text.length > 0) ? markedManuscriptHtml(p) : undefined;
       blocks.push({
         id: nextId(p.kind === "sub" ? "bh" : p.kind === "quote" ? "bq" : "bp"),
         kind: p.kind === "sub" ? "heading" : p.kind === "quote" ? "quote" : "paragraph",
@@ -361,7 +360,7 @@ export function manuscriptToArticle(input: {
         text: p.text,
         ...(html ? { html } : {}),
         ...(p.cite ? { cite: p.cite } : {}),
-        ...(p.t > 0 ? { timeLabel: formatMaterialClock(p.t) } : {}),
+        ...(p.kind === "sub" && p.t > 0 ? { timeLabel: formatMaterialClock(p.t) } : {}),
       });
     }
   }
@@ -956,12 +955,15 @@ interface XArticlePayloadBlock {
 }
 
 export function articleToXArticlePayload(
-  draft: Pick<PostDraft, "title" | "lead" | "blocks" | "segments">,
-  opts?: { readonly draftOnly?: boolean },
+  draft: Pick<PostDraft, "title" | "lead" | "blocks" | "segments"> & {
+    readonly cover?: { readonly cid: string; readonly mime: string; readonly alt?: string };
+  },
+  opts?: { readonly draftOnly?: boolean; readonly cover?: { readonly cid: string; readonly mime: string; readonly alt?: string } },
 ): {
   article: {
     title: string;
     lead?: string;
+    cover?: { cid: string; mime: string; alt?: string };
     blocks: XArticlePayloadBlock[];
     draftOnly?: boolean;
   };
@@ -981,12 +983,43 @@ export function articleToXArticlePayload(
   const lead = converted.lead && normCompare(converted.lead) !== normCompare(title) ? converted.lead : "";
 
   const outBlocks: XArticlePayloadBlock[] = [];
-  const mediaList: { readonly cid: string; readonly mime: string; readonly alt?: string }[] = [];
+  const mediaList: { cid: string; mime: string; alt?: string }[] = [];
   const seenCids = new Set<string>();
+  const presetCover = draft.cover ?? opts?.cover;
+  let coverEntry: { cid: string; mime: string; alt?: string } | undefined = presetCover?.cid
+    ? {
+        cid: presetCover.cid,
+        mime: presetCover.mime,
+        ...(presetCover.alt ? { alt: presetCover.alt.slice(0, 1000) } : {}),
+      }
+    : undefined;
+  if (coverEntry) {
+    seenCids.add(coverEntry.cid);
+    mediaList.push(coverEntry);
+  }
 
-  const { cover, ordered } = articleParts(converted.blocks);
+  const { ordered } = articleParts(converted.blocks);
   for (const b of ordered) {
     if (b.kind === "divider") continue;
+    if (b.kind === "image" && b.cover === true) {
+      const candidate = b.media ?? b.gallery?.[0];
+      if (!coverEntry && candidate) {
+        const resolved = mediaForPlatform(candidate, "x");
+        if (resolved.cid) {
+          const alt = cleanLine(b.caption) || cleanLine(candidate.alt);
+          coverEntry = {
+            cid: resolved.cid,
+            mime: resolved.mime,
+            ...(alt ? { alt: alt.slice(0, 1000) } : {}),
+          };
+          if (!seenCids.has(coverEntry.cid)) {
+            seenCids.add(coverEntry.cid);
+            mediaList.push(coverEntry);
+          }
+        }
+      }
+      continue;
+    }
     if (b.kind === "image" && (b.media || (b.gallery?.length ?? 0) > 0)) {
       const allMedia = [...(b.media ? [b.media] : []), ...(b.gallery ?? [])];
       const cleanCap = cleanLine(b.caption);
@@ -1006,7 +1039,7 @@ export function articleToXArticlePayload(
         outBlocks.push({
           kind: "image",
           media: mediaEntry,
-          ...(b !== cover && cleanCap && itemMedia === allMedia.at(-1) ? { caption: cleanCap.slice(0, 1000) } : {}),
+          ...(cleanCap && itemMedia === allMedia.at(-1) ? { caption: cleanCap.slice(0, 1000) } : {}),
         });
       }
       continue;
@@ -1031,6 +1064,7 @@ export function articleToXArticlePayload(
     article: {
       title,
       ...(lead ? { lead } : {}),
+      ...(coverEntry ? { cover: coverEntry } : {}),
       blocks: outBlocks,
       ...(opts?.draftOnly ? { draftOnly: true } : {}),
     },

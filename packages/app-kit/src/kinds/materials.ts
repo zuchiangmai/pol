@@ -125,6 +125,8 @@ export interface ArticleMaterialCover {
   readonly cid: string;
   readonly type: string;
   readonly size: number;
+  readonly w?: number;
+  readonly h?: number;
   readonly name?: string;
 }
 
@@ -1504,6 +1506,8 @@ export function archiveMaterialsUnit(
             });
           };
 
+          const normCreditName = (raw: string | undefined): string => (raw ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+
           const resolveEditionCredits = (options: {
             readonly baseCredits: CreatorCredits;
             readonly cleared: boolean;
@@ -1516,17 +1520,41 @@ export function archiveMaterialsUnit(
           }): CreatorCredits => {
             const { baseCredits, cleared, workKind, source, signerBy, sharerDid, parentDeckCredits, eventPerformers } = options;
             if (cleared) return {};
-            const ownCreators = normalizeCreators(baseCredits.creator);
+            const rawOwnCreators = normalizeCreators(baseCredits.creator);
             if (workKind === "recap") {
-              const hasSpeakerOrAuthor =
+              const didByName = new Map<string, string | null>();
+              for (const cand of [...(parentDeckCredits?.creator ?? []), ...(eventPerformers ?? [])]) {
+                if (!cand.did) continue;
+                const key = normCreditName(cand.name);
+                if (!key) continue;
+                const had = didByName.get(key);
+                if (had === undefined) {
+                  didByName.set(key, cand.did);
+                } else if (had !== null && resolveCityDid(cityView, had) !== resolveCityDid(cityView, cand.did)) {
+                  didByName.set(key, null);
+                }
+              }
+              const ownCreators = rawOwnCreators?.map((person) => {
+                if (person.did || !person.name) return person;
+                const matchedDid = didByName.get(normCreditName(person.name));
+                return matchedDid ? { ...person, did: matchedDid } : person;
+              });
+              const hasAnySpeakerOrAuthor =
                 ownCreators?.some((c) => {
                   const r = classifyCreatorRole(c.roleName);
                   return r === "speaker" || r === "author";
                 }) === true;
+              const hasDidSpeakerOrAuthor =
+                ownCreators?.some((c) => {
+                  if (!c.did) return false;
+                  const r = classifyCreatorRole(c.roleName);
+                  return r === "speaker" || r === "author";
+                }) === true;
               const fallback: Creator[] = [];
-              if (!hasSpeakerOrAuthor) {
+              if (!hasDidSpeakerOrAuthor) {
                 if (parentDeckCredits?.creator?.length) {
                   for (const c of parentDeckCredits.creator) {
+                    if (hasAnySpeakerOrAuthor && !c.did) continue;
                     const r = classifyCreatorRole(c.roleName);
                     if (r === "speaker" || r === "author") {
                       fallback.push({
@@ -1538,8 +1566,14 @@ export function archiveMaterialsUnit(
                       fallback.push(role && role !== c.roleName ? { ...c, roleName: role } : c);
                     }
                   }
-                } else if (eventPerformers?.length && (!parentDeckCredits || eventPerformers.length === 1 || !ownCreators?.length)) {
+                }
+                if (
+                  !fallback.some((c) => Boolean(c.did)) &&
+                  eventPerformers?.length &&
+                  (!parentDeckCredits || eventPerformers.length === 1 || !ownCreators?.length || hasAnySpeakerOrAuthor)
+                ) {
                   for (const p of eventPerformers) {
+                    if (hasAnySpeakerOrAuthor && !p.did) continue;
                     if (!p.did && !p.name) continue;
                     fallback.push({
                       ...(p.did ? { did: p.did } : {}),
@@ -1552,16 +1586,21 @@ export function archiveMaterialsUnit(
               const merged: Creator[] = [];
               const seenSubjects = new Set<string>();
               const seenNames = new Set<string>();
-              for (const person of [...fallback, ...(ownCreators ?? [])]) {
+              const orderedCandidates = hasAnySpeakerOrAuthor
+                ? [...(ownCreators ?? []), ...fallback]
+                : [...fallback, ...(ownCreators ?? [])];
+              for (const person of orderedCandidates) {
+                const roleBucket = classifyCreatorRole(person.roleName);
+                const nameKey = person.name ? `${normCreditName(person.name)}\0${roleBucket}` : "";
                 if (person.did) {
                   const subject = resolveCityDid(cityView, person.did);
-                  const key = `${subject}\0${classifyCreatorRole(person.roleName)}`;
+                  const key = `${subject}\0${roleBucket}`;
                   if (seenSubjects.has(key)) continue;
                   seenSubjects.add(key);
+                  if (nameKey) seenNames.add(nameKey);
                 } else if (person.name) {
-                  const key = `${person.name}\0${person.roleName ?? ""}`;
-                  if (seenNames.has(key)) continue;
-                  seenNames.add(key);
+                  if (seenNames.has(nameKey)) continue;
+                  seenNames.add(nameKey);
                 }
                 merged.push(person);
               }
@@ -1571,6 +1610,7 @@ export function archiveMaterialsUnit(
                 ...(creditText ? { creditText } : {}),
               };
             }
+            const ownCreators = rawOwnCreators;
             if (ownCreators?.length || baseCredits.creditText) {
               return {
                 ...(ownCreators?.length ? { creator: ownCreators } : {}),
@@ -1871,7 +1911,17 @@ export function archiveMaterialsUnit(
                     deckKey: deck.key,
                     pages: recapPages,
                     ...(recapSlides ? { slides: recapSlides } : {}),
-                    ...(recapCover?.cid ? { cover: { cid: recapCover.cid, type: recapCover.type, size: recapCover.size } } : {}),
+                    ...(recapCover?.cid
+                      ? {
+                          cover: {
+                            cid: recapCover.cid,
+                            type: recapCover.type,
+                            size: recapCover.size,
+                            ...(recapCover.w > 0 ? { w: recapCover.w } : {}),
+                            ...(recapCover.h > 0 ? { h: recapCover.h } : {}),
+                          },
+                        }
+                      : {}),
                     from: recapFrom,
                   },
                 };
@@ -2159,7 +2209,17 @@ export function archiveMaterialsUnit(
                 ...(deckKey ? { deckKey } : {}),
                 pages,
                 ...(slides ? { slides } : {}),
-                ...(cover?.cid ? { cover: { cid: cover.cid, type: cover.type, size: cover.size } } : {}),
+                ...(cover?.cid
+                  ? {
+                      cover: {
+                        cid: cover.cid,
+                        type: cover.type,
+                        size: cover.size,
+                        ...(cover.w > 0 ? { w: cover.w } : {}),
+                        ...(cover.h > 0 ? { h: cover.h } : {}),
+                      },
+                    }
+                  : {}),
                 ...(collectedFrom.length > 0 ? { from: collectedFrom } : {}),
                 ...(helperPub ? { legacyPublication: helperPub } : {}),
               },

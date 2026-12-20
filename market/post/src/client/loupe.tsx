@@ -880,14 +880,16 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
               </button>
             ) : canImportArticle ? (
               <>
-                <button
-                  type="button"
-                  className="ps-ghost-btn accent"
-                  disabled={converting}
-                  onClick={() => void handleDeckConversion("short")}
-                >
-                  {t("To Thread")}
-                </button>
+                {item.workKind !== "recap" && resolvedMaterialWorkKind(item) !== "recap" ? (
+                  <button
+                    type="button"
+                    className="ps-ghost-btn accent"
+                    disabled={converting}
+                    onClick={() => void handleDeckConversion("short")}
+                  >
+                    {t("To Thread")}
+                  </button>
+                ) : null}
                 <button type="button" className="ps-primary-cta" disabled={converting} onClick={() => void handleDeckConversion("article")}>
                   {converting ? t("Importing…") : importArticleMaterialLabel(item, t)}
                 </button>
@@ -920,7 +922,7 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
               </button>
             ) : (
               <>
-                {(item.fullText?.length ?? 0) > 160 ? (
+                {(item.fullText?.length ?? 0) > 160 && item.workKind !== "recap" && resolvedMaterialWorkKind(item) !== "recap" ? (
                   <button
                     type="button"
                     className="ps-ghost-btn accent"

@@ -128,6 +128,7 @@ export interface ArcBlock extends CreatorCredits {
   readonly url: string;
   readonly pic: string;
   readonly picType: string;
+  readonly coverCid?: string;
   readonly desc: string;
   readonly site: string;
   readonly w: number;

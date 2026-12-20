@@ -5,7 +5,15 @@ import { recordCodeMap, recordSlug } from "@pol/contract/routes";
 import { formatZuUri, isAcceptedDid, isKey, isType, sha256, toHex, utf8 } from "@pol/zu";
 import { type Infer, s } from "../schema.ts";
 import { type ArticleWorkKind, DeckArticles } from "./archive.ts";
-import { CREATOR_ROLE_LABELS, type Creator, type CreatorCredits, creatorFields, isCreatorDid, isCreditUrl } from "./creator.ts";
+import {
+  CREATOR_ROLE_LABELS,
+  type Creator,
+  type CreatorCredits,
+  classifyCreatorRole,
+  creatorFields,
+  isCreatorDid,
+  isCreditUrl,
+} from "./creator.ts";
 import { calendarFromHeld, type Happening, heldInCidOrder, ref, SourceAccounts } from "./events.ts";
 import {
   type ArchiveMaterialItem,
@@ -43,6 +51,15 @@ export interface CreatorArticlePhoto {
   readonly name?: string;
 }
 
+export interface CreatorArticleCover {
+  readonly cid: string;
+  readonly type: string;
+  readonly size: number;
+  readonly w?: number;
+  readonly h?: number;
+  readonly name?: string;
+}
+
 export interface CreatorEntry extends CreatorReading {
   readonly kind: "event" | "work" | "post" | "article";
   readonly workKind?: CreatorWorkKind;
@@ -51,6 +68,9 @@ export interface CreatorEntry extends CreatorReading {
   readonly href: string;
   readonly url?: string;
   readonly lang?: string;
+  readonly about?: string;
+  readonly coverCid?: string;
+  readonly cover?: CreatorArticleCover;
 }
 
 export type CreatorSource =
@@ -68,6 +88,8 @@ export type CreatorSource =
       readonly code: string;
       readonly article: Pick<DeckArticleRef, "lang" | "cid" | "size">;
       readonly pages: number;
+      readonly about?: string;
+      readonly cover?: CreatorArticleCover;
       readonly slides?: DeckSlideFile;
       readonly photos?: readonly CreatorArticlePhoto[];
     };
@@ -96,6 +118,9 @@ interface Work extends CreatorCredits {
   readonly from?: readonly string[];
   readonly url?: string;
   readonly lang?: string;
+  readonly about?: string;
+  readonly coverCid?: string;
+  readonly cover?: CreatorArticleCover;
 }
 
 export function workPath(by: string, type: string, key: string): string | undefined {
@@ -151,18 +176,25 @@ function catalogue(
   const sourcesById = new Map<string, CreatorSource>();
   const eventIds = new Map<string, string>();
   const direct = new Map<string, Set<string>>();
+  const relatedPostSubjects = new Map<string, Set<string>>();
   const people = new Set<string>();
   const entries = new Map<string, CreatorEntry>();
-  const credit = (id: string, creators: readonly Creator[] | undefined) => {
+  const credit = (id: string, creators: readonly Creator[] | undefined, kind?: Work["kind"]) => {
     const dids = new Set<string>();
-    for (const { did } of creators ?? []) {
+    const relatedDids = new Set<string>();
+    for (const { did, roleName } of creators ?? []) {
       if (!did) continue;
       const subject = resolveCityDid(city, did);
       people.add(did);
       people.add(subject);
-      dids.add(subject);
+      if (kind === "post" && classifyCreatorRole(roleName, "author") === "speaker") {
+        relatedDids.add(subject);
+      } else {
+        dids.add(subject);
+      }
     }
     if (dids.size) direct.set(id, dids);
+    if (relatedDids.size) relatedPostSubjects.set(id, relatedDids);
   };
   const eventCodes = recordCodeMap(visible.keys());
   for (const ev of visible.values()) {
@@ -230,6 +262,8 @@ function catalogue(
       readonly workKind: ArticleWorkKind;
       readonly article: DeckArticleRef;
       readonly pages: number;
+      readonly about: string | undefined;
+      readonly cover: CreatorArticleCover | undefined;
       readonly slides: DeckSlideFile | undefined;
       readonly photos?: readonly CreatorArticlePhoto[];
     }
@@ -242,7 +276,7 @@ function catalogue(
     }
     if (!blockIds.has(work.block)) blockIds.set(work.block, toHex(sha256(utf8(work.block))));
     workIds.set(work.id, work.id);
-    credit(work.id, work.creator);
+    credit(work.id, work.creator, work.kind);
     works.push(work);
   };
   for (const m of materials) {
@@ -264,6 +298,19 @@ function catalogue(
         for (const photo of photosByEvent.get(m.sourceEvent) ?? []) pushPhoto(photo);
       }
       const fromRefs = [...new Set([...(m.article.deckRef ? [m.article.deckRef] : []), ...(m.from ?? m.article.from ?? [])])];
+      const workAbout = m.excerpt.trim() || undefined;
+      const rawCover = m.article.cover;
+      const workCover: CreatorArticleCover | undefined =
+        rawCover?.cid && rawCover.type.startsWith("image/") && rawCover.size > 0
+          ? {
+              cid: rawCover.cid,
+              type: rawCover.type,
+              size: rawCover.size,
+              ...((rawCover.w ?? m.width) ? { w: rawCover.w ?? m.width } : {}),
+              ...((rawCover.h ?? m.height) ? { h: rawCover.h ?? m.height } : {}),
+              ...(rawCover.name ? { name: rawCover.name } : {}),
+            }
+          : undefined;
       for (const [idx, a] of m.article.articles.entries()) {
         if (!a.by || !a.key) continue;
         const articleId = workPath(a.by, DeckArticles.type, a.key);
@@ -282,6 +329,8 @@ function catalogue(
           workKind: m.article.kind,
           article: a,
           pages: m.article.pages,
+          about: workAbout,
+          cover: workCover,
           slides: m.article.slides,
           ...(resolvedPhotos.length > 0 ? { photos: resolvedPhotos } : {}),
         });
@@ -296,6 +345,8 @@ function catalogue(
             at: a.at ?? m.at,
             lang: a.lang,
             ...fallbackAuthor,
+            ...(workAbout ? { about: workAbout } : {}),
+            ...(workCover ? { coverCid: workCover.cid, cover: workCover } : {}),
             ...(event ? { event } : {}),
             ...(fromRefs.length > 0 ? { from: fromRefs } : {}),
           },
@@ -316,6 +367,8 @@ function catalogue(
           : m.workKind === "article" && hasStructuredWork
             ? "article"
             : "work";
+    const itemAbout = hasStructuredWork ? m.excerpt.trim() || undefined : undefined;
+    const itemCoverCid = hasStructuredWork ? (m.posterCid ?? m.publication?.figures[0]?.cid) : undefined;
     add(
       {
         id,
@@ -325,6 +378,8 @@ function catalogue(
         name: m.title,
         at: m.at,
         ...credits(m),
+        ...(itemAbout ? { about: itemAbout } : {}),
+        ...(itemCoverCid ? { coverCid: itemCoverCid } : {}),
         ...(event ? { event } : {}),
         ...(m.from ? { from: m.from } : {}),
       },
@@ -371,6 +426,8 @@ function catalogue(
         code: recordSlug(blockId, "", blockCodes),
         article: { lang, cid, size },
         pages: source.pages,
+        ...(source.about ? { about: source.about } : {}),
+        ...(source.cover ? { cover: source.cover } : {}),
         ...(source.slides ? { slides: source.slides } : {}),
         ...(source.photos?.length ? { photos: source.photos } : {}),
       });
@@ -416,7 +473,10 @@ function catalogue(
       const results: CreatorEntry[] = [];
       for (const item of ordered) {
         if (matches(item.id)) results.push(item);
-        else if (item.kind === "post" && ((item.event && matches(item.event)) || item.isBasedOn?.some(matches))) {
+        else if (
+          item.kind === "post" &&
+          (relatedPostSubjects.get(item.id)?.has(subject) === true || (item.event && matches(item.event)) || item.isBasedOn?.some(matches))
+        ) {
           results.push({ ...item, role: "related" });
         }
       }

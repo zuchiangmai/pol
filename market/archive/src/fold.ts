@@ -1050,6 +1050,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       url: "",
       pic: rawCover?.cid ?? "",
       picType: rawCover?.type ?? "",
+      ...(explicitCover?.cid ? { coverCid: explicitCover.cid } : {}),
       desc: "",
       site: "",
       w: rawCover?.w ?? 0,
@@ -1153,11 +1154,17 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
           b.w = validPic.w;
           b.h = validPic.h;
         }
+        if (b.kind === "recap" || b.kind === "article") {
+          const hasImageBlock = [...blocks.values()].some((x) => x.kind === "image" && x.pic === validPic.cid);
+          if (hasImageBlock) delete b.coverCid;
+          else b.coverCid = validPic.cid;
+        }
         b.pending ||= how.waiting(b.pic);
         editedCoverBlocks.add(b.id);
       } else if (own && e.body.bare === true) {
         b.pic = "";
         b.picType = "";
+        delete b.coverCid;
         if (b.kind === "deck" || b.kind === "file" || b.kind === "recap" || b.kind === "article") {
           b.w = 0;
           b.h = 0;
@@ -1465,6 +1472,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   }
 
   const langPriority = (lang: string): number => (lang === "en" ? 0 : lang === "zh-Hans" ? 1 : lang !== "" ? 2 : 3);
+  const normCreditName = (raw: string | undefined): string => (raw ?? "").trim().replace(/\s+/g, " ").toLowerCase();
   const resolveEditionCredits = (options: {
     readonly baseCredits: CreatorCredits;
     readonly cleared: boolean;
@@ -1476,17 +1484,41 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   }): CreatorCredits => {
     const { baseCredits, cleared, workKind, signerBy, sharerDid, parentDeckCredits, eventPerformers } = options;
     if (cleared) return {};
-    const ownCreators = normalizeCreators(baseCredits.creator);
+    const rawOwnCreators = normalizeCreators(baseCredits.creator);
     if (workKind === "recap") {
-      const hasSpeakerOrAuthor =
+      const didByName = new Map<string, string | null>();
+      for (const cand of [...(parentDeckCredits?.creator ?? []), ...(eventPerformers ?? [])]) {
+        if (!cand.did) continue;
+        const key = normCreditName(cand.name);
+        if (!key) continue;
+        const had = didByName.get(key);
+        if (had === undefined) {
+          didByName.set(key, cand.did);
+        } else if (had !== null && resolveCityDid(city, had) !== resolveCityDid(city, cand.did)) {
+          didByName.set(key, null);
+        }
+      }
+      const ownCreators = rawOwnCreators?.map((person) => {
+        if (person.did || !person.name) return person;
+        const matchedDid = didByName.get(normCreditName(person.name));
+        return matchedDid ? { ...person, did: matchedDid } : person;
+      });
+      const hasAnySpeakerOrAuthor =
         ownCreators?.some((c) => {
           const role = classifyCreatorRole(c.roleName);
           return role === "speaker" || role === "author";
         }) === true;
+      const hasDidSpeakerOrAuthor =
+        ownCreators?.some((c) => {
+          if (!c.did) return false;
+          const role = classifyCreatorRole(c.roleName);
+          return role === "speaker" || role === "author";
+        }) === true;
       const fallback: Creator[] = [];
-      if (!hasSpeakerOrAuthor) {
+      if (!hasDidSpeakerOrAuthor) {
         if (parentDeckCredits?.creator?.length) {
           for (const c of parentDeckCredits.creator) {
+            if (hasAnySpeakerOrAuthor && !c.did) continue;
             const role = classifyCreatorRole(c.roleName);
             if (role === "speaker" || role === "author") {
               fallback.push({
@@ -1498,8 +1530,14 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
               fallback.push(norm && norm !== c.roleName ? { ...c, roleName: norm } : c);
             }
           }
-        } else if (eventPerformers?.length && (!parentDeckCredits || eventPerformers.length === 1 || !ownCreators?.length)) {
+        }
+        if (
+          !fallback.some((c) => Boolean(c.did)) &&
+          eventPerformers?.length &&
+          (!parentDeckCredits || eventPerformers.length === 1 || !ownCreators?.length || hasAnySpeakerOrAuthor)
+        ) {
           for (const p of eventPerformers) {
+            if (hasAnySpeakerOrAuthor && !p.did) continue;
             if (!p.did && !p.name) continue;
             fallback.push({
               ...(p.did ? { did: p.did } : {}),
@@ -1512,16 +1550,19 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       const merged: Creator[] = [];
       const seenSubjects = new Set<string>();
       const seenNames = new Set<string>();
-      for (const person of [...fallback, ...(ownCreators ?? [])]) {
+      const orderedCandidates = hasAnySpeakerOrAuthor ? [...(ownCreators ?? []), ...fallback] : [...fallback, ...(ownCreators ?? [])];
+      for (const person of orderedCandidates) {
+        const roleBucket = classifyCreatorRole(person.roleName);
+        const nameKey = person.name ? `${normCreditName(person.name)}\0${roleBucket}` : "";
         if (person.did) {
           const subject = resolveCityDid(city, person.did);
-          const key = `${subject}\0${classifyCreatorRole(person.roleName)}`;
+          const key = `${subject}\0${roleBucket}`;
           if (seenSubjects.has(key)) continue;
           seenSubjects.add(key);
+          if (nameKey) seenNames.add(nameKey);
         } else if (person.name) {
-          const key = `${person.name}\0${person.roleName ?? ""}`;
-          if (seenNames.has(key)) continue;
-          seenNames.add(key);
+          if (seenNames.has(nameKey)) continue;
+          seenNames.add(nameKey);
         }
         merged.push(person);
       }
@@ -1531,6 +1572,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
         ...(creditText ? { creditText } : {}),
       };
     }
+    const ownCreators = rawOwnCreators;
     if (ownCreators?.length || baseCredits.creditText) {
       return {
         ...(ownCreators?.length ? { creator: ownCreators } : {}),
