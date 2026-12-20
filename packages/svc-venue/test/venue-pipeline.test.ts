@@ -147,6 +147,7 @@ async function makeIdentity(directoryRoutes: Map<string, () => Response>): Promi
 
 async function createVenueHarness(opts?: {
   readonly provideBoard?: boolean;
+  readonly onTranscribe?: () => void;
   readonly composer?: StartVenueDaemonOptions["composer"];
   readonly maxBlobTotalBytes?: number;
   readonly recorderBlobTotalBytes?: number;
@@ -310,6 +311,7 @@ async function createVenueHarness(opts?: {
       async transcribe(audioBytes) {
         parseOggOpusStream(audioBytes, true);
         transcriptions.push(audioBytes.length);
+        opts?.onTranscribe?.();
         const queued = tokenQueue.shift();
         return queued ?? fallbackTokens;
       },
@@ -1034,8 +1036,13 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
     const translate = vi.fn(async (segs: readonly { t: number; text: string }[], lang: string) =>
       segs.map(({ t, text }) => ({ t: t + 400, text: lang, of: text })),
     );
-    const h = await createVenueHarness({ composer: { ...createDefaultVenueComposer(), translate } });
-    const start = Date.UTC(2026, 9, 11);
+    const progress: string[] = [];
+    const h = await createVenueHarness({
+      composer: { ...createDefaultVenueComposer(), translate },
+      provideBoard: true,
+      onTranscribe: () => progress.push(h.root.venueBoard.editorial?.(0)[0]?.replay ?? ""),
+    });
+    const start = Date.now() - 120_000;
     const title = "Shared kitchens and cooperative dining";
     const space = `${h.coordinator.did}~hall`;
     const event = { title, about: title, space, place: "Hall", start, end: start + 60000 };
@@ -1061,6 +1068,17 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
     await h.deliverSigned(h.coordinator, "ev/event", "kitchen", { ...event, about: "Updated" });
     await h.engine.settled();
     const win = h.engine.store.listAllWindows()[0];
+    expect(progress).toEqual(invalid ? ["waiting"] : ["waiting", "processing"]);
+    const read = () => h.root.venueBoard.editorial?.(start);
+    expect(read()).toEqual([
+      {
+        event: `${h.coordinator.did}~kitchen`,
+        title,
+        replay: result === "recovered" ? "ready" : "quality_hold",
+        href: result === "recovered" ? expect.stringMatching(/^\/archive\/b\//) : "",
+        updatedAt: expect.any(Number),
+      },
+    ]);
     expect(h.transcriptions).toHaveLength(invalid ? 1 : 2);
     const record = h.readActiveCityRecord(Takes.type, win?.takeKey ?? "");
     if (result === "recovered") {
@@ -1076,6 +1094,8 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
       expect(win?.replayCheck).toBe(invalid ? "audio_parts" : "speech_timeline");
       expect(record).toBeUndefined();
       expect(translate).not.toHaveBeenCalled();
+      expect(await h.deliverSigned(h.coordinator, Marks.type, `${h.coordinator.did}~reel-kitchen`, { to: "mine" })).toBe("ok");
+      expect(read()).toMatchObject([{ replay: "waiting", href: "" }]);
     }
     expect(h.root.records.storage.existing(h.cityDid)?.select({ type: ArchiveTranslations.type, to: h.cityDid })).toHaveLength(0);
     expect(await h.readHeldBlob(part.cid.toString())).toEqual(part.bytes);

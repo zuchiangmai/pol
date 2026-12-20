@@ -53,7 +53,7 @@ import { describeStop } from "./interruption.ts";
 import { isPrivateMemoryTool } from "./ledger.ts";
 import type { AgentCompleter } from "./pi-models.ts";
 import { type AgentToolRegistration, PluginAgentTool } from "./plugin-tools.ts";
-import { recapStillPublic } from "./recap-sources.ts";
+import { RecapWait, recapStillPublic } from "./recap-sources.ts";
 import { putStorageAgentBlob } from "./record-scope.ts";
 import { requirePersonalBotOwner } from "./roles.ts";
 import { rosterScope } from "./roster.ts";
@@ -467,19 +467,24 @@ export function agentProvider(opts: AgentProviderOptions): {
     const delegated = ctx.holder !== undefined || ctx.cap !== undefined;
     const direct = job.asker === asker && job.holder === undefined && job.cap === undefined && !delegated;
     const chat = job.bot && job.owner === asker && events.some((ev) => ev.kind === "user") && !opts.store.hasBackgroundOrigin(job.id);
-    const recap = job.deliverables.length ? opts.store.recap(job.id) : undefined;
+    const assigned = job.clientId?.startsWith("city-recap-");
+    const source = assigned || job.deliverables.length ? opts.store.recap(job.id) : undefined;
+    const wait = assigned && !source ? asObject(JSON.parse(opts.store.recapTrigger(job.id) ?? "null"))?.waitingFor : undefined;
+    const event = source?.event ?? (RecapWait.is(wait) ? wait.event : undefined);
+    const authorized = !assigned || (!!event && (await runner.assignedToEditor(job, event, source, true)));
+    const recap = job.deliverables.length ? source : undefined;
     const available =
       !recap ||
       ((job.state === "done" || job.state === "stopped" || job.state === "failed") &&
         !!opts.storage &&
-        (job.payer !== opts.city || job.owner === opts.city || (await runner.assignedToEditor(job, recap.event, recap, true))) &&
+        (job.payer !== opts.city || job.owner === opts.city || (assigned && authorized)) &&
         (await recapStillPublic(
           { city: opts.city, storage: opts.storage, now: readNow(), is: opts.is },
           recap,
           job.state === "done" ? "history" : "delivery",
         )));
     checkDelegation(ctx, job.id);
-    const withheld = job.clientId?.startsWith("city-recap-") && (!available || !runner.assigningEditor.active());
+    const withheld = assigned && (!authorized || !available || !runner.assigningEditor.active());
     const draftText = withheld ? undefined : runner.getLiveDraft(job.id);
     const botHead = job.bot !== undefined ? opts.store.getBotHead(opts.city, job.owner, job.bot) : undefined;
     return {
@@ -509,8 +514,9 @@ export function agentProvider(opts: AgentProviderOptions): {
       }),
       ...(job.stopReason !== undefined ? { stopReason: describeStop(job.stopReason) } : {}),
       ...(job.bot !== undefined ? { unread: botHead?.unread ?? 0 } : {}),
-      ...(job.error !== undefined ? { error: job.error } : {}),
-      ...(job.pending &&
+      ...(!withheld && job.error !== undefined ? { error: job.error } : {}),
+      ...(!withheld &&
+      job.pending &&
       (!isPrivateMemoryTool(job.pending.tool) || (ctx.holder === undefined && ctx.cap === undefined && asker === job.owner))
         ? {
             pending: {
@@ -520,13 +526,15 @@ export function agentProvider(opts: AgentProviderOptions): {
             },
           }
         : {}),
-      ...(job.question && { question: { ...job.question, options: [...job.question.options] } }),
-      ...(job.plan.length && { plan: job.plan.map(({ title, status }) => ({ title, status })) }),
-      ...(!delegated &&
+      ...(!withheld && job.question && { question: { ...job.question, options: [...job.question.options] } }),
+      ...(!withheld && job.plan.length && { plan: job.plan.map(({ title, status }) => ({ title, status })) }),
+      ...(!assigned &&
+        !delegated &&
         job.checkpoints.length && {
           checkpoints: job.checkpoints.map(({ seq, label, createdAt, bytes }) => ({ seq, label, createdAt, bytes })),
         }),
-      ...(available &&
+      ...(!withheld &&
+        available &&
         job.deliverables.length && {
           deliverables: job.deliverables.map(({ blobs, ...item }) => ({
             ...item,
@@ -655,7 +663,7 @@ export function agentProvider(opts: AgentProviderOptions): {
               tokens: j.tokensUsed,
               ...(j.model !== undefined ? { model: j.model } : {}),
               deliverableCount: j.deliverables.length,
-              checkpointCount: j.checkpoints.length,
+              checkpointCount: j.clientId?.startsWith("city-recap-") ? 0 : j.checkpoints.length,
               createdAt: j.createdAt,
               updatedAt: j.updatedAt,
             })),
@@ -1158,12 +1166,15 @@ export class AgentToolsService extends Service {
 export class AgentHostService extends Service {
   readonly work: AgentRunner["work"];
 
-  readonly assigningEditor: Pick<AgentRunner["assigningEditor"], "manage">;
+  readonly assigningEditor: Pick<AgentRunner["assigningEditor"], "manage" | "progress">;
 
   constructor(ctx: Context, runner: AgentRunner) {
     super(ctx, "agent");
     this.work = runner.work;
-    this.assigningEditor = { manage: (city, read) => runner.assigningEditor.manage(city, read) };
+    this.assigningEditor = {
+      manage: (city, read) => runner.assigningEditor.manage(city, read),
+      progress: (city, me, now, read) => runner.assigningEditor.progress(city, me, now, read),
+    };
   }
 
   listServices(city: string, asker: string): readonly ServiceSummary[] {

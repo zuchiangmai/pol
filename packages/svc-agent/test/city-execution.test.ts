@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { KeyState, memoryLimits, Quota, QuotaLedger } from "@pol/svc-kit";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
@@ -199,8 +200,12 @@ test("stop prevents late delivery and leaves unsettled costs visible", async () 
   const gate = delayedReply();
   const f = await fixture(() => gate.promise);
   expect(f.service.stop("missing")).toBeUndefined();
-  f.service.submit(work);
+  const ticket = f.service.submit(work);
   await vi.waitFor(() => expect(f.chat).toHaveBeenCalledTimes(1));
+  const { tasks } = await f.store.runtime.harness.inspect(BACKGROUND_CONTEXT);
+  const task = tasks.find(({ record }) => record.kind === "pol.city-work");
+  expect(task?.record.input).toEqual({ job: ticket.job });
+  expect(f.chat.mock.calls[0]?.[0].slot).toBe("operations");
   expect(f.service.get(work.requestId)?.held).toBeGreaterThan(0);
   expect(f.service.stop(work.requestId)?.state).toBe("stopped");
   expect(f.chat.mock.calls[0]?.[0].signal?.aborted).toBe(true);
@@ -208,6 +213,7 @@ test("stop prevents late delivery and leaves unsettled costs visible", async () 
   await f.runner.drain();
   expect(f.service.submit(work)).toMatchObject({ state: "stopped", text: "", unresolved: 1 });
   expect(f.service.get(work.requestId)?.pending).toBeGreaterThan(0);
+  expect((await f.store.runtime.harness.inspect(BACKGROUND_CONTEXT)).tasks).toEqual([]);
   expect(f.chat).toHaveBeenCalledTimes(1);
 });
 

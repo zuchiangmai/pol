@@ -75,6 +75,7 @@ const task = record({
   canReturn: bool,
   canRetry: bool,
 });
+const editorial = record({ event: str, title: str, href: str, owner: str, replay: str, assignment: str, updatedAt: int, canOpen: bool });
 const board = record({
   city: str,
   me: str,
@@ -87,6 +88,7 @@ const board = record({
   tasks: list(task),
   rooms: list(room),
   materials: list(material),
+  editorial: list(editorial),
 });
 const ret = record({ board });
 export const description = service({
@@ -123,6 +125,7 @@ export const description = service({
     },
   },
 });
+export type BoardEditorial = FieldValue<typeof editorial>;
 export type BoardSnapshot = FieldValue<typeof board>;
 export type Method = FieldValue<typeof method>;
 export type BoardAgent = FieldValue<typeof agent>;
@@ -143,7 +146,15 @@ export interface PublicReplay {
   state: "missing" | "ready" | "conflict" | "attached" | "locked";
   evidence: string;
 }
+export interface EditorialReplay {
+  event: string;
+  title: string;
+  href: string;
+  replay: "waiting" | "processing" | "quality_hold" | "ready";
+  updatedAt: number;
+}
 export interface ReplayWork {
+  editorial?(since: number): EditorialReplay[];
   scan(since: number): Promise<PublicReplay[]>;
   attach(id: string, version: string, allowed: () => boolean): Promise<{ href: string; evidence: string }>;
   manage(owns: (id: string) => boolean): () => void;

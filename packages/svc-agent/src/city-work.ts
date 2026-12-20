@@ -1,10 +1,14 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import type { Models } from "@earendil-works/pi-ai";
+import { defineExtension, defineTask, type Harness } from "@earendil-works/pi-durable";
 import { hashCommandInput, parseAssistantRoster } from "@pol/app-kit";
 import type { AgentJobState } from "@pol/contract/svc/agent";
-import { type AiBudget, type Meter, SvcFailure } from "@pol/svc-kit";
+import { type AiBilling, type AiBudget, type Meter, SvcFailure } from "@pol/svc-kit";
 import { ASSIGNING_EDITOR } from "./city-editorial.ts";
-import { type AgentChatAnswer, type AgentChatRequest, agentBilling } from "./pi-models.ts";
+import { extractAssistantText } from "./ledger.ts";
+import { agentBilling } from "./pi-models.ts";
 import type { AgentStore } from "./store.ts";
 
 export interface CityWorkInput {
@@ -150,8 +154,16 @@ interface WorkHost {
   limits(): { maxChars: number; maxTokens: number; timeoutMs: number };
   check(): void;
   schedule(job: string, run: () => Promise<void>): Promise<void>;
-  invoke(req: AgentChatRequest, billing: ReturnType<typeof agentBilling>): Promise<AgentChatAnswer>;
+  harness(): Harness;
+  target(slot: WorkSlot): { provider: string; model: string };
 }
+
+type WorkSlot = "assistant" | "operations";
+type WorkInference = {
+  slot: WorkSlot;
+  authorize(): AiBilling;
+  failed(error: unknown): void;
+};
 
 function validKey(value: string, limit: number) {
   return typeof value === "string" && !!value && value.trim() === value && value.length <= limit && !/\p{Cc}/u.test(value);
@@ -161,7 +173,36 @@ export function createCityWork(host: WorkHost) {
   const { city, ledger, meter, store, now } = host;
   const jobs = store.cityWork;
   const active = new Map<string, AbortController>();
+  const admitted = new Map<string, (models: Models, signal: AbortSignal) => Promise<void>>();
+  const inference = new Map<string, WorkInference>();
   jobs.recover(city, now());
+  const worker = defineTask<{ job: string }, { phase: "answer" }, null>({
+    name: "pol.city-work",
+    version: 1,
+    initial: () => ({ phase: "answer" }),
+    phases: {
+      answer: async ({ input }, runtime, context) => {
+        const run = admitted.get(input.job);
+        admitted.delete(input.job);
+        if (!run) return runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context);
+        try {
+          await run(runtime.models, runtime.signal);
+        } catch (error) {
+          const message = fail(input.job, error);
+          return runtime.commit(() => ({ status: "terminal", outcome: { status: "failed", error: { message } } }), context);
+        }
+        if (active.get(input.job)?.signal.aborted)
+          return runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context);
+        return runtime.commit(() => ({ status: "terminal", outcome: { status: "completed", result: null } }), context);
+      },
+    },
+    abort: ({ input }, runtime, context) => {
+      cancel(input.job);
+      return runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context);
+    },
+  });
+  const extension = defineExtension({ name: "pol.city-work", tasks: [worker] });
+  store.runtime.registry.install(extension);
   const sweep = setInterval(() => jobs.purge(city, now()), CLEANUP_MS);
   sweep.unref();
 
@@ -183,6 +224,13 @@ export function createCityWork(host: WorkHost) {
   function cancel(job: string) {
     jobs.update(job, now(), "stopped");
     active.get(job)?.abort();
+  }
+
+  function fail(job: string, error: unknown) {
+    const over = error instanceof SvcFailure && error.word === "full";
+    const message = over ? "Check the city or task budget." : "The assistant could not complete this task.";
+    jobs.update(job, now(), "failed", "", 0, message);
+    return message;
   }
 
   function submit(input: CityWorkInput) {
@@ -219,48 +267,87 @@ export function createCityWork(host: WorkHost) {
     const { job, task } = jobs.start(city, input, digest, now());
     const abort = new AbortController();
     active.set(job, abort);
-    const run = async () => {
+    const slot = route ? "assistant" : "operations";
+    const run = async (models: Models, taskSignal: AbortSignal) => {
       if (abort.signal.aborted || !allowed()) return cancel(job);
       const { maxTokens, timeoutMs } = host.limits();
-      const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(timeoutMs)]);
+      const signal = AbortSignal.any([taskSignal, abort.signal, AbortSignal.timeout(timeoutMs)]);
       jobs.update(job, now(), "running");
       const billing = agentBilling({ ledger, meter }, city, route ? "work-reply" : "workflow", task, "1", agentId);
       if (!billing) throw new SvcFailure("busy", "City billing is unavailable.");
-      const answer = await host.invoke(
-        {
-          messages: [
-            {
-              role: "system",
-              content:
-                (route
-                  ? "You are the coordinator’s primary assistant responding to a public task in a work group."
-                  : "You are a city assistant handling a public task.") +
-                " Use only the supplied public evidence. Cite the source of any factual answer. If evidence is missing, ask for it. Do not approve actions, claim to have written changes, or infer private information.",
-            },
-            { role: "user", content: prompt },
-          ],
-          user: job,
-          slot: route ? "assistant" : "operations",
-          think: false,
-          maxTokens,
-          explicitMaxTokens: true,
-          timeoutMs,
-          signal,
+      const target = host.target(slot);
+      const model = models.getModel(target.provider, target.model);
+      if (!model) throw new SvcFailure("busy", "City model is unavailable.");
+      const sessionId = randomUUID();
+      let failure: unknown;
+      inference.set(sessionId, {
+        slot,
+        authorize() {
+          inference.delete(sessionId);
+          signal.throwIfAborted();
+          if (!allowed()) {
+            cancel(job);
+            throw new SvcFailure("deny", "This task is no longer authorized.");
+          }
+          return { ...billing, ...(budgetMicros !== undefined ? { taskLimitMicros: budgetMicros } : {}) };
         },
-        { ...billing, ...(budgetMicros !== undefined ? { taskLimitMicros: budgetMicros } : {}) },
-      );
-      if (answer.tokens > 0) meter.add(city, answer.tokens, 0);
-      if (signal.aborted || !allowed()) return jobs.update(job, now(), "stopped", "", answer.tokens);
-      if (answer.cut || answer.calls?.length || !answer.text.trim()) throw new SvcFailure("bad", "The answer is incomplete.");
-      jobs.update(job, now(), "done", answer.text.trim(), answer.tokens);
+        failed(error) {
+          failure = error;
+        },
+      });
+      try {
+        const timestamp = now();
+        const answer = await models.completeSimple(
+          model,
+          {
+            messages: [
+              {
+                role: "system",
+                content:
+                  (route
+                    ? "You are the coordinator’s primary assistant responding to a public task in a work group."
+                    : "You are a city assistant handling a public task.") +
+                  " Use only the supplied public evidence. Cite the source of any factual answer. If evidence is missing, ask for it. Do not approve actions, claim to have written changes, or infer private information.",
+                timestamp,
+              },
+              { role: "user", content: prompt, timestamp },
+            ],
+          },
+          { sessionId, maxTokens, timeoutMs, signal },
+        );
+        const tokens = answer.usage.totalTokens;
+        if (tokens > 0) meter.add(city, tokens, 0);
+        if (signal.aborted || !allowed()) {
+          jobs.update(job, now(), "stopped", "", tokens);
+          return abort.abort();
+        }
+        if (failure) throw failure;
+        const text = extractAssistantText(answer);
+        if (answer.stopReason !== "stop" || answer.content.some((part) => part.type === "toolCall") || !text)
+          throw new SvcFailure("bad", "The answer is incomplete.");
+        jobs.update(job, now(), "done", text, tokens);
+      } finally {
+        inference.delete(sessionId);
+      }
     };
     void host
-      .schedule(job, run)
-      .catch((err: unknown) => {
-        const over = err instanceof SvcFailure && err.word === "full";
-        jobs.update(job, now(), "failed", "", 0, over ? "Check the city or task budget." : "The assistant could not complete this task.");
+      .schedule(job, async () => {
+        if (abort.signal.aborted || !allowed()) return cancel(job);
+        const harness = host.harness();
+        const root = await harness.root(BACKGROUND_CONTEXT);
+        admitted.set(job, run);
+        const id = await root.commit(
+          (tx) => tx.createTask(worker, { job }, { ownership: { kind: "conversation" }, background: true }),
+          BACKGROUND_CONTEXT,
+        );
+        const settled = await harness.waitForTask(id, BACKGROUND_CONTEXT);
+        if (settled.state.outcome.status !== "completed") cancel(job);
       })
-      .finally(() => active.delete(job));
+      .catch((err: unknown) => fail(job, err))
+      .finally(() => {
+        admitted.delete(job);
+        active.delete(job);
+      });
     const receipt = get(requestId);
     if (!receipt) throw new SvcFailure("busy", "The task could not be saved.");
     return receipt;
@@ -279,6 +366,7 @@ export function createCityWork(host: WorkHost) {
   };
   return {
     service: Object.freeze(service),
+    inference: (session: string) => inference.get(session),
     size: () => active.size,
     dispose() {
       clearInterval(sweep);

@@ -1,4 +1,5 @@
 import { draftSchedule, hashCommandInput, type RecapSource } from "@pol/app-kit";
+import type { BoardEditorial, EditorialReplay } from "@pol/contract/svc/workflow";
 import type { Storage } from "@pol/host";
 import type { Who } from "@pol/svc-kit";
 import { type EditorialEvent, type EventEntry, editorialEvents, primaryEditor } from "./event-editors.ts";
@@ -71,6 +72,7 @@ export class CityEditorial {
     this.scope = scope;
     this.runner = runner;
     this.since = scope.store.editorialStart(scope.city, now);
+    runner.assigningEditor.observeFrom(this.since);
   }
 
   get enabled() {
@@ -94,7 +96,20 @@ export class CityEditorial {
 
 export const ASSIGNING_EDITOR = "assigning-editor";
 
+type Assignment = ReturnType<AgentStore["editorialAssignments"]>[number];
+
+function stage(job: Assignment) {
+  if (job.state === "done") return job.delivered ? "review" : "failed";
+  if (job.state === "failed" || job.state === "stopped") return job.state;
+  if (job.state === "running") return "writing";
+  if (job.wait === "missing_recording") return "needs_recording";
+  if (job.wait === "missing_slides") return "needs_slides";
+  return job.wait ? "needs_check" : "queued";
+}
+
 export class CityAssigningEditor {
+  private latest?: { valid: () => boolean; events: Map<string, EditorialEvent> };
+  private since?: number;
   private current: () => number;
   private readonly store: AgentStore;
   private readonly city: string;
@@ -105,6 +120,10 @@ export class CityAssigningEditor {
     this.current = store.editorialManaged(city) ? () => 0 : () => 1;
     this.city = city;
     this.enabled = enabled;
+  }
+
+  observeFrom(since: number) {
+    this.since = since;
   }
 
   manage(city: string, revision: () => number) {
@@ -122,6 +141,42 @@ export class CityAssigningEditor {
 
   active() {
     return this.enabled() && this.current() > 0;
+  }
+
+  progress(city: string, me: string, now: number, read: (since: number) => EditorialReplay[]): BoardEditorial[] {
+    if (city !== this.city || this.since === undefined) return [];
+    const since = Math.max(this.since, now - MAX_LOOKBACK_MS);
+    const events = this.latest?.valid() ? this.latest.events : undefined;
+    const revision = this.current();
+    const blocked = revision < 0 ? "revoked" : revision === 0 || !this.enabled() ? "paused" : "";
+    const jobs = events && !blocked ? this.store.editorialAssignments(city, since) : [];
+    return read(since)
+      .map(({ event, title, href, replay, updatedAt }) => {
+        const entry = events?.get(event);
+        const owner = entry?.owner ?? "";
+        const bot = owner && primaryEditor(this.store, city, owner);
+        const current = jobs.filter(
+          (j) =>
+            j.event === event &&
+            j.owner === owner &&
+            j.bot === bot &&
+            (!j.source || entry?.items.some((i) => i.session === j.source && !i.reviewOnly && i.article === "missing")),
+        );
+        const job = current.sort((a, b) => Number(a.state === "done") - Number(b.state === "done") || b.updatedAt - a.updatedAt)[0];
+        const published = entry?.items.length && entry.items.every((row) => row.article === "published");
+        const assignment = published ? "published" : blocked || (job ? stage(job) : entry && !bot ? "unassigned" : "waiting");
+        return {
+          event,
+          title,
+          href,
+          owner,
+          replay,
+          assignment,
+          updatedAt: Math.max(updatedAt, job?.updatedAt ?? 0),
+          canOpen: !!job && !published && me === owner,
+        };
+      })
+      .sort((a, b) => Number(b.updatedAt) - Number(a.updatedAt) || a.event.localeCompare(b.event));
   }
 
   issuedBy(value: unknown) {
@@ -146,6 +201,11 @@ export class CityAssigningEditor {
     const scan = { storage, city, is, now, since: Math.max(since, now - MAX_LOOKBACK_MS) };
     const version = recapVersion(storage, city);
     const events = await editorialEvents(scan);
+    if (!active() || version !== recapVersion(storage, city)) return [];
+    this.latest = {
+      valid: () => running() && version === recapVersion(storage, city),
+      events: new Map(events.map((entry) => [entry.event, entry])),
+    };
     const results = [];
     const histories = new Map<string, ReturnType<AgentStore["recapHistory"]>>();
     for (const entry of events) {

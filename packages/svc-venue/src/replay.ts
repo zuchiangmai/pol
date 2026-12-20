@@ -16,6 +16,8 @@ import {
   type HostsBody,
   IntakeGrants,
   inferPresentationSlides,
+  isPublicCalendarEvent,
+  LIVE_GRACE_MS,
   Reviews,
   readTranscript,
   readTranslation,
@@ -44,9 +46,9 @@ import {
   replayDeckKey,
   selectRecords,
   sha256Hex,
+  venueSourcesPublic,
 } from "./archive-editions.ts";
-import { isDeckHumanEdited, type VenueEngineOptions } from "./pipeline.ts";
-import type { VenueStore } from "./store.ts";
+import { isDeckHumanEdited, type VenueEngine, type VenueEngineOptions } from "./pipeline.ts";
 
 declare module "cordis" {
   interface Context {
@@ -68,7 +70,7 @@ interface Candidate {
   turns?: DeckFlip;
 }
 
-function eventsOf(storage: Storage, view: CityView) {
+function eventsOf(storage: Storage, view: CityView, range?: { since: number; now: number }) {
   const { did } = view;
   const events = calendar(
     view,
@@ -86,15 +88,26 @@ function eventsOf(storage: Storage, view: CityView) {
     },
   );
   return new Map(
-    events.filter((e) => e.standing === "on" && !e.binned && (e.body.scope ?? "public") === "public").map((e) => [e.ref, e.body]),
+    events
+      .filter(
+        (e) =>
+          e.standing === "on" &&
+          isPublicCalendarEvent(e) &&
+          (!range ||
+            (!e.archived &&
+              e.body.end > e.body.start &&
+              e.body.end > range.since &&
+              e.body.end <= range.now &&
+              (e.body.state !== "live" || range.now > Math.max(e.body.end, e.at) + LIVE_GRACE_MS))),
+      )
+      .map((e) => [e.ref, e.body]),
   );
 }
 
-function inventory(opts: VenueEngineOptions, view: CityView, gaps?: PublicReplay[]) {
+function inventory(opts: VenueEngineOptions, view: CityView, gaps?: PublicReplay[], publicEvents = eventsOf(opts.storage, view)) {
   const { storage } = opts;
   const city = view.did,
     office = opts.getOfficeDids(city);
-  const publicEvents = eventsOf(storage, view);
   const authorized = new Set([...view.residents, ...office]);
   const hidden = collectHiddenKeys(storage, city, office);
   const marks = collectMarksByKey(storage, city);
@@ -253,8 +266,13 @@ function attachmentSummary(title: string, matches: ReturnType<typeof align>) {
   return [`${title} · ${pages}`, ...excerpts].join("\n");
 }
 
+function replayHref(row: Candidate) {
+  const { synthItemRef, title } = row.source;
+  return `/archive/b/${recordSlug(sha256Hex(row.deck && !row.locked ? row.deck.ref : synthItemRef), title)}`;
+}
+
 async function inspect(opts: VenueEngineOptions, row: Candidate) {
-  const { take, synthItemRef, eventRef, title } = row.source;
+  const { take, eventRef, title } = row.source;
   const transcript = await transcriptOf(opts, row);
   const candidates = [];
   let present = true;
@@ -284,7 +302,7 @@ async function inspect(opts: VenueEngineOptions, row: Candidate) {
     version: row.version,
     state,
     slides: candidates.map((c) => `${c.title} · ${c.ref}`),
-    href: `/archive/b/${recordSlug(sha256Hex(deck && !row.locked ? deck.ref : synthItemRef), title)}`,
+    href: replayHref(row),
     evidence: JSON.stringify({
       event: eventRef,
       transcript: transcript.slice(0, 8),
@@ -297,14 +315,14 @@ async function inspect(opts: VenueEngineOptions, row: Candidate) {
 export class VenueBoard implements ReplayWork {
   private readonly ctx: Context;
   private readonly options: VenueEngineOptions;
-  private readonly store: VenueStore;
+  private readonly engine: VenueEngine;
   private managed: { token: symbol; owns: (id: string) => boolean } | undefined;
   private closed = false;
   private readonly writes = new Set<string>();
-  constructor(ctx: Context, store: VenueStore, options: VenueEngineOptions) {
+  constructor(ctx: Context, engine: VenueEngine, options: VenueEngineOptions) {
     this.ctx = ctx;
     this.options = options;
-    this.store = store;
+    this.engine = engine;
     ctx.effect(
       () => () => {
         this.closed = true;
@@ -314,42 +332,85 @@ export class VenueBoard implements ReplayWork {
   }
   owns(id: string) {
     if (this.closed) return true;
-    return this.managed ? this.managed.owns(id) : this.store.boardActive(this.options.getCityDid() ?? "");
+    return this.managed ? this.managed.owns(id) : this.engine.store.boardActive(this.options.getCityDid() ?? "");
   }
   manage(owns: (id: string) => boolean) {
     const city = this.options.getCityDid();
     if (!city || this.closed || this.managed) throw new Error("Replay management is unavailable.");
-    this.store.registerBoard(city);
+    this.engine.store.registerBoard(city);
     const token = Symbol();
     this.managed = { token, owns };
     return () => {
       if (this.managed?.token === token) this.managed = undefined;
     };
   }
-  private current(gaps?: PublicReplay[]) {
+  private view(): CityView | undefined {
     const opts = this.options,
       city = opts.getCityDid();
-    if (!city || !readLive(opts.enabled) || this.closed || this.ctx.cities.card()?.closed !== undefined)
-      return new Map<string, Candidate>();
+    if (!city || !readLive(opts.enabled) || this.closed || this.ctx.cities.card()?.closed !== undefined) return undefined;
     const state = this.ctx.cities.state(city);
     const members = (role: "coordinator" | "curator" | "inviter") =>
       [...state.roles].filter(([, roles]) => roles.has(role)).map(([did]) => did);
-    return inventory(
-      opts,
-      {
-        did: city,
-        label: "",
-        loaded: true,
-        roles: [],
-        me: undefined,
-        resident: false,
-        residents: [...state.residents],
-        holders: { coordinator: members("coordinator"), curator: members("curator"), inviter: members("inviter") },
-        terms: this.ctx.cities.terms(city),
-        ...citySeatMaps(state),
-      },
-      gaps,
+    return {
+      did: city,
+      label: "",
+      loaded: true,
+      roles: [],
+      me: undefined,
+      resident: false,
+      residents: [...state.residents],
+      holders: { coordinator: members("coordinator"), curator: members("curator"), inviter: members("inviter") },
+      terms: this.ctx.cities.terms(city),
+      ...citySeatMaps(state),
+    };
+  }
+  private current(gaps?: PublicReplay[]) {
+    const view = this.view();
+    return view ? inventory(this.options, view, gaps) : new Map<string, Candidate>();
+  }
+  editorial(since: number) {
+    const view = this.view();
+    if (!view) return [];
+    const { storage } = this.options;
+    const now = this.options.now?.() ?? storage.now();
+    const events = new Map(
+      [...eventsOf(storage, view, { since, now })].sort((a, b) => b[1].end - a[1].end || a[0].localeCompare(b[0])).slice(0, 100),
     );
+    if (!events.size) return [];
+    const recordings = new Map<string, Candidate>();
+    for (const row of inventory(this.options, view, undefined, events).values()) {
+      const { eventRef, take } = row.source;
+      if (!take.body.parts?.some((part) => part.size > 0 && part.dur > 0)) continue;
+      const previous = recordings.get(eventRef);
+      if (!previous || take.at > previous.source.take.at) recordings.set(eventRef, row);
+    }
+    const active = this.engine.activeReplay(view.did);
+    const held = new Map<string, number>();
+    const unresolved = [...events.keys()].filter((ref) => !recordings.has(ref) && ref !== active?.event);
+    const office = this.options.getOfficeDids(view.did);
+    for (const row of this.engine.store.heldReplays(unresolved)) {
+      if (!held.has(row.event) && venueSourcesPublic(storage, view.did, office, this.engine.store, row.refs))
+        held.set(row.event, row.updatedAt);
+    }
+    return [...events].map(([event, body]) => {
+      const recording = recordings.get(event);
+      const pending = active?.event === event ? active : undefined;
+      const hold = held.get(event);
+      const replay: "ready" | "processing" | "quality_hold" | "waiting" = recording
+        ? "ready"
+        : pending
+          ? "processing"
+          : hold !== undefined
+            ? "quality_hold"
+            : "waiting";
+      return {
+        event,
+        title: body.title,
+        href: recording ? replayHref(recording) : "",
+        replay,
+        updatedAt: Math.max(body.end, recording?.at ?? pending?.updatedAt ?? hold ?? 0),
+      };
+    });
   }
   async scan(since: number) {
     const items: PublicReplay[] = [];

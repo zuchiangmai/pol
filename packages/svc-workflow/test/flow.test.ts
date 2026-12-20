@@ -79,6 +79,7 @@ function scenario(overrides: Partial<RuleInput> = {}, conflict = false, response
   };
   const sources = [source];
   const replay = {
+    editorial: () => [{ event: "public-event", title: source.title, href: source.href, replay: "ready" as const, updatedAt: clock }],
     scan: async () => sources,
     attach: async (id: string, version: string, allowed: () => boolean) => {
       expect(allowed()).toBe(true);
@@ -96,6 +97,10 @@ function scenario(overrides: Partial<RuleInput> = {}, conflict = false, response
       kernel: openKernel(join(dir, "workflow.db"), city),
       agents,
       assigningEditor: {
+        progress: (cityId, who, at, read) => {
+          expect(cityId).toBe(city);
+          return read(at - 1000).map((row) => ({ ...row, owner: me, assignment: "review", canOpen: who === me }));
+        },
         manage(owner, read) {
           expect(owner).toBe(city);
           editor = read;
@@ -142,6 +147,7 @@ function scenario(overrides: Partial<RuleInput> = {}, conflict = false, response
     agents,
     start,
     current,
+    snapshot: (who: string) => board.snapshot(who),
     editor: () => editor(),
     task,
     tick,
@@ -407,6 +413,15 @@ test("a closed city stops both work and changes without hiding the existing reco
   expect(h.writes).toEqual([]);
 });
 
+test("the board joins public Replay and Recap status without sharing the private handoff or running a rule", () => {
+  const h = scenario();
+  const row = { event: "public-event", replay: "ready", assignment: "review", owner: me };
+  expect(h.snapshot(me).editorial).toMatchObject([{ ...row, canOpen: true }]);
+  expect(h.snapshot(backup).editorial).toMatchObject([{ ...row, canOpen: false }]);
+  expect(() => h.snapshot("guest")).toThrow();
+  expect(h.jobs.size).toBe(0);
+  expect(h.writes).toEqual([]);
+});
 test("a board created before the assigning editor gains it without replacing existing agents", () => {
   const dir = mkdtempSync(join(tmpdir(), "board-upgrade-"));
   onTestFinished(() => rmSync(dir, { force: true, recursive: true }));
@@ -414,7 +429,7 @@ test("a board created before the assigning editor gains it without replacing exi
   const old = new RegistryStore(path, city);
   old.db.prepare("DELETE FROM board WHERE kind='agent' AND id=?").run("assigning-editor");
   const agent = required(old.get("agent", "materials"));
-  old.put("agent", agent.id, {...agent, status: "paused"});
+  old.put("agent", agent.id, { ...agent, status: "paused" });
   old.close();
   const board = new RegistryStore(path, city);
   onTestFinished(() => board.close());

@@ -1423,6 +1423,38 @@ export class AgentStore {
     });
   }
 
+  editorialAssignments(city: string, since: number) {
+    const result = [];
+    for (const job of this.controls.jobs(city)) {
+      if (
+        job.createdAt < since ||
+        job.payer !== city ||
+        job.owner === city ||
+        job.owner !== job.asker ||
+        !job.bot ||
+        !job.clientId?.startsWith("city-recap-")
+      )
+        continue;
+      const trigger = asObject(JSON.parse(this.recapTrigger(job.id) ?? "null"));
+      if (trigger?.cityEditorial !== true || trigger.manual !== false) continue;
+      const wait = RecapWait.is(trigger.waitingFor) ? trigger.waitingFor : undefined;
+      const source = asObject(trigger.recap);
+      const event = source?.event ?? wait?.event;
+      if (typeof event !== "string") continue;
+      result.push({
+        event,
+        owner: job.owner,
+        bot: job.bot,
+        state: job.state,
+        updatedAt: job.updatedAt,
+        source: source?.id,
+        wait: wait?.status,
+        delivered: job.deliverables.some((item) => item.kind === "post_article"),
+      });
+    }
+    return result;
+  }
+
   editorialManaged(city: string) {
     return !!this.db.prepare("select 1 from agent_editorial_managed where city=?").get(city);
   }

@@ -3,6 +3,7 @@ import { PageBar } from "@pol/ui-kit/page-bar";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import type { BoardState } from "../model.ts";
 import { Agents, Costs } from "./agents.tsx";
+import { Editorial } from "./editorial.tsx";
 import { Rules } from "./rules.tsx";
 import { type Commands, type Panel, waiting } from "./shared.tsx";
 import { TaskDetails, Work } from "./tasks.tsx";
@@ -123,6 +124,7 @@ export function Board({
   const tabs = [
     ["inbox", t("Decisions")],
     ["work", t("Work")],
+    ["editorial", t("Editorial")],
     ["rules", t("Rules")],
     ["agents", t("Agents")],
     ["costs", t("Costs")],
@@ -170,10 +172,12 @@ export function Board({
       ) : null}
       {active ? (
         <TaskDetails task={active} panel={panel} close={() => open("")} />
+      ) : tab === "editorial" ? (
+        <Editorial panel={panel} />
       ) : tab === "rules" ? (
         <Rules panel={panel} />
       ) : tab === "agents" ? (
-        <Agents panel={panel} />
+        <Agents panel={panel} openEditorial={() => changeTab("editorial")} />
       ) : tab === "costs" ? (
         <Costs panel={panel} open={open} />
       ) : (
