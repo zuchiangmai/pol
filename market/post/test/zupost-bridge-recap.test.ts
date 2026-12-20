@@ -447,3 +447,11 @@ test("an extension must recheck the current personal draft after the editor open
     detach();
   }
 });
+
+test("Recap transfer carries its short subtitle separately from an unabridged lead", () => {
+  const lead = "Long lead. ".repeat(90).trim();
+  const creator = [{ name: "Speaker One", roleName: "Speaker" }];
+  const input = { ...story, title: "Speaker One on Two clocks", subtitle: "Finding the drift", lead, creator };
+  expect(mapDraftForZuPost(input)).toMatchObject({ title: "Two clocks", subtitle: input.subtitle, lead, creator });
+  expect(mapDraftForZuPost({ ...input, workKind: "article" }).title).toBe(input.title);
+});

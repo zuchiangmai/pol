@@ -273,6 +273,7 @@ export function manuscriptToArticle(input: {
   readonly now: number;
 }): {
   readonly title: string;
+  readonly subtitle?: string;
   readonly lead: string;
   readonly blocks: ArticleBlock[];
   readonly usedFromRefs: readonly string[];
@@ -386,6 +387,7 @@ export function manuscriptToArticle(input: {
   return {
     title,
     lead,
+    ...(input.manuscript.subtitle ? { subtitle: input.manuscript.subtitle } : {}),
     blocks: blocks.slice(0, ARTICLE_BLOCK_LIMIT),
     usedFromRefs: [...usedFromRefs],
   };
@@ -842,12 +844,17 @@ export function articleToXFallbackPosts(
   });
 }
 
+function distinctSubtitle(value: string | undefined, title: string, lead: string) {
+  const subtitle = cleanLine(value);
+  return subtitle && ![title, lead].some((text) => normCompare(text) === normCompare(subtitle)) ? subtitle : "";
+}
+
 interface RichHtmlExportOptions {
   readonly mode?: "web-html" | "x-articles";
 }
 
 export function articleToRichHtml(
-  draft: Pick<PostDraft, "title" | "lead" | "blocks" | "segments">,
+  draft: Pick<PostDraft, "title" | "subtitle" | "lead" | "blocks" | "segments">,
   resolveMediaUrl?: (media: MediaAttachment) => string | undefined,
   opts?: RichHtmlExportOptions,
 ): { readonly html: string; readonly markdown: string; readonly plainText: string } {
@@ -863,9 +870,15 @@ export function articleToRichHtml(
     mdParts.push(`# ${title}`);
     plainParts.push(title);
   }
+  const subtitle = distinctSubtitle(draft.subtitle, title, lead);
+  if (subtitle) {
+    htmlParts.push(`<p><em>${escHtml(subtitle)}</em></p>`);
+    mdParts.push(`_${subtitle}_`);
+    plainParts.push(subtitle);
+  }
   if (lead && normCompare(lead) !== normCompare(title)) {
-    htmlParts.push(`<p><em>${escHtml(lead)}</em></p>`);
-    mdParts.push(`_${lead}_`);
+    htmlParts.push(subtitle ? `<p>${escHtml(lead)}</p>` : `<p><em>${escHtml(lead)}</em></p>`);
+    mdParts.push(subtitle ? lead : `_${lead}_`);
     plainParts.push(lead);
   }
 
@@ -955,7 +968,7 @@ interface XArticlePayloadBlock {
 }
 
 export function articleToXArticlePayload(
-  draft: Pick<PostDraft, "title" | "lead" | "blocks" | "segments"> & {
+  draft: Pick<PostDraft, "title" | "subtitle" | "lead" | "blocks" | "segments"> & {
     readonly cover?: { readonly cid: string; readonly mime: string; readonly alt?: string };
   },
   opts?: { readonly draftOnly?: boolean; readonly cover?: { readonly cid: string; readonly mime: string; readonly alt?: string } },
@@ -983,6 +996,7 @@ export function articleToXArticlePayload(
   const lead = converted.lead && normCompare(converted.lead) !== normCompare(title) ? converted.lead : "";
 
   const outBlocks: XArticlePayloadBlock[] = [];
+  const subtitle = distinctSubtitle(draft.subtitle, title, lead);
   const mediaList: { cid: string; mime: string; alt?: string }[] = [];
   const seenCids = new Set<string>();
   const presetCover = draft.cover ?? opts?.cover;
@@ -1056,6 +1070,7 @@ export function articleToXArticlePayload(
     });
   }
 
+  if (subtitle && lead) outBlocks.unshift({ kind: "paragraph", text: lead });
   if (outBlocks.length === 0) {
     outBlocks.push({ kind: "paragraph", text: title });
   }
@@ -1063,7 +1078,7 @@ export function articleToXArticlePayload(
   return {
     article: {
       title,
-      ...(lead ? { lead } : {}),
+      ...(subtitle || lead ? { lead: subtitle || lead } : {}),
       ...(coverEntry ? { cover: coverEntry } : {}),
       blocks: outBlocks,
       ...(opts?.draftOnly ? { draftOnly: true } : {}),
@@ -1223,6 +1238,7 @@ export interface EditorialCandidateMedia {
 
 interface NormalizedEditorialArticle {
   readonly title: string;
+  readonly subtitle?: string;
   readonly lead: string;
   readonly hookTweet?: string;
   readonly blocks: ArticleBlock[];
@@ -1254,6 +1270,8 @@ export function normalizePolishedArticleDeliverable(input: {
 
   const title = cleanLine(typeof obj.title === "string" ? obj.title : "") || cleanLine(input.fallbackTitle) || "Untitled";
   const lead = cleanLine(typeof obj.lead === "string" ? obj.lead : "") || cleanLine(input.fallbackLead);
+  const subtitle = typeof obj.subtitle === "string" ? cleanLine(obj.subtitle) : "";
+  if (subtitle.length > 160) return undefined;
   const hookTweet = cleanLine(typeof obj.hookTweet === "string" ? obj.hookTweet : typeof obj.hook === "string" ? obj.hook : "");
 
   const byCid = new Map<string, MediaAttachment>();
@@ -1424,6 +1442,7 @@ export function normalizePolishedArticleDeliverable(input: {
   return {
     title,
     lead,
+    ...(subtitle && subtitle !== title && subtitle !== lead ? { subtitle } : {}),
     ...(hookTweet ? { hookTweet } : {}),
     blocks,
     segments,

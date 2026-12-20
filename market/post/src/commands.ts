@@ -565,6 +565,7 @@ export function postCommands(ops: PostCommandOps) {
         format: s.optional(draftFormatSchema),
         lang: s.optional(s.string(35)),
         title: s.optional(s.string()),
+        subtitle: s.optional(s.string(160)),
         lead: s.optional(s.string()),
         blocks: s.optional(s.array(articleBlockSchema)),
         segments: s.array(segmentSchema),
@@ -694,7 +695,8 @@ export function postCommands(ops: PostCommandOps) {
         id: s.doc(s.text(128), "Draft short code or ID"),
         format: s.optional(s.doc(draftFormatSchema, "Use short for a thread or article for a long-form post")),
         title: s.optional(s.doc(s.string(300), "Article title, up to 300 characters")),
-        lead: s.optional(s.doc(s.string(1000), "Article introduction, up to 1,000 characters")),
+        subtitle: s.optional(s.doc(s.string(160), "Short article subtitle, separate from the opening paragraph")),
+        lead: s.optional(s.doc(s.string(2000), "Article introduction, up to 2,000 characters")),
         blocks: s.optional(
           s.doc(
             s.array(articleBlockSchema, ARTICLE_BLOCK_LIMIT),
@@ -740,6 +742,7 @@ export function postCommands(ops: PostCommandOps) {
             ...updatedCredits(args.clearCredits ? {} : existing, args),
             ...(args.format !== undefined ? { format: args.format } : {}),
             ...(args.title !== undefined ? { title: args.title } : {}),
+            ...(args.subtitle !== undefined ? { subtitle: args.subtitle } : {}),
             ...(args.lead !== undefined ? { lead: args.lead } : {}),
             ...(args.blocks !== undefined ? { blocks: args.blocks } : {}),
             ...(args.segments !== undefined ? { segments: args.segments } : {}),

@@ -102,6 +102,7 @@ export const DraftSchema = withCreatorChecks(
     format: s.optional(s.oneOf("short", "article")),
     lang: s.optional(s.string(35)),
     title: s.optional(s.string(300)),
+    subtitle: s.optional(s.string(160)),
     lead: s.optional(s.string(2000)),
     transcriptSlides: s.optional(s.int()),
     blocks: s.optional(s.array(ArticleBlockLocal, ARTICLE_BLOCK_LIMIT)),
@@ -389,13 +390,14 @@ function cleanArticleBlocks(list: readonly ArticleBlock[] | undefined, now: numb
 }
 
 export function storedDraft(draft: PostDraft): Infer<typeof DraftSchema> {
-  const { targets, outcomes, blocks, format, lang, title, lead, workKind, ...rest } = draft;
+  const { targets, outcomes, blocks, format, lang, title, subtitle, lead, workKind, ...rest } = draft;
   return {
     ...rest,
     ...(workKind && workKind !== "replay" ? { workKind } : {}),
     ...(format ? { format } : {}),
     ...(lang ? { lang: lang.slice(0, 35) } : {}),
     ...(title !== undefined ? { title: title.slice(0, 300) } : {}),
+    ...(subtitle?.trim() ? { subtitle: subtitle.trim().slice(0, 160) } : {}),
     ...(lead !== undefined ? { lead: lead.slice(0, 2000) } : {}),
     ...(blocks && blocks.length > 0
       ? {
@@ -435,6 +437,7 @@ export function hydrateDraft(raw: Infer<typeof DraftSchema>): PostDraft {
     ...(format ? { format } : {}),
     ...(raw.lang?.trim() ? { lang: raw.lang.trim().slice(0, 35) } : {}),
     ...(raw.title !== undefined ? { title: raw.title } : {}),
+    ...(raw.subtitle ? { subtitle: raw.subtitle } : {}),
     ...(raw.lead !== undefined ? { lead: raw.lead } : {}),
     ...(raw.transcriptSlides ? { transcriptSlides: raw.transcriptSlides } : {}),
     ...(blocks ? { blocks } : {}),
@@ -492,6 +495,7 @@ export function cleanDraft(draft: PostDraft, now: number): PostDraft {
     ...(format ? { format } : {}),
     ...(lang ? { lang } : {}),
     ...(draft.title !== undefined ? { title: draft.title.slice(0, 300) } : {}),
+    ...(draft.subtitle?.trim() ? { subtitle: draft.subtitle.trim().replace(/\s+/gu, " ").slice(0, 160) } : {}),
     ...(draft.lead !== undefined ? { lead: draft.lead.slice(0, 2000) } : {}),
     ...(draft.transcriptSlides ? { transcriptSlides: draft.transcriptSlides } : {}),
     ...(blocks ? { blocks } : {}),

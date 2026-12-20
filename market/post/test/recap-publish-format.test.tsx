@@ -8,7 +8,7 @@ import type { ValueMap } from "@pol/zu";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
-import { articleToXArticlePayload, manuscriptToArticle } from "../src/article.ts";
+import { articleToRichHtml, articleToXArticlePayload, manuscriptToArticle } from "../src/article.ts";
 import { blocksToTiptapDoc, inlineMarks, tiptapDocToBlocks } from "../src/client/article-doc.ts";
 import { pickArticleEntry as pickDeckSlideArticleEntry } from "../src/client/deck-slides.ts";
 import { PostPage } from "../src/client/page.tsx";
@@ -307,6 +307,15 @@ test("articleToXArticlePayload peels cover blocks, manuscriptToArticle strips ti
   expect(xPayload.article.blocks.some((b) => b.kind === "image" && b.media?.cid === "cid-hero-cover")).toBe(false);
   expect(xPayload.media.map((m) => m.cid)).toEqual(["cid-hero-cover", "cid-room-1", "cid-slide-1"]);
 
+  const full = { title: built.title, subtitle: "Context & evidence", lead: "A longer introduction.", blocks: roundTripped, segments: [] };
+  const packaged = articleToXArticlePayload(full, { draftOnly: true });
+  expect(packaged.article.lead).toBe(full.subtitle);
+  expect(packaged.article.blocks[0]).toEqual({ kind: "paragraph", text: full.lead });
+  expect(packaged.article.blocks.filter((block) => block.text === full.lead)).toHaveLength(1);
+  expect(articleToRichHtml(full).html).toContain("<p><em>Context &amp; evidence</em></p>");
+  expect(articleToRichHtml(full).plainText.split(full.lead)).toHaveLength(2);
+  expect(articleToRichHtml({ ...full, subtitle: full.lead }).plainText.split(full.lead)).toHaveLength(2);
+
   const presetPayload = articleToXArticlePayload(
     {
       title: built.title,
@@ -392,6 +401,7 @@ test("ZuPost bridge preserves cover when photos Map misses or deckRef is set, st
     ...zhContent,
     manuscript: {
       title: "中文峰会整理稿",
+      subtitle: "关于实验的一点新发现",
       lead: over600Lead,
       sections: [
         {
@@ -520,6 +530,8 @@ test("ZuPost bridge preserves cover when photos Map misses or deckRef is set, st
   const zhDraft = zhPayload.drafts.find((d) => d.id === recapWithDeckAndCover.ref);
   expect(zhDraft?.title).toBe("中文峰会整理稿");
   expect(zhDraft?.lead).toHaveLength(600);
+  expect(zhDraft?.subtitle).toBe("关于实验的一点新发现");
+  expect(zhDraft?.deckManuscripts?.["zh-Hans"]).toMatchObject({ subtitle: zhDraft?.subtitle, lead: over600Lead });
 
   const localDraftWithNoteAndTime: PostDraft = {
     id: "draft-single-recap",

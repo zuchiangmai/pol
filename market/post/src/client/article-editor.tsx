@@ -509,6 +509,7 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
   } = props;
 
   const titleRef = useRef<HTMLTextAreaElement>(null);
+  const subtitleRef = useRef<HTMLTextAreaElement>(null);
   const leadRef = useRef<HTMLTextAreaElement>(null);
   const bodyWrapRef = useRef<HTMLDivElement>(null);
   const pairFileInputRef = useRef<HTMLInputElement>(null);
@@ -689,16 +690,18 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
 
   const titleVal = draft.title ?? "";
   const leadVal = draft.lead ?? "";
+  const subtitleVal = draft.subtitle ?? "";
   useEffect(() => {
-    if (titleRef.current && titleVal.length >= 0) {
-      titleRef.current.style.height = "auto";
-      if (titleRef.current.scrollHeight > 0) titleRef.current.style.height = `${titleRef.current.scrollHeight}px`;
+    for (const [element, value] of [
+      [titleRef.current, titleVal],
+      [subtitleRef.current, subtitleVal],
+      [leadRef.current, leadVal],
+    ] as const) {
+      if (!element || element.value !== value) continue;
+      element.style.height = "auto";
+      if (element.scrollHeight > 0) element.style.height = `${element.scrollHeight}px`;
     }
-    if (leadRef.current && leadVal.length >= 0) {
-      leadRef.current.style.height = "auto";
-      if (leadRef.current.scrollHeight > 0) leadRef.current.style.height = `${leadRef.current.scrollHeight}px`;
-    }
-  }, [leadVal, titleVal]);
+  }, [leadVal, titleVal, subtitleVal]);
 
   const insertMediaNode = useCallback(
     (media: MediaAttachment, caption?: string, fromRef?: string, explicitPos?: number) => {
@@ -934,6 +937,7 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
             workKind: hydrated.workKind,
             format: "article",
             title: hydrated.title,
+            subtitle: hydrated.subtitle ?? "",
             lead: hydrated.lead,
             blocks: nextBlocks,
             segments: articleToThreadSegments({ ...hydrated, segments: [] }, ts + 50),
@@ -1071,7 +1075,7 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
   const handleTitleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>): void => {
     if (e.key === "Enter" || (e.key === "ArrowDown" && e.currentTarget.selectionStart === e.currentTarget.value.length)) {
       e.preventDefault();
-      requestAnimationFrame(() => leadRef.current?.focus());
+      requestAnimationFrame(() => (subtitleRef.current ?? leadRef.current)?.focus());
     }
   };
 
@@ -1083,7 +1087,7 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
     }
     if (e.key === "Backspace" && e.currentTarget.value === "") {
       e.preventDefault();
-      const titleEl = titleRef.current;
+      const titleEl = subtitleRef.current ?? titleRef.current;
       if (titleEl) {
         requestAnimationFrame(() => {
           titleEl.focus();
@@ -1377,10 +1381,29 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
           placeholder={t("Article headline…")}
         />
 
+        {draft.workKind === "recap" || draft.subtitle !== undefined ? (
+          <textarea
+            ref={subtitleRef}
+            rows={1}
+            className="ps-substack-subtitle"
+            aria-label={t("Subtitle (optional)…")}
+            maxLength={160}
+            placeholder={t("Subtitle (optional)…")}
+            value={subtitleVal}
+            onChange={(e) => onChangeDraft({ ...draft, subtitle: e.target.value.replace(/[\r\n]+/g, " ") })}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                leadRef.current?.focus();
+              }
+            }}
+          />
+        ) : null}
         <textarea
           ref={leadRef}
           rows={1}
-          className="ps-substack-subtitle"
+          className="ps-substack-subtitle ps-article-lead"
+          aria-label={t("Introduction")}
           value={draft.lead ?? ""}
           onChange={(e) =>
             onChangeDraft({
@@ -1389,7 +1412,7 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
             })
           }
           onKeyDown={handleLeadKeyDown}
-          placeholder={t("Subtitle (optional)…")}
+          placeholder={t("Introduction")}
         />
 
         <div ref={bodyWrapRef} className={`ps-substack-body-wrap${inlineTrayOpen ? " tray-open" : ""}`}>

@@ -260,6 +260,7 @@ test("createDraftFromDeck preserves full 7:2:1 Recap manuscript including subhea
     JSON.stringify({
       lang: "en",
       title: "Sovereign Infrastructure in Practice",
+      subtitle: "A device in the room",
       lead: "Why local-first hardware anchors community memory.",
       sections: [
         {
@@ -319,6 +320,7 @@ test("createDraftFromDeck preserves full 7:2:1 Recap manuscript including subhea
   if (!draft) throw new Error("Missing recap draft");
   expect(draft.workKind).toBe("recap");
   expect(draft.title).toBe("Sovereign Infrastructure in Practice");
+  expect(draft.subtitle).toBe("A device in the room");
   expect(draft.lead).toBe("Why local-first hardware anchors community memory.");
   expect(draft.from).toContain(roomRef);
 

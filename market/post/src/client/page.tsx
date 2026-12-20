@@ -1042,6 +1042,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     if (activeDraft.format === "article") {
       const blocks = [...(activeDraft.blocks ?? [])];
       let nextTitle = activeDraft.title;
+      let nextSubtitle = activeDraft.subtitle;
       let nextLead = activeDraft.lead;
       let seq = 1;
       for (const item of items) {
@@ -1058,6 +1059,7 @@ export function PostPage(props: PostPageProps): ReactNode {
           for (const r of hydrated.fromRefs) fromSet.add(r);
           if (!nextTitle?.trim() && items.length === 1) {
             nextTitle = hydrated.title;
+            if (!nextSubtitle?.trim() && hydrated.subtitle) nextSubtitle = hydrated.subtitle;
             if (!nextLead?.trim() && hydrated.lead) nextLead = hydrated.lead;
           } else if (hydrated.title && blocks.at(-1)?.text !== hydrated.title) {
             blocks.push({
@@ -1116,6 +1118,7 @@ export function PostPage(props: PostPageProps): ReactNode {
         {
           ...activeDraft,
           ...(nextTitle !== undefined ? { title: nextTitle } : {}),
+          ...(nextSubtitle !== undefined ? { subtitle: nextSubtitle } : {}),
           ...(nextLead !== undefined ? { lead: nextLead } : {}),
           blocks,
           segments: isRecap ? [] : articleToThreadSegments({ ...activeDraft, blocks }, now + 50),
@@ -1330,6 +1333,7 @@ export function PostPage(props: PostPageProps): ReactNode {
           workKind: hydrated.workKind,
           format: "article",
           title: hydrated.title,
+          subtitle: hydrated.subtitle ?? "",
           lead: hydrated.lead,
           blocks: hydrated.blocks,
           segments: hydrated.workKind === "recap" ? [] : articleToThreadSegments({ ...hydrated, segments: [] }, now + 50),
@@ -2594,6 +2598,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                         <section key={i === 0 ? "current" : "proposed"}>
                           <strong>{i === 0 ? t("Your draft") : t("Suggested revision")}</strong>
                           <h3>{version.title}</h3>
+                          {version.subtitle ? <p>{version.subtitle}</p> : null}
                           <p>{version.lead}</p>
                           {version.blocks?.map((b, n) =>
                             JSON.stringify(b) === JSON.stringify((i === 0 ? revision.proposed : activeDraft).blocks?.[n]) ? null : (
@@ -3971,9 +3976,8 @@ function ArticleLiveProof(props: {
         />
       ) : null}
       {cleanTitle ? <h2>{cleanTitle}</h2> : null}
-      {cleanLead && cleanLead.toLowerCase() !== cleanTitle.toLowerCase() ? (
-        <p style={{ color: "var(--ps-ink-2)", fontStyle: "italic" }}>{cleanLead}</p>
-      ) : null}
+      {draft.subtitle ? <p className="ps-article-dek">{draft.subtitle}</p> : null}
+      {cleanLead && cleanLead.toLowerCase() !== cleanTitle.toLowerCase() ? <p>{cleanLead}</p> : null}
       {body.map((b) => {
         if (b.kind === "divider") return <hr key={b.id} />;
         if (b.kind === "heading") {

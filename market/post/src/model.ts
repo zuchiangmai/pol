@@ -276,6 +276,7 @@ export interface PostDraft extends PostRelations {
   readonly format?: DraftFormat;
   readonly lang?: string;
   readonly title?: string;
+  readonly subtitle?: string;
   readonly lead?: string;
   readonly transcriptSlides?: number;
   readonly blocks?: readonly ArticleBlock[];

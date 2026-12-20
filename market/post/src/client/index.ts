@@ -118,6 +118,7 @@ export function apply(ctx: Context): void {
         ...creditsOf(draft),
         ...(draft.format !== undefined ? { format: draft.format } : {}),
         ...(draft.title !== undefined ? { title: draft.title } : {}),
+        ...(draft.subtitle !== undefined ? { subtitle: draft.subtitle } : {}),
         ...(draft.lead !== undefined ? { lead: draft.lead } : {}),
         ...(draft.blocks !== undefined ? { blocks: draft.blocks } : {}),
         segments: draft.segments,

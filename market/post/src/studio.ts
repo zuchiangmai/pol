@@ -18,6 +18,7 @@ import {
   type PAGE_SERVICES,
   probeImageMeta,
   readTranscript,
+  recapHeadline,
   ref,
   refusal,
   resolveCityDid,
@@ -1481,6 +1482,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
     readonly now: number;
   }): {
     readonly title: string;
+    readonly subtitle?: string;
     readonly lead: string;
     readonly blocks: ArticleBlock[];
     readonly usedFromRefs: readonly string[];
@@ -2681,6 +2683,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
 
       const draftLines: string[] = [];
       if (converted.title) draftLines.push(`Draft Title: ${converted.title}`);
+      if (found.subtitle) draftLines.push(`Draft Subtitle: ${found.subtitle}`);
       if (converted.lead) draftLines.push(`Draft Lead: ${converted.lead}`);
       if (eventRow) {
         const when = stampOf(eventRow.start, eventRow.tz, ctx.clock.zone(eventRow.start));
@@ -2722,6 +2725,13 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
         .filter((line: string) => line.trim().length > 0)
         .join("\n\n");
 
+      const editorialBrief =
+        found.workKind === "recap"
+          ? [
+              EDITORIAL_ARTICLE_PROMPT_RUBRIC,
+              "Edit the Recap as a self-contained feature. Name the subject in the headline. Omit a speaker prefix. Write a distinct one-sentence subtitle of at most 160 characters and keep the full lead separate. Attribute the talk once in the opening. Keep editors and tools out of the byline. Turn lists of claims into connected prose, preserve evidence limits and final questions, explain each data figure and leave room photos uncaptioned.",
+            ].join("\n")
+          : EDITORIAL_ARTICLE_PROMPT_RUBRIC;
       const manuscript = [draftLines.join("\n"), `## Draft Blocks\n${blockTextSections}`, ...transcriptChunks]
         .filter(Boolean)
         .join("\n\n")
@@ -2732,11 +2742,11 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
       if (agent) {
         try {
           const agentAsk = [
-            EDITORIAL_ARTICLE_PROMPT_RUBRIC,
+            editorialBrief,
             eventRef
               ? `Event reference: ${eventRef}. You may query granted plugins (\`events\`, \`who\`, \`archive\`) only to verify claims already in the draft.`
               : "Use the attached manuscript and candidate media assets to produce the publication-ready article.",
-            'Deliver the finished article in a single `deliver_draft` tool call with `kind: "post_article"` and `body: { title, lead, hookTweet?, blocks: [{ kind: "heading" | "paragraph" | "quote" | "image" | "divider", level?, text?, html?, cite?, cid?, slide?, caption?, width? }] }`.',
+            'Deliver the finished article in a single `deliver_draft` tool call with `kind: "post_article"` and `body: { title, subtitle?, lead, hookTweet?, blocks: [{ kind: "heading" | "paragraph" | "quote" | "image" | "divider", level?, text?, html?, cite?, cid?, slide?, caption?, width? }] }`.',
           ].join("\n\n");
 
           const started = await agent.call("start", {
@@ -2834,8 +2844,8 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
 
       if (!normalizedResult && ai) {
         const aiPrompt = [
-          EDITORIAL_ARTICLE_PROMPT_RUBRIC,
-          'Return strictly one valid JSON object matching `{ "title": string, "lead": string, "hookTweet"?: string, "blocks": Array<{ "kind": "heading" | "paragraph" | "quote" | "image" | "divider", "level"?: 2 | 3, "text"?: string, "html"?: string, "cite"?: string, "cid"?: string, "slide"?: number, "caption"?: string, "width"?: "column" | "wide" }> }` with zero markdown code fences around the JSON.',
+          editorialBrief,
+          'Return strictly one valid JSON object matching `{ "title": string, "subtitle"?: string, "lead": string, "hookTweet"?: string, "blocks": Array<{ "kind": "heading" | "paragraph" | "quote" | "image" | "divider", "level"?: 2 | 3, "text"?: string, "html"?: string, "cite"?: string, "cid"?: string, "slide"?: number, "caption"?: string, "width"?: "column" | "wide" }> }` with zero markdown code fences around the JSON.',
           `Manuscript & Candidate Assets:\n${manuscript.slice(0, 96_000)}`,
         ].join("\n\n");
         const res = await ai.call("chat", {
@@ -2876,7 +2886,8 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
       const nextDraft: PostDraft = {
         ...found,
         format: "article",
-        title: normalizedResult.title,
+        title: found.workKind === "recap" ? recapHeadline(normalizedResult.title, found.creator) : normalizedResult.title,
+        ...(normalizedResult.subtitle ? { subtitle: normalizedResult.subtitle } : {}),
         lead: normalizedResult.lead,
         blocks: normalizedResult.blocks,
         segments: normalizedResult.segments,
@@ -2991,7 +3002,8 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
             workKind: "recap",
             format: "article",
             targets: xTargets,
-            title: art.title,
+            title: recapHeadline(art.title, (chosenCredits ?? recapItem).creator),
+            ...(art.subtitle ? { subtitle: art.subtitle } : {}),
             lead: art.lead,
             blocks: [...art.blocks, ...extraBlocks],
             segments: [],
@@ -3216,7 +3228,8 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
           ...credits,
           workKind: draftWorkKind,
           format: "article",
-          title: art.title,
+          title: draftWorkKind === "recap" ? recapHeadline(art.title, credits.creator) : art.title,
+          ...(art.subtitle ? { subtitle: art.subtitle } : {}),
           lead: art.lead,
           blocks: art.blocks,
           segments: syncSegs,

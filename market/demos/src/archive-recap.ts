@@ -281,7 +281,7 @@ export function compileRecapArticle(source: RecapSource, story: RecapArticleItem
     }
   }
   if (!lead || !sections.length || sections.some((sec) => !sec.paragraphs.some((p) => p.kind !== "figure"))) return;
-  const markdown = manuscriptMarkdown({ title, lead, sections });
+  const markdown = manuscriptMarkdown({ title, ...(story.subtitle ? { subtitle: story.subtitle } : {}), lead, sections });
   const check = compileManuscript(markdown);
   if (
     !check ||

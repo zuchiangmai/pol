@@ -300,6 +300,7 @@ function manuscriptTranslationFields(article: Manuscript) {
   const lines: { readonly t: number; readonly text: string; readonly limit: number }[] = [];
   const push = (text: string, limit = 4000): number => lines.push({ t: lines.length, text, limit }) - 1;
   const titleId = article.title ? push(article.title, 200) : undefined;
+  const subtitleId = article.subtitle ? push(article.subtitle, 160) : undefined;
   const leadId = article.lead ? push(article.lead) : undefined;
   const sections = article.sections.map((section) => ({
     slide: section.slide,
@@ -323,6 +324,7 @@ function manuscriptTranslationFields(article: Manuscript) {
         return val && val !== "" ? val : undefined;
       };
       if (titleId !== undefined && !get(titleId)) return undefined;
+      if (subtitleId !== undefined && !get(subtitleId)) return undefined;
       if (leadId !== undefined && !get(leadId)) return undefined;
       const builtSections = [];
       for (const sec of sections) {
@@ -349,9 +351,11 @@ function manuscriptTranslationFields(article: Manuscript) {
         });
       }
       const titleVal = titleId !== undefined ? get(titleId) : undefined;
+      const subtitleVal = subtitleId !== undefined ? get(subtitleId) : undefined;
       const leadVal = leadId !== undefined ? get(leadId) : undefined;
       return cleanManuscript({
         ...(titleVal !== undefined ? { title: titleVal } : {}),
+        ...(subtitleVal !== undefined ? { subtitle: subtitleVal } : {}),
         ...(leadVal !== undefined ? { lead: leadVal } : {}),
         sections: builtSections,
       });

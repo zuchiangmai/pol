@@ -158,6 +158,7 @@ const PostDraftSchema = s.object({
   format: s.optional(s.oneOf("short", "article")),
   lang: s.optional(s.string(35)),
   title: s.optional(s.string(300)),
+  subtitle: s.optional(s.text(160)),
   lead: s.optional(s.string(2000)),
   transcriptSlides: s.optional(s.int()),
   blocks: s.optional(s.array(PostArticleBlockSchema, postBlockLimit)),
@@ -318,7 +319,8 @@ function buildArticleDraft(
         id: draftId,
         format: "article",
         title: preview.title.slice(0, 300),
-        lead: preview.lead.slice(0, 1000),
+        ...(preview.subtitle ? { subtitle: preview.subtitle } : {}),
+        lead: preview.lead.slice(0, 2000),
         ...(blocks.length > 0 ? { blocks } : {}),
         ...(preview.transcriptSlides ? { transcriptSlides: preview.transcriptSlides } : {}),
         segments: [
@@ -419,6 +421,7 @@ interface StandalonePostArticleSpec {
   readonly speakers?: readonly string[];
   readonly recapSource?: RecapSource;
   readonly title: string;
+  readonly subtitle?: string;
   readonly lead: string;
   readonly lang: string;
   readonly coverIndex?: number;
@@ -541,6 +544,7 @@ function standalonePostArticleOf(deliverable: DemosDeliverable): StandalonePostA
     ...(meta.speakers?.length ? { speakers: meta.speakers } : {}),
     ...(meta.recap ? { recapSource: meta.recap } : {}),
     title,
+    ...(preview.subtitle ? { subtitle: preview.subtitle } : {}),
     lead,
     lang,
     ...(coverIndex !== undefined ? { coverIndex } : {}),
@@ -630,6 +634,7 @@ async function buildPublicationArticleTargets(opts: {
   }));
   const cleaned = cleanManuscript({
     title: publication.title.slice(0, 200),
+    ...(publication.article.subtitle ? { subtitle: publication.article.subtitle } : {}),
     ...(publication.lead ? { lead: publication.lead } : {}),
     sections,
   });
@@ -869,6 +874,7 @@ async function buildStandalonePostArticleTargets(opts: {
   }));
   const cleaned = cleanManuscript({
     title: spec.title.slice(0, 200),
+    ...(spec.subtitle ? { subtitle: spec.subtitle } : {}),
     ...(spec.lead ? { lead: spec.lead } : {}),
     sections,
   });
@@ -1219,6 +1225,7 @@ export async function adoptDeliverable(input: {
               ...base,
               ...postMetaPatch,
               title: publication.title,
+              ...(publication.article.subtitle ? { subtitle: publication.article.subtitle } : {}),
               lead: publication.lead,
               caption: publication.lead,
               blocks: articleBlocks(publication, figures).map((b, i) => ({ ...b, id: newKey(draftNow + i + 1, `blk${i}`) })),
