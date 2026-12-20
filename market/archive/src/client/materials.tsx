@@ -1,13 +1,17 @@
+import { isManuscript } from "@pol/app-kit";
+import { lang } from "@pol/locale/words";
 import type { EntryProps, MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
 import type { EventSlotOwner } from "@pol-market/events";
-import { ChevronRight, Upload } from "lucide-react";
+import { ArrowRight, BookOpen, ChevronRight, Folder, Upload } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { eventBlocks, materialKind } from "../event-materials.ts";
+import { preferredEdition } from "../article-languages.ts";
+import { eventBlocks, eventRecaps, materialKind } from "../event-materials.ts";
 import type { Archive, ArchivePref, Block, Chan } from "../model.ts";
 import { type AddApi, AddSheet } from "./add.tsx";
 import { KindIcon, kindsName, nameOf } from "./home.tsx";
-import { blockHrefOf, chanHrefById, eventMatsHref } from "./lib/routes.ts";
+import { mdLabel, wall } from "./lib/ev.ts";
+import { blockCodesOf, blockHrefOf, chanHrefById, eventMatsHref } from "./lib/routes.ts";
 import { viewOnly } from "./lib/shut.ts";
 import { clock } from "./lib/tape.ts";
 import { countsOf, kindOf } from "./lib/wall.ts";
@@ -257,8 +261,7 @@ function materialDetails(b: Block, w: Archive, t: T) {
   return [docLabel(b), pages].filter(Boolean).join(" · ");
 }
 
-function OrganizedMaterials({ p, w, items }: { p: UploadProps; w: Archive; items: readonly Block[] }) {
-  const { t, go, loadArticles } = p;
+function useMaterialArticles(items: readonly Block[], loadArticles: MaterialsFace["loadArticles"]) {
   const unhydratedIds = useMemo(
     () =>
       items
@@ -269,6 +272,11 @@ function OrganizedMaterials({ p, w, items }: { p: UploadProps; w: Archive; items
   useEffect(() => {
     if (unhydratedIds.length > 0) void loadArticles?.(unhydratedIds);
   }, [unhydratedIds, loadArticles]);
+}
+
+function OrganizedMaterials({ p, w, items }: { p: UploadProps; w: Archive; items: readonly Block[] }) {
+  const { t, go, loadArticles } = p;
+  useMaterialArticles(items, loadArticles);
   const groups = new Map<Block["kind"], Block[]>();
   for (const b of items) {
     const k = materialKind(b);
@@ -369,19 +377,16 @@ function Entry({ p, here, wide }: { readonly p: MaterialsProps; readonly here: H
   const { w, c, items, waiting, uploads } = here;
   if (!c || (!items.length && !waiting && !uploads)) return null;
   const kinds = kindsLine(items, t);
+  const publicWorks = p.surface === "public" && p.phase === "after" && items.some((b) => b.kind === "recap");
   return (
-    <div className={wide ? "arc-mat wide" : "arc-mat"}>
+    <div className={wide ? "arc-mat wide" : publicWorks ? "arc-mat arc-mat-published" : "arc-mat"}>
       {items.length || waiting ? (
         <a className="arc-mat-see" href={eventMatsHref(w, c)} title={kinds}>
-          <Peek items={items} useFile={useFile} />
+          {publicWorks ? <Folder aria-hidden="true" /> : <Peek items={items} useFile={useFile} />}
           <span className="arc-mat-t">
             <span className="arc-mat-n">
-              {t("Material")}
-              <span className="m">
-                {t("{n, plural, one {# item} other {# items}}", {
-                  n: items.length,
-                })}
-              </span>
+              {publicWorks ? t("All Materials") : t("Material")}
+              <span className="m">{publicWorks ? kinds : t("{n, plural, one {# item} other {# items}}", { n: items.length })}</span>
               {waiting ? <span className="m">{t("{n} awaiting approval", { n: waiting })}</span> : null}
             </span>
             {wide && kinds ? <span className="arc-mat-k">{kinds}</span> : null}
@@ -410,6 +415,63 @@ export function ArchiveStrip(p: MaterialsProps): ReactNode {
 
 export function ArchiveRecap(p: MaterialsProps): ReactNode {
   const here = useHere(p);
-  if (p.phase !== "after" || p.surface !== "recap") return null;
-  return <Entry p={p} here={here} wide />;
+  if (p.phase !== "after") return null;
+  if (p.surface === "recap") return <Entry p={p} here={here} wide />;
+  return p.surface === "public" && here.c && here.c.ev?.state !== "cancelled" ? (
+    <PublishedRecaps p={p} w={here.w} c={here.c} items={here.items} />
+  ) : null;
+}
+
+function PublishedRecaps({ p, w, c, items }: { p: MaterialsProps; w: Archive; c: Chan; items: readonly Block[] }) {
+  const { t, loadArticles } = p;
+  const speakerOrder = c.ev?.speakerOrder;
+  const works = useMemo(() => eventRecaps(items, c.id, speakerOrder), [items, c.id, speakerOrder]);
+  const blocks = useMemo(() => works.map(({ block }) => block), [works]);
+  useMaterialArticles(blocks, loadArticles);
+  const ui = lang();
+  const ready = works.flatMap(({ block, published }) => {
+    const articles = new Map([...(block.articles ?? [])].filter(([, article]) => isManuscript(article)));
+    const edition = preferredEdition({ ...block, articles }, ui);
+    return edition ? [{ block, published, edition }] : [];
+  });
+  if (!ready.length) return null;
+  const codes = blockCodesOf(w);
+  return (
+    <div className="arc-event-recaps">
+      {ready.map(({ block: b, published, edition }) => {
+        const language = edition.effective || undefined;
+        const href = blockHrefOf(w, b.id, undefined, undefined, codes);
+        const title = edition.art.title?.trim() || nameOf(b, undefined, t);
+        const lead = edition.art.lead?.trim();
+        return (
+          <article className="arc-event-recap" key={b.id}>
+            <header>
+              <strong>
+                <BookOpen aria-hidden="true" />
+                {t("Recap")}
+              </strong>
+              <span>
+                {t("Published {date}", { date: mdLabel(wall(published, c.ev?.tz)) })}
+                {language && <> · {fmt.language(language, ui)}</>}
+              </span>
+            </header>
+            <a href={`${href}?article=${encodeURIComponent(edition.key)}`} aria-label={`${t("Read Recap")} · ${title}`}>
+              <h3 lang={language} dir="auto">
+                {title}
+              </h3>
+              {lead && lead !== title && (
+                <p lang={language} dir="auto">
+                  {lead}
+                </p>
+              )}
+              <span>
+                {t("Read Recap")}
+                <ArrowRight aria-hidden="true" />
+              </span>
+            </a>
+          </article>
+        );
+      })}
+    </div>
+  );
 }

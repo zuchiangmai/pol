@@ -12,6 +12,7 @@ import { AttachSlidesSheet } from "../src/client/attach-slides.tsx";
 import { resolveBlockId } from "../src/client/lib/routes.ts";
 import { ArchiveRecap } from "../src/client/materials.tsx";
 import { deckSlidesOf, deckTakesOf } from "../src/client/take-pick.tsx";
+import { eventRecaps } from "../src/event-materials.ts";
 import { idOf } from "../src/fold.ts";
 import * as archive from "../src/index.ts";
 import type { Archive, ArchiveModel, ArcTape, Block, Chan } from "../src/model.ts";
@@ -559,6 +560,153 @@ describe("Option 2 split recording finder UI in AddSheet and Event materials", (
     return node;
   }
 
+  function recapProps(w: Archive) {
+    return {
+      ...standardKit(),
+      event: { city: CITY, event: EV_BIO_REF },
+      sub: EV_BIO_REF,
+      phase: "after" as const,
+      surface: "recap" as const,
+      role: "host" as const,
+      from: "/events" as const,
+      t,
+      useArchive: hookOf(cell(w)),
+      usePref: hookOf(cell({})),
+      useNames: hookOf(cell({ of: () => "Alice" })),
+      setPref: vi.fn(async () => undefined),
+      add: vi.fn(async () => "id1"),
+      addDeck: vi.fn(async () => "deck-1"),
+      composeArticle: vi.fn(async () => composed),
+      card: vi.fn(async () => null),
+      preview: () => "",
+      unpreview: () => undefined,
+      firstPage: vi.fn(async () => ""),
+    };
+  }
+
+  const sections = [{ title: "Introduction", t: 0, slide: 1, paragraphs: [{ t: 0, text: "A paragraph." }] }];
+
+  function recap(id: string, at: number, speakers: string[], extra: Partial<Block> = {}): Block {
+    const declaredCredits = { creator: speakers.map((did) => ({ did, roleName: "Speaker" })) };
+    return {
+      ...SLIDE_BLOCK,
+      kind: "recap",
+      id,
+      title: id,
+      at,
+      articles: new Map([["en", { title: id, lead: "First paragraph", sections }]]),
+      articleCredits: new Map([["en", { by: HOST, key: id, lang: "en", at, declaredCredits }]]),
+      ...extra,
+    };
+  }
+
+  function publicRecaps(blocks: Block[], speakerOrder: string[] = []) {
+    const c = makeChan(
+      EV_BIO_ID,
+      EV_BIO_REF,
+      "Biohacking",
+      NOW,
+      blocks.map((b) => b.id),
+    );
+    if (!c.ev) throw new Error("missing event");
+    const w = {
+      ...WORLD,
+      me: "",
+      blocks: new Map(blocks.map((b) => [b.id, b])),
+      chans: new Map([[c.id, { ...c, ev: { ...c.ev, speakerOrder } }]]),
+    };
+    const loadArticles = vi.fn(async () => undefined);
+    const props = { ...recapProps(w), surface: "public" as const, role: "visitor" as const, loadArticles };
+    const box = mount(<ArchiveRecap {...props} />);
+    return { box, loadArticles };
+  }
+
+  test("public recaps follow unique agenda speakers, then first publication without guessing repeated or shared slots", () => {
+    const repeated = recap("repeated", NOW, [ALICE]);
+    const first = recap("first", NOW - 5000, [HOST]);
+    const second = recap("second", NOW - 3000, [COORD]);
+    const shared = recap("shared", NOW - 1000, [HOST, COORD]);
+    const conflict = recap("conflict", NOW + 1000, [HOST]);
+    const both = {
+      ...conflict,
+      articleCredits: new Map([
+        ...(conflict.articleCredits ?? []),
+        [
+          "zh-Hans",
+          { by: ALICE, key: "zh", lang: "zh-Hans", at: NOW - 2000, declaredCredits: { creator: [{ did: COORD, roleName: "Speaker" }] } },
+        ] as const,
+      ]),
+    };
+    const sorted = eventRecaps([shared, second, first, repeated, first, both], EV_BIO_ID, [ALICE, HOST, ALICE, COORD]);
+    expect(sorted.map((x) => x.block.id)).toEqual(["first", "second", "repeated", "shared", "conflict"]);
+    expect(sorted.at(-1)?.published).toBe(NOW - 2000);
+  });
+
+  test("a guest sees a single preferred edition per work and links to its precise language and block", () => {
+    const one = recap("one", NOW, [HOST]);
+    const zh = { title: "第一场", lead: "第一段", sections };
+    const bilingual = {
+      ...one,
+      titleEdited: true as const,
+      title: "A different title",
+      articles: new Map(one.articles).set("zh-Hans", zh),
+      articleCredits: new Map([
+        ...(one.articleCredits ?? []),
+        [
+          "zh-Hans",
+          { by: ALICE, key: "zh", lang: "zh-Hans", at: NOW + 1000, declaredCredits: { creator: [{ did: ALICE, roleName: "Translator" }] } },
+        ] as const,
+      ]),
+    };
+    const two = recap("two", NOW + 500, [COORD]);
+    const { box } = publicRecaps([two, bilingual, bilingual], [HOST, COORD]);
+    const links = [...box.querySelectorAll(".arc-event-recap a")];
+    expect(links.map((a) => a.querySelector("h3")?.textContent)).toEqual(["第一场", "two"]);
+    expect(links.map((a) => a.querySelector("h3")?.lang)).toEqual(["zh-Hans", "en"]);
+    expect(links[0]?.textContent).toContain("第一段");
+    expect(links[0]?.textContent).toContain("阅读回顾稿");
+    expect(links[0]?.getAttribute("href")).toMatch(/^[/]archive[/]b[/].+[?]article=zh-Hans$/);
+    expect(links[1]?.getAttribute("href")).toMatch(/^[/]archive[/]b[/].+[?]article=en$/);
+  });
+
+  test("an unreadable translation never replaces the edition that opens in the reader", () => {
+    const one = recap("one", NOW, [HOST]);
+    const articles = new Map(one.articles).set("zh-Hans", { title: "Legacy", sections: [] });
+    const { box } = publicRecaps([{ ...one, articles }, recap("old", NOW, [], { articles: new Map([["en", { sections: [] }]]) })]);
+    expect(box.querySelectorAll(".arc-event-recap")).toHaveLength(1);
+    expect(box.querySelector("h3")?.textContent).toBe("one");
+    expect(box.querySelector("a")?.getAttribute("href")).toContain("?article=en");
+  });
+
+  test("unpublished or unrelated works never render or trigger loads, pending translations do not mask a published edition", () => {
+    const hidden: Partial<Block>[] = [
+      { private: true },
+      { waiting: true },
+      { pending: true },
+      { supersededBy: "new" },
+      { missingEvent: true },
+      { event: EV_SLEEP_ID },
+      { may: { ...SLIDE_BLOCK.may, see: false } },
+    ];
+    const one = recap("one", NOW, [HOST]);
+    const draft = { by: ALICE, key: "draft", lang: "zh-Hans", pending: true as const };
+    const mixed = {
+      ...one,
+      articleCredits: new Map(one.articleCredits).set("zh-Hans", draft),
+      articles: new Map(one.articles).set("zh-Hans", { title: "draft", sections }),
+    };
+    const { box, loadArticles } = publicRecaps([
+      ...hidden.map((h, i) => recap("hidden" + i, NOW, [HOST], { ...h, articles: new Map() })),
+      recap("draft", NOW, [], { articleCredits: new Map([["zh-Hans", draft]]) }),
+      mixed,
+      { ...mixed, id: "cold", title: "draft", articles: new Map() },
+    ]);
+    expect(box.querySelectorAll(".arc-event-recap")).toHaveLength(1);
+    expect(box.querySelector("h3")?.textContent).toBe("one");
+    expect(box.textContent).not.toContain("draft");
+    expect(loadArticles).toHaveBeenCalledWith(["cold"]);
+  });
+
   test("AddSheet and Event recap upload modal omit duplicate Replay tab, while deckTakesOf searches spoken words and hides short clips", async () => {
     mount(<AddSheet api={addApi()} onClose={vi.fn()} onSee={vi.fn()} t={t} />);
     expect([...document.body.querySelectorAll("button")].find((b) => b.textContent?.trim() === "回放")).toBeUndefined();
@@ -569,33 +717,7 @@ describe("Option 2 split recording finder UI in AddSheet and Event materials", (
     expect(takes.find((tk) => tk.ownName === "Test001")?.short).toBe(true);
     expect(takes.find((tk) => tk.id === TAPE_SLEEP.id)?.segs?.[0]?.text).toContain("第一口早餐蛋白质");
 
-    const kit = standardKit();
-    const owner = {
-      event: { city: CITY, event: EV_BIO_REF },
-      sub: EV_BIO_REF,
-      phase: "after" as const,
-      surface: "recap" as const,
-      role: "host" as const,
-      from: "/events" as const,
-    };
-    const box = mount(
-      <ArchiveRecap
-        {...kit}
-        {...owner}
-        t={t}
-        useArchive={hookOf(cell(WORLD))}
-        usePref={hookOf(cell({}))}
-        useNames={hookOf(cell({ of: () => "Alice" }))}
-        setPref={vi.fn(async () => undefined)}
-        add={vi.fn(async () => "id1")}
-        addDeck={vi.fn(async () => "deck-1")}
-        composeArticle={vi.fn(async () => composed)}
-        card={vi.fn(async () => null)}
-        preview={() => ""}
-        unpreview={() => undefined}
-        firstPage={vi.fn(async () => "")}
-      />,
-    );
+    const box = mount(<ArchiveRecap {...recapProps(WORLD)} />);
     const uploadBtn = box.querySelector("[data-upload]") as HTMLButtonElement;
     expect(uploadBtn).toBeTruthy();
     await act(async () => {

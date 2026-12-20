@@ -60,6 +60,10 @@ export function preferredManuscript(
   block: Pick<ArcBlock, "kind" | "id" | "deckRef" | "articles" | "articleCredits">,
   uiLang: string,
 ): LinkedArticle | undefined {
+  return preferredEdition(block, uiLang)?.art;
+}
+
+export function preferredEdition(block: Pick<ArcBlock, "kind" | "id" | "deckRef" | "articles" | "articleCredits">, uiLang: string) {
   const map = block.articles;
   if (!map || map.size === 0) return undefined;
   const raw = uiLang.trim();
@@ -73,19 +77,19 @@ export function preferredManuscript(
   }));
   for (const candidate of [target, ...family]) {
     if (!candidate) continue;
-    const exactKey = map.get(candidate);
+    const exactKey = entries.find((e) => e.key === candidate);
     if (exactKey) return exactKey;
     const low = candidate.toLowerCase();
     const byEffective = entries.find((e) => e.effective.toLowerCase() === low || e.effective.split("-")[0]?.toLowerCase() === low);
-    if (byEffective) return byEffective.art;
+    if (byEffective) return byEffective;
   }
   for (const fallback of ["en", ""]) {
-    const direct = map.get(fallback);
+    const direct = entries.find((e) => e.key === fallback);
     if (direct) return direct;
     if (fallback !== "") {
       const byEffective = entries.find((e) => e.effective === fallback);
-      if (byEffective) return byEffective.art;
+      if (byEffective) return byEffective;
     }
   }
-  return entries[0]?.art;
+  return entries[0];
 }

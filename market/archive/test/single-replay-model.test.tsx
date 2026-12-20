@@ -464,9 +464,9 @@ describe("Decision 0212 single Replay model, gap patches, Slides vs File classif
       />,
     );
     await act(async () => {});
-    expect(box1.textContent).toContain("写整理稿");
+    expect(box1.textContent).toContain("写回顾稿");
     expect(box1.textContent).not.toContain("生成纪要");
-    const writeRecapBtn = [...box1.querySelectorAll("button")].find((b) => b.textContent?.includes("写整理稿"));
+    const writeRecapBtn = [...box1.querySelectorAll("button")].find((b) => b.textContent?.includes("写回顾稿"));
     await act(async () => writeRecapBtn?.click());
     expect(go).toHaveBeenCalledWith(`/demos?event=${encodeURIComponent(EVENT_ID)}`);
 

@@ -610,7 +610,7 @@ test("ArticleRead lays the recap out as an article and downloads it as one HTML 
   await act(async () => {
     (box.querySelector('button[aria-label="下载"]') as HTMLButtonElement).click();
   });
-  const item = [...document.body.querySelectorAll<HTMLButtonElement>(".ar-dl-item")].find((x) => x.textContent?.includes("下载整理稿"));
+  const item = [...document.body.querySelectorAll<HTMLButtonElement>(".ar-dl-item")].find((x) => x.textContent?.includes("下载回顾稿"));
   await act(async () => {
     item?.click();
   });
@@ -831,7 +831,7 @@ test("ArticleRead shows a sync placeholder while editions load, and DeckRead is 
   expect(pure.textContent).not.toContain("边听边看");
   expect(pure.textContent).not.toContain("Edited transcript");
   const recapLink = pure.querySelector<HTMLAnchorElement>("a.ar-dk-pill");
-  expect(recapLink?.textContent).toBe("读整理稿");
+  expect(recapLink?.textContent).toBe("阅读回顾稿");
   expect(recapLink?.getAttribute("href")).toBe("/archive/c/the-future-is-tradable-ev1/b/from-event-markets-to-information-recap1");
 });
 
@@ -1804,7 +1804,7 @@ test("another recap language requires confirmation and targets the recap block w
   expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe(EDITED.title);
   await act(async () => box.querySelector<HTMLButtonElement>(".ar-lang-btn")?.click());
   await act(async () => document.body.querySelector<HTMLButtonElement>('.ar-lang-chip[lang="ja"]')?.click());
-  expect(document.body.querySelector(".ui-alert-title")?.textContent).toContain("整理稿");
+  expect(document.body.querySelector(".ui-alert-title")?.textContent).toContain("回顾稿");
   expect(translateTake).not.toHaveBeenCalled();
   await act(async () => buttonNamed("翻译")?.click());
   expect(translateTake).toHaveBeenCalledWith(RECAP_BLOCK.id, "ja", expect.any(Function), expect.any(AbortSignal), "article");
