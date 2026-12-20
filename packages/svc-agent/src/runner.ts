@@ -365,7 +365,7 @@ interface TurnInput {
 }
 
 type PendingTurn =
-  | { input: TurnInput; cancel: AbortController }
+  | { input: TurnInput; cancel: AbortController; done: Promise<void> }
   | {
       input: TurnInput | undefined;
       at: number;
@@ -383,6 +383,7 @@ interface TurnComputerLease {
 }
 
 interface TurnExecutionScope {
+  readonly done: Promise<void>;
   readonly turnRoutes: Map<AiSlot, ModelTarget>;
   readonly parked: AbortController;
   syncedCalls?: Set<string>;
@@ -719,7 +720,6 @@ export class AgentRunner {
   private readonly memoryWrites = new Map<string, Promise<void>>();
   private readonly slots = new PQueue();
   private readonly payers = new Map<string, PQueue>();
-  private readonly jobs = new Map<string, PQueue>();
   private readonly pending = new Map<string, PendingTurn>();
   private readonly active = new Map<string, TurnExecutionScope>();
   private readonly restoring = new Map<string, { promise: Promise<void>; resolve: () => void }>();
@@ -824,7 +824,7 @@ export class AgentRunner {
           this.restoring.set(job.id, { promise, resolve });
         }
         if (job.retryAt) this.store.updateJob(job.id, { retryAt: 0, updatedAt: job.updatedAt });
-        this.enqueueTurn(this.recoverInput(job));
+        this.reserveCapacity(this.recoverInput(job));
       }
     }
   }
@@ -938,7 +938,7 @@ export class AgentRunner {
             retry.detach?.();
             const turn = retry.input ?? this.recoverInput(job);
             if (retry.bgTriggers.length) turn.bgTriggers = retry.bgTriggers;
-            this.enqueueTurn(turn);
+            this.reserveCapacity(turn);
           } else if (!retry.detach) this.pending.delete(id);
         }
         await runtime.commit(() => ({ status: "terminal", outcome: { status: "completed", result: null } }), context);
@@ -4522,7 +4522,7 @@ export class AgentRunner {
         },
         now,
       );
-      this.enqueueTurn({
+      this.reserveCapacity({
         jobId: homeJob.id,
         payer: asker,
         prompt: ask,
@@ -4618,7 +4618,7 @@ export class AgentRunner {
         turnAttachments: preparedAtts.attachmentPaths,
         inlineImages: preparedAtts.inlineImages,
       });
-      this.enqueueTurn({
+      this.reserveCapacity({
         jobId: job.id,
         payer,
         prompt: ask,
@@ -4822,7 +4822,7 @@ export class AgentRunner {
       },
       now,
     );
-    this.enqueueTurn({
+    this.reserveCapacity({
       jobId: job.id,
       payer: asker,
       receivedAt,
@@ -5315,7 +5315,7 @@ export class AgentRunner {
       if (approved.approvalWake?.decision.stale) throw new SvcFailure("conflict", "The conversation changed. Review this memory again.");
       applyMemoryChange(this.store, { city: this.city, owner: job.owner, bot: job.bot }, parseToolArgs(job.pending.input), job.id, now);
     }
-    this.enqueueTurn(approved);
+    this.reserveCapacity(approved);
     return {
       result: { job: job.id, state: "queued" },
       settled: {
@@ -5552,7 +5552,7 @@ export class AgentRunner {
         this.store.appendEvent(job.id, "checkpoint", { restoredSeq: seq }, now);
         return this.store.appendEvent(job.id, "user", { text: followUpAsk, restoredSeq: seq }, now);
       });
-      this.enqueueTurn({
+      this.reserveCapacity({
         jobId: job.id,
         payer: asker,
         prompt: followUpAsk,
@@ -5629,38 +5629,39 @@ export class AgentRunner {
     }
   }
 
-  private enqueueTurn(input: TurnInput): void {
+  private reserveCapacity(input: TurnInput): void {
     if (this.disposed || this.shuttingDown) return;
     const { jobId, payer } = input;
     input.receivedAt ??= performance.now();
     const cancel = new AbortController();
-    this.pending.set(jobId, { input, cancel });
     const options = { signal: cancel.signal };
-    this.slots.concurrency = Math.max(1, readLive(this.limits.running));
-    const perPerson = Math.max(1, readLive(this.limits.maxPerPerson));
-    for (const queue of this.payers.values()) queue.concurrency = perPerson;
-    void queueFor(this.jobs, jobId)
-      .add(async () => {
-        await Promise.resolve();
-        await Promise.all([this.store.persist(), this.pendingAborts.get(jobId)]);
+    const closing = this.active.get(jobId)?.done;
+    const done: Promise<void> = Promise.resolve().then(async () => {
+      try {
+        await Promise.all([this.store.persist(), this.pendingAborts.get(jobId), closing]);
         if (this.disposed || this.shuttingDown || cancel.signal.aborted) return;
-        await queueFor(this.payers, payer, Math.max(1, readLive(this.limits.maxPerPerson))).add(
-          () => this.slots.add(() => this.executeTurn(input), options),
+        this.slots.concurrency = Math.max(1, readLive(this.limits.running));
+        const perPerson = Math.max(1, readLive(this.limits.maxPerPerson));
+        for (const queue of this.payers.values()) queue.concurrency = perPerson;
+        await queueFor(this.payers, payer, perPerson).add(
+          () => this.slots.add(() => this.withHostResources(input, done), options),
           options,
         );
-      }, options)
-      .catch((error: unknown) => {
+      } catch (error) {
         if (cancel.signal.aborted || this.disposed) return;
         const owner = this.pending.get(jobId)?.input ?? this.active.get(jobId)?.source;
         if (owner && owner !== input) return;
-        const failure = this.normalizeRunFailure(error);
-        this.pending.delete(jobId);
         this.releaseRecovery(jobId);
         const job = this.store.getJob(jobId);
         if (!job || (job.state !== "queued" && job.state !== "running")) return;
-        const at = this.now();
-        this.store.finishJob(jobId, { state: "failed", word: failure.word, error: failure.message }, at);
-      });
+        const failure = this.normalizeRunFailure(error);
+        this.store.finishJob(jobId, { state: "failed", word: failure.word, error: failure.message }, this.now());
+      } finally {
+        const pending = this.pending.get(jobId);
+        if (pending && "done" in pending && pending.done === done) this.pending.delete(jobId);
+      }
+    });
+    this.pending.set(jobId, { input, cancel, done });
   }
 
   private normalizeRunFailure(err: unknown, slot: AiSlot = "main"): SvcFailure {
@@ -5750,7 +5751,7 @@ export class AgentRunner {
     return `Continue the interrupted task (${typeof request === "string" && request.trim() ? request : job.ask}) from its last confirmed progress.${progress}`;
   }
 
-  private async executeTurn(item: TurnInput): Promise<void> {
+  private async withHostResources(item: TurnInput, done: Promise<void>): Promise<void> {
     if (this.disposed || this.shuttingDown || this.pending.get(item.jobId)?.input !== item) return;
     this.pending.delete(item.jobId);
     const job = this.store.getJob(item.jobId);
@@ -5788,6 +5789,7 @@ export class AgentRunner {
       livenessTimer.unref?.();
     };
     const activeTurn: TurnExecutionScope = {
+      done,
       turnRoutes: new Map(),
       parked: new AbortController(),
       touchActivity: armLivenessWatchdog,
@@ -5816,12 +5818,7 @@ export class AgentRunner {
       await this.store.persist();
       const latest = this.store.getJob(job.id) ?? job;
       try {
-        this.onTurnFinished?.(latest, {
-          state,
-          ...(details?.text !== undefined ? { text: details.text } : {}),
-          ...(details?.error !== undefined ? { error: details.error } : {}),
-          ...(details?.deliverables !== undefined ? { deliverables: details.deliverables } : {}),
-        });
+        this.onTurnFinished?.(latest, { state, ...details });
       } catch {
         undefined;
       }
@@ -5868,7 +5865,6 @@ export class AgentRunner {
         return;
       }
       let changedMaterials: string | undefined;
-      let rewritten = false;
       if ((editorialRun || (job.profile === "writing" && this.store.recapTrigger(job.id))) && !item.approvalWake) {
         if (job.queuedRoutine && !job.submittedEventSeq && !item.hadSteer)
           item.directOwnerTurn ??= personalArticle(this.store.recapTrigger(job.id))?.useOpening === true;
@@ -5879,12 +5875,7 @@ export class AgentRunner {
         }
       }
 
-      let prepRes: {
-        readonly fallbackFork?: {
-          readonly conversationId: number;
-          readonly entryId: number;
-        };
-      } = {};
+      let prepRes: Awaited<ReturnType<AgentRunner["preflightWorkspace"]>>;
       try {
         const current = this.store.getJob(job.id) ?? job;
         const compatibility =
@@ -6096,137 +6087,127 @@ export class AgentRunner {
             this.admitSteers(activeTurn, conv);
         };
 
-        let settledAnswerId: EntryId | undefined;
-        let unansweredReason: string | undefined;
-        const waitForInput = async (id: SubmissionId, seq?: number): Promise<void> => {
+        const submitInput = async (prompt: string, seq = item.promptSeq) => {
+          const pending = this.pendingBootstraps.get(job.id);
+          const images = pending?.inlineImages;
+          if (pending?.stagedFiles.length) this.pendingBootstraps.set(job.id, { ...pending, inlineImages: [] });
+          else this.pendingBootstraps.delete(job.id);
+          const content: UserMessage["content"] = images?.length ? [{ type: "text", text: prompt }, ...images] : prompt;
+          await this.admitSubmission(
+            conv,
+            latestJob,
+            seq,
+            { type: "input", content },
+            ctx,
+            resetTurnMeta && !changedMaterials ? foreground : undefined,
+          );
+          acceptSteers(seq);
+        };
+        const resumeInput = async (id: SubmissionId, seq?: number) => {
           const submission = await harness.submission(id, ctx);
           if (!submission) throw new SvcFailure("none", "This message is no longer available.");
           acceptSteers(seq);
           const settled = await submission.wait(waiting);
           if (settled.type === "continue" && settled.status === "unanswered" && settled.reason === "nothing_to_answer") {
-            const draft = { type: "input", content: this.buildResumeContinuationPrompt(latestJob) } as const;
-            return waitForInput(await this.admitSubmission(conv, latestJob, seq, draft, ctx), seq);
-          }
-          outcome ??= settled;
+            outcome = undefined;
+            await submitInput(this.buildResumeContinuationPrompt(latestJob), seq);
+          } else outcome ??= settled;
         };
-
-        for (;;) {
-          settledAnswerId = undefined;
-          unansweredReason = undefined;
-
-          if (!live && item.settledAnswer !== undefined && !changedMaterials && !item.hadSteer) {
-            settledAnswerId = item.settledAnswer;
-            acceptSteers(admitted?.seq);
-          } else if (item.approvalWake) {
-            acceptSteers(admitted?.seq);
-            while (activeTurn.admitting) await activeTurn.admitting;
-            activeTurn.controller.signal.throwIfAborted();
-            const { taskId, signalCallId, decision } = item.approvalWake;
-            if (taskId === undefined) throw new SvcFailure("conflict", "This approval has no matching task.");
-            const fingerprint = hashCommandInput({ job: job.id, taskId, signalCallId, decision });
-            await conv.commit(async (tx) => {
-              const target = await tx.task(taskId as TaskId);
-              const meta = await tx.doc(PolSessionMetaDoc, conv.id);
-              if (target?.conversationId !== conv.id || meta.jobId !== job.id || meta.city !== this.city || meta.owner !== job.owner)
-                throw new SvcFailure("conflict", "This approval is no longer available.");
-              if (meta.approval?.taskId === taskId && meta.approval.key === signalCallId) {
-                if (meta.approval.digest !== fingerprint) throw new SvcFailure("conflict", "The approved operation changed.");
-                return;
-              }
-              const input = asObject(target.input);
-              const call = input?.kind === "nested" ? asObject(input.call)?.id : input?.callId;
-              const state = target.state;
-              const waiting =
-                state.status === "sleeping"
-                  ? state.signals?.some(({ signal, key }) => signal === PolApprovalSignal.name && key === signalCallId)
-                  : (state.status === "pending" || state.status === "running") && asObject(state.checkpoint)?.phase === "call";
-              if (target.kind !== ToolTask.definition.name || call !== signalCallId || !waiting)
-                throw new SvcFailure("conflict", "This approval is no longer available.");
-              const result = await tx.signal(target.id, PolApprovalSignal, signalCallId, decision);
-              if (result !== "delivered" && result !== "duplicate")
-                throw new SvcFailure("conflict", "This approval is no longer available.");
-              meta.approval = { taskId, key: signalCallId, digest: fingerprint };
-            }, ctx);
-            delete item.approvalWake;
-          } else if (existing !== undefined && !changedMaterials) {
-            const id = live
-              ? existing
-              : await conv.commit(async (tx) => {
-                  const current = await tx.submission(existing);
-                  if (!current || current.type === "write" || current.conversationId !== conv.id)
-                    throw new SvcFailure("conflict", "This message is no longer available.");
-                  if (current.status !== "queued") return existing;
-                  const { run, runFailure } = await tx.doc(LiveDoc, conv.id);
-                  if (run) return existing;
-                  const { items } = await tx.doc(InboxDoc, conv.id);
-                  if (
-                    current.requestId !== submissionKey(job.id, admitted?.seq ?? job.taskId, current.type) ||
-                    runFailure?.reason !== "model_error" ||
-                    runFailure.inputs.includes(existing) ||
-                    !items.some((item) => item.id === existing) ||
-                    items.some((item) => item.mode !== "followUp")
-                  )
-                    throw new AgentInterruption("incomplete", "Check the previous reply before continuing.");
-                  return conv.admit(tx, { type: "continue" });
-                }, ctx);
-            if (admitted && id !== admitted.id) item.hadSteer = true;
-            await waitForInput(id, admitted?.seq ?? item.promptSeq);
-          } else if (item.isResume && !changedMaterials && !item.hadSteer) {
-            const id = await this.admitSubmission(conv, latestJob, item.promptSeq, { type: "continue" }, ctx);
-            await waitForInput(id, item.promptSeq);
-          } else {
-            const basePrompt = changedMaterials
+        const settle = async () => {
+          do {
+            await activeTurn.admitting;
+            await conv.waitForIdle(waiting);
+          } while (activeTurn.admitting);
+          return outcome;
+        };
+        const savedAnswer = !live && !changedMaterials && !item.hadSteer ? item.settledAnswer : undefined;
+        if (savedAnswer !== undefined) {
+          acceptSteers(admitted?.seq);
+        } else if (item.approvalWake) {
+          acceptSteers(admitted?.seq);
+          while (activeTurn.admitting) await activeTurn.admitting;
+          activeTurn.controller.signal.throwIfAborted();
+          const { taskId, signalCallId, decision } = item.approvalWake;
+          if (taskId === undefined) throw new SvcFailure("conflict", "This approval has no matching task.");
+          const fingerprint = hashCommandInput({ job: job.id, taskId, signalCallId, decision });
+          await conv.commit(async (tx) => {
+            const target = await tx.task(taskId as TaskId);
+            const meta = await tx.doc(PolSessionMetaDoc, conv.id);
+            if (target?.conversationId !== conv.id || meta.jobId !== job.id || meta.city !== this.city || meta.owner !== job.owner)
+              throw new SvcFailure("conflict", "This approval is no longer available.");
+            if (meta.approval?.taskId === taskId && meta.approval.key === signalCallId) {
+              if (meta.approval.digest !== fingerprint) throw new SvcFailure("conflict", "The approved operation changed.");
+              return;
+            }
+            const input = asObject(target.input);
+            const call = input?.kind === "nested" ? asObject(input.call)?.id : input?.callId;
+            const state = target.state;
+            const waiting =
+              state.status === "sleeping"
+                ? state.signals?.some(({ signal, key }) => signal === PolApprovalSignal.name && key === signalCallId)
+                : (state.status === "pending" || state.status === "running") && asObject(state.checkpoint)?.phase === "call";
+            if (target.kind !== ToolTask.definition.name || call !== signalCallId || !waiting)
+              throw new SvcFailure("conflict", "This approval is no longer available.");
+            const result = await tx.signal(target.id, PolApprovalSignal, signalCallId, decision);
+            if (result !== "delivered" && result !== "duplicate") throw new SvcFailure("conflict", "This approval is no longer available.");
+            meta.approval = { taskId, key: signalCallId, digest: fingerprint };
+          }, ctx);
+          delete item.approvalWake;
+        } else if (existing !== undefined && !changedMaterials) {
+          const id = live
+            ? existing
+            : await conv.commit(async (tx) => {
+                const current = await tx.submission(existing);
+                if (!current || current.type === "write" || current.conversationId !== conv.id)
+                  throw new SvcFailure("conflict", "This message is no longer available.");
+                if (current.status !== "queued") return existing;
+                const { run, runFailure } = await tx.doc(LiveDoc, conv.id);
+                if (run) return existing;
+                const { items } = await tx.doc(InboxDoc, conv.id);
+                if (
+                  current.requestId !== submissionKey(job.id, admitted?.seq ?? job.taskId, current.type) ||
+                  runFailure?.reason !== "model_error" ||
+                  runFailure.inputs.includes(existing) ||
+                  !items.some((item) => item.id === existing) ||
+                  items.some((item) => item.mode !== "followUp")
+                )
+                  throw new AgentInterruption("incomplete", "Check the previous reply before continuing.");
+                return conv.admit(tx, { type: "continue" });
+              }, ctx);
+          if (admitted && id !== admitted.id) item.hadSteer = true;
+          await resumeInput(id, admitted?.seq ?? item.promptSeq);
+        } else if (item.isResume && !changedMaterials && !item.hadSteer) {
+          await resumeInput(await this.admitSubmission(conv, latestJob, item.promptSeq, { type: "continue" }, ctx), item.promptSeq);
+        } else {
+          await submitInput(
+            changedMaterials
               ? this.store.recapPrompt(latestJob)
               : item.isResume
                 ? this.buildResumeContinuationPrompt(latestJob)
-                : item.prompt;
-            const inlineImages = this.pendingBootstraps.get(latestJob.id)?.inlineImages ?? [];
-            const pending = this.pendingBootstraps.get(latestJob.id);
-            if (pending?.stagedFiles.length) {
-              this.pendingBootstraps.set(latestJob.id, {
-                stagedFiles: pending.stagedFiles,
-                turnAttachments: pending.turnAttachments,
-                inlineImages: [],
-              });
-            } else this.pendingBootstraps.delete(latestJob.id);
-            const content: UserMessage["content"] =
-              inlineImages.length > 0 ? [{ type: "text", text: basePrompt }, ...inlineImages] : basePrompt;
-            const id = await this.admitSubmission(
-              conv,
-              latestJob,
-              item.promptSeq,
-              { type: "input", content },
-              ctx,
-              resetTurnMeta && !changedMaterials ? foreground : undefined,
-            );
-            await waitForInput(id, item.promptSeq);
-          }
-          await conv.waitForIdle(waiting);
-          while (activeTurn.admitting) {
-            await activeTurn.admitting;
-            await conv.waitForIdle(waiting);
-          }
-          if (outcome?.status === "done" && outcome.type !== "write") settledAnswerId = outcome.answer;
-          if (outcome?.status === "unanswered") unansweredReason = outcome.reason;
-
-          if (editorialRun && !unansweredReason) {
-            const refreshedJob = this.store.getJob(job.id) ?? latestJob;
-            const fresh = await this.refreshRecap(refreshedJob, editorialRun, refreshedJob.asker, rewritten);
-            if (fresh) {
-              editorialRun = fresh.source;
-              changedMaterials = fresh.changes;
-              rewritten = true;
-              latestJob = this.store.getJob(job.id) ?? refreshedJob;
-              await this.prepareJobSandbox(latestJob, activeTurn);
-              conv = await this.ensureJobConversation(harness, latestJob, foreground, undefined, changedMaterials);
-              delete activeTurn.conv;
-              outcome = undefined;
-              failedEntry = undefined;
-              continue;
-            }
-          }
-          break;
+                : item.prompt,
+          );
         }
+        let settled = await settle();
+        if (editorialRun && settled?.status !== "unanswered") {
+          const refreshedJob = this.store.getJob(job.id) ?? latestJob;
+          const fresh = await this.refreshRecap(refreshedJob, editorialRun, refreshedJob.asker, false);
+          if (fresh) {
+            editorialRun = fresh.source;
+            changedMaterials = fresh.changes;
+            latestJob = this.store.getJob(job.id) ?? refreshedJob;
+            await this.prepareJobSandbox(latestJob, activeTurn);
+            conv = await this.ensureJobConversation(harness, latestJob, foreground, undefined, changedMaterials);
+            delete activeTurn.conv;
+            outcome = undefined;
+            failedEntry = undefined;
+            await submitInput(this.store.recapPrompt(latestJob));
+            settled = await settle();
+            if (settled?.status !== "unanswered")
+              await this.refreshRecap(this.store.getJob(job.id) ?? latestJob, editorialRun, latestJob.asker, true);
+          }
+        }
+        const settledAnswerId = settled?.type !== "write" && settled?.status === "done" ? settled.answer : savedAnswer;
+        const unansweredReason = settled?.status === "unanswered" ? settled.reason : undefined;
 
         if (activeTurn.controller.signal.aborted && activeTurn.controller.signal.reason instanceof AgentInterruption) {
           throw activeTurn.controller.signal.reason;
@@ -6471,14 +6452,22 @@ export class AgentRunner {
 
   async waitForJob(jobId: string): Promise<void> {
     await this.wakeRetries(jobId);
-    await this.jobs.get(jobId)?.onIdle();
+    for (;;) {
+      const pending = this.pending.get(jobId);
+      const done = pending && "done" in pending ? pending.done : this.active.get(jobId)?.done;
+      if (!done) break;
+      await done;
+    }
     await this.store.persist();
   }
 
   async drain(): Promise<void> {
     await this.wakeRetries();
-    while (this.pendingAborts.size || this.jobs.size) {
-      await Promise.allSettled([...this.pendingAborts.values(), ...Array.from(this.jobs.values(), (queue) => queue.onIdle())]);
+    for (;;) {
+      const work = [...this.pendingAborts.values(), ...Array.from(this.active.values(), (run) => run.done)];
+      for (const pending of this.pending.values()) if ("done" in pending) work.push(pending.done);
+      if (!work.length) break;
+      await Promise.allSettled(work);
     }
     const harness = this.harness;
     await this.store.persist();

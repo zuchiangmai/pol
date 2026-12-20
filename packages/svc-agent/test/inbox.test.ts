@@ -2119,6 +2119,7 @@ test.each([{ plugins: [] }, { plugins: ["garden"] }])(
 test("a new host chat commits its model, owner and request together and delivers the settled answer", async () => {
   const h = await mount(workspace());
   const bindings: boolean[] = [];
+  const reopened = vi.spyOn(h.store.runtime.harness, "submission");
   const answers = new Set<number>();
   const observation = h.store.runtime.harness.observeCommits({
     advance: ({ changes }) => {
@@ -2140,6 +2141,7 @@ test("a new host chat commits its model, owner and request together and delivers
     const view = await h.runner.get(asker, job);
     expect(view.job).toMatchObject({ state: "done", text: "Done Read the schedule" });
     expect(bindings).toEqual([true]);
+    expect(reopened).not.toHaveBeenCalled();
     expect(answers.size).toBe(1);
     expect(view.events.filter((e) => e.kind === "assistant").map((e) => JSON.parse(e.data).entryId)).toEqual([...answers]);
     expect(h.vm.createdVms).toHaveLength(0);
