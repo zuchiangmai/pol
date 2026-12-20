@@ -406,6 +406,62 @@ test("a sent file the host has since discarded goes up again when a new record r
   expect(uploads()).toBe(sentOnce + 1);
 });
 
+test("end-to-end record deletion discards the host blob, and an offline re-write re-uploads it upon reconnect", async () => {
+  await start();
+  const uploads = () => r.calls.filter((c) => c === "PUT zu-blob").length;
+  const first = await asApp(r.device, ["image/png"], async (ctx) => {
+    const kept = await ctx.files.put(bytes, "image/png");
+    await ctx.store.write({ type: PIC, key: "poster", body: { picture: kept.ref }, to: CITY });
+    return kept;
+  });
+  await vi.waitFor(async () => expect(await onHost(first.cid)).toEqual(bytes), { timeout: 3_000 });
+  await vi.waitFor(async () => expect(await r.device.files.state(first.cid)).toBe("sent"));
+  const sentOnce = uploads();
+
+  await asApp(r.device, ["image/png"], (ctx) => ctx.store.remove({ type: PIC, key: "poster", to: CITY }));
+  await vi.waitFor(async () => expect(await onHost(first.cid)).toBeUndefined(), { timeout: 3_000 });
+
+  r.online(false);
+  await asApp(r.device, ["image/png"], async (ctx) => {
+    const kept = await ctx.files.put(bytes, "image/png");
+    await ctx.store.write({ type: PIC, key: "poster-reupload", body: { picture: kept.ref }, to: CITY });
+  });
+  expect(await onHost(first.cid)).toBeUndefined();
+
+  r.online(true);
+  await vi.waitFor(() => expect(uploads()).toBe(sentOnce + 1), { timeout: 3_000 });
+  await vi.waitFor(async () => expect(await onHost(first.cid)).toEqual(bytes), { timeout: 3_000 });
+  await vi.waitFor(async () => expect(await r.device.files.state(first.cid)).toBe("sent"));
+});
+
+test("viewing an authored file across a reload automatically heals a stranded missing blob on the host", async () => {
+  const db = await start();
+  const uploads = () => r.calls.filter((c) => c === "PUT zu-blob").length;
+  const file = await asApp(r.device, ["image/png"], async (ctx) => {
+    const kept = await ctx.files.put(bytes, "image/png");
+    await ctx.store.write({ type: PIC, key: "stranded", body: { picture: kept.ref }, to: CITY });
+    return kept;
+  });
+  await vi.waitFor(async () => expect(await onHost(file.cid)).toEqual(bytes), { timeout: 3_000 });
+  await vi.waitFor(async () => expect(await r.device.files.state(file.cid)).toBe("sent"));
+  const sentOnce = uploads();
+
+  const { blobPath } = await import("@pol/host");
+  rmSync(blobPath(r.opts.storage.root, file.ref.ref), { force: true });
+  expect(await onHost(file.cid)).toBeUndefined();
+
+  const reopened = await withFiles(await r.reopen(), db);
+  expect(await reopened.files.read(file.cid)).toEqual(bytes);
+  await vi.waitFor(() => expect(uploads()).toBe(sentOnce + 1), { timeout: 3_000 });
+  await vi.waitFor(async () => expect(await onHost(file.cid)).toEqual(bytes), { timeout: 3_000 });
+
+  const headsAfterHeal = r.calls.filter((c) => c === "HEAD rasl").length;
+  expect(await reopened.files.read(file.cid)).toEqual(bytes);
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  expect(r.calls.filter((c) => c === "HEAD rasl")).toHaveLength(headsAfterHeal);
+  expect(uploads()).toBe(sentOnce + 1);
+});
+
 test("a 403 survives restarts with its deadline and exponent, and a delivered reference still wakes the upload", async () => {
   vi.useFakeTimers();
   try {

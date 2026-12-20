@@ -199,6 +199,8 @@ export class FileService extends Service implements AppFacing, AppFiles {
     openedReady: false,
     stopped: false,
     serial: 0,
+    verifyOnDeliver: new Set<string>(),
+    verifiedRead: new Set<string>(),
   };
 
   constructor(ctx: Context, rawConfig: LiveFields<FilesConfig>) {
@@ -615,24 +617,46 @@ export class FileService extends Service implements AppFacing, AppFiles {
   }
 
   private async recordMoved(header: Header): Promise<void> {
-    if ((this.m.later.size === 0 && !this.m.draining && (this.opened === undefined || this.pending().length === 0)) || header.body === null)
-      return;
+    if (header.body === null) return;
+    const recId = recordCid(header).toString();
+    const checkSent = this.m.verifyOnDeliver.has(recId);
+    if (!checkSent && this.m.later.size === 0 && !this.m.draining && (this.opened === undefined || this.pending().length === 0)) return;
     const me = this.home.get("keys")?.did();
-    if (me === undefined || header.by !== me) return;
+    if (me === undefined || header.by !== me) {
+      this.m.verifyOnDeliver.delete(recId);
+      return;
+    }
     const store = this.home.get("store");
-    const entry = store ? await store.entryOf(recordCid(header).toString()) : undefined;
+    const entry = store ? await store.entryOf(recId) : undefined;
     if (!store || !entry || entry.delivery !== undefined || this.m.stopped) return;
+    this.m.verifyOnDeliver.delete(recId);
     const body = await store.bodyOf(entry);
     const cids = blobCidsIn(body);
     if (cids.size === 0) return;
+    if (checkSent) {
+      await this.ensureOpen();
+      if (this.m.stopped) return;
+    }
     const origin = this.linkForWrite(header.to)?.origin;
     let woke = false;
     for (const cid of cids) {
       const file = this.m.files.get(cid);
-      if (file?.delivery !== "pending") continue;
-      this.m.movedSeq += 1;
-      await this.wake(file, origin);
-      woke = true;
+      if (!file) continue;
+      if (file.delivery === "pending") {
+        this.m.movedSeq += 1;
+        await this.wake(file, origin);
+        woke = true;
+        continue;
+      }
+      if (checkSent && origin && file.sentOrigins?.includes(origin)) {
+        const rechecked = await this.recheckSent(file, origin);
+        if (rechecked) {
+          const nextTargets = [...new Set([...(rechecked.targetOrigins ?? []), origin])];
+          this.m.movedSeq += 1;
+          await this.wake(rechecked, origin, nextTargets);
+          woke = true;
+        }
+      }
     }
     if (woke) this.drain();
   }
@@ -653,13 +677,24 @@ export class FileService extends Service implements AppFacing, AppFiles {
   }
 
   private async recordWritten(header: Header): Promise<void> {
-    if (header.body === null) return;
+    if (header.body === null) {
+      this.m.verifiedRead.clear();
+      return;
+    }
+    const recId = recordCid(header).toString();
+    this.m.verifyOnDeliver.add(recId);
     const store = this.home.get("store");
-    const entry = store ? await store.entryOf(recordCid(header).toString()) : undefined;
-    if (!store || !entry || this.m.stopped) return;
+    const entry = store ? await store.entryOf(recId) : undefined;
+    if (!store || !entry || this.m.stopped) {
+      this.m.verifyOnDeliver.delete(recId);
+      return;
+    }
     const body = await store.bodyOf(entry);
     const cids = blobCidsIn(body);
-    if (cids.size === 0) return;
+    if (cids.size === 0) {
+      this.m.verifyOnDeliver.delete(recId);
+      return;
+    }
     await this.ensureOpen();
     if (this.m.stopped) return;
     const writeOrigin = this.linkForWrite(header.to)?.origin ?? "";
@@ -898,7 +933,8 @@ export class FileService extends Service implements AppFacing, AppFiles {
       if (signal?.aborted || this.m.stopped) return undefined;
     }
     const id = parsed.toString();
-    if (this.m.files.has(id)) {
+    const known = this.m.files.get(id);
+    if (known) {
       const staged = this.m.writing.get(id);
       if (staged) {
         if (waitForPersist) await this.m.writingTasks.get(id);
@@ -909,6 +945,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
       if (signal?.aborted || this.m.stopped) return undefined;
       if (bytes) {
         this.touch(id);
+        this.maybeHealStranded(known, bytes);
         return bytes.slice();
       }
     }
@@ -1162,6 +1199,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
       ...(file.kept === "copy" && delivery === undefined ? { kept: "copy" as const } : {}),
       ...(file.usedAt === undefined ? {} : { usedAt: file.usedAt }),
     };
+    if (sentOrigin && sentOrigin !== "") this.m.verifiedRead.add(`${sentOrigin}\u0000${file.cid}`);
     this.m.later.delete(file.cid);
     this.m.unsavedRetries.delete(file.cid);
     this.m.files.set(file.cid, next);
@@ -1181,6 +1219,46 @@ export class FileService extends Service implements AppFacing, AppFiles {
     if (!kept && !this.m.writing.has(cid)) {
       void this.db.update(next).catch((err: unknown) => this.home.logger("files").warn(err));
     }
+  }
+
+  private maybeHealStranded(file: StoredFile, bytes: Uint8Array): void {
+    if (isCopy(file) || file.delivery !== undefined) return;
+    const link = this.activeLink();
+    const origin = link.origin;
+    if (origin === "" || link.state === "down" || !file.sentOrigins?.includes(origin)) return;
+    const key = `${origin}\u0000${file.cid}`;
+    if (this.m.verifiedRead.has(key)) return;
+    this.m.verifiedRead.add(key);
+    void (async () => {
+      try {
+        const headRes = await link.request(`/.well-known/rasl/${file.cid}`, { method: "HEAD", credentials: "omit" }, { retry: false });
+        const headCt = (headRes.headers.get("content-type") ?? "").toLowerCase();
+        if (headRes.status === 200 && !headCt.includes("text/html")) return;
+        this.m.verifiedRead.delete(key);
+        return;
+      } catch (err) {
+        if (!(err instanceof LinkError) || err.status !== 404) {
+          this.m.verifiedRead.delete(key);
+          return;
+        }
+      }
+      if (this.m.stopped) return;
+      try {
+        const putRes = await link.request(
+          `/.well-known/zu-blob/${file.cid}`,
+          { method: "PUT", headers: { "content-type": "application/octet-stream" }, body: bytes.slice() as Uint8Array<ArrayBuffer> },
+          { retry: false, deadlineMs: this.config.uploadMs },
+        );
+        const putCt = (putRes.headers.get("content-type") ?? "").toLowerCase();
+        if ((putRes.status !== 201 && putRes.status !== 204) || putCt.includes("text/html")) {
+          this.m.verifiedRead.delete(key);
+        }
+      } catch (err) {
+        if (!(err instanceof LinkError) || err.status !== 403) {
+          this.m.verifiedRead.delete(key);
+        }
+      }
+    })();
   }
 
   private async trim(spare?: string): Promise<void> {
