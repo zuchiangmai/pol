@@ -650,7 +650,15 @@ export class CityBoard {
   }
   private verifies(text: string, source: PublicReplay) {
     if (source.state !== "ready" || source.slides.length !== 1) return false;
-    const citation = text.match(/(?:^|\n)MATCH: (.{8,250})(?:\n|$)/)?.[1]?.trim();
+    const conclusion = text.replace(
+      /\bno (?:(?:conflicts?|discrepancies|mismatches) (?:exist|exists|found|detected)|(?:additional|further) information is needed)\b/gi,
+      "",
+    );
+    if (/\b(?:not|no|mismatch|unclear|conflicting|conflict|ambiguous|cannot|uncertain|unverified)\b/i.test(conclusion)) return false;
+    const citation = text
+      .match(/(?:^|\n)MATCH:\s*([^\n]{8,252})\s*$/)?.[1]
+      ?.trim()
+      .replace(/^["“](.*)["”]$/, "$1");
     try {
       const evidence = asObject(JSON.parse(source.evidence));
       const texts = (values: unknown) =>
@@ -662,9 +670,11 @@ export class CityBoard {
       if (decks?.length !== 1) return false;
       const pages = texts(asObject(decks[0])?.pages);
       const quotes = citation ? [citation] : Array.from(text.matchAll(/["“]([^"”\n]{8,250})["”]/g), (m) => m[1] ?? "");
-      if (!citation && (!/\b(?:direct|exact|verified) match\b/i.test(text) || /\b(?:not|no|mismatch|unclear|conflict)\b/i.test(text)))
+      if (!citation && !/\b(?:(?:direct|exact|verified) match|share (?:an |the same )?(?:exact |verbatim )?quote)\b/i.test(text))
         return false;
-      return quotes.some((q) => q.length >= 8 && transcript.some((v) => v.includes(q)) && pages.some((v) => v.includes(q)));
+      return quotes.some(
+        (q) => q.length >= 8 && q.length <= 250 && transcript.some((v) => v.includes(q)) && pages.some((v) => v.includes(q)),
+      );
     } catch {
       return false;
     }

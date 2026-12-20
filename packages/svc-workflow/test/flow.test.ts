@@ -30,7 +30,7 @@ const rule: RuleInput = {
   requireReview: false,
   autoAttach: true,
 };
-function scenario(overrides: Partial<RuleInput> = {}, conflict = false) {
+function scenario(overrides: Partial<RuleInput> = {}, conflict = false, response = `MATCH: ${quote}`) {
   const dir = mkdtempSync(join(tmpdir(), "board-"));
   let clock = Date.UTC(2026, 0, 2, 8, 59, 50);
   const source: PublicReplay = {
@@ -63,7 +63,7 @@ function scenario(overrides: Partial<RuleInput> = {}, conflict = false) {
         task: requestId,
         job: `job${requestId}`,
         state: "done",
-        text: conflict ? "Which source?" : `MATCH: ${quote}`,
+        text: conflict ? "Which source?" : response,
         tokens: 12,
         attempts: 1,
         spent: 500,
@@ -218,4 +218,20 @@ test("a method share is an immutable copy, not a permission and request conflict
   expect(() => h.act({ ...v, name: "Updated" }, me, key)).toThrow();
   expect(h.current().methods[0]?.contributor).toEqual(me);
   expect(h.current().rules).toHaveLength(0);
+});
+
+test.each([
+  [
+    `The recording and slide deck share an exact quote: "${quote}" (Source: River readings). No conflict exists, and no additional information is needed.`,
+    true,
+  ],
+  [`MATCH: “${quote}”`, true],
+  [`There is a conflict. MATCH: ${quote}`, false],
+  [`The sources do not share an exact quote: "${quote}"`, false],
+  ["MATCH: There is a fabricated citation.", false],
+] as const)("checks exact source text before trusting a model response %s", async (response, matched) => {
+  const h = scenario({}, false, response);
+  await h.start();
+  await h.tick(7);
+  expect(h.writes).toHaveLength(matched ? 1 : 0);
 });
