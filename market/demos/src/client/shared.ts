@@ -63,7 +63,10 @@ export interface DemosFace
   readonly onDraftReview?: typeof onDraftReview;
   readonly cards?: DemosModel["cards"];
   readonly readDeck?: DemosModel["readDeck"];
-  readonly work?: Pick<Commands, "skills" | "dismissExample" | "saveSkill" | "removeSkill" | "shareSkill" | "workInbox" | "workDecision">;
+  readonly work?: Pick<
+    Commands,
+    "skills" | "dismissExample" | "saveSkill" | "removeSkill" | "shareSkill" | "workInbox" | "workDecision"
+  > & { readonly onWake?: (refresh: () => void) => () => void };
   readonly groupChat?: DemosModel["groupChat"];
   readonly learning?: DemosModel["learning"];
   readonly archiveRecap?: Commands["archiveRecap"];

@@ -337,7 +337,7 @@ function Workspace(props: DemosProps): ReactNode {
     t,
     onSelectApps: (plugins: string[]) => void lifecycle.save({ id: snap.activeBot.id, name: snap.activeBot.name, plugins }),
   };
-  const header = inGroup ? (
+  const chatActions = inGroup ? (
     <>
       <button type="button" className="dm-agent-capsule" onClick={() => openGroup("exit")}>
         {t("Back")}
@@ -349,6 +349,13 @@ function Workspace(props: DemosProps): ReactNode {
   ) : ready && signedIn && snap.bots.length ? (
     <ChatHeader key={owner} snap={snap} ui={ui} uiActions={uiActions} t={t} />
   ) : undefined;
+  const header =
+    chatActions || work.notice ? (
+      <>
+        {work.notice}
+        {chatActions}
+      </>
+    ) : undefined;
   const plain = <PageBar title={title} picture={null} back={backTarget} named={!compact || !header} actions={header} />;
   const bar =
     renderFactorySlot(

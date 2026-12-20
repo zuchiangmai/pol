@@ -5,6 +5,7 @@ import { assignedRecaps } from "../chat.ts";
 import type { DemosSnapshot } from "../model.ts";
 import type { WorkInbox } from "../work.ts";
 import type { DemosProps } from "./shared.ts";
+import { eventNeedsReview, taskNeedsReview } from "./work-attention.tsx";
 
 type Props = Pick<DemosProps, "t" | "go"> & { data: WorkInbox; snap: DemosSnapshot; eventRef: string };
 
@@ -23,7 +24,7 @@ export function WorkProgress({ data, snap, eventRef, go, t }: Props) {
   const taskRows = data.tasks.map((task) => ({
     id: "task:" + task.id,
     updated: task.updatedAt,
-    attention: task.mine && ["waiting_review", "needs_attention"].includes(task.status),
+    attention: taskNeedsReview(task),
     entry: (
       <button type="button" className="dm-work-task" onClick={() => go(`/board?task=${encodeURIComponent(task.id)}`)}>
         <strong>{task.title}</strong>
@@ -38,7 +39,7 @@ export function WorkProgress({ data, snap, eventRef, go, t }: Props) {
       const links = item.canOpen ? assigned.filter((link) => link.event === item.event) : [];
       return {
         id: "event:" + item.event,
-        attention: item.canOpen && ["needs_recording", "needs_slides", "needs_check", "review", "failed"].includes(item.assignment),
+        attention: eventNeedsReview(item),
         updated: item.updatedAt,
         entry: (
           <>

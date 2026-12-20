@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { DemosSnapshot } from "../model.ts";
 import type { WorkInbox, WorkIntent } from "../work.ts";
 import type { DemosProps } from "./shared.ts";
+import { WorkAttention } from "./work-attention.tsx";
 import { WorkProgress } from "./work-progress.tsx";
 import { PrivateSkills, type SkillsFace } from "./work-skills.tsx";
 import "./work.css";
@@ -70,7 +71,18 @@ export function useWorkPanel(props: WorkFace, snap: DemosSnapshot, ready: boolea
         close={close}
       />
     ) : null;
-  return { menu, dialog, showWork: () => open({ kind: "work", room: "" }) };
+  const notice =
+    !panel && snap.city ? (
+      <WorkAttention
+        key={JSON.stringify([snap.city, snap.me])}
+        api={props.work}
+        cityId={snap.city}
+        syncing={Boolean(snap.syncingHistory)}
+        open={(room) => open({ kind: "work", room })}
+        t={t}
+      />
+    ) : null;
+  return { menu, dialog, notice, showWork: () => open({ kind: "work", room: "" }) };
 }
 
 function WorkChats({ panel, snap, props, close }: WorkProps) {
