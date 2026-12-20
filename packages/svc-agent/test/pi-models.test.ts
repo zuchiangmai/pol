@@ -743,7 +743,7 @@ test("marks read-only Pol and plugin tools replay-safe while keeping mutating to
           inputTokens: 65,
           outputTokens: 25,
           cacheReadTokens: 5,
-          cacheWriteTokens: 0,
+          cacheWriteTokens: 3,
           estimated: false,
           costMicros: 1200,
           costSource: "provider",
@@ -758,10 +758,10 @@ test("marks read-only Pol and plugin tools replay-safe while keeping mutating to
   expect(fallbackMsg.usage).toMatchObject({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 100 });
   const reportedMsg = await models.complete(model, { messages: [{ role: "user", content: "hi", timestamp: 2 }] });
   expect(reportedMsg.usage).toMatchObject({
-    input: 60,
+    input: 57,
     output: 25,
     cacheRead: 5,
-    cacheWrite: 0,
+    cacheWrite: 3,
     totalTokens: 90,
     cost: { total: 0.0012, totalFromProvider: true },
   });

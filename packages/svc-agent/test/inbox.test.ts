@@ -2247,7 +2247,7 @@ test("a thinking-only cutoff and its successful recovery settle as two attempts 
           outputTokens: first ? 16_384 : 12,
           reasoningTokens: first ? 16_384 : 0,
           cacheReadTokens: 40,
-          cacheWriteTokens: 0,
+          cacheWriteTokens: 20,
           estimated: false,
           costMicros: first ? 2100 : 300,
           costSource: "provider",
