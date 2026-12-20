@@ -1,4 +1,5 @@
 import { type TranscriptGap, type TranscriptSeg, transcriptGaps } from "@pol/app-kit";
+import { asArray, asObject } from "@pol/svc-kit";
 import type { HostTranscriptSegment } from "./deck-audio.ts";
 
 const normalized = (text: string) =>
@@ -100,6 +101,49 @@ export function checkRecapSpeech(input: readonly TranscriptSeg[], durationMs?: n
     return (damaged[index]?.t ?? Infinity) < gap.endMs;
   });
   return { usable, gaps, requiredSpeech, damaged: bad.size > 0 };
+}
+
+export function draftOmissions(input: readonly TranscriptSeg[], checked: ReturnType<typeof checkRecapSpeech>, bytes: Uint8Array) {
+  const { usable, gaps } = checked;
+  if (!gaps.length || usable.length + gaps.length !== input.length) return;
+  try {
+    const raw = asArray(asObject(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)))?.segs);
+    if (!raw || raw.length !== input.length || input.some((line, i) => asObject(raw[i])?.sp !== line.sp)) return;
+  } catch {
+    return;
+  }
+  const lines = [...input].sort((a, b) => a.t - b.t);
+  let index = 0;
+  let omittedMs = 0;
+  let speechMs = 0;
+  let covered = 0;
+  for (const [i, line] of lines.entries()) {
+    const gap = gaps[index];
+    if (!gap || line.t !== gap.startMs) {
+      if (!/[\p{L}\p{N}]/u.test(line.text.replace(/\[[^\]]*\]|【[^】]*】|\([^)]*\)|<[^>]*>/gu, ""))) return;
+      speechMs += Math.max(0, line.t + line.d - Math.max(covered, line.t));
+      covered = Math.max(covered, line.t + line.d);
+      continue;
+    }
+    const next = lines[i + 1];
+    if (
+      line.sp !== "" ||
+      line.text.trim() !== "…" ||
+      !Number.isSafeInteger(line.t) ||
+      !Number.isSafeInteger(line.d) ||
+      line.d <= 0 ||
+      line.t + line.d > gap.endMs ||
+      !covered ||
+      line.t < covered ||
+      !next ||
+      next.t !== gap.endMs ||
+      next.t - covered > 5000
+    )
+      return;
+    omittedMs += gap.endMs - gap.startMs;
+    index++;
+  }
+  return index === gaps.length && omittedMs * 100 <= speechMs ? gaps : undefined;
 }
 
 export function missingRecapSpeech(lines: readonly TranscriptSeg[], durationMs?: number, expected: readonly TranscriptGap[] = []) {

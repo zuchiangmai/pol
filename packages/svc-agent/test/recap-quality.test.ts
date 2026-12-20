@@ -1,7 +1,8 @@
-import { type RecapSource, transcriptBytes } from "@pol/app-kit";
+import { type RecapSource, readTranscript, transcriptBytes } from "@pol/app-kit";
 import { expect, test } from "vitest";
 import { HostAttachmentStore } from "../src/deck-audio.ts";
 import { prepareRecapRecording, recapCaptions } from "../src/recap-delivery.ts";
+import { checkRecapSpeech, draftOmissions } from "../src/recap-quality.ts";
 
 const recordingParts = ["opening", "middle", "ending"].map((cid, i) => ({ cid, offset: i * 30_000, mime: "audio/wav" }));
 const source: RecapSource = {
@@ -308,4 +309,40 @@ test("trailing silence after the final spoken Q&A cue does not deadlock Recap pr
   await run();
   expect(calls).toBe(1);
   expect(recapCaptions(store, "trailing-silence")?.map((s) => s.text)).toEqual(["Opening mechanism", "Cohort results", "Final Q&A answer"]);
+});
+
+test("only short, isolated anonymous omissions in substantial speech qualify for a private reading draft", () => {
+  const lines = Array.from({ length: 110 }, (_, i) => cue(i * 4000, 3800, "Line " + i));
+  const marker = { t: 40_000, d: 2400, sp: "", text: "…" };
+  const omit = (input: typeof lines) => draftOmissions(input, checkRecapSpeech(input, 440_000), transcriptBytes({ segs: input }));
+  const draft = lines.with(10, marker);
+  expect(omit(draft)).toEqual([{ startMs: 40_000, endMs: 44_000 }]);
+  for (const symbol of ["🎶", "~~~", "[music]", "【音乐】"]) {
+    expect(omit(draft.with(9, cue(36_000, 3800, symbol)))).toBeUndefined();
+    expect(omit(draft.with(11, cue(44_000, 3800, symbol)))).toBeUndefined();
+  }
+  const malformed = new TextEncoder().encode(JSON.stringify({ segs: draft.map((s, i) => (i === 10 ? { ...s, sp: 22 } : s)) }));
+  const decoded = readTranscript(malformed)?.segs ?? [];
+  expect(decoded).toEqual(draft);
+  expect(draftOmissions(decoded, checkRecapSpeech(decoded, 440_000), malformed)).toBeUndefined();
+  for (const invalid of [
+    { d: 1000, text: "No start" },
+    { t: 80_000, d: 3000, text: 4 },
+  ]) {
+    const bytes = new TextEncoder().encode(JSON.stringify({ segs: [...draft, invalid] }));
+    const input = readTranscript(bytes)?.segs ?? [];
+    expect(input).toHaveLength(draft.length);
+    expect(draftOmissions(input, checkRecapSpeech(input, 440_000), bytes)).toBeUndefined();
+  }
+  expect(omit(draft.with(10, { ...marker, text: "[inaudible]" }))).toBeUndefined();
+  expect(omit(draft.with(10, { ...marker, sp: "1" }))).toBeUndefined();
+  expect(omit(draft.with(10, { ...marker, d: 0 }))).toBeUndefined();
+  expect(omit(draft.with(10, { ...marker, d: 5500 }))).toBeUndefined();
+  expect(omit(draft.with(11, { ...marker, t: 44_000 }))).toBeUndefined();
+  expect(omit(draft.with(20, { ...marker, t: 80_000 }))).toBeUndefined();
+  expect(omit(draft.with(20, cue(80_000, 0, "Unusable timing")))).toBeUndefined();
+  expect(omit(draft.filter((_, i) => i !== 11))).toBeUndefined();
+  expect(omit(draft.slice(0, 75))).toBeUndefined();
+  expect(omit(lines.with(0, { ...marker, t: 0 }))).toBeUndefined();
+  expect(omit(lines.with(-1, { ...marker, t: 436_000 }))).toBeUndefined();
 });
