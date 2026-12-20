@@ -469,6 +469,21 @@ const taskSummarySchema = s.object({
   updatedAt: s.doc(s.int(), "Last update timestamp in milliseconds"),
 });
 
+const workPageFields = {
+  cursor: s.optional(s.doc(s.string(24), "Next cursor returned by the previous page")),
+  limit: s.optional(s.doc(s.int(), "Maximum number of entries per list. Omit for the full view.")),
+};
+
+function workPage({ limit, cursor }: { limit?: number; cursor?: string }, ...lists: readonly (readonly unknown[])[]) {
+  const size = Math.max(...lists.map((list) => list.length));
+  const start = !cursor ? 0 : /^\d+$/.test(cursor) ? Math.min(Number(cursor), size) : size;
+  const end = limit === undefined ? size : start + Math.max(limit, 0);
+  return {
+    slice: <T>(list: readonly T[]) => list.slice(start, end),
+    more: end > start && end < size ? { nextCursor: String(end) } : {},
+  };
+}
+
 function paginateByKey<T>(
   all: readonly T[],
   keyOf: (item: T) => string,
@@ -525,15 +540,25 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
     skills: cmd({
       doc: "Read private skills and completed examples for the current assistant and project.",
       effect: "read",
+      args: s.object(workPageFields),
       ret: skillBook,
-      async run() {
-        return ops.work ? ops.work.skills() : coordinatorForbiddenOutcome();
+      async run(args) {
+        if (!ops.work) return coordinatorForbiddenOutcome();
+        const result = await ops.work.skills();
+        if (!result.ok) return result;
+        const { items, examples } = result.data;
+        const page = workPage(args, items, examples);
+        return { ok: true, data: { items: page.slice(items), examples: page.slice(examples), ...page.more } };
       },
     }),
     dismissExample: cmd({
       doc: "Dismiss one example from this assistant and project.",
       effect: "write",
-      args: s.object({ id: s.text(80), bot: s.text(80), confirmed: s.boolean() }),
+      args: s.object({
+        id: s.doc(s.text(80), "Example ID from skills"),
+        bot: s.doc(s.text(80), "Current personal assistant ID"),
+        confirmed: s.doc(s.boolean(), "Confirm dismissal of this example"),
+      }),
       ret: skillBook,
       async run(args) {
         return ops.work ? ops.work.dismiss(args) : coordinatorForbiddenOutcome();
@@ -571,11 +596,25 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
     workInbox: cmd({
       doc: "Read public agent progress, event handoffs and the coordinator’s own work chats.",
       effect: "read",
-      args: s.object({ cityId: s.text(256) }),
+      args: s.object({ cityId: s.doc(s.text(256), "ID of the city currently open in Demos"), ...workPageFields }),
       ret: inbox,
-      async run({ cityId }) {
-        if (!cityId || cityId !== ops.snapshot().city || ensureCoordinator()) return coordinatorForbiddenOutcome();
-        return ops.work ? ops.work.workInbox() : coordinatorForbiddenOutcome();
+      async run({ cityId, ...args }) {
+        if (!cityId || cityId !== ops.snapshot().city || ensureCoordinator() || !ops.work) return coordinatorForbiddenOutcome();
+        const result = await ops.work.workInbox();
+        if (!result.ok) return result;
+        const { items, tasks, editorial, coordinators, ...detail } = result.data;
+        const page = workPage(args, items, tasks, editorial, coordinators);
+        return {
+          ok: true,
+          data: {
+            ...detail,
+            items: page.slice(items),
+            tasks: page.slice(tasks),
+            editorial: page.slice(editorial),
+            coordinators: page.slice(coordinators),
+            ...page.more,
+          },
+        };
       },
     }),
     workDecision: cmd({

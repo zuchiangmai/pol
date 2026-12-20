@@ -87,6 +87,33 @@ function setup() {
   return { dev, commands: dev.model<DemosModel>("demos").commands, calls };
 }
 
+test("pages of private skills and city work keep the full assistant view and stop at the longest list", async () => {
+  const { dev, commands, calls } = setup();
+  await dev.settle();
+  await commands.saveBot.run({ id: "one", name: "One" });
+  await commands.configure.run({ bot: "one" });
+  for (const name of ["Compare", "Verify"]) await commands.saveSkill.run({ bot: "one", ...method, name });
+  const all = await commands.skills.run({});
+  const first = await commands.skills.run({ limit: 1 });
+  if (!first.ok || !all.ok || !first.data.nextCursor) throw Error("Missing skill page");
+  const last = await commands.skills.run({ limit: 1, cursor: first.data.nextCursor });
+  if (!last.ok) throw Error("Missing next skill");
+  expect(first.data.items).toHaveLength(1);
+  expect([...first.data.items, ...last.data.items]).toEqual(all.data.items);
+  expect(last.data.nextCursor).toBeUndefined();
+  const page = await commands.workInbox.run({ cityId: city, limit: 1 });
+  if (!page.ok || !page.data.nextCursor) throw Error("Missing work page");
+  expect(page.data.editorial.map((row) => row.event)).toEqual(["older + event"]);
+  const next = await commands.workInbox.run({ cityId: city, limit: 1, cursor: page.data.nextCursor });
+  if (!next.ok) throw Error("Missing next event");
+  expect(next.data.editorial.map((row) => row.event)).toEqual(["other"]);
+  expect(next.data.tasks).toHaveLength(0);
+  expect(next.data.items).toHaveLength(0);
+  expect(next.data.nextCursor).toBeUndefined();
+  expect((await commands.workInbox.run({ cityId: "other", cursor: page.data.nextCursor })).ok).toBe(false);
+  expect(calls).toHaveLength(0);
+});
+
 test("a saved private skill is scoped to one assistant and its approved copy contains no examples or private references", async () => {
   const { dev, commands, calls } = setup();
   await dev.settle();

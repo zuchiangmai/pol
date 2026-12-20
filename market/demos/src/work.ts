@@ -6,17 +6,30 @@ import type { DemosCtx } from "./bus.ts";
 import type { DemosReceipt, DemosSnapshot, DemosTaskDetail } from "./model.ts";
 import { writeConflict } from "./operations.ts";
 
-const methodFields = { name: s.text(140), steps: s.text(3200), checks: s.text(1700), exception: s.text(1700) };
+const methodFields = {
+  name: s.doc(s.text(140), "Name of the private skill"),
+  steps: s.doc(s.text(3200), "Steps and scope of the work"),
+  checks: s.doc(s.text(1700), "How to verify the result"),
+  exception: s.doc(s.text(1700), "When to stop and ask for a decision"),
+};
+const skillBot = s.doc(s.text(80), "Current personal assistant ID");
+const skillId = s.doc(s.text(64), "Private skill ID from skills");
+const skillRevision = s.doc(s.int(), "Current revision of the saved skill");
 export const skillRecord = s.object({ ...methodFields, id: s.text(64), revision: s.int(), example: s.string(80) });
 export type PrivateSkill = Infer<typeof skillRecord>;
 export const skillFields = s.object({
   ...methodFields,
-  id: s.optional(s.text(64)),
-  bot: s.text(80),
-  revision: s.optional(s.int()),
-  example: s.optional(s.string(80)),
+  id: s.optional(skillId),
+  bot: skillBot,
+  revision: s.optional(skillRevision),
+  example: s.optional(s.doc(s.string(80), "Completed example ID to keep with this private skill")),
 });
-export const skillSelection = s.object({ id: s.text(64), revision: s.int(), bot: s.text(80), confirmed: s.boolean() });
+export const skillSelection = s.object({
+  id: skillId,
+  revision: skillRevision,
+  bot: skillBot,
+  confirmed: s.doc(s.boolean(), "Confirm the selected skill and revision"),
+});
 const examples = s.array(
   s.object({
     id: s.text(80),
@@ -29,19 +42,20 @@ const examples = s.array(
     exception: s.string(),
   }),
 );
-export const skillBook = s.object({ items: s.array(skillRecord, 48), examples });
+export const skillBook = s.object({ items: s.array(skillRecord, 48), examples, nextCursor: s.optional(s.string()) });
 export type SkillBook = Infer<typeof skillBook>;
 export const workIntent = s.object({
-  action: s.oneOf("reply", "approve", "defer", "takeover", "transfer", "return", "consent"),
-  id: s.text(128),
-  revision: s.optional(s.int()),
-  text: s.optional(s.string(2000)),
-  coordinator: s.optional(s.text(256)),
-  enabled: s.optional(s.boolean()),
-  confirmed: s.boolean(),
+  action: s.doc(s.oneOf("reply", "approve", "defer", "takeover", "transfer", "return", "consent"), "Work decision. Defer stops the task."),
+  id: s.doc(s.text(128), "Task ID, or main assistant ID for consent"),
+  revision: s.optional(s.doc(s.int(), "Current task revision, required for task decisions")),
+  text: s.optional(s.doc(s.string(2000), "Public reply or reason for returning work")),
+  coordinator: s.optional(s.doc(s.text(256), "Coordinator ID to receive the task")),
+  enabled: s.optional(s.doc(s.boolean(), "Allow this assistant to answer public work questions")),
+  confirmed: s.doc(s.boolean(), "Confirm this decision for the selected task or assistant"),
 });
 export type WorkIntent = Infer<typeof workIntent>;
 export const inbox = s.object({
+  nextCursor: s.optional(s.string()),
   tasks: s.array(
     s.object({
       id: s.text(128),
