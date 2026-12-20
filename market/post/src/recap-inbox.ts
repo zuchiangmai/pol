@@ -519,6 +519,7 @@ export function recapInbox(
         fresh.push(hydrateDraft(saved.value));
       }
       if (!current()) return;
+      if (fresh.length !== articles.length) continue;
       await Imports.put(ctx.data, slot, confirmed);
       if (!current()) return;
       opts.accept(fresh, confirmed);

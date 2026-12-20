@@ -54,6 +54,30 @@ test("one Bot transcript includes only my own messages and keeps a late delivery
   expect(new Set(rows.map((r) => r.key)).size).toBe(rows.length);
 });
 
+test("restoring a long conversation keeps a previous article ahead of the latest recap request", () => {
+  const base = chat("source", 1, true);
+  const article = { id: "old", kind: "post_article" as const, createdAt: 12, title: "Old draft", summary: "", body: "{}", blobs: [] };
+  const task = {
+    ...base,
+    updatedAt: 164,
+    deliverables: [article],
+    events: [
+      ...base.events,
+      message(3, 12, "deliverable", { id: article.id }),
+      ...Array.from({ length: 130 }, (_, i) => message(i + 4, i + 13, "assistant", { text: String(i) })),
+      message(134, 150, "user", { text: "New recap", inChat: true }),
+      message(135, 164, "done", { verified: true, text: "Queued" }),
+    ],
+  };
+  const restored = parseStoredTask(task.job, serializeTask(task), "city");
+  expect(restored?.events.some((ev) => ev.kind === "deliverable")).toBe(false);
+  for (const detail of [task, restored]) {
+    const { rows } = projectChat(detail, []);
+    expect(rows.filter((row) => row.turn.kind === "deliverable").map((row) => row.order)).toEqual([12]);
+    expect(rows.at(-1)?.turn).toMatchObject({ kind: "assistant", text: "Queued" });
+  }
+});
+
 test("old installations still open one Bot without attaching unverified histories or a shared city job", () => {
   const old = chat("old", 10);
   expect(projectChat(old, [old, chat("other", 30)]).rows.map((r) => r.task.job)).toEqual(["old", "old"]);

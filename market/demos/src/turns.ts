@@ -864,11 +864,13 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
   for (const deliv of detail.deliverables) {
     if (emittedDeliverableIds.has(deliv.id)) continue;
     emittedDeliverableIds.add(deliv.id);
-    turns.push({
+    const at = deliv.createdAt || detail.updatedAt;
+    const next = turns.findIndex((turn) => turn.at > at);
+    turns.splice(next < 0 ? turns.length : next, 0, {
       id: `deliv-${deliv.id}`,
       kind: "deliverable",
       seq: detail.events.at(-1)?.seq ?? 1,
-      at: deliv.createdAt || detail.updatedAt,
+      at,
       deliverable: deliv,
     });
   }
