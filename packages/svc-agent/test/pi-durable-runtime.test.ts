@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { createRegistry, defineExtension, Harness, type TaskId, UsageDoc } from "@earendil-works/pi-durable";
+import { createRegistry, defineExtension, GenerationTask, Harness, hook, type TaskId, UsageDoc } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { deliver, Storage as HostStorage, staticKeys } from "@pol/host";
 import { asObject, memoryQuota } from "@pol/svc-kit";
@@ -592,22 +592,20 @@ test("tool_search discovers deferred Pol app tools on demand, codemode orchestra
   installPolDurableSuite({
     registry,
     quota: { meter, payerOf: () => ALICE },
-    delivery: {
-      verify(answer) {
-        yieldChecks++;
-        const text = answer.content
-          .filter((b): b is { type: "text"; text: string } => b.type === "text")
-          .map((b) => b.text)
-          .join("\n");
-        if (yieldChecks === 1 && !text.includes("[CITATION:ev-1]")) {
-          return "Missing required event citation tag [CITATION:ev-1]; append it before finishing.";
-        }
-        return undefined;
-      },
-    },
     extraExtensions: [
       defineExtension({
         name: "pol.deferred-apps",
+        hooks: [
+          hook(GenerationTask, {
+            async onYield(answer) {
+              yieldChecks++;
+              const cited = answer.content.some((b) => b.type === "text" && b.text.includes("[CITATION:ev-1]"));
+              if (yieldChecks === 1 && !cited)
+                return { kind: "continue", continue: "Missing required event citation tag [CITATION:ev-1]. Append it before finishing." };
+              return undefined;
+            },
+          }),
+        ],
         tools: bridgePolToolsToDurable({
           tools: deferredTools,
           deferPredicate: () => true,

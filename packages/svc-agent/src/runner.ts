@@ -399,10 +399,6 @@ interface TurnExecutionScope {
   memoryQueries?: Map<string, Record<string, unknown>>;
   toolRecovery?: ToolResultRecovery;
   toolRepeat?: { sig: string; count: number } | undefined;
-  pendingYieldOutcome?: {
-    readonly ok: boolean;
-    readonly text: string;
-  };
   streamDraft?: string;
 
   readonly runId: string;
@@ -1829,40 +1825,6 @@ export class AgentRunner {
         registry,
         enableCodemode: true,
         resolveToolRecovery: (sessionKey) => this.active.get(sessionKey)?.toolRecovery,
-        delivery: {
-          verify: async (answer, api, context) => {
-            const meta = await api.snapshot(PolSessionMetaDoc, api.conversationId, context);
-            const jobId = this.resolveJobIdForConversation(api.conversationId, meta);
-            if (!jobId) return undefined;
-            const activeScope = this.active.get(jobId);
-            if (!activeScope) return undefined;
-            const job = this.store.getJob(jobId);
-            if (!job) return undefined;
-            const reply = extractAssistantText(answer);
-            if (answer.stopReason === "length") {
-              activeScope.pendingYieldOutcome = { ok: false, text: reply };
-              return undefined;
-            }
-            const recap = this.store.recap(jobId);
-            const editorialAuthorized =
-              !recap || (Boolean(this.storage) && isPersonalBotOwner(this.city, job.asker, job.owner, this.isCoordinator));
-            if (!editorialAuthorized) {
-              activeScope.pendingYieldOutcome = { ok: false, text: reply };
-              return undefined;
-            }
-            const gardenDoc = await snapshotGardenDoc(api, api.conversationId, job.plugins, context);
-            const verdict = this.checkDeliveryFor(job, reply, gardenDoc?.pending);
-            const articles = recap ? recapArticles(job.deliverables, recap) : undefined;
-            const text =
-              recap && verdict.ok
-                ? (articles?.length ?? 0) > 1
-                  ? "Both language editions are ready for review."
-                  : "The article draft is ready for review."
-                : reply;
-            activeScope.pendingYieldOutcome = { ok: verdict.ok, text };
-            return undefined;
-          },
-        },
         quota: {
           meter: this.meter,
           ...(this.ledger ? { ledger: this.ledger } : {}),
@@ -6018,8 +5980,6 @@ export class AgentRunner {
             }
             if (!AssistantEntry.is(entry) || msg.role !== "assistant") continue;
             if (msg.stopReason === "error" || msg.stopReason === "aborted") failedEntry = entry.id;
-            const yieldOutcome = activeTurn.pendingYieldOutcome;
-            delete activeTurn.pendingYieldOutcome;
             if ((msg.stopReason === "error" || msg.stopReason === "aborted") && msg.content.length === 0) {
               continue;
             }
@@ -6063,19 +6023,15 @@ export class AgentRunner {
               );
               continue;
             }
-            if (yieldOutcome?.ok) {
-              this.store.appendEvent(
-                job.id,
-                "assistant",
-                {
-                  ...basePayload,
-                  ...(yieldOutcome.text === rawText ? { durableConversation } : { text: yieldOutcome.text }),
-                  calls: 0,
-                  verified: true,
-                },
-                at,
-              );
-            }
+            if (
+              item.hadSteer &&
+              !editorialRun &&
+              !current.plugins?.includes("garden") &&
+              changes.some((c) => c.type === "submission" && c.value.status === "done" && c.value.answer === entry.id) &&
+              changes.some((c) => c.type === "entry" && c.value.conversationId === conv.id && c.value.model?.[0]?.role === "user") &&
+              this.checkDeliveryFor(current, rawText).ok
+            )
+              this.store.appendEvent(job.id, "assistant", { ...basePayload, durableConversation, calls: 0, verified: true }, at);
           }
         },
         end: (end) => {
@@ -6284,7 +6240,24 @@ export class AgentRunner {
 
         const answerId = reply?.ref.entryId;
         const answer = reply && finalText === rawFinalText && finalText ? reply.ref : finalText;
-        if (verdict.ok && finalText.trim() !== "") {
+        const showAnswer = () => {
+          if (!finalText.trim() || this.store.hasShownAnswer(job.id, answerId)) return;
+          this.store.appendEvent(
+            job.id,
+            "assistant",
+            {
+              ...(answerId !== undefined ? { entryId: answerId } : {}),
+              ...(typeof answer === "string" ? { text: answer } : { durableConversation: answer.conversationId }),
+              step: postTurnJob.stepsUsed,
+              tokens: reply?.message.usage.totalTokens ?? postTurnJob.tokensUsed,
+              calls: 0,
+              verified: true,
+            },
+            this.now(),
+          );
+        };
+        if (!recap && verdict.ok && finalText.trim() !== "") {
+          showAnswer();
           this.store.updateJob(job.id, { text: answer, updatedAt: this.now() });
         }
         activeTurn.timing.mark(finalText ? "final" : "artifact");
@@ -6319,21 +6292,7 @@ export class AgentRunner {
           return;
         }
 
-        if (finalText.trim() && !this.store.hasShownAnswer(job.id, answerId)) {
-          this.store.appendEvent(
-            job.id,
-            "assistant",
-            {
-              ...(answerId !== undefined ? { entryId: answerId } : {}),
-              ...(typeof answer === "string" ? { text: answer } : { durableConversation: answer.conversationId }),
-              steps: postCkptJob.stepsUsed,
-              tokens: postCkptJob.tokensUsed,
-              calls: 0,
-              verified: true,
-            },
-            at,
-          );
-        }
+        if (recap) showAnswer();
         if (hasQueuedFollowup) return;
         this.store.finishJob(job.id, { state: "done", steps: postCkptJob.stepsUsed, tokens: postCkptJob.tokensUsed, verified: true }, at, {
           text: answer,

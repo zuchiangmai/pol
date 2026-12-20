@@ -1187,6 +1187,13 @@ test.each([false, true])("keeps follow-ups after the current answer across a que
   await h.runner.drain();
   expect(h.prompts).toEqual(["Draft it", "Draft it", "Draft it", "Summarize it"]);
   expect(h.userTurns.at(-1)).toEqual(["Draft it", "Summarize it"]);
+  const { events } = await h.runner.get(asker, job);
+  const answers = events
+    .filter((e) => e.kind === "assistant")
+    .map((e) => JSON.parse(e.data))
+    .filter((a) => a.verified);
+  expect(answers.map((answer) => answer.text)).toEqual(["Done Draft it", "Done Summarize it"]);
+  expect(new Set(answers.map((answer) => answer.entryId)).size).toBe(2);
 });
 
 test.each(["new", "replace", "home"])("the next read uses the mid-run attachment (%s)", async (mode) => {
