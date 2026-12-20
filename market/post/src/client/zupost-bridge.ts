@@ -1254,7 +1254,7 @@ function collectArchiveDraftSummaries(snap: PostSnapshot, deckArticles?: Readonl
   });
 }
 
-function bridgeDraft(snap: PostSnapshot, draft: PostDraft, byId: ReadonlyMap<string, PostDraft>) {
+function bridgeDraft(snap: PostSnapshot, draft: PostDraft, byId: ReadonlyMap<string, PostDraft>): CityDraftSummary {
   let identity = draftEntity(snap, draft.targets);
   const summary = mapDraftForZuPost(draft, byId);
   if (!draft.targets.length && summary.editionIds) {
@@ -1277,7 +1277,7 @@ function bridgeDraft(snap: PostSnapshot, draft: PostDraft, byId: ReadonlyMap<str
   )
     return mapped;
   const { bot, source, revision, received } = fill;
-  return { ...mapped, owner: "me", entityId: "me:" + snap.me, autoFill: { bot, source, revision, received } };
+  return { ...mapped, owner: "me", entityId: `me:${snap.me}`, autoFill: { bot, source, revision, received } };
 }
 
 export function buildZuPostCityPayload(
