@@ -22,7 +22,7 @@ test("loads all upstream labels and disjoint Chinese cases with both rubrics", (
     expect(flags["does-the-job"].rubric).not.toBe(judge.rubric);
     expect(flags).toMatchObject({ "several-messages": true, headings: false, page: true, "message-over-600-chars": false });
   }
-  expect(observe(exampleScenario, { text: "# Plan\n" + "a".repeat(600) })).toMatchObject({
+  expect(observe(exampleScenario, { text: `# Plan\n${"a".repeat(600)}` })).toMatchObject({
     headings: true,
     "message-over-600-chars": true,
   });

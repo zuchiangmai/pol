@@ -28,3 +28,7 @@ node scripts/agent-eval/probes.ts --run "$reports/second.json" > "$reports/secon
 ```sh
 node scripts/agent-eval/probes.ts "$reports/first.json"
 ```
+
+## Reply style
+
+[The bilingual reply suite](reply-style/README.md) runs separately from the 50 business scenarios. Its offline checks exercise the Pi and Demos path with synthetic data. A separate budgeted command produces paired model evidence.
