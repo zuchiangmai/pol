@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { posix } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { gzipSync } from "node:zlib";
@@ -1099,8 +1099,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
   const runSshChecked = (entry: SessionEntry, token: string, inner: string, signal: AbortSignal, label: string): Promise<string> =>
     runSshVmChecked(entry.vmName, token, inner, signal, label);
 
-  function verifyBytes(path: string, bytes: Uint8Array) {
-    const expected = createHash("sha256").update(bytes).digest("hex");
+  function verifyBytes(path: string, expected: string) {
     return `digest=$(if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi < ${shellQuote(path)}) && test "\${digest%% *}" = "${expected}"`;
   }
 
@@ -1120,7 +1119,8 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
   async function matchingFiles(
     files: readonly {
       readonly absPath: string;
-      readonly bytes: Uint8Array;
+      readonly digest: string;
+      readonly hostMeta: boolean;
       readonly reuseIfUnchanged: boolean;
     }[],
     send: (body: string) => Promise<string>,
@@ -1137,9 +1137,9 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       scriptBytes = 0;
     };
     for (const [i, file] of files.entries()) {
-      if (!file.reuseIfUnchanged) continue;
+      if (!file.reuseIfUnchanged || file.hostMeta) continue;
       const path = shellQuote(file.absPath);
-      const check = `if ${stageGuards([file.absPath])} && test -f ${path} && ${verifyBytes(file.absPath, file.bytes)}; then echo ${i}; fi\n`;
+      const check = `if ${stageGuards([file.absPath])} && test -f ${path} && ${verifyBytes(file.absPath, file.digest)}; then echo ${i}; fi\n`;
       const bytes = Buffer.byteLength(shellQuote(check));
       if (bytes > STAGE_BASE64_CHUNK_BYTES) continue;
       if (scriptBytes + bytes > STAGE_BASE64_CHUNK_BYTES) await flush();
@@ -1152,22 +1152,13 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
 
   const transferLimit = 8;
   async function transferBatch<T>(items: readonly T[], limit: number, send: (item: T, index: number) => Promise<unknown>) {
-    const pending = items.entries();
-    let failed = false;
-    const write = async () => {
-      try {
-        for (const [index, item] of pending) {
-          if (failed) return;
-          await send(item, index);
-        }
-      } catch (error) {
-        failed = true;
-        throw error;
-      }
-    };
-    const sent = await Promise.allSettled(Array.from({ length: Math.min(limit, items.length) }, write));
-    const failure = sent.find((res) => res.status === "rejected");
-    if (failure) throw failure.reason;
+    const queue = new PQueue({ concurrency: limit });
+    queue.addEventListener("error", () => queue.clear(), { once: true });
+    try {
+      await queue.addAll(items.map((item, index) => () => send(item, index)));
+    } finally {
+      await queue.onPendingZero();
+    }
   }
 
   function writeParts(
@@ -1368,153 +1359,103 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     ): Promise<void> {
       const key = sessionId.trim();
       if (!key) throw new Error("stageFiles requires a non-empty sessionId");
-      const clearDirsRaw = files.flatMap((file) => file.clearDirs ?? []);
-      const clearResolved = [...new Set(clearDirsRaw)].map((dir) => resolveSandboxFilePath(dir));
-      const ensureDirsRaw = files.flatMap((file) => file.ensureDirs ?? []);
-      const ensureResolved = [...new Set(ensureDirsRaw)].map((dir) => resolveSandboxFilePath(dir));
-      if (files.length === 0 && clearResolved.length === 0 && ensureResolved.length === 0) return;
+      if (files.length === 0) return;
+      const clearPaths = [...new Set(files.flatMap((file) => file.clearDirs ?? []))].map((dir) => resolveSandboxFilePath(dir).absPath);
+      const ensurePaths = [...new Set(files.flatMap((file) => file.ensureDirs ?? []))].map((dir) => resolveSandboxFilePath(dir).absPath);
+      const preparePaths = [...clearPaths, ...ensurePaths];
+      const cleared = (path: string) => clearPaths.some((dir) => path === dir || path.startsWith(`${dir}/`));
       const preparedFiles = files.map((file) => {
         const path = resolveSandboxFilePath(file.path);
-        const cleared = clearResolved.some((dir) => path.absPath === dir.absPath || path.absPath.startsWith(`${dir.absPath}/`));
-        return { ...path, bytes: file.bytes, reuseIfUnchanged: file.reuseIfUnchanged === true && !cleared };
+        return {
+          ...path,
+          bytes: file.bytes,
+          digest: sha256HexOf(file.bytes),
+          hostMeta: isHostMetaPath(path.relPath),
+          reuseIfUnchanged: file.reuseIfUnchanged === true && !cleared(path.absPath),
+        };
       });
-      const shouldPack =
-        clearResolved.length > 0 ||
-        ensureResolved.length > 0 ||
-        files.some((file) => file.clearDirs !== undefined || file.ensureDirs !== undefined || file.path.startsWith(".pol/"));
+      const shouldPack = files.some(
+        (file) => file.clearDirs !== undefined || file.ensureDirs !== undefined || file.path.startsWith(".pol/"),
+      );
       const effectiveAllowNet = allowNet === false || sessions.get(key)?.egress === "none" ? false : allowNet;
       const cfg = readVmConfig(effectiveAllowNet);
       const entry = await acquireSession(key, cfg, timeoutMs, signal);
       const guard = combineSignals(timeoutMs, signal);
       const send = (body: string) => runSshChecked(entry, cfg.token, body, guard.signal, "stageFiles");
       try {
-        for (const dir of clearResolved) {
-          for (const cachedPath of [...entry.hostMetaDigests.keys()]) {
-            if (cachedPath === dir.absPath || cachedPath.startsWith(`${dir.absPath}/`)) {
-              entry.hostMetaDigests.delete(cachedPath);
-            }
-          }
+        for (const path of entry.hostMetaDigests.keys()) {
+          if (cleared(path)) entry.hostMetaDigests.delete(path);
         }
         const unique = new Set(preparedFiles.map((item) => item.absPath)).size === preparedFiles.length;
-        const hostDigests = new Map<number, string>();
-        const hostMatches = new Set<number>();
-        if (unique) {
-          for (const [i, item] of preparedFiles.entries()) {
-            if (!isHostMetaPath(item.relPath)) continue;
-            const hex = createHash("sha256").update(item.bytes).digest("hex");
-            hostDigests.set(i, hex);
-            if (item.reuseIfUnchanged && entry.hostMetaDigests.get(item.absPath) === hex) {
-              hostMatches.add(i);
-            }
-          }
-        }
-        const remoteCheck = unique
-          ? await matchingFiles(
-              preparedFiles.map((item) => (isHostMetaPath(item.relPath) ? { ...item, reuseIfUnchanged: false } : item)),
-              send,
-            )
-          : new Set<number>();
-        const matches = new Set<number>([...hostMatches, ...remoteCheck]);
-        const rawPrepared = preparedFiles.filter((_, i) => !matches.has(i));
-        if (rawPrepared.length === 0 && clearResolved.length === 0 && ensureResolved.length === 0) return;
+        const matches = unique ? await matchingFiles(preparedFiles, send) : new Set<number>();
+        const pending = preparedFiles.filter((file, index) =>
+          file.hostMeta
+            ? !unique || !file.reuseIfUnchanged || entry.hostMetaDigests.get(file.absPath) !== file.digest
+            : !matches.has(index),
+        );
+        if (pending.length === 0 && preparePaths.length === 0) return;
         const recordHostMeta = () => {
-          for (const [i, item] of preparedFiles.entries()) {
-            if (!isHostMetaPath(item.relPath)) continue;
-            const hex = hostDigests.get(i) ?? createHash("sha256").update(item.bytes).digest("hex");
-            entry.hostMetaDigests.set(item.absPath, hex);
+          for (const item of pending) {
+            if (item.hostMeta) entry.hostMetaDigests.set(item.absPath, item.digest);
           }
         };
-        const stageChunkedFile = async (
-          item: {
-            readonly absPath: string;
-            readonly dirPath: string;
-            readonly bytes: Uint8Array;
-            readonly b64: string;
-            readonly gzipped: boolean;
-          },
-          perFileLimit: number,
-        ): Promise<void> => {
-          const chunks = splitBase64Chunks(item.b64);
+
+        type PreparedFile = (typeof preparedFiles)[number];
+        const encode = (item: PreparedFile) => {
+          const gz = shouldPack && item.bytes.byteLength > 128 ? gzipSync(item.bytes, { level: 9 }) : undefined;
+          const gzipped = gz !== undefined && gz.byteLength < item.bytes.byteLength;
+          const b64 = Buffer.from(gzipped ? gz : item.bytes).toString("base64");
           const stage = `${item.dirPath}/.pol-stage-${randomUUID()}`;
-          const gzStage = `${stage}.gz`;
           const temp = shellQuote(stage);
-          const tempGz = shellQuote(gzStage);
           const dest = shellQuote(item.absPath);
-          const guards = stageGuards(item.gzipped ? [item.absPath, stage, gzStage] : [item.absPath, stage]);
+          const commit = `${verifyBytes(stage, item.digest)} && test ! -d ${dest} && mv -f ${temp} ${dest}`;
+          return { ...item, stage, temp, b64, gzipped, commit };
+        };
+        type EncodedEntry = ReturnType<typeof encode>;
+        const writeInline = (item: EncodedEntry) =>
+          `printf %s ${shellQuote(item.b64)} | base64 -d${item.gzipped ? " | gzip -dc" : ""} > ${item.temp} && ${item.commit}`;
+
+        const stageChunkedFile = async (item: EncodedEntry, perFileLimit: number) => {
+          const { temp, stage, gzipped, commit } = item;
+          const upload = gzipped ? `${stage}.gz` : stage;
+          const dest = shellQuote(upload);
+          const guards = stageGuards([item.absPath, stage, upload]);
           const guardedSend = (script: string) => send(`${guards} && ${script}`);
           const setup = `${ENSURE_WORKSPACE_SH} && mkdir -p ${shellQuote(item.dirPath)} && umask 077 && set -C`;
-          const commit = `${verifyBytes(stage, item.bytes)} && test ! -d ${dest} && mv -f ${temp} ${dest}`;
           try {
-            if (chunks.length < 2) {
-              const decode = item.gzipped
-                ? `printf %s ${shellQuote(chunks[0] ?? "")} | base64 -d | gzip -dc > ${temp}`
-                : `printf %s ${shellQuote(chunks[0] ?? "")} | base64 -d > ${temp}`;
-              await guardedSend(`${setup} && ${decode} && ${commit}`);
-            } else if (item.gzipped) {
-              await guardedSend(`${setup} && : > ${tempGz}`);
-              await writeParts(chunks, gzStage, (STAGE_BASE64_CHUNK_BYTES * 3) / 4, guardedSend, perFileLimit);
-              await guardedSend(`gzip -dc ${tempGz} > ${temp} && rm -f ${tempGz} && ${commit}`);
-            } else {
-              await guardedSend(`${setup} && : > ${temp}`);
-              await writeParts(chunks, stage, (STAGE_BASE64_CHUNK_BYTES * 3) / 4, guardedSend, perFileLimit);
-              await guardedSend(commit);
+            if (item.b64.length <= STAGE_BASE64_CHUNK_BYTES) {
+              await guardedSend(`${setup} && ${writeInline(item)}`);
+              return;
             }
+            await guardedSend(`${setup} && : > ${dest}`);
+            await writeParts(splitBase64Chunks(item.b64), upload, (STAGE_BASE64_CHUNK_BYTES * 3) / 4, guardedSend, perFileLimit);
+            await guardedSend(gzipped ? `gzip -dc ${dest} > ${temp} && rm -f ${dest} && ${commit}` : commit);
           } catch (error) {
-            await guardedSend(item.gzipped ? `rm -f ${temp} ${tempGz}` : `rm -f ${temp}`).catch(() => undefined);
+            await guardedSend(gzipped ? `rm -f ${temp} ${dest}` : `rm -f ${temp}`).catch(() => undefined);
             throw error;
           }
         };
 
         if (!shouldPack) {
-          const limit = unique ? Math.min(4, rawPrepared.length) : 1;
-          await transferBatch(rawPrepared, limit, (item) =>
-            stageChunkedFile(
-              { ...item, b64: Buffer.from(item.bytes).toString("base64"), gzipped: false },
-              Math.floor(transferLimit / limit),
-            ),
-          );
+          const limit = unique ? Math.min(4, pending.length) : 1;
+          await transferBatch(pending, limit, (item) => stageChunkedFile(encode(item), Math.floor(transferLimit / limit)));
           recordHostMeta();
           return;
         }
 
-        const deduped = new Map<
-          string,
-          {
-            readonly relPath: string;
-            readonly absPath: string;
-            readonly dirPath: string;
-            readonly bytes: Uint8Array;
-          }
-        >();
-        for (const item of rawPrepared) {
+        const deduped = new Map<string, PreparedFile>();
+        for (const item of pending) {
           deduped.delete(item.absPath);
           deduped.set(item.absPath, item);
         }
-        const prepared = [...deduped.values()];
-        type EncodedEntry = {
-          readonly absPath: string;
-          readonly dirPath: string;
-          readonly bytes: Uint8Array;
-          readonly b64: string;
-          readonly gzipped: boolean;
-        };
         const small: EncodedEntry[] = [];
         const large: EncodedEntry[] = [];
-        for (const item of prepared) {
-          const gz = item.bytes.byteLength > 128 ? gzipSync(item.bytes, { level: 9 }) : undefined;
-          const useGz = gz !== undefined && gz.byteLength < item.bytes.byteLength;
-          const wireBytes = useGz ? gz : item.bytes;
-          const b64 = Buffer.from(wireBytes).toString("base64");
-          if (b64.length <= BUNDLE_SINGLE_FILE_MAX_B64) {
-            small.push({ ...item, b64, gzipped: useGz });
-          } else {
-            large.push({ ...item, b64, gzipped: useGz });
-          }
+        for (const item of deduped.values()) {
+          const encoded = encode(item);
+          if (encoded.b64.length <= BUNDLE_SINGLE_FILE_MAX_B64) small.push(encoded);
+          else large.push(encoded);
         }
 
-        const clearPaths = clearResolved.map((d) => d.absPath);
-        const ensurePaths = ensureResolved.map((d) => d.absPath);
-        const preparePaths = [...clearPaths, ...ensurePaths];
         const clearPart = clearPaths.length ? ` && rm -rf -- ${clearPaths.map(shellQuote).join(" ")}` : "";
 
         const buildBatchScript = (
@@ -1524,20 +1465,9 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
           const guards = stageGuards([...(includeClear ? preparePaths : []), ...batch.map((item) => item.absPath)]);
           const extraDirs = includeClear ? ensurePaths : [];
           const dirs = [...new Set([...extraDirs, ...batch.map((item) => item.dirPath)])].map(shellQuote).join(" ");
-          const temps: string[] = [];
-          const steps: string[] = [];
-          for (const item of batch) {
-            const stage = `${item.dirPath}/.pol-stage-${randomUUID()}`;
-            const temp = shellQuote(stage);
-            const dest = shellQuote(item.absPath);
-            temps.push(temp);
-            const decodeCmd = item.gzipped
-              ? `printf %s ${shellQuote(item.b64)} | base64 -d | gzip -dc > ${temp}`
-              : `printf %s ${shellQuote(item.b64)} | base64 -d > ${temp}`;
-            steps.push(`${decodeCmd} && ${verifyBytes(stage, item.bytes)} && test ! -d ${dest} && mv -f ${temp} ${dest}`);
-          }
-          const script = `${guards} && ${ENSURE_WORKSPACE_SH}${includeClear ? clearPart : ""} && mkdir -p ${dirs} && umask 077 && set -C && ${steps.join(" && ")}`;
-          return { script, cleanup: `${guards} && rm -f ${temps.join(" ")}` };
+          const steps = batch.map(writeInline).join(" && ");
+          const script = `${guards} && ${ENSURE_WORKSPACE_SH}${includeClear ? clearPart : ""} && mkdir -p ${dirs} && umask 077 && set -C && ${steps}`;
+          return { script, cleanup: `${guards} && rm -f ${batch.map((item) => item.temp).join(" ")}` };
         };
 
         if (small.length === 0 && preparePaths.length > 0) {

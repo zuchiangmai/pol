@@ -1,25 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import {
-  chmodSync,
-  copyFileSync,
-  cpSync,
-  existsSync,
-  linkSync,
-  lstatSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  readlinkSync,
-  renameSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import * as fs from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, type PlatformPath, posix } from "node:path";
-import { zstdCompressSync, zstdDecompressSync } from "node:zlib";
+import * as path from "node:path";
+import * as zlib from "node:zlib";
 import type { Storage } from "@pol/host";
 import { asArray, asObject } from "@pol/svc-kit";
 import { Cid, DRISL, decode, RAW, resolvePath, toHex } from "@pol/zu";
@@ -27,6 +11,7 @@ import { CACHE_DIRECTORY_SIGNATURE, MAX_CACHE_DIRECTORY_TAG_BYTES, shellQuote, s
 import { classifyRecordScope } from "./record-scope.ts";
 import { isPrivateRecordType, type KeptBlobRef } from "./tools.ts";
 
+const { dirname, join, posix } = path;
 const WORKSPACE_CID_MIN_BYTES = 65_536;
 export const MAX_WORKSPACE_TRANSFER_BYTES = 104_857_600;
 export const MAX_WORKSPACE_ARCHIVE_ENTRIES = 16_384;
@@ -89,7 +74,7 @@ function rawCidFromSha256Hex(sha256Hex: string): Cid {
   return Cid.fromBytes(raw);
 }
 
-function normalizeWorkspaceRelPath(rawPath: string): string {
+function normalizeWorkspaceRelPath(rawPath: string, paths: path.PlatformPath): string {
   const trimmed = rawPath
     .trim()
     .replace(/^(?:\.\/)+/, "")
@@ -100,7 +85,7 @@ function normalizeWorkspaceRelPath(rawPath: string): string {
   if (trimmed.startsWith("/") || trimmed.split("/").includes("..")) {
     throw new Error(`workspace path "${rawPath}" escapes /workspace`);
   }
-  const normalized = posix.normalize(trimmed);
+  const normalized = paths.normalize(trimmed);
   if (
     normalized === "." ||
     normalized === ".." ||
@@ -122,7 +107,7 @@ function readHostBlobBytes(storage: Storage | undefined, cid: Cid): Uint8Array |
   if (cid.codec === DRISL) return storage.block(cid);
   try {
     const file = join(storage.root, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString());
-    return existsSync(file) ? new Uint8Array(readFileSync(file)) : undefined;
+    return fs.existsSync(file) ? new Uint8Array(fs.readFileSync(file)) : undefined;
   } catch {
     return undefined;
   }
@@ -180,11 +165,11 @@ function inspectHostBlobAccess(
 function writeFallbackHostBlob(storage: Storage, bytes: Uint8Array): KeptBlobRef {
   const cid = Cid.of(RAW, bytes);
   const target = join(storage.root, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString());
-  if (!existsSync(target)) {
-    mkdirSync(dirname(target), { recursive: true });
+  if (!fs.existsSync(target)) {
+    fs.mkdirSync(dirname(target), { recursive: true });
     const tmp = `${target}.tmp.${Math.random().toString(16).slice(2)}`;
-    writeFileSync(tmp, bytes, { mode: 0o444 });
-    renameSync(tmp, target);
+    fs.writeFileSync(tmp, bytes, { mode: 0o444 });
+    fs.renameSync(tmp, target);
   }
   return { cid: cid.toString(), size: bytes.byteLength };
 }
@@ -195,7 +180,7 @@ interface ValidatedTarInfo {
   readonly hasTeamRoots: boolean;
 }
 
-const inspectTarArchive = (tarBytes: Uint8Array, maxBytes: number, posixPath: PlatformPath, maxEntries = 16_384): ValidatedTarInfo => {
+const inspectTarArchive = (tarBytes: Uint8Array, maxBytes: number, posixPath: path.PlatformPath, maxEntries = 16_384): ValidatedTarInfo => {
   if (tarBytes.byteLength < 512 || tarBytes.byteLength > maxBytes || tarBytes.byteLength % 512 !== 0) {
     throw new Error("invalid tar archive size");
   }
@@ -578,48 +563,35 @@ const inspectTarArchive = (tarBytes: Uint8Array, maxBytes: number, posixPath: Pl
   return { cleanTar, ...(manifestJson !== undefined ? { manifestJson } : {}), hasTeamRoots };
 };
 
-interface PortableTransferDeps {
-  readonly execFileSync: typeof execFileSync;
-  readonly createHash: typeof createHash;
-  readonly fs: {
-    readonly chmodSync: typeof chmodSync;
-    readonly copyFileSync: typeof copyFileSync;
-    readonly cpSync: typeof cpSync;
-    readonly existsSync: typeof existsSync;
-    readonly linkSync: typeof linkSync;
-    readonly lstatSync: typeof lstatSync;
-    readonly mkdirSync: typeof mkdirSync;
-    readonly mkdtempSync: typeof mkdtempSync;
-    readonly readdirSync: typeof readdirSync;
-    readonly readFileSync: typeof readFileSync;
-    readonly readlinkSync: typeof readlinkSync;
-    readonly renameSync: typeof renameSync;
-    readonly rmSync: typeof rmSync;
-    readonly symlinkSync: typeof symlinkSync;
-    readonly writeFileSync: typeof writeFileSync;
+const transferLimits = {
+  maxBytes: MAX_WORKSPACE_TRANSFER_BYTES,
+  maxEntries: MAX_WORKSPACE_ARCHIVE_ENTRIES,
+  minCidBytes: WORKSPACE_CID_MIN_BYTES,
+  cacheSig: CACHE_DIRECTORY_SIGNATURE,
+  maxTagBytes: MAX_CACHE_DIRECTORY_TAG_BYTES,
+};
+
+const transferTools = {
+  fs,
+  path,
+  zlib,
+  execFileSync,
+  createHash,
+  validateTar: inspectTarArchive,
+  normalizePath: normalizeWorkspaceRelPath,
+  isExternalizable: isExternalizableWorkspacePath,
+  writableDirs: ensureOwnerWritableDirs,
+};
+
+type PortableTransferDeps = typeof transferLimits &
+  typeof transferTools & {
+    readonly fetchFn: typeof fetch;
+    readonly signal?: AbortSignal;
+    readonly workspaceDir: string;
+    readonly tmpRoot: string;
+    readonly endpoint: WorkspaceTransfer;
+    readonly skipFile?: (rel: string, isDir: boolean) => boolean;
   };
-  readonly path: {
-    readonly dirname: typeof dirname;
-    readonly join: typeof join;
-    readonly posix: PlatformPath;
-  };
-  readonly zlib: {
-    readonly zstdCompressSync: typeof zstdCompressSync;
-    readonly zstdDecompressSync: typeof zstdDecompressSync;
-  };
-  readonly fetchFn: typeof fetch;
-  readonly signal?: AbortSignal;
-  readonly workspaceDir: string;
-  readonly tmpRoot: string;
-  readonly endpoint: WorkspaceTransfer;
-  readonly maxBytes: number;
-  readonly maxEntries: number;
-  readonly minCidBytes: number;
-  readonly cacheSig: string;
-  readonly maxTagBytes: number;
-  readonly validateTar: typeof inspectTarArchive;
-  readonly skipFile?: (rel: string, isDir: boolean) => boolean;
-}
 
 const runPortableWorkspaceTransfer = async (deps: PortableTransferDeps): Promise<void> => {
   const { fs, path: p, zlib, endpoint, maxBytes, maxEntries, minCidBytes, cacheSig, maxTagBytes } = deps;
@@ -628,21 +600,6 @@ const runPortableWorkspaceTransfer = async (deps: PortableTransferDeps): Promise
   const tarEnv = { ...process.env, COPYFILE_DISABLE: "1" };
   const cidManifest = ".pol/cid-files.json";
   const sha256 = (buf: Uint8Array): string => deps.createHash("sha256").update(buf).digest("hex");
-  const isExt = (rel: string): boolean => rel !== ".pi" && !rel.startsWith(".pi/") && rel !== ".pol" && !rel.startsWith(".pol/");
-  const normRel = (raw: unknown): string => {
-    const t = String(raw ?? "")
-      .trim()
-      .replace(/^(?:\.\/)+/, "")
-      .replace(/\/+$/, "");
-    if (!t || t === "." || t.includes("\u0000") || t.startsWith("/") || t.split("/").includes("..")) {
-      throw new Error("invalid workspace relative path");
-    }
-    const n = p.posix.normalize(t);
-    if (n === "." || n === ".." || n.startsWith("/") || n.startsWith("../") || n.includes("/../")) {
-      throw new Error("escaped workspace path");
-    }
-    return n;
-  };
   const noSymAnc = (root: string, rel: string): void => {
     const parts = rel.split("/");
     let cur = root;
@@ -655,18 +612,6 @@ const runPortableWorkspaceTransfer = async (deps: PortableTransferDeps): Promise
       }
     }
   };
-  const writableDirs = (root: string): void => {
-    if (!fs.existsSync(root)) return;
-    for (const ent of fs.readdirSync(root, { withFileTypes: true })) {
-      const full = p.join(root, ent.name);
-      const st = fs.lstatSync(full, { throwIfNoEntry: false });
-      if (st?.isDirectory()) {
-        if ((st.mode & 0o700) !== 0o700) fs.chmodSync(full, (st.mode & 0o777) | 0o700);
-        writableDirs(full);
-      }
-    }
-  };
-
   if (endpoint.mode === "pull" || endpoint.mode === "disk") {
     const reqInit = deps.signal ? { method: "GET", headers: authHeaders, signal: deps.signal } : { method: "GET", headers: authHeaders };
     let archiveBytes: Uint8Array;
@@ -702,7 +647,7 @@ const runPortableWorkspaceTransfer = async (deps: PortableTransferDeps): Promise
         maxBuffer: maxBytes,
         stdio: ["pipe", "pipe", "pipe"],
       });
-      writableDirs(stageDir);
+      deps.writableDirs(stageDir, fs, p);
       const mf = p.join(stageDir, ".pol", "cid-files.json");
       if (fs.existsSync(mf)) {
         let parsed: { files?: unknown[] } | undefined;
@@ -721,11 +666,11 @@ const runPortableWorkspaceTransfer = async (deps: PortableTransferDeps): Promise
           if (!cid || !/^[0-9a-f]{64}$/.test(itemSha) || size < 0 || size > maxBytes) continue;
           let rel: string;
           try {
-            rel = normRel(item.path);
+            rel = deps.normalizePath(String(item.path ?? ""), p.posix);
           } catch {
             continue;
           }
-          if (!isExt(rel)) continue;
+          if (!deps.isExternalizable(rel)) continue;
           if (endpoint.mode === "disk") throw new Error("workspace blob transfer requires a connection");
           const bRes = await deps.fetchFn(`${baseUrl}/blob/${encodeURIComponent(cid)}`, reqInit);
           if (bRes.status === 404 && !endpoint.merge) continue;
@@ -806,7 +751,7 @@ const runPortableWorkspaceTransfer = async (deps: PortableTransferDeps): Promise
         }
       }
     } finally {
-      writableDirs(stageDir);
+      deps.writableDirs(stageDir, fs, p);
       fs.rmSync(stageDir, { recursive: true, force: true });
     }
     return;
@@ -888,7 +833,7 @@ const runPortableWorkspaceTransfer = async (deps: PortableTransferDeps): Promise
           fs.mkdirSync(p.dirname(dst), { recursive: true });
           fs.symlinkSync(fs.readlinkSync(full), dst);
         } else if (st.isFile()) {
-          if (st.size >= minCidBytes && isExt(rel)) {
+          if (st.size >= minCidBytes && deps.isExternalizable(rel)) {
             const buf = fs.readFileSync(full);
             cands.push({ path: rel, fullPath: full, dstPath: dst, sha256: sha256(buf), size: buf.byteLength, mode: st.mode & 0o777 });
           } else {
@@ -956,27 +901,9 @@ const runPortableWorkspaceTransfer = async (deps: PortableTransferDeps): Promise
     });
     if (!pushRes.ok) throw new Error(`workspace archive upload failed (${pushRes.status})`);
   } finally {
-    writableDirs(packDir);
+    deps.writableDirs(packDir, fs, p);
     fs.rmSync(packDir, { recursive: true, force: true });
   }
-};
-
-const HOST_FS_DEPS: PortableTransferDeps["fs"] = {
-  chmodSync,
-  copyFileSync,
-  cpSync,
-  existsSync,
-  linkSync,
-  lstatSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  readlinkSync,
-  renameSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
 };
 
 function decompressAndInspectTarZst(archiveBytes: Uint8Array): ValidatedTarInfo {
@@ -984,21 +911,21 @@ function decompressAndInspectTarZst(archiveBytes: Uint8Array): ValidatedTarInfo 
     throw new Error("invalid workspace archive size");
   }
   return inspectTarArchive(
-    zstdDecompressSync(archiveBytes, { maxOutputLength: MAX_WORKSPACE_TRANSFER_BYTES }),
+    zlib.zstdDecompressSync(archiveBytes, { maxOutputLength: MAX_WORKSPACE_TRANSFER_BYTES }),
     MAX_WORKSPACE_TRANSFER_BYTES,
     posix,
     MAX_WORKSPACE_ARCHIVE_ENTRIES,
   );
 }
 
-function ensureOwnerWritableDirs(rootDir: string): void {
-  if (!existsSync(rootDir)) return;
-  for (const ent of readdirSync(rootDir, { withFileTypes: true })) {
-    const full = join(rootDir, ent.name);
-    const st = lstatSync(full, { throwIfNoEntry: false });
+function ensureOwnerWritableDirs(rootDir: string, files: typeof fs, paths: typeof path): void {
+  if (!files.existsSync(rootDir)) return;
+  for (const ent of files.readdirSync(rootDir, { withFileTypes: true })) {
+    const full = paths.join(rootDir, ent.name);
+    const st = files.lstatSync(full, { throwIfNoEntry: false });
     if (st?.isDirectory()) {
-      if ((st.mode & 0o700) !== 0o700) chmodSync(full, (st.mode & 0o777) | 0o700);
-      ensureOwnerWritableDirs(full);
+      if ((st.mode & 0o700) !== 0o700) files.chmodSync(full, (st.mode & 0o777) | 0o700);
+      ensureOwnerWritableDirs(full, files, paths);
     }
   }
 }
@@ -1023,7 +950,7 @@ function parseCidManifestJson(raw: string): WorkspaceCidFileEntry[] {
     const mode = typeof rec.mode === "number" && Number.isInteger(rec.mode) ? rec.mode : 0o644;
     if (!rawPath || !cid || !/^[0-9a-f]{64}$/.test(sha256) || size < 0 || size > MAX_WORKSPACE_TRANSFER_BYTES) continue;
     try {
-      const path = normalizeWorkspaceRelPath(rawPath);
+      const path = normalizeWorkspaceRelPath(rawPath, posix);
       if (!isExternalizableWorkspacePath(path)) continue;
       if (rawCidFromSha256Hex(sha256).toString() !== cid) continue;
       out.push({ path, cid, sha256, size, mode });
@@ -1052,7 +979,7 @@ export function scopeBotWorkspaceArchive(archiveBytes: Uint8Array, botSubdir: st
   const isTeamArchive = hasTeamRoots || cidItems.some((item) => item.path.startsWith("bots/") || item.path.startsWith("shared/"));
   if (!isTeamArchive) return archiveBytes;
 
-  const stageDir = mkdtempSync(join(tmpdir(), "pol-scope-"));
+  const stageDir = fs.mkdtempSync(join(tmpdir(), "pol-scope-"));
   try {
     execFileSync("tar", ["--no-same-owner", "-xf", "-", "-C", stageDir], {
       input: cleanTar,
@@ -1060,14 +987,14 @@ export function scopeBotWorkspaceArchive(archiveBytes: Uint8Array, botSubdir: st
       maxBuffer: MAX_WORKSPACE_TRANSFER_BYTES,
       stdio: ["pipe", "pipe", "pipe"],
     });
-    ensureOwnerWritableDirs(stageDir);
-    rmSync(join(stageDir, ...CID_MANIFEST_REL_PATH.split("/")), { force: true });
+    ensureOwnerWritableDirs(stageDir, fs, path);
+    fs.rmSync(join(stageDir, ...CID_MANIFEST_REL_PATH.split("/")), { force: true });
     let botDir = stageDir;
     for (const part of cleanBotSubdir.split("/")) {
       botDir = join(botDir, part);
-      if (lstatSync(botDir, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error("workspace root traverses a symlink");
+      if (fs.lstatSync(botDir, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error("workspace root traverses a symlink");
     }
-    mkdirSync(botDir, { recursive: true });
+    fs.mkdirSync(botDir, { recursive: true });
     const prefix = `${cleanBotSubdir}/`;
     const scopedCids = cidItems
       .filter((item) => item.path.startsWith(prefix))
@@ -1075,22 +1002,22 @@ export function scopeBotWorkspaceArchive(archiveBytes: Uint8Array, botSubdir: st
       .filter((item) => item.path.length > 0);
     if (scopedCids.length > 0) {
       const manifestDst = join(botDir, ...CID_MANIFEST_REL_PATH.split("/"));
-      mkdirSync(dirname(manifestDst), { recursive: true });
-      writeFileSync(manifestDst, JSON.stringify({ v: 1, files: scopedCids }), { mode: 0o600 });
+      fs.mkdirSync(dirname(manifestDst), { recursive: true });
+      fs.writeFileSync(manifestDst, JSON.stringify({ v: 1, files: scopedCids }), { mode: 0o600 });
     }
     const tarBytes = execFileSync("tar", ["-cf", "-", "-C", botDir, "."], {
       env: TAR_ENV,
       maxBuffer: MAX_WORKSPACE_TRANSFER_BYTES,
       stdio: ["ignore", "pipe", "pipe"],
     });
-    const compressed = new Uint8Array(zstdCompressSync(tarBytes));
+    const compressed = new Uint8Array(zlib.zstdCompressSync(tarBytes));
     if (compressed.byteLength > MAX_WORKSPACE_TRANSFER_BYTES) {
       throw new Error("compressed workspace archive exceeds transfer limit");
     }
     return compressed;
   } finally {
-    ensureOwnerWritableDirs(stageDir);
-    rmSync(stageDir, { recursive: true, force: true });
+    ensureOwnerWritableDirs(stageDir, fs, path);
+    fs.rmSync(stageDir, { recursive: true, force: true });
   }
 }
 
@@ -1102,22 +1029,13 @@ export function executeWorkspacePull(
   signal?: AbortSignal,
 ): Promise<void> {
   return runPortableWorkspaceTransfer({
-    execFileSync,
-    createHash,
-    fs: HOST_FS_DEPS,
-    path: { dirname, join, posix },
-    zlib: { zstdCompressSync, zstdDecompressSync },
+    ...transferLimits,
+    ...transferTools,
     fetchFn,
     ...(signal ? { signal } : {}),
     workspaceDir,
     tmpRoot: tmpParentDir,
     endpoint,
-    maxBytes: MAX_WORKSPACE_TRANSFER_BYTES,
-    maxEntries: MAX_WORKSPACE_ARCHIVE_ENTRIES,
-    minCidBytes: WORKSPACE_CID_MIN_BYTES,
-    cacheSig: CACHE_DIRECTORY_SIGNATURE,
-    maxTagBytes: MAX_CACHE_DIRECTORY_TAG_BYTES,
-    validateTar: inspectTarArchive,
   });
 }
 
@@ -1128,22 +1046,13 @@ export function executeWorkspacePush(
   signal?: AbortSignal,
 ): Promise<void> {
   return runPortableWorkspaceTransfer({
-    execFileSync,
-    createHash,
-    fs: HOST_FS_DEPS,
-    path: { dirname, join, posix },
-    zlib: { zstdCompressSync, zstdDecompressSync },
+    ...transferLimits,
+    ...transferTools,
     fetchFn,
     ...(signal ? { signal } : {}),
     workspaceDir,
     tmpRoot: tmpdir(),
     endpoint,
-    maxBytes: MAX_WORKSPACE_TRANSFER_BYTES,
-    maxEntries: MAX_WORKSPACE_ARCHIVE_ENTRIES,
-    minCidBytes: WORKSPACE_CID_MIN_BYTES,
-    cacheSig: CACHE_DIRECTORY_SIGNATURE,
-    maxTagBytes: MAX_CACHE_DIRECTORY_TAG_BYTES,
-    validateTar: inspectTarArchive,
     skipFile: isExcludedWorkspaceArchivePath,
   });
 }
@@ -1153,22 +1062,20 @@ function buildVmTransferScript(): string {
     'import { execFileSync } from "node:child_process";',
     'import { createHash } from "node:crypto";',
     'import * as fs from "node:fs";',
-    'import { dirname, join, posix } from "node:path";',
-    'import { zstdCompressSync, zstdDecompressSync } from "node:zlib";',
-    `const validateTar = ${inspectTarArchive.toString()};`,
+    'import * as path from "node:path";',
+    'import * as zlib from "node:zlib";',
     `const runTransfer = ${runPortableWorkspaceTransfer.toString()};`,
     "await runTransfer({",
-    "  execFileSync, createHash, fs, path: { dirname, join, posix }, zlib: { zstdCompressSync, zstdDecompressSync },",
+    "  execFileSync, createHash, fs, path, zlib,",
+    `  ...${JSON.stringify(transferLimits)},`,
+    `  validateTar: ${inspectTarArchive.toString()},`,
+    `  normalizePath: ${normalizeWorkspaceRelPath.toString()},`,
+    `  isExternalizable: ${isExternalizableWorkspacePath.toString()},`,
+    `  writableDirs: ${ensureOwnerWritableDirs.toString()},`,
     "  fetchFn: fetch,",
     '  workspaceDir: process.env.POL_XFER_WS || "/workspace",',
     '  tmpRoot: process.env.POL_XFER_TMP || "/tmp",',
     '  endpoint: JSON.parse(process.env.POL_XFER_JSON || "{}"),',
-    `  maxBytes: ${MAX_WORKSPACE_TRANSFER_BYTES},`,
-    `  maxEntries: ${MAX_WORKSPACE_ARCHIVE_ENTRIES},`,
-    `  minCidBytes: ${WORKSPACE_CID_MIN_BYTES},`,
-    `  cacheSig: ${JSON.stringify(CACHE_DIRECTORY_SIGNATURE)},`,
-    `  maxTagBytes: ${MAX_CACHE_DIRECTORY_TAG_BYTES},`,
-    "  validateTar,",
     "});",
   ].join("\n");
 }
@@ -1478,7 +1385,7 @@ export class WorkspaceTransferServer {
       for (const item of asArray(body.files) ?? []) {
         const rec = asObject(item);
         if (!rec || typeof rec.path !== "string" || typeof rec.sha256 !== "string") continue;
-        const cleanPath = normalizeWorkspaceRelPath(rec.path);
+        const cleanPath = normalizeWorkspaceRelPath(rec.path, posix);
         const cid = rawCidFromSha256Hex(rec.sha256);
         const cidStr = cid.toString();
         const access = inspectHostBlobAccess(this.opts.storage, entry.asker, entry.owner, cid);

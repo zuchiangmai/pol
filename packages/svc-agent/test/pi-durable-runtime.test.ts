@@ -24,7 +24,7 @@ import {
 } from "@pol/zu";
 import { expect, onTestFinished, test } from "vitest";
 import { agentMeter, Config } from "../src/agent.ts";
-import { createSandboxExecutionEnv, deferredExecutionEnv } from "../src/pi-env.ts";
+import { createSandboxExecutionEnv, deferredExecutionEnv, openSandboxExecutionEnv } from "../src/pi-env.ts";
 import {
   bridgePolToolsToDurable,
   createPolPhotonImageProcessor,
@@ -69,6 +69,31 @@ test("environment metadata is local and simultaneous first operations share one 
     expect(vm.createdVms).toHaveLength(1);
   } finally {
     await env.cleanup(BACKGROUND_CONTEXT);
+    await sandbox.dispose?.();
+  }
+});
+
+test.each(["daemon", "token"])("%s execution env preserves nested files and confines writes to its workspace", async (mode) => {
+  const sandbox = createPiVm(makeTempDir("pol-file-env-")).sandbox();
+  const ctx = BACKGROUND_CONTEXT;
+  const env = await openSandboxExecutionEnv({
+    sandbox: mode === "daemon" ? sandbox : { name: sandbox.name, exec: sandbox.exec },
+    sessionId: "files",
+  });
+  try {
+    expect((await env.appendFile("drafts/nested/note", "one", ctx)).ok).toBe(true);
+    expect((await env.appendFile("drafts/nested/note", new TextEncoder().encode(" two"), ctx)).ok).toBe(true);
+    expect((await env.renameFile("drafts/nested/note", "final/note", ctx)).ok).toBe(true);
+    expect(await env.readTextFile("final/note", ctx)).toEqual({ ok: true, value: "one two" });
+    expect((await env.truncateFile("final/note", 3, ctx)).ok).toBe(true);
+    expect(await env.readTextFile("final/note", ctx)).toEqual({ ok: true, value: "one" });
+    expect((await env.renameFile("final/note", "../outside", ctx)).ok).toBe(false);
+    expect((await env.writeFile("final/note", "new", ctx)).ok).toBe(true);
+    expect(await env.readTextFile("final/note", ctx)).toEqual({ ok: true, value: "new" });
+    expect((await env.remove("final", { recursive: true }, ctx)).ok).toBe(true);
+    expect(await env.exists("final/note", ctx)).toEqual({ ok: true, value: false });
+  } finally {
+    await env.cleanup(ctx);
     await sandbox.dispose?.();
   }
 });
