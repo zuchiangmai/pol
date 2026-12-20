@@ -82,6 +82,7 @@ if (action === "interrupt") {
   harness.observeCommits({
     advance: ({ changes }) => {
       for (const c of changes) {
+        if (stage === "resultLive" && c.type === "entry" && c.value.model?.[0]?.role === "toolResult") kill();
         if (c.type === "submission" && c.value.status === "done") {
           if (
             stage === "result" ||
