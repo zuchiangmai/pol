@@ -40,14 +40,15 @@ export function manuscriptKeys(deck: Block, city: string | undefined, requested?
   return [...new Set(["en", ...(legacy ? [""] : []), "zh-Hans", ...[...known].filter(Boolean), ""])].filter((key) => known.has(key));
 }
 
-function inferredEditionLang(
+export function inferredEditionLang(
   block: Pick<ArcBlock, "kind" | "id" | "deckRef" | "articles" | "articleCredits">,
   key: string,
-  art: LinkedArticle,
+  art?: LinkedArticle,
 ): string {
   if (key !== "") return translationLang(key);
   const credited = block.articleCredits?.get("")?.language;
   if (credited) return translationLang(credited);
+  if (!art) return "";
   const sample = [art.title, art.subtitle, art.lead, art.sections[0]?.title, art.sections[0]?.paragraphs[0]?.text]
     .filter(Boolean)
     .join(" ");
@@ -60,21 +61,21 @@ export function preferredManuscript(
   block: Pick<ArcBlock, "kind" | "id" | "deckRef" | "articles" | "articleCredits">,
   uiLang: string,
 ): LinkedArticle | undefined {
-  return preferredEdition(block, uiLang)?.art;
-}
-
-export function preferredEdition(block: Pick<ArcBlock, "kind" | "id" | "deckRef" | "articles" | "articleCredits">, uiLang: string) {
   const map = block.articles;
-  if (!map || map.size === 0) return undefined;
-  const raw = uiLang.trim();
-  const target = raw === "" ? "en" : translationLang(raw);
-  const base = target.split("-")[0]?.toLowerCase() ?? "";
-  const family = target.startsWith("zh") ? ["zh-Hans", "zh-Hant"] : base ? [base] : [];
+  if (!map?.size) return undefined;
   const entries = [...map.entries()].map(([key, art]) => ({
     key,
     art,
     effective: inferredEditionLang(block, key, art),
   }));
+  return preferredEdition(entries, uiLang)?.art;
+}
+
+export function preferredEdition<E extends { key: string; effective: string }>(entries: readonly E[], uiLang: string): E | undefined {
+  const raw = uiLang.trim();
+  const target = raw === "" ? "en" : translationLang(raw);
+  const base = target.split("-")[0]?.toLowerCase() ?? "";
+  const family = target.startsWith("zh") ? ["zh-Hans", "zh-Hant"] : base ? [base] : [];
   for (const candidate of [target, ...family]) {
     if (!candidate) continue;
     const exactKey = entries.find((e) => e.key === candidate);

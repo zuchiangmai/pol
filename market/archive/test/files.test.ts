@@ -1095,3 +1095,37 @@ test("hosts cannot reassign an existing photographer or add credits to private p
   expect(world().blocks.get(named.data.id)?.creator).toEqual(photographer);
   device.dispose();
 });
+
+test("a cold recap reads eligible files in the requested language and keeps an edited manuscript ahead of slides", async () => {
+  const { device, world } = open();
+  const model = device.model<ArchiveModel>("archive");
+  const remote = new Map<string, Uint8Array>();
+  const files = vi.spyOn(device.ctx.files, "read").mockImplementation(async (key) => remote.get(key));
+  const records = [
+    ["en", "a", "Edited", true],
+    ["en", "b", "Transcript", false],
+    ["zh-Hans", "c", "中文", true],
+  ] as const;
+  for (const [lang, file, title, edited] of records) {
+    const bytes = articleBytes(lang, {
+      ...(edited ? { title } : {}),
+      sections: [{ ...(edited ? { title: "Part" } : {}), slide: 1, t: 0, paragraphs: [{ t: 0, text: "Sample" }] }],
+    });
+    remote.set(file, bytes);
+    device.seed(HOST, {
+      type: "arc/article",
+      key: file,
+      to: CITY,
+      at: now - 700000 + remote.size,
+      body: { work: "probe", kind: "recap", event: `${HOST}~e1`, lang, file, size: bytes.length, title },
+    });
+  }
+  await device.settle();
+  const id = idOf("work:probe");
+  expect(world().blocks.get(id)?.articleCredits?.get("zh-Hans")?.title).toBe("中文");
+  await model.loadArticles?.([id], "en");
+  await device.settle();
+  expect(world().blocks.get(id)?.articles?.get("en")?.title).toBe("Edited");
+  expect(files).not.toHaveBeenCalledWith("c");
+  device.dispose();
+});
