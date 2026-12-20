@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
+import { EventEmitter } from "node:events";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { MemoryStorage, type Storage as PiStorage } from "@earendil-works/pi-durable";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { hashCommandInput, RECAP_BOT, recapDelay, recapSource } from "@pol/app-kit";
 import type { AgentDeliverableKind, AgentEventKind, AgentJobState, AgentRoleId, AgentRoutineTriggerKind } from "@pol/contract/svc/agent";
 import {
@@ -18,6 +22,7 @@ import { READ_TOOL_RESULT } from "rakazo-context";
 import { endDate, latestEndedDate, stampMemoryEntry, wallClock } from "rakazo-memory";
 import { type BotSkill, readBotSkill, skillCard } from "./bot-skills.ts";
 import type { CheckpointRecord } from "./checkpoints.ts";
+import { isTextRef, readTranscript, type TextRef } from "./ledger.ts";
 import { TurnEnvelopeStore } from "./memory-revisions.ts";
 import {
   allocateSkillSlug,
@@ -82,6 +87,7 @@ export interface CheckpointStateSnapshot {
   readonly plan: readonly PlanStepItem[];
   readonly deliverables: readonly DeliverableItem[];
   readonly text?: string;
+  readonly textRef?: TextRef;
   readonly workspaceArchive: boolean;
   readonly workspaceSeq?: number | null;
   readonly workspaceUnavailable?: boolean;
@@ -123,6 +129,7 @@ export interface AgentJobRow {
   readonly queuedRoutine: boolean;
   readonly submittedEventSeq: number;
   readonly text?: string;
+  readonly textRef?: TextRef;
   readonly stopReason?: string;
   readonly error?: string;
   readonly pending?: PendingApproval;
@@ -196,7 +203,7 @@ export interface UpdateJobPatch {
   readonly slot?: string;
   readonly think?: boolean;
   readonly maxSteps?: number;
-  readonly text?: string | null;
+  readonly text?: string | TextRef | null;
   readonly stopReason?: string | null;
   readonly error?: string | null;
   readonly pending?: PendingApproval | null;
@@ -467,6 +474,7 @@ const SCHEMA = `
     restore_seq       integer not null default 0,
     submitted_event_seq integer not null default 0,
     text              text,
+    text_ref          text,
     stop_reason       text,
     error             text,
     pending_json      text,
@@ -653,6 +661,7 @@ const SCHEMA = `
 const MIGRATION_COLUMNS = [
   "owner_did",
   "payer_did",
+  "text_ref",
   "task_id",
   "ui_lang",
   "client_digest",
@@ -856,7 +865,16 @@ function parseUses(raw: string | null): AiSubCapability[] | undefined {
   }
 }
 
+const JOB_QUERY = `select *, case when ask = '' then
+    (select json_extract(payload_json, '$.text') from agent_events where job_id=agent_jobs.id and seq=1 and kind='user')
+    else ask end as prompt from agent_jobs`;
+
+function rowToEvent(row: Record<string, unknown>): AgentEventRow {
+  return { seq: Number(row.seq), kind: String(row.kind) as AgentEventKind, data: String(row.payload_json), at: Number(row.at) };
+}
+
 function rowToJob(row: Record<string, unknown>): AgentJobRow {
+  const textRef: unknown = typeof row.text_ref === "string" ? JSON.parse(row.text_ref) : undefined;
   const pending = parsePending(typeof row.pending_json === "string" ? row.pending_json : null);
   const question = parseQuestion(typeof row.question_json === "string" ? row.question_json : null);
   const asker = String(row.asker);
@@ -892,7 +910,7 @@ function rowToJob(row: Record<string, unknown>): AgentJobRow {
     ...(pluginSchemas !== undefined ? { pluginSchemas } : {}),
     ...(typeof row.client_id === "string" ? { clientId: row.client_id } : {}),
     ...(typeof row.client_digest === "string" ? { clientDigest: row.client_digest } : {}),
-    ask: String(row.ask),
+    ask: String(row.prompt ?? row.ask),
     state: String(row.state) as AgentJobState,
     slot: String(row.slot),
     think: Number(row.think) !== 0,
@@ -907,6 +925,7 @@ function rowToJob(row: Record<string, unknown>): AgentJobRow {
     queuedRoutine: Number(row.queued_routine ?? 0) !== 0,
     submittedEventSeq: Number(row.submitted_event_seq ?? 0),
     ...(typeof row.text === "string" ? { text: row.text } : {}),
+    ...(isTextRef(textRef) ? { textRef } : {}),
     ...(stopReason !== undefined ? { stopReason } : {}),
     ...(typeof row.error === "string" ? { error: row.error } : {}),
     ...(pending ? { pending } : {}),
@@ -1164,6 +1183,60 @@ export class AgentStore {
   private readonly getCkptStateStmt: StatementSync;
 
   readonly workspaceReferences: boolean;
+  private readonly changes = new EventEmitter();
+  private readonly changed = new Set<string>();
+  private durable: Promise<PiStorage> | undefined;
+  private readonly closing: Promise<unknown>[] = [];
+
+  openDurableStorage(): Promise<PiStorage> {
+    if (this.durable) return this.durable;
+    if (!this.root) {
+      this.durable = Promise.resolve(new MemoryStorage());
+      return this.durable;
+    }
+    const dir = join(this.root, "agent");
+    mkdirSync(dir, { recursive: true });
+    this.durable = openNodeSqliteStorage(join(dir, "durable.sqlite")).catch((error) => {
+      this.durable = undefined;
+      throw error;
+    });
+    return this.durable;
+  }
+
+  afterHarnessClose(pending: Promise<unknown>): void {
+    this.closing.push(pending);
+  }
+
+  transcript(job: AgentJobRow, after = 0) {
+    return readTranscript(job, this.eventsAfter(job.id, after), () => this.openDurableStorage());
+  }
+
+  async draftAttempts(jobId: string) {
+    const job = this.getJob(jobId);
+    if (!job) return [];
+    const rows = this.db
+      .prepare(`
+      select seq, kind, payload_json, at from agent_events
+      where job_id = ? and kind = 'tool_call' and json_extract(payload_json, '$.tool') = 'deliver_draft'
+        and seq > (select coalesce(max(seq), 0) from agent_events where job_id = ? and kind = 'routine')
+      order by seq
+    `)
+      .all(jobId, jobId);
+    const { textRef, ...meta } = job;
+    return (await readTranscript(meta, rows.map(rowToEvent), () => this.openDurableStorage())).events;
+  }
+
+  onChange(jobId: string, fn: () => void): () => void {
+    this.changes.on(jobId, fn);
+    return () => {
+      this.changes.off(jobId, fn);
+    };
+  }
+
+  notifyChange(jobId: string): void {
+    if (this.db.isTransaction) this.changed.add(jobId);
+    else this.changes.emit(jobId);
+  }
 
   constructor(dbPath: string, mode: "preserve" | "initialize" | "upgrade" = "upgrade") {
     this.root = dbPath === ":memory:" ? undefined : dirname(dbPath);
@@ -1265,16 +1338,16 @@ export class AgentStore {
       `);
     }
 
-    this.getByClientStmt = this.db.prepare("select * from agent_jobs where city = ? and asker = ? and client_id = ?");
+    this.getByClientStmt = this.db.prepare(`${JOB_QUERY} where city = ? and asker = ? and client_id = ?`);
     this.getClientReqStmt = this.db.prepare(
       "select job_id, client_digest from agent_client_requests where city = ? and asker = ? and client_id = ?",
     );
     this.insertClientReqStmt = this.db.prepare(
       "insert or replace into agent_client_requests (city, asker, client_id, client_digest, job_id, created_at) values (?, ?, ?, ?, ?, ?)",
     );
-    this.getByOwnerStmt = this.db.prepare("select * from agent_jobs where id = ? and city = ? and coalesce(owner_did, asker) = ?");
-    this.getByCityIdStmt = this.db.prepare("select * from agent_jobs where id = ? and city = ?");
-    this.getByIdStmt = this.db.prepare("select * from agent_jobs where id = ?");
+    this.getByOwnerStmt = this.db.prepare(`${JOB_QUERY} where id = ? and city = ? and coalesce(owner_did, asker) = ?`);
+    this.getByCityIdStmt = this.db.prepare(`${JOB_QUERY} where id = ? and city = ?`);
+    this.getByIdStmt = this.db.prepare(`${JOB_QUERY} where id = ?`);
     this.insertJobStmt = this.db.prepare(`
       insert into agent_jobs (
         id, city, asker, owner_did, payer_did, task_id, conversation_id, ui_lang, holder_did, cap_cid, role_id, profile_id, uses_json,
@@ -1284,10 +1357,10 @@ export class AgentStore {
       ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, 0, 0, null, null, null, null, null, ?, ?, null, ?, ?)
     `);
     this.listOwnerStmt = this.db.prepare(
-      "select * from agent_jobs where city = ? and coalesce(owner_did, asker) = ? and (? or bot_id is null) and coalesce(client_id,'') not glob 'dmr_*' order by updated_at desc, id desc limit ?",
+      `${JOB_QUERY} where city = ? and coalesce(owner_did, asker) = ? and (? or bot_id is null) and coalesce(client_id,'') not glob 'dmr_*' order by updated_at desc, id desc limit ?`,
     );
     this.listOwnerBotStmt = this.db.prepare(
-      "select * from agent_jobs where city = ? and coalesce(owner_did, asker) = ? and bot_id = ? and coalesce(client_id,'') not glob 'dmr_*' order by updated_at desc, id desc limit ?",
+      `${JOB_QUERY} where city = ? and coalesce(owner_did, asker) = ? and bot_id = ? and coalesce(client_id,'') not glob 'dmr_*' order by updated_at desc, id desc limit ?`,
     );
     this.maxSeqStmt = this.db.prepare("select coalesce(max(seq), 0) as m from agent_events where job_id = ?");
     this.insertEventStmt = this.db.prepare("insert into agent_events (job_id, seq, kind, payload_json, at) values (?, ?, ?, ?, ?)");
@@ -1353,7 +1426,7 @@ export class AgentStore {
         serializedSchemas,
         input.clientId ?? null,
         input.clientId !== undefined ? digest : null,
-        input.ask,
+        "",
         "queued",
         input.slot,
         input.think ? 1 : 0,
@@ -1380,6 +1453,7 @@ export class AgentStore {
         input.now,
       );
       const created = this.getByIdStmt.get(id) as Record<string, unknown>;
+      this.notifyChange(id);
       return { job: rowToJob(created), created: true };
     });
   }
@@ -1450,6 +1524,7 @@ export class AgentStore {
       plan: snapshot.plan,
       deliverables: snapshot.deliverables,
       ...(snapshot.text !== undefined ? { text: snapshot.text } : {}),
+      ...(snapshot.textRef ? { textRef: snapshot.textRef } : {}),
       workspaceArchive: snapshot.workspaceArchive,
       ...(snapshot.workspaceSeq !== undefined ? { workspaceSeq: snapshot.workspaceSeq } : {}),
       ...(snapshot.workspaceUnavailable === true ? { workspaceUnavailable: true } : {}),
@@ -1498,6 +1573,7 @@ export class AgentStore {
         plan: parsePlan(JSON.stringify(obj.plan ?? [])),
         deliverables: parseDeliverables(JSON.stringify(obj.deliverables ?? [])),
         ...(typeof obj.text === "string" ? { text: obj.text } : {}),
+        ...(isTextRef(obj.textRef) ? { textRef: obj.textRef } : {}),
         workspaceArchive: obj.workspaceArchive === true,
         ...(obj.workspaceSeq === null ||
         (typeof obj.workspaceSeq === "number" && Number.isSafeInteger(obj.workspaceSeq) && obj.workspaceSeq > 0 && obj.workspaceSeq < seq)
@@ -1516,6 +1592,7 @@ export class AgentStore {
       const seq = Number((this.maxSeqStmt.get(jobId) as { m?: number } | undefined)?.m ?? 0) + 1;
       const data = JSON.stringify(payload);
       this.insertEventStmt.run(jobId, seq, kind, data, at);
+      this.notifyChange(jobId);
       return { seq, kind, data, at };
     });
   }
@@ -1588,13 +1665,7 @@ export class AgentStore {
   }
 
   eventsAfter(jobId: string, after: number): AgentEventRow[] {
-    const rows = this.eventsAfterStmt.all(jobId, after) as Record<string, unknown>[];
-    return rows.map((row) => ({
-      seq: Number(row.seq),
-      kind: String(row.kind) as AgentEventKind,
-      data: String(row.payload_json),
-      at: Number(row.at),
-    }));
+    return this.eventsAfterStmt.all(jobId, after).map(rowToEvent);
   }
 
   updateJob(id: string, patch: UpdateJobPatch): void {
@@ -1705,8 +1776,8 @@ export class AgentStore {
       args.push(patch.tokensUsed);
     }
     if (patch.text !== undefined) {
-      sets.push("text = ?");
-      args.push(patch.text);
+      sets.push("text = ?", "text_ref = ?");
+      args.push(typeof patch.text === "string" ? patch.text : null, isTextRef(patch.text) ? JSON.stringify(patch.text) : null);
     }
     if (patch.stopReason !== undefined) {
       sets.push("stop_reason = ?");
@@ -1739,6 +1810,7 @@ export class AgentStore {
     args.push(id);
     this.transaction(() => {
       this.db.prepare(`update agent_jobs set ${sets.join(", ")} where id = ?`).run(...args);
+      this.notifyChange(id);
     });
   }
 
@@ -1806,9 +1878,10 @@ export class AgentStore {
 
   listQueuedJobs(city: string): AgentJobRow[] {
     if (!this.db.isOpen) return [];
-    const rows = this.db
-      .prepare("select * from agent_jobs where city = ? and state = 'queued' order by updated_at asc")
-      .all(city) as Record<string, unknown>[];
+    const rows = this.db.prepare(`${JOB_QUERY} where city = ? and state = 'queued' order by updated_at asc`).all(city) as Record<
+      string,
+      unknown
+    >[];
     return rows.map(rowToJob);
   }
 
@@ -3086,19 +3159,31 @@ export class AgentStore {
   }
 
   close(): void {
-    if (this.db.isOpen) this.db.close();
+    if (!this.db.isOpen) return;
+    this.changes.removeAllListeners();
+    this.db.close();
+    if (this.durable)
+      void Promise.allSettled(this.closing)
+        .then(() => this.durable)
+        .then((storage) => storage?.close(BACKGROUND_CONTEXT))
+        .catch(() => undefined);
   }
 
   transaction<T>(work: () => T): T {
     if (this.db.isTransaction) return work();
     this.db.exec("begin immediate");
+    let out: T;
     try {
-      const out = work();
+      out = work();
       this.db.exec("commit");
-      return out;
     } catch (err) {
+      this.changed.clear();
       this.db.exec("rollback");
       throw err;
     }
+    const ids = [...this.changed];
+    this.changed.clear();
+    for (const id of ids) this.changes.emit(id);
+    return out;
   }
 }

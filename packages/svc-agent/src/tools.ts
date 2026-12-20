@@ -1465,12 +1465,13 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
               ...(parsedObj.lead === undefined && summary !== title ? { lead: summary } : {}),
             }
           : parsedBody;
+        const attempts = (await ctx.store?.draftAttempts(ctx.jobId)) ?? [];
         const edition = bindRecapEdition(
           ctx.recapDeck ? { ...source, slideCount: ctx.recapDeck.pages.length } : source,
           withSummary,
           ctx.store?.getJob(ctx.jobId)?.deliverables ?? [],
           segs,
-          () => ctx.store?.eventsAfter(ctx.jobId, 0) ?? [],
+          () => attempts,
           archiveUrl,
           blobs,
         );
@@ -1603,15 +1604,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
                 ...(bodyObj.lead === undefined && summary !== title ? { lead: summary } : {}),
               }
             : parsedBody;
-          const edition = bindRecapEdition(
-            effectiveSource,
-            withSummary,
-            [],
-            segs,
-            () => ctx.store?.eventsAfter(ctx.jobId, 0) ?? [],
-            archiveUrl,
-            blobs,
-          );
+          const attempts = (await ctx.store?.draftAttempts(ctx.jobId)) ?? [];
+          const edition = bindRecapEdition(effectiveSource, withSummary, [], segs, () => attempts, archiveUrl, blobs);
           parsedBody = {
             ...edition,
             title,

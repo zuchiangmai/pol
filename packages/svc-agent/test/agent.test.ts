@@ -943,7 +943,7 @@ test.each([true, false])("chat needs no computer, configured = %s", async (confi
     expect(Boolean(h.runner.cloudComputerProblem())).toBe(!configured);
     const started = await h.provider.call("start", { ask: "Hello" }, { asker: ALICE, to: CITY });
     await h.runner.drain();
-    expect(h.store.getJob(String(started.job))).toMatchObject({ state: "done", text: "Hello!" });
+    expect((await h.runner.get(ALICE, String(started.job))).job).toMatchObject({ state: "done", text: "Hello!" });
     expect(requests).toHaveLength(1);
     expect(h.vm.rawCommands).toEqual([]);
     expect(h.vm.createdVms).toEqual([]);
@@ -1527,7 +1527,7 @@ test("liveness watchdog lets an active multi-step turn exceed wallTimeMs and del
     const elapsedMs = Date.now() - startedAt;
     expect(elapsedMs).toBeGreaterThanOrEqual(680);
     expect(activeStep).toBe(4);
-    expect(h.store.getJob(activeJob)).toMatchObject({
+    expect((await h.runner.get(ALICE, activeJob)).job).toMatchObject({
       state: "done",
       text: "Multi-step report delivered.",
       deliverables: [{ kind: "report", title: "Multi-step Report" }],

@@ -180,7 +180,7 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
     jobId = String(started.job);
     await runner.drain();
 
-    const finalJob = store.getJob(jobId);
+    const { job: finalJob } = await runner.get(ALICE, jobId);
     expect(finalJob?.state).toBe("done");
     expect(finalJob?.text).toBe("已经读取睡眠指南并记住你的偏好。");
     expect(stepToolTexts.join("\n")).toContain("sleep regularity first");

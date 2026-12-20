@@ -691,7 +691,7 @@ test("PolGardenDoc survives interrupted turns for direct follow-up delivery, cle
   await provider.call("restore", { job, seq: preDeliverySeq!, ask: "再提交一次" }, callCtx);
   await runner.drain();
 
-  const afterRestore = store.getJob(job);
+  const { job: afterRestore } = await runner.get(owner, job);
   expect(afterRestore?.state).toBe("done");
   expect(afterRestore?.deliverables).toHaveLength(1);
   expect(afterRestore?.text).toBe("Delivered from rewound checkpoint.");
