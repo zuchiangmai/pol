@@ -20,6 +20,9 @@ interface Stream {
 async function setup() {
   const streams: Stream[] = [];
   const list = vi.fn(async (): Promise<ValueMap> => ({ jobs: [] }));
+  const get = vi.fn(async (): Promise<ValueMap> => {
+    throw failure("deny");
+  });
   const delays: number[] = [];
   let starts = 0;
   const app = {
@@ -60,7 +63,7 @@ async function setup() {
         if (call === "state") return { key: "ok" };
         if (call === "start") return { job: String(++starts), bot: String(input.bot), owner, role: "general", state: "running" };
         if (call === "stop") return { job: String(input.job), state: "stopped" };
-        if (call === "get") throw failure("deny");
+        if (call === "get") return get();
         if (call === "list") return list();
         return { jobs: [], bots: [], memories: [], routines: [] };
       },
@@ -76,7 +79,7 @@ async function setup() {
     if (!result) throw new Error("Missing subscription");
     return result;
   };
-  return { device, stream, model, streams, delays, list, active: () => model.sources.state.getSnapshot().active };
+  return { device, stream, model, streams, delays, list, get, active: () => model.sources.state.getSnapshot().active };
 }
 
 const frame: Snapshot = { job: "1", owner, bot: "pol", steps: 1, tokens: 10, state: "running", events: [] };
@@ -131,6 +134,27 @@ test.each(["wake", "refresh"])("a single response from an older host stays idle 
   await resumed.next({ ...frame, state: "done", events: [reply], text: "Ready" });
   expect(active()?.text).toBe("Ready");
   expect(resumed.closed).toBe(true);
+});
+
+test.each(["get", "watch"])("a newer completion from %s wins when opening a running task", async (source) => {
+  const { model, active, stream, get } = await setup();
+  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  const first = await stream(0);
+  await first.next({ ...frame, events: [user], draftText: "Re" });
+  const done = { ...frame, state: "done", text: "Ready" } as const;
+  get.mockImplementationOnce(async () => {
+    if (source === "watch") {
+      await first.next({ ...done, events: [reply] });
+      return { ...frame, events: [user], draftText: "Older" };
+    }
+    await first.next({ ...frame, draftText: "Rea" });
+    return { ...done, events: [user, reply] };
+  });
+  await model.commands.open.run({ job: "1" });
+  await vi.waitFor(() => expect(active()?.state).toBe("done"));
+  expect(active()?.text).toBe("Ready");
+  expect(active()?.events.map((event) => event.seq)).toEqual([1, 2]);
+  expect(first.closed).toBe(true);
 });
 
 test("a delayed history response cannot restart a job completed by its stream", async () => {

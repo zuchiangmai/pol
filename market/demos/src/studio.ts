@@ -1062,16 +1062,23 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const remote = await agent.call("get", { job: jobId, after: 0 }).catch(() => undefined);
     if (disposed || revision !== revisionId || check !== agentCheck) return undefined;
     const local = localState.getSnapshot();
-    if (local.deletedJobs.has(jobId)) return undefined;
-    if (!current() || local.byJob.get(jobId) !== cached) return local.byJob.get(jobId);
+    const latest = local.byJob.get(jobId);
+    if (!latest || local.deletedJobs.has(jobId)) return undefined;
+    if (!current()) return latest;
     if (!remote) {
-      if (isRunning(cached) && !subscriptions.has(jobId)) void watch(jobId, lastPositiveSeq(cached.events));
-      return cached;
+      if (isRunning(latest) && !subscriptions.has(jobId)) void watch(jobId, lastPositiveSeq(latest.events));
+      return latest;
     }
+    if (latest !== cached) {
+      const cursor = lastPositiveSeq(latest.events);
+      const received = Number(remote.events.at(-1)?.seq ?? 0);
+      if (!isRunning(latest) || received < cursor || (received === cursor && (remote.state === "running" || remote.state === "queued")))
+        return latest;
+    }
+    subscriptions.cancel(jobId);
     const detail = await applyRemoteSnapshot(jobId, remote, false);
     if (disposed || revision !== revisionId || check !== agentCheck) return undefined;
-    if (isRunning(detail)) void watch(jobId, lastPositiveSeq(detail.events));
-    else subscriptions.cancel(jobId);
+    if (isRunning(detail) && localState.getSnapshot().byJob.get(jobId) === detail) void watch(jobId, lastPositiveSeq(detail.events));
     return detail;
   };
 
