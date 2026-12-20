@@ -27,7 +27,7 @@ Pause a rule to prevent more work while investigating. Check any in-flight provi
 
 ## Operating limits
 
-- Scheduling supports a daily local time, material changes, or both. The host rechecks recent public materials after restart. It skips past daily slots. The review window is 1 to 30 days. A scan returns up to 100 items. The board returns the latest 250 tasks.
+- Scheduling supports a daily local time, material changes, or both. The host rechecks recent public materials after restart. It skips past daily slots. The review window is 1 to 30 days. A scan returns up to 100 items. The board returns up to 250 tasks with open work first.
 - Automatic attachment requires public, unlocked material, a unique verifiable match, and a page sequence supported by the transcript. Ambiguity, missing text, or competing decks never authorize a write. A human can approve a report, correct the source in Archive, or defer.
 - A work group uses public evidence and the current assistant binding. It has no private history or user tools. The host asks for a human after four automated messages or 15 minutes. It removes expired message bodies on an hourly sweep after 30 days. Decisions and cost receipts remain.
 - Per-rule spending uses UTC months. A charge is attributed to the first observed reservation or charge because provider receipts lack a dedicated billing timestamp. Previously submitted provider requests can still settle after cancellation.

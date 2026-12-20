@@ -11,6 +11,7 @@ export interface CityWorkInput {
   readonly agentId: string;
   readonly prompt: string;
   readonly budgetMicros?: number;
+  readonly groupMessage?: boolean;
   readonly replyTo?: { readonly coordinator: string; readonly bot: string; readonly revision?: string };
   readonly authorized?: () => boolean;
 }
@@ -58,11 +59,21 @@ export class CityWorkStore {
     this.db = db;
     db.exec(`create table if not exists agent_city_work (
       city text not null, request text not null, digest text not null, agent text not null, bot text,
-      job text not null unique, task text not null unique, state text not null, text text not null default '',
+      in_room integer not null default 0, job text not null unique, task text not null unique, state text not null, text text not null default '',
       error text, tokens integer not null default 0, updated integer not null,
       primary key(city,request)) strict;
-      create index if not exists agent_city_work_expiry on agent_city_work(city,updated) where bot is not null and text<>'';
       create index if not exists agent_city_work_open on agent_city_work(city,state) where state in ('queued','running');`);
+    if (
+      !db
+        .prepare("PRAGMA table_info(agent_city_work)")
+        .all()
+        .some((row) => row.name === "in_room")
+    ) {
+      db.exec("ALTER TABLE agent_city_work ADD COLUMN in_room INTEGER NOT NULL DEFAULT 0");
+    }
+    db.exec(
+      "CREATE INDEX IF NOT EXISTS agent_city_work_room_expiry ON agent_city_work(city,updated) WHERE (in_room=1 OR bot IS NOT NULL) AND text<>''",
+    );
   }
 
   recover(city: string, now: number) {
@@ -77,7 +88,7 @@ export class CityWorkStore {
   purge(city: string, now: number) {
     if (this.db.isOpen)
       this.db
-        .prepare("update agent_city_work set text='' where city=? and bot is not null and text<>'' and updated<=?")
+        .prepare("update agent_city_work set text='' where city=? and (in_room=1 or bot is not null) and text<>'' and updated<=?")
         .run(city, now - REPLY_RETENTION_MS);
   }
 
@@ -103,7 +114,7 @@ export class CityWorkStore {
       task: String(row.task),
       state,
       ...(row.bot ? { bot: String(row.bot) } : {}),
-      text: row.bot && Number(row.updated) + REPLY_RETENTION_MS <= now ? "" : String(row.text),
+      text: (row.bot || row.in_room) && Number(row.updated) + REPLY_RETENTION_MS <= now ? "" : String(row.text),
       ...(row.error ? { error: String(row.error) } : {}),
       tokens: Number(row.tokens),
     };
@@ -113,8 +124,10 @@ export class CityWorkStore {
     const job = `ag_${randomUUID().replaceAll("-", "").slice(0, 16)}`;
     const task = `tsk_${randomUUID().replaceAll("-", "").slice(0, 16)}`;
     this.db
-      .prepare(`insert into agent_city_work(city,request,digest,agent,bot,job,task,state,updated) values(?,?,?,?,?,?,?,'queued',?)`)
-      .run(city, input.requestId, digest, input.agentId, input.replyTo?.bot ?? null, job, task, now);
+      .prepare(
+        `insert into agent_city_work(city,request,digest,agent,bot,job,task,state,updated,in_room) values(?,?,?,?,?,?,?,'queued',?,?)`,
+      )
+      .run(city, input.requestId, digest, input.agentId, input.replyTo?.bot ?? null, job, task, now, input.groupMessage ? 1 : 0);
     return { job, task };
   }
 
@@ -182,7 +195,7 @@ export function createCityWork(host: WorkHost) {
       (budgetMicros !== undefined && (!Number.isSafeInteger(budgetMicros) || budgetMicros < 0))
     )
       throw new SvcFailure("bad", "Check the work request.");
-    const digest = hashCommandInput({ agentId, prompt, budgetMicros, route });
+    const digest = hashCommandInput({ agentId, prompt, budgetMicros, route, ...(input.groupMessage ? { groupMessage: true } : {}) });
     const existing = get(requestId, digest);
     if (existing) return existing;
     if (prompt.length > host.limits().maxChars) throw new SvcFailure("big", "The task is too long.");

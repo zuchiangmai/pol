@@ -139,8 +139,10 @@ export class CityBoard {
       liveStatus: this.db.get("live", r.rule.id)?.rule.status ?? "",
       ...this.db.cost(r.rule, month(this.now())),
     }));
-    const tasks = this.db.all("work", 250).map(({ task }) => task);
-    const rooms = this.db.all("room", 500).filter((r) => r.owner === me);
+    const tasks = this.db.recentWork();
+    const rooms = this.db
+      .roomsFor(me)
+      .map((room) => ({ ...room, messages: room.messages.filter((m) => Number(m.at) > this.now() - 30 * DAY) }));
     const materials = this.sources.map(({ id, title, version, href, slides, state }) => ({ id, title, version, href, slides, state }));
     return {
       city,
@@ -706,6 +708,7 @@ export class CityBoard {
           prompt,
           budgetMicros,
           authorized: fresh,
+          groupMessage: true,
           ...(isReply ? { replyTo: { coordinator: owner, bot: room.bot, revision: w.binding } } : {}),
         });
       } catch {

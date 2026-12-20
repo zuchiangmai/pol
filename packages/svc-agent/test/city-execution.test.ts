@@ -212,3 +212,18 @@ test("per-task limit applies before the provider can consume funds", async () =>
   expect(f.chat).not.toHaveBeenCalled();
   expect(f.ledger.totals(city).used).toBe(0);
 });
+
+test("public agent follow-ups expire from the receipt store without erasing charges or stage evidence", async () => {
+  const f = fixture();
+  f.service.submit(work);
+  await f.runner.drain();
+  const follow = { ...work, requestId: "follow-up", groupMessage: true };
+  f.service.submit(follow);
+  await f.runner.drain();
+  expect(f.service.get(follow.requestId)?.text).toBe("Page 7.");
+  f.expire();
+  expect(f.service.get(follow.requestId)).toMatchObject({ text: "", spent: 126 });
+  const next = await f.restart();
+  expect(next.service.get(follow.requestId)).toMatchObject({ text: "", spent: 126 });
+  expect(next.service.get(work.requestId)?.text).toBe("Page 7.");
+});

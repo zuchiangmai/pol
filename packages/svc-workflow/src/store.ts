@@ -42,6 +42,9 @@ export class RegistryStore {
     this.db.exec(
       "CREATE INDEX IF NOT EXISTS board_payments ON board(json_extract(body,'$.task.ruleId')) WHERE kind='work' AND json_type(body,'$.pendingBill')='object'",
     );
+    this.db.exec(
+      "CREATE INDEX IF NOT EXISTS board_inbox ON board(json_extract(body,'$.task.status') IN ('completed','terminated')) WHERE kind='work'; CREATE INDEX IF NOT EXISTS board_contacts ON board(json_extract(body,'$.owner'),json_extract(body,'$.state')='closed') WHERE kind='room'",
+    );
     if (!this.get("receipt", "city")) {
       this.atomic(() => {
         this.put("receipt", "city", city);
@@ -82,6 +85,22 @@ export class RegistryStore {
   }
   drop(kind: keyof Registry, id: string) {
     this.db.prepare("DELETE FROM board WHERE kind=? AND id=?").run(kind, id);
+  }
+  recentWork(): BoardTask[] {
+    return this.db
+      .prepare(
+        "SELECT json_extract(body,'$.task') task FROM board WHERE kind='work' ORDER BY json_extract(body,'$.task.status') IN ('completed','terminated'), rowid DESC LIMIT 250",
+      )
+      .all()
+      .map((row) => JSON.parse(String(row.task)));
+  }
+  roomsFor(owner: string): WorkRoom[] {
+    return this.db
+      .prepare(
+        "SELECT body FROM board WHERE kind='room' AND json_extract(body,'$.owner')=? ORDER BY json_extract(body,'$.state')='closed',rowid DESC LIMIT 500",
+      )
+      .all(owner)
+      .map((row) => JSON.parse(String(row.body)));
   }
   pending(): Work[] {
     return this.db
