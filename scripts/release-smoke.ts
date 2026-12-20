@@ -8,7 +8,7 @@ const logos = (): Promise<typeof import("../packages/contract/src/logo.ts")> => 
 
 function homeTitle(name: string, tagline: string): string {
   const line = tagline.trim();
-  return line === "" ? name : `${name} · ${line}`;
+  return line === "" ? name : `${name} — ${line}`;
 }
 
 interface Identity {

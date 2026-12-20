@@ -1540,7 +1540,11 @@ test("full semantic SSR, JSON-LD @graph, canonical consolidation, bilingual href
   const homeRes = await fetchPage("/");
   expect(homeRes.headers.get("x-robots-tag")).toBeNull();
   const homeHtml = await homeRes.text();
-  expect(homeHtml).toContain("<title>Harbor Commons · Open research city</title>");
+  expect(homeHtml).toContain("<title>Harbor Commons — Open research city</title>");
+  expect(homeHtml).toContain('<meta property="og:title" content="Harbor Commons — Open research city">');
+  expect(homeHtml).toContain('<meta name="twitter:title" content="Harbor Commons — Open research city">');
+  expect(homeHtml).toContain('<meta property="og:site_name" content="Harbor Commons">');
+  expect(homeHtml).toContain('<meta name="application-name" content="Harbor Commons">');
   expect(homeHtml).toContain('<meta property="og:type" content="website">');
   expect(homeHtml).toContain(`<link rel="canonical" href="${origin}/">`);
   expect(homeHtml).toContain('<a href="/events">Events</a>');

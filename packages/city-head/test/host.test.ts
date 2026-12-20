@@ -397,7 +397,7 @@ test("a tagline on the card titles the home page, and follows the card; other pa
   const titleOf = async (path: string): Promise<string> => /<title>([^<]*)<\/title>/.exec(await text(page(path)))?.[1] ?? "";
   expect(await titleOf("/")).toBe("测试城");
   await card({ name: "测试城", tagline: "一座做东西的城" });
-  expect(await titleOf("/")).toBe("测试城 · 一座做东西的城");
+  expect(await titleOf("/")).toBe("测试城 — 一座做东西的城");
   expect(await titleOf("/@logan")).toBe("测试城");
   expect(await text(page("/@logan"))).toContain('<meta name="pol:tagline" content="一座做东西的城">');
   await card({ name: "测试城" });
@@ -476,7 +476,7 @@ test("AI and social bots receive scriptless preview HTML with Vary: User-Agent, 
     expect(res.status, botUa).toBe(200);
     expect(res.headers.get("vary"), botUa).toBe("Accept, User-Agent");
     const html = await res.text();
-    expect(html, botUa).toContain("<title>ZuChiangMai · Zuzalu hub</title>");
+    expect(html, botUa).toContain("<title>ZuChiangMai — Zuzalu hub</title>");
     expect(html, botUa).toContain("<h1>ZuChiangMai</h1>");
     expect(html, botUa).toContain("<p>Zuzalu hub</p>");
     expect(html, botUa).toContain("<p>Community city.</p>");
@@ -566,7 +566,7 @@ test("head/preview forwards ?article=<lang>, marks missing entity routes noindex
   expect(homeRes.status).toBe(200);
   expect(homeRes.headers.get("x-robots-tag")).toBeNull();
   const homeHtml = await homeRes.text();
-  expect(homeHtml).toContain("<title>Harbor · Open port</title>");
+  expect(homeHtml).toContain("<title>Harbor — Open port</title>");
   expect(homeHtml).toContain('<meta property="og:type" content="website">');
   expect(homeHtml).toContain('<link rel="canonical" href="https://city.test/">');
   expect(homeHtml).toContain('<main id="app"></main>');

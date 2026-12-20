@@ -435,6 +435,7 @@ export function headOf(card: Card | undefined, place: Place, preview?: PagePrevi
     meta("property", "og:site_name", name);
     meta("name", "application-name", name);
     meta("property", "og:title", title);
+    meta("name", "twitter:title", title);
   }
   if (tagline !== "") meta("name", "pol:tagline", tagline);
   if (about !== "") meta("property", "og:description", about);

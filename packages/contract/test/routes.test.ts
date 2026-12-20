@@ -17,10 +17,10 @@ import {
 } from "../src/routes.ts";
 
 test("the home page's title is the name, then the tagline; with none, the name alone", () => {
-  expect(homeTitle("ZuChiangMai", "A lasting Zuzalu hub in Chiang Mai")).toBe("ZuChiangMai · A lasting Zuzalu hub in Chiang Mai");
-  expect(homeTitle("ZuChiangMai", "  x  ")).toBe("ZuChiangMai · x");
+  expect(homeTitle("ZuChiangMai", "A Lasting Zuzalu Hub in Chiang Mai")).toBe("ZuChiangMai — A Lasting Zuzalu Hub in Chiang Mai");
+  expect(homeTitle("ZuChiangMai", "  x  ")).toBe("ZuChiangMai — x");
   for (const none of [undefined, "", "   "]) expect(homeTitle("ZuChiangMai", none)).toBe("ZuChiangMai");
-  expect(homeTitle("A", "B").split(" · ")).toEqual(documentTitle("B", "A").split(" · ").reverse());
+  expect(documentTitle("Events", "ZuChiangMai")).toBe("Events · ZuChiangMai");
 });
 
 describe("safe internal return routes", () => {

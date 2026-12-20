@@ -63,6 +63,7 @@ test("the city's name is the title, the site's name and og:title; its descriptio
     '<meta property="og:site_name" content="ZuChiangMai">',
     '<meta name="application-name" content="ZuChiangMai">',
     '<meta property="og:title" content="ZuChiangMai">',
+    '<meta name="twitter:title" content="ZuChiangMai">',
     '<meta property="og:description" content="A city in Chiang Mai.">',
     '<meta property="og:type" content="website">',
     '<meta property="og:url" content="https://zuchiangmai.com/">',
@@ -289,18 +290,50 @@ test("the icon link is found however it is written; its type is the logo's, its 
 });
 
 test("a tagline follows the name on the home page's title and og:title only; the site's name stays the name (zumind 0180)", () => {
-  const card = { name: "ZuChiangMai", tagline: " A lasting Zuzalu hub in Chiang Mai " };
+  const card = { name: "ZuChiangMai", tagline: " A Lasting Zuzalu Hub in Chiang Mai " };
   const home = headOf(card, { site: SITE, path: "/", logo: undefined, noindex: false });
-  expect(home.title).toBe("ZuChiangMai · A lasting Zuzalu hub in Chiang Mai");
-  expect(home.tags).toContain('<meta property="og:title" content="ZuChiangMai · A lasting Zuzalu hub in Chiang Mai">');
+  expect(home.title).toBe("ZuChiangMai — A Lasting Zuzalu Hub in Chiang Mai");
+  expect(home.appTitle).toBe("ZuChiangMai");
+  expect(home.tags).toContain('<meta property="og:title" content="ZuChiangMai — A Lasting Zuzalu Hub in Chiang Mai">');
+  expect(home.tags).toContain('<meta name="twitter:title" content="ZuChiangMai — A Lasting Zuzalu Hub in Chiang Mai">');
   expect(home.tags).toContain('<meta property="og:site_name" content="ZuChiangMai">');
+  expect(home.tags).toContain('<meta name="application-name" content="ZuChiangMai">');
   expect(home.tags.join("\n")).toContain('"@type":"WebSite","name":"ZuChiangMai"');
-  expect(home.tags).toContain('<meta name="pol:tagline" content="A lasting Zuzalu hub in Chiang Mai">');
+  expect(home.tags).toContain('<meta name="pol:tagline" content="A Lasting Zuzalu Hub in Chiang Mai">');
+  const homePreview = headOf(
+    card,
+    { site: SITE, path: "/", logo: undefined, noindex: false },
+    {
+      personal: false,
+      keepHomeTitle: true,
+      canonicalPath: "/",
+      title: "ZuChiangMai",
+      description: "A city in Chiang Mai.",
+      article: false,
+    },
+  );
+  expect(homePreview.title).toBe("ZuChiangMai — A Lasting Zuzalu Hub in Chiang Mai");
+  expect(homePreview.tags).toContain('<meta property="og:title" content="ZuChiangMai — A Lasting Zuzalu Hub in Chiang Mai">');
+  expect(homePreview.tags).toContain('<meta name="twitter:title" content="ZuChiangMai — A Lasting Zuzalu Hub in Chiang Mai">');
+  expect(homePreview.tags).toContain('<meta property="og:site_name" content="ZuChiangMai">');
+  expect(homePreview.tags).toContain('<meta name="application-name" content="ZuChiangMai">');
+  const events = headOf(
+    card,
+    { site: SITE, path: "/events", logo: undefined, noindex: false },
+    { personal: false, title: "Events", description: "Gatherings.", article: false },
+  );
+  expect(events.title).toBe("Events · ZuChiangMai");
+  expect(events.appTitle).toBe("ZuChiangMai");
+  expect(events.tags).toContain('<meta property="og:title" content="Events">');
+  expect(events.tags).toContain('<meta name="twitter:title" content="Events">');
+  expect(events.tags).toContain('<meta property="og:site_name" content="ZuChiangMai">');
+  expect(events.tags).toContain('<meta name="application-name" content="ZuChiangMai">');
   for (const path of ["/@logan", undefined]) {
     const other = headOf(card, { site: SITE, path, logo: undefined, noindex: false });
     expect(other.title).toBe("ZuChiangMai");
     expect(other.tags).toContain('<meta property="og:title" content="ZuChiangMai">');
-    expect(other.tags).toContain('<meta name="pol:tagline" content="A lasting Zuzalu hub in Chiang Mai">');
+    expect(other.tags).toContain('<meta name="twitter:title" content="ZuChiangMai">');
+    expect(other.tags).toContain('<meta name="pol:tagline" content="A Lasting Zuzalu Hub in Chiang Mai">');
   }
   for (const c of [{ name: "ZuChiangMai" }, { name: "ZuChiangMai", tagline: "  " }, { name: "", tagline: "x" }]) {
     const head = headOf(c, { site: SITE, path: "/", logo: undefined, noindex: false });
@@ -308,7 +341,7 @@ test("a tagline follows the name on the home page's title and og:title only; the
     expect(head.title).toBe(c.name === "" ? undefined : c.name);
   }
   expect(fillPage(PAGE, headOf({ name: "Z", tagline: "<b>&" }, { site: SITE, path: "/", logo: undefined, noindex: false }))).toContain(
-    "<title>Z · &lt;b&gt;&amp;</title>",
+    "<title>Z — &lt;b&gt;&amp;</title>",
   );
 });
 
@@ -457,7 +490,7 @@ test("crawlerPage synthesizes scriptless preview HTML for city home, personal pa
   expect(homeHtml.startsWith('<!doctype html>\n<html lang="en">')).toBe(true);
   expect(homeHtml).toContain('<meta charset="utf-8">');
   expect(homeHtml).toContain('<meta name="viewport" content="width=device-width, initial-scale=1">');
-  expect(homeHtml).toContain("<title>ZuChiangMai · A lasting Zuzalu hub</title>");
+  expect(homeHtml).toContain("<title>ZuChiangMai — A lasting Zuzalu hub</title>");
   expect(homeHtml).toContain(`<link rel="icon" href="${ICON.path}" type="image/png">`);
   expect(homeHtml).toContain('<link rel="apple-touch-icon" href="/icon-180.png?v=0123456789abcdef">');
   expect(homeHtml).toContain('<link rel="canonical" href="https://zuchiangmai.com/">');
@@ -548,7 +581,7 @@ test("PagePreview supports keepHomeTitle, canonicalPath, lang, alternates, noind
     ],
   };
   const homeHead = headOf(card, home, homePreview);
-  expect(homeHead.title).toBe("Harbor City · Shared commons");
+  expect(homeHead.title).toBe("Harbor City — Shared commons");
   expect(homeHead.indexed).toBe(true);
   expect(homeHead.tags).toContain('<meta property="og:type" content="website">');
   expect(homeHead.tags).toContain('<meta name="generator" content="Pol">');

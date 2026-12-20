@@ -162,7 +162,7 @@ test("a head with the city's tagline: the home page holds the name and tagline f
     document.head.append(el);
     return el;
   });
-  const home = "测试城邦 · 一座做东西的城";
+  const home = "测试城邦 — 一座做东西的城";
   document.title = home;
   const seen: string[] = [document.title];
   const watch = new MutationObserver(() => {

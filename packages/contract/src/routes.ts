@@ -81,12 +81,12 @@ export function documentTitle(page: string | undefined, city: string): string {
 }
 
 /**
- * The title of the city's home page: its name, then its tagline when it has one (zumind 0180), written as the tab's
- * other titles are ("name · tagline"). The host writes it into the head (@pol/city-head) and the layout into the tab.
+ * The title of the city's home page: its name, then its tagline when it has one (zumind 0180), written as
+ * "name — tagline". The host writes it into the head (@pol/city-head) and the layout into the tab.
  */
 export function homeTitle(name: string, tagline: string | undefined): string {
   const line = tagline?.trim() ?? "";
-  return line === "" ? name : `${name} · ${line}`;
+  return line === "" ? name : `${name} — ${line}`;
 }
 
 /** Where a page was scrolled to, kept in its history entry so going back returns there. */
