@@ -1,6 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import {
   ARCHIVE_TEXT_LIMIT,
+  ArchiveTranslations,
+  DeckArticles,
   DeckFlips,
   DeckMaterials,
   FileMaterials,
@@ -37,6 +39,7 @@ import {
   type Who,
 } from "@pol/svc-kit";
 import { type BlobRef, Cid, decode, type Header, resolvePath, type ValueMap } from "@pol/zu";
+import { reconcileArchiveEditions } from "./archive-editions.ts";
 import { type VenueWork, venueAttempt, venueChat, venueWork } from "./billing.ts";
 import { concatOggOpusParts, slicePartsForWindow, type VenueReelAudioSliceSource } from "./ogg.ts";
 import {
@@ -238,7 +241,7 @@ export function createSonioxVenueTranscriber(opts: {
                     body: JSON.stringify({
                       model,
                       file_id: fileId,
-                      language_hints: langs,
+                      language_hints: [...new Set(langs.map((l) => (l.trim().split("-")[0] ?? "").toLowerCase()).filter(Boolean))],
                       enable_language_identification: true,
                       enable_speaker_diarization: true,
                       ...(cleanTerms.length > 0 ? { context: { terms: cleanTerms } } : {}),
@@ -873,6 +876,7 @@ export interface VenueEngineOptions {
   readonly planner?: VenuePlanner;
   readonly composer?: VenueComposer;
   readonly hub?: CityServiceHub;
+  readonly canTranslateEditions?: () => boolean;
   readonly now?: () => number;
   readonly warn?: (msg: string) => void;
 }
@@ -906,6 +910,7 @@ export class VenueEngine {
         this.scheduleHoldBreakTimer(cityDid, hold.spaceRef, (hold.holdUntilMs ?? 0) - this.now());
       }
       await this.resumeReadyReels(cityDid);
+      await this.reconcileArchive(cityDid);
     });
   }
 
@@ -958,8 +963,30 @@ export class VenueEngine {
       const top = store ? resolvePath(store.atPath(FileMaterials.type, header.key), this.storage.lookup).refersTo : undefined;
       const bytes = store && top?.header.body ? store.getBody(top.header.body) : undefined;
       const body = bytes ? decode(bytes) : undefined;
-      if (!FileMaterials.fits(body) || body.kind !== "image") return;
-      this.schedulePhotoDebounce(cityDid);
+      if (!FileMaterials.fits(body)) return;
+      if (body.kind === "image") {
+        this.schedulePhotoDebounce(cityDid);
+        return;
+      }
+      if (body.kind === "file") {
+        this.enqueue(() => this.reconcileArchive(cityDid));
+      }
+      return;
+    }
+
+    if (
+      header.type === Takes.type ||
+      header.type === Materials.type ||
+      header.type === "arc/edit" ||
+      header.type === "arc/connect" ||
+      header.type === Marks.type ||
+      header.type === Hidden.type ||
+      ((header.type === ArchiveTranslations.type || header.type === DeckArticles.type || header.type === DeckMaterials.type) &&
+        header.by !== cityDid)
+    ) {
+      if (header.type === Takes.type && header.by === cityDid && header.key.startsWith("venue-take-")) return;
+      if (header.type === Materials.type && header.by === cityDid && header.key.startsWith("venue-note-")) return;
+      this.enqueue(() => this.reconcileArchive(cityDid));
     }
   }
 
@@ -967,7 +994,32 @@ export class VenueEngine {
     if (this.disposed || !readLive(this.opts.enabled)) return;
     const cityDid = this.opts.getCityDid();
     if (!cityDid) return;
-    this.enqueue(() => this.resumeReadyReels(cityDid, cid.toString()));
+    this.enqueue(async () => {
+      await this.resumeReadyReels(cityDid, cid.toString());
+      await this.reconcileArchive(cityDid);
+    });
+  }
+
+  private async reconcileArchive(cityDid: string): Promise<void> {
+    if (this.disposed || !readLive(this.opts.enabled)) return;
+    await reconcileArchiveEditions({
+      storage: this.storage,
+      store: this.store,
+      made: this.made,
+      cityDid,
+      officeDids: this.opts.getOfficeDids(cityDid),
+      langs: readLive(this.opts.langs),
+      canTranslateEditions:
+        this.opts.canTranslateEditions?.() ??
+        (this.opts.composer !== undefined || Boolean(this.opts.hub && this.opts.hub.aiChain("fast").length > 0)),
+      ledger: this.opts.getLedger(),
+      microsPerMillionTokens: readLive(this.opts.microsPerMillionTokens),
+      transcriber: this.opts.transcriber,
+      composer: this.composer,
+      readBlobBytes: (cidText) => this.readBlobBytes(cidText),
+      putCityRecord: (type, key, body) => this.opts.putCityRecord(type, key, body),
+      now: this.now,
+    });
   }
 
   private async resumeReadyReels(cityDid: string, cid?: string): Promise<void> {

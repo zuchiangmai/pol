@@ -28,6 +28,7 @@ import {
 } from "react";
 import { readingTape } from "../article.ts";
 import type { ArcFlip, ArcFlipSet, Archive, Block } from "../model.ts";
+import { AttachSlidesSheet } from "./attach-slides.tsx";
 import type { Deck } from "./lib/deck.ts";
 import {
   buildAlignPayload,
@@ -68,6 +69,7 @@ export function DeckRead({
   inChan,
   b,
   w,
+  closed = false,
   title,
   face,
   toast,
@@ -97,8 +99,13 @@ export function DeckRead({
         | "transcribeTake"
         | "importTranscript"
         | "compareTranscript"
+        | "addDeck"
+        | "createReplay"
+        | "composeArticle"
+        | "readBytes"
       >
     > &
+    Partial<Pick<ArchiveProps, "go">> &
     TrPref;
   readonly toast: ArchiveProps["toast"];
   readonly useFile: ArchiveProps["useFile"];
@@ -184,6 +191,7 @@ export function DeckRead({
   const [aligning, setAligning] = useState(false);
   const [dlOpen, setDlOpen] = useState(false);
   const [savingAudio, setSavingAudio] = useState(false);
+  const [attaching, setAttaching] = useState(false);
 
   const rawAudioUrl = useFile(part?.file ?? "", part?.mime || "audio/webm");
   const audioUrl = usePlayableAudioUrl(rawAudioUrl, part?.mime);
@@ -197,8 +205,8 @@ export function DeckRead({
   const along = (ms: number): number => Math.max(0, Math.min(100, ((ms - from) / span) * 100));
 
   const baseline = useMemo(
-    () => (!b.flip && tp?.segs.length ? evenFlips(pages, total) : undefined),
-    [b.flip, tp?.segs.length, pages, total],
+    () => (f && !b.flip && tp?.segs.length ? evenFlips(pages, total) : undefined),
+    [f, b.flip, tp?.segs.length, pages, total],
   );
   const estimated = useReaderFlips(d, tp, baseline, !editing);
   const effectiveFlip: ArcFlipSet | undefined = useMemo(() => {
@@ -367,6 +375,14 @@ export function DeckRead({
     return undefined;
   }, [b.id, b.ref, b.event, b.pairedRecapId, w.blocks]);
   const recapHref = pairedRecap ? blockHrefOf(w, pairedRecap.id, inChan || undefined, chanCodes, blockCodes) : "";
+  const canWriteRecap =
+    !pairedRecap && !closed && Boolean(tp && tp.segs.length > 0) && Boolean(w.here?.steward || b.may.hide) && Boolean(face.go);
+  const canAttachSlides =
+    !f &&
+    !closed &&
+    Boolean(tp) &&
+    Boolean(face.go && (face.addDeck || face.createReplay || face.composeArticle)) &&
+    (b.by === w.me || Boolean(b.may.flip || w.here?.steward || b.may.hide));
   const hasSlideDl = !!(f && href);
   const hasTextDl = !!(tp && tp.segs.length > 0 && face.saveText && (!trLang || sync.versions.has(trLang)));
   const hasAudioDl = !!(tp && tp.parts.length > 0 && face.saveRecording);
@@ -582,6 +598,21 @@ export function DeckRead({
                 <FileText size={13} aria-hidden="true" />
                 <span>{t("Read Recap")}</span>
               </a>
+            ) : canWriteRecap ? (
+              <button
+                type="button"
+                className="ar-dk-pill"
+                onClick={() => face.go?.(b.event ? `/demos?event=${encodeURIComponent(b.event)}` : "/demos")}
+              >
+                <Sparkles size={13} aria-hidden="true" />
+                <span>{t("Write Recap")}</span>
+              </button>
+            ) : null}
+            {canAttachSlides ? (
+              <button type="button" className="ar-dk-pill" onClick={() => setAttaching(true)}>
+                <Layers size={13} aria-hidden="true" />
+                <span>{t("Attach Slides")}</span>
+              </button>
             ) : null}
             {tp ? <TakeText w={w} tp={tp} face={face} toast={toast} t={t} /> : null}
             {tp ? (
@@ -901,11 +932,13 @@ export function DeckRead({
                   : w.stt?.get(tp.id) || t("No transcript of a linked recording yet.")}
             </p>
           ) : null}
-          <div className="ar-fread">
-            {Array.from({ length: pages }, (_, i) => i + 1).map((pageNum) => (
-              <Slide key={`page-${pageNum}`} d={d} i={pageNum - 1} label={pageName(pageNum, t)} t={t} />
-            ))}
-          </div>
+          {f ? (
+            <div className="ar-fread">
+              {Array.from({ length: pages }, (_, i) => i + 1).map((pageNum) => (
+                <Slide key={`page-${pageNum}`} d={d} i={pageNum - 1} label={pageName(pageNum, t)} t={t} />
+              ))}
+            </div>
+          ) : null}
         </>
       )}
 
@@ -950,6 +983,16 @@ export function DeckRead({
           <ArrowDown size={15} aria-hidden="true" />
           <span>{t("Back to Playback")}</span>
         </button>
+      ) : null}
+      {attaching && face.go ? (
+        <AttachSlidesSheet
+          w={w}
+          b={b}
+          {...(inChan ? { inChan } : {})}
+          face={{ ...face, go: face.go }}
+          onClose={() => setAttaching(false)}
+          t={t}
+        />
       ) : null}
     </section>
   );

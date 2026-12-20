@@ -15,8 +15,8 @@ import type { Archive, TranslateProgress } from "./model.ts";
 import type { ArchiveServices } from "./services.ts";
 
 const TRANSLATE_REQUESTS_PER_SAVE = 4;
-const MAX_LANGUAGES_PER_ITEM = 8;
-const MAX_DRAFTS = 8;
+const MAX_LANGUAGES_PER_ITEM = 20;
+const MAX_DRAFTS = 20;
 const DENIED = "You don’t have permission.";
 const CHANGED = "The recording changed. Try again.";
 const MISSING = "Item not found";

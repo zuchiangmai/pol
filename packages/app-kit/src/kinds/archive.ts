@@ -340,6 +340,16 @@ export type DeckFlip = Infer<typeof FlipBody>;
 /** Record descriptor for deck slide-turn synchronization (`arc/flip`). */
 export const DeckFlips = record("arc/flip", FlipBody);
 
+const TrBody = s.object({
+  take: s.string(600),
+  lang: s.string(40),
+  file: s.string(200),
+  size: s.int(),
+  blob: s.optional(blobSchema),
+});
+export type ArchiveTranslation = Infer<typeof TrBody>;
+export const ArchiveTranslations = record("arc/tr", TrBody);
+
 export const ARTICLE_WORK_KINDS = ["recap", "article"] as const;
 export type ArticleWorkKind = (typeof ARTICLE_WORK_KINDS)[number];
 

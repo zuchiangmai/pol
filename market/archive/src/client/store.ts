@@ -75,7 +75,7 @@ export interface DeckBuildInput {
   readonly audio?: File;
 }
 
-export interface CreatedReplay {
+interface CreatedReplay {
   readonly href: string;
   readonly created: boolean;
   readonly articleCreated?: boolean;

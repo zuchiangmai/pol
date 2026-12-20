@@ -35,18 +35,22 @@ function niceTitle(title: string, kind: string, ctxTitle: string): { readonly wh
   return { whole: false, text: s };
 }
 
-export function wallKindOf(b: Pick<ArcBlock, "kind" | "from" | "publication" | "event">): WallKind {
+export function wallKindOf(b: Pick<ArcBlock, "kind" | "from" | "publication" | "event" | "reel" | "transcribed">): WallKind {
   if (b.kind === "report") return "text";
   if (b.kind === "recap") return "recap";
   if (b.kind === "article") return "article";
+  if (b.kind === "audio" && !b.reel && b.transcribed) return "deck";
   if (b.publication) return b.event ? "recap" : "article";
   return b.kind === "text" && b.from.length > 0 ? "recap" : b.kind;
 }
 
-export function wallRoleOf(b: Pick<ArcBlock, "kind" | "title" | "from" | "publication" | "event">, c: Pick<ArcChan, "title">): WallRole {
-  if (b.kind === "audio") return niceTitle(b.title, b.kind, c.title).whole ? "whole" : "rec";
+export function wallRoleOf(
+  b: Pick<ArcBlock, "kind" | "title" | "from" | "publication" | "event" | "reel" | "transcribed">,
+  c: Pick<ArcChan, "title">,
+): WallRole {
+  if (b.kind === "audio" && !(!b.reel && b.transcribed)) return niceTitle(b.title, b.kind, c.title).whole ? "whole" : "rec";
   if (wallKindOf(b) === "recap" || b.kind === "report") return "recap";
-  if (b.kind === "deck") return "replay";
+  if (wallKindOf(b) === "deck") return "replay";
   return "plain";
 }
 
@@ -54,7 +58,7 @@ export function orderedChannelBlocks(archive: Pick<Archive, "blocks">, c: Chan):
   const out: Block[] = [];
   for (const x of c.list) {
     const b = x.block ? archive.blocks.get(x.block) : undefined;
-    if (b?.may.see) out.push(b);
+    if (b?.may.see && !b.supersededBy) out.push(b);
   }
   if (c.ordered) return out;
   return out.sort((a, b) => wallRank(wallRoleOf(a, c)) - wallRank(wallRoleOf(b, c)));
@@ -261,7 +265,7 @@ export function formatTranscriptExport(
   };
 }
 
-export const SHORT_RECORDING_MS = 60_000;
+const SHORT_RECORDING_MS = 60_000;
 const OPENING_CHATTER_MS = 90_000;
 const MAX_SLIDE_TERMS_ITEMS = 48;
 

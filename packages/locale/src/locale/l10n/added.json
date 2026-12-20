@@ -765,6 +765,21 @@
     },
     {
       "s": "Missing Media"
+    },
+    {
+      "s": "Write Recap"
+    },
+    {
+      "s": "Watch Replay"
+    },
+    {
+      "s": "Attach Slides"
+    },
+    {
+      "s": "Mark as Slides"
+    },
+    {
+      "s": "Mark as File"
     }
   ],
   "card": [

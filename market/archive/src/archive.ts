@@ -527,7 +527,10 @@ export function archiveOf(
     const takeIds = new Set(takes.map((t) => `${t.by}~${t.key}`));
     const { v02 } = slice.getSnapshot();
     for (const tr of trs) {
-      if (takeIds.has(v02.here(tr.body.take)) && (lang === undefined || translationLang(tr.body.lang) === lang))
+      if (
+        takeIds.has(v02.here(tr.body.take)) &&
+        (lang === undefined || tr.body.lang.trim() === "" || translationLang(tr.body.lang) === lang)
+      )
         want(tr.body.file, "translation");
     }
     let loaded = false;
@@ -1080,10 +1083,7 @@ export function archiveOf(
   const prepareEditions = async (job: SttJob) => {
     const { take: takeId, source } = job;
     if (!source || job.editionCity !== cityDid) return;
-    let remaining: NonNullable<SttJob["editions"]> = job.editions ?? [
-      { lang: "en", attempts: 0 },
-      { lang: "zh-Hans", attempts: 0 },
-    ];
+    let remaining: NonNullable<SttJob["editions"]> = job.editions ?? (["en", "zh-Hans"] as const).map((lang) => ({ lang, attempts: 0 }));
     const current = () => !stopped && publicTake(takeId) && transcriptStamp(myTake(takeId).body) === source;
     try {
       for (const { lang, attempts } of remaining) {
@@ -1586,7 +1586,9 @@ export function archiveOf(
       const data = slice.getSnapshot();
       const take = data.takes.find((t) => `${t.by}~${t.key}` === id);
       if (!take?.body.text) throw new Error(NO.gone);
-      const extra = data.trs.filter((tr) => data.v02.here(tr.body.take) === id && translationLang(tr.body.lang) === lang);
+      const extra = data.trs.filter(
+        (tr) => data.v02.here(tr.body.take) === id && (tr.body.lang.trim() === "" || translationLang(tr.body.lang) === lang),
+      );
       if (await readTapeFiles([take], extra, readBytes, lang)) {
         const prev = fileExtras.getSnapshot();
         fileExtras.set({ waiting: prev.waiting, revision: prev.revision + 1 });
@@ -2422,7 +2424,13 @@ export function archiveOf(
         return;
       }
       const ownsBlock = isBlockOwner(world, b, me());
-      if (!ownsBlock && !((key === "title" || (key === "cover" && !b.private)) && mayRename(world, b, me()))) throw new Error(NO.edit);
+      if (!ownsBlock && !((key === "title" || ((key === "cover" || key === "docRole") && !b.private)) && mayRename(world, b, me())))
+        throw new Error(NO.edit);
+      if (key === "docRole") {
+        if (b.kind !== "file" || (value !== "slides" && value !== "file")) throw new Error(NO.edit);
+        await writeEdit(b.ref, (was) => ({ ...was, docRole: value }));
+        return;
+      }
       if (key === "cover") {
         if (b.kind !== "video" && b.kind !== "file" && b.kind !== "deck" && b.kind !== "recap" && b.kind !== "article" && b.kind !== "link")
           throw new Error(NO.edit);

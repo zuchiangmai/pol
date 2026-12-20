@@ -6,11 +6,13 @@ import { Chevron } from "@pol/ui-kit/chevron";
 import { Menu, type MenuItem } from "@pol/ui-kit/menu";
 import { Textarea } from "@pol/ui-kit/textarea";
 import { Unsent } from "@pol/ui-kit/unsent";
-import { Check, Ellipsis, Maximize2, Minimize2, Pencil } from "lucide-react";
+import { Check, Ellipsis, FileText, Layers, Maximize2, Minimize2, Pencil, Play, Sparkles } from "lucide-react";
 import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Catalog, catalogEntry } from "../catalog.ts";
+import { isSlidesFileBlock } from "../event-materials.ts";
 import type { Archive, ArcMarkTo, ArcTape, Block, Chan } from "../model.ts";
 import { visibleSources } from "../sources.ts";
+import { AttachSlidesSheet } from "./attach-slides.tsx";
 import { ArticleRead, DeckRead } from "./deck.tsx";
 import { PostNoteView, RichLinkView } from "./embed.tsx";
 import { KindIcon, kindName, nameOf } from "./home.tsx";
@@ -223,7 +225,7 @@ interface BlockProps {
   readonly names: Names;
   readonly back: () => void;
   readonly ask: Ask;
-  readonly minutesOk: MinutesOk;
+  readonly minutesOk?: MinutesOk;
   readonly closed: boolean;
   readonly face: Pick<
     ArchiveFace,
@@ -253,6 +255,7 @@ interface BlockProps {
     | "setCredits"
     | "articleLanguage"
   > &
+    Partial<Pick<ArchiveFace, "addDeck" | "createReplay" | "composeArticle" | "readBytes">> &
     Pick<ArchiveProps, "go" | "usePanelInfo" | "useStore" | "actions" | "usePref" | "useTranslateProgress">;
   readonly toast: ArchiveProps["toast"];
   readonly useFile: ArchiveProps["useFile"];
@@ -260,19 +263,6 @@ interface BlockProps {
 }
 
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
-
-function minuteSourcesOf(w: Archive, chanId: string, current: Block): string[] {
-  const out = [current.id];
-  const chan = w.chans.get(chanId);
-  if (chan?.kind !== "event") return out;
-  for (const conn of chan.list) {
-    if (!conn.block || conn.block === current.id) continue;
-    const sibling = w.blocks.get(conn.block);
-    if (!sibling?.may.see || sibling.private || sibling.state !== "open") continue;
-    if (sibling.kind === "audio" || sibling.kind === "report") out.push(sibling.id);
-  }
-  return out;
-}
 
 function PublicationView({
   b,
@@ -359,6 +349,19 @@ function PublicationView({
       )}
     </div>
   );
+}
+
+function reportMinuteSourcesOf(w: Archive, chanId: string, current: Block): string[] {
+  const out = [current.id];
+  const chan = w.chans.get(chanId);
+  if (chan?.kind !== "event") return out;
+  for (const conn of chan.list) {
+    if (!conn.block || conn.block === current.id) continue;
+    const sibling = w.blocks.get(conn.block);
+    if (!sibling?.may.see || sibling.private || sibling.state !== "open") continue;
+    if (sibling.kind === "audio" || sibling.kind === "report") out.push(sibling.id);
+  }
+  return out;
 }
 
 export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk, closed, face, toast, useFile, t }: BlockProps): ReactNode {
@@ -459,7 +462,18 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
     ) : b.kind === "post" ? (
       <PostNoteView key={b.id} b={b} online={face.online()} w={w} useFile={useFile} t={t} />
     ) : b.kind === "audio" ? (
-      <Player momentMs={momentMs} b={b} w={w} title={blockTitle} face={face} toast={toast} useFile={useFile} t={t} />
+      <Player
+        momentMs={momentMs}
+        inChan={inChan}
+        closed={closed}
+        b={b}
+        w={w}
+        title={blockTitle}
+        face={face}
+        toast={toast}
+        useFile={useFile}
+        t={t}
+      />
     ) : b.kind === "deck" ? (
       <DeckRead
         momentMs={momentMs}
@@ -478,6 +492,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
     ) : b.kind === "recap" || b.kind === "article" ? (
       <ArticleRead
         onEditionChange={setEdition}
+        inChan={inChan}
         b={b}
         w={w}
         names={names}
@@ -494,7 +509,17 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
     ) : b.kind === "video" ? (
       <VideoRead b={b} face={face} useFile={useFile} t={t} />
     ) : b.kind === "file" ? (
-      <FileRead key={b.files?.[0]?.file ?? b.id} b={b} face={face} useFile={useFile} t={t} />
+      <FileRead
+        key={b.files?.[0]?.file ?? b.id}
+        w={w}
+        inChan={inChan}
+        closed={closed}
+        b={b}
+        face={face}
+        toast={toast}
+        useFile={useFile}
+        t={t}
+      />
     ) : b.publication ? (
       <PublicationView key={b.id} b={b} heading={heading} w={w} save={mine ? save("body") : undefined} t={t} useFile={useFile} />
     ) : mine ? (
@@ -512,7 +537,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
     ) : (
       <div className="ar-text big">{b.body}</div>
     );
-  const minutesIn = (b.in.find((x) => w.chans.get(x.chan)?.kind === "event") || b.in[0])?.chan;
+  const reportMinutesIn = b.kind === "report" ? (b.in.find((x) => w.chans.get(x.chan)?.kind === "event") || b.in[0])?.chan : undefined;
   const now: ArcMarkTo = b.private ? "mine" : b.state === "hide" ? "hide" : "open";
   const markItem = (what: ArcMarkTo, label: string): MenuItem => ({
     label,
@@ -637,9 +662,12 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
                 {t("Open in ZuPost")}
               </button>
             ) : null}
-            {(b.kind === "audio" || b.kind === "report") && minutesIn && minutesOk(minutesIn) ? (
-              // biome-ignore lint/a11y/useButtonType: V0.2's markup, kept (see above)
-              <button className="btn" onClick={() => ask({ kind: "minutes", chan: minutesIn, ids: minuteSourcesOf(w, minutesIn, b) })}>
+            {b.kind === "report" && reportMinutesIn && minutesOk?.(reportMinutesIn) ? (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => ask({ kind: "minutes", chan: reportMinutesIn, ids: reportMinuteSourcesOf(w, reportMinutesIn, b) })}
+              >
                 {t("Write a Summary")}
               </button>
             ) : null}
@@ -795,6 +823,8 @@ const sizeOf = (n: number): string =>
 
 function Player({
   momentMs,
+  inChan,
+  closed = false,
   b,
   w,
   title,
@@ -805,6 +835,8 @@ function Player({
 }: {
   readonly b: Block;
   readonly w: Archive;
+  readonly inChan?: string;
+  readonly closed?: boolean;
   readonly title: string;
   readonly momentMs: number | undefined;
   readonly face: BlockProps["face"];
@@ -817,6 +849,7 @@ function Player({
   const [playing, setPlaying] = useState(false);
   const [rate, setRate] = useState(1);
   const [savingAudio, setSavingAudio] = useState(false);
+  const [attaching, setAttaching] = useState(false);
   const url = useFile(part?.file ?? "", part?.mime || "application/octet-stream");
   const playableUrl = usePlayableAudioUrl(url, part?.mime);
   const [missingParts, setMissingParts] = useState<ReadonlySet<number>>(() => new Set());
@@ -841,7 +874,7 @@ function Player({
   useEffect(() => {
     if (hasLines && momentMs !== undefined && cur === momentMs) onLine.current?.scrollIntoView({ block: "center" });
   }, [cur, momentMs, hasLines]);
-  const { sync } = useReading(tp, face);
+  const { sync } = useReading(tp, face, b, w.here?.id);
   const trLang = sync.lang;
   const lines = useMemo(() => (tp ? trLines(tp, trLang) : []), [tp, trLang]);
   const chanCodes = useMemo(() => chanCodesOf(w), [w]);
@@ -850,7 +883,29 @@ function Player({
     () => (tp ? [...w.blocks.values()].filter((x) => x.kind === "deck" && x.take === tp.id && x.may.see) : []),
     [w.blocks, tp],
   );
+  const pairedRecap = useMemo(() => {
+    if (tp?.reel) return undefined;
+    if (b.pairedRecapId) {
+      const direct = w.blocks.get(b.pairedRecapId);
+      if (direct?.may.see && direct.state === "open" && !direct.private) return direct;
+    }
+    for (const candidate of w.blocks.values()) {
+      if (candidate.kind !== "recap" || !candidate.may.see || candidate.state !== "open" || candidate.private) continue;
+      if (candidate.deckRef === b.ref || candidate.from.includes(b.id) || (b.event && candidate.event === b.event && !candidate.deckRef)) {
+        return candidate;
+      }
+    }
+    return undefined;
+  }, [tp?.reel, b.id, b.ref, b.event, b.pairedRecapId, w.blocks]);
+  const recapHref = pairedRecap ? blockHrefOf(w, pairedRecap.id, inChan || undefined, chanCodes, blockCodes) : "";
   if (!tp) return <p className="ar-none">{t("This recording hasn’t synced yet.")}</p>;
+  const canWriteRecap = !tp.reel && !pairedRecap && !closed && tp.segs.length > 0 && Boolean(w.here?.steward || b.may.hide);
+  const canAttachSlides =
+    !tp.reel &&
+    !closed &&
+    Boolean(b.transcribed || tp.segs.length > 0) &&
+    Boolean(face.addDeck || face.createReplay || face.composeArticle) &&
+    (b.by === w.me || Boolean(w.here?.steward || b.may.hide));
   const firstPart = tp.parts[0];
   const total = Math.max(tp.dur, b.dur);
   const totalSize = tp.parts.reduce((sum, p) => sum + p.size, 0);
@@ -932,6 +987,27 @@ function Player({
         <div className="ar-ftop">
           <span className="ar-fmeta">{metaText}</span>
           <div className="ar-fbtns">
+            {recapHref ? (
+              <a className="btn" href={recapHref}>
+                <FileText size={14} aria-hidden="true" />
+                <span>{t("Read Recap")}</span>
+              </a>
+            ) : canWriteRecap ? (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => face.go(b.event ? `/demos?event=${encodeURIComponent(b.event)}` : "/demos")}
+              >
+                <Sparkles size={14} aria-hidden="true" />
+                <span>{t("Write Recap")}</span>
+              </button>
+            ) : null}
+            {canAttachSlides ? (
+              <button type="button" className="btn" onClick={() => setAttaching(true)}>
+                <Layers size={14} aria-hidden="true" />
+                <span>{t("Attach Slides")}</span>
+              </button>
+            ) : null}
             {tp.parts.length === 1 && firstPart ? (
               allAudioMissing || !url ? (
                 <button type="button" className="btn" disabled>
@@ -1084,6 +1160,9 @@ function Player({
             </p>
           ))}
         </div>
+      ) : null}
+      {attaching ? (
+        <AttachSlidesSheet w={w} b={b} {...(inChan ? { inChan } : {})} face={face} onClose={() => setAttaching(false)} t={t} />
       ) : null}
     </div>
   );
@@ -1411,13 +1490,21 @@ function measureOpen(stage: "cache" | "file" | "prepare" | "first-slide", start:
 }
 
 function FileRead({
+  w,
+  inChan,
+  closed = false,
   b,
   face,
+  toast,
   useFile,
   t,
 }: {
+  readonly w: Archive;
+  readonly inChan?: string;
+  readonly closed?: boolean;
   readonly b: Block;
   readonly face: BlockProps["face"];
+  readonly toast: ArchiveProps["toast"];
   readonly useFile: ArchiveProps["useFile"];
   readonly t: T;
 }): ReactNode {
@@ -1517,6 +1604,22 @@ function FileRead({
     };
   }, [fileId, face.openDeck, attempt, needOriginal, pptx]);
   const [download, setDownload] = useState<"idle" | "loading" | "failed">("idle");
+  const chanCodes = useMemo(() => chanCodesOf(w), [w]);
+  const blockCodes = useMemo(() => blockCodesOf(w), [w]);
+  const isSlides = isSlidesFileBlock(b);
+  const pairedDeck = useMemo(() => {
+    if (!isSlides || !fileId) return undefined;
+    for (const candidate of w.blocks.values()) {
+      if (candidate.kind !== "deck" || candidate.supersededBy || !candidate.may.see || candidate.state !== "open" || candidate.private) {
+        continue;
+      }
+      if (b.event && candidate.event && candidate.event !== b.event) continue;
+      if (candidate.files?.some((fl) => fl.file === fileId)) return candidate;
+    }
+    return undefined;
+  }, [isSlides, fileId, b.event, w.blocks]);
+  const watchReplayHref = pairedDeck ? blockHrefOf(w, pairedDeck.id, inChan || undefined, chanCodes, blockCodes) : "";
+  const canToggleDocRole = !closed && Boolean(b.may.name) && docLabel(b) === "PDF";
 
   const href = useFile(pptx || previews?.length ? "" : fileId, f?.type || "application/octet-stream");
   const placeholder = previews?.[0] ? `${previews[0].w} / ${previews[0].h}` : undefined;
@@ -1546,6 +1649,23 @@ function FileRead({
             .join(" · ")}
         </span>
         <span className="ar-fbtns">
+          {watchReplayHref ? (
+            <a className="btn" href={watchReplayHref}>
+              <Play size={14} aria-hidden="true" />
+              <span>{t("Watch Replay")}</span>
+            </a>
+          ) : null}
+          {canToggleDocRole ? (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                face.edit("b", b.id, "docRole", isSlides ? "file" : "slides").catch((x: unknown) => toast(said(x), true));
+              }}
+            >
+              {isSlides ? t("Mark as File") : t("Mark as Slides")}
+            </button>
+          ) : null}
           {(!bad || previews?.length) && count > 1 ? (
             <select aria-label={t("Current page")} value={view.current} onChange={(e) => view.jump(Number(e.target.value))}>
               {slideNums.map((num) => (

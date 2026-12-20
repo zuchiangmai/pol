@@ -43,6 +43,28 @@ export function venueWork(
   };
 }
 
+export function cityArchiveWork(
+  store: VenueStore,
+  ledger: AiBudget | undefined,
+  city: string,
+  scopeKey: string,
+  opts: { microsPerMillionTokens?: number } = {},
+): VenueWork | undefined {
+  if (!ledger || !isDid(city) || !scopeKey) return undefined;
+  const accounts = new Set<string>([city]);
+  const task = createHash("sha256")
+    .update(JSON.stringify(["venue-archive", city, scopeKey]))
+    .digest("hex");
+  return {
+    ledger,
+    store,
+    payer: ledger.servicePayer(city),
+    task,
+    accounts,
+    ...(opts.microsPerMillionTokens ? { microsPerMillionTokens: opts.microsPerMillionTokens } : {}),
+  };
+}
+
 export function venueAttempt(work: VenueWork | undefined, purpose: string, step: string): AiBilling {
   if (!work) throw new Error("Venue processing requires a known billing account.");
   const { ledger, payer, task, accounts, microsPerMillionTokens } = work;

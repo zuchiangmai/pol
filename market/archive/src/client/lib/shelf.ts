@@ -8,7 +8,7 @@ export interface Shelf extends Pick<CityView, "seatDids"> {
   readonly chans: ReadonlyMap<string, Chan>;
   readonly blocks: ReadonlyMap<string, Block>;
 }
-const seen = (b: Block): boolean => b.may.see;
+const seen = (b: Block): boolean => b.may.see && !b.supersededBy;
 type Here = { readonly id: string; readonly member?: boolean; readonly steward?: boolean } | null;
 
 export type Row = {

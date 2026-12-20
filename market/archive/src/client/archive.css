@@ -965,7 +965,7 @@ button.ar-check:hover .ar-check-o { background: color-mix(in srgb, var(--ui-ink)
 .ar-dk-ic { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--ui-line); border-radius: 8px; background: var(--ui-raised); color: var(--ui-muted); text-decoration: none; cursor: pointer; transition: color .12s, background-color .12s; }
 .ar-dk-ic:hover:not(:disabled) { background: var(--ui-soft); color: var(--ui-ink); }
 .ar-dk-ic:disabled { opacity: .4; cursor: default; }
-.ar-dk-pill { display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 10px; border: 1px solid var(--ui-line); border-radius: 8px; background: var(--ui-raised); color: var(--ui-ink); font: 600 13px / 1 inherit; cursor: pointer; }
+.ar-dk-pill { display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 10px; border: 1px solid var(--ui-line); border-radius: 8px; background: var(--ui-raised); color: var(--ui-ink); font: 600 13px / 1 inherit; text-decoration: none; cursor: pointer; }
 .ar-dk-pill:hover:not(:disabled) { background: var(--ui-soft); }
 .ar-dk-pill.primary { border-color: transparent; background: var(--ui-accent); color: var(--ui-on-accent); }
 .ar-dk-pill:disabled { opacity: .45; cursor: default; }

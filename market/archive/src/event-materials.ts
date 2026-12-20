@@ -1,5 +1,5 @@
-import { presentationFile, presentationLink } from "@pol/app-kit";
-import type { Archive, Block, Chan } from "./model.ts";
+import { classifyDocumentRole, presentationLink } from "@pol/app-kit";
+import type { ArcBlock, Archive, Block, Chan } from "./model.ts";
 
 function visible(w: Archive, id: string | undefined): Block | undefined {
   const b = id ? w.blocks.get(id) : undefined;
@@ -15,7 +15,8 @@ function canUpload(w: Archive, c: Chan | undefined): boolean {
 }
 
 export function eventBlocks(w: Archive, c: Chan | undefined) {
-  const all = c?.kind === "event" ? c.list.map((x) => visible(w, x.block)).filter((b): b is Block => b !== undefined) : [];
+  const all =
+    c?.kind === "event" ? c.list.map((x) => visible(w, x.block)).filter((b): b is Block => b !== undefined && !b.supersededBy) : [];
   return {
     items: all.filter(published),
     waiting: all.filter((b) => b.waiting && b.by !== w.me && b.may.open).length,
@@ -23,23 +24,27 @@ export function eventBlocks(w: Archive, c: Chan | undefined) {
   };
 }
 
-const TRANSCRIPT_PDF_RE = /\b(?:transcript|subtitles?|captions?|minutes)\b|逐字稿|字幕文稿|字幕|纪要/iu;
-const SLIDE_PDF_RE = /\.(?:pptx?|key)\.pdf$|\b(?:slides?|presentation|deck|pptx?|keynote)\b|课件|幻灯片/iu;
+export function isSlidesFileBlock(b: Pick<ArcBlock, "kind" | "title" | "files" | "pages" | "w" | "h" | "docRole">): boolean {
+  if (b.kind !== "file") return false;
+  return Boolean(
+    b.files?.some(
+      (f) =>
+        classifyDocumentRole({
+          title: b.title,
+          fileName: f.name,
+          mime: f.type,
+          pages: b.pages,
+          width: b.w,
+          height: b.h,
+          explicitRole: b.docRole,
+        }) === "slides",
+    ),
+  );
+}
 
 export function materialKind(b: Block) {
   if (b.kind === "link" && presentationLink(b.url)) return "deck";
-  if (
-    b.kind === "file" &&
-    b.files?.some((f) => {
-      const format = presentationFile(f);
-      if (format !== "pdf") return !!format;
-      if (/\.(?:pptx?|key)\.pdf$/iu.test(f.name)) return true;
-      const label = `${b.title} ${f.name}`;
-      if (TRANSCRIPT_PDF_RE.test(label)) return false;
-      return SLIDE_PDF_RE.test(label) || (b.pages ?? 0) > 1;
-    })
-  )
-    return "deck";
+  if (isSlidesFileBlock(b)) return "deck";
   return b.kind;
 }
 

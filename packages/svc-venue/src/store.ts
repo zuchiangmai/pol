@@ -68,6 +68,21 @@ export interface StoredVenueWindow {
   readonly updatedAtMs: number;
 }
 
+export interface StoredArchiveEdition {
+  readonly targetKey: string;
+  readonly lang: string;
+  readonly sourceHash: string;
+  readonly fileCid: string;
+  readonly updatedAtMs: number;
+}
+
+export interface StoredSlideConflict {
+  readonly eventRef: string;
+  readonly takeRef: string;
+  readonly slideRefs: readonly string[];
+  readonly updatedAtMs: number;
+}
+
 function parseJsonArray<T>(raw: unknown): T[] {
   if (typeof raw !== "string" || raw.trim() === "") return [];
   try {
@@ -244,6 +259,22 @@ export class VenueStore {
       );
       CREATE INDEX IF NOT EXISTS idx_venue_windows_space_time ON venue_windows (space_ref, from_ms);
       CREATE INDEX IF NOT EXISTS idx_venue_windows_status ON venue_windows (status);
+
+      CREATE TABLE IF NOT EXISTS venue_archive_editions (
+        target_key TEXT NOT NULL,
+        lang TEXT NOT NULL,
+        source_hash TEXT NOT NULL,
+        file_cid TEXT NOT NULL,
+        updated_at_ms INTEGER NOT NULL,
+        PRIMARY KEY (target_key, lang)
+      );
+
+      CREATE TABLE IF NOT EXISTS venue_slide_conflicts (
+        event_ref TEXT PRIMARY KEY,
+        take_ref TEXT NOT NULL,
+        slide_refs_json TEXT NOT NULL,
+        updated_at_ms INTEGER NOT NULL
+      );
     `);
     this.ensureVenueReelColumns();
   }
@@ -581,5 +612,72 @@ export class VenueStore {
   listAllWindows(): StoredVenueWindow[] {
     const rows = this.db.prepare("SELECT * FROM venue_windows ORDER BY from_ms ASC, window_id ASC").all() as Record<string, unknown>[];
     return rows.map(mapWindowRow);
+  }
+
+  getArchiveEdition(targetKey: string, lang: string): StoredArchiveEdition | undefined {
+    const row = this.db.prepare("SELECT * FROM venue_archive_editions WHERE target_key = ? AND lang = ?").get(targetKey, lang) as
+      | Record<string, unknown>
+      | undefined;
+    if (!row) return undefined;
+    return {
+      targetKey: String(row.target_key ?? ""),
+      lang: String(row.lang ?? ""),
+      sourceHash: String(row.source_hash ?? ""),
+      fileCid: String(row.file_cid ?? ""),
+      updatedAtMs: Number(row.updated_at_ms ?? 0),
+    };
+  }
+
+  saveArchiveEdition(targetKey: string, lang: string, sourceHash: string, fileCid: string, updatedAtMs: number): void {
+    this.db
+      .prepare(
+        `INSERT INTO venue_archive_editions (target_key, lang, source_hash, file_cid, updated_at_ms)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(target_key, lang) DO UPDATE SET
+           source_hash = excluded.source_hash,
+           file_cid = excluded.file_cid,
+           updated_at_ms = excluded.updated_at_ms`,
+      )
+      .run(targetKey, lang, sourceHash, fileCid, updatedAtMs);
+  }
+
+  getSlideConflict(eventRef: string): StoredSlideConflict | undefined {
+    const row = this.db.prepare("SELECT * FROM venue_slide_conflicts WHERE event_ref = ?").get(eventRef) as
+      | Record<string, unknown>
+      | undefined;
+    if (!row) return undefined;
+    return {
+      eventRef: String(row.event_ref ?? ""),
+      takeRef: String(row.take_ref ?? ""),
+      slideRefs: parseJsonArray<string>(row.slide_refs_json),
+      updatedAtMs: Number(row.updated_at_ms ?? 0),
+    };
+  }
+
+  upsertSlideConflict(eventRef: string, takeRef: string, slideRefs: readonly string[], updatedAtMs: number): void {
+    this.db
+      .prepare(
+        `INSERT INTO venue_slide_conflicts (event_ref, take_ref, slide_refs_json, updated_at_ms)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(event_ref) DO UPDATE SET
+           take_ref = excluded.take_ref,
+           slide_refs_json = excluded.slide_refs_json,
+           updated_at_ms = excluded.updated_at_ms`,
+      )
+      .run(eventRef, takeRef, JSON.stringify(slideRefs), updatedAtMs);
+  }
+
+  clearSlideConflict(eventRef: string): void {
+    this.db.prepare("DELETE FROM venue_slide_conflicts WHERE event_ref = ?").run(eventRef);
+  }
+
+  listSlideConflicts(): StoredSlideConflict[] {
+    const rows = this.db.prepare("SELECT * FROM venue_slide_conflicts ORDER BY updated_at_ms DESC").all() as Record<string, unknown>[];
+    return rows.map((row) => ({
+      eventRef: String(row.event_ref ?? ""),
+      takeRef: String(row.take_ref ?? ""),
+      slideRefs: parseJsonArray<string>(row.slide_refs_json),
+      updatedAtMs: Number(row.updated_at_ms ?? 0),
+    }));
   }
 }
