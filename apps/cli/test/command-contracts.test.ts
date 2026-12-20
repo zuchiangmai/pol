@@ -1,4 +1,4 @@
-import { APP_CATALOG, loadAllAppSchemas } from "@pol/bundle-cli/catalog";
+import { loadAllAppSchemas } from "@pol/bundle-cli/catalog";
 import { BUILTIN_CLI_TOOL_NAMES, loadAllCliToolSchemas } from "@pol/command/cli-tools";
 import type { FieldDescription } from "@pol/contract/outcome";
 import { describe, expect, test } from "vitest";
@@ -9,19 +9,19 @@ function hasTopLevelListField(fields: Readonly<Record<string, FieldDescription>>
 }
 
 describe("CLI and MCP command schema contracts", () => {
-  test("operational CLI tools never collide with first-party app catalog names and all expose MCP schemas", () => {
-    const appNames = new Set(APP_CATALOG.map((entry) => entry.app));
+  test("operational CLI tools never collide with first-party app catalog names and all expose MCP schemas", async () => {
+    const appNames = new Set((await loadAllAppSchemas(true)).map((entry) => entry.app));
     const opsSchemas = loadAllCliToolSchemas();
     expect(opsSchemas.map((entry) => entry.app)).toEqual([...BUILTIN_CLI_TOOL_NAMES]);
     for (const ops of opsSchemas) {
-      expect(appNames.has(ops.app), `operational tool "${ops.app}" collides with APP_CATALOG`).toBe(false);
+      expect(appNames.has(ops.app), `operational tool "${ops.app}" collides with a shipped app`).toBe(false);
       expect(Object.keys(ops.commands).length, `operational tool "${ops.app}" has empty commands`).toBeGreaterThan(0);
       expect(ops.tools.length).toBe(Object.keys(ops.commands).length);
     }
   });
 
-  test("every command across all 37 CLI and MCP apps declares a runtime ret schema and MCP outputSchema", async () => {
-    const allApps = [...(await loadAllAppSchemas()), ...loadAllCliToolSchemas()];
+  test("every command across all CLI and MCP apps, including coordinator commands, declares a runtime ret schema and MCP outputSchema", async () => {
+    const allApps = [...(await loadAllAppSchemas(true)), ...loadAllCliToolSchemas()];
     expect(allApps.length).toBeGreaterThanOrEqual(37);
 
     const missingRet: string[] = [];
@@ -45,7 +45,7 @@ describe("CLI and MCP command schema contracts", () => {
   });
 
   test("every collection-returning read command declares limit, cursor, and nextCursor pagination fields", async () => {
-    const allApps = [...(await loadAllAppSchemas()), ...loadAllCliToolSchemas()];
+    const allApps = [...(await loadAllAppSchemas(true)), ...loadAllCliToolSchemas()];
     const missingPagination: string[] = [];
     let collectionReadCount = 0;
 
