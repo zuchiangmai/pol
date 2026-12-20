@@ -69,7 +69,6 @@ export function GeneratedPlacePicker({
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const field = useRef<HTMLFieldSetElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const revision = useRef(0);
   const restoreFocus = useRef(false);
@@ -127,14 +126,6 @@ export function GeneratedPlacePicker({
     };
   }, [open]);
   useEffect(() => {
-    if (!open) return;
-    const closeOutside = (e: PointerEvent) => {
-      if (e.target instanceof Node && !field.current?.contains(e.target)) changeOpen(false, false);
-    };
-    document.addEventListener("pointerdown", closeOutside);
-    return () => document.removeEventListener("pointerdown", closeOutside);
-  }, [open, changeOpen]);
-  useEffect(() => {
     if (active >= 0) list.current?.children.item(active)?.scrollIntoView?.({ block: "nearest" });
   }, [active]);
   const pick = (item: PlaceOption) => {
@@ -162,12 +153,14 @@ export function GeneratedPlacePicker({
   return (
     <fieldset
       className={`ui-gen-field ui-gen-control ui-venue ${className}`}
-      ref={field}
       data-field="place"
       data-expanded={open}
       aria-label={label}
+      onMouseDown={(e) => {
+        if (open && e.target instanceof Element && e.target.closest("button")) e.preventDefault();
+      }}
       onBlur={(e) => {
-        if (open && e.relatedTarget instanceof Node && !e.currentTarget.contains(e.relatedTarget)) changeOpen(false, false);
+        if (open && (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget))) changeOpen(false, false);
       }}
       onKeyDown={(e) => {
         if (!e.nativeEvent.isComposing && open && e.key === "Escape") {
@@ -262,7 +255,6 @@ export function GeneratedPlacePicker({
                 aria-selected={selected?.id === v.id}
                 data-active={active === i}
                 disabled={disabled || loading || placeUnavailable(v)}
-                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => pick(v)}
               >
                 {info(v)}

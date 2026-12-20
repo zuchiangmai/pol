@@ -216,7 +216,7 @@ test("venue reads follow only the declared local command and drop private fields
       },
       async invoke(app, name, args) {
         calls.push([app, name, args]);
-        if (!Object.hasOwn(args, "cursor"))
+        if (!args || !Object.hasOwn(args, "cursor"))
           return { ok: true, data: { items: [{ id: "a", name: "First", author: "hidden" }], nextCursor: "a" } };
         if (change) current = { ...snap, city: "changed" };
         return { ok: true, data: { items: [{ id: "b", name: "Second", state: "busy", description: "hidden" }] } };

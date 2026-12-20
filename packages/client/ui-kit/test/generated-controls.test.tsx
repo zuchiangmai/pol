@@ -293,7 +293,7 @@ test("room searches stay local, an explicit address result is discarded if the q
   await act(async () => finish?.([{ label: "Stale address", place: "Garden" }]));
   expect(box.textContent).not.toContain("Stale address");
   await act(async () => {
-    document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    get<HTMLInputElement>("input").blur();
   });
   expect(box.querySelector(".ui-venue-panel")).toBeNull();
   expect(change).not.toHaveBeenCalled();
