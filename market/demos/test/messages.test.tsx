@@ -901,3 +901,63 @@ test("event proposals check expected attendance, unlink free text and retire a s
   const last = JSON.parse(JSON.stringify(change.mock.calls.at(-1)?.[0]?.args));
   expect(last).toEqual({ place: "North entrance", plan: 8, start: 900 });
 });
+
+test("event publishing keeps the audience visible when a proposal only mentions the title", async () => {
+  const action = {
+    app: "events",
+    command: "create",
+    label: "Publish",
+    args: { title: "Open studio" },
+    fields: [{ key: "title", label: "Name" }],
+  };
+  const deliverable = {
+    id: "visibility",
+    title: "Create",
+    summary: "",
+    kind: "plugin_actions" as const,
+    body: JSON.stringify({ actions: [action] }),
+    createdAt: 1,
+    blobs: [],
+  };
+  const preview = previewDeliverable(deliverable);
+  if (preview.kind !== "plugin_actions") throw new Error("Missing proposal");
+  const run = vi.fn().mockResolvedValue({ ok: true, data: { executed: true, resultJson: "{}" } });
+  const host = render(
+    <InlinePluginActionsCard
+      job="talk"
+      deliverable={deliverable}
+      preview={preview}
+      plugins={[
+        {
+          app: "events",
+          title: "Events",
+          summary: "",
+          commands: {
+            create: {
+              doc: "",
+              effect: "write",
+              args: {
+                type: "map",
+                fields: { title: { type: "string" }, scope: { type: "string", enum: ["public", "polis", "link"] } },
+                req: ["title"],
+                interaction: { action: "publish", fields: { title: { control: "text" }, scope: { control: "slots" } } },
+              },
+            },
+          },
+        },
+      ]}
+      receipts={[]}
+      cityClosed={false}
+      busy={false}
+      runAction={run}
+      t={(s) => s}
+    />,
+  );
+  await vi.waitFor(() => expect(host.textContent).toContain("Residents only"));
+  expect(host.querySelector<HTMLInputElement>('input[value="public"]')?.checked).toBe(true);
+  get('input[value="polis"]').click();
+  await vi.waitFor(() => expect(host.querySelector<HTMLInputElement>('input[value="polis"]')?.checked).toBe(true));
+  get("[data-generated-primary]").click();
+  await vi.waitFor(() => expect(run).toHaveBeenCalledOnce());
+  expect(JSON.parse(run.mock.calls[0]?.[0].argsJson)).toEqual({ title: "Open studio", scope: "polis" });
+});

@@ -21960,6 +21960,18 @@
     },
     {
       "s": "Check the updated space before confirming."
+    },
+    {
+      "s": "Public"
+    },
+    {
+      "s": "Residents only"
+    },
+    {
+      "s": "Anyone with the link"
+    },
+    {
+      "s": "Visibility"
     }
   ]
 }
