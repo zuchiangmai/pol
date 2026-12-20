@@ -724,7 +724,7 @@ test("native tool search loads only granted command schemas and forgets unmounte
   const root = new Context();
   const requests: AgentChatRequest[] = [];
   const run = vi.fn(async () => ({ ok: true as const, data: { status: "published" } }));
-  const h = makeFullHarness(mkdtempSync(join(tmpdir(), "pol-agent-discovery-")), (req) => {
+  const h = await makeFullHarness(mkdtempSync(join(tmpdir(), "pol-agent-discovery-")), (req) => {
     requests.push(req);
     const names = req.tools?.map((tool) => tool.function.name);
     if (names?.includes("pol_calendar_summary") && !req.messages.some((m) => m.tool_call_id === "invoke"))

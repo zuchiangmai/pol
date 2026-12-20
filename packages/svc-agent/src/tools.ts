@@ -2022,7 +2022,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
 
   const subagents: AgentTool = {
     name: "subagents",
-    deferred: true,
     order: 2,
     description:
       "Delegate up to three analyses in parallel, or chain reviews with {previous}. Supply self-contained briefs. Children use this task's budget without tools or chat history. Verify results before delivery.",

@@ -667,7 +667,6 @@ export class AgentRunner {
   private piRegistry: Registry | undefined;
   private codemodeSandbox: CodemodeSandboxBase | undefined;
   private harness: Harness | undefined;
-  private harnessOpenPromise: Promise<Harness> | undefined;
   private installedToolsReady = false;
   private installedToolSnapshot: readonly AgentTool[] = [];
   private readonly convToJob = new Map<number, string>();
@@ -1606,18 +1605,11 @@ export class AgentRunner {
     );
   }
 
-  private async ensureHarness(): Promise<Harness> {
+  ensureHarness(): Harness {
     if (this.harness) {
       if (this.piRegistry) this.syncDynamicTools(this.piRegistry);
       return this.harness;
     }
-    if (this.harnessOpenPromise) {
-      const opened = await this.harnessOpenPromise;
-      if (this.piRegistry) this.syncDynamicTools(this.piRegistry);
-      return opened;
-    }
-
-    this.harnessOpenPromise = (async () => {
       const { registry, harness } = this.store.runtime;
       this.piRegistry = registry;
 
@@ -2245,9 +2237,7 @@ export class AgentRunner {
       };
       this.harness = harness;
       return harness;
-    })();
 
-    return this.harnessOpenPromise;
   }
 
   private isDeliverableBlobReadable(rawCid: string): boolean {
@@ -5164,10 +5154,9 @@ export class AgentRunner {
     return { job: job.id, state: "stopped" };
   }
 
-  async get(asker: string, jobId: string, after = 0) {
-    await this.store.persist();
-    const job = this.requireAccessible(asker, jobId);
-    return this.store.transcript(job, Math.max(0, Math.trunc(after)));
+  get(asker: string, jobId: string, after = 0) {
+    this.requireAccessible(asker,jobId);
+    return this.store.persist().then(()=>this.store.transcript(this.requireAccessible(asker,jobId),Math.max(0,Math.trunc(after))));
   }
 
   list(asker: string, limit = 20, requestedOwner?: string, bot?: string): readonly AgentJobRow[] {
@@ -5237,7 +5226,7 @@ export class AgentRunner {
 
     let nextConversationId = job.conversationId;
     if (snap?.conversationId !== undefined && snap.entryId !== undefined) {
-      const harness = await this.ensureHarness();
+      const harness = this.ensureHarness();
       const wsSnap = await harness.snapshotAsOf(
         PolWorkspaceDoc,
         snap.conversationId as ConversationId,
@@ -5676,7 +5665,7 @@ export class AgentRunner {
       }
 
       if (this.isTurnStopped(activeTurn)) return;
-      const harness = await this.ensureHarness();
+      const harness = this.ensureHarness();
       if (this.isTurnStopped(activeTurn)) return;
       this.store.updateJob(job.id, {
         state: "running",
