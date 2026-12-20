@@ -345,8 +345,7 @@ export function buildRecapCreators(opts: {
   }
   if (!out.length && deckCreators?.length) {
     for (const c of deckCreators) {
-      const role = classifyCreatorRole(c.roleName);
-      if (role === "speaker" || role === "author") {
+      if (classifyCreatorRole(c.roleName) === "speaker") {
         add({ ...c, roleName: CREATOR_ROLE_LABELS.speaker });
       }
     }

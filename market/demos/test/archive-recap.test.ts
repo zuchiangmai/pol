@@ -919,6 +919,16 @@ test("Recap credits come from speakers, never from signing or editing alone", ()
     });
     expect(creators).toEqual([{ name: "Speaker One", roleName: "Speaker" }]);
     expect(buildRecapCreators({ view, deckCreators: [{ did: speaker, roleName: "Editor" }] })).toEqual([]);
+    expect(
+      buildRecapCreators({
+        view,
+        deckCreators: [{ name: "Writer", roleName: "Author" }, { name: "Unknown" }],
+        explicitSpeakers: ["Speaker One", "Speaker Two"],
+      }),
+    ).toEqual([
+      { name: "Speaker One", roleName: "Speaker" },
+      { name: "Speaker Two", roleName: "Speaker" },
+    ]);
     expect(buildRecapCreators({ view, deckCreators: [{ did: speaker, roleName: "Speaker" }] })).toEqual([
       { did: speaker, roleName: "Speaker" },
     ]);
