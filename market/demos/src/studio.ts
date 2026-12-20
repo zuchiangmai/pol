@@ -509,6 +509,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       return {
         profiles: local.personalBots.get(personalBotScopeKey(cityDid, me)) ?? new Map<string, DemosPersonalBotRecord>(),
         roster: local.roster,
+        primary: state.getSnapshot().mainBot,
       };
     },
     ({ cityDid, me }, { profiles, roster }) => {
