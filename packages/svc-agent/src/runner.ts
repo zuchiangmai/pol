@@ -791,16 +791,7 @@ export class AgentRunner {
         maxChars: readLive(this.limits.maxChars),
         maxTokens: Math.min(2048, readLive(this.limits.defaultStepTokens), readLive(this.limits.maxTokensPerJob) || Infinity),
       }),
-      schedule: async (job, run) => {
-        this.slots.concurrency = Math.max(1, readLive(this.limits.running));
-        const perPerson = Math.max(1, readLive(this.limits.maxPerPerson));
-        await queueFor(this.jobs, job).add(async () => {
-          await Promise.resolve();
-          const payer = queueFor(this.payers, this.city, perPerson);
-          payer.concurrency = perPerson;
-          await payer.add(() => this.slots.add(run));
-        });
-      },
+      schedule: (run) => this.withCapacity(this.city, run),
       harness: () => this.ensureHarness(),
       target: (slot) => this.resolveSlotTarget(slot),
     });
@@ -5629,24 +5620,25 @@ export class AgentRunner {
     }
   }
 
+  private async withCapacity(payer: string, run: () => Promise<void>, signal?: AbortSignal): Promise<void> {
+    this.slots.concurrency = Math.max(1, readLive(this.limits.running));
+    const perPerson = Math.max(1, readLive(this.limits.maxPerPerson));
+    for (const queue of this.payers.values()) queue.concurrency = perPerson;
+    const options = signal ? { signal } : {};
+    await queueFor(this.payers, payer, perPerson).add(() => this.slots.add(run, options), options);
+  }
+
   private reserveCapacity(input: TurnInput): void {
     if (this.disposed || this.shuttingDown) return;
     const { jobId, payer } = input;
     input.receivedAt ??= performance.now();
     const cancel = new AbortController();
-    const options = { signal: cancel.signal };
     const closing = this.active.get(jobId)?.done;
     const done: Promise<void> = Promise.resolve().then(async () => {
       try {
         await Promise.all([this.store.persist(), this.pendingAborts.get(jobId), closing]);
         if (this.disposed || this.shuttingDown || cancel.signal.aborted) return;
-        this.slots.concurrency = Math.max(1, readLive(this.limits.running));
-        const perPerson = Math.max(1, readLive(this.limits.maxPerPerson));
-        for (const queue of this.payers.values()) queue.concurrency = perPerson;
-        await queueFor(this.payers, payer, perPerson).add(
-          () => this.slots.add(() => this.withHostResources(input, done), options),
-          options,
-        );
+        await this.withCapacity(payer, () => this.withHostResources(input, done), cancel.signal);
       } catch (error) {
         if (cancel.signal.aborted || this.disposed) return;
         const owner = this.pending.get(jobId)?.input ?? this.active.get(jobId)?.source;
@@ -6464,7 +6456,7 @@ export class AgentRunner {
   async drain(): Promise<void> {
     await this.wakeRetries();
     for (;;) {
-      const work = [...this.pendingAborts.values(), ...Array.from(this.active.values(), (run) => run.done)];
+      const work = [...this.pendingAborts.values(), ...Array.from(this.payers.values(), (queue) => queue.onIdle())];
       for (const pending of this.pending.values()) if ("done" in pending) work.push(pending.done);
       if (!work.length) break;
       await Promise.allSettled(work);

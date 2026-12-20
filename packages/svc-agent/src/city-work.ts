@@ -153,7 +153,7 @@ interface WorkHost {
   isCoordinator(owner: string): boolean;
   limits(): { maxChars: number; maxTokens: number; timeoutMs: number };
   check(): void;
-  schedule(job: string, run: () => Promise<void>): Promise<void>;
+  schedule(run: () => Promise<void>): Promise<void>;
   harness(): Harness;
   target(slot: WorkSlot): { provider: string; model: string };
 }
@@ -333,7 +333,8 @@ export function createCityWork(host: WorkHost) {
       }
     };
     void host
-      .schedule(job, async () => {
+      .schedule(async () => {
+        await Promise.resolve();
         if (abort.signal.aborted || !allowed()) return cancel(job);
         const harness = host.harness();
         const root = await harness.root(BACKGROUND_CONTEXT);
