@@ -1,7 +1,9 @@
 import {
+  type ArchiveMaterialItem,
   type Creator,
   classifyCreatorRole,
   cleanManuscript,
+  type DeckArticleRef,
   isCitySelfCredit,
   isCreditUrl,
   type Manuscript,
@@ -57,6 +59,7 @@ export interface CreditedWorkSummary {
   readonly slug: string;
   readonly title: string;
   readonly workKind: "recap" | "article";
+  readonly subtitle?: string;
   readonly lead?: string;
   readonly publishedAt?: number;
 }
@@ -208,6 +211,37 @@ interface ResolvedCreditEntry {
   readonly entityType: "Person" | "Organization";
 }
 
+export function workEditionCredits(item: ArchiveMaterialItem, edition?: DeckArticleRef) {
+  if (item.workKind === "recap") {
+    const creators = edition ? (edition.creditsCleared ? undefined : edition.creator) : item.creator;
+    return {
+      defaultRole: "speaker" as const,
+      creators: creators?.filter((c) => classifyCreatorRole(c.roleName) === "speaker"),
+      creditText: undefined,
+    };
+  }
+  return {
+    defaultRole: "author" as const,
+    creators: edition?.creator?.length ? edition.creator : item.creator,
+    creditText: edition?.creditText ?? item.creditText,
+    ...(item.authorDid ? { authorDid: item.authorDid } : {}),
+    ...(item.authorNameOverride ? { authorNameOverride: item.authorNameOverride } : {}),
+  };
+}
+
+export function workCreditsPerson(item: ArchiveMaterialItem, dids: ReadonlySet<string>): boolean {
+  const matches = (c: Creator) => c.did !== undefined && dids.has(c.did);
+  const editions = item.article?.articles;
+  if (item.workKind === "recap") {
+    return (editions?.length ? editions : [undefined]).some((edition) => workEditionCredits(item, edition).creators?.some(matches));
+  }
+  return Boolean(
+    item.creator?.some(matches) ||
+      editions?.some((a) => a.creator?.some(matches)) ||
+      (!item.creator?.length && item.authorDid !== undefined && dids.has(item.authorDid)),
+  );
+}
+
 export function resolveWorkCredits(options: {
   readonly creators: readonly Creator[] | undefined;
   readonly defaultRole: "speaker" | "author";
@@ -218,13 +252,21 @@ export function resolveWorkCredits(options: {
   const { creators, defaultRole, authorDid, authorNameOverride, city } = options;
   const cityScope = city ? { did: city.cityDid, label: city.cityName } : undefined;
   const out: ResolvedCreditEntry[] = [];
+  const seenSpeakers = new Set<string>();
   for (const c of creators ?? []) {
     if (cityScope && isCitySelfCredit(c, cityScope)) continue;
-    const roleKind = classifyCreatorRole(c.roleName, defaultRole);
+    const roleKind = classifyCreatorRole(c.roleName);
+    if (defaultRole === "speaker" && roleKind !== "speaker") continue;
     const roleLabel = normalizeCreatorRoleLabel(c.roleName, defaultRole) ?? "Author";
     const resolved = c.did && city ? city.resolvePerson(c.did) : undefined;
+    if (defaultRole === "speaker" && c.did) {
+      const did = resolved?.did ?? c.did;
+      if (seenSpeakers.has(did)) continue;
+      seenSpeakers.add(did);
+    }
     const handle = resolved?.handle;
-    const displayName = (c.name ?? "").trim() || resolved?.name || (handle ? `@${handle}` : "");
+    const displayName =
+      (c.name ?? "").trim() || (defaultRole === "speaker" ? c.did : undefined) || resolved?.name || (handle ? `@${handle}` : "");
     if (!displayName) continue;
     if (!c.did && cityScope && isCitySelfCredit({ name: displayName }, cityScope)) continue;
     const externalUrl = !handle && c.url && isCreditUrl(c.url) ? c.url : undefined;
@@ -237,7 +279,7 @@ export function resolveWorkCredits(options: {
       entityType: c.type === "Organization" ? "Organization" : "Person",
     });
   }
-  if (out.length === 0 && authorDid && (!city?.cityDid || authorDid !== city.cityDid)) {
+  if (defaultRole === "author" && out.length === 0 && authorDid && (!city?.cityDid || authorDid !== city.cityDid)) {
     const resolved = city?.resolvePerson(authorDid);
     const handle = resolved?.handle;
     const displayName = (authorNameOverride ?? "").trim() || resolved?.name || (handle ? `@${handle}` : "");

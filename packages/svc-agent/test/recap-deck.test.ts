@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { expect, test } from "vitest";
 import { HostAttachmentStore } from "../src/deck-audio.ts";
-import { checkSlide, prepareRecapDeck } from "../src/recap-deck.ts";
+import { checkSlide, inputTransfer, prepareRecapDeck } from "../src/recap-deck.ts";
 
 const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const original = new Uint8Array([1, 2, 3]);
@@ -38,4 +38,23 @@ test("a changed, swapped or unverified slide is rejected before promotion", asyn
   expect(() => checkSlide(deck, "work/deck/slide-002.png", image)).toThrow(/unchanged PNG/);
   expect(() => checkSlide(deck, "work/deck/replacement.png", image)).toThrow(/unchanged PNG/);
   expect(() => checkSlide(undefined, path, image)).toThrow(/unchanged PNG/);
+});
+
+test("a Recap transfer includes the deck and every staged photo in one bounded timeout", () => {
+  const deck = { path: "inputs/deck.pdf", bytes: new Uint8Array(3_546_892) };
+  const photos = Array.from({ length: 26 }, (_, i) => ({
+    path: `inputs/visual-${i + 1}.jpg`,
+    bytes: new Uint8Array(i === 25 ? 131_424 : 144_000),
+  }));
+  const batch = [deck, ...photos];
+  expect(inputTransfer(batch, 120_000, true).timeoutMs).toBe(176_000);
+  expect(inputTransfer(photos, 120_000, true).timeoutMs).toBe(149_000);
+  expect(inputTransfer(batch, 580_000, true).timeoutMs).toBe(600_000);
+  const memory = { path: ".pol/MEMORY.md", bytes: original };
+  const retry = inputTransfer([memory, ...batch], 120_000, true);
+  expect(retry.files[0]).toBe(memory);
+  expect(retry.files.slice(1).every((file) => file.reuseIfUnchanged)).toBe(true);
+  const normal = inputTransfer(batch, 120_000, false);
+  expect(normal.files).toBe(batch);
+  expect(normal.timeoutMs).toBe(120_000);
 });

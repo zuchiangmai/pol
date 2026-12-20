@@ -2598,7 +2598,6 @@ export function PostPage(props: PostPageProps): ReactNode {
                         <section key={i === 0 ? "current" : "proposed"}>
                           <strong>{i === 0 ? t("Your draft") : t("Suggested revision")}</strong>
                           <h3>{version.title}</h3>
-                          {version.subtitle ? <p>{version.subtitle}</p> : null}
                           <p>{version.lead}</p>
                           {version.blocks?.map((b, n) =>
                             JSON.stringify(b) === JSON.stringify((i === 0 ? revision.proposed : activeDraft).blocks?.[n]) ? null : (
@@ -3976,8 +3975,9 @@ function ArticleLiveProof(props: {
         />
       ) : null}
       {cleanTitle ? <h2>{cleanTitle}</h2> : null}
-      {draft.subtitle ? <p className="ps-article-dek">{draft.subtitle}</p> : null}
-      {cleanLead && cleanLead.toLowerCase() !== cleanTitle.toLowerCase() ? <p>{cleanLead}</p> : null}
+      {cleanLead && cleanLead.toLowerCase() !== cleanTitle.toLowerCase() ? (
+        <p style={{ color: "var(--ps-ink-2)", fontStyle: "italic" }}>{cleanLead}</p>
+      ) : null}
       {body.map((b) => {
         if (b.kind === "divider") return <hr key={b.id} />;
         if (b.kind === "heading") {

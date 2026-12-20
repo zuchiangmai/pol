@@ -8,6 +8,7 @@ import {
   type RecapSource,
   recapArticles,
   recapSource,
+  recapSpeakerCredits,
   s,
 } from "@pol/app-kit";
 import type { ArticleBlock, PostDraft } from "./model.ts";
@@ -239,7 +240,7 @@ interface Expected {
   readonly at?: number;
 }
 
-function recapDraft(source: RecapSource, article: RecapArticleItem, seed: PostDraft, at: number): PostDraft {
+function recapDraft(source: RecapSource, article: RecapArticleItem, seed: PostDraft, at: number, view: View): PostDraft {
   const suffix = article.lang || article.edition || "article";
   const id = `recap-${source.id}-${suffix}`;
   const slideRef = source.from[1] ?? source.from[0];
@@ -252,9 +253,9 @@ function recapDraft(source: RecapSource, article: RecapArticleItem, seed: PostDr
             : undefined) ?? (b.slide !== undefined ? source.pictures.find((item) => item.slide === b.slide) : undefined))
         : undefined;
     const promoted = b.kind === "image" && !p && b.cid ? article.blobs?.find((item) => item.cid === b.cid) : undefined;
-    const promotedAlt = b.caption || promoted?.alt;
+    const alt = b.alt?.trim() || b.caption || promoted?.alt;
     const media = p
-      ? { cid: p.cid, mime: p.mime, size: p.size, origin: "archive" as const, fromRef: p.ref, ...(b.caption ? { alt: b.caption } : {}) }
+      ? { cid: p.cid, mime: p.mime, size: p.size, origin: "archive" as const, fromRef: p.ref, ...(alt ? { alt } : {}) }
       : promoted
         ? {
             cid: promoted.cid,
@@ -262,7 +263,7 @@ function recapDraft(source: RecapSource, article: RecapArticleItem, seed: PostDr
             ...(promoted.size !== undefined ? { size: Number(promoted.size) } : {}),
             origin: "archive" as const,
             ...(slideRef ? { fromRef: slideRef } : {}),
-            ...(promotedAlt ? { alt: promotedAlt } : {}),
+            ...(alt ? { alt } : {}),
           }
         : b.kind === "image" && b.cid
           ? {
@@ -271,7 +272,7 @@ function recapDraft(source: RecapSource, article: RecapArticleItem, seed: PostDr
               ...(b.size !== undefined ? { size: b.size } : {}),
               origin: "archive" as const,
               ...(slideRef ? { fromRef: slideRef } : {}),
-              ...(b.caption ? { alt: b.caption } : {}),
+              ...(alt ? { alt } : {}),
             }
           : undefined;
     return {
@@ -287,8 +288,11 @@ function recapDraft(source: RecapSource, article: RecapArticleItem, seed: PostDr
       ...(media ? { media } : {}),
     };
   });
+  const creator = article.workKind === "article" ? [] : recapSpeakerCredits(article.speakers, view);
   const draft: PostDraft = {
     ...seed,
+    ...(article.workKind ? { workKind: article.workKind } : {}),
+    ...(creator.length && !seed.creator?.length ? { creator } : {}),
     id,
     format: "article",
     lang: article.lang,
@@ -430,7 +434,7 @@ export function recapInbox(
           (previous.pending && previous.job !== job))
       )
         continue;
-      const candidate = identity && articles[0] ? recapDraft({ ...source, id: recap }, articles[0], opts.seed(at), at) : undefined;
+      const candidate = identity && articles[0] ? recapDraft({ ...source, id: recap }, articles[0], opts.seed(at), at, view) : undefined;
       const changedRequest =
         source.reviewOnly &&
         candidate &&
@@ -495,7 +499,7 @@ export function recapInbox(
       const fresh: PostDraft[] = [];
       let confirmed = receipt;
       for (const article of articles) {
-        const draft = candidate ?? recapDraft({ ...source, id: recap }, article, opts.seed(at), at);
+        const draft = candidate ?? recapDraft({ ...source, id: recap }, article, opts.seed(at), at, view);
         if (identity) confirmed = { ...confirmed, original: fingerprint(draft) };
         const stored = existing.get(draft.id);
         let next = stored ?? draft;
@@ -515,6 +519,7 @@ export function recapInbox(
         fresh.push(hydrateDraft(saved.value));
       }
       if (!current()) return;
+      if (fresh.length !== articles.length) continue;
       await Imports.put(ctx.data, slot, confirmed);
       if (!current()) return;
       opts.accept(fresh, confirmed);

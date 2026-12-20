@@ -1,17 +1,57 @@
 import { recordSlug } from "@pol/contract/routes";
 import { sha256, toHex, utf8 } from "@pol/zu";
 import { type Infer, s } from "../schema.ts";
+import {
+  type CityCreditScope,
+  CREATOR_ROLE_LABELS,
+  type Creator,
+  type CreatorCredits,
+  classifyCreatorRole,
+  isCitySelfCredit,
+  pruneAgentCollaborators,
+} from "./creator.ts";
+import { manuscriptSubtitle, RECAP_SUBTITLE_MAX } from "./manuscript.ts";
 
-import { type Creator, classifyCreatorRole } from "./creator.ts";
-
-export function recapHeadline(title: string, creators?: readonly Creator[]): string {
-  for (const person of creators ?? []) {
-    const name = person.name?.trim();
-    if (!name || classifyCreatorRole(person.roleName) !== "speaker") continue;
-    const prefix = name + " on ";
-    if (title.startsWith(prefix)) return title.slice(prefix.length).trim() || title;
+export function recapSpeakerCredits(names: readonly string[] | undefined, view: CityCreditScope): readonly Creator[] {
+  const speakers = new Map<string, Creator>();
+  for (const value of names ?? []) {
+    const name = value.trim().replace(/\s+/gu, " ");
+    if (!name || name.length > 160 || /^(?:did:|https?:)/iu.test(name) || isCitySelfCredit({ name }, view)) continue;
+    const key = name;
+    if (!speakers.has(key)) speakers.set(key, { name, roleName: CREATOR_ROLE_LABELS.speaker });
   }
-  return title;
+  return [...speakers.values()];
+}
+
+export function resolveRecapCredits(
+  base: CreatorCredits,
+  deck: CreatorCredits | undefined,
+  agenda: readonly Creator[] | undefined,
+  city: CityCreditScope,
+): CreatorCredits {
+  const usable = (person: Creator) =>
+    person.type !== "Organization" && !isCitySelfCredit(person, city) && Boolean(person.did || person.name?.trim());
+  const deckSpeakers = (deck?.creator ?? []).filter(
+    (person) => usable(person) && classifyCreatorRole(person.roleName, "speaker") === "speaker",
+  );
+  const performers = (agenda ?? []).filter(usable);
+  const own = (base.creator ?? []).filter((person) => !isCitySelfCredit(person, city));
+  const hasCredit = own.some((person) => {
+    const role = classifyCreatorRole(person.roleName);
+    return role === "speaker" || role === "author";
+  });
+  const fallback =
+    hasCredit || base.agent?.length || base.contributor?.length || base.translator?.length
+      ? []
+      : deckSpeakers.length
+        ? deckSpeakers
+        : performers.length === 1
+          ? performers
+          : [];
+  const creator = [...fallback.map((person) => ({ ...person, roleName: CREATOR_ROLE_LABELS.speaker })), ...own];
+  const creditText = base.creditText ?? deck?.creditText;
+  const { creator: _stored, ...credits } = base;
+  return pruneAgentCollaborators({ ...credits, ...(creator.length ? { creator } : {}), ...(creditText ? { creditText } : {}) });
 }
 
 export const RECAP_TASK_PREFIX = "[Event recap ";
@@ -130,6 +170,7 @@ const RecapBlock = s.object({
   kind: s.oneOf("heading", "paragraph", "quote", "image", "divider"),
   text: s.optional(s.string(8000)),
   caption: s.optional(s.string(400)),
+  alt: s.optional(s.string(1000)),
   cite: s.optional(s.string(200)),
   timeLabel: s.optional(s.string(32)),
   level: s.optional(s.int()),
@@ -145,18 +186,19 @@ export const RecapCaptionLine = s.object({
   sp: s.optional(s.string(120)),
   text: s.string(4000),
 });
+export const RecapSpeakers = s.array(s.text(160), 12);
 export const RecapEdition = s.object({
   edition: s.optional(s.oneOf("story", "manuscript")),
   workKind: s.optional(s.oneOf("recap", "article")),
   eventRef: s.optional(s.string(600)),
-  speakers: s.optional(s.array(s.text(160), 12)),
+  speakers: s.optional(RecapSpeakers),
   lang: s.optional(s.string(35)),
   verbatim: s.optional(s.boolean()),
   cueTimes: s.optional(s.array(s.int(), 24_000)),
   captions: s.optional(s.array(RecapCaptionLine, 12_000)),
   captionTracks: s.optional(s.array(s.object({ lang: s.text(35), lines: s.array(s.text(4000), 12000) }), 8)),
   slideCount: s.optional(s.int()),
-  subtitle: s.optional(s.text(160)),
+  subtitle: s.optional(s.text(RECAP_SUBTITLE_MAX)),
   lead: s.optional(s.string(2000)),
   blocks: s.array(RecapBlock, 360),
 });
@@ -214,6 +256,8 @@ export function readRecapEdition(raw: string, source: RecapSource, extraBlobs: r
     return;
   }
   if (!RecapEdition.is(draft)) return;
+  if (draft.workKind === "article" || (draft.eventRef !== undefined && draft.eventRef !== source.event)) return;
+  if (draft.subtitle !== undefined && !manuscriptSubtitle(draft.subtitle, undefined, draft.lead)) return;
   const { blocks, edition } = draft;
   if (!blocks.some((b) => b.kind === "paragraph" && (draft.verbatim ? b.text?.trim() : recapProse(b.text)))) return;
   const images = blocks.filter((b) => b.kind === "image");

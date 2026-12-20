@@ -1,7 +1,16 @@
 import { createHash } from "node:crypto";
 import { s } from "@pol/app-kit";
 import type { HostAttachmentStore } from "./deck-audio.ts";
-import type { SandboxBackend } from "./sandbox.ts";
+import type { SandboxBackend, SandboxStagedFile } from "./sandbox.ts";
+
+export function inputTransfer(files: readonly SandboxStagedFile[], timeoutMs: number, recap: boolean) {
+  if (!recap) return { files, timeoutMs };
+  const bytes = files.reduce((sum, file) => sum + file.bytes.byteLength, 0);
+  return {
+    files: files.map((file) => (file.path.startsWith("inputs/") ? { ...file, reuseIfUnchanged: true } : file)),
+    timeoutMs: Math.min(600_000, timeoutMs + Math.ceil(bytes / 131_072) * 1000),
+  };
+}
 
 const manifest = s.object({
   source: s.string(64),

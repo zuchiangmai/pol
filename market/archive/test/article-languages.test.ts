@@ -1,6 +1,7 @@
+import { manuscriptTranslationFields } from "@pol/app-kit";
 import { type FakeService, start } from "@pol/app-kit/testing";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { articleBytes, articleFields } from "../src/article.ts";
+import { articleBytes } from "../src/article.ts";
 import { idOf } from "../src/fold.ts";
 import * as archive from "../src/index.ts";
 import type { ArchiveModel } from "../src/model.ts";
@@ -13,7 +14,7 @@ const recapId = idOf(`deck:${ref}`);
 
 test("subtitle and lead survive edition translation as separate fields", () => {
   const article = { title: "Title", subtitle: "Subtitle", lead: "Lead", sections: [] };
-  const { lines, build } = articleFields(article);
+  const { lines, build } = manuscriptTranslationFields(article);
   expect(lines.map(({ text }) => text)).toEqual(["Title", "Subtitle", "Lead"]);
   expect(build(new Map(lines.map(({ t, text }) => [t, `${text} translated`])))).toEqual({
     title: "Title translated",
@@ -21,6 +22,43 @@ test("subtitle and lead survive edition translation as separate fields", () => {
     lead: "Lead translated",
     sections: [],
   });
+});
+
+test("translation skips blank captions, translates image descriptions and quote citations, and keeps image references", () => {
+  const photo = {
+    kind: "figure",
+    t: 500,
+    text: "",
+    alt: "Two clocks",
+    photo: "room",
+    cid: "bafyroom",
+    mime: "image/jpeg",
+    w: 900,
+    h: 600,
+  } as const;
+  const slide = { kind: "figure", t: 700, text: " ", slide: 1 } as const;
+  const quote = { kind: "quote", t: 900, text: "The time", marks: [[4, 8]], cite: "Opening remarks" } as const;
+  const { lines, build } = manuscriptTranslationFields({ sections: [{ t: 0, slide: 1, paragraphs: [photo, slide, quote] }] });
+  expect(lines).toEqual([
+    { t: 0, text: "Two clocks", limit: 1000 },
+    { t: 1, text: "The **time**", limit: 4000 },
+    { t: 2, text: "Opening remarks", limit: 200 },
+  ]);
+  const translated = new Map([
+    [0, "两只钟"],
+    [1, "**时间**"],
+    [2, "开场白"],
+  ]);
+  expect(build(translated).sections[0]?.paragraphs).toEqual([
+    { ...photo, alt: "两只钟" },
+    { ...slide, text: "" },
+    { ...quote, text: "时间", marks: [[0, 2]], cite: "开场白" },
+  ]);
+  translated.set(2, " ");
+  expect(() => build(translated)).toThrow();
+  translated.set(2, "开场白");
+  translated.delete(0);
+  expect(() => build(translated)).toThrow();
 });
 
 function reader() {
@@ -61,7 +99,14 @@ function reader() {
       type: "arc/article",
       key,
       to: CITY,
-      body: { deck: ref, lang, file, size: bytes.length, creator: [{ name: lang ? "Editor" : "Speaker" }] },
+      body: {
+        deck: ref,
+        lang,
+        file,
+        size: bytes.length,
+        creator: [{ name: lang ? "Editor" : "Speaker" }],
+        contributor: [{ name: "Desk", roleName: "Editor" }],
+      },
     });
   };
   const model = device.model<ArchiveModel>("archive");
@@ -152,7 +197,10 @@ test("when all sources are loaded, translation uses the labelled manuscript and 
   expect(await commands.translate.run({ takeId: id, part: "article", lang: "fr" })).toMatchObject({ ok: true });
   expect(requests).toHaveLength(1);
   expect(requests[0]).toContain("中文。");
-  expect(model.sources.archive.getSnapshot().blocks.get(recapId)?.articleCredits?.get("fr")?.creator).toEqual([{ name: "Editor" }]);
+  expect(model.sources.archive.getSnapshot().blocks.get(recapId)?.articleCredits?.get("fr")).toMatchObject({
+    creator: [{ name: "Editor" }],
+    contributor: [{ name: "Desk", roleName: "Editor" }],
+  });
 });
 
 test("a mixed old manuscript can still get one English edition from the existing Chinese text", async () => {
@@ -175,4 +223,37 @@ test("an unlabelled manuscript without a paired city publication needs an explic
     data: { content: expect.stringContaining("An old manuscript.") },
   });
   expect(requests).toEqual([]);
+});
+
+test("legacy editions without a title keep the opening paragraph when read by language", async () => {
+  const { device, commands } = reader();
+  const bytes = articleBytes("en", {
+    lead: "Old lead.",
+    sections: [{ title: "Opening", slide: 1, t: 0, paragraphs: [{ t: 0, text: "Context." }] }],
+  });
+  const { cid, size, ref: blob } = await device.ctx.files.put(bytes, "application/json");
+  device.seed(ME, { type: "arc/article", key: "legacy", to: CITY, body: { deck: ref, lang: "en", file: cid, size, blob } });
+  expect(await commands.readRange.run({ ref, part: "article", lang: "en" })).toMatchObject({
+    ok: true,
+    data: { content: "Old lead.\n\n## Opening @0:00 #1\n\n[0:00] Context.\n" },
+  });
+});
+
+test("saveArticle ignores empty subtitles, keeps chapter subheadings and rejects overlong subtitles", async () => {
+  const { commands, device } = reader();
+  const markdown = "# Title\n\n###   \n\nLead.\n\n## Opening @0:00 #1\n\n### Subheading\n\n[0:00] Context.\n";
+  expect(await commands.saveArticle.run({ id, lang: "en", markdown: markdown.replace("###   ", "### " + "a".repeat(161)) })).toMatchObject({
+    ok: false,
+    error: { code: "invalid", field: "markdown" },
+  });
+  expect(device.records("arc/article")).toHaveLength(0);
+  expect(await commands.saveArticle.run({ id, lang: "en", markdown })).toMatchObject({ ok: true });
+  expect(await commands.readRange.run({ ref, part: "article", lang: "en" })).toMatchObject({
+    ok: true,
+    data: { content: markdown.replace("###   \n\n", "") },
+  });
+  expect(await commands.readRange.run({ ref, chapter: 1, lang: "en" })).toMatchObject({
+    ok: true,
+    data: { content: markdown.slice(markdown.indexOf("## Opening")) },
+  });
 });

@@ -107,7 +107,7 @@ import {
   normalizePolPiProviderId,
 } from "./pi-models.ts";
 import { PluginAgentTool } from "./plugin-tools.ts";
-import { prepareRecapDeck, type RecapDeck } from "./recap-deck.ts";
+import { inputTransfer, prepareRecapDeck, type RecapDeck } from "./recap-deck.ts";
 import { IncompleteRecording } from "./recap-delivery.ts";
 import {
   inspectRecapWait,
@@ -3419,18 +3419,17 @@ export class AgentRunner {
           reuseIfUnchanged: true,
         });
       }
-      const stageTimeout = source?.presentationFile
-        ? Math.min(600_000, timeoutMs + Math.ceil(source.presentationFile.size / 131072) * 1000)
-        : timeoutMs;
       if (job.bot && sandbox.supportsClearDirs && sandbox.stageFiles) {
         const overlay = this.overlayMemoryState(job);
         const memFiles = buildBotMemoryFiles(overlay.markdown, overlay.shared, overlay.customSkills, comp.workspaceSubdir).files;
-        await sandbox.stageFiles(comp.sessionId, [...memFiles, ...extraFiles], stageTimeout, signal, allowNet);
+        const batch = inputTransfer([...memFiles, ...extraFiles], timeoutMs, !!source);
+        await sandbox.stageFiles(comp.sessionId, batch.files, batch.timeoutMs, signal, allowNet);
       } else {
         await this.stageJobMemoryOverlay(job, signal);
         if (extraFiles.length > 0) {
           if (sandbox.stageFiles) {
-            await sandbox.stageFiles(comp.sessionId, extraFiles, stageTimeout, signal, allowNet);
+            const batch = inputTransfer(extraFiles, timeoutMs, !!source);
+            await sandbox.stageFiles(comp.sessionId, batch.files, batch.timeoutMs, signal, allowNet);
           } else {
             if (comp.isTeam && comp.workspaceSubdir) {
               await sandbox.exec({
@@ -4663,13 +4662,9 @@ export class AgentRunner {
         : pending.stagedFiles;
       try {
         if (!sandbox?.stageFiles) throw new Error("File staging unavailable");
-        await sandbox.stageFiles(
-          comp.sessionId,
-          files,
-          this.readSandboxTimeoutMs(),
-          signal,
-          this.store.recap(job.id)?.presentationFile ? false : undefined,
-        );
+        const source = this.store.recap(job.id);
+        const batch = inputTransfer(files, this.readSandboxTimeoutMs(), !!source);
+        await sandbox.stageFiles(comp.sessionId, batch.files, batch.timeoutMs, signal, source?.presentationFile ? false : undefined);
         const activeTurn = this.active.get(job.id);
         if (activeTurn) activeTurn.workspaceDirty = true;
       } catch {

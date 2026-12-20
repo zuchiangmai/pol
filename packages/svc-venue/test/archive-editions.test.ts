@@ -2,7 +2,9 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  ArchiveCredits,
   ArchiveTranslations,
+  archiveCreatorKey,
   cleanManuscript,
   DEFAULT_EDITION_LANGS,
   DeckArticles,
@@ -415,13 +417,17 @@ describe("Decision 0212 svc-venue 14-language editions, 0-LLM zh-Hant, gap repai
 
     const enMs: Manuscript = {
       title: "Emotional Regulation and Longevity",
+      subtitle: "Reviewing the evidence",
       lead: "Key clinical takeaways from the session.",
       sections: [
         {
           slide: 1,
           t: 1_000,
           title: "Biological Pathways",
-          paragraphs: [{ t: 1_000, text: "Chronic suppression elevates inflammatory markers.", marks: [[0, 19]] }],
+          paragraphs: [
+            { t: 1_000, text: "Chronic suppression elevates inflammatory markers.", marks: [[0, 19]] },
+            { t: 1000, kind: "figure", slide: 1, alt: "Two curves", text: "" },
+          ],
         },
       ],
     };
@@ -453,12 +459,16 @@ describe("Decision 0212 svc-venue 14-language editions, 0-LLM zh-Hant, gap repai
       kind: "recap",
       work: "bolek-recap",
       title: enMs.title ?? "",
+      creator: [{ name: "Original", roleName: "Speaker" }],
       agent: [{ name: "Demos", roleName: "Drafting" }],
       event: `${h.coordinator.did}~ev-recap`,
       lang: "en",
       file: enBlob.cid.toString(),
       size: enBytes.byteLength,
       blob: enBlob.ref,
+    });
+    await h.deliver(h.coordinator, ArchiveCredits.type, archiveCreatorKey(h.coordinator.did + "~recap-1:en", true), {
+      credits: { creator: [{ name: "Alice", roleName: "Speaker" }], contributor: [{ name: "Desk", roleName: "Editor" }] },
     });
     await humanJaBlob.upload();
     await enBlob.upload();
@@ -487,6 +497,17 @@ describe("Decision 0212 svc-venue 14-language editions, 0-LLM zh-Hant, gap repai
     const hantRec = cityArts.find((r) => r.body.lang === "zh-Hant");
     const hantBytes = hantRec ? await h.readBlob(String(hantRec.body.file)) : undefined;
     const hantJson = hantBytes ? cleanManuscript(JSON.parse(fromUtf8(hantBytes) ?? "{}")) : undefined;
+    expect(hantRec?.body).toMatchObject({
+      creator: [{ name: "Alice", roleName: "Speaker" }],
+      contributor: [{ name: "Desk", roleName: "Editor" }],
+    });
+    expect(hantJson?.subtitle).toContain("簡體譯文（標籤與數據）");
+    expect(hantJson?.sections[0]?.paragraphs[1]).toMatchObject({
+      kind: "figure",
+      slide: 1,
+      text: "",
+      alt: expect.stringContaining("簡體譯文"),
+    });
     expect(hantJson?.title).toContain("簡體譯文（標籤與數據）");
   });
 

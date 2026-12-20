@@ -152,6 +152,7 @@ export function parseArticlePreview(bytes: Uint8Array, fallbackHeading = ""): Pl
   const minutes = Math.max(1, Math.round(characters / 420 + words / 210));
   return {
     ...(title ? { title } : {}),
+    ...(manuscript.subtitle ? { subtitle: manuscript.subtitle } : {}),
     excerpt,
     sections: manuscript.sections.length,
     minutes,

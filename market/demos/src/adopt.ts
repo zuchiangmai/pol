@@ -21,6 +21,7 @@ import {
   type ManuscriptPara,
   Materials,
   newKey,
+  RECAP_SUBTITLE_MAX,
   type RecapSource,
   type RecordType,
   recapArticles,
@@ -158,7 +159,7 @@ const PostDraftSchema = s.object({
   format: s.optional(s.oneOf("short", "article")),
   lang: s.optional(s.string(35)),
   title: s.optional(s.string(300)),
-  subtitle: s.optional(s.text(160)),
+  subtitle: s.optional(s.text(RECAP_SUBTITLE_MAX)),
   lead: s.optional(s.string(2000)),
   transcriptSlides: s.optional(s.int()),
   blocks: s.optional(s.array(PostArticleBlockSchema, postBlockLimit)),
@@ -436,7 +437,7 @@ interface StandalonePostArticleSpec {
     readonly title: string;
     readonly paragraphs: readonly (
       | { readonly kind?: "sub" | "quote"; readonly text: string; readonly cite?: string }
-      | { readonly kind: "figure"; readonly text: string; readonly imageIndex: number }
+      | { readonly kind: "figure"; readonly text: string; readonly imageIndex: number; readonly alt?: string }
     )[];
   }[];
 }
@@ -473,7 +474,9 @@ function standalonePostArticleOf(deliverable: DemosDeliverable): StandalonePostA
     imageByCid.set(blob.cid, idx);
     return idx;
   };
-  type DraftPara = { kind?: "sub" | "quote"; text: string; cite?: string } | { kind: "figure"; text: string; imageIndex: number };
+  type DraftPara =
+    | { kind?: "sub" | "quote"; text: string; cite?: string }
+    | { kind: "figure"; text: string; imageIndex: number; alt?: string };
   const sections: { title: string; paragraphs: DraftPara[] }[] = [];
   const isSourceUrl = (value: string | undefined) => /^https?:\/\/\S+$/iu.test(value?.trim() ?? "");
   for (const [idx, block] of preview.blocks.entries()) {
@@ -495,7 +498,12 @@ function standalonePostArticleOf(deliverable: DemosDeliverable): StandalonePostA
         section = { title: lang.startsWith("zh") ? "引言" : "Introduction", paragraphs: [] };
         sections.push(section);
       }
-      section.paragraphs.push({ kind: "figure", text: caption.slice(0, 400), imageIndex: imgIdx });
+      section.paragraphs.push({
+        kind: "figure",
+        text: caption.slice(0, 400),
+        ...(block.blob.alt ? { alt: block.blob.alt } : {}),
+        imageIndex: imgIdx,
+      });
       continue;
     }
     if (
@@ -620,6 +628,7 @@ async function buildPublicationArticleTargets(opts: {
           t: 0,
           kind: "figure",
           text: p.text,
+          ...(p.alt ? { alt: p.alt } : {}),
           ...(figKey ? { photo: recapBlockId(`${me}~${figKey}`) } : { slide: p.slide }),
         };
       }
@@ -861,6 +870,7 @@ async function buildStandalonePostArticleTargets(opts: {
           t: 0,
           kind: "figure",
           text: p.text,
+          ...(p.alt ? { alt: p.alt } : {}),
           photo: recapBlockId(`${me}~${prefix}-img-${p.imageIndex}`),
         };
       }

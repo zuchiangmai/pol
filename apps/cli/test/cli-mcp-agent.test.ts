@@ -189,6 +189,34 @@ interface ToolCallRpcResult {
   };
 }
 
+test("a signed-in assistant retry reaches the command without exposing its SQLite store", async () => {
+  const { cityDid } = await seedCoordinator(dir);
+  const output: string[] = [];
+  const io = { stdout: (line: string) => output.push(line), stderr: (line: string) => output.push(line) };
+  const args = ["demos", "resume", "--local", "--city", cityDid, "--dir", dir, "--json", "--job", "missing", "--seq", "3"];
+  expect(await runCommandCli([...args, "--idempotency-key", "retry-missing"], io)).toBe(1);
+  expect(JSON.parse(output.join(""))).toMatchObject({ ok: false, error: { code: "not_found" } });
+});
+
+test("a guarded Post command reuses the saved receipt across CLI and MCP", async () => {
+  const { cityDid } = await seedCoordinator(dir);
+  const output: string[] = [];
+  const io = { stdout: (line: string) => output.push(line), stderr: (line: string) => output.push(line) };
+  const device = ["--local", "--city", cityDid, "--dir", dir];
+  expect(await runCommandCli(["post", "create", ...device, "--json", "--text", "Draft", "--idempotency-key", "first"], io)).toBe(0);
+  const first = JSON.parse(output.join(""));
+  expect(first).toMatchObject({ ok: true, data: { id: expect.any(String) } });
+  const client = startMcpHarness(device);
+  try {
+    const create = (text: string) =>
+      client.request<ToolCallRpcResult>("tools/call", { name: "post.create", arguments: { text, _idempotencyKey: "first" } });
+    expect((await create("Draft")).result?.structuredContent).toMatchObject(first);
+    expect((await create("Changed")).result?.structuredContent.error?.code).toBe("conflict");
+  } finally {
+    expect(await client.close()).toBe(0);
+  }
+});
+
 test("CLI and MCP expose the choices for optional string fields and reject invalid previews", async () => {
   const output: string[] = [];
   const args = ["poap", "issue", "--local", "--json", "--dir", dir, "--dry-run", "--title", "Badge", "--frame"];

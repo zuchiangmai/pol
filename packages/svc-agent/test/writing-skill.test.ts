@@ -130,6 +130,8 @@ test.each([
   expect(brief).toContain("Two-stage Sepia structural & prose calibration");
   expect(brief).toContain("direct informative title");
   expect(brief).toContain("body.subtitle");
+  expect(brief).toContain("body.speakers");
+  expect(brief).toContain("blocks[].alt");
   expect(brief).toContain("160 characters");
   expect(brief).toContain("body.lead");
   expect(brief).toContain("resubmit");

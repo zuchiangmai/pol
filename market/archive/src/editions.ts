@@ -3,12 +3,12 @@ import {
   cell,
   isManuscript,
   type Manuscript,
+  manuscriptTranslationFields,
   sentenceBatches,
   stillTranslates,
   type TranslationFile,
   translationLang,
 } from "@pol/app-kit";
-import { articleFields } from "./article.ts";
 import { manuscriptKeys, manuscriptStatus } from "./article-languages.ts";
 import { pairedArticleBlockOf } from "./fold.ts";
 import type { Archive, TranslateProgress } from "./model.ts";
@@ -142,7 +142,7 @@ export function recordingEditions(options: EditionOptions) {
           throw new Error(CHANGED);
       };
       const key = JSON.stringify([actor, id, block.revision, source, lang]);
-      const fields = articleFields(article);
+      const fields = manuscriptTranslationFields(article);
       const draft = drafts.get(key) ?? new Map<number, string>();
       drafts.set(key, draft);
       if (drafts.size > MAX_DRAFTS) drafts.delete(drafts.keys().next().value ?? "");
@@ -162,6 +162,7 @@ export function recordingEditions(options: EditionOptions) {
           {
             ...(sourceCredits?.creator ? { creator: sourceCredits.creator } : {}),
             ...(sourceCredits?.creditText ? { creditText: sourceCredits.creditText } : {}),
+            ...(sourceCredits?.contributor ? { contributor: sourceCredits.contributor } : {}),
             ...(draft.size > 0 ? { agent: [{ name: "Archive", roleName: "Translation" }] } : {}),
           },
           check,

@@ -4,6 +4,7 @@ import {
   type CreatorCredits,
   calendarFromHeld,
   cell,
+  classifyCreatorRole,
   type DeckArticleContent,
   type DeckChapter,
   type DomainCalendarSnap,
@@ -18,7 +19,6 @@ import {
   type PAGE_SERVICES,
   probeImageMeta,
   readTranscript,
-  recapHeadline,
   ref,
   refusal,
   resolveCityDid,
@@ -1437,9 +1437,9 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
         articleList.find((a) => a.lang === "") ??
         articleList[0];
       if (chosen) {
-        if (chosen.lang.trim()) chosenLang = chosen.lang.trim();
         const bytes = await ctx.files.read(chosen.cid).catch(() => undefined);
         if (bytes) article = readPostDeckArticle(bytes);
+        chosenLang = chosen.lang.trim() || article?.lang.trim();
         chosenCredits = editionCredits(chosen, item);
         if (article && chosen.by && chosen.key) articleRef = ref(chosen.by, chosen.key);
       }
@@ -1539,7 +1539,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
       ...(coverMedia ? { coverMedia } : {}),
       now,
     });
-    return { ...fallback, usedFromRefs: [] };
+    return { ...fallback, ...(hydratedArticle?.subtitle ? { subtitle: hydratedArticle.subtitle } : {}), usedFromRefs: [] };
   };
 
   const segmentsFrom = async (matched: readonly MaterialItem[], now: number) => {
@@ -2681,7 +2681,15 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
         }
       }
 
+      const recap = found.workKind === "recap" || (!found.workKind && isDraftRecap(found));
       const draftLines: string[] = [];
+      if (recap) {
+        const speakers = found.creator
+          ?.filter((p) => classifyCreatorRole(p.roleName) === "speaker")
+          .map((p) => p.name)
+          .filter(Boolean);
+        if (speakers?.length) draftLines.push("Speaker credits: " + speakers.join(", "));
+      }
       if (converted.title) draftLines.push(`Draft Title: ${converted.title}`);
       if (found.subtitle) draftLines.push(`Draft Subtitle: ${found.subtitle}`);
       if (converted.lead) draftLines.push(`Draft Lead: ${converted.lead}`);
@@ -2725,13 +2733,12 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
         .filter((line: string) => line.trim().length > 0)
         .join("\n\n");
 
-      const editorialBrief =
-        found.workKind === "recap"
-          ? [
-              EDITORIAL_ARTICLE_PROMPT_RUBRIC,
-              "Edit the Recap as a self-contained feature. Name the subject in the headline. Omit a speaker prefix. Write a distinct one-sentence subtitle of at most 160 characters and keep the full lead separate. Attribute the talk once in the opening. Keep editors and tools out of the byline. Turn lists of claims into connected prose, preserve evidence limits and final questions, explain each data figure and leave room photos uncaptioned.",
-            ].join("\n")
-          : EDITORIAL_ARTICLE_PROMPT_RUBRIC;
+      const editorialBrief = recap
+        ? [
+            EDITORIAL_ARTICLE_PROMPT_RUBRIC,
+            "Edit the Recap as a self-contained feature. Name the subject in the headline. Omit a speaker prefix. Add an optional single-line subtitle of at most 160 characters only when it contributes a supported detail. Keep the full lead separate. Attribute the talk to verified speakers once in the opening. Keep editors and tools out of the byline. Turn lists of claims into connected prose, preserve evidence limits and final questions, explain each data figure and leave room photos uncaptioned. Keep accessibility text in alt, separate from visible captions.",
+          ].join("\n")
+        : EDITORIAL_ARTICLE_PROMPT_RUBRIC;
       const manuscript = [draftLines.join("\n"), `## Draft Blocks\n${blockTextSections}`, ...transcriptChunks]
         .filter(Boolean)
         .join("\n\n")
@@ -2746,7 +2753,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
             eventRef
               ? `Event reference: ${eventRef}. You may query granted plugins (\`events\`, \`who\`, \`archive\`) only to verify claims already in the draft.`
               : "Use the attached manuscript and candidate media assets to produce the publication-ready article.",
-            'Deliver the finished article in a single `deliver_draft` tool call with `kind: "post_article"` and `body: { title, subtitle?, lead, hookTweet?, blocks: [{ kind: "heading" | "paragraph" | "quote" | "image" | "divider", level?, text?, html?, cite?, cid?, slide?, caption?, width? }] }`.',
+            'Deliver the finished article in a single `deliver_draft` tool call with `kind: "post_article"` and `body: { title, subtitle?, lead, hookTweet?, blocks: [{ kind: "heading" | "paragraph" | "quote" | "image" | "divider", level?, text?, html?, cite?, cid?, slide?, caption?, alt?, width? }] }`.',
           ].join("\n\n");
 
           const started = await agent.call("start", {
@@ -2845,7 +2852,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
       if (!normalizedResult && ai) {
         const aiPrompt = [
           editorialBrief,
-          'Return strictly one valid JSON object matching `{ "title": string, "subtitle"?: string, "lead": string, "hookTweet"?: string, "blocks": Array<{ "kind": "heading" | "paragraph" | "quote" | "image" | "divider", "level"?: 2 | 3, "text"?: string, "html"?: string, "cite"?: string, "cid"?: string, "slide"?: number, "caption"?: string, "width"?: "column" | "wide" }> }` with zero markdown code fences around the JSON.',
+          'Return strictly one valid JSON object matching `{ "title": string, "subtitle"?: string, "lead": string, "hookTweet"?: string, "blocks": Array<{ "kind": "heading" | "paragraph" | "quote" | "image" | "divider", "level"?: 2 | 3, "text"?: string, "html"?: string, "cite"?: string, "cid"?: string, "slide"?: number, "caption"?: string, "alt"?: string, "width"?: "column" | "wide" }> }` with zero markdown code fences around the JSON.',
           `Manuscript & Candidate Assets:\n${manuscript.slice(0, 96_000)}`,
         ].join("\n\n");
         const res = await ai.call("chat", {
@@ -2886,7 +2893,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
       const nextDraft: PostDraft = {
         ...found,
         format: "article",
-        title: found.workKind === "recap" ? recapHeadline(normalizedResult.title, found.creator) : normalizedResult.title,
+        title: normalizedResult.title,
         ...(normalizedResult.subtitle ? { subtitle: normalizedResult.subtitle } : {}),
         lead: normalizedResult.lead,
         blocks: normalizedResult.blocks,
@@ -2975,6 +2982,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
             pool: matPool,
             chapters,
             article: hydratedArticle,
+            chosenLang,
             chosenCredits,
             articleRef,
           } = await readDeckChaptersInternal(recapItem.id);
@@ -3002,7 +3010,8 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
             workKind: "recap",
             format: "article",
             targets: xTargets,
-            title: recapHeadline(art.title, (chosenCredits ?? recapItem).creator),
+            title: art.title,
+            ...(chosenLang ? { lang: chosenLang } : {}),
             ...(art.subtitle ? { subtitle: art.subtitle } : {}),
             lead: art.lead,
             blocks: [...art.blocks, ...extraBlocks],
@@ -3137,6 +3146,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
         pool,
         chapters,
         article: hydratedArticle,
+        chosenLang,
         chosenCredits,
         articleRef,
       } = await readDeckChaptersInternal(input.itemId, input.preferredLang, slideTextsMap.size > 0 ? slideTextsMap : undefined);
@@ -3228,7 +3238,8 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
           ...credits,
           workKind: draftWorkKind,
           format: "article",
-          title: draftWorkKind === "recap" ? recapHeadline(art.title, credits.creator) : art.title,
+          title: art.title,
+          ...(draftWorkKind === "recap" && chosenLang ? { lang: chosenLang } : {}),
           ...(art.subtitle ? { subtitle: art.subtitle } : {}),
           lead: art.lead,
           blocks: art.blocks,

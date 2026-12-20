@@ -541,7 +541,7 @@ test.each([
   }
 });
 
-test("a Recap uses a topic headline and one linked speaker line, with editing and contributions outside the text", async () => {
+test("a Recap keeps its original headline and linked speaker line, with editing and contributions outside the text", async () => {
   const speaker = { name: "Alice", did: WORLD.me, roleName: "Speaker" };
   const creator = [{ name: "Editor alias", did: WORLD.me, roleName: "Editor" }, speaker, { name: "Bob", roleName: "Presenter" }];
   const title = "Alice on Markets that know things";
@@ -567,12 +567,12 @@ test("a Recap uses a topic headline and one linked speaker line, with editing an
   const saveText = vi.fn();
   const box = articleWith(block, { saveText });
   await act(async () => {});
-  expect(nameOf(block, undefined, t)).toBe(EDITED.title);
+  expect(nameOf(block, undefined, t)).toBe(title);
   const article = box.querySelector(".ar-ms-text");
-  expect(article?.querySelector("h2")?.textContent).toBe(EDITED.title);
-  expect(article?.querySelector("h2 + p")?.textContent).toBe(subtitle);
+  expect(article?.querySelector("h2")?.textContent).toBe(title);
+  expect(article?.textContent).not.toContain(subtitle);
   expect(article?.querySelector(".ar-credits")?.textContent).toBe(
-    `${t("A talk by")} Alice${t(", ", { $ctx: "Separator between several names in a list" })}Bob`,
+    `Alice · ${t("Speaker")}${t(", ", { $ctx: "Separator between several names in a list" })}Bob · Presenter`,
   );
   expect(article?.querySelector(".ar-credits a")?.getAttribute("href")).toMatch(/^\/@/);
   expect(article?.querySelector(".ar-credits button")).toBeNull();
@@ -581,11 +581,10 @@ test("a Recap uses a topic headline and one linked speaker line, with editing an
   await act(async () => box.querySelector<HTMLButtonElement>('button[aria-label="下载"]')?.click());
   await act(async () => document.querySelector<HTMLButtonElement>(".ar-dl-item")?.click());
   const [html, file] = saveText.mock.calls[0] ?? [];
-  expect(html).toContain("<h1>Markets that know things</h1>");
-  expect(html).toContain("Why prices reflect &lt;beliefs&gt;");
-  expect(html).toContain("Alice");
+  expect(html).toContain("<h1>Alice on Markets that know things</h1>");
+  expect(html).not.toContain("Why prices reflect &lt;beliefs&gt;");
   expect(html).not.toMatch(/Editor alias|Editorial team|Translator team|model-v2|Internal note/);
-  expect(file).toBe("Markets that know things.html");
+  expect(file).toBe("Alice on Markets that know things.html");
   const edit = box.querySelector<HTMLButtonElement>('.ar-dk-acts button[aria-label*="English"]');
   expect(edit?.title).toBe(t("Edit credits · {language}", { language: "English" }));
   await act(async () => edit?.click());
@@ -674,7 +673,7 @@ const creditedArticle: Block = {
 test("a Recap reader sees only the speaker, with no access to contributor or edit controls", async () => {
   const box = articleWith({ ...creditedArticle, kind: "recap" });
   await act(async () => {});
-  expect(box.querySelector(".ar-ms-byline")?.textContent).toBe(`${t("A talk by")} Speaker One`);
+  expect(box.querySelector(".ar-ms-text .ar-credits")?.textContent).toBe(`Speaker One · ${t("Speaker")}`);
   expect(box.querySelector(".ar-ms-bar .ar-sharer-e")).toBeNull();
   expect(box.querySelector(`button[aria-label="${t("Contributions")}"]`)).toBeNull();
   expect(box.textContent).not.toContain("Editor One");
@@ -1937,7 +1936,7 @@ test.each([null, "", "en"])(
     await act(async () => {});
     expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe(EDITED.title);
     expect(box.querySelector(".ar-ms-text")?.getAttribute("lang")).toBe("en");
-    expect(box.querySelector(".ar-ms-text .ar-credits")?.textContent).toBe(`${t("A talk by")} Speaker`);
+    expect(box.querySelector(".ar-ms-text .ar-credits")?.textContent).toBe(`Speaker · ${t("Speaker")}`);
     expect(box.querySelector(".ar-lang-btn")?.textContent).toBe("English");
     await act(async () => box.querySelector<HTMLButtonElement>(".ar-lang-btn")?.click());
     expect(document.body.querySelector('.ar-lang-opt[lang="en"]')).not.toBeNull();
@@ -2079,7 +2078,7 @@ test("PlazaArticle renders both legacy deck-split Recaps and slide-less standalo
         t={t}
       />,
     );
-    expect(preview.querySelector(".ar-preview-title")?.textContent).toBe("Fireside Recap");
+    expect(preview.querySelector(".ar-preview-title")?.textContent).toBe("Dr. Chen on Fireside Recap");
     expect(preview.querySelector(".ar-preview-meta")?.textContent).toContain("Dr. Chen");
     expect(preview.textContent).not.toContain("Zu Agent");
     await act(async () => root?.unmount());
@@ -2099,7 +2098,7 @@ test("PlazaArticle renders both legacy deck-split Recaps and slide-less standalo
     );
     await act(async () => {});
     expect(openDeck).not.toHaveBeenCalled();
-    expect(slideLessBox.querySelector(".ar-ms-subhead")?.textContent).toBe("What we learnt together");
+    expect(slideLessBox.textContent).not.toContain("What we learnt together");
     expect(slideLessBox.querySelector(".ar-ms-text p.lead")?.textContent).toBe("A slide-less talk with room photos.");
     expect(slideLessBox.querySelector(".ar-ms-text figure img")?.getAttribute("src")).toBe("blob:bafy-hall");
     expect(slideLessBox.querySelector(".ar-ms-text figcaption")).toBeNull();

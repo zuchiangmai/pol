@@ -1,4 +1,4 @@
-import { type Manuscript, type ManuscriptPara, recapHeadline, resolvedCreators } from "@pol/app-kit";
+import type { Manuscript, ManuscriptPara } from "@pol/app-kit";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import { Download, FileText, Layers, List, Play } from "lucide-react";
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -11,7 +11,7 @@ import { blockCodesOf, blockHrefOf, chanCodesOf } from "./lib/routes.ts";
 import { readerCreators } from "./lib/shelf.ts";
 import { Pic } from "./parts.tsx";
 import { TranslateBar, type TrPref, useReading } from "./reading.tsx";
-import { creatorLink, MaterialByline, MaterialCredits, RecapByline } from "./sharer.tsx";
+import { MaterialByline, MaterialCredits } from "./sharer.tsx";
 import type { ArchiveFace, ArchiveProps, Names, T } from "./store.ts";
 
 export type SlideView = (props: { readonly d: Deck | null; readonly i: number; readonly label: string; readonly t: T }) => ReactNode;
@@ -253,11 +253,6 @@ export function ManuscriptText(props: TextProps): ReactNode {
   return (
     <article className="ar-ms-text" lang={lang || undefined}>
       {props.heading ?? (title !== undefined ? <h2>{article.title ?? title}</h2> : null)}
-      {article.subtitle && deck.kind === "recap" ? (
-        <p className="ar-ms-subhead" dir="auto">
-          {article.subtitle}
-        </p>
-      ) : null}
       {props.credits}
       {cover ? <EventPhoto image={cover} caption="" isCover useFile={useFile} /> : null}
       {article.lead ? <p className="lead">{article.lead}</p> : null}
@@ -337,20 +332,11 @@ export function ArticleRead({
 
   const { articleKey, article: edited } = useReading(undefined, face, b, w.here?.id);
   const articleLang = edited.lang;
-  const original = edited.manuscripts.get(articleLang);
+  const article = edited.manuscripts.get(articleLang);
   const credits = b.articleCredits?.get(articleKey);
   const recap = b.kind === "recap";
   const creator = credits ? credits.creator : b.articleCredits?.size ? undefined : b.creator;
-  const article = useMemo(() => {
-    if (!recap || !original?.title) return original;
-    const headline = recapHeadline(original.title, creator);
-    return headline === original.title ? original : { ...original, title: headline };
-  }, [recap, original, creator]);
-  const speakers = recap
-    ? resolvedCreators(readerCreators(b.kind, creator), w)
-        .map((p) => creatorLink(p, w, names))
-        .filter((p) => p.label && !p.label.startsWith("did:"))
-    : [];
+  const speakers = recap ? readerCreators(b.kind, creator) : undefined;
   const selectedEdition = article ? articleKey || "original" : undefined;
   const draftTargetRef = b.ref;
 
@@ -531,11 +517,8 @@ export function ArticleRead({
     const coverSrc =
       sectionElRef.current?.querySelector<HTMLImageElement>('figure[data-cover="true"] img')?.getAttribute("src") ??
       (b.pic ? (DIRECT_RASL_CID.test(b.pic) ? `/.well-known/rasl/${b.pic}` : b.pic) : undefined);
-    const byline = speakers.length
-      ? `${t("A talk by")} ${speakers.map((p) => p.label).join(t(", ", { $ctx: "Separator between several names in a list" }))}`
-      : undefined;
     face.saveText(
-      articleHtml(workTitle, articleLang, art, pics, photoUrls, coverSrc, byline),
+      articleHtml(workTitle, articleLang, art, pics, photoUrls, coverSrc),
       articleFileName(art.title ?? workTitle),
       "text/html;charset=utf-8",
     );
@@ -641,9 +624,9 @@ export function ArticleRead({
           blocks={w.blocks}
           useFile={useFile}
           credits={
-            recap ? (
-              <RecapByline speakers={speakers} t={t} />
-            ) : credits && (credits.creator?.length || credits.creditText) ? (
+            speakers?.length ? (
+              <MaterialByline w={w} value={{ creator: speakers }} names={names} t={t} />
+            ) : !recap && credits && (credits.creator?.length || credits.creditText) ? (
               <MaterialByline w={w} value={credits} names={names} t={t} />
             ) : null
           }

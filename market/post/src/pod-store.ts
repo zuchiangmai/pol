@@ -1,4 +1,4 @@
-import { creatorFields, type Infer, local, newKey, s, withCreatorChecks } from "@pol/app-kit";
+import { creatorFields, type Infer, local, manuscriptSubtitle, newKey, RECAP_SUBTITLE_MAX, s, withCreatorChecks } from "@pol/app-kit";
 import { isRecapDraft, recapEdition } from "./bridge-pairs.ts";
 import {
   ARTICLE_BLOCK_LIMIT,
@@ -102,7 +102,7 @@ export const DraftSchema = withCreatorChecks(
     format: s.optional(s.oneOf("short", "article")),
     lang: s.optional(s.string(35)),
     title: s.optional(s.string(300)),
-    subtitle: s.optional(s.string(160)),
+    subtitle: s.optional(s.string(RECAP_SUBTITLE_MAX)),
     lead: s.optional(s.string(2000)),
     transcriptSlides: s.optional(s.int()),
     blocks: s.optional(s.array(ArticleBlockLocal, ARTICLE_BLOCK_LIMIT)),
@@ -390,14 +390,15 @@ function cleanArticleBlocks(list: readonly ArticleBlock[] | undefined, now: numb
 }
 
 export function storedDraft(draft: PostDraft): Infer<typeof DraftSchema> {
-  const { targets, outcomes, blocks, format, lang, title, subtitle, lead, workKind, ...rest } = draft;
+  const { targets, outcomes, blocks, format, lang, title, subtitle: rawSubtitle, lead, workKind, ...rest } = draft;
+  const subtitle = manuscriptSubtitle(rawSubtitle, title, lead);
   return {
     ...rest,
     ...(workKind && workKind !== "replay" ? { workKind } : {}),
     ...(format ? { format } : {}),
     ...(lang ? { lang: lang.slice(0, 35) } : {}),
     ...(title !== undefined ? { title: title.slice(0, 300) } : {}),
-    ...(subtitle?.trim() ? { subtitle: subtitle.trim().slice(0, 160) } : {}),
+    ...(subtitle ? { subtitle } : {}),
     ...(lead !== undefined ? { lead: lead.slice(0, 2000) } : {}),
     ...(blocks && blocks.length > 0
       ? {
@@ -485,6 +486,7 @@ export function cleanDraft(draft: PostDraft, now: number): PostDraft {
   const insTheme: InsTheme = isInsTheme(draft.insTheme) ? draft.insTheme : draft.insDark ? "noir" : "paper";
   const from = [...new Set((draft.from ?? []).map((r) => r.trim()).filter(Boolean))].slice(0, 60);
   const lang = draft.lang?.trim().slice(0, 35);
+  const subtitle = manuscriptSubtitle(draft.subtitle, draft.title, draft.lead);
   const workKind =
     draft.workKind === "recap" || draft.workKind === "article" || draft.workKind === "transcript" || draft.workKind === "text"
       ? draft.workKind
@@ -495,7 +497,7 @@ export function cleanDraft(draft: PostDraft, now: number): PostDraft {
     ...(format ? { format } : {}),
     ...(lang ? { lang } : {}),
     ...(draft.title !== undefined ? { title: draft.title.slice(0, 300) } : {}),
-    ...(draft.subtitle?.trim() ? { subtitle: draft.subtitle.trim().replace(/\s+/gu, " ").slice(0, 160) } : {}),
+    ...(subtitle ? { subtitle } : {}),
     ...(draft.lead !== undefined ? { lead: draft.lead.slice(0, 2000) } : {}),
     ...(draft.transcriptSlides ? { transcriptSlides: draft.transcriptSlides } : {}),
     ...(blocks ? { blocks } : {}),

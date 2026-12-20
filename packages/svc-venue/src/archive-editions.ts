@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
 import {
+  ArchiveCredits,
   type ArchiveTranslation,
   ArchiveTranslations,
   archiveCreditsOf,
+  archiveCreditUpdates,
   articleWorkGroupKey,
   articleWorkKind,
   type CreatorCredits,
@@ -23,10 +25,10 @@ import {
   inferPresentationSlides,
   isManuscript,
   type Manuscript,
-  type ManuscriptPara,
   Marks,
   type Material,
   Materials,
+  manuscriptTranslationFields,
   readTranscript,
   readTranslation,
   segsOfTokens,
@@ -276,91 +278,6 @@ function collectEventConnections(storage: Storage, cityDid: string): Map<string,
     if (target && chan) eventByTarget.set(target, chan);
   }
   return eventByTarget;
-}
-
-function paraToMarked(para: ManuscriptPara): string {
-  let text = para.text;
-  for (const [start, end] of [...(para.marks ?? [])].reverse()) {
-    text = `${text.slice(0, start)}**${text.slice(start, end)}**${text.slice(end)}`;
-  }
-  return text;
-}
-
-function markedToPara(raw: string): Pick<ManuscriptPara, "text" | "marks"> {
-  const marks: [number, number][] = [];
-  let text = "";
-  for (const [i, part] of raw.split("**").entries()) {
-    if (i % 2 === 1 && part) marks.push([text.length, text.length + part.length]);
-    text += part;
-  }
-  return { text, ...(marks.length > 0 ? { marks } : {}) };
-}
-
-function manuscriptTranslationFields(article: Manuscript) {
-  const lines: { readonly t: number; readonly text: string; readonly limit: number }[] = [];
-  const push = (text: string, limit = 4000): number => lines.push({ t: lines.length, text, limit }) - 1;
-  const titleId = article.title ? push(article.title, 200) : undefined;
-  const subtitleId = article.subtitle ? push(article.subtitle, 160) : undefined;
-  const leadId = article.lead ? push(article.lead) : undefined;
-  const sections = article.sections.map((section) => ({
-    slide: section.slide,
-    t: section.t,
-    titleId: section.title ? push(section.title, 200) : undefined,
-    paragraphs: section.paragraphs.map((para) => {
-      const { text: _t, marks: _m, cite, ...layout } = para;
-      const hasText = para.text.trim() !== "";
-      return {
-        layout,
-        textId: hasText ? push(paraToMarked(para)) : undefined,
-        citeId: cite ? push(cite, 200) : undefined,
-      };
-    }),
-  }));
-  return {
-    lines,
-    build(translated: ReadonlyMap<number, string>): Manuscript | undefined {
-      const get = (id: number): string | undefined => {
-        const val = translated.get(id)?.trim();
-        return val && val !== "" ? val : undefined;
-      };
-      if (titleId !== undefined && !get(titleId)) return undefined;
-      if (subtitleId !== undefined && !get(subtitleId)) return undefined;
-      if (leadId !== undefined && !get(leadId)) return undefined;
-      const builtSections = [];
-      for (const sec of sections) {
-        if (sec.titleId !== undefined && !get(sec.titleId)) return undefined;
-        const builtParas: ManuscriptPara[] = [];
-        for (const p of sec.paragraphs) {
-          const rawText = p.textId !== undefined ? get(p.textId) : "";
-          if (p.textId !== undefined && rawText === undefined) return undefined;
-          const citeVal = p.citeId !== undefined ? get(p.citeId) : undefined;
-          if (p.citeId !== undefined && citeVal === undefined) return undefined;
-          const converted = p.textId !== undefined ? markedToPara(rawText ?? "") : { text: "" };
-          builtParas.push({
-            ...p.layout,
-            ...converted,
-            ...(citeVal !== undefined ? { cite: citeVal } : {}),
-          });
-        }
-        const secTitle = sec.titleId !== undefined ? get(sec.titleId) : undefined;
-        builtSections.push({
-          slide: sec.slide,
-          t: sec.t,
-          ...(secTitle !== undefined ? { title: secTitle } : {}),
-          paragraphs: builtParas,
-        });
-      }
-      const titleVal = titleId !== undefined ? get(titleId) : undefined;
-      const subtitleVal = subtitleId !== undefined ? get(subtitleId) : undefined;
-      const leadVal = leadId !== undefined ? get(leadId) : undefined;
-      return cleanManuscript({
-        ...(titleVal !== undefined ? { title: titleVal } : {}),
-        ...(subtitleVal !== undefined ? { subtitle: subtitleVal } : {}),
-        ...(leadVal !== undefined ? { lead: leadVal } : {}),
-        sections: builtSections,
-      });
-    },
-  };
 }
 
 function parseStoredManuscript(bytes: Uint8Array): { readonly lang: string; readonly manuscript: Manuscript } | undefined {
@@ -723,6 +640,9 @@ async function reconcilePublicRecaps(
   const { storage, store, made, cityDid, officeDids } = opts;
   const arts = selectRecords(storage, cityDid, DeckArticles.type, (v): v is DeckArticle => DeckArticles.fits(v));
   if (arts.length === 0) return;
+  const corrections = archiveCreditUpdates(
+    selectRecords(storage, cityDid, ArchiveCredits.type, (v): v is { credits: CreatorCredits } => ArchiveCredits.fits(v)),
+  );
 
   const groups = new Map<string, ActiveRecord<DeckArticle>[]>();
   for (const art of arts) {
@@ -805,7 +725,7 @@ async function reconcilePublicRecaps(
           const clean = row.text.trim();
           if (line && clean !== "" && clean.length <= line.limit) map.set(row.t, clean);
         }
-        return fields.build(map);
+        return cleanManuscript(fields.build(map));
       } catch {
         return undefined;
       }
@@ -815,7 +735,9 @@ async function reconcilePublicRecaps(
     const metaSlides = group.map((a) => a.body.slides).find((s) => s !== undefined);
     const metaPages = group.map((a) => a.body.pages).find((p) => p !== undefined);
     const metaCover = group.map((a) => a.body.cover).find((c) => c !== undefined);
-    const baseCredits = archiveCreditsOf(sourceEntry.record.body);
+    const sourceRecord = sourceEntry.record;
+    const revision = corrections(sourceRecord.ref, (by) => by === sourceRecord.by, sourceRecord);
+    const baseCredits = revision?.credits ?? archiveCreditsOf(sourceRecord.body);
     const workId32 = sha256Hex(workKey).slice(0, 32);
     const deckId32 = deckRef ? sha256Hex(deckRef).slice(0, 32) : "";
     const cityBaseKey = workKey.startsWith(`article:${cityDid}~`) ? workKey.slice(`article:${cityDid}~`.length) : "";
@@ -876,6 +798,7 @@ async function reconcilePublicRecaps(
       }
 
       const creatorVal = creatorListToValue(baseCredits.creator);
+      const contributorVal = creatorListToValue(baseCredits.contributor);
       const roles: string[] = [];
       if (targetLang !== "zh-Hant" || (sourceLang !== "zh-Hans" && (editions.get("zh-Hans")?.byCity ?? true))) roles.push("Translation");
       if (targetLang === "zh-Hant") roles.push("Script conversion");
@@ -895,6 +818,7 @@ async function reconcilePublicRecaps(
         ...(standalone && metaPages !== undefined ? { pages: metaPages } : {}),
         ...(coverVal ? { cover: coverVal } : {}),
         ...(creatorVal ? { creator: creatorVal } : {}),
+        ...(contributorVal ? { contributor: contributorVal } : {}),
         ...(baseCredits.creditText ? { creditText: baseCredits.creditText } : {}),
         agent: roles.map((roleName) => ({ name: "Archive", roleName, operator: { type: "Organization", did: cityDid } })),
         lang: targetLang,

@@ -1007,7 +1007,11 @@ export class CommandService extends Service {
       typeof idempotencyKeyOrOptions === "string" ? { idempotencyKey: idempotencyKeyOrOptions } : (idempotencyKeyOrOptions ?? {});
     const trimmed = opts.idempotencyKey?.trim();
     const hasKey = trimmed !== undefined && trimmed !== "";
-    const idempotencyStore = hasKey ? this.retryStore : undefined;
+    const store = hasKey ? this.retryStore : undefined;
+    const idempotencyStore: IdempotencyStore | undefined = store && {
+      get: (app, command, key) => store.get(app, command, key),
+      set: (record) => store.set(record),
+    };
     const clock = this.ctx.get("clock", false);
     const env: CommandRunContext & { readonly pass?: ScopedPass } = {
       app: appName,

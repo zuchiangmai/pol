@@ -23,7 +23,7 @@ test("article polishing keeps the cover once without truncating the final source
       rawBody: {
         blocks: [
           { kind: "image", cid: media.cid },
-          { kind: "image", cid: inline.cid },
+          { kind: "image", cid: inline.cid, alt: "A chart of the last six months" },
           ...Array.from({ length: count }, (_, i) => ({ kind: "paragraph", text: `Detail ${i}` })),
           { kind: "paragraph", text: "https://example.org/archive/e/session" },
         ],
@@ -33,6 +33,9 @@ test("article polishing keeps the cover once without truncating the final source
     });
   const result = polish(ARTICLE_BLOCK_LIMIT - 3);
   expect(result?.blocks).toHaveLength(ARTICLE_BLOCK_LIMIT);
+  const figure = result?.blocks.find((b) => b.media?.cid === inline.cid);
+  expect(figure?.media?.alt).toBe("A chart of the last six months");
+  expect(figure?.caption).toBeFalsy();
   expect(result?.blocks.at(-1)?.text).toBe("https://example.org/archive/e/session");
   expect(result?.blocks.filter((b) => b.media?.cid === media.cid)).toHaveLength(1);
   expect(polish(ARTICLE_BLOCK_LIMIT - 2)).toBeUndefined();

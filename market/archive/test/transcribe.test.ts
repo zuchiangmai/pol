@@ -626,7 +626,7 @@ describe("recording editions", () => {
         ai: async (_, input) => {
           const req = inputOf(input);
           requests.push(req);
-          const text = ["Le titre", "Introduction", "Le chapitre", "Le texte", "Le dessin"];
+          const text = ["Le titre", "Introduction", "Le chapitre", "Le texte", "Intervenant", "Le dessin"];
           return { text: JSON.stringify({ segs: req.times.map((t, i) => ({ t, text: text[i] })) }), cut: false };
         },
       },
@@ -649,6 +649,7 @@ describe("recording editions", () => {
     await run();
     const snapDone = await read();
     const recap = snapDone.blocks.get(snapDone.blocks.get(id)?.pairedRecapId ?? "");
+    expect(requests[0]?.times).toEqual([0, 1, 2, 3, 4, 5]);
     expect(recap?.articles?.get("en")).toEqual(before);
     expect(recap?.articleCredits?.get("fr")?.creditText).toBe("Speaker");
     expect(recap?.articleCredits?.get("fr")?.agent).toEqual([{ name: "Archive", roleName: "Translation" }]);
@@ -662,7 +663,7 @@ describe("recording editions", () => {
           slide: 2,
           t: 0,
           paragraphs: [
-            { text: "Le texte", kind: "quote", cite: "Speaker", t: 0 },
+            { text: "Le texte", kind: "quote", cite: "Intervenant", t: 0 },
             { text: "Le dessin", kind: "figure", slide: 2, t: 0 },
           ],
         },

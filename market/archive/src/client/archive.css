@@ -135,11 +135,6 @@
 .ar-ms-text .ar-sharer-n a { color: inherit; text-decoration: underline; text-underline-offset: .22em; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); }
 .ar-ms-text .ar-sharer-n a:hover { text-decoration-color: currentColor; }
 .ar-ms-text .ar-sharer-n small, .ar-ms-text .ar-credit-note { color: var(--ui-muted); font-weight: 400; font-size: 14px; }
-.ar-ms-text .ar-ms-byline { display: block; margin-block: var(--ui-space-4) 0; font-size: 15px; line-height: 1.6; color: var(--ui-muted); overflow-wrap: anywhere; }
-.ar-ms-byline bdi { font-weight: 600; color: var(--ui-ink); }
-.ar-ms-byline a { color: inherit; text-decoration: underline; text-decoration-color: var(--ui-line); text-underline-offset: .2em; }
-.ar-ms-byline a:hover, .ar-ms-byline a:focus-visible { color: var(--ui-accent); text-decoration-color: currentColor; }
-.ar-ms-byline a:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 3px; border-radius: 2px; }
 .ar-sharer-n { min-width: 0; overflow-wrap: anywhere; text-align: start; }
 .ar-sharer-v { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; max-width: 100%; white-space: normal; }
 .ar-kv .ar-sharer-v { justify-content: flex-end; }
@@ -1173,7 +1168,6 @@ button.ar-check:hover .ar-check-o { background: color-mix(in srgb, var(--ui-ink)
 .ar-ms-text h4 { margin: 30px 0 0; font-size: 18px; line-height: 1.5; font-weight: 700; }
 .ar-ms-text p, .ar-ms-text li { font-size: 17px; line-height: 1.75; text-wrap: pretty; overflow-wrap: anywhere; }
 .ar-ms-text p { margin: 16px 0 0; }
-.ar-ms-text .ar-ms-subhead { margin-block-start: var(--ui-space-3); font-size: clamp(18px, 1.25em, 21px); line-height: 1.5; color: var(--ui-ink); text-wrap: pretty; }
 .ar-ms-text ul, .ar-ms-text ol { margin: 14px 0 0; padding-inline-start: 1.4em; }
 .ar-ms-text ul { list-style: disc; }
 .ar-ms-text ol { list-style: decimal; }

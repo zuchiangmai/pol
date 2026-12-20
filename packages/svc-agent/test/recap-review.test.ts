@@ -60,9 +60,10 @@ test("Press checks the actual subtitle and flags editorial risks for the reviewe
   const article = {
     ...draft,
     subtitle,
+    speakers: ["Alex"],
     blocks: [
       { kind: "paragraph" as const, text: "- **Scope**: sleep\n- **Sample**: 85\n- **Time**: morning" },
-      { kind: "image" as const, slide: 7, cid: "private-slide" },
+      { kind: "image" as const, slide: 7, cid: "private-slide", alt: "A sleep diary." },
       { kind: "image" as const, cid: "private-room" },
     ],
   };
@@ -75,6 +76,8 @@ test("Press checks the actual subtitle and flags editorial risks for the reviewe
     callModel: async ({ messages }) => {
       const data = JSON.parse(messages[1]?.content ?? "{}");
       expect(data.article.subtitle).toBe(subtitle);
+      expect(data.article.speakers).toEqual(["Alex"]);
+      expect(data.article.blocks[1].alt).toBe("A sleep diary.");
       expect(data.session).toEqual({ eventTitle: "Morning light", agendaSpeakers: ["Alex"] });
       expect(data.checks).toMatchObject({ repeatedSpeaker: true, uncaptionedSlides: [2], listBlocks: [1] });
       expect(messages[0]?.content).toContain("subtitle");

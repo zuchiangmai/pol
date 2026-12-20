@@ -1,6 +1,6 @@
 import { sha256, toHex, utf8 } from "@pol/zu";
 import { expect, test } from "vitest";
-import { type RecapSource, readRecapEdition, recapHeadline, recapSlidesHref, resolveRecordSlug } from "../src/index.ts";
+import { type RecapSource, readRecapEdition, recapSlidesHref, resolveRecapCredits, resolveRecordSlug } from "../src/index.ts";
 
 const ref = "did:zu:author~slides";
 const pages = Array.from({ length: 32 }, (_, i) => ({ cid: `slide-${i + 1}`, slide: i + 1, size: 25, mime: "image/png", ref }));
@@ -51,13 +51,26 @@ test("the original deck link resolves in Archive even after a title change", () 
   ).toBe(id);
 });
 
-test("Recap headlines drop a repeated speaker prefix only when the attribution matches", () => {
-  const speaker = { name: "Alex (A.)", roleName: "Speaker" };
-  const title = "Alex (A.) on Keeping Time";
-  expect(recapHeadline(title, [speaker])).toBe("Keeping Time");
-  expect(recapHeadline(title, [{ ...speaker, roleName: "Editor" }])).toBe(title);
-  expect(recapHeadline(title, [{ name: "Alex", roleName: "Speaker" }])).toBe(title);
-  expect(recapHeadline(title)).toBe(title);
-  expect(recapHeadline("Alex (A.) on ", [speaker])).toBe("Alex (A.) on ");
-  expect(recapHeadline("An essay by Alex (A.) on time", [speaker])).toBe("An essay by Alex (A.) on time");
+test("story metadata keeps alt text separate from the visible caption and validates one-line subtitles", () => {
+  const figure = { kind: "image", cid: "photo", alt: "A pair of clocks" };
+  const edition = { edition: "story", verbatim: undefined, subtitle: "About time" };
+  expect(read([figure, cue], edition)?.blocks[0]).toEqual(figure);
+  expect(read([figure, cue], { ...edition, subtitle: "line one\nline two" })).toBeUndefined();
+  expect(read([figure, cue], { ...edition, workKind: "article" })).toBeUndefined();
+  expect(read([figure, cue], { ...edition, eventRef: "different-event" })).toBeUndefined();
+  expect(read([{ ...figure, alt: "x".repeat(1001) }, cue], edition)).toBeUndefined();
+});
+
+test("a single session never inherits unrelated speakers or a guessed DID from a shared agenda", () => {
+  const alice = { did: "did:web:alice.example", name: "Alice" };
+  const bob = { did: "did:web:bob.example", name: "Bob" };
+  const base = { creator: [{ name: "Alice", roleName: "Speaker" }], contributor: [{ name: "Desk", roleName: "Editor" }] };
+  expect(resolveRecapCredits({}, undefined, [alice, bob], {})).toEqual({});
+  const translated = { agent: [{ name: "Archive", roleName: "Translation" }] };
+  expect(resolveRecapCredits(translated, undefined, [alice], {})).toEqual(translated);
+  expect(resolveRecapCredits(base, undefined, [alice, bob], {})).toEqual(base);
+  const namesakes = { creator: ["one", "two"].map((slug) => ({ name: "Alice", url: "https://example.org/" + slug, roleName: "Speaker" })) };
+  expect(resolveRecapCredits(namesakes, undefined, [alice], {})).toEqual(namesakes);
+  expect(resolveRecapCredits(base, undefined, [alice, { ...bob, name: "Alice" }], {})).toEqual(base);
+  expect(resolveRecapCredits(base, { creator: [{ ...bob, roleName: "Speaker" }] }, [bob], {})).toEqual(base);
 });

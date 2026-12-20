@@ -10,6 +10,7 @@ import {
   creatorFields,
   defineCommands,
   type NextStepResolver,
+  RECAP_SUBTITLE_MAX,
   recordCodeMap,
   resolveRecordSlug,
   type Schema,
@@ -296,7 +297,9 @@ function preview(text: string, query: string): string {
 function summarizeDraft(draft: PostDraft, codes: ReadonlyMap<string, string>, query = "") {
   const articlePreview =
     draft.format === "article"
-      ? [draft.title?.trim(), draft.lead?.trim(), ...(draft.blocks ?? []).map((b) => b.text?.trim())].filter(Boolean).join("\n\n")
+      ? [draft.title?.trim(), draft.subtitle?.trim(), draft.lead?.trim(), ...(draft.blocks ?? []).map((b) => b.text?.trim())]
+          .filter(Boolean)
+          .join("\n\n")
       : "";
   return {
     id: draft.id,
@@ -562,10 +565,11 @@ export function postCommands(ops: PostCommandOps) {
         id: s.string(),
         code: s.string(),
         ...recapCheck,
+        workKind: s.optional(s.oneOf("recap", "article", "transcript", "text", "replay")),
         format: s.optional(draftFormatSchema),
         lang: s.optional(s.string(35)),
         title: s.optional(s.string()),
-        subtitle: s.optional(s.string(160)),
+        subtitle: s.optional(s.string(RECAP_SUBTITLE_MAX)),
         lead: s.optional(s.string()),
         blocks: s.optional(s.array(articleBlockSchema)),
         segments: s.array(segmentSchema),
@@ -695,7 +699,7 @@ export function postCommands(ops: PostCommandOps) {
         id: s.doc(s.text(128), "Draft short code or ID"),
         format: s.optional(s.doc(draftFormatSchema, "Use short for a thread or article for a long-form post")),
         title: s.optional(s.doc(s.string(300), "Article title, up to 300 characters")),
-        subtitle: s.optional(s.doc(s.string(160), "Short article subtitle, separate from the opening paragraph")),
+        subtitle: s.optional(s.doc(s.string(RECAP_SUBTITLE_MAX), "Short article subtitle, separate from the opening paragraph")),
         lead: s.optional(s.doc(s.string(2000), "Article introduction, up to 2,000 characters")),
         blocks: s.optional(
           s.doc(
