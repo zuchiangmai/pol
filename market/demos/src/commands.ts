@@ -542,7 +542,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       effect: "read",
       args: s.object(workPageFields),
       ret: skillBook,
-      async run(args) {
+      async run(args): Promise<ActionOutcome<Infer<typeof skillBook>>> {
         if (!ops.work) return coordinatorForbiddenOutcome();
         const result = await ops.work.skills();
         if (!result.ok) return result;
@@ -598,7 +598,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       effect: "read",
       args: s.object({ cityId: s.doc(s.text(256), "ID of the city currently open in Demos"), ...workPageFields }),
       ret: inbox,
-      async run({ cityId, ...args }) {
+      async run({ cityId, ...args }): Promise<ActionOutcome<Infer<typeof inbox>>> {
         if (!cityId || cityId !== ops.snapshot().city || ensureCoordinator() || !ops.work) return coordinatorForbiddenOutcome();
         const result = await ops.work.workInbox();
         if (!result.ok) return result;
