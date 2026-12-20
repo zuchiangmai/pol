@@ -168,8 +168,15 @@ test.each([
 test("cleanup refuses to cascade into a different host table", () => {
   const db = legacy();
   onTestFinished(() => db.close());
-  db.exec("create table linked(job text references agent_jobs(id) on delete cascade); insert into linked values('j')");
+  db.exec("create table linked(job text references AGENT_JOBS(id) on delete cascade); insert into linked values('j')");
   expect(() => dropLegacyJobs(db)).toThrow(/referenced/);
   expect(db.prepare("select job from linked").get()).toEqual({ job: "j" });
   expect([...readLegacyJobs(db)]).toHaveLength(2);
+});
+
+test("SQLite case-insensitive table names are included before cleanup", () => {
+  const db = legacy();
+  onTestFinished(() => db.close());
+  db.exec("alter table agent_pending_bot_restores rename to restores; alter table restores rename to AGENT_PENDING_BOT_RESTORES");
+  expect([...readLegacyJobs(db)][0]?.pendingRestore).toEqual({ seq: 1, sourceBot: "writer" });
 });

@@ -205,7 +205,7 @@ function readJob(row: Record<string, unknown>, events: AgentEventRow[], snapshot
 export function* readLegacyJobs(db: DatabaseSync): Generator<LegacyJob> {
   const present = new Set(
     db
-      .prepare("select name from main.sqlite_schema where type='table' and name glob 'agent_*'")
+      .prepare("select lower(name) as name from main.sqlite_schema where type='table' and lower(name) glob 'agent_*'")
       .all()
       .map((r) => r.name),
   );
@@ -274,8 +274,8 @@ export function dropLegacyJobs(db: DatabaseSync): void {
     const names = JSON.stringify(tables);
     if (
       db
-        .prepare(`select 1 from main.sqlite_schema s,pragma_foreign_key_list(s.name) fk where s.type='table'
-      and s.name not in (select value from json_each(?)) and fk."table" in (select value from json_each(?)) limit 1`)
+        .prepare(`select 1 from main.sqlite_schema s,pragma_foreign_key_list(s.name,'main') fk where s.type='table'
+      and lower(s.name) not in (select value from json_each(?)) and lower(fk."table") in (select value from json_each(?)) limit 1`)
         .get(names, names)
     )
       throw new Error("Legacy agent data is referenced by another table.");
