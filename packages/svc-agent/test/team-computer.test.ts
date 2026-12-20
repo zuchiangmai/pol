@@ -7,6 +7,7 @@ import { KeyState, memoryQuota } from "@pol/svc-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
+import { recapWorkspace } from "../src/recap-deck.ts";
 import type { AgentChatAnswer, AgentChatRequest, AgentCompleter } from "../src/runner.ts";
 import type { ExeDevSandboxOptions, SandboxBackend } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath, teamComputerKey } from "../src/store.ts";
@@ -270,6 +271,78 @@ describe("Team Computer shared VM runtime", () => {
       await h.cleanup();
     }
   }, 45_000);
+
+  it("mounts each personal article on the existing team computer without changing peer egress", async () => {
+    const h = await createTeamHarness(makeTempDir(), () => ({ text: "OK", model: "pol-main", tokens: 1, cut: false }));
+    const key = teamComputerKey(CITY, ALICE);
+    try {
+      await h.sandbox.stageFiles?.(key, [{ path: "bots/editor/note", bytes: Buffer.from("unrelated") }], 5000);
+      const vm = h.sandbox.vmNameOf?.(key);
+      expect(vm).toBeTruthy();
+      const base = h.vm.vmDirs.get(vm!)!.workspace;
+      for (const cityEditorial of [false, false, true]) {
+        const { job } = h.store.createJob({
+          city: CITY,
+          asker: ALICE,
+          owner: ALICE,
+          role: "editor",
+          bot: "editor",
+          ask: "Draft",
+          slot: "main",
+          think: false,
+          now: 1,
+        });
+        h.store.appendEvent(
+          job.id,
+          "routine",
+          {
+            manual: !cityEditorial,
+            cityEditorial,
+            article: { language: "en", subtitleLanguages: [] },
+            recap: { id: "a".repeat(32), event: "talk", from: ["talk"], pictures: [], transcript: "text" },
+          },
+          2,
+        );
+        const comp = h.runner["resolveComputerContext"](job);
+        if (cityEditorial) {
+          expect(comp).toMatchObject({ isTeam: false, sessionId: job.id });
+          continue;
+        }
+        expect(comp.sessionId).toBe(key);
+        expect(comp.recapDirectory).toBe("bots/.task-" + job.id);
+        const scope = recapWorkspace(h.sandbox, comp.sessionId, comp.recapDirectory!);
+        await scope.stageFiles?.(job.id, [{ path: "inputs/deck.pdf", bytes: Buffer.from(job.id) }], 5000, undefined, false);
+        expect(readFileSync(join(base, comp.recapDirectory!, "inputs/deck.pdf"), "utf8")).toBe(job.id);
+        await expect(scope.stageFiles?.(job.id, [{ path: "../note", bytes: new Uint8Array() }], 5000)).rejects.toThrow();
+        const run = vi.spyOn(h.sandbox, "exec").mockResolvedValueOnce({ exitCode: 1, stdout: "", stderr: "unavailable" });
+        try {
+          const result = await scope.exec({
+            language: "py",
+            code: "print('isolated')",
+            sessionId: job.id,
+            allowNet: false,
+            timeoutMs: 5000,
+          });
+          expect(result.exitCode).toBe(1);
+          expect(run).toHaveBeenCalledTimes(1);
+          const call = run.mock.calls[0]![0];
+          expect(call.sessionId).toBe(key);
+          expect(call.cwd).toBe("/workspace/" + comp.recapDirectory);
+          expect(call.allowNet).toBeUndefined();
+          expect(call.code).toContain("/usr/bin/bwrap");
+          expect(call.code).toContain("--unshare-all");
+          expect(call.code).toContain("--clearenv");
+        } finally {
+          run.mockRestore();
+        }
+      }
+      expect(readFileSync(join(base, "bots/editor/note"), "utf8")).toBe("unrelated");
+      expect(h.vm.createdVms).toHaveLength(1);
+      expect(h.sandbox.vmNameOf?.(key)).toBe(vm);
+    } finally {
+      await h.cleanup();
+    }
+  });
 
   it("keeps every private context on one computer while confining group reads and separating city jobs", async () => {
     const h = await createTeamHarness(makeTempDir(), (req) => {

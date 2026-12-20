@@ -111,7 +111,7 @@ import {
 } from "./pi-models.ts";
 import { PluginAgentTool } from "./plugin-tools.ts";
 import { canClip } from "./recap-audio.ts";
-import { inputTransfer, prepareRecapDeck, type RecapDeck } from "./recap-deck.ts";
+import { inputTransfer, prepareRecapDeck, type RecapDeck, recapWorkspace } from "./recap-deck.ts";
 import { IncompleteRecording } from "./recap-delivery.ts";
 import {
   inspectRecapWait,
@@ -1390,6 +1390,7 @@ export class AgentRunner {
       ...(job.cap ? { cap: job.cap } : {}),
       ...(job.bot ? { bot: job.bot } : {}),
       sandboxSessionId: comp.sessionId,
+      ...(comp.recapDirectory ? { recapDirectory: comp.recapDirectory } : {}),
       ...(comp.teamScope ? { teamScope: comp.teamScope } : {}),
       role: job.role,
       store: this.store,
@@ -2302,7 +2303,7 @@ export class AgentRunner {
                 }
               }
               const env = await openSandboxExecutionEnv({
-                sandbox,
+                sandbox: comp.recapDirectory ? recapWorkspace(sandbox, comp.sessionId, comp.recapDirectory) : sandbox,
                 ...(signal ? { signal } : {}),
                 ...(this.store.recap(jobId)?.presentationFile ? { allowNet: () => false } : {}),
                 sessionId: comp.sessionId,
@@ -2657,8 +2658,9 @@ export class AgentRunner {
   }
 
   private resolveComputerContext(job: AgentJobRow) {
-    const personal =
-      job.city === this.city && job.owner !== this.city && job.owner === job.asker && !job.cap && !job.holder && !this.store.recap(job.id);
+    const trigger = this.store.recapTrigger(job.id);
+    const editorial = !!trigger && !!personalArticle(trigger) && !JSON.parse(trigger).cityEditorial;
+    const personal = job.city === this.city && privateReader(job) && (!trigger || editorial);
     if (!personal) {
       return {
         computerKey: job.id,
@@ -2667,11 +2669,12 @@ export class AgentRunner {
         defaultCwd: WORKSPACE_ROOT,
         botId: undefined,
         workspaceSubdir: undefined,
+        recapDirectory: undefined,
         teamScope: undefined,
       } as const;
     }
     const bot = job.bot?.trim().toLowerCase();
-    const separate = !bot || groupTurn(job.clientId) || Boolean(taskProject(job.clientId).projectId);
+    const separate = editorial || !bot || groupTurn(job.clientId) || Boolean(taskProject(job.clientId).projectId);
     const botId = separate ? `.task-${job.id}` : bot;
     if (!separate && (!/^[a-z0-9_-][a-z0-9._-]*$/.test(botId) || botId.includes("..")))
       throw new SvcFailure("bad", "Invalid assistant workspace.");
@@ -2683,8 +2686,9 @@ export class AgentRunner {
       isTeam: true,
       botId,
       workspaceSubdir,
-      defaultCwd: posix.join(WORKSPACE_ROOT, workspaceSubdir),
-      teamScope: { scope: "team", botId, confined: groupTurn(job.clientId) },
+      recapDirectory: editorial ? workspaceSubdir : undefined,
+      defaultCwd: editorial ? WORKSPACE_ROOT : posix.join(WORKSPACE_ROOT, workspaceSubdir),
+      teamScope: editorial ? undefined : { scope: "team", botId, confined: groupTurn(job.clientId) },
     } as const;
   }
 
@@ -3306,10 +3310,10 @@ export class AgentRunner {
     turn.timing.mark("sandbox", { reason });
     const { sandbox } = this.cloudComputer();
     const source = this.store.recap(job.id);
-    const allowNet = source?.presentationFile ? false : undefined;
     const timeoutMs = this.readSandboxTimeoutMs();
     const bootstrap = this.pendingBootstraps.get(job.id);
     const comp = this.resolveComputerContext(job);
+    const allowNet = source?.presentationFile && !comp.recapDirectory ? false : undefined;
     const pendingBotRestore = comp.isTeam ? this.store.getPendingBotRestore(job.id) : undefined;
     let fallbackFork: { readonly conversationId: number; readonly entryId: number } | undefined;
 
@@ -3596,8 +3600,8 @@ export class AgentRunner {
     }
     if (source?.presentationFile) {
       turn.workspaceDirty = true;
-      const deck = await prepareRecapDeck(sandbox, comp.sessionId, this.attachments, signal, timeoutMs);
-      turn.recapDeck = deck;
+      const workspace = comp.recapDirectory ? recapWorkspace(sandbox, comp.sessionId, comp.recapDirectory) : sandbox;
+      turn.recapDeck = await prepareRecapDeck(workspace, job.id, this.attachments, signal, timeoutMs);
     }
     return { ...(fallbackFork ? { fallbackFork } : {}) };
   }
@@ -4709,7 +4713,13 @@ export class AgentRunner {
         if (!sandbox?.stageFiles) throw new Error("File staging unavailable");
         const source = this.store.recap(job.id);
         const batch = inputTransfer(files, this.readSandboxTimeoutMs(), !!source);
-        await sandbox.stageFiles(comp.sessionId, batch.files, batch.timeoutMs, signal, source?.presentationFile ? false : undefined);
+        await sandbox.stageFiles(
+          comp.sessionId,
+          batch.files,
+          batch.timeoutMs,
+          signal,
+          source?.presentationFile && !comp.recapDirectory ? false : undefined,
+        );
         const activeTurn = this.active.get(job.id);
         if (activeTurn) activeTurn.workspaceDirty = true;
       } catch {

@@ -1,7 +1,55 @@
 import { createHash } from "node:crypto";
 import { s } from "@pol/app-kit";
+import { shellQuote } from "rakazo-computer";
 import type { HostAttachmentStore } from "./deck-audio.ts";
 import type { SandboxBackend, SandboxStagedFile } from "./sandbox.ts";
+
+export function recapWorkspace(backend: SandboxBackend, sessionId: string, directory: string): SandboxBackend {
+  if (!/^bots\/\.task-ag_[a-f0-9]{16}$/.test(directory)) throw new Error("Invalid writing workspace.");
+  const root = `/workspace/${directory}`;
+  return {
+    name: backend.name,
+    exec({ language, code, cwd = "/workspace", env, timeoutMs, maxOutputBytes, signal }) {
+      const command = language === "js" ? ["node", "--input-type=module", "-e"] : language === "py" ? ["python3", "-c"] : ["sh", "-c"];
+      const bind = [
+        "/usr/bin/bwrap --unshare-all --die-with-parent --new-session --clearenv",
+        "--ro-bind /usr /usr --ro-bind /etc /etc --ro-bind /opt /opt",
+        "--symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64",
+        "--proc /proc --dev /dev --tmpfs /tmp --bind . /workspace",
+        "--setenv HOME /tmp --setenv PATH /usr/local/bin:/usr/bin:/bin",
+      ].join(" ");
+      const args = [
+        "--chdir",
+        cwd,
+        ...Object.entries(env ?? {}).flatMap(([key, value]) => ["--setenv", key, value]),
+        "--",
+        ...command,
+        code,
+      ];
+      return backend.exec({
+        language: "sh",
+        sessionId,
+        cwd: root,
+        code: `test "$(pwd -P)" = ${shellQuote(root)} && exec ${bind} ${args.map(shellQuote).join(" ")}`,
+        timeoutMs,
+        ...(maxOutputBytes !== undefined ? { maxOutputBytes } : {}),
+        ...(signal ? { signal } : {}),
+      });
+    },
+    async stageFiles(_, files, timeout, signal) {
+      if (!backend.stageFiles) throw new Error("The writing workspace is unavailable.");
+      return backend.stageFiles(
+        sessionId,
+        files.map(({ path, bytes, reuseIfUnchanged }) => {
+          if (path.startsWith("/") || path.split("/").includes("..")) throw new Error("Invalid writing path.");
+          return { path: directory + "/" + path, bytes, ...(reuseIfUnchanged ? { reuseIfUnchanged } : {}) };
+        }),
+        timeout,
+        signal,
+      );
+    },
+  };
+}
 
 export function inputTransfer(files: readonly SandboxStagedFile[], timeoutMs: number, recap: boolean) {
   if (!recap) return { files, timeoutMs };

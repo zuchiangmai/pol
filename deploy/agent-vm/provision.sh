@@ -15,7 +15,7 @@ if [ "$MODE" = full ]; then
     libreoffice-impress-nogui libreoffice-writer-nogui libreoffice-calc-nogui \
     fonts-noto-cjk fonts-noto-core fonts-noto-color-emoji \
     poppler-utils qpdf librsvg2-bin imagemagick libheif-examples pandoc ffmpeg \
-    ripgrep fd-find jq zstd zip unzip sqlite3
+    bubblewrap ripgrep fd-find jq zstd zip unzip sqlite3
 
   if command -v pi >/dev/null 2>&1; then
     sudo npm uninstall -g @earendil-works/pi-coding-agent >/dev/null 2>&1 || true
@@ -62,6 +62,7 @@ done
 pi-env --version | grep -E '^pi-env [0-9]+\.[0-9]+\.[0-9]+' >/dev/null || { echo "broken: pi-env"; fail=1; }
 pol-py -c 'import pptx, pymupdf, docx, openpyxl, pypdf, markdown, PIL, numpy, matplotlib, bs4, requests' || fail=1
 if [ "$MODE" = full ]; then
+  bwrap --unshare-all --ro-bind / / -- /usr/bin/true || { echo "broken: offline workspace"; fail=1; }
   for b in heif-convert qpdf zip unzip; do
     command -v "$b" >/dev/null || { echo "missing: $b"; fail=1; }
   done

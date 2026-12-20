@@ -56,7 +56,7 @@ import { AgentInterruption } from "./interruption.ts";
 import type { TeamWorkspaceScope } from "./pi-env.ts";
 import { type AgentToolAccess, PluginAgentTool } from "./plugin-tools.ts";
 import { clipTranscript, cutRecapAudio, recapWindow } from "./recap-audio.ts";
-import { checkSlide, type RecapDeck } from "./recap-deck.ts";
+import { checkSlide, type RecapDeck, recapWorkspace } from "./recap-deck.ts";
 import {
   bindRecapEdition,
   prepareRecapRecording,
@@ -184,6 +184,7 @@ export interface ToolRunContext {
   readonly jobId: string;
   readonly sandboxSessionId?: string;
   readonly teamScope?: TeamWorkspaceScope;
+  readonly recapDirectory?: string;
   readonly runKey?: string;
   readonly signal: AbortSignal;
   readonly allowedPlugins?: readonly string[];
@@ -697,6 +698,11 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   const readAuthorizedHostBlob = async (ctx: ToolRunContext, rawCid: string) =>
     opts.storage ? readHostBlob(opts.storage, rawCid, privateReader(ctx))?.bytes : undefined;
 
+  const workspaceFor = (ctx: ToolRunContext) => {
+    const backend = opts.getSandbox();
+    return backend && ctx.recapDirectory ? recapWorkspace(backend, ctx.sandboxSessionId ?? ctx.jobId, ctx.recapDirectory) : backend;
+  };
+
   const runWorkspaceJs = async (
     ctx: ToolRunContext,
     payload: Record<string, unknown>,
@@ -706,7 +712,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     await ctx.prepareComputer?.();
     ctx.signal.throwIfAborted();
     if (ctx.currentTool) ctx.assertToolAllowed?.(ctx.currentTool);
-    const backend = opts.getSandbox();
+    const backend = workspaceFor(ctx);
     if (!backend) throw new Error("sandbox backend is not configured");
     const timeoutMs = readLive(opts.sandboxTimeoutMs);
     const maxBytes = maxOutputOverride ?? 64_000;
@@ -747,7 +753,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     await ctx.prepareComputer?.();
     ctx.signal.throwIfAborted();
     if (ctx.currentTool) ctx.assertToolAllowed?.(ctx.currentTool);
-    const backend = opts.getSandbox();
+    const backend = workspaceFor(ctx);
     if (!backend) return;
     const timeoutMs = readLive(opts.sandboxTimeoutMs);
     const targetRelPath = resolveWorkspacePathForContext(ctx, relPath, false).relPath;
@@ -2324,7 +2330,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         };
         await ctx.prepareComputer?.();
         await checkRecording();
-        const sandbox = opts.getSandbox();
+        const sandbox = workspaceFor(ctx);
         if (!sandbox || ctx.teamScope) throw new Error("Use this Recap's own workspace to check audio.");
         const clip = await cutRecapAudio(
           window,
