@@ -720,7 +720,7 @@ test("Cordis tools reach Pi with the command schema and disappear on unload with
   }
 });
 
-test("new tools obey the city profile's plugin grants and ignore legacy tainted start flag", async () => {
+test("new tools obey the city profile's plugin grants", async () => {
   const root = new Context();
   const calls = vi.fn();
   const seen: string[] = [];
@@ -756,7 +756,7 @@ test("new tools obey the city profile's plugin grants and ignore legacy tainted 
     expect(seen[1]).toContain("pol_archive_count");
     expect(calls).toHaveBeenCalledTimes(1);
     const snap = await h.provider.call("get", { job: String(job) }, calendarCaller);
-    expect(snap.tainted).toBeUndefined();
+    expect(snap.state).toBe("done");
   } finally {
     await root.fiber.dispose();
     await h.cleanup();

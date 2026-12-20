@@ -775,7 +775,7 @@ test("cross-user private CID attachment is denied while owner private CID attach
 
     const finished = await provider.call("get", { job: String(started.job), after: 0 }, { asker: ALICE, to: CITY });
     expect(finished.state).toBe("done");
-    expect(finished.tainted).toBeUndefined();
+    expect(finished).not.toHaveProperty("tainted");
     const deliverables = (asArray(finished.deliverables) ?? []).map((d) => asObject(d));
     expect(deliverables.map((d) => d?.kind)).toEqual(["post_article", "report"]);
   } finally {
@@ -1116,14 +1116,12 @@ test("propose_actions emits plugin_actions deliverables with automatic checkpoin
       job: string;
       bot?: string;
       state: string;
-      tainted?: boolean;
       checkpoints?: Array<{ seq: number; label: string }>;
       deliverables?: Array<{ id: string; kind: string; title: string; body: string }>;
       events: Array<{ kind: string }>;
     };
     expect(valueProblem(retOf(description, "get"), jobView as unknown as ValueMap)).toBeUndefined();
     expect(jobView.state).toBe("done");
-    expect(jobView.tainted).toBeUndefined();
     expect(jobView.bot).toBe("demos-scheduler");
     expect(jobView.deliverables?.map((d) => d.kind)).toEqual(["plugin_actions", "bulletin_notice"]);
     expect(jobView.deliverables?.[0]?.title).toBe("Book Main Hall & Announce Salon");

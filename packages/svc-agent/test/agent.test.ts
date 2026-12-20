@@ -412,7 +412,7 @@ test("a writing bot can finish a large task and reuse an exhausted home job with
   const ctx = { asker: ALICE, to: CITY };
   const bot = { bot: "content", continueBot: true, owner: ALICE, profile: "writing", maxSteps: 5 };
   try {
-    const started = await h.provider.call("start", { ...bot, ask: "Prepare a draft", tainted: true }, ctx);
+    const started = await h.provider.call("start", { ...bot, ask: "Prepare a draft" }, ctx);
     const job = String(started.job);
     await h.runner.drain();
     expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "done", steps: 5, tokens: 340_100 });
@@ -425,7 +425,6 @@ test("a writing bot can finish a large task and reuse an exhausted home job with
     expect(again.job).toBe(job);
     await h.runner.drain();
     const afterRevise = await h.provider.call("get", { job }, ctx);
-    expect(afterRevise.tainted).toBeUndefined();
     expect(afterRevise).toMatchObject({
       state: "done",
       owner: ALICE,

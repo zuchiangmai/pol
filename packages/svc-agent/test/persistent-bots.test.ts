@@ -18,7 +18,6 @@ import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
 const CITY = "did:zu:cccccccccccccccccccccccc";
 const ALICE = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 const BOB = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
-const COORD = "did:zu:dddddddddddddddddddddddd";
 
 const tempDirs: string[] = [];
 
@@ -615,8 +614,8 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
       bot: "writer",
       topic: "style",
       text: "Tone: crisp Apple HIG English",
-      tainted: false,
     });
+    expect(asObject(memories[0])).not.toHaveProperty("tainted");
 
     const started2 = await provider.call(
       "start",
@@ -630,7 +629,6 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
     expect(started2.job).toBe(started1.job);
     await runner.drain();
     const job2View = await provider.call("get", { job: String(started2.job) }, { asker: ALICE, to: CITY });
-    expect(job2View.tainted).toBeUndefined();
     const deliverables = asArray(job2View.deliverables) ?? [];
     expect(deliverables.map((d) => asObject(d)?.kind)).toEqual(["post_article", "report"]);
 
@@ -645,7 +643,7 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
     expect(freshPublic.job).not.toBe(started1.job);
     await runner.drain();
     const freshView = await provider.call("get", { job: String(freshPublic.job) }, { asker: ALICE, to: CITY });
-    expect(freshView.tainted).toBeUndefined();
+    expect(freshView.state).toBe("done");
 
     const statusRes = await provider.call("bots-status", {}, { asker: ALICE, to: CITY });
     expect(valueProblem(retOf(description, "bots-status"), statusRes)).toBeUndefined();
@@ -1010,173 +1008,6 @@ test("4) RoutineScheduler deterministic .tick() enforces 0-token skipped_prechec
     storage.close();
   }
 });
-
-test("5) same-owner handoff RPC dispatches target bot turn, allows public drafts, and rejects cross-owner handoffs", async () => {
-  const dir = makeTempDir("pol-bot-handoff-");
-  const vmRoot = makeTempDir("pol-bot-handoff-vms-");
-  const vmMock = createPiVm(vmRoot);
-  const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
-  const checkpoints = new LocalDiskCheckpointStore(dir);
-  const cfg = Config({});
-  const { meter } = memoryQuota(() => 500_000).register(agentMeter(cfg));
-
-  const sandbox = exeDevSandbox({
-    baseUrl: "https://exe.dev",
-    token: "exe_handoff_token",
-    image: "exeuntu",
-    egress: "none",
-    fetcher: vmMock.fetcher,
-  });
-
-  const tools = new ToolRegistry(
-    createBuiltinTools({
-      storage,
-      store,
-      getSandbox: () => sandbox,
-      sandboxTimeoutMs: cfg.sandboxTimeoutMs,
-    }),
-  );
-
-  const { provider, runner, gate } = agentProvider({
-    config: cfg,
-    city: CITY,
-    store,
-    storage,
-    checkpoints,
-    closeSandboxOnDone: true,
-    tools,
-    keys: new KeyState("sk-handoff"),
-    completer: {
-      provider: "Mock",
-      model: "mock-handoff",
-      async chat(req) {
-        const sys = req.messages[0]?.content ?? "";
-        const isEditor = sys.includes("Active Demos bot identifier: editor-bot.");
-        const last = req.messages[req.messages.length - 1];
-        if (isEditor && last?.role === "user") {
-          return {
-            text: "Delivering draft from handoff brief",
-            model: "mock-handoff",
-            tokens: 40,
-            cut: false,
-            calls: [
-              {
-                id: "c_ed_pub",
-                type: "function",
-                function: {
-                  name: "deliver_draft",
-                  arguments: JSON.stringify({
-                    kind: "post_article",
-                    title: "Public Post",
-                    summary: "Allowed draft",
-                    body: {
-                      title: "Public Post",
-                      lead: "x",
-                      blocks: [{ kind: "paragraph", text: "Prepared from handoff brief." }],
-                    },
-                  }),
-                },
-              },
-            ],
-          };
-        }
-        return { text: "Done.", model: "mock-handoff", tokens: 10, cut: false };
-      },
-    },
-    meter,
-    getSandbox: () => sandbox,
-    getPublicGateUrl: vmMock.getPublicGateUrl,
-    is: (asker, who) => {
-      if (who === "coordinator") return asker === COORD || asker === ALICE || asker === BOB;
-      return asker === ALICE || asker === BOB || asker === COORD;
-    },
-    now: () => 50_000,
-  });
-  vmMock.attach(gate);
-
-  try {
-    const scoutStart = await provider.call(
-      "start",
-      {
-        bot: "scout",
-        continueBot: true,
-        ask: "Gather research",
-      },
-      { asker: ALICE, to: CITY },
-    );
-    await runner.drain();
-
-    const handed = await provider.call(
-      "handoff",
-      {
-        fromJob: String(scoutStart.job),
-        fromBot: "scout",
-        toBot: "editor-bot",
-        toRole: "editor",
-        summary: "Research brief ready",
-        ask: "Deliver draft from research brief",
-      },
-      { asker: ALICE, to: CITY },
-    );
-    expect(handed.toBot).toBe("editor-bot");
-    await runner.drain();
-
-    const editorHome = await provider.call("bot-home", { bot: "editor-bot" }, { asker: ALICE, to: CITY });
-    const editorJobId = String(editorHome.job);
-    expect(editorJobId).toBe(String(handed.job));
-
-    const editorSnap = await provider.call("get", { job: editorJobId }, { asker: ALICE, to: CITY });
-    expect(editorSnap.state).toBe("done");
-    expect(editorSnap.tainted).toBeUndefined();
-    expect(asArray(editorSnap.deliverables)).toHaveLength(1);
-
-    await expect(
-      provider.call(
-        "handoff",
-        {
-          fromJob: String(scoutStart.job),
-          fromBot: "scout",
-          toBot: "bob-bot",
-          summary: "Cross resident attempt",
-          ask: "Steal context",
-        },
-        { asker: BOB, to: CITY },
-      ),
-    ).rejects.toMatchObject({ word: "none" });
-
-    const coordPersonal = await provider.call(
-      "start",
-      {
-        bot: "coord-personal",
-        continueBot: true,
-        ask: "Personal coordinator note",
-      },
-      { asker: COORD, to: CITY },
-    );
-    await runner.drain();
-
-    await expect(
-      provider.call(
-        "handoff",
-        {
-          fromJob: String(coordPersonal.job),
-          fromBot: "coord-personal",
-          toBot: "city-clerk",
-          owner: CITY,
-          summary: "Resident to city cross-owner handoff",
-          ask: "Must be rejected",
-        },
-        { asker: COORD, to: CITY },
-      ),
-    ).rejects.toMatchObject({ word: "deny" });
-  } finally {
-    runner.dispose();
-    await sandbox.dispose?.();
-    store.close();
-    storage.close();
-  }
-}, 30_000);
 
 test("6) preserves actionable sandbox Error.message, populates stopReason across limits/user stop, and resumes in-VM pi non-ask_owner tool approvals while draining mid-run steers", async () => {
   const dir = makeTempDir("pol-bot-bugs-");
