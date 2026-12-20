@@ -15,8 +15,8 @@ const roster = { bots: [{ ...reader, preferredApps: ["archive"] }], main: "reade
 const state = JSON.stringify(roster);
 const empty = { revision: "", state: "", conflict: false };
 
-function setup() {
-  const store = new AgentStore(":memory:");
+async function setup() {
+  const store = await AgentStore.open(":memory:");
   const config = Config({});
   const { meter } = memoryQuota(() => 500_000).register(agentMeter(config));
   const chat = vi.fn(async (): Promise<never> => {
@@ -33,15 +33,15 @@ function setup() {
     getSandbox: () => undefined,
     is: (asker) => asker === owner || asker === other,
   });
-  onTestFinished(() => {
+  onTestFinished(async () => {
     runner.dispose();
-    store.close();
+    await store.close();
   });
   return { provider, store, chat };
 }
 
 test("the roster belongs to one direct coordinator in one city and rejects stale writes", async () => {
-  const { provider, store, chat } = setup();
+  const { provider, store, chat } = await setup();
   expect(await provider.call("roster-read", {}, ctx)).toEqual(empty);
   const saved = await provider.call("roster-save", { base: "", state }, ctx);
   expect(saved).toMatchObject({ conflict: false, revision: expect.stringMatching(/^[a-f0-9]{32}$/) });
@@ -63,7 +63,7 @@ test("the roster belongs to one direct coordinator in one city and rejects stale
 });
 
 test("the host rejects private drafts, device grants, credentials and duplicate or malformed identities", async () => {
-  const { provider } = setup();
+  const { provider } = await setup();
   for (const value of [
     { ...roster, draft: "This belongs on the device." },
     { ...roster, bots: [{ ...reader, plugins: ["post"] }] },

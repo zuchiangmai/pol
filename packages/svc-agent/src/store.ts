@@ -3,7 +3,6 @@ import { EventEmitter } from "node:events";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Storage as PiStorage } from "@earendil-works/pi-durable";
 import { hashCommandInput, RECAP_BOT, recapDelay, recapSource } from "@pol/app-kit";
 import type { AgentDeliverableKind, AgentEventKind, AgentJobState, AgentRoleId, AgentRoutineTriggerKind } from "@pol/contract/svc/agent";
@@ -27,8 +26,8 @@ import {
   renderBotSkillMarkdown,
   renderMemoryMarkdown,
 } from "./muse-memory.ts";
+import { ThreadDoc } from "./pi-control.ts";
 import { RecapWait } from "./recap-wait.ts";
-import { removeAgentJobs } from "./reset-agent-history.ts";
 import { AGENT_ROLE_IDS } from "./roles.ts";
 import { RosterStore } from "./roster.ts";
 import { SandboxLeases } from "./sandbox-leases.ts";
@@ -286,12 +285,8 @@ export type AcquireComputerLeaseResult =
   | { readonly acquired: true; readonly lease: AgentComputerExecutionLeaseRow }
   | { readonly acquired: false; readonly holder: AgentComputerExecutionLeaseRow };
 
-export function teamComputerKey(ownerDid: string): string {
-  return `team:${ownerDid}`;
-}
-
-export function dedicatedComputerKey(ownerDid: string, botId: string): string {
-  return `dedicated:${ownerDid}:${botId}`;
+export function teamComputerKey(city: string, owner: string): string {
+  return `team:${hashCommandInput({ city, owner })}`;
 }
 
 export type MemoryOrigin = "owner" | "agent" | "unknown";
@@ -316,6 +311,7 @@ export interface AgentMemoryRow extends MemorySource {
 }
 
 export interface SaveMemoryInput extends MemorySource {
+  readonly appendOnly?: boolean;
   readonly skill?: BotSkill;
   readonly city: string;
   readonly owner: string;
@@ -546,15 +542,6 @@ const SCHEMA = `
   ) strict;
   create index if not exists agent_computer_leases_exp on agent_computer_execution_leases(computer_key, expires_at);
 
-  create table if not exists agent_bot_computer_scopes (
-    city       text not null,
-    owner_did  text not null,
-    bot_id     text not null,
-    scope      text not null,
-    updated_at integer not null,
-    primary key (city, owner_did, bot_id)
-  ) strict;
-
   create table if not exists agent_bot_team_seeds (
     city          text not null,
     owner_did     text not null,
@@ -685,7 +672,7 @@ function approvalDetails(pending: PendingApproval | undefined, legacy?: unknown)
   if (!raw || (!legacy && pending?.tool !== "ask_owner" && pending?.tool !== "propose_draft")) return {};
   try {
     const obj = asObject(JSON.parse(raw));
-    if (pending?.tool === "propose_draft") return { draft: obj?.draft };
+    if (pending?.tool === "propose_draft") return { draft: obj?.type && obj.key ? obj : obj?.draft };
     const callId = pending?.callId ?? obj?.callId;
     if (typeof callId !== "string" || typeof obj?.prompt !== "string") return {};
     const options = (asArray(obj.options) ?? []).filter((item): item is string => typeof item === "string");
@@ -924,6 +911,7 @@ function rowToRoutine(row: Record<string, unknown>): AgentRoutineRow {
 }
 
 const restartableTools = new Set([
+  "subagents",
   "read",
   "ls",
   "tool_search",
@@ -937,23 +925,26 @@ const restartableTools = new Set([
   "update_plan",
 ]);
 
-function canRestartTurn(events: readonly AgentEventRow[]): boolean {
+function canRestartTurn(events: readonly AgentEventRow[], requested: boolean, acceptedSeq?: number): boolean {
   const unsettled = new Map<string, string>();
   const signals = new Map<string, string>();
-  let requested = false;
   for (const event of events) {
     if (event.kind === "user" || event.kind === "steer") requested = true;
     if (event.kind !== "tool_call" && event.kind !== "tool_result" && event.kind !== "approval_req" && event.kind !== "approval_res")
       continue;
     const data = asObject(JSON.parse(event.data));
     if (!data) return false;
-    const { callId, tool, signalCallId } = data;
-    if (typeof callId !== "string" || !callId || typeof tool !== "string" || !tool) return false;
+    const { callId, signalCallId } = data;
+    if (typeof callId !== "string" || !callId) return false;
     if (event.kind === "approval_req" && typeof signalCallId === "string" && signalCallId) signals.set(callId, signalCallId);
     const id = signals.get(callId) ?? callId;
-    if (event.kind === "tool_result") {
+    const accepted = event.kind === "approval_res" && event.seq === acceptedSeq;
+    const tool = data.tool ?? (accepted ? unsettled.get(id) : undefined);
+    if (typeof tool !== "string" || !tool) return false;
+    if (event.kind === "tool_result" || accepted) {
       if (unsettled.get(id) === tool) unsettled.delete(id);
     } else if (event.kind !== "tool_call" || !restartableTools.has(tool)) {
+      if (unsettled.has(id) && (event.kind === "tool_call" || unsettled.get(id) !== tool)) return false;
       unsettled.set(id, tool);
     }
   }
@@ -974,19 +965,33 @@ export class AgentStore {
   private readonly controls: JobControls;
   readonly workspaceReferences: boolean;
   private readonly changes = new EventEmitter();
-  private readonly changed = new Set<string>();
-  private readonly closing: Promise<unknown>[] = [];
+  private readonly changedRoutines = new Set<string>();
 
-  openDurableStorage(): Promise<PiStorage> {
-    return Promise.resolve(this.controls.storage);
+  onRoutinesChanged(city: string, refresh: () => void) {
+    const key = "routines:" + city;
+    this.changes.on(key, refresh);
+    return () => this.changes.off(key, refresh);
   }
 
-  afterHarnessClose(pending: Promise<unknown>): void {
-    this.closing.push(pending);
+  get runtime() {
+    return this.controls.runtime;
+  }
+  async openDurableStorage(): Promise<PiStorage> {
+    await this.persist();
+    return this.controls.storage;
   }
 
-  transcript(job: AgentJobRow, after = 0) {
-    return readTranscript(job, this.eventsAfter(job.id, after), () => this.openDurableStorage());
+  persist() {
+    return this.controls.persist();
+  }
+  async homeConversation(id: string) {
+    await this.persist();
+    return this.controls.home(id);
+  }
+
+  async transcript(job: AgentJobRow, after = 0) {
+    const events = this.eventsAfter(job.id, after);
+    return readTranscript(job, events, await this.openDurableStorage());
   }
 
   async draftAttempts(jobId: string) {
@@ -997,34 +1002,57 @@ export class AgentStore {
       .slice(events.findLastIndex((e) => e.kind === "routine") + 1)
       .filter((e) => e.kind === "tool_call" && JSON.parse(e.data).tool === "deliver_draft");
     const { textRef, ...meta } = job;
-    return (await readTranscript(meta, rows, () => this.openDurableStorage())).events;
+    return (await readTranscript(meta, rows, await this.openDurableStorage())).events;
   }
 
   onChange(jobId: string, fn: () => void): () => void {
+    const watch = this.runtime.harness.observeCommits({
+      advance: ({ changes }) => {
+        if (
+          changes.some(
+            (change) =>
+              change.type === "document" &&
+              change.kind === "change" &&
+              change.record.kind === ThreadDoc.definition.kind &&
+              change.value.key === jobId,
+          )
+        )
+          fn();
+      },
+      end: () => this.changes.off(jobId, fn),
+    });
     this.changes.on(jobId, fn);
     return () => {
+      watch.detach();
       this.changes.off(jobId, fn);
     };
   }
 
   notifyChange(jobId: string): void {
-    if (this.db.isTransaction) this.changed.add(jobId);
-    else this.changes.emit(jobId);
+    this.changes.emit(jobId);
   }
 
-  constructor(dbPath: string, mode: "preserve" | "initialize" | "upgrade" = "upgrade") {
-    this.root = dbPath === ":memory:" ? undefined : dirname(dbPath);
-    if (this.root) mkdirSync(this.root, { recursive: true });
-    this.db = new DatabaseSync(dbPath);
-    if (dbPath !== ":memory:") this.db.exec("pragma journal_mode = WAL;");
-    this.db.exec("pragma busy_timeout = 5000;");
-    this.db.exec(SCHEMA);
+  static async open(dbPath: string, mode: "preserve" | "initialize" | "upgrade" = "upgrade") {
+    const root = dbPath === ":memory:" ? undefined : dirname(dbPath);
+    if (root) mkdirSync(root, { recursive: true });
+    const db = new DatabaseSync(dbPath);
+    let controls: JobControls | undefined;
     try {
-      this.controls = new JobControls(this.root, this.db, mode);
+      if (root) db.exec("pragma journal_mode = WAL;");
+      db.exec("pragma busy_timeout = 5000;");
+      db.exec(SCHEMA);
+      controls = await JobControls.open(root, db, mode);
+      return new AgentStore(root, db, controls, mode);
     } catch (error) {
-      this.db.close();
+      await controls?.release();
+      db.close();
       throw error;
     }
+  }
+  private constructor(root: string | undefined, db: DatabaseSync, controls: JobControls, mode: string) {
+    this.root = root;
+    this.db = db;
+    this.controls = controls;
     this.workspaceReferences = this.controls.references;
     const imColumns = this.db.prepare("pragma table_info(agent_im_channels)").all();
     if (!imColumns.some((column) => column.name === "inline_approval")) {
@@ -1248,36 +1276,40 @@ export class AgentStore {
     });
   }
 
-  approvalEvents(jobId: string): AgentEventRow[] {
+  activeApproval(jobId: string) {
     const current = this.controls.get(jobId);
-    if (!current?.approvalSeq) return [];
-    const events = this.eventsAfter(jobId, current.approvalSeq - 1);
-    const request = events[0];
-    if (request?.kind !== "approval_req" || events.some((e) => e.kind === "done" || e.kind === "stopped" || e.kind === "error")) return [];
-    const response = events.find((e) => e.kind === "approval_res");
-    if (response) {
-      const pending = parsePending(request.data);
-      const decision = asObject(JSON.parse(response.data));
-      if (
-        !pending ||
-        decision?.callId !== pending.callId ||
-        (decision.tool !== undefined && decision.tool !== pending.tool) ||
-        decision.skipped === true
-      )
-        return [];
-      for (const event of events) {
-        if (event.kind !== "tool_result" || event.seq <= response.seq) continue;
+    if (!current?.approvalSeq) return;
+    const [request, ...tail] = this.controls.events(jobId, current.approvalSeq - 1);
+    const saved = request?.kind === "approval_req" && parsePending(request.data);
+    if (!saved) return;
+    const pending = current.job?.pending;
+    const input = current.approvalInput ?? (pending?.callId === saved.callId ? pending.input : saved.input);
+    let decision: Record<string, unknown> | undefined;
+    let acceptedSeq: number | undefined;
+    let stale = false;
+    let delegated = false;
+    for (const event of tail) {
+      if (event.kind === "done" || event.kind === "stopped" || event.kind === "error") return;
+      if (event.kind === "approval_res") {
+        if (decision) return;
+        acceptedSeq = event.seq;
+        decision = asObject(JSON.parse(event.data));
+        if (
+          decision?.callId !== saved.callId ||
+          (decision.tool !== undefined && decision.tool !== saved.tool) ||
+          decision.skipped === true ||
+          typeof decision.allow !== "boolean"
+        )
+          return;
+      } else if (!decision && (event.kind === "user" || event.kind === "steer")) {
+        stale = true;
+        delegated ||= asObject(JSON.parse(event.data))?.delegated === true;
+      } else if (decision && event.kind === "tool_result") {
         const call = asObject(JSON.parse(event.data))?.callId;
-        if (typeof call === "string" && (call === pending.callId || call === pending.signalCallId)) return [];
+        if (typeof call === "string" && (call === saved.callId || call === saved.signalCallId)) return;
       }
     }
-    const override =
-      current.approvalInput ??
-      (current.job?.pending?.callId === parsePending(request.data)?.callId ? current.job?.pending?.input : undefined);
-    if (typeof override === "string") {
-      events[0] = { ...request, data: JSON.stringify({ ...JSON.parse(request.data), input: override }) };
-    }
-    return events;
+    return { pending: { ...saved, input }, decision, acceptedSeq, stale, delegated };
   }
 
   saveCheckpointState(jobId: string, seq: number, snapshot: CheckpointStateSnapshot): void {
@@ -1323,7 +1355,6 @@ export class AgentStore {
     if (!this.db.isOpen) return { seq: 0, kind, data: JSON.stringify(payload), at };
     return this.transaction(() => {
       const event = this.controls.append(jobId, kind, payload, at);
-      this.notifyChange(jobId);
       return event;
     });
   }
@@ -1455,6 +1486,22 @@ export class AgentStore {
     return this.db.isOpen ? this.controls.events(jobId, after).map(publicEvent) : [];
   }
 
+  hasShownAnswer(id: string, entryId: number | undefined) {
+    if (!entryId) return false;
+    return this.controls.events(id, this.controls.get(id)?.job?.submittedEventSeq ?? 0).some((event) => {
+      if (event.kind !== "assistant") return false;
+      const data = asObject(JSON.parse(event.data));
+      return data?.verified === true && data.entryId === entryId;
+    });
+  }
+
+  bindConversation(id: string, conversationId: number, updatedAt: number) {
+    this.transaction(() => {
+      this.controls.bind(id, conversationId);
+      this.updateJob(id, { conversationId, updatedAt });
+    });
+  }
+
   updateJob(id: string, patch: UpdateJobPatch): void {
     if (!this.db.isOpen) return;
     this.transaction(() => {
@@ -1500,32 +1547,7 @@ export class AgentStore {
       )
         this.studies.invalidate(previous, true);
       state.job = job;
-      this.notifyChange(id);
     });
-  }
-
-  resetAgentHistory(city: string, removeFiles: (job: string, owner: string) => void): void {
-    const cleanup = this.transaction(() => {
-      if (this.db.prepare("select 1 from agent_history_reset where city=?").get(city)) return;
-      this.db.prepare("delete from agent_routines where city=?").run(city);
-      for (const table of ["agent_bot_heads", "agent_memories", "agent_bot_skills"]) {
-        this.db.prepare(`delete from ${table} where city=? and owner_did=?`).run(city, city);
-      }
-      this.db
-        .prepare(`update agent_bot_heads set home_job_id=null,latest_ckpt_job_id=null,
-        latest_ckpt_seq=null,latest_ckpt_bytes=null,last_summary=null,unread_count=0 where city=?`)
-        .run(city);
-      const rows = this.controls.jobs(city);
-      const timelines = this.controls.timelines(rows.map((row) => row.id));
-      for (const job of rows) {
-        this.studies.invalidate(job);
-        this.controls.remove(job.id);
-      }
-      const purge = removeAgentJobs(this.db, this.root, city, rows, removeFiles, timelines);
-      this.db.prepare("insert into agent_history_reset(city,exclude_event_decks) values (?,0)").run(city);
-      return purge;
-    });
-    cleanup?.();
   }
 
   recoverRunning(city: string, at: number): string[] {
@@ -1536,28 +1558,35 @@ export class AgentStore {
         .filter((job) => job.state === "running")
         .sort((a, b) => a.updatedAt - b.updatedAt);
       const recovered: string[] = [];
-      for (const row of rows) {
-        if (typeof row.id !== "string") continue;
-        this.db.prepare("update agent_computer_execution_leases set expires_at = 0 where job_id = ? and expires_at > 0").run(row.id);
-        const job = this.getJob(row.id);
-        if (!job) continue;
-        recovered.push(row.id);
+      for (const job of rows) {
+        this.db.prepare("update agent_computer_execution_leases set expires_at = 0 where job_id = ? and expires_at > 0").run(job.id);
+        recovered.push(job.id);
         if (job.pending || job.question) {
           this.updateJob(job.id, { state: "waiting_approval", updatedAt: at });
           continue;
         }
-        if (job.pendingTaskId !== undefined && this.approvalEvents(job.id).some((event) => event.kind === "approval_res")) {
-          this.updateJob(job.id, { state: "queued", updatedAt: at });
+        const approval = job.pendingTaskId !== undefined ? this.activeApproval(job.id) : undefined;
+        const admission = this.runtime.interrupted.get(job.id);
+        const native = !!admission && admission.turn === job.taskId;
+        if (native && admission.input.status === "unanswered" && admission.input.reason === "aborted") {
+          this.finishJob(job.id, { state: "stopped", reason: "interrupted" }, at);
           continue;
         }
-        const events = this.eventsAfter(job.id, 0);
-        const last = events.findLast((e) => e.kind === "done" || e.kind === "stopped" || e.kind === "error");
-        const turn = events.slice(last?.seq ?? 0);
-        if (!turn.length && last?.kind === "done") {
+        if (native && admission.seq === 1 && !this.maxEventSeq(job.id))
+          this.appendEvent(
+            job.id,
+            "user",
+            { text: job.ask, owner: job.owner, role: job.role, profile: job.profile, bot: job.bot },
+            job.createdAt,
+          );
+        if (native && admission.input.status === "done") continue;
+        const { last, turn } = this.controls.currentTurn(job.id);
+        if (!native && !turn.length && last?.kind === "done") {
           this.updateJob(job.id, { state: "done", updatedAt: at });
           continue;
         }
-        if (canRestartTurn(turn)) {
+        if (canRestartTurn(turn, native, approval?.acceptedSeq)) {
+          if (native) continue;
           this.updateJob(job.id, {
             state: "queued",
             queuedRoutine: job.queuedRoutine || turn.some((e) => e.kind === "routine"),
@@ -1565,18 +1594,18 @@ export class AgentStore {
           });
           continue;
         }
-        this.finishJob(row.id, { state: "stopped", reason: "interrupted" }, at);
+        this.finishJob(job.id, { state: "stopped", reason: "interrupted" }, at);
       }
       return recovered;
     });
   }
 
-  listQueuedJobs(city: string): AgentJobRow[] {
+  listQueuedJobs(city: string, includeInterrupted = false): AgentJobRow[] {
     if (!this.db.isOpen) return [];
     return structuredClone(
       this.controls
         .jobs(city)
-        .filter((job) => job.state === "queued")
+        .filter((job) => job.state === "queued" || (includeInterrupted && job.state === "running" && this.runtime.interrupted.has(job.id)))
         .sort((a, b) => a.updatedAt - b.updatedAt),
     );
   }
@@ -1623,7 +1652,7 @@ export class AgentStore {
         JSON.stringify(
           this.controls
             .jobs(city)
-            .filter((j) => j.owner === ownerDid && j.bot)
+            .filter((j) => j.owner === ownerDid && j.bot && !j.holder && !j.cap)
             .map(({ bot, updatedAt }) => ({ bot, updatedAt })),
         ),
       ) as Array<{ bot_id?: unknown }>;
@@ -1988,7 +2017,9 @@ export class AgentStore {
       }
 
       const article = !input.skill && input.origin === "owner" && input.kind === "article";
-      const pinned = new Map(factRows.filter((row) => row.origin === "owner" && row.kind !== "general").map((row) => [row.id, row.kind]));
+      const pinned = new Map(
+        factRows.filter((row) => input.appendOnly || (row.origin === "owner" && row.kind !== "general")).map((row) => [row.id, row.kind]),
+      );
       const current = article ? factRows.find((row) => pinned.get(row.id) === "article") : undefined;
       if (current && requestedId && current.id !== requestedId) {
         throw new SvcFailure("conflict", "The article preference has changed.");
@@ -2466,6 +2497,7 @@ export class AgentStore {
 
       const saved = this.getRoutine(input.city, id);
       if (!saved) throw new Error("failed to save routine");
+      this.changedRoutines.add(input.city);
       return saved;
     });
   }
@@ -2502,8 +2534,11 @@ export class AgentStore {
     if (!this.db.isOpen) return false;
     const cleanId = id.trim();
     if (!cleanId) return false;
-    const res = this.db.prepare("delete from agent_routines where city = ? and owner_did = ? and id = ?").run(city, ownerDid, cleanId);
-    return Number(res.changes ?? 0) > 0;
+    return this.transaction(() => {
+      const res = this.db.prepare("delete from agent_routines where city = ? and owner_did = ? and id = ?").run(city, ownerDid, cleanId);
+      if (res.changes) this.changedRoutines.add(city);
+      return Boolean(res.changes);
+    });
   }
 
   upsertCityPass(input: UpsertCityPassInput): AgentCityPassRow {
@@ -2582,6 +2617,9 @@ export class AgentStore {
   upsertComputer(input: UpsertComputerInput): AgentComputerRow {
     return this.transaction(() => {
       const existing = this.getComputer(input.computerKey);
+      if (existing && (existing.city !== input.city || existing.owner !== input.owner || existing.scope !== input.scope)) {
+        throw new SvcFailure("deny", "This computer belongs to another workspace.");
+      }
       const vmName = input.vmName === undefined ? (existing?.vmName ?? null) : input.vmName || null;
       const homeSeq = input.homeSeq === undefined ? (existing?.homeSeq ?? 0) : Math.max(0, Math.trunc(input.homeSeq));
       const restorePending = input.restorePending === undefined ? (existing?.restorePending ?? false) : input.restorePending;
@@ -2591,9 +2629,6 @@ export class AgentStore {
             computer_key, city, owner_did, scope, state, vm_name, home_seq, restore_pending, updated_at
           ) values (?, ?, ?, ?, ?, ?, ?, ?, ?)
           on conflict(computer_key) do update set
-            city = excluded.city,
-            owner_did = excluded.owner_did,
-            scope = excluded.scope,
             state = excluded.state,
             vm_name = excluded.vm_name,
             home_seq = excluded.home_seq,
@@ -2644,26 +2679,9 @@ export class AgentStore {
     });
   }
 
-  getBotComputerScope(city: string, owner: string, bot: string): AgentComputerScope {
-    if (!this.db.isOpen) return "team";
-    const row = this.db
-      .prepare("select scope from agent_bot_computer_scopes where city = ? and owner_did = ? and bot_id = ?")
-      .get(city, owner, bot.trim().toLowerCase()) as { scope?: unknown } | undefined;
-    return row?.scope === "dedicated" ? "dedicated" : "team";
-  }
-
-  setBotComputerScope(city: string, owner: string, bot: string, scope: AgentComputerScope, now = Date.now()): AgentComputerScope {
-    const cleanBot = bot.trim().toLowerCase();
-    this.db
-      .prepare(
-        `insert into agent_bot_computer_scopes (city, owner_did, bot_id, scope, updated_at)
-         values (?, ?, ?, ?, ?)
-         on conflict(city, owner_did, bot_id) do update set
-           scope = excluded.scope,
-           updated_at = excluded.updated_at`,
-      )
-      .run(city, owner, cleanBot, scope, now);
-    return scope;
+  legacyComputer(city: string, owner: string, bot?: string): AgentComputerRow | undefined {
+    const row = this.getComputer(bot ? `dedicated:${owner}:${bot}` : `team:${owner}`);
+    return row?.city === city && row.owner === owner && row.scope === (bot ? "dedicated" : "team") && row.homeSeq > 0 ? row : undefined;
   }
 
   hasTeamBotSeed(city: string, owner: string, bot: string): boolean {
@@ -2690,10 +2708,9 @@ export class AgentStore {
     city: string,
     owner: string,
     bot: string,
-    excludeJobIds: readonly string[] = [],
+    eligible: (job: AgentJobRow) => boolean,
   ): { readonly jobId: string; readonly seq: number } | undefined {
     if (!this.db.isOpen) return undefined;
-    const excluded = new Set(excludeJobIds);
     const cleanBot = bot.trim().toLowerCase();
     const resolveArchiveSeq = (jobId: string, candidates: readonly number[]): number | undefined => {
       for (const seq of candidates) {
@@ -2706,24 +2723,24 @@ export class AgentStore {
       return undefined;
     };
     const head = this.getBotHead(city, owner, cleanBot);
-    if (head?.latestCkptJobId && !excluded.has(head.latestCkptJobId) && !head.latestCkptJobId.startsWith("team:")) {
+    if (head?.latestCkptJobId && !head.latestCkptJobId.startsWith("team:")) {
       const headJob = this.getOwnedJob(city, owner, head.latestCkptJobId);
       const headSeqs = [
         ...(head.latestCkptSeq ? [head.latestCkptSeq] : []),
         ...(headJob ? [...headJob.checkpoints].map((c) => c.seq).reverse() : []),
       ];
       const resolvedHeadSeq = resolveArchiveSeq(head.latestCkptJobId, headSeqs);
-      if (resolvedHeadSeq !== undefined) {
+      if (resolvedHeadSeq !== undefined && (!headJob || (headJob.bot?.toLowerCase() === cleanBot && eligible(headJob)))) {
         return { jobId: head.latestCkptJobId, seq: resolvedHeadSeq };
       }
     }
     const rows = this.controls
       .jobs(city)
-      .filter((j) => j.owner === owner && j.bot?.toLowerCase() === cleanBot && j.checkpoints.length)
+      .filter((j) => j.owner === owner && j.bot?.toLowerCase() === cleanBot && j.checkpoints.length && eligible(j))
       .sort((a, b) => b.updatedAt - a.updatedAt)
       .slice(0, 10);
     for (const { id, checkpoints } of rows) {
-      if (excluded.has(id) || id.startsWith("team:")) continue;
+      if (id.startsWith("team:")) continue;
       const ckpts = checkpoints.map((c) => c.seq).reverse();
       const resolved = resolveArchiveSeq(id, ckpts);
       if (resolved !== undefined) return { jobId: id, seq: resolved };
@@ -2785,10 +2802,10 @@ export class AgentStore {
       .prepare(
         `update agent_computer_execution_leases
          set expires_at = ?, updated_at = ?
-         where computer_key = ? and bot_id = ? and run_id = ? and fence = ?`,
+         where computer_key = ? and bot_id = ? and run_id = ? and fence = ? and expires_at > ?`,
       )
-      .run(expiresAt, input.now, input.computerKey, cleanBot, input.runId, input.fence);
-    return Number(res.changes ?? 0) > 0;
+      .run(expiresAt, input.now, input.computerKey, cleanBot, input.runId, input.fence, input.now);
+    return Number(res.changes) === 1;
   }
 
   releaseComputerExecutionLease(input: {
@@ -2851,17 +2868,11 @@ export class AgentStore {
     });
   }
 
-  close(): void {
+  async close(): Promise<void> {
     if (!this.db.isOpen) return;
     this.changes.removeAllListeners();
     this.db.close();
-    this.controls.release();
-    const release = () => this.controls.storage.close(BACKGROUND_CONTEXT);
-    if (!this.closing.length) void release();
-    else
-      void Promise.allSettled(this.closing)
-        .then(release)
-        .catch(() => undefined);
+    await this.controls.release();
   }
 
   transaction<T>(work: () => T): T {
@@ -2873,14 +2884,16 @@ export class AgentStore {
       this.controls.flush();
       this.db.exec("commit");
     } catch (err) {
-      this.changed.clear();
+      this.changedRoutines.clear();
       this.controls.rollback();
       this.db.exec("rollback");
       throw err;
     }
-    const ids = [...this.changed];
-    this.changed.clear();
-    for (const id of ids) this.changes.emit(id);
+    if (this.changedRoutines.size) {
+      const cities = [...this.changedRoutines];
+      this.changedRoutines.clear();
+      for (const city of cities) this.changes.emit("routines:" + city);
+    }
     return out;
   }
 }

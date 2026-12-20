@@ -1,3 +1,5 @@
+import { combineAbortSignals } from "@earendil-works/pi-ai/utils/abort-signals";
+import { type ServerSentEvent, SseDecoder } from "@earendil-works/pi-ai/utils/sse";
 import { REASONING_MODEL_MAX_TOKENS, resolveCompletionMaxTokens } from "rakazo-context";
 import { SvcFailure } from "./provider.ts";
 import { asObject, ProviderError } from "./svc-kit.ts";
@@ -92,149 +94,14 @@ function isBrokenHttp2SessionError(error: unknown, depth = 0): boolean {
   return isBrokenHttp2SessionError(record.cause, depth + 1);
 }
 
-interface StreamIdleWatchdog {
-  readonly signal: AbortSignal;
-  ping(): void;
-  dispose(): void;
-}
-
-function modelStreamIdleWatchdog(upstream?: AbortSignal, idleTimeoutMs = modelStreamIdleTimeoutMs()): StreamIdleWatchdog {
-  const controller = new AbortController();
-  let disposed = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-
-  const onUpstreamAbort = () => controller.abort(upstream?.reason);
-  if (upstream?.aborted) controller.abort(upstream.reason);
-  else upstream?.addEventListener("abort", onUpstreamAbort, { once: true });
-
-  const arm = () => {
-    if (disposed || controller.signal.aborted || idleTimeoutMs <= 0) return;
-    timer = setTimeout(() => {
-      timer = undefined;
-      if (controller.signal.aborted) return;
-      controller.abort(new Error(MODEL_STREAM_IDLE_TIMEOUT_MESSAGE));
-    }, idleTimeoutMs);
-    timer.unref?.();
-  };
-
-  const dispose = () => {
-    disposed = true;
-    if (timer !== undefined) clearTimeout(timer);
-    timer = undefined;
-    upstream?.removeEventListener("abort", onUpstreamAbort);
-  };
-
-  const ping = () => {
-    if (timer !== undefined) clearTimeout(timer);
-    timer = undefined;
-    arm();
-  };
-
-  return { signal: controller.signal, ping, dispose };
-}
-
-const NULL_BODY_STATUSES = new Set([204, 205, 304]);
-
-function wrapResponseBody(
-  response: Response,
-  opts: {
-    readonly idleTimeoutMs?: number;
-    readonly signal?: AbortSignal;
-    readonly onActivity?: () => void;
-    readonly onEnd?: () => void;
-    readonly stripEncoding?: boolean;
-  },
-): Response {
-  const idleMs = opts.idleTimeoutMs ?? 0;
-  if (response.body == null || NULL_BODY_STATUSES.has(response.status) || (!opts.signal && idleMs <= 0)) {
-    opts.onEnd?.();
-    return response;
-  }
-  opts.onActivity?.();
-  const reader = response.body.getReader();
-  let ended = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const clearTimer = () => {
-    if (timer !== undefined) clearTimeout(timer);
-    timer = undefined;
-  };
-  const finish = () => {
-    clearTimer();
-    if (ended) return;
-    ended = true;
-    opts.onEnd?.();
-  };
-  const body = new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      if (opts.signal?.aborted) {
-        const reason = opts.signal.reason ?? new Error("Request aborted");
-        finish();
-        void reader.cancel(reason).catch(() => undefined);
-        controller.error(reason);
-        return;
-      }
-      let onAbort: (() => void) | undefined;
-      const races: Promise<{ kind: "chunk"; chunk: ReadableStreamReadResult<Uint8Array> } | { kind: "error"; error: unknown }>[] = [
-        reader.read().then(
-          (chunk) => ({ kind: "chunk" as const, chunk }),
-          (error: unknown) => ({ kind: "error" as const, error }),
-        ),
-      ];
-      if (opts.signal) {
-        const sig = opts.signal;
-        races.push(
-          new Promise((resolve) => {
-            onAbort = () => resolve({ kind: "error", error: sig.reason ?? new Error("Request aborted") });
-            sig.addEventListener("abort", onAbort, { once: true });
-          }),
-        );
-      }
-      if (idleMs > 0) {
-        races.push(
-          new Promise((resolve) => {
-            timer = setTimeout(() => resolve({ kind: "error", error: new Error(MODEL_STREAM_IDLE_TIMEOUT_MESSAGE) }), idleMs);
-            timer.unref?.();
-          }),
-        );
-      }
-      const outcome = await Promise.race(races);
-      clearTimer();
-      if (onAbort) opts.signal?.removeEventListener("abort", onAbort);
-      if (outcome.kind === "error") {
-        finish();
-        void reader.cancel(outcome.error).catch(() => undefined);
-        controller.error(outcome.error);
-        return;
-      }
-      if (outcome.chunk.done) {
-        finish();
-        controller.close();
-        return;
-      }
-      if (outcome.chunk.value.byteLength > 0) opts.onActivity?.();
-      controller.enqueue(outcome.chunk.value);
-    },
-    cancel(reason) {
-      finish();
-      return reader.cancel(reason);
-    },
-  });
-  const headers = new Headers(response.headers);
-  if (opts.stripEncoding) {
-    headers.delete("content-encoding");
-    headers.delete("content-length");
-  }
-  return new Response(body, { status: response.status, statusText: response.statusText, headers });
-}
-
 export function adaptJsonProxyResponseToSse(
   response: Response,
   parsed: Record<string, unknown>,
   expectedApi: "openai-completions" | "anthropic-messages",
 ): Response | undefined {
-  let sseText: string | undefined;
-  if (expectedApi !== "anthropic-messages" && Array.isArray(parsed.choices)) {
-    const first = asObject(parsed.choices[0]);
+  let sseText: string;
+  if (expectedApi === "openai-completions") {
+    const first = Array.isArray(parsed.choices) ? asObject(parsed.choices[0]) : undefined;
     const rawMessage = first && "message" in first && !("delta" in first) ? asObject(first.message) : undefined;
     if (!first || !rawMessage) return undefined;
     const rawCalls = Array.isArray(rawMessage.tool_calls)
@@ -262,17 +129,17 @@ export function adaptJsonProxyResponseToSse(
       ],
     };
     sseText = `data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`;
-  } else if (expectedApi === "anthropic-messages") {
+  } else {
     const usage = asObject(parsed.usage) ?? {};
     const events: string[] = [];
-    const push = (event: string, payload: Record<string, unknown>) => events.push(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
+    const push = (type: string, payload: Record<string, unknown> = {}) =>
+      events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...payload })}\n\n`);
     const emitBlock = (index: number, startBlock: Record<string, unknown>, deltas: readonly Record<string, unknown>[]) => {
-      push("content_block_start", { type: "content_block_start", index, content_block: startBlock });
-      for (const delta of deltas) push("content_block_delta", { type: "content_block_delta", index, delta });
-      push("content_block_stop", { type: "content_block_stop", index });
+      push("content_block_start", { index, content_block: startBlock });
+      for (const delta of deltas) push("content_block_delta", { index, delta });
+      push("content_block_stop", { index });
     };
     push("message_start", {
-      type: "message_start",
       message: {
         ...(typeof parsed.id === "string" ? { id: parsed.id } : {}),
         ...(typeof parsed.model === "string" && parsed.model.trim() !== "" ? { model: parsed.model } : {}),
@@ -300,101 +167,39 @@ export function adaptJsonProxyResponseToSse(
       }
     }
     const stopReason = typeof parsed.stop_reason === "string" && parsed.stop_reason !== "" ? parsed.stop_reason : "end_turn";
-    push("message_delta", { type: "message_delta", delta: { stop_reason: stopReason }, usage });
-    push("message_stop", { type: "message_stop" });
+    push("message_delta", { delta: { stop_reason: stopReason }, usage });
+    push("message_stop");
     sseText = events.join("");
   }
 
-  if (sseText === undefined) return undefined;
-  const headers = new Headers(response.headers);
-  headers.set("content-type", "text/event-stream; charset=utf-8");
-  headers.delete("content-length");
-  headers.delete("content-encoding");
-  return new Response(sseText, { status: response.status, statusText: response.statusText, headers });
+  return replaceBody(response, sseText);
 }
 
-async function executeSplitTimeoutFetch(
-  input: string | URL | Request,
-  init: RequestInit | undefined,
-  opts: {
-    readonly fetcher?: typeof globalThis.fetch;
-    readonly headerTimeoutMs: number;
-    readonly idleTimeoutMs: number;
-    readonly watchdog: StreamIdleWatchdog;
-    readonly callerSignal?: AbortSignal;
-  },
-): Promise<Response> {
-  const fetcher = opts.fetcher ?? globalThis.fetch;
-  const requestSignal = opts.callerSignal ?? init?.signal ?? (input instanceof Request ? input.signal : undefined);
-  const requestController = new AbortController();
-  let headerTimedOut = false;
-  let headerTimer: ReturnType<typeof setTimeout> | undefined;
+function replaceBody(response: Response, body: string | ReadableStream<Uint8Array>): Response {
+  const headers = new Headers(response.headers);
+  if (typeof body === "string") headers.set("content-type", "text/event-stream; charset=utf-8");
+  headers.delete("content-length");
+  headers.delete("content-encoding");
+  return new Response(body, { status: response.status, statusText: response.statusText, headers });
+}
 
-  const onRequestAbort = () => {
-    if (!requestController.signal.aborted) requestController.abort(requestSignal?.reason);
-  };
-  const onWatchdogAbort = () => {
-    if (!requestController.signal.aborted) requestController.abort(opts.watchdog.signal.reason);
-  };
-  if (requestSignal?.aborted) requestController.abort(requestSignal.reason);
-  else requestSignal?.addEventListener("abort", onRequestAbort, { once: true });
-  if (opts.watchdog.signal.aborted) requestController.abort(opts.watchdog.signal.reason);
-  else opts.watchdog.signal.addEventListener("abort", onWatchdogAbort, { once: true });
+export interface PiStreamTrace {
+  readonly api: "openai-completions" | "anthropic-messages";
+  transportError?: unknown;
+  done?: boolean;
+  fault?: Record<string, unknown>;
+}
 
-  const cleanup = () => {
-    requestSignal?.removeEventListener("abort", onRequestAbort);
-    opts.watchdog.signal.removeEventListener("abort", onWatchdogAbort);
-    opts.watchdog.dispose();
-  };
-
-  if (opts.headerTimeoutMs > 0) {
-    headerTimer = setTimeout(() => {
-      headerTimer = undefined;
-      if (!requestController.signal.aborted) {
-        headerTimedOut = true;
-        requestController.abort(new DOMException(MODEL_STREAM_HEADER_TIMEOUT_MESSAGE, "TimeoutError"));
-      }
-    }, opts.headerTimeoutMs);
-    headerTimer.unref?.();
-  }
-
-  const attachNodeDispatcher = !(init && "dispatcher" in init) && isNodeFetch(fetcher);
-  const usedDispatcher = attachNodeDispatcher ? getNodeModelStreamDispatcher() : undefined;
-  const requestInit: RequestInit = usedDispatcher
-    ? ({ ...init, signal: requestController.signal, dispatcher: usedDispatcher } as RequestInit)
-    : { ...init, signal: requestController.signal };
-
-  let response: Response;
+export function piStreamFault(data: string | undefined, explicit = true) {
+  if (!data || Buffer.byteLength(data) > 64 * 1024) return;
   try {
-    response = await fetcher(input, requestInit);
-  } catch (error) {
-    cleanup();
-    if (isBrokenHttp2SessionError(error)) {
-      resetBrokenModelStreamDispatcher(usedDispatcher);
-    }
-    if (headerTimedOut && !opts.watchdog.signal.aborted) {
-      throw new DOMException(MODEL_STREAM_HEADER_TIMEOUT_MESSAGE, "TimeoutError");
-    }
-    throw error;
-  } finally {
-    if (headerTimer !== undefined) clearTimeout(headerTimer);
-    headerTimer = undefined;
-  }
-
-  const ct = (response.headers.get("content-type") ?? "").toLowerCase();
-  if (!response.ok || !ct.includes("text/event-stream")) {
-    cleanup();
-    return wrapResponseBody(response, { idleTimeoutMs: opts.idleTimeoutMs, stripEncoding: true });
-  }
-
-  return wrapResponseBody(response, {
-    signal: opts.watchdog.signal,
-    onActivity: () => opts.watchdog.ping(),
-    onEnd: cleanup,
-  });
+    const parsed = asObject(JSON.parse(data));
+    if (explicit || parsed?.type === "error" || asObject(parsed?.error)) return parsed;
+  } catch {}
 }
 
 export interface SplitTimeoutFetchOptions {
+  readonly trace?: PiStreamTrace;
   readonly providerLabel: string;
   readonly fetcher?: typeof fetch;
   readonly headerTimeoutMs?: number;
@@ -407,25 +212,70 @@ export async function fetchWithSplitTimeouts(
   init: RequestInit,
   opts: SplitTimeoutFetchOptions,
 ): Promise<Response> {
-  const callerSignal = opts.signal ?? init.signal ?? undefined;
-  callerSignal?.throwIfAborted();
-  const headerTimeoutMs = opts.headerTimeoutMs ?? modelStreamTimeoutMs();
-  const idleTimeoutMs = opts.idleTimeoutMs ?? modelStreamIdleTimeoutMs();
-  const watchdog = modelStreamIdleWatchdog(callerSignal, idleTimeoutMs);
+  const caller = opts.signal ?? init.signal ?? (url instanceof Request ? url.signal : undefined);
+  caller?.throwIfAborted();
+  const fetcher = opts.fetcher ?? globalThis.fetch;
+  const dispatcher = !("dispatcher" in init) && isNodeFetch(fetcher) ? getNodeModelStreamDispatcher() : undefined;
+  const timeout = new AbortController();
+  const headerRequest = combineAbortSignals([caller, timeout.signal]);
+  const headerMs = opts.headerTimeoutMs ?? modelStreamTimeoutMs();
+  const idleMs = opts.idleTimeoutMs ?? modelStreamIdleTimeoutMs();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  if (headerMs > 0)
+    timer = setTimeout(() => timeout.abort(new DOMException(MODEL_STREAM_HEADER_TIMEOUT_MESSAGE, "TimeoutError")), headerMs).unref();
+  let response: Response;
   try {
-    return await executeSplitTimeoutFetch(url, init, {
-      ...(opts.fetcher ? { fetcher: opts.fetcher } : {}),
-      headerTimeoutMs,
-      idleTimeoutMs,
-      watchdog,
-      ...(callerSignal ? { callerSignal } : {}),
-    });
+    response = await fetcher(url, { ...init, signal: headerRequest.signal ?? timeout.signal, ...(dispatcher ? { dispatcher } : {}) });
   } catch (error) {
-    const headerTimedOut = error instanceof DOMException && error.message === MODEL_STREAM_HEADER_TIMEOUT_MESSAGE;
-    if (callerSignal?.aborted && !headerTimedOut) {
-      callerSignal.throwIfAborted();
-    }
+    if (isBrokenHttp2SessionError(error)) resetBrokenModelStreamDispatcher(dispatcher);
+    caller?.throwIfAborted();
     if (error instanceof SvcFailure || error instanceof ProviderError) throw error;
-    throw new ProviderError(opts.providerLabel, 0, headerTimedOut ? MODEL_STREAM_HEADER_TIMEOUT_MESSAGE : "");
+    throw new ProviderError(opts.providerLabel, 0, timeout.signal.aborted ? MODEL_STREAM_HEADER_TIMEOUT_MESSAGE : "");
+  } finally {
+    headerRequest.cleanup();
+    clearTimeout(timer);
   }
+
+  if (!response.body) return response;
+  const idle = new AbortController();
+  const watch = () => {
+    if (idleMs <= 0) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => idle.abort(new Error(MODEL_STREAM_IDLE_TIMEOUT_MESSAGE)), idleMs).unref();
+  };
+  watch();
+  const streaming = response.ok && response.headers.get("content-type")?.toLowerCase().includes("text/event-stream");
+  const trace = streaming ? opts.trace : undefined;
+  const decoder = trace?.api === "openai-completions" ? new SseDecoder() : undefined;
+  const encoder = decoder && new TextEncoder();
+  const forward = (frames: ServerSentEvent[], out: TransformStreamDefaultController<Uint8Array>) => {
+    if (!trace || !encoder) return;
+    for (const { event, data, raw } of frames) {
+      const value = data.trim();
+      if (!event && !value) continue;
+      if (value === "[DONE]") trace.done = true;
+      if (!trace.fault && (event === "error" || data.includes('"error"'))) {
+        const fault = piStreamFault(data, event === "error");
+        if (fault) trace.fault = fault;
+      }
+      out.enqueue(encoder.encode(`${raw.join("\n")}\n\n`));
+    }
+  };
+  const tap = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      if (chunk.byteLength) watch();
+      if (decoder) forward(decoder.push(chunk), controller);
+      else controller.enqueue(chunk);
+    },
+    flush(controller) {
+      if (decoder) forward(decoder.end(), controller);
+    },
+  });
+  const clear = () => clearTimeout(timer);
+  const signal = streaming && caller ? AbortSignal.any([caller, idle.signal]) : idle.signal;
+  void response.body.pipeTo(tap.writable, { signal }).then(clear, (error) => {
+    clear();
+    if (trace) trace.transportError = error;
+  });
+  return replaceBody(response, tap.readable);
 }

@@ -46,7 +46,21 @@ export function parseToolResult(rawResultText: string, isError: boolean): unknow
   }
 }
 
-export function toolResultPayload(entry: EntryRecord): unknown {
+export function toolResultReference(entry: EntryRecord, synced?: Set<string>) {
+  const msg = entry.model?.[0];
+  if (!ToolResultEntry.is(entry) || msg?.role !== "toolResult" || isPrivateMemoryTool(msg.toolName)) return;
+  return {
+    durableConversation: Number(entry.conversationId),
+    entryId: Number(entry.id),
+    callId: msg.toolCallId,
+    tool: msg.toolName,
+    ...(msg.isError ? { isError: true } : {}),
+    ...(synced?.delete(msg.toolCallId) ? { memorySynced: true } : {}),
+    ...(asObject(toolResultPayload(entry))?.published === true ? { published: true } : {}),
+  };
+}
+
+function toolResultPayload(entry: EntryRecord): unknown {
   const msg = entry.model?.[0];
   if (!ToolResultEntry.is(entry) || msg?.role !== "toolResult") throw new SvcFailure("none", "Tool result unavailable.");
   if (isPrivateMemoryTool(msg.toolName)) return { ok: !msg.isError };
@@ -72,7 +86,7 @@ function assistant(entry: EntryRecord): AssistantMessage {
 export async function readTranscript(
   job: AgentJobRow,
   rows: readonly AgentEventRow[],
-  open: () => Promise<Storage>,
+  storage: Storage,
 ): Promise<{ job: AgentJobRow; events: AgentEventRow[] }> {
   let authorized: ConversationId | undefined;
   let last: EntryRecord | undefined;
@@ -80,7 +94,6 @@ export async function readTranscript(
     if (!isTextRef(ref)) throw new SvcFailure("bad", "Invalid conversation reference.");
     const { conversationId, entryId } = ref;
     if (authorized === conversationId && last?.id === entryId) return last;
-    const storage = await open();
     if (authorized !== conversationId) {
       const record = await storage.findDocument(
         { kind: PolSessionMetaDoc.definition.kind, scope: { kind: "conversation", conversationId } },

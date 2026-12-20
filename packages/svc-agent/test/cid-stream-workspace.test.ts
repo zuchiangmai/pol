@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { Storage } from "@pol/host";
+import { madeBlobs, Storage } from "@pol/host";
 import { KeyState, memoryQuota } from "@pol/svc-kit";
 import { bodyCid, Cid, encode, RAW, randomSecretKey, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
 import { afterEach, expect, test } from "vitest";
@@ -13,6 +13,7 @@ import { exeDevSandbox } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
+import { executeWorkspacePush, WorkspaceTransferServer } from "../src/workspace-transfer.ts";
 
 const CITY = "did:zu:cccccccccccccccccccccccc";
 const ALICE = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -62,9 +63,9 @@ async function seedRecordWithBlob(
 test("large workspace materials are externalized by Zu RAW CID instead of stuffed into checkpoint tarballs and restore via single stream", async () => {
   const root = tempDir("pol-cid-ws-");
   const storage = new Storage(root);
-  const store = new AgentStore(agentDbPath(root));
-  cleanups.push(() => {
-    store.close();
+  const store = await AgentStore.open(agentDbPath(root));
+  cleanups.push(async () => {
+    await store.close();
     storage.close();
   });
 
@@ -72,14 +73,12 @@ test("large workspace materials are externalized by Zu RAW CID instead of stuffe
   await seedRecordWithBlob(storage, CITY, "arc/file", "talk-deck", { title: "Circadian Talk" }, deckBytes);
 
   const generatedMedia = new Uint8Array(randomBytes(180_000));
-  const keptBlobs = new Map<string, Uint8Array>();
+  const blobs = madeBlobs(storage, "agent");
+  const keptBlobs = new Set<string>();
   const keepBlob = (bytes: Uint8Array) => {
-    const cid = Cid.of(RAW, bytes);
-    const p = join(storage.root, "blobs", Buffer.from(cid.digest.subarray(0, 1)).toString("hex"), cid.toString());
-    mkdirSync(dirname(p), { recursive: true });
-    writeFileSync(p, bytes);
-    keptBlobs.set(cid.toString(), new Uint8Array(bytes));
-    return { cid: cid.toString(), size: bytes.byteLength };
+    const cid = blobs.put(bytes, 1).toString();
+    keptBlobs.add(cid);
+    return { cid, size: bytes.byteLength };
   };
 
   const vm = createPiVm(join(root, "vms"));
@@ -150,6 +149,12 @@ test("large workspace materials are externalized by Zu RAW CID instead of stuffe
   expect(keptBlobs.has(Cid.of(RAW, deckBytes).toString())).toBe(false);
   expect(keptBlobs.has(Cid.of(RAW, generatedMedia).toString())).toBe(true);
 
+  const expired = blobs.put(randomBytes(96), 1);
+  const reopened = new LocalDiskCheckpointStore(root);
+  blobs.sweep(2, () => reopened.retainedBlobs());
+  expect(blobs.has(expired)).toBe(false);
+  expect(blobs.has(Cid.of(RAW, generatedMedia))).toBe(true);
+
   const rawBeforeRestore = vm.rawCommands.length;
   runner.say(ALICE, started.job, "Can you see the recording and deck now?");
   await runner.drain();
@@ -163,9 +168,9 @@ test("large workspace materials are externalized by Zu RAW CID instead of stuffe
 test("real HTTP gate transfer rescues a legacy monolithic multi-MB checkpoint in a single stream without 45KB SSH dd chunks", async () => {
   const root = tempDir("pol-legacy-rescue-");
   const storage = new Storage(root);
-  const store = new AgentStore(agentDbPath(root));
-  cleanups.push(() => {
-    store.close();
+  const store = await AgentStore.open(agentDbPath(root));
+  cleanups.push(async () => {
+    await store.close();
     storage.close();
   });
 
@@ -282,12 +287,39 @@ test("real HTTP gate transfer rescues a legacy monolithic multi-MB checkpoint in
   expect(Buffer.compare(readFileSync(join(rescuedDir, "work", "legacy-deck.pptx")), largePayload)).toBe(0);
 });
 
+test("offline restores enforce the same private CID authorization and integrity checks as remote pulls", async () => {
+  const root = tempDir("pol-cid-private-");
+  const storage = new Storage(root);
+  cleanups.push(() => storage.close());
+  const bytes = randomBytes(80_000);
+  const cid = await seedRecordWithBlob(storage, BOB, "me/note", "file", {}, bytes);
+  const dir = join(root, "workspace");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "file.bin"), bytes);
+  const server = new WorkspaceTransferServer({ storage });
+  const owner = { jobId: "job", owner: BOB, asker: BOB, gateUrl: "https://gate.test" };
+  const push = server.issueWorkspacePush(owner);
+  await executeWorkspacePush(dir, push, async (input, init) => server.handle(new Request(input, init)));
+  const archive = push.takeArchive();
+  if (!archive) throw new Error("Expected an archive");
+  const ticket = server.issueWorkspacePull({ ...owner, archive });
+  expect((await ticket.forDisk()).byteLength).toBeGreaterThan(bytes.length);
+  for (const scope of [{ asker: ALICE }, { owner: ALICE, asker: ALICE }, { publicOnly: true }]) {
+    await expect(server.issueWorkspacePull({ ...owner, ...scope, archive }).forDisk()).rejects.toThrow(/private record/);
+  }
+  writeFileSync(
+    join(storage.root, "blobs", Buffer.from(cid.digest.subarray(0, 1)).toString("hex"), cid.toString()),
+    randomBytes(bytes.length),
+  );
+  await expect(ticket.forDisk()).rejects.toThrow(/blob not found/);
+});
+
 test("workspace CID check rejects cross-user private blob SHA-256 probing without plaintext possession", async () => {
   const root = tempDir("pol-cid-sec-");
   const storage = new Storage(root);
-  const store = new AgentStore(agentDbPath(root));
-  cleanups.push(() => {
-    store.close();
+  const store = await AgentStore.open(agentDbPath(root));
+  cleanups.push(async () => {
+    await store.close();
     storage.close();
   });
 
@@ -399,9 +431,9 @@ test("exeDevSandbox pauses idle VMs to free pool compute before reaping them at 
 test("job reading private me/note keeps VM egress open and exports/restores its workspace checkpoint cleanly across VM rotation", async () => {
   const root = tempDir("pol-priv-note-ws-");
   const storage = new Storage(root);
-  const store = new AgentStore(agentDbPath(root));
-  cleanups.push(() => {
-    store.close();
+  const store = await AgentStore.open(agentDbPath(root));
+  cleanups.push(async () => {
+    await store.close();
     storage.close();
   });
 

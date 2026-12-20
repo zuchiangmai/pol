@@ -8,8 +8,8 @@ import { AgentStore, agentDbPath, MAX_BOT_MEMORIES } from "../src/store.ts";
 const scope = { city: "city", owner: "owner", bot: "editor" };
 const article = { topic: "Style", text: "Lead with an example." };
 
-test("an agent-origin write cannot transfer owner approval to another text, topic, or scope", () => {
-  const store = new AgentStore(":memory:");
+test("an agent-origin write cannot transfer owner approval to another text, topic, or scope", async () => {
+  const store = await AgentStore.open(":memory:");
   try {
     const saved = store.saveMemory({ ...scope, ...article, origin: "owner", kind: "article", now: 1 });
     expect(saved).toMatchObject({ origin: "owner", kind: "article" });
@@ -30,11 +30,11 @@ test("an agent-origin write cannot transfer owner approval to another text, topi
       expect(edit.kind ?? "general").toBe("general");
     }
   } finally {
-    store.close();
+    await store.close();
   }
 });
 
-test("legacy rows stay unattributed across migration and explicit classifications survive unrelated changes and restart", () => {
+test("legacy rows stay unattributed across migration and explicit classifications survive unrelated changes and restart", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-memory-origin-"));
   const path = agentDbPath(dir);
   const db = new DatabaseSync(path);
@@ -44,7 +44,7 @@ test("legacy rows stay unattributed across migration and explicit classification
   ) strict;
   insert into agent_memories values ('city','owner','editor','old','Style','Lead with an example.',0,1)`);
   db.close();
-  let store = new AgentStore(path);
+  let store = await AgentStore.open(path);
   const read = () => store.listMemories(scope.city, scope.owner, scope.bot);
   try {
     expect(read()[0]).not.toHaveProperty("origin");
@@ -53,21 +53,21 @@ test("legacy rows stay unattributed across migration and explicit classification
     const profile = store.saveMemory({ ...scope, origin: "owner", kind: "profile", text: "Prefer concise replies.", now: 4 });
     const extra = store.saveMemory({ ...scope, text: "Project notes.", now: 5 });
     expect(store.deleteMemory(scope.city, scope.owner, scope.bot, extra.id)).toBe(true);
-    store.close();
-    store = new AgentStore(path);
+    await store.close();
+    store = await AgentStore.open(path);
     expect(read()).toEqual([profile, approved]);
     const changed = store.saveMemory({ ...scope, ...article, id: "old", origin: "owner", kind: "project", now: 6 });
     expect(changed).toMatchObject({ id: "old", kind: "project", origin: "owner" });
     const edit = store.saveMemory({ ...scope, ...article, id: "old", text: "Lead with an anecdote.", origin: "owner", now: 7 });
     expect(edit.kind ?? "general").toBe("general");
   } finally {
-    store.close();
+    await store.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("deletion followed by an unapproved save cannot resurrect an approval, even for the same deterministic ID", () => {
-  const store = new AgentStore(":memory:");
+test("deletion followed by an unapproved save cannot resurrect an approval, even for the same deterministic ID", async () => {
+  const store = await AgentStore.open(":memory:");
   try {
     const saved = store.saveMemory({ ...scope, ...article, origin: "owner", kind: "article", now: 1 });
     expect(store.deleteMemory(scope.city, scope.owner, scope.bot, saved.id)).toBe(true);
@@ -80,12 +80,12 @@ test("deletion followed by an unapproved save cannot resurrect an approval, even
     expect(unverified.kind ?? "general").toBe("general");
     expect(unverified.origin).not.toBe("owner");
   } finally {
-    store.close();
+    await store.close();
   }
 });
 
-test("a direct confirmation applies to the surviving row when identical text was seen under another ID or topic casing", () => {
-  const store = new AgentStore(":memory:");
+test("a direct confirmation applies to the surviving row when identical text was seen under another ID or topic casing", async () => {
+  const store = await AgentStore.open(":memory:");
   try {
     for (const changes of [{ id: "explicit" }, { topic: "style" }]) {
       for (const row of store.listMemories(scope.city, scope.owner, scope.bot)) {
@@ -97,12 +97,12 @@ test("a direct confirmation applies to the surviving row when identical text was
       expect(store.listMemories(scope.city, scope.owner, scope.bot)).toEqual([saved]);
     }
   } finally {
-    store.close();
+    await store.close();
   }
 });
 
-test("only one confirmed opening survives a change, even when an unconfirmed note already suggested its replacement", () => {
-  const store = new AgentStore(":memory:");
+test("only one confirmed opening survives a change, even when an unconfirmed note already suggested its replacement", async () => {
+  const store = await AgentStore.open(":memory:");
   const topic = "Article opening";
   const first = "Open with a question.";
   const second = "Open with a speaker example.";
@@ -118,12 +118,12 @@ test("only one confirmed opening survives a change, even when an unconfirmed not
     expect(() => store.saveMemory({ ...scope, topic, text: first, origin: "owner", kind: "article", now: 5 })).toThrow();
     expect(read()).toEqual([ordinary, changed]);
   } finally {
-    store.close();
+    await store.close();
   }
 });
 
-test("saving a multi-paragraph project note preserves the whole entry and rejects ambiguous legacy bullets atomically", () => {
-  const store = new AgentStore(":memory:");
+test("saving a multi-paragraph project note preserves the whole entry and rejects ambiguous legacy bullets atomically", async () => {
+  const store = await AgentStore.open(":memory:");
   try {
     const save = (text: string) => store.saveMemory({ ...scope, origin: "owner", kind: "project", topic: "Course", text, now: 1 });
     const first = save("Intro\r\n\r\nSecond paragraph\r\n  Indented detail");
@@ -131,12 +131,12 @@ test("saving a multi-paragraph project note preserves the whole entry and reject
     expect(() => save("[test] (example): something else")).toThrow();
     expect(store.listMemories(scope.city, scope.owner, scope.bot)).toEqual([first]);
   } finally {
-    store.close();
+    await store.close();
   }
 });
 
-test("a plain save cannot silently replace or declassify a confirmed opening with matching text", () => {
-  const store = new AgentStore(":memory:");
+test("a plain save cannot silently replace or declassify a confirmed opening with matching text", async () => {
+  const store = await AgentStore.open(":memory:");
   const note = { ...scope, topic: "Article opening", text: "Open with a question.", now: 7 };
   try {
     const first = store.saveMemory({ ...note, origin: "owner", kind: "article" });
@@ -146,12 +146,12 @@ test("a plain save cannot silently replace or declassify a confirmed opening wit
     }
     expect(store.listMemories(scope.city, scope.owner, scope.bot)).toEqual([first]);
   } finally {
-    store.close();
+    await store.close();
   }
 });
 
-test("ordinary notes do not evict the confirmed opening when memory is full", () => {
-  const store = new AgentStore(":memory:");
+test("ordinary notes do not evict the confirmed opening when memory is full", async () => {
+  const store = await AgentStore.open(":memory:");
   try {
     const saved = store.saveMemory({ ...scope, ...article, origin: "owner", kind: "article", now: 1 });
     for (let i = 1; i <= MAX_BOT_MEMORIES; i++) {
@@ -161,12 +161,12 @@ test("ordinary notes do not evict the confirmed opening when memory is full", ()
     expect(all).toHaveLength(MAX_BOT_MEMORIES);
     expect(all).toContainEqual(saved);
   } finally {
-    store.close();
+    await store.close();
   }
 });
 
-test.each(["profile", "project"] as const)("plain saves cannot implicitly reclassify a %s entry by text or field name", (kind) => {
-  const store = new AgentStore(":memory:");
+test.each(["profile", "project"] as const)("plain saves cannot implicitly reclassify a %s entry by text or field name", async (kind) => {
+  const store = await AgentStore.open(":memory:");
   const note = { ...scope, topic: "Notes", text: "Name: Example", now: 1 };
   try {
     const first = store.saveMemory({ ...note, origin: "owner", kind });
@@ -179,6 +179,6 @@ test.each(["profile", "project"] as const)("plain saves cannot implicitly reclas
     expect(store.listMemories(scope.city, scope.owner, scope.bot)).toContainEqual(first);
     expect(store.saveMemory({ ...note, origin: "owner", kind, now: 3 })).toMatchObject({ id: first.id, kind });
   } finally {
-    store.close();
+    await store.close();
   }
 });

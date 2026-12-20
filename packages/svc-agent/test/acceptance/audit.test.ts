@@ -14,7 +14,7 @@ const person = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 test("audit distinguishes unpriced, held and pending attempts, checks adjustments and refuses to invent receipts", async () => {
   const root = mkdtempSync(join(tmpdir(), "pol-audit-"));
   const path = join(root, "quota.db");
-  const store = new AgentStore(agentDbPath(root));
+  const store = await AgentStore.open(agentDbPath(root));
   let now = Date.UTC(2026, 11, 1);
   const quota = new Quota({
     ledger: new QuotaLedger(path),
@@ -22,8 +22,8 @@ test("audit distinguishes unpriced, held and pending attempts, checks adjustment
     ai: { city, roles: () => [], aliases: () => new Map() },
     now: () => now,
   });
-  onTestFinished(() => {
-    store.close();
+  onTestFinished(async () => {
+    await store.close();
     quota.ledger.close();
     rmSync(root, { recursive: true, force: true });
   });
@@ -86,7 +86,7 @@ test("audit distinguishes unpriced, held and pending attempts, checks adjustment
   expect((await audit(options)).calendar).toMatchObject({ accountMismatches: 1, adjustmentMismatches: 1, net: 82 });
 });
 
-test("the audit CLI reads Pi task history without changing the snapshot or exposing private data", () => {
+test("the audit CLI reads Pi task history without changing the snapshot or exposing private data", async () => {
   const root = mkdtempSync(join(tmpdir(), "pol-audit-"));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   const quota = quotaFiles(root, city).ledger;
@@ -98,11 +98,11 @@ test("the audit CLI reads Pi task history without changing the snapshot or expos
     () => [],
   );
   ledger.close();
-  const store = new AgentStore(agentDbPath(root));
+  const store = await AgentStore.open(agentDbPath(root));
   const { job } = store.createJob({ city, asker: person, ask: "Private prompt", slot: "main", think: false, now });
   store.appendEvent(job.id, "user", { restoredSeq: 2 }, now + 5);
   store.updateJob(job.id, { state: "stopped", updatedAt: now + 6 });
-  store.close();
+  await store.close();
   const snapshot = [quota, join(root, "agent", "durable.sqlite")].map((path) => new DatabaseSync(path, { readOnly: true }));
   onTestFinished(() => {
     for (const db of snapshot) db.close();

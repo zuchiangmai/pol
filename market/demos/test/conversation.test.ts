@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { demosUiStore, draftFor } from "../src/client/store.ts";
+import { demosUiStore, draftFor, outgoingDraft } from "../src/client/store.ts";
 import { mergeListedJobSummary, mergeRemoteTaskSnapshot } from "../src/remote.ts";
 import { needsRemoteHydration } from "../src/storage.ts";
 import { projectHomeTurns } from "../src/turns.ts";
@@ -66,7 +66,7 @@ test("late file reads, quotes and send receipts stay with their original bot", (
   actions.setIncludeLocalContext("content", true);
   actions.setReplyQuote("content", "Reading table");
   actions.addAttachments("content", [{ name: "notes.txt", mime: "text/plain", text: "old" }]);
-  const sent = view("content");
+  const sent = outgoingDraft(getSnapshot(), "content");
   actions.setDraft("content", "Next");
   actions.syncDraftBot("pol");
   actions.setDraft("pol", "Separate");
@@ -89,9 +89,43 @@ test("late file reads, quotes and send receipts stay with their original bot", (
     includeLocalContext: false,
     fileError: "File too large",
   });
-  const current = view("content");
+  const current = outgoingDraft(getSnapshot(), "content");
   actions.markSent("content", current);
   expect(view("content")).toMatchObject({ draft: "", attachments: [], replyQuote: "", fileError: "" });
+});
+
+test("a failed send only restores its own untouched draft", () => {
+  const { actions, getSnapshot } = demosUiStore().create();
+  const draft = () => draftFor(getSnapshot(), "pol");
+  actions.openAccount("first");
+  actions.setDraft("pol", "Private");
+  actions.addAttachments("pol", [{ name: "notes.txt", mime: "text/plain", text: "Private notes" }]);
+  const sent = outgoingDraft(getSnapshot(), "pol");
+  actions.markSent("pol", sent);
+  actions.restoreDraft("pol", sent);
+  expect(draft()).toMatchObject({ draft: "Private", attachments: sent.attachments });
+  const next = outgoingDraft(getSnapshot(), "pol");
+  actions.markSent("pol", next);
+  actions.setDraft("pol", "Another idea");
+  actions.setDraft("pol", "");
+  actions.restoreDraft("pol", next);
+  expect(draft()).toMatchObject({ draft: "", attachments: [] });
+});
+
+test("late send receipts cannot restore or clear another account’s draft", () => {
+  const { actions, getSnapshot } = demosUiStore().create();
+  const draft = () => draftFor(getSnapshot(), "pol");
+  actions.openAccount("first");
+  actions.setDraft("pol", "Private");
+  const sent = outgoingDraft(getSnapshot(), "pol");
+  actions.markSent("pol", sent);
+  actions.openAccount("second");
+  actions.setDraft("pol", "Mine");
+  actions.markSent("pol", sent);
+  expect(draft().draft).toBe("Mine");
+  actions.setDraft("pol", "");
+  actions.restoreDraft("pol", sent);
+  expect(draft().draft).toBe("");
 });
 
 test("a question from an earlier request cannot replace an active tool review", () => {

@@ -12,6 +12,7 @@ import {
   defineCommands,
   type Infer,
   type NextStepResolver,
+  paginateEventItems as paginateItems,
   recordCodeMap,
   resolveRecordSlug,
   type Schema,
@@ -310,59 +311,16 @@ const tapeQuoteSchema = s.object({
   marked: s.boolean(),
 });
 
-function parseCursorOffset(cursor: string | undefined, totalLen: number): number {
-  const trimmed = cursor?.trim() ?? "";
-  if (trimmed === "") return 0;
-  const match = /^(?:offset:)?(\d+)$/.exec(trimmed);
-  return match ? Math.min(totalLen, Number.parseInt(match[1] ?? "0", 10)) : totalLen;
-}
-
-function paginateItems<T>(
-  all: readonly T[],
-  limit: number | undefined,
-  cursor: string | undefined,
-  keyOf?: (item: T) => string,
-): { readonly items: readonly T[]; readonly nextCursor?: string } {
-  const trimmed = cursor?.trim() ?? "";
-  let start = 0;
-  if (trimmed !== "") {
-    const matched = keyOf ? all.findIndex((item) => keyOf(item) === trimmed) : -1;
-    start = matched >= 0 ? matched + 1 : parseCursorOffset(trimmed, all.length);
-  }
-  if (limit === undefined && trimmed === "") {
-    return { items: all };
-  }
-  const cap = limit !== undefined ? Math.max(0, Math.trunc(limit)) : all.length;
-  const page = cap === 0 ? [] : all.slice(start, start + cap);
-  if (cap === 0 || start + page.length >= all.length) {
-    return { items: page };
-  }
-  const last = page.at(-1);
-  const lastKey = last !== undefined && keyOf ? keyOf(last) : "";
-  return { items: page, nextCursor: lastKey !== "" ? lastKey : String(start + page.length) };
-}
-
 function paginatePair<A, B>(
   firstAll: readonly A[],
   secondAll: readonly B[],
   limit: number | undefined,
   cursor: string | undefined,
 ): { readonly first: readonly A[]; readonly second: readonly B[]; readonly nextCursor?: string } {
-  const trimmed = cursor?.trim() ?? "";
-  if (limit === undefined && trimmed === "") {
-    return { first: firstAll, second: secondAll };
-  }
-  const maxLen = Math.max(firstAll.length, secondAll.length);
-  const start = parseCursorOffset(trimmed, maxLen);
-  const cap = limit !== undefined ? Math.max(0, Math.trunc(limit)) : maxLen;
-  const first = cap === 0 ? [] : firstAll.slice(start, start + cap);
-  const second = cap === 0 ? [] : secondAll.slice(start, start + cap);
-  const hasMore = cap > 0 && (start + first.length < firstAll.length || start + second.length < secondAll.length);
-  return {
-    first,
-    second,
-    ...(hasMore ? { nextCursor: String(start + cap) } : {}),
-  };
+  const first = paginateItems(firstAll, limit, cursor);
+  const second = paginateItems(secondAll, limit, cursor);
+  const nextCursor = first.nextCursor ?? second.nextCursor;
+  return { first: first.items, second: second.items, ...(nextCursor ? { nextCursor } : {}) };
 }
 
 const FORBIDDEN_MESSAGES = new Set<string>(["Only coordinators or curators can feature gardens"]);

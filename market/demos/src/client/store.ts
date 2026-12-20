@@ -146,6 +146,10 @@ export function draftFor(state: DemosUiState, bot: string): BotDraft {
   return Object.hasOwn(state.draftsByBot, bot) ? (state.draftsByBot[bot] ?? EMPTY_DRAFT) : EMPTY_DRAFT;
 }
 
+export function outgoingDraft(state: DemosUiState, bot: string) {
+  return { ...draftFor(state, bot), account: state.account, draftRef: state.draftRef };
+}
+
 function uniqueFileName(name: string, taken: ReadonlySet<string>): string {
   const original = name.trim() || "attachment";
   if (!taken.has(original)) return original;
@@ -192,7 +196,8 @@ export const demosUiStore = () =>
       removeDraftReference(state) {
         state.draftRef = null;
       },
-      markSent(state, bot: string, sent: BotDraft & { readonly draftRef?: DemosDraftRef | null }) {
+      markSent(state, bot: string, sent: ReturnType<typeof outgoingDraft>) {
+        if (state.account !== sent.account) return;
         if (
           draftKey(state.draftBotId, state.draftProject) === bot &&
           state.draftRef &&
@@ -225,22 +230,10 @@ export const demosUiStore = () =>
         patchDraft(state, bot, patch);
         if (draftKey(state.draftBotId, state.draftProject) === bot) state.plusOpen = false;
       },
-      restoreDraft(state, bot: string, saved: BotDraft & { readonly draftRef?: DemosDraftRef | null }) {
-        const current = draftFor(state, bot);
-        const isEmpty =
-          !current.draft && !current.replyQuote && !current.eventRef && current.attachments.length === 0 && !current.includeLocalContext;
-        if (!isEmpty) return;
-        patchDraft(state, bot, {
-          eventRef: saved.eventRef,
-          eventQuestion: saved.eventQuestion,
-          draft: saved.draft,
-          replyQuote: saved.replyQuote,
-          attachments: saved.attachments,
-          includeLocalContext: saved.includeLocalContext,
-        });
-        if (draftKey(state.draftBotId, state.draftProject) === bot && !state.draftRef && saved.draftRef) {
-          state.draftRef = saved.draftRef;
-        }
+      restoreDraft(state, bot: string, { account, draftRef, ...saved }: ReturnType<typeof outgoingDraft>) {
+        if (state.account !== account || draftFor(state, bot).revision !== saved.revision + 1) return;
+        patchDraft(state, bot, saved);
+        if (draftKey(state.draftBotId, state.draftProject) === bot && !state.draftRef) state.draftRef = draftRef;
       },
       syncDraftBot(state, botId: string, project?: string) {
         if (!botId || (state.draftBotId === botId && state.draftProject === project)) return;

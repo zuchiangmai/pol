@@ -10,6 +10,7 @@ import { loadDefaultKeyringIdentity } from "@pol/command/keyring-auth";
 import { runSvcCli } from "@pol/command/svc";
 import { encodeHeld } from "@pol/contract/identity";
 import { LISTING_TYPE, listingBody } from "@pol/contract/market";
+import { streamAgentGet } from "@pol/device/agent-watch";
 import { openNodeKeyringKv, openNodeRecordDb } from "@pol/device/node-storage";
 import {
   base64urlDecode,
@@ -614,6 +615,25 @@ test("keyring-auth loads device SQLite unlocked identity for pol svc and pol age
   expect(agentHeaders[0]).toMatch(/^Zu /);
   expect(extractAuthDid(agentHeaders[0])).toBe(activeDid);
   expect(JSON.parse(agentOut[0] ?? "{}")).toEqual({ jobs: [] });
+
+  const watchHeaders: (string | null)[] = [];
+  const watchOut: string[] = [];
+  const denied = await runAgentCli(
+    ["watch", "--host", "http://127.0.0.1:9999", "--job", "j", "--dir", activeDir, "--json"],
+    {
+      stdout: (line) => watchOut.push(line),
+      stderr: (line) => watchOut.push(line),
+      fetch: async (_input, init) => {
+        watchHeaders.push(new Headers(init?.headers).get("authorization"));
+        return new Response(null, { status: 401 });
+      },
+    },
+    streamAgentGet,
+  );
+  expect(denied).toBe(1);
+  expect(watchHeaders).toHaveLength(1);
+  expect(extractAuthDid(watchHeaders[0])).toBe(activeDid);
+  expect(JSON.parse(watchOut[0] ?? "{}")).toMatchObject({ ok: false, error: { code: "forbidden", retryable: false } });
 
   const anonHeaders: (string | null)[] = [];
   const anonCode = await runAgentCli(["list", "--host", "http://127.0.0.1:9999", "--dir", emptyDir, "--json"], {

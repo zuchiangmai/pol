@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { zstdCompressSync } from "node:zlib";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Connection } from "@earendil-works/pi-env";
 import { createVolatile, updateVolatile } from "cordis";
@@ -174,7 +175,8 @@ test("exeDevSandbox clones golden baseVm via cp + tag + egress all, falls back t
   expect(commands).toEqual([expect.stringMatching(/^pause pol-sbx-[a-z0-9]+$/)]);
 
   commands.length = 0;
-  await sandbox.resumeSession?.("job-clone");
+  await sandbox.ensureSession?.("job-clone", 5_000);
+  sandbox.releaseSession?.("job-clone");
   expect(commands).toEqual([expect.stringMatching(/^resume pol-sbx-[a-z0-9]+$/)]);
 
   await sandbox.closeSession?.("job-clone");
@@ -206,7 +208,7 @@ test.each(["transfer", "normal", "connect", "cancel"])(
           if (mode === "cancel") controller.abort(new Error("Cancelled"));
         }
         init?.signal?.throwIfAborted();
-        if (body.includes("tar -tf")) verified = true;
+        if (body.includes("mkdir -p /workspace") && body.includes("pol-ckpt.tar.zst")) verified = true;
         return new Response(body.startsWith("ssh ") ? '{"exit_code":0}\n' : "ok", { headers: { "x-exe-exit": "0" } });
       },
     });
@@ -220,6 +222,7 @@ test.each(["transfer", "normal", "connect", "cancel"])(
         false,
         undefined,
         undefined,
+        false,
         transferMs,
       );
       if (mode === "transfer") await result;
@@ -232,6 +235,62 @@ test.each(["transfer", "normal", "connect", "cancel"])(
   },
 );
 
+function runVmCommand(body: string, vmDirs: ReadonlyMap<string, { workspace: string; tmp: string }>) {
+  const unquote = (raw: string): string => {
+    const t = raw.trim();
+    return t.startsWith("'") && t.endsWith("'") ? t.slice(1, -1).replace(/'"'"'/g, "'") : t;
+  };
+
+  const m = /^ssh\s+([a-z0-9-]+)\s+([\s\S]+)$/i.exec(body);
+  const dirs = m?.[1] ? vmDirs.get(m[1]) : undefined;
+  if (!dirs || !m?.[2]) return new Response("missing vm", { status: 404, headers: { "x-exe-exit": "1" } });
+  const inner = unquote(m[2])
+    .replace(/\/workspace(?![A-Za-z0-9_-])/g, dirs.workspace)
+    .replace("POL_XFER_TMP=/tmp", `POL_XFER_TMP=${dirs.tmp}`)
+    .replace(/\/tmp\/pol-ckpt\.tar\.zst/g, `${dirs.tmp}/pol-ckpt.tar.zst`);
+  const proc = spawnSync("sh", ["-c", inner], {
+    cwd: dirs.workspace,
+    env: {
+      PATH: `${dirname(process.execPath)}:${process.env.PATH ?? "/usr/bin:/bin"}`,
+      HOME: dirs.tmp,
+    },
+    timeout: 15_000,
+  });
+  const ndjson = [
+    ...(proc.stdout?.length ? [JSON.stringify({ stdout: proc.stdout.toString("base64") })] : []),
+    ...(proc.stderr?.length ? [JSON.stringify({ stderr: proc.stderr.toString("base64") })] : []),
+    JSON.stringify({ exit_code: proc.status ?? 1 }),
+  ].join("\n");
+  return new Response(ndjson, { status: 200, headers: { "content-type": "application/x-ndjson" } });
+}
+
+test.each(["raw", "ndjson"])("workspace export preserves binary %s SSH output without a second encoding", async (format) => {
+  const archive = zstdCompressSync(randomBytes(130_000));
+  const sandbox = exeDevSandbox({
+    baseUrl: "https://exe.dev",
+    token: "test",
+    image: "exeuntu",
+    egress: "none",
+    async fetcher(_input, init) {
+      if (!String(init?.body).includes("tar ")) return new Response("ok", { headers: { "x-exe-exit": "0" } });
+      if (format === "raw") return new Response(archive, { headers: { "x-exe-exit": "0" } });
+      const frames = [archive.subarray(0, 65535), archive.subarray(65535)].map((part) =>
+        JSON.stringify({ stdout: part.toString("base64") }),
+      );
+      return new Response([...frames, JSON.stringify({ exit_code: 0 })].join("\n"), {
+        headers: { "content-type": "application/x-ndjson" },
+      });
+    },
+  });
+  try {
+    await sandbox.ensureSession?.("archive", 5_000);
+    const result = await sandbox.exportWorkspace?.("archive", 5_000);
+    expect(result && Buffer.compare(result, archive)).toBe(0);
+  } finally {
+    await sandbox.dispose?.();
+  }
+});
+
 test("exeDevSandbox stageFiles chunks large inputs <= 36KB and exportWorkspace/importWorkspace round-trips .tar.zst archives", async () => {
   const vmRoot = mkdtempSync(join(tmpdir(), "pol-sbx-archive-"));
   const vmDirs = new Map<string, { readonly workspace: string; readonly tmp: string }>();
@@ -239,11 +298,6 @@ test("exeDevSandbox stageFiles chunks large inputs <= 36KB and exportWorkspace/i
   let writing = 0;
   let maxWriting = 0;
   let skipPart = false;
-
-  const unquote = (raw: string): string => {
-    const t = raw.trim();
-    return t.startsWith("'") && t.endsWith("'") ? t.slice(1, -1).replace(/'"'"'/g, "'") : t;
-  };
 
   const fetcher: typeof fetch = async (_input, init) => {
     const body = typeof init?.body === "string" ? init.body : "";
@@ -273,27 +327,7 @@ test("exeDevSandbox stageFiles chunks large inputs <= 36KB and exportWorkspace/i
         await new Promise((resolve) => setTimeout(resolve, writing === 1 ? 7 : 1));
         writing--;
       }
-      const m = /^ssh\s+([a-z0-9-]+)\s+([\s\S]+)$/i.exec(body);
-      const dirs = m?.[1] ? vmDirs.get(m[1]) : undefined;
-      if (!dirs || !m?.[2]) return new Response("missing vm", { status: 404, headers: { "x-exe-exit": "1" } });
-      const inner = unquote(m[2])
-        .replace(/\/workspace(?![A-Za-z0-9_-])/g, dirs.workspace)
-        .replace(/\/tmp\/pol-ckpt\.tar\.zst/g, `${dirs.tmp}/pol-ckpt.tar.zst`);
-      const proc = spawnSync("sh", ["-lc", inner], {
-        cwd: dirs.workspace,
-        env: {
-          PATH: `${dirname(process.execPath)}:${process.env.PATH ?? "/usr/bin:/bin"}`,
-          HOME: dirs.tmp,
-        },
-        encoding: "utf8",
-        timeout: 15_000,
-      });
-      const ndjson = [
-        ...(proc.stdout ? [JSON.stringify({ stdout: Buffer.from(proc.stdout, "utf8").toString("base64") })] : []),
-        ...(proc.stderr ? [JSON.stringify({ stderr: Buffer.from(proc.stderr, "utf8").toString("base64") })] : []),
-        JSON.stringify({ exit_code: proc.status ?? 1 }),
-      ].join("\n");
-      return new Response(ndjson, { status: 200, headers: { "content-type": "application/x-ndjson" } });
+      return runVmCommand(body, vmDirs);
     }
     return new Response("bad", { status: 400, headers: { "x-exe-exit": "1" } });
   };
@@ -426,7 +460,7 @@ test("exeDevSandbox decodes application/x-ndjson stdout, stderr, exit_code, and 
   });
 
   const res = await sandbox.exec({ language: "sh", code: "exit 7", timeoutMs: 5_000 });
-  expect(calls[0]?.accept).toBe("application/x-ndjson");
+  expect(calls[0]?.accept).toContain("application/x-ndjson");
   expect(calls[0]?.body).not.toContain("--sandbox");
   expect(calls[0]?.body).toContain("--no-email");
   expect(calls[0]?.body).toContain("--integration=weather-api");
@@ -434,6 +468,33 @@ test("exeDevSandbox decodes application/x-ndjson stdout, stderr, exit_code, and 
   expect(res.stdout).toBe("ok-out\n");
   expect(res.stderr).toBe("warn-err\n");
   expect(res.exitCode).toBe(7);
+});
+
+test("the SDK rejects truncated SSH output without replaying a command or following redirects", async () => {
+  const commands: string[] = [];
+  const backend = exeDevSandbox({
+    baseUrl: "https://exe.dev",
+    token: "test",
+    image: "exeuntu",
+    egress: "none",
+    async fetcher(_url, init) {
+      expect(init?.redirect).toBe("error");
+      const command = String(init?.body);
+      commands.push(command);
+      if (command.startsWith("ssh "))
+        return new Response(JSON.stringify({ stdout: Buffer.from("unfinished").toString("base64") }), {
+          headers: { "content-type": "application/x-ndjson" },
+        });
+      return new Response("ok");
+    },
+  });
+  try {
+    await expect(backend.exec({ language: "sh", code: "echo once", timeoutMs: 5000 })).rejects.toThrow(/exit status|connection ended/);
+    expect(commands.filter((c) => c.startsWith("ssh "))).toHaveLength(1);
+    expect(commands.filter((c) => c.startsWith("rm "))).toHaveLength(1);
+  } finally {
+    await backend.dispose?.();
+  }
 });
 
 test("exeDevSandbox cleans up VM on timeout and reports cleanup errors via onCleanupError", async () => {
@@ -565,11 +626,6 @@ test("exeDevSandbox gzips large .pol/plugins.json into one batch, memoizes uncha
   const commands: string[] = [];
   let failExportOnce = true;
 
-  const unquote = (raw: string): string => {
-    const t = raw.trim();
-    return t.startsWith("'") && t.endsWith("'") ? t.slice(1, -1).replace(/'"'"'/g, "'") : t;
-  };
-
   const fetcher: typeof fetch = async (_input, init) => {
     const body = typeof init?.body === "string" ? init.body : "";
     commands.push(body);
@@ -606,46 +662,7 @@ test("exeDevSandbox gzips large .pol/plugins.json into one batch, memoizes uncha
           headers: { "x-exe-exit": "1" },
         });
       }
-      const m = /^ssh\s+([a-z0-9-]+)\s+([\s\S]+)$/i.exec(body);
-      const dirs = m?.[1] ? vmDirs.get(m[1]) : undefined;
-      if (!dirs || !m?.[2])
-        return new Response("missing vm", {
-          status: 404,
-          headers: { "x-exe-exit": "1" },
-        });
-      const inner = unquote(m[2])
-        .replace(/\/workspace(?![A-Za-z0-9_-])/g, dirs.workspace)
-        .replace(/\/tmp\/pol-ckpt\.tar\.zst/g, `${dirs.tmp}/pol-ckpt.tar.zst`);
-      const proc = spawnSync("sh", ["-lc", inner], {
-        cwd: dirs.workspace,
-        env: {
-          PATH: `${dirname(process.execPath)}:${process.env.PATH ?? "/usr/bin:/bin"}`,
-          HOME: dirs.tmp,
-        },
-        encoding: "utf8",
-        timeout: 15_000,
-      });
-      const ndjson = [
-        ...(proc.stdout
-          ? [
-              JSON.stringify({
-                stdout: Buffer.from(proc.stdout, "utf8").toString("base64"),
-              }),
-            ]
-          : []),
-        ...(proc.stderr
-          ? [
-              JSON.stringify({
-                stderr: Buffer.from(proc.stderr, "utf8").toString("base64"),
-              }),
-            ]
-          : []),
-        JSON.stringify({ exit_code: proc.status ?? 1 }),
-      ].join("\n");
-      return new Response(ndjson, {
-        status: 200,
-        headers: { "content-type": "application/x-ndjson" },
-      });
+      return runVmCommand(body, vmDirs);
     }
     return new Response("bad", { status: 400, headers: { "x-exe-exit": "1" } });
   };
@@ -847,6 +864,15 @@ test("exeDevSandbox openExecutionEnv forwards proxyEnv over shellEnv and closes 
     GITHUB_TOKEN: "iron_tok_real",
   });
 
+  const options = { sessionId: "ssh-session-1", allowNet: false };
+  await expect(sandbox.openOfflineEnv!(options, "/workspace/bots/editor")).rejects.toThrow("Invalid writing workspace");
+  const offline = await sandbox.openOfflineEnv!(options, "/workspace/bots/.task-ag_0123456789abcdef");
+  expect(offline.cwd).toBe("/workspace");
+  await offline.cleanup(BACKGROUND_CONTEXT);
+  expect(sandbox.vmNameOf?.(options.sessionId)).toBe(vm1);
+  expect(conn1?.closed).toBe(0);
+  expect(conn1?.execEnvs).toHaveLength(1);
+
   await sandbox.closeSession?.("ssh-session-1");
   expect(conn1?.closed).toBe(1);
 
@@ -961,7 +987,7 @@ test("exeDevSandbox removes ephemeral !sessionId VMs when ssh exec fails with HT
   expect(removedVms).toEqual([createdVms[0]]);
 
   mode = "transport";
-  await expect(sandbox.exec({ language: "sh", code: "echo 2", timeoutMs: 5_000 })).rejects.toThrow(/fetch failed/);
+  await expect(sandbox.exec({ language: "sh", code: "echo 2", timeoutMs: 5_000 })).rejects.toThrow(/ssh connection ended/);
   expect(removedVms).toEqual([createdVms[0], createdVms[1]]);
 
   mode = "abort-ssh";

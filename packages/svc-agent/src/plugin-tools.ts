@@ -39,6 +39,7 @@ export class PluginAgentTool implements AgentTool {
   readonly description: string;
   readonly parameters: Record<string, unknown>;
   readonly needsApproval: boolean;
+  readonly deferred: boolean;
   readonly capability: AiSubCapability;
   readonly plugin: string;
   private readonly city: string;
@@ -71,6 +72,7 @@ export class PluginAgentTool implements AgentTool {
     this.who = who;
     this.description = schema.description;
     this.parameters = schema.inputSchema;
+    this.deferred = Buffer.byteLength(JSON.stringify(schema.inputSchema)) > 1024;
     this.needsApproval = schema.effect === "write" || schema.confirm === true;
     this.publicRead = spec.publicRead === true;
     if (this.publicRead && (this.needsApproval || capability !== "records")) throw new Error("Public commands must be read-only.");

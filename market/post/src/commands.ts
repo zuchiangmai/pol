@@ -10,6 +10,7 @@ import {
   creatorFields,
   defineCommands,
   type NextStepResolver,
+  paginateEventItems as paginateItems,
   RECAP_SUBTITLE_MAX,
   recordCodeMap,
   resolveRecordSlug,
@@ -429,33 +430,6 @@ type RetOf<D> = {
 const LIMIT_ARG = s.optional(s.doc(s.int(), "Maximum number of items to return"));
 const CURSOR_ARG = s.optional(s.doc(s.string(256), "Pagination cursor from a previous call"));
 
-function paginateItems<T>(
-  all: readonly T[],
-  limit: number | undefined,
-  cursor: string | undefined,
-  keyOf?: (item: T) => string,
-): { readonly items: readonly T[]; readonly nextCursor?: string } {
-  const trimmed = cursor?.trim() ?? "";
-  if (limit === undefined && trimmed === "") return { items: all };
-  let start = 0;
-  if (trimmed !== "") {
-    const byKey = keyOf ? all.findIndex((item) => keyOf(item) === trimmed) : -1;
-    if (byKey >= 0) {
-      start = byKey + 1;
-    } else {
-      const m = /^(?:offset:)?(\d+)$/.exec(trimmed);
-      start = m ? Math.min(all.length, Number.parseInt(m[1] ?? "0", 10)) : all.length;
-    }
-  }
-  const cap = limit !== undefined ? Math.max(1, Math.trunc(limit)) : undefined;
-  const items = cap !== undefined ? all.slice(start, start + cap) : all.slice(start);
-  const end = start + items.length;
-  if (end >= all.length || items.length === 0) return { items };
-  const last = items.at(-1);
-  const token = keyOf && last !== undefined ? keyOf(last) : String(end);
-  return { items, nextCursor: token !== "" ? token : String(end) };
-}
-
 function multiPageWindow(
   lengths: readonly number[],
   limit: number | undefined,
@@ -753,7 +727,7 @@ export function postCommands(ops: PostCommandOps) {
           const list = (platform ? snap.platforms.filter((p) => p.platform === platform) : snap.platforms).map((p) =>
             serializePlatform(p, snap),
           );
-          const page = paginateItems(list, limit, cursor, (p) => p.platform);
+          const page = paginateItems(list, limit === undefined ? undefined : Math.max(1, limit), cursor, (p) => p.platform);
           return {
             ok: true,
             data: {
@@ -1532,7 +1506,7 @@ export function postCommands(ops: PostCommandOps) {
       run: ({ itemId, limit, cursor }) =>
         guard("Verify material item ID and retry post.loadTapeQuotes.", async () => {
           await ops.readStudio();
-          const page = paginateItems(await ops.loadTapeQuotes(itemId), limit, cursor);
+          const page = paginateItems(await ops.loadTapeQuotes(itemId), limit === undefined ? undefined : Math.max(1, limit), cursor);
           return {
             ok: true,
             data: {
@@ -1632,7 +1606,7 @@ export function postCommands(ops: PostCommandOps) {
       run: ({ itemId, preferredLang, limit, cursor }) =>
         guard("Verify material item ID and retry post.loadDeckChapters.", async () => {
           const allChapters = ops.loadDeckChapters ? await ops.loadDeckChapters(itemId, preferredLang) : [];
-          const page = paginateItems(allChapters, limit, cursor);
+          const page = paginateItems(allChapters, limit === undefined ? undefined : Math.max(1, limit), cursor);
           return {
             ok: true,
             data: {

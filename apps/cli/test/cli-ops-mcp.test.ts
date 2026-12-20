@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { PassThrough } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { boot, type Layer } from "@pol/boot";
 import { buildCliModules } from "@pol/bundle-cli/modules";
 import { BUILTIN_CLI_TOOL_NAMES } from "@pol/command/cli-tools";
@@ -409,7 +410,7 @@ test("MCP executes svc.{list,describe,call} and host-agent.{start,watch,approve,
 
   const vm = createPiVm(join(dir, "vms"));
   const sandbox = vm.sandbox();
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const cfg = Config({});
   const { meter } = memoryQuota(() => 20_000).register(agentMeter(cfg));
   let turn = 0;
@@ -505,6 +506,7 @@ test("MCP executes svc.{list,describe,call} and host-agent.{start,watch,approve,
     isKeyOf: (by: string, pub: string) => by === ALICE && pub === signer.pub,
   };
 
+  const watchResponses: string[] = [];
   const server = createServer(async (req, res) => {
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}${req.url ?? "/"}`;
     const chunks: Buffer[] = [];
@@ -521,11 +523,15 @@ test("MCP executes svc.{list,describe,call} and host-agent.{start,watch,approve,
         : path.startsWith("zu-svc/")
           ? await svcCall.handle(webReq, path.slice("zu-svc/".length), { services, keys, nonces })
           : new Response("not found", { status: 404 });
+    if (path === "zu-svc/agent/get") watchResponses.push(response.headers.get("content-type")?.split(";")[0] ?? "");
     res.statusCode = response.status;
     response.headers.forEach((v, k) => {
       res.setHeader(k, v);
     });
-    res.end(Buffer.from(await response.arrayBuffer()));
+    if (!response.body) return void res.end();
+    await pipeline(response.body, res).catch((error) => {
+      if (error.code !== "ERR_STREAM_PREMATURE_CLOSE") throw error;
+    });
   });
 
   await new Promise<void>((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
@@ -628,6 +634,8 @@ test("MCP executes svc.{list,describe,call} and host-agent.{start,watch,approve,
     });
     expect(watched2.result?.isError).toBe(false);
 
+    expect(watchResponses).toEqual(["text/event-stream", "text/event-stream", "text/event-stream"]);
+
     const listPage1 = await client.request<ToolCallRpcResult>("tools/call", {
       name: "host-agent.list",
       arguments: { host, keyFile, limit: 1 },
@@ -648,7 +656,7 @@ test("MCP executes svc.{list,describe,call} and host-agent.{start,watch,approve,
   } finally {
     expect(await client.close()).toBe(0);
     runner.dispose();
-    store.close();
+    await store.close();
     await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
   }
 

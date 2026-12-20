@@ -50,8 +50,8 @@ describe("writing skill", () => {
     }
   });
 
-  test("applies confirmed article openings and requested styles per bot without leaking across bots", () => {
-    const store = new AgentStore(":memory:");
+  test("applies confirmed article openings and requested styles per bot without leaking across bots", async () => {
+    const store = await AgentStore.open(":memory:");
     try {
       store.saveMemory({
         city: scope.city,
@@ -79,7 +79,7 @@ describe("writing skill", () => {
       expect(prefs).not.toContain("Private goal");
       expect(writingDirections(store, { ...scope, bot: "someone" }, false)).toBe("");
     } finally {
-      store.close();
+      await store.close();
     }
   });
 });
@@ -144,8 +144,8 @@ test.each([
   expect(brief).toContain(language ? `in ${language} for the owner's private Post` : "bilingual editions");
 });
 
-test("a parent sees only its own current Recap jobs, never private drafts from another chat", () => {
-  const store = new AgentStore(":memory:");
+test("a parent sees only its own current Recap jobs, never private drafts from another chat", async () => {
+  const store = await AgentStore.open(":memory:");
   try {
     const base = { city: "city", asker: "person", owner: "person", bot: "author", ask: "A talk", slot: "0", think: false, now: 1 };
     const parent = store.createJob({ ...base, plugins: ["archive", "post"] }).job;
@@ -178,6 +178,6 @@ test("a parent sees only its own current Recap jobs, never private drafts from a
     store.updateJob(job, { state: "running", updatedAt: 7 });
     expect(store.recapsForChat(parent)).toMatchObject([{ job, state: "running" }]);
   } finally {
-    store.close();
+    await store.close();
   }
 });

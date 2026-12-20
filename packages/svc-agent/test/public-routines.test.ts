@@ -17,7 +17,7 @@ const guest = "did:zu:dddddddddddddddddddddddd";
 async function setup() {
   const dir = mkdtempSync(join(tmpdir(), "pol-public-routine-"));
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const config = Config({});
   const { meter } = memoryQuota(() => 500_000).register(agentMeter(config));
   const prompts: string[] = [];
@@ -40,10 +40,10 @@ async function setup() {
       },
     },
   });
-  onTestFinished(() => {
+  onTestFinished(async () => {
     routines.dispose();
     runner.dispose();
-    store.close();
+    await store.close();
     storage.close();
     rmSync(dir, { recursive: true, force: true });
   });

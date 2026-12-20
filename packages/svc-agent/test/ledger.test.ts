@@ -5,18 +5,24 @@ import { DatabaseSync } from "node:sqlite";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { AssistantEntry, type ConversationId, type DocumentId, type EntryId, ToolResultEntry, UserEntry } from "@earendil-works/pi-durable";
 import { expect, test } from "vitest";
-import { JobDoc, JobEvent } from "../src/pi-control.ts";
+import { DisplayEntry, ThreadDoc } from "../src/pi-control.ts";
 import { PolSessionMetaDoc } from "../src/pi-extensions.ts";
-import { AgentStore, agentDbPath, type DeliverableItem, type PlanStepItem, parsePending } from "../src/store.ts";
+import { AgentStore, agentDbPath, type DeliverableItem, type PlanStepItem } from "../src/store.ts";
 
 async function inspectJob(store: AgentStore, key: string) {
   const pi = await store.openDurableStorage();
-  const record = await pi.findDocument({ kind: JobDoc.definition.kind, scope: { kind: "session" }, key }, "current", BACKGROUND_CONTEXT);
+  const timeline = await store.homeConversation(key);
+  if (!timeline) throw new Error("No Pi conversation.");
+  const record = await pi.findDocument(
+    { kind: ThreadDoc.definition.kind, scope: { kind: "conversation", conversationId: timeline } },
+    "current",
+    BACKGROUND_CONTEXT,
+  );
   const doc = record && (await pi.document(record.id, "current", BACKGROUND_CONTEXT))?.value;
   if (!doc) throw new Error("No Pi job document.");
-  const timeline = doc.timeline as ConversationId;
+
   const entries = (await pi.scanEntries({ conversationId: timeline, order: "ascending" }, 64, undefined, BACKGROUND_CONTEXT)).items;
-  expect(entries.every((e) => JobEvent.is(e) && !e.model)).toBe(true);
+  expect(entries.every((e) => DisplayEntry.is(e) && !e.model)).toBe(true);
   const state = doc.state as { job: Record<string, unknown>; checkpoints: unknown[]; approvalInput?: string; approvalSeq: number };
   return { state, entries, job: state.job };
 }
@@ -28,7 +34,7 @@ test("Pi is the sole assistant and tool input ledger across restart, restore and
   const dir = mkdtempSync(join(tmpdir(), "pol-agent-ledger-"));
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
   const path = agentDbPath(dir);
-  const store = new AgentStore(path);
+  const store = await AgentStore.open(path);
   onTestFinished(() => store.close());
   const { job } = store.createJob(start);
   const pi = await store.openDurableStorage();
@@ -139,9 +145,9 @@ test("Pi is the sole assistant and tool input ledger across restart, restore and
   } finally {
     raw.close();
   }
-  store.close();
+  await store.close();
 
-  const cold = new AgentStore(path);
+  const cold = await AgentStore.open(path);
   onTestFinished(() => cold.close());
   const current = cold.getJob(job.id);
   if (!current) throw new Error("Missing job");
@@ -187,11 +193,12 @@ test("Pi is the sole assistant and tool input ledger across restart, restore and
   await expect(cold.transcript(current, 8)).rejects.toThrow(/Invalid conversation reference/);
 });
 
-test("observers see only committed changes to their job and unsubscribe synchronously", () => {
-  const store = new AgentStore(":memory:");
+test("observers see only committed changes to their job and unsubscribe synchronously", async () => {
+  const store = await AgentStore.open(":memory:");
   try {
     const { job } = store.createJob(start);
     const { job: peer } = store.createJob(start);
+    await store.persist();
     const seen: number[] = [];
     const off = store.onChange(job.id, () => seen.push(store.eventsAfter(job.id, 0).length));
     store.transaction(() => {
@@ -199,6 +206,7 @@ test("observers see only committed changes to their job and unsubscribe synchron
       store.appendEvent(job.id, "assistant", { text: "Pol" }, 3);
       expect(seen).toEqual([]);
     });
+    await store.persist();
     expect(seen).toEqual([2]);
     expect(() =>
       store.transaction(() => {
@@ -209,11 +217,12 @@ test("observers see only committed changes to their job and unsubscribe synchron
     store.notifyChange(peer.id);
     store.notifyChange(job.id);
     store.updateJob(job.id, { state: "done", updatedAt: 5 });
+    await store.persist();
     off();
     store.appendEvent(job.id, "done", {}, 6);
     expect(seen).toEqual([2, 2, 2]);
   } finally {
-    store.close();
+    await store.close();
   }
 });
 
@@ -221,7 +230,7 @@ test("approval, plan and deliveries survive a cold restore from job-local event 
   const dir = mkdtempSync(join(tmpdir(), "pol-control-ledger-"));
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
   const path = agentDbPath(dir);
-  const legacy = new AgentStore(path);
+  const legacy = await AgentStore.open(path);
   const plan: PlanStepItem[] = [{ title: "Design a poster", status: "done" }];
   const item: DeliverableItem = {
     id: "poster",
@@ -237,15 +246,15 @@ test("approval, plan and deliveries survive a cold restore from job-local event 
   legacy.appendEvent(previous.id, "approval_req", { ...pending, question }, 2);
   legacy.updateJob(previous.id, { state: "waiting_approval", pending, question, updatedAt: 2 });
   legacy.saveCheckpointState(previous.id, 1, { plan, deliverables: [item], workspaceArchive: true });
-  legacy.close();
-  const store = new AgentStore(path);
+  await legacy.close();
+  const store = await AgentStore.open(path);
   onTestFinished(() => store.close());
   expect(store.getJob(previous.id)).toMatchObject({ plan, deliverables: [item], pending, question });
-  expect(store.approvalEvents(previous.id).map((e) => e.kind)).toEqual(["approval_req"]);
+  expect(store.activeApproval(previous.id)).toMatchObject({ pending, decision: undefined });
   store.appendEvent(previous.id, "approval_res", { callId: pending.callId, allow: true }, 3);
-  expect(store.approvalEvents(previous.id).map((e) => e.kind)).toEqual(["approval_req", "approval_res"]);
+  expect(store.activeApproval(previous.id)).toMatchObject({ pending, decision: { allow: true } });
   store.appendEvent(previous.id, "done", {}, 3);
-  expect(store.approvalEvents(previous.id)).toEqual([]);
+  expect(store.activeApproval(previous.id)).toBeUndefined();
   expect(store.getCheckpointState(previous.id, 1)).toMatchObject({ plan, deliverables: [item] });
   const { job } = store.createJob(start);
   store.savePlan(job.id, plan, 2);
@@ -274,8 +283,8 @@ test("approval, plan and deliveries survive a cold restore from job-local event 
   const secret = { callId: "mem", signalCallId: "signal", tool: "personal_memory", input: JSON.stringify({ text: "Private contents" }) };
   store.parkApproval(privateJob.id, 12, secret, undefined, 5);
   expect(JSON.stringify(store.eventsAfter(privateJob.id, 0))).not.toContain("Private contents");
-  store.close();
-  const cold = new AgentStore(path);
+  await store.close();
+  const cold = await AgentStore.open(path);
   onTestFinished(() => cold.close());
   expect(cold.getJob(privateJob.id)?.pending).toEqual(secret);
   expect(cold.getJob(job.id)).toMatchObject({ pending, question, plan, deliverables: [item] });
@@ -298,7 +307,7 @@ test("an accepted override is scoped to the native wait until wake, while ordina
   const dir = mkdtempSync(join(tmpdir(), "pol-approval-"));
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
   const path = agentDbPath(dir);
-  const store = new AgentStore(path);
+  const store = await AgentStore.open(path);
   onTestFinished(() => store.close());
   const { job } = store.createJob(start);
   const draft = { title: "Original", body: "Proposal" };
@@ -316,21 +325,21 @@ test("an accepted override is scoped to the native wait until wake, while ordina
   store.parkApproval(secret.id, 31, memory, '{"action":"save"}', 7);
   store.appendEvent(secret.id, "approval_res", { callId: memory.callId, tool: memory.tool, allow: true }, 8);
   store.updateJob(secret.id, { state: "queued", pending: null, updatedAt: 8 });
-  store.close();
-  const cold = new AgentStore(path);
+  await store.close();
+  const cold = await AgentStore.open(path);
   onTestFinished(() => cold.close());
   const persisted = await inspectJob(cold, job.id);
   expect(persisted.job.ask).toBe(persisted.entries[2]?.id);
   expect(cold.getJob(job.id)?.ask).toBe("Follow up");
-  expect(cold.approvalEvents(job.id).map((e) => e.kind)).toEqual(["approval_req", "approval_res"]);
+  expect(cold.activeApproval(job.id)?.decision).toMatchObject({ allow: true, callId: proposal.callId });
   expect(JSON.parse(cold.eventsAfter(job.id, 4)[0]?.data ?? "{}")).toEqual({ ...proposal, draft });
-  expect(parsePending(cold.approvalEvents(job.id)[0]?.data ?? null)).toEqual({ ...proposal, input: override });
-  expect(parsePending(cold.approvalEvents(secret.id)[0]?.data ?? null)).toEqual(memory);
+  expect(cold.activeApproval(job.id)?.pending).toEqual({ ...proposal, input: override });
+  expect(cold.activeApproval(secret.id)?.pending).toEqual(memory);
   for (const id of [job.id, secret.id]) {
     expect(JSON.stringify(cold.eventsAfter(id, 0))).not.toMatch(/Private override|Secret proposal/);
     expect(cold.getJob(id)?.pending).toBeUndefined();
     cold.updateJob(id, { pendingTaskId: null, updatedAt: 9 });
-    expect(cold.approvalEvents(id)).toEqual([]);
+    expect(cold.activeApproval(id)).toBeUndefined();
     expect((await inspectJob(cold, id)).state.approvalInput).toBeUndefined();
   }
   using raw = new DatabaseSync(join(dir, "agent", "durable.sqlite"), { readOnly: true });
@@ -341,8 +350,8 @@ test("an accepted override is scoped to the native wait until wake, while ordina
   ).toBe(0);
 });
 
-test("a second approval cannot inherit a private decision from the first wait", () => {
-  const store = new AgentStore(":memory:");
+test("a second approval cannot inherit a private decision from the first wait", async () => {
+  const store = await AgentStore.open(":memory:");
   try {
     const { job } = store.createJob(start);
     store.parkApproval(job.id, 31, { callId: "one", tool: "personal_memory", input: '{"text":"Secret proposal"}' }, undefined, 1);
@@ -350,15 +359,15 @@ test("a second approval cannot inherit a private decision from the first wait", 
     store.updateJob(job.id, { pending: null, state: "queued", updatedAt: 3 });
     const next = { callId: "two", tool: "ask_owner", input: '{"prompt":"Confirm?"}' };
     store.parkApproval(job.id, 32, next, undefined, 4);
-    expect(parsePending(store.approvalEvents(job.id)[0]?.data ?? null)).toEqual(next);
+    expect(store.activeApproval(job.id)?.pending).toEqual(next);
     expect(JSON.stringify(store.eventsAfter(job.id, 0))).not.toContain("Secret proposal");
   } finally {
-    store.close();
+    await store.close();
   }
 });
 
-test("a crash between accepting and signalling wakes only the matching, unsettled native task", () => {
-  const store = new AgentStore(":memory:");
+test("a crash between accepting and signalling wakes only the matching, unsettled native task", async () => {
+  const store = await AgentStore.open(":memory:");
   try {
     const startApproval = () => {
       const { job } = store.createJob(start);
@@ -370,38 +379,43 @@ test("a crash between accepting and signalling wakes only the matching, unsettle
     const awaiting = startApproval();
     const settled = startApproval();
     const wrong = startApproval();
-    for (const id of [awaiting, settled, wrong]) {
+    const unrelated = startApproval();
+    store.appendEvent(unrelated, "tool_call", { callId: "other", tool: "publish_city_archive" }, 4);
+    for (const id of [awaiting, settled, wrong, unrelated]) {
       store.appendEvent(id, "approval_res", { callId: id === wrong ? "other" : "review", tool: "publish_city_notice", allow: true }, 5);
     }
     store.appendEvent(settled, "tool_result", { tool: "publish_city_notice", callId: "native" }, 6);
     store.recoverRunning(start.city, 7);
     expect(store.getJob(awaiting)).toMatchObject({ state: "queued", pendingTaskId: 21 });
-    expect(store.approvalEvents(awaiting).map((e) => e.kind)).toEqual(["approval_req", "approval_res"]);
-    expect(store.approvalEvents(settled)).toEqual([]);
-    expect(store.approvalEvents(wrong)).toEqual([]);
+    expect(store.activeApproval(awaiting)?.decision).toMatchObject({ allow: true, callId: "review" });
+    expect(store.activeApproval(settled)).toBeUndefined();
+    expect(store.activeApproval(wrong)).toBeUndefined();
     expect(store.getJob(wrong)?.state).toBe("stopped");
+    expect(store.getJob(unrelated)).toMatchObject({ state: "stopped", stopReason: "interrupted" });
   } finally {
-    store.close();
+    await store.close();
   }
 });
 
 test("a single commit exposes the terminal event and job together and a new turn clears the reference", async ({ onTestFinished }) => {
   const dir = mkdtempSync(join(tmpdir(), "pol-outcome-"));
   const path = agentDbPath(dir);
-  const store = new AgentStore(path);
+  const store = await AgentStore.open(path);
   const raw = new DatabaseSync(path, { readOnly: true });
-  onTestFinished(() => {
+  onTestFinished(async () => {
     raw.close();
-    store.close();
+    await store.close();
     rmSync(dir, { recursive: true, force: true });
   });
   const { job } = store.createJob(start);
+  await store.persist();
   const changes: unknown[] = [];
   const unsubscribe = store.onChange(job.id, () => {
     const current = store.getJob(job.id);
     changes.push([current?.state, current?.stopReason, current?.error, store.eventsAfter(job.id, 0).at(-1)?.kind]);
   });
   store.finishJob(job.id, { state: "failed", word: "busy", error: "Interrupted" }, 2);
+  await store.persist();
   unsubscribe();
   expect(changes).toEqual([["failed", "Interrupted", "Interrupted", "error"]]);
   const persisted = await inspectJob(store, job.id);

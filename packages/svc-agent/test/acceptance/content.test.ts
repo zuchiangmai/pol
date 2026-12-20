@@ -138,9 +138,9 @@ test("a personal bot finishes three drafts after a fallback, a remount and a mon
       fallbacks: [{ provider: "openrouter", model: "openai/gpt-4.1-mini", zdr: true }],
     },
   });
-  function mount() {
+  async function mount() {
     unmount?.();
-    const store = new AgentStore(agent);
+    const store = await AgentStore.open(agent);
     const vm = createPiVm(join(root, "vm"));
     const sandbox = vm.sandbox();
     const tools = new ToolRegistry(
@@ -170,13 +170,13 @@ test("a personal bot finishes three drafts after a fallback, a remount and a mon
       },
     });
     vm.attach(gate);
-    unmount = () => {
+    unmount = async () => {
       runner.dispose();
-      store.close();
+      await store.close();
     };
     return { provider, runner };
   }
-  const before = mount();
+  const before = await mount();
   const request = {
     bot: "content",
     continueBot: true,
@@ -206,7 +206,7 @@ test("a personal bot finishes three drafts after a fallback, a remount and a mon
   expect(pending.calendar).toMatchObject({ fallbacks: 1, accountMismatches: 0, net: 44 });
   expect(pending.supplier).toEqual({ matched: 2, missingOnInvoice: 0, missingInLedger: 0, mismatched: 0, matchedDelta: 0 });
   time = Date.UTC(2027, 0, 1);
-  const { provider, runner } = mount();
+  const { provider, runner } = await mount();
   expect((await provider.call("get", { job, after: 0 }, ctx)).state).toBe("waiting_approval");
   await provider.call("approve", { job, callId, allow: true, input: JSON.stringify({ answer: "Use field notes" }) }, ctx);
   await runner.drain();

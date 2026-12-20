@@ -10,7 +10,7 @@ import {
   remindersFor,
   respondToEvent,
 } from "../src/client/event-rules.ts";
-import { demosUiStore, draftFor } from "../src/client/store.ts";
+import { demosUiStore, draftFor, outgoingDraft } from "../src/client/store.ts";
 
 const hour = 3_600_000;
 const at = 100 * hour;
@@ -79,12 +79,12 @@ test("an event belongs to this Bot's next message and acknowledgements preserve 
   const draft = () => draftFor(getSnapshot(), "pol");
   actions.selectEvent("pol", "first");
   actions.setDraft("pol", "Check the slides");
-  const sent = draft();
+  const sent = outgoingDraft(getSnapshot(), "pol");
   expect(draftFor(getSnapshot(), "content").eventRef).toBe("");
   actions.selectEvent("pol", "second");
   actions.markSent("pol", sent);
   expect(draft().eventRef).toBe("second");
-  actions.markSent("pol", draft());
+  actions.markSent("pol", outgoingDraft(getSnapshot(), "pol"));
   expect(draft().eventRef).toBe("");
 });
 
@@ -169,7 +169,7 @@ test("replying quotes Pol’s question, while ordinary links and later selection
   const draft = () => draftFor(getSnapshot(), "pol");
   actions.setDraft("pol", "Yes");
   actions.selectEvent("pol", "first", "Would you like to upload more materials?");
-  const sent = draft();
+  const sent = outgoingDraft(getSnapshot(), "pol");
   expect(sent).toMatchObject({ eventRef: "first", eventQuestion: "Would you like to upload more materials?", draft: "Yes" });
   actions.selectEvent("pol", "second", "Would you like to upload more materials?");
   actions.markSent("pol", sent);

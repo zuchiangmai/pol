@@ -1,5 +1,6 @@
 import { s, sanitizeFeedback } from "@pol/app-kit";
 import { SvcFailure } from "@pol/svc-kit";
+import type { AgentJobRow } from "./store.ts";
 
 export const articleStyles = s.array(s.oneOf("question", "example", "idea", "headings", "short-paragraphs", "quotes"), 6);
 export interface TurnContext {
@@ -35,6 +36,21 @@ export function taskProject(clientId?: string) {
   const id = projectId(clientId) ?? /^personal-[a-f0-9]{64}-[0-9]+-([a-f0-9]{24})$/.exec(clientId ?? "")?.[1];
   return id ? { projectId: id } : {};
 }
+export function personalChat(job: AgentJobRow, city: string, owner: string, bot: string | undefined) {
+  return Boolean(
+    bot &&
+      owner !== city &&
+      job.city === city &&
+      job.owner === owner &&
+      job.asker === owner &&
+      job.bot === bot &&
+      !job.holder &&
+      !job.cap &&
+      privateTurn(job.clientId) &&
+      !taskProject(job.clientId).projectId,
+  );
+}
+
 export function cardContext(raw: string | undefined, bot: string | undefined, job: string, plugins: readonly string[] | undefined) {
   if (raw === undefined) return;
   const invalid = () => new SvcFailure("bad", "Review the cards in this conversation.");

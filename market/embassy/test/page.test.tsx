@@ -844,6 +844,8 @@ test("a task search finds compatible providers and clearing filters restores all
   expect(box.querySelector('[data-provider="openai"]')).not.toBeNull();
   expect(box.querySelector('[data-provider="soniox"]')).not.toBeNull();
   expect(box.querySelector('[data-provider="deepseek"]')).toBeNull();
+  await changeField(box, '[type="search"]', "按需提供云电脑");
+  expect(box.querySelector('[data-provider="exe"]')).not.toBeNull();
   await changeField(box, '[type="search"]', "not-in-the-list");
   await click(box.querySelector(".em-api-empty button"));
   expect(box.querySelector('[data-provider="deepseek"]')).not.toBeNull();
@@ -1065,9 +1067,9 @@ async function assistantRow(config?: EmbassyConfigState, on = true) {
   return row;
 }
 
-test("assistant dependencies show the assistant route, its fallback and the required cloud computer", async () => {
+test("assistant dependencies show the assistant route, its fallback and the on-demand personal cloud computer", async () => {
   const row = await assistantRow(assistantConfig("ok"));
-  expect(row.textContent).toContain("每个助手任务都在独立的云电脑上运行。");
+  expect(row.textContent).toContain("在同一城邦，你的个人助手按需共用一台云电脑。普通聊天无需启动云电脑。");
   expect(row.textContent).toContain("密钥已验证");
   expect(row.textContent).toContain("对话模型DeepSeek · Flash");
   expect(row.textContent).toContain("备用模型OpenRouter · main");
@@ -1079,6 +1081,7 @@ test("assistant dependencies show the assistant route, its fallback and the requ
 
 test("a model alone cannot make a cloud computer available and the setup action opens its key sheet", async () => {
   const row = await assistantRow(assistantConfig("missing"));
+  expect(row.textContent).toContain("普通聊天无需启动云电脑。");
   expect(row.textContent).not.toContain("密钥已验证");
   expect(row.querySelector("button.em-inline-link")?.textContent).toBe("配置云电脑");
   await click(row.querySelector("button.em-inline-link"));

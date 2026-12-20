@@ -6,8 +6,8 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { AssistantMessage, AssistantMessageEvent, Message, ToolCall } from "@earendil-works/pi-ai";
 import { createRegistry, defineExtension, Harness } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { asObject, CityServiceHub, callAnthropic, defaultCityRoutes } from "@pol/svc-kit";
-import { expect, onTestFinished, test } from "vitest";
+import { asObject, CityServiceHub, callAnthropic, callOpenAiCompatible, defaultCityRoutes } from "@pol/svc-kit";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { bridgePolToolsToDurable, installPolDurableSuite } from "../src/pi-extensions.ts";
 import { type AgentChatRequest, createPolPiModels, DEFAULT_POL_PI_PROVIDER_ID } from "../src/pi-models.ts";
 import { PluginAgentTool } from "../src/plugin-tools.ts";
@@ -55,6 +55,33 @@ test("parallel tool results stay together before their images on the initial req
   ];
   expect(requests[1]?.messages.slice(2)).toMatchObject(expected);
   expect(requests[2]?.messages.slice(2)).toMatchObject([...expected, { role: "user", content: "Include both languages." }]);
+});
+
+test("renaming a custom provider refreshes its Pi slot while keeping requested models", () => {
+  let label = "First";
+  const models = createPolPiModels({
+    resolveCustomProviders: () => [{ id: "example", label, baseUrl: "https://example.invalid", models: [] }],
+    invoke: vi.fn(),
+  });
+  expect(models.getModel("custom:example", "extra")?.api).toBe("openai-completions");
+  expect(models.getModel("custom:example", "main")?.name).toBe("First (main)");
+  label = "Updated";
+  expect(models.getProvider("custom:example")?.name).toBe(label);
+  expect(models.getModel("custom:example", "main")?.name).toBe("Updated (main)");
+  expect(models.getModels("custom:example").filter((model) => model.id === "extra")).toHaveLength(1);
+});
+
+test("Pi catalog costs follow model metadata across a tariff change without rebuilding the registry", () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const models = createPolPiModels({ invoke: vi.fn() });
+  const rate = () => models.getModel("deepseek", "deepseek-flash")?.cost.input;
+  vi.setSystemTime(new Date("2026-06-01T03:59:00Z"));
+  expect(rate()).toBe(0.3);
+  vi.setSystemTime(new Date("2026-06-01T04:00:00Z"));
+  expect(rate()).toBe(0.15);
 });
 
 test("resolves dynamic contextWindow per slot with clamping and 128_000 fallback", () => {
@@ -222,6 +249,15 @@ test("Pi replays signed thinking only for the original provider, API and model a
         {
           role: "system",
           content: "You are helpful.",
+          sections: { policy: "Old instructions" },
+          toolsAdded: [{ name: "retired", description: "Retired", parameters: { type: "object" } }],
+          timestamp: 0,
+        },
+        {
+          role: "system",
+          content: "",
+          sections: { policy: "Use current records." },
+          toolsRemoved: [{ name: "retired" }],
           toolsAdded: [
             {
               name: "search_records",
@@ -240,6 +276,8 @@ test("Pi replays signed thinking only for the original provider, API and model a
     events.push(ev.type);
   }
   const firstMsg = await stream.result();
+  expect(requests[0]?.messages[0]?.content).toBe("You are helpful.\n\nUse current records.");
+  expect(requests[0]?.tools?.map((tool) => tool.function.name)).toEqual(["pol_search_records"]);
   expect(requests[0]?.maxTokens).toBe(32_768);
   expect(events).toContain("thinking_start");
   expect(events).toContain("thinking_delta");
@@ -286,6 +324,150 @@ test("Pi replays signed thinking only for the original provider, API and model a
     expect(body).toContain("pol_search_records");
     expect(body).not.toMatch(/Checking records|sig_turn1|redacted_payload_1|Looking up/);
   }
+});
+
+test("one SDK request counts cached prompt tokens once and preserves the provider model", async () => {
+  const bodies: string[] = [];
+  const models = createPolPiModels({
+    invoke: (req) =>
+      callOpenAiCompatible({
+        providerId: "deepseek",
+        providerLabel: "DeepSeek",
+        baseUrl: "https://example.invalid",
+        model: "deepseek-flash",
+        key: "mock",
+        timeoutMs: 10000,
+        req,
+        fetcher: async (_url, init) => {
+          bodies.push(String(init?.body));
+          const frame = {
+            id: "x",
+            model: "deepseek-flash",
+            choices: [{ delta: { content: "ok" }, finish_reason: "stop" }],
+            usage: { prompt_tokens: 60, prompt_tokens_details: { cached_tokens: 5 }, completion_tokens: 25, total_tokens: 85 },
+          };
+          return new Response(`data: ${JSON.stringify(frame)}\n\ndata: [DONE]\n\n`, { headers: { "content-type": "text/event-stream" } });
+        },
+      }),
+  });
+  const model = models.getModel("deepseek", "deepseek-flash");
+  if (!model) throw new Error("Missing model");
+  const msg = await models.complete(model, { messages: [{ role: "user", content: "hello", timestamp: 1 }] });
+  expect(bodies).toHaveLength(1);
+  expect(msg).toMatchObject({
+    responseId: "x",
+    model: "deepseek-flash",
+    content: [{ type: "text", text: "ok" }],
+    usage: { input: 55, cacheRead: 5, output: 25, totalTokens: 85 },
+  });
+});
+
+test("a private compatibility endpoint cannot silently weaken a required Pi tool constraint", async () => {
+  const fetcher = vi.fn(async () => Response.json({ choices: [{ message: { content: "unexpected" } }] }));
+  const requests: AgentChatRequest[] = [];
+  const models = createPolPiModels({
+    invoke(req) {
+      requests.push(req);
+      return callOpenAiCompatible({
+        providerId: "custom:private",
+        providerLabel: "Private",
+        baseUrl: "https://example.invalid",
+        model: "private",
+        key: "demo",
+        timeoutMs: 1_000,
+        req,
+        fetcher,
+      });
+    },
+  });
+  const model = models.getModel(DEFAULT_POL_PI_PROVIDER_ID, "assistant");
+  if (!model) throw new Error("Missing model");
+  const tool = {
+    name: "records",
+    description: "Search records",
+    parameters: { type: "object", properties: {} },
+    constrainedSampling: { type: "json_schema", strict: "require" } as const,
+    localLabel: "internal",
+  };
+  const reply = await models.complete(model, { tools: [tool], messages: [{ role: "user", content: "List records.", timestamp: 1 }] });
+  expect(requests[0]?.tools?.[0]?.function).toEqual({
+    name: "pol_records",
+    description: tool.description,
+    parameters: tool.parameters,
+    constrainedSampling: tool.constrainedSampling,
+  });
+  expect(reply).toMatchObject({ stopReason: "error", errorMessage: expect.stringMatching(/strict tools are unsupported/) });
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
+test("native Pi history retains ordered blocks and tool errors but edited projections discard the original", async () => {
+  const bodies: string[] = [];
+  const models = createPolPiModels({
+    invoke: (req) =>
+      callAnthropic({
+        baseUrl: "https://example.invalid",
+        model: "claude-sonnet-5-5",
+        key: "mock",
+        timeoutMs: 10000,
+        req:
+          bodies.length === 0
+            ? req
+            : {
+                ...req,
+                messages: req.messages.map((m) =>
+                  m.role === "assistant"
+                    ? { ...m, content: "Public reply", tool_calls: [] }
+                    : m.role === "tool"
+                      ? { ...m, content: "Hidden" }
+                      : m,
+                ),
+              },
+        fetcher: async (_url, init) => {
+          bodies.push(String(init?.body));
+          return Response.json({ content: [{ type: "text", text: "ok" }], stop_reason: "end_turn" });
+        },
+      }),
+  });
+  const model = models.getModel("anthropic", "claude-sonnet-5-5");
+  if (!model) throw new Error("Missing model");
+  const messages: Message[] = [
+    { role: "user", content: "Find records", timestamp: 1 },
+    {
+      role: "assistant",
+      api: "anthropic-messages",
+      provider: "anthropic",
+      model: model.id,
+      timestamp: 2,
+      stopReason: "toolUse",
+      usage: {
+        input: 1,
+        output: 1,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 2,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+      content: [
+        { type: "text", text: "First block" },
+        { type: "toolCall", id: "a", name: "lookup", arguments: { q: "private-query" } },
+        { type: "text", text: "Last block" },
+      ],
+    },
+    {
+      role: "toolResult",
+      toolCallId: "a",
+      toolName: "lookup",
+      timestamp: 3,
+      isError: true,
+      content: [{ type: "text", text: "private-result" }],
+    },
+  ];
+  for (let i = 0; i < 2; i++) expect((await models.complete(model, { messages })).stopReason).toBe("stop");
+  expect(bodies).toHaveLength(2);
+  expect(bodies[0]).toMatch(/First block.*pol_lookup.*Last block/);
+  expect(bodies[0]).toContain('"is_error":true');
+  expect(bodies[1]).toContain("Public reply");
+  expect(bodies[1]).not.toMatch(/private-query|private-result|First block|Last block/);
 });
 
 test("routed hub mode forwards real pi-ai events across turns and isolates failed fallback candidates when liveDraft is false", async () => {
@@ -417,6 +599,7 @@ test("routed hub mode forwards real pi-ai events across turns and isolates faile
     )
     .result();
   expect(turn2.stopReason).toBe("stop");
+  expect(callNum).toBe(3);
   const wireMessages = (wireBodies[2]?.messages ?? []) as Array<Record<string, unknown>>;
   const wireAssistant = wireMessages.find((m) => m.role === "assistant");
   expect(wireAssistant?.reasoning_content).toBe("First reasoning.");

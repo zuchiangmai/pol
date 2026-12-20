@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
@@ -24,7 +24,7 @@ import {
 } from "@pol/zu";
 import { expect, onTestFinished, test } from "vitest";
 import { agentMeter, Config } from "../src/agent.ts";
-import { createSandboxExecutionEnv, deferredExecutionEnv } from "../src/pi-env.ts";
+import { createSandboxExecutionEnv, deferredExecutionEnv, openSandboxExecutionEnv } from "../src/pi-env.ts";
 import {
   bridgePolToolsToDurable,
   createPolPhotonImageProcessor,
@@ -69,6 +69,75 @@ test("environment metadata is local and simultaneous first operations share one 
     expect(vm.createdVms).toHaveLength(1);
   } finally {
     await env.cleanup(BACKGROUND_CONTEXT);
+    await sandbox.dispose?.();
+  }
+});
+
+test("token workspaces read large files across the command output limit and reject a changed version", async () => {
+  const vm = createPiVm(makeTempDir("pol-token-read-"));
+  const sandbox = vm.sandbox();
+  const ctx = BACKGROUND_CONTEXT;
+  const sessionId = "large";
+  const bytes = Buffer.alloc(3 * 1024 * 1024 + 13, 127);
+  bytes.write("last", bytes.length - 4);
+  let reads = 0;
+  let replace = false;
+  const env = createSandboxExecutionEnv({
+    sessionId,
+    sandbox: {
+      name: sandbox.name,
+      async exec(request) {
+        const result = await sandbox.exec(request);
+        if (request.env?.POL_OP === "read") {
+          reads++;
+          if (replace && reads === 1) await sandbox.stageFiles!(sessionId, [{ path: "deck.pdf", bytes: Buffer.from("changed") }], 10000);
+        }
+        return result;
+      },
+    },
+  });
+  try {
+    await sandbox.ensureSession!(sessionId, 10000);
+    writeFileSync(join(vm.vmDirs.get(vm.createdVms[0]!)!.workspace, "deck.pdf"), bytes);
+    const reader = await env.openBinaryReader("deck.pdf", { noFollow: true }, ctx);
+    if (!reader.ok) throw reader.error;
+    expect(await reader.value.read(bytes.length - 4, 4, ctx)).toEqual({ ok: true, value: new Uint8Array(Buffer.from("last")) });
+    await reader.value.close(ctx);
+    const file = await env.readBinaryFile("deck.pdf", ctx);
+    if (!file.ok) throw file.error;
+    expect(Buffer.from(file.value).equals(bytes)).toBe(true);
+    reads = 0;
+    replace = true;
+    const changed = await env.readBinaryFile("deck.pdf", ctx);
+    expect(changed.ok).toBe(false);
+    if (!changed.ok) expect(changed.error.message).toContain("changed");
+  } finally {
+    await env.cleanup(ctx);
+    await sandbox.dispose?.();
+  }
+});
+
+test.each(["daemon", "token"])("%s execution env preserves nested files and confines writes to its workspace", async (mode) => {
+  const sandbox = createPiVm(makeTempDir("pol-file-env-")).sandbox();
+  const ctx = BACKGROUND_CONTEXT;
+  const env = await openSandboxExecutionEnv({
+    sandbox: mode === "daemon" ? sandbox : { name: sandbox.name, exec: sandbox.exec },
+    sessionId: "files",
+  });
+  try {
+    expect((await env.appendFile("drafts/nested/note", "one", ctx)).ok).toBe(true);
+    expect((await env.appendFile("drafts/nested/note", new TextEncoder().encode(" two"), ctx)).ok).toBe(true);
+    expect((await env.renameFile("drafts/nested/note", "final/note", ctx)).ok).toBe(true);
+    expect(await env.readTextFile("final/note", ctx)).toEqual({ ok: true, value: "one two" });
+    expect((await env.truncateFile("final/note", 3, ctx)).ok).toBe(true);
+    expect(await env.readTextFile("final/note", ctx)).toEqual({ ok: true, value: "one" });
+    expect((await env.renameFile("final/note", "../outside", ctx)).ok).toBe(false);
+    expect((await env.writeFile("final/note", "new", ctx)).ok).toBe(true);
+    expect(await env.readTextFile("final/note", ctx)).toEqual({ ok: true, value: "new" });
+    expect((await env.remove("final", { recursive: true }, ctx)).ok).toBe(true);
+    expect(await env.exists("final/note", ctx)).toEqual({ ok: true, value: false });
+  } finally {
+    await env.cleanup(ctx);
     await sandbox.dispose?.();
   }
 });

@@ -182,15 +182,18 @@ export function scheduledEventPhase(start: number, end: number, now: number) {
   return now > end ? "past" : now >= start ? "due" : "upcoming";
 }
 
-export function publicEventIndex(happenings: readonly Happening[]) {
-  const visible = happenings.filter(
-    (e) =>
-      (e.standing === "on" || e.standing === "cancelled") &&
-      !e.binned &&
-      e.body.state !== "removed" &&
-      e.body.kind !== "season" &&
-      (e.body.scope === undefined || e.body.scope === "public"),
+export function isPublicCalendarEvent(e: Happening) {
+  return (
+    (e.standing === "on" || e.standing === "cancelled") &&
+    !e.binned &&
+    e.body.state !== "removed" &&
+    e.body.kind !== "season" &&
+    (e.body.scope === undefined || e.body.scope === "public")
   );
+}
+
+export function publicEventIndex(happenings: readonly Happening[]) {
+  const visible = happenings.filter(isPublicCalendarEvent);
   const codes = recordCodeMap(visible.map((e) => e.ref));
   const worldCodes = visible.length === happenings.length ? codes : recordCodeMap(happenings.map((e) => e.ref));
   return visible

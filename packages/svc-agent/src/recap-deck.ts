@@ -1,7 +1,42 @@
 import { createHash } from "node:crypto";
 import { s } from "@pol/app-kit";
+import { shellQuote } from "rakazo-computer";
 import type { HostAttachmentStore } from "./deck-audio.ts";
 import type { SandboxBackend, SandboxStagedFile } from "./sandbox.ts";
+
+export function recapWorkspace(backend: SandboxBackend, sessionId: string, directory: string): SandboxBackend {
+  if (!/^bots\/\.task-ag_[a-f0-9]{16}$/.test(directory)) throw new Error("Invalid writing workspace.");
+  const root = `/workspace/${directory}`;
+  return {
+    name: backend.name,
+    ...(backend.openOfflineEnv ? { openExecutionEnv: (options) => backend.openOfflineEnv!({ ...options, sessionId }, root) } : {}),
+    exec({ language, code, cwd = "/workspace", env, timeoutMs, maxOutputBytes, signal }) {
+      const command = language === "js" ? ["node", "--input-type=module", "-e"] : language === "py" ? ["python3", "-c"] : ["sh", "-c"];
+      const args = [root, cwd, "env", "--", ...Object.entries(env ?? {}).map(([key, value]) => `${key}=${value}`), ...command, code];
+      return backend.exec({
+        language: "sh",
+        sessionId,
+        cwd: root,
+        code: `exec /usr/local/bin/pol-offline ${args.map(shellQuote).join(" ")}`,
+        timeoutMs,
+        ...(maxOutputBytes !== undefined ? { maxOutputBytes } : {}),
+        ...(signal ? { signal } : {}),
+      });
+    },
+    async stageFiles(_, files, timeout, signal) {
+      if (!backend.stageFiles) throw new Error("The writing workspace is unavailable.");
+      return backend.stageFiles(
+        sessionId,
+        files.map(({ path, bytes, reuseIfUnchanged }) => {
+          if (path.startsWith("/") || path.split("/").includes("..")) throw new Error("Invalid writing path.");
+          return { path: directory + "/" + path, bytes, ...(reuseIfUnchanged ? { reuseIfUnchanged } : {}) };
+        }),
+        timeout,
+        signal,
+      );
+    },
+  };
+}
 
 export function recapTransferTimeout(bytes: number, timeoutMs: number): number {
   return Math.min(600_000, timeoutMs + Math.ceil(bytes / 131_072) * 1000);

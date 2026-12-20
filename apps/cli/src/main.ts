@@ -334,7 +334,8 @@ async function main(): Promise<number> {
 
   if (first === "host-agent") {
     const { runAgentCli } = await import("@pol/command/agent");
-    return runAgentCli(argv.slice(1));
+    const { streamAgentGet } = await import("@pol/device/agent-watch");
+    return runAgentCli(argv.slice(1), undefined, streamAgentGet);
   }
 
   if (

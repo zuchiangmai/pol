@@ -577,7 +577,7 @@ export const CITY_SVC = (t: T): readonly (readonly [string, string, string, stri
   [
     "agent",
     t("Cloud Agent"),
-    t("Each assistant task runs on its own cloud computer."),
+    t("Your personal assistants in this city share a cloud computer as needed. Regular chats don’t start it."),
     t("Assistant tasks and async Garden AI generation will stop."),
   ],
   [

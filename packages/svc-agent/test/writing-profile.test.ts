@@ -32,7 +32,7 @@ afterEach(() => {
 test("writing capability profile enforces Embassy standing, routes to writing slot, stages attachments in the cloud computer, and monotonically narrows tools and plugins", async () => {
   const dir = makeTempDir();
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const cfg = Config({});
   const vm = createPiVm(join(dir, "vms"));
   const sandbox = vm.sandbox();
@@ -215,7 +215,7 @@ test("writing capability profile enforces Embassy standing, routes to writing sl
     expect(sentTools).not.toContain("pol_draw_illustration");
 
     const [workspace] = [...vm.vmDirs.values()].map((d) => d.workspace);
-    expect(readFileSync(join(workspace ?? "", "inputs", "talk.md"), "utf8")).toContain("UNIQUE_TAIL_MARKER_53KB");
+    expect(readFileSync(join(workspace ?? "", "bots", `.task-${jobId}`, "inputs", "talk.md"), "utf8")).toContain("UNIQUE_TAIL_MARKER_53KB");
 
     const secondReqMessages = seenRequests[1]!.body.messages as Array<{ role: string; content: unknown; tool_call_id?: string }>;
     const artToolReply = secondReqMessages.find((m) => m.role === "tool" && m.tool_call_id === "try_art");
@@ -228,7 +228,7 @@ test("writing capability profile enforces Embassy standing, routes to writing sl
     expect(vm.shellCommands).toEqual([]);
   } finally {
     runner.dispose();
-    store.close();
+    await store.close();
     storage.close();
   }
 });
@@ -236,7 +236,7 @@ test("writing capability profile enforces Embassy standing, routes to writing sl
 test("assistant profile uses its pinned model and the Embassy capability ceiling", async () => {
   const dir = makeTempDir();
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const cfg = Config({});
   const vm = createPiVm(join(dir, "vms"));
   const sandbox = vm.sandbox();
@@ -318,7 +318,7 @@ test("assistant profile uses its pinned model and the Embassy capability ceiling
     expect(seenTools).toContain("pol_search_records");
   } finally {
     runner.dispose();
-    store.close();
+    await store.close();
     storage.close();
   }
 });
@@ -326,7 +326,7 @@ test("assistant profile uses its pinned model and the Embassy capability ceiling
 test("role-only Demos dispatches auto-map to Embassy's 4 AI profiles, preserve device commandBus plugins, and allow coordinator on curator-gated operations", async () => {
   const dir = makeTempDir();
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const cfg = Config({});
   const vm = createPiVm(join(dir, "vms"));
   const sandbox = vm.sandbox();
@@ -459,7 +459,7 @@ test("role-only Demos dispatches auto-map to Embassy's 4 AI profiles, preserve d
     expect(seenModels[3]).toBe("google/gemini-2.5-pro");
   } finally {
     runner.dispose();
-    store.close();
+    await store.close();
     storage.close();
   }
 });
@@ -467,7 +467,7 @@ test("role-only Demos dispatches auto-map to Embassy's 4 AI profiles, preserve d
 test("writing offers pictures on demand, respecting the current task, city and available routes", async () => {
   const dir = makeTempDir();
   const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   const config = Config({});
   const vm = createPiVm(join(dir, "vms"));
   const sandbox = vm.sandbox();
@@ -543,7 +543,7 @@ test("writing offers pictures on demand, respecting the current task, city and a
     expect(vm.shellCommands).toEqual([]);
   } finally {
     runner.dispose();
-    store.close();
+    await store.close();
     storage.close();
   }
 });

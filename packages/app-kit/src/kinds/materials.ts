@@ -361,7 +361,7 @@ const ArcSharers = record("arc/sharer", ArcSharerBody);
 const visibleEvent = (ev: Happening, city: CityView): boolean =>
   ev.standing === "on" && !ev.binned && ev.body.scope !== "link" && (ev.body.scope !== "polis" || city.resident);
 
-export function archivePublicAccess(
+export function archivePublicPlacements(
   held: readonly HeldRecord[],
   city: CityView,
   happenings: readonly Happening[],
@@ -398,7 +398,7 @@ export function archivePublicAccess(
     rows.push(m);
     byRef.set(key, rows);
   }
-  return (by: string, refs: readonly string[], event?: string, type?: string): boolean => {
+  return (by: string, refs: readonly string[], event?: string, type?: string) => {
     const keys = [...new Set(refs.map(here))];
     const homes = new Map<string, { event: Happening; by: string; own: boolean }>();
     const direct = event && events.get(here(event));
@@ -427,8 +427,13 @@ export function archivePublicAccess(
       if (m.by !== by && review && (local(by) || type === "post/note" || allowedEvents.length)) approved = true;
       open = m.to === "open";
     }
-    return open && approved && !personal;
+    return open && approved && !personal ? allowedEvents : undefined;
   };
+}
+
+export function archivePublicAccess(...args: Parameters<typeof archivePublicPlacements>) {
+  const placements = archivePublicPlacements(...args);
+  return (...record: Parameters<typeof placements>): boolean => placements(...record) !== undefined;
 }
 
 function isRelevantType(type: string, includeEvents: boolean): boolean {

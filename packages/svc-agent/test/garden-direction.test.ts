@@ -399,7 +399,7 @@ test("gardenDesign and reviewGarden request 32768 reasoning budget directly and 
   const city = "did:zu:cccccccccccccccccccccccc";
   const owner = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
   const cfg = Config({});
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   onTestFinished(() => store.close());
   const keys = new KeyState("sk-test");
   const { meter } = memoryQuota(() => 10_000).register(agentMeter(cfg));
@@ -519,7 +519,7 @@ test("PolGardenDoc survives interrupted turns for direct follow-up delivery, cle
   const city = "did:zu:cccccccccccccccccccccccc";
   const owner = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
   const cfg = Config({});
-  const store = new AgentStore(agentDbPath(dir));
+  const store = await AgentStore.open(agentDbPath(dir));
   onTestFinished(() => store.close());
   const keys = new KeyState("sk-test");
   const { meter } = memoryQuota(() => 20_000).register(agentMeter(cfg));

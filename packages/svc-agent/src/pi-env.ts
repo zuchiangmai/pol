@@ -12,12 +12,8 @@ import {
   FileError,
   type FileErrorCode,
   type FileInfo,
-  type FileListing,
-  type FileSearch,
-  type FileSearchOptions,
   type FileWatcher,
   LineScanner,
-  type ListFilesOptions,
   ok,
   type Result,
   type ShellExecOptions,
@@ -28,12 +24,14 @@ import {
 import { type Connection, RemoteExecutionEnv } from "@earendil-works/pi-env";
 import { type ComputerMode, resolveBotWorkspaceCwd, resolveBotWorkspacePath, shellQuote, WorkspacePathError } from "rakazo-computer";
 import type { SandboxBackend } from "./sandbox.ts";
+import { MAX_WORKSPACE_TRANSFER_BYTES } from "./workspace-transfer.ts";
 
 export const WORKSPACE_ROOT = "/workspace";
 
 export interface TeamWorkspaceScope {
   readonly scope: ComputerMode;
   readonly botId: string;
+  readonly confined?: boolean;
 }
 
 export interface SandboxExecutionEnvOptions {
@@ -106,8 +104,7 @@ function normalizeWorkspacePath(
   ) {
     try {
       const rel = resolveBotWorkspacePath("team", teamScope.botId, candidate);
-      const virtualPath = rel ? posix.join(WORKSPACE_ROOT, rel) : WORKSPACE_ROOT;
-      return ok({ virtualPath, relPath: rel || "." });
+      candidate = posix.join(WORKSPACE_ROOT, rel);
     } catch (caught) {
       if (caught instanceof WorkspacePathError) {
         return err(new FileError("permission_denied", caught.message, rawPath));
@@ -116,8 +113,9 @@ function normalizeWorkspacePath(
     }
   }
   const resolved = candidate.startsWith("/") ? posix.normalize(candidate) : posix.resolve(base, candidate);
-  if (resolved !== WORKSPACE_ROOT && !resolved.startsWith(`${WORKSPACE_ROOT}/`)) {
-    return err(new FileError("permission_denied", `Path escapes ${WORKSPACE_ROOT}: ${rawPath}`, rawPath));
+  const root = teamScope?.confined ? defaultTeamCwd(teamScope) : WORKSPACE_ROOT;
+  if (resolved !== root && !resolved.startsWith(`${root}/`)) {
+    return err(new FileError("permission_denied", `Path escapes ${root}: ${rawPath}`, rawPath));
   }
   return ok({ virtualPath: resolved, relPath: relFromVirtual(resolved) });
 }
@@ -193,7 +191,9 @@ export function createPiDaemonExecutionEnv(options: PiDaemonExecutionEnvOptions)
     const canon = await remote.canonicalPath(realPath, context);
     if (!canon.ok) return canon;
     const mapped = toVirtual(canon.value);
-    return mapped ? ok(mapped) : err(new FileError("permission_denied", "Symlink target escapes workspace", virtualPath));
+    return mapped && normalizeWorkspacePath(currentCwd, mapped, options.teamScope).ok
+      ? ok(mapped)
+      : err(new FileError("permission_denied", "Symlink target escapes workspace", virtualPath));
   };
 
   const withReal = async <T>(
@@ -250,7 +250,7 @@ export function createPiDaemonExecutionEnv(options: PiDaemonExecutionEnvOptions)
 
     openBinaryReader: (rawPath, readerOpts, context) =>
       withReal(rawPath, async (real, norm) => {
-        if (!readerOpts?.noFollow) {
+        if (options.teamScope?.confined || !readerOpts?.noFollow) {
           const checked = await checkCanonicalInside(real, norm.virtualPath, context);
           if (!checked.ok) return checked;
         }
@@ -288,8 +288,7 @@ export function createPiDaemonExecutionEnv(options: PiDaemonExecutionEnvOptions)
         if (norm.relPath === ".") {
           return err(new FileError("is_directory", "Cannot append to workspace root directory", norm.virtualPath));
         }
-        const mkRes = await remote.createDir(toReal(posix.dirname(norm.relPath)), { recursive: true }, context);
-        return mkRes.ok ? remote.appendFile(real, content, context) : mkRes;
+        return remote.appendFile(real, content, context);
       }),
 
     truncateFile: (rawPath, size, context) => withReal(rawPath, (real) => remote.truncateFile(real, size, context)),
@@ -435,12 +434,7 @@ function mapNodeFsCode(code: string | undefined): FileErrorCode {
   }
 }
 
-interface RemoteFsReply<T> {
-  readonly ok: boolean;
-  readonly value?: T;
-  readonly code?: string;
-  readonly message?: string;
-}
+type RemoteFsReply<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly code: string; readonly message: string };
 
 const REMOTE_FS_SCRIPT = `
 import fs from "node:fs";
@@ -456,7 +450,12 @@ const arg = process.env.POL_ARG || "";
 const fail = (code, msg) => { const e = new Error(msg); e.code = code; throw e; };
 const targetOf = (r) => {
   const full = r === "." ? ws : path.resolve(ws, r);
-  if (full !== ws && !full.startsWith(ws + path.sep)) fail("EPERM", "Path escapes workspace");
+  const root = path.resolve(ws,process.env.POL_ROOT || ".");
+  if (full !== root && !full.startsWith(root + path.sep)) fail("EPERM", "Path escapes workspace");
+  if (fs.existsSync(full)) {
+    const real = fs.realpathSync(full);
+    if (real !== root && !real.startsWith(root + path.sep)) fail("EPERM","Symlink target escapes workspace");
+  }
   return full;
 };
 const virtualOf = (full) => (full === ws ? "/workspace" : "/workspace/" + path.relative(ws, full).split(path.sep).join("/"));
@@ -470,9 +469,9 @@ const infoOf = (full, st) => {
 
 try {
   const full = targetOf(rel);
-  let value = null;
+  let value;
   if (op === "exists") value = fs.existsSync(full);
-  else if (op === "info") value = infoOf(full, arg === "nofollow" ? fs.lstatSync(full) : fs.statSync(full));
+  else if (op === "info") value = infoOf(full, fs.statSync(full));
   else if (op === "canonical") {
     const real = fs.realpathSync(full);
     if (real !== ws && !real.startsWith(ws + path.sep)) fail("EPERM", "Symlink target escapes workspace");
@@ -482,13 +481,20 @@ try {
     if (st.isDirectory()) fail("EISDIR", "Is a directory");
     if (arg === "nofollow" && st.isSymbolicLink()) fail("EINVAL", "Symbolic link not allowed");
     if (!st.isFile()) fail("EINVAL", "Not a regular file");
-    value = { info: infoOf(full, st), base64: fs.readFileSync(full).toString("base64") };
-  } else if (op === "write") {
+    const fd = fs.openSync(full, fs.constants.O_RDONLY | (arg === "nofollow" ? fs.constants.O_NOFOLLOW : 0));
+    try {
+      const current = fs.fstatSync(fd, { bigint: true });
+      const version = [current.dev, current.ino, current.size, current.ctimeNs].join("/");
+      const offset = Number(process.env.POL_OFFSET || 0);
+      if (!current.isFile() || (process.env.POL_VERSION && process.env.POL_VERSION !== version)) fail("EINVAL", "File changed during read");
+      const data = Buffer.alloc(Math.min(2 * 1024 * 1024, Number(current.size) - offset));
+      const count = fs.readSync(fd, data, 0, data.length, offset);
+      if (count !== data.length || fs.fstatSync(fd, { bigint: true }).ctimeNs !== current.ctimeNs) fail("EINVAL", "File changed during read");
+      value = { info: infoOf(full, st), version, base64: data.toString("base64") };
+    } finally { fs.closeSync(fd); }
+  } else if (op === "write" || op === "append") {
     fs.mkdirSync(path.dirname(full), { recursive: true });
-    fs.writeFileSync(full, Buffer.from(arg, "base64"));
-  } else if (op === "append") {
-    fs.mkdirSync(path.dirname(full), { recursive: true });
-    fs.appendFileSync(full, Buffer.from(arg, "base64"));
+    fs.writeFileSync(full, Buffer.from(arg, "base64"), { flag: op === "append" ? "a" : "w" });
   } else if (op === "truncate") fs.truncateSync(full, Number(arg));
   else if (op === "rename") {
     const dst = targetOf(rel2);
@@ -499,8 +505,7 @@ try {
     for (const name of fs.readdirSync(full)) {
       const child = path.join(full, name);
       const st = fs.lstatSync(child, { throwIfNoEntry: false });
-      const kind = st ? kindOf(st) : null;
-      if (st && kind) value.push({ name, path: virtualOf(child), kind, size: Number(st.size), mtimeMs: Number(st.mtimeMs) });
+      if (st && kindOf(st)) value.push(infoOf(child, st));
     }
   } else if (op === "mkdir") fs.mkdirSync(full, { recursive: arg === "recursive" });
   else if (op === "remove") {
@@ -626,10 +631,9 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
     return norm.ok ? fn(norm.value) : norm;
   };
 
-  const runFsOp = async <T>(
+  const runFsOp = async <T = void>(
     op: string,
-    relPath: string,
-    virtualPath: string,
+    { relPath, virtualPath }: NormalizedWorkspaceTarget,
     context: Context,
     extraEnv?: Readonly<Record<string, string>>,
   ): Promise<Result<T, FileError>> => {
@@ -645,7 +649,13 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
         maxOutputBytes: Math.max(maxOutputBytes, 4 * 1024 * 1024),
         allowNet: allowNetOf(),
         ...(context.abortSignal ? { signal: context.abortSignal } : {}),
-        env: { POL_WS: WORKSPACE_ROOT, POL_OP: op, POL_REL: relPath, ...extraEnv },
+        env: {
+          POL_WS: WORKSPACE_ROOT,
+          POL_OP: op,
+          POL_REL: relPath,
+          POL_ROOT: options.teamScope?.confined ? relFromVirtual(defaultTeamCwd(options.teamScope)) : ".",
+          ...extraEnv,
+        },
       });
       if (context.abortSignal?.aborted) return err(new FileError("aborted", "Operation aborted", virtualPath));
       if (execRes.timedOut) return err(new FileError("unknown", "Sandbox file operation timed out", virtualPath));
@@ -655,7 +665,7 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
       }
       const parsed = JSON.parse(rawOut) as RemoteFsReply<T>;
       return parsed.ok
-        ? ok(parsed.value as T)
+        ? ok(parsed.value)
         : err(new FileError(mapNodeFsCode(parsed.code), parsed.message ?? "File operation failed", virtualPath));
     } catch (cause) {
       if (context.abortSignal?.aborted) return err(new FileError("aborted", "Operation aborted", virtualPath));
@@ -664,17 +674,62 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
   };
 
   const readWholeFile = (rawPath: string, noFollow: boolean, context: Context) =>
-    withNorm(rawPath, async (norm) => {
-      const reply = await runFsOp<{ readonly info: FileInfo; readonly base64: string }>(
-        "read",
-        norm.relPath,
-        norm.virtualPath,
-        context,
-        noFollow ? { POL_ARG: "nofollow" } : undefined,
-      );
-      return reply.ok ? ok({ info: reply.value.info, bytes: new Uint8Array(Buffer.from(reply.value.base64, "base64")) }) : reply;
+    withNorm<{ info: FileInfo; bytes: Uint8Array }>(rawPath, async (norm) => {
+      const read = (offset: number, version?: string) =>
+        runFsOp<{ info: FileInfo; version: string; base64: string }>("read", norm, context, {
+          ...(noFollow ? { POL_ARG: "nofollow" } : {}),
+          POL_OFFSET: String(offset),
+          ...(version ? { POL_VERSION: version } : {}),
+        });
+      const first = await read(0);
+      if (!first.ok) return first;
+      const { info, version, base64 } = first.value;
+      if (!Number.isSafeInteger(info.size) || info.size < 0 || info.size > MAX_WORKSPACE_TRANSFER_BYTES)
+        return err(new FileError("invalid", "Invalid file size or workspace transfer limit exceeded", rawPath));
+      const bytes = new Uint8Array(info.size);
+      let block = Buffer.from(base64, "base64");
+      let offset = 0;
+      for (;;) {
+        if (block.length > bytes.length - offset) return err(new FileError("invalid", "File changed during read", rawPath));
+        bytes.set(block, offset);
+        offset += block.length;
+        if (offset === bytes.length) return ok({ info, bytes });
+
+        const next = await read(offset, version);
+        if (!next.ok) return next;
+        block = Buffer.from(next.value.base64, "base64");
+        if (!block.length || next.value.version !== version) return err(new FileError("invalid", "File changed during read", rawPath));
+      }
     });
 
+  const write = (op: "write" | "append", path: string, content: string | Uint8Array, context: Context) =>
+    withNorm<void>(path, async (norm) => {
+      if (norm.relPath === ".") {
+        const action = op === "write" ? "overwrite" : "append to";
+        return err(new FileError("is_directory", `Cannot ${action} workspace root directory`, norm.virtualPath));
+      }
+      const aborted = checkAbort(context, norm.virtualPath);
+      if (aborted) return aborted;
+      const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content;
+      if (op === "append" || !sandbox.stageFiles) return runFsOp(op, norm, context, { POL_ARG: Buffer.from(bytes).toString("base64") });
+      try {
+        await sandbox.stageFiles(
+          sessionId,
+          [{ path: norm.relPath, bytes }],
+          readTimeoutMs(options.defaultTimeoutMs),
+          context.abortSignal,
+          allowNetOf(),
+        );
+        return ok(undefined);
+      } catch (cause) {
+        return (
+          checkAbort(context, norm.virtualPath) ??
+          err(new FileError("unknown", cause instanceof Error ? cause.message : String(cause), norm.virtualPath))
+        );
+      }
+    });
+
+  const tmpRoot = { relPath: ".pol-tmp", virtualPath: `${WORKSPACE_ROOT}/.pol-tmp` };
   const env: ExecutionEnv = {
     id: `pol-sandbox:${sessionId}`,
     get cwd() {
@@ -787,54 +842,10 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
       });
     },
 
-    writeFile: (rawPath, content, context) =>
-      withNorm(rawPath, async (norm) => {
-        if (norm.relPath === ".") {
-          return err(new FileError("is_directory", "Cannot overwrite workspace root directory", norm.virtualPath));
-        }
-        const aborted = checkAbort(context, norm.virtualPath);
-        if (aborted) return aborted;
-        const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content;
-        if (sandbox.stageFiles) {
-          try {
-            await sandbox.stageFiles(
-              sessionId,
-              [{ path: norm.relPath, bytes }],
-              readTimeoutMs(options.defaultTimeoutMs),
-              context.abortSignal,
-              allowNetOf(),
-            );
-            return ok(undefined);
-          } catch (cause) {
-            if (context.abortSignal?.aborted) return err(new FileError("aborted", "Operation aborted", norm.virtualPath));
-            return err(new FileError("unknown", cause instanceof Error ? cause.message : String(cause), norm.virtualPath));
-          }
-        }
-        const res = await runFsOp<null>("write", norm.relPath, norm.virtualPath, context, {
-          POL_ARG: Buffer.from(bytes).toString("base64"),
-        });
-        return res.ok ? ok(undefined) : res;
-      }),
-
-    appendFile: (rawPath, content, context) =>
-      withNorm(rawPath, async (norm) => {
-        if (norm.relPath === ".") {
-          return err(new FileError("is_directory", "Cannot append to workspace root directory", norm.virtualPath));
-        }
-        const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content;
-        const res = await runFsOp<null>("append", norm.relPath, norm.virtualPath, context, {
-          POL_ARG: Buffer.from(bytes).toString("base64"),
-        });
-        return res.ok ? ok(undefined) : res;
-      }),
-
-    truncateFile: (rawPath, size, context) =>
-      withNorm(rawPath, async (norm) => {
-        const res = await runFsOp<null>("truncate", norm.relPath, norm.virtualPath, context, {
-          POL_ARG: String(Math.max(0, Math.trunc(size))),
-        });
-        return res.ok ? ok(undefined) : res;
-      }),
+    writeFile: (path, content, ctx) => write("write", path, content, ctx),
+    appendFile: (path, content, ctx) => write("append", path, content, ctx),
+    truncateFile: (path, size, ctx) =>
+      withNorm(path, (norm) => runFsOp("truncate", norm, ctx, { POL_ARG: String(Math.max(0, Math.trunc(size))) })),
 
     async flushFile(_rawPath: string, context: Context): Promise<Result<void, FileError>> {
       return checkAbort(context) ?? ok(undefined);
@@ -846,16 +857,11 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
       return withNorm(rawPath, async () => ok(undefined));
     },
 
-    renameFile: (sourcePath, destinationPath, context) =>
-      withNorm(sourcePath, (src) =>
-        withNorm(destinationPath, async (dst) => {
-          const res = await runFsOp<null>("rename", src.relPath, src.virtualPath, context, { POL_REL2: dst.relPath });
-          return res.ok ? ok(undefined) : res;
-        }),
-      ),
+    renameFile: (source, destination, ctx) =>
+      withNorm(source, (src) => withNorm(destination, (dst) => runFsOp("rename", src, ctx, { POL_REL2: dst.relPath }))),
 
-    fileInfo: (rawPath, context) => withNorm(rawPath, (norm) => runFsOp<FileInfo>("info", norm.relPath, norm.virtualPath, context)),
-    listDir: (rawPath, context) => withNorm(rawPath, (norm) => runFsOp<FileInfo[]>("listdir", norm.relPath, norm.virtualPath, context)),
+    fileInfo: (path, ctx) => withNorm(path, (norm) => runFsOp<FileInfo>("info", norm, ctx)),
+    listDir: (path, ctx) => withNorm(path, (norm) => runFsOp<FileInfo[]>("listdir", norm, ctx)),
 
     async openDirReader(rawPath: string, context: Context): Promise<Result<DirReader, FileError>> {
       const listRes = await env.listDir(rawPath, context);
@@ -886,33 +892,21 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
       return checkAbort(context) ?? ok({ mode: "polling", async stop() {} });
     },
 
-    canonicalPath: (rawPath, context) => withNorm(rawPath, (norm) => runFsOp<string>("canonical", norm.relPath, norm.virtualPath, context)),
-    exists: (rawPath, context) => withNorm(rawPath, (norm) => runFsOp<boolean>("exists", norm.relPath, norm.virtualPath, context)),
+    canonicalPath: (path, ctx) => withNorm(path, (norm) => runFsOp<string>("canonical", norm, ctx)),
+    exists: (path, ctx) => withNorm(path, (norm) => runFsOp<boolean>("exists", norm, ctx)),
+    createDir: (path, opts, ctx) =>
+      withNorm(path, (norm) => runFsOp("mkdir", norm, ctx, { POL_ARG: opts?.recursive ? "recursive" : "single" })),
 
-    createDir: (rawPath, opts, context) =>
-      withNorm(rawPath, async (norm) => {
-        const res = await runFsOp<null>("mkdir", norm.relPath, norm.virtualPath, context, {
-          POL_ARG: opts?.recursive ? "recursive" : "single",
-        });
-        return res.ok ? ok(undefined) : res;
-      }),
+    remove: (path, opts, ctx) =>
+      withNorm(path, async (norm) =>
+        norm.relPath === "."
+          ? err(new FileError("permission_denied", "Cannot remove workspace root directory", norm.virtualPath))
+          : runFsOp("remove", norm, ctx, { POL_ARG: JSON.stringify({ recursive: opts?.recursive === true, force: opts?.force === true }) }),
+      ),
 
-    remove: (rawPath, opts, context) =>
-      withNorm(rawPath, async (norm) => {
-        if (norm.relPath === ".") {
-          return err(new FileError("permission_denied", "Cannot remove workspace root directory", norm.virtualPath));
-        }
-        const res = await runFsOp<null>("remove", norm.relPath, norm.virtualPath, context, {
-          POL_ARG: JSON.stringify({ recursive: opts?.recursive === true, force: opts?.force === true }),
-        });
-        return res.ok ? ok(undefined) : res;
-      }),
-
-    createTempDir: (prefix, context) =>
-      runFsOp<string>("mkdtemp", ".pol-tmp", `${WORKSPACE_ROOT}/.pol-tmp`, context, { POL_ARG: prefix ?? "tmp-" }),
-
-    createTempFile: (opts, context) =>
-      runFsOp<string>("mktemp", ".pol-tmp", `${WORKSPACE_ROOT}/.pol-tmp`, context, {
+    createTempDir: (prefix, ctx) => runFsOp<string>("mkdtemp", tmpRoot, ctx, { POL_ARG: prefix ?? "tmp-" }),
+    createTempFile: (opts, ctx) =>
+      runFsOp<string>("mktemp", tmpRoot, ctx, {
         POL_ARG: JSON.stringify({ prefix: opts?.prefix ?? "tmp-", suffix: opts?.suffix ?? "" }),
       }),
 
