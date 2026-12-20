@@ -24,7 +24,6 @@ import {
   type TaskId,
   type ToolExecutionResult,
   type ToolRegistration,
-  ToolResultEntry,
   ToolTask,
 } from "@earendil-works/pi-durable";
 import {
@@ -88,7 +87,7 @@ import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { editorialInstructions, editorialSkills, pressSkill, writingSkill } from "./editorial-skills.ts";
 import { type GardenTurn, gardenHarnessAccess, markGardenRevisionIfSelected, snapshotGardenDoc } from "./garden-direction.ts";
 import { AgentInterruption, modelInterruption, serviceInterruption } from "./interruption.ts";
-import { extractAssistantText, isPrivateMemoryTool, parseToolResult, toolResultPayload } from "./ledger.ts";
+import { extractAssistantText, isPrivateMemoryTool, parseToolResult, toolResultReference } from "./ledger.ts";
 import { isSyntheticToolImageMessage } from "./memory-revisions.ts";
 import { EMPTY_MEMORY_MARKDOWN, isValidSkillSlug, normalizeSkillSlug, renderBotSkillMarkdown } from "./muse-memory.ts";
 import { deferredExecutionEnv, openSandboxExecutionEnv, WORKSPACE_ROOT } from "./pi-env.ts";
@@ -831,7 +830,7 @@ export class AgentRunner {
       if (approval) return approval;
     }
     const events = this.store.eventsAfter(q.id, q.submittedEventSeq);
-    const tail = events.findLast((event) => event.kind !== "checkpoint");
+    const tail = events.findLast((event) => (settled ? event.kind === "assistant" : event.kind !== "checkpoint"));
     const answer = tail?.kind === "assistant" ? asObject(JSON.parse(tail.data)) : undefined;
     const verified =
       answer?.verified === true && typeof answer.entryId === "number" && (!settled || answer.entryId === settled.answer)
@@ -5767,128 +5766,6 @@ export class AgentRunner {
       await markGardenRevisionIfSelected(conv, latestJob.plugins, turnAttachments);
       const ctx = withAbortSignal(activeTurn.controller.signal, BACKGROUND_CONTEXT);
       let verifiedEntryId: number | undefined;
-      let observation: Awaited<ReturnType<Harness["observeConversation"]>> | undefined;
-      const attachObservation = async (targetConv: Conversation) => {
-        observation?.detach();
-        verifiedEntryId = undefined;
-        let maxProjectedEntryId = 0;
-        const obs = await harness.observeConversation(
-          targetConv.id,
-          {
-            advance: (call) => {
-              if (call.kind !== "value") return;
-              const { entries } = call.value;
-              const start = entries.findLastIndex((entry) => Number(entry.id) <= maxProjectedEntryId) + 1;
-              for (let i = start; i < entries.length; i++) {
-                const entry = entries[i];
-                if (!entry) continue;
-                const numericId = Number(entry.id);
-                maxProjectedEntryId = numericId;
-                const msg = entry.model?.[0];
-                if (msg?.role === "user" && entry.kind === "pol.user" && typeof entry.data === "string") {
-                  const uiLang = normalizeUiLang(entry.data);
-                  if (uiLang && !this.isTurnStopped(activeTurn)) this.store.updateJob(job.id, { uiLang, updatedAt: this.now() });
-                  continue;
-                }
-                if (!msg || (msg.role !== "assistant" && msg.role !== "toolResult")) continue;
-                const current = this.store.getJob(job.id);
-                if (!current || current.state === "stopped" || current.state === "done" || current.state === "failed") continue;
-                if (ToolResultEntry.is(entry) && msg.role === "toolResult" && !isPrivateMemoryTool(msg.toolName)) {
-                  this.store.appendEvent(
-                    job.id,
-                    "tool_result",
-                    {
-                      durableConversation: Number(targetConv.id),
-                      entryId: numericId,
-                      callId: msg.toolCallId,
-                      tool: msg.toolName,
-                      ...(msg.isError ? { isError: true } : {}),
-                      ...(activeTurn.syncedCalls?.delete(msg.toolCallId) ? { memorySynced: true } : {}),
-                      ...(asObject(toolResultPayload(entry))?.published === true ? { published: true } : {}),
-                    },
-                    this.now(),
-                  );
-                  continue;
-                }
-                if (!AssistantEntry.is(entry) || msg.role !== "assistant") continue;
-                const yieldOutcome = activeTurn.pendingYieldOutcome;
-                delete activeTurn.pendingYieldOutcome;
-                if ((msg.stopReason === "error" || msg.stopReason === "aborted") && msg.content.length === 0) {
-                  continue;
-                }
-                const calls = msg.content.filter((b) => b.type === "toolCall");
-                const rawText = extractAssistantText(msg);
-                const at = this.now();
-                const durableConversation = Number(targetConv.id);
-                const basePayload = {
-                  entryId: numericId,
-                  step: current.stepsUsed,
-                  tokens: Math.max(0, Math.trunc(msg.usage.totalTokens || 0)),
-                  ...(msg.responseModel || msg.model ? { model: msg.responseModel ?? msg.model } : {}),
-                };
-                if (calls.length > 0) {
-                  verifiedEntryId = undefined;
-                  if (rawText.length > 0) {
-                    this.store.appendEvent(job.id, "assistant", { ...basePayload, durableConversation, calls: calls.length }, at);
-                  }
-                  for (const tc of calls) {
-                    if (tc.type !== "toolCall") continue;
-                    this.store.appendEvent(
-                      job.id,
-                      "tool_call",
-                      {
-                        step: basePayload.step,
-                        callId: tc.id,
-                        tool: tc.name,
-                        ...(isPrivateMemoryTool(tc.name) ? { input: {} } : { durableConversation, entryId: numericId }),
-                      },
-                      at,
-                    );
-                  }
-                  continue;
-                }
-                if (msg.stopReason === "length") {
-                  verifiedEntryId = undefined;
-                  this.store.appendEvent(
-                    job.id,
-                    "assistant",
-                    { ...basePayload, durableConversation, calls: 0, awaitingVerification: true },
-                    at,
-                  );
-                  continue;
-                }
-                if (yieldOutcome?.ok) {
-                  verifiedEntryId = numericId;
-                  this.store.appendEvent(
-                    job.id,
-                    "assistant",
-                    {
-                      ...basePayload,
-                      ...(yieldOutcome.text === rawText ? { durableConversation } : { text: yieldOutcome.text }),
-                      calls: 0,
-                      verified: true,
-                    },
-                    at,
-                  );
-                  continue;
-                }
-                verifiedEntryId = undefined;
-              }
-            },
-            end: (end) => {
-              if (end.kind === "listener_error") {
-                activeTurn.controller.abort(
-                  new AgentInterruption("incomplete", "The conversation could not be saved. Check the last step before continuing."),
-                );
-              }
-            },
-          },
-          BACKGROUND_CONTEXT,
-          { min: 1, max: 50 },
-        );
-        maxProjectedEntryId = Number(obs.value.entries.at(-1)?.id ?? 0);
-        observation = obs;
-      };
       const reopening = item.recovered || item.isResume || item.approvalWake;
       const live = reopening ? (await harness.snapshot(LiveDoc, conv.id, ctx))?.run : undefined;
       const admission = reopening && !item.admitted ? (await harness.snapshot(PolSessionMetaDoc, conv.id, ctx))?.admission : undefined;
@@ -5903,7 +5780,99 @@ export class AgentRunner {
           ? admission
           : undefined);
       const existing = live?.inputs.at(-1) ?? (admitted ? (admitted.id as SubmissionId) : undefined);
-      await attachObservation(conv);
+      const observation = harness.observeCommits({
+        advance: ({ changes }) => {
+          for (const change of changes) {
+            if (change.type !== "entry" || change.value.conversationId !== conv.id) continue;
+            const entry = change.value;
+            const numericId = Number(entry.id);
+            const msg = entry.model?.[0];
+            if (msg?.role === "user" && entry.kind === "pol.user" && typeof entry.data === "string") {
+              const uiLang = normalizeUiLang(entry.data);
+              if (uiLang && !this.isTurnStopped(activeTurn)) this.store.updateJob(job.id, { uiLang, updatedAt: this.now() });
+              continue;
+            }
+            if (!msg || (msg.role !== "assistant" && msg.role !== "toolResult")) continue;
+            const current = this.store.getJob(job.id);
+            if (!current || current.state === "stopped" || current.state === "done" || current.state === "failed") continue;
+            if (msg.role === "toolResult") {
+              const result = toolResultReference(entry, activeTurn.syncedCalls);
+              if (result) this.store.appendEvent(job.id, "tool_result", result, this.now());
+              continue;
+            }
+            if (!AssistantEntry.is(entry) || msg.role !== "assistant") continue;
+            const yieldOutcome = activeTurn.pendingYieldOutcome;
+            delete activeTurn.pendingYieldOutcome;
+            if ((msg.stopReason === "error" || msg.stopReason === "aborted") && msg.content.length === 0) {
+              continue;
+            }
+            const calls = msg.content.filter((b) => b.type === "toolCall");
+            const rawText = extractAssistantText(msg);
+            const at = this.now();
+            const durableConversation = Number(conv.id);
+            const basePayload = {
+              entryId: numericId,
+              step: current.stepsUsed,
+              tokens: Math.max(0, Math.trunc(msg.usage.totalTokens || 0)),
+              ...(msg.responseModel || msg.model ? { model: msg.responseModel ?? msg.model } : {}),
+            };
+            if (calls.length > 0) {
+              verifiedEntryId = undefined;
+              if (rawText.length > 0) {
+                this.store.appendEvent(job.id, "assistant", { ...basePayload, durableConversation, calls: calls.length }, at);
+              }
+              for (const tc of calls) {
+                if (tc.type !== "toolCall") continue;
+                this.store.appendEvent(
+                  job.id,
+                  "tool_call",
+                  {
+                    step: basePayload.step,
+                    callId: tc.id,
+                    tool: tc.name,
+                    ...(isPrivateMemoryTool(tc.name) ? { input: {} } : { durableConversation, entryId: numericId }),
+                  },
+                  at,
+                );
+              }
+              continue;
+            }
+            if (msg.stopReason === "length") {
+              verifiedEntryId = undefined;
+              this.store.appendEvent(
+                job.id,
+                "assistant",
+                { ...basePayload, durableConversation, calls: 0, awaitingVerification: true },
+                at,
+              );
+              continue;
+            }
+            if (yieldOutcome?.ok) {
+              verifiedEntryId = numericId;
+              this.store.appendEvent(
+                job.id,
+                "assistant",
+                {
+                  ...basePayload,
+                  ...(yieldOutcome.text === rawText ? { durableConversation } : { text: yieldOutcome.text }),
+                  calls: 0,
+                  verified: true,
+                },
+                at,
+              );
+              continue;
+            }
+            verifiedEntryId = undefined;
+          }
+        },
+        end: (end) => {
+          if (end.kind === "listener_error") {
+            activeTurn.controller.abort(
+              new AgentInterruption("incomplete", "The conversation could not be saved. Check the last step before continuing."),
+            );
+          }
+        },
+      });
       this.releaseRecovery(job.id);
       try {
         if (activeTurn.workspaceUsed && this.pendingBootstraps.get(job.id)?.stagedFiles.length) {
@@ -6046,7 +6015,7 @@ export class AgentRunner {
               await this.prepareJobSandbox(latestJob, activeTurn);
               conv = await this.ensureJobConversation(harness, latestJob, foreground, undefined, changedMaterials);
               delete activeTurn.conv;
-              await attachObservation(conv);
+              verifiedEntryId = undefined;
               continue;
             }
           }
@@ -6194,7 +6163,7 @@ export class AgentRunner {
         }
         await notifyComplete("done", { text: finalText, deliverables: postCkptJob.deliverables });
       } finally {
-        observation?.detach();
+        observation.detach();
       }
     } catch (err) {
       if (this.isTurnStopped(activeTurn) || activeTurn.parked.signal.aborted) return;

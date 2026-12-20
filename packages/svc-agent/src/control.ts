@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import {
+  type Cursor,
   createRegistry,
   Harness,
   type HarnessOptions,
@@ -12,6 +13,7 @@ import {
   type SubmissionRecord,
 } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { toolResultReference } from "./ledger.ts";
 import { backupLegacyJobs, dropLegacyJobs, legacyReferences, readLegacyJobs } from "./legacy-agent.ts";
 import { type Change, type Control, createControl } from "./pi-control.ts";
 import { PolSessionMetaDoc } from "./pi-extensions.ts";
@@ -115,6 +117,8 @@ export class JobControls {
         for (const [key, state] of records) {
           const events = await pi.events(key, 0);
           if (events.length !== state.seq || events.some((e, i) => e.seq !== i + 1)) throw new Error("Incomplete Pi conversation history.");
+          owner.records.set(key, state);
+          owner.rows.set(key, events);
           const job = state.job;
           const home = pi.home(key);
           if (job?.taskId && home && home === job.conversationId && (job.state === "running" || job.state === "queued") && !job.retryAt) {
@@ -134,10 +138,28 @@ export class JobControls {
               )
                 throw new Error("Invalid Pi submission binding.");
               runtime.interrupted.set(key, { turn: job.taskId, seq, input });
+              if (input.status === "done") {
+                const projected = new Set(
+                  events.filter((event) => event.kind === "tool_result").map((event) => JSON.parse(event.data).entryId),
+                );
+                let cursor: Cursor | undefined;
+                do {
+                  const page = await storage.scanEntries(
+                    { conversationId: home, minEntryId: input.entry, maxEntryId: input.answer, order: "ascending" },
+                    128,
+                    cursor,
+                    ctx,
+                  );
+                  for (const entry of page.items) {
+                    if (entry.conversationId !== home || projected.has(entry.id)) continue;
+                    const result = toolResultReference(entry);
+                    if (result) owner.append(key, "tool_result", result, entry.model?.[0]?.timestamp ?? job.updatedAt);
+                  }
+                  cursor = page.next;
+                } while (cursor);
+              }
             }
           }
-          owner.records.set(key, state);
-          owner.rows.set(key, events);
         }
         if (migrated) {
           for (const { events, ...legacy } of readLegacyJobs(db)) {
@@ -152,6 +174,8 @@ export class JobControls {
             mark.run(legacy.job.city);
           }
         }
+        owner.flush();
+        await owner.persist();
         dropLegacyJobs(db);
         db.exec("commit");
       } catch (error) {

@@ -303,7 +303,7 @@ test("independent memory databases use native ordered receipts and reject invali
   }
 });
 
-test.each(["answer", "missing", "shown", "child", "wait", "decision", "signal", "steers", "stop", "skip"])(
+test.each(["answer", "missing", "shown", "result", "resultShown", "child", "wait", "decision", "signal", "steers", "stop", "skip"])(
   "process death at %s preserves the committed turn without repeating work",
   (stage) => {
     const root = join(database(), "..");
@@ -321,9 +321,13 @@ test.each(["answer", "missing", "shown", "child", "wait", "decision", "signal", 
     };
     invoke("interrupt");
     const result = invoke(stage === "wait" ? "approve" : "resume");
-    const approved = ["wait", "decision", "signal", "steers"].includes(stage);
+    const approved = ["result", "resultShown", "wait", "decision", "signal", "steers"].includes(stage);
     const stopped = stage === "stop" || stage === "skip";
     expect(result.state).toBe(stopped ? "stopped" : "done");
+    if (stage.startsWith("result")) {
+      expect(result.events.filter((kind: string) => kind === "tool_result")).toHaveLength(1);
+      expect(result.events.filter((kind: string) => kind === "assistant")).toHaveLength(1);
+    }
     if (!stopped) expect(result.text).toBe(["answer", "missing", "shown"].includes(stage) ? "Already answered." : "Combined.");
     if (["answer", "missing", "shown"].includes(stage)) {
       expect(result.events.filter((kind: string) => kind === "assistant")).toHaveLength(1);

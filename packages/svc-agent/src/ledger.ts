@@ -46,7 +46,21 @@ export function parseToolResult(rawResultText: string, isError: boolean): unknow
   }
 }
 
-export function toolResultPayload(entry: EntryRecord): unknown {
+export function toolResultReference(entry: EntryRecord, synced?: Set<string>) {
+  const msg = entry.model?.[0];
+  if (!ToolResultEntry.is(entry) || msg?.role !== "toolResult" || isPrivateMemoryTool(msg.toolName)) return;
+  return {
+    durableConversation: Number(entry.conversationId),
+    entryId: Number(entry.id),
+    callId: msg.toolCallId,
+    tool: msg.toolName,
+    ...(msg.isError ? { isError: true } : {}),
+    ...(synced?.delete(msg.toolCallId) ? { memorySynced: true } : {}),
+    ...(asObject(toolResultPayload(entry))?.published === true ? { published: true } : {}),
+  };
+}
+
+function toolResultPayload(entry: EntryRecord): unknown {
   const msg = entry.model?.[0];
   if (!ToolResultEntry.is(entry) || msg?.role !== "toolResult") throw new SvcFailure("none", "Tool result unavailable.");
   if (isPrivateMemoryTool(msg.toolName)) return { ok: !msg.isError };

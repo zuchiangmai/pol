@@ -58,20 +58,28 @@ const { provider, runner } = agentProvider({
 const harness = runner.ensureHarness();
 const kill = () => process.kill(process.pid, "SIGKILL");
 if (action === "interrupt") {
-  if (stage === "missing") {
+  if (stage === "missing" || stage.startsWith("result")) {
     const append = store.appendEvent.bind(store);
     store.appendEvent = (job, kind, payload, at) =>
-      kind === "user" ? { seq: 1, kind, data: JSON.stringify(payload), at } : append(job, kind, payload, at);
+      kind === (stage === "missing" ? "user" : "tool_result")
+        ? { seq: 1, kind, data: JSON.stringify(payload), at }
+        : append(job, kind, payload, at);
   }
   let queued = 0;
   harness.observeCommits({
     advance: ({ changes }) => {
       for (const c of changes) {
         if (c.type === "submission" && c.value.status === "done") {
-          if (stage === "answer" || stage === "missing" || (stage === "child" && c.value.requestId?.startsWith("child:"))) kill();
+          if (
+            stage === "result" ||
+            stage === "answer" ||
+            stage === "missing" ||
+            (stage === "child" && c.value.requestId?.startsWith("child:"))
+          )
+            kill();
         }
         if (
-          stage === "shown" &&
+          (stage === "shown" || stage === "resultShown") &&
           c.type === "entry" &&
           DisplayEntry.is(c.value) &&
           c.value.data.kind === "assistant" &&
