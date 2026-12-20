@@ -1321,15 +1321,16 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
   }
 
   const reportTitle = (typeof parsed?.title === "string" && parsed.title.trim() ? parsed.title.trim() : d.title).slice(0, 120);
-  const reportText = (
+  const reportText =
     typeof parsed?.text === "string" && parsed.text.trim()
       ? parsed.text.trim()
       : typeof parsed?.markdown === "string" && parsed.markdown.trim()
         ? parsed.markdown.trim()
         : !parsed && d.body.trim()
           ? d.body.trim()
-          : d.summary.trim()
-  ).slice(0, 20_000);
+          : parsed?.garden === true || parsed?.activity
+            ? d.summary.trim()
+            : "";
   const reportTags = Array.isArray(parsed?.tags)
     ? parsed.tags
         .filter((t): t is string => typeof t === "string" && t.trim() !== "")
@@ -1339,7 +1340,7 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
   return {
     kind: "report",
     title: reportTitle || "Report",
-    text: reportText || reportTitle || "Report",
+    text: reportText,
     tags: reportTags,
     ...(parsed?.activity ? { activity: parsed.activity } : {}),
   };

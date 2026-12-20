@@ -37,7 +37,17 @@ function cachedTask(job: string, bot = "pol", owner = ME, media = false): ValueM
       { seq: 1, kind: "user", data: JSON.stringify(file), at: NOW - 2 },
       { seq: 2, kind: "steer", data: JSON.stringify(file), at: NOW - 1 },
     ],
-    deliverables: [{ id: "draft", kind: "report", title: job, summary: "", body: "{}", createdAt: NOW, blobs: [] }],
+    deliverables: [
+      {
+        id: "draft",
+        kind: "report",
+        title: job,
+        summary: "Outline",
+        body: job === "today" ? JSON.stringify({ markdown: "x".repeat(20_000) + "🙂 Last line." }) : "{}",
+        createdAt: NOW,
+        blobs: [],
+      },
+    ],
   };
 }
 
@@ -192,6 +202,7 @@ test("Library filters files, shows source messages and opens a previous page wit
     expect(box.querySelector(".dm-file-open")?.textContent).toContain("today");
     await click(".dm-file-open");
     await vi.waitFor(() => expect(box.querySelector(".dm-article-title")?.textContent).toBe("today"));
+    expect(box.querySelector(".dm-article .dm-md")?.textContent?.endsWith("🙂 Last line.")).toBe(true);
     expect(state().active?.job).toBe(active);
     await click(".dm-canvas-pane .dm-drawer-top button");
     await vi.waitFor(() => expect(box.querySelectorAll(".dm-library-entry")).toHaveLength(8));

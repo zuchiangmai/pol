@@ -193,7 +193,18 @@ function DeliverableAttachmentCard({
       </button>
     );
   }
-  const subtitle = preview.kind === "bulletin_notice" || preview.kind === "report" ? preview.text.slice(0, 140) : deliverable.summary;
+  const missing = preview.kind === "report" && !preview.text && !surface;
+  const summary =
+    preview.kind === "report"
+      ? deliverable.summary.trim() || preview.text
+      : preview.kind === "bulletin_notice"
+        ? preview.text
+        : deliverable.summary;
+  const subtitle = missing
+    ? t("Unavailable")
+    : summary.length > 140
+      ? `${summary.slice(0, 140).replace(/[\uD800-\uDBFF]$/, "")}…`
+      : summary;
 
   const navSpec =
     latestReceipt && latestReceipt.target !== "plugin_command"
@@ -266,7 +277,7 @@ function DeliverableAttachmentCard({
             </button>
           ) : null}
 
-          {(deliverable.kind === "archive_batch" || deliverable.kind === "report") && !cityClosed ? (
+          {(deliverable.kind === "archive_batch" || deliverable.kind === "report") && !cityClosed && !missing ? (
             <button type="button" className="dm-pill-btn dm-pill-primary" disabled={busy} onClick={() => void handleAdopt("archive_item")}>
               {t("Sign to Archive")}
             </button>
@@ -1059,7 +1070,7 @@ export function HomeChatStage({
                       kind="file"
                       key={messageKey}
                       fileName={turn.deliverable.title}
-                      text={deliverableToMarkdown(turn.deliverable)}
+                      text={() => deliverableToMarkdown(turn.deliverable)}
                       {...actions}
                     >
                       <DeliverableAttachmentCard

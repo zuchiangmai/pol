@@ -199,6 +199,7 @@ export function PaperCanvasPane({
   }>();
   const preview = useMemo(() => previewDeliverable(deliverable), [deliverable]);
   const surface = preview.kind === "report" ? readActivity(preview.activity, deliverable.id) : undefined;
+  const missing = preview.kind === "report" && !preview.text && !surface;
   const matchingReceipts = receipts.filter((r) => r.job === job && r.deliverableId === deliverable.id);
   const latestReceipt = matchingReceipts[0];
   const hasZuPost = useZuPostExtension();
@@ -480,7 +481,7 @@ export function PaperCanvasPane({
                 <h2 className="dm-article-title" dir="auto">
                   {preview.title}
                 </h2>
-                <Markdown text={preview.text} onNavigate={go} t={t} />
+                {missing ? <p role="status">{t("Unavailable")}</p> : <Markdown text={preview.text} onNavigate={go} t={t} />}
                 {surface ? <GeneratedSurface surface={surface} /> : null}
                 {preview.tags.length > 0 ? (
                   <div className="dm-acts">
@@ -497,7 +498,7 @@ export function PaperCanvasPane({
         )}
       </div>
 
-      {actionCard ? null : (
+      {actionCard || missing ? null : (
         <>
           {hasZuPost && (zuPostStatus.inspections.length > 0 || zuPostStatus.published.length > 0) ? (
             <div className="dm-zupost-bar">
