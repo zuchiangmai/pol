@@ -124,9 +124,7 @@ export class JobControls {
           migrated = true;
         }
         const records = migrated ? await pi.load() : loaded;
-        for (const [key, state] of records) {
-          const events = await pi.events(key, 0);
-          if (events.length !== state.seq || events.some((e, i) => e.seq !== i + 1)) throw new Error("Incomplete Pi conversation history.");
+        for (const [key, { state, rows: events }] of records) {
           owner.records.set(key, { state, rows: events, committed: owner.pending });
           const job = state.job;
           const home = pi.home(key);
@@ -189,7 +187,7 @@ export class JobControls {
         if (migrated) {
           for (const { events, ...legacy } of readLegacyJobs(db)) {
             if (
-              !isDeepStrictEqual(records.get(legacy.job.id), { ...legacy, seq: events.length }) ||
+              !isDeepStrictEqual(records.get(legacy.job.id)?.state, { ...legacy, seq: events.length }) ||
               !isDeepStrictEqual(
                 owner.records.get(legacy.job.id)?.rows,
                 events.map((e) => ({ ...e, data: JSON.stringify(JSON.parse(e.data)) })),

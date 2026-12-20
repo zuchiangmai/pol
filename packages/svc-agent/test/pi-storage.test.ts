@@ -6,8 +6,8 @@ import { DatabaseSync } from "node:sqlite";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { type ConversationId, createSession, defineDocFamily, type JsonObject, StorageRequestError } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { expect, onTestFinished, test } from "vitest";
-import { ThreadDoc } from "../src/pi-control.ts";
+import { expect, onTestFinished, test, vi } from "vitest";
+import { createControl, ThreadDoc } from "../src/pi-control.ts";
 import { PolSessionMetaDoc } from "../src/pi-extensions.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 
@@ -129,6 +129,68 @@ test("metadata and execution commits share the Pi allocator", async () => {
     await store.close();
   }
 });
+test("a paged Pi history resolves all delivery references without a separate read per entry", async () => {
+  const path = database();
+  const store = await AgentStore.open(path);
+  const { job } = store.createJob(input);
+  const deliveries = Array.from({ length: 140 }, (_, i) => ({
+    id: String(i),
+    kind: "report" as const,
+    title: "Revision",
+    summary: "Ready",
+    body: `Content ${i}`,
+    createdAt: 2 + i,
+  }));
+  try {
+    store.transaction(() => {
+      for (const item of deliveries) store.addDeliverable(job.id, item, item.createdAt);
+      store.saveCheckpointState(job.id, 1, { plan: [], deliverables: deliveries, workspaceArchive: false });
+    });
+    await store.persist();
+    const storage = await store.openDurableStorage();
+    const read = vi.spyOn(storage, "entry");
+    const pages = vi.spyOn(storage, "scanEntries");
+    const projection = createControl(storage, store.runtime.harness);
+    await projection.load();
+    expect(read.mock.calls.length).toBe(0);
+    expect(pages.mock.calls.length).toBe(2);
+  } finally {
+    await store.close();
+  }
+  const restored = await AgentStore.open(path);
+  try {
+    expect(restored.getJob(job.id)?.deliverables).toEqual(deliveries);
+    expect(restored.getCheckpointState(job.id, 1)?.deliverables).toEqual(deliveries);
+    expect(restored.eventsAfter(job.id, 128).map((e) => e.seq)).toEqual(Array.from({ length: 13 }, (_, i) => 129 + i));
+  } finally {
+    await restored.close();
+  }
+});
+
+test.each(["another conversation", "another event kind"])("a display reference cannot read from %s", async (source) => {
+  const path = database();
+  const store = await AgentStore.open(path);
+  try {
+    const { job } = store.createJob(input);
+    const other = store.createJob({ ...input, asker: "peer", clientId: "two", ask: "Private" }).job;
+    store.savePlan(job.id, [], 3);
+    await store.persist();
+    const home = await store.homeConversation(job.id);
+    const peer = await store.homeConversation(other.id);
+    if (!home || !peer) throw new Error("Missing conversation.");
+    await store.runtime.harness.commit(async (tx) => {
+      const ref = await tx.latestEntryId(source === "another conversation" ? peer : home);
+      if (!ref) throw new Error("Missing entry.");
+      const doc = await tx.doc(ThreadDoc, home);
+      const state = doc.state as JsonObject;
+      (state.job as JsonObject).ask = ref;
+    }, ctx);
+  } finally {
+    await store.close();
+  }
+  await expect(AgentStore.open(path).then((next) => next.close())).rejects.toThrow("Invalid Pi job reference.");
+});
+
 async function previousJob(broken?: string) {
   const path = database();
   mkdirSync(join(path, "..", "agent"), { recursive: true });

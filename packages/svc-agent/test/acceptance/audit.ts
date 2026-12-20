@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
-import { openControlReader } from "../../src/control-reader.ts";
+import { readControlHistory } from "../../src/control-reader.ts";
 
 interface AuditOptions {
   readonly city: string;
@@ -109,7 +109,7 @@ function quantiles(values: number[]) {
   return { n: values.length, p50: at(0.5), p95: at(0.95) };
 }
 
-async function cohort(host: Awaited<ReturnType<typeof openControlReader>>, db: DatabaseSync, city: string, start: number, end: number) {
+function cohort(host: Awaited<ReturnType<typeof readControlHistory>>, db: DatabaseSync) {
   const states: Record<string, number> = {};
   const finished: number[] = [],
     first: number[] = [],
@@ -120,13 +120,16 @@ async function cohort(host: Awaited<ReturnType<typeof openControlReader>>, db: D
     drafts = 0,
     resumed = 0,
     resumedVerified = 0;
-  for (const job of host.jobs(city)) {
-    if (!job.taskId || job.createdAt < start || job.createdAt >= end) continue;
+  for (const {
+    state: { job },
+    rows,
+  } of host.values()) {
+    if (!job?.taskId) continue;
     ids.push(job.taskId);
     let requestedAt: number | undefined, finishedAt: number | undefined, firstDraft: number | undefined;
     let continued = false,
       outputs = 0;
-    for (const { kind, at, data } of await host.eventsAfter(job.id, 0)) {
+    for (const { kind, at, data } of rows) {
       if (kind === "approval_req") requestedAt = Math.max(requestedAt ?? at, at);
       if (kind === "approval_res") {
         continued = true;
@@ -187,27 +190,23 @@ export async function audit(opts: AuditOptions) {
   const end = date.setUTCMonth(date.getUTCMonth() + 1);
   const ledger = new DatabaseSync(opts.quota, { readOnly: true });
   try {
-    const host = await openControlReader(opts.root);
-    try {
-      ledger.exec("pragma query_only=on; begin");
-      const breakdown = ledger
-        .prepare(`${charges}
+    const host = await readControlHistory(opts.root, opts.city, start, end);
+    ledger.exec("pragma query_only=on; begin");
+    const breakdown = ledger
+      .prepare(`${charges}
         select service,purpose,count(*) attempts,sum(net) net,sum(held) held,sum(pending) pending,
         sum(input) input,sum(output) output,sum(hit) cacheRead,sum(creation) cacheWrite,sum(reasoning) reasoning,sum(units) units,
         sum(request_bytes) requestBytes,sum(result_bytes) toolBytes,sum(definition_bytes) definitionBytes,
         sum(message_bytes) messageBytes,sum(image_bytes) imageBytes
         from charges left join ai_inputs on call_id=charges.id where month=? group by service,purpose order by service,purpose`)
-        .all(month);
-      return {
-        month: opts.month,
-        calendar: calendar(ledger, month, opts.now ?? Date.now()),
-        breakdown,
-        cohort: await cohort(host, ledger, opts.city, start, end),
-        supplier: compare(ledger, month, opts.invoice),
-      };
-    } finally {
-      await host.close();
-    }
+      .all(month);
+    return {
+      month: opts.month,
+      calendar: calendar(ledger, month, opts.now ?? Date.now()),
+      breakdown,
+      cohort: cohort(host, ledger),
+      supplier: compare(ledger, month, opts.invoice),
+    };
   } finally {
     ledger.close();
   }
