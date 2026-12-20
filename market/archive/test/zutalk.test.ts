@@ -160,7 +160,10 @@ test("a public deck cannot reveal a private recording through a range, export, o
   device.seed(ADA, { type: "arc/deck", key: "deck", to: CITY, body: { title: "Slides", pages: 1, files: [], take: takeRef } });
   expect(await api.commands.index.run({})).toMatchObject({ ok: true, data: { count: 1, items: [{ ref: deck }] } });
   expect(await api.commands.readRange.run({ ref: deck, part: "transcript" })).toMatchObject({ ok: false, error: { code: "forbidden" } });
-  expect(await api.commands.search.run({ query: "Hello", quick: true })).toMatchObject({ ok: true, data: { lines: [] } });
+  expect(await api.commands.search.run({ query: "Hello", quick: true })).toMatchObject({
+    ok: true,
+    data: { lines: [], incomplete: false },
+  });
   await device.settle();
   expect(reads).toEqual([]);
   await api.loadTapes([takeRef]);
@@ -189,7 +192,10 @@ test("quick search returns titles while a transcript is pending and publishes th
   onTestFinished(source.subscribe(() => snapshots.push(source.getSnapshot())));
   const first = api.commands.search.run({ query: "review", quick: true });
   await device.settle();
-  expect(await Promise.race([first, "pending"])).toMatchObject({ ok: true, data: { items: [{ title: take.title }], lines: [] } });
+  expect(await Promise.race([first, "pending"])).toMatchObject({
+    ok: true,
+    data: { items: [{ title: take.title }], lines: [], incomplete: true },
+  });
   expect(source.getSnapshot().loadingTranscripts).toBe(true);
   expect(await api.commands.search.run({ query: "Hello", quick: true })).toMatchObject({ ok: true, data: { lines: [] } });
   expect(reads).toEqual([text.cid]);
@@ -197,7 +203,10 @@ test("quick search returns titles while a transcript is pending and publishes th
   await device.settle();
   expect(snapshots.at(-1)?.loadingTranscripts).toBeFalsy();
   expect(snapshots.at(-1)?.tapes.get(`${ADA}~${KEY}`)?.segs).toHaveLength(2);
-  expect(await api.commands.search.run({ query: "Hello", quick: true })).toMatchObject({ ok: true, data: { lines: [{ text: "Hello" }] } });
+  expect(await api.commands.search.run({ query: "Hello", quick: true })).toMatchObject({
+    ok: true,
+    data: { lines: [{ text: "Hello" }], incomplete: false },
+  });
   expect(reads).toEqual([text.cid]);
 });
 
@@ -224,5 +233,41 @@ test("audio readRange without part, show, and search hydrate the recording trans
   onTestFinished(() => searched.device.dispose());
   searched.device.seed(ADA, { type: "tape/take", key: KEY, to: CITY, at: now - 50_000, body: take });
   const hits = await searched.api.commands.search.run({ query: "Thanks" });
-  expect(hits).toMatchObject({ ok: true, data: { lines: [{ text: "Thanks" }] } });
+  expect(hits).toMatchObject({
+    ok: true,
+    data: { lines: [{ text: "Thanks", t: 1000, ref, version, href: expect.stringMatching(/\?t=1$/) }] },
+  });
+  if (!hits.ok || !hits.data.lines[0]) throw new Error("Missing transcript hit");
+  const line = hits.data.lines[0];
+  const range = await searched.api.commands.readRange.run({ ref: line.ref, version: line.version, fromMs: line.t });
+  expect(range).toMatchObject({ ok: true, data: { content: expect.stringContaining("Thanks") } });
+  expect(JSON.stringify(range)).not.toContain("Hello");
+});
+
+test("a recording merged into a Replay returns a single time link in global search", async ({ onTestFinished }) => {
+  const { device, api } = open();
+  onTestFinished(() => device.dispose());
+  const ref = `${CITY}~slides`;
+  device.seed(ADA, { type: "tape/take", key: KEY, to: CITY, body: take });
+  device.seed(CITY, {
+    type: "arc/deck",
+    key: "slides",
+    to: CITY,
+    body: { title: "Review", pages: 1, event: EVENT_REF, files: [], take: `${ADA}~${KEY}` },
+  });
+  const hits = await api.commands.search.run({ query: "Thanks" });
+  expect(hits).toMatchObject({ ok: true, data: { lines: [{ ref, t: 1000, href: expect.stringMatching(/\?t=1$/) }] } });
+});
+
+test("search follows one cursor across material hits and recording lines of different lengths", async ({ onTestFinished }) => {
+  const { device, api } = open();
+  onTestFinished(() => device.dispose());
+  device.seed(ADA, { type: "tape/take", key: KEY, to: CITY, body: take });
+  device.seed(ADA, { type: "arc/item", key: "hi", to: CITY, body: { kind: "note", title: "Hello", text: "Hello" } });
+  const first = await api.commands.search.run({ query: "h", limit: 1 });
+  expect(first).toMatchObject({ ok: true, data: { items: [{ title: "Hello" }], lines: [{ t: 0 }], nextCursor: "1", hasMore: true } });
+  expect(await api.commands.search.run({ query: "h", limit: 1, cursor: "1" })).toMatchObject({
+    ok: true,
+    data: { items: [], lines: [{ t: 1000 }], hasMore: false },
+  });
 });

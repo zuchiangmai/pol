@@ -50,7 +50,7 @@ import {
 } from "./composition.ts";
 import { eventBlocks, hasArticle, materialKind } from "./event-materials.ts";
 import { pairedArticleBlockOf } from "./fold.ts";
-import type { ArcCard, ArcFlip, Archive, ArcKind, ArcMarkTo, ArcNewItem, ArcSharer, Block, Chan, TranscriptMode } from "./model.ts";
+import type { ArcCard, ArcFlip, Archive, ArcMarkTo, ArcNewItem, ArcSharer, Block, Chan, TranscriptMode } from "./model.ts";
 import { PREVIEW_PAGES } from "./model.ts";
 import { formatTranscriptExport, orderedChannelBlocks, parseIntakeText, queryRecordingOptions, wallKindOf } from "./query.ts";
 import { blockHrefOf, chanHref, eventMatsHref } from "./routes.ts";
@@ -142,11 +142,12 @@ const anyDefinedSchema: Schema<unknown> = {
   field: { type: "any" },
 };
 
-function parseCursorOffset(cursor: string | undefined, totalLen: number): number {
+function parseCursorOffset(cursor: string | undefined): number | undefined {
   const trimmed = cursor?.trim() ?? "";
   if (trimmed === "") return 0;
   const match = /^(?:offset:)?(\d+)$/.exec(trimmed);
-  return match ? Math.min(totalLen, Number.parseInt(match[1] ?? "0", 10)) : totalLen;
+  const offset = Number(match?.[1]);
+  return Number.isSafeInteger(offset) ? offset : undefined;
 }
 
 function paginateItems<T>(
@@ -159,7 +160,7 @@ function paginateItems<T>(
   let start = 0;
   if (trimmed !== "") {
     const matched = keyOf ? all.findIndex((item) => keyOf(item) === trimmed) : -1;
-    start = matched >= 0 ? matched + 1 : parseCursorOffset(trimmed, all.length);
+    start = matched >= 0 ? matched + 1 : (parseCursorOffset(trimmed) ?? all.length);
   }
   if (limit === undefined && trimmed === "") {
     return { items: all };
@@ -522,10 +523,35 @@ const indexArgs = s.object({
   cursor: s.optional(s.doc(s.text(), "Exact nextCursor from archive.index with the same filters")),
 });
 
-const indexItem = s.object({
+const materialTarget = {
   id: s.text(),
   ref: s.text(),
   version: s.text(),
+  href: s.text(),
+};
+
+const searchTarget = {
+  ...materialTarget,
+  code: s.string(),
+  title: s.string(),
+};
+
+const searchItem = s.object({
+  ...searchTarget,
+  kind: s.oneOf(...ARC_BLOCK_KINDS),
+  channelId: s.optional(s.string()),
+  channelTitle: s.optional(s.string()),
+  snippet: s.optional(s.string()),
+});
+
+const searchLine = s.object({
+  ...searchTarget,
+  t: s.doc(s.int(), "Recording position in milliseconds. Pass as fromMs to archive.readRange."),
+  text: s.string(),
+});
+
+const indexItem = s.object({
+  ...materialTarget,
   kind: s.oneOf(...ARC_BLOCK_KINDS),
   title: s.string(),
   by: s.string(),
@@ -541,8 +567,8 @@ const indexItem = s.object({
 
 const rangePart = s.oneOf("body", "article", "transcript", "link");
 const rangeArgs = s.object({
-  ref: s.doc(s.text(), "Full archive reference or ID returned by archive.index"),
-  version: s.optional(s.doc(s.text(), "Expected source version from archive.index or the previous range")),
+  ref: s.doc(s.text(), "Full archive reference or ID returned by archive.index or archive.search"),
+  version: s.optional(s.doc(s.text(), "Expected source version from archive.index, archive.search or the previous range")),
   part: s.optional(s.doc(rangePart, "Read the body by default, a deck article, a standalone or recorded transcript, or cached link text")),
   chapter: s.optional(s.doc(s.int(), "One-based chapter of a deck article")),
   page: s.optional(s.doc(s.int(), "One-based slide number in a deck article")),
@@ -633,6 +659,7 @@ function indexPage(snap: Archive, args: Infer<typeof indexArgs>) {
     if (!start || start === blocks.length) return invalid("cursor", "Invalid archive cursor.", retry);
   }
   const items: Infer<typeof indexItem>[] = [];
+  const codes = blockCodeMap(snap);
   const head = { snapshot, syncing: snap.syncing === true, ...(channelId ? { channelId } : {}) };
   let bytes = utf8(JSON.stringify(head)).length;
   let nextCursor: string | undefined;
@@ -658,6 +685,7 @@ function indexPage(snap: Archive, args: Infer<typeof indexArgs>) {
       state,
       pending,
       version: versionOf(b, snap, denied),
+      href: blockHrefOf(snap, id, undefined, undefined, codes),
       ...(b.incomplete ? { incomplete: true } : {}),
       private: b.private,
       ...(summary ? { summary } : {}),
@@ -1044,73 +1072,44 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         }),
     }),
     search: cmd({
-      doc: "Search archive materials and recording transcripts locally.",
+      doc: "Search local materials and transcripts. Open href at the match, or pass ref and version to archive.readRange. For transcript lines use t as fromMs.",
       effect: "read",
       args: s.object({
         query: s.optional(s.doc(s.string(256), "Search query string")),
         channel: s.optional(s.doc(s.string(256), "Optional channel ID, short code, or slug to narrow search")),
         quick: s.optional(s.doc(s.boolean(), "Return available matches while missing transcripts load in the background")),
-        limit: s.optional(s.doc(s.int(), "Maximum hits per section")),
-        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
+        limit: s.optional(s.doc(s.int(), "Positive maximum hits per section, default 100")),
+        cursor: s.optional(s.doc(s.string(256), "Use nextCursor with the same search filters")),
       }),
       ret: s.object({
         query: s.string(),
-        items: s.array(
-          s.object({
-            id: s.string(),
-            code: s.string(),
-            kind: s.oneOf(...ARC_BLOCK_KINDS),
-            title: s.string(),
-            channelId: s.optional(s.string()),
-            channelTitle: s.optional(s.string()),
-            snippet: s.optional(s.string()),
-          }),
-        ),
-        lines: s.array(
-          s.object({
-            id: s.string(),
-            code: s.string(),
-            title: s.string(),
-            t: s.int(),
-            text: s.string(),
-          }),
-        ),
+        items: s.array(searchItem),
+        lines: s.array(searchLine),
+        syncing: s.boolean(),
+        incomplete: s.doc(s.boolean(), "Some text is unavailable. Retry without quick after sync before concluding there are no matches."),
+        hasMore: s.boolean(),
         nextCursor: s.optional(s.string()),
       }),
+      errs: { invalid: "Invalid cursor or limit.", not_found: "Channel not found." },
       run: (args) =>
         guard("Check local storage and retry archive.search.", async () => {
-          const snap = await ops.readArchive(args.quick ? "index" : undefined);
-          const q = (args.query ?? "").trim();
-          const allItems: {
-            readonly id: string;
-            readonly code: string;
-            readonly kind: ArcKind;
-            readonly title: string;
-            readonly channelId?: string;
-            readonly channelTitle?: string;
-            readonly snippet?: string;
-          }[] = [];
-          const allLines: {
-            readonly id: string;
-            readonly code: string;
-            readonly title: string;
-            readonly t: number;
-            readonly text: string;
-          }[] = [];
-          if (q === "") return { ok: true, data: { query: "", items: allItems, lines: allLines } };
-          const needle = q.toLowerCase();
-          const codes = blockCodeMap(snap);
-          let pool: Block[];
-          if (args.channel !== undefined && args.channel.trim() !== "") {
-            const chan = resolveChannel(args.channel, snap);
-            if (!chan) return notFound("channel", "Run archive.channels to list available channels.", "Channel not found.");
-            pool = orderedChannelBlocks(snap, chan);
-          } else {
-            pool = [...snap.blocks.values()].filter((b) => b.may.see).sort((a, b) => b.at - a.at);
-          }
+          const limit = args.limit ?? 100;
+          if (limit < 1) return invalid("limit", "Choose a positive limit.", "Use a positive limit or omit it.");
+          const start = parseCursorOffset(args.cursor);
+          const badCursor = () => invalid("cursor", "Invalid search cursor.", "Restart archive.search without a cursor.");
+          if (start === undefined) return badCursor();
+          const q = args.query?.trim() ?? "";
+          const items: Infer<typeof searchItem>[] = [];
+          const lines: Infer<typeof searchLine>[] = [];
+          const snap = await ops.readArchive(args.quick || !q ? "index" : undefined);
+          if (!q) return { ok: true, data: { query: q, items, lines, syncing: !!snap.syncing, incomplete: false, hasMore: false } };
+          const filter = args.channel ? { channel: args.channel } : {};
+          const missingChannel = () => notFound("channel", "Run archive.channels to list available channels.", "Channel not found.");
+          const selection = matchingBlocks(snap, filter);
+          if (!selection) return missingChannel();
           const denied = restrictedRecordings(snap);
           const missing = new Set<string>();
-          for (const b of pool) {
+          for (const b of selection.items) {
             if ((b.kind === "audio" || b.kind === "deck") && b.take && !denied.has(b.take) && !snap.tapes.get(b.take)?.segs.length)
               missing.add(b.take);
           }
@@ -1118,59 +1117,73 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           const view =
             !args.quick && missing.size
               ? await ops
-                  .loadTapes()
+                  .loadTapes([...missing])
                   .then(() => ops.readArchive("index"))
                   .catch(() => snap)
               : snap;
-          for (const b of pool) {
-            const code = codes.get(b.id) ?? shortCodeOfId(b.id, codes);
+          const pool = view === snap ? selection : matchingBlocks(view, filter);
+          if (!pool) return missingChannel();
+          const restricted = view === snap ? denied : restrictedRecordings(view);
+          const codes = blockCodeMap(view);
+          const needle = q.toLowerCase();
+          let incomplete = false;
+          let itemCount = 0;
+          let lineCount = 0;
+          for (const b of pool.items) {
+            let cached: Pick<Infer<typeof searchItem>, keyof typeof searchTarget> | undefined;
+            const target = () =>
+              (cached ??= {
+                id: b.id,
+                ref: b.ref,
+                code: codes.get(b.id) ?? shortCodeOfId(b.id, codes),
+                title: b.title,
+                version: versionOf(b, view, restricted),
+                href: blockHrefOf(view, b.id, undefined, undefined, codes),
+              });
             const firstChanId = b.in[0]?.chan;
             const firstChan = firstChanId ? view.chans.get(firstChanId) : undefined;
             const descriptions = [b.body, b.desc, ...creatorTerms(b), ...catalogFields(b.catalog)];
             const fields = [b.title, ...descriptions, b.site, firstChan?.title ?? ""];
-            if (fields.some((f) => f.toLowerCase().includes(needle))) {
+            if (b.incomplete) incomplete = true;
+            const matches = fields.some((f) => f.toLowerCase().includes(needle));
+            if (matches) itemCount++;
+            if (matches && itemCount > start && items.length < limit) {
               const snippetSrc = descriptions.find((f) => f.toLowerCase().includes(needle)) ?? "";
-              allItems.push({
-                id: b.id,
-                code,
+              items.push({
+                ...target(),
                 kind: b.kind,
-                title: b.title,
                 ...(firstChan ? { channelId: firstChan.id, channelTitle: firstChan.title } : {}),
                 ...(snippetSrc
                   ? { snippet: snippetSrc.slice(Math.max(0, snippetSrc.toLowerCase().indexOf(needle) - 40)).slice(0, 160) }
                   : {}),
               });
             }
-            if ((b.kind === "audio" || b.kind === "deck") && b.take && !denied.has(b.take)) {
+            if ((b.kind === "audio" || b.kind === "deck") && b.take && !restricted.has(b.take)) {
               const tape = view.tapes.get(b.take);
-              if (tape) {
-                for (const seg of tape.segs) {
-                  if (seg.text.toLowerCase().includes(needle)) {
-                    allLines.push({
-                      id: b.id,
-                      code,
-                      title: b.title,
-                      t: seg.t,
-                      text: seg.text,
-                    });
-                  }
-                }
+              if (!tape) continue;
+              if (tape.text && !tape.segs.length) incomplete = true;
+              for (const seg of tape.segs) {
+                if (!seg.text.toLowerCase().includes(needle)) continue;
+                lineCount++;
+                if (lineCount <= start || lines.length === limit) continue;
+                const hit = target();
+                lines.push({ ...hit, href: `${hit.href}?t=${seg.t / 1000}`, t: seg.t, text: seg.text });
               }
             }
           }
-          const maxLen = Math.max(allItems.length, allLines.length);
-          const start = parseCursorOffset(args.cursor, maxLen);
-          const cap = args.limit !== undefined ? Math.max(0, Math.trunc(args.limit)) : 100;
-          const items = cap === 0 ? [] : allItems.slice(start, start + cap);
-          const lines = cap === 0 ? [] : allLines.slice(start, start + cap);
-          const hasMore = cap > 0 && (start + items.length < allItems.length || start + lines.length < allLines.length);
+          const total = Math.max(itemCount, lineCount);
+          if (start > 0 && start >= total) return badCursor();
+          const hasMore = start + limit < total;
           return {
             ok: true,
             data: {
               query: q,
               items,
               lines,
-              ...(hasMore ? { nextCursor: String(start + cap) } : {}),
+              syncing: !!view.syncing,
+              incomplete,
+              hasMore,
+              ...(hasMore ? { nextCursor: String(start + limit) } : {}),
             },
           };
         }),
