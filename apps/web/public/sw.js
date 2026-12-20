@@ -118,7 +118,7 @@ async function isPolShell(res) {
 
 async function isSharedShell(res) {
   const html = await readShellHtml(res);
-  return typeof html === "string" && html.includes('id="app"') && !isRoutePreviewHtml(html);
+  return typeof html === "string" && html.includes('id="app"') && !html.includes("data-pol-ssr") && !isRoutePreviewHtml(html);
 }
 
 async function fetchAndCacheShell(cache) {

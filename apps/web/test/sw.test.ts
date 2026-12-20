@@ -1378,12 +1378,17 @@ test("personal /@handle and route preview pages keep their own head, never poiso
   expect(await stored.get(`${origin}/`)?.clone().text()).toBe(cityShell);
 
   expect(await navigate("/")).toBe(cityShell);
+  const ssrPoisonedHome =
+    '<!doctype html><head><title>ZuChiangMai</title><link rel="canonical" href="https://zuchiangmai.com/"></head><body><main id="app"><article data-pol-ssr="1"><h1>ZuChiangMai</h1></article></main></body>';
+  stored.set(`${origin}/`, htmlRes(ssrPoisonedHome));
+  expect(await navigate("/")).toBe(cityShell);
+  expect(await stored.get(`${origin}/`)?.clone().text()).toBe(cityShell);
   expect(await navigate("/events/longevity-talk", "reload")).toBe(eventPreviewHtml);
   expect(await stored.get(`${origin}/`)?.clone().text()).toBe(cityShell);
 
   offline = true;
   expect(await navigate("/@ivanmorgunov")).toBe(cityShell);
-});
+}, 15_000);
 
 const bootScript = "/assets/city-shell-B7fNR51Y.js";
 const bootStyle = "/assets/boot-shell-ZZzz1234.css";
