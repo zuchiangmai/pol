@@ -1240,39 +1240,84 @@ test("the language menu lists the languages kept, and heads the ones the city's 
   expect(chips).toContain("ja");
 });
 
-test("translating into a new language asks first, naming the city's AI and the language; cancelling sends nothing", async () => {
+const toggleLanguage = async (lang: string) =>
+  act(async () => document.body.querySelector<HTMLButtonElement>(`.ar-lang-chip[lang="${lang}"]`)?.click());
+
+test("selecting languages is reversible, and only Translate sends the confirmed choices to the city's AI", async () => {
   const translateTake = vi.fn(async () => ({ done: 2, total: 2 }));
   const onLang = vi.fn();
   const toast = vi.fn();
   const box = mount(<TranslateBar w={WORLD} tp={TAPE} lang="" onLang={onLang} translateTake={translateTake} toast={toast} t={t} />);
-  await act(async () => {
-    (box.querySelector(".ar-lang-btn") as HTMLButtonElement).click();
-  });
-  await act(async () => {
-    (document.body.querySelector('.ar-lang-chip[lang="ja"]') as HTMLButtonElement).click();
-  });
+  const toggle = () => act(async () => box.querySelector<HTMLButtonElement>(".ar-lang-btn")?.click());
+  await toggle();
+  expect(buttonNamed("翻译")?.disabled).toBe(true);
+  await toggleLanguage("ja");
+  expect(document.body.querySelector('.ar-lang-chip[lang="ja"]')?.getAttribute("aria-pressed")).toBe("true");
+  expect(document.body.querySelector(".ar-lang-ai")?.textContent).toContain("转写稿将发送给本城的 AI");
+  expect(document.body.querySelector('[role="alertdialog"]')).toBeNull();
+  await toggle();
   expect(translateTake).not.toHaveBeenCalled();
   expect(onLang).not.toHaveBeenCalled();
-  expect(document.body.querySelector(".ui-alert-title")?.textContent).toBe("将转写稿翻译为日本語？");
-  expect(document.body.querySelector(".ui-alert-description")?.textContent).toBe("转写稿将发送给本城的 AI");
-  await act(async () => {
-    buttonNamed("取消")?.click();
-  });
-  expect(document.body.querySelector(".ui-alert-title")).toBeNull();
+  await toggle();
+  expect(buttonNamed("翻译")?.disabled).toBe(true);
+  await toggleLanguage("ja");
+  await toggleLanguage("de");
+  await toggleLanguage("th");
+  await toggleLanguage("de");
+  expect(document.body.querySelector('.ar-lang-chip[lang="de"]')?.getAttribute("aria-pressed")).toBe("false");
   expect(translateTake).not.toHaveBeenCalled();
-
-  await act(async () => {
-    (box.querySelector(".ar-lang-btn") as HTMLButtonElement).click();
-  });
-  await act(async () => {
-    (document.body.querySelector('.ar-lang-chip[lang="ja"]') as HTMLButtonElement).click();
-  });
-  await act(async () => {
-    buttonNamed("翻译")?.click();
-  });
+  await act(async () => buttonNamed("翻译")?.click());
+  expect(translateTake).toHaveBeenCalledTimes(2);
+  expect(translateTake).toHaveBeenNthCalledWith(1, TAPE.id, "ja", expect.any(Function), expect.any(AbortSignal));
+  expect(translateTake).toHaveBeenNthCalledWith(2, TAPE.id, "th", expect.any(Function), expect.any(AbortSignal));
+  expect(onLang).toHaveBeenCalledTimes(1);
   expect(onLang).toHaveBeenCalledWith("ja");
-  expect(translateTake).toHaveBeenCalledWith(TAPE.id, "ja", expect.any(Function), expect.any(AbortSignal));
-  expect(toast).toHaveBeenCalledWith("已翻译为日本語");
+  expect(toast).toHaveBeenCalledTimes(1);
+  expect(toast).toHaveBeenCalledWith(expect.stringContaining("日本語"));
+  expect(toast).toHaveBeenCalledWith(expect.stringContaining("ไทย"));
+  expect(document.body.querySelector(".ar-lang-pop")).toBeNull();
+});
+
+test("one article selection uses a common source, continues past errors and retries only unfinished targets", async () => {
+  const translateTake = vi
+    .fn(async () => ({ done: 2, total: 2 }))
+    .mockRejectedValueOnce(new Error("Offline"))
+    .mockResolvedValueOnce({ done: 1, total: 2 });
+  const onLang = vi.fn();
+  const toast = vi.fn();
+  const box = mount(
+    <TranslateBar
+      w={WORLD}
+      block={{ ...DECK_BLOCK, kind: "article" }}
+      manuscripts={new Map([["fr", EDITED]])}
+      lang="fr"
+      onLang={onLang}
+      translateTake={translateTake}
+      toast={toast}
+      t={t}
+    />,
+  );
+  await act(async () => box.querySelector<HTMLButtonElement>(".ar-lang-btn")?.click());
+  await toggleLanguage("ja");
+  await toggleLanguage("th");
+  await toggleLanguage("en");
+  expect(document.body.querySelector(".ar-lang-ai")?.textContent).toContain("这篇文章将发送给本城 AI");
+  await act(async () => buttonNamed("翻译")?.click());
+  expect(translateTake).toHaveBeenCalledTimes(3);
+  for (const code of ["ja", "th", "en"]) {
+    expect(translateTake).toHaveBeenCalledWith(DECK_BLOCK.id, code, expect.any(Function), expect.any(AbortSignal), "article", "fr");
+  }
+  expect(onLang).toHaveBeenCalledWith("en");
+  expect(toast).toHaveBeenCalledWith(expect.stringContaining("日本語"), true);
+  expect(toast).toHaveBeenCalledWith(expect.stringContaining("ไทย"), true);
+  await act(async () => buttonNamed("重试")?.click());
+  expect(document.body.querySelector('[role="alertdialog"]')?.textContent).toContain("日本語");
+  expect(document.body.querySelector('[role="alertdialog"]')?.textContent).not.toContain("English");
+  await act(async () => buttonNamed("翻译")?.click());
+  expect(translateTake).toHaveBeenCalledTimes(5);
+  expect(translateTake).toHaveBeenNthCalledWith(4, DECK_BLOCK.id, "ja", expect.any(Function), expect.any(AbortSignal), "article", "fr");
+  expect(translateTake).toHaveBeenNthCalledWith(5, DECK_BLOCK.id, "th", expect.any(Function), expect.any(AbortSignal), "article", "fr");
+  expect(buttonNamed("重试")).toBeUndefined();
 });
 
 test("partial transcript coverage or manuscript-only languages do not render a manual fill action", async () => {
@@ -1319,7 +1364,7 @@ test("partial transcript coverage or manuscript-only languages do not render a m
   expect(document.body.querySelector(".ar-lang-pop")?.textContent).not.toContain("补译");
 });
 
-test("a running translation shows its progress and stops on request, saying the finished lines are kept", async () => {
+test("a running batch shows its position, stops before the next language and keeps finished lines", async () => {
   let progress: ((done: number, total: number) => void) | undefined;
   let signal: AbortSignal | undefined;
   let finish: (() => void) | undefined;
@@ -1336,9 +1381,8 @@ test("a running translation shows its progress and stops on request, saying the 
   await act(async () => {
     (box.querySelector(".ar-lang-btn") as HTMLButtonElement).click();
   });
-  await act(async () => {
-    (document.body.querySelector('.ar-lang-chip[lang="ja"]') as HTMLButtonElement).click();
-  });
+  await toggleLanguage("ja");
+  await toggleLanguage("th");
   await act(async () => {
     buttonNamed("翻译")?.click();
   });
@@ -1346,7 +1390,9 @@ test("a running translation shows its progress and stops on request, saying the 
     progress?.(1, 2);
   });
   expect(box.querySelector(".ar-lang-busy")?.textContent).toContain("翻译中…");
+  expect(box.querySelector(".ar-lang-busy")?.textContent).toContain("1/2");
   expect(box.querySelector(".ar-lang-busy b")?.textContent).toBe("50%");
+  expect(translateTake).toHaveBeenCalledTimes(1);
   await act(async () => {
     (box.querySelector('.ar-lang-busy button[aria-label="停止翻译"]') as HTMLButtonElement).click();
   });
@@ -1354,9 +1400,39 @@ test("a running translation shows its progress and stops on request, saying the 
   await act(async () => {
     finish?.();
   });
+  expect(translateTake).toHaveBeenCalledTimes(1);
   expect(toast).toHaveBeenCalledWith("已停止翻译，已翻译的部分已保存");
   expect(box.querySelector(".ar-lang-busy")).toBeNull();
 });
+
+test.each(["published", "signed out", "permission lost"])(
+  "a queued translation rechecks the live item before dispatch (%s)",
+  async (change) => {
+    let finish: (() => void) | undefined;
+    const translateTake = vi.fn(
+      () =>
+        new Promise<{ done: number; total: number }>((resolve) => {
+          finish = () => resolve({ done: 2, total: 2 });
+        }),
+    );
+    const onLang = vi.fn();
+    const render = (w: Archive, versions: ReadonlyMap<string, boolean>) => (
+      <TranslateBar w={w} tp={TAPE} versions={versions} lang="" onLang={onLang} translateTake={translateTake} toast={vi.fn()} t={t} />
+    );
+    const box = mount(render(WORLD, new Map()));
+    await act(async () => box.querySelector<HTMLButtonElement>(".ar-lang-btn")?.click());
+    await toggleLanguage("ja");
+    await toggleLanguage("th");
+    await act(async () => buttonNamed("翻译")?.click());
+    expect(translateTake).toHaveBeenCalledTimes(1);
+    const w = change === "signed out" ? { ...WORLD, me: "" } : change === "permission lost" ? { ...WORLD, ai: "" } : WORLD;
+    const versions = new Map([["th", change === "published"]]);
+    await act(async () => root?.render(render(w, versions)));
+    await act(async () => finish?.());
+    expect(translateTake).toHaveBeenCalledTimes(1);
+    expect(onLang).toHaveBeenCalledTimes(change === "published" ? 1 : 0);
+  },
+);
 
 test("a stale translation retains its timestamp and omits both raw and outdated words", async () => {
   const tp: ArcTape = {
@@ -1780,6 +1856,39 @@ test("a reader never gets a raw transcript choice when a published language exis
   expect(document.body.textContent).not.toContain(t("Original"));
 });
 
+test("a linked recap waits for its requested source before offering translation into multiple languages", async () => {
+  const translateTake = vi.fn(async () => ({ done: 1, total: 1 }));
+  const face = { ...prefOf(), openDeck: async () => STAND_IN_DECK, setCredits: vi.fn(), articleLanguage: () => "ja", translateTake };
+  const render = (b: Block) => (
+    <ArticleRead b={b} w={WORLD} face={face} toast={vi.fn()} useFile={() => "blob:mock"} Slide={() => null} t={t} />
+  );
+  const box = mount(render({ ...RECAP_BLOCK, articles: new Map([["en", EDITED]]) }));
+  expect(box.querySelector(".ar-ms-wait")).not.toBeNull();
+  await act(async () => box.querySelector<HTMLButtonElement>(".ar-lang-btn")?.click());
+  expect(document.body.querySelector('.ar-lang-opt[lang="en"]')).not.toBeNull();
+  expect(document.body.querySelector(".ar-lang-ai")).toBeNull();
+  expect(translateTake).not.toHaveBeenCalled();
+  await act(async () =>
+    root?.render(
+      render({
+        ...RECAP_BLOCK,
+        articles: new Map([
+          ["en", EDITED],
+          ["ja", { ...EDITED, title: "日本語版" }],
+        ]),
+      }),
+    ),
+  );
+  expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe("日本語版");
+  await toggleLanguage("th");
+  await toggleLanguage("fr");
+  await act(async () => buttonNamed("翻译")?.click());
+  expect(translateTake).toHaveBeenCalledTimes(2);
+  for (const code of ["th", "fr"]) {
+    expect(translateTake).toHaveBeenCalledWith(RECAP_BLOCK.id, code, expect.any(Function), expect.any(AbortSignal), "article", "ja");
+  }
+});
+
 test("another recap language requires confirmation and targets the recap block without changing the current version on error", async () => {
   const translateTake = vi.fn(async () => ({ done: 1, total: 1 })).mockRejectedValueOnce(new Error("Offline"));
   const toast = vi.fn();
@@ -1804,10 +1913,10 @@ test("another recap language requires confirmation and targets the recap block w
   expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe(EDITED.title);
   await act(async () => box.querySelector<HTMLButtonElement>(".ar-lang-btn")?.click());
   await act(async () => document.body.querySelector<HTMLButtonElement>('.ar-lang-chip[lang="ja"]')?.click());
-  expect(document.body.querySelector(".ui-alert-title")?.textContent).toContain("回顾稿");
+  expect(document.body.querySelector(".ar-lang-ai")?.textContent).toContain("这篇回顾稿将发送给本城 AI");
   expect(translateTake).not.toHaveBeenCalled();
   await act(async () => buttonNamed("翻译")?.click());
-  expect(translateTake).toHaveBeenCalledWith(RECAP_BLOCK.id, "ja", expect.any(Function), expect.any(AbortSignal), "article");
+  expect(translateTake).toHaveBeenCalledWith(RECAP_BLOCK.id, "ja", expect.any(Function), expect.any(AbortSignal), "article", "en");
   expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe(EDITED.title);
   expect(toast).toHaveBeenCalledWith("Offline", true);
   await act(async () => buttonNamed("重试")?.click());

@@ -2340,8 +2340,8 @@ export function archiveOf(
       await load();
     },
     saveArticle,
-    async translateTake(id, lang, stop, part) {
-      const result = await editions.translate(id, lang, stop, part);
+    async translateTake(id, lang, stop, part, sourceLang) {
+      const result = await editions.translate(id, lang, stop, part, sourceLang);
       const job = pausedEditions.getSnapshot().get(id);
       if (part !== "article" && result.done === result.total && job?.source && job.editions && id.startsWith(`${me()}~`)) {
         const remaining = job.editions.filter((row) => row.lang !== translationLang(lang));

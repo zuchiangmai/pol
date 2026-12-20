@@ -54,7 +54,7 @@ export function recordingEditions(options: EditionOptions) {
     progress.set(next);
   };
 
-  const run = async (id: string, lang: string, part: Part, actor: string, stop?: AbortSignal): Promise<Result> => {
+  const run = async (id: string, lang: string, part: Part, actor: string, stop?: AbortSignal, sourceLang?: string): Promise<Result> => {
     const current = () => {
       const w = read();
       if (!options.active() || !actor || actor !== w.me || w.here?.id !== city || w.closed) throw new Error(DENIED);
@@ -120,9 +120,10 @@ export function recordingEditions(options: EditionOptions) {
       if (status === "published") return { done: 0, total: 0 };
       if (status === "pending") throw new Error(MISSING);
       const articles = block.articles;
+      const keys = sourceLang === undefined ? manuscriptKeys(block, city) : [sourceLang];
       const source =
         articles &&
-        manuscriptKeys(block, city).find((code) => {
+        keys.find((code) => {
           const article = articles.get(code);
           return article && isManuscript(article);
         });
@@ -198,7 +199,7 @@ export function recordingEditions(options: EditionOptions) {
     return generate(pending, check, (t, text) => merged.set(t, { t, text, of: byTime.get(t) ?? "" }), save);
   };
 
-  const translate = (id: string, asked: string, stop?: AbortSignal, part: Part = "transcript"): Promise<Result> => {
+  const translate = (id: string, asked: string, stop?: AbortSignal, part: Part = "transcript", sourceLang?: string): Promise<Result> => {
     const snapshot = read();
     if (part === "transcript" && !snapshot.tapes.has(id)) return Promise.reject(new Error(MISSING));
     const actor = snapshot.me;
@@ -211,7 +212,7 @@ export function recordingEditions(options: EditionOptions) {
     const previous = [...jobs.values()].at(-1);
     const result = Promise.resolve(previous)
       .catch(() => undefined)
-      .then(() => run(id, lang, part, actor, stop))
+      .then(() => run(id, lang, part, actor, stop, sourceLang))
       .finally(() => {
         jobs.delete(lang);
         if (!jobs.size) running.delete(key);
