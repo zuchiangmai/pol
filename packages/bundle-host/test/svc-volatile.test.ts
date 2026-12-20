@@ -579,11 +579,14 @@ test("PolLoader hot-updates svc-agent sandboxEgress across undefined, integratio
         db.close();
       }
     };
-    expect(countLeases()).toBe(6);
+    expect((await provider.call("get", { job: parkedId }, { asker: ANA, to: CITY })).state).toBe("waiting_approval");
+    expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp "))).toHaveLength(5);
+    expect(vm.rawCommands.filter((cmd) => cmd.startsWith("rm "))).toHaveLength(3);
+    expect(countLeases()).toBe(2);
 
     rmDelayed = true;
     await loader.update("agent", { config: { ...baseCfg, exeBase: "https://exe2.example" } });
-    expect(rmFinishedCount).toBe(6);
+    expect(rmFinishedCount).toBe(2);
     expect(countLeases()).toBe(0);
   } finally {
     vi.unstubAllGlobals();
