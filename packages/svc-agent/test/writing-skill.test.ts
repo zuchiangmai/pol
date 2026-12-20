@@ -143,3 +143,41 @@ test.each([
   );
   expect(brief).toContain(language ? `in ${language} for the owner's private Post` : "bilingual editions");
 });
+
+test("a parent sees only its own current Recap jobs, never private drafts from another chat", () => {
+  const store = new AgentStore(":memory:");
+  try {
+    const base = { city: "city", asker: "person", owner: "person", bot: "author", ask: "A talk", slot: "0", think: false, now: 1 };
+    const parent = store.createJob({ ...base, plugins: ["archive", "post"] }).job;
+    const make = (parentJob: string, bot = base.bot, owner = base.owner) => {
+      const { job } = store.createJob({ ...base, owner, asker: owner, bot, role: "editor", profile: "writing" });
+      store.appendEvent(
+        job.id,
+        "routine",
+        { parentJob, manual: true, article: { language: "en", subtitleLanguages: [] }, recap: { id: "b".repeat(32) } },
+        2,
+      );
+      return job.id;
+    };
+    const job = make(parent.id);
+    for (let i = 0; i < 33; i++) store.updateJob(make("other"), { updatedAt: 100 + i });
+    make(parent.id, "another");
+    make(parent.id, "author", "elsewhere");
+    store.finishJob(job, { state: "failed", error: "private details", word: "busy", kind: "provider" }, 3);
+    expect(store.recapsForChat(parent)).toEqual([{ job, state: "failed", stepCount: 0, articleCount: 0 }]);
+    expect(store.recapsForChat({ ...parent, plugins: ["post"] })).toEqual([]);
+    expect(store.recapsForChat({ ...parent, holder: "delegate" })).toEqual([]);
+    const trigger = { parentJob: parent.id, manual: true, article: { language: "en", subtitleLanguages: [] } };
+    store.updateJob(job, { state: "queued", updatedAt: 4 });
+    store.appendEvent(job, "routine", { ...trigger, waitingFor: { event: "test", status: "missing_recording" } }, 5);
+    expect(store.recapsForChat(parent, job)).toEqual([
+      { job, state: "queued", stepCount: 0, articleCount: 0, waitingFor: "missing_recording" },
+    ]);
+    store.appendEvent(job, "routine", { ...trigger, recap: { id: "c".repeat(32) } }, 6);
+    expect(store.recapsForChat(parent, job)[0]).not.toHaveProperty("waitingFor");
+    store.updateJob(job, { state: "running", updatedAt: 7 });
+    expect(store.recapsForChat(parent)).toMatchObject([{ job, state: "running" }]);
+  } finally {
+    store.close();
+  }
+});

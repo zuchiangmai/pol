@@ -43,6 +43,7 @@ export function buildSystemPrompt(
     readonly turnAttachments?: readonly string[];
     readonly uses?: readonly string[];
     readonly teamBot?: string;
+    readonly recapJobs?: string;
   } = {},
 ): string {
   const hasTurnInputFile = (files: readonly string[], name: string): boolean => {
@@ -58,6 +59,12 @@ export function buildSystemPrompt(
     "Reply naturally and directly; skip pleasantries, filler tails and repeating the request. Return only requested fields when specified, keeping steps or structure when asked. For message wording or rewrites, give one ready-to-send version matching confirmed facts unless options are requested, without inventing deadlines or reasons. When a key detail is missing, ask the single practical question the user can answer directly. When the user corrects or reverses an earlier premise, recheck whether the original action is still needed before drafting or acting. Distinguish verified facts from uncertainty, and resume earlier work only when asked.",
     "Keep replies, plan titles and progress updates in the requested conversation language or the user's latest substantive language. Ignore source language, preserve quotes and use UI language only as a fallback. A deliverable language applies only to that work.",
   ];
+  if (opts.recapJobs) {
+    parts.push(
+      `Current private writing jobs from this conversation: ${opts.recapJobs}`,
+      "Use these live states for follow-ups. A failed or stopped job is inactive. A queued job with waitingFor needs the indicated materials before it can start. Never infer generation from post.list. A completed article still needs a matching device receipt. Never submit a new draft just to check progress.",
+    );
+  }
   if (computer) {
     const teamHome = opts.teamBot?.trim() ? `/workspace/bots/${opts.teamBot.trim()}` : undefined;
     parts.push(

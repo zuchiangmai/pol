@@ -1,6 +1,7 @@
 import { type RecapSource, studyLessonsSchema, studyStateSchema, type WritingRule, writingOpening } from "@pol/app-kit";
 import { articleDirections, articleOpening } from "./editorial-preferences.ts";
 import { editorialInstructions } from "./editorial-skills.ts";
+import { canClip } from "./recap-audio.ts";
 import type { AgentMemoryRow, AgentStore } from "./store.ts";
 
 type WritingScope = Pick<AgentMemoryRow, "city" | "owner" | "bot"> & { readonly project: string };
@@ -39,6 +40,9 @@ export function writingDirections(store: AgentStore, scope: WritingScope, automa
 export function writingBrief(editorialRun: RecapSource, language?: string, changedMaterials?: string) {
   return (
     editorialInstructions(Boolean(editorialRun.audio), language) +
+    (canClip(editorialRun)
+      ? `\nFor uncertain speech, choose short windows in the original recording (0 to ${editorialRun.durationMs} ms). Use pol_transcribe_audio({startMs,endMs,clipOnly:true}) to cut a WAV in work/clips for local ffmpeg or ffprobe analysis without paying for recognition. Omit clipOnly for timestamped speech recognition of just the selected interval (up to 60 seconds). Returned times are absolute. Never retranscribe the full session. If a check fails, continue from verified evidence and put any material uncertainty in the private summary. A clip never replaces the source transcript or permits quoting across an unverified gap.`
+      : "") +
     "\nThese drafts are for human review. Adding the article to Archive requires separate user approval. Never report an Archive save or publication from a draft receipt." +
     (changedMaterials
       ? `\nThe event materials changed (${changedMaterials}). Read the updated session from scratch. Rebuild the article using only its current pictures, quotations and transcript.`
