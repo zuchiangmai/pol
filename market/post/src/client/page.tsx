@@ -44,6 +44,7 @@ import {
   threadSegmentsToArticle,
 } from "../article.ts";
 import { availableDrafts, isRecapDraft, recapEdition, supportsDraft } from "../bridge-pairs.ts";
+import { draftEntity, type EditionPlan, type EditionRequest, editionCandidates } from "../edition-lock.ts";
 import {
   cityAccounts,
   cityWaiting,
@@ -111,7 +112,8 @@ import {
 import { renderInlineRichReact, renderRichParagraphOrListReact } from "./article-doc.ts";
 import { type ArticleEditorHandle, SubstackArticleEditor } from "./article-editor.tsx";
 import { ArticleSideArchive } from "./article-reference.tsx";
-import { openDraftInZuPost, useZuPostExtension } from "./zupost-bridge.ts";
+import { EditionSheet, languageName } from "./edition-sheet.tsx";
+import { hasZuPostEditions, openDraftInZuPost, useZuPostExtension } from "./zupost-bridge.ts";
 import "./post.css";
 import { copyImageSourceToClipboard, copyRichClipboard, copyText, downloadTextFile } from "./cards.ts";
 import { type CropApplyScope, type CropRequest, type CropResult, CropSheet } from "./crop-sheet.tsx";
@@ -143,6 +145,7 @@ export interface PostFace {
     relations?: PostRelations,
   ) => Promise<string>;
   readonly saveDraft: (draft: PostDraft) => Promise<void>;
+  readonly prepareEditions?: (args: EditionRequest) => Promise<EditionPlan>;
   readonly duplicateDraft: (draftId: string) => Promise<string>;
   readonly deleteDraft: (draftId: string) => Promise<void>;
   readonly togglePinDraft: (draftId: string) => Promise<void>;
@@ -280,9 +283,9 @@ export function recapEditionLabel(draft: PostDraft, t: (k: string, v?: Readonly<
 
 export function draftBadgeLabel(draft: PostDraft, t: (k: string, v?: Readonly<Record<string, string | number>>) => string): string {
   const info = recapEdition(draft);
-  if (info.edition || info.lang || draft.id.startsWith("recap-")) return recapEditionLabel(draft, t);
+  if (info.edition || info.lang || isRecapDraft(draft)) return recapEditionLabel(draft, t);
   if (draft.format === "article") {
-    return draft.workKind === "recap" || (draft.workKind !== "article" && Boolean(draft.event)) ? t("Recap") : t("Article");
+    return draft.lang ? `${t("Article")} · ${languageName(draft.lang, t("Original"))}` : t("Article");
   }
   return shortDraftKindLabel(draft, t);
 }
@@ -591,6 +594,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   const [busy, setBusy] = useState(false);
   const [sentResults, setSentResults] = useState<PublishOutcome["results"] | undefined>(undefined);
   const [schedSheetOpen, setSchedSheetOpen] = useState(false);
+  const [editionSheet, setEditionSheet] = useState<string>();
   const [schedInput, setSchedInput] = useState("");
   const [manualReceiptUrl, setManualReceiptUrl] = useState("");
   const [cropTarget, setCropTarget] = useState<CropTarget | null>(null);
@@ -664,6 +668,25 @@ export function PostPage(props: PostPageProps): ReactNode {
   const isArticle = activeDraft?.format === "article" || isRecap;
   const autoCredit = Boolean(snap.materialPrefs?.autoCredit);
   const hasZuPost = useZuPostExtension();
+  const selectionKey = JSON.stringify([snap.me, snap.cityDid, activeDraft?.id, scope]);
+  const reviewInZuPost = () => {
+    if (!activeDraft || !hasZuPost) return;
+    const multiple = activeDraft.targets.length > 1 || editionCandidates(activeDraft, snap.drafts).length > 1;
+    if (multiple && !hasZuPostEditions()) {
+      toast(t("Update ZuPost to choose draft versions by account."));
+      return;
+    }
+    if (activeDraft.targets.length && props.prepareEditions && hasZuPostEditions()) {
+      if (!draftEntity(snap, activeDraft.targets, scope.startsWith("entity:") ? scope : undefined)) {
+        setArticleDistributeOpen(true);
+        toast(t("Choose accounts from one workspace at a time."));
+        return;
+      }
+      setEditionSheet(selectionKey);
+      return;
+    }
+    openDraftInZuPost(activeDraft, snap.drafts);
+  };
   const recap = useMemo(
     () =>
       activeDraft && (activeDraft.id.startsWith("recap-") || isRecap) ? recapEdition(activeDraft, availableDrafts(snap.drafts)) : undefined,
@@ -862,7 +885,8 @@ export function PostPage(props: PostPageProps): ReactNode {
         return false;
       }
       const wk = resolvedMaterialWorkKind(m);
-      if ((sourceCat === "replay" || sourceCat === "deck") && wk !== "replay") return false;
+      if (sourceCat === "replay" && wk !== "replay") return false;
+      if (sourceCat === "deck" && !hasSlidePages(m)) return false;
       if (sourceCat === "recap" && wk !== "recap") return false;
       if (sourceCat === "article" && wk !== "article") return false;
       if (sourceCat === "video" && m.kind !== "video") return false;
@@ -1015,6 +1039,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     const nextFrom = media.fromRef ? [...new Set([...(activeDraft.from ?? []), media.fromRef])] : activeDraft.from;
     if (activeDraft.format === "article") {
       if (articleEditorRef.current) {
+        uiActions.setMobilePane("write");
         articleEditorRef.current.insertMediaAtCursor(media, caption, media.fromRef);
         return;
       }
@@ -1331,6 +1356,7 @@ export function PostPage(props: PostPageProps): ReactNode {
           ...activeDraft,
           ...hydrated.credits,
           workKind: hydrated.workKind,
+          ...(hydrated.lang ? { lang: hydrated.lang, editionSource: input.item.ref } : {}),
           format: "article",
           title: hydrated.title,
           subtitle: hydrated.subtitle ?? "",
@@ -2076,6 +2102,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                   onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
                   onCloseSidebar={() => {
                     setArticleSidebarOpen(false);
+                    uiActions.setMobilePane("write");
                     setFocusedRefItem(null);
                   }}
                   onSetShelfPane={(p) => uiActions.setShelfPane(p)}
@@ -2772,11 +2799,12 @@ export function PostPage(props: PostPageProps): ReactNode {
                         useFile={useFile}
                         onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
                         {...(isRecap ? {} : { onSwitchToThread: () => switchFormat("short") })}
-                        onToggleSidebar={() => setArticleSidebarOpen((v) => !v)}
+                        onToggleSidebar={() => {
+                          uiActions.setMobilePane("write");
+                          setArticleSidebarOpen((v) => !v);
+                        }}
                         onToggleDistribute={() => setArticleDistributeOpen((v) => !v)}
-                        {...(hasZuPost && !articleDistributeOpen
-                          ? { onOpenInZuPost: () => openDraftInZuPost(activeDraft, snap.drafts) }
-                          : {})}
+                        {...(hasZuPost && !articleDistributeOpen ? { onOpenInZuPost: reviewInZuPost } : {})}
                         {...(pushXArticleDraft ? { onPushToXDrafts: () => void handlePushToXDrafts() } : {})}
                         onOpenSourceInSidebar={(item) => setLoupeItem(item)}
                         onChangeDraft={commitDraft}
@@ -3227,7 +3255,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                                   type="button"
                                   className="ps-primary-cta"
                                   disabled={!draftHasArticleContent(activeDraft)}
-                                  onClick={() => openDraftInZuPost(activeDraft, snap.drafts)}
+                                  onClick={reviewInZuPost}
                                 >
                                   <Send size={13.5} aria-hidden="true" />
                                   <span>{t("Open in ZuPost")}</span>
@@ -3348,7 +3376,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                         <div className="ps-paste-banner">
                           <div className="ps-paste-actions">
                             {hasZuPost ? (
-                              <button type="button" className="ps-primary-cta" onClick={() => openDraftInZuPost(activeDraft, snap.drafts)}>
+                              <button type="button" className="ps-primary-cta" onClick={reviewInZuPost}>
                                 <Send size={13.5} aria-hidden="true" />
                                 <span>{t("Open in ZuPost")}</span>
                               </button>
@@ -3649,6 +3677,17 @@ export function PostPage(props: PostPageProps): ReactNode {
         onRestore={handleRestoreCrop}
       />
 
+      {hasZuPost && editionSheet === selectionKey && activeDraft && props.prepareEditions ? (
+        <EditionSheet
+          draft={activeDraft}
+          snap={snap}
+          platforms={PLATFORM_NAMES}
+          prepare={props.prepareEditions}
+          {...(scope.startsWith("entity:") ? { entityId: scope } : {})}
+          close={() => setEditionSheet(undefined)}
+          t={t}
+        />
+      ) : null}
       <Sheet open={schedSheetOpen} onOpenChange={setSchedSheetOpen} title={t("Schedule Post")} closeLabel={t("Close")}>
         <form
           onSubmit={(e) => {

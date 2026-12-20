@@ -260,9 +260,28 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--ui-space-2);
+  flex-wrap: wrap;
+  overflow-y: auto;
+  max-block-size: 34dvh;
   padding: 6px 14px;
   border-block-start: 1px solid var(--ui-line);
   background: var(--ui-soft);
+}
+
+.dm-zupost-bar .dm-acts {
+  flex: 1 1 230px;
+  min-width: 0;
+}
+
+.dm-zupost-bar .dm-badge,
+.dm-zupost-chip {
+  max-width: 100%;
+  min-height: 32px;
+  overflow-wrap: anywhere;
+}
+
+.dm-zupost-chip[data-tone="warn"] {
+  color: var(--ui-danger);
 }
 
 .dm-zupost-chip {
@@ -270,7 +289,7 @@
   align-items: center;
   gap: 6px;
   padding: 3px 8px;
-  border-radius: var(--ui-radius-full);
+  border-radius: var(--ui-radius-md);
   background: var(--ui-raised);
   border: 1px solid var(--ui-line);
   font-size: 12px;
@@ -279,6 +298,7 @@
 }
 
 .dm-zupost-thumb {
+  flex: none;
   width: 34px;
   height: 22px;
   object-fit: cover;

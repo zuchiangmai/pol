@@ -447,3 +447,175 @@ test("an extension must recheck the current personal draft after the editor open
     detach();
   }
 });
+
+test("Recap transfer carries its short subtitle separately from an unabridged lead", () => {
+  const lead = "Long lead. ".repeat(90).trim();
+  const creator = [{ name: "Speaker One", roleName: "Speaker" }];
+  const input = { ...story, title: "Speaker One on Two clocks", subtitle: "Finding the drift", lead, creator };
+  expect(mapDraftForZuPost(input)).toMatchObject({ title: input.title, subtitle: input.subtitle, lead, creator });
+  expect(mapDraftForZuPost({ ...input, workKind: "article" }).title).toBe(input.title);
+});
+
+test("an account pins one revision of the same work, even after edits to another language", async () => {
+  const calls: string[] = [];
+  const targets = [
+    { platform: "x", owner: "me", account: "notes" },
+    { platform: "x", owner: "me", account: "news" },
+  ] as const;
+  const dev = start(postApp, {
+    me: viewerDid,
+    city: cityDid,
+    residents: [viewerDid],
+    roles: ["coordinator"],
+    now,
+    services: {
+      x: async (call: string) => {
+        if (call !== "state" && call !== "queue") calls.push(call);
+        return {
+          on: true,
+          broken: false,
+          authKind: "oauth",
+          queued: 0,
+          accounts: targets.map(({ owner, account }) => ({ owner, id: account, name: account, handle: account, broken: false })),
+        };
+      },
+    },
+  });
+  try {
+    const deck = `${viewerDid}~bilingual`;
+    dev.seed(viewerDid, {
+      type: "arc/deck",
+      key: "bilingual",
+      to: cityDid,
+      at: now - 10,
+      body: { title: "Two versions", pages: 1, files: [{ cid: "slides", type: "application/pdf", size: 400 }] },
+    });
+    for (const lang of ["en", "zh-Hans"]) {
+      const cid = `book-${lang}`;
+      const bytes = new TextEncoder().encode(
+        JSON.stringify({
+          title: `Saved ${lang}`,
+          lang,
+          sections: [{ slide: 1, t: 0, paragraphs: [{ t: 0, text: `Body ${lang}` }] }],
+        }),
+      );
+      dev.files.set(cid, { bytes, type: "application/json", state: "sent" });
+      dev.seed(viewerDid, {
+        type: "arc/article",
+        key: cid,
+        to: cityDid,
+        at: now - 5,
+        body: { deck, lang, file: cid, size: bytes.byteLength },
+      });
+    }
+    await dev.settle();
+    const model = dev.model<PostModel>("post");
+    const cmds = model.commands;
+    await cmds.refreshConnections.run({});
+    const importEdition = async (preferredLang: string) => {
+      const result = await cmds.createFromDeck.run({ itemId: `arc:deck:${deck}`, format: "article", preferredLang, targets });
+      if (!result.ok) throw new Error(result.error.messageKey);
+      const show = await cmds.show.run({ id: result.data.id });
+      if (!show.ok) throw new Error(show.error.messageKey);
+      return show.data;
+    };
+    expect(await cmds.accounts.run({ platform: "x" })).toMatchObject({
+      ok: true,
+      data: { platforms: [{ accounts: targets.map(() => ({ entityIds: [`me:${viewerDid}`] })) }] },
+    });
+    const base = await importEdition("zh-Hans");
+    const peer = await importEdition("en");
+    expect(peer.editionIds).toEqual([peer.id, base.id]);
+    expect(peer.editionSource).toBe(`deck:${deck}`);
+    const request = {
+      id: base.id,
+      updatedAt: base.updatedAt,
+      targetEditions: [
+        { ...targets[0], handle: "notes", draftId: peer.id, lang: "en", updatedAt: peer.updatedAt },
+        { ...targets[1], handle: "news", draftId: base.id, lang: "zh-Hans", updatedAt: base.updatedAt },
+      ],
+    };
+    const result = await cmds.prepareEditions.run(request);
+    if (!result.ok) throw new Error(result.error.messageKey);
+    expect(result.data.targetEditions).toEqual(request.targetEditions);
+    const page = await cmds.prepareEditions.run({ ...request, limit: 1 });
+    if (!page.ok) throw new Error(page.error.messageKey);
+    expect(page.data).toMatchObject({
+      editionIds: [base.id],
+      drafts: [{ id: base.id }],
+      targetEditions: [request.targetEditions[1]],
+      nextCursor: base.id,
+    });
+    const last = await cmds.prepareEditions.run({ ...request, limit: 1, cursor: page.data.nextCursor ?? "" });
+    if (!last.ok) throw new Error(last.error.messageKey);
+    expect(last.data).toMatchObject({ editionIds: [peer.id], drafts: [{ id: peer.id }], targetEditions: [request.targetEditions[0]] });
+    expect(last.data).not.toHaveProperty("nextCursor");
+    const together = request.targetEditions.map((row) => ({ ...row, draftId: base.id, lang: "zh-Hans", updatedAt: base.updatedAt }));
+    expect(await cmds.prepareEditions.run({ ...request, limit: 1, targetEditions: together })).toMatchObject({
+      ok: true,
+      data: { targetEditions: together },
+    });
+    expect(result.data).toMatchObject({ owner: "me", entityId: `me:${viewerDid}` });
+    const mapped = buildZuPostCityPayload(model.sources.studio.getSnapshot()).drafts.find((d) => d.id === base.id);
+    expect(mapped).toMatchObject({ owner: "me", entityId: `me:${viewerDid}`, targets });
+    expect(await cmds.prepareEditions.run({ ...request, entityId: "city:main" })).toMatchObject({ ok: false });
+    const postMessage = vi.fn();
+    vi.stubGlobal("window", { location: { origin }, postMessage });
+    expect(openDraftInZuPost(base, result.data.drafts, result.data.targetEditions, result.data)).toBe(false);
+    expect(postMessage).not.toHaveBeenCalled();
+    vi.stubGlobal("document", { documentElement: { dataset: { zupostEditions: "1" } } });
+    expect(openDraftInZuPost(base, result.data.drafts, result.data.targetEditions, result.data)).toBe(true);
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "ZUPOST_OPEN_STUDIO",
+        draft: expect.objectContaining({
+          id: base.id,
+          entityId: `me:${viewerDid}`,
+          owner: "me",
+          targets,
+          editionIds: [base.id, peer.id],
+          targetEditions: request.targetEditions,
+        }),
+        drafts: [
+          expect.objectContaining({ id: base.id, lang: "zh-Hans" }),
+          expect.objectContaining({ id: peer.id, lang: "en", entityId: `me:${viewerDid}`, owner: "me" }),
+        ],
+      }),
+      origin,
+    );
+    vi.unstubAllGlobals();
+    const [first] = request.targetEditions;
+    if (!first) throw new Error("Missing choice");
+    for (const targetEditions of [
+      [first, first],
+      [{ ...first, owner: "city" as const }],
+      [{ ...first, handle: "changed" }],
+      [{ ...first, holder: "other" }],
+      [{ ...first, lang: "fr" }],
+      [{ ...first, draftId: "another" }],
+      [{ ...first, updatedAt: 0 }],
+    ])
+      expect(await cmds.prepareEditions.run({ ...request, targetEditions })).toMatchObject({ ok: false, error: { code: "invalid" } });
+    expect(await cmds.update.run({ id: peer.id, title: "Revised" })).toMatchObject({ ok: true });
+    expect(await cmds.prepareEditions.run(request)).toMatchObject({ ok: false, error: { code: "invalid" } });
+    expect(await cmds.prepareEditions.run({ ...request, limit: 1 })).toMatchObject({ ok: false, error: { code: "invalid" } });
+    expect(result.data.drafts.find((d) => d.id === peer.id)?.title).toBe(peer.title);
+    expect(calls).toEqual([]);
+  } finally {
+    dev.dispose();
+  }
+});
+
+test("language and event do not turn an independent article into a Recap or connect unrelated editions", () => {
+  const local = { ...story, id: "article-en", lang: "en", editionSource: from[0] ?? "", workKind: "article" as const };
+  const peers = [
+    { ...local, id: "article-fr", lang: "fr" },
+    { ...local, id: "other", lang: "fr", editionSource: from[1] ?? "" },
+    { ...local, id: "recap-09fea-en", lang: "en", workKind: "recap" as const },
+    { ...local, id: "another", lang: "it", withdrawn: true },
+  ];
+  const mapped = mapDraftForZuPost(local, new Map(peers.map((d) => [d.id, d])));
+  expect(mapped).toMatchObject({ workKind: "article", lang: "en", editionIds: [local.id, "article-fr"] });
+  expect(mapped).not.toHaveProperty("pairedDraftId");
+  expect(mapDraftForZuPost({ ...story, id: "independent", lang: "en" }).workKind).toBe("article");
+});

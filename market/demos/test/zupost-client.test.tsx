@@ -16,7 +16,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import * as demosClient from "../src/client/index.ts";
 import { PaperCanvasPane, resolveRecapEditionDraftId } from "../src/client/paper-canvas.tsx";
 import type { DemosTranslator } from "../src/client/shared.ts";
-import { buildZuPostVerifyInput, type ZuPostVerifyInput } from "../src/client/zupost-client.ts";
+import { buildZuPostVerifyInput, selectZuPostDraftStatus, type ZuPostVerifyInput } from "../src/client/zupost-client.ts";
 import * as demosApp from "../src/index.ts";
 import type { DemosDeliverable, DemosModel } from "../src/model.ts";
 
@@ -217,6 +217,7 @@ test("Open in ZuPost preserves synchronous Side Panel gesture, adopts post_draft
                   draftId: "demos-draft-001",
                   targets: [
                     { id: "acct-x", channel: "x-article", expectedHandle: "@alice" },
+                    { id: "acct-x-two", channel: "x-article", expectedHandle: "@bob" },
                     { id: "acct-sub", channel: "substack" },
                   ],
                 },
@@ -240,6 +241,15 @@ test("Open in ZuPost preserves synchronous Side Panel gesture, adopts post_draft
                       },
                     },
                   },
+                  "acct-x-two": {
+                    state: "stopped",
+                    activeHandle: "@bob",
+                    inspection: {
+                      channel: "x-article",
+                      screenshotDataUrl: "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==",
+                      domAudit: { bodyChars: 12, imageCount: 0 },
+                    },
+                  },
                   "acct-sub": {
                     state: "published",
                     publishedUrl: "https://example.substack.com/p/zero-jump",
@@ -255,6 +265,9 @@ test("Open in ZuPost preserves synchronous Side Panel gesture, adopts post_draft
 
   const thumb = box.querySelector<HTMLImageElement>("img.dm-zupost-thumb");
   expect(thumb?.getAttribute("src")).toBe("data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==");
+  const rows = Array.from(box.querySelectorAll(".dm-zupost-chip"), (row) => row.textContent);
+  expect(rows).toEqual(["X Article #1 · @alice · Needs review", "X Article #2 · @bob · Stopped"]);
+  expect(box.querySelector(".dm-zupost-bar")?.textContent).not.toContain("acct-sub");
 
   const pubLink = Array.from(box.querySelectorAll("a")).find((a) => a.textContent?.includes("Substack"));
   expect(pubLink?.getAttribute("href")).toBe("https://example.substack.com/p/zero-jump");
@@ -272,13 +285,21 @@ test("Open in ZuPost preserves synchronous Side Panel gesture, adopts post_draft
     draftRef: { job: "job-1", deliverableId: "art-1" },
     attachments: [
       {
-        name: "x-article-composer.jpg",
+        name: "x-article-composer-1.jpg",
+        mime: "image/jpeg",
+        base64: "/9j/4AAQSkZJRgABAQ==",
+      },
+      {
+        name: "x-article-composer-2.jpg",
         mime: "image/jpeg",
         base64: "/9j/4AAQSkZJRgABAQ==",
       },
     ],
     text: expect.stringContaining('warning="Cover crop ratio clipped"'),
   });
+  expect(verifyCalls[0]?.text).toContain("X Article #1 (draft-ready)");
+  expect(verifyCalls[0]?.text).toContain("X Article #2 (stopped)");
+  expect(JSON.stringify(verifyCalls)).not.toMatch(/@alice|@bob|acct-x/);
 
   const built = buildZuPostVerifyInput({
     job: "job-1",
@@ -822,4 +843,69 @@ test("DemosPage cold Verify Draft attaches Selected-draft.md and desktop PaperCa
     device.dispose();
     document.body.replaceChildren();
   }
+});
+
+test("only the selected edition reaches the verification card, including its inspections and screenshots", () => {
+  const audit = (id: string) => ({
+    state: "draft-ready",
+    activeHandle: id,
+    inspection: {
+      draftId: id,
+      draftUrl: "https://example.org/edit",
+      screenshotDataUrl: `data:image/png;base64,${id}`,
+      domAudit: { url: "https://example.org/edit", titleText: id, bodyChars: 250, imageCount: 1, hasRichBlocks: true },
+    },
+  });
+  const runs = [
+    {
+      job: {
+        jobId: "batch",
+        draftId: "zh",
+        targets: [
+          { id: "one", channel: "x-article", edition: { draftId: "zh" } },
+          { id: "two", channel: "x-article", edition: { draftId: "en" } },
+          { id: "mismatch", channel: "x-article", edition: { draftId: "zh" } },
+        ],
+      },
+      states: { one: audit("zh"), two: audit("en"), mismatch: audit("en"), unknown: { state: "draft-ready" } },
+    },
+  ];
+  for (const id of ["en", "zh"]) {
+    const selected = selectZuPostDraftStatus(runs, id);
+    expect(selected.readyCount).toBe(1);
+    expect(selected.inspections).toHaveLength(1);
+    expect(selected.inspections[0]).toMatchObject({ domAudit: { titleText: id }, screenshotDataUrl: `data:image/png;base64,${id}` });
+  }
+  expect(selectZuPostDraftStatus(runs, "other").readyCount).toBe(0);
+  const legacy = [{ job: { draftId: "zh" }, states: { x: { state: "draft-ready" } } }];
+  expect(selectZuPostDraftStatus(legacy, "zh").readyCount).toBe(1);
+  expect(selectZuPostDraftStatus(legacy, "en").readyCount).toBe(0);
+});
+
+test("a bilingual quick job sharing a draft ID sends only the current language to the reviewer", () => {
+  const runs = [
+    {
+      job: {
+        draftId: "shared",
+        targets: ["en", "zh-Hans"].map((lang) => ({ id: lang, channel: "x-article", edition: { draftId: "shared", lang, revision: 1 } })),
+      },
+      states: Object.fromEntries(
+        ["en", "zh-Hans"].map((lang) => [
+          lang,
+          {
+            state: "draft-ready",
+            activeHandle: lang,
+            inspection: { draftId: "shared", draftUrl: "https://example.org/edit", domAudit: { titleText: lang, bodyChars: 80 } },
+          },
+        ]),
+      ),
+    },
+  ];
+  for (const lang of ["en", "zh-Hans"]) {
+    const status = selectZuPostDraftStatus(runs, "shared", lang);
+    expect(status.readyCount).toBe(1);
+    expect(status.inspections.map((i) => i.domAudit.titleText)).toEqual([lang]);
+  }
+  expect(selectZuPostDraftStatus(runs, "shared").readyCount).toBe(0);
+  expect(selectZuPostDraftStatus(runs, "shared", "fr").readyCount).toBe(0);
 });

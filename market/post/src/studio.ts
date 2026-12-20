@@ -363,9 +363,16 @@ function sameOutcome(a: TargetOutcome | undefined, b: TargetOutcome | undefined)
   return a.state === b.state && a.error === b.error && a.sent === b.sent && a.total === b.total && a.lastId === b.lastId;
 }
 
-function defaultDraft(now: number, platforms: readonly PlatformStatus[]): PostDraft {
+function freshDraftId(now: number, seed: string, drafts: readonly PostDraft[]): string {
+  const used = new Set(drafts.map((d) => d.id));
+  let at = now;
+  while (used.has(newKey(at, seed))) at++;
+  return newKey(at, seed);
+}
+
+function defaultDraft(now: number, platforms: readonly PlatformStatus[], drafts: readonly PostDraft[] = []): PostDraft {
   return {
-    id: newKey(now, "draft"),
+    id: freshDraftId(now, "draft", drafts),
     segments: [{ id: newKey(now, "seg1"), text: "", media: [] }],
     targets: defaultTargets(platforms),
     channel: "zuzalu",
@@ -1122,7 +1129,8 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
   );
 
   const putDraft = async (draft: PostDraft): Promise<void> => {
-    const cleaned = cleanDraft(draft, ctx.clock.now());
+    const previous = localCell.getSnapshot().drafts.find((d) => d.id === draft.id);
+    const cleaned = cleanDraft(draft, Math.max(ctx.clock.now(), (previous?.updatedAt ?? -1) + 1));
     const rest = localCell.getSnapshot().drafts.filter((d) => d.id !== cleaned.id);
     updateLocal({ drafts: sortDrafts([cleaned, ...rest]) });
     await DraftStore.put(ctx.data, cleaned.id, storedDraft(cleaned));
@@ -1708,7 +1716,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
         media: [],
       }));
       const draft: PostDraft = {
-        ...defaultDraft(now, platformsNow()),
+        ...defaultDraft(now, platformsNow(), localCell.getSnapshot().drafts),
         ...relations,
         segments,
         ...(targets ? { targets: [...targets] } : {}),
@@ -1754,7 +1762,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
       const now = ctx.clock.now();
       const copy: PostDraft = {
         ...found,
-        id: newKey(now, "copy"),
+        id: freshDraftId(now, "copy", localCell.getSnapshot().drafts),
         segments: found.segments.map((seg, i) => ({
           id: newKey(now + i + 1, `cseg${i}`),
           text: seg.text,
@@ -2932,7 +2940,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
       if (item?.publication) {
         const article = archivedPublication(item);
         if (!article) throw refusal("Check the article and its images in Archive before creating a draft.");
-        const base = defaultDraft(now, platformsNow());
+        const base = defaultDraft(now, platformsNow(), localCell.getSnapshot().drafts);
         const isRecap = article.workKind === "recap" || item.workKind === "recap" || resolvedMaterialWorkKind(item) === "recap";
         const nextWorkKind = isRecap ? "recap" : article.workKind;
         await putDraft({
@@ -2951,7 +2959,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
 
       const recapItem = matched.find((m) => m.workKind === "recap" || resolvedMaterialWorkKind(m) === "recap");
       if (recapItem) {
-        const base = defaultDraft(now, platformsNow());
+        const base = defaultDraft(now, platformsNow(), localCell.getSnapshot().drafts);
         const xTargets = base.targets.filter((t) => t.platform === "x");
         const extraItems = matched.filter((m) => m !== recapItem);
         const extraSegs = extraItems.length > 0 ? await segmentsFrom(extraItems, now + 40) : { segments: [], from: [] };
@@ -3011,7 +3019,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
             format: "article",
             targets: xTargets,
             title: art.title,
-            ...(chosenLang ? { lang: chosenLang } : {}),
+            ...(chosenLang ? { lang: chosenLang, editionSource: recapItem.ref } : {}),
             ...(art.subtitle ? { subtitle: art.subtitle } : {}),
             lead: art.lead,
             blocks: [...art.blocks, ...extraBlocks],
@@ -3055,7 +3063,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
       }
 
       const draft: PostDraft = {
-        ...defaultDraft(now, platformsNow()),
+        ...defaultDraft(now, platformsNow(), localCell.getSnapshot().drafts),
         segments,
         ...(detectedEvent ? { event: detectedEvent } : {}),
         ...(readRefs.length > 0 ? { from: readRefs } : {}),
@@ -3096,7 +3104,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
       }
 
       const draft: PostDraft = {
-        ...defaultDraft(now, platformsNow()),
+        ...defaultDraft(now, platformsNow(), localCell.getSnapshot().drafts),
         id,
         segments,
         event,
@@ -3156,7 +3164,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
       }
       const now = ctx.clock.now();
       const event = materialEvent(item);
-      const base = defaultDraft(now, platformsNow());
+      const base = defaultDraft(now, platformsNow(), localCell.getSnapshot().drafts);
       if (item.publication && !item.article) {
         const pub = archivedPublication(item);
         if (!pub) throw refusal("Check the article and its images in Archive before creating a draft.");
@@ -3239,7 +3247,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
           workKind: draftWorkKind,
           format: "article",
           title: art.title,
-          ...(draftWorkKind === "recap" && chosenLang ? { lang: chosenLang } : {}),
+          ...(chosenLang ? { lang: chosenLang, editionSource: item.ref } : {}),
           ...(art.subtitle ? { subtitle: art.subtitle } : {}),
           lead: art.lead,
           blocks: art.blocks,

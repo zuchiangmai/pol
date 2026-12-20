@@ -111,10 +111,15 @@ export function apply(ctx: Context): void {
           ...relationsOf(relations ?? {}),
         })
       ).id,
+    prepareEditions: (args) => cmds.prepareEditions(args),
     saveDraft: async (draft) => {
+      const existing = model.sources.studio.getSnapshot().drafts.find((d) => d.id === draft.id);
       await cmds.update({
         id: draft.id,
         clearCredits: true,
+        ...(draft.editionSource && draft.lang && (existing?.editionSource !== draft.editionSource || existing?.lang !== draft.lang)
+          ? { editionSource: draft.editionSource, lang: draft.lang }
+          : {}),
         ...creditsOf(draft),
         ...(draft.format !== undefined ? { format: draft.format } : {}),
         ...(draft.title !== undefined ? { title: draft.title } : {}),

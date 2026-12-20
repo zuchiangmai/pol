@@ -25,6 +25,26 @@ import {
 } from "../model.ts";
 import { archivedPublication } from "../publication.ts";
 
+export async function resolveSlideAttachment(
+  item: MaterialItem,
+  page: number,
+  slides: OpenedDeckSlides | undefined,
+  image: { readonly cid: string; readonly type: string } | undefined,
+  save: Parameters<typeof extractDeckAssetsForDraft>[0]["saveMedia"],
+): Promise<MediaAttachment | undefined> {
+  if (!Number.isSafeInteger(page) || page < 1) return;
+  const origin = item.source === "private" ? "pod" : "archive";
+  const fromRef = item.ref;
+  const alt = `${item.title} — P${page}`;
+  if (slides) {
+    if (page > slides.count) return;
+    const rendered = await slides.renderSlideJpeg(page, 1600);
+    if (!rendered) return;
+    return save(rendered.bytes, "image/jpeg", alt, { origin, fromRef, width: rendered.width, height: rendered.height });
+  }
+  if (image?.cid && image.type.toLowerCase().startsWith("image/")) return { cid: image.cid, mime: image.type, origin, fromRef, alt };
+}
+
 export function pickArticleEntry(item: MaterialItem, preferredLang?: string) {
   const list = isImportableArticleMaterial(item) ? (item.article?.articles ?? item.deck?.articles ?? []) : [];
   if (list.length === 0) return undefined;
@@ -41,6 +61,7 @@ export function pickArticleEntry(item: MaterialItem, preferredLang?: string) {
       })
     );
   };
+  if (preferredLang === "" && list.some((a) => a.lang === "")) return list.find((a) => a.lang === "");
   const activeUiLang = lang();
   return (
     matchLang(preferredLang) ??
@@ -72,6 +93,7 @@ export async function extractDeckAssetsForDraft(input: {
   readonly hydratedArticle?: DeckArticleContent;
   readonly articleRef?: string;
   readonly chosenCredits?: CreatorCredits;
+  readonly chosenLang?: string;
 }> {
   const { item, format, preferredLang, allMaterials, preloadedChapters, loadDeckChapters, readMaterialFile, saveMedia } = input;
   let activeSlides = input.openedDeck;
@@ -187,6 +209,7 @@ export async function extractDeckAssetsForDraft(input: {
       ...(hydratedArticle ? { hydratedArticle } : {}),
       ...(articleRef ? { articleRef } : {}),
       ...(chosenCredits ? { chosenCredits } : {}),
+      ...(hydratedArticle && chosenEntry?.lang.trim() ? { chosenLang: chosenEntry.lang.trim() } : {}),
     };
   } finally {
     if (ownsSlides) activeSlides?.close();
@@ -212,6 +235,7 @@ export async function hydrateMaterialArticleBlocks(input: {
   readonly lead: string;
   readonly blocks: ArticleBlock[];
   readonly workKind: "recap" | "article";
+  readonly lang?: string;
   readonly fromRefs: readonly string[];
   readonly credits: CreatorCredits;
 }> {
@@ -223,6 +247,7 @@ export async function hydrateMaterialArticleBlocks(input: {
     if (pub) {
       return {
         title: pub.title ?? item.title,
+        ...(pub.subtitle ? { subtitle: pub.subtitle } : {}),
         lead: pub.lead ?? "",
         blocks: [...(pub.blocks ?? [])],
         workKind: pub.workKind === "article" ? "article" : "recap",
@@ -235,7 +260,7 @@ export async function hydrateMaterialArticleBlocks(input: {
   const extracted = await extractDeckAssetsForDraft({
     item,
     format: "article",
-    ...(preferredLang ? { preferredLang } : {}),
+    ...(preferredLang !== undefined ? { preferredLang } : {}),
     allMaterials,
     ...(loadDeckChapters ? { loadDeckChapters } : {}),
     ...(readMaterialFile ? { readMaterialFile } : {}),
@@ -304,6 +329,7 @@ export async function hydrateMaterialArticleBlocks(input: {
       workKind,
       fromRefs,
       credits: creditsOf(extracted.chosenCredits ?? item),
+      ...(extracted.chosenLang ? { lang: extracted.chosenLang } : {}),
     };
   }
 
@@ -330,5 +356,6 @@ export async function hydrateMaterialArticleBlocks(input: {
     workKind,
     fromRefs,
     credits: creditsOf(extracted.chosenCredits ?? item),
+    ...(extracted.chosenLang ? { lang: extracted.chosenLang } : {}),
   };
 }

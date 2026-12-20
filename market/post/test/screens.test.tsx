@@ -1460,3 +1460,85 @@ test("Post shelf filters Replays, Recaps, Articles and Text without Notes/Decks,
     act(() => root.unmount());
   }
 });
+
+test("the article picker inserts a page past 24 and never substitutes a deck cover for an unavailable page", async () => {
+  const snap: PostSnapshot = {
+    ...SAMPLE,
+    drafts: [
+      {
+        ...(SAMPLE.drafts[0] as PostDraft),
+        format: "article",
+        title: "",
+        lead: "",
+        blocks: [{ id: "bp-empty", kind: "paragraph", text: "" }],
+        segments: [{ id: "seg-empty", text: "", media: [] }],
+      },
+    ],
+    archiveMaterials: [
+      {
+        id: "arc:deck:1",
+        ref: "did:zu:bob~deck1",
+        source: "archive",
+        kind: "file",
+        workKind: "replay",
+        title: "Workshop slides",
+        excerpt: "",
+        cid: "cover",
+        mime: "image/png",
+        tags: [],
+        at: NOW,
+        deck: {
+          key: "deck1",
+          pages: 28,
+          files: Array.from({ length: 28 }, (_, i) => ({
+            cid: `slide-${i + 1}`,
+            name: `Slide ${i + 1}`,
+            size: 512,
+            type: "image/png",
+          })),
+          articles: [],
+        },
+      },
+      {
+        id: "arc:deck:2",
+        ref: "did:zu:bob~deck2",
+        source: "archive",
+        kind: "file",
+        workKind: "replay",
+        title: "Missing file",
+        excerpt: "",
+        cid: "poster",
+        mime: "image/png",
+        tags: [],
+        at: NOW - 1,
+        deck: {
+          key: "deck2",
+          pages: 6,
+          files: [{ cid: "missing", name: "missing.pdf", type: "application/pdf", size: 512 }],
+          articles: [],
+        },
+      },
+    ],
+  };
+  const read = vi.fn(async () => undefined);
+  const { box, root, savedDrafts } = await draw([], snap, { readMaterialFile: read });
+  const click = async (selector: string) => {
+    const btn = box.querySelector<HTMLButtonElement>(selector);
+    expect(btn, selector).toBeTruthy();
+    await act(async () => btn?.click());
+  };
+  await click(".ps-margin-plus");
+  await click(".ps-inline-tray-nav .ps-cat-pill:nth-child(2)");
+  await click(".ps-inline-group:nth-child(2) .ps-inline-deck-btn");
+  expect(box.querySelector(".ps-inline-slide")).toBeNull();
+  await click(".ps-slide-error button");
+  expect(read).toHaveBeenCalledTimes(2);
+  await click(".ps-inline-group:first-child .ps-inline-deck-btn");
+  expect(box.querySelectorAll(".ps-inline-slide")).toHaveLength(6);
+  for (let n = 0; n < 4; n++) await click(".ps-inline-pages button:last-child");
+  expect(box.querySelectorAll(".ps-inline-slide")).toHaveLength(4);
+  await click(".ps-inline-slide:last-child");
+  await vi.waitFor(() => expect(savedDrafts.at(-1)?.blocks?.find((b) => b.kind === "image")?.media?.cid).toBe("slide-28"));
+  expect(box.querySelector(".ps-inline-tray")).toBeNull();
+  act(() => root.unmount());
+});
