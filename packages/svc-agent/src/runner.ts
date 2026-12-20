@@ -2688,7 +2688,7 @@ export class AgentRunner {
       workspaceSubdir,
       recapDirectory: editorial ? workspaceSubdir : undefined,
       defaultCwd: editorial ? WORKSPACE_ROOT : posix.join(WORKSPACE_ROOT, workspaceSubdir),
-      teamScope: editorial ? undefined : { scope: "team", botId, confined: groupTurn(job.clientId) },
+      teamScope: editorial ? undefined : { scope: "team" as const, botId, confined: groupTurn(job.clientId) },
     } as const;
   }
 
