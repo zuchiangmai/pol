@@ -183,8 +183,27 @@ test("the same paid action occurs once across a daily trigger, repeated event an
   expect(h.jobs.size).toBe(2);
   expect(h.writes).toEqual(["tape"]);
 });
+test("a repeated reply stops paid follow-ups and keeps the original message and both charges across a restart", async () => {
+  const h = scenario({}, true);
+  await h.start();
+  await h.tick(8);
+  h.restart();
+  await h.tick(4);
+  expect(h.current().rooms[0]?.messages.map((m) => m.role)).toEqual(["agent", "bot"]);
+  expect(h.task()).toMatchObject({ status: "waiting_review", spent: 2000, held: 0, pending: 0 });
+  expect(h.jobs.size).toBe(4);
+  expect(h.writes).toEqual([]);
+});
 test("a work group is created without a client, persisted, private, and can only resume once", async () => {
   const h = scenario({}, true);
+  const submit = h.agents.submit;
+  h.agents.submit = (input) => {
+    const result = submit(input);
+    if (!input.groupMessage) return result;
+    const receipt = { ...result, text: input.replyTo ? "Check the second page." : "Can you confirm the date?" };
+    h.jobs.set(input.requestId, receipt);
+    return receipt;
+  };
   await h.start();
   await h.tick(4);
   h.restart();

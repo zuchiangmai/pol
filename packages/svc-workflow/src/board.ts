@@ -738,14 +738,19 @@ export class CityBoard {
       this.handoff(w, "Review the sources.");
       return;
     }
+    const text = receipt.text.slice(0, 3000).trim();
+    w.pendingReply = "";
+    if (!text || room.messages.at(-1)?.text.trim() === text) {
+      this.handoff(w, "Review the evidence.");
+      return;
+    }
     room.messages.push({
       author: isReply ? room.bot : w.release.rule.reviewerId,
       role: isReply ? "bot" : "agent",
-      text: receipt.text.slice(0, 3000),
+      text,
       at: this.now(),
     });
     this.db.put("room", room.id, room);
-    w.pendingReply = "";
     w.rounds++;
     this.save(w, isReply ? "Assistant replied" : "Agent followed up");
     if (source.state === "ready" && this.verifies(receipt.text, source)) {
