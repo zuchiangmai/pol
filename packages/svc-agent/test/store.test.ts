@@ -6,6 +6,11 @@ import { Storage } from "@pol/host";
 import { expect, test } from "vitest";
 import { AgentStore, agentDbPath, dedicatedComputerKey, teamComputerKey } from "../src/store.ts";
 
+const legacyTables = `
+create table agent_jobs(id text primary key,city text,asker text,ask text,state text,slot text,think integer,steps_used integer,tokens_used integer,created_at integer,updated_at integer);
+create table agent_events(job_id text,seq integer,kind text,payload_json text,at integer,primary key(job_id,seq));
+`;
+
 const CITY = "did:zu:cccccccccccccccccccccccc";
 const ALICE = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 const BOB = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
@@ -17,7 +22,7 @@ test("initialization upgrades new stores without migrating cities that still nee
     new AgentStore(old, "preserve").close();
     for (const [path, expected] of [
       [old, false],
-      [join(dir, "new.sqlite"), true],
+      [agentDbPath(join(dir, "new")), true],
     ] as const) {
       const store = new AgentStore(path, "initialize");
       expect(store.workspaceReferences).toBe(expected);
@@ -36,6 +41,11 @@ test("checkpoint migration preserves old archives and failures and blocks legacy
   const path = agentDbPath(dir);
   const legacy = new DatabaseSync(path);
   try {
+    legacy.exec(legacyTables);
+    for (const id of ["a", "c"]) {
+      legacy.prepare("insert into agent_jobs values (?, ?, ?, 'Task', 'done', 'main', 0, 0, 0, 1, 1)").run(id, CITY, ALICE);
+      legacy.prepare("insert into agent_events values (?,1,'user','{}',1)").run(id);
+    }
     legacy.exec(
       "create table agent_checkpoint_states (job_id text, seq integer, snapshot_json text not null, primary key(job_id,seq)) strict",
     );
@@ -47,8 +57,8 @@ test("checkpoint migration preserves old archives and failures and blocks legacy
     expect(bridge.workspaceReferences).toBe(false);
     bridge.saveCheckpointState("c", 1, { plan: [], deliverables: [], workspaceArchive: true });
     expect(() => bridge.saveCheckpointState("b", 1, { plan: [], deliverables: [], workspaceArchive: false, workspaceSeq: null })).toThrow();
+    bridge.saveCheckpointState("c", 2, { plan: [], deliverables: [], workspaceArchive: true });
     bridge.close();
-    write.run("c", 2, JSON.stringify({ workspaceArchive: true }));
     for (let i = 0; i < 2; i++) {
       const store = new AgentStore(path, i === 0 ? "upgrade" : "preserve");
       expect(store.workspaceReferences).toBe(true);
@@ -64,10 +74,10 @@ test("checkpoint migration preserves old archives and failures and blocks legacy
         }
         expect(store.workspaceVersion("a", 3)).toBe(1);
         expect(store.workspaceVersion("b", 1)).toBeNull();
-        expect(() => write.run("a", 3, "{}")).toThrow(/snapshot_json/);
+        expect(() => write.run("a", 3, "{}")).toThrow(/no such table/);
         const restarted = new DatabaseSync(path);
         try {
-          expect(() => restarted.prepare(sql)).toThrow(/snapshot_json/);
+          expect(() => restarted.prepare(sql)).toThrow(/no such table/);
         } finally {
           restarted.close();
         }
@@ -319,6 +329,7 @@ test("AgentStore upgrades purge retired 0207 taint, reflection, observation, scr
   seed.close();
   const raw = new DatabaseSync(dbPath);
   try {
+    raw.exec(legacyTables);
     raw.exec(`
       create table agent_turn_taints (job_id text not null, reason text not null, created_at integer not null, primary key (job_id, reason)) strict;
       create trigger agent_turn_taints_job_removed after delete on agent_jobs begin delete from agent_turn_taints where job_id = old.id; end;
@@ -466,16 +477,10 @@ test("AgentStore upgrades purge retired 0207 taint, reflection, observation, scr
 
     const keptCoreTables = inspect
       .prepare(
-        "select name from sqlite_master where type = 'table' and name in ('agent_memories', 'agent_bot_skills', 'agent_studies', 'agent_turn_envelopes', 'agent_rosters') order by name asc",
+        "select name from sqlite_master where type = 'table' and name in ('agent_memories', 'agent_bot_skills', 'agent_studies', 'agent_rosters') order by name asc",
       )
       .all() as Array<{ name: string }>;
-    expect(keptCoreTables.map((r) => r.name)).toEqual([
-      "agent_bot_skills",
-      "agent_memories",
-      "agent_rosters",
-      "agent_studies",
-      "agent_turn_envelopes",
-    ]);
+    expect(keptCoreTables.map((r) => r.name)).toEqual(["agent_bot_skills", "agent_memories", "agent_rosters", "agent_studies"]);
 
     const secretRow = inspect.prepare("select secret_hex from agent_city_passes where city = ? and bot_id = 'pol'").get(CITY) as {
       secret_hex?: string;

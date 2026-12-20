@@ -2,26 +2,18 @@ import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { DatabaseSync, type StatementSync } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { MemoryStorage, type Storage as PiStorage } from "@earendil-works/pi-durable";
-import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import type { Storage as PiStorage } from "@earendil-works/pi-durable";
 import { hashCommandInput, RECAP_BOT, recapDelay, recapSource } from "@pol/app-kit";
 import type { AgentDeliverableKind, AgentEventKind, AgentJobState, AgentRoleId, AgentRoutineTriggerKind } from "@pol/contract/svc/agent";
-import {
-  AI_SUB_CAPABILITIES,
-  type AiCapabilityProfileId,
-  type AiSubCapability,
-  asArray,
-  asObject,
-  isAiCapabilityProfileId,
-  SvcFailure,
-} from "@pol/svc-kit";
+import { type AiCapabilityProfileId, type AiSubCapability, asArray, asObject, SvcFailure } from "@pol/svc-kit";
 import { EXECUTION_LEASE_MS } from "rakazo-computer";
 import { READ_TOOL_RESULT } from "rakazo-context";
 import { endDate, latestEndedDate, stampMemoryEntry, wallClock } from "rakazo-memory";
 import { type BotSkill, readBotSkill, skillCard } from "./bot-skills.ts";
 import type { CheckpointRecord } from "./checkpoints.ts";
+import { JobControls } from "./control.ts";
 import { isPrivateMemoryTool, isTextRef, readTranscript, type TextRef } from "./ledger.ts";
 import { TurnEnvelopeStore } from "./memory-revisions.ts";
 import {
@@ -178,7 +170,6 @@ export interface CreateJobInput {
 
 export interface UpdateJobPatch {
   readonly approvalInput?: string;
-  readonly outcomeSeq?: number;
   readonly state?: AgentJobState;
   readonly payer?: string;
   readonly taskId?: string | null;
@@ -439,90 +430,6 @@ export interface UpsertCityPassInput {
 const SCHEMA = `
   create table if not exists agent_history_reset (city text primary key, exclude_event_decks integer not null) strict;
 
-  create table if not exists agent_jobs (
-    id                text primary key,
-    city              text not null,
-    asker             text not null,
-    owner_did         text,
-    payer_did         text,
-    task_id           text,
-    conversation_id   integer,
-    pending_task_id   integer,
-    ui_lang           text,
-    holder_did        text,
-    cap_cid           text,
-    role_id           text,
-    profile_id        text,
-    uses_json         text,
-    bot_id            text,
-    soul_text         text,
-    plugins_json      text,
-    plugin_schemas_json text,
-    client_id         text,
-    client_digest     text,
-    ask               text not null,
-    state             text not null,
-    slot              text not null,
-    think             integer not null default 0,
-    max_steps         integer,
-    model             text,
-    steps_used        integer not null default 0,
-    tokens_used       integer not null default 0,
-    turn_start_steps  integer not null default 0,
-    turn_start_tokens integer not null default 0,
-    capacity_attempts integer not null default 0,
-    retry_at          integer not null default 0,
-    queued_routine    integer not null default 0,
-    restore_seq       integer not null default 0,
-    submitted_event_seq integer not null default 0,
-    text              text,
-    text_ref          text,
-    stop_reason       text,
-    error             text,
-    ask_seq           integer,
-    outcome_seq       integer,
-    approval_seq      integer default 0,
-    approval_input    text,
-    pending_json      text,
-    question_json     text,
-    plan_json         text,
-    deliverables_json text,
-    checkpoints_json  text,
-    created_at        integer not null,
-    updated_at        integer not null
-  ) strict;
-  create index if not exists agent_jobs_owner on agent_jobs(city, asker, updated_at desc);
-  create unique index if not exists agent_jobs_client on agent_jobs(city, asker, client_id) where client_id is not null;
-
-  create table if not exists agent_client_requests (
-    city          text not null,
-    asker         text not null,
-    client_id     text not null,
-    client_digest text not null,
-    job_id        text not null,
-    created_at    integer not null,
-    primary key (city, asker, client_id)
-  ) strict;
-
-  create table if not exists agent_events (
-    job_id       text not null,
-    seq          integer not null,
-    kind         text not null,
-    payload_json text not null,
-    at           integer not null,
-    primary key (job_id, seq)
-  ) strict;
-
-  create index if not exists agent_delivery_by_id on agent_events(job_id,json_extract(payload_json,'$.id'))
-    where kind='deliverable' and json_valid(payload_json);
-
-  create table if not exists agent_checkpoint_states (
-    job_id        text not null,
-    seq           integer not null,
-    snapshot_json text not null,
-    primary key (job_id, seq)
-  ) strict;
-
   create table if not exists agent_bot_heads (
     city               text not null,
     owner_did          text not null,
@@ -653,46 +560,7 @@ const SCHEMA = `
     primary key (city, owner_did, bot_id)
   ) strict;
 
-  create table if not exists agent_pending_team_copies (
-    job_id     text primary key,
-    from_bot   text not null,
-    updated_at integer not null
-  ) strict;
-
-  create table if not exists agent_pending_bot_restores (
-    job_id     text primary key,
-    seq        integer not null,
-    source_bot text,
-    updated_at integer not null
-  ) strict;
 `;
-
-const MIGRATION_COLUMNS = [
-  "owner_did",
-  "payer_did",
-  "text_ref",
-  "approval_input",
-  "task_id",
-  "ui_lang",
-  "client_digest",
-  "holder_did",
-  "cap_cid",
-  "role_id",
-  "plan_json",
-  "deliverables_json",
-  "question_json",
-  "checkpoints_json",
-  "bot_id",
-  "soul_text",
-  "stop_reason",
-  "plugins_json",
-  "plugin_schemas_json",
-  "profile_id",
-  "uses_json",
-] as const;
-
-const VALID_PLAN_STATUSES = new Set<string>(["pending", "in_progress", "done", "skipped"]);
-const VALID_DELIVERABLE_KINDS = new Set<string>(["post_article", "archive_batch", "bulletin_notice", "report", "plugin_actions"]);
 
 export function parsePending(raw: string | null): PendingApproval | undefined {
   if (!raw) return undefined;
@@ -729,114 +597,6 @@ function approvalDetails(pending: PendingApproval | undefined, legacy?: unknown)
   }
 }
 
-function controlValue(source: StatementSync, jobId: string, kind: "plan" | "deliverable", value: unknown): unknown {
-  if (typeof value !== "number") return value;
-  const row = source.get(jobId, value, kind);
-  return typeof row?.payload_json === "string" ? JSON.parse(row.payload_json) : undefined;
-}
-
-function parsePlan(raw: unknown, source: StatementSync, jobId: string): PlanStepItem[] {
-  if (!raw) return [];
-  try {
-    const state = controlValue(source, jobId, "plan", typeof raw === "string" ? JSON.parse(raw) : raw);
-    const arr = asArray(asObject(state)?.steps ?? state);
-    if (!arr) return [];
-    const out: PlanStepItem[] = [];
-    for (const item of arr) {
-      const obj = asObject(item);
-      if (!obj || typeof obj.title !== "string" || typeof obj.status !== "string" || !VALID_PLAN_STATUSES.has(obj.status)) continue;
-      out.push({ title: obj.title, status: obj.status as PlanStepStatus });
-    }
-    return out;
-  } catch {
-    return [];
-  }
-}
-
-function parseDeliverables(raw: unknown, source: StatementSync, jobId: string): DeliverableItem[] {
-  if (!raw) return [];
-  try {
-    const arr = asArray(typeof raw === "string" ? JSON.parse(raw) : raw);
-    if (!arr) return [];
-    const out: DeliverableItem[] = [];
-    for (const item of arr) {
-      const obj = asObject(controlValue(source, jobId, "deliverable", item));
-      if (
-        !obj ||
-        typeof obj.id !== "string" ||
-        typeof obj.kind !== "string" ||
-        !VALID_DELIVERABLE_KINDS.has(obj.kind) ||
-        typeof obj.title !== "string" ||
-        typeof obj.summary !== "string" ||
-        typeof obj.body !== "string" ||
-        typeof obj.createdAt !== "number"
-      ) {
-        continue;
-      }
-      const rawBlobs = asArray(obj.blobs);
-      const blobs: DeliverableBlobItem[] = [];
-      if (rawBlobs) {
-        for (const rawBlob of rawBlobs) {
-          const b = asObject(rawBlob);
-          if (!b || typeof b.path !== "string" || typeof b.cid !== "string" || typeof b.mime !== "string" || typeof b.size !== "number") {
-            continue;
-          }
-          blobs.push({
-            path: b.path,
-            cid: b.cid,
-            mime: b.mime,
-            size: Math.trunc(b.size),
-            ...(typeof b.alt === "string" ? { alt: b.alt } : {}),
-          });
-        }
-      }
-      out.push({
-        id: obj.id,
-        kind: obj.kind as AgentDeliverableKind,
-        title: obj.title,
-        summary: obj.summary,
-        body: obj.body,
-        createdAt: Math.trunc(obj.createdAt),
-        ...(blobs.length > 0 ? { blobs } : {}),
-      });
-    }
-    return out;
-  } catch {
-    return [];
-  }
-}
-
-function parseCheckpoints(raw: string | null): CheckpointRecord[] {
-  if (!raw) return [];
-  try {
-    const arr = asArray(JSON.parse(raw));
-    if (!arr) return [];
-    const out: CheckpointRecord[] = [];
-    for (const item of arr) {
-      const obj = asObject(item);
-      if (
-        !obj ||
-        typeof obj.seq !== "number" ||
-        typeof obj.label !== "string" ||
-        typeof obj.createdAt !== "number" ||
-        typeof obj.bytes !== "number"
-      ) {
-        continue;
-      }
-      out.push({
-        seq: Math.trunc(obj.seq),
-        label: obj.label,
-        createdAt: Math.trunc(obj.createdAt),
-        bytes: Math.trunc(obj.bytes),
-        sha256: typeof obj.sha256 === "string" ? obj.sha256 : "",
-      });
-    }
-    return out;
-  } catch {
-    return [];
-  }
-}
-
 function parseRoleOrGeneral(raw: unknown): AgentRoleId {
   if (typeof raw === "string" && (AGENT_ROLE_IDS as readonly string[]).includes(raw)) {
     return raw as AgentRoleId;
@@ -864,115 +624,23 @@ function parsePlugins(raw: string | null): string[] | undefined {
   }
 }
 
-function parseUses(raw: string | null): AiSubCapability[] | undefined {
-  if (raw === null) return undefined;
-  try {
-    const arr = asArray(JSON.parse(raw));
-    if (!arr) return [];
-    const allowed = new Set<string>(AI_SUB_CAPABILITIES);
-    const out: AiSubCapability[] = [];
-    for (const item of arr) {
-      if (typeof item !== "string") continue;
-      const clean = item.trim().toLowerCase();
-      if (allowed.has(clean) && !out.includes(clean as AiSubCapability)) {
-        out.push(clean as AiSubCapability);
-      }
-    }
-    return out;
-  } catch {
-    return [];
-  }
+function publicEvent(event: AgentEventRow): AgentEventRow {
+  if (event.kind !== "approval_req") return event;
+  const details = approvalDetails(parsePending(event.data));
+  return details.question || details.draft ? { ...event, data: JSON.stringify({ ...details, ...JSON.parse(event.data) }) } : event;
 }
 
-const JOB_QUERY = `select *, case when ask = '' then
-    (select json_extract(payload_json, '$.text') from agent_events where job_id=agent_jobs.id and seq=coalesce(ask_seq,1) and kind='user')
-    else ask end as prompt,
-    case when state='waiting_approval' then
-      (select payload_json from agent_events where job_id=agent_jobs.id and seq=agent_jobs.approval_seq and kind='approval_req')
-    end as approval,
-    case when outcome_seq is not null and state in ('failed','stopped') then
-      (select coalesce(json_extract(payload_json,'$.error'),json_extract(payload_json,'$.reason'))
-        from agent_events where job_id=agent_jobs.id and seq=agent_jobs.outcome_seq and kind in ('error','stopped'))
-    end as outcome
-    from agent_jobs`;
-
-function rowToEvent(row: Record<string, unknown>): AgentEventRow {
-  const kind = String(row.kind) as AgentEventKind;
-  let data = String(row.payload_json);
-  if (kind === "approval_req") {
-    const details = approvalDetails(parsePending(data));
-    if (details.question || details.draft) data = JSON.stringify({ ...details, ...JSON.parse(data) });
+function jobFields(fields: Omit<CreateJobInput, "now"> | UpdateJobPatch) {
+  const values: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(fields)) {
+    if (value === undefined) continue;
+    if (["uiLang", "holder", "cap", "soul", "pluginSchemas", "bot"].includes(key)) values[key] = value?.trim() || null;
+    else if (key === "plugins") values[key] = [...new Set(fields.plugins?.map((item) => item.trim().toLowerCase()).filter(Boolean))];
+    else if (key === "uses") values[key] = [...new Set(fields.uses)];
+    else if (["capacityAttempts", "retryAt", "submittedEventSeq"].includes(key)) values[key] = Math.max(0, Math.trunc(value));
+    else values[key] = value;
   }
-  return { seq: Number(row.seq), kind, data, at: Number(row.at) };
-}
-
-function rowToJob(row: Record<string, unknown>, source: StatementSync): AgentJobRow {
-  const textRef: unknown = typeof row.text_ref === "string" ? JSON.parse(row.text_ref) : undefined;
-  const approval = typeof row.approval === "string" ? row.approval : null;
-  const request = parsePending(typeof row.pending_json === "string" ? row.pending_json : approval);
-  const pending = request && typeof row.approval_input === "string" ? { ...request, input: row.approval_input } : request;
-  const { question } = approvalDetails(pending, row.question_json);
-  const asker = String(row.asker);
-  const owner = typeof row.owner_did === "string" && row.owner_did.trim() !== "" ? row.owner_did : asker;
-  const holder = typeof row.holder_did === "string" && row.holder_did.trim() !== "" ? row.holder_did : undefined;
-  const cap = typeof row.cap_cid === "string" && row.cap_cid.trim() !== "" ? row.cap_cid : undefined;
-  const profile = isAiCapabilityProfileId(row.profile_id) ? row.profile_id : undefined;
-  const uses = parseUses(typeof row.uses_json === "string" ? row.uses_json : null);
-  const bot = typeof row.bot_id === "string" && row.bot_id.trim() !== "" ? row.bot_id : undefined;
-  const soul = typeof row.soul_text === "string" && row.soul_text.trim() !== "" ? row.soul_text : undefined;
-  const reason = row.outcome ?? row.stop_reason;
-  const stopReason = typeof reason === "string" && reason.trim() !== "" ? reason : undefined;
-  const error = row.state === "failed" ? (row.outcome ?? row.error) : row.error;
-  const plugins = parsePlugins(typeof row.plugins_json === "string" ? row.plugins_json : null);
-  const pluginSchemas =
-    typeof row.plugin_schemas_json === "string" && row.plugin_schemas_json.trim() !== "" ? row.plugin_schemas_json : undefined;
-  return {
-    id: String(row.id),
-    city: String(row.city),
-    asker,
-    owner,
-    payer: typeof row.payer_did === "string" && row.payer_did.trim() !== "" ? row.payer_did : asker,
-    ...(typeof row.task_id === "string" && row.task_id !== "" ? { taskId: row.task_id } : {}),
-    ...(typeof row.conversation_id === "number" ? { conversationId: Math.trunc(row.conversation_id) } : {}),
-    ...(typeof row.pending_task_id === "number" ? { pendingTaskId: Math.trunc(row.pending_task_id) } : {}),
-    ...(typeof row.ui_lang === "string" && row.ui_lang !== "" ? { uiLang: row.ui_lang } : {}),
-    ...(holder !== undefined ? { holder } : {}),
-    ...(cap !== undefined ? { cap } : {}),
-    role: parseRoleOrGeneral(row.role_id),
-    ...(profile !== undefined ? { profile } : {}),
-    ...(uses !== undefined ? { uses } : {}),
-    ...(bot !== undefined ? { bot } : {}),
-    ...(soul !== undefined ? { soul } : {}),
-    ...(plugins !== undefined ? { plugins } : {}),
-    ...(pluginSchemas !== undefined ? { pluginSchemas } : {}),
-    ...(typeof row.client_id === "string" ? { clientId: row.client_id } : {}),
-    ...(typeof row.client_digest === "string" ? { clientDigest: row.client_digest } : {}),
-    ask: String(row.prompt ?? row.ask),
-    state: String(row.state) as AgentJobState,
-    slot: String(row.slot),
-    think: Number(row.think) !== 0,
-    ...(typeof row.max_steps === "number" ? { maxSteps: row.max_steps } : {}),
-    ...(typeof row.model === "string" ? { model: row.model } : {}),
-    stepsUsed: Number(row.steps_used),
-    tokensUsed: Number(row.tokens_used),
-    turnStartSteps: Number(row.turn_start_steps),
-    turnStartTokens: Number(row.turn_start_tokens),
-    capacityAttempts: Number(row.capacity_attempts ?? 0),
-    retryAt: Number(row.retry_at ?? 0),
-    queuedRoutine: Number(row.queued_routine ?? 0) !== 0,
-    submittedEventSeq: Number(row.submitted_event_seq ?? 0),
-    ...(typeof row.text === "string" ? { text: row.text } : {}),
-    ...(isTextRef(textRef) ? { textRef } : {}),
-    ...(stopReason !== undefined ? { stopReason } : {}),
-    ...(typeof error === "string" ? { error } : {}),
-    ...(pending ? { pending } : {}),
-    ...(question ? { question } : {}),
-    plan: parsePlan(row.plan_json, source, String(row.id)),
-    deliverables: parseDeliverables(row.deliverables_json, source, String(row.id)),
-    checkpoints: parseCheckpoints(typeof row.checkpoints_json === "string" ? row.checkpoints_json : null),
-    createdAt: Number(row.created_at),
-    updatedAt: Number(row.updated_at),
-  };
+  return values;
 }
 
 function rowToCityPass(row: Record<string, unknown>): AgentCityPassRow {
@@ -1204,44 +872,14 @@ export class AgentStore {
   readonly studies: StudyStore;
   readonly turnEnvelopes: TurnEnvelopeStore;
   private readonly db: DatabaseSync;
-  private readonly getByClientStmt: StatementSync;
-  private readonly getClientReqStmt: StatementSync;
-  private readonly insertClientReqStmt: StatementSync;
-  private readonly getByOwnerStmt: StatementSync;
-  private readonly getByCityIdStmt: StatementSync;
-  private readonly getByIdStmt: StatementSync;
-  private readonly insertJobStmt: StatementSync;
-  private readonly listOwnerStmt: StatementSync;
-  private readonly listOwnerBotStmt: StatementSync;
-  private readonly maxSeqStmt: StatementSync;
-  private readonly controlEvent: StatementSync;
-  private readonly planSeq: StatementSync;
-  private readonly deliverySeq: StatementSync;
-  private readonly readJob = (row: Record<string, unknown>) => rowToJob(row, this.controlEvent);
-  private readonly insertEventStmt: StatementSync;
-  private readonly eventsAfterStmt: StatementSync;
-  private readonly saveCkptStateStmt: StatementSync;
-  private readonly getCkptStateStmt: StatementSync;
-
+  private readonly controls: JobControls;
   readonly workspaceReferences: boolean;
   private readonly changes = new EventEmitter();
   private readonly changed = new Set<string>();
-  private durable: Promise<PiStorage> | undefined;
   private readonly closing: Promise<unknown>[] = [];
 
   openDurableStorage(): Promise<PiStorage> {
-    if (this.durable) return this.durable;
-    if (!this.root) {
-      this.durable = Promise.resolve(new MemoryStorage());
-      return this.durable;
-    }
-    const dir = join(this.root, "agent");
-    mkdirSync(dir, { recursive: true });
-    this.durable = openNodeSqliteStorage(join(dir, "durable.sqlite")).catch((error) => {
-      this.durable = undefined;
-      throw error;
-    });
-    return this.durable;
+    return Promise.resolve(this.controls.storage);
   }
 
   afterHarnessClose(pending: Promise<unknown>): void {
@@ -1255,16 +893,12 @@ export class AgentStore {
   async draftAttempts(jobId: string) {
     const job = this.getJob(jobId);
     if (!job) return [];
-    const rows = this.db
-      .prepare(`
-      select seq, kind, payload_json, at from agent_events
-      where job_id = ? and kind = 'tool_call' and json_extract(payload_json, '$.tool') = 'deliver_draft'
-        and seq > (select coalesce(max(seq), 0) from agent_events where job_id = ? and kind = 'routine')
-      order by seq
-    `)
-      .all(jobId, jobId);
+    const events = this.eventsAfter(jobId, 0);
+    const rows = events
+      .slice(events.findLastIndex((e) => e.kind === "routine") + 1)
+      .filter((e) => e.kind === "tool_call" && JSON.parse(e.data).tool === "deliver_draft");
     const { textRef, ...meta } = job;
-    return (await readTranscript(meta, rows.map(rowToEvent), () => this.openDurableStorage())).events;
+    return (await readTranscript(meta, rows, () => this.openDurableStorage())).events;
   }
 
   onChange(jobId: string, fn: () => void): () => void {
@@ -1285,16 +919,14 @@ export class AgentStore {
     this.db = new DatabaseSync(dbPath);
     if (dbPath !== ":memory:") this.db.exec("pragma journal_mode = WAL;");
     this.db.exec("pragma busy_timeout = 5000;");
-    const existing =
-      mode === "initialize" && this.db.prepare("select 1 from sqlite_master where type='table' and name='agent_checkpoint_states'").get();
     this.db.exec(SCHEMA);
-    this.workspaceReferences = this.transaction(() => {
-      const columns = this.db.prepare("pragma table_info(agent_checkpoint_states)").all();
-      if (columns.some((column) => column.name === "snapshot_v2_json")) return true;
-      if (mode === "preserve" || existing) return false;
-      this.db.exec("alter table agent_checkpoint_states rename column snapshot_json to snapshot_v2_json");
-      return true;
-    });
+    try {
+      this.controls = new JobControls(this.root, this.db, mode);
+    } catch (error) {
+      this.db.close();
+      throw error;
+    }
+    this.workspaceReferences = this.controls.references;
     const botHeadColumns = this.db.prepare("pragma table_info(agent_bot_heads)").all();
     if (!botHeadColumns.some((column) => column.name === "has_head")) {
       this.db.exec("alter table agent_bot_heads add column has_head integer not null default 1");
@@ -1308,39 +940,6 @@ export class AgentStore {
         this.db.exec(`alter table agent_memories add column ${name} text`);
       }
     }
-    const cols = this.db.prepare("pragma table_info(agent_jobs)").all() as Array<{ name?: unknown }>;
-    const existingCols = new Set(cols.map((c) => (typeof c.name === "string" ? c.name : "")));
-    for (const deadCol of ["messages_json", "turn_elapsed_ms"]) {
-      if (existingCols.has(deadCol)) {
-        this.db.exec(`alter table agent_jobs drop column ${deadCol}`);
-        existingCols.delete(deadCol);
-      }
-    }
-    for (const col of MIGRATION_COLUMNS) {
-      if (!existingCols.has(col)) {
-        this.db.exec(`alter table agent_jobs add column ${col} text`);
-      }
-    }
-    for (const col of [
-      "turn_start_steps",
-      "turn_start_tokens",
-      "capacity_attempts",
-      "retry_at",
-      "queued_routine",
-      "restore_seq",
-      "submitted_event_seq",
-    ]) {
-      if (!existingCols.has(col)) {
-        this.db.exec(`alter table agent_jobs add column ${col} integer not null default 0`);
-      }
-    }
-    for (const col of ["conversation_id", "pending_task_id", "approval_seq", "ask_seq", "outcome_seq"]) {
-      if (!existingCols.has(col)) {
-        this.db.exec(`alter table agent_jobs add column ${col} integer`);
-      }
-    }
-    this.db.exec("create index if not exists agent_jobs_owner_did on agent_jobs(city, owner_did, updated_at desc)");
-    this.db.exec("create index if not exists agent_jobs_bot on agent_jobs(city, bot_id, updated_at desc)");
     this.db.exec("update agent_city_passes set secret_hex = '' where secret_hex != ''");
     if (mode !== "preserve") {
       this.db.exec(`
@@ -1379,55 +978,9 @@ export class AgentStore {
       `);
     }
 
-    this.getByClientStmt = this.db.prepare(`${JOB_QUERY} where city = ? and asker = ? and client_id = ?`);
-    this.getClientReqStmt = this.db.prepare(
-      "select job_id, client_digest from agent_client_requests where city = ? and asker = ? and client_id = ?",
-    );
-    this.insertClientReqStmt = this.db.prepare(
-      "insert or replace into agent_client_requests (city, asker, client_id, client_digest, job_id, created_at) values (?, ?, ?, ?, ?, ?)",
-    );
-    this.getByOwnerStmt = this.db.prepare(`${JOB_QUERY} where id = ? and city = ? and coalesce(owner_did, asker) = ?`);
-    this.getByCityIdStmt = this.db.prepare(`${JOB_QUERY} where id = ? and city = ?`);
-    this.getByIdStmt = this.db.prepare(`${JOB_QUERY} where id = ?`);
-    this.insertJobStmt = this.db.prepare(`
-      insert into agent_jobs (
-        id, city, asker, owner_did, payer_did, task_id, conversation_id, ui_lang, holder_did, cap_cid, role_id, profile_id, uses_json,
-        bot_id, soul_text, plugins_json, plugin_schemas_json, client_id, client_digest, ask, state, slot,
-        think, max_steps, model, steps_used, tokens_used, text, stop_reason, error, pending_json, question_json,
-        plan_json, deliverables_json, checkpoints_json, created_at, updated_at
-      ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, 0, 0, null, null, null, null, null, ?, ?, null, ?, ?)
-    `);
-    this.listOwnerStmt = this.db.prepare(
-      `${JOB_QUERY} where city = ? and coalesce(owner_did, asker) = ? and (? or bot_id is null) and coalesce(client_id,'') not glob 'dmr_*' order by updated_at desc, id desc limit ?`,
-    );
-    this.listOwnerBotStmt = this.db.prepare(
-      `${JOB_QUERY} where city = ? and coalesce(owner_did, asker) = ? and bot_id = ? and coalesce(client_id,'') not glob 'dmr_*' order by updated_at desc, id desc limit ?`,
-    );
-    this.controlEvent = this.db.prepare("select payload_json from agent_events where job_id=? and seq=? and kind=?");
-    this.planSeq = this.db.prepare(
-      "select seq from agent_events where job_id=? and kind='plan' and payload_json=? order by seq desc limit 1",
-    );
-    this.deliverySeq = this.db.prepare(`select seq from agent_events where job_id=? and kind='deliverable' and json_valid(payload_json)
-      and json_extract(payload_json,'$.id')=? order by seq desc limit 1`);
-    this.maxSeqStmt = this.db.prepare("select coalesce(max(seq), 0) as m from agent_events where job_id = ?");
-    this.insertEventStmt = this.db.prepare("insert into agent_events (job_id, seq, kind, payload_json, at) values (?, ?, ?, ?, ?)");
-    this.eventsAfterStmt = this.db.prepare(
-      "select seq, kind, payload_json, at from agent_events where job_id = ? and seq > ? order by seq asc",
-    );
     this.rosters = new RosterStore(this.db, this);
     this.studies = new StudyStore(this.db, this);
-    this.turnEnvelopes = new TurnEnvelopeStore(this.db);
-    this.turnEnvelopes.attachJobCleanupTrigger();
-    this.saveCkptStateStmt = this.db.prepare(
-      this.workspaceReferences
-        ? "insert or replace into agent_checkpoint_states (job_id, seq, snapshot_v2_json) values (?, ?, ?)"
-        : "insert or replace into agent_checkpoint_states (job_id, seq, snapshot_json) values (?, ?, ?)",
-    );
-    this.getCkptStateStmt = this.db.prepare(
-      this.workspaceReferences
-        ? "select snapshot_v2_json as snapshot_json from agent_checkpoint_states where job_id = ? and seq = ?"
-        : "select snapshot_json from agent_checkpoint_states where job_id = ? and seq = ?",
-    );
+    this.turnEnvelopes = new TurnEnvelopeStore(this.controls, this);
   }
 
   createJob(input: CreateJobInput): { readonly job: AgentJobRow; readonly created: boolean } {
@@ -1442,132 +995,94 @@ export class AgentStore {
       const ownerDid = input.owner?.trim() || input.asker;
       const payerDid = input.payer?.trim() || input.asker;
       const roleId: AgentRoleId = input.role ?? "general";
-      const profileId = input.profile ?? null;
-      const serializedUses = input.uses !== undefined ? JSON.stringify([...new Set(input.uses)]) : null;
-      const botId = input.bot?.trim() || null;
-      const soulText = input.soul?.trim() || null;
-      const serializedPlugins =
-        input.plugins !== undefined
-          ? JSON.stringify([...new Set(input.plugins.map((p) => p.trim().toLowerCase()).filter((p) => p !== ""))])
-          : null;
-      const serializedSchemas = input.pluginSchemas?.trim() ? input.pluginSchemas.trim() : null;
-      const serializedPlan = input.plan && input.plan.length > 0 ? JSON.stringify(input.plan) : null;
-      const serializedDeliverables = input.deliverables && input.deliverables.length > 0 ? JSON.stringify(input.deliverables) : null;
-      this.insertJobStmt.run(
+      const { digest: _, now, ...fields } = input;
+      const job: AgentJobRow = structuredClone({
+        ...fields,
+        ...jobFields(fields),
         id,
-        input.city,
-        input.asker,
-        ownerDid,
-        payerDid,
         taskId,
-        input.conversationId ?? null,
-        input.uiLang?.trim() || null,
-        input.holder?.trim() || null,
-        input.cap?.trim() || null,
-        roleId,
-        profileId,
-        serializedUses,
-        botId,
-        soulText,
-        serializedPlugins,
-        serializedSchemas,
-        input.clientId ?? null,
-        input.clientId !== undefined ? digest : null,
-        "",
-        "queued",
-        input.slot,
-        input.think ? 1 : 0,
-        input.maxSteps ?? null,
-        serializedPlan,
-        serializedDeliverables,
-        input.now,
-        input.now,
-      );
-      if (input.clientId !== undefined) {
-        this.insertClientReqStmt.run(input.city, input.asker, input.clientId, digest, id, input.now);
-      }
-      this.insertEventStmt.run(
-        id,
-        1,
-        "user",
-        JSON.stringify({
-          text: input.ask,
-          owner: ownerDid,
-          role: roleId,
-          ...(profileId ? { profile: profileId } : {}),
-          ...(botId ? { bot: botId } : {}),
-        }),
-        input.now,
-      );
-      const created = this.getByIdStmt.get(id) as Record<string, unknown>;
-      this.notifyChange(id);
-      return { job: this.readJob(created), created: true };
+        owner: ownerDid,
+        payer: payerDid,
+        role: roleId,
+        ...(input.clientId !== undefined ? { clientDigest: digest } : {}),
+        state: "queued",
+        stepsUsed: 0,
+        tokensUsed: 0,
+        turnStartSteps: 0,
+        turnStartTokens: 0,
+        capacityAttempts: 0,
+        retryAt: 0,
+        queuedRoutine: false,
+        submittedEventSeq: 0,
+        plan: input.plan ?? [],
+        deliverables: input.deliverables ?? [],
+        checkpoints: [],
+        createdAt: now,
+        updatedAt: now,
+      });
+      for (const [key, value] of Object.entries(job)) if (value == null) Reflect.deleteProperty(job, key);
+      this.controls.edit(id).job = job;
+      this.appendEvent(id, "user", { text: job.ask, owner: job.owner, role: job.role, profile: job.profile, bot: job.bot }, now);
+      return { job: structuredClone(job), created: true };
     });
   }
 
   recordClientRequest(city: string, asker: string, clientId: string, digest: string, jobId: string, now: number): void {
     if (!this.db.isOpen) return;
-    this.insertClientReqStmt.run(city, asker, clientId, digest, jobId, Math.trunc(now));
+    this.transaction(() => {
+      const job = this.getJobInCity(city, jobId);
+      if (!job) throw new SvcFailure("none", "Task unavailable.");
+      if (this.findJobByClientId(city, asker, clientId, digest)) return;
+      this.controls.edit(jobId).clients.push({ city, asker, clientId, digest, createdAt: Math.trunc(now) });
+    });
   }
 
   findJobByClientId(city: string, asker: string, clientId: string, digest?: string): AgentJobRow | undefined {
-    if (!this.db.isOpen) return undefined;
-    const reqRow = this.getClientReqStmt.get(city, asker, clientId) as { job_id?: unknown; client_digest?: unknown } | undefined;
-    if (reqRow && typeof reqRow.job_id === "string") {
-      if (digest !== undefined && typeof reqRow.client_digest === "string" && reqRow.client_digest !== digest) {
-        throw new SvcFailure("conflict", "Request ID conflict.");
-      }
-      return this.getJobInCity(city, reqRow.job_id);
+    if (!this.db.isOpen) return;
+    const jobs = this.controls.jobs(city);
+    const check = (job: AgentJobRow, expected?: string) => {
+      if (digest !== undefined && expected !== undefined && expected !== digest) throw new SvcFailure("conflict", "Request ID conflict.");
+      return structuredClone(job);
+    };
+    for (const job of jobs) {
+      const request = this.controls.get(job.id)?.clients.find((c) => c.asker === asker && c.clientId === clientId);
+      if (request) return check(job, request.digest);
     }
-    const row = this.getByClientStmt.get(city, asker, clientId) as Record<string, unknown> | undefined;
-    if (!row) return undefined;
-    const job = this.readJob(row);
-    if (digest !== undefined && job.clientDigest !== undefined && job.clientDigest !== digest) {
-      throw new SvcFailure("conflict", "Request ID conflict.");
-    }
-    return job;
+    const job = jobs.find((row) => row.asker === asker && row.clientId === clientId);
+    return job && check(job, job.clientDigest);
   }
 
   maxEventSeq(jobId: string): number {
-    if (!this.db.isOpen) return 0;
-    return Number((this.maxSeqStmt.get(jobId) as { m?: number } | undefined)?.m ?? 0);
+    return this.db.isOpen ? (this.controls.get(jobId)?.seq ?? 0) : 0;
   }
 
-  getOwnedJob(city: string, ownerDid: string, id: string): AgentJobRow | undefined {
-    if (!this.db.isOpen) return undefined;
-    const row = this.getByOwnerStmt.get(id, city, ownerDid) as Record<string, unknown> | undefined;
-    return row ? this.readJob(row) : undefined;
+  getOwnedJob(city: string, ownerDid: string, id: string) {
+    const job = this.getJobInCity(city, id);
+    return job?.owner === ownerDid ? job : undefined;
   }
 
-  getJobInCity(city: string, id: string): AgentJobRow | undefined {
-    if (!this.db.isOpen) return undefined;
-    const row = this.getByCityIdStmt.get(id, city) as Record<string, unknown> | undefined;
-    return row ? this.readJob(row) : undefined;
+  getJobInCity(city: string, id: string) {
+    const job = this.getJob(id);
+    return job?.city === city ? job : undefined;
   }
 
   getJob(id: string): AgentJobRow | undefined {
-    if (!this.db.isOpen) return undefined;
-    const row = this.getByIdStmt.get(id) as Record<string, unknown> | undefined;
-    return row ? this.readJob(row) : undefined;
+    return this.db.isOpen ? structuredClone(this.controls.get(id)?.job) : undefined;
   }
 
   listJobsForOwner(city: string, ownerDid: string, limit: number, bot?: string, includeBots = true): AgentJobRow[] {
+    if (!this.db.isOpen) return [];
     const cleanBot = bot?.trim();
-    if (cleanBot) {
-      if (!includeBots) return [];
-      const rows = this.listOwnerBotStmt.all(city, ownerDid, cleanBot, limit) as Record<string, unknown>[];
-      return rows.map(this.readJob);
-    }
-    const rows = this.listOwnerStmt.all(city, ownerDid, includeBots ? 1 : 0, limit) as Record<string, unknown>[];
-    return rows.map(this.readJob);
-  }
-
-  private planRef(jobId: string, steps: readonly PlanStepItem[]) {
-    return steps.length ? (this.planSeq.get(jobId, JSON.stringify({ steps }))?.seq ?? steps) : [];
-  }
-
-  private deliveryRefs(jobId: string, items: readonly DeliverableItem[]) {
-    return items.map((item) => this.deliverySeq.get(jobId, item.id)?.seq ?? item);
+    return structuredClone(
+      this.controls
+        .jobs(city)
+        .filter(
+          (job) =>
+            job.owner === ownerDid && (!cleanBot || job.bot === cleanBot) && (includeBots || !job.bot) && !job.clientId?.startsWith("dmr_"),
+        )
+        .sort((a, b) => b.updatedAt - a.updatedAt || b.id.localeCompare(a.id))
+        .slice(0, limit < 0 ? undefined : limit),
+    );
   }
 
   finishJob(
@@ -1581,13 +1096,12 @@ export class AgentStore {
   ): void {
     this.transaction(() => {
       const { state, ...data } = outcome;
-      const { seq } = this.appendEvent(jobId, state === "failed" ? "error" : state, data, at);
+      this.appendEvent(jobId, state === "failed" ? "error" : state, data, at);
       this.updateJob(jobId, {
         ...patch,
         state,
-        outcomeSeq: seq,
-        error: null,
-        stopReason: null,
+        error: outcome.state === "failed" ? outcome.error : null,
+        stopReason: outcome.state === "failed" ? outcome.error : outcome.state === "stopped" ? outcome.reason : null,
         pending: null,
         question: null,
         pendingTaskId: null,
@@ -1598,43 +1112,36 @@ export class AgentStore {
 
   savePlan(jobId: string, steps: readonly PlanStepItem[], at: number): void {
     this.transaction(() => {
-      const { seq } = this.appendEvent(jobId, "plan", { steps }, at);
-      this.db.prepare("update agent_jobs set plan_json=?, updated_at=? where id=?").run(String(seq), at, jobId);
+      this.appendEvent(jobId, "plan", { steps }, at);
+      this.updateJob(jobId, { plan: steps, updatedAt: at });
     });
   }
 
-  addDeliverable(jobId: string, item: DeliverableItem, at: number): void {
+  addDeliverable(jobId: string, item: DeliverableItem, at: number) {
     this.transaction(() => {
-      const { seq } = this.appendEvent(jobId, "deliverable", item, at);
-      this.db
-        .prepare(
-          "update agent_jobs set deliverables_json=json_insert(coalesce(deliverables_json,'[]'),'$[#]',cast(? as integer)), updated_at=? where id=?",
-        )
-        .run(seq, at, jobId);
+      this.appendEvent(jobId, "deliverable", item, at);
+      this.updateJob(jobId, { deliverables: [...(this.getJob(jobId)?.deliverables ?? []), item], updatedAt: at });
     });
   }
 
   parkApproval(jobId: string, taskId: number, pending: PendingApproval, publicInput: string | undefined, at: number): void {
     this.transaction(() => {
       const secret = isPrivateMemoryTool(pending.tool);
-      const request = secret ? { ...pending, input: publicInput ?? "{}" } : pending;
-      const { seq } = this.appendEvent(jobId, "approval_req", request, at);
-      this.db
-        .prepare(`update agent_jobs set state='waiting_approval', pending_task_id=?, approval_seq=?,
-        approval_input=?, pending_json=null, question_json=null, updated_at=? where id=?`)
-        .run(taskId, seq, secret ? pending.input : null, at, jobId);
+      this.appendEvent(jobId, "approval_req", secret ? { ...pending, input: publicInput ?? "{}" } : pending, at);
+      this.updateJob(jobId, {
+        state: "waiting_approval",
+        pendingTaskId: taskId,
+        pending,
+        question: approvalDetails(pending).question ?? null,
+        updatedAt: at,
+      });
     });
   }
 
   approvalEvents(jobId: string): AgentEventRow[] {
-    const current = this.db
-      .prepare(`select approval_input, coalesce(approval_seq, (
-        select case when kind='approval_req' then seq end from agent_events
-        where job_id=agent_jobs.id and kind in ('approval_req','done','stopped','error') order by seq desc limit 1
-      )) as seq from agent_jobs where id=?`)
-      .get(jobId);
-    if (!current?.seq) return [];
-    const events = this.eventsAfter(jobId, Number(current.seq) - 1);
+    const current = this.controls.get(jobId);
+    if (!current?.approvalSeq) return [];
+    const events = this.eventsAfter(jobId, current.approvalSeq - 1);
     const request = events[0];
     if (request?.kind !== "approval_req" || events.some((e) => e.kind === "done" || e.kind === "stopped" || e.kind === "error")) return [];
     const response = events.find((e) => e.kind === "approval_res");
@@ -1654,8 +1161,11 @@ export class AgentStore {
         if (typeof call === "string" && (call === pending.callId || call === pending.signalCallId)) return [];
       }
     }
-    if (typeof current.approval_input === "string") {
-      events[0] = { ...request, data: JSON.stringify({ ...JSON.parse(request.data), input: current.approval_input }) };
+    const override =
+      current.approvalInput ??
+      (current.job?.pending?.callId === parsePending(request.data)?.callId ? current.job?.pending?.input : undefined);
+    if (typeof override === "string") {
+      events[0] = { ...request, data: JSON.stringify({ ...JSON.parse(request.data), input: override }) };
     }
     return events;
   }
@@ -1663,28 +1173,21 @@ export class AgentStore {
   saveCheckpointState(jobId: string, seq: number, snapshot: CheckpointStateSnapshot): void {
     if (!this.workspaceReferences && snapshot.workspaceSeq !== undefined)
       throw new Error("Upgrade the checkpoint store before saving a workspace reference.");
-    const payload = {
-      ...(snapshot.conversationId !== undefined ? { conversationId: snapshot.conversationId } : {}),
-      ...(snapshot.entryId !== undefined ? { entryId: snapshot.entryId } : {}),
-      plan: this.planRef(jobId, snapshot.plan),
-      deliverables: this.deliveryRefs(jobId, snapshot.deliverables),
-      ...(snapshot.text !== undefined ? { text: snapshot.text } : {}),
-      ...(snapshot.textRef ? { textRef: snapshot.textRef } : {}),
-      workspaceArchive: snapshot.workspaceArchive,
-      ...(snapshot.workspaceSeq !== undefined ? { workspaceSeq: snapshot.workspaceSeq } : {}),
-      ...(snapshot.workspaceUnavailable === true ? { workspaceUnavailable: true } : {}),
-    };
-    this.saveCkptStateStmt.run(jobId, seq, JSON.stringify(payload));
+    this.transaction(() => {
+      const control = this.controls.edit(jobId);
+      control.checkpoints = control.checkpoints.filter((row) => row.seq !== seq);
+      control.checkpoints.push({ seq, state: structuredClone(snapshot) });
+    });
   }
 
   selectWorkspace(jobId: string, seq: number): void {
-    this.db.prepare("update agent_jobs set restore_seq=? where id=?").run(seq, jobId);
+    this.transaction(() => {
+      this.controls.edit(jobId).restoreSeq = seq;
+    });
   }
 
   selectedWorkspace(jobId: string): number | undefined {
-    const row = this.db.prepare("select restore_seq from agent_jobs where id=?").get(jobId);
-    const seq = Number(row?.restore_seq);
-    return seq > 0 ? seq : undefined;
+    return this.controls.get(jobId)?.restoreSeq || undefined;
   }
 
   workspaceVersion(jobId: string, seq: number): number | null | undefined {
@@ -1696,82 +1199,53 @@ export class AgentStore {
 
   pruneCheckpointStates(jobId: string, keptSeqs: readonly number[]): void {
     if (!this.db.isOpen) return;
-    if (keptSeqs.length === 0) {
-      this.db.prepare("delete from agent_checkpoint_states where job_id = ?").run(jobId);
-      return;
-    }
-    const placeholders = keptSeqs.map(() => "?").join(", ");
-    this.db
-      .prepare(`delete from agent_checkpoint_states where job_id = ? and seq not in (${placeholders})`)
-      .run(jobId, ...keptSeqs.map((s) => Math.trunc(s)));
+    this.transaction(() => {
+      const state = this.controls.edit(jobId);
+      state.checkpoints = state.checkpoints.filter((row) => keptSeqs.includes(row.seq));
+    });
   }
 
   getCheckpointState(jobId: string, seq: number): CheckpointStateSnapshot | undefined {
-    const row = this.getCkptStateStmt.get(jobId, seq) as { snapshot_json?: unknown } | undefined;
-    if (!row || typeof row.snapshot_json !== "string") return undefined;
-    try {
-      const obj = asObject(JSON.parse(row.snapshot_json));
-      if (!obj) return undefined;
-      return {
-        ...(typeof obj.conversationId === "number" ? { conversationId: Math.trunc(obj.conversationId) } : {}),
-        ...(typeof obj.entryId === "number" ? { entryId: Math.trunc(obj.entryId) } : {}),
-        plan: parsePlan(obj.plan, this.controlEvent, jobId),
-        deliverables: parseDeliverables(obj.deliverables, this.controlEvent, jobId),
-        ...(typeof obj.text === "string" ? { text: obj.text } : {}),
-        ...(isTextRef(obj.textRef) ? { textRef: obj.textRef } : {}),
-        workspaceArchive: obj.workspaceArchive === true,
-        ...(obj.workspaceSeq === null ||
-        (typeof obj.workspaceSeq === "number" && Number.isSafeInteger(obj.workspaceSeq) && obj.workspaceSeq > 0 && obj.workspaceSeq < seq)
-          ? { workspaceSeq: obj.workspaceSeq }
-          : {}),
-        ...(obj.workspaceUnavailable === true ? { workspaceUnavailable: true } : {}),
-      };
-    } catch {
-      return undefined;
-    }
+    return structuredClone(this.controls.get(jobId)?.checkpoints.find((row) => row.seq === seq)?.state);
   }
 
   appendEvent(jobId: string, kind: AgentEventKind, payload: unknown, at: number): AgentEventRow {
     if (!this.db.isOpen) return { seq: 0, kind, data: JSON.stringify(payload), at };
     return this.transaction(() => {
-      const seq = Number((this.maxSeqStmt.get(jobId) as { m?: number } | undefined)?.m ?? 0) + 1;
-      const data = JSON.stringify(payload);
-      this.insertEventStmt.run(jobId, seq, kind, data, at);
-      if (kind === "user") {
-        this.db
-          .prepare("update agent_jobs set ask='', ask_seq=? where id=? and ask<>'' and ask=json_extract(?, '$.text')")
-          .run(seq, jobId, data);
-      }
+      const event = this.controls.append(jobId, kind, payload, at);
       this.notifyChange(jobId);
-      return { seq, kind, data, at };
+      return event;
     });
   }
 
   recapHistory(city: string, owner = city): { id: string; job: string; state: string; from: string[] }[] {
-    return this.db
-      .prepare(
-        `select json_extract(e.payload_json, '$.recap.id') as id, j.id as job, j.state as state,
-         case when json_type(e.payload_json, '$.recap.from') = 'array' then json_extract(e.payload_json, '$.recap.from') else '[]' end as refs
-         from agent_jobs j join agent_events e on e.job_id = j.id
-         where j.city = ? and j.owner_did = ? and e.kind = 'routine' and json_extract(e.payload_json, '$.recap.id') is not null
-         and json_type(e.payload_json, '$.waitingFor') is null
-         order by j.created_at desc`,
-      )
-      .all(city, owner)
-      .map((row) => ({
-        id: String(row.id),
-        job: String(row.job),
-        state: String(row.state),
-        from: (asArray(JSON.parse(String(row.refs))) ?? []).filter((ref): ref is string => typeof ref === "string"),
-      }));
+    return this.controls
+      .jobs(city)
+      .filter((job) => job.owner === owner)
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .flatMap((job) =>
+        this.eventsAfter(job.id, 0).flatMap((event) => {
+          if (event.kind !== "routine") return [];
+          const { recap, waitingFor } = JSON.parse(event.data);
+          if (recap?.id == null || waitingFor !== undefined) return [];
+          return [
+            {
+              id: String(recap.id),
+              job: job.id,
+              state: job.state,
+              from: (asArray(recap.from) ?? []).filter((item): item is string => typeof item === "string"),
+            },
+          ];
+        }),
+      );
   }
 
   recapTrigger(jobId: string) {
-    const row = this.db
-      .prepare(`select payload_json from agent_events where job_id = ? and kind = 'routine'
-        and (json_extract(payload_json, '$.recap.id') is not null or json_type(payload_json, '$.waitingFor') = 'object') order by seq desc limit 1`)
-      .get(jobId);
-    return typeof row?.payload_json === "string" ? row.payload_json : undefined;
+    return this.eventsAfter(jobId, 0).findLast((event) => {
+      if (event.kind !== "routine") return false;
+      const trigger = JSON.parse(event.data);
+      return trigger.recap?.id != null || !!asObject(trigger.waitingFor);
+    })?.data;
   }
 
   recap(jobId: string) {
@@ -1780,204 +1254,83 @@ export class AgentStore {
   }
 
   supersededRecapCheckpoint(jobId: string, seq: number) {
-    return !!this.db
-      .prepare(`select 1 from agent_events where job_id = ? and kind = 'routine' and json_extract(payload_json, '$.recap.id') is not null
-        and seq > (select seq from agent_events where job_id = ? and kind = 'checkpoint' and json_extract(payload_json, '$.seq') = ? limit 1)
-        limit 1`)
-      .get(jobId, jobId, seq);
+    const events = this.eventsAfter(jobId, 0);
+    const checkpoint = events.find((e) => e.kind === "checkpoint" && JSON.parse(e.data).seq === seq);
+    return !!checkpoint && events.some((e) => e.seq > checkpoint.seq && e.kind === "routine" && JSON.parse(e.data).recap?.id != null);
   }
 
   recapPrompt(job: AgentJobRow) {
-    const edits = this.db
-      .prepare(
-        `select json_extract(payload_json, '$.text') as prompt from agent_events
-         where job_id = ? and kind in ('user', 'steer') and seq > 1
-         and json_extract(payload_json, '$.resumeSeq') is null
-         order by seq desc limit 16`,
-      )
-      .all(job.id)
-      .reverse()
-      .map((row) => (typeof row.prompt === "string" ? row.prompt : ""))
+    const edits = this.eventsAfter(job.id, 1)
+      .filter((e) => e.kind === "user" || e.kind === "steer")
+      .map((e) => JSON.parse(e.data))
+      .filter((data) => data.resumeSeq == null)
+      .slice(-16)
+      .map((data) => (typeof data.text === "string" ? data.text : ""))
       .filter(Boolean)
       .join("\n")
-      .slice(-32_000);
+      .slice(-32000);
     return [job.ask, edits].filter(Boolean).join("\n\n");
   }
 
-  hasBackgroundOrigin(jobId: string): boolean {
-    const first = this.db
-      .prepare(
-        `select kind from agent_events where job_id = ? and kind not in ('user', 'steer', 'checkpoint')
-         order by seq limit 1`,
-      )
-      .get(jobId);
-    return first?.kind === "routine";
+  hasBackgroundOrigin(jobId: string) {
+    return this.eventsAfter(jobId, 0).find((e) => !["user", "steer", "checkpoint"].includes(e.kind))?.kind === "routine";
   }
 
   eventsAfter(jobId: string, after: number): AgentEventRow[] {
-    return this.eventsAfterStmt.all(jobId, after).map(rowToEvent);
+    return this.db.isOpen ? this.controls.events(jobId, after).map(publicEvent) : [];
   }
 
   updateJob(id: string, patch: UpdateJobPatch): void {
     if (!this.db.isOpen) return;
-    const sets: string[] = ["updated_at = ?"];
-    const args: Array<string | number | null> = [patch.updatedAt];
-    if (patch.state !== undefined) {
-      sets.push("state = ?", "outcome_seq = ?");
-      args.push(patch.state, patch.outcomeSeq ?? null);
-    }
-    if (patch.payer !== undefined) {
-      sets.push("payer_did = ?");
-      args.push(patch.payer);
-    }
-    if (patch.taskId !== undefined) {
-      sets.push("task_id = ?");
-      args.push(patch.taskId);
-    }
-    if (patch.conversationId !== undefined) {
-      sets.push("conversation_id = ?");
-      args.push(patch.conversationId === null ? null : Math.trunc(patch.conversationId));
-    }
-    if (patch.pendingTaskId !== undefined) {
-      sets.push("pending_task_id = ?");
-      args.push(patch.pendingTaskId === null ? null : Math.trunc(patch.pendingTaskId));
-    }
-    if (patch.uiLang !== undefined) {
-      sets.push("ui_lang = ?");
-      args.push(patch.uiLang && patch.uiLang.trim() !== "" ? patch.uiLang.trim() : null);
-    }
-    if (patch.role !== undefined) {
-      sets.push("role_id = ?");
-      args.push(patch.role);
-    }
-    if (patch.profile !== undefined) {
-      sets.push("profile_id = ?");
-      args.push(patch.profile);
-    }
-    if (patch.uses !== undefined) {
-      sets.push("uses_json = ?");
-      args.push(JSON.stringify([...new Set(patch.uses)]));
-    }
-    if (patch.holder !== undefined) {
-      sets.push("holder_did = ?");
-      args.push(patch.holder && patch.holder.trim() !== "" ? patch.holder.trim() : null);
-    }
-    if (patch.cap !== undefined) {
-      sets.push("cap_cid = ?");
-      args.push(patch.cap && patch.cap.trim() !== "" ? patch.cap.trim() : null);
-    }
-    if (patch.ask !== undefined) {
-      sets.push("ask = ?", "ask_seq = null");
-      args.push(patch.ask);
-    }
-    if (patch.soul !== undefined) {
-      sets.push("soul_text = ?");
-      args.push(patch.soul && patch.soul.trim() !== "" ? patch.soul.trim() : null);
-    }
-    if (patch.plugins !== undefined) {
-      sets.push("plugins_json = ?");
-      args.push(JSON.stringify([...new Set(patch.plugins.map((p) => p.trim().toLowerCase()).filter((p) => p !== ""))]));
-    }
-    if (patch.pluginSchemas !== undefined) {
-      sets.push("plugin_schemas_json = ?");
-      args.push(patch.pluginSchemas && patch.pluginSchemas.trim() !== "" ? patch.pluginSchemas.trim() : null);
-    }
-    if (patch.model !== undefined) {
-      sets.push("model = ?");
-      args.push(patch.model);
-    }
-    if (patch.beginTurn) {
-      sets.push("turn_start_steps = steps_used", "turn_start_tokens = tokens_used");
-    }
-    if (patch.capacityAttempts !== undefined) {
-      sets.push("capacity_attempts = ?");
-      args.push(Math.max(0, Math.trunc(patch.capacityAttempts)));
-    }
-    if (patch.retryAt !== undefined) {
-      sets.push("retry_at = ?");
-      args.push(Math.max(0, Math.trunc(patch.retryAt)));
-    }
-    if (patch.queuedRoutine !== undefined) {
-      sets.push("queued_routine = ?");
-      args.push(patch.queuedRoutine ? 1 : 0);
-    }
-    if (patch.submittedEventSeq !== undefined) {
-      sets.push("submitted_event_seq = ?");
-      args.push(Math.max(0, Math.trunc(patch.submittedEventSeq)));
-    }
-    if (patch.slot !== undefined) {
-      sets.push("slot = ?");
-      args.push(patch.slot);
-    }
-    if (patch.think !== undefined) {
-      sets.push("think = ?");
-      args.push(patch.think ? 1 : 0);
-    }
-    if (patch.maxSteps !== undefined) {
-      sets.push("max_steps = ?");
-      args.push(patch.maxSteps);
-    }
-    if (patch.stepsUsed !== undefined) {
-      sets.push("steps_used = ?");
-      args.push(patch.stepsUsed);
-    }
-    if (patch.tokensUsed !== undefined) {
-      sets.push("tokens_used = ?");
-      args.push(patch.tokensUsed);
-    }
-    if (patch.text !== undefined) {
-      sets.push("text = ?", "text_ref = ?");
-      args.push(typeof patch.text === "string" ? patch.text : null, isTextRef(patch.text) ? JSON.stringify(patch.text) : null);
-    }
-    if (patch.stopReason !== undefined) {
-      sets.push("stop_reason = ?");
-      args.push(patch.stopReason);
-    }
-    if (patch.error !== undefined) {
-      sets.push("error = ?");
-      args.push(patch.error);
-    }
-    if (
-      patch.pendingTaskId === null ||
-      (patch.pending === null && patch.state !== "queued") ||
-      patch.state === "failed" ||
-      patch.state === "stopped" ||
-      patch.state === "done"
-    ) {
-      sets.push("approval_seq = 0", "approval_input = null");
-    } else if (patch.pending === null && patch.state === "queued") {
-      sets.push("approval_input = coalesce(?, approval_input, json_extract(pending_json,'$.input'))");
-      args.push(patch.approvalInput ?? null);
-    }
-    if (patch.pending !== undefined) {
-      sets.push("pending_json = ?");
-      args.push(patch.pending === null ? null : JSON.stringify(patch.pending));
-    }
-    if (patch.question !== undefined) {
-      sets.push("question_json = ?");
-      args.push(patch.question === null ? null : JSON.stringify(patch.question));
-    }
-    if (patch.plan !== undefined) {
-      sets.push("plan_json = ?");
-      args.push(patch.plan.length === 0 ? null : JSON.stringify(this.planRef(id, patch.plan)));
-    }
-    if (patch.deliverables !== undefined) {
-      sets.push("deliverables_json = ?");
-      args.push(patch.deliverables.length === 0 ? null : JSON.stringify(this.deliveryRefs(id, patch.deliverables)));
-    }
-    if (patch.checkpoints !== undefined) {
-      sets.push("checkpoints_json = ?");
-      args.push(patch.checkpoints.length === 0 ? null : JSON.stringify(patch.checkpoints));
-    }
-    args.push(id);
     this.transaction(() => {
-      this.db.prepare(`update agent_jobs set ${sets.join(", ")} where id = ?`).run(...args);
+      const previous = this.controls.get(id)?.job;
+      if (!previous) return;
+      const state = this.controls.edit(id);
+      const { approvalInput, beginTurn, ...fields } = patch;
+      const values = jobFields(fields);
+      if (beginTurn) {
+        values.turnStartSteps = previous.stepsUsed;
+        values.turnStartTokens = previous.tokensUsed;
+      }
+      if (patch.text !== undefined) {
+        values.text = typeof patch.text === "string" ? patch.text : null;
+        values.textRef = isTextRef(patch.text) ? patch.text : null;
+      }
+      if (patch.state && patch.state !== previous.state) {
+        values.error ??= null;
+        values.stopReason ??= null;
+      }
+      if (
+        patch.pendingTaskId === null ||
+        (patch.pending === null && patch.state !== "queued") ||
+        patch.state === "failed" ||
+        patch.state === "done" ||
+        patch.state === "stopped"
+      ) {
+        state.approvalSeq = 0;
+        delete state.approvalInput;
+      } else if (patch.pending === null && patch.state === "queued") {
+        const accepted =
+          approvalInput ??
+          state.approvalInput ??
+          (previous.pending && isPrivateMemoryTool(previous.pending.tool) ? previous.pending.input : undefined);
+        if (accepted !== undefined) state.approvalInput = accepted;
+      }
+      const job = structuredClone({ ...previous, ...values });
+      for (const [key, value] of Object.entries(values)) if (value === null) Reflect.deleteProperty(job, key);
+      if (previous.holder !== job.holder || previous.cap !== job.cap) this.studies.invalidate(previous);
+      else if (
+        previous.state === "done" &&
+        (job.state !== "done" || (patch.deliverables && JSON.stringify(job.deliverables) !== JSON.stringify(previous.deliverables)))
+      )
+        this.studies.invalidate(previous, true);
+      state.job = job;
       this.notifyChange(id);
     });
   }
 
   resetAgentHistory(city: string, removeFiles: (job: string, owner: string) => void): void {
-    this.transaction(() => {
+    const cleanup = this.transaction(() => {
       if (this.db.prepare("select 1 from agent_history_reset where city=?").get(city)) return;
       this.db.prepare("delete from agent_routines where city=?").run(city);
       for (const table of ["agent_bot_heads", "agent_memories", "agent_bot_skills"]) {
@@ -1987,17 +1340,26 @@ export class AgentStore {
         .prepare(`update agent_bot_heads set home_job_id=null,latest_ckpt_job_id=null,
         latest_ckpt_seq=null,latest_ckpt_bytes=null,last_summary=null,unread_count=0 where city=?`)
         .run(city);
-      removeAgentJobs(this.db, this.root, city, removeFiles);
+      const rows = this.controls.jobs(city);
+      const timelines = this.controls.timelines(rows.map((row) => row.id));
+      for (const job of rows) {
+        this.studies.invalidate(job);
+        this.controls.remove(job.id);
+      }
+      const purge = removeAgentJobs(this.db, this.root, city, rows, removeFiles, timelines);
       this.db.prepare("insert into agent_history_reset(city,exclude_event_decks) values (?,0)").run(city);
+      return purge;
     });
+    cleanup?.();
   }
 
   recoverRunning(city: string, at: number): string[] {
     if (!this.db.isOpen) return [];
     return this.transaction(() => {
-      const rows = this.db
-        .prepare("select id from agent_jobs where city = ? and state = 'running' order by updated_at asc")
-        .all(city) as Array<{ id?: unknown }>;
+      const rows = this.controls
+        .jobs(city)
+        .filter((job) => job.state === "running")
+        .sort((a, b) => a.updatedAt - b.updatedAt);
       const recovered: string[] = [];
       for (const row of rows) {
         if (typeof row.id !== "string") continue;
@@ -2013,10 +1375,9 @@ export class AgentStore {
           this.updateJob(job.id, { state: "queued", updatedAt: at });
           continue;
         }
-        const last = this.db
-          .prepare("select seq,kind from agent_events where job_id=? and kind in ('done','stopped','error') order by seq desc limit 1")
-          .get(job.id);
-        const turn = this.eventsAfter(job.id, Number(last?.seq ?? 0));
+        const events = this.eventsAfter(job.id, 0);
+        const last = events.findLast((e) => e.kind === "done" || e.kind === "stopped" || e.kind === "error");
+        const turn = events.slice(last?.seq ?? 0);
         if (!turn.length && last?.kind === "done") {
           this.updateJob(job.id, { state: "done", updatedAt: at });
           continue;
@@ -2037,11 +1398,12 @@ export class AgentStore {
 
   listQueuedJobs(city: string): AgentJobRow[] {
     if (!this.db.isOpen) return [];
-    const rows = this.db.prepare(`${JOB_QUERY} where city = ? and state = 'queued' order by updated_at asc`).all(city) as Record<
-      string,
-      unknown
-    >[];
-    return rows.map(this.readJob);
+    return structuredClone(
+      this.controls
+        .jobs(city)
+        .filter((job) => job.state === "queued")
+        .sort((a, b) => a.updatedAt - b.updatedAt),
+    );
   }
 
   getBotHead(city: string, ownerDid: string, botId: string): AgentBotHeadRow | undefined {
@@ -2068,13 +1430,28 @@ export class AgentStore {
           union all
           select bot_id, updated_at from agent_routines where city = ? and owner_did = ?
           union all
-          select bot_id, updated_at from agent_jobs where city = ? and coalesce(owner_did, asker) = ? and bot_id is not null
+          select json_extract(value,'$.bot'),json_extract(value,'$.updatedAt') from json_each(?)
         )
         where bot_id is not null and bot_id != ''
         group by bot_id
         order by latest desc, bot_id asc
       `)
-      .all(city, ownerDid, city, ownerDid, city, ownerDid, city, ownerDid, city, ownerDid) as Array<{ bot_id?: unknown }>;
+      .all(
+        city,
+        ownerDid,
+        city,
+        ownerDid,
+        city,
+        ownerDid,
+        city,
+        ownerDid,
+        JSON.stringify(
+          this.controls
+            .jobs(city)
+            .filter((j) => j.owner === ownerDid && j.bot)
+            .map(({ bot, updatedAt }) => ({ bot, updatedAt })),
+        ),
+      ) as Array<{ bot_id?: unknown }>;
     return rows.map((r) => (typeof r.bot_id === "string" ? r.bot_id : "")).filter((b) => b !== "");
   }
 
@@ -3165,20 +2542,14 @@ export class AgentStore {
         return { jobId: head.latestCkptJobId, seq: resolvedHeadSeq };
       }
     }
-    const rows = this.db
-      .prepare(
-        `select id, checkpoints_json from agent_jobs
-         where city = ? and owner_did = ? and lower(bot_id) = ?
-           and checkpoints_json is not null and checkpoints_json != '[]'
-         order by updated_at desc limit 10`,
-      )
-      .all(city, owner, cleanBot) as Array<{ id?: unknown; checkpoints_json?: unknown }>;
-    for (const row of rows) {
-      const id = typeof row.id === "string" ? row.id : "";
-      if (!id || excluded.has(id) || id.startsWith("team:")) continue;
-      const ckpts = parseCheckpoints(typeof row.checkpoints_json === "string" ? row.checkpoints_json : null)
-        .map((c) => c.seq)
-        .reverse();
+    const rows = this.controls
+      .jobs(city)
+      .filter((j) => j.owner === owner && j.bot?.toLowerCase() === cleanBot && j.checkpoints.length)
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, 10);
+    for (const { id, checkpoints } of rows) {
+      if (excluded.has(id) || id.startsWith("team:")) continue;
+      const ckpts = checkpoints.map((c) => c.seq).reverse();
       const resolved = resolveArchiveSeq(id, ckpts);
       if (resolved !== undefined) return { jobId: id, seq: resolved };
     }
@@ -3286,45 +2657,35 @@ export class AgentStore {
     return row !== undefined;
   }
 
-  setPendingBotRestore(jobId: string, seq: number, sourceBot?: string | null, now = Date.now()): void {
+  setPendingBotRestore(jobId: string, seq: number, sourceBot?: string | null, _now = Date.now()): void {
     if (!Number.isSafeInteger(seq) || seq <= 0) return;
-    const cleanBot = typeof sourceBot === "string" && sourceBot.trim() ? sourceBot.trim().toLowerCase() : null;
-    this.db
-      .prepare(
-        `insert into agent_pending_bot_restores (job_id, seq, source_bot, updated_at)
-         values (?, ?, ?, ?)
-         on conflict(job_id) do update set
-           seq = excluded.seq,
-           source_bot = excluded.source_bot,
-           updated_at = excluded.updated_at`,
-      )
-      .run(jobId, seq, cleanBot, now);
+    const clean = sourceBot?.trim().toLowerCase();
+    this.transaction(() => {
+      this.controls.edit(jobId).pendingRestore = { seq, ...(clean ? { sourceBot: clean } : {}) };
+    });
   }
 
-  getPendingBotRestore(jobId: string): { readonly seq: number; readonly sourceBot?: string } | undefined {
-    if (!this.db.isOpen) return undefined;
-    const row = this.db.prepare("select seq, source_bot from agent_pending_bot_restores where job_id = ? limit 1").get(jobId) as
-      | { readonly seq?: unknown; readonly source_bot?: unknown }
-      | undefined;
-    const seq = Number(row?.seq);
-    if (!Number.isSafeInteger(seq) || seq <= 0) return undefined;
-    const sourceBot = typeof row?.source_bot === "string" && row.source_bot ? row.source_bot : undefined;
-    return { seq, ...(sourceBot ? { sourceBot } : {}) };
+  getPendingBotRestore(jobId: string) {
+    return this.db.isOpen ? structuredClone(this.controls.get(jobId)?.pendingRestore) : undefined;
   }
 
   clearPendingBotRestore(jobId: string): void {
-    if (!this.db.isOpen) return;
-    this.db.prepare("delete from agent_pending_bot_restores where job_id = ?").run(jobId);
+    if (!this.db.isOpen || !this.controls.get(jobId)?.pendingRestore) return;
+    this.transaction(() => {
+      delete this.controls.edit(jobId).pendingRestore;
+    });
   }
 
   close(): void {
     if (!this.db.isOpen) return;
     this.changes.removeAllListeners();
     this.db.close();
-    if (this.durable)
+    this.controls.release();
+    const release = () => this.controls.storage.close(BACKGROUND_CONTEXT);
+    if (!this.closing.length) void release();
+    else
       void Promise.allSettled(this.closing)
-        .then(() => this.durable)
-        .then((storage) => storage?.close(BACKGROUND_CONTEXT))
+        .then(release)
         .catch(() => undefined);
   }
 
@@ -3334,9 +2695,11 @@ export class AgentStore {
     let out: T;
     try {
       out = work();
+      this.controls.flush();
       this.db.exec("commit");
     } catch (err) {
       this.changed.clear();
+      this.controls.rollback();
       this.db.exec("rollback");
       throw err;
     }

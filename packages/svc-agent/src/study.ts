@@ -13,7 +13,7 @@ import type { Storage } from "@pol/host";
 import { type CallContext, SvcFailure, type Who } from "@pol/svc-kit";
 import { recapStillPublic, recapVersion } from "./recap-sources.ts";
 import { requirePersonalBotOwner } from "./roles.ts";
-import type { AgentStore } from "./store.ts";
+import type { AgentJobRow, AgentStore } from "./store.ts";
 import { taskProject } from "./turn-context.ts";
 
 const INTERVAL_MS = 3000;
@@ -128,11 +128,13 @@ function inputs({ book, evidence }: StudyState) {
   return hashCommandInput({ enabled: book.enabled, areas, evidence });
 }
 
+type StudyJobs = Pick<AgentStore, "getOwnedJob" | "eventsAfter" | "recap" | "transaction">;
+
 export class StudyStore {
   private readonly db: DatabaseSync;
-  private readonly store: AgentStore;
+  private readonly store: StudyJobs;
 
-  constructor(db: DatabaseSync, store: AgentStore) {
+  constructor(db: DatabaseSync, store: StudyJobs) {
     this.db = db;
     this.store = store;
     db.exec(`
@@ -144,28 +146,17 @@ export class StudyStore {
       ) strict;
       create index if not exists agent_studies_pending on agent_studies(city,updated_at) where pending=1;
     `);
-    const invalidate = `
-        update agent_studies set pending=1, learned='[]', revision=lower(hex(randomblob(16))),
-          state=json_remove(state,coalesce((select '$.evidence['||key||']' from json_each(state,'$.evidence')
-            where json_extract(value,'$.job')=old.id limit 1),'$.absent'))
-          where city=old.city and owner_did=old.asker and bot_id=old.bot_id and instr(state,old.id)>0`;
-    db.exec(`
-      create trigger if not exists agent_study_delete after delete on agent_jobs begin
-        ${invalidate};
-      end;
-      create trigger if not exists agent_study_change
-        after update of state,deliverables_json on agent_jobs
-        when old.state='done' and (old.state,old.deliverables_json) is not (new.state,new.deliverables_json)
-        begin
-          ${invalidate} and exists(select 1 from json_each(state,'$.evidence') where json_extract(value,'$.job')=old.id);
-        end;
-      create trigger if not exists agent_study_access
-        after update of owner_did,asker,holder_did,cap_cid,city,bot_id,client_id on agent_jobs
-        when (old.owner_did,old.asker,old.holder_did,old.cap_cid,old.city,old.bot_id,old.client_id)
-          is not (new.owner_did,new.asker,new.holder_did,new.cap_cid,new.city,new.bot_id,new.client_id)
-        begin
-          ${invalidate};
-        end;`);
+  }
+
+  invalidate({ id, city, asker, bot }: Pick<AgentJobRow, "id" | "city" | "asker" | "bot">, evidenceOnly = false) {
+    if (!bot) return;
+    this.db
+      .prepare(`update agent_studies set pending=1, learned='[]', revision=lower(hex(randomblob(16))),
+        state=json_remove(state,coalesce((select '$.evidence['||key||']' from json_each(state,'$.evidence')
+          where json_extract(value,'$.job')=? limit 1),'$.absent'))
+        where city=? and owner_did=? and bot_id=? and instr(state,?)>0
+          and (?=0 or exists(select 1 from json_each(state,'$.evidence') where json_extract(value,'$.job')=?))`)
+      .run(id, city, asker, bot, id, Number(evidenceOnly), id);
   }
 
   bots(city: string, owner: string) {
@@ -190,15 +181,14 @@ export class StudyStore {
       : empty;
   }
 
-  private verified({ city, owner, bot }: Scope, sample: StudyEvidence) {
-    const job = this.store.getOwnedJob(city, owner, sample.job);
-    if (!job || job.bot !== bot || job.asker !== owner || job.state !== "done" || job.holder || job.cap) return false;
-    const latest = this.db.prepare("select seq,payload_json from agent_events where job_id=? and kind=? order by seq desc limit 1");
-    const done = latest.get(job.id, "done"),
-      trigger = latest.get(job.id, "routine");
-    if (!done || !trigger || Number(done.seq) <= Number(trigger.seq) || JSON.parse(String(done.payload_json))?.verified !== true)
-      return false;
-    const raw = String(trigger.payload_json);
+  private verified(job: AgentJobRow, sample: StudyEvidence) {
+    if (job.state !== "done") return false;
+    const { city, owner } = job;
+    const events = this.store.eventsAfter(job.id, 0);
+    const done = events.findLast((event) => event.kind === "done");
+    const trigger = events.findLast((event) => event.kind === "routine");
+    if (!done || !trigger || done.seq <= trigger.seq || JSON.parse(done.data)?.verified !== true) return false;
+    const raw = trigger.data;
     const source = recapSource(raw);
     if (!source || JSON.parse(raw)?.manual !== true || hashCommandInput({ event: source.event }) !== sample.event) return false;
     const articles = recapArticles(job.deliverables, source);
@@ -218,19 +208,26 @@ export class StudyStore {
     });
   }
 
-  private projectJobs({ city, owner, bot }: Scope, state: StudyState) {
-    const ids = new Set(state.evidence.map((e) => e.job));
+  private projectJobs({ city, owner, bot }: Scope, state: StudyState, known?: ReadonlyMap<string, StudyEvidence>) {
+    const samples = new Map(state.evidence.map((e) => [e.job, e]));
+    const ids = new Set(samples.keys());
     for (const a of state.book.areas) for (const job of [...a.jobs, ...a.excluded, ...a.examples]) ids.add(job);
-    const rows = this.db
-      .prepare(`select id,client_id from agent_jobs where city=? and asker=? and owner_did=? and bot_id=?
-        and holder_did is null and cap_cid is null and id in (select value from json_each(?))`)
-      .all(city, owner, owner, bot, JSON.stringify([...ids]));
-    const projects = new Map(rows.map((row) => [String(row.id), taskProject(String(row.client_id)).projectId ?? ""]));
+    const projects = new Map<string, string>();
+    for (const id of ids) {
+      const job = this.store.getOwnedJob(city, owner, id);
+      if (!job || job.asker !== owner || job.bot !== bot || job.holder !== undefined || job.cap !== undefined) continue;
+      projects.set(id, taskProject(job.clientId).projectId ?? "");
+      const sample = samples.get(id);
+      if (!known || !sample) continue;
+      const old = known.get(id);
+      if (old?.event === sample.event && old.draftId === sample.draftId) continue;
+      if (!this.verified(job, sample)) samples.delete(id);
+    }
     const areas = state.book.areas.map((a) => {
       const matches = (id: string) => projects.has(id) && (!projects.get(id) || projects.get(id) === a.id);
       return { ...a, jobs: a.jobs.filter(matches), excluded: a.excluded.filter(matches), examples: a.examples.filter(matches) };
     });
-    const evidence = state.evidence.filter(
+    const evidence = [...samples.values()].filter(
       (e) => projects.has(e.job) && (!projects.get(e.job) || areas.some((a) => a.id === projects.get(e.job) && a.jobs.includes(e.job))),
     );
     const book =
@@ -272,12 +269,8 @@ export class StudyStore {
         const retained = new Set(input.evidence.map((item) => item.job));
         input.evidence = previous.evidence.filter((item) => retained.has(item.job));
       }
-      const { state } = this.projectJobs(scope, input);
       const known = new Map(previous?.evidence.map((e) => [e.job, e]));
-      state.evidence = state.evidence.filter((e) => {
-        const old = known.get(e.job);
-        return (old && e.event === old.event && e.draftId === old.draftId) || this.verified(scope, e);
-      });
+      const { state } = this.projectJobs(scope, input, known);
       const next = JSON.stringify(state);
       if (next === prior.state) return prior;
       const revision = randomBytes(16).toString("hex");
