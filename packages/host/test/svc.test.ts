@@ -3,8 +3,9 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { authorize, Cid, callService, type Description, fromHex, fromJson, listServices, SvcError, secretKeySigner } from "@pol/zu";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { description as agent } from "@pol/contract/svc/agent";
+import { authorize, Cid, callService, type Description, encode, fromHex, fromJson, listServices, SvcError, secretKeySigner } from "@pol/zu";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { vector } from "../../zu/test/vectors.ts";
 import { createHandler, listen, type Provider, Services, Storage, SvcFailure, staticKeys } from "../src/index.ts";
 
@@ -161,4 +162,52 @@ test("default request limit allows 48 MB payloads on agent and stt while capping
     err: "big",
     status: 413,
   });
+});
+
+test("agent/get negotiates authorized Chord deltas and aborts an idle producer on TCP disconnect", async () => {
+  const released = vi.fn();
+  const state = { job: "j", state: "running", steps: 0, tokens: 0, events: [] };
+  services.load(CITY, {
+    description: agent,
+    allows: (asker) => asker === ALICE,
+    call: async () => state,
+    async *watch(_call, _args, _ctx, signal) {
+      try {
+        yield { ...state, draftText: "Talk" };
+        yield { ...state, draftText: "Talk" };
+        yield { ...state, draftText: "Talk 一" };
+        if (!signal.aborted) await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
+      } finally {
+        released();
+      }
+    },
+  });
+  await start();
+  const controller = new AbortController();
+  const watch = (authorization: string) =>
+    fetch(new URL("/.well-known/zu-svc/agent/get", host), {
+      method: "POST",
+      headers: { accept: "text/event-stream", "content-type": "application/cbor", authorization },
+      body: encode({ job: "j" }).slice(),
+      signal: controller.signal,
+    });
+  try {
+    expect(await callService(host, "agent", "get", { job: "j" }, { authorization: await authorize(ALICE, host, alice) })).toEqual(state);
+    expect((await watch(await authorize(BOB, host, bob))).status).toBe(403);
+    const res = await watch(await authorize(ALICE, host, alice));
+    expect(res.headers.get("content-type")).toBe("text/event-stream");
+    if (!res.body) throw new Error("no stream");
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    let data = "";
+    while (!data.includes("一")) {
+      const chunk = await reader.read();
+      if (chunk.done) throw new Error("stream ended before its second delta");
+      data += chunk.value;
+    }
+    expect(data).toContain('data: [["a",["draftText"]," 一"]]');
+    expect(data.match(/Talk/g)).toHaveLength(1);
+  } finally {
+    controller.abort();
+  }
+  await vi.waitFor(() => expect(released).toHaveBeenCalledOnce());
 });

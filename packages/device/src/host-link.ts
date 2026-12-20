@@ -1,6 +1,7 @@
 import { SWITCH_TYPE } from "@pol/contract/svc/switch";
 import { type Cid, callService, type Description, listServices, ROLE_TYPE, SvcError, type ValueMap } from "@pol/zu";
 import { type Context, type Fiber, Service } from "cordis";
+import { agentWatch } from "./agent-watch.ts";
 import type {} from "./city.ts";
 import { LinkError, ServiceError } from "./link-error.ts";
 import { reconcile } from "./reconcile.ts";
@@ -32,6 +33,7 @@ export class HostLink extends Service {
 
   private readonly config: HostLinkConfig;
   private readonly home: Context;
+  private account = new AbortController();
   private readonly offered = new Map<string, { spec: Cid; fiber: Fiber }>();
   private readonly s: {
     inFlight: Promise<void> | undefined;
@@ -62,12 +64,19 @@ export class HostLink extends Service {
       lastRegistrationState: ctx.get("registration")?.status().state,
       timer: undefined,
     };
-    ctx.on("keys/loaded", () => {
+    let currentDid = ctx.get("keys")?.did?.();
+    ctx.on("keys/loaded", (did) => {
+      this.account.abort(currentDid === did ? "stale" : "auth");
+      currentDid = did;
+      this.account = new AbortController();
       this.s.authEpoch += 1;
       this.s.rejectedKey = undefined;
       this.again();
     });
     ctx.on("keys/unloaded", () => {
+      currentDid = undefined;
+      this.account.abort();
+      this.account = new AbortController();
       this.s.authEpoch += 1;
       this.s.rejectedKey = undefined;
     });
@@ -99,6 +108,7 @@ export class HostLink extends Service {
       this.again();
       return () => {
         this.s.stopped = true;
+        this.account.abort();
         this.clearRetry();
       };
     }, "host.refresh");
@@ -251,11 +261,27 @@ export class HostLink extends Service {
 
   private offer(name: string, spec: Cid, description: Description | undefined): Fiber {
     const { origin, label } = this.config;
-    const bridge: SvcBridge = { name, spec, description, call: (call, input) => this.call(name, call, input, description) };
+    const offered = new AbortController();
+    const bridge: SvcBridge = {
+      name,
+      spec,
+      description,
+      call: (call, input) => this.call(name, call, input, description),
+      ...(name === "agent" && {
+        watch: agentWatch(() => ({
+          origin,
+          ...(this.config.city && { city: this.config.city }),
+          fetch: this.via().fetch ?? fetch,
+          statement: () => this.statement(),
+          lifetime: AbortSignal.any([this.account.signal, offered.signal]),
+        })),
+      }),
+    };
     return this.home.use({
       name: `city.${name}`,
       inject: ["services"],
       apply: (ctx: Context) => {
+        ctx.effect(() => () => offered.abort("stale"), "host.source");
         ctx.services.offer(name, { id: "city", kind: "city", label: label ?? new URL(origin).host, bridge });
       },
     });

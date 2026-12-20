@@ -17,6 +17,7 @@
     "./sync": "./src/plugins/sync.ts"
   },
   "dependencies": {
+    "@earendil-works/chord": "1.10.0",
     "@pol/boot": "*",
     "@pol/contract": "*",
     "@pol/svc-kit": "*",

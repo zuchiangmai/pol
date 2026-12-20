@@ -158,7 +158,14 @@ export interface AppServices {
    * field the description does not have does not compile. `call` answers with the output map, or rejects with a
    * ServiceFailure.
    */
-  readonly "svc.agent": ServiceClient<CityServices["svc.agent"]>;
+  readonly "svc.agent": ServiceClient<CityServices["svc.agent"]> & {
+    watch?(
+      call: "get",
+      input: Args<typeof agent, "get">,
+      next: (snapshot: Ret<typeof agent, "get">) => void | Promise<void>,
+      end: (error?: Error) => void,
+    ): () => void;
+  };
   readonly "svc.ai": ServiceClient<CityServices["svc.ai"]>;
   readonly "svc.stt": ServiceClient<CityServices["svc.stt"]>;
   readonly "svc.link": ServiceClient<CityServices["svc.link"]>;

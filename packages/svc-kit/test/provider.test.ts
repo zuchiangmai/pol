@@ -80,6 +80,12 @@ describe("provider()", () => {
       },
       undefined,
       { say: ward(is, ["coordinator", "curator"]) },
+      {
+        async *say(input, caller, signal) {
+          signal.throwIfAborted();
+          yield { text: input.text + caller.to, n: input.text.length };
+        },
+      },
     );
     expect(p.wards?.say?.roles).toEqual(["coordinator", "curator"]);
     expect(p.wards?.ping).toBeUndefined();
@@ -87,6 +93,11 @@ describe("provider()", () => {
       word: "deny",
       message: "only coordinator and curators may do this",
     });
+    const { signal } = new AbortController();
+    expect(() => p.watch?.("say", { text: "hi" }, ctx, signal)).toThrow(SvcFailure);
+    const stream = p.watch?.("say", { text: "hi" }, { ...ctx, asker: "did:cur" }, signal);
+    if (!stream) throw new Error("missing watch");
+    expect(await stream[Symbol.asyncIterator]().next()).toEqual({ done: false, value: { text: "hicity", n: 2 } });
     expect(ran).toBe(0);
     expect(await p.call("say", { text: "hi" }, { to: "city", asker: "did:cur" })).toEqual({ text: "hi", n: 2 });
     expect(ran).toBe(1);

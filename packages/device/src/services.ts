@@ -1,4 +1,5 @@
 import { appSurface } from "@pol/boot/sandbox";
+import type { AppServices } from "@pol/contract/app";
 import { argsOf, type Cid, type Description, retOf, type ValueMap, valueProblem } from "@pol/zu";
 import { type Context, type Fiber, Service } from "cordis";
 import { ServiceError } from "./link-error.ts";
@@ -15,7 +16,6 @@ declare module "cordis" {
   }
 }
 
-/** What a plugin that injects `svc.<name>` gets. Apps see only `call`. */
 export interface SvcBridge {
   readonly name: string;
   /** The CID of the description this source follows. */
@@ -23,6 +23,7 @@ export interface SvcBridge {
   /** The description, when the source has it. */
   readonly description: Description | undefined;
   call(call: string, input: ValueMap): Promise<ValueMap>;
+  readonly watch?: NonNullable<AppServices["svc.agent"]["watch"]>;
 }
 
 export async function checkedCall(service: string, bridge: SvcBridge, call: string, input: ValueMap): Promise<ValueMap> {
@@ -152,7 +153,8 @@ export class ServiceTable extends Service {
       spec: bridge.spec,
       description: bridge.description,
       call: (call, input) => checkedCall(name, bridge, call, input),
-      [appSurface]: ["call"],
+      ...(bridge.watch && { watch: bridge.watch }),
+      [appSurface]: bridge.watch ? ["call", "watch"] : ["call"],
     };
     const fiber = this.home.use({
       name: `svc.${name}`,

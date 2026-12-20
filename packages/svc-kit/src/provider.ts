@@ -77,6 +77,7 @@ export interface Provider {
   /** Per-call access wards declared alongside handlers, enforced by `call()` and by `svcCall` on HTTP. */
   readonly wards?: Readonly<Record<string, CallWard>>;
   call(call: string, input: ValueMap, ctx: CallContext): Promise<ValueMap>;
+  watch?(call: string, input: ValueMap, ctx: CallContext, signal: AbortSignal): AsyncIterable<ValueMap>;
 }
 
 /**
@@ -87,6 +88,16 @@ export interface Provider {
 export type Handlers<S extends TypedDescription> = {
   readonly [C in CallName<S>]: (input: Args<S, C>, ctx: CallContext) => Promise<Ret<S, C>>;
 };
+
+type Watches<S extends TypedDescription> = {
+  readonly [C in CallName<S>]?: (input: Args<S, C>, ctx: CallContext, signal: AbortSignal) => AsyncIterable<Ret<S, C>>;
+};
+
+type WatchHandler = (input: ValueMap, ctx: CallContext, signal: AbortSignal) => AsyncIterable<ValueMap>;
+
+function isWatchHandler(value: unknown): value is WatchHandler {
+  return typeof value === "function";
+}
 
 type CallHandler = (input: ValueMap, ctx: CallContext) => Promise<ValueMap>;
 
@@ -100,6 +111,7 @@ export function provider<S extends TypedDescription>(
   handlers: Handlers<S>,
   allows?: (asker: string | undefined) => boolean,
   wards?: CallWards<S>,
+  watches?: Watches<S>,
 ): Provider {
   const table = new Map<string, CallHandler>();
   for (const [call, fn] of Object.entries(handlers)) {
@@ -116,11 +128,25 @@ export function provider<S extends TypedDescription>(
       wardTable.set(call, guard);
     }
   }
+  const streams = new Map<string, WatchHandler>();
+  for (const [call, watch] of Object.entries(watches ?? {})) {
+    if (!table.has(call)) throw new Error(`service ${description.name}: watch for unknown call ${call}`);
+    if (isWatchHandler(watch)) streams.set(call, watch);
+  }
   const exposedWards = wardTable.size > 0 ? Object.freeze(Object.fromEntries(wardTable)) : undefined;
   return {
     description,
     ...(allows ? { allows } : {}),
     ...(exposedWards ? { wards: exposedWards } : {}),
+    ...(watches && {
+      watch(call, input, ctx, signal) {
+        const stream = streams.get(call);
+        if (!stream) throw new SvcFailure("none");
+        const guard = wardTable.get(call);
+        if (guard && !guard.allows(ctx.asker)) throw new SvcFailure("deny", guard.reason);
+        return stream(input, ctx, signal);
+      },
+    }),
     call(call, input, ctx) {
       const fn = table.get(call);
       if (!fn) return Promise.reject(new SvcFailure("none"));

@@ -8,6 +8,7 @@ import {
   descriptionProblem,
   isCallName,
   isServiceName,
+  isValueMap,
   NonceStore,
   type PassGrant,
   passAllowsCall,
@@ -18,6 +19,7 @@ import {
 } from "@pol/zu";
 import { type AuthenticatedCaller, type AuthOptions, askingAuth } from "./auth.ts";
 import { CORS, drisl, type Endpoint, type HandlerOptions, problem, readLimited } from "./respond.ts";
+import { serviceWatch } from "./service-watch.ts";
 import type { Storage } from "./storage.ts";
 
 export { type CallContext, type CallWard, type CallWards, type Handlers, type Provider, provider, SvcFailure, ward } from "@pol/svc-kit";
@@ -198,6 +200,7 @@ export const svcCall: Endpoint<
       if ((err as Error).name === "TooLarge") return failure("big", COMMON_ERRORS.big);
       return failure("bad", COMMON_ERRORS.bad, "the input is not DRISL");
     }
+    if (!isValueMap(input)) return failure("bad", COMMON_ERRORS.bad, "the input is not a map");
     const bad = valueProblem(argsOf(d, call), input);
     if (bad) return failure("bad", COMMON_ERRORS.bad, bad);
 
@@ -209,7 +212,25 @@ export const svcCall: Endpoint<
           : passCtx
             ? { asker: effectiveAsker, holder: passCtx.holder, cap: passCtx.cap, to: city }
             : { asker: effectiveAsker, to: city };
-      output = await provider.call(call, input as ValueMap, callCtx);
+      if (service === "agent" && call === "get" && req.headers.get("accept") === "text/event-stream") {
+        const watch = provider.watch?.bind(provider);
+        if (!watch || !caller) return failure("none", COMMON_ERRORS.none);
+        const args = input;
+        return serviceWatch(
+          req,
+          retOf(d, call),
+          (signal) => watch(call, args, callCtx, signal),
+          async () => {
+            if (services.get(city, service) !== provider) return false;
+            if (provider.allows && !provider.allows(effectiveAsker)) return false;
+            if (callWard && !callWard.allows(effectiveAsker)) return false;
+            if (!caller.cap) return opts.keys.isCurrentKey(caller.did, caller.pub);
+            const pass = resolveSvcPass(opts.storage, city, caller);
+            return pass.ok && pass.giver === effectiveAsker && passAllowsCall(pass.grant, service, call);
+          },
+        );
+      }
+      output = await provider.call(call, input, callCtx);
     } catch (err) {
       if (!(err instanceof SvcFailure)) throw err;
       const common = COMMON_ERRORS[err.word as keyof typeof COMMON_ERRORS];
