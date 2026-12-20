@@ -32,6 +32,7 @@ const rule: RuleInput = {
 };
 function scenario(overrides: Partial<RuleInput> = {}, conflict = false, response = `MATCH: ${quote}`) {
   const dir = mkdtempSync(join(tmpdir(), "board-"));
+  let closed = false;
   let clock = Date.UTC(2026, 0, 2, 8, 59, 50);
   const source: PublicReplay = {
     id: "tape",
@@ -94,6 +95,7 @@ function scenario(overrides: Partial<RuleInput> = {}, conflict = false, response
       kernel: openKernel(join(dir, "workflow.db"), city),
       agents,
       replay,
+      cityOpen: () => !closed,
       coordinators: () => people,
       now: () => clock,
     });
@@ -144,6 +146,9 @@ function scenario(overrides: Partial<RuleInput> = {}, conflict = false, response
     restart() {
       board.close();
       board = open();
+    },
+    suspend: () => {
+      closed = true;
     },
     update: () => board.changed(),
   };
@@ -378,4 +383,15 @@ test("a new coordinator can take over after the first coordinator leaves and old
   await h.tick(2);
   expect(h.act({ action: "consent", enabled: true, id: "backup-bot" }, backup).tasks[0]?.status).toEqual("completed");
   expect(h.writes).toHaveLength(0);
+});
+
+test("a closed city stops both work and changes without hiding the existing record", async () => {
+  const h = scenario();
+  await h.start();
+  h.suspend();
+  expect(() => h.change("pause")).toThrow();
+  await h.tick(6);
+  expect(h.current().rules).toHaveLength(1);
+  expect(h.jobs.size).toBe(0);
+  expect(h.writes).toEqual([]);
 });

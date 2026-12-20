@@ -23,6 +23,7 @@ interface BoardPorts {
   replay: ReplayWork;
   coordinators: () => string[];
   now: () => number;
+  cityOpen?: () => boolean;
 }
 const terminal = (t: BoardTask) => t.status === "completed" || t.status === "terminated";
 const waiting = (t: BoardTask) => t.status === "waiting_review" || t.status === "consulting";
@@ -156,6 +157,7 @@ export class CityBoard {
     };
   }
   act(me: string, requestId: string, input: BoardAction) {
+    check(this.ports.cityOpen?.() !== false, "The city is closed.");
     check(this.active && this.authorized(me), "Only current coordinators can manage this board.");
     const key = hash(me, clean(requestId, 128));
     const fingerprint = hash(input);
@@ -411,6 +413,7 @@ export class CityBoard {
     const r = w.release.rule;
     return (
       this.active &&
+      this.ports.cityOpen?.() !== false &&
       !w.revoked &&
       !terminal(w.task) &&
       this.db.get("live", r.id)?.rule.status === "active" &&
@@ -988,6 +991,10 @@ export class CityBoard {
     try {
       const at = this.now();
       this.reconcile();
+      if (this.ports.cityOpen?.() === false) {
+        this.refreshNeeded = true;
+        return;
+      }
       if (!this.lastPurge || at - this.lastPurge >= 3600000) {
         this.db.purge(at - 30 * DAY);
         this.lastPurge = at;

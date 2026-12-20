@@ -49,7 +49,16 @@ export function apply(ctx: Context, config: Config) {
   const kernel = openKernel(join(root, "workflow.sqlite"), city);
   const store = new RegistryStore(join(root, "board.sqlite"), city);
   const coordinators = () => Array.from(ctx.cities.state(city).roles.keys()).filter((id) => isWho(ctx, city, id, "coordinator"));
-  const board = new CityBoard({ city, kernel, store, agents: ctx.agent.work, replay: ctx.venueBoard, coordinators, now: Date.now });
+  const board = new CityBoard({
+    city,
+    kernel,
+    store,
+    agents: ctx.agent.work,
+    replay: ctx.venueBoard,
+    coordinators,
+    cityOpen: () => ctx.cities.card()?.closed === undefined,
+    now: Date.now,
+  });
   const api = workflowProvider(
     city,
     (id) => isWho(ctx, city, id, "coordinator"),
