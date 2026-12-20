@@ -48,6 +48,7 @@ import {
   draftHasArticleContent,
   EDITORIAL_ARTICLE_PROMPT_RUBRIC,
   type EditorialCandidateMedia,
+  editionLead,
   isXLongPostTierRejection,
   manuscriptToArticle,
   normalizePolishedArticleDeliverable,
@@ -153,14 +154,6 @@ type PostOptional =
 export type PostCtx = AppContext<PostRequired, PostOptional>;
 
 const SLOT_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
-
-function editionLead(
-  item: MaterialItem,
-  article?: DeckArticleContent,
-  editionCount = (item.article?.articles ?? item.deck?.articles ?? []).length,
-): string {
-  return article?.lead ?? (editionCount > 1 ? "" : item.excerpt);
-}
 
 function digestHex(raw: string): string {
   let h1 = 0x811c9dc5;

@@ -1,4 +1,5 @@
 import {
+  type DeckArticleContent,
   type DeckChapter,
   type DeckSlideFile,
   formatMaterialClock,
@@ -47,6 +48,14 @@ function normCompare(raw: string | undefined): string {
     .replace(/[。！？!?；;，,、：:.\s—–-]+$/u, "")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+export function editionLead(
+  item: MaterialItem,
+  article?: DeckArticleContent,
+  editionCount = (item.article?.articles ?? item.deck?.articles ?? []).length,
+): string {
+  return article?.lead ?? (editionCount > 1 ? "" : item.excerpt);
 }
 
 function deriveLeadFromChapters(title: string, chapters: readonly DeckChapter[], fallback?: string): string {

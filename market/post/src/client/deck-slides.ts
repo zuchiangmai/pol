@@ -6,6 +6,7 @@ import {
   buildMaterialPhotosMap,
   collectManuscriptSlidePages,
   deckChaptersToArticle,
+  editionLead,
   manuscriptToArticle,
   readPostDeckArticle,
 } from "../article.ts";
@@ -140,7 +141,7 @@ export async function extractDeckAssetsForDraft(input: {
       const flipEnd = item.deck?.flipEnd ?? parentDeck?.deck?.flipEnd;
       chapters = buildDeckChapters({
         title: hydratedArticle?.title || item.title,
-        ...(hydratedArticle?.lead ? { about: hydratedArticle.lead } : item.excerpt ? { about: item.excerpt } : {}),
+        about: editionLead(item, hydratedArticle),
         pages: totalPages,
         ...(hydratedArticle ? { article: hydratedArticle } : {}),
         ...(flips ? { flips } : {}),
@@ -284,6 +285,7 @@ export async function hydrateMaterialArticleBlocks(input: {
         }
       : undefined;
 
+  const fallbackLead = editionLead(item, extracted.hydratedArticle);
   if (extracted.hydratedArticle?.manuscript) {
     const itemFrom = item.from ?? item.article?.from ?? [];
     const linkedCoverPhoto =
@@ -300,7 +302,6 @@ export async function hydrateMaterialArticleBlocks(input: {
             fromRef: item.ref,
           }
         : undefined);
-    const fallbackLead = extracted.hydratedArticle.lead ?? item.excerpt;
     const art = manuscriptToArticle({
       title: extracted.hydratedArticle.title || item.title,
       ...(fallbackLead ? { fallbackLead } : {}),
@@ -335,7 +336,7 @@ export async function hydrateMaterialArticleBlocks(input: {
 
   const fallback = deckChaptersToArticle({
     title: extracted.hydratedArticle?.title || item.title,
-    lead: extracted.hydratedArticle?.lead ?? item.excerpt,
+    lead: fallbackLead,
     chapters: extracted.chapters,
     slidesByPage,
     ...(coverMedia ? { coverMedia } : {}),
