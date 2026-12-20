@@ -1592,7 +1592,7 @@ export class AgentRunner {
               updatedAt: this.now(),
             });
         }
-        return { text: ans.text, model: ans.model, tokens: ans.tokens };
+        return { text: ans.text, model: ans.model, tokens: ans.tokens, cut: ans.cut };
       },
       now: () => nowMs,
     };
