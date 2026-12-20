@@ -233,8 +233,9 @@ test("exeDevSandbox stageFiles chunks large inputs <= 36KB and exportWorkspace/i
       if (!dirs || !m?.[2]) return new Response("missing vm", { status: 404, headers: { "x-exe-exit": "1" } });
       const inner = unquote(m[2])
         .replace(/\/workspace(?![A-Za-z0-9_-])/g, dirs.workspace)
+        .replace("POL_XFER_TMP=/tmp", `POL_XFER_TMP=${dirs.tmp}`)
         .replace(/\/tmp\/pol-ckpt\.tar\.zst/g, `${dirs.tmp}/pol-ckpt.tar.zst`);
-      const proc = spawnSync("sh", ["-lc", inner], {
+      const proc = spawnSync("sh", ["-c", inner], {
         cwd: dirs.workspace,
         env: {
           PATH: `${dirname(process.execPath)}:${process.env.PATH ?? "/usr/bin:/bin"}`,
@@ -597,8 +598,9 @@ test("exeDevSandbox gzips large .pol/plugins.json into one batch, memoizes uncha
         });
       const inner = unquote(m[2])
         .replace(/\/workspace(?![A-Za-z0-9_-])/g, dirs.workspace)
+        .replace("POL_XFER_TMP=/tmp", `POL_XFER_TMP=${dirs.tmp}`)
         .replace(/\/tmp\/pol-ckpt\.tar\.zst/g, `${dirs.tmp}/pol-ckpt.tar.zst`);
-      const proc = spawnSync("sh", ["-lc", inner], {
+      const proc = spawnSync("sh", ["-c", inner], {
         cwd: dirs.workspace,
         env: {
           PATH: `${dirname(process.execPath)}:${process.env.PATH ?? "/usr/bin:/bin"}`,

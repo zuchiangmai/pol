@@ -17,6 +17,8 @@ import {
   MAX_WORKSPACE_TRANSFER_BYTES,
   type SandboxTransferEndpoint,
   sanitizeTransferSubdir,
+  sha256HexOf,
+  type WorkspaceTransfer,
 } from "./workspace-transfer.ts";
 
 export type SandboxLanguage = "sh" | "js" | "py";
@@ -98,6 +100,7 @@ export interface SandboxBackend {
     allowNet?: boolean,
     transfer?: SandboxTransferEndpoint,
     targetSubdir?: string,
+    merge?: boolean,
   ): Promise<void>;
   restrictEgress?(sessionId: string): Promise<void>;
   warmStandby?(): Promise<void>;
@@ -1644,6 +1647,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       allowNet?: boolean,
       transfer?: SandboxTransferEndpoint,
       targetSubdir?: string,
+      merge = false,
     ): Promise<void> {
       const key = sessionId.trim();
       if (!key) throw new Error("importWorkspace requires a non-empty sessionId");
@@ -1654,39 +1658,25 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       const entry = await acquireSession(key, cfg, timeoutMs, signal);
       const guard = combineSignals(timeoutMs, signal);
       const send = (body: string) => runSshChecked(entry, cfg.token, body, guard.signal, "importWorkspace");
-      if (transfer?.mode === "pull") {
-        try {
-          const scopedTransfer = cleanSubdir ? { ...transfer, targetSubdir: cleanSubdir } : transfer;
-          const preparePullDir = cleanSubdir ? ` && mkdir -p ${WORKSPACE_ROOT}/${cleanSubdir}` : "";
-          await send(`${ENSURE_WORKSPACE_SH}${preparePullDir} && ${buildVmTransferCommand(scopedTransfer)}`);
-          entry.hostMetaDigests.clear();
-          return;
-        } finally {
-          guard.cleanup();
-          endUse(entry);
-        }
-      }
-      const destDir = cleanSubdir ? `${WORKSPACE_ROOT}/${cleanSubdir}` : WORKSPACE_ROOT;
-      const prepareDest = cleanSubdir
-        ? `rm -rf ${destDir} && mkdir -p ${destDir}`
-        : "find /workspace -mindepth 1 -maxdepth 1 -exec rm -rf {} +";
-      const width = 45_000;
-      const chunks = splitBase64Chunks(Buffer.from(archive).toString("base64"), (width * 4) / 3);
-      const archivePath = `/tmp/pol-ckpt.tar.zst.${randomUUID()}`;
+      const scope = { ...(cleanSubdir ? { targetSubdir: cleanSubdir } : {}), merge };
+      let archivePath: string | undefined;
       try {
-        await send(`umask 077 && set -C && : > ${archivePath}`);
-        await writeParts(chunks, archivePath, width, send);
-        const verify = verifyBytes(archivePath, archive);
-        await runSshChecked(
-          entry,
-          cfg.token,
-          `${verify} && ${ENSURE_WORKSPACE_SH} && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then zstd -q -dc ${archivePath} | tar -tf - >/dev/null; else tar --zstd -tf ${archivePath} >/dev/null; fi' && ${prepareDest} && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then zstd -q -dc ${archivePath} | tar -xf - -C ${destDir}; else tar --zstd -xf ${archivePath} -C ${destDir}; fi' && rm -f ${archivePath}`,
-          guard.signal,
-          "importWorkspace",
-        );
+        let endpoint: WorkspaceTransfer;
+        if (transfer?.mode === "pull") {
+          endpoint = { ...transfer, ...scope };
+        } else {
+          const file = `pol-ckpt.tar.zst.${randomUUID()}`;
+          archivePath = `/tmp/${file}`;
+          await send(`umask 077 && set -C && : > ${archivePath}`);
+          const width = 45_000;
+          const chunks = splitBase64Chunks(Buffer.from(archive).toString("base64"), (width * 4) / 3);
+          await writeParts(chunks, archivePath, width, send);
+          endpoint = { mode: "disk" as const, file, expectedSha256: sha256HexOf(archive), ...scope };
+        }
+        await send(`${ENSURE_WORKSPACE_SH} && ${buildVmTransferCommand(endpoint)}`);
         entry.hostMetaDigests.clear();
       } catch (err) {
-        await execute(`rm -f ${archivePath}`, cfg.token, guard.signal, entry.vmName).catch(() => undefined);
+        if (archivePath) await execute(`rm -f ${archivePath}`, cfg.token, guard.signal, entry.vmName).catch(() => undefined);
         throw err;
       } finally {
         guard.cleanup();

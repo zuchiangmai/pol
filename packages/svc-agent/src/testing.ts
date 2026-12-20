@@ -5,19 +5,17 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   openSync,
   readdirSync,
   readFileSync,
   readlinkSync,
   renameSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
   writeSync,
 } from "node:fs";
 import { dirname, join, posix } from "node:path";
-import { gunzipSync, zstdCompressSync, zstdDecompressSync } from "node:zlib";
+import { gunzipSync, zstdCompressSync } from "node:zlib";
 import { Connection, localDaemon } from "@earendil-works/pi-env";
 import { asArray, asObject } from "@pol/svc-kit";
 import { shouldSkipPortableWorkspaceFile } from "rakazo-computer";
@@ -232,185 +230,6 @@ export function packTarDirectory(rootDir: string): Buffer {
   walk(rootDir, "");
   chunks.push(Buffer.alloc(1024, 0));
   return Buffer.concat(chunks);
-}
-
-interface ParsedTarEntry {
-  readonly relPath: string;
-  readonly typeflag: string;
-  readonly mode: number;
-  readonly data: Uint8Array;
-  readonly linkname: string;
-}
-
-function readTarString(buf: Uint8Array): string {
-  const zero = buf.indexOf(0);
-  const slice = zero >= 0 ? buf.subarray(0, zero) : buf;
-  return Buffer.from(slice).toString("utf8");
-}
-
-function readTarNumber(field: Uint8Array): number {
-  const first = field[0] ?? 0;
-  if ((first & 0x80) !== 0) {
-    let val = 0;
-    for (let i = 1; i < field.length; i++) {
-      val = val * 256 + (field[i] ?? 0);
-    }
-    return val;
-  }
-  const raw = readTarString(field).trim();
-  if (raw === "") return 0;
-  if (!/^[0-7]+$/.test(raw)) throw new Error("invalid tar octal field");
-  return Number.parseInt(raw, 8);
-}
-
-function parsePaxRecords(buf: Uint8Array): Record<string, string> {
-  const out: Record<string, string> = {};
-  let pos = 0;
-  while (pos < buf.byteLength) {
-    if (buf[pos] === 0) break;
-    const space = buf.indexOf(0x20, pos);
-    if (space < 0) break;
-    const len = Number.parseInt(Buffer.from(buf.subarray(pos, space)).toString("ascii"), 10);
-    if (!Number.isFinite(len) || len <= space - pos || pos + len > buf.byteLength) break;
-    const end = buf[pos + len - 1] === 0x0a ? pos + len - 1 : pos + len;
-    const rec = Buffer.from(buf.subarray(space + 1, end)).toString("utf8");
-    const eq = rec.indexOf("=");
-    if (eq > 0) out[rec.slice(0, eq)] = rec.slice(eq + 1);
-    pos += len;
-  }
-  return out;
-}
-
-function parseTarArchive(tarBytes: Uint8Array): ParsedTarEntry[] {
-  if (tarBytes.byteLength < 512 || tarBytes.byteLength % 512 !== 0) {
-    throw new Error("invalid tar archive size");
-  }
-  const entries: ParsedTarEntry[] = [];
-  let offset = 0;
-  let nextLongName: string | undefined;
-  let nextLongLink: string | undefined;
-  let paxPath: string | undefined;
-  let paxLink: string | undefined;
-
-  while (offset + 512 <= tarBytes.byteLength) {
-    const header = tarBytes.subarray(offset, offset + 512);
-    let allZero = true;
-    for (let i = 0; i < 512; i++) {
-      if (header[i] !== 0) {
-        allZero = false;
-        break;
-      }
-    }
-    if (allZero) break;
-
-    const expectedChk = readTarNumber(header.subarray(148, 156));
-    let unsignedSum = 0;
-    let signedSum = 0;
-    for (let i = 0; i < 512; i++) {
-      const b = i >= 148 && i < 156 ? 0x20 : (header[i] ?? 0);
-      unsignedSum += b;
-      signedSum += b >= 128 ? b - 256 : b;
-    }
-    if (expectedChk !== unsignedSum && expectedChk !== signedSum) {
-      throw new Error("corrupt tar header checksum");
-    }
-
-    const size = readTarNumber(header.subarray(124, 136));
-    const mode = readTarNumber(header.subarray(100, 108));
-    const flagByte = header[156] ?? 0;
-    const typeflag = flagByte === 0 ? "0" : String.fromCharCode(flagByte);
-    const dataStart = offset + 512;
-    const dataEnd = dataStart + size;
-    const nextOffset = dataStart + Math.ceil(size / 512) * 512;
-    if (nextOffset > tarBytes.byteLength) {
-      throw new Error("truncated tar archive");
-    }
-    const payload = tarBytes.subarray(dataStart, dataEnd);
-
-    if (typeflag === "L") {
-      nextLongName = readTarString(payload);
-      offset = nextOffset;
-      continue;
-    }
-    if (typeflag === "K") {
-      nextLongLink = readTarString(payload);
-      offset = nextOffset;
-      continue;
-    }
-    if (typeflag === "x") {
-      const pax = parsePaxRecords(payload);
-      if (pax.path !== undefined) paxPath = pax.path;
-      if (pax.linkpath !== undefined) paxLink = pax.linkpath;
-      offset = nextOffset;
-      continue;
-    }
-    if (typeflag === "g") {
-      offset = nextOffset;
-      continue;
-    }
-
-    const name = readTarString(header.subarray(0, 100));
-    const magic = readTarString(header.subarray(257, 263));
-    const prefix = magic === "ustar" || magic === "ustar " ? readTarString(header.subarray(345, 500)) : "";
-    const rawPath = paxPath ?? nextLongName ?? (prefix ? `${prefix}/${name}` : name);
-    const linkname = paxLink ?? nextLongLink ?? readTarString(header.subarray(157, 257));
-    paxPath = undefined;
-    paxLink = undefined;
-    nextLongName = undefined;
-    nextLongLink = undefined;
-
-    const stripped = rawPath.replace(/^(?:\.\/)+/, "").replace(/\/+$/, "");
-    if (stripped !== "" && stripped !== ".") {
-      const normalized = posix.normalize(stripped);
-      if (normalized.startsWith("/") || normalized === ".." || normalized.startsWith("../")) {
-        throw new Error(`tar entry "${rawPath}" escapes workspace`);
-      }
-      if (typeflag === "2") {
-        if (!linkname || linkname.startsWith("/")) {
-          throw new Error(`tar symlink "${rawPath}" escapes workspace`);
-        }
-        const resolvedLink = posix.normalize(posix.join(posix.dirname(normalized), linkname));
-        if (resolvedLink === ".." || resolvedLink.startsWith("../") || resolvedLink.startsWith("/")) {
-          throw new Error(`tar symlink "${rawPath}" escapes workspace`);
-        }
-      }
-      entries.push({ relPath: normalized, typeflag, mode, data: payload, linkname });
-    }
-    offset = nextOffset;
-  }
-  return entries;
-}
-
-function assertNoSymlinkAncestors(destDir: string, relPath: string): void {
-  const parts = relPath.split("/");
-  let current = destDir;
-  for (let i = 0; i < parts.length - 1; i++) {
-    const part = parts[i];
-    if (!part) continue;
-    current = join(current, part);
-    if (lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink()) {
-      throw new Error(`tar entry "${relPath}" traverses symlinked directory`);
-    }
-  }
-}
-
-function extractTarEntries(destDir: string, entries: readonly ParsedTarEntry[]): void {
-  for (const entry of entries) {
-    const full = join(destDir, entry.relPath);
-    if (!full.startsWith(`${destDir}/`)) throw new Error("tar target escapes workspace");
-    assertNoSymlinkAncestors(destDir, entry.relPath);
-    if (entry.typeflag === "5") {
-      mkdirSync(full, { recursive: true, mode: (entry.mode || 0o755) | 0o700 });
-    } else if (entry.typeflag === "2") {
-      mkdirSync(dirname(full), { recursive: true });
-      rmSync(full, { recursive: true, force: true });
-      symlinkSync(entry.linkname, full);
-    } else if (entry.typeflag === "0") {
-      mkdirSync(dirname(full), { recursive: true });
-      rmSync(full, { recursive: true, force: true });
-      writeFileSync(full, entry.data, { mode: entry.mode || 0o644 });
-    }
-  }
 }
 
 function parseVerifyClause(src: string):
@@ -704,49 +523,6 @@ function tryFastSsh(raw: string, dirs: VmDirs): FastSshReply | undefined {
   if (raw.startsWith(VERIFY_PREFIX)) {
     const stageCommit = runStageCommit(dirs, raw);
     if (stageCommit) return stageCommit;
-    const verify = parseVerifyClause(raw);
-    if (verify) {
-      const archivePath = verify.path;
-      const expectedImportSuffix = ` && ${ENSURE_WORKSPACE_SH} && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then zstd -q -dc ${archivePath} | tar -tf - >/dev/null; else tar --zstd -tf ${archivePath} >/dev/null; fi' && find /workspace -mindepth 1 -maxdepth 1 -exec rm -rf {} + && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then zstd -q -dc ${archivePath} | tar -xf - -C /workspace; else tar --zstd -xf ${archivePath} -C /workspace; fi' && rm -f ${archivePath}`;
-      const subdirImportRe = new RegExp(
-        `^ && ${ENSURE_WORKSPACE_SH.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")} && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then zstd -q -dc ${archivePath.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")} \\| tar -tf - >/dev/null; else tar --zstd -tf ${archivePath.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")} >/dev/null; fi' && rm -rf /workspace/([A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*) && mkdir -p /workspace/\\1 && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then zstd -q -dc ${archivePath.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")} \\| tar -xf - -C /workspace/\\1; else tar --zstd -xf ${archivePath.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")} -C /workspace/\\1; fi' && rm -f ${archivePath.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")}$`,
-      );
-      const subdirMatch = subdirImportRe.exec(raw.slice(verify.end));
-      if (raw.slice(verify.end) === expectedImportSuffix || subdirMatch?.[1]) {
-        const archiveLocal = resolveVmTarget(dirs, archivePath);
-        if (!archiveLocal) return undefined;
-        if (!existsSync(archiveLocal)) return { stdout: "", stderr: "missing archive", exitCode: 1 };
-        const archiveBytes = readFileSync(archiveLocal);
-        const actualHex = createHash("sha256").update(archiveBytes).digest("hex");
-        if (actualHex !== verify.expectedHex) return { stdout: "", stderr: "archive digest mismatch", exitCode: 1 };
-        if (subdirMatch?.[1]) {
-          const targetDir = join(dirs.workspace, subdirMatch[1]);
-          try {
-            rmSync(targetDir, { recursive: true, force: true });
-            mkdirSync(targetDir, { recursive: true });
-            const parsedEntries = parseTarArchive(zstdDecompressSync(archiveBytes));
-            extractTarEntries(targetDir, parsedEntries);
-          } catch (err) {
-            return { stdout: "", stderr: err instanceof Error ? err.message : String(err), exitCode: 1 };
-          }
-          rmSync(archiveLocal, { force: true });
-          return { stdout: "", stderr: "", exitCode: 0 };
-        }
-        mkdirSync(dirs.tmp, { recursive: true });
-        const stageDir = mkdtempSync(join(dirs.tmp, "restore-"));
-        try {
-          const parsedEntries = parseTarArchive(zstdDecompressSync(archiveBytes));
-          extractTarEntries(stageDir, parsedEntries);
-          rmSync(dirs.workspace, { recursive: true, force: true });
-          renameSync(stageDir, dirs.workspace);
-        } catch (err) {
-          rmSync(stageDir, { recursive: true, force: true });
-          return { stdout: "", stderr: err instanceof Error ? err.message : String(err), exitCode: 1 };
-        }
-        rmSync(archiveLocal, { force: true });
-        return { stdout: "", stderr: "", exitCode: 0 };
-      }
-    }
   }
 
   if (raw.startsWith("rm -f '")) {
@@ -902,10 +678,13 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
       if (opts.piBinDir === undefined) {
         const xfer = parseVmTransferCommand(raw);
         const activeGate = gate;
-        if (xfer && activeGate) {
-          const gateFetch: typeof fetch = (url, reqInit) => activeGate.handle(new Request(String(url), reqInit));
+        if (xfer && (xfer.mode === "disk" || activeGate)) {
+          const gateFetch: typeof fetch = (url, reqInit) => {
+            if (!activeGate) throw new Error("missing gate");
+            return activeGate.handle(new Request(String(url), reqInit));
+          };
           try {
-            if (xfer.mode === "pull") {
+            if (xfer.mode !== "push") {
               await executeWorkspacePull(dirs.workspace, dirs.tmp, xfer, gateFetch);
             } else {
               await executeWorkspacePush(dirs.workspace, xfer, gateFetch);

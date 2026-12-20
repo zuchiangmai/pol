@@ -54,7 +54,18 @@ export interface SandboxTransferEndpoint {
   readonly token: string;
   readonly expectedSha256?: string;
   readonly targetSubdir?: string;
+  readonly merge?: boolean;
 }
+
+export type WorkspaceTransfer =
+  | SandboxTransferEndpoint
+  | {
+      readonly mode: "disk";
+      readonly file: string;
+      readonly expectedSha256: string;
+      readonly targetSubdir?: string;
+      readonly merge?: boolean;
+    };
 
 export function sanitizeTransferSubdir(raw: string | undefined): string | undefined {
   if (raw === undefined) return undefined;
@@ -600,7 +611,7 @@ interface PortableTransferDeps {
   readonly signal?: AbortSignal;
   readonly workspaceDir: string;
   readonly tmpRoot: string;
-  readonly endpoint: SandboxTransferEndpoint;
+  readonly endpoint: WorkspaceTransfer;
   readonly maxBytes: number;
   readonly maxEntries: number;
   readonly minCidBytes: number;
@@ -612,8 +623,8 @@ interface PortableTransferDeps {
 
 const runPortableWorkspaceTransfer = async (deps: PortableTransferDeps): Promise<void> => {
   const { fs, path: p, zlib, endpoint, maxBytes, maxEntries, minCidBytes, cacheSig, maxTagBytes } = deps;
-  const baseUrl = String(endpoint.url || "").replace(/\/+$/, "");
-  const authHeaders = { authorization: `Bearer ${String(endpoint.token || "")}` };
+  const baseUrl = (endpoint.mode === "disk" ? "" : endpoint.url).replace(/\/+$/, "");
+  const authHeaders = { authorization: `Bearer ${endpoint.mode === "disk" ? "" : endpoint.token}` };
   const tarEnv = { ...process.env, COPYFILE_DISABLE: "1" };
   const cidManifest = ".pol/cid-files.json";
   const sha256 = (buf: Uint8Array): string => deps.createHash("sha256").update(buf).digest("hex");
@@ -656,13 +667,24 @@ const runPortableWorkspaceTransfer = async (deps: PortableTransferDeps): Promise
     }
   };
 
-  if (endpoint.mode === "pull") {
+  if (endpoint.mode === "pull" || endpoint.mode === "disk") {
     const reqInit = deps.signal ? { method: "GET", headers: authHeaders, signal: deps.signal } : { method: "GET", headers: authHeaders };
-    const res = await deps.fetchFn(`${baseUrl}/archive`, reqInit);
-    if (!res.ok) throw new Error(`workspace archive pull failed (${res.status})`);
-    const archiveBytes = new Uint8Array(await res.arrayBuffer());
+    let archiveBytes: Uint8Array;
+    let exp = endpoint.expectedSha256;
+    if (endpoint.mode === "disk") {
+      if (!/^pol-ckpt\.tar\.zst\.[0-9a-f-]{36}$/.test(endpoint.file)) throw new Error("invalid checkpoint path");
+      const archivePath = p.join(deps.tmpRoot, endpoint.file);
+      const st = fs.lstatSync(archivePath);
+      if (!st.isFile() || st.size > maxBytes) throw new Error("invalid checkpoint archive");
+      archiveBytes = fs.readFileSync(archivePath);
+      fs.rmSync(archivePath);
+    } else {
+      const res = await deps.fetchFn(`${baseUrl}/archive`, reqInit);
+      if (!res.ok) throw new Error(`workspace archive pull failed (${res.status})`);
+      archiveBytes = new Uint8Array(await res.arrayBuffer());
+      exp ??= res.headers.get("x-pol-sha256") ?? undefined;
+    }
     if (archiveBytes.byteLength > maxBytes) throw new Error("workspace archive exceeds transfer limit");
-    const exp = endpoint.expectedSha256 ?? res.headers.get("x-pol-sha256") ?? undefined;
     if (exp && sha256(archiveBytes) !== String(exp).toLowerCase()) throw new Error("workspace archive SHA-256 mismatch");
     const { cleanTar } = deps.validateTar(
       zlib.zstdDecompressSync(archiveBytes, { maxOutputLength: maxBytes }),
@@ -704,8 +726,9 @@ const runPortableWorkspaceTransfer = async (deps: PortableTransferDeps): Promise
             continue;
           }
           if (!isExt(rel)) continue;
+          if (endpoint.mode === "disk") throw new Error("workspace blob transfer requires a connection");
           const bRes = await deps.fetchFn(`${baseUrl}/blob/${encodeURIComponent(cid)}`, reqInit);
-          if (bRes.status === 404) continue;
+          if (bRes.status === 404 && !endpoint.merge) continue;
           if (!bRes.ok) throw new Error(`workspace blob pull failed (${bRes.status})`);
           const bBytes = new Uint8Array(await bRes.arrayBuffer());
           if (bBytes.byteLength > maxBytes || bBytes.byteLength !== size || sha256(bBytes) !== itemSha) {
@@ -730,12 +753,48 @@ const runPortableWorkspaceTransfer = async (deps: PortableTransferDeps): Promise
         throw new Error(`invalid transfer targetSubdir: ${rawSub}`);
       }
       const alreadyScoped = Boolean(rawSub && deps.workspaceDir.endsWith(`/${rawSub}`));
-      if (rawSub) {
-        const rootBase = alreadyScoped ? deps.workspaceDir.slice(0, -(rawSub.length + 1)) : deps.workspaceDir;
-        noSymAnc(rootBase, `${rawSub}/_`);
-      }
+      const rootBase = alreadyScoped ? deps.workspaceDir.slice(0, -(rawSub.length + 1)) : deps.workspaceDir;
+      if (fs.lstatSync(rootBase, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error("workspace root is a symlink");
+      if (rawSub) noSymAnc(rootBase, `${rawSub}/_`);
       const targetDir = rawSub && !alreadyScoped ? p.join(deps.workspaceDir, ...rawSub.split("/")) : deps.workspaceDir;
       fs.mkdirSync(targetDir, { recursive: true });
+      if (endpoint.merge) {
+        if (!rawSub) throw new Error("missing assistant workspace");
+        const conflicts: { original: string; recovered: string }[] = [];
+        let backup: string | undefined;
+        const merge = (dir: string) => {
+          for (const name of fs.readdirSync(p.join(stageDir, dir)).sort()) {
+            const rel = p.join(dir, name);
+            const incoming = p.join(stageDir, rel);
+            let dest = p.join(targetDir, rel);
+            const existing = fs.lstatSync(dest, { throwIfNoEntry: false });
+            if (existing) {
+              const saved = fs.lstatSync(incoming);
+              if (saved.isSymbolicLink() && existing.isSymbolicLink() && fs.readlinkSync(incoming) === fs.readlinkSync(dest)) continue;
+              if (saved.isDirectory() && existing.isDirectory()) {
+                merge(rel);
+                continue;
+              }
+              if (
+                saved.isFile() &&
+                existing.isFile() &&
+                saved.size === existing.size &&
+                saved.mode === existing.mode &&
+                sha256(fs.readFileSync(incoming)) === sha256(fs.readFileSync(dest))
+              )
+                continue;
+              backup ??= fs.mkdtempSync(p.join(targetDir, "Recovered-"));
+              dest = p.join(backup, "files", rel);
+              fs.mkdirSync(p.dirname(dest), { recursive: true });
+              conflicts.push({ original: rel, recovered: dest.slice(targetDir.length + 1) });
+            }
+            fs.cpSync(incoming, dest, { recursive: true, verbatimSymlinks: true, force: false, errorOnExist: true });
+          }
+        };
+        merge("");
+        if (backup) fs.writeFileSync(p.join(backup, "conflicts.json"), JSON.stringify(conflicts, null, 2), { flag: "wx", mode: 0o600 });
+        return;
+      }
       for (const old of fs.readdirSync(targetDir)) fs.rmSync(p.join(targetDir, old), { recursive: true, force: true });
       for (const nxt of fs.readdirSync(stageDir)) {
         const src = p.join(stageDir, nxt);
@@ -1038,7 +1097,7 @@ export function scopeBotWorkspaceArchive(archiveBytes: Uint8Array, botSubdir: st
 export function executeWorkspacePull(
   workspaceDir: string,
   tmpParentDir: string,
-  endpoint: SandboxTransferEndpoint,
+  endpoint: WorkspaceTransfer,
   fetchFn: typeof fetch,
   signal?: AbortSignal,
 ): Promise<void> {
@@ -1114,7 +1173,7 @@ function buildVmTransferScript(): string {
   ].join("\n");
 }
 
-export function buildVmTransferCommand(endpoint: SandboxTransferEndpoint): string {
+export function buildVmTransferCommand(endpoint: WorkspaceTransfer): string {
   const cleanSubdir = sanitizeTransferSubdir(endpoint.targetSubdir);
   const wsEnv = cleanSubdir ? `POL_XFER_WS=/workspace/${cleanSubdir}` : "POL_XFER_WS=/workspace";
   const json = JSON.stringify(endpoint);
@@ -1122,7 +1181,7 @@ export function buildVmTransferCommand(endpoint: SandboxTransferEndpoint): strin
   return `${wsEnv} POL_XFER_TMP=/tmp POL_XFER_JSON=${shellQuote(json)} node --input-type=module -e "$(printf %s ${shellQuote(scriptB64)} | base64 -d)"`;
 }
 
-export function parseVmTransferCommand(raw: string): SandboxTransferEndpoint | undefined {
+export function parseVmTransferCommand(raw: string): WorkspaceTransfer | undefined {
   let trimmed = raw.trim();
   const ensureIdx = trimmed.indexOf("POL_XFER_WS=/workspace");
   if (ensureIdx > 0 && trimmed.slice(0, ensureIdx).trimEnd().endsWith("&&")) {
@@ -1166,14 +1225,12 @@ export function parseVmTransferCommand(raw: string): SandboxTransferEndpoint | u
     const expectedSha256 = typeof parsed.expectedSha256 === "string" ? parsed.expectedSha256 : undefined;
     const jsonSubdir = typeof parsed.targetSubdir === "string" ? sanitizeTransferSubdir(parsed.targetSubdir) : undefined;
     const targetSubdir = envSubdir ?? jsonSubdir;
+    const scope = { ...(targetSubdir ? { targetSubdir } : {}), ...(parsed.merge === true ? { merge: true } : {}) };
+    if (parsed.mode === "disk" && typeof parsed.file === "string" && expectedSha256) {
+      return { mode: "disk", file: parsed.file, expectedSha256, ...scope };
+    }
     if (!mode || !url || !token) return undefined;
-    return {
-      mode,
-      url,
-      token,
-      ...(expectedSha256 ? { expectedSha256 } : {}),
-      ...(targetSubdir ? { targetSubdir } : {}),
-    };
+    return { mode, url, token, ...(expectedSha256 ? { expectedSha256 } : {}), ...scope };
   } catch {
     return undefined;
   }

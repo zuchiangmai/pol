@@ -669,6 +669,7 @@ export class AgentRunner {
   private readonly liveSandboxSessions = new Set<string>();
   private readonly computerSetupLocks = new Map<string, PQueue>();
   private readonly dirtySharedComputers = new Set<string>();
+  private readonly pendingImports = new Map<string, Map<string, string>>();
   private readonly stagedBotKeys = new Set<string>();
   private readonly memoryWrites = new Map<string, Promise<void>>();
   private readonly slots = new PQueue();
@@ -2690,6 +2691,14 @@ export class AgentRunner {
     }
   }
 
+  private savedComputer(owner: string, computerKey: string): void {
+    for (const [bot, source] of this.pendingImports.get(computerKey) ?? []) {
+      this.store.markTeamBotSeeded(this.city, owner, bot, source, this.now());
+    }
+    this.pendingImports.delete(computerKey);
+    this.dirtySharedComputers.delete(computerKey);
+  }
+
   async flushComputerCheckpoint(computerKey: string): Promise<void> {
     if (this.disposed) return;
     const comp = this.store.getComputer(computerKey);
@@ -2710,7 +2719,7 @@ export class AgentRunner {
         restorePending: false,
         updatedAt: at,
       });
-      this.dirtySharedComputers.delete(computerKey);
+      this.savedComputer(comp.owner, computerKey);
       this.checkpoints.prune(this.city, comp.owner, computerKey, DEFAULT_CHECKPOINT_KEEP_COUNT, record.seq, new Map());
     });
   }
@@ -2751,6 +2760,7 @@ export class AgentRunner {
     allowNet: boolean | undefined,
     sessionId = job.id,
     targetSubdir?: string,
+    merge = false,
   ): Promise<void> {
     if (!sandbox.importWorkspace) throw new SvcFailure("busy", "This computer can’t restore the saved workspace.");
     const gateUrl = allowNet === false ? undefined : isPublicHttpsUrl(this.getPublicGateUrl?.());
@@ -2760,11 +2770,11 @@ export class AgentRunner {
         : undefined;
     const ticket = baseTicket && targetSubdir ? { ...baseTicket, targetSubdir } : baseTicket;
     try {
-      await sandbox.importWorkspace(sessionId, archive, timeoutMs, signal, allowNet, ticket, targetSubdir);
+      await sandbox.importWorkspace(sessionId, archive, timeoutMs, signal, allowNet, ticket, targetSubdir, merge);
     } catch (err) {
       if (ticket) {
         this.transfers?.revokeToken(ticket.token);
-        await sandbox.importWorkspace(sessionId, archive, timeoutMs, signal, allowNet, undefined, targetSubdir);
+        await sandbox.importWorkspace(sessionId, archive, timeoutMs, signal, allowNet, undefined, targetSubdir, merge);
         return;
       }
       throw err;
@@ -2801,6 +2811,7 @@ export class AgentRunner {
       comp.botId !== undefined &&
       this.store.hasOtherLiveComputerLeases(comp.computerKey, comp.botId, this.now());
     const sharedDirty = comp.isTeam && this.dirtySharedComputers.has(comp.computerKey);
+    const importsAtExport = this.pendingImports.get(comp.computerKey);
     const skipCleanExport =
       canReference &&
       !deferredForPeer &&
@@ -2845,7 +2856,7 @@ export class AgentRunner {
         restorePending: false,
         updatedAt: at,
       });
-      this.dirtySharedComputers.delete(comp.computerKey);
+      if (importsAtExport === this.pendingImports.get(comp.computerKey)) this.savedComputer(job.owner, comp.computerKey);
       this.checkpoints.prune(this.city, job.owner, comp.computerKey, DEFAULT_CHECKPOINT_KEEP_COUNT, sharedCkpt.seq, new Map());
     }
     const record = this.checkpoints.save(this.city, job.owner, job.id, label, payloadBytes, at);
@@ -3238,6 +3249,7 @@ export class AgentRunner {
         (sandbox.checkSession ? await sandbox.checkSession(comp.sessionId, timeoutMs, signal, allowNet) : true);
       if (!hasLive) {
         this.liveSandboxSessions.delete(comp.sessionId);
+        this.pendingImports.delete(comp.computerKey);
         this.clearStagedBotKeysForSession(comp.sessionId);
       }
 
@@ -3307,9 +3319,10 @@ export class AgentRunner {
           }
 
           const personalBot = this.sharesBotWorkspace(job);
-          const dedicated = personalBot ? this.store.legacyComputer(this.city, job.owner, comp.botId) : undefined;
+          const dedicated = personalBot && !pendingBotRestore ? this.store.legacyComputer(this.city, job.owner, comp.botId) : undefined;
           const seedKey = dedicated?.computerKey ?? comp.botId;
-          if (pendingBotRestore || !this.store.hasTeamBotSeed(this.city, job.owner, seedKey)) {
+          const imports = this.pendingImports.get(comp.computerKey);
+          if (pendingBotRestore || (!imports?.has(seedKey) && !this.store.hasTeamBotSeed(this.city, job.owner, seedKey))) {
             let archive: Uint8Array | undefined;
             let source = job.id;
             let scoped = true;
@@ -3336,18 +3349,6 @@ export class AgentRunner {
               }
             }
             if (archive?.length) {
-              if (!pendingBotRestore) {
-                const empty = await sandbox.exec({
-                  language: "sh",
-                  code: `dir='${comp.workspaceSubdir}'; [ ! -L "$dir" ] && { [ ! -e "$dir" ] || { [ -d "$dir" ] && entries=$(ls -A -- "$dir") && [ -z "$entries" ]; }; }`,
-                  sessionId: comp.sessionId,
-                  cwd: WORKSPACE_ROOT,
-                  timeoutMs,
-                  signal,
-                });
-                if (empty.exitCode !== 0)
-                  throw new SvcFailure("busy", "Both saved workspaces contain files. Resolve the conflict before continuing.");
-              }
               const scopedArchive = scoped
                 ? scopeBotWorkspaceArchive(archive, teamBotWorkspaceDirectory(pendingBotRestore?.sourceBot ?? comp.botId))
                 : archive;
@@ -3360,11 +3361,14 @@ export class AgentRunner {
                 allowNet,
                 comp.sessionId,
                 comp.workspaceSubdir,
+                !pendingBotRestore,
               );
               importedArchive = true;
               this.dirtySharedComputers.add(comp.computerKey);
+              this.pendingImports.set(comp.computerKey, new Map(imports).set(seedKey, source));
+            } else {
+              this.store.markTeamBotSeeded(this.city, job.owner, seedKey, null, this.now());
             }
-            this.store.markTeamBotSeeded(this.city, job.owner, seedKey, archive ? source : null, this.now());
             if (pendingBotRestore) this.store.clearPendingBotRestore(job.id);
           }
 
@@ -6205,6 +6209,7 @@ export class AgentRunner {
     }
     this.computerSetupLocks.clear();
     this.dirtySharedComputers.clear();
+    this.pendingImports.clear();
     this.stagedBotKeys.clear();
     this.harness = undefined;
     this.codemodeSandbox?.close();

@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Storage } from "@pol/host";
@@ -539,6 +539,29 @@ test("in-process PiVm stages multi-chunk and long UTF-8 paths without spawning s
 
     const shellArchive = await shellSandbox.exportWorkspace?.("job-shell", 15_000);
     if (!shellArchive) throw new Error("Expected shell-exported archive");
+    const peer = join(shellDir, "peer");
+    mkdirSync(peer);
+    writeFileSync(join(peer, "summary.md"), "peer content");
+    const bots = join(shellDir, "bots");
+    symlinkSync("peer", bots);
+    for (const merge of [true, false]) {
+      await expect(
+        shellSandbox.importWorkspace?.("job-shell", archive, 15000, undefined, undefined, undefined, "bots/editor", merge),
+      ).rejects.toThrow();
+      expect(existsSync(join(peer, "editor"))).toBe(false);
+    }
+    rmSync(bots);
+    const editor = join(bots, "editor");
+    mkdirSync(editor, { recursive: true });
+    symlinkSync("../../peer", join(editor, "notes"));
+    await shellSandbox.importWorkspace?.("job-shell", archive, 15000, undefined, undefined, undefined, "bots/editor", true);
+    expect(readFileSync(join(peer, "summary.md"), "utf8")).toBe("peer content");
+    const recovered = readdirSync(editor).find((name) => name.startsWith("Recovered-"));
+    if (!recovered) throw new Error("missing recovered workspace");
+    expect(readFileSync(join(editor, recovered, "files", "notes", "summary.md"), "utf8")).toBe("kept intact");
+    expect(JSON.parse(readFileSync(join(editor, recovered, "conflicts.json"), "utf8"))).toEqual([
+      { original: "notes", recovered: `${recovered}/files/notes` },
+    ]);
     await fastSandbox.importWorkspace?.("job-restored", shellArchive, 10_000);
     const restoredDir = [...fastVm.vmDirs.values()][1]?.workspace;
     if (!restoredDir) throw new Error("Expected restored workspace");

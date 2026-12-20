@@ -1,10 +1,10 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { zstdCompressSync } from "node:zlib";
 import { Storage } from "@pol/host";
 import { KeyState, memoryQuota } from "@pol/svc-kit";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
 import type { AgentChatAnswer, AgentChatRequest, AgentCompleter } from "../src/runner.ts";
@@ -353,7 +353,7 @@ describe("Team Computer shared VM runtime", () => {
     }
   });
 
-  it("imports a matching old team without modifying it and refuses a competing dedicated home", async () => {
+  it("merges legacy disks without overwriting peers or following aliases, preserving both versions through stop and restore", async () => {
     const h = await createTeamHarness(makeTempDir(), (req) =>
       req.messages.at(-1)?.role === "tool"
         ? { text: collectToolOutputs(req) || "done", model: "pol-main", tokens: 10, cut: false }
@@ -371,6 +371,18 @@ describe("Team Computer shared VM runtime", () => {
         const home = scope === "team" ? join(dir, "bots", "editor") : dir;
         mkdirSync(home, { recursive: true });
         writeFileSync(join(home, "note.txt"), scope);
+        mkdirSync(join(home, "notes"));
+        writeFileSync(join(home, "notes", `${scope}.txt`), scope);
+        writeFileSync(join(home, "same.txt"), "same");
+        if (scope === "team") {
+          mkdirSync(join(dir, "bots", "peer"));
+          writeFileSync(join(dir, "bots", "peer", "draft.txt"), "peer");
+          symlinkSync("notes", join(home, "alias"));
+          writeFileSync(join(home, "Recovered-old"), "kept");
+        } else {
+          mkdirSync(join(home, "alias"));
+          writeFileSync(join(home, "alias", "draft.txt"), "old");
+        }
         const computerKey = scope === "team" ? `team:${ALICE}` : `dedicated:${ALICE}:editor`;
         const record = h.checkpoints.save(CITY, ALICE, computerKey, "original", zstdCompressSync(packTarDirectory(dir)));
         h.store.upsertComputer({ city: CITY, owner: ALICE, computerKey, scope, state: "stopped", homeSeq: record.seq, updatedAt: 100 });
@@ -378,9 +390,39 @@ describe("Team Computer shared VM runtime", () => {
       expect(h.store.legacyComputer("another-city", ALICE)).toBeUndefined();
       const { job } = h.runner.start(ALICE, { ask: "Check", bot: "editor" });
       await h.runner.drain();
-      expect(h.store.getJob(job)?.state).toBe("failed");
-      const ws = h.vm.vmDirs.get(h.vm.createdVms[0]!)!.workspace;
-      expect(readFileSync(join(ws, "bots", "editor", "note.txt"), "utf8")).toBe("team");
+      expect(h.store.getJob(job)?.state).toBe("done");
+      const key = teamComputerKey(CITY, ALICE);
+      const check = () => {
+        const ws = h.vm.vmDirs.get(h.sandbox.vmNameOf?.(key) ?? "")?.workspace;
+        if (!ws) throw new Error("Expected personal computer");
+        const home = join(ws, "bots", "editor");
+        expect(readFileSync(join(home, "note.txt"), "utf8")).toBe("team");
+        for (const source of ["dedicated", "team"]) expect(readFileSync(join(home, "notes", `${source}.txt`), "utf8")).toBe(source);
+        expect(readFileSync(join(home, "Recovered-old"), "utf8")).toBe("kept");
+        expect(readlinkSync(join(home, "alias"))).toBe("notes");
+        expect(existsSync(join(home, "notes", "draft.txt"))).toBe(false);
+        expect(readFileSync(join(ws, "bots", "peer", "draft.txt"), "utf8")).toBe("peer");
+        const recovered = readdirSync(home).filter((n) => n.startsWith("Recovered-") && n !== "Recovered-old");
+        expect(recovered).toHaveLength(1);
+        const backup = join(home, recovered[0] ?? "");
+        expect(readFileSync(join(backup, "files", "note.txt"), "utf8")).toBe("dedicated");
+        expect(readFileSync(join(backup, "files", "alias", "draft.txt"), "utf8")).toBe("old");
+        const conflicts = JSON.parse(readFileSync(join(backup, "conflicts.json"), "utf8"));
+        expect(conflicts).toEqual(["alias", "note.txt"].map((original) => ({ original, recovered: `${recovered[0]}/files/${original}` })));
+        return home;
+      };
+      const original = check();
+      h.runner.stop(ALICE, job);
+      await h.runner.drain();
+      expect(h.sandbox.hasSession?.(key)).toBe(true);
+      writeFileSync(join(original, "note.txt"), "changed");
+      await h.runner.restore(ALICE, { job, seq: 1, ask: "Read again" });
+      await h.runner.drain();
+      check();
+      await h.sandbox.closeSession?.(key);
+      h.runner.start(ALICE, { ask: "Check again", bot: "editor" });
+      await h.runner.drain();
+      check();
       for (const key of [`team:${ALICE}`, `dedicated:${ALICE}:editor`]) {
         expect(h.store.getComputer(key)?.updatedAt).toBe(100);
         expect(h.checkpoints.list(CITY, ALICE, key)).toHaveLength(1);
@@ -389,6 +431,50 @@ describe("Team Computer shared VM runtime", () => {
       await h.cleanup();
     }
   }, 45_000);
+
+  it("retries a legacy import after the shared computer failed to save without importing another owner", async () => {
+    const h = await createTeamHarness(makeTempDir(), (req) =>
+      req.messages.at(-1)?.role === "tool"
+        ? { text: collectToolOutputs(req) || "done", model: "pol-main", tokens: 10, cut: false }
+        : {
+            text: "",
+            model: "pol-main",
+            tokens: 10,
+            cut: false,
+            calls: [{ id: "read", type: "function", function: { name: "read", arguments: '{"path":"retry.txt"}' } }],
+          },
+    );
+    const ownerKey = `dedicated:${ALICE}:editor`;
+    try {
+      const dir = makeTempDir();
+      writeFileSync(join(dir, "retry.txt"), "alice-only");
+      const record = h.checkpoints.save(CITY, ALICE, ownerKey, "old", zstdCompressSync(packTarDirectory(dir)));
+      h.store.upsertComputer({
+        city: CITY,
+        owner: ALICE,
+        computerKey: ownerKey,
+        scope: "dedicated",
+        state: "stopped",
+        homeSeq: record.seq,
+        updatedAt: 100,
+      });
+      const save = vi.spyOn(h.sandbox, "exportWorkspace").mockRejectedValue(new Error("storage unavailable"));
+      h.runner.start(ALICE, { ask: "Load", bot: "editor" });
+      await h.runner.drain();
+      expect(h.store.hasTeamBotSeed(CITY, ALICE, ownerKey)).toBe(false);
+      const key = teamComputerKey(CITY, ALICE);
+      await h.sandbox.closeSession?.(key);
+      save.mockRestore();
+      const retry = h.runner.start(ALICE, { ask: "Try again", bot: "editor" });
+      const bob = h.runner.start(BOB, { ask: "Other user", bot: "editor" });
+      await h.runner.drain();
+      expect((await h.runner.get(ALICE, retry.job)).job.text).toContain("alice-only");
+      expect((await h.runner.get(BOB, bob.job)).job.text).not.toContain("alice-only");
+      expect(h.store.hasTeamBotSeed(CITY, ALICE, ownerKey)).toBe(true);
+    } finally {
+      await h.cleanup();
+    }
+  }, 45000);
 
   it("defers workspace archive export while a peer bot holds an active lease, exports once on last completion, and restores all bot homes + shared/ on rebuild", async () => {
     const dir = makeTempDir();
