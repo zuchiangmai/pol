@@ -14,6 +14,8 @@ import {
   DeckArticles,
   DeckMaterials,
   type DomainCalendarSnap,
+  defaultEventFeedbackDef,
+  defaultHostApplyDef,
   defineTable,
   derive,
   deriveKept,
@@ -23,6 +25,7 @@ import {
   EventCapabilities,
   type EventSource,
   EventsTable,
+  evaluateSpaceForPerson,
   eventCredits,
   FileMaterials,
   type FileRef,
@@ -102,8 +105,8 @@ import {
   TITLE_MAX,
   WHY_MAX,
 } from "./model.ts";
-import { hasControls } from "./select.ts";
-import { eventFormsUnit, eventsProofUnit, eventsUnit } from "./units.ts";
+import { eventKeyOf, hasControls, publicEventOf } from "./select.ts";
+import { eventFormsUnit, eventsProofUnit, eventsUnit, eventVenuesUnit } from "./units.ts";
 
 export const OPTIONAL = ["svc.link", "svc.geo", "svc.sola"] as const;
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "pod" | "data" | "files" | "keys", (typeof OPTIONAL)[number]>;
@@ -347,9 +350,16 @@ export function bodyFor(
       GUESTS_MAX,
     ).map((who): Guest => ({ who, at: had.get(who) ?? now }));
   }
+  if (fields.cap !== undefined) {
+    if (!Number.isInteger(fields.cap) || fields.cap < 1 || fields.cap > PLAN_MAX)
+      throw new Error("Choose a capacity between 1 and 999999.");
+    out.cap = fields.cap;
+  }
+  if (!base && out.cap !== undefined && (out.guests?.length ?? 0) > out.cap) throw new Error("List full");
   if (fields.plan !== undefined) {
     if (fields.plan === null) delete out.plan;
-    else if (Number.isInteger(fields.plan) && fields.plan >= 1) out.plan = fields.plan;
+    else if (Number.isInteger(fields.plan) && fields.plan >= 1 && fields.plan <= PLAN_MAX) out.plan = fields.plan;
+    else throw new Error("The planned number must be a whole number from 1 to 999999.");
   }
   if (fields.approve !== undefined) {
     if (fields.approve && base?.approve !== true) out.approveSince = now;
@@ -993,6 +1003,14 @@ export function eventsBundleOf(ctx: Ctx): {
     const city = ctx.city.source.getSnapshot();
     const hosts = patch.hosts === undefined ? x.hosts : desiredHosts(patch.hosts);
     const body = resolveSpace(bodyFor(patch, base, now(), file, city, hosts), patch, base, spaces);
+    if (patch.guests !== undefined && body.cap !== undefined) {
+      const previous = new Set(x.guests);
+      const next = new Set(body.guests?.map(({ who }) => who));
+      let confirmed = x.going.size;
+      for (const [who, record] of x.going) if (record.type !== "ev/join" && !next.has(who)) confirmed--;
+      for (const who of next) if (!previous.has(who) && !x.going.has(who)) confirmed++;
+      if (confirmed > body.cap) throw new Error("List full");
+    }
     checkSpaceSlot(body, spaces, holds, x.id);
     await write(x, body);
   };
@@ -1080,7 +1098,17 @@ export function eventsBundleOf(ctx: Ctx): {
     readonly ref?: string;
   }): Promise<{ readonly id: string; readonly key: string }> => {
     await load();
-    const activeDef = foldedForms?.defs.get(options.def.id) ?? options.def;
+    const { def } = options;
+    const base = def.scope === "event-feedback" ? defaultEventFeedbackDef(def.target) : defaultHostApplyDef(to());
+    if (def.id !== base.id || def.scope !== base.scope || def.target !== base.target)
+      throw new Error("Choose a form for this event or city.");
+    if (def.scope === "event-feedback") {
+      const event = openById(def.target);
+      if (!publicEventOf(snap.getSnapshot(), eventKeyOf(event), now())?.access.canView) throw new Error("Event not found");
+    }
+    const activeDef = foldedForms?.defs.get(base.id) ?? base;
+    if (!activeDef.open || !def.open || ctx.city.source.getSnapshot().closed !== undefined) throw new Error("This form is closed.");
+    if (!same(activeDef.fields, def.fields)) throw new Error("This form has changed. Open it again.");
     const written = await submitFormEntry(ctx.store, {
       def: activeDef,
       city: to(),
@@ -1094,11 +1122,35 @@ export function eventsBundleOf(ctx: Ctx): {
     return written;
   };
 
+  const registerVenues = () => ctx.projections.register(eventVenuesUnit(cityDid));
+  let venueSlice: ReturnType<typeof registerVenues> | undefined;
+
   const commands = eventsCommands({
+    async readVenues() {
+      venueSlice ??= registerVenues();
+      await Promise.all([unitReady(venueSlice), unitReady(slice), unitReady(formSlice)]);
+      const view = ctx.city.source.getSnapshot();
+      const at = now();
+      if (!view.did || view.did !== cityDid || !view.loaded) return { spaces: [], holds: [], now: at, me: "" };
+      const { spaces, holds, policies, cohorts } = venueSlice.getSnapshot().fold(view, at, calendar.getSnapshot());
+      return {
+        spaces,
+        holds,
+        policies,
+        cohorts,
+        now: at,
+        me: view.me ?? "",
+        closed: view.closed !== undefined,
+        accessBySpace: new Map(spaces.map((sp) => [sp.id, evaluateSpaceForPerson(view, sp, policies?.get(sp.id), cohorts, view.me)])),
+        screenDefs: formsSnap.getSnapshot().defs,
+      };
+    },
     async readState() {
       await load();
       return {
         snap: snap.getSnapshot(),
+        forms: formsSnap.getSnapshot().defs,
+        closed: ctx.city.source.getSnapshot().closed !== undefined,
         now: now(),
         codes: codesNow(),
       };
@@ -1206,6 +1258,7 @@ export function eventsBundleOf(ctx: Ctx): {
           ...(like.tint ? { tint: like.tint } : {}),
           ...(like.motif ? { motif: like.motif } : {}),
           ...(like.plan !== null ? { plan: like.plan } : {}),
+          ...(like.cap !== null ? { cap: like.cap } : {}),
           ...(like.approve ? { approve: true } : {}),
           ...(like.checkin !== "off" ? { checkin: like.checkin } : {}),
           ...(like.tags.length ? { tags: like.tags } : {}),
@@ -1319,11 +1372,15 @@ export function eventsBundleOf(ctx: Ctx): {
         });
       const doUncheck = uncheck === true;
       const why = decision === "decline" && typeof reason === "string" ? clip(cleanLine(reason), WHY_MAX) : "";
+      const approved = new Set<string>();
       return batch(key, whos, async (x, rawWho) => {
         const who = resolveCityDid(ctx.city.source.getSnapshot(), rawWho);
         const p = x.people.get(who);
         if (!p) return notOnList(rawWho);
-        if (decision === "approve" && (p.status === "going" || p.status === "checked")) return done(rawWho);
+        if (decision === "approve") {
+          if (p.status === "going" || p.status === "checked" || approved.has(who)) return done(rawWho);
+          if (x.cap !== null && x.going.size + approved.size >= x.cap) return conflict(rawWho, "List full");
+        }
         if (decision === "decline" && p.status === "checked") {
           if (!doUncheck) return conflict(rawWho, "Undo this person’s check-in first.");
           await check(x, who, true);
@@ -1334,6 +1391,7 @@ export function eventsBundleOf(ctx: Ctx): {
           to: x.polis,
           body: { event: x.id, who, ok, ...(why === "" ? {} : { why }) },
         });
+        if (ok) approved.add(who);
         return done(rawWho);
       });
     },
@@ -1342,6 +1400,7 @@ export function eventsBundleOf(ctx: Ctx): {
       let x = mustHostById(eventId);
       const who = resolveCityDid(ctx.city.source.getSnapshot(), rawWho);
       if (how.ticketCode !== undefined) await admitTicket(x, who, how.ticketCode);
+      if ((how.addWalkin || how.approve) && !x.going.has(who) && x.cap !== null && x.going.size >= x.cap) throw new Error("List full");
       if (how.addWalkin && !x.going.has(who)) {
         if (x.guests.length >= GUESTS_MAX)
           throw refusal("Not signed up. All {n} spots for directly added people are taken, so you can’t add and check in anyone else.", {
@@ -1422,7 +1481,7 @@ export function eventsBundleOf(ctx: Ctx): {
     },
     async uploadCover(eventId, picture) {
       await load();
-      if (!/^image\//.test(picture.type)) throw new Error("Images only");
+      if (!/^image\/[a-zA-Z0-9.+_-]+$/.test(picture.type) || !picture.bytes.byteLength) throw new Error("Images only");
       if (eventId !== null) mustHostById(eventId);
       const kept = await ctx.files.put(picture.bytes, picture.type);
       files.set(kept.cid, kept.ref);

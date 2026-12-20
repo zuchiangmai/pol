@@ -1,15 +1,15 @@
 import { type AppCommandSummary, draftSchedule, recapDelay } from "@pol/app-kit";
 import { Unsent } from "@pol/ui-kit/unsent";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   agentToneOf,
-  CORE_CITY_MCP_PLUGINS,
   DEMOS_AGENT_TONES,
   DEMOS_BOT_SHAPES,
   type DemosAgentTone,
   type DemosBot,
   type DemosBotShape,
   type DemosDeliverable,
+  type DemosImChannel,
   type DemosRoutineItem,
   type DemosTaskDetail,
   encodeBotIconSpec,
@@ -33,6 +33,7 @@ import {
   pluginTitleOf,
 } from "./shared.ts";
 import type { BotEditorDraft, DemosUiActions, DemosUiState } from "./store.ts";
+import { type StartTelegram, TelegramChannelSection } from "./telegram-connector.tsx";
 import { Versions } from "./versions.tsx";
 
 const SHAPE_ROWS: readonly (readonly DemosBotShape[])[] = [
@@ -44,21 +45,15 @@ const TONE_ROWS: readonly (readonly DemosAgentTone[])[] = [DEMOS_AGENT_TONES.sli
 
 export function BotEditorSheet({
   editor,
-  availablePlugins,
-  disabledPlugins,
   busy,
   onPatch,
-  onOpenConnectors,
   onSave,
   onClose,
   t,
 }: {
   readonly editor: BotEditorDraft;
-  readonly availablePlugins: readonly AppCommandSummary[];
-  readonly disabledPlugins: readonly string[];
   readonly busy: boolean;
   readonly onPatch: (patch: Partial<BotEditorDraft>) => void;
-  readonly onOpenConnectors: () => void;
   readonly onSave: (remove?: boolean) => void;
   readonly onClose: () => void;
   readonly t: DemosTranslator;
@@ -72,7 +67,6 @@ export function BotEditorSheet({
       nameRef.current?.select();
     }
   }, []);
-  const connectedCount = resolveBotConnectedPlugins(editor, availablePlugins, disabledPlugins).length;
 
   const parsedIcon = parseBotIconSpec({
     id: editor.id ?? "new-bot",
@@ -89,13 +83,17 @@ export function BotEditorSheet({
     onPatch({ icon: encodeBotIconSpec(selectedShape, nextTone) });
   };
 
-  const sheetTitle = editor.mode === "create" ? t("New Bot") : t("Bot Settings");
+  const creating = editor.mode === "create";
+  const sheetTitle = creating ? t("New Bot") : t("Edit");
 
   return (
     <div className="dm-modal-backdrop">
       <button type="button" className="dm-backdrop-close" aria-label={t("Close")} tabIndex={-1} onClick={onClose} />
       <div
         className="dm-sheet dm-creator-sheet"
+        data-manage={!creating || undefined}
+        data-create={creating || undefined}
+        data-tone={selectedTone}
         role="dialog"
         aria-modal="true"
         aria-label={sheetTitle}
@@ -110,112 +108,111 @@ export function BotEditorSheet({
         <div className="dm-creator-head">
           <h2 className="dm-action-title">{sheetTitle}</h2>
           <button type="button" className="dm-creator-close" aria-label={t("Close")} onClick={onClose}>
-            ×
+            <DrawerIcon icon="close" />
           </button>
         </div>
 
         <div className="dm-creator-body">
-          <button
-            ref={avatarRef}
-            type="button"
-            className="dm-creator-preview"
-            aria-label={t("Edit Bot avatar")}
-            aria-expanded={editor.choosingAvatar ?? false}
-            onClick={() => onPatch({ choosingAvatar: !editor.choosingAvatar })}
-          >
+          {creating ? (
             <BotAvatar shape={selectedShape} tone={selectedTone} className="dm-creator-preview-svg" />
-            <span className="dm-avatar-pencil">
-              <DrawerIcon icon="edit" />
-            </span>
-          </button>
-
-          <input
-            ref={nameRef}
-            maxLength={120}
-            dir="auto"
-            className="dm-creator-input"
-            type="text"
-            aria-label={t("Bot name")}
-            value={editor.name}
-            placeholder={t("Bot name")}
-            onChange={(e) => onPatch({ name: e.target.value })}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && editor.name.trim() !== "" && !busy) {
-                e.preventDefault();
-                onSave(false);
-              }
-            }}
-          />
-
-          {editor.choosingAvatar ? (
-            <>
-              <fieldset className="dm-shape-picker" aria-label={t("Character")}>
-                {SHAPE_ROWS.map((row, rowIdx) => (
-                  <div key={row[0] ?? rowIdx} className="dm-shape-row">
-                    {row.map((shapeId) => (
-                      <button
-                        key={shapeId}
-                        type="button"
-                        className="dm-shape-btn"
-                        data-shape-choice={shapeId}
-                        aria-label={shapeId}
-                        aria-pressed={selectedShape === shapeId}
-                        onClick={() => selectShape(shapeId)}
-                      >
-                        <BotAvatar shape={shapeId} tone={selectedTone} className="dm-shape-choice-svg" />
-                      </button>
-                    ))}
-                  </div>
-                ))}
-              </fieldset>
-
-              <fieldset className="dm-color-picker" aria-label={t("Color")}>
-                {TONE_ROWS.map((row, rowIdx) => (
-                  <div key={row[0] ?? rowIdx} className="dm-color-row">
-                    {row.map((toneId) => (
-                      <button
-                        key={toneId}
-                        type="button"
-                        className="dm-color-dot"
-                        data-tone={toneId}
-                        data-tone-choice={toneId}
-                        aria-label={toneId}
-                        aria-pressed={selectedTone === toneId}
-                        onClick={() => selectTone(toneId)}
-                      >
-                        <span className="dm-color-swatch" />
-                      </button>
-                    ))}
-                  </div>
-                ))}
-              </fieldset>
-            </>
-          ) : null}
-
-          <label className="dm-creator-field">
-            <span className="dm-creator-label">{t("Instructions")}</span>
-            <textarea
-              className="dm-creator-prompt"
-              rows={3}
-              maxLength={4000}
+          ) : (
+            <button
+              ref={avatarRef}
+              type="button"
+              className="dm-creator-preview"
+              aria-label={t("Edit Bot avatar")}
+              aria-expanded={editor.choosingAvatar ?? false}
+              onClick={() => onPatch({ choosingAvatar: !editor.choosingAvatar })}
+            >
+              <BotAvatar shape={selectedShape} tone={selectedTone} className="dm-creator-preview-svg" />
+              <span className="dm-avatar-pencil">
+                <DrawerIcon icon="edit" />
+              </span>
+            </button>
+          )}
+          <label className="dm-creator-name">
+            {creating && <span className="dm-creator-label">{t("Name")}</span>}
+            <input
+              ref={nameRef}
+              maxLength={120}
               dir="auto"
-              aria-label={t("Instructions")}
-              placeholder={t("Add an instruction…")}
-              value={editor.prompt}
-              onChange={(e) => onPatch({ prompt: e.target.value })}
+              className="dm-creator-input"
+              type="text"
+              aria-label={t("Bot name")}
+              value={editor.name}
+              placeholder={creating ? t("Name your Bot") : t("Bot name")}
+              onChange={(e) => onPatch({ name: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && editor.name.trim() !== "" && !busy) {
+                  e.preventDefault();
+                  onSave(false);
+                }
+              }}
             />
           </label>
+          {creating || editor.choosingAvatar ? (
+            <div className="dm-creator-avatar">
+              {creating && <span className="dm-creator-label">{t("Avatar")}</span>}
+              <div className="dm-creator-palette">
+                <fieldset className="dm-shape-picker" aria-label={t("Character")}>
+                  {SHAPE_ROWS.map((row, rowIdx) => (
+                    <div key={row[0] ?? rowIdx} className="dm-shape-row">
+                      {row.map((shapeId) => (
+                        <button
+                          key={shapeId}
+                          type="button"
+                          className="dm-shape-btn"
+                          data-shape-choice={shapeId}
+                          aria-label={shapeId}
+                          aria-pressed={selectedShape === shapeId}
+                          onClick={() => selectShape(shapeId)}
+                        >
+                          <BotAvatar shape={shapeId} tone={selectedTone} className="dm-shape-choice-svg" />
+                        </button>
+                      ))}
+                    </div>
+                  ))}
+                </fieldset>
 
-          {editor.mode === "edit" && editor.id ? (
-            <div className="dm-bot-connectors-box">
-              <button type="button" className="dm-bot-setting" onClick={onOpenConnectors}>
-                <DrawerIcon icon="apps" />
-                <span>{t("Connect Apps")}</span>
-                <span className="dm-work-sub">{t("{count} connected", { count: connectedCount })}</span>
-                <DrawerIcon icon="chevron" />
-              </button>
+                <fieldset className="dm-color-picker" aria-label={t("Color")}>
+                  {TONE_ROWS.map((row, rowIdx) => (
+                    <div key={row[0] ?? rowIdx} className="dm-color-row">
+                      {row.map((toneId) => (
+                        <button
+                          key={toneId}
+                          type="button"
+                          className="dm-color-dot"
+                          data-tone={toneId}
+                          data-tone-choice={toneId}
+                          aria-label={toneId}
+                          aria-pressed={selectedTone === toneId}
+                          onClick={() => selectTone(toneId)}
+                        >
+                          <span className="dm-color-swatch" />
+                        </button>
+                      ))}
+                    </div>
+                  ))}
+                </fieldset>
+              </div>
             </div>
           ) : null}
+
+          {!creating && (
+            <label className="dm-creator-field">
+              <span className="dm-creator-label">{t("Instructions")}</span>
+              <textarea
+                className="dm-creator-prompt"
+                rows={3}
+                maxLength={4000}
+                dir="auto"
+                aria-label={t("Instructions")}
+                placeholder={t("Add an instruction…")}
+                value={editor.prompt}
+                onChange={(e) => onPatch({ prompt: e.target.value })}
+              />
+            </label>
+          )}
         </div>
 
         <div className="dm-creator-foot">
@@ -223,9 +220,7 @@ export function BotEditorSheet({
             <button type="button" className="dm-creator-btn dm-creator-cancel dm-delete-bot" disabled={busy} onClick={() => onSave(true)}>
               {t("Delete Bot…")}
             </button>
-          ) : (
-            <span />
-          )}
+          ) : null}
           <div className="dm-acts">
             <button type="button" className="dm-creator-btn dm-creator-cancel" onClick={onClose}>
               {t("Cancel")}
@@ -245,67 +240,53 @@ export function BotEditorSheet({
   );
 }
 
-export function ConnectorsSheet({
-  activeBot,
-  onSelectApps,
-  availablePlugins,
-  disabledPlugins,
-  shellAppTitles,
-  webEnabled,
-  mode,
-  busy,
-  configure,
-  go,
-  onClose,
-  t,
-}: {
+const appIcons = new Map<string, "routine" | "file" | "edit" | "location">([
+  ["events", "routine"],
+  ["archive", "file"],
+  ["post", "edit"],
+  ["garden", "location"],
+] as const);
+
+interface AppPermissionsProps {
   readonly activeBot: DemosBot;
   readonly onSelectApps: (plugins: string[]) => void;
   readonly availablePlugins: readonly AppCommandSummary[];
   readonly disabledPlugins: readonly string[];
   readonly shellAppTitles: ReadonlyMap<string, string>;
-  readonly webEnabled: boolean;
-  readonly mode: string;
   readonly busy: boolean;
   readonly configure: DemosFace["configure"];
-  readonly go: DemosProps["go"];
-  readonly onClose: () => void;
   readonly t: DemosTranslator;
-}): ReactNode {
-  const sheetRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    sheetRef.current?.focus();
-  }, []);
+}
 
+function AppPermissions({
+  activeBot,
+  availablePlugins,
+  disabledPlugins,
+  shellAppTitles,
+  onSelectApps,
+  busy,
+  configure,
+  t,
+}: AppPermissionsProps): ReactNode {
   const [connectionError, setConnectionError] = useState("");
   const disabledSet = new Set(disabledPlugins);
-  const byApp = new Map<string, { readonly app: string; readonly label: string; readonly commandCount: number }>();
+  const byApp = new Map<string, { readonly app: string; readonly label: string }>();
 
   for (const p of availablePlugins) {
     if (SYSTEM_PLUGIN_APPS.has(p.app)) continue;
     byApp.set(p.app, {
       app: p.app,
       label: pluginTitleOf(p.app, p.title, shellAppTitles.get(p.app), t),
-      commandCount: Object.keys(p.commands).length,
     });
   }
-  if (byApp.size === 0) {
-    for (const coreApp of CORE_CITY_MCP_PLUGINS) {
-      byApp.set(coreApp, {
-        app: coreApp,
-        label: pluginTitleOf(coreApp, undefined, shellAppTitles.get(coreApp), t),
-        commandCount: 0,
-      });
-    }
-  }
-
+  if (byApp.size === 0) return null;
   const perBot = activeBot.scope === "self" && (activeBot.restored || activeBot.plugins.length > 0 || activeBot.custom);
   const connected = resolveBotConnectedPlugins(activeBot, availablePlugins, disabledPlugins);
   const preferred = new Set(activeBot.preferredApps);
   const pluginEntries = [...byApp.values()].sort(
     (a, b) => Number(preferred.has(b.app)) - Number(preferred.has(a.app)) || a.label.localeCompare(b.label),
   );
-  const effectiveWeb = webEnabled;
+  const scope = perBot ? botTitleOf(activeBot, t) : t("Account");
 
   const togglePlugin = (appName: string): void => {
     if (perBot) {
@@ -320,6 +301,80 @@ export function ConnectorsSheet({
   };
 
   return (
+    <section className="dm-brain-section">
+      <div className="dm-manage-head">
+        <h2>
+          {t("Apps")}
+          <span aria-hidden="true"> · </span>
+          <bdi>{scope}</bdi>
+        </h2>
+      </div>
+      <div className="dm-drawer-card">
+        {connectionError ? <div role="alert">{connectionError}</div> : null}
+        {pluginEntries.map((entry) => {
+          const isConnected = perBot ? connected.includes(entry.app) : !disabledSet.has(entry.app);
+          return (
+            <div key={entry.app} className="dm-drawer-routine-row dm-plugin-toggle" data-plugin-app={entry.app}>
+              <span className="dm-drawer-glyph">
+                <DrawerIcon icon={appIcons.get(entry.app) ?? "apps"} />
+              </span>
+              <span className="dm-work-title">{entry.label}</span>
+              <button
+                type="button"
+                role="switch"
+                className="dm-switch"
+                aria-checked={isConnected}
+                aria-label={entry.label}
+                disabled={busy || (perBot && disabledSet.has(entry.app))}
+                onClick={() => togglePlugin(entry.app)}
+              >
+                <span className="dm-switch-thumb" />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+export function ConnectorsSheet({
+  activeBot,
+  me,
+  imChannels,
+  bots,
+  onStartTelegram,
+  onSelectApps,
+  availablePlugins,
+  disabledPlugins,
+  shellAppTitles,
+  webEnabled,
+  mode,
+  busy,
+  configure,
+  refreshChannels,
+  toggleChannel,
+  go,
+  onClose,
+  t,
+}: AppPermissionsProps & {
+  readonly me: string;
+  readonly imChannels: readonly DemosImChannel[];
+  readonly bots: readonly DemosBot[];
+  readonly onStartTelegram: StartTelegram;
+  readonly webEnabled: boolean;
+  readonly mode: string;
+  readonly refreshChannels?: DemosFace["channels"] | undefined;
+  readonly toggleChannel?: DemosFace["toggleChannel"] | undefined;
+  readonly go: DemosProps["go"];
+  readonly onClose: () => void;
+}): ReactNode {
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    sheetRef.current?.focus();
+  }, []);
+
+  return (
     <div className="dm-modal-backdrop">
       <button type="button" className="dm-backdrop-close" aria-label={t("Close")} tabIndex={-1} onClick={onClose} />
       <div
@@ -330,6 +385,17 @@ export function ConnectorsSheet({
         aria-label={t("Connect Apps")}
         tabIndex={-1}
         onKeyDown={(e) => {
+          if (e.key === "Tab") {
+            const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled), a[href]")).filter(
+              (item) => !item.hidden && item.tabIndex >= 0,
+            );
+            const first = items[0];
+            const last = items.at(-1);
+            if (first && last && (e.target === e.currentTarget || e.target === (e.shiftKey ? first : last))) {
+              e.preventDefault();
+              (e.shiftKey ? last : first).focus();
+            }
+          }
           if (e.key === "Escape") {
             e.stopPropagation();
             onClose();
@@ -339,29 +405,50 @@ export function ConnectorsSheet({
         <div className="dm-sheet-head">
           <h2 className="dm-action-title">{t("Connect Apps")}</h2>
           <button type="button" className="dm-icon-pill" aria-label={t("Close")} onClick={onClose}>
-            ×
+            <DrawerIcon icon="close" />
           </button>
         </div>
 
         <div className="dm-sheet-body">
+          {refreshChannels && toggleChannel ? (
+            <TelegramChannelSection
+              activeBot={activeBot}
+              me={me}
+              channels={imChannels}
+              bots={bots}
+              onStart={onStartTelegram}
+              mode={mode}
+              busy={busy}
+              refreshChannels={refreshChannels}
+              toggleChannel={toggleChannel}
+              t={t}
+            />
+          ) : null}
+
           <section className="dm-brain-section">
-            <div className="dm-brain-head">
-              <span>{t("Capabilities & Services")}</span>
+            <div className="dm-manage-head">
+              <h2>{t("Account")}</h2>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  go("/embassy/capabilities");
+                }}
+              >
+                {t("Embassy")} <DrawerIcon icon="chevron" />
+              </button>
             </div>
             <div className="dm-drawer-card">
-              <div className="dm-drawer-routine-row">
-                <span className="dm-drawer-glyph" aria-hidden="true">
-                  🌐
+              <div className="dm-drawer-routine-row dm-directory-web">
+                <span className="dm-drawer-glyph">
+                  <DrawerIcon icon="search" />
                 </span>
-                <div className="dm-work-main">
-                  <strong className="dm-work-title">{t("Web Search")}</strong>
-                  <span className="dm-work-sub">{effectiveWeb ? t("On") : t("Off")}</span>
-                </div>
+                <span className="dm-work-title">{t("Web Search")}</span>
                 <button
                   type="button"
                   role="switch"
                   className="dm-switch"
-                  aria-checked={effectiveWeb}
+                  aria-checked={webEnabled}
                   aria-label={t("Web Search")}
                   disabled={busy}
                   onClick={() => void configure({ webEnabled: !webEnabled })}
@@ -369,68 +456,19 @@ export function ConnectorsSheet({
                   <span className="dm-switch-thumb" />
                 </button>
               </div>
-
-              <div className="dm-drawer-routine-row">
-                <span className="dm-drawer-glyph" aria-hidden="true">
-                  ☁
-                </span>
-                <div className="dm-work-main">
-                  <strong className="dm-work-title">{t("Cloud Computer & AI")}</strong>
-                  <span className="dm-work-sub">{mode === "agent" ? t("Active") : t("Unavailable")}</span>
-                </div>
-                <button
-                  type="button"
-                  className="dm-pill-btn"
-                  onClick={() => {
-                    onClose();
-                    go("/embassy/capabilities");
-                  }}
-                >
-                  {t("Embassy")}
-                </button>
-              </div>
             </div>
           </section>
 
-          <section className="dm-brain-section">
-            <div className="dm-brain-head">
-              <span>{t("City MCP Plugins")}</span>
-              <span className="dm-badge" data-tone="ok">
-                {perBot ? t("{count} connected", { count: connected.length }) : t("Auto-Ready")}
-              </span>
-            </div>
-            <div className="dm-drawer-card">
-              {connectionError ? <div role="alert">{connectionError}</div> : null}
-              {pluginEntries.map((entry) => {
-                const isConnected = perBot ? connected.includes(entry.app) : !disabledSet.has(entry.app);
-                return (
-                  <div key={entry.app} className="dm-drawer-routine-row dm-plugin-toggle" data-plugin-app={entry.app}>
-                    <div className="dm-work-main">
-                      <span className="dm-work-title">{entry.label}</span>
-                      <span className="dm-work-sub">
-                        {preferred.has(entry.app) && !isConnected
-                          ? `${t("Saved")} · ${t("Not connected")}`
-                          : entry.commandCount > 0
-                            ? t("{count} MCP commands", { count: entry.commandCount })
-                            : t("MCP Ready")}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      role="switch"
-                      className="dm-switch"
-                      aria-checked={isConnected}
-                      aria-label={entry.label}
-                      disabled={busy || (perBot && disabledSet.has(entry.app))}
-                      onClick={() => togglePlugin(entry.app)}
-                    >
-                      <span className="dm-switch-thumb" />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
+          <AppPermissions
+            activeBot={activeBot}
+            availablePlugins={availablePlugins}
+            disabledPlugins={disabledPlugins}
+            shellAppTitles={shellAppTitles}
+            onSelectApps={onSelectApps}
+            busy={busy}
+            configure={configure}
+            t={t}
+          />
         </div>
       </div>
     </div>
@@ -450,6 +488,7 @@ interface AgentBrainDrawerProps {
   readonly useFile: DemosProps["useFile"];
   readonly deliverables: readonly DemosDeliverable[];
   readonly routines: readonly DemosRoutineItem[];
+  readonly routineSuggestion: { prefill: () => void; hide: () => void } | undefined;
   readonly busy: boolean;
   readonly mode: string;
   readonly ui: DemosUiState;
@@ -474,6 +513,7 @@ export function AgentBrainDrawer({
   useFile,
   deliverables,
   routines,
+  routineSuggestion,
   busy,
   mode,
   ui,
@@ -490,6 +530,10 @@ export function AgentBrainDrawer({
   const botRoutines = routines.filter(
     (r) => r.bot === activeBot.id && recapDelay(r.schedule) === undefined && (personal || !draftSchedule(r.schedule)),
   );
+  const settings = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!ui.shareMenuOpen) settings.current?.focus({ preventScroll: true });
+  }, [ui.shareMenuOpen]);
   const opener = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     if (!ui.botEditor && opener.current) {
@@ -541,14 +585,12 @@ export function AgentBrainDrawer({
     <aside className="dm-drawer" aria-label={t("Agent Brain")}>
       <div className="dm-drawer-top">
         <button
+          ref={settings}
           type="button"
-          className="dm-icon-pill"
+          className="dm-icon-pill dm-bot-settings"
           aria-label={t("Settings")}
           title={t("Settings")}
-          onClick={(event) => {
-            opener.current = event.currentTarget;
-            uiActions.openEditBot(activeBot, botTitle);
-          }}
+          onClick={() => uiActions.setShareMenuOpen(true)}
         >
           <DrawerIcon icon="settings" />
         </button>
@@ -704,11 +746,25 @@ export function AgentBrainDrawer({
               </section>
             ) : null}
 
-            {mode === "none" || activeTask ? (
-              <p className="dm-activity-empty">{taskStatus()}</p>
-            ) : !botRoutines.length && !deliverables.length ? (
-              <p className="dm-activity-empty">{t("No activity yet")}</p>
-            ) : null}
+            {activeTask && !deliverables.length && activeTask.state !== "done" ? <p className="dm-activity-empty">{taskStatus()}</p> : null}
+            {personal && !botRoutines.length && routineSuggestion && (
+              <section className="dm-brain-section dm-routine-suggestion">
+                <div className="dm-brain-head">
+                  <span>{t("Suggestions")}</span>
+                  <button type="button" className="dm-mini-link" onClick={routineSuggestion.hide}>
+                    {t("Hide")}
+                  </button>
+                </div>
+                <div className="dm-drawer-card">
+                  <button type="button" className="dm-drawer-item" disabled={busy} onClick={routineSuggestion.prefill}>
+                    <span className="dm-drawer-glyph">
+                      <DrawerIcon icon="routine" />
+                    </span>
+                    <span className="dm-work-title">{t("Create Routine")}</span>
+                  </button>
+                </div>
+              </section>
+            )}
           </>
         ) : (
           <BotLibrary

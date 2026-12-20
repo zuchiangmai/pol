@@ -218,6 +218,29 @@ test("a verified connection shares one receipt with its tool result and never mi
   expect(connectors.map((row) => row.turn)).toMatchObject([{ app: "spaces" }]);
 });
 
+test("cached access requests show one receipt for verified files and apps, and none when skipped", () => {
+  const task: DemosTaskDetail = { ...chat("transcribe", 1, true), scope: "self", owner: "did:zu:owner" };
+  const tool = "ask_owner";
+  const callId = "inputs-transcribe";
+  const signalCallId = "request-transcript";
+  const question = { callId, prompt: "Read the transcript.", options: [] };
+  const ready = { apps: ["archive"], files: ["Notes.txt"] };
+  const input = JSON.stringify({ prompt: question.prompt, options: [], waitForApps: ready.apps, waitForFiles: ready.files, uploads: {} });
+  const request = message(2, 2, "approval_req", { tool, callId, signalCallId, question, input });
+  const replay = (...results: DemosEventItem[]) => {
+    const events = [...task.events.slice(0, 1), request, ...results];
+    const stored = parseStoredTask(task.job, serializeTask({ ...task, events }), "did:zu:city");
+    return projectChat(stored, []).turns;
+  };
+  const answer = 'Connected apps: archive. "Notes.txt" is available at /workspace/uploads/Notes.txt. No action was approved.';
+  const decision = message(3, 3, "approval_res", { tool, callId, approver: task.owner, allow: true, answer, ready });
+  const result = message(4, 4, "tool_result", { tool, callId: signalCallId, result: { answered: true, answer } });
+  expect(replay(decision, result)).toMatchObject([{ kind: "user" }, { kind: "ask_card", callId, ready }]);
+  const skipped = replay(message(3, 3, "approval_res", { tool, callId, allow: false, skipped: true }));
+  expect(skipped).toMatchObject([{ kind: "user" }, { kind: "ask_card", callId, skipped: true }]);
+  expect(skipped[1]).not.toHaveProperty("ready");
+});
+
 test("only a confirmed city write replaces its approval with a published receipt", () => {
   const task = chat("publish", 1, true);
   const call = { tool: "publish_city_notice", callId: "notice" };

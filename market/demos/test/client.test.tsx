@@ -73,6 +73,18 @@ test("a pending app request can be completed in chat and a failed resume can be 
   const job = "draft";
   const callId = "inputs-draft";
   const user = { seq: 1, kind: "user", at: NOW, data: JSON.stringify({ text: "Prepare draft", inChat: true }) };
+  const question = { callId, prompt: "Read the recording and save a draft.", options: [] };
+  const ready = { apps: ["archive", "post"], files: [] };
+  const tool = "ask_owner";
+  const signalCallId = "draft-signal";
+  const args = { prompt: question.prompt, options: [], waitForApps: ready.apps, waitForFiles: [], uploads: {} };
+  const pending = { callId, signalCallId, tool, input: JSON.stringify(args) };
+  const answer = "Connected apps: archive, post. No action was approved.";
+  const events = [
+    user,
+    { seq: 2, kind: "tool_call", at: NOW + 1, data: JSON.stringify({ tool, callId: signalCallId, input: args }) },
+    { seq: 3, kind: "approval_req", at: NOW + 2, data: JSON.stringify({ ...pending, question }) },
+  ];
   const device = start(demosApp, {
     me: "did:zu:ada",
     city: "did:zu:city",
@@ -93,17 +105,24 @@ test("a pending app request can be completed in chat and a failed resume can be 
           return {
             ...base,
             state: "done",
-            events: [user, { seq: 2, kind: "done", at: NOW + 1, data: JSON.stringify({ text: "Draft ready", verified: true }) }],
+            events: [
+              ...events,
+              { seq: 4, kind: "approval_res", at: NOW + 3, data: JSON.stringify({ tool, callId, allow: true, answer, ready }) },
+              {
+                seq: 5,
+                kind: "tool_result",
+                at: NOW + 4,
+                data: JSON.stringify({ tool, callId: signalCallId, result: { answered: true, answer } }),
+              },
+              { seq: 6, kind: "done", at: NOW + 5, data: JSON.stringify({ text: "Draft ready", verified: true }) },
+            ],
           };
         return {
           ...base,
           state: "waiting_approval",
-          events: [user],
-          pending: {
-            callId,
-            tool: "ask_owner",
-            input: JSON.stringify({ prompt: "Read the recording and save a draft.", options: [], waitForApps: ["archive", "post"] }),
-          },
+          events,
+          pending,
+          question,
         };
       },
     },
@@ -138,12 +157,20 @@ test("a pending app request can be completed in chat and a failed resume can be 
     button("post")?.click();
     await vi.waitFor(() => expect(card()?.querySelector('[role="alert"]')?.textContent).toContain("Couldn’t resume"));
     expect(approvals).toHaveLength(1);
-    card()?.querySelector<HTMLButtonElement>('.dm-acts [data-variant="primary"]')?.click();
+    const retry = () => card()?.querySelector<HTMLButtonElement>('.dm-acts [data-variant="primary"]');
+    await vi.waitFor(() => expect(retry()?.disabled).toBe(false));
+    expect(retry()?.textContent).toBe("Retry");
+    retry()?.click();
     await vi.waitFor(() => expect(box.textContent).toContain("Draft ready"));
     expect(approvals).toHaveLength(2);
     expect(approvals[1]).toMatchObject({ job, callId, input: JSON.stringify({ accessReady: true }) });
     expect(model.sources.state.getSnapshot().disabledPlugins).toEqual(["spaces"]);
-    expect(card()).toBeNull();
+    expect(box.querySelectorAll('[data-control="access"], [data-control="ask"]')).toHaveLength(1);
+    expect(card()?.matches('[data-generated="authorization"][data-state="ready"][data-committed="true"]')).toBe(true);
+    expect(card()?.textContent).toContain("Task Resumed");
+    expect(card()?.querySelectorAll('[role="status"]')).toHaveLength(2);
+    expect(card()?.querySelector("button, input")).toBeNull();
+    expect(box.textContent).not.toContain(answer);
   } finally {
     device.dispose();
   }
@@ -371,7 +398,7 @@ test("signed-out visitor sees Sign in to use Assistant. and a resident must be p
   await vi.waitFor(() => expect(box.textContent).toContain("Tap below to confirm your room booking."));
   expect(observedOwners).toEqual(["did:zu:bob"]);
 
-  const runActionBtn = [...box.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Sign & Run") as
+  const runActionBtn = [...box.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Confirm Booking") as
     | HTMLButtonElement
     | undefined;
   expect(runActionBtn).toBeDefined();
@@ -379,10 +406,11 @@ test("signed-out visitor sees Sign in to use Assistant. and a resident must be p
   await vi.waitFor(() => expect(invokedActions).toEqual([{ app: "spaces", command: "book" }]));
 
   (box.querySelector(".dm-agent-capsule") as HTMLButtonElement).click();
-  await vi.waitFor(() => expect(box.querySelector('.dm-drawer [aria-label="Settings"]')).not.toBeNull());
-  (box.querySelector('.dm-drawer [aria-label="Settings"]') as HTMLButtonElement).click();
-  await vi.waitFor(() => expect(box.querySelector('[role="dialog"][aria-label="Bot Settings"]')).not.toBeNull());
-  expect(box.querySelector('[role="dialog"][aria-label="Bot Settings"]')?.textContent).not.toContain("City Pass");
+  await vi.waitFor(() => expect(box.querySelector(".dm-drawer .dm-hero-avatar")).not.toBeNull());
+  expect(box.querySelector(".dm-drawer-top button:first-child")?.getAttribute("aria-label")).toBe("Settings");
+  (box.querySelector(".dm-drawer .dm-hero-avatar") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(box.querySelector('[role="dialog"][aria-label="Edit"]')).not.toBeNull());
+  expect(box.querySelector('[role="dialog"][aria-label="Edit"]')?.textContent).not.toContain("City Pass");
 
   await app.dispose();
   residentDevice.dispose();
@@ -718,12 +746,10 @@ test("coordinator opens one illustrated article without a fabricated second edit
   const createModal = box.querySelector('[role="dialog"][aria-label="New Bot"]') as HTMLElement;
   expect(createModal.querySelectorAll("input")).toHaveLength(1);
   expect(createModal.querySelector('[aria-label="Bot name"]')).not.toBeNull();
-  expect(createModal.querySelector("[data-shape-choice], [data-tone-choice]")).toBeNull();
-  (createModal.querySelector('[aria-label="Edit Bot avatar"]') as HTMLButtonElement).click();
-  await vi.waitFor(() => expect(createModal.querySelectorAll("[data-shape-choice]")).toHaveLength(12));
+  expect(createModal.querySelectorAll("[data-shape-choice]")).toHaveLength(12);
   expect(createModal.querySelectorAll("[data-tone-choice]")).toHaveLength(12);
   expect(createModal.querySelector(".dm-plugin-grid")).toBeNull();
-  expect(createModal.querySelector('textarea[aria-label="Instructions"]')).not.toBeNull();
+  expect(createModal.querySelector("textarea")).toBeNull();
   expect(createModal.querySelector("select")).toBeNull();
   (createModal.querySelector('[aria-label="Close"]') as HTMLButtonElement).click();
   await vi.waitFor(() => expect(box.querySelector('[role="dialog"][aria-label="New Bot"]')).toBeNull());
@@ -859,7 +885,7 @@ test("coordinator opens one illustrated article without a fabricated second edit
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(roomInput, "Garden Hall");
   roomInput.dispatchEvent(new Event("input", { bubbles: true }));
 
-  const signAndRunBtn = [...box.querySelectorAll("button")].find((b) => b.textContent === "Sign & Run") as HTMLButtonElement;
+  const signAndRunBtn = [...box.querySelectorAll("button")].find((b) => b.textContent === "Confirm Booking") as HTMLButtonElement;
   signAndRunBtn.click();
   await vi.waitFor(() => expect(bookedCalls).toEqual([{ room: "Garden Hall", hours: 2 }]));
   await vi.waitFor(() => expect(box.querySelector('[data-control="actions"]')?.getAttribute("data-committed")).toBe("true"));
@@ -1702,10 +1728,12 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
   (box.querySelector(".dm-agent-capsule") as HTMLButtonElement).click();
   await vi.waitFor(() => expect(box.querySelector('[data-drawer="open"]')).not.toBeNull());
 
-  const settingsBtn = box.querySelector('.dm-drawer [aria-label="Settings"]') as HTMLButtonElement;
-  settingsBtn.click();
-  await vi.waitFor(() => expect(box.querySelector('[role="dialog"][aria-label="Bot Settings"]')).not.toBeNull());
-  const settingsDialog = box.querySelector('[role="dialog"][aria-label="Bot Settings"]') as HTMLElement;
+  expect(box.querySelector(".dm-drawer-top button:first-child")?.getAttribute("aria-label")).toBe("Settings");
+  (box.querySelector(".dm-bot-settings") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(box.querySelector(".dm-manage-view")).not.toBeNull());
+  (box.querySelector(".dm-manage-cover button:last-child") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(box.querySelector('[role="dialog"][aria-label="Edit"]')).not.toBeNull());
+  const settingsDialog = box.querySelector('[role="dialog"][aria-label="Edit"]') as HTMLElement;
   expect(settingsDialog.textContent).not.toContain("Personal Agents");
   expect(settingsDialog.textContent).not.toContain("Standing Instructions");
   expect(settingsDialog.querySelector('textarea[aria-label="Instructions"]')).not.toBeNull();
@@ -1713,15 +1741,20 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
   expect(settingsDialog.querySelector('[aria-label="Description"], [data-shape-choice], [data-tone-choice]')).toBeNull();
   expect(settingsDialog.textContent).not.toContain("MCP");
   expect(settingsDialog.textContent).not.toContain("City Pass");
-  const openConnectorsFromSettings = [...settingsDialog.querySelectorAll("button")].find((b) =>
-    b.textContent?.includes("Connect Apps"),
-  ) as HTMLButtonElement;
-  expect(openConnectorsFromSettings).toBeDefined();
-  openConnectorsFromSettings.click();
-
+  expect(settingsDialog.querySelector(".dm-seg-bar, .dm-bot-connectors-box")).toBeNull();
+  (settingsDialog.querySelector(".dm-creator-close") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(box.querySelector(".dm-creator-sheet")).toBeNull());
+  const management = box.querySelector(".dm-manage-view") as HTMLElement;
+  expect(management.querySelector('.dm-plugin-toggle, [role="switch"], [data-im-platform]')).toBeNull();
+  expect(management.textContent).not.toMatch(/Telegram|Web Search|App Permissions/);
+  const openDirectory = management.querySelector<HTMLButtonElement>(".dm-manage-head button");
+  expect(openDirectory?.textContent).toBe("Connect Apps");
+  openDirectory?.click();
   await vi.waitFor(() => expect(box.querySelector('[role="dialog"][aria-label="Connect Apps"]')).not.toBeNull());
   const connectorsDialog = box.querySelector('[role="dialog"][aria-label="Connect Apps"]') as HTMLElement;
-  expect(connectorsDialog.textContent).toContain("Auto-Ready");
+  expect(connectorsDialog.textContent).not.toMatch(/Auto-Ready|MCP|Capabilities & Services|Cloud Computer/);
+  expect(connectorsDialog.querySelector("input, textarea, select")).toBeNull();
+  expect(connectorsDialog.querySelector(".dm-plugin-toggle .dm-drawer-glyph svg")).not.toBeNull();
   const pluginLabels = [...connectorsDialog.querySelectorAll(".dm-plugin-toggle .dm-work-title")].map((s) => s.textContent);
   expect(pluginLabels).toContain("Notices");
   expect(pluginLabels).toContain("Spaces");
@@ -1738,13 +1771,9 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
   connectorsDialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   await vi.waitFor(() => expect(box.querySelector('[role="dialog"]')).toBeNull());
 
-  (box.querySelector(".dm-share-pill") as HTMLButtonElement).click();
-  await vi.waitFor(() => expect(box.querySelector(".dm-share-menu")).not.toBeNull());
-  const connect = [...box.querySelectorAll<HTMLButtonElement>(".dm-share-menu button")].find(
-    (button) => button.textContent === "Connect Apps",
-  );
-  expect(connect).toBeDefined();
-  connect?.click();
+  expect(box.querySelector(".dm-manage-view")).toBe(management);
+  expect(document.activeElement).toBe(openDirectory);
+  openDirectory?.click();
   await vi.waitFor(() => expect(box.querySelector('[role="dialog"][aria-label="Connect Apps"]')).not.toBeNull());
   (box.querySelector('[role="dialog"] [aria-label="Close"]') as HTMLButtonElement).click();
   await vi.waitFor(() => expect(box.querySelector('[role="dialog"]')).toBeNull());
@@ -2221,9 +2250,8 @@ test("The drawer keeps background learning out of files, manages routines, and r
   expect(box.querySelector(".dm-drawer")?.textContent).not.toContain("Recent Work");
   expect(box.querySelector(".dm-drawer")?.textContent).not.toContain("New Chat");
 
-  expect(box.querySelector(".dm-drawer")?.textContent).not.toMatch(
-    /Suggestions|Create Routine|Connect to Events|Synthesize Recording & Slides/,
-  );
+  expect(box.querySelector(".dm-routine-suggestion")?.textContent).toContain("Create Routine");
+  expect(box.querySelector(".dm-drawer")?.textContent).not.toMatch(/Connect to Events|Synthesize Recording & Slides/);
   const unsentRequest = "Check solar output every Friday morning.";
   await typeRequest(box, unsentRequest);
 
@@ -2235,6 +2263,7 @@ test("The drawer keeps background learning out of files, manages routines, and r
     enabled: true,
   });
   await vi.waitFor(() => expect(box.querySelector("[data-routine-id]")).not.toBeNull());
+  expect(box.querySelector(".dm-routine-suggestion")).toBeNull();
 
   const switchToggle = box.querySelector('.dm-drawer [role="switch"]') as HTMLButtonElement;
   expect(switchToggle.getAttribute("aria-checked")).toBe("true");
@@ -2264,9 +2293,9 @@ test("The drawer keeps background learning out of files, manages routines, and r
   await model.commands.saveMemory.run({ bot: "pol", topic: "Units", text: "Always quote kW and kWh." });
   const filterMenu = box.querySelector<HTMLButtonElement>('.dm-drawer button[aria-label="Sort and Filter"]');
   filterMenu?.click();
-  await vi.waitFor(() =>
-    expect([...box.querySelectorAll(".dm-drawer .dm-lib-pill")].map((b) => b.textContent)).toEqual(["All", "Pages", "Files"]),
-  );
+  await vi.waitFor(() => expect(filterMenu?.getAttribute("aria-expanded")).toBe("true"));
+  expect(box.querySelector(".dm-drawer .dm-lib-filters")).toBeNull();
+  expect(box.querySelectorAll(".dm-drawer .dm-library-entry")).toHaveLength(1);
   filterMenu?.click();
   expect(box.querySelector(".dm-drawer")?.textContent).toContain("Microgrid Synthesis");
   expect(box.querySelector(".dm-drawer")?.textContent).not.toMatch(/kWh|Verify sources|Prefer short headings|Skill|Memory|Forget/);
@@ -3260,13 +3289,23 @@ test("composer supersedes pending tool approval naturally on Enter, edits Bot in
   expect((await model.commands.deleteMemory.run({ id: "mem_note_1", bot: "pol" })).ok).toBe(true);
   expect(box.querySelector(".dm-drawer")?.textContent).not.toMatch(/Keep replies|Open with a question/);
 
-  (box.querySelector('.dm-drawer [aria-label="Settings"]') as HTMLButtonElement).click();
-  await vi.waitFor(() => expect(box.querySelector('[role="dialog"][aria-label="Bot Settings"]')).not.toBeNull());
-  expect(box.querySelector(".dm-creator-sheet")?.textContent).not.toMatch(/Memories|Learning|Knowledge|Private draft note|Keep replies/);
-  expect(box.querySelector(".dm-creator-sheet .dm-seg-btn")).toBeNull();
-  const promptArea = box.querySelector(
-    '[role="dialog"][aria-label="Bot Settings"] textarea[aria-label="Instructions"]',
-  ) as HTMLTextAreaElement;
+  expect(box.querySelector(".dm-drawer-top button:first-child")?.getAttribute("aria-label")).toBe("Settings");
+  (box.querySelector(".dm-bot-settings") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(box.querySelector(".dm-manage-tabs")).not.toBeNull());
+  const tabs = box.querySelectorAll<HTMLButtonElement>(".dm-manage-tabs button");
+  expect([...tabs].map((tab) => tab.textContent)).toEqual(["Settings", "Knowledge"]);
+  expect(box.querySelector(".dm-bot-knowledge")).toBeNull();
+  tabs[1]?.click();
+  await vi.waitFor(() => expect(box.querySelector(".dm-bot-knowledge")).not.toBeNull());
+  expect(box.querySelector(".dm-manage-view")?.textContent).not.toMatch(
+    /Memories|Learning|Private draft note|Keep replies|Open with a question/,
+  );
+  tabs[0]?.click();
+  await vi.waitFor(() => expect(box.querySelector(".dm-bot-knowledge")).toBeNull());
+  (box.querySelector(".dm-manage-cover button:last-child") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(box.querySelector(".dm-creator-sheet")).not.toBeNull());
+  expect(box.querySelector(".dm-creator-sheet .dm-seg-bar")).toBeNull();
+  const promptArea = box.querySelector('[role="dialog"][aria-label="Edit"] textarea[aria-label="Instructions"]') as HTMLTextAreaElement;
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(promptArea, "Reply concisely in haiku.");
   promptArea.dispatchEvent(new Event("input", { bubbles: true }));
   (box.querySelector(".dm-creator-submit") as HTMLButtonElement).click();
@@ -3494,6 +3533,10 @@ test("chat accepts rapid pastes and dropped files, preserves text and sends only
     expect(transfer("paste", [])).toBe(false);
     expect(transfer("dragover", [])).toBe(false);
     const alert = () => box.querySelector('.dm-composer-wrap [role="alert"]')?.textContent;
+    expect(transfer("paste", [new File([`123456:${"x".repeat(35)}`], "secret.txt", { type: "text/plain" })])).toBe(true);
+    await vi.waitFor(() => expect(alert()).toContain("Connect Apps"));
+    expect(box.querySelector(".dm-files")?.textContent ?? "").not.toContain("secret.txt");
+    expect(input.value).toBe("Keep me");
     expect(transfer("paste", [new File([], "empty.pdf")])).toBe(true);
     await vi.waitFor(() => expect(alert()).toContain("empty.pdf is empty"));
     expect(

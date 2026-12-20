@@ -23,6 +23,7 @@
     "./field": "./src/field.tsx",
     "./figures": "./src/figures.tsx",
     "./form-renderer": "./src/form-renderer.tsx",
+    "./generative": "./src/generative.tsx",
     "./host": "./src/host.ts",
     "./input": "./src/input.tsx",
     "./material-picker": "./src/material-picker.tsx",

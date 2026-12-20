@@ -1,6 +1,6 @@
 import { cell, isSource, type Source } from "@pol/app-kit/source";
 import { lang } from "@pol/locale/words";
-import { bindCommands, withSaid } from "@pol/ui/helpers";
+import { bindCommands, namesCell, withSaid } from "@pol/ui/helpers";
 import { openDeckSlides } from "@pol/ui-kit/deck-slides";
 import type { Context } from "cordis";
 import type { DemosModel } from "../model.ts";
@@ -86,10 +86,12 @@ export function apply(ctx: Context): void {
   if (register) ctx.effect(() => register((bytes) => openDeckSlides(bytes, "application/pdf")), "demos.slides");
   const model: DemosModel = withSaid(raw, "demos");
   const cmds = bindCommands(raw.commands, "demos");
+  const names = namesCell(ctx);
   const face = (): DemosFace => ({
-    hooks: { demos: model.sources.state, calendar: model.sources.calendar, minute, materials },
+    hooks: { names, demos: model.sources.state, calendar: model.sources.calendar, minute, materials },
     onChatFind,
     onDraftReview,
+    cards: raw.cards,
     readDeck: raw.readDeck,
     groupChat: raw.groupChat,
     learning: raw.learning,
@@ -107,6 +109,12 @@ export function apply(ctx: Context): void {
     runRoutine: cmds.runRoutine,
     saveMemory: cmds.saveMemory,
     deleteMemory: cmds.deleteMemory,
+    channels: cmds.channels,
+    guideChannel: cmds.guideChannel,
+    confirmChannel: cmds.confirmChannel,
+    connectChannel: cmds.connectChannel,
+    toggleChannel: cmds.toggleChannel,
+    disconnectChannel: cmds.disconnectChannel,
     runAction: cmds.runAction,
     adopt: cmds.adopt,
     previewGarden: cmds.previewGarden,

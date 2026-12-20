@@ -497,7 +497,7 @@ export interface CityServiceHubOptions {
 }
 
 function readStoredField(
-  store: KeyStore,
+  store: Pick<KeyStore, "read">,
   field: { readonly storeKey: string; readonly legacyKeys?: readonly string[] },
 ): string | undefined {
   const primary = store.read(field.storeKey)?.trim();
@@ -597,14 +597,19 @@ export class CityServiceHub {
 
   /** Reloads all provider credentials from `keyStore` and `procEnv`, preserving probe standings for unchanged keys. */
   reloadKeys(): void {
+    this.refreshProviders();
+  }
+
+  private refreshProviders(): CityRoutes {
     const routes = this.routes();
+    const keys = this.keyStore.snapshot?.() ?? this.keyStore;
     const activeCustom = new Set<string>();
     for (const meta of PROVIDER_CATALOG) {
       let changed = false;
       for (const field of meta.fields) {
         const entryKey = `${meta.id}:${field.name}`;
         const envVal = readKey(field.envName, this.procEnv) ?? (meta.id === "exe" ? readExeDiskToken(this.root) : undefined);
-        const ownVal = readStoredField(this.keyStore, field);
+        const ownVal = readStoredField(keys, field);
         let state = this.fieldStates.get(entryKey);
         const prevHost = this.fieldHostValues.get(entryKey);
         if (!state || prevHost !== envVal) {
@@ -637,7 +642,7 @@ export class CityServiceHub {
       const pid = `custom:${custom.id}`;
       activeCustom.add(pid);
       const entryKey = `${pid}:key`;
-      const ownVal = this.keyStore.read(`custom.${custom.id}`)?.trim();
+      const ownVal = keys.read(`custom.${custom.id}`)?.trim();
       let state = this.fieldStates.get(entryKey);
       let changed = false;
       if (!state) {
@@ -661,6 +666,7 @@ export class CityServiceHub {
         this.probes.delete(pid);
       }
     }
+    return routes;
   }
 
   /** Attaches Cordis event listeners so changes through legacy or unified calls stay synchronized. */
@@ -716,33 +722,27 @@ export class CityServiceHub {
     return meta.fields.every((f) => isReady(meta.id, f.name));
   }
 
-  /** Whether `provider` has all required credentials configured (regardless of current balance or probe standing). */
-  hasConfiguredKey(provider: string): boolean {
-    this.reloadKeys();
-    if (provider.startsWith("custom:")) {
-      const st = this.fieldStates.get(`${provider}:key`);
-      return st?.key !== undefined;
-    }
+  private keyReady(provider: string, mode: "configured" | "usable"): boolean {
+    const ready = (id: string, field: string) => {
+      const state = this.fieldStates.get(`${id}:${field}`);
+      if (state?.key === undefined) return false;
+      if (mode === "configured") return true;
+      const word = state.get().key;
+      return word !== "invalid" && word !== "empty";
+    };
+    if (provider.startsWith("custom:")) return ready(provider, "key");
     const meta = PROVIDER_BY_ID.get(provider);
-    if (!meta) return false;
-    return this.isProviderSatisfied(meta, (pid, fname) => this.fieldStates.get(`${pid}:${fname}`)?.key !== undefined);
+    return !!meta && this.isProviderSatisfied(meta, ready);
   }
 
-  /** Whether `provider` currently has all required credentials configured and not known-invalid/empty. */
+  hasConfiguredKey(provider: string): boolean {
+    this.reloadKeys();
+    return this.keyReady(provider, "configured");
+  }
+
   hasUsableKey(provider: string): boolean {
     this.reloadKeys();
-    if (provider.startsWith("custom:")) {
-      const st = this.fieldStates.get(`${provider}:key`);
-      const word = st?.get().key;
-      return st?.key !== undefined && word !== "invalid" && word !== "empty";
-    }
-    const meta = PROVIDER_BY_ID.get(provider);
-    if (!meta) return false;
-    return this.isProviderSatisfied(meta, (pid, fname) => {
-      const st = this.fieldStates.get(`${pid}:${fname}`);
-      const word = st?.get().key;
-      return st?.key !== undefined && word !== "invalid" && word !== "empty";
-    });
+    return this.keyReady(provider, "usable");
   }
 
   /** Sets or clears credentials for `provider`, notifies sibling host services, and runs a live probe when supported. */
@@ -792,7 +792,7 @@ export class CityServiceHub {
       await this.probes.get(provider)?.now();
       return;
     }
-    await Promise.all([...this.probes.entries()].filter(([id]) => this.hasConfiguredKey(id)).map(([, p]) => p.now()));
+    await Promise.all([...this.probes.entries()].filter(([id]) => this.keyReady(id, "configured")).map(([, p]) => p.now()));
   }
 
   /** Builds a key-free status snapshot for `provider`. */
@@ -884,20 +884,20 @@ export class CityServiceHub {
   /** Resolves the active AI execution chain for `slot`. */
   aiChain(slot: AiSlot = "main"): ModelTarget[] {
     return resolveAiChain(
-      this.routes(),
+      this.refreshProviders(),
       slot,
-      (p) => this.hasUsableKey(p),
-      (p) => this.hasConfiguredKey(p),
+      (p) => this.keyReady(p, "usable"),
+      (p) => this.keyReady(p, "configured"),
     );
   }
 
   /** Resolves an Embassy-governed AI capability profile with monotonic sub-capability ceilings. */
   capabilityProfile(id: AiCapabilityProfileId): ResolvedAiCapabilityProfile {
     return resolveAiCapabilityProfile(
-      this.routes(),
+      this.refreshProviders(),
       id,
-      (p) => this.hasUsableKey(p),
-      (p) => this.hasConfiguredKey(p),
+      (p) => this.keyReady(p, "usable"),
+      (p) => this.keyReady(p, "configured"),
     );
   }
 

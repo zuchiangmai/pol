@@ -1,10 +1,21 @@
 import { type ActionOutcome, draftSchedule, hashCommandInput, recapDelay } from "@pol/app-kit";
+import { containsTelegramToken } from "@pol/contract/svc/telegram";
 import { cleanPluginsList, hexId } from "./bots.ts";
 import { coordinatorForbiddenOutcome, type DemosCtx, errorMessage } from "./bus.ts";
-import type { DispatchOptions, DispatchResult, SaveMemoryInput, SaveRoutineInput } from "./commands.ts";
+import type {
+  ConnectImChannelInput,
+  DisconnectImChannelInput,
+  DispatchOptions,
+  DispatchResult,
+  SaveMemoryInput,
+  SaveRoutineInput,
+  ToggleImChannelInput,
+} from "./commands.ts";
+import type { DemosSnapshot } from "./model.ts";
 import {
   type DemosBot,
   type DemosBotStatus,
+  type DemosImChannel,
   type DemosMemoryItem,
   type DemosRoutineItem,
   type DemosScope,
@@ -15,15 +26,18 @@ import {
 import {
   type CachedMemory,
   cacheMemory,
+  imChannelKey,
   MEMORIES_STORE_TYPE,
   type MemoryCache,
   memoryScope,
   parseBotStatusItem,
+  parseImChannel,
   parseMemoryItem,
   parseRoutineItem,
   ROUTINES_STORE_TYPE,
   serializeRoutineItem,
 } from "./storage.ts";
+import { type GuideInput, type GuideTurn, type ReviewInput, telegramTurn } from "./telegram.ts";
 
 interface BrainStateSlice {
   readonly activeJobId?: string | undefined;
@@ -31,6 +45,7 @@ interface BrainStateSlice {
   readonly botStatuses: ReadonlyMap<string, DemosBotStatus>;
   readonly memories: MemoryCache;
   readonly routines: ReadonlyMap<string, DemosRoutineItem>;
+  readonly imChannels: ReadonlyMap<string, DemosImChannel>;
 }
 
 interface BrainPatch {
@@ -41,8 +56,15 @@ interface BrainPatch {
   readonly botStatuses?: ReadonlyMap<string, DemosBotStatus>;
   readonly memories?: MemoryCache;
   readonly routines?: ReadonlyMap<string, DemosRoutineItem>;
+  readonly imChannels?: ReadonlyMap<string, DemosImChannel>;
+  readonly managedTelegramBotUsername?: string;
+  readonly clearManagedTelegramBotUsername?: boolean;
   readonly error?: string;
   readonly clearError?: boolean;
+}
+
+function redactBotToken(message: string): string {
+  return message.replace(/\b(?:bot)?\d{5,}:[A-Za-z0-9_-]{20,}\b/g, "[redacted]");
 }
 
 export function createBrainOperations(deps: {
@@ -54,6 +76,9 @@ export function createBrainOperations(deps: {
   readonly selectionRevision: () => number;
   readonly updateLocal: (patch: BrainPatch) => void;
   readonly resolveScopeOwner: () => { readonly ok: true; readonly owner: string; readonly scope: DemosScope } | { readonly ok: false };
+  readonly resolveCityOwner: () =>
+    | { readonly ok: true; readonly cityDid: string; readonly canManageCity: boolean }
+    | { readonly ok: false };
   readonly resolveBotAndOwner: (
     requestedBotId?: string,
   ) =>
@@ -62,7 +87,7 @@ export function createBrainOperations(deps: {
   readonly openTask: (jobId: string, activate: boolean) => Promise<DemosTaskDetail | undefined>;
   readonly dispatch: (options: DispatchOptions) => Promise<ActionOutcome<DispatchResult>>;
 }) {
-  const { ctx, isDisposed, getLocal, updateLocal, resolveScopeOwner, resolveBotAndOwner, openTask, dispatch } = deps;
+  const { ctx, isDisposed, getLocal, updateLocal, resolveScopeOwner, resolveCityOwner, resolveBotAndOwner, openTask, dispatch } = deps;
 
   const memoryReads = new Map<string, symbol>();
   let memoryWrites = Promise.resolve();
@@ -513,6 +538,271 @@ export function createBrainOperations(deps: {
     return { ok: true, data: { state: dispatched.data.state, job: dispatched.data.job } };
   };
 
+  const resolveImTarget = (
+    requestedBotId?: string,
+    scope?: DemosScope,
+  ):
+    | { readonly ok: true; readonly bot: string; readonly owner: string; readonly scope: DemosScope }
+    | { readonly ok: false; readonly outcome: ActionOutcome<never> } => {
+    const trimmedBot = requestedBotId?.trim();
+    if (scope === "city" || (scope === undefined && trimmedBot === "city")) {
+      const city = resolveCityOwner();
+      if (!city.ok || !city.canManageCity || !city.cityDid) {
+        return { ok: false, outcome: coordinatorForbiddenOutcome("Only coordinators can manage city channels.") };
+      }
+      return { ok: true, bot: "city", owner: city.cityDid, scope: "city" };
+    }
+    const resolved = resolveBotAndOwner(trimmedBot);
+    if (!resolved.ok) return resolved;
+    return { ok: true, bot: resolved.bot.id, owner: resolved.owner, scope: "self" };
+  };
+
+  const syncImChannels = async (filter?: { readonly bot?: string; readonly scope?: DemosScope }): Promise<void> => {
+    const agent = ctx["svc.agent"];
+    if (!agent || isDisposed()) return;
+    const session = deps.session();
+    const active = resolveScopeOwner();
+    if (!active.ok) return;
+    const city = resolveCityOwner();
+    const botFilter = filter?.bot?.trim() || undefined;
+    const targets: Array<{ readonly owner: string; readonly bot?: string }> = [];
+    if (filter?.scope !== "city") {
+      targets.push({ owner: active.owner, ...(botFilter ? { bot: botFilter } : {}) });
+    }
+    if (filter?.scope !== "self" && city.ok && city.canManageCity && city.cityDid && city.cityDid !== active.owner) {
+      targets.push({ owner: city.cityDid, ...(filter?.scope === "city" && botFilter ? { bot: botFilter } : {}) });
+    }
+    if (targets.length === 0) return;
+
+    const responses = await Promise.all(
+      targets.map((target) =>
+        agent.call("im-list", { owner: target.owner, ...(target.bot ? { bot: target.bot } : {}) }).catch(() => undefined),
+      ),
+    );
+    if (isDisposed() || session !== deps.session()) return;
+
+    const next = new Map(getLocal().imChannels);
+    let anyValid = false;
+    let managedUsername: string | undefined;
+
+    for (let i = 0; i < targets.length; i++) {
+      const target = targets[i];
+      const res = responses[i];
+      if (!target || !isPlainRecord(res) || !Array.isArray(res.channels)) continue;
+      anyValid = true;
+      if (typeof res.managedTelegramBotUsername === "string" && res.managedTelegramBotUsername.trim()) {
+        managedUsername = res.managedTelegramBotUsername.trim().replace(/^@+/, "");
+      }
+      for (const [key, existing] of next) {
+        if (existing.owner === target.owner && (!target.bot || existing.bot === target.bot)) {
+          next.delete(key);
+        }
+      }
+      for (const raw of res.channels) {
+        const parsed = parseImChannel(raw);
+        if (parsed && parsed.owner === target.owner && (!target.bot || parsed.bot === target.bot)) {
+          next.set(imChannelKey(parsed.owner, parsed.bot, parsed.platform), parsed);
+        }
+      }
+    }
+
+    if (anyValid) {
+      updateLocal({
+        imChannels: next,
+        ...(managedUsername ? { managedTelegramBotUsername: managedUsername } : { clearManagedTelegramBotUsername: true }),
+      });
+    }
+  };
+
+  const connectionFailure = (): ActionOutcome<never> => ({
+    ok: false,
+    error: { code: "external_failed", retryable: true, messageKey: "Couldn’t refresh Telegram. Open Connect Apps and try again." },
+  });
+  const guideChannel = async (input: GuideInput, snapshot: DemosSnapshot): Promise<ActionOutcome<GuideTurn>> => {
+    const target = resolveImTarget(input.bot);
+    if (!target.ok) return target.outcome;
+    const agent = ctx["svc.agent"];
+    if (!agent || containsTelegramToken(JSON.stringify(input))) return connectionFailure();
+    const session = deps.session();
+    const bots = snapshot.bots.filter((b) => b.scope === "self").map(({ id, name }) => ({ id, name }));
+    try {
+      const card = await ctx.commandBus?.invoke("card", "get", { person: snapshot.me, limit: 1 }).catch(() => undefined);
+      const handle =
+        card?.ok && isPlainRecord(card.data) && card.data.did === snapshot.me && typeof card.data.handle === "string"
+          ? card.data.handle
+          : "";
+      if (isDisposed() || session !== deps.session()) return coordinatorForbiddenOutcome();
+      const res = await agent.call("im-guide", {
+        ...input,
+        bot: target.bot,
+        bots,
+        handle,
+        main: snapshot.mainBot || "pol",
+        occupied: [...(input.occupied ?? [])],
+      });
+      if (isDisposed() || session !== deps.session()) return coordinatorForbiddenOutcome();
+      if (!telegramTurn.is(res) || res.bot !== target.bot) return connectionFailure();
+      return { ok: true, data: res };
+    } catch {
+      return connectionFailure();
+    }
+  };
+
+  const confirmChannel = async (input: ReviewInput): Promise<ActionOutcome<{ status: string }>> => {
+    const target = resolveImTarget(input.bot);
+    if (!target.ok) return target.outcome;
+    const agent = ctx["svc.agent"];
+    if (!agent || containsTelegramToken(JSON.stringify(input))) return connectionFailure();
+    const session = deps.session();
+    try {
+      const res = await agent.call("im-confirm", { ...input, bot: target.bot, routedBots: [...(input.routedBots ?? [])] });
+      if (isDisposed() || session !== deps.session()) return coordinatorForbiddenOutcome();
+      if (!isPlainRecord(res) || typeof res.status !== "string") return connectionFailure();
+      await syncImChannels({ scope: target.scope });
+      if (isDisposed() || session !== deps.session()) return coordinatorForbiddenOutcome();
+      return { ok: true, data: { status: res.status } };
+    } catch {
+      return connectionFailure();
+    }
+  };
+
+  const connectChannel = async (input: ConnectImChannelInput): Promise<ActionOutcome<{ readonly channel: DemosImChannel }>> => {
+    const target = resolveImTarget(input.bot, input.scope);
+    if (!target.ok) return target.outcome;
+    const agent = ctx["svc.agent"];
+    if (!agent) {
+      return {
+        ok: false,
+        error: { code: "offline", retryable: true, messageKey: "Cloud Agent service is not connected." },
+      };
+    }
+    const mode = input.mode ?? "token";
+    const token = input.token?.trim() ?? "";
+    if (mode === "token" && !token) {
+      return {
+        ok: false,
+        error: { code: "invalid", field: "token", retryable: false, messageKey: "Enter a valid Telegram bot token." },
+      };
+    }
+    const session = deps.session();
+    try {
+      const res = await agent.call("im-connect", {
+        platform: input.platform,
+        bot: target.bot,
+        owner: target.owner,
+        ...(mode === "token" ? { token } : { mode }),
+        ...(input.username ? { username: input.username } : {}),
+        ...(input.botLabel?.trim() ? { botLabel: input.botLabel.trim() } : {}),
+      });
+      if (isDisposed() || session !== deps.session()) return coordinatorForbiddenOutcome();
+      const parsed = parseImChannel(isPlainRecord(res) ? res.channel : undefined);
+      if (!parsed || parsed.owner !== target.owner || parsed.bot !== target.bot || parsed.platform !== input.platform) {
+        return {
+          ok: false,
+          error: { code: "external_failed", retryable: true, messageKey: "Couldn’t connect Telegram. Try again." },
+        };
+      }
+      const next = new Map(getLocal().imChannels);
+      next.set(imChannelKey(parsed.owner, parsed.bot, parsed.platform), parsed);
+      updateLocal({ imChannels: next });
+      return { ok: true, data: { channel: parsed } };
+    } catch (err) {
+      const msg = redactBotToken(errorMessage(err)).trim();
+      return {
+        ok: false,
+        error: {
+          code: "external_failed",
+          retryable: true,
+          messageKey: msg || "Couldn’t connect Telegram. Try again.",
+        },
+      };
+    }
+  };
+
+  const toggleChannel = async (input: ToggleImChannelInput): Promise<ActionOutcome<{ readonly channel: DemosImChannel }>> => {
+    const target = resolveImTarget(input.bot, input.scope);
+    if (!target.ok) return target.outcome;
+    const agent = ctx["svc.agent"];
+    if (!agent) {
+      return {
+        ok: false,
+        error: { code: "offline", retryable: true, messageKey: "Cloud Agent service is not connected." },
+      };
+    }
+    const session = deps.session();
+    try {
+      const res = await agent.call("im-toggle", {
+        platform: input.platform,
+        bot: target.bot,
+        owner: target.owner,
+        enabled: input.enabled,
+      });
+      if (isDisposed() || session !== deps.session()) return coordinatorForbiddenOutcome();
+      const parsed = parseImChannel(isPlainRecord(res) ? res.channel : undefined);
+      if (!parsed || parsed.owner !== target.owner || parsed.bot !== target.bot || parsed.platform !== input.platform) {
+        return {
+          ok: false,
+          error: { code: "external_failed", retryable: true, messageKey: "Couldn’t update channel. Try again." },
+        };
+      }
+      const next = new Map(getLocal().imChannels);
+      next.set(imChannelKey(parsed.owner, parsed.bot, parsed.platform), parsed);
+      updateLocal({ imChannels: next });
+      return { ok: true, data: { channel: parsed } };
+    } catch (err) {
+      const msg = redactBotToken(errorMessage(err)).trim();
+      return {
+        ok: false,
+        error: {
+          code: "external_failed",
+          retryable: true,
+          messageKey: msg || "Couldn’t update channel. Try again.",
+        },
+      };
+    }
+  };
+
+  const disconnectChannel = async (
+    input: DisconnectImChannelInput,
+  ): Promise<ActionOutcome<{ readonly disconnected: boolean; readonly dryRun?: boolean }>> => {
+    const target = resolveImTarget(input.bot, input.scope);
+    if (!target.ok) return target.outcome;
+    if (input.dryRun === true) {
+      return { ok: true, data: { disconnected: false, dryRun: true } };
+    }
+    const agent = ctx["svc.agent"];
+    if (!agent) {
+      return {
+        ok: false,
+        error: { code: "offline", retryable: true, messageKey: "Cloud Agent service is not connected." },
+      };
+    }
+    const session = deps.session();
+    try {
+      const res = await agent.call("im-disconnect", {
+        platform: input.platform,
+        bot: target.bot,
+        owner: target.owner,
+      });
+      if (isDisposed() || session !== deps.session()) return coordinatorForbiddenOutcome();
+      const disconnected = isPlainRecord(res) && res.disconnected === true;
+      const next = new Map(getLocal().imChannels);
+      next.delete(imChannelKey(target.owner, target.bot, input.platform));
+      updateLocal({ imChannels: next });
+      return { ok: true, data: { disconnected } };
+    } catch (err) {
+      const msg = redactBotToken(errorMessage(err)).trim();
+      return {
+        ok: false,
+        error: {
+          code: "external_failed",
+          retryable: true,
+          messageKey: msg || "Couldn’t disconnect channel. Try again.",
+        },
+      };
+    }
+  };
+
   return {
     syncBotsStatus,
     syncBotBrain,
@@ -522,5 +812,11 @@ export function createBrainOperations(deps: {
     saveRoutine,
     deleteRoutine,
     runRoutine,
+    syncImChannels,
+    guideChannel,
+    confirmChannel,
+    connectChannel,
+    toggleChannel,
+    disconnectChannel,
   };
 }

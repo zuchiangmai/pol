@@ -14,6 +14,7 @@ import { endDate, latestEndedDate, stampMemoryEntry, wallClock } from "rakazo-me
 import { type BotSkill, readBotSkill, skillCard } from "./bot-skills.ts";
 import type { CheckpointRecord } from "./checkpoints.ts";
 import { JobControls } from "./control.ts";
+import { ImStore } from "./im-store.ts";
 import { isPrivateMemoryTool, isTextRef, readTranscript, type TextRef } from "./ledger.ts";
 import { TurnEnvelopeStore } from "./memory-revisions.ts";
 import {
@@ -560,6 +561,100 @@ const SCHEMA = `
     primary key (city, owner_did, bot_id)
   ) strict;
 
+  create table if not exists agent_im_channels (
+    channel_id                 text primary key,
+    hook_id                    text not null unique,
+    city                       text not null,
+    owner                      text not null,
+    bot                        text not null,
+    platform                   text not null,
+    enabled                    integer not null default 1,
+    status                     text not null,
+    inline_approval            integer not null default 1,
+    notify                     text not null default 'review',
+    routed_bots                text not null default '[]',
+    bot_token                  text,
+    webhook_secret             text not null,
+    bot_user_id                text,
+    bot_username               text,
+    bot_display_name           text,
+    linked_account_label       text,
+    target_chat_id             text,
+    target_thread_id           integer,
+    chat_title                 text,
+    managed_suggested_username text,
+    last_error                 text,
+    created_at                 integer not null,
+    updated_at                 integer not null,
+    unique(city, owner, bot, platform)
+  ) strict;
+  create index if not exists agent_im_channels_owner on agent_im_channels(city, owner, updated_at desc);
+  create index if not exists agent_im_channels_managed on agent_im_channels(city, platform, managed_suggested_username);
+
+  create table if not exists agent_im_allowed_users (
+    channel_id       text not null,
+    platform_user_id text not null,
+    pol_did          text not null,
+    account_label    text,
+    created_at       integer not null,
+    primary key (channel_id, platform_user_id)
+  ) strict;
+
+  create table if not exists agent_im_claims (
+    claim_hash text primary key,
+    channel_id text not null,
+    claim_code text not null,
+    pol_did    text not null,
+    expires_at integer not null,
+    used_at    integer,
+    created_at integer not null
+  ) strict;
+  create index if not exists agent_im_claims_channel on agent_im_claims(channel_id, created_at desc);
+
+  create table if not exists agent_im_updates (
+    channel_id  text not null,
+    update_id   text not null,
+    received_at integer not null,
+    primary key (channel_id, update_id)
+  ) strict;
+
+  create table if not exists agent_im_callbacks (
+    token           text primary key,
+    channel_id      text not null,
+    job_id          text not null,
+    call_id         text not null,
+    chat_id         text not null,
+    message_id      text not null,
+    thread_id       integer,
+    prompt_text     text not null,
+    label           text not null,
+    allow           integer not null,
+    answer_json     text,
+    settled_at      integer,
+    settled_summary text,
+    created_at      integer not null
+  ) strict;
+  create index if not exists agent_im_callbacks_job_call on agent_im_callbacks(job_id, call_id);
+  create index if not exists agent_im_callbacks_channel on agent_im_callbacks(channel_id, created_at desc);
+
+  create table if not exists agent_im_receipts (
+    operation_id        text primary key,
+    channel_id          text not null,
+    job_id              text,
+    status              text not null,
+    platform_message_id text,
+    error               text,
+    updated_at          integer not null
+  ) strict;
+
+  create table if not exists agent_im_job_routes (
+    job_id              text primary key,
+    channel_id          text not null,
+    chat_id             text not null,
+    thread_id           integer,
+    reply_to_message_id text,
+    updated_at          integer not null
+  ) strict;
 `;
 
 export function parsePending(raw: string | null): PendingApproval | undefined {
@@ -871,6 +966,7 @@ export class AgentStore {
   readonly rosters: RosterStore;
   readonly studies: StudyStore;
   readonly turnEnvelopes: TurnEnvelopeStore;
+  readonly im: ImStore;
   private readonly db: DatabaseSync;
   private readonly controls: JobControls;
   readonly workspaceReferences: boolean;
@@ -927,6 +1023,16 @@ export class AgentStore {
       throw error;
     }
     this.workspaceReferences = this.controls.references;
+    const imColumns = this.db.prepare("pragma table_info(agent_im_channels)").all();
+    if (!imColumns.some((column) => column.name === "inline_approval")) {
+      this.db.exec("alter table agent_im_channels add column inline_approval integer not null default 1");
+    }
+    if (!imColumns.some((column) => column.name === "notify")) {
+      this.db.exec("alter table agent_im_channels add column notify text not null default 'review'");
+    }
+    if (!imColumns.some((column) => column.name === "routed_bots")) {
+      this.db.exec("alter table agent_im_channels add column routed_bots text not null default '[]'");
+    }
     const botHeadColumns = this.db.prepare("pragma table_info(agent_bot_heads)").all();
     if (!botHeadColumns.some((column) => column.name === "has_head")) {
       this.db.exec("alter table agent_bot_heads add column has_head integer not null default 1");
@@ -981,6 +1087,7 @@ export class AgentStore {
     this.rosters = new RosterStore(this.db, this);
     this.studies = new StudyStore(this.db, this);
     this.turnEnvelopes = new TurnEnvelopeStore(this.controls, this);
+    this.im = new ImStore(this.db, this);
   }
 
   createJob(input: CreateJobInput): { readonly job: AgentJobRow; readonly created: boolean } {

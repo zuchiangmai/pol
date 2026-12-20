@@ -53,6 +53,7 @@ export interface DemosFace
     | "gardenDraft"
   > {
   readonly hooks: {
+    readonly names: Source<import("@pol/ui/helpers").NamesSnapshot>;
     readonly demos: Source<DemosSnapshot>;
     readonly calendar: Source<readonly CalendarEntry[] | null>;
     readonly minute: Source<number>;
@@ -60,12 +61,19 @@ export interface DemosFace
   };
   onChatFind(root: Element, open: () => void): () => void;
   readonly onDraftReview?: typeof onDraftReview;
+  readonly cards?: DemosModel["cards"];
   readonly readDeck?: DemosModel["readDeck"];
   readonly groupChat?: DemosModel["groupChat"];
   readonly learning?: DemosModel["learning"];
   readonly archiveRecap?: Commands["archiveRecap"];
   readonly gardenSeats?: Commands["gardenSeats"];
   readonly deployGarden?: Commands["deployGarden"];
+  readonly channels?: Commands["channels"];
+  readonly guideChannel?: Commands["guideChannel"];
+  readonly confirmChannel?: Commands["confirmChannel"];
+  readonly connectChannel?: Commands["connectChannel"];
+  readonly toggleChannel?: Commands["toggleChannel"];
+  readonly disconnectChannel?: Commands["disconnectChannel"];
   open(job: string, output?: string): ReturnType<Commands["open"]>;
   stop(job?: string): ReturnType<Commands["stop"]>;
   remove(job: string): ReturnType<Commands["remove"]>;

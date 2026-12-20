@@ -25,6 +25,7 @@ const paths = {
   skill: "m11 4 2.2 6 5.8 2-5.8 2L11 20l-2-6-6-2 6-2Zm7-2v5m-2.5-2.5h5",
   attachment: "M8.5 12.5 16 5a3.5 3.5 0 0 1 5 5l-9.4 9.4a5.5 5.5 0 1 1-7.8-7.8l8.7-8.7m-4 9.6a1.5 1.5 0 1 0 2.1 2.1L17 8",
   routine: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9-5v5l3 2",
+  telegram: "M21.5 3.5 2.5 10.7l6.4 2.4 2.4 6.4 3.5-3.7 4.4 3.2L21.5 3.5ZM8.9 13.1l9.2-6.5-6.6 8.3",
 };
 
 export function DrawerIcon({ icon, filled = false }: { readonly icon: keyof typeof paths; readonly filled?: boolean }): ReactNode {

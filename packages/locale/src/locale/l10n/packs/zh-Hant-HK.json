@@ -390,7 +390,8 @@
   "02jp8b3jw25": "這一頁不在任何一座城裏。",
   "06rxx5vpxv5": "當前設備未啓用本機空間「{space}」。",
   "0jfzfxtb9gr": "這個文件是第 {v} 版的格式，這裏只認第 {supported} 版。",
-  "29ljx7ureqq": "本城尚未啓用轉寫"
+  "29ljx7ureqq": "本城尚未啓用轉寫",
+  "0emgoqg8gxn": "搜索或輸入 @用户名"
  },
  "podcast": {
   "0ucrnaq8ot7": "發佈播客節目，生成可供訂閲的地址",
@@ -548,7 +549,6 @@
  "demos": {
   "0k0jyy12s1x": "已開啓",
   "0trx7lmyj6u": "開啓",
-  "10qkvak3xr4": "已啓用 {count} 個",
   "1xupoxd8dbj": "正在查閲資料",
   "1maehjdlgvr": "請在大使館添加 exe.dev 密鑰，才能啓動雲電腦。",
   "21ldax5bdpt": "無法啓動雲電腦，請重試。",
@@ -575,7 +575,20 @@
   "266jkrqg1jk": "刪除羣聊",
   "0hcp8muuhrh": "請更新羣成員後繼續。",
   "189mrib4wmd": "發送羣消息",
-  "1acbska140r": "打開一篇 Post 草稿，或説出完整標題。"
+  "1acbska140r": "打開一篇 Post 草稿，或説出完整標題。",
+  "1q0almrshmp": "該 Telegram Bot 必須設置用户名。",
+  "1htma6y64a4": "不支持的消息平台。",
+  "0bma7jjojg5": "請輸入有效的 Telegram 機器人用户名。",
+  "1v7flaurk3d": "這個用户名已被佔用，換一個試試。",
+  "0vfxijkpubl": "在 Telegram 裏直接審批",
+  "12g365e7bis": "我只能發到已綁定的會話，請説清楚要發到哪裏。",
+  "1gjh5b8olmg": "在這裏粘貼 @BotFather 令牌。令牌不會進入聊天記錄，也不會發給模型。",
+  "2a9m759tpvm": "向 @BotFather 發送 /newbot，依次填入上面的顯示名稱和用户名，再回來保存令牌。",
+  "19k75i35jn4": "用户名是否可用，以 Telegram 創建時的檢查結果為準。",
+  "1mk1ndm5d3n": "請先在「連接應用」中重新啓用 Telegram。",
+  "1rnavo3er0h": "用户名",
+  "23t3ldupath": "可在「連接應用」中繼續。",
+  "0emgoqg8gxn": "搜索或輸入 @用户名"
  },
  "pol-identity": {
   "014qgo0fjif": "點這裏，從密碼管理器填入",

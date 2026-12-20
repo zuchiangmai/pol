@@ -132,15 +132,14 @@
   background: var(--ui-raised);
 }
 
-.dm-file-options .dm-lib-filters {
+.dm-lib-pane > .dm-lib-filters {
   padding: 8px 0;
   margin: 0;
   border: 0;
   min-width: 0;
-  border-top: 1px solid var(--ui-line);
 }
 
-.dm-file-options .dm-lib-pill {
+.dm-lib-pane .dm-lib-pill {
   flex: 1 1 auto;
   min-height: 35px;
   padding-inline: 8px;
@@ -230,7 +229,7 @@
   .dm-drawer .dm-icon-pill,
   .dm-drawer .dm-seg-btn,
   .dm-drawer .dm-mini-link,
-  .dm-file-options .dm-lib-pill {
+  .dm-lib-pane .dm-lib-pill {
     min-width: 44px;
     min-height: 44px;
   }

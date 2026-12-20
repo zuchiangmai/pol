@@ -1,7 +1,7 @@
-import { type AppCommandSummary, draftSchedule, RECAP_BOT, recapDelay } from "@pol/app-kit";
+import { draftSchedule, RECAP_BOT, readInteraction, recapDelay } from "@pol/app-kit";
 import { Button } from "@pol/ui-kit/button";
+import { GeneratedSurface, readActivity } from "@pol/ui-kit/generative";
 import { Unsent } from "@pol/ui-kit/unsent";
-import type { FieldDescription } from "@pol/zu";
 import {
   type ReactNode,
   type RefObject,
@@ -13,6 +13,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { resumeAgentInput } from "../agent-events.ts";
 import { appAccess, pendingInputs, projectChat } from "../chat.ts";
 import { isGardenSite } from "../garden.ts";
 import {
@@ -21,8 +22,6 @@ import {
   cloudSetupIssue,
   type DemosAttachment,
   type DemosDeliverable,
-  type DemosPluginActionItem,
-  type DemosPluginActionsPreview,
   type DemosReceipt,
   type DemosSnapshot,
   type DemosTaskDetail,
@@ -37,7 +36,7 @@ import {
 import { recoveryFor } from "../recovery.ts";
 import { parseEventJson, resolveLiveActivityStatus } from "../turns.ts";
 import { AccessCard } from "./access-card.tsx";
-import { ActionCard, ActionReceipt, actionName, fieldNameOf, ReviewValue } from "./action-review.tsx";
+import { ActionCard, ActionReceipt, ReviewValue } from "./action-review.tsx";
 import { ArticleImage } from "./article-image.tsx";
 import { useChatAttachments } from "./attachment-input.tsx";
 import { BotAvatar } from "./bot-avatar.tsx";
@@ -51,6 +50,7 @@ import { chatWithEvents, deliverEvent, type EventNotice, type EventRow, linkedMe
 import { Markdown } from "./markdown.tsx";
 import { memoryReview } from "./memory-review.tsx";
 import { Message, UserText } from "./message-actions.tsx";
+import { InlinePluginActionsCard } from "./plugin-actions.tsx";
 import { RecoveryCard } from "./recovery-card.tsx";
 import {
   adoptNavButtonOf,
@@ -70,38 +70,6 @@ import { type ChatUiState, type DemosUiActions, draftOwner } from "./store.ts";
 import { useTurnTiming } from "./turn-timing.ts";
 
 const OPTION_LETTERS = ["A", "B", "C", "D", "E", "F"] as const;
-
-function coerceEditedFieldValue(rawValue: string | boolean, fieldDesc: FieldDescription | undefined, initialValue: unknown): unknown {
-  const fieldType =
-    fieldDesc?.type ?? (typeof initialValue === "boolean" ? "boolean" : typeof initialValue === "number" ? "integer" : "string");
-  if (fieldType === "boolean") return Boolean(rawValue);
-  if (typeof rawValue === "boolean") return rawValue;
-  if (fieldType === "integer") {
-    const parsed = Number.parseInt(rawValue, 10);
-    return Number.isFinite(parsed) ? parsed : 0;
-  }
-  if (typeof initialValue === "number") {
-    const parsed = Number.parseFloat(rawValue);
-    return Number.isFinite(parsed) ? parsed : 0;
-  }
-  if (fieldType === "list" || fieldType === "map") {
-    try {
-      return JSON.parse(rawValue);
-    } catch {
-      return initialValue;
-    }
-  }
-  return rawValue;
-}
-
-function extractEnumChoices(fieldDesc: FieldDescription | undefined): readonly string[] {
-  if (!fieldDesc || !("enum" in fieldDesc)) return [];
-  const rawEnum: unknown = Reflect.get(fieldDesc, "enum");
-  if (Array.isArray(rawEnum) && rawEnum.every((v): v is string => typeof v === "string")) {
-    return rawEnum;
-  }
-  return [];
-}
 
 function ArticleCard({
   draft,
@@ -143,6 +111,7 @@ function ArticleCard({
 
 function DeliverableAttachmentCard({
   useFile,
+  cards,
   job,
   task,
   deliverable,
@@ -157,6 +126,7 @@ function DeliverableAttachmentCard({
   t,
 }: {
   readonly job: string;
+  readonly cards?: DemosFace["cards"];
   readonly task?: DemosTaskDetail | undefined;
   readonly deliverable: DemosDeliverable;
   readonly receipts: readonly DemosReceipt[];
@@ -171,6 +141,7 @@ function DeliverableAttachmentCard({
   readonly t: DemosTranslator;
 }): ReactNode {
   const preview = previewDeliverable(deliverable);
+  const surface = preview.kind === "report" ? readActivity(preview.activity, deliverable.id) : undefined;
   const matchingReceipts = receipts.filter((r) => r.job === job && r.deliverableId === deliverable.id);
   const latestReceipt = matchingReceipts[0];
 
@@ -266,6 +237,14 @@ function DeliverableAttachmentCard({
         </span>
       </button>
 
+      {surface ? (
+        <div className="dm-visual">
+          <GeneratedSurface
+            surface={surface}
+            onSelect={(e) => cards?.change({ job, surface: deliverable.id, phase: "selected", choice: e.action.context.selection })}
+          />
+        </div>
+      ) : null}
       <div className="dm-att-foot">
         <div className="dm-acts">
           {latestReceipt ? <Unsent pending={latestReceipt.pending} /> : null}
@@ -320,309 +299,7 @@ function DeliverableAttachmentCard({
   );
 }
 
-export function InlinePluginActionsCard({
-  job,
-  deliverable,
-  preview,
-  plugins,
-  receipts,
-  cityClosed,
-  busy,
-  runAction,
-  t,
-}: {
-  readonly job: string;
-  readonly deliverable: DemosDeliverable;
-  readonly preview: DemosPluginActionsPreview;
-  readonly plugins: readonly AppCommandSummary[];
-  readonly receipts: readonly DemosReceipt[];
-  readonly cityClosed: boolean;
-  readonly busy: boolean;
-  readonly runAction: DemosFace["runAction"];
-  readonly t: DemosTranslator;
-}): ReactNode {
-  const pluginMap = new Map(plugins.map((p) => [p.app, p]));
-  const matchingReceipts = receipts.filter((r) => r.target === "plugin_command" && r.job === job && r.deliverableId === deliverable.id);
-  const [signedHere, setSignedHere] = useState<ReadonlySet<string>>(() => new Set());
-  const signed = (act: DemosPluginActionItem) =>
-    signedHere.has(act.id) ||
-    matchingReceipts.some(
-      (receipt) =>
-        receipt.targetKeys[0] === `${act.app}.${act.command}` &&
-        (receipt.targetKeys[1] === act.id || (receipt.targetKeys.length === 1 && preview.actions.length === 1)),
-    );
-
-  const [selectedIds, setSelectedIds] = useState<Readonly<Record<string, boolean>>>({});
-  const selected = (id: string) => (Object.hasOwn(selectedIds, id) ? selectedIds[id] === true : preview.actions.length === 1);
-  const [running, setRunning] = useState(false);
-  const [failure, setFailure] = useState<string>();
-  const locked = busy || running || cityClosed;
-  const [selectedChoiceByAction, setSelectedChoiceByAction] = useState<Readonly<Record<string, string>>>(() =>
-    Object.fromEntries(
-      preview.actions.filter((act) => act.choices && act.choices.length > 0).map((act) => [act.id, act.choices?.[0]?.id ?? ""]),
-    ),
-  );
-  const [editedArgsByAction, setEditedArgsByAction] = useState<Readonly<Record<string, Readonly<Record<string, unknown>>>>>({});
-
-  const ids = new Set(preview.actions.map((act) => act.id));
-  if (
-    !ids.size ||
-    ids.size !== preview.actions.length ||
-    preview.actions.some((act) => act.choices && new Set(act.choices.map((c) => c.id)).size !== act.choices.length)
-  ) {
-    return (
-      <section className="dm-action-box" role="alert" data-deliverable-id={deliverable.id}>
-        {t("This action couldn’t be displayed. Ask the Bot to prepare it again.")}
-      </section>
-    );
-  }
-
-  const effectiveArgsFor = (act: DemosPluginActionItem): Record<string, unknown> => {
-    const chosenId = selectedChoiceByAction[act.id];
-    const chosen = act.choices?.find((c) => c.id === chosenId);
-    const edits = editedArgsByAction[act.id] ?? {};
-    return {
-      ...act.args,
-      ...(chosen?.args ?? {}),
-      ...edits,
-    };
-  };
-
-  const setField = (act: DemosPluginActionItem, fieldName: string, rawVal: string | boolean, fieldDesc?: FieldDescription): void => {
-    const base = effectiveArgsFor(act);
-    const coerced = coerceEditedFieldValue(rawVal, fieldDesc, base[fieldName]);
-    setEditedArgsByAction((prev) => ({
-      ...prev,
-      [act.id]: {
-        ...(prev[act.id] ?? {}),
-        [fieldName]: coerced,
-      },
-    }));
-  };
-
-  const checkedActions = preview.actions.filter((act) => !signed(act) && selected(act.id));
-
-  const handleSignAndRun = async (): Promise<void> => {
-    if (locked || checkedActions.length === 0) return;
-    setRunning(true);
-    setFailure(undefined);
-    try {
-      for (const act of checkedActions) {
-        const finalArgs = effectiveArgsFor(act);
-        const res = await runAction({
-          job,
-          deliverableId: deliverable.id,
-          actionId: act.id,
-          app: act.app,
-          command: act.command,
-          argsJson: JSON.stringify(finalArgs),
-        });
-        if (!res.ok) {
-          setFailure(outcomeErrorMessage(res, t("Couldn’t sign off deliverable. Try again.")));
-          return;
-        }
-        setSignedHere((previous) => new Set([...previous, act.id]));
-      }
-    } catch {
-      setFailure(t("Couldn’t sign off deliverable. Try again."));
-    } finally {
-      setRunning(false);
-    }
-  };
-
-  const isSignedOff = preview.actions.length > 0 && preview.actions.every(signed);
-  return (
-    <section
-      className="dm-action-box"
-      data-control="actions"
-      data-committed={isSignedOff ? "true" : "false"}
-      data-deliverable-id={deliverable.id}
-      tabIndex={-1}
-      aria-label={preview.title}
-    >
-      <div className="dm-action-head">
-        <h3 className="dm-action-title" dir="auto">
-          {preview.title}
-        </h3>
-        {isSignedOff ? (
-          <span className="dm-acts">
-            <span className="dm-badge" data-tone="ok">
-              {t("Signed Off")}
-            </span>
-            <Unsent pending={matchingReceipts.some((receipt) => receipt.pending)} />
-          </span>
-        ) : null}
-      </div>
-
-      {preview.summary ? (
-        <p className="dm-page-excerpt" dir="auto">
-          {preview.summary}
-        </p>
-      ) : null}
-
-      {preview.actions.map((act) => {
-        const done = signed(act);
-        const cmdDesc = pluginMap.get(act.app)?.commands[act.command];
-        const schemaFields = cmdDesc?.args.fields ?? {};
-        const currentArgs = effectiveArgsFor(act);
-        const fieldNames = [...new Set([...Object.keys(schemaFields), ...Object.keys(currentArgs)])].filter(
-          (k) => k !== "limit" && k !== "cursor" && k !== "dryRun" && k !== "idempotencyKey",
-        );
-
-        return (
-          <fieldset key={act.id} disabled={locked} className="dm-action-item" data-action-id={act.id} aria-label={act.label}>
-            <div className="dm-row">
-              <label className="dm-check-label">
-                <input
-                  type="checkbox"
-                  disabled={done || locked}
-                  checked={done || selected(act.id)}
-                  onChange={(e) => setSelectedIds((prev) => ({ ...prev, [act.id]: e.target.checked }))}
-                />
-                <span dir="auto">{act.label}</span>
-              </label>
-              {done && !isSignedOff ? (
-                <span className="dm-badge" data-tone="ok">
-                  {t("Signed Off")}
-                </span>
-              ) : null}
-              <span className="dm-code-chip">
-                {pluginTitleOf(act.app, pluginMap.get(act.app)?.title, undefined, t)} · {actionName(act.command, t)}
-              </span>
-            </div>
-
-            {!done && act.choices && act.choices.length > 0 ? (
-              <div className="dm-lib-list">
-                {act.choices.map((choice) => {
-                  const isOn = (selectedChoiceByAction[act.id] ?? act.choices?.[0]?.id) === choice.id;
-                  return (
-                    <button
-                      key={choice.id}
-                      type="button"
-                      className="dm-choice-row"
-                      data-on={isOn ? "true" : "false"}
-                      onClick={() => setSelectedChoiceByAction((prev) => ({ ...prev, [act.id]: choice.id }))}
-                    >
-                      <span dir="auto">{choice.label}</span>
-                      {choice.badge ? (
-                        <span className="dm-badge" data-tone={isOn ? "ok" : undefined}>
-                          {choice.badge}
-                        </span>
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </div>
-            ) : null}
-
-            {fieldNames.length > 0 && (!done || signedHere.has(act.id)) ? (
-              <div className="dm-schema-fields">
-                {fieldNames.map((fieldName) => {
-                  const fieldDesc = schemaFields[fieldName];
-                  const val = currentArgs[fieldName];
-                  const enumChoices = extractEnumChoices(fieldDesc);
-                  const isBool = fieldDesc?.type === "boolean" || typeof val === "boolean";
-                  const isNum = fieldDesc?.type === "integer" || typeof val === "number";
-                  const isComplex = fieldDesc?.type === "list" || fieldDesc?.type === "map" || (typeof val === "object" && val !== null);
-                  const wide = !isBool && !isNum && enumChoices.length === 0;
-
-                  const fieldLabel = fieldNameOf(fieldName, t);
-                  if (isComplex && (Array.isArray(val) || (typeof val === "object" && val !== null))) {
-                    return (
-                      <div key={fieldName} className="dm-schema-field" data-wide="true">
-                        <span>{fieldLabel}</span>
-                        <ReviewValue
-                          value={val}
-                          label={fieldLabel}
-                          t={t}
-                          change={
-                            done
-                              ? undefined
-                              : (next) =>
-                                  setEditedArgsByAction((previous) => ({
-                                    ...previous,
-                                    [act.id]: { ...previous[act.id], [fieldName]: next },
-                                  }))
-                          }
-                        />
-                      </div>
-                    );
-                  }
-                  const displayValue = val === undefined || val === null ? "" : String(val);
-                  if (done) {
-                    return (
-                      <div key={fieldName} className="dm-committed-kv">
-                        <span className="dm-committed-k">{fieldLabel}</span>
-                        <span className="dm-committed-v">{displayValue || "—"}</span>
-                      </div>
-                    );
-                  }
-                  if (isBool) {
-                    return (
-                      <label key={fieldName} className="dm-check-label">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(val)}
-                          onChange={(e) => setField(act, fieldName, e.target.checked, fieldDesc)}
-                        />
-                        <span>{fieldLabel}</span>
-                      </label>
-                    );
-                  }
-
-                  if (enumChoices.length > 0) {
-                    return (
-                      <label key={fieldName} className="dm-schema-field">
-                        <span>{fieldLabel}</span>
-                        <select
-                          className="dm-select"
-                          value={typeof val === "string" ? val : (enumChoices[0] ?? "")}
-                          onChange={(e) => setField(act, fieldName, e.target.value, fieldDesc)}
-                        >
-                          {enumChoices.map((opt) => (
-                            <option key={opt} value={opt}>
-                              {opt}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    );
-                  }
-
-                  return (
-                    <label key={fieldName} className="dm-schema-field" data-wide={wide ? "true" : undefined}>
-                      <span>{fieldLabel}</span>
-                      <input
-                        className="dm-input"
-                        type={isNum ? "number" : "text"}
-                        value={displayValue}
-                        onChange={(e) => setField(act, fieldName, e.target.value, fieldDesc)}
-                      />
-                    </label>
-                  );
-                })}
-              </div>
-            ) : null}
-          </fieldset>
-        );
-      })}
-
-      {failure && !isSignedOff ? <div role="alert">{failure}</div> : null}
-      {!cityClosed && !isSignedOff ? (
-        <div className="dm-acts">
-          <Button type="button" variant="primary" disabled={locked || checkedActions.length === 0} onClick={() => void handleSignAndRun()}>
-            {running ? t("Signing…") : t("Sign & Run")}
-          </Button>
-          {preview.actions.length > 1 ? (
-            <span className="dm-badge" role="status">
-              {t("{count} selected", { count: checkedActions.length })}
-            </span>
-          ) : null}
-        </div>
-      ) : null}
-    </section>
-  );
-}
+export { InlinePluginActionsCard };
 
 interface Outgoing {
   thread: string;
@@ -632,6 +309,10 @@ interface Outgoing {
 }
 
 interface HomeChatStageProps {
+  readonly cards?: DemosFace["cards"];
+  readonly names: import("@pol/ui/helpers").NamesSnapshot;
+  readonly telegram?: ReactNode;
+  readonly onTelegram?: ((text: string) => Promise<boolean | "busy">) | undefined;
   readonly cityName: string;
   readonly find: RefObject<(() => void) | null>;
   readonly target: { readonly key: string } | undefined;
@@ -666,6 +347,10 @@ interface HomeChatStageProps {
 }
 
 export function HomeChatStage({
+  cards,
+  names,
+  telegram,
+  onTelegram,
   cityName,
   find,
   target,
@@ -804,7 +489,12 @@ export function HomeChatStage({
     if (deciding.current || !activeForCurrentBot?.pending || snap.busy || snap.mode !== "agent" || (allow && !review)) return;
     deciding.current = true;
     try {
-      const res = await answer({ job: activeForCurrentBot.job, callId: activeForCurrentBot.pending.callId, choice: "", allow });
+      const input = resumeAgentInput(activeForCurrentBot, {
+        threadId: activeForCurrentBot.job,
+        resume: [{ interruptId: activeForCurrentBot.pending.callId, status: "resolved", payload: { allow } }],
+      });
+      if (!input) return;
+      const res = await answer(input);
       if (!res.ok) toast(taskErrorText(outcomeErrorMessage(res, t("Couldn’t send answer. Try again."))), true);
     } finally {
       deciding.current = false;
@@ -867,12 +557,12 @@ export function HomeChatStage({
 
   const onAnswerOption = async (choice: string): Promise<void> => {
     if (!activeForCurrentBot) return;
-    const res = await answer({
-      job: activeForCurrentBot.job,
-      choice,
-      ...(activeForCurrentBot.question ? { callId: activeForCurrentBot.question.callId } : {}),
-      allow: true,
+    const input = resumeAgentInput(activeForCurrentBot, {
+      threadId: activeForCurrentBot.job,
+      resume: [{ interruptId: activeForCurrentBot.question?.callId, status: "resolved", payload: { choice } }],
     });
+    if (!input) return;
+    const res = await answer(input);
     if (!res.ok) toast(taskErrorText(outcomeErrorMessage(res, t("Couldn’t send answer. Try again."))), true);
   };
 
@@ -1041,7 +731,7 @@ export function HomeChatStage({
           ) : null}
 
           {!activeForCurrentBot ? (
-            messages.length ? (
+            telegram ? null : messages.length ? (
               messages.map(renderNotice)
             ) : preview ? null : (
               <div className="dm-stream-intro">
@@ -1325,6 +1015,19 @@ export function HomeChatStage({
                     if (parsed.kind === "plugin_actions") {
                       return (
                         <InlinePluginActionsCard
+                          people={
+                            parsed.actions.some((a) =>
+                              Object.values(
+                                readInteraction(snap.plugins.find((p) => p.app === a.app)?.commands[a.command]?.args)?.fields ?? {},
+                              ).some((h) => h.control === "people"),
+                            )
+                              ? (snap.residents ?? []).map((did) => {
+                                  const h = names.handle(did);
+                                  return { value: did, label: names.of(did), ...(h ? { detail: `@${h.replace(/^@+/, "")}` } : {}) };
+                                })
+                              : []
+                          }
+                          cards={cards}
                           key={messageKey}
                           job={task.job}
                           deliverable={turn.deliverable}
@@ -1348,6 +1051,7 @@ export function HomeChatStage({
                       {...actions}
                     >
                       <DeliverableAttachmentCard
+                        cards={cards}
                         useFile={useFile}
                         job={task.job}
                         task={task}
@@ -1483,6 +1187,7 @@ export function HomeChatStage({
               {userBubble(preview.text, preview)}
             </div>
           )}
+          {telegram}
         </div>
       </div>
 
@@ -1517,6 +1222,7 @@ export function HomeChatStage({
       ) : null}
       {!snap.cityClosed ? (
         <HomeComposer
+          onTelegram={onTelegram}
           chatFileInput={fileInput}
           attachmentInput={attachmentInput}
           toggleDrafts={toggleDrafts}

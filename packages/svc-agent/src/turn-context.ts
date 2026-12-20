@@ -1,8 +1,9 @@
-import { s } from "@pol/app-kit";
+import { s, sanitizeFeedback } from "@pol/app-kit";
 import { SvcFailure } from "@pol/svc-kit";
 
 export const articleStyles = s.array(s.oneOf("question", "example", "idea", "headings", "short-paragraphs", "quotes"), 6);
 export interface TurnContext {
+  readonly interactionContext?: string;
   readonly articleStyles?: readonly string[];
   readonly projectContext?: string;
 }
@@ -34,11 +35,45 @@ export function taskProject(clientId?: string) {
   const id = projectId(clientId) ?? /^personal-[a-f0-9]{64}-[0-9]+-([a-f0-9]{24})$/.exec(clientId ?? "")?.[1];
   return id ? { projectId: id } : {};
 }
-export function turnContext(input: TurnContext | undefined, id: string | undefined) {
+export function cardContext(raw: string | undefined, bot: string | undefined, job: string, plugins: readonly string[] | undefined) {
+  if (raw === undefined) return;
+  const invalid = () => new SvcFailure("bad", "Review the cards in this conversation.");
+  if (!bot || typeof raw !== "string" || Buffer.byteLength(raw) > 6000) throw invalid();
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    throw invalid();
+  }
+  if (
+    !value ||
+    typeof value !== "object" ||
+    !("bot" in value) ||
+    value.bot !== bot ||
+    !("job" in value) ||
+    value.job !== job ||
+    !("entries" in value) ||
+    !Array.isArray(value.entries) ||
+    !value.entries.length ||
+    value.entries.length > 12
+  )
+    throw invalid();
+  const entries = value.entries.map((it: unknown) => {
+    const event = sanitizeFeedback(it);
+    if (!event || !(event.app === "telegram" || event.app === "report" || plugins?.includes(event.app))) throw invalid();
+    return event;
+  });
+  return JSON.stringify(entries);
+}
+
+export function turnContext(input: TurnContext | undefined, id: string | undefined, feedback?: string) {
   const styles = input?.articleStyles;
   if (styles && !articleStyles.is(styles)) throw new SvcFailure("bad", "Choose a supported writing style.");
   const raw = input?.projectContext;
-  const choices: TurnContext = styles?.length ? { articleStyles: [...new Set(styles)] } : {};
+  const choices: TurnContext = {
+    ...(styles?.length ? { articleStyles: [...new Set(styles)] } : {}),
+    ...(feedback ? { interactionContext: feedback } : {}),
+  };
   if (raw === undefined) return choices;
   const invalid = () => new SvcFailure("bad", "Refresh the selected project.");
   if (!id || Buffer.byteLength(raw) > 4096) throw invalid();

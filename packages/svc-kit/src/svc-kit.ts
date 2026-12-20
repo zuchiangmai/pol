@@ -212,6 +212,7 @@ export class KeyState {
 
 /** Where the keys coordinators set are kept. */
 export interface KeyStore {
+  snapshot?(): Pick<KeyStore, "read">;
   read(service: string): string | undefined;
   write(service: string, key: string | undefined): void;
 }
@@ -227,11 +228,18 @@ export function fileKeys(dir: string, city: string): KeyStore {
       return {};
     }
   };
+  const snapshot = (): Pick<KeyStore, "read"> => {
+    const values = all();
+    return {
+      read(service) {
+        const key = values[service];
+        return typeof key === "string" && key !== "" ? key : undefined;
+      },
+    };
+  };
   return {
-    read: (service) => {
-      const k = all()[service];
-      return typeof k === "string" && k !== "" ? k : undefined;
-    },
+    snapshot,
+    read: (service) => snapshot().read(service),
     write: (service, key) => {
       const next = { ...all() };
       if (key === undefined) delete next[service];

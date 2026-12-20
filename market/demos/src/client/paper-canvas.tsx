@@ -1,6 +1,7 @@
 import { detectArticleLang, type RecapSource, readRecapEdition, recapCueHref, recapSlidesHref } from "@pol/app-kit";
 import { Button } from "@pol/ui-kit/button";
 import { Icon } from "@pol/ui-kit/figures";
+import { GeneratedSurface, readActivity } from "@pol/ui-kit/generative";
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type ReactNode, useMemo, useState } from "react";
@@ -197,6 +198,7 @@ export function PaperCanvasPane({
     format: "text" | "markdown";
   }>();
   const preview = useMemo(() => previewDeliverable(deliverable), [deliverable]);
+  const surface = preview.kind === "report" ? readActivity(preview.activity, deliverable.id) : undefined;
   const matchingReceipts = receipts.filter((r) => r.job === job && r.deliverableId === deliverable.id);
   const latestReceipt = matchingReceipts[0];
   const hasZuPost = useZuPostExtension();
@@ -479,6 +481,7 @@ export function PaperCanvasPane({
                   {preview.title}
                 </h2>
                 <Markdown text={preview.text} onNavigate={go} t={t} />
+                {surface ? <GeneratedSurface surface={surface} /> : null}
                 {preview.tags.length > 0 ? (
                   <div className="dm-acts">
                     {preview.tags.map((tag) => (

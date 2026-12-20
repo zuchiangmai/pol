@@ -2102,6 +2102,15 @@
     },
     {
       "s": "Install Post to write a wrap-up thread from this event's materials"
+    },
+    {
+      "s": "Choose a capacity between 1 and 999999."
+    },
+    {
+      "s": "Choose a form for this event or city."
+    },
+    {
+      "s": "This form has changed. Open it again."
     }
   ],
   "embassy": [
@@ -8922,6 +8931,126 @@
     },
     {
       "s": "Private Text"
+    },
+    {
+      "s": "Choose Image"
+    },
+    {
+      "s": "Replace"
+    },
+    {
+      "s": "Remove"
+    },
+    {
+      "s": "Reading…"
+    },
+    {
+      "s": "Image is too large."
+    },
+    {
+      "s": "Choose a PNG, JPEG, GIF or WebP image."
+    },
+    {
+      "s": "Couldn’t read the image."
+    },
+    {
+      "s": "Search or enter @handle"
+    },
+    {
+      "s": "Add"
+    },
+    {
+      "s": "Already selected."
+    },
+    {
+      "s": "Selection limit reached."
+    },
+    {
+      "s": "Start"
+    },
+    {
+      "s": "End"
+    },
+    {
+      "s": "Cancel"
+    },
+    {
+      "s": "Available"
+    },
+    {
+      "s": "Approval required"
+    },
+    {
+      "s": "Your booking"
+    },
+    {
+      "s": "Awaiting approval"
+    },
+    {
+      "s": "Unavailable"
+    },
+    {
+      "s": "Too small"
+    },
+    {
+      "s": "Up to {n} people"
+    },
+    {
+      "s": "Search spaces or enter an address"
+    },
+    {
+      "s": "Add Location"
+    },
+    {
+      "s": "Use “{place}”"
+    },
+    {
+      "s": "Checking…"
+    },
+    {
+      "s": "Choose Space"
+    },
+    {
+      "s": "Search spaces"
+    },
+    {
+      "s": "Couldn’t load spaces."
+    },
+    {
+      "s": "Try Again"
+    },
+    {
+      "s": "No matching spaces."
+    },
+    {
+      "s": "Searching…"
+    },
+    {
+      "s": "Retry Search"
+    },
+    {
+      "s": "Search Addresses"
+    },
+    {
+      "s": "Address search unavailable."
+    },
+    {
+      "s": "No addresses found."
+    },
+    {
+      "s": "Remove Location"
+    },
+    {
+      "s": "Member"
+    },
+    {
+      "s": "No matches."
+    },
+    {
+      "s": "Choose a member."
+    },
+    {
+      "s": "Time taken"
     }
   ],
   "echo": [
@@ -21016,9 +21145,6 @@
       "s": "Edit Bot avatar"
     },
     {
-      "s": "No activity yet"
-    },
-    {
       "s": "Transcription"
     },
     {
@@ -21630,6 +21756,210 @@
     },
     {
       "s": "Publish Post"
+    },
+    {
+      "s": "Choose Image"
+    },
+    {
+      "s": "Replace"
+    },
+    {
+      "s": "Remove"
+    },
+    {
+      "s": "Reading…"
+    },
+    {
+      "s": "Image is too large."
+    },
+    {
+      "s": "Choose a PNG, JPEG, GIF or WebP image."
+    },
+    {
+      "s": "Couldn’t read the image."
+    },
+    {
+      "s": "Search or enter @handle"
+    },
+    {
+      "s": "Add"
+    },
+    {
+      "s": "Already selected."
+    },
+    {
+      "s": "Selection limit reached."
+    },
+    {
+      "s": "Start"
+    },
+    {
+      "s": "End"
+    },
+    {
+      "s": "Choose an end time after the start time."
+    },
+    {
+      "s": "Cancel"
+    },
+    {
+      "s": "Channel"
+    },
+    {
+      "s": "Select…"
+    },
+    {
+      "s": "People"
+    },
+    {
+      "s": "Expected Attendance"
+    },
+    {
+      "s": "Date & Time"
+    },
+    {
+      "s": "Questions"
+    },
+    {
+      "s": "Image"
+    },
+    {
+      "s": "Upload Image"
+    },
+    {
+      "s": "Checking…"
+    },
+    {
+      "s": "Couldn’t load questions."
+    },
+    {
+      "s": "Awaiting Approval"
+    },
+    {
+      "s": "Check the destination before trying again."
+    },
+    {
+      "s": "Submit"
+    },
+    {
+      "s": "Confirm"
+    },
+    {
+      "s": "Capacity"
+    },
+    {
+      "s": "Guests"
+    },
+    {
+      "s": "Hosts"
+    },
+    {
+      "s": "Event Name"
+    },
+    {
+      "s": "Place"
+    },
+    {
+      "s": "Approved"
+    },
+    {
+      "s": "Apply"
+    },
+    {
+      "s": "Please choose a rating from 1 to 5."
+    },
+    {
+      "s": "Please enter complete contact details."
+    },
+    {
+      "s": "Please select a valid option."
+    },
+    {
+      "s": "Please fill out this field."
+    },
+    {
+      "s": "Please enter a link starting with http:// or https://."
+    },
+    {
+      "s": "Input exceeds the character limit."
+    },
+    {
+      "s": "Try Again"
+    },
+    {
+      "s": "Review Signups"
+    },
+    {
+      "s": "Publish Event"
+    },
+    {
+      "s": "Confirm Booking"
+    },
+    {
+      "s": "Confirm Signup"
+    },
+    {
+      "s": "This time slot is already booked."
+    },
+    {
+      "s": "Conversation changed."
+    },
+    {
+      "s": "Check the selection."
+    },
+    {
+      "s": "Form unavailable."
+    },
+    {
+      "s": "Show Details"
+    },
+    {
+      "s": "Submitted"
+    },
+    {
+      "s": "View Details"
+    },
+    {
+      "s": "Hide Details"
+    },
+    {
+      "s": "Choose a capacity between 1 and 999999."
+    },
+    {
+      "s": "Choose a form for this event or city."
+    },
+    {
+      "s": "This form has changed. Open it again."
+    },
+    {
+      "s": "Booking Declined"
+    },
+    {
+      "s": "Event created. Some settings still need attention."
+    },
+    {
+      "s": "Booked"
+    },
+    {
+      "s": "Registered"
+    },
+    {
+      "s": "Created"
+    },
+    {
+      "s": "Uploaded"
+    },
+    {
+      "s": "Cancelled"
+    },
+    {
+      "s": "Lookup unavailable."
+    },
+    {
+      "s": "Choose a different time or space."
+    },
+    {
+      "s": "Check the updated space before confirming."
     }
   ]
 }
