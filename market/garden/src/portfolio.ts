@@ -47,6 +47,7 @@ interface PortfolioArticle {
   readonly at: number;
   readonly lang?: string;
   readonly editorial?: true;
+  readonly subtitle?: string;
   readonly lead?: string;
   readonly summary?: string;
   readonly coverCid?: string;
@@ -133,41 +134,6 @@ function isAuthoredBy(entry: CreatorEntry, ownerId: string, index: CreatorCatalo
   );
 }
 
-function isSpeakerRecap(
-  entry: CreatorEntry,
-  eventReading: CreatorReading | undefined,
-  deckReading: CreatorReading | undefined,
-  ownerId: string,
-  index: CreatorCatalogue,
-): boolean {
-  if (entry.workKind !== undefined && entry.workKind !== "recap") return false;
-  const performers = new Set((eventReading?.performer ?? []).flatMap((p) => (p.did ? [index.subject(p.did)] : [])));
-  const ownerSpokeOrAuthored =
-    entry.creator?.some((c) => {
-      if (!c.did || index.subject(c.did) !== ownerId) return false;
-      const role = classifyRole(c.roleName);
-      return role === "speaker" || role === "author";
-    }) === true;
-  if (ownerSpokeOrAuthored) return true;
-  const creditsOtherSpeaker =
-    entry.creator?.some((c) => {
-      if (!c.did) return false;
-      const sub = index.subject(c.did);
-      if (sub === ownerId) return false;
-      const role = classifyRole(c.roleName);
-      return role === "speaker" || (performers.has(sub) && role === "author");
-    }) === true;
-  if (creditsOtherSpeaker) return false;
-  const deckCreators = new Set((deckReading?.creator ?? []).flatMap((c) => (c.did ? [index.subject(c.did)] : [])));
-  if (deckCreators.has(ownerId)) return true;
-  const deckCreditsOtherPerformer = [...deckCreators].some((d) => d !== ownerId && performers.has(d));
-  if (deckCreditsOtherPerformer) return false;
-  const solePerformer = (eventReading?.performer?.length ?? 0) === 1 && performers.size === 1 && performers.has(ownerId);
-  const markedEditorial = !entry.creator?.length || entry.creator.some((c) => classifyRole(c.roleName) === "editor");
-  if (!deckReading) return performers.has(ownerId) && markedEditorial;
-  return solePerformer && markedEditorial;
-}
-
 function personName(
   person: Pick<Creator, "name">,
   subject: string | undefined,
@@ -203,7 +169,7 @@ function buildAttribution(
   const pushCredit = (role: CreditRole, name: string, subject: string | undefined, label: string | undefined, owner: boolean) => {
     if (!name && !owner) return;
     const key = `${role}\0${label ?? ""}\0${subject ?? name}`;
-    if (seen.has(key)) return;
+    if (subject && seen.has(key)) return;
     seen.add(key);
     collected.push({
       credit: {
@@ -216,35 +182,12 @@ function buildAttribution(
     });
   };
 
-  if (editorial) {
-    let ownerSpoke = false;
-    for (const c of entry.creator ?? []) {
-      const sub = c.did ? index.subject(c.did) : undefined;
-      if (classifyRole(c.roleName) !== "speaker") continue;
-      const isOwner = sub === ownerId;
-      if (isOwner) ownerSpoke = true;
-      pushCredit("speaker", personName(c, sub, eventReading, deckReading, index, nameOf), sub, undefined, isOwner);
-    }
-    if (!ownerSpoke) {
-      const ownerFromArticle = entry.creator?.find((c) => c.did !== undefined && index.subject(c.did) === ownerId);
-      const ownerName = personName(ownerFromArticle ?? {}, ownerId, eventReading, deckReading, index, nameOf);
-      pushCredit("speaker", ownerName, ownerId, undefined, true);
-    }
-    for (const c of entry.creator ?? []) {
-      const sub = c.did ? index.subject(c.did) : undefined;
-      const rawRole = classifyRole(c.roleName);
-      if (rawRole === "speaker") continue;
-      const role: CreditRole = rawRole === "other" ? "other" : "editor";
-      const label = role === "other" ? cleanName(c.roleName) : undefined;
-      pushCredit(role, personName(c, sub, eventReading, deckReading, index, nameOf), sub, label, sub === ownerId);
-    }
-  } else {
-    for (const c of entry.creator ?? []) {
-      const sub = c.did ? index.subject(c.did) : undefined;
-      const role = classifyRole(c.roleName);
-      const label = role === "other" ? cleanName(c.roleName) : undefined;
-      pushCredit(role, personName(c, sub, eventReading, deckReading, index, nameOf), sub, label, sub === ownerId);
-    }
+  for (const c of entry.creator ?? []) {
+    const sub = c.did ? index.subject(c.did) : undefined;
+    const role = classifyRole(c.roleName);
+    if (editorial && classifyCreatorRole(c.roleName, "speaker") !== "speaker") continue;
+    const label = role === "other" ? cleanName(c.roleName) : undefined;
+    pushCredit(editorial ? "speaker" : role, personName(c, sub, eventReading, deckReading, index, nameOf), sub, label, sub === ownerId);
   }
 
   collected.sort((a, b) => ROLE_ORDER[a.credit.role] - ROLE_ORDER[b.credit.role] || a.order - b.order);
@@ -338,14 +281,16 @@ function collectPortfolio(index: CreatorCatalogue, owner: string, nameOf?: (did:
       const parent = entry.isBasedOn?.[0];
       const possibleDeck = parent ? index.read(parent) : undefined;
       const deckReading = possibleDeck?.id.includes("/arc/deck/") ? possibleDeck : undefined;
-      if (!isSpeakerRecap(entry, ev.reading, deckReading, ownerId, index)) continue;
+      if (source.article.creditsCleared) continue;
+      const attribution = buildAttribution(entry, ev.reading, deckReading, ownerId, true, index, nameOf);
+      if (!attribution.credits.some((credit) => credit.owner)) continue;
       seenArticleIds.add(entry.id);
       articles.push({
         entry,
         source,
         eventId,
         editorial: true,
-        attribution: buildAttribution(entry, ev.reading, deckReading, ownerId, true, index, nameOf),
+        attribution,
       });
     }
   }
@@ -371,6 +316,7 @@ function portfolioFromCollected(collected: CollectedPortfolio, editions: Readonl
       at: item.entry.at,
       ...(item.source.article.lang ? { lang: item.source.article.lang } : {}),
       ...(item.editorial ? { editorial: true as const } : {}),
+      ...(text.subtitle ? { subtitle: text.subtitle } : {}),
       ...(lead ? { lead, summary: lead } : {}),
       ...(rawCover
         ? {

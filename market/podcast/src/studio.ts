@@ -707,6 +707,7 @@ export function podcastStudio(ctx: PodcastCtx): PodcastModel {
         if (!manuscript) return;
         const lead = manuscript.lead?.trim() ?? "";
         const blocks = [
+          ...(manuscript.subtitle ? [manuscript.subtitle] : []),
           lead,
           ...manuscript.sections.flatMap((sec) => [
             sec.title?.trim() ?? "",

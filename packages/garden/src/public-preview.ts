@@ -329,6 +329,7 @@ async function editionLangOf(
 export interface ResolvedWorkMeta {
   readonly slug: string;
   readonly defaultTitle: string;
+  readonly defaultSubtitle?: string;
   readonly defaultLead: string;
   readonly indexed: boolean;
   readonly defaultEdition?: DeckArticleRef;
@@ -372,6 +373,7 @@ export async function resolveBlockWorkMeta(
     return {
       slug: recordSlug(block.id, slugTitle, index.blockCodes),
       defaultTitle: defMs?.title || item.title,
+      ...(defMs?.subtitle ? { defaultSubtitle: defMs.subtitle } : {}),
       defaultLead: defMs?.lead || item.excerpt,
       indexed: defMs !== undefined,
       ...(defEd ? { defaultEdition: defEd } : {}),
@@ -390,6 +392,7 @@ export async function resolveBlockWorkMeta(
     return {
       slug: recordSlug(block.id, slugTitle, index.blockCodes),
       defaultTitle: compiled?.title || item.title,
+      ...(compiled?.subtitle ? { defaultSubtitle: compiled.subtitle } : {}),
       defaultLead: compiled?.lead || item.excerpt,
       indexed: true,
       defaultLang: BCP47_LANG.test(lang) ? lang : "en",
@@ -429,6 +432,7 @@ export async function creditedWorksForDids(
       slug: meta.slug,
       title: meta.defaultTitle,
       workKind: item.workKind,
+      ...(meta.defaultSubtitle ? { subtitle: meta.defaultSubtitle } : {}),
       ...(meta.defaultLead ? { lead: meta.defaultLead } : {}),
       ...(publishedAt > 0 ? { publishedAt } : {}),
     });

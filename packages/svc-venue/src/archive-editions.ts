@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
 import {
+  ArchiveCredits,
   type ArchiveTranslation,
   ArchiveTranslations,
   archiveCreditsOf,
+  archiveCreditUpdates,
   articleWorkGroupKey,
   articleWorkKind,
   type CreatorCredits,
@@ -27,6 +29,7 @@ import {
   Marks,
   type Material,
   Materials,
+  RECAP_SUBTITLE_MAX,
   readTranscript,
   readTranslation,
   segsOfTokens,
@@ -300,18 +303,19 @@ function manuscriptTranslationFields(article: Manuscript) {
   const lines: { readonly t: number; readonly text: string; readonly limit: number }[] = [];
   const push = (text: string, limit = 4000): number => lines.push({ t: lines.length, text, limit }) - 1;
   const titleId = article.title ? push(article.title, 200) : undefined;
-  const subtitleId = article.subtitle ? push(article.subtitle, 160) : undefined;
+  const subtitleId = article.subtitle ? push(article.subtitle, RECAP_SUBTITLE_MAX) : undefined;
   const leadId = article.lead ? push(article.lead) : undefined;
   const sections = article.sections.map((section) => ({
     slide: section.slide,
     t: section.t,
     titleId: section.title ? push(section.title, 200) : undefined,
     paragraphs: section.paragraphs.map((para) => {
-      const { text: _t, marks: _m, cite, ...layout } = para;
+      const { text: _t, marks: _m, cite, alt, ...layout } = para;
       const hasText = para.text.trim() !== "";
       return {
         layout,
         textId: hasText ? push(paraToMarked(para)) : undefined,
+        altId: alt ? push(alt, 1000) : undefined,
         citeId: cite ? push(cite, 200) : undefined,
       };
     }),
@@ -333,11 +337,14 @@ function manuscriptTranslationFields(article: Manuscript) {
         for (const p of sec.paragraphs) {
           const rawText = p.textId !== undefined ? get(p.textId) : "";
           if (p.textId !== undefined && rawText === undefined) return undefined;
+          const altVal = p.altId !== undefined ? get(p.altId) : undefined;
+          if (p.altId !== undefined && altVal === undefined) return undefined;
           const citeVal = p.citeId !== undefined ? get(p.citeId) : undefined;
           if (p.citeId !== undefined && citeVal === undefined) return undefined;
           const converted = p.textId !== undefined ? markedToPara(rawText ?? "") : { text: "" };
           builtParas.push({
             ...p.layout,
+            ...(altVal !== undefined ? { alt: altVal } : {}),
             ...converted,
             ...(citeVal !== undefined ? { cite: citeVal } : {}),
           });
@@ -723,6 +730,9 @@ async function reconcilePublicRecaps(
   const { storage, store, made, cityDid, officeDids } = opts;
   const arts = selectRecords(storage, cityDid, DeckArticles.type, (v): v is DeckArticle => DeckArticles.fits(v));
   if (arts.length === 0) return;
+  const corrections = archiveCreditUpdates(
+    selectRecords(storage, cityDid, ArchiveCredits.type, (v): v is { credits: CreatorCredits } => ArchiveCredits.fits(v)),
+  );
 
   const groups = new Map<string, ActiveRecord<DeckArticle>[]>();
   for (const art of arts) {
@@ -815,7 +825,9 @@ async function reconcilePublicRecaps(
     const metaSlides = group.map((a) => a.body.slides).find((s) => s !== undefined);
     const metaPages = group.map((a) => a.body.pages).find((p) => p !== undefined);
     const metaCover = group.map((a) => a.body.cover).find((c) => c !== undefined);
-    const baseCredits = archiveCreditsOf(sourceEntry.record.body);
+    const sourceRecord = sourceEntry.record;
+    const revision = corrections(sourceRecord.ref, (by) => by === sourceRecord.by, sourceRecord);
+    const baseCredits = revision?.credits ?? archiveCreditsOf(sourceRecord.body);
     const workId32 = sha256Hex(workKey).slice(0, 32);
     const deckId32 = deckRef ? sha256Hex(deckRef).slice(0, 32) : "";
     const cityBaseKey = workKey.startsWith(`article:${cityDid}~`) ? workKey.slice(`article:${cityDid}~`.length) : "";
@@ -876,6 +888,7 @@ async function reconcilePublicRecaps(
       }
 
       const creatorVal = creatorListToValue(baseCredits.creator);
+      const contributorVal = creatorListToValue(baseCredits.contributor);
       const roles: string[] = [];
       if (targetLang !== "zh-Hant" || (sourceLang !== "zh-Hans" && (editions.get("zh-Hans")?.byCity ?? true))) roles.push("Translation");
       if (targetLang === "zh-Hant") roles.push("Script conversion");
@@ -895,6 +908,7 @@ async function reconcilePublicRecaps(
         ...(standalone && metaPages !== undefined ? { pages: metaPages } : {}),
         ...(coverVal ? { cover: coverVal } : {}),
         ...(creatorVal ? { creator: creatorVal } : {}),
+        ...(contributorVal ? { contributor: contributorVal } : {}),
         ...(baseCredits.creditText ? { creditText: baseCredits.creditText } : {}),
         agent: roles.map((roleName) => ({ name: "Archive", roleName, operator: { type: "Organization", did: cityDid } })),
         lang: targetLang,

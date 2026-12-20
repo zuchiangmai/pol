@@ -64,7 +64,9 @@ test("a single session never inherits unrelated speakers or a guessed DID from a
   const bob = { did: "did:web:bob.example", name: "Bob" };
   const base = { creator: [{ name: "Alice", roleName: "Speaker" }], contributor: [{ name: "Desk", roleName: "Editor" }] };
   expect(resolveRecapCredits({}, undefined, [alice, bob], {})).toEqual({});
-  expect(resolveRecapCredits(base, undefined, [alice, bob], {})).toEqual({ ...base, creator: [{ ...alice, roleName: "Speaker" }] });
+  expect(resolveRecapCredits(base, undefined, [alice, bob], {})).toEqual(base);
+  const namesakes = { creator: ["one", "two"].map((slug) => ({ name: "Alice", url: "https://example.org/" + slug, roleName: "Speaker" })) };
+  expect(resolveRecapCredits(namesakes, undefined, [alice], {})).toEqual(namesakes);
   expect(resolveRecapCredits(base, undefined, [alice, { ...bob, name: "Alice" }], {})).toEqual(base);
   expect(resolveRecapCredits(base, { creator: [{ ...bob, roleName: "Speaker" }] }, [bob], {})).toEqual(base);
 });

@@ -38,11 +38,12 @@ export function manuscriptToTraditionalChinese(source: Manuscript): Manuscript {
       t: sec.t,
       ...(sec.title !== undefined ? { title: toTraditionalChinese(sec.title) } : {}),
       paragraphs: sec.paragraphs.map((p) => {
-        const { text: _text, marks: _marks, cite, ...rest } = p;
+        const { text: _text, marks: _marks, cite, alt, ...rest } = p;
         const converted = markedToParaText(toTraditionalChinese(paraToMarked(p)));
         return {
           ...rest,
           ...converted,
+          ...(alt !== undefined ? { alt: toTraditionalChinese(alt) } : {}),
           ...(cite !== undefined ? { cite: toTraditionalChinese(cite) } : {}),
         };
       }),

@@ -1,15 +1,6 @@
 {
   "archive": [
     {
-      "s": "A talk by"
-    },
-    {
-      "s": "Edit credits · {language}"
-    },
-    {
-      "s": "Edit work credits"
-    },
-    {
       "s": "Contributions"
     },
     {
@@ -13405,9 +13396,6 @@
     }
   ],
   "post": [
-    {
-      "s": "Introduction"
-    },
     {
       "s": "Choose collaborators credited on this post."
     },

@@ -57,6 +57,7 @@ export interface CreditedWorkSummary {
   readonly slug: string;
   readonly title: string;
   readonly workKind: "recap" | "article";
+  readonly subtitle?: string;
   readonly lead?: string;
   readonly publishedAt?: number;
 }

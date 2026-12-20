@@ -1010,6 +1010,7 @@ test("studio preserves workKind on picker materials, loads quotes for Replay dec
     JSON.stringify({
       lang: "en",
       title: "Night Talk Recap",
+      subtitle: "A smaller experiment",
       lead: "Concise synthesis lead from the talk.",
       sections: [{ slide: 0, t: 0, title: "Section One", paragraphs: [{ t: 0, text: "Detailed paragraph body." }] }],
     }),
@@ -1045,6 +1046,7 @@ test("studio preserves workKind on picker materials, loads quotes for Replay dec
     workKind: "recap",
     excerpt: "Concise synthesis lead from the talk.",
   });
+  expect(recap?.fullText).toContain("A smaller experiment\n\nConcise synthesis lead from the talk.");
   expect(recap?.fullText).toContain("Detailed paragraph body.");
 
   const quotesOut = await unwrapOutcome(m.commands.loadTapeQuotes.run({ itemId: replay?.id ?? "" }));

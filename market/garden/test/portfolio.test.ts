@@ -1,4 +1,4 @@
-import { checkUnit, recapBlockId, unwrapOutcome } from "@pol/app-kit";
+import { archiveCreatorKey, checkUnit, recapBlockId, unwrapOutcome } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { expect, test, vi } from "vitest";
 import { offerPortfolio } from "../src/client/portfolio-frame.ts";
@@ -218,7 +218,7 @@ test("only an explicit subscription on the offered port starts the bound author'
   site.close();
 });
 
-test("talk compilations attach to the speaker's event with speaker and compiler credits and never mix into original articles", async () => {
+test("talk compilations attach to the speaker's event with only public speaker credits and never mix into original articles", async () => {
   const compiler = "did:web:compiler.example";
   const guest = "did:web:guest.example";
   const device = start(garden, {
@@ -380,10 +380,7 @@ test("talk compilations attach to the speaker's event with speaker and compiler 
     kind: "article",
     attribution: {
       editorial: true,
-      credits: [
-        { name: "Author", role: "speaker", owner: true },
-        { name: "Bob", role: "editor" },
-      ],
+      credits: [{ name: "Author", role: "speaker", owner: true }],
       note: "整理自现场公开分享",
     },
   });
@@ -396,10 +393,7 @@ test("talk compilations attach to the speaker's event with speaker and compiler 
     kind: "article",
     attribution: {
       editorial: true,
-      credits: [
-        { name: "Alice", role: "speaker", owner: true },
-        { name: "Bob", role: "editor" },
-      ],
+      credits: [{ name: "Alice", role: "speaker", owner: true }],
     },
   });
 
@@ -427,6 +421,54 @@ test("talk compilations attach to the speaker's event with speaker and compiler 
   stopSpeaker();
   stopCompiler();
   stopGuest();
+  device.dispose();
+});
+
+test.each([false, true])("assigns a slide-less Recap only to credited speakers and respects withdrawals (panel %s)", async (panel) => {
+  const guest = "did:web:guest.example";
+  const device = start(garden, { me: desk, city, residents: [desk, speaker, guest], now: at, offline: true, hangHost: true });
+  const model = device.model<GardenModel>("garden");
+  const bytes = new TextEncoder().encode(
+    JSON.stringify({
+      lang: "en",
+      title: "Observations",
+      sections: [{ title: "Discussion", slide: 0, t: 0, paragraphs: [{ t: 0, text: "A field note." }] }],
+    }),
+  );
+  const stored = await device.ctx.files.put(bytes, "application/json");
+  const file = device.files.get(stored.cid);
+  if (file) file.state = "sent";
+  const agenda = [{ at, title: "Fieldwork", by: speaker, who: "Alice" }];
+  if (panel) agenda.push({ at: at + 1000, title: "Results", by: guest, who: "Bob" });
+  device.seed(desk, { type: "ev/event", key: "talk", to: city, body: { ...event("Session"), agenda } });
+  device.seed(desk, {
+    type: "arc/article",
+    key: "talk:en",
+    to: city,
+    body: { kind: "recap", work: "talk", title: "Observations", event: desk + "~talk", lang: "en", file: stored.cid, size: stored.size },
+  });
+  const snapshot = async (who: string) => {
+    const receive = vi.fn<(data: Portfolio) => void>();
+    const stop = model.watchPortfolio(who, receive);
+    await vi.waitFor(() => expect(receive).toHaveBeenCalled());
+    stop();
+    return receive.mock.lastCall?.[0].events[0]?.articles.length;
+  };
+  expect(await snapshot(speaker)).toBe(panel ? 0 : 1);
+  if (panel) expect(await snapshot(guest)).toBe(0);
+  const correction = { type: "arc/sharer", key: archiveCreatorKey(desk + "~talk:en", true), to: city };
+  device.seed(desk, { ...correction, at: at + 1000, body: { credits: { creator: [{ name: "Alice", roleName: "Speaker" }] } } });
+  expect(await snapshot(speaker)).toBe(0);
+  device.seed(desk, {
+    ...correction,
+    at: at + 2000,
+    body: { credits: { creator: [{ did: speaker, name: "Alice", roleName: "Speaker" }] } },
+  });
+  expect(await snapshot(speaker)).toBe(1);
+  if (panel) expect(await snapshot(guest)).toBe(0);
+  device.seed(desk, { ...correction, at: at + 3000, body: { credits: {} } });
+  expect(await snapshot(speaker)).toBe(0);
+  if (panel) expect(await snapshot(guest)).toBe(0);
   device.dispose();
 });
 
@@ -482,6 +524,7 @@ test("slide-less Recaps resolve room photos without deck or dummy captions while
     JSON.stringify({
       lang: "en",
       title: "Why Cool Rooms Deepen Slow-Wave Sleep",
+      subtitle: "Two measurements",
       lead: "Core heat loss mechanisms from the evening roundtable.",
       sections: [
         {
@@ -558,7 +601,12 @@ test("slide-less Recaps resolve room photos without deck or dummy captions while
 
   expect(portfolio.articles[0]).not.toHaveProperty("editorial");
   const recapSummary = portfolio.events[0]?.articles[0];
-  expect(recapSummary).toMatchObject({ title: "Why Cool Rooms Deepen Slow-Wave Sleep", editorial: true });
+  expect(recapSummary).toMatchObject({
+    subtitle: "Two measurements",
+    lead: "Core heat loss mechanisms from the evening roundtable.",
+    title: "Why Cool Rooms Deepen Slow-Wave Sleep",
+    editorial: true,
+  });
 
   const recapContent = await access.read(recapSummary?.id ?? "");
   expect(recapContent).toMatchObject({
@@ -574,10 +622,7 @@ test("slide-less Recaps resolve room photos without deck or dummy captions while
     },
     attribution: {
       editorial: true,
-      credits: [
-        { name: "Alice", role: "speaker", owner: true },
-        { name: "Bob", role: "editor" },
-      ],
+      credits: [{ name: "Alice", role: "speaker", owner: true }],
     },
   });
 
@@ -664,7 +709,7 @@ test("propagates hero cover and lead/about summary into portfolio items and clas
       size: storedRecap.size,
       cover: { cid: storedCover.cid, type: "image/png", size: storedCover.size, w: 1400, h: 788 },
       creator: [
-        { name: "Tom Sanderson", roleName: "Speaker" },
+        { did: speaker, name: "Tom Sanderson", roleName: "Speaker" },
         { did: editor, name: "Desk", roleName: "Editor" },
       ],
     },

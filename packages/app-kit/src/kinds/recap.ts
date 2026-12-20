@@ -1,4 +1,3 @@
-import { resolveCityDid } from "@pol/contract/city";
 import { recordSlug } from "@pol/contract/routes";
 import { sha256, toHex, utf8 } from "@pol/zu";
 import { type Infer, s } from "../schema.ts";
@@ -9,7 +8,6 @@ import {
   type CreatorCredits,
   classifyCreatorRole,
   isCitySelfCredit,
-  isCreatorDid,
   pruneAgentCollaborators,
 } from "./creator.ts";
 import { manuscriptSubtitle, RECAP_SUBTITLE_MAX } from "./manuscript.ts";
@@ -19,13 +17,11 @@ export function recapSpeakerCredits(names: readonly string[] | undefined, view: 
   for (const value of names ?? []) {
     const name = value.trim().replace(/\s+/gu, " ");
     if (!name || name.length > 160 || /^(?:did:|https?:)/iu.test(name) || isCitySelfCredit({ name }, view)) continue;
-    const key = name.normalize("NFKC").toLowerCase();
+    const key = name;
     if (!speakers.has(key)) speakers.set(key, { name, roleName: CREATOR_ROLE_LABELS.speaker });
   }
   return [...speakers.values()];
 }
-
-const speakerKey = (name?: string) => name?.trim().normalize("NFKC").replace(/\s+/gu, " ").toLowerCase();
 
 export function resolveRecapCredits(
   base: CreatorCredits,
@@ -35,7 +31,9 @@ export function resolveRecapCredits(
 ): CreatorCredits {
   const usable = (person: Creator) =>
     person.type !== "Organization" && !isCitySelfCredit(person, city) && Boolean(person.did || person.name?.trim());
-  const deckSpeakers = (deck?.creator ?? []).filter((person) => usable(person) && classifyCreatorRole(person.roleName) === "speaker");
+  const deckSpeakers = (deck?.creator ?? []).filter(
+    (person) => usable(person) && classifyCreatorRole(person.roleName, "speaker") === "speaker",
+  );
   const performers = (agenda ?? []).filter(usable);
   const own = (base.creator ?? []).filter((person) => !isCitySelfCredit(person, city));
   const hasCredit = own.some((person) => {
@@ -43,25 +41,7 @@ export function resolveRecapCredits(
     return role === "speaker" || role === "author";
   });
   const fallback = hasCredit ? [] : deckSpeakers.length ? deckSpeakers : performers.length === 1 ? performers : [];
-  const ids = new Map<string, string | null>();
-  for (const person of [...deckSpeakers, ...performers]) {
-    const key = speakerKey(person.name);
-    if (!key || !person.did || !isCreatorDid(person.did)) continue;
-    const prior = ids.get(key);
-    if (prior === undefined) ids.set(key, person.did);
-    else if (prior && resolveCityDid(city, prior) !== resolveCityDid(city, person.did)) ids.set(key, null);
-  }
-  const creator: Creator[] = [];
-  const seen = new Set<string>();
-  for (const person of [...fallback.map((p) => ({ ...p, roleName: CREATOR_ROLE_LABELS.speaker })), ...own]) {
-    const role = classifyCreatorRole(person.roleName);
-    const name = speakerKey(person.name);
-    const did = person.did ?? (role === "speaker" && name ? ids.get(name) : undefined);
-    const key = JSON.stringify([role, did ? resolveCityDid(city, did) : name]);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    creator.push(did && !person.did ? { ...person, did } : person);
-  }
+  const creator = [...fallback.map((person) => ({ ...person, roleName: CREATOR_ROLE_LABELS.speaker })), ...own];
   const creditText = base.creditText ?? deck?.creditText;
   const { creator: _stored, ...credits } = base;
   return pruneAgentCollaborators({ ...credits, ...(creator.length ? { creator } : {}), ...(creditText ? { creditText } : {}) });
@@ -199,11 +179,12 @@ export const RecapCaptionLine = s.object({
   sp: s.optional(s.string(120)),
   text: s.string(4000),
 });
+export const RecapSpeakers = s.array(s.text(160), 12);
 export const RecapEdition = s.object({
   edition: s.optional(s.oneOf("story", "manuscript")),
   workKind: s.optional(s.oneOf("recap", "article")),
   eventRef: s.optional(s.string(600)),
-  speakers: s.optional(s.array(s.text(160), 12)),
+  speakers: s.optional(RecapSpeakers),
   lang: s.optional(s.string(35)),
   verbatim: s.optional(s.boolean()),
   cueTimes: s.optional(s.array(s.int(), 24_000)),
