@@ -1,7 +1,7 @@
 import { cell } from "@pol/app-kit";
 import { checkCommandSchemas, checkCommandsOffline } from "@pol/app-kit/testing";
 import { expect, test, vi } from "vitest";
-import { boardModel } from "../src/index.ts";
+import { boardModel } from "../src/model.ts";
 import { board, city, me } from "./data.ts";
 
 function setup() {

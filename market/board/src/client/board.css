@@ -1,6 +1,6 @@
 .cb {
-  --cb-teal: light-dark(#14645b, #91dec9);
-  --cb-warn: light-dark(#99551b, #fbc485);
+  --cb-teal: color-mix(in srgb, var(--ui-ok) 55%, var(--ui-accent));
+  --cb-warn: color-mix(in srgb, var(--ui-clay) 64%, var(--ui-ink));
   --cb-light: color-mix(in srgb, var(--cb-teal) 10%, var(--ui-raised));
   color: var(--ui-ink);
   container: board / inline-size;
@@ -30,8 +30,8 @@
 .cb :is(button,.cb-confirm summary):hover{background-color:var(--ui-hover)}
 .cb :is(button,input,select,summary,textarea,a):focus-visible{outline:2px solid var(--ui-focus);outline-offset:2px}
 .cb button:disabled,.cb fieldset:disabled{opacity:.58;cursor:default}
-.cb .cb-cta,.cb .cb-confirm summary.cb-cta{color:#fff;background-color:#165f56}
-.cb .cb-cta:hover,.cb .cb-confirm summary.cb-cta:hover{background:#114943}
+.cb .cb-cta,.cb .cb-confirm summary.cb-cta{color:var(--ui-on-accent);background-color:var(--ui-accent)}
+.cb .cb-cta:hover,.cb .cb-confirm summary.cb-cta:hover{background:color-mix(in srgb,var(--ui-accent) 88%,var(--ui-ink))}
 .cb .cb-danger,.cb .cb-confirm summary.cb-danger{color:var(--ui-danger);background:color-mix(in srgb,var(--ui-danger) 9%,transparent)}
 .cb summary{font-weight:600;cursor:pointer;color:var(--cb-teal)}
 .cb .cb-confirm summary{list-style:none}

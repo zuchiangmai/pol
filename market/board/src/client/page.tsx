@@ -1,7 +1,7 @@
-import type { MainProps, Source } from "@pol/ui";
+import type { MainProps, Source, SourceHook } from "@pol/ui";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import type { BoardState } from "../index.ts";
+import type { BoardState } from "../model.ts";
 import { Agents, Costs } from "./agents.tsx";
 import { Rules } from "./rules.tsx";
 import { type Commands, type Panel, waiting } from "./shared.tsx";
@@ -9,14 +9,19 @@ import { TaskDetails, Work } from "./tasks.tsx";
 import "./board.css";
 
 export interface Face {
-  readonly hooks: { readonly state: Source<BoardState> };
+  readonly hooks: { readonly state: Source<BoardState>; readonly foreground: Source<boolean> };
   readonly commands: Commands;
 }
-export type BoardProps = MainProps<Face, "board">;
+export type BoardProps = MainProps<Face, "board"> & {
+  readonly useStore?: SourceHook<{ tab: string }>;
+  readonly actions?: { selectTab(tab: string): void };
+};
 const POLL_MS = 10000;
 export function BoardPage(props: BoardProps): ReactNode {
   const { useState: read, useCity, renderFactorySlot, go, t } = props;
   const state = read((s) => s);
+  const foreground = props.useForeground((value) => value);
+  const selected = props.useStore?.((state) => state.tab);
   const readOnly = useCity((city) => city.closed !== undefined);
   const title = t("City Board");
   const fallback = <PageBar title={title} picture={null} back={{ label: t("Back to Home"), go: () => go("/") }} />;
@@ -25,22 +30,44 @@ export function BoardPage(props: BoardProps): ReactNode {
       {renderFactorySlot("city.bar", { title, picture: { app: { icon: "p-pinax", color: "teal" } } }, { fallback }) ?? fallback}
       {renderFactorySlot("city.line", {})}
       {state.scope ? (
-        <Board key={state.scope} state={state} readOnly={readOnly} commands={props.commands} sub={props.sub} go={go} t={t} />
+        <Board
+          key={state.scope}
+          foreground={foreground}
+          selected={selected}
+          selectTab={props.actions?.selectTab}
+          state={state}
+          readOnly={readOnly}
+          commands={props.commands}
+          sub={props.sub}
+          go={go}
+          t={t}
+        />
       ) : null}
     </div>
   );
 }
 
 export function Board({
+  foreground = true,
+  selected,
+  selectTab,
   state,
   readOnly,
   commands,
   sub,
   go,
   t,
-}: Pick<BoardProps, "commands" | "go" | "sub" | "t"> & { state: BoardState; readOnly: boolean }) {
+}: Pick<BoardProps, "commands" | "go" | "sub" | "t"> & {
+  state: BoardState;
+  readOnly: boolean;
+  foreground?: boolean;
+  selected?: string | undefined;
+  selectTab?: ((tab: string) => void) | undefined;
+}) {
   const { board } = state;
-  const [tab, changeTab] = useState("inbox");
+  const [localTab, setLocal] = useState("inbox");
+  const tab = selected ?? localTab;
+  const changeTab = selectTab ?? setLocal;
   const [id, open] = useState(() => new URLSearchParams(sub.split("?")[1] ?? "").get("task") ?? "");
   const [busy, setBusy] = useState(false);
   const [notice, say] = useState("");
@@ -56,17 +83,11 @@ export function Board({
     }
   }, [commands, state.scope]);
   useEffect(() => {
+    if (!foreground) return;
     void refresh();
-    const wake = () => {
-      if (document.visibilityState !== "hidden") void refresh();
-    };
-    const timer = setInterval(wake, POLL_MS);
-    document.addEventListener("visibilitychange", wake);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", wake);
-    };
-  }, [refresh]);
+    const timer = setInterval(() => void refresh(), POLL_MS);
+    return () => clearInterval(timer);
+  }, [foreground, refresh]);
   const run: Panel["run"] = async (call, after) => {
     setBusy(true);
     say("");

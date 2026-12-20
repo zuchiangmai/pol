@@ -2,7 +2,7 @@ import type { BoardRule, BoardSnapshot, RuleInput } from "@pol/contract/svc/work
 import { useState } from "react";
 import { agentName, Badge, Confirm, Evidence, field, money, next, owner, type Panel, type T, target } from "./shared.tsx";
 
-export function Stages({ board, rule, t }: { board: BoardSnapshot; rule: RuleInput; t: T }) {
+function Stages({ board, rule, t }: { board: BoardSnapshot; rule: RuleInput; t: T }) {
   const stages = [
     { id: "materials", text: agentName(board, rule.agentId) },
     { id: "match", text: agentName(board, rule.reviewerId) },

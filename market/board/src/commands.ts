@@ -34,7 +34,7 @@ export function boardCommands(ops: BoardOps) {
       effect: "write" as const,
       args,
       ret,
-      ...(confirm ? { confirm: true as const } : {}),
+      confirm: confirm ? (true as const) : undefined,
       run: (input: A, env?: CommandRunContext): Promise<ActionOutcome<Result>> => {
         if (confirm && "confirmed" in input && !input.confirmed)
           return Promise.resolve(refused("needs_approval", "Review this change first.", "confirmed", "Confirm the change and try again."));
