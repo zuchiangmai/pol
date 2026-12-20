@@ -32,3 +32,24 @@ test("on a device that reads the source's language, the source is the words: os'
   expect(sentence("pol-hall", src)).toBe(src);
   expect(appWords("os")(src)).toBe("Cannot reach this city.");
 });
+
+test.each([
+  ["zh-Hans", "回顾稿", "导入"],
+  ["zh-Hant", "回顧稿", "導入"],
+  ["zh-Hant-HK", "回顧稿", "導入"],
+])("uses the same Recap and Replay names across %s apps", async (locale, recap, importVerb) => {
+  await applyLanguages([locale]);
+  for (const app of ["archive", "plaza", "garden", "post", "demos", "podcast"]) {
+    const t = appWords(app);
+    expect(t("Recap")).toBe(recap);
+    expect(t("Replay")).toBe("回放");
+  }
+  const post = appWords("post");
+  expect(post("Import Recap")).toBe(importVerb + recap);
+  expect(post("Search replays, recaps, quotes…")).toContain(`回放、${recap}`);
+  const demos = appWords("demos");
+  expect(demos("Generate Recap")).toBe(`生成${recap}`);
+  expect(demos("Create Replay")).toContain("回放");
+  expect(demos("Prepare Recap")).toContain(recap);
+  expect(demos("Check the Recap, slide numbers and recording times.")).toContain(recap);
+});

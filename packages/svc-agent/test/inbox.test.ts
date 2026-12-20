@@ -667,6 +667,8 @@ test("the editor keeps conversation language separate from tools, source materia
   expect(h.systems[0]).toContain("plan titles");
   expect(h.systems[0]).toContain("progress updates");
   expect(h.systems[0]).toContain("deliverable language");
+  expect(h.systems[0]).toContain("回顾稿");
+  expect(h.systems[0]).toContain("回放");
   expect(h.store.getJob(job)?.ask).toBe(ask);
 });
 

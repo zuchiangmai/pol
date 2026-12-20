@@ -255,7 +255,7 @@ ${readerStyle(READER_CSS)}</style>
   const navLabel = () => tr("Events", "活动", "กิจกรรม"),
     articlesLabel = () => tr("Articles", "文章", "บทความ");
   const unitLabel = () => tr("Article", "文章", "บทความ"),
-    recapLabel = () => tr("Recap", "整理稿", "บทสรุป"),
+    recapLabel = () => tr("Recap", "回顾稿", "บทสรุป"),
     eventLabel = () => tr("Event", "活动", "กิจกรรม");
   const arrow =
     '<svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M2 10h15m-6-6 6 6-6 6" stroke="currentColor" stroke-linejoin="round" stroke-width="1.5"/></svg>';
@@ -507,11 +507,11 @@ ${readerStyle(READER_CSS)}</style>
   }
   function actionText(entry) {
     if (entry.kind === "article") {
-      return entry.editorial ? tr("Read Recap", "读整理稿", "อ่านบทสรุป") : tr("Read Article", "读文章", "อ่านบทความ");
+      return entry.editorial ? tr("Read Recap", "读回顾稿", "อ่านบทสรุป") : tr("Read Article", "读文章", "อ่านบทความ");
     }
     const linked = forEvent(entry);
     if (linked) {
-      return linked.editorial ? tr("Read Recap", "读整理稿", "อ่านบทสรุป") : tr("Read Article", "读文章", "อ่านบทความ");
+      return linked.editorial ? tr("Read Recap", "读回顾稿", "อ่านบทสรุป") : tr("Read Article", "读文章", "อ่านบทความ");
     }
     if (live(entry)) return tr("Live now", "正在进行", "กำลังดำเนินการ");
     return tr("Event details", "活动详情", "รายละเอียดกิจกรรม");

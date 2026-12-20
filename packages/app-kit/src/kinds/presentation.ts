@@ -32,7 +32,7 @@ export const presentationLabel = (format: PresentationFormat) => PRESENTATIONS.f
 export type DocumentMaterialRole = "slides" | "file";
 
 const DOC_FILE_LABEL_RE =
-  /\b(?:transcript|subtitles?|captions?|minutes|recap|summary|handout|paper|worksheet|whitepaper)\b|逐字稿|字幕文稿|字幕|纪要|总结|整理稿|讲义|白皮书/iu;
+  /\b(?:transcript|subtitles?|captions?|minutes|recap|summary|handout|paper|worksheet|whitepaper)\b|逐字稿|字幕文稿|字幕|纪要|总结|回[顾顧]稿|整理稿|讲义|白皮书/iu;
 const SLIDE_LABEL_RE = /\.(?:pptx?|key)\.pdf$|\b(?:slides?|presentation|deck|pptx?|keynote)\b|课件|幻灯片/iu;
 
 export function classifyDocumentRole(input: {

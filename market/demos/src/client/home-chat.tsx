@@ -779,7 +779,10 @@ export function HomeChatStage({
                     <div key={messageKey} className="dm-provenance-block">
                       <div className="dm-provenance-line">
                         <span>
-                          {t("From Routine")} · {turn.name}
+                          {t("From Routine")} ·{" "}
+                          {turn.recapEventTitle !== undefined
+                            ? [t("Prepare Recap"), turn.recapEventTitle].filter(Boolean).join(" · ")
+                            : turn.name}
                         </span>
                         {clockLabel ? <span>· {clockLabel}</span> : null}
                       </div>

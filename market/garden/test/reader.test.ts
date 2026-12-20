@@ -400,7 +400,7 @@ test("reader distinguishes speaker, author and compiler credits and keeps editor
   expect(document.querySelector<HTMLElement>('header [data-view="articles"]')?.hidden).toBe(true);
   expect(document.querySelector<HTMLElement>('section[data-garden-portfolio="articles"]')?.hidden).toBe(true);
   expect(updates.mock.lastCall?.[0].detail.articles).toEqual([]);
-  expect(document.querySelector('main [data-open="event/talk"] [data-action]')?.textContent).toBe("读整理稿");
+  expect(document.querySelector('main [data-open="event/talk"] [data-action]')?.textContent).toBe("读回顾稿");
 
   click('main [data-open="event/talk"]');
   const dialog = document.querySelector("dialog");
@@ -424,7 +424,7 @@ test("reader distinguishes speaker, author and compiler credits and keeps editor
     },
   });
   await vi.waitFor(() => expect(document.querySelector("#reading .lb-source")?.textContent).toBe("整理自公开讲座录音"));
-  expect(document.querySelector("#reading .lb-type")?.textContent).toContain("整理稿");
+  expect(document.querySelector("#reading .lb-type")?.textContent).toContain("回顾稿");
   expect(document.querySelector('#reading .lb-by [data-role="speaker"] .lb-role')?.textContent).toBe("主讲");
   expect(document.querySelector('#reading .lb-by [data-role="speaker"] [data-garden-home]')?.textContent).toBe("Studio A");
   expect(document.querySelector('#reading .lb-by [data-role="editor"] .lb-role')?.textContent).toBe("整理者");

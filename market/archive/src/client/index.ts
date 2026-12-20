@@ -436,7 +436,7 @@ export function apply(ctx: Context): void {
       if (input.take) await model.loadTapes?.([input.take]).catch(() => undefined);
       const existingTake = input.take ? archive.getSnapshot().tapes.get(input.take) : undefined;
       const auto = existingTake && existingTake.segs.length > 0 && texts.length > 0 ? await alignSlidesToTape(texts, existingTake) : null;
-      const title = (input.title || input.doc.name.replace(/\.[^.]+$/, "")).trim().slice(0, 120) || "Replay";
+      const title = (input.title || input.doc.name.replace(/\.[^.]+$/, "")).trim().slice(0, 120) || sentence("archive", "Replay");
       const res = await cmds.addDeck({
         channel: chanId,
         title,
