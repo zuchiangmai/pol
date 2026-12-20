@@ -31,8 +31,7 @@ const closing = new Map<string, Promise<unknown>>();
 const live = new Map<string, Promise<JobControls>>();
 export class JobControls {
   private readonly changes = new Map<string, Change>();
-  private readonly records = new Map<string, Control>();
-  private readonly rows = new Map<string, AgentEventRow[]>();
+  private readonly records = new Map<string, { state: Control; rows: AgentEventRow[]; committed: Promise<void> }>();
   private readonly pi: ReturnType<typeof createControl>;
   readonly storage: Storage;
   readonly runtime: Runtime;
@@ -118,8 +117,7 @@ export class JobControls {
         for (const [key, state] of records) {
           const events = await pi.events(key, 0);
           if (events.length !== state.seq || events.some((e, i) => e.seq !== i + 1)) throw new Error("Incomplete Pi conversation history.");
-          owner.records.set(key, state);
-          owner.rows.set(key, events);
+          owner.records.set(key, { state, rows: events, committed: owner.pending });
           const job = state.job;
           const home = pi.home(key);
           if (
@@ -182,7 +180,7 @@ export class JobControls {
             if (
               !isDeepStrictEqual(records.get(legacy.job.id), { ...legacy, seq: events.length }) ||
               !isDeepStrictEqual(
-                owner.rows.get(legacy.job.id),
+                owner.records.get(legacy.job.id)?.rows,
                 events.map((e) => ({ ...e, data: JSON.stringify(JSON.parse(e.data)) })),
               )
             )
@@ -222,8 +220,15 @@ export class JobControls {
     await this.pending;
     if (this.failure) throw this.failure;
   }
+  async snapshot(id: string, after: number) {
+    const current = this.records.get(id);
+    if (!current?.state.job) return;
+    await current.committed;
+    if (this.failure) throw this.failure;
+    return { job: structuredClone(current.state.job), events: current.rows.slice(Math.max(0, after), current.state.seq) };
+  }
   get(id: string) {
-    return this.changes.get(id)?.state ?? this.records.get(id);
+    return this.changes.get(id)?.state ?? this.records.get(id)?.state;
   }
 
   jobs(city: string): AgentJobRow[] {
@@ -239,7 +244,7 @@ export class JobControls {
     const current = this.changes.get(key);
     if (current?.state) return current.state;
     const state: Control = structuredClone(
-      this.records.get(key) ?? { seq: 0, approvalSeq: 0, restoreSeq: 0, clients: [], checkpoints: [] },
+      this.records.get(key)?.state ?? { seq: 0, approvalSeq: 0, restoreSeq: 0, clients: [], checkpoints: [] },
     );
     this.changes.set(key, { key, state, events: [] });
     return state;
@@ -282,7 +287,7 @@ export class JobControls {
   }
 
   lastEvent(key: string, matches: (event: AgentEventRow) => boolean) {
-    return this.changes.get(key)?.events.findLast(matches) ?? this.rows.get(key)?.findLast(matches);
+    return this.changes.get(key)?.events.findLast(matches) ?? this.records.get(key)?.rows.findLast(matches);
   }
 
   currentTurn(key: string) {
@@ -292,24 +297,20 @@ export class JobControls {
 
   events(key: string, after: number) {
     if ((this.get(key)?.seq ?? 0) <= after) return [];
-    const rows = (this.records.get(key)?.seq ?? 0) > after ? (this.rows.get(key) ?? []).slice(Math.max(0, after)) : [];
-    return rows.concat(this.changes.get(key)?.events.filter((row) => row.seq > after) ?? []);
+    const rows = this.records.get(key)?.rows.slice(Math.max(0, after)) ?? [];
+    const pending = this.changes.get(key);
+    return pending ? rows.concat(pending.events.filter((row) => row.seq > after)) : rows;
   }
 
   rollback() {
     this.changes.clear();
   }
 
-  flush() {
+  flush(host?: DatabaseSync) {
+    if (this.changes.size && this.failure) throw this.failure;
+    host?.exec("commit");
     if (!this.changes.size) return;
-    if (this.failure) throw this.failure;
     const changes = [...this.changes.values()];
-    for (const { key, state, events } of changes) {
-      this.records.set(key, state);
-      const rows = this.rows.get(key) ?? [];
-      rows.push(...events);
-      this.rows.set(key, rows);
-    }
     this.changes.clear();
     this.pending = this.pending
       .then(async () => {
@@ -318,5 +319,10 @@ export class JobControls {
       .catch((error) => {
         this.failure = error;
       });
+    for (const { key, state, events } of changes) {
+      const rows = this.records.get(key)?.rows ?? [];
+      rows.push(...events);
+      this.records.set(key, { state, rows, committed: this.pending });
+    }
   }
 }

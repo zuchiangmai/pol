@@ -997,8 +997,9 @@ export class AgentStore {
   }
 
   async transcript(job: AgentJobRow, after = 0) {
-    const events = this.eventsAfter(job.id, after);
-    return readTranscript(job, events, await this.openDurableStorage());
+    const frame = await this.controls.snapshot(job.id, after);
+    if (!frame || frame.job.city !== job.city || frame.job.owner !== job.owner) throw new SvcFailure("none", "Conversation unavailable.");
+    return readTranscript(frame.job, frame.events.map(publicEvent), this.controls.storage);
   }
 
   async draftAttempts(jobId: string) {
@@ -2943,12 +2944,11 @@ export class AgentStore {
     let out: T;
     try {
       out = work();
-      this.controls.flush();
-      this.db.exec("commit");
+      this.controls.flush(this.db);
     } catch (err) {
       this.changedRoutines.clear();
       this.controls.rollback();
-      this.db.exec("rollback");
+      if (this.db.isTransaction) this.db.exec("rollback");
       throw err;
     }
     if (this.changedRoutines.size) {

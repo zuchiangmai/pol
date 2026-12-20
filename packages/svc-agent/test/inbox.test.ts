@@ -341,6 +341,61 @@ test("a subscription catches up by cursor after disconnect, folds writes and sto
   expect((await resumed.next()).done).toBe(true);
 });
 
+test("an unrelated pending write cannot hold a committed conversation or its subscription", async () => {
+  const h = await mount(workspace());
+  const seed = (who: string) => h.store.createJob({ city, asker: who, slot: "main", think: false, ask: "Ready", now: 1 }).job.id;
+  const job = seed(asker);
+  const held = seed(other);
+  const db = await h.store.openDurableStorage();
+  const commit = db.commit.bind(db);
+  let release!: () => void;
+  const block = new Promise<void>((done) => {
+    release = done;
+  });
+  db.commit = async (...args) => {
+    await block;
+    return commit(...args);
+  };
+  const controller = new AbortController();
+  try {
+    h.store.appendEvent(held, "user", { text: "Pending" }, 2);
+    const stream = h.provider.watch?.("get", { job }, { asker, to: city }, controller.signal)[Symbol.asyncIterator]();
+    if (!stream) throw new Error("Missing stream");
+    const reads = Promise.all([stream.next().then((r) => r.value), h.provider.call("get", { job }, { asker, to: city })]);
+    const ready = await Promise.race([reads, new Promise<void>((done) => setImmediate(done))]);
+    expect(ready).toMatchObject(Array(2).fill({ job, events: [{ kind: "user", seq: 1 }] }));
+    await stream.return?.();
+  } finally {
+    controller.abort();
+    release();
+    await h.store.persist();
+    db.commit = commit;
+  }
+});
+
+test("a rejected host commit leaves no Pi display record on disk or in the live read model", async () => {
+  const root = workspace();
+  const h = await mount(root);
+  const { job } = h.store.createJob({ city, asker, slot: "main", think: false, ask: "Initial", now: 1 });
+  await h.store.persist();
+  const exec = DatabaseSync.prototype.exec;
+  const blocker = vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (this: DatabaseSync, sql) {
+    if (sql === "commit") throw new Error("Host commit rejected");
+    return exec.call(this, sql);
+  });
+  try {
+    expect(() => h.store.appendEvent(job.id, "user", { text: "Uncommitted" }, 2)).toThrow("Host commit rejected");
+  } finally {
+    blocker.mockRestore();
+  }
+  await h.store.persist();
+  const live = await h.runner.get(asker, job.id);
+  await h.close();
+  const cold = await mount(root);
+  expect(live.events.map((e) => e.seq)).toEqual([1]);
+  expect(cold.store.eventsAfter(job.id, 0).some((e) => e.data.includes("Uncommitted"))).toBe(false);
+});
+
 test("get and watch publish the captured Pi commit even while a later append is held", async () => {
   const h = await mount(workspace());
   const {
