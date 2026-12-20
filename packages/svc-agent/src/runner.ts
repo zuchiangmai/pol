@@ -3076,50 +3076,43 @@ export class AgentRunner {
     }
 
     if (signal?.aborted || this.isTurnStopped(this.active.get(job.id))) return;
-    this.store.saveCheckpointState(job.id, record.seq, {
-      ...(convId !== undefined ? { conversationId: Number(convId) } : {}),
-      ...(entryId !== undefined ? { entryId } : {}),
-      plan: job.plan,
-      deliverables: job.deliverables,
-      ...(job.textRef ? { textRef: job.textRef } : job.text !== undefined ? { text: job.text } : {}),
-      workspaceArchive,
-      ...(workspaceSeq === undefined ? { workspaceUnavailable: true } : !workspaceArchive ? { workspaceSeq } : {}),
+    this.store.transaction(() => {
+      this.store.saveCheckpointState(job.id, record.seq, {
+        ...(convId !== undefined ? { conversationId: Number(convId) } : {}),
+        ...(entryId !== undefined ? { entryId } : {}),
+        plan: job.plan,
+        deliverables: job.deliverables,
+        ...(job.textRef ? { textRef: job.textRef } : job.text !== undefined ? { text: job.text } : {}),
+        workspaceArchive,
+        ...(workspaceSeq === undefined ? { workspaceUnavailable: true } : !workspaceArchive ? { workspaceSeq } : {}),
+      });
+      const selected = workspaceSeq === undefined && inherited != null ? previous : record.seq;
+      this.store.selectWorkspace(job.id, selected ?? record.seq);
+      const references = new Map<number, number>();
+      for (const { seq } of [...job.checkpoints, record]) {
+        const ref = this.store.getCheckpointState(job.id, seq)?.workspaceSeq;
+        if (typeof ref === "number") references.set(seq, ref);
+      }
+      const kept = this.checkpoints.prune(this.city, job.owner, job.id, DEFAULT_CHECKPOINT_KEEP_COUNT, selected, references);
+      this.store.pruneCheckpointStates(
+        job.id,
+        kept.map((c) => c.seq),
+      );
+      this.store.updateJob(job.id, { checkpoints: kept, updatedAt: at });
+      this.store.appendEvent(job.id, "checkpoint", { seq: record.seq, label: record.label, bytes: record.bytes }, at);
+      if (job.bot && this.sharesBotWorkspace(job) && (!deferredForPeer || sharedCompSeq !== undefined)) {
+        this.store.upsertBotHead({
+          city: this.city,
+          owner: job.owner,
+          bot: job.bot,
+          latestCkptJobId: job.id,
+          latestCkptSeq: selected ?? record.seq,
+          latestCkptBytes: fileVersion?.bytes ?? 0,
+          updatedAt: at,
+        });
+      }
     });
     if (turn) turn.unsavedFiles = workspaceSeq === undefined;
-    const selected = workspaceSeq === undefined && inherited != null ? previous : record.seq;
-    this.store.selectWorkspace(job.id, selected ?? record.seq);
-    const references = new Map<number, number>();
-    for (const { seq } of [...job.checkpoints, record]) {
-      const ref = this.store.getCheckpointState(job.id, seq)?.workspaceSeq;
-      if (typeof ref === "number") references.set(seq, ref);
-    }
-    const kept = this.checkpoints.prune(this.city, job.owner, job.id, DEFAULT_CHECKPOINT_KEEP_COUNT, selected, references);
-    this.store.pruneCheckpointStates(
-      job.id,
-      kept.map((c) => c.seq),
-    );
-    this.store.updateJob(job.id, { checkpoints: kept, updatedAt: at });
-    this.store.appendEvent(
-      job.id,
-      "checkpoint",
-      {
-        seq: record.seq,
-        label: record.label,
-        bytes: record.bytes,
-      },
-      at,
-    );
-    if (job.bot && this.sharesBotWorkspace(job) && (!deferredForPeer || sharedCompSeq !== undefined)) {
-      this.store.upsertBotHead({
-        city: this.city,
-        owner: job.owner,
-        bot: job.bot,
-        latestCkptJobId: job.id,
-        latestCkptSeq: selected ?? record.seq,
-        latestCkptBytes: fileVersion?.bytes ?? 0,
-        updatedAt: at,
-      });
-    }
     turn?.timing.mark("saved", {
       operation: deferredForPeer ? "deferred" : (used && !skipCleanExport) || workspaceArchive ? "archive" : "reference",
       bytes: record.bytes,
@@ -5037,8 +5030,7 @@ export class AgentRunner {
         });
       }
     }
-    const last = inputs.at(-1);
-    if (!last) return;
+    if (!inputs.length) return;
     source.hadSteer = true;
     turn.toolRepeat = undefined;
     const ctx = withAbortSignal(controller.signal, BACKGROUND_CONTEXT);
@@ -5070,7 +5062,6 @@ export class AgentRunner {
           );
           source.pendingImages?.delete(seq);
         }
-        if (!this.isTurnStopped(turn)) this.store.updateJob(jobId, { submittedEventSeq: last.seq, updatedAt: this.now() });
       } catch (err) {
         if (controller.signal.aborted || this.disposed) return;
         controller.abort(
@@ -6072,8 +6063,6 @@ export class AgentRunner {
         const waiting = withAbortSignal(AbortSignal.any([activeTurn.controller.signal, activeTurn.parked.signal]), BACKGROUND_CONTEXT);
 
         const acceptSteers = (seq = latestJob.submittedEventSeq) => {
-          if (seq > latestJob.submittedEventSeq && !this.isTurnStopped(activeTurn))
-            this.store.updateJob(job.id, { submittedEventSeq: seq, updatedAt: this.now() });
           activeTurn.conv = conv;
           if ((item.hadSteer || item.approvalWake || item.recovered) && this.store.maxEventSeq(job.id) > seq)
             this.admitSteers(activeTurn, conv);

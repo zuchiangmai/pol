@@ -18,6 +18,7 @@ import { projectHomeTurns } from "../../../market/demos/src/turns.ts";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
 import { HostAttachmentStore } from "../src/deck-audio.ts";
+import { ThreadDoc } from "../src/pi-control.ts";
 import { PolSessionMetaDoc } from "../src/pi-extensions.ts";
 import * as recapSources from "../src/recap-sources.ts";
 import { buildSystemPrompt } from "../src/roles.ts";
@@ -341,7 +342,7 @@ test("a subscription catches up by cursor after disconnect, folds writes and sto
   expect((await resumed.next()).done).toBe(true);
 });
 
-test("an unrelated pending write cannot hold a committed conversation or its subscription", async () => {
+test.each(["other conversation", "private memory"])("a pending write for %s cannot hold a visible frame", async (scope) => {
   const h = await mount(workspace());
   const seed = (who: string) => h.store.createJob({ city, asker: who, slot: "main", think: false, ask: "Ready", now: 1 }).job.id;
   const job = seed(asker);
@@ -358,12 +359,14 @@ test("an unrelated pending write cannot hold a committed conversation or its sub
   };
   const controller = new AbortController();
   try {
-    h.store.appendEvent(held, "user", { text: "Pending" }, 2);
+    if (scope === "private memory") h.store.turnEnvelopes.sealOrReplay(job, 0, () => "Hidden");
+    else h.store.appendEvent(held, "user", { text: "Pending" }, 2);
     const stream = h.provider.watch?.("get", { job }, { asker, to: city }, controller.signal)[Symbol.asyncIterator]();
     if (!stream) throw new Error("Missing stream");
     const reads = Promise.all([stream.next().then((r) => r.value), h.provider.call("get", { job }, { asker, to: city })]);
     const ready = await Promise.race([reads, new Promise<void>((done) => setImmediate(done))]);
     expect(ready).toMatchObject(Array(2).fill({ job, events: [{ kind: "user", seq: 1 }] }));
+    expect(JSON.stringify(ready)).not.toContain("Hidden");
     await stream.return?.();
   } finally {
     controller.abort();
@@ -2217,12 +2220,20 @@ test.each([{ plugins: [] }, { plugins: ["garden"] }])(
 test("a new host chat commits its model, owner and request together and delivers the settled answer", async () => {
   const h = await mount(workspace());
   const bindings: boolean[] = [];
+  const duplicateWrites: unknown[] = [];
+  let checkpoints = 0;
   const reopened = vi.spyOn(h.store.runtime.harness, "submission");
   const answers = new Set<number>();
   const observation = h.store.runtime.harness.observeCommits({
     advance: ({ changes }) => {
       for (const c of changes) {
         if (c.type === "submission" && c.value.type === "input" && c.value.status === "done") answers.add(c.value.answer);
+        if (c.type === "document" && c.kind === "change" && c.record.kind === ThreadDoc.definition.kind) {
+          const job = asObject(asObject(c.value.state)?.job);
+          const state = asObject(c.value.state);
+          if (job?.submittedEventSeq === 1 && job.stepsUsed === 0 && !state?.envelopes) duplicateWrites.push(job.state);
+          if (Array.isArray(state?.checkpoints) && state.checkpoints.length && job?.state === "running") checkpoints++;
+        }
         if (c.type !== "document" || c.kind !== "change" || c.record.kind !== PolSessionMetaDoc.definition.kind) continue;
         const admission = asObject(c.value.admission);
         const configured = changes.some((d) => d.type === "document" && d.record.kind === AgentDoc.definition.kind);
@@ -2239,6 +2250,9 @@ test("a new host chat commits its model, owner and request together and delivers
     const view = await h.runner.get(asker, job);
     expect(view.job).toMatchObject({ state: "done", text: "Done Read the schedule" });
     expect(bindings).toEqual([true]);
+    expect(duplicateWrites).toEqual([]);
+    expect(view.job.submittedEventSeq).toBe(1);
+    expect(checkpoints).toBe(1);
     expect(reopened).not.toHaveBeenCalled();
     expect(answers.size).toBe(1);
     expect(view.events.filter((e) => e.kind === "assistant").map((e) => JSON.parse(e.data).entryId)).toEqual([...answers]);

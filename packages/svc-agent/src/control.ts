@@ -17,7 +17,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { isShortTextTool, toolResultReference } from "./ledger.ts";
 import { backupLegacyJobs, dropLegacyJobs, legacyReferences, readLegacyJobs } from "./legacy-agent.ts";
 import { type Change, type Control, createControl } from "./pi-control.ts";
-import { PolSessionMetaDoc, submissionKey } from "./pi-extensions.ts";
+import { PolSessionMetaDoc, type PolSessionMetaState, submissionKey } from "./pi-extensions.ts";
 import type { AgentEventRow, AgentJobRow } from "./store.ts";
 
 type Runtime = {
@@ -91,6 +91,16 @@ export class JobControls {
     );
     runtime = { registry, harness, interrupted: new Map() };
     const owner = new JobControls(storage, runtime);
+    harness.observeCommits({
+      advance: ({ changes }) => {
+        for (const change of changes) {
+          if (change.type !== "document" || change.kind !== "change" || change.record.kind !== PolSessionMetaDoc.definition.kind) continue;
+          const scope = change.record.scope;
+          if (scope.kind === "conversation") owner.projectAdmission(scope.conversationId, change.value as PolSessionMetaState);
+        }
+      },
+      end: () => {},
+    });
     const closed = harness.closed;
     harness.subscribeClose(() => {
       owner.closed = true;
@@ -143,6 +153,7 @@ export class JobControls {
                 input.requestId !== submissionKey(key, seq ?? job.taskId, input.type)
               )
                 throw new Error("Invalid Pi submission binding.");
+              owner.projectAdmission(home, meta);
               runtime.interrupted.set(key, { turn: job.taskId, seq, input, foreground: meta.foreground !== false });
               if (input.status === "done" || input.status === "placed") {
                 const projected = new Set(
@@ -203,6 +214,16 @@ export class JobControls {
     }
   }
 
+  private projectAdmission(conversation: number, { jobId, admission }: PolSessionMetaState) {
+    if (!jobId || !admission?.seq) return;
+    const record = this.records.get(jobId);
+    const job = record?.state.job;
+    if (!record || !job || job.conversationId !== conversation || job.taskId !== admission.turn || job.submittedEventSeq >= admission.seq)
+      return;
+    const state = { ...record.state, job: { ...job, submittedEventSeq: admission.seq } };
+    this.records.set(jobId, { ...record, state });
+  }
+
   async release() {
     if (--this.users > 0) return;
     try {
@@ -244,9 +265,10 @@ export class JobControls {
   edit(key: string) {
     const current = this.changes.get(key);
     if (current?.state) return current.state;
-    const state: Control = structuredClone(
-      this.records.get(key)?.state ?? { seq: 0, approvalSeq: 0, restoreSeq: 0, clients: [], checkpoints: [] },
-    );
+    const saved = this.records.get(key)?.state;
+    const state: Control = saved
+      ? { ...saved, clients: [...saved.clients], ...(saved.envelopes && { envelopes: { ...saved.envelopes } }) }
+      : { seq: 0, approvalSeq: 0, restoreSeq: 0, clients: [], checkpoints: [] };
     this.changes.set(key, { key, state, events: [] });
     return state;
   }
@@ -325,9 +347,11 @@ export class JobControls {
         this.failure = error;
       });
     for (const { key, state, events } of changes) {
-      const rows = this.records.get(key)?.rows ?? [];
+      const previous = this.records.get(key);
+      const rows = previous?.rows ?? [];
       rows.push(...events);
-      this.records.set(key, { state, rows, committed: this.pending });
+      const committed = previous && !events.length && previous.state.job === state.job ? previous.committed : this.pending;
+      this.records.set(key, { state, rows, committed });
     }
   }
 }
