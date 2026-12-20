@@ -1253,7 +1253,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   ctx.effect(() => {
     const sweep = () => {
       try {
-        agentBlobs.sweep(storage.now() - AGENT_BLOB_KEEP_MS);
+        agentBlobs.sweep(storage.now() - AGENT_BLOB_KEEP_MS, () => checkpoints.retainedBlobs());
       } catch (err) {
         log.warn("could not sweep unreferenced agent blobs: %s", err instanceof Error ? err.message : String(err));
       }
