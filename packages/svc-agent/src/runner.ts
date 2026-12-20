@@ -494,6 +494,22 @@ function normalizeUiLang(raw: string | undefined): string | undefined {
   }
 }
 
+function startTurn(payer: string, taskId = `tsk_${randomUUID().replace(/-/g, "").slice(0, 16)}`) {
+  return {
+    state: "queued",
+    payer,
+    taskId,
+    beginTurn: true,
+    capacityAttempts: 0,
+    retryAt: 0,
+    text: null,
+    stopReason: null,
+    error: null,
+    pending: null,
+    question: null,
+  } as const;
+}
+
 function parseFollowupInput(rawText: string, savedMode?: unknown): { readonly text: string; readonly whenBusy: "steer" | "followUp" } {
   if (savedMode === "followUp") return { text: rawText, whenBusy: "followUp" };
   const match = /^\/followup(?:\s+([\s\S]*))?$/i.exec(rawText);
@@ -4018,6 +4034,20 @@ export class AgentRunner {
     if (resetTurnMeta) delete meta.styledArticle;
   }
 
+  private async forkCheckpoint(harness: Harness, job: AgentJobRow, foreground: boolean, conversationId: number, entryId: number) {
+    const source = await harness.conversation(conversationId as ConversationId, BACKGROUND_CONTEXT);
+    if (!source) throw new SvcFailure("none", "The selected conversation is unavailable.");
+    return source.fork(
+      entryId as EntryId,
+      {
+        ownership: { kind: "ownerless" },
+        agent: this.conversationSettings(job),
+        init: (tx, id) => this.bindSession(tx, id, job, foreground, true),
+      },
+      BACKGROUND_CONTEXT,
+    );
+  }
+
   private async ensureJobConversation(
     harness: Harness,
     job: AgentJobRow,
@@ -4065,16 +4095,9 @@ export class AgentRunner {
       }
     }
 
-    const options = {
-      ownership: { kind: "ownerless" },
-      agent: agent(),
-      init: (tx: Tx, id: ConversationId) => this.bindSession(tx, id, job, foreground, resetTurnMeta || !!resolvedFork),
-    } as const;
     let conv: Conversation;
     if (resolvedFork) {
-      const source = await harness.conversation(resolvedFork.conversationId as ConversationId, BACKGROUND_CONTEXT);
-      if (!source) throw new SvcFailure("none", "The selected conversation is unavailable.");
-      conv = await source.fork(resolvedFork.entryId as EntryId, options, BACKGROUND_CONTEXT);
+      conv = await this.forkCheckpoint(harness, job, foreground, resolvedFork.conversationId, resolvedFork.entryId);
       const forkedWs = await harness.snapshot(PolWorkspaceDoc, conv.id, BACKGROUND_CONTEXT);
       if (
         typeof forkedWs?.checkpointSeq === "number" &&
@@ -4083,7 +4106,15 @@ export class AgentRunner {
       ) {
         this.store.selectWorkspace(job.id, forkedWs.checkpointSeq);
       }
-    } else conv = await harness.createConversation(options, BACKGROUND_CONTEXT);
+    } else
+      conv = await harness.createConversation(
+        {
+          ownership: { kind: "ownerless" },
+          agent: agent(),
+          init: (tx, id) => this.bindSession(tx, id, job, foreground, resetTurnMeta),
+        },
+        BACKGROUND_CONTEXT,
+      );
 
     const convNum = Number(conv.id);
     this.convToJob.set(convNum, job.id);
@@ -4461,15 +4492,9 @@ export class AgentRunner {
         };
       }
 
-      const freshTaskId = `tsk_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
       this.store.updateJob(homeJob.id, {
-        state: "queued",
-        payer: asker,
-        taskId: freshTaskId,
+        ...startTurn(asker),
         replyMode,
-        beginTurn: true,
-        capacityAttempts: 0,
-        retryAt: 0,
         queuedRoutine: bgTrigger?.kind === "routine",
         ...(cleanUiLang !== undefined ? { uiLang: cleanUiLang } : {}),
         ...(input.slot !== undefined || resolvedProfile ? { slot } : {}),
@@ -4484,11 +4509,6 @@ export class AgentRunner {
         soul: nextSoul ?? null,
         ...(input.plugins !== undefined && plugins !== undefined ? { plugins } : {}),
         ...schemas,
-        text: null,
-        stopReason: null,
-        error: null,
-        pending: null,
-        question: null,
         updatedAt: now,
       });
       if (bgTrigger) {
@@ -4761,14 +4781,8 @@ export class AgentRunner {
       return { job: job.id, state: job.state };
     }
 
-    const nextTaskId =
-      resumeSeq !== undefined
-        ? (job.taskId ?? `tsk_${randomUUID().replace(/-/g, "").slice(0, 16)}`)
-        : `tsk_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
     this.store.updateJob(job.id, {
-      state: "queued",
-      payer: asker,
-      taskId: nextTaskId,
+      ...startTurn(asker, resumeSeq !== undefined ? job.taskId : undefined),
       ...(resumeSeq === undefined
         ? {
             replyMode: this.replyMode(
@@ -4784,17 +4798,9 @@ export class AgentRunner {
             ),
           }
         : {}),
-      beginTurn: true,
-      capacityAttempts: 0,
-      retryAt: 0,
       ...(cleanUiLang !== undefined ? { uiLang: cleanUiLang } : {}),
       ...(opts?.soul !== undefined ? { soul: explicitSoul ?? null } : {}),
       ...(access ?? (opts?.pluginSchemas !== undefined ? { pluginSchemas: cleanSchemas ?? null } : {})),
-      text: null,
-      stopReason: null,
-      error: null,
-      pending: null,
-      question: null,
       updatedAt: now,
     });
     const userEv = this.store.appendEvent(
@@ -5466,6 +5472,25 @@ export class AgentRunner {
     } catch (err) {
       throw new SvcFailure("bad", err instanceof Error ? err.message : "checkpoint integrity check failed");
     }
+    const followUpAsk = input.ask?.trim();
+    const cursor = this.store.maxEventSeq(job.id);
+    const check = () => {
+      const current = this.requireAccessible(asker, job.id);
+      if (
+        current.taskId !== job.taskId ||
+        current.state !== job.state ||
+        current.cap !== job.cap ||
+        current.holder !== job.holder ||
+        this.store.maxEventSeq(job.id) !== cursor
+      )
+        throw new SvcFailure("conflict", "This conversation changed. Open the checkpoint again.");
+      if (followUpAsk) {
+        if (!this.store.workspaceReferences) this.cloudComputer();
+        this.assertCapacity(asker);
+        this.checkBudget(asker);
+      }
+    };
+    check();
     const snap = this.store.getCheckpointState(job.id, seq);
     const restoreComp = this.resolveComputerContext(job);
     if (
@@ -5477,7 +5502,7 @@ export class AgentRunner {
       this.liveSandboxSessions.delete(restoreComp.sessionId);
     }
 
-    let nextConversationId = job.conversationId;
+    let fork: Conversation | undefined;
     if (snap?.conversationId !== undefined && snap.entryId !== undefined) {
       const harness = this.ensureHarness();
       const wsSnap = await harness.snapshotAsOf(
@@ -5493,47 +5518,39 @@ export class AgentRunner {
           throw new SvcFailure("bad", "checkpoint integrity check failed");
         }
       }
-      const forked = await this.ensureJobConversation(harness, job, true, {
-        conversationId: snap.conversationId,
-        entryId: snap.entryId,
-      });
-      nextConversationId = Number(forked.id);
+      check();
+      fork = await this.forkCheckpoint(harness, job, true, snap.conversationId, snap.entryId);
     }
-
-    const followUpAsk = input.ask?.trim();
+    check();
     const now = this.now();
-    this.store.selectWorkspace(job.id, seq);
-    if (restoreComp.isTeam) {
-      this.store.setPendingBotRestore(job.id, seq, restoreComp.botId ?? null, now);
-    }
-    this.pendingBootstraps.delete(job.id);
-    this.store.turnEnvelopes.deleteJob(job.id);
-
-    if (followUpAsk) {
-      if (!this.store.workspaceReferences) this.cloudComputer();
-      this.assertCapacity(asker);
-      this.checkBudget(asker);
-      const followUp = this.store.transaction(() => {
-        this.store.updateJob(job.id, {
-          taskId: `tsk_${randomUUID().replace(/-/g, "").slice(0, 16)}`,
-          state: "queued",
-          ...access,
-          payer: asker,
-          ask: followUpAsk,
-          beginTurn: true,
-          ...(nextConversationId !== undefined ? { conversationId: nextConversationId } : {}),
-          text: null,
-          stopReason: null,
-          error: null,
-          pending: null,
-          question: null,
-          plan: snap?.plan ?? job.plan,
-          deliverables: snap?.deliverables ?? job.deliverables,
-          updatedAt: now,
-        });
-        this.store.appendEvent(job.id, "checkpoint", { restoredSeq: seq }, now);
-        return this.store.appendEvent(job.id, "user", { text: followUpAsk, restoredSeq: seq }, now);
+    const completed = Boolean(snap?.textRef || snap?.text?.trim());
+    const state = followUpAsk ? "queued" : completed ? "done" : "stopped";
+    const followUp = this.store.transaction(() => {
+      if (fork) this.store.bindConversation(job.id, Number(fork.id), now);
+      this.store.selectWorkspace(job.id, seq);
+      if (restoreComp.isTeam) this.store.setPendingBotRestore(job.id, seq, restoreComp.botId ?? null, now);
+      this.store.turnEnvelopes.deleteJob(job.id);
+      this.store.updateJob(job.id, {
+        ...(followUpAsk
+          ? { ...startTurn(asker), ...access, ask: followUpAsk }
+          : {
+              state,
+              text: snap?.textRef ?? snap?.text ?? null,
+              stopReason: completed ? null : "restored",
+              error: null,
+              pending: null,
+              question: null,
+            }),
+        plan: snap?.plan ?? job.plan,
+        deliverables: snap?.deliverables ?? job.deliverables,
+        updatedAt: now,
       });
+      this.store.appendEvent(job.id, "checkpoint", { restoredSeq: seq }, now);
+      if (followUpAsk) return this.store.appendEvent(job.id, "user", { text: followUpAsk, restoredSeq: seq }, now);
+    });
+    if (fork) this.convToJob.set(Number(fork.id), job.id);
+    this.pendingBootstraps.delete(job.id);
+    if (followUp && followUpAsk)
       this.reserveCapacity({
         jobId: job.id,
         payer: asker,
@@ -5542,26 +5559,7 @@ export class AgentRunner {
         directOwnerTurn: !input.delegated,
         isResume: false,
       });
-      return { job: job.id, state: "queued", restoredSeq: seq };
-    }
-
-    const completed = Boolean(snap?.textRef || snap?.text?.trim());
-    const state: AgentJobState = completed ? "done" : "stopped";
-    this.store.transaction(() => {
-      this.store.updateJob(job.id, {
-        state,
-        ...(nextConversationId !== undefined ? { conversationId: nextConversationId } : {}),
-        text: snap?.textRef ?? snap?.text ?? null,
-        stopReason: completed ? null : "restored",
-        error: null,
-        pending: null,
-        question: null,
-        plan: snap?.plan ?? job.plan,
-        deliverables: snap?.deliverables ?? job.deliverables,
-        updatedAt: now,
-      });
-      this.store.appendEvent(job.id, "checkpoint", { restoredSeq: seq }, now);
-    });
+    await this.store.persist();
     return { job: job.id, state, restoredSeq: seq };
   }
 

@@ -108,7 +108,7 @@ async function mount(root: string, closeSandboxOnDone = true, hasGate = true) {
     storage.close();
   }
   cleanup.push(close);
-  return { runner, store, vm, sandbox, history, faults, checkpoints, gate, close };
+  return { runner, store, vm, sandbox, history, faults, checkpoints, gate, close, meter };
 }
 
 function attachment(name: string) {
@@ -522,6 +522,43 @@ test("an empty export never replaces the last full workspace when older snapshot
   h.runner.say(asker, job, "Next");
   await h.runner.drain();
   expect(h.history.at(-1)).toEqual(["First", "Next"]);
+});
+
+test("a rejected checkpoint follow-up leaves the conversation, memory and selected workspace intact", async () => {
+  const h = await mount(workspace());
+  h.faults.chatOnly = true;
+  const { job } = h.runner.start(asker, { ask: "First" });
+  await h.runner.drain();
+  h.runner.say(asker, job, "Keep this revision");
+  await h.runner.drain();
+  h.store.turnEnvelopes.sealOrReplay(job, 9, () => "Existing memory");
+  const before = await h.store.homeConversation(job);
+  const seq = h.store.selectedWorkspace(job);
+  vi.spyOn(h.meter, "check").mockImplementationOnce(() => {
+    throw new Error("No credit");
+  });
+  await expect(h.runner.restore(asker, { job, seq: 1, ask: "Rewind" })).rejects.toThrow("No credit");
+  expect(await h.store.homeConversation(job)).toBe(before);
+  expect(h.store.getJob(job)?.conversationId).toBe(before);
+  expect(h.store.selectedWorkspace(job)).toBe(seq);
+  expect(h.store.turnEnvelopes.get(job, 9)).toBe("Existing memory");
+  h.runner.say(asker, job, "Next");
+  await h.runner.drain();
+  expect(h.history.at(-1)).toEqual(["First", "Keep this revision", "Next"]);
+});
+
+test("a checkpoint opened before a new message cannot replace the newer turn", async () => {
+  const h = await mount(workspace());
+  h.faults.chatOnly = true;
+  const { job } = h.runner.start(asker, { ask: "First" });
+  await h.runner.drain();
+  const before = await h.store.homeConversation(job);
+  const restore = h.runner.restore(asker, { job, seq: 1, ask: "Rewind" });
+  h.runner.say(asker, job, "Newer turn");
+  await expect(restore).rejects.toMatchObject({ word: "conflict" });
+  await h.runner.drain();
+  expect(await h.store.homeConversation(job)).toBe(before);
+  expect(h.history).toEqual([["First"], ["First", "Newer turn"]]);
 });
 
 test("a follow-up submitted directly from a restored checkpoint is no longer pending", async () => {
