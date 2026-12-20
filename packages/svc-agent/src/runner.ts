@@ -341,7 +341,7 @@ interface TurnInput {
   readonly promptSeq?: number;
   pendingImages?: Map<number, readonly ImageContent[]>;
   readonly isResume: boolean;
-  readonly verifiedAnswer?: EntryId;
+  readonly settledAnswer?: EntryId;
   readonly recovered?: boolean;
   approvalWake?: ApprovalWake;
   bgTriggers?: BackgroundBotTrigger[];
@@ -829,26 +829,35 @@ export class AgentRunner {
     const saved = this.store.runtime.interrupted.get(q.id);
     this.store.runtime.interrupted.delete(q.id);
     const native = saved?.turn === q.taskId ? saved : undefined;
-    const settled = native?.input.status === "done" ? native.input : undefined;
-    const admitted = native && { id: native.input.id, seq: native.seq };
-    if (!settled && q.pendingTaskId !== undefined) {
-      const approval = this.recoverApproval(q);
-      if (approval) return admitted ? { ...approval, admitted } : approval;
-    }
-    const events = this.store.eventsAfter(q.id, q.submittedEventSeq);
-    const tail = events.findLast((event) => (settled ? event.kind === "assistant" : event.kind !== "checkpoint"));
-    const answer = tail?.kind === "assistant" ? asObject(JSON.parse(tail.data)) : undefined;
-    const verified =
-      answer?.verified === true && typeof answer.entryId === "number" && (!settled || answer.entryId === settled.answer)
-        ? (answer.entryId as EntryId)
-        : undefined;
-    return {
+    const approval = native?.input.status !== "done" && q.pendingTaskId !== undefined ? this.recoverApproval(q) : undefined;
+    const base = {
       recovered: true,
       jobId: q.id,
       payer: q.payer,
-      ...(verified !== undefined ? { verifiedAnswer: verified } : {}),
-      ...(admitted ? { admitted, prompt: q.ask, isResume: verified !== undefined } : queuedInput(q, events)),
-      ...(q.queuedRoutine || native?.foreground === false ? { bgTriggers: [{ kind: "routine", eventPayload: {} }] } : {}),
+      ...(q.queuedRoutine || native?.foreground === false ? { bgTriggers: [{ kind: "routine" as const, eventPayload: {} }] } : {}),
+    };
+    if (native) {
+      const { input, seq } = native;
+      return {
+        ...base,
+        prompt: q.ask,
+        isResume: false,
+        ...approval,
+        admitted: { id: input.id, seq },
+        ...(input.status === "done" && input.type === "input" ? { settledAnswer: input.answer } : {}),
+      };
+    }
+    if (approval) return approval;
+    const events = this.store.eventsAfter(q.id, q.submittedEventSeq);
+    const tail = events.findLast((event) => event.kind !== "checkpoint");
+    const answer = tail?.kind === "assistant" ? asObject(JSON.parse(tail.data)) : undefined;
+    const pending = queuedInput(q, events);
+    return {
+      ...base,
+      ...pending,
+      ...(pending.isResume && answer?.verified === true && typeof answer.entryId === "number"
+        ? { settledAnswer: answer.entryId as EntryId }
+        : {}),
     };
   }
 
@@ -5822,7 +5831,6 @@ export class AgentRunner {
       let conv = await this.ensureJobConversation(harness, latestJob, foreground, prepRes.fallbackFork, changedMaterials, resetTurnMeta);
       await markGardenRevisionIfSelected(conv, latestJob.plugins, turnAttachments);
       const ctx = withAbortSignal(activeTurn.controller.signal, BACKGROUND_CONTEXT);
-      let verifiedEntryId: number | undefined;
       const reopening = item.recovered || item.isResume || item.approvalWake;
       const live = reopening ? (await harness.snapshot(LiveDoc, conv.id, ctx))?.run : undefined;
       const admitted = item.admitted;
@@ -5864,7 +5872,6 @@ export class AgentRunner {
               ...(msg.responseModel || msg.model ? { model: msg.responseModel ?? msg.model } : {}),
             };
             if (calls.length > 0) {
-              verifiedEntryId = undefined;
               if (rawText.length > 0) {
                 this.store.appendEvent(job.id, "assistant", { ...basePayload, durableConversation, calls: calls.length }, at);
               }
@@ -5885,7 +5892,6 @@ export class AgentRunner {
               continue;
             }
             if (msg.stopReason === "length") {
-              verifiedEntryId = undefined;
               this.store.appendEvent(
                 job.id,
                 "assistant",
@@ -5895,7 +5901,6 @@ export class AgentRunner {
               continue;
             }
             if (yieldOutcome?.ok) {
-              verifiedEntryId = numericId;
               this.store.appendEvent(
                 job.id,
                 "assistant",
@@ -5907,9 +5912,7 @@ export class AgentRunner {
                 },
                 at,
               );
-              continue;
             }
-            verifiedEntryId = undefined;
           }
         },
         end: (end) => {
@@ -5932,7 +5935,8 @@ export class AgentRunner {
           if (seq > latestJob.submittedEventSeq && !this.isTurnStopped(activeTurn))
             this.store.updateJob(job.id, { submittedEventSeq: seq, updatedAt: this.now() });
           activeTurn.conv = conv;
-          if (item.hadSteer || item.approvalWake || item.recovered) this.admitSteers(activeTurn, conv);
+          if ((item.hadSteer || item.approvalWake || item.recovered) && this.store.maxEventSeq(job.id) > seq)
+            this.admitSteers(activeTurn, conv);
         };
 
         let settledAnswerId: EntryId | undefined;
@@ -5950,10 +5954,9 @@ export class AgentRunner {
           settledAnswerId = undefined;
           unansweredReason = undefined;
 
-          if (!live && item.isResume && item.verifiedAnswer !== undefined && !changedMaterials && !item.hadSteer) {
-            settledAnswerId = item.verifiedAnswer;
-            verifiedEntryId = Number(settledAnswerId);
-            acceptSteers();
+          if (!live && item.settledAnswer !== undefined && !changedMaterials && !item.hadSteer) {
+            settledAnswerId = item.settledAnswer;
+            acceptSteers(admitted?.seq);
           } else if (item.approvalWake) {
             acceptSteers(admitted?.seq);
             while (activeTurn.admitting) await activeTurn.admitting;
@@ -6062,7 +6065,6 @@ export class AgentRunner {
               await this.prepareJobSandbox(latestJob, activeTurn);
               conv = await this.ensureJobConversation(harness, latestJob, foreground, undefined, changedMaterials);
               delete activeTurn.conv;
-              verifiedEntryId = undefined;
               continue;
             }
           }
@@ -6157,7 +6159,7 @@ export class AgentRunner {
           return;
         }
 
-        if (verifiedEntryId === undefined && finalText.trim() !== "") {
+        if (finalText.trim() && !this.store.hasShownAnswer(job.id, answerId)) {
           this.store.appendEvent(
             job.id,
             "assistant",

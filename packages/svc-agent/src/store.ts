@@ -1486,6 +1486,15 @@ export class AgentStore {
     return this.db.isOpen ? this.controls.events(jobId, after).map(publicEvent) : [];
   }
 
+  hasShownAnswer(id: string, entryId: number | undefined) {
+    if (!entryId) return false;
+    return this.controls.events(id, this.controls.get(id)?.job?.submittedEventSeq ?? 0).some((event) => {
+      if (event.kind !== "assistant") return false;
+      const data = asObject(JSON.parse(event.data));
+      return data?.verified === true && data.entryId === entryId;
+    });
+  }
+
   bindConversation(id: string, conversationId: number, updatedAt: number) {
     this.transaction(() => {
       this.controls.bind(id, conversationId);
