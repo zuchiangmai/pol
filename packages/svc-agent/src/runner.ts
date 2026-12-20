@@ -79,7 +79,7 @@ import {
 } from "./checkpoints.ts";
 import { buildArchivePublishRecord, buildNoticePublishRecord, type CityRecordSigner, verifyLiveCityPass } from "./city-pass.ts";
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
-import { editorialInstructions, editorialSkills, illustratedWriting, writingSkill } from "./editorial-skills.ts";
+import { editorialInstructions, editorialSkills, pressSkill, writingSkill } from "./editorial-skills.ts";
 import { type GardenTurn, gardenHarnessAccess, markGardenRevisionIfSelected, snapshotGardenDoc } from "./garden-direction.ts";
 import { AgentInterruption, modelInterruption, serviceInterruption } from "./interruption.ts";
 import { isSyntheticToolImageMessage } from "./memory-revisions.ts";
@@ -1156,7 +1156,7 @@ export class AgentRunner {
     if (archiveAllowed && allowedTools.has("event_materials")) {
       base.push(...editorialSkills);
     } else {
-      base.push(writingSkill, illustratedWriting);
+      base.push(writingSkill, pressSkill);
     }
     if (archiveAllowed) {
       base.push(archiveReading);

@@ -23,7 +23,8 @@
       "!market/*/test/screens/*.html",
       "!market/health/test/fixtures",
       "!packages/*/test/screens/*.html",
-      "!packages/client/*/test/screens/*.html"
+      "!packages/client/*/test/screens/*.html",
+      "!.agents/skills/press/assets"
     ]
   },
   "formatter": {

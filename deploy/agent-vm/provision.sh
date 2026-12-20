@@ -69,7 +69,7 @@ if [ "$MODE" = full ]; then
 fi
 pol-media-prep --help >/dev/null || { echo "broken: pol-media-prep"; fail=1; }
 fc-list :lang=zh family | grep -q "Noto Sans CJK" || { echo "missing: Noto Sans CJK"; fail=1; }
-for s in archive-curator archive-manuscript careful-translation community-clerk garden-creator-site illustrated-article post-and-zupost recording-materials; do
+for s in archive-curator archive-manuscript careful-translation community-clerk garden-creator-site press post-and-zupost recording-materials; do
   [ -f "/opt/pol-agent/skills/$s/SKILL.md" ] || { echo "missing skill: $s"; fail=1; }
 done
 (

@@ -66,8 +66,8 @@ export function buildSystemPrompt(
         : "Use only granted tools; prefer codemode for math or tool joins, and /workspace/ on the cloud computer for files.",
       skillCatalog(gardenReady),
       opts.bot
-        ? "- Articles, Recaps and revisions: read ./.pol/bot-skills/writing/SKILL.md and ./.pol/bot-skills/illustrated-writing/SKILL.md."
-        : "- /opt/pol-agent/skills/illustrated-article/SKILL.md: 7:2:1 Recaps and original Articles from talks, recordings, transcripts, slides or notes.",
+        ? "- Articles, Recaps and revisions: read ./.pol/bot-skills/writing/SKILL.md and ./.pol/bot-skills/press/SKILL.md (full kit under /opt/pol-agent/skills/press/)."
+        : "- /opt/pol-agent/skills/press/SKILL.md: practitioner Recaps and original Articles from talks, recordings, transcripts, slides or notes (with embedded Sepia multi-pass de-AI calibration).",
     );
   } else
     parts.push(

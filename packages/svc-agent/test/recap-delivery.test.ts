@@ -430,7 +430,7 @@ describe("scheduled event draft evidence", () => {
     ).toThrow(/timestamp|recording/i);
   });
 
-  test("accepts uncaptioned event room photos while stripping empty captions and rejecting Markdown summary tables", () => {
+  test("accepts uncaptioned event room photos and compact protocol tables while stripping empty captions and rejecting placeholders", () => {
     const withPhotos: RecapSource = {
       ...source,
       pictures: [
@@ -443,13 +443,17 @@ describe("scheduled event draft evidence", () => {
       withPhotos,
       {
         lang: "en",
-        lead: "Continuous prose explanation without summary tables.",
+        lead: "Practitioner dosing breakdown with protocol table.",
         blocks: [
           { kind: "image", asset: 2, cover: true },
           intro,
           { kind: "image", asset: 3, caption: "   " },
           { kind: "image", asset: 1, caption: "Dose-response curve across three cohorts" },
           middle,
+          {
+            kind: "paragraph",
+            text: "| Route | Dose | Delta |\n| --- | :---: | ---: |\n| A | 10 mg | +12% |",
+          },
           final,
         ],
       },
@@ -466,24 +470,44 @@ describe("scheduled event draft evidence", () => {
       slide: 3,
       caption: "Dose-response curve across three cohorts",
     });
+    expect(draft.blocks[5]).toMatchObject({
+      kind: "paragraph",
+      text: "| Route | Dose | Delta |\n| --- | :---: | ---: |\n| A | 10 mg | +12% |",
+    });
 
     expect(() =>
       bindRecapEdition(
         withPhotos,
         {
           lang: "en",
-          lead: "Table dump.",
+          lead: "Placeholder check.",
           blocks: [
             { kind: "image", asset: 1, caption: "Slide 3" },
-            {
-              kind: "paragraph",
-              text: "| Route | Dose | Delta |\n| --- | :---: | ---: |\n| A | 10 mg | +12% |",
-            },
+            { kind: "paragraph", text: "[Image placeholder: dose chart]" },
           ],
         },
         [],
         segs,
       ),
-    ).toThrow("Write continuous article prose instead of inserting a Markdown summary table.");
+    ).toThrow("Replace the placeholder with a supplied image block or finish the paragraph.");
+
+    for (const heading of ["先看结论", "TL;DR", "Key Takeaways", "总结与展望"]) {
+      expect(() =>
+        bindRecapEdition(
+          withPhotos,
+          {
+            lang: "zh-Hans",
+            lead: "结构去 AI 校验。",
+            blocks: [
+              { kind: "heading", level: 2, text: heading },
+              { kind: "paragraph", text: "2,321 名芬兰男性随访 20 年。" },
+              { kind: "image", asset: 1, caption: "队列结果" },
+            ],
+          },
+          [],
+          segs,
+        ),
+      ).toThrow(/self-announcing summary headings/);
+    }
   });
 });
