@@ -29,6 +29,7 @@ import {
   type Material,
   Materials,
   manuscriptTranslationFields,
+  Reels,
   readTranscript,
   readTranslation,
   segsOfTokens,
@@ -49,6 +50,7 @@ import { type BlobRef, Cid, decode, resolvePath, type ValueMap } from "@pol/zu";
 import { cityArchiveWork, type VenueWork, venueAttempt } from "./billing.ts";
 import { manuscriptToTraditionalChinese, toTraditionalChinese } from "./hant.ts";
 import { type CuratedVenuePhoto, isDeckHumanEdited, type VenueComposer, type VenueTranscriber } from "./pipeline.ts";
+import { alignReplayCaptions } from "./replay-quality.ts";
 import type { VenueStore } from "./store.ts";
 
 interface ActiveRecord<T> {
@@ -218,6 +220,28 @@ function isPublicOpen(
   return !priv && state === "open";
 }
 
+export function venueSourcesPublic(
+  storage: Storage,
+  cityDid: string,
+  officeDids: ReadonlySet<string>,
+  store: VenueStore,
+  refs: readonly string[],
+): boolean {
+  const hidden = collectHiddenKeys(storage, cityDid, officeDids);
+  const marks = collectMarksByKey(storage, cityDid);
+  return (
+    refs.length > 0 &&
+    refs.every((ref) => {
+      const reel = store.getReel(ref);
+      if (!reel || reel.billingCity !== cityDid || reel.state !== "sealed") return false;
+      const source = storage.existing(reel.byDid);
+      const head = source && resolvePath(source.atPath(Reels.type, reel.reelKey), storage.lookup).refersTo;
+      if (head?.header.to !== cityDid || head.cid.toString() !== reel.recordCid) return false;
+      return isPublicOpen([ref, `${reel.byDid}~reel-${reel.reelKey}`], new Set([reel.byDid]), false, hidden, marks, officeDids);
+    })
+  );
+}
+
 function collectDocRoleOverrides(
   storage: Storage,
   cityDid: string,
@@ -320,6 +344,7 @@ export interface ReconcileArchiveEditionsOptions {
   readonly officeDids: ReadonlySet<string>;
   readonly langs: readonly string[];
   readonly canTranslateEditions: boolean;
+  readonly venueEventPublic: (ref: string) => boolean;
   readonly ledger: AiBudget | undefined;
   readonly microsPerMillionTokens: number;
   readonly transcriber: VenueTranscriber;
@@ -381,6 +406,9 @@ async function reconcilePublicTakes(
   const resolvedPublic: ResolvedPublicTake[] = [];
 
   for (const take of takes) {
+    const venueCut = take.by === cityDid && take.key.startsWith("venue-take-");
+    const eventVisible = () => !venueCut || opts.venueEventPublic(take.body.event);
+    if (!eventVisible()) continue;
     const synthItemRef = `${take.by}~tape-${take.key}`;
     const linkedItem = itemBySynthRef.get(synthItemRef);
     const visKeys = linkedItem ? [linkedItem.ref, take.ref] : [synthItemRef, take.ref];
@@ -407,6 +435,7 @@ async function reconcilePublicTakes(
       if (!parsed) continue;
       loadedTrFiles.set(tr.cid, parsed);
       if (tr.body.lang.trim() === "") {
+        if (venueCut && tr.by === cityDid && tr.at < take.at) continue;
         for (const s of parsed.segs) {
           if (s.text.trim() !== "" && !segMap.has(s.t)) {
             segMap.set(s.t, { t: s.t, d: 2000, sp: "1", text: s.text });
@@ -421,11 +450,10 @@ async function reconcilePublicTakes(
     const parts = [...(take.body.parts ?? [])].sort((a, b) => a.n - b.n || a.t0 - b.t0);
     const partsDur = parts.reduce((m, p) => Math.max(m, p.t0 + p.dur), 0);
     const durationMs = partsDur > 0 ? partsDur : Math.max(0, (take.body.end ?? take.body.start) - take.body.start);
-    const isVenueCutTake = take.by === cityDid && take.key.startsWith("venue-take-");
     const takeHash32 = sha256Hex(take.ref).slice(0, 32);
 
     let currentSegs = [...segMap.values()].sort((a, b) => a.t - b.t);
-    if (!isVenueCutTake && parts.length > 0 && durationMs > 0) {
+    if (parts.length > 0 && durationMs > 0) {
       const gaps = transcriptGaps(currentSegs, durationMs);
       const gapCheckHash = sha256Hex(JSON.stringify([take.cid, currentSegs.map((s) => s.t), parts.map((p) => p.file)]));
       if (gaps.length > 0 && store.getArchiveEdition(`take-gap:${take.ref}`, "")?.sourceHash !== gapCheckHash) {
@@ -464,6 +492,7 @@ async function reconcilePublicTakes(
               break;
             }
           }
+          if (!eventVisible()) continue;
           if (transcribedOk) {
             const filled = fillTranscriptGaps(currentSegs, candidates, gaps);
             const added = filled.filter((s) => !segMap.has(s.t) && s.text.trim() !== "");
@@ -500,8 +529,6 @@ async function reconcilePublicTakes(
 
     if (currentSegs.length === 0) continue;
     resolvedPublic.push({ record: take, eventRef, title, durationMs, segs: currentSegs });
-
-    if (isVenueCutTake) continue;
 
     interface LangState {
       readonly lines: Map<number, { readonly text: string; readonly of: string; readonly byCity: boolean }>;
@@ -569,7 +596,8 @@ async function reconcilePublicTakes(
         const work = makeWork(`take-tr:${take.ref}:${segsHash}:${langCode}`);
         if (!work) return undefined;
         try {
-          const translated = await opts.composer.translate(pending, langCode, { work });
+          const translated = alignReplayCaptions(pending, await opts.composer.translate(pending, langCode, { work }));
+          if (!translated) return undefined;
           for (const row of translated) {
             if (row.text.trim() !== "") kept.set(row.t, row.text.trim());
           }
@@ -605,6 +633,7 @@ async function reconcilePublicTakes(
         lineMap = await translateIntoMap(targetLang);
         if (targetLang === "zh-Hans" && lineMap) zhHansMap = lineMap;
       }
+      if (!eventVisible()) break;
       if (!lineMap) continue;
 
       const nowMs = opts.now();
@@ -627,7 +656,9 @@ async function reconcilePublicTakes(
     }
   }
 
-  return resolvedPublic;
+  return resolvedPublic.filter(
+    ({ record }) => record.by !== cityDid || !record.key.startsWith("venue-take-") || opts.venueEventPublic(record.body.event),
+  );
 }
 
 async function reconcilePublicRecaps(

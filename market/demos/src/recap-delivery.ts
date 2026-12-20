@@ -1,4 +1,4 @@
-import { automaticArticle, recapArticles, recapSource } from "@pol/app-kit";
+import { automaticArticle, cityArticle, recapArticles, recapSource } from "@pol/app-kit";
 import { type DemosSnapshot, type DemosTaskDetail, isPlainRecord, parseBodyJson, resolveBotConnectedPlugins } from "./model.ts";
 
 export function childDrafts(task: DemosTaskDetail): ReadonlySet<string> {
@@ -16,6 +16,7 @@ export function childDrafts(task: DemosTaskDetail): ReadonlySet<string> {
 export function canReceiveInPost(view: DemosSnapshot, task: DemosTaskDetail): boolean {
   const bot = view.bots.find((b) => b.id === task.bot);
   if (!bot || !view.canManageCity || task.owner !== view.me || task.scope !== "self") return false;
+  if (task.events.some((e) => e.kind === "routine" && cityArticle(e.data)) && task.bot !== (view.mainBot || "pol")) return false;
   const granted = resolveBotConnectedPlugins(bot, view.plugins, view.disabledPlugins);
   return granted.includes("post") && granted.includes("archive");
 }
@@ -28,7 +29,7 @@ export function verifiedArticle(task: DemosTaskDetail): boolean {
     !trigger ||
     !done ||
     trigger.seq >= done.seq ||
-    (parseBodyJson(trigger.data)?.manual !== true && !automaticArticle(trigger.data)) ||
+    (parseBodyJson(trigger.data)?.manual !== true && !automaticArticle(trigger.data) && !cityArticle(trigger.data)) ||
     parseBodyJson(done.data)?.verified !== true
   )
     return false;

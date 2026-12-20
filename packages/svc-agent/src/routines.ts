@@ -2,8 +2,10 @@ import { draftSchedule, hashCommandInput } from "@pol/app-kit";
 import { ref } from "@pol/app-kit/kinds";
 import type { AgentJobState, AgentRoutineTriggerKind } from "@pol/contract/svc/agent";
 import type { Storage } from "@pol/host";
+import type { Who } from "@pol/svc-kit";
 import { asArray, asObject, SvcFailure } from "@pol/svc-kit";
 import { decode, resolvePath } from "@pol/zu";
+import { CityEditorial } from "./city-editorial.ts";
 import { createPublicCalendarReader, requiresPublicProjection } from "./host-reads.ts";
 import { recapVersion } from "./recap-sources.ts";
 import { classifyRecordScope } from "./record-scope.ts";
@@ -335,6 +337,8 @@ export interface RoutineTickOutcome {
 }
 
 export interface RoutineSchedulerOptions {
+  readonly is?: (asker: string | undefined, who: Who) => boolean;
+  readonly editorialEnabled?: () => boolean;
   readonly city: string;
   readonly store: AgentStore;
   readonly storage?: Storage;
@@ -355,6 +359,7 @@ export class RoutineScheduler {
   private readonly activeBuckets = new Set<string>();
   private readonly runningRoutines = new Set<string>();
   private disposed = false;
+  private readonly editorial?: CityEditorial;
 
   constructor(opts: RoutineSchedulerOptions) {
     this.city = opts.city;
@@ -366,6 +371,18 @@ export class RoutineScheduler {
     this.runner = opts.runner;
     this.isCoordinator = opts.isCoordinator;
     this.now = opts.now ?? Date.now;
+    if (opts.storage && opts.is && opts.editorialEnabled)
+      this.editorial = new CityEditorial(
+        {
+          city: this.city,
+          storage: opts.storage,
+          store: this.store,
+          is: opts.is,
+          enabled: opts.editorialEnabled,
+        },
+        this.runner,
+        this.now(),
+      );
   }
 
   startTimer(intervalMs = ROUTINE_TICK_INTERVAL_MS): void {
@@ -379,6 +396,7 @@ export class RoutineScheduler {
 
   dispose(): void {
     this.disposed = true;
+    this.editorial?.dispose();
     if (this.timer) {
       clearInterval(this.timer);
       this.timer = undefined;
@@ -782,7 +800,7 @@ export class RoutineScheduler {
       }
       group.push(routine);
     }
-    if (buckets.size === 0) return [];
+    if (buckets.size === 0) return this.editorial?.tick(nowMs) ?? [];
     for (const key of buckets.keys()) {
       this.activeBuckets.add(key);
     }
@@ -814,6 +832,6 @@ export class RoutineScheduler {
         }
       }),
     );
-    return groups.flat();
+    return [...groups.flat(), ...((await this.editorial?.tick(nowMs)) ?? [])];
   }
 }

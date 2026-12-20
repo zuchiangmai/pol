@@ -166,6 +166,20 @@ export function recapSource(data: string): RecapSource | undefined {
   return source;
 }
 
+const CityEditorial = s.object({
+  cityEditorial: s.boolean(),
+  manual: s.boolean(),
+  article: s.object({ language: s.text(35), subtitleLanguages: s.array(s.text(35), 8) }),
+});
+
+export function cityArticle(data: string) {
+  const source = recapSource(data);
+  if (!source?.reviewOnly || !source.recordingParts?.length) return;
+  const payload: unknown = JSON.parse(data);
+  if (!CityEditorial.is(payload) || !payload.cityEditorial || payload.manual || "draftRule" in payload) return;
+  return { language: payload.article.language, event: source.event };
+}
+
 const RecapBlock = s.object({
   kind: s.oneOf("heading", "paragraph", "quote", "image", "divider"),
   text: s.optional(s.string(8000)),

@@ -121,6 +121,7 @@ export interface Config {
   readonly ironProxyCaFile: string;
   readonly ironProxyTokensEnv: string;
   readonly enabled: Volatile<boolean>;
+  readonly cityEditorial: Volatile<boolean>;
   readonly who: Volatile<Who>;
   readonly model: Volatile<string>;
   readonly defaultSlot: Volatile<string>;
@@ -159,6 +160,7 @@ export const Config = fields<Config>({
   ironProxyCaFile: field.string(""),
   ironProxyTokensEnv: field.string("POL_IRON_PROXY_TOKENS"),
   enabled: field.volatile(field.boolean(true)),
+  cityEditorial: field.volatile(field.boolean(true)),
   who: field.volatile(whoField("resident")),
   model: field.volatile(field.string("deepseek-flash")),
   defaultSlot: field.volatile(field.string("main")),
@@ -337,6 +339,7 @@ export function agentProvider(opts: AgentProviderOptions): {
   let im: ImConnectorService | undefined;
 
   const runner = new AgentRunner({
+    editorialEnabled: () => readLive(opts.config.enabled) && readLive(opts.config.cityEditorial),
     city: opts.city,
     store: opts.store,
     ...(opts.storage ? { storage: opts.storage } : {}),
@@ -407,6 +410,8 @@ export function agentProvider(opts: AgentProviderOptions): {
     ...(opts.storage ? { storage: opts.storage } : {}),
     runner,
     isCoordinator,
+    is: opts.is,
+    editorialEnabled: () => readLive(opts.config.enabled) && readLive(opts.config.cityEditorial),
     now: readNow,
   });
   routines.startTimer();
@@ -449,6 +454,7 @@ export function agentProvider(opts: AgentProviderOptions): {
       !recap ||
       ((job.state === "done" || job.state === "stopped" || job.state === "failed") &&
         !!opts.storage &&
+        (job.payer !== opts.city || job.owner === opts.city || (await runner.assignedToEditor(job, recap.event, recap, true))) &&
         (await recapStillPublic(
           { city: opts.city, storage: opts.storage, now: readNow(), is: opts.is },
           recap,

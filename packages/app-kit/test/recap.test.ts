@@ -1,6 +1,6 @@
 import { sha256, toHex, utf8 } from "@pol/zu";
 import { expect, test } from "vitest";
-import { type RecapSource, readRecapEdition, recapSlidesHref, resolveRecapCredits, resolveRecordSlug } from "../src/index.ts";
+import { cityArticle, type RecapSource, readRecapEdition, recapSlidesHref, resolveRecapCredits, resolveRecordSlug } from "../src/index.ts";
 
 const ref = "did:zu:author~slides";
 const pages = Array.from({ length: 32 }, (_, i) => ({ cid: `slide-${i + 1}`, slide: i + 1, size: 25, mime: "image/png", ref }));
@@ -73,4 +73,21 @@ test("a single session never inherits unrelated speakers or a guessed DID from a
   expect(resolveRecapCredits(namesakes, undefined, [alice], {})).toEqual(namesakes);
   expect(resolveRecapCredits(base, undefined, [alice, { ...bob, name: "Alice" }], {})).toEqual(base);
   expect(resolveRecapCredits(base, { creator: [{ ...bob, roleName: "Speaker" }] }, [bob], {})).toEqual(base);
+});
+
+test("a city draft requires an automatic, audio-backed review source and never passes as a personal rule", () => {
+  const recap = { ...source, reviewOnly: true, recordingParts: [{ cid: "audio", offset: 0 }] };
+  const base = { cityEditorial: true, manual: false, recap, article: { language: "zh-Hans", subtitleLanguages: [] } };
+  expect(cityArticle(JSON.stringify(base))).toEqual({ language: "zh-Hans", event: source.event });
+  for (const change of [
+    { manual: true },
+    { cityEditorial: false },
+    { draftRule: "other" },
+    { recap: source },
+    { recap: { ...recap, recordingParts: [] } },
+    { article: {} },
+  ]) {
+    expect(cityArticle(JSON.stringify({ ...base, ...change }))).toBeUndefined();
+  }
+  expect(cityArticle("invalid")).toBeUndefined();
 });

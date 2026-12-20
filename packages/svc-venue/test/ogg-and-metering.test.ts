@@ -143,6 +143,8 @@ describe("Ogg Opus RFC 3533 / RFC 7845 multi-part streamer & packet slicer", () 
     expect(parsedSecondHalf.packets).toHaveLength(30 + VENUE_PREROLL_PACKETS);
     expect(packetTag(parsedSecondHalf.packets[0] ?? new Uint8Array())).toBe(70 - VENUE_PREROLL_PACKETS);
 
+    blobs.delete(c1.cid.toString());
+    expect(await slicePartsForWindow([reel], 10_000, 11_400, io)).toEqual([]);
     const directSlice = sliceOggOpusBytes(part1Bytes, 400, 1000);
     expect(directSlice.preSkip).toBe(VENUE_PREROLL_SAMPLES);
     expect(directSlice.durationMs).toBe(600);
