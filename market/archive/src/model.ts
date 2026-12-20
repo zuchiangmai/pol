@@ -171,6 +171,7 @@ export interface ArcBlock extends CreatorCredits {
 }
 
 export interface ArcEvent {
+  readonly speakerOrder?: readonly string[];
   readonly id: string;
   readonly ref: string;
   readonly host: string;

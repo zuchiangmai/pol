@@ -305,6 +305,20 @@ describe("the action card evolves with the phase", () => {
     }
   });
 
+  test("after: a visitor can read the full introduction and agenda alongside the recap without opening anything", async () => {
+    const agenda = [{ at: 0, who: "Alice", title: "Open questions", by: HOST }];
+    const { box } = await open(ev("after", { agenda }), STRANGER);
+    const page = pub(box);
+    const about = page.querySelector(".ev-about");
+    const program = page.querySelector("#ev-agenda");
+    expect(about?.textContent).toBe("带一本书。");
+    expect(program).toBeTruthy();
+    expect(page.textContent).toContain("Open questions");
+    for (const section of [about, program]) expect(section?.closest("details, [hidden]")).toBeNull();
+    expect(page.innerHTML.indexOf('data-place="events.recap"')).toBeLessThan(page.innerHTML.indexOf("带一本书。"));
+    expect(page.innerHTML.indexOf("带一本书。")).toBeLessThan(page.innerHTML.indexOf("Open questions"));
+  });
+
   test("after: one who came gets the recap card; one who did not gets none; the flow lifts the recap above the description", async () => {
     const came = await open(withMe(ev("after", { capabilities: on("live") }), GUEST, person(GUEST, "checked")), GUEST);
     const card = pub(came.box).querySelector(".ev-act");

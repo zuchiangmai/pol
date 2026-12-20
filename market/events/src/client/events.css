@@ -367,6 +367,15 @@ a.ev-due svg { width: 18px; height: 18px; flex: none; margin-inline-start: auto;
 .ev-people .ev-who .m { color: var(--muted); font-size: 13.5px; }
 .ev-who-ph { width: 28px; height: 28px; border-radius: 50%; background: var(--soft); flex: none; }
 
+.ev-past-heading { display: flex; align-items: start; justify-content: space-between; gap: clamp(14px, 4cqi, 28px); margin-block: 4px 20px; }
+.ev-past-heading > div { min-width: 0; }
+.ev-past-heading .ev-title[data-len] { margin: 0; font-size: clamp(20px, 4.5cqi, 28px); }
+.ev-past-poster { flex: none; width: clamp(72px, 18cqi, 120px); padding: 0; background: none; border: 0; cursor: zoom-in; }
+.ev-past-poster .ev-poster.big { width: 100%; height: auto; max-height: none; aspect-ratio: auto; border-radius: var(--ui-radius-sm); }
+.ev-past-poster .ev-poster.cover img { height: auto; max-height: 148px; object-fit: contain; }
+.ev-past-heading:has(.ev-past-poster[aria-expanded="true"]) { flex-direction: column; }
+.ev-past-poster[aria-expanded="true"] { width: 100%; cursor: zoom-out; }
+.ev-past-poster[aria-expanded="true"] .ev-poster.cover img { max-height: 75dvh; }
 .ev-after { display: flex; flex-direction: column; }
 
 .ev-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 28px 0 8px; padding-top: 14px; border-top: 1px solid var(--ev-line); font-size: 13.5px; color: var(--muted); }
