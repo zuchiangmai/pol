@@ -1,6 +1,7 @@
 import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { useEffect, useRef, useState } from "react";
+import { assignedRecaps } from "../chat.ts";
 import type { DemosSnapshot } from "../model.ts";
 import type { WorkInbox, WorkIntent } from "../work.ts";
 import type { DemosProps } from "./shared.ts";
@@ -149,6 +150,7 @@ function WorkChats({ panel, snap, props, close }: WorkProps) {
     setNext("");
     setError("");
   };
+  const assigned = !picked && primary && snap.me ? assignedRecaps(snap.libraryTasks, snap.me, primary.id) : [];
   const stamp = room ? JSON.stringify([room.id, room.revision]) : "";
   return (
     <Sheet
@@ -189,6 +191,17 @@ function WorkChats({ panel, snap, props, close }: WorkProps) {
                 <p>{t("Choose a main assistant first.")}</p>
               )}
             </section>
+            {assigned.length > 0 && (
+              <section>
+                <strong>{t("Event Recaps")}</strong>
+                {assigned.map((item) => (
+                  <button type="button" key={item.href} className="dm-work-item" onClick={() => go(item.href)}>
+                    <strong>{item.title}</strong>
+                    <span>{t("Open Task")}</span>
+                  </button>
+                ))}
+              </section>
+            )}
             {data.items.length === 0 && <p>{t("No work chats yet.")}</p>}
             {data.items.map((item) => (
               <button className="dm-work-item" type="button" key={item.id} onClick={() => select(item.id)}>
