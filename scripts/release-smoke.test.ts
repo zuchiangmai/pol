@@ -1,5 +1,5 @@
-import { execFile } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { execFile, execFileSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -33,6 +33,22 @@ afterEach(async () => {
   server = undefined;
   if (dir) rmSync(dir, { recursive: true, force: true });
   dir = "";
+});
+
+test("the side host cannot restart Agent work copied from the live data directory", () => {
+  dir = mkdtempSync(join(tmpdir(), "pol-smoke-layer-"));
+  const values = join(dir, "values.env");
+  writeFileSync(
+    values,
+    "SITE=https://example.org\nDID_DIRECTORY=https://directory.example.org\nCITY_NAME=Example\nFIRST_COORDINATOR_DID=did:zu:aaaaaaaaaaaaaaaaaaaaaaaa\n",
+  );
+  const render = (...flags: string[]) => {
+    const args = ["scripts/render-layer.ts", "deploy/zuchiangmai.com/layer.json", values, ...flags];
+    const layer = JSON.parse(execFileSync(process.execPath, args, { cwd: ROOT, encoding: "utf8" }));
+    return layer.patches.find((p: { id: string; op: string }) => p.id === "agent" && p.op === "disabled")?.disabled;
+  };
+  expect(render()).toBe(false);
+  expect(render("--port", "4190", "--data", join(dir, "copy"), "--origin", "http://127.0.0.1:8090")).toBe(true);
 });
 
 async function host(card: Card & { readonly tagline?: string }, logo: boolean): Promise<string> {
