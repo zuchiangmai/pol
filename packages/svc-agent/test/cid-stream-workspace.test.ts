@@ -13,6 +13,7 @@ import { exeDevSandbox } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
+import { executeWorkspacePush, WorkspaceTransferServer } from "../src/workspace-transfer.ts";
 
 const CITY = "did:zu:cccccccccccccccccccccccc";
 const ALICE = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -280,6 +281,33 @@ test("real HTTP gate transfer rescues a legacy monolithic multi-MB checkpoint in
   const rescuedDir = [...vm.vmDirs.values()].at(-1)?.workspace;
   if (!rescuedDir) throw new Error("missing rescued workspace");
   expect(Buffer.compare(readFileSync(join(rescuedDir, "work", "legacy-deck.pptx")), largePayload)).toBe(0);
+});
+
+test("offline restores enforce the same private CID authorization and integrity checks as remote pulls", async () => {
+  const root = tempDir("pol-cid-private-");
+  const storage = new Storage(root);
+  cleanups.push(() => storage.close());
+  const bytes = randomBytes(80_000);
+  const cid = await seedRecordWithBlob(storage, BOB, "me/note", "file", {}, bytes);
+  const dir = join(root, "workspace");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "file.bin"), bytes);
+  const server = new WorkspaceTransferServer({ storage });
+  const owner = { jobId: "job", owner: BOB, asker: BOB, gateUrl: "https://gate.test" };
+  const push = server.issueWorkspacePush(owner);
+  await executeWorkspacePush(dir, push, async (input, init) => server.handle(new Request(input, init)));
+  const archive = push.takeArchive();
+  if (!archive) throw new Error("Expected an archive");
+  const ticket = server.issueWorkspacePull({ ...owner, archive });
+  expect((await ticket.forDisk()).byteLength).toBeGreaterThan(bytes.length);
+  for (const scope of [{ asker: ALICE }, { owner: ALICE, asker: ALICE }, { publicOnly: true }]) {
+    await expect(server.issueWorkspacePull({ ...owner, ...scope, archive }).forDisk()).rejects.toThrow(/private record/);
+  }
+  writeFileSync(
+    join(storage.root, "blobs", Buffer.from(cid.digest.subarray(0, 1)).toString("hex"), cid.toString()),
+    randomBytes(bytes.length),
+  );
+  await expect(ticket.forDisk()).rejects.toThrow(/blob not found/);
 });
 
 test("workspace CID check rejects cross-user private blob SHA-256 probing without plaintext possession", async () => {

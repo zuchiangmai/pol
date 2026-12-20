@@ -9,7 +9,7 @@ import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { BOT_SKILL_DIR, botSkill, skillCard } from "../src/bot-skills.ts";
 import { PluginAgentTool } from "../src/plugin-tools.ts";
 import type { AgentChatRequest } from "../src/runner.ts";
-import { exeDevSandbox, type SandboxBackend } from "../src/sandbox.ts";
+import { exeDevSandbox } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
@@ -710,20 +710,13 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
     expect((seenRequests.at(-1)?.tools ?? []).some((t) => t.function.name === "pol_calendar_next")).toBe(false);
   });
 
-  test("reading private me/box never calls restrictEgress, allows draw_illustration and external STT, and stages all saved memories cleanly", async () => {
+  test("reading private me/box preserves VM egress, allows draw_illustration and external STT, and stages all saved memories cleanly", async () => {
     const dir = makeTempDir("pol-eval-priv-");
     const storage = new Storage(dir);
     const store = await AgentStore.open(agentDbPath(dir));
     const vm = createPiVm(join(dir, "vms"));
-    const baseSandbox = vm.sandbox();
-    const timeline: string[] = [];
-    const sandbox: SandboxBackend = {
-      ...baseSandbox,
-      async restrictEgress(sessionId: string) {
-        timeline.push(`restrictEgress:${sessionId}`);
-        await baseSandbox.restrictEgress?.(sessionId);
-      },
-    };
+    const sandbox = vm.sandbox();
+    let sawSecret = false;
     const config = Config({});
     const { meter } = memoryQuota(() => 500_000).register(agentMeter(config));
     const drawMock = vi.fn(async () => ({ bytes: new Uint8Array([1, 2, 3]), mime: "image/png" }));
@@ -785,9 +778,7 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
           }
           if (step === 2) {
             const privContent = toolMsgs.find((m) => m.tool_call_id === "c_priv")?.content ?? "";
-            if (privContent.includes("SECRET_PIN_7749")) {
-              timeline.push("pi_saw_secret");
-            }
+            sawSecret = privContent.includes("SECRET_PIN_7749");
             return {
               text: "",
               model: "eval-priv",
@@ -847,7 +838,7 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
       storage.close();
     });
 
-    const privStart = await provider.call(
+    await provider.call(
       "start",
       {
         bot: "journal",
@@ -857,10 +848,8 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
       { asker: ALICE, to: CITY },
     );
     await runner.drain();
-    const privJobId = String(privStart.job);
-
-    expect(timeline).toContain("pi_saw_secret");
-    expect(timeline).not.toContain(`restrictEgress:${privJobId}`);
+    expect(sawSecret).toBe(true);
+    expect(vm.rawCommands.some((command) => command.startsWith("egress "))).toBe(false);
 
     expect(drawMock).toHaveBeenCalledTimes(1);
     expect(sttMock).toHaveBeenCalledTimes(1);

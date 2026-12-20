@@ -2877,30 +2877,30 @@ export class AgentRunner {
   ): Promise<void> {
     if (!sandbox.importWorkspace) throw new SvcFailure("busy", "This computer can’t restore the saved workspace.");
     const gateUrl = allowNet === false ? undefined : isPublicHttpsUrl(this.getPublicGateUrl?.());
-    const baseTicket =
-      gateUrl && this.transfers
-        ? this.transfers.issueWorkspacePull({
-            jobId: job.id,
-            asker: job.asker,
-            owner: job.owner,
-            publicOnly: !privateReader(job),
-            archive,
-            gateUrl,
-          })
-        : undefined;
-    const ticket = baseTicket && targetSubdir ? { ...baseTicket, targetSubdir } : baseTicket;
+    const ticket = this.transfers?.issueWorkspacePull({
+      jobId: job.id,
+      asker: job.asker,
+      owner: job.owner,
+      publicOnly: !privateReader(job),
+      archive,
+      ...(gateUrl ? { gateUrl } : {}),
+    });
+    let disk = archive;
     try {
-      await sandbox.importWorkspace(sessionId, archive, timeoutMs, signal, allowNet, ticket, targetSubdir, merge);
-    } catch (err) {
-      if (ticket) {
-        this.transfers?.revokeToken(ticket.token);
-        await sandbox.importWorkspace(sessionId, archive, timeoutMs, signal, allowNet, undefined, targetSubdir, merge);
-        return;
+      if (gateUrl && ticket) {
+        const pull = targetSubdir ? { ...ticket, targetSubdir } : ticket;
+        try {
+          await sandbox.importWorkspace(sessionId, archive, timeoutMs, signal, allowNet, pull, targetSubdir, merge);
+          return;
+        } catch {
+          signal?.throwIfAborted();
+        }
       }
-      throw err;
+      if (ticket) disk = await ticket.forDisk(signal);
     } finally {
       if (ticket) this.transfers?.revokeToken(ticket.token);
     }
+    await sandbox.importWorkspace(sessionId, disk, timeoutMs, signal, allowNet, undefined, targetSubdir, merge);
   }
 
   private sharesBotWorkspace(job: AgentJobRow): boolean {

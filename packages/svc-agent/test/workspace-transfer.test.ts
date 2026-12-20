@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -16,6 +16,7 @@ import {
   MAX_WORKSPACE_TRANSFER_BYTES,
   parseVmTransferCommand,
   scopeBotWorkspaceArchive,
+  sha256HexOf,
   WorkspaceTransferServer,
 } from "../src/workspace-transfer.ts";
 
@@ -147,6 +148,68 @@ function makeArchive(entries: readonly SyntheticTarEntry[]): Uint8Array {
   chunks.push(Buffer.alloc(1024, 0));
   return new Uint8Array(zstdCompressSync(Buffer.concat(chunks)));
 }
+
+test("the offline VM command restores only the selected assistant, preserving sibling changes and local conflicts", async () => {
+  const root = tempDir("pol-offline-merge-");
+  const storage = new Storage(root);
+  cleanups.push(() => storage.close());
+  const server = new WorkspaceTransferServer({ storage });
+  const owner = { jobId: "restore", asker: "alice", owner: "alice" };
+  const src = join(root, "source");
+  mkdirSync(src);
+  const bytes = randomBytes(85_000);
+  writeFileSync(join(src, "large.bin"), bytes, { mode: 0o600 });
+  writeFileSync(join(src, "history.txt"), "earlier");
+  const push = server.issueWorkspacePush({ ...owner, gateUrl: "https://gate.test" });
+  await executeWorkspacePush(src, push, async (input, init) => server.handle(new Request(input, init)));
+  const archive = push.takeArchive();
+  if (!archive || archive.length >= bytes.length) throw new Error("Expected externalized workspace file");
+  const packed = await server.issueWorkspacePull({ ...owner, archive }).forDisk();
+  const file = `pol-ckpt.tar.zst.${randomUUID()}`;
+  writeFileSync(join(root, file), packed);
+  const dst = join(root, "workspace");
+  for (const name of ["alpha", "beta"]) {
+    mkdirSync(join(dst, "bots", name), { recursive: true });
+    writeFileSync(join(dst, "bots", name, "history.txt"), "later");
+  }
+  const command = buildVmTransferCommand({
+    mode: "disk",
+    file,
+    expectedSha256: sha256HexOf(packed),
+    targetSubdir: "bots/alpha",
+    merge: true,
+  })
+    .replace("POL_XFER_WS=/workspace", `POL_XFER_WS=${dst}`)
+    .replace("POL_XFER_TMP=/tmp", `POL_XFER_TMP=${root}`);
+  const result = await runShell(command);
+  expect(result.status, result.stderr).toBe(0);
+  expect(readFileSync(join(dst, "bots/alpha/large.bin")).equals(bytes)).toBe(true);
+  expect(lstatSync(join(dst, "bots/alpha/large.bin")).mode & 0o777).toBe(0o600);
+  expect(readFileSync(join(dst, "bots/alpha/history.txt"), "utf8")).toBe("later");
+  expect(readFileSync(join(dst, "bots/beta/history.txt"), "utf8")).toBe("later");
+  expect(lstatSync(join(dst, "bots/beta/large.bin"), { throwIfNoEntry: false })).toBeUndefined();
+});
+
+test("disk imports enforce aggregate CID sizes and counts before looking up any blob", async () => {
+  const server = new WorkspaceTransferServer();
+  const cid = Cid.of(RAW, new Uint8Array([1]));
+  const ref = { cid: cid.toString(), sha256: Buffer.from(cid.digest).toString("hex"), path: "file.bin", size: 1 };
+  const issue = (files: (typeof ref)[]) =>
+    server.issueWorkspacePull({
+      jobId: "restore",
+      asker: "alice",
+      owner: "alice",
+      archive: makeArchive([{ name: ".pol/cid-files.json", data: JSON.stringify({ v: 1, files }) }]),
+    });
+  await expect(issue([{ ...ref, size: MAX_WORKSPACE_TRANSFER_BYTES }]).forDisk()).rejects.toThrow(/transfer limits/);
+  await expect(
+    issue(Array.from({ length: MAX_WORKSPACE_ARCHIVE_ENTRIES }, (_, i) => ({ ...ref, path: String(i) }))).forDisk(),
+  ).rejects.toThrow(/transfer limits/);
+  const ticket = issue([ref]);
+  await expect(ticket.forDisk()).rejects.toThrow(/blob not found/);
+  server.revokeToken(ticket.token);
+  await expect(ticket.forDisk()).rejects.toThrow(/expired/);
+});
 
 test("host push, bot archive scoping, and pull roundtrip files, symlinks, and externalized CID blobs while excluding caches", async () => {
   const root = tempDir("pol-xfer-host-");

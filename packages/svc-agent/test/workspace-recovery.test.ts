@@ -26,7 +26,7 @@ function workspace() {
   return root;
 }
 
-async function mount(root: string, closeSandboxOnDone = true) {
+async function mount(root: string, closeSandboxOnDone = true, hasGate = true) {
   const storage = new Storage(root);
   const store = await AgentStore.open(agentDbPath(root));
   const vm = createPiVm(join(root, "vm"));
@@ -66,7 +66,7 @@ async function mount(root: string, closeSandboxOnDone = true) {
     closeSandboxOnDone,
     tools: new ToolRegistry(createBuiltinTools({ store, storage, getSandbox: () => sandbox, sandboxTimeoutMs: config.sandboxTimeoutMs })),
     getSandbox: () => sandbox,
-    getPublicGateUrl: vm.getPublicGateUrl,
+    ...(hasGate ? { getPublicGateUrl: vm.getPublicGateUrl } : {}),
     keys: new KeyState("mock"),
     completer: {
       provider: "Mock",
@@ -144,6 +144,40 @@ test("a cold personal chat reuses restored materials but updates changed and new
   expect(readFileSync(join(dir, "bots", "editor", "inputs/outline"), "utf8")).toBe("outline");
   expect(next.vm.rawCommands.filter((command) => command.includes("dd of="))).toHaveLength(0);
   expect(next.vm.rawCommands.filter((command) => command.startsWith("ssh ")).length).toBeLessThan(12);
+});
+
+test.each(["unavailable", "broken"])("a cold workspace restores generated CID files when the public gate is %s", async (gate) => {
+  const root = workspace();
+  const first = await mount(root, false);
+  const { job } = first.runner.start(asker, { bot: "editor", continueBot: true, ask: "Create a file" });
+  await first.runner.drain();
+  const workspaceDir = first.vm.vmDirs.values().next().value?.workspace;
+  if (!workspaceDir) throw new Error("Expected the first workspace");
+  const bytes = randomBytes(90_000);
+  writeFileSync(join(workspaceDir, "bots/editor/generated.bin"), bytes);
+  first.runner.say(asker, job, "Save the file");
+  await first.runner.drain();
+  expect(first.store.getJob(job)?.state).toBe("done");
+  await first.close();
+
+  const next = await mount(root, false, gate === "broken");
+  let downloads = 0;
+  next.vm.attach({
+    async handle(request) {
+      if (new URL(request.url).pathname.includes("/transfer/blob/")) {
+        downloads++;
+        return new Response(null, { status: 503 });
+      }
+      return next.gate.handle(request);
+    },
+  });
+  next.runner.say(asker, job, "Restore the file");
+  await next.runner.drain();
+  expect(downloads).toBe(gate === "broken" ? 1 : 0);
+  expect(next.store.getJob(job)?.state).toBe("done");
+  const restored = next.vm.vmDirs.values().next().value?.workspace;
+  if (!restored) throw new Error("Expected a restored workspace");
+  expect(readFileSync(join(restored, "bots/editor/generated.bin")).equals(bytes)).toBe(true);
 });
 
 test("missing blobs and same-size replacements are staged even after a successful archive pull", async () => {

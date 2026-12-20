@@ -76,7 +76,6 @@ export interface SandboxBackend {
   releaseSession?(sessionId: string): void;
   reap?(): Promise<void>;
   pauseSession?(sessionId: string): Promise<void>;
-  resumeSession?(sessionId: string): Promise<void>;
   stageFiles?(
     sessionId: string,
     files: readonly SandboxStagedFile[],
@@ -103,7 +102,6 @@ export interface SandboxBackend {
     targetSubdir?: string,
     merge?: boolean,
   ): Promise<void>;
-  restrictEgress?(sessionId: string): Promise<void>;
   warmStandby?(): Promise<void>;
   closeSession?(sessionId: string): Promise<void>;
   dispose?(): Promise<void>;
@@ -389,7 +387,7 @@ function combineSignals(timeoutMs: number, outer?: AbortSignal) {
 interface SessionEntry {
   readonly sessionId: string;
   readonly vmName: string;
-  egress: ExeEgressPolicy;
+  readonly egress: ExeEgressPolicy;
   readonly createdAt: number;
   lastToken: string;
   lastUsedAt: number;
@@ -679,70 +677,35 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     return task;
   };
 
-  const pauseIdleEntry = (entry: SessionEntry): Promise<void> => {
-    if (entry.closed || disposed || entry.activeCount > 0 || entry.pins || entry.paused) {
-      armIdleTimer(entry);
-      return Promise.resolve();
-    }
+  const pauseEntry = (entry: SessionEntry, token: string): Promise<void> => {
     if (entry.pausing) return entry.pausing;
-    const tok = readToken() ?? entry.lastToken;
-    if (!tok) {
-      return destroyEntry(entry);
-    }
-    const task = (async () => {
-      if (opts.onBeforeIdleEvict) {
-        await Promise.resolve(opts.onBeforeIdleEvict(entry.sessionId)).catch(() => undefined);
-      }
-      if (entry.closed || disposed || entry.activeCount > 0 || entry.pins || entry.paused) {
-        armIdleTimer(entry);
-        return;
-      }
-      const idleStartedAt = entry.lastUsedAt;
-      const liveTok = readToken() ?? entry.lastToken;
-      if (!liveTok) {
-        await destroyEntry(entry);
-        return;
-      }
-      const guard = combineSignals(LIFECYCLE_TIMEOUT_MS, disposeController.signal);
-      try {
-        await closeSshDaemonConnection(entry.vmName);
-        const res = await execute(`pause ${entry.vmName}`, liveTok, guard.signal);
-        if (res.status >= 400 || res.exitCode !== 0) {
-          await destroyEntry(entry);
-          return;
-        }
-        if (!entry.closed && !disposed) {
-          entry.paused = true;
-        }
-      } catch {
-        await destroyEntry(entry);
-        return;
-      } finally {
+    const guard = combineSignals(LIFECYCLE_TIMEOUT_MS, disposeController.signal);
+    entry.pausing = closeSshDaemonConnection(entry.vmName)
+      .then(() => execute(`pause ${entry.vmName}`, token, guard.signal))
+      .then((res) => {
+        if (res.status >= 400 || res.exitCode !== 0) throw startFailure("pause", res);
+        entry.paused = true;
+      })
+      .finally(() => {
         guard.cleanup();
-      }
-      if (!entry.closed && !disposed && entry.activeCount === 0 && entry.lastUsedAt === idleStartedAt) {
-        armIdleTimer(entry);
-      }
-    })().finally(() => {
-      if (entry.pausing === task) entry.pausing = undefined;
-    });
-    entry.pausing = task;
-    return task;
+        entry.pausing = undefined;
+      });
+    return entry.pausing;
   };
 
-  const evictIdleEntry = async (entry: SessionEntry): Promise<void> => {
-    if (entry.closed || disposed || entry.activeCount > 0 || entry.pins) {
+  const retireIdleEntry = async (entry: SessionEntry, pause: boolean) => {
+    const busy = () => entry.closed || disposed || entry.activeCount > 0 || entry.pins || (pause && entry.paused);
+    if (busy()) return armIdleTimer(entry);
+    if (opts.onBeforeIdleEvict) await Promise.resolve(opts.onBeforeIdleEvict(entry.sessionId)).catch(() => undefined);
+    if (busy()) return armIdleTimer(entry);
+    const token = readToken() ?? entry.lastToken;
+    if (!pause || !token) return destroyEntry(entry);
+    try {
+      await pauseEntry(entry, token);
       armIdleTimer(entry);
-      return;
+    } catch {
+      await destroyEntry(entry);
     }
-    if (opts.onBeforeIdleEvict) {
-      await Promise.resolve(opts.onBeforeIdleEvict(entry.sessionId)).catch(() => undefined);
-    }
-    if (entry.closed || disposed || entry.activeCount > 0 || entry.pins) {
-      armIdleTimer(entry);
-      return;
-    }
-    await destroyEntry(entry);
   };
 
   const armIdleTimer = (entry: SessionEntry): void => {
@@ -754,23 +717,15 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     const ttlMs = readIdleTtlMs();
     const pauseTtlMs = readPauseTtlMs();
     const elapsed = Math.max(0, Date.now() - entry.lastUsedAt);
-    if (!entry.paused && pauseTtlMs > 0 && pauseTtlMs < ttlMs) {
-      const pauseDelay = Math.max(1, pauseTtlMs - elapsed);
-      const timer = setTimeout(() => {
+    const pause = !entry.paused && pauseTtlMs > 0 && pauseTtlMs < ttlMs;
+    entry.idleTimer = setTimeout(
+      () => {
         entry.idleTimer = undefined;
-        void pauseIdleEntry(entry);
-      }, pauseDelay);
-      timer.unref?.();
-      entry.idleTimer = timer;
-      return;
-    }
-    const reapDelay = Math.max(1, ttlMs - elapsed);
-    const timer = setTimeout(() => {
-      entry.idleTimer = undefined;
-      void evictIdleEntry(entry);
-    }, reapDelay);
-    timer.unref?.();
-    entry.idleTimer = timer;
+        void retireIdleEntry(entry, pause);
+      },
+      Math.max(1, (pause ? pauseTtlMs : ttlMs) - elapsed),
+    );
+    entry.idleTimer.unref?.();
   };
 
   const readVmConfig = (allowNet?: boolean) => {
@@ -1337,41 +1292,18 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       if (!key) return;
       const entry = sessions.get(key);
       if (!entry || entry.closed || entry.paused) return;
-      if (entry.pins > 1) {
-        entry.pins--;
+      if (entry.pins > 1 || entry.activeCount) {
+        if (entry.pins) entry.pins--;
         return;
       }
       const tok = readToken() ?? entry.lastToken;
       if (!tok) throw new Error("exe.dev sandbox token is not configured");
       beginUse(entry);
-      const guard = combineSignals(LIFECYCLE_TIMEOUT_MS);
       try {
-        const res = await execute(`pause ${entry.vmName}`, tok, guard.signal);
-        if (res.status >= 400 || res.exitCode !== 0) {
-          throw new Error(`exe.dev pause failed (${res.status}/${res.exitCode})`);
-        }
-        entry.paused = true;
+        await pauseEntry(entry, tok);
       } finally {
         if (entry.pins) entry.pins--;
         endUse(entry);
-        guard.cleanup();
-      }
-    },
-
-    async resumeSession(sessionId: string): Promise<void> {
-      const key = sessionId.trim();
-      if (!key) return;
-      const entry = sessions.get(key);
-      if (!entry || entry.closed || !entry.paused) return;
-      const tok = readToken() ?? entry.lastToken;
-      if (!tok) throw new Error("exe.dev sandbox token is not configured");
-      beginUse(entry);
-      const guard = combineSignals(LIFECYCLE_TIMEOUT_MS);
-      try {
-        await ensureResumed(entry, tok, guard.signal);
-      } finally {
-        endUse(entry);
-        guard.cleanup();
       }
     },
 
@@ -1627,25 +1559,6 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       } finally {
         guard.cleanup();
         endUse(entry);
-      }
-    },
-
-    async restrictEgress(sessionId: string): Promise<void> {
-      const key = sessionId.trim();
-      if (!key || disposed) return;
-      const entry = sessions.get(key);
-      if (!entry || entry.closed || entry.egress === "none") return;
-      const tok = readToken() ?? entry.lastToken;
-      if (!tok) throw new Error("exe.dev sandbox token is not configured");
-      const guard = combineSignals(LIFECYCLE_TIMEOUT_MS);
-      try {
-        const res = await execute(`egress ${entry.vmName} integrations`, tok, guard.signal);
-        if (res.status >= 400 || res.exitCode !== 0) {
-          throw startFailure("restrict", res);
-        }
-        entry.egress = "none";
-      } finally {
-        guard.cleanup();
       }
     },
 

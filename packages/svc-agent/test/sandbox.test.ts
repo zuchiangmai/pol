@@ -175,7 +175,8 @@ test("exeDevSandbox clones golden baseVm via cp + tag + egress all, falls back t
   expect(commands).toEqual([expect.stringMatching(/^pause pol-sbx-[a-z0-9]+$/)]);
 
   commands.length = 0;
-  await sandbox.resumeSession?.("job-clone");
+  await sandbox.ensureSession?.("job-clone", 5_000);
+  sandbox.releaseSession?.("job-clone");
   expect(commands).toEqual([expect.stringMatching(/^resume pol-sbx-[a-z0-9]+$/)]);
 
   await sandbox.closeSession?.("job-clone");
