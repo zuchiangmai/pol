@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cell, type DeckChapter, recapBlockId, type Source, utf8 } from "@pol/app-kit";
 import { readSafeFrom, withFrom } from "@pol/contract/routes";
-import { domain } from "@pol/locale/words";
+import { appWords, domain } from "@pol/locale/words";
 import type { CityNow } from "@pol/ui";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import { act } from "react";
@@ -162,7 +162,7 @@ async function draw(
   const manualReceipts: RecordManualPublishInput[] = [];
   const pushedXDrafts: string[] = [];
   const openedTabs: string[] = [];
-  const t = domain("post");
+  const t = appWords("post");
   const tSocial = domain("pol-services");
   const signIn = cell<SignInReturn | null>(opts?.signIn ?? null);
   const refreshed: number[] = [];
@@ -607,8 +607,8 @@ test("Replay opens SourceLoupe for slide inspection without To Article conversio
   };
 
   const { box, root, deckConversions, pushedXDrafts, openedTabs, manualReceipts, toasts } = await draw([], snapWithDeck);
-  expect(box.textContent).toContain("Replay");
-  expect(box.textContent).toContain("Recap");
+  expect(box.textContent).toContain("回放");
+  expect(box.textContent).toContain("回顾稿");
   expect(box.textContent).toContain("18 页");
 
   const cards = [...box.querySelectorAll<HTMLElement>(".ps-source-row")];
@@ -616,7 +616,7 @@ test("Replay opens SourceLoupe for slide inspection without To Article conversio
   const recapCard = cards.find((c) => c.textContent?.includes("从公共物品到信息金融"))!;
   expect(replayCard.querySelector(".ps-hover-add")?.getAttribute("title")).not.toContain("整篇转长文");
   expect(replayCard.querySelector(".ps-hover-add")?.getAttribute("title")).not.toContain("Import");
-  expect(recapCard.querySelector(".ps-hover-add")?.getAttribute("title")).toBe("导入整理稿");
+  expect(recapCard.querySelector(".ps-hover-add")?.getAttribute("title")).toBe("导入回顾稿");
 
   await act(async () => replayCard.querySelector<HTMLButtonElement>(".ps-hover-add")!.click());
   expect(deckConversions).toHaveLength(0);
@@ -635,14 +635,14 @@ test("Replay opens SourceLoupe for slide inspection without To Article conversio
   await vi.waitFor(() => expect(box.textContent).toContain("第一章阐述信息市场如何为公共决策提供真实信号。"));
 
   const importRecapBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-loupe-foot .ps-primary-cta")].find((b) =>
-    b.textContent?.includes("导入整理稿"),
+    b.textContent?.includes("导入回顾稿"),
   )!;
   expect(importRecapBtn).toBeTruthy();
   await act(async () => importRecapBtn.click());
   expect(deckConversions).toHaveLength(1);
   expect(deckConversions[0]?.itemId).toBe("arc:deck:did:zu:bob~deck1");
   expect(deckConversions[0]?.format).toBe("article");
-  expect(toasts).toContain("已导入整理稿。");
+  expect(toasts).toContain("已导入回顾稿。");
   expect(box.querySelector(".ps-loupe-mask")).toBeNull();
 
   expect(box.textContent).toContain("推送至 X 草稿箱");
@@ -1132,17 +1132,17 @@ test("Substack Article Editor inline + Recaps tab imports full Recap manuscript 
   expect(box.querySelector(".ps-inline-tray")).not.toBeNull();
 
   const recapsTabBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-inline-tray-nav .ps-cat-pill")].find(
-    (b) => b.textContent === "整理稿" || b.textContent === "Recaps",
+    (b) => b.textContent === "回顾稿",
   )!;
   await act(async () => recapsTabBtn.click());
 
   const importBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-inline-tray-body button")].find(
-    (b) => b.textContent === "导入整理稿",
+    (b) => b.textContent === "导入回顾稿",
   )!;
   expect(importBtn).toBeTruthy();
   await act(async () => importBtn.click());
 
-  await vi.waitFor(() => expect(toasts).toContain("已导入整理稿。"));
+  await vi.waitFor(() => expect(toasts).toContain("已导入回顾稿。"));
   const latest = savedDrafts.at(-1)!;
   expect(latest.title).toBe("Morning Architecture Recap");
   expect(latest.lead).toBe("Full structured manuscript lead.");
@@ -1411,9 +1411,9 @@ test("Post shelf filters Replays, Recaps, Articles and Text without Notes/Decks,
   const { box, root, deckConversions } = await draw([], shelfSnap);
   try {
     const pillLabels = [...box.querySelectorAll<HTMLButtonElement>(".ps-shelf-top .ps-cat-pill")].map((b) => b.textContent);
-    expect(pillLabels).toContain("Replays");
-    expect(pillLabels).toContain("Recaps");
-    expect(pillLabels).toContain("Articles");
+    expect(pillLabels).toContain("回放");
+    expect(pillLabels).toContain("回顾稿");
+    expect(pillLabels).toContain("文章");
     expect(pillLabels).not.toContain("Decks");
     expect(pillLabels).not.toContain("图文稿");
     expect(pillLabels).not.toContain("Notes");
@@ -1426,16 +1426,16 @@ test("Post shelf filters Replays, Recaps, Articles and Text without Notes/Decks,
       await act(async () => btn.click());
     };
 
-    await clickCat("Replays");
+    await clickCat("回放");
     expect([...box.querySelectorAll(".ps-source-row .ps-row-title")].map((n) => n.textContent)).toEqual(["Governance Slides Replay"]);
 
-    await clickCat("Articles");
+    await clickCat("文章");
     expect([...box.querySelectorAll(".ps-source-row .ps-row-title")].map((n) => n.textContent)).toEqual(["Sovereign Local-First Cities"]);
 
     await clickCat("正文");
     expect([...box.querySelectorAll(".ps-source-row .ps-row-title")].map((n) => n.textContent)).toEqual(["Quick Hallway Observation"]);
 
-    await clickCat("Recaps");
+    await clickCat("回顾稿");
     expect([...box.querySelectorAll(".ps-source-row .ps-row-title")].map((n) => n.textContent)).toEqual(["Governance Talk Recap"]);
     expect(box.querySelector(".ps-source-row")?.textContent).not.toContain("Compiler");
     expect(box.querySelector(".ps-source-row")?.textContent).toContain("Bob");
@@ -1443,8 +1443,8 @@ test("Post shelf filters Replays, Recaps, Articles and Text without Notes/Decks,
     const draftsSeg = [...box.querySelectorAll<HTMLButtonElement>(".ps-seg-btn")].find((b) => b.textContent?.includes("草稿"))!;
     await act(async () => draftsSeg.click());
     const draftTags = [...box.querySelectorAll(".ps-draft-item .ps-kind-tag")].map((n) => n.textContent);
-    expect(draftTags.some((label) => label?.includes("Recap · English"))).toBe(true);
-    expect(draftTags.some((label) => label?.includes("Recap · 中文"))).toBe(true);
+    expect(draftTags.some((label) => label?.includes("回顾稿 · English"))).toBe(true);
+    expect(draftTags.some((label) => label?.includes("回顾稿 · 中文"))).toBe(true);
     expect(draftTags.some((label) => label?.includes("Edited"))).toBe(false);
 
     const multiDraftBtn = [...box.querySelectorAll<HTMLButtonElement>(".ps-draft-item")].find((b) =>
@@ -1457,7 +1457,7 @@ test("Post shelf filters Replays, Recaps, Articles and Text without Notes/Decks,
     await act(async () => sourcesSeg.click());
     await act(async () => box.querySelector<HTMLButtonElement>(".ps-source-hit")!.click());
     const loupe = box.querySelector<HTMLElement>(".ps-loupe-mask")!;
-    expect(loupe.querySelector(".ps-kind-tag")?.textContent).toBe("Recap");
+    expect(loupe.querySelector(".ps-kind-tag")?.textContent).toBe("回顾稿");
     expect(loupe.textContent).toContain("English");
     expect(loupe.textContent).toContain("中文");
     const toArticleBtn = [...loupe.querySelectorAll<HTMLButtonElement>(".ps-loupe-foot .ps-primary-cta")][0]!;

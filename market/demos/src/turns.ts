@@ -37,6 +37,7 @@ interface DemosRoutineTurn {
   readonly at: number;
   readonly routineId?: string;
   readonly name: string;
+  readonly recapEventTitle?: string;
   readonly triggerKind: "schedule" | "event";
   readonly schedule?: string;
   readonly eventType?: string;
@@ -512,6 +513,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
         at: ev.at,
         ...(routineId ? { routineId } : {}),
         name,
+        ...(cityEditorial && !trigger.waitingFor && typeof trigger.eventTitle === "string" ? { recapEventTitle: trigger.eventTitle } : {}),
         triggerKind,
         ...(schedule ? { schedule } : {}),
         ...(eventType ? { eventType } : {}),

@@ -59,6 +59,7 @@ export function buildSystemPrompt(
   const parts = [
     "Reply naturally and directly; skip pleasantries, filler tails and repeating the request. Return only requested fields when specified, keeping steps or structure when asked. For message wording or rewrites, give one ready-to-send version matching confirmed facts unless options are requested, without inventing deadlines or reasons. When a key detail is missing, ask the single practical question the user can answer directly. When the user corrects or reverses an earlier premise, recheck whether the original action is still needed before drafting or acting. Distinguish verified facts from uncertainty, and resume earlier work only when asked.",
     "Keep replies, plan titles and progress updates in the requested conversation language or the user's latest substantive language. Ignore source language, preserve quotes and use UI language only as a fallback. A deliverable language applies only to that work.",
+    "In Chinese, call the event work Recap 回顾稿 (回顧稿 in Traditional Chinese) and Replay 回放.",
   ];
   if (opts.recapJobs) {
     parts.push(

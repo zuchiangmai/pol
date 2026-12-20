@@ -101,7 +101,7 @@ test("the latest verified delivery replaces the request with a private article c
     row(5, "deliverable", { id: draft.id }),
   ];
   const running = { ...task, state: "running", events, deliverables: [draft], draftText: "Published." };
-  expect(projectHomeTurns(running).map((turn) => turn.kind)).toEqual(["routine"]);
+  expect(projectHomeTurns(running)).toMatchObject([{ kind: "routine", recapEventTitle: trigger.eventTitle }]);
   const delivery = (verified: boolean) => ({
     ...running,
     state: "done",

@@ -456,7 +456,7 @@ export function ArticleRead({
       </nav>
     ) : null;
 
-  const workTitle = (recap && article?.title) || title || b.title || (b.kind === "article" ? "Article" : "Recap");
+  const workTitle = (recap && article?.title) || title || b.title || (b.kind === "article" ? t("Article") : t("Recap"));
   const saveCredits = !closed && !w.closed && b.may.creditArticle?.includes(articleKey) ? face.setCredits : undefined;
   const hasSlideDl = Boolean(f && slideHref);
   const hasHtmlDl = Boolean(article && face.saveText);

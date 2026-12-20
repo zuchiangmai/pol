@@ -55,7 +55,7 @@ export function ArchiveRecap({ job, deliverableId, article, archiveRecap, busy, 
     try {
       const result = await archiveRecap({ job, deliverableId, lang, ...(editedWithAgent ? { editedWithAgent } : {}) });
       if (!result.ok) {
-        set({ kind: "review", lang, error: outcomeErrorMessage(result, fallback) });
+        set({ kind: "review", lang, error: t(outcomeErrorMessage(result, fallback)) });
       } else if (result.data.lang === lang && articleRoute(result.data.href, lang)) {
         set({ kind: "added", href: result.data.href, syncing: result.data.pending });
       } else {

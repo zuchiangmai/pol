@@ -67,6 +67,10 @@ describe("Decision 0212 single Replay model, gap patches, Slides vs File classif
     }
   });
 
+  test.each(["回顾稿", "回顧稿", "整理稿"])("keeps %s PDFs out of Replay slides", (label) => {
+    expect(classifyDocumentRole({ fileName: `活动${label}.pdf`, pages: 3, width: 1600, height: 900 })).toBe("file");
+  });
+
   test("classifyDocumentRole distinguishes landscape Slides from portrait A4 summary Files and honors explicit docRole overrides", () => {
     expect(
       classifyDocumentRole({
