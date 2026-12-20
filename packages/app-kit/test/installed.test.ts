@@ -8,7 +8,7 @@ import { appId, audienceOf, codeCid, type Listing, manifestOf, type RecordClient
 import { profiles } from "@pol/profiles";
 import { createGenesis, ROLE_TYPE, randomRotationSecret, randomSecretKey, rotationKey, secretKeySigner, submitOperation } from "@pol/zu";
 import { type Context, Service } from "cordis";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import type { Board } from "../../../market/bulletin/src/model.ts";
 import { buildApp } from "../../../scripts/build-market.ts";
 
@@ -63,7 +63,9 @@ async function granted<T>(types: readonly string[], fn: (store: RecordClient) =>
 
 const store = (): RecordClient => device.ctx.get("store") as RecordClient;
 
-beforeEach(async () => {
+async function setup(coordinator = false) {
+  const signer = secretKeySigner(randomSecretKey());
+  const { did, op } = await createGenesis({ rotation: rotationKey("p256", randomRotationSecret("p256")), zuKeys: [signer.pub] });
   dir = mkdtempSync(join(tmpdir(), "pol-market-"));
   const [hostPort = 0, dirPort = 0] = await freePorts(2);
   const origin = `http://127.0.0.1:${hostPort}`;
@@ -77,7 +79,11 @@ beforeEach(async () => {
         { op: "config", id: "http", config: { port: hostPort, hostname: "127.0.0.1", origins: [] } },
         { op: "config", id: "did", config: { data: dir, directory, dev: true } },
         { op: "config", id: "records", config: { data: dir } },
-        { op: "config", id: "cities", config: { keyFile: join(dir, "city.json"), create: true, endpoint: origin, admit: "open" } },
+        {
+          op: "config",
+          id: "cities",
+          config: { keyFile: join(dir, "city.json"), create: true, endpoint: origin, admit: "open", appoint: coordinator ? [did] : [] },
+        },
       ],
     },
   ]);
@@ -105,8 +111,6 @@ beforeEach(async () => {
     },
   });
   await device.ctx.use(Dialog);
-  const signer = secretKeySigner(randomSecretKey());
-  const { did, op } = await createGenesis({ rotation: rotationKey("p256", randomRotationSecret("p256")), zuKeys: [signer.pub] });
   await submitOperation(directory, did, op);
   me = { did, signer };
   device.ctx.get("keys")?.load(me);
@@ -124,9 +128,16 @@ beforeEach(async () => {
   if (!sync) throw new Error("Missing device sync");
   expect(await sync.flushOutbox()).toMatchObject({ flushed: true, pending: 0 });
   await vi.waitFor(() => expect(host.ctx.get("cities")?.state(city).residents.has(me.did)).toBe(true));
+  await host.ctx.get("cities")?.settled();
   await sync.now({ to: city, type: ROLE_TYPE, all: true });
   await vi.waitFor(async () => expect((await readCity(store(), city)).state.residents.has(me.did)).toBe(true));
-});
+  await device.ctx.get("city")?.refresh();
+  await vi.waitFor(() => {
+    const view = device.ctx.get("city")?.now();
+    expect(view).toMatchObject({ loaded: true, resident: true, did: city, me: did });
+    expect(view?.roles.includes("coordinator")).toBe(coordinator);
+  });
+}
 
 afterEach(async () => {
   await device.dispose();
@@ -135,28 +146,9 @@ afterEach(async () => {
 });
 
 test("an installed app reads the city and the records in its compartment, and hands the page its model", async () => {
-  const built = await buildApp(join(import.meta.dirname, "..", "..", "..", "market", "bulletin"));
-  const manifest = manifestOf(built.code);
-  expect(manifest.grants).toMatchObject({ keys: { types: expect.arrayContaining(["notice/post"]) } });
-  const listing: Listing = {
-    id: appId(POL, built.name),
-    cid: codeCid(built.code),
-    publisher: POL,
-    name: built.name,
-    title: built.title,
-    summary: built.summary,
-    version: built.version,
-    notes: "",
-    code: built.code,
-    grants: manifest.grants,
-    services: [],
-    category: built.category,
-    icon: built.icon,
-    color: built.color,
-    for: audienceOf(built.for),
-    desk: built.desk,
-    at: Date.now(),
-  };
+  await setup();
+  const listing = await listingOf("bulletin");
+  expect(listing.grants).toMatchObject({ keys: { types: expect.arrayContaining(["notice/post"]) } });
   const apps = device.ctx.get("apps");
   await apps?.install(listing, city, listing.grants);
   expect(apps?.installed(listing.id)?.error).toBeUndefined();
@@ -187,10 +179,10 @@ const APPS = readdirSync(MARKET).filter((name) => {
   }
 });
 
-test.each(APPS)("%s comes up in its compartment with the grants it asks for, and shows its page", async (name) => {
+async function listingOf(name: string): Promise<Listing> {
   const built = await buildApp(join(MARKET, name));
   const manifest = manifestOf(built.code);
-  const listing: Listing = {
+  return {
     id: appId(POL, built.name),
     cid: codeCid(built.code),
     publisher: POL,
@@ -209,12 +201,34 @@ test.each(APPS)("%s comes up in its compartment with the grants it asks for, and
     desk: built.desk,
     at: Date.now(),
   };
+}
+
+test("a resident cannot see or open the board even with its listing installed", async () => {
+  await setup();
+  const listing = await listingOf("board");
+  const apps = device.ctx.get("apps");
+  if (!apps) throw new Error("Missing apps service");
+  await apps.install(listing, city, listing.grants);
+  expect(apps.installed(listing.id)).toBeUndefined();
+  expect(apps.list().some((app) => app.id === listing.id)).toBe(false);
+  expect(await apps.activateTarget(listing.name, { city, withClient: true })).toBeUndefined();
+  expect(device.ctx.get("model.board", false)).toBeUndefined();
+});
+
+test.each(APPS)("%s comes up in its compartment with the grants it asks for, and shows its page", async (name) => {
+  await setup(name === "board");
+  const listing = await listingOf(name);
   const apps = device.ctx.get("apps");
   await apps?.install(listing, city, listing.grants);
+  expect(apps?.installed(listing.id)).toBeDefined();
   expect(apps?.installed(listing.id)?.error).toBeUndefined();
   const views = device.ctx.get("views");
-  const model = device.ctx.get(`model.${built.name}`, false);
-  const page = views?.drawOne("app.page", built.name, { path: "", go: () => {} });
+  const model = device.ctx.get(`model.${listing.name}`, false);
+  const page = views?.drawOne("app.page", listing.name, { path: "", go: () => {} });
   expect(model !== undefined || page !== undefined).toBe(true);
+  if (name === "board") {
+    expect(await apps?.activateTarget(name, { city, withClient: true })).toMatchObject({ id: listing.id, enabled: true });
+    expect(device.ctx.get("model.board", false)?.sources.state.getSnapshot().scope).toBe(`${city}/${me.did}`);
+  }
   expect(apps?.installed(listing.id)?.error).toBeUndefined();
 });
