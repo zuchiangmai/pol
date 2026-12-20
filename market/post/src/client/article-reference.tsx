@@ -899,6 +899,7 @@ function SideReferenceReader(props: {
   const [chapters, setChapters] = useState<readonly PostDeckChapter[]>([]);
   const textRef = isStructured ? (chapters[0]?.articleRef ?? item.ref) : item.ref;
   const [loadingDeck, setLoadingDeck] = useState(false);
+  const [settledFile, setSettledFile] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [openedDeck, setOpenedDeck] = useState<OpenedDeckSlides | undefined>(undefined);
   const [clippedCount, setClippedCount] = useState(0);
@@ -961,6 +962,7 @@ function SideReferenceReader(props: {
     const currentItem = itemRef.current;
     let cancelled = false;
     let activeSlides: OpenedDeckSlides | undefined;
+    setSettledFile(undefined);
     setOpenedDeck(undefined);
     setLoadingDeck(true);
 
@@ -993,7 +995,7 @@ function SideReferenceReader(props: {
       }
       const bytes = await readMaterialFileRef.current(firstFile.cid).catch(() => undefined);
       if (!bytes || cancelled) return;
-      activeSlides = await openDeckSlides(bytes, firstFile.type, { extractText: true });
+      activeSlides = await openDeckSlides(bytes, firstFile.type, { extractText: true }).catch(() => undefined);
       if (cancelled) {
         activeSlides?.close();
         return;
@@ -1006,7 +1008,9 @@ function SideReferenceReader(props: {
       }
     };
 
-    void loadAll();
+    void loadAll().finally(() => {
+      if (!cancelled) setSettledFile(deckSourceFiles[0]?.cid);
+    });
     return () => {
       cancelled = true;
       activeSlides?.close();
@@ -1044,7 +1048,9 @@ function SideReferenceReader(props: {
   };
 
   const [failedPage, setFailedPage] = useState(0);
-  const canInsertPage = Boolean(openedDeck || (activeSlideImage && coverUrl));
+  const file = deckSourceFiles[0];
+  const loadingSlide = Boolean(file && !file.type.toLowerCase().startsWith("image/") && onReadMaterialFile && settledFile !== file.cid);
+  const canInsertPage = !loadingSlide && Boolean(openedDeck || (activeSlideImage && coverUrl));
   const handleInsertSlide = async (): Promise<void> => {
     if (!canInsertPage || busy) return;
     setBusy(true);
@@ -1201,10 +1207,10 @@ function SideReferenceReader(props: {
                       type="button"
                       className="ps-mat-btn accent"
                       disabled={busy || !canInsertPage}
-                      aria-busy={busy}
+                      aria-busy={busy || loadingSlide}
                       onClick={() => void handleInsertSlide()}
                     >
-                      {busy ? t("Loading image…") : canInsertPage ? t("Insert Slide") : t("Slide unavailable.")}
+                      {busy || loadingSlide ? t("Loading image…") : canInsertPage ? t("Insert Slide") : t("Slide unavailable.")}
                     </button>
                   </div>
                 </div>

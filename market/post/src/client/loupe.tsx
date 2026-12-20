@@ -116,6 +116,7 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
   const [chapters, setChapters] = useState<readonly PostDeckChapter[]>([]);
   const textRef = hasChapters ? (chapters[0]?.articleRef ?? item.ref) : item.ref;
   const [loadingDeck, setLoadingDeck] = useState(false);
+  const [settledFile, setSettledFile] = useState<string>();
   const [converting, setConverting] = useState(false);
   const [openedDeck, setOpenedDeck] = useState<OpenedDeckSlides | undefined>(undefined);
   const [clippedCount, setClippedCount] = useState(0);
@@ -183,6 +184,7 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
     const currentItem = itemRef.current;
     let cancelled = false;
     let activeSlides: OpenedDeckSlides | undefined;
+    setSettledFile(undefined);
     setOpenedDeck(undefined);
     setLoadingDeck(true);
 
@@ -223,7 +225,7 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
       }
       const bytes = await readMaterialFileRef.current(firstFile.cid).catch(() => undefined);
       if (!bytes || cancelled) return;
-      activeSlides = await openDeckSlides(bytes, firstFile.type, { extractText: true });
+      activeSlides = await openDeckSlides(bytes, firstFile.type, { extractText: true }).catch(() => undefined);
       if (cancelled) {
         activeSlides?.close();
         return;
@@ -236,7 +238,9 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
       }
     };
 
-    void loadAll();
+    void loadAll().finally(() => {
+      if (!cancelled) setSettledFile(deckSourceFiles[0]?.cid);
+    });
     return () => {
       cancelled = true;
       activeSlides?.close();
@@ -303,7 +307,9 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
   };
 
   const [failedPage, setFailedPage] = useState(0);
-  const canInsertPage = Boolean(openedDeck || (activeSlideImage && coverUrl));
+  const file = deckSourceFiles[0];
+  const loadingSlide = Boolean(file && !file.type.toLowerCase().startsWith("image/") && onReadMaterialFile && settledFile !== file.cid);
+  const canInsertPage = !loadingSlide && Boolean(openedDeck || (activeSlideImage && coverUrl));
   const handleInsertCurrentSlide = async (): Promise<void> => {
     if (!canInsertPage || converting) return;
     setConverting(true);
@@ -517,10 +523,10 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
                     type="button"
                     className="ps-ghost-btn accent"
                     disabled={converting || !canInsertPage}
-                    aria-busy={converting}
+                    aria-busy={converting || loadingSlide}
                     onClick={() => void handleInsertCurrentSlide()}
                   >
-                    {converting ? t("Loading image…") : canInsertPage ? t("Insert Slide") : t("Slide unavailable.")}
+                    {converting || loadingSlide ? t("Loading image…") : canInsertPage ? t("Insert Slide") : t("Slide unavailable.")}
                   </button>
                 </div>
 
