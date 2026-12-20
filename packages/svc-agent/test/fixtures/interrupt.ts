@@ -21,8 +21,8 @@ if (action === "resume")
     advance: ({ changes }) => {
       for (const change of changes) {
         if (change.type === "document" && change.kind === "change" && change.record.kind === ThreadDoc.definition.kind) {
-          const doc = change.value.state as { job?: { state?: string } } | undefined;
-          if (doc?.job?.state === "queued") queued.push(1);
+          const doc = change.value.state as { job?: { state?: string; retryAt: number } } | undefined;
+          if (doc?.job?.state === "queued") queued.push(doc.job.retryAt);
         }
       }
     },
@@ -170,7 +170,7 @@ if (stage === "wait" && action === "approve") {
 const frame = await runner.get(asker, job.id);
 console.log(
   JSON.stringify({
-    queued: queued.length,
+    queued,
     state: frame.job.state,
     text: frame.job.text,
     events: frame.events.map((e) => e.kind),

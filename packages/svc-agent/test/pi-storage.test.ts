@@ -355,14 +355,14 @@ test.each([
     }
     if (!stopped)
       expect(result.text).toBe(["answer", "missing", "shown", "retry", "resume"].includes(stage) ? "Already answered." : "Combined.");
-    if (["answer", "missing", "shown"].includes(stage)) {
+    if (["answer", "missing", "shown", "retry"].includes(stage)) {
       expect(result.events.filter((kind: string) => kind === "assistant")).toHaveLength(1);
       expect(result.events.filter((kind: string) => kind === "user")).toHaveLength(1);
     }
     expect(result.events.filter((kind: string) => kind === "approval_req")).toHaveLength(approved || stopped ? 1 : 0);
     expect(result.events.filter((kind: string) => kind === "approval_res")).toHaveLength(approved || stage === "skip" ? 1 : 0);
-    expect(result.queued).toBe(0);
-    expect(invoke("resume")).toEqual(result);
+    expect(result.queued).toEqual(stage === "retry" ? [0] : []);
+    expect(invoke("resume")).toEqual({ ...result, queued: [] });
     expect(readFileSync(join(root, "calls"), "utf8").trim().split("\n")).toEqual(
       stage === "resume"
         ? ["request", "request"]
