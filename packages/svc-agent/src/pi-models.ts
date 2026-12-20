@@ -3,7 +3,6 @@ import {
   type AssistantMessage,
   type AssistantMessageEvent,
   type AssistantMessageEventStream,
-  calculateCost,
   contentText,
   createAssistantMessageEventStream,
   createModels,
@@ -16,12 +15,12 @@ import {
   type Provider,
   type SimpleStreamOptions,
   type StreamOptions,
-  type ThinkingContent,
   type Tool,
   type ToolCall,
   type TranscriptContext,
   type Usage,
 } from "@earendil-works/pi-ai";
+import { parsePiUsage } from "@earendil-works/pi-ai/api/json-request";
 import {
   type AiBilling,
   type AiBudget,
@@ -31,12 +30,12 @@ import {
   type CustomProviderDef,
   type Meter,
   MODEL_STREAM_IDLE_TIMEOUT_MS,
-  type ModelUsage,
   modelMetadata,
   type OpenAiChatCompleterOptions,
   PROVIDER_BY_ID,
   PROVIDER_CATALOG,
   REASONING_MODEL_MAX_TOKENS,
+  type RoutedChatAnswer,
   type RoutedChatMessage,
   type RoutedChatRequest,
   readMeterNumber,
@@ -65,20 +64,11 @@ export interface AgentChatRequest extends Omit<RoutedChatRequest, "billing" | "t
   readonly tools?: readonly PolPiToolDefinitionWire[];
   readonly user: string;
   readonly sessionId?: string;
-  readonly onTextDelta?: (draftText: string) => void;
 }
 
 export type AgentChatOptions = OpenAiChatCompleterOptions;
 
-export interface AgentChatAnswer {
-  readonly text: string;
-  readonly thinking?: readonly ThinkingContent[];
-  readonly calls?: readonly unknown[];
-  readonly model: string;
-  readonly tokens: number;
-  readonly usage?: ModelUsage;
-  readonly cut: boolean;
-}
+export type AgentChatAnswer = Omit<RoutedChatAnswer, "provider" | "calls"> & { readonly calls?: readonly unknown[] };
 
 export interface AgentCompleter {
   readonly provider: string;
@@ -313,33 +303,29 @@ function localToolCall(block: ToolCall, active: ReadonlySet<string>, fallbackId:
 
 function buildUsage(model: Model<Api>, answer: AgentChatAnswer, native?: Usage): Usage {
   const reported = answer.usage;
-  const prompt = Math.max(0, Math.trunc(reported?.inputTokens ?? 0));
-  const output = Math.max(0, Math.trunc(reported?.outputTokens ?? 0));
-  const cacheRead = Math.max(0, Math.trunc(reported?.cacheReadTokens ?? 0));
-  const cacheWrite = Math.max(0, Math.trunc(reported?.cacheWriteTokens ?? 0));
-  const reasoning = reported?.reasoningTokens !== undefined ? Math.max(0, Math.trunc(reported.reasoningTokens)) : undefined;
-  const input = Math.max(0, prompt - cacheRead - cacheWrite);
-  const totalTokens = reported ? input + output + cacheRead + cacheWrite : Math.max(0, Math.trunc(answer.tokens || 0));
-  const usage: Usage =
-    native && native.totalTokens === answer.tokens
-      ? { ...native, cost: { ...native.cost } }
-      : {
-          input,
-          output,
-          cacheRead,
-          cacheWrite,
-          ...(reasoning !== undefined ? { reasoning } : {}),
-          totalTokens,
-          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-        };
-  if (reported) {
-    if (!native || native.totalTokens !== answer.tokens) calculateCost(model, usage);
-    if (reported.costMicros !== undefined && Number.isFinite(reported.costMicros)) {
-      usage.cost.total = Math.max(0, reported.costMicros) / 1_000_000;
-      usage.cost.totalFromProvider = reported.costSource === "provider";
-    }
+  let usage = native?.totalTokens === answer.tokens ? native : undefined;
+  if (!usage && reported) {
+    const tokens = (value?: number) => Math.max(0, Math.trunc(value ?? 0));
+    const cacheRead = tokens(reported.cacheReadTokens);
+    const cacheWrite = tokens(reported.cacheWriteTokens);
+    usage = parsePiUsage(
+      {
+        input: tokens(reported.inputTokens) - cacheRead - cacheWrite,
+        output: tokens(reported.outputTokens),
+        cacheRead,
+        cacheWrite,
+        reasoning: reported.reasoningTokens === undefined ? undefined : tokens(reported.reasoningTokens),
+      },
+      model,
+    );
   }
-  return usage;
+  if (!usage) return { ...EMPTY_USAGE, cost: { ...EMPTY_USAGE.cost }, totalTokens: Math.max(0, Math.trunc(answer.tokens || 0)) };
+  const cost = { ...usage.cost };
+  if (reported?.costMicros !== undefined && Number.isFinite(reported.costMicros)) {
+    cost.total = Math.max(0, reported.costMicros) / 1_000_000;
+    cost.totalFromProvider = reported.costSource === "provider";
+  }
+  return { ...usage, cost };
 }
 
 function resolveSlot(
@@ -366,7 +352,6 @@ const EMPTY_USAGE: Usage = {
 
 export function createPolPiModels(options: PolPiModelsOptions): Models {
   const requestedModelsByProvider = new Map<string, Set<string>>();
-  const catalogCache = new Map<string, { readonly key: string; readonly models: readonly Model<KnownApi>[] }>();
 
   const buildProviderCatalog = (spec: ProviderSpec): readonly Model<KnownApi>[] => {
     const fallbackMicros = options.defaultCostPerMillionMicros ? options.defaultCostPerMillionMicros() : 420_000;
@@ -375,21 +360,7 @@ export function createPolPiModels(options: PolPiModelsOptions): Models {
       ? (options.resolveCustomProviders?.() ?? []).find((c) => c.id.toLowerCase() === spec.id.slice(7))
       : undefined;
     const requested = requestedModelsByProvider.get(spec.id);
-    const slotWindowSig = options.resolveContextWindow
-      ? ALL_SLOTS.map((s) => String(options.resolveContextWindow?.(s) ?? "")).join(",")
-      : "";
-    const cacheKey = [
-      spec.api,
-      spec.baseUrl,
-      String(fallbackMicros),
-      slotWindowSig,
-      activeTargets.map((t) => `${t.slot}:${t.model}`).join(","),
-      custom?.models.join(",") ?? "",
-      requested ? [...requested].join(",") : "",
-    ].join("\u0001");
-    const cached = catalogCache.get(spec.id);
-    if (cached && cached.key === cacheKey) return cached.models;
-
+    const windows = new Map(ALL_SLOTS.map((slot) => [slot, clampContextWindow(options.resolveContextWindow?.(slot))]));
     const rate = Math.max(0, fallbackMicros) / 1_000_000;
     const defaultCost: ModelCost = { input: rate, output: rate, cacheRead: rate * 0.1, cacheWrite: rate };
     const out = new Map<string, Model<KnownApi>>();
@@ -397,17 +368,9 @@ export function createPolPiModels(options: PolPiModelsOptions): Models {
     const addModel = (id: string, slot: AiSlot, slotEntry = false) => {
       if (!id || out.has(id)) return;
       const meta = modelMetadata({ provider: spec.id, model: id });
-      const cost: ModelCost =
-        !slotEntry && meta.cost
-          ? {
-              input: meta.cost.input,
-              output: meta.cost.output,
-              cacheRead: meta.cost.cacheRead,
-              cacheWrite: meta.cost.cacheWrite,
-            }
-          : defaultCost;
+      const cost: ModelCost = !slotEntry && meta.cost ? { ...meta.cost } : defaultCost;
       const contextWindow =
-        clampContextWindow(options.resolveContextWindow?.(slot)) ??
+        windows.get(slot) ??
         (slotEntry ? DEFAULT_CONTEXT_WINDOW_TOKENS : (clampContextWindow(meta.contextWindow) ?? DEFAULT_CONTEXT_WINDOW_TOKENS));
       out.set(id, {
         id,
@@ -426,22 +389,13 @@ export function createPolPiModels(options: PolPiModelsOptions): Models {
     for (const slot of ALL_SLOTS) addModel(slot, slot, true);
     for (const target of activeTargets) addModel(target.model, target.slot);
     const catalogModels = PROVIDER_BY_ID.get(spec.id)?.models;
-    if (catalogModels) {
-      for (const [slotKey, list] of [
-        ["main", catalogModels.main],
-        ["writing", catalogModels.writing],
-        ["fast", catalogModels.fast],
-        ["vision", catalogModels.vision],
-      ] as const) {
-        for (const modelId of list ?? []) addModel(modelId, slotKey);
-      }
+    for (const slot of ["main", "writing", "fast", "vision"] as const) {
+      for (const modelId of catalogModels?.[slot] ?? []) addModel(modelId, slot);
     }
     for (const modelId of custom?.models ?? []) addModel(modelId, "main");
     for (const modelId of requested ?? []) addModel(modelId, "main");
 
-    const built = [...out.values()];
-    catalogCache.set(spec.id, { key: cacheKey, models: built });
-    return built;
+    return [...out.values()];
   };
 
   const runRoutedStream = (
@@ -589,17 +543,15 @@ export function createPolPiModels(options: PolPiModelsOptions): Models {
       },
     },
     getModels: () => buildProviderCatalog(spec),
-    stream: (model, context, streamOptions) => runRoutedStream(model, context, streamOptions),
-    streamSimple: (model, context, streamOptions) => runRoutedStream(model, context, streamOptions),
+    stream: runRoutedStream,
+    streamSimple: runRoutedStream,
   });
 
   const inner = createModels();
-  const registeredProviderKeys = new Map<string, string>();
 
   const upsertProvider = (spec: ProviderSpec) => {
-    const key = `${spec.id}\u0000${spec.api}\u0000${spec.baseUrl}`;
-    if (registeredProviderKeys.get(spec.id) === key) return;
-    registeredProviderKeys.set(spec.id, key);
+    const current = inner.getProvider(spec.id);
+    if (current?.baseUrl === spec.baseUrl && current.name === spec.name) return;
     inner.setProvider(makeProvider(spec));
   };
 
@@ -627,7 +579,7 @@ export function createPolPiModels(options: PolPiModelsOptions): Models {
     }
     if (hintProviderId && hintModelId) {
       const normalized = normalizePolPiProviderId(hintProviderId);
-      if (registeredProviderKeys.has(normalized)) rememberRequestedModel(normalized, hintModelId);
+      if (inner.getProvider(normalized)) rememberRequestedModel(normalized, hintModelId);
     }
   };
 
@@ -648,10 +600,10 @@ export function createPolPiModels(options: PolPiModelsOptions): Models {
           return target.getProvider(normalizePolPiProviderId(providerId));
         };
       }
-      if (prop === "getModels" || prop === "getAllModels" || prop === "getProviders" || prop === "getAuth" || prop === "isAuthenticated") {
+      if (prop === "getModels" || prop === "getAllModels" || prop === "getProviders" || prop === "getAuth") {
         return (...args: unknown[]) => {
           syncProviders();
-          return (Reflect.get(target, prop, receiver) as (...a: unknown[]) => unknown).apply(target, args);
+          return Reflect.apply(Reflect.get(target, prop, receiver), target, args);
         };
       }
       if (prop === "stream" || prop === "streamSimple" || prop === "complete" || prop === "completeSimple") {
@@ -661,7 +613,7 @@ export function createPolPiModels(options: PolPiModelsOptions): Models {
             typeof first?.provider === "string" ? first.provider : undefined,
             typeof first?.id === "string" ? first.id : undefined,
           );
-          return (Reflect.get(target, prop, receiver) as (...a: unknown[]) => unknown).apply(target, args);
+          return Reflect.apply(Reflect.get(target, prop, receiver), target, args);
         };
       }
       const value = Reflect.get(target, prop, receiver);

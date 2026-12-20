@@ -97,9 +97,9 @@ export function adaptJsonProxyResponseToSse(
   parsed: Record<string, unknown>,
   expectedApi: "openai-completions" | "anthropic-messages",
 ): Response | undefined {
-  let sseText: string | undefined;
-  if (expectedApi !== "anthropic-messages" && Array.isArray(parsed.choices)) {
-    const first = asObject(parsed.choices[0]);
+  let sseText: string;
+  if (expectedApi === "openai-completions") {
+    const first = Array.isArray(parsed.choices) ? asObject(parsed.choices[0]) : undefined;
     const rawMessage = first && "message" in first && !("delta" in first) ? asObject(first.message) : undefined;
     if (!first || !rawMessage) return undefined;
     const rawCalls = Array.isArray(rawMessage.tool_calls)
@@ -127,17 +127,17 @@ export function adaptJsonProxyResponseToSse(
       ],
     };
     sseText = `data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`;
-  } else if (expectedApi === "anthropic-messages") {
+  } else {
     const usage = asObject(parsed.usage) ?? {};
     const events: string[] = [];
-    const push = (event: string, payload: Record<string, unknown>) => events.push(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
+    const push = (type: string, payload: Record<string, unknown> = {}) =>
+      events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...payload })}\n\n`);
     const emitBlock = (index: number, startBlock: Record<string, unknown>, deltas: readonly Record<string, unknown>[]) => {
-      push("content_block_start", { type: "content_block_start", index, content_block: startBlock });
-      for (const delta of deltas) push("content_block_delta", { type: "content_block_delta", index, delta });
-      push("content_block_stop", { type: "content_block_stop", index });
+      push("content_block_start", { index, content_block: startBlock });
+      for (const delta of deltas) push("content_block_delta", { index, delta });
+      push("content_block_stop", { index });
     };
     push("message_start", {
-      type: "message_start",
       message: {
         ...(typeof parsed.id === "string" ? { id: parsed.id } : {}),
         ...(typeof parsed.model === "string" && parsed.model.trim() !== "" ? { model: parsed.model } : {}),
@@ -165,17 +165,20 @@ export function adaptJsonProxyResponseToSse(
       }
     }
     const stopReason = typeof parsed.stop_reason === "string" && parsed.stop_reason !== "" ? parsed.stop_reason : "end_turn";
-    push("message_delta", { type: "message_delta", delta: { stop_reason: stopReason }, usage });
-    push("message_stop", { type: "message_stop" });
+    push("message_delta", { delta: { stop_reason: stopReason }, usage });
+    push("message_stop");
     sseText = events.join("");
   }
 
-  if (sseText === undefined) return undefined;
+  return replaceBody(response, sseText);
+}
+
+function replaceBody(response: Response, body: string | ReadableStream<Uint8Array>): Response {
   const headers = new Headers(response.headers);
-  headers.set("content-type", "text/event-stream; charset=utf-8");
+  if (typeof body === "string") headers.set("content-type", "text/event-stream; charset=utf-8");
   headers.delete("content-length");
   headers.delete("content-encoding");
-  return new Response(sseText, { status: response.status, statusText: response.statusText, headers });
+  return new Response(body, { status: response.status, statusText: response.statusText, headers });
 }
 
 export interface SplitTimeoutFetchOptions {
@@ -234,8 +237,5 @@ export async function fetchWithSplitTimeouts(
   const streaming = response.ok && response.headers.get("content-type")?.toLowerCase().includes("text/event-stream");
   const signal = streaming && caller ? AbortSignal.any([caller, idle.signal]) : idle.signal;
   void response.body.pipeTo(tap.writable, { signal }).then(clear, clear);
-  const headers = new Headers(response.headers);
-  headers.delete("content-encoding");
-  headers.delete("content-length");
-  return new Response(tap.readable, { status: response.status, statusText: response.statusText, headers });
+  return replaceBody(response, tap.readable);
 }

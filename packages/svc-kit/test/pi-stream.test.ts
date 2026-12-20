@@ -306,7 +306,15 @@ test("callAnthropic adapts non-SSE Anthropic JSON proxy responses with thinking,
 });
 
 test("a proxy can split empty heartbeats and the last [DONE] across transport reads", async () => {
-  const chunks = ["da", 'ta: \r\n\r\ndata: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: ', "\n\ndata: [DO", "NE]\n\n"];
+  const chunks = [
+    "da",
+    `ta: ${" ".repeat(32)}`,
+    "\r\n\r\n",
+    "da",
+    'ta: \r\n\r\ndata: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: ',
+    "\n\ndata: [DO",
+    "NE]\n\n",
+  ];
   const answer = await callOpenAiCompatible({
     providerId: "openrouter",
     providerLabel: "OpenRouter",

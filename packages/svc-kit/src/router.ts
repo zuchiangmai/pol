@@ -17,7 +17,7 @@ import {
 import { stream as streamAnthropicMessages } from "@earendil-works/pi-ai/api/anthropic-messages";
 import { stream as streamOpenAiCompletions } from "@earendil-works/pi-ai/api/openai-completions";
 import { decodeThinkingSignature } from "@earendil-works/pi-ai/api/openai-completions-reasoning";
-import { SseDecoder } from "@earendil-works/pi-ai/utils/sse";
+import { type ServerSentEvent, SseDecoder } from "@earendil-works/pi-ai/utils/sse";
 import { type Live, readLive } from "@pol/boot/config";
 import type { Context } from "cordis";
 import { type AiBilling, AiPreflightError, billingAttempt } from "./ai-execution.ts";
@@ -1314,44 +1314,32 @@ function payloadFor(target: Target, raw: unknown, compatibility: boolean) {
   return body;
 }
 
-const STREAM_TRAILER_BYTES = 64 * 1024;
-
 function streamTrace() {
   let transportError: unknown;
-  const tail = Buffer.alloc(STREAM_TRAILER_BYTES);
-  let cursor = 0;
-  let full = false;
+  let done = false;
+  let fault: Record<string, unknown> | undefined;
   return {
     observe(res: Response) {
       if (!res.body) return res;
-      let prefix = Buffer.alloc(0);
-      const tap = new TransformStream<Uint8Array, Uint8Array>({
-        transform(chunk, out) {
-          const bytes = chunk.subarray(-tail.length);
-          const n = Math.min(bytes.length, tail.length - cursor);
-          tail.set(bytes.subarray(0, n), cursor);
-          tail.set(bytes.subarray(n));
-          full ||= cursor + bytes.length >= tail.length;
-          cursor = (cursor + bytes.length) % tail.length;
-
-          const data = prefix.length ? Buffer.concat([prefix, chunk]) : Buffer.from(chunk.buffer, chunk.byteOffset, chunk.length);
-          const line = data.lastIndexOf(10) + 1;
-          const last = data.length - line < 16 ? data.toString("latin1", line) : "";
-          const end = last && ("data:".startsWith(last) || /^data:[ \t]*\r?$/.test(last)) ? line : data.length;
-          prefix = Buffer.from(data.subarray(end));
-          let start = 0;
-          for (let i = data.indexOf("data:"); i >= 0 && i < end; i = data.indexOf("data:", i + 5)) {
-            if (i > 0 && data[i - 1] !== 10) continue;
-            const next = data.indexOf(10, i);
-            if (next < 0 || next - i > 16 || !/^data:\s*$/.test(data.toString("latin1", i, next))) continue;
-            if (i > start) out.enqueue(data.subarray(start, i));
-            start = next + 1;
+      const decoder = new SseDecoder();
+      const encoder = new TextEncoder();
+      const forward = (frames: ServerSentEvent[], out: TransformStreamDefaultController<Uint8Array>) => {
+        for (const { event, data, raw } of frames) {
+          const value = data.trim();
+          if (!event && !value) continue;
+          if (value === "[DONE]") done = true;
+          if (!fault && (event === "error" || data.includes('"error"')) && Buffer.byteLength(data) <= 64 * 1024) {
+            try {
+              const parsed = asObject(JSON.parse(data));
+              if (event === "error" || parsed?.type === "error" || asObject(parsed?.error)) fault = parsed ?? {};
+            } catch {}
           }
-          if (start < end) out.enqueue(data.subarray(start, end));
-        },
-        flush(out) {
-          if (prefix.length) out.enqueue(prefix);
-        },
+          out.enqueue(encoder.encode(`${raw.join("\n")}\n\n`));
+        }
+      };
+      const tap = new TransformStream<Uint8Array, Uint8Array>({
+        transform: (chunk, out) => forward(decoder.push(chunk), out),
+        flush: (out) => forward(decoder.end(), out),
       });
       void res.body.pipeTo(tap.writable).catch((error) => {
         transportError = error;
@@ -1364,23 +1352,13 @@ function streamTrace() {
       if (!failed && !needsDone) return;
       if (transportError instanceof ProviderError) throw transportError;
       if (transportError) throw new ProviderError(target.label, 0, transportError instanceof Error ? transportError.message : "");
-      const decoder = new SseDecoder();
-      const frames = [...(full ? decoder.push(tail.subarray(cursor)) : []), ...decoder.push(tail.subarray(0, cursor)), ...decoder.end()];
-      for (const ev of frames) {
-        if (ev.data.trim() === "[DONE]" && !failed) return;
-        if (ev.event !== "error" && !ev.data.includes('"error"')) continue;
-        let parsed: Record<string, unknown> | undefined;
-        try {
-          parsed = asObject(JSON.parse(ev.data));
-        } catch {
-          continue;
-        }
-        const error = asObject(parsed?.error);
-        if (!error && ev.event !== "error" && parsed?.type !== "error") continue;
-        Object.assign(report.usage, asObject(parsed?.usage));
+      if (fault) {
+        const error = asObject(fault.error);
+        Object.assign(report.usage, asObject(fault.usage));
         const code = typeof error?.code === "number" && error.code >= 400 && error.code < 600 ? Math.round(error.code) : 502;
         throw new ProviderError(target.label, code, typeof error?.message === "string" ? error.message.slice(0, 200) : "stream error");
       }
+      if (!failed && done) return;
       throw new ProviderError(target.label, 502, (msg.errorMessage ?? "the stream ended early").slice(0, 200));
     },
   };
@@ -1623,23 +1601,16 @@ export function callAnthropic(opts: ChatDriver): Promise<RoutedChatAnswer> {
   });
 }
 
-export interface OpenAiChatCompleterOptions {
-  readonly billing?: AiBilling;
-  readonly onDelta?: (delta: string) => void;
-  readonly onThinkingDelta?: (delta: string, signature?: string) => void;
-  readonly onToolCallDelta?: (delta: RoutedToolCallDelta) => void;
-  readonly onPiAiEvent?: (event: AssistantMessageEvent) => void;
-}
+export type OpenAiChatCompleterOptions = Pick<
+  RoutedChatRequest,
+  "billing" | "onDelta" | "onThinkingDelta" | "onToolCallDelta" | "onPiAiEvent"
+>;
 
 export interface OpenAiChatCompleter {
   readonly provider: string;
   readonly model: string;
   readonly metersAttempts: true;
   chat(req: RoutedChatRequest, key: string, opts?: AiBilling | OpenAiChatCompleterOptions): Promise<RoutedChatAnswer>;
-}
-
-function isAiBillingOption(value: AiBilling | OpenAiChatCompleterOptions | undefined): value is AiBilling {
-  return value !== undefined && "ledger" in value;
 }
 
 export function openAiCompleter(
@@ -1656,11 +1627,8 @@ export function openAiCompleter(
       return readLive(model);
     },
     async chat(req, key, opts) {
-      const billing = isAiBillingOption(opts) ? opts : opts?.billing;
-      const onDelta = !isAiBillingOption(opts) && opts?.onDelta ? opts.onDelta : req.onDelta;
-      const onThinkingDelta = !isAiBillingOption(opts) && opts?.onThinkingDelta ? opts.onThinkingDelta : req.onThinkingDelta;
-      const onToolCallDelta = !isAiBillingOption(opts) && opts?.onToolCallDelta ? opts.onToolCallDelta : req.onToolCallDelta;
-      const onPiAiEvent = !isAiBillingOption(opts) && opts?.onPiAiEvent ? opts.onPiAiEvent : req.onPiAiEvent;
+      const { billing, onDelta, onThinkingDelta, onToolCallDelta, onPiAiEvent }: OpenAiChatCompleterOptions =
+        opts && "ledger" in opts ? { billing: opts } : (opts ?? {});
       const baseMs = readLive(timeoutMs);
       const effectiveTimeoutMs = req.timeoutMs && req.timeoutMs > 0 ? Math.max(baseMs, req.timeoutMs) : baseMs;
       return callOpenAiCompatible({

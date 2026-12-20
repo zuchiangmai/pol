@@ -7,7 +7,7 @@ import type { AssistantMessage, AssistantMessageEvent, Message, ToolCall } from 
 import { createRegistry, defineExtension, Harness } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { asObject, CityServiceHub, callAnthropic, callOpenAiCompatible, defaultCityRoutes } from "@pol/svc-kit";
-import { expect, onTestFinished, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { bridgePolToolsToDurable, installPolDurableSuite } from "../src/pi-extensions.ts";
 import { type AgentChatRequest, createPolPiModels, DEFAULT_POL_PI_PROVIDER_ID } from "../src/pi-models.ts";
 import { PluginAgentTool } from "../src/plugin-tools.ts";
@@ -55,6 +55,33 @@ test("parallel tool results stay together before their images on the initial req
   ];
   expect(requests[1]?.messages.slice(2)).toMatchObject(expected);
   expect(requests[2]?.messages.slice(2)).toMatchObject([...expected, { role: "user", content: "Include both languages." }]);
+});
+
+test("renaming a custom provider refreshes its Pi slot while keeping requested models", () => {
+  let label = "First";
+  const models = createPolPiModels({
+    resolveCustomProviders: () => [{ id: "example", label, baseUrl: "https://example.invalid", models: [] }],
+    invoke: vi.fn(),
+  });
+  expect(models.getModel("custom:example", "extra")?.api).toBe("openai-completions");
+  expect(models.getModel("custom:example", "main")?.name).toBe("First (main)");
+  label = "Updated";
+  expect(models.getProvider("custom:example")?.name).toBe(label);
+  expect(models.getModel("custom:example", "main")?.name).toBe("Updated (main)");
+  expect(models.getModels("custom:example").filter((model) => model.id === "extra")).toHaveLength(1);
+});
+
+test("Pi catalog costs follow model metadata across a tariff change without rebuilding the registry", () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const models = createPolPiModels({ invoke: vi.fn() });
+  const rate = () => models.getModel("deepseek", "deepseek-flash")?.cost.input;
+  vi.setSystemTime(new Date("2026-06-01T03:59:00Z"));
+  expect(rate()).toBe(0.3);
+  vi.setSystemTime(new Date("2026-06-01T04:00:00Z"));
+  expect(rate()).toBe(0.15);
 });
 
 test("resolves dynamic contextWindow per slot with clamping and 128_000 fallback", () => {
