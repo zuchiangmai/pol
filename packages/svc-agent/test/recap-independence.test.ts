@@ -839,7 +839,7 @@ test("a private article reuses a timed transcript around isolated omissions when
   expect(await recapStillPublic({ ...opts, now: now() }, resumed.source)).toBe(false);
 });
 
-test.each(["ready", "late", "revoked", "reassigned"])(
+test.each(["ready", "late", "revoked", "reassigned", "previous", "personal"])(
   "a public talk reaches the main assistant once and resumes after restart (%s)",
   async (scenario) => {
     const { dir, storage, store, CITY, HOST, hostSigner, citySigner, put, is, now } = await setupSignedCity();
@@ -907,7 +907,7 @@ test.each(["ready", "late", "revoked", "reassigned"])(
     const main = "desk";
     const bot = { id: main, name: "Desk", icon: "book", prompt: "", removed: false, updatedAt: now() };
     store.rosters.save({ city: CITY, owner: HOST }, "", JSON.stringify({ bots: [bot], main, groups: {} }));
-    const end = now() + 5;
+    const end = scenario === "previous" ? now() - 1 : now() + 5;
     await put(HOST, hostSigner, "ev/event", "evening", { title: "Talk", start: end - 900000, end, tz: "UTC", place: "Hall", about: "" });
     await put(HOST, hostSigner, "ev/review", event, { ok: true });
     let request: string | undefined;
@@ -950,6 +950,30 @@ test.each(["ready", "late", "revoked", "reassigned"])(
       sandbox = vm.sandbox();
       service = start();
       vm.attach(service.gate);
+    }
+    if (scenario === "personal" || scenario === "previous") {
+      if (scenario === "personal") {
+        const { job } = store.createJob({
+          city: CITY,
+          asker: HOST,
+          bot: "pol",
+          profile: "writing",
+          role: "editor",
+          uses: ["blobs", "vision"],
+          ask: "Write a private recap.",
+          slot: "writing",
+          think: false,
+          now: now(),
+        });
+        store.appendEvent(job.id, "routine", { manual: true, waitingFor: { event, status: "missing_recording" } }, now());
+      }
+      elapsed = 31 * 60000;
+      const before = store.listJobsForOwner(CITY, HOST, -1);
+      await service.routines.tick();
+      await service.routines.tick();
+      expect(store.listJobsForOwner(CITY, HOST, -1)).toEqual(before);
+      expect(chat).not.toHaveBeenCalled();
+      return;
     }
     const { runner, routines } = service;
     await Promise.all([routines.tick(), routines.tick()]);

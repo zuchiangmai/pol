@@ -1028,6 +1028,57 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
     );
   });
 
+  test.each(["recovered", "held", "invalid audio"])("checks the cut before Archive writes a replay (%s)", async (result) => {
+    const translate = vi.fn(async (segs: readonly { t: number; text: string }[], lang: string) =>
+      segs.map(({ t, text }) => ({ t: t + 400, text: lang, of: text })),
+    );
+    const h = await createVenueHarness({ composer: { ...createDefaultVenueComposer(), translate } });
+    const start = Date.UTC(2026, 9, 11);
+    const title = "Shared kitchens and cooperative dining";
+    const space = `${h.coordinator.did}~hall`;
+    const event = { title, about: title, space, place: "Hall", start, end: start + 60000 };
+    expect(await h.deliverSigned(h.coordinator, "ev/event", "kitchen", event)).toBe("ok");
+    const part = makeOggPartBytes(60);
+    const invalid = result === "invalid audio";
+    h.enqueueTokens([{ text: title, startMs: 0, endMs: invalid ? 1600 : 4500 }]);
+    h.enqueueTokens([{ text: title, startMs: 0, endMs: result === "recovered" ? 1100 : 4500 }]);
+    expect(
+      await h.deliverSigned(h.coordinator, Reels.type, "kitchen", {
+        space,
+        spaceName: "Hall",
+        start,
+        end: start + 6000,
+        state: "sealed",
+        mime: "audio/ogg",
+        parts: [makePartEntry(0, invalid ? { ...part, durMs: 1600 } : part, 0)],
+      }),
+    ).toBe("ok");
+    await h.uploadRawBlob(part.bytes);
+    await h.engine.settled();
+    h.engine.onBlobStored(part.cid);
+    await h.deliverSigned(h.coordinator, "ev/event", "kitchen", { ...event, about: "Updated" });
+    await h.engine.settled();
+    const win = h.engine.store.listAllWindows()[0];
+    expect(h.transcriptions).toHaveLength(invalid ? 1 : 2);
+    const record = h.readActiveCityRecord(Takes.type, win?.takeKey ?? "");
+    if (result === "recovered") {
+      expect(win?.status).toBe("settled");
+      expect(win?.replayCheck).toBe("retranscribed");
+      if (!Takes.fits(record?.body)) throw new Error("Missing repaired take");
+      expect(record.body.translations).toBeUndefined();
+      expect(translate).toHaveBeenCalled();
+      const bytes = await h.readHeldBlob(record.body.text?.file ?? "");
+      expect(bytes && readTranscript(bytes)?.segs[0]?.d).toBe(1100);
+    } else {
+      expect(win?.status).toBe("quality_hold");
+      expect(win?.replayCheck).toBe(invalid ? "audio_parts" : "speech_timeline");
+      expect(record).toBeUndefined();
+      expect(translate).not.toHaveBeenCalled();
+    }
+    expect(h.root.records.storage.existing(h.cityDid)?.select({ type: ArchiveTranslations.type, to: h.cityDid })).toHaveLength(0);
+    expect(await h.readHeldBlob(part.cid.toString())).toEqual(part.bytes);
+  });
+
   test("edits sound checks and post-session chatter from the audio, rebases speech and completes languages once", async () => {
     const translate = vi.fn(async (segs: readonly { t: number; text: string }[], code: string) =>
       segs.map(({ t, text }) => ({ t, text: `${code} ${text}`, of: text })),
@@ -1132,7 +1183,7 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
     });
     const spaceRef = `${h.coordinator.did}~main-hall`;
     const schedStart = Date.UTC(2026, 10, 15, 14, 0, 0);
-    const schedEnd = Date.UTC(2026, 10, 15, 15, 0, 0);
+    const schedEnd = schedStart + 60_000;
 
     expect(
       await h.deliverSigned(h.coordinator, "ev/event", "ev-zk-gov", {
@@ -1146,10 +1197,10 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
     ).toBe("ok");
     const evRef = `${h.coordinator.did}~ev-zk-gov`;
 
-    const actualStart = schedStart + 15 * 60_000;
-    const actualEnd = schedEnd + 40 * 60_000;
-    const part0 = makeOggPartBytes(50, 1, 312);
-    const part1 = makeOggPartBytes(54, 2, 312 + VENUE_PREROLL_SAMPLES);
+    const actualStart = schedStart + 15 * 1000;
+    const actualEnd = schedEnd + 40 * 1000;
+    const part0 = makeOggPartBytes(2100, 1, 312);
+    const part1 = makeOggPartBytes(2155, 2, 312 + VENUE_PREROLL_SAMPLES);
 
     h.enqueueTokens([
       {
@@ -1161,15 +1212,15 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
       },
       {
         text: "Anonymous credentials let residents verify membership privately.",
-        startMs: 40 * 60_000,
-        endMs: 40 * 60_000 + 15_000,
+        startMs: 40 * 1000,
+        endMs: 40 * 1000 + 15_000,
         speaker: "2",
         language: "en",
       },
       {
-        text: "Thank you everyone for staying forty minutes past the scheduled end.",
-        startMs: 84 * 60_000,
-        endMs: 85 * 60_000,
+        text: "Thank you everyone for staying forty seconds past the scheduled end.",
+        startMs: 84 * 1000,
+        endMs: 85 * 1000,
         speaker: "1",
         language: "en",
       },
@@ -1976,7 +2027,7 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
     ).toBe("ok");
     const swappedEvRef = `${h.coordinator.did}~ev-swapped`;
 
-    const partSwap = makeOggPartBytes(50, 91, 0);
+    const partSwap = makeOggPartBytes(9000, 91, 0);
     h.enqueueTokens([
       {
         text: "Welcome to Quantum Lattice Cryptography Deep Dive covering Module-LWE and post-quantum lattice signatures.",
@@ -2035,7 +2086,7 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
       }),
     ).toBe("ok");
 
-    const partHallConflict = makeOggPartBytes(50, 93, 0);
+    const partHallConflict = makeOggPartBytes(9000, 93, 0);
     h.enqueueTokens([
       {
         text: "Discussing neurosymbolic reasoning agents, program synthesis, and logic solvers.",
@@ -2337,7 +2388,7 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
     ).toBe("ok");
     const photoRef = `${h.resident.did}~photo-hints-1`;
 
-    const reelPart = makeOggPartBytes(60, 77, 0);
+    const reelPart = makeOggPartBytes(9000, 77, 0);
     const reelKey = "reel-with-hints";
     const reelRef = `${h.coordinator.did}~${reelKey}`;
     expect(

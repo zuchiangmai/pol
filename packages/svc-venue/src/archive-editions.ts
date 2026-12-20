@@ -50,6 +50,7 @@ import { type BlobRef, Cid, decode, resolvePath, type ValueMap } from "@pol/zu";
 import { cityArchiveWork, type VenueWork, venueAttempt } from "./billing.ts";
 import { manuscriptToTraditionalChinese, toTraditionalChinese } from "./hant.ts";
 import { type CuratedVenuePhoto, isDeckHumanEdited, type VenueComposer, type VenueTranscriber } from "./pipeline.ts";
+import { alignReplayCaptions } from "./replay-quality.ts";
 import type { VenueStore } from "./store.ts";
 
 interface ActiveRecord<T> {
@@ -595,7 +596,8 @@ async function reconcilePublicTakes(
         const work = makeWork(`take-tr:${take.ref}:${segsHash}:${langCode}`);
         if (!work) return undefined;
         try {
-          const translated = await opts.composer.translate(pending, langCode, { work });
+          const translated = alignReplayCaptions(pending, await opts.composer.translate(pending, langCode, { work }));
+          if (!translated) return undefined;
           for (const row of translated) {
             if (row.text.trim() !== "") kept.set(row.t, row.text.trim());
           }

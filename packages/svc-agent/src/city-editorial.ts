@@ -109,7 +109,10 @@ export class CityEditorial {
           const plan = target(row, entry, now);
           if (!plan) continue;
           const id = "city-recap-" + hashCommandInput({ city, event, recording: entry.items.length > 1 ? row.recordingRef : "" });
-          if (store.findJobByClientId(city, owner, id)) continue;
+          const assigned = () =>
+            store.findJobByClientId(city, owner, id) ||
+            store.hasWaitingRecap(city, owner, event, row.recordingRef, row.originalRecordingRef);
+          if (assigned()) continue;
           const history = histories.get(owner) ?? store.recapHistory(city, owner);
           histories.set(owner, history);
           if (history.some((h) => h.id === row.session)) continue;
@@ -136,7 +139,7 @@ export class CityEditorial {
                 version !== recapVersion(storage, city) ||
                 !is(owner, "coordinator") ||
                 primaryEditor(store, city, owner) !== bot ||
-                store.findJobByClientId(city, owner, id) ||
+                assigned() ||
                 store.recapHistory(city, owner).some((h) => h.id === row.session)
               )
                 return;

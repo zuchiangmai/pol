@@ -42,7 +42,7 @@ import {
 import { type BlobRef, Cid, decode, type Header, resolvePath, type ValueMap } from "@pol/zu";
 import { reconcileArchiveEditions, venueSourcesPublic } from "./archive-editions.ts";
 import { type VenueWork, venueAttempt, venueChat, venueWork } from "./billing.ts";
-import { concatOggOpusParts, slicePartsForWindow, type VenueReelAudioSliceSource } from "./ogg.ts";
+import { concatOggOpusParts, type VenueReelAudioSliceSource } from "./ogg.ts";
 import {
   CALENDAR_TYPES,
   type CandidateEvent,
@@ -55,6 +55,8 @@ import {
   resolveSpaceName,
   type VenuePlanner,
 } from "./reconcile.ts";
+import { prepareReplay } from "./replay-agent.ts";
+import { alignReplayCaptions } from "./replay-quality.ts";
 import { type NewVenueUtterance, type StoredVenueReel, type StoredVenueUtterance, type StoredVenueWindow, VenueStore } from "./store.ts";
 
 export const DEFAULT_HOLD_BREAK_MS = 25 * 60_000;
@@ -1445,8 +1447,8 @@ export class VenueEngine {
           plan.utterances.map((u) => u.id),
           companionId,
         );
-        await this.publishWindowRecords(cityDid, companionWin, plan.utterances);
-        existingSettled.push(companionWin);
+        const companion = await this.publishWindowRecords(cityDid, companionWin, plan.utterances);
+        if (companion.status === "settled") existingSettled.push(companion);
         continue;
       }
 
@@ -1473,7 +1475,7 @@ export class VenueEngine {
         winId,
       );
       const published = await this.publishWindowRecords(cityDid, newWin, plan.utterances);
-      existingSettled.push(published);
+      if (published.status === "settled") existingSettled.push(published);
     }
   }
 
@@ -1622,24 +1624,6 @@ export class VenueEngine {
     };
   }
 
-  private rebasedSegs(
-    timeline: readonly { wall: number; playback: number }[],
-    utterances: readonly StoredVenueUtterance[],
-  ): TranscriptSeg[] {
-    let index = 0;
-    return utterances.map((u) => {
-      while ((timeline[index + 1]?.wall ?? Infinity) <= u.wallStartMs) index++;
-      const anchor = timeline[index];
-      if (!anchor) throw new Error("Missing audio timeline.");
-      return {
-        t: Math.max(0, anchor.playback + u.wallStartMs - anchor.wall),
-        d: Math.max(20, u.wallEndMs - u.wallStartMs),
-        sp: u.speaker || "1",
-        text: u.text,
-      };
-    });
-  }
-
   private async publishDeckForWindow(
     cityDid: string,
     win: StoredVenueWindow,
@@ -1723,9 +1707,11 @@ export class VenueEngine {
     const deckCandidateKey = win.deckKey ?? `venue-deck-${win.windowId}`;
 
     const reelSources: VenueReelAudioSliceSource[] = [];
+    const spoken = new Set<string>();
     for (const ref of win.reelRefs) {
       const r = this.store.getReel(ref);
       if (r) {
+        for (const lang of r.spoken) spoken.add(lang);
         reelSources.push({
           reelRef: r.reelRef,
           startMs: r.startMs,
@@ -1735,29 +1721,39 @@ export class VenueEngine {
       }
     }
 
-    const timeline: { wall: number; playback: number }[] = [];
-    const slicedParts = await slicePartsForWindow(reelSources, win.fromMs, win.toMs, {
-      readBlob: (cidText) => this.readBlobBytes(cidText),
-      putBlob: (bytes) => {
-        const cid = this.made.put(bytes, nowMs);
-        return { cid, size: bytes.byteLength };
+    const { shown: targetLangs, terms } = this.collectWindowHints(win.reelRefs);
+    const replay = await prepareReplay({
+      ...range,
+      sources: reelSources,
+      work,
+      transcriber: this.opts.transcriber,
+      languages: spoken.size ? [...spoken] : readLive(this.opts.langs),
+      terms,
+      allowed: () => this.canPublish(cityDid, win),
+      io: {
+        readBlob: (cid) => this.readBlobBytes(cid),
+        putBlob: (bytes) => ({ cid: this.made.put(bytes, nowMs), size: bytes.byteLength }),
+        parseCid: (cid) => Cid.parse(cid),
       },
-      parseCid: (cidText) => Cid.parse(cidText),
-      onPart: (wall, playback) => timeline.push({ wall, playback }),
     });
-
-    if (!slicedParts.length) return defer();
-    const segs = this.rebasedSegs(timeline, range.lines);
+    if (this.disposed) return original;
+    if (!this.canPublish(cityDid, win)) return defer();
+    if (!replay.ok) {
+      const held: StoredVenueWindow = { ...win, status: "quality_hold", replayCheck: replay.reason, updatedAtMs: this.now() };
+      this.store.upsertWindow(held);
+      this.opts.warn?.(`svc-venue held replay ${win.windowId}: ${replay.reason}`);
+      return held;
+    }
+    const { parts: slicedParts, segs } = replay;
     const trBytes = transcriptBytes({ segs });
     const trCid = this.made.put(trBytes, nowMs);
-    const { shown: targetLangs, terms } = this.collectWindowHints(win.reelRefs);
 
     const revision = this.calendarRevision;
     const translations: { readonly lang: string; readonly file: string; readonly size: number; readonly blob: BlobRef }[] = [];
     for (const targetLang of targetLangs) {
-      const trSegs = await this.composer.translate(segs, targetLang, { terms, work });
+      const trSegs = alignReplayCaptions(segs, await this.composer.translate(segs, targetLang, { terms, work }));
       if (revision !== this.calendarRevision && !this.canPublish(cityDid, win)) return defer();
-      if (!trSegs.length) continue;
+      if (!trSegs) continue;
       const bytes = translationBytes({ lang: targetLang, segs: trSegs });
       const cid = this.made.put(bytes, nowMs);
       translations.push({
@@ -1816,6 +1812,7 @@ export class VenueEngine {
 
     const persisted: StoredVenueWindow = {
       ...win,
+      replayCheck: replay.result,
       takeKey,
       ...(savedDeckKey ? { deckKey: savedDeckKey } : {}),
       photoCids,

@@ -154,6 +154,16 @@ test("a new chat starts with the Bot even when the remote clock trails the calen
   expect(deliverEvent(arrived, { ...calendar, events: [] }, "reply", false).messages).toEqual([]);
 });
 
+test("a city assignment retires the old host prompt without hiding another event or an upcoming reminder", () => {
+  const inbox = inboxFor("host", { ...defaults, focus: "host" });
+  const old = deliverEvent(inbox, calendar, undefined);
+  expect(old.messages.map((m) => m.ref)).toEqual(["gardening"]);
+  const next = { ...calendar, events: [...calendar.events, event("talk-home", "host", 3)] };
+  const shown = deliverEvent(old, next, undefined, true, new Set(["gardening", "talk-home"]));
+  expect(shown.messages.map((m) => m.ref)).toEqual(["talk-home"]);
+  expect(refs({ focus: "host" })).toEqual(["gardening"]);
+});
+
 test("replying quotes Pol’s question, while ordinary links and later selections stay independent", () => {
   const { getSnapshot, actions } = demosUiStore().create();
   const draft = () => draftFor(getSnapshot(), "pol");
@@ -172,14 +182,4 @@ test("replying quotes Pol’s question, while ordinary links and later selection
   actions.setReplyQuote("pol", "A different message");
   actions.selectEvent("pol", "");
   expect(draft()).toMatchObject({ eventRef: "", eventQuestion: "", replyQuote: "A different message" });
-});
-
-test("a city assignment retires the old host prompt without hiding another event or an upcoming reminder", () => {
-  const inbox = inboxFor("host", { ...defaults, focus: "host" });
-  const old = deliverEvent(inbox, calendar, undefined);
-  expect(old.messages.map((m) => m.ref)).toEqual(["gardening"]);
-  const next = { ...calendar, events: [...calendar.events, event("talk-home", "host", 3)] };
-  const shown = deliverEvent(old, next, undefined, true, new Set(["gardening", "talk-home"]));
-  expect(shown.messages.map((m) => m.ref)).toEqual(["talk-home"]);
-  expect(refs({ focus: "host" })).toEqual(["gardening"]);
 });
