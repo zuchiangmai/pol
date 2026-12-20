@@ -20804,6 +20804,9 @@
     },
     {
       "s": "Published"
+    },
+    {
+      "s": "Checking status"
     }
   ],
   "bulletin": [
@@ -22861,6 +22864,9 @@
     },
     {
       "s": "Delivery"
+    },
+    {
+      "s": "Checking status"
     }
   ]
 }

@@ -5924,7 +5924,8 @@
   "0w7xuw2s6qq": "正在成稿",
   "01sy05kr8as": "待负责人审稿",
   "16mbbw9yy7y": "未能成稿",
-  "0st4gsntvyz": "已发布"
+  "0st4gsntvyz": "已发布",
+  "1lqg5beebot": "正在核对状态"
  },
  "bulletin": {
   "08oko43n4uo": "仅协调者可张贴告示",
@@ -10445,6 +10446,7 @@
   "0oejftbl0l4": "已试跑",
   "0wauygfq81e": "已完成",
   "13c32qhd060": "人工审核",
-  "0aovu6riafa": "交付"
+  "0aovu6riafa": "交付",
+  "1lqg5beebot": "正在核对状态"
  }
 }

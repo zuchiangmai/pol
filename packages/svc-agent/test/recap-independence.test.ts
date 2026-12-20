@@ -1120,6 +1120,8 @@ test.each([
     expect(done).toHaveLength(1);
     expect(JSON.parse(String(done[0]?.data ?? "{}"))).toMatchObject({ verified: true });
     if (scenario === "other-event") {
+      await put(HOST, hostSigner, "ev/review", `${HOST}~next`, { ok: true });
+      expect(progress()[0]).toMatchObject({ assignment: "checking", owner: "", canOpen: false });
       await routines.tick();
       expect(store.listJobsForOwner(CITY, HOST, 10, main)).toHaveLength(1);
       expect(chat).toHaveBeenCalledTimes(3);

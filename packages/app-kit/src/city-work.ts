@@ -16,6 +16,8 @@ export function cityWorkStatus(t: (source: string) => string, key: string) {
       return t("Asking an assistant");
     case "waiting_review":
       return t("Review needed");
+    case "checking":
+      return t("Checking status");
     case "waiting":
       return t("Waiting");
     case "processing":

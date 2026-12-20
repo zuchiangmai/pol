@@ -162,7 +162,9 @@ export class CityAssigningEditor {
         );
         const job = current.sort((a, b) => Number(a.state === "done") - Number(b.state === "done") || b.updatedAt - a.updatedAt)[0];
         const published = entry?.items.length && entry.items.every((row) => row.article === "published");
-        const assignment = published ? "published" : blocked || (job ? stage(job) : entry && !bot ? "unassigned" : "waiting");
+        const assignment = published
+          ? "published"
+          : blocked || (!events ? "checking" : job ? stage(job) : entry && !bot ? "unassigned" : "waiting");
         return {
           event,
           title,

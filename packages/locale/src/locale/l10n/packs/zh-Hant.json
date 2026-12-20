@@ -9523,7 +9523,8 @@
   "0oejftbl0l4": "已試跑",
   "0wauygfq81e": "已完成",
   "13c32qhd060": "人工審核",
-  "0aovu6riafa": "交付"
+  "0aovu6riafa": "交付",
+  "1lqg5beebot": "正在核對狀態"
  },
  "board": {
   "0xmrixejszh": "批准額度與權限",
@@ -9685,7 +9686,8 @@
   "0w7xuw2s6qq": "正在成稿",
   "01sy05kr8as": "待負責人審稿",
   "16mbbw9yy7y": "未能成稿",
-  "0st4gsntvyz": "已發佈"
+  "0st4gsntvyz": "已發佈",
+  "1lqg5beebot": "正在核對狀態"
  },
  "pol-identity": {
   "0000cc15qdv": "你已登錄的其他設備照常可以用。",
