@@ -225,7 +225,7 @@ test("temporary memories with until auto-prune on turn start and restage Team VM
   expect(userAfterExpiry).toContain("Keep replies concise.");
   expect(userAfterExpiry).not.toContain("Vega Freight Iberia");
 
-  const vmName = h.sandbox.vmNameOf?.(teamComputerKey(OWNER));
+  const vmName = h.sandbox.vmNameOf?.(teamComputerKey(CITY, OWNER));
   const ws = h.vm.vmDirs.get(vmName!)?.workspace;
   expect(ws).toBeTruthy();
   expect(readFileSync(join(ws!, "bots", "bot-a", ".pol", "MEMORY.md"), "utf8")).toContain("Keep replies concise.");
@@ -274,7 +274,7 @@ test("personal_memory approval card, Team VM MEMORY.md mirror, 4KB budget guard,
   await h.provider.call("approve", { job: jobPriv, callId: pendPriv!.callId, allow: true }, ownerCtx);
   await h.runner.drain();
 
-  const vmName = h.sandbox.vmNameOf?.(teamComputerKey(OWNER));
+  const vmName = h.sandbox.vmNameOf?.(teamComputerKey(CITY, OWNER));
   const ws = h.vm.vmDirs.get(vmName!)?.workspace;
   expect(ws).toBeTruthy();
   expect(readFileSync(join(ws!, "bots", "bot-a", ".pol", "MEMORY.md"), "utf8")).toContain("Invoices go to finance.");

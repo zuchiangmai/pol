@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Storage } from "@pol/host";
 import { expect, test } from "vitest";
-import { AgentStore, agentDbPath, dedicatedComputerKey, teamComputerKey } from "../src/store.ts";
+import { AgentStore, agentDbPath, teamComputerKey } from "../src/store.ts";
 
 const legacyTables = `
 create table agent_jobs(id text primary key,city text,asker text,ask text,state text,slot text,think integer,steps_used integer,tokens_used integer,created_at integer,updated_at integer);
@@ -173,13 +173,10 @@ test("agent_computers and fenced per-bot execution leases support multi-bot team
   const dir = mkdtempSync(join(tmpdir(), "pol-team-computer-store-"));
   const store = await AgentStore.open(agentDbPath(dir));
   try {
-    const key = teamComputerKey(ALICE);
-    expect(key).toBe(`team:${ALICE}`);
-    expect(dedicatedComputerKey(ALICE, "writer")).toBe(`dedicated:${ALICE}:writer`);
-    expect(store.getBotComputerScope(CITY, ALICE, "writer")).toBe("team");
-    expect(store.setBotComputerScope(CITY, ALICE, "writer", "dedicated", 100)).toBe("dedicated");
-    expect(store.getBotComputerScope(CITY, ALICE, "writer")).toBe("dedicated");
-    expect(store.setBotComputerScope(CITY, ALICE, "writer", "team", 101)).toBe("team");
+    const key = teamComputerKey(CITY, ALICE);
+    expect(key).toBe(teamComputerKey(CITY, ALICE));
+    expect(key).not.toBe(teamComputerKey("other-city", ALICE));
+    expect(key).not.toBe(teamComputerKey(CITY, "other-owner"));
 
     const row = store.upsertComputer({
       computerKey: key,

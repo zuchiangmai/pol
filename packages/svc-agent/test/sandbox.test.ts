@@ -381,7 +381,7 @@ test("exeDevSandbox decodes application/x-ndjson stdout, stderr, exit_code, and 
   });
 
   const res = await sandbox.exec({ language: "sh", code: "exit 7", timeoutMs: 5_000 });
-  expect(calls[0]?.accept).toBe("application/x-ndjson");
+  expect(calls[0]?.accept).toContain("application/x-ndjson");
   expect(calls[0]?.body).not.toContain("--sandbox");
   expect(calls[0]?.body).toContain("--no-email");
   expect(calls[0]?.body).toContain("--integration=weather-api");
@@ -389,6 +389,33 @@ test("exeDevSandbox decodes application/x-ndjson stdout, stderr, exit_code, and 
   expect(res.stdout).toBe("ok-out\n");
   expect(res.stderr).toBe("warn-err\n");
   expect(res.exitCode).toBe(7);
+});
+
+test("the SDK rejects truncated SSH output without replaying a command or following redirects", async () => {
+  const commands: string[] = [];
+  const backend = exeDevSandbox({
+    baseUrl: "https://exe.dev",
+    token: "test",
+    image: "exeuntu",
+    egress: "none",
+    async fetcher(_url, init) {
+      expect(init?.redirect).toBe("error");
+      const command = String(init?.body);
+      commands.push(command);
+      if (command.startsWith("ssh "))
+        return new Response(JSON.stringify({ stdout: Buffer.from("unfinished").toString("base64") }), {
+          headers: { "content-type": "application/x-ndjson" },
+        });
+      return new Response("ok");
+    },
+  });
+  try {
+    await expect(backend.exec({ language: "sh", code: "echo once", timeoutMs: 5000 })).rejects.toThrow(/exit status|connection ended/);
+    expect(commands.filter((c) => c.startsWith("ssh "))).toHaveLength(1);
+    expect(commands.filter((c) => c.startsWith("rm "))).toHaveLength(1);
+  } finally {
+    await backend.dispose?.();
+  }
 });
 
 test("exeDevSandbox cleans up VM on timeout and reports cleanup errors via onCleanupError", async () => {
@@ -916,7 +943,7 @@ test("exeDevSandbox removes ephemeral !sessionId VMs when ssh exec fails with HT
   expect(removedVms).toEqual([createdVms[0]]);
 
   mode = "transport";
-  await expect(sandbox.exec({ language: "sh", code: "echo 2", timeoutMs: 5_000 })).rejects.toThrow(/fetch failed/);
+  await expect(sandbox.exec({ language: "sh", code: "echo 2", timeoutMs: 5_000 })).rejects.toThrow(/ssh connection ended/);
   expect(removedVms).toEqual([createdVms[0], createdVms[1]]);
 
   mode = "abort-ssh";

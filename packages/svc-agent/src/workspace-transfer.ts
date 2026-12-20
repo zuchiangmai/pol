@@ -56,11 +56,10 @@ export interface SandboxTransferEndpoint {
   readonly targetSubdir?: string;
 }
 
-function sanitizeTransferSubdir(raw: string | undefined): string | undefined {
+export function sanitizeTransferSubdir(raw: string | undefined): string | undefined {
   if (raw === undefined) return undefined;
   const trimmed = raw.trim();
-  if (!trimmed) return undefined;
-  if (trimmed.includes("..") || !/^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/.test(trimmed)) {
+  if (trimmed.split("/").includes(".") || trimmed.includes("..") || !/^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/.test(trimmed)) {
     throw new Error(`invalid transfer targetSubdir: ${raw}`);
   }
   return trimmed;
@@ -724,7 +723,10 @@ const runPortableWorkspaceTransfer = async (deps: PortableTransferDeps): Promise
       }
 
       const rawSub = typeof endpoint.targetSubdir === "string" ? endpoint.targetSubdir.trim() : "";
-      if (rawSub && (rawSub.includes("..") || !/^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/.test(rawSub))) {
+      if (
+        endpoint.targetSubdir !== undefined &&
+        (rawSub.split("/").includes(".") || rawSub.includes("..") || !/^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/.test(rawSub))
+      ) {
         throw new Error(`invalid transfer targetSubdir: ${rawSub}`);
       }
       const alreadyScoped = Boolean(rawSub && deps.workspaceDir.endsWith(`/${rawSub}`));
@@ -1001,7 +1003,11 @@ export function scopeBotWorkspaceArchive(archiveBytes: Uint8Array, botSubdir: st
     });
     ensureOwnerWritableDirs(stageDir);
     rmSync(join(stageDir, ...CID_MANIFEST_REL_PATH.split("/")), { force: true });
-    const botDir = join(stageDir, ...cleanBotSubdir.split("/"));
+    let botDir = stageDir;
+    for (const part of cleanBotSubdir.split("/")) {
+      botDir = join(botDir, part);
+      if (lstatSync(botDir, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error("workspace root traverses a symlink");
+    }
     mkdirSync(botDir, { recursive: true });
     const prefix = `${cleanBotSubdir}/`;
     const scopedCids = cidItems

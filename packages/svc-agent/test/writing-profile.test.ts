@@ -215,7 +215,7 @@ test("writing capability profile enforces Embassy standing, routes to writing sl
     expect(sentTools).not.toContain("pol_draw_illustration");
 
     const [workspace] = [...vm.vmDirs.values()].map((d) => d.workspace);
-    expect(readFileSync(join(workspace ?? "", "inputs", "talk.md"), "utf8")).toContain("UNIQUE_TAIL_MARKER_53KB");
+    expect(readFileSync(join(workspace ?? "", "bots", `.task-${jobId}`, "inputs", "talk.md"), "utf8")).toContain("UNIQUE_TAIL_MARKER_53KB");
 
     const secondReqMessages = seenRequests[1]!.body.messages as Array<{ role: string; content: unknown; tool_call_id?: string }>;
     const artToolReply = secondReqMessages.find((m) => m.role === "tool" && m.tool_call_id === "try_art");

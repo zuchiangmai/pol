@@ -1,15 +1,23 @@
 import { createHash, randomUUID } from "node:crypto";
 import { posix } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { gzipSync } from "node:zlib";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { type Connection, type SshConnectOptions, sshConnection } from "@earendil-works/pi-env";
+import { ExeAPIError, ExeProtocolError, exedev } from "@exedev/sdk";
 import { type Live, readLive, type VolatileSnapshot } from "@pol/boot/config";
 import { asObject } from "@pol/svc-kit";
+import PQueue from "p-queue";
 import { shellQuote } from "rakazo-computer";
 import { createPiDaemonExecutionEnv, type TeamWorkspaceScope, WORKSPACE_ROOT } from "./pi-env.ts";
 import { SandboxCapacityError } from "./sandbox-capacity.ts";
 import type { SandboxLeases } from "./sandbox-leases.ts";
-import { buildVmTransferCommand, type SandboxTransferEndpoint } from "./workspace-transfer.ts";
+import {
+  buildVmTransferCommand,
+  MAX_WORKSPACE_TRANSFER_BYTES,
+  type SandboxTransferEndpoint,
+  sanitizeTransferSubdir,
+} from "./workspace-transfer.ts";
 
 export type SandboxLanguage = "sh" | "js" | "py";
 
@@ -167,6 +175,7 @@ function isHostMetaPath(relPath: string): boolean {
 }
 
 interface ExeReply {
+  readonly data?: unknown;
   readonly status: number;
   readonly exitCode: number;
   readonly stdout: string;
@@ -347,10 +356,6 @@ export function buildIronProxyEnv(config: IronProxyConfig | undefined): Record<s
 const ENSURE_WORKSPACE_SH =
   "if [ ! -d /workspace ]; then (mkdir -p /workspace 2>/dev/null || (sudo -n mkdir -p /workspace && sudo -n chown $(id -u):$(id -g) /workspace)); fi";
 
-function buildExeSshCommand(vmName: string, innerScript: string): string {
-  return `ssh ${vmName} ${shellQuote(innerScript)}`;
-}
-
 function clampOutput(text: string, limit: number): string {
   if (text.length <= limit) return text;
   return `${text.slice(0, limit)}\n[truncated ${text.length - limit} chars]`;
@@ -375,95 +380,14 @@ function buildRemoteCommand(req: SandboxExecRequest, env: Readonly<Record<string
   return `${prefix}${cdPart}printf %s ${shellQuote(b64)} | base64 -d > ${scriptPath} && { ${bin} ${scriptPath}; __rc=$?; rm -f ${scriptPath}; exit $__rc; }`;
 }
 
-function parseExitCode(res: Response): number {
-  const header = res.headers.get("x-exe-exit");
-  if (header !== null) {
-    const parsed = Number.parseInt(header.trim(), 10);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  return res.ok ? 0 : 1;
-}
-
-function parseNdjsonBody(
-  raw: string,
-  fallbackExit: number,
-): {
-  readonly stdout: string;
-  readonly stderr: string;
-  readonly exitCode: number;
-} {
-  const outChunks: Buffer[] = [];
-  const errChunks: Buffer[] = [];
-  let exitCode = fallbackExit;
-  let sawFrame = false;
-  for (const line of raw.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    let frame: unknown;
-    try {
-      frame = JSON.parse(trimmed);
-    } catch {
-      continue;
-    }
-    const obj = asObject(frame);
-    if (!obj) continue;
-    if (typeof obj.stdout === "string") {
-      outChunks.push(Buffer.from(obj.stdout, "base64"));
-      sawFrame = true;
-    }
-    if (typeof obj.stderr === "string") {
-      errChunks.push(Buffer.from(obj.stderr, "base64"));
-      sawFrame = true;
-    }
-    if (typeof obj.exit_code === "number" && Number.isFinite(obj.exit_code)) {
-      exitCode = obj.exit_code;
-      sawFrame = true;
-    }
-    if (typeof obj.error === "string" && obj.error.length > 0) {
-      errChunks.push(Buffer.from(`${obj.error}\n`, "utf8"));
-      if (exitCode === 0) exitCode = 1;
-      sawFrame = true;
-    }
-  }
-  if (!sawFrame) {
-    return { stdout: raw, stderr: "", exitCode: fallbackExit };
-  }
-  return {
-    stdout: Buffer.concat(outChunks).toString("utf8"),
-    stderr: Buffer.concat(errChunks).toString("utf8"),
-    exitCode,
-  };
-}
-
-function combineSignals(
-  timeoutMs: number,
-  outer?: AbortSignal,
-): {
-  readonly signal: AbortSignal;
-  readonly cleanup: () => void;
-  readonly didTimeout: () => boolean;
-} {
+function combineSignals(timeoutMs: number, outer?: AbortSignal) {
   const controller = new AbortController();
-  let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    controller.abort(new Error(`sandbox timed out after ${timeoutMs}ms`));
-  }, timeoutMs);
-  timer.unref?.();
-  const onOuter = (): void => {
-    controller.abort(outer?.reason ?? new Error("aborted"));
-  };
-  if (outer) {
-    if (outer.aborted) onOuter();
-    else outer.addEventListener("abort", onOuter, { once: true });
-  }
+  const timer = setTimeout(() => controller.abort(new Error(`sandbox timed out after ${timeoutMs}ms`)), timeoutMs);
+  timer.unref();
   return {
-    signal: controller.signal,
-    didTimeout: () => timedOut,
-    cleanup: () => {
-      clearTimeout(timer);
-      outer?.removeEventListener("abort", onOuter);
-    },
+    signal: outer ? AbortSignal.any([outer, controller.signal]) : controller.signal,
+    didTimeout: () => controller.signal.aborted,
+    cleanup: () => clearTimeout(timer),
   };
 }
 
@@ -475,7 +399,7 @@ interface SessionEntry {
   lastToken: string;
   lastUsedAt: number;
   activeCount: number;
-  pinned: boolean;
+  pins: number;
   paused: boolean;
   pausing: Promise<void> | undefined;
   closed: boolean;
@@ -504,7 +428,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
   const closedDuringBoot = new Set<string>();
   const closingByVm = new Map<string, Promise<void>>();
   const closingBySession = new Map<string, Promise<void>>();
-  const copyLocks = new Map<string, Promise<void>>();
+  const copies = new PQueue({ concurrency: 1 });
   let disposed = false;
   let reserved = 0;
   let tagUnsupportedToken: string | undefined;
@@ -517,42 +441,6 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     if (phase === "stageFiles" || phase === "exportWorkspace") return new Error("Couldn’t transfer the workspace files. Try again.");
     if (phase === "command") return new Error("The cloud computer stopped after work began. Review the task before continuing.");
     return new Error("Couldn’t start the cloud computer. Try again.");
-  };
-
-  const withCopyLock = async <T>(baseVm: string, signal: AbortSignal, work: () => Promise<T>): Promise<T> => {
-    signal.throwIfAborted();
-    const prev = copyLocks.get(baseVm) ?? Promise.resolve();
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const chain = prev.then(
-      () => gate,
-      () => gate,
-    );
-    copyLocks.set(baseVm, chain);
-    let onAbort: (() => void) | undefined;
-    try {
-      await Promise.race([
-        prev.catch(() => undefined),
-        new Promise<never>((_, reject) => {
-          if (signal.aborted) {
-            reject(signal.reason ?? new Error("aborted"));
-            return;
-          }
-          onAbort = () => reject(signal.reason ?? new Error("aborted"));
-          signal.addEventListener("abort", onAbort, { once: true });
-        }),
-      ]);
-      signal.throwIfAborted();
-      return await work();
-    } finally {
-      if (onAbort) signal.removeEventListener("abort", onAbort);
-      release();
-      if (copyLocks.get(baseVm) === chain) {
-        copyLocks.delete(baseVm);
-      }
-    }
   };
 
   const readOpt = <T>(val: Live<T> | (() => T) | undefined): T | VolatileSnapshot<T> | undefined =>
@@ -591,32 +479,50 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     return Number.isFinite(raw) && raw > 0 ? Math.min(readMaxSessions(), Math.trunc(raw)) : 0;
   };
 
-  const postExec = async (command: string, token: string, signal: AbortSignal): Promise<ExeReply> => {
-    const res = await fetcher(`${base}/exec`, {
-      method: "POST",
-      redirect: "error",
-      headers: {
-        authorization: `Bearer ${token}`,
-        accept: "application/x-ndjson",
-        "content-type": "text/plain; charset=utf-8",
+  const execute = async (command: string, token: string, signal: AbortSignal, vmName?: string): Promise<ExeReply> => {
+    let exit = 0;
+    let legacy: Response | undefined;
+    const client = exedev({
+      token,
+      baseURL: base,
+      fetch: async (input, init) => {
+        const res = await fetcher(input, { ...init, redirect: "error" });
+        const header = res.headers.get("x-exe-exit");
+        if (header !== null) {
+          exit = Number.parseInt(header, 10) || 0;
+          if (vmName && res.ok && !res.headers.get("content-type")?.toLowerCase().includes("application/x-ndjson")) legacy = res.clone();
+        }
+        return res;
       },
-      body: command,
-      signal,
     });
-    const text = await res.text();
-    const fallbackExit = parseExitCode(res);
-    const contentType = res.headers.get("content-type")?.toLowerCase() ?? "";
-    if (contentType.includes("x-ndjson")) {
-      const parsed = parseNdjsonBody(text, fallbackExit);
-      return { status: res.status, exitCode: parsed.exitCode, stdout: parsed.stdout, stderr: parsed.stderr };
+    try {
+      if (vmName) {
+        const { stdout, stderr, exitCode } = await client
+          .vm(vmName)
+          .ssh(command, command === EXPORT_WORKSPACE_SH ? { signal, maxOutputBytes: MAX_WORKSPACE_TRANSFER_BYTES * 2 } : { signal });
+        return { status: 200, stdout, stderr, exitCode };
+      }
+      const data = await client.exec(command, { signal });
+      const code = asObject(Array.isArray(data) ? data.at(-1) : data)?.exit_code;
+      return {
+        status: 200,
+        exitCode: typeof code === "number" ? code : exit,
+        stdout: typeof data === "string" ? data : "",
+        stderr: "",
+        data,
+      };
+    } catch (error) {
+      if (error instanceof ExeProtocolError && legacy)
+        return { status: legacy.status, exitCode: exit, stdout: await legacy.text(), stderr: "" };
+      if (error instanceof ExeAPIError) return { status: error.status, exitCode: exit || 1, stdout: "", stderr: error.details().body };
+      throw error;
     }
-    return { status: res.status, exitCode: fallbackExit, stdout: text, stderr: "" };
   };
 
   const tagVmBestEffort = async (vmName: string, token: string, signal: AbortSignal): Promise<void> => {
     if (tagUnsupportedToken === token) return;
     try {
-      const res = await postExec(`tag ${vmName} pol-sbx`, token, signal);
+      const res = await execute(`tag ${vmName} pol-sbx`, token, signal);
       if (res.status === 401 || res.status === 403 || res.status === 422) {
         tagUnsupportedToken = token;
       }
@@ -643,7 +549,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       }
       const rmSignal = combineSignals(CLEANUP_TIMEOUT_MS);
       try {
-        const res = await postExec(`rm ${vmName}`, tok, rmSignal.signal);
+        const res = await execute(`rm ${vmName}`, tok, rmSignal.signal);
         if ((res.status >= 400 || res.exitCode !== 0) && !missingVm(res, vmName)) {
           throw new Error(`exe.dev rm failed (${res.status}/${res.exitCode})`);
         }
@@ -665,15 +571,9 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
   };
 
   const inventory = async (token: string, signal: AbortSignal) => {
-    const res = await postExec("ls --json", token, signal);
+    const res = await execute("ls --json", token, signal);
     if (res.status >= 400 || res.exitCode !== 0) throw startFailure("list", res);
-    let json: unknown;
-    try {
-      json = JSON.parse(res.stdout);
-    } catch {
-      throw new Error("Invalid cloud computer inventory.");
-    }
-    const rows = asObject(json)?.vms;
+    const rows = asObject(res.data)?.vms;
     if (!Array.isArray(rows)) throw new Error("Invalid cloud computer inventory.");
     const vms = new Map<string, Record<string, unknown>>();
     for (const raw of rows) {
@@ -778,7 +678,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
   };
 
   const pauseIdleEntry = (entry: SessionEntry): Promise<void> => {
-    if (entry.closed || disposed || entry.activeCount > 0 || entry.pinned || entry.paused) {
+    if (entry.closed || disposed || entry.activeCount > 0 || entry.pins || entry.paused) {
       armIdleTimer(entry);
       return Promise.resolve();
     }
@@ -791,7 +691,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       if (opts.onBeforeIdleEvict) {
         await Promise.resolve(opts.onBeforeIdleEvict(entry.sessionId)).catch(() => undefined);
       }
-      if (entry.closed || disposed || entry.activeCount > 0 || entry.pinned || entry.paused) {
+      if (entry.closed || disposed || entry.activeCount > 0 || entry.pins || entry.paused) {
         armIdleTimer(entry);
         return;
       }
@@ -804,7 +704,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       const guard = combineSignals(LIFECYCLE_TIMEOUT_MS, disposeController.signal);
       try {
         await closeSshDaemonConnection(entry.vmName);
-        const res = await postExec(`pause ${entry.vmName}`, liveTok, guard.signal);
+        const res = await execute(`pause ${entry.vmName}`, liveTok, guard.signal);
         if (res.status >= 400 || res.exitCode !== 0) {
           await destroyEntry(entry);
           return;
@@ -829,14 +729,14 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
   };
 
   const evictIdleEntry = async (entry: SessionEntry): Promise<void> => {
-    if (entry.closed || disposed || entry.activeCount > 0 || entry.pinned) {
+    if (entry.closed || disposed || entry.activeCount > 0 || entry.pins) {
       armIdleTimer(entry);
       return;
     }
     if (opts.onBeforeIdleEvict) {
       await Promise.resolve(opts.onBeforeIdleEvict(entry.sessionId)).catch(() => undefined);
     }
-    if (entry.closed || disposed || entry.activeCount > 0 || entry.pinned) {
+    if (entry.closed || disposed || entry.activeCount > 0 || entry.pins) {
       armIdleTimer(entry);
       return;
     }
@@ -848,7 +748,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       clearTimeout(entry.idleTimer);
       entry.idleTimer = undefined;
     }
-    if (entry.closed || disposed || entry.activeCount > 0 || entry.pinned) return;
+    if (entry.closed || disposed || entry.activeCount > 0 || entry.pins) return;
     const ttlMs = readIdleTtlMs();
     const pauseTtlMs = readPauseTtlMs();
     const elapsed = Math.max(0, Date.now() - entry.lastUsedAt);
@@ -908,16 +808,16 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     let reply: ExeReply;
     try {
       if (baseVm && SAFE_VM_NAME.test(baseVm)) {
-        reply = await withCopyLock(baseVm, signal, () =>
-          postExec(`cp ${baseVm} ${vmName} ${poolFlag} --egress=${cfg.wireEgress}`, cfg.token, signal),
-        );
+        reply = await copies.add(() => execute(`cp ${baseVm} ${vmName} ${poolFlag} --egress=${cfg.wireEgress}`, cfg.token, signal), {
+          signal,
+        });
         if ((reply.status >= 400 || reply.exitCode !== 0) && missingVm(reply, baseVm)) {
           phase = "create";
-          reply = await postExec(flags.join(" "), cfg.token, signal);
+          reply = await execute(flags.join(" "), cfg.token, signal);
         }
       } else {
         phase = "create";
-        reply = await postExec(flags.join(" "), cfg.token, signal);
+        reply = await execute(flags.join(" "), cfg.token, signal);
       }
     } catch (err) {
       leases?.retire(vmName);
@@ -935,20 +835,10 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
 
   const runSshVmChecked = async (vmName: string, token: string, inner: string, signal: AbortSignal, label: string): Promise<string> => {
     for (let attempt = 0; ; attempt++) {
-      const res = await postExec(buildExeSshCommand(vmName, inner), token, signal);
+      const res = await execute(inner, token, signal, vmName);
       if (res.status < 400 && res.exitCode === 0) return res.stdout;
       if (attempt === 0 && (res.status === 502 || res.status === 504) && !signal.aborted) {
-        await new Promise<void>((resolve, reject) => {
-          const timer = setTimeout(() => {
-            signal.removeEventListener("abort", onAbort);
-            resolve();
-          }, 200);
-          const onAbort = () => {
-            clearTimeout(timer);
-            reject(signal.reason ?? new Error("aborted"));
-          };
-          signal.addEventListener("abort", onAbort, { once: true });
-        });
+        await delay(200, undefined, { signal });
         continue;
       }
       throw startFailure(label, res);
@@ -957,7 +847,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
 
   const ensureResumed = async (entry: SessionEntry, token: string, signal: AbortSignal): Promise<void> => {
     if (!entry.paused) return;
-    const res = await postExec(`resume ${entry.vmName}`, token, signal);
+    const res = await execute(`resume ${entry.vmName}`, token, signal);
     if (res.status >= 400 || res.exitCode !== 0) {
       throw startFailure("resume", res);
     }
@@ -1026,7 +916,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       }
       let victim: SessionEntry | undefined;
       for (const entry of sessions.values()) {
-        if (entry.activeCount || entry.pinned || entry.closed) continue;
+        if (entry.activeCount || entry.pins || entry.closed) continue;
         if (!victim || entry.lastUsedAt < victim.lastUsedAt) victim = entry;
       }
       if (!victim) throw new SandboxCapacityError();
@@ -1111,7 +1001,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         createdAt: claimed.createdAt,
         lastUsedAt: Date.now(),
         activeCount: 1,
-        pinned: false,
+        pins: 0,
         paused: false,
         pausing: undefined,
         closed: false,
@@ -1168,7 +1058,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
           createdAt,
           lastUsedAt: Date.now(),
           activeCount: 1,
-          pinned: false,
+          pins: 0,
           paused: false,
           pausing: undefined,
           closed: false,
@@ -1314,13 +1204,13 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       const key = sessionId.trim();
       if (!key) throw new Error("A cloud computer session is required.");
       const entry = await acquireSession(key, readVmConfig(allowNet), timeoutMs, signal);
-      entry.pinned = true;
+      entry.pins++;
       endUse(entry);
     },
     releaseSession(sessionId) {
       const entry = sessions.get(sessionId.trim());
       if (!entry) return;
-      entry.pinned = false;
+      if (entry.pins) entry.pins--;
       armIdleTimer(entry);
     },
     async exec(req) {
@@ -1346,11 +1236,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
             activeVm = await createVm(cfg, runSignal.signal);
             onVmCreated?.(activeVm);
           }
-          const execRes = await postExec(
-            buildExeSshCommand(activeVm, buildRemoteCommand(req, mergedEnv, runId)),
-            cfg.token,
-            runSignal.signal,
-          );
+          const execRes = await execute(buildRemoteCommand(req, mergedEnv, runId), cfg.token, runSignal.signal, activeVm);
           if (execRes.status >= 400) throw startFailure("command", execRes);
           return {
             stdout: clampOutput(execRes.stdout, maxBytes),
@@ -1421,18 +1307,22 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       if (!key) return;
       const entry = sessions.get(key);
       if (!entry || entry.closed || entry.paused) return;
+      if (entry.pins > 1) {
+        entry.pins--;
+        return;
+      }
       const tok = readToken() ?? entry.lastToken;
       if (!tok) throw new Error("exe.dev sandbox token is not configured");
       beginUse(entry);
       const guard = combineSignals(LIFECYCLE_TIMEOUT_MS);
       try {
-        const res = await postExec(`pause ${entry.vmName}`, tok, guard.signal);
+        const res = await execute(`pause ${entry.vmName}`, tok, guard.signal);
         if (res.status >= 400 || res.exitCode !== 0) {
           throw new Error(`exe.dev pause failed (${res.status}/${res.exitCode})`);
         }
         entry.paused = true;
       } finally {
-        entry.pinned = false;
+        if (entry.pins) entry.pins--;
         endUse(entry);
         guard.cleanup();
       }
@@ -1722,7 +1612,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       const guard = combineSignals(timeoutMs, signal);
       try {
         if (restrict) {
-          const changed = await postExec(`egress ${entry.vmName} integrations`, cfg.token, guard.signal);
+          const changed = await execute(`egress ${entry.vmName} integrations`, cfg.token, guard.signal);
           if (changed.status >= 400 || changed.exitCode !== 0) throw startFailure("restrict", changed);
         }
         await ensureResumed(entry, cfg.token, guard.signal);
@@ -1758,12 +1648,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       const key = sessionId.trim();
       if (!key) throw new Error("importWorkspace requires a non-empty sessionId");
       if (archive.byteLength === 0) throw new Error("importWorkspace requires a non-empty .tar.zst archive");
-      const cleanSubdir = targetSubdir?.trim();
-      if (cleanSubdir !== undefined) {
-        if (!cleanSubdir || cleanSubdir.includes("..") || !/^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/.test(cleanSubdir)) {
-          throw new Error(`Invalid importWorkspace targetSubdir: ${targetSubdir}`);
-        }
-      }
+      const cleanSubdir = sanitizeTransferSubdir(targetSubdir);
       const effectiveAllowNet = allowNet === false || sessions.get(key)?.egress === "none" ? false : allowNet;
       const cfg = readVmConfig(effectiveAllowNet);
       const entry = await acquireSession(key, cfg, timeoutMs, signal);
@@ -1801,7 +1686,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         );
         entry.hostMetaDigests.clear();
       } catch (err) {
-        await postExec(buildExeSshCommand(entry.vmName, `rm -f ${archivePath}`), cfg.token, guard.signal).catch(() => undefined);
+        await execute(`rm -f ${archivePath}`, cfg.token, guard.signal, entry.vmName).catch(() => undefined);
         throw err;
       } finally {
         guard.cleanup();
@@ -1818,7 +1703,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       if (!tok) throw new Error("exe.dev sandbox token is not configured");
       const guard = combineSignals(LIFECYCLE_TIMEOUT_MS);
       try {
-        const res = await postExec(`egress ${entry.vmName} integrations`, tok, guard.signal);
+        const res = await execute(`egress ${entry.vmName} integrations`, tok, guard.signal);
         if (res.status >= 400 || res.exitCode !== 0) {
           throw startFailure("restrict", res);
         }

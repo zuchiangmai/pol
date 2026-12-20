@@ -776,7 +776,7 @@ test.each([false, true])("resume after repeated setup failures submits only the 
   const { job } = first.runner.start(asker, { ...home, ask: "First article", attachments: [file] });
   await first.runner.drain();
   expect(first.prompts).toEqual(["First article"]);
-  await first.sandbox.closeSession?.(teamComputerKey(asker));
+  await first.sandbox.closeSession?.(teamComputerKey(city, asker));
   const stage = vi.spyOn(first.sandbox, "stageFiles").mockRejectedValue(new Error("sandbox timed out after 120000ms"));
   const fail = async (text: string) => {
     first.runner.say(asker, job, text);
@@ -1551,7 +1551,7 @@ test("a new soul waits for the next step and updates the staged workspace and sy
   const files: string[] = [];
   const h = await mount(workspace(), () => {
     if (h.prompts.length === 1) return inspectWorkspace();
-    files.push(currentSoul(h.vm));
+    files.push(currentSoul(h.vm, `.task-${job}`));
     if (once) {
       once = false;
       h.runner.say(asker, job, "New context", { soul: "Answer in French." });

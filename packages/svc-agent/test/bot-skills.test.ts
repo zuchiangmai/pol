@@ -257,7 +257,7 @@ test("writing .pol/bot-skills/<slug>/SKILL.md inside /workspace live-syncs to SQ
     );
     expect(store.getMemoryMarkdown(city, owner, bot)).not.toContain("Unapproved bypass attempt.");
 
-    await sandbox.closeSession?.(teamComputerKey(owner));
+    await sandbox.closeSession?.(teamComputerKey(city, owner));
 
     const started2 = await provider.call("start", { bot, continueBot: false, ask: "Verify fresh VM has skill" }, ctx);
     const job2Id = String(started2.job);

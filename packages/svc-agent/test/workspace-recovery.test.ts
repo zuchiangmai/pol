@@ -170,7 +170,8 @@ test("missing blobs and same-size replacements are staged even after a successfu
   expect(pulls).toBe(2);
   const dir = next.vm.vmDirs.values().next().value?.workspace;
   if (!dir) throw new Error("Expected the restored workspace");
-  for (const file of [missing, updated]) expect(readFileSync(join(dir, "inputs", file.name)).toString("base64")).toBe(file.base64);
+  for (const file of [missing, updated])
+    expect(readFileSync(join(dir, "bots", `.task-${job}`, "inputs", file.name)).toString("base64")).toBe(file.base64);
 });
 
 test("a branch still has its source workspace and all input files after a queued restart and another message", async () => {
@@ -188,7 +189,8 @@ test("a branch still has its source workspace and all input files after a queued
   expect(next.history.at(-1)).toEqual(["Source", "Branch", "Add this"]);
   const dir = next.vm.vmDirs.values().next().value?.workspace;
   if (!dir) throw new Error("Expected the resumed workspace");
-  for (const name of ["original", "branch", "later"]) expect(readFileSync(join(dir, "inputs", name), "utf8")).toBe(name);
+  for (const name of ["original", "branch", "later"])
+    expect(readFileSync(join(dir, "bots", `.task-${job}`, "inputs", name), "utf8")).toBe(name);
 });
 
 test("a branch can chat before importing its files without forking Pi again", async () => {
@@ -209,7 +211,7 @@ test.each(["local", "provider"])("a %s eviction restores the Pi session even whe
   const h = await mount(workspace(), false);
   const { job } = h.runner.start(asker, { ask: "First" });
   await h.runner.drain();
-  if (eviction === "local") await h.sandbox.closeSession?.(job);
+  if (eviction === "local") await h.sandbox.closeSession?.(teamComputerKey(city, asker));
   else {
     h.faults.missing = true;
     const dir = h.vm.vmDirs.values().next().value?.workspace;
@@ -231,7 +233,7 @@ test("memory edits after eviction cannot start a blank computer over saved files
   writeFileSync(join(dir, "bots", bot, "report.txt"), "Saved work");
   h.runner.say(asker, job, "Save");
   await h.runner.drain();
-  await h.sandbox.closeSession?.(teamComputerKey(asker));
+  await h.sandbox.closeSession?.(teamComputerKey(city, asker));
   const before = h.vm.rawCommands.length;
   h.store.saveMemory({ city, owner: asker, bot, topic: "Style", text: "Write briefly.", now: 1 });
   await h.runner.refreshBotWorkspaces(asker, bot);
@@ -302,7 +304,7 @@ test("only a new private job for the same Bot inherits its files through a chat-
   h.runner.say(asker, job, "Continue");
   await h.runner.drain();
   expect(h.faults.exports).toBe(exports);
-  expect(h.store.getComputer(teamComputerKey(asker))?.homeSeq).toBe(2);
+  expect(h.store.getComputer(teamComputerKey(city, asker))?.homeSeq).toBe(2);
   await h.close();
   const next = await mount(root, false);
   next.runner.say(asker, job, "Read files");
@@ -420,7 +422,7 @@ test("pure chat cannot make a failed export look like a saved workspace", async 
   expect(h.store.selectedWorkspace(job)).toBe(1);
   h.faults.chatOnly = false;
   h.faults.emptyExport = false;
-  await h.sandbox.closeSession?.(job);
+  await h.sandbox.closeSession?.(teamComputerKey(city, asker));
   h.runner.say(asker, job, "Open");
   await h.runner.drain();
   expect(h.history.at(-1)).toEqual(["First", "Open"]);
@@ -437,7 +439,7 @@ test("an empty export never replaces the last full workspace when older snapshot
   }
   expect(h.store.getCheckpointState(job, 1)?.workspaceArchive).toBe(true);
   expect(h.checkpoints.list(city, asker, job)).toHaveLength(DEFAULT_CHECKPOINT_KEEP_COUNT);
-  await h.sandbox.closeSession?.(job);
+  await h.sandbox.closeSession?.(teamComputerKey(city, asker));
   h.faults.emptyExport = false;
   h.runner.say(asker, job, "Next");
   await h.runner.drain();
@@ -488,7 +490,7 @@ test("a missing first archive is reported before Pi can silently start over", as
   h.faults.emptyExport = true;
   const { job } = h.runner.start(asker, { ask: "First" });
   await h.runner.drain();
-  await h.sandbox.closeSession?.(job);
+  await h.sandbox.closeSession?.(teamComputerKey(city, asker));
   h.faults.emptyExport = false;
   h.runner.say(asker, job, "Next");
   await h.runner.drain();

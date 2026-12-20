@@ -1006,7 +1006,7 @@ test("every builtin host tool is bridged into pi-durable, and /workspace path bo
   expect(() => resolveWorkspacePath(".", false)).toThrow(/file path inside \/workspace is required/);
 });
 
-test("multi-turn pi job keeps one cloud computer across write, edit, bash, read, and a say() follow-up, then removes it on stop()", async () => {
+test("multi-turn pi job keeps one cloud computer across write, edit, bash, read, and a say() follow-up, then keeps the shared computer on stop()", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-agent-session-vm-"));
   let step = 0;
   const observedToolMessages: string[] = [];
@@ -1108,7 +1108,7 @@ test("multi-turn pi job keeps one cloud computer across write, edit, bash, read,
 
     await h.provider.call("stop", { job: jobId }, { asker: ALICE, to: CITY });
     expect(h.vm.createdVms.length).toBe(1);
-    expect(h.vm.removedVms).toEqual([h.vm.createdVms[0]]);
+    expect(h.vm.removedVms).toEqual([]);
   } finally {
     await h.cleanup();
   }
@@ -1276,7 +1276,7 @@ test("finished pi job keeps its cloud computer alive briefly for follow-ups, the
     expect(h.vm.createdVms.length).toBe(1);
     expect(h.vm.removedVms.length).toBe(0);
     const workspace = h.vm.vmDirs.get(h.vm.createdVms[0] ?? "")?.workspace ?? "";
-    expect(readFileSync(join(workspace, "hello.txt"), "utf8")).toBe("hi\n");
+    expect(readFileSync(join(workspace, "bots", `.task-${started.job}`, "hello.txt"), "utf8")).toBe("hi\n");
 
     const release = `rm ${h.vm.createdVms[0]}`;
     await vi.advanceTimersByTimeAsync(59);

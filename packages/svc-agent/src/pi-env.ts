@@ -34,6 +34,7 @@ export const WORKSPACE_ROOT = "/workspace";
 export interface TeamWorkspaceScope {
   readonly scope: ComputerMode;
   readonly botId: string;
+  readonly confined?: boolean;
 }
 
 export interface SandboxExecutionEnvOptions {
@@ -106,8 +107,7 @@ function normalizeWorkspacePath(
   ) {
     try {
       const rel = resolveBotWorkspacePath("team", teamScope.botId, candidate);
-      const virtualPath = rel ? posix.join(WORKSPACE_ROOT, rel) : WORKSPACE_ROOT;
-      return ok({ virtualPath, relPath: rel || "." });
+      candidate = posix.join(WORKSPACE_ROOT, rel);
     } catch (caught) {
       if (caught instanceof WorkspacePathError) {
         return err(new FileError("permission_denied", caught.message, rawPath));
@@ -116,8 +116,9 @@ function normalizeWorkspacePath(
     }
   }
   const resolved = candidate.startsWith("/") ? posix.normalize(candidate) : posix.resolve(base, candidate);
-  if (resolved !== WORKSPACE_ROOT && !resolved.startsWith(`${WORKSPACE_ROOT}/`)) {
-    return err(new FileError("permission_denied", `Path escapes ${WORKSPACE_ROOT}: ${rawPath}`, rawPath));
+  const root = teamScope?.confined ? defaultTeamCwd(teamScope) : WORKSPACE_ROOT;
+  if (resolved !== root && !resolved.startsWith(`${root}/`)) {
+    return err(new FileError("permission_denied", `Path escapes ${root}: ${rawPath}`, rawPath));
   }
   return ok({ virtualPath: resolved, relPath: relFromVirtual(resolved) });
 }
@@ -193,7 +194,9 @@ export function createPiDaemonExecutionEnv(options: PiDaemonExecutionEnvOptions)
     const canon = await remote.canonicalPath(realPath, context);
     if (!canon.ok) return canon;
     const mapped = toVirtual(canon.value);
-    return mapped ? ok(mapped) : err(new FileError("permission_denied", "Symlink target escapes workspace", virtualPath));
+    return mapped && normalizeWorkspacePath(currentCwd, mapped, options.teamScope).ok
+      ? ok(mapped)
+      : err(new FileError("permission_denied", "Symlink target escapes workspace", virtualPath));
   };
 
   const withReal = async <T>(
@@ -250,7 +253,7 @@ export function createPiDaemonExecutionEnv(options: PiDaemonExecutionEnvOptions)
 
     openBinaryReader: (rawPath, readerOpts, context) =>
       withReal(rawPath, async (real, norm) => {
-        if (!readerOpts?.noFollow) {
+        if (options.teamScope?.confined || !readerOpts?.noFollow) {
           const checked = await checkCanonicalInside(real, norm.virtualPath, context);
           if (!checked.ok) return checked;
         }
@@ -456,7 +459,12 @@ const arg = process.env.POL_ARG || "";
 const fail = (code, msg) => { const e = new Error(msg); e.code = code; throw e; };
 const targetOf = (r) => {
   const full = r === "." ? ws : path.resolve(ws, r);
-  if (full !== ws && !full.startsWith(ws + path.sep)) fail("EPERM", "Path escapes workspace");
+  const root = path.resolve(ws,process.env.POL_ROOT || ".");
+  if (full !== root && !full.startsWith(root + path.sep)) fail("EPERM", "Path escapes workspace");
+  if (fs.existsSync(full)) {
+    const real = fs.realpathSync(full);
+    if (real !== root && !real.startsWith(root + path.sep)) fail("EPERM","Symlink target escapes workspace");
+  }
   return full;
 };
 const virtualOf = (full) => (full === ws ? "/workspace" : "/workspace/" + path.relative(ws, full).split(path.sep).join("/"));
@@ -645,7 +653,13 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
         maxOutputBytes: Math.max(maxOutputBytes, 4 * 1024 * 1024),
         allowNet: allowNetOf(),
         ...(context.abortSignal ? { signal: context.abortSignal } : {}),
-        env: { POL_WS: WORKSPACE_ROOT, POL_OP: op, POL_REL: relPath, ...extraEnv },
+        env: {
+          POL_WS: WORKSPACE_ROOT,
+          POL_OP: op,
+          POL_REL: relPath,
+          POL_ROOT: options.teamScope?.confined ? relFromVirtual(defaultTeamCwd(options.teamScope)) : ".",
+          ...extraEnv,
+        },
       });
       if (context.abortSignal?.aborted) return err(new FileError("aborted", "Operation aborted", virtualPath));
       if (execRes.timedOut) return err(new FileError("unknown", "Sandbox file operation timed out", virtualPath));

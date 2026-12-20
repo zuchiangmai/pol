@@ -600,7 +600,7 @@ test("tool returning a PNG image does not receive a duplicate durable_memory env
   const job = String((await h.provider.call("start", { bot: "bot-a", continueBot: true, ask: "Boot VM" }, ownerCtx)).job);
   await h.runner.drain();
 
-  const vmName = h.sandbox.vmNameOf?.(teamComputerKey(OWNER));
+  const vmName = h.sandbox.vmNameOf?.(teamComputerKey(CITY, OWNER));
   const ws = h.vm.vmDirs.get(vmName ?? "")?.workspace;
   expect(ws).toBeTruthy();
   writeFileSync(join(ws!, "bots", "bot-a", "shot.png"), TINY_PNG_BYTES);
@@ -699,7 +699,7 @@ test("post-approval wake for personal_memory preserves sealed Turn 1 envelope ac
   expect(h2.requests[0]!.messages[1]!.content).toBe(turn1UserMsg.content);
   expect(h2.store.getMemoryMarkdown(CITY, OWNER, "bot-a")).toContain("Approved across restart.");
 
-  const vmName = h2.sandbox.vmNameOf?.(teamComputerKey(OWNER));
+  const vmName = h2.sandbox.vmNameOf?.(teamComputerKey(CITY, OWNER));
   const ws = h2.vm.vmDirs.get(vmName ?? "")?.workspace;
   expect(ws).toBeTruthy();
   expect(readFileSync(join(ws!, "bots", "bot-a", ".pol", "MEMORY.md"), "utf8")).toContain("Approved across restart.");

@@ -283,12 +283,8 @@ export type AcquireComputerLeaseResult =
   | { readonly acquired: true; readonly lease: AgentComputerExecutionLeaseRow }
   | { readonly acquired: false; readonly holder: AgentComputerExecutionLeaseRow };
 
-export function teamComputerKey(ownerDid: string): string {
-  return `team:${ownerDid}`;
-}
-
-export function dedicatedComputerKey(ownerDid: string, botId: string): string {
-  return `dedicated:${ownerDid}:${botId}`;
+export function teamComputerKey(city: string, owner: string): string {
+  return `team:${hashCommandInput({ city, owner })}`;
 }
 
 export type MemoryOrigin = "owner" | "agent" | "unknown";
@@ -541,15 +537,6 @@ const SCHEMA = `
     primary key (computer_key, bot_id)
   ) strict;
   create index if not exists agent_computer_leases_exp on agent_computer_execution_leases(computer_key, expires_at);
-
-  create table if not exists agent_bot_computer_scopes (
-    city       text not null,
-    owner_did  text not null,
-    bot_id     text not null,
-    scope      text not null,
-    updated_at integer not null,
-    primary key (city, owner_did, bot_id)
-  ) strict;
 
   create table if not exists agent_bot_team_seeds (
     city          text not null,
@@ -2433,6 +2420,9 @@ export class AgentStore {
   upsertComputer(input: UpsertComputerInput): AgentComputerRow {
     return this.transaction(() => {
       const existing = this.getComputer(input.computerKey);
+      if (existing && (existing.city !== input.city || existing.owner !== input.owner || existing.scope !== input.scope)) {
+        throw new SvcFailure("deny", "This computer belongs to another workspace.");
+      }
       const vmName = input.vmName === undefined ? (existing?.vmName ?? null) : input.vmName || null;
       const homeSeq = input.homeSeq === undefined ? (existing?.homeSeq ?? 0) : Math.max(0, Math.trunc(input.homeSeq));
       const restorePending = input.restorePending === undefined ? (existing?.restorePending ?? false) : input.restorePending;
@@ -2442,9 +2432,6 @@ export class AgentStore {
             computer_key, city, owner_did, scope, state, vm_name, home_seq, restore_pending, updated_at
           ) values (?, ?, ?, ?, ?, ?, ?, ?, ?)
           on conflict(computer_key) do update set
-            city = excluded.city,
-            owner_did = excluded.owner_did,
-            scope = excluded.scope,
             state = excluded.state,
             vm_name = excluded.vm_name,
             home_seq = excluded.home_seq,
@@ -2495,26 +2482,9 @@ export class AgentStore {
     });
   }
 
-  getBotComputerScope(city: string, owner: string, bot: string): AgentComputerScope {
-    if (!this.db.isOpen) return "team";
-    const row = this.db
-      .prepare("select scope from agent_bot_computer_scopes where city = ? and owner_did = ? and bot_id = ?")
-      .get(city, owner, bot.trim().toLowerCase()) as { scope?: unknown } | undefined;
-    return row?.scope === "dedicated" ? "dedicated" : "team";
-  }
-
-  setBotComputerScope(city: string, owner: string, bot: string, scope: AgentComputerScope, now = Date.now()): AgentComputerScope {
-    const cleanBot = bot.trim().toLowerCase();
-    this.db
-      .prepare(
-        `insert into agent_bot_computer_scopes (city, owner_did, bot_id, scope, updated_at)
-         values (?, ?, ?, ?, ?)
-         on conflict(city, owner_did, bot_id) do update set
-           scope = excluded.scope,
-           updated_at = excluded.updated_at`,
-      )
-      .run(city, owner, cleanBot, scope, now);
-    return scope;
+  legacyComputer(city: string, owner: string, bot?: string): AgentComputerRow | undefined {
+    const row = this.getComputer(bot ? `dedicated:${owner}:${bot}` : `team:${owner}`);
+    return row?.city === city && row.owner === owner && row.scope === (bot ? "dedicated" : "team") && row.homeSeq > 0 ? row : undefined;
   }
 
   hasTeamBotSeed(city: string, owner: string, bot: string): boolean {
@@ -2541,10 +2511,9 @@ export class AgentStore {
     city: string,
     owner: string,
     bot: string,
-    excludeJobIds: readonly string[] = [],
+    eligible: (job: AgentJobRow) => boolean,
   ): { readonly jobId: string; readonly seq: number } | undefined {
     if (!this.db.isOpen) return undefined;
-    const excluded = new Set(excludeJobIds);
     const cleanBot = bot.trim().toLowerCase();
     const resolveArchiveSeq = (jobId: string, candidates: readonly number[]): number | undefined => {
       for (const seq of candidates) {
@@ -2557,24 +2526,24 @@ export class AgentStore {
       return undefined;
     };
     const head = this.getBotHead(city, owner, cleanBot);
-    if (head?.latestCkptJobId && !excluded.has(head.latestCkptJobId) && !head.latestCkptJobId.startsWith("team:")) {
+    if (head?.latestCkptJobId && !head.latestCkptJobId.startsWith("team:")) {
       const headJob = this.getOwnedJob(city, owner, head.latestCkptJobId);
       const headSeqs = [
         ...(head.latestCkptSeq ? [head.latestCkptSeq] : []),
         ...(headJob ? [...headJob.checkpoints].map((c) => c.seq).reverse() : []),
       ];
       const resolvedHeadSeq = resolveArchiveSeq(head.latestCkptJobId, headSeqs);
-      if (resolvedHeadSeq !== undefined) {
+      if (resolvedHeadSeq !== undefined && (!headJob || (headJob.bot?.toLowerCase() === cleanBot && eligible(headJob)))) {
         return { jobId: head.latestCkptJobId, seq: resolvedHeadSeq };
       }
     }
     const rows = this.controls
       .jobs(city)
-      .filter((j) => j.owner === owner && j.bot?.toLowerCase() === cleanBot && j.checkpoints.length)
+      .filter((j) => j.owner === owner && j.bot?.toLowerCase() === cleanBot && j.checkpoints.length && eligible(j))
       .sort((a, b) => b.updatedAt - a.updatedAt)
       .slice(0, 10);
     for (const { id, checkpoints } of rows) {
-      if (excluded.has(id) || id.startsWith("team:")) continue;
+      if (id.startsWith("team:")) continue;
       const ckpts = checkpoints.map((c) => c.seq).reverse();
       const resolved = resolveArchiveSeq(id, ckpts);
       if (resolved !== undefined) return { jobId: id, seq: resolved };

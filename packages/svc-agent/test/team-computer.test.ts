@@ -9,7 +9,7 @@ import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
 import type { AgentChatAnswer, AgentChatRequest, AgentCompleter } from "../src/runner.ts";
 import type { ExeDevSandboxOptions, SandboxBackend } from "../src/sandbox.ts";
-import { AgentStore, agentDbPath, dedicatedComputerKey, teamComputerKey } from "../src/store.ts";
+import { AgentStore, agentDbPath, teamComputerKey } from "../src/store.ts";
 import { createPiVm, packTarDirectory } from "../src/testing.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
 import { executeWorkspacePush, WorkspaceTransferServer } from "../src/workspace-transfer.ts";
@@ -230,7 +230,7 @@ describe("Team Computer shared VM runtime", () => {
       expect(h.store.getJob(jobA)?.state).toBe("done");
       expect(h.vm.createdVms).toHaveLength(1);
 
-      const aliceVm = h.sandbox.vmNameOf?.(teamComputerKey(ALICE));
+      const aliceVm = h.sandbox.vmNameOf?.(teamComputerKey(CITY, ALICE));
       expect(aliceVm).toBeTruthy();
       const aliceWs = h.vm.vmDirs.get(aliceVm!)?.workspace;
       expect(aliceWs).toBeTruthy();
@@ -252,7 +252,7 @@ describe("Team Computer shared VM runtime", () => {
       expect(botBSawShared).toContain("/bots/bot-b");
       expect(readFileSync(join(aliceWs!, "bots", "bot-b", "b-note.txt"), "utf8")).toBe("bot-b output");
 
-      const comp = h.store.getComputer(teamComputerKey(ALICE));
+      const comp = h.store.getComputer(teamComputerKey(CITY, ALICE));
       expect(comp?.scope).toBe("team");
       expect(comp?.state).toBe("running");
       expect(comp?.vmName).toBe(aliceVm);
@@ -261,11 +261,130 @@ describe("Team Computer shared VM runtime", () => {
       await h.provider.call("start", { ask: "Write bob file", bot: "bot-bob", owner: BOB }, { asker: BOB, to: CITY });
       await h.runner.drain();
       expect(h.vm.createdVms).toHaveLength(2);
-      const bobVm = h.sandbox.vmNameOf?.(teamComputerKey(BOB));
+      const bobVm = h.sandbox.vmNameOf?.(teamComputerKey(CITY, BOB));
       expect(bobVm).not.toBe(aliceVm);
       const bobWs = h.vm.vmDirs.get(bobVm!)?.workspace;
       expect(existsSync(join(bobWs!, "shared", "hello.txt"))).toBe(false);
       expect(readFileSync(join(bobWs!, "bots", "bot-bob", "bob.txt"), "utf8")).toBe("bob data");
+    } finally {
+      await h.cleanup();
+    }
+  }, 45_000);
+
+  it("keeps every private context on one computer while confining group reads and separating city jobs", async () => {
+    const h = createTeamHarness(makeTempDir(), (req) => {
+      if (req.messages.at(-1)?.role === "tool")
+        return { text: collectToolOutputs(req) || "done", model: "pol-main", tokens: 10, cut: false };
+      const group = req.messages.at(-1)?.content.includes("Read private");
+      const tool = group
+        ? { name: "read", arguments: JSON.stringify({ path: "/workspace/bots/editor/note.txt" }) }
+        : { name: "write", arguments: JSON.stringify({ path: "note.txt", content: "private-user-entry" }) };
+      return { text: "", model: "pol-main", tokens: 10, cut: false, calls: [{ id: "test", type: "function", function: tool }] };
+    });
+    try {
+      const start = async (input: Parameters<typeof h.runner.start>[1]) => {
+        const { job } = h.runner.start(ALICE, input);
+        await h.runner.drain();
+        const row = h.store.getJob(job);
+        expect(row?.state, row?.error).toBe("done");
+        return job;
+      };
+      await start({ ask: "Private", bot: "editor" });
+      const task = await start({ ask: "Task" });
+      const projectId = "a".repeat(24);
+      const project = await start({
+        ask: "Project",
+        bot: "editor",
+        continueBot: false,
+        id: `dmp_${projectId}_${"b".repeat(64)}`,
+        projectContext: JSON.stringify({ id: projectId, title: "Project", tasks: [] }),
+      });
+      const group = await start({
+        ask: "Read private",
+        bot: "editor",
+        continueBot: false,
+        id: `dmr_${"1".repeat(24)}_${"2".repeat(24)}_0`,
+      });
+      const text = (await h.runner.get(ALICE, group)).job.text;
+      expect(text).toMatch(/escapes|permission|denied/i);
+      expect(text).not.toContain("private-user-entry");
+      expect(h.vm.createdVms).toHaveLength(1);
+      const ws = h.vm.vmDirs.get(h.vm.createdVms[0]!)!.workspace;
+      for (const name of ["editor", `.task-${task}`, `.task-${project}`])
+        expect(readFileSync(join(ws, "bots", name, "note.txt"), "utf8")).toBe("private-user-entry");
+      expect(existsSync(join(ws, "bots", `.task-${group}`))).toBe(true);
+      const publicTask = await start({ ask: "Public", owner: CITY });
+      expect(h.vm.createdVms).toHaveLength(2);
+      expect(h.store.getComputer(teamComputerKey(CITY, CITY))).toBeUndefined();
+      h.runner.stop(ALICE, publicTask);
+      await h.runner.drain();
+      expect(h.vm.removedVms).toEqual([h.vm.createdVms[1]]);
+      expect(h.sandbox.hasSession?.(teamComputerKey(CITY, ALICE))).toBe(true);
+    } finally {
+      await h.cleanup();
+    }
+  }, 45_000);
+
+  it("isolates a delegated continuation and rejects a private checkpoint under a different credential", async () => {
+    const h = createTeamHarness(makeTempDir(), (req) => {
+      if (req.messages.at(-1)?.role === "tool")
+        return { text: collectToolOutputs(req) || "done", model: "pol-main", tokens: 10, cut: false };
+      const delegated = req.messages.at(-1)?.content.includes("Guest");
+      const tool = delegated
+        ? { name: "read", arguments: JSON.stringify({ path: "/workspace/bots/editor/private.txt" }) }
+        : { name: "write", arguments: JSON.stringify({ path: "private.txt", content: "owner-only-file" }) };
+      return { text: "", model: "pol-main", tokens: 10, cut: false, calls: [{ id: "test", type: "function", function: tool }] };
+    });
+    try {
+      const { job } = h.runner.start(ALICE, { bot: "editor", ask: "Private", continueBot: true });
+      await h.runner.drain();
+      const input = { bot: "editor", continueBot: true, ask: "Guest", holder: "guest", cap: "pass" };
+      expect(() => h.runner.start(ALICE, { ...input, fromJob: job })).toThrow(/own sessions/);
+      const other = h.runner.start(ALICE, input);
+      await h.runner.drain();
+      expect(other.job).not.toBe(job);
+      expect(h.store.getBotHead(CITY, ALICE, "editor")?.homeJobId).toBe(job);
+      expect(h.vm.createdVms).toHaveLength(2);
+      expect(h.sandbox.vmNameOf?.(other.job)).not.toBe(h.sandbox.vmNameOf?.(teamComputerKey(CITY, ALICE)));
+      expect(h.store.getJob(other.job)?.state).toBe("done");
+      expect((await h.runner.get(ALICE, other.job)).job.text).not.toContain("owner-only-file");
+    } finally {
+      await h.cleanup();
+    }
+  });
+
+  it("imports a matching old team without modifying it and refuses a competing dedicated home", async () => {
+    const h = createTeamHarness(makeTempDir(), (req) =>
+      req.messages.at(-1)?.role === "tool"
+        ? { text: collectToolOutputs(req) || "done", model: "pol-main", tokens: 10, cut: false }
+        : {
+            text: "",
+            model: "pol-main",
+            tokens: 10,
+            cut: false,
+            calls: [{ id: "read", type: "function", function: { name: "read", arguments: '{"path":"note.txt"}' } }],
+          },
+    );
+    try {
+      for (const scope of ["team", "dedicated"] as const) {
+        const dir = makeTempDir();
+        const home = scope === "team" ? join(dir, "bots", "editor") : dir;
+        mkdirSync(home, { recursive: true });
+        writeFileSync(join(home, "note.txt"), scope);
+        const computerKey = scope === "team" ? `team:${ALICE}` : `dedicated:${ALICE}:editor`;
+        const record = h.checkpoints.save(CITY, ALICE, computerKey, "original", zstdCompressSync(packTarDirectory(dir)));
+        h.store.upsertComputer({ city: CITY, owner: ALICE, computerKey, scope, state: "stopped", homeSeq: record.seq, updatedAt: 100 });
+      }
+      expect(h.store.legacyComputer("another-city", ALICE)).toBeUndefined();
+      const { job } = h.runner.start(ALICE, { ask: "Check", bot: "editor" });
+      await h.runner.drain();
+      expect(h.store.getJob(job)?.state).toBe("failed");
+      const ws = h.vm.vmDirs.get(h.vm.createdVms[0]!)!.workspace;
+      expect(readFileSync(join(ws, "bots", "editor", "note.txt"), "utf8")).toBe("team");
+      for (const key of [`team:${ALICE}`, `dedicated:${ALICE}:editor`]) {
+        expect(h.store.getComputer(key)?.updatedAt).toBe(100);
+        expect(h.checkpoints.list(CITY, ALICE, key)).toHaveLength(1);
+      }
     } finally {
       await h.cleanup();
     }
@@ -386,17 +505,17 @@ describe("Team Computer shared VM runtime", () => {
       expect(h.store.getJob(jobA)?.state).toBe("done");
       expect(h.vm.createdVms).toHaveLength(1);
       expect(h.exportCalls).toHaveLength(0);
-      expect(h.store.getComputer(teamComputerKey(ALICE))?.homeSeq).toBe(0);
-      expect(h.store.hasAnyLiveComputerLease(teamComputerKey(ALICE), 10_500)).toBe(true);
+      expect(h.store.getComputer(teamComputerKey(CITY, ALICE))?.homeSeq).toBe(0);
+      expect(h.store.hasAnyLiveComputerLease(teamComputerKey(CITY, ALICE), 10_500)).toBe(true);
 
       botBGateResolve();
       await h.runner.drain();
       expect(h.store.getJob(jobB)?.state).toBe("done");
-      expect(h.exportCalls).toEqual([teamComputerKey(ALICE)]);
-      expect(h.store.hasAnyLiveComputerLease(teamComputerKey(ALICE), 10_500)).toBe(false);
-      expect(h.store.getComputer(teamComputerKey(ALICE))?.homeSeq).toBe(1);
+      expect(h.exportCalls).toEqual([teamComputerKey(CITY, ALICE)]);
+      expect(h.store.hasAnyLiveComputerLease(teamComputerKey(CITY, ALICE), 10_500)).toBe(false);
+      expect(h.store.getComputer(teamComputerKey(CITY, ALICE))?.homeSeq).toBe(1);
 
-      await h.sandbox.closeSession?.(teamComputerKey(ALICE));
+      await h.sandbox.closeSession?.(teamComputerKey(CITY, ALICE));
       await h.provider.call("start", { ask: "Verify restored files", bot: "bot-a", owner: ALICE }, { asker: ALICE, to: CITY });
       await h.runner.drain();
 
@@ -409,7 +528,7 @@ describe("Team Computer shared VM runtime", () => {
     }
   }, 45_000);
 
-  it("supports one-time legacy per-job archive seeding, dedicated scope override, and single-bot execution lease mutual exclusion", async () => {
+  it("supports one-time legacy per-job archive seeding, read-only dedicated import, and single-bot execution lease mutual exclusion", async () => {
     const dir = makeTempDir();
     const botSteps = new Map<string, number>();
     const h = await createTeamHarness(dir, async (req) => {
@@ -488,7 +607,7 @@ describe("Team Computer shared VM runtime", () => {
       await h.runner.drain();
       expect(h.store.getJob((resLeg as { job: string }).job)?.state).toBe("done");
       expect(h.store.hasTeamBotSeed(CITY, ALICE, "bot-legacy")).toBe(true);
-      const sharedVm = h.sandbox.vmNameOf?.(teamComputerKey(ALICE));
+      const sharedVm = h.sandbox.vmNameOf?.(teamComputerKey(CITY, ALICE));
       const sharedWs = h.vm.vmDirs.get(sharedVm!)?.workspace;
       expect(readFileSync(join(sharedWs!, "bots", "bot-legacy", "legacy-note.txt"), "utf8")).toBe("from legacy vm");
 
@@ -497,17 +616,26 @@ describe("Team Computer shared VM runtime", () => {
       await h.runner.drain();
       expect(existsSync(join(sharedWs!, "bots", "bot-legacy", "legacy-note.txt"))).toBe(false);
 
-      h.store.setBotComputerScope(CITY, ALICE, "bot-dedicated", "dedicated", 12_000);
-      await h.provider.call("start", { ask: "Run pwd on dedicated VM", bot: "bot-dedicated", owner: ALICE }, { asker: ALICE, to: CITY });
+      const dedKey = `dedicated:${ALICE}:bot-dedicated`;
+      const dedicated = h.checkpoints.save(CITY, ALICE, dedKey, "Dedicated", legacyArchive);
+      h.store.upsertComputer({
+        computerKey: dedKey,
+        city: CITY,
+        owner: ALICE,
+        scope: "dedicated",
+        state: "stopped",
+        homeSeq: dedicated.seq,
+        updatedAt: 12_000,
+      });
+      await h.provider.call("start", { ask: "Run pwd", bot: "bot-dedicated", owner: ALICE }, { asker: ALICE, to: CITY });
       await h.runner.drain();
-      const dedKey = dedicatedComputerKey(ALICE, "bot-dedicated");
-      const dedVm = h.sandbox.vmNameOf?.(dedKey);
-      expect(dedVm).toBeTruthy();
-      expect(dedVm).not.toBe(sharedVm);
-      expect(h.store.getComputer(dedKey)?.scope).toBe("dedicated");
+      expect(h.sandbox.vmNameOf?.(dedKey)).toBeUndefined();
+      expect(readFileSync(join(sharedWs!, "bots", "bot-dedicated", "legacy-note.txt"), "utf8")).toBe("from legacy vm");
+      expect(h.store.getComputer(dedKey)?.updatedAt).toBe(12_000);
+      expect(h.checkpoints.list(CITY, ALICE, dedKey)).toEqual([dedicated]);
 
       const externalLease = h.store.acquireComputerExecutionLease({
-        computerKey: teamComputerKey(ALICE),
+        computerKey: teamComputerKey(CITY, ALICE),
         bot: "bot-locked",
         jobId: "ext-job",
         runId: "ext-run",
@@ -602,7 +730,7 @@ describe("Team Computer shared VM runtime", () => {
       expect(job?.state).toBe("done");
       expect(job?.text).toContain("hello legacy cid");
 
-      const sharedVm = h.sandbox.vmNameOf?.(teamComputerKey(ALICE));
+      const sharedVm = h.sandbox.vmNameOf?.(teamComputerKey(CITY, ALICE));
       const sharedWs = h.vm.vmDirs.get(sharedVm!)?.workspace;
       expect(sharedWs).toBeTruthy();
       expect(readFileSync(join(sharedWs!, "bots", "bot-cid-legacy", "small.txt"), "utf8")).toBe("hello legacy cid");
@@ -762,7 +890,7 @@ describe("Team Computer shared VM runtime", () => {
       expect(h2.store.getJob(jobA)?.state).toBe("done");
       expect((await h2.runner.get(ALICE, jobA)).job.text).toContain("v1");
 
-      const vmName = h2.sandbox.vmNameOf?.(teamComputerKey(ALICE));
+      const vmName = h2.sandbox.vmNameOf?.(teamComputerKey(CITY, ALICE));
       const ws = h2.vm.vmDirs.get(vmName!)?.workspace;
       expect(ws).toBeTruthy();
       expect(readFileSync(join(ws!, "bots", "bot-a", "draft.txt"), "utf8")).toBe("v1");

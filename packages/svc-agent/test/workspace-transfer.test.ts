@@ -185,6 +185,7 @@ test("host push, bot archive scoping, and pull roundtrip files, symlinks, and ex
   writeFileSync(join(src, "shared", "common.txt"), "team shared");
   writeFileSync(join(src, "node_modules", "pkg", "index.js"), "ignored");
   writeFileSync(join(src, "tagged-cache", "CACHEDIR.TAG"), "Signature: 8a477f597d28d172789f06886806bc55\n");
+  symlinkSync("alpha", join(src, "bots", "alias"));
   writeFileSync(join(src, "tagged-cache", "artifact.bin"), "ignored");
   writeFileSync(join(src, ".pol", "plugins.json"), "{}");
   writeFileSync(join(src, "noisy.log"), "ignored");
@@ -214,6 +215,9 @@ test("host push, bot archive scoping, and pull roundtrip files, symlinks, and ex
   expect(lstatSync(join(dst, ".pol", "plugins.json"), { throwIfNoEntry: false })).toBeUndefined();
   expect(lstatSync(join(dst, "noisy.log"), { throwIfNoEntry: false })).toBeUndefined();
 
+  for (const invalid of ["", ".", "bots/.", "bots/../alpha", "bots/alias"]) {
+    expect(() => scopeBotWorkspaceArchive(fullArchive, invalid)).toThrow();
+  }
   const scopedArchive = scopeBotWorkspaceArchive(fullArchive, "bots/alpha");
   const scopedDst = join(root, "scoped-dst");
   const scopedPull = server.issueWorkspacePull({

@@ -820,15 +820,19 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
   };
 
   const ok = (text: string): Response => new Response(text, { status: 200, headers: { "x-exe-exit": "0" } });
+  const frames = (stream: "stdout" | "stderr", text: string): string[] => {
+    const bytes = Buffer.from(text);
+    const output: string[] = [];
+    for (let i = 0; i < bytes.length; i += 65536) {
+      output.push(JSON.stringify({ [stream]: bytes.subarray(i, i + 65536).toString("base64") }));
+    }
+    return output;
+  };
   const ndjson = (stdout: string, stderr: string, exitCode: number): Response =>
-    new Response(
-      [
-        ...(stdout ? [JSON.stringify({ stdout: Buffer.from(stdout, "utf8").toString("base64") })] : []),
-        ...(stderr ? [JSON.stringify({ stderr: Buffer.from(stderr, "utf8").toString("base64") })] : []),
-        JSON.stringify({ exit_code: exitCode }),
-      ].join("\n"),
-      { status: 200, headers: { "content-type": "application/x-ndjson" } },
-    );
+    new Response([...frames("stdout", stdout), ...frames("stderr", stderr), JSON.stringify({ exit_code: exitCode })].join("\n"), {
+      status: 200,
+      headers: { "content-type": "application/x-ndjson" },
+    });
 
   const fetcher: typeof fetch = (input, init) => {
     const signal = init?.signal;
@@ -856,7 +860,7 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
         status:
           pausedVms.filter((name) => name === vm_name).length > resumedVms.filter((name) => name === vm_name).length ? "paused" : "running",
       }));
-      return ndjson(JSON.stringify({ vms }), "", 0);
+      return Response.json({ vms });
     }
     if (body.startsWith("cp ")) {
       const m = /^cp\s+([a-z0-9-]+)\s+([a-z0-9-]+)/i.exec(body);

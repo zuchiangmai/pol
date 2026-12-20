@@ -15,6 +15,7 @@
     "@earendil-works/pi-durable": "1.10.0",
     "@earendil-works/pi-env": "1.10.0",
     "@earendil-works/pi-schema": "1.10.0",
+    "@exedev/sdk": "0.7.0",
     "@pol/app-kit": "*",
     "@pol/boot": "*",
     "@pol/contract": "*",
