@@ -23,10 +23,11 @@ export function schedule(cases: ReplyStyleScenario[], trials: number) {
   ).flat();
 }
 
-async function main() {
+export async function run(args: string[]) {
   const string = { type: "string" } as const;
   const flag = { type: "boolean" } as const;
   const { values: v } = parseArgs({
+    args,
     options: {
       "dry-run": flag,
       live: flag,
@@ -143,4 +144,4 @@ async function main() {
   const results = await Promise.allSettled(Array.from({ length: parallel }, worker));
   for (const result of results) if (result.status === "rejected") throw result.reason;
 }
-if (import.meta.main) await main();
+if (import.meta.main) await run(process.argv.slice(2));
