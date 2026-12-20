@@ -90,6 +90,7 @@ export interface SandboxBackend {
     allowNet?: boolean,
     transfer?: SandboxTransferEndpoint,
     targetSubdir?: string,
+    transferTimeoutMs?: number,
   ): Promise<void>;
   restrictEgress?(sessionId: string): Promise<void>;
   warmStandby?(): Promise<void>;
@@ -1754,6 +1755,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       allowNet?: boolean,
       transfer?: SandboxTransferEndpoint,
       targetSubdir?: string,
+      transferTimeoutMs = timeoutMs,
     ): Promise<void> {
       const key = sessionId.trim();
       if (!key) throw new Error("importWorkspace requires a non-empty sessionId");
@@ -1767,7 +1769,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       const effectiveAllowNet = allowNet === false || sessions.get(key)?.egress === "none" ? false : allowNet;
       const cfg = readVmConfig(effectiveAllowNet);
       const entry = await acquireSession(key, cfg, timeoutMs, signal);
-      const guard = combineSignals(timeoutMs, signal);
+      const guard = combineSignals(transferTimeoutMs, signal);
       const send = (body: string) => runSshChecked(entry, cfg.token, body, guard.signal, "importWorkspace");
       if (transfer?.mode === "pull") {
         try {
