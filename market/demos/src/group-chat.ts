@@ -3,6 +3,7 @@ import type { ValueMap } from "@pol/zu";
 import { hexId } from "./bots.ts";
 import type { DemosCtx } from "./bus.ts";
 import type { DemosAttachment, DemosBot, DemosSnapshot } from "./model.ts";
+import type { taskSubscriptions } from "./watch.ts";
 
 const id = s.text(128);
 const attachment = s.object({
@@ -91,7 +92,8 @@ function append(room: GroupChat, entry: Omit<Infer<typeof message>, "seq">): Gro
 }
 const keyFor = (city: string, owner: string) => "groups." + hashCommandInput({ city, owner });
 export function createGroups(
-  ctx: Pick<DemosCtx, "data" | "random" | "svc.agent" | "clock">,
+  ctx: Pick<DemosCtx, "data" | "random" | "svc.agent">,
+  subscriptions: ReturnType<typeof taskSubscriptions>,
   snapshot: () => DemosSnapshot,
   notify: () => void,
   disposed: () => boolean,
@@ -185,32 +187,29 @@ export function createGroups(
           await agent.call("stop", { job }).catch(() => {});
           return;
         }
-        for (;;) {
-          if (!current()) return;
-          if (available(room).length !== members.length) throw Error();
-          const result = await agent.call("get", { job, after: 0 });
-          if (!current()) return;
-          if (result.job !== job || result.owner !== snapshot().me || result.bot !== bot.id || available(room).length !== members.length)
+        const result = await subscriptions.follow(job, 0, (snap) => {
+          if (
+            !current() ||
+            snap.job !== job ||
+            snap.owner !== snapshot().me ||
+            snap.bot !== bot.id ||
+            available(room).length !== members.length
+          )
             throw Error();
-          if (result.state === "queued" || result.state === "running") {
-            if (!ctx.clock.pause) throw Error();
-            await ctx.clock.pause(550);
-            continue;
-          }
-          if (result.state !== "done" || !result.text?.trim()) throw Error();
-          const answer = result.text.trim();
-          const marker = /\nNEXT:\s*([^\s]+)$/u.exec(answer);
-          const target = !direct && members.find((b) => b.id === marker?.[1] && b.id !== bot.id);
-          const text = answer.slice(0, marker?.index).trim().slice(0, 24000);
-          if (!text) throw Error();
-          const { speaker: _, job: __, ...base } = room;
-          const next = append(
-            { ...base, ...(target && i < 5 ? { status: "working", speaker: target.id } : { status: target ? "limit" : "ready" }) },
-            { id: uid(), author: bot.id, name: bot.name, text },
-          );
-          if (!(await update(next)) || !target) return;
-          break;
-        }
+        });
+        if (!current() || !result) return;
+        if (result.state !== "done" || !result.text?.trim()) throw Error();
+        const answer = result.text.trim();
+        const marker = /\nNEXT:\s*([^\s]+)$/u.exec(answer);
+        const target = !direct && members.find((b) => b.id === marker?.[1] && b.id !== bot.id);
+        const text = answer.slice(0, marker?.index).trim().slice(0, 24000);
+        if (!text) throw Error();
+        const { speaker: _, job: __, ...base } = room;
+        const next = append(
+          { ...base, ...(target && i < 5 ? { status: "working", speaker: target.id } : { status: target ? "limit" : "ready" }) },
+          { id: uid(), author: bot.id, name: bot.name, text },
+        );
+        if (!(await update(next)) || !target) return;
       }
     } catch {
       if (current() && room.job) await agent?.call("stop", { job: room.job }).catch(() => {});
@@ -243,7 +242,10 @@ export function createGroups(
           (action.type === "send" && action.reply && !reply))
       )
         return;
-      if (old?.job) await ctx["svc.agent"]?.call("stop", { job: old.job }).catch(() => {});
+      if (old?.job) {
+        subscriptions.cancel(old.job);
+        await ctx["svc.agent"]?.call("stop", { job: old.job }).catch(() => {});
+      }
       if (!live(key)) return;
       if (action.type === "remove" && old)
         return (await save(

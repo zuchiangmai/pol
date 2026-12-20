@@ -449,7 +449,6 @@ export interface DemosTaskDetail {
   readonly tokens: number;
   readonly text?: string;
   readonly draftText?: string;
-  readonly pollMs?: number;
   readonly stopReason?: string;
   readonly unread?: number;
   readonly error?: string;

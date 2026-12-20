@@ -598,7 +598,7 @@ describe("Team Computer shared VM runtime", () => {
         { asker: ALICE, to: CITY },
       );
       await h.runner.drain();
-      const job = h.store.getJob(String((started as { job: string }).job));
+      const { job } = await h.runner.get(ALICE, String(started.job));
       expect(job?.state).toBe("done");
       expect(job?.text).toContain("hello legacy cid");
 
@@ -760,7 +760,7 @@ describe("Team Computer shared VM runtime", () => {
       await h2.provider.call("say", { job: jobA, text: "Read restored draft" }, { asker: ALICE, to: CITY });
       await h2.runner.drain();
       expect(h2.store.getJob(jobA)?.state).toBe("done");
-      expect(h2.store.getJob(jobA)?.text).toContain("v1");
+      expect((await h2.runner.get(ALICE, jobA)).job.text).toContain("v1");
 
       const vmName = h2.sandbox.vmNameOf?.(teamComputerKey(ALICE));
       const ws = h2.vm.vmDirs.get(vmName!)?.workspace;
@@ -780,7 +780,7 @@ describe("Team Computer shared VM runtime", () => {
         { asker: ALICE, to: CITY },
       );
       await h2.runner.drain();
-      const branchSameJob = h2.store.getJob(String((branchSame as { job: string }).job));
+      const { job: branchSameJob } = await h2.runner.get(ALICE, String(branchSame.job));
       expect(branchSameJob?.state).toBe("done");
       expect(branchSameJob?.text).toContain("v1");
       expect(readFileSync(join(ws!, "bots", "bot-a", "draft.txt"), "utf8")).toBe("v1");
@@ -792,7 +792,7 @@ describe("Team Computer shared VM runtime", () => {
         { asker: ALICE, to: CITY },
       );
       await h2.runner.drain();
-      const branchCrossJob = h2.store.getJob(String((branchCross as { job: string }).job));
+      const { job: branchCrossJob } = await h2.runner.get(ALICE, String(branchCross.job));
       expect(branchCrossJob?.state).toBe("done");
       expect(branchCrossJob?.text).toContain("v1");
       expect(readFileSync(join(ws!, "bots", "bot-c", "draft.txt"), "utf8")).toBe("v1");
@@ -884,7 +884,7 @@ describe("Team Computer shared VM runtime", () => {
       await h.provider.call("say", { job: jobId, text: "Check homepage" }, { asker: ALICE, to: CITY });
       await h.runner.drain();
       expect(h.store.getJob(jobId)?.state).toBe("done");
-      expect(h.store.getJob(jobId)?.text).toContain("<h1>Hi</h1>");
+      expect((await h.runner.get(ALICE, jobId)).job.text).toContain("<h1>Hi</h1>");
 
       mode = "ask";
       await h.provider.call("say", { job: jobId, text: "Request Garden permission" }, { asker: ALICE, to: CITY });

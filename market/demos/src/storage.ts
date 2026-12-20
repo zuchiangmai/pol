@@ -26,7 +26,6 @@ import {
   MEMORY_KINDS,
   stripStandingInstructionsPrefix,
 } from "./model.ts";
-import { backoffBaseMs } from "./watch.ts";
 
 export const HISTORY_VERSION = 1;
 export const TASKS_STORE_TYPE = "demos/tasks";
@@ -38,27 +37,8 @@ export const MAX_CACHED_TASKS_ITEMS = 50;
 export const MAX_DELETED_TASKS_ITEMS = 200;
 const MAX_STORED_EVENTS_ITEMS = 120;
 
-const STREAM_POLL_INTERVAL_MS = 150;
-const POLL_INTERVAL_MS = 400;
 const CACHED_READ_PAUSE_MS = 40;
 const CACHED_READ_PAUSE_STEPS = 3;
-
-export function computeAdaptivePollDelayMs(
-  remote?: { readonly draftText?: string; readonly pollMs?: number | bigint },
-  consecutiveErrors = 0,
-): number {
-  if (consecutiveErrors > 0) {
-    return backoffBaseMs(consecutiveErrors);
-  }
-  if (typeof remote?.draftText === "string" && remote.draftText.length > 0) {
-    return STREAM_POLL_INTERVAL_MS;
-  }
-  const suggested = remote?.pollMs !== undefined ? Number(remote.pollMs) : 0;
-  if (Number.isFinite(suggested) && suggested > 0) {
-    return Math.min(15000, Math.max(STREAM_POLL_INTERVAL_MS, Math.trunc(suggested)));
-  }
-  return POLL_INTERVAL_MS;
-}
 
 export async function raceClockPause<T>(
   work: Promise<T>,

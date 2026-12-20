@@ -96,3 +96,25 @@ test("the registry supports a frozen provider and detaches even calls taken out 
   await mounted.dispose();
   await expect(call("read", {}, { to: city })).rejects.toMatchObject({ word: "none" });
 });
+
+test("unloading a service releases idle watchers and rejects stale watches", async () => {
+  const { install, current } = await registry();
+  const registration = install({
+    description,
+    call: async () => ({ count: 0 }),
+    async *watch(_call, _input, _ctx, signal) {
+      yield { count: 1 };
+      if (!signal.aborted) await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
+    },
+  });
+  await registration;
+  const { watch } = current();
+  if (!watch) throw new Error("watch not available");
+  const start = () => watch("read", {}, { to: city }, new AbortController().signal)[Symbol.asyncIterator]();
+  const stream = start();
+  expect((await stream.next()).value).toEqual({ count: 1 });
+  const idle = stream.next();
+  await registration.dispose();
+  expect((await idle).done).toBe(true);
+  expect(start).toThrow();
+});

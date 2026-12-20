@@ -71,7 +71,7 @@ function allowStanding(asker: string | undefined, who: string): boolean {
   return false;
 }
 
-test("live SSE token streaming updates get().draftText mid-step with pollMs 150, performs zero SQLite writes mid-stream, clears draftText on step completion, and streams via AgentGate", async () => {
+test("live tokens push without polling or SQLite writes and clear on completion for both get and watch", async () => {
   const dir = makeTempDir();
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
@@ -179,6 +179,22 @@ test("live SSE token streaming updates get().draftText mid-step with pollMs 150,
     expect(midFlushed.draftText).toBe("Drafting live update [1].");
     expect(store.eventsAfter(jobId, 0).map((e) => e.kind)).toEqual(["user"]);
 
+    const cancel = new AbortController();
+    const subscription = provider.watch?.("get", { job: jobId, after: 1 }, { asker: ALICE, to: CITY }, cancel.signal);
+    if (!subscription) throw new Error("Missing task stream");
+    const stream = subscription[Symbol.asyncIterator]();
+    const first = await stream.next();
+    expect(first.value).toMatchObject({ draftText: midFlushed.draftText, events: [] });
+    expect(first.value).not.toHaveProperty("pollMs");
+    const update = stream.next();
+    sseController.enqueue(
+      encoder.encode(
+        `data: ${JSON.stringify({ id: "cmpl_1", model: "deepseek-v3", choices: [{ index: 0, delta: { content: " Next." } }] })}\n\n`,
+      ),
+    );
+    expect((await update).value).toMatchObject({ draftText: "Drafting live update [1]. Next.", events: [] });
+    expect(store.eventsAfter(jobId, 0).map((event) => event.kind)).toEqual(["user"]);
+
     sseController.enqueue(
       encoder.encode(
         `data: ${JSON.stringify({ id: "cmpl_1", model: "deepseek-v3", choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { total_tokens: 48 } })}\n\ndata: [DONE]\n\n`,
@@ -192,7 +208,11 @@ test("live SSE token streaming updates get().draftText mid-step with pollMs 150,
     expect(finished.state).toBe("done");
     expect(finished.pollMs).toBe(0);
     expect(finished.draftText).toBeUndefined();
-    expect(finished.text).toBe("Drafting live update [1].");
+    expect(finished.text).toBe("Drafting live update [1]. Next.");
+    const last = await stream.next();
+    expect(last.value).toMatchObject({ text: finished.text, state: "done", events: asArray(finished.events)?.slice(1) });
+    expect(last.value).not.toHaveProperty("draftText");
+    expect((await stream.next()).done).toBe(true);
     expect(finished.tokens).toBe(48);
     const assistantEvents = (asArray(finished.events) ?? []).filter((ev) => asObject(ev)?.kind === "assistant");
     expect(assistantEvents.length).toBe(1);

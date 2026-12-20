@@ -10,7 +10,6 @@ import {
   deliverableToMarkdown,
   previewDeliverable,
 } from "../src/model.ts";
-import { computeAdaptivePollDelayMs } from "../src/storage.ts";
 import { projectHomeTurns } from "../src/turns.ts";
 import { seedContent } from "./legacy-bot.ts";
 
@@ -1384,7 +1383,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
     device.dispose();
   });
 
-  test("applies watch exponential backoff across transient errors, keeps multi-bot pollers alive on bot switch, recovers on reload, and persists delete tombstones", async () => {
+  test("applies watch exponential backoff across transient errors, keeps background subscriptions alive on bot switch, recovers on reload, and persists delete tombstones", async () => {
     const pauseDelays: number[] = [];
     const sharedData = new Map<string, Map<string, ValueMap>>();
 
@@ -1812,7 +1811,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
   });
 });
 
-describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive poller, memories, and routines under personal ownership", () => {
+describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, and routines under personal ownership", () => {
   test("projects chronological multi-turn events with attachments, steer, routine, web citations, and live draftText", () => {
     const detail: DemosTaskDetail = {
       job: "job_turns_1",
@@ -1825,7 +1824,6 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
       steps: 4,
       tokens: 640,
       draftText: "Drafting section two with live metrics [1]...",
-      pollMs: 150,
       plan: [],
       checkpoints: [{ seq: 3, label: "Fetched sources", createdAt: NOW + 30, bytes: 4096 }],
       deliverables: [
@@ -1953,18 +1951,6 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
         expect(serialized).toContain("https://zuzalu.org/grid");
       }
     }
-  });
-
-  test("computes adaptive streaming/backoff poll intervals", () => {
-    expect(computeAdaptivePollDelayMs({ draftText: "Streaming token", pollMs: 400 }, 0)).toBe(150);
-    expect(computeAdaptivePollDelayMs({ pollMs: 220 }, 0)).toBe(220);
-    expect(computeAdaptivePollDelayMs({ pollMs: 60000 }, 0)).toBe(15000);
-    expect(computeAdaptivePollDelayMs({}, 0)).toBe(400);
-    expect(computeAdaptivePollDelayMs(undefined, 1)).toBe(400);
-    expect(computeAdaptivePollDelayMs(undefined, 2)).toBe(800);
-    expect(computeAdaptivePollDelayMs(undefined, 3)).toBe(1600);
-    expect(computeAdaptivePollDelayMs(undefined, 5)).toBe(6400);
-    expect(computeAdaptivePollDelayMs(undefined, 6)).toBe(10000);
   });
 
   test("drives Memory CRUD, Routine schedule/event CRUD & Run Now, Checkpoint Branching, and follow-up Steer with attachments with owner = did:zu:ada", async () => {

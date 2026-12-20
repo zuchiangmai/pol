@@ -298,6 +298,55 @@ test("a delegated turn cannot recall private preferences or request approval to 
   expect(h.memories()).toEqual(before);
 });
 
+test("a subscription catches up by cursor after disconnect, folds writes and stops on abort", async () => {
+  const h = mount(workspace());
+  const { job } = h.runner.start(asker, { ...home, ask: "Plan the day" });
+  const watch = h.provider.watch;
+  if (!watch) throw new Error("Missing task stream");
+  const ctx = { asker, to: city };
+  const open = (signal: AbortSignal, after = 0) => watch("get", { job, after }, ctx, signal)[Symbol.asyncIterator]();
+  const controller = new AbortController();
+  const viewer = open(controller.signal);
+  const first = await viewer.next();
+  expect(first.value).toMatchObject({ job, events: [{ seq: 1, kind: "user" }] });
+  controller.abort();
+  expect((await viewer.next()).done).toBe(true);
+  await h.runner.drain();
+  const saved = h.store.getJob(job);
+  expect(saved?.text).toBeUndefined();
+  expect(saved?.textRef).toMatchObject({ conversationId: saved?.conversationId, entryId: expect.any(Number) });
+  expect(
+    h.store
+      .eventsAfter(job, 1)
+      .map((event) => event.data)
+      .join(" "),
+  ).not.toContain("Done Plan the day");
+  const resumed = open(new AbortController().signal, 1);
+  const next = await resumed.next();
+  const get = await h.provider.call("get", { job, after: 1 }, ctx);
+  expect(next.value).toMatchObject({ job, state: "done", events: get.events, text: "Done Plan the day" });
+  expect((await resumed.next()).done).toBe(true);
+});
+
+test("a live task checks ownership before the first frame and again on each change", async () => {
+  let coordinator = true;
+  const h = mount(
+    workspace(),
+    () => ({}),
+    () => coordinator,
+  );
+  const { job } = h.runner.start(asker, { ...home, ask: "Private" });
+  const watch = h.provider.watch;
+  if (!watch) throw new Error("Missing task stream");
+  const read = (did: string) => watch("get", { job }, { asker: did, to: city }, new AbortController().signal)[Symbol.asyncIterator]();
+  await expect(read(other).next()).rejects.toMatchObject({ word: "none" });
+  const viewer = read(asker);
+  expect((await viewer.next()).value).toMatchObject({ job });
+  coordinator = false;
+  h.store.appendEvent(job, "user", { text: "Private follow-up" }, 100);
+  await expect(viewer.next()).rejects.toMatchObject({ word: "deny" });
+});
+
 test("personal bots require current coordinator standing while independent app jobs remain available", async () => {
   let coordinator = true;
   const h = mount(
@@ -335,7 +384,7 @@ test("personal bots require current coordinator standing while independent app j
   expect(h.runner.list(asker).map((j) => j.id)).toEqual([ordinary.job]);
   expect(h.prompts).toEqual(["Check", "App request"]);
   coordinator = true;
-  expect(h.runner.get(asker, job).job.pending?.callId).toBe(pending.callId);
+  expect((await h.runner.get(asker, job)).job.pending?.callId).toBe(pending.callId);
 });
 
 test("a tool reply after the coordinator role expires cannot persist memory or request another model turn", async () => {
@@ -585,7 +634,7 @@ test("the upgrade removes historical Pi messages and generated documents but pre
   }
   const newJob = again.runner.start(asker, { ...home, ask: "Fresh" }).job;
   await again.runner.drain();
-  expect(again.runner.get(asker, newJob).job.state).toBe("done");
+  expect((await again.runner.get(asker, newJob)).job.state).toBe("done");
   expect(again.prompts).toEqual(["Fresh"]);
 });
 
@@ -663,6 +712,26 @@ test("unrecognized language hints cannot add prose to the model instructions", a
   await h.runner.drain();
   expect(h.prompts).toEqual(["Compare the talks"]);
   expect(h.systems[0]).not.toContain("Use Italian");
+});
+
+test("an idle runner never scans the queue and only wakes at a deferred job's deadline", async () => {
+  vi.stubEnv("POL_AGENT_ON_DEMAND", "0");
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
+  const h = mount(workspace());
+  const scans = vi.spyOn(h.store, "listQueuedJobs");
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(scans).not.toHaveBeenCalled();
+  const stage = vi.spyOn(h.sandbox, "stageFiles").mockRejectedValueOnce(new SandboxCapacityError());
+  const { job } = h.runner.start(asker, { ...home, ask: "Prepare the recording" });
+  await h.runner.drain();
+  const deadline = h.store.getJob(job)?.retryAt ?? 0;
+  expect(deadline).toBeGreaterThan(Date.now());
+  await vi.advanceTimersByTimeAsync(deadline - Date.now() - 1);
+  expect(stage).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1);
+  await h.runner.waitForJob(job);
+  expect(h.prompts).toEqual(["Prepare the recording"]);
+  expect(scans).not.toHaveBeenCalled();
 });
 
 test("compatibility mode: a preparation timeout retries the pending message once without replaying any work", async () => {
@@ -791,7 +860,7 @@ test("cancelling a deferred job drops its retry and clears the queue message", a
 
 test("a deferred routine retains its restrictions and notifies the scheduler once when another runner picks it up", async () => {
   vi.stubEnv("POL_AGENT_ON_DEMAND", "0");
-  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
   const root = workspace();
   const first = mount(root);
   vi.spyOn(first.sandbox, "stageFiles").mockRejectedValueOnce(new SandboxCapacityError());
@@ -834,7 +903,7 @@ test("an uncertain dispatch never returns to the capacity queue", async () => {
 
 test("repeated capacity failures back off, stop after a bounded wait and leave a fresh turn usable", async () => {
   vi.stubEnv("POL_AGENT_ON_DEMAND", "0");
-  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
   const h = mount(workspace());
   const stage = vi.spyOn(h.sandbox, "stageFiles").mockRejectedValue(new SandboxCapacityError());
   const { job } = h.runner.start(asker, { ...home, ask: "First" });
@@ -1321,7 +1390,7 @@ test("Demos waits through a restart for the named file and the owner's last app 
     await commands.configure.run({ disabledPlugins: [] });
     await vi.waitFor(() => expect(next.store.getJob(job)?.state).toBe("done"), { timeout: 5000 });
     expect(next.toolOutputs.at(-1)).toContain("total,204");
-    expect(projectHomeTurns(demosTaskFor(next.runner, job)).filter((turn) => turn.kind === "ask_card")).toMatchObject([
+    expect(projectHomeTurns(await demosTaskFor(next.runner, job)).filter((turn) => turn.kind === "ask_card")).toMatchObject([
       { ready: { apps: ["archive"], files: ["budget.csv", "名单.csv", "预算.csv"] } },
     ]);
     expect(next.store.eventsAfter(job, 0).filter((e) => e.kind === "approval_res")).toHaveLength(1);
@@ -1367,7 +1436,7 @@ test("only a fresh direct grant for every missing app wakes a connection questio
   await next.runner.drain();
   expect(next.store.getJob(job)).toMatchObject({ state: "done", plugins: both });
   expect(next.toolOutputs.at(-1)).toContain("Connected apps");
-  expect(projectHomeTurns(demosTaskFor(next.runner, job)).filter((turn) => turn.kind === "ask_card")).toMatchObject([
+  expect(projectHomeTurns(await demosTaskFor(next.runner, job)).filter((turn) => turn.kind === "ask_card")).toMatchObject([
     { ready: { apps: both, files: [] } },
   ]);
   expect(next.store.eventsAfter(job, 0).filter((e) => e.kind === "approval_res")).toHaveLength(1);
@@ -1663,7 +1732,7 @@ test("a service restart continues an in-flight request after a read without dupl
   h.close();
   const again = mount(snapshot, () => ({ text: "The catalog is ready." }));
   await again.runner.drain();
-  expect(again.store.getJob(job)).toMatchObject({ state: "done", text: "The catalog is ready.", stepsUsed: 2 });
+  expect((await again.runner.get(asker, job)).job).toMatchObject({ state: "done", text: "The catalog is ready.", stepsUsed: 2 });
   expect(again.userTurns).toEqual([[ask]]);
   expect(again.toolOutputs[0]).toBeTruthy();
   const events = again.store.eventsAfter(job, 0);
@@ -1685,7 +1754,8 @@ test("a restart during the final checkpoint finishes the verified answer without
   let snapshot = "";
   vi.spyOn(h.sandbox, "exportWorkspace").mockImplementation(async (...args) => {
     const targetJob = h.store.getJob(args[0]) ?? h.store.getJob(h.store.getBotHead(city, asker, home.bot)?.homeJobId ?? "");
-    if (targetJob?.text === "Ready for review.") snapshot = snapshotRunningService(root);
+    if (targetJob?.textRef && (await h.runner.get(asker, targetJob.id)).job.text === "Ready for review.")
+      snapshot = snapshotRunningService(root);
     return save(...args);
   });
   const { job } = h.runner.start(asker, { ...home, ask: "Review the workshop agenda" });
@@ -1695,7 +1765,7 @@ test("a restart during the final checkpoint finishes the verified answer without
   const again = mount(snapshot);
   await again.runner.drain();
   expect(again.prompts).toEqual([]);
-  expect(again.store.getJob(job)).toMatchObject({ state: "done", text: "Ready for review.", stepsUsed: 1 });
+  expect((await again.runner.get(asker, job)).job).toMatchObject({ state: "done", text: "Ready for review.", stepsUsed: 1 });
   expect(again.store.eventsAfter(job, 0).map((event) => event.kind)).toEqual(["user", "assistant", "checkpoint", "done"]);
 });
 
@@ -2082,7 +2152,9 @@ test("an unpriced request stops before sending, and an explicitly cut response c
   await again.runner.drain();
   expect(again.store.getJob(first.job)).toMatchObject({ state: "stopped", stopReason: expect.stringMatching(/output limit.*next part/i) });
   expect(again.store.eventsAfter(first.job, 0).some((event) => event.kind === "done")).toBe(false);
-  expect(again.store.eventsAfter(first.job, 0).some((event) => event.kind === "assistant" && event.data.includes("First part"))).toBe(true);
+  expect(
+    (await again.runner.get(asker, first.job)).events.some((event) => event.kind === "assistant" && event.data.includes("First part")),
+  ).toBe(true);
   expect(ai.history(asker).items).toHaveLength(1);
 });
 
@@ -2135,7 +2207,7 @@ test("repeating the same lookup and result stops before a fourth debit and a new
   expect(ai.totals(asker).spent).toBe(12);
   h.runner.start(asker, { ...home, id: "resume", ask: "Continue" });
   await h.runner.drain();
-  expect(h.store.getJob(job)).toMatchObject({ state: "done", text: "Understood." });
+  expect((await h.runner.get(asker, job)).job).toMatchObject({ state: "done", text: "Understood." });
   expect(ai.history(asker).items).toHaveLength(4);
 });
 
@@ -2180,7 +2252,7 @@ test("resume binds to one interruption across restarts without steering another 
   expect(again.prompts[0]).toContain(ask);
   expect(again.prompts[0]).not.toContain("/resume");
   expect(again.systems[0]).toContain(soul);
-  expect(again.store.getJob(job)).toMatchObject({ state: "done", text: "Agenda reviewed" });
+  expect((await again.runner.get(asker, job)).job).toMatchObject({ state: "done", text: "Agenda reviewed" });
   const events = again.store.eventsAfter(job, seq);
   expect(events.filter((e) => e.kind === "user").map((e) => JSON.parse(e.data))).toEqual([{ text: "Resume", resumeSeq: seq }]);
   expect(events.some((e) => e.kind === "steer")).toBe(false);
@@ -2338,8 +2410,8 @@ test("resume cannot bypass an unanswered question by stopping the Bot", async ()
   expect(h.store.getJob(job)?.state).toBe("stopped");
 });
 
-function demosTaskFor(runner: ReturnType<typeof mount>["runner"], jobId: string) {
-  const { job, events } = runner.get(asker, jobId, 0);
+async function demosTaskFor(runner: ReturnType<typeof mount>["runner"], jobId: string) {
+  const { job, events } = await runner.get(asker, jobId, 0);
   return mergeRemoteTaskSnapshot({
     jobId,
     cityDid: city,
@@ -2405,7 +2477,7 @@ test.each(["normal", "queued", "live", "late"] as const)(
       await h.runner.drain();
     }
 
-    const detail = demosTaskFor(h.runner, job);
+    const detail = await demosTaskFor(h.runner, job);
     expect(detail.state).toBe("done");
     const homeTexts = projectHomeTurns(detail)
       .filter((t): t is Extract<typeof t, { kind: "user" | "assistant" }> => t.kind === "user" || t.kind === "assistant")
@@ -2466,7 +2538,7 @@ test.each(["queued", "live", "late"] as const)(
     job = h.runner.start(asker, { ...home, ask }).job;
     await h.runner.drain();
 
-    const detail = demosTaskFor(h.runner, job);
+    const detail = await demosTaskFor(h.runner, job);
     expect(detail.state).toBe("done");
     const homeTexts = projectHomeTurns(detail)
       .filter((t): t is Extract<typeof t, { kind: "user" | "assistant" }> => t.kind === "user" || t.kind === "assistant")

@@ -18,19 +18,25 @@ export class SvcRegistry extends Service {
   /** Loads a provider for a city for as long as the calling plugin stays loaded. */
   provide(city: string, provider: Provider) {
     return this.ctx.effect(() => {
-      let live = true;
-      const call: Provider["call"] = (...args) => (live ? provider.call(...args) : Promise.reject(new SvcFailure("none")));
+      const lifetime = new AbortController();
+      const call: Provider["call"] = (...args) =>
+        !lifetime.signal.aborted ? provider.call(...args) : Promise.reject(new SvcFailure("none"));
       const allows = provider.allows?.bind(provider);
+      const watch: NonNullable<Provider["watch"]> = (method, input, caller, signal) => {
+        if (lifetime.signal.aborted || !provider.watch) throw new SvcFailure("none");
+        return provider.watch(method, input, caller, AbortSignal.any([signal, lifetime.signal]));
+      };
       const entry: Provider = Object.create(Object.getPrototypeOf(provider), {
         ...Object.getOwnPropertyDescriptors(provider),
         description: { enumerable: true, get: () => provider.description },
         ...("wards" in provider ? { wards: { enumerable: true, get: () => provider.wards } } : {}),
-        ...(allows ? { allows: { enumerable: true, value: (asker?: string) => live && allows(asker) } } : {}),
+        ...(allows ? { allows: { enumerable: true, value: (asker?: string) => !lifetime.signal.aborted && allows(asker) } } : {}),
         call: { enumerable: true, value: call },
+        ...(provider.watch && { watch: { enumerable: true, value: watch } }),
       });
       const remove = this.services.load(city, entry);
       return () => {
-        live = false;
+        lifetime.abort();
         remove();
       };
     }, `svc.provide(${provider.description.name})`);

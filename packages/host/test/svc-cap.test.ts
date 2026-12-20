@@ -3,6 +3,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { description as agent } from "@pol/contract/svc/agent";
 import { memoryLimits, Quota, QuotaLedger } from "@pol/svc-kit";
 import {
   authorize,
@@ -248,6 +249,33 @@ describe("zu-svc did:key + cap/grant pass authentication and verification", () =
     quota.ledger.close();
     storage.close();
     rmSync(root, { recursive: true, force: true });
+  });
+
+  test("checks a delegated agent/get pass again before each event", async () => {
+    const pass = await issuePass({ can: ["agent/get"], end: nowMs + 10_000 });
+    services.load(CITY, {
+      description: agent,
+      allows: (asker) => asker === ALICE,
+      call: async () => ({}),
+      async *watch(_call, _args, ctx) {
+        seenContexts.push(ctx);
+        const snapshot = { job: "j", steps: 0, tokens: 0, state: "running", events: [] };
+        yield { ...snapshot, draftText: "first" };
+        nowMs += 11_000;
+        yield { ...snapshot, draftText: "secret" };
+      },
+    });
+    const authorization = await authorize(ASSISTANT_A, host, assistantA, { cap: pass.cid });
+    const res = await fetch(new URL("/.well-known/zu-svc/agent/get", host), {
+      method: "POST",
+      headers: { authorization, accept: "text/event-stream", "content-type": "application/cbor" },
+      body: encode({ job: "j" }).slice(),
+    });
+    const text = await res.text();
+    expect(seenContexts).toEqual([{ asker: ALICE, holder: ASSISTANT_A, cap: pass.id, to: CITY }]);
+    expect(text).toContain("first");
+    expect(text).toContain('event: error\ndata: "deny"');
+    expect(text).not.toContain("secret");
   });
 
   test("rejects did:key statement without cap with 401 on svcCall and svcList", async () => {

@@ -10,6 +10,7 @@ import {
   type AiSlot,
   asArray,
   asObject,
+  type CallContext,
   CityServiceHub,
   cityKeys,
   deepseekProber,
@@ -31,7 +32,7 @@ import {
   watchKey,
   whoField,
 } from "@pol/svc-kit";
-import { CAP_GRANT_TYPE, Cid, RAW, toHex, type ValueMap } from "@pol/zu";
+import { type Args, CAP_GRANT_TYPE, Cid, RAW, type Ret, toHex, type ValueMap } from "@pol/zu";
 import { type Context, createVolatile, Service, updateVolatile } from "cordis";
 import { type CheckpointStore, LocalDiskCheckpointStore } from "./checkpoints.ts";
 import {
@@ -395,6 +396,90 @@ export function agentProvider(opts: AgentProviderOptions): {
     ...(opts.noted ? { noted: opts.noted } : {}),
   });
 
+  const shutdown = new AbortController();
+  runner.onDispose(() => shutdown.abort());
+
+  async function readJob(
+    input: Args<typeof description, "get">,
+    ctx: CallContext,
+    stream = false,
+  ): Promise<Ret<typeof description, "get">> {
+    const asker = requireAsker(ctx.asker);
+    const { job, events } = await runner.get(asker, input.job, input.after === undefined ? 0 : Number(input.after));
+    const direct =
+      job.asker === asker && job.holder === undefined && job.cap === undefined && ctx.holder === undefined && ctx.cap === undefined;
+    const chat = job.bot && job.owner === asker && events.some((ev) => ev.kind === "user") && !opts.store.hasBackgroundOrigin(job.id);
+    const recap = job.deliverables.length ? opts.store.recap(job.id) : undefined;
+    const available =
+      !recap ||
+      ((job.state === "done" || job.state === "stopped" || job.state === "failed") &&
+        !!opts.storage &&
+        (await recapStillPublic(
+          { city: opts.city, storage: opts.storage, now: readNow(), is: opts.is },
+          recap,
+          job.state === "done" ? "history" : "delivery",
+        )));
+    const draftText = runner.getLiveDraft(job.id);
+    const botHead = job.bot !== undefined ? opts.store.getBotHead(opts.city, job.owner, job.bot) : undefined;
+    return {
+      job: job.id,
+      ...taskProject(job.clientId),
+      ...(job.bot !== undefined ? { bot: job.bot } : {}),
+      owner: job.owner,
+      ...(job.holder !== undefined ? { holder: job.holder } : {}),
+      ...(job.cap !== undefined ? { cap: job.cap } : {}),
+      role: job.role,
+      ...(job.profile !== undefined ? { profile: job.profile } : {}),
+      state: job.state,
+      steps: job.stepsUsed,
+      tokens: job.tokensUsed,
+      ...(job.model !== undefined ? { model: job.model } : {}),
+      ...(job.text !== undefined ? { text: job.text } : {}),
+      ...(draftText !== undefined ? { draftText } : {}),
+      ...(!stream && {
+        pollMs:
+          job.state === "running"
+            ? draftText !== undefined
+              ? 150
+              : 450
+            : job.state === "queued"
+              ? Math.min(15000, Math.max(400, job.retryAt - readNow()))
+              : 0,
+      }),
+      ...(job.stopReason !== undefined ? { stopReason: describeStop(job.stopReason) } : {}),
+      ...(job.bot !== undefined ? { unread: botHead?.unread ?? 0 } : {}),
+      ...(job.error !== undefined ? { error: job.error } : {}),
+      ...(job.pending &&
+      (job.pending.tool !== "personal_memory" || (ctx.holder === undefined && ctx.cap === undefined && asker === job.owner))
+        ? {
+            pending: {
+              callId: job.pending.callId,
+              tool: job.pending.tool,
+              input: job.pending.input,
+            },
+          }
+        : {}),
+      ...(job.question && { question: { ...job.question, options: [...job.question.options] } }),
+      ...(job.plan.length && { plan: job.plan.map(({ title, status }) => ({ title, status })) }),
+      ...(job.checkpoints.length && {
+        checkpoints: job.checkpoints.map(({ seq, label, createdAt, bytes }) => ({ seq, label, createdAt, bytes })),
+      }),
+      ...(available &&
+        job.deliverables.length && {
+          deliverables: job.deliverables.map(({ blobs, ...item }) => ({
+            ...item,
+            ...(blobs?.length && { blobs: blobs.map((blob) => ({ ...blob })) }),
+          })),
+        }),
+      events: events.map((ev) => {
+        const message = chat && ev.kind === "user" ? asObject(JSON.parse(ev.data)) : undefined;
+        if (!message) return { ...ev };
+        const inChat = direct && message.inChat !== false;
+        return { ...ev, data: JSON.stringify({ ...message, inChat }) };
+      }),
+    };
+  }
+
   const svc = provider(
     description,
     {
@@ -447,119 +532,7 @@ export function agentProvider(opts: AgentProviderOptions): {
           ...(input.maxSteps !== undefined ? { maxSteps: Number(input.maxSteps) } : {}),
         });
       },
-      async get(input, ctx) {
-        const asker = requireAsker(ctx.asker);
-        const { job, events } = runner.get(asker, input.job, input.after === undefined ? 0 : Number(input.after));
-        const direct =
-          job.asker === asker && job.holder === undefined && job.cap === undefined && ctx.holder === undefined && ctx.cap === undefined;
-        const chat = job.bot && job.owner === asker && events.some((ev) => ev.kind === "user") && !opts.store.hasBackgroundOrigin(job.id);
-        const recap = job.deliverables.length ? opts.store.recap(job.id) : undefined;
-        const available =
-          !recap ||
-          ((job.state === "done" || job.state === "stopped" || job.state === "failed") &&
-            !!opts.storage &&
-            (await recapStillPublic(
-              { city: opts.city, storage: opts.storage, now: readNow(), is: opts.is },
-              recap,
-              job.state === "done" ? "history" : "delivery",
-            )));
-        const draftText = runner.getLiveDraft(job.id);
-        const pollMs =
-          job.state === "running"
-            ? draftText !== undefined
-              ? 150
-              : 450
-            : job.state === "queued"
-              ? Math.min(15000, Math.max(400, job.retryAt - readNow()))
-              : 0;
-        const botHead = job.bot !== undefined ? opts.store.getBotHead(opts.city, job.owner, job.bot) : undefined;
-        return {
-          job: job.id,
-          ...taskProject(job.clientId),
-          ...(job.bot !== undefined ? { bot: job.bot } : {}),
-          owner: job.owner,
-          ...(job.holder !== undefined ? { holder: job.holder } : {}),
-          ...(job.cap !== undefined ? { cap: job.cap } : {}),
-          role: job.role,
-          ...(job.profile !== undefined ? { profile: job.profile } : {}),
-          state: job.state,
-          steps: job.stepsUsed,
-          tokens: job.tokensUsed,
-          ...(job.model !== undefined ? { model: job.model } : {}),
-          ...(job.text !== undefined ? { text: job.text } : {}),
-          ...(draftText !== undefined ? { draftText } : {}),
-          pollMs,
-          ...(job.stopReason !== undefined ? { stopReason: describeStop(job.stopReason) } : {}),
-          ...(job.bot !== undefined ? { unread: botHead?.unread ?? 0 } : {}),
-          ...(job.error !== undefined ? { error: job.error } : {}),
-          ...(job.pending &&
-          (job.pending.tool !== "personal_memory" || (ctx.holder === undefined && ctx.cap === undefined && asker === job.owner))
-            ? {
-                pending: {
-                  callId: job.pending.callId,
-                  tool: job.pending.tool,
-                  input: job.pending.input,
-                },
-              }
-            : {}),
-          ...(job.question
-            ? {
-                question: {
-                  callId: job.question.callId,
-                  prompt: job.question.prompt,
-                  options: [...job.question.options],
-                },
-              }
-            : {}),
-          ...(job.plan.length > 0
-            ? {
-                plan: job.plan.map((s) => ({
-                  title: s.title,
-                  status: s.status,
-                })),
-              }
-            : {}),
-          ...(job.checkpoints.length > 0
-            ? {
-                checkpoints: job.checkpoints.map((c) => ({
-                  seq: c.seq,
-                  label: c.label,
-                  createdAt: c.createdAt,
-                  bytes: c.bytes,
-                })),
-              }
-            : {}),
-          ...(available && job.deliverables.length > 0
-            ? {
-                deliverables: job.deliverables.map((d) => ({
-                  id: d.id,
-                  kind: d.kind,
-                  title: d.title,
-                  summary: d.summary,
-                  body: d.body,
-                  createdAt: d.createdAt,
-                  ...(d.blobs && d.blobs.length > 0
-                    ? {
-                        blobs: d.blobs.map((b) => ({
-                          path: b.path,
-                          cid: b.cid,
-                          mime: b.mime,
-                          size: b.size,
-                          ...(b.alt !== undefined ? { alt: b.alt } : {}),
-                        })),
-                      }
-                    : {}),
-                })),
-              }
-            : {}),
-          events: events.map((ev) => {
-            const message = chat && ev.kind === "user" ? asObject(JSON.parse(ev.data)) : undefined;
-            if (!message) return { ...ev };
-            const inChat = direct && message.inChat !== false;
-            return { ...ev, data: JSON.stringify({ ...message, inChat }) };
-          }),
-        };
-      },
+      get: readJob,
       async approve(input, ctx) {
         const asker = requireAsker(ctx.asker);
         return runner.approve(asker, {
@@ -622,12 +595,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         const res = runner.checkpointsList(asker, input.job);
         return {
           job: res.job,
-          checkpoints: res.checkpoints.map((c) => ({
-            seq: c.seq,
-            label: c.label,
-            createdAt: c.createdAt,
-            bytes: c.bytes,
-          })),
+          checkpoints: res.checkpoints.map(({ seq, label, createdAt, bytes }) => ({ seq, label, createdAt, bytes })),
         };
       },
       async restore(input, ctx) {
@@ -966,6 +934,43 @@ export function agentProvider(opts: AgentProviderOptions): {
       "pass-grant": ward(opts.is, ["coordinator"], "only coordinators issue city agent passes"),
       "pass-list": ward(opts.is, ["coordinator"], "only coordinators list city agent passes"),
       "pass-revoke": ward(opts.is, ["coordinator"], "only coordinators revoke city agent passes"),
+    },
+    {
+      async *get(input, ctx, signal) {
+        const closed = AbortSignal.any([signal, shutdown.signal]);
+        let after = Number(input.after ?? 0);
+        let changed = true;
+        let wake: (() => void) | undefined;
+        const notify = () => {
+          changed = true;
+          wake?.();
+        };
+        const detach = opts.store.onChange(input.job, notify);
+        const stop = () => {
+          detach();
+          wake?.();
+        };
+        closed.addEventListener("abort", stop, { once: true });
+        try {
+          while (!closed.aborted) {
+            if (!changed)
+              await new Promise<void>((resolve) => {
+                wake = resolve;
+              });
+            if (closed.aborted) break;
+            wake = undefined;
+            changed = false;
+            const frame = await readJob({ job: input.job, after }, ctx, true);
+            if (closed.aborted) break;
+            after = Number(frame.events.at(-1)?.seq ?? after);
+            yield frame;
+            if (frame.state !== "running" && frame.state !== "queued") break;
+          }
+        } finally {
+          closed.removeEventListener("abort", stop);
+          detach();
+        }
+      },
     },
   );
 
