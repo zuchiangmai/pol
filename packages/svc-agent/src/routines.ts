@@ -6,8 +6,10 @@ import { ref } from "@pol/app-kit/kinds";
 import { CITY_CARD_TYPE } from "@pol/contract/city";
 import type { AgentJobState, AgentRoutineTriggerKind } from "@pol/contract/svc/agent";
 import type { Storage } from "@pol/host";
+import type { Who } from "@pol/svc-kit";
 import { asArray, asObject, SvcFailure } from "@pol/svc-kit";
 import { decode, type Header, resolvePath, SEAT_STEP_TYPES } from "@pol/zu";
+import { CityEditorial } from "./city-editorial.ts";
 import { createPublicCalendarReader, requiresPublicProjection } from "./host-reads.ts";
 import { recapVersion } from "./recap-sources.ts";
 import { classifyRecordScope } from "./record-scope.ts";
@@ -189,6 +191,8 @@ export interface RoutineTickOutcome {
 }
 
 export interface RoutineSchedulerOptions {
+  readonly is?: (asker: string | undefined, who: Who) => boolean;
+  readonly editorialEnabled?: () => boolean;
   readonly city: string;
   readonly store: AgentStore;
   readonly storage?: Storage;
@@ -210,6 +214,7 @@ export class RoutineScheduler {
   private readonly activeBuckets = new Set<string>();
   private readonly runningRoutines = new Set<string>();
   private disposed = false;
+  private readonly editorial?: CityEditorial;
 
   constructor(opts: RoutineSchedulerOptions) {
     this.city = opts.city;
@@ -221,6 +226,18 @@ export class RoutineScheduler {
     this.runner = opts.runner;
     this.isCoordinator = opts.isCoordinator;
     this.now = opts.now ?? Date.now;
+    if (opts.storage && opts.is && opts.editorialEnabled)
+      this.editorial = new CityEditorial(
+        {
+          city: this.city,
+          storage: opts.storage,
+          store: this.store,
+          is: opts.is,
+          enabled: opts.editorialEnabled,
+        },
+        this.runner,
+        this.now(),
+      );
   }
 
   onRecordKept({ type, to, by }: Pick<Header, "type" | "to" | "by">) {
@@ -307,7 +324,24 @@ export class RoutineScheduler {
         return runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context);
       },
     });
-    const extension = defineExtension({ name: "pol.routines", tasks: [task] });
+    const editorial = defineTask<{ city: string }, { phase: "scan" }, null>({
+      name: "pol.city-editorial",
+      version: 1,
+      initial: () => ({ phase: "scan" }),
+      phases: {
+        scan: async ({ input }, runtime, context) => {
+          if (this.disposed || input.city !== this.city || !this.editorial) return runtime.commit(() => complete, context);
+          try {
+            await this.runEditorial(runtime.now());
+          } catch {
+            onError();
+          }
+          return runtime.sleepUntil(runtime.now() + RECHECK_MS, { phase: "scan" }, context);
+        },
+      },
+      abort: (_, runtime, context) => runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context),
+    });
+    const extension = defineExtension({ name: "pol.routines", tasks: [task, editorial] });
     registry.install(extension);
     const sync = async (recover = false) => {
       if (this.disposed) return;
@@ -318,9 +352,16 @@ export class RoutineScheduler {
           .filter((row) => this.authorized(row))
           .map((row) => [row.id, { city: this.city, id: row.id, rule: rule(row) }]),
       );
-      let resume = missing.size !== 0;
+      let needsEditorial = this.editorial?.enabled === true;
+      let resume = missing.size !== 0 || needsEditorial;
       for (const { record } of live.tasks) {
-        if (record.kind !== task.definition.name || record.abortRequested) continue;
+        if (record.abortRequested) continue;
+        if (record.kind === editorial.definition.name && asObject(record.input)?.city === this.city) {
+          if (needsEditorial) needsEditorial = false;
+          else await harness.abortTask(record.id, ctx);
+          continue;
+        }
+        if (record.kind !== task.definition.name) continue;
         const stored = asObject(record.input);
         if (stored?.city !== this.city || typeof stored.id !== "string") continue;
         if (typeof stored.rule === "string" && missing.get(stored.id)?.rule === stored.rule) {
@@ -332,9 +373,10 @@ export class RoutineScheduler {
           resume = true;
         }
       }
-      if (missing.size && !this.disposed) {
+      if ((missing.size || needsEditorial) && !this.disposed) {
         const root = await harness.root(ctx);
         await root.commit(async (tx) => {
+          if (needsEditorial) await tx.createTask(editorial, { city: this.city }, background);
           for (const input of missing.values()) await tx.createTask(task, input, background);
         }, ctx);
       }
@@ -353,6 +395,7 @@ export class RoutineScheduler {
 
   dispose(): void {
     this.disposed = true;
+    this.editorial?.dispose();
     this.waits.clear();
     this.unsubscribe?.();
   }
@@ -739,7 +782,14 @@ export class RoutineScheduler {
   async tick(explicitNow?: number): Promise<readonly RoutineTickOutcome[]> {
     if (this.disposed) return [];
     const nowMs = explicitNow !== undefined ? Math.trunc(explicitNow) : this.now();
-    return this.dispatch(this.store.listEnabledRoutinesInCity(this.city), nowMs);
+    const personal = await this.dispatch(this.store.listEnabledRoutinesInCity(this.city), nowMs);
+    return [...personal, ...(await this.runEditorial(nowMs))];
+  }
+
+  private async runEditorial(now: number) {
+    const assignments = (await this.editorial?.tick(now)) ?? [];
+    for (const row of assignments) if (row.job) await this.runner.waitForJob(row.job);
+    return assignments;
   }
 
   private async dispatch(rows: readonly AgentRoutineRow[], nowMs: number) {

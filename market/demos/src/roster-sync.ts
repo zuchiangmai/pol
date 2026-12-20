@@ -5,7 +5,7 @@ import type { DemosCtx } from "./bus.ts";
 type Scope = { cityDid: string; me: string };
 type Profiles = ReadonlyMap<string, DemosPersonalBotRecord>;
 type Selection = Pick<AssistantRoster, "groups" | "main">;
-type Local = { profiles: Profiles; roster: Selection };
+type Local = { profiles: Profiles; roster: Selection; primary?: string | undefined };
 const blank: AssistantRoster = { bots: [], main: "", groups: {} };
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const mirrorKey = ({ cityDid, me }: Scope) => `roster-base.${hashCommandInput({ cityDid, me })}`;
@@ -124,12 +124,27 @@ export function createRosterSync(ctx: DemosCtx, read: (scope: Scope) => Local | 
       const before = portable(local);
       const remote = reply.state ? parseAssistantRoster(reply.state) : blank;
       if (!remote) return;
-      const next = merge(base, before, remote);
+      const mergedRoster = merge(base, before, remote);
+      const primary = local.primary;
+      const next =
+        primary &&
+        !base.main &&
+        !remote.main &&
+        !mergedRoster.main &&
+        (primary === "pol"
+          ? !mergedRoster.bots.some((b) => b.id === primary && b.removed)
+          : mergedRoster.bots.some((b) => b.id === primary && !b.removed))
+          ? { ...mergedRoster, main: primary }
+          : mergedRoster;
       if (!same(next, remote)) {
         const state = JSON.stringify(next);
         if (!parseAssistantRoster(state)) return;
         reply = await agent.call("roster-save", { base: reply.revision, state });
-        if (reply.conflict) continue;
+        if (reply.conflict) {
+          if (!current()) return;
+          reply = await agent.call("roster-read", {});
+          continue;
+        }
         if (reply.conflict !== false || reply.state !== state) return;
       }
       await serial(async () => {

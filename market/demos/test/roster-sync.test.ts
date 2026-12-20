@@ -108,3 +108,17 @@ test("a late private roster reply cannot reach a different account", async () =>
   expect(b.view().me).toBe(other);
   expect(b.view().bots.map((bot) => bot.id)).toEqual(["pol"]);
 });
+
+test("the visible default primary reaches the host once before any assistant is customized", async () => {
+  const server = host();
+  const a = await session(server.call);
+  expect(a.view().mainBot).toBe("pol");
+  await vi.waitFor(() => expect(server.last()).toContain('"main":"pol"'));
+  expect(JSON.parse(server.last())).toEqual({ bots: [], main: "pol", groups: {} });
+  await a.commands.configure.run({ refresh: true });
+  await a.device.settle();
+  expect(server.writes).toHaveLength(1);
+  const next = await session(server.call);
+  expect(next.view().mainBot).toBe("pol");
+  expect(server.writes).toHaveLength(1);
+});

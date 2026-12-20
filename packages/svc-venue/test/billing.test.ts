@@ -335,11 +335,11 @@ test("a truncated translation cannot be cached or delivered even when it contain
     }),
   );
   const reply = await composer.translate(transcript, "ja", { work });
-  expect(reply[0]?.text).toBe("Private sample");
+  expect(reply).toEqual([]);
   const [row] = ai.history(payer).items;
   expect(row).toMatchObject({ cost: 21, failed: true });
   expect(work.store.getChatAnswer(work.task, row?.step ?? "")).toBeUndefined();
   const next = await composer.translate(transcript, "ja", { work: restart() });
-  expect(next[0]?.text).toBe("Private sample");
+  expect(next).toEqual([]);
   expect(requests).toHaveLength(1);
 });

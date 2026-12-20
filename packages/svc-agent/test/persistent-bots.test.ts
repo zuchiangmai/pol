@@ -677,7 +677,7 @@ async function eventRoutines(options?: { dir: string; now: () => number; allowed
   const store = await AgentStore.open(agentDbPath(dir));
   const vm = createPiVm(join(dir, "vm"));
   const sandbox = vm.sandbox();
-  const config = Config({});
+  const config = Config({ cityEditorial: false });
   const { meter } = memoryQuota(() => 500_000).register(agentMeter(config));
   let clock = 10_000;
   const prompts: string[] = [];
