@@ -1011,3 +1011,73 @@ test("only an untouched personal automatic draft can authorize an extension fill
     device.dispose();
   }
 });
+
+test.each([
+  { coordinator: true, verified: true, language: "zh-Hans", owner: me, allowed: true },
+  { coordinator: true, verified: false, language: "zh-Hans", owner: me, allowed: false },
+  { coordinator: false, verified: true, language: "zh-Hans", owner: me, allowed: false },
+  { coordinator: true, verified: true, language: "en", owner: me, allowed: false },
+  { coordinator: true, verified: true, language: "zh-Hans", owner: city, allowed: false },
+])(
+  "city editorial drafts need a verified personal handoff for the requested language (%#)",
+  async ({ coordinator, verified, language, owner, allowed }) => {
+    const source = { ...recap, reviewOnly: true, recordingParts: [{ cid: "audio", offset: 0 }] };
+    const delivery = {
+      ...finished,
+      owner,
+      events: [
+        {
+          kind: "routine",
+          seq: 1,
+          at: now,
+          data: JSON.stringify({
+            manual: false,
+            cityEditorial: true,
+            article: { language, subtitleLanguages: [] },
+            recap: source,
+          }),
+        },
+        { kind: "done", seq: 2, at: now, data: JSON.stringify({ verified }) },
+      ],
+      deliverables: [draft("zh-Hans", storyZh)],
+    };
+    const { device, drafts, snapshot, model } = editorial(
+      async (method) => (method === "list" ? { jobs: [comms] } : delivery),
+      coordinator,
+    );
+    device.files.set(cid, { bytes: new Uint8Array(64), type: "image/png", state: "sent" });
+    try {
+      await device.settle();
+      expect(drafts()).toEqual([]);
+      const sync = () => model.commands.syncRecaps.run({ job: comms.job, wait: true });
+      const imported = await sync();
+      const mapped = () => buildZuPostCityPayload(snapshot()).drafts.find((d) => d.id === drafts()[0]?.id);
+      if (!allowed) {
+        expect(imported).toEqual({ ok: true, data: {} });
+        expect(drafts()).toHaveLength(0);
+        return;
+      }
+      const saved = drafts()[0];
+      if (!saved) throw new Error("Expected a verified city handoff");
+      expect(imported).toEqual({ ok: true, data: { draftId: saved.id } });
+      expect(await sync()).toEqual(imported);
+      expect(drafts()).toHaveLength(1);
+      expect(saved.targets).toEqual([]);
+      expect(saved.scheduledAt).toBeUndefined();
+      expect(mapped()).toMatchObject({
+        owner: "me",
+        entityId: `me:${me}`,
+        lang: language,
+        eventId: event,
+        autoFill: { bot: comms.bot, source: expect.stringMatching(/^[a-f0-9]{64}$/), received: now },
+      });
+      await model.saveDraft({ ...saved, from: [`${me}~another-take`] });
+      expect(mapped()).not.toHaveProperty("autoFill");
+      await model.saveDraft({ ...saved, title: "My edit" });
+      expect(mapped()).not.toHaveProperty("autoFill");
+      expect(device.records("post/note")).toEqual([]);
+    } finally {
+      device.dispose();
+    }
+  },
+);

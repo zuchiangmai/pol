@@ -1,7 +1,19 @@
-import { Edits, type EventBody, Events, HostLists, SpaceItems, Trash } from "@pol/app-kit/kinds";
+import {
+  calendarFromHeld,
+  Edits,
+  Events,
+  HostLists,
+  IntakeGrants,
+  Reviews,
+  SourceAccounts,
+  SpaceItems,
+  Trash,
+  VisitorPolicy,
+} from "@pol/app-kit/kinds";
+import type { CityView, HeldRecord } from "@pol/app-kit/projection";
 import type { Storage } from "@pol/host";
 import { asArray, asObject, type CityServiceHub } from "@pol/svc-kit";
-import { decode, resolvePath } from "@pol/zu";
+import { decode, isHeldBack, isValueMap, resolvePath } from "@pol/zu";
 import { type VenueWork, venueChat } from "./billing.ts";
 import type { StoredVenueReel, StoredVenueUtterance } from "./store.ts";
 
@@ -163,125 +175,72 @@ export function isSameVenueSpace(ev: Pick<CandidateEvent, "space" | "spaceName" 
   return place === target || place.includes(target) || target.includes(place);
 }
 
-export function collectCandidateEvents(
-  storage: Storage,
-  cityDid: string,
-  officeDids: ReadonlySet<string>,
-  minMs: number,
-  maxMs: number,
-): CandidateEvent[] {
-  const spaceNames = new Map<string, string>();
-  for (const store of storage.holders({ type: SpaceItems.type, to: cityDid })) {
-    const keys = new Set<string>();
-    for (const { header } of store.select({ type: SpaceItems.type, to: cityDid })) keys.add(header.key);
-    for (const key of keys) {
-      const top = resolvePath(store.atPath(SpaceItems.type, key), storage.lookup).refersTo;
-      if (!top || top.header.to !== cityDid || top.header.body === null) continue;
-      const bytes = store.getBody(top.header.body);
-      const body = bytes ? decode(bytes) : undefined;
-      if (SpaceItems.fits(body)) {
-        spaceNames.set(key, body.name.trim());
-        spaceNames.set(`${store.did}~${key}`, body.name.trim());
+export const CALENDAR_TYPES = new Set([
+  Events.type,
+  Edits.type,
+  HostLists.type,
+  IntakeGrants.type,
+  Reviews.type,
+  SourceAccounts.type,
+  Trash.type,
+  VisitorPolicy.type,
+  "v02/link",
+]);
+
+export function collectCandidateEvents(storage: Storage, city: CityView, minMs: number, maxMs: number) {
+  const events: CandidateEvent[] = [];
+  const blocked: Pick<CandidateEvent, "start" | "end" | "space" | "spaceName" | "place">[] = [];
+  const held: HeldRecord[] = [];
+  const now = Math.trunc(storage.now());
+  if (city.closed === undefined && city.loaded) {
+    for (const type of CALENDAR_TYPES) {
+      for (const store of storage.holders({ type, to: city.did })) {
+        const keys = new Set(store.select({ type, to: city.did }).map((row) => row.header.key));
+        for (const key of keys) {
+          const active = store.atPath(type, key).filter((row) => !isHeldBack(row.header.at, now));
+          const top = resolvePath(active, (id) => storage.activeLookup(id, now)).refersTo;
+          if (!top || top.header.to !== city.did || !top.header.body) continue;
+          const bytes = store.getBody(top.header.body);
+          const body = bytes && decode(bytes);
+          if (isValueMap(body)) held.push({ header: top.header, cid: top.cid, body });
+        }
       }
     }
   }
-
-  const coHostsByEvent = new Map<string, Set<string>>();
-  for (const store of storage.holders({ type: HostLists.type, to: cityDid })) {
-    const keys = new Set<string>();
-    for (const { header } of store.select({ type: HostLists.type, to: cityDid })) keys.add(header.key);
-    for (const evRef of keys) {
-      if (!evRef.startsWith(`${store.did}~`) && !officeDids.has(store.did)) continue;
-      const top = resolvePath(store.atPath(HostLists.type, evRef), storage.lookup).refersTo;
-      if (!top || top.header.to !== cityDid || top.header.body === null) continue;
-      const bytes = store.getBody(top.header.body);
-      const body = bytes ? decode(bytes) : undefined;
-      if (HostLists.fits(body)) {
-        const set = coHostsByEvent.get(evRef) ?? new Set<string>();
-        for (const h of body.hosts) set.add(h);
-        coHostsByEvent.set(evRef, set);
-      }
+  for (const ev of calendarFromHeld(held, city, undefined, { keepBinned: true })) {
+    const { body } = ev;
+    if (body.end < minMs || body.start > maxMs || body.end <= body.start) continue;
+    const location = {
+      start: body.start,
+      end: body.end,
+      place: body.place.trim(),
+      ...(body.space ? { space: body.space, spaceName: resolveSpaceName(storage, city.did, body.space, "") } : {}),
+    };
+    if (ev.standing !== "on" || ev.binned || ev.archived || (body.scope && body.scope !== "public")) {
+      if (!ev.archived && ev.standing !== "pending") blocked.push(location);
+      continue;
     }
+    events.push({
+      ...location,
+      ref: ev.ref,
+      by: ev.host,
+      key: ev.key,
+      title: body.title.trim(),
+      about: body.about.trim(),
+      agendaText: (body.agenda ?? []).map((a) => `${a.title} ${a.who}`).join(" "),
+      hostDids: [...new Set([ev.host, ...(body.crew ?? []), ...(ev.hosts ?? [])])],
+      tags: body.tags ?? [],
+    });
   }
-
-  const trashedByEvent = new Map<string, { readonly at: number; readonly on: boolean }>();
-  for (const store of storage.holders({ type: Trash.type, to: cityDid })) {
-    const keys = new Set<string>();
-    for (const { header } of store.select({ type: Trash.type, to: cityDid })) keys.add(header.key);
-    for (const evRef of keys) {
-      const hostDid = evRef.split("~")[0] ?? "";
-      const allowed = store.did === hostDid || officeDids.has(store.did) || (coHostsByEvent.get(evRef)?.has(store.did) ?? false);
-      if (!allowed) continue;
-      const top = resolvePath(store.atPath(Trash.type, evRef), storage.lookup).refersTo;
-      if (!top || top.header.to !== cityDid || top.header.body === null) continue;
-      const bytes = store.getBody(top.header.body);
-      const body = bytes ? decode(bytes) : undefined;
-      if (!Trash.fits(body)) continue;
-      const at = Number(top.header.at);
-      const prev = trashedByEvent.get(evRef);
-      if (!prev || at >= prev.at) trashedByEvent.set(evRef, { at, on: body.on });
-    }
-  }
-
-  const latestEditByEvent = new Map<string, { readonly at: number; readonly body: EventBody }>();
-  for (const store of storage.holders({ type: Edits.type, to: cityDid })) {
-    const keys = new Set<string>();
-    for (const { header } of store.select({ type: Edits.type, to: cityDid })) keys.add(header.key);
-    for (const evRef of keys) {
-      const hostDid = evRef.split("~")[0] ?? "";
-      const allowed =
-        store.did === hostDid || store.did === cityDid || officeDids.has(store.did) || (coHostsByEvent.get(evRef)?.has(store.did) ?? false);
-      if (!allowed) continue;
-      const top = resolvePath(store.atPath(Edits.type, evRef), storage.lookup).refersTo;
-      if (!top || top.header.to !== cityDid || top.header.body === null) continue;
-      const bytes = store.getBody(top.header.body);
-      const body = bytes ? decode(bytes) : undefined;
-      if (!Edits.fits(body)) continue;
-      const at = Number(top.header.at);
-      const prev = latestEditByEvent.get(evRef);
-      if (!prev || at >= prev.at) latestEditByEvent.set(evRef, { at, body });
-    }
-  }
-
-  const out: CandidateEvent[] = [];
-  for (const store of storage.holders({ type: Events.type, to: cityDid })) {
-    const keys = new Set<string>();
-    for (const { header } of store.select({ type: Events.type, to: cityDid })) keys.add(header.key);
-    for (const key of keys) {
-      const top = resolvePath(store.atPath(Events.type, key), storage.lookup).refersTo;
-      if (!top || top.header.to !== cityDid || top.header.body === null) continue;
-      const evRef = `${store.did}~${key}`;
-      if (trashedByEvent.get(evRef)?.on === true) continue;
-      const bytes = store.getBody(top.header.body);
-      const rawBody = bytes ? decode(bytes) : undefined;
-      if (!Events.fits(rawBody)) continue;
-      const edit = latestEditByEvent.get(evRef);
-      const body: EventBody = edit && edit.at >= Number(top.header.at) ? edit.body : rawBody;
-      if (body.cancelled === true || body.state === "cancelled" || body.state === "removed" || body.kind === "season") {
-        continue;
-      }
-      if (body.end < minMs || body.start > maxMs) continue;
-      const agendaText = (body.agenda ?? []).map((a) => `${a.title} ${a.who}`).join(" ");
-      const hostSet = new Set<string>([store.did, ...(body.crew ?? []), ...(coHostsByEvent.get(evRef) ?? [])]);
-      const resolvedSpaceName = body.space ? spaceNames.get(body.space) : undefined;
-      out.push({
-        ref: evRef,
-        by: store.did,
-        key,
-        title: body.title.trim(),
-        about: body.about.trim(),
-        start: body.start,
-        end: body.end,
-        place: body.place.trim(),
-        ...(body.space ? { space: body.space } : {}),
-        ...(resolvedSpaceName ? { spaceName: resolvedSpaceName } : {}),
-        agendaText,
-        hostDids: [...hostSet],
-        tags: body.tags ?? [],
-      });
-    }
-  }
-  return out.sort((a, b) => a.start - b.start || (a.ref < b.ref ? -1 : 1));
+  const byRef = new Map(events.map((ev) => [ev.ref, ev]));
+  return {
+    events,
+    allows(ref: string | undefined, win: { spaceRef: string; spaceName: string; fromMs: number; toMs: number }) {
+      if (!ref || !byRef.has(ref)) return false;
+      return !blocked.some((ev) => ev.end > win.fromMs && ev.start < win.toMs && isSameVenueSpace(ev, win.spaceRef, win.spaceName));
+    },
+    has: (ref: string) => byRef.has(ref),
+  };
 }
 
 const STOP_WORDS: ReadonlySet<string> = new Set([
@@ -376,6 +335,31 @@ const BREAK_PATTERN =
   /\b(coffee break|short break|take a break|take a \d+[- ]minute break|break for \d+|back in \d+|resume in \d+|resume after|see you in \d+ minutes|intermission)\b|(茶歇|中场休息|休息一下|休息\s*\d+\s*分钟|回来继续|下半场继续)/i;
 const CLOSING_PATTERN =
   /\b(thank you everyone|thanks everyone|thank you all|that concludes|that wraps up|end of our session|see you tomorrow|thanks for coming|round of applause)\b|(谢谢大家|感谢大家|今天就到这里|散场|圆满结束|到此结束)/i;
+
+const SETUP =
+  /^(?:(?:mic(?:rophone)?|sound|audio) (?:check|test)(?:[ ,.]+(?:one|two|three|[123]))*|testing(?:[ ,.]+(?:one|two|three|[123]))+|can (?:you|everyone) hear me|(?:试音|测试麦克风|麦克风测试|能听到吗|試音|測試麥克風|聽得到嗎)(?:[，, ]*[一二三123]+)*)[ .!?，。？！]*$/iu;
+const AFTER_SHOW =
+  /^(?:(?:can we |please )?(?:turn|switch) (?:the )?(?:projector|mic|microphone|recording) off|(?:please )?(?:stop recording|turn off the (?:projector|mic|microphone))|(?:可以)?关(?:掉)?(?:投影仪|投影|麦克风|录音)(?:了|吧|吗)*)[ .!?，。？！]*$/iu;
+const SPEECH_MARGIN_MS = 300;
+const TRAILING_PAUSE_MS = 5000;
+
+export function editorialRange(fromMs: number, toMs: number, lines: readonly StoredVenueUtterance[]) {
+  let first = 0;
+  let last = lines.length - 1;
+  while (first <= last && SETUP.test(lines[first]?.text.trim() ?? "")) first++;
+  while (last > first && AFTER_SHOW.test(lines[last]?.text.trim() ?? "")) {
+    const prior = lines[last - 1];
+    if (!prior || !CLOSING_PATTERN.test(prior.text) || (lines[last]?.wallStartMs ?? 0) - prior.wallEndMs < TRAILING_PAUSE_MS) break;
+    last--;
+  }
+  const opening = lines[first];
+  const closing = lines[last];
+  if (!opening || !closing || first > last) return;
+  const start = Math.max(fromMs, opening.wallStartMs - SPEECH_MARGIN_MS, lines[first - 1]?.wallEndMs ?? fromMs);
+  const end = Math.min(toMs, closing.wallEndMs + SPEECH_MARGIN_MS);
+  if (start >= end) return;
+  return { fromMs: start, toMs: end, lines: lines.slice(first, last + 1) };
+}
 
 export function judgeBreakDeterministic(input: BreakJudgmentInput): "ENDED" | "MID_SESSION_BREAK" {
   const tail = input.utterances.slice(-25);

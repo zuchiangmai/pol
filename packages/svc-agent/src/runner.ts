@@ -23,6 +23,7 @@ import {
 import {
   ARCHIVE_TEXT_LIMIT,
   automaticArticle,
+  cityArticle,
   hashCommandInput,
   RECAP_TASK_PREFIX,
   type RecapSource,
@@ -76,10 +77,12 @@ import {
   LocalDiskCheckpointStore,
   MemoryCheckpointStore,
 } from "./checkpoints.ts";
+import { stillAssigned } from "./city-editorial.ts";
 import { buildArchivePublishRecord, buildNoticePublishRecord, type CityRecordSigner, verifyLiveCityPass } from "./city-pass.ts";
 import { type CityWorkService, createCityWork } from "./city-work.ts";
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { editorialInstructions, editorialSkills, pressSkill, writingSkill } from "./editorial-skills.ts";
+import { primaryEditor } from "./event-editors.ts";
 import { type GardenTurn, gardenHarnessAccess, markGardenRevisionIfSelected, snapshotGardenDoc } from "./garden-direction.ts";
 import { AgentInterruption, modelInterruption, serviceInterruption } from "./interruption.ts";
 import { extractAssistantText, isPrivateMemoryTool, parseToolResult, toolResultPayload } from "./ledger.ts";
@@ -281,6 +284,7 @@ export interface AgentRunnerOptions {
   readonly getPublicGateUrl?: () => string | undefined;
   readonly getCitySite?: () => string | undefined;
   readonly citySigner?: CityRecordSigner;
+  readonly editorialEnabled?: () => boolean;
   readonly isCoordinator?: (asker: string) => boolean;
   readonly is?: (asker: string | undefined, who: Who) => boolean;
   readonly keepBlob?: ToolRunContext["keepBlob"];
@@ -668,6 +672,7 @@ export class AgentRunner {
   private readonly getPublicGateUrl?: () => string | undefined;
   private readonly getCitySite?: () => string | undefined;
   private readonly citySigner?: CityRecordSigner;
+  private readonly editorialEnabled: () => boolean;
   private readonly isCoordinator: (asker: string) => boolean;
   private readonly isFn?: (asker: string | undefined, who: Who) => boolean;
   private readonly keepBlob?: ToolRunContext["keepBlob"];
@@ -738,6 +743,7 @@ export class AgentRunner {
     if (opts.getPublicGateUrl) this.getPublicGateUrl = opts.getPublicGateUrl;
     if (opts.getCitySite) this.getCitySite = opts.getCitySite;
     if (opts.citySigner) this.citySigner = opts.citySigner;
+    this.editorialEnabled = opts.editorialEnabled ?? (() => false);
     this.isCoordinator = opts.isCoordinator ?? (opts.is ? (asker) => opts.is?.(asker, "coordinator") === true : () => false);
     if (opts.is) this.isFn = opts.is;
     if (opts.keepBlob) this.keepBlob = opts.keepBlob;
@@ -1123,6 +1129,36 @@ export class AgentRunner {
     };
   }
 
+  async assignedToEditor(job: AgentJobRow, event: string, source?: RecapSource, history = false) {
+    if (!this.isFn || !this.storage || !job.bot || job.payer !== this.city || job.owner !== job.asker) return false;
+    return stillAssigned(
+      { is: this.isFn, storage: this.storage, city: this.city, store: this.store, enabled: this.editorialEnabled },
+      this.now(),
+      event,
+      job.owner,
+      job.bot,
+      source,
+      history,
+    );
+  }
+
+  private requireTurnJob(payer: string, id: string) {
+    const job = this.store.getJobInCity(this.city, id);
+    if (
+      job &&
+      payer === this.city &&
+      job.payer === this.city &&
+      job.owner !== this.city &&
+      job.bot &&
+      job.clientId?.startsWith("city-recap-")
+    ) {
+      if (!this.editorialEnabled() || primaryEditor(this.store, this.city, job.owner) !== job.bot)
+        throw new SvcFailure("deny", "Event assignment is no longer active.");
+      return this.requireAccessible(job.asker, id);
+    }
+    return this.requireAccessible(payer, id);
+  }
+
   private requireActiveBot(job: AgentJobRow | undefined): void {
     if (job?.bot) requirePersonalBotOwner(this.city, job.asker, job.owner, this.isCoordinator);
   }
@@ -1346,7 +1382,7 @@ export class AgentRunner {
       },
       assertToolAllowed: (name) => {
         signal?.throwIfAborted();
-        const latest = this.requireAccessible(job.payer, job.id);
+        const latest = this.requireTurnJob(job.payer, job.id);
         this.checkJobAccess(latest);
         if (
           !this.allowedPolToolsForJob(latest).has(name) ||
@@ -3432,7 +3468,7 @@ export class AgentRunner {
     if (!turn || this.isTurnStopped(turn)) throw new SvcFailure("busy", "This turn has ended.");
     const current = () => {
       turn.controller.signal.throwIfAborted();
-      const job = this.requireAccessible(turn.payer, jobId);
+      const job = this.requireTurnJob(turn.payer, jobId);
       this.checkJobAccess(job);
       if (!this.getSandbox() || this.active.get(jobId) !== turn || this.isTurnStopped(turn))
         throw new SvcFailure("busy", "The cloud computer is unavailable.");
@@ -3692,7 +3728,7 @@ export class AgentRunner {
         turn.sandboxSessionId = comp.sessionId;
       }
       signal.throwIfAborted();
-      job = this.requireAccessible(turn.payer, job.id);
+      job = this.requireTurnJob(turn.payer, job.id);
       this.checkJobAccess(job);
       if (!this.getSandbox()) throw new SvcFailure("busy", "The cloud computer is unavailable.");
 
@@ -3863,7 +3899,7 @@ export class AgentRunner {
       ? []
       : this.store.recapHistory(this.city, row.owner).filter(({ job }) => {
           const trigger = this.store.recapTrigger(job);
-          return trigger && automaticArticle(trigger)?.id === row.id;
+          return trigger && (automaticArticle(trigger)?.id === row.id || cityArticle(trigger));
         });
     const result = await nextRecap({
       storage: this.storage,
@@ -3895,6 +3931,10 @@ export class AgentRunner {
     const article = personalArticle(originalTrigger);
     const payload = asObject(JSON.parse(originalTrigger ?? "null"));
     const waiting = payload?.waitingFor;
+    const cityRun = payload?.cityEditorial === true && job.payer === this.city;
+    const cityEvent = source?.event ?? (RecapWait.is(waiting) ? waiting.event : undefined);
+    if (cityRun && (!cityEvent || !(await this.assignedToEditor(job, cityEvent, waiting ? undefined : source))))
+      throw new AgentInterruption("materials");
     const authorized = () => {
       if (!isPersonalBotOwner(this.city, asker, job.owner, this.isCoordinator)) return false;
       if (auto) {
@@ -3911,6 +3951,7 @@ export class AgentRunner {
         )
           throw new AgentInterruption("aborted");
       }
+      if (cityRun) return this.editorialEnabled() && primaryEditor(this.store, this.city, job.owner) === job.bot;
       if (waiting && !auto) {
         const parent = typeof payload?.parentJob === "string" && this.store.getOwnedJob(this.city, job.owner, payload.parentJob);
         if (
@@ -3928,8 +3969,8 @@ export class AgentRunner {
     const scan = { storage, city: this.city, now: this.now(), ...(this.isFn ? { is: this.isFn } : {}) };
     let selection: string | undefined;
     if (!source || waiting) {
-      if (!article || !RecapWait.is(waiting)) throw new AgentInterruption("materials");
-      const row = await inspectRecapWait(scan, waiting, article.allowTranscriptOnly);
+      if ((!article && !cityRun) || !RecapWait.is(waiting)) throw new AgentInterruption("materials");
+      const row = await inspectRecapWait(scan, waiting, article?.allowTranscriptOnly);
       if (!authorized() || !row) throw new AgentInterruption("materials");
       if (pendingMaterials(row) || row.status === "transcript_only") throw new WaitingForMaterials();
       if (!row.ready || !row.session) throw new AgentInterruption("materials");
@@ -3939,14 +3980,15 @@ export class AgentRunner {
     const latest = await nextRecap(
       {
         ...scan,
-        manual: true,
+        manual: !cityRun,
         delay: 0,
         since: 0,
         history: [],
         review: !source || source.reviewOnly === true,
         privateDraft: article?.existingArticle === true,
         articleOnly: !auto && article?.subtitleLanguages.length === 0,
-        selection,
+        selection: selection ?? (cityRun ? source?.id : undefined),
+        ...(cityRun ? { cityEditorial: true, event: cityEvent } : {}),
         ...(rule ? { personalRule: rule.prompt } : {}),
         ...(this.keepBlob ? { keepBlob: this.keepBlob } : {}),
       },
@@ -4030,7 +4072,17 @@ export class AgentRunner {
               .replace(RECAP_TASK_PREFIX + source.id, RECAP_TASK_PREFIX + next.id)
               .replace(editorialInstructions(Boolean(source.audio)), () => editorialInstructions(Boolean(next.audio)))
           : job.ask;
-      this.store.appendEvent(job.id, "routine", { ...payload, waitingFor: undefined, recap: next }, at);
+      this.store.appendEvent(
+        job.id,
+        "routine",
+        {
+          ...payload,
+          ...(cityRun ? { name: "Prepare Recap · " + String(payload?.eventTitle ?? "") } : {}),
+          waitingFor: undefined,
+          recap: next,
+        },
+        at,
+      );
       this.store.selectWorkspace(job.id, 0);
       this.store.updateJob(job.id, { conversationId: null, beginTurn: true, ask, deliverables: [], plan: [], updatedAt: at });
       this.pendingBootstraps.delete(job.id);
@@ -4431,8 +4483,26 @@ export class AgentRunner {
       }
     }
 
+    const sponsored = editorial && bgTrigger?.eventPayload.cityEditorial === true;
+    if (cleanClientId?.startsWith("city-recap-") && !sponsored) throw new SvcFailure("bad", "Reserved task identifier.");
+    if (
+      sponsored &&
+      (!this.editorialEnabled() ||
+        !bot ||
+        !cleanClientId?.startsWith("city-recap-") ||
+        input.continueBot ||
+        input.fromJob ||
+        input.holder ||
+        input.cap ||
+        role !== "editor" ||
+        profileId !== "writing" ||
+        plugins?.length ||
+        primaryEditor(this.store, this.city, owner) !== bot)
+    )
+      throw new SvcFailure("deny", "Invalid event assignment.");
+    const payer = sponsored ? this.city : asker;
     if (!this.store.workspaceReferences) this.cloudComputer();
-    this.checkBudget(asker);
+    this.checkBudget(payer);
     const slot = parseSlot(input.slot ?? resolvedProfile?.slot ?? readLive(this.limits.defaultSlot));
     const think = input.think !== undefined ? input.think === true : (resolvedProfile?.think ?? false);
     const maxStepsLimit = readLive(this.limits.maxSteps);
@@ -4644,13 +4714,13 @@ export class AgentRunner {
       };
     }
 
-    this.assertCapacity(asker);
+    this.assertCapacity(payer);
     const createdAt = this.now();
     const { job, created } = this.store.createJob({
       city: this.city,
       asker,
       owner,
-      payer: asker,
+      payer,
       ...(cleanUiLang ? { uiLang: cleanUiLang } : {}),
       digest,
       ...(cleanClientId !== undefined ? { clientId: cleanClientId } : {}),
@@ -4720,7 +4790,7 @@ export class AgentRunner {
       });
       this.enqueueTurn({
         jobId: job.id,
-        payer: asker,
+        payer,
         prompt: ask,
         review,
         directOwnerTurn,
@@ -4777,6 +4847,8 @@ export class AgentRunner {
     const parsedInput = resumeSeq !== undefined ? { text: message, whenBusy: "steer" as const } : parseFollowupInput(message);
     if (!parsedInput.text) throw new SvcFailure("bad", "give non-empty text");
     const cleanUiLang = normalizeUiLang(opts?.uiLang);
+    if (job.payer === this.city && job.owner !== this.city)
+      throw new SvcFailure("deny", "Edit the delivered draft in Post or start a personal request.");
     const editorial = this.store.recapTrigger(jobId);
     const activeForJob = this.active.get(jobId);
     const isSteerableBusy =
@@ -5257,7 +5329,7 @@ export class AgentRunner {
       patchedInput = input.input;
     }
 
-    this.requireAccessible(job.payer, job.id);
+    this.requireTurnJob(job.payer, job.id);
     this.assertCapacity(job.payer);
     this.checkBudget(job.payer);
 
@@ -5834,7 +5906,7 @@ export class AgentRunner {
     };
 
     try {
-      this.checkJobAccess(this.requireAccessible(job.payer, job.id));
+      this.checkJobAccess(this.requireTurnJob(job.payer, job.id));
 
       let editorialRun = this.store.recap(job.id);
       const { review, promptSeq } = item;
@@ -6275,6 +6347,9 @@ export class AgentRunner {
           verdict.ok &&
           (!this.storage ||
             !isPersonalBotOwner(this.city, postCkptJob.asker, postCkptJob.owner, this.isCoordinator) ||
+            (postCkptJob.payer === this.city &&
+              postCkptJob.owner !== this.city &&
+              !(await this.assignedToEditor(postCkptJob, recap.event, recap))) ||
             !(await recapStillPublic(
               { storage: this.storage, city: this.city, now: this.now(), ...(this.isFn ? { is: this.isFn } : {}) },
               recap,
@@ -6315,6 +6390,9 @@ export class AgentRunner {
           text: answer,
         });
 
+        if (postCkptJob.bot && postCkptJob.payer === this.city && postCkptJob.owner !== this.city && recap) {
+          this.store.upsertBotHead({ city: this.city, owner: postCkptJob.owner, bot: postCkptJob.bot, unreadDelta: 1, updatedAt: at });
+        }
         if (postCkptJob.bot && privateTurn(job.clientId) && !taskProject(job.clientId).projectId && !this.store.recap(job.id)) {
           const unreadInc = (item.bgTriggers ?? []).some((b) => b.incrementUnreadOnDone) ? 1 : 0;
           this.store.upsertBotHead({
@@ -6353,6 +6431,9 @@ export class AgentRunner {
       if (err instanceof WaitingForMaterials && !activeTurn.controller.signal.aborted) {
         const at = this.now();
         this.store.transaction(() => {
+          if (job.payer === this.city && job.owner !== this.city && job.bot && current?.error !== WAITING_MATERIALS && !current?.retryAt) {
+            this.store.upsertBotHead({ city: this.city, owner: job.owner, bot: job.bot, unreadDelta: 1, updatedAt: at });
+          }
           if (err.target) {
             const trigger = this.store.recapTrigger(job.id);
             if (trigger) this.store.appendEvent(job.id, "routine", { ...asObject(JSON.parse(trigger)), waitingFor: err.target }, at);

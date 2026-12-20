@@ -2,6 +2,26 @@
 
 A Recap is an edited account of a talk, course or discussion. Keep the source recording, timed transcript, slide deck and individual language editions independently readable. A repost alone gives no evidence of authorship or speaking. Keep independent essays and event announcements in their own categories.
 
+## Venue recordings and automatic drafts
+
+ZuTalk sends each venue reel to the selected city. Its `tape/reel` record references Ogg Opus parts in the city's blob store. The [venue service](../packages/svc-venue/src/pipeline.ts) waits for a complete reel, transcribes it, joins breaks and matches speech to the calendar. It keeps the original recording. A confirmed public event can receive a public `tape/take` replay with trimmed audio and timed captions. Unmatched windows wait for a calendar update. The private draft approval step applies to the article. It does not change the visibility of the source reel or retract existing replays.
+
+Before Archive receives the replay, the [replay agent](../packages/svc-venue/src/replay-agent.ts) checks the cut against the original speech timeline, Ogg packet checksums, content IDs and playback duration. It repairs small caption boundaries and retries a suspect transcript once on the cut under the existing venue budget. A failed check keeps the window in `quality_hold` with a local reason. New calendar entries or file notifications do not resubmit the same audio. A corrected recording can be supplied as a new reel. Only translations that line up with the source sentences are attached. Archive can fill missing languages and check long pauses separately.
+
+The [city scheduler](../packages/svc-agent/src/city-editorial.ts) checks once a minute while the agent is available and `cityEditorial` is enabled (default on). The first initialization records a starting time. Each pass considers events that ended after that time within the past seven days and dispatches up to four jobs. A unique coordinator among the current hosts and a known primary assistant are required. Reassigning the event or switching the primary assistant invalidates the old handoff. Completed work already copied to another editor is outside that check.
+
+| Situation | Result |
+| --- | --- |
+| Audio is available with no deck | Prepare one private Simplified Chinese draft from the recording. |
+| The recording or another required file is missing after 30 minutes | Show the host a request in their assistant with the Archive link. Resume that job when the source is ready. |
+| A personal writing rule covers the event and deck | Leave the job to that rule. |
+| Ownership or source pairing is ambiguous | Leave the event for manual review. |
+| The event becomes restricted or the source is hidden | Stop further automatic handoff. |
+
+The city pays for this standalone writing job on the host's primary assistant. The job has no personal conversation history or connected plugin grants. A scheduler that takes over this work must preserve the original start time, use a single dispatcher, and reuse the existing client ID and session history on retry. The assignment is a routine with `cityEditorial: true` and `manual: false`. A material request and its eventual article share one job.
+
+After an independent review, Demos rechecks the host's Archive and Post permissions and calls `post.syncRecaps({job, wait: true})` on the connected device. Use the returned `draftId` to reopen the same Post draft. Preserve the recording, event and language when matching a content card. ZuPost prepares an unchanged draft for individually authorized accounts while the extension is connected. Each external editor leaves the final publishing action to the account holder.
+
 ## What Press delivers
 
 Use the [Press editorial workflow](../.agents/skills/press/SKILL.md) and its [media rules](../.agents/skills/press/references/format-and-media.md). Check the session, speakers, corrections and source material before drafting. Open with a concrete finding or question, explain the supporting evidence and preserve relevant qualifications. Verify direct quotes against the recording and timestamp. Paraphrase when the words or timing cannot be verified. After drafting, check each claim, caption and attribution against its source, then revise the affected blocks. Submit a draft for review.

@@ -1,4 +1,4 @@
-import { automaticArticle, recapSource } from "@pol/app-kit";
+import { automaticArticle, cityArticle, recapSource } from "@pol/app-kit";
 import { hasOpenTask } from "./bots.ts";
 import { isGardenSite } from "./garden.ts";
 import {
@@ -21,8 +21,19 @@ interface ChatRow {
   readonly order: number;
 }
 
+export function editorialEvent(task: DemosTaskDetail) {
+  if (task.scope !== "self" || task.summaryOnly) return;
+  const trigger = task.events.findLast((e) => e.kind === "routine");
+  if (!trigger) return;
+  const data = parseBodyJson(trigger.data);
+  if (data?.cityEditorial !== true || data.manual !== false) return;
+  if (isPlainRecord(data.waitingFor) && typeof data.waitingFor.event === "string") return data.waitingFor.event;
+  return cityArticle(trigger.data)?.event;
+}
+
 export function inChat(task: DemosTaskDetail): boolean | undefined {
   if (task.summaryOnly) return false;
+  if (editorialEvent(task)) return true;
   for (const event of task.events) {
     if (
       event.kind === "routine" &&
@@ -106,7 +117,12 @@ export function selectedDraft(active: DemosTaskDetail | undefined, source: Demos
   return source.deliverables.find((item) => item.id === ref.deliverableId && (item.kind === "post_article" || isGardenSite(item)));
 }
 
-export function projectChat(active: DemosTaskDetail | undefined, tasks: readonly DemosTaskDetail[]) {
+export function projectChat(
+  current: DemosTaskDetail | undefined,
+  tasks: readonly DemosTaskDetail[],
+  viewer?: { owner: string; bot: string },
+) {
+  const active = current ?? tasks.find((task) => viewer && task.bot === viewer.bot && task.owner === viewer.owner && editorialEvent(task));
   const rows: ChatRow[] = [];
   if (!active || inChat(active) === false) return { turns: [], rows };
   const turns = projectHomeTurns(active);

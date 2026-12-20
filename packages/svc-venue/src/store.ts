@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { TakePart } from "@pol/app-kit/kinds";
 
 export type VenueReelSttState = "pending" | "running" | "done" | "failed" | "duplicate_backup";
-export type VenueWindowStatus = "transcribing" | "holding_break" | "settled" | "unlinked_draft" | "duplicate_backup";
+export type VenueWindowStatus = "transcribing" | "holding_break" | "settled" | "quality_hold" | "unlinked_draft" | "duplicate_backup";
 
 export interface StoredVenueReel {
   readonly reelRef: string;
@@ -55,6 +55,7 @@ export interface StoredVenueWindow {
   readonly fromMs: number;
   readonly toMs: number;
   readonly status: VenueWindowStatus;
+  readonly replayCheck?: string;
   readonly holdUntilMs?: number;
   readonly eventRef?: string;
   readonly confidence: number;
@@ -159,7 +160,11 @@ function mapWindowRow(row: Record<string, unknown>): StoredVenueWindow {
   const noteKey = typeof row.note_key === "string" && row.note_key !== "" ? row.note_key : undefined;
   const rawStatus = row.status;
   const status: VenueWindowStatus =
-    rawStatus === "holding_break" || rawStatus === "settled" || rawStatus === "unlinked_draft" || rawStatus === "duplicate_backup"
+    rawStatus === "quality_hold" ||
+    rawStatus === "holding_break" ||
+    rawStatus === "settled" ||
+    rawStatus === "unlinked_draft" ||
+    rawStatus === "duplicate_backup"
       ? rawStatus
       : "transcribing";
   return {
@@ -169,6 +174,7 @@ function mapWindowRow(row: Record<string, unknown>): StoredVenueWindow {
     fromMs: Number(row.from_ms ?? 0),
     toMs: Number(row.to_ms ?? 0),
     status,
+    ...(typeof row.replay_check === "string" ? { replayCheck: row.replay_check } : {}),
     ...(holdUntilMs !== undefined ? { holdUntilMs } : {}),
     ...(eventRef !== undefined ? { eventRef } : {}),
     confidence: Number(row.confidence ?? 0),
@@ -281,6 +287,9 @@ export class VenueStore {
       );
     `);
     this.ensureVenueReelColumns();
+    if (!this.db.prepare("SELECT 1 FROM pragma_table_info('venue_windows') WHERE name = 'replay_check'").get()) {
+      this.db.exec("ALTER TABLE venue_windows ADD COLUMN replay_check TEXT");
+    }
   }
 
   private ensureVenueReelColumns(): void {
@@ -557,8 +566,8 @@ export class VenueStore {
         `INSERT INTO venue_windows (
           window_id, space_ref, space_name, from_ms, to_ms, status, hold_until_ms,
           event_ref, confidence, title, take_key, deck_key, note_key, part_index,
-          reel_refs_json, photo_cids_json, updated_at_ms
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          reel_refs_json, photo_cids_json, updated_at_ms, replay_check
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(window_id) DO UPDATE SET
           space_ref = excluded.space_ref,
           space_name = excluded.space_name,
@@ -575,6 +584,7 @@ export class VenueStore {
           part_index = excluded.part_index,
           reel_refs_json = excluded.reel_refs_json,
           photo_cids_json = excluded.photo_cids_json,
+          replay_check = excluded.replay_check,
           updated_at_ms = excluded.updated_at_ms`,
       )
       .run(
@@ -595,6 +605,7 @@ export class VenueStore {
         JSON.stringify(win.reelRefs),
         JSON.stringify(win.photoCids),
         win.updatedAtMs,
+        win.replayCheck ?? null,
       );
   }
 

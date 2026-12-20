@@ -122,7 +122,9 @@ function inventory(opts: VenueEngineOptions, view: CityView, gaps?: PublicReplay
   for (const source of publicRows) {
     const { take, eventRef, itemCid } = source;
     const slides = (byEvent.get(eventRef) ?? []).filter((s) => authorized.has(s.by));
-    const patches = cityPatches.get(take.ref) ?? [];
+    const patches = (cityPatches.get(take.ref) ?? []).filter(
+      (item) => take.by !== city || !take.key.startsWith("venue-take-") || item.at >= take.at,
+    );
     const version = sha256Hex(
       JSON.stringify([
         take.cid,

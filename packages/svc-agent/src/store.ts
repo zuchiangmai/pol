@@ -432,6 +432,7 @@ export interface UpsertCityPassInput {
 }
 
 const SCHEMA = `
+  create table if not exists agent_editorial_start (city text primary key, since integer not null) strict;
   create table if not exists agent_history_reset (city text primary key, exclude_event_decks integer not null) strict;
 
   create table if not exists agent_bot_heads (
@@ -1374,6 +1375,25 @@ export class AgentStore {
       if (result.length === 6) break;
     }
     return result;
+  }
+
+  hasWaitingRecap(city: string, owner: string, event: string, recording?: string, original?: string) {
+    return this.controls.jobs(city).some((job) => {
+      if (job.owner !== owner || (job.state !== "queued" && job.state !== "running" && job.state !== "waiting_approval")) return false;
+      const trigger = this.recapTrigger(job.id);
+      if (!trigger) return false;
+      const wait = JSON.parse(trigger).waitingFor;
+      return (
+        RecapWait.is(wait) &&
+        wait.event === event &&
+        (!wait.recordingRef || wait.recordingRef === recording || wait.recordingRef === original)
+      );
+    });
+  }
+
+  editorialStart(city: string, now: number) {
+    this.db.prepare("insert or ignore into agent_editorial_start(city,since) values (?,?)").run(city, now);
+    return Number(this.db.prepare("select since from agent_editorial_start where city=?").get(city)?.since ?? now);
   }
 
   recapHistory(city: string, owner = city): { id: string; job: string; state: string; from: string[] }[] {
