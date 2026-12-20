@@ -511,6 +511,9 @@ const SCHEMA = `
     primary key (job_id, seq)
   ) strict;
 
+  create index if not exists agent_delivery_by_id on agent_events(job_id,json_extract(payload_json,'$.id'))
+    where kind='deliverable' and json_valid(payload_json);
+
   create table if not exists agent_checkpoint_states (
     job_id        text not null,
     seq           integer not null,
@@ -730,10 +733,10 @@ function controlValue(source: StatementSync, jobId: string, kind: "plan" | "deli
   return typeof row?.payload_json === "string" ? JSON.parse(row.payload_json) : undefined;
 }
 
-function parsePlan(raw: string | null, source: StatementSync, jobId: string): PlanStepItem[] {
+function parsePlan(raw: unknown, source: StatementSync, jobId: string): PlanStepItem[] {
   if (!raw) return [];
   try {
-    const state = controlValue(source, jobId, "plan", JSON.parse(raw));
+    const state = controlValue(source, jobId, "plan", typeof raw === "string" ? JSON.parse(raw) : raw);
     const arr = asArray(asObject(state)?.steps ?? state);
     if (!arr) return [];
     const out: PlanStepItem[] = [];
@@ -748,10 +751,10 @@ function parsePlan(raw: string | null, source: StatementSync, jobId: string): Pl
   }
 }
 
-function parseDeliverables(raw: string | null, source: StatementSync, jobId: string): DeliverableItem[] {
+function parseDeliverables(raw: unknown, source: StatementSync, jobId: string): DeliverableItem[] {
   if (!raw) return [];
   try {
-    const arr = asArray(JSON.parse(raw));
+    const arr = asArray(typeof raw === "string" ? JSON.parse(raw) : raw);
     if (!arr) return [];
     const out: DeliverableItem[] = [];
     for (const item of arr) {
@@ -956,8 +959,8 @@ function rowToJob(row: Record<string, unknown>, source: StatementSync): AgentJob
     ...(typeof row.error === "string" ? { error: row.error } : {}),
     ...(pending ? { pending } : {}),
     ...(question ? { question } : {}),
-    plan: parsePlan(typeof row.plan_json === "string" ? row.plan_json : null, source, String(row.id)),
-    deliverables: parseDeliverables(typeof row.deliverables_json === "string" ? row.deliverables_json : null, source, String(row.id)),
+    plan: parsePlan(row.plan_json, source, String(row.id)),
+    deliverables: parseDeliverables(row.deliverables_json, source, String(row.id)),
     checkpoints: parseCheckpoints(typeof row.checkpoints_json === "string" ? row.checkpoints_json : null),
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
@@ -1204,7 +1207,8 @@ export class AgentStore {
   private readonly listOwnerBotStmt: StatementSync;
   private readonly maxSeqStmt: StatementSync;
   private readonly controlEvent: StatementSync;
-  private readonly controlSeq: StatementSync;
+  private readonly planSeq: StatementSync;
+  private readonly deliverySeq: StatementSync;
   private readonly readJob = (row: Record<string, unknown>) => rowToJob(row, this.controlEvent);
   private readonly insertEventStmt: StatementSync;
   private readonly eventsAfterStmt: StatementSync;
@@ -1392,9 +1396,11 @@ export class AgentStore {
       `${JOB_QUERY} where city = ? and coalesce(owner_did, asker) = ? and bot_id = ? and coalesce(client_id,'') not glob 'dmr_*' order by updated_at desc, id desc limit ?`,
     );
     this.controlEvent = this.db.prepare("select payload_json from agent_events where job_id=? and seq=? and kind=?");
-    this.controlSeq = this.db.prepare(
-      "select seq from agent_events where job_id=? and kind=? and payload_json=? order by seq desc limit 1",
+    this.planSeq = this.db.prepare(
+      "select seq from agent_events where job_id=? and kind='plan' and payload_json=? order by seq desc limit 1",
     );
+    this.deliverySeq = this.db.prepare(`select seq from agent_events where job_id=? and kind='deliverable' and json_valid(payload_json)
+      and json_extract(payload_json,'$.id')=? order by seq desc limit 1`);
     this.maxSeqStmt = this.db.prepare("select coalesce(max(seq), 0) as m from agent_events where job_id = ?");
     this.insertEventStmt = this.db.prepare("insert into agent_events (job_id, seq, kind, payload_json, at) values (?, ?, ?, ?, ?)");
     this.eventsAfterStmt = this.db.prepare(
@@ -1549,11 +1555,11 @@ export class AgentStore {
   }
 
   private planRef(jobId: string, steps: readonly PlanStepItem[]) {
-    return steps.length ? (this.controlSeq.get(jobId, "plan", JSON.stringify({ steps }))?.seq ?? steps) : [];
+    return steps.length ? (this.planSeq.get(jobId, JSON.stringify({ steps }))?.seq ?? steps) : [];
   }
 
   private deliveryRefs(jobId: string, items: readonly DeliverableItem[]) {
-    return items.map((item) => this.controlSeq.get(jobId, "deliverable", JSON.stringify(item))?.seq ?? item);
+    return items.map((item) => this.deliverySeq.get(jobId, item.id)?.seq ?? item);
   }
 
   savePlan(jobId: string, steps: readonly PlanStepItem[], at: number): void {
@@ -1597,6 +1603,23 @@ export class AgentStore {
     const events = this.eventsAfter(jobId, Number(current.seq) - 1);
     const request = events[0];
     if (request?.kind !== "approval_req" || events.some((e) => e.kind === "done" || e.kind === "stopped" || e.kind === "error")) return [];
+    const response = events.find((e) => e.kind === "approval_res");
+    if (response) {
+      const pending = parsePending(request.data);
+      const decision = asObject(JSON.parse(response.data));
+      if (
+        !pending ||
+        decision?.callId !== pending.callId ||
+        (decision.tool !== undefined && decision.tool !== pending.tool) ||
+        decision.skipped === true
+      )
+        return [];
+      for (const event of events) {
+        if (event.kind !== "tool_result" || event.seq <= response.seq) continue;
+        const call = asObject(JSON.parse(event.data))?.callId;
+        if (typeof call === "string" && (call === pending.callId || call === pending.signalCallId)) return [];
+      }
+    }
     if (typeof current.approval_input === "string") {
       events[0] = { ...request, data: JSON.stringify({ ...JSON.parse(request.data), input: current.approval_input }) };
     }
@@ -1658,8 +1681,8 @@ export class AgentStore {
       return {
         ...(typeof obj.conversationId === "number" ? { conversationId: Math.trunc(obj.conversationId) } : {}),
         ...(typeof obj.entryId === "number" ? { entryId: Math.trunc(obj.entryId) } : {}),
-        plan: parsePlan(JSON.stringify(obj.plan ?? []), this.controlEvent, jobId),
-        deliverables: parseDeliverables(JSON.stringify(obj.deliverables ?? []), this.controlEvent, jobId),
+        plan: parsePlan(obj.plan, this.controlEvent, jobId),
+        deliverables: parseDeliverables(obj.deliverables, this.controlEvent, jobId),
         ...(typeof obj.text === "string" ? { text: obj.text } : {}),
         ...(isTextRef(obj.textRef) ? { textRef: obj.textRef } : {}),
         workspaceArchive: obj.workspaceArchive === true,
@@ -1950,6 +1973,10 @@ export class AgentStore {
         recovered.push(row.id);
         if (job.pending || job.question) {
           this.updateJob(job.id, { state: "waiting_approval", updatedAt: at });
+          continue;
+        }
+        if (job.pendingTaskId !== undefined && this.approvalEvents(job.id).some((event) => event.kind === "approval_res")) {
+          this.updateJob(job.id, { state: "queued", updatedAt: at });
           continue;
         }
         const last = this.db

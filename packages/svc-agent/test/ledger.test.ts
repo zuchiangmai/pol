@@ -227,6 +227,8 @@ test("approval, plan and deliveries survive a cold restore from job-local event 
   onTestFinished(() => store.close());
   expect(store.getJob(previous.id)).toMatchObject({ plan, deliverables: [item], pending, question });
   expect(store.approvalEvents(previous.id).map((e) => e.kind)).toEqual(["approval_req"]);
+  store.appendEvent(previous.id, "approval_res", { callId: pending.callId, allow: true }, 3);
+  expect(store.approvalEvents(previous.id).map((e) => e.kind)).toEqual(["approval_req", "approval_res"]);
   store.appendEvent(previous.id, "done", {}, 3);
   expect(store.approvalEvents(previous.id)).toEqual([]);
   expect(store.getCheckpointState(previous.id, 1)).toMatchObject({ plan, deliverables: [item] });
@@ -319,5 +321,33 @@ test("an accepted override is scoped to the native wait until wake, while ordina
     cold.updateJob(id, { pendingTaskId: null, updatedAt: 9 });
     expect(cold.approvalEvents(id)).toEqual([]);
     expect(db.prepare("select approval_input from agent_jobs where id=?").get(id)).toEqual({ approval_input: null });
+  }
+});
+
+test("a crash between accepting and signalling wakes only the matching, unsettled native task", () => {
+  const store = new AgentStore(":memory:");
+  try {
+    const startApproval = () => {
+      const { job } = store.createJob(start);
+      store.parkApproval(job.id, 21, { callId: "review", signalCallId: "native", tool: "publish_city_notice", input: "{}" }, undefined, 2);
+      store.updateJob(job.id, { state: "queued", pending: null, updatedAt: 3 });
+      store.updateJob(job.id, { state: "running", updatedAt: 4 });
+      return job.id;
+    };
+    const awaiting = startApproval();
+    const settled = startApproval();
+    const wrong = startApproval();
+    for (const id of [awaiting, settled, wrong]) {
+      store.appendEvent(id, "approval_res", { callId: id === wrong ? "other" : "review", tool: "publish_city_notice", allow: true }, 5);
+    }
+    store.appendEvent(settled, "tool_result", { tool: "publish_city_notice", callId: "native" }, 6);
+    store.recoverRunning(start.city, 7);
+    expect(store.getJob(awaiting)).toMatchObject({ state: "queued", pendingTaskId: 21 });
+    expect(store.approvalEvents(awaiting).map((e) => e.kind)).toEqual(["approval_req", "approval_res"]);
+    expect(store.approvalEvents(settled)).toEqual([]);
+    expect(store.approvalEvents(wrong)).toEqual([]);
+    expect(store.getJob(wrong)?.state).toBe("stopped");
+  } finally {
+    store.close();
   }
 });
