@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { recapSource, transcriptBytes } from "@pol/app-kit";
 import { deliver, Storage as HostStorage, staticKeys } from "@pol/host";
+import { KeyState, memoryQuota } from "@pol/svc-kit";
 import {
   bodyCid,
   Cid,
@@ -22,10 +23,13 @@ import {
   toHex,
   type ValueMap,
 } from "@pol/zu";
-import { expect, onTestFinished, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
+import { agentMeter, agentProvider, Config } from "../src/agent.ts";
+import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
 import { HostAttachmentStore } from "../src/deck-audio.ts";
 import { eventMaterials, nextRecap } from "../src/recap-sources.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
+import { createPiVm } from "../src/testing.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
 import { SAMPLE_M4A, SAMPLE_PNG } from "./fixtures/event-media.ts";
 
@@ -580,4 +584,111 @@ test("foreground 内容运营 chat flow binds asset room photos, strips room-pho
   expect(body3.subtitle).toBe("从组织基线看剂量边界");
   expect(body3.eventRef).toBe(evRef);
   expect(body3.speakers).toEqual(["Dr. Chen"]);
+});
+
+test("a private article reuses a timed transcript around isolated omissions when resuming an old repair", async () => {
+  const { dir, now, storage, store, CITY, HOST, hostSigner, put, is } = await setupSignedCity();
+  const event = HOST + "~workshop";
+  await put(HOST, hostSigner, "ev/event", "workshop", {
+    title: "Workshop",
+    start: now() - 7_200_000,
+    end: now() - 3_600_000,
+    tz: "UTC",
+    place: "Hall",
+    about: "",
+  });
+  await put(HOST, hostSigner, "ev/review", event, { ok: true });
+  const segs = Array.from({ length: 360 }, (_, i) => ({
+    t: i * 2500,
+    d: 2450,
+    sp: "1",
+    text: "Workshop example " + i,
+  }));
+  for (const index of [32, 156, 267]) segs[index] = { t: index * 2500, d: 2400, sp: "", text: "…" };
+  const tr = writeRawBlob(dir, transcriptBytes({ segs }));
+  const audio = writeRawBlob(dir, SAMPLE_M4A);
+  await put(HOST, hostSigner, "tape/take", "lesson", {
+    event,
+    title: "Session",
+    start: now() - 7_000_000,
+    end: now() - 6_100_000,
+    text: { file: tr.cid, size: tr.size },
+    parts: [0, 1, 2].map((n) => ({ n, file: audio.cid, mime: "audio/mp4", size: audio.size, dur: 300_000, t0: n * 300_000, lv: "5" })),
+  });
+  await put(HOST, hostSigner, "arc/item", "tape-lesson", { kind: "audio", title: "Session", text: "", event });
+  const opts = { city: CITY, storage, now: now(), is, history: [], manual: true, review: true, since: 0, delay: 0 };
+  const original = await nextRecap(opts);
+  expect(original?.source.parts).toHaveLength(3);
+  const request = { ...opts, articleOnly: true };
+  const resumed = await nextRecap(request, original?.source);
+  expect(resumed?.source.audio).toBeUndefined();
+  expect(resumed?.source.parts).toBeUndefined();
+  expect(resumed?.source).toMatchObject({
+    id: original?.source.id,
+    recording: original?.source.recording,
+    recordingParts: original?.source.recordingParts,
+    from: original?.source.from,
+    transcript: tr.cid,
+    reviewOnly: true,
+  });
+  const session = JSON.parse(resumed?.material ?? "{}");
+  expect(session.unverifiedGaps).toHaveLength(3);
+  expect(session.transcript).toHaveLength(357);
+  expect(session.transcript.at(-1)).toContain("Workshop example 359");
+  expect(session.repair).toBeUndefined();
+  expect(session.audio).toBeUndefined();
+  expect(await nextRecap(request, resumed?.source)).toEqual(resumed);
+  expect((await nextRecap({ ...request, selection: original?.source.id }))?.source).toEqual(resumed?.source);
+  expect((await nextRecap({ ...request, articleOnly: false }, resumed?.source))?.source).toEqual(original?.source);
+
+  if (!original) throw new Error("Missing source");
+  const config = Config({});
+  const vm = createPiVm(join(dir, "vm"));
+  const sandbox = vm.sandbox();
+  const attachments = new HostAttachmentStore(dir);
+  const transcribeAudio = vi.fn(async () => {
+    throw new Error("Unexpected transcription");
+  });
+  const chat = vi.fn(async () => ({ text: "Read the transcript.", model: "writing", tokens: 10, cut: false }));
+  const { runner, gate } = agentProvider({
+    city: CITY,
+    config,
+    storage,
+    store,
+    is,
+    now,
+    attachments,
+    transcribeAudio,
+    getSandbox: () => sandbox,
+    getPublicGateUrl: vm.getPublicGateUrl,
+    tools: new ToolRegistry(createBuiltinTools({ store, storage, attachments, getSandbox: () => sandbox, sandboxTimeoutMs: 5000 })),
+    checkpoints: new LocalDiskCheckpointStore(dir),
+    meter: memoryQuota(() => 10_000).register(agentMeter(config)).meter,
+    keys: new KeyState("mock"),
+    completer: { provider: "Mock", model: "writing", chat },
+  });
+  vm.attach(gate);
+  onTestFinished(() => runner.dispose());
+  const { job } = store.createJob({
+    city: CITY,
+    asker: HOST,
+    bot: "pol",
+    profile: "writing",
+    role: "editor",
+    uses: ["blobs", "vision"],
+    ask: "Write a private recap.",
+    slot: "writing",
+    think: false,
+    now: now(),
+  });
+  const trigger = { manual: true, article: { language: "en", subtitleLanguages: [] }, recap: original.source };
+  store.appendEvent(job.id, "routine", trigger, now());
+  attachments.stageFiles(job.id, [{ path: "inputs/session.json", bytes: new TextEncoder().encode(original.material) }]);
+  store.finishJob(job.id, { state: "failed", word: "busy", error: "Interrupted" }, now());
+  runner.say(HOST, job.id, "/resume " + store.maxEventSeq(job.id));
+  await runner.drain();
+  expect(store.recap(job.id)).toEqual(resumed?.source);
+  expect(transcribeAudio).not.toHaveBeenCalled();
+  expect(chat).toHaveBeenCalled();
+  expect(store.eventsAfter(job.id, 0).filter((e) => e.kind === "routine")).toHaveLength(2);
 });

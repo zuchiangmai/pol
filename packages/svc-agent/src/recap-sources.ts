@@ -48,7 +48,7 @@ import type { Who } from "@pol/svc-kit";
 import { Cid, DRISL, toHex } from "@pol/zu";
 import { createStorageCityReader, loadFoldedCityView } from "./city-reader.ts";
 import { decodeStoredTranscriptSegs, parseTextTranscriptToFile } from "./deck-audio.ts";
-import { checkRecapSpeech } from "./recap-quality.ts";
+import { checkRecapSpeech, draftOmissions } from "./recap-quality.ts";
 import { buildTranscriptPromptLines, slideSample } from "./recap-transcript.ts";
 import { detectMediaMime } from "./tools.ts";
 
@@ -143,6 +143,7 @@ interface RecapOptions {
   readonly manual: boolean;
   readonly review?: boolean;
   readonly privateDraft?: boolean;
+  readonly articleOnly?: boolean;
   readonly personalRule?: string;
   readonly selection?: string | undefined;
   readonly history: readonly { id: string; state: string; from?: readonly string[] }[];
@@ -1041,7 +1042,13 @@ export async function nextRecap(opts: RecapOptions, previous?: RecapSource): Pro
     const transcript = recording.transcript;
     const bytes = readStoredBlob(storage, transcript);
     const decodedSegs = decodeStoredTranscriptSegs(bytes);
-    const lines = decodedSegs && checkRecapSpeech(decodedSegs, recording.durationMs).usable;
+    const checked = decodedSegs && checkRecapSpeech(decodedSegs, recording.durationMs);
+    const lines = checked?.usable;
+    const unverifiedGaps =
+      manual && opts.review && opts.articleOnly && !opts.personalRule && take && recording.audio && bytes && decodedSegs && checked
+        ? draftOmissions(decodedSegs, checked, bytes)
+        : undefined;
+    const audio = unverifiedGaps ? undefined : recording.audio;
     if (!lines?.length && !recording.audio) continue;
     if (
       recording.parts
@@ -1084,10 +1091,10 @@ export async function nextRecap(opts: RecapOptions, previous?: RecapSource): Pro
       ...(opts.review && take?.body.translations?.length
         ? { translations: take.body.translations.map(({ lang, file }) => ({ lang, file })) }
         : {}),
-      ...(recording.audio ? { audio: recording.audio.cid } : {}),
+      ...(audio ? { audio: audio.cid } : {}),
       ...(recording.recordingParts.length ? { recording: take ? `${take.by}~tape-${take.key}` : recording.ref } : {}),
       recordingParts: recording.recordingParts,
-      ...(recording.parts ? { parts: recording.parts } : {}),
+      ...(audio && recording.parts ? { parts: recording.parts } : {}),
     };
     const material = JSON.stringify(
       {
@@ -1104,9 +1111,10 @@ export async function nextRecap(opts: RecapOptions, previous?: RecapSource): Pro
         ...(media.deckPath ? { deckPath: media.deckPath, slideCount: media.slideCount } : {}),
         ...(recording.durationMs ? { recordingDurationMs: recording.durationMs } : {}),
         pictures: media.visuals,
-        transcript: lines && !recording.audio ? buildTranscriptPromptLines(lines, timeline, speakers) : undefined,
-        ...(recording.audio && transcript ? { repair: true } : {}),
-        audio: recording.audio ? { cid: recording.audio.cid, mime: recording.audio.type } : undefined,
+        unverifiedGaps,
+        transcript: lines && !audio ? buildTranscriptPromptLines(lines, timeline, speakers) : undefined,
+        ...(audio && transcript ? { repair: true } : {}),
+        audio: audio ? { cid: audio.cid, mime: audio.type } : undefined,
       },
       null,
       2,

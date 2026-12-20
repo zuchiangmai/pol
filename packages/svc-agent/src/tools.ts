@@ -1525,9 +1525,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         if (summary.length > 1000) throw new Error("Shorten your draft summary to 1000 characters.");
         if (kind !== "post_article") throw new Error("Deliver event articles using kind post_article.");
         const raw = !source.audio && source.transcript ? await readAuthorizedHostBlob(ctx, source.transcript) : undefined;
-        const segs = raw
-          ? checkRecapSpeech(decodeStoredTranscriptSegs(raw) ?? [], source.durationMs).usable
-          : recapCaptions(ctx.attachments ?? attachments, ctx.jobId);
+        const checked = raw && checkRecapSpeech(decodeStoredTranscriptSegs(raw) ?? [], source.durationMs);
+        const segs = checked?.usable ?? recapCaptions(ctx.attachments ?? attachments, ctx.jobId);
         const { archiveUrl, context } = recapSession(
           ctx.citySite,
           (ctx.attachments ?? attachments).readFile(ctx.jobId, "inputs/session.json"),
@@ -1542,6 +1541,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           () => attempts,
           archiveUrl,
           blobs,
+          source.reviewOnly && source.recording && source.durationMs ? checked?.gaps : undefined,
         );
         const bound = { ...edition, title };
         const request = personalArticle(ctx.store?.recapTrigger(ctx.jobId));
