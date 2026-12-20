@@ -77,12 +77,13 @@ function WorkChats({ panel, snap, props, close }: WorkProps) {
   const [approved, setApproved] = useState<string>();
   const generation = useRef(0);
   const refresh = work?.workInbox;
+  const cityId = snap.city;
   useEffect(() => {
-    if (!refresh || busy) return;
+    if (!refresh || busy || !cityId) return;
     let live = true;
     const read = async () => {
       const request = ++generation.current;
-      const result = await refresh({ cityId: snap.city }).catch(() => undefined);
+      const result = await refresh({ cityId }).catch(() => undefined);
       if (!live || request !== generation.current) return;
       if (result?.ok) setData(result.data);
       else {
@@ -98,7 +99,7 @@ function WorkChats({ panel, snap, props, close }: WorkProps) {
       live = false;
       clearInterval(timer);
     };
-  }, [refresh, busy, snap.city, t]);
+  }, [refresh, busy, cityId, t]);
   const send = async (action: Decision) => {
     if (!data || busy || !work) return;
     const selected = data.items.find((i) => i.id === picked);
