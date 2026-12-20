@@ -1,5 +1,7 @@
 import { type Args, type FieldShape, type FieldValue, service } from "@pol/zu";
 
+export const ASSIGNING_EDITOR = "assigning-editor";
+
 const str = { type: "string" } as const;
 const int = { type: "integer" } as const;
 const bool = { type: "boolean" } as const;

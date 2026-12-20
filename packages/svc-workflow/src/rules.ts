@@ -1,6 +1,12 @@
 import { createHash } from "node:crypto";
-import type { BoardAgent, BoardRule, Method, PublicReplay, RuleInput } from "@pol/contract/svc/workflow";
-import { ASSIGNING_EDITOR } from "@pol/svc-agent";
+import {
+  ASSIGNING_EDITOR,
+  type BoardAgent,
+  type BoardRule,
+  type Method,
+  type PublicReplay,
+  type RuleInput,
+} from "@pol/contract/svc/workflow";
 import { SvcFailure } from "@pol/svc-kit";
 import { nextScheduleTime } from "./kernel/index.ts";
 

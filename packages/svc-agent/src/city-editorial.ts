@@ -1,5 +1,5 @@
 import { draftSchedule, hashCommandInput, type RecapSource } from "@pol/app-kit";
-import type { BoardEditorial, EditorialReplay } from "@pol/contract/svc/workflow";
+import { ASSIGNING_EDITOR, type BoardEditorial, type EditorialReplay } from "@pol/contract/svc/workflow";
 import type { Storage } from "@pol/host";
 import type { Who } from "@pol/svc-kit";
 import { type EditorialEvent, type EventEntry, editorialEvents, primaryEditor } from "./event-editors.ts";
@@ -93,8 +93,6 @@ export class CityEditorial {
     }
   }
 }
-
-export const ASSIGNING_EDITOR = "assigning-editor";
 
 type Assignment = ReturnType<AgentStore["editorialAssignments"]>[number];
 
