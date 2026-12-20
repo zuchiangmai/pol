@@ -869,6 +869,14 @@ test("personal memory records the save channel and reserves article openings for
       { ...ctx, holder: "did:key:delegate", cap: "pass" },
     );
     expect(asObject(delegated.memory)?.origin).not.toBe("owner");
+    const guest = { ...ctx, holder: "did:key:delegate", cap: "pass" };
+    await expect(
+      provider.call("memory-save", { bot, id: String(asObject(second.memory)?.id), text: "Replace" }, guest),
+    ).rejects.toMatchObject({ word: "deny" });
+    await expect(
+      provider.call("memory-save", { bot, topic: "Article opening", text: "Open with the main idea." }, guest),
+    ).rejects.toMatchObject({ word: "conflict" });
+    expect((await provider.call("memory-list", { bot }, ctx)).memories).toContainEqual(second.memory);
     for (const kind of ["profile", "project"]) {
       const saved = await provider.call("memory-save", { bot, kind, topic: "Note", text: kind }, ctx);
       expect(saved.memory).toMatchObject({ origin: "owner", kind });

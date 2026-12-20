@@ -401,7 +401,7 @@ export function agentProvider(opts: AgentProviderOptions): {
 
   function directCaller(ctx: CallContext) {
     if (ctx.to !== opts.city || ctx.holder !== undefined || ctx.cap !== undefined)
-      throw new SvcFailure("deny", "Only the owner can change personal assistants.");
+      throw new SvcFailure("deny", "Only the owner can access personal assistants.");
     return requireAsker(ctx.asker);
   }
 
@@ -723,7 +723,13 @@ export function agentProvider(opts: AgentProviderOptions): {
         return { memories: items.map(publicMemory) };
       },
       async "memory-save"(input, ctx) {
-        const asker = directCaller(ctx);
+        const delegated = ctx.holder !== undefined || ctx.cap !== undefined;
+        if (
+          delegated &&
+          (!ctx.holder || !ctx.cap || ctx.to !== opts.city || input.id !== undefined || (input.kind ?? "general") !== "general")
+        )
+          throw new SvcFailure("deny", "Only the owner can set personal preferences.");
+        const asker = requireAsker(ctx.asker);
         const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
         const kind = input.kind ?? "general";
         if (kind !== "general" && kind !== "profile" && kind !== "project" && kind !== "article") {
@@ -744,8 +750,7 @@ export function agentProvider(opts: AgentProviderOptions): {
           city: opts.city,
           owner,
           bot: input.bot,
-          origin: "owner",
-          kind,
+          ...(delegated ? { appendOnly: true } : { origin: "owner", kind }),
           ...(input.id !== undefined ? { id: input.id } : {}),
           ...(topic !== undefined ? { topic } : {}),
           text: input.text,

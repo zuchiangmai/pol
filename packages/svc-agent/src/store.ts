@@ -309,6 +309,7 @@ export interface AgentMemoryRow extends MemorySource {
 }
 
 export interface SaveMemoryInput extends MemorySource {
+  readonly appendOnly?: boolean;
   readonly skill?: BotSkill;
   readonly city: string;
   readonly owner: string;
@@ -1842,7 +1843,9 @@ export class AgentStore {
       }
 
       const article = !input.skill && input.origin === "owner" && input.kind === "article";
-      const pinned = new Map(factRows.filter((row) => row.origin === "owner" && row.kind !== "general").map((row) => [row.id, row.kind]));
+      const pinned = new Map(
+        factRows.filter((row) => input.appendOnly || (row.origin === "owner" && row.kind !== "general")).map((row) => [row.id, row.kind]),
+      );
       const current = article ? factRows.find((row) => pinned.get(row.id) === "article") : undefined;
       if (current && requestedId && current.id !== requestedId) {
         throw new SvcFailure("conflict", "The article preference has changed.");

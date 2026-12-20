@@ -539,7 +539,9 @@ test("a pass cannot read or fork the owner’s private history, instructions or 
   await expect(h.provider.call("bot-home", { bot: "bot-a", markRead: true }, delegatedCtx)).rejects.toMatchObject({ word: "deny" });
   expect(await h.provider.call("bots-status", {}, delegatedCtx)).toEqual({ bots: [] });
   await expect(h.provider.call("memory-list", { bot: "bot-a" }, delegatedCtx)).rejects.toMatchObject({ word: "deny" });
-  await expect(h.provider.call("memory-save", { bot: "bot-a", text: "Wrong" }, delegatedCtx)).rejects.toMatchObject({ word: "deny" });
+  await expect(h.provider.call("memory-save", { bot: "bot-a", id: "overwrite", text: "Wrong" }, delegatedCtx)).rejects.toMatchObject({
+    word: "deny",
+  });
   await expect(h.provider.call("memory-delete", { bot: "bot-a", id: "wrong" }, delegatedCtx)).rejects.toMatchObject({ word: "deny" });
   await expect(h.provider.call("routine-list", { bot: "bot-a" }, delegatedCtx)).rejects.toMatchObject({ word: "deny" });
   const delegated = await h.provider.call("start", { bot: "bot-a", continueBot: true, ask: "Delegated request on home job" }, delegatedCtx);
