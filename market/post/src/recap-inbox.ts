@@ -409,7 +409,7 @@ export function recapInbox(
       const auto: { language: string; signature: string } | undefined = editorial
         ? { language: editorial.language, signature: hashCommandInput({ cityEditorial: true, city, viewer, bot: result.bot }) }
         : trigger && automaticArticle(trigger.data);
-      const source = auto && trigger ? recapSource(trigger.data) : manualSource(trigger?.data ?? "");
+      const source: RecapSource | undefined = auto && trigger ? recapSource(trigger.data) : manualSource(trigger?.data ?? "");
       if (source?.reviewOnly) {
         const done = result.events.findLast((e) => e.kind === "done");
         if (!coordinator || (!auto && requested !== job) || !done || !trigger || Number(done.seq) <= Number(trigger.seq)) continue;
