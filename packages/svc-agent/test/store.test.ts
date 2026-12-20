@@ -287,6 +287,34 @@ test("agent_computers and fenced per-bot execution leases support multi-bot team
   }
 });
 
+test("renewal accepts only an unexpired computer lease with the current run and fence", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-team-lease-"));
+  const store = await AgentStore.open(agentDbPath(dir));
+  try {
+    const input = { computerKey: teamComputerKey(CITY, ALICE), bot: "bot-a", jobId: "one", runId: "run", ttlMs: 100 };
+    const first = store.acquireComputerExecutionLease({ ...input, now: 1000 });
+    if (!first.acquired) throw new Error("expected first lease");
+    const token = { ...input, fence: first.lease.fence };
+    expect(store.renewComputerExecutionLease({ ...token, now: 1099 })).toBe(true);
+    expect(store.renewComputerExecutionLease({ ...token, now: 1199 })).toBe(false);
+    expect(store.renewComputerExecutionLease({ ...token, now: 1200 })).toBe(false);
+    expect(store.hasAnyLiveComputerLease(input.computerKey, 1200)).toBe(false);
+
+    const next = store.acquireComputerExecutionLease({ ...input, now: 1200 });
+    if (!next.acquired) throw new Error("expected a new lease");
+    expect(next.lease.fence).toBeGreaterThan(token.fence);
+    expect(store.renewComputerExecutionLease({ ...token, now: 1201 })).toBe(false);
+    expect(store.renewComputerExecutionLease({ ...next.lease, runId: "other", now: 1202 })).toBe(false);
+    expect(store.releaseComputerExecutionLease(token)).toBe(false);
+    expect(store.releaseComputerExecutionLease(next.lease)).toBe(true);
+    expect(store.renewComputerExecutionLease({ ...next.lease, now: 1203 })).toBe(false);
+    expect(store.hasAnyLiveComputerLease(input.computerKey, 1203)).toBe(false);
+  } finally {
+    await store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("AgentStore upgrades purge retired 0207 taint, reflection, observation, scratchpad, and duplicate memory tables and triggers", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-store-clean-"));
   const dbPath = agentDbPath(dir);

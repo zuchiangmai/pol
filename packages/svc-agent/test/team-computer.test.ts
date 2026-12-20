@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { zstdCompressSync } from "node:zlib";
 import { Storage } from "@pol/host";
 import { KeyState, memoryQuota } from "@pol/svc-kit";
+import { EXECUTION_LEASE_MS } from "rakazo-computer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
@@ -52,6 +53,7 @@ async function createTeamHarness(
   handler: (req: AgentChatRequest) => Promise<AgentChatAnswer> | AgentChatAnswer,
   options?: {
     readonly existingStore?: boolean;
+    readonly now?: () => number;
     readonly sandboxExtra?: Partial<ExeDevSandboxOptions>;
   },
 ): Promise<TeamHarness> {
@@ -104,7 +106,7 @@ async function createTeamHarness(
     getSandbox: () => sandbox,
     getPublicGateUrl: vm.getPublicGateUrl,
     is: (asker, who) => (who === "coordinator" ? asker === ALICE || asker === BOB : who === "anyone" || asker === ALICE || asker === BOB),
-    now: () => ++clock,
+    now: options?.now ?? (() => ++clock),
   });
   flushIdle = (sessionId) => runner.flushComputerCheckpoint(sessionId);
   vm.attach(gate);
@@ -548,6 +550,39 @@ describe("Team Computer shared VM runtime", () => {
       await h.cleanup();
     }
   }, 45000);
+
+  it("a delayed renewal aborts staging before a stale turn can write into the workspace", async () => {
+    vi.stubEnv("POL_AGENT_ON_DEMAND", "0");
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    let now = 10_000;
+    const chat = vi.fn(() => ({ text: "ok", model: "pol-main", tokens: 1, cut: false }));
+    const h = await createTeamHarness(makeTempDir(), chat, { now: () => now });
+    try {
+      const stage = h.sandbox.stageFiles;
+      if (!stage) throw new Error("missing stageFiles");
+      let stagingSignal: AbortSignal | undefined;
+      vi.spyOn(h.sandbox, "stageFiles").mockImplementationOnce(async (...args) => {
+        stagingSignal = args[3];
+        now += EXECUTION_LEASE_MS;
+        await vi.advanceTimersByTimeAsync(EXECUTION_LEASE_MS / 5);
+        return stage(...args);
+      });
+      const { job } = await h.provider.call("start", { ask: "Start", bot: "bot-a", owner: ALICE }, { asker: ALICE, to: CITY });
+      await h.runner.drain();
+      expect(stagingSignal?.aborted).toBe(true);
+      expect(h.store.getJob(String(job))?.state).toBe("failed");
+      expect(chat).not.toHaveBeenCalled();
+      expect(h.exportCalls).toEqual([]);
+      expect(h.store.hasAnyLiveComputerLease(teamComputerKey(CITY, ALICE), now)).toBe(false);
+      const [vm] = h.vm.vmDirs.values();
+      if (!vm) throw new Error("missing shared workspace");
+      expect(existsSync(join(vm.workspace, "bots", "bot-a", ".pol", "SOUL.md"))).toBe(false);
+    } finally {
+      await h.cleanup();
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    }
+  });
 
   it("defers workspace archive export while a peer bot holds an active lease, exports once on last completion, and restores all bot homes + shared/ on rebuild", async () => {
     const dir = makeTempDir();

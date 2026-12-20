@@ -2758,10 +2758,10 @@ export class AgentStore {
       .prepare(
         `update agent_computer_execution_leases
          set expires_at = ?, updated_at = ?
-         where computer_key = ? and bot_id = ? and run_id = ? and fence = ?`,
+         where computer_key = ? and bot_id = ? and run_id = ? and fence = ? and expires_at > ?`,
       )
-      .run(expiresAt, input.now, input.computerKey, cleanBot, input.runId, input.fence);
-    return Number(res.changes ?? 0) > 0;
+      .run(expiresAt, input.now, input.computerKey, cleanBot, input.runId, input.fence, input.now);
+    return Number(res.changes) === 1;
   }
 
   releaseComputerExecutionLease(input: {
