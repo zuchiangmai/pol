@@ -461,11 +461,12 @@ function RecapCard({
   const [attempted, finish] = useState<readonly string[]>([]);
   const keys = new Set([...(block.articleCredits?.keys() ?? []), ...(block.articles?.keys() ?? [])]);
   const options = [...keys].flatMap((key) => {
-    const art = block.articles?.get(key);
+    const cached = block.articles?.get(key);
     const meta = block.articleCredits?.get(key);
-    const file = meta?.file ?? key;
-    if (art ? !isManuscript(art) : attempted.includes(file)) return [];
-    return [{ key, file, art, meta, effective: inferredEditionLang(block, key, art) }];
+    const art = cached && isManuscript(cached) ? cached : undefined;
+    const file = meta?.candidateFiles?.join(",") ?? meta?.file ?? key;
+    if (!art && (attempted.includes(file) || (cached && !meta?.candidateFiles?.some((cid) => cid !== meta.file)))) return [];
+    return [{ key, file, art, meta: cached ? undefined : meta, effective: inferredEditionLang(block, key, art) }];
   });
   const choice = options.find((o) => o.key === picked) ?? preferredEdition(options, ui);
   const key = choice?.key;

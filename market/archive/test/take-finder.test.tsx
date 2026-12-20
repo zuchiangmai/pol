@@ -7,6 +7,7 @@ import { hookOf, standardKit } from "@pol/ui/testing";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { articleBytes } from "../src/article.ts";
 import { type AddApi, AddSheet } from "../src/client/add.tsx";
 import { AttachSlidesSheet } from "../src/client/attach-slides.tsx";
 import { resolveBlockId } from "../src/client/lib/routes.ts";
@@ -706,6 +707,61 @@ describe("Option 2 split recording finder UI in AddSheet and Event materials", (
     expect(box.querySelector("select")?.value).toBe("zh-Hans");
     expect(box.querySelector('[role="status"]')).not.toBeNull();
     expect(box.querySelector(".arc-event-recap a")).toBeNull();
+  });
+
+  test.each([true, false])("a public card checks older candidates behind cached slides once (edited %s)", async (edited) => {
+    const device = start(archive, { me: ALICE, residents: [HOST, ALICE], now: NOW });
+    device.seed(HOST, {
+      type: "ev/event",
+      key: "ev-bio",
+      to: CITY,
+      at: NOW - 90000,
+      body: { title: "Talk", start: NOW - 80000, end: NOW - 70000, place: "Hall", about: "" },
+    });
+    const slides = articleBytes("en", { sections: [{ slide: 1, t: 0, paragraphs: [{ t: 0, text: "Slide" }] }] });
+    const earlier = edited ? articleBytes("en", { title: "Edited", sections }) : slides;
+    const cached = await device.ctx.files.put(slides, "application/json");
+    const read = device.ctx.files.read.bind(device.ctx.files);
+    const files = vi.spyOn(device.ctx.files, "read").mockImplementation(async (key) => (key === "remote" ? earlier : read(key)));
+    for (const [key, file, at, size] of [
+      ["first", "remote", NOW - 3000, earlier.length],
+      ["latest", cached.cid, NOW - 1000, slides.length],
+    ] as const) {
+      device.seed(HOST, {
+        type: "arc/article",
+        key,
+        to: CITY,
+        at,
+        body: { work: "partial", kind: "recap", event: EV_BIO_REF, lang: "en", title: "Talk", file, size },
+      });
+    }
+    const model = device.model<ArchiveModel>("archive");
+    const source = model.sources.archive;
+    const id = idOf("work:partial");
+    await device.settle();
+    await vi.waitFor(() => expect(source.getSnapshot().blocks.get(id)?.articles?.has("en")).toBe(true));
+    expect(files).not.toHaveBeenCalledWith("remote");
+    const loadArticles = vi.fn(model.loadArticles);
+    const props = {
+      ...recapProps(WORLD),
+      surface: "public" as const,
+      role: "visitor" as const,
+      useArchive: hookOf(source),
+      loadArticles,
+    };
+    const box = mount(<ArchiveRecap {...props} />);
+    expect(box.querySelector(".arc-event-recap a")).toBeNull();
+    await act(async () => {
+      await Promise.all(loadArticles.mock.results.map((r) => r.value));
+      await device.settle();
+    });
+    expect(loadArticles).toHaveBeenCalledExactlyOnceWith([id], "en");
+    expect(files.mock.calls.filter(([k]) => k === "remote")).toHaveLength(1);
+    if (edited) {
+      expect(box.querySelector(".arc-event-recap a h3")?.textContent).toBe("Edited");
+      expect(box.querySelector(".arc-event-recap a")?.getAttribute("href")).toContain("?article=en");
+    } else expect(box.querySelector(".arc-event-recap")).toBeNull();
+    device.dispose();
   });
 
   test("an unreadable translation never replaces the edition that opens in the reader", () => {
