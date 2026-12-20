@@ -1637,3 +1637,20 @@ test("a failed search keeps local matches available and retries without retyping
   expect(box.querySelector(".ar-progress")).toBeNull();
   expect(field.value).toBe("合影");
 });
+
+test("the recording slider seeks with the keyboard, clamps to the recording and stays paused", async () => {
+  const box = await page(`c/${data.EVENT}/b/${data.AUDIO}`);
+  const slider = box.querySelector(".ar-wave") as HTMLElement;
+  async function seek(key: string, seconds: number) {
+    await act(async () => {
+      slider.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    });
+    expect(slider.getAttribute("aria-valuenow")).toBe(String(seconds));
+    expect(box.querySelector("audio")?.paused).toBe(true);
+  }
+  await seek("ArrowRight", 5);
+  await seek("ArrowDown", 0);
+  await seek("End", 125);
+  await seek("ArrowUp", 125);
+  await seek("Home", 0);
+});

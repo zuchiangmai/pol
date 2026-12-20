@@ -912,7 +912,7 @@ function Player({
   const total = Math.max(tp.dur, b.dur);
   const totalSize = tp.parts.reduce((sum, p) => sum + p.size, 0);
   const wave = bars(tp, 140);
-  const at = total ? cur / total : 0;
+  const at = total ? Math.min(1, Math.max(0, cur / total)) : 0;
   const allAudioMissing = tp.parts.length > 0 && tp.parts.every((p) => missingParts.has(p.n));
   const anyAudioMissing = tp.parts.some((p) => missingParts.has(p.n));
   const offline = !face.online();
@@ -1061,14 +1061,29 @@ function Player({
             <span key={mark.key} className="ar-flag" style={{ left: `${(mark.m / total) * 100}%` }} title={clock(mark.m)} />
           ))}
       </div>
-      {/* biome-ignore lint/a11y/useKeyWithClickEvents: as in V0.2, the wave is a slider reached by keyboard; the click is the mouse's way */}
       <div
         className="ar-wave"
         role="slider"
         aria-label={t("Playback position")}
         aria-valuemin={0}
         aria-valuemax={Math.round(total / 1000)}
-        aria-valuenow={Math.round(cur / 1000)}
+        aria-valuenow={Math.round((at * total) / 1000)}
+        aria-valuetext={`${clock(cur)} / ${clock(total)}`}
+        onKeyDown={(e) => {
+          if (e.altKey || e.metaKey || e.ctrlKey) return;
+          const steps: Record<string, number> = {
+            ArrowLeft: cur - 5000,
+            ArrowDown: cur - 5000,
+            ArrowRight: cur + 5000,
+            ArrowUp: cur + 5000,
+            Home: 0,
+            End: total,
+          };
+          const next = steps[e.key];
+          if (typeof next !== "number") return;
+          e.preventDefault();
+          seek(Math.max(0, Math.min(total, next)), playing);
+        }}
         tabIndex={0}
         onClick={(ev) => {
           const r = ev.currentTarget.getBoundingClientRect();
@@ -1086,7 +1101,7 @@ function Player({
         <button
           type="button"
           className="ar-play"
-          disabled={tp.reel !== undefined && !part ? true : undefined}
+          disabled={!part || !playableUrl || missing}
           aria-label={playing ? t("Pause", { $ctx: "Button: pause recording" }) : t("Play")}
           onClick={toggle}
         >
@@ -1095,7 +1110,7 @@ function Player({
         <span className="ar-time">
           <b>{clock(cur)}</b> / {clock(total)}
         </span>
-        <button type="button" className="ar-rate" onClick={speed}>
+        <button type="button" className="ar-rate" disabled={!part || !playableUrl || missing} onClick={speed}>
           {`${rate}×`}
         </button>
       </div>
@@ -1138,7 +1153,12 @@ function Player({
       {tp.segs.length ? (
         <ol className="ar-script">
           {lines.map((s, i) => (
-            <li key={s.t} className={i === now ? "on" : ""} ref={i === now ? onLine : undefined}>
+            <li
+              key={s.t}
+              className={i === now ? "on" : ""}
+              aria-current={i === now ? "true" : undefined}
+              ref={i === now ? onLine : undefined}
+            >
               <button type="button" className="ar-at" onClick={() => seek(s.t)}>
                 {clock(s.t)}
               </button>

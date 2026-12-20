@@ -1,5 +1,6 @@
 import { BulkBar } from "@pol/ui-kit/bulk-bar";
 import { Button } from "@pol/ui-kit/button";
+import { ListChecks, SquareCheck } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { picked } from "./lib/pick.ts";
 import type { ArchiveFace, T } from "./store.ts";
@@ -68,13 +69,12 @@ export function useSelecting(
 }
 
 export function SelectButton({ s, t }: { readonly s: Selecting; readonly t: T }): ReactNode {
-  return s.sel ? (
-    <button type="button" className="btn ar-sel-b" onClick={s.all}>
-      {t("Select All")}
-    </button>
-  ) : (
-    <button type="button" className="btn ar-sel-b" onClick={s.start}>
-      {t("Select", { $ctx: "Button: pick items to make into a poster or minutes" })}
+  const label = s.sel ? t("Select All") : t("Select", { $ctx: "Button: pick items to make into a poster or minutes" });
+  const Icon = s.sel ? SquareCheck : ListChecks;
+  return (
+    <button type="button" className="btn ar-sel-b" aria-label={label} title={label} onClick={s.sel ? s.all : s.start}>
+      <Icon size={18} aria-hidden="true" />
+      <span>{label}</span>
     </button>
   );
 }

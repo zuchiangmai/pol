@@ -357,11 +357,11 @@ function Cell({
       <Unsent pending={!!b.pending} />
     </span>
   );
+  const name = nameOf(b, c, t);
   const tags = b.in.flatMap((x) => {
     const e = x.chan === c?.id ? undefined : w.chans.get(x.chan);
-    return e?.kind === "event" ? [e] : [];
+    return e?.kind === "event" && !(cell.kind === "audio" && e.title === name) ? [e] : [];
   });
-  const name = nameOf(b, c, t);
   const inner = (
     <>
       <Face cell={cell} c={c} tapes={tapes} reports={reports} loadArticles={loadArticles} useFile={useFile} near={near} t={t} />

@@ -368,11 +368,18 @@ test("Demos groups visible, approved materials and recognizes a recording and a 
   const status = () => eventMaterialsOf(archiveCell.getSnapshot()).get(event.ref);
   expect(status()).toEqual({ sources: "other", canUpload: true });
   await vi.waitFor(() => expect(summary()?.querySelector(".arc-kind-image")).toBeTruthy());
+  for (const kind of ["questions", "transcript"] as const) {
+    const title = `Workshop ${kind}`;
+    archiveCell.set({ ...archive, blocks: new Map(archive.blocks).set(item.id, { ...item, kind, title }) });
+    await vi.waitFor(() => expect(summary()?.querySelector(`.arc-kind-${kind}`)).toBeTruthy());
+    expect(frame?.box.querySelector(".arc-agent-organized button")?.textContent).toContain(title);
+  }
   for (const patch of [{ private: true }, { waiting: true }, { may: { ...item.may, see: false } }]) {
     archiveCell.set({ ...archive, blocks: new Map(archive.blocks).set(item.id, { ...item, ...patch }) });
     expect(status()).toEqual({ sources: "empty", canUpload: true });
     await vi.waitFor(() => expect(summary()?.getAttribute("data-empty")).toBe("true"));
     expect(summary()?.querySelector(".arc-kind-image")).toBeNull();
+    expect(frame?.box.querySelector(".arc-agent-organized")?.textContent).toContain("No materials yet");
     archiveCell.set(archive);
     await vi.waitFor(() => expect(summary()?.querySelector(".arc-kind-image")).toBeTruthy());
   }

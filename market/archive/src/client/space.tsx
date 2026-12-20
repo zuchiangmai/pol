@@ -5,7 +5,7 @@ import { Calendar } from "@pol/ui-kit/calendar";
 import { dayText } from "@pol/ui-kit/date-picker";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
-import { Calendar as CalendarIcon, ChevronDown, Lock, Search, Shield, X } from "lucide-react";
+import { Calendar as CalendarIcon, ChevronDown, FolderPlus, Lock, Search, Shield, X } from "lucide-react";
 import { type ReactNode, useDeferredValue, useMemo, useRef, useState } from "react";
 import { type Archive, type Block, type Chan, isCommunityCollection } from "../model.ts";
 import { KindIcon, kindsName, Results } from "./home.tsx";
@@ -440,7 +440,7 @@ export function SpacePage({
           e.preventDefault();
           clearSearch();
         }}
-        placeholder={t("Search")}
+        placeholder={t("Search", { $ctx: "Search field" })}
         aria-label={t("Search items and transcripts")}
         onChange={(e) => type(e.target.value)}
       />
@@ -761,7 +761,7 @@ export function SpacePage({
             {can ? <SelectButton s={select} t={t} /> : null}
             {canNew ? (
               <Button className="ar-new-t" aria-label={t("New Collection")} title={t("New Collection")} onClick={onNew}>
-                <KindIcon k="plus" />
+                <FolderPlus className="ar-ic" aria-hidden="true" />
                 <span>{t("New Collection")}</span>
               </Button>
             ) : null}
