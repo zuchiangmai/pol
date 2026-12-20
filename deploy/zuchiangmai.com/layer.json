@@ -132,6 +132,11 @@
       "disabled": false
     },
     {
+      "op": "disabled",
+      "id": "workflow",
+      "disabled": false
+    },
+    {
       "op": "config",
       "id": "switch",
       "config": {

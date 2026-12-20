@@ -4,7 +4,7 @@ City Board coordinates public replay work for one city. It runs inside the exist
 
 ## Start an isolated pilot
 
-The host bundle leaves the service disabled by default. In an approved development profile, enable the existing agent and venue rows and then the workflow row. Keep host data and provider limits separate from other cities. The existing services retain their own behavior, including venue processing and any editorial work enabled for public events.
+The host bundle leaves the service disabled by default. The preview and production profiles opt in to city work. Release smoke checks turn off the agent, venue and workflow services on the copy of city data to prevent duplicate work. Once the board manages the assigning editor, disabling workflow suspends new assignments. Restore the workflow service and check the editor’s status to resume dispatch. In an approved development profile, enable the existing agent and venue rows and then the workflow row. Keep host data and provider limits separate from other cities. The existing services retain their own behavior, including venue processing and any editorial work enabled for public events.
 
 ```json
 [

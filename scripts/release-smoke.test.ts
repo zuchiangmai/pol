@@ -45,10 +45,12 @@ test("the side host cannot restart Agent work copied from the live data director
   const render = (...flags: string[]) => {
     const args = ["scripts/render-layer.ts", "deploy/zuchiangmai.com/layer.json", values, ...flags];
     const layer = JSON.parse(execFileSync(process.execPath, args, { cwd: ROOT, encoding: "utf8" }));
-    return layer.patches.find((p: { id: string; op: string }) => p.id === "agent" && p.op === "disabled")?.disabled;
+    return ["agent", "venue", "workflow"].map(
+      (id) => layer.patches.find((p: { id: string; op: string }) => p.id === id && p.op === "disabled")?.disabled,
+    );
   };
-  expect(render()).toBe(false);
-  expect(render("--port", "4190", "--data", join(dir, "copy"), "--origin", "http://127.0.0.1:8090")).toBe(true);
+  expect(render()).toEqual([false, false, false]);
+  expect(render("--port", "4190", "--data", join(dir, "copy"), "--origin", "http://127.0.0.1:8090")).toEqual([true, true, true]);
 });
 
 async function host(card: Card & { readonly tagline?: string }, logo: boolean): Promise<string> {

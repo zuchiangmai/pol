@@ -168,6 +168,12 @@ test("workflows, CODEOWNERS, and production nginx enforce environment isolation 
   const prodLayer = readFileSync(join(ROOT, "deploy/zuchiangmai.com/layer.json"), "utf8");
   expect(previewLayer).toContain('"exeBaseVm": "pol-agent-base-preview"');
   expect(prodLayer).not.toContain("pol-agent-base-preview");
+  for (const source of [previewLayer, prodLayer]) {
+    const { patches } = JSON.parse(source);
+    for (const id of ["agent", "venue", "workflow"]) {
+      expect(patches).toContainEqual({ op: "disabled", id, disabled: false });
+    }
+  }
 
   const codeowners = readFileSync(join(ROOT, ".github/CODEOWNERS"), "utf8");
   expect(codeowners).toContain("/.github/workflows/");
