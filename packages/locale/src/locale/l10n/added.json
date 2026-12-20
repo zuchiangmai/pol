@@ -1331,6 +1331,9 @@
   ],
   "events": [
     {
+      "s": "Choose collaborators credited on this event."
+    },
+    {
       "s": "新建活动、报名、签到",
       "ctx": "manifest.about",
       "en": "Create events, sign up and check in"
@@ -13393,6 +13396,9 @@
     }
   ],
   "post": [
+    {
+      "s": "Choose collaborators credited on this post."
+    },
     {
       "s": "Recaps can only be published as an article."
     },
