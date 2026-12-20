@@ -3,9 +3,9 @@ import type { BotSkill } from "./bot-skills.ts";
 export const illustratedWriting: BotSkill = {
   name: "illustrated-writing",
   summary:
-    "Write, revise or translate an illustrated 7:2:1 Recap (Speaker + Editor) or standalone Article (Author) with Sepia prose calibration.",
+    "Write, revise or translate an illustrated 7:2:1 Recap (Speaker, optional human Editor; never credit the city or assistant) or standalone Article (Author) with Sepia prose calibration.",
   steps: [
-    "Use the article brief to route between a 7:2:1 Recap (from a talk, panel, recording or transcript; Speaker + Editor) and a standalone Article (Author), or honor another requested form. Make the phenomenon or evaluation framework the subject first. Open with the core conceptual problem without chronological throat-clearing or slide-turn narration.",
+    "Use the article brief to route between a 7:2:1 Recap (from a talk, panel, recording or transcript; credit the human Speaker, and never credit the city, community name or assistant as Editor) and a standalone Article (Author), or honor another requested form. Make the phenomenon or evaluation framework the subject first. Open with the core conceptual problem without chronological throat-clearing or slide-turn narration.",
     "70% Rigorous knowledge and mechanism: group 4-7 thematic sections by causal dependency through concrete examples. Write continuous article prose: ban Markdown summary tables (| --- |), bold-lead cheat-sheet bullet dumps, transition preambles, closing checklist recaps and monospace code backticks on non-code terms like PCSK9 or N=157.",
     "Write a plain single-clause colon-free title (<= 14 Chinese chars or <= 8 English words; ban two-part colon titles X: A and B / X：A 与 B) plus a separate one-sentence standfirst. Use plain declarative colon-free ## subheads stating each mechanism or bottleneck; ban colon slogans and marketing labels (术语：比喻, 五类对比, 抗衰实战四问, 核心干货).",
     "Strict epistemic grading: state exact study designs, trial phases, sample sizes (N=...), dosages, time windows and baseline deltas. Separate correlation from causation, and animal or preclinical findings from small human safety runs (N=3) and large clinical trials. Append a calm one-line italic disclaimer on clinical, health, legal or financial topics.",
@@ -82,7 +82,7 @@ export const editorialSkills: readonly BotSkill[] = [
       "For writing or revising, read ../illustrated-writing/SKILL.md. Apply the 7:2:1 Recap standard and Sepia calibration, using the closing Q&A to check qualifications and self-corrections. Omit visible timestamps and process memos from reader-facing text.",
       eventPictures,
       'Place each rendered slide figure (mediaPath + slide number, or slide asset) beside the passage it explains with a concise data or mechanism caption, and intersperse 2-3 screen-matched room photos via `{"kind":"image","asset":N}` with omitted caption (zero visible caption on room photos; never re-upload room photos in files). Choose at most one distinct landscape cover (cover:true).',
-      'For bilingual runs, lock the block and image layout 1:1 and deliver both en and zh-Hans editions via pol_deliver_draft (kind post_article, body {workKind:"recap", lang, lead, blocks}, and files for rendered slide PNGs). Never submit a raw manuscript shell. Saving a verified Recap to Archive writes a standalone arc/article (kind recap, Speaker + Editor) without coupling to arc/deck.',
+      'For bilingual runs, lock the block and image layout 1:1 and deliver both en and zh-Hans editions via pol_deliver_draft (kind post_article, body {workKind:"recap", lang, lead, blocks}, and files for rendered slide PNGs). Never submit a raw manuscript shell. Saving a verified Recap to Archive writes a standalone arc/article (kind recap, human Speaker credit; never credit the city or assistant as Editor) without coupling to arc/deck.',
     ],
   },
   {

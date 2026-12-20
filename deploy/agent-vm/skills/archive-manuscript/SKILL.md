@@ -14,7 +14,7 @@ Legacy `@MM:SS #N` deck-bundled manuscripts are retired. `Replay` (synced `Slide
        pol-media-prep align --deck /workspace/work/deck/deck-manifest.json --transcript /workspace/work/transcript/transcript-cues.json --out /workspace/work/aligned.json
        ```
      - Propose `archive.createReplay` (passing `channel`, `slides`, `recording`, `flips`, `end`, and `expect: { slides, pages }`) or `archive.addDeck` + `archive.saveFlips` via `pol_propose_actions` so the owner creates or updates a pure `Replay`.
-2. **`Recap` only (`Speaker` + `Editor`) or standalone `Article` (`Author`)**:
+2. **`Recap` only (`Speaker`, optional human `Editor`; never credit the city or assistant) or standalone `Article` (`Author`)**:
    - Load `/opt/pol-agent/skills/illustrated-article/SKILL.md` (or `.pol/bot-skills/illustrated-writing/SKILL.md` on a personal bot) and follow the unified **7:2:1 pure-article `Recap` + Sepia** writing standard (`body.workKind: "recap"` for talk/panel/transcript Recaps, `body.workKind: "article"` for original essays). Do not propose `archive.createReplay` unless the user also asked for a `Replay`.
    - For public events with a personal assistant, prefer `pol_event_materials` (`draft: { brief, language, subtitleLanguages, allowTranscriptOnly }`) so host audio repair and multimodal `reviewRecap` run automatically; slide-less audio sessions and transcript-only sessions produce standalone `Recap` works (`arc/article`, `kind: "recap"`) without requiring an `arc/deck`.
 3. **Both `Replay` and `Recap` requested**:

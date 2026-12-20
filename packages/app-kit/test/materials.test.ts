@@ -13,6 +13,7 @@ import {
   extractTapeQuotes,
   formatMaterialClock,
   isArticleMaterial,
+  isCitySelfCredit,
   isDeckMaterial,
   isRecapMaterial,
   isReplayMaterial,
@@ -23,6 +24,7 @@ import {
   standIn,
   type Take,
   utf8,
+  withoutCityCreators,
 } from "../src/index.ts";
 import { start } from "../src/testing.ts";
 
@@ -1988,5 +1990,109 @@ test("Replay and Recap lifecycles are 100% independent on hide, drop, mine, and 
   expect(afterSplitHide.archiveMaterials.some((m) => m.ref === `deck:${deckRef}`)).toBe(false);
   expect(afterSplitHide.archiveMaterials.some((m) => m.ref === `work:${workSlug}`)).toBe(true);
 
+  device.dispose();
+});
+
+test("archiveMaterialsUnit strips city self-credits from both arc/article records and coordinator arc/sharer overrides", async () => {
+  const realCity = "did:web:city.example";
+  const speakerDid = "did:web:tom.example";
+  expect(isCitySelfCredit({ did: realCity, roleName: "Editor" }, { did: realCity, label: "Zuzalu ChiangMai" })).toBe(true);
+  expect(
+    isCitySelfCredit({ name: "ZuChiangMai", type: "Organization", roleName: "Editor" }, { did: realCity, label: "Zuzalu ChiangMai" }),
+  ).toBe(true);
+  expect(
+    withoutCityCreators(
+      [
+        { did: speakerDid, name: "Tom Sanderson", type: "Person", roleName: "Speaker" },
+        { name: "ZuChiangMai", type: "Organization", roleName: "Editor" },
+        { did: realCity, roleName: "Editor" },
+      ],
+      { did: realCity, label: "Zuzalu ChiangMai" },
+    ),
+  ).toEqual([{ did: speakerDid, name: "Tom Sanderson", type: "Person", roleName: "Speaker" }]);
+
+  const device = start(dummyApp, {
+    me: ADA,
+    city: realCity,
+    label: "Zuzalu ChiangMai",
+    residents: [ADA, speakerDid, COORD],
+    roles: ["coordinator"],
+    now: NOW,
+  });
+  device.office("coordinator", [COORD]);
+  const evRef = `${HOST}~ev-red-light`;
+  device.seed(HOST, {
+    type: "ev/event",
+    key: "ev-red-light",
+    to: realCity,
+    at: NOW - 100_000,
+    body: {
+      title: "Red Light Therapy Talk",
+      start: NOW - 90_000,
+      end: NOW - 80_000,
+      tz: "UTC",
+      place: "Hall",
+      about: "",
+    },
+  });
+  device.seed(COORD, { type: "ev/review", key: evRef, to: realCity, at: NOW - 95_000, body: { ok: true } });
+  const artCid = Cid.of(RAW, utf8("recap-json"));
+  const workSlug = "red-light-dosing-boundaries";
+  const workKey = `work:${workSlug}`;
+  device.seed(realCity, {
+    type: "arc/article",
+    key: `${workSlug}:zh-Hans`,
+    to: realCity,
+    at: NOW - 20_000,
+    body: {
+      kind: "recap",
+      work: workSlug,
+      event: evRef,
+      title: "红光剂量边界",
+      lang: "zh-Hans",
+      file: artCid.toString(),
+      size: 10,
+      creator: [
+        { did: speakerDid, name: "Tom Sanderson", type: "Person", roleName: "Speaker" },
+        { name: "ZuChiangMai", type: "Organization", roleName: "Editor" },
+      ],
+    },
+  });
+  device.seed(COORD, {
+    type: "arc/sharer",
+    key: archiveCreatorKey(workKey),
+    to: realCity,
+    at: NOW - 30_000,
+    body: {
+      credits: {
+        creator: [
+          { did: speakerDid, name: "Tom Sanderson", type: "Person", roleName: "Speaker" },
+          { name: "ZuChiangMai", type: "Organization", roleName: "Editor" },
+        ],
+      },
+    },
+  });
+  device.seed(COORD, {
+    type: "arc/sharer",
+    key: archiveCreatorKey(`${realCity}~${workSlug}:zh-Hans`, true),
+    to: realCity,
+    at: NOW - 10_000,
+    body: {
+      credits: {
+        creator: [
+          { did: speakerDid, name: "Tom Sanderson", type: "Person", roleName: "Speaker" },
+          { name: "ZuChiangMai", type: "Organization", roleName: "Editor" },
+        ],
+      },
+    },
+  });
+  await device.settle();
+
+  const resolved = checkUnit(archiveMaterialsUnit(realCity), device.records()).resolve(device.ctx.city.now(), undefined, {
+    publicOnly: true,
+  });
+  const recap = resolved.archiveMaterials.find((m) => m.ref === workKey);
+  expect(recap?.creator).toEqual([{ did: speakerDid, name: "Tom Sanderson", type: "Person", roleName: "Speaker" }]);
+  expect(recap?.article?.articles[0]?.creator).toEqual([{ did: speakerDid, name: "Tom Sanderson", type: "Person", roleName: "Speaker" }]);
   device.dispose();
 });

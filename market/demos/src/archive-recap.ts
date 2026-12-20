@@ -16,6 +16,7 @@ import {
   FileMaterials,
   type Happening,
   type Infer,
+  isCitySelfCredit,
   isCreatorDid,
   type Manuscript,
   type ManuscriptPara,
@@ -325,6 +326,7 @@ export function buildRecapCreators(opts: {
     const cleanDid = person.did && isCreatorDid(person.did) ? person.did : undefined;
     const cleanName = person.name?.trim().slice(0, 160);
     if (!cleanDid && !cleanName) return;
+    if (isCitySelfCredit({ ...(cleanDid ? { did: cleanDid } : {}), ...(cleanName ? { name: cleanName } : {}) }, view)) return;
     const roleName = person.roleName ?? CREATOR_ROLE_LABELS.speaker;
     const subjectKey = cleanDid ? `${resolveCityDid(view, cleanDid)}\0${roleName}` : `name:${cleanName}\0${roleName}`;
     if (seen.has(subjectKey)) return;
@@ -355,7 +357,7 @@ export function buildRecapCreators(opts: {
       add({ name, roleName: CREATOR_ROLE_LABELS.speaker });
     }
   }
-  if (isCreatorDid(me)) {
+  if (isCreatorDid(me) && !isCitySelfCredit({ did: me }, view)) {
     add({ did: me, roleName: CREATOR_ROLE_LABELS.editor });
   }
   return CreatorList.is(out) ? out : [];

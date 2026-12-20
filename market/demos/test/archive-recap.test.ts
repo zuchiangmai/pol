@@ -1,6 +1,7 @@
 import { cell, derive, recapBlockId } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
+import { buildRecapCreators } from "../src/archive-recap.ts";
 import { projectChat, selectedDraft } from "../src/chat.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
@@ -903,6 +904,29 @@ test("foreground chat Recap preserves empty photo captions, slide figure helpers
       kind: "article",
       creator: [{ did: expect.any(String), roleName: "Author" }],
     });
+  } finally {
+    device.dispose();
+  }
+});
+
+test("buildRecapCreators omits Editor self-credits when signed by the city itself", () => {
+  const device = start(demos, {
+    city,
+    label: "ZuChiangMai",
+    me: city,
+    residents: [me],
+    roles: ["coordinator"],
+    now,
+    offline: true,
+  });
+  try {
+    const view = device.ctx.city.now();
+    const creators = buildRecapCreators({
+      view,
+      me: city,
+      explicitSpeakers: ["Tom Sanderson"],
+    });
+    expect(creators).toEqual([{ name: "Tom Sanderson", roleName: "Speaker" }]);
   } finally {
     device.dispose();
   }

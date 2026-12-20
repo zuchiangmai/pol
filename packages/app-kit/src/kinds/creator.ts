@@ -107,6 +107,57 @@ export type CreatorCredits = Infer<typeof CreatorCredits>;
 
 type Bindings = Pick<CityView, "seatDids">;
 
+export interface CityCreditScope extends Pick<CityView, "seatDids"> {
+  readonly did?: string | undefined;
+  readonly label?: string | undefined;
+  readonly names?: readonly (string | undefined)[] | undefined;
+}
+
+function compactCityCreditToken(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_.-]+/g, "");
+}
+
+function cityNameTokens(city: CityCreditScope): Set<string> {
+  const tokens = new Set<string>();
+  const add = (raw: string | undefined) => {
+    if (!raw) return;
+    const token = compactCityCreditToken(raw);
+    if (!token) return;
+    tokens.add(token);
+    if (token.startsWith("zuzalu") && token.length > 6) {
+      tokens.add(`zu${token.slice(6)}`);
+    } else if (token.startsWith("zu") && !token.startsWith("zuzalu") && token.length > 2) {
+      tokens.add(`zuzalu${token.slice(2)}`);
+    }
+  };
+  add(city.label);
+  for (const name of city.names ?? []) add(name);
+  return tokens;
+}
+
+export function isCitySelfCredit(person: Creator, city: CityCreditScope): boolean {
+  const cityDid = city.did?.trim();
+  if (person.did !== undefined) {
+    const trimmed = person.did.trim();
+    if (trimmed !== "") {
+      return Boolean(cityDid && resolveCityDid(city, trimmed) === cityDid);
+    }
+  }
+  if (!person.name) return false;
+  const tokens = cityNameTokens(city);
+  if (tokens.size === 0) return false;
+  return tokens.has(compactCityCreditToken(person.name));
+}
+
+export function withoutCityCreators(creator: readonly Creator[] | undefined, city: CityCreditScope): readonly Creator[] | undefined {
+  if (!creator?.length) return undefined;
+  const filtered = creator.filter((person) => !isCitySelfCredit(person, city));
+  return filtered.length > 0 ? filtered : undefined;
+}
+
 export function creatorMatches(creator: readonly Creator[] | undefined, did: string, city: Bindings): boolean {
   const target = resolveCityDid(city, did);
   return !!target && !!creator?.some((p) => p.did !== undefined && resolveCityDid(city, p.did) === target);

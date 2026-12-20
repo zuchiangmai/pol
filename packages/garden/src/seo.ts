@@ -2,6 +2,7 @@ import {
   type Creator,
   classifyCreatorRole,
   cleanManuscript,
+  isCitySelfCredit,
   isCreditUrl,
   type Manuscript,
   normalizeCreatorRoleLabel,
@@ -62,6 +63,7 @@ export interface CreditedWorkSummary {
 
 export interface SeoCityContext {
   readonly site?: string;
+  readonly cityDid?: string;
   readonly cityName: string;
   readonly cityTagline: string;
   readonly cityAbout: string;
@@ -213,14 +215,17 @@ export function resolveWorkCredits(options: {
   readonly city?: SeoCityContext;
 }): readonly ResolvedCreditEntry[] {
   const { creators, defaultRole, authorDid, authorNameOverride, city } = options;
+  const cityScope = city ? { did: city.cityDid, label: city.cityName } : undefined;
   const out: ResolvedCreditEntry[] = [];
   for (const c of creators ?? []) {
+    if (cityScope && isCitySelfCredit(c, cityScope)) continue;
     const roleKind = classifyCreatorRole(c.roleName, defaultRole);
     const roleLabel = normalizeCreatorRoleLabel(c.roleName, defaultRole) ?? "Author";
     const resolved = c.did && city ? city.resolvePerson(c.did) : undefined;
     const handle = resolved?.handle;
     const displayName = (c.name ?? "").trim() || resolved?.name || (handle ? `@${handle}` : "");
     if (!displayName) continue;
+    if (!c.did && cityScope && isCitySelfCredit({ name: displayName }, cityScope)) continue;
     const externalUrl = !handle && c.url && isCreditUrl(c.url) ? c.url : undefined;
     out.push({
       roleKind,
@@ -231,11 +236,11 @@ export function resolveWorkCredits(options: {
       entityType: c.type === "Organization" ? "Organization" : "Person",
     });
   }
-  if (out.length === 0 && authorDid) {
+  if (out.length === 0 && authorDid && (!city?.cityDid || authorDid !== city.cityDid)) {
     const resolved = city?.resolvePerson(authorDid);
     const handle = resolved?.handle;
     const displayName = (authorNameOverride ?? "").trim() || resolved?.name || (handle ? `@${handle}` : "");
-    if (displayName) {
+    if (displayName && !(cityScope && isCitySelfCredit({ name: displayName }, cityScope))) {
       out.push({
         roleKind: "author",
         roleLabel: "Author",

@@ -21,7 +21,7 @@ import {
   v02FromHeld,
 } from "@pol/app-kit/kinds";
 import type { PageAlternate, SitemapEntry } from "@pol/city-head/head";
-import { type CityView, citySeatMaps } from "@pol/contract/city";
+import { CITY_CARD_KEY, CITY_CARD_TYPE, type CityView, cardOf, citySeatMaps } from "@pol/contract/city";
 import type { HeldRecord } from "@pol/contract/records";
 import { recordCodeMap, recordSlug, resolveRecordSlug, titleSlug } from "@pol/contract/routes";
 import type { PersonStore, Storage } from "@pol/host";
@@ -75,6 +75,7 @@ export function isPublicPreviewRecordType(type: string): boolean {
     type === "v02/link" ||
     type === "city/role" ||
     type === "city/invite" ||
+    type === CITY_CARD_TYPE ||
     type.startsWith("seat/")
   );
 }
@@ -104,10 +105,17 @@ export interface PublicIndex {
 export function buildPublicIndex(storage: Storage, city: string, cityState: CityState, terms: readonly OfficeTerm[]): PublicIndex {
   const unit = archiveMaterialsUnit(city, city, true);
   let state = unit.init();
+  let cityLabel = "";
   for (const store of storage.holders({ to: city })) {
     for (const { cid, header } of store.select({ to: city })) {
       if (!isPublicPreviewRecordType(header.type)) continue;
-      const rec: HeldRecord = { cid, header, body: bodyOf(store, header) };
+      const body = bodyOf(store, header);
+      if (header.by === city && header.type === CITY_CARD_TYPE && header.key === CITY_CARD_KEY) {
+        const cardName = cardOf(body)?.name.trim();
+        if (cardName) cityLabel = cardName;
+        continue;
+      }
+      const rec: HeldRecord = { cid, header, body };
       state = unit.apply(state, rec);
     }
   }
@@ -115,7 +123,7 @@ export function buildPublicIndex(storage: Storage, city: string, cityState: City
     [...cityState.roles].filter(([, roles]) => roles.has(role)).map(([did]) => did);
   const view: CityView = {
     did: city,
-    label: "",
+    label: cityLabel,
     me: undefined,
     resident: false,
     roles: [],

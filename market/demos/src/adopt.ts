@@ -13,6 +13,7 @@ import {
   detectArticleLang,
   FileMaterials,
   hashCommandInput,
+  isCitySelfCredit,
   isCreatorDid,
   local,
   type Manuscript,
@@ -565,11 +566,12 @@ async function storeArticleJson(
 async function buildPublicationArticleTargets(opts: {
   readonly publication: Publication;
   readonly figures: ArchivePublication["figures"];
+  readonly city: CityView;
   readonly files: AppServices["files"] | undefined;
   readonly me: string;
   readonly prefix: string;
 }): Promise<PreparedTarget[] | undefined> {
-  const { publication, figures, files, me, prefix } = opts;
+  const { publication, figures, city, files, me, prefix } = opts;
   const captionBySlide = new Map<number, string>();
   for (const b of publication.blocks) {
     if (b.kind === "image" && b.slide && b.caption && !captionBySlide.has(b.slide)) {
@@ -652,7 +654,7 @@ async function buildPublicationArticleTargets(opts: {
           },
         }
       : {}),
-    ...(isCreatorDid(me) ? { creator: [{ did: me, roleName: CREATOR_ROLE_LABELS.author }] } : {}),
+    ...(isCreatorDid(me) && !isCitySelfCredit({ did: me }, city) ? { creator: [{ did: me, roleName: CREATOR_ROLE_LABELS.author }] } : {}),
     lang: publication.lang,
     file: stored.cid,
     size: stored.size,
@@ -875,7 +877,7 @@ async function buildStandalonePostArticleTargets(opts: {
   const happening = isRecap && spec.eventRef ? await resolveEventHappeningFromStore(store, city, city.did, spec.eventRef) : undefined;
   const creators: readonly Creator[] = isRecap
     ? buildRecapCreators({ view: city, me, event: happening, explicitSpeakers: spec.speakers })
-    : isCreatorDid(me)
+    : isCreatorDid(me) && !isCitySelfCredit({ did: me }, city)
       ? [{ did: me, roleName: CREATOR_ROLE_LABELS.author }]
       : [];
   const body: DeckArticle = {
@@ -1198,7 +1200,9 @@ export async function adoptDeliverable(input: {
             postMetaPatch = {
               workKind: "article",
               ...langPatch,
-              ...(isCreatorDid(me) ? { creator: [{ did: me, roleName: CREATOR_ROLE_LABELS.author }] } : {}),
+              ...(isCreatorDid(me) && !isCitySelfCredit({ did: me }, city)
+                ? { creator: [{ did: me, roleName: CREATOR_ROLE_LABELS.author }] }
+                : {}),
             };
           }
         }
@@ -1233,6 +1237,7 @@ export async function adoptDeliverable(input: {
           ? await buildPublicationArticleTargets({
               publication,
               figures,
+              city,
               files: input.files,
               me,
               prefix,
