@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { basename, join, posix } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
-import type { AssistantMessage, ImageContent, TextContent, UserMessage } from "@earendil-works/pi-ai";
+import type { ImageContent, TextContent, UserMessage } from "@earendil-works/pi-ai";
 import type { CodemodeSandboxBase } from "@earendil-works/pi-codemode";
 import {
   AssistantEntry,
@@ -13,15 +13,12 @@ import {
   defineExtension,
   type EntryId,
   Harness,
-  MemoryStorage,
-  type Storage as PiStorage,
   ProviderDoc,
   type Registry,
   type TaskId,
   type ToolExecutionResult,
   type ToolRegistration,
 } from "@earendil-works/pi-durable";
-import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import {
   ARCHIVE_TEXT_LIMIT,
   automaticArticle,
@@ -82,6 +79,7 @@ import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { editorialInstructions, editorialSkills, pressSkill, writingSkill } from "./editorial-skills.ts";
 import { type GardenTurn, gardenHarnessAccess, markGardenRevisionIfSelected, snapshotGardenDoc } from "./garden-direction.ts";
 import { AgentInterruption, modelInterruption, serviceInterruption } from "./interruption.ts";
+import { extractAssistantText, isPrivateMemoryTool } from "./ledger.ts";
 import { isSyntheticToolImageMessage } from "./memory-revisions.ts";
 import { EMPTY_MEMORY_MARKDOWN, isValidSkillSlug, normalizeSkillSlug, renderBotSkillMarkdown } from "./muse-memory.ts";
 import { deferredExecutionEnv, openSandboxExecutionEnv, type TeamWorkspaceScope, WORKSPACE_ROOT } from "./pi-env.ts";
@@ -541,16 +539,6 @@ function queuedInput(
   };
 }
 
-function extractAssistantText(msg: AssistantMessage): string {
-  const parts: string[] = [];
-  for (const block of msg.content) {
-    if (block.type === "text" && block.text.length > 0) {
-      parts.push(block.text);
-    }
-  }
-  return parts.join("\n").trim();
-}
-
 function isPublicHttpsUrl(raw: string | undefined): string | undefined {
   if (!raw) return undefined;
   try {
@@ -575,11 +563,6 @@ function normalizeToolWorkspaceRelPath(rawPath: unknown): string | undefined {
   if (abs === WORKSPACE_ROOT) return ".";
   if (!abs.startsWith(`${WORKSPACE_ROOT}/`)) return undefined;
   return abs.slice(WORKSPACE_ROOT.length + 1);
-}
-
-function isPrivateMemoryTool(name: string): boolean {
-  const bare = name.startsWith("pol_") ? name.slice(4) : name;
-  return bare === "personal_memory";
 }
 
 function redactPrivateToolApprovalInput(argsObj: Record<string, unknown>): string {
@@ -675,7 +658,6 @@ export class AgentRunner {
   private readonly now: () => number;
   private readonly customClock: boolean;
 
-  private piStorage: PiStorage | undefined;
   private piRegistry: Registry | undefined;
   private codemodeSandbox: CodemodeSandboxBase | undefined;
   private harness: Harness | undefined;
@@ -697,9 +679,15 @@ export class AgentRunner {
   private readonly pendingAborts = new Map<string, Promise<void>>();
   private readonly liveSteerChains = new Map<string, Promise<void>>();
   private readonly pendingSteerUiLangs = new Map<string, Array<{ readonly text: string; readonly uiLang: string }>>();
-  private readonly deferredTurns = new Map<string, QueuedTurn>();
-  private readonly deferredBgTriggers = new Map<string, BackgroundBotTrigger[]>();
-  private retryPollTimer: ReturnType<typeof setInterval> | undefined;
+  private readonly retries = new Map<
+    string,
+    {
+      at: number;
+      timer: ReturnType<typeof setTimeout>;
+      turn: QueuedTurn | undefined;
+      triggers: BackgroundBotTrigger[] | undefined;
+    }
+  >();
   private readonly disposeCallbacks: Array<() => void> = [];
   private pumpPromise: Promise<void> | undefined;
   private disposed = false;
@@ -749,16 +737,10 @@ export class AgentRunner {
       this.attachments.deleteJob(job);
     });
     this.store.recoverRunning(this.city, bootNow);
-    const queuedOnDisk = this.store.listQueuedJobs(this.city);
-    for (const q of queuedOnDisk) {
-      const current = this.store.getJob(q.id);
-      if (current?.state === "queued" && !this.queue.some((item) => item.jobId === q.id) && !this.active.has(q.id)) {
-        if (current.retryAt > bootNow) continue;
-        this.enqueueTurn(this.reconstructQueuedTurnFromDisk(current));
-      }
+    for (const job of this.store.listQueuedJobs(this.city)) {
+      if (job.retryAt > bootNow) this.scheduleRetry(job.id, job.retryAt);
+      else this.enqueueTurn(this.reconstructQueuedTurnFromDisk(job));
     }
-    this.retryPollTimer = setInterval(() => this.pollDeferredRetries(), 1_000);
-    this.retryPollTimer.unref?.();
   }
 
   private queuePendingSteerUiLang(jobId: string, text: string, uiLang: string | undefined): void {
@@ -863,32 +845,43 @@ export class AgentRunner {
     };
   }
 
-  private pollDeferredRetries(): void {
-    if (this.disposed || this.shuttingDown) return;
-    for (const [jobId, bgs] of this.deferredBgTriggers) {
-      const current = this.store.getJob(jobId);
-      if (!current || current.state === "done" || current.state === "failed" || current.state === "stopped") {
-        this.deferredBgTriggers.delete(jobId);
-        this.deferredTurns.delete(jobId);
-        if (current) {
-          for (const bg of bgs) bg.onComplete?.(jobId, current.state);
-        }
-      }
+  private scheduleRetry(id: string, at: number, turn?: QueuedTurn, triggers = turn?.bgTriggers): void {
+    this.cancelRetry(id);
+    const timer = setTimeout(() => this.retry(id), Math.max(0, at - this.now()));
+    timer.unref?.();
+    this.retries.set(id, { at, timer, turn, triggers });
+  }
+
+  private cancelRetry(id: string) {
+    const retry = this.retries.get(id);
+    if (retry) {
+      clearTimeout(retry.timer);
+      this.retries.delete(id);
     }
-    const now = this.now();
-    for (const q of this.store.listQueuedJobs(this.city)) {
-      if (q.state !== "queued" || q.retryAt <= 0 || q.retryAt > now) continue;
-      if (this.active.has(q.id) || this.queue.some((item) => item.jobId === q.id)) continue;
-      const saved = this.deferredTurns.get(q.id) ?? this.reconstructQueuedTurnFromDisk(q);
-      this.deferredTurns.delete(q.id);
-      const bgs = this.deferredBgTriggers.get(q.id);
-      this.deferredBgTriggers.delete(q.id);
-      const primaryBg = bgs?.[0] ?? saved.bgTrigger;
-      this.enqueueTurn({
-        ...saved,
-        ...(primaryBg ? { bgTrigger: primaryBg } : {}),
-      });
+    return retry;
+  }
+
+  private retry(id: string): void {
+    const retry = this.cancelRetry(id);
+    if (!retry || this.disposed || this.shuttingDown) return;
+    const job = this.store.getJob(id);
+    if (!job) return;
+    const { turn, triggers } = retry;
+    if (job.state === "done" || job.state === "failed" || job.state === "stopped") {
+      for (const trigger of triggers ?? []) trigger.onComplete?.(id, job.state);
+      return;
     }
+    if (job.state !== "queued" || this.active.has(id)) {
+      if (triggers?.some((bg) => bg.onComplete) || job.state === "queued") this.scheduleRetry(id, this.now() + 1000, turn, triggers);
+      return;
+    }
+    if (job.retryAt > this.now()) {
+      this.scheduleRetry(id, job.retryAt, turn, triggers);
+      return;
+    }
+    if (!job.retryAt || this.queue.some((q) => q.jobId === id)) return;
+    const saved = turn ?? this.reconstructQueuedTurnFromDisk(job);
+    this.enqueueTurn(triggers?.[0] ? { ...saved, bgTrigger: triggers[0], bgTriggers: triggers } : saved);
   }
 
   private resolveSlotContextWindow(slot: AiSlot): number | undefined {
@@ -1031,11 +1024,13 @@ export class AgentRunner {
     for (const item of this.queue) {
       if (item.payer === payer) payerInFlight += 1;
     }
-    for (const item of this.deferredTurns.values()) {
-      if (item.payer === payer) payerInFlight += 1;
+    let deferred = 0;
+    for (const { turn } of this.retries.values()) {
+      if (!turn) continue;
+      deferred++;
+      if (turn.payer === payer) payerInFlight += 1;
     }
-    const totalInFlight =
-      [...this.active.values()].filter((r) => !r.parkedForApproval).length + this.queue.length + this.deferredTurns.size;
+    const totalInFlight = [...this.active.values()].filter((r) => !r.parkedForApproval).length + this.queue.length + deferred;
     const maxPerPersonQueue = Math.max(5, maxPerPerson * 5);
     const maxTotalQueue = Math.max(5, maxRunning * 5);
     if (payerInFlight >= maxPerPersonQueue || totalInFlight >= maxTotalQueue) {
@@ -1652,7 +1647,7 @@ export class AgentRunner {
           results.push({ status: "failed" });
           continue;
         }
-        const msg = await this.latestAssistantMessage(harness, sub, undefined, ctx);
+        const msg = (await this.latestReply(sub, undefined, ctx))?.message;
         if (!msg) {
           results.push({ status: "aborted" });
           continue;
@@ -1710,7 +1705,7 @@ export class AgentRunner {
         if (settled.status !== "done" || settled.answer === undefined) {
           return { status: signal?.aborted ? "aborted" : "failed" };
         }
-        const msg = await this.latestAssistantMessage(harness, sub, settled.answer, ctx);
+        const msg = (await this.latestReply(sub, settled.answer, ctx))?.message;
         const text = msg ? extractAssistantText(msg) : "";
         return text ? { status: "completed", result: text } : { status: "failed" };
       } catch {
@@ -2362,24 +2357,14 @@ export class AgentRunner {
         invoke: async (req) => {
           const convNum = req.sessionId ? Number(req.sessionId) : Number.NaN;
           const jobId = Number.isFinite(convNum) ? this.convToJob.get(convNum) : req.sessionId;
-          if (jobId) {
-            return this.callModelForJob(jobId, req);
-          }
-          return this.invokeRawModel(req);
+          if (!jobId || !this.active.has(jobId) || this.store.getJob(jobId)?.state !== "running")
+            throw new SvcFailure("closed", "This task is no longer running.");
+          return this.callModelForJob(jobId, req);
         },
       });
 
-      const piStorage = this.store.root
-        ? await (() => {
-            const dir = join(this.store.root, "agent");
-            mkdirSync(dir, { recursive: true });
-            return openNodeSqliteStorage(join(dir, "durable.sqlite"));
-          })()
-        : new MemoryStorage();
-      this.piStorage = piStorage;
-
       const harness = await Harness.open(
-        piStorage,
+        await this.store.openDurableStorage(),
         {
           models,
           registry,
@@ -2736,7 +2721,10 @@ export class AgentRunner {
                 visible = true;
                 timing?.mark("draft");
               }
-              if (visible && activeScope) activeScope.streamDraft = draft;
+              if (visible && activeScope) {
+                activeScope.streamDraft = draft;
+                this.store.notifyChange(jobId);
+              }
             }
             req.onDelta?.(delta);
           },
@@ -3189,7 +3177,7 @@ export class AgentRunner {
       ...(entryId !== undefined ? { entryId } : {}),
       plan: job.plan,
       deliverables: job.deliverables,
-      ...(job.text !== undefined ? { text: job.text } : {}),
+      ...(job.textRef ? { textRef: job.textRef } : job.text !== undefined ? { text: job.text } : {}),
       workspaceArchive,
       ...(workspaceSeq === undefined ? { workspaceUnavailable: true } : !workspaceArchive ? { workspaceSeq } : {}),
     });
@@ -4090,26 +4078,15 @@ export class AgentRunner {
     return out;
   }
 
-  private async latestAssistantMessage(
-    harness: Harness,
-    conv: Conversation,
-    entryId?: EntryId,
-    ctx = BACKGROUND_CONTEXT,
-  ): Promise<AssistantMessage | undefined> {
-    if (entryId !== undefined) {
-      const entry = await harness.commit((tx) => tx.entry(entryId), ctx);
-      const first = entry?.model?.[0];
-      if (first && first.role === "assistant") return first;
-    }
-    const view = await conv.context(ctx);
-    for (let i = view.messages.length - 1; i >= 0; i--) {
-      const msg = view.messages[i];
-      if (msg && msg.role === "assistant") return msg;
-    }
-    const page = await conv.entries({}, 10, undefined, ctx);
-    for (const entry of page.items) {
-      const first = entry.model?.[0];
-      if (first && first.role === "assistant") return first;
+  private async latestReply(conv: Conversation, entryId?: EntryId, ctx = BACKGROUND_CONTEXT) {
+    const entries =
+      entryId === undefined
+        ? await conv.entries({}, 10, undefined, ctx)
+        : await conv.entries({ minEntryId: entryId, maxEntryId: entryId }, 1, undefined, ctx);
+    for (const entry of entries.items) {
+      const message = entry.model?.[0];
+      if (AssistantEntry.is(entry) && message?.role === "assistant")
+        return { message, ref: { conversationId: Number(entry.conversationId), entryId: Number(entry.id) } };
     }
     return undefined;
   }
@@ -4979,7 +4956,7 @@ export class AgentRunner {
     delegated = false,
   ) {
     const active = this.active.get(job.id);
-    const queued = !active ? (this.queue.find((q) => q.jobId === job.id) ?? this.deferredTurns.get(job.id)) : undefined;
+    const queued = !active ? (this.queue.find((q) => q.jobId === job.id) ?? this.retries.get(job.id)?.turn) : undefined;
     const resuming = (active?.source ?? queued)?.isResume;
     const ev = this.store.appendEvent(
       job.id,
@@ -5411,9 +5388,7 @@ export class AgentRunner {
       queuedBg = this.queue[idx]?.bgTrigger;
       this.queue.splice(idx, 1);
     }
-    this.deferredTurns.delete(job.id);
-    const deferredBgs = this.deferredBgTriggers.get(job.id);
-    this.deferredBgTriggers.delete(job.id);
+    const deferredBgs = this.cancelRetry(job.id)?.triggers;
     this.pendingSteerUiLangs.delete(job.id);
     const activeTurn = this.active.get(job.id);
     const activeScope = this.scopeOf(activeTurn);
@@ -5475,10 +5450,9 @@ export class AgentRunner {
     return { job: job.id, state: "stopped" };
   }
 
-  get(asker: string, jobId: string, after = 0): { readonly job: AgentJobRow; readonly events: readonly AgentEventRow[] } {
+  get(asker: string, jobId: string, after = 0) {
     const job = this.requireAccessible(asker, jobId);
-    const events = this.store.eventsAfter(job.id, Math.max(0, Math.trunc(after)));
-    return { job, events };
+    return this.store.transcript(job, Math.max(0, Math.trunc(after)));
   }
 
   list(asker: string, limit = 20, requestedOwner?: string, bot?: string): readonly AgentJobRow[] {
@@ -5614,13 +5588,13 @@ export class AgentRunner {
       return { job: job.id, state: "queued", restoredSeq: seq };
     }
 
-    const completed = Boolean(snap?.text?.trim());
+    const completed = Boolean(snap?.textRef || snap?.text?.trim());
     const state: AgentJobState = completed ? "done" : "stopped";
     this.store.transaction(() => {
       this.store.updateJob(job.id, {
         state,
         ...(nextConversationId !== undefined ? { conversationId: nextConversationId } : {}),
-        text: snap?.text ?? null,
+        text: snap?.textRef ?? snap?.text ?? null,
         stopReason: completed ? null : "restored",
         error: null,
         pending: null,
@@ -5667,12 +5641,12 @@ export class AgentRunner {
   }
 
   private updateTurnContext(jobId: string, context: TurnContext): void {
-    const turn = this.active.get(jobId)?.source ?? this.queue.find((item) => item.jobId === jobId) ?? this.deferredTurns.get(jobId);
+    const turn = this.active.get(jobId)?.source ?? this.queue.find((item) => item.jobId === jobId) ?? this.retries.get(jobId)?.turn;
     if (turn?.directOwnerTurn) turn.context = context;
   }
   private suppressPersonalChoices(jobId: string): void {
     const queued = this.queue.find((item) => item.jobId === jobId);
-    for (const turn of [this.active.get(jobId)?.source, queued, this.deferredTurns.get(jobId)]) {
+    for (const turn of [this.active.get(jobId)?.source, queued, this.retries.get(jobId)?.turn]) {
       if (turn) {
         turn.directOwnerTurn = false;
         turn.directOwnerResume = false;
@@ -5994,14 +5968,6 @@ export class AgentRunner {
             const retryAt = this.now() + delayMs;
             const bgs = item.bgTriggers ?? [];
             const isRoutine = currentForRetry.queuedRoutine || bgs.some((b) => b.kind === "routine");
-            const mergedSteers = [...(item.extraSteers ?? [])];
-            this.deferredTurns.set(job.id, {
-              ...item,
-              ...(mergedSteers.length > 0 ? { extraSteers: mergedSteers } : {}),
-            });
-            if (bgs.length > 0) {
-              this.deferredBgTriggers.set(job.id, [...bgs]);
-            }
             this.store.updateJob(job.id, {
               state: "queued",
               capacityAttempts: attempt + 1,
@@ -6010,6 +5976,7 @@ export class AgentRunner {
               ...(err instanceof SandboxCapacityError ? { error: DEFERRED_CAPACITY_ERROR } : {}),
               updatedAt: this.now(),
             });
+            this.scheduleRetry(job.id, retryAt, item);
             return;
           }
           throw connectionTimeout
@@ -6041,19 +6008,22 @@ export class AgentRunner {
       activeTurn.conv = conv;
       const ctx = withAbortSignal(activeTurn.controller.signal, BACKGROUND_CONTEXT);
       let verifiedEntryId: number | undefined;
-      let latestEntryId: number | undefined;
       let observation: Awaited<ReturnType<Harness["observeConversation"]>> | undefined;
       const attachObservation = async (targetConv: Conversation) => {
         observation?.detach();
+        verifiedEntryId = undefined;
         let maxProjectedEntryId = 0;
         const obs = await harness.observeConversation(
           targetConv.id,
           {
             advance: (call) => {
               if (call.kind !== "value") return;
-              for (const entry of call.value.entries) {
+              const { entries } = call.value;
+              const start = entries.findLastIndex((entry) => Number(entry.id) <= maxProjectedEntryId) + 1;
+              for (let i = start; i < entries.length; i++) {
+                const entry = entries[i];
+                if (!entry) continue;
                 const numericId = Number(entry.id);
-                if (numericId <= maxProjectedEntryId) continue;
                 maxProjectedEntryId = numericId;
                 if (!AssistantEntry.is(entry)) continue;
                 const msg = entry.model?.[0];
@@ -6068,7 +6038,7 @@ export class AgentRunner {
                 const calls = msg.content.filter((b) => b.type === "toolCall");
                 const rawText = extractAssistantText(msg);
                 const at = this.now();
-                latestEntryId = numericId;
+                const durableConversation = Number(targetConv.id);
                 const basePayload = {
                   entryId: numericId,
                   step: current.stepsUsed,
@@ -6078,7 +6048,7 @@ export class AgentRunner {
                 if (calls.length > 0) {
                   verifiedEntryId = undefined;
                   if (rawText.length > 0) {
-                    this.store.appendEvent(job.id, "assistant", { ...basePayload, text: rawText, calls: calls.length }, at);
+                    this.store.appendEvent(job.id, "assistant", { ...basePayload, durableConversation, calls: calls.length }, at);
                   }
                   for (const tc of calls) {
                     if (tc.type !== "toolCall") continue;
@@ -6089,7 +6059,7 @@ export class AgentRunner {
                         step: basePayload.step,
                         callId: tc.id,
                         tool: tc.name,
-                        input: isPrivateMemoryTool(tc.name) ? {} : tc.arguments,
+                        ...(isPrivateMemoryTool(tc.name) ? { input: {} } : { durableConversation, entryId: numericId }),
                       },
                       at,
                     );
@@ -6098,12 +6068,27 @@ export class AgentRunner {
                 }
                 if (msg.stopReason === "length") {
                   verifiedEntryId = undefined;
-                  this.store.appendEvent(job.id, "assistant", { ...basePayload, text: rawText, calls: 0, awaitingVerification: true }, at);
+                  this.store.appendEvent(
+                    job.id,
+                    "assistant",
+                    { ...basePayload, durableConversation, calls: 0, awaitingVerification: true },
+                    at,
+                  );
                   continue;
                 }
                 if (yieldOutcome?.ok) {
                   verifiedEntryId = numericId;
-                  this.store.appendEvent(job.id, "assistant", { ...basePayload, text: yieldOutcome.text, calls: 0, verified: true }, at);
+                  this.store.appendEvent(
+                    job.id,
+                    "assistant",
+                    {
+                      ...basePayload,
+                      ...(yieldOutcome.text === rawText ? { durableConversation } : { text: yieldOutcome.text }),
+                      calls: 0,
+                      verified: true,
+                    },
+                    at,
+                  );
                   continue;
                 }
                 verifiedEntryId = undefined;
@@ -6112,6 +6097,7 @@ export class AgentRunner {
             end: () => undefined,
           },
           BACKGROUND_CONTEXT,
+          { min: 1, max: 50 },
         );
         maxProjectedEntryId = Number(obs.value.entries.at(-1)?.id ?? 0);
         observation = obs;
@@ -6343,7 +6329,8 @@ export class AgentRunner {
         }
 
         const storedIntr = this.lastJobInterruptions.get(job.id);
-        const lastMsg = await this.latestAssistantMessage(harness, conv, settledAnswerId, BACKGROUND_CONTEXT);
+        const reply = await this.latestReply(conv, settledAnswerId);
+        const lastMsg = reply?.message;
 
         if (storedIntr !== undefined || lastMsg?.stopReason === "error" || unansweredReason === "model_error") {
           this.lastJobInterruptions.delete(job.id);
@@ -6402,8 +6389,10 @@ export class AgentRunner {
               : "The article draft is ready for review."
             : rawFinalText;
 
+        const answerId = reply?.ref.entryId;
+        const answer = reply && finalText === rawFinalText && finalText ? reply.ref : finalText;
         if (verdict.ok && finalText.trim() !== "") {
-          this.store.updateJob(job.id, { text: finalText, updatedAt: this.now() });
+          this.store.updateJob(job.id, { text: answer, updatedAt: this.now() });
         }
         activeTurn.timing.mark(finalText ? "final" : "artifact");
         await this.saveJobCheckpoint(job.id, verdict.ok ? "Turn complete" : "Progress saved", conv.id);
@@ -6444,8 +6433,8 @@ export class AgentRunner {
             job.id,
             "assistant",
             {
-              ...(latestEntryId !== undefined ? { entryId: latestEntryId } : {}),
-              text: finalText,
+              ...(answerId !== undefined ? { entryId: answerId } : {}),
+              ...(typeof answer === "string" ? { text: answer } : { durableConversation: answer.conversationId }),
               steps: postCkptJob.stepsUsed,
               tokens: postCkptJob.tokensUsed,
               calls: 0,
@@ -6461,7 +6450,7 @@ export class AgentRunner {
 
         this.store.updateJob(job.id, {
           state: "done",
-          text: finalText,
+          text: answer,
           stopReason: null,
           error: null,
           pending: null,
@@ -6519,8 +6508,7 @@ export class AgentRunner {
             updatedAt: at,
           });
         });
-        const bgs = item.bgTriggers ?? [];
-        if (bgs.some((bg) => bg.onComplete)) this.deferredBgTriggers.set(job.id, [...bgs]);
+        this.scheduleRetry(job.id, at + 60_000, undefined, item.bgTriggers);
         this.pendingBootstraps.delete(job.id);
         const errSessionId = scope.sandboxSessionId ?? this.resolveComputerContext(job).sessionId;
         if (this.liveSandboxSessions.has(errSessionId) && !this.hasOtherActiveSessionUser(errSessionId, job.id)) {
@@ -6620,7 +6608,9 @@ export class AgentRunner {
   }
 
   async drain(): Promise<void> {
-    if (!this.shuttingDown) this.pollDeferredRetries();
+    for (const [id, { at }] of this.retries) {
+      if (at <= this.now()) this.retry(id);
+    }
     for (;;) {
       if (this.pendingAborts.size > 0) {
         await Promise.allSettled([...this.pendingAborts.values()]);
@@ -6709,12 +6699,7 @@ export class AgentRunner {
     if (this.disposed) return;
     this.disposed = true;
     this.queue.length = 0;
-    if (this.retryPollTimer) {
-      clearInterval(this.retryPollTimer);
-      this.retryPollTimer = undefined;
-    }
-    this.deferredTurns.clear();
-    this.deferredBgTriggers.clear();
+    for (const id of this.retries.keys()) this.cancelRetry(id);
     this.pendingSteerUiLangs.clear();
     while (this.disposeCallbacks.length > 0) {
       const cb = this.disposeCallbacks.pop();
@@ -6742,10 +6727,11 @@ export class AgentRunner {
       const h = this.harness;
       this.harness = undefined;
       const steers = [...this.liveSteerChains.values()];
-      void Promise.allSettled(steers)
-        .then(() => h.close(BACKGROUND_CONTEXT))
-        .then(() => this.piStorage?.close(BACKGROUND_CONTEXT))
-        .catch(() => undefined);
+      this.store.afterHarnessClose(
+        Promise.allSettled(steers)
+          .then(() => h.close(BACKGROUND_CONTEXT))
+          .catch(() => undefined),
+      );
     }
     this.codemodeSandbox?.close();
     const sandbox = this.getSandbox();

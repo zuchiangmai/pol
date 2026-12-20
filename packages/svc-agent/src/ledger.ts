@@ -20,6 +20,10 @@ export function isTextRef(value: unknown): value is { conversationId: Conversati
   );
 }
 
+export function isPrivateMemoryTool(name: string): boolean {
+  return name === "personal_memory" || name === "pol_personal_memory";
+}
+
 export function extractAssistantText(msg: AssistantMessage): string {
   return msg.content
     .flatMap((part) => (part.type === "text" && part.text ? [part.text] : []))
@@ -75,7 +79,7 @@ export async function readTranscript(
     } else {
       const call = message.content.find((part) => part.type === "toolCall" && part.id === fields.callId && part.name === fields.tool);
       if (call?.type !== "toolCall") throw new SvcFailure("none", "Tool call unavailable.");
-      const input = call.name === "personal_memory" || call.name === "pol_personal_memory" ? {} : call.arguments;
+      const input = isPrivateMemoryTool(call.name) ? {} : call.arguments;
       events.push({ ...event, data: JSON.stringify({ ...fields, input }) });
     }
   }

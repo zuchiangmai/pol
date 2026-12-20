@@ -1902,7 +1902,7 @@ test("POL_AGENT_STREAM=0 suppresses liveDraft even on a single-candidate route w
       const { job } = await h.provider.call("start", { ask: "Say hello" }, { asker: ALICE, to: CITY });
       await h.runner.drain();
       expect(h.store.getJob(String(job))?.state).toBe("done");
-      expect(h.store.getJob(String(job))?.text).toBe("Hello");
+      expect((await h.runner.get(ALICE, String(job))).job.text).toBe("Hello");
       if (mode === "0") {
         expect(observedDrafts).toEqual([undefined, undefined]);
       } else {
