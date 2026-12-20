@@ -367,7 +367,7 @@ test("only the owner's personal chat carries draft selection across messages", a
     await h.provider.call("say", { job, text: "Update the title." }, ctx);
     await h.runner.drain();
     expect(await read(job, cursor)).toEqual([true]);
-    expect(await read(job, cursor, { ...ctx, holder: BOB, cap: "delegated" })).toEqual([false]);
+    await expect(read(job, cursor, { ...ctx, holder: BOB, cap: "delegated" })).rejects.toMatchObject({ word: "deny" });
     await expect(h.provider.call("get", { job }, { asker: BOB, to: CITY })).rejects.toMatchObject({ word: "none" });
     h.store.appendEvent(job, "user", { text: "Excluded", inChat: false }, 10_000);
     expect(await read(job)).toEqual([true, true, false]);

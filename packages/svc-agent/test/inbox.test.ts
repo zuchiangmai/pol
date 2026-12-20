@@ -233,9 +233,9 @@ test("memory results are private to the requesting turn and never copied into th
   await h.send("Read preferences", { action: "recall" }, h.pass);
   expect(h.toolOutputs.at(-1)).not.toContain(note.text);
   const pending = await h.propose("Forget the note", { action: "forget", id: String(asObject(result.memory)?.id) });
-  expect(JSON.stringify(await h.provider.call("get", { job }, h.pass))).not.toContain(note.text);
+  await expect(h.provider.call("get", { job }, h.pass)).rejects.toMatchObject({ word: "deny" });
   await h.answer(pending, false);
-  expect(JSON.stringify(await h.provider.call("get", { job }, h.pass))).not.toContain(note.text);
+  await expect(h.provider.call("get", { job }, h.pass)).rejects.toMatchObject({ word: "deny" });
   await h.answer(await h.propose("Remove the note", { action: "forget", id: pending.proposal.id }), true);
   await h.send("Is anything still there?", { action: "recall" });
   expect(h.result().memories).toEqual([]);
@@ -2169,7 +2169,7 @@ test("a thinking-only cutoff and its successful recovery settle as two attempts 
           inputTokens: 200,
           outputTokens: first ? 16_384 : 12,
           reasoningTokens: first ? 16_384 : 0,
-          cacheReadTokens: 0,
+          cacheReadTokens: 40,
           cacheWriteTokens: 0,
           estimated: false,
           costMicros: first ? 2100 : 300,

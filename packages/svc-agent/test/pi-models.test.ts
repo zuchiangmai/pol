@@ -702,7 +702,7 @@ test("marks read-only Pol and plugin tools replay-safe while keeping mutating to
         model: "deepseek-flash",
         tokens: 90,
         usage: {
-          inputTokens: 60,
+          inputTokens: 65,
           outputTokens: 25,
           cacheReadTokens: 5,
           cacheWriteTokens: 0,

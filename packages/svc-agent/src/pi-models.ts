@@ -318,7 +318,7 @@ function buildUsage(model: Model<Api>, answer: AgentChatAnswer, native?: Usage):
   const cacheRead = Math.max(0, Math.trunc(reported?.cacheReadTokens ?? 0));
   const cacheWrite = Math.max(0, Math.trunc(reported?.cacheWriteTokens ?? 0));
   const reasoning = reported?.reasoningTokens !== undefined ? Math.max(0, Math.trunc(reported.reasoningTokens)) : undefined;
-  const input = native ? Math.max(0, prompt - cacheRead - cacheWrite) : prompt;
+  const input = Math.max(0, prompt - cacheRead - cacheWrite);
   const totalTokens = reported ? input + output + cacheRead + cacheWrite : Math.max(0, Math.trunc(answer.tokens || 0));
   const usage: Usage =
     native && native.totalTokens === answer.tokens

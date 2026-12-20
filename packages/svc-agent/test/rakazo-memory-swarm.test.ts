@@ -468,7 +468,7 @@ function makeSolidPng(width: number, height: number): Buffer {
 
 const TINY_PNG_BYTES = makeSolidPng(4, 4);
 
-test("delegated get sees zero personal_memory secrets in events and delegated wire turns scrub historical private tool messages", async () => {
+test("a pass cannot read or fork the owner’s private history, instructions or memory", async () => {
   let clock = Date.parse("2026-08-20T10:00:00Z");
   let callCounter = 0;
   const queuedCalls: Array<{ name: string; arguments: Record<string, unknown> }> = [];
@@ -499,16 +499,22 @@ test("delegated get sees zero personal_memory secrets in events and delegated wi
     { name: "pol_personal_memory", arguments: { action: "recall" } },
     { name: "pol_personal_memory", arguments: { action: "save", topic: "Private", text: memSecret } },
   );
-  const job = String((await h.provider.call("start", { bot: "bot-a", continueBot: true, ask: "Save private notes" }, ownerCtx)).job);
+  const job = String(
+    (
+      await h.provider.call(
+        "start",
+        { bot: "bot-a", continueBot: true, ask: "Save private notes", soul: "secret owner instruction" },
+        ownerCtx,
+      )
+    ).job,
+  );
   await h.runner.drain();
 
   const memPending = h.store.getJob(job)?.pending;
   expect(h.store.getJob(job)?.state).toBe("waiting_approval");
   expect(memPending?.tool).toBe("personal_memory");
 
-  const delegatedWhilePending = await h.provider.call("get", { job }, delegatedCtx);
-  expect(asObject(delegatedWhilePending)?.pending).toBeUndefined();
-  expect(JSON.stringify(delegatedWhilePending)).not.toContain(memSecret);
+  await expect(h.provider.call("get", { job }, delegatedCtx)).rejects.toMatchObject({ word: "deny" });
   await expect(h.provider.call("approve", { job, callId: memPending!.callId, allow: true }, delegatedCtx)).rejects.toMatchObject({
     word: "deny",
   });
@@ -529,31 +535,27 @@ test("delegated get sees zero personal_memory secrets in events and delegated wi
 
   clock += 1_000;
   recorded.length = 0;
-  await h.provider.call("start", { bot: "bot-a", continueBot: true, ask: "Delegated request on home job" }, delegatedCtx);
+  const delegated = await h.provider.call("start", { bot: "bot-a", continueBot: true, ask: "Delegated request on home job" }, delegatedCtx);
+  expect(delegated.job).not.toBe(job);
   await h.runner.drain();
 
   expect(recorded.length).toBeGreaterThan(0);
   expect(JSON.stringify(recorded)).not.toContain(memSecret);
 
   const delegatedMessages = recorded[0]!.messages;
-  const scrubbedIds = new Set<string>();
-  for (const msg of delegatedMessages) {
-    if (!Array.isArray(msg.tool_calls)) continue;
-    for (const tc of msg.tool_calls) {
-      const tcObj = asObject(tc);
-      const fnObj = asObject(tcObj?.function);
-      const name = typeof fnObj?.name === "string" ? fnObj.name : "";
-      if (name === "pol_personal_memory") {
-        expect(fnObj?.arguments).toBe("{}");
-        if (typeof tcObj?.id === "string") scrubbedIds.add(tcObj.id);
-      }
-    }
-  }
-  expect(scrubbedIds.size).toBe(2);
-  for (const msg of delegatedMessages) {
-    if (msg.role === "tool" && msg.tool_call_id && scrubbedIds.has(msg.tool_call_id)) {
-      expect(msg.content).toBe('{"ok":true}');
-    }
+  expect(delegatedMessages.filter((message) => message.role !== "system").map((message) => message.role)).toEqual(["user"]);
+  expect(JSON.stringify(delegatedMessages)).not.toMatch(/Save private notes|pol_personal_memory|secret owner instruction/);
+  for (const other of [
+    { ...delegatedCtx, cap: "different" },
+    { ...delegatedCtx, holder: "different" },
+  ]) {
+    const job = String(delegated.job);
+    await expect(h.provider.call("get", { job }, other)).rejects.toMatchObject({ word: "deny" });
+    await expect(h.provider.call("say", { job, text: "unauthorized" }, other)).rejects.toMatchObject({ word: "deny" });
+    await expect(h.provider.call("stop", { job }, other)).rejects.toMatchObject({ word: "deny" });
+    await expect(h.provider.call("checkpoints", { job }, other)).rejects.toMatchObject({ word: "deny" });
+    await expect(h.provider.call("restore", { job, seq: 1 }, other)).rejects.toMatchObject({ word: "deny" });
+    await expect(h.provider.call("approve", { job, callId: "x", allow: true }, other)).rejects.toMatchObject({ word: "deny" });
   }
 
   clock += 1_000;

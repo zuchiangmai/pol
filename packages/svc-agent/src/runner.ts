@@ -1602,7 +1602,7 @@ export class AgentRunner {
     if (this.harness) {
       if (this.piRegistry) this.syncDynamicTools(this.piRegistry);
       return this.harness;
-    }
+    } else {
       const { registry, harness } = this.store.runtime;
       this.piRegistry = registry;
 
@@ -2080,6 +2080,7 @@ export class AgentRunner {
               isPrivateMemoryTool(info.toolName) ? redactPrivateToolApprovalInput(argsObj) : undefined,
               at,
             );
+            await this.store.persist();
             activeTurn?.clearWatchdog();
             activeTurn?.parked.abort();
             return undefined;
@@ -2225,7 +2226,7 @@ export class AgentRunner {
       };
       this.harness = harness;
       return harness;
-
+    }
   }
 
   private isDeliverableBlobReadable(rawCid: string): boolean {
@@ -2516,12 +2517,7 @@ export class AgentRunner {
         req.think
       ) {
         const firstTokens = answer.usage
-          ? Math.max(
-              0,
-              Math.trunc(
-                answer.usage.inputTokens + answer.usage.outputTokens + answer.usage.cacheReadTokens + answer.usage.cacheWriteTokens,
-              ),
-            )
+          ? Math.max(0, Math.trunc(answer.usage.inputTokens + answer.usage.outputTokens))
           : Math.max(0, Math.trunc(answer.tokens || 0));
         if (firstTokens > 0) this.meter.add(payer, firstTokens, firstBilling ? 0 : undefined);
         if (job) {
@@ -4037,7 +4033,8 @@ export class AgentRunner {
     if (editorial && !RecapWait.is(bgTrigger.eventPayload.waitingFor) && !recapSource(JSON.stringify(bgTrigger.eventPayload)))
       throw new SvcFailure("bad", "Invalid event source.");
     const directOwnerTurn = input.holder === undefined && input.cap === undefined;
-    const botHead = bot && !editorial ? this.store.getBotHead(this.city, owner, bot) : undefined;
+    if (!directOwnerTurn && (!input.holder || !input.cap)) throw new SvcFailure("deny", "An authorized pass is required.");
+    const botHead = bot && directOwnerTurn && !editorial ? this.store.getBotHead(this.city, owner, bot) : undefined;
     const candidateHome =
       botHead?.homeJobId && input.continueBot === true && !input.fromJob?.trim()
         ? this.store.getOwnedJob(this.city, owner, botHead.homeJobId)
@@ -4145,20 +4142,6 @@ export class AgentRunner {
     let branchedDeliverables: readonly DeliverableItem[] | undefined;
     let forkSource: { readonly conversationId: number; readonly entryId: number } | undefined;
 
-    if (
-      !directOwnerTurn &&
-      candidateHome &&
-      !home &&
-      this.directBotJob(asker, candidateHome) &&
-      candidateHome.state === "done" &&
-      !this.attachments.listFiles(candidateHome.id).length &&
-      candidateHome.checkpoints.every(({ seq }) => this.store.workspaceVersion(candidateHome.id, seq) === null)
-    ) {
-      const seq = candidateHome.checkpoints.at(-1)?.seq;
-      const saved = seq && this.store.getCheckpointState(candidateHome.id, seq);
-      if (saved && saved.conversationId !== undefined && saved.entryId !== undefined)
-        forkSource = { conversationId: saved.conversationId, entryId: saved.entryId };
-    }
     if (input.fromJob !== undefined && input.fromJob.trim() !== "") {
       const srcJob = this.requireAccessible(asker, input.fromJob.trim());
       if (groupTurn(srcJob.clientId) || taskProject(srcJob.clientId).projectId !== project || (project && srcJob.bot !== bot))
@@ -5035,7 +5018,9 @@ export class AgentRunner {
     }
     if (job.conversationId !== undefined) {
       cleanup.push(
-        this.store.runtime.harness.conversation(job.conversationId as ConversationId, BACKGROUND_CONTEXT).then((conv) => conv?.abort(BACKGROUND_CONTEXT)),
+        this.store.runtime.harness
+          .conversation(job.conversationId as ConversationId, BACKGROUND_CONTEXT)
+          .then((conv) => conv?.abort(BACKGROUND_CONTEXT)),
       );
     }
     if (cleanup.length) {
@@ -5069,8 +5054,8 @@ export class AgentRunner {
   }
 
   get(asker: string, jobId: string, after = 0) {
-    this.requireAccessible(asker,jobId);
-    return this.store.persist().then(()=>this.store.transcript(this.requireAccessible(asker,jobId),Math.max(0,Math.trunc(after))));
+    this.requireAccessible(asker, jobId);
+    return this.store.persist().then(() => this.store.transcript(this.requireAccessible(asker, jobId), Math.max(0, Math.trunc(after))));
   }
 
   list(asker: string, limit = 20, requestedOwner?: string, bot?: string): readonly AgentJobRow[] {
