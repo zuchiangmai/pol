@@ -66,8 +66,9 @@ async function checkPage(origin: string, headers: boolean): Promise<void> {
   const html = await page.text();
   if (!/<script/i.test(html)) fail(`${origin}/: no <script> in the page`);
   ok("page 200");
-  await expectStatus(`${origin}/@smoke-check`, 200);
-  ok("a path of the app answers with the page");
+  await expectStatus(`${origin}/settings`, 200);
+  await expectStatus(`${origin}/@smoke-check`, 404);
+  ok("a path of the app answers with the page, and a missing path answers 404");
   const sw = await expectStatus(`${origin}/sw.js`, 200);
   const precache = await expectStatus(`${origin}/precache.json`, 200);
   const files = (await precache.json()) as unknown;
@@ -112,15 +113,16 @@ async function checkHead(origin: string): Promise<void> {
   };
   const home = await read("/", homeTitle(name, tagline));
   if (!home.includes('<link rel="canonical"')) fail(`${origin}/: no canonical link`);
-  const other = await read("/@smoke-check", name);
-  if (other.includes('<link rel="canonical"')) fail(`${origin}/@smoke-check: a canonical link`);
+  const other = await read("/settings", name);
+  if (other.includes('<link rel="canonical"')) fail(`${origin}/settings: a canonical link`);
+  await expectStatus(`${origin}/@smoke-check`, 404);
   const logo = await get(`${origin}/.well-known/pol-head/logo`);
   const picture = logo.status === 200 ? new Uint8Array(await logo.arrayBuffer()) : undefined;
   const icon = picture && (await logos()).iconType((logo.headers.get("content-type") ?? "").split(";")[0] ?? "", picture);
   const at = `/.well-known/pol-head/logo?v=${(logo.headers.get("etag") ?? "").replace(/"/g, "")}`;
   for (const [path, html] of [
     ["/", home],
-    ["/@smoke-check", other],
+    ["/settings", other],
   ] as const) {
     const link = /<link\b[^>]*\srel="icon"[^>]*>/i.exec(html)?.[0] ?? "";
     if (icon && !(link.includes(`href="${at}"`) && link.includes(`type="${icon}"`)))

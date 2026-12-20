@@ -1581,11 +1581,108 @@ test("full semantic SSR, JSON-LD @graph, canonical consolidation, bilingual href
   expect(eventNode).toMatchObject({
     "@type": "Event",
     name: "Epigenetic Reprogramming Symposium",
-    location: { "@type": "Place", name: "Auditorium Hall A" },
-    organizer: { "@id": `${origin}/#organization` },
+    eventAttendanceMode: "https://schema.org/OfflineEventAttendanceMode",
+    location: { "@type": "Place", name: "Auditorium Hall A", address: "Auditorium Hall A" },
+    organizer: {
+      "@type": "Organization",
+      "@id": `${origin}/#organization`,
+      name: "Harbor Commons",
+      url: `${origin}/`,
+    },
   });
+  expect(eventNode?.offers).toBeUndefined();
+  expect(typeof eventNode?.image).toBe("string");
   expect(typeof eventNode?.startDate).toBe("string");
   expect(typeof eventNode?.endDate).toBe("string");
+
+  const hybridEvRef = `${speaker.did}~hybrid-workshop`;
+  const onlineEvRef = `${speaker.did}~online-seminar`;
+  await granted(["ev/event"], async (s) => {
+    await s.write({
+      type: "ev/event",
+      key: "hybrid-workshop",
+      to: city,
+      body: {
+        title: "Hybrid Bio-Compute Workshop",
+        start: 1_796_120_000_000,
+        end: 1_796_123_600_000,
+        tz: "UTC",
+        place: "Lab Studio 3",
+        link: "https://meet.example.org/bio-compute",
+        image: "https://cdn.example.org/posters/bio-compute.jpg",
+        about: "Hands-on hybrid session.",
+        scope: "public",
+      },
+    });
+    await s.write({
+      type: "ev/event",
+      key: "online-seminar",
+      to: city,
+      body: {
+        title: "Remote Protocol Seminar",
+        start: 1_796_130_000_000,
+        end: 1_796_133_600_000,
+        tz: "UTC",
+        place: "",
+        about: "Virtual protocol reading group.",
+        scope: "public",
+      },
+    });
+  });
+
+  await vi.waitFor(async () => {
+    const res = await fetchPage(`/events/${encodeURIComponent(hybridEvRef)}`);
+    expect(res.status).toBe(200);
+  });
+  const hybridHtml = await (await fetchPage(`/events/${encodeURIComponent(hybridEvRef)}`)).text();
+  const hybridNode = parseJsonLd(hybridHtml)["@graph"].find((n) => n["@type"] === "Event");
+  expect(hybridNode).toMatchObject({
+    "@type": "Event",
+    name: "Hybrid Bio-Compute Workshop",
+    eventAttendanceMode: "https://schema.org/MixedEventAttendanceMode",
+    location: [
+      { "@type": "Place", name: "Lab Studio 3", address: "Lab Studio 3" },
+      { "@type": "VirtualLocation", url: "https://meet.example.org/bio-compute" },
+    ],
+    image: "https://cdn.example.org/posters/bio-compute.jpg",
+    organizer: {
+      "@type": "Organization",
+      "@id": `${origin}/#organization`,
+      name: "Harbor Commons",
+      url: `${origin}/`,
+    },
+  });
+  expect(hybridNode?.offers).toBeUndefined();
+
+  const validLogoPng =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAARElEQVR4nO3PQREAAAgDINc/9K3h4Qc0J3Tu5pwZECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIPBMLCzAAAZp8nZ0AAAAASUVORK5CYII=";
+  expect(
+    await host.ctx.get("cities")?.put(CITY_CARD_TYPE, CITY_CARD_KEY, {
+      name: "Harbor Commons",
+      tagline: "Open research city",
+      about: "A federated city for public talks and long-form writing.",
+      logo: validLogoPng,
+    }),
+  ).toBe("ok");
+  await vi.waitFor(async () => {
+    const res = await fetchPage(`/events/${encodeURIComponent(onlineEvRef)}`);
+    expect(res.status).toBe(200);
+  });
+  const onlineHtml = await (await fetchPage(`/events/${encodeURIComponent(onlineEvRef)}`)).text();
+  const onlineNode = parseJsonLd(onlineHtml)["@graph"].find((n) => n["@type"] === "Event");
+  expect(onlineNode).toMatchObject({
+    "@type": "Event",
+    name: "Remote Protocol Seminar",
+    eventAttendanceMode: "https://schema.org/OnlineEventAttendanceMode",
+    location: { "@type": "VirtualLocation", url: expect.stringMatching(new RegExp(`^${origin}/events/remote-protocol-seminar-`)) },
+    image: expect.stringMatching(new RegExp(`^${origin}/\\.well-known/pol-head/og\\.png\\?v=[0-9a-f]{16}$`)),
+    organizer: {
+      "@type": "Organization",
+      "@id": `${origin}/#organization`,
+      name: "Harbor Commons",
+      url: `${origin}/`,
+    },
+  });
 
   const miraHtml = await (await fetchPage("/@mira")).text();
   expect(miraHtml).toContain("<title>Dr. Mira Lin</title>");
@@ -1622,14 +1719,24 @@ test("full semantic SSR, JSON-LD @graph, canonical consolidation, bilingual href
     ]),
   );
 
-  const smokeRes = await fetchPage("/@smoke-check");
-  expect(smokeRes.status).toBe(200);
-  expect(smokeRes.headers.get("x-robots-tag")).toBe("noindex");
-  const smokeHtml = await smokeRes.text();
-  expect(smokeHtml).toContain("<title>Harbor Commons</title>");
-  expect(smokeHtml).toContain('<meta property="og:type" content="website">');
-  expect(smokeHtml).toContain('<meta name="robots" content="noindex">');
-  expect(smokeHtml).not.toContain('<link rel="canonical"');
+  const settingsRes = await fetchPage("/settings");
+  expect(settingsRes.status).toBe(200);
+  expect(settingsRes.headers.get("x-robots-tag")).toBe("noindex");
+  const settingsHtml = await settingsRes.text();
+  expect(settingsHtml).toContain("<title>Harbor Commons</title>");
+  expect(settingsHtml).toContain('<meta property="og:type" content="website">');
+  expect(settingsHtml).toContain('<meta name="robots" content="noindex">');
+  expect(settingsHtml).not.toContain('<link rel="canonical"');
+
+  for (const missingPath of ["/@smoke-check", "/@mira/no-such-subpage", "/does-not-exist-xyz"]) {
+    const missingRes = await fetchPage(missingPath);
+    expect(missingRes.status, missingPath).toBe(404);
+    expect(missingRes.headers.get("x-robots-tag"), missingPath).toBe("noindex");
+    const missingHtml = await missingRes.text();
+    expect(missingHtml, missingPath).toContain("<title>Harbor Commons</title>");
+    expect(missingHtml, missingPath).toContain('<meta name="robots" content="noindex">');
+    expect(missingHtml, missingPath).not.toContain('<link rel="canonical"');
+  }
 
   const sitemapBefore = await (await fetch(`${origin}/.well-known/pol-head/sitemap.xml`)).text();
   expect(sitemapBefore).toContain(`<loc>${origin}/</loc>`);
@@ -2119,7 +2226,12 @@ test("Markdown twins, Accept content negotiation, llms.txt, <512KB llms-full.txt
     expect(llmsRes.headers.get("content-type")).toBe("text/plain; charset=utf-8");
     const llms = await llmsRes.text();
     expect(llms.startsWith("# Harbor Commons\n\n> Open research city")).toBe(true);
+    expect(llms).toContain(`Official website: ${origin}/`);
     expect(llms).toContain("## Overview");
+    expect(llms).toContain(`- [Website](${origin}/): Canonical web home for Harbor Commons`);
+    expect(llms).toContain(`- [JSON Feed](${origin}/feed.json): JSON Feed 1.1 stream of public works and events`);
+    expect(llms).toContain(`- [Sitemap](${origin}/sitemap.xml): Complete public URL index`);
+    expect(llms).toContain(`- [Agent Map](${origin}/.well-known/agent.json): Read-only machine page directory`);
     expect(llms).toContain("## Featured Works");
     expect(llms).toContain("## Events");
     expect(llms).toContain("## Resident Creators");

@@ -108,11 +108,13 @@ export interface Place {
   readonly site: string | undefined;
   readonly path: string | undefined;
   readonly logo: Logo | undefined;
+  readonly ogImage?: { readonly path: string; readonly width: number; readonly height: number };
   readonly noindex: boolean;
 }
 
 export interface Head {
   readonly title: string | undefined;
+  readonly appTitle?: string;
   readonly tags: readonly string[];
   readonly icon: { readonly href: string; readonly type: IconType } | undefined;
   readonly indexed: boolean;
@@ -150,6 +152,133 @@ const DOT_OR_ENCODED_SLASH = /(?:^|\/)\.\.?(?:\/|$)|%(?:2e|2f|5c)/i;
 
 export function allowsFraming(path: string | undefined): boolean {
   return path !== undefined && FRAMEABLE_STANDALONE_PATH.test(path) && !DOT_OR_ENCODED_SLASH.test(path);
+}
+
+const STATIC_FILE_EXTENSIONS = new Set([
+  "html",
+  "htm",
+  "php",
+  "asp",
+  "aspx",
+  "jsp",
+  "cgi",
+  "txt",
+  "xml",
+  "json",
+  "md",
+  "css",
+  "js",
+  "mjs",
+  "cjs",
+  "map",
+  "png",
+  "jpg",
+  "jpeg",
+  "gif",
+  "webp",
+  "svg",
+  "ico",
+  "pdf",
+  "zip",
+  "gz",
+  "tar",
+  "wasm",
+  "webmanifest",
+]);
+
+const KNOWN_SPA_FIRST_SEGMENTS = new Set([
+  "app",
+  "me",
+  "notes",
+  "new",
+  "receive",
+  "give",
+  "recover",
+  "upgrade",
+  "link",
+  "login",
+  "settings",
+  "vault",
+  "workshop",
+  "passport",
+  "push",
+  "join",
+  "visit",
+  "kiln",
+  "agora",
+  "polis",
+  "hall",
+  "identity",
+  "bulletin",
+  "card",
+  "clock",
+  "curate",
+  "demos",
+  "echo",
+  "embassy",
+  "garden",
+  "health",
+  "health-desk",
+  "live",
+  "local",
+  "poap",
+  "podcast",
+  "podcast-r2",
+  "post",
+  "role",
+  "sola",
+  "spaces",
+  "who",
+  "zutalk",
+]);
+
+const CITY_DOMAIN_ROUTE = /^\/([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+)\/?$/i;
+
+export function isKnownSpaShellRoute(path: string | undefined): boolean {
+  if (path === undefined) return true;
+  if (!path.startsWith("/") || DOT_OR_ENCODED_SLASH.test(path) || /\\|\/\//.test(path)) return false;
+  if (path === "/" || /^\/(?:events|archive|plaza)\/?$/.test(path)) return true;
+  if (/^\/events\/(?:new|host-apply|peek)\/?$/.test(path)) return true;
+  if (/^\/did:[^/]+\/?$/.test(path)) return true;
+  const domainMatch = CITY_DOMAIN_ROUTE.exec(path);
+  if (domainMatch) {
+    const host = domainMatch[1] ?? "";
+    const ext = host.slice(host.lastIndexOf(".") + 1).toLowerCase();
+    if (!STATIC_FILE_EXTENSIONS.has(ext)) return true;
+  }
+  const first = path.slice(1).split("/")[0] ?? "";
+  return KNOWN_SPA_FIRST_SEGMENTS.has(first);
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+export function renderCityManifest(rawManifest: string, card: Card | undefined, iconVersion?: string): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawManifest);
+  } catch {
+    return iconVersion === undefined ? rawManifest : rawManifest.replace(/"\/icon-(192|512)\.png"/g, `"/icon-$1.png?v=${iconVersion}"`);
+  }
+  if (!isPlainRecord(parsed)) {
+    return iconVersion === undefined ? rawManifest : rawManifest.replace(/"\/icon-(192|512)\.png"/g, `"/icon-$1.png?v=${iconVersion}"`);
+  }
+  const obj: Record<string, unknown> = { ...parsed };
+  const cityName = card?.name.trim() ?? "";
+  if (cityName !== "") {
+    obj.name = cityName;
+    if ("short_name" in obj) obj.short_name = cityName;
+    const desc = card?.about?.trim() || card?.tagline?.trim() || "";
+    if ("description" in obj && desc !== "") obj.description = desc;
+  }
+  if (iconVersion !== undefined && Array.isArray(obj.icons)) {
+    obj.icons = obj.icons.map((entry: unknown) => {
+      if (!isPlainRecord(entry) || typeof entry.src !== "string" || !/^\/icon-(192|512)\.png$/.test(entry.src)) return entry;
+      return { ...entry, src: entry.src.replace(/^\/icon-(192|512)\.png$/, `/icon-$1.png?v=${iconVersion}`) };
+    });
+  }
+  return `${JSON.stringify(obj, null, 2)}\n`;
 }
 
 export const BCP47_LANG = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,2}$/;
@@ -248,7 +377,10 @@ export function headOf(card: Card | undefined, place: Place, preview?: PagePrevi
     const ogTitle = keepHome ? homeHeading : preview.title;
     const canonicalPath = preview.canonicalPath ?? place.path;
     if (!indexed) meta("name", "robots", "noindex");
-    if (name !== "") meta("property", "og:site_name", name);
+    if (name !== "") {
+      meta("property", "og:site_name", name);
+      meta("name", "application-name", name);
+    }
     if (tagline !== "") meta("name", "pol:tagline", tagline);
     meta("property", "og:type", !keepHome && preview.article ? "article" : "website");
     if (ogTitle !== "") {
@@ -265,28 +397,60 @@ export function headOf(card: Card | undefined, place: Place, preview?: PagePrevi
       meta("property", "og:url", url);
       tags.push(`<link rel="canonical" href="${escapeHtml(url)}">`);
     }
-    const img = preview.image ?? (place.logo ? { path: place.logo.path, wide: false } : undefined);
-    if (place.site && img) {
-      meta("property", "og:image", place.site + img.path);
-      meta("name", "twitter:image", place.site + img.path);
+    if (preview.image) {
+      if (place.site) {
+        meta("property", "og:image", place.site + preview.image.path);
+        meta("name", "twitter:image", place.site + preview.image.path);
+      }
+      meta("name", "twitter:card", preview.image.wide && place.site ? "summary_large_image" : "summary");
+    } else if (place.ogImage && place.site) {
+      const ogUrl = place.site + place.ogImage.path;
+      meta("property", "og:image", ogUrl);
+      meta("property", "og:image:width", String(place.ogImage.width));
+      meta("property", "og:image:height", String(place.ogImage.height));
+      meta("name", "twitter:image", ogUrl);
+      meta("name", "twitter:card", "summary_large_image");
+    } else {
+      if (place.site && place.logo) {
+        meta("property", "og:image", place.site + place.logo.path);
+        meta("name", "twitter:image", place.site + place.logo.path);
+      }
+      meta("name", "twitter:card", "summary");
     }
-    meta("name", "twitter:card", preview.image?.wide && place.site ? "summary_large_image" : "summary");
     appendPreviewExtras(preview);
     const icon = place.logo?.icon === undefined ? undefined : { href: place.logo.path, type: place.logo.icon };
-    return { title: pageTitle, tags, icon, indexed, ...(lang ? { lang } : {}), ...(bodyHtml ? { bodyHtml } : {}) };
+    return {
+      title: pageTitle,
+      ...(name !== "" ? { appTitle: name } : {}),
+      tags,
+      icon,
+      indexed,
+      ...(lang ? { lang } : {}),
+      ...(bodyHtml ? { bodyHtml } : {}),
+    };
   }
   if (about !== "") meta("name", "description", about);
   if (!indexed) meta("name", "robots", "noindex");
   if (name !== "") {
     meta("property", "og:site_name", name);
+    meta("name", "application-name", name);
     meta("property", "og:title", title);
   }
   if (tagline !== "") meta("name", "pol:tagline", tagline);
   if (about !== "") meta("property", "og:description", about);
   meta("property", "og:type", "website");
   if (place.site !== undefined && place.path !== undefined) meta("property", "og:url", place.site + place.path);
-  if (place.logo !== undefined && place.site !== undefined) meta("property", "og:image", place.site + place.logo.path);
-  meta("name", "twitter:card", "summary");
+  if (place.ogImage !== undefined && place.site !== undefined) {
+    const ogUrl = place.site + place.ogImage.path;
+    meta("property", "og:image", ogUrl);
+    meta("property", "og:image:width", String(place.ogImage.width));
+    meta("property", "og:image:height", String(place.ogImage.height));
+    meta("name", "twitter:image", ogUrl);
+    meta("name", "twitter:card", "summary_large_image");
+  } else {
+    if (place.logo !== undefined && place.site !== undefined) meta("property", "og:image", place.site + place.logo.path);
+    meta("name", "twitter:card", "summary");
+  }
   if (place.site !== undefined && place.path === "/") {
     const root = `${place.site}/`;
     tags.push(`<link rel="canonical" href="${escapeHtml(root)}">`);
@@ -297,7 +461,7 @@ export function headOf(card: Card | undefined, place: Place, preview?: PagePrevi
     }
   }
   const icon = place.logo?.icon === undefined ? undefined : { href: place.logo.path, type: place.logo.icon };
-  return { title: name === "" ? undefined : title, tags, icon, indexed };
+  return { title: name === "" ? undefined : title, ...(name !== "" ? { appTitle: name } : {}), tags, icon, indexed };
 }
 
 const TITLE = /<title>[\s\S]*?<\/title>/i;
@@ -440,8 +604,20 @@ function withHtmlLang(page: string, lang: string): string {
   );
 }
 
+function withAppTitle(page: string, appTitle: string): string {
+  const end = HEAD_END.exec(page)?.index ?? 0;
+  const top = page
+    .slice(0, end)
+    .replace(
+      /<meta\s+name=["']apple-mobile-web-app-title["'][^>]*>/i,
+      () => `<meta name="apple-mobile-web-app-title" content="${escapeHtml(appTitle)}">`,
+    );
+  return top + page.slice(end);
+}
+
 export function fillPage(built: string, head: Head): string {
   let page = head.personal ? withPersonalHead(built, head) : head.icon === undefined ? built : withIcon(built, head.icon);
+  if (!head.personal && head.appTitle) page = withAppTitle(page, head.appTitle);
   if (head.lang && BCP47_LANG.test(head.lang)) page = withHtmlLang(page, head.lang);
   const end = HEAD_END.exec(page);
   if (end === null) return page;
@@ -459,7 +635,7 @@ export function fillPage(built: string, head: Head): string {
 export function robotsTxt(site: string | undefined, indexed: boolean): string {
   const lines = [
     "User-agent: *",
-    ...(indexed ? ["Content-Signal: search=yes, ai-input=yes, ai-train=no"] : []),
+    ...(indexed ? ["Content-Signal: search=yes, ai-input=yes, ai-train=yes"] : []),
     "Allow: /",
     "Allow: /.well-known/pol-head/",
     "Allow: /.well-known/pol-garden/public-preview/",
@@ -559,19 +735,25 @@ export function fallbackPreviewMarkdown(card: Card | undefined, site: string | u
 }
 
 export function cityLlmsTxt(card: Card | undefined, site: string | undefined): string {
-  const name = card?.name.trim() || "Polis";
-  const tagline = card?.name.trim() ? (card?.tagline?.trim() ?? "") : "";
+  const cityTitle = card?.name.trim() ?? "";
+  const name = cityTitle || "Polis";
+  const tagline = cityTitle ? (card?.tagline?.trim() ?? "") : "";
   const about = card?.about?.trim() ?? "";
   const base = site ?? "";
   const lines: string[] = [`# ${name}`];
   const summary = tagline || about;
   if (summary) lines.push("", `> ${summary.replace(/\s+/g, " ").trim()}`);
   if (tagline && about && about !== tagline) lines.push("", about.replace(/\s+/g, " ").trim());
+  if (base) lines.push("", `Official website: ${base}/`);
   lines.push(
     "",
     "## Overview",
+    ...(base ? [`- [Website](${base}/): Canonical web home${cityTitle ? ` for ${cityTitle}` : ""}`] : []),
     `- [Home](${base}/index.md)${tagline ? `: ${tagline.replace(/\s+/g, " ").trim()}` : ""}`,
     `- [Atom Feed](${base}/feed.xml): Latest public updates`,
+    `- [JSON Feed](${base}/feed.json): JSON Feed 1.1 stream of public works and events`,
+    `- [Sitemap](${base}/sitemap.xml): Complete public URL index`,
+    `- [Agent Map](${base}/.well-known/agent.json): Read-only machine page directory`,
   );
   return `${lines.join("\n")}\n`;
 }

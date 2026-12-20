@@ -960,6 +960,29 @@ export async function publicRoutePreview(
         });
     const jsonLd: Record<string, unknown>[] = [];
     if (site && !noindex) {
+      const trimmedLink = ev.body.link?.trim() ?? "";
+      const onlineUrl = /^https?:\/\/\S+$/i.test(trimmedLink) ? trimmedLink : undefined;
+      const placeName = ev.body.place.trim();
+      const eventAttendanceMode =
+        placeName && onlineUrl
+          ? "https://schema.org/MixedEventAttendanceMode"
+          : placeName
+            ? "https://schema.org/OfflineEventAttendanceMode"
+            : "https://schema.org/OnlineEventAttendanceMode";
+      const location =
+        placeName && onlineUrl
+          ? [
+              { "@type": "Place", name: placeName, address: placeName },
+              { "@type": "VirtualLocation", url: onlineUrl },
+            ]
+          : placeName
+            ? { "@type": "Place", name: placeName, address: placeName }
+            : { "@type": "VirtualLocation", url: onlineUrl ?? `${site}/events/${evCanonicalSlug}` };
+      const trimmedExtImage = ev.body.image?.trim() ?? "";
+      const extImageUrl = /^https?:\/\/\S+$/i.test(trimmedExtImage) ? trimmedExtImage : undefined;
+      const eventImage = imagePath
+        ? `${site}${imagePath}`
+        : (extImageUrl ?? (city?.ogImagePath ? `${site}${city.ogImagePath}` : city?.logoPath ? `${site}${city.logoPath}` : undefined));
       jsonLd.push(
         {
           "@type": "Event",
@@ -967,17 +990,21 @@ export async function publicRoutePreview(
           name: cleanTitle,
           startDate: startIso,
           endDate: endIso,
+          eventAttendanceMode,
           eventStatus:
             ev.standing === "cancelled" || ev.body.state === "cancelled" || ev.body.cancelled
               ? "https://schema.org/EventCancelled"
               : "https://schema.org/EventScheduled",
-          location: ev.body.place
-            ? { "@type": "Place", name: ev.body.place }
-            : { "@type": "VirtualLocation", url: `${site}/events/${evCanonicalSlug}` },
+          location,
           ...(ev.body.about ? { description: ev.body.about } : description ? { description } : {}),
           url: `${site}${canonicalPath}`,
-          ...(imagePath ? { image: `${site}${imagePath}` } : {}),
-          organizer: { "@id": `${site}/#organization` },
+          ...(eventImage ? { image: eventImage } : {}),
+          organizer: {
+            "@type": "Organization",
+            "@id": `${site}/#organization`,
+            ...(cityName ? { name: cityName } : {}),
+            url: `${site}/`,
+          },
         },
         buildBreadcrumbJsonLd(site, breadcrumbs),
       );

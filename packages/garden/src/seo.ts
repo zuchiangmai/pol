@@ -68,6 +68,7 @@ export interface SeoCityContext {
   readonly cityTagline: string;
   readonly cityAbout: string;
   readonly logoPath?: string;
+  readonly ogImagePath?: string;
   readonly now: number;
   readonly resolvePerson: (did: string) => ResolvedPersonRef;
   readonly activeGardens: () => readonly ActiveGardenSummary[];

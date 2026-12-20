@@ -1,11 +1,14 @@
-import { readFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
 import { type IconType, pictureSize } from "@pol/contract/logo";
 import { logoOf } from "./head.ts";
 
 const ICO_SIDES = [16, 32, 48, 96] as const;
 const ICON_LIMIT = 4096;
 const PNG_SIDES = [180, 192, 512] as const;
+const OG_WIDTH = 1200;
+const OG_HEIGHT = 630;
+const OG_INSET = 32;
+const OG_RADIUS = 24;
+const OG_LOGO_BOX = 260;
 type Asset = { readonly type: string; readonly bytes: Uint8Array<ArrayBuffer> };
 
 function favicon(png: (side: number) => Buffer): Uint8Array<ArrayBuffer> {
@@ -28,7 +31,7 @@ function favicon(png: (side: number) => Buffer): Uint8Array<ArrayBuffer> {
   return Buffer.concat([directory, ...images]);
 }
 
-export async function renderIcons(logo: string, type: IconType, page: string, version: string): Promise<ReadonlyMap<string, Asset>> {
+export async function renderIcons(logo: string, type: IconType): Promise<ReadonlyMap<string, Asset>> {
   const files = new Map<string, Asset>();
   const picture = logoOf(logo);
   const size = picture && pictureSize(type, picture.bytes);
@@ -45,10 +48,30 @@ export async function renderIcons(logo: string, type: IconType, page: string, ve
   };
   files.set("favicon.ico", { type: "image/x-icon", bytes: favicon(png) });
   for (const side of PNG_SIDES) files.set(`icon-${side}.png`, { type: "image/png", bytes: Uint8Array.from(png(side)) });
-  const manifest = await readFile(join(dirname(page), "manifest.webmanifest"), "utf8").catch(() => undefined);
-  if (manifest) {
-    const body = manifest.replace(/"\/icon-(192|512)\.png"/g, `"/icon-$1.png?v=${version}"`);
-    files.set("manifest.webmanifest", { type: "application/manifest+json", bytes: new TextEncoder().encode(body) });
-  }
+
+  const ogCanvas = createCanvas(OG_WIDTH, OG_HEIGHT);
+  const ogCtx = ogCanvas.getContext("2d");
+  ogCtx.fillStyle = "#F7F6F2";
+  ogCtx.fillRect(0, 0, OG_WIDTH, OG_HEIGHT);
+  const right = OG_WIDTH - OG_INSET;
+  const bottom = OG_HEIGHT - OG_INSET;
+  ogCtx.beginPath();
+  ogCtx.moveTo(OG_INSET + OG_RADIUS, OG_INSET);
+  ogCtx.arcTo(right, OG_INSET, right, bottom, OG_RADIUS);
+  ogCtx.arcTo(right, bottom, OG_INSET, bottom, OG_RADIUS);
+  ogCtx.arcTo(OG_INSET, bottom, OG_INSET, OG_INSET, OG_RADIUS);
+  ogCtx.arcTo(OG_INSET, OG_INSET, right, OG_INSET, OG_RADIUS);
+  ogCtx.closePath();
+  ogCtx.strokeStyle = "rgba(20, 32, 43, 0.08)";
+  ogCtx.lineWidth = 2;
+  ogCtx.stroke();
+  const scale = Math.min(OG_LOGO_BOX / size.w, OG_LOGO_BOX / size.h);
+  const drawW = Math.round(size.w * scale);
+  const drawH = Math.round(size.h * scale);
+  const drawX = Math.round((OG_WIDTH - drawW) / 2);
+  const drawY = Math.round((OG_HEIGHT - drawH) / 2);
+  ogCtx.imageSmoothingQuality = "high";
+  ogCtx.drawImage(source, drawX, drawY, drawW, drawH);
+  files.set("og.png", { type: "image/png", bytes: Uint8Array.from(ogCanvas.toBuffer("image/png")) });
   return files;
 }

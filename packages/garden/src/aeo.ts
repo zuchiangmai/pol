@@ -104,21 +104,29 @@ export async function buildCityLlmsTxt(
   cache?: ManuscriptCache,
 ): Promise<string> {
   const base = city.site ?? "";
-  const cityTitle = cleanLine(city.cityName, 120) || "Polis";
+  const namedCity = cleanLine(city.cityName, 120);
+  const cityTitle = namedCity || "Polis";
   const summary = cleanLine(city.cityTagline || city.cityAbout, 400) || `Public directory, archive, and events for ${cityTitle}.`;
   const lines: string[] = [`# ${cityTitle}`, "", `> ${summary}`];
   if (city.cityTagline && city.cityAbout && cleanLine(city.cityAbout, 400) !== cleanLine(city.cityTagline, 400)) {
     lines.push("", cleanLine(city.cityAbout, 600));
   }
+  if (base) {
+    lines.push("", `Official website: ${base}/`);
+  }
 
   lines.push(
     "",
     "## Overview",
+    ...(base ? [`- [Website](${base}/): Canonical web home${namedCity ? ` for ${namedCity}` : ""}`] : []),
     `- [Home](${base}/index.md)${city.cityTagline ? `: ${cleanLine(city.cityTagline, 200)}` : ""}`,
     `- [Events](${base}/events.md): Public events and gatherings`,
     `- [Archive](${base}/archive.md): Published recaps, articles, and event archives`,
     `- [Full Corpus](${base}/llms-full.txt): Expanded Markdown corpus of latest published works`,
     `- [Atom Feed](${base}/feed.xml): Latest public works and events`,
+    `- [JSON Feed](${base}/feed.json): JSON Feed 1.1 stream of public works and events`,
+    `- [Sitemap](${base}/sitemap.xml): Complete public URL index`,
+    `- [Agent Map](${base}/.well-known/agent.json): Read-only machine page directory`,
   );
 
   const works = await collectIndexedWorks(index, readBlob, cache);
