@@ -5,7 +5,7 @@ import { sha256, toHex, utf8 } from "@pol/zu";
 import { describe, expect, test } from "vitest";
 import { buildCityFeedDocument, buildCityLlmsFullTxt } from "../src/aeo.ts";
 import { type BlockEntry, type PublicIndex, publicRoutePreview } from "../src/public-preview.ts";
-import { renderManuscriptBlocksHtml, type SeoCityContext } from "../src/seo.ts";
+import { renderManuscriptBlocksHtml, resolveWorkCredits, type SeoCityContext } from "../src/seo.ts";
 
 const sha256Hex = (value: string): string => toHex(sha256(utf8(value)));
 
@@ -173,5 +173,29 @@ describe("SEO & AEO direct RASL image rendering", () => {
     expect(feed?.items[0]?.contentHtml).toContain(
       `<img src="https://city.example/.well-known/rasl/${roomPhotoCid}" alt="" loading="lazy" />`,
     );
+
+    const credits = resolveWorkCredits({
+      creators: [
+        { did: "did:zu:speaker", name: "Dr. Sid", type: "Person", roleName: "Speaker" },
+        { name: "ZuChiangMai", type: "Organization", roleName: "Editor" },
+        { did: "did:zu:city", roleName: "Editor" },
+      ],
+      defaultRole: "speaker",
+      authorDid: "did:zu:city",
+      city: {
+        ...city,
+        cityDid: "did:zu:city",
+        cityName: "Zuzalu ChiangMai",
+      },
+    });
+    expect(credits).toEqual([
+      {
+        roleKind: "speaker",
+        roleLabel: "Speaker",
+        displayName: "Dr. Sid",
+        handle: "drsid",
+        entityType: "Person",
+      },
+    ]);
   });
 });

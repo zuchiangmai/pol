@@ -236,3 +236,59 @@ test("file credits, upstream works, and private uploads are independent", async 
   expect((await model.commands.setCredits.run({ id, clear: true, creator })).ok).toBe(false);
   device.dispose();
 });
+
+test("city self-credits are stripped from standalone recaps and coordinator credit overrides", async () => {
+  const device = start(archive, {
+    me: COORD,
+    city: CITY,
+    label: "Zuzalu ChiangMai",
+    residents: [DESK, COORD, WRITER],
+    roles: ["coordinator"],
+    now: NOW,
+    offline: true,
+  });
+  device.office("coordinator", [COORD]);
+  const workSlug = "red-light-dosing-boundaries";
+  const workKey = `work:${workSlug}`;
+  device.seed(CITY, {
+    type: "arc/article",
+    key: `${workSlug}:zh-Hans`,
+    to: CITY,
+    at: NOW - 50,
+    body: {
+      kind: "recap",
+      work: workSlug,
+      title: "红光剂量边界",
+      lang: "zh-Hans",
+      file: "bafy-recap",
+      size: 42,
+      creator: [
+        { did: WRITER, name: "Tom Sanderson", type: "Person", roleName: "Speaker" },
+        { name: "ZuChiangMai", type: "Organization", roleName: "Editor" },
+        { did: CITY, roleName: "Editor" },
+      ],
+    },
+  });
+  device.seed(COORD, {
+    type: "arc/sharer",
+    key: archiveCreatorKey(workKey),
+    to: CITY,
+    at: NOW - 10,
+    body: {
+      credits: {
+        creator: [
+          { did: WRITER, name: "Tom Sanderson", type: "Person", roleName: "Speaker" },
+          { name: "ZuChiangMai", type: "Organization", roleName: "Editor" },
+        ],
+      },
+    },
+  });
+  await device.settle();
+  const model = device.model<ArchiveModel>("archive");
+  const recapBlock = model.sources.archive.getSnapshot().blocks.get(idOf(workKey));
+  expect(recapBlock?.creator).toEqual([{ did: WRITER, name: "Tom Sanderson", type: "Person", roleName: "Speaker" }]);
+  expect(recapBlock?.articleCredits?.get("zh-Hans")?.creator).toEqual([
+    { did: WRITER, name: "Tom Sanderson", type: "Person", roleName: "Speaker" },
+  ]);
+  device.dispose();
+});

@@ -580,8 +580,10 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     const cityAbout = card?.about?.trim() ?? "";
     const logoHash = card?.logo ? createHash("sha256").update(card.logo).digest("hex").slice(0, 16) : undefined;
     const logoPath = logoHash ? `/.well-known/pol-head/logo?v=${logoHash}` : undefined;
+    const currentCity = city();
     return {
       ...(site ? { site } : {}),
+      ...(currentCity ? { cityDid: currentCity } : {}),
       cityName,
       cityTagline,
       cityAbout,

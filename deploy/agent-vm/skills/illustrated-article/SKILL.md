@@ -1,10 +1,10 @@
 ---
 name: illustrated-article
-description: Write, revise, or translate an illustrated 7:2:1 Recap (Speaker + Editor) from talks, panels, recordings, transcripts, slides, and event photos, or a standalone original Article (Author), with Sepia prose calibration.
+description: Write, revise, or translate an illustrated 7:2:1 Recap (Speaker, optional human Editor; never credit the city or assistant) from talks, panels, recordings, transcripts, slides, and event photos, or a standalone original Article (Author), with Sepia prose calibration.
 ---
 # Illustrated Writing Skill (`Recap` & `Article`)
 
-Use this single unified standard to turn talks, panels, recordings, transcripts, slide decks, and event photos into an independent **`Recap`** (`Speaker` + `Editor`), or to author a standalone **`Article`** (`Author`). Never use retired labels such as `Edited Article`, `Slide transcript`, `Write-up`, `Editorial adaptation`, or `Compiler`.
+Use this single unified standard to turn talks, panels, recordings, transcripts, slide decks, and event photos into an independent **`Recap`** (crediting the human `Speaker`, plus an optional named human `Editor` only when a distinct individual authored the adaptation; never credit the city, community name, or assistant), or to author a standalone **`Article`** (`Author`). Never use retired labels such as `Edited Article`, `Slide transcript`, `Write-up`, `Editorial adaptation`, or `Compiler`.
 
 ## 1. Plan & Read Complete Primary Sources
 

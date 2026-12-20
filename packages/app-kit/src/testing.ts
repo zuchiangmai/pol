@@ -97,6 +97,7 @@ export function failure(word: string, detail = word, service = "", call = ""): E
 export interface TestOptions {
   readonly me?: string;
   readonly city?: string;
+  readonly label?: string;
   readonly roles?: readonly Role[];
   readonly resident?: boolean;
   readonly residents?: readonly string[];
@@ -376,7 +377,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     if (!hasSeatRecords) {
       return {
         did: city,
-        label: "本城",
+        label: options.label ?? "本城",
         me,
         resident,
         roles,
@@ -418,7 +419,7 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
     const isMeResident = resident || (me !== "" && Object.values(seatDids).includes(me));
     return {
       did: city,
-      label: "本城",
+      label: options.label ?? "本城",
       me,
       resident: isMeResident,
       roles: myRoles,

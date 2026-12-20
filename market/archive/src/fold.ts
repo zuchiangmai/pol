@@ -44,6 +44,7 @@ import {
   type TranslationFile,
   translationLang,
   turnsForDeck,
+  withoutCityCreators,
 } from "@pol/app-kit";
 import type { ArticleFile } from "./article.ts";
 import { legacyCityPair, manuscriptLang } from "./article-languages.ts";
@@ -595,8 +596,9 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   }
 
   const normalizeCreators = (list: readonly Creator[] | undefined): readonly Creator[] | undefined => {
-    if (!list?.length) return undefined;
-    return list.map((person) => {
+    const filtered = withoutCityCreators(list, city);
+    if (!filtered?.length) return undefined;
+    return filtered.map((person) => {
       const role = normalizeLegacyCompilerRole(person.roleName);
       return role === person.roleName || role === undefined ? person : { ...person, roleName: role };
     });
@@ -1669,8 +1671,9 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
             a,
           );
       if (update) artBlock.revision = sha256(`${artBlock.revision}:${update.cid}`);
-      const baseCredits = normalizedCreditsOf(update?.credits ?? a.body);
-      const cleared = update !== undefined && !baseCredits.creator && !baseCredits.creditText;
+      const rawUpdateCredits = update?.credits;
+      const cleared = rawUpdateCredits !== undefined && !rawUpdateCredits.creator && !rawUpdateCredits.creditText;
+      const baseCredits = normalizedCreditsOf(rawUpdateCredits ?? a.body);
       const at = accepted.get(lang)?.at ?? a.at;
       const pending = a.pending || how.waiting(a.body.file);
       accepted.set(lang, { art: a, lang, at, pending, baseCredits, cleared });

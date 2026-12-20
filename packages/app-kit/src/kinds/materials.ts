@@ -44,6 +44,7 @@ import {
   classifyCreatorRole,
   isCreatorDid,
   normalizeLegacyCompilerRole,
+  withoutCityCreators,
 } from "./creator.ts";
 import { calendarFromHeld, coordinatorAt, type DomainCalendarSnap, type Happening, ref, seasonRefsFromHeld } from "./events.ts";
 import { formatLiveReportSummary, LIVE_PACK_TYPE, type LiveReport, LiveReports, liveReportArchiveKey } from "./live.ts";
@@ -1367,6 +1368,21 @@ export function archiveMaterialsUnit(
               return topic.body.owner === placedBy || (topic.body.status !== "closed" && residents.has(placedBy));
             });
           };
+          const normalizeCreators = (list: readonly Creator[] | undefined): readonly Creator[] | undefined => {
+            const filtered = withoutCityCreators(list, cityView);
+            if (!filtered?.length) return undefined;
+            return filtered.map((person) => {
+              const role = normalizeLegacyCompilerRole(person.roleName);
+              return role === person.roleName || role === undefined ? person : { ...person, roleName: role };
+            });
+          };
+          const normalizeCreditObject = (raw: CreatorCredits): CreatorCredits => {
+            const creator = normalizeCreators(raw.creator);
+            return {
+              ...(creator ? { creator } : {}),
+              ...(raw.creditText ? { creditText: raw.creditText } : {}),
+            };
+          };
           const identity = (
             item: Item<unknown>,
             type: string,
@@ -1382,7 +1398,7 @@ export function archiveMaterialsUnit(
           ): Pick<ArchiveMaterialItem, "origin" | "sourceEvent" | "from" | "creator" | "creditText"> => {
             const blockRef = options.blockRef ?? ref(item.by, item.key);
             const original = options.companion ?? item;
-            const originalCredits = catalogCredits(archiveCreditsOf(original.body), catalog);
+            const originalCredits = normalizeCreditObject(catalogCredits(archiveCreditsOf(original.body), catalog));
             const sourceEvent = options.event && mergedV02.here(options.event);
             const event = sourceEvent && calByRef.get(sourceEvent);
             const direct = type === FileMaterials.type || (type === Materials.type && options.kind !== "audio");
@@ -1403,7 +1419,7 @@ export function archiveMaterialsUnit(
                   undefined,
                   { original: originalCredits, hosts },
                 );
-            const credits = update?.credits ?? originalCredits;
+            const credits = update ? normalizeCreditObject(update.credits) : originalCredits;
             if (source === "private") return credits;
             const from = options.from?.map(mergedV02.here);
             return {
@@ -1496,14 +1512,6 @@ export function archiveMaterialsUnit(
               list.push({ ...(did ? { did } : {}), ...(name ? { name } : {}) });
             }
             return list.length > 0 ? list : undefined;
-          };
-
-          const normalizeCreators = (list: readonly Creator[] | undefined): readonly Creator[] | undefined => {
-            if (!list?.length) return undefined;
-            return list.map((person) => {
-              const role = normalizeLegacyCompilerRole(person.roleName);
-              return role === person.roleName || role === undefined ? person : { ...person, roleName: role };
-            });
           };
 
           const normCreditName = (raw: string | undefined): string => (raw ?? "").trim().replace(/\s+/g, " ").toLowerCase();
@@ -1759,8 +1767,9 @@ export function archiveMaterialsUnit(
                   (by) => by === art.by || (coordinators.has(by) && managed(deck.by, deckRef, rawDeckEvent)),
                   art,
                 );
-                const credits = update?.credits ?? archiveCreditsOf(art.body);
-                const cleared = update !== undefined && !credits.creator && !credits.creditText;
+                const rawCredits = update?.credits ?? archiveCreditsOf(art.body);
+                const cleared = update !== undefined && !rawCredits.creator && !rawCredits.creditText;
+                const credits = normalizeCreditObject(rawCredits);
                 const rawRef: DeckArticleRef = {
                   by: art.by,
                   key: art.key,
@@ -1865,7 +1874,8 @@ export function archiveMaterialsUnit(
                       recapWorkKey,
                       (by) => by === primaryArt.by || by === deck.by || (coordinators.has(by) && managed(deck.by, deckRef, rawRecapEvent)),
                     );
-                const topCredits: CreatorCredits = groupUpdate?.credits ?? {
+                const normalizedGroupCredits = groupUpdate ? normalizeCreditObject(groupUpdate.credits) : undefined;
+                const topCredits: CreatorCredits = normalizedGroupCredits ?? {
                   ...(primaryEnriched?.creator ? { creator: primaryEnriched.creator } : {}),
                   ...(primaryEnriched?.creditText ? { creditText: primaryEnriched.creditText } : {}),
                 };
@@ -2056,8 +2066,9 @@ export function archiveMaterialsUnit(
                     (by) => by === art.by || by === trustedOwner || (coordinators.has(by) && managed(trustedOwner, workKey, rawGroupEvent)),
                     art,
                   );
-              const credits = update?.credits ?? archiveCreditsOf(art.body);
-              const cleared = update !== undefined && !credits.creator && !credits.creditText;
+              const rawCredits = update?.credits ?? archiveCreditsOf(art.body);
+              const cleared = update !== undefined && !rawCredits.creator && !rawCredits.creditText;
+              const credits = normalizeCreditObject(rawCredits);
               acceptedByLang.set(lang, { art, lang, baseCredits: credits, cleared });
             }
             if (acceptedByLang.size === 0) return undefined;
@@ -2074,7 +2085,7 @@ export function archiveMaterialsUnit(
             const resolvedWorkKind: ArticleWorkKind =
               explicitKind ?? (linkedDeckRef || rawGroupEvent || ctxInfo.eventRef ? "recap" : "article");
 
-            const parentDeckCredits = linkedDeck ? archiveCreditsOf(linkedDeck.body) : undefined;
+            const parentDeckCredits = linkedDeck ? normalizeCreditObject(archiveCreditsOf(linkedDeck.body)) : undefined;
             const performers = eventPerformersOf((rawGroupEvent ? mergedV02.here(rawGroupEvent) : undefined) ?? ctxInfo.eventRef);
             const enrichedArticles: DeckArticleRef[] = [...acceptedByLang.values()]
               .map(({ art, lang, baseCredits, cleared }) => {
@@ -2151,7 +2162,8 @@ export function archiveMaterialsUnit(
                   (by) =>
                     by === trustedOwner || by === primaryArt.by || (coordinators.has(by) && managed(trustedOwner, workKey, rawGroupEvent)),
                 );
-            const topCredits: CreatorCredits = groupUpdate?.credits ?? {
+            const normalizedGroupCredits = groupUpdate ? normalizeCreditObject(groupUpdate.credits) : undefined;
+            const topCredits: CreatorCredits = normalizedGroupCredits ?? {
               ...(primaryEnriched?.creator ? { creator: primaryEnriched.creator } : {}),
               ...(primaryEnriched?.creditText ? { creditText: primaryEnriched.creditText } : {}),
             };
