@@ -1958,6 +1958,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     return task.owner === auth.me && task.scope === "self" ? task : undefined;
   };
 
+  const wakeActiveJob = (job: string) => {
+    const latest = resolveTargetTask(job);
+    if (!latest || !needsWatch(latest)) return;
+    if (subscriptions.has(job)) subscriptions.wakeJob(job);
+    else void followJob(job);
+  };
+
   const answer = async (input: {
     readonly choice: string;
     readonly job?: string;
@@ -2069,11 +2076,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (!disposed) {
         access?.remember();
         if (resolveTargetTask(target.job) === target) await upsertTask(accepted(target, res.state));
-        const latest = resolveTargetTask(target.job);
-        if (latest && needsWatch(latest) && (!input.skip || pendingInputs(target))) {
-          if (subscriptions.has(target.job)) subscriptions.wakeJob(target.job);
-          else void followJob(target.job);
-        }
+        if (!input.skip || pendingInputs(target)) wakeActiveJob(target.job);
       }
       return { ok: true, data: { job: target.job, callId, allow, state: res.state } };
     } catch (err) {
@@ -2099,7 +2102,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           ) {
             submitted.remember();
             const latest = await applyRemoteSnapshot(target.job, remote, true);
-            if (isRunning(latest)) void followJob(target.job);
+            wakeActiveJob(target.job);
             return { ok: true, data: { job: target.job, callId, allow, state: latest.state } };
           }
         }
@@ -2387,7 +2390,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       } else {
         access.remember();
         if (resolveTargetTask(target.job) === target && res.state !== target.state) await upsertTask(accepted(target, res.state));
-        void followJob(target.job);
+        // A queued turn can race the preceding turn’s closing frame.
+        if (res.state !== "queued" && needsWatch(res)) wakeActiveJob(target.job);
+        else void followJob(target.job);
       }
       return { ok: true, data: { sent: true, job: res.job, state: res.state } };
     } catch (err) {

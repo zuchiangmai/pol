@@ -20,6 +20,7 @@ interface Stream {
 async function setup() {
   const streams: Stream[] = [];
   const approve = vi.fn(async (): Promise<ValueMap> => ({ job: "1", state: "queued" }));
+  const say = vi.fn(async (job: string): Promise<ValueMap> => ({ job, state: "running" }));
   const list = vi.fn(async (): Promise<ValueMap> => ({ jobs: [] }));
   const get = vi.fn(async (): Promise<ValueMap> => {
     throw failure("deny");
@@ -63,7 +64,7 @@ async function setup() {
       async agent(call, input): Promise<ValueMap> {
         if (call === "state") return { key: "ok" };
         if (call === "start") return { job: String(++starts), bot: String(input.bot), owner, role: "general", state: "running" };
-        if (call === "say") return { job: String(input.job), state: "running" };
+        if (call === "say") return say(String(input.job));
         if (call === "stop") return { job: String(input.job), state: "stopped" };
         if (call === "approve") return approve();
         if (call === "get") return get();
@@ -82,7 +83,7 @@ async function setup() {
     if (!result) throw new Error("Missing subscription");
     return result;
   };
-  return { device, stream, model, streams, delays, list, get, approve, active: () => model.sources.state.getSnapshot().active };
+  return { device, stream, model, streams, delays, list, get, approve, say, active: () => model.sources.state.getSnapshot().active };
 }
 
 const frame: Snapshot = { job: "1", owner, bot: "pol", steps: 1, tokens: 10, state: "running", events: [] };
@@ -137,6 +138,28 @@ test("a late approval receipt does not reopen an already completed stream", asyn
   expect(answer.ok).toBe(true);
   expect(active()?.state).toBe("done");
   expect(streams).toHaveLength(1);
+});
+
+test("only a newly queued turn reopens the stream when a send receipt arrives after completion", async () => {
+  const { model, active, stream, streams, say } = await setup();
+  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  const first = await stream(0);
+  await first.next({ ...frame, events: [user] });
+  say.mockImplementationOnce(async (job) => {
+    await first.next({
+      ...frame,
+      state: "done",
+      text: "Ready",
+      events: [{ ...user, kind: "steer", seq: 2 }, { ...reply, seq: 3 }],
+    });
+    return { job, state: "running" };
+  });
+  expect((await model.commands.steer.run({ job: "1", text: "Read this" })).ok).toBe(true);
+  expect(active()?.state).toBe("done");
+  expect(streams).toHaveLength(1);
+  say.mockResolvedValueOnce({ job: "1", state: "queued" });
+  expect((await model.commands.steer.run({ job: "1", text: "Another turn" })).ok).toBe(true);
+  expect((await stream(1)).after).toBe(3);
 });
 
 test("replayed events cannot roll a live draft back or end a newer turn", async () => {
@@ -338,11 +361,12 @@ test("a stream with the wrong owner is refused before gap recovery without savin
   expect(model.sources.state.getSnapshot().error).toBeTruthy();
 });
 
-test("account changes discard in-flight snapshots and cancel the subscription", async () => {
+test.each(["account change", "role revocation"])("%s discards in-flight snapshots and cancels the subscription", async (change) => {
   const { device, model, stream, active } = await setup();
   await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
   const stale = await stream(0);
-  device.as("did:zu:other", ["coordinator"]);
+  if (change === "account change") device.as("did:zu:other", ["coordinator"]);
+  else device.as(owner, []);
   await device.settle();
   expect(stale.closed).toBe(true);
   await stale.next({ ...frame, state: "done", text: "Private" });
@@ -375,8 +399,8 @@ test("group chat shares the push transport and cancels a stopped speaker before 
   expect(device.calls.filter((c) => c.call === "get")).toHaveLength(0);
 });
 
-test("only confirmed events advance the cursor, including identical consecutive messages", async () => {
-  const { device, model, active, stream } = await setup();
+test("identical messages share one live stream and reconnect from the last confirmation", async () => {
+  const { device, model, active, stream, streams } = await setup();
   const stored = () => device.kept.get("demos/tasks\u00001")?.events;
   await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
   const first = await stream(0);
@@ -386,14 +410,21 @@ test("only confirmed events advance the cursor, including identical consecutive 
   for (const seq of [2, 3]) {
     const previous = active()?.events;
     expect((await model.commands.steer.run({ job: "1", text: "Read this" })).ok).toBe(true);
-    const next = await stream(seq - 1);
-    expect(next.after).toBe(seq - 1);
+    expect(streams).toHaveLength(1);
+    expect(first.closed).toBe(false);
     expect(active()?.events).toEqual(previous);
     expect(stored()).toEqual(previous);
     const steer = { ...user, seq, kind: "steer" };
-    await next.next({ ...frame, events: [steer, steer] });
+    await first.next({ ...frame, events: [steer, steer] });
     expect(active()?.events).toHaveLength(seq);
   }
   expect(active()?.events.map((e) => e.seq)).toEqual([1, 2, 3]);
   expect(stored()).toEqual(active()?.events);
+  first.end(failure("offline"));
+  model.wake?.();
+  const resumed = await stream(1);
+  expect(resumed.after).toBe(3);
+  await resumed.next({ ...frame, state: "done", events: [{ ...reply, seq: 4 }] });
+  expect(active()?.events.map((e) => e.seq)).toEqual([1, 2, 3, 4]);
+  expect(device.calls.filter((c) => c.call === "get")).toHaveLength(0);
 });

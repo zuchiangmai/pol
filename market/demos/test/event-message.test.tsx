@@ -7,14 +7,14 @@ import type { HomeContext } from "../src/client/event-home.tsx";
 import { EventMessage, type MaterialAction } from "../src/client/event-message.tsx";
 import { defaults, type EventNotice, type EventRow, inboxFor } from "../src/client/event-rules.ts";
 import type { DemosTranslator, EventMaterials } from "../src/client/shared.ts";
-import { demosUiStore, draftFor } from "../src/client/store.ts";
+import { demosUiStore, draftFor, outgoingDraft } from "../src/client/store.ts";
 
 const t: DemosTranslator = ((key: string) => key) as DemosTranslator;
 
 test("EventMessage offers separate Generate Recap and Create Replay actions and store clears eventRef after sending", () => {
   const { getSnapshot, actions } = demosUiStore().create();
   actions.selectEvent("content", "did:zu:host~ev1", "Initial question");
-  const sent = draftFor(getSnapshot(), "content");
+  const sent = outgoingDraft(getSnapshot(), "content");
   actions.selectEvent("content", "did:zu:host~ev1", "Updated question");
   actions.markSent("content", sent);
   expect(draftFor(getSnapshot(), "content").eventRef).toBe("");
