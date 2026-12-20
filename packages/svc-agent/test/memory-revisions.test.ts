@@ -3,12 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, test } from "vitest";
-import {
-  isSyntheticToolImageMessage,
-  OMITTED_TOOL_IMAGE_CONTENT,
-  SYNTHETIC_TOOL_IMAGE_CONTENT,
-  TurnEnvelopeStore,
-} from "../src/memory-revisions.ts";
+import { isSyntheticToolImageMessage, OMITTED_TOOL_IMAGE_CONTENT, SYNTHETIC_TOOL_IMAGE_CONTENT } from "../src/memory-revisions.ts";
 import { AgentStore } from "../src/store.ts";
 
 const closers: Array<() => void> = [];
@@ -18,18 +13,19 @@ afterEach(() => {
   closers.length = 0;
 });
 
-function openDb(): DatabaseSync {
-  const db = new DatabaseSync(":memory:");
-  closers.push(() => {
-    if (db.isOpen) db.close();
-  });
-  return db;
+const request = { city: "city_zuzalu", asker: "did:example:owner", bot: "editor", ask: "hello", slot: "main", think: false, now: 1 };
+
+function openStore(path = ":memory:") {
+  const store = new AgentStore(path);
+  closers.push(() => store.close());
+  return store;
 }
 
 describe("TurnEnvelopeStore", () => {
   test("seals per-turn suffixes and keeps Turn 1 and Turn 2 wire bytes 100% identical across memory mutations", () => {
-    const envelopes = new TurnEnvelopeStore(openDb());
-    const jobId = "ag_cache_stability";
+    const store = openStore();
+    const envelopes = store.turnEnvelopes;
+    const jobId = store.createJob(request).job.id;
     let memorySuffix = "\n\n<memory>\n- Prefers TypeScript\n</memory>";
     let computeCalls = 0;
     const computeSuffix = () => {
@@ -41,7 +37,7 @@ describe("TurnEnvelopeStore", () => {
     const u0 = { role: "user", content: "Summarize my notes." };
     const turn1Messages = [sys, u0];
 
-    const turn1Wire = envelopes.applySealedEnvelopes(jobId, turn1Messages, computeSuffix, 100);
+    const turn1Wire = envelopes.applySealedEnvelopes(jobId, turn1Messages, computeSuffix);
     expect(computeCalls).toBe(1);
     expect(turn1Wire[1]?.content).toBe(`${u0.content}${memorySuffix}`);
     expect(u0.content).toBe("Summarize my notes.");
@@ -53,7 +49,7 @@ describe("TurnEnvelopeStore", () => {
       { role: "assistant", content: "Checking notes.", tool_call_id: undefined },
       { role: "tool", content: '{"ok":true}', tool_call_id: "call_1" },
     ];
-    const turn1Step2Wire = envelopes.applySealedEnvelopes(jobId, turn1Step2Messages, computeSuffix, 101);
+    const turn1Step2Wire = envelopes.applySealedEnvelopes(jobId, turn1Step2Messages, computeSuffix);
     expect(computeCalls).toBe(1);
     expect(Buffer.from(JSON.stringify(turn1Step2Wire.slice(0, 2))).equals(Buffer.from(JSON.stringify(turn1Wire)))).toBe(true);
 
@@ -61,7 +57,7 @@ describe("TurnEnvelopeStore", () => {
     const a1 = { role: "assistant", content: "Here is your summary." };
     const u2 = { role: "user", content: "Now draft the outline." };
     const turn2Messages = [sys, u0, a1, u2];
-    const turn2Wire = envelopes.applySealedEnvelopes(jobId, turn2Messages, computeSuffix, 200);
+    const turn2Wire = envelopes.applySealedEnvelopes(jobId, turn2Messages, computeSuffix);
     expect(computeCalls).toBe(2);
     expect(Buffer.from(JSON.stringify(turn2Wire.slice(0, 2))).equals(Buffer.from(JSON.stringify(turn1Wire)))).toBe(true);
     expect(turn2Wire[3]?.content).toBe(`${u2.content}${memorySuffix}`);
@@ -70,7 +66,7 @@ describe("TurnEnvelopeStore", () => {
     const a3 = { role: "assistant", content: "Outline ready." };
     const u4 = { role: "user", content: "Polish the intro." };
     const turn3Messages = [sys, u0, a1, u2, a3, u4];
-    const turn3Wire = envelopes.applySealedEnvelopes(jobId, turn3Messages, computeSuffix, 300);
+    const turn3Wire = envelopes.applySealedEnvelopes(jobId, turn3Messages, computeSuffix);
     expect(computeCalls).toBe(3);
     expect(Buffer.from(JSON.stringify(turn3Wire.slice(0, 2))).equals(Buffer.from(JSON.stringify(turn1Wire)))).toBe(true);
     expect(Buffer.from(JSON.stringify(turn3Wire.slice(0, 4))).equals(Buffer.from(JSON.stringify(turn2Wire)))).toBe(true);
@@ -80,63 +76,51 @@ describe("TurnEnvelopeStore", () => {
     const a5 = { role: "assistant", content: "Polished." };
     const u6 = { role: "user", content: "Thanks!" };
     const turn4Messages = [sys, u0, a1, u2, a3, u4, a5, u6];
-    const turn4Wire = envelopes.applySealedEnvelopes(jobId, turn4Messages, computeSuffix, 400);
+    const turn4Wire = envelopes.applySealedEnvelopes(jobId, turn4Messages, computeSuffix);
     expect(computeCalls).toBe(4);
     expect(turn4Wire[7]).toBe(u6);
     expect(turn4Wire[7]?.content).toBe("Thanks!");
     expect(envelopes.get(jobId, 7)).toBe("");
 
     memorySuffix = "\n\n<memory>should never replace sealed empty suffix</memory>";
-    const turn4Replay = envelopes.applySealedEnvelopes(jobId, turn4Messages, computeSuffix, 401);
+    const turn4Replay = envelopes.applySealedEnvelopes(jobId, turn4Messages, computeSuffix);
     expect(computeCalls).toBe(4);
     expect(turn4Replay[7]).toBe(u6);
     expect(Buffer.from(JSON.stringify(turn4Replay)).equals(Buffer.from(JSON.stringify(turn4Wire)))).toBe(true);
   });
 
   test("handles messages without user turns and isolates per-job deletion", () => {
-    const db = openDb();
-    const envelopes = new TurnEnvelopeStore(db);
+    const store = openStore();
+    const envelopes = store.turnEnvelopes;
+    const job = store.createJob(request).job.id;
     let called = false;
     const noUsers = [{ role: "system", content: "only system" }];
     expect(
-      envelopes.applySealedEnvelopes(
-        "ag_empty",
-        noUsers,
-        () => {
-          called = true;
-          return "suffix";
-        },
-        10,
-      ),
+      envelopes.applySealedEnvelopes(job, noUsers, () => {
+        called = true;
+        return "suffix";
+      }),
     ).toEqual(noUsers);
     expect(called).toBe(false);
 
-    envelopes.sealOrReplay("ag_a", 1, () => " suffix-a", 10);
-    envelopes.sealOrReplay("ag_b", 1, () => " suffix-b", 10);
-    expect(envelopes.deleteJob("ag_a")).toBe(1);
-    expect(envelopes.get("ag_a", 1)).toBeUndefined();
-    expect(envelopes.get("ag_b", 1)).toBe(" suffix-b");
+    const other = store.createJob(request).job.id;
+    envelopes.sealOrReplay(job, 1, () => " suffix-a");
+    envelopes.sealOrReplay(other, 1, () => " suffix-b");
+    expect(envelopes.deleteJob(job)).toBe(1);
+    expect(envelopes.get(job, 1)).toBeUndefined();
+    expect(envelopes.get(other, 1)).toBe(" suffix-b");
   });
 
   test("resetting a city's history removes only its sealed envelopes and Pi timelines", () => {
     const root = mkdtempSync(join(tmpdir(), "memory-revisions-"));
     closers.push(() => rmSync(root, { recursive: true, force: true }));
     const dbPath = join(root, "agent.sqlite");
-    const agentStore = new AgentStore(dbPath);
-    closers.push(() => agentStore.close());
-    const request = {
-      asker: "did:example:owner",
-      bot: "editor",
-      ask: "hello",
-      slot: "main",
-      think: false,
-      now: 1,
-    };
-    const { job } = agentStore.createJob({ ...request, city: "city_zuzalu" });
+    const agentStore = openStore(dbPath);
+    const { job } = agentStore.createJob(request);
     const { job: other } = agentStore.createJob({ ...request, city: "other", ask: "keep" });
     const linked = agentStore.turnEnvelopes;
-    linked.sealOrReplay(job.id, 1, () => " sealed", 2);
-    linked.sealOrReplay(other.id, 1, () => " kept", 2);
+    linked.sealOrReplay(job.id, 1, () => " sealed");
+    linked.sealOrReplay(other.id, 1, () => " kept");
     expect(linked.get(job.id, 1)).toBe(" sealed");
     const pi = new DatabaseSync(join(root, "agent", "durable.sqlite"), { readOnly: true });
     closers.push(() => pi.close());
@@ -147,11 +131,16 @@ describe("TurnEnvelopeStore", () => {
     expect(prompts.all()).toEqual([{ prompt: "keep" }]);
     expect(linked.get(job.id, 1)).toBeUndefined();
     expect(linked.get(other.id, 1)).toBe(" kept");
+    agentStore.close();
+    const reopened = openStore(dbPath);
+    expect(reopened.turnEnvelopes.get(job.id, 1)).toBeUndefined();
+    expect(reopened.turnEnvelopes.sealOrReplay(other.id, 1, () => " changed")).toBe(" kept");
   });
 
   test("skips synthetic tool-image user messages when locating lastUserIndex and replaying envelopes", () => {
-    const db = openDb();
-    const envelopes = new TurnEnvelopeStore(db);
+    const store = openStore();
+    const envelopes = store.turnEnvelopes;
+    const job = store.createJob(request).job.id;
     let computeCalls = 0;
 
     expect(isSyntheticToolImageMessage({ role: "user", content: SYNTHETIC_TOOL_IMAGE_CONTENT })).toBe(true);
@@ -163,15 +152,10 @@ describe("TurnEnvelopeStore", () => {
       { role: "system", content: "sys" },
       { role: "user", content: "Inspect shot.png" },
     ];
-    const wired1 = envelopes.applySealedEnvelopes(
-      "ag_img",
-      step1,
-      () => {
-        computeCalls += 1;
-        return "\n<durable_memory>v1</durable_memory>";
-      },
-      100,
-    );
+    const wired1 = envelopes.applySealedEnvelopes(job, step1, () => {
+      computeCalls += 1;
+      return "\n<durable_memory>v1</durable_memory>";
+    });
     expect(computeCalls).toBe(1);
     expect(wired1[1]?.content).toBe("Inspect shot.png\n<durable_memory>v1</durable_memory>");
 
@@ -181,19 +165,14 @@ describe("TurnEnvelopeStore", () => {
       { role: "tool", content: "[image:image/png]" },
       { role: "user", content: SYNTHETIC_TOOL_IMAGE_CONTENT },
     ];
-    const wired2 = envelopes.applySealedEnvelopes(
-      "ag_img",
-      step2,
-      () => {
-        computeCalls += 1;
-        return "\n<durable_memory>v2</durable_memory>";
-      },
-      200,
-    );
+    const wired2 = envelopes.applySealedEnvelopes(job, step2, () => {
+      computeCalls += 1;
+      return "\n<durable_memory>v2</durable_memory>";
+    });
     expect(computeCalls).toBe(1);
     expect(wired2[1]?.content).toBe(wired1[1]?.content);
     expect(wired2[4]?.content).toBe(SYNTHETIC_TOOL_IMAGE_CONTENT);
-    expect(envelopes.get("ag_img", 4)).toBeUndefined();
+    expect(envelopes.get(job, 4)).toBeUndefined();
 
     const step3 = [
       ...step1,
@@ -201,15 +180,10 @@ describe("TurnEnvelopeStore", () => {
       { role: "tool", content: "[image:image/png]" },
       { role: "user", content: OMITTED_TOOL_IMAGE_CONTENT },
     ];
-    const wired3 = envelopes.applySealedEnvelopes(
-      "ag_img",
-      step3,
-      () => {
-        computeCalls += 1;
-        return "\n<durable_memory>v3</durable_memory>";
-      },
-      300,
-    );
+    const wired3 = envelopes.applySealedEnvelopes(job, step3, () => {
+      computeCalls += 1;
+      return "\n<durable_memory>v3</durable_memory>";
+    });
     expect(computeCalls).toBe(1);
     expect(wired3[1]?.content).toBe(wired1[1]?.content);
     expect(wired3[4]?.content).toBe(OMITTED_TOOL_IMAGE_CONTENT);

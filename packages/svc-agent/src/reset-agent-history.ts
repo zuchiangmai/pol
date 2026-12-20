@@ -71,15 +71,7 @@ export function removeAgentJobs(
       }
     }
   }
-  for (const table of [
-    "agent_turn_envelopes",
-    "agent_inputs",
-    "agent_runs",
-    "agent_checks",
-    "agent_writes",
-    "agent_pi_sessions",
-    "agent_pi_checkpoints",
-  ]) {
+  for (const table of ["agent_inputs", "agent_runs", "agent_checks", "agent_writes", "agent_pi_sessions", "agent_pi_checkpoints"]) {
     if (hasColumn(table, "job_id")) db.prepare(`delete from ${table} where job_id in (select value from json_each(?))`).run(jobs);
   }
   if (!root) return;
