@@ -1,4 +1,4 @@
-import { backTo, cell, probeImageMeta, sameData } from "@pol/app-kit";
+import { backTo, cell, probeImageMeta } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
 import { bindUnwrappedCommands, namesCell } from "@pol/ui/helpers";
 import type { Context } from "cordis";
@@ -115,15 +115,6 @@ export function apply(ctx: Context): void {
       ).id,
 
     prepareEditions: (args) => cmds.prepareEditions(args),
-    assignTargets: async (draft, targets) => {
-      const read = () => model.sources.studio.getSnapshot().drafts.find((d) => d.id === draft.id);
-      const changed = () => new Error(domain("post")("The draft changed. Review it again."));
-      if (draft.submitted || draft.scheduledAt || draft.withdrawn || read()?.updatedAt !== draft.updatedAt) throw changed();
-      await cmds.update({ id: draft.id, targets });
-      const next = read();
-      if (!next || !sameData(next, { ...draft, targets, updatedAt: next.updatedAt })) throw changed();
-      return next;
-    },
     saveDraft: async (draft) => {
       const existing = model.sources.studio.getSnapshot().drafts.find((d) => d.id === draft.id);
       await cmds.update({

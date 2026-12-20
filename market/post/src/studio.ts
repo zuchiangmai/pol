@@ -430,6 +430,20 @@ function sameEventRow(a: PostEventRow, b: PostEventRow): boolean {
 }
 
 function isBlankDraft(d: PostDraft): boolean {
+  if (
+    d.pinned ||
+    d.submitted ||
+    d.withdrawn ||
+    d.outcomes?.length ||
+    d.caption ||
+    d.tag ||
+    d.title ||
+    d.subtitle ||
+    d.lead ||
+    d.editionSource ||
+    d.lang
+  )
+    return false;
   if (d.scheduledAt !== undefined || d.creator || d.creditText || d.contributor || d.translator || d.agent || d.event || d.from?.length)
     return false;
   if (d.format === "article") return !draftHasArticleContent(d);
@@ -1704,11 +1718,15 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
       const hasInitialContent = rawTexts.some((t) => t.trim().length > 0);
       if (media && format === "article") throw refusal("Use an article block for this attachment.");
       if (!media && !hasInitialContent && scheduledAt === undefined) {
-        const existingBlank = snap.drafts.find((d) => isBlankDraft(d) && (!format || (d.format ?? "short") === format));
-        if (existingBlank) {
-          await putDraft({ ...existingBlank, ...relations, ...(targets ? { targets: [...targets] } : {}) });
-          return existingBlank.id;
-        }
+        const desired = new Set((targets ?? defaultTargets(platformsNow())).map(targetKey));
+        const existingBlank = snap.drafts.find(
+          (d) =>
+            isBlankDraft(d) &&
+            (d.format ?? "short") === (format ?? "short") &&
+            d.targets.length === desired.size &&
+            d.targets.every((t) => desired.has(targetKey(t))),
+        );
+        if (existingBlank && Object.keys(relations).length === 0) return existingBlank.id;
       }
       const now = ctx.clock.now();
       const segments: ThreadSegment[] = (rawTexts.length > 0 ? rawTexts : [""]).slice(0, 25).map((text, idx) => ({

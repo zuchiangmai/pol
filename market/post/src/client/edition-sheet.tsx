@@ -29,7 +29,6 @@ interface EditionSheetProps {
   readonly platforms: Readonly<Record<SocialPlatform, string>>;
   readonly entityId?: string;
   readonly available?: readonly DraftTarget[];
-  readonly assign?: (draft: PostDraft, targets: readonly DraftTarget[]) => Promise<PostDraft>;
   readonly prepare: (input: EditionRequest) => Promise<EditionPlan>;
   readonly close: () => void;
   readonly t: PostTranslate;
@@ -51,7 +50,7 @@ function capture(draft: PostDraft, snap: PostSnapshot, available?: readonly Draf
   return { draft, snap, rows, selected, updatedAt: draft.updatedAt };
 }
 
-export function EditionSheet({ draft, snap, platforms, prepare, close, t, entityId, available, assign }: EditionSheetProps): ReactNode {
+export function EditionSheet({ draft, snap, platforms, prepare, close, t, entityId, available }: EditionSheetProps): ReactNode {
   const [selection, setSelection] = useState(() => capture(draft, snap, available));
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -82,21 +81,8 @@ export function EditionSheet({ draft, snap, platforms, prepare, close, t, entity
     setBusy(true);
     setFailed(false);
     try {
-      const targets = checked.map(
-        ({ platform, owner, account, holder }): DraftTarget => ({
-          platform,
-          owner,
-          account,
-          ...(holder ? { holder } : {}),
-        }),
-      );
-      const changed =
-        targets.length !== draft.targets.length ||
-        targets.some((target) => !draft.targets.some((existing) => targetKey(existing) === targetKey(target)));
-      const current = changed && assign ? await assign(draft, targets) : draft;
-      if (!alive.current) return;
-      const targetEditions = checked.map((row) => (row.draftId === draft.id ? { ...row, updatedAt: current.updatedAt } : row));
-      const plan = await prepare({ id: draft.id, updatedAt: current.updatedAt, targetEditions, entityId: entity.entityId });
+      const targetEditions = checked;
+      const plan = await prepare({ id: draft.id, updatedAt, targetEditions, entityId: entity.entityId });
       if (!alive.current) return;
       const reviewed = plan.drafts.find((d) => d.id === draft.id);
       if (

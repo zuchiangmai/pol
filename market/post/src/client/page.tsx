@@ -150,7 +150,6 @@ export interface PostFace {
     format?: "article" | "short",
   ) => Promise<string>;
   readonly saveDraft: (draft: PostDraft) => Promise<void>;
-  readonly assignTargets?: (draft: PostDraft, targets: readonly DraftTarget[]) => Promise<PostDraft>;
   readonly prepareEditions?: (args: EditionRequest) => Promise<EditionPlan>;
   readonly duplicateDraft: (draftId: string) => Promise<string>;
   readonly deleteDraft: (draftId: string) => Promise<void>;
@@ -697,7 +696,18 @@ export function PostPage(props: PostPageProps): ReactNode {
   const selectionKey = JSON.stringify([snap.me, snap.cityDid, activeDraft?.id, scope]);
   const reviewInZuPost = () => {
     if (!activeDraft || !hasZuPost || audioDraft) return;
+    const multiple = activeDraft.targets.length > 1 || editionCandidates(activeDraft, snap.drafts).length > 1;
     if (module === "edit" && isArticle) {
+      if (
+        !hasZuPostEditions() &&
+        !multiple &&
+        activeDraft.targets.length === 1 &&
+        reviewAccounts.some((a) => targetKey(a) === targetKey(activeDraft.targets[0]!)) &&
+        draftEntity(snap, activeDraft.targets)
+      ) {
+        if (!openDraftInZuPost(activeDraft, snap.drafts)) toast(t("Update ZuPost to choose draft versions by account."));
+        return;
+      }
       if (!props.prepareEditions || !hasZuPostEditions()) {
         toast(t("Update ZuPost to choose draft versions by account."));
         return;
@@ -709,7 +719,6 @@ export function PostPage(props: PostPageProps): ReactNode {
       setEditionSheet(selectionKey);
       return;
     }
-    const multiple = activeDraft.targets.length > 1 || editionCandidates(activeDraft, snap.drafts).length > 1;
     if (multiple && !hasZuPostEditions()) {
       toast(t("Update ZuPost to choose draft versions by account."));
       return;
@@ -4046,7 +4055,7 @@ export function PostPage(props: PostPageProps): ReactNode {
           snap={snap}
           platforms={PLATFORM_NAMES}
           prepare={props.prepareEditions}
-          {...(module === "edit" && isArticle && props.assignTargets ? { available: reviewAccounts, assign: props.assignTargets } : {})}
+          {...(module === "edit" && isArticle ? { available: reviewAccounts } : {})}
           {...(scope.startsWith("entity:") ? { entityId: scope } : {})}
           close={() => setEditionSheet(undefined)}
           t={t}

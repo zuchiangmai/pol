@@ -1775,3 +1775,83 @@ test("changing from mixed accounts to personal accounts restores linked language
     box.remove();
   }
 });
+
+test("a legacy extension can open one reviewed article but never a second account or edition", async () => {
+  const old = document.documentElement.dataset.zupostExtension;
+  const post = vi.spyOn(window, "postMessage").mockImplementation(() => {});
+  document.documentElement.dataset.zupostExtension = "installed";
+  const article: PostDraft = {
+    ...SAMPLE.drafts[0]!,
+    format: "article",
+    workKind: "article",
+    lang: "en",
+    event: "talk",
+    from: ["ref"],
+    editionSource: "ref",
+    title: "Only",
+    blocks: [{ id: "b", kind: "paragraph", text: "One" }],
+    targets: [SAMPLE.drafts[0]!.targets[0]!],
+  };
+  try {
+    for (const drafts of [
+      [article],
+      [{ ...article, targets: SAMPLE.drafts[0]!.targets }],
+      [article, { ...article, id: "ja", lang: "ja" }],
+    ]) {
+      const { box, root } = await draw([], { ...SAMPLE, drafts }, { sub: "" });
+      try {
+        await act(async () => box.querySelector<HTMLButtonElement>(".ps-home-card")!.click());
+        post.mockClear();
+        await act(async () => box.querySelector<HTMLButtonElement>(".ps-writing-head .ps-primary-cta")!.click());
+        const outgoing = post.mock.calls.filter(([data]) => data?.type === "ZUPOST_OPEN_STUDIO");
+        expect(outgoing.length).toBe(drafts.length === 1 && drafts[0]!.targets.length === 1 ? 1 : 0);
+      } finally {
+        act(() => root.unmount());
+      }
+    }
+  } finally {
+    if (old === undefined) delete document.documentElement.dataset.zupostExtension;
+    else document.documentElement.dataset.zupostExtension = old;
+    post.mockRestore();
+  }
+});
+
+test("a failed handoff cannot drop a hidden destination from the saved article", async () => {
+  const { EditionSheet } = await import("../src/client/edition-sheet.tsx");
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  const draft = {
+    ...SAMPLE.drafts[0]!,
+    format: "article" as const,
+    title: "Keep",
+    blocks: [{ id: "b", kind: "paragraph" as const, text: "Body" }],
+  };
+  const changed = vi.fn(async () => draft);
+  const prepare = vi.fn(async () => {
+    throw new Error("Disconnected");
+  });
+  const props = {
+    assign: changed,
+    prepare,
+    available: [draft.targets[0]!],
+    draft,
+    snap: { ...SAMPLE, drafts: [draft] },
+    platforms: { x: "X", ins: "Instagram", fb: "Facebook", threads: "Threads", bsky: "Bluesky", farcaster: "Farcaster" },
+    close: () => {},
+    t: domain("post"),
+  };
+  try {
+    await act(async () => root.render(<EditionSheet {...props} />));
+    const send = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+      (b) => b.textContent === domain("post")("Open in ZuPost"),
+    );
+    expect(send).toBeTruthy();
+    await act(async () => send!.click());
+    expect(prepare).toHaveBeenCalledOnce();
+    expect(changed).not.toHaveBeenCalled();
+  } finally {
+    act(() => root.unmount());
+    box.remove();
+  }
+});
