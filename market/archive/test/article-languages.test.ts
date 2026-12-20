@@ -189,6 +189,37 @@ test("the explicit English edition wins over a historical original when reading 
   expect(reads).toEqual(["edition-en"]);
 });
 
+test("a selected source stays fixed when an earlier target becomes the preferred English edition", async () => {
+  const { publish, commands, requests } = reader();
+  publish("ja", "最初の原稿。");
+  for (const lang of ["en", "fr"]) {
+    expect(await commands.translate.run({ takeId: id, part: "article", lang, sourceLang: "ja" })).toMatchObject({ ok: true });
+  }
+  expect(requests).toHaveLength(2);
+  for (const request of requests) expect(request).toContain("最初の原稿。");
+});
+
+test.each(["", "en"])("an explicit source %j can use the original city article", async (sourceLang) => {
+  const { publish, commands, requests, reads } = reader();
+  publish("", "Old city English.");
+  publish("zh-Hans", "中文。");
+  if (sourceLang === "") publish("en", "Revised English.");
+  expect(await commands.translate.run({ takeId: id, part: "article", lang: "fr", sourceLang })).toMatchObject({ ok: true });
+  expect(requests[0]).toContain("Old city English.");
+  expect(reads).toEqual(["edition-orig"]);
+});
+
+test.each(["en", "ja"])("an unavailable selected source %s never falls back to a different edition", async (sourceLang) => {
+  const { publish, commands, requests } = reader();
+  publish("", "Um, 我们 talk.");
+  publish("zh-Hans", "中文。");
+  expect(await commands.translate.run({ takeId: id, part: "article", lang: "fr", sourceLang })).toMatchObject({
+    ok: false,
+    error: { code: "unavailable", field: "sourceLang" },
+  });
+  expect(requests).toEqual([]);
+});
+
 test("when all sources are loaded, translation uses the labelled manuscript and its credits", async () => {
   const { publish, commands, requests, model } = reader();
   publish("", "Um, 我们 talk.");
