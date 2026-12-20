@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import {
+  articleLangOf,
   type Card,
   crawlerPage,
   escapeHtml,
@@ -494,4 +495,121 @@ test("crawlerPage synthesizes scriptless preview HTML for city home, personal pa
   expect(xssHtml).toContain("<h1>&lt;/title&gt;&lt;script&gt;alert(1)&lt;/script&gt;</h1>");
   expect(xssHtml).toContain("<p>&lt;img src=x onerror=alert(2)&gt;</p>");
   expect(xssHtml).toContain("<p>&lt;/article&gt;&lt;script&gt;alert(3)&lt;/script&gt;</p>");
+});
+
+test("PagePreview supports keepHomeTitle, canonicalPath, lang, alternates, noindex, bodyHtml, and jsonLd @graph without XSS", () => {
+  const card: Card = { name: "Harbor City", tagline: "Shared commons", about: "Local civic commons." };
+
+  const homePreview = {
+    personal: false,
+    keepHomeTitle: true,
+    canonicalPath: "/",
+    title: "Harbor City",
+    description: "Local civic commons.",
+    article: false,
+    bodyHtml: '<h1>Harbor City</h1><p>Price $&amp; and $1 literal</p><a href="/events">Events</a>',
+    jsonLd: [
+      { "@type": "Organization", "@id": `${SITE}/#organization`, name: `Harbor </script><script>alert(1)</script>` },
+      { "@type": "WebSite", name: "Harbor City", url: `${SITE}/`, "@id": `${SITE}/#website` },
+    ],
+  };
+  const homeHead = headOf(card, home, homePreview);
+  expect(homeHead.title).toBe("Harbor City · Shared commons");
+  expect(homeHead.indexed).toBe(true);
+  expect(homeHead.tags).toContain('<meta property="og:type" content="website">');
+  expect(homeHead.tags).toContain('<meta name="generator" content="Pol">');
+  expect(homeHead.tags).toContain(`<link rel="canonical" href="${SITE}/">`);
+
+  const filledHome = fillPage(PAGE, homeHead);
+  expect(filledHome).toContain('<html lang="zh-CN">');
+  expect(filledHome).toContain('<style data-pol-ssr="1">');
+  expect(filledHome).toContain(
+    '<main id="app"><article data-pol-ssr="1"><h1>Harbor City</h1><p>Price $&amp; and $1 literal</p><a href="/events">Events</a></article></main>',
+  );
+  expect(filledHome.match(/<script>alert/g)).toBeNull();
+  const ldMatch = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(filledHome);
+  expect(ldMatch).not.toBeNull();
+  expect(ldMatch?.[1]).not.toContain("<");
+  expect(JSON.parse(ldMatch?.[1] ?? "{}")).toMatchObject({
+    "@context": "https://schema.org",
+    "@graph": [
+      { "@type": "Organization", "@id": `${SITE}/#organization` },
+      { "@type": "WebSite", "@id": `${SITE}/#website` },
+    ],
+  });
+
+  const workPlace: Place = { ...home, path: "/plaza/work/old-code" };
+  const workPreview = {
+    personal: false,
+    canonicalPath: "/archive/b/gene-therapies-abc123?article=zh-Hans",
+    lang: "zh-Hans",
+    title: "基因疗法",
+    description: "多靶点递送综述。",
+    article: true,
+    alternates: [
+      { hreflang: "en", path: "/archive/b/gene-therapies-abc123" },
+      { hreflang: "zh-Hans", path: "/archive/b/gene-therapies-abc123?article=zh-Hans" },
+      { hreflang: "x-default", path: "/archive/b/gene-therapies-abc123" },
+    ],
+    bodyHtml: "<h1>基因疗法</h1><h2>递送</h2><p>正文段落。</p>",
+  };
+  const workHead = headOf(card, workPlace, workPreview);
+  const filledWork = fillPage(PAGE, workHead);
+  expect(filledWork).toContain('<html lang="zh-Hans">');
+  expect(filledWork).toContain(`<link rel="canonical" href="${SITE}/archive/b/gene-therapies-abc123?article=zh-Hans">`);
+  expect(filledWork).toContain(`<meta property="og:url" content="${SITE}/archive/b/gene-therapies-abc123?article=zh-Hans">`);
+  expect(filledWork).toContain(`<link rel="alternate" hreflang="en" href="${SITE}/archive/b/gene-therapies-abc123">`);
+  expect(filledWork).toContain(`<link rel="alternate" hreflang="zh-Hans" href="${SITE}/archive/b/gene-therapies-abc123?article=zh-Hans">`);
+  expect(filledWork).toContain(`<link rel="alternate" hreflang="x-default" href="${SITE}/archive/b/gene-therapies-abc123">`);
+
+  const crawlerWork = crawlerPage(card, workHead, workPreview);
+  expect(crawlerWork.startsWith('<!doctype html>\n<html lang="zh-Hans">')).toBe(true);
+  expect(crawlerWork).toContain('<article data-pol-ssr="1"><h1>基因疗法</h1><h2>递送</h2><p>正文段落。</p></article>');
+
+  const rawPhotoHead = headOf(
+    card,
+    { ...home, path: "/archive/b/photo-123" },
+    {
+      personal: false,
+      canonicalPath: "/archive/b/photo-123",
+      title: "Event Photo",
+      description: "Raw photo.",
+      article: false,
+      noindex: true,
+    },
+  );
+  expect(rawPhotoHead.indexed).toBe(false);
+  expect(rawPhotoHead.tags).toContain('<meta name="robots" content="noindex">');
+});
+
+test("articleLangOf extracts valid BCP-47 ?article= tags and rejects malformed or unsafe values", () => {
+  expect(articleLangOf("/archive/b/work?article=zh-Hans")).toBe("zh-Hans");
+  expect(articleLangOf("/archive/b/work?from=%2Farchive&article=en-US#top")).toBe("en-US");
+  expect(articleLangOf("/archive/b/work?article=zh-Hant-HK")).toBe("zh-Hant-HK");
+  expect(articleLangOf("/archive/b/work")).toBeUndefined();
+  expect(articleLangOf("/archive/b/work?article=")).toBeUndefined();
+  expect(articleLangOf("/archive/b/work?article=123")).toBeUndefined();
+  expect(articleLangOf("/archive/b/work?article=<script>")).toBeUndefined();
+  expect(articleLangOf(null)).toBeUndefined();
+});
+
+test("sitemapXml renders deduplicated entries with optional lastmod, keeps root first, and empties when unindexed", () => {
+  const xml = sitemapXml(SITE, true, [
+    { path: "/events", lastmod: "2026-06-01T10:00:00.000Z" },
+    { path: "/", lastmod: "2026-06-02T12:00:00.000Z" },
+    { path: "/events" },
+    { path: "/archive/b/work?article=zh-Hans&x=1", lastmod: "2026-06-03" },
+  ]);
+  expect(xml).toBe(
+    [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+      "  <url><loc>https://zuchiangmai.com/</loc><lastmod>2026-06-02T12:00:00.000Z</lastmod></url>",
+      "  <url><loc>https://zuchiangmai.com/events</loc><lastmod>2026-06-01T10:00:00.000Z</lastmod></url>",
+      "  <url><loc>https://zuchiangmai.com/archive/b/work?article=zh-Hans&amp;x=1</loc><lastmod>2026-06-03</lastmod></url>",
+      "</urlset>",
+      "",
+    ].join("\n"),
+  );
+  expect(sitemapXml(SITE, false, [{ path: "/events" }])).not.toContain("<url>");
 });

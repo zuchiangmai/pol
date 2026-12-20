@@ -8,6 +8,7 @@ import type { CardBody } from "@pol/host/cities";
 import type { Context } from "cordis";
 import {
   allowsFraming,
+  articleLangOf,
   type Card,
   crawlerPage,
   fillPage,
@@ -62,6 +63,9 @@ function cardOf(body: CardBody | undefined): Card | undefined {
   };
 }
 
+const PREVIEW_ROUTE = /^\/(?:$|@|events(?:\/|$)|archive(?:\/|$)|plaza(?:\/|$))/;
+const ENTITY_ROUTE = /^\/(?:@[^/]+|events\/(?!new(?:\/|$)|host-apply(?:\/|$)|peek(?:\/|$))[^/]+|archive\/[ecb]\/|plaza\/work\/)/;
+
 export function apply(ctx: Context, config: LiveFields<Config>): void {
   if (config.page === undefined) return;
   const file = resolve(config.page);
@@ -92,10 +96,17 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       switch (rest) {
         case "page": {
           const logo = body?.logo === undefined ? undefined : look(body.logo).at;
-          const reqPath = pathOf(req.headers.get("x-original-uri"));
-          const preview =
-            reqPath && /^\/(?:@|events\/|archive\/|plaza\/)/.test(reqPath) ? await ctx.bail("head/preview", reqPath) : undefined;
-          const head = headOf(card, { site, path: reqPath, logo, noindex }, preview);
+          const rawUri = req.headers.get("x-original-uri");
+          const reqPath = pathOf(rawUri);
+          const articleLang = articleLangOf(rawUri);
+          const pendingPreview =
+            reqPath && PREVIEW_ROUTE.test(reqPath)
+              ? ctx.bail("head/preview", reqPath, articleLang ? { lang: articleLang } : undefined)
+              : undefined;
+          const hasPreviewListener = pendingPreview !== undefined;
+          const preview = await pendingPreview;
+          const missingEntity = hasPreviewListener && preview === undefined && reqPath !== undefined && ENTITY_ROUTE.test(reqPath);
+          const head = headOf(card, { site, path: reqPath, logo, noindex: noindex || missingEntity }, preview);
           const html = isScriptlessCrawlerUa(req.headers.get("user-agent")) ? crawlerPage(card, head, preview) : fillPage(page, head);
           return text(html, "text/html; charset=utf-8", {
             vary: "User-Agent",
@@ -110,8 +121,10 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
         }
         case "robots.txt":
           return text(robotsTxt(site, indexed), "text/plain; charset=utf-8");
-        case "sitemap.xml":
-          return text(sitemapXml(site, indexed), "application/xml; charset=utf-8");
+        case "sitemap.xml": {
+          const entries = indexed && site ? await ctx.bail("head/sitemap") : undefined;
+          return text(sitemapXml(site, indexed, entries), "application/xml; charset=utf-8");
+        }
         case "logo":
         case "icon-180.png":
         case "icon-192.png":

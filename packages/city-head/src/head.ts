@@ -13,6 +13,16 @@ export interface Logo {
   readonly icon: IconType | undefined;
 }
 
+export interface PageAlternate {
+  readonly hreflang: string;
+  readonly path: string;
+}
+
+export interface SitemapEntry {
+  readonly path: string;
+  readonly lastmod?: string;
+}
+
 export interface PagePreview {
   readonly author?: string;
   readonly title: string;
@@ -21,11 +31,19 @@ export interface PagePreview {
   readonly personal?: boolean;
   readonly image?: { readonly path: string; readonly wide: boolean };
   readonly icon?: { readonly href: string; readonly type: IconType };
+  readonly keepHomeTitle?: boolean;
+  readonly canonicalPath?: string;
+  readonly lang?: string;
+  readonly alternates?: readonly PageAlternate[];
+  readonly noindex?: boolean;
+  readonly bodyHtml?: string;
+  readonly jsonLd?: readonly Record<string, unknown>[];
 }
 
 declare module "cordis" {
   interface Events {
-    "head/preview"(path: string): Promise<PagePreview | undefined>;
+    "head/preview"(path: string, options?: { readonly lang?: string }): Promise<PagePreview | undefined>;
+    "head/sitemap"(): Promise<readonly SitemapEntry[] | undefined>;
   }
 }
 
@@ -42,6 +60,8 @@ export interface Head {
   readonly icon: { readonly href: string; readonly type: IconType } | undefined;
   readonly indexed: boolean;
   readonly personal?: boolean;
+  readonly lang?: string;
+  readonly bodyHtml?: string;
 }
 
 const ESCAPES: Readonly<Record<string, string>> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
@@ -75,10 +95,22 @@ export function allowsFraming(path: string | undefined): boolean {
   return path !== undefined && FRAMEABLE_STANDALONE_PATH.test(path) && !DOT_OR_ENCODED_SLASH.test(path);
 }
 
+export const BCP47_LANG = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,2}$/;
+
 export function pathOf(uri: string | null): string | undefined {
   if (uri === null || !/^\/[!-~]*$/.test(uri)) return undefined;
   const end = uri.search(/[?#]/);
   return end === -1 ? uri : uri.slice(0, end);
+}
+
+export function articleLangOf(uri: string | null): string | undefined {
+  if (uri === null || !/^\/[!-~]*$/.test(uri)) return undefined;
+  const queryAt = uri.indexOf("?");
+  if (queryAt === -1) return undefined;
+  const hashAt = uri.indexOf("#", queryAt + 1);
+  const rawQuery = hashAt === -1 ? uri.slice(queryAt + 1) : uri.slice(queryAt + 1, hashAt);
+  const lang = new URLSearchParams(rawQuery).get("article");
+  return lang !== null && BCP47_LANG.test(lang) ? lang : undefined;
 }
 
 export function headOf(card: Card | undefined, place: Place, preview?: PagePreview): Head {
@@ -86,50 +118,81 @@ export function headOf(card: Card | undefined, place: Place, preview?: PagePrevi
   const tagline = name === "" ? "" : (card?.tagline?.trim() ?? "");
   const about = card?.about?.trim() ?? "";
   const title = place.path === "/" ? homeTitle(name, tagline) : name;
-  const indexed = isIndexed(card, place.noindex);
+  const indexed = isIndexed(card, place.noindex || preview?.noindex === true);
+  const lang = preview?.lang && BCP47_LANG.test(preview.lang) ? preview.lang : undefined;
+  const bodyHtml = preview?.bodyHtml ? preview.bodyHtml : undefined;
   const tags: string[] = [];
   const meta = (attr: "name" | "property", key: string, content: string) =>
     tags.push(`<meta ${attr}="${key}" content="${escapeHtml(content)}">`);
+  const appendPreviewExtras = (p: PagePreview) => {
+    meta("name", "generator", "Pol");
+    if (place.site && p.alternates && p.alternates.length > 0) {
+      for (const alt of p.alternates) {
+        if ((alt.hreflang === "x-default" || BCP47_LANG.test(alt.hreflang)) && alt.path.startsWith("/")) {
+          tags.push(`<link rel="alternate" hreflang="${escapeHtml(alt.hreflang)}" href="${escapeHtml(place.site + alt.path)}">`);
+        }
+      }
+    }
+    if (place.site && p.jsonLd && p.jsonLd.length > 0) {
+      tags.push(`<script type="application/ld+json">${jsonLd({ "@context": "https://schema.org", "@graph": p.jsonLd })}</script>`);
+    }
+  };
   if (preview && preview.personal !== false) {
-    const { author = "", title, description, article, image, icon } = preview;
+    const { author = "", title: previewTitle, description, article, image, icon } = preview;
+    const canonicalPath = preview.canonicalPath ?? place.path;
     meta("name", "author", author);
     if (!indexed) meta("name", "robots", "noindex");
     meta("property", "og:site_name", author);
     meta("property", "og:type", article ? "article" : "profile");
-    meta("property", "og:title", title);
-    meta("name", "twitter:title", title);
+    meta("property", "og:title", previewTitle);
+    meta("name", "twitter:title", previewTitle);
     if (description) {
       meta("name", "description", description);
       meta("property", "og:description", description);
       meta("name", "twitter:description", description);
     }
-    if (place.site && place.path) {
-      const url = place.site + place.path;
+    if (place.site && canonicalPath) {
+      const url = place.site + canonicalPath;
       meta("property", "og:url", url);
       tags.push(`<link rel="canonical" href="${escapeHtml(url)}">`);
-      if (image) {
-        meta("property", "og:image", place.site + image.path);
-        meta("name", "twitter:image", place.site + image.path);
-      }
+    }
+    if (place.site && image) {
+      meta("property", "og:image", place.site + image.path);
+      meta("name", "twitter:image", place.site + image.path);
     }
     meta("name", "twitter:card", image?.wide && place.site ? "summary_large_image" : "summary");
-    return { title, tags, icon, indexed, personal: true };
+    appendPreviewExtras(preview);
+    return {
+      title: previewTitle,
+      tags,
+      icon,
+      indexed,
+      personal: true,
+      ...(lang ? { lang } : {}),
+      ...(bodyHtml ? { bodyHtml } : {}),
+    };
   }
   if (preview) {
-    const pageTitle = name === "" ? preview.title : `${preview.title} · ${name}`;
+    const keepHome = preview.keepHomeTitle === true;
+    const homeHeading = homeTitle(name, tagline);
+    const pageTitle = keepHome ? (name === "" ? undefined : homeHeading) : name === "" ? preview.title : `${preview.title} · ${name}`;
+    const ogTitle = keepHome ? homeHeading : preview.title;
+    const canonicalPath = preview.canonicalPath ?? place.path;
     if (!indexed) meta("name", "robots", "noindex");
     if (name !== "") meta("property", "og:site_name", name);
     if (tagline !== "") meta("name", "pol:tagline", tagline);
-    meta("property", "og:type", preview.article ? "article" : "website");
-    meta("property", "og:title", preview.title);
-    meta("name", "twitter:title", preview.title);
+    meta("property", "og:type", !keepHome && preview.article ? "article" : "website");
+    if (ogTitle !== "") {
+      meta("property", "og:title", ogTitle);
+      meta("name", "twitter:title", ogTitle);
+    }
     if (preview.description) {
       meta("name", "description", preview.description);
       meta("property", "og:description", preview.description);
       meta("name", "twitter:description", preview.description);
     }
-    if (place.site && place.path) {
-      const url = place.site + place.path;
+    if (place.site && canonicalPath) {
+      const url = place.site + canonicalPath;
       meta("property", "og:url", url);
       tags.push(`<link rel="canonical" href="${escapeHtml(url)}">`);
     }
@@ -139,8 +202,9 @@ export function headOf(card: Card | undefined, place: Place, preview?: PagePrevi
       meta("name", "twitter:image", place.site + img.path);
     }
     meta("name", "twitter:card", preview.image?.wide && place.site ? "summary_large_image" : "summary");
+    appendPreviewExtras(preview);
     const icon = place.logo?.icon === undefined ? undefined : { href: place.logo.path, type: place.logo.icon };
-    return { title: pageTitle, tags, icon, indexed };
+    return { title: pageTitle, tags, icon, indexed, ...(lang ? { lang } : {}), ...(bodyHtml ? { bodyHtml } : {}) };
   }
   if (about !== "") meta("name", "description", about);
   if (!indexed) meta("name", "robots", "noindex");
@@ -266,6 +330,7 @@ function crawlerArticle(card: Card | undefined, preview?: PagePreview): string[]
 }
 
 export function crawlerPage(card: Card | undefined, head: Head, preview?: PagePreview): string {
+  const htmlLang = head.lang ?? (preview?.lang && BCP47_LANG.test(preview.lang) ? preview.lang : "en");
   const headLines = [
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
@@ -273,11 +338,16 @@ export function crawlerPage(card: Card | undefined, head: Head, preview?: PagePr
     ...crawlerIcons(head),
     ...head.tags,
   ];
-  const bodyLines = crawlerArticle(card, preview);
-  const article = bodyLines.length === 0 ? "<article></article>" : `<article>\n        ${bodyLines.join("\n        ")}\n      </article>`;
+  const ssrBody = head.bodyHtml ?? (preview?.bodyHtml ? preview.bodyHtml : undefined);
+  const article = ssrBody
+    ? `<article data-pol-ssr="1">${ssrBody}</article>`
+    : (() => {
+        const bodyLines = crawlerArticle(card, preview);
+        return bodyLines.length === 0 ? "<article></article>" : `<article>\n        ${bodyLines.join("\n        ")}\n      </article>`;
+      })();
   return [
     "<!doctype html>",
-    '<html lang="en">',
+    `<html lang="${escapeHtml(htmlLang)}">`,
     "  <head>",
     ...headLines.map((line) => `    ${line}`),
     "  </head>",
@@ -291,19 +361,44 @@ export function crawlerPage(card: Card | undefined, head: Head, preview?: PagePr
   ].join("\n");
 }
 
+const SSR_STYLE =
+  '<style data-pol-ssr="1">[data-pol-ssr="1"]{max-width:44rem;margin:0 auto;padding:24px 20px 64px;color:#14202B;font:16px/1.65 system-ui,-apple-system,sans-serif;overflow-wrap:anywhere}[data-pol-ssr="1"] a{color:#23614F}[data-pol-ssr="1"] nav ol,[data-pol-ssr="1"] nav ul{display:flex;flex-wrap:wrap;gap:8px;list-style:none;padding:0;margin:0 0 16px;font-size:14px}[data-pol-ssr="1"] figure{margin:20px 0}[data-pol-ssr="1"] img{max-width:100%;height:auto;border-radius:8px}[data-pol-ssr="1"] blockquote{margin:16px 0;padding-left:14px;border-left:3px solid #23614F}@media(prefers-color-scheme:dark){html:not([data-theme="light"]) [data-pol-ssr="1"]{color:#E6EDF3}html:not([data-theme="light"]) [data-pol-ssr="1"] a{color:#87D6BB}html:not([data-theme="light"]) [data-pol-ssr="1"] blockquote{border-left-color:#87D6BB}}[data-pol-ready="1"] [data-pol-ssr="1"]{display:none}</style>';
+const APP_MAIN = /(<main\b[^>]*\sid\s*=\s*(?:"app"|'app'|app(?=\s|>))[^>]*>)\s*(<\/main>)/i;
+const HTML_OPEN = /<html\b[^>]*>/i;
+
+function withHtmlLang(page: string, lang: string): string {
+  return page.replace(HTML_OPEN, (tag) =>
+    ATTR("lang").test(tag)
+      ? tag.replace(ATTR("lang"), (_, ws: string) => `${ws}lang="${escapeHtml(lang)}"`)
+      : tag.replace(/^<html\b/i, () => `<html lang="${escapeHtml(lang)}"`),
+  );
+}
+
 export function fillPage(built: string, head: Head): string {
-  const page = head.personal ? withPersonalHead(built, head) : head.icon === undefined ? built : withIcon(built, head.icon);
+  let page = head.personal ? withPersonalHead(built, head) : head.icon === undefined ? built : withIcon(built, head.icon);
+  if (head.lang && BCP47_LANG.test(head.lang)) page = withHtmlLang(page, head.lang);
   const end = HEAD_END.exec(page);
   if (end === null) return page;
+  const hasBody = head.bodyHtml !== undefined && head.bodyHtml !== "";
+  const tags = hasBody ? [...head.tags, SSR_STYLE] : head.tags;
   const found = TITLE.exec(page);
   const title = found !== null && found.index < end.index ? found : null;
+  let filled: string;
   if (title === null) {
-    const added = [...(head.title === undefined ? [] : [`<title>${escapeHtml(head.title)}</title>`]), ...head.tags];
-    return page.slice(0, end.index) + added.join("") + page.slice(end.index);
+    const added = [...(head.title === undefined ? [] : [`<title>${escapeHtml(head.title)}</title>`]), ...tags];
+    filled = page.slice(0, end.index) + added.join("") + page.slice(end.index);
+  } else {
+    const element = head.title === undefined ? title[0] : `<title>${escapeHtml(head.title)}</title>`;
+    const lines = tags.map((tag) => `\n    ${tag}`).join("");
+    filled = page.slice(0, title.index) + element + lines + page.slice(title.index + title[0].length);
   }
-  const element = head.title === undefined ? title[0] : `<title>${escapeHtml(head.title)}</title>`;
-  const lines = head.tags.map((tag) => `\n    ${tag}`).join("");
-  return page.slice(0, title.index) + element + lines + page.slice(title.index + title[0].length);
+  if (hasBody) {
+    filled = filled.replace(
+      APP_MAIN,
+      (_, open: string, close: string) => `${open}<article data-pol-ssr="1">${head.bodyHtml}</article>${close}`,
+    );
+  }
+  return filled;
 }
 
 export function robotsTxt(site: string | undefined, indexed: boolean): string {
@@ -326,12 +421,29 @@ export function robotsTxt(site: string | undefined, indexed: boolean): string {
   return `${lines.join("\n")}\n`;
 }
 
-export function sitemapXml(site: string | undefined, indexed: boolean): string {
-  const urls = indexed && site !== undefined ? [`${site}/`] : [];
+const ISO_LASTMOD = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$/;
+
+export function sitemapXml(site: string | undefined, indexed: boolean, entries?: readonly SitemapEntry[]): string {
+  const rows: string[] = [];
+  if (indexed && site !== undefined) {
+    const byPath = new Map<string, string | undefined>();
+    byPath.set("/", undefined);
+    for (const entry of entries ?? []) {
+      if (!/^\/[!-~]*$/.test(entry.path)) continue;
+      const lastmod = entry.lastmod && ISO_LASTMOD.test(entry.lastmod) ? entry.lastmod : undefined;
+      if (!byPath.has(entry.path) || (byPath.get(entry.path) === undefined && lastmod !== undefined)) {
+        byPath.set(entry.path, lastmod);
+      }
+    }
+    for (const [p, lastmod] of byPath) {
+      const loc = escapeHtml(`${site}${p}`);
+      rows.push(lastmod ? `  <url><loc>${loc}</loc><lastmod>${escapeHtml(lastmod)}</lastmod></url>` : `  <url><loc>${loc}</loc></url>`);
+    }
+  }
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-    ...urls.map((url) => `  <url><loc>${escapeHtml(url)}</loc></url>`),
+    ...rows,
     "</urlset>",
     "",
   ].join("\n");
