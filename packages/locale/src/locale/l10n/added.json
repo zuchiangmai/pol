@@ -15073,6 +15073,9 @@
     },
     {
       "s": "Choose a supported file up to 64 MB."
+    },
+    {
+      "s": "Temporary draft. Refreshing clears it."
     }
   ],
   "spaces": [

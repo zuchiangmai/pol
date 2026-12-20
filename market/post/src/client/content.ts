@@ -46,6 +46,19 @@ export function shelfEntries(drafts: readonly PostDraft[], materials: readonly M
   const byRef = new Map(materials.map((item) => [item.ref, item]));
   for (const draft of drafts) {
     if (draft.withdrawn || (draft.submitted && !draft.scheduledAt)) continue;
+    if (
+      draft.format !== "article" &&
+      !draft.scheduledAt &&
+      !draft.pinned &&
+      !draft.title &&
+      !draft.tag &&
+      !draft.caption &&
+      !draft.event &&
+      !draft.from?.length &&
+      !draft.blocks?.length &&
+      !draft.segments.some((s) => s.text.trim() || s.media.length)
+    )
+      continue;
     const lang = draftLanguage(draft);
     const recap = isRecapDraft(draft, materials);
     const linkedRecaps =

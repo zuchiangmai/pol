@@ -1692,3 +1692,86 @@ test("the content rail uses one host app switcher and changes workspaces indepen
     act(() => root.unmount());
   }
 });
+
+test("guest editing distinguishes temporary content from persisted drafts and hides empty startup rows", async () => {
+  const draft = SAMPLE.drafts[0]!;
+  const seed = { ...draft, id: "seed", tag: "", caption: "", pinned: false, segments: [{ id: "seg", text: "", media: [] }] };
+  expect(shelfEntries([seed], [])).toEqual([]);
+  expect(
+    shelfEntries(
+      [
+        { ...seed, scheduledAt: NOW },
+        { ...seed, id: "named", title: "Keep" },
+      ],
+      [],
+    ),
+  ).toHaveLength(2);
+  for (const me of [null, SAMPLE.me]) {
+    const { box, root } = await draw([], { ...SAMPLE, me, drafts: [draft] }, { sub: "" });
+    try {
+      await act(async () => box.querySelector<HTMLButtonElement>(".ps-home-card")!.click());
+      const header = box.querySelector(".ps-writing-head")!;
+      expect(header.textContent?.includes(domain("post")("Temporary draft. Refreshing clears it."))).toBe(me === null);
+      expect(header.querySelector(".ps-session-status") !== null).toBe(me === null);
+    } finally {
+      act(() => root.unmount());
+    }
+  }
+});
+
+test("changing from mixed accounts to personal accounts restores linked language choices in place", async () => {
+  const { EditionSheet } = await import("../src/client/edition-sheet.tsx");
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  const personal = { platform: "x", account: "x-ada", owner: "me" } as const;
+  const delegated = { platform: "x", account: "x-team", owner: "delegated", holder: "did:zu:editor" } as const;
+  const personalStatus = SAMPLE.platforms[0]!;
+  const status = {
+    ...personalStatus,
+    accounts: [...personalStatus.accounts, { ...delegated, id: delegated.account, name: "Team", handle: "group", broken: false }],
+  };
+  const primary: PostDraft = {
+    ...SAMPLE.drafts[0]!,
+    targets: [],
+    workKind: "recap",
+    format: "article",
+    title: "Document",
+    lang: "en",
+    event: "event",
+    from: ["ref"],
+    editionSource: "ref",
+    blocks: [{ id: "line", kind: "paragraph", text: "Text" }],
+  };
+  const translation: PostDraft = { ...primary, id: "translation", lang: "ja", targets: [personal] };
+  const snap = { ...SAMPLE, platforms: [status], drafts: [primary, translation] };
+  try {
+    await act(async () =>
+      root.render(
+        <EditionSheet
+          draft={primary}
+          snap={snap}
+          platforms={{ x: "X", ins: "Instagram", fb: "Facebook", threads: "Threads", bsky: "Bluesky", farcaster: "Farcaster" }}
+          available={[personal, delegated]}
+          prepare={async () => {
+            throw new Error("Unexpected submit");
+          }}
+          close={() => {}}
+          t={domain("post")}
+        />,
+      ),
+    );
+    const boxes = document.querySelectorAll<HTMLInputElement>(".ps-account-choice input");
+    const selectors = () => document.querySelectorAll('.ps-edition-row [role="combobox"]').length;
+    expect(boxes.length).toBe(2);
+    await act(async () => boxes[0]!.click());
+    expect(selectors()).toBe(1);
+    await act(async () => boxes[1]!.click());
+    expect(selectors()).toBe(0);
+    await act(async () => boxes[1]!.click());
+    expect(selectors()).toBe(1);
+  } finally {
+    act(() => root.unmount());
+    box.remove();
+  }
+});

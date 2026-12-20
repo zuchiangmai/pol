@@ -35,7 +35,7 @@ interface EditionSheetProps {
   readonly t: PostTranslate;
 }
 
-function capture(draft: PostDraft, snap: PostSnapshot, entityId?: string, available?: readonly DraftTarget[]) {
+function capture(draft: PostDraft, snap: PostSnapshot, available?: readonly DraftTarget[]) {
   const choices = available ?? draft.targets;
   const selected = new Set(draft.targets.map(targetKey));
   const rows = choices.map((target): TargetEdition => {
@@ -48,14 +48,11 @@ function capture(draft: PostDraft, snap: PostSnapshot, entityId?: string, availa
       updatedAt: draft.updatedAt,
     };
   });
-  const checked = rows.filter((r) => selected.has(targetKey(r)));
-  const projected = available ? { ...draft, targets: checked.length ? checked : rows } : draft;
-  const editions = eligibleEditions(projected, snap, entityId);
-  return { editions, rows, selected, updatedAt: draft.updatedAt };
+  return { draft, snap, rows, selected, updatedAt: draft.updatedAt };
 }
 
 export function EditionSheet({ draft, snap, platforms, prepare, close, t, entityId, available, assign }: EditionSheetProps): ReactNode {
-  const [selection, setSelection] = useState(() => capture(draft, snap, entityId, available));
+  const [selection, setSelection] = useState(() => capture(draft, snap, available));
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const alive = useRef(false);
@@ -65,12 +62,14 @@ export function EditionSheet({ draft, snap, platforms, prepare, close, t, entity
       alive.current = false;
     };
   }, []);
-  const { editions, rows, updatedAt, selected } = selection;
+  const { rows, updatedAt, selected } = selection;
   const checked = rows.filter((row) => selected.has(targetKey(row)));
+  const editions = eligibleEditions({ ...selection.draft, targets: checked }, selection.snap, entityId);
   const entity = draftEntity(snap, checked, entityId);
   const mixed = checked.length > 0 && !entity;
   const stale =
     updatedAt !== draft.updatedAt ||
+    (!mixed && checked.some((row) => !editions.some((d) => d.id === row.draftId))) ||
     checked.some(
       (row) =>
         (available && !available.some((target) => targetKey(target) === targetKey(row))) ||
@@ -141,7 +140,7 @@ export function EditionSheet({ draft, snap, platforms, prepare, close, t, entity
             <Button
               variant="primary"
               onClick={() => {
-                setSelection(capture(draft, snap, entityId, available));
+                setSelection(capture(draft, snap, available));
                 setFailed(false);
               }}
             >
@@ -158,7 +157,7 @@ export function EditionSheet({ draft, snap, platforms, prepare, close, t, entity
       {rows.map((row, idx) => {
         const key = targetKey(row);
         const enabled = selected.has(key);
-        const chosen = editions.find((d) => d.id === row.draftId) ?? draft;
+        const chosen = selection.snap.drafts.find((d) => d.id === row.draftId) ?? selection.draft;
         const name = row.handle ? `@${row.handle.replace(/^@/, "")}` : row.account;
         return (
           <div className="ps-edition-row" key={targetKey(row)}>

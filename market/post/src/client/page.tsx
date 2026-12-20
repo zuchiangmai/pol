@@ -792,12 +792,14 @@ export function PostPage(props: PostPageProps): ReactNode {
     const wanted = searchParams.get("draft")?.trim() || recapTarget;
     const key = JSON.stringify([move, wanted]);
     if (!wanted || handledDraftParamRef.current === key) return;
-    if (snap.drafts.some((d) => d.id === wanted)) {
+    const requested = snap.drafts.find((d) => d.id === wanted);
+    if (requested) {
       handledDraftParamRef.current = key;
       uiActions.setScope("all");
       uiActions.setMobilePane("write");
       uiActions.setSelectedId(wanted);
-      uiActions.setModule("write");
+      setOriginPage("content");
+      uiActions.setModule(recapEdition(requested).edition ? "write" : "edit");
     }
   }, [snap.drafts, snap.posted, uiActions, recapTarget, move, searchParams, sentBy, sentKey]);
 
@@ -809,7 +811,8 @@ export function PostPage(props: PostPageProps): ReactNode {
     clearSignIn();
     if (signInNotice.draftId) {
       uiActions.setSelectedId(signInNotice.draftId);
-      uiActions.setModule("write");
+      setOriginPage("content");
+      uiActions.setModule("edit");
     }
     if (signInNotice.openConnect) {
       setMatrixOpen(true);
@@ -852,7 +855,8 @@ export function PostPage(props: PostPageProps): ReactNode {
           ? await createEventDraft(parsed.event, parsed.mode, parsed.refs)
           : await createDraftFromRefs(parsed.refs, parsed.event);
       uiActions.setSelectedId(id);
-      uiActions.setModule("write");
+      setOriginPage("content");
+      uiActions.setModule("edit");
       go(home, { replace: true });
     };
     void run().catch((err: unknown) => {
@@ -871,7 +875,9 @@ export function PostPage(props: PostPageProps): ReactNode {
     if (scope.startsWith("entity:")) {
       return views.find((v) => v.scope === scope)?.accounts ?? [];
     }
-    return snap.platforms.flatMap((p) => p.accounts.filter((a) => a.owner !== "city"));
+    return snap.platforms.flatMap((p) =>
+      p.accounts.filter((a) => (module === "edit" && scope === "me" ? a.owner === "me" : a.owner !== "city")),
+    );
   }, [allCityAccounts, scope, snap.platforms, views, shelf, module]);
 
   const articleAccounts = activeEntityAccounts.filter(
@@ -923,13 +929,13 @@ export function PostPage(props: PostPageProps): ReactNode {
   }, [activeReplyUid, markRepliesSeen, module, scopedReplies]);
 
   const activeEntityName = useMemo(() => {
-    if (scope === "all") return t("All Accounts");
+    if (scope === "all" || (scope === "" && module === "edit" && hasMultipleScopes)) return t("All Accounts");
     if (scope === "city") return cityName;
     if (scope.startsWith("entity:")) {
       return views.find((v) => v.scope === scope)?.entity.name ?? t("Entity");
     }
     return snap.me ? names.of(snap.me) : t("Personal");
-  }, [cityName, names, scope, snap.me, t, views]);
+  }, [cityName, names, scope, snap.me, t, views, module, hasMultipleScopes]);
 
   const brokenAccounts = useMemo(() => snap.platforms.flatMap((p) => p.accounts.filter((a) => a.broken)), [snap.platforms]);
 
@@ -1982,14 +1988,16 @@ export function PostPage(props: PostPageProps): ReactNode {
             <ChevronLeft size={17} />
             {originPage === "calendar" ? t("Calendar") : originPage === "history" ? t("Publishing History") : t("Content")}
           </button>
-          <span aria-live="polite">
+          <span aria-live="polite" className={snap.me === null ? "ps-session-status" : undefined}>
             {pending?.state === "pending"
               ? t("Saving…")
               : pending?.state === "failed"
                 ? t("Couldn’t save")
-                : pending
-                  ? t("Saved")
-                  : activeEntityName}
+                : snap.me === null
+                  ? t("Temporary draft. Refreshing clears it.")
+                  : pending
+                    ? t("Saved")
+                    : activeEntityName}
           </span>
           {pending?.state === "failed" ? (
             <button className="ps-ghost-btn" type="button" onClick={() => commitDraft(pending.draft)}>
