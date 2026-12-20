@@ -1,5 +1,6 @@
 import {
   automaticArticle,
+  cityArticle,
   hashCommandInput,
   type Infer,
   local,
@@ -28,6 +29,7 @@ const Receipt = s.object({
   recording: s.optional(s.text(600)),
   received: s.optional(s.int()),
   original: s.optional(Fingerprint),
+  editorialEdition: s.optional(s.text(64)),
   proposal: s.optional(DraftSchema),
   recap: s.text(64),
   job: s.text(160),
@@ -135,6 +137,10 @@ function fingerprint(draft: PostDraft) {
   };
 }
 
+function editorialEdition(draft: PostDraft) {
+  return hashCommandInput({ event: draft.event, from: draft.from, creator: draft.creator, lang: draft.lang, kind: draft.workKind });
+}
+
 export function readyForFill(drafts: readonly PostDraft[], receipts: ReadonlyMap<string, Receipt>, view: View) {
   if (!view.me || !view.did || !view.roles.includes("coordinator")) return [];
   return drafts.flatMap((draft) => {
@@ -151,6 +157,7 @@ export function readyForFill(drafts: readonly PostDraft[], receipts: ReadonlyMap
       !draft.event ||
       !draft.from?.[0] ||
       !draft.title?.trim() ||
+      (r.editorialEdition && (r.editorialEdition !== editorialEdition(draft) || draft.targets.length > 0)) ||
       draft.submitted ||
       draft.scheduledAt !== undefined ||
       draft.outcomes?.length ||
@@ -397,7 +404,11 @@ export function recapInbox(
       )
         continue;
       const trigger = result.events.findLast((e) => e.kind === "routine");
-      const auto = trigger && automaticArticle(trigger.data);
+      const editorial = trigger && cityArticle(trigger.data);
+      if (editorial && requested !== job) continue;
+      const auto = editorial
+        ? { language: editorial.language, signature: hashCommandInput({ cityEditorial: true, city, viewer, bot: result.bot }) }
+        : trigger && automaticArticle(trigger.data);
       const source = auto && trigger ? recapSource(trigger.data) : manualSource(trigger?.data ?? "");
       if (source?.reviewOnly) {
         const done = result.events.findLast((e) => e.kind === "done");
@@ -466,6 +477,7 @@ export function recapInbox(
         received: at,
         ...(source.recording ? { recording: source.recording } : {}),
         ...(identity ? { identity } : {}),
+        ...(editorial && candidate ? { editorialEdition: editorialEdition(candidate) } : {}),
         ...(previous && previous.job !== job ? { retries: [...(previous.retries ?? []), previous.job].slice(-JOB_LIMIT) } : {}),
       };
       const existing = new Map((await DraftStore.list(ctx.data)).map((d) => [d.key, hydrateDraft(d.value)]));
