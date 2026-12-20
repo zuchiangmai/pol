@@ -16,7 +16,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { toolResultReference } from "./ledger.ts";
 import { backupLegacyJobs, dropLegacyJobs, legacyReferences, readLegacyJobs } from "./legacy-agent.ts";
 import { type Change, type Control, createControl } from "./pi-control.ts";
-import { PolSessionMetaDoc } from "./pi-extensions.ts";
+import { PolSessionMetaDoc, submissionKey } from "./pi-extensions.ts";
 import type { AgentEventRow, AgentJobRow } from "./store.ts";
 
 type Runtime = {
@@ -121,7 +121,13 @@ export class JobControls {
           owner.rows.set(key, events);
           const job = state.job;
           const home = pi.home(key);
-          if (job?.taskId && home && home === job.conversationId && (job.state === "running" || job.state === "queued") && !job.retryAt) {
+          if (
+            job?.taskId &&
+            home &&
+            home === job.conversationId &&
+            (job.state === "running" || job.state === "queued") &&
+            (!job.retryAt || job.capacityAttempts > 0)
+          ) {
             const meta = await harness.snapshot(PolSessionMetaDoc, home, ctx);
             const last = events.findLast(terminal);
             if (meta?.admission?.turn === job.taskId && (!last || (meta.admission.seq ?? 0) > last.seq)) {
@@ -132,9 +138,10 @@ export class JobControls {
                 meta.owner !== job.owner ||
                 meta.asker !== job.asker ||
                 meta.city !== job.city ||
-                input?.type !== "input" ||
+                !input ||
+                input.type === "write" ||
                 input.conversationId !== home ||
-                input.requestId !== JSON.stringify([key, seq ?? job.taskId])
+                input.requestId !== submissionKey(key, seq ?? job.taskId, input.type)
               )
                 throw new Error("Invalid Pi submission binding.");
               runtime.interrupted.set(key, { turn: job.taskId, seq, input, foreground: meta.foreground !== false });
@@ -142,12 +149,13 @@ export class JobControls {
                 const projected = new Set(
                   events.filter((event) => event.kind === "tool_result").map((event) => JSON.parse(event.data).entryId),
                 );
+                const minEntryId = input.entry ?? meta.admission.boundary;
                 let cursor: Cursor | undefined;
                 do {
                   const page = await storage.scanEntries(
                     {
                       conversationId: home,
-                      minEntryId: input.entry,
+                      ...(minEntryId !== undefined && { minEntryId }),
                       ...(input.answer ? { maxEntryId: input.answer } : {}),
                       order: "ascending",
                     },

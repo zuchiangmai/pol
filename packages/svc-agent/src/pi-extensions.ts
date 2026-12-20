@@ -9,6 +9,7 @@ import {
   defineExtension,
   defineSignal,
   defineTool,
+  type EntryId,
   type Extension,
   GenerationTask,
   type HookApi,
@@ -82,6 +83,10 @@ export const PolGardenDoc = defineDoc<PolGardenDocState>({
   checkpointWhen: checkpointAt16,
 });
 
+export function submissionKey(job: string, turn: number | string | undefined, type: "input" | "continue") {
+  return JSON.stringify(type === "continue" ? [job, turn, type] : [job, turn]);
+}
+
 export type PolSessionMetaState = {
   jobId?: string;
   city: string;
@@ -93,7 +98,7 @@ export type PolSessionMetaState = {
   cap?: string;
   foreground?: boolean;
   maxTokensPerJob?: number;
-  admission?: { id: number; digest: string; seq?: number; turn?: string };
+  admission?: { id: number; digest: string; seq?: number; turn?: string; boundary?: EntryId };
   approval?: { taskId: number; key: string; digest: string };
   styledArticle?: string;
 };

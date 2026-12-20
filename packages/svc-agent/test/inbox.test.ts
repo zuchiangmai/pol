@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { createModels } from "@earendil-works/pi-ai";
 import { LiveDoc } from "@earendil-works/pi-durable";
 import { start } from "@pol/app-kit/testing";
 import { Storage } from "@pol/host";
@@ -2044,6 +2045,40 @@ test("a live Pi follow-up takes precedence over a saved answer on restart", asyn
   expect(again.userTurns).toEqual([["First", "Next"]]);
   expect(again.systems[0]).toContain("UI language: fr");
   expect((await again.runner.get(asker, job)).job).toMatchObject({ state: "done", text: "Done Next" });
+});
+
+test("Pi no_model cannot deliver the preceding turn's answer", async () => {
+  const h = await mount(workspace());
+  const { job } = h.runner.start(asker, { ...home, ask: "First" });
+  await h.runner.drain();
+  expect((await h.runner.get(asker, job)).job.text).toBe("Done First");
+  h.store.runtime.config = { ...h.store.runtime.config!, models: createModels() };
+  h.runner.say(asker, job, "Second");
+  await h.runner.drain();
+  expect(h.prompts).toEqual(["First"]);
+  const result = await h.runner.get(asker, job);
+  expect(result.job.state).toBe("failed");
+  expect(result.job.text).not.toBe("Done First");
+});
+
+test("a follow-up sent during cold startup keeps the admitted run and its task", async () => {
+  const root = workspace();
+  let snapshot = "";
+  const h = await mount(root, async () => {
+    await h.store.persist();
+    snapshot = snapshotRunningService(root);
+    return {};
+  });
+  const { job } = h.runner.start(asker, { ...home, ask: "First" });
+  await h.runner.drain();
+  const task = h.store.getJob(job)?.taskId;
+  await h.close();
+  const next = await mount(snapshot);
+  next.runner.say(asker, job, "/followup Later");
+  expect(next.store.getJob(job)?.taskId).toBe(task);
+  await next.runner.drain();
+  expect(next.userTurns.at(-1)).toEqual(["First", "Later"]);
+  expect((await next.runner.get(asker, job)).job).toMatchObject({ state: "done", text: "Done Later" });
 });
 
 test("a restart during the final checkpoint finishes the verified answer without asking twice", async () => {
