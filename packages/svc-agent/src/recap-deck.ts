@@ -38,12 +38,16 @@ export function recapWorkspace(backend: SandboxBackend, sessionId: string, direc
   };
 }
 
+export function recapTransferTimeout(bytes: number, timeoutMs: number): number {
+  return Math.min(600_000, timeoutMs + Math.ceil(bytes / 131_072) * 1000);
+}
+
 export function inputTransfer(files: readonly SandboxStagedFile[], timeoutMs: number, recap: boolean) {
   if (!recap) return { files, timeoutMs };
   const bytes = files.reduce((sum, file) => sum + file.bytes.byteLength, 0);
   return {
     files: files.map((file) => (file.path.startsWith("inputs/") ? { ...file, reuseIfUnchanged: true } : file)),
-    timeoutMs: Math.min(600_000, timeoutMs + Math.ceil(bytes / 131_072) * 1000),
+    timeoutMs: recapTransferTimeout(bytes, timeoutMs),
   };
 }
 
