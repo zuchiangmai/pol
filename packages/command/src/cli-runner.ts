@@ -872,7 +872,7 @@ export async function prepareCliCommand(
     if (resolver.loadDynamicSchemas && hasMarketplaceStateOnDisk(dataDir, flags.city)) {
       const schemas = await resolveAllSchemas(resolver, flags);
       catalog = schemas
-        .filter((entry) => entry.installed || resolver.findAppMeta(entry.app))
+        .filter((entry) => entry.installed || entry.app === "board" || resolver.findAppMeta(entry.app))
         .map((entry) => ({
           app: entry.app,
           group: entry.group,

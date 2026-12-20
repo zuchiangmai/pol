@@ -5,6 +5,7 @@ export { workshopModules, workshopPageModules } from "./workshop.ts";
 
 export const marketObjectModules = {
   "@pol-market/archive": () => import("@pol-market/archive"),
+  "@pol-market/board": () => import("@pol-market/board"),
   "@pol-market/bulletin": () => import("@pol-market/bulletin"),
   "@pol-market/card": () => import("@pol-market/card"),
   "@pol-market/clock": () => import("@pol-market/clock"),

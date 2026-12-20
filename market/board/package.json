@@ -1,0 +1,32 @@
+{
+  "name": "@pol-market/board",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Review city work, set up routines and monitor public spending.",
+  "pol": {
+    "name": "board",
+    "title": "City Board",
+    "summary": "Review public work and track costs.",
+    "category": "AI",
+    "icon": "p-pinax",
+    "color": "teal",
+    "default": true,
+    "for": [
+      "coordinator"
+    ]
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client/index.ts"
+  },
+  "devDependencies": {
+    "@pol/app-kit": "*",
+    "@pol/contract": "*",
+    "@pol/ui": "*",
+    "@pol/ui-kit": "*",
+    "@pol/zu": "*",
+    "cordis": "*",
+    "react": "19.3.0"
+  }
+}

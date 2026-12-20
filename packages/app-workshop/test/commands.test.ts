@@ -1,6 +1,6 @@
 import { checkCommandSchemas, checkCommandsOffline } from "@pol/app-kit/testing";
 import type { AppStatus } from "@pol/apps";
-import { LISTING_TYPE, type Listing, listingBody } from "@pol/contract/market";
+import { appId, LISTING_TYPE, type Listing, listingBody } from "@pol/contract/market";
 import { KeyService, ProjectionService, RecordClient } from "@pol/device";
 import { bodyCid, fromHex, ROLE_TYPE, recordCid, secretKeySigner, signRecord } from "@pol/zu";
 import { Context } from "cordis";
@@ -17,7 +17,7 @@ afterEach(async () => {
   for (const ctx of contexts.splice(0)) await ctx.fiber.dispose();
 });
 
-async function setup() {
+async function setup(shippedListings: readonly Listing[] = [data.NOTES]) {
   const ctx = new Context();
   contexts.push(ctx);
   await ctx.use(KeyService);
@@ -25,7 +25,6 @@ async function setup() {
   await ctx.use(ProjectionService);
 
   const installedApps = new Map<string, AppStatus>();
-  const shippedListings: readonly Listing[] = [data.NOTES];
 
   ctx.provide("apps");
   ctx.set("apps", {
@@ -361,4 +360,12 @@ test("install waits for an in-flight market read and returns not_found instead o
   if (!missing.ok) {
     expect(missing.error.code).toBe("not_found");
   }
+});
+
+test("signed-out Workshop hides the city board and refuses its direct link", async () => {
+  const { model } = await setup([{ ...data.NOTES, id: appId("pol", "board"), name: "board", publisher: "pol", for: ["coordinator"] }]);
+  const apps = await model.commands.list.run({});
+  expect(apps.ok && apps.data.apps.some((item) => item.name === "board")).toBe(false);
+  expect(await model.openForLink({ name: "board" })).toEqual({ status: "missing" });
+  expect((await model.commands.install.run({ app: "board" })).ok).toBe(false);
 });

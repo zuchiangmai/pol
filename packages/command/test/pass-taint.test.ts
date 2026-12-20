@@ -281,3 +281,10 @@ describe("Canonical cap/grant passes, standalone credentials, broker registry, a
     expect(ownerResumeJson.data.currentKv).toBeGreaterThanOrEqual(2);
   }, 20_000);
 });
+
+test("a delegated wildcard does not grant the coordinator's City Board", () => {
+  const pass = { rawDigest: "test", allow: ["*"], signed: true };
+  expect(passAllows(pass, "board", "snapshot", "read")).toBe(false);
+  expect(passAllows(pass, "board", "enable", "write")).toBe(false);
+  expect(passAllows(pass, "archive", "list", "read")).toBe(true);
+});

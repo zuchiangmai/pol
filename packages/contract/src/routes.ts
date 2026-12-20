@@ -251,6 +251,7 @@ export const V02_APPS: ReadonlyMap<string, string> = new Map([
 export const SHIPPED_APPS: ReadonlyMap<string, string> = new Map([
   ...V02_APPS,
   ["card", "名片"],
+  ["board", "City Board"],
   ["demos", "助手"],
   ["health", "PhysiMind"],
   ["poap", "纪念章"],
@@ -275,6 +276,7 @@ export interface KnownListing {
  */
 export const V02_DEFAULTS: ReadonlySet<string> = new Set([
   "archive",
+  "board",
   "card",
   "curate",
   "demos",

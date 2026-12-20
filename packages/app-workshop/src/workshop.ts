@@ -1,7 +1,7 @@
 import { type ClockLike, cell, clockNow, derive, keepFields, localReady, readSite, sameData } from "@pol/app-kit";
 import type { AppStatus, Shipped as ShippedRow } from "@pol/apps";
 import { type City, readCityLocal } from "@pol/contract/city";
-import { DEFAULT_TYPE, DESK_TYPE, type Listing, marketOf, TAKEDOWN_TYPE } from "@pol/contract/market";
+import { DEFAULT_TYPE, DESK_TYPE, isCityBoard, type Listing, marketOf, TAKEDOWN_TYPE } from "@pol/contract/market";
 import type { ProjectionSource, ProjectionState } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
 import { hasRole, INVITE_TYPE, isValueMap, ROLE_TYPE } from "@pol/zu";
@@ -255,15 +255,17 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
 
       const held = marketOf(city, records, side.town.state);
       const ours = city === home ? shipped.listings : [];
-      const own = ours.filter((l) => !held.takenDown.has(l.id));
+      const coordinator = did !== undefined && hasRole(side.town.state, did, "coordinator");
+      const offered = (l: Listing) => l.publisher !== POL || !isCityBoard(l.name) || coordinator;
+      const own = ours.filter((l) => offered(l) && !held.takenDown.has(l.id));
       const builtIn = own.filter((l) => shipped.defaults.has(l.id) && !held.notDefault.has(l.id)).map((l) => l.id);
       const deskOf = (l: Listing): boolean => (held.deskShown.has(l.id) ? true : held.deskHidden.has(l.id) ? false : l.desk !== false);
       const withDesk = (l: Listing): Listing => {
         const on = deskOf(l);
         return l.desk === on ? l : { ...l, desk: on };
       };
-      const listings = [...own, ...held.listings].map(withDesk);
-      const down = [...ours.filter((l) => held.takenDown.has(l.id)), ...held.down].map(withDesk);
+      const listings = [...own, ...held.listings.filter(offered)].map(withDesk);
+      const down = [...ours.filter((l) => held.takenDown.has(l.id)), ...held.down].filter(offered).map(withDesk);
       const defaults = new Set([...held.defaults, ...builtIn]);
       const desk = new Set([...listings, ...down].filter((l) => l.desk).map((l) => l.id));
       for (const l of listings) {
@@ -282,7 +284,6 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
         did === undefined
           ? undefined
           : { resident: side.town.state.residents.has(did), roles: side.town.state.roles.get(did) ?? new Set<string>() };
-      const coordinator = did !== undefined && hasRole(side.town.state, did, "coordinator");
 
       lastMarket = keptMarket(lastMarket, {
         city,
@@ -554,7 +555,7 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
       if (!l && citiesCell.getSnapshot().shown === home) {
         l = shipped.listings.find((x) => x.id === id && !market.getSnapshot().takenDown.has(x.id));
       }
-      if (!l) return "This app isn’t in the Workshop.";
+      if (!l || (isCityBoard(l.id) && !market.getSnapshot().coordinator)) return "This app isn’t in the Workshop.";
       await ctx.apps.install(l, citiesCell.getSnapshot().shown, l.grants);
       return ctx.apps.installed(l.id)?.error;
     });
@@ -592,7 +593,11 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
       const shown = citiesCell.getSnapshot().shown;
       if (shown === home) {
         const builtIn = shipped.listings.find((l) => (id ? l.id === id : l.name === name));
-        if (builtIn && !market.getSnapshot().takenDown.has(builtIn.id)) {
+        if (
+          builtIn &&
+          !market.getSnapshot().takenDown.has(builtIn.id) &&
+          (!isCityBoard(builtIn.name) || market.getSnapshot().coordinator)
+        ) {
           const missing = await missingServicesOf(builtIn);
           if (missing.length === 0) {
             const isDefault = Boolean(shipped.defaults.has(builtIn.id) && !market.getSnapshot().takenDown.has(builtIn.id));
