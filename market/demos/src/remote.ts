@@ -1,7 +1,7 @@
 import type { description } from "@pol/contract/svc/agent";
 import type { Ret } from "@pol/zu";
 import { type DemosTaskDetail, extractErrorEventText, stripStandingInstructionsPrefix } from "./model.ts";
-import { parseCheckpointList, parseDeliverableList, parsePlanList, taskEvents, taskFields } from "./storage.ts";
+import { taskContent, taskEvents, taskFields } from "./storage.ts";
 import { parseEventJson } from "./turns.ts";
 
 type Snapshot<T> = { readonly [K in keyof T]: Snapshot<T[K]> };
@@ -24,16 +24,10 @@ export function mergeRemoteTaskSnapshot(params: {
   const ask = first?.text ?? first?.ask;
   const userEventAsk = typeof ask === "string" ? stripStandingInstructionsPrefix(ask) : "";
 
-  const plan = remote.plan !== undefined ? parsePlanList(remote.plan) : appendEvents ? (existing?.plan ?? []) : [];
-  const checkpoints = remote.checkpoints !== undefined ? parseCheckpointList(remote.checkpoints) : (existing?.checkpoints ?? []);
-  const deliverables =
-    remote.deliverables !== undefined ? parseDeliverableList(remote.deliverables) : appendEvents ? (existing?.deliverables ?? []) : [];
-  const mergedText = remote.text !== undefined ? remote.text : appendEvents ? existing?.text : undefined;
   const resolvedError =
     remote.state === "failed" ? (remote.error ?? extractErrorEventText(events)) : remote.state === "queued" ? remote.error : undefined;
   const liveDraft =
     typeof remote.draftText === "string" && remote.draftText.trim() && remote.state === "running" ? remote.draftText : undefined;
-  const stopReason = typeof remote.stopReason === "string" && remote.stopReason.trim() ? remote.stopReason.trim() : undefined;
   const unread = remote.unread !== undefined ? Number(remote.unread) : undefined;
 
   return {
@@ -41,14 +35,10 @@ export function mergeRemoteTaskSnapshot(params: {
     ...(params.timing ? { timing: params.timing } : {}),
     ...taskFields(remote, cityDid, existing),
     ask: userEventAsk || existing?.ask || jobId,
-    ...(mergedText !== undefined ? { text: mergedText } : {}),
+    ...taskContent(remote),
     ...(liveDraft !== undefined ? { draftText: liveDraft } : {}),
-    ...(stopReason !== undefined ? { stopReason } : {}),
     ...(unread !== undefined && Number.isFinite(unread) ? { unread } : {}),
     ...(resolvedError !== undefined ? { error: resolvedError } : {}),
-    plan,
-    checkpoints,
-    deliverables,
     events,
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,

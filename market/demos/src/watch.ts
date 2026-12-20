@@ -1,5 +1,6 @@
 import type { DemosCtx } from "./bus.ts";
 import type { RemoteAgentGetPayload } from "./remote.ts";
+import { eventBatch, eventCursor } from "./storage.ts";
 
 const MAX_RETRY_AFTER_MS = 5 * 60_000;
 const WATCH_BACKOFF_BASE_MS = 400;
@@ -46,7 +47,7 @@ interface Subscription {
   wake(reconnect?: boolean): void;
 }
 
-export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.agent" | "clock" | "random">) {
+export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.agent" | "clock" | "random" | "city">) {
   const active = new Map<string, Subscription>();
   const cancel = (job: string) => active.get(job)?.stop();
   const random = () => (ctx.random.bytes(1)[0] ?? 0) / 256;
@@ -57,6 +58,7 @@ export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.agent" | "clock" | "r
     apply: (snap: RemoteAgentGetPayload, cursor: number) => void | Promise<void>,
   ): Promise<RemoteAgentGetPayload | undefined> {
     cancel(job);
+    const { me, did } = ctx.city.source.getSnapshot();
     return new Promise((resolve, reject) => {
       let failures = 0;
       let generation = 0;
@@ -87,11 +89,27 @@ export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.agent" | "clock" | "r
           return;
         }
         const after = cursor();
-        const watch = "watch" in agent ? agent.watch : undefined;
         const receive = async (snapshot: RemoteAgentGetPayload) => {
           if (generation !== attempt) return;
+          const city = ctx.city.source.getSnapshot();
+          if (!me || city.me !== me || city.did !== did || snapshot.owner !== me || snapshot.job !== job)
+            return finish(undefined, new Error("This conversation is unavailable."));
+          const accepted = cursor();
+          if (agent.watch && snapshot.events.length) {
+            const events = eventBatch(snapshot.events, accepted);
+            if (!events.length) return;
+            if (eventCursor(events) !== accepted + events.length) {
+              if (failures) end(new Error("Missing conversation updates."));
+              else {
+                failures++;
+                connect();
+              }
+              return;
+            }
+            if (events !== snapshot.events) snapshot = { ...snapshot, events };
+          }
           try {
-            await apply(snapshot, cursor());
+            await apply(snapshot, accepted);
           } catch (error) {
             if (generation === attempt) finish(undefined, error);
             return;
@@ -121,11 +139,11 @@ export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.agent" | "clock" | "r
           );
         };
         try {
-          if (!watch) {
+          if (!agent.watch) {
             void agent.call("get", { job, after }).then(receive).then(end, end);
             return;
           }
-          const close = watch("get", { job, after }, receive, end);
+          const close = agent.watch("get", { job, after }, receive, end);
           if (attempt === generation) detach = close;
           else close();
         } catch (error) {

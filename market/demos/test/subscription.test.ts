@@ -87,6 +87,69 @@ const frame: Snapshot = { job: "1", owner, bot: "pol", steps: 1, tokens: 10, sta
 const user = { seq: 1, at: 1, kind: "user", data: '{"text":"Read this"}' };
 const reply = { seq: 2, at: 2, kind: "assistant", data: '{"text":"Ready"}' };
 
+test("a gap keeps the accepted view and reopens from its cursor before showing a decision", async () => {
+  const { device, model, active, stream, streams, delays } = await setup();
+  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  const first = await stream(0);
+  await first.next({ ...frame, events: [user], draftText: "Reading" });
+  const pending = { callId: "review", tool: "ask_owner", input: '{"prompt":"Proceed?"}' };
+  const review = { seq: 3, at: 3, kind: "approval_req", data: JSON.stringify(pending) };
+  await first.next({ ...frame, state: "waiting_approval", pending, events: [review] });
+  expect(active()?.draftText).toBe("Reading");
+  expect(active()?.pending).toBeUndefined();
+  expect(first.closed).toBe(true);
+  const resumed = await stream(1);
+  expect(resumed.after).toBe(1);
+  await first.next({ ...frame, state: "failed", error: "Older response", events: [reply] });
+  await resumed.next({ ...frame, state: "waiting_approval", pending, events: [review, reply, reply, user] });
+  expect(active()?.pending).toEqual(pending);
+  expect(active()?.events.map((e) => e.seq)).toEqual([1, 2, 3]);
+  expect(active()?.draftText).toBeUndefined();
+  expect(resumed.closed).toBe(true);
+  expect(streams).toHaveLength(2);
+  expect(delays).toEqual([]);
+  expect(device.calls.filter((c) => c.call === "get")).toHaveLength(0);
+});
+
+test("replayed events cannot roll a live draft back or end a newer turn", async () => {
+  const { model, stream, active } = await setup();
+  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  const first = await stream(0);
+  await first.next({ ...frame, events: [user, reply], draftText: "New draft" });
+  const accepted = active();
+  await first.next({ ...frame, events: [user], text: "Previously completed", state: "done" });
+  expect(active()).toBe(accepted);
+  expect(first.closed).toBe(false);
+  await first.next({ ...frame, state: "done", text: "Ready", events: [{ seq: 3, at: 3, kind: "done", data: "{}" }] });
+  expect(active()?.text).toBe("Ready");
+  expect(first.closed).toBe(true);
+});
+
+test("read checkpoints from the active stream and drop withdrawn content on the next frame", async () => {
+  const { model, stream, active, device } = await setup();
+  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  const first = await stream(0);
+  const checkpoints = [{ seq: 1, label: "Review", createdAt: 1, bytes: 20 }];
+  await first.next({
+    ...frame,
+    events: [user],
+    checkpoints,
+    text: "Prior answer",
+    draftText: "Prior draft",
+    plan: [{ title: "Draft", status: "done" }],
+    deliverables: [{ id: "post", kind: "post_article", title: "Draft", body: "{}", summary: "Draft", createdAt: 1 }],
+  });
+  expect(active()?.deliverables).toHaveLength(1);
+  expect(await model.commands.checkpoints.run({})).toMatchObject({ ok: true, data: { checkpoints } });
+  expect(device.calls.filter((c) => c.call === "get" || c.call === "checkpoints")).toHaveLength(0);
+  await first.next({ ...frame, events: [reply], state: "done" });
+  expect(active()?.text).toBeUndefined();
+  expect(active()?.draftText).toBeUndefined();
+  expect(active()?.deliverables).toEqual([]);
+  expect(active()?.plan).toEqual([]);
+  expect(active()?.checkpoints).toEqual([]);
+});
+
 test("one job stream carries drafts, resumes from the accepted cursor and detaches on completion without reads", async () => {
   const { device, model, active, stream, streams, delays } = await setup();
   expect((await model.commands.dispatch.run({ ask: "Read this", bot: "pol" })).ok).toBe(true);
@@ -158,6 +221,21 @@ test.each(["get", "watch"])("a newer completion from %s wins when opening a runn
   expect(first.closed).toBe(true);
 });
 
+test("a one-shot read cannot move a live stream past a missing event", async () => {
+  const { model, stream, active, get, streams } = await setup();
+  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  const first = await stream(0);
+  await first.next({ ...frame, events: [user], draftText: "Reading" });
+  get.mockResolvedValueOnce({ ...frame, events: [user, { ...reply, seq: 3 }], text: "Incomplete", state: "done" });
+  await model.commands.open.run({ job: "1" });
+  expect(active()?.draftText).toBe("Reading");
+  expect(active()?.events).toHaveLength(1);
+  expect(first.closed).toBe(false);
+  await first.next({ ...frame, events: [reply], state: "done", text: "Ready" });
+  expect(active()?.text).toBe("Ready");
+  expect(streams).toHaveLength(1);
+});
+
 test("a delayed history response cannot restart a job completed by its stream", async () => {
   const { device, model, list, stream, streams, active } = await setup();
   await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
@@ -194,12 +272,13 @@ test("stopping a private job rejects late drafts and accepts the confirmed stop 
   expect(final.closed).toBe(true);
 });
 
-test("a stream with the wrong owner is refused without saving a private reply or retrying", async () => {
-  const { model, stream, active, delays } = await setup();
+test("a stream with the wrong owner is refused before gap recovery without saving a private reply", async () => {
+  const { model, stream, active, delays, streams } = await setup();
   await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
   const first = await stream(0);
-  await first.next({ ...frame, owner: "did:zu:other", state: "done", text: "Private" });
+  await first.next({ ...frame, owner: "did:zu:other", state: "done", text: "Private", events: [reply] });
   expect(first.closed).toBe(true);
+  expect(streams).toHaveLength(1);
   expect(delays).toHaveLength(0);
   expect(active()?.text).toBeUndefined();
   expect(model.sources.state.getSnapshot().error).toBeTruthy();
@@ -227,14 +306,18 @@ test("group chat shares the push transport and cancels a stopped speaker before 
   await change({ id, type: "send", text: "Read this" });
   const first = await stream(0);
   await first.next({ ...frame, bot: "writer", events: [user] });
-  await first.next({ ...frame, bot: "writer", state: "done", text: "Review\nNEXT: reader" });
-  const second = await stream(1);
+  await first.next({ ...frame, bot: "writer", state: "done", text: "Stale\nNEXT: reader", events: [{ ...reply, seq: 3 }] });
+  const resumed = await stream(1);
   expect(first.closed).toBe(true);
+  expect(resumed.after).toBe(1);
+  await resumed.next({ ...frame, bot: "writer", state: "done", text: "Review\nNEXT: reader", events: [reply] });
+  const second = await stream(2);
+  expect(resumed.closed).toBe(true);
   await change({ id, type: "stop" });
   expect(second.closed).toBe(true);
   await second.next({ ...frame, job: "2", bot: "reader", state: "done", text: "Late\nNEXT: writer" });
   expect(model.sources.state.getSnapshot().groups?.[0]?.messages.map((m) => m.text)).toEqual(["Read this", "Review"]);
-  expect(streams).toHaveLength(2);
+  expect(streams).toHaveLength(3);
   expect(device.calls.filter((c) => c.call === "get")).toHaveLength(0);
 });
 

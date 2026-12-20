@@ -193,14 +193,7 @@ export function createGroups(
           job,
           () => after,
           (snap) => {
-            if (
-              !current() ||
-              snap.job !== job ||
-              snap.owner !== snapshot().me ||
-              snap.bot !== bot.id ||
-              available(room).length !== members.length
-            )
-              throw Error();
+            if (!current() || snap.bot !== bot.id || available(room).length !== members.length) throw Error();
             after = Math.max(after, eventCursor(snap.events));
           },
         );
