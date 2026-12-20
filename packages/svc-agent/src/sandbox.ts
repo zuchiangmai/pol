@@ -101,6 +101,7 @@ export interface SandboxBackend {
     transfer?: SandboxTransferEndpoint,
     targetSubdir?: string,
     merge?: boolean,
+    transferTimeoutMs?: number,
   ): Promise<void>;
   warmStandby?(): Promise<void>;
   closeSession?(sessionId: string): Promise<void>;
@@ -1528,6 +1529,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       transfer?: SandboxTransferEndpoint,
       targetSubdir?: string,
       merge = false,
+      transferTimeoutMs = timeoutMs,
     ): Promise<void> {
       const key = sessionId.trim();
       if (!key) throw new Error("importWorkspace requires a non-empty sessionId");
@@ -1536,7 +1538,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       const effectiveAllowNet = allowNet === false || sessions.get(key)?.egress === "none" ? false : allowNet;
       const cfg = readVmConfig(effectiveAllowNet);
       const entry = await acquireSession(key, cfg, timeoutMs, signal);
-      const guard = combineSignals(timeoutMs, signal);
+      const guard = combineSignals(transferTimeoutMs, signal);
       const send = (body: string) => runSshVmChecked(entry.vmName, cfg.token, body, guard.signal, "importWorkspace");
       const scope = { ...(cleanSubdir ? { targetSubdir: cleanSubdir } : {}), merge };
       let archivePath: string | undefined;
