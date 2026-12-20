@@ -1,10 +1,11 @@
-import { type Creator, isManuscript, type Manuscript, normalizeLegacyCompilerRole, resolveCityDid } from "@pol/app-kit";
+import { type Creator, isManuscript, type Manuscript, normalizeLegacyCompilerRole, recapHeadline, resolveCityDid } from "@pol/app-kit";
 import type { EntryProps, Source } from "@pol/ui";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Archive, Block } from "../model.ts";
 import { Slide } from "./block.tsx";
 import type { Deck } from "./lib/deck.ts";
+import { readerCreators } from "./lib/shelf.ts";
 import { ManuscriptText } from "./manuscript.tsx";
 import type { ArchiveFace, T } from "./store.ts";
 
@@ -57,16 +58,15 @@ function CreatorName({ person, useName }: { readonly person: Creator; readonly u
 function Preview({
   article,
   creators,
-  heading,
+  title,
   lang,
   useName,
   t,
 }: Pick<Props, "lang" | "useName" | "t"> & {
   article: Manuscript | undefined;
   creators: readonly Creator[];
-  heading: string;
+  title: string;
 }): ReactNode {
-  const title = article?.title || heading;
   const sections = article?.sections;
   const lead = article?.lead?.trim() ?? "";
   const sample = useMemo(() => {
@@ -141,7 +141,10 @@ export function PlazaArticle({
     : credit && (credit.creator || credit.creditText || credit.agent || credit.contributor || credit.translator || credit.creditsCleared)
       ? credit.creator
       : block.creator;
-  const creators = useMemo(() => uniqueCreators(rawCreators, seatDids), [rawCreators, seatDids]);
+  const creators = useMemo(
+    () => uniqueCreators(block ? readerCreators(block.kind, rawCreators) : undefined, seatDids),
+    [block, rawCreators, seatDids],
+  );
   const edition = visible ? block.articles?.get(language) : undefined;
   const ref = (heading === undefined || preview) && visible && credit && !edition ? block.ref : undefined;
   const [failed, setFailed] = useState("");
@@ -157,19 +160,21 @@ export function PlazaArticle({
       closed = true;
     };
   }, [which, ref, language, loadEdition]);
-  if (preview && heading !== undefined) {
+  if (heading !== undefined) {
+    const headline = edition?.title || heading;
+    const title = block?.kind === "recap" ? recapHeadline(headline, creators) : headline;
+    if (!preview) return title;
     return (
       <Preview
         article={edition && isManuscript(edition) ? edition : undefined}
         creators={creators}
-        heading={heading}
+        title={title}
         lang={lang}
         useName={useName}
         t={t}
       />
     );
   }
-  if (heading !== undefined) return edition?.title || heading;
   if (!visible || (!credit && !edition) || (edition && !isManuscript(edition))) return <Unavailable t={t} />;
   if (!edition)
     return failed === which ? (

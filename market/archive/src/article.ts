@@ -74,6 +74,7 @@ export function articleFields(article: Manuscript) {
   const lines: { t: number; text: string; limit: number }[] = [];
   const field = (text: string, limit = 4000) => lines.push({ t: lines.length, text, limit }) - 1;
   const title = article.title ? field(article.title, 200) : undefined;
+  const subtitle = article.subtitle ? field(article.subtitle, 160) : undefined;
   const lead = article.lead ? field(article.lead) : undefined;
   const sections = article.sections.map((section) => ({
     slide: section.slide,
@@ -94,6 +95,7 @@ export function articleFields(article: Manuscript) {
       };
       return {
         ...(title !== undefined ? { title: get(title) } : {}),
+        ...(subtitle !== undefined ? { subtitle: get(subtitle) } : {}),
         ...(lead !== undefined ? { lead: get(lead) } : {}),
         sections: sections.map((section) => ({
           slide: section.slide,
