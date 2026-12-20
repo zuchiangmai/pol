@@ -105,7 +105,7 @@ test("head still fails a page whose title is not the host's", async () => {
   });
   const { code, out } = await smoke(origin);
   expect(out).toContain("FAIL ");
-  expect(out).toContain("测试城 · Another line");
+  expect(out).toContain("测试城 — Another line");
   expect(code).not.toBe(0);
 }, 30_000);
 

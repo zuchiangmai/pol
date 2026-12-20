@@ -153,15 +153,15 @@ test("a page that shows another city at its prefix: the site's head is not that 
 test("a head with a tagline: the home page is the name and tagline, from the start and after a move back; another page the name", async () => {
   filled("测试城邦", "一座做东西的城");
   expect(await titles("本城", { page: "设置", home: true })).toEqual([
-    "测试城邦 · 一座做东西的城",
+    "测试城邦 — 一座做东西的城",
     "设置 · 测试城邦",
-    "测试城邦 · 一座做东西的城",
+    "测试城邦 — 一座做东西的城",
   ]);
 });
 
 test("the tagline on the city's card here wins over the head's; a card with none says there is none", async () => {
   filled("测试城邦", "旧的副标题");
-  expect((await titles("本城", { home: true, card: { name: "测试城邦", tagline: "新的副标题" } })).at(-1)).toBe("测试城邦 · 新的副标题");
+  expect((await titles("本城", { home: true, card: { name: "测试城邦", tagline: "新的副标题" } })).at(-1)).toBe("测试城邦 — 新的副标题");
   document.title = "";
   expect((await titles("本城", { home: true, card: { name: "测试城邦" } })).at(-1)).toBe("测试城邦");
 });
