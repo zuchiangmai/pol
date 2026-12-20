@@ -1,6 +1,7 @@
+import { manuscriptTranslationFields } from "@pol/app-kit";
 import { type FakeService, start } from "@pol/app-kit/testing";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { articleBytes, articleFields } from "../src/article.ts";
+import { articleBytes } from "../src/article.ts";
 import { idOf } from "../src/fold.ts";
 import * as archive from "../src/index.ts";
 import type { ArchiveModel } from "../src/model.ts";
@@ -13,7 +14,7 @@ const recapId = idOf(`deck:${ref}`);
 
 test("subtitle and lead survive edition translation as separate fields", () => {
   const article = { title: "Title", subtitle: "Subtitle", lead: "Lead", sections: [] };
-  const { lines, build } = articleFields(article);
+  const { lines, build } = manuscriptTranslationFields(article);
   expect(lines.map(({ text }) => text)).toEqual(["Title", "Subtitle", "Lead"]);
   expect(build(new Map(lines.map(({ t, text }) => [t, `${text} translated`])))).toEqual({
     title: "Title translated",
@@ -37,7 +38,7 @@ test("translation skips blank captions, translates image descriptions and quote 
   } as const;
   const slide = { kind: "figure", t: 700, text: " ", slide: 1 } as const;
   const quote = { kind: "quote", t: 900, text: "The time", marks: [[4, 8]], cite: "Opening remarks" } as const;
-  const { lines, build } = articleFields({ sections: [{ t: 0, slide: 1, paragraphs: [photo, slide, quote] }] });
+  const { lines, build } = manuscriptTranslationFields({ sections: [{ t: 0, slide: 1, paragraphs: [photo, slide, quote] }] });
   expect(lines).toEqual([
     { t: 0, text: "Two clocks", limit: 1000 },
     { t: 1, text: "The **time**", limit: 4000 },
@@ -98,7 +99,14 @@ function reader() {
       type: "arc/article",
       key,
       to: CITY,
-      body: { deck: ref, lang, file, size: bytes.length, creator: [{ name: lang ? "Editor" : "Speaker" }] },
+      body: {
+        deck: ref,
+        lang,
+        file,
+        size: bytes.length,
+        creator: [{ name: lang ? "Editor" : "Speaker" }],
+        contributor: [{ name: "Desk", roleName: "Editor" }],
+      },
     });
   };
   const model = device.model<ArchiveModel>("archive");
@@ -189,7 +197,10 @@ test("when all sources are loaded, translation uses the labelled manuscript and 
   expect(await commands.translate.run({ takeId: id, part: "article", lang: "fr" })).toMatchObject({ ok: true });
   expect(requests).toHaveLength(1);
   expect(requests[0]).toContain("中文。");
-  expect(model.sources.archive.getSnapshot().blocks.get(recapId)?.articleCredits?.get("fr")?.creator).toEqual([{ name: "Editor" }]);
+  expect(model.sources.archive.getSnapshot().blocks.get(recapId)?.articleCredits?.get("fr")).toMatchObject({
+    creator: [{ name: "Editor" }],
+    contributor: [{ name: "Desk", roleName: "Editor" }],
+  });
 });
 
 test("a mixed old manuscript can still get one English edition from the existing Chinese text", async () => {

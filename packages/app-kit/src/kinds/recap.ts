@@ -40,7 +40,14 @@ export function resolveRecapCredits(
     const role = classifyCreatorRole(person.roleName);
     return role === "speaker" || role === "author";
   });
-  const fallback = hasCredit ? [] : deckSpeakers.length ? deckSpeakers : performers.length === 1 ? performers : [];
+  const fallback =
+    hasCredit || base.agent?.length || base.contributor?.length || base.translator?.length
+      ? []
+      : deckSpeakers.length
+        ? deckSpeakers
+        : performers.length === 1
+          ? performers
+          : [];
   const creator = [...fallback.map((person) => ({ ...person, roleName: CREATOR_ROLE_LABELS.speaker })), ...own];
   const creditText = base.creditText ?? deck?.creditText;
   const { creator: _stored, ...credits } = base;

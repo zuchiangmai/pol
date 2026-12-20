@@ -5,7 +5,6 @@ import {
   type Infer,
   type Manuscript,
   type ManuscriptPara,
-  RECAP_SUBTITLE_MAX,
   s,
   transcriptGaps,
   utf8,
@@ -77,70 +76,5 @@ export function restoreFigureMetadata(article: Manuscript, previous?: Manuscript
         return { ...metadata, ...p };
       }),
     })),
-  };
-}
-
-function markedText({ marks, text }: ManuscriptPara): string {
-  for (const [start, end] of [...(marks ?? [])].reverse()) {
-    text = `${text.slice(0, start)}**${text.slice(start, end)}**${text.slice(end)}`;
-  }
-  return text;
-}
-
-function translatedText(raw: string): Pick<ManuscriptPara, "text" | "marks"> {
-  const marks: [number, number][] = [];
-  let text = "";
-  for (const [i, part] of raw.split("**").entries()) {
-    if (i % 2 && part) marks.push([text.length, text.length + part.length]);
-    text += part;
-  }
-  return { text, ...(marks.length ? { marks } : {}) };
-}
-
-export function articleFields(article: Manuscript) {
-  const lines: { t: number; text: string; limit: number }[] = [];
-  const field = (text: string, limit = 4000) => lines.push({ t: lines.length, text, limit }) - 1;
-  const title = article.title ? field(article.title, 200) : undefined;
-  const subtitle = article.subtitle ? field(article.subtitle, RECAP_SUBTITLE_MAX) : undefined;
-  const lead = article.lead ? field(article.lead) : undefined;
-  const sections = article.sections.map((section) => ({
-    slide: section.slide,
-    t: section.t,
-    title: section.title ? field(section.title, 200) : undefined,
-    paragraphs: section.paragraphs.map((para) => {
-      const { text, marks: _marks, alt, cite, ...layout } = para;
-      return {
-        layout,
-        textId: text.trim() ? field(markedText(para)) : undefined,
-        altId: alt?.trim() ? field(alt, 1000) : undefined,
-        citeId: cite?.trim() ? field(cite, 200) : undefined,
-      };
-    }),
-  }));
-  return {
-    lines,
-    build(translated: ReadonlyMap<number, string>): Manuscript {
-      const get = (id: number) => {
-        const value = translated.get(id)?.trim();
-        if (!value) throw new Error("Couldn’t generate. Try again.");
-        return value;
-      };
-      return {
-        ...(title !== undefined ? { title: get(title) } : {}),
-        ...(subtitle !== undefined ? { subtitle: get(subtitle) } : {}),
-        ...(lead !== undefined ? { lead: get(lead) } : {}),
-        sections: sections.map((section) => ({
-          slide: section.slide,
-          t: section.t,
-          ...(section.title !== undefined ? { title: get(section.title) } : {}),
-          paragraphs: section.paragraphs.map(({ layout, textId, altId, citeId }) => ({
-            ...layout,
-            ...(textId !== undefined ? translatedText(get(textId)) : { text: "" }),
-            ...(altId !== undefined ? { alt: get(altId) } : {}),
-            ...(citeId !== undefined ? { cite: get(citeId) } : {}),
-          })),
-        })),
-      };
-    },
   };
 }

@@ -287,6 +287,54 @@ function bold(p: ManuscriptPara): string {
   return out + p.text.slice(at);
 }
 
+export function manuscriptTranslationFields(article: Manuscript) {
+  const lines: { t: number; text: string; limit: number }[] = [];
+  const field = (text: string, limit = PARA_MAX) => lines.push({ t: lines.length, text, limit }) - 1;
+  const title = article.title ? field(article.title, HEADING_MAX) : undefined;
+  const subtitle = article.subtitle ? field(article.subtitle, RECAP_SUBTITLE_MAX) : undefined;
+  const lead = article.lead ? field(article.lead) : undefined;
+  const sections = article.sections.map((section) => ({
+    slide: section.slide,
+    t: section.t,
+    title: section.title ? field(section.title, HEADING_MAX) : undefined,
+    paragraphs: section.paragraphs.map((para) => {
+      const { text, marks: _marks, alt, cite, ...layout } = para;
+      return {
+        layout,
+        textId: text.trim() ? field(bold(para)) : undefined,
+        altId: alt?.trim() ? field(alt, 1000) : undefined,
+        citeId: cite?.trim() ? field(cite, HEADING_MAX) : undefined,
+      };
+    }),
+  }));
+  return {
+    lines,
+    build(translated: ReadonlyMap<number, string>): Manuscript {
+      const get = (id: number) => {
+        const value = translated.get(id)?.trim();
+        if (!value) throw new Error("Couldn’t generate. Try again.");
+        return value;
+      };
+      return {
+        ...(title !== undefined ? { title: get(title) } : {}),
+        ...(subtitle !== undefined ? { subtitle: get(subtitle) } : {}),
+        ...(lead !== undefined ? { lead: get(lead) } : {}),
+        sections: sections.map((section) => ({
+          slide: section.slide,
+          t: section.t,
+          ...(section.title !== undefined ? { title: get(section.title) } : {}),
+          paragraphs: section.paragraphs.map(({ layout, textId, altId, citeId }) => ({
+            ...layout,
+            ...(textId !== undefined ? inline(get(textId)) : { text: "" }),
+            ...(altId !== undefined ? { alt: get(altId) } : {}),
+            ...(citeId !== undefined ? { cite: get(citeId) } : {}),
+          })),
+        })),
+      };
+    },
+  };
+}
+
 function blockMarkdown(p: ManuscriptPara, step: number, previous: number, timed = true): string {
   const stamp = timed ? `[${clockOf(p.t)}] ` : "";
   switch (p.kind) {

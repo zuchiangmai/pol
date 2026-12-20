@@ -1541,9 +1541,21 @@ export function archiveOf(
     const existingFrom = standalone
       ? data.arts.find((a) => matchesArticleTarget(a, b.ref, data.v02.here) && a.body.from?.length)?.body.from
       : undefined;
+    const byline = archiveCreditsOf(credits ?? previous?.declaredCredits ?? previous);
+    const cleared = previous?.creditsCleared && !Object.keys(byline).length;
+    const at = cleared ? ctx.clock.now() : undefined;
+    if (at !== undefined) {
+      await ArchiveCredits.put(ctx.store, {
+        key: archiveCreatorKey(me() + "~" + key, true),
+        to: to(),
+        at,
+        body: { credits: {} },
+      });
+    }
     await Articles.put(ctx.store, {
       key,
       to: to(),
+      ...(at !== undefined ? { at } : {}),
       body: clean({
         deck: deckRef,
         kind: b.kind === "article" ? ("article" as const) : standalone && b.kind === "recap" ? ("recap" as const) : undefined,
@@ -1558,7 +1570,7 @@ export function archiveOf(
         pages: standalone && b.pages !== undefined ? b.pages : undefined,
         cover: existingCover,
         lang,
-        ...archiveCreditsOf(credits ?? (previous?.by === me() && previous.key === key ? previous : undefined)),
+        ...byline,
         file: file.cid,
         size: file.size,
         blob: file.blob,

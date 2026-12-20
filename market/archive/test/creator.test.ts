@@ -479,3 +479,80 @@ test.each([undefined, "Custom summary."])(
     device.dispose();
   },
 );
+
+test.each([
+  { deck: false, changeEditor: false },
+  { deck: false, changeEditor: true },
+  { deck: true, changeEditor: false },
+  { deck: true, changeEditor: true },
+])("a text edit respects cleared speaker credits (deck $deck, new editor $changeEditor)", async ({ deck, changeEditor }) => {
+  const { device, model, world, materials } = setup();
+  const creator = [{ did: WRITER, name: "Alice", roleName: "Speaker" }];
+  const event = DESK + "~talk";
+  device.seed(DESK, {
+    type: "ev/event",
+    key: "talk",
+    to: CITY,
+    at: NOW - 100,
+    body: {
+      title: "Session",
+      start: NOW,
+      end: NOW + 3_600_000,
+      place: "Room",
+      about: "",
+      agenda: [{ at: NOW, title: "Talk", who: "Alice", by: WRITER }],
+    },
+  });
+  const deckRef = DESK + "~deck";
+  if (deck)
+    device.seed(DESK, {
+      type: "arc/deck",
+      key: "deck",
+      to: CITY,
+      at: NOW - 80,
+      body: { title: "Talk", pages: 1, files: [{ cid: "bafy-deck", type: "application/pdf", size: 20 }], creator, event },
+    });
+  const ref = deck ? "deck:" + deckRef : "work:session";
+  const id = idOf(ref);
+  device.seed(DESK, {
+    type: "arc/article",
+    key: "story",
+    to: CITY,
+    at: NOW - 60,
+    body: {
+      ...(deck ? { deck: deckRef } : { work: "session", event, title: "Talk", kind: "recap" }),
+      lang: "en",
+      file: "bafy-old",
+      size: 20,
+      creator,
+    },
+  });
+  device.seed(DESK, {
+    type: "arc/connect",
+    key: "filed",
+    to: CITY,
+    at: NOW - 40,
+    body: { chan: DESK + "~notes", to: deck ? deckRef : ref },
+  });
+  await device.settle();
+  const edition = () => world().blocks.get(id)?.articleCredits?.get("en");
+  const listed = async () => (await materials()).find((m) => m.ref === ref)?.article?.articles.find((a) => a.lang === "en");
+  expect(edition()?.creator).toEqual(creator);
+  expect(await model.commands.setCredits.run({ id, articleLanguage: "en", clear: true })).toMatchObject({ ok: true });
+  expect(edition()?.creditsCleared).toBe(true);
+  expect((await listed())?.creditsCleared).toBe(true);
+  if (changeEditor) device.as(COORD, ["coordinator"]);
+  device.tick(5);
+  const markdown = "# Talk\n\nA short introduction.\n\n## Session\n\nRevised text.";
+  expect(await model.commands.saveArticle.run({ id, lang: "en", markdown })).toMatchObject({ ok: true });
+  expect(edition()?.by).toBe(changeEditor ? COORD : DESK);
+  expect(edition()?.creator).toBeUndefined();
+  expect(edition()?.creditsCleared).toBe(true);
+  expect((await listed())?.creator).toBeUndefined();
+  expect((await listed())?.creditsCleared).toBe(true);
+  device.tick(5);
+  expect(await model.commands.saveArticle.run({ id, lang: "en", markdown, creator })).toMatchObject({ ok: true });
+  expect(edition()?.creator).toEqual(creator);
+  expect((await listed())?.creator).toEqual(creator);
+  device.dispose();
+});
