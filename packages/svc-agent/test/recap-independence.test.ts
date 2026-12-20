@@ -860,7 +860,18 @@ test("a private article reuses a timed transcript around isolated omissions when
   expect(await recapStillPublic({ ...opts, now: now() }, resumed.source)).toBe(false);
 });
 
-test.each(["ready", "late", "revoked", "reassigned", "previous", "personal"])(
+test.each([
+  "ready",
+  "late",
+  "revoked",
+  "reassigned",
+  "previous",
+  "personal",
+  "during-writing",
+  "during-review",
+  "during-revoke",
+  "other-event",
+])(
   "a public talk reaches the main assistant once and resumes after restart (%s)",
   async (scenario) => {
     const { dir, storage, store, CITY, HOST, hostSigner, citySigner, put, is, now } = await setupSignedCity();
@@ -878,15 +889,28 @@ test.each(["ready", "late", "revoked", "reassigned", "previous", "personal"])(
     };
     const title = "从例子理解选择的理由";
     const reviews: AgentChatRequest[] = [];
+    let revision = 0;
     let delivered = false;
     const chat = vi.fn(async (req: AgentChatRequest) => {
       const base = { model: "writing", tokens: 5, cut: false };
       if (req.messages[0]?.content.includes("independently for factual support")) {
         reviews.push(req);
+        if (scenario === "during-review") await put(HOST, hostSigner, "ev/hosts", event, { hosts: ["Organizers"] });
         return { ...base, text: JSON.stringify({ verdict: "pass", issues: [] }) };
       }
       if (!delivered && req.tools?.some((tool) => tool.function.name === "pol_deliver_draft")) {
         delivered = true;
+        if (scenario === "during-writing") await put(HOST, hostSigner, "ev/hosts", event, { hosts: ["Organizers"] });
+        if (scenario === "during-revoke") revision = -1;
+        if (scenario === "other-event")
+          await put(HOST, hostSigner, "ev/event", "next", {
+            title: "Another talk",
+            start: now() + 600_000,
+            end: now() + 900_000,
+            tz: "UTC",
+            place: "Hall",
+            about: "",
+          });
         return {
           ...base,
           text: "",
@@ -1007,7 +1031,6 @@ test.each(["ready", "late", "revoked", "reassigned", "previous", "personal"])(
       return;
     }
     const { runner, routines } = service;
-    let revision = 0;
     const detach = runner.assigningEditor.manage(CITY, () => revision);
     if (scenario === "ready") {
       await routines.tick();
@@ -1062,6 +1085,17 @@ test.each(["ready", "late", "revoked", "reassigned", "previous", "personal"])(
     expect(chat, store.getJob(job.id)?.error).toHaveBeenCalled();
     const get = () => service.provider.call("get", { job: job.id, after: 0 }, { asker: HOST, to: CITY });
     const result = await get();
+    if (scenario.startsWith("during-")) {
+      const completed = scenario === "during-review" ? 2 : 1;
+      expect(chat).toHaveBeenCalledTimes(completed);
+      expect(store.getJob(job.id)?.tokensUsed).toBe(completed * 5);
+      expect(result.deliverables ?? []).toEqual([]);
+      expect(result.events).toEqual([]);
+      expect(store.getJob(job.id)?.deliverables).toEqual([]);
+      expect(["stopped", "failed"]).toContain(result.state);
+      expect(progress()[0]?.canOpen).toBe(false);
+      return;
+    }
     const events = (asArray(result.events) ?? []).map((row) => asObject(row));
     expect(result.state, store.getJob(job.id)?.error).toBe("done");
     expect(reviews).toHaveLength(1);
@@ -1085,6 +1119,11 @@ test.each(["ready", "late", "revoked", "reassigned", "previous", "personal"])(
     const done = events.filter((e) => e?.kind === "done");
     expect(done).toHaveLength(1);
     expect(JSON.parse(String(done[0]?.data ?? "{}"))).toMatchObject({ verified: true });
+    if (scenario === "other-event") {
+      await routines.tick();
+      expect(store.listJobsForOwner(CITY, HOST, 10, main)).toHaveLength(1);
+      expect(chat).toHaveBeenCalledTimes(3);
+    }
     expect(progress()).toHaveLength(1);
     expect(progress()[0]).toMatchObject({ event, assignment: "review", owner: HOST, canOpen: true });
     const publicView = progress(CITY);

@@ -1217,6 +1217,11 @@ export class AgentRunner {
     );
   }
 
+  private async checkEditorialAssignment(job: AgentJobRow) {
+    const source = this.store.recap(job.id);
+    if (!source || !(await this.assignedToEditor(job, source.event, source))) throw new AgentInterruption("materials");
+  }
+
   private requireTurnJob(payer: string, id: string) {
     const job = this.store.getJobInCity(this.city, id);
     if (
@@ -1744,6 +1749,7 @@ export class AgentRunner {
               updatedAt: this.now(),
             });
         }
+        if (job.clientId?.startsWith("city-recap-")) await this.checkEditorialAssignment(job);
         return { text: ans.text, model: ans.model, tokens: ans.tokens, cut: ans.cut };
       },
       now: () => nowMs,
@@ -1842,6 +1848,7 @@ export class AgentRunner {
             if (!jobId) return;
             await this.restoring.get(jobId)?.promise;
             const job = this.store.getJob(jobId);
+            if (job?.clientId?.startsWith("city-recap-")) await this.checkEditorialAssignment(job);
             const pending = this.pending.get(jobId);
             const parkedRetry = job?.state === "queued" && pending && "task" in pending && job.pendingTaskId === Number(api.taskId);
             if (!this.active.has(jobId) && job?.state !== "waiting_approval" && !parkedRetry)
@@ -2698,6 +2705,10 @@ export class AgentRunner {
           },
         };
         try {
+          if (job?.clientId?.startsWith("city-recap-")) {
+            await this.checkEditorialAssignment(job);
+            req.signal?.throwIfAborted();
+          }
           const rawAnswer = await this.invokeRawModel(input, billing, activeTurn?.turnRoutes);
           activeTurn?.touchActivity();
           return rawAnswer;
