@@ -6,7 +6,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { AssistantEntry, type ConversationId, type DocumentId, type EntryId, ToolResultEntry, UserEntry } from "@earendil-works/pi-durable";
 import { expect, test } from "vitest";
 import { PolSessionMetaDoc } from "../src/pi-extensions.ts";
-import { AgentStore, agentDbPath, type DeliverableItem, type PlanStepItem } from "../src/store.ts";
+import { AgentStore, agentDbPath, type DeliverableItem, type PlanStepItem, parsePending } from "../src/store.ts";
 
 const start = { city: "city", asker: "owner", ask: "First ask", slot: "main", think: false, now: 1 };
 const input = { kind: "post_article", body: { blocks: [{ text: "Native draft" }] } };
@@ -214,21 +214,31 @@ test("approval, plan and deliveries survive a cold restore from job-local event 
   const previous = legacy.createJob({ ...start, plan, deliverables: [item] }).job;
   const pending = { callId: "owner", tool: "ask_owner", input: JSON.stringify({ prompt: "Accept?", options: ["Yes"] }) };
   const question = { callId: "owner", prompt: "Accept?", options: ["Yes"] };
+  legacy.appendEvent(previous.id, "approval_req", { ...pending, question }, 2);
   legacy.updateJob(previous.id, { state: "waiting_approval", pending, question, updatedAt: 2 });
   legacy.saveCheckpointState(previous.id, 1, { plan, deliverables: [item], workspaceArchive: true });
   legacy.close();
   const raw = new DatabaseSync(path);
   onTestFinished(() => raw.close());
-  raw.exec("alter table agent_jobs drop column approval_seq");
+  raw.exec(
+    "alter table agent_jobs drop column approval_seq; alter table agent_jobs drop column approval_input; alter table agent_jobs drop column ask_seq",
+  );
   const store = new AgentStore(path);
   onTestFinished(() => store.close());
   expect(store.getJob(previous.id)).toMatchObject({ plan, deliverables: [item], pending, question });
+  expect(store.approvalEvents(previous.id).map((e) => e.kind)).toEqual(["approval_req"]);
+  store.appendEvent(previous.id, "done", {}, 3);
+  expect(store.approvalEvents(previous.id)).toEqual([]);
   expect(store.getCheckpointState(previous.id, 1)).toMatchObject({ plan, deliverables: [item] });
   const { job } = store.createJob(start);
   store.savePlan(job.id, plan, 2);
   store.addDeliverable(job.id, item, 3);
   store.saveCheckpointState(job.id, 1, { plan, deliverables: [item], workspaceArchive: false, workspaceSeq: null });
-  store.parkApproval(job.id, 11, pending, { question }, 4);
+  store.parkApproval(job.id, 11, pending, undefined, 4);
+  expect(JSON.parse(store.eventsAfter(job.id, 3)[0]?.data ?? "{}")).toEqual({ ...pending, question });
+  expect(
+    JSON.parse(String(raw.prepare("select payload_json from agent_events where job_id=? and seq=4").get(job.id)?.payload_json)),
+  ).toEqual(pending);
   expect(store.getJob(job.id)).toMatchObject({
     state: "waiting_approval",
     pendingTaskId: 11,
@@ -245,7 +255,7 @@ test("approval, plan and deliveries survive a cold restore from job-local event 
   );
   const privateJob = store.createJob(start).job;
   const secret = { callId: "mem", signalCallId: "signal", tool: "personal_memory", input: JSON.stringify({ text: "Private contents" }) };
-  store.parkApproval(privateJob.id, 12, secret, {}, 5);
+  store.parkApproval(privateJob.id, 12, secret, undefined, 5);
   expect(JSON.stringify(store.eventsAfter(privateJob.id, 0))).not.toContain("Private contents");
   store.close();
   const cold = new AgentStore(path);
@@ -266,4 +276,48 @@ test("approval, plan and deliveries survive a cold restore from job-local event 
     plan_json: "2",
     deliverables_json: "[3]",
   });
+});
+
+test("an accepted override is scoped to the native wait until wake, while ordinary history keeps the proposed input", ({
+  onTestFinished,
+}) => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-approval-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const path = agentDbPath(dir);
+  const store = new AgentStore(path);
+  onTestFinished(() => store.close());
+  const { job } = store.createJob(start);
+  const draft = { title: "Original", body: "Proposal" };
+  const proposal = { callId: "review", tool: "propose_draft", input: JSON.stringify({ draft }) };
+  const override = JSON.stringify({ draft: { title: "Accepted", body: "Private override" } });
+  store.appendEvent(job.id, "done", {}, 2);
+  store.updateJob(job.id, { ask: "Follow up", updatedAt: 3 });
+  store.appendEvent(job.id, "user", { text: "Follow up" }, 3);
+  store.appendEvent(job.id, "user", { text: "Separate input" }, 4);
+  store.parkApproval(job.id, 30, proposal, undefined, 5);
+  store.appendEvent(job.id, "approval_res", { callId: proposal.callId, tool: proposal.tool, allow: true }, 6);
+  store.updateJob(job.id, { state: "queued", pending: null, approvalInput: override, updatedAt: 6 });
+  const secret = store.createJob(start).job;
+  const memory = { callId: "new", signalCallId: "signal", tool: "personal_memory", input: JSON.stringify({ text: "Secret proposal" }) };
+  store.parkApproval(secret.id, 31, memory, '{"action":"save"}', 7);
+  store.appendEvent(secret.id, "approval_res", { callId: memory.callId, tool: memory.tool, allow: true }, 8);
+  store.updateJob(secret.id, { state: "queued", pending: null, updatedAt: 8 });
+  store.close();
+  const cold = new AgentStore(path);
+  onTestFinished(() => cold.close());
+  const db = new DatabaseSync(path, { readOnly: true });
+  onTestFinished(() => db.close());
+  expect(db.prepare("select ask,ask_seq from agent_jobs where id=?").get(job.id)).toEqual({ ask: "", ask_seq: 3 });
+  expect(cold.getJob(job.id)?.ask).toBe("Follow up");
+  expect(cold.approvalEvents(job.id).map((e) => e.kind)).toEqual(["approval_req", "approval_res"]);
+  expect(JSON.parse(cold.eventsAfter(job.id, 4)[0]?.data ?? "{}")).toEqual({ ...proposal, draft });
+  expect(parsePending(cold.approvalEvents(job.id)[0]?.data ?? null)).toEqual({ ...proposal, input: override });
+  expect(parsePending(cold.approvalEvents(secret.id)[0]?.data ?? null)).toEqual(memory);
+  for (const id of [job.id, secret.id]) {
+    expect(JSON.stringify(cold.eventsAfter(id, 0))).not.toMatch(/Private override|Secret proposal/);
+    expect(cold.getJob(id)?.pending).toBeUndefined();
+    cold.updateJob(id, { pendingTaskId: null, updatedAt: 9 });
+    expect(cold.approvalEvents(id)).toEqual([]);
+    expect(db.prepare("select approval_input from agent_jobs where id=?").get(id)).toEqual({ approval_input: null });
+  }
 });

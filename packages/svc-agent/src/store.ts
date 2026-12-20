@@ -177,6 +177,7 @@ export interface CreateJobInput {
 }
 
 export interface UpdateJobPatch {
+  readonly approvalInput?: string;
   readonly state?: AgentJobState;
   readonly payer?: string;
   readonly taskId?: string | null;
@@ -477,7 +478,9 @@ const SCHEMA = `
     text_ref          text,
     stop_reason       text,
     error             text,
-    approval_seq      integer,
+    ask_seq           integer,
+    approval_seq      integer default 0,
+    approval_input    text,
     pending_json      text,
     question_json     text,
     plan_json         text,
@@ -663,6 +666,7 @@ const MIGRATION_COLUMNS = [
   "owner_did",
   "payer_did",
   "text_ref",
+  "approval_input",
   "task_id",
   "ui_lang",
   "client_digest",
@@ -685,7 +689,7 @@ const MIGRATION_COLUMNS = [
 const VALID_PLAN_STATUSES = new Set<string>(["pending", "in_progress", "done", "skipped"]);
 const VALID_DELIVERABLE_KINDS = new Set<string>(["post_article", "archive_batch", "bulletin_notice", "report", "plugin_actions"]);
 
-function parsePending(raw: string | null): PendingApproval | undefined {
+export function parsePending(raw: string | null): PendingApproval | undefined {
   if (!raw) return undefined;
   try {
     const parsed = JSON.parse(raw) as PendingApproval;
@@ -705,16 +709,18 @@ function parsePending(raw: string | null): PendingApproval | undefined {
   }
 }
 
-function parseQuestion(raw: string | null): OwnerQuestion | undefined {
-  if (!raw) return undefined;
+function approvalDetails(pending: PendingApproval | undefined, legacy?: unknown): { question?: OwnerQuestion; draft?: unknown } {
+  const raw = typeof legacy === "string" ? legacy : pending?.input;
+  if (!raw || (!legacy && pending?.tool !== "ask_owner" && pending?.tool !== "propose_draft")) return {};
   try {
     const obj = asObject(JSON.parse(raw));
-    if (!obj || typeof obj.callId !== "string" || typeof obj.prompt !== "string") return undefined;
-    const rawOpts = asArray(obj.options) ?? [];
-    const options = rawOpts.filter((item): item is string => typeof item === "string");
-    return { callId: obj.callId, prompt: obj.prompt, options };
+    if (pending?.tool === "propose_draft") return { draft: obj?.draft };
+    const callId = pending?.callId ?? obj?.callId;
+    if (typeof callId !== "string" || typeof obj?.prompt !== "string") return {};
+    const options = (asArray(obj.options) ?? []).filter((item): item is string => typeof item === "string");
+    return { question: { callId, prompt: obj.prompt, options } };
   } catch {
-    return undefined;
+    return {};
   }
 }
 
@@ -874,24 +880,29 @@ function parseUses(raw: string | null): AiSubCapability[] | undefined {
 }
 
 const JOB_QUERY = `select *, case when ask = '' then
-    (select json_extract(payload_json, '$.text') from agent_events where job_id=agent_jobs.id and seq=1 and kind='user')
+    (select json_extract(payload_json, '$.text') from agent_events where job_id=agent_jobs.id and seq=coalesce(ask_seq,1) and kind='user')
     else ask end as prompt,
-    (select payload_json from agent_events where job_id=agent_jobs.id and seq=agent_jobs.approval_seq and kind='approval_req') as approval
+    case when state='waiting_approval' then
+      (select payload_json from agent_events where job_id=agent_jobs.id and seq=agent_jobs.approval_seq and kind='approval_req')
+    end as approval
     from agent_jobs`;
 
 function rowToEvent(row: Record<string, unknown>): AgentEventRow {
-  return { seq: Number(row.seq), kind: String(row.kind) as AgentEventKind, data: String(row.payload_json), at: Number(row.at) };
+  const kind = String(row.kind) as AgentEventKind;
+  let data = String(row.payload_json);
+  if (kind === "approval_req") {
+    const details = approvalDetails(parsePending(data));
+    if (details.question || details.draft) data = JSON.stringify({ ...details, ...JSON.parse(data) });
+  }
+  return { seq: Number(row.seq), kind, data, at: Number(row.at) };
 }
 
 function rowToJob(row: Record<string, unknown>, source: StatementSync): AgentJobRow {
   const textRef: unknown = typeof row.text_ref === "string" ? JSON.parse(row.text_ref) : undefined;
   const approval = typeof row.approval === "string" ? row.approval : null;
-  const pending = parsePending(typeof row.pending_json === "string" ? row.pending_json : approval);
-  const question = parseQuestion(
-    typeof row.question_json === "string"
-      ? row.question_json
-      : approval && JSON.stringify(asObject(JSON.parse(approval))?.question ?? null),
-  );
+  const request = parsePending(typeof row.pending_json === "string" ? row.pending_json : approval);
+  const pending = request && typeof row.approval_input === "string" ? { ...request, input: row.approval_input } : request;
+  const { question } = approvalDetails(pending, row.question_json);
   const asker = String(row.asker);
   const owner = typeof row.owner_did === "string" && row.owner_did.trim() !== "" ? row.owner_did : asker;
   const holder = typeof row.holder_did === "string" && row.holder_did.trim() !== "" ? row.holder_did : undefined;
@@ -1311,7 +1322,7 @@ export class AgentStore {
         this.db.exec(`alter table agent_jobs add column ${col} integer not null default 0`);
       }
     }
-    for (const col of ["conversation_id", "pending_task_id", "approval_seq"]) {
+    for (const col of ["conversation_id", "pending_task_id", "approval_seq", "ask_seq"]) {
       if (!existingCols.has(col)) {
         this.db.exec(`alter table agent_jobs add column ${col} integer`);
       }
@@ -1563,31 +1574,33 @@ export class AgentStore {
     });
   }
 
-  parkApproval(
-    jobId: string,
-    taskId: number,
-    pending: PendingApproval,
-    { question, draft, publicInput }: { question?: OwnerQuestion; draft?: unknown; publicInput?: string },
-    at: number,
-  ): void {
+  parkApproval(jobId: string, taskId: number, pending: PendingApproval, publicInput: string | undefined, at: number): void {
     this.transaction(() => {
       const secret = isPrivateMemoryTool(pending.tool);
-      const { seq } = this.appendEvent(
-        jobId,
-        "approval_req",
-        {
-          ...pending,
-          ...(secret ? { input: publicInput ?? "{}" } : {}),
-          ...(question && !secret ? { question } : {}),
-          ...(draft !== undefined && !secret ? { draft } : {}),
-        },
-        at,
-      );
+      const request = secret ? { ...pending, input: publicInput ?? "{}" } : pending;
+      const { seq } = this.appendEvent(jobId, "approval_req", request, at);
       this.db
         .prepare(`update agent_jobs set state='waiting_approval', pending_task_id=?, approval_seq=?,
-        pending_json=?, question_json=null, updated_at=? where id=?`)
-        .run(taskId, seq, secret ? JSON.stringify(pending) : null, at, jobId);
+        approval_input=?, pending_json=null, question_json=null, updated_at=? where id=?`)
+        .run(taskId, seq, secret ? pending.input : null, at, jobId);
     });
+  }
+
+  approvalEvents(jobId: string): AgentEventRow[] {
+    const current = this.db
+      .prepare(`select approval_input, coalesce(approval_seq, (
+        select case when kind='approval_req' then seq end from agent_events
+        where job_id=agent_jobs.id and kind in ('approval_req','done','stopped','error') order by seq desc limit 1
+      )) as seq from agent_jobs where id=?`)
+      .get(jobId);
+    if (!current?.seq) return [];
+    const events = this.eventsAfter(jobId, Number(current.seq) - 1);
+    const request = events[0];
+    if (request?.kind !== "approval_req" || events.some((e) => e.kind === "done" || e.kind === "stopped" || e.kind === "error")) return [];
+    if (typeof current.approval_input === "string") {
+      events[0] = { ...request, data: JSON.stringify({ ...JSON.parse(request.data), input: current.approval_input }) };
+    }
+    return events;
   }
 
   saveCheckpointState(jobId: string, seq: number, snapshot: CheckpointStateSnapshot): void {
@@ -1667,6 +1680,11 @@ export class AgentStore {
       const seq = Number((this.maxSeqStmt.get(jobId) as { m?: number } | undefined)?.m ?? 0) + 1;
       const data = JSON.stringify(payload);
       this.insertEventStmt.run(jobId, seq, kind, data, at);
+      if (kind === "user") {
+        this.db
+          .prepare("update agent_jobs set ask='', ask_seq=? where id=? and ask<>'' and ask=json_extract(?, '$.text')")
+          .run(seq, jobId, data);
+      }
       this.notifyChange(jobId);
       return { seq, kind, data, at };
     });
@@ -1792,7 +1810,7 @@ export class AgentStore {
       args.push(patch.cap && patch.cap.trim() !== "" ? patch.cap.trim() : null);
     }
     if (patch.ask !== undefined) {
-      sets.push("ask = ?");
+      sets.push("ask = ?", "ask_seq = null");
       args.push(patch.ask);
     }
     if (patch.soul !== undefined) {
@@ -1862,8 +1880,19 @@ export class AgentStore {
       sets.push("error = ?");
       args.push(patch.error);
     }
+    if (
+      patch.pendingTaskId === null ||
+      (patch.pending === null && patch.state !== "queued") ||
+      patch.state === "failed" ||
+      patch.state === "stopped" ||
+      patch.state === "done"
+    ) {
+      sets.push("approval_seq = 0", "approval_input = null");
+    } else if (patch.pending === null && patch.state === "queued") {
+      sets.push("approval_input = coalesce(?, approval_input, json_extract(pending_json,'$.input'))");
+      args.push(patch.approvalInput ?? null);
+    }
     if (patch.pending !== undefined) {
-      if (patch.pending === null) sets.push("approval_seq = null");
       sets.push("pending_json = ?");
       args.push(patch.pending === null ? null : JSON.stringify(patch.pending));
     }
@@ -1923,10 +1952,11 @@ export class AgentStore {
           this.updateJob(job.id, { state: "waiting_approval", updatedAt: at });
           continue;
         }
-        const events = this.eventsAfter(job.id, 0);
-        const last = events.findLastIndex((e) => e.kind === "done" || e.kind === "stopped" || e.kind === "error");
-        const turn = events.slice(last + 1);
-        if (!turn.length && events[last]?.kind === "done") {
+        const last = this.db
+          .prepare("select seq,kind from agent_events where job_id=? and kind in ('done','stopped','error') order by seq desc limit 1")
+          .get(job.id);
+        const turn = this.eventsAfter(job.id, Number(last?.seq ?? 0));
+        if (!turn.length && last?.kind === "done") {
           this.updateJob(job.id, { state: "done", updatedAt: at });
           continue;
         }
