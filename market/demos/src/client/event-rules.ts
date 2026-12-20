@@ -63,10 +63,16 @@ function deliveryKey(e: EventRow, at: number) {
   return topicKey(e) + (!e.ended && e.start <= at + hour ? ":soon" : "");
 }
 
-export function deliverEvent(inbox: EventInbox, calendar: Calendar, after: string | undefined, idle = true): EventInbox {
+export function deliverEvent(
+  inbox: EventInbox,
+  calendar: Calendar,
+  after: string | undefined,
+  idle = true,
+  assigned?: ReadonlySet<string>,
+): EventInbox {
   if (!calendar.ready) return inbox;
   const { at } = calendar;
-  const list = remindersFor(calendar, inbox.prefs);
+  const list = remindersFor(calendar, inbox.prefs).filter((e) => !(e.ended && e.relation === "host" && assigned?.has(e.ref)));
   const available = new Map(list.map((e) => [topicKey(e), e]));
   const kept = inbox.messages.filter((m) => available.has(m.key));
   if (!idle) return kept.length === inbox.messages.length ? inbox : { ...inbox, messages: kept };

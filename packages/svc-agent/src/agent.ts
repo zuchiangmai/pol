@@ -454,6 +454,7 @@ export function agentProvider(opts: AgentProviderOptions): {
       !recap ||
       ((job.state === "done" || job.state === "stopped" || job.state === "failed") &&
         !!opts.storage &&
+        (job.payer !== opts.city || job.owner === opts.city || (await runner.assignedToEditor(job, recap.event, recap, true))) &&
         (await recapStillPublic(
           { city: opts.city, storage: opts.storage, now: readNow(), is: opts.is },
           recap,

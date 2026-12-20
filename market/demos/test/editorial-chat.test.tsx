@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
+import { editorialEvent, projectChat } from "../src/chat.ts";
 import { Markdown } from "../src/client/markdown.tsx";
 import { recapPath } from "../src/client/shared.ts";
 import type { DemosTaskDetail } from "../src/model.ts";
@@ -112,4 +113,12 @@ test("the latest verified delivery replaces the request with a private article c
   const verified = { ...delivery(true), deliverables: [draft, other] };
   expect(projectHomeTurns(verified)).toMatchObject([{ kind: "deliverable", deliverable: draft }]);
   expect(recapPath(verified)).toBe("/post/recap/recap");
+});
+
+test("a host sees the request on the first visit to the assigned assistant only", () => {
+  const viewer = { owner, bot: task.bot };
+  expect(projectChat(undefined, [task], viewer).rows.map((row) => editorialEvent(row.task))).toEqual([event]);
+  expect(projectChat(undefined, [task], { ...viewer, bot: "other" }).rows).toEqual([]);
+  expect(projectChat(undefined, [task], { ...viewer, owner: "other" }).rows).toEqual([]);
+  expect(projectChat(undefined, [{ ...task, scope: "city" }], viewer).rows).toEqual([]);
 });

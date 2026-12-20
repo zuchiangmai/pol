@@ -29,7 +29,7 @@ import {
   isAgentStateUnconfigured,
   signInRequiredOutcome,
 } from "./bus.ts";
-import { appAccess, directChat, inChat, pendingInputs, selectedDraft } from "./chat.ts";
+import { appAccess, directChat, editorialEvent, inChat, pendingInputs, selectedDraft } from "./chat.ts";
 import {
   type ConfigureInput,
   type DispatchOptions,
@@ -857,7 +857,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       ...(eventReminders ? { eventReminders } : {}),
       residents: view.loaded && view.residents.includes(me) ? view.residents : [],
       receipts: mergedReceipts,
-      ...(active !== undefined ? { active } : {}),
+      ...(active && !editorialEvent(active) ? { active } : {}),
       ...(signedIn && local.error !== undefined ? { error: local.error } : {}),
     };
   });

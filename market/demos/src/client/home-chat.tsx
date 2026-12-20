@@ -14,7 +14,7 @@ import {
   useState,
 } from "react";
 import { resumeAgentInput } from "../agent-events.ts";
-import { appAccess, pendingInputs, projectChat } from "../chat.ts";
+import { appAccess, editorialEvent, pendingInputs, projectChat } from "../chat.ts";
 import { isGardenSite } from "../garden.ts";
 import {
   type AdoptTarget,
@@ -500,12 +500,24 @@ export function HomeChatStage({
       deciding.current = false;
     }
   };
-  const { turns, rows } = useMemo(() => projectChat(activeForCurrentBot, snap.libraryTasks), [activeForCurrentBot, snap.libraryTasks]);
+  const { turns, rows } = useMemo(
+    () => projectChat(activeForCurrentBot, snap.libraryTasks, { owner: snap.me, bot: snap.activeBot.id }),
+    [activeForCurrentBot, snap.libraryTasks, snap.me, snap.activeBot.id],
+  );
   const primary =
     context && snap.activeBot.id === RECAP_BOT && !snap.activeBot.custom && !snap.cityClosed && !showSetupBanner && snap.mode !== "none";
   const inbox = primary ? context.reminders.inbox : undefined;
   const idle = !snap.busy && !snap.error && (!activeForCurrentBot || activeForCurrentBot.state === "done");
-  const delivered = context && inbox ? deliverEvent(inbox, context.calendar, rows.at(-1)?.key, idle) : inbox;
+  const delivered = useMemo(() => {
+    if (!context || !inbox) return inbox;
+    const assigned = new Set<string>();
+    for (const task of new Set(rows.map((row) => row.task))) {
+      if (task.owner !== snap.me || task.state === "failed" || task.state === "stopped") continue;
+      const event = editorialEvent(task);
+      if (event) assigned.add(event);
+    }
+    return deliverEvent(inbox, context.calendar, rows.at(-1)?.key, idle, assigned);
+  }, [context, inbox, rows, idle, snap.me]);
   useEffect(() => {
     if (delivered && delivered !== inbox) uiActions.setEventInbox(delivered);
   }, [delivered, inbox, uiActions]);
@@ -730,7 +742,7 @@ export function HomeChatStage({
             </p>
           ) : null}
 
-          {!activeForCurrentBot ? (
+          {!activeForCurrentBot && !rows.length ? (
             telegram ? null : messages.length ? (
               messages.map(renderNotice)
             ) : preview ? null : (
@@ -747,7 +759,7 @@ export function HomeChatStage({
                 if ("notice" in row) return renderNotice(row.notice);
                 const { turn, task, key: messageKey } = row;
                 if (turn.kind === "checkpoint") return null;
-                const current = task.job === activeForCurrentBot.job;
+                const current = task.job === activeForCurrentBot?.job;
                 const actions = {
                   t,
                   toast,
@@ -949,7 +961,7 @@ export function HomeChatStage({
 
                 if (turn.kind === "assistant") {
                   const taskActions =
-                    current && turn === latestMessage && !turn.streaming && activeForCurrentBot.state === "done"
+                    current && turn === latestMessage && !turn.streaming && activeForCurrentBot?.state === "done"
                       ? {
                           followUp,
                           disabled: snap.busy || snap.mode === "none",
@@ -1088,7 +1100,7 @@ export function HomeChatStage({
               {snap.libraryTasks
                 .filter(
                   (item) =>
-                    item.job !== activeForCurrentBot.job &&
+                    item.job !== activeForCurrentBot?.job &&
                     item.state === "waiting_approval" &&
                     rows.some((row) => row.task.job === item.job),
                 )
@@ -1108,7 +1120,7 @@ export function HomeChatStage({
                   configure={configure}
                   answer={answer}
                   attach={() => fileInput.current?.click()}
-                  reload={() => onOpenTask(inputs.job, activeForCurrentBot.bot)}
+                  reload={() => onOpenTask(inputs.job, snap.activeBot.id)}
                   t={t}
                 />
               ) : question ? (
@@ -1152,7 +1164,7 @@ export function HomeChatStage({
                 </section>
               ) : null}
 
-              {activeForCurrentBot.state === "waiting_approval" &&
+              {activeForCurrentBot?.state === "waiting_approval" &&
               !question &&
               activeForCurrentBot.pending &&
               pendingTool !== "ask_owner" ? (

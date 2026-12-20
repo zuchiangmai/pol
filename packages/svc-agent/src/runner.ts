@@ -23,6 +23,7 @@ import {
 import {
   ARCHIVE_TEXT_LIMIT,
   automaticArticle,
+  cityArticle,
   hashCommandInput,
   RECAP_TASK_PREFIX,
   type RecapSource,
@@ -1087,7 +1088,7 @@ export class AgentRunner {
     };
   }
 
-  private async assignedToEditor(job: AgentJobRow, event: string, source?: RecapSource) {
+  async assignedToEditor(job: AgentJobRow, event: string, source?: RecapSource, history = false) {
     if (!this.isFn || !this.storage || !job.bot || job.payer !== this.city || job.owner !== job.asker) return false;
     return stillAssigned(
       { is: this.isFn, storage: this.storage, city: this.city, store: this.store, enabled: this.editorialEnabled },
@@ -1096,6 +1097,7 @@ export class AgentRunner {
       job.owner,
       job.bot,
       source,
+      history,
     );
   }
 
@@ -3861,7 +3863,7 @@ export class AgentRunner {
       ? []
       : this.store.recapHistory(this.city, row.owner).filter(({ job }) => {
           const trigger = this.store.recapTrigger(job);
-          return trigger && automaticArticle(trigger)?.id === row.id;
+          return trigger && (automaticArticle(trigger)?.id === row.id || cityArticle(trigger));
         });
     const result = await nextRecap({
       storage: this.storage,
@@ -6309,7 +6311,9 @@ export class AgentRunner {
           verdict.ok &&
           (!this.storage ||
             !isPersonalBotOwner(this.city, postCkptJob.asker, postCkptJob.owner, this.isCoordinator) ||
-            (postCkptJob.payer === this.city && !(await this.assignedToEditor(postCkptJob, recap.event, recap))) ||
+            (postCkptJob.payer === this.city &&
+              postCkptJob.owner !== this.city &&
+              !(await this.assignedToEditor(postCkptJob, recap.event, recap))) ||
             !(await recapStillPublic(
               { storage: this.storage, city: this.city, now: this.now(), ...(this.isFn ? { is: this.isFn } : {}) },
               recap,
@@ -6350,7 +6354,7 @@ export class AgentRunner {
           text: answer,
         });
 
-        if (postCkptJob.bot && postCkptJob.payer === this.city && recap) {
+        if (postCkptJob.bot && postCkptJob.payer === this.city && postCkptJob.owner !== this.city && recap) {
           this.store.upsertBotHead({ city: this.city, owner: postCkptJob.owner, bot: postCkptJob.bot, unreadDelta: 1, updatedAt: at });
         }
         if (postCkptJob.bot && privateTurn(job.clientId) && !taskProject(job.clientId).projectId && !this.store.recap(job.id)) {
@@ -6391,7 +6395,7 @@ export class AgentRunner {
       if (err instanceof WaitingForMaterials && !activeTurn.controller.signal.aborted) {
         const at = this.now();
         this.store.transaction(() => {
-          if (job.payer === this.city && job.bot && current?.error !== WAITING_MATERIALS && !current?.retryAt) {
+          if (job.payer === this.city && job.owner !== this.city && job.bot && current?.error !== WAITING_MATERIALS && !current?.retryAt) {
             this.store.upsertBotHead({ city: this.city, owner: job.owner, bot: job.bot, unreadDelta: 1, updatedAt: at });
           }
           if (err.target) {

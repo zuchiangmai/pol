@@ -18,10 +18,18 @@ interface Scope {
   enabled: () => boolean;
 }
 
-export async function stillAssigned(scope: Scope, now: number, event: string, owner: string, bot: string, source?: RecapSource) {
+export async function stillAssigned(
+  scope: Scope,
+  now: number,
+  event: string,
+  owner: string,
+  bot: string,
+  source?: RecapSource,
+  history = false,
+) {
   const { city, store, storage, is, enabled } = scope;
   const version = recapVersion(storage, city);
-  const entries = await editorialEvents({ city, storage, is, now, event, since: now - MAX_LOOKBACK_MS });
+  const entries = await editorialEvents({ city, storage, is, now, event, since: history ? 0 : now - MAX_LOOKBACK_MS });
   const entry = entries.find((item) => item.event === event);
   return (
     enabled() &&
@@ -29,7 +37,8 @@ export async function stillAssigned(scope: Scope, now: number, event: string, ow
     is(owner, "coordinator") &&
     primaryEditor(store, city, owner) === bot &&
     version === recapVersion(storage, city) &&
-    (!source || entry.items.some((row) => row.ready && !row.reviewOnly && row.session === source.id && row.article === "missing"))
+    (!source ||
+      entry.items.some((row) => row.ready && !row.reviewOnly && row.session === source.id && (history || row.article === "missing")))
   );
 }
 
@@ -77,6 +86,7 @@ export class CityEditorial {
       const version = recapVersion(storage, city);
       const events = await editorialEvents(scan);
       const results = [];
+      const histories = new Map<string, ReturnType<AgentStore["recapHistory"]>>();
       for (const entry of events) {
         const { event, owner, title } = entry;
         if (!owner || !is(owner, "coordinator")) continue;
@@ -85,16 +95,24 @@ export class CityEditorial {
         const personal = store
           .listRoutines(city, owner)
           .some(
-            (r) => r.enabled && draftSchedule(r.schedule) && (r.prompt === "*" || title.toLowerCase().includes(r.prompt.toLowerCase())),
+            (r) =>
+              r.enabled &&
+              r.plugins?.includes("archive") &&
+              r.plugins.includes("post") &&
+              draftSchedule(r.schedule) &&
+              Number(r.lastCursor?.split(":")[0]) < entry.end &&
+              (r.prompt === "*" || title.toLowerCase().includes(r.prompt.toLowerCase())),
           );
-        if (personal) continue;
-        const history = store.recapHistory(city, owner);
         for (const row of entry.items) {
+          if (personal && row.decks > 0 && row.deckRef !== row.recordingRef) continue;
           if (this.disposed || !enabled() || version !== recapVersion(storage, city) || results.length >= MAX_DISPATCH) return results;
           const plan = target(row, entry, now);
           if (!plan) continue;
           const id = "city-recap-" + hashCommandInput({ city, event, recording: entry.items.length > 1 ? row.recordingRef : "" });
-          if (store.findJobByClientId(city, owner, id) || history.some((h) => h.id === row.session)) continue;
+          if (store.findJobByClientId(city, owner, id)) continue;
+          const history = histories.get(owner) ?? store.recapHistory(city, owner);
+          histories.set(owner, history);
+          if (history.some((h) => h.id === row.session)) continue;
           try {
             const input =
               plan.kind === "draft"

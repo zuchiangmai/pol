@@ -1057,3 +1057,66 @@ test("Recap credits come from speakers, never from signing or editing alone", ()
     device.dispose();
   }
 });
+
+test("an unsolicited city assignment imports once without taking over a host's first conversation", async () => {
+  const calls: unknown[] = [];
+  const assignment = {
+    ...remote,
+    bot: "pol",
+    deliverables: [story],
+    events: [
+      { seq: 1, at: now - 5, kind: "user", data: JSON.stringify({ text: "Prepare a private event Recap" }) },
+      {
+        seq: 2,
+        at: now - 4,
+        kind: "routine",
+        data: JSON.stringify({ cityEditorial: true, manual: false, article: { language: "en", subtitleLanguages: [] }, recap: source }),
+      },
+      { seq: 3, at: now - 2, kind: "deliverable", data: JSON.stringify({ id: story.id }) },
+      { seq: 4, at: now - 1, kind: "done", data: JSON.stringify({ verified: true }) },
+    ],
+  };
+  const device = start(demos, {
+    city,
+    me,
+    roles: ["coordinator"],
+    now,
+    services: {
+      agent: async (call) => {
+        if (call === "get") return assignment;
+        if (call === "list")
+          return { jobs: [{ ...assignment, ask: "Prepare a Recap", deliverableCount: 1, createdAt: now - 5, updatedAt: now - 1 }] };
+        return {};
+      },
+    },
+    commandBus: {
+      async listApps() {
+        return [];
+      },
+      async describeApp() {
+        return undefined;
+      },
+      async invoke(app, command, args) {
+        calls.push([app, command, args]);
+        return { ok: true as const, data: { draftId: "recap-verified-en" } };
+      },
+    },
+  });
+  try {
+    const model = device.model<DemosModel>("demos");
+    await device.settle();
+    await model.commands.configure.run({ refresh: true });
+    await device.settle();
+    const view = model.sources.state.getSnapshot();
+    expect(calls.filter((c) => Array.isArray(c) && c[1] === "syncRecaps")).toEqual([
+      ["post", "syncRecaps", { job: remote.job, wait: true }],
+    ]);
+    expect(view.libraryTasks.find((task) => task.job === remote.job)?.postDraftId).toBe("recap-verified-en");
+    expect(view.active?.job).not.toBe(remote.job);
+    const chat = projectChat(view.active, view.libraryTasks, { owner: me, bot: "pol" });
+    expect(chat.rows.map((row) => row.turn.kind)).toEqual(["deliverable"]);
+    expect(device.records("arc/article")).toHaveLength(0);
+  } finally {
+    device.dispose();
+  }
+});
