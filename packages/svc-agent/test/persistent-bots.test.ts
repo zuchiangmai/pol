@@ -44,7 +44,8 @@ async function putTestRecord(
   key: string,
   body: ValueMap,
   at: number,
-): Promise<void> {
+  headerOnly = false,
+) {
   const signer = secretKeySigner(randomSecretKey());
   const bytes = encode(body);
   const bCid = bodyCid(body);
@@ -64,8 +65,9 @@ async function putTestRecord(
   const headerBytes = encode(header);
   storage.write(() => {
     storage.catalog.add(cid, headerBytes, header, false);
-    storage.catalog.putBody(by, bCid, bytes);
+    if (!headerOnly) storage.catalog.putBody(by, bCid, bytes);
   }, at);
+  return header;
 }
 
 test("1) continuous (owner, bot) Home Session persists .tar.zst workspace across VM teardowns, stages follow-up say attachments, exposes live draftText + pollMs, and prunes checkpoints above keepCount=6", async () => {
@@ -716,7 +718,7 @@ async function eventRoutines(options?: { dir: string; now: () => number; allowed
     runner.ensureHarness();
     await routines.start(failure);
   }
-  return { provider, runner, routines, store, vm, prompts, save, put, close, failure, harness: store.runtime.harness };
+  return { provider, runner, routines, store, storage, vm, prompts, save, put, close, failure, harness: store.runtime.harness };
 }
 
 test("Croner finds local weekdays, catches up today only and fires once across daylight-saving transitions", () => {
@@ -810,7 +812,7 @@ test("only committed routine edits reschedule Pi, delete cancels, one-off work s
   }
 }, 30_000);
 
-test("Pi rechecks only the event rule, leaving scheduled work asleep and skipping model calls without new records", async () => {
+test("Pi wakes only matching record rules and leaves idle event rules and the calendar asleep", async () => {
   let now = 1_000;
   const h = await eventRoutines({ dir: makeTempDir("pol-routine-events-"), now: () => now, allowed: () => true });
   try {
@@ -821,24 +823,155 @@ test("Pi rechecks only the event rule, leaving scheduled work asleep and skippin
     await vi.waitFor(async () => {
       const tasks = (await h.harness.inspect(BACKGROUND_CONTEXT)).tasks;
       expect(tasks.map((t) => t.record.state.status)).toEqual(["sleeping", "sleeping"]);
-      expect(h.harness.wake().at).toBe(61_000);
+      expect(h.harness.wake().at).toBe(800_000);
     });
     const scan = vi.spyOn(h.store, "listEnabledRoutinesInCity");
+    const signal = vi.spyOn(h.harness, "signal");
+    const before = h.store.getRoutine(CITY, event.id);
     now += 60_000;
     h.harness.resume();
-    await vi.waitFor(() => expect(h.harness.wake().at).toBe(121_000));
-    expect(h.store.getRoutine(CITY, event.id)?.lastStatus).toBe("skipped_precheck");
+    const header = await h.put(1, now);
+    h.routines.onRecordKept({ ...header, type: "post/page" });
+    h.routines.onRecordKept({ ...header, to: BOB });
+    h.routines.onRecordKept({ by: BOB, type: header.type });
+    expect(signal).not.toHaveBeenCalled();
+    expect(h.store.getRoutine(CITY, event.id)).toEqual(before);
     expect(h.store.getRoutine(CITY, scheduled.id)?.lastRunAt).toBeUndefined();
     expect(h.prompts).toHaveLength(0);
-    await h.put(1, now + 1);
-    now += 60_000;
-    h.harness.resume();
-    await vi.waitFor(() => expect(h.harness.wake().at).toBe(181_000), { timeout: 10000 });
-    expect(h.prompts).toHaveLength(1);
+    h.routines.onRecordKept(header);
+    h.routines.onRecordKept(header);
+    await vi.waitFor(() => expect(h.prompts).toHaveLength(1), { timeout: 10000 });
+    await h.runner.drain();
+    expect(signal).toHaveBeenCalledTimes(1);
+    expect(h.harness.wake()).toEqual({ active: false, at: 800_000 });
+    expect(h.prompts[0]).toContain("Entry 1");
     expect(scan).not.toHaveBeenCalled();
     expect(h.failure).not.toHaveBeenCalled();
   } finally {
     await h.close();
+  }
+}, 30_000);
+
+test("a long-lived rule rolls over its signal keys with one active task and the same cursor", async () => {
+  const h = await eventRoutines({ dir: makeTempDir("pol-routine-keys-"), now: () => 1000, allowed: () => true });
+  try {
+    const old = await h.put(0, 100);
+    const routine = h.save("long");
+    const active = async () => {
+      const { tasks } = await h.harness.inspect(BACKGROUND_CONTEXT);
+      expect(tasks).toHaveLength(1);
+      expect(tasks[0]?.record.state.status).toBe("sleeping");
+      return tasks[0]?.record.id;
+    };
+    const first = await vi.waitFor(active);
+    const signal = vi.spyOn(h.harness, "signal");
+    for (let i = 0; i < 255; i++) {
+      h.routines.onRecordKept(old);
+      await signal.mock.results[i]?.value;
+      await h.runner.drain();
+    }
+    expect(await active()).toBe(first);
+    expect(h.prompts).toHaveLength(0);
+    expect(h.store.getRoutine(CITY, routine.id)?.lastCursor).toBe(routine.lastCursor);
+    h.routines.onRecordKept(await h.put(1, 101));
+    await vi.waitFor(() => expect(h.prompts).toHaveLength(1), { timeout: 10000 });
+    await h.runner.drain();
+    expect(await active()).not.toBe(first);
+    expect(signal).toHaveBeenCalledTimes(256);
+    expect(h.prompts[0]).toContain("Entry 1");
+    expect(h.prompts[0]).not.toContain("Entry 0");
+    expect(h.failure).not.toHaveBeenCalled();
+  } finally {
+    await h.close();
+  }
+}, 30_000);
+
+test("a record with a late body retries without a second notification, then leaves no timer", async () => {
+  let now = 1_000;
+  const h = await eventRoutines({ dir: makeTempDir("pol-routine-body-"), now: () => now, allowed: () => true });
+  try {
+    const routine = h.routines.save(ALICE, { bot: "notice", name: "Notice", prompt: "Read.", eventType: "bulletin/notice" });
+    await vi.waitFor(async () => expect((await h.harness.inspect(BACKGROUND_CONTEXT)).tasks[0]?.record.state.status).toBe("sleeping"));
+    const body = { title: "Late text" };
+    const header = await putTestRecord(h.storage, BOB, CITY, "notice/post", "one", body, now, true);
+    await putTestRecord(h.storage, BOB, CITY, "notice/post", "two", { title: "Later notice" }, now + 1);
+    h.routines.onRecordKept(header);
+    await vi.waitFor(() => expect(h.harness.wake().at).toBe(61_000));
+    expect(h.prompts).toHaveLength(0);
+    expect(h.store.getRoutine(CITY, routine.id)?.lastCursor).toBe(routine.lastCursor);
+    h.storage.write(() => h.storage.catalog.putBody(BOB, bodyCid(body), encode(body)));
+    now += 60_000;
+    h.harness.resume();
+    await vi.waitFor(() => expect(h.prompts).toHaveLength(1), { timeout: 10000 });
+    await h.runner.drain();
+    expect(h.prompts[0]).toContain("Late text");
+    expect(h.prompts[0]).toContain("Later notice");
+    expect(h.harness.wake().at).toBeUndefined();
+    expect(h.failure).not.toHaveBeenCalled();
+  } finally {
+    await h.close();
+  }
+}, 30_000);
+
+test("a failed event start retries its cursor and a record arriving during that run wakes the next wait", async () => {
+  let now = 1_000;
+  const h = await eventRoutines({ dir: makeTempDir("pol-routine-busy-"), now: () => now, allowed: () => true });
+  try {
+    const routine = h.save("busy");
+    await vi.waitFor(async () => expect((await h.harness.inspect(BACKGROUND_CONTEXT)).tasks[0]?.record.state.status).toBe("sleeping"));
+    vi.spyOn(h.runner, "start").mockImplementationOnce(() => {
+      throw new Error("Cannot start");
+    });
+    h.routines.onRecordKept(await h.put(1, 200));
+    await vi.waitFor(() => expect(h.harness.wake().at).toBe(61_000));
+    expect(h.store.getRoutine(CITY, routine.id)?.lastCursor).toBe(routine.lastCursor);
+    const wait = h.runner.waitForJob.bind(h.runner);
+    vi.spyOn(h.runner, "waitForJob").mockImplementationOnce(async (job) => {
+      h.routines.onRecordKept(await h.put(2, 201));
+      await wait(job);
+    });
+    now += 60_000;
+    h.harness.resume();
+    await vi.waitFor(() => expect(h.prompts).toHaveLength(2), { timeout: 10000 });
+    await h.runner.drain();
+    expect(h.prompts[0]).toContain("Entry 1");
+    expect(h.prompts[1]).toContain("Entry 2");
+    expect(h.harness.wake().at).toBeUndefined();
+    expect(h.failure).not.toHaveBeenCalled();
+  } finally {
+    await h.close();
+  }
+}, 30_000);
+
+test("a single restart catches up every event batch and a revoked owner cannot consume the next record", async () => {
+  let allowed = true;
+  const options = { dir: makeTempDir("pol-routine-offline-"), now: () => 10_000, allowed: () => allowed };
+  const h = await eventRoutines(options);
+  const event = h.save("catchup");
+  try {
+    await vi.waitFor(async () => {
+      const [task] = (await h.harness.inspect(BACKGROUND_CONTEXT)).tasks;
+      expect(task?.record.state).toMatchObject({ status: "sleeping", signals: [expect.anything()] });
+    });
+    for (let i = 0; i < 21; i++) await h.put(i, 200);
+  } finally {
+    await h.close();
+  }
+  const next = await eventRoutines(options);
+  try {
+    await vi.waitFor(() => expect(next.prompts).toHaveLength(2), { timeout: 10000 });
+    await next.runner.drain();
+    const cursor = next.store.getRoutine(CITY, event.id)?.lastCursor;
+    expect(JSON.parse(cursor ?? "{}").cids).toHaveLength(21);
+    expect(next.harness.wake().at).toBeUndefined();
+    allowed = false;
+    next.routines.onRecordKept(await next.put(22, 201));
+    await vi.waitFor(async () => expect((await next.harness.inspect(BACKGROUND_CONTEXT)).tasks).toHaveLength(0));
+    expect(next.store.getRoutine(CITY, event.id)?.lastCursor).toBe(cursor);
+    expect(next.prompts).toHaveLength(2);
+    expect(next.failure).not.toHaveBeenCalled();
+  } finally {
+    await next.close();
   }
 }, 30_000);
 

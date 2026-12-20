@@ -1342,6 +1342,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     now: storage.now,
   });
   runner.ensureHarness();
+  ctx.on("records/kept", (header) => routines.onRecordKept(header));
   await routines.start(() => log.warn("Could not refresh assistant reminders."));
   flushIdleComputer = (sessionId) => runner.flushComputerCheckpoint(sessionId);
 
