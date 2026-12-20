@@ -1,0 +1,20 @@
+{
+  "name": "@pol/svc-workflow",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "description": "Coordinator-managed city work and durable reviews.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@pol/boot": "*",
+    "@pol/contract": "*",
+    "@pol/host": "*",
+    "@pol/svc-agent": "*",
+    "@pol/svc-kit": "*",
+    "@pol/svc-venue": "*",
+    "@pol/zu": "*",
+    "cordis": "*"
+  }
+}

@@ -65,6 +65,7 @@ export const KINDS = {
     "@pol/svc-stt",
     "@pol/svc-switch",
     "@pol/svc-venue",
+    "@pol/svc-workflow",
     "@pol/svc-zutalk",
     "@pol-market/*",
   ],

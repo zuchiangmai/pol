@@ -26,6 +26,7 @@
     "@pol/svc-stt": "*",
     "@pol/svc-switch": "*",
     "@pol/svc-venue": "*",
+    "@pol/svc-workflow": "*",
     "@pol/svc-zutalk": "*",
     "@pol/upgrade": "*"
   }

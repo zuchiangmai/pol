@@ -12,6 +12,7 @@ import type { description as ai } from "./svc/ai.ts";
 import type { description as art } from "./svc/art.ts";
 import type { description as echo } from "./svc/echo.ts";
 import type { description as geo } from "./svc/geo.ts";
+import type { description as workflow } from "./svc/workflow.ts";
 import type { description as link } from "./svc/link.ts";
 import type { description as live } from "./svc/live.ts";
 import type { description as quota } from "./svc/quota.ts";
@@ -171,6 +172,7 @@ export interface AppServices {
   readonly "svc.link": ServiceClient<CityServices["svc.link"]>;
   readonly "svc.live": ServiceClient<CityServices["svc.live"]>;
   readonly "svc.geo": ServiceClient<CityServices["svc.geo"]>;
+  readonly "svc.workflow": ServiceClient<CityServices["svc.workflow"]>;
   readonly "svc.sola": ServiceClient<CityServices["svc.sola"]>;
   readonly "svc.shot": ServiceClient<CityServices["svc.shot"]>;
   readonly "svc.art": ServiceClient<CityServices["svc.art"]>;
@@ -202,6 +204,7 @@ export interface CityServices {
   readonly "svc.link": typeof link;
   readonly "svc.live": typeof live;
   readonly "svc.geo": typeof geo;
+  readonly "svc.workflow": typeof workflow;
   readonly "svc.sola": typeof sola;
   readonly "svc.shot": typeof shot;
   readonly "svc.art": typeof art;

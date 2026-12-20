@@ -1,0 +1,148 @@
+import { type Args, type FieldShape, type FieldValue, service } from "@pol/zu";
+
+const str = { type: "string" } as const;
+const int = { type: "integer" } as const;
+const bool = { type: "boolean" } as const;
+function record<const T extends Record<string, FieldShape>>(fields: T) {
+  return { type: "map", fields, req: Object.keys(fields) as (keyof T & string)[] } as const;
+}
+function list<const T extends FieldShape>(items: T) {
+  return { type: "list", items } as const;
+}
+const method = record({ id: str, name: str, steps: str, checks: str, exception: str, contributor: str, version: int });
+const agent = record({ id: str, name: str, duty: str, status: str, revision: int });
+const definition = {
+  name: str,
+  methodId: str,
+  agentId: str,
+  reviewerId: str,
+  coordinator: str,
+  backup: str,
+  trigger: str,
+  time: str,
+  timeZone: str,
+  days: int,
+  budgetMicros: int,
+  monthlyMicros: int,
+  autoAttach: bool,
+  requireReview: bool,
+};
+const input = record(definition);
+const rule = record({
+  ...definition,
+  id: str,
+  revision: int,
+  status: str,
+  liveVersion: int,
+  liveStatus: str,
+  liveSummary: str,
+  rollbackSummary: str,
+  version: int,
+  creator: str,
+  preview: str,
+  nextAt: int,
+  spent: int,
+  held: int,
+  approvedBy: str,
+});
+const material = record({ id: str, title: str, href: str, version: str, slides: list(str), state: str });
+const message = record({ author: str, role: str, text: str, at: int });
+const room = record({ id: str, taskId: str, owner: str, bot: str, state: str, messages: list(message), deadline: int });
+const charge = record({ agentId: str, job: str, spent: int, held: int, pending: int, tokens: int });
+const task = record({
+  id: str,
+  ruleId: str,
+  version: int,
+  title: str,
+  revision: int,
+  status: str,
+  stage: str,
+  agentId: str,
+  owner: str,
+  materialId: str,
+  summary: str,
+  href: str,
+  roomId: str,
+  createdAt: int,
+  updatedAt: int,
+  spent: int,
+  held: int,
+  pending: int,
+  charges: list(charge),
+  history: list(str),
+  canReturn: bool,
+  canRetry: bool,
+});
+const board = record({
+  city: str,
+  me: str,
+  primary: str,
+  consent: bool,
+  coordinators: list(str),
+  agents: list(agent),
+  methods: list(method),
+  rules: list(rule),
+  tasks: list(task),
+  rooms: list(room),
+  materials: list(material),
+});
+const ret = record({ board });
+export const description = service({
+  $type: "svc",
+  v: 1,
+  name: "workflow",
+  doc: "City services managed by coordinators.",
+  calls: {
+    snapshot: { doc: "Read the current city board.", args: { type: "map", fields: {} }, ret },
+    act: {
+      doc: "Apply a revision-checked board action as this coordinator.",
+      args: {
+        type: "map",
+        req: ["requestId", "action"],
+        fields: {
+          requestId: str,
+          action: str,
+          id: str,
+          revision: int,
+          name: str,
+          duty: str,
+          steps: str,
+          checks: str,
+          exception: str,
+          rule: input,
+          materialId: str,
+          text: str,
+          enabled: bool,
+          confirmed: bool,
+          coordinator: str,
+        },
+      },
+      ret,
+    },
+  },
+});
+export type BoardSnapshot = FieldValue<typeof board>;
+export type Method = FieldValue<typeof method>;
+export type BoardAgent = FieldValue<typeof agent>;
+export type BoardRule = FieldValue<typeof rule>;
+export type RuleInput = FieldValue<typeof input>;
+export type BoardTask = FieldValue<typeof task>;
+export type BoardMaterial = FieldValue<typeof material>;
+export type WorkRoom = FieldValue<typeof room>;
+export type BoardAction = Omit<Args<typeof description, "act">, "requestId">;
+
+export interface PublicReplay {
+  id: string;
+  title: string;
+  href: string;
+  version: string;
+  at: number;
+  slides: string[];
+  state: "missing" | "ready" | "conflict" | "attached" | "locked";
+  evidence: string;
+}
+export interface ReplayWork {
+  scan(since: number): Promise<PublicReplay[]>;
+  attach(id: string, version: string, allowed: () => boolean): Promise<{ href: string; evidence: string }>;
+  manage(owns: (id: string) => boolean): () => void;
+}
