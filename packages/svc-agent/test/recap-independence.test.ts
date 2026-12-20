@@ -27,7 +27,8 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
 import { HostAttachmentStore } from "../src/deck-audio.ts";
-import { eventMaterials, nextRecap } from "../src/recap-sources.ts";
+import { eventMaterials, nextRecap, recapStillPublic } from "../src/recap-sources.ts";
+import type { AgentChatRequest } from "../src/runner.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
@@ -649,7 +650,27 @@ test("a private article reuses a timed transcript around isolated omissions when
   const transcribeAudio = vi.fn(async () => {
     throw new Error("Unexpected transcription");
   });
-  const chat = vi.fn(async () => ({ text: "Read the transcript.", model: "writing", tokens: 10, cut: false }));
+  const requests: AgentChatRequest[] = [];
+  const chat = vi.fn(async (req: AgentChatRequest) => {
+    requests.push(req);
+    return {
+      text: requests.length === 1 ? "" : "Read the transcript.",
+      model: "writing",
+      tokens: 10,
+      cut: false,
+      ...(requests.length === 1
+        ? {
+            calls: [
+              {
+                id: "inspect",
+                type: "function" as const,
+                function: { name: "transcribe_audio", arguments: JSON.stringify({ startMs: 80000, endMs: 82400, clipOnly: true }) },
+              },
+            ],
+          }
+        : {}),
+    };
+  });
   const { runner, gate } = agentProvider({
     city: CITY,
     config,
@@ -689,6 +710,10 @@ test("a private article reuses a timed transcript around isolated omissions when
   await runner.drain();
   expect(store.recap(job.id)).toEqual(resumed?.source);
   expect(transcribeAudio).not.toHaveBeenCalled();
-  expect(chat).toHaveBeenCalled();
+  expect(JSON.stringify(requests[1]?.messages.at(-1))).toContain("Cannot cut a complete clip");
   expect(store.eventsAfter(job.id, 0).filter((e) => e.kind === "routine")).toHaveLength(2);
+  if (!resumed) throw new Error("Expected a resumable recording");
+  expect(await recapStillPublic(opts, resumed.source)).toBe(true);
+  await put(HOST, hostSigner, "ev/review", event, { ok: false });
+  expect(await recapStillPublic({ ...opts, now: now() }, resumed.source)).toBe(false);
 });

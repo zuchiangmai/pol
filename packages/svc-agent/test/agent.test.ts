@@ -1546,3 +1546,70 @@ test("liveness watchdog lets an active multi-step turn exceed wallTimeMs and del
     await h.cleanup();
   }
 });
+
+test("a writing follow-up supplies actual child state and supports a live read without resubmitting", async () => {
+  const requests: AgentChatRequest[] = [];
+  let child = "";
+  const h = await makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-recap-progress-")), (req) => {
+    requests.push(req);
+    return {
+      text: requests.length === 2 ? "" : "Checked.",
+      model: "mock-model",
+      tokens: 15,
+      cut: false,
+      ...(requests.length === 2
+        ? {
+            calls: [
+              { id: "progress", type: "function", function: { name: "event_materials", arguments: JSON.stringify({ statusJob: child }) } },
+            ],
+          }
+        : {}),
+    };
+  });
+  const ctx = { asker: ALICE, to: CITY };
+  try {
+    const job = String(
+      (
+        await h.provider.call(
+          "start",
+          { ask: "Prepare a Recap", owner: ALICE, bot: "pol", plugins: ["archive", "post"], uses: ["records", "blobs", "vision"] },
+          ctx,
+        )
+      ).job,
+    );
+    await h.runner.drain();
+    child = h.store.createJob({
+      asker: ALICE,
+      city: CITY,
+      owner: ALICE,
+      bot: "pol",
+      profile: "writing",
+      role: "editor",
+      slot: "main",
+      think: false,
+      ask: "Draft",
+      now: 10000,
+    }).job.id;
+    h.store.appendEvent(
+      child,
+      "routine",
+      { manual: true, article: { language: "en", subtitleLanguages: [] }, parentJob: job, recap: { id: "a".repeat(32) } },
+      10000,
+    );
+    h.store.finishJob(child, { state: "failed", word: "busy", error: "private error", kind: "provider" }, 10000);
+    const seq = h.store.maxEventSeq(child);
+    await h.provider.call("say", { job, text: "Is the article running?" }, ctx);
+    await h.runner.drain();
+    const context = JSON.stringify(requests[1]?.messages);
+    expect(context.includes(child)).toBe(true);
+    expect(context.includes("failed")).toBe(true);
+    const output = JSON.stringify(requests[2]?.messages.at(-1));
+    expect(output).toContain(child);
+    expect(output).toContain("failed");
+    expect(output).not.toContain("private error");
+    expect(h.store.maxEventSeq(child)).toBe(seq);
+    expect(h.store.getJob(child)?.state).toBe("failed");
+  } finally {
+    await h.cleanup();
+  }
+});

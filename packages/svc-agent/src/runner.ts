@@ -110,6 +110,7 @@ import {
   normalizePolPiProviderId,
 } from "./pi-models.ts";
 import { PluginAgentTool } from "./plugin-tools.ts";
+import { canClip } from "./recap-audio.ts";
 import { inputTransfer, prepareRecapDeck, type RecapDeck } from "./recap-deck.ts";
 import { IncompleteRecording } from "./recap-delivery.ts";
 import {
@@ -1302,7 +1303,8 @@ export class AgentRunner {
     if (recap) {
       return new Set(
         [...out].filter(
-          (name) => name === "update_plan" || name === "deliver_draft" || (name === "transcribe_audio" && Boolean(recap.audio)),
+          (name) =>
+            name === "update_plan" || name === "deliver_draft" || (name === "transcribe_audio" && (Boolean(recap.audio) || canClip(recap))),
         ),
       );
     }
@@ -1437,6 +1439,11 @@ export class AgentRunner {
           this.store.addDeliverable(job.id, receipt, this.now());
           await this.saveJobCheckpoint(job.id, `Deliverable: ${deliverable.title}`, undefined, signal);
         });
+      },
+      onArticleStatus: (id) => {
+        const parent = this.store.getOwnedJob(this.city, job.owner, job.id);
+        if (!parent || !this.canUseChatMemory(parent) || !this.isCoordinator(parent.asker)) return;
+        return this.store.recapsForChat(parent, id)[0];
       },
       onArticle: async (selection, request) => {
         const storage = this.storage;
@@ -3643,7 +3650,9 @@ export class AgentRunner {
         .filter(Boolean)
         .join("\n");
     const cityPlugins = this.cityAllowedPlugins(job);
+    const updates = this.canUseChatMemory(job) && this.isCoordinator(job.asker) ? this.store.recapsForChat(job) : [];
     return buildSystemPrompt({
+      ...(updates.length ? { recapJobs: JSON.stringify(updates) } : {}),
       city: this.city,
       owner: job.owner,
       ...(job.bot ? { bot: job.bot } : {}),
