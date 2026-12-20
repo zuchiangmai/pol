@@ -3742,7 +3742,7 @@ export class AgentRunner {
     if (source?.presentationFile) {
       turn.workspaceDirty = true;
       const workspace = comp.recapDirectory ? recapWorkspace(sandbox, comp.sessionId, comp.recapDirectory) : sandbox;
-      turn.recapDeck = await prepareRecapDeck(workspace, job.id, this.attachments, signal, timeoutMs);
+      turn.recapDeck = await prepareRecapDeck(workspace, job.id, this.attachments, signal, timeoutMs, job.uses?.includes("vision"));
     }
     return { ...(fallbackFork ? { fallbackFork } : {}) };
   }
