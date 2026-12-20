@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { PassThrough } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { boot, type Layer } from "@pol/boot";
 import { buildCliModules } from "@pol/bundle-cli/modules";
 import { BUILTIN_CLI_TOOL_NAMES } from "@pol/command/cli-tools";
@@ -527,7 +528,10 @@ test("MCP executes svc.{list,describe,call} and host-agent.{start,watch,approve,
     response.headers.forEach((v, k) => {
       res.setHeader(k, v);
     });
-    res.end(Buffer.from(await response.arrayBuffer()));
+    if (!response.body) return void res.end();
+    await pipeline(response.body, res).catch((error) => {
+      if (error.code !== "ERR_STREAM_PREMATURE_CLOSE") throw error;
+    });
   });
 
   await new Promise<void>((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));

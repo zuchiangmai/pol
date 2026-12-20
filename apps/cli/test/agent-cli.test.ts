@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pipeline } from "node:stream/promises";
 import { createHostAgentCommands, runAgentCli } from "@pol/command/agent";
 import { streamAgentGet } from "@pol/device/agent-watch";
 import { Services, svcCall, svcList } from "@pol/host";
@@ -104,14 +105,9 @@ test("pol host-agent CLI drives start, watch, approve, and list over authenticat
       res.setHeader(k, v);
     });
     if (!response.body) return void res.end();
-    const reader = response.body.getReader();
-    res.once("close", () => void reader.cancel());
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      res.write(value);
-    }
-    res.end();
+    await pipeline(response.body, res).catch((error) => {
+      if (error.code !== "ERR_STREAM_PREMATURE_CLOSE") throw error;
+    });
   });
 
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
