@@ -13,6 +13,7 @@ import { READ_TOOL_RESULT } from "rakazo-context";
 import { endDate, latestEndedDate, stampMemoryEntry, wallClock } from "rakazo-memory";
 import { type BotSkill, readBotSkill, skillCard } from "./bot-skills.ts";
 import type { CheckpointRecord } from "./checkpoints.ts";
+import { CityWorkStore } from "./city-work.ts";
 import { JobControls } from "./control.ts";
 import { ImStore } from "./im-store.ts";
 import { isPrivateMemoryTool, isTextRef, readTranscript, type TextRef } from "./ledger.ts";
@@ -966,6 +967,7 @@ export function agentDbPath(root: string): string {
 export class AgentStore {
   readonly root: string | undefined;
   readonly rosters: RosterStore;
+  readonly cityWork: CityWorkStore;
   readonly studies: StudyStore;
   readonly turnEnvelopes: TurnEnvelopeStore;
   readonly im: ImStore;
@@ -1087,6 +1089,7 @@ export class AgentStore {
     }
 
     this.rosters = new RosterStore(this.db, this);
+    this.cityWork = new CityWorkStore(this.db);
     this.studies = new StudyStore(this.db, this);
     this.turnEnvelopes = new TurnEnvelopeStore(this.controls, this);
     this.im = new ImStore(this.db, this);

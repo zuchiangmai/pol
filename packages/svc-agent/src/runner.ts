@@ -77,6 +77,7 @@ import {
   MemoryCheckpointStore,
 } from "./checkpoints.ts";
 import { buildArchivePublishRecord, buildNoticePublishRecord, type CityRecordSigner, verifyLiveCityPass } from "./city-pass.ts";
+import { type CityWorkService, createCityWork } from "./city-work.ts";
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { editorialInstructions, editorialSkills, pressSkill, writingSkill } from "./editorial-skills.ts";
 import { type GardenTurn, gardenHarnessAccess, markGardenRevisionIfSelected, snapshotGardenDoc } from "./garden-direction.ts";
@@ -648,6 +649,8 @@ function queueFor(queues: Map<string, PQueue>, key: string, concurrency = 1): PQ
 }
 
 export class AgentRunner {
+  readonly work: CityWorkService;
+  private readonly cityWorkSize: () => number;
   private readonly city: string;
   private readonly store: AgentStore;
   private readonly storage?: Storage;
@@ -764,6 +767,44 @@ export class AgentRunner {
       this.attachments.deleteJob(job);
     });
     this.store.recoverRunning(this.city, bootNow);
+    const work = createCityWork({
+      city: this.city,
+      store: this.store,
+      meter: this.meter,
+      ledger: this.ledger,
+      isCoordinator: this.isCoordinator,
+      now: this.now,
+      check: () => {
+        if (this.disposed || this.shuttingDown) throw new SvcFailure("busy", "The assistant is shutting down.");
+        this.assertEnabled();
+        this.assertCapacity(this.city);
+        this.checkBudget(this.city);
+      },
+      limits: () => ({
+        timeoutMs: this.turnWallTime(),
+        maxChars: readLive(this.limits.maxChars),
+        maxTokens: Math.min(2048, readLive(this.limits.defaultStepTokens), readLive(this.limits.maxTokensPerJob) || Infinity),
+      }),
+      schedule: async (job, run) => {
+        this.slots.concurrency = Math.max(1, readLive(this.limits.running));
+        const perPerson = Math.max(1, readLive(this.limits.maxPerPerson));
+        await queueFor(this.jobs, job).add(async () => {
+          await Promise.resolve();
+          const payer = queueFor(this.payers, this.city, perPerson);
+          payer.concurrency = perPerson;
+          await payer.add(() => this.slots.add(run));
+        });
+      },
+      invoke: (req, billing) => {
+        this.assertEnabled();
+        this.checkBudget(this.city);
+        return this.invokeRawModel(req, billing);
+      },
+    });
+    this.work = work.service;
+    this.cityWorkSize = work.size;
+    this.onDispose(work.dispose);
+
     for (const job of this.store.listQueuedJobs(this.city)) {
       if (job.retryAt > bootNow) this.scheduleRetry(job.id, job.retryAt);
       else this.enqueueTurn(this.recoverInput(job));
@@ -991,8 +1032,8 @@ export class AgentRunner {
       ...Array.from(this.pending.values(), ({ input }) => input),
       ...Array.from(this.retries.values(), ({ turn }) => turn),
     ].filter((input) => input !== undefined);
-    const payerInFlight = admissions.filter((input) => input.payer === payer).length;
-    const totalInFlight = admissions.length;
+    const payerInFlight = admissions.filter((input) => input.payer === payer).length + (payer === this.city ? this.cityWorkSize() : 0);
+    const totalInFlight = admissions.length + this.cityWorkSize();
     const maxPerPersonQueue = Math.max(5, maxPerPerson * 5);
     const maxTotalQueue = Math.max(5, maxRunning * 5);
     if (payerInFlight >= maxPerPersonQueue || totalInFlight >= maxTotalQueue) {

@@ -1122,8 +1122,11 @@ export class AgentToolsService extends Service {
 }
 
 export class AgentHostService extends Service {
-  constructor(ctx: Context) {
+  readonly work: AgentRunner["work"];
+
+  constructor(ctx: Context, work: AgentRunner["work"]) {
     super(ctx, "agent");
+    this.work = work;
   }
 
   listServices(city: string, asker: string): readonly ServiceSummary[] {
@@ -1296,7 +1299,6 @@ export function apply(ctx: Context, config: Config): void {
     attachments,
   );
 
-  hostSvc = new AgentHostService(ctx);
   const toolService = new AgentToolsService(ctx, tools, city);
   registerPublicReads(toolService, storage, city);
 
@@ -1337,6 +1339,7 @@ export function apply(ctx: Context, config: Config): void {
     onStudyError: () => log.warn("Could not finish a writing review. Retrying later."),
     now: storage.now,
   });
+  hostSvc = new AgentHostService(ctx, runner.work);
   flushIdleComputer = (sessionId) => runner.flushComputerCheckpoint(sessionId);
 
   ctx.inject(["http"], (httpCtx) => {

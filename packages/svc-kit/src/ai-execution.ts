@@ -3,7 +3,8 @@ import type { AiAttempt, AiBudget, AiReceipt } from "./ai-budget.ts";
 import { SvcFailure } from "./provider.ts";
 import { ProviderError } from "./svc-kit.ts";
 
-export interface AiBilling extends Pick<AiAttempt, "payer" | "service" | "purpose" | "task" | "step" | "group" | "reason" | "bot"> {
+export interface AiBilling
+  extends Pick<AiAttempt, "payer" | "service" | "purpose" | "task" | "step" | "group" | "reason" | "bot" | "taskLimitMicros"> {
   readonly ledger: AiBudget;
   readonly microsPerMillionTokens?: number;
 }
