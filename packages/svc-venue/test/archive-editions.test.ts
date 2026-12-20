@@ -677,6 +677,12 @@ describe("city workflow replay handoff", () => {
     expect(h.listCityRecords(DeckMaterials.type)).toHaveLength(0);
     const first = await board.attach(m.id, m.version, () => true);
     expect(first.href).toMatch(/^\/archive\/b\/river-readings-/);
+    expect(first.evidence).toContain("River readings slides");
+    expect(first.evidence).toContain("Page 1 at 0:00");
+    expect(first.evidence).toContain("Page 2 at 0:10");
+    expect(first.evidence).toContain("The river sensors record hourly readings.");
+    expect(first.evidence).not.toContain("did:zu:");
+    expect(first.evidence.length).toBeLessThan(450);
     const [published] = await board.scan(0);
     expect(published).toMatchObject({ state: "attached", version: m.version, href: first.href });
     expect(await board.attach(m.id, m.version, () => true)).toEqual(first);

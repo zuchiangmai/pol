@@ -39,7 +39,7 @@ import {
   type Who,
 } from "@pol/svc-kit";
 import { type BlobRef, Cid, decode, type Header, resolvePath, type ValueMap } from "@pol/zu";
-import { reconcileArchiveEditions } from "./archive-editions.ts";
+import { reconcileArchiveEditions, selectRecords } from "./archive-editions.ts";
 import { type VenueWork, venueAttempt, venueChat, venueWork } from "./billing.ts";
 import { concatOggOpusParts, slicePartsForWindow, type VenueReelAudioSliceSource } from "./ogg.ts";
 import {
@@ -1603,8 +1603,17 @@ export class VenueEngine {
     const durationMs = Math.max(1000, win.toMs - win.fromMs);
     const deckRef = `${cityDid}~${deckKey}`;
     const takeRef = `${cityDid}~${takeKey}`;
+    const allowed = () =>
+      !this.disposed &&
+      readLive(this.opts.enabled) &&
+      !this.opts.managedReplay?.(takeRef) &&
+      !isDeckHumanEdited(this.storage, cityDid, deckKey) &&
+      !selectRecords(this.storage, cityDid, DeckMaterials.type, DeckMaterials.fits).some(
+        (d) => d.body.take === takeRef && d.ref !== deckRef,
+      );
+    if (!allowed()) return false;
     const flips = await this.composer.alignSlides(photos, segs, durationMs, win.fromMs, work);
-    if (isDeckHumanEdited(this.storage, cityDid, deckKey)) return false;
+    if (!allowed()) return false;
 
     const files = photos.map((p) => {
       const cid = Cid.parse(p.cid);
@@ -1641,15 +1650,16 @@ export class VenueEngine {
     if (!DeckMaterials.fits(deckBody)) {
       throw new Error(`Invalid generated arc/deck body for window ${win.windowId}`);
     }
-    await this.opts.putCityRecord(DeckMaterials.type, deckKey, deckBody);
+    if ((await this.opts.putCityRecord(DeckMaterials.type, deckKey, deckBody)) !== "ok" || !allowed()) return false;
 
     const flipEnd = Math.max(durationMs, (flips[flips.length - 1]?.t ?? 0) + 1000);
-    await this.opts.putCityRecord(DeckFlips.type, deckRef, {
-      flips: flips.map((f) => ({ t: f.t, page: f.page })),
-      end: flipEnd,
-      src: "auto",
-    });
-    return true;
+    return (
+      (await this.opts.putCityRecord(DeckFlips.type, deckRef, {
+        flips: flips.map((f) => ({ t: f.t, page: f.page })),
+        end: flipEnd,
+        src: "auto",
+      })) === "ok"
+    );
   }
 
   private async publishWindowRecords(

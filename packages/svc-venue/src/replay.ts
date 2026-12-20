@@ -223,7 +223,7 @@ async function slideText(opts: VenueEngineOptions, row: Slide) {
 }
 
 function align(transcript: { t: number; text: string }[], pages: { page: number; text: string }[], duration: number) {
-  const turns: { page: number; t: number }[] = [];
+  const turns: { page: number; t: number; quote: string }[] = [];
   let index = 0;
   for (const { page, text } of pages) {
     if (text.trim().length < 8) return [];
@@ -231,12 +231,24 @@ function align(transcript: { t: number; text: string }[], pages: { page: number;
       const line = transcript[index++];
       if (!line || line.t < 0 || line.t >= duration || line.text.trim().length < 8) continue;
       if (!line.text.includes(text) && !text.includes(line.text)) continue;
-      turns.push({ page, t: page === 1 ? 0 : line.t });
+      turns.push({ page, t: page === 1 ? 0 : line.t, quote: text.length <= line.text.length ? text : line.text });
       break;
     }
     if (turns.length !== page) return [];
   }
   return turns;
+}
+
+function attachmentSummary(title: string, matches: ReturnType<typeof align>) {
+  const pages = matches.length === 1 ? "1 page" : `${matches.length} pages`;
+  const excerpts = matches.slice(0, 3).map(({ page, t, quote }) => {
+    const seconds = Math.floor(t / 1000);
+    const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+    const line = quote.trim().replace(/\s+/g, " ");
+    const excerpt = line.length > 76 ? `${line.slice(0, 75)}…` : line;
+    return `Page ${page} at ${clock} · “${excerpt}”`;
+  });
+  return [`${title} · ${pages}`, ...excerpts].join("\n");
 }
 
 async function inspect(opts: VenueEngineOptions, row: Candidate) {
@@ -251,7 +263,7 @@ async function inspect(opts: VenueEngineOptions, row: Candidate) {
   }
   const duration =
     take.body.parts?.reduce((end, part) => Math.max(end, part.t0 + part.dur), 0) || (take.body.end ?? take.body.start) - take.body.start;
-  const flips = align(transcript, candidates[0]?.pages ?? [], duration);
+  const matches = align(transcript, candidates[0]?.pages ?? [], duration);
   const deck = row.deck;
   const attached = deck && row.turns?.flips.length;
   const state = row.locked
@@ -260,7 +272,7 @@ async function inspect(opts: VenueEngineOptions, row: Candidate) {
       ? "attached"
       : !transcript.length || !candidates.length || !present
         ? "missing"
-        : row.conflict || !flips.length
+        : row.conflict || !matches.length
           ? "conflict"
           : "ready";
   const item: PublicReplay = {
@@ -277,7 +289,7 @@ async function inspect(opts: VenueEngineOptions, row: Candidate) {
       candidates: candidates.map((c) => ({ ...c, pages: c.pages.slice(0, Math.max(1, Math.floor(8 / candidates.length))) })),
     }),
   };
-  return { item, duration, flips };
+  return { item, duration, matches };
 }
 
 export class VenueBoard implements ReplayWork {
@@ -378,7 +390,8 @@ export class VenueBoard implements ReplayWork {
     this.writes.add(id);
     try {
       const row = verify();
-      const { item, duration, flips } = await inspect(opts, row);
+      const { item, duration, matches } = await inspect(opts, row);
+      const flips = matches.map(({ page, t }) => ({ page, t }));
       const slide = row.slides[0];
       if (!slide || !flips.length || (item.state !== "ready" && item.state !== "attached"))
         throw new Error("Verify the public slide text and recording.");
@@ -401,7 +414,10 @@ export class VenueBoard implements ReplayWork {
         result.turns.flips.some((f, i) => flips[i]?.t !== f.t || flips[i]?.page !== f.page)
       )
         throw new Error("Could not verify the page times.");
-      return { href: `/archive/b/${recordSlug(sha256Hex(ref), result.deck.body.title)}`, evidence: item.evidence };
+      return {
+        href: `/archive/b/${recordSlug(sha256Hex(ref), result.deck.body.title)}`,
+        evidence: attachmentSummary(slide.body.title, matches),
+      };
     } finally {
       this.writes.delete(id);
     }
