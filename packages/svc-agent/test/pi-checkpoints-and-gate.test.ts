@@ -763,6 +763,15 @@ test("cross-user private CID attachment is denied while owner private CID attach
       ),
     ).rejects.toMatchObject({ word: "deny" });
 
+    expect(() =>
+      runner.start(ALICE, {
+        ask: "Use a public attachment",
+        holder: BOB,
+        cap: "pass",
+        attachments: [{ name: "notes.txt", mime: "text/plain", cid: privCid.toString() }],
+      }),
+    ).toThrowError(expect.objectContaining({ word: "deny" }));
+
     const started = await provider.call(
       "start",
       {

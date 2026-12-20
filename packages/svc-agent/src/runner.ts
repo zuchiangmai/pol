@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { basename, join, posix } from "node:path";
+import { basename, posix } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import type { ImageContent, TextContent, UserMessage } from "@earendil-works/pi-ai";
@@ -38,7 +37,7 @@ import {
 } from "@pol/app-kit";
 import { type Live, readLive } from "@pol/boot/config";
 import type { AgentJobState, AgentRoleId } from "@pol/contract/svc/agent";
-import type { Storage } from "@pol/host";
+import { blobSize, type Storage } from "@pol/host";
 import {
   AI_CAPABILITY_PROFILES,
   AI_QUERYABLE_PLUGINS,
@@ -68,7 +67,7 @@ import {
   SvcFailure,
   type Who,
 } from "@pol/svc-kit";
-import { Cid, DRISL, decode, resolvePath, toHex } from "@pol/zu";
+import { Cid, DRISL } from "@pol/zu";
 import PQueue from "p-queue";
 import { EXECUTION_LEASE_MS, needsWorkspaceRestore, teamBotWorkspaceDirectory } from "rakazo-computer";
 import { READ_TOOL_RESULT, ToolResultRecovery } from "rakazo-context";
@@ -124,7 +123,6 @@ import {
   recapVersion,
 } from "./recap-sources.ts";
 import { personalArticle, siblingEdition, trackPath } from "./recap-tracks.ts";
-import { classifyRecordScope } from "./record-scope.ts";
 import { buildSystemPrompt, canAccessJob, isPersonalBotOwner, parseAgentRole, requirePersonalBotOwner, resolveJobOwner } from "./roles.ts";
 import type { SandboxBackend, SandboxStagedFile } from "./sandbox.ts";
 import { SandboxCapacityError } from "./sandbox-capacity.ts";
@@ -144,8 +142,9 @@ import {
   type AgentTool,
   CITY_PUBLISH_TOOLS,
   detectMediaMime,
-  isPrivateRecordType,
   needsComputer,
+  privateReader,
+  readHostBlob,
   type ToolRegistry,
   type ToolRunContext,
 } from "./tools.ts";
@@ -2354,8 +2353,7 @@ export class AgentRunner {
     try {
       const cid = Cid.parse(rawCid);
       if (cid.codec === DRISL) return this.storage.block(cid) !== undefined;
-      const file = join(this.storage.root, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString());
-      return readFileSync(file).byteLength >= 0;
+      return blobSize(this.storage.root, cid) !== undefined;
     } catch {
       return false;
     }
@@ -3793,8 +3791,7 @@ export class AgentRunner {
       throw new AgentInterruption("materials");
     }
     const { stagedFiles, allPublic } = this.prepareAttachments(
-      job.asker,
-      job.owner,
+      undefined,
       [{ name: "session.json", mime: "application/json", text: latest.material }, ...latest.attachments],
       job.uses === undefined || job.uses.includes("blobs"),
     );
@@ -3973,80 +3970,8 @@ export class AgentRunner {
     return conv;
   }
 
-  private resolveCidAttachment(asker: string, owner: string, rawCid: string): { readonly bytes: Uint8Array; readonly isPublic: boolean } {
-    if (!this.storage) {
-      throw new SvcFailure("bad", "host blob storage is not available for CID attachments");
-    }
-    let cid: Cid;
-    try {
-      cid = Cid.parse(rawCid.trim());
-    } catch {
-      throw new SvcFailure("bad", `invalid attachment cid: ${rawCid}`);
-    }
-    let bytes: Uint8Array | undefined;
-    if (cid.codec === DRISL) {
-      bytes = this.storage.block(cid);
-    } else {
-      try {
-        const hostBlobFile = join(this.storage.root, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString());
-        bytes = new Uint8Array(readFileSync(hostBlobFile));
-      } catch {
-        bytes = undefined;
-      }
-    }
-    if (!bytes) {
-      throw new SvcFailure("none", `attachment blob ${rawCid} is not held by this host`);
-    }
-
-    let sawPublic = false;
-    let sawReadable = false;
-    let sawForeignRestricted = false;
-
-    for (const holder of this.storage.blobHolders(cid)) {
-      for (const ref of holder.referring(cid)) {
-        const top = resolvePath(holder.atPath(ref.type, ref.key), this.storage.lookup).current[0];
-        if (!top?.cid.equals(ref.cid) || top.header.body === null) continue;
-        if (isPrivateRecordType(top.header.type)) {
-          if (holder.did === asker || holder.did === owner) {
-            sawReadable = true;
-          } else {
-            sawForeignRestricted = true;
-          }
-          continue;
-        }
-        const bodyBytes = holder.getBody(top.header.body);
-        let bodyObj: Record<string, unknown> | undefined;
-        if (bodyBytes) {
-          try {
-            bodyObj = asObject(decode(bodyBytes));
-          } catch {
-            bodyObj = undefined;
-          }
-        }
-        const classified = classifyRecordScope({
-          by: holder.did,
-          type: top.header.type,
-          ...(bodyObj ? { body: bodyObj } : {}),
-        });
-        if (classified.readers === "public") {
-          sawPublic = true;
-        } else if (classified.readers.has(asker) || classified.readers.has(owner)) {
-          sawReadable = true;
-        } else {
-          sawForeignRestricted = true;
-        }
-      }
-    }
-
-    if (sawForeignRestricted && !sawPublic && !sawReadable) {
-      throw new SvcFailure("deny", `attachment blob ${rawCid} belongs to a restricted record`);
-    }
-    return { bytes, isPublic: sawPublic || !sawReadable };
-  }
-
   private prepareAttachments(
-    asker: string,
-    owner: string,
+    reader: string | undefined,
     attachments: readonly StartAttachmentInput[] | undefined,
     blobsAllowed: boolean,
   ): {
@@ -4076,7 +4001,9 @@ export class AgentRunner {
       } else if (typeof att.base64 === "string" && att.base64.trim() !== "") {
         bytes = new Uint8Array(Buffer.from(att.base64, "base64"));
       } else if (typeof att.cid === "string" && att.cid.trim() !== "") {
-        const resolved = this.resolveCidAttachment(asker, owner, att.cid);
+        if (!this.storage) throw new SvcFailure("bad", "Host blob storage is not available.");
+        const resolved = readHostBlob(this.storage, att.cid, reader);
+        if (!resolved) throw new SvcFailure("none", "This host does not hold the attachment.");
         bytes = resolved.bytes;
         if (!resolved.isPublic) allPublic = false;
       } else {
@@ -4287,7 +4214,11 @@ export class AgentRunner {
     }
 
     const blobsAllowed = effectiveUses === undefined || effectiveUses.includes("blobs");
-    const preparedAtts = this.prepareAttachments(asker, owner, input.attachments, blobsAllowed);
+    const preparedAtts = this.prepareAttachments(
+      privateReader({ ...input, owner, asker, city: this.city }),
+      input.attachments,
+      blobsAllowed,
+    );
     if (editorial && !preparedAtts.allPublic) throw new SvcFailure("deny", "Event drafts require public materials.");
 
     const review = !input.fromJob && !input.attachments?.length ? reviewCommand(ask) : undefined;
@@ -4622,7 +4553,11 @@ export class AgentRunner {
     }
 
     const blobsAllowed = job.uses === undefined || job.uses.includes("blobs");
-    const preparedAtts = this.prepareAttachments(asker, job.owner, opts?.attachments, blobsAllowed);
+    const preparedAtts = this.prepareAttachments(
+      opts?.delegated ? undefined : privateReader({ ...job, asker }),
+      opts?.attachments,
+      blobsAllowed,
+    );
     const now = this.now();
 
     const explicitSoul = opts?.soul !== undefined ? opts.soul.trim() || undefined : undefined;

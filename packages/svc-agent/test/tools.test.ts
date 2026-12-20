@@ -1229,6 +1229,20 @@ test("search_records paginates and list_services shows only available service ca
     const bobOnly = asObject(await searchTool.execute({ by: BOB, type: "me/private" }, ctx));
     expect(bobOnly?.records).toEqual([]);
 
+    await putRecord(h.storage, ALICE, CITY, "note/item", "personal", { visibility: "private" }, 2_002);
+    const delegated = { ...ctx, owner: ALICE, holder: BOB, cap: "pass" };
+    const get = h.tools.get("get_record");
+    for (const [type, key] of [
+      ["me/private", "secret-1"],
+      ["note/item", "personal"],
+    ] as const) {
+      const record = { by: ALICE, type, key };
+      expect(await get?.execute(record, ctx)).toMatchObject({ found: true });
+      expect(await get?.execute(record, delegated)).toMatchObject({ found: false });
+      expect(await searchTool.execute({ by: ALICE, type }, delegated)).toMatchObject({ records: [] });
+    }
+    expect(await get?.execute({ by: BOB, type: "note/item", key: "item-01" }, delegated)).toMatchObject({ found: true });
+
     const listSvcTool = h.tools.get("list_services");
     if (!listSvcTool) throw new Error("missing list_services");
     const listedForAlice = asObject(await listSvcTool.execute({}, ctx));

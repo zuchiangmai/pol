@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { TOOL_SEARCH_TOOL_NAME } from "@earendil-works/pi-durable/tool-search";
 import {
@@ -18,7 +18,7 @@ import {
 } from "@pol/app-kit";
 import { type Live, readLive } from "@pol/boot/config";
 import type { AgentDeliverableKind, AgentRoleId } from "@pol/contract/svc/agent";
-import type { Storage } from "@pol/host";
+import { blobPath, blobSize, type Storage } from "@pol/host";
 import {
   type AiBilling,
   asArray,
@@ -38,7 +38,7 @@ import {
   searchPublicWeb,
   type Who,
 } from "@pol/svc-kit";
-import { bodyCid, Cid, DRISL, decode, RAW, resolvePath, toHex } from "@pol/zu";
+import { bodyCid, Cid, DRISL, decode, RAW, resolvePath } from "@pol/zu";
 import { displayBotWorkspacePath, resolveBotWorkspacePath, WorkspacePathError } from "rakazo-computer";
 import { personalMemoryTool } from "./chat-memory.ts";
 import { buildArchivePublishRecord, buildNoticePublishRecord, type CityRecordSigner, verifyLivePassCall } from "./city-pass.ts";
@@ -486,9 +486,52 @@ export interface BuiltinToolOptions {
   readonly now?: () => number;
 }
 
+export function privateReader(ctx: Pick<ToolRunContext, "asker" | "city" | "owner" | "holder" | "cap">): string | undefined {
+  const owner = ctx.owner ?? ctx.asker;
+  return ctx.holder === undefined && ctx.cap === undefined && ctx.asker === owner && owner !== ctx.city ? owner : undefined;
+}
+
+export function readHostBlob(storage: Storage, rawCid: string, reader: string | undefined) {
+  let cid: Cid;
+  try {
+    cid = Cid.parse(rawCid.trim());
+  } catch {
+    throw new SvcFailure("bad", `invalid blob cid: ${rawCid}`);
+  }
+  let isPublic = false;
+  let readable = false;
+  let referred = false;
+  for (const holder of storage.blobHolders(cid)) {
+    for (const ref of holder.referring(cid)) {
+      const top = resolvePath(holder.atPath(ref.type, ref.key), storage.lookup).current[0];
+      if (!top?.cid.equals(ref.cid) || top.header.body === null) continue;
+      referred = true;
+      const bytes = holder.getBody(top.header.body);
+      if (!bytes) continue;
+      let body: Record<string, unknown> | undefined;
+      try {
+        body = asObject(decode(bytes));
+      } catch {
+        continue;
+      }
+      const { readers } = classifyRecordScope({ by: holder.did, type: top.header.type, ...(body ? { body } : {}) });
+      if (readers === "public") isPublic = true;
+      else if (reader && readers.has(reader)) readable = true;
+    }
+  }
+  if (!isPublic && !readable && (referred || !reader)) throw new SvcFailure("deny", "This attachment requires a public record.");
+  const bytes =
+    cid.codec === DRISL
+      ? storage.block(cid)
+      : blobSize(storage.root, cid) === undefined
+        ? undefined
+        : readFileSync(blobPath(storage.root, cid));
+  return bytes && { bytes, isPublic: isPublic || !referred };
+}
+
 function putStorageAgentBlob(root: string, bytes: Uint8Array, at: number): Cid {
   const cid = Cid.of(RAW, bytes);
-  const target = join(root, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString());
+  const target = blobPath(root, cid);
   if (!existsSync(target)) {
     const tmpDir = join(root, "blobs", "tmp");
     mkdirSync(tmpDir, { recursive: true });
@@ -698,10 +741,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     if (cached !== undefined) return cached;
     if (storageRoot) {
       try {
-        const parsed = Cid.parse(rawCid.trim());
-        const p = join(storageRoot, "blobs", toHex(parsed.digest.subarray(0, 1)), parsed.toString());
-        const st = statSync(p, { throwIfNoEntry: false });
-        if (st?.isFile()) return st.size;
+        return blobSize(storageRoot, Cid.parse(rawCid.trim())) ?? 0;
       } catch {
         return 0;
       }
@@ -709,73 +749,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     return 0;
   };
 
-  const readAuthorizedHostBlob = async (ctx: ToolRunContext, rawCid: string): Promise<Uint8Array | undefined> => {
-    if (!opts.storage) return undefined;
-    let cid: Cid;
-    try {
-      cid = Cid.parse(rawCid.trim());
-    } catch {
-      throw new SvcFailure("bad", `invalid blob cid: ${rawCid}`);
-    }
-    let bytes: Uint8Array | undefined;
-    if (cid.codec === DRISL) {
-      bytes = opts.storage.block(cid);
-    } else {
-      try {
-        const hostBlobFile = join(opts.storage.root, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString());
-        bytes = new Uint8Array(readFileSync(hostBlobFile));
-      } catch {
-        bytes = undefined;
-      }
-    }
-    if (!bytes) return undefined;
-
-    const ownerDid = ctx.owner ?? ctx.asker;
-    let sawPublic = false;
-    let sawReadable = false;
-    let sawForeignRestricted = false;
-
-    for (const holder of opts.storage.blobHolders(cid)) {
-      for (const ref of holder.referring(cid)) {
-        const top = resolvePath(holder.atPath(ref.type, ref.key), opts.storage.lookup).current[0];
-        if (!top?.cid.equals(ref.cid) || top.header.body === null) continue;
-        if (isPrivateRecordType(top.header.type)) {
-          if (holder.did === ctx.asker || holder.did === ownerDid) {
-            sawReadable = true;
-          } else {
-            sawForeignRestricted = true;
-          }
-          continue;
-        }
-        const bodyBytes = holder.getBody(top.header.body);
-        let bodyObj: Record<string, unknown> | undefined;
-        if (bodyBytes) {
-          try {
-            bodyObj = asObject(decode(bodyBytes));
-          } catch {
-            bodyObj = undefined;
-          }
-        }
-        const classified = classifyRecordScope({
-          by: holder.did,
-          type: top.header.type,
-          ...(bodyObj ? { body: bodyObj } : {}),
-        });
-        if (classified.readers === "public") {
-          sawPublic = true;
-        } else if (classified.readers.has(ctx.asker) || classified.readers.has(ownerDid)) {
-          sawReadable = true;
-        } else {
-          sawForeignRestricted = true;
-        }
-      }
-    }
-
-    if (!sawPublic && !sawReadable && sawForeignRestricted) {
-      throw new SvcFailure("deny", "blob belongs to another user's private record");
-    }
-    return bytes;
-  };
+  const readAuthorizedHostBlob = async (ctx: ToolRunContext, rawCid: string) =>
+    opts.storage ? readHostBlob(opts.storage, rawCid, privateReader(ctx))?.bytes : undefined;
 
   const runWorkspaceJs = async (
     ctx: ToolRunContext,
@@ -997,7 +972,9 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       }> = [];
       const targetCount = limit + 1;
 
-      const scanStore = (did: string, includePrivate: boolean): void => {
+      const reader = privateReader(ctx);
+      const scanStore = (did: string): void => {
+        const includePrivate = did === reader;
         if (matches.length >= targetCount) return;
         const order = didOrderKey(did);
         if (cursorDidOrder !== undefined && order < cursorDidOrder) return;
@@ -1042,16 +1019,16 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
             type: recType,
             ...(bodyObj ? { body: bodyObj } : {}),
           });
-          if (classified.readers !== "public" && !classified.readers.has(ctx.asker)) continue;
+          if (classified.readers !== "public" && (!reader || !classified.readers.has(reader))) continue;
           if (!matchesQuery({ type: recType, key: recKey, body: decoded }, query)) continue;
           matches.push({ by: did, type: recType, key: recKey, at: Number(top.header.at), body: decoded });
         }
       };
 
       if (byFilter !== undefined) {
-        scanStore(byFilter, byFilter === ctx.asker);
+        scanStore(byFilter);
       } else {
-        if (ctx.asker) scanStore(ctx.asker, true);
+        if (ctx.asker) scanStore(ctx.asker);
         const holders = storage.holders({
           to: ctx.city,
           ...(type !== undefined ? { type } : {}),
@@ -1063,7 +1040,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           .sort();
         for (const did of otherDids) {
           if (matches.length >= targetCount) break;
-          scanStore(did, false);
+          scanStore(did);
         }
       }
 
@@ -1094,7 +1071,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const key = typeof input.key === "string" ? input.key.trim() : "";
       if (!by || !type || !key) return { found: false, error: "by, type, and key are required" };
       if (requiresPublicProjection(type)) return { found: false, error: "Use pol_call for public app data." };
-      if (isPrivateRecordType(type) && by !== ctx.asker) {
+      const reader = privateReader(ctx);
+      if (isPrivateRecordType(type) && by !== reader) {
         return { found: false, error: "private records belong to their writer" };
       }
       const store = opts.storage.existing(by);
@@ -1111,7 +1089,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         type,
         ...(bodyObj ? { body: bodyObj } : {}),
       });
-      if (classified.readers !== "public" && !classified.readers.has(ctx.asker)) {
+      if (classified.readers !== "public" && (!reader || !classified.readers.has(reader))) {
         return { found: false, error: "private records belong to their writer" };
       }
       return {
