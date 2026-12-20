@@ -1,3 +1,4 @@
+import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Check, Minus } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, type Ref, useId, useMemo, useRef, useState } from "react";
@@ -80,6 +81,10 @@ export function AddTo({
   const blocks = useMemo(() => ids.map((id) => w.blocks.get(id)).filter((b): b is Block => !!b), [ids, w]);
   const [q, setQ] = useState("");
   const [fresh, setFresh] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [error, setError] = useState("");
+  const [retry, setRetry] = useState<{ id: string; remaining: string[] }>();
+  const pending = useRef(false);
   const find = useRef<HTMLInputElement | null>(null);
   const rows = useRef(new Map<string, HTMLButtonElement>());
   const busy = useRef(new Set<string>());
@@ -101,7 +106,12 @@ export function AddTo({
     else if (by === -1) find.current?.focus();
   };
   const toggle = async (c: Chan, m: Mark): Promise<void> => {
-    if (m.locked || busy.current.has(c.id)) return;
+    if (m.locked || pending.current || busy.current.has(c.id)) return;
+    if (retry?.id === c.id) {
+      setRetry(undefined);
+      setError("");
+      setFresh("");
+    }
     busy.current.add(c.id);
     const on = m.on !== "true";
     try {
@@ -114,13 +124,28 @@ export function AddTo({
   };
   const make = async (): Promise<void> => {
     const title = fresh.trim();
-    if (!title) return;
+    if (!title || pending.current) return;
+    pending.current = true;
+    setCreating(true);
+    setError("");
+    let id = retry?.id;
+    const remaining = retry?.remaining ?? blocks.map((b) => b.id);
+    let added = 0;
     try {
-      const id = await face.newChannel(title);
-      for (const b of blocks) await face.connect(id, b.id, true);
+      id ??= await face.newChannel(title);
+      for (const block of remaining) {
+        await face.connect(id, block, true);
+        added++;
+      }
       setFresh("");
+      setRetry(undefined);
+      setQ("");
     } catch (x) {
-      toast(said(x), true);
+      if (id) setRetry({ id, remaining: remaining.slice(added) });
+      setError(said(x));
+    } finally {
+      pending.current = false;
+      setCreating(false);
     }
   };
   const factOf = (c: Chan): string => {
@@ -133,19 +158,20 @@ export function AddTo({
     <Sheet
       open
       onOpenChange={(on) => {
-        if (!on) close();
+        if (!on && !pending.current) close();
       }}
       title={t("Add To…", { $ctx: "Button: add this item to other events or collections" })}
       closeLabel={t("Done")}
       closable={false}
       className="ar-sheet ar-to"
+      {...(error ? { error } : {})}
       onOpenAutoFocus={(e) => {
         e.preventDefault();
         find.current?.focus();
       }}
       actions={
         <div className="ar-sheet-acts">
-          <button type="button" className="ar-slink" onClick={close}>
+          <button type="button" className="ar-slink" disabled={creating} onClick={close}>
             {t("Done")}
           </button>
         </div>
@@ -189,7 +215,7 @@ export function AddTo({
                   <Place
                     key={c.id}
                     c={c}
-                    mark={m}
+                    mark={creating ? { ...m, locked: true } : m}
                     fact={factOf(c)}
                     toggle={() => void toggle(c, m)}
                     move={(by) => move(c.id, by)}
@@ -215,11 +241,21 @@ export function AddTo({
           autoComplete="off"
           aria-label={t("Collection name")}
           value={fresh}
-          onChange={(e) => setFresh(e.target.value)}
+          disabled={creating}
+          onChange={(e) => {
+            setFresh(e.target.value);
+            setError("");
+            setRetry(undefined);
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+            e.preventDefault();
+            void make();
+          }}
         />
-        <button type="button" className="ar-sbtn" onClick={() => void make()}>
-          {t("Create and Add")}
-        </button>
+        <Button disabled={creating || !fresh.trim()} onClick={() => void make()}>
+          {creating ? t("Saving…") : retry ? t("Try Again") : t("Create and Add")}
+        </Button>
       </div>
     </Sheet>
   );
