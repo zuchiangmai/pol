@@ -1,6 +1,10 @@
 # Agent cloud VM (`pol-agent-base` / `pol-agent-base-preview`)
 
-Every agent job runs its durable harness on the host (`@earendil-works/pi-durable`) while executing files, shell commands, and `pol` CLI workflows inside an exe.dev VM backed by `/usr/local/bin/pi-env` (`@earendil-works/pi-env`). The sandbox backend clones each job VM from `exeBaseVm` (`packages/svc-agent/src/agent.ts`), split by environment so preview changes never leak into production:
+The city host runs Pi Durable. Ordinary chat and authorized host commands can run without launching a computer. A file, shell or material-processing operation can request an exe.dev computer running `/usr/local/bin/pi-env`. Personal assistants, projects and group conversations under the same verified city and owner use one computer. Public jobs, delegated passes and editorial processing have separate execution scopes. A workspace path organizes files within an owner’s computer. It does not isolate mutually untrusted processes.
+
+The host protects management tokens, signing keys and model credentials. It keeps a recoverable workspace checkpoint when a lease ends. When merging a legacy workspace, inspect the recovered files and conflict manifest before resolving competing versions. Back up the entire host data root before rollout.
+
+The backend clones computers from the environment's configured base image (`exeBaseVm` in `packages/svc-agent/src/agent.ts`).
 
 | Environment | Site | Base VM (`exeBaseVm`) | Refresh trigger |
 |---|---|---|---|
