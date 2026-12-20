@@ -25,6 +25,7 @@
     "p-queue": "10.0.0",
     "rakazo-computer": "*",
     "rakazo-context": "*",
-    "rakazo-memory": "*"
+    "rakazo-memory": "*",
+    "synckit": "0.12.3"
   }
 }

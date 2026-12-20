@@ -21,8 +21,8 @@ function legacy() {
     create table agent_checkpoint_states(job_id text,seq integer,snapshot_v2_json text,primary key(job_id,seq)) strict;
     create table agent_pending_bot_restores(job_id text primary key,seq integer,source_bot text,updated_at integer) strict;
     create table agent_client_requests(city text,asker text,client_id text,client_digest text,job_id text,created_at integer,primary key(city,asker,client_id)) strict;
-    create table agent_turn_envelopes(job_id text);
-    insert into agent_turn_envelopes values('j');
+    create table agent_turn_envelopes(job_id text,user_index integer,suffix text,created_at integer);
+    insert into agent_turn_envelopes values('j',0,'Saved context',2);
     create trigger agent_turn_envelopes_job_removed after delete on agent_jobs begin delete from agent_turn_envelopes where job_id=old.id; end;
     insert into agent_jobs(id,city,asker,owner_did,payer_did,task_id,conversation_id,pending_task_id,role_id,
       ask,state,slot,think,steps_used,tokens_used,submitted_event_seq,ask_seq,approval_seq,approval_input,restore_seq,
@@ -74,6 +74,7 @@ test("renders job-local references and keeps unconsumed approval inputs out of h
       checkpoints: [{ seq: 1, label: "v1", sha256: "digest" }],
     },
     checkpoints: [{ seq: 1, state: { plan, deliverables: [delivery], workspaceArchive: false, workspaceSeq: null, textRef: ref } }],
+    envelopes: { "0": "Saved context" },
     restoreSeq: 1,
     pendingRestore: { seq: 1, sourceBot: "writer" },
     approvalSeq: 5,
@@ -145,7 +146,7 @@ test("a cancelled import and rolled back cleanup leave the same history for retr
   dropLegacyJobs(db);
   dropLegacyJobs(db);
   expect([...readLegacyJobs(db)]).toEqual([]);
-  expect(db.prepare("select job_id from agent_turn_envelopes").get()).toEqual({ job_id: "j" });
+  expect(db.prepare("select name from sqlite_schema where name='agent_turn_envelopes'").get()).toBeUndefined();
 });
 
 test.each([

@@ -15,6 +15,8 @@ const legacy = `
   create table agent_client_requests(city text, asker text, client_id text, client_digest text, job_id text, created_at integer, primary key(city,asker,client_id)) strict;
   create table agent_checkpoint_states(job_id text, seq integer, snapshot_v2_json text, primary key(job_id,seq)) strict;
   create table agent_pending_bot_restores(job_id text primary key, seq integer, source_bot text, updated_at integer) strict;
+  create table agent_turn_envelopes(job_id text,user_index integer,suffix text,created_at integer,primary key(job_id,user_index));
+  insert into agent_turn_envelopes values ('a',1,'Saved context',1);
   insert into agent_jobs values
     ('a','first','caller','owner','','queued','main',7,3,'{"text":"Private change"}',null,1,'2','[{"seq":1,"label":"Draft","createdAt":2,"bytes":4}]',1,4),
     ('b','second','caller','other','','stopped','main',null,0,null,2,0,null,null,1,2);
@@ -40,7 +42,7 @@ function source() {
   });
   db.exec(legacy);
   const count = db.prepare(`select count(*) n from sqlite_schema where type='table' and name in
-    ('agent_jobs','agent_events','agent_client_requests','agent_checkpoint_states','agent_pending_bot_restores')`);
+    ('agent_jobs','agent_events','agent_client_requests','agent_checkpoint_states','agent_pending_bot_restores','agent_turn_envelopes')`);
   return { db, path, tables: () => count.get()?.n };
 }
 
@@ -56,6 +58,7 @@ function checkHistory(path: string) {
     expect(store.findJobByClientId("second", "caller", "retry", "two")?.id).toBe("b");
     expect(() => store.findJobByClientId("first", "caller", "retry", "two")).toThrow();
     expect(store.getCheckpointState("a", 1)).toMatchObject({ plan, workspaceArchive: true });
+    expect(store.turnEnvelopes.get("a", 1)).toBe("Saved context");
     expect(store.selectedWorkspace("a")).toBe(1);
     expect(store.getPendingBotRestore("a")).toEqual({ seq: 1, sourceBot: "writer" });
     const events = store.eventsAfter("a", 0);
@@ -70,7 +73,7 @@ function checkHistory(path: string) {
   }
 }
 
-test("AgentStore retires all five legacy tables and safely reopens a restored source against the same Pi ledger", () => {
+test("AgentStore retires all six legacy tables and safely reopens a restored source against the same Pi ledger", () => {
   const { db, path, tables } = source();
   checkHistory(path);
   expect(tables()).toBe(0);
@@ -85,7 +88,7 @@ test("an interrupted import preserves its source and can resume without duplicat
   const { db, path, tables } = source();
   db.exec("update agent_events set payload_json='incomplete' where job_id='b' and seq=2");
   expect(() => new AgentStore(path).close()).toThrow();
-  expect(tables()).toBe(5);
+  expect(tables()).toBe(6);
   expect(db.prepare("select count(*) n from agent_events").get()?.n).toBe(6);
   db.exec(`update agent_events set payload_json='{"reason":"Cancelled"}' where job_id='b' and seq=2`);
   checkHistory(path);
@@ -98,7 +101,7 @@ test("an existing Pi job with different content blocks legacy source deletion", 
   db.exec(legacy);
   db.exec(`update agent_events set payload_json='{"text":"New edit"}' where job_id='a' and seq=1`);
   expect(() => new AgentStore(path).close()).toThrow();
-  expect(tables()).toBe(5);
+  expect(tables()).toBe(6);
   expect(db.prepare("select payload_json from agent_events where job_id='a' and seq=1").get()?.payload_json).toContain("New edit");
   db.exec(`update agent_events set payload_json='{"text":"Edit"}' where job_id='a' and seq=1`);
   checkHistory(path);

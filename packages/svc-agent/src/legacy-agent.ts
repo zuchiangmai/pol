@@ -5,18 +5,19 @@ import { isTextRef } from "./ledger.ts";
 import { AGENT_ROLE_IDS } from "./roles.ts";
 import { type AgentEventRow, type AgentJobRow, type CheckpointStateSnapshot, parsePending } from "./store.ts";
 
-export interface LegacyJob {
+interface LegacyJob {
   job: AgentJobRow;
   events: AgentEventRow[];
   checkpoints: { seq: number; state: CheckpointStateSnapshot }[];
   restoreSeq: number;
   approvalSeq: number;
   approvalInput?: string;
+  envelopes?: Record<string, string>;
   clients: { city: string; asker: string; clientId: string; digest: string; createdAt: number }[];
   pendingRestore?: { seq: number; sourceBot?: string };
 }
 
-const children = ["agent_events", "agent_checkpoint_states", "agent_client_requests", "agent_pending_bot_restores"];
+const children = ["agent_events", "agent_checkpoint_states", "agent_client_requests", "agent_pending_bot_restores", "agent_turn_envelopes"];
 const tables = [...children, "agent_jobs"];
 const positive = int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER });
 const nonNegative = compile(int({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }));
@@ -202,6 +203,11 @@ function readJob(row: Record<string, unknown>, events: AgentEventRow[], snapshot
   };
 }
 
+export function legacyReferences(db: DatabaseSync) {
+  const columns = db.prepare("pragma table_info(agent_checkpoint_states)").all();
+  return columns.length ? columns.some((row) => row.name === "snapshot_v2_json") : undefined;
+}
+
 export function* readLegacyJobs(db: DatabaseSync): Generator<LegacyJob> {
   const present = new Set(
     db
@@ -232,6 +238,9 @@ export function* readLegacyJobs(db: DatabaseSync): Generator<LegacyJob> {
       requests.set(id, clients);
     }
   }
+  const suffixes = present.has("agent_turn_envelopes")
+    ? db.prepare("select user_index,suffix from main.agent_turn_envelopes where job_id=? order by user_index")
+    : undefined;
   const restores = present.has("agent_pending_bot_restores")
     ? db.prepare("select * from main.agent_pending_bot_restores where job_id=?")
     : undefined;
@@ -253,9 +262,11 @@ export function* readLegacyJobs(db: DatabaseSync): Generator<LegacyJob> {
     const clients = requests.get(id) ?? [];
     if (clients.some((c) => c.city !== row.city)) throw new Error("Mismatched legacy agent city.");
     const restore = restores?.get(id);
+    const envelopes = suffixes?.all(id).map((r) => [checked(nonNegative, r.user_index), checked(text, r.suffix)] as const);
     yield {
       ...readJob(row, events, states?.all(id) ?? []),
       clients,
+      ...(envelopes?.length ? { envelopes: Object.fromEntries(envelopes) } : {}),
       ...(restore
         ? {
             pendingRestore: {
