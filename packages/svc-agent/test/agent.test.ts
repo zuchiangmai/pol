@@ -1552,18 +1552,22 @@ test("a writing follow-up supplies actual child state and supports a live read w
   let child = "";
   const h = await makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-recap-progress-")), (req) => {
     requests.push(req);
+    const lookup = requests.length === 2;
+    const status = requests.length === 3;
+    const base = { model: "mock-model", tokens: 15, cut: false };
+    if (!lookup && !status) return { ...base, text: "Checked." };
     return {
-      text: requests.length === 2 ? "" : "Checked.",
-      model: "mock-model",
-      tokens: 15,
-      cut: false,
-      ...(requests.length === 2
-        ? {
-            calls: [
-              { id: "progress", type: "function", function: { name: "event_materials", arguments: JSON.stringify({ statusJob: child }) } },
-            ],
-          }
-        : {}),
+      ...base,
+      text: "",
+      calls: [
+        {
+          id: lookup ? "discover" : "progress",
+          type: "function",
+          function: lookup
+            ? { name: "tool_search", arguments: JSON.stringify({ query: "event_materials" }) }
+            : { name: "event_materials", arguments: JSON.stringify({ statusJob: child }) },
+        },
+      ],
     };
   });
   const ctx = { asker: ALICE, to: CITY };
@@ -1603,7 +1607,8 @@ test("a writing follow-up supplies actual child state and supports a live read w
     const context = JSON.stringify(requests[1]?.messages);
     expect(context.includes(child)).toBe(true);
     expect(context.includes("failed")).toBe(true);
-    const output = JSON.stringify(requests[2]?.messages.at(-1));
+    expect(requests[2]?.tools?.map((t) => t.function.name)).toContain("pol_event_materials");
+    const output = JSON.stringify(requests[3]?.messages.at(-1));
     expect(output).toContain(child);
     expect(output).toContain("failed");
     expect(output).not.toContain("private error");

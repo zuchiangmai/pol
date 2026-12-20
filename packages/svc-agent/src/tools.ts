@@ -1,6 +1,5 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join, posix } from "node:path";
+import { createHash, randomUUID } from "node:crypto";
+import { posix } from "node:path";
 import { TOOL_SEARCH_TOOL_NAME } from "@earendil-works/pi-durable/tool-search";
 import {
   ARCHIVE_TEXT_KINDS,
@@ -18,7 +17,7 @@ import {
 } from "@pol/app-kit";
 import { type Live, readLive } from "@pol/boot/config";
 import type { AgentDeliverableKind, AgentRoleId } from "@pol/contract/svc/agent";
-import { blobPath, blobSize, type Storage } from "@pol/host";
+import type { Storage } from "@pol/host";
 import {
   type AiBilling,
   asArray,
@@ -38,7 +37,7 @@ import {
   searchPublicWeb,
   type Who,
 } from "@pol/svc-kit";
-import { bodyCid, Cid, DRISL, decode, RAW, resolvePath } from "@pol/zu";
+import { bodyCid, Cid, decode, RAW, resolvePath } from "@pol/zu";
 import { displayBotWorkspacePath, resolveBotWorkspacePath, WorkspacePathError } from "rakazo-computer";
 import { personalMemoryTool } from "./chat-memory.ts";
 import { buildArchivePublishRecord, buildNoticePublishRecord, type CityRecordSigner, verifyLivePassCall } from "./city-pass.ts";
@@ -72,7 +71,7 @@ import { checkRecapSpeech } from "./recap-quality.ts";
 import { reviewRecap } from "./recap-review.ts";
 import { eventMaterials, pendingMaterials, type RecapWait, recapStillPublic } from "./recap-sources.ts";
 import { articleRequest, personalArticle, translateCaptions } from "./recap-tracks.ts";
-import { classifyRecordScope } from "./record-scope.ts";
+import { blobSize, classifyRecordScope, putStorageAgentBlob, readHostBlob } from "./record-scope.ts";
 import { requirePersonalBotOwner } from "./roles.ts";
 import { isRoutineEventType, parseRoutineSchedule, ROUTINE_EVENT_TYPES, validateRoutineTimezone } from "./routine-schedule.ts";
 import type { SandboxBackend } from "./sandbox.ts";
@@ -491,62 +490,6 @@ export interface BuiltinToolOptions {
 export function privateReader(ctx: Pick<ToolRunContext, "asker" | "city" | "owner" | "holder" | "cap">): string | undefined {
   const owner = ctx.owner ?? ctx.asker;
   return ctx.holder === undefined && ctx.cap === undefined && ctx.asker === owner && owner !== ctx.city ? owner : undefined;
-}
-
-export function readHostBlob(storage: Storage, rawCid: string, reader: string | undefined) {
-  let cid: Cid;
-  try {
-    cid = Cid.parse(rawCid.trim());
-  } catch {
-    throw new SvcFailure("bad", `invalid blob cid: ${rawCid}`);
-  }
-  let isPublic = false;
-  let readable = false;
-  let referred = false;
-  for (const holder of storage.blobHolders(cid)) {
-    for (const ref of holder.referring(cid)) {
-      const top = resolvePath(holder.atPath(ref.type, ref.key), storage.lookup).current[0];
-      if (!top?.cid.equals(ref.cid) || top.header.body === null) continue;
-      referred = true;
-      const bytes = holder.getBody(top.header.body);
-      if (!bytes) continue;
-      let body: Record<string, unknown> | undefined;
-      try {
-        body = asObject(decode(bytes));
-      } catch {
-        continue;
-      }
-      const { readers } = classifyRecordScope({ by: holder.did, type: top.header.type, ...(body ? { body } : {}) });
-      if (readers === "public") isPublic = true;
-      else if (reader && readers.has(reader)) readable = true;
-    }
-  }
-  if (!isPublic && !readable && (referred || !reader)) throw new SvcFailure("deny", "This attachment requires a public record.");
-  const bytes =
-    cid.codec === DRISL
-      ? storage.block(cid)
-      : blobSize(storage.root, cid) === undefined
-        ? undefined
-        : readFileSync(blobPath(storage.root, cid));
-  return bytes && { bytes, isPublic: isPublic || !referred };
-}
-
-function putStorageAgentBlob(root: string, bytes: Uint8Array, at: number): Cid {
-  const cid = Cid.of(RAW, bytes);
-  const target = blobPath(root, cid);
-  if (!existsSync(target)) {
-    const tmpDir = join(root, "blobs", "tmp");
-    mkdirSync(tmpDir, { recursive: true });
-    const tmp = join(tmpDir, randomBytes(16).toString("hex"));
-    writeFileSync(tmp, bytes, { flag: "wx" });
-    mkdirSync(dirname(target), { recursive: true });
-    chmodSync(tmp, 0o444);
-    renameSync(tmp, target);
-  }
-  const markDir = join(root, "agent");
-  mkdirSync(markDir, { recursive: true });
-  writeFileSync(join(markDir, cid.toString()), String(at));
-  return cid;
 }
 
 function isPrivateField(key: string): boolean {

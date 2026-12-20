@@ -37,7 +37,7 @@ import {
 } from "@pol/app-kit";
 import { type Live, readLive } from "@pol/boot/config";
 import type { AgentJobState, AgentRoleId } from "@pol/contract/svc/agent";
-import { blobSize, type Storage } from "@pol/host";
+import type { Storage } from "@pol/host";
 import {
   AI_CAPABILITY_PROFILES,
   AI_QUERYABLE_PLUGINS,
@@ -124,6 +124,7 @@ import {
   recapVersion,
 } from "./recap-sources.ts";
 import { personalArticle, siblingEdition, trackPath } from "./recap-tracks.ts";
+import { blobSize, readHostBlob } from "./record-scope.ts";
 import { buildSystemPrompt, canAccessJob, isPersonalBotOwner, parseAgentRole, requirePersonalBotOwner, resolveJobOwner } from "./roles.ts";
 import type { SandboxBackend, SandboxStagedFile } from "./sandbox.ts";
 import { SandboxCapacityError } from "./sandbox-capacity.ts";
@@ -145,7 +146,6 @@ import {
   detectMediaMime,
   needsComputer,
   privateReader,
-  readHostBlob,
   type ToolRegistry,
   type ToolRunContext,
 } from "./tools.ts";
@@ -2831,7 +2831,7 @@ export class AgentRunner {
 
   private async exportSandboxWorkspace(
     sandbox: SandboxBackend,
-    job: Pick<AgentJobRow, "id" | "asker" | "owner">,
+    job: AgentJobRow,
     timeoutMs: number,
     signal: AbortSignal | undefined,
     allowNet: boolean | undefined,
@@ -2841,7 +2841,7 @@ export class AgentRunner {
     const gateUrl = allowNet === false ? undefined : isPublicHttpsUrl(this.getPublicGateUrl?.());
     const ticket =
       gateUrl && this.transfers
-        ? this.transfers.issueWorkspacePush({ jobId: job.id, asker: job.asker, owner: job.owner, gateUrl })
+        ? this.transfers.issueWorkspacePush({ jobId: job.id, asker: job.asker, owner: job.owner, publicOnly: !privateReader(job), gateUrl })
         : undefined;
     try {
       return await sandbox.exportWorkspace(sessionId, timeoutMs, signal, allowNet, ticket);
@@ -2858,7 +2858,7 @@ export class AgentRunner {
 
   private async importSandboxWorkspace(
     sandbox: SandboxBackend,
-    job: Pick<AgentJobRow, "id" | "asker" | "owner">,
+    job: AgentJobRow,
     archive: Uint8Array,
     timeoutMs: number,
     signal: AbortSignal | undefined,
@@ -2871,7 +2871,14 @@ export class AgentRunner {
     const gateUrl = allowNet === false ? undefined : isPublicHttpsUrl(this.getPublicGateUrl?.());
     const baseTicket =
       gateUrl && this.transfers
-        ? this.transfers.issueWorkspacePull({ jobId: job.id, asker: job.asker, owner: job.owner, archive, gateUrl })
+        ? this.transfers.issueWorkspacePull({
+            jobId: job.id,
+            asker: job.asker,
+            owner: job.owner,
+            publicOnly: !privateReader(job),
+            archive,
+            gateUrl,
+          })
         : undefined;
     const ticket = baseTicket && targetSubdir ? { ...baseTicket, targetSubdir } : baseTicket;
     try {

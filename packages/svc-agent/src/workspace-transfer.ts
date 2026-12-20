@@ -6,10 +6,10 @@ import * as path from "node:path";
 import * as zlib from "node:zlib";
 import type { Storage } from "@pol/host";
 import { asArray, asObject } from "@pol/svc-kit";
-import { Cid, DRISL, decode, RAW, resolvePath, toHex } from "@pol/zu";
+import { Cid, RAW } from "@pol/zu";
 import { CACHE_DIRECTORY_SIGNATURE, MAX_CACHE_DIRECTORY_TAG_BYTES, shellQuote, shouldSkipPortableWorkspaceFile } from "rakazo-computer";
-import { classifyRecordScope } from "./record-scope.ts";
-import { isPrivateRecordType, type KeptBlobRef } from "./tools.ts";
+import { blobAccess, blobSize, putStorageAgentBlob, readStoredBlob } from "./record-scope.ts";
+import type { KeptBlobRef } from "./tools.ts";
 
 const { dirname, join, posix } = path;
 const WORKSPACE_CID_MIN_BYTES = 65_536;
@@ -100,78 +100,6 @@ function normalizeWorkspaceRelPath(rawPath: string, paths: path.PlatformPath): s
 
 function isExternalizableWorkspacePath(relPath: string): boolean {
   return relPath !== ".pi" && !relPath.startsWith(".pi/") && relPath !== ".pol" && !relPath.startsWith(".pol/");
-}
-
-function readHostBlobBytes(storage: Storage | undefined, cid: Cid): Uint8Array | undefined {
-  if (!storage) return undefined;
-  if (cid.codec === DRISL) return storage.block(cid);
-  try {
-    const file = join(storage.root, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString());
-    return fs.existsSync(file) ? new Uint8Array(fs.readFileSync(file)) : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function inspectHostBlobAccess(
-  storage: Storage | undefined,
-  asker: string,
-  owner: string,
-  cid: Cid,
-): {
-  readonly exists: boolean;
-  readonly authorizedByRecord: boolean;
-  readonly deniedByForeignRecord: boolean;
-} {
-  const bytes = readHostBlobBytes(storage, cid);
-  if (!storage || !bytes) return { exists: false, authorizedByRecord: false, deniedByForeignRecord: false };
-  let sawPublic = false;
-  let sawReadable = false;
-  let sawForeignRestricted = false;
-
-  for (const holder of storage.blobHolders(cid)) {
-    for (const ref of holder.referring(cid)) {
-      const top = resolvePath(holder.atPath(ref.type, ref.key), storage.lookup).current[0];
-      if (!top?.cid.equals(ref.cid) || top.header.body === null) continue;
-      if (isPrivateRecordType(top.header.type)) {
-        if (holder.did === asker || holder.did === owner) sawReadable = true;
-        else sawForeignRestricted = true;
-        continue;
-      }
-      const bodyBytes = holder.getBody(top.header.body);
-      let bodyObj: Record<string, unknown> | undefined;
-      if (bodyBytes) {
-        try {
-          bodyObj = asObject(decode(bodyBytes));
-        } catch {
-          bodyObj = undefined;
-        }
-      }
-      const classified = classifyRecordScope({
-        by: holder.did,
-        type: top.header.type,
-        ...(bodyObj ? { body: bodyObj } : {}),
-      });
-      if (classified.readers === "public") sawPublic = true;
-      else if (classified.readers.has(asker) || classified.readers.has(owner)) sawReadable = true;
-      else sawForeignRestricted = true;
-    }
-  }
-
-  const authorizedByRecord = sawPublic || sawReadable;
-  return { exists: true, authorizedByRecord, deniedByForeignRecord: !authorizedByRecord && sawForeignRestricted };
-}
-
-function writeFallbackHostBlob(storage: Storage, bytes: Uint8Array): KeptBlobRef {
-  const cid = Cid.of(RAW, bytes);
-  const target = join(storage.root, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString());
-  if (!fs.existsSync(target)) {
-    fs.mkdirSync(dirname(target), { recursive: true });
-    const tmp = `${target}.tmp.${Math.random().toString(16).slice(2)}`;
-    fs.writeFileSync(tmp, bytes, { mode: 0o444 });
-    fs.renameSync(tmp, target);
-  }
-  return { cid: cid.toString(), size: bytes.byteLength };
 }
 
 interface ValidatedTarInfo {
@@ -1153,7 +1081,7 @@ interface TransferTicketEntry {
   readonly tokenLength: number;
   readonly mode: "pull" | "push";
   readonly jobId: string;
-  readonly asker: string;
+  readonly reader: string | undefined;
   readonly owner: string;
   readonly allowedPullCids: ReadonlySet<string>;
   archive?: Uint8Array;
@@ -1250,6 +1178,7 @@ export class WorkspaceTransferServer {
     readonly jobId: string;
     readonly asker: string;
     readonly owner: string;
+    readonly publicOnly?: boolean;
     readonly archive: Uint8Array;
     readonly gateUrl: string;
   }): SandboxTransferEndpoint {
@@ -1262,7 +1191,7 @@ export class WorkspaceTransferServer {
       tokenLength: token.length,
       mode: "pull",
       jobId: opts.jobId,
-      asker: opts.asker,
+      reader: !opts.publicOnly && opts.asker === opts.owner ? opts.owner : undefined,
       owner: opts.owner,
       allowedPullCids,
       archive: opts.archive,
@@ -1275,6 +1204,7 @@ export class WorkspaceTransferServer {
     readonly jobId: string;
     readonly asker: string;
     readonly owner: string;
+    readonly publicOnly?: boolean;
     readonly gateUrl: string;
   }): SandboxTransferEndpoint & { takeArchive(): Uint8Array | undefined } {
     const token = `pgx_${randomBytes(32).toString("base64url")}`;
@@ -1283,7 +1213,7 @@ export class WorkspaceTransferServer {
       tokenLength: token.length,
       mode: "push",
       jobId: opts.jobId,
-      asker: opts.asker,
+      reader: !opts.publicOnly && opts.asker === opts.owner ? opts.owner : undefined,
       owner: opts.owner,
       allowedPullCids: new Set(),
     };
@@ -1361,11 +1291,11 @@ export class WorkspaceTransferServer {
         } catch {
           return transferErrorResponse(400, "invalid blob cid");
         }
-        const access = inspectHostBlobAccess(this.opts.storage, entry.asker, entry.owner, cid);
-        if (access.deniedByForeignRecord) {
+        const storage = this.opts.storage;
+        if (storage && blobAccess(storage, cid, entry.reader) === "denied") {
           return transferErrorResponse(403, "blob belongs to another user's private record", "permission_error");
         }
-        const bytes = readHostBlobBytes(this.opts.storage, cid);
+        const bytes = storage && readStoredBlob(storage, cid);
         if (!bytes) return transferErrorResponse(404, "blob not found", "not_found_error");
         return new Response(Buffer.from(bytes), {
           status: 200,
@@ -1388,9 +1318,11 @@ export class WorkspaceTransferServer {
         const cleanPath = normalizeWorkspaceRelPath(rec.path, posix);
         const cid = rawCidFromSha256Hex(rec.sha256);
         const cidStr = cid.toString();
-        const access = inspectHostBlobAccess(this.opts.storage, entry.asker, entry.owner, cid);
-        const knownForOwner = this.ownerExternalizedCids.get(entry.owner)?.has(cidStr) === true;
-        const alreadyHeld = access.exists && !access.deniedByForeignRecord && (access.authorizedByRecord || knownForOwner);
+        const storage = this.opts.storage;
+        const access = storage && blobAccess(storage, cid, entry.reader);
+        const knownForOwner = entry.reader && this.ownerExternalizedCids.get(entry.reader)?.has(cidStr);
+        const authorized = access === "public" || access === "personal" || (access === "unlinked" && knownForOwner);
+        const alreadyHeld = !!(authorized && storage && blobSize(storage.root, cid) !== undefined);
         if (alreadyHeld) this.rememberOwnerCid(entry.owner, cidStr);
         out.push({ path: cleanPath, cid: cidStr, needUpload: !alreadyHeld });
       }
@@ -1407,7 +1339,7 @@ export class WorkspaceTransferServer {
       const kept = this.opts.keepBlob
         ? await this.opts.keepBlob(bytes, "application/octet-stream")
         : this.opts.storage
-          ? writeFallbackHostBlob(this.opts.storage, bytes)
+          ? { cid: putStorageAgentBlob(this.opts.storage.root, bytes, Date.now()).toString(), size: bytes.byteLength }
           : { cid: rawCidFromSha256Hex(actualSha).toString(), size: bytes.byteLength };
       this.rememberOwnerCid(entry.owner, kept.cid);
       return transferJsonResponse(200, { ok: true, cid: kept.cid, size: kept.size });

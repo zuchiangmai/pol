@@ -1,6 +1,5 @@
-import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { ConfigIssue, field, fields, type Live, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { description } from "@pol/contract/svc/agent";
 import type { Services, Storage } from "@pol/host";
@@ -32,7 +31,7 @@ import {
   watchKey,
   whoField,
 } from "@pol/svc-kit";
-import { type Args, CAP_GRANT_TYPE, Cid, RAW, type Ret, toHex, type ValueMap } from "@pol/zu";
+import { type Args, CAP_GRANT_TYPE, type Ret, type ValueMap } from "@pol/zu";
 import { type Context, createVolatile, Service, updateVolatile } from "cordis";
 import { type CheckpointStore, LocalDiskCheckpointStore } from "./checkpoints.ts";
 import {
@@ -55,6 +54,7 @@ import { isPrivateMemoryTool } from "./ledger.ts";
 import type { AgentCompleter } from "./pi-models.ts";
 import { type AgentToolRegistration, PluginAgentTool } from "./plugin-tools.ts";
 import { recapStillPublic } from "./recap-sources.ts";
+import { putStorageAgentBlob } from "./record-scope.ts";
 import { requirePersonalBotOwner } from "./roles.ts";
 import { rosterScope } from "./roster.ts";
 import { RoutineScheduler } from "./routines.ts";
@@ -1205,24 +1205,6 @@ function createHostSandbox(
   });
 }
 
-function writeLocalAgentBlob(root: string, bytes: Uint8Array, at: number): Cid {
-  const cid = Cid.of(RAW, bytes);
-  const target = join(root, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString());
-  if (!existsSync(target)) {
-    const tmpDir = join(root, "blobs", "tmp");
-    mkdirSync(tmpDir, { recursive: true });
-    const tmp = join(tmpDir, randomBytes(16).toString("hex"));
-    writeFileSync(tmp, bytes, { flag: "wx" });
-    mkdirSync(dirname(target), { recursive: true });
-    chmodSync(tmp, 0o444);
-    renameSync(tmp, target);
-  }
-  const markDir = join(root, "agent");
-  mkdirSync(markDir, { recursive: true });
-  writeFileSync(join(markDir, cid.toString()), String(at));
-  return cid;
-}
-
 export async function apply(ctx: Context, config: Config): Promise<void> {
   const city = operatedCity(ctx, name);
   const storage: Storage = ctx.records.storage;
@@ -1249,7 +1231,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const agentBlobs = ctx.records.madeBlobs
     ? ctx.records.madeBlobs("agent")
     : {
-        put: (bytes: Uint8Array, at: number) => writeLocalAgentBlob(root, bytes, at),
+        put: (bytes: Uint8Array, at: number) => putStorageAgentBlob(root, bytes, at),
         sweep: () => undefined,
       };
 
