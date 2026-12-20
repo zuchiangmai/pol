@@ -3532,3 +3532,32 @@
     transition: none;
   }
 }
+
+.ps-edition-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--ui-space-3);
+  padding-block: var(--ui-space-4);
+  align-items: center;
+  border-top: 1px solid var(--ui-line);
+  font-size: var(--ui-text-sm);
+  overflow-wrap: anywhere;
+}
+
+.ps-edition-row > div > span {
+  display: block;
+  margin-top: var(--ui-space-1);
+  color: var(--ui-muted);
+  line-height: 1.4;
+}
+
+.ps-edition-row .ui-select {
+  min-height: 44px;
+  width: 9rem;
+  max-width: min(44vw, 200px);
+}
+
+@media (max-width: 380px) {
+  .ps-edition-row { grid-template-columns: 1fr; }
+  .ps-edition-row .ui-select { width: 100%; max-width: 100%; }
+}

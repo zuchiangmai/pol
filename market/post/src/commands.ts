@@ -20,6 +20,7 @@ import {
 } from "@pol/app-kit";
 import { draftHasArticleContent } from "./article.ts";
 import { ARTICLE_TARGET_ERROR, isRecapDraft, supportsDraft } from "./bridge-pairs.ts";
+import { editionCandidates, prepareEditions } from "./edition-lock.ts";
 import type {
   AccountOwner,
   ConnectPlatformInput,
@@ -41,7 +42,7 @@ import type {
   SocialPlatform,
   UpsertExternalReceiptInput,
 } from "./model.ts";
-import { ARTICLE_BLOCK_LIMIT, relationsOf, updatedCredits } from "./model.ts";
+import { ARTICLE_BLOCK_LIMIT, isImportableArticleMaterial, relationsOf, resolvedMaterialWorkKind, updatedCredits } from "./model.ts";
 import { draftCommand, draftReceipt, type XDraftReceipt, type XDraftRequest } from "./x-draft.ts";
 
 const relationFields = {
@@ -235,6 +236,43 @@ const outcomeSchema = s.object({
   sent: s.optional(s.int()),
   total: s.optional(s.int()),
   lastId: s.optional(s.string(200)),
+});
+
+const savedDraftFields = {
+  editionSource: s.optional(s.string(600)),
+  transcriptSlides: s.optional(s.int()),
+  ...editionFields,
+  subtitle: s.optional(s.string(RECAP_SUBTITLE_MAX)),
+  lead: s.optional(s.string()),
+  blocks: s.optional(s.array(articleBlockSchema)),
+  segments: s.array(segmentSchema),
+  targets: s.array(targetSchema),
+  channel: s.string(),
+  insDark: s.boolean(),
+  insTheme: insThemeSchema,
+  insCover: s.boolean(),
+  insFrame: insFrameSchema,
+  xNumbered: s.boolean(),
+  caption: s.string(),
+  tag: s.string(),
+  pinned: s.boolean(),
+  updatedAt: s.int(),
+  scheduledAt: s.optional(s.int()),
+  outcomes: s.optional(s.array(outcomeSchema)),
+  submitted: s.optional(s.boolean()),
+  withdrawn: s.optional(s.boolean()),
+  ...relationFields,
+};
+
+const targetEditionSchema = s.object({
+  platform: platformSchema,
+  owner: ownerSchema,
+  holder: s.optional(s.text(256)),
+  account: s.text(200),
+  handle: s.optional(s.text(256)),
+  draftId: s.text(128),
+  lang: s.text(35),
+  updatedAt: s.int(),
 });
 
 type ErrorMapper = (err: unknown) => { readonly code?: ActionErrorCode; readonly field?: string } | undefined;
@@ -572,6 +610,34 @@ export function postCommands(ops: PostCommandOps) {
           };
         }),
     }),
+    prepareEditions: cmd({
+      doc: "Check one saved edition per connected account. Use post.show for editionIds and updatedAt, and post.accounts for identities. Returns draft snapshots for ZuPost review without writing, scheduling or publishing.",
+      effect: "read",
+      args: s.object({
+        id: s.doc(s.text(128), "Source draft ID or short code"),
+        updatedAt: s.doc(s.int(), "Source revision from post.show"),
+        targetEditions: s.doc(
+          s.array(targetEditionSchema, 32),
+          "One entry per selected target. Use each edition’s exact ID, language (und if unknown) and updatedAt. Leave empty when choosing browser accounts in ZuPost.",
+        ),
+      }),
+      ret: s.object({
+        editionIds: s.array(s.string()),
+        targetEditions: s.array(targetEditionSchema),
+        drafts: s.array(s.object({ id: s.string(), ...savedDraftFields })),
+      }),
+      errs: { not_found: "Couldn’t find this draft.", invalid: "Review the accounts and saved editions." },
+      run: (args) =>
+        withDraft(
+          args.id,
+          "Run post.show and post.accounts to review the current versions and accounts.",
+          async (draft, _code, snap) => ({
+            ok: true,
+            data: prepareEditions(draft, snap, args),
+          }),
+          () => ({ code: "invalid", field: "targetEditions" }),
+        ),
+    }),
     show: cmd({
       doc: "Inspect a local draft by ID or short code, including ordered article blocks, images and targets. This does not reopen platform drafts.",
       effect: "read",
@@ -585,32 +651,13 @@ export function postCommands(ops: PostCommandOps) {
         id: s.string(),
         code: s.string(),
         ...recapCheck,
-        ...editionFields,
-        subtitle: s.optional(s.string(RECAP_SUBTITLE_MAX)),
-        lead: s.optional(s.string()),
-        blocks: s.optional(s.array(articleBlockSchema)),
-        segments: s.array(segmentSchema),
-        targets: s.array(targetSchema),
-        channel: s.string(),
-        insDark: s.boolean(),
-        insTheme: insThemeSchema,
-        insCover: s.boolean(),
-        insFrame: insFrameSchema,
-        xNumbered: s.boolean(),
-        caption: s.string(),
-        tag: s.string(),
-        pinned: s.boolean(),
-        updatedAt: s.int(),
-        scheduledAt: s.optional(s.int()),
-        outcomes: s.optional(s.array(outcomeSchema)),
-        submitted: s.optional(s.boolean()),
-        withdrawn: s.optional(s.boolean()),
-        ...relationFields,
+        ...savedDraftFields,
+        editionIds: s.optional(s.array(s.string())),
         nextCursor: s.optional(s.string()),
       }),
       errs: { not_found: "Couldn’t find this draft." },
       run: ({ id, limit, cursor, recapJob, recapVersion }) =>
-        withDraft(id, "Run post.list to inspect draft IDs, then retry post.show.", async (draft, code) => {
+        withDraft(id, "Run post.list to inspect draft IDs, then retry post.show.", async (draft, code, snap) => {
           if (
             (recapJob !== undefined || recapVersion !== undefined) &&
             (!recapJob || !recapVersion || id !== draft.id || !ops.matchesRecap?.(draft, recapJob, recapVersion))
@@ -628,6 +675,7 @@ export function postCommands(ops: PostCommandOps) {
             data: {
               ...draft,
               ...draftEdition(draft),
+              ...(draft.format === "article" ? { editionIds: editionCandidates(draft, snap.drafts).map((d) => d.id) } : {}),
               ...(recapJob && recapVersion ? { recapJob, recapVersion } : {}),
               code,
               ...(win.active
@@ -721,6 +769,8 @@ export function postCommands(ops: PostCommandOps) {
       args: s.object({
         id: s.doc(s.text(128), "Draft short code or ID"),
         format: s.optional(s.doc(draftFormatSchema, "Use short for a thread or article for a long-form post")),
+        editionSource: s.optional(s.doc(s.text(600), "Source work reference of an imported article. Must match from and lang.")),
+        lang: s.optional(s.doc(s.text(35), "Exact language of this source edition, as listed in Archive")),
         title: s.optional(s.doc(s.string(300), "Article title, up to 300 characters")),
         subtitle: s.optional(s.doc(s.string(RECAP_SUBTITLE_MAX), "Short article subtitle, separate from the opening paragraph")),
         lead: s.optional(s.doc(s.string(2000), "Article introduction, up to 2,000 characters")),
@@ -755,7 +805,31 @@ export function postCommands(ops: PostCommandOps) {
       ret: s.object({ id: s.string(), code: s.string(), updated: s.boolean() }),
       errs: { not_found: "Couldn’t find this draft." },
       run: (args) =>
-        withDraft(args.id, "Run post.list to verify the draft ID, then retry post.update.", async (existing, code) => {
+        withDraft(args.id, "Run post.list to verify the draft ID, then retry post.update.", async (existing, code, snap) => {
+          let importedEdition = {};
+          if (args.editionSource !== undefined || args.lang !== undefined) {
+            const item = [...(snap.archiveMaterials ?? []), ...(snap.privateMaterials ?? [])].find((m) => m.ref === args.editionSource);
+            const entry = (item?.article?.articles ?? item?.deck?.articles ?? []).find((e) => e.lang.trim() === args.lang);
+            if (
+              !item ||
+              !entry ||
+              !isImportableArticleMaterial(item) ||
+              !(args.from ?? existing.from)?.includes(item.ref) ||
+              (args.format ?? existing.format) !== "article" ||
+              (existing.editionSource && existing.editionSource !== item.ref)
+            ) {
+              return fail(
+                new Error("Check the source and language of the imported article."),
+                "Choose an available edition from Archive.",
+                { code: "invalid", field: "editionSource" },
+              );
+            }
+            importedEdition = {
+              lang: entry.lang.trim(),
+              editionSource: item.ref,
+              workKind: resolvedMaterialWorkKind(item) === "article" ? "article" : "recap",
+            };
+          }
           const {
             creator: _creator,
             creditText: _creditText,
@@ -766,6 +840,7 @@ export function postCommands(ops: PostCommandOps) {
           } = existing;
           const next: PostDraft = {
             ...withoutCredits,
+            ...importedEdition,
             ...updatedCredits(args.clearCredits ? {} : existing, args),
             ...(args.format !== undefined ? { format: args.format } : {}),
             ...(args.title !== undefined ? { title: args.title } : {}),

@@ -275,6 +275,7 @@ export interface PostDraft extends PostRelations {
   readonly workKind?: "replay" | "recap" | "article" | "transcript" | "text";
   readonly format?: DraftFormat;
   readonly lang?: string;
+  readonly editionSource?: string;
   readonly title?: string;
   readonly subtitle?: string;
   readonly lead?: string;

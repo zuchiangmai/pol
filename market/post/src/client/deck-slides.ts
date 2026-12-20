@@ -93,6 +93,7 @@ export async function extractDeckAssetsForDraft(input: {
   readonly hydratedArticle?: DeckArticleContent;
   readonly articleRef?: string;
   readonly chosenCredits?: CreatorCredits;
+  readonly chosenLang?: string;
 }> {
   const { item, format, preferredLang, allMaterials, preloadedChapters, loadDeckChapters, readMaterialFile, saveMedia } = input;
   let activeSlides = input.openedDeck;
@@ -208,6 +209,7 @@ export async function extractDeckAssetsForDraft(input: {
       ...(hydratedArticle ? { hydratedArticle } : {}),
       ...(articleRef ? { articleRef } : {}),
       ...(chosenCredits ? { chosenCredits } : {}),
+      ...(hydratedArticle && chosenEntry?.lang.trim() ? { chosenLang: chosenEntry.lang.trim() } : {}),
     };
   } finally {
     if (ownsSlides) activeSlides?.close();
@@ -233,6 +235,7 @@ export async function hydrateMaterialArticleBlocks(input: {
   readonly lead: string;
   readonly blocks: ArticleBlock[];
   readonly workKind: "recap" | "article";
+  readonly lang?: string;
   readonly fromRefs: readonly string[];
   readonly credits: CreatorCredits;
 }> {
@@ -244,6 +247,7 @@ export async function hydrateMaterialArticleBlocks(input: {
     if (pub) {
       return {
         title: pub.title ?? item.title,
+        ...(pub.subtitle ? { subtitle: pub.subtitle } : {}),
         lead: pub.lead ?? "",
         blocks: [...(pub.blocks ?? [])],
         workKind: pub.workKind === "article" ? "article" : "recap",
@@ -325,6 +329,7 @@ export async function hydrateMaterialArticleBlocks(input: {
       workKind,
       fromRefs,
       credits: creditsOf(extracted.chosenCredits ?? item),
+      ...(extracted.chosenLang ? { lang: extracted.chosenLang } : {}),
     };
   }
 
@@ -351,5 +356,6 @@ export async function hydrateMaterialArticleBlocks(input: {
     workKind,
     fromRefs,
     credits: creditsOf(extracted.chosenCredits ?? item),
+    ...(extracted.chosenLang ? { lang: extracted.chosenLang } : {}),
   };
 }

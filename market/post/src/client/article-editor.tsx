@@ -966,7 +966,7 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
             ...cur,
             ...(cur.creator?.length || cur.creditText || cur.agent || cur.contributor || cur.translator ? {} : hydrated.credits),
             workKind: hydrated.workKind,
-            ...(preferredLang ? { lang: preferredLang } : {}),
+            ...(hydrated.lang ? { lang: hydrated.lang, editionSource: item.ref } : {}),
             format: "article",
             title: hydrated.title,
             subtitle: hydrated.subtitle ?? "",
