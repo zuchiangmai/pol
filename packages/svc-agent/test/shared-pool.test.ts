@@ -442,7 +442,7 @@ test("concurrent cp calls on the same baseVm serialize cleanly without colliding
 });
 
 test("transient HTTP 422 during baseVm copy logs redacted detail and defers job for automatic retry instead of failing", async () => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
   const root = mkdtempSync(join(tmpdir(), "pol-422-retry-"));
   const storage = new Storage(root);
   const store = await AgentStore.open(agentDbPath(root));
@@ -450,7 +450,8 @@ test("transient HTTP 422 during baseVm copy logs redacted detail and defers job 
   const cfg = Config({});
   const { meter } = memoryQuota(() => 50_000).register(agentMeter(cfg));
   const failures: Array<{ phase: string; category: string; status: number; exit: number; detail?: string }> = [];
-  let rejectNextCp = true;
+  let copies = 0;
+  let replies = 0;
 
   const sandbox = exeDevSandbox({
     baseUrl: "https://exe.dev",
@@ -463,8 +464,7 @@ test("transient HTTP 422 during baseVm copy logs redacted detail and defers job 
     },
     async fetcher(input, init) {
       const cmd = String(init?.body ?? "");
-      if (cmd.startsWith("cp ") && rejectNextCp) {
-        rejectNextCp = false;
+      if (cmd.startsWith("cp ") && ++copies === 1) {
         return new Response("source VM state locked (token exe1_super_secret_value)", { status: 422, headers: { "x-exe-exit": "1" } });
       }
       return vm.fetcher(input, init);
@@ -488,6 +488,7 @@ test("transient HTTP 422 during baseVm copy logs redacted detail and defers job 
       provider: "Mock",
       model: "mock-422",
       async chat() {
+        replies++;
         return { model: "mock-422", tokens: 8, cut: false, text: "Recovered after 422" };
       },
     },
@@ -511,11 +512,16 @@ test("transient HTTP 422 during baseVm copy logs redacted detail and defers job 
     expect(queued.state).toBe("queued");
     expect(JSON.stringify(queued)).not.toContain("source VM state locked");
 
-    await vi.advanceTimersByTimeAsync(15_000);
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(copies).toBe(1);
+    expect(replies).toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
     await runner.drain();
 
     const finished = await provider.call("get", { job }, ctx);
     expect(finished).toMatchObject({ state: "done", text: "Recovered after 422" });
+    expect(copies).toBe(2);
+    expect(replies).toBe(1);
   } finally {
     runner.dispose();
     await sandbox.dispose?.();
