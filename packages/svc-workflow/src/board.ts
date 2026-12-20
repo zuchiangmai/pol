@@ -9,10 +9,23 @@ import type {
   RuleInput,
   WorkRoom,
 } from "@pol/contract/svc/workflow";
-import type { CityWorkReceipt, CityWorkService } from "@pol/svc-agent";
+import type { CityAssigningEditor, CityWorkReceipt, CityWorkService } from "@pol/svc-agent";
 import { asArray, asObject } from "@pol/svc-kit";
 import type { Kernel, KernelTask, Stage } from "./kernel/index.ts";
-import { approve, candidates, check, clean, DAY, hash, nextAt, type Release, required, ruleInput, trial } from "./rules.ts";
+import {
+  approve,
+  assigningEditor,
+  candidates,
+  check,
+  clean,
+  DAY,
+  hash,
+  nextAt,
+  type Release,
+  required,
+  ruleInput,
+  trial,
+} from "./rules.ts";
 import type { RegistryStore, Work } from "./store.ts";
 
 interface BoardPorts {
@@ -20,6 +33,7 @@ interface BoardPorts {
   store: RegistryStore;
   kernel: Kernel;
   agents: CityWorkService;
+  assigningEditor?: Pick<CityAssigningEditor, "manage">;
   replay: ReplayWork;
   coordinators: () => string[];
   now: () => number;
@@ -94,7 +108,16 @@ export class CityBoard {
     this.agents = ports.agents;
     this.now = ports.now;
     this.started = this.now();
-    this.detach = ports.replay.manage((id) => this.active && this.owns(id));
+    const releaseReplay = ports.replay.manage((id) => this.active && this.owns(id));
+    const releaseEditor = ports.assigningEditor?.manage(ports.city, () => {
+      if (!this.active || ports.cityOpen?.() === false) return 0;
+      const actor = this.db.get("agent", assigningEditor.id);
+      return actor?.status === "active" ? Number(actor.revision) : actor?.status === "revoked" ? -1 : 0;
+    });
+    this.detach = () => {
+      releaseEditor?.();
+      releaseReplay();
+    };
   }
   private owns(id: string) {
     const source = this.sources.find((s) => s.id === id);
@@ -255,6 +278,7 @@ export class CityBoard {
     check(this.authorized(r.coordinator) && (!r.backup || this.authorized(r.backup)), "Choose an active coordinator.");
     const source = required(this.db.get("agent", r.agentId)),
       pair = required(this.db.get("agent", r.reviewerId));
+    check(source.id !== assigningEditor.id && pair.id !== assigningEditor.id, "Choose a Replay agent.");
     check(source.status === "active" && pair.status === "active", "Choose active agents.");
     check(source.id !== pair.id, "Choose two different agents.");
     return { source, pair, method: required(this.db.get("method", r.methodId)) };

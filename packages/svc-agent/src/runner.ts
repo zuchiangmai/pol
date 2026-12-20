@@ -77,7 +77,7 @@ import {
   LocalDiskCheckpointStore,
   MemoryCheckpointStore,
 } from "./checkpoints.ts";
-import { stillAssigned } from "./city-editorial.ts";
+import { CityAssigningEditor, stillAssigned } from "./city-editorial.ts";
 import { buildArchivePublishRecord, buildNoticePublishRecord, type CityRecordSigner, verifyLiveCityPass } from "./city-pass.ts";
 import { type CityWorkService, createCityWork } from "./city-work.ts";
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
@@ -654,6 +654,7 @@ function queueFor(queues: Map<string, PQueue>, key: string, concurrency = 1): PQ
 
 export class AgentRunner {
   readonly work: CityWorkService;
+  readonly assigningEditor: CityAssigningEditor;
   private readonly cityWorkSize: () => number;
   private readonly city: string;
   private readonly store: AgentStore;
@@ -743,7 +744,8 @@ export class AgentRunner {
     if (opts.getPublicGateUrl) this.getPublicGateUrl = opts.getPublicGateUrl;
     if (opts.getCitySite) this.getCitySite = opts.getCitySite;
     if (opts.citySigner) this.citySigner = opts.citySigner;
-    this.editorialEnabled = opts.editorialEnabled ?? (() => false);
+    this.assigningEditor = new CityAssigningEditor(opts.city, opts.store, opts.editorialEnabled ?? (() => false));
+    this.editorialEnabled = () => this.assigningEditor.active();
     this.isCoordinator = opts.isCoordinator ?? (opts.is ? (asker) => opts.is?.(asker, "coordinator") === true : () => false);
     if (opts.is) this.isFn = opts.is;
     if (opts.keepBlob) this.keepBlob = opts.keepBlob;
@@ -4487,7 +4489,7 @@ export class AgentRunner {
     if (cleanClientId?.startsWith("city-recap-") && !sponsored) throw new SvcFailure("bad", "Reserved task identifier.");
     if (
       sponsored &&
-      (!this.editorialEnabled() ||
+      (!this.assigningEditor.issuedBy(bgTrigger?.eventPayload.initiator) ||
         !bot ||
         !cleanClientId?.startsWith("city-recap-") ||
         input.continueBot ||
@@ -5506,6 +5508,8 @@ export class AgentRunner {
   }> {
     this.assertEnabled();
     const stored = this.requireAccessible(asker, input.job);
+    if (stored.clientId?.startsWith("city-recap-"))
+      throw new SvcFailure("deny", "Edit the delivered draft in Post or start a personal request.");
     const access = this.chatAccess(asker, stored, input);
     const job = access ? { ...stored, ...access } : stored;
     if (groupTurn(job.clientId)) throw new SvcFailure("deny", "Continue in the group.");
@@ -5851,6 +5855,12 @@ export class AgentRunner {
     if (pendingAbort) await pendingAbort;
     const job = this.store.getJob(item.jobId);
     if (!job || this.isTurnStopped(activeTurn)) return;
+    if (job.state === "queued" && job.payer === this.city && job.clientId?.startsWith("city-recap-") && this.assigningEditor.paused()) {
+      const retryAt = this.now() + 60_000;
+      this.store.updateJob(job.id, { retryAt });
+      this.scheduleRetry(job.id, retryAt, item);
+      return;
+    }
 
     let livenessTimer: ReturnType<typeof setTimeout> | undefined;
     const clearLivenessWatchdog = () => {

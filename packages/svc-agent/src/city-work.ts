@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { hashCommandInput, parseAssistantRoster } from "@pol/app-kit";
 import type { AgentJobState } from "@pol/contract/svc/agent";
 import { type AiBudget, type Meter, SvcFailure } from "@pol/svc-kit";
+import { ASSIGNING_EDITOR } from "./city-editorial.ts";
 import { type AgentChatAnswer, type AgentChatRequest, agentBilling } from "./pi-models.ts";
 import type { AgentStore } from "./store.ts";
 
@@ -190,6 +191,7 @@ export function createCityWork(host: WorkHost) {
     if (
       !validKey(requestId, 256) ||
       !validKey(agentId, 128) ||
+      agentId === ASSIGNING_EDITOR ||
       typeof prompt !== "string" ||
       !prompt.trim() ||
       (budgetMicros !== undefined && (!Number.isSafeInteger(budgetMicros) || budgetMicros < 0))

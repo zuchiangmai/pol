@@ -1,5 +1,6 @@
 export * from "./agent.ts";
 export * from "./checkpoints.ts";
+export { ASSIGNING_EDITOR, type CityAssigningEditor } from "./city-editorial.ts";
 export * from "./city-pass.ts";
 export * from "./city-reader.ts";
 export type { CityWorkInput, CityWorkReceipt, CityWorkService } from "./city-work.ts";

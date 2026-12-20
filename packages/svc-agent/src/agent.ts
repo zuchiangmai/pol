@@ -460,7 +460,8 @@ export function agentProvider(opts: AgentProviderOptions): {
           recap,
           job.state === "done" ? "history" : "delivery",
         )));
-    const draftText = runner.getLiveDraft(job.id);
+    const withheld = job.clientId?.startsWith("city-recap-") && (!available || !runner.assigningEditor.active());
+    const draftText = withheld ? undefined : runner.getLiveDraft(job.id);
     const botHead = job.bot !== undefined ? opts.store.getBotHead(opts.city, job.owner, job.bot) : undefined;
     return {
       job: job.id,
@@ -475,7 +476,7 @@ export function agentProvider(opts: AgentProviderOptions): {
       steps: job.stepsUsed,
       tokens: job.tokensUsed,
       ...(job.model !== undefined ? { model: job.model } : {}),
-      ...(job.text !== undefined ? { text: job.text } : {}),
+      ...(!withheld && job.text !== undefined ? { text: job.text } : {}),
       ...(draftText !== undefined ? { draftText } : {}),
       ...(!stream && {
         pollMs:
@@ -512,7 +513,7 @@ export function agentProvider(opts: AgentProviderOptions): {
             ...(blobs?.length && { blobs: blobs.map((blob) => ({ ...blob })) }),
           })),
         }),
-      events: events.map((ev) => {
+      events: (withheld ? [] : events).map((ev) => {
         const message = chat && ev.kind === "user" ? asObject(JSON.parse(ev.data)) : undefined;
         if (!message) return { ...ev };
         const inChat = direct && message.inChat !== false;
@@ -1130,9 +1131,12 @@ export class AgentToolsService extends Service {
 export class AgentHostService extends Service {
   readonly work: AgentRunner["work"];
 
-  constructor(ctx: Context, work: AgentRunner["work"]) {
+  readonly assigningEditor: Pick<AgentRunner["assigningEditor"], "manage">;
+
+  constructor(ctx: Context, runner: AgentRunner) {
     super(ctx, "agent");
-    this.work = work;
+    this.work = runner.work;
+    this.assigningEditor = { manage: (city, read) => runner.assigningEditor.manage(city, read) };
   }
 
   listServices(city: string, asker: string): readonly ServiceSummary[] {
@@ -1345,7 +1349,7 @@ export function apply(ctx: Context, config: Config): void {
     onStudyError: () => log.warn("Could not finish a writing review. Retrying later."),
     now: storage.now,
   });
-  hostSvc = new AgentHostService(ctx, runner.work);
+  hostSvc = new AgentHostService(ctx, runner);
   flushIdleComputer = (sessionId) => runner.flushComputerCheckpoint(sessionId);
 
   ctx.inject(["http"], (httpCtx) => {

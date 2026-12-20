@@ -88,12 +88,22 @@ function scenario(overrides: Partial<RuleInput> = {}, conflict = false, response
     },
     manage: () => () => {},
   };
+  let editor = () => 0;
   const open = () =>
     new CityBoard({
       city,
       store: new RegistryStore(join(dir, "registry.db"), city),
       kernel: openKernel(join(dir, "workflow.db"), city),
       agents,
+      assigningEditor: {
+        manage(owner, read) {
+          expect(owner).toBe(city);
+          editor = read;
+          return () => {
+            editor = () => 0;
+          };
+        },
+      },
       replay,
       cityOpen: () => !closed,
       coordinators: () => people,
@@ -132,6 +142,7 @@ function scenario(overrides: Partial<RuleInput> = {}, conflict = false, response
     agents,
     start,
     current,
+    editor: () => editor(),
     task,
     tick,
     decide,
@@ -394,4 +405,41 @@ test("a closed city stops both work and changes without hiding the existing reco
   expect(h.current().rules).toHaveLength(1);
   expect(h.jobs.size).toBe(0);
   expect(h.writes).toEqual([]);
+});
+
+test("a board created before the assigning editor gains it without replacing existing agents", () => {
+  const dir = mkdtempSync(join(tmpdir(), "board-upgrade-"));
+  onTestFinished(() => rmSync(dir, { force: true, recursive: true }));
+  const path = join(dir, "registry.sqlite");
+  const old = new RegistryStore(path, city);
+  old.db.prepare("DELETE FROM board WHERE kind='agent' AND id=?").run("assigning-editor");
+  const agent = required(old.get("agent", "materials"));
+  old.put("agent", agent.id, {...agent, status: "paused"});
+  old.close();
+  const board = new RegistryStore(path, city);
+  onTestFinished(() => board.close());
+  expect(board.get("agent", "assigning-editor")?.status).toBe("active");
+  expect(board.get("agent", agent.id)?.status).toBe("paused");
+});
+
+test("the city assigning editor has separate controls and never acts as the slide matcher", () => {
+  const h = scenario();
+  const id = "assigning-editor";
+  const actor = () => required(h.current().agents.find((a) => a.id === id));
+  const change = (action: string) => h.act({ action, id, confirmed: true, revision: actor().revision });
+  expect(actor().name).toBe("Assigning editor");
+  expect(h.editor()).toBe(1);
+  expect(() => h.act({ action: "save", rule: { ...rule, agentId: id } })).toThrow();
+  expect(() => h.act({ action: "save", rule: { ...rule, reviewerId: id } })).toThrow();
+  change("pauseAgent");
+  expect(h.editor()).toBe(0);
+  h.restart();
+  expect(h.editor()).toBe(0);
+  change("resumeAgent");
+  expect(h.editor()).toBe(3);
+  change("revokeAgent");
+  h.restart();
+  expect(h.editor()).toBe(-1);
+  expect(() => change("resumeAgent")).toThrow();
+  expect(h.jobs.size).toBe(0);
 });

@@ -432,6 +432,7 @@ export interface UpsertCityPassInput {
 }
 
 const SCHEMA = `
+  create table if not exists agent_editorial_managed (city text primary key) strict;
   create table if not exists agent_editorial_start (city text primary key, since integer not null) strict;
   create table if not exists agent_history_reset (city text primary key, exclude_event_decks integer not null) strict;
 
@@ -1389,6 +1390,14 @@ export class AgentStore {
         (!wait.recordingRef || wait.recordingRef === recording || wait.recordingRef === original)
       );
     });
+  }
+
+  editorialManaged(city: string) {
+    return !!this.db.prepare("select 1 from agent_editorial_managed where city=?").get(city);
+  }
+
+  manageEditorial(city: string) {
+    this.db.prepare("insert or ignore into agent_editorial_managed(city) values (?)").run(city);
   }
 
   editorialStart(city: string, now: number) {

@@ -54,6 +54,7 @@ export function apply(ctx: Context, config: Config) {
     kernel,
     store,
     agents: ctx.agent.work,
+    assigningEditor: ctx.agent.assigningEditor,
     replay: ctx.venueBoard,
     coordinators,
     cityOpen: () => ctx.cities.card()?.closed === undefined,

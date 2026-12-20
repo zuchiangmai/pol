@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { BoardAgent, BoardRule, Method, PublicReplay, RuleInput } from "@pol/contract/svc/workflow";
+import { ASSIGNING_EDITOR } from "@pol/svc-agent";
 import { SvcFailure } from "@pol/svc-kit";
 import { nextScheduleTime } from "./kernel/index.ts";
 
@@ -108,6 +109,13 @@ export type Release = {
   workflowId: string;
   versionId: string;
   fingerprint: string;
+};
+export const assigningEditor: BoardAgent = {
+  id: ASSIGNING_EDITOR,
+  name: "Assigning editor",
+  duty: "Start a private Recap for each eligible public event. Ask the host’s primary assistant for missing material and leave publication to the host.",
+  status: "active",
+  revision: 1,
 };
 export const seedAgents: BoardAgent[] = [
   {

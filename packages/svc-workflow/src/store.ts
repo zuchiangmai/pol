@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import type { BoardAgent, BoardRule, BoardTask, Method, WorkRoom } from "@pol/contract/svc/workflow";
-import { type Release, seedAgents, seedMethod } from "./rules.ts";
+import { assigningEditor, type Release, seedAgents, seedMethod } from "./rules.ts";
 
 type Consent = { bot: string; revision: string };
 export interface Work {
@@ -56,6 +56,7 @@ export class RegistryStore {
       this.close();
       throw new Error("Wrong city for this board.");
     }
+    if (!this.get("agent", assigningEditor.id)) this.put("agent", assigningEditor.id, assigningEditor);
   }
   atomic<T>(fn: () => T): T {
     this.db.exec("BEGIN IMMEDIATE");

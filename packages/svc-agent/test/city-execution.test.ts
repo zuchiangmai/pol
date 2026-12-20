@@ -102,6 +102,13 @@ function fixture(reply?: (req: AgentChatRequest) => Promise<string>) {
   };
 }
 
+test("the assigning editor cannot be used for an arbitrary city work request", () => {
+  const f = fixture();
+  expect(() => f.service.submit({ ...work, agentId: "assigning-editor" })).toThrow();
+  expect(f.service.get(work.requestId)).toBeUndefined();
+  expect(f.chat).not.toHaveBeenCalled();
+});
+
 test("one city-paid attempt survives reloading without a second charge or a personal session", async () => {
   const f = fixture();
   const ticket = f.service.submit(work);
