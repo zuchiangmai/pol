@@ -84,7 +84,7 @@ export async function cutRecapAudio(
     language: "py",
     signal,
     timeoutMs,
-    allowNet,
+    ...(allowNet === false ? { allowNet } : {}),
     maxOutputBytes: Math.ceil(((window.endMs - window.startMs) * 32 * 4) / 3) + 4096,
     code: `import base64, hashlib, io, pathlib, subprocess, wave
 out = io.BytesIO()

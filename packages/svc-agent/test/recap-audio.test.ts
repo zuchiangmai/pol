@@ -78,11 +78,12 @@ function fixture() {
   };
   const transcribeAudio = vi.fn(async ({ bytes }: { bytes: Uint8Array }) => {
     expect(bytes.length).toBe(16044);
-    return { segments: [{ startMs: 100, endMs: 400, text: "A phrase" }] };
+    return { segments: [{ index: 1, timeLabel: "0:00", startMs: 100, endMs: 400, text: "A phrase" }] };
   });
   const tool = createBuiltinTools({ storage, store, attachments, transcribeAudio, getSandbox: () => sandbox, sandboxTimeoutMs: 8000 }).find(
     (x) => x.name === "transcribe_audio",
-  )!;
+  );
+  if (!tool) throw new Error("Missing transcription tool.");
   const ctx = { city, asker, owner: asker, jobId: job.id, store, attachments, signal: new AbortController().signal };
   return {
     source,
