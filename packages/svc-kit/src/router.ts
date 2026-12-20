@@ -52,8 +52,8 @@ import {
   fetchWithSplitTimeouts,
   modelStreamIdleTimeoutMs,
   modelStreamTimeoutMs,
-  piStreamFault,
   type PiStreamTrace,
+  piStreamFault,
   resolveCompletionMaxTokens,
 } from "./pi-stream.ts";
 import { SvcFailure } from "./provider.ts";

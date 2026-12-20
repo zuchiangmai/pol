@@ -674,7 +674,7 @@ export function createSandboxExecutionEnv(options: SandboxExecutionEnvOptions): 
   };
 
   const readWholeFile = (rawPath: string, noFollow: boolean, context: Context) =>
-    withNorm(rawPath, async (norm) => {
+    withNorm<{ info: FileInfo; bytes: Uint8Array }>(rawPath, async (norm) => {
       const read = (offset: number, version?: string) =>
         runFsOp<{ info: FileInfo; version: string; base64: string }>("read", norm, context, {
           ...(noFollow ? { POL_ARG: "nofollow" } : {}),

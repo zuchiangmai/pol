@@ -4,7 +4,7 @@ import type { AgentRoutineRow } from "./store.ts";
 
 export const ROUTINE_EVENT_TYPES = ["ev/event", "arc/item", "bulletin/notice", "tape/take", "tape/reel", "post/page"] as const;
 
-export type RoutineEventType = (typeof ROUTINE_EVENT_TYPES)[number];
+type RoutineEventType = (typeof ROUTINE_EVENT_TYPES)[number];
 
 export function validateRoutineTimezone(raw: string | undefined): string {
   const clean = raw?.trim() || "UTC";
