@@ -1,6 +1,7 @@
 import { asArray, asObject, ProviderError, providerJson, timedFetch } from "@pol/svc-kit";
 import { type FollowerObserver, observeFollowers } from "./follower-profile.ts";
 import {
+  extractXArticleAndText,
   isBlockedDomain,
   type MetricEntry,
   type NormalizedCandidate,
@@ -99,30 +100,32 @@ export function webRowsToCandidates(
 
 export function twitterTweetToCandidate(tweet: Record<string, unknown> | undefined, q?: string): NormalizedCandidate | undefined {
   if (!tweet) return undefined;
-  const id = str(tweet.id || tweet.tweet_id);
+  const id = str(tweet.id || tweet.tweet_id || tweet.rest_id);
   if (!id) return undefined;
   const authorObj = asObject(tweet.author) ?? asObject(tweet.user_info);
   const rawHandle = str(authorObj?.userName || authorObj?.screen_name);
   const authorId = str(authorObj?.id || authorObj?.rest_id);
   const screenName = rawHandle || "i";
   const authorLabel = rawHandle || str(authorObj?.name);
-  const url = str(tweet.url) || `https://x.com/${screenName}/status/${id}`;
+  const rawUrl = str(tweet.url);
+  const parsedUrl = rawUrl ? parseExternalUrl(rawUrl) : undefined;
+  const url = (parsedUrl?.pf === "x" ? parsedUrl.url : rawUrl) || `https://x.com/${screenName}/status/${id}`;
   const { metrics } = metricPairs([
     ["repost", tweet.retweetCount ?? tweet.retweets],
     ["reply", tweet.replyCount ?? tweet.replies],
-    ["like", tweet.likeCount ?? tweet.favorites],
+    ["like", tweet.likeCount ?? tweet.favorites ?? tweet.likes],
     ["quote", tweet.quoteCount ?? tweet.quotes],
     ["save", tweet.bookmarkCount ?? tweet.bookmarks],
   ]);
   const viewsParsed = parseMetricCount(tweet.viewCount ?? tweet.views);
-  const at = parseEpochMs(tweet.createdAt ?? tweet.created_at) ?? xSnowflakeTime(id);
+  const at = parseEpochMs(tweet.createdAt ?? tweet.created_at ?? tweet.created_timestamp) ?? xSnowflakeTime(id);
   const rawText = str(tweet.text);
-  const text = rawText.slice(0, 360);
+  const { title, text } = extractXArticleAndText(tweet);
   const isRetweet =
     tweet.isRetweet === true ||
     asObject(tweet.retweeted_tweet) !== undefined ||
     asObject(tweet.retweeted_status) !== undefined ||
-    /^RT\s+@[A-Za-z0-9_]+:/i.test(rawText);
+    /^RT\s+@[A-Za-z0-9_]+:/i.test(rawText || text || "");
   const parentId = str(tweet.inReplyToId || tweet.in_reply_to_status_id_str || tweet.in_reply_to_status_id);
   const isQuote = Boolean(tweet.quoted_tweet || tweet.quoted_status || tweet.isQuote === true);
   const kind = isRetweet
@@ -141,6 +144,7 @@ export function twitterTweetToCandidate(tweet: Record<string, unknown> | undefin
     ...(authorLabel ? { author: authorLabel } : {}),
     ...(authorId ? { authorId } : {}),
     ...(parentId ? { replyTo: `x:${parentId}` } : {}),
+    ...(title ? { title } : {}),
     ...(text ? { text } : {}),
     ...(q ? { q } : {}),
     metrics,
@@ -524,21 +528,22 @@ async function xAccountPostsJustOne(
   const out: NormalizedCandidate[] = [];
   for (const raw of asArray(asObject(root?.data)?.timeline) ?? []) {
     const t = asObject(raw);
-    const author = asObject(t?.author);
-    const id = str(t?.tweet_id);
+    if (!t) continue;
+    const author = asObject(t.author);
+    const id = str(t.tweet_id);
     if (!id || str(author?.rest_id) !== restId) continue;
-    const at = parseEpochMs(t?.created_at);
+    const at = parseEpochMs(t.created_at);
     if (at !== undefined && (at < win.fromMs || at > win.toMs)) continue;
     const screen = str(author?.screen_name);
     const { metrics } = metricPairs([
-      ["like", t?.favorites],
-      ["reply", t?.replies],
-      ["repost", t?.retweets],
-      ["quote", t?.quotes],
-      ["save", t?.bookmarks],
+      ["like", t.favorites],
+      ["reply", t.replies],
+      ["repost", t.retweets],
+      ["quote", t.quotes],
+      ["save", t.bookmarks],
     ]);
-    const views = parseMetricCount(t?.views);
-    const text = str(t?.text).slice(0, 360);
+    const views = parseMetricCount(t.views);
+    const { title, text } = extractXArticleAndText(t);
     out.push({
       key: `x:${id}`,
       url: `https://x.com/${screen || "i"}/status/${id}`,
@@ -546,6 +551,7 @@ async function xAccountPostsJustOne(
       ...(at !== undefined ? { at } : {}),
       ...(screen ? { author: screen } : {}),
       role: "own",
+      ...(title ? { title } : {}),
       ...(text ? { text } : {}),
       metrics,
       ...(views ? { views: views.count } : {}),

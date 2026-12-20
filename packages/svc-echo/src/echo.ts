@@ -40,7 +40,10 @@ import {
   fetchAccountPostReplies,
   fetchAccountPosts,
   fetchFollowerProfile,
+  fetchFxTwitterTweet,
   inspectExternalUrl,
+  MAX_X_ARTICLE_ENRICH_PER_BATCH,
+  mergeEnrichedXCandidate,
   refineUncertainWithAi,
   searchChannel,
   synthesizeEventDraft,
@@ -75,9 +78,11 @@ import {
   assignCreatorReplies,
   deduplicateCandidates,
   evaluateCandidateEvidence,
+  isBareXArticleOrShortlink,
   isPublicPlatformDomain,
   type NormalizedCandidate,
   parseExternalUrl,
+  urlAccountHandleOf,
 } from "./normalize.ts";
 import {
   type EchoAccountCursor,
@@ -461,7 +466,11 @@ export interface EchoProviderOptions {
   readonly onKeyChanged?: (keyName: string) => void;
 }
 
-export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue(): Promise<void>; stopAll(): void } {
+export function echoProvider(opts: EchoProviderOptions): Provider & {
+  syncDue(): Promise<void>;
+  repairBareXMentions(): Promise<number>;
+  stopAll(): void;
+} {
   const { config, keyStore, stateStore, is } = opts;
   const fetcher = opts.fetcher ?? fetch;
   const procEnv = opts.env ?? process.env;
@@ -706,7 +715,6 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
       const last = stateStore.followerHistory(target, pf, handle, at).at(-1);
       if (last && at - last.at < DAY) continue;
       const token = { cancelled: false };
-      syncing = true;
       activeStops.set(target, token);
       try {
         const active = () => !stopped && !token.cancelled && Boolean(readLive(config.autoSyncMs));
@@ -721,7 +729,6 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
         });
       } finally {
         activeStops.delete(target);
-        syncing = false;
       }
       return;
     }
@@ -729,191 +736,277 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
 
   let stopped = false;
   let syncing = false;
+  const attemptedBareXKeys = new Set<string>();
+  let repairInFlight: Promise<number> | undefined;
+
+  async function runRepairBareXMentionsPass(): Promise<number> {
+    if (stopped) return 0;
+    const byKey = new Map<string, EchoStoredMention[]>();
+    for (const m of stateStore.listMentions()) {
+      if (!/^x:\d+$/.test(m.key)) continue;
+      if (m.title?.trim()) continue;
+      if (!m.quote?.trim() || !isBareXArticleOrShortlink(m.quote)) continue;
+      if (attemptedBareXKeys.has(m.key)) continue;
+      const existing = byKey.get(m.key);
+      if (existing) {
+        existing.push(m);
+      } else if (byKey.size < MAX_X_ARTICLE_ENRICH_PER_BATCH) {
+        byKey.set(m.key, [m]);
+      }
+    }
+    if (byKey.size === 0) return 0;
+    for (const key of byKey.keys()) attemptedBareXKeys.add(key);
+
+    const timeoutMs = readLive(config.timeoutMs);
+    let repaired = 0;
+    for (const [key, rows] of byKey) {
+      if (stopped) break;
+      const tweetId = key.slice(2);
+      const handle = rows.map((r) => urlAccountHandleOf(r.url) || r.author || "").find(Boolean);
+      const fx = await fetchFxTwitterTweet(tweetId, handle, fetcher, timeoutMs);
+      if (!fx) continue;
+      const nextTitle = fx.title?.trim().slice(0, 160);
+      const richText = fx.text && !isBareXArticleOrShortlink(fx.text) ? fx.text.trim() : "";
+      const nextQuote = (richText || nextTitle || "").slice(0, 200);
+      if (!nextTitle && !nextQuote) continue;
+      const capturedAt = now();
+      for (const row of rows) {
+        if (stopped) break;
+        stateStore.upsertMention({
+          ...row,
+          target: row.target,
+          updatedAt: Math.max(row.updatedAt, capturedAt),
+          ...(nextTitle ? { title: nextTitle } : {}),
+          ...(nextQuote ? { quote: nextQuote } : {}),
+          ...(row.author ? {} : fx.author ? { author: fx.author.slice(0, 80) } : {}),
+          ...(row.authorId ? {} : fx.authorId ? { authorId: fx.authorId.slice(0, 120) } : {}),
+        });
+      }
+      repaired += 1;
+    }
+    return repaired;
+  }
+
+  function repairBareXMentions(): Promise<number> {
+    if (repairInFlight) return repairInFlight;
+    const p = runRepairBareXMentionsPass().finally(() => {
+      if (repairInFlight === p) repairInFlight = undefined;
+    });
+    repairInFlight = p;
+    return p;
+  }
 
   async function syncDue() {
     const interval = readLive(config.autoSyncMs);
-    if (stopped || syncing || !interval || !opts.autoAccounts) return;
-    const key = keyOf("twitterapi");
-    const igAvailable = Boolean(keyOf("tikhub"));
-    const xAvailable = Boolean(key || igAvailable);
-    const at = now();
-    const { settings, usage } = stateStore.read();
-    const remaining = automaticLimit(settings.perMonth) - (usage[monthKey(at)] ?? 0);
-    const paidLimit = Math.min(remaining, settings.perEvent);
-    const igAvailableNow = igAvailable && paidLimit > 0;
-    const deduped = dedupeWatchedAccounts(opts.autoAccounts());
-    const accounts = deduped.filter(({ pf, handle }) => {
-      if (pf === "wx") return wechatReady(handle, paidLimit);
-      if (pf === "ins") return igAvailableNow || settings.perEvent >= 2;
-      return xAvailable && paidLimit > 0;
-    });
-    const cadence = Math.max(interval, 60 * MINUTE);
-    const date = new Date(at);
-    const days = Math.ceil((Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1) - at) / DAY);
-    const projected =
-      days *
-      accounts.reduce((calls, a) => {
-        if (a.pf === "wx") return calls + wechatCalls(a.handle);
-        if (a.pf === "ins" && !igAvailableNow) return calls;
-        return calls + 2 * Math.ceil(DAY / cadence) + 1;
-      }, 0);
-    const economize = remaining < projected;
-    const job = nextSync(
-      accounts.filter((a) => !activeStops.has(a.target)),
-      stateStore,
-      at,
-      cadence,
-      igAvailableNow,
-    );
-    if (!job) {
-      if (paidLimit > 0 && remaining > days * dailySyncCalls(accounts, cadence))
-        await refreshMissingAudience(
-          accounts.filter((a) => a.pf !== "ins" || igAvailableNow).sort((a, b) => Number(b.pf === "ins") - Number(a.pf === "ins")),
-          at,
-        );
-      return;
-    }
-    const igPaid =
-      igAvailableNow &&
-      (job.kind === "history" || !economize || !job.progress.paidAt || at - job.progress.paidAt >= DAY || settings.perEvent < 2);
-    const groupAccounts: Account[] = [job];
-    if (economize && job.kind === "recent" && !job.pf && !job.progress.incomplete) {
-      const xAccounts = accounts.filter((a) => !a.pf && a.target === job.target);
-      const handles = xAccounts.map((a) => a.handle);
-      const start = Math.floor(handles.indexOf(job.handle) / 4) * 4;
-      for (const acct of xAccounts.slice(start, start + 4)) {
-        if (acct.handle !== job.handle && !stateStore.syncProgress(acct.target, acct.handle).incomplete) groupAccounts.push(acct);
-      }
-    }
-    const group = groupAccounts.map((a) => a.handle);
-    const targetsByHandle = new Map(groupAccounts.map((a) => [a.handle.toLowerCase(), accountTargetsOf(a)]));
-    const limit =
-      job.pf === "wx"
-        ? Math.min(paidLimit, wechatCalls(job.handle))
-        : job.pf === "ins" && (!igPaid || paidLimit >= 2)
-          ? settings.perEvent
-          : paidLimit;
+    if (stopped || syncing || !interval) return;
     syncing = true;
-    const token = { cancelled: false };
-    activeStops.set(job.target, token);
     try {
-      let count = 0;
-      const cancelled = () => stopped || token.cancelled || !readLive(config.autoSyncMs);
-      const active = () => {
-        const live = cancelled() ? [] : dedupeWatchedAccounts(opts.autoAccounts?.() ?? []);
-        if (group.every((handle) => live.some((a) => a.handle === handle && a.pf === job.pf))) return true;
-        token.cancelled = true;
-        return false;
-      };
-      const env: EchoAdapterEnv = {
-        ...(job.kind === "recent"
-          ? { onFollowers: observe(job.target, (pf, h) => pf === (job.pf ?? "x") && group.includes(h) && !cancelled()) }
-          : {}),
-        ...adapters(opts.city, randomUUID(), () => {
-          if (!active() || count >= limit) throw new ProviderError("Echo", 429, "automatic sync paused");
-          chargeDiscovery(true);
-          count++;
-        }),
-      };
-      const threads: NormalizedCandidate[] = [];
-      const save = async (item: NormalizedCandidate) => {
-        if (!active()) return;
-        const matchedTargets: readonly string[] =
-          (item.author ? targetsByHandle.get(item.author.trim().replace(/^@+/, "").toLowerCase()) : undefined) ?? accountTargetsOf(job);
-        if (item.kind === "reply") {
-          if (item.role === "person" && item.replyTo) persistMention(matchedTargets, { ...item, ai: "y" }, at);
-          return;
+      await repairBareXMentions();
+      if (stopped || !opts.autoAccounts) return;
+      const key = keyOf("twitterapi");
+      const igAvailable = Boolean(keyOf("tikhub"));
+      const xAvailable = Boolean(key || igAvailable);
+      const at = now();
+      const { settings, usage } = stateStore.read();
+      const remaining = automaticLimit(settings.perMonth) - (usage[monthKey(at)] ?? 0);
+      const paidLimit = Math.min(remaining, settings.perEvent);
+      const igAvailableNow = igAvailable && paidLimit > 0;
+      const deduped = dedupeWatchedAccounts(opts.autoAccounts());
+      const accounts = deduped.filter(({ pf, handle }) => {
+        if (pf === "wx") return wechatReady(handle, paidLimit);
+        if (pf === "ins") return igAvailableNow || settings.perEvent >= 2;
+        return xAvailable && paidLimit > 0;
+      });
+      const cadence = Math.max(interval, 60 * MINUTE);
+      const date = new Date(at);
+      const days = Math.ceil((Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1) - at) / DAY);
+      const projected =
+        days *
+        accounts.reduce((calls, a) => {
+          if (a.pf === "wx") return calls + wechatCalls(a.handle);
+          if (a.pf === "ins" && !igAvailableNow) return calls;
+          return calls + 2 * Math.ceil(DAY / cadence) + 1;
+        }, 0);
+      const economize = remaining < projected;
+      const job = nextSync(
+        accounts.filter((a) => !activeStops.has(a.target)),
+        stateStore,
+        at,
+        cadence,
+        igAvailableNow,
+      );
+      if (!job) {
+        if (paidLimit > 0 && remaining > days * dailySyncCalls(accounts, cadence))
+          await refreshMissingAudience(
+            accounts.filter((a) => a.pf !== "ins" || igAvailableNow).sort((a, b) => Number(b.pf === "ins") - Number(a.pf === "ins")),
+            at,
+          );
+        return;
+      }
+      const igPaid =
+        igAvailableNow &&
+        (job.kind === "history" || !economize || !job.progress.paidAt || at - job.progress.paidAt >= DAY || settings.perEvent < 2);
+      const groupAccounts: Account[] = [job];
+      if (economize && job.kind === "recent" && !job.pf && !job.progress.incomplete) {
+        const xAccounts = accounts.filter((a) => !a.pf && a.target === job.target);
+        const handles = xAccounts.map((a) => a.handle);
+        const start = Math.floor(handles.indexOf(job.handle) / 4) * 4;
+        for (const acct of xAccounts.slice(start, start + 4)) {
+          if (acct.handle !== job.handle && !stateStore.syncProgress(acct.target, acct.handle).incomplete) groupAccounts.push(acct);
         }
-        if (item.pf === "x") threads.push(item);
-        if (job.kind === "history" && !job.pf) {
-          const allPresent = matchedTargets.every((t) => {
-            const prev = stateStore.getMention(t, item.key);
-            return prev?.role === "own" && prev.ai === "y";
-          });
-          if (allPresent) return;
-        }
-        persistMention(matchedTargets, { ...item, ai: "y", role: "own" }, at);
-      };
-      if (job.pf === "wx") {
-        await syncWeChat(job, stateStore, env, at, limit, save, active);
-      } else if (job.pf === "ins") {
-        const instagramEnv: EchoAdapterEnv = {
-          ...env,
-          keyOf: (p) => (p === "tikhub" && !igPaid ? undefined : env.keyOf(p)),
-          fetcher: async (input, init) => {
-            if (!active() || count >= limit) throw new ProviderError("Echo", 429, "automatic sync paused");
-            count++;
-            return env.fetcher(input, init);
-          },
+      }
+      const group = groupAccounts.map((a) => a.handle);
+      const targetsByHandle = new Map(groupAccounts.map((a) => [a.handle.toLowerCase(), accountTargetsOf(a)]));
+      const limit =
+        job.pf === "wx"
+          ? Math.min(paidLimit, wechatCalls(job.handle))
+          : job.pf === "ins" && (!igPaid || paidLimit >= 2)
+            ? settings.perEvent
+            : paidLimit;
+      const token = { cancelled: false };
+      activeStops.set(job.target, token);
+      try {
+        let count = 0;
+        let enrichedXInSync = 0;
+        const cancelled = () => stopped || token.cancelled || !readLive(config.autoSyncMs);
+        const active = () => {
+          const live = cancelled() ? [] : dedupeWatchedAccounts(opts.autoAccounts?.() ?? []);
+          if (group.every((handle) => live.some((a) => a.handle === handle && a.pf === job.pf))) return true;
+          token.cancelled = true;
+          return false;
         };
-        const spare = remaining - days * dailySyncCalls(accounts, cadence);
-        await syncInstagram(job, stateStore, instagramEnv, at, limit, save, cancelled, spare > 2);
-      } else if (key) {
-        const api = twitterApi(key, env.paidFetch?.("twitterapi") ?? env.fetcher, env.timeoutMs, env.onFollowers);
-        if (group.length > 1) await syncGroup(job.target, group, stateStore, api, at, limit, save, cancelled);
-        else await syncAccount(job, stateStore, api, at, limit, save, cancelled);
-        const reserve = economize ? days * dailySyncCalls(accounts, cadence) : projected;
-        if (count < limit && remaining - count > reserve && active()) {
-          const { replies } = await fetchAccountPostReplies("x", threads, 1, env, {
-            offset: Math.floor(at / (job.kind === "recent" ? cadence : DAY)),
-          });
-          for (const reply of replies) await save(reply);
+        const env: EchoAdapterEnv = {
+          ...(job.kind === "recent"
+            ? { onFollowers: observe(job.target, (pf, h) => pf === (job.pf ?? "x") && group.includes(h) && !cancelled()) }
+            : {}),
+          ...adapters(opts.city, randomUUID(), () => {
+            if (!active() || count >= limit) throw new ProviderError("Echo", 429, "automatic sync paused");
+            chargeDiscovery(true);
+            count++;
+          }),
+        };
+        const threads: NormalizedCandidate[] = [];
+        const save = async (rawItem: NormalizedCandidate) => {
+          if (!active()) return;
+          let item = rawItem;
+          if (
+            item.pf === "x" &&
+            /^x:\d+$/.test(item.key) &&
+            item.kind !== "reply" &&
+            !item.title &&
+            item.text?.trim() &&
+            isBareXArticleOrShortlink(item.text) &&
+            enrichedXInSync < MAX_X_ARTICLE_ENRICH_PER_BATCH &&
+            !attemptedBareXKeys.has(item.key)
+          ) {
+            enrichedXInSync += 1;
+            attemptedBareXKeys.add(item.key);
+            const fx = await fetchFxTwitterTweet(
+              item.key.slice(2),
+              item.author || urlAccountHandleOf(item.url) || job.handle,
+              fetcher,
+              env.timeoutMs,
+            );
+            if (fx) item = mergeEnrichedXCandidate(item, fx);
+          }
+          const matchedTargets: readonly string[] =
+            (item.author ? targetsByHandle.get(item.author.trim().replace(/^@+/, "").toLowerCase()) : undefined) ?? accountTargetsOf(job);
+          if (item.kind === "reply") {
+            if (item.role === "person" && item.replyTo) persistMention(matchedTargets, { ...item, ai: "y" }, at);
+            return;
+          }
+          if (item.pf === "x") threads.push(item);
+          if (job.kind === "history" && !job.pf) {
+            const allPresent = matchedTargets.every((t) => {
+              const prev = stateStore.getMention(t, item.key);
+              return prev?.role === "own" && prev.ai === "y";
+            });
+            if (allPresent) return;
+          }
+          persistMention(matchedTargets, { ...item, ai: "y", role: "own" }, at);
+        };
+        if (job.pf === "wx") {
+          await syncWeChat(job, stateStore, env, at, limit, save, active);
+        } else if (job.pf === "ins") {
+          const instagramEnv: EchoAdapterEnv = {
+            ...env,
+            keyOf: (p) => (p === "tikhub" && !igPaid ? undefined : env.keyOf(p)),
+            fetcher: async (input, init) => {
+              if (!active() || count >= limit) throw new ProviderError("Echo", 429, "automatic sync paused");
+              count++;
+              return env.fetcher(input, init);
+            },
+          };
+          const spare = remaining - days * dailySyncCalls(accounts, cadence);
+          await syncInstagram(job, stateStore, instagramEnv, at, limit, save, cancelled, spare > 2);
+        } else if (key) {
+          const api = twitterApi(key, env.paidFetch?.("twitterapi") ?? env.fetcher, env.timeoutMs, env.onFollowers);
+          if (group.length > 1) await syncGroup(job.target, group, stateStore, api, at, limit, save, cancelled);
+          else await syncAccount(job, stateStore, api, at, limit, save, cancelled);
+          const reserve = economize ? days * dailySyncCalls(accounts, cadence) : projected;
+          if (count < limit && remaining - count > reserve && active()) {
+            const { replies } = await fetchAccountPostReplies("x", threads, 1, env, {
+              offset: Math.floor(at / (job.kind === "recent" ? cadence : DAY)),
+            });
+            for (const reply of replies) await save(reply);
+          }
+        } else {
+          const thXKey = keyOf("tikhub");
+          if (thXKey) {
+            const posts = await xAccountPostsTikHub(
+              job.handle,
+              { fromMs: at - 90 * DAY, toMs: at, maxCalls: Math.max(1, Math.min(2, limit)) },
+              thXKey,
+              env.paidFetch?.("tikhub") ?? env.fetcher,
+              env.timeoutMs,
+              env.onFollowers,
+            );
+            for (const post of posts) await save(post);
+            stateStore.saveSyncProgress(job.target, job.handle, {
+              ...job.progress,
+              attempted: at,
+              refreshed: at,
+              count: posts.length,
+              coverage: "recent",
+              retryAt: 0,
+              paidAt: at,
+              incomplete: false,
+            });
+          }
         }
-      } else {
-        const thXKey = keyOf("tikhub");
-        if (thXKey) {
-          const posts = await xAccountPostsTikHub(
-            job.handle,
-            { fromMs: at - 90 * DAY, toMs: at, maxCalls: Math.max(1, Math.min(2, limit)) },
-            thXKey,
-            env.paidFetch?.("tikhub") ?? env.fetcher,
-            env.timeoutMs,
-            env.onFollowers,
-          );
-          for (const post of posts) await save(post);
-          stateStore.saveSyncProgress(job.target, job.handle, {
-            ...job.progress,
-            attempted: at,
-            refreshed: at,
-            count: posts.length,
-            coverage: "recent",
-            retryAt: 0,
-            paidAt: at,
-            incomplete: false,
-          });
+        const syncedCh = job.pf ?? "x";
+        const prevJob = stateStore.getJob(job.target);
+        if (prevJob && (prevJob.state === "done" || prevJob.state === "failed")) {
+          const hadFailedCh = prevJob.channels.some((c) => c.id === syncedCh && c.status === "failed");
+          if (hadFailedCh) {
+            const nextChannels = prevJob.channels.map((c) =>
+              c.id === syncedCh && c.status === "failed" ? { id: c.id, status: "done" as const, found: c.found } : c,
+            );
+            const anyStillFailed = nextChannels.some((c) => c.status === "failed");
+            const { error: prevErr, ...restJob } = prevJob;
+            stateStore.putJob({
+              ...restJob,
+              state: anyStillFailed ? prevJob.state : "done",
+              ...(anyStillFailed && prevErr ? { error: prevErr } : {}),
+              channels: nextChannels,
+            });
+          }
         }
-      }
-      const syncedCh = job.pf ?? "x";
-      const prevJob = stateStore.getJob(job.target);
-      if (prevJob && (prevJob.state === "done" || prevJob.state === "failed")) {
-        const hadFailedCh = prevJob.channels.some((c) => c.id === syncedCh && c.status === "failed");
-        if (hadFailedCh) {
-          const nextChannels = prevJob.channels.map((c) =>
-            c.id === syncedCh && c.status === "failed" ? { id: c.id, status: "done" as const, found: c.found } : c,
-          );
-          const anyStillFailed = nextChannels.some((c) => c.status === "failed");
-          const { error: prevErr, ...restJob } = prevJob;
-          stateStore.putJob({
-            ...restJob,
-            state: anyStillFailed ? prevJob.state : "done",
-            ...(anyStillFailed && prevErr ? { error: prevErr } : {}),
-            channels: nextChannels,
-          });
+      } catch (err) {
+        if (!stopped && !token.cancelled) {
+          if (err instanceof ProviderError && [401, 403, 410].includes(err.status)) {
+            if (!job.pf && err.provider.toLowerCase() === "twitterapi") markInvalid("twitterapi", true);
+            if (!job.pf && err.provider.toLowerCase() === "tikhub") markInvalid("tikhub", true);
+            if (job.pf === "wx" && err.provider.toLowerCase() === "justoneapi") markInvalid("justoneapi", true);
+            if (job.pf === "ins" && igPaid && err.provider.toLowerCase() === "tikhub") markInvalid("tikhub", true);
+          }
+          if (job.pf === "wx" && err instanceof ProviderError) throw new ProviderError(err.provider, err.status);
+          throw err;
         }
-      }
-    } catch (err) {
-      if (!stopped && !token.cancelled) {
-        if (err instanceof ProviderError && [401, 403, 410].includes(err.status)) {
-          if (!job.pf && err.provider.toLowerCase() === "twitterapi") markInvalid("twitterapi", true);
-          if (!job.pf && err.provider.toLowerCase() === "tikhub") markInvalid("tikhub", true);
-          if (job.pf === "wx" && err.provider.toLowerCase() === "justoneapi") markInvalid("justoneapi", true);
-          if (job.pf === "ins" && igPaid && err.provider.toLowerCase() === "tikhub") markInvalid("tikhub", true);
-        }
-        if (job.pf === "wx" && err instanceof ProviderError) throw new ProviderError(err.provider, err.status);
-        throw err;
+      } finally {
+        activeStops.delete(job.target);
       }
     } finally {
-      activeStops.delete(job.target);
       syncing = false;
     }
   }
@@ -1640,6 +1733,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { syncDue():
   return {
     ...built,
     syncDue,
+    repairBareXMentions,
     stopAll() {
       stopped = true;
       for (const tok of activeStops.values()) tok.cancelled = true;
@@ -1681,7 +1775,11 @@ export function apply(ctx: Context, config: Config): void {
   ctx.svc.provide(city, svc);
   ctx.effect(() => {
     const warmTimer = setTimeout(() => {
-      void svc.call("snapshot", { zone: "480" }, { to: city }).catch(() => undefined);
+      void svc
+        .repairBareXMentions()
+        .catch(() => undefined)
+        .then(() => svc.call("snapshot", { zone: "480" }, { to: city }))
+        .catch(() => undefined);
     }, 50);
     warmTimer.unref?.();
     const timer = setInterval(
