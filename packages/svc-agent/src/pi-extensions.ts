@@ -421,24 +421,6 @@ function createPolGovernanceExtension(options: PolGovernanceExtensionOptions = {
   });
 }
 
-export interface PolDeliveryExtensionOptions {
-  readonly verify: (answer: AssistantMessage, api: HookApi, context: Context) => Promise<string | undefined> | string | undefined;
-}
-
-function createPolDeliveryExtension(options: PolDeliveryExtensionOptions): Extension {
-  return defineExtension({
-    name: "pol.delivery",
-    hooks: [
-      hook(GenerationTask, {
-        async onYield(answer, api, context) {
-          const continuation = await options.verify(answer, api, context);
-          return continuation && continuation.trim().length > 0 ? { kind: "continue", continue: continuation } : undefined;
-        },
-      }),
-    ],
-  });
-}
-
 export interface DurableToolStateAccess {
   readonly readGarden: () => Promise<Readonly<PolGardenDocState>>;
   readonly writeGarden: (mutate: (draft: PolGardenDocState) => void) => Promise<void>;
@@ -737,7 +719,6 @@ export interface InstallPolDurableSuiteOptions {
   readonly resolveToolRecovery?: (sessionKey: string) => ToolResultRecovery | undefined;
   readonly quota?: PolQuotaExtensionOptions;
   readonly governance?: PolGovernanceExtensionOptions;
-  readonly delivery?: PolDeliveryExtensionOptions;
   readonly extraExtensions?: readonly Extension[];
 }
 
@@ -795,9 +776,6 @@ export function installPolDurableSuite(options: InstallPolDurableSuiteOptions): 
         tools: [createReadToolResultTool(options.resolveToolRecovery)],
       }),
     );
-  }
-  if (options.delivery) {
-    options.registry.install(createPolDeliveryExtension(options.delivery));
   }
   if (options.extraExtensions) {
     for (const ext of options.extraExtensions) {

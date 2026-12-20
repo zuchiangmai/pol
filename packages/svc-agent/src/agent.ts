@@ -436,6 +436,7 @@ export function agentProvider(opts: AgentProviderOptions): {
   });
 
   const shutdown = new AbortController();
+  runner.onDispose(opts.store.runtime.harness.subscribeClose(() => queueMicrotask(() => shutdown.abort())));
   runner.onDispose(() => shutdown.abort());
 
   function directCaller(ctx: CallContext) {
@@ -463,13 +464,14 @@ export function agentProvider(opts: AgentProviderOptions): {
   ): Promise<Ret<typeof description, "get">> {
     const asker = requireAsker(ctx.asker);
     checkDelegation(ctx, input.job);
-    const { job, events } = await runner.get(asker, input.job, input.after === undefined ? 0 : Number(input.after));
+    const { job, events, through } = await runner.get(asker, input.job, input.after === undefined ? 0 : Number(input.after));
     const delegated = ctx.holder !== undefined || ctx.cap !== undefined;
     const direct = job.asker === asker && job.holder === undefined && job.cap === undefined && !delegated;
-    const chat = job.bot && job.owner === asker && events.some((ev) => ev.kind === "user") && !opts.store.hasBackgroundOrigin(job.id);
+    const chat =
+      job.bot && job.owner === asker && events.some((ev) => ev.kind === "user") && !opts.store.hasBackgroundOrigin(job.id, through);
     const assigned = job.clientId?.startsWith("city-recap-");
-    const source = assigned || job.deliverables.length ? opts.store.recap(job.id) : undefined;
-    const wait = assigned && !source ? asObject(JSON.parse(opts.store.recapTrigger(job.id) ?? "null"))?.waitingFor : undefined;
+    const source = assigned || job.deliverables.length ? opts.store.recap(job.id, through) : undefined;
+    const wait = assigned && !source ? asObject(JSON.parse(opts.store.recapTrigger(job.id, through) ?? "null"))?.waitingFor : undefined;
     const event = source?.event ?? (RecapWait.is(wait) ? wait.event : undefined);
     const authorized = !assigned || (!!event && (await runner.assignedToEditor(job, event, source, true)));
     const recap = job.deliverables.length ? source : undefined;
@@ -1084,8 +1086,10 @@ export function agentProvider(opts: AgentProviderOptions): {
           wake?.();
         };
         const detach = opts.store.onChange(input.job, notify);
+        let cancelRead: (() => void) | undefined;
         const stop = () => {
           detach();
+          cancelRead?.();
           wake?.();
         };
         closed.addEventListener("abort", stop, { once: true });
@@ -1098,8 +1102,12 @@ export function agentProvider(opts: AgentProviderOptions): {
             if (closed.aborted) break;
             wake = undefined;
             changed = false;
-            const frame = await readJob({ job: input.job, after }, ctx, true);
-            if (closed.aborted) break;
+            const cancelled = new Promise<void>((resolve) => {
+              cancelRead = resolve;
+            });
+            const frame = await Promise.race([readJob({ job: input.job, after }, ctx, true), cancelled]);
+            cancelRead = undefined;
+            if (!frame || closed.aborted) break;
             after = Number(frame.events.at(-1)?.seq ?? after);
             yield frame;
             if (frame.state !== "running" && frame.state !== "queued" && frame.state !== "waiting_approval") break;

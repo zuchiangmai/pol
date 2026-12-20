@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Storage } from "@pol/host";
 import { KeyState, memoryQuota } from "@pol/svc-kit";
 import { bodyCid, encode, randomSecretKey, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
-import { expect, onTestFinished, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { ToolRegistry } from "../src/tools.ts";
@@ -84,6 +84,35 @@ async function setup() {
     });
   return { put, event, save, routines, prompts, store, runner };
 }
+
+test("disposing during Pi inspection cannot cancel the city's sleeping editorial task", async () => {
+  const { runner, routines, store } = await setup();
+  const harness = runner.ensureHarness();
+  const failed = vi.fn();
+  await routines.start(failed);
+  const abort = vi.spyOn(harness, "abortTask");
+  const inspect = harness.inspect.bind(harness);
+  const closed = vi.fn();
+  vi.spyOn(harness, "inspect").mockImplementationOnce(async (...args) => {
+    const snapshot = await inspect(...args);
+    routines.dispose();
+    closed();
+    return snapshot;
+  });
+  routines.save(owner, {
+    bot: "demo",
+    name: "Paused",
+    prompt: "Review updates.",
+    schedule: "daily:08:00",
+    timezone: "UTC",
+    enabled: false,
+  });
+  await vi.waitFor(() => expect(closed).toHaveBeenCalledOnce());
+  await store.persist();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(abort).not.toHaveBeenCalled();
+  expect(failed).not.toHaveBeenCalled();
+});
 
 test("event routines send only the public calendar projection, including on a manual run", async () => {
   const { put, event, save, routines, prompts, runner } = await setup();

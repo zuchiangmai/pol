@@ -997,8 +997,10 @@ export class AgentStore {
   }
 
   async transcript(job: AgentJobRow, after = 0) {
-    const events = this.eventsAfter(job.id, after);
-    return readTranscript(job, events, await this.openDurableStorage());
+    const frame = await this.controls.snapshot(job.id, after);
+    if (!frame || frame.job.city !== job.city || frame.job.owner !== job.owner) throw new SvcFailure("none", "Conversation unavailable.");
+    const view = await readTranscript(frame.job, frame.events.map(publicEvent), this.controls.storage);
+    return { ...view, through: frame.through };
   }
 
   async draftAttempts(jobId: string) {
@@ -1478,7 +1480,7 @@ export class AgentStore {
       .filter((job) => job.owner === owner)
       .sort((a, b) => b.createdAt - a.createdAt)
       .flatMap((job) =>
-        this.eventsAfter(job.id, 0).flatMap((event) => {
+        this.controls.events(job.id, 0).flatMap((event) => {
           if (event.kind !== "routine") return [];
           const { recap, waitingFor } = JSON.parse(event.data);
           if (recap?.id == null || waitingFor !== undefined) return [];
@@ -1494,16 +1496,17 @@ export class AgentStore {
       );
   }
 
-  recapTrigger(jobId: string) {
-    return this.eventsAfter(jobId, 0).findLast((event) => {
-      if (event.kind !== "routine") return false;
+  recapTrigger(jobId: string, through = Infinity) {
+    if (!this.db.isOpen) return;
+    return this.controls.lastEvent(jobId, (event) => {
+      if (event.kind !== "routine" || event.seq > through) return false;
       const trigger = JSON.parse(event.data);
       return trigger.recap?.id != null || !!asObject(trigger.waitingFor);
     })?.data;
   }
 
-  recap(jobId: string) {
-    const trigger = this.recapTrigger(jobId);
+  recap(jobId: string, through?: number) {
+    const trigger = this.recapTrigger(jobId, through);
     return trigger ? recapSource(trigger) : undefined;
   }
 
@@ -1526,8 +1529,22 @@ export class AgentStore {
     return [job.ask, edits].filter(Boolean).join("\n\n");
   }
 
-  hasBackgroundOrigin(jobId: string) {
-    return this.eventsAfter(jobId, 0).find((e) => !["user", "steer", "checkpoint"].includes(e.kind))?.kind === "routine";
+  hasBackgroundOrigin(jobId: string, through = Infinity) {
+    const origin = this.controls.firstEvent(jobId, (e) => !["user", "steer", "checkpoint"].includes(e.kind));
+    return origin?.kind === "routine" && origin.seq <= through;
+  }
+
+  requestEvents(jobId: string) {
+    if (!this.db.isOpen) return [];
+    const request = this.controls.lastEvent(
+      jobId,
+      (event) => event.kind === "user" && typeof asObject(JSON.parse(event.data))?.resumeSeq !== "number",
+    );
+    return this.controls.events(jobId, request ? request.seq - 1 : 0);
+  }
+
+  interruptedInputs(jobId: string, before: number) {
+    return this.controls.currentTurn(jobId).turn.filter((event) => event.seq < before && (event.kind === "user" || event.kind === "steer"));
   }
 
   eventsAfter(jobId: string, after: number): AgentEventRow[] {
@@ -1536,7 +1553,7 @@ export class AgentStore {
 
   hasShownAnswer(id: string, entryId: number | undefined) {
     if (!entryId) return false;
-    return this.controls.events(id, this.controls.get(id)?.job?.submittedEventSeq ?? 0).some((event) => {
+    return this.controls.currentTurn(id).turn.some((event) => {
       if (event.kind !== "assistant") return false;
       const data = asObject(JSON.parse(event.data));
       return data?.verified === true && data.entryId === entryId;
@@ -2929,12 +2946,11 @@ export class AgentStore {
     let out: T;
     try {
       out = work();
-      this.controls.flush();
-      this.db.exec("commit");
+      this.controls.flush(this.db);
     } catch (err) {
       this.changedRoutines.clear();
       this.controls.rollback();
-      this.db.exec("rollback");
+      if (this.db.isTransaction) this.db.exec("rollback");
       throw err;
     }
     if (this.changedRoutines.size) {

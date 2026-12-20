@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai";
-import { LiveDoc } from "@earendil-works/pi-durable";
+import { AgentDoc, LiveDoc } from "@earendil-works/pi-durable";
 import { start } from "@pol/app-kit/testing";
 import { Storage } from "@pol/host";
 import { asObject, KeyState, memoryLimits, memoryQuota, ProviderError, Quota, QuotaLedger, type Who } from "@pol/svc-kit";
@@ -18,6 +18,7 @@ import { projectHomeTurns } from "../../../market/demos/src/turns.ts";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
 import { HostAttachmentStore } from "../src/deck-audio.ts";
+import { ThreadDoc } from "../src/pi-control.ts";
 import { PolSessionMetaDoc } from "../src/pi-extensions.ts";
 import * as recapSources from "../src/recap-sources.ts";
 import { buildSystemPrompt } from "../src/roles.ts";
@@ -341,11 +342,110 @@ test("a subscription catches up by cursor after disconnect, folds writes and sto
   expect((await resumed.next()).done).toBe(true);
 });
 
+test.each(["other conversation", "private memory"])("a pending write for %s cannot hold a visible frame", async (scope) => {
+  const h = await mount(workspace());
+  const seed = (who: string) => h.store.createJob({ city, asker: who, slot: "main", think: false, ask: "Ready", now: 1 }).job.id;
+  const job = seed(asker);
+  const held = seed(other);
+  const db = await h.store.openDurableStorage();
+  const commit = db.commit.bind(db);
+  let release!: () => void;
+  const block = new Promise<void>((done) => {
+    release = done;
+  });
+  db.commit = async (...args) => {
+    await block;
+    return commit(...args);
+  };
+  const controller = new AbortController();
+  try {
+    if (scope === "private memory") h.store.turnEnvelopes.sealOrReplay(job, 0, () => "Hidden");
+    else h.store.appendEvent(held, "user", { text: "Pending" }, 2);
+    const stream = h.provider.watch?.("get", { job }, { asker, to: city }, controller.signal)[Symbol.asyncIterator]();
+    if (!stream) throw new Error("Missing stream");
+    const reads = Promise.all([stream.next().then((r) => r.value), h.provider.call("get", { job }, { asker, to: city })]);
+    const ready = await Promise.race([reads, new Promise<void>((done) => setImmediate(done))]);
+    expect(ready).toMatchObject(Array(2).fill({ job, events: [{ kind: "user", seq: 1 }] }));
+    expect(JSON.stringify(ready)).not.toContain("Hidden");
+    await stream.return?.();
+  } finally {
+    controller.abort();
+    release();
+    await h.store.persist();
+    db.commit = commit;
+  }
+});
+
+test("disconnect releases a subscriber during a blocked commit and closing Pi ends an idle stream", async () => {
+  const h = await mount(workspace());
+  const { job } = h.store.createJob({ city, asker, slot: "main", think: false, ask: "First", now: 1 });
+  const db = await h.store.openDurableStorage();
+  const commit = db.commit.bind(db);
+  let release!: () => void;
+  const gate = new Promise<void>((done) => {
+    release = done;
+  });
+  const start = (signal: AbortSignal) => {
+    const stream = h.provider.watch?.("get", { job: job.id }, { asker, to: city }, signal)[Symbol.asyncIterator]();
+    if (!stream) throw new Error("Missing stream");
+    return stream;
+  };
+  const idle = new AbortController();
+  const waiting = start(idle.signal);
+  expect((await waiting.next()).done).toBe(false);
+  db.commit = async (...args) => {
+    await gate;
+    return commit(...args);
+  };
+  try {
+    h.store.appendEvent(job.id, "user", { text: "Second" }, 2);
+    const disconnect = new AbortController();
+    const blocked = start(disconnect.signal).next();
+    await new Promise((resolve) => setImmediate(resolve));
+    disconnect.abort();
+    expect(await Promise.race([blocked, new Promise((resolve) => setImmediate(resolve))])).toMatchObject({ done: true });
+    release();
+    await h.store.persist();
+    db.commit = commit;
+    expect((await waiting.next()).done).toBe(false);
+    const closed = waiting.next();
+    await h.store.runtime.harness.close(BACKGROUND_CONTEXT);
+    expect(await Promise.race([closed, new Promise((resolve) => setImmediate(resolve))])).toMatchObject({ done: true });
+  } finally {
+    idle.abort();
+    release();
+    db.commit = commit;
+  }
+});
+
+test("a rejected host commit leaves no Pi display record on disk or in the live read model", async () => {
+  const root = workspace();
+  const h = await mount(root);
+  const { job } = h.store.createJob({ city, asker, slot: "main", think: false, ask: "Initial", now: 1 });
+  await h.store.persist();
+  const exec = DatabaseSync.prototype.exec;
+  const blocker = vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (this: DatabaseSync, sql) {
+    if (sql === "commit") throw new Error("Host commit rejected");
+    return exec.call(this, sql);
+  });
+  try {
+    expect(() => h.store.appendEvent(job.id, "user", { text: "Uncommitted" }, 2)).toThrow("Host commit rejected");
+  } finally {
+    blocker.mockRestore();
+  }
+  await h.store.persist();
+  const live = await h.runner.get(asker, job.id);
+  await h.close();
+  const cold = await mount(root);
+  expect(live.events.map((e) => e.seq)).toEqual([1]);
+  expect(cold.store.eventsAfter(job.id, 0).some((e) => e.data.includes("Uncommitted"))).toBe(false);
+});
+
 test("get and watch publish the captured Pi commit even while a later append is held", async () => {
   const h = await mount(workspace());
   const {
     job: { id: job },
-  } = h.store.createJob({ city, asker, slot: "main", think: false, ask: "First", now: 1 });
+  } = h.store.createJob({ city, asker, bot: "pol", slot: "main", think: false, ask: "First", now: 1 });
   const ctx = { asker, to: city };
   const db = await h.store.openDurableStorage();
   const commit = db.commit.bind(db);
@@ -372,7 +472,7 @@ test("get and watch publish the captured Pi commit even while a later append is 
     const get = h.provider.call("get", { job, after: 1 }, ctx);
     await new Promise((done) => setImmediate(done));
     h.store.transaction(() => {
-      h.store.appendEvent(job, "user", { text: "Third" }, 3);
+      h.store.appendEvent(job, "routine", { text: "Third" }, 3);
       h.store.updateJob(job, { state: "running", updatedAt: 3 });
     });
     const early: string[] = [];
@@ -391,6 +491,7 @@ test("get and watch publish the captured Pi commit even while a later append is 
       first: Array(2).fill({ state: "queued", events: [{ seq: 2 }] }),
       early: [],
     });
+    for (const frame of first) expect(frame).toMatchObject({ events: [{ data: expect.stringContaining('"inChat":true') }] });
     releaseSecond();
     expect(await list).toMatchObject({ jobs: [{ state: "running" }] });
     expect(await empty).toMatchObject({ state: "running", events: [] });
@@ -1187,6 +1288,13 @@ test.each([false, true])("keeps follow-ups after the current answer across a que
   await h.runner.drain();
   expect(h.prompts).toEqual(["Draft it", "Draft it", "Draft it", "Summarize it"]);
   expect(h.userTurns.at(-1)).toEqual(["Draft it", "Summarize it"]);
+  const { events } = await h.runner.get(asker, job);
+  const answers = events
+    .filter((e) => e.kind === "assistant")
+    .map((e) => JSON.parse(e.data))
+    .filter((a) => a.verified);
+  expect(answers.map((answer) => answer.text)).toEqual(["Done Draft it", "Done Summarize it"]);
+  expect(new Set(answers.map((answer) => answer.entryId)).size).toBe(2);
 });
 
 test.each(["new", "replace", "home"])("the next read uses the mid-run attachment (%s)", async (mode) => {
@@ -2026,6 +2134,74 @@ test.each(["/followup Next", "Next", ""])(
   },
 );
 
+test.each(["before", "after", "remount"])(
+  "a follow-up %s restart between Pi settlement and display keeps both replies without replay",
+  async (timing) => {
+    const root = workspace();
+    let snapshot = "";
+    const h = await mount(root, async () => {
+      if (timing === "before" && h.prompts.length === 1) h.runner.say(asker, job, "/followup Next");
+      return {};
+    });
+    const observation = h.store.runtime.harness.observeCommits({
+      advance: ({ changes }) => {
+        if (!snapshot && changes.some((c) => c.type === "submission" && c.value.status === "done")) snapshot = snapshotRunningService(root);
+      },
+      end: () => {},
+    });
+    const { job } = h.runner.start(asker, { ...home, ask: "First" });
+    await h.runner.drain();
+    observation.detach();
+    await h.close();
+    expect(snapshot).toBeTruthy();
+    for (const prompts of [["Next"], []]) {
+      const reader = timing === "remount" && prompts.length ? await AgentStore.open(agentDbPath(snapshot)) : undefined;
+      if (reader) await (await mount(snapshot)).close();
+      const again = await mount(snapshot);
+      if (timing !== "before" && prompts.length) again.runner.say(asker, job, "/followup Next");
+      await reader?.close();
+      await again.runner.drain();
+      const view = await again.runner.get(asker, job);
+      expect(again.prompts).toEqual(prompts);
+      expect(view.job).toMatchObject({ state: "done", text: "Done Next" });
+      const replies = view.events.filter((e) => e.kind === "assistant").map((e) => JSON.parse(e.data));
+      expect(replies.map((r) => r.text)).toEqual(["Done First", "Done Next"]);
+      expect(new Set(replies.map((r) => r.entryId)).size).toBe(2);
+      await again.close();
+    }
+  },
+);
+
+test("a later Pi admission keeps an already displayed reply unique across restarts", async () => {
+  const root = workspace();
+  let snapshot = "";
+  const h = await mount(root, async (prompt) => {
+    if (prompt === "First") h.runner.say(asker, job, "/followup Next");
+    if (prompt === "Next") {
+      const { submittedEventSeq } = h.store.getJob(job)!;
+      h.runner.say(asker, job, "/followup Third");
+      await vi.waitFor(() => expect(h.store.getJob(job)?.submittedEventSeq).toBeGreaterThan(submittedEventSeq));
+      await h.store.persist();
+      snapshot = snapshotRunningService(root);
+    }
+    return {};
+  });
+  const { job } = h.runner.start(asker, { ...home, ask: "First" });
+  await h.runner.drain();
+  await h.close();
+  expect(snapshot).toBeTruthy();
+  for (const prompts of [["Next", "Third"], []]) {
+    const again = await mount(snapshot);
+    await again.runner.drain();
+    const { events } = await again.runner.get(asker, job);
+    expect(again.prompts).toEqual(prompts);
+    const replies = events.filter((e) => e.kind === "assistant").map((e) => JSON.parse(e.data));
+    expect(replies.map((r) => r.text)).toEqual(["Done First", "Done Next", "Done Third"]);
+    expect(new Set(replies.map((r) => r.entryId)).size).toBe(3);
+    await again.close();
+  }
+});
+
 test("a live Pi follow-up takes precedence over a saved answer on restart", async () => {
   const root = workspace();
   let snapshot = "";
@@ -2047,6 +2223,80 @@ test("a live Pi follow-up takes precedence over a saved answer on restart", asyn
   expect(again.userTurns).toEqual([["First", "Next"]]);
   expect(again.systems[0]).toContain("UI language: fr");
   expect((await again.runner.get(asker, job)).job).toMatchObject({ state: "done", text: "Done Next" });
+});
+
+test.each([{ plugins: [] }, { plugins: ["garden"] }])(
+  "a follow-up at the Pi settlement boundary keeps each answer once with $plugins",
+  async ({ plugins }) => {
+    const h = await mount(workspace());
+    let sent = false;
+    const observation = h.store.runtime.harness.observeCommits({
+      advance: ({ changes }) => {
+        if (!sent && changes.some((c) => c.type === "submission" && c.value.status === "done")) {
+          sent = true;
+          h.runner.say(asker, job, "/followup Next");
+        }
+      },
+      end: () => {},
+    });
+    const { job } = h.runner.start(asker, { ...home, ask: "First", plugins });
+    try {
+      await h.runner.waitForJob(job);
+      expect(h.prompts).toEqual(["First", "Next"]);
+      const { events } = await h.runner.get(asker, job);
+      const replies = events.filter((e) => e.kind === "assistant").map((e) => JSON.parse(e.data));
+      expect(replies.map((r) => r.text)).toEqual(["Done First", "Done Next"]);
+      expect(replies.every((r) => r.model && r.verified)).toBe(true);
+      expect(new Set(replies.map((r) => r.entryId)).size).toBe(2);
+    } finally {
+      observation.detach();
+    }
+  },
+);
+
+test("a new host chat commits its model, owner and request together and delivers the settled answer", async () => {
+  const h = await mount(workspace());
+  const bindings: boolean[] = [];
+  const duplicateWrites: unknown[] = [];
+  let checkpoints = 0;
+  const reopened = vi.spyOn(h.store.runtime.harness, "submission");
+  const answers = new Set<number>();
+  const observation = h.store.runtime.harness.observeCommits({
+    advance: ({ changes }) => {
+      for (const c of changes) {
+        if (c.type === "submission" && c.value.type === "input" && c.value.status === "done") answers.add(c.value.answer);
+        if (c.type === "document" && c.kind === "change" && c.record.kind === ThreadDoc.definition.kind) {
+          const job = asObject(asObject(c.value.state)?.job);
+          const state = asObject(c.value.state);
+          if (job?.submittedEventSeq === 1 && job.stepsUsed === 0 && !state?.envelopes) duplicateWrites.push(job.state);
+          if (Array.isArray(state?.checkpoints) && state.checkpoints.length && job?.state === "running") checkpoints++;
+        }
+        if (c.type !== "document" || c.kind !== "change" || c.record.kind !== PolSessionMetaDoc.definition.kind) continue;
+        const admission = asObject(c.value.admission);
+        const configured = changes.some((d) => d.type === "document" && d.record.kind === AgentDoc.definition.kind);
+        bindings.push(
+          c.value.owner === asker && configured && changes.some((d) => d.type === "submission" && d.value.id === admission?.id),
+        );
+      }
+    },
+    end: () => {},
+  });
+  try {
+    const { job } = await h.runner.startChat(asker, { ...home, id: "message-1", ask: "Read the schedule" });
+    await h.runner.waitForJob(job);
+    const view = await h.runner.get(asker, job);
+    expect(view.job).toMatchObject({ state: "done", text: "Done Read the schedule" });
+    expect(bindings).toEqual([true]);
+    expect(duplicateWrites).toEqual([]);
+    expect(view.job.submittedEventSeq).toBe(1);
+    expect(checkpoints).toBe(1);
+    expect(reopened).not.toHaveBeenCalled();
+    expect(answers.size).toBe(1);
+    expect(view.events.filter((e) => e.kind === "assistant").map((e) => JSON.parse(e.data).entryId)).toEqual([...answers]);
+    expect(h.vm.createdVms).toHaveLength(0);
+  } finally {
+    observation.detach();
+  }
 });
 
 test("Pi no_model cannot deliver the preceding turn's answer", async () => {

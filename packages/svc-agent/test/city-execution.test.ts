@@ -32,7 +32,7 @@ async function fixture(reply?: (req: AgentChatRequest) => Promise<string>) {
   const ledger = quota.ai;
   if (!ledger) throw new Error("missing ledger");
   let clock = Date.now();
-  const config = Config({});
+  const config = Config({ running: 2, maxPerPerson: 1 });
   const { meter } = quota.register(agentMeter(config));
   const coordinators = new Set([owner]);
   const getSandbox = vi.fn(() => undefined);
@@ -216,6 +216,28 @@ test("a revoked work grant blocks the model and a changed primary invalidates an
   gate.resolve("Old answer");
   await f.runner.drain();
   expect(f.service.get(requestId)).toMatchObject({ state: "stopped", text: "", spent: 126 });
+});
+
+test("city tasks share a payer limit and recheck a queued grant before spending", async () => {
+  const gate = delayedReply();
+  const f = await fixture(() => gate.promise);
+  let enabled = true;
+  f.service.submit(work);
+  try {
+    await vi.waitFor(() => expect(f.chat).toHaveBeenCalledTimes(1));
+    f.service.submit({ ...work, requestId: "revoked", authorized: () => enabled });
+    f.service.submit({ ...work, requestId: "next" });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(f.service.get("revoked")).toMatchObject({ state: "queued", held: 0 });
+    expect(f.service.get("next")?.state).toBe("queued");
+    enabled = false;
+  } finally {
+    gate.resolve("Page 7.");
+  }
+  await f.runner.drain();
+  expect(f.service.get("revoked")).toMatchObject({ state: "stopped", attempts: 0 });
+  expect(f.service.get("next")).toMatchObject({ state: "done", attempts: 1, payer: city });
+  expect(f.chat).toHaveBeenCalledTimes(2);
 });
 
 test("stop prevents late delivery and leaves unsettled costs visible", async () => {

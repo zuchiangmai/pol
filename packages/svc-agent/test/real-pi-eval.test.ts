@@ -315,7 +315,7 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
     }
   });
 
-  test("pol.delivery onYield projects one verified AssistantEntry on draft delivery and suppresses unverified draft claims", async () => {
+  test("Pi settlement projects one verified AssistantEntry on draft delivery and suppresses unverified draft claims", async () => {
     const dir = makeTempDir("pol-eval-onyield-");
     const storage = new Storage(dir);
     const store = await AgentStore.open(agentDbPath(dir));

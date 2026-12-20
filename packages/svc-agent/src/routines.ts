@@ -346,6 +346,7 @@ export class RoutineScheduler {
     const sync = async (recover = false) => {
       if (this.disposed) return;
       const live = await harness.inspect(ctx);
+      if (this.disposed) return;
       const missing = new Map(
         this.store
           .listEnabledRoutinesInCity(this.city)
@@ -355,6 +356,7 @@ export class RoutineScheduler {
       let needsEditorial = this.editorial?.enabled === true;
       let resume = missing.size !== 0 || needsEditorial;
       for (const { record } of live.tasks) {
+        if (this.disposed) return;
         if (record.abortRequested) continue;
         if (record.kind === editorial.definition.name && asObject(record.input)?.city === this.city) {
           if (needsEditorial) needsEditorial = false;
@@ -375,6 +377,7 @@ export class RoutineScheduler {
       }
       if ((missing.size || needsEditorial) && !this.disposed) {
         const root = await harness.root(ctx);
+        if (this.disposed) return;
         await root.commit(async (tx) => {
           if (needsEditorial) await tx.createTask(editorial, { city: this.city }, background);
           for (const input of missing.values()) await tx.createTask(task, input, background);
@@ -569,7 +572,7 @@ export class RoutineScheduler {
         return { ...result, status: input ? "match:" + input.title.slice(0, 100) : "waiting" };
       }
       if (!input) return { ...result, status: "waiting" };
-      const { source, material, attachments } = input;
+      const { source, attachments } = input;
       const id = "auto-" + hashCommandInput({ city: this.city, owner: row.owner, rule: row.id, event: source.event, version: source.id });
       if (this.store.findJobByClientId(this.city, row.owner, id)) return { ...result, status: "duplicate" };
       const next = used + 1;
@@ -585,7 +588,7 @@ export class RoutineScheduler {
           plugins: [],
           uses: ["blobs", "vision"],
           ask: "Prepare one event article for my private Post drafts. Do not publish.",
-          attachments: [{ name: "session.json", mime: "application/json", text: material }, ...attachments],
+          attachments,
         },
         {
           kind: "routine",
