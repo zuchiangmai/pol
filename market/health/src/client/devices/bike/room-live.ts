@@ -104,14 +104,15 @@ const BROKEN_RELOAD_MS = 30_000;
 const probe = async (): Promise<boolean> => (await fetch(location.href, { method: "HEAD", cache: "no-store" })).ok;
 const reload = (): void => location.reload();
 
-export function keepScreen(open: () => number): () => void {
-  const loadedAt = Date.now();
+export function holdScreen(): () => void {
   let lock: WakeLockSentinel | undefined;
   let gone = false;
   const take = async (): Promise<void> => {
     if (gone || document.visibilityState !== "visible" || !("wakeLock" in navigator)) return;
     try {
-      lock = await navigator.wakeLock.request("screen");
+      const got = await navigator.wakeLock.request("screen");
+      if (gone) void got.release().catch(() => undefined);
+      else lock = got;
     } catch {
       lock = undefined;
     }
@@ -119,14 +120,22 @@ export function keepScreen(open: () => number): () => void {
   const shown = (): void => void take();
   void take();
   document.addEventListener("visibilitychange", shown);
+  return () => {
+    gone = true;
+    document.removeEventListener("visibilitychange", shown);
+    void lock?.release().catch(() => undefined);
+  };
+}
+
+export function keepScreen(open: () => number): () => void {
+  const loadedAt = Date.now();
+  const release = holdScreen();
   const daily = setInterval(() => {
     if (dueForRestart(new Date(), loadedAt, open())) void reloadWhenReachable(probe, reload);
   }, CHECK_MS);
   return () => {
-    gone = true;
     clearInterval(daily);
-    document.removeEventListener("visibilitychange", shown);
-    void lock?.release().catch(() => undefined);
+    release();
   };
 }
 

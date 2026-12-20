@@ -246,3 +246,37 @@ test("a database that fails or never answers doesn't keep a known rider from sta
   await flush(8_100);
   expect(button(silent.box, "Start test")?.disabled).toBe(false);
 });
+
+test("while riding, the page keeps the screen on and shows the VO2 max estimate building up", async () => {
+  vi.setSystemTime(NOW);
+  const request = vi.fn(async () => ({ release: async () => {} }));
+  Object.defineProperty(navigator, "wakeLock", { value: { request }, configurable: true });
+  let push: ((at: number, power: number, hr: number) => void) | undefined;
+  const { box } = await open(`s/${DEV}`, async (d) => {
+    bike(d, { open: true });
+    d.bikeLive = (_, on) => {
+      on.state({ state: "in_use", detail: null, since: NOW, open: 1 });
+      push = (at, power, hr) => on.sample({ at, power, cadence: 85, speed: 30, distance: 0, hr });
+      return () => {};
+    };
+    await d.profile.set({ birth: "1986-05" });
+    await weigh(d, 75, NOW - 86_400_000);
+  });
+  await asked(box);
+  await settle(() => !!box.querySelector(".h-vo2"));
+  expect(request).toHaveBeenCalledWith("screen");
+  expect(box.querySelector(".h-vo2 p")?.textContent).toBe("Warm up at an easy pace. The estimate starts in 03:00.");
+  let beat = 80;
+  await act(async () => {
+    for (let s = 0; s < 12 * 60; s++) {
+      const watts = s < 180 ? 80 : s < 450 ? 120 : 170;
+      beat += (60 + watts * 0.55 - beat) / 40;
+      push?.(NOW + s * 1000, watts, Math.round(beat));
+    }
+  });
+  vi.setSystemTime(NOW + 12 * 60_000);
+  await flush(5000);
+  await settle(() => box.querySelector(".h-vo2 h2")?.textContent === "VO2 max estimate so far");
+  expect(box.querySelector(".h-vo2-v b")?.textContent).toMatch(/^\d+$/);
+  Reflect.deleteProperty(navigator, "wakeLock");
+});

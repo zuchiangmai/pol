@@ -7863,6 +7863,33 @@
     },
     {
       "s": "In studies these readings are linked with heart health, but they aren’t used in the risk estimate. Watch estimates of VO2 max can be far off for one person."
+    },
+    {
+      "s": "Hold a steady pace for 3 minutes to get an estimate."
+    },
+    {
+      "s": "Ease off a little and hold a steady pace for 3 minutes."
+    },
+    {
+      "s": "Keep riding at a comfortable pace."
+    },
+    {
+      "s": "If you feel well, ride a little harder and hold it for 3 minutes."
+    },
+    {
+      "s": "If you feel well, hold an easy pace and then a moderate one, 3 minutes each."
+    },
+    {
+      "s": "Warm up at an easy pace. The estimate starts in {time}."
+    },
+    {
+      "s": "VO2 max estimate so far"
+    },
+    {
+      "s": "It updates as you ride. The ride report gives the final value."
+    },
+    {
+      "s": "This page opened after the ride started, so it counts from then. The ride report uses the whole ride."
     }
   ],
   "hall": [

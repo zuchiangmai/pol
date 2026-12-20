@@ -19,7 +19,7 @@ export const vo2Text = (v: number): string => fmt.number(v, { maximumFractionDig
 export const rideVo2 = (ride: BikeRide, rides: readonly BikeRide[], rider: Rider): Vo2Result =>
   vo2Of(ride, rides, rider.birth ? ageOf(rider.birth, ride.start_ms) : null);
 
-const whyText = (why: Vo2Why): string => {
+export const whyText = (why: Vo2Why): string => {
   switch (why) {
     case "birth":
       return t("Add your birth month to see an estimate.");

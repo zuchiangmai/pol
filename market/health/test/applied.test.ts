@@ -174,6 +174,7 @@ const READ_ARGS: Partial<Record<Op, unknown>> = {
   getSettings: { keys: ["board.panel.cvd"] },
   cvdRecord: { now: T },
   fitRides: { now: T },
+  fitBase: { now: T },
   libPackMembers: { pack: PACK },
   libSearch: { groups: [["heart"]] },
   libRead: { sha: "a".repeat(64), sec: 0 },
