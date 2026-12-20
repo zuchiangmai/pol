@@ -1075,9 +1075,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const received = eventCursor(events);
     if (agent.watch && received !== events.length) return latest;
     if (latest !== cached || (agent.watch && subscriptions.has(job))) {
-      if (!latest || !isRunning(latest)) return latest;
+      if (!latest || !needsWatch(latest)) return latest;
       const cursor = eventCursor(latest.events);
-      if (received < cursor || (received === cursor && isRunning(remote))) return latest;
+      if (received < cursor || (received === cursor && needsWatch(remote))) return latest;
     }
     if (agent.watch || !isRunning(remote)) subscriptions.cancel(job);
     const detail = await applyRemoteSnapshot(job, { ...remote, events }, false);

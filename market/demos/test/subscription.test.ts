@@ -122,19 +122,19 @@ test("a gap keeps the accepted view and reopens from its cursor before showing a
 
 test("a late approval receipt does not reopen an already completed stream", async () => {
   const { model, active, stream, streams, approve } = await setup();
-  const response = Promise.withResolvers<ValueMap>();
-  approve.mockReturnValueOnce(response.promise);
   await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
   const first = await stream(0);
   const pending = { callId: "review", tool: "ask_owner", input: '{"prompt":"Proceed?"}' };
   const review = { seq: 2, at: 2, kind: "approval_req", data: JSON.stringify(pending) };
   await first.next({ ...frame, state: "waiting_approval", pending, events: [user, review] });
-  const answer = model.commands.answer.run({ job: "1", callId: "review", choice: "Yes", allow: true });
-  await vi.waitFor(() => expect(approve).toHaveBeenCalledOnce());
-  const decision = { seq: 3, at: 3, kind: "approval_res", data: JSON.stringify({ callId: "review", allow: true }) };
-  await first.next({ ...frame, state: "done", text: "Ready", events: [decision, { seq: 4, at: 4, kind: "done", data: "{}" }] });
-  response.resolve({ job: "1", state: "queued" });
-  expect((await answer).ok).toBe(true);
+  approve.mockImplementationOnce(async () => {
+    const decision = { seq: 3, at: 3, kind: "approval_res", data: JSON.stringify({ callId: "review", allow: true }) };
+    await first.next({ ...frame, state: "done", text: "Ready", events: [decision, { seq: 4, at: 4, kind: "done", data: "{}" }] });
+    return { job: "1", state: "queued" };
+  });
+  const answer = await model.commands.answer.run({ job: "1", callId: "review", choice: "Yes", allow: true });
+  expect(approve).toHaveBeenCalledOnce();
+  expect(answer.ok).toBe(true);
   expect(active()?.state).toBe("done");
   expect(streams).toHaveLength(1);
 });
@@ -247,6 +247,32 @@ test.each(["get", "watch"])("a newer completion from %s wins when opening a runn
   expect(active()?.text).toBe("Ready");
   expect(active()?.events.map((event) => event.seq)).toEqual([1, 2]);
   expect(first.closed).toBe(true);
+});
+
+test("opening a waiting approval accepts a newer completion without restarting on duplicate or older snapshots", async () => {
+  const { model, active, stream, streams, get } = await setup();
+  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  const first = await stream(0);
+  const pending = { callId: "scope", tool: "ask_owner", input: '{"prompt":"Proceed?"}' };
+  const review = { seq: 2, at: 2, kind: "approval_req", data: JSON.stringify(pending) };
+  const waiting = { ...frame, state: "waiting_approval", pending, events: [user, review] };
+  await first.next(waiting);
+  const task = active();
+  for (const snapshot of [waiting, { ...frame, state: "done", events: [user] }]) {
+    get.mockResolvedValueOnce(snapshot);
+    await model.commands.open.run({ job: "1" });
+    expect(active()).toBe(task);
+    expect(first.closed).toBe(false);
+  }
+  const decision = { seq: 3, at: 3, kind: "approval_res", data: JSON.stringify({ callId: "scope", allow: true }) };
+  const done = { seq: 4, at: 4, kind: "done", data: "{}" };
+  get.mockResolvedValueOnce({ ...frame, state: "done", text: "Ready", events: [user, review, decision, done] });
+  await model.commands.open.run({ job: "1" });
+  expect(active()).toMatchObject({ state: "done", text: "Ready" });
+  expect(active()?.pending).toBeUndefined();
+  expect(active()?.events.map((event) => event.seq)).toEqual([1, 2, 3, 4]);
+  expect(first.closed).toBe(true);
+  expect(streams).toHaveLength(1);
 });
 
 test("a one-shot read cannot move a live stream past a missing event", async () => {
