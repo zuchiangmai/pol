@@ -262,7 +262,10 @@ test("direct messages refresh tools in the same writing conversation without cha
   });
   expect(store.getBotHead(city, me, bot)?.homeJobId).toBe(home.job);
   expect(tools.at(-1)).toEqual(expect.arrayContaining(["pol_search_records", "pol_event_materials"]));
-  const events = store.eventsAfter(next.data.job, 0);
+  const ref = store.eventsAfter(next.data.job, 0).find((event) => event.kind === "tool_result");
+  expect(ref?.data).not.toContain(topics[0]);
+  expect(JSON.parse(ref?.data ?? "{}")).toMatchObject({ durableConversation: expect.any(Number), entryId: expect.any(Number) });
+  const { events } = await runner.get(me, next.data.job);
   expect(events.find((event) => event.kind === "tool_result")?.data).toContain(topics[0]);
   for (const disabled of [true, false]) {
     await signed.commands.configure.run({ disabledPlugins: disabled ? ["archive"] : [] });

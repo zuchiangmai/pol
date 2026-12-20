@@ -93,7 +93,9 @@ test.each([
     ai: { main, fallbacks: [{ provider: "openrouter", model: "google/gemini-4-neon" }] },
   });
   const active = { ...req, signal: controller.signal, turnRoutes: new Map() };
-  await expect(hub.chat(active)).rejects.toBe(controller.signal.reason);
+  const reason = await hub.chat(active).catch((error) => error);
+  expect(controller.signal.aborted).toBe(true);
+  expect(reason).toBe(controller.signal.reason);
   await expect(hub.chat(active)).rejects.toBe(controller.signal.reason);
   expect(seen).toHaveLength(1);
   expect(seen[0]?.aborted).toBe(true);
@@ -121,7 +123,9 @@ test.each([0, 120])("a cancelled direct chat settles %i without emitting stale t
         return spent ? complete(spent / 1e6) : Response.json({ error: { message: "unsupported thinking" } }, { status: 400 });
       },
     });
-  await expect(send()).rejects.toBe(controller.signal.reason);
+  const reason = await send().catch((error) => error);
+  expect(controller.signal.aborted).toBe(true);
+  expect(reason).toBe(controller.signal.reason);
   await expect(send()).rejects.toBe(controller.signal.reason);
   expect(calls).toBe(1);
   expect(ai.history(payer).items).toHaveLength(1);

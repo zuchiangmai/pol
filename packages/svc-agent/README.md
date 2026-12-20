@@ -30,9 +30,15 @@ Pi, personal memory, conversation history, the scheduler and model routing run o
 
 A conversation checkpoint can refer to an earlier file archive or explicitly record that it has never needed one. Pi requests a remote workspace on the first file or command operation. Material processing that needs files can also request one before the first model call. A missing or damaged required archive must never turn into a blank workspace. With a model connection and no computer key, eligible users can still chat and use authorized host tools on the new store format.
 
+### Conversation history
+
+Pi owns model replies, tool arguments, top-level tool results and sleeping tasks. The service reads each referenced entry in the scope of its job, city and owner. Use `runner.get` or `store.transcript` to read a conversation. Raw event rows contain internal Pi references. Private memory tools expose a summary, and nested calls without a model entry keep their result in the service event.
+
+Pol keeps one ordered set of host events for requests, approvals, deliveries and outcomes. Jobs and checkpoints refer to those events by local sequence number. Private approval input and edited parameters stay private until Pi consumes the decision. A restart resends an outstanding decision to the same task and signal key. Pi handles duplicate delivery. The host uses `p-queue` to limit admissions across the city and per payer. A sleeping approval releases its slot.
+
 ### Rollout and recovery
 
-Use the compatibility release from #877 as the minimum rollback target before changing the store format. Cities default to `POL_AGENT_CHECKPOINTS=upgrade`, which changes the checkpoint column in one transaction on startup. Stop writers and take a consistent backup of the full storage root, including host.sqlite and its WAL, Pi durable databases, agent-inputs, agent-checkpoints, and referenced blobs. Test restore on an isolated copy with providers disabled. Check an existing conversation, one with files, a waiting approval and a new chat.
+Older releases can read the old inline history. They cannot reconstruct newer entries that use Pi and event references. Keep the current reader when reverting application changes after the first new writes. A binary rollback alone can leave new history unreadable. Cities default to `POL_AGENT_CHECKPOINTS=upgrade`, which changes the checkpoint column in one transaction on startup. Stop writers and take a consistent backup of the full storage root, including host.sqlite and its WAL, Pi durable databases, agent-inputs, agent-checkpoints, and referenced blobs. Test restore on an isolated copy with providers disabled. Check an existing conversation, one with files, a waiting approval and a new chat.
 
 Set `POL_AGENT_CHECKPOINTS=initialize` to use references only for a new checkpoint table while preserving an existing table, or `POL_AGENT_CHECKPOINTS=preserve` to retain the current format on startup. Upgrading retains existing snapshots and prevents earlier binaries from writing incompatible state. The compatibility release can read and write both formats. Setting `preserve` does not downgrade an upgraded database. Do not mix writers or replay pending external actions. Restoring a pre-upgrade backup discards later writes.
 

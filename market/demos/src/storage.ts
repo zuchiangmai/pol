@@ -1,5 +1,5 @@
 import { hashCommandInput } from "@pol/app-kit";
-import type { ValueMap } from "@pol/zu";
+import { isValueMap, type ValueMap } from "@pol/zu";
 import { cleanPluginsList, inferBotIdForTask } from "./bots.ts";
 import {
   type AgentRoleId,
@@ -57,12 +57,8 @@ export async function raceClockPause<T>(
   return Promise.race([work.then((value) => ({ ok: true as const, value })), timer]);
 }
 
-export function lastPositiveSeq(events: readonly DemosEventItem[]): number {
-  let max = 0;
-  for (const ev of events) {
-    if (ev.seq > max) max = ev.seq;
-  }
-  return max;
+export function eventCursor(events?: readonly { readonly seq: number | bigint }[]): number {
+  return Number(events?.at(-1)?.seq ?? 0);
 }
 
 export function needsRemoteHydration(task: DemosTaskDetail, remoteDeliverableCount?: number, remoteCheckpointCount?: number): boolean {
@@ -155,7 +151,7 @@ export function parseDeliverableList(raw: unknown): DemosDeliverable[] {
   return out;
 }
 
-export function parseQuestion(raw: unknown): DemosQuestion | undefined {
+function parseQuestion(raw: unknown): DemosQuestion | undefined {
   if (!isPlainRecord(raw)) return undefined;
   const callId = typeof raw.callId === "string" ? raw.callId.trim() : "";
   const prompt = typeof raw.prompt === "string" ? raw.prompt.trim() : "";
@@ -166,7 +162,7 @@ export function parseQuestion(raw: unknown): DemosQuestion | undefined {
   return { callId, prompt, options };
 }
 
-export function parsePending(raw: unknown): DemosPending | undefined {
+function parsePending(raw: unknown): DemosPending | undefined {
   if (!isPlainRecord(raw)) return undefined;
   const callId = typeof raw.callId === "string" ? raw.callId.trim() : "";
   const tool = typeof raw.tool === "string" ? raw.tool.trim() : "";
@@ -174,22 +170,39 @@ export function parsePending(raw: unknown): DemosPending | undefined {
   return { callId, tool, input: typeof raw.input === "string" ? raw.input : "{}" };
 }
 
-function parseEventList(raw: unknown): DemosEventItem[] {
-  if (!Array.isArray(raw)) return [];
-  const out: DemosEventItem[] = [];
+export function taskEvents(raw: unknown, existing: readonly DemosEventItem[] = []): readonly DemosEventItem[] {
+  if (!Array.isArray(raw) || !raw.length) return existing;
+  const after = eventCursor(existing);
+  const bySeq = new Map<number, DemosEventItem>();
   for (const item of raw) {
     if (!isPlainRecord(item)) continue;
-    const seq = Number(item.seq ?? 0);
-    const kind = typeof item.kind === "string" ? item.kind : "";
-    if (!Number.isFinite(seq) || !kind) continue;
-    out.push({
-      seq: Math.trunc(seq),
-      kind,
-      at: Number(item.at ?? 0),
-      data: typeof item.data === "string" ? item.data : "{}",
-    });
+    const seq = Number(item.seq);
+    if (!Number.isSafeInteger(seq) || seq <= after || typeof item.kind !== "string" || !item.kind) continue;
+    bySeq.set(seq, { seq, kind: item.kind, at: Number(item.at ?? 0), data: typeof item.data === "string" ? item.data : "{}" });
   }
-  return out.sort((a, b) => a.seq - b.seq);
+  return bySeq.size ? [...existing, ...[...bySeq.values()].sort((a, b) => a.seq - b.seq)] : existing;
+}
+
+export function taskFields(input: Readonly<Record<string, unknown>>, cityDid: string, existing?: DemosTaskDetail) {
+  const owner = (typeof input.owner === "string" && input.owner.trim()) || existing?.owner || cityDid;
+  const scope: DemosScope =
+    input.scope === "self" || (input.scope === undefined && owner && cityDid && owner !== cityDid) ? "self" : (existing?.scope ?? "city");
+  const role: AgentRoleId = isAgentRole(input.role) ? input.role : (existing?.role ?? "general");
+  const bot = inferBotIdForTask(role, typeof input.bot === "string" ? input.bot : existing?.bot);
+  const state = typeof input.state === "string" ? input.state : "done";
+  const pending = state === "waiting_approval" ? parsePending(input.pending) : undefined;
+  const question = state === "waiting_approval" ? parseQuestion(input.question) : undefined;
+  return {
+    owner,
+    scope,
+    role,
+    bot,
+    state,
+    steps: Number(input.steps ?? existing?.steps ?? 0),
+    tokens: Number(input.tokens ?? existing?.tokens ?? 0),
+    ...(pending ? { pending } : {}),
+    ...(question && (!pending || (pending.tool === "ask_owner" && pending.callId === question.callId)) ? { question } : {}),
+  };
 }
 
 export function parseStoredTask(key: string, value: ValueMap, cityDid: string): DemosTaskDetail | undefined {
@@ -197,40 +210,25 @@ export function parseStoredTask(key: string, value: ValueMap, cityDid: string): 
   const rawAsk = typeof value.ask === "string" ? value.ask : "";
   const ask = stripStandingInstructionsPrefix(rawAsk);
   if (!job || !ask) return undefined;
-  const rawOwner = typeof value.owner === "string" ? value.owner.trim() : "";
-  const owner = rawOwner || cityDid;
-  const personal = value.scope === "self" || (value.scope === undefined && owner !== "" && cityDid !== "" && owner !== cityDid);
-  const scope: DemosScope = personal ? "self" : "city";
-  const role: AgentRoleId = isAgentRole(value.role) ? value.role : "general";
-  const bot = inferBotIdForTask(role, typeof value.bot === "string" ? value.bot : undefined);
-  const question = parseQuestion(value.question);
-  const pending = parsePending(value.pending);
-  const events = parseEventList(value.events);
+  const fields = taskFields(value, cityDid);
+  const events = taskEvents(value.events);
   const summaryOnly =
     value.summaryOnly === true ||
     (!events.length &&
       !value.text &&
       !value.error &&
       !value.stopReason &&
-      !pending &&
-      !question &&
+      !fields.pending &&
+      !fields.question &&
       ![value.deliverables, value.plan, value.checkpoints].some((items) => Array.isArray(items) && items.length > 0));
   return {
     job,
-    bot,
-    owner,
-    scope,
-    role,
-    state: typeof value.state === "string" ? value.state : "done",
+    ...fields,
     ask,
-    steps: Number(value.steps ?? 0),
-    tokens: Number(value.tokens ?? 0),
     ...(typeof value.postDraftId === "string" ? { postDraftId: value.postDraftId } : {}),
     ...(typeof value.text === "string" ? { text: value.text } : {}),
     ...(typeof value.stopReason === "string" && value.stopReason ? { stopReason: value.stopReason } : {}),
     ...(typeof value.error === "string" && value.error ? { error: value.error } : {}),
-    ...(pending ? { pending } : {}),
-    ...(question ? { question } : {}),
     plan: parsePlanList(value.plan),
     checkpoints: parseCheckpointList(value.checkpoints),
     deliverables: parseDeliverableList(value.deliverables),
@@ -258,55 +256,10 @@ function recentEvents(events: readonly DemosEventItem[]): readonly DemosEventIte
 }
 
 export function serializeTask(task: DemosTaskDetail): ValueMap {
-  return {
-    historyVersion: HISTORY_VERSION,
-    job: task.job,
-    bot: task.bot,
-    owner: task.owner,
-    scope: task.scope,
-    role: task.role,
-    state: task.state,
-    ask: task.ask,
-    ...(task.postDraftId ? { postDraftId: task.postDraftId } : {}),
-    ...(task.summaryOnly ? { summaryOnly: true } : {}),
-    steps: task.steps,
-    tokens: task.tokens,
-    ...(task.text !== undefined ? { text: task.text } : {}),
-    ...(task.stopReason !== undefined ? { stopReason: task.stopReason } : {}),
-    ...(task.error !== undefined ? { error: task.error } : {}),
-    ...(task.pending !== undefined ? { pending: { ...task.pending } } : {}),
-    ...(task.question !== undefined ? { question: { ...task.question, options: [...task.question.options] } } : {}),
-    plan: task.plan.map((st) => ({ title: st.title, status: st.status })),
-    checkpoints: task.checkpoints.map((c) => ({
-      seq: c.seq,
-      label: c.label,
-      createdAt: c.createdAt,
-      bytes: c.bytes,
-    })),
-    deliverables: task.deliverables.map((d) => ({
-      id: d.id,
-      kind: d.kind,
-      title: d.title,
-      summary: d.summary,
-      body: d.body,
-      createdAt: d.createdAt,
-      blobs: d.blobs.map((b) => ({
-        path: b.path,
-        cid: b.cid,
-        mime: b.mime,
-        size: b.size,
-        ...(b.alt !== undefined ? { alt: b.alt } : {}),
-      })),
-    })),
-    events: recentEvents(task.events).map((ev) => ({
-      seq: ev.seq,
-      kind: ev.kind,
-      at: ev.at,
-      data: ev.data,
-    })),
-    createdAt: task.createdAt,
-    updatedAt: task.updatedAt,
-  };
+  const { timing, draftText, unread, accessError, ...saved } = task;
+  const record = { ...saved, historyVersion: HISTORY_VERSION, events: recentEvents(task.events) };
+  if (!isValueMap(record)) throw new Error("Couldn’t save changes. Try again.");
+  return record;
 }
 
 export function toSummary(detail: DemosTaskDetail): DemosTaskSummary {

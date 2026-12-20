@@ -3,10 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { AssistantEntry, type ConversationId, type DocumentId, type EntryId, UserEntry } from "@earendil-works/pi-durable";
+import { AssistantEntry, type ConversationId, type DocumentId, type EntryId, ToolResultEntry, UserEntry } from "@earendil-works/pi-durable";
 import { expect, test } from "vitest";
 import { PolSessionMetaDoc } from "../src/pi-extensions.ts";
-import { AgentStore, agentDbPath } from "../src/store.ts";
+import { AgentStore, agentDbPath, type DeliverableItem, type PlanStepItem, parsePending } from "../src/store.ts";
 
 const start = { city: "city", asker: "owner", ask: "First ask", slot: "main", think: false, now: 1 };
 const input = { kind: "post_article", body: { blocks: [{ text: "Native draft" }] } };
@@ -23,6 +23,7 @@ test("Pi is the sole assistant and tool input ledger across restart, restore and
   const id = await pi.mintId<DocumentId>();
   const userId = await pi.mintId<EntryId>();
   const entryId = await pi.mintId<EntryId>();
+  const resultId = await pi.mintId<EntryId>();
   const textRef = { conversationId, entryId };
   await pi.commit(
     [
@@ -74,6 +75,28 @@ test("Pi is the sole assistant and tool input ledger across restart, restore and
             ],
           },
         },
+        {
+          type: "entry",
+          value: {
+            id: resultId,
+            conversationId,
+            kind: ToolResultEntry.kind,
+            model: [
+              {
+                role: "toolResult",
+                toolCallId: "draft",
+                toolName: "deliver_draft",
+                isError: false,
+                timestamp: 4,
+                content: [
+                  { type: "text", text: JSON.stringify({ title: "Native result" }) },
+                  { type: "text", text: "<harness>private diagnostics</harness>" },
+                ],
+              },
+            ],
+            data: { diagnostics: [{ severity: "info", message: "private diagnostics" }] },
+          },
+        },
       ],
     ],
     () => {},
@@ -84,13 +107,14 @@ test("Pi is the sole assistant and tool input ledger across restart, restore and
   store.appendEvent(job.id, "assistant", ref, 3);
   store.appendEvent(job.id, "tool_call", { ...ref, tool: "deliver_draft", callId: "draft" }, 4);
   store.appendEvent(job.id, "tool_call", { ...ref, tool: "pol_personal_memory", callId: "mem" }, 5);
+  store.appendEvent(job.id, "tool_result", { ...ref, entryId: resultId, tool: "deliver_draft", callId: "draft", published: true }, 6);
   store.saveCheckpointState(job.id, 1, { plan: [], deliverables: [], textRef, workspaceArchive: false });
   store.updateJob(job.id, { text: textRef, conversationId, updatedAt: 6 });
   const raw = new DatabaseSync(path, { readOnly: true });
   try {
     expect(raw.prepare("select ask, text from agent_jobs").get()).toEqual({ ask: "", text: null });
     const events = raw.prepare("select payload_json from agent_events").all();
-    expect(JSON.stringify(events)).not.toMatch(/Native answer|Native draft|Private/);
+    expect(JSON.stringify(events)).not.toMatch(/Native answer|Native draft|Native result|Private/);
     expect(JSON.stringify(raw.prepare("select snapshot_v2_json from agent_checkpoint_states").get())).not.toContain("Native answer");
   } finally {
     raw.close();
@@ -110,11 +134,13 @@ test("Pi is the sole assistant and tool input ledger across restart, restore and
     { text: "Native answer", entryId },
     { tool: "deliver_draft", callId: "draft", input },
     { tool: "pol_personal_memory", callId: "mem", input: {} },
+    { tool: "deliver_draft", callId: "draft", result: { title: "Native result" } },
   ]);
   expect((await cold.transcript(current, 2)).events.map((e) => [e.seq, e.at])).toEqual([
     [3, 3],
     [4, 4],
     [5, 5],
+    [6, 6],
   ]);
   expect(await cold.draftAttempts(job.id)).toEqual([result.events[3]]);
   cold.appendEvent(job.id, "routine", {}, 7);
@@ -135,8 +161,10 @@ test("Pi is the sole assistant and tool input ledger across restart, restore and
   await expect(cold.transcript({ ...current, textRef: { conversationId, entryId: userId } }, 6)).rejects.toThrow(
     /Assistant reply unavailable/,
   );
-  cold.appendEvent(job.id, "assistant", { ...ref, entryId: "123" }, 10);
-  await expect(cold.transcript(current, 6)).rejects.toThrow(/Invalid conversation reference/);
+  cold.appendEvent(job.id, "tool_result", { ...ref, entryId: resultId, tool: "different", callId: "draft" }, 10);
+  await expect(cold.transcript(current, 7)).rejects.toThrow(/Tool result unavailable/);
+  cold.appendEvent(job.id, "assistant", { ...ref, entryId: "123" }, 11);
+  await expect(cold.transcript(current, 8)).rejects.toThrow(/Invalid conversation reference/);
 });
 
 test("observers see only committed changes to their job and unsubscribe synchronously", () => {
@@ -167,4 +195,190 @@ test("observers see only committed changes to their job and unsubscribe synchron
   } finally {
     store.close();
   }
+});
+
+test("approval, plan and deliveries survive a cold restore from job-local event references", ({ onTestFinished }) => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-control-ledger-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const path = agentDbPath(dir);
+  const legacy = new AgentStore(path);
+  const plan: PlanStepItem[] = [{ title: "Design a poster", status: "done" }];
+  const item: DeliverableItem = {
+    id: "poster",
+    kind: "report",
+    title: "First version",
+    summary: "Ready",
+    body: "Unique result",
+    createdAt: 2,
+  };
+  const previous = legacy.createJob({ ...start, plan, deliverables: [item] }).job;
+  const pending = { callId: "owner", tool: "ask_owner", input: JSON.stringify({ prompt: "Accept?", options: ["Yes"] }) };
+  const question = { callId: "owner", prompt: "Accept?", options: ["Yes"] };
+  legacy.appendEvent(previous.id, "approval_req", { ...pending, question }, 2);
+  legacy.updateJob(previous.id, { state: "waiting_approval", pending, question, updatedAt: 2 });
+  legacy.saveCheckpointState(previous.id, 1, { plan, deliverables: [item], workspaceArchive: true });
+  legacy.close();
+  const raw = new DatabaseSync(path);
+  onTestFinished(() => raw.close());
+  raw.exec(
+    "alter table agent_jobs drop column approval_seq; alter table agent_jobs drop column approval_input; alter table agent_jobs drop column ask_seq",
+  );
+  const store = new AgentStore(path);
+  onTestFinished(() => store.close());
+  expect(store.getJob(previous.id)).toMatchObject({ plan, deliverables: [item], pending, question });
+  expect(store.approvalEvents(previous.id).map((e) => e.kind)).toEqual(["approval_req"]);
+  store.appendEvent(previous.id, "approval_res", { callId: pending.callId, allow: true }, 3);
+  expect(store.approvalEvents(previous.id).map((e) => e.kind)).toEqual(["approval_req", "approval_res"]);
+  store.appendEvent(previous.id, "done", {}, 3);
+  expect(store.approvalEvents(previous.id)).toEqual([]);
+  expect(store.getCheckpointState(previous.id, 1)).toMatchObject({ plan, deliverables: [item] });
+  const { job } = store.createJob(start);
+  store.savePlan(job.id, plan, 2);
+  store.addDeliverable(job.id, item, 3);
+  store.saveCheckpointState(job.id, 1, { plan, deliverables: [item], workspaceArchive: false, workspaceSeq: null });
+  store.parkApproval(job.id, 11, pending, undefined, 4);
+  expect(JSON.parse(store.eventsAfter(job.id, 3)[0]?.data ?? "{}")).toEqual({ ...pending, question });
+  expect(
+    JSON.parse(String(raw.prepare("select payload_json from agent_events where job_id=? and seq=4").get(job.id)?.payload_json)),
+  ).toEqual(pending);
+  expect(store.getJob(job.id)).toMatchObject({
+    state: "waiting_approval",
+    pendingTaskId: 11,
+    pending,
+    question,
+    plan,
+    deliverables: [item],
+  });
+  expect(
+    raw.prepare("select pending_json,question_json,approval_seq,plan_json,deliverables_json from agent_jobs where id=?").get(job.id),
+  ).toEqual({ pending_json: null, question_json: null, approval_seq: 4, plan_json: "2", deliverables_json: "[3]" });
+  expect(JSON.stringify(raw.prepare("select snapshot_v2_json from agent_checkpoint_states where job_id=?").get(job.id))).not.toMatch(
+    /Design a poster|Unique result/,
+  );
+  const privateJob = store.createJob(start).job;
+  const secret = { callId: "mem", signalCallId: "signal", tool: "personal_memory", input: JSON.stringify({ text: "Private contents" }) };
+  store.parkApproval(privateJob.id, 12, secret, undefined, 5);
+  expect(JSON.stringify(store.eventsAfter(privateJob.id, 0))).not.toContain("Private contents");
+  store.close();
+  const cold = new AgentStore(path);
+  onTestFinished(() => cold.close());
+  expect(cold.getJob(privateJob.id)?.pending).toEqual(secret);
+  expect(cold.getJob(job.id)).toMatchObject({ pending, question, plan, deliverables: [item] });
+  cold.updateJob(job.id, { pending: null, question: null, state: "running", updatedAt: 6 });
+  expect(cold.getJob(job.id)?.pending).toBeUndefined();
+  expect(cold.getJob(job.id)?.question).toBeUndefined();
+  cold.addDeliverable(job.id, { ...item, id: "second", body: "New result" }, 7);
+  cold.savePlan(job.id, [], 8);
+  const snapshot = cold.getCheckpointState(job.id, 1);
+  if (!snapshot) throw new Error("Missing checkpoint");
+  expect(snapshot).toMatchObject({ plan, deliverables: [item] });
+  cold.updateJob(job.id, { plan: snapshot.plan, deliverables: snapshot.deliverables, updatedAt: 9 });
+  expect(cold.getJob(job.id)).toMatchObject({ plan, deliverables: [item] });
+  expect(raw.prepare("select plan_json,deliverables_json from agent_jobs where id=?").get(job.id)).toEqual({
+    plan_json: "2",
+    deliverables_json: "[3]",
+  });
+});
+
+test("an accepted override is scoped to the native wait until wake, while ordinary history keeps the proposed input", ({
+  onTestFinished,
+}) => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-approval-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const path = agentDbPath(dir);
+  const store = new AgentStore(path);
+  onTestFinished(() => store.close());
+  const { job } = store.createJob(start);
+  const draft = { title: "Original", body: "Proposal" };
+  const proposal = { callId: "review", tool: "propose_draft", input: JSON.stringify({ draft }) };
+  const override = JSON.stringify({ draft: { title: "Accepted", body: "Private override" } });
+  store.appendEvent(job.id, "done", {}, 2);
+  store.updateJob(job.id, { ask: "Follow up", updatedAt: 3 });
+  store.appendEvent(job.id, "user", { text: "Follow up" }, 3);
+  store.appendEvent(job.id, "user", { text: "Separate input" }, 4);
+  store.parkApproval(job.id, 30, proposal, undefined, 5);
+  store.appendEvent(job.id, "approval_res", { callId: proposal.callId, tool: proposal.tool, allow: true }, 6);
+  store.updateJob(job.id, { state: "queued", pending: null, approvalInput: override, updatedAt: 6 });
+  const secret = store.createJob(start).job;
+  const memory = { callId: "new", signalCallId: "signal", tool: "personal_memory", input: JSON.stringify({ text: "Secret proposal" }) };
+  store.parkApproval(secret.id, 31, memory, '{"action":"save"}', 7);
+  store.appendEvent(secret.id, "approval_res", { callId: memory.callId, tool: memory.tool, allow: true }, 8);
+  store.updateJob(secret.id, { state: "queued", pending: null, updatedAt: 8 });
+  store.close();
+  const cold = new AgentStore(path);
+  onTestFinished(() => cold.close());
+  const db = new DatabaseSync(path, { readOnly: true });
+  onTestFinished(() => db.close());
+  expect(db.prepare("select ask,ask_seq from agent_jobs where id=?").get(job.id)).toEqual({ ask: "", ask_seq: 3 });
+  expect(cold.getJob(job.id)?.ask).toBe("Follow up");
+  expect(cold.approvalEvents(job.id).map((e) => e.kind)).toEqual(["approval_req", "approval_res"]);
+  expect(JSON.parse(cold.eventsAfter(job.id, 4)[0]?.data ?? "{}")).toEqual({ ...proposal, draft });
+  expect(parsePending(cold.approvalEvents(job.id)[0]?.data ?? null)).toEqual({ ...proposal, input: override });
+  expect(parsePending(cold.approvalEvents(secret.id)[0]?.data ?? null)).toEqual(memory);
+  for (const id of [job.id, secret.id]) {
+    expect(JSON.stringify(cold.eventsAfter(id, 0))).not.toMatch(/Private override|Secret proposal/);
+    expect(cold.getJob(id)?.pending).toBeUndefined();
+    cold.updateJob(id, { pendingTaskId: null, updatedAt: 9 });
+    expect(cold.approvalEvents(id)).toEqual([]);
+    expect(db.prepare("select approval_input from agent_jobs where id=?").get(id)).toEqual({ approval_input: null });
+  }
+});
+
+test("a crash between accepting and signalling wakes only the matching, unsettled native task", () => {
+  const store = new AgentStore(":memory:");
+  try {
+    const startApproval = () => {
+      const { job } = store.createJob(start);
+      store.parkApproval(job.id, 21, { callId: "review", signalCallId: "native", tool: "publish_city_notice", input: "{}" }, undefined, 2);
+      store.updateJob(job.id, { state: "queued", pending: null, updatedAt: 3 });
+      store.updateJob(job.id, { state: "running", updatedAt: 4 });
+      return job.id;
+    };
+    const awaiting = startApproval();
+    const settled = startApproval();
+    const wrong = startApproval();
+    for (const id of [awaiting, settled, wrong]) {
+      store.appendEvent(id, "approval_res", { callId: id === wrong ? "other" : "review", tool: "publish_city_notice", allow: true }, 5);
+    }
+    store.appendEvent(settled, "tool_result", { tool: "publish_city_notice", callId: "native" }, 6);
+    store.recoverRunning(start.city, 7);
+    expect(store.getJob(awaiting)).toMatchObject({ state: "queued", pendingTaskId: 21 });
+    expect(store.approvalEvents(awaiting).map((e) => e.kind)).toEqual(["approval_req", "approval_res"]);
+    expect(store.approvalEvents(settled)).toEqual([]);
+    expect(store.approvalEvents(wrong)).toEqual([]);
+    expect(store.getJob(wrong)?.state).toBe("stopped");
+  } finally {
+    store.close();
+  }
+});
+
+test("a single commit exposes the terminal event and job together and a new turn clears the reference", ({ onTestFinished }) => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-outcome-"));
+  const path = agentDbPath(dir);
+  const store = new AgentStore(path);
+  const raw = new DatabaseSync(path, { readOnly: true });
+  onTestFinished(() => {
+    raw.close();
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const { job } = store.createJob(start);
+  const changes: unknown[] = [];
+  const unsubscribe = store.onChange(job.id, () => {
+    const current = store.getJob(job.id);
+    changes.push([current?.state, current?.stopReason, current?.error, store.eventsAfter(job.id, 0).at(-1)?.kind]);
+  });
+  store.finishJob(job.id, { state: "failed", word: "busy", error: "Interrupted" }, 2);
+  unsubscribe();
+  expect(changes).toEqual([["failed", "Interrupted", "Interrupted", "error"]]);
+  expect(raw.prepare("select error,stop_reason,outcome_seq from agent_jobs where id=?").get(job.id)).toEqual({
+    error: null,
+    stop_reason: null,
+    outcome_seq: 2,
+  });
+  store.updateJob(job.id, { state: "queued", updatedAt: 3 });
+  expect(store.getJob(job.id)?.error).toBeUndefined();
+  expect(store.getJob(job.id)?.stopReason).toBeUndefined();
+  store.finishJob(job.id, { state: "stopped", reason: "Cancelled" }, 4);
+  expect(store.getJob(job.id)).toMatchObject({ state: "stopped", stopReason: "Cancelled" });
 });

@@ -1,5 +1,3 @@
-import type { AssistantMessage, AssistantMessageEvent } from "@earendil-works/pi-ai";
-import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { REASONING_MODEL_MAX_TOKENS, resolveCompletionMaxTokens } from "rakazo-context";
 import { SvcFailure } from "./provider.ts";
 import { asObject, ProviderError } from "./svc-kit.ts";
@@ -94,17 +92,14 @@ function isBrokenHttp2SessionError(error: unknown, depth = 0): boolean {
   return isBrokenHttp2SessionError(record.cause, depth + 1);
 }
 
-export interface StreamIdleWatchdog {
+interface StreamIdleWatchdog {
   readonly signal: AbortSignal;
-  isTimedOut(): boolean;
   ping(): void;
-  wrap(stream: AssistantMessageEventStream): AssistantMessageEventStream;
   dispose(): void;
 }
 
-export function modelStreamIdleWatchdog(upstream?: AbortSignal, idleTimeoutMs = modelStreamIdleTimeoutMs()): StreamIdleWatchdog {
+function modelStreamIdleWatchdog(upstream?: AbortSignal, idleTimeoutMs = modelStreamIdleTimeoutMs()): StreamIdleWatchdog {
   const controller = new AbortController();
-  let timedOut = false;
   let disposed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -117,7 +112,6 @@ export function modelStreamIdleWatchdog(upstream?: AbortSignal, idleTimeoutMs = 
     timer = setTimeout(() => {
       timer = undefined;
       if (controller.signal.aborted) return;
-      timedOut = true;
       controller.abort(new Error(MODEL_STREAM_IDLE_TIMEOUT_MESSAGE));
     }, idleTimeoutMs);
     timer.unref?.();
@@ -136,45 +130,7 @@ export function modelStreamIdleWatchdog(upstream?: AbortSignal, idleTimeoutMs = 
     arm();
   };
 
-  const describeTimeout = (message: AssistantMessage): AssistantMessage =>
-    timedOut && message.stopReason === "aborted"
-      ? {
-          ...message,
-          stopReason: "error",
-          errorMessage: MODEL_STREAM_IDLE_TIMEOUT_MESSAGE,
-        }
-      : message;
-
-  const rewrite = (event: AssistantMessageEvent): AssistantMessageEvent => {
-    if (event.type !== "error") return event;
-    const error = describeTimeout(event.error);
-    return error === event.error ? event : { type: "error", reason: "error", error };
-  };
-
-  return {
-    signal: controller.signal,
-    isTimedOut: () => timedOut,
-    ping,
-    dispose,
-    wrap(inner) {
-      class Watched extends AssistantMessageEventStream {
-        override async *[Symbol.asyncIterator](): AsyncGenerator<AssistantMessageEvent> {
-          try {
-            for await (const event of inner) {
-              ping();
-              yield rewrite(event);
-            }
-          } finally {
-            dispose();
-          }
-        }
-        override result(): Promise<AssistantMessage> {
-          return inner.result().then(describeTimeout).finally(dispose);
-        }
-      }
-      return new Watched();
-    },
-  };
+  return { signal: controller.signal, ping, dispose };
 }
 
 const NULL_BODY_STATUSES = new Set([204, 205, 304]);
@@ -273,18 +229,9 @@ function wrapResponseBody(
 
 export function adaptJsonProxyResponseToSse(
   response: Response,
-  text: string,
-  expectedApi?: "openai-completions" | "anthropic-messages",
+  parsed: Record<string, unknown>,
+  expectedApi: "openai-completions" | "anthropic-messages",
 ): Response | undefined {
-  let rawParsed: unknown;
-  try {
-    rawParsed = JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-  const parsed = asObject(rawParsed);
-  if (!parsed) return undefined;
-
   let sseText: string | undefined;
   if (expectedApi !== "anthropic-messages" && Array.isArray(parsed.choices)) {
     const first = asObject(parsed.choices[0]);
@@ -315,10 +262,7 @@ export function adaptJsonProxyResponseToSse(
       ],
     };
     sseText = `data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`;
-  } else if (
-    expectedApi === "anthropic-messages" ||
-    (expectedApi === undefined && (Array.isArray(parsed.content) || parsed.type === "message"))
-  ) {
+  } else if (expectedApi === "anthropic-messages") {
     const usage = asObject(parsed.usage) ?? {};
     const events: string[] = [];
     const push = (event: string, payload: Record<string, unknown>) => events.push(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);

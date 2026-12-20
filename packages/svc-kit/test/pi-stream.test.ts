@@ -304,3 +304,72 @@ test("callAnthropic adapts non-SSE Anthropic JSON proxy responses with thinking,
     "done",
   ]);
 });
+
+test("a proxy can split empty heartbeats and the last [DONE] across transport reads", async () => {
+  const chunks = ["da", 'ta: \r\n\r\ndata: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: ', "\n\ndata: [DO", "NE]\n\n"];
+  const answer = await callOpenAiCompatible({
+    providerId: "openrouter",
+    providerLabel: "OpenRouter",
+    baseUrl: "https://example.invalid",
+    model: "openai/gpt-5.4",
+    key: "demo",
+    timeoutMs: 1_000,
+    req: { messages: [{ role: "user", content: "Hello" }], liveDraft: true, onDelta: () => {} },
+    fetcher: async () => makeTimedSseResponse(chunks.map((data) => ({ waitMs: 0, data }))),
+  });
+  expect(answer.text).toBe("ok");
+});
+
+test("an error split across transport reads keeps its upstream status", async () => {
+  const chunks = [
+    'data: {"choices":[{"delta":{"reasoning_content":"thinking"}}]}\n\ndata: {"err',
+    'or":{"code":429,',
+    '"message":"busy"}}\n\n',
+  ];
+  await expect(
+    callOpenAiCompatible({
+      providerId: "openrouter",
+      providerLabel: "OpenRouter",
+      baseUrl: "https://example.invalid",
+      model: "openai/gpt-5.4",
+      key: "demo",
+      timeoutMs: 1_000,
+      req: { messages: [{ role: "user", content: "Hello" }], onPiAiEvent: () => {} },
+      fetcher: async () => makeTimedSseResponse(chunks.map((data) => ({ waitMs: 0, data }))),
+    }),
+  ).rejects.toMatchObject({ status: 429, said: "busy" });
+});
+
+test("failure of a draft consumer releases an idle upstream stream", async () => {
+  let ended = false;
+  await expect(
+    callOpenAiCompatible({
+      providerId: "openai",
+      providerLabel: "OpenAI",
+      baseUrl: "https://example.invalid",
+      model: "gpt-5.4",
+      key: "demo",
+      timeoutMs: 1000,
+      req: {
+        messages: [{ role: "user", content: "Hello" }],
+        liveDraft: true,
+        onDelta: () => {
+          throw new Error("closed");
+        },
+      },
+      fetcher: async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(c) {
+              c.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"ok"}}]}\n\n'));
+            },
+            cancel() {
+              ended = true;
+            },
+          }),
+          { headers: { "content-type": "text/event-stream" } },
+        ),
+    }),
+  ).rejects.toMatchObject({ word: "busy" });
+  expect(ended).toBe(true);
+});

@@ -53,7 +53,7 @@ export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.agent" | "clock" | "r
 
   function follow(
     job: string,
-    after: number,
+    cursor: () => number,
     apply: (snap: RemoteAgentGetPayload, cursor: number) => void | Promise<void>,
   ): Promise<RemoteAgentGetPayload | undefined> {
     cancel(job);
@@ -86,11 +86,12 @@ export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.agent" | "clock" | "r
           waiting = true;
           return;
         }
+        const after = cursor();
         const watch = "watch" in agent ? agent.watch : undefined;
         const receive = async (snapshot: RemoteAgentGetPayload) => {
           if (generation !== attempt) return;
           try {
-            await apply(snapshot, after);
+            await apply(snapshot, cursor());
           } catch (error) {
             if (generation === attempt) finish(undefined, error);
             return;
@@ -98,7 +99,6 @@ export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.agent" | "clock" | "r
           if (generation !== attempt) return;
           failures = 0;
           if (snapshot.state !== "running" && snapshot.state !== "queued") return finish(snapshot);
-          for (const event of snapshot.events) after = Math.max(after, Number(event.seq));
         };
         const end = (error?: unknown) => {
           if (generation !== attempt) return;

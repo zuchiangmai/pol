@@ -259,3 +259,13 @@ test("a completed memory edit only exposes its result and recall stays silent", 
     { kind: "permission_card", status: "removed", summary: "", title: "" },
   ]);
 });
+
+test("offline history discards legacy provisional turns and deduplicates by positive sequence only", () => {
+  const task = chat("saved", 10, true);
+  const user = message(4, 20, "user", { text: "saved", inChat: true });
+  const row = serializeTask(task);
+  row.events = [user, message(-1, 12, "user", { text: "not accepted" }), ...task.events, user].map((item) => ({ ...item }));
+  const restored = parseStoredTask(task.job, row, "city");
+  expect(restored?.events.map((event) => event.seq)).toEqual([1, 2, 4]);
+  expect(projectChat(restored, []).rows.filter(({ turn }) => turn.kind === "user")).toHaveLength(2);
+});

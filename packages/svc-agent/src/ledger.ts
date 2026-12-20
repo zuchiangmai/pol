@@ -1,6 +1,13 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import { AssistantEntry, type ConversationId, type EntryId, type Storage } from "@earendil-works/pi-durable";
+import {
+  AssistantEntry,
+  type ConversationId,
+  type EntryId,
+  type EntryRecord,
+  type Storage,
+  ToolResultEntry,
+} from "@earendil-works/pi-durable";
 import { asObject, SvcFailure } from "@pol/svc-kit";
 import { PolSessionMetaDoc } from "./pi-extensions.ts";
 import type { AgentEventRow, AgentJobRow } from "./store.ts";
@@ -31,17 +38,48 @@ export function extractAssistantText(msg: AssistantMessage): string {
     .trim();
 }
 
+export function parseToolResult(rawResultText: string, isError: boolean): unknown {
+  try {
+    return JSON.parse(rawResultText.replace(/^Tool call blocked:\s*/, ""));
+  } catch {
+    return isError ? { error: rawResultText } : { output: rawResultText };
+  }
+}
+
+export function toolResultPayload(entry: EntryRecord): unknown {
+  const msg = entry.model?.[0];
+  if (!ToolResultEntry.is(entry) || msg?.role !== "toolResult") throw new SvcFailure("none", "Tool result unavailable.");
+  if (isPrivateMemoryTool(msg.toolName)) return { ok: !msg.isError };
+  const diagnostics = entry.data?.diagnostics ?? [];
+  const output = diagnostics.length ? msg.content.slice(0, -1) : msg.content;
+  const text = output.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
+  return parseToolResult(
+    text ||
+      diagnostics
+        .map((d) => d.message)
+        .filter(Boolean)
+        .join("\n"),
+    msg.isError,
+  );
+}
+
+function assistant(entry: EntryRecord): AssistantMessage {
+  const message = entry.model?.[0];
+  if (!AssistantEntry.is(entry) || message?.role !== "assistant") throw new SvcFailure("none", "Assistant reply unavailable.");
+  return message;
+}
+
 export async function readTranscript(
   job: AgentJobRow,
   rows: readonly AgentEventRow[],
   open: () => Promise<Storage>,
 ): Promise<{ job: AgentJobRow; events: AgentEventRow[] }> {
   let authorized: ConversationId | undefined;
-  let last: { id: EntryId; message: AssistantMessage } | undefined;
+  let last: EntryRecord | undefined;
   const read = async (ref: unknown) => {
     if (!isTextRef(ref)) throw new SvcFailure("bad", "Invalid conversation reference.");
     const { conversationId, entryId } = ref;
-    if (authorized === conversationId && last?.id === entryId) return last.message;
+    if (authorized === conversationId && last?.id === entryId) return last;
     const storage = await open();
     if (authorized !== conversationId) {
       const record = await storage.findDocument(
@@ -55,15 +93,14 @@ export async function readTranscript(
       authorized = conversationId;
     }
     const entry = (await storage.entry(conversationId, entryId, BACKGROUND_CONTEXT))?.entry;
-    const message = entry?.model?.[0];
-    if (!AssistantEntry.is(entry) || entry.conversationId !== conversationId || message?.role !== "assistant")
-      throw new SvcFailure("none", "Assistant reply unavailable.");
-    last = { id: entryId, message };
-    return message;
+    if (!entry || entry.conversationId !== conversationId || entry.id !== entryId)
+      throw new SvcFailure("none", "Conversation entry unavailable.");
+    last = entry;
+    return entry;
   };
   const events: AgentEventRow[] = [];
   for (const event of rows) {
-    if (event.kind !== "assistant" && event.kind !== "tool_call") {
+    if (event.kind !== "assistant" && event.kind !== "tool_call" && event.kind !== "tool_result") {
       events.push(event);
       continue;
     }
@@ -72,8 +109,16 @@ export async function readTranscript(
       events.push(event);
       continue;
     }
-    const { durableConversation, entryId, ...fields } = payload;
-    const message = await read({ conversationId: durableConversation, entryId });
+    const { durableConversation, entryId, published, ...fields } = payload;
+    const entry = await read({ conversationId: durableConversation, entryId });
+    if (event.kind === "tool_result") {
+      const msg = entry.model?.[0];
+      if (msg?.role !== "toolResult" || msg.toolCallId !== fields.callId || msg.toolName !== fields.tool)
+        throw new SvcFailure("none", "Tool result unavailable.");
+      events.push({ ...event, data: JSON.stringify({ ...fields, result: toolResultPayload(entry) }) });
+      continue;
+    }
+    const message = assistant(entry);
     if (event.kind === "assistant") {
       events.push({ ...event, data: JSON.stringify({ ...fields, entryId, text: extractAssistantText(message) }) });
     } else {
@@ -84,5 +129,5 @@ export async function readTranscript(
     }
   }
   const { textRef, ...metadata } = job;
-  return { job: textRef ? { ...metadata, text: extractAssistantText(await read(textRef)) } : metadata, events };
+  return { job: textRef ? { ...metadata, text: extractAssistantText(assistant(await read(textRef))) } : metadata, events };
 }

@@ -3,6 +3,7 @@ import type { ValueMap } from "@pol/zu";
 import { hexId } from "./bots.ts";
 import type { DemosCtx } from "./bus.ts";
 import type { DemosAttachment, DemosBot, DemosSnapshot } from "./model.ts";
+import { eventCursor } from "./storage.ts";
 import type { taskSubscriptions } from "./watch.ts";
 
 const id = s.text(128);
@@ -187,16 +188,22 @@ export function createGroups(
           await agent.call("stop", { job }).catch(() => {});
           return;
         }
-        const result = await subscriptions.follow(job, 0, (snap) => {
-          if (
-            !current() ||
-            snap.job !== job ||
-            snap.owner !== snapshot().me ||
-            snap.bot !== bot.id ||
-            available(room).length !== members.length
-          )
-            throw Error();
-        });
+        let after = 0;
+        const result = await subscriptions.follow(
+          job,
+          () => after,
+          (snap) => {
+            if (
+              !current() ||
+              snap.job !== job ||
+              snap.owner !== snapshot().me ||
+              snap.bot !== bot.id ||
+              available(room).length !== members.length
+            )
+              throw Error();
+            after = Math.max(after, eventCursor(snap.events));
+          },
+        );
         if (!current() || !result) return;
         if (result.state !== "done" || !result.text?.trim()) throw Error();
         const answer = result.text.trim();

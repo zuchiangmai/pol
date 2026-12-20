@@ -3064,10 +3064,13 @@ test("optimistically renders user bubble and clears input before start/say resol
   await vi.waitFor(() => expect(input.value).toBe(""));
   expect(box.querySelector(".dm-user-pill")?.textContent).toContain("Draft today’s schedule");
   expect(releaseStart).toBeDefined();
+  expect(model.sources.state.getSnapshot().tasks).toHaveLength(0);
+  expect(model.sources.state.getSnapshot().active).toBeUndefined();
 
   expect(stage("frame")).toBeUndefined();
   releaseStart?.();
   await vi.waitFor(() => expect(box.textContent).toContain("Today’s schedule is ready."));
+  expect([...box.querySelectorAll(".dm-user-pill")].filter((node) => node.textContent === "Draft today’s schedule")).toHaveLength(1);
   expect(box.querySelector(".dm-thinking-row")).toBeNull();
   expect(box.textContent).not.toContain("Thinking carefully");
 
@@ -3091,10 +3094,12 @@ test("optimistically renders user bubble and clears input before start/say resol
 
   await vi.waitFor(() => expect(input.value).toBe(""));
   expect(box.textContent).toContain("Add lunch details");
+  expect(model.sources.state.getSnapshot().active?.events.at(-1)?.seq).toBe(8);
   await vi.waitFor(() => expect(rejectSay).toBeDefined());
 
   rejectSay?.(new Error("Temporary network error"));
   await vi.waitFor(() => expect(input.value).toBe("Add lunch details"));
+  await vi.waitFor(() => expect(box.querySelector('.dm-user-wrap[aria-busy="true"]')).toBeNull());
   expect(box.textContent).toContain("Temporary network error");
 
   await app.dispose();

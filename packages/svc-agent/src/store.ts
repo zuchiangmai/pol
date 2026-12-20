@@ -22,7 +22,7 @@ import { READ_TOOL_RESULT } from "rakazo-context";
 import { endDate, latestEndedDate, stampMemoryEntry, wallClock } from "rakazo-memory";
 import { type BotSkill, readBotSkill, skillCard } from "./bot-skills.ts";
 import type { CheckpointRecord } from "./checkpoints.ts";
-import { isTextRef, readTranscript, type TextRef } from "./ledger.ts";
+import { isPrivateMemoryTool, isTextRef, readTranscript, type TextRef } from "./ledger.ts";
 import { TurnEnvelopeStore } from "./memory-revisions.ts";
 import {
   allocateSkillSlug,
@@ -177,6 +177,8 @@ export interface CreateJobInput {
 }
 
 export interface UpdateJobPatch {
+  readonly approvalInput?: string;
+  readonly outcomeSeq?: number;
   readonly state?: AgentJobState;
   readonly payer?: string;
   readonly taskId?: string | null;
@@ -477,6 +479,10 @@ const SCHEMA = `
     text_ref          text,
     stop_reason       text,
     error             text,
+    ask_seq           integer,
+    outcome_seq       integer,
+    approval_seq      integer default 0,
+    approval_input    text,
     pending_json      text,
     question_json     text,
     plan_json         text,
@@ -506,6 +512,9 @@ const SCHEMA = `
     at           integer not null,
     primary key (job_id, seq)
   ) strict;
+
+  create index if not exists agent_delivery_by_id on agent_events(job_id,json_extract(payload_json,'$.id'))
+    where kind='deliverable' and json_valid(payload_json);
 
   create table if not exists agent_checkpoint_states (
     job_id        text not null,
@@ -662,6 +671,7 @@ const MIGRATION_COLUMNS = [
   "owner_did",
   "payer_did",
   "text_ref",
+  "approval_input",
   "task_id",
   "ui_lang",
   "client_digest",
@@ -684,7 +694,7 @@ const MIGRATION_COLUMNS = [
 const VALID_PLAN_STATUSES = new Set<string>(["pending", "in_progress", "done", "skipped"]);
 const VALID_DELIVERABLE_KINDS = new Set<string>(["post_article", "archive_batch", "bulletin_notice", "report", "plugin_actions"]);
 
-function parsePending(raw: string | null): PendingApproval | undefined {
+export function parsePending(raw: string | null): PendingApproval | undefined {
   if (!raw) return undefined;
   try {
     const parsed = JSON.parse(raw) as PendingApproval;
@@ -704,23 +714,32 @@ function parsePending(raw: string | null): PendingApproval | undefined {
   }
 }
 
-function parseQuestion(raw: string | null): OwnerQuestion | undefined {
-  if (!raw) return undefined;
+function approvalDetails(pending: PendingApproval | undefined, legacy?: unknown): { question?: OwnerQuestion; draft?: unknown } {
+  const raw = typeof legacy === "string" ? legacy : pending?.input;
+  if (!raw || (!legacy && pending?.tool !== "ask_owner" && pending?.tool !== "propose_draft")) return {};
   try {
     const obj = asObject(JSON.parse(raw));
-    if (!obj || typeof obj.callId !== "string" || typeof obj.prompt !== "string") return undefined;
-    const rawOpts = asArray(obj.options) ?? [];
-    const options = rawOpts.filter((item): item is string => typeof item === "string");
-    return { callId: obj.callId, prompt: obj.prompt, options };
+    if (pending?.tool === "propose_draft") return { draft: obj?.draft };
+    const callId = pending?.callId ?? obj?.callId;
+    if (typeof callId !== "string" || typeof obj?.prompt !== "string") return {};
+    const options = (asArray(obj.options) ?? []).filter((item): item is string => typeof item === "string");
+    return { question: { callId, prompt: obj.prompt, options } };
   } catch {
-    return undefined;
+    return {};
   }
 }
 
-function parsePlan(raw: string | null): PlanStepItem[] {
+function controlValue(source: StatementSync, jobId: string, kind: "plan" | "deliverable", value: unknown): unknown {
+  if (typeof value !== "number") return value;
+  const row = source.get(jobId, value, kind);
+  return typeof row?.payload_json === "string" ? JSON.parse(row.payload_json) : undefined;
+}
+
+function parsePlan(raw: unknown, source: StatementSync, jobId: string): PlanStepItem[] {
   if (!raw) return [];
   try {
-    const arr = asArray(JSON.parse(raw));
+    const state = controlValue(source, jobId, "plan", typeof raw === "string" ? JSON.parse(raw) : raw);
+    const arr = asArray(asObject(state)?.steps ?? state);
     if (!arr) return [];
     const out: PlanStepItem[] = [];
     for (const item of arr) {
@@ -734,14 +753,14 @@ function parsePlan(raw: string | null): PlanStepItem[] {
   }
 }
 
-function parseDeliverables(raw: string | null): DeliverableItem[] {
+function parseDeliverables(raw: unknown, source: StatementSync, jobId: string): DeliverableItem[] {
   if (!raw) return [];
   try {
-    const arr = asArray(JSON.parse(raw));
+    const arr = asArray(typeof raw === "string" ? JSON.parse(raw) : raw);
     if (!arr) return [];
     const out: DeliverableItem[] = [];
     for (const item of arr) {
-      const obj = asObject(item);
+      const obj = asObject(controlValue(source, jobId, "deliverable", item));
       if (
         !obj ||
         typeof obj.id !== "string" ||
@@ -866,17 +885,33 @@ function parseUses(raw: string | null): AiSubCapability[] | undefined {
 }
 
 const JOB_QUERY = `select *, case when ask = '' then
-    (select json_extract(payload_json, '$.text') from agent_events where job_id=agent_jobs.id and seq=1 and kind='user')
-    else ask end as prompt from agent_jobs`;
+    (select json_extract(payload_json, '$.text') from agent_events where job_id=agent_jobs.id and seq=coalesce(ask_seq,1) and kind='user')
+    else ask end as prompt,
+    case when state='waiting_approval' then
+      (select payload_json from agent_events where job_id=agent_jobs.id and seq=agent_jobs.approval_seq and kind='approval_req')
+    end as approval,
+    case when outcome_seq is not null and state in ('failed','stopped') then
+      (select coalesce(json_extract(payload_json,'$.error'),json_extract(payload_json,'$.reason'))
+        from agent_events where job_id=agent_jobs.id and seq=agent_jobs.outcome_seq and kind in ('error','stopped'))
+    end as outcome
+    from agent_jobs`;
 
 function rowToEvent(row: Record<string, unknown>): AgentEventRow {
-  return { seq: Number(row.seq), kind: String(row.kind) as AgentEventKind, data: String(row.payload_json), at: Number(row.at) };
+  const kind = String(row.kind) as AgentEventKind;
+  let data = String(row.payload_json);
+  if (kind === "approval_req") {
+    const details = approvalDetails(parsePending(data));
+    if (details.question || details.draft) data = JSON.stringify({ ...details, ...JSON.parse(data) });
+  }
+  return { seq: Number(row.seq), kind, data, at: Number(row.at) };
 }
 
-function rowToJob(row: Record<string, unknown>): AgentJobRow {
+function rowToJob(row: Record<string, unknown>, source: StatementSync): AgentJobRow {
   const textRef: unknown = typeof row.text_ref === "string" ? JSON.parse(row.text_ref) : undefined;
-  const pending = parsePending(typeof row.pending_json === "string" ? row.pending_json : null);
-  const question = parseQuestion(typeof row.question_json === "string" ? row.question_json : null);
+  const approval = typeof row.approval === "string" ? row.approval : null;
+  const request = parsePending(typeof row.pending_json === "string" ? row.pending_json : approval);
+  const pending = request && typeof row.approval_input === "string" ? { ...request, input: row.approval_input } : request;
+  const { question } = approvalDetails(pending, row.question_json);
   const asker = String(row.asker);
   const owner = typeof row.owner_did === "string" && row.owner_did.trim() !== "" ? row.owner_did : asker;
   const holder = typeof row.holder_did === "string" && row.holder_did.trim() !== "" ? row.holder_did : undefined;
@@ -885,7 +920,9 @@ function rowToJob(row: Record<string, unknown>): AgentJobRow {
   const uses = parseUses(typeof row.uses_json === "string" ? row.uses_json : null);
   const bot = typeof row.bot_id === "string" && row.bot_id.trim() !== "" ? row.bot_id : undefined;
   const soul = typeof row.soul_text === "string" && row.soul_text.trim() !== "" ? row.soul_text : undefined;
-  const stopReason = typeof row.stop_reason === "string" && row.stop_reason.trim() !== "" ? row.stop_reason : undefined;
+  const reason = row.outcome ?? row.stop_reason;
+  const stopReason = typeof reason === "string" && reason.trim() !== "" ? reason : undefined;
+  const error = row.state === "failed" ? (row.outcome ?? row.error) : row.error;
   const plugins = parsePlugins(typeof row.plugins_json === "string" ? row.plugins_json : null);
   const pluginSchemas =
     typeof row.plugin_schemas_json === "string" && row.plugin_schemas_json.trim() !== "" ? row.plugin_schemas_json : undefined;
@@ -927,11 +964,11 @@ function rowToJob(row: Record<string, unknown>): AgentJobRow {
     ...(typeof row.text === "string" ? { text: row.text } : {}),
     ...(isTextRef(textRef) ? { textRef } : {}),
     ...(stopReason !== undefined ? { stopReason } : {}),
-    ...(typeof row.error === "string" ? { error: row.error } : {}),
+    ...(typeof error === "string" ? { error } : {}),
     ...(pending ? { pending } : {}),
     ...(question ? { question } : {}),
-    plan: parsePlan(typeof row.plan_json === "string" ? row.plan_json : null),
-    deliverables: parseDeliverables(typeof row.deliverables_json === "string" ? row.deliverables_json : null),
+    plan: parsePlan(row.plan_json, source, String(row.id)),
+    deliverables: parseDeliverables(row.deliverables_json, source, String(row.id)),
     checkpoints: parseCheckpoints(typeof row.checkpoints_json === "string" ? row.checkpoints_json : null),
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
@@ -1177,6 +1214,10 @@ export class AgentStore {
   private readonly listOwnerStmt: StatementSync;
   private readonly listOwnerBotStmt: StatementSync;
   private readonly maxSeqStmt: StatementSync;
+  private readonly controlEvent: StatementSync;
+  private readonly planSeq: StatementSync;
+  private readonly deliverySeq: StatementSync;
+  private readonly readJob = (row: Record<string, unknown>) => rowToJob(row, this.controlEvent);
   private readonly insertEventStmt: StatementSync;
   private readonly eventsAfterStmt: StatementSync;
   private readonly saveCkptStateStmt: StatementSync;
@@ -1293,7 +1334,7 @@ export class AgentStore {
         this.db.exec(`alter table agent_jobs add column ${col} integer not null default 0`);
       }
     }
-    for (const col of ["conversation_id", "pending_task_id"]) {
+    for (const col of ["conversation_id", "pending_task_id", "approval_seq", "ask_seq", "outcome_seq"]) {
       if (!existingCols.has(col)) {
         this.db.exec(`alter table agent_jobs add column ${col} integer`);
       }
@@ -1362,6 +1403,12 @@ export class AgentStore {
     this.listOwnerBotStmt = this.db.prepare(
       `${JOB_QUERY} where city = ? and coalesce(owner_did, asker) = ? and bot_id = ? and coalesce(client_id,'') not glob 'dmr_*' order by updated_at desc, id desc limit ?`,
     );
+    this.controlEvent = this.db.prepare("select payload_json from agent_events where job_id=? and seq=? and kind=?");
+    this.planSeq = this.db.prepare(
+      "select seq from agent_events where job_id=? and kind='plan' and payload_json=? order by seq desc limit 1",
+    );
+    this.deliverySeq = this.db.prepare(`select seq from agent_events where job_id=? and kind='deliverable' and json_valid(payload_json)
+      and json_extract(payload_json,'$.id')=? order by seq desc limit 1`);
     this.maxSeqStmt = this.db.prepare("select coalesce(max(seq), 0) as m from agent_events where job_id = ?");
     this.insertEventStmt = this.db.prepare("insert into agent_events (job_id, seq, kind, payload_json, at) values (?, ?, ?, ?, ?)");
     this.eventsAfterStmt = this.db.prepare(
@@ -1454,7 +1501,7 @@ export class AgentStore {
       );
       const created = this.getByIdStmt.get(id) as Record<string, unknown>;
       this.notifyChange(id);
-      return { job: rowToJob(created), created: true };
+      return { job: this.readJob(created), created: true };
     });
   }
 
@@ -1474,7 +1521,7 @@ export class AgentStore {
     }
     const row = this.getByClientStmt.get(city, asker, clientId) as Record<string, unknown> | undefined;
     if (!row) return undefined;
-    const job = rowToJob(row);
+    const job = this.readJob(row);
     if (digest !== undefined && job.clientDigest !== undefined && job.clientDigest !== digest) {
       throw new SvcFailure("conflict", "Request ID conflict.");
     }
@@ -1489,19 +1536,19 @@ export class AgentStore {
   getOwnedJob(city: string, ownerDid: string, id: string): AgentJobRow | undefined {
     if (!this.db.isOpen) return undefined;
     const row = this.getByOwnerStmt.get(id, city, ownerDid) as Record<string, unknown> | undefined;
-    return row ? rowToJob(row) : undefined;
+    return row ? this.readJob(row) : undefined;
   }
 
   getJobInCity(city: string, id: string): AgentJobRow | undefined {
     if (!this.db.isOpen) return undefined;
     const row = this.getByCityIdStmt.get(id, city) as Record<string, unknown> | undefined;
-    return row ? rowToJob(row) : undefined;
+    return row ? this.readJob(row) : undefined;
   }
 
   getJob(id: string): AgentJobRow | undefined {
     if (!this.db.isOpen) return undefined;
     const row = this.getByIdStmt.get(id) as Record<string, unknown> | undefined;
-    return row ? rowToJob(row) : undefined;
+    return row ? this.readJob(row) : undefined;
   }
 
   listJobsForOwner(city: string, ownerDid: string, limit: number, bot?: string, includeBots = true): AgentJobRow[] {
@@ -1509,10 +1556,108 @@ export class AgentStore {
     if (cleanBot) {
       if (!includeBots) return [];
       const rows = this.listOwnerBotStmt.all(city, ownerDid, cleanBot, limit) as Record<string, unknown>[];
-      return rows.map(rowToJob);
+      return rows.map(this.readJob);
     }
     const rows = this.listOwnerStmt.all(city, ownerDid, includeBots ? 1 : 0, limit) as Record<string, unknown>[];
-    return rows.map(rowToJob);
+    return rows.map(this.readJob);
+  }
+
+  private planRef(jobId: string, steps: readonly PlanStepItem[]) {
+    return steps.length ? (this.planSeq.get(jobId, JSON.stringify({ steps }))?.seq ?? steps) : [];
+  }
+
+  private deliveryRefs(jobId: string, items: readonly DeliverableItem[]) {
+    return items.map((item) => this.deliverySeq.get(jobId, item.id)?.seq ?? item);
+  }
+
+  finishJob(
+    jobId: string,
+    outcome:
+      | { state: "done"; steps: number; tokens: number; verified: true }
+      | { state: "stopped"; reason: string }
+      | { state: "failed"; word: string; error: string; kind?: string },
+    at: number,
+    patch: Pick<UpdateJobPatch, "text" | "submittedEventSeq" | "capacityAttempts" | "retryAt" | "queuedRoutine"> = {},
+  ): void {
+    this.transaction(() => {
+      const { state, ...data } = outcome;
+      const { seq } = this.appendEvent(jobId, state === "failed" ? "error" : state, data, at);
+      this.updateJob(jobId, {
+        ...patch,
+        state,
+        outcomeSeq: seq,
+        error: null,
+        stopReason: null,
+        pending: null,
+        question: null,
+        pendingTaskId: null,
+        updatedAt: at,
+      });
+    });
+  }
+
+  savePlan(jobId: string, steps: readonly PlanStepItem[], at: number): void {
+    this.transaction(() => {
+      const { seq } = this.appendEvent(jobId, "plan", { steps }, at);
+      this.db.prepare("update agent_jobs set plan_json=?, updated_at=? where id=?").run(String(seq), at, jobId);
+    });
+  }
+
+  addDeliverable(jobId: string, item: DeliverableItem, at: number): void {
+    this.transaction(() => {
+      const { seq } = this.appendEvent(jobId, "deliverable", item, at);
+      this.db
+        .prepare(
+          "update agent_jobs set deliverables_json=json_insert(coalesce(deliverables_json,'[]'),'$[#]',cast(? as integer)), updated_at=? where id=?",
+        )
+        .run(seq, at, jobId);
+    });
+  }
+
+  parkApproval(jobId: string, taskId: number, pending: PendingApproval, publicInput: string | undefined, at: number): void {
+    this.transaction(() => {
+      const secret = isPrivateMemoryTool(pending.tool);
+      const request = secret ? { ...pending, input: publicInput ?? "{}" } : pending;
+      const { seq } = this.appendEvent(jobId, "approval_req", request, at);
+      this.db
+        .prepare(`update agent_jobs set state='waiting_approval', pending_task_id=?, approval_seq=?,
+        approval_input=?, pending_json=null, question_json=null, updated_at=? where id=?`)
+        .run(taskId, seq, secret ? pending.input : null, at, jobId);
+    });
+  }
+
+  approvalEvents(jobId: string): AgentEventRow[] {
+    const current = this.db
+      .prepare(`select approval_input, coalesce(approval_seq, (
+        select case when kind='approval_req' then seq end from agent_events
+        where job_id=agent_jobs.id and kind in ('approval_req','done','stopped','error') order by seq desc limit 1
+      )) as seq from agent_jobs where id=?`)
+      .get(jobId);
+    if (!current?.seq) return [];
+    const events = this.eventsAfter(jobId, Number(current.seq) - 1);
+    const request = events[0];
+    if (request?.kind !== "approval_req" || events.some((e) => e.kind === "done" || e.kind === "stopped" || e.kind === "error")) return [];
+    const response = events.find((e) => e.kind === "approval_res");
+    if (response) {
+      const pending = parsePending(request.data);
+      const decision = asObject(JSON.parse(response.data));
+      if (
+        !pending ||
+        decision?.callId !== pending.callId ||
+        (decision.tool !== undefined && decision.tool !== pending.tool) ||
+        decision.skipped === true
+      )
+        return [];
+      for (const event of events) {
+        if (event.kind !== "tool_result" || event.seq <= response.seq) continue;
+        const call = asObject(JSON.parse(event.data))?.callId;
+        if (typeof call === "string" && (call === pending.callId || call === pending.signalCallId)) return [];
+      }
+    }
+    if (typeof current.approval_input === "string") {
+      events[0] = { ...request, data: JSON.stringify({ ...JSON.parse(request.data), input: current.approval_input }) };
+    }
+    return events;
   }
 
   saveCheckpointState(jobId: string, seq: number, snapshot: CheckpointStateSnapshot): void {
@@ -1521,8 +1666,8 @@ export class AgentStore {
     const payload = {
       ...(snapshot.conversationId !== undefined ? { conversationId: snapshot.conversationId } : {}),
       ...(snapshot.entryId !== undefined ? { entryId: snapshot.entryId } : {}),
-      plan: snapshot.plan,
-      deliverables: snapshot.deliverables,
+      plan: this.planRef(jobId, snapshot.plan),
+      deliverables: this.deliveryRefs(jobId, snapshot.deliverables),
       ...(snapshot.text !== undefined ? { text: snapshot.text } : {}),
       ...(snapshot.textRef ? { textRef: snapshot.textRef } : {}),
       workspaceArchive: snapshot.workspaceArchive,
@@ -1570,8 +1715,8 @@ export class AgentStore {
       return {
         ...(typeof obj.conversationId === "number" ? { conversationId: Math.trunc(obj.conversationId) } : {}),
         ...(typeof obj.entryId === "number" ? { entryId: Math.trunc(obj.entryId) } : {}),
-        plan: parsePlan(JSON.stringify(obj.plan ?? [])),
-        deliverables: parseDeliverables(JSON.stringify(obj.deliverables ?? [])),
+        plan: parsePlan(obj.plan, this.controlEvent, jobId),
+        deliverables: parseDeliverables(obj.deliverables, this.controlEvent, jobId),
         ...(typeof obj.text === "string" ? { text: obj.text } : {}),
         ...(isTextRef(obj.textRef) ? { textRef: obj.textRef } : {}),
         workspaceArchive: obj.workspaceArchive === true,
@@ -1592,6 +1737,11 @@ export class AgentStore {
       const seq = Number((this.maxSeqStmt.get(jobId) as { m?: number } | undefined)?.m ?? 0) + 1;
       const data = JSON.stringify(payload);
       this.insertEventStmt.run(jobId, seq, kind, data, at);
+      if (kind === "user") {
+        this.db
+          .prepare("update agent_jobs set ask='', ask_seq=? where id=? and ask<>'' and ask=json_extract(?, '$.text')")
+          .run(seq, jobId, data);
+      }
       this.notifyChange(jobId);
       return { seq, kind, data, at };
     });
@@ -1673,8 +1823,8 @@ export class AgentStore {
     const sets: string[] = ["updated_at = ?"];
     const args: Array<string | number | null> = [patch.updatedAt];
     if (patch.state !== undefined) {
-      sets.push("state = ?");
-      args.push(patch.state);
+      sets.push("state = ?", "outcome_seq = ?");
+      args.push(patch.state, patch.outcomeSeq ?? null);
     }
     if (patch.payer !== undefined) {
       sets.push("payer_did = ?");
@@ -1717,7 +1867,7 @@ export class AgentStore {
       args.push(patch.cap && patch.cap.trim() !== "" ? patch.cap.trim() : null);
     }
     if (patch.ask !== undefined) {
-      sets.push("ask = ?");
+      sets.push("ask = ?", "ask_seq = null");
       args.push(patch.ask);
     }
     if (patch.soul !== undefined) {
@@ -1787,6 +1937,18 @@ export class AgentStore {
       sets.push("error = ?");
       args.push(patch.error);
     }
+    if (
+      patch.pendingTaskId === null ||
+      (patch.pending === null && patch.state !== "queued") ||
+      patch.state === "failed" ||
+      patch.state === "stopped" ||
+      patch.state === "done"
+    ) {
+      sets.push("approval_seq = 0", "approval_input = null");
+    } else if (patch.pending === null && patch.state === "queued") {
+      sets.push("approval_input = coalesce(?, approval_input, json_extract(pending_json,'$.input'))");
+      args.push(patch.approvalInput ?? null);
+    }
     if (patch.pending !== undefined) {
       sets.push("pending_json = ?");
       args.push(patch.pending === null ? null : JSON.stringify(patch.pending));
@@ -1797,11 +1959,11 @@ export class AgentStore {
     }
     if (patch.plan !== undefined) {
       sets.push("plan_json = ?");
-      args.push(patch.plan.length === 0 ? null : JSON.stringify(patch.plan));
+      args.push(patch.plan.length === 0 ? null : JSON.stringify(this.planRef(id, patch.plan)));
     }
     if (patch.deliverables !== undefined) {
       sets.push("deliverables_json = ?");
-      args.push(patch.deliverables.length === 0 ? null : JSON.stringify(patch.deliverables));
+      args.push(patch.deliverables.length === 0 ? null : JSON.stringify(this.deliveryRefs(id, patch.deliverables)));
     }
     if (patch.checkpoints !== undefined) {
       sets.push("checkpoints_json = ?");
@@ -1847,10 +2009,15 @@ export class AgentStore {
           this.updateJob(job.id, { state: "waiting_approval", updatedAt: at });
           continue;
         }
-        const events = this.eventsAfter(job.id, 0);
-        const last = events.findLastIndex((e) => e.kind === "done" || e.kind === "stopped" || e.kind === "error");
-        const turn = events.slice(last + 1);
-        if (!turn.length && events[last]?.kind === "done") {
+        if (job.pendingTaskId !== undefined && this.approvalEvents(job.id).some((event) => event.kind === "approval_res")) {
+          this.updateJob(job.id, { state: "queued", updatedAt: at });
+          continue;
+        }
+        const last = this.db
+          .prepare("select seq,kind from agent_events where job_id=? and kind in ('done','stopped','error') order by seq desc limit 1")
+          .get(job.id);
+        const turn = this.eventsAfter(job.id, Number(last?.seq ?? 0));
+        if (!turn.length && last?.kind === "done") {
           this.updateJob(job.id, { state: "done", updatedAt: at });
           continue;
         }
@@ -1862,15 +2029,7 @@ export class AgentStore {
           });
           continue;
         }
-        this.updateJob(row.id, {
-          state: "stopped",
-          stopReason: "interrupted",
-          pending: null,
-          question: null,
-          pendingTaskId: null,
-          updatedAt: at,
-        });
-        this.appendEvent(row.id, "stopped", { reason: "interrupted" }, at);
+        this.finishJob(row.id, { state: "stopped", reason: "interrupted" }, at);
       }
       return recovered;
     });
@@ -1882,7 +2041,7 @@ export class AgentStore {
       string,
       unknown
     >[];
-    return rows.map(rowToJob);
+    return rows.map(this.readJob);
   }
 
   getBotHead(city: string, ownerDid: string, botId: string): AgentBotHeadRow | undefined {

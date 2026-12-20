@@ -4,13 +4,20 @@ import {
   type AssistantMessage,
   type AssistantMessageEvent,
   type AssistantMessageEventStream,
+  contentText,
+  type ImageContent,
+  type Message,
+  type Model,
   normalizeContext,
+  parseToolCallArguments,
+  type TextContent,
   type ThinkingContent,
+  type Tool,
 } from "@earendil-works/pi-ai";
 import { stream as streamAnthropicMessages } from "@earendil-works/pi-ai/api/anthropic-messages";
 import { stream as streamOpenAiCompletions } from "@earendil-works/pi-ai/api/openai-completions";
 import { decodeThinkingSignature } from "@earendil-works/pi-ai/api/openai-completions-reasoning";
-import { type ServerSentEvent, SseDecoder } from "@earendil-works/pi-ai/utils/sse";
+import { SseDecoder } from "@earendil-works/pi-ai/utils/sse";
 import { type Live, readLive } from "@pol/boot/config";
 import type { Context } from "cordis";
 import { type AiBilling, AiPreflightError, billingAttempt } from "./ai-execution.ts";
@@ -83,6 +90,9 @@ export interface RoutedToolCallDelta {
   readonly argumentsDelta?: string;
 }
 
+/** Pi uses this origin on replay. A symbol survives object spreads without entering JSON or token estimates. */
+export const assistantOrigin = Symbol("assistantOrigin");
+
 /** Chat message payload shared across routed LLM providers. */
 export interface RoutedChatMessage {
   readonly role: string;
@@ -91,6 +101,7 @@ export interface RoutedChatMessage {
   readonly thinking?: readonly ThinkingContent[];
   readonly tool_calls?: unknown;
   readonly tool_call_id?: string;
+  readonly [assistantOrigin]?: Pick<AssistantMessage, "provider" | "api" | "model">;
 }
 
 /** Input to a routed multi-model chat call. */
@@ -937,59 +948,37 @@ export class CityServiceHub {
       const key = this.keyOf(target.provider);
       if (!key) continue;
       const state = this.fieldStates.get(`${target.provider}:key`);
-      const hasStreamCallbacks = hasStreamHooks(req);
-      const isolateStream = candidates.length > 1 && hasStreamCallbacks && !req.liveDraft;
-      const bufferPreCommitPiAi = !isolateStream && Boolean(req.onPiAiEvent) && (candidates.length > 1 || Boolean(req.turnRoutes));
+      const isolate = candidates.length > 1 && hasStreamHooks(req) && !req.liveDraft;
       try {
-        const routed = lastErr && request.billing ? { ...request, billing: billingAttempt(request.billing, "fallback") } : request;
-        const bufferedPiAi: AssistantMessageEvent[] = [];
-        let streamedVisible = false;
-        const flushBufferedPiAi = () => {
-          while (bufferedPiAi.length > 0) {
-            const queued = bufferedPiAi.shift();
-            if (queued) emitPiAiEvent(req, queued);
+        const pending: AssistantMessageEvent[] = [];
+        let committed = false;
+        const commit = () => {
+          for (const event of pending) {
+            req.signal?.throwIfAborted();
+            req.onPiAiEvent?.(event);
+          }
+          pending.length = 0;
+          committed = true;
+        };
+        const onPiAiEvent = (event: AssistantMessageEvent) => {
+          if (!committed && req.liveDraft && event.type === "text_delta" && event.delta.trim()) commit();
+          if (committed) req.onPiAiEvent?.(event);
+          else {
+            if (event.type === "start") pending.length = 0;
+            pending.push(structuredClone(event));
           }
         };
-        const attemptReq = isolateStream
-          ? {
-              ...routed,
-              ...(routed.onDelta ? { onDelta: () => {} } : {}),
-              ...(routed.onThinkingDelta ? { onThinkingDelta: () => {} } : {}),
-              ...(routed.onToolCallDelta ? { onToolCallDelta: () => {} } : {}),
-              ...(routed.onPiAiEvent
-                ? {
-                    onPiAiEvent: (ev: AssistantMessageEvent) => {
-                      if (ev.type === "start") bufferedPiAi.length = 0;
-                      bufferedPiAi.push(clonePiAiEvent(ev));
-                    },
-                  }
-                : {}),
-            }
-          : bufferPreCommitPiAi
-            ? {
-                ...routed,
-                ...(routed.liveDraft
-                  ? {
-                      onDelta: (delta: string) => {
-                        if (!streamedVisible && delta.trim()) {
-                          streamedVisible = true;
-                          flushBufferedPiAi();
-                        }
-                        routed.onDelta?.(delta);
-                      },
-                    }
-                  : {}),
-                onPiAiEvent: (ev: AssistantMessageEvent) => {
-                  if (streamedVisible) {
-                    emitPiAiEvent(req, ev);
-                    return;
-                  }
-                  if (ev.type === "start") bufferedPiAi.length = 0;
-                  bufferedPiAi.push(clonePiAiEvent(ev));
-                },
-              }
-            : routed;
-        const answer = await this.invokeTarget(target, attemptReq, key);
+        const ignore = () => {};
+        const answer = await this.invokeTarget(
+          target,
+          {
+            ...request,
+            ...(lastErr && request.billing ? { billing: billingAttempt(request.billing, "fallback") } : {}),
+            ...(isolate ? { onDelta: ignore, onThinkingDelta: ignore, onToolCallDelta: ignore } : {}),
+            ...(req.onPiAiEvent && (candidates.length > 1 || req.turnRoutes) ? { onPiAiEvent } : {}),
+          },
+          key,
+        );
         req.signal?.throwIfAborted();
         if (req.turnRoutes && !answer.text.trim() && !answer.calls?.length && !answer.cut) {
           lastErr = new SvcFailure("busy", "The model returned no answer.", { kind: "empty_answer" });
@@ -998,16 +987,12 @@ export class CityServiceHub {
         state?.worked();
         if (answer.cut) req.turnRoutes?.delete(slot);
         else req.turnRoutes?.set(slot, target);
-        if (isolateStream) {
-          flushBufferedPiAi();
-          if (answer.thinking) {
-            for (const block of answer.thinking) {
-              if (block.thinking) emitThinkingDelta(req, block.thinking);
-            }
+        commit();
+        if (isolate) {
+          for (const block of answer.thinking ?? []) {
+            if (block.thinking && !req.signal?.aborted) req.onThinkingDelta?.(block.thinking);
           }
-          if (answer.text) emitDelta(req, answer.text);
-        } else if (bufferPreCommitPiAi) {
-          flushBufferedPiAi();
+          if (answer.text && !req.signal?.aborted) req.onDelta?.(answer.text);
         }
         return answer;
       } catch (err) {
@@ -1077,7 +1062,6 @@ export class CityServiceHub {
   }
 }
 
-const PI_EMPTY_CONTEXT = normalizeContext({ messages: [] });
 const PI_STREAM_WALL_TIMEOUT_MS = 3_600_000;
 
 function hasStreamHooks(req: RoutedChatRequest): boolean {
@@ -1089,63 +1073,6 @@ function hasStreamHooks(req: RoutedChatRequest): boolean {
   );
 }
 
-function cloneJson<T>(value: T): T {
-  if (Array.isArray(value)) return value.map(cloneJson) as T;
-  if (value && typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value)) out[k] = cloneJson(v);
-    return out as T;
-  }
-  return value;
-}
-
-function clonePiAiMessage(msg: AssistantMessage): AssistantMessage {
-  return {
-    ...msg,
-    content: msg.content.map((b) => (b.type === "toolCall" ? { ...b, arguments: cloneJson(b.arguments) } : { ...b })),
-  };
-}
-
-function clonePiAiEvent(ev: AssistantMessageEvent): AssistantMessageEvent {
-  if ("partial" in ev) {
-    const partial = clonePiAiMessage(ev.partial);
-    return ev.type === "toolcall_end"
-      ? { ...ev, toolCall: { ...ev.toolCall, arguments: cloneJson(ev.toolCall.arguments) }, partial }
-      : { ...ev, partial };
-  }
-  if (ev.type === "done") return { ...ev, message: clonePiAiMessage(ev.message) };
-  if (ev.type === "error") return { ...ev, error: clonePiAiMessage(ev.error) };
-  return ev;
-}
-
-function postProviderJson(opts: {
-  readonly url: string;
-  readonly headers: Record<string, string>;
-  readonly body: Record<string, unknown>;
-  readonly providerLabel: string;
-  readonly fetcher: typeof fetch;
-  readonly timeoutMs: number;
-  readonly idleTimeoutMs?: number;
-  readonly signal?: AbortSignal;
-}): Promise<Response> {
-  return fetchWithSplitTimeouts(
-    opts.url,
-    {
-      method: "POST",
-      headers: opts.headers,
-      body: JSON.stringify(opts.body),
-      signal: opts.signal ?? null,
-    },
-    {
-      providerLabel: opts.providerLabel,
-      fetcher: opts.fetcher,
-      headerTimeoutMs: opts.timeoutMs,
-      ...(opts.idleTimeoutMs !== undefined ? { idleTimeoutMs: opts.idleTimeoutMs } : {}),
-      ...(opts.signal ? { signal: opts.signal } : {}),
-    },
-  );
-}
-
 async function sendChatAttempt(options: Parameters<typeof chatAttempt>[0]): Promise<RoutedChatAnswer> {
   const { signal, onDelta, onAttempt, liveDraft, onPiAiEvent } = options.req;
   signal?.throwIfAborted();
@@ -1153,14 +1080,10 @@ async function sendChatAttempt(options: Parameters<typeof chatAttempt>[0]): Prom
   let visible = false;
   let leading = "";
   const trackVisible = Boolean(onDelta || onPiAiEvent);
-  const baseReq =
-    !onDelta && !options.req.onThinkingDelta && !options.req.onToolCallDelta && onPiAiEvent
-      ? { ...options.req, onDelta: () => {} }
-      : options.req;
   const req =
     trackVisible && (liveDraft || onAttempt)
       ? {
-          ...baseReq,
+          ...options.req,
           onDelta(delta: string) {
             if (!visible) {
               if (!delta.trim()) {
@@ -1175,7 +1098,7 @@ async function sendChatAttempt(options: Parameters<typeof chatAttempt>[0]): Prom
             leading = "";
           },
         }
-      : baseReq;
+      : options.req;
   try {
     const answer = await chatAttempt({
       ...options,
@@ -1199,401 +1122,7 @@ async function sendChatAttempt(options: Parameters<typeof chatAttempt>[0]): Prom
   }
 }
 
-function emitDelta(req: RoutedChatRequest, text: string): void {
-  if (!req.signal?.aborted) req.onDelta?.(text);
-}
-
-function emitThinkingDelta(req: RoutedChatRequest, text: string): void {
-  if (!req.signal?.aborted) req.onThinkingDelta?.(text);
-}
-
-function emitToolCallDelta(req: RoutedChatRequest, delta: RoutedToolCallDelta): void {
-  if (!req.signal?.aborted) req.onToolCallDelta?.(delta);
-}
-
-function emitPiAiEvent(req: RoutedChatRequest, event: AssistantMessageEvent): void {
-  if (!req.signal?.aborted) req.onPiAiEvent?.(event);
-}
-
-function serializeOpenAiAssistantThinking(
-  thinking: readonly ThinkingContent[] | undefined,
-  isDeepSeek: boolean,
-  thinkActive: boolean,
-  hasToolCalls: boolean,
-): Record<string, unknown> {
-  if (!thinking || thinking.length === 0) {
-    return isDeepSeek && thinkActive && hasToolCalls ? { reasoning_content: "" } : {};
-  }
-  const thinkingText = thinking
-    .map((b) => b.thinking)
-    .filter((t) => t.length > 0)
-    .join("\n");
-  for (const block of thinking) {
-    const decoded = decodeThinkingSignature(block.thinkingSignature);
-    if (decoded?.kind === "details") {
-      return {
-        reasoning_details: decoded.details,
-        ...(isDeepSeek && thinkActive && hasToolCalls ? { reasoning_content: thinkingText } : {}),
-      };
-    }
-    if (decoded?.kind === "opaque") {
-      const field = decoded.field ?? (isDeepSeek ? "reasoning_content" : "reasoning");
-      return {
-        reasoning_opaque: decoded.opaque,
-        ...(thinkingText ? { [field]: thinkingText } : isDeepSeek && thinkActive && hasToolCalls ? { reasoning_content: "" } : {}),
-      };
-    }
-    if (decoded?.kind === "field") {
-      return { [decoded.field]: thinkingText };
-    }
-  }
-  return { [isDeepSeek ? "reasoning_content" : "reasoning"]: thinkingText };
-}
-
-interface SseInspection {
-  sawFrame: boolean;
-  sawDone: boolean;
-  transportError?: unknown;
-  errorUsage?: Record<string, unknown>;
-  streamError?: { readonly code: number; readonly message: string };
-}
-
-function inspectSseResponse(response: Response): { readonly response: Response; readonly state: SseInspection } {
-  const state: SseInspection = { sawFrame: false, sawDone: false };
-  if (!response.body) return { response, state };
-  const reader = response.body.getReader();
-  const decoder = new SseDecoder();
-  const encoder = new TextEncoder();
-  const forwardFrames = (frames: Iterable<ServerSentEvent>, out: string[]) => {
-    for (const ev of frames) {
-      const trimmed = ev.data.trim();
-      if (!trimmed) continue;
-      if (trimmed === "[DONE]") {
-        state.sawFrame = true;
-        state.sawDone = true;
-        out.push("data: [DONE]\n\n");
-        continue;
-      }
-      if (!trimmed.startsWith("{")) continue;
-      if (ev.event === "error" || trimmed.includes('"error"')) {
-        try {
-          const parsed = asObject(JSON.parse(trimmed));
-          const errObj = asObject(parsed?.error);
-          if (parsed && (errObj || parsed.type === "error" || ev.event === "error")) {
-            const usage = asObject(parsed.usage);
-            if (usage) state.errorUsage = { ...state.errorUsage, ...usage };
-            const code = typeof errObj?.code === "number" && errObj.code >= 400 && errObj.code < 600 ? Math.round(errObj.code) : 502;
-            state.streamError = { code, message: typeof errObj?.message === "string" ? errObj.message.slice(0, 200) : "stream error" };
-          }
-        } catch {}
-      }
-      out.push(`${ev.event ? `event: ${ev.event}\n` : ""}data: ${trimmed}\n\n`);
-    }
-  };
-  const body = new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      while (true) {
-        let chunk: ReadableStreamReadResult<Uint8Array>;
-        try {
-          chunk = await reader.read();
-        } catch (err) {
-          state.transportError = err;
-          controller.error(err);
-          return;
-        }
-        const out: string[] = [];
-        forwardFrames(chunk.done ? decoder.end() : decoder.push(chunk.value), out);
-        if (out.length > 0) controller.enqueue(encoder.encode(out.join("")));
-        if (chunk.done) {
-          controller.close();
-          return;
-        }
-        if (out.length > 0) return;
-      }
-    },
-    cancel(reason) {
-      return reader.cancel(reason);
-    },
-  });
-  return {
-    response: new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers }),
-    state,
-  };
-}
-
-async function consumePiAiResponse(opts: {
-  readonly api: "openai-completions" | "anthropic-messages";
-  readonly provider: string;
-  readonly providerLabel: string;
-  readonly baseUrl: string;
-  readonly model: string;
-  readonly req: RoutedChatRequest;
-  readonly res: Response;
-  readonly jsonData: Record<string, unknown> | undefined;
-  readonly report: StreamUsage;
-  readonly emitStreamCallbacks: boolean;
-}): Promise<RoutedChatAnswer> {
-  const isPreReadJson = opts.jsonData !== undefined;
-  let sourceResponse = opts.res;
-  if (isPreReadJson) {
-    const adapted = adaptJsonProxyResponseToSse(opts.res, JSON.stringify(opts.jsonData), opts.api);
-    if (!adapted) throw new ProviderError(opts.providerLabel, 502, "the answer has no message");
-    sourceResponse = adapted;
-  }
-
-  const inspected = inspectSseResponse(sourceResponse);
-  const liveSignal = isPreReadJson ? undefined : opts.req.signal;
-  const streamController = new AbortController();
-  const onCallerAbort = () => {
-    if (!streamController.signal.aborted) streamController.abort(liveSignal?.reason);
-  };
-  if (liveSignal?.aborted) streamController.abort(liveSignal.reason);
-  else liveSignal?.addEventListener("abort", onCallerAbort, { once: true });
-
-  const onProviderStreamEvent = (rawEvent: unknown) => {
-    const obj = asObject(rawEvent);
-    if (!obj) return;
-    if (opts.api === "anthropic-messages") {
-      if (typeof obj.type === "string") inspected.state.sawFrame = true;
-      const src = obj.type === "message_start" ? asObject(obj.message) : obj.type === "message_delta" ? obj : undefined;
-      if (typeof src?.id === "string") opts.report.id = src.id;
-      Object.assign(opts.report.usage, asObject(src?.usage) ?? {});
-      return;
-    }
-    if (typeof obj.id === "string") opts.report.id = obj.id;
-    if (typeof obj.created === "number") opts.report.created = obj.created;
-    const usage = asObject(obj.usage) ?? asObject(asObject(asArray(obj.choices)?.[0])?.usage);
-    if (usage) Object.assign(opts.report.usage, usage);
-    if (usage || Array.isArray(obj.choices)) inspected.state.sawFrame = true;
-  };
-
-  const baseModel = {
-    id: opts.model,
-    name: opts.model,
-    baseUrl: opts.baseUrl,
-    reasoning: true,
-    input: ["text", "image"] as ("text" | "image")[],
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    contextWindow: 200_000,
-    maxTokens: 32_768,
-  };
-  const sharedStreamOpts = {
-    apiKey: "pi-stream",
-    maxRetries: 0,
-    timeoutMs: PI_STREAM_WALL_TIMEOUT_MS,
-    signal: streamController.signal,
-    fetch: async () => inspected.response,
-    onProviderStreamEvent,
-  };
-  const piStream: AssistantMessageEventStream =
-    opts.api === "anthropic-messages"
-      ? streamAnthropicMessages(
-          { ...baseModel, api: "anthropic-messages", provider: "anthropic", compat: { supportsMessageThreads: false } },
-          PI_EMPTY_CONTEXT,
-          { ...sharedStreamOpts, claudeCodeToolNames: false },
-        )
-      : streamOpenAiCompletions(
-          { ...baseModel, api: "openai-completions", provider: opts.provider, compat: { supportsFinishReason: false } },
-          PI_EMPTY_CONTEXT,
-          sharedStreamOpts,
-        );
-
-  let finalMessage: AssistantMessage | undefined;
-  let streamFailure: AssistantMessage | undefined;
-  let emittedThinkingDelta = false;
-  let pendingStart: AssistantMessageEvent | undefined;
-  const flushPendingStart = () => {
-    if (!pendingStart) return;
-    const startEv = pendingStart;
-    pendingStart = undefined;
-    if (opts.emitStreamCallbacks) emitPiAiEvent(opts.req, startEv);
-  };
-  const toolStates = new Map<number, { ordinal: number; sentId: string; sentName: string; rawArgs: string }>();
-
-  try {
-    for await (const ev of piStream) {
-      if (ev.type === "start") {
-        pendingStart = opts.emitStreamCallbacks ? clonePiAiEvent(ev) : undefined;
-      } else if (ev.type === "thinking_start") {
-        const b = ev.partial.content[ev.contentIndex];
-        if (b?.type === "thinking" && b.redacted) b.thinking = "";
-        if (opts.emitStreamCallbacks) {
-          flushPendingStart();
-          emitPiAiEvent(opts.req, ev);
-        }
-      } else if (ev.type === "thinking_delta") {
-        if (opts.emitStreamCallbacks) {
-          flushPendingStart();
-          if (ev.delta.length > 0) {
-            emittedThinkingDelta = true;
-            emitThinkingDelta(opts.req, ev.delta);
-          }
-          emitPiAiEvent(opts.req, ev);
-        }
-        liveSignal?.throwIfAborted();
-      } else if (ev.type === "thinking_end") {
-        if (opts.emitStreamCallbacks) flushPendingStart();
-        const b = ev.partial.content[ev.contentIndex];
-        let endEv: AssistantMessageEvent = ev;
-        if (b?.type === "thinking") {
-          if (b.redacted) {
-            b.thinking = "";
-            endEv = { ...ev, content: "" };
-          } else if (b.thinking === "" && b.thinkingSignature) {
-            const decoded = decodeThinkingSignature(b.thinkingSignature);
-            if (decoded?.kind === "details") {
-              const recovered = decoded.details.flatMap((d) => (d.type === "reasoning.text" && d.text.length > 0 ? [d.text] : [])).join("");
-              if (recovered.length > 0) {
-                b.thinking = recovered;
-                endEv = { ...ev, content: recovered };
-                if (opts.emitStreamCallbacks && !emittedThinkingDelta) {
-                  emittedThinkingDelta = true;
-                  emitThinkingDelta(opts.req, recovered);
-                  emitPiAiEvent(opts.req, { type: "thinking_delta", contentIndex: ev.contentIndex, delta: recovered, partial: ev.partial });
-                }
-              }
-            }
-          }
-        }
-        if (opts.emitStreamCallbacks) emitPiAiEvent(opts.req, endEv);
-      } else if (ev.type === "text_delta") {
-        if (opts.emitStreamCallbacks) {
-          flushPendingStart();
-          if (ev.delta.length > 0) emitDelta(opts.req, ev.delta);
-          emitPiAiEvent(opts.req, ev);
-        }
-        liveSignal?.throwIfAborted();
-      } else if (ev.type === "toolcall_start" || ev.type === "toolcall_delta") {
-        const b = ev.partial.content[ev.contentIndex];
-        let st = toolStates.get(ev.contentIndex);
-        if (!st) {
-          st = { ordinal: toolStates.size, sentId: "", sentName: "", rawArgs: "" };
-          toolStates.set(ev.contentIndex, st);
-        }
-        const argsDelta = ev.type === "toolcall_delta" && ev.delta.length > 0 ? ev.delta : undefined;
-        if (argsDelta) st.rawArgs += argsDelta;
-        const newId = b?.type === "toolCall" && b.id && !st.sentId ? b.id : undefined;
-        const newName = b?.type === "toolCall" && b.name && !st.sentName ? b.name : undefined;
-        if (newId) st.sentId = newId;
-        if (newName) st.sentName = newName;
-        if (opts.emitStreamCallbacks) {
-          flushPendingStart();
-          if (newId || newName || argsDelta) {
-            emitToolCallDelta(opts.req, {
-              index: st.ordinal,
-              ...(newId ? { id: newId } : {}),
-              ...(newName ? { name: newName } : {}),
-              ...(argsDelta ? { argumentsDelta: argsDelta } : {}),
-            });
-          }
-          emitPiAiEvent(opts.req, ev);
-        }
-        liveSignal?.throwIfAborted();
-      } else if (ev.type === "done") {
-        finalMessage = ev.message;
-      } else if (ev.type === "error") {
-        streamFailure = ev.error;
-      } else if (opts.emitStreamCallbacks) {
-        flushPendingStart();
-        emitPiAiEvent(opts.req, ev);
-      }
-    }
-  } finally {
-    liveSignal?.removeEventListener("abort", onCallerAbort);
-    if (!streamController.signal.aborted) streamController.abort();
-    void piStream.result().catch(() => undefined);
-  }
-
-  if (inspected.state.errorUsage) Object.assign(opts.report.usage, inspected.state.errorUsage);
-  liveSignal?.throwIfAborted();
-  if (inspected.state.transportError !== undefined) {
-    if (inspected.state.transportError instanceof ProviderError) throw inspected.state.transportError;
-    throw new ProviderError(
-      opts.providerLabel,
-      0,
-      inspected.state.transportError instanceof Error ? inspected.state.transportError.message : "",
-    );
-  }
-  if (inspected.state.streamError !== undefined) {
-    throw new ProviderError(opts.providerLabel, inspected.state.streamError.code, inspected.state.streamError.message);
-  }
-  if (!inspected.state.sawFrame) throw new ProviderError(opts.providerLabel, 502, "the stream had no frames");
-  if (streamFailure || !finalMessage) {
-    throw new ProviderError(opts.providerLabel, 502, (streamFailure?.errorMessage ?? "stream error").slice(0, 200));
-  }
-  if (
-    opts.api === "openai-completions" &&
-    (opts.req.turnRoutes || opts.req.liveDraft) &&
-    !inspected.state.sawDone &&
-    !finalMessage.rawStopReason
-  ) {
-    throw new ProviderError(opts.providerLabel, 502, "the stream ended early");
-  }
-
-  if (
-    opts.emitStreamCallbacks &&
-    (finalMessage.stopReason === "stop" ||
-      finalMessage.stopReason === "length" ||
-      finalMessage.stopReason === "toolUse" ||
-      finalMessage.stopReason === "deferred")
-  ) {
-    flushPendingStart();
-    emitPiAiEvent(opts.req, { type: "done", reason: finalMessage.stopReason, message: finalMessage });
-  }
-
-  const resolvedModel = finalMessage.responseModel?.trim() || opts.model;
-  const textParts: string[] = [];
-  const thinkingBlocks: ThinkingContent[] = [];
-  const calls: Array<Record<string, unknown>> = [];
-
-  for (let i = 0; i < finalMessage.content.length; i++) {
-    const block = finalMessage.content[i];
-    if (!block) continue;
-    if (block.type === "text") {
-      textParts.push(block.text);
-    } else if (block.type === "thinking") {
-      const thinkingText = block.redacted ? "" : block.thinking;
-      const sig = block.thinkingSignature || undefined;
-      if (thinkingText.length > 0 || sig || block.redacted) {
-        thinkingBlocks.push({
-          type: "thinking",
-          thinking: thinkingText,
-          ...(sig ? { thinkingSignature: sig } : {}),
-          ...(block.redacted ? { redacted: true } : {}),
-        });
-      }
-    } else if (block.type === "toolCall" && block.name !== "") {
-      const st = toolStates.get(i);
-      const args =
-        opts.api === "anthropic-messages"
-          ? block.argumentsError
-            ? st?.rawArgs.trim() || "{}"
-            : JSON.stringify(block.arguments ?? {})
-          : st && st.rawArgs.length > 0
-            ? st.rawArgs
-            : JSON.stringify(block.arguments ?? {});
-      const fallbackId = opts.api === "anthropic-messages" ? `call_${calls.length + 1}` : `call_${calls.length}`;
-      calls.push({ id: block.id || fallbackId, type: "function", function: { name: block.name, arguments: args } });
-    }
-  }
-
-  const text = textParts.join("");
-  const outCalls = calls.length > 0 ? calls : undefined;
-  return {
-    text,
-    ...(thinkingBlocks.length > 0 ? { thinking: thinkingBlocks } : {}),
-    ...(outCalls ? { calls: outCalls } : {}),
-    provider: opts.providerLabel,
-    model: resolvedModel,
-    ...meterChat({ provider: opts.provider, model: resolvedModel }, opts.req, text, outCalls, opts.report.usage, opts.report.created),
-    cut: finalMessage.stopReason === "length",
-  };
-}
-
-/** Shared OpenAI-compatible chat completions driver supporting DeepSeek, OpenRouter (with ZDR), OpenAI, Gemini, Groq, Zhipu, and Ollama. */
-export async function callOpenAiCompatible(opts: {
-  readonly providerId?: string;
-  readonly providerLabel: string;
+interface ChatDriver {
   readonly baseUrl: string;
   readonly model: string;
   readonly key: string;
@@ -1601,338 +1130,487 @@ export async function callOpenAiCompatible(opts: {
   readonly timeoutMs: number;
   readonly idleTimeoutMs?: number;
   readonly fetcher?: typeof fetch;
-  readonly openRouterZdr?: boolean;
-}): Promise<RoutedChatAnswer> {
-  const fetcher = opts.fetcher ?? fetch;
-  const base = opts.baseUrl.replace(/\/+$/, "");
-  const provider = opts.providerId ?? PROVIDER_CATALOG.find((meta) => meta.defaultBase === base)?.id ?? "custom";
-  const url = `${base}/chat/completions`;
-  const wantStream = hasStreamHooks(opts.req);
-  const idleTimeoutMs = opts.req.idleTimeoutMs ?? opts.idleTimeoutMs;
-  const postResponse = (body: Record<string, unknown>): Promise<Response> =>
-    postProviderJson({
-      url,
-      headers: {
-        "content-type": "application/json",
-        ...(opts.key ? { authorization: `Bearer ${opts.key}` } : {}),
-      },
-      body,
-      providerLabel: opts.providerLabel,
-      fetcher,
-      timeoutMs: opts.timeoutMs,
-      ...(idleTimeoutMs !== undefined ? { idleTimeoutMs } : {}),
-      ...(opts.req.signal ? { signal: opts.req.signal } : {}),
-    });
-
-  const isDeepSeek = opts.providerLabel === "DeepSeek" || opts.baseUrl.includes("deepseek.com");
-  const openRouterExplicitCache = provider === "openrouter" && /^(?:anthropic|google)\//i.test(opts.model);
-  let lastUserIndex = -1;
-  const systemIndices: number[] = [];
-  if (openRouterExplicitCache) {
-    for (let i = 0; i < opts.req.messages.length; i++) {
-      const m = opts.req.messages[i];
-      if (!m) continue;
-      if (m.role === "user" && m.content.trim() !== "") lastUserIndex = i;
-      else if (m.role === "system" && m.content.trim() !== "") systemIndices.push(i);
-    }
-  }
-  const cachedSystemIndices = new Set(systemIndices.slice(-2));
-  const detail = useHighDetail({ provider, model: opts.model }) ? "high" : undefined;
-  const meta = modelMetadata({ provider, model: opts.model });
-  const paramReq =
-    opts.req.maxTokens === undefined && opts.req.think
-      ? {
-          ...opts.req,
-          maxTokens: resolveCompletionMaxTokens(meta.maxTokens, undefined, undefined, meta.reasoning !== false, meta.contextWindow),
-        }
-      : opts.req;
-  const baseBody: Record<string, unknown> = {
-    model: opts.model,
-    messages: opts.req.messages.map(({ images, thinking, ...message }, index) => {
-      const cacheText =
-        openRouterExplicitCache && message.content.trim() !== "" && (cachedSystemIndices.has(index) || index === lastUserIndex);
-      const extraAssistant =
-        message.role === "assistant"
-          ? serializeOpenAiAssistantThinking(
-              thinking,
-              isDeepSeek,
-              opts.req.think === true,
-              Array.isArray(message.tool_calls) && message.tool_calls.length > 0,
-            )
-          : {};
-      if (images?.length) {
-        return {
-          ...message,
-          ...extraAssistant,
-          content: [
-            ...(message.content
-              ? [{ type: "text", text: message.content, ...(cacheText ? { cache_control: { type: "ephemeral" } } : {}) }]
-              : []),
-            ...images.map((imgUrl) => ({ type: "image_url", image_url: { url: imgUrl, detail } })),
-          ],
-        };
-      }
-      if (cacheText) {
-        return {
-          ...message,
-          ...extraAssistant,
-          content: [{ type: "text", text: message.content, cache_control: { type: "ephemeral" } }],
-        };
-      }
-      return Object.keys(extraAssistant).length > 0 ? { ...message, ...extraAssistant } : message;
-    }),
-    ...(wantStream ? { stream: true } : {}),
-    ...(wantStream && provider === "openai" ? { stream_options: { include_usage: true } } : {}),
-    ...chatParameters({ provider, model: opts.model }, paramReq),
-    ...(opts.req.user
-      ? isDeepSeek
-        ? { user_id: opts.req.user }
-        : provider === "openrouter"
-          ? { user: opts.req.user, session_id: opts.req.user.slice(0, 256) }
-          : { user: opts.req.user }
-      : {}),
-    ...(opts.req.json ? { response_format: { type: "json_object" } } : {}),
-    ...(opts.req.tools && opts.req.tools.length > 0 ? { tools: opts.req.tools, tool_choice: "auto" } : {}),
-    ...(opts.openRouterZdr ? { provider: { zdr: true, data_collection: "deny" } } : {}),
-  };
-
-  const parse = (
-    res: Response,
-    answer: Record<string, unknown> | undefined,
-    report: StreamUsage,
-    req: RoutedChatRequest,
-  ): Promise<RoutedChatAnswer> =>
-    consumePiAiResponse({
-      api: "openai-completions",
-      provider,
-      providerLabel: opts.providerLabel,
-      baseUrl: base,
-      model: opts.model,
-      req,
-      res,
-      jsonData: answer,
-      report,
-      emitStreamCallbacks: wantStream,
-    });
-  const req = opts.req.billing ? { ...opts.req, billing: billingAttempt(opts.req.billing) } : opts.req;
-  const attempt = (body: Record<string, unknown>, compatibility = false) =>
-    sendChatAttempt({ provider, label: opts.providerLabel, model: opts.model, req, body, send: postResponse, parse, compatibility });
-  if (!isDeepSeek) return attempt(baseBody);
-  if (opts.req.think) {
-    try {
-      return await attempt(baseBody);
-    } catch (err) {
-      if (!(err instanceof ProviderError) || err.status !== 400 || !/thinking|reasoning_effort/i.test(err.said) || contextRejected(err))
-        throw err;
-      const fallbackBody = { ...baseBody };
-      delete fallbackBody.thinking;
-      delete fallbackBody.reasoning_effort;
-      return attempt(fallbackBody, true);
-    }
-  }
-  try {
-    return await attempt({ ...baseBody, thinking: { type: "disabled" } });
-  } catch (err) {
-    if (!(err instanceof ProviderError) || err.status !== 400 || !/thinking|reasoning_effort/i.test(err.said) || contextRejected(err))
-      throw err;
-    return attempt({ ...baseBody, reasoning_effort: meta.thinkingLevelMap?.off ?? "low" }, true);
-  }
 }
 
-export async function callAnthropic(opts: {
-  readonly baseUrl: string;
-  readonly model: string;
-  readonly key: string;
-  readonly req: RoutedChatRequest;
-  readonly timeoutMs: number;
-  readonly idleTimeoutMs?: number;
-  readonly fetcher: typeof fetch;
-}): Promise<RoutedChatAnswer> {
-  const wantStream = hasStreamHooks(opts.req);
-  const systemParts: string[] = [];
-  const messages: Array<{ role: "user" | "assistant"; content: string | Array<Record<string, unknown>> }> = [];
-  for (const m of opts.req.messages) {
-    if (m.role === "system") {
-      if (m.content.trim() !== "") systemParts.push(m.content);
-      continue;
-    }
-    if (m.role === "assistant") {
-      const rawCalls = asArray(m.tool_calls);
-      const hasThinking = Boolean(m.thinking && m.thinking.length > 0);
-      if (hasThinking || (rawCalls && rawCalls.length > 0)) {
-        const blocks: Array<Record<string, unknown>> = [];
-        for (const tb of m.thinking ?? []) {
-          if (tb.redacted && tb.thinkingSignature) {
-            blocks.push({ type: "redacted_thinking", data: tb.thinkingSignature });
-          } else if (tb.thinkingSignature && tb.thinkingSignature.trim() !== "") {
-            blocks.push({ type: "thinking", thinking: tb.thinking, signature: tb.thinkingSignature });
-          } else if (tb.thinking.trim() !== "") {
-            blocks.push({ type: "text", text: tb.thinking });
-          }
-        }
-        if (m.content.trim() !== "") blocks.push({ type: "text", text: m.content });
-        for (const rawCall of rawCalls ?? []) {
-          const callObj = asObject(rawCall);
-          const fnObj = asObject(callObj?.function);
-          const id = typeof callObj?.id === "string" && callObj.id.trim() !== "" ? callObj.id : "call_0";
-          const name = typeof fnObj?.name === "string" ? fnObj.name : "";
-          if (!name) continue;
-          let parsedInput: Record<string, unknown> = {};
-          if (typeof fnObj?.arguments === "string" && fnObj.arguments.trim() !== "") {
-            try {
-              parsedInput = asObject(JSON.parse(fnObj.arguments)) ?? {};
-            } catch {
-              parsedInput = {};
-            }
-          } else if (asObject(fnObj?.arguments)) {
-            parsedInput = asObject(fnObj?.arguments) ?? {};
-          }
-          blocks.push({ type: "tool_use", id, name, input: parsedInput });
-        }
-        messages.push({ role: "assistant", content: blocks.length > 0 ? blocks : m.content });
-      } else {
-        messages.push({ role: "assistant", content: m.content });
-      }
-      continue;
-    }
-    const content = m.images?.length
-      ? [
-          ...(m.content ? [{ type: "text", text: m.content }] : []),
-          ...m.images.map((url) => ({
-            type: "image",
-            source: { type: "base64", media_type: url.slice(5, url.indexOf(";")), data: url.slice(url.indexOf(",") + 1) },
-          })),
-        ]
-      : m.content;
-    if (m.role === "tool" && typeof m.tool_call_id === "string" && m.tool_call_id.trim() !== "") {
-      const resultBlock = {
-        type: "tool_result",
-        tool_use_id: m.tool_call_id,
-        content,
-      };
-      const prev = messages.at(-1);
-      if (prev && prev.role === "user" && Array.isArray(prev.content)) {
-        prev.content.push(resultBlock);
-      } else {
-        messages.push({ role: "user", content: [resultBlock] });
-      }
-      continue;
-    }
-    messages.push({ role: "user", content });
+interface Target extends ChatDriver {
+  readonly api: "anthropic-messages" | "openai-completions";
+  readonly provider: string;
+  readonly label: string;
+  readonly openRouterZdr?: boolean;
+}
+
+export function routedAssistantContent(text: string, thinking?: readonly ThinkingContent[], calls?: unknown): AssistantMessage["content"] {
+  const content: AssistantMessage["content"] = [...(thinking ?? [])];
+  if (text) content.push({ type: "text", text });
+  for (const item of asArray(calls) ?? []) {
+    const raw = asObject(item);
+    const fn = asObject(raw?.function);
+    if (typeof fn?.name !== "string" || !fn.name) continue;
+    content.push({
+      type: "toolCall",
+      id: typeof raw?.id === "string" && raw.id ? raw.id : `call_${content.length}`,
+      name: fn.name,
+      ...parseToolCallArguments(typeof fn.arguments === "string" ? fn.arguments : JSON.stringify(fn.arguments)),
+      ...(typeof raw?.thoughtSignature === "string" && { thoughtSignature: raw.thoughtSignature }),
+    });
   }
-  if (opts.req.json) systemParts.push("Respond strictly with a single valid JSON object and no surrounding prose.");
-  const anthropicTools: Array<Record<string, unknown>> = (opts.req.tools ?? []).flatMap((rawTool) => {
-    const tObj = asObject(rawTool);
-    const fn = asObject(tObj?.function);
-    const name = typeof fn?.name === "string" ? fn.name.trim() : "";
-    if (!name) return [];
-    const schema = asObject(fn?.parameters) ?? { type: "object", properties: {} };
+  return content;
+}
+
+function transcript({ req, api, provider, model }: Target) {
+  const tools: Tool[] = [];
+  for (const item of req.tools ?? []) {
+    const fn = asObject(asObject(item)?.function);
+    if (typeof fn?.name === "string")
+      tools.push({
+        name: fn.name,
+        description: typeof fn.description === "string" ? fn.description : "",
+        parameters: asObject(fn.parameters) ?? { type: "object", properties: {} },
+      });
+  }
+  const messages: Message[] = [];
+  const names = new Map<string, string>();
+  for (const m of req.messages) {
+    if (m.role === "system") {
+      if (m.content.trim()) messages.push({ role: "system", content: m.content, timestamp: 0 });
+    } else if (m.role === "assistant") {
+      const content = routedAssistantContent(m.content, m.thinking, m.tool_calls);
+      for (const block of content) if (block.type === "toolCall") names.set(block.id, block.name);
+      messages.push({
+        role: "assistant",
+        content,
+        provider: m[assistantOrigin]?.provider ?? provider,
+        api: m[assistantOrigin]?.api ?? api,
+        model: m[assistantOrigin]?.model ?? model,
+        timestamp: 0,
+        stopReason: "stop",
+        usage: {
+          input: 0,
+          output: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 0,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
+      });
+    } else {
+      const content: (TextContent | ImageContent)[] = [];
+      if (m.content) content.push({ type: "text", text: m.content });
+      for (const url of m.images ?? []) {
+        content.push({ type: "image", mimeType: url.slice(5, url.indexOf(";")), data: url.slice(url.indexOf(",") + 1) });
+      }
+      if (m.role === "tool" && m.tool_call_id) {
+        messages.push({
+          role: "toolResult",
+          toolCallId: m.tool_call_id,
+          toolName: names.get(m.tool_call_id) ?? "",
+          content,
+          isError: false,
+          timestamp: 0,
+        });
+      } else {
+        messages.push({ role: "user", content: m.images?.length ? content : m.content, timestamp: 0 });
+      }
+    }
+  }
+  if (api === "anthropic-messages" && req.json)
+    messages.push({ role: "system", content: "Respond strictly with a single valid JSON object and no surrounding prose.", timestamp: 0 });
+  return normalizeContext({ messages, tools });
+}
+
+function payloadFor(target: Target, raw: unknown, compatibility: boolean) {
+  const { req, provider, model, api } = target;
+  const meta = modelMetadata(target);
+  const params = asObject(raw);
+  const messages = (asArray(params?.messages) ?? []).map((m) => asObject(m) ?? {});
+  const body: Record<string, unknown> = {
+    model,
+    messages,
+    ...(params?.tools ? { tools: params.tools } : {}),
+    ...(hasStreamHooks(req) && { stream: true }),
+  };
+  if (api === "anthropic-messages") {
+    if (params?.system) body.system = params.system;
+    if (!messages.length) messages.push({ role: "user", content: "" });
+    for (const message of messages) {
+      if (!Array.isArray(message.content)) continue;
+      for (const block of message.content) {
+        if (block.type === "tool_result" && block.is_error === false) delete block.is_error;
+      }
+      const [single] = message.content;
+      if (message.role === "assistant" && message.content.length === 1 && single?.type === "text") message.content = single.text;
+    }
+    const lastUser = messages.findLast((m) => m.role === "user");
+    if (lastUser && typeof lastUser.content === "string" && lastUser.content.trim()) {
+      lastUser.content = [{ type: "text", text: lastUser.content, cache_control: { type: "ephemeral" } }];
+    }
+    const maxTokens = resolveCompletionMaxTokens(
+      meta.maxTokens,
+      req.maxTokens,
+      undefined,
+      req.think === true && meta.reasoning !== false,
+      meta.contextWindow,
+    );
+    const adaptive = /^claude-(sonnet|haiku|opus)-5-5$/.test(model);
+    const budget = !adaptive && req.think && !compatibility && maxTokens >= 4096 ? Math.min(8192, Math.floor(maxTokens / 2)) : 0;
+    body.max_tokens = req.turnRoutes ? maxTokens : maxTokens + budget;
+    if (budget) body.thinking = { type: "enabled", budget_tokens: budget };
+    if (adaptive && !req.think) {
+      body.output_config = { effort: "low" };
+      if (model === "claude-sonnet-5-5") body.thinking = { type: "between_tools" };
+      if (model === "claude-haiku-5-5") body.thinking = { type: "disabled" };
+    }
+    return body;
+  }
+  const deepSeek = provider === "deepseek";
+  const openRouter = provider === "openrouter";
+  const detail = useHighDetail(target);
+  const cache = openRouter && /^(?:anthropic|google)\//i.test(model);
+  const system = messages.filter((m) => m.role === "system" && typeof m.content === "string" && m.content.trim()).slice(-2);
+  const last = messages.findLast(
+    (m) => m.role === "user" && (Array.isArray(m.content) || (typeof m.content === "string" && m.content.trim())),
+  );
+  for (const message of messages) {
+    const mark = cache && (last === message || system.includes(message));
+    if (mark && typeof message.content === "string") message.content = [{ type: "text", text: message.content }];
+    if (Array.isArray(message.content))
+      for (const block of message.content) {
+        if (mark && block.type === "text") block.cache_control = { type: "ephemeral" };
+        if (detail && block.type === "image_url") block.image_url.detail = "high";
+      }
+  }
+  const config =
+    req.maxTokens === undefined && req.think
+      ? {
+          ...req,
+          maxTokens: resolveCompletionMaxTokens(meta.maxTokens, undefined, undefined, meta.reasoning !== false, meta.contextWindow),
+        }
+      : req;
+  Object.assign(body, chatParameters(target, config));
+  if (req.user) {
+    body[deepSeek ? "user_id" : "user"] = req.user;
+    if (openRouter) body.session_id = req.user.slice(0, 256);
+  }
+  if (req.json) body.response_format = { type: "json_object" };
+  if (body.tools) body.tool_choice = "auto";
+  if (body.stream && provider === "openai") body.stream_options = { include_usage: true };
+  if (target.openRouterZdr) body.provider = { zdr: true, data_collection: "deny" };
+  if (deepSeek && !req.think) body.thinking = { type: "disabled" };
+  if (compatibility) {
+    delete body.thinking;
+    if (req.think) delete body.reasoning_effort;
+    else body.reasoning_effort = meta.thinkingLevelMap?.off ?? "low";
+  }
+  return body;
+}
+
+const STREAM_TRAILER_BYTES = 64 * 1024;
+
+function streamTrace() {
+  let transportError: unknown;
+  const tail = Buffer.alloc(STREAM_TRAILER_BYTES);
+  let cursor = 0;
+  let full = false;
+  return {
+    observe(res: Response) {
+      if (!res.body) return res;
+      let prefix = Buffer.alloc(0);
+      const tap = new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, out) {
+          const bytes = chunk.subarray(-tail.length);
+          const n = Math.min(bytes.length, tail.length - cursor);
+          tail.set(bytes.subarray(0, n), cursor);
+          tail.set(bytes.subarray(n));
+          full ||= cursor + bytes.length >= tail.length;
+          cursor = (cursor + bytes.length) % tail.length;
+
+          const data = prefix.length ? Buffer.concat([prefix, chunk]) : Buffer.from(chunk.buffer, chunk.byteOffset, chunk.length);
+          const line = data.lastIndexOf(10) + 1;
+          const last = data.length - line < 16 ? data.toString("latin1", line) : "";
+          const end = last && ("data:".startsWith(last) || /^data:[ \t]*\r?$/.test(last)) ? line : data.length;
+          prefix = Buffer.from(data.subarray(end));
+          let start = 0;
+          for (let i = data.indexOf("data:"); i >= 0 && i < end; i = data.indexOf("data:", i + 5)) {
+            if (i > 0 && data[i - 1] !== 10) continue;
+            const next = data.indexOf(10, i);
+            if (next < 0 || next - i > 16 || !/^data:\s*$/.test(data.toString("latin1", i, next))) continue;
+            if (i > start) out.enqueue(data.subarray(start, i));
+            start = next + 1;
+          }
+          if (start < end) out.enqueue(data.subarray(start, end));
+        },
+        flush(out) {
+          if (prefix.length) out.enqueue(prefix);
+        },
+      });
+      void res.body.pipeTo(tap.writable).catch((error) => {
+        transportError = error;
+      });
+      return new Response(tap.readable, { status: res.status, headers: res.headers });
+    },
+    check(target: Target, report: StreamUsage, msg: AssistantMessage) {
+      const failed = msg.stopReason === "error" || msg.stopReason === "aborted";
+      const needsDone = target.api === "openai-completions" && !msg.rawStopReason && (target.req.turnRoutes || target.req.liveDraft);
+      if (!failed && !needsDone) return;
+      if (transportError instanceof ProviderError) throw transportError;
+      if (transportError) throw new ProviderError(target.label, 0, transportError instanceof Error ? transportError.message : "");
+      const decoder = new SseDecoder();
+      const frames = [...(full ? decoder.push(tail.subarray(cursor)) : []), ...decoder.push(tail.subarray(0, cursor)), ...decoder.end()];
+      for (const ev of frames) {
+        if (ev.data.trim() === "[DONE]" && !failed) return;
+        if (ev.event !== "error" && !ev.data.includes('"error"')) continue;
+        let parsed: Record<string, unknown> | undefined;
+        try {
+          parsed = asObject(JSON.parse(ev.data));
+        } catch {
+          continue;
+        }
+        const error = asObject(parsed?.error);
+        if (!error && ev.event !== "error" && parsed?.type !== "error") continue;
+        Object.assign(report.usage, asObject(parsed?.usage));
+        const code = typeof error?.code === "number" && error.code >= 400 && error.code < 600 ? Math.round(error.code) : 502;
+        throw new ProviderError(target.label, code, typeof error?.message === "string" ? error.message.slice(0, 200) : "stream error");
+      }
+      throw new ProviderError(target.label, 502, (msg.errorMessage ?? "the stream ended early").slice(0, 200));
+    },
+  };
+}
+
+async function consumePiStream(
+  target: Target,
+  req: RoutedChatRequest,
+  stream: AssistantMessageEventStream,
+  report: StreamUsage,
+  trace: ReturnType<typeof streamTrace>,
+) {
+  const tools = new Map<number, { index: number; id?: string; name?: string; args: string }>();
+  let thinking = false;
+  for await (const event of stream) {
+    if (event.type === "error" || event.type === "done") break;
+    if (req.signal?.aborted) continue;
+    let ev = event;
+    if (ev.type === "thinking_start" || ev.type === "thinking_end") {
+      const block = ev.partial.content[ev.contentIndex];
+      if (block?.type === "thinking" && block.redacted) {
+        block.thinking = "";
+        if (ev.type === "thinking_end") ev = { ...ev, content: "" };
+      } else if (ev.type === "thinking_end" && block?.type === "thinking" && !block.thinking && block.thinkingSignature) {
+        const replay = decodeThinkingSignature(block.thinkingSignature);
+        if (replay?.kind === "details") {
+          block.thinking = replay.details.flatMap((d) => (d.type === "reasoning.text" ? [d.text] : [])).join("");
+          ev = { ...ev, content: block.thinking };
+          if (!thinking && block.thinking) {
+            thinking = true;
+            req.onThinkingDelta?.(block.thinking);
+            req.onPiAiEvent?.({ type: "thinking_delta", contentIndex: ev.contentIndex, delta: block.thinking, partial: ev.partial });
+          }
+        }
+      }
+    }
+    if (ev.type === "thinking_delta" && ev.delta) {
+      thinking = true;
+      req.onThinkingDelta?.(ev.delta);
+    }
+    if (ev.type === "text_delta" && ev.delta) req.onDelta?.(ev.delta);
+    if (ev.type === "toolcall_start" || ev.type === "toolcall_delta") {
+      const block = ev.partial.content[ev.contentIndex];
+      const state = tools.get(ev.contentIndex) ?? { index: tools.size, args: "" };
+      tools.set(ev.contentIndex, state);
+      const id = block?.type === "toolCall" && !state.id ? block.id : undefined;
+      const name = block?.type === "toolCall" && !state.name ? block.name : undefined;
+      const argumentsDelta = ev.type === "toolcall_delta" ? ev.delta : undefined;
+      if (id) state.id = id;
+      if (name) state.name = name;
+      if (argumentsDelta) state.args += argumentsDelta;
+      if (id || name || argumentsDelta)
+        req.onToolCallDelta?.({ index: state.index, ...(id && { id }), ...(name && { name }), ...(argumentsDelta && { argumentsDelta }) });
+    }
+    if (!req.signal?.aborted) req.onPiAiEvent?.(ev);
+  }
+  const msg = await stream.result();
+  trace.check(target, report, msg);
+  const model = msg.responseModel?.trim() || target.model;
+  const text = contentText(msg.content, "");
+  const thoughts = msg.content.filter((b) => b.type === "thinking").filter((b) => b.thinking || b.thinkingSignature || b.redacted);
+  const calls = msg.content.flatMap((block, index) => {
+    if (block.type !== "toolCall" || !block.name) return [];
+    const state = tools.get(index);
+    const args = target.api === "openai-completions" || block.argumentsError ? state?.args : undefined;
+    const ordinal = (state?.index ?? 0) + (target.api === "anthropic-messages" ? 1 : 0);
     return [
       {
-        name,
-        ...(typeof fn?.description === "string" && fn.description.trim() !== "" ? { description: fn.description } : {}),
-        input_schema: schema.type ? schema : { type: "object", ...schema },
+        id: block.id || `call_${ordinal}`,
+        type: "function",
+        function: { name: block.name, arguments: args || JSON.stringify(block.arguments) },
       },
     ];
   });
-  const lastTool = anthropicTools.at(-1);
-  if (lastTool) {
-    anthropicTools[anthropicTools.length - 1] = { ...lastTool, cache_control: { type: "ephemeral" } };
-  }
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const msg = messages[i];
-    if (msg?.role !== "user") continue;
-    if (typeof msg.content === "string") {
-      if (msg.content.trim() === "") continue;
-      msg.content = [{ type: "text", text: msg.content, cache_control: { type: "ephemeral" } }];
-      break;
-    }
-    let attached = false;
-    for (let j = msg.content.length - 1; j >= 0; j--) {
-      const block = msg.content[j];
-      if (!block) continue;
-      if (block.type === "text" && (typeof block.text !== "string" || block.text.trim() === "")) continue;
-      msg.content[j] = { ...block, cache_control: { type: "ephemeral" } };
-      attached = true;
-      break;
-    }
-    if (attached) break;
-  }
-  const systemText = systemParts.join("\n\n");
-  const anthropicMeta = modelMetadata({ provider: "anthropic", model: opts.model });
-  const maxTokens = resolveCompletionMaxTokens(
-    anthropicMeta.maxTokens,
-    opts.req.maxTokens,
-    undefined,
-    opts.req.think === true && anthropicMeta.reasoning !== false,
-    anthropicMeta.contextWindow,
-  );
-  const adaptive = /^claude-(sonnet|haiku|opus)-5-5$/.test(opts.model);
-  const thinkingBudget = !adaptive && opts.req.think && maxTokens >= 4_096 ? Math.min(8_192, Math.floor(maxTokens / 2)) : 0;
-  const requestBody: Record<string, unknown> = {
-    model: opts.model,
-    max_tokens: opts.req.turnRoutes ? maxTokens : maxTokens + thinkingBudget,
-    ...(wantStream ? { stream: true } : {}),
-    ...(systemText !== "" ? { system: [{ type: "text", text: systemText, cache_control: { type: "ephemeral" } }] } : {}),
-    ...(anthropicTools.length > 0 ? { tools: anthropicTools } : {}),
-    ...(thinkingBudget >= 1_024 ? { thinking: { type: "enabled", budget_tokens: thinkingBudget } } : {}),
-    ...(adaptive && !opts.req.think ? { output_config: { effort: "low" } } : {}),
-    ...(opts.model === "claude-sonnet-5-5" && !opts.req.think ? { thinking: { type: "between_tools" } } : {}),
-    ...(opts.model === "claude-haiku-5-5" && !opts.req.think ? { thinking: { type: "disabled" } } : {}),
-    messages: messages.length > 0 ? messages : [{ role: "user", content: "" }],
+  if (msg.stopReason !== "error" && msg.stopReason !== "aborted" && msg.stopReason !== "pending" && !req.signal?.aborted)
+    req.onPiAiEvent?.({ type: "done", reason: msg.stopReason, message: msg });
+  return {
+    text,
+    ...(thoughts.length ? { thinking: thoughts } : {}),
+    ...(calls.length ? { calls } : {}),
+    provider: target.label,
+    model,
+    ...meterChat({ provider: target.provider, model }, req, text, calls.length ? calls : undefined, report.usage, report.created),
+    cut: msg.stopReason === "length",
   };
-  const base = opts.baseUrl.replace(/\/+$/, "");
-  const idleTimeoutMs = opts.req.idleTimeoutMs ?? opts.idleTimeoutMs;
-  const send = (body: Record<string, unknown>) =>
-    postProviderJson({
-      url: `${base}/v1/messages`,
-      headers: {
-        "content-type": "application/json",
-        "x-api-key": opts.key,
-        "anthropic-version": "2023-06-01",
-      },
-      body,
-      providerLabel: "Anthropic",
-      fetcher: opts.fetcher,
-      timeoutMs: opts.timeoutMs,
-      ...(idleTimeoutMs !== undefined ? { idleTimeoutMs } : {}),
-      ...(opts.req.signal ? { signal: opts.req.signal } : {}),
-    });
-  const parse = (
-    res: Response,
-    answer: Record<string, unknown> | undefined,
-    report: StreamUsage,
-    req: RoutedChatRequest,
-  ): Promise<RoutedChatAnswer> =>
-    consumePiAiResponse({
-      api: "anthropic-messages",
-      provider: "anthropic",
-      providerLabel: "Anthropic",
-      baseUrl: base,
-      model: opts.model,
-      req,
-      res,
-      jsonData: answer,
-      report,
-      emitStreamCallbacks: wantStream,
-    });
-  const attempt = (body: Record<string, unknown>, compatibility = false) =>
-    sendChatAttempt({ provider: "anthropic", label: "Anthropic", model: opts.model, req: opts.req, body, send, parse, compatibility });
-  try {
-    return await attempt(requestBody);
-  } catch (err) {
-    if (
-      !(err instanceof ProviderError) ||
-      err.status !== 400 ||
-      thinkingBudget < 1024 ||
-      !/thinking|budget_tokens/i.test(err.said) ||
-      contextRejected(err)
-    )
-      throw err;
-    const fallbackBody: Record<string, unknown> = { ...requestBody, max_tokens: maxTokens };
-    delete fallbackBody.thinking;
-    return attempt(fallbackBody, true);
+}
+
+async function attemptPi(target: Target, compatibility = false): Promise<RoutedChatAnswer> {
+  const { req, label, provider, model, api, baseUrl } = target;
+  req.signal?.throwIfAborted();
+  const meta = modelMetadata(target);
+  const context = transcript(target);
+  const spec: Omit<Model<Target["api"]>, "api" | "compat"> = {
+    id: model,
+    name: model,
+    provider,
+    baseUrl,
+    reasoning: meta.reasoning !== false,
+    input: ["text", "image"],
+    cost: meta.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: meta.contextWindow ?? 128_000,
+    maxTokens: meta.maxTokens ?? 32_768,
+  };
+  let attempt: Promise<RoutedChatAnswer> | undefined;
+  let body: Record<string, unknown>;
+  let report: StreamUsage;
+  let sawFrame = false;
+  const trace = streamTrace();
+  const stop = new AbortController();
+  const signal = req.signal ? AbortSignal.any([req.signal, stop.signal]) : stop.signal;
+  const idleTimeoutMs = req.idleTimeoutMs ?? target.idleTimeoutMs;
+  const opts = {
+    apiKey: target.key || "unused",
+    maxRetries: 0,
+    signal: stop.signal,
+    timeoutMs: PI_STREAM_WALL_TIMEOUT_MS,
+    onPayload(payload: unknown) {
+      body = payloadFor(target, payload, compatibility);
+      return { ...body, stream: true };
+    },
+    onProviderStreamEvent(raw: unknown) {
+      const frame = asObject(raw);
+      if (!frame) return;
+      const source = asObject(frame.message) ?? frame;
+      if (typeof source.id === "string") report.id = source.id;
+      if (typeof source.created === "number") report.created = source.created;
+      const usage = asObject(source.usage) ?? asObject(asObject(asArray(source.choices)?.[0])?.usage);
+      if (usage) Object.assign(report.usage, usage);
+      if (usage || Array.isArray(source.choices) || typeof frame.type === "string") sawFrame = true;
+    },
+    fetch: (url: string | URL | Request) =>
+      new Promise<Response>((accept, reject) => {
+        if (attempt) return reject(new ProviderError(label, 502, "duplicate upstream request"));
+        const headers =
+          api === "anthropic-messages"
+            ? { "content-type": "application/json", "x-api-key": target.key, "anthropic-version": "2023-06-01" }
+            : { "content-type": "application/json", ...(target.key ? { authorization: `Bearer ${target.key}` } : {}) };
+        attempt = sendChatAttempt({
+          provider,
+          label,
+          model,
+          req,
+          body,
+          compatibility,
+          send: (request) =>
+            fetchWithSplitTimeouts(
+              url,
+              { method: "POST", headers, body: JSON.stringify(request) },
+              {
+                providerLabel: label,
+                headerTimeoutMs: target.timeoutMs,
+                ...(target.fetcher ? { fetcher: target.fetcher } : {}),
+                signal,
+                ...(idleTimeoutMs !== undefined ? { idleTimeoutMs } : {}),
+              },
+            ),
+          async parse(res, data, usage, observed) {
+            report = usage;
+            const input = data ? adaptJsonProxyResponseToSse(res, data, api) : trace.observe(res);
+            if (!input) throw new ProviderError(label, 502, "the answer has no message");
+            accept(input);
+            const answer = await consumePiStream(target, observed, stream, usage, trace);
+            if (!sawFrame) throw new ProviderError(label, 502, "the stream had no frames");
+            return answer;
+          },
+        });
+        void attempt.catch((error) => {
+          stop.abort();
+          reject(error);
+        });
+      }),
+  };
+  const stream: AssistantMessageEventStream =
+    api === "anthropic-messages"
+      ? streamAnthropicMessages(
+          { ...spec, api, compat: { supportsMessageThreads: false, supportsEagerToolInputStreaming: false } },
+          context,
+          { ...opts, claudeCodeToolNames: false },
+        )
+      : streamOpenAiCompletions(
+          {
+            ...spec,
+            api,
+            compat: {
+              supportsDeveloperRole: false,
+              supportsMidConvoSystemMessages: true,
+              supportsFinishReason: false,
+              requiresReasoningContentOnAssistantMessages: provider === "deepseek" && !!req.think,
+            },
+          },
+          context,
+          opts,
+        );
+  const result = await stream.result();
+  if (!attempt) {
+    req.signal?.throwIfAborted();
+    throw new ProviderError(label, 502, (result.errorMessage ?? "the model request failed").slice(0, 200));
   }
+  return attempt;
+}
+
+async function routedProvider(target: Target) {
+  const { req, model, provider } = target;
+  if (req.billing) target = { ...target, req: { ...req, billing: billingAttempt(req.billing) } };
+  try {
+    return await attemptPi(target);
+  } catch (err) {
+    if (!(err instanceof ProviderError) || err.status !== 400 || contextRejected(err)) throw err;
+    const retry =
+      provider === "deepseek"
+        ? /thinking|reasoning_effort/i.test(err.said)
+        : target.api === "anthropic-messages" &&
+          req.think &&
+          !/^claude-(sonnet|haiku|opus)-5-5$/.test(model) &&
+          (req.maxTokens ?? Infinity) >= 4096 &&
+          /thinking|budget_tokens/i.test(err.said);
+    if (!retry) throw err;
+    return attemptPi(target, true);
+  }
+}
+
+export function callOpenAiCompatible(
+  opts: ChatDriver & { readonly providerId?: string; readonly providerLabel: string; readonly openRouterZdr?: boolean },
+): Promise<RoutedChatAnswer> {
+  const baseUrl = opts.baseUrl.replace(/\/+$/, "");
+  const provider =
+    opts.providerId ??
+    PROVIDER_CATALOG.find((meta) => meta.defaultBase === baseUrl)?.id ??
+    (opts.providerLabel === "DeepSeek" ? "deepseek" : "custom");
+  return routedProvider({ ...opts, baseUrl, api: "openai-completions", provider, label: opts.providerLabel });
+}
+
+export function callAnthropic(opts: ChatDriver): Promise<RoutedChatAnswer> {
+  return routedProvider({
+    ...opts,
+    baseUrl: opts.baseUrl.replace(/\/+$/, ""),
+    api: "anthropic-messages",
+    provider: "anthropic",
+    label: "Anthropic",
+  });
 }
 
 export interface OpenAiChatCompleterOptions {

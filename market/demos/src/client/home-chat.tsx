@@ -2,13 +2,24 @@ import { type AppCommandSummary, draftSchedule, RECAP_BOT, recapDelay } from "@p
 import { Button } from "@pol/ui-kit/button";
 import { Unsent } from "@pol/ui-kit/unsent";
 import type { FieldDescription } from "@pol/zu";
-import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  startTransition,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useOptimistic,
+  useRef,
+  useState,
+} from "react";
 import { appAccess, pendingInputs, projectChat } from "../chat.ts";
 import { isGardenSite } from "../garden.ts";
 import {
   type AdoptTarget,
   agentToneOf,
   cloudSetupIssue,
+  type DemosAttachment,
   type DemosDeliverable,
   type DemosPluginActionItem,
   type DemosPluginActionsPreview,
@@ -613,6 +624,13 @@ export function InlinePluginActionsCard({
   );
 }
 
+interface Outgoing {
+  thread: string;
+  text: string;
+  attachments: readonly string[];
+  localContext: boolean;
+}
+
 interface HomeChatStageProps {
   readonly cityName: string;
   readonly find: RefObject<(() => void) | null>;
@@ -688,7 +706,29 @@ export function HomeChatStage({
   const following = useRef(true);
   const finding = useRef(false);
   const lastSent = activeForCurrentBot?.events.findLast((event) => event.kind === "user" || event.kind === "steer")?.seq;
-  const followKey = activeForCurrentBot ? `${activeForCurrentBot.job}:${lastSent ?? 0}` : undefined;
+  const thread = JSON.stringify([snap.city, snap.me, draftOwner(snap), activeForCurrentBot?.job, lastSent]);
+  const isRunning = activeForCurrentBot?.state === "queued" || activeForCurrentBot?.state === "running";
+  const [accepted, setAccepted] = useState<Outgoing>();
+  const [outgoing, echo] = useOptimistic(isRunning ? accepted : undefined);
+  const preview = outgoing?.thread === thread ? outgoing : undefined;
+  const send = <T extends { ok: boolean }>(
+    text: string,
+    input: { attachments?: readonly DemosAttachment[]; includeLocalPluginContext?: boolean },
+    request: Promise<T>,
+  ) => {
+    const message = {
+      thread,
+      text,
+      attachments: input.attachments?.map((a) => a.name) ?? [],
+      localContext: !!input.includeLocalPluginContext,
+    };
+    startTransition(async () => {
+      echo(message);
+      if ((await request).ok) startTransition(() => setAccepted(message));
+    });
+    return request;
+  };
+  const followKey = preview ?? (activeForCurrentBot ? thread : undefined);
   const [skipped, setSkipped] = useState<string>();
   useLayoutEffect(() => {
     const el = feed.current;
@@ -805,6 +845,8 @@ export function HomeChatStage({
   const latestMessage = turns.findLast((turn) => turn.kind === "assistant" || turn.kind === "user");
 
   const timing = useTurnTiming(activeForCurrentBot, latestMessage, dispatch, steer);
+  const startMessage: DemosFace["dispatch"] = (input) => send(input.ask, input, timing.dispatch(input));
+  const continueMessage: DemosFace["steer"] = (input) => send(input.text, input, timing.steer(input));
   const onRetryActive = async (): Promise<void> => {
     if (!activeForCurrentBot || snap.busy || snap.mode === "none") return;
     if (followUp) {
@@ -812,7 +854,7 @@ export function HomeChatStage({
       return;
     }
     const latestCheckpoint = snap.mode === "agent" ? activeForCurrentBot.checkpoints.at(-1) : undefined;
-    const res = await timing.dispatch({
+    const res = await startMessage({
       ask: activeForCurrentBot.ask,
       keepSelection: true,
       bot: activeForCurrentBot.bot,
@@ -834,7 +876,6 @@ export function HomeChatStage({
     if (!res.ok) toast(taskErrorText(outcomeErrorMessage(res, t("Couldn’t send answer. Try again."))), true);
   };
 
-  const isRunning = activeForCurrentBot?.state === "queued" || activeForCurrentBot?.state === "running";
   const hasStreamingAssistant = turns.some((turn) => turn.kind === "assistant" && turn.streaming);
   const liveActivity = useMemo(
     () =>
@@ -876,6 +917,30 @@ export function HomeChatStage({
       new Map(calendarEvents.flatMap((e) => (e.archive ? [[e.href, e] as const, [e.archive, e] as const] : [[e.href, e] as const]))),
     [calendarEvents],
   );
+  const userBubble = (text: string, turn: Pick<Outgoing, "attachments" | "localContext">, messageKey?: string) => {
+    const linked = linkedMessage(text, eventLinks);
+    return (
+      <div className="dm-user-pill" data-chat-message={messageKey} dir="auto">
+        {linked.text ? <UserText text={linked.text} /> : null}
+        {linked.event && (
+          <button type="button" className="dm-event-source" onClick={() => linked.event && go(linked.event.href)}>
+            <DrawerIcon icon="open" />
+            {linked.event.title}
+          </button>
+        )}
+        {turn.attachments.length > 0 || turn.localContext ? (
+          <div className="dm-user-chips">
+            {turn.attachments.map((att) => (
+              <span key={att} className="dm-user-chip">
+                {att === "Selected-draft.md" ? t("Draft") : att}
+              </span>
+            ))}
+            {turn.localContext ? <span className="dm-user-chip">{t("Local Plugin Data")}</span> : null}
+          </div>
+        ) : null}
+      </div>
+    );
+  };
   const sendingEvent = useRef(false);
   const sendEvent = async (e: EventRow, notice: EventNotice, action: MaterialAction) => {
     const availability = context?.materials.get(e.ref);
@@ -896,8 +961,8 @@ export function HomeChatStage({
     try {
       const result =
         activeForCurrentBot && snap.mode === "agent"
-          ? await steer({ job: activeForCurrentBot.job, text })
-          : await dispatch({
+          ? await continueMessage({ job: activeForCurrentBot.job, text })
+          : await startMessage({
               ask: text,
               bot: snap.activeBot.id,
               web: snap.webEnabled,
@@ -978,7 +1043,7 @@ export function HomeChatStage({
           {!activeForCurrentBot ? (
             messages.length ? (
               messages.map(renderNotice)
-            ) : (
+            ) : preview ? null : (
               <div className="dm-stream-intro">
                 <div className="dm-time-divider">{t("Today")}</div>
                 <p className="dm-greeting" dir="auto">
@@ -1022,30 +1087,11 @@ export function HomeChatStage({
 
                 if (turn.kind === "user") {
                   const userText = turn.resumed ? t("Resume") : turn.text;
-                  const linked = linkedMessage(userText, eventLinks);
                   return (
                     <div key={messageKey} className="dm-user-wrap" data-user-seq={turn.seq}>
                       {clockLabel ? <div className="dm-time-divider">{clockLabel}</div> : null}
                       <Message kind="user" text={userText || turn.attachments.join("\n") || t("Local Plugin Data")} {...actions}>
-                        <div className="dm-user-pill" data-chat-message={messageKey} dir="auto">
-                          {linked.text ? <UserText text={linked.text} /> : null}
-                          {linked.event && (
-                            <button type="button" className="dm-event-source" onClick={() => linked.event && go(linked.event.href)}>
-                              <DrawerIcon icon="open" />
-                              {linked.event.title}
-                            </button>
-                          )}
-                          {turn.attachments.length > 0 || turn.localContext ? (
-                            <div className="dm-user-chips">
-                              {turn.attachments.map((att) => (
-                                <span key={att} className="dm-user-chip">
-                                  {att === "Selected-draft.md" ? t("Draft") : att}
-                                </span>
-                              ))}
-                              {turn.localContext ? <span className="dm-user-chip">{t("Local Plugin Data")}</span> : null}
-                            </div>
-                          ) : null}
-                        </div>
+                        {userBubble(userText, turn, messageKey)}
                       </Message>
                     </div>
                   );
@@ -1432,6 +1478,11 @@ export function HomeChatStage({
               ) : null}
             </>
           )}
+          {preview && (
+            <div className="dm-user-wrap" aria-busy="true">
+              {userBubble(preview.text, preview)}
+            </div>
+          )}
         </div>
       </div>
 
@@ -1482,9 +1533,9 @@ export function HomeChatStage({
           ui={ui}
           uiActions={uiActions}
           configure={configure}
-          dispatch={timing.dispatch}
+          dispatch={startMessage}
           answer={answer}
-          steer={timing.steer}
+          steer={continueMessage}
           learning={learning}
           resume={resume}
           stop={stop}

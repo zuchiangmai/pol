@@ -62,6 +62,7 @@ async function setup() {
       async agent(call, input): Promise<ValueMap> {
         if (call === "state") return { key: "ok" };
         if (call === "start") return { job: String(++starts), bot: String(input.bot), owner, role: "general", state: "running" };
+        if (call === "say") return { job: String(input.job), state: "running" };
         if (call === "stop") return { job: String(input.job), state: "stopped" };
         if (call === "get") return get();
         if (call === "list") return list();
@@ -235,4 +236,27 @@ test("group chat shares the push transport and cancels a stopped speaker before 
   expect(model.sources.state.getSnapshot().groups?.[0]?.messages.map((m) => m.text)).toEqual(["Read this", "Review"]);
   expect(streams).toHaveLength(2);
   expect(device.calls.filter((c) => c.call === "get")).toHaveLength(0);
+});
+
+test("only confirmed events advance the cursor, including identical consecutive messages", async () => {
+  const { device, model, active, stream } = await setup();
+  const stored = () => device.kept.get("demos/tasks\u00001")?.events;
+  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  const first = await stream(0);
+  expect(active()?.events).toEqual([]);
+  expect(stored() ?? []).toEqual([]);
+  await first.next({ ...frame, events: [user] });
+  for (const seq of [2, 3]) {
+    const previous = active()?.events;
+    expect((await model.commands.steer.run({ job: "1", text: "Read this" })).ok).toBe(true);
+    const next = await stream(seq - 1);
+    expect(next.after).toBe(seq - 1);
+    expect(active()?.events).toEqual(previous);
+    expect(stored()).toEqual(previous);
+    const steer = { ...user, seq, kind: "steer" };
+    await next.next({ ...frame, events: [steer, steer] });
+    expect(active()?.events).toHaveLength(seq);
+  }
+  expect(active()?.events.map((e) => e.seq)).toEqual([1, 2, 3]);
+  expect(stored()).toEqual(active()?.events);
 });
