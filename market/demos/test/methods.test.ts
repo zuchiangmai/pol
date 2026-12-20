@@ -89,7 +89,8 @@ test("private references and a stale reviewed version cannot be shared", async (
 test("work chats only return the current owner’s rooms and send a human decision tied to one revision", async () => {
   const { dev, commands, calls } = setup();
   await dev.settle();
-  const inbox = await commands.workInbox.run({});
+  expect((await commands.workInbox.run({ cityId: "different" })).ok).toBe(false);
+  const inbox = await commands.workInbox.run({ cityId: city });
   expect(inbox).toMatchObject({ ok: true, data: { items: [{ id: "r", taskId: "t", revision: 2 }] } });
   expect((await commands.workDecision.run({ action: "approve", id: "t", revision: 2, confirmed: false })).ok).toBe(false);
   expect((await commands.workDecision.run({ action: "reply", id: "t", revision: 2, confirmed: true, text: "Ask the host" })).ok).toBe(true);

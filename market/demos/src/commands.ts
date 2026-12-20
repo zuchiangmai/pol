@@ -567,8 +567,10 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
     workInbox: cmd({
       doc: "Read city work chats assigned to the signed-in coordinator.",
       effect: "read",
+      args: s.object({ cityId: s.text(256) }),
       ret: inbox,
-      async run() {
+      async run({ cityId }) {
+        if (!cityId || cityId !== ops.snapshot().city || ensureCoordinator()) return coordinatorForbiddenOutcome();
         return ops.work ? ops.work.workInbox() : coordinatorForbiddenOutcome();
       },
     }),

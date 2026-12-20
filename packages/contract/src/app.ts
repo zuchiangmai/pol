@@ -12,7 +12,6 @@ import type { description as ai } from "./svc/ai.ts";
 import type { description as art } from "./svc/art.ts";
 import type { description as echo } from "./svc/echo.ts";
 import type { description as geo } from "./svc/geo.ts";
-import type { description as workflow } from "./svc/workflow.ts";
 import type { description as link } from "./svc/link.ts";
 import type { description as live } from "./svc/live.ts";
 import type { description as quota } from "./svc/quota.ts";
@@ -21,6 +20,7 @@ import type { bsky, farcaster, fb, ins, threads, x } from "./svc/social.ts";
 import type { description as sola } from "./svc/sola.ts";
 import type { description as stt } from "./svc/stt.ts";
 import type { description as switches } from "./svc/switch.ts";
+import type { description as workflow } from "./svc/workflow.ts";
 import type { AppPod } from "./table.ts";
 import type { SlotComponent, View } from "./view.ts";
 

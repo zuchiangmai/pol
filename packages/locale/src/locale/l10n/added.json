@@ -20893,6 +20893,171 @@
   ],
   "demos": [
     {
+      "s": "Take Over"
+    },
+    {
+      "s": "Closed"
+    },
+    {
+      "s": "New event"
+    },
+    {
+      "s": "Shared with city coordinators."
+    },
+    {
+      "s": "Every day"
+    },
+    {
+      "s": "Review Copy"
+    },
+    {
+      "s": "No matching records."
+    },
+    {
+      "s": "Choose a main assistant first."
+    },
+    {
+      "s": "Latest Result"
+    },
+    {
+      "s": "No work chats yet."
+    },
+    {
+      "s": "Main Assistant"
+    },
+    {
+      "s": "My Skills"
+    },
+    {
+      "s": "Save a method privately. You decide when to run it or share a copy."
+    },
+    {
+      "s": "What should I check?"
+    },
+    {
+      "s": "New Skill"
+    },
+    {
+      "s": "Return"
+    },
+    {
+      "s": "New Archive item"
+    },
+    {
+      "s": "Confirm Approval"
+    },
+    {
+      "s": "Only these four fields go to city coordinators. Remove private details before sharing. The city must approve automation separately."
+    },
+    {
+      "s": "Routine enabled."
+    },
+    {
+      "s": "Remove Example"
+    },
+    {
+      "s": "How to verify the result"
+    },
+    {
+      "s": "From My Work"
+    },
+    {
+      "s": "Create Skill"
+    },
+    {
+      "s": "Loading…"
+    },
+    {
+      "s": "Save Skill"
+    },
+    {
+      "s": "Results go to your private chat. Runs use your assistant allowance."
+    },
+    {
+      "s": "City Work"
+    },
+    {
+      "s": "Personal Routine"
+    },
+    {
+      "s": "Open Task"
+    },
+    {
+      "s": "Open"
+    },
+    {
+      "s": "Delete this private method? Saved routines and shared copies will remain."
+    },
+    {
+      "s": "Try again."
+    },
+    {
+      "s": "Run Once"
+    },
+    {
+      "s": "All Chats"
+    },
+    {
+      "s": "Steps and scope"
+    },
+    {
+      "s": "Delete Skill"
+    },
+    {
+      "s": "View Result"
+    },
+    {
+      "s": "When"
+    },
+    {
+      "s": "Set {name} as Main"
+    },
+    {
+      "s": "Couldn’t open city work. Try again."
+    },
+    {
+      "s": "Defer"
+    },
+    {
+      "s": "Allow replies using public task materials. The city pays for these replies."
+    },
+    {
+      "s": "Transfer"
+    },
+    {
+      "s": "Review the latest task and try again."
+    },
+    {
+      "s": "Test Run"
+    },
+    {
+      "s": "Share Copy"
+    },
+    {
+      "s": "Used on {count} items"
+    },
+    {
+      "s": "Connect your assistant to run this method."
+    },
+    {
+      "s": "Pause this routine before changing or sharing the method."
+    },
+    {
+      "s": "Choose Coordinator"
+    },
+    {
+      "s": "New recording"
+    },
+    {
+      "s": "Routine paused."
+    },
+    {
+      "s": "This chat is unavailable."
+    },
+    {
+      "s": "When to stop and ask"
+    },
+    {
       "s": "Needs review"
     },
     {

@@ -11,7 +11,7 @@ type Fields = Pick<PrivateSkill, "name" | "steps" | "checks" | "exception" | "ex
 type Screen = "list" | "edit" | "detail" | "review" | "remove";
 const empty: Fields = { name: "", steps: "", checks: "", exception: "", example: "" };
 
-export function routinePrompt(skill: PrivateSkill) {
+function routinePrompt(skill: PrivateSkill) {
   return [
     `${skill.name} · v${skill.revision} [${skill.id}]`,
     "Steps",
