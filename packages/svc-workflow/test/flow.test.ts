@@ -118,6 +118,7 @@ function scenario(overrides: Partial<RuleInput> = {}, conflict = false, response
     change("preview");
     expect(jobs.size).toBe(0);
     expect(writes.length).toBe(0);
+    if (current().rules[0]?.grantRequired) change("grant");
     change("enable");
   }
   const task = () => required(current().tasks[0]);
@@ -325,4 +326,56 @@ test("a work reply awaiting billing verification cannot choose a deck or resume 
   expect(h.writes).toEqual([]);
   expect(h.task()).toMatchObject({ status: "waiting_review", pending: 250 });
   expect(h.current().rooms[0]?.messages.map((m) => m.role)).toEqual(["agent"]);
+});
+
+test("more spending, new write rights and rollback each need a distinct confirmation on the current version", async () => {
+  const h = scenario({ autoAttach: false });
+  await h.start();
+  const revise = (input: RuleInput) => {
+    const latest = required(h.current().rules[0]);
+    h.act({ action: "save", rule: input, id: latest.id, revision: latest.revision });
+    h.change("preview");
+  };
+  revise({ ...rule, budgetMicros: 15000 });
+  expect(() => h.change("enable")).toThrow();
+  h.change("grant");
+  expect(h.current().rules[0]?.liveVersion).toBe(1);
+  h.change("enable");
+  revise({ ...rule, autoAttach: false });
+  h.change("enable");
+  expect(() => h.change("rollback")).toThrow();
+  h.change("grantRollback");
+  h.change("rollback");
+  expect(h.current().rules[0]?.liveVersion).toBe(2);
+});
+
+test("the decision cites the actual conflicting decks even when the agent claims success", async () => {
+  const h = scenario();
+  h.source.slides = ["Original", "Revision"];
+  h.source.state = "conflict";
+  await h.start();
+  await h.tick(9);
+  expect(h.task().summary).toContain("Original");
+  expect(h.task().summary).toContain("Revision");
+  expect(h.task().summary).not.toContain("MATCH:");
+  expect(h.writes).toHaveLength(0);
+});
+
+test("a new coordinator can take over after the first coordinator leaves and old links stop working", async () => {
+  const h = scenario({}, true);
+  await h.start();
+  h.act({ action: "consent", enabled: true, id: "backup-bot" }, backup);
+  await h.tick(4);
+  const before = h.task();
+  h.people.shift();
+  await h.tick(6);
+  expect(() => h.current()).toThrow();
+  const recovered = h.act({ action: "consent", enabled: true, id: "backup-bot" }, backup);
+  expect(recovered.tasks[0]?.owner).toBe(backup);
+  expect(recovered.rooms.map((r) => r.bot)).toEqual(["backup-bot"]);
+  expect(() => h.decide("approve", before)).toThrow();
+  h.decide("approve", required(recovered.tasks[0]), backup);
+  await h.tick(2);
+  expect(h.act({ action: "consent", enabled: true, id: "backup-bot" }, backup).tasks[0]?.status).toEqual("completed");
+  expect(h.writes).toHaveLength(0);
 });

@@ -35,6 +35,8 @@ const rule = record({
   status: str,
   liveVersion: int,
   liveStatus: str,
+  grantRequired: bool,
+  rollbackGrantRequired: bool,
   liveSummary: str,
   rollbackSummary: str,
   version: int,

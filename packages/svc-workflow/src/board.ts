@@ -41,8 +41,28 @@ function month(at: number) {
   return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
 }
 function guardConfirm(input: BoardAction) {
-  if (["enable", "resume", "revoke", "revokeAgent", "share", "approve", "rollback"].includes(input.action))
+  if (["grant", "grantRollback", "enable", "resume", "revoke", "revokeAgent", "share", "approve", "rollback"].includes(input.action))
     check(input.confirmed === true, "Confirm this change first.");
+}
+function expands(next: BoardRule, current?: BoardRule) {
+  return (
+    (next.autoAttach && !current?.autoAttach) ||
+    (!!current &&
+      (Number(next.budgetMicros) > Number(current.budgetMicros) ||
+        Number(next.monthlyMicros) > Number(current.monthlyMicros) ||
+        (next.autoAttach && current.requireReview && !next.requireReview)))
+  );
+}
+function askForSources(material: PublicReplay) {
+  const titles = material.slides
+    .map((s) => s.split(" · did:")[0])
+    .slice(0, 4)
+    .join(" / ");
+  const issue =
+    material.slides.length > 1
+      ? "Multiple slide decks. Which one belongs to this recording?"
+      : "The recording and slide text could not be verified. Which source supports the match?";
+  return [issue, titles, "Approval records a report only. No slides will be changed."].join("\n");
 }
 function publishSteps(rule: BoardRule, source: BoardAgent, pair: BoardAgent): Stage[] {
   const stages: Stage[] = [
@@ -87,6 +107,12 @@ export class CityBoard {
     const stored = this.db.get("consent", id);
     return live && stored && stored.bot === live.bot && stored.revision === live.revision && this.authorized(id) ? live : undefined;
   }
+  private requiresGrant(row: Release, action: "enable" | "rollback", me: string) {
+    const previous = this.db.get("live", row.rule.id)?.rule;
+    const next = action === "enable" ? row.rule : this.db.get("history", row.rule.id)?.rule;
+    if (!next || !expands(next, previous)) return false;
+    return !row.grant || row.grant.by !== me || row.grant.forAction !== action || row.grant.revision !== row.rule.revision;
+  }
   snapshot(me: string): BoardSnapshot {
     check(this.authorized(me));
     const { city } = this.ports;
@@ -104,6 +130,8 @@ export class CityBoard {
     };
     const rules = this.db.all("rule").map((r) => ({
       ...r.rule,
+      grantRequired: r.rule.status === "previewed" && this.requiresGrant(r, "enable", me),
+      rollbackGrantRequired: this.requiresGrant(r, "rollback", me),
       liveSummary: summary(this.db.get("live", r.rule.id)),
       rollbackSummary: summary(this.db.get("history", r.rule.id)),
       liveVersion: this.db.get("live", r.rule.id)?.rule.version ?? 0,
@@ -191,6 +219,8 @@ export class CityBoard {
       check(was?.status !== "revoked");
       const rule: BoardRule = {
         ...cfg,
+        grantRequired: false,
+        rollbackGrantRequired: false,
         liveSummary: "",
         rollbackSummary: "",
         liveVersion: 0,
@@ -209,7 +239,7 @@ export class CityBoard {
       this.db.put("rule", rule.id, { rule, workflowId: "", versionId: "", fingerprint: "" });
       return;
     }
-    if (["preview", "enable", "pause", "resume", "rollback", "revoke", "run"].includes(action)) {
+    if (["grant", "grantRollback", "preview", "enable", "pause", "resume", "rollback", "revoke", "run"].includes(action)) {
       this.manageRule(me, key, id, input);
       return;
     }
@@ -231,6 +261,17 @@ export class CityBoard {
     const live = this.db.get("live", id);
     const { action } = input;
     check(r.status !== "revoked", "Create a new rule to grant access again.");
+    if (action === "grant" || action === "grantRollback") {
+      const purpose = action === "grant" ? "enable" : "rollback";
+      check(this.requiresGrant(row, purpose, me));
+      if (purpose === "enable") check(r.status === "previewed");
+      r.revision = seq(r.revision);
+      row.grant = { by: me, revision: Number(r.revision), forAction: purpose };
+      this.db.put("rule", id, row);
+      return;
+    }
+    if (action === "enable" || action === "rollback")
+      check(!this.requiresGrant(row, action, me), "Approve the permissions and spending limits separately.");
     if (action === "run") {
       check(live && live.rule.status === "active" && live.rule.version === r.version);
       const material = required(this.sources.find((s) => s.id === input.materialId));
@@ -691,6 +732,7 @@ export class CityBoard {
       w.question = "";
       w.task.status = "queued";
       w.selected = source.version;
+      w.task.summary = "The quote was verified against the recording and the slide text.";
       this.save(w, "Matched against public evidence");
     } else if (w.rounds >= 4) this.handoff(w, "Review the conflicting sources.");
   }
@@ -821,7 +863,8 @@ export class CityBoard {
     const evidence = k.outputs.at(-1)?.output ?? "";
     const match = this.verifies(evidence, m) || w.selected === m.version;
     if (!match && !w.reviewed) {
-      w.question = [m.title, "Which source supports this match?", m.slides.join(" · "), evidence.slice(0, 900), m.href].join("\n");
+      t.summary = askForSources(m);
+      w.question = [m.title, t.summary, m.href].join("\n");
       const recipient = this.authorized(t.owner) ? t.owner : this.authorized(r.backup) ? r.backup : "";
       this.route(w, recipient);
       this.save(w, "Asked for evidence");
@@ -837,7 +880,10 @@ export class CityBoard {
       this.db.get("work", t.id)?.task.status === "running" &&
       !!this.current(w) &&
       (!write || this.db.get("live", r.id)?.rule.autoAttach === true);
-    let result = { href: m.href, evidence: `Review complete. No attachment changed.\n${evidence.slice(0, 1550)}` };
+    let result = {
+      href: m.href,
+      evidence: `Review complete. No attachment changed.\n${match ? evidence.slice(0, 1550) : t.summary.split("\n").slice(0, 2).join("\n")}`,
+    };
     try {
       if (write) {
         check(authorized());
@@ -907,13 +953,8 @@ export class CityBoard {
     }
     if (k.state === "waiting_review") {
       if (!w.question && !w.reviewed && w.selected !== source.version && !this.verifies(k.outputs.at(-1)?.output ?? "", source)) {
-        w.question = [
-          source.title,
-          "Which public source resolves the conflict?",
-          ...source.slides,
-          k.outputs.at(-1)?.output.slice(0, 900),
-          source.href,
-        ].join("\n");
+        t.summary = askForSources(source);
+        w.question = [source.title, t.summary, source.href].join("\n");
         this.route(w, this.authorized(t.owner) ? t.owner : this.authorized(w.release.rule.backup) ? w.release.rule.backup : "");
         this.save(w, "Asked for evidence");
         return;

@@ -238,7 +238,14 @@ function Controls({ rule, panel, edit }: { rule: BoardRule; panel: Panel; edit: 
             {t("Test Run")}
           </button>
         ) : null}
-        {rule.status === "previewed" ? (
+        {rule.grantRequired ? (
+          <Confirm
+            title={t("Approve Limits and Access")}
+            detail={budget}
+            cancel={t("Cancel")}
+            action={() => void run(() => commands.grant(signed))}
+          />
+        ) : rule.status === "previewed" ? (
           <Confirm title={t("Enable")} detail={budget} cancel={t("Cancel")} action={() => void run(() => commands.enable(signed))} />
         ) : null}
         {live === "active" ? (
@@ -254,7 +261,14 @@ function Controls({ rule, panel, edit }: { rule: BoardRule; panel: Panel; edit: 
             action={() => void run(() => commands.resume(signed))}
           />
         ) : null}
-        {rule.rollbackSummary ? (
+        {rule.rollbackSummary && rule.rollbackGrantRequired ? (
+          <Confirm
+            title={t("Approve Previous Limits and Access")}
+            detail={<p>{rule.rollbackSummary}</p>}
+            cancel={t("Cancel")}
+            action={() => void run(() => commands.grantRollback(signed))}
+          />
+        ) : rule.rollbackSummary ? (
           <Confirm
             title={t("Roll Back")}
             detail={

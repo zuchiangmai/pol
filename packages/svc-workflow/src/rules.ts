@@ -102,7 +102,13 @@ export function trial(rule: RuleInput, method: Method, sources: PublicReplay[], 
       .join("\n"),
   };
 }
-export type Release = { rule: BoardRule; workflowId: string; versionId: string; fingerprint: string };
+export type Release = {
+  grant?: { by: string; forAction: string; revision: number };
+  rule: BoardRule;
+  workflowId: string;
+  versionId: string;
+  fingerprint: string;
+};
 export const seedAgents: BoardAgent[] = [
   {
     id: "materials",

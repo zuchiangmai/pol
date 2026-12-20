@@ -20195,6 +20195,12 @@
   "kiln": [],
   "board": [
     {
+      "s": "Approve Limits and Access"
+    },
+    {
+      "s": "Approve Previous Limits and Access"
+    },
+    {
       "s": "Activate the last approved version?"
     },
     {

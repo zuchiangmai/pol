@@ -33,6 +33,8 @@ export const rule: BoardRule = {
   status: "previewed",
   liveVersion: 1,
   liveStatus: "active",
+  grantRequired: false,
+  rollbackGrantRequired: false,
   liveSummary: "Report only · $5",
   rollbackSummary: "",
   creator: me,

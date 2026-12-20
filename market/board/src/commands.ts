@@ -73,6 +73,8 @@ export function boardCommands(ops: BoardOps) {
         s.object({ id: s.optional(target.id), revision: s.optional(target.revision), rule }),
       ),
       preview: write("preview", "Test the draft on current public materials without writing.", ref),
+      grant: write("grant", "Approve new permissions and spending limits for this tested draft.", confirmed, true),
+      grantRollback: write("grantRollback", "Approve restoring higher permissions or spending for the previous version.", confirmed, true),
       enable: write("enable", "Activate a reviewed version and its spending limits.", confirmed, true),
       pause: write("pause", "Pause work from this rule.", ref),
       resume: write("resume", "Resume a paused rule after checking authorization.", confirmed, true),
