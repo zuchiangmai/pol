@@ -30,7 +30,7 @@ function failure(word: string, status = 0): SvcError {
   return new SvcError(word, status, `agent/get: ${word}`);
 }
 
-async function consume(res: Response, signal: AbortSignal, job: string, next: Parameters<Watch>[2]) {
+async function consume(res: Response, signal: AbortSignal, job: string, next: Parameters<Watch>[2], stopAtApproval?: boolean) {
   const media = res.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
   const single: Uint8Array[] | undefined = media === "application/cbor" ? [] : undefined;
   if (!res.ok || !res.body || (!single && media !== "text/event-stream")) {
@@ -82,6 +82,7 @@ async function consume(res: Response, signal: AbortSignal, job: string, next: Pa
         const current = fromJson(revision);
         if (!snapshot(current, job)) throw failure("bad");
         await next(current);
+        if (stopAtApproval && current.state === "waiting_approval") return current;
         last = current;
       }
     }
@@ -97,6 +98,7 @@ interface WatchOptions {
   readonly fetch: typeof fetch;
   readonly statement: () => Promise<string | undefined>;
   readonly lifetime: AbortSignal;
+  readonly stopAtApproval?: boolean;
 }
 
 export async function streamAgentGet(opts: WatchOptions, args: Args<typeof description, "get">, next: Parameters<Watch>[2]) {
@@ -115,7 +117,7 @@ export async function streamAgentGet(opts: WatchOptions, args: Args<typeof descr
     body,
     signal,
   });
-  return consume(res, signal, job, next);
+  return consume(res, signal, job, next, opts.stopAtApproval);
 }
 
 export function agentWatch(options: () => WatchOptions): Watch {

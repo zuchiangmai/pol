@@ -212,6 +212,7 @@ async function followJob(
               fetch: opts.fetch ?? fetch,
               statement: async () => authorization,
               lifetime: signal,
+              stopAtApproval: true,
             },
             { job, after },
             receive,

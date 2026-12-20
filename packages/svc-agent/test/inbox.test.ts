@@ -338,6 +338,35 @@ test("a subscription catches up by cursor after disconnect, folds writes and sto
   expect((await resumed.next()).done).toBe(true);
 });
 
+test("two open devices receive the same approval decision without refreshing the conversation", async () => {
+  const h = await memoryChat();
+  const pending = await h.propose("Use a question", { action: "save", kind: "article", text: "Open with a question." });
+  const watch = h.provider.watch;
+  if (!watch) throw new Error("Missing task stream");
+  const signal = new AbortController().signal;
+  const viewers = [0, 1].map(() => watch("get", { job: pending.job }, h.owner, signal)[Symbol.asyncIterator]());
+  for (const viewer of viewers) expect((await viewer.next()).value).toMatchObject({ state: "waiting_approval" });
+  const results = viewers.map(async (viewer) => {
+    const decisions: number[] = [];
+    let state = "";
+    for (;;) {
+      const frame = await viewer.next();
+      if (frame.done) return { decisions, state };
+      state = String(frame.value.state);
+      if (!Array.isArray(frame.value.events)) throw new Error("Expected incremental events.");
+      for (const raw of frame.value.events) {
+        const event = asObject(raw);
+        if (event?.kind === "approval_res") decisions.push(Number(event.seq));
+      }
+    }
+  });
+  await h.answer(pending, false);
+  const [first, second] = await Promise.all(results);
+  expect(first?.state).toBe("done");
+  expect(first?.decisions).toHaveLength(1);
+  expect(second).toEqual(first);
+});
+
 test("a live task checks ownership before the first frame and again on each change", async () => {
   let coordinator = true;
   const h = await mount(

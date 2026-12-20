@@ -116,7 +116,8 @@ export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.agent" | "clock" | "r
           }
           if (generation !== attempt) return;
           failures = 0;
-          if (snapshot.state !== "running" && snapshot.state !== "queued") return finish(snapshot);
+          if (snapshot.state !== "running" && snapshot.state !== "queued" && !(agent.watch && snapshot.state === "waiting_approval"))
+            return finish(snapshot);
         };
         const end = (error?: unknown) => {
           if (generation !== attempt) return;

@@ -105,6 +105,13 @@ test("a gap keeps the accepted view and reopens from its cursor before showing a
   expect(active()?.pending).toEqual(pending);
   expect(active()?.events.map((e) => e.seq)).toEqual([1, 2, 3]);
   expect(active()?.draftText).toBeUndefined();
+  expect(resumed.closed).toBe(false);
+  const decision = { seq: 4, at: 4, kind: "approval_res", data: JSON.stringify({ callId: "review", allow: true }) };
+  await resumed.next({ ...frame, state: "queued", events: [decision] });
+  expect(active()?.pending).toBeUndefined();
+  expect(active()?.events.map((e) => e.seq)).toEqual([1, 2, 3, 4]);
+  await resumed.next({ ...frame, state: "done", text: "Done", events: [{ seq: 5, at: 5, kind: "done", data: "{}" }] });
+  expect(active()?.state).toBe("done");
   expect(resumed.closed).toBe(true);
   expect(streams).toHaveLength(2);
   expect(delays).toEqual([]);

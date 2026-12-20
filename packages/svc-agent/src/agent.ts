@@ -988,7 +988,7 @@ export function agentProvider(opts: AgentProviderOptions): {
             if (closed.aborted) break;
             after = Number(frame.events.at(-1)?.seq ?? after);
             yield frame;
-            if (frame.state !== "running" && frame.state !== "queued") break;
+            if (frame.state !== "running" && frame.state !== "queued" && frame.state !== "waiting_approval") break;
           }
         } finally {
           closed.removeEventListener("abort", stop);

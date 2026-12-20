@@ -985,6 +985,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   let syncBotBrainRef: (botId: string, markRead?: boolean) => Promise<string | undefined> = async () => undefined;
 
   const isRunning = (task: { readonly state: string }): boolean => task.state === "queued" || task.state === "running";
+  const needsWatch = (task: { readonly state: string }) =>
+    isRunning(task) || (task.state === "waiting_approval" && Boolean(ctx["svc.agent"]?.watch));
   const followJob = async (jobId: string): Promise<void> => {
     if (disposed || !requireMember().ok || localState.getSnapshot().deletedJobs.has(jobId)) return;
     try {
@@ -1048,7 +1050,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const detail = await applyRemoteSnapshot(job, { ...remote, events }, false);
     if (disposed || revision !== revisionId || check !== agentCheck) return;
     if (localState.getSnapshot().byJob.get(job) !== detail) return localState.getSnapshot().byJob.get(job);
-    if (isRunning(detail) && !subscriptions.has(job)) void followJob(job);
+    if (needsWatch(detail) && !subscriptions.has(job)) void followJob(job);
     return detail;
   };
 
@@ -1066,7 +1068,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const raced = await raceClockPause(refreshTask(agent, job, current), ctx.clock.pause);
       if (disposed || session !== revisionId || localState.getSnapshot().deletedJobs.has(job)) return;
       const latest = raced.ok ? raced.value : localState.getSnapshot().byJob.get(job);
-      if (latest && isRunning(latest) && !subscriptions.has(job)) void followJob(job);
+      if (latest && needsWatch(latest) && !subscriptions.has(job)) void followJob(job);
       return latest;
     }
     if (activate) {
@@ -1112,7 +1114,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const cur = localState.getSnapshot();
     for (const task of cur.byJob.values()) {
       if (cur.deletedJobs.has(task.job)) continue;
-      if (isRunning(task) && !subscriptions.has(task.job)) {
+      if (needsWatch(task) && !subscriptions.has(task.job)) {
         void followJob(task.job);
       }
     }
@@ -1175,7 +1177,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (prior && (prior.projectId !== project.id || grantsNarrowed(task))) return;
       if (!rememberProject(job, project.id)) return;
       await upsertTask({ ...task, createdAt: Number(remote.events[0]?.at ?? now) });
-      if (!disposed && check === agentCheck && isRunning(task)) void followJob(job);
+      if (!disposed && check === agentCheck && needsWatch(task)) void followJob(job);
     };
     selection.pending = Promise.allSettled(missing.map(load)).then(() => {
       delete selection.pending;
@@ -1224,7 +1226,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           curMap.set(j.job, merged);
           toPersist.push(merged);
         }
-        if (isRunning(merged)) {
+        if (needsWatch(merged)) {
           void followJob(j.job);
         } else if (
           (existing && isRunning(existing)) ||
@@ -2024,7 +2026,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (!disposed) {
         access?.remember();
         if (resolveTargetTask(target.job) === target) await upsertTask(accepted(target, res.state));
-        if (!input.skip || pendingInputs(target)) void followJob(target.job);
+        if ((!input.skip || pendingInputs(target)) && !subscriptions.has(target.job)) void followJob(target.job);
       }
       return { ok: true, data: { job: target.job, callId, allow, state: res.state } };
     } catch (err) {
@@ -2920,7 +2922,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       void syncSelection();
       const cached = nextActiveJobId === undefined ? undefined : cur.byJob.get(nextActiveJobId);
       if (cached) {
-        if (isRunning(cached)) {
+        if (needsWatch(cached)) {
           if (!subscriptions.has(cached.job)) void followJob(cached.job);
         } else if (needsRemoteHydration(cached) || (!cached.events.length && !cached.deliverables.length && !cached.text)) {
           void openTask(cached.job, false, current);

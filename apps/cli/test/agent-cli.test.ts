@@ -103,7 +103,15 @@ test("pol host-agent CLI drives start, watch, approve, and list over authenticat
     response.headers.forEach((v, k) => {
       res.setHeader(k, v);
     });
-    res.end(Buffer.from(await response.arrayBuffer()));
+    if (!response.body) return void res.end();
+    const reader = response.body.getReader();
+    res.once("close", () => void reader.cancel());
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      res.write(value);
+    }
+    res.end();
   });
 
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
