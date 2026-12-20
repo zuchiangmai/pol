@@ -2055,3 +2055,120 @@ test("Host codemode bounds memory and caps nested tool calls at 32", async () =>
     await h.cleanup();
   }
 }, 30_000);
+
+test("propose_actions preserves ordered choices and validates all options before saving a proposal", async () => {
+  const tool = createBuiltinTools({ getSandbox: () => undefined, sandboxTimeoutMs: 1000 }).find((t) => t.name === "propose_actions");
+  if (!tool) throw new Error("Missing propose_actions");
+  const save = vi.fn();
+  const args = { space: "library", title: "Book club" };
+  const propose = (choices: unknown) =>
+    tool.execute(
+      { title: "Book a room", summary: "Choose a time", actions: [{ app: "spaces", command: "book", args, choices }] },
+      {
+        jobId: "booking",
+        city: CITY,
+        asker: ALICE,
+        signal: new AbortController().signal,
+        allowedPlugins: ["spaces"],
+        onDeliverableAdded: save,
+      },
+    );
+  const am = { id: "am", label: "Morning", args: { start: 100, end: 200 } };
+  const pm = { id: "pm", label: "Afternoon", badge: "Library", args: { end: 400, start: 300 } };
+  for (const choices of [
+    null,
+    [],
+    Array.from({ length: 25 }, (_, i) => ({ ...am, id: String(i) })),
+    [am, { ...pm, id: " am " }],
+    [{ ...am, id: "" }],
+    [{ ...am, id: "x".repeat(65) }],
+    [{ ...am, label: "<a>Morning</a>" }],
+    [{ ...am, label: "x".repeat(81) }],
+    [{ ...am, badge: "https://example.org" }],
+    [{ ...am, href: "https://example.org" }],
+    [{ ...am, args: {} }],
+    [{ ...am, args: { dryRun: true } }],
+    [{ ...am, args: { apiKey: "private" } }],
+    [{ ...am, args: { details: [{ botToken: "private" }] } }],
+    [{ ...am, args: { details: { constructor: true } } }],
+    [am, { ...pm, args: { start: 300 } }],
+    [am, { ...pm, args: { start: 300, title: "Wrong" } }],
+  ])
+    await expect(propose(choices)).rejects.toThrow(/choice/i);
+  expect(save).not.toHaveBeenCalled();
+  await expect(propose([am, pm])).resolves.toMatchObject({ ok: true });
+  expect(save).toHaveBeenCalledOnce();
+  expect(JSON.parse(save.mock.calls[0]?.[0].body)).toMatchObject({ actions: [{ args, choices: [am, pm] }] });
+});
+
+test("propose_actions delivers only ordered plain field hints and refuses credentials", async () => {
+  const tool = createBuiltinTools({ getSandbox: () => undefined, sandboxTimeoutMs: 1000 }).find((t) => t.name === "propose_actions");
+  if (!tool) throw new Error("Missing propose_actions");
+  const save = vi.fn();
+  const propose = (fields: unknown, args: unknown = { notes: "Quiet room" }) =>
+    tool.execute(
+      { title: "Book a room", actions: [{ app: "spaces", command: "book", args, fields }] },
+      { jobId: "draft", city: CITY, asker: ALICE, signal: new AbortController().signal, onDeliverableAdded: save },
+    );
+  const notes = { key: "notes", label: "Notes", control: "textarea" };
+  for (const fields of [
+    [notes, notes],
+    [{ ...notes, key: "dryRun" }],
+    [{ ...notes, key: "api_key" }],
+    [{ ...notes, label: "Bot token" }],
+    [{ ...notes, control: "html" }],
+    [{ ...notes, label: "<button>Run</button>" }],
+    [{ ...notes, href: "https://example.org/" }],
+  ])
+    await expect(propose(fields)).rejects.toThrow(/field/i);
+  await expect(propose(undefined, { account: [{ botToken: "sensitive" }] })).rejects.toThrow(/secret/i);
+  expect(save).not.toHaveBeenCalled();
+  const fields = [notes, { key: "room", label: "Venue" }];
+  await expect(propose(fields)).resolves.toMatchObject({ ok: true });
+  expect(save).toHaveBeenCalledOnce();
+  expect(JSON.parse(save.mock.calls[0]?.[0].body)).toMatchObject({ actions: [{ fields, args: { notes: "Quiet room" } }] });
+});
+
+test("reports describe a bounded client-owned chart and secret commands stay out of ordinary proposals", async () => {
+  const tools = createBuiltinTools({ getSandbox: () => undefined, sandboxTimeoutMs: 1000 });
+  const propose = tools.find((t) => t.name === "propose_actions");
+  const draft = tools.find((t) => t.name === "deliver_draft");
+  if (!propose || !draft) throw new Error("Missing tools");
+  const saved: string[] = [];
+  const context = {
+    jobId: "review",
+    city: CITY,
+    asker: ALICE,
+    signal: new AbortController().signal,
+    onDeliverableAdded: async (d: { body: string }) => {
+      saved.push(d.body);
+    },
+  };
+  for (const [app, command] of [
+    ["echo", "setProviderKey"],
+    ["embassy", "setProviderCredentials"],
+    ["embassy", "setKey"],
+    ["embassy", "setAppKeys"],
+    ["embassy", "saveCustomProvider"],
+  ]) {
+    await expect(propose.execute({ title: "Setup", actions: [{ app, command, args: { value: "example" } }] }, context)).rejects.toThrow(
+      /private credentials/,
+    );
+  }
+  const deliver = (visual: unknown) =>
+    draft.execute({ kind: "report", title: "Seats", body: { markdown: "Room capacity", visual } }, context);
+  await expect(deliver({ kind: "chart", rows: [{ label: "Hall", value: 1, onClick: "run()" }] })).rejects.toThrow(/supported report/);
+  await deliver({ kind: "chart", rows: [{ label: "Hall", value: 1 }] });
+  expect(saved).toHaveLength(1);
+  expect(JSON.parse(saved[0] ?? "{}")).toMatchObject({
+    markdown: "Room capacity",
+    activity: {
+      type: "ACTIVITY_SNAPSHOT",
+      content: {
+        a2ui_operations: [
+          { version: "1.0", createSurface: { catalogId: "pol:generative-v1", dataModel: { rows: [{ label: "Hall", value: 1 }] } } },
+        ],
+      },
+    },
+  });
+});

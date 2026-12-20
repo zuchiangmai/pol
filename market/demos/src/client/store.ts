@@ -4,7 +4,7 @@ import type { DemosAttachment, DemosBot, DemosDraftRef, DemosSnapshot } from "..
 import { type EventInbox, respondToEvent } from "./event-rules.ts";
 
 type DrawerTab = "activity" | "library" | "canvas";
-export type LibraryFilter = "all" | "pages" | "files";
+export type LibraryFilter = "all" | "pages" | "media" | "files";
 type RoutineTriggerPreset = "daily_08" | "weekly_fri_09" | "event_archive" | "event_events";
 
 export interface BotEditorDraft {
@@ -308,7 +308,6 @@ export const demosUiStore = () =>
         if (open) {
           state.allAgentsOpen = false;
           state.botEditor = null;
-          state.shareMenuOpen = false;
         }
       },
       setShareMenuOpen(state, open: boolean) {

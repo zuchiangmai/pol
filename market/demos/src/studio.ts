@@ -1,6 +1,8 @@
 import { type ActionOutcome, type AppCommandSummary, cell, deriveKept, draftSchedule, hashCommandInput, recapSource } from "@pol/app-kit";
+import { containsTelegramToken } from "@pol/contract/svc/telegram";
 import { sha256, toHex, utf8 } from "@pol/zu";
 import { type AdoptResult, adoptDeliverable, LOCAL_RECEIPTS_STORE_TYPE, parseStoredLocalReceipt } from "./adopt.ts";
+import { watchAgentEvents } from "./agent-events.ts";
 import { archiveVerifiedRecap } from "./archive-recap.ts";
 import {
   botRemovalBlock,
@@ -39,10 +41,12 @@ import {
   type RunPluginActionResult,
   type SaveBotInput,
 } from "./commands.ts";
+import { deviceCards } from "./device-cards.ts";
 import { eventSource } from "./event-calendar.ts";
 import { gardenActions, gardenAttachments, gardenBlobs, isGardenSite } from "./garden.ts";
 import { createGroups } from "./group-chat.ts";
 import { clearPreviousHistory, currentHistory } from "./history.ts";
+import { type CardBridge, interactionQueue } from "./interaction-loop.ts";
 import { createLearning } from "./learning.ts";
 import type { StudyProject } from "./learning-types.ts";
 import { libraryItems, libraryKey, MAX_LIBRARY_STARS } from "./library.ts";
@@ -58,6 +62,7 @@ import {
   type DemosCheckpoint,
   type DemosDeliverable,
   type DemosDraftRef,
+  type DemosImChannel,
   type DemosMemoryItem,
   type DemosModel,
   type DemosReceipt,
@@ -184,6 +189,8 @@ interface LocalDemosState {
   readonly botStatuses: ReadonlyMap<string, DemosBotStatus>;
   readonly memories: MemoryCache;
   readonly routines: ReadonlyMap<string, DemosRoutineItem>;
+  readonly imChannels: ReadonlyMap<string, DemosImChannel>;
+  readonly managedTelegramBotUsername?: string;
   readonly plugins: readonly AppCommandSummary[];
   readonly error?: string;
 }
@@ -225,6 +232,7 @@ const EMPTY_SNAPSHOT: DemosSnapshot = {
   botStatuses: {},
   memories: [],
   routines: [],
+  imChannels: [],
   plugins: [],
   disabledPlugins: [],
   pinnedBots: ["pol"],
@@ -262,10 +270,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     botStatuses: new Map(),
     memories: new Map(),
     routines: new Map(),
+    imChannels: new Map(),
     plugins: [],
   });
 
   const localState = cell(initialLocal());
+  const cardQueue = interactionQueue();
   let identity: string | undefined;
   let revisionId = 0;
   let disposed = false;
@@ -329,19 +339,29 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     return { ok: true, scope: "self", owner: auth.me };
   };
 
+  const resolveCityOwner = ():
+    | { readonly ok: true; readonly cityDid: string; readonly canManageCity: boolean }
+    | { readonly ok: false } => {
+    const auth = requireMember();
+    if (!auth.ok) return { ok: false };
+    return { ok: true, cityDid: auth.cityDid, canManageCity: auth.canManageCity };
+  };
+
   const updateLocal = (
     patch: Partial<LocalDemosState> & {
       readonly clearError?: boolean;
       readonly clearActiveJob?: boolean;
       readonly clearActiveBot?: boolean;
+      readonly clearManagedTelegramBotUsername?: boolean;
     },
   ): void => {
     const cur = localState.getSnapshot();
     if (patch.activeBotId !== undefined || patch.activeJobId !== undefined || patch.clearActiveBot || patch.clearActiveJob) {
       selectionRevision += 1;
     }
-    const { clearError, clearActiveJob, clearActiveBot, ...fields } = patch;
+    const { clearError, clearActiveJob, clearActiveBot, clearManagedTelegramBotUsername, ...fields } = patch;
     const next = { ...cur, ...fields };
+    if (clearManagedTelegramBotUsername) delete next.managedTelegramBotUsername;
     if (clearError) delete next.error;
     if (clearActiveJob) delete next.activeJobId;
     if (clearActiveBot) delete next.activeBotId;
@@ -670,6 +690,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       pendingTurns.clear();
       pendingStarts.clear();
       jobGrants.clear();
+      cardQueue.clear();
       hydratePromise = undefined;
       localState.set(initialLocal());
     }
@@ -784,6 +805,14 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const routines = [...local.routines.values()]
       .filter((r) => visibleBotIds.has(r.bot) && r.owner === activeOwner)
       .sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
+    const imChannels = [...local.imChannels.values()]
+      .filter((ch) => ch.owner === activeOwner || (canManageCity && cityDid !== "" && ch.owner === cityDid))
+      .sort(
+        (a, b) =>
+          Number(a.owner !== activeOwner) - Number(b.owner !== activeOwner) ||
+          a.bot.localeCompare(b.bot) ||
+          a.platform.localeCompare(b.platform),
+      );
 
     const mergedReceipts = [...local.localReceipts.values()]
       .filter((receipt) => receipt.by === me && receipt.scope === "self")
@@ -810,6 +839,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       botStatuses: statusRecord,
       memories,
       routines,
+      imChannels,
+      ...(local.managedTelegramBotUsername ? { managedTelegramBotUsername: local.managedTelegramBotUsername } : {}),
       plugins: local.plugins,
       disabledPlugins: local.disabledPlugins,
       pinnedBots: local.pinnedBots,
@@ -824,6 +855,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         : [],
       starredItems: visibleBotIds.has(activeBot.id) ? (local.stars.get(libraryKey(cityDid, me, activeBot.id)) ?? []) : [],
       ...(eventReminders ? { eventReminders } : {}),
+      residents: view.loaded && view.residents.includes(me) ? view.residents : [],
       receipts: mergedReceipts,
       ...(active !== undefined ? { active } : {}),
       ...(signedIn && local.error !== undefined ? { error: local.error } : {}),
@@ -983,6 +1015,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
   let syncBotsStatusRef: () => Promise<void> = async () => {};
   let syncBotBrainRef: (botId: string, markRead?: boolean) => Promise<string | undefined> = async () => undefined;
+  let syncImChannelsRef: () => Promise<void> = async () => {};
 
   const isRunning = (task: { readonly state: string }): boolean => task.state === "queued" || task.state === "running";
   const needsWatch = (task: { readonly state: string }) =>
@@ -1191,12 +1224,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     check: number,
     wake = false,
   ): Promise<void> => {
+    if (wake) await syncImChannelsRef();
     if (!wake) {
       resumeCachedRunningWatches();
       await rosterSync.sync({ cityDid, me: owner });
       if (disposed || check !== agentCheck) return;
       const curActiveBotId = state.getSnapshot().activeBot.id;
-      await Promise.all([syncBotsStatusRef(), syncBotBrainRef(curActiveBotId, false), learning.sync()]);
+      await Promise.all([syncBotsStatusRef(), syncBotBrainRef(curActiveBotId, false), syncImChannelsRef(), learning.sync()]);
       if (disposed || check !== agentCheck) return;
     }
 
@@ -1687,7 +1721,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     return { ...prior, state, updatedAt: ctx.clock.now() };
   };
 
+  const blockedToken = (): ActionOutcome<never> => ({
+    ok: false,
+    error: { code: "invalid", retryable: false, messageKey: "Use Connect Apps to enter your Telegram token." },
+  });
   const dispatch = async (options: DispatchOptions): Promise<ActionOutcome<DispatchResult>> => {
+    if (containsTelegramToken(options.ask)) return blockedToken();
     const sentAt = performance.now();
     const auth = requireMember();
     if (!auth.ok) return auth.outcome;
@@ -1781,7 +1820,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         return JSON.stringify(grants) === JSON.stringify(currentGrants(botId, localOnly, options.web));
       };
       const settings = await turnSettings(botId, owner, auth.cityDid, project, agent);
+      const feedback = options.fromJob ? undefined : cardDevice.pending(botId, "", effectivePlugins);
       const request = {
+        ...(feedback ? { interactionContext: feedback.context } : {}),
         ...settings.fields,
         ...grants,
         soul: trimmedSoul,
@@ -1837,6 +1878,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           if (!retryId && (agentLimitMessage(err) || agentQueueFullMessage(err))) await clearPending();
           throw err;
         });
+      feedback?.ack();
       await clearPending();
       if (disposed) {
         return {
@@ -2169,6 +2211,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     readonly attachments?: readonly DemosAttachment[];
     readonly includeLocalPluginContext?: boolean;
   }): Promise<ActionOutcome<{ readonly sent: boolean; readonly job: string; readonly state: string }>> => {
+    if (containsTelegramToken(input.text)) return blockedToken();
     const sentAt = performance.now();
     const auth = requireMember();
     if (!auth.ok) return auth.outcome;
@@ -2312,7 +2355,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (separateAccess(target) || !access.current() || !settings.current()) {
         return canContinueTask(target) ? changedGrants() : changedTask();
       }
+      const feedback = cardDevice.pending(target.bot, target.job, effectivePlugins);
       const res = await agent.call("say", {
+        ...(feedback ? { interactionContext: feedback.context } : {}),
         ...settings.fields,
         job: target.job,
         text: input.text,
@@ -2332,6 +2377,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           : {}),
       });
       if (disposed || identity !== personalBotScopeKey(auth.cityDid, auth.me)) return changedTask();
+      feedback?.ack();
       if (!isMidRun) rememberTurn(res.job, sentAt, res.job === target.job ? eventCursor(target.events) : 0);
       declinedState = undefined;
       if (res.job !== target.job) {
@@ -2451,27 +2497,47 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     });
   };
 
-  const { syncBotsStatus, syncBotBrain, syncMemories, saveMemory, deleteMemory, saveRoutine, deleteRoutine, runRoutine } =
-    createBrainOperations({
-      ctx,
-      selectionRevision: () => selectionRevision,
-      isDisposed: () => disposed,
-      session: () => revisionId,
-      plugins: (bot) => resolveBotConnectedPlugins(bot, state.getSnapshot().plugins, state.getSnapshot().disabledPlugins),
-      getLocal: () => localState.getSnapshot(),
-      updateLocal,
-      resolveScopeOwner,
-      resolveBotAndOwner,
-      openTask,
-      dispatch,
-    });
+  const {
+    syncBotsStatus,
+    syncBotBrain,
+    syncMemories,
+    saveMemory,
+    deleteMemory,
+    saveRoutine,
+    deleteRoutine,
+    runRoutine,
+    syncImChannels,
+    guideChannel,
+    confirmChannel,
+    connectChannel,
+    toggleChannel,
+    disconnectChannel,
+  } = createBrainOperations({
+    ctx,
+    selectionRevision: () => selectionRevision,
+    isDisposed: () => disposed,
+    session: () => revisionId,
+    plugins: (bot) => resolveBotConnectedPlugins(bot, state.getSnapshot().plugins, state.getSnapshot().disabledPlugins),
+    getLocal: () => localState.getSnapshot(),
+    updateLocal,
+    resolveScopeOwner,
+    resolveCityOwner,
+    resolveBotAndOwner,
+    openTask,
+    dispatch,
+  });
   syncBotsStatusRef = syncBotsStatus;
   syncBotBrainRef = syncBotBrain;
+  syncImChannelsRef = () => syncImChannels({ scope: "self" });
 
-  const runAction = async (input: RunPluginActionInput): Promise<ActionOutcome<RunPluginActionResult>> => {
+  const executeAction = async (
+    input: RunPluginActionInput,
+    file?: Parameters<CardBridge["upload"]>[1],
+  ): Promise<ActionOutcome<RunPluginActionResult>> => {
     const auth = requireMember();
     if (!auth.ok) return auth.outcome;
     return executeGrantedPluginAction({
+      ...(file ? { file } : {}),
       ctx,
       snapshot: () => state.getSnapshot(),
       input,
@@ -2480,6 +2546,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     });
   };
 
+  const cardDevice = deviceCards(cardQueue, () => state.getSnapshot(), ctx.commandBus, executeAction);
+  const runAction = (input: RunPluginActionInput) => cardDevice.submit(input);
   const readDeck: NonNullable<DemosModel["readDeck"]> = async (job, deliverableId, cid) => {
     const ownsDeck = () => {
       const task = disposed ? undefined : resolveTargetTask(job);
@@ -3024,6 +3092,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     activate();
     return () => {
       disposed = true;
+      cardQueue.clear();
       rosterSync.reset();
       learning.dispose();
       subscriptions.cancelAll();
@@ -3126,6 +3195,14 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       saveRoutine,
       deleteRoutine,
       runRoutine,
+      async syncImChannels(filter) {
+        await raceClockPause(syncImChannels(filter), ctx.clock.pause);
+      },
+      guideChannel,
+      confirmChannel,
+      connectChannel,
+      toggleChannel,
+      disconnectChannel,
       runAction,
       async archiveRecap(input) {
         if (!resolveTargetTask(input.job)) await open(input.job, input.deliverableId);
@@ -3146,6 +3223,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
   return {
     sources: { state, searchStatus, calendar },
+    cards: cardDevice.cards,
+    watchAgent: (job, emit) => watchAgentEvents(state, job, emit, cardDevice.watch),
     wake,
     readDeck,
     registerSlideRenderer(open) {

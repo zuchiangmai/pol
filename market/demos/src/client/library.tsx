@@ -23,6 +23,14 @@ interface LibraryProps {
   readonly t: DemosTranslator;
 }
 
+function libraryCategory(item: LibraryItem): Exclude<LibraryFilter, "all"> {
+  if (item.kind === "page") return "pages";
+  if (item.kind === "file" && /^(?:image|audio|video)\//i.test(item.blob.mime)) return "media";
+  return /\.(?:avif|bmp|gif|heic|heif|jpe?g|png|svg|tiff?|webp|aac|flac|m4a|mp3|ogg|opus|wav|avi|m4v|mkv|mov|mp4|webm)$/i.test(item.title)
+    ? "media"
+    : "files";
+}
+
 function LibraryFile({
   item,
   useFile,
@@ -141,17 +149,19 @@ export function BotLibrary({ bot, tasks, activeJob, starredItems, ui, uiActions,
   };
   const stars = new Set(starredItems);
   const query = ui.libraryQuery.trim().toLocaleLowerCase();
+  const categories = new Set(entries.map(libraryCategory));
+  const filter = categories.size > 1 && ui.libraryFilter !== "all" && categories.has(ui.libraryFilter) ? ui.libraryFilter : "all";
   const options = [
     { id: "all", label: t("All") },
     { id: "pages", label: t("Pages") },
+    { id: "media", label: t("Media") },
     { id: "files", label: t("Files") },
   ] satisfies readonly { id: LibraryFilter; label: string }[];
-  const activeFilter = ui.libraryFilter !== "all" || sort.stars;
+  const activeFilter = filter !== "all" || sort.stars;
   const matches = entries.filter((item) => {
     if (sort.stars && !stars.has(item.id)) return false;
-    const file = item.kind === "file" || item.kind === "attachment";
-    if (ui.libraryFilter === "files" && (!file || (sort.source !== "all" && item.kind !== sort.source))) return false;
-    if (ui.libraryFilter === "pages" && item.kind !== "page") return false;
+    if (filter !== "all" && libraryCategory(item) !== filter) return false;
+    if ((filter === "files" || filter === "media") && sort.source !== "all" && item.kind !== sort.source) return false;
     if (!query || item.title.toLocaleLowerCase().includes(query)) return true;
     if (item.kind === "page") return pageLabel(item).toLocaleLowerCase().includes(query);
     return item.kind === "file" && item.blob.alt?.toLocaleLowerCase().includes(query);
@@ -240,23 +250,7 @@ export function BotLibrary({ bot, tasks, activeJob, starredItems, ui, uiActions,
                 <option value="asc">{t("Ascending")}</option>
               </select>
             </label>
-            <fieldset className="dm-lib-filters" aria-label={t("Filter")}>
-              {options.map((opt) => (
-                <button
-                  type="button"
-                  key={opt.id}
-                  className="dm-lib-pill"
-                  aria-pressed={ui.libraryFilter === opt.id}
-                  onClick={() => {
-                    uiActions.setLibraryFilter(opt.id);
-                    setSort({ ...sort, source: "all" });
-                  }}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </fieldset>
-            {ui.libraryFilter === "files" ? (
+            {filter === "files" || filter === "media" ? (
               <label>
                 {t("Type")}
                 <select value={sort.source} onChange={(e) => setSort({ ...sort, source: e.target.value })}>
@@ -273,6 +267,27 @@ export function BotLibrary({ bot, tasks, activeJob, starredItems, ui, uiActions,
           </div>
         </fieldset>
       </div>
+      {categories.size > 1 ? (
+        <fieldset className="dm-lib-filters" aria-label={t("Filter")}>
+          {options
+            .filter((opt) => opt.id === "all" || categories.has(opt.id))
+            .map((opt) => (
+              <button
+                type="button"
+                key={opt.id}
+                className="dm-lib-pill"
+                aria-pressed={filter === opt.id}
+                onClick={() => {
+                  setLimit(PAGE_SIZE);
+                  uiActions.setLibraryFilter(opt.id);
+                  setSort({ ...sort, source: "all" });
+                }}
+              >
+                {opt.label}
+              </button>
+            ))}
+        </fieldset>
+      ) : null}
       {matches.length === 0 ? (
         <div className="dm-empty">
           <p>{entries.length > 0 ? t("No results.") : t("No items in Library yet.")}</p>

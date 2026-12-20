@@ -77,6 +77,7 @@ function serializeLocalReceipt(receipt: DemosReceipt, cityDid: string): ValueMap
     kind: receipt.kind,
     target: receipt.target,
     title: receipt.title,
+    ...(receipt.outcome ? { outcome: receipt.outcome } : {}),
     targetKeys: [...receipt.targetKeys],
   };
 }
@@ -109,6 +110,7 @@ export function parseStoredLocalReceipt(key: string, value: ValueMap): DemosRece
     kind,
     target,
     title: typeof value.title === "string" && value.title.trim() ? value.title : "Deliverable",
+    ...(value.outcome === "partial" || value.outcome === "waiting" || value.outcome === "declined" ? { outcome: value.outcome } : {}),
     targetKeys,
   };
 }
@@ -1334,6 +1336,7 @@ export async function adoptDeliverable(input: {
 }
 
 export async function recordPluginActionReceipt(input: {
+  readonly outcome?: DemosReceipt["outcome"];
   readonly data: AppServices["data"];
   readonly city: CityView;
   readonly now: number;
@@ -1364,6 +1367,7 @@ export async function recordPluginActionReceipt(input: {
     kind: "plugin_actions",
     target: "plugin_command",
     title: (input.title || "Plugin Action").slice(0, 300),
+    ...(input.outcome ? { outcome: input.outcome } : {}),
     targetKeys: input.targetKeys.map((k) => k.slice(0, 200)).slice(0, 40),
   };
   await input.data.write(LOCAL_RECEIPTS_STORE_TYPE, receiptKey, serializeLocalReceipt(localReceipt, input.city.did));

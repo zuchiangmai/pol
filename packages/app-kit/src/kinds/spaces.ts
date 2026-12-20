@@ -34,7 +34,7 @@ import {
   heldByType,
   type SyncState,
 } from "./events.ts";
-import { type ResolvedFormDef, submitFormEntry, validateFormAnswers } from "./forms.ts";
+import { type ResolvedFormDef, resolveSpaceScreenDef, submitFormEntry, validateFormAnswers } from "./forms.ts";
 import { parseHeld, v02FromHeld } from "./v02.ts";
 
 export type SpaceRule = "direct" | "review" | "open";
@@ -303,6 +303,15 @@ export function canManageAnySpace(
   if (!person) return false;
   if (canManageSpaces(city, person)) return true;
   return spaces.some((sp) => canManageSpace(city, sp.id, policies, cohorts, person));
+}
+
+function withinInstantHours(space: CitySpace, policy: SpacePolicyBody | undefined, start: number, end: number) {
+  const maximum = policy
+    ? policy.instantMaxHours && policy.instantMaxHours > 0
+      ? policy.instantMaxHours
+      : (space.maxHours ?? 4)
+    : space.maxHours;
+  return maximum === undefined || (end - start) / HOUR_MS <= maximum + 1e-6;
 }
 
 /** Effective booking capability for one person on one space, expressed in plain user-facing terms. */
@@ -643,11 +652,9 @@ export function foldSpaces(city: CityView, input: FoldSpacesInput): FoldedSpaces
   const evaluateInstantForHold = (sp: CitySpace, who: string, start: number, end: number): boolean => {
     const resolved = resolveCityDid(city, who);
     const pol = policiesMap.get(sp.id);
-    const durHours = (end - start) / HOUR_MS;
+    if (!withinInstantHours(sp, input.cohorts ? pol : undefined, start, end)) return false;
     if (pol && input.cohorts) {
       if (!pol.instant) return false;
-      const maxH = pol.instantMaxHours && pol.instantMaxHours > 0 ? pol.instantMaxHours : (sp.maxHours ?? 4);
-      if (durHours > maxH + 1e-6) return false;
       if (input.cooldownAfterMs !== undefined && start <= input.cooldownAfterMs) {
         const pAtoms = input.cohorts.atomsByPerson.get(resolved);
         if (pAtoms?.has("fact:spaces:cooldown")) {
@@ -658,11 +665,7 @@ export function foldSpaces(city: CityView, input: FoldSpacesInput): FoldedSpaces
       }
       return evalPersonCohort(pol.instant, input.cohorts, resolved);
     }
-    if (sp.rule === "direct") {
-      if (sp.maxHours !== undefined && durHours > sp.maxHours + 1e-6) return false;
-      return true;
-    }
-    return false;
+    return sp.rule === "direct";
   };
 
   for (const h of input.holds) {
@@ -942,6 +945,97 @@ export function spaceConflict(
       start < h.end &&
       effectiveEnd > h.start,
   );
+}
+
+const VENUE_LIMIT = 20;
+
+export const venueOptionsArgs = s.object({
+  id: s.optional(s.doc(s.string(200), "Look up one visible space by its ID")),
+  limit: s.optional(s.doc(s.int(), "Maximum venues per page, from 1 to 20")),
+  cursor: s.optional(s.doc(s.string(200), "Last venue ID from the previous page of this search")),
+  start: s.optional(s.doc(s.int(), "Start of the proposed time slot in epoch milliseconds")),
+  end: s.optional(s.doc(s.int(), "End of the proposed time slot in epoch milliseconds")),
+  count: s.optional(s.doc(s.int(), "Expected number of attendees")),
+  query: s.optional(s.doc(s.string(120), "Search by venue name or address")),
+});
+
+const venueOption = s.object({
+  id: s.text(200),
+  name: s.text(120),
+  detail: s.optional(s.string(120)),
+  capacity: s.optional(s.int()),
+  state: s.optional(s.oneOf("available", "busy", "review", "mine", "pending", "small", "closed")),
+});
+
+export const venueOptionsResult = s.object({
+  items: s.array(venueOption, VENUE_LIMIT),
+  nextCursor: s.optional(s.text(200)),
+});
+
+export interface VenueBoard {
+  readonly policies?: ReadonlyMap<string, SpacePolicyBody> | undefined;
+  readonly cohorts?: FoldedCohorts | undefined;
+  readonly spaces: readonly CitySpace[];
+  readonly holds: readonly CityHold[];
+  readonly me: string;
+  readonly now: number;
+  readonly closed?: boolean;
+  readonly accessBySpace?: ReadonlyMap<string, SpacePersonAccess> | undefined;
+  readonly screenDefs?: ReadonlyMap<string, ResolvedFormDef> | undefined;
+}
+
+function venueState(
+  space: CitySpace,
+  board: VenueBoard,
+  { start, end, count }: Infer<typeof venueOptionsArgs>,
+): Infer<typeof venueOption>["state"] {
+  if (board.closed || !board.me) return "closed";
+  if (start !== undefined && end !== undefined && end > start) {
+    const hit = spaceConflict(board.holds, space.id, start, end);
+    if (hit) return hit.by === board.me && !hit.eventHold && !hit.ref ? "mine" : "busy";
+    if (board.holds.some((h) => h.space === space.id && h.by === board.me && h.standing === "wait" && start < h.end && end > h.start))
+      return "pending";
+  }
+  if (space.cap > 0 && count !== undefined && count > space.cap) return "small";
+  if (space.screenForm && !resolveSpaceScreenDef(space, board.screenDefs).open) return "closed";
+  if (start === undefined || end === undefined || end <= start || (count !== undefined && count < 1)) return;
+  if (start < board.now) return "closed";
+  const access = board.accessBySpace?.get(space.id);
+  if (!access) return;
+  const policy = board.cohorts ? board.policies?.get(space.id) : undefined;
+  if (space.screenForm || (!access.canManage && (!access.instant || !withinInstantHours(space, policy, start, end)))) return "review";
+  if (!space.hours) return "available";
+}
+
+export function venueOptions(board: VenueBoard, args: Infer<typeof venueOptionsArgs>): Infer<typeof venueOptionsResult> {
+  const needle = normPlace(args.query ?? "");
+  const exact: CitySpace[] = [];
+  const matches: CitySpace[] = [];
+  for (const space of board.spaces) {
+    if (!space.id.trim() || space.id.length > 200 || (args.id !== undefined && args.id !== space.id)) continue;
+    if (needle && normPlace(space.name) === needle) exact.push(space);
+    else if (!needle || normPlace(`${space.name} ${space.place}`).includes(needle)) matches.push(space);
+    if (args.id !== undefined) break;
+  }
+  const ordered = exact.length ? exact.concat(matches) : matches;
+  const after = args.cursor ? ordered.findIndex((sp) => sp.id === args.cursor) : -1;
+  if (args.cursor && after < 0) return { items: [] };
+  const limit = Math.max(1, Math.min(VENUE_LIMIT, args.limit ?? VENUE_LIMIT));
+  const page = ordered.slice(after + 1, after + 1 + limit);
+  const items = page.map((space) => {
+    const state = venueState(space, board, args);
+    const address = normPlace(space.place) === normPlace(space.name) ? "" : space.place;
+    const detail = [address, space.hours].filter(Boolean).join(" · ").slice(0, 120);
+    return {
+      id: space.id,
+      name: space.name,
+      ...(detail ? { detail } : {}),
+      ...(space.cap > 0 ? { capacity: space.cap } : {}),
+      ...(state ? { state } : {}),
+    };
+  });
+  const last = items.at(-1);
+  return last && after + 1 + items.length < ordered.length ? { items, nextCursor: last.id } : { items };
 }
 
 /** Finds the earliest genuinely free 1-hour start slot on `dayYmd` so booking sheets never default onto a busy slot. */

@@ -1,4 +1,5 @@
 import { googleSlidesShortcut, PRESENTATION_ACCEPT, presentationBinary, presentationFile, presentationMime } from "@pol/app-kit";
+import { containsTelegramToken } from "@pol/contract/svc/telegram";
 import { type ClipboardEvent, type DragEvent, useRef, useState } from "react";
 import type { DemosAttachment, DemosSnapshot } from "../model.ts";
 import type { DemosTranslator } from "./shared.ts";
@@ -169,6 +170,10 @@ export function useChatAttachments(snap: DemosSnapshot, ui: ChatUiState, uiActio
     const parsed: DemosAttachment[] = [];
     let error = "";
     for (const file of batch) {
+      if (containsTelegramToken(file.name)) {
+        error = t("Use Connect Apps to enter your Telegram token.");
+        continue;
+      }
       const res = await readBrowserFileAttachment(file).catch(() => undefined);
       if (!res?.ok) {
         error = !file.size
@@ -178,6 +183,10 @@ export function useChatAttachments(snap: DemosSnapshot, ui: ChatUiState, uiActio
             : presentationFile(file) && file.size > MAX_BINARY_FILE_BYTES && file.size <= 50 * 1024 * 1024
               ? t("{name} is too large for chat. Add it to the event in Archive, then paste the event link here.", { name: file.name })
               : t("Couldn’t attach {name}. Choose a smaller file.", { name: file.name });
+        continue;
+      }
+      if (containsTelegramToken(res.attachment.text ?? "")) {
+        error = t("Use Connect Apps to enter your Telegram token.");
         continue;
       }
       parsed.push(res.attachment);

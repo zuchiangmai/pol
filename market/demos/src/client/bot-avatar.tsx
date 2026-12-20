@@ -1,153 +1,212 @@
 import type { ReactNode } from "react";
 import { type DemosAgentTone, type DemosBot, type DemosBotShape, parseBotIconSpec } from "../model.ts";
+import "./bot-avatar.css";
 
-function renderCivicEmblem(shape: DemosBotShape): ReactNode {
+const rim = "rgb(246 243 236 / 24%)";
+
+const bg = "var(--dm-face-ground, var(--dm-agent-bg))";
+const fg = "var(--dm-face-ink, var(--dm-agent-fg))";
+const spark = "var(--dm-face-spark)";
+
+function renderFace(shape: DemosBotShape): ReactNode {
   switch (shape) {
-    case "tholos":
-      return (
-        <g className="dm-seal-mark">
-          <path d="M24 12.2L35.4 19.2H12.6Z" />
-          <rect x="13.5" y="19.8" width="21" height="2.1" rx="0.8" opacity="0.72" />
-          <rect x="15.4" y="22.8" width="3.1" height="10.4" rx="1" />
-          <rect x="22.45" y="22.8" width="3.1" height="10.4" rx="1" />
-          <rect x="29.5" y="22.8" width="3.1" height="10.4" rx="1" />
-          <rect x="12.6" y="33.8" width="22.8" height="2.5" rx="1.1" />
-        </g>
-      );
     case "stylus":
       return (
-        <g className="dm-seal-mark">
-          <rect x="13.5" y="14.5" width="16.5" height="19.5" rx="2.4" opacity="0.28" />
+        <>
+          <rect x="4" y="4" width="40" height="40" rx="13" fill={bg} stroke={rim} strokeWidth="1.1" />
           <path
-            d="M15.2 14.5H28.2C29.4 14.5 30.3 15.4 30.3 16.6V31.8C30.3 33 29.4 34 28.2 34H15.2C14 34 13.1 33 13.1 31.8V16.6C13.1 15.4 14 14.5 15.2 14.5Z"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.1"
-          />
-          <rect x="16.6" y="19.2" width="9.2" height="2" rx="1" />
-          <rect x="16.6" y="23.4" width="7.4" height="2" rx="1" />
-          <rect x="16.6" y="27.6" width="5.4" height="2" rx="1" opacity="0.72" />
-          <path d="M26.4 33.4L35.6 15.2" stroke="currentColor" strokeWidth="2.7" strokeLinecap="round" />
-          <circle cx="35.6" cy="15.2" r="1.6" />
-        </g>
-      );
-    case "seal":
-      return (
-        <g className="dm-seal-mark">
-          <circle cx="24" cy="24" r="10.6" fill="none" stroke="currentColor" strokeWidth="2.2" />
-          <circle cx="24" cy="24" r="6.8" opacity="0.24" />
-          <path d="M24 18.8A3.3 3.3 0 0 1 25.7 24.9L26.9 30H21.1L22.3 24.9A3.3 3.3 0 0 1 24 18.8Z" />
-        </g>
-      );
-    case "symbolon":
-      return (
-        <g className="dm-seal-mark">
-          <path d="M22.2 13.2A10.8 10.8 0 0 0 22.2 34.8L20.4 31L23 28.2L20.2 25.2L23 22.2L20.4 19.2L22.6 16.4Z" />
-          <path d="M25.8 13.2A10.8 10.8 0 0 1 25.8 34.8L24.2 31L26.8 28.2L24 25.2L26.8 22.2L24.2 19.2L26.4 16.4Z" opacity="0.68" />
-        </g>
-      );
-    case "clepsydra":
-      return (
-        <g className="dm-seal-mark">
-          <rect x="15" y="13.2" width="18" height="2.4" rx="1.2" />
-          <rect x="15" y="32.4" width="18" height="2.4" rx="1.2" />
-          <path
-            d="M17.2 15.6H30.8L25.6 23.2C24.8 24.3 24.8 23.7 25.6 24.8L30.8 32.4H17.2L22.4 24.8C23.2 23.7 23.2 24.3 22.4 23.2Z"
-            opacity="0.3"
-          />
-          <path
-            d="M17.4 15.6L22.8 23.4C23.4 24.2 23.4 23.8 22.8 24.6L17.4 32.4M30.6 15.6L25.2 23.4C24.6 24.2 24.6 23.8 25.2 24.6L30.6 32.4"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.1"
+            d="M14.5 16H29.5M14.5 23.5H33M14.5 31H23.5"
+            stroke={fg}
+            strokeWidth="3.2"
             strokeLinecap="round"
-          />
-          <circle cx="24" cy="24" r="1.6" />
-          <path d="M19.6 30.6H28.4L24 26.8Z" />
-        </g>
-      );
-    case "salpinx":
-      return (
-        <g className="dm-seal-mark">
-          <rect x="12.5" y="22.4" width="13.5" height="3.2" rx="1.6" />
-          <circle cx="13.4" cy="24" r="2.3" />
-          <path d="M24.8 22.4C28.2 21.3 30.8 18.4 32.6 15.8V32.2C30.8 29.6 28.2 26.7 24.8 25.6Z" />
-          <path d="M35.4 19.8Q38.2 24 35.4 28.2" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" opacity="0.72" />
-        </g>
-      );
-    case "lampas":
-      return (
-        <g className="dm-seal-mark">
-          <path d="M24 11.8C28.4 16.4 30.2 20.2 28.6 23.8C27.5 26.3 25.8 27.6 24 27.6C22.2 27.6 20.4 26.2 19.5 23.8C18.6 21.4 20 19.4 21.2 18.2C21.2 20.2 22.1 21.2 23.1 21.2C22.1 18.1 23 15.1 24 11.8Z" />
-          <rect x="17.8" y="28.6" width="12.4" height="2.6" rx="1.3" />
-          <path d="M19.8 31.2L16.4 35.6M28.2 31.2L31.6 35.6" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" />
-        </g>
-      );
-    case "stele":
-      return (
-        <g className="dm-seal-mark">
-          <path
-            d="M16.2 34.2V20.6C16.2 16 19.7 13 24 13C28.3 13 31.8 16 31.8 20.6V34.2Z"
             fill="none"
-            stroke="currentColor"
-            strokeWidth="2.2"
+            className="dm-face-glyph"
           />
-          <rect x="19.6" y="19.2" width="8.8" height="2" rx="1" />
-          <rect x="19.6" y="23.2" width="6.8" height="2" rx="1" opacity="0.75" />
-          <circle cx="24" cy="29.2" r="2.4" />
-          <rect x="13.8" y="33.6" width="20.4" height="2.4" rx="1.2" />
-        </g>
-      );
-    case "scrolls":
-      return (
-        <g className="dm-seal-mark">
-          <rect x="14.2" y="14.2" width="19.6" height="19.6" rx="2.6" fill="none" stroke="currentColor" strokeWidth="2.1" />
-          <path d="M14.2 24H33.8M24 14.2V33.8" stroke="currentColor" strokeWidth="1.8" opacity="0.55" />
-          <circle cx="19.1" cy="19.1" r="2.2" />
-          <circle cx="28.9" cy="19.1" r="2.2" />
-          <circle cx="19.1" cy="28.9" r="2.2" />
-          <circle cx="28.9" cy="28.9" r="2.2" opacity="0.65" />
-        </g>
-      );
-    case "olive":
-      return (
-        <g className="dm-seal-mark">
-          <path
-            d="M20.5 33.4C15.8 30.4 13.8 24.4 15.6 18.4M27.5 33.4C32.2 30.4 34.2 24.4 32.4 18.4"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.1"
-            strokeLinecap="round"
-          />
-          <ellipse cx="15.2" cy="25.2" rx="3.2" ry="1.8" transform="rotate(-36 15.2 25.2)" />
-          <ellipse cx="16.8" cy="19.2" rx="3.2" ry="1.8" transform="rotate(-24 16.8 19.2)" />
-          <ellipse cx="32.8" cy="25.2" rx="3.2" ry="1.8" transform="rotate(36 32.8 25.2)" />
-          <ellipse cx="31.2" cy="19.2" rx="3.2" ry="1.8" transform="rotate(24 31.2 19.2)" />
-          <circle cx="24" cy="15.6" r="2.3" />
-        </g>
-      );
-    case "amphora":
-      return (
-        <g className="dm-seal-mark">
-          <rect x="20.2" y="13" width="7.6" height="2.4" rx="1.2" />
-          <path d="M21.2 15.4H26.8V18C30.4 19.4 32.4 22.5 32.4 26.4C32.4 30.8 29.2 34.2 25.8 35.4H22.2C18.8 34.2 15.6 30.8 15.6 26.4C15.6 22.5 17.6 19.4 21.2 18Z" />
-          <path
-            d="M20.6 18.2C17.2 17.6 15.4 19.6 16.6 22.4M27.4 18.2C30.8 17.6 32.6 19.6 31.4 22.4"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-          />
-        </g>
+          <circle cx="31.8" cy="31" r="3.5" fill={spark} className="dm-face-core" />
+        </>
       );
     case "astrolabe":
       return (
-        <g className="dm-seal-mark">
-          <circle cx="24" cy="24" r="10.5" fill="none" stroke="currentColor" strokeWidth="2.1" />
-          <ellipse cx="24" cy="24" rx="10.5" ry="4.4" fill="none" stroke="currentColor" strokeWidth="1.6" opacity="0.65" />
-          <path d="M24 13.5V34.5" stroke="currentColor" strokeWidth="1.6" opacity="0.65" />
-          <path d="M24 17.2L26.6 24L24 30.8L21.4 24Z" />
-        </g>
+        <>
+          <path
+            d="M24 2.6L39.1 8.9L45.4 24L39.1 39.1L24 45.4L8.9 39.1L2.6 24L8.9 8.9Z"
+            fill={bg}
+            stroke={rim}
+            strokeWidth="1.1"
+            strokeLinejoin="round"
+          />
+          <circle
+            cx="24"
+            cy="24"
+            r="12.6"
+            fill="none"
+            stroke={fg}
+            strokeOpacity="0.3"
+            strokeWidth="1.8"
+            strokeDasharray="13 5.8"
+            strokeLinecap="round"
+            className="dm-face-orbit"
+          />
+          <path d="M24 10.6L27.3 20.7L37.4 24L27.3 27.3L24 37.4L20.7 27.3L10.6 24L20.7 20.7Z" fill={fg} className="dm-face-glyph" />
+          <circle cx="24" cy="24" r="3.3" fill={spark} className="dm-face-core" />
+        </>
+      );
+    case "lampas":
+      return (
+        <>
+          <path
+            d="M24 3C35.8 3 44 11.8 44 25C44 37 35.8 45 24 45C12.2 45 4 37 4 25C4 11.8 12.2 3 24 3Z"
+            fill={bg}
+            stroke={rim}
+            strokeWidth="1.1"
+          />
+          <path
+            d="M24 10.8C29.6 17.4 32 22 30 27.6C28.6 31.3 26.4 33.2 24 33.2C21.6 33.2 19.4 31.3 18 27.6C16 22 18.4 17.4 24 10.8Z"
+            fill={fg}
+            className="dm-face-glyph"
+          />
+          <circle cx="24" cy="26.2" r="3.4" fill={spark} className="dm-face-core" />
+        </>
+      );
+    case "olive":
+      return (
+        <>
+          <path
+            d="M24 3.2C37.2 3.2 44.8 10.8 44.8 24C44.8 37.2 37.2 44.8 24 44.8C10.8 44.8 3.2 37.2 3.2 24C3.2 10.8 10.8 3.2 24 3.2Z"
+            fill={bg}
+            stroke={rim}
+            strokeWidth="1.1"
+          />
+          <path d="M15.6 31.4C15.6 19.8 22.8 13.8 33.2 13.8C33.2 24.2 26.8 31.4 15.6 31.4Z" fill={fg} className="dm-face-glyph" />
+          <path d="M16.4 30.6L26.8 20.2" stroke={bg} strokeWidth="2" strokeLinecap="round" />
+          <circle cx="16.5" cy="32.2" r="3" fill={spark} className="dm-face-core" />
+        </>
+      );
+    case "clepsydra":
+      return (
+        <>
+          <rect x="5.2" y="5.2" width="37.6" height="37.6" rx="11" transform="rotate(8 24 24)" fill={bg} stroke={rim} strokeWidth="1.1" />
+          <path d="M16.4 14.4H31.6L25.2 24L31.6 33.6H16.4L22.8 24Z" fill={fg} className="dm-face-glyph" />
+          <circle cx="24" cy="24" r="3.1" fill={spark} className="dm-face-core" />
+        </>
+      );
+    case "symbolon":
+      return (
+        <>
+          <path d="M15.5 4H32.5L44 15.5V32.5L32.5 44H15.5L4 32.5V15.5Z" fill={bg} stroke={rim} strokeWidth="1.1" strokeLinejoin="round" />
+          <circle cx="19.5" cy="24" r="6.6" fill={fg} className="dm-face-glyph" />
+          <circle cx="28.5" cy="24" r="6.6" fill={spark} fillOpacity="0.9" className="dm-face-core" />
+        </>
+      );
+    case "salpinx":
+      return (
+        <>
+          <circle cx="24" cy="24" r="20.8" fill={bg} stroke={rim} strokeWidth="1.1" />
+          <path d="M14.4 26.2V21.8L27.8 14.8V33.2L14.4 26.2Z" fill={fg} className="dm-face-glyph" />
+          <path
+            d="M32.8 18.2C35.8 21.4 35.8 26.6 32.8 29.8"
+            stroke={spark}
+            strokeWidth="3.2"
+            strokeLinecap="round"
+            fill="none"
+            className="dm-face-core"
+          />
+        </>
+      );
+    case "seal":
+      return (
+        <>
+          <path
+            d="M40.45 17.19A7.4 7.4 0 0 1 40.45 30.81A7.4 7.4 0 0 1 30.81 40.45A7.4 7.4 0 0 1 17.19 40.45A7.4 7.4 0 0 1 7.55 30.81A7.4 7.4 0 0 1 7.55 17.19A7.4 7.4 0 0 1 17.19 7.55A7.4 7.4 0 0 1 30.81 7.55A7.4 7.4 0 0 1 40.45 17.19Z"
+            fill={bg}
+            stroke={rim}
+            strokeWidth="1.1"
+          />
+          <circle
+            cx="24"
+            cy="24"
+            r="11.2"
+            fill="none"
+            stroke={fg}
+            strokeWidth="2.4"
+            strokeDasharray="56 14.4"
+            strokeLinecap="round"
+            className="dm-face-orbit"
+          />
+          <path
+            d="M24 17.8A3.5 3.5 0 0 1 25.9 24.3L27.3 30.6H20.7L22.1 24.3A3.5 3.5 0 0 1 24 17.8Z"
+            fill={spark}
+            className="dm-face-core"
+          />
+        </>
+      );
+    case "scrolls":
+      return (
+        <>
+          <rect
+            x="6.2"
+            y="6.2"
+            width="35.6"
+            height="35.6"
+            rx="10.5"
+            transform="rotate(45 24 24)"
+            fill={bg}
+            stroke={rim}
+            strokeWidth="1.1"
+          />
+          <path
+            d="M24 11.2C26.7 16.3 26.7 19.4 24 22C21.3 19.4 21.3 16.3 24 11.2ZM36.8 24C31.7 26.7 28.6 26.7 26 24C28.6 21.3 31.7 21.3 36.8 24ZM24 36.8C21.3 31.7 21.3 28.6 24 26C26.7 28.6 26.7 31.7 24 36.8ZM11.2 24C16.3 21.3 19.4 21.3 22 24C19.4 26.7 16.3 26.7 11.2 24Z"
+            fill={fg}
+            className="dm-face-orbit"
+          />
+          <circle cx="24" cy="24" r="3.4" fill={spark} className="dm-face-core" />
+        </>
+      );
+    case "stele":
+      return (
+        <>
+          <rect x="4" y="4" width="40" height="40" rx="12.5" fill={bg} stroke={rim} strokeWidth="1.1" />
+          <path
+            d="M10.5 34.5L19.2 23.4C20 22.4 21.5 22.4 22.3 23.4L25.6 27.4L30.2 18.8C31 17.3 33 17.3 33.8 18.8L39.5 34.5H10.5Z"
+            fill={fg}
+            className="dm-face-glyph"
+          />
+          <path d="M32 10.6L34.5 16.2H29.5L32 10.6Z" fill={spark} className="dm-face-core" />
+        </>
+      );
+    case "amphora":
+      return (
+        <>
+          <path
+            d="M14.5 7.2C18.8 5 29.2 5 33.5 7.2L39.5 21.5C40.6 27.8 36.6 39 31.4 42.2C27.2 44.4 20.8 44.4 16.6 42.2C11.4 39 7.4 27.8 8.5 21.5Z"
+            fill={bg}
+            stroke={rim}
+            strokeWidth="1.1"
+          />
+          <path d="M14 39.4Q24 43 34 39.4" stroke={fg} strokeOpacity="0.64" strokeWidth="2.2" strokeLinecap="round" fill="none" />
+          <circle cx="24" cy="23.5" r="9.8" fill={spark} fillOpacity="0.25" className="dm-face-orbit" />
+          <circle cx="24" cy="23.5" r="5.2" fill={spark} className="dm-face-core" />
+        </>
+      );
+    default:
+      return (
+        <>
+          <circle cx="24" cy="24" r="21" fill={bg} stroke={rim} strokeWidth="1.1" />
+          <circle
+            cx="24"
+            cy="24"
+            r="13.5"
+            fill="none"
+            stroke={fg}
+            strokeOpacity="0.36"
+            strokeWidth="2.4"
+            strokeDasharray="68 16.8"
+            strokeLinecap="round"
+            className="dm-face-orbit"
+          />
+          <circle cx="24" cy="24" r="8" fill="none" stroke={fg} strokeWidth="2.6" className="dm-face-glyph" />
+          <circle cx="26.5" cy="21.5" r="3.8" fill={spark} className="dm-face-core" />
+        </>
       );
   }
 }
@@ -156,11 +215,13 @@ export function BotAvatar({
   bot,
   shape,
   tone,
+  state,
   className = "dm-bot-svg",
 }: {
   readonly bot?: Pick<DemosBot, "id" | "icon">;
   readonly shape?: DemosBotShape;
   readonly tone?: DemosAgentTone;
+  readonly state?: "idle" | "thinking" | "working" | "waiting" | "blocked" | "done";
   readonly className?: string;
 }): ReactNode {
   const resolved = bot ? parseBotIconSpec(bot) : { shape: shape ?? "seal", tone: tone ?? "aegean" };
@@ -168,11 +229,9 @@ export function BotAvatar({
   const activeTone = tone ?? resolved.tone;
 
   return (
-    <span className={`dm-bot-glyph ${className}`} data-tone={activeTone} data-shape={activeShape} aria-hidden="true">
+    <span className={`dm-bot-glyph ${className}`} data-tone={activeTone} data-shape={activeShape} data-state={state} aria-hidden="true">
       <svg viewBox="0 0 48 48" className="dm-bot-glyph-svg" aria-hidden="true" focusable="false">
-        <rect x="3.5" y="3.5" width="41" height="41" rx="13.5" className="dm-seal-ground" />
-        <rect x="6.8" y="6.8" width="34.4" height="34.4" rx="10.4" className="dm-seal-rim" />
-        {renderCivicEmblem(activeShape)}
+        {renderFace(activeShape)}
       </svg>
     </span>
   );

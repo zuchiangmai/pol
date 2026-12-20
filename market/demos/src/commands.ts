@@ -24,6 +24,8 @@ import {
   type DemosBot,
   type DemosCheckpoint,
   type DemosDraftRef,
+  type DemosImChannel,
+  type DemosImPlatformId,
   type DemosMemoryItem,
   type DemosMemoryKind,
   type DemosRoutineItem,
@@ -35,6 +37,7 @@ import {
 } from "./model.ts";
 import { recoveryFor } from "./recovery.ts";
 import type { MessageHit } from "./search.ts";
+import { type GuideInput, type GuideTurn, type ReviewInput, telegramPrompt, telegramReview, telegramTurn } from "./telegram.ts";
 
 function cmd<A = Record<never, never>, R = never>(spec: {
   readonly doc: string;
@@ -146,6 +149,30 @@ export interface SaveRoutineInput {
   readonly plugins?: readonly string[];
 }
 
+export interface ConnectImChannelInput {
+  readonly platform: DemosImPlatformId;
+  readonly bot?: string;
+  readonly scope?: DemosScope;
+  readonly token?: string;
+  readonly mode?: "token" | "managed" | "reclaim";
+  readonly botLabel?: string;
+  readonly username?: string;
+}
+
+export interface ToggleImChannelInput {
+  readonly platform: DemosImPlatformId;
+  readonly bot?: string;
+  readonly scope?: DemosScope;
+  readonly enabled: boolean;
+}
+
+export interface DisconnectImChannelInput {
+  readonly platform: DemosImPlatformId;
+  readonly bot?: string;
+  readonly scope?: DemosScope;
+  readonly dryRun?: boolean;
+}
+
 export interface RunPluginActionInput {
   readonly app: string;
   readonly command: string;
@@ -228,6 +255,12 @@ export interface DemosCommandOps extends GardenActions {
     readonly id: string;
     readonly bot?: string;
   }): Promise<ActionOutcome<{ readonly state: string; readonly job?: string; readonly skipped?: boolean; readonly reason?: string }>>;
+  syncImChannels(filter?: { readonly bot?: string; readonly scope?: DemosScope }): Promise<void>;
+  guideChannel(input: GuideInput, snapshot: DemosSnapshot): Promise<ActionOutcome<GuideTurn>>;
+  confirmChannel(input: ReviewInput): Promise<ActionOutcome<{ status: string }>>;
+  connectChannel(input: ConnectImChannelInput): Promise<ActionOutcome<{ readonly channel: DemosImChannel }>>;
+  toggleChannel(input: ToggleImChannelInput): Promise<ActionOutcome<{ readonly channel: DemosImChannel }>>;
+  disconnectChannel(input: DisconnectImChannelInput): Promise<ActionOutcome<{ readonly disconnected: boolean; readonly dryRun?: boolean }>>;
   archiveRecap(input: ArchiveRecapInput): Promise<ActionOutcome<ArchiveRecapResult>>;
   runAction(input: RunPluginActionInput): Promise<ActionOutcome<RunPluginActionResult>>;
   adopt(input: {
@@ -377,6 +410,27 @@ const routineSchema = s.object({
   lastStatus: s.optional(s.string(240)),
   lastJob: s.optional(s.string(120)),
   createdAt: s.int(),
+  updatedAt: s.int(),
+});
+
+const imChannelSchema = s.object({
+  platform: s.doc(s.oneOf("telegram"), "Messaging platform identifier"),
+  bot: s.doc(s.string(80), "Bound persistent Agent identifier or city"),
+  owner: s.doc(s.string(256), "Owner DID (personal or city)"),
+  enabled: s.doc(s.boolean(), "Whether inbound wakeup and outbound notifications are active"),
+  status: s.doc(s.oneOf("pending_claim", "connected", "error"), "Current channel lifecycle status"),
+  botUsername: s.optional(s.doc(s.string(80), "Verified bot username without @")),
+  botDisplayName: s.optional(s.doc(s.string(160), "Verified bot display name")),
+  linkedAccountLabel: s.optional(s.doc(s.string(160), "Linked Telegram account label")),
+  chatTitle: s.optional(s.doc(s.string(160), "Bound chat or forum topic title")),
+  claimUrl: s.optional(s.doc(s.string(512), "One-time Telegram claim deep link")),
+  claimExpiresAt: s.optional(s.int()),
+  notify: s.optional(s.string(16)),
+  inlineApproval: s.optional(s.boolean()),
+  routedBots: s.optional(s.array(s.string(64), 512)),
+  managedCreateUrl: s.optional(s.doc(s.string(512), "Optional Telegram managed bot creation link")),
+  lastError: s.optional(s.doc(s.string(400), "Redacted last delivery or webhook error")),
+  createdAt: s.optional(s.int()),
   updatedAt: s.int(),
 });
 
@@ -1727,6 +1781,174 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         const denied = ensureCoordinator();
         if (denied) return denied;
         return ops.configure(args);
+      },
+    }),
+
+    channels: cmd({
+      doc: "List connected external messaging channels for personal or city Bots.",
+      effect: "read",
+      args: s.object({
+        bot: s.optional(s.doc(s.string(80), "Optional Agent identifier filter")),
+        scope: s.optional(s.doc(s.oneOf("self", "city"), "Optional channel ownership scope filter")),
+        limit: s.optional(s.doc(s.int(), "Maximum number of channels to return")),
+        cursor: s.optional(s.doc(s.string(400), "Pagination cursor from a previous call")),
+      }),
+      ret: s.object({
+        channels: s.array(imChannelSchema),
+        nextCursor: s.optional(s.string()),
+        managedTelegramBotUsername: s.optional(s.string()),
+      }),
+      async run(args) {
+        await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied && !denied.ok) return denied;
+        const bot = args.bot?.trim() || undefined;
+        await ops.syncImChannels({
+          ...(bot ? { bot } : {}),
+          ...(args.scope ? { scope: args.scope } : {}),
+        });
+        const snap = ops.snapshot();
+        const all = snap.imChannels ?? [];
+        const filtered = all.filter((channel) => {
+          if (args.scope === "city" && channel.owner !== snap.city) return false;
+          if (args.scope === "self" && channel.owner !== snap.me) return false;
+          if (bot && channel.bot !== bot) return false;
+          return true;
+        });
+        const page = paginateByKey(filtered, (channel) => `${channel.owner}:${channel.platform}:${channel.bot}`, args.limit, args.cursor);
+        return {
+          ok: true,
+          data: {
+            channels: [...page.items],
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+            ...(snap.managedTelegramBotUsername ? { managedTelegramBotUsername: snap.managedTelegramBotUsername } : {}),
+          },
+        };
+      },
+    }),
+
+    guideChannel: cmd({
+      doc: "Prepare a Telegram conversation turn for the current owner.",
+      effect: "read",
+      args: telegramPrompt,
+      ret: s.object({ turn: telegramTurn }),
+      async run(args) {
+        await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied && !denied.ok) return denied;
+        const outcome = await ops.guideChannel(args, ops.snapshot());
+        if (!outcome.ok) return outcome;
+        return { ok: true, data: { turn: outcome.data } };
+      },
+    }),
+    confirmChannel: cmd({
+      doc: "Apply a reviewed Telegram action to its original binding.",
+      effect: "write",
+      args: telegramReview,
+      ret: s.object({ status: s.text(32) }),
+      async run(args) {
+        await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied) return denied;
+        return ops.confirmChannel(args);
+      },
+    }),
+    connectChannel: cmd({
+      doc: "Connect or refresh an external messaging channel such as Telegram.",
+      effect: "write",
+      args: s.object({
+        platform: s.doc(s.oneOf("telegram"), "Messaging platform identifier"),
+        bot: s.optional(s.doc(s.string(80), "Target Agent identifier (defaults to active Agent or city when scope is city)")),
+        scope: s.optional(s.doc(s.oneOf("self", "city"), "Channel ownership scope (self or city)")),
+        token: s.optional(s.doc(s.string(256), "Write-only BotFather token for manual setup")),
+        mode: s.optional(s.doc(s.oneOf("token", "managed", "reclaim"), "Provisioning mode: token, managed, or reclaim")),
+        username: s.optional(s.doc(s.string(32), "Requested username for the managed Telegram bot")),
+        botLabel: s.optional(s.doc(s.string(120), "Optional display name suggestion for managed bot creation")),
+      }),
+      ret: s.object({
+        channel: imChannelSchema,
+      }),
+      errs: {
+        invalid: "Enter a valid Telegram bot token.",
+        forbidden: "Only coordinators can manage city channels.",
+        offline: "Cloud Agent service is not connected.",
+        external_failed: "Couldn’t connect Telegram. Try again.",
+      },
+      async run(args) {
+        await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied) return denied;
+        return ops.connectChannel({
+          platform: args.platform,
+          ...(args.bot !== undefined ? { bot: args.bot } : {}),
+          ...(args.scope !== undefined ? { scope: args.scope } : {}),
+          ...(args.token !== undefined ? { token: args.token } : {}),
+          ...(args.mode !== undefined ? { mode: args.mode } : {}),
+          ...(args.username !== undefined ? { username: args.username } : {}),
+          ...(args.botLabel !== undefined ? { botLabel: args.botLabel } : {}),
+        });
+      },
+    }),
+
+    toggleChannel: cmd({
+      doc: "Pause or resume inbound messages and notifications for a messaging channel.",
+      effect: "write",
+      args: s.object({
+        platform: s.doc(s.oneOf("telegram"), "Messaging platform identifier"),
+        bot: s.optional(s.doc(s.string(80), "Target Agent identifier (defaults to active Agent or city when scope is city)")),
+        scope: s.optional(s.doc(s.oneOf("self", "city"), "Channel ownership scope (self or city)")),
+        enabled: s.doc(s.boolean(), "Whether messaging channel notifications and replies are active"),
+      }),
+      ret: s.object({
+        channel: imChannelSchema,
+      }),
+      errs: {
+        forbidden: "Only coordinators can manage city channels.",
+        offline: "Cloud Agent service is not connected.",
+        external_failed: "Couldn’t update channel. Try again.",
+      },
+      async run(args) {
+        await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied) return denied;
+        return ops.toggleChannel({
+          platform: args.platform,
+          ...(args.bot !== undefined ? { bot: args.bot } : {}),
+          ...(args.scope !== undefined ? { scope: args.scope } : {}),
+          enabled: args.enabled,
+        });
+      },
+    }),
+
+    disconnectChannel: cmd({
+      doc: "Disconnect a messaging channel and remove its saved credentials.",
+      effect: "write",
+      confirm: true,
+      args: s.object({
+        platform: s.doc(s.oneOf("telegram"), "Messaging platform identifier"),
+        bot: s.optional(s.doc(s.string(80), "Target Agent identifier (defaults to active Agent or city when scope is city)")),
+        scope: s.optional(s.doc(s.oneOf("self", "city"), "Channel ownership scope (self or city)")),
+        dryRun: s.optional(s.doc(s.boolean(), "Preview disconnection without removing saved credentials")),
+      }),
+      ret: s.object({
+        disconnected: s.boolean(),
+        dryRun: s.optional(s.boolean()),
+      }),
+      errs: {
+        forbidden: "Only coordinators can manage city channels.",
+        offline: "Cloud Agent service is not connected.",
+        external_failed: "Couldn’t disconnect channel. Try again.",
+      },
+      async run(args) {
+        await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied) return denied;
+        return ops.disconnectChannel({
+          platform: args.platform,
+          ...(args.bot !== undefined ? { bot: args.bot } : {}),
+          ...(args.scope !== undefined ? { scope: args.scope } : {}),
+          ...(args.dryRun !== undefined ? { dryRun: args.dryRun } : {}),
+        });
       },
     }),
   };

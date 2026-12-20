@@ -1,3 +1,4 @@
+import { containsTelegramToken } from "@pol/contract/svc/telegram";
 import { Button } from "@pol/ui-kit/button";
 import { Icon } from "@pol/ui-kit/figures";
 import {
@@ -24,6 +25,7 @@ import { attachmentMediaBadge, botTitleOf, type DemosFace, type DemosProps, type
 import { type ChatUiState, type DemosUiActions, draftOwner } from "./store.ts";
 
 interface HomeComposerProps {
+  readonly onTelegram?: ((text: string) => Promise<boolean | "busy">) | undefined;
   readonly chatFileInput?: RefObject<HTMLInputElement | null>;
   readonly attachmentInput: Pick<ReturnType<typeof useAttachmentInput>, "takeFiles" | "onPaste">;
   readonly gardenDraft?: DemosFace["gardenDraft"] | undefined;
@@ -52,6 +54,7 @@ interface HomeComposerProps {
 }
 
 export function HomeComposer({
+  onTelegram,
   chatFileInput,
   attachmentInput,
   gardenDraft,
@@ -169,6 +172,17 @@ export function HomeComposer({
     attachmentInput.takeFiles(files);
   };
 
+  const blockTelegramToken = (value: string) => {
+    if (!containsTelegramToken(value)) return false;
+    const blocked = () => toast(t("Use Connect Apps to enter your Telegram token."), true);
+    if (onTelegram)
+      void onTelegram("[redacted]").then((handled) => {
+        if (!handled) blocked();
+      }, blocked);
+    else blocked();
+    return true;
+  };
+
   const attachGarden = async (seat?: string) => {
     if (!gardenDraft || toolsDisabled) return;
     const targetSeat = seat?.trim() ?? "";
@@ -203,6 +217,7 @@ export function HomeComposer({
     if (!message || ui.readingFiles || sending.current || snap.busy || snap.mode === "none") return;
     const content = quote ? `> ${quote.trim().replace(/\r?\n/g, "\n> ")}\n\n${message}` : message;
     const text = event ? [content, event.ended && event.archive ? event.archive : event.href].join("\n") : content;
+    if (blockTelegramToken(text)) return;
     const answerQuestion = isWaitingQuestion && activeForCurrentBot && !skipQuestion;
     const limit = answerQuestion ? 2000 : activeForCurrentBot ? 10_000 : 20_000;
     if (text.length > limit) {
@@ -221,6 +236,7 @@ export function HomeComposer({
       return;
     }
     const files = garden ? [...garden.attachments, ...ui.attachments] : ui.attachments;
+    if (files.some((file) => blockTelegramToken(file.name) || blockTelegramToken(file.text ?? ""))) return;
     const attachments = files.length > 0 ? { attachments: files } : {};
     const local = ui.includeLocalContext ? { includeLocalPluginContext: true } : {};
     const sentDraft = {
@@ -237,6 +253,25 @@ export function HomeComposer({
     };
     sending.current = true;
     try {
+      if (
+        onTelegram &&
+        !quote &&
+        !event &&
+        !garden &&
+        !files.length &&
+        !ui.includeLocalContext &&
+        !ui.draftRef &&
+        !isWaitingQuestion &&
+        !isPendingToolApproval &&
+        !isRunning
+      ) {
+        const handled = await onTelegram(message);
+        if (handled === "busy") return;
+        if (handled) {
+          uiActions.markSent(owner, sentDraft);
+          return;
+        }
+      }
       const request = writingRequest(message);
       const draftChange = eventDraftRequest(message);
       if (request || draftChange !== undefined) {
@@ -391,7 +426,7 @@ export function HomeComposer({
       const previous = rows.findLast(({ turn }) => turn.kind === "user" && !turn.resumed && turn.text)?.turn;
       if (previous?.kind !== "user") return;
       e.preventDefault();
-      uiActions.setDraft(owner, previous.text);
+      if (!blockTelegramToken(previous.text)) uiActions.setDraft(owner, previous.text);
       return;
     }
     if (e.key === "Escape" && selected && !ui.plusOpen) {
@@ -755,7 +790,12 @@ export function HomeComposer({
         <textarea
           ref={textareaRef}
           className="dm-capsule-input"
-          onPaste={attachmentInput.onPaste}
+          onPaste={(e) => {
+            if (blockTelegramToken(e.clipboardData?.getData?.("text/plain") ?? "")) {
+              e.preventDefault();
+              e.stopPropagation();
+            } else attachmentInput.onPaste(e);
+          }}
           rows={1}
           value={ui.draft}
           dir="auto"
@@ -770,6 +810,7 @@ export function HomeComposer({
             if (ui.plusOpen) uiActions.setPlusOpen(false);
           }}
           onChange={(e) => {
+            if (blockTelegramToken(e.target.value)) return;
             uiActions.setDraft(owner, e.target.value);
             syncTextareaHeight(e.currentTarget);
           }}

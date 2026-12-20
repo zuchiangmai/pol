@@ -31,6 +31,7 @@ export interface FormRendererProps {
   readonly footer?: ReactNode | undefined;
   readonly hideHeader?: boolean | undefined;
   readonly hideSubmit?: boolean | undefined;
+  readonly embedded?: boolean | undefined;
   readonly errors?: Readonly<Record<string, string>> | undefined;
   readonly t?: ((text: string) => string) | undefined;
   readonly className?: string | undefined;
@@ -80,6 +81,7 @@ export function FormRenderer({
   footer,
   hideHeader = false,
   hideSubmit = false,
+  embedded = false,
   errors: externalErrors,
   t = (s) => s,
   className,
@@ -134,8 +136,9 @@ export function FormRenderer({
     }
   };
 
-  return (
-    <form className={className ? `ui-form ${className}` : "ui-form"} onSubmit={handleSubmit} noValidate>
+  const classes = className ? `ui-form ${className}` : "ui-form";
+  const fields = (
+    <>
       {hideHeader ? null : (
         <div className="ui-form-head">
           <h2 className="ui-form-title">{t(def.title)}</h2>
@@ -248,6 +251,7 @@ export function FormRenderer({
                   </select>
                   <input
                     className="ui-field-box ui-form-contact-val"
+                    aria-label={baseLabel}
                     type={contact.channel === "Email" ? "email" : "text"}
                     data-field={`${field.id}-value`}
                     disabled={locked}
@@ -285,13 +289,20 @@ export function FormRenderer({
 
       {footer}
 
-      {hideSubmit ? null : (
+      {hideSubmit || embedded ? null : (
         <div className="ui-form-actions">
           <Button type="submit" variant="primary" disabled={locked}>
             {busy || submitting ? t("Submitting…") : (submitLabel ?? t("Submit"))}
           </Button>
         </div>
       )}
+    </>
+  );
+  return embedded ? (
+    <div className={classes}>{fields}</div>
+  ) : (
+    <form className={classes} onSubmit={handleSubmit} noValidate>
+      {fields}
     </form>
   );
 }

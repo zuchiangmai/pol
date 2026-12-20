@@ -1,4 +1,5 @@
 import type { ActionOutcome, AppCommandSummary, AppContext, PAGE_SERVICES } from "@pol/app-kit";
+import { readInteraction, requiresSecretInput } from "@pol/app-kit";
 import { recordPluginActionReceipt } from "./adopt.ts";
 import type { RunPluginActionInput, RunPluginActionResult } from "./commands.ts";
 import {
@@ -8,7 +9,9 @@ import {
   type DemosReceipt,
   type DemosSnapshot,
   type DemosTaskDetail,
+  hasPrivateValue,
   isPlainRecord,
+  pluginOutcome,
   previewDeliverable,
   resolveBotConnectedPlugins,
   SYSTEM_PLUGIN_APPS,
@@ -82,11 +85,39 @@ export function agentQueueFullMessage(err: unknown): string | undefined {
   if (err.detail === `agent/${err.call} answered 503: ${message}`) return message;
 }
 
+const imMessages = new Set([
+  "This Telegram bot is already connected.",
+  "Choose the city channel first.",
+  "Messaging credentials are unavailable.",
+  "Enter a valid Telegram bot username.",
+  "Choose another Telegram bot username.",
+  "Use a bot name of up to 64 characters.",
+  "Disconnect the current Telegram bot first.",
+  "Review the current connection first.",
+  "Telegram requires a public HTTPS city URL.",
+  "Enter a valid Telegram bot token.",
+  "The Telegram bot must have a username.",
+  "Telegram Managed Bots are not configured on this city.",
+  "Connect a Telegram bot before refreshing the claim link.",
+  "Messaging channel not found.",
+  "Could not update messaging channel.",
+  "Unsupported messaging platform.",
+  "Mode must be token, managed, or reclaim.",
+  'City messaging channels must use bot "city".',
+]);
+
+function agentImMessage(err: unknown): string | undefined {
+  if (!isPlainRecord(err) || err.service !== "agent" || typeof err.call !== "string" || typeof err.detail !== "string") return;
+  if (!err.call.startsWith("im-")) return;
+  const match = /^agent\/([\w-]+) answered \d{3}: (.+)$/.exec(err.detail);
+  if (match?.[1] === err.call && match[2] && imMessages.has(match[2])) return match[2];
+}
+
 export function errorMessage(err: unknown): string {
-  const refusal = agentLimitMessage(err) ?? agentQueueFullMessage(err);
+  const refusal = agentLimitMessage(err) ?? agentQueueFullMessage(err) ?? agentImMessage(err);
   if (refusal) return refusal;
   if (isPlainRecord(err) && err.service === "agent" && err.word === "busy" && typeof err.detail === "string") {
-    const reason = err.detail.replace(/^agent\/\w+ answered 503: /, "");
+    const reason = err.detail.replace(/^agent\/[\w-]+ answered 503: /, "");
     if (cloudSetupIssue(reason)) return reason;
   }
   return err instanceof Error ? err.message : String(err);
@@ -241,6 +272,7 @@ export async function executeGrantedPluginAction(params: {
   readonly ctx: DemosCtx;
   readonly snapshot: () => DemosSnapshot;
   readonly input: RunPluginActionInput;
+  readonly file?: Parameters<import("./interaction-loop.ts").CardBridge["upload"]>[1];
   readonly resolveTargetTask: (jobId?: string) => DemosTaskDetail | undefined;
   readonly onLocalReceipt: (receipt: DemosReceipt) => void;
 }): Promise<ActionOutcome<RunPluginActionResult>> {
@@ -339,6 +371,7 @@ export async function executeGrantedPluginAction(params: {
     }
   }
 
+  if (input.deliverableId && (requiresSecretInput(targetApp, input.command) || hasPrivateValue(parsedArgs))) return writeConflict();
   const dryRun = input.dryRun === true;
   const proposal = input.deliverableId ? task?.deliverables.find((item) => item.id === input.deliverableId) : undefined;
   const preview = proposal ? previewDeliverable(proposal) : undefined;
@@ -353,6 +386,19 @@ export async function executeGrantedPluginAction(params: {
     (input.deliverableId && (!action || action.app !== targetApp || action.command !== input.command))
   )
     return writeConflict();
+  if (params.file) {
+    if (!action || !proposal || dryRun || !explicitJobId) return writeConflict();
+    const desc = await bus.describeApp(targetApp);
+    const declared = readInteraction(desc?.commands[input.command]?.args);
+    const field = declared && Object.entries(declared.fields).find(([, hint]) => hint.control === "file");
+    if (!field || !field[1].typeField || !field[1].maxBytes || declared?.action !== "upload") return writeConflict();
+    const { bytes, type, name } = params.file;
+    if (!(bytes instanceof Uint8Array) || !bytes.length || bytes.length > field[1].maxBytes || !/^image\/(png|gif|jpeg|webp)$/.test(type))
+      return writeConflict();
+    parsedArgs[field[0]] = new Uint8Array(bytes);
+    parsedArgs[field[1].typeField] = type;
+    if (field[1].nameField) parsedArgs[field[1].nameField] = name;
+  }
   const invoke = async (idempotencyKey?: string): Promise<ActionOutcome<RunPluginActionResult>> => {
     const live = ctx.city.source.getSnapshot();
     if (live.me !== snap.me || live.did !== snap.city) return signInRequiredOutcome();
@@ -391,6 +437,7 @@ export async function executeGrantedPluginAction(params: {
     let receiptKey: string | undefined;
     if (!dryRun) {
       receiptKey = await recordPluginActionReceipt({
+        outcome: pluginOutcome(targetApp, input.command, outcome.data),
         data: ctx.data,
         city: ctx.city.source.getSnapshot(),
         now: ctx.clock.now(),
