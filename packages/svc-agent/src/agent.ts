@@ -48,6 +48,8 @@ import {
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { isArticleOpening } from "./editorial-preferences.ts";
 import { registerPublicReads } from "./host-reads.ts";
+import { ImConnectorService } from "./im-connector.ts";
+import { createTelegramGuide } from "./im-guide.ts";
 import { describeStop } from "./interruption.ts";
 import { isPrivateMemoryTool } from "./ledger.ts";
 import type { AgentCompleter } from "./pi-models.ts";
@@ -80,7 +82,7 @@ import {
   type ServiceSummary,
   ToolRegistry,
 } from "./tools.ts";
-import { privateTurn, taskProject } from "./turn-context.ts";
+import { personalChat, taskProject } from "./turn-context.ts";
 import { WorkspaceTransferServer } from "./workspace-transfer.ts";
 
 declare module "cordis" {
@@ -142,6 +144,8 @@ export interface Config {
   readonly sandboxMaxSessions: Volatile<number>;
   readonly sandboxWarmStandby: Volatile<number>;
   readonly exeIntegrations: Volatile<string>;
+  readonly telegramManagerBotUsername: Volatile<string>;
+  readonly telegramManagerTokenEnv: string;
 }
 
 export const Config = fields<Config>({
@@ -178,6 +182,8 @@ export const Config = fields<Config>({
   sandboxMaxSessions: field.volatile(field.integer(1, MAX_EXE_POOL_SESSIONS, MAX_EXE_POOL_SESSIONS)),
   sandboxWarmStandby: field.volatile(field.integer(0, 32, 0)),
   exeIntegrations: field.volatile(field.string("")),
+  telegramManagerBotUsername: field.volatile(field.string("")),
+  telegramManagerTokenEnv: field.string("POL_TELEGRAM_MANAGER_BOT_TOKEN"),
 });
 
 export function agentMeter(config: LiveFields<Config>): MeterSpec {
@@ -258,6 +264,8 @@ export interface AgentProviderOptions {
   readonly gate?: WorkspaceTransferServer;
   readonly getPublicGateUrl?: () => string | undefined;
   readonly getCitySite?: () => string | undefined;
+  readonly imFetch?: typeof fetch;
+  readonly getTelegramManagerToken?: () => string | undefined;
   readonly citySigner?: CityRecordSigner;
   readonly keepBlob?: (bytes: Uint8Array, mime: string) => Promise<KeptBlobRef> | KeptBlobRef;
   readonly drawIllustration?: (req: IllustrationRequest) => Promise<IllustrationPicture>;
@@ -314,6 +322,7 @@ export function agentProvider(opts: AgentProviderOptions): {
   readonly runner: AgentRunner;
   readonly gate: WorkspaceTransferServer;
   readonly routines: RoutineScheduler;
+  readonly im: ImConnectorService;
 } {
   const readNow = opts.now ?? Date.now;
   const isCoordinator = (did: string): boolean => opts.is(did, "coordinator");
@@ -324,6 +333,8 @@ export function agentProvider(opts: AgentProviderOptions): {
       ...(opts.storage ? { storage: opts.storage } : {}),
       ...(opts.keepBlob ? { keepBlob: opts.keepBlob } : {}),
     });
+
+  let im: ImConnectorService | undefined;
 
   const runner = new AgentRunner({
     city: opts.city,
@@ -364,9 +375,31 @@ export function agentProvider(opts: AgentProviderOptions): {
     ...(opts.readWebPage ? { readWebPage: opts.readWebPage } : {}),
     ...(opts.searchWeb ? { searchWeb: opts.searchWeb } : {}),
     ...(opts.onJobClosed ? { onJobClosed: opts.onJobClosed } : {}),
+    onApprovalParked: (job, pending, question) => im?.onApprovalParked(job, pending, question),
+    onApprovalSettled: (job, callId, resolution) => im?.onApprovalSettled(job, callId, resolution),
+    onTurnFinished: (job, outcome) => im?.onTurnFinished(job, outcome),
     ...(opts.resolveContextWindow ? { resolveContextWindow: opts.resolveContextWindow } : {}),
     ...(opts.now ? { now: opts.now } : {}),
   });
+
+  const imService = new ImConnectorService({
+    city: opts.city,
+    store: opts.store,
+    runner,
+    isCoordinator,
+    ...(opts.getCitySite ? { getCitySite: opts.getCitySite } : {}),
+    getTelegramManagerBotUsername: () => readLive(opts.config.telegramManagerBotUsername),
+    getTelegramManagerToken:
+      opts.getTelegramManagerToken ??
+      (() => {
+        const envKey = opts.config.telegramManagerTokenEnv?.trim();
+        return envKey ? process.env[envKey]?.trim() || undefined : undefined;
+      }),
+    ...(opts.imFetch ? { fetchImpl: opts.imFetch } : {}),
+    now: readNow,
+  });
+  im = imService;
+  const telegram = createTelegramGuide({ city: opts.city, store: opts.store, service: imService, now: readNow });
 
   const routines = new RoutineScheduler({
     city: opts.city,
@@ -379,6 +412,7 @@ export function agentProvider(opts: AgentProviderOptions): {
   const reviews = opts.store.studies.start({ ...opts, now: readNow });
   runner.onDispose(reviews.dispose);
   runner.onDispose(() => routines.dispose());
+  runner.onDispose(() => imService.dispose());
 
   const requireAsker = (asker: string | undefined): string => {
     if (!asker) throw new SvcFailure("deny", "agent calls require an authenticated caller");
@@ -407,9 +441,7 @@ export function agentProvider(opts: AgentProviderOptions): {
 
   function personalHome(owner: string, bot: string, id?: string) {
     const job = id ? opts.store.getOwnedJob(opts.city, owner, id) : opts.store.listJobsForOwner(opts.city, owner, 1, bot)[0];
-    return job && job.bot === bot && !job.holder && !job.cap && privateTurn(job.clientId) && !taskProject(job.clientId).projectId
-      ? job
-      : undefined;
+    return job && personalChat(job, opts.city, owner, bot) ? job : undefined;
   }
 
   function checkDelegation(ctx: CallContext, id: string) {
@@ -532,6 +564,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         const attachments = parseInputAttachments(input.attachments);
         return runner.startChat(asker, {
           ...(input.articleStyles !== undefined ? { articleStyles: input.articleStyles } : {}),
+          ...(input.interactionContext !== undefined ? { interactionContext: input.interactionContext } : {}),
           ...(input.projectContext !== undefined ? { projectContext: input.projectContext } : {}),
           ...(input.id !== undefined ? { id: input.id } : {}),
           ...(input.bot !== undefined ? { bot: input.bot } : {}),
@@ -577,6 +610,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         const attachments = parseInputAttachments(input.attachments);
         return runner.sayChat(asker, input.job, input.text, {
           ...(input.articleStyles !== undefined ? { articleStyles: input.articleStyles } : {}),
+          ...(input.interactionContext !== undefined ? { interactionContext: input.interactionContext } : {}),
           ...(input.projectContext !== undefined ? { projectContext: input.projectContext } : {}),
           delegated: ctx.holder !== undefined || ctx.cap !== undefined,
           ...(input.botGrants !== undefined ? { botGrants: input.botGrants } : {}),
@@ -951,6 +985,62 @@ export function agentProvider(opts: AgentProviderOptions): {
         }
         return { key: built.key, cid: written.cid.toString(), type: "arc/item" };
       },
+      async "im-guide"(input, ctx) {
+        const { owner } = rosterScope(opts.city, ctx, isCoordinator);
+        return telegram.guide(owner, input);
+      },
+      async "im-confirm"(input, ctx) {
+        const { owner } = rosterScope(opts.city, ctx, isCoordinator);
+        return telegram.confirm(owner, input);
+      },
+      async "im-list"(input, ctx) {
+        const asker = requireAsker(ctx.asker);
+        if (ctx.holder !== undefined || ctx.cap !== undefined) {
+          throw new SvcFailure("deny", "Only the owner can manage messaging channels.");
+        }
+        return imService.listChannels(asker, {
+          ...(input.bot !== undefined ? { bot: input.bot } : {}),
+          ...(input.owner !== undefined ? { owner: input.owner } : {}),
+        });
+      },
+      async "im-connect"(input, ctx) {
+        const asker = requireAsker(ctx.asker);
+        if (ctx.holder !== undefined || ctx.cap !== undefined) {
+          throw new SvcFailure("deny", "Only the owner can manage messaging channels.");
+        }
+        return imService.connectChannel(asker, {
+          platform: input.platform,
+          bot: input.bot,
+          ...(input.owner !== undefined ? { owner: input.owner } : {}),
+          ...(input.token !== undefined ? { token: input.token } : {}),
+          ...(input.mode !== undefined ? { mode: input.mode } : {}),
+          ...(input.username !== undefined ? { username: input.username } : {}),
+          ...(input.botLabel !== undefined ? { botLabel: input.botLabel } : {}),
+        });
+      },
+      async "im-toggle"(input, ctx) {
+        const asker = requireAsker(ctx.asker);
+        if (ctx.holder !== undefined || ctx.cap !== undefined) {
+          throw new SvcFailure("deny", "Only the owner can manage messaging channels.");
+        }
+        return imService.toggleChannel(asker, {
+          platform: input.platform,
+          bot: input.bot,
+          ...(input.owner !== undefined ? { owner: input.owner } : {}),
+          enabled: input.enabled,
+        });
+      },
+      async "im-disconnect"(input, ctx) {
+        const asker = requireAsker(ctx.asker);
+        if (ctx.holder !== undefined || ctx.cap !== undefined) {
+          throw new SvcFailure("deny", "Only the owner can manage messaging channels.");
+        }
+        return imService.disconnectChannel(asker, {
+          platform: input.platform,
+          bot: input.bot,
+          ...(input.owner !== undefined ? { owner: input.owner } : {}),
+        });
+      },
     },
     (asker) => asker === opts.city || (runner.isReady() ? opts.is(asker, readLive(opts.config.who)) : opts.is(asker, "coordinator")),
     {
@@ -998,7 +1088,7 @@ export function agentProvider(opts: AgentProviderOptions): {
     },
   );
 
-  return { provider: svc, runner, gate, routines };
+  return { provider: svc, runner, gate, routines, im: imService };
 }
 
 export function summarizeCityServices(services: Services | undefined, city: string, asker: string): readonly ServiceSummary[] {
@@ -1236,6 +1326,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     runner,
     routines,
     gate,
+    im,
   } = agentProvider({
     config: {
       ...config,
@@ -1274,6 +1365,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
 
   ctx.inject(["http"], (httpCtx) => {
     httpCtx.http.mount(gate.route());
+    httpCtx.http.mount(im.route());
   });
 
   ctx.svc.provide(city, svc);
@@ -1284,7 +1376,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       const drainMs = Number.isFinite(parsedDrainMs) ? Math.min(60_000, Math.max(0, Math.trunc(parsedDrainMs))) : 15_000;
       if (drainMs > 0) await runner.drainForShutdown(drainMs);
       runner.dispose();
-      await Promise.allSettled([runner.drain(), defaultSandbox.dispose?.()]);
+      await Promise.allSettled([runner.drain(), im.drain(), defaultSandbox.dispose?.()]);
       await store.close();
     },
     "agent store and runner",

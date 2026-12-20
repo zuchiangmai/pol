@@ -176,13 +176,13 @@ test("signed-out visitor, signed-in visitor, pending waiting member, and officia
           end: Date.now() - 3_600_000,
           tz: "Asia/Bangkok",
           scope: "public",
-          state: "",
         },
       });
     },
   });
 
   type SubmitModel = {
+    readonly sources: { readonly events: { getSnapshot(): { readonly world: ReadonlyMap<string, unknown> } } };
     readonly commands: {
       readonly submitForm: {
         run(opts: {
@@ -191,6 +191,16 @@ test("signed-out visitor, signed-in visitor, pending waiting member, and officia
         }): Promise<ActionOutcome<{ id: string; key: string }>>;
       };
     };
+  };
+
+  const syncEvent = async (app: App, model: SubmitModel) => {
+    await vi.waitFor(
+      async () => {
+        await app.ctx.get("sync")?.now({ to: city, type: "ev/event", all: true });
+        expect(model.sources.events.getSnapshot().world.has(eventId)).toBe(true);
+      },
+      { timeout: 5000 },
+    );
   };
 
   const guestDevice = await startActorDevice();
@@ -230,6 +240,15 @@ test("signed-out visitor, signed-in visitor, pending waiting member, and officia
       },
     }),
   );
+  await syncEvent(guestDevice, guestModel);
+  await expect(
+    unwrapOutcome(
+      guestModel.commands.submitForm.run({
+        def: defaultEventFeedbackDef(`${coordinator.did}~missing`, "Missing event"),
+        answers: { overall: 5, communication: 5, support: 4 },
+      }),
+    ),
+  ).rejects.toMatchObject({ code: "not_found" });
   await unwrapOutcome(
     guestModel.commands.submitForm.run({
       def: defaultEventFeedbackDef(eventId, "Sound Walk"),
@@ -271,6 +290,7 @@ test("signed-out visitor, signed-in visitor, pending waiting member, and officia
   );
   expect((await readCity(waitingDevice.ctx.get("store") as RecordClient, city)).state.residents.has(waitingMember.did)).toBe(false);
   const waitingModel = waitingDevice.ctx.get("model.events") as SubmitModel;
+  await syncEvent(waitingDevice, waitingModel);
   await unwrapOutcome(
     waitingModel.commands.submitForm.run({
       def: defaultHostApplyDef(city),
@@ -346,6 +366,7 @@ test("signed-out visitor, signed-in visitor, pending waiting member, and officia
     { timeout: 5000 },
   );
   const residentModel = residentDevice.ctx.get("model.events") as SubmitModel;
+  await syncEvent(residentDevice, residentModel);
   await unwrapOutcome(
     residentModel.commands.submitForm.run({
       def: defaultHostApplyDef(city),

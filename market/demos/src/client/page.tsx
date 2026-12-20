@@ -1,7 +1,7 @@
 import { Button } from "@pol/ui-kit/button";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { EmptyState, SectionSkeleton } from "@pol/ui-kit/page-state";
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { computeReplaceBotSidebarPatch } from "../bots.ts";
 import { selectedDraft } from "../chat.ts";
 import { isGardenSite } from "../garden.ts";
@@ -10,7 +10,7 @@ import { canReceiveInPost, verifiedArticle } from "../recap-delivery.ts";
 import { AgentBrainDrawer, BotEditorSheet, ConnectorsSheet } from "./agent-brain.tsx";
 import { AgentRosterDock } from "./agent-roster.tsx";
 import { useBotLifecycle } from "./bot-lifecycle.tsx";
-import { ChatHeader } from "./chat-header.tsx";
+import { BotManagement, ChatHeader } from "./chat-header.tsx";
 import { DrawerIcon } from "./drawer-icon.tsx";
 import { useEventDrafts } from "./event-drafts.tsx";
 import { useEventCalendar, useReminders } from "./event-home.tsx";
@@ -21,6 +21,7 @@ import { useDraftReview } from "./learning-panel.tsx";
 import { PaperCanvasPane } from "./paper-canvas.tsx";
 import { type DemosFace, type DemosProps, outcomeErrorMessage, recapPath, recapSourceFor } from "./shared.ts";
 import { draftFor, draftOwner, personalLearning } from "./store.ts";
+import { useTelegramGuide } from "./telegram-connector.tsx";
 import type { ZuPostVerifyInput } from "./zupost-client.ts";
 import "@pol/ui-kit/kiln.css";
 import "./demos.css";
@@ -64,6 +65,8 @@ function Workspace(props: DemosProps): ReactNode {
     branchCheckpoint,
     saveRoutine,
     runRoutine,
+    channels,
+    toggleChannel,
     open,
     runAction,
     adopt,
@@ -73,6 +76,7 @@ function Workspace(props: DemosProps): ReactNode {
   const title = allShellApps.find((a) => a.name === "demos")?.title ?? t("Assistant");
   const shellAppTitles = new Map(allShellApps.map((a) => [a.name, a.title]));
   const snap = useDemos((s) => s);
+  const names = props.useNames((n) => n);
   const cityName = props.useCity((city) => (city.loaded && city.did === snap.city ? city.name.trim() : ""));
 
   const state = useStore((s) => s);
@@ -129,6 +133,20 @@ function Workspace(props: DemosProps): ReactNode {
 
   const switching = useRef<{ bot: string; id: string } | null>(null);
   const { composerInputRef } = lifecycle;
+  const [hiddenRoutineTips, setHiddenRoutineTips] = useState<ReadonlySet<string>>(() => new Set());
+  const prefilled = useRef<string | null>(null);
+  const routineSuggestion =
+    snap.cityClosed || hiddenRoutineTips.has(snap.activeBot.id)
+      ? undefined
+      : {
+          prefill: () => {
+            const prompt = t("Help me set up a routine. Ask what it should do and when it should run.");
+            if (!ui.draft.endsWith(prompt)) uiActions.setDraft(owner, ui.draft ? `${ui.draft}\n\n${prompt}` : prompt);
+            prefilled.current = owner;
+            uiActions.setDrawerOpen(false);
+          },
+          hide: () => setHiddenRoutineTips((previous) => new Set(previous).add(snap.activeBot.id)),
+        };
   const switchProject = async (id: string) => {
     if (!props.learning || !learning || switching.current) return;
     if ((learning.current ?? "") === id) {
@@ -257,11 +275,27 @@ function Workspace(props: DemosProps): ReactNode {
   const mast = useRef<HTMLDivElement>(null);
   const [compact, setCompact] = useState(false);
   const [roomId, setRoomId] = useState<string>();
+  const telegram = useTelegramGuide(snap, props, (bot) => {
+    uiActions.setConnectorsOpen(false);
+    uiActions.closeBotEditor();
+    uiActions.setDrawerOpen(false);
+    uiActions.setAllAgentsOpen(false);
+    uiActions.setShareMenuOpen(false);
+    setRoomId(undefined);
+    setTarget(undefined);
+    visit.current += 1;
+    if (snap.activeBot.id !== bot) {
+      uiActions.syncDraftBot(bot);
+      void configure({ bot });
+    }
+    composerInputRef.current?.focus();
+  });
   const room = snap.groups?.find((g) => g.id === roomId);
   const inGroup = !!props.groupChat && (roomId === "" || !!room);
   const { toggle: toggleDrafts, dialog: draftDialog } = useEventDrafts(snap, inGroup, saveRoutine, runRoutine, toast, t);
   const openGroup = (id: string) => {
     setRoomId(id === "exit" ? undefined : id);
+    uiActions.setShareMenuOpen(false);
     uiActions.setDrawerOpen(false);
     uiActions.setAllAgentsOpen(false);
   };
@@ -277,8 +311,12 @@ function Workspace(props: DemosProps): ReactNode {
     !context?.reminders.opened;
   useEffect(() => {
     const root = mast.current?.closest(".dm-root");
-    if (allowFind && root) return onChatFind(root, () => find.current?.());
-  }, [allowFind, onChatFind]);
+    if (allowFind && root)
+      return onChatFind(root, () => {
+        uiActions.setShareMenuOpen(false);
+        find.current?.();
+      });
+  }, [allowFind, onChatFind, uiActions]);
   useEffect(() => {
     if (!mast.current || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(([entry]) => {
@@ -287,6 +325,16 @@ function Workspace(props: DemosProps): ReactNode {
     observer.observe(mast.current);
     return () => observer.disconnect();
   }, []);
+  const appPermissions = {
+    activeBot: snap.activeBot,
+    availablePlugins: snap.plugins,
+    disabledPlugins: snap.disabledPlugins,
+    shellAppTitles,
+    busy: snap.busy || lifecycle.saving || snap.cityClosed,
+    configure,
+    t,
+    onSelectApps: (plugins: string[]) => void lifecycle.save({ id: snap.activeBot.id, name: snap.activeBot.name, plugins }),
+  };
   const header = inGroup ? (
     <>
       <button type="button" className="dm-agent-capsule" onClick={() => openGroup("exit")}>
@@ -297,27 +345,7 @@ function Workspace(props: DemosProps): ReactNode {
       </button>
     </>
   ) : ready && signedIn && snap.bots.length ? (
-    <ChatHeader
-      home={home}
-      reminders={context?.reminders.open}
-      onProject={props.learning ? switchProject : undefined}
-      onProjectChange={props.learning}
-      onFind={() => {
-        uiActions.setDrawerOpen(false);
-        find.current?.();
-      }}
-      key={owner}
-      snap={snap}
-      activeForCurrentBot={activeForCurrentBot}
-      ui={ui}
-      uiActions={uiActions}
-      saving={lifecycle.saving}
-      duplicate={lifecycle.duplicate}
-      adopt={adopt}
-      go={go}
-      toast={toast}
-      t={t}
-    />
+    <ChatHeader key={owner} snap={snap} ui={ui} uiActions={uiActions} t={t} />
   ) : undefined;
   const plain = <PageBar title={title} picture={null} back={backTarget} named={!compact || !header} actions={header} />;
   const bar =
@@ -360,10 +388,64 @@ function Workspace(props: DemosProps): ReactNode {
     uiActions.closeBotEditor();
   };
 
+  const [dockWidth, setDockWidth] = useState<number>();
+  const dockStyle: CSSProperties & { "--dm-dock-width"?: string } = dockWidth ? { "--dm-dock-width": `${dockWidth}px` } : {};
   const drawerMode = !ui.drawerOpen || !snap.bots.length ? "closed" : canvasDeliverable ? "canvas" : "open";
+  const shell = useRef<HTMLElement>(null);
+  const [overlay, setOverlay] = useState(false);
+  const showingDrawer = drawerMode !== "closed" && !ui.shareMenuOpen && ready && signedIn;
+
+  useLayoutEffect(() => {
+    const host = shell.current;
+    const dock = host?.querySelector<HTMLElement>(".dm-dock");
+    if (!showingDrawer || !host || !dock) {
+      setOverlay(false);
+      return;
+    }
+    const measure = () => {
+      const space = host.clientWidth - dock.offsetWidth;
+      const chat = drawerMode === "canvas" ? space * 0.44 : space - 310;
+      setOverlay(dock.offsetWidth > 0 && chat < 424);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(host);
+    observer.observe(dock);
+    return () => observer.disconnect();
+  }, [showingDrawer, drawerMode]);
+
+  const floating = showingDrawer && overlay;
+  const previousDrawer = useRef(drawerMode);
+  useLayoutEffect(() => {
+    if (drawerMode === "closed" && prefilled.current === owner) {
+      prefilled.current = null;
+      const input = composerInputRef.current;
+      input?.focus({ preventScroll: true });
+      if (input) input.setSelectionRange(input.value.length, input.value.length);
+    } else if (
+      previousDrawer.current !== "closed" &&
+      drawerMode === "closed" &&
+      mast.current?.ownerDocument.activeElement === mast.current?.ownerDocument.body
+    ) {
+      mast.current?.querySelector<HTMLButtonElement>(".dm-agent-capsule")?.focus({ preventScroll: true });
+    }
+    previousDrawer.current = drawerMode;
+  }, [drawerMode, owner, composerInputRef]);
+  useLayoutEffect(() => {
+    const host = shell.current;
+    if (!floating || !host) return;
+    const behind = host.querySelectorAll<HTMLElement>(":scope > :is(.dm-dock, .dm-stage)");
+    for (const section of behind) section.inert = true;
+    const pane = drawerMode === "canvas" ? ".dm-canvas-pane" : ".dm-drawer";
+    host.querySelector<HTMLButtonElement>(`${pane} .dm-drawer-top button:not(:disabled)`)?.focus({ preventScroll: true });
+    return () => {
+      for (const section of behind) section.inert = false;
+    };
+  }, [floating, drawerMode]);
 
   return (
-    <div className="frame dm-root" data-home-chat={home || !!context || undefined}>
+    <div className="frame dm-root" style={dockStyle} data-home-chat={home || !!context || undefined}>
       <div ref={mast} className="dm-mast">
         {home ? (
           <header className="dm-home-bar">
@@ -410,8 +492,35 @@ function Workspace(props: DemosProps): ReactNode {
         </main>
       ) : (
         <>
-          <div className="dm-shell" data-drawer={drawerMode}>
+          <section
+            ref={shell}
+            className="dm-shell"
+            aria-label={title}
+            data-drawer={drawerMode}
+            data-overlay={floating || undefined}
+            onKeyDown={(event) => {
+              if (
+                !showingDrawer ||
+                event.key !== "Escape" ||
+                event.defaultPrevented ||
+                event.nativeEvent.isComposing ||
+                event.keyCode === 229
+              )
+                return;
+              if (
+                !(event.target instanceof Element) ||
+                event.target.closest('[role="dialog"], [role="menu"], input, textarea, [contenteditable]')
+              )
+                return;
+              if (!floating && !event.target.closest(".dm-drawer")) return;
+              event.preventDefault();
+              event.stopPropagation();
+              uiActions.setDrawerOpen(false);
+            }}
+          >
             <AgentRosterDock
+              onResize={setDockWidth}
+              onConnectApps={() => uiActions.setConnectorsOpen(true)}
               groupChats={props.groupChat ? <GroupList rooms={snap.groups ?? []} open={openGroup} t={t} locked={snap.cityClosed} /> : null}
               activeBot={snap.activeBot}
               bots={snap.bots}
@@ -446,6 +555,28 @@ function Workspace(props: DemosProps): ReactNode {
               t={t}
             />
 
+            {!inGroup && ui.shareMenuOpen && snap.bots.length > 0 ? (
+              <BotManagement
+                reminders={context?.reminders.open}
+                onProject={props.learning ? switchProject : undefined}
+                onProjectChange={props.learning}
+                onFind={() => {
+                  uiActions.setDrawerOpen(false);
+                  find.current?.();
+                }}
+                key={owner}
+                snap={snap}
+                activeForCurrentBot={activeForCurrentBot}
+                ui={ui}
+                uiActions={uiActions}
+                saving={lifecycle.saving}
+                duplicate={lifecycle.duplicate}
+                adopt={adopt}
+                go={go}
+                toast={toast}
+                t={t}
+              />
+            ) : null}
             {inGroup && props.groupChat ? (
               <GroupStage
                 key={roomId}
@@ -458,6 +589,10 @@ function Workspace(props: DemosProps): ReactNode {
               />
             ) : snap.bots.length ? (
               <HomeChatStage
+                names={names}
+                cards={props.cards}
+                telegram={telegram.node}
+                onTelegram={telegram.onTelegram}
                 cityName={cityName}
                 toggleDrafts={toggleDrafts}
                 find={find}
@@ -493,6 +628,15 @@ function Workspace(props: DemosProps): ReactNode {
               />
             ) : null}
 
+            {floating ? (
+              <button
+                type="button"
+                className="dm-drawer-scrim"
+                aria-label={t("Back")}
+                tabIndex={-1}
+                onClick={() => uiActions.setDrawerOpen(false)}
+              />
+            ) : null}
             {ui.drawerOpen && snap.bots.length > 0 ? (
               gardenRef && canvasDeliverable ? (
                 <GardenCanvas
@@ -577,6 +721,7 @@ function Workspace(props: DemosProps): ReactNode {
                   {...(activeForCurrentBot ? { activeTask: activeForCurrentBot } : {})}
                   deliverables={activeDeliverables}
                   routines={snap.routines}
+                  routineSuggestion={routineSuggestion}
                   busy={snap.busy || snap.cityClosed}
                   mode={snap.mode}
                   ui={ui}
@@ -588,18 +733,15 @@ function Workspace(props: DemosProps): ReactNode {
                 />
               )
             ) : null}
-          </div>
+          </section>
 
           {draftDialog}
           {lifecycle.dialog}
           {ui.botEditor ? (
             <BotEditorSheet
               editor={ui.botEditor}
-              availablePlugins={snap.plugins}
-              disabledPlugins={snap.disabledPlugins}
               busy={snap.busy || lifecycle.saving || snap.cityClosed}
               onPatch={(patch) => uiActions.patchBotEditor(patch)}
-              onOpenConnectors={() => uiActions.setConnectorsOpen(true)}
               onSave={(removeBot) => void onSaveBotEditor(removeBot)}
               onClose={() => uiActions.closeBotEditor()}
               t={t}
@@ -608,15 +750,15 @@ function Workspace(props: DemosProps): ReactNode {
 
           {ui.connectorsOpen ? (
             <ConnectorsSheet
-              activeBot={snap.activeBot}
-              onSelectApps={(plugins) => void lifecycle.save({ id: snap.activeBot.id, name: snap.activeBot.name, plugins })}
-              availablePlugins={snap.plugins}
-              disabledPlugins={snap.disabledPlugins}
-              shellAppTitles={shellAppTitles}
+              {...appPermissions}
+              me={snap.me}
+              imChannels={snap.imChannels ?? []}
+              onStartTelegram={telegram.start}
+              bots={snap.bots}
               webEnabled={snap.webEnabled}
               mode={snap.mode}
-              busy={snap.busy || lifecycle.saving || snap.cityClosed}
-              configure={configure}
+              refreshChannels={channels}
+              toggleChannel={toggleChannel}
               go={go}
               onClose={() => uiActions.setConnectorsOpen(false)}
               t={t}

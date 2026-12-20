@@ -20,8 +20,8 @@ const NOW = Date.UTC(2026, 11, 10, 12, 0);
 const CITY = "did:zu:city";
 const ME = "did:zu:alex";
 
-function cachedTask(job: string, bot = "pol", owner = ME): ValueMap {
-  const file = { text: job, attachments: ["archive/report.csv", "local-test.json"], localContext: true };
+function cachedTask(job: string, bot = "pol", owner = ME, media = false): ValueMap {
+  const file = { text: job, attachments: ["archive/report.csv", ...(media ? ["clip.MP4"] : []), "local-test.json"], localContext: true };
   return {
     historyVersion: 1,
     cityDid: CITY,
@@ -41,7 +41,7 @@ function cachedTask(job: string, bot = "pol", owner = ME): ValueMap {
   };
 }
 
-async function offlineLibrary(kept: readonly { key: string; value: ValueMap }[] = [], me = ME) {
+async function offlineLibrary(kept: readonly { key: string; value: ValueMap }[] = [], me = ME, media = false) {
   const app: typeof demosApp = {
     ...demosApp,
     apply(ctx) {
@@ -53,7 +53,7 @@ async function offlineLibrary(kept: readonly { key: string; value: ValueMap }[] 
             if (type === "demos/tasks") {
               return [
                 cachedTask("older"),
-                cachedTask("today"),
+                cachedTask("today", "pol", ME, media),
                 cachedTask("post", "content"),
                 cachedTask("private", "pol", "did:zu:other"),
               ].map((value) => ({ key: String(value.job), value }));
@@ -147,7 +147,7 @@ test("simultaneous star changes retain distinct files", async () => {
 });
 
 test("Library filters files, shows source messages and opens a previous page without switching the active chat", async () => {
-  const { state, device, model } = await offlineLibrary();
+  const { state, device, model } = await offlineLibrary([], ME, true);
   await model.commands.configure.run({ bot: "pol" });
   const active = state().active?.job;
   const root = new Context();
@@ -177,7 +177,13 @@ test("Library filters files, shows source messages and opens a previous page wit
       return tab;
     });
     library.click();
-    await vi.waitFor(() => expect(box.querySelectorAll(".dm-library-entry")).toHaveLength(6));
+    await vi.waitFor(() => expect(box.querySelectorAll(".dm-library-entry")).toHaveLength(8));
+    const filters = [...box.querySelectorAll<HTMLButtonElement>(".dm-lib-pane > .dm-lib-filters button")];
+    expect(filters.map((button) => button.textContent)).toEqual(["All", "Pages", "Media", "Files"]);
+    filters[2]?.click();
+    await vi.waitFor(() => expect(box.querySelectorAll(".dm-library-entry")).toHaveLength(2));
+    expect(box.querySelector(".dm-file-open")?.textContent).toContain("clip.MP4");
+    filters[0]?.click();
     await click('.dm-file-star[aria-label="Star today"]');
     await vi.waitFor(() => expect(state().starredItems).toHaveLength(1));
     await click('.dm-file-bar [aria-expanded="false"]');
@@ -188,7 +194,7 @@ test("Library filters files, shows source messages and opens a previous page wit
     await vi.waitFor(() => expect(box.querySelector(".dm-article-title")?.textContent).toBe("today"));
     expect(state().active?.job).toBe(active);
     await click(".dm-canvas-pane .dm-drawer-top button");
-    await vi.waitFor(() => expect(box.querySelectorAll(".dm-library-entry")).toHaveLength(6));
+    await vi.waitFor(() => expect(box.querySelectorAll(".dm-library-entry")).toHaveLength(8));
     await click(".dm-file-bar button");
     const files = [...box.querySelectorAll<HTMLButtonElement>(".dm-lib-filters button")].find((item) => item.textContent === "Files");
     expect(files).toBeDefined();

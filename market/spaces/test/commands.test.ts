@@ -1,3 +1,4 @@
+import { readInteraction, unwrapOutcome } from "@pol/app-kit";
 import { checkCommandSchemas, checkCommandsOffline, start } from "@pol/app-kit/testing";
 import { describe, expect, test } from "vitest";
 import * as spacesApp from "../src/index.ts";
@@ -352,4 +353,61 @@ describe("spaces commands", () => {
     }
     device.dispose();
   });
+});
+
+test("declared booking fields validate capacity, keep the purpose, and return the actual review state", async () => {
+  const {
+    device,
+    model: { commands, sources },
+  } = setup();
+  try {
+    await device.settle();
+    expect(readInteraction(commands.book.args)?.fields.attendees).toMatchObject({ control: "stepper", min: 1 });
+    expect(readInteraction(commands.uploadPhoto.args)?.fields.bytes).toMatchObject({ control: "file", maxBytes: 4_000_000 });
+    const room = await unwrapOutcome(
+      commands.saveSpace.run({ name: "Reading room", kind: "room", category: "studio", rule: "review", cap: 4, place: "Garden" }),
+    );
+    device.as(BOB, [], true);
+    await device.settle();
+    const args = { space: room.id, start: NOW + 2 * HOUR, end: NOW + 3 * HOUR, title: "Book club", note: "Bring books" };
+    for (const attendees of [0, 5])
+      expect(await commands.book.run({ ...args, attendees })).toMatchObject({ ok: false, error: { field: "attendees" } });
+    expect((await commands.book.run({ ...args, attendees: 2, note: "A".repeat(400) })).ok).toBe(false);
+    expect(sources.board.getSnapshot().holds).toHaveLength(0);
+    const env = { app: "spaces", idempotencyKey: "room-1" };
+    const booked = await unwrapOutcome(commands.book.run({ ...args, attendees: 4 }, env));
+    expect(booked).toMatchObject({ standing: "wait", attendees: 4 });
+    expect(await unwrapOutcome(commands.book.run({ ...args, attendees: 4 }, env))).toEqual(booked);
+    expect(sources.board.getSnapshot().holds).toHaveLength(1);
+    expect(sources.board.getSnapshot().holds[0]?.note).toContain("Bring books");
+    expect(sources.board.getSnapshot().holds[0]?.note).toContain("4");
+    device.as(ADA, ["coordinator"], true);
+    await device.settle();
+    expect((await commands.approve.run({ id: booked.id })).ok).toBe(true);
+    await device.settle();
+    expect(await commands.book.run(args)).toMatchObject({ ok: false, error: { code: "conflict" } });
+  } finally {
+    device.dispose();
+  }
+});
+
+test("photo commands reject empty files and non-image attachments before writing", async () => {
+  const {
+    device,
+    model: { commands },
+  } = setup();
+  try {
+    await device.settle();
+    expect(await commands.uploadPhoto.run({ bytes: new Uint8Array([1]), type: "application/pdf" })).toMatchObject({
+      ok: false,
+      error: { code: "invalid" },
+    });
+    expect(await commands.uploadPhoto.run({ bytes: new Uint8Array(), type: "image/png" })).toMatchObject({
+      ok: false,
+      error: { code: "invalid" },
+    });
+    expect(device.files.size).toBe(0);
+  } finally {
+    device.dispose();
+  }
 });

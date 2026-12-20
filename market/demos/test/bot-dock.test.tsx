@@ -52,19 +52,29 @@ test("a name starts a general conversation and settings exposes editable Instruc
   const create = await button(".dm-creator-submit");
   expect(box.querySelectorAll(".dm-creator-sheet input")).toHaveLength(1);
   expect(box.querySelector(".dm-creator-sheet select, .dm-bot-connectors-box")).toBeNull();
-  expect(box.querySelector('.dm-creator-sheet textarea[aria-label="Instructions"]')).not.toBeNull();
+  expect(box.querySelector(".dm-creator-sheet textarea")).toBeNull();
   expect(create.disabled).toBe(true);
   const field = box.querySelector(".dm-creator-input");
+  await vi.waitFor(() => expect(document.activeElement).toBe(field));
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, "   ");
+  field?.dispatchEvent(new Event("input", { bubbles: true }));
+  expect(create.disabled).toBe(true);
+  (await button('[data-shape-choice="stylus"]')).click();
+  (await button('[data-tone-choice="teal"]')).click();
+  await vi.waitFor(() => expect(box.querySelector('.dm-creator-preview-svg[data-shape="stylus"][data-tone="teal"]')).not.toBeNull());
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, "Reader");
   field?.dispatchEvent(new Event("input", { bubbles: true }));
   await vi.waitFor(() => expect(create.disabled).toBe(false));
   create.click();
-  await vi.waitFor(() => expect(active()).toMatchObject({ name: "Reader", role: "general", prompt: "" }));
+  await vi.waitFor(() => expect(active()).toMatchObject({ name: "Reader", role: "general", prompt: "", icon: "stylus:teal" }));
   await device.settle();
   const id = active().id;
   expect(box.querySelector(".dm-greeting")?.textContent).toBe("How can I help?");
   (await button(".dm-agent-capsule")).click();
-  (await button('.dm-drawer [aria-label="Settings"]')).click();
+  await button(".dm-drawer .dm-hero-avatar");
+  expect(box.querySelector(".dm-drawer-top button:first-child")?.getAttribute("aria-label")).toBe("Settings");
+  (await button(".dm-bot-settings")).click();
+  (await button(".dm-manage-cover button:last-child")).click();
   const saveBtn = await button(".dm-creator-submit");
   expect(box.querySelector(".dm-creator-sheet select, .dm-creator-sheet [aria-label=SOUL]")).toBeNull();
   expect(box.querySelector(".dm-creator-sheet")?.textContent).not.toMatch(/SOUL|Standing Instructions|Choose a Role/i);
@@ -173,7 +183,8 @@ test("duplicate opens a clean conversation immediately and leaves the original B
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(input(), "Keep my draft");
   input()?.dispatchEvent(new Event("input", { bubbles: true }));
   (await button(".dm-agent-capsule")).click();
-  await button('.dm-drawer [aria-label="Settings"]');
+  await button(".dm-drawer .dm-hero-avatar");
+  expect(box.querySelector(".dm-drawer-top button:first-child")?.getAttribute("aria-label")).toBe("Settings");
   const duplicate = async () => {
     original.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
     (await button('[data-menu-action="duplicate"]')).click();
@@ -307,10 +318,12 @@ test("a muted coordinator sees no activity card on either surface until reminder
       return el;
     });
   await vi.waitFor(() => expect(model.sources.state.getSnapshot().mode).toBe("agent"));
-  (await button(".dm-share-pill")).click();
   const openReminders = async () => {
-    await button(".dm-share-menu button");
-    const prefs = [...box.querySelectorAll<HTMLButtonElement>(".dm-share-menu button")].find(
+    if (!box.querySelector(".dm-drawer")) (await button(".dm-agent-capsule")).click();
+    (await button(".dm-bot-settings")).click();
+    await button(".dm-manage-view button");
+    box.querySelector<HTMLElement>(".dm-manage-more summary")?.click();
+    const prefs = [...box.querySelectorAll<HTMLButtonElement>(".dm-manage-view button")].find(
       (item) => item.textContent === "Event Reminders",
     );
     expect(prefs).toBeDefined();
@@ -323,7 +336,6 @@ test("a muted coordinator sees no activity card on either surface until reminder
   frame.open("home-chat");
   await button(".dm-home-apps");
   expect(box.querySelector(".dm-event-card")).toBeNull();
-  (await button(".dm-share-pill")).click();
   await openReminders();
   (await sheetButton("[data-focus=personal]")).click();
   (await sheetButton(".dm-event-save")).click();
@@ -378,4 +390,112 @@ test("Demos receives a late Archive summary and keeps a single event, reply and 
   await vi.waitFor(() => expect(box.querySelector(".dm-home-apps")).toBeNull());
   await button(".dm-linked-name");
   expect(box.querySelector(".dm-event-card")).toBeNull();
+});
+
+test("the main star stays unique, moving a Bot creates a collapsible group, search finds it without switching Bots", async () => {
+  const { model, box, button, device } = await setupDock();
+  await model.commands.saveBot.run({ id: "reader", name: "Reader" });
+  await model.commands.saveBot.run({ id: "writer", name: "Writer" });
+  await model.commands.configure.run({ bot: "pol", mainBot: "pol", pinnedBots: ["pol", "reader"] });
+  await device.settle();
+  await button('[data-bot-id="reader"][data-pinned="true"]');
+  expect(box.querySelectorAll("[data-pinned-badge]")).toHaveLength(1);
+  expect(box.querySelector('[data-bot-id="pol"] [data-pinned-badge]')).not.toBeNull();
+  const openMenu = async () => {
+    (await button('[data-bot-id="writer"]')).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    return button('[data-dock-menu="writer"] [data-menu-action="move"]');
+  };
+  const move = await openMenu();
+  expect(move.previousElementSibling?.getAttribute("data-menu-action")).toBe("pin");
+  expect(move.textContent).toBe("Move to New Group");
+  move.click();
+  const type = (selector: string, text: string) => {
+    const field = box.querySelector(selector);
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, text);
+    field?.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const save = await button('.dm-move-form [type="submit"]');
+  type(".dm-move-form input", "Articles");
+  await vi.waitFor(() => expect(save.disabled).toBe(false));
+  save.click();
+  const group = await button('[data-dock-group="Articles"]');
+  expect(model.sources.state.getSnapshot().botGroups?.writer).toBe("Articles");
+  group.click();
+  await vi.waitFor(() => expect(group.getAttribute("aria-expanded")).toBe("false"));
+  group.click();
+  const moveAgain = await openMenu();
+  moveAgain.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+  (await button('[data-move-group=""]')).click();
+  await vi.waitFor(() => expect(box.querySelector('[data-dock-group="Articles"]')).toBeNull());
+  expect(model.sources.state.getSnapshot().activeBot.id).toBe("pol");
+  expect(box.querySelector(".dm-mast .dm-share-pill, .dm-mast .dm-bot-settings")).toBeNull();
+  (await button('.dm-dock [aria-label="Search"]')).click();
+  await button(".dm-roster-card");
+  type(".dm-sheet input[type=search]", "Wri");
+  await vi.waitFor(() => expect(box.querySelectorAll("[data-roster-bot-id]")).toHaveLength(1));
+  expect(box.querySelector('[data-roster-bot-id="writer"]')).not.toBeNull();
+});
+
+test("dragging reorders pins and moves a Bot into a group without opening its conversation", async () => {
+  const { model, box, button, device } = await setupDock();
+  for (const id of ["read", "write", "edit"]) await model.commands.saveBot.run({ id, name: id });
+  await model.commands.configure.run({
+    bot: "pol",
+    pinnedBots: ["pol", "read"],
+    botOrder: ["pol", "read", "write", "edit"],
+    botGroup: { bot: "edit", name: "Articles" },
+  });
+  await device.settle();
+  const drag = async (source: string, selector: string) => {
+    const tile = await button(`[data-bot-id="${source}"]`);
+    const target = await button(selector);
+    const hit = vi.spyOn(tile.ownerDocument, "elementFromPoint").mockReturnValue(target);
+    for (const [type, x] of [
+      ["pointerdown", 0],
+      ["pointermove", 20],
+      ["pointerup", 20],
+    ] as const) {
+      tile.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: "mouse", pointerId: 1, button: 0, clientX: x, clientY: x }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    hit.mockRestore();
+    tile.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+  };
+  await drag("pol", '[data-bot-id="read"]');
+  await vi.waitFor(() => expect(box.querySelector(".dm-dock-pins [data-bot-id]")?.getAttribute("data-bot-id")).toBe("read"));
+  await drag("write", '[data-dock-group="Articles"]');
+  await vi.waitFor(() => expect(model.sources.state.getSnapshot().botGroups?.write).toBe("Articles"));
+  expect(model.sources.state.getSnapshot().activeBot.id).toBe("pol");
+  const resize = await button(".dm-dock-resize");
+  resize.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "ArrowRight" }));
+  await vi.waitFor(() => expect(box.querySelector<HTMLElement>(".dm-root")?.style.getPropertyValue("--dm-dock-width")).toBe("240px"));
+  (await button('.dm-dock-foot [aria-label="Connect Apps"]')).click();
+  await vi.waitFor(() => expect(box.querySelector('[role="dialog"]')).not.toBeNull());
+});
+
+test("the roster keeps the main face, drafts and selected Bot when collapsing and restoring a resized sidebar", async () => {
+  const { model, box, button, device } = await setupDock();
+  await model.commands.saveBot.run({ id: "writer", name: "Writer", icon: "stylus:teal" });
+  await model.commands.configure.run({ bot: "writer", mainBot: "pol", pinnedBots: ["pol"] });
+  await device.settle();
+  const main = await button('.dm-dock-pins [data-bot-id="pol"]');
+  expect(main.querySelector('[data-shape="tholos"] .dm-face-orbit')).not.toBeNull();
+  expect(main.querySelector("[data-pinned-badge]")).not.toBeNull();
+  const writer = await button('.dm-dock [data-bot-id="writer"][aria-current="true"]');
+  expect(writer.querySelector('[data-shape="stylus"][data-tone="teal"] .dm-face-core')).not.toBeNull();
+  const input = box.querySelector<HTMLTextAreaElement>(".dm-capsule-input");
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(input, "Review my article");
+  input?.dispatchEvent(new Event("input", { bubbles: true }));
+  await vi.waitFor(() => expect(writer.querySelector(".dm-dock-snippet")?.textContent).toContain("Review my article"));
+  const width = () => box.querySelector<HTMLElement>(".dm-root")?.style.getPropertyValue("--dm-dock-width");
+  const resize = await button(".dm-dock-resize");
+  resize.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "ArrowRight" }));
+  await vi.waitFor(() => expect(width()).toBe("240px"));
+  expect(Array.from(box.querySelectorAll(".dm-dock-tools button"), (el) => el.getAttribute("aria-label"))).toEqual(["Search", "New Bot"]);
+  resize.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "ArrowLeft" }));
+  await vi.waitFor(() => expect(width()).toBe("88px"));
+  resize.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter" }));
+  await vi.waitFor(() => expect(width()).toBe("240px"));
+  expect(model.sources.state.getSnapshot().activeBot.id).toBe("writer");
+  expect(input?.value).toBe("Review my article");
 });

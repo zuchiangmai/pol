@@ -1,0 +1,110 @@
+.dm-dock { --dm-main-star: oklch(0.7496 0.1663 63.8); }
+.dm-bot-glyph { --dm-face-ink: oklch(0.9645 0.0098 87.5); --dm-face-spark: oklch(0.8790 0.1534 91.6); pointer-events:none; }
+.dm-bot-glyph[data-tone="emerald"] { --dm-face-ground: oklch(0.5434 0.1066 157.8); }
+.dm-bot-glyph[data-tone="aegean"] { --dm-face-ground: oklch(0.5061 0.1042 250.3); }
+.dm-bot-glyph[data-tone="terracotta"] { --dm-face-ground: oklch(0.5760 0.1303 39.2); --dm-face-spark: oklch(0.9243 0.1151 95.7); }
+.dm-bot-glyph[data-tone="amber"] { --dm-face-ground: oklch(0.6247 0.1183 69.3); --dm-face-spark: oklch(0.9619 0.0580 95.6); }
+.dm-bot-glyph[data-tone="walnut"] { --dm-face-ground: oklch(0.4572 0.0543 59.5); }
+.dm-bot-glyph[data-tone="forest"] { --dm-face-ground: oklch(0.4210 0.0548 167.1); }
+.dm-bot-glyph[data-tone="teal"] { --dm-face-ground: oklch(0.5115 0.0736 201.3); --dm-face-spark: oklch(0.9243 0.1151 95.7); }
+.dm-bot-glyph[data-tone="crimson"] { --dm-face-ground: oklch(0.4439 0.1154 12.2); --dm-face-spark: oklch(0.9243 0.1151 95.7); }
+.dm-bot-glyph[data-tone="violet"] { --dm-face-ground: oklch(0.4536 0.1060 295.9); --dm-face-spark: oklch(0.9243 0.1151 95.7); }
+.dm-bot-glyph[data-tone="charcoal"] { --dm-face-ground: oklch(0.2902 0.0192 254.8); }
+.dm-bot-glyph[data-tone="gold"] { --dm-face-ground: oklch(0.7153 0.1236 82.5); --dm-face-ink: oklch(0.2342 0.0218 82.3); --dm-face-spark: oklch(0.9869 0.0214 95.3); }
+.dm-bot-glyph[data-tone="slate"] { --dm-face-ground: oklch(0.5127 0.0213 250.8); --dm-face-spark: oklch(0.9243 0.1151 95.7); }
+.dm-bot-glyph .dm-face-orbit,
+.dm-bot-glyph .dm-face-core,
+.dm-bot-glyph .dm-face-glyph {
+	transform-origin: 24px 24px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.dm-bot-glyph[data-state="idle"] .dm-face-core {
+		animation: dm-face-ambient 5.2s var(--dm-face-phase, 0s) ease-in-out infinite;
+	}
+	.dm-bot-glyph[data-state="thinking"] .dm-face-orbit {
+		animation: dm-face-spin 4.6s linear infinite;
+	}
+	.dm-bot-glyph[data-state="thinking"] .dm-face-core {
+		animation: dm-face-pulse 1.5s ease-in-out infinite;
+	}
+	.dm-bot-glyph[data-state="working"] .dm-face-orbit {
+		animation: dm-face-spin 2.8s linear infinite;
+	}
+	.dm-bot-glyph[data-state="working"] .dm-face-core {
+		animation: dm-face-work 1.05s ease-in-out infinite;
+	}
+	.dm-bot-glyph[data-state="waiting"] > svg {
+		animation: dm-face-breathe 2.9s ease-in-out infinite;
+	}
+	.dm-bot-glyph[data-state="waiting"] .dm-face-core {
+		animation: dm-face-pulse 2.1s ease-in-out infinite;
+	}
+	.dm-bot-glyph[data-state="blocked"] > svg {
+		animation: dm-face-alert 0.42s ease-in-out;
+	}
+	.dm-bot-glyph[data-state="done"] > svg {
+		animation: dm-face-bloom 0.56s cubic-bezier(0.22, 1, 0.36, 1);
+	}
+}
+
+@keyframes dm-face-ambient {
+	0%,
+	100% {
+		opacity: 1;
+		transform: scale(1);
+	}
+	50% {
+		opacity: 0.86;
+		transform: scale(0.94);
+	}
+}
+@keyframes dm-face-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+@keyframes dm-face-pulse {
+	0%,
+	100% {
+		opacity: 1;
+		transform: scale(1);
+	}
+	50% {
+		opacity: 0.68;
+		transform: scale(0.82);
+	}
+}
+@keyframes dm-face-work {
+	0%,
+	100% {
+		opacity: 1;
+		transform: scale(1.06);
+	}
+	50% {
+		opacity: 0.72;
+		transform: scale(0.84);
+	}
+}
+@keyframes dm-face-breathe {
+	50% {
+		transform: scale(1.03);
+	}
+}
+@keyframes dm-face-alert {
+	25%,
+	75% {
+		transform: rotate(-6deg);
+	}
+	50% {
+		transform: rotate(6deg);
+	}
+}
+@keyframes dm-face-bloom {
+	35% {
+		transform: scale(1.07);
+	}
+	70% {
+		transform: scale(0.97);
+	}
+}

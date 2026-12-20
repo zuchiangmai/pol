@@ -9,14 +9,17 @@ import {
   type CommandEnv,
   contributionFields,
   creatorMatches,
+  defaultEventFeedbackDef,
   defineCommands,
+  effectiveSpaceEnd,
   eventCredits,
   eventIdentity,
-  FORM_FIELD_KINDS,
-  FORM_SCOPES,
+  interactionForm,
+  interactionFormSchema,
   type NextStepResolver,
   paginateEventItems,
   pruneAgentCollaborators,
+  type ResolvedFormDef,
   recordSlug,
   resolveCityDid,
   resolvePersonSlug,
@@ -24,6 +27,11 @@ import {
   type Schema,
   s,
   shortCodeOfId,
+  type VenueBoard,
+  venueOptions,
+  venueOptionsArgs,
+  venueOptionsResult,
+  withInteraction,
 } from "@pol/app-kit";
 import { exportGuestsData } from "./guests.ts";
 import { eventsIn, hostFaces, isHost, isOver, ofCity, phaseOf, seasonsOf } from "./helpers.ts";
@@ -40,16 +48,20 @@ import type {
   Scope,
   SubmitEventFormOptions,
 } from "./model.ts";
+import { CREW_MAX, MODS_MAX, PLAN_MAX, TITLE_MAX } from "./model.ts";
 import { attendanceCounts, attendanceOf, eventKeyOf, publicEventOf, spaceStatusOf } from "./select.ts";
 
 interface EventsStateRead {
   readonly snap: EventsSnap;
+  readonly forms?: ReadonlyMap<string, ResolvedFormDef>;
+  readonly closed?: boolean;
   readonly now: number;
   readonly codes: ReadonlyMap<string, string>;
 }
 
 interface EventsCommandOps {
   readState(): Promise<EventsStateRead>;
+  readVenues?(): Promise<VenueBoard>;
   queryRange(from: number, until: number, limit?: number): Promise<readonly Ev[]>;
   handles(): Promise<ReadonlyMap<string, string>>;
   setPref(key: string, value: string): Promise<void>;
@@ -107,16 +119,6 @@ const checkinModeSchema = s.oneOf("off", "self", "host");
 const capabilitySchema = s.oneOf(...CAPABILITY_IDS);
 const eventStateSchema = s.oneOf("upcoming", "live", "ended", "cancelled", "removed");
 const anyValueSchema: Schema<unknown> = { is: (_value): _value is unknown => true, field: { type: "any" } };
-const formFieldSchema = s.object({
-  id: s.text(64),
-  kind: s.oneOf(...FORM_FIELD_KINDS),
-  label: s.text(200),
-  required: s.optional(s.boolean()),
-  placeholder: s.optional(s.string(200)),
-  options: s.optional(s.array(s.string(100), 32)),
-  maxLength: s.optional(s.int()),
-});
-
 const agendaPartSchema = s.object({
   at: s.doc(s.int(), "Agenda item timestamp in milliseconds"),
   title: s.doc(s.string(120), "Agenda item title"),
@@ -125,12 +127,27 @@ const agendaPartSchema = s.object({
   use: s.optional(s.string(64)),
 });
 
+const eventLookup = {
+  field: "event",
+  command: "show",
+  argument: "event",
+  name: "view.event.title",
+  detail: "view.event.place",
+  start: "view.event.start",
+  end: "view.event.end",
+} as const;
+const signupTarget = s.object({ event: s.doc(s.text(256), "Event short code, slug, key, or ID") });
+const personalSignup = {
+  ...signupTarget,
+  is: (value: unknown): value is { event: string } => signupTarget.is(value) && Object.keys(value).every((k) => k === "event"),
+};
+
 const eventFieldSchemas = {
   ...contributionFields,
   clearContributions: s.optional(s.doc(s.boolean(), "Remove previous contributor and agent credits before applying new ones")),
   end: s.optional(s.doc(s.int(), "End timestamp in milliseconds")),
   tz: s.optional(s.doc(s.string(64), "IANA timezone name")),
-  place: s.optional(s.doc(s.string(160), "Venue or place text")),
+  place: s.optional(s.doc(s.string(120), "Venue or place text")),
   about: s.optional(s.doc(s.string(4000), "Event description")),
   link: s.optional(s.doc(s.string(500), "Meeting or website URL")),
   allDay: s.optional(s.doc(s.boolean(), "Show this as an all-day event")),
@@ -143,10 +160,10 @@ const eventFieldSchemas = {
   cover: s.optional(s.doc(s.string(256), "Event cover image reference. Pass an empty string to remove it.")),
   tint: s.optional(s.doc(s.string(32), "Cover color. Pass an empty string to reset it.")),
   motif: s.optional(s.doc(s.string(32), "Cover pattern. Pass an empty string to reset it.")),
-  crew: s.optional(s.doc(s.array(s.string(256), 16), "Up to 16 crew member DIDs or handles")),
-  mods: s.optional(s.doc(s.array(s.string(256), 16), "Up to 16 moderator DIDs or handles")),
+  crew: s.optional(s.doc(s.array(s.string(256), CREW_MAX), "Up to 8 crew member DIDs or handles")),
+  mods: s.optional(s.doc(s.array(s.string(256), MODS_MAX), "Up to 8 moderator DIDs or handles")),
   guests: s.optional(s.doc(s.array(s.string(256), 200), "Up to 200 guest DIDs or handles to invite")),
-  plan: s.optional(s.doc(s.int(), "Planned attendance cap, from 1 to 999,999")),
+  plan: s.optional(s.doc(s.int(), "Expected attendance, from 1 to 999,999")),
   approve: s.optional(s.doc(s.boolean(), "Require host approval for sign-ups")),
   checkin: s.optional(s.doc(checkinModeSchema, "Turn check-in off, allow self check-in or have hosts check people in")),
   checkinCode: s.optional(s.doc(s.string(64), "Self check-in code, up to 64 characters")),
@@ -340,10 +357,6 @@ function personNotFound(): ErrOutcome {
 
 function failWithNextStep(out: ErrOutcome, nextStep: string): ErrOutcome {
   return { ok: false, error: { ...out.error, nextStep: out.error.nextStep ?? nextStep } };
-}
-
-function withNextStep<T>(out: ActionOutcome<T>, nextStep: string): ActionOutcome<T> {
-  return out.ok ? out : failWithNextStep(out, nextStep);
 }
 
 function serializeCounts(counts: AttendanceCounts) {
@@ -741,6 +754,7 @@ export function eventsCommands(ops: EventsCommandOps) {
         }),
         ...eventCreditFields,
         hostFaces: s.array(s.object({})),
+        feedback: s.optional(interactionFormSchema),
         space: s.optional(s.object({ id: s.string(), name: s.string(), state: s.string() })),
         counts: s.optional(
           s.object({
@@ -756,17 +770,21 @@ export function eventsCommands(ops: EventsCommandOps) {
       }),
       errs: { not_found: "Event not found." },
       run: ({ event, limit, cursor }) =>
-        withEvent(event, "Run events.list to inspect valid event short codes and IDs.", async (e, { snap, now, codes }) => {
+        withEvent(event, "Run events.list to inspect valid event short codes and IDs.", async (e, { snap, now, codes, forms, closed }) => {
           const view = publicEventOf(snap, eventKeyOf(e), now);
           if (!view) return notFoundEvent();
           const sp = spaceStatusOf(snap, e.id);
           const facePage = paginateEventItems(hostFaces(e), limit, cursor);
+          const base = defaultEventFeedbackDef(e.id);
+          const feedback = interactionForm(forms?.get(base.id) ?? base);
           return {
             ok: true,
             data: {
               ...eventIdentity(e.id, e.title, codes),
               view,
-              ...(view.access.canView ? eventByline(e) : {}),
+              ...(view.access.canView
+                ? { ...eventByline(e), feedback: { ...feedback, open: feedback.open && !closed && !e.archived } }
+                : {}),
               hostFaces: facePage.items,
               ...(sp ? { space: { id: sp.spaceId, name: sp.spaceName, state: sp.standing } } : {}),
               ...(view.access.canManageGuests ? { counts: serializeCounts(attendanceCounts(e)) } : {}),
@@ -826,6 +844,18 @@ export function eventsCommands(ops: EventsCommandOps) {
               ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
             },
           };
+        }),
+    }),
+    venueOptions: cmd({
+      doc: "Find up to 20 local venues by name, address, time and group size.",
+      effect: "read",
+      args: venueOptionsArgs,
+      ret: venueOptionsResult,
+      run: (args) =>
+        guard("Check local device storage and retry events.venueOptions.", async () => {
+          const board = await ops.readVenues?.();
+          const query = args.start !== undefined && args.end === undefined ? { ...args, end: effectiveSpaceEnd(args.start) } : args;
+          return { ok: true, data: board ? venueOptions(board, query) : { items: [] } };
         }),
     }),
     spaces: cmd({
@@ -984,12 +1014,40 @@ export function eventsCommands(ops: EventsCommandOps) {
     create: cmd({
       doc: "Create a new event or Season in this city.",
       effect: "write",
-      args: s.object({
-        title: s.doc(s.text(120), "Event title"),
-        start: s.doc(s.int(), "Start timestamp in milliseconds"),
-        ...eventFieldSchemas,
-        capabilities: s.optional(s.doc(s.array(capabilitySchema, 16), "Up to 16 capabilities to enable for the event")),
-      }),
+      args: withInteraction(
+        s.object({
+          title: s.doc(s.text(TITLE_MAX), "Event title"),
+          cap: s.optional(s.doc(s.int(), "Attendance limit for confirmed signups, from 1 to 999,999")),
+          start: s.doc(s.int(), "Start timestamp in milliseconds"),
+          ...eventFieldSchemas,
+          capabilities: s.optional(s.doc(s.array(capabilitySchema, 16), "Up to 16 capabilities to enable for the event")),
+        }),
+        {
+          action: "publish",
+          fields: {
+            title: { control: "text", maxLength: TITLE_MAX },
+            start: { control: "datetime" },
+            end: { control: "datetime", after: "start" },
+            place: {
+              control: "place",
+              maxLength: 120,
+              source: "venueOptions",
+              binding: "space",
+              search: "places",
+              countField: "cap",
+              expectedField: "plan",
+            },
+            cap: { control: "stepper", min: 1, max: PLAN_MAX },
+            plan: { control: "stepper", min: 1, max: PLAN_MAX },
+            approve: { control: "boolean" },
+            hosts: { control: "people", maxItems: 100, maxLength: 512 },
+            guests: { control: "people", maxItems: 200, maxLength: 256 },
+            crew: { control: "people", maxItems: CREW_MAX, maxLength: 256 },
+            mods: { control: "people", maxItems: MODS_MAX, maxLength: 256 },
+            about: { control: "textarea", maxLength: 4000 },
+          },
+        },
+      ),
       ret: s.object({
         id: s.string(),
         code: s.string(),
@@ -1000,7 +1058,7 @@ export function eventsCommands(ops: EventsCommandOps) {
         guard("Check title, start/end timestamps, and space availability, then retry events.create.", async () => {
           const { snap, codes } = await ops.readState();
           const fields = await resolveEvFields(args, snap, codes, ops);
-          const made = await ops.create(fields, args.capabilities);
+          const made = await ops.create(args.cap === undefined ? fields : { ...fields, cap: args.cap }, args.capabilities);
           const after = await ops.readState();
           const title = after.snap.world.get(made.id)?.title ?? args.title;
           return {
@@ -1055,7 +1113,7 @@ export function eventsCommands(ops: EventsCommandOps) {
         title: s.optional(s.doc(s.string(120), "Event title, up to 120 characters")),
         start: s.optional(s.doc(s.int(), "Event start as a Unix timestamp in milliseconds")),
         ...eventFieldSchemas,
-        clearPlan: s.optional(s.doc(s.boolean(), "Remove the attendance cap even if plan is set")),
+        clearPlan: s.optional(s.doc(s.boolean(), "Remove the attendance estimate even if plan is set")),
       }),
       ret: s.object({
         id: s.string(),
@@ -1111,10 +1169,13 @@ export function eventsCommands(ops: EventsCommandOps) {
     setHosts: cmd({
       doc: "Set the host list for an event by @handle, DID, or display name.",
       effect: "write",
-      args: s.object({
-        event: s.doc(s.text(256), "Event short code, slug, key, or ID"),
-        hosts: s.doc(s.array(s.string(512), 100), "Host @handles, DIDs, or organization display names"),
-      }),
+      args: withInteraction(
+        s.object({
+          event: s.doc(s.text(256), "Event short code, slug, key, or ID"),
+          hosts: s.doc(s.array(s.string(512), 100), "Host @handles, DIDs, or organization display names"),
+        }),
+        { action: "save", lookup: eventLookup, fields: { hosts: { control: "people", maxItems: 100, maxLength: 512 } } },
+      ),
       ret: s.object({
         id: s.string(),
         hosts: s.array(s.string()),
@@ -1165,24 +1226,33 @@ export function eventsCommands(ops: EventsCommandOps) {
     join: cmd({
       doc: "Sign up the signed-in user for an event by short code, slug, or ID.",
       effect: "write",
-      args: s.object({
-        event: s.doc(s.text(256), "Event short code, slug, key, or ID"),
+      args: withInteraction(personalSignup, {
+        action: "signup",
+        selfOnly: true,
+        lookup: eventLookup,
+        fields: { event: { control: "text", maxLength: 256 } },
       }),
       ret: s.object({
         id: s.string(),
         joined: s.boolean(),
+        status: s.optional(s.string()),
       }),
       run: ({ event }) =>
         withEvent(event, "Sign in and verify the event is still open via events.show, then retry events.join.", async (e) => {
           await ops.join(e.id);
-          return { ok: true, data: { id: e.id, joined: true } };
+          const { snap } = await ops.readState();
+          const status = snap.world.get(e.id)?.people.get(snap.me)?.status;
+          return { ok: true, data: { id: e.id, joined: true, ...(status ? { status } : {}) } };
         }),
     }),
     leave: cmd({
       doc: "Cancel the signed-in user's sign-up for an event by short code, slug, or ID.",
       effect: "write",
-      args: s.object({
-        event: s.doc(s.text(256), "Event short code, slug, key, or ID"),
+      args: withInteraction(personalSignup, {
+        action: "cancel",
+        selfOnly: true,
+        lookup: eventLookup,
+        fields: { event: { control: "text", maxLength: 256 } },
       }),
       ret: s.object({
         id: s.string(),
@@ -1354,12 +1424,19 @@ export function eventsCommands(ops: EventsCommandOps) {
     uploadCover: cmd({
       doc: "Store cover image bytes (Uint8Array) and optionally attach the cover CID to an event.",
       effect: "write",
-      args: s.object({
-        event: s.optional(s.doc(s.text(256), "Optional event short code, slug, key, or ID to update immediately")),
-        name: s.doc(s.text(256), "Image filename"),
-        type: s.doc(s.text(128), "Image MIME type (image/*)"),
-        bytes: s.doc(s.bytes(10_000_000), "Raw image bytes"),
-      }),
+      args: withInteraction(
+        s.object({
+          event: s.optional(s.doc(s.text(256), "Optional event short code, slug, key, or ID to update immediately")),
+          name: s.doc(s.text(256), "Image filename"),
+          type: s.doc(s.text(128), "Image MIME type (image/*)"),
+          bytes: s.doc(s.bytes(10_000_000), "Raw image bytes"),
+        }),
+        {
+          action: "upload",
+          lookup: eventLookup,
+          fields: { bytes: { control: "file", typeField: "type", nameField: "name", accept: "image/*", maxBytes: 10_000_000 } },
+        },
+      ),
       ret: s.object({
         cid: s.string(),
         eventId: s.optional(s.string()),
@@ -1485,8 +1562,8 @@ export function eventsCommands(ops: EventsCommandOps) {
       args: s.object({
         event: s.doc(s.text(256), "Event short code, slug, key, or ID"),
         approve: s.optional(s.doc(s.boolean(), "Require host approval for sign-ups")),
-        plan: s.optional(s.doc(s.int(), "Planned attendance cap (1..999999)")),
-        clearPlan: s.optional(s.doc(s.boolean(), "Clear planned attendance cap")),
+        plan: s.optional(s.doc(s.int(), "Expected attendance (1..999999)")),
+        clearPlan: s.optional(s.doc(s.boolean(), "Clear expected attendance")),
         checkin: s.optional(s.doc(checkinModeSchema, "Check-in mode (off, self, host)")),
         live: s.optional(s.doc(s.boolean(), "Toggle live stream capability")),
       }),
@@ -1567,21 +1644,19 @@ export function eventsCommands(ops: EventsCommandOps) {
     submitForm: cmd({
       doc: "Submit a host application or event feedback form entry.",
       effect: "write",
-      args: s.object({
-        def: s.doc(
-          s.object({
-            id: s.text(256),
-            scope: s.oneOf(...FORM_SCOPES),
-            target: s.text(256),
-            open: s.boolean(),
-            fields: s.array(formFieldSchema, 64),
-          }),
-          "Form definition with its ID, scope, target, open status and up to 64 fields",
-        ),
-        answers: s.doc(s.record(anyValueSchema), "Answers keyed by form field ID"),
-        key: s.optional(s.doc(s.string(256), "Record key for this submission")),
-        ref: s.optional(s.doc(s.string(256), "Related record reference to include with the submission")),
-      }),
+      args: withInteraction(
+        s.object({
+          def: s.doc(interactionFormSchema, "Form definition with its ID, scope, target, open status and up to 64 fields"),
+          answers: s.doc(s.record(anyValueSchema), "Answers keyed by form field ID"),
+          key: s.optional(s.doc(s.string(256), "Record key for this submission")),
+          ref: s.optional(s.doc(s.string(256), "Related record reference to include with the submission")),
+        }),
+        {
+          action: "save",
+          lookup: { ...eventLookup, field: "def", form: "feedback" },
+          fields: { answers: { control: "form", definitionField: "def" } },
+        },
+      ),
       ret: s.object({ id: s.string(), key: s.string() }),
       run: (args) =>
         guard("Sign in and verify all required form answers before retrying events.submitForm.", async () => ({

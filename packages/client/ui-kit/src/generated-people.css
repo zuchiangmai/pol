@@ -1,0 +1,67 @@
+.ui-gen-people .ui-gen-find {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ui-gen-people .ui-gen-find [role="listbox"] {
+  grid-template-columns: minmax(0, 1fr);
+  max-block-size: min(232px, 36dvh);
+  scroll-padding-block: var(--ui-space-1);
+}
+
+.ui-gen-people .ui-gen-find [role="option"] {
+  flex-wrap: nowrap;
+  justify-content: start;
+  min-height: 46px;
+  gap: var(--ui-space-3);
+  padding-inline: var(--ui-space-2);
+  border-radius: min(var(--control-input-radius,var(--ui-radius-md)), var(--ui-radius-md));
+}
+
+.ui-gen-people .ui-gen-find [role="option"][aria-selected="true"] {
+  background: color-mix(in srgb, var(--control-action,var(--ui-accent)) 10%, var(--control-input,var(--ui-raised)));
+}
+
+.ui-gen-people .ui-gen-find [role="status"] {
+  padding: var(--ui-space-2) var(--ui-space-3);
+}
+
+.ui-gen-people :is([role="option"] > span, small) {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ui-gen-people [role="option"] > small {
+  margin-inline-start: auto;
+}
+
+.ui-gen-people .ui-gen-chips button {
+  padding-inline: var(--ui-space-2);
+  max-inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.ui-gen-people .ui-gen-chips button > svg:last-child,
+.ui-gen-people .lucide-user-round {
+  color: var(--ui-muted);
+}
+
+.ui-gen-people .ui-gen-chips button:enabled:hover > svg:last-child {
+  color: var(--ui-ink);
+}
+
+@media (pointer: coarse), (max-width: 550px) {
+  .ui-gen-people .ui-gen-input > button,
+  .ui-gen-people .ui-gen-chips button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ui-gen-people [role="option"],
+  .ui-gen-people .ui-gen-chips button > svg:last-child {
+    transition: background-color 140ms, color 140ms;
+  }
+}

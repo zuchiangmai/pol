@@ -55,7 +55,7 @@ import {
 } from "@pol/app-kit";
 import { actionErrorOf } from "@pol/contract/outcome";
 import type { ActionOutcome } from "@pol-market/events";
-import { type SpacesCommandOps, spacesCommands } from "./commands.ts";
+import { hasBookingConflict, type SpacesCommandOps, spacesCommands } from "./commands.ts";
 import {
   BADGE_ABOUT_MAX,
   BADGE_NOTE_MAX,
@@ -287,8 +287,7 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
 
   const uploadPhoto: SpacesCommandOps["uploadPhoto"] = async (input) => {
     if (!ctx.files) throw refusal(ERR_FILES_UNAVAILABLE);
-    const mime = input.type.startsWith("image/") ? input.type : "image/jpeg";
-    const kept = await ctx.files.put(input.bytes, mime);
+    const kept = await ctx.files.put(input.bytes, input.type);
     uploadedRefs.set(kept.cid, kept.ref);
     return {
       cid: kept.cid,
@@ -470,11 +469,10 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
     if (!Number.isFinite(input.start) || !Number.isFinite(input.end) || !(input.end > input.start)) {
       throw refusal(ERR_TIME_ORDER);
     }
-    if (spaceConflict(snap.holds, sp.id, input.start, input.end)) {
+    if (hasBookingConflict(snap, sp.id, input.start, input.end)) {
       throw refusal(ERR_SLOT_TAKEN);
     }
     if (sp.screenForm || input.answers) {
-      await localReady(formsSlice);
       const nowView = ctx.city.now();
       const def = resolveSpaceScreenDef(sp, formsSlice.getSnapshot().fold(nowView).defs);
       const res = await submitScreenedSpaceHold(ctx.store, {

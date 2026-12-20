@@ -258,20 +258,23 @@ export function fold(city: CityView, r: Records): Folded {
         lives.set(x.who, p);
       }
       const was = p.state;
+      const full = body.cap !== undefined && going >= body.cap;
       if (x.kind === "join") {
         if (p.state === "going" || p.state === "pending") continue;
         const next = p.lastOk === true ? "going" : p.lastOk === false || approveAt(x.at) ? "pending" : "going";
-        if (next === "going" && body.cap !== undefined && going >= body.cap) continue;
+        if (next === "going" && full) continue;
         p.told.push({ k: p.joinAt === null ? "join" : "rejoin", at: x.at, by: x.by });
         p.state = next;
         if (p.lastOk === false) Object.assign(p, { lastOk: null, noAt: null, noBy: "", why: "" });
         Object.assign(p, { rec: x.rec, joinAt: x.at });
       } else if (x.kind === "add") {
         if (p.state !== "going") {
+          if (full) continue;
           Object.assign(p, { state: "going", rec: x.rec, joinAt: x.at });
           p.told.push({ k: "add", at: x.at, by: x.by });
         }
       } else if (x.kind === "ok") {
+        if (full && (p.state === "pending" || p.state === "rejected")) continue;
         Object.assign(p, { lastOk: true, okAt: x.at, okBy: x.by, okRec: x.id, noAt: null, noBy: "", why: "" });
         if (p.state === "pending" || p.state === "rejected") p.state = "going";
         p.told.push({ k: "ok", at: x.at, by: x.by });

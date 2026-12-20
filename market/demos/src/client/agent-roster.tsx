@@ -3,10 +3,14 @@ import { type MouseEvent as ReactMouseEvent, type ReactNode, useEffect, useMemo,
 import { computeReplaceBotSidebarPatch, projectDockSidebarBots } from "../bots.ts";
 import { agentToneOf, type DemosBot, type DemosBotStatus, type DemosTaskSummary } from "../model.ts";
 import { BotAvatar } from "./bot-avatar.tsx";
+import { DrawerIcon } from "./drawer-icon.tsx";
 import { botTitleOf, copyToClipboardSafe, type DemosFace, type DemosProps, type DemosTranslator } from "./shared.ts";
 import "./bot-lifecycle.css";
+import "./roster.css";
 
 interface AgentRosterProps {
+  readonly onResize: (width: number | undefined) => void;
+  readonly onConnectApps: () => void;
   readonly activeBot: DemosBot;
   readonly bots: readonly DemosBot[];
   readonly deletedBots: readonly DemosBot[];
@@ -52,14 +56,24 @@ function resolveBotPresence(
   botId: string,
   status: DemosBotStatus | undefined,
   tasks: readonly DemosTaskSummary[],
-): { readonly presence: PresenceTone; readonly unread: number; readonly needsApproval: boolean; readonly summary?: string } {
+): {
+  readonly presence: PresenceTone;
+  readonly unread: number;
+  readonly needsApproval: boolean;
+  readonly running: boolean;
+  readonly summary?: string;
+} {
   const botTasks = tasks.filter((tk) => tk.bot === botId);
   const needsApproval = status?.state === "waiting_approval" || botTasks.some((tk) => tk.state === "waiting_approval");
   const isRunning =
     status?.state === "running" || status?.state === "queued" || botTasks.some((tk) => tk.state === "running" || tk.state === "queued");
   const unread = status?.unread ?? 0;
   const presence: PresenceTone = needsApproval ? "attention" : isRunning || unread > 0 ? "active" : "idle";
-  const summary = (status?.lastSummary ?? botTasks[0]?.ask)
+  const latest = botTasks.reduce<DemosTaskSummary | undefined>(
+    (prev, task) => (!prev || task.updatedAt > prev.updatedAt ? task : prev),
+    undefined,
+  );
+  const summary = (status?.lastSummary?.trim() || latest?.ask)
     ?.replace(/^(?:\s*#+\s*|\s*[-*]\s+\[[ xX]\]\s*)/gm, "")
     .replace(/\s+/g, " ")
     .trim()
@@ -68,6 +82,7 @@ function resolveBotPresence(
     presence,
     unread,
     needsApproval,
+    running: isRunning,
     ...(summary ? { summary } : {}),
   };
 }
@@ -185,7 +200,146 @@ function PinnedStarBadge(): ReactNode {
   );
 }
 
+function MoveToGroup({
+  names,
+  current,
+  locked,
+  move,
+  t,
+}: {
+  readonly names: readonly string[];
+  readonly current: string;
+  readonly locked: boolean;
+  readonly move: (name: string) => void;
+  readonly t: DemosTranslator;
+}): ReactNode {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState<{ left: number; top: number; create: boolean; focus: boolean }>();
+  const [value, setValue] = useState("");
+  const openMenu = (create: boolean, focus: boolean) => {
+    const rect = trigger.current?.closest(".dm-dock-menu")?.getBoundingClientRect();
+    const row = trigger.current?.getBoundingClientRect();
+    if (!rect || !row) return;
+    const left = rect.right + 220 < globalThis.innerWidth ? rect.right - 8 : Math.max(8, rect.left - 212);
+    setOpen({ left, top: clampPopoverTop(row.top - 7, create ? 108 : 16 + (names.length + 2) * 42), create, focus });
+  };
+  useEffect(() => {
+    if (open?.focus) panel.current?.querySelector<HTMLElement>("input,button:not(:disabled)")?.focus();
+  }, [open]);
+  const label = names.length ? t("Move to") : t("Move to New Group");
+  return (
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        className="dm-dock-menu-item"
+        role="menuitem"
+        disabled={locked}
+        data-menu-action="move"
+        aria-haspopup="menu"
+        aria-expanded={!!open}
+        onMouseEnter={() => {
+          if (names.length && !locked && !open) openMenu(false, false);
+        }}
+        onMouseLeave={(event) => {
+          if (!open?.focus && !(event.relatedTarget instanceof Node && panel.current?.contains(event.relatedTarget))) setOpen(undefined);
+        }}
+        onClick={() => openMenu(!names.length, true)}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowRight") {
+            event.preventDefault();
+            openMenu(!names.length, true);
+          }
+        }}
+      >
+        <DrawerIcon icon="bots" />
+        <span>{label}</span>
+        {names.length ? <DrawerIcon icon="chevron" /> : null}
+      </button>
+      {open ? (
+        <div
+          className="dm-dock-menu dm-move-menu"
+          ref={panel}
+          role="menu"
+          aria-label={label}
+          style={{ left: open.left, top: open.top }}
+          onMouseLeave={() => {
+            if (!open.focus) setOpen(undefined);
+          }}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return event.stopPropagation();
+            if (event.key === "Escape" || (!open.create && event.key === "ArrowLeft")) {
+              event.stopPropagation();
+              event.preventDefault();
+              setOpen(undefined);
+              trigger.current?.focus();
+            }
+          }}
+        >
+          {open.create ? (
+            <form
+              className="dm-move-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (value.trim() && !locked) move(value.trim());
+              }}
+            >
+              <input
+                type="text"
+                className="dm-input"
+                aria-label={t("Group")}
+                placeholder={t("New Group")}
+                maxLength={48}
+                value={value}
+                onChange={(event) => setValue(event.target.value)}
+              />
+              <button className="dm-pill-btn" type="submit" disabled={!value.trim() || locked}>
+                {t("Save")}
+              </button>
+            </form>
+          ) : (
+            <>
+              {names.map((name) => (
+                <button
+                  type="button"
+                  key={name}
+                  className="dm-dock-menu-item"
+                  role="menuitem"
+                  data-move-group={name}
+                  disabled={current === name || locked}
+                  onClick={() => move(name)}
+                >
+                  <span dir="auto">{name}</span>
+                  {current === name ? <DrawerIcon icon="check" /> : null}
+                </button>
+              ))}
+              {current ? (
+                <button
+                  type="button"
+                  className="dm-dock-menu-item"
+                  role="menuitem"
+                  data-move-group=""
+                  disabled={locked}
+                  onClick={() => move("")}
+                >
+                  {t("Ungrouped")}
+                </button>
+              ) : null}
+              <button type="button" className="dm-dock-menu-item" role="menuitem" disabled={locked} onClick={() => openMenu(true, true)}>
+                {t("New Group")}
+              </button>
+            </>
+          )}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 export function AgentRosterDock({
+  onResize,
+  onConnectApps,
   activeBot,
   bots,
   deletedBots,
@@ -212,7 +366,16 @@ export function AgentRosterDock({
   toast,
   t,
 }: AgentRosterProps): ReactNode {
-  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const lastWide = useRef<number | undefined>(undefined);
+  const resize = (width: number | undefined) => {
+    if (width !== 88) lastWide.current = width;
+    onResize(width);
+  };
+  const searchRef = useRef<HTMLInputElement>(null);
+  const [search, setSearch] = useState("");
+  const [collapsed, setCollapsed] = useState<string[]>([]);
+  const drag = useRef<{ x: number; y: number; bot: string } | null>(null);
+  const [drop, setDrop] = useState<{ bot?: string; group: string; after?: boolean } | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const anchor = useRef<HTMLButtonElement | null>(null);
   const held = useRef(false);
@@ -248,9 +411,10 @@ export function AgentRosterDock({
   const unreadSet = useMemo(() => new Set(unreadBots), [unreadBots]);
 
   useEffect(() => {
-    if (!allAgentsOpen) setEdit(null);
-    if (allAgentsOpen) {
-      sheetRef.current?.focus();
+    if (allAgentsOpen) searchRef.current?.focus();
+    else {
+      setEdit(null);
+      setSearch("");
     }
   }, [allAgentsOpen]);
 
@@ -272,8 +436,8 @@ export function AgentRosterDock({
     setHovered(null);
     setContextMenu({
       botId,
-      top: clampPopoverTop(rect.top + 2, 378),
-      left: Math.max(0, Math.round(rect.right + 3)),
+      top: clampPopoverTop(rect.top + 2, 420),
+      left: Math.max(0, Math.round(Math.min(rect.right + 3, globalThis.innerWidth - 254))),
       mode: "actions",
     });
   };
@@ -285,23 +449,51 @@ export function AgentRosterDock({
     openBotContextMenu(botId, e.currentTarget);
   };
 
+  const groupOf = (id: string) => (Object.hasOwn(botGroups, id) ? (botGroups[id] ?? "") : "");
+  const moveBot = async (bot: string, name: string, botOrder?: string[]) => {
+    const changeGroup = groupOf(bot) !== name;
+    if (locked || (!changeGroup && !botOrder)) return;
+    const res = await configure({ ...(changeGroup ? { botGroup: { bot, name } } : {}), ...(botOrder ? { botOrder } : {}) });
+    if (!res.ok) toast(t("Couldn’t save Agent settings. Try again."), true);
+    else if (name) setCollapsed((current) => current.filter((item) => item !== name));
+  };
+  const finishDrag = (bot: string) => {
+    drag.current = null;
+    if (!drop) return;
+    setDrop(null);
+    if (!drop.bot) return void moveBot(bot, drop.group);
+    const order = projected.orderedAll.map((item) => item.id).filter((id) => id !== bot);
+    order.splice(order.indexOf(drop.bot) + (drop.after ? 1 : 0), 0, bot);
+    void moveBot(bot, drop.group, order);
+  };
+
   const renderDockButton = (bot: DemosBot): ReactNode => {
     const title = botTitleOf(bot, t);
     const tone = agentToneOf(bot);
     const isCurrent = activeBot.id === bot.id;
     const isPinned = pinnedSet.has(bot.id);
     const isManualUnread = unreadSet.has(bot.id);
+    const draft = draftTextForBot(bot.id);
     const isMenuOpen = contextMenu?.botId === bot.id;
     const meta = resolveBotPresence(bot.id, botStatuses[bot.id], tasks);
 
+    const state = meta.needsApproval
+      ? "waiting"
+      : meta.running
+        ? botStatuses[bot.id]?.state === "queued"
+          ? "thinking"
+          : "working"
+        : "idle";
     return (
       <button
         key={bot.id}
         type="button"
         className="dm-dock-tile"
         data-bot-id={bot.id}
+        data-drop={drop?.bot === bot.id ? (drop.after ? "after" : "before") : undefined}
         data-tone={tone}
         data-pinned={isPinned ? "true" : "false"}
+        data-main={mainBot === bot.id ? "true" : undefined}
         data-unread={isManualUnread || meta.unread > 0 ? "true" : "false"}
         data-menu-open={isMenuOpen ? "true" : undefined}
         aria-current={isCurrent ? "true" : "false"}
@@ -311,6 +503,13 @@ export function AgentRosterDock({
         onPointerDown={(e) => {
           cancelPress();
           held.current = false;
+          if (e.pointerType === "mouse") {
+            if (e.button === 0 && !locked) {
+              drag.current = { x: e.clientX, y: e.clientY, bot: bot.id };
+              e.currentTarget.setPointerCapture?.(e.pointerId);
+            }
+            return;
+          }
           if (e.pointerType !== "touch" && e.pointerType !== "pen") return;
           const tile = e.currentTarget;
           touch.current = {
@@ -326,9 +525,31 @@ export function AgentRosterDock({
         onPointerMove={(e) => {
           const start = touch.current;
           if (start && Math.hypot(start.x - e.clientX, start.y - e.clientY) > 9) cancelPress();
+          const from = drag.current;
+          if (!from || from.bot !== bot.id || (!held.current && Math.hypot(from.x - e.clientX, from.y - e.clientY) < 6)) return;
+          held.current = true;
+          setHovered(null);
+          const hit = e.currentTarget.ownerDocument
+            .elementFromPoint(e.clientX, e.clientY)
+            ?.closest<HTMLElement>("[data-bot-id], [data-dock-group]");
+          if (!hit || !e.currentTarget.closest(".dm-dock")?.contains(hit)) return setDrop(null);
+          const target = hit.dataset.botId;
+          if (!target) return setDrop(!isPinned && hit.dataset.dockGroup ? { group: hit.dataset.dockGroup } : null);
+          if (bot.id === target || pinnedSet.has(target) !== isPinned) return setDrop(null);
+          const rect = hit.getBoundingClientRect();
+          const horizontal = isPinned && (hit.closest(".dm-dock")?.clientWidth ?? 0) >= 210;
+          const after = horizontal ? e.clientX > rect.left + rect.width / 2 : e.clientY > rect.top + rect.height / 2;
+          setDrop({ bot: target, after, group: groupOf(isPinned ? bot.id : target) });
         }}
-        onPointerCancel={cancelPress}
-        onPointerUp={cancelPress}
+        onPointerCancel={() => {
+          cancelPress();
+          drag.current = null;
+          setDrop(null);
+        }}
+        onPointerUp={() => {
+          cancelPress();
+          finishDrag(bot.id);
+        }}
         onClick={(event) => {
           if (event.detail > 1 || (event.detail && held.current)) return;
           setHovered(null);
@@ -358,30 +579,42 @@ export function AgentRosterDock({
         }}
       >
         <span className="dm-dock-avatar" data-tone={tone}>
-          <BotAvatar bot={bot} className="dm-dock-bot-svg" />
+          <BotAvatar bot={bot} state={state} className="dm-dock-bot-svg" />
           {meta.unread > 0 ? (
             <span className="dm-dock-unread">{meta.unread > 9 ? "9+" : meta.unread}</span>
           ) : isManualUnread ? (
             <span className="dm-dock-unread-dot" data-unread-dot="true" />
           ) : meta.presence !== "idle" ? (
             <span className="dm-dock-dot" data-presence={meta.presence} />
-          ) : isPinned ? (
-            <PinnedStarBadge />
           ) : null}
+          {mainBot === bot.id ? <PinnedStarBadge /> : null}
         </span>
         {bot.pending ? <Unsent pending={true} /> : null}
-        <span className="dm-sr-only">{title}</span>
+        <span className="dm-dock-label">
+          <span dir="auto">{title}</span>
+          {!isPinned && (draft || meta.summary) ? (
+            <span className="dm-dock-snippet" data-draft={draft ? "true" : undefined} dir="auto">
+              {draft ? `${t("Draft:")} ${draft}` : meta.summary}
+            </span>
+          ) : null}
+        </span>
       </button>
     );
   };
 
   const groups = new Map<string, DemosBot[]>();
   for (const bot of projected.orderedAll) {
-    const group = Object.hasOwn(botGroups, bot.id) ? (botGroups[bot.id] ?? "") : "";
+    const group = groupOf(bot.id);
     const list = groups.get(group) ?? [];
     list.push(bot);
     groups.set(group, list);
   }
+  const groupNames = [...groups.keys()].filter(Boolean);
+  const query = search.toLowerCase().trim();
+  const matches = (bot: DemosBot) =>
+    !query || [botTitleOf(bot, t), bot.id, groupOf(bot.id)].some((text) => text.toLowerCase().includes(query));
+  const results = [...groups].map(([group, bots]) => ({ group, list: bots.filter(matches) })).filter(({ list }) => list.length);
+  const deleted = deletedBots.filter(matches);
   const renderRosterCard = (bot: DemosBot): ReactNode => {
     const title = botTitleOf(bot, t);
     const tone = agentToneOf(bot);
@@ -590,25 +823,16 @@ export function AgentRosterDock({
   return (
     <>
       <aside className="dm-dock" aria-label={t("Agents")} onPointerDownCapture={() => setContextMenu(null)}>
-        <div className="dm-dock-scroll" onScroll={() => setHovered(null)}>
-          <nav className="dm-dock-group" aria-label={sectionLabel}>
-            <span className="dm-sr-only">{sectionLabel}</span>
-            {projected.pinned.map(renderDockButton)}
-            {projected.pinned.length > 0 && projected.unpinned.length > 0 ? <div className="dm-dock-sep" aria-hidden="true" /> : null}
-            {projected.unpinned.map(renderDockButton)}
-          </nav>
-        </div>
-
-        <div className="dm-dock-foot">
+        <div className="dm-dock-tools">
           <button
             type="button"
             className="dm-dock-iconbtn"
             data-dock-action="all-bots"
-            aria-label={t("All Bots")}
-            title={t("All Bots")}
+            aria-label={t("Search")}
+            title={t("Search")}
             onClick={() => onSetAllAgentsOpen(true)}
           >
-            <span aria-hidden="true">⋯</span>
+            <DrawerIcon icon="search" />
           </button>
 
           <button type="button" className="dm-dock-iconbtn" aria-label={t("New Bot")} title={t("New Bot")} onClick={() => onCreateBot()}>
@@ -627,6 +851,69 @@ export function AgentRosterDock({
             <span className="dm-sr-only">{t("New Bot")}</span>
           </button>
         </div>
+        <div className="dm-dock-scroll" onScroll={() => setHovered(null)}>
+          <nav className="dm-dock-group" aria-label={sectionLabel}>
+            {projected.pinned.length ? <div className="dm-dock-pins">{projected.pinned.map(renderDockButton)}</div> : null}
+            {projected.pinned.length > 0 && projected.unpinned.length > 0 ? <div className="dm-dock-sep" aria-hidden="true" /> : null}
+            {projected.unpinned.filter((bot) => !groupOf(bot.id)).map(renderDockButton)}
+            {groupNames.map((name) => {
+              const items = groups.get(name)?.filter((bot) => !pinnedSet.has(bot.id) && !hiddenSet.has(bot.id));
+              if (!items?.length) return null;
+              const closed = collapsed.includes(name);
+              return (
+                <div className="dm-dock-section" key={name}>
+                  <button
+                    type="button"
+                    className="dm-dock-heading"
+                    aria-expanded={!closed}
+                    data-dock-group={name}
+                    data-target={drop?.group === name && !drop.bot ? "true" : undefined}
+                    onClick={() => setCollapsed((prev) => (closed ? prev.filter((group) => group !== name) : [...prev, name]))}
+                  >
+                    <DrawerIcon icon="chevron" />
+                    <span dir="auto">{name}</span>
+                  </button>
+                  <div className="dm-dock-members">{items.map(renderDockButton)}</div>
+                </div>
+              );
+            })}
+          </nav>
+        </div>
+        <div className="dm-dock-foot">
+          <button
+            className="dm-dock-iconbtn"
+            type="button"
+            onClick={onConnectApps}
+            aria-label={t("Connect Apps")}
+            title={t("Connect Apps")}
+          >
+            <DrawerIcon icon="apps" />
+            <span>{t("Connect Apps")}</span>
+          </button>
+        </div>
+        <button
+          type="button"
+          className="dm-dock-resize"
+          aria-label={t("Resize Sidebar")}
+          title={t("Resize Sidebar")}
+          onPointerDown={(e) => {
+            if (e.button === 0) e.currentTarget.setPointerCapture(e.pointerId);
+          }}
+          onPointerMove={(e) => {
+            if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+            const width = e.clientX - (e.currentTarget.parentElement?.getBoundingClientRect().left ?? 0);
+            resize(width < 210 ? 88 : Math.min(400, Math.max(216, Math.round(width))));
+          }}
+          onDoubleClick={() => resize(undefined)}
+          onKeyDown={(e) => {
+            const width = e.currentTarget.parentElement?.clientWidth ?? 280;
+            if (e.key === "ArrowLeft") resize(width <= 216 ? 88 : Math.max(width - 16, 216));
+            else if (e.key === "ArrowRight") resize(Math.min(400, Math.max(240, width + 16)));
+            else if (e.key === "Enter" || e.key === " ") resize(width < 210 ? lastWide.current : 88);
+            else return;
+            e.preventDefault();
+          }}
+        />
       </aside>
 
       {!bots.length ? (
@@ -685,7 +972,7 @@ export function AgentRosterDock({
                 setContextMenu(null);
                 return;
               }
-              if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+              if (e.target instanceof HTMLInputElement || !["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
               e.preventDefault();
               const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"));
               const active = e.target instanceof HTMLButtonElement ? items.indexOf(e.target) : -1;
@@ -700,6 +987,19 @@ export function AgentRosterDock({
                   <span>{menuBotPinned ? t("Unpin") : t("Pin")}</span>
                 </button>
 
+                {!menuBotPinned ? (
+                  <MoveToGroup
+                    names={groupNames}
+                    current={groupOf(menuBot.id)}
+                    locked={locked}
+                    t={t}
+                    move={(name) => {
+                      setContextMenu(null);
+                      anchor.current?.focus();
+                      void moveBot(menuBot.id, name);
+                    }}
+                  />
+                ) : null}
                 <button type="button" className="dm-dock-menu-item" role="menuitem" data-menu-action="unread" onClick={handleToggleUnread}>
                   <UnreadMenuIcon />
                   <span>{menuBotUnread ? t("Mark as Read") : t("Mark as Unread")}</span>
@@ -865,7 +1165,6 @@ export function AgentRosterDock({
             onClick={() => onSetAllAgentsOpen(false)}
           />
           <div
-            ref={sheetRef}
             className="dm-sheet dm-sheet-compact"
             role="dialog"
             aria-modal="true"
@@ -885,13 +1184,23 @@ export function AgentRosterDock({
               </button>
             </div>
             <div className="dm-sheet-body">
-              {groupChats}
+              <input
+                ref={searchRef}
+                className="dm-input"
+                type="search"
+                aria-label={t("Search")}
+                placeholder={t("Search")}
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+              {!query ? groupChats : null}
+              {!results.length && !deleted.length && query ? <p role="status">{t("No results.")}</p> : null}
               <datalist id="dm-roster-group-names">
-                {[...groups.keys()].filter(Boolean).map((group) => (
+                {groupNames.map((group) => (
                   <option key={group} value={group} />
                 ))}
               </datalist>
-              {[...groups].map(([group, list]) => (
+              {results.map(({ group, list }) => (
                 <div className="dm-roster-section" key={group}>
                   <div className="dm-section-label" dir="auto">
                     {group || (groups.size > 1 ? t("Ungrouped") : sectionLabel)}
@@ -899,10 +1208,10 @@ export function AgentRosterDock({
                   {list.map(renderRosterCard)}
                 </div>
               ))}
-              {deletedBots.length ? (
+              {deleted.length ? (
                 <div className="dm-roster-section">
                   <div className="dm-section-label">{t("Deleted Bots")}</div>
-                  {deletedBots.map((bot) => (
+                  {deleted.map((bot) => (
                     <div className="dm-roster-card-row dm-deleted-row" key={bot.id}>
                       <span className="dm-dock-avatar" data-tone={agentToneOf(bot)}>
                         <BotAvatar bot={bot} className="dm-dock-bot-svg" />

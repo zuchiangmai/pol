@@ -1,4 +1,5 @@
 import { Button } from "@pol/ui-kit/button";
+import { ConnectionControl, GeneratedCard } from "@pol/ui-kit/generative";
 import { useRef, useState } from "react";
 import { appAccess, type pendingInputs } from "../chat.ts";
 import type { DemosSnapshot } from "../model.ts";
@@ -67,7 +68,14 @@ export function AccessCard(props: Props) {
   };
 
   return (
-    <section className="dm-action-box" data-control="access" data-committed={ready ? "true" : "false"} aria-label={title}>
+    <GeneratedCard
+      kind="authorization"
+      state={ready ? "ready" : working ? "working" : error || retry ? "failed" : "pending"}
+      className="dm-action-box"
+      data-control="access"
+      data-committed={ready ? "true" : "false"}
+      aria-label={title}
+    >
       <div className="dm-action-head">
         <h3 className="dm-action-title">{title}</h3>
         {!ready && !retry ? (
@@ -82,33 +90,33 @@ export function AccessCard(props: Props) {
         </div>
       ) : null}
       {apps.map(({ app, title, connected, device, available }) => (
-        <div className="dm-control-row" data-plugin-app={app} key={`app-${app}`}>
-          <div className="dm-work-main">
-            <strong className="dm-work-title" dir="auto">
-              {title}
-            </strong>
+        <div data-plugin-app={app} key={`app-${app}`}>
+          <ConnectionControl
+            title={title}
+            icon={title.trim().slice(0, 1)}
+            state={ready || connected ? "ready" : working === app ? "working" : !available ? "failed" : "pending"}
+            status={
+              ready || connected
+                ? t("Connected")
+                : !available
+                  ? t("Unavailable")
+                  : device
+                    ? t("Bots on This Device")
+                    : botTitleOf(snap.activeBot, t)
+            }
+          >
             {!ready && !connected && available ? (
-              <span className="dm-work-sub">{device ? t("Bots on This Device") : botTitleOf(snap.activeBot, t)}</span>
+              <Button
+                data-emphasis="primary"
+                variant="primary"
+                aria-label={t("Connect {app}", { app: title })}
+                disabled={disabled}
+                onClick={() => void run({ app, device })}
+              >
+                {working === app ? t("Connecting…") : t("Connect")}
+              </Button>
             ) : null}
-          </div>
-          {ready || connected ? (
-            <span className="dm-badge" data-tone="ok">
-              ✓ {t("Connected")}
-            </span>
-          ) : !available ? (
-            <span className="dm-badge" data-tone="warn">
-              {t("Unavailable")}
-            </span>
-          ) : (
-            <Button
-              variant="primary"
-              aria-label={t("Connect {app}", { app: title })}
-              disabled={disabled}
-              onClick={() => void run({ app, device })}
-            >
-              {working === app ? t("Connecting…") : t("Connect")}
-            </Button>
-          )}
+          </ConnectionControl>
         </div>
       ))}
       {items.files.map((file) => (
@@ -145,6 +153,6 @@ export function AccessCard(props: Props) {
           </Button>
         </div>
       ) : null}
-    </section>
+    </GeneratedCard>
   );
 }

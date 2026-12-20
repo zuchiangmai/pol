@@ -1,5 +1,6 @@
 import { type FieldShape, service } from "@pol/zu";
 import { KEY_CALL, STATE_CALL } from "./keyed.ts";
+import { confirmTelegram, guideTelegram } from "./telegram.ts";
 
 /** Lifecycle states of an asynchronous cloud agent job. */
 export type AgentJobState = "queued" | "running" | "waiting_approval" | "done" | "stopped" | "failed";
@@ -12,6 +13,10 @@ export type AgentDeliverableKind = "post_article" | "archive_batch" | "bulletin_
 
 /** Trigger kinds for persistent bot routines. */
 export type AgentRoutineTriggerKind = "schedule" | "event";
+
+export type AgentImPlatformId = "telegram";
+
+export type AgentImChannelStatus = "pending_claim" | "connected" | "error";
 
 /** Event kinds persisted in a job's append-only log. */
 export type AgentEventKind =
@@ -236,6 +241,31 @@ const BOT_STATUS_SHAPE = {
   },
 } as const satisfies FieldShape;
 
+const IM_CHANNEL_SHAPE = {
+  type: "map",
+  req: ["platform", "bot", "owner", "enabled", "status", "updatedAt"],
+  fields: {
+    platform: { type: "string", doc: "Messaging platform identifier (telegram)." },
+    bot: { type: "string", doc: "Bound persistent Demos bot identifier (or city for city-owned channel)." },
+    owner: { type: "string", doc: "Owner DID (caller DID for personal bots, city DID for city bots)." },
+    enabled: { type: "boolean", doc: "Whether inbound wakeup and outbound notifications are active." },
+    status: { type: "string", doc: "Channel status: pending_claim, connected, or error." },
+    botUsername: { type: "string", doc: "Verified platform bot handle without leading @." },
+    botDisplayName: { type: "string", doc: "Verified platform bot display name." },
+    linkedAccountLabel: { type: "string", doc: "Bound owner handle or display label." },
+    chatTitle: { type: "string", doc: "Bound chat or forum topic title." },
+    claimUrl: { type: "string", doc: "One-time Telegram deep link while status is pending_claim." },
+    claimExpiresAt: { type: "integer", doc: "Expiry timestamp of the active claim link in epoch milliseconds." },
+    notify: { type: "string" },
+    inlineApproval: { type: "boolean" },
+    routedBots: { type: "list", items: { type: "string" } },
+    managedCreateUrl: { type: "string", doc: "Optional Telegram Managed Bot creation URL when configured." },
+    lastError: { type: "string", doc: "Redacted last delivery or webhook error summary." },
+    createdAt: { type: "integer" },
+    updatedAt: { type: "integer" },
+  },
+} as const satisfies FieldShape;
+
 const CHAT_ACCESS = {
   botGrants: {
     type: "map",
@@ -251,6 +281,10 @@ const CHAT_ACCESS = {
 } as const;
 
 const TURN_CONTEXT = {
+  interactionContext: {
+    type: "string",
+    doc: "Optional personal card feedback for this turn only. JSON with bot, job and entries. Never grants permission or confirms a write.",
+  },
   articleStyles: { type: "list", items: { type: "string" }, doc: "Optional owner-selected writing styles for a personal article." },
   projectContext: { type: "string", doc: "Optional selected project summary for this request only, up to 4096 UTF-8 bytes." },
 } as const;
@@ -805,6 +839,88 @@ export const description = service({
           key: { type: "string" },
           cid: { type: "string" },
           type: { type: "string" },
+        },
+      },
+    },
+    "im-guide": guideTelegram,
+    "im-confirm": confirmTelegram,
+    "im-list": {
+      doc: "Lists external messaging channel bindings without exposing vaulted bot tokens or webhook secrets.",
+      args: {
+        type: "map",
+        fields: {
+          bot: { type: "string", doc: "Optional persistent bot identifier filter." },
+          owner: { type: "string", doc: "Optional owner DID filter (defaults to caller; city DID requires coordinator role)." },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["channels"],
+        fields: {
+          channels: { type: "list", items: IM_CHANNEL_SHAPE },
+          managedTelegramBotUsername: { type: "string", doc: "Optional city-configured Telegram Manager Bot username without @." },
+        },
+      },
+    },
+    "im-connect": {
+      doc: "Connects or refreshes an external messaging bot channel using a write-only token, managed bot provisioning, or reclaim link.",
+      args: {
+        type: "map",
+        req: ["platform", "bot"],
+        fields: {
+          platform: { type: "string", doc: "Messaging platform identifier (telegram)." },
+          bot: { type: "string", doc: "Target persistent bot identifier (or city for city-owned channel)." },
+          owner: { type: "string", doc: "Optional owner DID (defaults to caller; city DID requires coordinator role)." },
+          token: { type: "string", doc: "Write-only BotFather token when connecting a user-created bot." },
+          mode: { type: "string", doc: "Provisioning mode: token (default), managed, or reclaim." },
+          username: { type: "string" },
+          botLabel: { type: "string", doc: "Optional display name suggestion for managed bot creation." },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["channel"],
+        fields: {
+          channel: IM_CHANNEL_SHAPE,
+        },
+      },
+    },
+    "im-toggle": {
+      doc: "Pauses or resumes inbound wakeup and outbound notifications for a messaging channel.",
+      args: {
+        type: "map",
+        req: ["platform", "bot", "enabled"],
+        fields: {
+          platform: { type: "string", doc: "Messaging platform identifier (telegram)." },
+          bot: { type: "string", doc: "Target persistent bot identifier." },
+          owner: { type: "string", doc: "Optional owner DID (defaults to caller; city DID requires coordinator role)." },
+          enabled: { type: "boolean", doc: "Whether inbound wakeup and outbound notifications are enabled." },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["channel"],
+        fields: {
+          channel: IM_CHANNEL_SHAPE,
+        },
+      },
+    },
+    "im-disconnect": {
+      doc: "Disconnects an external messaging channel, removes its webhook best-effort, and wipes vaulted secrets.",
+      args: {
+        type: "map",
+        req: ["platform", "bot"],
+        fields: {
+          platform: { type: "string", doc: "Messaging platform identifier (telegram)." },
+          bot: { type: "string", doc: "Target persistent bot identifier." },
+          owner: { type: "string", doc: "Optional owner DID (defaults to caller; city DID requires coordinator role)." },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["disconnected"],
+        fields: {
+          disconnected: { type: "boolean" },
         },
       },
     },

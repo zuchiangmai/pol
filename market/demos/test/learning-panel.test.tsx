@@ -12,6 +12,7 @@ import { demosUiStore } from "../src/client/store.ts";
 import * as demos from "../src/index.ts";
 import type { LearningView } from "../src/learning-types.ts";
 import type { DemosModel, DemosSnapshot } from "../src/model.ts";
+import { useTestNames } from "./names.ts";
 
 const project = { id: "series", title: "Reading Club", brief: "Share notes", jobs: [] };
 const source = { job: "sample", title: "Reading Notes", linked: false, included: true, example: false, available: true };
@@ -41,12 +42,14 @@ async function setup() {
   const snap = device.model<DemosModel>("demos").sources.state.getSnapshot();
   const store = demosUiStore().create();
   const send = vi.fn();
+  const guide = vi.fn();
   const learning = vi.fn<NonNullable<DemosModel["learning"]>>().mockResolvedValue({ ok: true, data: { saved: true } });
   const render = (view: LearningView = base, patch: Partial<DemosSnapshot> = {}) =>
     flushSync(() =>
       root.render(
         <DemosPage
           {...standardKit()}
+          useNames={useTestNames}
           useFactorySlot={() => () => null}
           onChatFind={onChatFind}
           onDraftReview={onDraftReview}
@@ -104,6 +107,7 @@ async function setup() {
           stop={send}
           remove={send}
           learning={learning}
+          guideChannel={guide}
         />,
       ),
     );
@@ -120,8 +124,13 @@ async function setup() {
     flushSync(() => field.dispatchEvent(new Event("input", { bubbles: true })));
   };
   const open = () => flushSync(() => host.querySelector<HTMLButtonElement>(".dm-agent-capsule")?.click());
-  const more = () => flushSync(() => host.querySelector<HTMLButtonElement>(".dm-share-pill")?.click());
-  return { snap, host, render, click, change, open, more, button, learning, store, send };
+  const more = () => {
+    const back = host.querySelector<HTMLButtonElement>(".dm-manage-cover button");
+    if (back) return flushSync(() => back.click());
+    if (!host.querySelector(".dm-drawer")) open();
+    flushSync(() => host.querySelector<HTMLButtonElement>(".dm-bot-settings")?.click());
+  };
+  return { snap, host, render, click, change, open, more, button, learning, store, send, guide };
 }
 
 test("projects stay with their personal Bot and keep replies, files and messages separate", async () => {
@@ -205,7 +214,7 @@ test("automatic review keeps private sources and styles out of chat, More and Ac
   });
   const quiet = () => {
     expect(host.textContent).not.toMatch(
-      /Learning|Memory|Knowledge|Personal Style|Project Style|Pause Review|Post Drafts|First essay|Second essay|Open with a question|Reading Notes/,
+      /Learning|Memory|Personal Style|Project Style|Pause Review|Post Drafts|First essay|Second essay|Open with a question|Reading Notes/,
     );
     expect(host.querySelector(".dm-learning, [data-memory-id]")).toBeNull();
   };
@@ -215,8 +224,8 @@ test("automatic review keeps private sources and styles out of chat, More and Ac
   quiet();
   await click("New Project");
   quiet();
-  expect(host.querySelectorAll(".dm-share-menu input, .dm-share-menu textarea")).toHaveLength(2);
-  expect(host.querySelector(".dm-share-menu")?.textContent).not.toMatch(/Find in Chat|Duplicate Bot/);
+  expect(host.querySelectorAll(".dm-project-form input, .dm-project-form textarea")).toHaveLength(2);
+  expect(host.querySelector(".dm-manage-view")?.textContent).not.toMatch(/Find in Chat|Duplicate Bot/);
   await click("Cancel");
   more();
   open();
@@ -273,11 +282,9 @@ test("a conflicting background review stays silent and does not block creating p
   expect(document.activeElement?.getAttribute("aria-label")).toBe("Project Name");
 });
 
-test("the chat menu switches personal projects directly and focuses the correct composer", async () => {
-  const { render, host, click, learning, store } = await setup();
-  const more = () => host.querySelector<HTMLButtonElement>(".dm-share-pill");
+test("the Settings page switches personal projects directly and focuses the correct composer", async () => {
+  const { render, host, click, learning, store, more: show } = await setup();
   const menu = () => host.querySelector(".dm-project-list");
-  const show = () => flushSync(() => more()?.click());
   const key = (name: string) =>
     flushSync(() => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true })));
   render({ ...base, projects: [] });
@@ -295,7 +302,7 @@ test("the chat menu switches personal projects directly and focuses the correct 
   key("ArrowDown");
   expect(menu()?.contains(document.activeElement)).toBe(true);
   key("Escape");
-  expect(document.activeElement).toBe(more());
+  expect(document.activeElement).toBe(host.querySelector(".dm-bot-settings"));
   expect(menu()).toBeNull();
   show();
   await click(project.title);
@@ -346,13 +353,13 @@ test("Escape backs out of project editing one step at a time and leaves composin
   expect(learning.mock.calls.some(([action]) => action.type !== "refresh")).toBe(false);
 });
 
-test("pending project changes appear only in More and saves do not double-submit", async () => {
+test("pending project changes appear only in Settings and saves do not double-submit", async () => {
   const { render, host, more, click, change, learning, button } = await setup();
   const view = { ...base, current: project.id, unsent: true, sources: [] };
   render(view);
   expect(host.querySelector(".dm-agent-capsule .unsent")).toBeNull();
   more();
-  const status = () => host.querySelector(".dm-share-menu .unsent");
+  const status = () => host.querySelector(".dm-manage-view .unsent");
   expect(status()).not.toBeNull();
   render({ ...view, unsent: false });
   expect(status()).toBeNull();
@@ -377,11 +384,11 @@ test("pending project changes appear only in More and saves do not double-submit
     brief: project.brief,
   });
   release?.();
-  await vi.waitFor(() => expect(host.querySelector(".dm-share-menu")).toBeNull());
-  expect(document.activeElement).toBe(host.querySelector(".dm-share-pill"));
+  await vi.waitFor(() => expect(host.querySelector(".dm-manage-view")).toBeNull());
+  expect(document.activeElement).toBe(host.querySelector(".dm-bot-settings"));
 });
 
-test("projects that share a name stay distinguishable in More and the header", async () => {
+test("projects that share a name stay distinguishable in Settings and the header", async () => {
   const { render, host, more, click, learning } = await setup();
   const title = "P".repeat(80);
   const projects = [
@@ -392,7 +399,7 @@ test("projects that share a name stay distinguishable in More and the header", a
   render(view);
   const active = () => host.querySelector(".dm-capsule-project")?.textContent;
   expect(active()).toBe(`1 · ${title}`);
-  flushSync(() => host.querySelector<HTMLButtonElement>(".dm-share-pill")?.click());
+  more();
   await click(`2 · ${title}`);
   expect(learning).toHaveBeenLastCalledWith({ type: "select", id: "another", bot: "pol", revision: "first" });
   render({ ...view, current: "another" });
@@ -414,7 +421,7 @@ test("an open editor leaves a remote project edit intact and keeps unsaved text 
   change("Project Name", "My local change");
   render({ ...first, revision: "remote", projects: [{ ...project, title: "Edited elsewhere" }] });
   expect(host.querySelector<HTMLInputElement>('[aria-label="Project Name"]')?.value).toBe("My local change");
-  expect(host.querySelector(".dm-share-menu [role=alert]")?.textContent).toContain("Settings changed.");
+  expect(host.querySelector(".dm-manage-view [role=alert]")?.textContent).toContain("Settings changed.");
   expect(button("Save")?.disabled).toBe(true);
   expect(button("Delete Project")?.disabled).toBe(true);
   await click("Cancel");
@@ -445,4 +452,177 @@ test("Activity never exposes private facts or controls for learning, knowledge o
   await click("Activity");
   hidden();
   expect(send).not.toHaveBeenCalled();
+});
+
+test("The details gear opens Settings and only an explicit Knowledge visit reveals the private Bot’s writing preferences", async () => {
+  const { host, render, more, click, button, learning } = await setup();
+  const privateView: LearningView = {
+    ...base,
+    rules: ["question"],
+    sources: [source, { ...source, title: "Private exclusion", job: "excluded", included: false }],
+  };
+  render(privateView);
+  more();
+  expect(host.querySelector(".dm-share-menu")).toBeNull();
+  expect(host.querySelector(".dm-shell > .dm-manage-view")).not.toBeNull();
+  expect(button("Settings")?.getAttribute("aria-pressed")).toBe("true");
+  expect(button("Edit Bot avatar")).toBeDefined();
+  expect(button("Connect Apps")).toBeDefined();
+  expect(host.textContent).not.toContain("Reading Notes");
+  await click("Knowledge");
+  expect(host.textContent).toContain("Reading Notes");
+  expect(host.textContent).not.toContain("Private exclusion");
+  const choice = host.querySelector<HTMLInputElement>('.dm-bot-knowledge input[type="checkbox"]');
+  expect(choice?.checked).toBe(true);
+  flushSync(() => choice?.click());
+  expect(learning).toHaveBeenLastCalledWith({ bot: "pol", revision: "first", type: "disable", rule: "question" });
+  render({ ...privateView, bot: "other" });
+  expect(button("Knowledge")).toBeUndefined();
+  expect(host.textContent).not.toContain("Reading Notes");
+});
+
+test("Settings keeps one directory link, no app controls, and preserves the project and scroll position", async () => {
+  const { host, render, open, more, guide, click, button } = await setup();
+  render();
+  open();
+  expect(host.querySelector(".dm-drawer-top button:first-child")?.getAttribute("aria-label")).toBe("Settings");
+  more();
+  const management = host.querySelector(".dm-manage-view") as HTMLElement;
+  const group = management.querySelector(".dm-manage-connectors") as HTMLElement;
+  expect(group.querySelector("h2")?.textContent).toBe("Bot Connectors");
+  expect(group.querySelectorAll("button")).toHaveLength(1);
+  const trigger = group.querySelector("button");
+  expect(trigger?.textContent).toBe("Connect Apps");
+  expect(group.querySelector("p")?.textContent).toBe("This Bot also uses your own connectors.");
+  expect(group.querySelector("p svg")).not.toBeNull();
+  expect(group.querySelector("p button, p a")).toBeNull();
+  expect(management.querySelector('[role="switch"], input, textarea, .dm-plugin-toggle, [data-im-platform]')).toBeNull();
+  expect(management.textContent).not.toMatch(/Telegram|App Permissions|Web Search/);
+  expect(host.querySelector(".dm-manage-more")?.hasAttribute("open")).toBe(false);
+  expect(button("New Project")).toBeDefined();
+  expect(host.querySelector(".dm-share-menu")).toBeNull();
+  await click("Edit");
+  expect(host.querySelector(".dm-creator-sheet .dm-seg-bar, .dm-creator-sheet .dm-bot-connectors-box")).toBeNull();
+  expect(host.querySelector(".dm-creator-sheet textarea")).not.toBeNull();
+  flushSync(() => host.querySelector<HTMLButtonElement>(".dm-modal-backdrop .dm-backdrop-close")?.click());
+  management.scrollTop = 87;
+  const scrollTop = management.scrollTop;
+  flushSync(() => trigger?.click());
+  const directory = host.querySelector(".dm-connectors-sheet");
+  expect(directory).not.toBeNull();
+  expect(directory?.querySelector("input, textarea, select")).toBeNull();
+  expect(directory?.textContent).not.toMatch(/MCP|Auto-Ready|Cloud Computer/);
+  expect(guide).not.toHaveBeenCalled();
+  flushSync(() => directory?.querySelector<HTMLButtonElement>('[aria-label="Close"]')?.click());
+  expect(host.querySelector(".dm-manage-view")).toBe(management);
+  expect(management.scrollTop).toBe(scrollTop);
+  expect(document.activeElement).toBe(trigger);
+  expect(host.querySelector(".dm-manage-tabs button")?.getAttribute("aria-pressed")).toBe("true");
+  await click("New Project");
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Project Name");
+});
+
+test("the Bot title opens details, the left gear opens Settings and Back preserves the Library tab and focus", async () => {
+  const { host, open, render, click } = await setup();
+  render();
+  expect(host.querySelector(".dm-mast .dm-share-pill, .dm-mast .dm-bot-settings")).toBeNull();
+  expect(host.querySelector(".dm-mast .dm-roster-toggle")?.getAttribute("aria-label")).toBe("All Bots");
+  const title = host.querySelector(".dm-agent-capsule");
+  open();
+  const gear = host.querySelector<HTMLButtonElement>(".dm-drawer-top button:first-child");
+  const close = host.querySelector<HTMLButtonElement>(".dm-drawer-top button:last-child");
+  expect(gear?.getAttribute("aria-label")).toBe("Settings");
+  expect(close?.getAttribute("aria-label")).toBe("Close");
+  await click("Library");
+  const tab = host.querySelector(".dm-drawer .dm-seg-btn[aria-pressed=true]");
+  expect(tab?.textContent).toBe("Library");
+  flushSync(() => gear?.click());
+  expect(host.querySelector(".dm-manage-view")).not.toBeNull();
+  expect(host.querySelector(".dm-drawer-scrim")).toBeNull();
+  expect(document.activeElement).toBe(host.querySelector(".dm-manage-cover button"));
+  flushSync(() => host.querySelector<HTMLButtonElement>(".dm-manage-cover button")?.click());
+  expect(host.querySelector(".dm-drawer .dm-seg-btn[aria-pressed=true]")).toBe(tab);
+  expect(document.activeElement).toBe(gear);
+  const pressEscape = () =>
+    flushSync(() => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  flushSync(() => gear?.click());
+  pressEscape();
+  expect(document.activeElement).toBe(gear);
+  expect(host.querySelector(".dm-manage-view")).toBeNull();
+  pressEscape();
+  expect(host.querySelector(".dm-drawer")).toBeNull();
+  expect(document.activeElement).toBe(title);
+  open();
+  flushSync(() => host.querySelector<HTMLButtonElement>(".dm-drawer-top button:last-child")?.click());
+  expect(host.querySelector(".dm-drawer")).toBeNull();
+  expect(document.activeElement).toBe(title);
+  open();
+  flushSync(() => host.querySelector<HTMLButtonElement>(".dm-roster-toggle")?.click());
+  expect(host.querySelector(".dm-drawer, .dm-manage-view")).toBeNull();
+  const roster = host.querySelector('[role="dialog"][aria-label="All Bots"]');
+  expect(roster).not.toBeNull();
+  expect(document.activeElement).toBe(roster?.querySelector('input[type="search"]'));
+  pressEscape();
+  expect(host.querySelector('[role="dialog"]')).toBeNull();
+});
+
+test("a routine suggestion only prepares the current project draft, once, and can be hidden for this Bot", async () => {
+  const { host, open, render, click, store, send, snap, button } = await setup();
+  render({ ...base, current: project.id });
+  const owner = JSON.stringify(["pol", project.id]);
+  const original = "Discuss the workshop";
+  flushSync(() => {
+    store.actions.setDraft("pol", "Another draft");
+    store.actions.setDraft(owner, original);
+  });
+  open();
+  expect(host.querySelector(".dm-routine-suggestion")?.textContent).toContain("Suggestions");
+  expect(host.querySelector(".dm-drawer")?.textContent).not.toMatch(/No activity yet|No task selected/);
+  await click("Create Routine");
+  const input = host.querySelector<HTMLTextAreaElement>(".dm-capsule-input");
+  expect(input?.value).toBe(`${original}\n\nHelp me set up a routine. Ask what it should do and when it should run.`);
+  const expected = input?.value;
+  expect(document.activeElement).toBe(input);
+  expect(input?.selectionStart).toBe(expected?.length);
+  expect(host.querySelector(".dm-drawer")).toBeNull();
+  open();
+  await click("Create Routine");
+  expect(input?.value).toBe(expected);
+  expect(send).not.toHaveBeenCalled();
+  open();
+  await click("Hide");
+  expect(button("Create Routine")).toBeUndefined();
+  open();
+  render();
+  expect(host.querySelector<HTMLTextAreaElement>(".dm-capsule-input")?.value).toBe("Another draft");
+  open();
+  expect(button("Create Routine")).toBeUndefined();
+  render({ ...base, bot: "other" }, { activeBot: { ...snap.activeBot, scope: "self", id: "other" } });
+  if (!host.querySelector(".dm-drawer")) open();
+  expect(button("Create Routine")).toBeDefined();
+});
+test("a real routine replaces the suggestion and an assistant outside the personal scope never offers it", async () => {
+  const { host, open, render, snap } = await setup();
+  render(base, {
+    routines: [
+      {
+        id: "weekly",
+        bot: "pol",
+        owner: snap.me,
+        role: "general",
+        triggerKind: "schedule",
+        createdAt: 1,
+        enabled: true,
+        name: "Weekly review",
+        schedule: "daily:08:00",
+        prompt: "Review",
+        updatedAt: 2,
+      },
+    ],
+  });
+  open();
+  expect(host.querySelector('[data-routine-id="weekly"]')?.textContent).toContain("Weekly review");
+  expect(host.querySelector(".dm-routine-suggestion")).toBeNull();
+  render(base, { activeBot: { ...snap.activeBot, id: "pol", scope: "city" } });
+  expect(host.querySelector(".dm-routine-suggestion")).toBeNull();
 });
