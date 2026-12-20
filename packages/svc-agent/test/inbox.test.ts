@@ -1570,6 +1570,16 @@ test("a follow-up waiting behind tools does not enter Pi's history before owner 
   ).toHaveLength(1);
 });
 
+test("identical pending messages follow their own language only when Pi places them", async () => {
+  const h = await mount(workspace());
+  const { job } = h.runner.start(asker, { ask: "Again", uiLang: "en" });
+  h.runner.say(asker, job, "Again", { uiLang: "th" });
+  h.runner.say(asker, job, "Again", { uiLang: "fr" });
+  await h.runner.drain();
+  expect(h.userTurns.map((turn) => turn.length)).toEqual([1, 2, 3]);
+  expect(h.systems.map((system) => /UI language: (\S+)/.exec(system)?.[1])).toEqual(["en", "th", "fr"]);
+});
+
 test("repeated text keeps separate queue positions even when the client resends its unchanged context", async () => {
   const context = { soul: "Be brief", pluginSchemas: "{}" };
   let job = "";
@@ -1778,7 +1788,7 @@ test("a failed tool event projection cannot be acknowledged as a completed turn"
   expect(h.store.eventsAfter(job, 0).some((event) => event.kind === "done")).toBe(false);
 });
 
-test.each(["stop", "followup"])("a late checkpoint respects %s while the previous answer is being saved", async (action) => {
+test.each(["stop", "followup", "home"])("a late checkpoint respects %s while the previous answer is being saved", async (action) => {
   vi.stubEnv("POL_AGENT_ON_DEMAND", "0");
   const h = await mount(workspace());
   const save = h.sandbox.exportWorkspace?.bind(h.sandbox);
@@ -1788,7 +1798,9 @@ test.each(["stop", "followup"])("a late checkpoint respects %s while the previou
     if (!handled && h.store.getJob(job)?.textRef) {
       handled = true;
       if (action === "stop") h.runner.stop(asker, job);
-      else {
+      else if (action === "home") {
+        for (const ask of ["Next", "Also"]) h.runner.start(asker, { ...home, ask, id: ask });
+      } else {
         h.runner.say(asker, job, "Next");
         h.runner.say(asker, job, "Also");
       }
@@ -1806,6 +1818,29 @@ test.each(["stop", "followup"])("a late checkpoint respects %s while the previou
     expect(h.userTurns.at(-1)).toEqual(["First", "Next", "Also"]);
     expect(events.filter((e) => e.kind === "done")).toHaveLength(1);
   }
+});
+
+test("a live Pi follow-up takes precedence over a saved answer on restart", async () => {
+  const root = workspace();
+  let snapshot = "";
+  const h = await mount(root, async () => {
+    if (h.prompts.length === 1) {
+      h.runner.say(asker, job, "/followup Next", { uiLang: "fr" });
+      return { text: "Earlier answer" };
+    }
+    await h.store.persist();
+    snapshot = snapshotRunningService(root);
+    return {};
+  });
+  const { job } = h.runner.start(asker, { ...home, ask: "First", uiLang: "en" });
+  await h.runner.drain();
+  await h.close();
+  expect(snapshot).toBeTruthy();
+  const again = await mount(snapshot);
+  await again.runner.drain();
+  expect(again.userTurns).toEqual([["First", "Next"]]);
+  expect(again.systems[0]).toContain("UI language: fr");
+  expect((await again.runner.get(asker, job)).job).toMatchObject({ state: "done", text: "Done Next" });
 });
 
 test("a restart during the final checkpoint finishes the verified answer without asking twice", async () => {

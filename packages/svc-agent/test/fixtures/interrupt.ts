@@ -34,6 +34,11 @@ const { provider, runner } = agentProvider({
       const last = request.messages.at(-1);
       const child = last?.content.startsWith("Brief:");
       const reply = { model: "test", tokens: 5, cut: false };
+      if (stage === "steers" && last?.role === "user" && last.content !== "Please assist.") {
+        const turns = request.messages.filter((m) => m.role === "user").map((m) => m.content);
+        appendFileSync(join(root, "calls"), `${turns.join("|")}\n`);
+        return { ...reply, text: "Combined." };
+      }
       appendFileSync(join(root, "calls"), child ? "child\n" : last?.role === "tool" ? "summary\n" : "request\n");
       if (child) return { ...reply, text: "Research complete." };
       if (last?.role === "tool") return { ...reply, text: "Combined." };
@@ -53,12 +58,14 @@ const { provider, runner } = agentProvider({
 const harness = runner.ensureHarness();
 const kill = () => process.kill(process.pid, "SIGKILL");
 if (action === "interrupt") {
+  let queued = 0;
   harness.observeCommits({
     advance: ({ changes }) => {
       for (const c of changes) {
         if (c.type === "submission" && c.value.status === "done") {
           if (stage === "answer" || (stage === "child" && c.value.requestId?.startsWith("child:"))) kill();
         }
+        if (stage === "steers" && c.type === "submission" && c.value.status === "queued" && ++queued === 2) kill();
         if (stage === "decision" && c.type === "entry" && DisplayEntry.is(c.value) && c.value.data.kind === "approval_res") kill();
         if (stage === "signal" && c.type === "document" && c.kind === "change" && c.record.kind === "pol.meta" && c.value.approval) kill();
       }
@@ -70,6 +77,13 @@ if (action === "interrupt") {
   if (stage === "wait") kill();
   const job = store.getJob(String(started.job));
   if (!job?.pending) throw new Error("Missing approval at interruption.");
+  if (stage === "steers" || stage === "stop" || stage === "skip") {
+    for (const text of ["Again", "Again", "/followup Later"]) await provider.call("say", { job: job.id, text }, owner);
+  }
+  if (stage === "skip") {
+    await provider.call("approve", { job: job.id, callId: job.pending.callId, allow: false, input: '{"skip":true}' }, owner);
+    kill();
+  }
   if (stage === "stop") {
     await provider.call("stop", { job: job.id }, owner);
     kill();
