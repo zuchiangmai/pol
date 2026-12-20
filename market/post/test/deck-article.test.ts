@@ -145,6 +145,11 @@ test("converts Illustrated Deck (with arc/article) offline into article & thread
   expect(chapters[0]?.slide).toBe(1);
   expect(chapters[1]?.slide).toBe(2);
 
+  const priorIds = model.sources.studio.getSnapshot().drafts.map((d) => d.id);
+  await expect(
+    model.createDraftFromDeck({ itemId: recapItemId, format: "article", preferredLang: "zh-Hant", exactLang: true }),
+  ).rejects.toThrow(/language version/);
+  expect(model.sources.studio.getSnapshot().drafts.map((d) => d.id)).toEqual(priorIds);
   const draftId = await model.createDraftFromDeck({
     itemId: recapItemId,
     format: "article",

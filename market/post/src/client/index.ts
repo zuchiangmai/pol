@@ -1,4 +1,4 @@
-import { backTo, cell, probeImageMeta } from "@pol/app-kit";
+import { backTo, cell, probeImageMeta, sameData } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
 import { bindUnwrappedCommands, namesCell } from "@pol/ui/helpers";
 import type { Context } from "cordis";
@@ -102,16 +102,28 @@ export function apply(ctx: Context): void {
   const face = (): PostFace => ({
     hooks: { studio: model.sources.studio, names, signIn },
     clearSignIn,
-    createDraft: async (initialText, scheduledAt, targets, relations) =>
+    createDraft: async (initialText, scheduledAt, targets, relations, media, format) =>
       (
         await cmds.create({
+          ...(media ? { media } : {}),
+          ...(format ? { format } : {}),
           ...(typeof initialText === "string" ? { text: initialText } : Array.isArray(initialText) ? { segments: initialText } : {}),
           ...(scheduledAt !== undefined ? { scheduledAt } : {}),
           ...(targets ? { targets } : {}),
           ...relationsOf(relations ?? {}),
         })
       ).id,
+
     prepareEditions: (args) => cmds.prepareEditions(args),
+    assignTargets: async (draft, targets) => {
+      const read = () => model.sources.studio.getSnapshot().drafts.find((d) => d.id === draft.id);
+      const changed = () => new Error(domain("post")("The draft changed. Review it again."));
+      if (draft.submitted || draft.scheduledAt || draft.withdrawn || read()?.updatedAt !== draft.updatedAt) throw changed();
+      await cmds.update({ id: draft.id, targets });
+      const next = read();
+      if (!next || !sameData(next, { ...draft, targets, updatedAt: next.updatedAt })) throw changed();
+      return next;
+    },
     saveDraft: async (draft) => {
       const existing = model.sources.studio.getSnapshot().drafts.find((d) => d.id === draft.id);
       await cmds.update({
@@ -174,6 +186,10 @@ export function apply(ctx: Context): void {
           ...(video.height !== undefined ? { height: video.height } : {}),
           size: video.bytes.byteLength,
         });
+      }
+      if (file.type.startsWith("audio/")) {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        return cmds.uploadMedia({ bytes, mime: file.type, alt: file.name, origin: "local", size: bytes.byteLength });
       }
       const { bytes, mime } = await readFileBytes(file);
       const meta = probeImageMeta(bytes);
@@ -326,6 +342,7 @@ export function apply(ctx: Context): void {
           ...(Object.keys(slideTexts).length > 0 ? { slideTexts } : {}),
           ...(input.targets ? { targets: input.targets } : {}),
           ...(input.preferredLang ? { preferredLang: input.preferredLang } : {}),
+          ...(input.exactLang ? { exactLang: true } : {}),
         })
       ).id;
     },

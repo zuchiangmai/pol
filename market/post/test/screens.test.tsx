@@ -10,6 +10,7 @@ import { hookOf, standardKit } from "@pol/ui/testing";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
+import { shelfEntries } from "../src/client/content.ts";
 import type { SignInReturn } from "../src/client/sign-in.ts";
 import type {
   CreateDeckDraftInput,
@@ -134,6 +135,7 @@ async function draw(
   snapshot: PostSnapshot = SAMPLE,
   opts?: {
     readonly sub?: string;
+    readonly appSwitch?: boolean;
     readonly roles?: readonly string[];
     readonly resident?: boolean;
     readonly city?: Source<CityNow>;
@@ -191,7 +193,19 @@ async function draw(
           ),
           useFile: (cid) => (cid ? `blob:${cid}` : undefined),
         })}
-        sub={opts?.sub ?? ""}
+        {...(opts?.appSwitch
+          ? {
+              renderFactorySlot: (name, _props, options) =>
+                name === "city.switcher" ? (
+                  <button type="button" data-test-switch="">
+                    Post
+                  </button>
+                ) : (
+                  (options?.fallback ?? null)
+                ),
+            }
+          : {})}
+        sub={opts?.sub ?? "write"}
         useStudio={hookOf(studioCell)}
         useNames={hookOf(cell({ of: (did: string) => did.slice(-3) }))}
         useSignIn={hookOf(signIn)}
@@ -1594,4 +1608,87 @@ test("the article picker inserts a page past 24 and never substitutes a deck cov
   await vi.waitFor(() => expect(savedDrafts.at(-1)?.blocks?.find((b) => b.kind === "image")?.media?.cid).toBe("slide-28"));
   expect(box.querySelector(".ps-inline-tray")).toBeNull();
   act(() => root.unmount());
+});
+
+test("Post starts on content and can open a saved edition from its day without creating a duplicate", async () => {
+  const source = {
+    id: "a1",
+    ref: "talk~a1",
+    kind: "text",
+    source: "archive",
+    workKind: "recap",
+    title: "A quiet circle",
+    excerpt: "One chair",
+    eventTitle: "Roundtable",
+    eventRef: "talk",
+    eventStart: NOW,
+    tags: [],
+    at: NOW,
+    article: { workKey: "a1", kind: "recap", pages: 1, articles: [{ lang: "en", cid: "c1", size: 10 }] },
+  } satisfies NonNullable<PostSnapshot["archiveMaterials"]>[number];
+  const draft: PostDraft = {
+    ...SAMPLE.drafts[0]!,
+    title: "My saved version",
+    lang: "en",
+    editionSource: source.ref,
+    from: [source.ref],
+    event: "talk",
+    workKind: "recap",
+    format: "article",
+    blocks: [{ id: "b", kind: "paragraph", text: "My notes" }],
+  };
+  const { editionSource: _editionSource, ...synced } = draft;
+  const fromSync = { ...synced, id: "recap-abc-en", from: ["talk~slides", source.ref] };
+  expect(shelfEntries([fromSync], [source]).map((row) => row.id)).toEqual(["draft:recap-abc-en"]);
+  expect(shelfEntries([{ ...fromSync, lang: "ja" }], [source])).toHaveLength(2);
+  expect(shelfEntries([{ ...fromSync, event: "other" }], [source])).toHaveLength(2);
+  expect(shelfEntries([fromSync], [source, { ...source, ref: "talk~slides" }])).toHaveLength(3);
+  const { box, root, published, savedDrafts, deckConversions } = await draw(
+    [],
+    { ...SAMPLE, archiveMaterials: [source], drafts: [draft] },
+    { sub: "" },
+  );
+  try {
+    expect(box.querySelector(".ps-home")).not.toBeNull();
+    expect(box.querySelector(".ps-topbar-right .ps-primary-cta")).toBeNull();
+    expect(box.querySelectorAll(".ps-home-nav button")).toHaveLength(3);
+    expect(box.querySelectorAll(".ps-home-card")).toHaveLength(1);
+    expect(box.querySelector(".ps-home-card")?.textContent).toContain("My saved version");
+    await act(async () => box.querySelector<HTMLButtonElement>('[data-section="calendar"]')!.click());
+    await act(async () => box.querySelector<HTMLButtonElement>('.ps-month-grid [data-day="2026-11-25"]')!.click());
+    await act(async () => box.querySelector<HTMLButtonElement>(".ps-home-card")!.click());
+    expect(box.querySelector(".ps-home")).toBeNull();
+    expect(box.querySelector(".ps-studio-layout.is-article")).not.toBeNull();
+    expect(box.querySelector(".ps-mob-subnav, .ps-ed-distribute, .ps-topbar, .ps-entity-wrap")).toBeNull();
+    expect(box.querySelector(".ps-writing-tools")).not.toBeNull();
+    await act(async () => box.querySelector<HTMLButtonElement>(".ps-writing-head button")!.click());
+    expect(box.querySelector('.ps-home-nav [aria-current="page"]')?.getAttribute("data-section")).toBe("calendar");
+    expect(box.querySelector(".ps-month-grid [aria-pressed=true]")?.getAttribute("data-day")).toBe("2026-11-25");
+    expect(savedDrafts).toEqual([]);
+    expect(deckConversions).toEqual([]);
+    expect(published).toEqual([]);
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+test("the content rail uses one host app switcher and changes workspaces independently", async () => {
+  const { box, root, savedDrafts, published } = await draw([], WITH_ENTITIES, { sub: "", appSwitch: true });
+  try {
+    expect(box.querySelectorAll("[data-test-switch]")).toHaveLength(1);
+    expect(box.querySelector(".ps-home-brand, .v2bar")).toBeNull();
+    const select = box.querySelector<HTMLButtonElement>('.ps-home-rail [role="combobox"]')!;
+    expect(select).toBeTruthy();
+    await act(async () => select.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) => item.textContent === "Longevity");
+    expect(option).toBeTruthy();
+    await act(async () => option!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    expect(box.querySelector(".ps-workspace")?.textContent).toBe("Longevity");
+    expect(box.querySelectorAll(".ps-home-card")).toHaveLength(1);
+    expect(box.querySelector(".ps-home-card")?.textContent).toContain("长寿小组");
+    expect(savedDrafts).toEqual([]);
+    expect(published).toEqual([]);
+  } finally {
+    act(() => root.unmount());
+  }
 });
