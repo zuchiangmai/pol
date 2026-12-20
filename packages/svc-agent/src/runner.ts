@@ -3514,9 +3514,9 @@ export class AgentRunner {
       const extraFiles: SandboxStagedFile[] = [];
       if (needAttachmentStage) {
         for (const path of this.attachments.listFiles(job.id)) {
-          if (path.startsWith(".pol/")) continue;
+          if (path.startsWith(".pol/") || (comp.recapDirectory && bootstrap?.stagedFiles.some((f) => f.path === path))) continue;
           const bytes = this.attachments.readFile(job.id, path);
-          if (bytes) extraFiles.push({ path: prefixTeamPath(path), bytes, reuseIfUnchanged: importedArchive });
+          if (bytes) extraFiles.push({ path: prefixTeamPath(path), bytes, reuseIfUnchanged: importedArchive || !!comp.recapDirectory });
         }
       }
       for (const f of bootstrap?.stagedFiles ?? []) {
@@ -3583,7 +3583,7 @@ export class AgentRunner {
         turn.workspaceDirty = true;
         if (comp.isTeam) this.dirtySharedComputers.add(comp.computerKey);
       }
-      this.stagedBotKeys.add(stageKey);
+      if (!comp.recapDirectory) this.stagedBotKeys.add(stageKey);
       this.liveSandboxSessions.add(comp.sessionId);
     });
     const current = this.pendingBootstraps.get(job.id);
@@ -3795,7 +3795,8 @@ export class AgentRunner {
       ...(speechChanged ? ["recording or transcript"] : []),
       ...(source && JSON.stringify(source.pictures) !== JSON.stringify(next.pictures) ? ["slides or photos"] : []),
     ];
-    if (this.liveSandboxSessions.has(job.id)) {
+    const comp = this.resolveComputerContext(job);
+    if (!comp.isTeam && this.liveSandboxSessions.has(job.id)) {
       const sandbox = this.getSandbox();
       if (!sandbox?.closeSession) throw new AgentInterruption("materials");
       await sandbox.closeSession(job.id);
@@ -3821,12 +3822,15 @@ export class AgentRunner {
             !siblingEdition(trigger, this.store.recapTrigger(h.job)),
         );
       if (duplicate) throw new AgentInterruption("materials", "Another draft already uses the updated event materials.");
+      const retired: string[] = [];
       for (const path of this.attachments.listFiles(job.id)) {
         if (
-          (/^inputs\/(?:visual-\d+|slide-\d+-\d+)\./.test(path) && !stagedFiles.some((f) => f.path === path)) ||
+          (/^inputs\/(?:(?:visual-\d+|slide-\d+-\d+)\.(?:png|jpe?g|webp|gif)|deck\.(?:pdf|pptx))$/.test(path) &&
+            !stagedFiles.some((f) => f.path === path)) ||
           (speechChanged && /^inputs\/(?:recap-audio-\d+-\d+\.json|recap-captions\.json|recording\.txt)$/.test(path))
         ) {
           this.attachments.removeFile(job.id, path);
+          if (comp.recapDirectory) retired.push(posix.join(comp.recapDirectory, path));
         }
       }
       this.attachments.stageFiles(job.id, stagedFiles);
@@ -3840,7 +3844,17 @@ export class AgentRunner {
       this.store.appendEvent(job.id, "routine", { ...payload, waitingFor: undefined, recap: next }, at);
       this.store.selectWorkspace(job.id, 0);
       this.store.updateJob(job.id, { conversationId: null, beginTurn: true, ask, deliverables: [], plan: [], updatedAt: at });
-      this.pendingBootstraps.delete(job.id);
+      if (comp.recapDirectory) {
+        this.pendingBootstraps.set(job.id, {
+          stagedFiles: stagedFiles.map((file) => ({
+            ...file,
+            reuseIfUnchanged: true,
+            ...(file.path === "inputs/session.json" && retired.length ? { clearDirs: retired } : {}),
+          })),
+          turnAttachments: [],
+          inlineImages: [],
+        });
+      } else this.pendingBootstraps.delete(job.id);
       this.store.turnEnvelopes.deleteJob(job.id);
     });
     return { source: next, changes: changes.join(", ") || "event or source details" };
@@ -6203,8 +6217,9 @@ export class AgentRunner {
         });
         await this.scheduleRetry(job.id, at + 60_000, undefined, item.bgTriggers);
         this.pendingBootstraps.delete(job.id);
-        const errSessionId = activeTurn.sandboxSessionId ?? this.resolveComputerContext(job).sessionId;
-        if (this.liveSandboxSessions.has(errSessionId) && !this.hasOtherActiveSessionUser(errSessionId, job.id)) {
+        const comp = this.resolveComputerContext(job);
+        const errSessionId = activeTurn.sandboxSessionId ?? comp.sessionId;
+        if (!comp.isTeam && this.liveSandboxSessions.has(errSessionId) && !this.hasOtherActiveSessionUser(errSessionId, job.id)) {
           await this.getSandbox()
             ?.closeSession?.(errSessionId)
             .then(() => this.liveSandboxSessions.delete(errSessionId))
