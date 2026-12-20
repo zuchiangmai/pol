@@ -5209,9 +5209,10 @@ export class AgentRunner {
 
   get(asker: string, jobId: string, after = 0) {
     const job = this.requireAccessible(asker, jobId);
-    const cursor = Math.max(0, Math.trunc(after));
-    if (job.state === "running" && !job.textRef && this.store.maxEventSeq(jobId) <= cursor) return this.store.transcript(job, cursor);
-    return this.store.persist().then(() => this.store.transcript(this.requireAccessible(asker, jobId), cursor));
+    return this.store.transcript(job, Math.max(0, Math.trunc(after))).then((frame) => {
+      this.requireAccessible(asker, jobId);
+      return frame;
+    });
   }
 
   list(asker: string, limit = 20, requestedOwner?: string, bot?: string): readonly AgentJobRow[] {

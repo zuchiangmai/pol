@@ -340,6 +340,70 @@ test("a subscription catches up by cursor after disconnect, folds writes and sto
   expect((await resumed.next()).done).toBe(true);
 });
 
+test("get and watch publish the captured Pi commit even while a later append is held", async () => {
+  const h = await mount(workspace());
+  const {
+    job: { id: job },
+  } = h.store.createJob({ city, asker, slot: "main", think: false, ask: "First", now: 1 });
+  const ctx = { asker, to: city };
+  const db = await h.store.openDurableStorage();
+  const commit = db.commit.bind(db);
+  let releaseFirst!: () => void;
+  let releaseSecond!: () => void;
+  const gates = [
+    new Promise<void>((done) => {
+      releaseFirst = done;
+    }),
+    new Promise<void>((done) => {
+      releaseSecond = done;
+    }),
+  ];
+  db.commit = async (...args) => {
+    await gates.shift();
+    return commit(...args);
+  };
+  const cancel = new AbortController();
+  try {
+    h.store.appendEvent(job, "user", { text: "Second" }, 2);
+    const viewer = h.provider.watch?.("get", { job, after: 1 }, ctx, cancel.signal)[Symbol.asyncIterator]();
+    if (!viewer) throw new Error("Missing task stream");
+    const watch = viewer.next();
+    const get = h.provider.call("get", { job, after: 1 }, ctx);
+    await new Promise((done) => setImmediate(done));
+    h.store.transaction(() => {
+      h.store.appendEvent(job, "user", { text: "Third" }, 3);
+      h.store.updateJob(job, { state: "running", updatedAt: 3 });
+    });
+    const early: string[] = [];
+    const list = h.provider.call("list", {}, ctx).then((frame) => {
+      early.push("list");
+      return frame;
+    });
+    const empty = h.provider.call("get", { job, after: 3 }, ctx).then((frame) => {
+      early.push("get");
+      return frame;
+    });
+    releaseFirst();
+    const first = [await get, (await watch).value];
+    await new Promise((done) => setImmediate(done));
+    expect({ first, early }).toMatchObject({
+      first: Array(2).fill({ state: "queued", events: [{ seq: 2 }] }),
+      early: [],
+    });
+    releaseSecond();
+    expect(await list).toMatchObject({ jobs: [{ state: "running" }] });
+    expect(await empty).toMatchObject({ state: "running", events: [] });
+    expect((await viewer.next()).value).toMatchObject({ state: "running", events: [{ seq: 3 }] });
+    await viewer.return?.();
+  } finally {
+    releaseFirst();
+    releaseSecond();
+    cancel.abort();
+    await h.store.persist();
+    db.commit = commit;
+  }
+});
+
 test("two open devices receive the same approval decision without refreshing the conversation", async () => {
   const h = await memoryChat();
   const pending = await h.propose("Use a question", { action: "save", kind: "article", text: "Open with a question." });

@@ -988,8 +988,9 @@ export class AgentStore {
     return this.controls.home(id);
   }
 
-  transcript(job: AgentJobRow, after = 0) {
-    return readTranscript(job, this.eventsAfter(job.id, after), () => this.openDurableStorage());
+  async transcript(job: AgentJobRow, after = 0) {
+    const events = this.eventsAfter(job.id, after);
+    return readTranscript(job, events, await this.openDurableStorage());
   }
 
   async draftAttempts(jobId: string) {
@@ -1000,7 +1001,7 @@ export class AgentStore {
       .slice(events.findLastIndex((e) => e.kind === "routine") + 1)
       .filter((e) => e.kind === "tool_call" && JSON.parse(e.data).tool === "deliver_draft");
     const { textRef, ...meta } = job;
-    return (await readTranscript(meta, rows, () => this.openDurableStorage())).events;
+    return (await readTranscript(meta, rows, await this.openDurableStorage())).events;
   }
 
   onChange(jobId: string, fn: () => void): () => void {

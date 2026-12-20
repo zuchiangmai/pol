@@ -472,6 +472,7 @@ export function agentProvider(opts: AgentProviderOptions): {
           recap,
           job.state === "done" ? "history" : "delivery",
         )));
+    checkDelegation(ctx, job.id);
     const draftText = runner.getLiveDraft(job.id);
     const botHead = job.bot !== undefined ? opts.store.getBotHead(opts.city, job.owner, job.bot) : undefined;
     return {
@@ -628,6 +629,7 @@ export function agentProvider(opts: AgentProviderOptions): {
       async list(input, ctx) {
         const asker = requireAsker(ctx.asker);
         const jobs = runner.list(asker, input.limit === undefined ? 20 : Number(input.limit), input.owner, input.bot);
+        await opts.store.persist();
         return {
           jobs: jobs
             .filter((job) => (ctx.holder === undefined && ctx.cap === undefined) || (job.holder === ctx.holder && job.cap === ctx.cap))
@@ -656,6 +658,8 @@ export function agentProvider(opts: AgentProviderOptions): {
         const asker = requireAsker(ctx.asker);
         checkDelegation(ctx, input.job);
         const res = runner.checkpointsList(asker, input.job);
+        await opts.store.persist();
+        checkDelegation(ctx, input.job);
         return {
           job: res.job,
           checkpoints: res.checkpoints.map(({ seq, label, createdAt, bytes }) => ({ seq, label, createdAt, bytes })),
@@ -693,6 +697,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         const memoryCount = opts.store.countMemories(opts.city, owner, bot);
         const routineCount = opts.store.countRoutines(opts.city, owner, bot);
         const updatedAt = head?.updatedAt ?? homeJob?.updatedAt;
+        await opts.store.persist();
         return {
           bot,
           owner,
@@ -730,6 +735,7 @@ export function agentProvider(opts: AgentProviderOptions): {
             updatedAt,
           };
         });
+        await opts.store.persist();
         return { bots };
       },
       async "roster-read"(_input, ctx) {

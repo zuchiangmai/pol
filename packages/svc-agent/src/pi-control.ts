@@ -206,10 +206,9 @@ export function createControl(storage: Storage, session: Session) {
         throw new Error("Missing or mismatched legacy Pi conversation.");
     };
     if (home !== undefined) await verifyOwner(home, false);
-    const open = async () => storage;
-    await readTranscript(job, history, open);
+    await readTranscript(job, history, storage);
     for (const { state: checkpoint } of state.checkpoints) {
-      if (checkpoint.textRef) await readTranscript({ ...job, textRef: checkpoint.textRef }, [], open);
+      if (checkpoint.textRef) await readTranscript({ ...job, textRef: checkpoint.textRef }, [], storage);
       if (checkpoint.entryId === undefined) continue;
       if (!isTextRef(checkpoint)) throw new Error("Invalid legacy Pi checkpoint.");
       const { conversationId, entryId } = checkpoint;

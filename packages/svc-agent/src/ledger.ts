@@ -72,7 +72,7 @@ function assistant(entry: EntryRecord): AssistantMessage {
 export async function readTranscript(
   job: AgentJobRow,
   rows: readonly AgentEventRow[],
-  open: () => Promise<Storage>,
+  storage: Storage,
 ): Promise<{ job: AgentJobRow; events: AgentEventRow[] }> {
   let authorized: ConversationId | undefined;
   let last: EntryRecord | undefined;
@@ -80,7 +80,6 @@ export async function readTranscript(
     if (!isTextRef(ref)) throw new SvcFailure("bad", "Invalid conversation reference.");
     const { conversationId, entryId } = ref;
     if (authorized === conversationId && last?.id === entryId) return last;
-    const storage = await open();
     if (authorized !== conversationId) {
       const record = await storage.findDocument(
         { kind: PolSessionMetaDoc.definition.kind, scope: { kind: "conversation", conversationId } },
