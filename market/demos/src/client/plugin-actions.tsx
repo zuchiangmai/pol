@@ -138,6 +138,7 @@ function actionForm(
     ? Object.keys(declaration.fields).filter((key) => required.has(key) || ["end", "place", "answers"].includes(key))
     : Object.keys(properties);
   const order = new Set([...(hints.size ? hints.keys() : defaults), ...Object.keys(values), ...required]);
+  if (declaration?.action === "publish" && hintsByKey?.scope?.control === "slots") order.add("scope");
   if (formHint && def) order.add(formHint[0]);
   if (order.has("start") && hintsByKey?.end?.after === "start") order.add("end");
   if (attachment) order.add(attachment[0]);
@@ -758,6 +759,28 @@ function ActionProposal({
                           onChange={(e) => update(e.target.value)}
                         />
                       </div>
+                    );
+                  }
+                  if (key === "scope" && declaration?.action === "publish" && rule?.control === "slots") {
+                    const labels = new Map([
+                      ["public", t("Public")],
+                      ["polis", t("Residents only")],
+                      ["link", t("Anyone with the link")],
+                    ]);
+                    return (
+                      <GeneratedField
+                        key={key}
+                        className="dm-schema-field dm-audience"
+                        field={{
+                          type: "slots",
+                          label: t("Visibility"),
+                          required: true,
+                          options: choices.map((value) => ({ value, label: labels.get(value) ?? value })),
+                        }}
+                        value={value === undefined ? "public" : text}
+                        invalid={!valid}
+                        onChange={update}
+                      />
                     );
                   }
                   if (rule?.control === "file")
