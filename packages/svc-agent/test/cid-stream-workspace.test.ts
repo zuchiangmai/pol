@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { Storage } from "@pol/host";
+import { madeBlobs, Storage } from "@pol/host";
 import { KeyState, memoryQuota } from "@pol/svc-kit";
 import { bodyCid, Cid, encode, RAW, randomSecretKey, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
 import { afterEach, expect, test } from "vitest";
@@ -73,14 +73,12 @@ test("large workspace materials are externalized by Zu RAW CID instead of stuffe
   await seedRecordWithBlob(storage, CITY, "arc/file", "talk-deck", { title: "Circadian Talk" }, deckBytes);
 
   const generatedMedia = new Uint8Array(randomBytes(180_000));
-  const keptBlobs = new Map<string, Uint8Array>();
+  const blobs = madeBlobs(storage, "agent");
+  const keptBlobs = new Set<string>();
   const keepBlob = (bytes: Uint8Array) => {
-    const cid = Cid.of(RAW, bytes);
-    const p = join(storage.root, "blobs", Buffer.from(cid.digest.subarray(0, 1)).toString("hex"), cid.toString());
-    mkdirSync(dirname(p), { recursive: true });
-    writeFileSync(p, bytes);
-    keptBlobs.set(cid.toString(), new Uint8Array(bytes));
-    return { cid: cid.toString(), size: bytes.byteLength };
+    const cid = blobs.put(bytes, 1).toString();
+    keptBlobs.add(cid);
+    return { cid, size: bytes.byteLength };
   };
 
   const vm = createPiVm(join(root, "vms"));
@@ -150,6 +148,12 @@ test("large workspace materials are externalized by Zu RAW CID instead of stuffe
   expect(ckptBytes.byteLength).toBeLessThan(32_768);
   expect(keptBlobs.has(Cid.of(RAW, deckBytes).toString())).toBe(false);
   expect(keptBlobs.has(Cid.of(RAW, generatedMedia).toString())).toBe(true);
+
+  const expired = blobs.put(randomBytes(96), 1);
+  const reopened = new LocalDiskCheckpointStore(root);
+  blobs.sweep(2, () => reopened.retainedBlobs());
+  expect(blobs.has(expired)).toBe(false);
+  expect(blobs.has(Cid.of(RAW, generatedMedia))).toBe(true);
 
   const rawBeforeRestore = vm.rawCommands.length;
   runner.say(ALICE, started.job, "Can you see the recording and deck now?");

@@ -880,13 +880,14 @@ function parseCidManifestJson(raw: string): WorkspaceCidFileEntry[] {
   );
 }
 
-function extractArchiveCidRefs(archiveBytes: Uint8Array): Set<string> {
+export function extractArchiveCidRefs(archiveBytes: Uint8Array, strict = false): Set<string> {
   const cids = new Set<string>();
   try {
     const { manifestJson } = decompressAndInspectTarZst(archiveBytes);
     if (!manifestJson) return cids;
     for (const item of parseCidManifestJson(manifestJson)) cids.add(item.cid);
-  } catch {
+  } catch (error) {
+    if (strict) throw error;
     return cids;
   }
   return cids;
