@@ -162,6 +162,7 @@ test("only the explicitly bound current primary may speak using the supplied evi
   f.service.submit({ ...work, replyTo });
   await f.runner.drain();
   const req = f.chat.mock.calls[0]?.[0];
+  expect(req?.slot).toBe("assistant");
   expect(req?.tools).toBeUndefined();
   expect(req?.messages).toHaveLength(2);
   expect(req?.messages[1]?.content).toBe(work.prompt);
@@ -204,16 +205,29 @@ test("stop prevents late delivery and leaves unsettled costs visible", async () 
   await vi.waitFor(() => expect(f.chat).toHaveBeenCalledTimes(1));
   const { tasks } = await f.store.runtime.harness.inspect(BACKGROUND_CONTEXT);
   const task = tasks.find(({ record }) => record.kind === "pol.city-work");
-  expect(task?.record.input).toEqual({ job: ticket.job });
-  expect(f.chat.mock.calls[0]?.[0].slot).toBe("operations");
   expect(f.service.get(work.requestId)?.held).toBeGreaterThan(0);
   expect(f.service.stop(work.requestId)?.state).toBe("stopped");
   expect(f.chat.mock.calls[0]?.[0].signal?.aborted).toBe(true);
   gate.resolve("Too late");
   await f.runner.drain();
+  expect(task?.record.input).toEqual({ job: ticket.job });
+  expect(f.chat.mock.calls[0]?.[0].slot).toBe("operations");
   expect(f.service.submit(work)).toMatchObject({ state: "stopped", text: "", unresolved: 1 });
   expect(f.service.get(work.requestId)?.pending).toBeGreaterThan(0);
   expect((await f.store.runtime.harness.inspect(BACKGROUND_CONTEXT)).tasks).toEqual([]);
+  expect(f.chat).toHaveBeenCalledTimes(1);
+});
+
+test("a failed public Pi task does not retry the provider on a duplicate request or restart", async () => {
+  const f = await fixture(async () => {
+    throw new Error("Provider unavailable");
+  });
+  const ticket = f.service.submit(work);
+  await f.runner.drain();
+  const failed = f.service.get(work.requestId);
+  expect(failed).toMatchObject({ job: ticket.job, state: "failed", text: "" });
+  const reopened = await f.restart();
+  expect(reopened.service.submit(work)).toEqual(failed);
   expect(f.chat).toHaveBeenCalledTimes(1);
 });
 

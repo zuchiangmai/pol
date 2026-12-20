@@ -116,7 +116,7 @@ import {
 } from "./pi-models.ts";
 import { PluginAgentTool } from "./plugin-tools.ts";
 import { canClip } from "./recap-audio.ts";
-import { inputTransfer, prepareRecapDeck, type RecapDeck, recapWorkspace } from "./recap-deck.ts";
+import { inputTransfer, prepareRecapDeck, type RecapDeck, recapTransferTimeout, recapWorkspace } from "./recap-deck.ts";
 import { IncompleteRecording } from "./recap-delivery.ts";
 import {
   inspectRecapWait,
@@ -2921,7 +2921,7 @@ export class AgentRunner {
 
   private async importSandboxWorkspace(
     sandbox: SandboxBackend,
-    job: AgentJobRow,
+    job: Pick<AgentJobRow, "id" | "asker" | "owner" | "city" | "holder" | "cap">,
     archive: Uint8Array,
     timeoutMs: number,
     signal: AbortSignal | undefined,
@@ -2955,7 +2955,9 @@ export class AgentRunner {
     } finally {
       if (ticket) this.transfers?.revokeToken(ticket.token);
     }
-    await sandbox.importWorkspace(sessionId, disk, timeoutMs, signal, allowNet, undefined, targetSubdir, merge);
+    const transferMs =
+      allowNet === false && this.store.recap(job.id)?.presentationFile ? recapTransferTimeout(disk.byteLength, timeoutMs) : timeoutMs;
+    await sandbox.importWorkspace(sessionId, disk, timeoutMs, signal, allowNet, undefined, targetSubdir, merge, transferMs);
   }
 
   private sharesBotWorkspace(job: AgentJobRow): boolean {
