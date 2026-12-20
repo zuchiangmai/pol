@@ -523,6 +523,7 @@ function Workspace(props: DemosProps): ReactNode {
             <AgentRosterDock
               onResize={setDockWidth}
               onConnectApps={() => uiActions.setConnectorsOpen(true)}
+              onCityWork={work.showWork}
               groupChats={
                 <>
                   {work.menu}

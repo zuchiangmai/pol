@@ -565,7 +565,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       },
     }),
     workInbox: cmd({
-      doc: "Read city work chats assigned to the signed-in coordinator.",
+      doc: "Read public agent progress, event handoffs and the coordinator’s own work chats.",
       effect: "read",
       args: s.object({ cityId: s.text(256) }),
       ret: inbox,

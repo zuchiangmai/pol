@@ -70,10 +70,35 @@ async function setup(search: string) {
             consent: false,
             coordinators: [me],
             methods: [{ ...args, id: "method", contributor: me }],
-            agents: [],
+            agents: [{ id: "slides", name: "Slides", status: "active" }],
+            editorial: [
+              {
+                event: "older + event",
+                title: "First talk",
+                owner: me,
+                assignment: "needs_slides",
+                replay: "ready",
+                href: "/archive/e/talk",
+                canOpen: true,
+                updatedAt: 2,
+              },
+              {
+                event: "other",
+                title: "Another talk",
+                owner: "other",
+                assignment: "writing",
+                replay: "processing",
+                href: "//unsafe",
+                canOpen: true,
+                updatedAt: 3,
+              },
+            ],
             tasks: [
               {
                 id: "t",
+                agentId: "slides",
+                stage: "Check sources",
+                updatedAt: 4,
                 roomId: "r",
                 owner: me,
                 title: "Compare slides",
@@ -170,4 +195,35 @@ test("a personal skill can run privately, pause and share the reviewed copy with
       },
     ]),
   );
+});
+
+test("city work shows the current agent and both editorial stages in Demos", async () => {
+  const { button } = await setup("?work=1");
+  await vi.waitFor(() => expect(button("City Board")).toBeDefined());
+  for (const label of [
+    "First talk",
+    "Replay agent",
+    "Assigning editor",
+    "Slides needed",
+    "Preparing draft",
+    "Check sources",
+    "Asking an assistant",
+  ])
+    expect(document.body.textContent).toContain(label);
+});
+
+test("a board event link focuses that event without opening a different conversation", async () => {
+  await setup("?work=1&eventRef=older%20%2B%20event");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("First talk"));
+  expect(document.body.textContent).toContain("Slides needed");
+  expect(document.body.textContent).not.toContain("Another talk");
+});
+
+test("stopping assigned work in Demos needs confirmation for the current revision", async () => {
+  const { calls, click } = await setup("?room=r");
+  await click("Stop Task");
+  expect(calls).toHaveLength(0);
+  expect(document.body.textContent).toContain("Stop this task without changing the recording?");
+  await click("Confirm Stop");
+  expect(calls).toMatchObject([{ action: "defer", id: "t", revision: 4, confirmed: true }]);
 });

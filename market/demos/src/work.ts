@@ -42,6 +42,28 @@ export const workIntent = s.object({
 });
 export type WorkIntent = Infer<typeof workIntent>;
 export const inbox = s.object({
+  tasks: s.array(
+    s.object({
+      id: s.text(128),
+      title: s.string(),
+      agent: s.string(),
+      stage: s.string(),
+      status: s.string(),
+      updatedAt: s.int(),
+      mine: s.boolean(),
+    }),
+  ),
+  editorial: s.array(
+    s.object({
+      event: s.string(),
+      title: s.string(),
+      href: s.string(),
+      replay: s.string(),
+      assignment: s.string(),
+      canOpen: s.boolean(),
+      updatedAt: s.int(),
+    }),
+  ),
   primary: s.string(),
   consent: s.boolean(),
   coordinators: s.array(s.string()),
@@ -349,7 +371,30 @@ export function createWork(
     });
     return {
       ok: true,
-      data: { items, primary: board.primary, consent: board.consent, coordinators: board.coordinators.filter((c) => c !== board.me) },
+      data: {
+        items,
+        primary: board.primary,
+        consent: board.consent,
+        coordinators: board.coordinators.filter((c) => c !== board.me),
+        tasks: board.tasks.map((task) => ({
+          id: task.id,
+          title: task.title,
+          agent: board.agents.find((agent) => agent.id === task.agentId)?.name ?? task.agentId,
+          stage: task.stage,
+          status: task.status,
+          updatedAt: Number(task.updatedAt),
+          mine: task.owner === board.me,
+        })),
+        editorial: board.editorial.map((item) => ({
+          event: item.event,
+          title: item.title,
+          href: item.href.startsWith("/archive/") && !item.href.includes("\\") ? item.href : "",
+          replay: item.replay,
+          assignment: item.assignment,
+          updatedAt: Number(item.updatedAt),
+          canOpen: item.canOpen && item.owner === board.me,
+        })),
+      },
     };
   }
   return { skills, edit, dismiss, share, workInbox };

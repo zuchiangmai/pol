@@ -24,7 +24,29 @@ function setup() {
             primary: "one",
             consent: false,
             coordinators: [me],
-            agents: [],
+            agents: [{ id: "slides", name: "Slides", status: "active" }],
+            editorial: [
+              {
+                event: "older + event",
+                title: "First talk",
+                owner: me,
+                assignment: "needs_slides",
+                replay: "ready",
+                href: "/archive/e/talk",
+                canOpen: true,
+                updatedAt: 2,
+              },
+              {
+                event: "other",
+                title: "Another talk",
+                owner: "other",
+                assignment: "writing",
+                replay: "processing",
+                href: "//unsafe",
+                canOpen: true,
+                updatedAt: 3,
+              },
+            ],
             methods: [{ ...args, id: "method", contributor: me }],
             rules: [],
             materials: [],
@@ -40,7 +62,20 @@ function setup() {
               },
               { id: "private", owner: "else", taskId: "t", messages: [] },
             ],
-            tasks: [{ id: "t", roomId: "r", title: "Slides", owner: me, revision: 2, summary: "Check charts", status: "consulting" }],
+            tasks: [
+              {
+                id: "t",
+                agentId: "slides",
+                stage: "Check sources",
+                updatedAt: 4,
+                roomId: "r",
+                title: "Slides",
+                owner: me,
+                revision: 2,
+                summary: "Check charts",
+                status: "consulting",
+              },
+            ],
           },
         };
       },
@@ -92,6 +127,16 @@ test("work chats only return the current owner’s rooms and send a human decisi
   expect((await commands.workInbox.run({ cityId: "different" })).ok).toBe(false);
   const inbox = await commands.workInbox.run({ cityId: city });
   expect(inbox).toMatchObject({ ok: true, data: { items: [{ id: "r", taskId: "t", revision: 2 }] } });
+  expect(inbox).toMatchObject({
+    ok: true,
+    data: {
+      tasks: [{ id: "t", agent: "Slides", stage: "Check sources", status: "consulting" }],
+      editorial: [
+        { event: "older + event", canOpen: true, href: "/archive/e/talk" },
+        { event: "other", canOpen: false, href: "" },
+      ],
+    },
+  });
   expect((await commands.workDecision.run({ action: "approve", id: "t", revision: 2, confirmed: false })).ok).toBe(false);
   expect((await commands.workDecision.run({ action: "reply", id: "t", revision: 2, confirmed: true, text: "Ask the host" })).ok).toBe(true);
   expect(calls).toEqual([{ action: "reply", id: "t", text: "Ask the host", revision: 2, confirmed: true, requestId: expect.any(String) }]);

@@ -31,25 +31,29 @@ export function editorialEvent(task: DemosTaskDetail) {
   return cityArticle(trigger.data)?.event;
 }
 
-export function assignedRecaps(tasks: readonly DemosTaskDetail[], owner: string, bot: string) {
-  const latest = new Map<string, { title: string; href: string; updated: number }>();
+export function assignedRecaps(tasks: readonly DemosTaskDetail[], owner: string, bot: string, eventRef = "") {
+  const latest = new Map<string, { event: string; title: string; href: string; updated: number }>();
   if (!owner || !bot) return [];
   for (const task of tasks) {
     if (task.owner !== owner || task.bot !== bot || task.accessError) continue;
     const event = editorialEvent(task);
-    if (!event || (latest.get(event)?.updated ?? -1) >= task.updatedAt) continue;
+    if (!event || (eventRef && eventRef !== event)) continue;
+    const key = eventRef ? task.job : event;
+    if ((latest.get(key)?.updated ?? -1) >= task.updatedAt) continue;
     const item = task.events.findLast((e) => e.kind === "routine");
     const title = item && parseBodyJson(item.data)?.eventTitle;
     if (typeof title !== "string" || !title.trim()) continue;
     const row = projectChat(task, [task]).rows.at(-1);
     if (!row) continue;
-    latest.set(event, {
+    latest.set(key, {
+      event,
       title: title.slice(0, 120),
       href: `/demos?bot=${encodeURIComponent(bot)}&message=${encodeURIComponent(row.key)}`,
       updated: task.updatedAt,
     });
   }
-  return [...latest.values()].sort((a, b) => b.updated - a.updated).slice(0, 12);
+  const rows = [...latest.values()].sort((a, b) => b.updated - a.updated);
+  return eventRef ? rows : rows.slice(0, 12);
 }
 
 export function inChat(task: DemosTaskDetail): boolean | undefined {

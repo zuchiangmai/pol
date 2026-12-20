@@ -4,6 +4,7 @@ export { recordCodeMap, recordSlug, resolveRecordSlug, shortCodeOfId, titleSlug 
 export * from "./agent-ui.ts";
 export * from "./assistant-roster.ts";
 export * from "./camera-photo.ts";
+export * from "./city-work.ts";
 export * from "./commands.ts";
 export * from "./context.ts";
 export * from "./interaction.ts";

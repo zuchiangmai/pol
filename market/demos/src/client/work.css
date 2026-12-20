@@ -9,3 +9,11 @@
 .dm-work-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .dm-work-item{display:flex;gap:12px;align-items:center;justify-content:space-between;background:none;color:inherit;padding:10px 0;border:0;border-bottom:1px solid var(--ui-line);font:inherit;cursor:pointer;text-align:start}
 .dm-work-item span{color:var(--ui-accent)}
+.dm-work-links,.dm-work-feed dl div{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.dm-work-feed,.dm-work-feed dl,.dm-work-task{display:grid;gap:8px;min-width:0;margin:0}
+.dm-work-feed dl{font-size:.92em}
+.dm-work-feed dt{color:var(--ui-muted)}
+.dm-work-feed dd{margin:0;text-align:end;font-weight:500}
+.dm-work-attention{color:var(--ui-accent);font-size:.9em}
+.dm-work-task{background:none;border:0;padding:0;color:inherit;font:inherit;text-align:start;cursor:pointer}
+.dm-work-task span:last-child{color:var(--ui-accent)}

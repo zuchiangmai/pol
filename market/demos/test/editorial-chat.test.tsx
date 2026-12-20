@@ -143,3 +143,16 @@ test("city work links to the existing assignment of this host's primary assistan
   expect(JSON.stringify(list)).not.toContain(ask);
   expect(assignedRecaps([task], "other", "pol")).toEqual([]);
 });
+
+test("an older assignment is reachable by exact event before applying the recent conversations limit", () => {
+  const newer = Array.from({ length: 15 }, (_, i) => ({
+    ...task,
+    job: "later" + i,
+    updatedAt: 3000 + i,
+    events: [first, row(2, "routine", { ...trigger, waitingFor: { event: "new" + i, status: "missing_recording" } })],
+  }));
+  const tasks = [...newer, task, { ...task, owner: "else", job: "private", updatedAt: 8000 }];
+  expect(assignedRecaps(tasks, owner, "pol")).toHaveLength(12);
+  expect(assignedRecaps(tasks, owner, "pol", event)).toEqual(assignedRecaps([task], owner, "pol"));
+  expect(assignedRecaps(tasks, owner, "pol", "absent")).toEqual([]);
+});

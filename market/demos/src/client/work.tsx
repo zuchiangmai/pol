@@ -1,14 +1,14 @@
 import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { useEffect, useRef, useState } from "react";
-import { assignedRecaps } from "../chat.ts";
 import type { DemosSnapshot } from "../model.ts";
 import type { WorkInbox, WorkIntent } from "../work.ts";
 import type { DemosProps } from "./shared.ts";
+import { WorkProgress } from "./work-progress.tsx";
 import { PrivateSkills, type SkillsFace } from "./work-skills.tsx";
 import "./work.css";
 
-type Panel = { kind: "skills" } | { kind: "work"; room: string };
+type Panel = { kind: "skills" } | { kind: "work"; room: string; eventRef?: string };
 type WorkFace = SkillsFace & Pick<DemosProps, "work" | "actions" | "home" | "configure">;
 type WorkProps = { panel: Panel; snap: DemosSnapshot; props: WorkFace; close: () => void };
 type Decision = WorkIntent["action"];
@@ -30,7 +30,7 @@ export function useWorkPanel(props: WorkFace, snap: DemosSnapshot, ready: boolea
     }
     const params = new URLSearchParams(search);
     const room = params.get("room");
-    if (room || params.get("work") === "1") setPanel({ kind: "work", room: room ?? "" });
+    if (room || params.get("work") === "1") setPanel({ kind: "work", room: room ?? "", eventRef: params.get("eventRef") ?? "" });
     else if (params.get("skills") === "1") setPanel({ kind: "skills" });
     else setPanel(undefined);
   }, [active, search]);
@@ -54,7 +54,13 @@ export function useWorkPanel(props: WorkFace, snap: DemosSnapshot, ready: boolea
   );
   const dialog =
     panel?.kind === "work" ? (
-      <WorkChats key={JSON.stringify([snap.city, snap.me, panel.room])} panel={panel} props={props} snap={snap} close={close} />
+      <WorkChats
+        key={JSON.stringify([snap.city, snap.me, panel.room, panel.eventRef])}
+        panel={panel}
+        props={props}
+        snap={snap}
+        close={close}
+      />
     ) : panel?.kind === "skills" ? (
       <PrivateSkills
         key={JSON.stringify([snap.city, snap.me, snap.activeBot.id, snap.learning?.current])}
@@ -64,7 +70,7 @@ export function useWorkPanel(props: WorkFace, snap: DemosSnapshot, ready: boolea
         close={close}
       />
     ) : null;
-  return { menu, dialog };
+  return { menu, dialog, showWork: () => open({ kind: "work", room: "" }) };
 }
 
 function WorkChats({ panel, snap, props, close }: WorkProps) {
@@ -86,8 +92,10 @@ function WorkChats({ panel, snap, props, close }: WorkProps) {
       const request = ++generation.current;
       const result = await refresh({ cityId }).catch(() => undefined);
       if (!live || request !== generation.current) return;
-      if (result?.ok) setData(result.data);
-      else {
+      if (result?.ok) {
+        setData(result.data);
+        setError("");
+      } else {
         setData(undefined);
         setError(t("Couldn’t open city work. Try again."));
       }
@@ -150,7 +158,7 @@ function WorkChats({ panel, snap, props, close }: WorkProps) {
     setNext("");
     setError("");
   };
-  const assigned = !picked && primary && snap.me ? assignedRecaps(snap.libraryTasks, snap.me, primary.id) : [];
+  const eventRef = panel.kind === "work" ? (panel.eventRef ?? "") : "";
   const stamp = room ? JSON.stringify([room.id, room.revision]) : "";
   return (
     <Sheet
@@ -173,42 +181,36 @@ function WorkChats({ panel, snap, props, close }: WorkProps) {
           !error && <p role="status">{t("Loading…")}</p>
         ) : !picked ? (
           <>
-            <section>
-              <strong>{t("Main Assistant")}</strong>
-              {primary ? (
-                <>
-                  <span>{primary.name}</span>
-                  <label className="dm-work-toggle">
-                    <input type="checkbox" disabled={busy} checked={data.consent} onChange={() => void send("consent")} />
-                    {t("Allow replies using public task materials. The city pays for these replies.")}
-                  </label>
-                </>
-              ) : snap.bots.length > 0 ? (
-                <Button disabled={busy} onClick={() => void choose()}>
-                  {t("Set {name} as Main", { name: snap.activeBot.name })}
-                </Button>
-              ) : (
-                <p>{t("Choose a main assistant first.")}</p>
-              )}
-            </section>
-            {assigned.length > 0 && (
-              <section>
-                <strong>{t("Event Recaps")}</strong>
-                {assigned.map((item) => (
-                  <button type="button" key={item.href} className="dm-work-item" onClick={() => go(item.href)}>
+            <WorkProgress data={data} snap={snap} eventRef={eventRef} go={go} t={t} />
+            {!eventRef && (
+              <>
+                <section>
+                  <strong>{t("Main Assistant")}</strong>
+                  {primary ? (
+                    <>
+                      <span>{primary.name}</span>
+                      <label className="dm-work-toggle">
+                        <input type="checkbox" disabled={busy} checked={data.consent} onChange={() => void send("consent")} />
+                        {t("Allow replies using public task materials. The city pays for these replies.")}
+                      </label>
+                    </>
+                  ) : snap.bots.length > 0 ? (
+                    <Button disabled={busy} onClick={() => void choose()}>
+                      {t("Set {name} as Main", { name: snap.activeBot.name })}
+                    </Button>
+                  ) : (
+                    <p>{t("Choose a main assistant first.")}</p>
+                  )}
+                </section>
+                {data.items.length === 0 && <p>{t("No work chats yet.")}</p>}
+                {data.items.map((item) => (
+                  <button className="dm-work-item" type="button" key={item.id} onClick={() => select(item.id)}>
                     <strong>{item.title}</strong>
-                    <span>{t("Open Task")}</span>
+                    <span>{item.active ? t("Open") : t("Closed")}</span>
                   </button>
                 ))}
-              </section>
+              </>
             )}
-            {data.items.length === 0 && <p>{t("No work chats yet.")}</p>}
-            {data.items.map((item) => (
-              <button className="dm-work-item" type="button" key={item.id} onClick={() => select(item.id)}>
-                <strong>{item.title}</strong>
-                <span>{item.active ? t("Open") : t("Closed")}</span>
-              </button>
-            ))}
           </>
         ) : room ? (
           <>
@@ -229,6 +231,7 @@ function WorkChats({ panel, snap, props, close }: WorkProps) {
             </section>
             {room.active && (
               <>
+                {approved === "stop" + stamp && <p role="status">{t("Stop this task without changing the recording?")}</p>}
                 <textarea
                   value={text}
                   disabled={busy}
@@ -246,8 +249,8 @@ function WorkChats({ panel, snap, props, close }: WorkProps) {
                       {t("Take Over")}
                     </Button>
                   )}
-                  <Button disabled={busy} onClick={() => void send("defer")}>
-                    {t("Defer")}
+                  <Button disabled={busy} onClick={() => (approved === "stop" + stamp ? void send("defer") : setApproved("stop" + stamp))}>
+                    {approved === "stop" + stamp ? t("Confirm Stop") : t("Stop Task")}
                   </Button>
                   {room.canReturn && (
                     <Button disabled={busy || !text.trim()} onClick={() => void send("return")}>
