@@ -39,6 +39,7 @@ import {
 } from "@pol/svc-kit";
 import { bodyCid, Cid, decode, RAW, resolvePath } from "@pol/zu";
 import { displayBotWorkspacePath, resolveBotWorkspacePath, WorkspacePathError } from "rakazo-computer";
+import { clampUserProgressMessage, isProgressMessageTruncated } from "rakazo-context/reply";
 import { personalMemoryTool } from "./chat-memory.ts";
 import { buildArchivePublishRecord, buildNoticePublishRecord, type CityRecordSigner, verifyLivePassCall } from "./city-pass.ts";
 import {
@@ -1132,6 +1133,20 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     },
   };
 
+  const messageUser: AgentTool = {
+    name: "message_user",
+    requiresBot: true,
+    description:
+      "Send one short chat message now and continue working. Up to 500 characters. Use your final answer for the last message. No external delivery or approval.",
+    parameters: { type: "object", required: ["message"], properties: { message: { type: "string" } } },
+    async execute(input) {
+      if (typeof input.message !== "string" || !clampUserProgressMessage(input.message)) throw new Error("Enter a short message.");
+      return isProgressMessageTruncated(input.message)
+        ? { ok: true, truncated: true, note: "Only the first 500 characters fit. Include the complete answer in your final reply." }
+        : { ok: true };
+    },
+  };
+
   const askOwner: AgentTool = {
     name: "ask_owner",
     order: 1,
@@ -1443,6 +1458,16 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         throw new Error("deliver_draft requires a structured body object");
       }
       if (kind === "archive_batch") parsedBody = archiveDraftBody(parsedBody, title);
+      if (kind === "report" && ctx.allowedTools?.has("message_user")) {
+        const report = asObject(parsedBody);
+        if (
+          report?.garden !== true &&
+          !report?.visual &&
+          !asArray(input.files)?.length &&
+          ![report?.markdown, report?.text].some((text) => typeof text === "string" && text.trim())
+        )
+          throw new Error("Provide the full report in body.markdown.");
+      }
 
       const source = ctx.store?.recap(ctx.jobId);
       const stagedEntry = !source && kind === "post_article" ? stagedRecapsByJob.get(ctx.jobId) : undefined;
@@ -2688,6 +2713,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     proposeDraft,
     ...createSandboxReads(opts),
     subagents,
+    messageUser,
     personalMemoryTool,
     routineSaveTool,
   ];

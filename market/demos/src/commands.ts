@@ -92,6 +92,7 @@ export interface DispatchResult {
 }
 
 export interface SaveBotInput {
+  readonly replyMode?: NonNullable<DemosBot["replyMode"]>;
   readonly id?: string;
   readonly name: string;
   readonly icon?: string;
@@ -366,7 +367,10 @@ const pendingSchema = s.object({
   input: s.doc(s.string(20_000), "JSON-encoded tool arguments"),
 });
 
+const replyMode = s.optional(s.doc(s.oneOf("chat", "messages"), "Reply style on this device when short texts are supported"));
+
 const botSchema = s.object({
+  replyMode,
   id: s.doc(s.string(64), "Persistent Agent identifier"),
   name: s.doc(s.string(120), "Display name of the Agent"),
   icon: s.doc(s.string(48), "Avatar glyph for the Agent"),
@@ -632,6 +636,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         icon: s.optional(s.doc(s.string(48), "Avatar icon glyph")),
         scope: s.optional(s.doc(s.oneOf("self"), "Personal (self) scope")),
         prompt: s.optional(s.doc(s.string(4000), "Standing soul instructions for this Agent")),
+        replyMode,
         plugins: s.optional(s.doc(s.array(s.string(64), 32), "Up to 32 plugin IDs for this bot")),
         remove: s.optional(s.doc(s.boolean(), "Delete a Bot but keep its conversation and files")),
         restore: s.optional(s.doc(s.boolean(), "Restore a deleted Bot by ID")),
@@ -669,6 +674,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
           ...(args.icon !== undefined ? { icon: args.icon } : {}),
           ...(args.scope !== undefined ? { scope: args.scope } : {}),
           ...(args.prompt !== undefined ? { prompt: args.prompt } : {}),
+          ...(args.replyMode !== undefined ? { replyMode: args.replyMode } : {}),
           ...(args.plugins !== undefined ? { plugins: args.plugins } : {}),
           ...(args.remove !== undefined ? { remove: args.remove } : {}),
           ...(args.restore !== undefined ? { restore: args.restore } : {}),

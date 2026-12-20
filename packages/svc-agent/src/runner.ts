@@ -74,6 +74,7 @@ import { Cid, DRISL } from "@pol/zu";
 import PQueue from "p-queue";
 import { EXECUTION_LEASE_MS, needsWorkspaceRestore, teamBotWorkspaceDirectory } from "rakazo-computer";
 import { READ_TOOL_RESULT, ToolResultRecovery } from "rakazo-context";
+import { messagesModeReplyGuidance, midTaskMessagePrompt, runReplyMode } from "rakazo-context/reply";
 import { agentMemoryMaxBytes, buildAgentMemoryPrompt, type MemoryPromptDocument } from "rakazo-memory";
 import { archiveReading, BOT_SKILL_DIR, type BotSkill, buildBotMemoryFiles, stageBotMemory } from "./bot-skills.ts";
 import { applyMemoryChange, prepareMemoryChange, readChatMemories } from "./chat-memory.ts";
@@ -154,7 +155,16 @@ import {
   type ToolRegistry,
   type ToolRunContext,
 } from "./tools.ts";
-import { cardContext, personalChat, privateTurn, projectId, type TurnContext, taskProject, turnContext } from "./turn-context.ts";
+import {
+  cardContext,
+  personalChat,
+  privateTurn,
+  projectId,
+  shortTextsEnabled,
+  type TurnContext,
+  taskProject,
+  turnContext,
+} from "./turn-context.ts";
 import { startTurnTiming, type TurnTiming } from "./turn-timing.ts";
 import { scopeBotWorkspaceArchive, type WorkspaceTransferServer } from "./workspace-transfer.ts";
 import { writingBrief, writingDirections } from "./writing-skill.ts";
@@ -1132,6 +1142,12 @@ export class AgentRunner {
     return { plugins, uses: effectiveUses };
   }
 
+  private replyMode(mode: string | undefined, id: string | undefined, eligible: boolean) {
+    if (!eligible || mode !== "messages" || !shortTextsEnabled() || !this.tools.get("message_user")) return "chat";
+    const personal = /^dm_[a-f0-9]{32}$/.test(id ?? "") || Boolean(projectId(id));
+    return runReplyMode(personal ? "user" : "other", mode);
+  }
+
   private directBotJob(asker: string, job: AgentJobRow) {
     return (
       job.asker === asker &&
@@ -1297,6 +1313,11 @@ export class AgentRunner {
     for (const tool of this.tools.list(Boolean(job.bot))) {
       if (!computer && (needsComputer(tool.name) || (MCP_READ_TOOLS.has(tool.name) && !publicReads?.length))) continue;
       if (tool.requiresBot && !job.bot) continue;
+      if (
+        tool.name === "message_user" &&
+        (job.replyMode !== "messages" || !this.directBotJob(job.asker, job) || job.role !== "general" || !this.isCoordinator(job.asker))
+      )
+        continue;
       if (
         tool.name === "personal_memory" &&
         !this.canUseChatMemory(job) &&
@@ -2053,6 +2074,8 @@ export class AgentRunner {
               (!foreground || !job || this.store.recap(job.id) || (argsObj.action === "recall" && !this.canUseChatMemory(job)))
             )
               return { block: "Memory is available in a personal chat only." };
+            if (call.name === "message_user" && (!foreground || call.parent || job?.replyMode !== "messages"))
+              return { block: "Only the personal chat can send this message." };
             if (call.name === "ask_owner") {
               if (!foreground) return { block: "ask_owner is unavailable in background runs" };
               return true;
@@ -2607,7 +2630,7 @@ export class AgentRunner {
 
       const invoke = async (think: boolean, billing: typeof firstBilling) => {
         const timing = activeTurn?.timing;
-        const liveDraft = !privateCall && process.env.POL_AGENT_STREAM !== "0";
+        const liveDraft = !privateCall && job?.replyMode !== "messages" && process.env.POL_AGENT_STREAM !== "0";
         let draft = "";
         let visible = false;
         const sentMessages = modelMessages();
@@ -3943,10 +3966,21 @@ export class AgentRunner {
   }
 
   private conversationSettings(job: AgentJobRow, changedMaterials?: string): AgentChange {
+    const tools = this.toolsForConversation(job);
+    let instructions = this.buildJobSystemPrompt(job, changedMaterials);
+    if (tools.some((tool) => tool.name === "message_user")) {
+      const short = messagesModeReplyGuidance(tools.some((tool) => tool.name === "deliver_draft"))
+        .replaceAll("message_user", "pol_message_user")
+        .replace("save_page", 'pol_deliver_draft (kind "report", title, summary and the entire page in body.markdown)');
+      instructions +=
+        "\n" +
+        short +
+        " Follow explicit requests for detail, exact format or a single message. Never say something was saved, sent or published before confirmation.";
+    }
     return {
-      instructions: this.buildJobSystemPrompt(job, changedMaterials),
+      instructions,
       model: this.resolveConversationModel(parseSlot(job.slot)),
-      tools: this.toolsForConversation(job),
+      tools,
       maxTurns: job.maxSteps ?? readLive(this.limits.maxSteps),
       thinkingLevel: job.think ? "high" : "minimal",
     };
@@ -4192,6 +4226,18 @@ export class AgentRunner {
     const { plugins, uses: effectiveUses } = this.resolveAccess(input, resolvedProfile);
     const eligibleForCards =
       !bgTrigger && !input.cap && !input.holder && owner === asker && owner !== this.city && !groupTurn(cleanClientId) && !input.fromJob;
+    const replyMode = this.replyMode(
+      input.replyMode,
+      cleanClientId,
+      Boolean(
+        eligibleForCards &&
+          bot &&
+          role === "general" &&
+          (!profileId || profileId === "assistant") &&
+          isPersonalBotOwner(this.city, asker, owner, this.isCoordinator) &&
+          (!home || this.directBotJob(asker, home)),
+      ),
+    );
     const context = turnContext(input, project, cardContext(input.interactionContext, eligibleForCards ? bot : undefined, "", plugins));
     if (project && !context.projectContext) throw new SvcFailure("bad", "Select this project before continuing.");
     const pluginSchemas = input.pluginSchemas !== undefined && input.pluginSchemas.trim() !== "" ? input.pluginSchemas.trim() : undefined;
@@ -4394,6 +4440,7 @@ export class AgentRunner {
         state: "queued",
         payer: asker,
         taskId: freshTaskId,
+        replyMode,
         beginTurn: true,
         capacityAttempts: 0,
         retryAt: 0,
@@ -4464,6 +4511,7 @@ export class AgentRunner {
       payer,
       ...(cleanUiLang ? { uiLang: cleanUiLang } : {}),
       digest,
+      ...(replyMode === "messages" ? { replyMode } : {}),
       ...(cleanClientId !== undefined ? { clientId: cleanClientId } : {}),
       ...(resolvedHolder !== undefined ? { holder: resolvedHolder } : {}),
       ...(resolvedCap !== undefined ? { cap: resolvedCap } : {}),
@@ -4695,6 +4743,21 @@ export class AgentRunner {
       state: "queued",
       payer: asker,
       taskId: nextTaskId,
+      ...(resumeSeq === undefined
+        ? {
+            replyMode: this.replyMode(
+              opts?.replyMode,
+              job.clientId,
+              Boolean(
+                eligibleForCards &&
+                  job.role === "general" &&
+                  (!job.profile || job.profile === "assistant") &&
+                  this.directBotJob(asker, job) &&
+                  this.isCoordinator(asker),
+              ),
+            ),
+          }
+        : {}),
       beginTurn: true,
       capacityAttempts: 0,
       retryAt: 0,
@@ -4873,6 +4936,7 @@ export class AgentRunner {
       asker: job.asker,
       content: draft.content,
       mode: draft.type === "continue" ? draft.type : (draft.whenBusy ?? "steer"),
+      ...(job.replyMode === "messages" ? { replyMode: job.replyMode } : {}),
     });
     return conv.commit(async (tx) => {
       const previous = await tx.submissionByRequest(conv.id, requestId);
@@ -4949,7 +5013,11 @@ export class AgentRunner {
           if (this.isTurnStopped(turn)) return;
           controller.signal.throwIfAborted();
           const images = live?.images ?? source.pendingImages?.get(seq);
-          const content: UserMessage["content"] = images?.length ? [{ type: "text", text }, ...images] : text;
+          const note =
+            job.replyMode === "messages" && whenBusy === "steer" && source.directOwnerTurn
+              ? midTaskMessagePrompt(text, true, "pol_message_user")
+              : text;
+          const content: UserMessage["content"] = images?.length ? [{ type: "text", text: note }, ...images] : note;
           await this.admitSubmission(
             conv,
             job,
@@ -5890,7 +5958,7 @@ export class AgentRunner {
               ...(msg.responseModel || msg.model ? { model: msg.responseModel ?? msg.model } : {}),
             };
             if (calls.length > 0) {
-              if (rawText.length > 0) {
+              if (rawText.length > 0 && current.replyMode !== "messages") {
                 this.store.appendEvent(job.id, "assistant", { ...basePayload, durableConversation, calls: calls.length }, at);
               }
               for (const tc of calls) {
@@ -5910,6 +5978,7 @@ export class AgentRunner {
               continue;
             }
             if (msg.stopReason === "length") {
+              if (current.replyMode === "messages") continue;
               this.store.appendEvent(
                 job.id,
                 "assistant",

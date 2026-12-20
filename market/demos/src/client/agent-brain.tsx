@@ -45,6 +45,7 @@ const TONE_ROWS: readonly (readonly DemosAgentTone[])[] = [DEMOS_AGENT_TONES.sli
 
 export function BotEditorSheet({
   editor,
+  replyMode,
   busy,
   onPatch,
   onSave,
@@ -52,6 +53,7 @@ export function BotEditorSheet({
   t,
 }: {
   readonly editor: BotEditorDraft;
+  readonly replyMode: DemosBot["replyMode"];
   readonly busy: boolean;
   readonly onPatch: (patch: Partial<BotEditorDraft>) => void;
   readonly onSave: (remove?: boolean) => void;
@@ -212,6 +214,23 @@ export function BotEditorSheet({
                 onChange={(e) => onPatch({ prompt: e.target.value })}
               />
             </label>
+          )}
+          {replyMode && (
+            <button
+              className="dm-drawer-routine-row dm-review-switch"
+              role="switch"
+              type="button"
+              disabled={busy}
+              aria-checked={replyMode === "messages"}
+              onClick={() => onPatch({ replyMode: replyMode === "messages" ? "chat" : "messages" })}
+            >
+              <span className="dm-work-main">
+                <span className="dm-work-title">{t("Short texts on this device")}</span>
+              </span>
+              <span className="dm-switch" aria-hidden="true">
+                <span className="dm-switch-thumb" />
+              </span>
+            </button>
           )}
         </div>
 

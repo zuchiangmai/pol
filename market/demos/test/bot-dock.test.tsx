@@ -43,6 +43,39 @@ async function setupDock() {
   return { device, model, box, button, root, frame };
 }
 
+test("only supporting hosts offer short texts and the editor saves or discards the local switch", async () => {
+  const { model, device, button, box } = await setupDock();
+  await button('[data-bot-id="pol"]');
+  (await button(".dm-agent-capsule")).click();
+  (await button(".dm-bot-settings")).click();
+  const edit = await button(".dm-manage-cover button:last-child");
+  const selector = '.dm-creator-sheet [role="switch"]';
+  edit.click();
+  await button(".dm-creator-submit");
+  expect(box.querySelector(selector)).toBeNull();
+  device.serve("agent", async (call) => {
+    if (call === "state") return { key: "ok", shortTexts: true };
+    if (call === "list") return { jobs: [] };
+    return {};
+  });
+  await device.settle();
+  const toggle = await button(selector);
+  expect(toggle.textContent).toBe("Short texts on this device");
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  toggle.click();
+  await vi.waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
+  (await button(".dm-creator-close")).click();
+  await vi.waitFor(() => expect(box.querySelector(selector)).toBeNull());
+  edit.click();
+  const reopened = await button(selector);
+  expect(reopened.getAttribute("aria-checked")).toBe("false");
+  reopened.click();
+  await vi.waitFor(() => expect(reopened.getAttribute("aria-checked")).toBe("true"));
+  (await button(".dm-creator-submit")).click();
+  await vi.waitFor(() => expect(model.sources.state.getSnapshot().activeBot.replyMode).toBe("messages"));
+  expect(await model.commands.bots.run({})).toMatchObject({ ok: true, data: { bots: [{ id: "pol", replyMode: "messages" }] } });
+});
+
 test("a name starts a general conversation and settings exposes editable Instructions without role jargon", async () => {
   const { model, box, button, device } = await setupDock();
   const active = () => model.sources.state.getSnapshot().activeBot;

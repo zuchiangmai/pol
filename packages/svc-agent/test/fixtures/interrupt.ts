@@ -61,6 +61,19 @@ const { provider, runner } = agentProvider({
       if (child) return { ...reply, text: "Research complete." };
       if (last?.role === "tool") return { ...reply, text: "Combined." };
       if (["answer", "missing", "shown", "retry", "resume"].includes(stage)) return { ...reply, text: "Already answered." };
+      if (stage === "resultShort") {
+        return {
+          ...reply,
+          text: "Internal notes.",
+          calls: [
+            {
+              id: "progress",
+              type: "function",
+              function: { name: "pol_message_user", arguments: JSON.stringify({ message: "Reading." }) },
+            },
+          ],
+        };
+      }
       const delegated = stage === "child";
       const args = delegated ? { mode: "chain", tasks: ["Read A", "Review {previous}"] } : { prompt: "Continue?", options: ["Yes", "No"] };
       return {
@@ -87,7 +100,7 @@ if (action === "interrupt") {
   harness.observeCommits({
     advance: ({ changes }) => {
       for (const c of changes) {
-        if (stage === "resultLive" && c.type === "entry" && c.value.model?.[0]?.role === "toolResult") kill();
+        if ((stage === "resultLive" || stage === "resultShort") && c.type === "entry" && c.value.model?.[0]?.role === "toolResult") kill();
         if (c.type === "submission" && c.value.status === "done") {
           if (
             stage === "result" ||
@@ -111,7 +124,17 @@ if (action === "interrupt") {
     },
     end: () => {},
   });
-  const started = await provider.call("start", { bot: "test", ask: "Please assist.", id: "crash-test" }, owner);
+  const started = await provider.call(
+    "start",
+    {
+      bot: "test",
+      ask: "Please assist.",
+      ...(stage === "resultShort"
+        ? { id: "dm_" + "a".repeat(32), role: "general", continueBot: true, replyMode: "messages" }
+        : { id: "crash-test" }),
+    },
+    owner,
+  );
   await runner.drain();
   if (stage === "wait") kill();
   const job = store.getJob(String(started.job));
@@ -145,7 +168,18 @@ if (stage === "wait" && action === "approve") {
   await runner.drain();
 }
 const frame = await runner.get(asker, job.id);
-console.log(JSON.stringify({ queued, state: frame.job.state, text: frame.job.text, events: frame.events.map((e) => e.kind) }));
+console.log(
+  JSON.stringify({
+    queued,
+    state: frame.job.state,
+    text: frame.job.text,
+    events: frame.events.map((e) => e.kind),
+    messages: frame.events
+      .filter((e) => e.kind === "tool_result")
+      .map((e) => JSON.parse(e.data).visibleMessage)
+      .filter(Boolean),
+  }),
+);
 runner.dispose();
 await store.close();
 storage.close();

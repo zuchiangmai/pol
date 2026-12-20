@@ -5,6 +5,7 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
 import type { DemosCtx } from "../src/studio.ts";
+import { projectHomeTurns } from "../src/turns.ts";
 
 const owner = "did:zu:owner";
 const city = "did:zu:city";
@@ -89,6 +90,36 @@ async function setup() {
 const frame: Snapshot = { job: "1", owner, bot: "pol", steps: 1, tokens: 10, state: "running", events: [] };
 const user = { seq: 1, at: 1, kind: "user", data: '{"text":"Read this"}' };
 const reply = { seq: 2, at: 2, kind: "assistant", data: '{"text":"Ready"}' };
+
+test("a short reply is visible only after commit and stays single across a missed result and duplicate frames", async () => {
+  const { model, active, stream } = await setup();
+  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  const first = await stream(0);
+  const prompt = { ...user, data: '{"text":"Read this","replyMode":"messages"}' };
+  const call = { seq: 2, at: 2, kind: "tool_call", data: '{"callId":"c","tool":"pol_message_user","input":{"message":"private"}}' };
+  const result = {
+    seq: 3,
+    at: 3,
+    kind: "tool_result",
+    data: '{"callId":"c","tool":"pol_message_user","result":{"ok":true},"visibleMessage":"Checking"}',
+  };
+  const done = { seq: 4, at: 4, kind: "assistant", data: '{"text":"Ready","replyMode":"messages","verified":true}' };
+  const visible = () => projectHomeTurns(active()).flatMap((turn) => (turn.kind === "assistant" ? [turn.text] : []));
+  await first.next({ ...frame, events: [prompt, call], draftText: "Working", text: "Not verified" });
+  expect(active()?.draftText).toBeUndefined();
+  expect(active()?.text).toBeUndefined();
+  expect(visible()).toEqual([]);
+  await first.next({ ...frame, events: [done] });
+  const resumed = await stream(1);
+  expect(resumed.after).toBe(2);
+  await first.next({ ...frame, events: [result] });
+  expect(visible()).toEqual([]);
+  await resumed.next({ ...frame, events: [result, result], draftText: "Not verified" });
+  expect(visible()).toEqual(["Checking"]);
+  await resumed.next({ ...frame, events: [done, result], state: "done", text: "Ready" });
+  expect(visible()).toEqual(["Checking", "Ready"]);
+  expect(active()?.text).toBe("Ready");
+});
 
 test("a gap keeps the accepted view and reopens from its cursor before showing a decision", async () => {
   const { device, model, active, stream, streams, delays } = await setup();

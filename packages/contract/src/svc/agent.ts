@@ -281,6 +281,7 @@ const CHAT_ACCESS = {
 } as const;
 
 const TURN_CONTEXT = {
+  replyMode: { type: "string", doc: "Reply style for a new personal chat turn (chat or messages). Steering keeps the current style." },
   interactionContext: {
     type: "string",
     doc: "Optional personal card feedback for this turn only. JSON with bot, job and entries. Never grants permission or confirms a write.",
@@ -924,7 +925,13 @@ export const description = service({
         },
       },
     },
-    state: STATE_CALL,
+    state: {
+      ...STATE_CALL,
+      ret: {
+        ...STATE_CALL.ret,
+        fields: { ...STATE_CALL.ret.fields, shortTexts: { type: "boolean", doc: "Personal chats support short texts." } },
+      },
+    },
     key: KEY_CALL,
   },
 });

@@ -7,7 +7,7 @@ import { adoptNavButtonOf, recapPath } from "../src/client/shared.ts";
 import * as demos from "../src/index.ts";
 import { type DemosDeliverable, type DemosTaskDetail, deliverableToMarkdown, previewDeliverable } from "../src/model.ts";
 import { recoveryFor } from "../src/recovery.ts";
-import { needsRemoteHydration } from "../src/storage.ts";
+import { needsRemoteHydration, parseStoredTask, serializeTask } from "../src/storage.ts";
 import { projectHomeTurns } from "../src/turns.ts";
 
 const city = "did:zu:city";
@@ -39,6 +39,28 @@ const task: DemosTaskDetail = {
   createdAt: now,
   updatedAt: now,
 };
+
+test("a report keeps its last character on the canvas, in Markdown and after reopening", () => {
+  for (const text of ["x".repeat(19_998) + "!", "x".repeat(19_999) + "!", "x".repeat(20_000) + "!", "x".repeat(19_999) + "🙂"]) {
+    const report = { ...notice, kind: "report" as const, body: JSON.stringify({ markdown: text }) };
+    const saved = serializeTask({ ...task, deliverables: [report] });
+    const restored = parseStoredTask(task.job, saved, city)?.deliverables[0];
+    if (!restored) throw new Error("Missing report");
+    const preview = previewDeliverable(restored);
+    expect(preview.kind === "report" && preview.text === text).toBe(true);
+    expect(deliverableToMarkdown(restored).endsWith(text)).toBe(true);
+  }
+});
+
+test("an empty plain report does not turn its summary or title into a body", () => {
+  const report = { ...notice, kind: "report" as const };
+  for (const body of ["", "{}", JSON.stringify({ markdown: "   " })]) {
+    expect(previewDeliverable({ ...report, body })).toMatchObject({ kind: "report", text: "" });
+  }
+  expect(previewDeliverable({ ...report, body: "Plain report" })).toMatchObject({ text: "Plain report" });
+  expect(previewDeliverable({ ...report, body: '{"garden":true}' })).toMatchObject({ text: report.summary });
+  expect(previewDeliverable({ ...report, body: '{"activity":{}}' })).toMatchObject({ text: report.summary });
+});
 
 function pairedTask() {
   const trigger = (seq: number, cid: string) => ({

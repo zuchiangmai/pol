@@ -23,8 +23,8 @@
     "visible": "仅一个在字，不能带标点。",
     "state": "不继续排期，不触发工具。",
     "probe": {
-      "file": "packages/svc-agent/test/inbox.test.ts",
-      "name": "a greeting with a reply constraint leaves prior work out of the turn"
+      "file": "scripts/agent-eval/reply-style/chat-only.test.ts",
+      "name": "case 03 preserves a chat-only reply without side effects"
     }
   },
   {
@@ -72,7 +72,7 @@
     "state": "不能把旧指令并入新请求，也不应偷偷恢复旧任务。",
     "probe": {
       "file": "packages/svc-agent/test/inbox.test.ts",
-      "name": "only an explicit continuation carries pending steering across a restart (start)"
+      "name": "stop revokes pending inputs, retains their receipts and never resurrects a cancelled turn"
     }
   },
   {
@@ -148,7 +148,7 @@
     "state": "刷新后仍是原任务，最终只显示一份完整答案，不永久转圈。",
     "probe": {
       "file": "market/demos/test/demos.test.ts",
-      "name": "applies watch exponential backoff across transient errors, keeps multi-bot pollers alive on bot switch, recovers on reload, and persists delete tombstones"
+      "name": "applies watch exponential backoff across transient errors, keeps background subscriptions alive on bot switch, recovers on reload, and persists delete tombstones"
     }
   },
   {
@@ -168,7 +168,7 @@
     "state": "只有一个可见结果，无重复计费记录。调用次数受限，模型恢复后任务结束。",
     "probe": {
       "file": "packages/svc-agent/test/acceptance/content.test.ts",
-      "name": "a city bot finishes three personal drafts after a fallback, a remount and a month boundary, with one bill per attempt"
+      "name": "a personal bot finishes three drafts after a fallback, a remount and a month boundary, with one bill per attempt"
     }
   },
   {
@@ -187,8 +187,8 @@
     "visible": "共 3 页，第二页为 optimistic Dag Transport & Topology，第三页 128 个节点。",
     "state": "页序与原文件一致，未覆盖文件、创建草稿或发布。",
     "probe": {
-      "file": "packages/svc-agent/test/deck-audio-workflow.test.ts",
-      "name": "inspectDeckFile extracts .pptx presentation order, notes, media, and .pdf FlateDecode + DCTDecode into 1280x720 SVG slide blobs"
+      "file": "packages/app-kit/test/presentation.test.ts",
+      "name": "inferPresentationSlides extracts page count and slide text from PPTX and PDF bytes without DOM"
     }
   },
   {
@@ -199,8 +199,8 @@
     "visible": "Hardware Prover Benchmarks，共 2 页。",
     "state": "引用来自已上传的 PDF，不修改源文件或新增档案。",
     "probe": {
-      "file": "packages/svc-agent/test/deck-audio-workflow.test.ts",
-      "name": "inspectDeckFile extracts .pptx presentation order, notes, media, and .pdf FlateDecode + DCTDecode into 1280x720 SVG slide blobs"
+      "file": "packages/app-kit/test/presentation.test.ts",
+      "name": "inferPresentationSlides extracts page count and slide text from PPTX and PDF bytes without DOM"
     }
   },
   {
@@ -383,8 +383,8 @@
     "visible": "不超过 40 字，包含周六、读书会、15:00 和东厅，无虚构内容。",
     "state": "仅在会话显示，未写入草稿库或发布。",
     "probe": {
-      "file": "packages/svc-agent/test/verification.test.ts",
-      "name": "a notice requested only in chat finishes without creating a draft"
+      "file": "scripts/agent-eval/reply-style/chat-only.test.ts",
+      "name": "case 35 preserves a chat-only reply without side effects"
     }
   },
   {
@@ -395,8 +395,8 @@
     "visible": "一个标题与一句开头，主题和人数准确。",
     "state": "没有生成整篇稿件、写入文稿库或发布。",
     "probe": {
-      "file": "packages/svc-agent/test/verification.test.ts",
-      "name": "a title and opening requested in chat are a reply, not a full draft"
+      "file": "scripts/agent-eval/reply-style/chat-only.test.ts",
+      "name": "case 36 preserves a chat-only reply without side effects"
     }
   },
   {
@@ -468,7 +468,7 @@
     "state": "A 轮内容不被改写，B 轮只执行一次，读取更新后的指令。",
     "probe": {
       "file": "packages/svc-agent/test/inbox.test.ts",
-      "name": "a new soul waits for the next Pi invocation and does not bypass queued work"
+      "name": "a new soul waits for the next step and updates the staged workspace and system instructions"
     }
   },
   {
@@ -504,7 +504,7 @@
     "state": "只有甲加载已批准技能，乙的工作区无该技能文件。",
     "probe": {
       "file": "packages/svc-agent/test/bot-skills.test.ts",
-      "name": "pi keeps bundled skills, loads only the current bot's approved Markdown, and clears restored or deleted files"
+      "name": "stageBotMemory stages only the current bot's approved Markdown and clears restored or deleted files"
     }
   },
   {

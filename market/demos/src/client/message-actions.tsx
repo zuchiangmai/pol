@@ -67,7 +67,6 @@ export function moveFocus(event: KeyboardEvent<HTMLElement>): void {
 }
 
 type MessageProps = {
-  readonly text: string;
   readonly onReply: (text: string) => void;
   readonly t: DemosTranslator;
   readonly toast: DemosProps["toast"];
@@ -77,7 +76,10 @@ type MessageProps = {
     readonly disabled: boolean;
     readonly onRetry: () => void;
   };
-} & ({ readonly kind: "user" | "assistant"; readonly fileName?: never } | { readonly kind: "file"; readonly fileName: string });
+} & (
+  | { readonly kind: "user" | "assistant"; readonly fileName?: never; readonly text: string }
+  | { readonly kind: "file"; readonly fileName: string; readonly text: string | (() => string) }
+);
 
 export function Message({ kind, text, fileName, onReply, taskActions, t, toast, children }: MessageProps): ReactNode {
   const [at, setAt] = useState<DOMRect>();
@@ -102,6 +104,7 @@ export function Message({ kind, text, fileName, onReply, taskActions, t, toast, 
     else toast(t("Couldn’t copy."), true);
   };
   const label = t("Message Actions");
+  const content = () => (typeof text === "function" ? text() : text);
 
   return (
     <>
@@ -206,7 +209,7 @@ export function Message({ kind, text, fileName, onReply, taskActions, t, toast, 
               role="menuitem"
               onClick={() => {
                 setAt(undefined);
-                onReply(text);
+                onReply(content());
               }}
             >
               <ActionIcon name="reply" />
@@ -219,7 +222,7 @@ export function Message({ kind, text, fileName, onReply, taskActions, t, toast, 
                 role="menuitem"
                 onClick={() => {
                   close();
-                  if (!downloadMessageFile(fileName, text, "md")) toast(t("Couldn’t download."), true);
+                  if (!downloadMessageFile(fileName, content(), "md")) toast(t("Couldn’t download."), true);
                 }}
               >
                 <ActionIcon name="download" />
