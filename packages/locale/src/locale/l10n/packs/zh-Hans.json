@@ -4665,6 +4665,12 @@
   "0egd23hldsl": "签名并撤下"
  },
  "post": {
+  "0ik6jdos2ei": "导语",
+  "0qec6fwqwid": "课件",
+  "05ko7d20n8t": "更多",
+  "0gsjgemvudl": "重试",
+  "0dhyivlhqsp": "查看更多",
+  "164uqsflhqv": "此页暂时不可用。",
   "0wg3cweo7l3": "请选择已在这篇稿件中署名的协作者。",
   "08w5dr4z6aa": "整理稿只能作为文章发布。",
   "1xwt5at6k9b": "请先在档案馆检查文章和配图，再创建草稿。",
@@ -9342,6 +9348,7 @@
  "demos": {
   "0cmeyti39zr": "在 ZuPost 中打开",
   "18taaprohjo": "核对草稿",
+  "1l5cuqhr2h9": "需核对",
   "1fp8x2oe9ax": "附加签证页",
   "1op32qysydq": "附加 @{handle}",
   "0txs77ogs64": "附加",

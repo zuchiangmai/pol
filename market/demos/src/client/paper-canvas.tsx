@@ -30,7 +30,7 @@ import {
 } from "./shared.ts";
 import {
   buildZuPostVerifyInput,
-  channelDisplayLabel,
+  channelRows,
   openZuPostSidePanel,
   useZuPostDraftStatus,
   useZuPostExtension,
@@ -497,20 +497,28 @@ export function PaperCanvasPane({
         <>
           {hasZuPost && (zuPostStatus.inspections.length > 0 || zuPostStatus.published.length > 0) ? (
             <div className="dm-zupost-bar">
-              <div className="dm-acts">
-                {zuPostStatus.inspections.map((item) => (
+              <div className="dm-acts" aria-live="polite">
+                {channelRows(zuPostStatus.inspections).map(({ item, label }) => (
                   <span
                     key={`${item.channel}:${item.accountId}`}
                     className="dm-zupost-chip"
                     data-tone={item.status === "stopped" || item.domAudit.warningText ? "warn" : "ok"}
                   >
-                    {item.screenshotDataUrl ? (
-                      <img className="dm-zupost-thumb" src={item.screenshotDataUrl} alt={channelDisplayLabel(item.channel)} />
-                    ) : null}
-                    <span>{channelDisplayLabel(item.channel)}</span>
+                    {item.screenshotDataUrl ? <img className="dm-zupost-thumb" src={item.screenshotDataUrl} alt="" /> : null}
+                    <span>
+                      {label}
+                      {item.activeHandle ? (
+                        <>
+                          {" "}
+                          · <bdi>{item.activeHandle}</bdi>
+                        </>
+                      ) : null}
+                      {" · "}
+                      {item.status === "stopped" ? t("Stopped") : item.domAudit.warningText ? t("Needs review") : t("Draft")}
+                    </span>
                   </span>
                 ))}
-                {zuPostStatus.published.map((item) => (
+                {channelRows(zuPostStatus.published).map(({ item, label }) => (
                   <a
                     key={`${item.channel}:${item.accountId}:pub`}
                     className="dm-badge"
@@ -519,7 +527,17 @@ export function PaperCanvasPane({
                     target="_blank"
                     rel="noopener noreferrer"
                   >
-                    {channelDisplayLabel(item.channel)} ↗
+                    <span>
+                      {label}
+                      {item.activeHandle ? (
+                        <>
+                          {" "}
+                          · <bdi>{item.activeHandle}</bdi>
+                        </>
+                      ) : null}
+                      {" · "}
+                      {t("Published")} ↗
+                    </span>
                   </a>
                 ))}
               </div>

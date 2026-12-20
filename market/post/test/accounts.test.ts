@@ -490,12 +490,17 @@ test("with the host unreachable, the accounts read before stay shown, with the r
   expect(xOf()?.known).toBe(true);
   expect(xOf()?.accounts.map((a) => a.handle)).toEqual(["ada_x"]);
   expect(xOf()?.trouble).toBeTruthy();
+  const inspect = () => unwrapOutcome(model.commands.accounts.run({ platform: "x" }));
+  expect((await inspect()).platforms).toMatchObject([{ known: true, connected: true, trouble: xOf()?.trouble }]);
 
   x.down = false;
   device.online(true);
   await model.refreshConnections();
   await device.settle();
   expect(xOf()?.trouble).toBeUndefined();
+  const refreshed = (await inspect()).platforms[0];
+  expect(refreshed).toMatchObject({ known: true, connected: true });
+  expect(refreshed).not.toHaveProperty("trouble");
 });
 
 test("postNotesUnit folds notes with and without the account on their receipts in any order", async () => {

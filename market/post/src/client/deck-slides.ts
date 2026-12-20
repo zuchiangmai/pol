@@ -25,6 +25,26 @@ import {
 } from "../model.ts";
 import { archivedPublication } from "../publication.ts";
 
+export async function resolveSlideAttachment(
+  item: MaterialItem,
+  page: number,
+  slides: OpenedDeckSlides | undefined,
+  image: { readonly cid: string; readonly type: string } | undefined,
+  save: Parameters<typeof extractDeckAssetsForDraft>[0]["saveMedia"],
+): Promise<MediaAttachment | undefined> {
+  if (!Number.isSafeInteger(page) || page < 1) return;
+  const origin = item.source === "private" ? "pod" : "archive";
+  const fromRef = item.ref;
+  const alt = `${item.title} — P${page}`;
+  if (slides) {
+    if (page > slides.count) return;
+    const rendered = await slides.renderSlideJpeg(page, 1600);
+    if (!rendered) return;
+    return save(rendered.bytes, "image/jpeg", alt, { origin, fromRef, width: rendered.width, height: rendered.height });
+  }
+  if (image?.cid && image.type.toLowerCase().startsWith("image/")) return { cid: image.cid, mime: image.type, origin, fromRef, alt };
+}
+
 export function pickArticleEntry(item: MaterialItem, preferredLang?: string) {
   const list = isImportableArticleMaterial(item) ? (item.article?.articles ?? item.deck?.articles ?? []) : [];
   if (list.length === 0) return undefined;
@@ -41,6 +61,7 @@ export function pickArticleEntry(item: MaterialItem, preferredLang?: string) {
       })
     );
   };
+  if (preferredLang === "" && list.some((a) => a.lang === "")) return list.find((a) => a.lang === "");
   const activeUiLang = lang();
   return (
     matchLang(preferredLang) ??
@@ -235,7 +256,7 @@ export async function hydrateMaterialArticleBlocks(input: {
   const extracted = await extractDeckAssetsForDraft({
     item,
     format: "article",
-    ...(preferredLang ? { preferredLang } : {}),
+    ...(preferredLang !== undefined ? { preferredLang } : {}),
     allMaterials,
     ...(loadDeckChapters ? { loadDeckChapters } : {}),
     ...(readMaterialFile ? { readMaterialFile } : {}),

@@ -217,6 +217,7 @@ test("Open in ZuPost preserves synchronous Side Panel gesture, adopts post_draft
                   draftId: "demos-draft-001",
                   targets: [
                     { id: "acct-x", channel: "x-article", expectedHandle: "@alice" },
+                    { id: "acct-x-two", channel: "x-article", expectedHandle: "@bob" },
                     { id: "acct-sub", channel: "substack" },
                   ],
                 },
@@ -240,6 +241,15 @@ test("Open in ZuPost preserves synchronous Side Panel gesture, adopts post_draft
                       },
                     },
                   },
+                  "acct-x-two": {
+                    state: "stopped",
+                    activeHandle: "@bob",
+                    inspection: {
+                      channel: "x-article",
+                      screenshotDataUrl: "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==",
+                      domAudit: { bodyChars: 12, imageCount: 0 },
+                    },
+                  },
                   "acct-sub": {
                     state: "published",
                     publishedUrl: "https://example.substack.com/p/zero-jump",
@@ -255,6 +265,9 @@ test("Open in ZuPost preserves synchronous Side Panel gesture, adopts post_draft
 
   const thumb = box.querySelector<HTMLImageElement>("img.dm-zupost-thumb");
   expect(thumb?.getAttribute("src")).toBe("data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==");
+  const rows = Array.from(box.querySelectorAll(".dm-zupost-chip"), (row) => row.textContent);
+  expect(rows).toEqual(["X Article #1 · @alice · Needs review", "X Article #2 · @bob · Stopped"]);
+  expect(box.querySelector(".dm-zupost-bar")?.textContent).not.toContain("acct-sub");
 
   const pubLink = Array.from(box.querySelectorAll("a")).find((a) => a.textContent?.includes("Substack"));
   expect(pubLink?.getAttribute("href")).toBe("https://example.substack.com/p/zero-jump");
@@ -272,13 +285,21 @@ test("Open in ZuPost preserves synchronous Side Panel gesture, adopts post_draft
     draftRef: { job: "job-1", deliverableId: "art-1" },
     attachments: [
       {
-        name: "x-article-composer.jpg",
+        name: "x-article-composer-1.jpg",
+        mime: "image/jpeg",
+        base64: "/9j/4AAQSkZJRgABAQ==",
+      },
+      {
+        name: "x-article-composer-2.jpg",
         mime: "image/jpeg",
         base64: "/9j/4AAQSkZJRgABAQ==",
       },
     ],
     text: expect.stringContaining('warning="Cover crop ratio clipped"'),
   });
+  expect(verifyCalls[0]?.text).toContain("X Article #1 (draft-ready)");
+  expect(verifyCalls[0]?.text).toContain("X Article #2 (stopped)");
+  expect(JSON.stringify(verifyCalls)).not.toMatch(/@alice|@bob|acct-x/);
 
   const built = buildZuPostVerifyInput({
     job: "job-1",

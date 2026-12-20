@@ -15,7 +15,7 @@ import {
   type TapeQuote,
 } from "../model.ts";
 import { formatVideoDuration } from "../video.ts";
-import { extractDeckAssetsForDraft } from "./deck-slides.ts";
+import { extractDeckAssetsForDraft, resolveSlideAttachment } from "./deck-slides.ts";
 import { useManuscript } from "./manuscript.tsx";
 import { formatCreatorSummary, importArticleMaterialLabel, materialKindBadgeLabel } from "./page.tsx";
 
@@ -302,36 +302,22 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
     setSelPop(null);
   };
 
+  const [failedPage, setFailedPage] = useState(0);
+  const canInsertPage = Boolean(openedDeck || (activeSlideImage && coverUrl));
   const handleInsertCurrentSlide = async (): Promise<void> => {
+    if (!canInsertPage || converting) return;
     setConverting(true);
+    setFailedPage(0);
     try {
-      if (openedDeck) {
-        const rendered = await openedDeck.renderSlideJpeg(slidePage, 1600);
-        if (rendered) {
-          const media = await onSaveMedia(rendered.bytes, "image/jpeg", `${item.title} — ${t("Slide {n}", { n: slidePage })}`, {
-            origin: item.source === "private" ? "pod" : "archive",
-            fromRef: item.ref,
-            width: rendered.width,
-            height: rendered.height,
-          });
-          onInsertMedia(media, `${item.title} · P${slidePage}`);
-          setClippedCount((c) => c + 1);
-          return;
-        }
+      const media = await resolveSlideAttachment(item, slidePage, openedDeck, activeSlideImage, onSaveMedia);
+      if (!media) {
+        setFailedPage(slidePage);
+        return;
       }
-      if (coverCid) {
-        onInsertMedia(
-          {
-            cid: coverCid,
-            mime: coverMime,
-            alt: `${item.title} — P${slidePage}`,
-            origin: item.source === "private" ? "pod" : "archive",
-            fromRef: item.ref,
-          },
-          `${item.title} · P${slidePage}`,
-        );
-        setClippedCount((c) => c + 1);
-      }
+      onInsertMedia(media, `${item.title} · P${slidePage}`);
+      setClippedCount((c) => c + 1);
+    } catch {
+      setFailedPage(slidePage);
     } finally {
       setConverting(false);
     }
@@ -344,7 +330,7 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
       const extracted = await extractDeckAssetsForDraft({
         item,
         format,
-        ...(preferredLang ? { preferredLang } : {}),
+        ...(preferredLang !== undefined ? { preferredLang } : {}),
         ...(allMaterials ? { allMaterials } : {}),
         preloadedChapters: chapters,
         ...(openedDeck ? { openedDeck } : {}),
@@ -355,7 +341,7 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
       await onConvertDeck({
         item,
         format,
-        ...(preferredLang ? { preferredLang } : {}),
+        ...(preferredLang !== undefined ? { preferredLang } : {}),
         chapters: extracted.chapters,
         slides: extracted.slides,
         slideTexts: extracted.slideTexts,
@@ -495,7 +481,7 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
                 <div className="ps-loupe-frame">
                   {openedDeck ? (
                     <canvas ref={deckCanvasRef} />
-                  ) : coverUrl ? (
+                  ) : activeSlideImage && coverUrl ? (
                     <img src={coverUrl} alt={item.title} />
                   ) : (
                     <div style={{ padding: 24, textAlign: "center" }}>
@@ -530,16 +516,32 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
                   <button
                     type="button"
                     className="ps-ghost-btn accent"
-                    disabled={converting}
+                    disabled={converting || !canInsertPage}
+                    aria-busy={converting}
                     onClick={() => void handleInsertCurrentSlide()}
                   >
-                    + {t("Insert Slide")}
+                    {converting ? t("Loading image…") : canInsertPage ? t("Insert Slide") : t("Slide unavailable.")}
                   </button>
                 </div>
 
+                {failedPage === slidePage ? (
+                  <div className="ps-slide-error" role="alert">
+                    {t("Couldn’t finish. Try again.")}
+                  </div>
+                ) : null}
                 <div className="ps-film-strip">
-                  {Array.from({ length: Math.min(totalPages, 24) }, (_, idx) => idx + 1).map((p) => (
-                    <button key={p} type="button" className={`ps-film-btn${p === slidePage ? " on" : ""}`} onClick={() => setSlidePage(p)}>
+                  {Array.from(
+                    { length: Math.min(totalPages, 24) },
+                    (_, idx) => Math.min(Math.max(1, slidePage - 11), Math.max(1, totalPages - 23)) + idx,
+                  ).map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      aria-label={t("Slide {n}", { n: p })}
+                      aria-pressed={p === slidePage}
+                      className={`ps-film-btn${p === slidePage ? " on" : ""}`}
+                      onClick={() => setSlidePage(p)}
+                    >
                       P{p}
                     </button>
                   ))}

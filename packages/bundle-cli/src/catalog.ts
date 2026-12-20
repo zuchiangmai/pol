@@ -182,7 +182,7 @@ const APP_SPECS: readonly AppCatalogSpec[] = [
     app: "post",
     group: "market",
     title: "Post",
-    summary: "Multi-platform threads, scheduling, and replies",
+    summary: "Recaps, article drafts, multi-platform threads, scheduling and replies",
     exportName: "postCommands",
     loadCommands: () => import("../../../market/post/src/commands.ts"),
   },

@@ -15,6 +15,7 @@ interface ZuPostDomAudit {
 interface ZuPostInspectionView {
   readonly channel: string;
   readonly accountId: string;
+  readonly activeHandle?: string;
   readonly status: "draft-ready" | "stopped";
   readonly reason?: string;
   readonly capturedAt: number;
@@ -25,6 +26,7 @@ interface ZuPostInspectionView {
 interface ZuPostPublishedView {
   readonly channel: string;
   readonly accountId: string;
+  readonly activeHandle?: string;
   readonly publishedUrl: string;
 }
 
@@ -63,8 +65,21 @@ const CHANNEL_LABELS: Readonly<Record<string, string>> = {
   farcaster: "Farcaster",
 };
 
-export function channelDisplayLabel(channel: string): string {
+function channelDisplayLabel(channel: string): string {
   return CHANNEL_LABELS[channel] ?? channel;
+}
+
+export function channelRows<T extends { readonly channel: string }>(items: readonly T[]) {
+  const counts = new Map<string, number>();
+  const rows = items.map((item) => {
+    const name = channelDisplayLabel(item.channel);
+    const position = (counts.get(name) ?? 0) + 1;
+    counts.set(name, position);
+    return { item, name, position };
+  });
+  return rows.map(({ item, name, position }) =>
+    counts.get(name) === 1 ? { item, label: name, suffix: "" } : { item, label: `${name} #${position}`, suffix: `-${position}` },
+  );
 }
 
 function hasZuPostExtension(): boolean {
@@ -172,10 +187,13 @@ function selectZuPostDraftStatus(rawRuns: unknown, draftId: string | undefined):
     const channel =
       targetChannelById.get(targetId) ??
       (typeof inspectionRecord?.channel === "string" && inspectionRecord.channel.trim() ? inspectionRecord.channel.trim() : undefined) ??
-      (typeof entry.channel === "string" && entry.channel.trim() ? entry.channel.trim() : targetId);
-    const accountId =
-      (typeof entry.activeHandle === "string" && entry.activeHandle.trim() ? entry.activeHandle.trim() : undefined) ??
-      (typeof entry.accountId === "string" && entry.accountId.trim() ? entry.accountId.trim() : targetId);
+      (typeof entry.channel === "string" && entry.channel.trim()
+        ? entry.channel.trim()
+        : Object.hasOwn(CHANNEL_LABELS, targetId)
+          ? targetId
+          : "ZuPost");
+    const activeHandle = typeof entry.activeHandle === "string" ? entry.activeHandle.trim() : "";
+    const accountId = activeHandle || (typeof entry.accountId === "string" && entry.accountId.trim() ? entry.accountId.trim() : targetId);
     const status = typeof entry.state === "string" ? entry.state : entry.status;
 
     if (status === "draft-ready") {
@@ -186,6 +204,7 @@ function selectZuPostDraftStatus(rawRuns: unknown, draftId: string | undefined):
       published.push({
         channel,
         accountId,
+        ...(activeHandle ? { activeHandle } : {}),
         publishedUrl: entry.publishedUrl.trim(),
       });
     }
@@ -214,6 +233,7 @@ function selectZuPostDraftStatus(rawRuns: unknown, draftId: string | undefined):
       inspections.push({
         channel,
         accountId,
+        ...(activeHandle ? { activeHandle } : {}),
         status,
         capturedAt,
         domAudit,
@@ -278,12 +298,11 @@ export function buildZuPostVerifyInput(input: {
   const attachments: DemosAttachment[] = [];
   const lines: string[] = [];
 
-  for (const item of input.inspections) {
+  for (const { item, label, suffix } of channelRows(input.inspections)) {
     if (item.screenshotDataUrl) {
-      const attachment = parseDataUrlImageAttachment(`${item.channel}-composer`, item.screenshotDataUrl);
+      const attachment = parseDataUrlImageAttachment(`${item.channel}-composer${suffix}`, item.screenshotDataUrl);
       if (attachment) attachments.push(attachment);
     }
-    const label = channelDisplayLabel(item.channel);
     const parts = [
       `${label} (${item.status})`,
       `title=${JSON.stringify(item.domAudit.titleText)}`,

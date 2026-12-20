@@ -16,7 +16,7 @@ import {
   resolvedMaterialWorkKind,
   type TapeQuote,
 } from "../model.ts";
-import { extractDeckAssetsForDraft } from "./deck-slides.ts";
+import { extractDeckAssetsForDraft, resolveSlideAttachment } from "./deck-slides.ts";
 import type { PostTranslate } from "./loupe.tsx";
 import { useManuscript } from "./manuscript.tsx";
 import {
@@ -321,10 +321,11 @@ export function ArticleSideArchive(props: ArticleSideArchiveProps): ReactNode {
                   className="ps-search-input"
                   value={query}
                   onChange={(e) => onSetQuery(e.target.value)}
-                  placeholder={t("Search replays, recaps, quotes…")}
+                  aria-label={t("Search archive…")}
+                  placeholder={t("Search archive…")}
                 />
                 {query ? (
-                  <button type="button" className="ps-search-clear" aria-label={t("Close")} onClick={() => onSetQuery("")}>
+                  <button type="button" className="ps-search-clear" aria-label={t("Clear")} onClick={() => onSetQuery("")}>
                     <X size={12.5} aria-hidden="true" />
                   </button>
                 ) : null}
@@ -448,11 +449,12 @@ export function ArticleSideArchive(props: ArticleSideArchiveProps): ReactNode {
               {(
                 [
                   ["all", t("All")],
+                  ["image", t("Photos")],
+                  ["deck", t("Slides")],
                   ["replay", t("Replays")],
                   ["recap", t("Recaps")],
                   ["article", t("Articles")],
                   ["audio", t("Audio")],
-                  ["image", t("Photos")],
                   ["video", t("Videos")],
                   ["text", t("Text")],
                 ] as const
@@ -461,6 +463,7 @@ export function ArticleSideArchive(props: ArticleSideArchiveProps): ReactNode {
                   key={cat}
                   type="button"
                   className={`ps-cat-pill ui-mp-chip${sourceCat === cat ? " on" : ""}`}
+                  aria-pressed={sourceCat === cat}
                   onClick={() => onSetSourceCat(cat)}
                 >
                   {label}
@@ -560,10 +563,14 @@ export function ArticleSideArchive(props: ArticleSideArchiveProps): ReactNode {
                 t={t}
                 useFile={useFile}
                 onRememberUrl={onRememberUrl}
-                onOpenReader={() => (batchMode ? toggleSelectId(item.id) : onOpenLoupe(item))}
+                onOpenReader={() => (batchMode ? toggleSelectId(item.id) : sourceCat === "deck" ? onFocusItem(item) : onOpenLoupe(item))}
                 onQuickInsert={() => {
                   if (batchMode) {
                     toggleSelectId(item.id);
+                    return;
+                  }
+                  if (sourceCat === "deck") {
+                    onFocusItem(item);
                     return;
                   }
                   if (onQuickInsertItem) {
@@ -669,8 +676,8 @@ function ContactPhotoTile(props: {
   readonly onInspect: () => void;
 }): ReactNode {
   const { item, used, t, useFile, onRememberUrl, onInsert, onInspect } = props;
-  const cid = item.posterCid ?? item.cid ?? "";
-  const mime = item.posterMime ?? item.mime ?? "image/jpeg";
+  const cid = item.posterCid ?? item.cid ?? item.fileCid ?? "";
+  const mime = item.posterMime ?? item.mime ?? item.fileMime ?? "image/jpeg";
   const url = useFile(cid, mime);
   const title = cleanMaterialDisplayTitle(item);
   const media = useMemo(() => mediaAttachmentFromItem(item), [item]);
@@ -698,7 +705,7 @@ function ContactPhotoTile(props: {
         <button type="button" className="ps-contact-name" onClick={onInspect}>
           {title}
         </button>
-        <button type="button" className="ps-contact-ins" onClick={onInsert}>
+        <button type="button" className="ps-contact-ins" aria-label={`${t("Insert")} · ${title}`} disabled={!media} onClick={onInsert}>
           {t("Insert")}
         </button>
       </div>
@@ -1036,36 +1043,22 @@ function SideReferenceReader(props: {
     });
   };
 
+  const [failedPage, setFailedPage] = useState(0);
+  const canInsertPage = Boolean(openedDeck || (activeSlideImage && coverUrl));
   const handleInsertSlide = async (): Promise<void> => {
+    if (!canInsertPage || busy) return;
     setBusy(true);
+    setFailedPage(0);
     try {
-      if (openedDeck) {
-        const rendered = await openedDeck.renderSlideJpeg(slidePage, 1600);
-        if (rendered) {
-          const media = await onSaveMedia(rendered.bytes, "image/jpeg", `${item.title} — ${t("Slide {n}", { n: slidePage })}`, {
-            origin: item.source === "private" ? "pod" : "archive",
-            fromRef: item.ref,
-            width: rendered.width,
-            height: rendered.height,
-          });
-          onInsertMedia(media, `${item.title} · P${slidePage}`);
-          setClippedCount((c) => c + 1);
-          return;
-        }
+      const media = await resolveSlideAttachment(item, slidePage, openedDeck, activeSlideImage, onSaveMedia);
+      if (!media) {
+        setFailedPage(slidePage);
+        return;
       }
-      if (coverCid) {
-        onInsertMedia(
-          {
-            cid: coverCid,
-            mime: coverMime,
-            alt: `${item.title} — P${slidePage}`,
-            origin: item.source === "private" ? "pod" : "archive",
-            fromRef: item.ref,
-          },
-          `${item.title} · P${slidePage}`,
-        );
-        setClippedCount((c) => c + 1);
-      }
+      onInsertMedia(media, `${item.title} · P${slidePage}`);
+      setClippedCount((c) => c + 1);
+    } catch {
+      setFailedPage(slidePage);
     } finally {
       setBusy(false);
     }
@@ -1078,7 +1071,7 @@ function SideReferenceReader(props: {
       const extracted = await extractDeckAssetsForDraft({
         item,
         format: "article",
-        ...(preferredLang ? { preferredLang } : {}),
+        ...(preferredLang !== undefined ? { preferredLang } : {}),
         ...(allMaterials ? { allMaterials } : {}),
         preloadedChapters: chapters,
         ...(openedDeck ? { openedDeck } : {}),
@@ -1089,7 +1082,7 @@ function SideReferenceReader(props: {
       await onConvertDeck({
         item,
         format: "article",
-        ...(preferredLang ? { preferredLang } : {}),
+        ...(preferredLang !== undefined ? { preferredLang } : {}),
         chapters: extracted.chapters,
         slides: extracted.slides,
         slideTexts: extracted.slideTexts,
@@ -1176,7 +1169,7 @@ function SideReferenceReader(props: {
                   <div className="ps-ref-canvas-wrap">
                     {openedDeck ? (
                       <canvas ref={deckCanvasRef} />
-                    ) : coverUrl ? (
+                    ) : activeSlideImage && coverUrl ? (
                       <img src={coverUrl} alt={displayTitle} />
                     ) : (
                       <div className="ps-contact-fallback">{t("Slide {n} of {total}", { n: slidePage, total: totalPages })}</div>
@@ -1204,15 +1197,36 @@ function SideReferenceReader(props: {
                         {t("Next")} ›
                       </button>
                     </div>
-                    <button type="button" className="ps-mat-btn accent" disabled={busy} onClick={() => void handleInsertSlide()}>
-                      + {t("Insert Slide")}
+                    <button
+                      type="button"
+                      className="ps-mat-btn accent"
+                      disabled={busy || !canInsertPage}
+                      aria-busy={busy}
+                      onClick={() => void handleInsertSlide()}
+                    >
+                      {busy ? t("Loading image…") : canInsertPage ? t("Insert Slide") : t("Slide unavailable.")}
                     </button>
                   </div>
                 </div>
 
+                {failedPage === slidePage ? (
+                  <div className="ps-slide-error" role="alert">
+                    {t("Couldn’t finish. Try again.")}
+                  </div>
+                ) : null}
                 <div className="ps-film-strip">
-                  {Array.from({ length: Math.min(totalPages, 24) }, (_, idx) => idx + 1).map((p) => (
-                    <button key={p} type="button" className={`ps-film-btn${p === slidePage ? " on" : ""}`} onClick={() => setSlidePage(p)}>
+                  {Array.from(
+                    { length: Math.min(totalPages, 24) },
+                    (_, idx) => Math.min(Math.max(1, slidePage - 11), Math.max(1, totalPages - 23)) + idx,
+                  ).map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      aria-label={t("Slide {n}", { n: p })}
+                      aria-pressed={p === slidePage}
+                      className={`ps-film-btn${p === slidePage ? " on" : ""}`}
+                      onClick={() => setSlidePage(p)}
+                    >
                       P{p}
                     </button>
                   ))}

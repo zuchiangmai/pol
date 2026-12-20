@@ -862,7 +862,8 @@ export function PostPage(props: PostPageProps): ReactNode {
         return false;
       }
       const wk = resolvedMaterialWorkKind(m);
-      if ((sourceCat === "replay" || sourceCat === "deck") && wk !== "replay") return false;
+      if (sourceCat === "replay" && wk !== "replay") return false;
+      if (sourceCat === "deck" && !hasSlidePages(m)) return false;
       if (sourceCat === "recap" && wk !== "recap") return false;
       if (sourceCat === "article" && wk !== "article") return false;
       if (sourceCat === "video" && m.kind !== "video") return false;
@@ -1015,6 +1016,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     const nextFrom = media.fromRef ? [...new Set([...(activeDraft.from ?? []), media.fromRef])] : activeDraft.from;
     if (activeDraft.format === "article") {
       if (articleEditorRef.current) {
+        uiActions.setMobilePane("write");
         articleEditorRef.current.insertMediaAtCursor(media, caption, media.fromRef);
         return;
       }
@@ -2076,6 +2078,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                   onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
                   onCloseSidebar={() => {
                     setArticleSidebarOpen(false);
+                    uiActions.setMobilePane("write");
                     setFocusedRefItem(null);
                   }}
                   onSetShelfPane={(p) => uiActions.setShelfPane(p)}
@@ -2772,7 +2775,10 @@ export function PostPage(props: PostPageProps): ReactNode {
                         useFile={useFile}
                         onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
                         {...(isRecap ? {} : { onSwitchToThread: () => switchFormat("short") })}
-                        onToggleSidebar={() => setArticleSidebarOpen((v) => !v)}
+                        onToggleSidebar={() => {
+                          uiActions.setMobilePane("write");
+                          setArticleSidebarOpen((v) => !v);
+                        }}
                         onToggleDistribute={() => setArticleDistributeOpen((v) => !v)}
                         {...(hasZuPost && !articleDistributeOpen
                           ? { onOpenInZuPost: () => openDraftInZuPost(activeDraft, snap.drafts) }

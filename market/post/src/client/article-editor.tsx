@@ -1,5 +1,6 @@
 import { CAMERA_IMAGE_ACCEPT, formatMaterialClock, isImageFileLike, newKey, recapCueHref } from "@pol/app-kit";
 import { type OpenedDeckSlides, openDeckSlides } from "@pol/ui-kit/deck-slides";
+import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import Placeholder from "@tiptap/extension-placeholder";
 import {
   type Editor,
@@ -17,6 +18,7 @@ import StarterKit from "@tiptap/starter-kit";
 import {
   Bold,
   Check,
+  ChevronDown,
   Columns2,
   Copy,
   Crop,
@@ -80,8 +82,9 @@ import {
   tiptapDocToBlocks,
 } from "./article-doc.ts";
 import { cleanMaterialDisplayTitle, DRAG_MATERIAL_MIME, decodeDragPayload, mediaAttachmentFromItem } from "./article-reference.tsx";
-import { hydrateMaterialArticleBlocks } from "./deck-slides.ts";
+import { hydrateMaterialArticleBlocks, resolveSlideAttachment } from "./deck-slides.ts";
 import type { PostTranslate } from "./loupe.tsx";
+import { useManuscript } from "./manuscript.tsx";
 import { formatCreatorSummary, importArticleMaterialLabel, importedArticleMaterialToast, shortDraftKindLabel } from "./page.tsx";
 
 export interface ArticleEditorHandle {
@@ -420,7 +423,7 @@ function blocksSignature(blocks: readonly ArticleBlock[] | undefined): string {
     .join("||");
 }
 
-type InlineArchiveTab = "photos" | "replays" | "recaps" | "articles" | "audio" | "text";
+type InlineArchiveTab = "photos" | "slides" | "videos" | "replays" | "recaps" | "articles" | "audio" | "text";
 
 interface BubbleToolbarState {
   readonly top: number;
@@ -512,7 +515,7 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
   const leadRef = useRef<HTMLTextAreaElement>(null);
   const bodyWrapRef = useRef<HTMLDivElement>(null);
   const pairFileInputRef = useRef<HTMLInputElement>(null);
-  const inlineTrayRef = useRef<HTMLDivElement>(null);
+  const inlineTrayRef = useRef<HTMLElement>(null);
   const draftRef = useRef(draft);
   draftRef.current = draft;
 
@@ -528,6 +531,34 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
   const [inlineTrayOpen, setInlineTrayOpen] = useState(false);
   const [inlineTab, setInlineTab] = useState<InlineArchiveTab>("photos");
   const [inlineSearch, setInlineSearch] = useState("");
+  const [inlineLimit, setInlineLimit] = useState(12);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const inlineTrigger = useRef<HTMLButtonElement | null>(null);
+  const mainTabs = [
+    ["photos", t("Photos")],
+    ["slides", t("Slides")],
+    ["recaps", t("Recaps")],
+  ] as const;
+  const otherTabs = [
+    ["articles", t("Articles")],
+    ["replays", t("Replays")],
+    ["videos", t("Videos")],
+    ["audio", t("Audio")],
+    ["text", t("Text")],
+  ] as const;
+  const moreTab = otherTabs.find(([id]) => id === inlineTab);
+  const selectTab = (tab: InlineArchiveTab) => {
+    setInlineTab(tab);
+    setMoreOpen(false);
+    setInlineLimit(12);
+    setExpandedDeckId("");
+  };
+  const closeTray = () => {
+    setInlineTrayOpen(false);
+    setPairTargetPos(null);
+    setMoreOpen(false);
+    inlineTrigger.current?.focus({ preventScroll: true });
+  };
   const [pairTargetPos, setPairTargetPos] = useState<number | null>(null);
   const [expandedDeckId, setExpandedDeckId] = useState("");
   const [importingItemId, setImportingItemId] = useState("");
@@ -902,13 +933,15 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
   const allMaterials = useMemo(() => [...archiveMaterials, ...privateMaterials], [archiveMaterials, privateMaterials]);
 
   const handleInlineImportArticleMaterial = useCallback(
-    async (item: MaterialItem): Promise<void> => {
+    async (item: MaterialItem, preferredLang?: string): Promise<void> => {
       if (!isImportableArticleMaterial(item) || importingItemId) return;
+      const sourceDraftId = draftRef.current.id;
       setImportingItemId(item.id);
       try {
         const ts = now || Date.now();
         const hydrated = await hydrateMaterialArticleBlocks({
           item,
+          ...(preferredLang !== undefined ? { preferredLang } : {}),
           allMaterials,
           now: ts,
           ...(onLoadDeckChapters ? { loadDeckChapters: onLoadDeckChapters } : {}),
@@ -916,6 +949,7 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
           saveMedia: onSaveMedia,
         });
         const cur = draftRef.current;
+        if (cur.id !== sourceDraftId) return;
         const mergedFrom = [...new Set([...(cur.from ?? []), ...hydrated.fromRefs])];
         const event = materialEvent(item);
         const toastMsg = importedArticleMaterialToast(item, t);
@@ -932,6 +966,7 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
             ...cur,
             ...(cur.creator?.length || cur.creditText || cur.agent || cur.contributor || cur.translator ? {} : hydrated.credits),
             workKind: hydrated.workKind,
+            ...(preferredLang ? { lang: preferredLang } : {}),
             format: "article",
             title: hydrated.title,
             subtitle: hydrated.subtitle ?? "",
@@ -1010,13 +1045,12 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
     const q = inlineSearch.trim().toLowerCase();
     return allMaterials.filter((m) => {
       const wk = resolvedMaterialWorkKind(m);
-      if (
-        inlineTab === "photos" &&
-        (isImportableArticleMaterial(m) || hasSlidePages(m) || wk === "replay" || (m.kind !== "image" && m.kind !== "video"))
-      ) {
+      if (inlineTab === "photos" && (isImportableArticleMaterial(m) || hasSlidePages(m) || wk === "replay" || m.kind !== "image")) {
         return false;
       }
+      if (inlineTab === "slides" && !hasSlidePages(m)) return false;
       if (inlineTab === "replays" && wk !== "replay") return false;
+      if (inlineTab === "videos" && m.kind !== "video") return false;
       if (inlineTab === "recaps" && wk !== "recap") return false;
       if (inlineTab === "articles" && wk !== "article") return false;
       if (inlineTab === "audio" && m.kind !== "audio") return false;
@@ -1025,6 +1059,8 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
       return (
         m.title.toLowerCase().includes(q) ||
         m.excerpt.toLowerCase().includes(q) ||
+        Boolean(m.eventTitle?.toLowerCase().includes(q)) ||
+        Boolean(m.channelTitle?.toLowerCase().includes(q)) ||
         (m.fullText?.toLowerCase().includes(q) ?? false) ||
         (m.inlineQuotes?.some((qt) => qt.text.toLowerCase().includes(q) || qt.speaker.toLowerCase().includes(q)) ?? false)
       );
@@ -1033,7 +1069,7 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
 
   useEffect(() => {
     if (!inlineTrayOpen || inlineTab !== "audio") return;
-    for (const item of inlineFiltered.slice(0, 5)) {
+    for (const item of inlineFiltered.slice(0, inlineLimit)) {
       if (tapeQuotes[item.id] || inlineQuotesCache[item.id]) continue;
       void onLoadQuotes(item.id)
         .then((loaded) => {
@@ -1041,7 +1077,7 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
         })
         .catch(() => {});
     }
-  }, [inlineFiltered, inlineQuotesCache, inlineTab, inlineTrayOpen, onLoadQuotes, tapeQuotes]);
+  }, [inlineFiltered, inlineLimit, inlineQuotesCache, inlineTab, inlineTrayOpen, onLoadQuotes, tapeQuotes]);
 
   const reading = useMemo(() => measureArticleReading(draft.title, draft.lead, draft.blocks), [draft.blocks, draft.lead, draft.title]);
   const { cover } = articleParts(draft.blocks);
@@ -1066,7 +1102,13 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
 
   useEffect(() => {
     if (!inlineTrayOpen || trayTop < 0) return;
-    inlineTrayRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    const tray = inlineTrayRef.current;
+    if (!tray) return;
+    tray.querySelector<HTMLButtonElement>(".ps-cat-pill.on, .ps-tray-more.on")?.focus({ preventScroll: true });
+    tray.scrollIntoView?.({
+      block: "nearest",
+      behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+    });
   }, [inlineTrayOpen, trayTop]);
 
   const handleTitleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>): void => {
@@ -1100,9 +1142,9 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
       aria-label={t("Article")}
       className={`ps-substack-desk${dropActive ? " drop-active" : ""}`}
       onKeyDown={(e) => {
-        if (e.key === "Escape" && inlineTrayOpen) {
-          setInlineTrayOpen(false);
-          setPairTargetPos(null);
+        if (e.key === "Escape" && inlineTrayOpen && !moreOpen && !e.defaultPrevented) {
+          e.stopPropagation();
+          closeTray();
         }
       }}
       onDragOver={(e) => {
@@ -1247,7 +1289,9 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
           <button
             type="button"
             className={`ps-ed-tool ps-hide-mob${inlineTrayOpen ? " on" : ""}`}
-            onClick={() => {
+            aria-expanded={inlineTrayOpen}
+            onClick={(e) => {
+              inlineTrigger.current = e.currentTarget;
               setPairTargetPos(null);
               setTrayTop(plusTop + 34);
               setInlineTrayOpen((v) => !v);
@@ -1273,7 +1317,9 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
             className={`ps-ed-tool ps-only-mob${inlineTrayOpen ? " on" : ""}`}
             aria-label={t("Insert")}
             title={t("Insert")}
-            onClick={() => {
+            aria-expanded={inlineTrayOpen}
+            onClick={(e) => {
+              inlineTrigger.current = e.currentTarget;
               setPairTargetPos(null);
               setTrayTop(plusTop + 34);
               setInlineTrayOpen((v) => !v);
@@ -1456,7 +1502,9 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
               style={{ top: `${plusTop}px` }}
               aria-label={t("Insert")}
               title={t("Insert")}
-              onClick={() => {
+              aria-expanded={inlineTrayOpen}
+              onClick={(e) => {
+                inlineTrigger.current = e.currentTarget;
                 setPairTargetPos(null);
                 setTrayTop(plusTop + 34);
                 setInlineTrayOpen((v) => !v);
@@ -1483,115 +1531,95 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
           </FigureHostContext.Provider>
 
           {inlineTrayOpen ? (
-            <div ref={inlineTrayRef} className="ps-inline-tray" style={{ top: `${trayTop}px` }}>
-              <div className="ps-inline-tray-top">
+            <section aria-label={t("Insert")} ref={inlineTrayRef} className="ps-inline-tray" style={{ top: `${trayTop}px` }}>
+              <div className="ps-inline-tray-nav">
                 {pairTargetPos === null ? (
-                  <div className="ps-inline-quick">
-                    <button
-                      type="button"
-                      className="ps-mat-btn"
-                      onClick={() => {
-                        editor?.chain().focus().toggleHeading({ level: 2 }).run();
-                        setInlineTrayOpen(false);
-                      }}
-                    >
-                      H2 {t("Heading")}
-                    </button>
-                    <button
-                      type="button"
-                      className="ps-mat-btn"
-                      onClick={() => {
-                        editor?.chain().focus().toggleWrap("blockquote").run();
-                        setInlineTrayOpen(false);
-                      }}
-                    >
-                      “ {t("Quote")}
-                    </button>
-                    <button
-                      type="button"
-                      className="ps-mat-btn"
-                      onClick={() => {
-                        editor?.chain().focus().setHorizontalRule().run();
-                        setInlineTrayOpen(false);
-                      }}
-                    >
-                      — {t("Divider")}
-                    </button>
-                    <button
-                      type="button"
-                      className="ps-mat-btn"
-                      onClick={() => {
-                        setInlineTrayOpen(false);
-                        onTriggerFileUpload();
-                      }}
-                    >
-                      <Upload size={11.5} aria-hidden="true" /> {t("Upload")}
-                    </button>
+                  <div className="ps-cat-pills">
+                    {mainTabs.map(([tabId, label]) => (
+                      <button
+                        key={tabId}
+                        type="button"
+                        aria-pressed={inlineTab === tabId}
+                        className={`ps-cat-pill${inlineTab === tabId ? " on" : ""}`}
+                        onClick={() => selectTab(tabId)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                    <Popover open={moreOpen} onOpenChange={setMoreOpen}>
+                      <PopoverTrigger asChild>
+                        <button type="button" className={`ps-tray-more${moreTab ? " on" : ""}`}>
+                          {moreTab?.[1] ?? t("More")}
+                          <ChevronDown size={13} aria-hidden="true" />
+                        </button>
+                      </PopoverTrigger>
+                      <PopoverContent className="ps-insert-options" align="end">
+                        {otherTabs.map(([id, label]) => (
+                          <button type="button" key={id} aria-pressed={inlineTab === id} onClick={() => selectTab(id)}>
+                            {label}
+                            {inlineTab === id ? <Check size={15} aria-hidden="true" /> : null}
+                          </button>
+                        ))}
+                      </PopoverContent>
+                    </Popover>
                   </div>
                 ) : (
-                  <div className="ps-inline-quick">
-                    <span className="ps-inline-pair-lbl">{t("Choose a second photo to pair side by side")}</span>
-                    <button type="button" className="ps-mat-btn accent" onClick={() => pairFileInputRef.current?.click()}>
-                      <Upload size={11.5} aria-hidden="true" /> {t("Upload")}
-                    </button>
-                  </div>
+                  <span className="ps-inline-pair-lbl">{t("Choose a second photo to pair side by side")}</span>
                 )}
-                <button
-                  type="button"
-                  className="ps-icon-btn"
-                  aria-label={t("Close")}
-                  onClick={() => {
-                    setInlineTrayOpen(false);
-                    setPairTargetPos(null);
-                  }}
-                >
-                  <X size={13.5} aria-hidden="true" />
-                </button>
-              </div>
-
-              <div className="ps-inline-tray-nav">
-                <div className="ps-cat-pills" style={{ marginTop: 0 }}>
-                  {(pairTargetPos !== null
-                    ? ([["photos", t("Photos")]] as const)
-                    : ([
-                        ["photos", t("Photos")],
-                        ["replays", t("Replays")],
-                        ["recaps", t("Recaps")],
-                        ["articles", t("Articles")],
-                        ["audio", t("Audio")],
-                        ["text", t("Text")],
-                      ] as const)
-                  ).map(([tabId, label]) => (
-                    <button
-                      key={tabId}
-                      type="button"
-                      className={`ps-cat-pill ui-mp-chip${inlineTab === tabId ? " on" : ""}`}
-                      onClick={() => setInlineTab(tabId)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="ps-inline-search">
-                  <Search size={12.5} aria-hidden="true" />
-                  <input
-                    type="search"
-                    value={inlineSearch}
-                    onChange={(e) => setInlineSearch(e.target.value)}
-                    placeholder={t("Search archive…")}
-                  />
+                <div className="ps-inline-actions">
+                  <div className="ps-inline-search">
+                    <Search size={15} aria-hidden="true" />
+                    <input
+                      type="search"
+                      value={inlineSearch}
+                      onChange={(e) => {
+                        setInlineSearch(e.target.value);
+                        setInlineLimit(12);
+                      }}
+                      aria-label={t("Search archive…")}
+                      placeholder={t("Search archive…")}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="ps-icon-btn"
+                    aria-label={t("Upload")}
+                    title={t("Upload")}
+                    onClick={() => {
+                      if (pairTargetPos !== null) pairFileInputRef.current?.click();
+                      else {
+                        setInlineTrayOpen(false);
+                        onTriggerFileUpload();
+                      }
+                    }}
+                  >
+                    <Upload size={17} aria-hidden="true" />
+                  </button>
+                  <button type="button" className="ps-icon-btn" aria-label={t("Close")} onClick={closeTray}>
+                    <X size={17} aria-hidden="true" />
+                  </button>
                 </div>
               </div>
 
-              <div className="ps-inline-tray-body">
+              <div className="ps-inline-tray-body" key={inlineTab}>
                 {inlineFiltered.length === 0 ? (
-                  <div className="ps-empty-note">{t("No matching materials.")}</div>
-                ) : inlineTab === "photos" ? (
+                  <div className="ps-empty-note" role="status">
+                    {t("No matching materials.")}{" "}
+                    {inlineSearch ? (
+                      <button type="button" className="ps-mat-btn" onClick={() => setInlineSearch("")}>
+                        {t("Clear")}
+                      </button>
+                    ) : null}
+                  </div>
+                ) : inlineTab === "photos" || inlineTab === "videos" ? (
                   <div className="ps-inline-photo-grid">
-                    {inlineFiltered.slice(0, 12).map((item) => (
+                    {inlineFiltered.slice(0, inlineLimit).map((item) => (
                       <InlinePhotoCard
                         key={item.id}
+                        used={
+                          draft.blocks?.some((b) => b.media?.fromRef === item.ref || b.gallery?.some((m) => m.fromRef === item.ref)) ??
+                          false
+                        }
                         item={item}
                         t={t}
                         useFile={useFile}
@@ -1603,9 +1631,9 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
                       />
                     ))}
                   </div>
-                ) : inlineTab === "replays" ? (
+                ) : inlineTab === "slides" || inlineTab === "replays" ? (
                   <div className="ps-inline-list">
-                    {inlineFiltered.slice(0, 8).map((item) => (
+                    {inlineFiltered.slice(0, inlineLimit).map((item) => (
                       <InlineDeckPickerRow
                         key={item.id}
                         item={item}
@@ -1625,7 +1653,7 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
                   </div>
                 ) : inlineTab === "audio" ? (
                   <div className="ps-inline-list">
-                    {inlineFiltered.slice(0, 6).map((item) => {
+                    {inlineFiltered.slice(0, inlineLimit).map((item) => {
                       const qs = tapeQuotes[item.id] ?? inlineQuotesCache[item.id] ?? item.inlineQuotes ?? [];
                       const displayTitle = cleanMaterialDisplayTitle(item);
                       return (
@@ -1665,49 +1693,23 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
                   </div>
                 ) : inlineTab === "recaps" || inlineTab === "articles" ? (
                   <div className="ps-inline-list">
-                    {inlineFiltered.slice(0, 8).map((item) => {
-                      const displayTitle = cleanMaterialDisplayTitle(item);
-                      const creditLine = formatCreatorSummary(item, t);
-                      const body = (item.excerpt || item.fullText || "").trim();
-                      const isImporting = importingItemId === item.id;
-                      return (
-                        <div key={item.id} className="ps-inline-quote-row">
-                          <div style={{ minWidth: 0 }}>
-                            <strong style={{ display: "block", fontSize: 13 }}>{displayTitle}</strong>
-                            {creditLine ? (
-                              <span style={{ display: "block", fontSize: 12, color: "var(--ps-ink-2)" }}>{creditLine}</span>
-                            ) : null}
-                            {body && body !== displayTitle ? (
-                              <span style={{ fontSize: 12.5, color: "var(--ps-ink-2)" }}>{body.slice(0, 120)}</span>
-                            ) : null}
-                          </div>
-                          <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
-                            <button
-                              type="button"
-                              className="ps-mat-btn"
-                              onClick={() => {
-                                setInlineTrayOpen(false);
-                                onOpenSourceInSidebar(item);
-                              }}
-                            >
-                              {t("Open")}
-                            </button>
-                            <button
-                              type="button"
-                              className="ps-mat-btn accent"
-                              disabled={importingItemId !== ""}
-                              onClick={() => void handleInlineImportArticleMaterial(item)}
-                            >
-                              {isImporting ? t("Importing…") : importArticleMaterialLabel(item, t)}
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
+                    {inlineFiltered.slice(0, inlineLimit).map((item) => (
+                      <InlineManuscript
+                        key={item.id}
+                        item={item}
+                        t={t}
+                        importingId={importingItemId}
+                        onOpen={() => {
+                          setInlineTrayOpen(false);
+                          onOpenSourceInSidebar(item);
+                        }}
+                        onInsert={(lang) => void handleInlineImportArticleMaterial(item, lang)}
+                      />
+                    ))}
                   </div>
                 ) : (
                   <div className="ps-inline-list">
-                    {inlineFiltered.slice(0, 8).map((item) => {
+                    {inlineFiltered.slice(0, inlineLimit).map((item) => {
                       const displayTitle = cleanMaterialDisplayTitle(item);
                       const body = (item.excerpt || item.fullText || item.title).trim();
                       return (
@@ -1740,8 +1742,13 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
                     })}
                   </div>
                 )}
+                {inlineFiltered.length > inlineLimit ? (
+                  <button type="button" className="ps-mat-btn ps-load-more" onClick={() => setInlineLimit((n) => n + 12)}>
+                    {t("Show More")}
+                  </button>
+                ) : null}
               </div>
-            </div>
+            </section>
           ) : null}
         </div>
       </article>
@@ -1749,16 +1756,47 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
   );
 }
 
+function InlineManuscript({
+  item,
+  t,
+  importingId,
+  onOpen,
+  onInsert,
+}: {
+  readonly item: MaterialItem;
+  readonly t: PostTranslate;
+  readonly importingId: string;
+  readonly onOpen: () => void;
+  readonly onInsert: (lang?: string) => void;
+}): ReactNode {
+  const { preferredLang, selector } = useManuscript(item, t);
+  const title = cleanMaterialDisplayTitle(item);
+  const credit = formatCreatorSummary(item, t);
+  return (
+    <div className="ps-inline-work">
+      <button className="ps-inline-work-title" type="button" onClick={onOpen}>
+        <strong>{title}</strong>
+        {credit ? <span>{credit}</span> : null}
+      </button>
+      {selector}
+      <button type="button" className="ps-mat-btn accent" disabled={Boolean(importingId)} onClick={() => onInsert(preferredLang)}>
+        {importingId === item.id ? t("Importing…") : importArticleMaterialLabel(item, t)}
+      </button>
+    </div>
+  );
+}
+
 function InlinePhotoCard(props: {
+  readonly used: boolean;
   readonly item: MaterialItem;
   readonly t: PostTranslate;
   readonly useFile: (cid: string, type: string) => string | undefined;
   readonly onRememberUrl: (cid: string, mime: string, url: string) => void;
   readonly onPick: () => void;
 }): ReactNode {
-  const { item, t, useFile, onRememberUrl, onPick } = props;
-  const cid = item.posterCid ?? item.cid ?? "";
-  const mime = item.posterMime ?? item.mime ?? "image/jpeg";
+  const { item, used, t, useFile, onRememberUrl, onPick } = props;
+  const cid = item.posterCid ?? item.cid ?? item.fileCid ?? "";
+  const mime = item.posterMime ?? item.mime ?? item.fileMime ?? "image/jpeg";
   const url = useFile(cid, mime);
   const title = cleanMaterialDisplayTitle(item);
 
@@ -1767,7 +1805,15 @@ function InlinePhotoCard(props: {
   }, [cid, mime, onRememberUrl, url]);
 
   return (
-    <button type="button" className="ps-inline-photo" onClick={onPick} title={t("Insert")}>
+    <button
+      type="button"
+      className="ps-inline-photo"
+      disabled={!item.cid && !item.fileCid}
+      onClick={onPick}
+      title={t("Insert")}
+      aria-label={`${t("Insert")} · ${title}${used ? ` · ${t("Used")}` : ""}`}
+    >
+      {used ? <span className="ps-contact-used">{t("Used")}</span> : null}
       <div className="ps-inline-photo-box">{url ? <img src={url} alt={title} /> : <span>{title.slice(0, 16)}</span>}</div>
       <span className="ps-inline-photo-lbl">{title}</span>
     </button>
@@ -1791,88 +1837,187 @@ function InlineDeckPickerRow(props: {
   readonly onInsertSlide: (media: MediaAttachment, caption: string) => void;
 }): ReactNode {
   const { item, expanded, t, useFile, onReadMaterialFile, onSaveMedia, onToggle, onOpenSideBySide, onInsertSlide } = props;
-  const [opened, setOpened] = useState<OpenedDeckSlides | undefined>(undefined);
+  const [opened, setOpened] = useState<OpenedDeckSlides>();
   const [busyPage, setBusyPage] = useState(0);
-  const coverCid = item.posterCid ?? item.cid ?? item.article?.cover?.cid ?? "";
-  const coverMime = item.posterMime ?? item.mime ?? item.article?.cover?.type ?? "image/jpeg";
-  void useFile(coverCid, coverMime);
-  const totalPages = Math.max(1, opened?.count ?? item.deck?.pages ?? item.article?.pages ?? 1);
+  const [failed, setFailed] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [offset, setOffset] = useState(0);
+  const live = useRef(false);
+  const files = useMemo(
+    () => item.deck?.files ?? (item.article?.slides ? [item.article.slides] : []),
+    [item.article?.slides, item.deck?.files],
+  );
+  const images = useMemo(() => files.filter((f) => f.type.toLowerCase().startsWith("image/")), [files]);
+  const totalPages = opened?.count || images.length || item.deck?.pages || item.article?.pages || 0;
   const title = cleanMaterialDisplayTitle(item);
-
+  const size = 6;
+  const first = Math.max(0, Math.min(offset, Math.floor((totalPages - 1) / size) * size));
+  const end = Math.min(totalPages, first + size);
+  const read = useRef(onReadMaterialFile);
+  read.current = onReadMaterialFile;
   useEffect(() => {
+    live.current = expanded;
+    setOpened(undefined);
+    setFailed(false);
+    setLoading(false);
     if (!expanded) return;
+    if (attempt > 0) setOffset(0);
     let cancelled = false;
     let active: OpenedDeckSlides | undefined;
-    const firstFile = item.deck?.files?.[0] ?? item.article?.slides;
-    if (firstFile && onReadMaterialFile) {
-      void onReadMaterialFile(firstFile.cid)
+    const f = files[0];
+    if (f && !f.type.toLowerCase().startsWith("image/") && read.current) {
+      setLoading(true);
+      void read
+        .current(f.cid)
         .then(async (bytes) => {
           if (!bytes || cancelled) return;
-          active = await openDeckSlides(bytes, firstFile.type);
+          active = await openDeckSlides(bytes, f.type);
           if (cancelled) active?.close();
           else setOpened(active);
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
     }
     return () => {
+      live.current = false;
       cancelled = true;
       active?.close();
     };
-  }, [expanded, item.article?.slides, item.deck?.files, onReadMaterialFile]);
-
-  const pickSlide = async (page: number): Promise<void> => {
+  }, [expanded, files, attempt]);
+  const pickSlide = async (page: number) => {
+    if (busyPage) return;
     setBusyPage(page);
+    setFailed(false);
     try {
-      if (opened) {
-        const rendered = await opened.renderSlideJpeg(page, 1600);
-        if (rendered) {
-          const saved = await onSaveMedia(rendered.bytes, "image/jpeg", `${title} — P${page}`, {
-            origin: item.source === "private" ? "pod" : "archive",
-            fromRef: item.ref,
-            width: rendered.width,
-            height: rendered.height,
-          });
-          onInsertSlide(saved, `${title} · P${page}`);
-          return;
-        }
+      const media = await resolveSlideAttachment(item, page, opened, images[page - 1], onSaveMedia);
+      if (!live.current) return;
+      if (!media) {
+        setFailed(true);
+        return;
       }
-      if (coverCid) {
-        onInsertSlide(
-          {
-            cid: coverCid,
-            mime: coverMime,
-            alt: `${title} — P${page}`,
-            origin: item.source === "private" ? "pod" : "archive",
-            fromRef: item.ref,
-          },
-          `${title} · P${page}`,
-        );
-      }
+      onInsertSlide(media, `${title} · P${page}`);
+    } catch {
+      setFailed(true);
     } finally {
       setBusyPage(0);
     }
   };
-
   return (
     <div className="ps-inline-group">
       <div className="ps-inline-group-head">
-        <button type="button" className="ps-inline-deck-btn" onClick={onToggle}>
+        <button
+          type="button"
+          className="ps-inline-deck-btn"
+          disabled={busyPage !== 0}
+          aria-expanded={expanded}
+          onClick={files.length ? onToggle : onOpenSideBySide}
+        >
+          {files.length ? <ChevronDown size={16} aria-hidden="true" /> : null}
           <strong>{title}</strong>
-          <span>{t("{n} slides", { n: totalPages })}</span>
+          {totalPages ? <span>{t("{n} slides", { n: totalPages })}</span> : null}
         </button>
         <button type="button" className="ps-mat-btn" onClick={onOpenSideBySide}>
           {t("Open")}
         </button>
       </div>
       {expanded ? (
-        <div className="ps-film-strip" style={{ marginTop: 8 }}>
-          {Array.from({ length: Math.min(totalPages, 18) }, (_, i) => i + 1).map((p) => (
-            <button key={p} type="button" className="ps-film-btn" disabled={busyPage === p} onClick={() => void pickSlide(p)}>
-              + P{p}
+        loading ? (
+          <div role="status" className="ps-empty-note">
+            {t("Loading image…")}
+          </div>
+        ) : !opened && !images.length ? (
+          <div className="ps-slide-error" role="status">
+            {t("Slide unavailable.")}{" "}
+            <button type="button" className="ps-mat-btn" onClick={() => setAttempt((v) => v + 1)}>
+              {t("Retry")}
             </button>
-          ))}
-        </div>
+          </div>
+        ) : (
+          <>
+            <div className="ps-inline-deck-grid" aria-busy={busyPage !== 0}>
+              {Array.from({ length: end - first }, (_, i) => first + i + 1).map((page) => (
+                <InlineSlide
+                  key={page}
+                  page={page}
+                  slides={opened}
+                  image={images[page - 1]}
+                  useFile={useFile}
+                  busyPage={busyPage}
+                  onInsert={() => void pickSlide(page)}
+                  t={t}
+                />
+              ))}
+            </div>
+            {failed ? (
+              <div role="alert" className="ps-slide-error">
+                {t("Couldn’t finish. Try again.")}
+              </div>
+            ) : null}
+            {totalPages > size ? (
+              <div className="ps-inline-pages">
+                <button type="button" className="ps-mat-btn" disabled={first === 0 || !!busyPage} onClick={() => setOffset(first - size)}>
+                  {t("Previous")}
+                </button>
+                <span role="status">
+                  {first + 1}–{end} / {totalPages}
+                </span>
+                <button type="button" className="ps-mat-btn" disabled={end === totalPages || !!busyPage} onClick={() => setOffset(end)}>
+                  {t("Next")}
+                </button>
+              </div>
+            ) : null}
+          </>
+        )
       ) : null}
     </div>
+  );
+}
+
+function InlineSlide({
+  page,
+  slides,
+  image,
+  useFile,
+  busyPage,
+  onInsert,
+  t,
+}: {
+  readonly page: number;
+  readonly slides: OpenedDeckSlides | undefined;
+  readonly image: { readonly cid: string; readonly type: string } | undefined;
+  readonly useFile: (cid: string, type: string) => string | undefined;
+  readonly busyPage: number;
+  readonly onInsert: () => void;
+  readonly t: PostTranslate;
+}): ReactNode {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [missing, setMissing] = useState(false);
+  const url = useFile(image?.cid ?? "", image?.type ?? "image/jpeg");
+  useEffect(() => {
+    setMissing(false);
+    let ignored = false;
+    if (slides && canvas.current)
+      void slides.drawToCanvas(page, canvas.current, 360).catch(() => {
+        if (!ignored) setMissing(true);
+      });
+    return () => {
+      ignored = true;
+    };
+  }, [page, slides]);
+  const available = Boolean(slides || url) && !missing;
+  return (
+    <button
+      type="button"
+      className="ps-inline-slide"
+      aria-label={`${t("Insert Slide")} · ${page}`}
+      disabled={!available || !!busyPage}
+      onClick={onInsert}
+    >
+      <span className="ps-slide-thumb">{slides ? <canvas ref={canvas} /> : url ? <img src={url} alt="" /> : null}</span>
+      <span>{busyPage === page ? t("Loading image…") : available ? t("Slide {n}", { n: page }) : t("Slide unavailable.")}</span>
+    </button>
   );
 }
