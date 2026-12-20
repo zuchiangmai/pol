@@ -585,7 +585,15 @@ test("head/preview forwards ?article=<lang>, marks missing entity routes noindex
   expect(settingsHtml).not.toContain('<link rel="canonical"');
   expect(settingsHtml).toMatch(/<link rel="icon" href="\/\.well-known\/pol-head\/logo\?v=[0-9a-f]{16}" type="image\/png" \/>/);
 
-  for (const spaShellPath of ["/events/new", "/plaza", "/did:zu:city123", "/polis.exe.xyz"]) {
+  for (const spaShellPath of [
+    "/events/new",
+    "/plaza",
+    "/board",
+    "/board?task=review",
+    "/demos?work=1",
+    "/did:zu:city123",
+    "/polis.exe.xyz",
+  ]) {
     const res = await page(spaShellPath);
     expect(res.status, spaShellPath).toBe(200);
     expect(res.headers.get("x-robots-tag"), spaShellPath).toBe("noindex");
