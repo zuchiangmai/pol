@@ -634,7 +634,15 @@ describe("recording editions", () => {
     await read();
     const id = await api.addDeck(EVENT, { title: "Slides", bytes: PDF, name: "talk.pdf", type: "application/pdf", pages: 3 });
     const markdown = "# Title\n\nLead\n\n## Chapter @00:00 #2\n\n> [00:00] Text\n> — Speaker\n\n![Figure](slide:2)";
-    await unwrapOutcome(api.commands.saveArticle.run({ id, lang: "en", markdown, creditText: "Speaker" }));
+    await unwrapOutcome(
+      api.commands.saveArticle.run({
+        id,
+        lang: "en",
+        markdown,
+        creditText: "Speaker",
+        agent: [{ name: "Recap Agent", roleName: "Drafting" }],
+      }),
+    );
     const snapBefore = await read();
     const before = snapBefore.blocks.get(snapBefore.blocks.get(id)?.pairedRecapId ?? "")?.articles?.get("en");
     const run = () => unwrapOutcome(api.commands.translate.run({ takeId: id, part: "article", lang: "fr" }));
@@ -643,6 +651,8 @@ describe("recording editions", () => {
     const recap = snapDone.blocks.get(snapDone.blocks.get(id)?.pairedRecapId ?? "");
     expect(recap?.articles?.get("en")).toEqual(before);
     expect(recap?.articleCredits?.get("fr")?.creditText).toBe("Speaker");
+    expect(recap?.articleCredits?.get("fr")?.agent).toEqual([{ name: "Archive", roleName: "Translation" }]);
+    expect(recap?.articleCredits?.get("en")?.agent).toEqual([{ name: "Recap Agent", roleName: "Drafting" }]);
     expect(recap?.articles?.get("fr")).toMatchObject({
       title: "Le titre",
       lead: "Introduction",

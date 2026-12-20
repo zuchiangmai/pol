@@ -362,6 +362,7 @@ interface TurnExecutionScope {
   heldWorkspace?: SandboxBackend;
   sandboxSessionId?: string;
   recapDeck?: RecapDeck;
+  draftModels?: Map<string, string>;
   memoryQueries?: Map<string, Record<string, unknown>>;
   toolRecovery?: ToolResultRecovery;
   toolRepeat?: { sig: string; count: number } | undefined;
@@ -1330,7 +1331,12 @@ export class AgentRunner {
       onDeliverableAdded: async (deliverable) => {
         await this.withJobDeliveryCommit(job.id, async () => {
           signal?.throwIfAborted();
-          this.store.addDeliverable(job.id, deliverable, this.now());
+          const model = this.active.get(job.id)?.draftModels?.get(callId);
+          const receipt =
+            deliverable.kind === "post_article"
+              ? { ...deliverable, ...(model ? { model } : {}), ...(job.bot ? { botOwner: job.owner } : {}) }
+              : deliverable;
+          this.store.addDeliverable(job.id, receipt, this.now());
           await this.saveJobCheckpoint(job.id, `Deliverable: ${deliverable.title}`, undefined, signal);
         });
       },
@@ -1790,6 +1796,16 @@ export class AgentRunner {
               updatedAt: at,
             });
             const toolCalls = message.content.filter((b) => b.type === "toolCall");
+            if (activeScope) {
+              activeScope.draftModels?.clear();
+              const model = message.responseModel?.trim();
+              for (const call of toolCalls) {
+                if (model && (call.name === "pol_deliver_draft" || call.name === "deliver_draft")) {
+                  activeScope.draftModels ??= new Map();
+                  activeScope.draftModels.set(call.id, model);
+                }
+              }
+            }
             if (activeScope && toolCalls.length !== 1) {
               activeScope.toolRepeat = undefined;
             }

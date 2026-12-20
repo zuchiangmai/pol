@@ -1,4 +1,4 @@
-import { type Creator, type CreatorCredits, isCreatorDid, MAX_CREATORS } from "@pol/app-kit";
+import { type Creator, type CreatorCredits, isCreatorDid, MAX_CREATORS, pruneAgentCollaborators } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
 import { Plus, X } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -44,7 +44,15 @@ export function CreatorEditor({ value, onChange, people, disabled, editRoles }: 
   }
 
   const save = (next: readonly Creator[], creditText = value.creditText) =>
-    onChange({ ...(next.length ? { creator: next } : {}), ...(creditText?.trim() ? { creditText } : {}) });
+    onChange(
+      pruneAgentCollaborators({
+        ...(next.length ? { creator: next } : {}),
+        ...(creditText?.trim() ? { creditText } : {}),
+        ...(value.contributor ? { contributor: value.contributor } : {}),
+        ...(value.translator ? { translator: value.translator } : {}),
+        ...(value.agent ? { agent: value.agent } : {}),
+      }),
+    );
 
   function setRole(index: number, roleName: string) {
     save(

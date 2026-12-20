@@ -1,6 +1,21 @@
 {
   "archive": [
     {
+      "s": "Contributions"
+    },
+    {
+      "s": "Contributor"
+    },
+    {
+      "s": "Translator"
+    },
+    {
+      "s": "Run by {name}"
+    },
+    {
+      "s": "With {names}"
+    },
+    {
       "s": "{n} min read"
     },
     {
@@ -21520,6 +21535,12 @@
     },
     {
       "s": "Write an independent Recap from the recording, slides, and event photos."
+    },
+    {
+      "s": "The Recap and linked sources will be public, including the assistant’s model and operator when known."
+    },
+    {
+      "s": "Credit me publicly for editing with Demos"
     },
     {
       "s": "Create Replay"

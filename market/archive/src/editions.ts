@@ -153,7 +153,19 @@ export function recordingEditions(options: EditionOptions) {
       );
       if (draft.size === fields.lines.length && !stop?.aborted) {
         check();
-        await options.saveArticle(id, lang, fields.build(draft), block.articleCredits?.get(source), check);
+        const sourceEdition = block.articleCredits?.get(source);
+        const sourceCredits = sourceEdition?.declaredCredits ?? sourceEdition;
+        await options.saveArticle(
+          id,
+          lang,
+          fields.build(draft),
+          {
+            ...(sourceCredits?.creator ? { creator: sourceCredits.creator } : {}),
+            ...(sourceCredits?.creditText ? { creditText: sourceCredits.creditText } : {}),
+            ...(draft.size > 0 ? { agent: [{ name: "Archive", roleName: "Translation" }] } : {}),
+          },
+          check,
+        );
         drafts.delete(key);
       }
       return result;

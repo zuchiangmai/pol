@@ -3,7 +3,8 @@ import { Button } from "@pol/ui-kit/button";
 import { Field } from "@pol/ui-kit/field";
 import "@pol/ui-kit/select.css";
 import { Sheet } from "@pol/ui-kit/sheet";
-import { useRef, useState } from "react";
+import { Switch } from "@pol/ui-kit/switch";
+import { useId, useRef, useState } from "react";
 import type { previewDeliverable } from "../model.ts";
 import { type DemosFace, type DemosProps, outcomeErrorMessage } from "./shared.ts";
 
@@ -39,6 +40,8 @@ function articleRoute(href: string, lang: string) {
 
 export function ArchiveRecap({ job, deliverableId, article, archiveRecap, busy, go, t }: Props) {
   const [state, set] = useState<Publication>({ kind: "closed" });
+  const [editedWithAgent, setEditedWithAgent] = useState(false);
+  const creditId = useId();
   const pending = useRef(false);
   if (state.kind === "added")
     return <Button onClick={() => go(state.href)}>{state.syncing ? t("View on this device") : t("Open Archive")}</Button>;
@@ -50,7 +53,7 @@ export function ArchiveRecap({ job, deliverableId, article, archiveRecap, busy, 
     set({ kind: "adding", lang });
     const fallback = t("Couldn’t add to Archive. Try again.");
     try {
-      const result = await archiveRecap({ job, deliverableId, lang });
+      const result = await archiveRecap({ job, deliverableId, lang, ...(editedWithAgent ? { editedWithAgent } : {}) });
       if (!result.ok) {
         set({ kind: "review", lang, error: outcomeErrorMessage(result, fallback) });
       } else if (result.data.lang === lang && articleRoute(result.data.href, lang)) {
@@ -67,7 +70,9 @@ export function ArchiveRecap({ job, deliverableId, article, archiveRecap, busy, 
 
   const adding = state.kind === "adding";
   const close = () => {
-    if (!pending.current) set({ kind: "closed" });
+    if (pending.current) return;
+    setEditedWithAgent(false);
+    set({ kind: "closed" });
   };
   return (
     <>
@@ -78,7 +83,7 @@ export function ArchiveRecap({ job, deliverableId, article, archiveRecap, busy, 
         <Sheet
           open
           title={t("Add to Archive")}
-          description={t("The Recap and its linked event sources will be public.")}
+          description={t("The Recap and linked sources will be public, including the assistant’s model and operator when known.")}
           closeLabel={t("Close")}
           closable={!adding}
           onOpenChange={close}
@@ -111,6 +116,10 @@ export function ArchiveRecap({ job, deliverableId, article, archiveRecap, busy, 
               ))}
             </select>
           </Field>
+          <label className="dm-archive-credit" htmlFor={creditId}>
+            {t("Credit me publicly for editing with Demos")}
+            <Switch id={creditId} checked={editedWithAgent} disabled={adding} onCheckedChange={setEditedWithAgent} />
+          </label>
         </Sheet>
       )}
     </>

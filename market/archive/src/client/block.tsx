@@ -687,7 +687,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
           rows={[
             b.reel?.spaceName ? [t("Space", { $ctx: "Detail label: venue space name" }), b.reel.spaceName] : null,
             b.reel?.state === "recording" ? [t("Status", { $ctx: "Detail label: recording state" }), t("Recording live")] : null,
-            b.creator || b.creditText || editable ? [t("Creator"), creator] : null,
+            b.creator || b.creditText || b.agent || b.contributor || b.translator || editable ? [t("Creator"), creator] : null,
             events.length
               ? [
                   t("Events", { $ctx: "Channel type tag" }),

@@ -20,7 +20,7 @@ import type {
   SocialPlatform,
   UpsertExternalReceiptInput,
 } from "../model.ts";
-import { articleParts, creditsOf, materialEvent, resolvedMaterialWorkKind } from "../model.ts";
+import { articleParts, creditsOf, editionCredits, materialEvent, resolvedMaterialWorkKind } from "../model.ts";
 import { type ArticleSource, archivedPublication } from "../publication.ts";
 import type { XDraftReceipt, XDraftRequest } from "../x-draft.ts";
 import { type InlineTextMark, inlineMarks } from "./article-doc.ts";
@@ -1094,7 +1094,7 @@ function collectArchiveDraftSummaries(snap: PostSnapshot, deckArticles?: Readonl
       plainText.split("\n")[0] ||
       ""
     ).slice(0, 600);
-    const itemCredits = creditsOf(primaryArtRef && (primaryArtRef.creator || primaryArtRef.creditText) ? primaryArtRef : item);
+    const itemCredits = primaryArtRef ? editionCredits(primaryArtRef, item) : creditsOf(item);
     const fromRefs = [
       ...new Set([
         draftId,

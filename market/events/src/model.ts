@@ -4,6 +4,7 @@ import type {
   CheckinMode,
   CityHold,
   CitySpace,
+  CreatorCredits,
   EventCapabilityMap,
   EventPersonOwner,
   FoldedFormEntry,
@@ -364,7 +365,7 @@ interface EvHostTurn {
   readonly hosts: readonly string[];
 }
 
-export interface Ev {
+export interface Ev extends Pick<CreatorCredits, "contributor" | "agent"> {
   readonly id: string;
   readonly host: string;
   readonly by: string;
@@ -479,7 +480,8 @@ export interface EventsSnap {
   readonly joinSeen: Seen;
 }
 
-export interface EvFields {
+export interface EvFields extends Pick<CreatorCredits, "contributor" | "agent"> {
+  readonly clearContributions?: boolean;
   readonly title?: string;
   readonly about?: string;
   readonly place?: string;

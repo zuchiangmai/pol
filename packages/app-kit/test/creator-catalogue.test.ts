@@ -83,6 +83,87 @@ function example() {
   return { device, unit, view, claimed, post };
 }
 
+test("event assistants follow resolved seats, keep contributor references as written and omit stale links", () => {
+  const { device, unit, view, claimed } = example();
+  for (const key of ["talk", "also-editor"]) {
+    device.seed(host, {
+      type: "ev/event",
+      key,
+      to: city,
+      at: at - 500,
+      body: {
+        title: key,
+        start: at,
+        end: at + 3600000,
+        place: "Hall",
+        about: "",
+        agenda: [{ at, title: "Panel", who: "A", by: seat }],
+        ...(key === "also-editor" ? { contributor: [{ did: seat, roleName: "Editor" }] } : {}),
+        agent: [{ name: "Interpreter", roleName: "Live interpretation", with: [seat, host, publisher] }],
+      },
+    });
+  }
+  const folded = checkUnit(unit, device.records());
+  const links = (key: string, cityView: typeof view) => folded.resolve(cityView).read(`zu://${host}/ev/event/${key}`)?.agent?.[0]?.with;
+  expect(links("talk", view)).toEqual([seat, host]);
+  expect(links("talk", claimed)).toEqual([speaker, host]);
+  expect(links("also-editor", claimed)).toEqual([seat, host]);
+  expect(links("talk", view)).toEqual([seat, host]);
+  device.dispose();
+});
+
+test("agent work stays on its own edition, separate from creator profile membership", () => {
+  const { device, unit, claimed, post } = example();
+  const contributor = [{ did: editor, roleName: "Editor" }];
+  const agent = [{ name: "Recap Agent", operator: { did: host }, model: "example/writer-3.2", roleName: "Drafting", with: [editor] }];
+  const creator = [{ did: speaker, roleName: "Speaker" }];
+  for (const lang of ["en", "fr"]) {
+    device.seed(publisher, {
+      type: "arc/article",
+      key: `recap-${lang}`,
+      to: city,
+      at: at - 200,
+      body: {
+        kind: "recap",
+        work: "edited",
+        title: "A recap",
+        event,
+        lang,
+        file: "manuscript",
+        size: 100,
+        creator,
+        ...(lang === "en" ? { contributor, agent } : {}),
+      },
+    });
+  }
+  device.seed(publisher, {
+    type: "arc/article",
+    key: "agent-only",
+    to: city,
+    at: at - 100,
+    body: {
+      kind: "article",
+      title: "Minutes",
+      lang: "en",
+      file: "minutes",
+      size: 100,
+      agent: [{ model: "example/transcriber", roleName: "Transcription" }],
+    },
+  });
+  post("collaboration", { creator, contributor, agent });
+  const index = checkUnit(unit, device.records()).resolve(claimed);
+  const id = `zu://${publisher}/arc/article/recap-en`;
+  expect(index.read(id)).toMatchObject({ creator, contributor, agent });
+  expect(index.read(`zu://${publisher}/arc/article/recap-fr`)).not.toHaveProperty("agent");
+  expect(index.read(`zu://${publisher}/post/note/collaboration`)).toMatchObject({ creator, contributor, agent });
+  expect(index.read(`zu://${publisher}/arc/article/agent-only`)).toMatchObject({ agent: [{ model: "example/transcriber" }] });
+  expect(index.read(`zu://${publisher}/arc/article/agent-only`)).not.toHaveProperty("creator");
+  expect(index.profile(editor).some((e) => e.id === id)).toBe(false);
+  expect(index.profile(host)).toEqual([]);
+  expect(index.profile(publisher)).toEqual([]);
+  device.dispose();
+});
+
 test("a post can credit one person and cover someone else's talk or work without giving either role to the uploader", () => {
   const { device, unit, claimed, view } = example();
   const folded = checkUnit(unit, device.records());

@@ -113,14 +113,15 @@ export function asWork(item: WorkItem, articles: readonly WorkArticle[] = [], bl
     };
   }
   if (!articles.length) return;
-  const deckCredits = archiveCreditsOf(item);
+  const { creator, creditText } = archiveCreditsOf(item);
+  const deckCredits = { ...(creator ? { creator } : {}), ...(creditText ? { creditText } : {}) };
   const editions = articles
     .map((a) => ({
       key: a.lang,
       lang: a.language ?? (a.legacyPending ? "en" : a.lang),
       title: a.title?.trim() || item.title,
       ...(a.cid ? { cid: a.cid } : {}),
-      ...(a.creator || a.creditText || a.creditsCleared ? archiveCreditsOf(a) : deckCredits),
+      ...(a.creator || a.creditText || a.agent || a.contributor || a.translator || a.creditsCleared ? archiveCreditsOf(a) : deckCredits),
     }))
     .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   const at = articles.reduce((time, a) => Math.min(time, a.at ?? item.at), Infinity);

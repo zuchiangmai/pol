@@ -1,11 +1,13 @@
 import {
   type ArchiveMaterialItem,
-  type CreatorCredits,
+  CreatorCredits,
   type DeckChapter,
   type MaterialChannel,
   type MaterialWorkKind,
   materialWorkKind,
   normalizeLegacyCompilerRole,
+  pruneAgentCollaborators,
+  refusal,
   type Source,
   type TapeQuote,
 } from "@pol/app-kit";
@@ -194,7 +196,13 @@ export function hasSlidePages(item: MaterialItem): boolean {
 export function creditsOf({
   creator,
   creditText,
+  agent,
+  contributor,
+  translator,
 }: {
+  readonly agent?: CreatorCredits["agent"] | undefined;
+  readonly contributor?: CreatorCredits["contributor"] | undefined;
+  readonly translator?: CreatorCredits["translator"] | undefined;
   readonly creator?: CreatorCredits["creator"] | undefined;
   readonly creditText?: string | undefined;
 }): CreatorCredits {
@@ -202,7 +210,26 @@ export function creditsOf({
     const role = normalizeLegacyCompilerRole(person.roleName);
     return role === person.roleName || role === undefined ? person : { ...person, roleName: role };
   });
-  return { ...(normalized ? { creator: normalized } : {}), ...(creditText ? { creditText } : {}) };
+  return {
+    ...(normalized ? { creator: normalized } : {}),
+    ...(creditText ? { creditText } : {}),
+    ...(contributor ? { contributor } : {}),
+    ...(translator ? { translator } : {}),
+    ...(agent ? { agent } : {}),
+  };
+}
+
+export function updatedCredits(current: CreatorCredits, patch: CreatorCredits): CreatorCredits {
+  const merged = { ...creditsOf(current), ...creditsOf(patch) };
+  const next = patch.agent ? merged : pruneAgentCollaborators(merged);
+  if (!CreatorCredits.is(next)) throw refusal("Choose collaborators credited on this post.");
+  return next;
+}
+
+export function editionCredits(edition: CreatorCredits & { readonly creditsCleared?: boolean }, item: CreatorCredits): CreatorCredits {
+  if (edition.creditsCleared) return {};
+  if (edition.creator || edition.creditText || edition.agent || edition.contributor || edition.translator) return creditsOf(edition);
+  return creditsOf({ creator: item.creator, creditText: item.creditText });
 }
 
 export function relationsOf(value: PostRelations): PostRelations {

@@ -34,9 +34,13 @@ export function MaterialCredits({
   readonly articleLanguage?: string;
 }) {
   const [draft, setDraft] = useState<CreatorCredits | null>(null);
+  const [showContributions, setShowContributions] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const creators = resolvedCreators(value.creator, w);
+  const collaborators = [...(value.creator ?? []), ...(value.contributor ?? []), ...(value.translator ?? [])];
+  const labelOf = (person: { name?: string; did?: string }) => person.name ?? (person.did ? names.of(person.did) : "");
+  const partner = (did: string) => labelOf(collaborators.find((p) => p.did === did) ?? { did });
   const submit = async () => {
     if (!save || !draft || busy) return;
     setBusy(true);
@@ -90,6 +94,35 @@ export function MaterialCredits({
         <small className="ar-credit-note" dir="auto">
           {value.creditText}
         </small>
+      ) : null}
+      {value.agent || value.contributor || value.translator ? (
+        <Button className="ar-contributions" variant="ghost" onClick={() => setShowContributions(true)}>
+          {t("Contributions")}
+        </Button>
+      ) : null}
+      {showContributions ? (
+        <Sheet open onOpenChange={setShowContributions} title={t("Contributions")} closeLabel={t("Close")} className="ar-sheet">
+          <ul className="ar-contributions-list">
+            {value.contributor?.map((p) => (
+              <li key={JSON.stringify(p)}>
+                <bdi>{labelOf(p)}</bdi> · {p.roleName ?? t("Contributor")}
+              </li>
+            ))}
+            {value.translator?.map((p) => (
+              <li key={JSON.stringify(p)}>
+                <bdi>{labelOf(p)}</bdi> · {p.roleName ?? t("Translator")}
+              </li>
+            ))}
+            {value.agent?.map((entry) => (
+              <li key={JSON.stringify(entry)}>
+                <bdi>{entry.name ?? entry.model}</bdi> · {entry.roleName}
+                {entry.name && entry.model ? <small dir="auto">{entry.model}</small> : null}
+                {entry.operator ? <small dir="auto">{t("Run by {name}", { name: labelOf(entry.operator) })}</small> : null}
+                {entry.with ? <small dir="auto">{t("With {names}", { names: entry.with.map(partner).join(", ") })}</small> : null}
+              </li>
+            ))}
+          </ul>
+        </Sheet>
       ) : null}
       {draft && save ? (
         <Sheet

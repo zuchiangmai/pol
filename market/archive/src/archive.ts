@@ -1829,6 +1829,7 @@ export function archiveOf(
           !prior ||
           current.arts.length !== 1 ||
           current.arts[0]?.cid !== prior.cid ||
+          (input.credits && !same(archiveCreditsOf(prior.body), input.credits)) ||
           !same(articles.get(prior.body.file), { lang, ...article })
         )
           throw new Error(composeConflict);
@@ -1844,7 +1845,7 @@ export function archiveOf(
         }
         if (!article || !file) return { ...result, pending: inspect().pending };
         check();
-        await persistArticle(id, lang, article, file);
+        await persistArticle(id, lang, article, file, input.credits);
         const final = inspect();
         const finalArt = final.existing ? pairedArticleBlockOf(currentWorld().blocks, final.existing) : undefined;
         const saved = finalArt?.articles?.get(lang);
@@ -1915,7 +1916,7 @@ export function archiveOf(
       await Prefs.put(ctx.data, "pref", next);
     },
 
-    async newChannel(title, set = false, owner = me()) {
+    async newChannel(title, set = false, owner = me(), credits) {
       const view = ctx.city.now();
       if (!owner || (owner !== view.me && owner !== view.did)) throw new Error(NO.mark);
       if ((set || owner === view.did) && !view.roles.includes("coordinator")) throw new Error(NO.set);
@@ -1925,7 +1926,7 @@ export function archiveOf(
       await Channels.put(ctx.store, {
         key,
         to: to(),
-        body: set ? { title: name, owner, about: "", set: true } : { title: name, owner, about: "", status: "open" },
+        body: { ...credits, title: name, owner, about: "", ...(set ? { set: true } : { status: "open" as const }) },
       });
       await load();
       return idOf(`${me()}~${key}`);
@@ -2267,6 +2268,19 @@ export function archiveOf(
 
     alignReplayFlips,
 
+    async setCollectionCredits(id, credits) {
+      const c = chanOf(id);
+      if (!mayDropChan(world, c, me())) throw new Error(NO.edit);
+      if (isCommunityCollection(c) || c.kind === "set") {
+        await Edits.put(ctx.store, { key: collectionEditKey(c.ref, "credits"), to: to(), body: { collection: { credits } } });
+      } else {
+        const mine = (await Channels.list(ctx.store, { to: to(), by: me() })).find((x) => `${x.by}~${x.key}` === c.ref);
+        if (!mine) throw new Error(NO.gone);
+        const { creator, creditText, agent, contributor, ...channel } = mine.body;
+        await Channels.put(ctx.store, { key: mine.key, to: to(), body: { ...channel, ...credits } });
+      }
+      await load();
+    },
     async setCredits(id, credits, lang) {
       const w = currentWorld();
       const b = blockOf(id);

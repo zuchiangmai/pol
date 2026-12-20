@@ -4,7 +4,7 @@ import type { HeldRecord } from "@pol/contract/records";
 import { recordCodeMap, recordSlug } from "@pol/contract/routes";
 import { formatZuUri, isAcceptedDid, isKey, isType, sha256, toHex, utf8 } from "@pol/zu";
 import { type Infer, s } from "../schema.ts";
-import { type ArticleWorkKind, DeckArticles } from "./archive.ts";
+import { type ArticleWorkKind, archiveCreditsOf, DeckArticles } from "./archive.ts";
 import {
   CREATOR_ROLE_LABELS,
   type Creator,
@@ -13,6 +13,8 @@ import {
   creatorFields,
   isCreatorDid,
   isCreditUrl,
+  pruneAgentCollaborators,
+  validAgentCollaborators,
 } from "./creator.ts";
 import { calendarFromHeld, type Happening, heldInCidOrder, ref, SourceAccounts } from "./events.ts";
 import {
@@ -38,8 +40,20 @@ export const creatorReadingFields = {
   event: s.optional(s.text()),
   isBasedOn: s.optional(s.array(s.text())),
 };
-export const CreatorReading = s.object(creatorReadingFields);
-export type CreatorReading = Infer<typeof CreatorReading>;
+const ReadingShape = s.object(creatorReadingFields);
+export type CreatorReading = Infer<typeof ReadingShape>;
+export const CreatorReading = {
+  ...ReadingShape,
+  is(value: unknown): value is CreatorReading {
+    if (!ReadingShape.is(value)) return false;
+    if (value.type === "Event") {
+      return (
+        !value.creator && !value.translator && validAgentCollaborators(value, [...(value.performer ?? []), ...(value.organizer ?? [])])
+      );
+    }
+    return !value.performer && !value.organizer && validAgentCollaborators(value);
+  },
+};
 
 export type CreatorWorkKind = "recap" | "article" | "replay" | "work" | "post";
 
@@ -154,8 +168,8 @@ function eventActors(people: readonly Creator[] | undefined) {
   return [...distinct.values()];
 }
 
-function credits(value: CreatorCredits): CreatorCredits {
-  return { ...(value.creator ? { creator: value.creator } : {}), ...(value.creditText ? { creditText: value.creditText } : {}) };
+function eventContributions({ contributor, agent }: CreatorCredits, actors: readonly Creator[]): CreatorCredits {
+  return pruneAgentCollaborators({ ...(contributor ? { contributor } : {}), ...(agent ? { agent } : {}) }, actors);
 }
 
 function catalogue(
@@ -220,6 +234,7 @@ function catalogue(
       name,
       at,
       ...facts,
+      ...eventContributions(ev.body, [...(facts.performer ?? []), ...(facts.organizer ?? [])]),
       href: `/events/${recordSlug(ev.ref, name, eventCodes)}`,
     });
     credit(id, facts.performer);
@@ -319,12 +334,15 @@ function catalogue(
           m.article.kind === "article" &&
           !a.creator?.length &&
           !a.creditText &&
+          !a.contributor &&
+          !a.translator &&
+          !a.agent &&
           !a.creditsCleared &&
           publishers.has(a.by) &&
           a.by !== city.did &&
           isCreatorDid(a.by)
             ? ({ creator: [{ did: a.by, roleName: CREATOR_ROLE_LABELS.author }] } satisfies CreatorCredits)
-            : credits(a);
+            : archiveCreditsOf(a);
         manuscripts.set(articleId, {
           workKind: m.article.kind,
           article: a,
@@ -377,7 +395,7 @@ function catalogue(
         workKind: entryWorkKind,
         name: m.title,
         at: m.at,
-        ...credits(m),
+        ...archiveCreditsOf(m),
         ...(itemAbout ? { about: itemAbout } : {}),
         ...(itemCoverCid ? { coverCid: itemCoverCid } : {}),
         ...(event ? { event } : {}),
@@ -404,7 +422,7 @@ function catalogue(
         name: postNoteTitle(note.body) || url,
         at: note.at,
         url,
-        ...credits(note.body),
+        ...archiveCreditsOf(note.body),
         ...(event ? { event } : {}),
         ...(note.body.from ? { from: note.body.from } : {}),
       },
@@ -463,9 +481,16 @@ function catalogue(
       if (type === "Event") {
         const performer = eventActors(row.performer);
         const organizer = eventActors(row.organizer);
-        return { id, type, name, ...(performer.length ? { performer } : {}), ...(organizer.length ? { organizer } : {}) };
+        return {
+          id,
+          type,
+          name,
+          ...(performer.length ? { performer } : {}),
+          ...(organizer.length ? { organizer } : {}),
+          ...eventContributions(row, [...performer, ...organizer]),
+        };
       }
-      return { id, type, name, ...credits(row), ...(event ? { event } : {}), ...(isBasedOn ? { isBasedOn } : {}) };
+      return { id, type, name, ...archiveCreditsOf(row), ...(event ? { event } : {}), ...(isBasedOn ? { isBasedOn } : {}) };
     },
     profile(did) {
       const subject = resolveCityDid(city, did);

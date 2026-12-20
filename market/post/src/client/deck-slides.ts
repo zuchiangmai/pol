@@ -14,6 +14,7 @@ import {
   creditsOf,
   type DeckSlideAttachment,
   type DraftFormat,
+  editionCredits,
   isImportableArticleMaterial,
   type MaterialItem,
   type MediaAttachment,
@@ -85,7 +86,7 @@ export async function extractDeckAssetsForDraft(input: {
   let chosenCredits: CreatorCredits | undefined;
   const chosenEntry = pickArticleEntry(item, preferredLang);
   if (chosenEntry) {
-    if (chosenEntry.creator || chosenEntry.creditText) chosenCredits = creditsOf(chosenEntry);
+    chosenCredits = editionCredits(chosenEntry, item);
     if (readMaterialFile && chosenEntry.cid) {
       const artBytes = await readMaterialFile(chosenEntry.cid).catch(() => undefined);
       if (artBytes) {

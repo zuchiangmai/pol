@@ -573,7 +573,8 @@ export function ArticleRead({
           blocks={w.blocks}
           useFile={useFile}
           credits={
-            credits && (credits.creator || credits.creditText || saveCredits) ? (
+            credits &&
+            (credits.creator || credits.creditText || credits.agent || credits.contributor || credits.translator || saveCredits) ? (
               <MaterialCredits
                 key={`${credits.by}~${credits.key}`}
                 w={w}

@@ -512,7 +512,7 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
         if (step === 4) {
           return {
             text: "Delivering both public article and report after reading private diary",
-            model: "mock-mem",
+            model: "drafting-model-2",
             tokens: 35,
             cut: false,
             calls: [
@@ -631,6 +631,12 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
     const job2View = await provider.call("get", { job: String(started2.job) }, { asker: ALICE, to: CITY });
     const deliverables = asArray(job2View.deliverables) ?? [];
     expect(deliverables.map((d) => asObject(d)?.kind)).toEqual(["post_article", "report"]);
+    const receipts = (asArray(job2View.events) ?? [])
+      .filter((e) => asObject(e)?.kind === "deliverable")
+      .map((e) => JSON.parse(String(asObject(e)?.data)));
+    expect(receipts[0]).toMatchObject({ kind: "post_article", model: "drafting-model-2", botOwner: ALICE });
+    expect(receipts[1]).not.toHaveProperty("model");
+    expect(job2View.model).toBe("mock-mem");
 
     const freshPublic = await provider.call(
       "start",

@@ -1,6 +1,7 @@
 import {
-  archiveCreditsOf,
   type CityView,
+  type CreatorCredits,
+  creatorFields,
   type DeckMaterial,
   type Infer,
   type Manuscript,
@@ -22,6 +23,7 @@ export const composeInvalid = "Check the language, article, page numbers and tim
 export const composeMismatch = "This presentation has more than one matching transcript. Select one explicitly.";
 
 export const compositionArgs = s.object({
+  ...creatorFields,
   channel: s.doc(s.text(600), "Public event ID, reference, short code or slug"),
   slides: s.doc(s.text(600), "Existing presentation file or slide transcript in that event, by ID, code or reference"),
   recording: s.doc(s.text(600), "Existing recording in that event, by ID, code or take reference"),
@@ -58,6 +60,7 @@ export interface Composition {
   readonly cover?: string;
   readonly lang?: string;
   readonly article?: Manuscript;
+  readonly credits?: CreatorCredits;
   readonly captions?: Infer<typeof compositionArgs>["captions"];
   readonly expect?: Infer<typeof compositionArgs>["expect"];
   readonly inferredPages?: number;
@@ -241,7 +244,8 @@ export function composition(w: World, data: ArchiveSlice, input: Composition, vi
           pages,
           files: [raw.file],
           ...(picture ? { cover: picture } : {}),
-          ...archiveCreditsOf(slides),
+          ...(slides.creator ? { creator: slides.creator } : {}),
+          ...(slides.creditText ? { creditText: slides.creditText } : {}),
           from: [...from],
         };
   const target = existing?.ref ?? ref;

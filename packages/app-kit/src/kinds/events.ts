@@ -8,6 +8,7 @@ import type { AppServices } from "../context.ts";
 import { type Item, type RecordType, record } from "../record.ts";
 import { type Infer, type Schema, s } from "../schema.ts";
 import { defineTable } from "../table.ts";
+import { contributionFields, pruneAgentCollaborators } from "./creator.ts";
 import type { SpacePlacesBody } from "./spaces.ts";
 import { NO_LINKS, parseHeld, readV02, type V02Archive, type V02Links, v02FromHeld } from "./v02.ts";
 
@@ -78,6 +79,7 @@ const Guest = s.object({ who: s.string(512), at: s.int() });
 export type Guest = Infer<typeof Guest>;
 
 const EventBody = s.object({
+  ...contributionFields,
   title: s.text(80),
   start: s.int(),
   end: s.int(),
@@ -661,7 +663,18 @@ export function bodyOf(
   }
   const resolvedCrew = resolveDidList(city, best.body.crew);
   const resolvedMods = resolveDidList(city, best.body.mods);
-  if (!agendaChanged && !guestsChanged && !resolvedCrew && !resolvedMods) return best;
+  const { agent, contributor } = best.body;
+  const projectedAgent =
+    agent &&
+    pruneAgentCollaborators(
+      { agent, ...(contributor ? { contributor } : {}) },
+      [
+        ...(resolvedAgenda ?? []).flatMap((part) => (part.by ? [{ did: part.by }] : [])),
+        ...(turns.at(-1)?.hosts ?? [event.by]).map((did) => ({ did })),
+      ],
+      city.seatDids,
+    ).agent;
+  if (!agendaChanged && !guestsChanged && !resolvedCrew && !resolvedMods && !projectedAgent) return best;
   return {
     body: {
       ...best.body,
@@ -669,6 +682,7 @@ export function bodyOf(
       ...(guestsChanged ? { guests: resolvedGuests } : {}),
       ...(resolvedCrew ? { crew: resolvedCrew } : {}),
       ...(resolvedMods ? { mods: resolvedMods } : {}),
+      ...(projectedAgent ? { agent: projectedAgent } : {}),
     },
     at: best.at,
   };

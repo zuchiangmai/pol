@@ -889,6 +889,13 @@ async function reconcilePublicRecaps(
         ...(coverVal ? { cover: coverVal } : {}),
         ...(creatorVal ? { creator: creatorVal } : {}),
         ...(baseCredits.creditText ? { creditText: baseCredits.creditText } : {}),
+        agent: [
+          {
+            name: "Archive",
+            roleName: targetLang === "zh-Hant" ? "Script conversion" : "Translation",
+            operator: { type: "Organization", did: cityDid },
+          },
+        ],
         lang: targetLang,
         file: cidStr,
         size: bytes.byteLength,

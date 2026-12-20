@@ -33,6 +33,7 @@ import {
   postNoteTitle,
   postPlatformLabel,
   presentationFile,
+  pruneAgentCollaborators,
   type Reel,
   resolveArchiveChannels,
   resolveCityDid,
@@ -518,6 +519,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     const ref = refOf(c);
     const id = idOf(ref);
     const base = {
+      ...archiveCreditsOf(c.body),
       id,
       ref,
       by: c.by,
@@ -604,12 +606,9 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     });
   };
   const normalizedCreditsOf = (body: unknown): CreatorCredits => {
-    const raw = archiveCreditsOf(body);
-    const creator = normalizeCreators(raw.creator);
-    return {
-      ...(creator ? { creator } : {}),
-      ...(raw.creditText ? { creditText: raw.creditText } : {}),
-    };
+    const { creator: original, ...rest } = archiveCreditsOf(body);
+    const creator = normalizeCreators(original);
+    return pruneAgentCollaborators({ ...rest, ...(creator ? { creator } : {}) });
   };
 
   const common = (item: Item<Material> | Item<FileMaterial> | Item<DeckRecord>, kind: ArcKind): Block => {
@@ -1584,18 +1583,14 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
         merged.push(person);
       }
       const creditText = baseCredits.creditText ?? parentDeckCredits?.creditText;
-      return {
+      return pruneAgentCollaborators({
+        ...baseCredits,
         ...(merged.length > 0 ? { creator: merged } : {}),
         ...(creditText ? { creditText } : {}),
-      };
+      });
     }
-    const ownCreators = rawOwnCreators;
-    if (ownCreators?.length || baseCredits.creditText) {
-      return {
-        ...(ownCreators?.length ? { creator: ownCreators } : {}),
-        ...(baseCredits.creditText ? { creditText: baseCredits.creditText } : {}),
-      };
-    }
+    if (rawOwnCreators?.length || baseCredits.creditText || baseCredits.agent || baseCredits.contributor || baseCredits.translator)
+      return baseCredits;
     const candidateDid = sharerDid && isCreatorDid(sharerDid) ? sharerDid : signerBy;
     const humanPublisher =
       candidateDid !== city.did &&
@@ -1672,7 +1667,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
           );
       if (update) artBlock.revision = sha256(`${artBlock.revision}:${update.cid}`);
       const rawUpdateCredits = update?.credits;
-      const cleared = rawUpdateCredits !== undefined && !rawUpdateCredits.creator && !rawUpdateCredits.creditText;
+      const cleared = rawUpdateCredits !== undefined && Object.keys(rawUpdateCredits).length === 0;
       const baseCredits = normalizedCreditsOf(rawUpdateCredits ?? a.body);
       const at = accepted.get(lang)?.at ?? a.at;
       const pending = a.pending || how.waiting(a.body.file);
@@ -1856,8 +1851,12 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     if (b.kind === "post" || b.archived) return;
     const update = corrections(b.ref, (by) => canShare(w, b, by), undefined, { original: b, hosts: eventCreditHosts(w, b) });
     if (!update) return;
+    delete b.declaredCredits;
     delete b.creator;
     delete b.creditText;
+    delete b.contributor;
+    delete b.translator;
+    delete b.agent;
     if (b.catalog?.byline) {
       const { byline: _byline, ...catalog } = b.catalog;
       b.catalog = catalog;
@@ -1877,6 +1876,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     if (!b.supersededBy) continue;
     const deck = blocks.get(b.supersededBy);
     if (deck && !deck.creator && !deck.creditText && (b.creator || b.creditText)) {
+      deck.declaredCredits = archiveCreditsOf(deck);
       if (b.creator) deck.creator = b.creator;
       if (b.creditText) deck.creditText = b.creditText;
     }
@@ -1901,6 +1901,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
         eventPerformers: performers,
       });
       creditEntries.set(lang, {
+        declaredCredits: entry.baseCredits,
         by: entry.art.by,
         key: entry.art.key,
         lang,
@@ -1916,8 +1917,8 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       (a, b) => langPriority(a.lang) - langPriority(b.lang) || (a.lang < b.lang ? -1 : a.lang > b.lang ? 1 : 0),
     );
     const primaryCredits = orderedCredits[0];
-    if (primaryCredits?.creator) artBlock.creator = primaryCredits.creator;
-    if (primaryCredits?.creditText) artBlock.creditText = primaryCredits.creditText;
+    if (primaryCredits?.declaredCredits) artBlock.declaredCredits = primaryCredits.declaredCredits;
+    Object.assign(artBlock, archiveCreditsOf(primaryCredits));
     if (r.credits?.length) applyBlockCreditUpdate(artBlock);
   }
 

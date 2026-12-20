@@ -124,6 +124,11 @@
 
 .ar-credits { display: inline-flex; max-width: 100%; flex-direction: column; gap: 4px; }
 .ar-credit-note { color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ar-contributions { align-self: flex-start; }
+.ar-contributions-list { list-style: none; padding: 0; margin: 0; overflow-wrap: anywhere; }
+.ar-contributions-list li { padding-block: var(--ui-space-3); }
+.ar-contributions-list li + li { border-top: 1px solid var(--ui-line); }
+.ar-contributions-list small { display: block; color: var(--ui-muted); }
 .ar-ms-text .ar-credits { margin-block: 0 1em; }
 .ar-sharer-n { min-width: 0; overflow-wrap: anywhere; text-align: start; }
 .ar-sharer-v { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; max-width: 100%; white-space: normal; }

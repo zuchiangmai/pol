@@ -40,7 +40,7 @@ import type {
   SocialPlatform,
   UpsertExternalReceiptInput,
 } from "./model.ts";
-import { ARTICLE_BLOCK_LIMIT, creditsOf, relationsOf } from "./model.ts";
+import { ARTICLE_BLOCK_LIMIT, relationsOf, updatedCredits } from "./model.ts";
 import { draftCommand, draftReceipt, type XDraftReceipt, type XDraftRequest } from "./x-draft.ts";
 
 const relationFields = {
@@ -682,7 +682,8 @@ export function postCommands(ops: PostCommandOps) {
       run: (args) =>
         guard("Check local device storage and retry post.create.", async () => {
           await ops.readStudio();
-          const id = await ops.createDraft(args.segments ?? args.text ?? "", args.scheduledAt, args.targets, relationsOf(args));
+          const relations = { ...relationsOf(args), ...updatedCredits({}, args) };
+          const id = await ops.createDraft(args.segments ?? args.text ?? "", args.scheduledAt, args.targets, relations);
           return { ok: true, data: await created(id) };
         }),
     }),
@@ -715,7 +716,7 @@ export function postCommands(ops: PostCommandOps) {
         pinned: s.optional(s.doc(s.boolean(), "Pin the draft in the draft list")),
         scheduledAt: s.optional(s.doc(s.int(), "Planned publication time as a Unix timestamp in milliseconds")),
         ...relationFields,
-        clearCredits: s.optional(s.doc(s.boolean(), "Clear previous credits before applying the supplied creator list or note")),
+        clearCredits: s.optional(s.doc(s.boolean(), "Clear all previous credits before applying the supplied credits")),
         outcomes: s.optional(
           s.doc(s.array(outcomeSchema, 32), "Up to 32 per-account delivery results with state and optional error or progress"),
         ),
@@ -726,10 +727,17 @@ export function postCommands(ops: PostCommandOps) {
       errs: { not_found: "Couldn’t find this draft." },
       run: (args) =>
         withDraft(args.id, "Run post.list to verify the draft ID, then retry post.update.", async (existing, code) => {
-          const { creator: _creator, creditText: _creditText, ...withoutCredits } = existing;
+          const {
+            creator: _creator,
+            creditText: _creditText,
+            contributor: _contributor,
+            translator: _translator,
+            agent: _agent,
+            ...withoutCredits
+          } = existing;
           const next: PostDraft = {
-            ...(args.clearCredits ? withoutCredits : existing),
-            ...creditsOf(args),
+            ...withoutCredits,
+            ...updatedCredits(args.clearCredits ? {} : existing, args),
             ...(args.format !== undefined ? { format: args.format } : {}),
             ...(args.title !== undefined ? { title: args.title } : {}),
             ...(args.lead !== undefined ? { lead: args.lead } : {}),
@@ -945,16 +953,15 @@ export function postCommands(ops: PostCommandOps) {
         }),
     }),
     setCredits: cmd({
-      doc: "Replace credits on your published post without sending a new post. Omit creator and creditText to clear both.",
+      doc: "Replace all credits on your published post without sending a new post. Omit all credit fields to clear them.",
       effect: "write",
       args: s.object({ id: s.doc(s.text(256), "Published post key or short code"), ...creatorFields }),
       ret: s.object({ key: s.string(), code: s.string(), ...creatorFields }),
       run: (args) => {
-        const credits = creditsOf(args);
         return withPublication(
           args.id,
-          (key) => ops.setCredits(key, credits),
-          (key, code) => ({ key, code, ...credits }),
+          (key) => ops.setCredits(key, updatedCredits({}, args)),
+          (key, code) => ({ key, code, ...updatedCredits({}, args) }),
         );
       },
     }),

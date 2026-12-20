@@ -1,5 +1,6 @@
 import {
   type ActionOutcome,
+  type AgentContribution,
   type AppServices,
   type CityView,
   CREATOR_ROLE_LABELS,
@@ -37,6 +38,7 @@ import { blobRef, utf8 } from "@pol/zu";
 import { recordPluginActionReceipt } from "./adopt.ts";
 import { coordinatorForbiddenOutcome, type DemosCtx } from "./bus.ts";
 import {
+  type DemosDeliverable,
   type DemosReceipt,
   type DemosSnapshot,
   type DemosTaskDetail,
@@ -52,6 +54,9 @@ export const archiveRecapArgs = s.object({
   job: s.doc(s.text(120), "Completed event-writing task"),
   deliverableId: s.doc(s.text(120), "The reviewed Recap in that task, not the transcript"),
   lang: s.doc(s.text(35), "Language of the Recap"),
+  editedWithAgent: s.optional(
+    s.doc(s.boolean(), "Set true only if you edited this Recap with the assistant and want your DID publicly credited as Editor."),
+  ),
 });
 export const archivedRecap = s.object({
   id: s.text(64),
@@ -358,6 +363,37 @@ export function buildRecapCreators(opts: {
   return CreatorList.is(out) ? out : [];
 }
 
+export function draftAgentCredit(
+  task: { readonly owner?: string; readonly events: readonly { readonly kind: string; readonly data: string }[] },
+  draft: Pick<DemosDeliverable, "id" | "title" | "summary" | "body"> & { readonly kind: string },
+  city: string,
+): AgentContribution {
+  const credit = { name: "Demos", roleName: "Drafting" };
+  for (const event of task.events) {
+    if (event.kind !== "deliverable") continue;
+    const item = parseBodyJson(event.data);
+    if (
+      !item ||
+      item.id !== draft.id ||
+      item.kind !== draft.kind ||
+      item.body !== draft.body ||
+      item.title !== draft.title ||
+      item.summary !== draft.summary
+    )
+      continue;
+    const model = typeof item.model === "string" ? item.model.trim() : "";
+    const owner = task.owner;
+    return {
+      ...credit,
+      ...(model && model.length <= 512 ? { model } : {}),
+      ...(owner && item.botOwner === owner && isCreatorDid(owner)
+        ? { operator: { did: owner, type: owner === city ? "Organization" : "Person" } }
+        : {}),
+    };
+  }
+  return credit;
+}
+
 export async function archiveVerifiedRecap(opts: {
   ctx: DemosCtx;
   input: ArchiveRecapInput;
@@ -366,10 +402,15 @@ export async function archiveVerifiedRecap(opts: {
   onLocalReceipt: (receipt: DemosReceipt) => void;
 }): Promise<ActionOutcome<ArchiveRecapResult>> {
   const { ctx, input } = opts;
+  if (!archiveRecapArgs.is(input) || Object.keys(input).some((key) => !Object.hasOwn(archiveRecapArgs.shape ?? {}, key))) {
+    return { ok: false, error: { code: "invalid", retryable: false, messageKey: "Choose a finished event Recap." } };
+  }
   const task = opts.task();
   const agent = ctx["svc.agent"];
   const { city, me } = opts.snapshot();
   if (!city || !task || task.job !== input.job || task.owner !== me || task.state !== "done") return writeConflict();
+  const edit = input.editedWithAgent === true;
+  if (edit && (!isCreatorDid(me) || isCitySelfCredit({ did: me }, ctx.city.source.getSnapshot()))) return writeConflict();
   const allowed = (allowCityScope = false) => {
     const state = opts.snapshot();
     const bot = state.bots.find((b) => b.id === task.bot);
@@ -595,6 +636,25 @@ export async function archiveVerifiedRecap(opts: {
   }
 
   const fromList = [...new Set([...source.from, ...promotedFromRefs])].slice(0, 60);
+  const contribution = draftAgentCredit(remote, draft, city);
+  const prior = existing?.body.file === kept.cid ? existing.body : undefined;
+  const contributor = [...(prior?.contributor ?? [])];
+  if (edit && !contributor.some((c) => c.did === me && c.roleName === CREATOR_ROLE_LABELS.editor)) {
+    contributor.push({ did: me, roleName: CREATOR_ROLE_LABELS.editor });
+  }
+  const agentCredits = [...(prior?.agent ?? [])];
+  const current = agentCredits.findIndex(
+    (a) =>
+      a.name === contribution.name &&
+      a.roleName === contribution.roleName &&
+      a.model === contribution.model &&
+      a.operator?.did === contribution.operator?.did,
+  );
+  const savedCredit = agentCredits[current];
+  if (!savedCredit) agentCredits.push(edit ? { ...contribution, with: [me] } : contribution);
+  else if (edit && !savedCredit.with?.includes(me)) {
+    agentCredits[current] = { ...savedCredit, with: [...(savedCredit.with ?? []), me] };
+  }
   const articleBody: DeckArticle = {
     kind: "recap",
     work,
@@ -606,6 +666,9 @@ export async function archiveVerifiedRecap(opts: {
     ...(resolvedPages !== undefined ? { pages: resolvedPages } : {}),
     ...(resolvedCover ? { cover: resolvedCover } : {}),
     ...(creator.length > 0 ? { creator: [...creator] } : {}),
+    ...(contributor.length ? { contributor } : {}),
+    ...(prior?.creditText ? { creditText: prior.creditText } : {}),
+    agent: agentCredits,
     lang,
     file: kept.cid,
     size: kept.size,
