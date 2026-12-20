@@ -309,14 +309,14 @@ function localToolCall(block: ToolCall, active: ReadonlySet<string>, fallbackId:
 
 function buildUsage(model: Model<Api>, answer: AgentChatAnswer): Usage {
   const reported = answer.usage;
-  const input = Math.max(0, Math.trunc(reported?.inputTokens ?? 0));
+  const prompt = Math.max(0, Math.trunc(reported?.inputTokens ?? 0));
   const output = Math.max(0, Math.trunc(reported?.outputTokens ?? 0));
   const cacheRead = Math.max(0, Math.trunc(reported?.cacheReadTokens ?? 0));
   const cacheWrite = Math.max(0, Math.trunc(reported?.cacheWriteTokens ?? 0));
   const reasoning = reported?.reasoningTokens !== undefined ? Math.max(0, Math.trunc(reported.reasoningTokens)) : undefined;
-  const totalTokens = reported ? input + output + cacheRead + cacheWrite : Math.max(0, Math.trunc(answer.tokens || 0));
+  const totalTokens = reported ? prompt + output : Math.max(0, Math.trunc(answer.tokens || 0));
   const usage: Usage = {
-    input,
+    input: Math.max(0, prompt - cacheRead - cacheWrite),
     output,
     cacheRead,
     cacheWrite,
