@@ -856,6 +856,7 @@ function stripPartSuffix(title: string): string {
 export type VenueTrigger = { readonly kind: "automatic" } | { readonly kind: "manual"; readonly asker: string };
 
 export interface VenueEngineOptions {
+  readonly managedReplay?: (take: string) => boolean;
   readonly storage: Storage;
   readonly made: MadeBlobs;
   readonly readBlob: (cid: Cid) => Promise<Uint8Array | undefined>;
@@ -1003,6 +1004,7 @@ export class VenueEngine {
   private async reconcileArchive(cityDid: string): Promise<void> {
     if (this.disposed || !readLive(this.opts.enabled)) return;
     await reconcileArchiveEditions({
+      managedReplay: (take) => this.disposed || (this.opts.managedReplay?.(take) ?? false),
       storage: this.storage,
       store: this.store,
       made: this.made,

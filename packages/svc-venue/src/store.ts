@@ -269,6 +269,10 @@ export class VenueStore {
         PRIMARY KEY (target_key, lang)
       );
 
+      CREATE TABLE IF NOT EXISTS venue_board (
+        city TEXT PRIMARY KEY
+      );
+
       CREATE TABLE IF NOT EXISTS venue_slide_conflicts (
         event_ref TEXT PRIMARY KEY,
         take_ref TEXT NOT NULL,
@@ -639,6 +643,14 @@ export class VenueStore {
            updated_at_ms = excluded.updated_at_ms`,
       )
       .run(targetKey, lang, sourceHash, fileCid, updatedAtMs);
+  }
+
+  boardActive(city: string): boolean {
+    return !!this.db.prepare("SELECT 1 FROM venue_board WHERE city=?").get(city);
+  }
+
+  registerBoard(city: string): void {
+    this.db.prepare("INSERT OR IGNORE INTO venue_board(city) VALUES(?)").run(city);
   }
 
   getSlideConflict(eventRef: string): StoredSlideConflict | undefined {
