@@ -44,14 +44,34 @@ export function telegramNames(input: TelegramRequest, owner: string) {
 }
 
 type GuideContext = { owner: string; taken: string[]; channel?: AgentImChannelRow | undefined };
-const collision = /重名|换一个|換一個|已占|已佔|occupied|taken|try another|another (?:name|username)/i;
-const existingToken = /令牌|密钥|已有|已经有|token|botfather|existing/i;
+const collision =
+  /^(?:(?:这个|這個)?(?:用户名|名字|用戶名)?(?:重名了?|已[占佔]用?了?)|换一个|換一個|(?:(?:this )?(?:user)?name (?:is )?(?:already )?)?(?:occupied|taken)|try another|another (?:name|username))$/i;
+const existingToken =
+  /令牌|密钥|\btoken\b|botfather|\bexisting bot\b|^(?:我?已(?:经)?有了?|我?(?:已(?:经)?)?有(?:一个|个)?\s*(?:机器人|bot)|existing)$/i;
 const createBot =
   /(?:新建|创建|新开|新注册|注册).*(?:机器人|telegram|bot)|(?:^|[\s,，。:：])(?:想|要|我要|我想要?|请?帮我|那就)?(?:新建|创建|建|弄)(?:一个|个)?[吧。！!]?$|^(?:我)?(?:没有|还没|没)(?:有|有过)?(?:令牌|token|机器人)?[。！!]?$|新机器人|\b(?:new|create)\b(?:.*\bbot\b|[.!]?$)/i;
 const telegram = /telegram|电报|\btg\b/i;
 const sendMessage = /发送|推送一条|发(?=到|给|一?[条个]|消息|信息|[:：])|\bsend\b/i;
+const directMessage =
+  /^(?:给(?:我|自己|本人))?(?:发(?:送)?(?:给(?:自己|本人|我)|一?条|消息|信息|[：:])|推送一条)|^send(?: (?:me|myself|a message)\b|:)/i;
 const prefs =
   /推送|接上|接入|通知|审批|只回复|只要|全部|仅回复|[配设]置|notify|review|approv|only replies|all updates|preferences|settings/i;
+
+function preferenceReply(answer: string, mentions: string[]) {
+  const choice = answer
+    .replace(/^(?:以后|我想|我要)/, "")
+    .replace(/^(?:把(?:推送|通知))?(?:改成|改为|设置成|设置为|改一下)/, "")
+    .replace(/吧$/, "");
+  if (mentions.length && /^(?:接上|接入|关联|include |connect )/i.test(choice)) return true;
+  return (
+    /^(?:接上|接入|关联)(?:其他|更多)?助手$/.test(choice) ||
+    /^(?:配置|设置|只要自己|仅自己|只回复|仅回复|不推送|(?:开启|关闭|允许)?直接审批)$/.test(choice) ||
+    /^(?:修改|调整|更改|设置|配置|关闭|开启)?(?:通知|推送|审批)(?:时机|规则|设置|偏好|提醒)?$/.test(choice) ||
+    /^(?:仅|只)?(?:在|推送|接收|收到|要)?(?:全部|所有|需要审批|审批|审核)(?:时通知我|通知|推送|消息|提醒)?$/.test(choice) ||
+    /^(?:only replies|reply only|all updates|preferences|settings|review|(?:enable |disable )?(?:inline )?approvals?)$/i.test(choice) ||
+    /^notify me (?:only )?(?:for|when|about) (?:approvals?|reviews?|all updates)\b/i.test(choice)
+  );
+}
 
 function personalMessage(text: string, action: RegExpExecArray) {
   const prefix = text.slice(0, action.index);
@@ -74,7 +94,14 @@ export function nextTelegramTurn(input: TelegramRequest, context: GuideContext):
   const channel = context.channel;
   if (containsTelegramToken(text)) throw new SvcFailure("bad");
   if (/^(?:不用了|取消|停止配置|cancel|never mind)[。.!！]?$/i.test(text)) return { bot, step: "cancel" };
-  const action = telegram.test(text) || step === "prefs" || step === "edit" ? sendMessage.exec(text) : null;
+  const explicit = telegram.test(text);
+  const reply = text
+    .replace(/^(?:请?帮我|请|please\s+)/i, "")
+    .replace(/[。！!.]+$/, "")
+    .trim();
+  const answer = reply.split(/[，,。；;]/, 1)[0]?.trim() ?? "";
+  const direct = (step === "prefs" || step === "edit") && directMessage.test(reply);
+  const action = explicit || direct ? sendMessage.exec(text) : null;
   if (step === "compose" || action) {
     if (channel && !channel.enabled) return { bot, step: "paused" };
     const message = step === "compose" || !action ? text : personalMessage(text, action);
@@ -84,24 +111,27 @@ export function nextTelegramTurn(input: TelegramRequest, context: GuideContext):
     if (channel?.status === "pending_claim") return { bot, step: "claim", card: "tg_claim", message };
     return { bot, step: "mode", message };
   }
-  if (/断开|解绑|disconnect|unlink/i.test(text)) return channel ? { bot, step: "disconnect", card: "form" } : { bot, step: "missing" };
+  if (explicit ? /断开|解绑|disconnect|unlink/i.test(text) : /^(?:断开|解绑|disconnect|unlink)$/i.test(reply))
+    return channel ? { bot, step: "disconnect", card: "form" } : { bot, step: "missing" };
   const manual = text.match(/(?:用户名(?:改成|改为|换成)?|username(?: to)?)\s*[:：]?\s*@?([a-z0-9_]+)/i)?.[1]?.toLowerCase();
-  const rotate = collision.test(text) && !manual;
+  const rotate = collision.test(answer) && !manual;
   const creating = createBot.test(text);
   const token =
     text === "[redacted]" ||
-    existingToken.test(text) ||
+    existingToken.test(reply) ||
     (step === "mode" && /^(?:我)?(?:有|有了|有的|有一个|有啊|已经有了|yes)[.!。！]?$/i.test(text));
   const provisioning = creating || token || manual || rotate;
   if (channel && !channel.enabled && provisioning) return { bot, step: "paused" };
   if (channel?.status === "connected") {
     if (step === "paired") return { bot, step: "prefs" };
-    if (prefs.test(text) || step === "configure") {
+    const lower = text.toLowerCase();
+    const mentions = input.bots?.filter((b) => b.id !== bot && b.name && lower.includes(b.name.toLowerCase())).map((b) => b.id) ?? [];
+    if (step === "configure" || (explicit ? prefs.test(text) : preferenceReply(answer, mentions))) {
       const notify = /仅回复|只回复|不推送|only replies|reply only/i.test(text)
         ? "reply"
         : /全部|所有|all updates/i.test(text)
           ? "all"
-          : /审批|审核|review/i.test(text)
+          : /审批|审核|review|notify me .*approval/i.test(text)
             ? "review"
             : channel.notify;
       const inlineApproval = /不.*审批|关闭.*审批|disable.*approv/i.test(text)
@@ -109,8 +139,6 @@ export function nextTelegramTurn(input: TelegramRequest, context: GuideContext):
         : /开启.*审批|直接审批|enable.*approv/i.test(text)
           ? true
           : channel.inlineApproval;
-      const mentions =
-        input.bots?.filter((b) => b.id !== bot && b.name && text.toLowerCase().includes(b.name.toLowerCase())).map((b) => b.id) ?? [];
       const routedBots =
         bot === "city" || /只保留|只要自己|仅自己|just me/i.test(text) ? [] : [...new Set([...channel.routedBots, ...mentions])];
       const targets = bot === "city" ? [] : (input.bots?.filter((b) => b.id !== bot && b.id !== "city").map((b) => b.id) ?? []);
@@ -130,7 +158,7 @@ export function nextTelegramTurn(input: TelegramRequest, context: GuideContext):
         targets,
       };
     }
-    return { bot, step: provisioning || telegram.test(text) ? "prefs" : "pass" };
+    return { bot, step: provisioning || explicit ? "prefs" : "pass" };
   }
   if (channel && !channel.enabled) return { bot, step: "paused" };
   if (provisioning && channel?.botToken) return { bot, step: "claim", card: "tg_claim" };
@@ -145,7 +173,7 @@ export function nextTelegramTurn(input: TelegramRequest, context: GuideContext):
       input.display || (bot === "city" ? "ZuChiangMai" : bot === (input.main || "pol") ? "Pol · ZuChiangMai" : `${name} · Pol`);
     return { bot, step: "create", card: "tg_claim", display, username: manual ?? candidates[0] ?? "", candidates, occupied };
   }
-  if (channel && (step === "resume" || telegram.test(text)))
+  if (channel && (step === "resume" || explicit))
     return {
       bot,
       step: "claim",
@@ -156,8 +184,8 @@ export function nextTelegramTurn(input: TelegramRequest, context: GuideContext):
     step === "start" ||
     step === "resume" ||
     step === "scope" ||
-    telegram.test(text) ||
-    /个人|私聊|自己|personal|private|myself/i.test(text);
+    explicit ||
+    /^(?:个人(?:私聊)?|私聊|自己(?:用)?|personal|private|myself)$/i.test(reply);
   return { bot, step: setup ? "mode" : "pass" };
 }
 

@@ -37,7 +37,13 @@ test("explicit setup intent skips the question without inferring ownership from 
       display: "Iris · Pol",
     });
   }
-  for (const text of ["接入 Telegram，已有令牌，用于城邦活动", "I have a token for city notices", "[redacted]"]) {
+  for (const text of [
+    "接入 Telegram，已有令牌，用于城邦活动",
+    "我已经有一个 Bot",
+    "I have an existing bot",
+    "I have a token for city notices",
+    "[redacted]",
+  ]) {
     expect(nextTelegramTurn({ ...base, bot: "iris", text }, context)).toEqual({ bot: "iris", step: "token", card: "secret_input" });
   }
   expect(nextTelegramTurn({ ...base, bot: "city", step: "start" }, context)).toEqual({ bot: "city", step: "mode" });
@@ -66,6 +72,57 @@ const channel: AgentImChannelRow = {
   routedBots: [],
 };
 const pending: AgentImChannelRow = { ...channel, status: "pending_claim", botToken: "saved" };
+
+test.each([
+  "帮我列出全部可以预约的空间",
+  "帮我预约明天下午的阅览室，看看是不是需要审批",
+  "这场活动设置 8 人上限，报名时请通知我",
+  "设置报名人数上限为 8 人",
+  "全部活动都需要审批",
+  "只预约无需审批的房间",
+  "关闭报名通知",
+  "我只要两个座位",
+  "帮我报名已有活动",
+  "阅览室已占用，换一个能坐下八个人的空间",
+  "用我自己的账号报名",
+  "把活动邀请发送给报名的人",
+  "接入另一个应用",
+  "断开日历连接",
+  "Review the existing bookings and notify me if any need approval.",
+  "Show all updates to the event schedule",
+  "Send invitations to registered attendees",
+  "Which rooms are taken?",
+])("unrelated requests return to the agent during Telegram setup or review: %s", (text) => {
+  for (const step of ["mode", "create", "claim", "prefs", "edit"]) {
+    const active = step === "claim" ? pending : step === "prefs" || step === "edit" ? channel : undefined;
+    expect(nextTelegramTurn({ ...base, bot: "iris", step, text }, { ...context, channel: active }), step).toEqual({
+      bot: "iris",
+      step: "pass",
+    });
+  }
+});
+
+test("personal notification choices still work as direct replies or explicit Telegram requests", () => {
+  const reply = (text: string) => nextTelegramTurn({ ...base, step: "prefs", text }, { ...context, channel });
+  expect(reply("只在需要审批时通知我")).toMatchObject({ step: "edit", notify: "review" });
+  expect(reply("以后只推送审批提醒")).toMatchObject({ step: "edit", notify: "review" });
+  expect(reply("我想收到全部通知")).toMatchObject({ step: "edit", notify: "all" });
+  expect(reply("帮我把推送改成只回复吧")).toMatchObject({ step: "edit", notify: "reply" });
+  expect(reply("接上其他助手")).toMatchObject({ step: "edit", targets: ["iris"] });
+  expect(reply("接上 Iris，推送全部通知，关闭直接审批")).toMatchObject({
+    step: "edit",
+    routedBots: ["iris"],
+    notify: "all",
+    inlineApproval: false,
+  });
+  expect(reply("全部")).toMatchObject({ step: "edit", notify: "all" });
+  expect(reply("仅回复")).toMatchObject({ step: "edit", notify: "reply" });
+  expect(reply("Only replies, disable approvals")).toMatchObject({ step: "edit", notify: "reply", inlineApproval: false });
+  expect(reply("Notify me only when approval is needed")).toMatchObject({ step: "edit", notify: "review" });
+  expect(reply("把 Telegram 设置成只回复")).toMatchObject({ step: "edit", notify: "reply" });
+  expect(reply("发给自己：全部活动都需要审批吗？")).toMatchObject({ step: "send", message: "全部活动都需要审批吗？" });
+  expect(() => reply("123456:TEST_SECRET_NEVER_SEND")).toThrow();
+});
 
 test("city terms and setup commands in a message remain content on the personal binding", () => {
   const message = "城邦通知：明日系统将断开维护";
