@@ -184,6 +184,7 @@ describe("the create page lists check-in and live, and nothing else", () => {
   });
 
   test("a series that stops partway goes to the first event made, so publishing again cannot make it twice", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-12-19T19:00:00Z") });
     const draft: CreateDraft = { ...KEPT, repeat: { mode: "weekly", count: 3, skipped: [] }, selected: [] };
     let n = 0;
     const d = await open("new", [], {
