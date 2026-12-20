@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
-import { openControlReader } from "../../src/control.ts";
+import { openControlReader } from "../../src/control-reader.ts";
 
 interface AuditOptions {
   readonly city: string;
@@ -109,7 +109,7 @@ function quantiles(values: number[]) {
   return { n: values.length, p50: at(0.5), p95: at(0.95) };
 }
 
-function cohort(host: Awaited<ReturnType<typeof openControlReader>>, db: DatabaseSync, city: string, start: number, end: number) {
+async function cohort(host: Awaited<ReturnType<typeof openControlReader>>, db: DatabaseSync, city: string, start: number, end: number) {
   const states: Record<string, number> = {};
   const finished: number[] = [],
     first: number[] = [],
@@ -126,7 +126,7 @@ function cohort(host: Awaited<ReturnType<typeof openControlReader>>, db: Databas
     let requestedAt: number | undefined, finishedAt: number | undefined, firstDraft: number | undefined;
     let continued = false,
       outputs = 0;
-    for (const { kind, at, data } of host.eventsAfter(job.id, 0)) {
+    for (const { kind, at, data } of await host.eventsAfter(job.id, 0)) {
       if (kind === "approval_req") requestedAt = Math.max(requestedAt ?? at, at);
       if (kind === "approval_res") {
         continued = true;
@@ -202,7 +202,7 @@ export async function audit(opts: AuditOptions) {
         month: opts.month,
         calendar: calendar(ledger, month, opts.now ?? Date.now()),
         breakdown,
-        cohort: cohort(host, ledger, opts.city, start, end),
+        cohort: await cohort(host, ledger, opts.city, start, end),
         supplier: compare(ledger, month, opts.invoice),
       };
     } finally {
