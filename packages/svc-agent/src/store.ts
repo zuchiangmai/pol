@@ -924,10 +924,9 @@ const restartableTools = new Set([
   "update_plan",
 ]);
 
-function canRestartTurn(events: readonly AgentEventRow[], acceptedSeq?: number): boolean {
+function canRestartTurn(events: readonly AgentEventRow[], requested: boolean, acceptedSeq?: number): boolean {
   const unsettled = new Map<string, string>();
   const signals = new Map<string, string>();
-  let requested = false;
   for (const event of events) {
     if (event.kind === "user" || event.kind === "steer") requested = true;
     if (event.kind !== "tool_call" && event.kind !== "tool_result" && event.kind !== "approval_req" && event.kind !== "approval_res")
@@ -1537,12 +1536,25 @@ export class AgentStore {
           continue;
         }
         const approval = job.pendingTaskId !== undefined ? this.activeApproval(job.id) : undefined;
+        const admission = this.runtime.interrupted.get(job.id);
+        const native = !!admission && admission.turn === job.taskId;
+        if (native && admission.input.status === "unanswered" && admission.input.reason === "aborted") {
+          this.finishJob(job.id, { state: "stopped", reason: "interrupted" }, at);
+          continue;
+        }
+        if (native && admission.seq === 1 && !this.maxEventSeq(job.id))
+          this.appendEvent(
+            job.id,
+            "user",
+            { text: job.ask, owner: job.owner, role: job.role, profile: job.profile, bot: job.bot },
+            job.createdAt,
+          );
         const { last, turn } = this.controls.currentTurn(job.id);
-        if (!turn.length && last?.kind === "done") {
+        if (!native && !turn.length && last?.kind === "done") {
           this.updateJob(job.id, { state: "done", updatedAt: at });
           continue;
         }
-        if (canRestartTurn(turn, approval?.acceptedSeq)) {
+        if (canRestartTurn(turn, native, approval?.acceptedSeq)) {
           this.updateJob(job.id, {
             state: "queued",
             queuedRoutine: job.queuedRoutine || turn.some((e) => e.kind === "routine"),

@@ -326,6 +326,7 @@ interface ApprovalWake {
 }
 
 interface TurnInput {
+  readonly admitted?: { id: SubmissionId; seq: number | undefined };
   receivedAt?: number;
   readonly review?: ReturnType<typeof reviewCommand>;
   context?: TurnContext;
@@ -822,6 +823,19 @@ export class AgentRunner {
   }
 
   private recoverInput(q: AgentJobRow): TurnInput {
+    const saved = this.store.runtime.interrupted.get(q.id);
+    this.store.runtime.interrupted.delete(q.id);
+    if (saved && saved.turn === q.taskId && saved.input.status === "done") {
+      return {
+        recovered: true,
+        jobId: q.id,
+        payer: q.payer,
+        prompt: "",
+        isResume: false,
+        admitted: { id: saved.input.id, seq: saved.seq },
+        ...(q.queuedRoutine ? { bgTrigger: { kind: "routine", eventPayload: {} } } : {}),
+      };
+    }
     const approval = this.recoverApproval(q);
     if (approval) return approval;
     const events = this.store.eventsAfter(q.id, q.submittedEventSeq);
@@ -5863,16 +5877,17 @@ export class AgentRunner {
       };
       const reopening = item.recovered || item.isResume || item.approvalWake;
       const live = reopening ? (await harness.snapshot(LiveDoc, conv.id, ctx))?.run : undefined;
-      const admission = reopening ? (await harness.snapshot(PolSessionMetaDoc, conv.id, ctx))?.admission : undefined;
+      const admission = reopening && !item.admitted ? (await harness.snapshot(PolSessionMetaDoc, conv.id, ctx))?.admission : undefined;
       const admitted =
-        admission &&
+        item.admitted ??
+        (admission &&
         admission.turn === latestJob.taskId &&
         (live ||
           ((item.recovered || item.approvalWake) &&
             admission.seq !== undefined &&
             admission.seq >= Math.max(latestJob.submittedEventSeq, item.promptSeq ?? 0)))
           ? admission
-          : undefined;
+          : undefined);
       const existing = live?.inputs.at(-1) ?? (admitted ? (admitted.id as SubmissionId) : undefined);
       await attachObservation(conv);
       this.releaseRecovery(job.id);

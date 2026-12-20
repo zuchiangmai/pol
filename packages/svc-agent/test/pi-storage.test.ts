@@ -67,6 +67,48 @@ test("concurrent opens share one writer until the last handle closes", async () 
     await cold.close();
   }
 });
+test("a self-closing harness finishes closing storage before another writer opens", async () => {
+  const path = database();
+  const first = await AgentStore.open(path);
+  const store = await first.openDurableStorage();
+  let resolve!: () => void;
+  let notify!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  const entered = new Promise<void>((done) => {
+    notify = done;
+  });
+  const close = store.close.bind(store);
+  store.close = async (ctx) => {
+    notify();
+    await promise;
+    return close(ctx);
+  };
+  const closing = first.runtime.harness.close(ctx);
+  await entered;
+  let opened = false;
+  const opening = AgentStore.open(path).then((next) => {
+    opened = true;
+    return next;
+  });
+  await new Promise((done) => setImmediate(done));
+  const overlapped = opened;
+  resolve();
+  await closing;
+  const next = await opening;
+  try {
+    expect(overlapped).toBe(false);
+    expect(next.runtime.harness).not.toBe(first.runtime.harness);
+    await first.close();
+    const third = await AgentStore.open(path);
+    expect(third.runtime.harness).toBe(next.runtime.harness);
+    await third.close();
+  } finally {
+    await next.close();
+  }
+});
+
 test("metadata and execution commits share the Pi allocator", async () => {
   const store = await AgentStore.open(":memory:");
   try {
@@ -261,7 +303,7 @@ test("independent memory databases use native ordered receipts and reject invali
   }
 });
 
-test.each(["answer", "child", "wait", "decision", "signal", "steers", "stop", "skip"])(
+test.each(["answer", "missing", "child", "wait", "decision", "signal", "steers", "stop", "skip"])(
   "process death at %s preserves the committed turn without repeating work",
   (stage) => {
     const root = join(database(), "..");
@@ -282,7 +324,7 @@ test.each(["answer", "child", "wait", "decision", "signal", "steers", "stop", "s
     const approved = ["wait", "decision", "signal", "steers"].includes(stage);
     const stopped = stage === "stop" || stage === "skip";
     expect(result.state).toBe(stopped ? "stopped" : "done");
-    if (!stopped) expect(result.text).toBe(stage === "answer" ? "Already answered." : "Combined.");
+    if (!stopped) expect(result.text).toBe(stage === "answer" || stage === "missing" ? "Already answered." : "Combined.");
     expect(result.events.filter((kind: string) => kind === "approval_req")).toHaveLength(approved || stopped ? 1 : 0);
     expect(result.events.filter((kind: string) => kind === "approval_res")).toHaveLength(approved || stage === "skip" ? 1 : 0);
     expect(invoke("resume")).toEqual(result);

@@ -42,7 +42,7 @@ const { provider, runner } = agentProvider({
       appendFileSync(join(root, "calls"), child ? "child\n" : last?.role === "tool" ? "summary\n" : "request\n");
       if (child) return { ...reply, text: "Research complete." };
       if (last?.role === "tool") return { ...reply, text: "Combined." };
-      if (stage === "answer") return { ...reply, text: "Already answered." };
+      if (stage === "answer" || stage === "missing") return { ...reply, text: "Already answered." };
       const delegated = stage === "child";
       const args = delegated ? { mode: "chain", tasks: ["Read A", "Review {previous}"] } : { prompt: "Continue?", options: ["Yes", "No"] };
       return {
@@ -58,12 +58,17 @@ const { provider, runner } = agentProvider({
 const harness = runner.ensureHarness();
 const kill = () => process.kill(process.pid, "SIGKILL");
 if (action === "interrupt") {
+  if (stage === "missing") {
+    const append = store.appendEvent.bind(store);
+    store.appendEvent = (job, kind, payload, at) =>
+      kind === "user" ? { seq: 1, kind, data: JSON.stringify(payload), at } : append(job, kind, payload, at);
+  }
   let queued = 0;
   harness.observeCommits({
     advance: ({ changes }) => {
       for (const c of changes) {
         if (c.type === "submission" && c.value.status === "done") {
-          if (stage === "answer" || (stage === "child" && c.value.requestId?.startsWith("child:"))) kill();
+          if (stage === "answer" || stage === "missing" || (stage === "child" && c.value.requestId?.startsWith("child:"))) kill();
         }
         if (stage === "steers" && c.type === "submission" && c.value.status === "queued" && ++queued === 2) kill();
         if (stage === "decision" && c.type === "entry" && DisplayEntry.is(c.value) && c.value.data.kind === "approval_res") kill();

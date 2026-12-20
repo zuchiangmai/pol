@@ -2,17 +2,28 @@ import { resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
-import { createRegistry, Harness, type HarnessOptions, type Registry, type Storage } from "@earendil-works/pi-durable";
+import {
+  createRegistry,
+  Harness,
+  type HarnessOptions,
+  type Registry,
+  type Storage,
+  type SubmissionId,
+  type SubmissionRecord,
+} from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { backupLegacyJobs, dropLegacyJobs, legacyReferences, readLegacyJobs } from "./legacy-agent.ts";
 import { type Change, type Control, createControl } from "./pi-control.ts";
+import { PolSessionMetaDoc } from "./pi-extensions.ts";
 import type { AgentEventRow, AgentJobRow } from "./store.ts";
 
 type Runtime = {
   registry: Registry;
   harness: Harness;
   config?: HarnessOptions;
+  interrupted: Map<string, { turn: string; seq: number | undefined; input: SubmissionRecord }>;
 };
+const closing = new Map<string, Promise<unknown>>();
 const live = new Map<string, Promise<JobControls>>();
 export class JobControls {
   private readonly changes = new Map<string, Change>();
@@ -21,24 +32,24 @@ export class JobControls {
   private readonly pi: ReturnType<typeof createControl>;
   readonly storage: Storage;
   readonly runtime: Runtime;
-  private readonly path: string;
+  private closed = false;
   private users = 0;
   private pending = Promise.resolve();
   private failure: unknown;
   references = false;
-  private constructor(path: string, storage: Storage, runtime: Runtime) {
-    this.path = path;
+  private constructor(storage: Storage, runtime: Runtime) {
     this.storage = storage;
     this.runtime = runtime;
     this.pi = createControl(storage, runtime.harness);
   }
-  static async open(root: string | undefined, db: DatabaseSync, mode: string) {
+  static async open(root: string | undefined, db: DatabaseSync, mode: string): Promise<JobControls> {
     const path = root ? resolve(root, "agent", "durable.sqlite") : ":memory:";
     const existing = root && live.get(path);
     const opening = existing || JobControls.initialize(path, db, mode);
     if (root) live.set(path, opening);
     try {
       const current = await opening;
+      if (current.closed) return JobControls.open(root, db, mode);
       current.users++;
       return current;
     } catch (error) {
@@ -47,6 +58,7 @@ export class JobControls {
     }
   }
   private static async initialize(path: string, db: DatabaseSync, mode: string) {
+    await closing.get(path);
     const storage = await openNodeSqliteStorage(path);
     try {
       await backupLegacyJobs(path, db, storage);
@@ -74,8 +86,16 @@ export class JobControls {
       },
       ctx,
     );
-    runtime = { registry, harness };
-    const owner = new JobControls(path, storage, runtime);
+    runtime = { registry, harness, interrupted: new Map() };
+    const owner = new JobControls(storage, runtime);
+    const closed = harness.closed;
+    harness.subscribeClose(() => {
+      owner.closed = true;
+      if (path === ":memory:") return;
+      live.delete(path);
+      closing.set(path, closed);
+      void closed.then(() => closing.delete(path));
+    });
     try {
       const pi = owner.pi;
       const mark = db.prepare("insert or ignore into agent_history_reset(city,exclude_event_decks) values (?,0)");
@@ -94,6 +114,26 @@ export class JobControls {
         for (const [key, state] of records) {
           const events = await pi.events(key, 0);
           if (events.length !== state.seq || events.some((e, i) => e.seq !== i + 1)) throw new Error("Incomplete Pi conversation history.");
+          const job = state.job;
+          const home = pi.home(key);
+          if (job?.taskId && home && home === job.conversationId && (job.state === "running" || job.state === "queued") && !job.retryAt) {
+            const meta = await harness.snapshot(PolSessionMetaDoc, home, ctx);
+            if (meta?.admission?.turn === job.taskId) {
+              const { id, seq } = meta.admission;
+              const input = await storage.submission(id as SubmissionId, ctx);
+              if (
+                meta.jobId !== key ||
+                meta.owner !== job.owner ||
+                meta.asker !== job.asker ||
+                meta.city !== job.city ||
+                input?.type !== "input" ||
+                input.conversationId !== home ||
+                input.requestId !== JSON.stringify([key, seq ?? job.taskId])
+              )
+                throw new Error("Invalid Pi submission binding.");
+              runtime.interrupted.set(key, { turn: job.taskId, seq, input });
+            }
+          }
           owner.records.set(key, state);
           owner.rows.set(key, events);
         }
@@ -129,7 +169,6 @@ export class JobControls {
       await this.persist();
     } finally {
       if (this.users === 0) {
-        live.delete(this.path);
         await this.runtime.harness.close(ctx);
       }
     }
