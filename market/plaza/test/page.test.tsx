@@ -541,7 +541,7 @@ test("the wall opens with live controls while the local view recovers, preservin
   expect(box.querySelector(".pz-empty")).not.toBeNull();
 });
 
-test("the first album and wall cover render without an intersection callback", () => {
+test("the first album and wall cover render without an intersection callback and stay visible in Latest sort", async () => {
   const work = {
     kind: "photo" as const,
     id: "shot",
@@ -554,6 +554,15 @@ test("the first album and wall cover render without an intersection callback", (
   draw(plazaOf({ works: [work] }), { sub: "" });
   expect($(".pz-album img").getAttribute("src")).toBe("blob:garden");
   expect($(".pz-work img").getAttribute("src")).toBe("blob:garden");
+  await act(async () => {
+    $(".pz-filters").focus();
+    $(".pz-filters").click();
+  });
+  await act(async () => {
+    const latestRadio = document.querySelector<HTMLElement>('.pz-sort input[value="latest"]');
+    latestRadio?.click();
+  });
+  expect($(".pz-album img").getAttribute("src")).toBe("blob:garden");
 });
 
 test("stars are read-only outside the coordinator role, toggling never follows the card or moves the wall", async () => {

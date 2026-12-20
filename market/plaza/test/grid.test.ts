@@ -8,38 +8,43 @@ function work(index: number, eventId: string, kind: PlazaWork["kind"] = "photo",
   return { id: String(index), blockId: String(index), at: 500 * HOUR - hours * HOUR, title: "", eventId, kind };
 }
 
-test("the latest publication leads, a burst cannot bury a second event, an article or a recent video", () => {
+test("the latest publication leads, a same-day burst cannot bury another same-day event or recap, and older days stay behind today", () => {
   const photos = Array.from({ length: 400 }, (_, i) => work(i, "one"));
-  const inputs = [...photos, work(401, "two"), work(402, "three", "article", 8), work(403, "four", "video", 250)];
+  const secondEvent = work(401, "two");
+  const todayArticle = work(402, "three", "article", 8);
+  const todayVideo = work(403, "five", "video", 9);
+  const oldVideo = work(404, "four", "video", 250);
+  const inputs = [...photos, secondEvent, todayArticle, todayVideo, oldVideo];
   const take = prefix(recommend(inputs, []));
-  const opening = take(5);
-  expect(opening.map((w) => w.eventId)).toEqual(["one", "three", "two", "one", "four"]);
+  const opening = take(6);
+  expect(opening.map((w) => w.eventId)).toEqual(["one", "two", "one", "three", "one", "five"]);
   expect(take(2)).toEqual(opening.slice(0, 2));
   const ranked = take(500);
-  expect(ranked.slice(0, 5)).toEqual(opening);
+  expect(ranked.slice(0, 6)).toEqual(opening);
+  expect(ranked.at(-1)).toBe(oldVideo);
   expect(ranked).toEqual([...recommend(inputs, [])]);
   expect(ranked).toHaveLength(inputs.length);
   expect(new Set(ranked)).toEqual(new Set(inputs));
 });
 
-test("recent videos get an opening, duplicate covers and shared credits yield to fresh perspectives", () => {
+test("duplicate covers and repeated media creators yield locally while older-day videos stay in chronological order", () => {
   const cover = { cid: "x", mime: "image/jpeg", w: 400, h: 300 };
   const creator = [{ did: "did:zu:creator", name: "Creator" }];
+  const sameDayClip = work(35, "f", "video", 8);
   const inputs = [
     { ...work(1, "a"), cover, creator },
     { ...work(2, "b"), cover },
     { ...work(3, "c"), creator },
     work(4, "d"),
     ...Array.from({ length: 30 }, (_, i) => work(i + 5, "e")),
-    work(35, "f", "video", 337),
+    sameDayClip,
   ];
   const ranked = [...recommend(inputs, [])];
   expect(ranked.slice(0, 2)).toEqual([inputs[0], inputs[3]]);
-  expect(ranked[4]).toBe(inputs.at(-1));
-  const older = work(35, "f", "video", 721);
-  const expired = [...recommend([...inputs.slice(0, -1), older], [])];
-  expect(expired.slice(0, 5)).not.toContain(older);
-  expect(expired).toContain(older);
+  expect(ranked.indexOf(sameDayClip)).toBeLessThan(10);
+  const older = work(35, "f", "video", 48);
+  const chronological = [...recommend([...inputs.slice(0, -1), older], [])];
+  expect(chronological.at(-1)).toBe(older);
 });
 
 test("ranking reads only the requested prefix and does not repeat work", () => {
@@ -89,35 +94,44 @@ test("a translated headline or a late excerpt cannot move the next story", () =>
   expect(before.tiles[0]?.bottom).toBeGreaterThan(before.size * 1.5);
 });
 
-test("the first phone rows alternate articles with other work and include a clip", () => {
-  const works = [work(0, "a"), work(1, "b", "article"), work(2, "c", "article"), work(3, "d"), work(4, "e", "video", 120)];
-  expect(prefix(recommend(works, []))(5).map((w) => w.kind)).toEqual(["photo", "article", "photo", "article", "video"]);
+test("new recaps and articles always appear in strict chronological order ahead of older works, even from the same event and creator", () => {
+  const compiler = [{ did: "did:zu:editor", name: "Editor" }];
+  const cover = { cid: "shared-cover", mime: "image/jpeg", w: 800, h: 600 };
+  const recapNewest = { ...work(1, "summit", "recap", 0.2), creator: compiler, cover };
+  const recapSecond = { ...work(2, "summit", "recap", 0.4), creator: compiler, cover };
+  const articleThird = { ...work(3, "summit", "article", 0.6), creator: compiler };
+  const olderPhoto = work(4, "other-event", "photo", 2);
+  const olderVideo = work(5, "video-event", "video", 4);
+  const yesterdayRecap = work(6, "yesterday-event", "recap", 28);
+
+  const ranked = [...recommend([recapNewest, recapSecond, articleThird, olderPhoto, olderVideo, yesterdayRecap], [])];
+  expect(ranked).toEqual([recapNewest, recapSecond, articleThird, olderPhoto, olderVideo, yesterdayRecap]);
+
+  const midPhoto = work(11, "e2", "photo", 0.5);
+  const mixed = [work(10, "e1", "photo", 0.1), recapNewest, recapSecond, midPhoto, articleThird, olderPhoto, yesterdayRecap];
+  const mixedRanked = [...recommend(mixed, [])];
+  const readingOnly = mixedRanked.filter((w) => w.kind === "recap" || w.kind === "article");
+  expect(readingOnly).toEqual([recapNewest, recapSecond, articleThird, yesterdayRecap]);
+  expect(mixedRanked.indexOf(recapSecond)).toBeLessThan(mixedRanked.indexOf(midPhoto));
+  expect(mixedRanked.indexOf(articleThird)).toBeLessThan(mixedRanked.indexOf(olderPhoto));
 });
 
-test("the mixed feed reaches older articles without allowing a run of long reads", () => {
-  const photos = Array.from({ length: 200 }, (_, i) => work(i, String(i % 12)));
-  const articles = Array.from({ length: 12 }, (_, i) => work(300 + i, `story${i}`, "article", 6 + i));
-  const ranked = prefix(recommend([...photos, ...articles], []))(24);
-  expect(ranked.filter((w) => w.kind === "article").length).toBeGreaterThanOrEqual(8);
-  for (let i = 0; i < ranked.length; i++) {
-    expect(ranked.slice(i, i + 5).filter((w) => w.kind === "article").length).toBeLessThanOrEqual(2);
-    if (ranked[i]?.kind === "article") expect(ranked[i + 1]?.kind).not.toBe("article");
-  }
-  expect([...recommend(articles, [])]).toHaveLength(12);
-  const burst = Array.from({ length: 80 }, (_, i) => work(i, "same", "article"));
-  const photo = work(90, "same", "photo");
-  expect(prefix(recommend([...burst, photo], []))(2)).toEqual([burst[0], photo]);
-});
+test.each(["photo", "recap", "article", "video"] as const)(
+  "a recent coordinator star promotes one %s keeping the newest item first, while multi-day-old stars do not jump ahead of new works",
+  (kind) => {
+    const works = Array.from({ length: 150 }, (_, i) => work(i, "one", kind));
+    const target = { ...work(151, "one", kind, 10), starred: true };
+    const before = [...recommend([...works, { ...target, starred: false }], [])];
+    const after = [...recommend([...works, target], [])];
+    expect(before.findIndex((w) => w.id === target.id)).toBeGreaterThan(64);
+    expect(after.slice(0, 2)).toEqual([works[0], target]);
+    expect(new Set(after.map((w) => w.id)).size).toBe(151);
+    expect(after.filter((w) => w.id === target.id)).toHaveLength(1);
+    const held = [...recommend([...works, target], [], new Set())];
+    expect(held.map((w) => w.id)).toEqual(before.map((w) => w.id));
 
-test.each(["photo", "article", "video"] as const)("a community star promotes one %s and keeps the newest item first", (kind) => {
-  const works = Array.from({ length: 150 }, (_, i) => work(i, "one", kind));
-  const target = { ...work(151, "one", kind, 10), starred: true };
-  const before = [...recommend([...works, { ...target, starred: false }], [])];
-  const after = [...recommend([...works, target], [])];
-  expect(before.findIndex((w) => w.id === target.id)).toBeGreaterThan(64);
-  expect(after.slice(0, 2)).toEqual([works[0], target]);
-  expect(new Set(after.map((w) => w.id)).size).toBe(151);
-  expect(after.filter((w) => w.id === target.id)).toHaveLength(1);
-  const held = [...recommend([...works, target], [], new Set())];
-  expect(held.map((w) => w.id)).toEqual(before.map((w) => w.id));
-});
+    const staleStar = { ...work(152, "other", kind, 72), starred: true };
+    const withStale = [...recommend([...works, staleStar], [])];
+    expect(withStale.at(-1)).toBe(staleStar);
+  },
+);
