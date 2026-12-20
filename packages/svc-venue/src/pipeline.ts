@@ -901,6 +901,7 @@ export class VenueEngine {
   private photoTimer: ReturnType<typeof setTimeout> | undefined;
   private queue: Promise<void> = Promise.resolve();
   private pendingEditions: string | undefined;
+  private cutting: { city: string; win: StoredVenueWindow; updatedAt: number } | undefined;
   private calendarRevision = 0;
   private disposed = false;
 
@@ -1013,6 +1014,13 @@ export class VenueEngine {
 
   private calendar(city: string, from = Number.NEGATIVE_INFINITY, to = Number.POSITIVE_INFINITY) {
     return collectCandidateEvents(this.storage, this.opts.getCityView(city), from - FOUR_HOURS_MS, to + FOUR_HOURS_MS);
+  }
+
+  activeReplay(city: string) {
+    const active = this.cutting;
+    if (active?.city === city && active.win.eventRef && this.canPublish(city, active.win))
+      return { event: active.win.eventRef, updatedAt: active.updatedAt };
+    return undefined;
   }
 
   private canPublish(city: string, win: StoredVenueWindow) {
@@ -1735,6 +1743,7 @@ export class VenueEngine {
     }
 
     const { shown: targetLangs, terms } = this.collectWindowHints(win.reelRefs);
+    this.cutting = { city: cityDid, win, updatedAt: nowMs };
     const replay = await prepareReplay({
       ...range,
       sources: reelSources,
@@ -1748,6 +1757,8 @@ export class VenueEngine {
         putBlob: (bytes) => ({ cid: this.made.put(bytes, nowMs), size: bytes.byteLength }),
         parseCid: (cid) => Cid.parse(cid),
       },
+    }).finally(() => {
+      this.cutting = undefined;
     });
     if (this.disposed) return original;
     if (!this.canPublish(cityDid, win)) return defer();

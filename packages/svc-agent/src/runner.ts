@@ -656,6 +656,7 @@ export class AgentRunner {
   readonly work: CityWorkService;
   readonly assigningEditor: CityAssigningEditor;
   private readonly cityWorkSize: () => number;
+  private readonly cityWorkInference: ReturnType<typeof createCityWork>["inference"];
   private readonly city: string;
   private readonly store: AgentStore;
   private readonly storage?: Storage;
@@ -789,14 +790,12 @@ export class AgentRunner {
           await payer.add(() => this.slots.add(run));
         });
       },
-      invoke: (req, billing) => {
-        this.assertEnabled();
-        this.checkBudget(this.city);
-        return this.invokeRawModel(req, billing);
-      },
+      harness: () => this.ensureHarness(),
+      target: (slot) => this.resolveSlotTarget(slot),
     });
     this.work = work.service;
     this.cityWorkSize = work.size;
+    this.cityWorkInference = work.inference;
     this.onDispose(work.dispose);
 
     let saved: Promise<HarnessInspection> | undefined;
@@ -2316,6 +2315,8 @@ export class AgentRunner {
           })),
         resolveSlotForSession: (sessionId) => {
           if (!sessionId) return undefined;
+          const publicTask = this.cityWorkInference(sessionId);
+          if (publicTask) return publicTask.slot;
           const convNum = Number(sessionId);
           const jobId = Number.isFinite(convNum) ? this.convToJob.get(convNum) : sessionId.replace(/^child:\d+:/, "");
           const job = jobId ? this.store.getJob(jobId) : undefined;
@@ -2331,6 +2332,18 @@ export class AgentRunner {
           return routed || this.keys.key !== undefined;
         },
         invoke: async (req) => {
+          const publicTask = req.sessionId && this.cityWorkInference(req.sessionId);
+          if (publicTask) {
+            try {
+              const billing = publicTask.authorize();
+              this.assertEnabled();
+              this.checkBudget(this.city);
+              return await this.invokeRawModel(req, billing);
+            } catch (error) {
+              publicTask.failed(error);
+              throw error;
+            }
+          }
           const convNum = req.sessionId ? Number(req.sessionId) : Number.NaN;
           const jobId = Number.isFinite(convNum) ? this.convToJob.get(convNum) : req.sessionId?.replace(/^child:\d+:/, "");
           if (jobId) await this.restoring.get(jobId)?.promise;
@@ -5348,6 +5361,7 @@ export class AgentRunner {
     readonly checkpoints: readonly CheckpointRecord[];
   } {
     const job = this.requireAccessible(asker, jobId);
+    if (job.clientId?.startsWith("city-recap-")) return { job: job.id, checkpoints: [] };
     const stored = job.checkpoints.length > 0 ? job.checkpoints : this.checkpoints.list(this.city, job.owner, job.id);
     return { job: job.id, checkpoints: stored };
   }
@@ -5682,7 +5696,7 @@ export class AgentRunner {
     }
     if (job.payer === this.city && job.clientId?.startsWith("city-recap-") && this.assigningEditor.paused()) {
       const retryAt = this.now() + 60_000;
-      this.store.updateJob(job.id, { state: "queued", retryAt });
+      this.store.updateJob(job.id, { state: "queued", retryAt, updatedAt: job.updatedAt });
       await this.scheduleRetry(job.id, retryAt, item);
       return;
     }

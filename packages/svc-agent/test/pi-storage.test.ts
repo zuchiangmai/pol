@@ -303,7 +303,21 @@ test("independent memory databases use native ordered receipts and reject invali
   }
 });
 
-test.each(["answer", "missing", "shown", "result", "resultShown", "child", "wait", "decision", "signal", "steers", "stop", "skip"])(
+test.each([
+  "answer",
+  "missing",
+  "shown",
+  "result",
+  "resultLive",
+  "resultShown",
+  "child",
+  "wait",
+  "decision",
+  "signal",
+  "steers",
+  "stop",
+  "skip",
+])(
   "process death at %s preserves the committed turn without repeating work",
   (stage) => {
     const root = join(database(), "..");
@@ -321,7 +335,7 @@ test.each(["answer", "missing", "shown", "result", "resultShown", "child", "wait
     };
     invoke("interrupt");
     const result = invoke(stage === "wait" ? "approve" : "resume");
-    const approved = ["result", "resultShown", "wait", "decision", "signal", "steers"].includes(stage);
+    const approved = ["result", "resultLive", "resultShown", "wait", "decision", "signal", "steers"].includes(stage);
     const stopped = stage === "stop" || stage === "skip";
     expect(result.state).toBe(stopped ? "stopped" : "done");
     if (stage.startsWith("result")) {

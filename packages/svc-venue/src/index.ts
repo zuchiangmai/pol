@@ -163,7 +163,7 @@ export function startVenueDaemon(ctx: Context, config: LiveFields<VenueConfig>, 
     warn: (msg) => log.warn(msg),
   };
   const engine = new VenueEngine(options);
-  const board = new VenueBoard(ctx, engine.store, options);
+  const board = new VenueBoard(ctx, engine, options);
   if (overrides.provideBoard) ctx.provide("venueBoard", board);
 
   const offCheck = ctx.on("records/check", (header) => engine.checkRecord(header));

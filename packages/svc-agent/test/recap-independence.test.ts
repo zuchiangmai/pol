@@ -931,6 +931,11 @@ test.each(["ready", "late", "revoked", "reassigned", "previous", "personal"])(
     const end = scenario === "previous" ? now() - 1 : now() + 5;
     await put(HOST, hostSigner, "ev/event", "evening", { title: "Talk", start: end - 900000, end, tz: "UTC", place: "Hall", about: "" });
     await put(HOST, hostSigner, "ev/review", event, { ok: true });
+    const progress = (me = HOST) =>
+      service.runner.assigningEditor.progress(CITY, me, now() + elapsed, (since) => {
+        expect(since).toBeLessThan(end);
+        return [{ event, title: "Talk", href: "", updatedAt: end, replay: "waiting" }];
+      });
     let request: string | undefined;
     if (delayed) {
       service.runner.assigningEditor.manage(CITY, () => 1);
@@ -942,6 +947,8 @@ test.each(["ready", "late", "revoked", "reassigned", "previous", "personal"])(
       const pending = store.listJobsForOwner(CITY, HOST, 10, main)[0];
       if (!pending) throw new Error("Missing request");
       request = pending.id;
+      expect(progress()[0]).toMatchObject({ assignment: "needs_recording", owner: HOST, canOpen: true });
+      expect(progress(CITY)[0]?.canOpen).toBe(false);
       expect(JSON.parse(store.recapTrigger(request) ?? "null")).toMatchObject({
         cityEditorial: true,
         eventTitle: "Talk",
@@ -1078,10 +1085,17 @@ test.each(["ready", "late", "revoked", "reassigned", "previous", "personal"])(
     const done = events.filter((e) => e?.kind === "done");
     expect(done).toHaveLength(1);
     expect(JSON.parse(String(done[0]?.data ?? "{}"))).toMatchObject({ verified: true });
+    expect(progress()).toHaveLength(1);
+    expect(progress()[0]).toMatchObject({ event, assignment: "review", owner: HOST, canOpen: true });
+    const publicView = progress(CITY);
+    expect(publicView[0]?.canOpen).toBe(false);
+    for (const hidden of [job.id, article.lead, title, tr.cid]) expect(JSON.stringify(publicView)).not.toContain(hidden);
+    expect(runner.checkpointsList(HOST, job.id).checkpoints).toEqual([]);
     if (scenario === "ready") {
-      await expect(runner.restore(HOST, {job: job.id, seq: 1, ask: "Continue privately"})).rejects.toThrow("Edit the delivered draft");
+      await expect(runner.restore(HOST, { job: job.id, seq: 1, ask: "Continue privately" })).rejects.toThrow("Edit the delivered draft");
       expect(store.getJob(job.id)?.payer).toBe(CITY);
       revision = 0;
+      expect(progress()[0]).toMatchObject({ assignment: "paused", canOpen: false });
       const held = await get();
       expect(held.deliverables ?? []).toEqual([]);
       expect(held.events).toEqual([]);
@@ -1098,6 +1112,8 @@ test.each(["ready", "late", "revoked", "reassigned", "previous", "personal"])(
       expect(held.deliverables ?? []).toEqual([]);
       expect(held.events).toEqual([]);
       expect(JSON.stringify(held)).not.toContain(title);
+      expect(progress()[0]?.canOpen).toBe(false);
+      expect((await service.provider.call("checkpoints", { job: job.id }, { asker: HOST, to: CITY })).checkpoints).toEqual([]);
     }
   },
   30_000,

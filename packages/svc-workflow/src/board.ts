@@ -33,7 +33,7 @@ interface BoardPorts {
   store: RegistryStore;
   kernel: Kernel;
   agents: CityWorkService;
-  assigningEditor?: Pick<CityAssigningEditor, "manage">;
+  assigningEditor?: Pick<CityAssigningEditor, "manage" | "progress">;
   replay: ReplayWork;
   coordinators: () => string[];
   now: () => number;
@@ -179,6 +179,7 @@ export class CityBoard {
       rules,
       tasks,
       materials,
+      editorial: this.ports.assigningEditor?.progress(city, me, this.now(), (since) => this.ports.replay.editorial?.(since) ?? []) ?? [],
     };
   }
   act(me: string, requestId: string, input: BoardAction) {

@@ -1,7 +1,37 @@
 import { useState } from "react";
-import { active, agentName, at, Badge, Confirm, Evidence, field, money, type Panel, target } from "./shared.tsx";
+import { ASSIGNING_EDITOR, active, agentName, at, Badge, Confirm, Evidence, field, money, type Panel, target } from "./shared.tsx";
 
-export function Agents({ panel }: { panel: Panel }) {
+function EventProgress({ panel, replay, open }: { panel: Panel; replay: boolean; open: () => void }) {
+  const { board, t } = panel;
+  const count = (...states: string[]) => board.editorial.filter((item) => states.includes(replay ? item.replay : item.assignment)).length;
+  const totals: [string, number][] = replay
+    ? [
+        [t("Processing"), count("processing")],
+        [t("Check quality"), count("quality_hold")],
+      ]
+    : [
+        [t("In progress"), count("writing")],
+        [t("Queued"), count("queued")],
+        [t("Waiting for materials"), count("needs_recording", "needs_slides", "needs_check")],
+        [t("Review needed"), count("review")],
+      ];
+  return (
+    <>
+      <div>
+        {totals.map(([label, value]) => (
+          <small key={label}>
+            {label} · {value}
+          </small>
+        ))}
+      </div>
+      <button type="button" onClick={open}>
+        {t("View Events")}
+      </button>
+    </>
+  );
+}
+
+export function Agents({ panel, openEditorial }: { panel: Panel; openEditorial: () => void }) {
   const { board, t, commands, run, readOnly, busy, go } = panel;
   return (
     <>
@@ -74,19 +104,25 @@ export function Agents({ panel }: { panel: Panel }) {
       ) : null}
       <div className="cb-cards">
         {board.agents.map((agent) => {
+          const isEditor = agent.id === ASSIGNING_EDITOR;
+          const name = isEditor ? t("Assigning editor") : agent.name;
           const rules = board.rules.filter((r) => r.agentId === agent.id || r.reviewerId === agent.id);
-          const jobs = board.tasks.filter((task) => active(task) && rules.some((r) => r.id === task.ruleId));
+          const jobs = board.tasks.filter((task) => active(task) && task.agentId === agent.id);
           const ref = target(agent);
           return (
             <article className="cb-panel" key={`${agent.id}-${String(agent.revision)}`}>
               <div className="cb-head">
-                <h3>{agent.name}</h3>
+                <h3>{name}</h3>
                 <Badge t={t} value={agent.status} />
               </div>
-              <p>{agent.duty}</p>
-              <small>
-                {jobs.length} {t("Open tasks")} · {rules.length} {t("Rules")}
-              </small>
+              <p>{isEditor ? t("Assign a private Recap to the host’s main assistant and request missing material.") : agent.duty}</p>
+              {isEditor ? (
+                <EventProgress panel={panel} replay={false} open={openEditorial} />
+              ) : (
+                <small>
+                  {jobs.length} {t("Open tasks")} · {rules.length} {t("Rules")}
+                </small>
+              )}
               {rules.map((r) => (
                 <div key={r.id}>
                   <strong>{r.name}</strong> · {board.methods.find((m) => m.id === r.methodId)?.name}
@@ -101,11 +137,7 @@ export function Agents({ panel }: { panel: Panel }) {
                   ) : (
                     <Confirm
                       title={t("Resume")}
-                      detail={
-                        <p>
-                          {agent.name} · {rules.map((r) => r.name).join(", ")}
-                        </p>
-                      }
+                      detail={<p>{[name, ...rules.map((r) => r.name)].join(" · ")}</p>}
                       cancel={t("Cancel")}
                       action={() => void run(() => commands.resumeAgent(ref))}
                     />
@@ -113,11 +145,7 @@ export function Agents({ panel }: { panel: Panel }) {
                   <Confirm
                     warning
                     title={t("Revoke")}
-                    detail={
-                      <p>
-                        {t("Remove permission to run all assigned work?")} · {rules.map((r) => r.name).join(", ")}
-                      </p>
-                    }
+                    detail={<p>{[t("Remove permission to run all assigned work?"), ...rules.map((r) => r.name)].join(" · ")}</p>}
                     cancel={t("Cancel")}
                     action={() => void run(() => commands.revokeAgent({ ...ref, confirmed: true }))}
                   />
@@ -126,6 +154,11 @@ export function Agents({ panel }: { panel: Panel }) {
             </article>
           );
         })}
+        <article className="cb-panel">
+          <h3>{t("Replay agent")}</h3>
+          <p>{t("Transcribe and edit recordings, align captions and check each replay.")}</p>
+          <EventProgress panel={panel} replay open={openEditorial} />
+        </article>
       </div>
     </>
   );

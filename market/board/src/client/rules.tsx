@@ -1,6 +1,6 @@
 import type { BoardRule, BoardSnapshot, RuleInput } from "@pol/contract/svc/workflow";
 import { useState } from "react";
-import { agentName, Badge, Confirm, Evidence, field, money, next, owner, type Panel, type T, target } from "./shared.tsx";
+import { ASSIGNING_EDITOR, agentName, Badge, Confirm, Evidence, field, money, next, owner, type Panel, type T, target } from "./shared.tsx";
 
 function Stages({ board, rule, t }: { board: BoardSnapshot; rule: RuleInput; t: T }) {
   const stages = [
@@ -21,7 +21,7 @@ function Stages({ board, rule, t }: { board: BoardSnapshot; rule: RuleInput; t: 
   );
 }
 function draft(board: BoardSnapshot): RuleInput {
-  const agents = board.agents.filter((a) => a.status === "active");
+  const agents = board.agents.filter((a) => a.status === "active" && a.id !== ASSIGNING_EDITOR);
   return {
     name: "Check Replay",
     methodId: board.methods.find((m) => m.id === "replay")?.id ?? board.methods[0]?.id ?? "",
@@ -57,7 +57,7 @@ function RuleEditor({ panel, rule, close }: { panel: Panel; rule?: BoardRule; cl
       <select required value={agents[index] ?? ""} onChange={(e) => setAgents(agents.map((v, i) => (i === index ? e.target.value : v)))}>
         <option value="">{t("Choose an agent")}</option>
         {board.agents
-          .filter((a) => a.status === "active")
+          .filter((a) => a.status === "active" && a.id !== ASSIGNING_EDITOR)
           .map((a) => (
             <option key={a.id} value={a.id} disabled={a.id === agents[1 - index]}>
               {a.name}

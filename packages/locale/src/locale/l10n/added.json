@@ -20744,6 +20744,66 @@
     {
       "s": "Review public work and track costs.",
       "ctx": "manifest.about"
+    },
+    {
+      "s": "Processing"
+    },
+    {
+      "s": "Check quality"
+    },
+    {
+      "s": "View Events"
+    },
+    {
+      "s": "Assigning editor"
+    },
+    {
+      "s": "Assign a private Recap to the host’s main assistant and request missing material."
+    },
+    {
+      "s": "Replay agent"
+    },
+    {
+      "s": "Transcribe and edit recordings, align captions and check each replay."
+    },
+    {
+      "s": "Editorial"
+    },
+    {
+      "s": "No events yet."
+    },
+    {
+      "s": "Host"
+    },
+    {
+      "s": "Open Archive"
+    },
+    {
+      "s": "Ready"
+    },
+    {
+      "s": "Unassigned"
+    },
+    {
+      "s": "Recording needed"
+    },
+    {
+      "s": "Slides needed"
+    },
+    {
+      "s": "Check recording"
+    },
+    {
+      "s": "Preparing draft"
+    },
+    {
+      "s": "Draft ready for review"
+    },
+    {
+      "s": "Couldn’t prepare draft"
+    },
+    {
+      "s": "Published"
     }
   ],
   "bulletin": [

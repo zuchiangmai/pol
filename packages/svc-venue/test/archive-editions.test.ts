@@ -667,6 +667,32 @@ export async function boardFixture() {
 }
 
 describe("city workflow replay handoff", () => {
+  test("shows one read-only editorial update per finished public event, with only a visible replay link", async () => {
+    const { h, board, m, data, ref } = await boardFixture();
+    const end = Number(data.event.end);
+    const read = () => board.editorial?.(end - 1);
+    await h.deliver(h.coordinator, Events.type, "future", { ...data.event, end: Date.now() + 3_600_000 });
+    await h.deliver(h.coordinator, Events.type, "live", { ...data.event, state: "live" });
+    await h.deliver(h.coordinator, Events.type, "declined", data.event);
+    await h.deliver(h.coordinator, "ev/review", `${h.coordinator.did}~declined`, { ok: false });
+    const expected = [{ event: ref, title: data.event.title, replay: "ready", href: m.href, updatedAt: expect.any(Number) }];
+    expect(read()).toEqual(expected);
+    expect(board.editorial?.(end)).toEqual([]);
+    const open = vi.spyOn(h.root.records, "openBlob");
+    expect(read()).toEqual(expected);
+    expect(open).not.toHaveBeenCalled();
+    open.mockRestore();
+    expect(h.listCityRecords(DeckMaterials.type)).toHaveLength(0);
+    await h.deliver(h.speaker, Takes.type, "second", { ...data.take, title: "Second recording" });
+    expect(read()).toHaveLength(1);
+    await h.deliver(h.speaker, Marks.type, `${h.speaker.did}~tape-second`, { to: "mine" });
+    expect(read()).toEqual(expected);
+    await h.deliver(h.speaker, Marks.type, `${h.speaker.did}~tape-recording`, { to: "mine" });
+    expect(read()).toEqual([{ event: ref, title: data.event.title, replay: "waiting", href: "", updatedAt: end }]);
+    await h.deliver(h.coordinator, Edits.type, ref, { ...data.event, scope: "polis" });
+    expect(read()).toEqual([]);
+  });
+
   test("keeps legacy pairing off, verifies public evidence and hands off one canonical replay", async () => {
     const { h, board, m } = await boardFixture();
     expect(JSON.parse(m.evidence)).toMatchObject({
@@ -685,6 +711,7 @@ describe("city workflow replay handoff", () => {
     expect(first.evidence.length).toBeLessThan(450);
     const [published] = await board.scan(0);
     expect(published).toMatchObject({ state: "attached", version: m.version, href: first.href });
+    expect(board.editorial?.(0)).toMatchObject([{ replay: "ready", href: first.href }]);
     expect(await board.attach(m.id, m.version, () => true)).toEqual(first);
     expect(h.listCityRecords(DeckMaterials.type)).toHaveLength(1);
     expect(h.listCityRecords(DeckMaterials.type)[0]?.body).toMatchObject({ take: m.id, pages: 2 });
