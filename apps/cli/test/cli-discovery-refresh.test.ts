@@ -97,10 +97,14 @@ describe("CLI discovery", () => {
     };
     expect(candidates("notes")).toContain("write");
     expect(candidates("--dir", dir, "--json", "notes", "write")).toContain("--text");
-    expect(candidates("events", "update")).toEqual(expect.arrayContaining(["--live", "--no-live"]));
+    expect(candidates("events", "saveRules")).toEqual(expect.arrayContaining(["--live", "--no-live"]));
+    const edit = candidates("events", "update");
+    expect(edit).toContain("--cap");
+    expect(edit).not.toContain("--live");
+    expect(edit).not.toContain("--no-live");
     expect(candidates("events", "list")).toContain("--arg-cursor");
     expect(candidates("hall", "switch")).toContain("--arg-city");
-    expect(candidates("events", "update", "--")).not.toContain("--live");
+    expect(candidates("events", "saveRules", "--")).not.toContain("--live");
   }, 15_000);
 
   test.for(["bash", "zsh", "fish"] as const)(

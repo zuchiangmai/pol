@@ -37,9 +37,13 @@ test("global options and plugin options with the same spelling remain independen
   expect(await preflight("hall", "switch", ...city)).toMatchObject({ ok: false });
   expect((await preflight("identity", "create", "--name", "Test", ...city)).data.args).not.toHaveProperty("city");
   expect(await preflight("local", "history", "--arg-dir", "out")).toMatchObject({ code: 0, data: { args: { dir: "out" } } });
-  expect(await preflight("events", "update", "--live", "false")).toMatchObject({
+  expect(await preflight("events", "saveRules", "--live", "false")).toMatchObject({
     ok: false,
     error: { messageKey: expect.stringContaining("event") },
+  });
+  expect(await preflight("events", "saveRules", "--event", "reading", "--live", "false")).toMatchObject({
+    code: 0,
+    data: { args: { event: "reading", live: false } },
   });
   expect(await preflight("events", "list", "--cursor", "opaque-token", "--max-items", "2")).toMatchObject({
     code: 0,
