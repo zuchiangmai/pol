@@ -77,6 +77,8 @@ test("the archived page renders the signed images and layout once, including aft
   );
   await settle();
   expect(box.querySelector("article h3")?.textContent).toBe("Revision");
+  expect(box.querySelector("article strong")?.textContent).toBe("Read");
+  expect(box.querySelector("article p strong")?.parentElement?.textContent).toBe("Read this paragraph.");
   expect(box.querySelector("article img")?.getAttribute("src")).toBe("blob:chart");
   expect(read.mock.calls.map(([cid]) => cid).filter(Boolean)).toContain(figure.cid);
   const item = checkUnit(archiveMaterialsUnit(city), device.records())
