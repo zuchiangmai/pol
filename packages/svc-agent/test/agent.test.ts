@@ -1607,7 +1607,9 @@ test("a writing follow-up supplies actual child state and supports a live read w
     const context = JSON.stringify(requests[1]?.messages);
     expect(context.includes(child)).toBe(true);
     expect(context.includes("failed")).toBe(true);
-    expect(requests[2]?.tools?.map((t) => t.function.name)).toContain("pol_event_materials");
+    const materials = requests[2]?.tools?.find((t) => t.function.name === "pol_event_materials");
+    expect(materials?.function.description).toMatch(/waitingFor.*end the turn.*resumes automatically/i);
+    expect(materials?.function.description).toMatch(/never poll statusJob/i);
     const output = JSON.stringify(requests[3]?.messages.at(-1));
     expect(output).toContain(child);
     expect(output).toContain("failed");

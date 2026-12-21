@@ -49,13 +49,16 @@ interface DemosRoutineTurn {
 export interface CollaborationTurn {
   readonly id: string;
   readonly kind: "collaboration";
+  readonly child?: string;
+  readonly unsummarized?: boolean;
+  readonly visible: (viewer: { owner: string; bot: string }) => boolean;
   readonly read: (bot: string, viewer: { owner: string; bot: string }) => { request: string; answer: string } | undefined;
   readonly seq: number;
   readonly at: number;
   readonly participants: readonly {
     readonly bot: string;
     readonly name: string;
-    readonly status: "completed" | "aborted" | "failed" | "skipped";
+    readonly status: "working" | "waiting" | "completed" | "aborted" | "failed" | "skipped";
   }[];
 }
 
@@ -387,6 +390,67 @@ function materialReminder(payload: Record<string, unknown>) {
   }
 }
 
+function collaboration(
+  detail: DemosTaskDetail,
+  event: { seq: number; at: number },
+  request: Record<string, unknown> | undefined,
+  replies: unknown,
+  queued = false,
+): CollaborationTurn | undefined {
+  if (detail.scope !== "self" || !detail.owner || !Array.isArray(replies) || !replies.length || replies.length > 3) return;
+  const participants: Array<CollaborationTurn["participants"][number]> = [];
+  for (const part of replies) {
+    if (!isPlainRecord(part)) return;
+    const { bot, name } = part;
+    if (
+      typeof bot !== "string" ||
+      !bot.trim() ||
+      bot.length > 80 ||
+      bot === detail.bot ||
+      typeof name !== "string" ||
+      !name.trim() ||
+      name.length > 120 ||
+      participants.some((p) => p.bot === bot)
+    )
+      return;
+    if (queued) participants.push({ bot, name, status: request?.mode === "chain" && participants.length ? "waiting" : "working" });
+    else {
+      const { status } = part;
+      if (status !== "completed" && status !== "failed" && status !== "aborted" && status !== "skipped") return;
+      participants.push({ bot, name, status });
+    }
+  }
+  const ids = request?.botIds;
+  if (
+    ids !== undefined &&
+    (!Array.isArray(ids) || ids.length !== participants.length || participants.some((person, i) => ids[i] !== person.bot))
+  )
+    return;
+  const visible: CollaborationTurn["visible"] = (viewer) => viewer.owner === detail.owner && viewer.bot === detail.bot;
+  const read: CollaborationTurn["read"] = (bot, viewer) => {
+    if (!request || !visible(viewer)) return;
+    const index = participants.findIndex((p) => p.bot === bot);
+    const result = replies[index];
+    if (index < 0 || !isPlainRecord(result) || result.bot !== bot || result.status === "skipped") return;
+    const answer = !queued && result.status === "completed" && typeof result.result === "string" ? result.result : "";
+    const raw = Array.isArray(request.tasks) && request.tasks.length === replies.length ? request.tasks[index] : undefined;
+    let brief = typeof raw === "string" ? raw.trim() : "";
+    if (brief && request.mode === "chain" && index > 0) {
+      const before = replies[index - 1];
+      const previous = isPlainRecord(before) && before.status === "completed" && typeof before.result === "string" ? before.result : "";
+      brief = queued
+        ? brief.replaceAll("{previous}", "").trim()
+        : !previous
+          ? ""
+          : brief.includes("{previous}")
+            ? brief.replaceAll("{previous}", () => previous)
+            : brief + "\n\nPrevious result:\n" + previous;
+    }
+    return brief || answer ? { request: brief, answer } : undefined;
+  };
+  return { kind: "collaboration", id: "participants-" + event.seq, seq: event.seq, at: event.at, participants, visible, read };
+}
+
 export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly DemosHomeTurn[] {
   if (!detail || detail.accessError) return [];
 
@@ -394,6 +458,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
   const trigger = latest && parseEventJson(latest.data);
   const cityEditorial = trigger?.cityEditorial === true && trigger.manual === false;
   const delegated = detail.scope === "self" && trigger?.manual === true && typeof trigger.parentJob === "string" && !!trigger.parentJob;
+  if (delegated && trigger?.followUp === true && isPlainRecord(trigger.peerWork)) return [];
   if (cityEditorial && detail.scope !== "self") return [];
   const verified = cityEditorial && !trigger.waitingFor && verifiedArticle(detail);
   const deliverables = cityEditorial ? detail.deliverables.filter((item) => verified && item.kind === "post_article") : detail.deliverables;
@@ -411,6 +476,9 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
   const completedQuestions = new Set<string>();
   const collaborations = new Set<string>();
   const peerCalls = new Map<string, Record<string, unknown>>();
+  const background = new Map<string, { callId: string; request: Record<string, unknown>; waiting: CollaborationTurn }>();
+  const returned = new Set<CollaborationTurn>();
+  const transcript = () => (returned.size ? turns.filter((turn) => turn.kind !== "collaboration" || !returned.has(turn)) : turns);
   const groups = new Map<string, readonly QuestionStep[]>();
   const questionSignals = new Map<string, string>();
   const publications = new Map<string, number>();
@@ -626,7 +694,40 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
 
     if (ev.kind === "delegation") {
       sawAnyPromptOrTurn = true;
-      if (isPlainRecord(parseEventJson(ev.data)?.delegation)) {
+      const report = parseEventJson(ev.data);
+      if (isPlainRecord(report?.delegation)) {
+        const { job, seq } = report.delegation;
+        const origin =
+          typeof job === "string" && typeof seq === "number" && Number.isSafeInteger(seq) && seq > 0 ? background.get(job) : undefined;
+        if (origin && !returned.has(origin.waiting)) {
+          returned.add(origin.waiting);
+          const peers = report.peers;
+          if (isPlainRecord(peers) && peers.callId === origin.callId && (!origin.request.mode || peers.mode === origin.request.mode)) {
+            const result = collaboration(detail, ev, origin.request, peers.results);
+            const original = origin.waiting.participants;
+            if (
+              result &&
+              result.participants.length === original.length &&
+              result.participants.every((p, i) => p.bot === original[i]?.bot && p.name === original[i]?.name)
+            )
+              turns.push({
+                ...result,
+                id: origin.waiting.id,
+                ...(detail.state === "failed" &&
+                !detail.events.some(
+                  (e) =>
+                    e.seq > ev.seq &&
+                    (e.kind === "user" ||
+                      e.kind === "steer" ||
+                      e.kind === "done" ||
+                      (e.kind === "delegation" && isPlainRecord(parseEventJson(e.data)?.delegation))),
+                )
+                  ? { unsummarized: true }
+                  : {}),
+              });
+          }
+        }
+        previousMessage = undefined;
         lastPublication = undefined;
         pendingAssistant = undefined;
         lastTurnAssistantText = undefined;
@@ -719,65 +820,22 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
             : undefined;
       const resRec = parsedRes;
       if (tool === "subagents") {
-        if (payload?.isError === true || payload?.error) continue;
-        if (
-          detail.scope !== "self" ||
-          !callId ||
-          !resRec ||
-          !Array.isArray(resRec.results) ||
-          resRec.results.length > 3 ||
-          collaborations.has(callId)
-        )
-          continue;
-        const participants: Array<CollaborationTurn["participants"][number]> = [];
-        for (const part of resRec.results) {
-          if (!isPlainRecord(part)) continue;
-          const { bot, name, status } = part;
-          if (
-            typeof bot !== "string" ||
-            !bot.trim() ||
-            bot.length > 80 ||
-            bot === detail.bot ||
-            typeof name !== "string" ||
-            !name.trim() ||
-            name.length > 120 ||
-            participants.some((p) => p.bot === bot)
-          )
-            continue;
-          if (status === "completed" || status === "failed" || status === "aborted" || status === "skipped")
-            participants.push({ bot, name, status });
-        }
-        if (participants.length && participants.length === resRec.results.length) {
-          collaborations.add(callId);
-          const request = peerCalls.get(callId);
-          const ids = request?.botIds;
-          if (
-            ids !== undefined &&
-            (!Array.isArray(ids) || ids.length !== participants.length || participants.some((person, i) => ids[i] !== person.bot))
-          )
-            continue;
-          const replies = resRec.results;
-          const read: CollaborationTurn["read"] = (bot, viewer) => {
-            if (!request || !viewer.owner || viewer.owner !== detail.owner || viewer.bot !== detail.bot) return;
-            const index = participants.findIndex((p) => p.bot === bot);
-            const result = replies[index];
-            if (index < 0 || !isPlainRecord(result) || result.bot !== bot || result.status === "skipped") return;
-            const answer = result.status === "completed" && typeof result.result === "string" ? result.result : "";
-            const raw = Array.isArray(request?.tasks) && request.tasks.length === replies.length ? request.tasks[index] : undefined;
-            let brief = typeof raw === "string" ? raw.trim() : "";
-            if (brief && request?.mode === "chain" && index > 0) {
-              const before = replies[index - 1];
-              const previous =
-                isPlainRecord(before) && before.status === "completed" && typeof before.result === "string" ? before.result : "";
-              brief = !previous
-                ? ""
-                : brief.includes("{previous}")
-                  ? brief.replaceAll("{previous}", () => previous)
-                  : brief + "\n\nPrevious result:\n" + previous;
-            }
-            return brief || answer ? { request: brief, answer } : undefined;
-          };
-          turns.push({ kind: "collaboration", id: "participants-" + ev.seq, seq: ev.seq, at: ev.at, participants, read });
+        if (payload?.isError === true || payload?.error || !callId || !resRec) continue;
+        const request = peerCalls.get(callId);
+        if (resRec.queued === true) {
+          const { job } = resRec;
+          if (request?.background !== true || typeof job !== "string" || !job.trim() || job === detail.job || background.has(job)) continue;
+          const waiting = collaboration(detail, ev, request, resRec.participants, true);
+          if (!waiting || !Array.isArray(request.tasks) || request.tasks.length !== waiting.participants.length) continue;
+          const pending = { ...waiting, child: job };
+          background.set(job, { callId, request, waiting: pending });
+          turns.push(pending);
+        } else if (!collaborations.has(callId)) {
+          const result = collaboration(detail, ev, request, resRec.results);
+          if (result) {
+            collaborations.add(callId);
+            turns.push(result);
+          }
         }
         continue;
       }
@@ -1137,7 +1195,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       lastPublication === "denied" &&
       (stopped === "Publication declined." || stopped === "Publication was not confirmed. Check the destination before trying again.")
     )
-      return turns;
+      return transcript();
     const terminal = detail.events.findLast((event) => event.kind === (failed ? "error" : "stopped"));
     turns.push({
       id: `status-${detail.state}-${detail.job}`,
@@ -1149,7 +1207,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
     });
   }
 
-  return turns;
+  return transcript();
 }
 
 const TOOL_ACTIVITY_LABELS: Readonly<Record<string, string>> = {

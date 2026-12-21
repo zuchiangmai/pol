@@ -1016,6 +1016,7 @@
 }
 
 .dm-participant > svg { flex: none; width: 14px; height: 14px; }
+.dm-peer-fallback { margin: 5px 0; color: var(--ui-ink); font-size: 15px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .dm-exchange { display: grid; gap: 22px; padding: 6px 2px 18px; }
 .dm-exchange strong { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ui-muted); }
 .dm-exchange section { min-width: 0; overflow-wrap: anywhere; }

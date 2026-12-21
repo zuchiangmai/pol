@@ -24,7 +24,7 @@ const report = [
 ];
 const brief = event(1, "user", { text: "Internal brief" });
 
-async function setup(initial = request, worker: string = child.job) {
+async function setup(initial = request, worker: string = child.job, firstEvent = brief) {
   const reads: unknown[] = [];
   const watches: {
     job: string;
@@ -62,7 +62,7 @@ async function setup(initial = request, worker: string = child.job) {
         if (call === "start") return { ...parent, state: "running" };
         if (call === "get") reads.push(input.job);
         if (call === "get" && input.job === child.job) return { ...child, state: "running", events: [brief] };
-        if (call === "get" && input.job === worker) return { ...parent, job: worker, state: "running", events: [brief] };
+        if (call === "get" && input.job === worker) return { ...parent, job: worker, state: "running", events: [firstEvent] };
         if (call === "get" && input.job === "another") return { ...parent, job: "another", state: "done", events: request.slice(0, 1) };
         return { jobs: [], bots: [], memories: [], routines: [] };
       },
@@ -202,4 +202,58 @@ test("a device without a watch reads the parent's new events once and keeps the 
     [parent.job, 3],
   ]);
   expect(model.sources.state.getSnapshot().active?.events.at(-1)?.seq).toBe(5);
+});
+
+test("a background Bot follows its link and wakes the original chat without a refresh or an open child chat", async () => {
+  const job = "background";
+  const member = { bot: "reader", name: "Reader" };
+  const callId = "read";
+  const mode = "parallel";
+  const tool = "subagents";
+  const input = { mode, tasks: ["Check the plan"], background: true };
+  const peerWork = { callId, mode, members: [{ ...member, brief: input.tasks[0] }] };
+  const { writer, watch, watches, snapshot, reads } = await setup(
+    [
+      event(1, "user", { text: "Ask Reader to check the plan in the background", inChat: true }),
+      event(2, "tool_call", { tool, callId, input }),
+      event(3, "delegation", { child: job }),
+      event(4, "tool_result", { tool, callId, result: { queued: true, job, participants: [member] } }),
+      event(5, "done", { verified: true, text: "Requested." }),
+    ],
+    job,
+    event(1, "routine", { ...trigger, peerWork }),
+  );
+  const transcript = () => projectChat(snapshot().active, snapshot().libraryTasks).rows.map((r) => r.turn);
+  expect(transcript()).toMatchObject([
+    { kind: "user" },
+    { kind: "collaboration", participants: [{ name: "Reader", status: "working" }] },
+    { kind: "assistant", text: "Requested." },
+  ]);
+  const answer = { ...member, status: "completed", result: "Private findings" };
+  await writer.next({
+    ...parent,
+    job,
+    state: "done",
+    events: [event(2, "delegation", { peerAnswer: answer }), event(3, "done", { verified: true, text: answer.result })],
+  });
+  const update = await watch(2);
+  expect(update).toMatchObject({ job: parent.job, after: 5 });
+  await update.next({
+    ...parent,
+    state: "done",
+    events: [
+      event(6, "delegation", { text: "Private report", delegation: { job, seq: 3 }, peers: { callId, mode, results: [answer] } }),
+      event(7, "done", { verified: true, text: "The plan is ready." }),
+    ],
+  });
+  expect(reads).toEqual([job]);
+  expect(watches.map((w) => w.job)).toEqual([parent.job, job, parent.job]);
+  expect(snapshot().active?.job).toBe(parent.job);
+  expect(transcript()).toMatchObject([
+    { kind: "user" },
+    { kind: "assistant", text: "Requested." },
+    { kind: "collaboration", participants: [{ name: "Reader", status: "completed" }] },
+    { kind: "assistant", text: "The plan is ready." },
+  ]);
+  expect(JSON.stringify(transcript())).not.toContain("Private");
 });

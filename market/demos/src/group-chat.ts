@@ -4,6 +4,7 @@ import { hexId } from "./bots.ts";
 import type { DemosCtx } from "./bus.ts";
 import { namedRecipients } from "./mention-bindings.ts";
 import type { DemosAttachment, DemosBot, DemosSnapshot } from "./model.ts";
+import { naturalDelegation } from "./natural-delegation.ts";
 import { eventCursor } from "./storage.ts";
 import type { taskSubscriptions } from "./watch.ts";
 
@@ -230,7 +231,8 @@ export function createGroups(
       const reply = action.type === "send" ? old?.messages.find((m) => m.id === action.reply) : undefined;
       const target = action.type === "send" ? action.target : undefined;
       if (turn && text.length > 8000) return;
-      const selected = target === undefined ? namedRecipients(text, bots) : typeof target === "string" ? [target] : [...new Set(target)];
+      const mentions = target === undefined ? namedRecipients(text, bots) : typeof target === "string" ? [target] : [...new Set(target)];
+      const selected = turn && target === undefined && mentions?.length === 0 ? naturalDelegation(text, bots) : mentions;
       if (!selected || (target !== undefined && !selected.length) || selected.some((id) => !bots.some((b) => b.id === id))) return;
       const { bot, direct } = groupSpeaker(text, bots, selected[0] || reply?.author || undefined);
       if (turn && (!bot || !old || old.members.length !== bots.length || !text || (action.type === "send" && action.reply && !reply)))
