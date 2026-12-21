@@ -419,7 +419,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
   const standby: StandbyVm[] = [];
   const warmingTasks = new Set<Promise<void>>();
   const disposeController = new AbortController();
-  const booting = new Map<string, { controller: AbortController; ready: Promise<SessionEntry>; waiters: number }>();
+  const booting = new Map<string, { controller: AbortController; ready: Promise<SessionEntry>; waiters: number; closing?: boolean }>();
   const closingByVm = new Map<string, Promise<void>>();
   const closingBySession = new Map<string, Promise<void>>();
   const copies = new PQueue({ concurrency: 1 });
@@ -899,6 +899,10 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
   };
 
   const openSession = async (sessionId: string, cfg: ReturnType<typeof readVmConfig>, signal: AbortSignal): Promise<SessionEntry> => {
+    const ensureOpen = () => {
+      signal.throwIfAborted();
+      if (disposed || booting.get(sessionId)?.closing) throw new Error("The cloud computer has closed.");
+    };
     const ctx = withAbortSignal(signal, BACKGROUND_CONTEXT);
     const closing = closingBySession.get(sessionId);
     if (closing) await awaitWithContext(closing, ctx);
@@ -929,17 +933,19 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       !standby.some((vm) => vm.egress === cfg.egress || vm.egress === "none")
     )
       await awaitWithContext(Promise.race(warmingTasks), ctx);
-    signal.throwIfAborted();
+    ensureOpen();
     const warm = claimStandby(cfg.egress);
     if (!warm) await reserve();
     const createdAt = warm?.createdAt ?? Date.now();
     let vmName = warm?.vmName;
     try {
       if (!vmName) {
+        ensureOpen();
         vmName = await createVm(cfg, signal);
+        ensureOpen();
         await runSshVmChecked(vmName, cfg.token, ENSURE_WORKSPACE_SH, signal, "workspace");
       }
-      signal.throwIfAborted();
+      ensureOpen();
       const opened: SessionEntry = {
         sessionId,
         vmName,
@@ -978,8 +984,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     let pending = booting.get(sessionId);
     if (!pending) {
       const controller = new AbortController();
-      const signal = AbortSignal.any([controller.signal, disposeController.signal]);
-      const ready = openSession(sessionId, cfg, signal).finally(() => booting.delete(sessionId));
+      const ready = openSession(sessionId, cfg, controller.signal).finally(() => booting.delete(sessionId));
       pending = { controller, ready, waiters: 0 };
       booting.set(sessionId, pending);
     }
@@ -988,7 +993,8 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     try {
       const entry = await awaitWithContext(pending.ready, withAbortSignal(guard.signal, BACKGROUND_CONTEXT));
       guard.signal.throwIfAborted();
-      if (entry.closed || disposed || sessions.get(sessionId) !== entry) throw new Error("The cloud computer has closed.");
+      if (pending.closing || entry.closed || disposed || sessions.get(sessionId) !== entry)
+        throw new Error("The cloud computer has closed.");
       if (entry.egress !== cfg.egress && entry.egress !== "none") throw new SandboxCapacityError();
       entry.lastToken = cfg.token;
       beginUse(entry);
@@ -1508,7 +1514,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       const key = sessionId.trim();
       if (!key) return;
       const pending = booting.get(key);
-      pending?.controller.abort(new Error("exe.dev sandbox session closed during startup"));
+      if (pending) pending.closing = true;
       const existing = sessions.get(key);
       if (existing) await destroyEntry(existing);
       await pending?.ready.catch(() => undefined);

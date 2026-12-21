@@ -232,36 +232,39 @@ test("transient inventory failures cannot be interpreted as a lost working folde
   }
 });
 
-test("a confirmed successful allocation is removed exactly once when it is closed during boot", async () => {
-  const calls: string[] = [];
-  let resolve!: () => void;
-  const firstCommand = new Promise<void>((done) => {
-    resolve = done;
-  });
-  let release!: () => void;
-  const deferred = new Promise<void>((done) => {
-    release = done;
-  });
-  const backend = setup(calls, async (cmd) => {
-    if (cmd.startsWith("cp ")) {
-      resolve();
-      await deferred;
+test.each(["close", "dispose"])(
+  "a confirmed successful allocation is removed exactly once when it is closed during boot (%s)",
+  async (action) => {
+    const calls: string[] = [];
+    let resolve!: () => void;
+    const firstCommand = new Promise<void>((done) => {
+      resolve = done;
+    });
+    let release!: () => void;
+    const deferred = new Promise<void>((done) => {
+      release = done;
+    });
+    const backend = setup(calls, async (cmd) => {
+      if (cmd.startsWith("cp ")) {
+        resolve();
+        await deferred;
+      }
+      return ok();
+    });
+    try {
+      const boot = backend.ensureSession?.("closing", 5000);
+      await firstCommand;
+      const closing = action === "close" ? backend.closeSession?.("closing") : backend.dispose?.();
+      release();
+      await expect(boot).rejects.toThrow();
+      await closing;
+      expect(calls.filter((cmd) => cmd.startsWith("rm "))).toHaveLength(1);
+    } finally {
+      release();
+      await backend.dispose?.();
     }
-    return ok();
-  });
-  try {
-    const boot = backend.ensureSession?.("closing", 5000);
-    await firstCommand;
-    const closing = backend.closeSession?.("closing");
-    release();
-    await expect(boot).rejects.toThrow();
-    await closing;
-    expect(calls.filter((cmd) => cmd.startsWith("rm "))).toHaveLength(1);
-  } finally {
-    release();
-    await backend.dispose?.();
-  }
-});
+  },
+);
 
 test("default pool config supports 1000 warm sessions, reuses the live VM across turns, and bundles .pol setup into one ssh call", async () => {
   const cfg = Config({});
