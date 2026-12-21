@@ -33,6 +33,8 @@ python3 scripts/prepare.py \
 
 For `pol_deliver_draft`, send `kind` as `post_article`, a topic-led `title` and a private review `summary`. Put `workKind` (`recap`), `lang`, optional `subtitle`, full `lead` and ordered `blocks` inside `body`. Keep the subtitle to a single line of at most 160 characters. Omit it if redundant. Keep transcript caption tracks separate. Start the blocks after the lead and include each figure and source link once. Never copy the byline into the title. Deliver drafts for review only.
 
+In a Post draft use **short key phrases** in paragraph text when they help a first skim. Send paired double asterisks inside the text, never raw HTML or hand-counted offsets. The host stores clean text plus bold ranges. Keep each paragraph within 4,000 characters. Leave titles, subtitles, leads, headings, quotations, captions, alt text and source fields plain.
+
 For Recaps, use the following source fields.
 
 - Supply `body.eventRef` only for the matching Archive event. List verified speakers for this session in `body.speakers`. Omit names without evidence. Event hosts, operators and uploaders receive no automatic credit.
@@ -44,7 +46,7 @@ For Recaps, use the following source fields.
 
 Use `dek` for the short subtitle when present and begin `blocks` with the full opening paragraph. If there is no subtitle, put the opening paragraph in `dek` once. Preserve the source text and keep the two formats distinct.
 
-Write UTF-8 JSON. For local Markdown and portable HTML only, mark optional emphasis in a body paragraph with paired `**` around a short phrase on one line. In portable JSON this applies only to `type: "p"`. Keep citation markers outside the phrase and leave spaces at English word boundaries. The renderer escapes HTML. Preserve the same emphasis by meaning across languages. For Post and other plain-text destinations deliver clean prose without asterisks or HTML. Keep emphasis out of the lead and source metadata.
+Write UTF-8 JSON. For local Markdown and portable HTML, mark optional emphasis in a body paragraph with paired `**` around a short phrase on one line. In portable JSON this applies only to `type: "p"`. Keep citation markers outside the phrase and leave spaces at English word boundaries. The renderer escapes HTML. Preserve the same emphasis by meaning across languages. For plain-text destinations deliver clean prose without asterisks or HTML. Keep emphasis out of the lead and source metadata.
 
 Fictional field mapping only. Use the source's own language, order, media and evidence. Omit unavailable fields.
 

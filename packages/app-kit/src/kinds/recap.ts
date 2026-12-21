@@ -199,7 +199,8 @@ export function isRecapBold(text: string, value: unknown): value is readonly (re
 
 export function recapBoldHtml(text: string, marks?: readonly (readonly [number, number])[]): string | undefined {
   if (!isRecapBold(text, marks)) return;
-  const escapeText = (raw: string) => raw.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
+  const escapeText = (raw: string) =>
+    raw.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/\n/g, "<br />");
   let html = "";
   let at = 0;
   for (const [start, end] of marks) {

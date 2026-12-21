@@ -3,7 +3,7 @@ name: press
 description: Write, edit, review or translate a grounded illustrated Recap or Article. Skip ordinary questions, lookup and formatting.
 license: MIT
 metadata:
-  version: "0.16.0-local.2"
+  version: "0.16.0"
 ---
 
 # Press

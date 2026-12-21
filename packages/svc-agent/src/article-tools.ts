@@ -155,7 +155,7 @@ export function articleTools(job: AgentJobRow, host: ArticleHost): Pick<ToolRunC
       if (published && !useOpening && !owner?.directOwnerResume)
         throw new SvcFailure("deny", "Ask your personal assistant directly to draft from an event with an existing article.");
       const candidate = latest ? recapReferences(latest.source) : waitingFor;
-      const currentStyledArticle = host.styles && (await host.styles.readStyledArticle());
+      const currentStyledArticle = !article.keepOriginal && host.styles && (await host.styles.readStyledArticle());
       requireCurrent();
       const articleStyles = useOpening && !currentStyledArticle ? owner.context?.articleStyles : undefined;
       if (useOpening && currentStyledArticle) {
@@ -170,7 +170,9 @@ export function articleTools(job: AgentJobRow, host: ArticleHost): Pick<ToolRunC
           return { job: prior.id, state: prior.state, ...(RecapWait.is(target) ? { waitingFor: target.status } : {}) };
       }
       const project = taskProject(job.clientId).projectId;
+      const intent = { parentJob: job.id, requestSeq: turn?.promptSeq ?? job.submittedEventSeq };
       const preferences = {
+        ...(article.keepOriginal ? intent : {}),
         bot,
         request,
         useOpening,
@@ -180,7 +182,7 @@ export function articleTools(job: AgentJobRow, host: ArticleHost): Pick<ToolRunC
       const key = hashCommandInput({
         ...preferences,
         selection,
-        ...(waitingFor ? { parentJob: job.id, requestSeq: turn?.promptSeq ?? job.submittedEventSeq } : {}),
+        ...(waitingFor ? intent : {}),
       });
       const requestKey = hashCommandInput(preferences);
       const history = store.recapHistory(city, job.owner);

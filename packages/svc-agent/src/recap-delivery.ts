@@ -2,12 +2,14 @@ import {
   detectArticleLang,
   fillTranscriptGaps,
   manuscriptSubtitle,
+  parseManuscriptInline,
   RECAP_SUBTITLE_MAX,
   type RecapSource,
   RecapSpeakers,
   readRecapEdition,
   readTranscript,
   recapArticles,
+  recapBoldHtml,
   recapProse,
   type TranscriptGap,
   type TranscriptSeg,
@@ -188,6 +190,14 @@ function matchesQuote(spoken: readonly TranscriptSeg[], time: number, text: stri
 const SELF_ANNOUNCING_HEADING_RE =
   /^(?:先看结论|核心结论|核心要点|核心干货|一句话总结|内容摘要|全文总结|总结与展望|结语|小结|TL;?DR|Key\s+Takeaways?|Executive\s+Summary|Bottom\s+Line|In\s+Conclusion)\s*[:：]?$/iu;
 
+export function pressParagraph(raw: string) {
+  const parsed = parseManuscriptInline(raw);
+  if (parsed.text.length > 4000 || (recapBoldHtml(parsed.text, parsed.marks)?.length ?? 0) > 12000) {
+    throw new Error("Split this paragraph into shorter blocks so both Post and Archive can keep the full text and emphasis.");
+  }
+  return parsed;
+}
+
 function checkArticleText(value: unknown) {
   if (typeof value !== "string") return;
   if (/^\s*(?:\[|【|<|（|\()\s*(?:插图占位|待补图|待插图|图片占位|insert (?:image|photo|figure)|image placeholder|todo:)/iu.test(value))
@@ -348,7 +358,8 @@ export function bindRecapEdition(
   const blocks = inputBlocks.map((rawBlock, index) => {
     const b = asObject(rawBlock);
     if (!b) throw new Error("Use a structured content block.");
-    checkArticleText(b.text);
+    const content = typeof b.text === "string" ? (b.kind === "paragraph" ? pressParagraph(b.text) : { text: b.text }) : undefined;
+    checkArticleText(content?.text);
     if (b.kind === "heading") checkHeadingText(b.text);
     checkArticleText(b.caption);
     if (b.cover !== undefined && (typeof b.cover !== "boolean" || (b.kind !== "image" && b.kind !== "figure")))
@@ -439,7 +450,7 @@ export function bindRecapEdition(
     }
     return {
       kind: b.kind,
-      ...(typeof b.text === "string" ? { text: b.text } : {}),
+      ...content,
       ...(typeof b.level === "number" ? { level: b.level } : {}),
       ...(typeof timeLabel === "string" ? { timeLabel } : {}),
       ...(typeof b.cite === "string" ? { cite: b.cite } : {}),

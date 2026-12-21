@@ -63,6 +63,7 @@ import { checkSlide, type RecapDeck, recapWorkspace } from "./recap-deck.ts";
 import {
   bindRecapEdition,
   prepareRecapRecording,
+  pressParagraph,
   recapAlt,
   recapCaptions,
   recapSession,
@@ -834,7 +835,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     name: "event_materials",
     deferred: true,
     description:
-      "After events.list and archive.materials, verify one exact public event. For explicit private Post drafts, use draft once per requested session and article language. Preserve prior requests and keep subtitle languages separate. If draft.waitingFor is set, immediately tell the owner what to add to Archive and end the turn. The same draft resumes automatically. Never poll statusJob. On a later progress request pass statusJob alone once. A queued draft is not a device receipt. Never publish. Use stage=true only to inspect.",
+      "After events.list and archive.materials, verify one exact public event. For explicit private Post drafts, use draft once per requested session and article language. For an additional version or a request to preserve the original, set draft.keepOriginal=true. Keep subtitle languages separate. If draft.waitingFor is set, immediately tell the owner what to add to Archive and end the turn. The same draft resumes automatically. Never poll statusJob. On a later progress request pass statusJob alone once. A queued draft is not a device receipt. Never publish. Use stage=true only to inspect.",
     needsApproval: false,
     parameters: {
       type: "object",
@@ -853,6 +854,10 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           required: ["brief", "language"],
           properties: {
             allowTranscriptOnly: { type: "boolean", description: "Only after explicit approval to work without audio." },
+            keepOriginal: {
+              type: "boolean",
+              description: "Set true for a separate rewrite or comparison. Keep previous Post drafts intact.",
+            },
             brief: { type: "string", maxLength: 3000 },
             language: { type: "string", description: "Single article language code e.g. zh-Hans" },
             subtitleLanguages: { type: "array", items: { type: "string" }, maxItems: 8 },
@@ -1400,7 +1405,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         body: {
           type: "object",
           description:
-            "For post_article, provide { lang?: 'en' | 'zh-Hans', subtitle?: string, lead: string, blocks: [{ kind: 'heading' | 'paragraph' | 'quote' | 'image' | 'divider', level?, text?, caption?, cite?, mediaPath?, asset?, cid?, slide?, cover?, width? }] }.",
+            "For post_article, provide { lang?: 'en' | 'zh-Hans', subtitle?: string, lead: string, blocks: [{ kind: 'heading' | 'paragraph' | 'quote' | 'image' | 'divider', level?, text?, caption?, cite?, mediaPath?, asset?, cid?, slide?, cover?, width? }] }. Use **key idea** only inside paragraph text for inline bold. Leave metadata plain.",
           properties: {
             visual: {
               type: "object",
@@ -1841,6 +1846,18 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           const { speaker: _speaker, speakers: _speakers, creator: _creator, ...fields } = bodyObj;
           parsedBody = {
             ...(recap ? fields : bodyObj),
+            ...(Array.isArray(bodyObj.blocks)
+              ? {
+                  blocks: bodyObj.blocks.map((item) => {
+                    const block = asObject(item);
+                    if (block?.kind !== "paragraph" || typeof block.text !== "string") return item;
+                    const { marks: _marks, ...rest } = block;
+                    const paragraph = pressParagraph(block.text);
+                    if (paragraph.marks) delete rest.html;
+                    return { ...rest, ...paragraph };
+                  }),
+                }
+              : {}),
             workKind: resolvedWorkKind,
             ...(resolvedWorkKind === "recap" ? { subtitle: recapSubtitle(subtitleInput, title, bodyObj.lead) } : {}),
             ...(resolvedWorkKind === "recap" && explicitEventRef ? { eventRef: explicitEventRef } : {}),

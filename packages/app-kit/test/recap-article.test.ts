@@ -42,7 +42,7 @@ test("article emphasis is bounded to whole characters of a plain paragraph", () 
     ] as const,
   };
   expect(read([first, p], "story")?.blocks[1]).toEqual(p);
-  expect(recapBoldHtml(p.text, p.marks)).toBe("<strong>💡看</strong> <strong>&lt;x&gt;</strong> &amp;<br>值");
+  expect(recapBoldHtml(p.text, p.marks)).toBe("<strong>💡看</strong> <strong>&lt;x&gt;</strong> &amp;<br />值");
   for (const marks of [
     [[0, 1]],
     [[1, 2]],

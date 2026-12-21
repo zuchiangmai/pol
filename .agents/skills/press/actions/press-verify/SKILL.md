@@ -5,7 +5,7 @@ description: Check the finished article against the underlying evidence and deli
 
 # Verify the actual edition
 
-For a full [course Recap](../../references/domains/talk.md), compare the lesson against its source map. Skim the headings and bold phrases as a first-time reader. Check that the main points come through with their essential qualifications. Verify that plain-text fields contain no formatting markers.
+For a full [course Recap](../../references/domains/talk.md), compare the lesson against its source map. Skim the headings and bold phrases as a first-time reader. Check that the main points come through with their essential qualifications. Keep plain-text fields free of formatting markers. For Post, pair double asterisks only in paragraph text, as described in the [delivery formats](../../references/format-and-media.md).
 
 Read each heading and the title in isolation. Try one counterexample by changing a condition the headline leaves unstated. For a comparison, check both endpoints. A failure overrides every vote. Return only the failed claim, counterexample and source span for a focused revision, then retitle and recheck the affected claims. Never regenerate the whole contest. Check the subtitle, lead, final prose, images and captions against the source too. Keep claims about your own reporting out of the article unless verified and relevant.
 

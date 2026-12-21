@@ -317,7 +317,7 @@ export function compileManuscript(markdown: string, options?: { readonly forPubl
   return cleanManuscript({ title: draft.title, subtitle: draft.subtitle, lead: draft.lead.join(" "), sections: draft.sections });
 }
 
-function bold(p: ManuscriptPara): string {
+export function manuscriptInlineMarkdown(p: ManuscriptInline): string {
   let out = "";
   let at = 0;
   for (const [start, end] of p.marks ?? []) {
@@ -341,7 +341,7 @@ export function manuscriptTranslationFields(article: Manuscript) {
       const { text, marks: _marks, alt, cite, ...layout } = para;
       return {
         layout,
-        textId: text.trim() ? field(bold(para)) : undefined,
+        textId: text.trim() ? field(manuscriptInlineMarkdown(para)) : undefined,
         altId: alt?.trim() ? field(alt, 1000) : undefined,
         citeId: cite?.trim() ? field(cite, HEADING_MAX) : undefined,
       };
@@ -379,22 +379,22 @@ function blockMarkdown(p: ManuscriptPara, step: number, previous: number, timed 
   const stamp = timed ? `[${clockOf(p.t)}] ` : "";
   switch (p.kind) {
     case "sub":
-      return `### ${bold(p)}`;
+      return `### ${manuscriptInlineMarkdown(p)}`;
     case "point":
-      return `- ${stamp}${bold(p)}`;
+      return `- ${stamp}${manuscriptInlineMarkdown(p)}`;
     case "step":
-      return `${step}. ${stamp}${bold(p)}`;
+      return `${step}. ${stamp}${manuscriptInlineMarkdown(p)}`;
     case "quote":
-      return `> ${stamp}${bold(p)}${p.cite ? `\n> — ${p.cite}` : ""}`;
+      return `> ${stamp}${manuscriptInlineMarkdown(p)}${p.cite ? `\n> — ${p.cite}` : ""}`;
     case "figure": {
-      const caption = (p.t === previous && !STAMP.test(p.text) ? "" : stamp) + bold(p);
+      const caption = (p.t === previous && !STAMP.test(p.text) ? "" : stamp) + manuscriptInlineMarkdown(p);
       if (p.cid && !p.photo && !p.slide) return `![${caption}](/.well-known/rasl/${p.cid})`;
       return p.photo ? `![${caption}](photo:${p.photo})` : `![${caption}](slide:${p.slide ?? 0})`;
     }
     case "note":
-      return `*${timed ? p.text : bold(p)}*`;
+      return `*${timed ? p.text : manuscriptInlineMarkdown(p)}*`;
     default:
-      return `${stamp}${bold(p)}`;
+      return `${stamp}${manuscriptInlineMarkdown(p)}`;
   }
 }
 
@@ -541,7 +541,7 @@ export function publicationBody(article: Manuscript, options?: PublicationBodyOp
       if (p.kind === "figure") {
         const src = figurePublicationSrc(p, options);
         if (src) {
-          const altOrCaption = (p.alt ?? "").trim() || bold(p);
+          const altOrCaption = (p.alt ?? "").trim() || manuscriptInlineMarkdown(p);
           lines.push(`![${altOrCaption}](${src})`);
           continue;
         }
