@@ -93,11 +93,14 @@ export function boardCommands(ops: BoardOps) {
         "Save a city service draft without starting work.",
         s.object({
           ...target,
-          service: s.object({
-            agentId: s.doc(s.text(200), "Active city agent ID"),
-            budgetMicros: s.doc(s.int(), "Limit per task in millionths of a US dollar"),
-            monthlyMicros: s.doc(s.int(), "Monthly limit in millionths of a US dollar"),
-          }),
+          service: s.doc(
+            s.object({
+              agentId: s.doc(s.text(200), "Active city agent ID"),
+              budgetMicros: s.doc(s.int(), "Limit per task in millionths of a US dollar"),
+              monthlyMicros: s.doc(s.int(), "Monthly limit in millionths of a US dollar"),
+            }),
+            "Active city agent and per-task and monthly spending limits for this draft",
+          ),
         }),
       ),
       enableService: write("enableService", "Approve the reviewed city service and spending limits.", confirmed, true),
