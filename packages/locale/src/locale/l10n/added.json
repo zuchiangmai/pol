@@ -7935,6 +7935,12 @@
     },
     {
       "s": "Continue my ride"
+    },
+    {
+      "s": "This ride continued on your other phone, so its result is saved there."
+    },
+    {
+      "s": "This ride continued on your other phone. End it there, or continue here."
     }
   ],
   "hall": [

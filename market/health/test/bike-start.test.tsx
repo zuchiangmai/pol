@@ -351,3 +351,38 @@ test("the rider's own phone never shows the in-use notice over their ride", asyn
   expect(page.box.textContent).not.toContain("Someone is riding this bike.");
   expect(button(page.box, "Continue my ride")).toBeUndefined();
 });
+
+test("a phone whose ride was continued on another phone says so, and can't end it or claim the result", async () => {
+  vi.setSystemTime(NOW);
+  const at = (state: "open" | "closed") => async (d: Deps) => {
+    bike(d, { open: true });
+    d.bikeLive = (_, on) => {
+      on.state({ state: state === "open" ? "in_use" : "available", detail: null, since: NOW - 600_000, open: state === "open" ? 1 : 0 });
+      on.sample({ at: NOW, power: 120, cadence: 80, speed: 0, distance: 0, hr: 120 });
+      return () => {};
+    };
+    const session = {
+      id: "s",
+      state,
+      from: NOW - 600_000,
+      to: state === "open" ? null : NOW,
+      reason: null,
+      result: state === "open" ? null : ("ready" as const),
+      moved: true,
+    };
+    d.bike = {
+      ...d.bike,
+      check: async () => ({ ok: true, session, taken: 0, bad: 1, unsaved: false }) as Awaited<ReturnType<Deps["bike"]["check"]>>,
+    };
+    await d.profile.set({ birth: "1986-05" });
+    await weigh(d, 80, NOW - 86_400_000);
+  };
+  const riding = await open(`s/${DEV}`, at("open"));
+  await settle(() => !!riding.box.textContent?.includes("This ride continued on your other phone. End it there, or continue here."));
+  expect(button(riding.box, "End test")).toBeUndefined();
+  await settle(() => !!button(riding.box, "Continue my ride"));
+  const done = await open(`s/${DEV}`, at("closed"));
+  await settle(() => !!done.box.textContent?.includes("its result is saved there"));
+  expect(done.box.textContent).not.toContain("saved on this device");
+  await settle(() => button(done.box, "Start test")?.hasAttribute("disabled") === false);
+});

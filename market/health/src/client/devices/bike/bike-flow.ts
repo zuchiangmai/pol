@@ -42,6 +42,7 @@ export interface BikeSample {
 
 export interface BikeSession extends LabSession {
   reason: (typeof REASONS)[number] | null;
+  moved?: boolean;
 }
 
 type Readiness = "ready" | "no_hr" | "no_bike" | "down" | "waiting" | "releasing";
@@ -79,7 +80,7 @@ function readSample(v: unknown): BikeSample | null {
 
 export function readSession(v: unknown): BikeSession | null {
   const s = readLabSession(v);
-  return s && isObj(v) ? { ...s, reason: oneOf(REASONS, v.reason) } : null;
+  return s && isObj(v) ? { ...s, reason: oneOf(REASONS, v.reason), ...(v.holder === "other" ? { moved: true } : {}) } : null;
 }
 
 export type LiveHandlers = LiveOf<BikeState, BikeSample>;

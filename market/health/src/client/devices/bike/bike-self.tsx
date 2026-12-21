@@ -10,7 +10,7 @@ import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
 import { DevicePhoto } from "../device-photo.tsx";
 import { AboutYouForm, useAboutYou } from "./bike-about.tsx";
 import { type BikeCheck, type BikeSample, type BikeSession, type BikeState, HR_WARN_MS, readinessOf } from "./bike-flow.ts";
-import { bikePage } from "./bike-model.ts";
+import { bikePage, ENDED_SHOWN_MS } from "./bike-model.ts";
 import { HeartNotes, type Rider, vo2Text, whyText } from "./bike-vo2.tsx";
 import { type LiveVo2, liveVo2, record, type Trace, traceFor, WARM_MS } from "./live-vo2.ts";
 import { holdScreen, keepLive } from "./room-live.ts";
@@ -244,14 +244,15 @@ export function BikeSelf({
     return deps.bike.follow(device, { visible: deps.visible, onVisible: deps.onVisible, onResult });
   }, [watch, deps, device, onResult]);
 
-  const riding = mine?.state === "open";
+  const own = mine?.moved ? null : mine;
+  const riding = own?.state === "open";
   useEffect(() => {
     if (!riding) return;
     const id = setInterval(() => setNow(deps.now()), 1000);
     return () => clearInterval(id);
   }, [riding, deps]);
   useEffect(() => (riding ? holdScreen() : undefined), [riding]);
-  const ride = riding && mine ? mine : null;
+  const ride = riding && own ? own : null;
   const rideId = ride?.id;
   const rideFrom = ride?.from;
   useEffect(() => {
@@ -294,8 +295,8 @@ export function BikeSelf({
   }, [fit, rider, step, warm]);
   const page = bikePage(
     {
-      readiness: !connected || !checked ? "waiting" : state?.state === "in_use" && !mine ? "in_use" : readinessOf(state, sample),
-      mine,
+      readiness: !connected || !checked ? "waiting" : state?.state === "in_use" && !own ? "in_use" : readinessOf(state, sample),
+      mine: own,
       lastHr,
       refused,
       unsaved,
@@ -346,6 +347,15 @@ export function BikeSelf({
       {name === DEVICE_MODEL.bike ? null : <p className="h-dev">{name}</p>}
       <DevicePhoto kind="bike" />
       <LiveFigures sample={connected ? sample : null} />
+      {mine?.moved && (mine.state === "open" || deps.now() - (mine.to ?? mine.from) < ENDED_SHOWN_MS) ? (
+        <div className="h-notice" role="status">
+          <p className="h-notice-t">
+            {mine.state === "open"
+              ? t("This ride continued on your other phone. End it there, or continue here.")
+              : t("This ride continued on your other phone, so its result is saved there.")}
+          </p>
+        </div>
+      ) : null}
       {page.phase === "riding" && rider ? <LiveEstimate live={live} left={left} rider={rider} /> : null}
       {page.phase === "riding" ? (
         <section className="h-card h-bike-ride" aria-live="polite">
@@ -395,7 +405,7 @@ export function BikeSelf({
               <p className="h-note">{reasonText(page.reason)}</p>
             </div>
           ) : null}
-          {page.hint ? <p className="h-notice-t">{hintText(page.hint)}</p> : null}
+          {page.hint && !(page.hint === "in_use" && mine?.moved) ? <p className="h-notice-t">{hintText(page.hint)}</p> : null}
           {err ? <p className="h-notice-t">{failText(err)}</p> : null}
           {!page.hint && !err && page.phase === "idle" && need && !asks ? (
             <p className="h-note">{t("The bike and the strap are ready. You can start.")}</p>

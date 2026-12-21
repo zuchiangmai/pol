@@ -175,6 +175,9 @@ describe("power bike test, against the backend", () => {
     expect(bike.following(s({ result: "empty", reason: "no_hr" }))).toBe(false);
     expect(s({ result: "ready", reason: "desk" }).reason).toBe("desk");
     expect(s({ result: "ready", reason: "later" }).reason).toBeNull();
+    expect(s({ holder: "other" }).moved).toBe(true);
+    expect(s({ holder: "this" }).moved).toBeUndefined();
+    expect(s({}).moved).toBeUndefined();
   });
 
   it("a result the database can't take (held in another tab) is reported unsaved, keeps its place, and is taken once it can", async () => {
