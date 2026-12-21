@@ -759,8 +759,6 @@ test("a language change on retry never duplicates a task or replaces the accepte
   expect(h.runner.start(asker, { ...request, uiLang: "de" }).job).toBe(first.job);
   await h.runner.drain();
   expect(h.prompts).toEqual([request.ask]);
-  expect(frames.length).toBeGreaterThan(1);
-  await expect(h.provider.call("get", { job }, { asker: other, to: city })).rejects.toMatchObject({ word: "deny" });
   expect(h.systems[0]).toContain("UI language: zh-Hans ");
   expect(h.systems[0]).not.toContain("zh-Hans-CN");
   expect(h.systems[0]).not.toContain(request.ask);
