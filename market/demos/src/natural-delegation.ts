@@ -20,7 +20,7 @@ function normalize(text: string) {
 
 export function naturalDelegation(text: string, bots: readonly { id: string; name: string }[]): string[] {
   if (/[\r\n]/u.test(text.trim())) return [];
-  const request = normalize(text);
+  const request = normalize(text).replace(/, *不[用必]等[。.!]?$/u, "");
   const ask = request.match(english);
   const prefix = ask ?? request.match(chinese);
   if (!prefix || quoted.test(request) || indirect.test(request) || englishIndirect.test(request)) return [];
