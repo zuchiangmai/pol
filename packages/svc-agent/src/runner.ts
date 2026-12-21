@@ -2628,6 +2628,14 @@ export class AgentRunner {
     }
   }
 
+  private inputPull(job: AgentJobRow, allowNet?: boolean) {
+    const gateUrl = allowNet === false ? undefined : isPublicHttpsUrl(this.getPublicGateUrl?.());
+    const transfers = this.transfers;
+    if (!gateUrl || !transfers) return;
+    const scope = { jobId: job.id, asker: job.asker, owner: job.owner, publicOnly: !privateReader(job), gateUrl };
+    return (bytes: Uint8Array) => transfers.issueFilePull(scope, bytes);
+  }
+
   private async importSandboxWorkspace(
     sandbox: SandboxBackend,
     job: Pick<AgentJobRow, "id" | "asker" | "owner" | "city" | "holder" | "cap">,
@@ -3339,13 +3347,13 @@ export class AgentRunner {
         const overlay = this.overlayMemoryState(job);
         const memFiles = buildBotMemoryFiles(overlay.markdown, overlay.shared, overlay.customSkills, comp.workspaceSubdir).files;
         const batch = inputs.stage([...memFiles, ...extraFiles], timeoutMs);
-        await sandbox.stageFiles(comp.sessionId, batch.files, batch.timeoutMs, signal, allowNet);
+        await sandbox.stageFiles(comp.sessionId, batch.files, batch.timeoutMs, signal, allowNet, this.inputPull(job, allowNet));
       } else {
         await this.stageJobMemoryOverlay(job, signal);
         if (extraFiles.length > 0) {
           if (sandbox.stageFiles) {
             const batch = inputs.stage(extraFiles, timeoutMs);
-            await sandbox.stageFiles(comp.sessionId, batch.files, batch.timeoutMs, signal, allowNet);
+            await sandbox.stageFiles(comp.sessionId, batch.files, batch.timeoutMs, signal, allowNet, this.inputPull(job, allowNet));
           } else {
             if (comp.isTeam && comp.workspaceSubdir) {
               await sandbox.exec({
@@ -4456,7 +4464,8 @@ export class AgentRunner {
         if (!sandbox?.stageFiles) throw new Error("File staging unavailable");
         const inputs = workspaceInputs(this.store, job.id);
         const batch = inputs.stage(files, this.readSandboxTimeoutMs());
-        await sandbox.stageFiles(comp.sessionId, batch.files, batch.timeoutMs, signal, inputs.network(comp));
+        const allowNet = inputs.network(comp);
+        await sandbox.stageFiles(comp.sessionId, batch.files, batch.timeoutMs, signal, allowNet, this.inputPull(job, allowNet));
         const activeTurn = this.active.get(job.id);
         if (activeTurn) activeTurn.workspaceDirty = true;
       } catch {

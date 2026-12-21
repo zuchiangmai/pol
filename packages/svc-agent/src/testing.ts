@@ -293,7 +293,7 @@ function runStageCommit(dirs: VmDirs, src: string): FastSshReply | undefined {
   return commitStagedFile(parsed.stageLocal, parsed.destLocal, parsed.expectedHex);
 }
 
-function tryFastSsh(raw: string, dirs: VmDirs): FastSshReply | undefined {
+function tryFastSsh(raw: string, dirs: VmDirs, bytes = new Uint8Array()): FastSshReply | undefined {
   while (raw.startsWith("test ! -L '")) {
     const q = parseShellQuoted(raw, 10);
     const local = resolveVmTarget(dirs, q.value);
@@ -359,7 +359,7 @@ function tryFastSsh(raw: string, dirs: VmDirs): FastSshReply | undefined {
       mkdirSync(dirs.workspace, { recursive: true });
       for (const dirLocal of mkdirLocals) mkdirSync(dirLocal, { recursive: true });
       try {
-        writeFileSync(stageLocal, new Uint8Array(), { mode: 0o600, flag: "wx" });
+        writeFileSync(stageLocal, bytes, { mode: 0o600, flag: "wx" });
         return { stdout: "", stderr: "", exitCode: 0 };
       } catch (err) {
         return { stdout: "", stderr: err instanceof Error ? err.message : String(err), exitCode: 1 };
@@ -659,6 +659,15 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
       const dirs = vm ? vmDirs.get(vm) : undefined;
       if (!vm || !dirs || !m?.[2]) return new Response("unknown vm", { status: 404, headers: { "x-exe-exit": "1" } });
       const raw = unquote(m[2]);
+      const pull = / && if curl [^']+'Authorization: Bearer (pgx_[\w-]+)' '([^']+)' > (.+?); then echo ready;/.exec(raw);
+      if (pull) {
+        const [, token, url, temp] = pull;
+        if (!gate || !url || !temp) return ndjson("", "", 0);
+        const reply = await gate.handle(new Request(url, { headers: { authorization: "Bearer " + token } }));
+        if (!reply.ok) return ndjson("", "", 0);
+        const written = tryFastSsh(raw.slice(0, pull.index) + " && : > " + temp, dirs, new Uint8Array(await reply.arrayBuffer()));
+        return written?.exitCode === 0 ? ndjson("ready\n", "", 0) : ndjson("", "staging failed", 1);
+      }
       if (opts.piBinDir === undefined) {
         const xfer = parseVmTransferCommand(raw);
         const activeGate = gate;

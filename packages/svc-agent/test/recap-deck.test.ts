@@ -95,6 +95,9 @@ test("a Recap transfer includes the deck and every staged photo in one bounded t
   const retry = inputTransfer([memory, ...batch], 120_000, true);
   expect(retry.files[0]).toBe(memory);
   expect(retry.files.slice(1).every((file) => file.reuseIfUnchanged)).toBe(true);
+  const scoped = inputTransfer([{ ...deck, path: "bots/.task-ag_1234567890abcdef/inputs/deck.pdf" }, memory], 120_000, true);
+  expect(scoped.files[0]?.reuseIfUnchanged).toBe(true);
+  expect(scoped.files[1]).toBe(memory);
   const normal = inputTransfer(batch, 120_000, false);
   expect(normal.files).toBe(batch);
   expect(normal.timeoutMs).toBe(120_000);
