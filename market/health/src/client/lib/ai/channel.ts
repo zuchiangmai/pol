@@ -168,7 +168,7 @@ export async function firstModel(
   const refused: Check[] = [];
   const whys: string[] = [];
   let unreached = 0;
-  for (const model of models) {
+  for (const model of models.map(servedModel)) {
     step({ id: "nodes", status: "run", detail: model });
     let got: Awaited<ReturnType<typeof nodesFor>>;
     try {
@@ -194,6 +194,8 @@ export async function firstModel(
   }
   return found;
 }
+
+export const servedModel = (model: string): string => PHALA.servedBy.get(model) ?? model;
 
 export async function establish(
   o: { fetch?: Fetch; now?: () => number; models?: readonly string[]; onStep?: (s: Step) => void } = {},
