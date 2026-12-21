@@ -1,9 +1,11 @@
 import {
   type ArchiveMaterialItem,
+  articleCreditsAuthorDid,
   type Creator,
   classifyCreatorRole,
   cleanManuscript,
   type DeckArticleRef,
+  type GardenSiteRouteInfo,
   isCitySelfCredit,
   isCreditUrl,
   type Manuscript,
@@ -57,6 +59,10 @@ export interface ResolvedPersonRef {
 
 export interface CreditedWorkSummary {
   readonly slug: string;
+  readonly articleSlug?: string;
+  readonly archivePath?: string;
+  readonly primaryPath?: string;
+  readonly primaryHandle?: string;
   readonly title: string;
   readonly workKind: "recap" | "article";
   readonly subtitle?: string;
@@ -75,6 +81,7 @@ export interface SeoCityContext {
   readonly now: number;
   readonly resolvePerson: (did: string) => ResolvedPersonRef;
   readonly activeGardens: () => readonly ActiveGardenSummary[];
+  readonly resolveGardenSite?: (did: string) => GardenSiteRouteInfo | undefined;
 }
 
 export interface BreadcrumbItem {
@@ -220,25 +227,54 @@ export function workEditionCredits(item: ArchiveMaterialItem, edition?: DeckArti
       creditText: undefined,
     };
   }
+  const cleared = Boolean(edition ? edition.creditsCleared : item.creditsCleared);
+  const creators = cleared ? undefined : edition ? edition.creator : item.creator;
+  const creditText = cleared ? undefined : edition ? edition.creditText : item.creditText;
+  const hasExplicitCredits = Boolean(
+    cleared ||
+      creators?.length ||
+      creditText?.trim() ||
+      (edition
+        ? edition.contributor?.length || edition.translator?.length || edition.agent?.length
+        : item.contributor?.length || item.translator?.length || item.agent?.length),
+  );
   return {
     defaultRole: "author" as const,
-    creators: edition?.creator?.length ? edition.creator : item.creator,
-    creditText: edition?.creditText ?? item.creditText,
-    ...(item.authorDid ? { authorDid: item.authorDid } : {}),
-    ...(item.authorNameOverride ? { authorNameOverride: item.authorNameOverride } : {}),
+    creators,
+    creditText,
+    ...(!hasExplicitCredits && item.authorDid ? { authorDid: item.authorDid } : {}),
+    ...(!hasExplicitCredits && item.authorNameOverride ? { authorNameOverride: item.authorNameOverride } : {}),
   };
 }
 
-export function workCreditsPerson(item: ArchiveMaterialItem, dids: ReadonlySet<string>): boolean {
-  const matches = (c: Creator) => c.did !== undefined && dids.has(c.did);
+export function workCreditsPerson(
+  item: ArchiveMaterialItem,
+  dids: ReadonlySet<string>,
+  options?: { readonly resolveDid?: (did: string) => string },
+): boolean {
+  const resolve = options?.resolveDid;
+  const normalizedDids = resolve ? new Set([...dids].map((d) => resolve(d))) : dids;
+  const matches = (c: Creator) => {
+    if (c.did === undefined) return false;
+    return normalizedDids.has(c.did) || (resolve !== undefined && normalizedDids.has(resolve(c.did)));
+  };
   const editions = item.article?.articles;
   if (item.workKind === "recap") {
     return (editions?.length ? editions : [undefined]).some((edition) => workEditionCredits(item, edition).creators?.some(matches));
   }
+  if (item.workKind === "article") {
+    return articleCreditsAuthorDid(item, normalizedDids, options);
+  }
   return Boolean(
-    item.creator?.some(matches) ||
-      editions?.some((a) => a.creator?.some(matches)) ||
-      (!item.creator?.length && item.authorDid !== undefined && dids.has(item.authorDid)),
+    item.creator?.some((c) => classifyCreatorRole(c.roleName, "author") === "author" && matches(c)) ||
+      (!item.creator?.length &&
+        !item.creditsCleared &&
+        !item.creditText &&
+        !item.contributor?.length &&
+        !item.translator?.length &&
+        !item.agent?.length &&
+        item.authorDid !== undefined &&
+        (normalizedDids.has(item.authorDid) || (resolve !== undefined && normalizedDids.has(resolve(item.authorDid))))),
   );
 }
 

@@ -6,6 +6,8 @@ import { Readable } from "node:stream";
 import {
   assignable,
   GARDEN_REVOKE_TYPE,
+  type GardenSiteRouteInfo,
+  inspectGardenSiteRoutes,
   reservedNameOf,
   SEAT_ASSIGN_TYPE,
   SEAT_CLAIM_TYPE,
@@ -512,12 +514,21 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     };
   };
 
-  const gardenPagesOf = (did: string): readonly { readonly title: string; readonly text: string }[] => {
+  const gardenPageEntriesOf = (
+    did: string,
+  ): readonly { readonly key: string; readonly slug?: string; readonly title: string; readonly text: string }[] => {
     const c = city();
     const store = c === undefined ? undefined : storage.existing(did);
     if (!c || !store) return [];
     const rev = revokedAt(did);
-    const items: { readonly title: string; readonly text: string; readonly order: number; readonly at: number }[] = [];
+    const items: {
+      readonly key: string;
+      readonly slug?: string;
+      readonly title: string;
+      readonly text: string;
+      readonly order: number;
+      readonly at: number;
+    }[] = [];
     for (const { header } of store.select({ type: "site/page", to: c })) {
       if (header.by !== did || header.body === null) continue;
       const at = Number(header.at);
@@ -527,10 +538,28 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       const b = bodyOf(store, top.header);
       if (!b || typeof b.title !== "string" || typeof b.text !== "string") continue;
       const order = typeof b.order === "number" && Number.isFinite(b.order) ? b.order : Number.MAX_SAFE_INTEGER;
-      items.push({ title: b.title, text: b.text, order, at });
+      const slug = typeof b.slug === "string" ? b.slug : undefined;
+      items.push({ key: header.key, ...(slug ? { slug } : {}), title: b.title, text: b.text, order, at });
     }
     items.sort((a, b) => a.order - b.order || b.at - a.at);
-    return items.map(({ title, text }) => ({ title, text }));
+    return items.map(({ key, slug, title, text }) => ({ key, ...(slug ? { slug } : {}), title, text }));
+  };
+
+  const gardenPagesOf = (did: string): readonly { readonly title: string; readonly text: string }[] =>
+    gardenPageEntriesOf(did).map(({ title, text }) => ({ title, text }));
+
+  const resolveGardenSite = (did: string): GardenSiteRouteInfo | undefined => {
+    const canonical = resolvePersonDid(did);
+    if (leftAt(canonical) !== undefined) return undefined;
+    const h = nameOf(canonical) ?? nameOf(did);
+    const index = siteRecord(canonical, "site");
+    const pages = index && index.kind !== "static" ? gardenPageEntriesOf(canonical) : undefined;
+    return inspectGardenSiteRoutes({
+      did: canonical,
+      handle: h,
+      index,
+      pages,
+    });
   };
 
   const activeGardens = (): readonly ActiveGardenSummary[] => {
@@ -594,6 +623,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       now: storage.now(),
       resolvePerson,
       activeGardens,
+      resolveGardenSite,
     };
   };
 
@@ -622,7 +652,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
   const readPublicIndex = () => {
     const c = city();
     if (c === undefined) return undefined;
-    if (!publicIndex) publicIndex = buildPublicIndex(storage, c, ctx.cities.state(c), ctx.cities.terms(c));
+    if (!publicIndex) publicIndex = buildPublicIndex(storage, c, ctx.cities.state(c), ctx.cities.terms(c), { resolveGardenSite });
     return publicIndex;
   };
   const readBlobBytes = async (cid: Cid, limit: number): Promise<Uint8Array | undefined> => {

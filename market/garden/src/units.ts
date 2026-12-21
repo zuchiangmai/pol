@@ -2,14 +2,17 @@ import {
   type ArchiveMaterialsFolded,
   archiveMaterialsUnit,
   type CityView,
+  type CreatorCatalogueResolveOptions,
   creatorCatalogueUnit,
   draftMap,
   EMPTY_PATHS,
   entriesOf,
   eventHeldUnit,
   type FoldDraft,
+  type GardenSiteRouteInfo,
   type HeldRecord,
   handlesOf,
+  inspectGardenSiteRoutes,
   type Item,
   latest,
   type PathEntry,
@@ -211,6 +214,25 @@ export function gardenSlice({ held, every }: GardenHeld, city: string, office: S
   return { people, names, seats, featuredRecords, types, blobs, filesOf };
 }
 
+export function gardenSiteRouteOf(slice: GardenSlice, did: string): GardenSiteRouteInfo | undefined {
+  const person = slice.people.get(did);
+  const handle = slice.names.get(did);
+  if (!person && !handle) return undefined;
+  const latestIndex = person?.indexes.at(-1)?.body;
+  const pages = person
+    ? [...person.pages.entries()].map(([key, versions]) => ({
+        key,
+        slug: versions.at(-1)?.body.slug,
+      }))
+    : undefined;
+  return inspectGardenSiteRoutes({
+    did,
+    handle,
+    index: latestIndex,
+    pages,
+  });
+}
+
 export function gardenEventsUnit(city: string): Unit<Paths<HeldRecord>, readonly HeldRecord[]> {
   return eventHeldUnit(city, "garden.events");
 }
@@ -223,7 +245,7 @@ export function gardenCreditsUnit(city: string) {
       const folded = unit.view(state);
       return {
         ...folded,
-        publicIndex(view: CityView) {
+        publicIndex(view: CityView, options?: CreatorCatalogueResolveOptions) {
           let confirmed: Map<string, PathEntry<HeldRecord>> | undefined;
           for (const [key, row] of state) {
             if (!row.pending) continue;
@@ -231,7 +253,7 @@ export function gardenCreditsUnit(city: string) {
             confirmed.delete(key);
           }
           const publicRecords = confirmed ? unit.view(confirmed) : folded;
-          return publicRecords.resolve({ ...view, me: undefined, resident: false, roles: [] });
+          return publicRecords.resolve({ ...view, me: undefined, resident: false, roles: [] }, options);
         },
       };
     },

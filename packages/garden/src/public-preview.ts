@@ -1,8 +1,11 @@
 import { createHash } from "node:crypto";
+import { statSync } from "node:fs";
+import { join } from "node:path";
 import {
   type ArchiveMaterialItem,
   archiveMaterialsUnit,
   calendarFromHeld,
+  canServeGardenArticlePath,
   compileManuscript,
   type DeckArticleRef,
   detectArticleLang,
@@ -10,22 +13,34 @@ import {
   eventSlug,
   fileCid,
   formatEventTime,
+  GARDEN_REVOKE_TYPE,
+  type GardenSiteRouteInfo,
   type Happening,
   heldInCidOrder,
+  inspectGardenSiteRoutes,
   isCreatorDid,
   type Manuscript,
   normalizeArticleLang,
   publicationBlocks,
   publicationBody,
   resolveEventSlug,
+  resolvePublicOriginalArticle,
+  revokedAtOf,
+  SEAT_STEP_TYPES,
+  SITE_NAME,
+  seatDid,
+  seatKey,
+  seatOfDid,
+  seatsOf,
   v02FromHeld,
 } from "@pol/app-kit/kinds";
 import type { PageAlternate, SitemapEntry } from "@pol/city-head/head";
-import { CITY_CARD_KEY, CITY_CARD_TYPE, type CityView, cardOf, citySeatMaps } from "@pol/contract/city";
+import { CITY_CARD_KEY, CITY_CARD_TYPE, type CityView, cardOf, citySeatMaps, resolveCityDid } from "@pol/contract/city";
+import { EMPTY_PATHS, entriesOf, latest, type Paths } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
 import { recordCodeMap, recordSlug, resolveRecordSlug, titleSlug } from "@pol/contract/routes";
 import type { PersonStore, Storage } from "@pol/host";
-import { Cid, type CityState, decode, type Header, type OfficeTerm, type ValueMap } from "@pol/zu";
+import { Cid, type CityState, decode, type Header, heldAt, INVITE_TYPE, type OfficeTerm, ROLE_TYPE, toHex, type ValueMap } from "@pol/zu";
 import { type Picture, type Preview, pictureOf } from "./preview.ts";
 import {
   BCP47_LANG,
@@ -69,6 +84,8 @@ export function isPublicPreviewRecordType(type: string): boolean {
   return (
     type.startsWith("ev/") ||
     type.startsWith("arc/") ||
+    type.startsWith("site/") ||
+    type.startsWith("garden/") ||
     type === "tape/take" ||
     type === "tape/reel" ||
     type === "space/item" ||
@@ -102,11 +119,200 @@ export interface PublicIndex {
   readonly eventByRef: ReadonlyMap<string, Happening>;
   readonly blockByItemId: ReadonlyMap<string, BlockEntry>;
   readonly blockByRef: ReadonlyMap<string, BlockEntry>;
+  readonly cityScope?: { readonly did: string; readonly label: string };
+  readonly resolveDid?: (did: string) => string;
+  readonly resolveGardenSite?: (did: string) => GardenSiteRouteInfo | undefined;
+  readonly hasBlob?: (cid: Cid) => boolean;
 }
 
-export function buildPublicIndex(storage: Storage, city: string, cityState: CityState, terms: readonly OfficeTerm[]): PublicIndex {
+const SITE_RESERVED_HANDLES: ReadonlySet<string> = new Set(["admin", "city", "pol", "polis", "root", "www", "zu"]);
+const SITE_SEAT_STEP_SET: ReadonlySet<string> = new Set(SEAT_STEP_TYPES);
+
+function isSiteRoutingRecordType(type: string): boolean {
+  return (
+    type.startsWith("site/") ||
+    type === "garden/name" ||
+    type === GARDEN_REVOKE_TYPE ||
+    type === "v02/link" ||
+    type === INVITE_TYPE ||
+    type === ROLE_TYPE ||
+    SITE_SEAT_STEP_SET.has(type)
+  );
+}
+
+function buildStorageGardenSites(
+  siteHeld: readonly HeldRecord[],
+  city: string,
+  cityState: CityState,
+  terms: readonly OfficeTerm[],
+  view: CityView,
+  v02: ReturnType<typeof v02FromHeld>,
+  now: number,
+): ReadonlyMap<string, GardenSiteRouteInfo> {
+  const office = (did: string, at: number) => heldAt(terms, did, "coordinator", at) || did === city;
+  const seats = seatsOf(siteHeld, city, office);
+  const revoked = revokedAtOf(siteHeld, city, office);
+  const leftBefore = (did: string, at: number): boolean => {
+    const left = cityState.left.get(did)?.at;
+    return left !== undefined && at <= left;
+  };
+  const canonicalOf = (did: string): string => resolveCityDid(view, seats.did(v02.links.did(did)));
+
+  const latestNameByDid = new Map<string, { readonly name: string; readonly at: number }>();
+  const v02NameByHandle = new Map<string, { readonly did: string; readonly at: number }>();
+  for (const r of siteHeld) {
+    if (r.header.to !== city || r.header.type !== "garden/name" || r.header.body === null) continue;
+    const at = Number(r.header.at);
+    if (r.header.by === city && isMap(r.body) && isMap(r.body.v02)) {
+      const oldBy = typeof r.body.v02.by === "string" ? r.body.v02.by : "";
+      const oldKey = typeof r.body.v02.key === "string" ? r.body.v02.key.toLowerCase() : "";
+      const oldAt = typeof r.body.v02.at === "number" ? r.body.v02.at : 0;
+      if (!/^[0-9a-f]{64}$/.test(oldBy) || !SITE_NAME.test(oldKey) || SITE_RESERVED_HANDLES.has(oldKey)) continue;
+      const standInDid = `did:v02:${oldBy}`;
+      if ((revoked.get(standInDid) ?? -1) >= 0) continue;
+      const mappedDid = canonicalOf(standInDid);
+      if (cityState.left.has(mappedDid)) continue;
+      v02NameByHandle.set(oldKey, { did: mappedDid, at: oldAt });
+      continue;
+    }
+    const key = r.header.key.toLowerCase();
+    if (!SITE_NAME.test(key) || SITE_RESERVED_HANDLES.has(key)) continue;
+    const signer = r.header.by;
+    const rev = Math.max(revoked.get(signer) ?? -1, revoked.get(canonicalOf(signer)) ?? -1);
+    if (leftBefore(signer, at) || (rev >= 0 && at <= rev)) continue;
+    const canonical = canonicalOf(signer);
+    const prev = latestNameByDid.get(canonical);
+    if (!prev || at > prev.at) latestNameByDid.set(canonical, { name: key, at });
+  }
+
+  const handleHolder = new Map<string, { readonly did: string; readonly at: number }>();
+  for (const [did, entry] of latestNameByDid) {
+    const prev = handleHolder.get(entry.name);
+    if (!prev || entry.at >= prev.at) handleHolder.set(entry.name, { did, at: entry.at });
+  }
+  const handleByDid = new Map<string, string>();
+  for (const [name, { did }] of handleHolder) handleByDid.set(did, name);
+  for (const [name, { did }] of v02NameByHandle) {
+    if (!handleHolder.has(name) && !handleByDid.has(did)) {
+      handleHolder.set(name, { did, at: 0 });
+      handleByDid.set(did, name);
+    }
+  }
+  for (const s of seats.list) {
+    const n = s.name.toLowerCase();
+    if (!SITE_NAME.test(n) || SITE_RESERVED_HANDLES.has(n) || handleHolder.has(n)) continue;
+    if (s.claim && leftBefore(s.claim.by, s.claim.at)) continue;
+    const targetDid =
+      s.claim?.assigned !== undefined
+        ? s.released
+          ? undefined
+          : s.claim.by
+        : s.claim
+          ? handleByDid.has(s.claim.by)
+            ? undefined
+            : s.claim.by
+          : now <= s.until
+            ? seatDid(s.cid)
+            : undefined;
+    if (targetDid && !handleByDid.has(targetDid)) {
+      handleHolder.set(n, { did: targetDid, at: 0 });
+      handleByDid.set(targetDid, n);
+    }
+  }
+
+  const ownIndexByDid = new Map<string, { readonly body: ValueMap; readonly at: number }>();
+  const seatIndexByCid = new Map<string, { readonly body: ValueMap; readonly at: number }>();
+  const v02IndexByDid = new Map<string, { readonly body: ValueMap; readonly at: number }>();
+  const pagesByDid = new Map<string, Map<string, { readonly key: string; readonly slug?: string; readonly at: number }>>();
+
+  for (const r of siteHeld) {
+    if (r.header.to !== city || r.header.body === null || !isMap(r.body)) continue;
+    const at = Number(r.header.at);
+    if (r.header.type === "site/index") {
+      if (r.header.by === city && isMap(r.body.v02)) {
+        const oldBy = typeof r.body.v02.by === "string" ? r.body.v02.by : "";
+        const oldKey = typeof r.body.v02.key === "string" ? r.body.v02.key : "";
+        const oldAt = typeof r.body.v02.at === "number" ? r.body.v02.at : 0;
+        if (!/^[0-9a-f]{64}$/.test(oldBy) || oldKey !== "site") continue;
+        const standInDid = `did:v02:${oldBy}`;
+        if ((revoked.get(standInDid) ?? -1) >= 0) continue;
+        const mapped = canonicalOf(standInDid);
+        const prev = v02IndexByDid.get(mapped);
+        if (!prev || oldAt > prev.at) v02IndexByDid.set(mapped, { body: r.body, at: oldAt });
+        continue;
+      }
+      if (r.header.key === "site") {
+        const rev = revoked.get(r.header.by);
+        if (rev !== undefined && at <= rev) continue;
+        const prev = ownIndexByDid.get(r.header.by);
+        if (!prev || at > prev.at) ownIndexByDid.set(r.header.by, { body: r.body, at });
+        continue;
+      }
+      for (const s of seats.list) {
+        if (r.header.key !== seatKey(s.cid, "site")) continue;
+        if ((r.header.by !== s.by && !office(r.header.by, at)) || (s.claim && at > s.claim.at)) continue;
+        const prev = seatIndexByCid.get(s.cid);
+        if (!prev || at > prev.at) seatIndexByCid.set(s.cid, { body: r.body, at });
+      }
+    } else if (r.header.type === "site/page") {
+      if (r.header.by === city && isMap(r.body.v02)) continue;
+      const rev = revoked.get(r.header.by);
+      if (rev !== undefined && at <= rev) continue;
+      const pMap = pagesByDid.get(r.header.by) ?? new Map();
+      const prev = pMap.get(r.header.key);
+      if (!prev || at > prev.at) {
+        const slug = typeof r.body.slug === "string" ? r.body.slug : undefined;
+        pMap.set(r.header.key, { key: r.header.key, ...(slug ? { slug } : {}), at });
+        pagesByDid.set(r.header.by, pMap);
+      }
+    }
+  }
+
+  const out = new Map<string, GardenSiteRouteInfo>();
+  for (const [did, handle] of handleByDid) {
+    const seatCid = seatOfDid(did);
+    let idxBody: ValueMap | undefined;
+    if (seatCid !== undefined) {
+      idxBody = seatIndexByCid.get(seatCid)?.body;
+    } else {
+      idxBody = ownIndexByDid.get(did)?.body;
+      if (!idxBody) {
+        for (const s of seats.list) {
+          if (s.claim?.by === did) {
+            const got = seatIndexByCid.get(s.cid)?.body;
+            if (got) {
+              idxBody = got;
+              break;
+            }
+          }
+        }
+      }
+      if (!idxBody) idxBody = v02IndexByDid.get(did)?.body;
+    }
+    const pages = pagesByDid.get(did)?.values();
+    out.set(
+      did,
+      inspectGardenSiteRoutes({
+        did,
+        handle,
+        index: idxBody,
+        pages,
+      }),
+    );
+  }
+  return out;
+}
+
+export function buildPublicIndex(
+  storage: Storage,
+  city: string,
+  cityState: CityState,
+  terms: readonly OfficeTerm[],
+  options?: { readonly resolveGardenSite?: (did: string) => GardenSiteRouteInfo | undefined },
+): PublicIndex {
   const unit = archiveMaterialsUnit(city, city, true);
   let state = unit.init();
+  let sitePaths: Paths<HeldRecord> = EMPTY_PATHS;
   let cityLabel = "";
   for (const store of storage.holders({ to: city })) {
     for (const { cid, header } of store.select({ to: city })) {
@@ -119,6 +325,9 @@ export function buildPublicIndex(storage: Storage, city: string, cityState: City
       }
       const rec: HeldRecord = { cid, header, body };
       state = unit.apply(state, rec);
+      if (isSiteRoutingRecordType(header.type)) {
+        sitePaths = latest(sitePaths, rec, (r) => r);
+      }
     }
   }
   const holding = (role: "coordinator" | "curator" | "inviter"): string[] =>
@@ -198,6 +407,17 @@ export function buildPublicIndex(storage: Storage, city: string, cityState: City
     plazaWorks.push({ id, blockId: sha256Hex(id), item });
   }
   const plazaWorkCodes = recordCodeMap(plazaWorks.map((w) => w.id));
+  const siteHeld = entriesOf(sitePaths).map((e) => e.value);
+  const storageSites = buildStorageGardenSites(siteHeld, city, cityState, terms, view, v02, storage.now());
+  const resolveDid = (did: string): string => resolveCityDid(view, v02.links.did(did));
+  const resolveGardenSite =
+    options?.resolveGardenSite ??
+    ((did: string) => {
+      const canonical = resolveDid(did);
+      return storageSites.get(canonical) ?? storageSites.get(did);
+    });
+  const hasBlob = (cid: Cid): boolean =>
+    statSync(join(storage.root, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString()), { throwIfNoEntry: false }) !== undefined;
   return {
     visibleEvents,
     eventCodes,
@@ -213,6 +433,10 @@ export function buildPublicIndex(storage: Storage, city: string, cityState: City
     eventByRef,
     blockByItemId,
     blockByRef,
+    cityScope: { did: city, label: cityLabel },
+    resolveDid,
+    resolveGardenSite,
+    hasBlob,
   };
 }
 
@@ -245,6 +469,16 @@ export function workPhotoCids(item: ArchiveMaterialItem, index: PublicIndex): Re
     }
     put(cid);
   };
+  for (const photo of item.article?.photos ?? []) {
+    if (!photo.cid) continue;
+    if (!out.has(photo.key)) out.set(photo.key, photo.cid);
+    if (photo.ref) {
+      if (!out.has(photo.ref)) out.set(photo.ref, photo.cid);
+      const refHash = sha256Hex(photo.ref);
+      if (!out.has(refHash)) out.set(refHash, photo.cid);
+    }
+    if (!out.has(photo.cid)) out.set(photo.cid, photo.cid);
+  }
   for (const rawRef of item.from ?? item.article?.from ?? []) {
     const linked = index.materials.find(
       (m) => m.kind === "image" && (m.ref === rawRef || (m.origin !== undefined && `${m.origin.by}~${m.origin.key}` === rawRef)),
@@ -330,13 +564,34 @@ async function editionLangOf(
 
 export interface ResolvedWorkMeta {
   readonly slug: string;
+  readonly articleSlug: string;
+  readonly archivePath: string;
+  readonly primaryPath: string;
+  readonly primaryHandle?: string;
   readonly defaultTitle: string;
   readonly defaultSubtitle?: string;
   readonly defaultLead: string;
   readonly indexed: boolean;
   readonly defaultEdition?: DeckArticleRef;
   readonly defaultLang?: string;
-  readonly editions: readonly { readonly ref: DeckArticleRef; readonly lang: string }[];
+  readonly editions: readonly {
+    readonly ref: DeckArticleRef;
+    readonly lang: string;
+    readonly archivePath: string;
+    readonly primaryPath: string;
+  }[];
+}
+
+const MAX_PUBLIC_ARTICLE_BYTES = 524_288;
+
+function isReadableArticleBlob(cidText: string, size: number, index: PublicIndex): boolean {
+  if (!cidText || !(size > 0 && size <= MAX_PUBLIC_ARTICLE_BYTES)) return false;
+  try {
+    const cid = Cid.parse(cidText);
+    return index.hasBlob ? index.hasBlob(cid) : true;
+  } catch {
+    return false;
+  }
 }
 
 export async function resolveBlockWorkMeta(
@@ -344,11 +599,63 @@ export async function resolveBlockWorkMeta(
   index: PublicIndex,
   readBlob: ReadBlobBytes,
   cache?: ManuscriptCache,
+  city?: SeoCityContext,
 ): Promise<ResolvedWorkMeta> {
   const { item } = block;
   const isCandidate = item.workKind === "recap" || item.workKind === "article";
   const rawEditions = isCandidate ? (item.article?.articles ?? []) : [];
   const pages = item.article?.pages ?? item.deck?.pages;
+  const siteOfDid = city?.resolveGardenSite ?? index.resolveGardenSite;
+
+  if (
+    item.workKind === "article" &&
+    rawEditions.length > 0 &&
+    rawEditions.every((ed) => {
+      const norm = normalizeArticleLang(ed.lang);
+      return Boolean(norm && BCP47_LANG.test(norm) && ed.title?.trim());
+    })
+  ) {
+    const resolved = resolvePublicOriginalArticle(item, {
+      city: city?.cityDid ? { did: city.cityDid, label: city.cityName } : index.cityScope,
+      resolveDid: index.resolveDid,
+      siteOfDid,
+      blockCodes: index.blockCodes,
+      maxBlobBytes: MAX_PUBLIC_ARTICLE_BYTES,
+      isReadableBlob: (cidText, size) => isReadableArticleBlob(cidText, size, index),
+    });
+    if (resolved) {
+      return {
+        slug: resolved.articleSlug,
+        articleSlug: resolved.articleSlug,
+        archivePath: resolved.archivePath,
+        primaryPath: resolved.primaryPath,
+        ...(resolved.primaryHandle ? { primaryHandle: resolved.primaryHandle } : {}),
+        defaultTitle: resolved.defaultTitle,
+        ...(resolved.defaultAbout ? { defaultLead: resolved.defaultAbout } : { defaultLead: "" }),
+        indexed: true,
+        defaultEdition: resolved.defaultEdition.ref,
+        defaultLang: resolved.defaultLang,
+        editions: resolved.editions.map((ed) => ({
+          ref: ed.ref,
+          lang: ed.lang,
+          archivePath: ed.archivePath,
+          primaryPath: ed.primaryPath,
+        })),
+      };
+    }
+    const fallbackSlug = recordSlug(block.id, item.title, index.blockCodes);
+    const fallbackArchive = `/archive/b/${fallbackSlug}`;
+    return {
+      slug: fallbackSlug,
+      articleSlug: fallbackSlug,
+      archivePath: fallbackArchive,
+      primaryPath: fallbackArchive,
+      defaultTitle: item.title,
+      defaultLead: item.excerpt,
+      indexed: false,
+      editions: [],
+    };
+  }
 
   if (isCandidate && rawEditions.length > 0) {
     const defEd = defaultEditionOf(item);
@@ -356,13 +663,13 @@ export async function resolveBlockWorkMeta(
     const defMs = defEd ? await loadCachedManuscript(defEd.cid, pages, readBlob, cache) : undefined;
     const enMs = enEd ? (enEd.cid === defEd?.cid ? defMs : await loadCachedManuscript(enEd.cid, pages, readBlob, cache)) : undefined;
 
-    const editions: { readonly ref: DeckArticleRef; readonly lang: string }[] = [];
+    const rawLangEditions: { readonly ref: DeckArticleRef; readonly lang: string }[] = [];
     for (const ed of rawEditions) {
       const preloaded = ed.cid === defEd?.cid ? defMs : ed.cid === enEd?.cid ? enMs : undefined;
       const lang = await editionLangOf(ed, pages, readBlob, cache, preloaded);
-      editions.push({ ref: ed, lang });
+      rawLangEditions.push({ ref: ed, lang });
     }
-    const enDetected = !enMs ? editions.find((e) => e.lang === "en") : undefined;
+    const enDetected = !enMs ? rawLangEditions.find((e) => e.lang === "en") : undefined;
     const enFallbackMs = enDetected ? await loadCachedManuscript(enDetected.ref.cid, pages, readBlob, cache) : undefined;
     const englishTitle = enMs?.title ?? enFallbackMs?.title;
     const slugTitle =
@@ -371,9 +678,36 @@ export async function resolveBlockWorkMeta(
         : defMs?.title && titleSlug(defMs.title) !== ""
           ? defMs.title
           : item.title;
+    const slug = recordSlug(block.id, slugTitle, index.blockCodes);
+    const archivePath = `/archive/b/${slug}`;
+    let primaryHandle: string | undefined;
+    if (item.workKind === "article" && defMs !== undefined) {
+      const resolved = resolvePublicOriginalArticle(item, {
+        city: city?.cityDid ? { did: city.cityDid, label: city.cityName } : index.cityScope,
+        resolveDid: index.resolveDid,
+        siteOfDid,
+        blockCodes: index.blockCodes,
+        maxBlobBytes: MAX_PUBLIC_ARTICLE_BYTES,
+      });
+      if (resolved?.soleAuthorDid && resolved.selfPublished) {
+        const site = siteOfDid?.(resolved.soleAuthorDid);
+        if (canServeGardenArticlePath(site, slug)) primaryHandle = site.handle;
+      }
+    }
+    const primaryPath = primaryHandle ? `/@${primaryHandle}/articles/${slug}` : archivePath;
+    const editions = rawLangEditions.map((e) => ({
+      ref: e.ref,
+      lang: e.lang,
+      archivePath: e.ref === defEd ? archivePath : `${archivePath}?article=${encodeURIComponent(e.lang)}`,
+      primaryPath: e.ref === defEd ? primaryPath : `${primaryPath}?article=${encodeURIComponent(e.lang)}`,
+    }));
     const defLang = defEd ? editions.find((e) => e.ref === defEd)?.lang : undefined;
     return {
-      slug: recordSlug(block.id, slugTitle, index.blockCodes),
+      slug,
+      articleSlug: slug,
+      archivePath,
+      primaryPath,
+      ...(primaryHandle ? { primaryHandle } : {}),
       defaultTitle: defMs?.title || item.title,
       ...(defMs?.subtitle ? { defaultSubtitle: defMs.subtitle } : {}),
       defaultLead: defMs?.lead || item.excerpt,
@@ -387,12 +721,17 @@ export async function resolveBlockWorkMeta(
   if (isCandidate && item.publication !== undefined && item.fullText?.trim()) {
     const compiled = compileManuscript(item.fullText ?? "");
     const slugTitle = compiled?.title && titleSlug(compiled.title) !== "" ? compiled.title : item.title;
+    const slug = recordSlug(block.id, slugTitle, index.blockCodes);
+    const archivePath = `/archive/b/${slug}`;
     const lang = detectArticleLang(
       compiled ? publicationBlocks(compiled) : [{ kind: "paragraph", text: item.fullText ?? "" }],
       compiled?.lead,
     );
     return {
-      slug: recordSlug(block.id, slugTitle, index.blockCodes),
+      slug,
+      articleSlug: slug,
+      archivePath,
+      primaryPath: archivePath,
       defaultTitle: compiled?.title || item.title,
       ...(compiled?.subtitle ? { defaultSubtitle: compiled.subtitle } : {}),
       defaultLead: compiled?.lead || item.excerpt,
@@ -402,8 +741,13 @@ export async function resolveBlockWorkMeta(
     };
   }
 
+  const slug = recordSlug(block.id, item.title, index.blockCodes);
+  const archivePath = `/archive/b/${slug}`;
   return {
-    slug: recordSlug(block.id, item.title, index.blockCodes),
+    slug,
+    articleSlug: slug,
+    archivePath,
+    primaryPath: archivePath,
     defaultTitle: item.title,
     defaultLead: item.excerpt,
     indexed: false,
@@ -416,18 +760,23 @@ export async function creditedWorksForDids(
   dids: ReadonlySet<string>,
   readBlob: ReadBlobBytes,
   cache?: ManuscriptCache,
+  city?: SeoCityContext,
 ): Promise<readonly CreditedWorkSummary[]> {
   if (dids.size === 0) return [];
   const out: CreditedWorkSummary[] = [];
   for (const block of index.blocks) {
     const { item } = block;
     if (item.workKind !== "recap" && item.workKind !== "article") continue;
-    if (!workCreditsPerson(item, dids)) continue;
-    const meta = await resolveBlockWorkMeta(block, index, readBlob, cache);
+    if (!workCreditsPerson(item, dids, index.resolveDid ? { resolveDid: index.resolveDid } : undefined)) continue;
+    const meta = await resolveBlockWorkMeta(block, index, readBlob, cache, city);
     if (!meta.indexed) continue;
     const publishedAt = meta.defaultEdition?.at ?? item.at;
     out.push({
       slug: meta.slug,
+      articleSlug: meta.articleSlug,
+      archivePath: meta.archivePath,
+      primaryPath: meta.primaryPath,
+      ...(meta.primaryHandle ? { primaryHandle: meta.primaryHandle } : {}),
       title: meta.defaultTitle,
       workKind: item.workKind,
       ...(meta.defaultSubtitle ? { subtitle: meta.defaultSubtitle } : {}),

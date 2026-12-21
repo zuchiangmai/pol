@@ -12,7 +12,7 @@ import {
 } from "@pol/app-kit";
 import { publicReader, type WatchPortfolio } from "./portfolio.ts";
 import type { Ctx } from "./site-helpers.ts";
-import { type GardenSlice, gardenCreditsUnit } from "./units.ts";
+import { type GardenSlice, gardenCreditsUnit, gardenSiteRouteOf } from "./units.ts";
 
 function normalizeCreators(creator: readonly Creator[] | undefined): readonly Creator[] | undefined {
   if (!creator) return undefined;
@@ -49,8 +49,16 @@ export function gardenCredits(ctx: Ctx, city: string, sites: Source<GardenSlice>
         for (const off of stop) off();
       };
     }, "garden.credits");
-    const index = derive([records, ctx.city.source], (folded, view) => folded.resolve(view));
-    const publicIndex = derive([records, ctx.city.source], (folded, view) => folded.publicIndex(view));
+    const index = derive([records, ctx.city.source, sites], (folded, view, slice) =>
+      folded.resolve(view, {
+        siteOfDid: (did) => gardenSiteRouteOf(slice, resolveCityDid(view, did)) ?? gardenSiteRouteOf(slice, did),
+      }),
+    );
+    const publicIndex = derive([records, ctx.city.source, sites], (folded, view, slice) =>
+      folded.publicIndex(view, {
+        siteOfDid: (did) => gardenSiteRouteOf(slice, resolveCityDid(view, did)) ?? gardenSiteRouteOf(slice, did),
+      }),
+    );
     return { records, index, publicIndex };
   };
   let catalogue: ReturnType<typeof start> | undefined;

@@ -25,8 +25,10 @@ import {
   type DeckSlideFile,
 } from "./materials.ts";
 import { type PostNoteItem, PostNotes, postNoteArchiveKey, postNoteTitle } from "./post.ts";
+import { resolvePublicOriginalArticle } from "./public-articles.ts";
 import { recapBlockId } from "./recap.ts";
-import { parseHeld, v02FromHeld } from "./v02.ts";
+import type { GardenSiteRouteInfo } from "./site.ts";
+import { NO_LINKS, parseHeld, type V02Links, v02FromHeld } from "./v02.ts";
 
 const eventPeople = s.array(s.object({ did: s.optional(s.text()), name: s.optional(s.text()) }));
 
@@ -80,11 +82,16 @@ export interface CreatorEntry extends CreatorReading {
   readonly role: "performer" | "creator" | "related";
   readonly at: number;
   readonly href: string;
+  readonly articleSlug?: string;
+  readonly archivePath?: string;
+  readonly primaryPath?: string;
+  readonly primaryHandle?: string;
   readonly url?: string;
   readonly lang?: string;
   readonly about?: string;
   readonly coverCid?: string;
   readonly cover?: CreatorArticleCover;
+  readonly hasRecordTitle?: true;
 }
 
 export type CreatorSource =
@@ -117,8 +124,12 @@ export interface CreatorCatalogue {
   readonly subject: (did: string) => string;
 }
 
+export interface CreatorCatalogueResolveOptions {
+  readonly siteOfDid?: ((did: string) => GardenSiteRouteInfo | undefined) | undefined;
+}
+
 interface Folded {
-  readonly resolve: (city: CityView) => CreatorCatalogue;
+  readonly resolve: (city: CityView, options?: CreatorCatalogueResolveOptions) => CreatorCatalogue;
 }
 
 interface Work extends CreatorCredits {
@@ -135,6 +146,9 @@ interface Work extends CreatorCredits {
   readonly about?: string;
   readonly coverCid?: string;
   readonly cover?: CreatorArticleCover;
+  readonly hasRecordTitle?: true;
+  readonly materialItem?: ArchiveMaterialItem;
+  readonly editionRef?: DeckArticleRef;
 }
 
 export function workPath(by: string, type: string, key: string): string | undefined {
@@ -179,7 +193,10 @@ function catalogue(
   materials: readonly ArchiveMaterialItem[],
   posts: readonly PostNoteItem[],
   here: (ref: string) => string,
+  links: V02Links = NO_LINKS,
+  options?: CreatorCatalogueResolveOptions,
 ): CreatorCatalogue {
+  const resolveSubject = (did: string): string => resolveCityDid(city, links.did(did));
   const visible = new Map(
     events
       .filter((e) => e.standing === "on" && !e.binned && e.body.scope !== "link" && (e.body.scope !== "polis" || city.resident))
@@ -187,18 +204,22 @@ function catalogue(
   );
   const accepts = archivePublicAccess(held, city, events, here);
   const publishers = new Set([city.did, ...city.residents, ...city.holders.coordinator]);
+  const isPublisher = (did: string) => publishers.has(did) || publishers.has(resolveSubject(did));
   const sourcesById = new Map<string, CreatorSource>();
   const eventIds = new Map<string, string>();
   const direct = new Map<string, Set<string>>();
   const relatedPostSubjects = new Map<string, Set<string>>();
   const people = new Set<string>();
   const entries = new Map<string, CreatorEntry>();
-  const credit = (id: string, creators: readonly Creator[] | undefined, kind?: Work["kind"]) => {
+  const credit = (id: string, creators: readonly Creator[] | undefined, kind?: Work["kind"], workKind?: CreatorWorkKind) => {
     const dids = new Set<string>();
     const relatedDids = new Set<string>();
     for (const { did, roleName } of creators ?? []) {
       if (!did) continue;
-      const subject = resolveCityDid(city, did);
+      if (kind === "article" && workKind === "article" && classifyCreatorRole(roleName, "author") !== "author") {
+        continue;
+      }
+      const subject = resolveSubject(did);
       people.add(did);
       people.add(subject);
       if (kind === "post" && classifyCreatorRole(roleName, "author") === "speaker") {
@@ -291,7 +312,7 @@ function catalogue(
     }
     if (!blockIds.has(work.block)) blockIds.set(work.block, toHex(sha256(utf8(work.block))));
     workIds.set(work.id, work.id);
-    credit(work.id, work.creator, work.kind);
+    credit(work.id, work.creator, work.kind, work.workKind);
     works.push(work);
   };
   for (const m of materials) {
@@ -306,6 +327,15 @@ function catalogue(
         seenPhotoKeys.add(photo.key);
         resolvedPhotos.push(photo);
       };
+      for (const companion of m.article.photos ?? []) {
+        pushPhoto({
+          key: companion.key,
+          cid: companion.cid,
+          type: companion.type,
+          size: companion.size,
+          ...(companion.name ? { name: companion.name } : {}),
+        });
+      }
       for (const raw of m.from ?? m.article.from ?? []) {
         pushPhoto(photoByRef.get(here(raw)));
       }
@@ -328,8 +358,10 @@ function catalogue(
           : undefined;
       for (const [idx, a] of m.article.articles.entries()) {
         if (!a.by || !a.key) continue;
-        const articleId = workPath(a.by, DeckArticles.type, a.key);
+        const authority = isAcceptedDid(a.by) ? a.by : resolveSubject(a.by);
+        const articleId = workPath(authority, DeckArticles.type, a.key);
         if (!articleId) continue;
+        const resolvedAuthorDid = isCreatorDid(a.by) ? a.by : isCreatorDid(resolveSubject(a.by)) ? resolveSubject(a.by) : undefined;
         const fallbackAuthor =
           m.article.kind === "article" &&
           !a.creator?.length &&
@@ -338,16 +370,19 @@ function catalogue(
           !a.translator &&
           !a.agent &&
           !a.creditsCleared &&
-          publishers.has(a.by) &&
-          a.by !== city.did &&
-          isCreatorDid(a.by)
-            ? ({ creator: [{ did: a.by, roleName: CREATOR_ROLE_LABELS.author }] } satisfies CreatorCredits)
+          !m.creditsCleared &&
+          isPublisher(a.by) &&
+          resolveSubject(a.by) !== city.did &&
+          resolvedAuthorDid !== undefined
+            ? ({ creator: [{ did: resolvedAuthorDid, roleName: CREATOR_ROLE_LABELS.author }] } satisfies CreatorCredits)
             : archiveCreditsOf(a);
+        const editionAbout = a.about?.trim() || workAbout;
+        const editionTitle = a.title?.trim() || m.title;
         manuscripts.set(articleId, {
           workKind: m.article.kind,
           article: a,
           pages: m.article.pages,
-          about: workAbout,
+          about: editionAbout,
           cover: workCover,
           slides: m.article.slides,
           ...(resolvedPhotos.length > 0 ? { photos: resolvedPhotos } : {}),
@@ -359,14 +394,17 @@ function catalogue(
             block,
             kind: "article",
             workKind: m.article.kind,
-            name: m.title,
+            name: editionTitle,
             at: a.at ?? m.at,
             lang: a.lang,
             ...fallbackAuthor,
-            ...(workAbout ? { about: workAbout } : {}),
+            ...(editionAbout ? { about: editionAbout } : {}),
             ...(workCover ? { coverCid: workCover.cid, cover: workCover } : {}),
             ...(event ? { event } : {}),
             ...(fromRefs.length > 0 ? { from: fromRefs } : {}),
+            ...(a.title?.trim() ? { hasRecordTitle: true as const } : {}),
+            materialItem: m,
+            editionRef: a,
           },
           aliases,
         );
@@ -407,7 +445,7 @@ function catalogue(
   for (const note of posts) {
     const id = workPath(note.by, PostNotes.type, note.key);
     const url = note.body.receipts?.find((r) => isCreditUrl(r.url))?.url;
-    if (!id || !url || note.pending || !publishers.has(note.by)) continue;
+    if (!id || !url || note.pending || !isPublisher(note.by)) continue;
     const block = ref(note.by, postNoteArchiveKey(note.key));
     const aliases = [block, ref(note.by, note.key)];
     const origin = note.body.event && here(note.body.event);
@@ -431,7 +469,8 @@ function catalogue(
   }
 
   const blockCodes = recordCodeMap(blockIds.values());
-  for (const { block, from, ...work } of works) {
+  const resolvedOriginalByRef = new Map<string, ReturnType<typeof resolvePublicOriginalArticle>>();
+  for (const { block, from, materialItem, editionRef, ...work } of works) {
     const blockId = blockIds.get(block);
     if (!blockId) continue;
     const article = work.kind === "article" ? `?article=${encodeURIComponent(work.lang ?? "")}` : "";
@@ -451,12 +490,43 @@ function catalogue(
       });
     }
     const href = `/archive/b/${recordSlug(blockId, work.name, blockCodes)}${article}`;
+    let routeFields: Pick<CreatorEntry, "articleSlug" | "archivePath" | "primaryPath" | "primaryHandle"> = {};
+    if (work.kind === "article" && work.workKind === "article" && materialItem) {
+      if (!resolvedOriginalByRef.has(materialItem.ref)) {
+        resolvedOriginalByRef.set(
+          materialItem.ref,
+          resolvePublicOriginalArticle(materialItem, {
+            city,
+            resolveDid: resolveSubject,
+            siteOfDid: options?.siteOfDid,
+            blockCodes,
+          }),
+        );
+      }
+      const pubArt = resolvedOriginalByRef.get(materialItem.ref);
+      if (pubArt) {
+        const matchedEd = editionRef ? pubArt.editions.find((e) => e.ref === editionRef || e.ref.key === editionRef.key) : undefined;
+        routeFields = {
+          articleSlug: pubArt.articleSlug,
+          archivePath: matchedEd?.archivePath ?? pubArt.archivePath,
+          primaryPath: matchedEd?.primaryPath ?? pubArt.primaryPath,
+          ...(pubArt.primaryHandle ? { primaryHandle: pubArt.primaryHandle } : {}),
+        };
+      }
+    }
     const sources = new Set<string>();
     for (const raw of from ?? []) {
       const id = workIds.get(here(raw));
       if (id && id !== work.id) sources.add(id);
     }
-    entries.set(work.id, { ...work, type: "CreativeWork", role: "creator", href, ...(sources.size ? { isBasedOn: [...sources] } : {}) });
+    entries.set(work.id, {
+      ...work,
+      ...routeFields,
+      type: "CreativeWork",
+      role: "creator",
+      href,
+      ...(sources.size ? { isBasedOn: [...sources] } : {}),
+    });
   }
   const ordered = [...entries.values()].sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
   const byEvent = new Map<string, CreatorEntry[]>();
@@ -473,7 +543,7 @@ function catalogue(
     people: [...people].sort(),
     source: (id) => sourcesById.get(id),
     eventArticles: (eventId) => byEvent.get(eventId) ?? [],
-    subject: (did) => resolveCityDid(city, did),
+    subject: (did) => resolveSubject(did),
     read(id) {
       const row = entries.get(id);
       if (!row?.name.trim()) return undefined;
@@ -493,7 +563,7 @@ function catalogue(
       return { id, type, name, ...archiveCreditsOf(row), ...(event ? { event } : {}), ...(isBasedOn ? { isBasedOn } : {}) };
     },
     profile(did) {
-      const subject = resolveCityDid(city, did);
+      const subject = resolveSubject(did);
       const matches = (id: string) => direct.get(id)?.has(subject) === true;
       const results: CreatorEntry[] = [];
       for (const item of ordered) {
@@ -528,7 +598,7 @@ export function creatorCatalogueUnit(city: string, key: string): Unit<Paths<Held
       const posts = parseHeld(held, PostNotes, city);
       const sources = materials.view(state);
       return {
-        resolve(view) {
+        resolve(view, options) {
           if (view.did !== city)
             return {
               people: [],
@@ -540,7 +610,7 @@ export function creatorCatalogueUnit(city: string, key: string): Unit<Paths<Held
             };
           const happenings = calendarFromHeld(held, view, v02);
           const { archiveMaterials } = sources.resolve(view, { ready: true, happenings }, { publicOnly: true });
-          return catalogue(view, held, happenings, archiveMaterials, posts, v02.here);
+          return catalogue(view, held, happenings, archiveMaterials, posts, v02.here, v02.links, options);
         },
       };
     },

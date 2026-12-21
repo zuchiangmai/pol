@@ -52,6 +52,10 @@ interface PortfolioArticle {
   readonly summary?: string;
   readonly coverCid?: string;
   readonly cover?: PortfolioCover;
+  readonly articleSlug?: string;
+  readonly archivePath?: string;
+  readonly primaryPath?: string;
+  readonly primaryHandle?: string;
 }
 
 type Article = PortfolioArticle;
@@ -297,25 +301,47 @@ function collectPortfolio(index: CreatorCatalogue, owner: string, nameOf?: (did:
   return { events, articles };
 }
 
-function portfolioFromCollected(collected: CollectedPortfolio, editions: ReadonlyMap<string, Manuscript>): Portfolio {
+const MAX_PORTFOLIO_ARTICLE_BYTES = 4 * 1024 * 1024;
+
+function canListArticleFromRecord(item: CollectedArticle): boolean {
+  return (
+    !item.editorial &&
+    item.source.workKind === "article" &&
+    item.entry.hasRecordTitle === true &&
+    item.entry.name.trim() !== "" &&
+    item.source.article.cid.trim() !== "" &&
+    item.source.article.size > 0 &&
+    item.source.article.size <= MAX_PORTFOLIO_ARTICLE_BYTES
+  );
+}
+
+function portfolioFromCollected(
+  collected: CollectedPortfolio,
+  editions: ReadonlyMap<string, Manuscript>,
+  unavailable?: ReadonlySet<string>,
+): Portfolio {
   const eventMap = new Map<string, PortfolioEvent>();
   for (const [id, ev] of collected.events) {
     eventMap.set(id, { ...ev.base, articles: [] });
   }
   const standalone: Article[] = [];
   for (const item of collected.articles) {
-    const text = editions.get(version(item.source));
-    if (!text?.title) continue;
-    const lead = text.lead?.trim() || item.source.about?.trim() || item.entry.about?.trim();
+    const key = version(item.source);
+    if (unavailable?.has(key)) continue;
+    const text = editions.get(key);
+    const fromRecord = canListArticleFromRecord(item);
+    if (!text?.title && !fromRecord) continue;
+    const title = text?.title || item.entry.name.trim();
+    const lead = text?.lead?.trim() || item.source.about?.trim() || item.entry.about?.trim();
     const rawCover = item.source.cover ?? item.entry.cover;
     const summary: Article = {
       id: refOf(item.source),
       kind: "article",
-      title: text.title,
+      title,
       at: item.entry.at,
       ...(item.source.article.lang ? { lang: item.source.article.lang } : {}),
       ...(item.editorial ? { editorial: true as const } : {}),
-      ...(text.subtitle ? { subtitle: text.subtitle } : {}),
+      ...(text?.subtitle ? { subtitle: text.subtitle } : {}),
       ...(lead ? { lead, summary: lead } : {}),
       ...(rawCover
         ? {
@@ -329,6 +355,10 @@ function portfolioFromCollected(collected: CollectedPortfolio, editions: Readonl
             },
           }
         : {}),
+      ...(!item.editorial && item.entry.articleSlug ? { articleSlug: item.entry.articleSlug } : {}),
+      ...(!item.editorial && item.entry.archivePath ? { archivePath: item.entry.archivePath } : {}),
+      ...(!item.editorial && item.entry.primaryPath ? { primaryPath: item.entry.primaryPath } : {}),
+      ...(!item.editorial && item.entry.primaryHandle ? { primaryHandle: item.entry.primaryHandle } : {}),
     };
     const group = item.eventId ? eventMap.get(item.eventId) : undefined;
     if (group) group.articles.push(summary);
@@ -429,6 +459,22 @@ export function publicReader(
   let attributions = new Map<string, ArticleAttribution>();
   let generation = 0;
   let last: string | undefined;
+  const ensureEdition = async (source: ArticleSource): Promise<Manuscript | undefined> => {
+    const key = version(source);
+    const cached = editions.get(key);
+    if (cached) return cached;
+    const loading =
+      pending.get(key) ??
+      readEdition(ctx, source)
+        .catch(() => undefined)
+        .finally(() => {
+          if (pending.get(key) === loading) pending.delete(key);
+        });
+    pending.set(key, loading);
+    const text = await loading;
+    if (text) editions.set(key, text);
+    return text;
+  };
   const access: PortfolioAccess = {
     attend(ref) {
       const source = allowed.get(ref);
@@ -439,16 +485,16 @@ export function publicReader(
     async read(ref, page, photo) {
       const source = allowed.get(ref);
       if (source?.kind !== "article") return;
-      const article = editions.get(version(source));
-      if (!article) return;
-      if (page === undefined && photo === undefined) {
-        const attribution = attributions.get(ref);
-        return { kind: "article", article, ...(attribution ? { attribution } : {}) };
-      }
       const current = () => {
         const now = allowed.get(ref);
         return now?.kind === "article" && version(now) === version(source);
       };
+      const article = await ensureEdition(source);
+      if (!article || !current()) return;
+      if (page === undefined && photo === undefined) {
+        const attribution = attributions.get(ref);
+        return { kind: "article", article, ...(attribution ? { attribution } : {}) };
+      }
       if (photo !== undefined) {
         if (page !== undefined || !photo) return;
         if (source.cover && (photo === "cover" || photo === source.cover.cid)) {
@@ -500,6 +546,8 @@ export function publicReader(
       allowed = new Map();
       attributions = new Map();
       const wanted = new Map<string, ArticleSource>();
+      const eagerWanted = new Map<string, ArticleSource>();
+      const recordListed: { readonly key: string; readonly cid: string }[] = [];
       const collected = index ? collectPortfolio(index, owner, options?.nameOf) : undefined;
       if (collected) {
         for (const ev of collected.events.values()) {
@@ -507,17 +555,33 @@ export function publicReader(
         }
         for (const item of collected.articles) {
           const ref = refOf(item.source);
+          const key = version(item.source);
           allowed.set(ref, item.source);
           attributions.set(ref, item.attribution);
-          wanted.set(version(item.source), item.source);
+          wanted.set(key, item.source);
+          if (canListArticleFromRecord(item)) {
+            recordListed.push({ key, cid: item.source.article.cid });
+          } else {
+            eagerWanted.set(key, item.source);
+          }
         }
       }
       for (const key of editions.keys()) if (!wanted.has(key)) editions.delete(key);
-      const queue = [...wanted].filter(([key]) => !editions.has(key));
+      const unavailable = new Set<string>();
+      if (recordListed.length > 0) {
+        const states = await Promise.all(
+          recordListed.map(async ({ key, cid }) => [key, await ctx.files.state(cid)] as const),
+        );
+        if (token !== generation) return;
+        for (const [key, state] of states) {
+          if (state === "pending" || state === "refused") unavailable.add(key);
+        }
+      }
+      const queue = [...eagerWanted].filter(([key]) => !editions.has(key));
       const send = () => {
         if (token !== generation) return;
-        const data = collected ? portfolioFromCollected(collected, editions) : { events: [], articles: [] };
-        const key = JSON.stringify([data, [...wanted.keys()], [...attributions.entries()]]);
+        const data = collected ? portfolioFromCollected(collected, editions, unavailable) : { events: [], articles: [] };
+        const key = JSON.stringify([data, [...wanted.keys()], [...unavailable], [...attributions.entries()]]);
         if (last === key) return;
         last = key;
         update(data, access);
@@ -528,15 +592,7 @@ export function publicReader(
           const pair = queue.shift();
           if (!pair) return;
           const [key, source] = pair;
-          const loading =
-            pending.get(key) ??
-            readEdition(ctx, source)
-              .catch(() => undefined)
-              .finally(() => {
-                if (pending.get(key) === loading) pending.delete(key);
-              });
-          pending.set(key, loading);
-          const text = await loading;
+          const text = await ensureEdition(source);
           if (text && token === generation) editions.set(key, text);
         }
       };
