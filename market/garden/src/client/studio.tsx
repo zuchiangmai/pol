@@ -309,6 +309,39 @@ export function Studio({
     return map;
   }, [g.archiveMaterials, g.me, g.handle, siteReadyForArticles]);
 
+  useEffect(() => {
+    const verifyingWorks = Object.entries(inFlightWork)
+      .filter(([, state]) => state === "verifying")
+      .map(([workId]) => workId);
+    if (verifyingWorks.length === 0 || !g.me || !face.watchPortfolio) return;
+    return face.watchPortfolio(g.me, (portfolio) => {
+      const confirmedPaths = new Set<string>();
+      for (const item of portfolio.articles) {
+        if (item.primaryPath) confirmedPaths.add(item.primaryPath.split("?")[0] ?? item.primaryPath);
+      }
+      if (confirmedPaths.size === 0) return;
+      const settled: [string, string][] = [];
+      for (const workId of verifyingWorks) {
+        const pub = publicArticlesByWork.get(workId);
+        if (pub?.primaryHandle && pub.primaryPath && confirmedPaths.has(pub.primaryPath)) {
+          settled.push([workId, pub.primaryPath]);
+        }
+      }
+      if (settled.length === 0) return;
+      setInFlightWork((prev) => {
+        const next = { ...prev };
+        for (const [workId] of settled) delete next[workId];
+        return next;
+      });
+      setVerifiedUrlsByWork((prev) => {
+        const next = { ...prev };
+        for (const [workId, url] of settled) next[workId] = url;
+        return next;
+      });
+      toast(t("Article published"));
+    });
+  }, [inFlightWork, g.me, face.watchPortfolio, publicArticlesByWork, toast, t]);
+
   const hiddenOwnByWork = useMemo(() => {
     const map = new Map<string, (typeof g.privateMaterials)[number]>();
     for (const item of [...(g.hiddenMaterials ?? []), ...g.privateMaterials]) {
