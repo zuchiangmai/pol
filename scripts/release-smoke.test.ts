@@ -16,7 +16,7 @@ const PAGE = `<!doctype html>
     <title>城</title>
     <link rel="icon" href="/icon-192.png" />
   </head>
-  <body><main id="app"></main></body>
+  <body><main id="app"></main><script src="/assets/app.js"></script></body>
 </html>
 `;
 
@@ -68,6 +68,10 @@ async function host(card: Card & { readonly tagline?: string }, logo: boolean): 
       return logo ? send(200, "image/png", SQUARE_PNG, { etag: `"${VERSION}"` }) : send(404, "text/plain", "no logo\n");
     if (path === "/robots.txt") return send(200, "text/plain; charset=utf-8", robotsTxt(site, true));
     if (path === "/sitemap.xml") return send(200, "application/xml; charset=utf-8", sitemapXml(site, true));
+    if (path === "/sw.js") return send(200, "text/javascript", "");
+    if (path === "/precache.json") return send(200, "application/json", '["/sw.js"]');
+    if (path === "/.well-known/zu-svc") return send(200, "application/json", "{}");
+    if (path === "/did:zu:smoke") return send(200, "application/json", JSON.stringify({ id: "did:zu:smoke", service: [{ type: "city" }] }));
     const known = isKnownSpaShellRoute(path);
     send(known ? 200 : 404, "text/html; charset=utf-8", fillPage(PAGE, headOf(card, { site, path, logo: at, noindex: path !== "/" })));
   });
@@ -78,18 +82,51 @@ async function host(card: Card & { readonly tagline?: string }, logo: boolean): 
   return `http://127.0.0.1:${address.port}`;
 }
 
-async function smoke(origin: string): Promise<{ readonly code: number; readonly out: string }> {
+async function smoke(origin: string, command: "head" | "check" = "head"): Promise<{ readonly code: number; readonly out: string }> {
   dir = mkdtempSync(join(tmpdir(), "pol-smoke-"));
   for (const file of FILES) {
     mkdirSync(dirname(join(dir, file)), { recursive: true });
     copyFileSync(join(ROOT, file), join(dir, file));
   }
   return new Promise((done) => {
-    execFile(process.execPath, [join(dir, "scripts/release-smoke.ts"), "head", origin], { cwd: dir }, (error, stdout, stderr) => {
+    const args = command === "head" ? ["head", origin] : ["check", origin, "--directory", origin, "--head"];
+    execFile(process.execPath, [join(dir, "scripts/release-smoke.ts"), ...args], { cwd: dir }, (error, stdout, stderr) => {
       done({ code: error ? Number(error.code ?? 1) : 0, out: `${stdout}${stderr}` });
     });
   });
 }
+
+test.each([false, true])(
+  "check waits for a cold static fallback but rejects a rendered soft 404 (soft=%s)",
+  async (soft) => {
+    const origin = await host({ name: "Test" }, false);
+    const ready = server?.listeners("request")[0] as (req: unknown, res: unknown) => void;
+    server?.removeAllListeners("request");
+    let probes = 0;
+    server?.on("request", (req, res) => {
+      if (req.url === "/@smoke-check" && ++probes <= 2) {
+        if (soft) req.url = "/";
+        else {
+          res.writeHead(200, { "content-type": "text/html" });
+          res.end(PAGE.replace("<title>城</title>", "<title>Polis</title>"));
+          return;
+        }
+      }
+      ready(req, res);
+    });
+    const { code, out } = await smoke(origin, "check");
+    if (soft) {
+      expect(out).toContain("/@smoke-check: 200, expected 404");
+      expect(code).not.toBe(0);
+      expect(probes).toBe(1);
+    } else {
+      expect(out).toContain("a missing path answers 404");
+      expect(code).toBe(0);
+      expect(probes).toBe(4);
+    }
+  },
+  30_000,
+);
 
 test("with nothing installed, head passes on a city with a tagline and no logo", async () => {
   const { code, out } = await smoke(await host({ name: "测试城", tagline: "A lasting Zuzalu hub" }, false));
