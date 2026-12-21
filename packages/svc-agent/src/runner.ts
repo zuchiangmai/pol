@@ -414,7 +414,7 @@ interface ResourceLease {
   conv?: Conversation;
   admitting?: Promise<void>;
   readonly inputs: Set<SubmissionId>;
-  reviewIds?: readonly ConversationId[];
+  review?: { ids: readonly ConversationId[]; check: () => void };
   receipt?: Exclude<SettledSubmissionRecord, { type: "write" }>;
   gardenPending?: string | undefined;
   computerLease?: TurnComputerLease;
@@ -2449,8 +2449,8 @@ export class AgentRunner {
           await lease?.ready.promise;
           if (!jobId || !this.holdsResources(jobId, lease) || (Number.isFinite(convNum) && lease.conv?.id !== convNum))
             throw new SvcFailure("closed", "This task is no longer running.");
-          if (lease.reviewIds) {
-            const id = lease.reviewIds.find((id) => req.sessionId === `child:${id}:${jobId}`);
+          if (lease.review) {
+            const id = lease.review.ids.find((id) => req.sessionId === `child:${id}:${jobId}`);
             if (!id) throw new SvcFailure("deny", "Review unavailable.");
             const ctx = withAbortSignal(lease.controller.signal, BACKGROUND_CONTEXT);
             await harness.commit(async (tx) => {
@@ -2854,6 +2854,7 @@ export class AgentRunner {
             await this.checkEditorialAssignment(job);
             req.signal?.throwIfAborted();
           }
+          activeTurn?.review?.check();
           const rawAnswer = await this.invokeRawModel(input, billing, activeTurn?.turnRoutes);
           activeTurn?.touchActivity();
           return rawAnswer;
@@ -6264,8 +6265,8 @@ export class AgentRunner {
           this.assertEnabled();
           this.requireActiveBot(job);
         },
-        (ids, submission) => {
-          activeTurn.reviewIds = ids;
+        (ids, submission, check) => {
+          activeTurn.review = { ids, check };
           activeTurn.inputs.add(submission);
           activeTurn.ready.resolve();
         },

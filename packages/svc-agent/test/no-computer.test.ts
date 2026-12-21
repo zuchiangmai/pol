@@ -487,6 +487,34 @@ function latch() {
   });
   return { wait, release };
 }
+test("removing a reviewer after admission prevents dispatch with the old instructions", async () => {
+  const { first, requests } = await setup();
+  const scope = { city, owner: asker };
+  const roster = first.store.rosters;
+  const saved = roster.save(scope, "", rosterState());
+  let revoked = false;
+  const observer = first.store.runtime.harness.observeCommits({
+    advance: ({ changes }) => {
+      if (!revoked && changes.some((c) => c.type === "submission" && c.value.requestId?.startsWith("review:"))) {
+        revoked = !roster.save(scope, saved.revision, rosterState(true)).conflict;
+      }
+    },
+    end: () => {},
+  });
+  try {
+    await first.provider.call(
+      "start",
+      { bot, ask: "Delegate background @Reader @Reviewer in the background", collaborators: selected },
+      owner,
+    );
+    await first.runner.drain();
+    expect(revoked).toBe(true);
+    expect(requests.filter((r) => r.messages.at(-1)?.content.startsWith("Brief: "))).toHaveLength(0);
+  } finally {
+    observer.detach();
+  }
+});
+
 test("background named reviews return once after a newer foreground turn without taking its context", async () => {
   const gate = latch();
   const { first, requests, restart } = await setup(true, "upgrade", async (message) => {

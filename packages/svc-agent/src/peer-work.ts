@@ -190,7 +190,7 @@ export async function runPeers(
   signal: AbortSignal,
   now: () => number,
   check: () => void,
-  admitted: (ids: ConversationId[], input: SubmissionId) => void,
+  admitted: (ids: ConversationId[], input: SubmissionId, check: () => void) => void,
 ) {
   const ctx = withAbortSignal(signal, BACKGROUND_CONTEXT);
   const home = await store.homeConversation(job.id);
@@ -270,7 +270,7 @@ export async function runPeers(
         if (meta.jobId !== job.id || meta.city !== job.city || meta.owner !== job.owner || meta.payer !== job.payer) denied();
         return child.admit(tx, { type: "input", requestId: `review:${job.id}:${index}`, content: "Brief: " + prompt });
       }, ctx);
-      admitted(ids, input);
+      admitted(ids, input, current);
       const submission = await harness.submission(input, ctx);
       if (!submission) denied();
       const abort = () => void child.abort(BACKGROUND_CONTEXT).catch(() => {});
