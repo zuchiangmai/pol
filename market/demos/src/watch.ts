@@ -1,3 +1,4 @@
+import { hasOpenTask } from "./bots.ts";
 import type { DemosCtx } from "./bus.ts";
 import type { RemoteAgentGetPayload } from "./remote.ts";
 import { eventBatch, eventCursor } from "./storage.ts";
@@ -42,6 +43,8 @@ function retryDelayMs(error: unknown, backoffMs: number, random: () => number): 
   return jitterMs(backoffMs, random);
 }
 
+export const isRunning = (task: { readonly state: string }) => task.state === "queued" || task.state === "running";
+
 interface Subscription {
   stop(): void;
   wake(reconnect?: boolean): void;
@@ -49,6 +52,7 @@ interface Subscription {
 
 export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.agent" | "clock" | "random" | "city">) {
   const active = new Map<string, Subscription>();
+  const needsWatch = (task: { readonly state: string }) => (ctx["svc.agent"]?.watch ? hasOpenTask(task.state) : isRunning(task));
   const cancel = (job: string) => active.get(job)?.stop();
   const random = () => (ctx.random.bytes(1)[0] ?? 0) / 256;
 
@@ -116,8 +120,7 @@ export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.agent" | "clock" | "r
           }
           if (generation !== attempt) return;
           failures = 0;
-          if (snapshot.state !== "running" && snapshot.state !== "queued" && !(agent.watch && snapshot.state === "waiting_approval"))
-            return finish(snapshot);
+          if (!needsWatch(snapshot)) return finish(snapshot);
         };
         const end = (error?: unknown) => {
           if (generation !== attempt) return;
@@ -164,6 +167,7 @@ export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.agent" | "clock" | "r
 
   return {
     follow,
+    needsWatch,
     has: (job: string) => active.has(job),
     wakeJob: (job: string) => active.get(job)?.wake(),
     cancel,
