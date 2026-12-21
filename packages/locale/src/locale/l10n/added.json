@@ -21056,6 +21056,15 @@
     },
     {
       "s": "Enter a limit with up to six decimal places."
+    },
+    {
+      "s": "Check the missing delivery before requesting work again."
+    },
+    {
+      "s": "Check the rejected request before continuing."
+    },
+    {
+      "s": "Waiting for capacity"
     }
   ],
   "bulletin": [
@@ -23239,6 +23248,9 @@
     },
     {
       "s": "Checking status"
+    },
+    {
+      "s": "Unfollow"
     }
   ]
 }
