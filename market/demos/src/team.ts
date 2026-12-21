@@ -5,11 +5,16 @@ import { coordinatorForbiddenOutcome, type DemosCtx } from "./bus.ts";
 import type { DemosSnapshot } from "./model.ts";
 import { writeConflict } from "./operations.ts";
 
+export const workPageFields = {
+  cursor: s.optional(s.doc(s.string(24), "Next cursor returned by the previous page")),
+  limit: s.optional(s.doc(s.int(), "Maximum number of entries per list. Omit for the full view.")),
+};
+
 const scope = {
   cityId: s.doc(s.text(256), "Current city DID"),
   owner: s.doc(s.text(256), "Current personal account DID"),
 };
-export const inboxScope = s.object(scope);
+export const inboxScope = s.object({ ...scope, ...workPageFields });
 export const mailIntent = s.object({
   ...scope,
   action: s.doc(s.oneOf("send", "approve", "accept", "withdraw", "decline", "reply"), "Confirm a specific invitation, review or reply"),
@@ -35,14 +40,14 @@ export const message = s.object({
   createdAt: s.int(),
   updatedAt: s.int(),
 });
-export const mailbox = s.object({ items: s.array(message), requestId: s.text(128) });
+export const mailbox = s.object({ nextCursor: s.optional(s.string()), items: s.array(message), requestId: s.text(128) });
 const target = {
   ...scope,
   bot: s.doc(s.text(128), "Assistant ID from the relevant roster"),
   cityBot: s.doc(s.boolean(), "Use a city-owned assistant instead of a personal assistant"),
 };
-export const skillTarget = s.object(target);
-export const notesTarget = s.object({ ...scope, bot: target.bot });
+export const skillTarget = s.object({ ...target, ...workPageFields });
+export const notesTarget = s.object({ ...scope, bot: target.bot, ...workPageFields });
 export const editCityNote = s.object({
   ...scope,
   bot: target.bot,
@@ -54,7 +59,7 @@ export const editCityNote = s.object({
   text: s.optional(s.doc(s.text(CITY_NOTE_LIMITS.text), "Public reference for this assistant only")),
 });
 const note = s.object({ id: s.string(), topic: s.string(), text: s.string(), updatedAt: s.int() });
-export const notes = s.object({ memories: s.array(note) });
+export const notes = s.object({ nextCursor: s.optional(s.string()), memories: s.array(note) });
 export const changedNote = s.object({ id: s.string() });
 export type CityNote = Infer<typeof note>;
 export const changeSkill = s.object({
@@ -68,6 +73,7 @@ export const changeSkill = s.object({
   steps: s.optional(s.doc(s.array(s.text(512), 8), "Ordered instructions without private content")),
 });
 export const skillCatalog = s.object({
+  nextCursor: s.optional(s.string()),
   skills: s.array(
     s.object({
       slug: s.text(64),

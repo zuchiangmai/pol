@@ -437,3 +437,31 @@ test("a city note deletion is scoped to the reviewed assistant and version", asy
   await click("Confirm Deletion");
   await vi.waitFor(() => expect(writes).toEqual([{ bot: "slides", id: "n", cityBot: true, expectedUpdatedAt: 123 }]));
 });
+
+test("assistant lists expose working cursors while the default inbox keeps all open requests", async () => {
+  const { model } = await setup("?inbox=1", undefined, false, () => ({
+    items: ["a", "b", "c"].map((id) => ({
+      id,
+      from: "did:zu:sender",
+      to: scope.owner,
+      kind: "ask",
+      text: id,
+      state: "pending",
+      job: "",
+      bot: "",
+      answer: "",
+      reply: "",
+      createdAt: 1,
+      updatedAt: 1,
+    })),
+  }));
+  const list = model.commands.teamInbox;
+  const first = await list.run({ ...scope, limit: 2 });
+  if (!first.ok || !first.data.nextCursor) throw Error("missing continuation");
+  expect(first.data.items.map((item) => item.id)).toEqual(["a", "b"]);
+  const next = await list.run({ ...scope, limit: 2, cursor: first.data.nextCursor });
+  if (!next.ok) throw Error();
+  expect(next.data.items.map((item) => item.id)).toEqual(["c"]);
+  expect(next.data.nextCursor).toBeUndefined();
+  expect(await list.run(scope)).toMatchObject({ ok: true, data: { items: [{ id: "a" }, { id: "b" }, { id: "c" }] } });
+});
