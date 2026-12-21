@@ -1,5 +1,6 @@
 import {
   type AppContext,
+  ARCHIVE_TEXT_LIMIT,
   cell,
   type DomainCalendarSnap,
   dayBounds,
@@ -16,7 +17,7 @@ import {
   resolveCityDid,
   v02FromHeld,
 } from "@pol/app-kit";
-import { zutalkCommands } from "./commands.ts";
+import { type SaveToArchiveInput, zutalkCommands } from "./commands.ts";
 import {
   DEFAULT_ASYNC_MICROS_PER_SECOND,
   DEFAULT_MICROS_PER_SECOND,
@@ -32,9 +33,10 @@ import {
   type ZutalkRecipientUsage,
 } from "./model.ts";
 import type { GrantBody } from "./records.ts";
+import { buildArchiveDemosHref, formatZutalkTokens } from "./transcript-archive.ts";
 import { zutalkEvents, zutalkEventsUnit, zutalkUnit } from "./units.ts";
 
-type Ctx = AppContext<(typeof PAGE_SERVICES)[number], "svc.zutalk" | "domain.events">;
+type Ctx = AppContext<(typeof PAGE_SERVICES)[number], "svc.zutalk" | "domain.events" | "commandBus">;
 
 const DAY_MS = 86_400_000;
 
@@ -400,6 +402,98 @@ export function deskOf(ctx: Ctx, Grants: RecordType<GrantBody>): ZutalkModel {
     return true;
   };
 
+  const saveToArchive = async (
+    input: SaveToArchiveInput,
+  ): Promise<{
+    readonly archiveId: string;
+    readonly code: string;
+    readonly channelId: string;
+    readonly title: string;
+    readonly private: boolean;
+    readonly demosHref: string;
+  }> => {
+    const view = ctx.city.source.getSnapshot();
+    const me = view.me ?? "";
+    const city = view.did;
+    if (!me || !city) throw refusal("Sign in to save transcripts to Archive.");
+    const bus = ctx.commandBus;
+    if (!bus) throw refusal("Archive command bus is unavailable.");
+
+    const rawJob = input.job?.trim() ?? "";
+    let body = input.text?.trim() ?? "";
+    if (!body && rawJob) {
+      const zutalk = ctx["svc.zutalk"];
+      if (!zutalk) throw refusal("ZuTalk transcription service is unavailable.");
+      const result = await zutalk.call("job", { job: rawJob });
+      if (!isPlainRecord(result)) throw refusal("ZuTalk returned an unreadable transcription job.");
+      if (result.status !== "done") {
+        throw refusal(`Transcription job is not ready yet (${String(result.status ?? "pending")}).`);
+      }
+      body = formatZutalkTokens(result.tokens, ARCHIVE_TEXT_LIMIT);
+      if (!body) throw refusal("This transcription job has no transcript text.");
+    }
+    if (!body) throw refusal("Provide a completed ZuTalk job ID or transcript text.");
+    if (body.length > ARCHIVE_TEXT_LIMIT) body = body.slice(0, ARCHIVE_TEXT_LIMIT).trimEnd();
+
+    const firstLine =
+      body
+        .split("\n")[0]
+        ?.replace(/^\[[^\]]+\]\s*/, "")
+        .trim() ?? "";
+    const title = (input.title?.trim() || firstLine.slice(0, 80) || "ZuTalk transcript").slice(0, 120);
+    const isPrivate = input.private !== false;
+
+    let channel = input.channel?.trim() ?? "";
+    if (!channel) {
+      const channelsRes = await bus.invoke("archive", "channels", {});
+      const list = channelsRes.ok && isPlainRecord(channelsRes.data) && Array.isArray(channelsRes.data.items) ? channelsRes.data.items : [];
+      const isPersonalChannel = (entry: Record<string, unknown>): boolean =>
+        entry.kind !== "event" &&
+        (entry.city === undefined || entry.city === "") &&
+        (entry.owner === undefined || entry.owner === me) &&
+        (entry.by === undefined || entry.by === me);
+      const writable = list.find(
+        (entry) =>
+          isPlainRecord(entry) &&
+          typeof entry.id === "string" &&
+          entry.id.trim() !== "" &&
+          entry.canAdd !== false &&
+          (!isPrivate || isPersonalChannel(entry)),
+      );
+      if (isPlainRecord(writable) && typeof writable.id === "string") {
+        channel = writable.id;
+      } else {
+        const created = await bus.invoke("archive", "newChannel", { title: "ZuTalk" });
+        if (!created.ok || !isPlainRecord(created.data) || typeof created.data.id !== "string") {
+          throw refusal("Could not open or create an Archive channel.");
+        }
+        channel = created.data.id;
+      }
+    }
+
+    const added = await bus.invoke("archive", "addItem", {
+      channel,
+      kind: "text",
+      title,
+      body,
+      private: isPrivate,
+    });
+    if (!added.ok || !isPlainRecord(added.data) || typeof added.data.id !== "string") {
+      throw refusal(added.ok ? "Archive did not return a saved record ID." : added.error.messageKey);
+    }
+    const archiveId = added.data.id;
+    const code = typeof added.data.code === "string" ? added.data.code : archiveId;
+    const channelId = typeof added.data.channelId === "string" ? added.data.channelId : channel;
+    return {
+      archiveId,
+      code,
+      channelId,
+      title,
+      private: isPrivate,
+      demosHref: buildArchiveDemosHref(archiveId, title),
+    };
+  };
+
   const commands = zutalkCommands({
     async readDesk(): Promise<ZutalkDesk> {
       await readyLocal();
@@ -408,6 +502,7 @@ export function deskOf(ctx: Ctx, Grants: RecordType<GrantBody>): ZutalkModel {
     issueGrant,
     revokeGrant: async (id) => ({ removed: await revokeGrant(id) }),
     refreshRemote,
+    saveToArchive,
   });
 
   return {

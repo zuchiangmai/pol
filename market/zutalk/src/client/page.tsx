@@ -7,7 +7,7 @@ import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type CSSProperties, type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import type { GrantZutalkOutput, RefreshZutalkOutput, RevokeZutalkOutput } from "../commands.ts";
+import type { GrantZutalkOutput, RefreshZutalkOutput, RevokeZutalkOutput, SaveToArchiveInput, SaveToArchiveOutput } from "../commands.ts";
 import {
   type AccountFilter,
   buildAccountRows,
@@ -49,6 +49,7 @@ export interface ZutalkFace {
   readonly grant: (to: string, cents: number, days: number) => Promise<ActionOutcome<GrantZutalkOutput>>;
   readonly revoke: (id: string) => Promise<ActionOutcome<RevokeZutalkOutput>>;
   readonly refresh?: (() => Promise<ActionOutcome<RefreshZutalkOutput>>) | undefined;
+  readonly saveToArchive?: ((input: SaveToArchiveInput) => Promise<ActionOutcome<SaveToArchiveOutput>>) | undefined;
   backTo(fallback: InternalRoute): InternalRoute;
 }
 
@@ -121,6 +122,7 @@ export function ZutalkPage({
   grant,
   revoke,
   refresh,
+  saveToArchive,
   backTo,
   toast,
   t,
@@ -165,6 +167,7 @@ export function ZutalkPage({
             grant={grant}
             revoke={revoke}
             refresh={refresh}
+            saveToArchive={saveToArchive}
             toast={toast}
             t={t}
           />
@@ -177,7 +180,19 @@ export function ZutalkPage({
 
 type StageProps = Pick<
   ZutalkProps,
-  "sub" | "useDesk" | "useStore" | "actions" | "useCity" | "useName" | "go" | "grant" | "revoke" | "refresh" | "toast" | "t"
+  | "sub"
+  | "useDesk"
+  | "useStore"
+  | "actions"
+  | "useCity"
+  | "useName"
+  | "go"
+  | "grant"
+  | "revoke"
+  | "refresh"
+  | "saveToArchive"
+  | "toast"
+  | "t"
 > & {
   readonly loading: boolean;
   readonly title: string;
@@ -198,6 +213,7 @@ function DeskStage({
   grant,
   revoke,
   refresh,
+  saveToArchive,
   toast,
   t,
 }: StageProps): ReactNode {
@@ -292,7 +308,7 @@ function DeskStage({
         </div>
       ) : activeView === "client" ? (
         <div key="client" className="zt-surface" data-surface="client">
-          <ClientBlueprintSurface me={me} go={go} t={t} />
+          <ClientBlueprintSurface me={me} go={go} saveToArchive={saveToArchive} toast={toast} t={t} />
         </div>
       ) : activeView === "pulse" && isCoordinator ? (
         <div key="pulse" className="zt-surface" data-surface="pulse">
@@ -720,7 +736,46 @@ function SwissRuler({
   );
 }
 
-function ClientBlueprintSurface({ me, go, t }: { readonly me: string; readonly go: StageProps["go"]; readonly t: T }): ReactNode {
+function ClientBlueprintSurface({
+  me,
+  go,
+  saveToArchive,
+  toast,
+  t,
+}: {
+  readonly me: string;
+  readonly go: StageProps["go"];
+  readonly saveToArchive?: ZutalkFace["saveToArchive"];
+  readonly toast: StageProps["toast"];
+  readonly t: T;
+}): ReactNode {
+  const [jobId, setJobId] = useState("");
+  const [title, setTitle] = useState("");
+  const [isPrivate, setIsPrivate] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  const handleSaveToArchive = async (e: React.FormEvent): Promise<void> => {
+    e.preventDefault();
+    if (!saveToArchive || saving) return;
+    const cleanJob = jobId.trim();
+    if (!cleanJob) return;
+    setSaving(true);
+    try {
+      const res = await saveToArchive({
+        job: cleanJob,
+        ...(title.trim() ? { title: title.trim() } : {}),
+        private: isPrivate,
+      });
+      if (!res.ok) {
+        toast(res.error.messageKey, true);
+        return;
+      }
+      go(res.data.demosHref as InternalRoute);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <div className="zt-stack">
       <section className="zt-glass-card zt-client-hero">
@@ -744,6 +799,42 @@ function ClientBlueprintSurface({ me, go, t }: { readonly me: string; readonly g
           ) : null}
         </div>
       </section>
+
+      {saveToArchive && me !== "" ? (
+        <section className="zt-glass-card">
+          <form onSubmit={(e) => void handleSaveToArchive(e)}>
+            <div className="zt-swiss-head">
+              <h2>{t("Archive")}</h2>
+              <span className="zt-offline-pill">{isPrivate ? t("Private") : t("Public")}</span>
+            </div>
+            <div className="zt-client-cta-row">
+              <input
+                type="text"
+                className="zt-input"
+                value={jobId}
+                onChange={(e) => setJobId(e.currentTarget.value)}
+                placeholder="ZuTalk job ID"
+                disabled={saving}
+              />
+              <input
+                type="text"
+                className="zt-input"
+                value={title}
+                onChange={(e) => setTitle(e.currentTarget.value)}
+                placeholder={t("Title")}
+                disabled={saving}
+              />
+              <label>
+                <input type="checkbox" checked={isPrivate} onChange={(e) => setIsPrivate(e.currentTarget.checked)} disabled={saving} />{" "}
+                {t("Private")}
+              </label>
+              <button type="submit" className="zt-dl" disabled={saving || !jobId.trim()}>
+                {saving ? t("Saving…") : t("Save")}
+              </button>
+            </div>
+          </form>
+        </section>
+      ) : null}
 
       <section className="zt-step-grid" aria-label={t("Three-step setup")}>
         <article className="zt-glass-card zt-step-card">
