@@ -20984,6 +20984,78 @@
     },
     {
       "s": "Checking status"
+    },
+    {
+      "s": "Limit per task (USD)"
+    },
+    {
+      "s": "Add an active agent in Agents."
+    },
+    {
+      "s": "Limit per task"
+    },
+    {
+      "s": "Monthly limit"
+    },
+    {
+      "s": "Not set up"
+    },
+    {
+      "s": "Edit"
+    },
+    {
+      "s": "Set Up"
+    },
+    {
+      "s": "Allow this agent to update public materials at the city’s expense?"
+    },
+    {
+      "s": "Replay subtitles"
+    },
+    {
+      "s": "Stop this task for everyone? Completed actions and charges will remain."
+    },
+    {
+      "s": "Revoke permission and stop outstanding tasks for everyone? Completed actions and charges will remain."
+    },
+    {
+      "s": "This agent is unavailable."
+    },
+    {
+      "s": "Already available"
+    },
+    {
+      "s": "Cancelled by a coordinator"
+    },
+    {
+      "s": "Check the missing receipt before continuing."
+    },
+    {
+      "s": "Check the original job."
+    },
+    {
+      "s": "Waiting for the assigned Bot"
+    },
+    {
+      "s": "Check the result and billing receipt."
+    },
+    {
+      "s": "Check the previous batch."
+    },
+    {
+      "s": "Check the material, result and billing history."
+    },
+    {
+      "s": "Verified delivery"
+    },
+    {
+      "s": "Check the work and spending limits."
+    },
+    {
+      "s": "Check execution before continuing."
+    },
+    {
+      "s": "Enter a limit with up to six decimal places."
     }
   ],
   "bulletin": [

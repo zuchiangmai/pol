@@ -53,3 +53,18 @@ test("closed cities stay readable and failures or connection loss clear sensitiv
   await commands.snapshot.run({ cityId: city });
   expect(state().board).toBeUndefined();
 });
+test("service limits and task controls bind the board revision and require explicit approval", async () => {
+  const { commands, call } = setup();
+  const target = { id: "translation", revision: 1 };
+  const input = { ...target, service: { agentId: "pairing", budgetMicros: 250000, monthlyMicros: 1500000 } };
+  expect((await commands.saveService.run(input, { idempotencyKey: "setup" })).ok).toBe(true);
+  expect(call).toHaveBeenCalledWith("act", { ...input, requestId: "setup", action: "saveService" });
+  for (const action of ["enableService", "resumeService", "revokeService", "cancelServiceTask"] as const) {
+    const command = commands[action];
+    expect(command.confirm).toBe(true);
+    expect((await command.run({ ...target, confirmed: false })).ok).toBe(false);
+    expect((await command.run({ ...target, confirmed: true }, { idempotencyKey: action })).ok).toBe(true);
+    expect(call).toHaveBeenLastCalledWith("act", { ...target, confirmed: true, action, requestId: action });
+  }
+  expect(call).toHaveBeenCalledTimes(5);
+});

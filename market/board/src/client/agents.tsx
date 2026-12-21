@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ASSIGNING_EDITOR, active, agentName, at, Badge, Confirm, Evidence, field, money, type Panel, target } from "./shared.tsx";
+import { ASSIGNING_EDITOR, active, agentName, at, Badge, Confirm, Evidence, field, money, type Panel, sources, target } from "./shared.tsx";
 
 function EventProgress({ panel, replay, open }: { panel: Panel; replay: boolean; open: () => void }) {
   const { board, t } = panel;
@@ -106,7 +106,7 @@ export function Agents({ panel, openEditorial }: { panel: Panel; openEditorial: 
         {board.agents.map((agent) => {
           const isEditor = agent.id === ASSIGNING_EDITOR;
           const name = isEditor ? t("Assigning editor") : agent.name;
-          const rules = board.rules.filter((r) => r.agentId === agent.id || r.reviewerId === agent.id);
+          const rules = sources(board, t).filter((r) => r.agentId === agent.id || ("reviewerId" in r && r.reviewerId === agent.id));
           const jobs = board.tasks.filter((task) => active(task) && task.agentId === agent.id);
           const ref = target(agent);
           return (
@@ -125,7 +125,8 @@ export function Agents({ panel, openEditorial }: { panel: Panel; openEditorial: 
               )}
               {rules.map((r) => (
                 <div key={r.id}>
-                  <strong>{r.name}</strong> · {board.methods.find((m) => m.id === r.methodId)?.name}
+                  <strong>{r.name}</strong> ·{" "}
+                  {"methodId" in r ? board.methods.find((m) => m.id === r.methodId)?.name : <Badge t={t} value={r.status} />}
                 </div>
               ))}
               {!readOnly && agent.status !== "revoked" ? (
@@ -183,7 +184,7 @@ export function Costs({ panel, open }: { panel: Panel; open: (id: string) => voi
       <div className="cb-filters">
         <select aria-label={t("Rule")} value={rule} onChange={(e) => pickRule(e.target.value)}>
           <option value="">{t("All rules")}</option>
-          {board.rules.map((r) => (
+          {sources(board, t).map((r) => (
             <option value={r.id} key={r.id}>
               {r.name}
             </option>
@@ -215,8 +216,8 @@ export function Costs({ panel, open }: { panel: Panel; open: (id: string) => voi
       </div>
       <section className="cb-panel">
         <h3>{t("Monthly limits")}</h3>
-        {board.rules
-          .filter((r) => !rule || r.id === rule)
+        {sources(board, t)
+          .filter((r) => Number(r.monthlyMicros) > 0 && (!rule || r.id === rule))
           .map((r) => (
             <div className="cb-meter" key={r.id}>
               <div className="cb-head">
