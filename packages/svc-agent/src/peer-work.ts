@@ -3,7 +3,7 @@ import { hashCommandInput, parseAssistantRoster } from "@pol/app-kit";
 import { containsTelegramToken } from "@pol/contract/svc/telegram";
 import { SvcFailure } from "@pol/svc-kit";
 import { extractAssistantText } from "./ledger.ts";
-import type { AgentJobRow, AgentStore } from "./store.ts";
+import type { AgentEventRow, AgentJobRow, AgentStore } from "./store.ts";
 import type { SubagentBatch } from "./tools.ts";
 import { privateTurn, taskProject } from "./turn-context.ts";
 
@@ -127,6 +127,16 @@ export function queuePeers(store: AgentStore, parent: AgentJobRow, callId: strin
   });
 }
 
+export function delegationStopped(history: readonly AgentEventRow[], child: AgentJobRow) {
+  const handoff = history.find((event) => event.kind === "delegation" && JSON.parse(event.data).child === child.id);
+  return history.some(
+    (event) =>
+      event.kind === "stopped" &&
+      (handoff ? event.seq > handoff.seq : event.at >= child.createdAt) &&
+      JSON.parse(event.data).reason === "stopped by user",
+  );
+}
+
 function profiles(store: AgentStore, job: AgentJobRow, work: Assignment) {
   const parent = store.getJobInCity(job.city, work.parentJob);
   if (
@@ -138,9 +148,7 @@ function profiles(store: AgentStore, job: AgentJobRow, work: Assignment) {
     job.owner !== job.payer ||
     job.owner !== job.asker ||
     taskProject(job.clientId).projectId !== taskProject(parent.clientId).projectId ||
-    store
-      .eventsAfter(parent.id, 0)
-      .some((e) => e.kind === "stopped" && e.at >= job.createdAt && JSON.parse(e.data).reason === "stopped by user")
+    delegationStopped(store.eventsAfter(parent.id, 0), job)
   )
     denied();
   return resolveMembers(store, parent, work.members);

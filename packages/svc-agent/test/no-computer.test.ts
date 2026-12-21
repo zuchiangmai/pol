@@ -622,6 +622,30 @@ test.each([
   expect(requests.filter((r) => r.messages.at(-1)?.content.startsWith("Brief: "))).toHaveLength(count);
 });
 
+test("a new background review can run in the same clock tick as an earlier stop", async () => {
+  const entered = latch();
+  const gate = latch();
+  const ask = "Hold this turn.";
+  const { first, requests } = await setup(true, "upgrade", async (content) => {
+    if (content.startsWith(ask)) {
+      entered.release();
+      await gate.wait;
+    }
+  });
+  const job = String((await first.provider.call("start", { bot, ask }, owner)).job);
+  await entered.wait;
+  try {
+    expect(first.runner.stop(asker, job).state).toBe("stopped");
+  } finally {
+    gate.release();
+  }
+  await first.runner.drain();
+  await first.provider.call("say", { job, text: "Delegate independent in the background" }, owner);
+  await first.runner.drain();
+  expect(requests.filter((r) => r.messages.at(-1)?.content.startsWith("Brief: "))).toHaveLength(2);
+  expect(await first.provider.call("get", { job }, owner)).toMatchObject({ state: "done", text: "Named review delivered." });
+});
+
 test.each([false, true])("repeated calls dispatch once per owner request, selected = %s", async (named) => {
   const { first, requests } = await setup();
   const ask = "Duplicate review in the background";

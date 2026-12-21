@@ -275,16 +275,23 @@ export function parseStoredTask(key: string, value: ValueMap, cityDid: string): 
 }
 
 function retainHandoffs(events: readonly DemosEventItem[], retained: Set<DemosEventItem>) {
+  type Handoff = { call: DemosEventItem; queued: DemosEventItem; end?: DemosEventItem };
   const calls = new Map<string, DemosEventItem>();
   const links = new Map<string, DemosEventItem>();
-  const tasks = new Map<string, { call: DemosEventItem; queued: DemosEventItem; report?: DemosEventItem }>();
+  const tasks = new Map<string, Handoff>();
+  const pending = new Set<Handoff>();
   for (const event of events) {
+    if (event.kind === "stopped" && parseEventJson(event.data)?.reason === "stopped by user") {
+      for (const task of pending) task.end = event;
+      pending.clear();
+      continue;
+    }
     if (event.kind === "delegation") {
       const data = parseEventJson(event.data);
       if (typeof data?.child === "string") links.set(data.child, event);
       const ref = data?.delegation;
       const task = isPlainRecord(ref) && typeof ref.job === "string" && typeof ref.seq === "number" ? tasks.get(ref.job) : undefined;
-      if (task && !task.report) task.report = event;
+      if (task && pending.delete(task)) task.end = event;
       continue;
     }
     if ((event.kind !== "tool_call" && event.kind !== "tool_result") || !event.data.includes('"subagents"')) continue;
@@ -299,12 +306,15 @@ function retainHandoffs(events: readonly DemosEventItem[], retained: Set<DemosEv
     const call = calls.get(data.callId);
     const raw = data.result ?? data.output;
     const result = typeof raw === "string" ? parseEventJson(raw) : raw;
-    if (call && isPlainRecord(result) && result.queued === true && typeof result.job === "string" && !tasks.has(result.job))
-      tasks.set(result.job, { call, queued: event });
+    if (call && isPlainRecord(result) && result.queued === true && typeof result.job === "string" && !tasks.has(result.job)) {
+      const task = { call, queued: event };
+      tasks.set(result.job, task);
+      pending.add(task);
+    }
   }
-  const recent = [...tasks].reverse().sort((a, b) => Number(!!a[1].report) - Number(!!b[1].report));
-  for (const [job, { call, queued, report }] of recent) {
-    const group = [call, links.get(job), queued, report].filter((e): e is DemosEventItem => !!e && !retained.has(e));
+  const recent = [...tasks].reverse().sort((a, b) => Number(!!a[1].end) - Number(!!b[1].end));
+  for (const [job, { call, queued, end }] of recent) {
+    const group = [call, links.get(job), queued, end].filter((e): e is DemosEventItem => !!e && !retained.has(e));
     if (retained.size + group.length <= MAX_STORED_EVENTS_ITEMS) for (const event of group) retained.add(event);
   }
 }

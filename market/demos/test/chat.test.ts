@@ -526,7 +526,7 @@ test("a grouped question replays edited answers once and keeps a free-text reply
   expect(free[1]).not.toHaveProperty("responses");
 });
 
-function handoff(seq: number, job: string, bot: string, name: string) {
+function handoff(seq: number, job: string, bot: string, name: string): [DemosEventItem, DemosEventItem] {
   const callId = "shared-call";
   const tool = "subagents";
   return [
@@ -581,6 +581,36 @@ test("a stopped chat clears its old handoff while a new request can reuse the sa
   ];
   const visible = projectChat({ ...active, events }, []).turns.filter((turn) => turn.kind === "collaboration");
   expect(visible.map((turn) => turn.child)).toEqual(["next"]);
+});
+
+test("offline history keeps a cancelled handoff closed without hiding its replacement in the same tick", () => {
+  const parent = { ...chat("parent", 1, true), scope: "self" as const, owner: "me" };
+  const request = (seq: number, child: string) => {
+    const [call, queued] = handoff(seq + 1, child, "reader", "Reader");
+    return [
+      message(seq, 1, "user", { text: "Ask Reader", inChat: true }),
+      { ...call, at: 1 },
+      message(seq + 2, 1, "delegation", { child }),
+      { ...queued, seq: seq + 3, at: 1 },
+    ];
+  };
+  const events = [
+    ...request(1, "old"),
+    message(5, 1, "stopped", { reason: "stopped by user" }),
+    ...request(6, "new"),
+    message(10, 1, "done", { text: "Sent.", verified: true }),
+    ...Array.from({ length: 65 }, (_, i) => [
+      message(11 + 2 * i, 2 + i, "user", { text: "Next", inChat: true }),
+      message(12 + 2 * i, 2 + i, "done", { text: "Ready.", verified: true }),
+    ]).flat(),
+  ];
+  const restored = parseStoredTask(parent.job, serializeTask({ ...parent, events }), "city");
+  const jobs = (task: DemosTaskDetail | undefined) =>
+    projectChat(task, [])
+      .turns.filter((turn) => turn.kind === "collaboration")
+      .map((turn) => turn.child);
+  expect(jobs({ ...parent, events })).toEqual(["new"]);
+  expect(jobs(restored)).toEqual(["new"]);
 });
 
 test("concurrent background work follows each job across new turns and replies once in completion order", () => {
