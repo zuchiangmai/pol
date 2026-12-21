@@ -128,7 +128,7 @@ import {
 import { PluginAgentTool } from "./plugin-tools.ts";
 import { canClip } from "./recap-audio.ts";
 import { inputTransfer, prepareRecapDeck, type RecapDeck, recapTransferTimeout, recapWorkspace } from "./recap-deck.ts";
-import { IncompleteRecording } from "./recap-delivery.ts";
+import { checkRecapDelivery, IncompleteRecording } from "./recap-delivery.ts";
 import { matchesRecap, nextRecap, RecapWait, recapReferences, recapStillPublic, recapVersion } from "./recap-sources.ts";
 import { personalArticle, siblingEdition, trackPath } from "./recap-tracks.ts";
 import { readHostBlob } from "./record-scope.ts";
@@ -150,6 +150,7 @@ import { reviewCommand } from "./study.ts";
 import {
   type AgentTool,
   CITY_PUBLISH_TOOLS,
+  checkPublication,
   detectMediaMime,
   needsComputer,
   privateReader,
@@ -178,7 +179,6 @@ const DEFAULT_SANDBOX_OP_TIMEOUT_MS = 120_000;
 const MAX_TOTAL_ATTACHMENT_BYTES = 32 * 1024 * 1024;
 const CAPACITY_BACKOFF_MS = [15_000, 30_000, 60_000, 120_000, 120_000] as const;
 const DEFERRED_CAPACITY_ERROR = "Waiting for a cloud computer. This task will start automatically.";
-const PUBLICATION_DECLINED = "Publication declined.";
 const WAITING_MATERIALS = "Waiting for complete event materials in Archive. This draft will resume automatically.";
 class WaitingForMaterials extends Error {
   readonly target: RecapWait | undefined;
@@ -813,7 +813,7 @@ export class AgentRunner {
     let saved: Promise<HarnessInspection> | undefined;
     for (const job of this.store.listQueuedJobs(this.city, true)) {
       if (job.dispatch?.kind === "evidence") {
-        this.cancelJob(job);
+        this.cancelJob(job, undefined, false, "Interrupted. Check billing before retrying.");
         continue;
       }
       if (job.retryAt > bootNow) {
@@ -1264,7 +1264,7 @@ export class AgentRunner {
 
   private requireTurnJob(payer: string, id: string) {
     const job = this.store.getJobInCity(this.city, id);
-    if (job && payer === this.city && job.payer === this.city && job.owner !== this.city && job.bot && isEditorialJob(job)) {
+    if (isEditorialJob(job) && payer === this.city && job.payer === this.city && job.owner !== this.city) {
       if (!this.editorialEnabled() || primaryEditor(this.store, this.city, job.owner) !== job.bot)
         throw new SvcFailure("deny", "Event assignment is no longer active.");
       return this.requireAccessible(job.asker, id);
@@ -4617,7 +4617,7 @@ export class AgentRunner {
       sponsored &&
       (!this.assigningEditor.issuedBy(bgTrigger?.eventPayload.initiator) ||
         !bot ||
-        !cleanClientId?.startsWith("city-recap-") ||
+        !cleanClientId ||
         input.continueBot ||
         input.fromJob ||
         input.holder ||
@@ -5679,6 +5679,7 @@ export class AgentRunner {
     job: AgentJobRow,
     stoppedBy?: string,
     suppressApprovalSettled = false,
+    reason = "stopped by user",
   ): {
     readonly job: string;
     readonly state: AgentJobState;
@@ -5690,8 +5691,9 @@ export class AgentRunner {
       activeTurn.ready.resolve();
       activeTurn.clearWatchdog();
       delete activeTurn.streamDraft;
-      activeTurn.controller.abort(new Error("stopped by user"));
+      activeTurn.controller.abort(new Error(reason));
     }
+    if (groupTurn(job.clientId)) this.pendingBootstraps.delete(job.id);
     const stopComp = this.resolveComputerContext(job);
     const cleanup: Promise<unknown>[] = [];
     if (job.dispatch?.kind !== "evidence" && !stopComp.isTeam && !this.hasOtherActiveSessionUser(stopComp.sessionId, job.id)) {
@@ -5720,7 +5722,7 @@ export class AgentRunner {
       return { job: job.id, state: job.state };
     }
     const now = this.now();
-    this.store.finishJob(job.id, { state: "stopped", reason: "stopped by user" }, now, {
+    this.store.finishJob(job.id, { state: "stopped", reason }, now, {
       capacityAttempts: 0,
       retryAt: 0,
       queuedRoutine: false,
@@ -5971,50 +5973,10 @@ export class AgentRunner {
     gardenPending?: string,
   ): { readonly ok: true } | { readonly ok: false; readonly reason: string } {
     if (gardenPending) return { ok: false, reason: gardenPending };
-    const tRecap = this.store.recap(targetJob.id);
-    if (tRecap) {
-      const articles = recapArticles(targetJob.deliverables, tRecap);
-      if (!articles) {
-        return { ok: false, reason: "Deliver the illustrated Recap before finishing." };
-      }
-      const request = personalArticle(this.store.recapTrigger(targetJob.id));
-      if (
-        request &&
-        (articles.length !== 1 ||
-          articles[0]?.lang !== request.language ||
-          request.subtitleLanguages.some((lang) => !articles[0]?.captionTracks?.some((t) => t.lang === lang)))
-      )
-        return { ok: false, reason: "Deliver exactly the requested article and all of its subtitle tracks." };
-      if (!tRecap.reviewOnly) {
-        const hasEn = articles.some((a) => a.lang === "en");
-        const hasZh = articles.some((a) => a.lang === "zh-Hans");
-        if (!hasEn || !hasZh) {
-          return { ok: false, reason: "Deliver both English (en) and Simplified Chinese (zh-Hans) editions of the Recap." };
-        }
-      }
-    }
-    const events = this.store.requestEvents(targetJob.id);
-    const declined = new Set<string>();
-    let unconfirmed: string | undefined;
-    for (const event of events) {
-      if (event.kind !== "approval_res" && event.kind !== "tool_result") continue;
-      const data = asObject(JSON.parse(event.data));
-      if (typeof data?.tool !== "string" || !CITY_PUBLISH_TOOLS.has(data.tool)) continue;
-      if (event.kind === "approval_res") {
-        if (data.allow === false && typeof data.callId === "string") declined.add(data.callId);
-      } else if (data.published === true || asObject(data.result)?.published === true) {
-        unconfirmed = undefined;
-        break;
-      } else unconfirmed = typeof data.callId === "string" ? data.callId : "";
-    }
-    if (unconfirmed !== undefined) {
-      return {
-        ok: false,
-        reason: declined.has(unconfirmed)
-          ? PUBLICATION_DECLINED
-          : "Publication was not confirmed. Check the destination before trying again.",
-      };
-    }
+    const article = checkRecapDelivery(this.store, targetJob);
+    if (!article.ok) return article;
+    const publication = checkPublication(this.store.requestEvents(targetJob.id));
+    if (!publication.ok) return publication;
     if (candidateText.trim().length === 0) {
       return { ok: false, reason: "No final answer was delivered." };
     }
@@ -6306,6 +6268,7 @@ export class AgentRunner {
 
     const peerWork = assignment(this.store, job) ?? groupRound(job);
     if (peerWork) {
+      this.pendingBootstraps.delete(job.id);
       const harness = this.ensureHarness();
       this.store.updateJob(job.id, { state: "running", updatedAt: this.now() });
       return runPeers(

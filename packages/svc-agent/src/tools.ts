@@ -77,10 +77,34 @@ import { requirePersonalBotOwner } from "./roles.ts";
 import { isRoutineEventType, parseRoutineSchedule, ROUTINE_EVENT_TYPES, validateRoutineTimezone } from "./routine-schedule.ts";
 import type { SandboxBackend } from "./sandbox.ts";
 import { createSandboxReads } from "./sandbox-mcp.ts";
-import type { AgentStore, DeliverableBlobItem, DeliverableItem, PlanStepItem, PlanStepStatus } from "./store.ts";
+import type { AgentEventRow, AgentStore, DeliverableBlobItem, DeliverableItem, PlanStepItem, PlanStepStatus } from "./store.ts";
 import type { PersonalAssistant } from "./turn-context.ts";
 
 export const CITY_PUBLISH_TOOLS: ReadonlySet<string> = new Set(["publish_city_notice", "publish_city_archive"]);
+export function checkPublication(events: readonly AgentEventRow[]): { ok: true } | { ok: false; reason: string } {
+  const declined = new Set<string>();
+  let unconfirmed: string | undefined;
+  for (const event of events) {
+    if (event.kind !== "approval_res" && event.kind !== "tool_result") continue;
+    const data = asObject(JSON.parse(event.data));
+    if (typeof data?.tool !== "string" || !CITY_PUBLISH_TOOLS.has(data.tool)) continue;
+    if (event.kind === "approval_res") {
+      if (data.allow === false && typeof data.callId === "string") declined.add(data.callId);
+    } else if (data.published === true || asObject(data.result)?.published === true) {
+      unconfirmed = undefined;
+      break;
+    } else unconfirmed = typeof data.callId === "string" ? data.callId : "";
+  }
+  if (unconfirmed !== undefined) {
+    return {
+      ok: false,
+      reason: declined.has(unconfirmed)
+        ? "Publication declined."
+        : "Publication was not confirmed. Check the destination before trying again.",
+    };
+  }
+  return { ok: true };
+}
 
 export type PublicationType = "notice/post" | "arc/item";
 

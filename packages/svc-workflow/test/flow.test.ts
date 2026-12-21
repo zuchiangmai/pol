@@ -54,6 +54,7 @@ function scenario(overrides: Partial<RuleInput> = {}, conflict = false, response
   const writes: string[] = [];
   const people = [me, backup];
   const agents: CityWorkService = {
+    persist: async () => {},
     primary: (id) => `${id}-bot`,
     primaryBinding: (id) => ({ bot: `${id}-bot`, revision: "1" }),
     get: (id) => jobs.get(id),
@@ -619,4 +620,29 @@ test("contradictory agent records fail closed without replacing the registry or 
   expect(roster.get(old.id)).toEqual(current);
   expect(board.db.prepare("SELECT body FROM board WHERE kind='agent'").get()?.body).toEqual(JSON.stringify(old));
   expect(board.get("receipt", "agent-roster")).toBeUndefined();
+});
+
+test.each([false, true])("billing waits for durable acceptance and cannot overwrite a concurrent stop (room %s)", async (room) => {
+  const h = scenario({}, room);
+  await h.start();
+  if (room) await h.tick(3);
+  const saving = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  h.agents.persist = () => {
+    saving.resolve();
+    return resume.promise;
+  };
+  const advancing = h.tick();
+  await saving.promise;
+  try {
+    const before = h.task();
+    expect(before.charges).toHaveLength(room ? 2 : 0);
+    h.decide("stop", before);
+  } finally {
+    resume.resolve();
+    await advancing;
+  }
+  expect(h.task().status).toBe("terminated");
+  h.restart();
+  expect(h.task().status).toBe("terminated");
 });

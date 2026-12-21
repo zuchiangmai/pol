@@ -46,6 +46,9 @@ async function fixture(reply?: (req: AgentChatRequest) => Promise<string>) {
   }));
   async function open() {
     const store = await AgentStore.open(agentDbPath(dir));
+    store.rosters
+      .forCity(city)
+      .initialize([], [{ id: work.agentId, name: "Materials", duty: "Review public evidence", status: "active", revision: 1 }]);
     const { runner } = agentProvider({
       city,
       store,
@@ -327,4 +330,33 @@ test("an upgrade imports the original work IDs without executing or charging an 
   } finally {
     host.close();
   }
+});
+
+test("a workflow can only spend against its bound active city assistant revision", async () => {
+  const f = await fixture();
+  const roster = f.store.rosters.forCity(city);
+  expect(() => f.service.submit({ ...work, agentId: "unregistered" })).toThrow();
+  const receipt = f.service.submit(work);
+  roster.setStatus(work.agentId, 1, "paused");
+  roster.setStatus(work.agentId, 2, "active");
+  await f.runner.drain();
+  expect(f.service.get(work.requestId)).toMatchObject({ job: receipt.job, state: "stopped", spent: 0, attempts: 0 });
+  expect(f.chat).not.toHaveBeenCalled();
+});
+
+test("room bodies expire from the actual job without persisting conversation copies", async () => {
+  const f = await fixture(async () => "Temporary room answer.");
+  const { job } = f.service.submit({ ...work, groupMessage: true, prompt: "Temporary room question." });
+  await f.runner.drain();
+  const home = await f.store.homeConversation(job);
+  if (!home) throw new Error("No job conversation.");
+  const conversation = await f.store.runtime.harness.conversation(home, BACKGROUND_CONTEXT);
+  const entries = await conversation?.entries({}, 100, undefined, BACKGROUND_CONTEXT);
+  expect(entries?.items.length).toBeGreaterThan(0);
+  expect(JSON.stringify(entries)).not.toContain("Temporary room");
+  expect(f.store.getJob(job)?.text).toBe("Temporary room answer.");
+  f.expire();
+  const next = await f.restart();
+  expect(JSON.stringify(next.store.getJob(job))).not.toContain("Temporary room");
+  expect(next.service.get(work.requestId)).toMatchObject({ text: "", spent: 126, attempts: 1 });
 });

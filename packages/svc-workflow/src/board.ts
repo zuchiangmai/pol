@@ -709,7 +709,11 @@ export class CityBoard {
       Math.min(Number(r.monthlyMicros), Number(live.monthlyMicros)) - cost.spent - cost.held,
     );
   }
-  private message(w: Work, source: PublicReplay) {
+  private async committed(w: Work) {
+    await this.agents.persist();
+    return this.active && this.db.get("work", w.task.id)?.task.revision === w.task.revision;
+  }
+  private async message(w: Work, source: PublicReplay) {
     const room = required(this.db.get("room", w.task.roomId));
     if (this.now() >= Number(room.deadline) || w.rounds >= 4 || room.state !== "open") {
       this.handoff(w, "Review the evidence.");
@@ -751,6 +755,7 @@ export class CityBoard {
         return;
       }
     }
+    if (!(await this.committed(w))) return;
     check(receipt.requestId === requestId && receipt.agentId === w.release.rule.reviewerId && (!isReply || receipt.bot === room.bot));
     this.charge(w, receipt);
     if (["running", "queued"].includes(receipt.state)) return;
@@ -850,7 +855,7 @@ export class CityBoard {
     w.task.canRetry = result.canRetry;
     this.save(w, (ok ? "Verified " : "Check ") + r.job);
   }
-  private request(w: Work, source: PublicReplay, k: KernelTask) {
+  private async request(w: Work, source: PublicReplay, k: KernelTask) {
     const isMatch = k.currentStage.id === "match";
     const t = w.task;
     if (k.state === "running" || k.state === "needs_attention") {
@@ -858,7 +863,7 @@ export class CityBoard {
       if (a && (k.state === "running" || a.state === "unknown")) {
         const r = this.agents.get(a.id);
         if (r) {
-          this.settle(w, k, r);
+          if (await this.committed(w)) this.settle(w, k, r);
           return;
         }
       }
@@ -890,7 +895,7 @@ export class CityBoard {
     } catch {
       const existing = this.agents.get(a.jobId);
       if (existing) {
-        this.settle(w, this.kernel.get(k.id), existing);
+        if (await this.committed(w)) this.settle(w, this.kernel.get(k.id), existing);
         return;
       }
       const reason = allowance > 0 ? "Check the city assistant and budget." : "Work limit reached.";
@@ -901,7 +906,7 @@ export class CityBoard {
       this.save(w, reason);
       return;
     }
-    this.settle(w, this.kernel.get(k.id), r);
+    if (await this.committed(w)) this.settle(w, this.kernel.get(k.id), r);
   }
   private async deliver(w: Work, k: KernelTask, m: PublicReplay) {
     const t = w.task,
@@ -994,8 +999,7 @@ export class CityBoard {
       return;
     }
     if (t.status === "consulting") {
-      this.message(w, source);
-      return;
+      return this.message(w, source);
     }
     if (k.state === "waiting_review") {
       if (!w.question && !w.reviewed && w.selected !== source.version && !this.verifies(k.outputs.at(-1)?.output ?? "", source)) {
@@ -1023,7 +1027,7 @@ export class CityBoard {
       await this.deliver(w, k, source);
       return;
     }
-    this.request(w, source, k);
+    return this.request(w, source, k);
   }
   changed() {
     this.refreshNeeded = true;
@@ -1088,6 +1092,7 @@ export class CityBoard {
         } catch (e) {
           if (!this.active) return;
           if (e instanceof Error && "code" in e && e.code === "WF_SLOT_BUSY") continue;
+          if (this.db.get("work", w.task.id)?.task.revision !== w.task.revision) continue;
           if (w.task.status !== "needs_attention") {
             w.task.status = "needs_attention";
             w.task.summary = "Check the execution record before continuing.";

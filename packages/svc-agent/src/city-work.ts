@@ -40,6 +40,7 @@ interface Primary {
 }
 
 export interface CityWorkService {
+  persist(): Promise<void>;
   primary(coordinator: string): string | undefined;
   primaryBinding(coordinator: string): Primary | undefined;
   submit(input: CityWorkInput): CityWorkReceipt;
@@ -72,6 +73,8 @@ function validKey(value: string, limit: number) {
 
 export function createCityWork(host: WorkHost): CityWorkService {
   const { city, ledger, store, now } = host;
+  const roster = store.rosters.forCity(city);
+
   function primaryBinding(coordinator: string) {
     if (!coordinator || coordinator === city || !host.isCoordinator(coordinator)) return;
     const { state, revision } = store.rosters.read({ city, owner: coordinator });
@@ -132,9 +135,11 @@ export function createCityWork(host: WorkHost): CityWorkService {
     if (existing) return receipt(requestId, existing);
     if (prompt.length > host.maxChars()) throw new SvcFailure("big", "The task is too long.");
     if (!ledger || ledger.city !== city) throw new SvcFailure("busy", "City billing is unavailable.");
+    const assigned = roster.get(agentId);
     const binding = route && primaryBinding(route.coordinator);
     const allowed = () => {
-      if (authorized && !authorized()) return false;
+      const active = roster.get(agentId);
+      if (active?.status !== "active" || active.revision !== assigned?.revision || (authorized && !authorized())) return false;
       if (!route) return true;
       const current = primaryBinding(route.coordinator);
       return (
@@ -174,6 +179,7 @@ export function createCityWork(host: WorkHost): CityWorkService {
     return receipt(requestId, job);
   }
   return Object.freeze({
+    persist: () => store.persist(),
     primaryBinding,
     primary: (owner: string) => primaryBinding(owner)?.bot,
     submit,
