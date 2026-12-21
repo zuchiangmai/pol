@@ -1153,11 +1153,10 @@ export class WorkspaceTransferServer {
     set.add(cid);
   }
 
-  private issueTransfer(opts: WorkspaceTransferRequest, archive?: Uint8Array) {
+  private issueTransfer(opts: WorkspaceTransferRequest, archive?: Uint8Array, allowedPullCids = new Set<string>()) {
     const token = `pgx_${randomBytes(32).toString("base64url")}`;
     const mode = archive ? "pull" : "push";
     const digest = archive ? { expectedSha256: sha256HexOf(archive) } : {};
-    const allowedPullCids = archive ? extractArchiveCidRefs(archive) : new Set<string>();
     for (const cid of allowedPullCids) this.rememberOwnerCid(opts.owner, cid);
     const entry: TransferTicketEntry = {
       tokenDigest: createHash("sha256").update(token).digest(),
@@ -1175,8 +1174,13 @@ export class WorkspaceTransferServer {
     return { key, entry, endpoint };
   }
 
+  issueFilePull(opts: WorkspaceTransferRequest & { readonly gateUrl: string }, bytes: Uint8Array) {
+    const { key, endpoint } = this.issueTransfer(opts, bytes);
+    return { ...endpoint, release: () => this.transfers.delete(key) };
+  }
+
   issueWorkspacePull(opts: WorkspaceTransferRequest & { readonly archive: Uint8Array }) {
-    const { key, entry, endpoint } = this.issueTransfer(opts, opts.archive);
+    const { key, entry, endpoint } = this.issueTransfer(opts, opts.archive, extractArchiveCidRefs(opts.archive));
     return {
       ...endpoint,
       forDisk: async (signal?: AbortSignal) => {

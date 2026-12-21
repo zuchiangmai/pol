@@ -46,6 +46,8 @@ export interface SandboxExecResult {
   readonly sandboxId?: string;
 }
 
+type FilePull = (bytes: Uint8Array) => { readonly url: string; readonly token: string; release(): void };
+
 export interface SandboxStagedFile {
   readonly path: string;
   readonly bytes: Uint8Array;
@@ -83,6 +85,7 @@ export interface SandboxBackend {
     timeoutMs: number,
     signal?: AbortSignal,
     allowNet?: boolean,
+    openPull?: FilePull,
   ): Promise<void>;
   exportWorkspace?(
     sessionId: string,
@@ -1262,6 +1265,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       timeoutMs: number,
       signal?: AbortSignal,
       allowNet?: boolean,
+      openPull?: FilePull,
     ): Promise<void> {
       const key = sessionId.trim();
       if (!key) throw new Error("stageFiles requires a non-empty sessionId");
@@ -1287,7 +1291,8 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       const cfg = readVmConfig(effectiveAllowNet);
       const entry = await acquireSession(key, cfg, timeoutMs, signal);
       const guard = combineSignals(timeoutMs, signal);
-      const send = (body: string) => runSshVmChecked(entry.vmName, cfg.token, body, guard.signal, "stageFiles");
+      const send = (body: string, activeSignal = guard.signal) =>
+        runSshVmChecked(entry.vmName, cfg.token, body, activeSignal, "stageFiles");
       try {
         for (const path of entry.hostMetaDigests.keys()) {
           if (cleared(path)) entry.hostMetaDigests.delete(path);
@@ -1308,7 +1313,14 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
 
         type PreparedFile = (typeof preparedFiles)[number];
         const encode = (item: PreparedFile) => {
-          const gz = shouldPack && item.bytes.byteLength > 128 ? gzipSync(item.bytes, { level: 9 }) : undefined;
+          const pull =
+            entry.egress === "all" &&
+            effectiveAllowNet !== false &&
+            /^(?:bots\/[^/]+\/)?inputs\//.test(item.relPath) &&
+            item.bytes.byteLength > (STAGE_BASE64_CHUNK_BYTES * 3) / 4
+              ? openPull
+              : undefined;
+          const gz = !pull && shouldPack && item.bytes.byteLength > 128 ? gzipSync(item.bytes, { level: 9 }) : undefined;
           const gzipped = gz !== undefined && gz.byteLength < item.bytes.byteLength;
           const data = gzipped ? gz : item.bytes;
           const inline = data.byteLength <= (BUNDLE_SINGLE_FILE_MAX_B64 * 3) / 4 ? Buffer.from(data).toString("base64") : "";
@@ -1316,7 +1328,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
           const temp = shellQuote(stage);
           const dest = shellQuote(item.absPath);
           const commit = `${verifyBytes(stage, item.digest)} && test ! -d ${dest} && mv -f ${temp} ${dest}`;
-          return { ...item, stage, temp, data, inline, gzipped, commit };
+          return { ...item, stage, temp, data, inline, gzipped, commit, pull };
         };
         type EncodedEntry = ReturnType<typeof encode>;
         const writeInline = (item: EncodedEntry) =>
@@ -1327,18 +1339,36 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
           const upload = gzipped ? `${stage}.gz` : stage;
           const dest = shellQuote(upload);
           const guards = stageGuards([item.absPath, stage, upload]);
-          const guardedSend = (script: string) => send(`${guards} && ${script}`);
+          const guardedSend = (script: string, activeSignal = guard.signal) => send(`${guards} && ${script}`, activeSignal);
           const setup = `${ENSURE_WORKSPACE_SH} && mkdir -p ${shellQuote(item.dirPath)} && umask 077 && set -C`;
           try {
             if (item.data.byteLength <= (STAGE_BASE64_CHUNK_BYTES * 3) / 4) {
               await guardedSend(`${setup} && ${writeInline(item)}`);
               return;
             }
+            if (item.pull) {
+              const ticket = item.pull(item.bytes);
+              try {
+                const header = shellQuote(`Authorization: Bearer ${ticket.token}`);
+                const source = shellQuote(`${ticket.url}/archive`);
+                const read = `curl -q -fsS --max-time 90 --max-filesize ${item.bytes.byteLength} -H ${header} ${source}`;
+                const result = await guardedSend(`${setup} && if ${read} > ${temp}; then echo ready; else rm -f ${temp}; fi`);
+                guard.signal.throwIfAborted();
+                if (result.stdout.trim() === "ready") {
+                  await guardedSend(commit);
+                  return;
+                }
+              } finally {
+                ticket.release();
+              }
+            }
             await guardedSend(`${setup} && : > ${dest}`);
             await writeParts(item.data, upload, (STAGE_BASE64_CHUNK_BYTES * 3) / 4, guardedSend, perFileLimit);
             await guardedSend(gzipped ? `gzip -dc ${dest} > ${temp} && rm -f ${dest} && ${commit}` : commit);
           } catch (error) {
-            await guardedSend(gzipped ? `rm -f ${temp} ${dest}` : `rm -f ${temp}`).catch(() => undefined);
+            await guardedSend(gzipped ? `rm -f ${temp} ${dest}` : `rm -f ${temp}`, AbortSignal.timeout(CLEANUP_TIMEOUT_MS)).catch(
+              () => undefined,
+            );
             throw error;
           }
         };

@@ -46,7 +46,9 @@ export function inputTransfer(files: readonly SandboxStagedFile[], timeoutMs: nu
   if (!recap) return { files, timeoutMs };
   const bytes = files.reduce((sum, file) => sum + file.bytes.byteLength, 0);
   return {
-    files: files.map((file) => (file.path.startsWith("inputs/") ? { ...file, reuseIfUnchanged: true } : file)),
+    files: files.map((file) =>
+      /^(?:bots\/\.task-ag_[a-f0-9]{16}\/)?inputs\//.test(file.path) ? { ...file, reuseIfUnchanged: true } : file,
+    ),
     timeoutMs: recapTransferTimeout(bytes, timeoutMs),
   };
 }

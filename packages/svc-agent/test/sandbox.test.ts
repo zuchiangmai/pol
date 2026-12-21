@@ -1,8 +1,10 @@
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { promisify } from "node:util";
 import { zstdCompressSync } from "node:zlib";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Connection } from "@earendil-works/pi-env";
@@ -18,6 +20,7 @@ import {
   parseProxyTokens,
   STAGE_BASE64_CHUNK_BYTES,
 } from "../src/sandbox.ts";
+import { WorkspaceTransferServer } from "../src/workspace-transfer.ts";
 
 test("iron-proxy helpers block SSRF hosts, parse proxy tokens, and build sanitized env", () => {
   expect(isBlockedHost("127.0.0.1")).toBe(true);
@@ -290,6 +293,107 @@ test.each(["raw", "ndjson"])("workspace export preserves binary %s SSH output wi
     await sandbox.dispose?.();
   }
 });
+
+test("a scoped presentation transfers in one authenticated read and retries reuse only verified bytes", async () => {
+  const gate = new WorkspaceTransferServer();
+  const root = mkdtempSync(join(tmpdir(), "pol-stage-"));
+  const path = "bots/.task-ag_1234567890abcdef/inputs/deck.pptx";
+  const file = { path, bytes: randomBytes(28_223_123), reuseIfUnchanged: true };
+  const requests: Request[] = [];
+  let parts = 0;
+  const cancel = new AbortController();
+  let response: "original" | "corrupt" | "unavailable" | "cancel" = "original";
+  const server = createServer(async (req, res) => {
+    const request = new Request("http://localhost" + req.url, { headers: { authorization: req.headers.authorization ?? "" } });
+    requests.push(request);
+    if (response === "unavailable") {
+      res.writeHead(503).end();
+      return;
+    }
+    const reply = await gate.handle(request);
+    res.writeHead(reply.status);
+    res.end(response === "corrupt" ? Buffer.from("short") : Buffer.from(await reply.arrayBuffer()));
+  });
+  const sandbox = exeDevSandbox({
+    baseUrl: "https://exe.dev",
+    token: "exe1_stage_tok",
+    image: "exeuntu",
+    egress: "all",
+    fetcher: async (_, init) => {
+      const body = String(init?.body);
+      if (!body.startsWith("ssh ")) return new Response("ok", { headers: { "x-exe-exit": "0" } });
+      if (body.includes("dd of=")) {
+        parts++;
+        if (parts > 8) return new Response('{"exit_code":1}\n', { headers: { "content-type": "application/x-ndjson" } });
+      }
+      const script = body
+        .replace(/^ssh [a-z0-9-]+ '/, "")
+        .slice(0, -1)
+        .replace(/'"'"'/g, "'")
+        .replaceAll("/workspace", root);
+      init?.signal?.throwIfAborted();
+      const output = await promisify(execFile)("sh", ["-c", script], { env: { PATH: process.env.PATH } }).catch(() => undefined);
+      if (response === "cancel" && output?.stdout.trim() === "ready") cancel.abort();
+      return new Response(
+        [
+          JSON.stringify({ stdout: Buffer.from(output?.stdout ?? "").toString("base64") }),
+          JSON.stringify({ exit_code: output ? 0 : 1 }),
+        ].join("\n"),
+        { headers: { "content-type": "application/x-ndjson" } },
+      );
+    },
+  });
+  try {
+    await new Promise<void>((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("missing listener");
+    const pull = (bytes: Uint8Array) =>
+      gate.issueFilePull(
+        { jobId: "job", asker: "owner", owner: "owner", gateUrl: "http://127.0.0.1:" + address.port + "/pol-agent-gate" },
+        bytes,
+      );
+    const stage = () => sandbox.stageFiles?.("s-1", [file], 10000, undefined, undefined, pull);
+    await stage();
+    expect(parts).toBe(0);
+    expect(requests).toHaveLength(1);
+    const first = requests[0];
+    if (!first) throw new Error("missing transfer");
+    expect((await gate.handle(first)).status).toBe(401);
+    const destination = join(root, path);
+    expect(file.bytes.equals(readFileSync(destination))).toBe(true);
+    await stage();
+    expect(requests).toHaveLength(1);
+    writeFileSync(destination, "keep");
+    response = "corrupt";
+    await expect(stage()).rejects.toThrow();
+    expect(requests).toHaveLength(2);
+    const second = requests[1];
+    if (!second) throw new Error("missing retry");
+    expect((await gate.handle(second)).status).toBe(401);
+    expect(readFileSync(destination, "utf8")).toBe("keep");
+    expect(readdirSync(dirname(destination))).toEqual(["deck.pptx"]);
+    response = "unavailable";
+    const photo = { path: "inputs/photo.jpg", bytes: randomBytes(65000) };
+    await sandbox.stageFiles?.("s-1", [photo], 10000, undefined, undefined, pull);
+    expect(requests).toHaveLength(3);
+    expect(readFileSync(join(root, photo.path)).equals(photo.bytes)).toBe(true);
+    expect(parts).toBeGreaterThan(0);
+    const offline = vi.fn(pull);
+    const isolated = { path: "inputs/isolated.jpg", bytes: randomBytes(65000) };
+    await sandbox.stageFiles?.("offline", [isolated], 10000, undefined, false, offline);
+    expect(offline).not.toHaveBeenCalled();
+    expect(readFileSync(join(root, isolated.path)).equals(isolated.bytes)).toBe(true);
+    response = "cancel";
+    await expect(sandbox.stageFiles?.("s-1", [{ path, bytes: photo.bytes }], 10000, cancel.signal, undefined, pull)).rejects.toThrow();
+    expect(cancel.signal.aborted).toBe(true);
+    expect(readFileSync(destination, "utf8")).toBe("keep");
+    expect(readdirSync(dirname(destination))).toEqual(["deck.pptx"]);
+  } finally {
+    await sandbox.dispose?.();
+    server.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 20000);
 
 test("exeDevSandbox stageFiles chunks large inputs <= 36KB and exportWorkspace/importWorkspace round-trips .tar.zst archives", async () => {
   const vmRoot = mkdtempSync(join(tmpdir(), "pol-sbx-archive-"));
