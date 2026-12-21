@@ -459,7 +459,8 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
   const trigger = latest && parseEventJson(latest.data);
   const cityEditorial = trigger?.cityEditorial === true && trigger.manual === false;
   const delegated = detail.scope === "self" && trigger?.manual === true && typeof trigger.parentJob === "string" && !!trigger.parentJob;
-  if (delegated && trigger?.followUp === true && isPlainRecord(trigger.peerWork)) return [];
+  const delegatedFollowUp = delegated && trigger?.followUp === true;
+  if (delegatedFollowUp && isPlainRecord(trigger.peerWork)) return [];
   if (cityEditorial && detail.scope !== "self") return [];
   const verified = cityEditorial && !trigger.waitingFor && verifiedArticle(detail);
   const deliverables = cityEditorial ? detail.deliverables.filter((item) => verified && item.kind === "post_article") : detail.deliverables;
@@ -1109,21 +1110,23 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
     if (ev.kind === "error" && ev.seq !== terminalFailedSeq && !resumedSeqs.has(ev.seq)) {
       pendingAssistant = undefined;
       lastTurnAssistantText = undefined;
-      const payload = parseEventJson(ev.data);
-      const errMsg =
-        (typeof payload?.error === "string" && payload.error.trim()) ||
-        (typeof payload?.message === "string" && payload.message.trim()) ||
-        "Task failed.";
-      turns.push({
-        id: `status-error-${ev.seq}`,
-        kind: "status",
-        seq: ev.seq,
-        at: ev.at,
-        status: "failed",
-        message: errMsg,
-        historical: true,
-      });
-      sawAnyPromptOrTurn = true;
+      if (!delegatedFollowUp) {
+        const payload = parseEventJson(ev.data);
+        const errMsg =
+          (typeof payload?.error === "string" && payload.error.trim()) ||
+          (typeof payload?.message === "string" && payload.message.trim()) ||
+          "Task failed.";
+        turns.push({
+          id: `status-error-${ev.seq}`,
+          kind: "status",
+          seq: ev.seq,
+          at: ev.at,
+          status: "failed",
+          message: errMsg,
+          historical: true,
+        });
+        sawAnyPromptOrTurn = true;
+      }
     }
   }
 
@@ -1212,7 +1215,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
     });
   }
 
-  if (detail.state === "failed" || detail.state === "stopped") {
+  if (!delegatedFollowUp && (detail.state === "failed" || detail.state === "stopped")) {
     const failed = detail.state === "failed";
     const stopped = detail.stopReason || extractStoppedReason(detail.events);
     if (

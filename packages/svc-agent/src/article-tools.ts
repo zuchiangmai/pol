@@ -69,9 +69,11 @@ export async function readableDraft(
   return (
     !!source &&
     !!storage &&
-    recapStillPublic({ storage, city, now: now(), ...(is ? { is } : {}) }, source, child.state === "done" ? "history" : "delivery").catch(
-      () => false,
-    )
+    recapStillPublic(
+      { storage, city, now: now(), ...(is ? { is } : {}) },
+      source,
+      child.state === "done" ? "history" : personalArticle(store.recapTrigger(child.id))?.existingArticle ? "privateDraft" : "delivery",
+    ).catch(() => false)
   );
 }
 
@@ -157,17 +159,21 @@ export function articleTools(job: AgentJobRow, host: ArticleHost): Pick<ToolRunC
       const candidate = latest ? recapReferences(latest.source) : waitingFor;
       const currentStyledArticle = !article.keepOriginal && host.styles && (await host.styles.readStyledArticle());
       requireCurrent();
-      const articleStyles = useOpening && !currentStyledArticle ? owner.context?.articleStyles : undefined;
-      if (useOpening && currentStyledArticle) {
-        const prior = store.getJob(currentStyledArticle);
-        const trigger = prior && store.recapTrigger(prior.id);
+      const prior = currentStyledArticle ? store.getJob(currentStyledArticle) : undefined;
+      const activeStyled = prior && prior.state !== "failed" && prior.state !== "stopped" ? prior : undefined;
+      const articleStyles = useOpening && !activeStyled ? owner.context?.articleStyles : undefined;
+      if (useOpening && activeStyled) {
+        const trigger = store.recapTrigger(activeStyled.id);
         const target = asObject(JSON.parse(trigger ?? "null"))?.waitingFor;
         if (
-          prior &&
-          (store.recap(prior.id)?.id === selection || (candidate && RecapWait.is(target) && matchesRecap(candidate, target))) &&
+          (store.recap(activeStyled.id)?.id === selection || (candidate && RecapWait.is(target) && matchesRecap(candidate, target))) &&
           personalArticle(trigger)?.language === request.language
         )
-          return { job: prior.id, state: prior.state, ...(RecapWait.is(target) ? { waitingFor: target.status } : {}) };
+          return {
+            job: activeStyled.id,
+            state: activeStyled.state,
+            ...(RecapWait.is(target) ? { waitingFor: target.status } : {}),
+          };
       }
       const project = taskProject(job.clientId).projectId;
       const intent = { parentJob: job.id, requestSeq: turn?.promptSeq ?? job.submittedEventSeq };
@@ -203,7 +209,8 @@ export function articleTools(job: AgentJobRow, host: ArticleHost): Pick<ToolRunC
           asObject(JSON.parse(store.recapTrigger(h.job) ?? "null"))?.requestKey === requestKey,
       );
       if (resumed) return { job: resumed.job, state: resumed.state };
-      const retries =
+      const projectSuffix = project ? `-${project}` : "";
+      let retries =
         typeof selection === "string"
           ? history.filter(
               (h) =>
@@ -212,9 +219,21 @@ export function articleTools(job: AgentJobRow, host: ArticleHost): Pick<ToolRunC
                 store.getJob(h.job)?.clientId?.startsWith(`personal-${key}-`),
             ).length
           : 0;
-      const id = `personal-${key}-${retries}${project ? `-${project}` : ""}`;
-      const previous = store.findJobByClientId(city, job.asker, id);
-      if (previous && previous.owner === job.owner && previous.bot === bot && (waitingFor || store.recap(previous.id)?.id === selection))
+      let id = `personal-${key}-${retries}${projectSuffix}`;
+      let previous = store.findJobByClientId(city, job.asker, id);
+      while (previous && (previous.state === "failed" || previous.state === "stopped")) {
+        retries += 1;
+        id = `personal-${key}-${retries}${projectSuffix}`;
+        previous = store.findJobByClientId(city, job.asker, id);
+      }
+      if (
+        previous &&
+        previous.state !== "failed" &&
+        previous.state !== "stopped" &&
+        previous.owner === job.owner &&
+        previous.bot === bot &&
+        (waitingFor || store.recap(previous.id)?.id === selection)
+      )
         return {
           job: previous.id,
           state: previous.state,

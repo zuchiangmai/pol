@@ -1218,6 +1218,10 @@ function payloadFor(target: Target, raw: unknown, compatibility: boolean) {
       if (model === "claude-sonnet-5-5") body.thinking = { type: "between_tools" };
       if (model === "claude-haiku-5-5") body.thinking = { type: "disabled" };
     }
+    if (compatibility) {
+      delete body.thinking;
+      delete body.output_config;
+    }
     return body;
   }
   const deepSeek = provider === "deepseek";
@@ -1256,7 +1260,8 @@ function payloadFor(target: Target, raw: unknown, compatibility: boolean) {
   if (deepSeek && !req.think) body.thinking = { type: "disabled" };
   if (compatibility) {
     delete body.thinking;
-    if (req.think) delete body.reasoning_effort;
+    delete body.reasoning;
+    if (req.think || !deepSeek) delete body.reasoning_effort;
     else body.reasoning_effort = meta.thinkingLevelMap?.off ?? "low";
   }
   return body;
@@ -1373,7 +1378,11 @@ async function consumePiStream(target: Target, stream: AssistantMessageEventStre
   };
 }
 
-async function attemptPi(target: Target, compatibility = false): Promise<RoutedChatAnswer> {
+async function attemptPi(
+  target: Target,
+  compatibility = false,
+  attemptState?: { reasoning?: boolean; trace?: PiStreamTrace },
+): Promise<RoutedChatAnswer> {
   const { req, label, provider, model, api, baseUrl } = target;
   req.signal?.throwIfAborted();
   const meta = modelMetadata(target);
@@ -1397,6 +1406,7 @@ async function attemptPi(target: Target, compatibility = false): Promise<RoutedC
   const pending = req[pendingEvents];
   if (pending) pending.length = 0;
   const trace: PiStreamTrace = { api };
+  if (attemptState) attemptState.trace = trace;
   const stop = new AbortController();
   const signal = req.signal ? AbortSignal.any([req.signal, stop.signal]) : stop.signal;
   const idleTimeoutMs = req.idleTimeoutMs ?? target.idleTimeoutMs;
@@ -1407,6 +1417,9 @@ async function attemptPi(target: Target, compatibility = false): Promise<RoutedC
     timeoutMs: PI_STREAM_WALL_TIMEOUT_MS,
     onPayload(payload: unknown) {
       body = payloadFor(target, payload, compatibility);
+      if (attemptState) {
+        attemptState.reasoning = "thinking" in body || "reasoning" in body || "reasoning_effort" in body || "output_config" in body;
+      }
       return { ...body, stream: true };
     },
     onProviderStreamEvent(raw: unknown) {
@@ -1507,21 +1520,21 @@ async function attemptPi(target: Target, compatibility = false): Promise<RoutedC
 }
 
 async function routedProvider(target: Target) {
-  const { req, model, provider } = target;
+  const { req } = target;
   if (req.billing) target = { ...target, req: { ...req, billing: billingAttempt(req.billing) } };
+  const state: { reasoning?: boolean; trace?: PiStreamTrace } = {};
   try {
-    return await attemptPi(target);
+    return await attemptPi(target, false, state);
   } catch (err) {
-    if (!(err instanceof ProviderError) || err.status !== 400 || contextRejected(err)) throw err;
-    const retry =
-      provider === "deepseek"
-        ? /thinking|reasoning_effort/i.test(err.said)
-        : target.api === "anthropic-messages" &&
-          req.think &&
-          !/^claude-(sonnet|haiku|opus)-5-5$/.test(model) &&
-          (req.maxTokens ?? Infinity) >= 4096 &&
-          /thinking|budget_tokens/i.test(err.said);
-    if (!retry) throw err;
+    if (
+      !state.reasoning ||
+      state.trace?.visible ||
+      !(err instanceof ProviderError) ||
+      err.status !== 400 ||
+      contextRejected(err) ||
+      !/thinking|reasoning(?:_effort)?|budget_tokens|output_config/i.test(err.said)
+    )
+      throw err;
     return attemptPi(target, true);
   }
 }

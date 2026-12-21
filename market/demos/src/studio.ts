@@ -1,4 +1,14 @@
-import { type ActionOutcome, type AppCommandSummary, cell, deriveKept, draftSchedule, hashCommandInput, recapSource } from "@pol/app-kit";
+import {
+  type ActionOutcome,
+  type AppCommandSummary,
+  automaticArticle,
+  cell,
+  cityArticle,
+  deriveKept,
+  draftSchedule,
+  hashCommandInput,
+  recapSource,
+} from "@pol/app-kit";
 import { containsTelegramToken } from "@pol/contract/svc/telegram";
 import { sha256, toHex, utf8 } from "@pol/zu";
 import { type AdoptResult, adoptDeliverable, LOCAL_RECEIPTS_STORE_TYPE, parseStoredLocalReceipt } from "./adopt.ts";
@@ -926,12 +936,29 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   const canContinueTask = (task: DemosTaskDetail) =>
     canContinueProject(selectedProject(state.getSnapshot().learning, task.bot), jobGrants.get(task.job)?.projectId, task.job);
 
+  const pluginFreeRoutine = (task: DemosTaskDetail): boolean =>
+    !directChat(task) &&
+    (task.profile === "writing" ||
+      task.events.some((event) => {
+        if (event.kind !== "routine") return false;
+        const data = parseEventJson(event.data);
+        return Boolean(
+          recapSource(event.data) ||
+            automaticArticle(event.data) ||
+            cityArticle(event.data) ||
+            (isPlainRecord(data?.article) && isPlainRecord(data.waitingFor)),
+        );
+      }));
+
   const grantsNarrowed = (task: DemosTaskDetail): boolean => {
     const view = state.getSnapshot();
     const bot = view.bots.find((b) => b.id === task.bot);
     if (!bot || task.owner !== view.me || task.scope !== "self") return true;
     const saved = jobGrants.get(task.job);
-    if (!saved?.plugins) return bot.restored === true || bot.plugins.length > 0 || view.disabledPlugins.length > 0;
+    if (!saved?.plugins) {
+      if (pluginFreeRoutine(task)) return false;
+      return bot.restored === true || bot.plugins.length > 0 || view.disabledPlugins.length > 0;
+    }
     const allowed = resolveBotConnectedPlugins(bot, view.plugins, view.disabledPlugins);
     return saved.plugins.some((name) => !allowed.includes(name));
   };
@@ -2352,7 +2379,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const bot = state.getSnapshot().bots.find((b) => b.id === target.bot);
       if (!bot) return changedTask();
       const access = await chatAccess(fresh);
-      if (!access?.current() || !current() || separateAccess(target)) return changedGrants();
+      if (!access?.current() || !current() || separateAccess(target) || separateAccess(fresh)) return changedGrants();
       attempted = true;
       const res = await agent.call("say", { ...access.fields, job: target.job, text: `/resume ${input.seq}`, soul: bot.prompt.trim() });
       if (res.job !== target.job) return changedTask();
