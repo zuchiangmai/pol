@@ -1581,10 +1581,6 @@ export class AgentStore {
     return this.controls.events(jobId, request ? request.seq - 1 : 0);
   }
 
-  interruptedInputs(jobId: string, before: number) {
-    return this.controls.currentTurn(jobId).turn.filter((event) => event.seq < before && (event.kind === "user" || event.kind === "steer"));
-  }
-
   eventsAfter(jobId: string, after: number): AgentEventRow[] {
     return this.db.isOpen ? this.controls.events(jobId, after).map(publicEvent) : [];
   }

@@ -27,7 +27,10 @@ type Runtime = {
   registry: Registry;
   harness: Harness;
   config?: HarnessOptions;
-  interrupted: Map<string, { turn: string; seq: number | undefined; input: SubmissionRecord; foreground: boolean; blocked: boolean }>;
+  interrupted: Map<
+    string,
+    { turn: string; seq: number | undefined; input: SubmissionRecord; prior: SubmissionRecord[]; foreground: boolean; blocked: boolean }
+  >;
 };
 const terminal = (e: AgentEventRow) => e.kind === "done" || e.kind === "stopped" || e.kind === "error";
 const closing = new Map<string, Promise<unknown>>();
@@ -200,7 +203,32 @@ export class JobControls {
                   unbound.set(call.callId, call.tool);
                 }
               }
+              const prior: SubmissionRecord[] = [];
+              const first = meta.admission.first;
+              if (first === undefined) {
+                for (const event of events) {
+                  if (event.seq <= (last?.seq ?? 0) || event.seq >= (seq ?? 0) || (event.kind !== "steer" && event.kind !== "user"))
+                    continue;
+                  const previous = await storage.submissionByRequest(home, submissionKey(key, event.seq, "input"), ctx);
+                  if (previous?.type === "input") prior.push(previous);
+                }
+              } else if (first !== id) {
+                let cursor: Cursor | undefined;
+                do {
+                  const page = await storage.scanSubmissions({ conversationId: home, order: "descending" }, 64, cursor, ctx);
+                  for (const previous of page.items) {
+                    if (previous.id < first || previous.id >= id || previous.type !== "input") continue;
+                    if (!previous.requestId?.startsWith(`[${JSON.stringify(key)},`)) continue;
+                    const n = Number(previous.requestId.slice(JSON.stringify(key).length + 2, -1));
+                    if (Number.isSafeInteger(n) && n > 0 && n < (seq ?? Infinity) && previous.requestId === submissionKey(key, n, "input"))
+                      prior.push(previous);
+                  }
+                  cursor = (page.items.at(-1)?.id ?? 0) > first ? page.next : undefined;
+                } while (cursor);
+                prior.reverse();
+              }
               runtime.interrupted.set(key, {
+                prior,
                 turn: job.taskId,
                 seq,
                 input,
