@@ -1,5 +1,6 @@
 import type { MainProps, Source, SourceHook } from "@pol/ui";
 import { PageBar } from "@pol/ui-kit/page-bar";
+import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import type { BoardState } from "../model.ts";
 import { Agents, Costs } from "./agents.tsx";
@@ -72,23 +73,38 @@ export function Board({
   const [id, open] = useState(() => new URLSearchParams(sub.split("?")[1] ?? "").get("task") ?? "");
   const [busy, setBusy] = useState(false);
   const [notice, say] = useState("");
+  const [readFailed, setReadFailed] = useState(false);
+  const request = useRef(0);
   const running = useRef(false);
   const refresh = useCallback(async () => {
     if (running.current) return;
     running.current = true;
+    const id = ++request.current;
     try {
       const result = await commands.snapshot({ cityId: state.scope.split("/")[0] ?? "" });
-      if (!result.ok) say(result.error.messageKey);
+      if (id === request.current) setReadFailed(!result.ok);
+    } catch {
+      if (id === request.current) setReadFailed(true);
     } finally {
-      running.current = false;
+      if (id === request.current) running.current = false;
     }
   }, [commands, state.scope]);
   useEffect(() => {
-    if (!foreground) return;
+    if (!foreground || !state.waitingForWorkflow || readFailed) return;
+    const timer = setTimeout(() => setReadFailed(true), 25_000);
+    return () => clearTimeout(timer);
+  }, [foreground, state.waitingForWorkflow, readFailed]);
+  useEffect(() => {
+    setReadFailed(false);
+    if (!foreground || state.waitingForWorkflow) return;
     void refresh();
-    const timer = setInterval(() => void refresh(), POLL_MS);
-    return () => clearInterval(timer);
-  }, [foreground, refresh]);
+    const timer = setInterval(refresh, POLL_MS);
+    return () => {
+      ++request.current;
+      running.current = false;
+      clearInterval(timer);
+    };
+  }, [foreground, refresh, state.waitingForWorkflow]);
   const run: Panel["run"] = async (call, after) => {
     setBusy(true);
     say("");
@@ -103,24 +119,7 @@ export function Board({
       setBusy(false);
     }
   };
-  if (!board)
-    return (
-      <div className="cb cb-empty" role="status">
-        <p>{notice || state.error || t("Loading…")}</p>
-        {notice || state.error ? (
-          <button
-            type="button"
-            onClick={() => {
-              say("");
-              void refresh();
-            }}
-          >
-            {t("Try Again")}
-          </button>
-        ) : null}
-      </div>
-    );
-  const tasks = board.tasks.filter((task) => waiting(task) && (task.owner === board.me || !task.owner));
+  const tasks = board?.tasks.filter((task) => waiting(task) && (task.owner === board.me || !task.owner)) ?? [];
   const tabs = [
     ["inbox", t("Decisions")],
     ["work", t("Work")],
@@ -129,26 +128,24 @@ export function Board({
     ["agents", t("Agents")],
     ["costs", t("Costs")],
   ] as const;
-  const active = board.tasks.find((task) => task.id === id);
-  const panel: Panel = { board, t, go, commands, run, busy, readOnly };
-  return (
-    <div className="cb">
-      <nav className="cb-nav">
-        {tabs.map(([key, label]) => (
-          <button
-            type="button"
-            aria-pressed={key === tab}
-            key={key}
-            onClick={() => {
-              open("");
-              changeTab(key);
-              say("");
-            }}
-          >
-            {label}
-            {key === "inbox" && tasks.length ? <b>{tasks.length}</b> : null}
-          </button>
-        ))}
+  const navigation = (
+    <nav className="cb-nav">
+      {tabs.map(([key, label]) => (
+        <button
+          type="button"
+          aria-pressed={key === tab}
+          key={key}
+          onClick={() => {
+            open("");
+            changeTab(key);
+            say("");
+          }}
+        >
+          {label}
+          {key === "inbox" && tasks.length ? <b>{tasks.length}</b> : null}
+        </button>
+      ))}
+      {board && (
         <button
           className="cb-sync"
           type="button"
@@ -161,7 +158,38 @@ export function Board({
         >
           ↻
         </button>
-      </nav>
+      )}
+    </nav>
+  );
+  if (!board) {
+    return (
+      <div className="cb">
+        {navigation}
+        {readFailed ? (
+          <div className="cb-empty" role="status">
+            <p>{t("Couldn’t open City Board. Try again.")}</p>
+            <button
+              type="button"
+              onClick={() => {
+                setReadFailed(false);
+                if (state.waitingForWorkflow) void commands.snapshot({ cityId: state.scope.split("/")[0] ?? "" }).catch(() => undefined);
+                else void refresh();
+              }}
+            >
+              {t("Try Again")}
+            </button>
+          </div>
+        ) : (
+          <SectionSkeleton variant="cards" label={t("Loading…")} />
+        )}
+      </div>
+    );
+  }
+  const active = board.tasks.find((task) => task.id === id);
+  const panel: Panel = { board, t, go, commands, run, busy, readOnly };
+  return (
+    <div className="cb">
+      {navigation}
       {notice ? (
         <div role="alert" className="cb-notice">
           {notice}

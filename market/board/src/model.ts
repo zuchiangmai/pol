@@ -7,6 +7,7 @@ export type BoardContext = AppContext<"city" | "random", "svc.workflow">;
 export interface BoardState {
   readonly scope: string;
   readonly board?: BoardSnapshot;
+  readonly waitingForWorkflow?: boolean;
   readonly error?: string;
 }
 interface BoardModel {
@@ -26,14 +27,15 @@ function scopeOf(ctx: BoardContext) {
 }
 
 export function boardModel(ctx: BoardContext): BoardModel {
-  const state = cell<BoardState>({ scope: scopeOf(ctx) });
+  const empty = (scope: string): BoardState => (scope && !ctx["svc.workflow"] ? { scope, waitingForWorkflow: true } : { scope });
+  const state = cell<BoardState>(empty(scopeOf(ctx)));
   let generation = 0;
   let sequence = 0;
   let applied = 0;
   let live = true;
   function disconnect() {
     generation++;
-    state.set({ scope: live ? scopeOf(ctx) : "" });
+    state.set(empty(live ? scopeOf(ctx) : ""));
   }
   const commands = boardCommands({
     async execute(action, requestId, cityId) {
@@ -42,8 +44,8 @@ export function boardModel(ctx: BoardContext): BoardModel {
       if (action && ctx.city.now().closed !== undefined) return refused("forbidden", "The city is closed.");
       const service = ctx["svc.workflow"];
       if (!service) {
-        state.set({ scope, error: "City Board is offline." });
-        return refused("offline", "City Board is offline.");
+        if (!action) void ctx.city.refresh({ force: true }).catch(() => undefined);
+        return refused("offline", "Couldn’t open City Board. Try again.");
       }
       const token = generation;
       const current = () => live && generation === token && scope === scopeOf(ctx);

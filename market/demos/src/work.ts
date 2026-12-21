@@ -208,7 +208,7 @@ function publicOnly(skill: PrivateSkill) {
 }
 
 export function createWork(
-  ctx: Pick<DemosCtx, "svc.workflow" | "data" | "random">,
+  ctx: Pick<DemosCtx, "svc.workflow" | "data" | "random" | "city">,
   snapshot: () => DemosSnapshot,
   ready: () => Promise<void>,
 ) {
@@ -304,7 +304,10 @@ export function createWork(
     const { me, city, cityClosed, canManageCity } = snapshot();
     if (!city || !me || cityClosed || !canManageCity) return forbidden();
     const service = ctx["svc.workflow"];
-    if (!service) return offline();
+    if (!service) {
+      if (!action) void ctx.city.refresh({ force: true }).catch(() => undefined);
+      return offline();
+    }
     try {
       const { board } = action
         ? await service.call("act", { ...action, requestId: requestId ?? hexId(ctx.random.bytes(16)) })

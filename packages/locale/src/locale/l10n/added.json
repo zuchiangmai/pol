@@ -20462,6 +20462,9 @@
   "kiln": [],
   "board": [
     {
+      "s": "Couldn’t open City Board. Try again."
+    },
+    {
       "s": "Approve Limits and Access"
     },
     {
