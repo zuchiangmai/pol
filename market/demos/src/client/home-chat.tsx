@@ -14,7 +14,7 @@ import {
   useState,
 } from "react";
 import { resumeAgentInput } from "../agent-events.ts";
-import { appAccess, editorialEvent, pendingInputs, projectChat } from "../chat.ts";
+import { appAccess, delegatedJobs, editorialEvent, pendingInputs, projectChat } from "../chat.ts";
 import { isGardenSite } from "../garden.ts";
 import {
   type AdoptTarget,
@@ -30,11 +30,12 @@ import {
   extractErrorEventText,
   isAiQuotaText,
   isMissingAiKeyText,
+  isPlainRecord,
   parseBodyJson,
   previewDeliverable,
 } from "../model.ts";
 import { recoveryFor } from "../recovery.ts";
-import { parseEventJson, resolveLiveActivityStatus } from "../turns.ts";
+import { parseEventJson, projectHomeTurns, resolveLiveActivityStatus } from "../turns.ts";
 import { AccessCard } from "./access-card.tsx";
 import { useActionDraft } from "./action-drafts.tsx";
 import { ActionCard, ActionReceipt, ReviewValue } from "./action-review.tsx";
@@ -635,13 +636,41 @@ export function HomeChatStage({
     }
   };
 
+  const runningChild = useMemo(() => {
+    if (isRunning || !activeForCurrentBot) return undefined;
+    const linked = [...delegatedJobs(activeForCurrentBot)].reverse();
+    if (!linked.length) return undefined;
+    for (const id of linked) {
+      const child = snap.libraryTasks.find(
+        (task) =>
+          task.job === id &&
+          task.owner === activeForCurrentBot.owner &&
+          task.bot === activeForCurrentBot.bot &&
+          task.scope === activeForCurrentBot.scope &&
+          !task.accessError &&
+          (task.state === "queued" || task.state === "running"),
+      );
+      if (!child) continue;
+      const latestRoutine = child.events.findLast((event) => event.kind === "routine");
+      const trigger = latestRoutine && parseEventJson(latestRoutine.data);
+      if (isPlainRecord(trigger?.peerWork) || turns.some((turn) => turn.kind === "collaboration" && turn.child === child.job)) continue;
+      if (child.state === "queued" && isPlainRecord(trigger?.waitingFor)) continue;
+      return child;
+    }
+    return undefined;
+  }, [isRunning, activeForCurrentBot, snap.libraryTasks, turns]);
+  const activityTask = isRunning ? activeForCurrentBot : runningChild;
   const hasStreamingAssistant = turns.some((turn) => turn.kind === "assistant" && turn.streaming);
   const liveActivity = useMemo(
     () =>
-      isRunning && (activeForCurrentBot.state === "queued" || (!activeForCurrentBot.draftText && !hasStreamingAssistant))
-        ? resolveLiveActivityStatus(activeForCurrentBot, turns)
-        : undefined,
-    [isRunning, activeForCurrentBot, hasStreamingAssistant, turns],
+      isRunning
+        ? activeForCurrentBot.state === "queued" || (!activeForCurrentBot.draftText && !hasStreamingAssistant)
+          ? resolveLiveActivityStatus(activeForCurrentBot, turns)
+          : undefined
+        : runningChild
+          ? resolveLiveActivityStatus(runningChild, projectHomeTurns(runningChild))
+          : undefined,
+    [isRunning, activeForCurrentBot, hasStreamingAssistant, turns, runningChild],
   );
 
   const working =
@@ -664,7 +693,7 @@ export function HomeChatStage({
         className="dm-thinking-row"
         data-tone={activeTone}
         data-visual={liveActivity.visual}
-        data-state={activeForCurrentBot?.state}
+        data-state={activityTask?.state}
         aria-live="polite"
       >
         {liveActivity.visual === "bot" ? (

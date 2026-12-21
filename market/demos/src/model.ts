@@ -496,6 +496,7 @@ export interface DemosTaskSummary {
 
 export interface DemosTaskDetail {
   readonly accessError?: boolean;
+  readonly profile?: string;
   readonly timing?: { readonly turn: string; readonly seq: number; readonly acceptedMs: number; readonly snapshotMs: number };
   readonly postDraftId?: string;
   readonly job: string;

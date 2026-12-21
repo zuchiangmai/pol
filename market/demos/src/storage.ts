@@ -227,6 +227,7 @@ export function taskFields(input: Readonly<Record<string, unknown>>, cityDid: st
   const scope: DemosScope =
     input.scope === "self" || (input.scope === undefined && owner && cityDid && owner !== cityDid) ? "self" : (existing?.scope ?? "city");
   const role: AgentRoleId = isAgentRole(input.role) ? input.role : (existing?.role ?? "general");
+  const profile = typeof input.profile === "string" && input.profile.trim() ? input.profile.trim() : existing?.profile;
   const bot = inferBotIdForTask(role, typeof input.bot === "string" ? input.bot : existing?.bot);
   const state = typeof input.state === "string" ? input.state : "done";
   const pending = state === "waiting_approval" ? parsePending(input.pending) : undefined;
@@ -235,6 +236,7 @@ export function taskFields(input: Readonly<Record<string, unknown>>, cityDid: st
     owner,
     scope,
     role,
+    ...(profile ? { profile } : {}),
     bot,
     state,
     steps: Number(input.steps ?? existing?.steps ?? 0),

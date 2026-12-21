@@ -315,7 +315,7 @@ describe("CityServiceHub unified vault & multi-provider failover", () => {
     }
   });
 
-  test("sends DeepSeek user_id and retries with reasoning_effort=low on 400", async () => {
+  test("sends DeepSeek user_id and retries without thinking or reasoning_effort on 400", async () => {
     const root = makeTempDir();
     const bodies: Array<Record<string, unknown>> = [];
     const fakeFetch: typeof fetch = async (_input, init) => {
@@ -348,7 +348,8 @@ describe("CityServiceHub unified vault & multi-provider failover", () => {
     expect(bodies[0]?.user).toBeUndefined();
     expect(bodies[0]?.thinking).toEqual({ type: "disabled" });
     expect(bodies[1]?.user_id).toBe("anon-hash-1");
-    expect(bodies[1]?.reasoning_effort).toBe("low");
+    expect(bodies[1]?.thinking).toBeUndefined();
+    expect(bodies[1]?.reasoning_effort).toBeUndefined();
   });
 
   test("supports custom OpenAI-compatible endpoints persisted in routes without exposing raw keys", async () => {
@@ -2409,5 +2410,116 @@ describe("vision slot fallback for image-bearing non-vision turns", () => {
       issue: { kind: "images" },
     });
     expect(calls).toEqual(["openai/gpt-oss-120b"]);
+  });
+
+  test("writing slot retries once without reasoning fields when OpenRouter or an OpenAI-compatible endpoint rejects reasoning with 400", async () => {
+    const orBodies: Array<Record<string, unknown>> = [];
+    const orHub = new CityServiceHub({
+      root: makeTempDir(),
+      city: "did:zu:testcity",
+      env: { OPENROUTER_API_KEY: "or-key" },
+      fetcher: async (_input, init) => {
+        const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        orBodies.push(body);
+        if (orBodies.length === 1) {
+          return Response.json({ error: { message: "Provider returned error: reasoning is not supported" } }, { status: 400 });
+        }
+        return okReply("google/gemini-4-neon", "OpenRouter recap ok");
+      },
+    });
+    orHub.saveRoutes({
+      ...defaultCityRoutes(),
+      ai: {
+        main: { provider: "openrouter", model: "google/gemini-4-neon", zdr: true },
+        writing: { provider: "openrouter", model: "google/gemini-4-neon", zdr: true },
+        fallbacks: [],
+      },
+    });
+
+    const orAns = await orHub.chat({
+      slot: "writing",
+      think: true,
+      messages: [{ role: "user", content: "Draft event recap" }],
+    });
+    expect(orAns.text).toBe("OpenRouter recap ok");
+    expect(orBodies).toHaveLength(2);
+    expect(orBodies[0]?.reasoning).toEqual({ effort: "medium" });
+    expect(orBodies[1]?.reasoning).toBeUndefined();
+    expect(orBodies[1]?.reasoning_effort).toBeUndefined();
+    expect(orBodies[1]?.thinking).toBeUndefined();
+
+    const compatBodies: Array<Record<string, unknown>> = [];
+    const compatHub = new CityServiceHub({
+      root: makeTempDir(),
+      city: "did:zu:testcity",
+      env: { GEMINI_API_KEY: "gm-key" },
+      fetcher: async (_input, init) => {
+        const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        compatBodies.push(body);
+        if (compatBodies.length % 2 === 1) {
+          return Response.json({ error: { message: "Invalid parameter: reasoning_effort is not supported" } }, { status: 400 });
+        }
+        return okReply("gemini-4-neon", "OpenAI-compat recap ok");
+      },
+    });
+    compatHub.saveRoutes({
+      ...defaultCityRoutes(),
+      ai: {
+        main: { provider: "gemini", model: "gemini-4-neon" },
+        writing: { provider: "gemini", model: "gemini-4-neon" },
+        fallbacks: [],
+      },
+    });
+
+    const compatWriting = await compatHub.chat({
+      slot: "writing",
+      think: true,
+      messages: [{ role: "user", content: "Draft event recap" }],
+    });
+    expect(compatWriting.text).toBe("OpenAI-compat recap ok");
+    expect(compatBodies).toHaveLength(2);
+    expect(compatBodies[0]?.reasoning_effort).toBe("medium");
+    expect(compatBodies[1]?.reasoning_effort).toBeUndefined();
+    expect(compatBodies[1]?.reasoning).toBeUndefined();
+
+    const compatNoThink = await compatHub.chat({
+      slot: "assistant",
+      think: false,
+      messages: [{ role: "user", content: "Quick reply" }],
+    });
+    expect(compatNoThink.text).toBe("OpenAI-compat recap ok");
+    expect(compatBodies).toHaveLength(4);
+    expect(compatBodies[2]?.reasoning_effort).toBe("low");
+    expect(compatBodies[3]?.reasoning_effort).toBeUndefined();
+
+    const anthropicBodies: Array<Record<string, unknown>> = [];
+    const anthropicAns = await callAnthropic({
+      baseUrl: "https://api.anthropic.com",
+      model: "claude-sonnet-5-5",
+      key: "ant-key",
+      timeoutMs: 5_000,
+      fetcher: async (_url, init) => {
+        anthropicBodies.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+        if (anthropicBodies.length === 1) {
+          return Response.json({ error: { message: "output_config is not supported" } }, { status: 400 });
+        }
+        return Response.json({
+          model: "claude-sonnet-5-5",
+          stop_reason: "end_turn",
+          usage: { input_tokens: 10, output_tokens: 4 },
+          content: [{ type: "text", text: "Anthropic 5.5 ok" }],
+        });
+      },
+      req: {
+        think: false,
+        messages: [{ role: "user", content: "Check adaptive compatibility" }],
+      },
+    });
+    expect(anthropicAns.text).toBe("Anthropic 5.5 ok");
+    expect(anthropicBodies).toHaveLength(2);
+    expect(anthropicBodies[0]?.output_config).toEqual({ effort: "low" });
+    expect(anthropicBodies[0]?.thinking).toEqual({ type: "between_tools" });
+    expect(anthropicBodies[1]?.output_config).toBeUndefined();
+    expect(anthropicBodies[1]?.thinking).toBeUndefined();
   });
 });

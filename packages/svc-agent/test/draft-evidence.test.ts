@@ -1,9 +1,40 @@
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { AssistantEntry, ToolResultEntry } from "@earendil-works/pi-durable";
-import { expect, test } from "vitest";
+import { transcriptBytes } from "@pol/app-kit";
+import { deliver, Storage, staticKeys } from "@pol/host";
+import { KeyState, memoryQuota } from "@pol/svc-kit";
+import {
+  bodyCid,
+  Cid,
+  createGenesis,
+  nextAt,
+  RAW,
+  randomRotationSecret,
+  randomSecretKey,
+  recordCid,
+  resolvePath,
+  rotationKey,
+  secretKeySigner,
+  signRecord,
+  sortPrev,
+  toHex,
+  type ValueMap,
+} from "@pol/zu";
+import { expect, test, vi } from "vitest";
+import { agentMeter, agentProvider, Config } from "../src/agent.ts";
+import { articleHarnessAccess, articleTools, readableDraft } from "../src/article-tools.ts";
+import { HostAttachmentStore } from "../src/deck-audio.ts";
+import { delegatedUpdate } from "../src/delegation.ts";
 import { AgentInterruption } from "../src/interruption.ts";
 import { PolSessionMetaDoc } from "../src/pi-extensions.ts";
+import * as recaps from "../src/recap-sources.ts";
+import { personalArticle } from "../src/recap-tracks.ts";
 import { AgentStore } from "../src/store.ts";
+import { ToolRegistry } from "../src/tools.ts";
+import { SAMPLE_M4A } from "./fixtures/event-media.ts";
 
 const title = "How we keep our balance";
 const body = {
@@ -207,4 +238,397 @@ test("a late visibility check cannot attach a new manuscript to an earlier notif
     return true;
   });
   expect(report).toEqual({ job: id, unavailable: true });
+});
+
+test("retrying after a failed styled Recap or failed waitingFor Recap spawns a new queued job with articleStyles", async ({
+  onTestFinished,
+}) => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-recap-retry-"));
+  const storage = new Storage(dir);
+  const store = await AgentStore.open(":memory:");
+  const cfg = Config({});
+  const { meter } = memoryQuota(() => 500_000).register(agentMeter(cfg));
+  const { runner } = agentProvider({
+    config: cfg,
+    city: "city",
+    store,
+    storage,
+    meter,
+    tools: new ToolRegistry(),
+    keys: new KeyState("mock"),
+    completer: { provider: "Mock", model: "test", chat: async () => ({ text: "ok", model: "test", tokens: 1, cut: false }) },
+    getSandbox: () => undefined,
+    is: (asker) => asker === "owner",
+  });
+  onTestFinished(async () => {
+    runner.dispose();
+    await store.close();
+    storage.close();
+    rmSync(dir, { recursive: true, force: true });
+    vi.restoreAllMocks();
+  });
+
+  vi.spyOn(recaps, "recapVersion").mockReturnValue("v1");
+  const parent = store.createJob({
+    city: "city",
+    asker: "owner",
+    owner: "owner",
+    bot: "pol",
+    ask: "Draft recap",
+    slot: "assistant",
+    think: false,
+    plugins: ["archive", "post"],
+    now: 1,
+  }).job;
+  store.updateJob(parent.id, { state: "running", updatedAt: 2 });
+  const convId = await store.homeConversation(parent.id);
+  const styles = articleHarnessAccess(store.runtime.harness, convId);
+  let promptSeq = 1;
+  const tools = articleTools(parent, {
+    city: "city",
+    store,
+    storage,
+    attachments: new HostAttachmentStore(),
+    start: runner.start.bind(runner),
+    isCoordinator: (asker) => asker === "owner",
+    canUseChatMemory: () => true,
+    canRead: async () => true,
+    source: () => ({ directOwnerTurn: true, promptSeq, context: { articleStyles: ["headings"] } }),
+    foreground: true,
+    signal: undefined,
+    styles,
+  });
+
+  const onArticle = tools.onArticle;
+  if (!onArticle) throw new Error("Missing onArticle");
+  const selection = "e".repeat(32);
+  const recapSource = {
+    id: selection,
+    event: "city~talk",
+    from: ["city~audio"],
+    recording: "audio-cid",
+    transcript: "transcript-cid",
+    reviewOnly: true,
+    pictures: [],
+  };
+  const preparedRecap = {
+    source: recapSource,
+    version: "v1",
+    published: false,
+    title: "Talk",
+    material: "audio",
+    attempt: 0,
+    attachments: [],
+  };
+  const first = await onArticle(
+    selection,
+    { brief: "Write recap", allowTranscriptOnly: false, language: "en", subtitleLanguages: [] },
+    async () => preparedRecap,
+  );
+  expect(first.state).toBe("queued");
+  expect(await styles?.readStyledArticle()).toBe(first.job);
+  expect(personalArticle(store.recapTrigger(first.job))?.articleStyles).toEqual(["headings"]);
+
+  store.finishJob(first.job, { state: "failed", word: "busy", error: "OpenRouter failed (400)", kind: "provider" }, 4);
+  promptSeq = 2;
+  const second = await onArticle(
+    selection,
+    { brief: "Write recap", allowTranscriptOnly: false, language: "en", subtitleLanguages: [] },
+    async () => preparedRecap,
+  );
+  expect(second.job).not.toBe(first.job);
+  expect(second.state).toBe("queued");
+  expect(await styles?.readStyledArticle()).toBe(second.job);
+  expect(personalArticle(store.recapTrigger(second.job))?.articleStyles).toEqual(["headings"]);
+
+  const waitTarget = { event: "city~upcoming", status: "missing_recording" as const };
+  const waitFirst = await onArticle(waitTarget, {
+    brief: "Draft when uploaded",
+    allowTranscriptOnly: false,
+    language: "en",
+    subtitleLanguages: [],
+  });
+  expect(waitFirst).toMatchObject({ state: "queued", waitingFor: "missing_recording" });
+  store.finishJob(waitFirst.job, { state: "failed", word: "busy", error: "The assistant took too long to connect. Try again." }, 5);
+
+  const waitRetry = await onArticle(waitTarget, {
+    brief: "Draft when uploaded",
+    allowTranscriptOnly: false,
+    language: "en",
+    subtitleLanguages: [],
+  });
+  expect(waitRetry.job).not.toBe(waitFirst.job);
+  expect(waitRetry).toMatchObject({ state: "queued", waitingFor: "missing_recording" });
+});
+
+test("followDelegations and delegatedUpdate preserve failed state and sanitized reason for existingArticle and waitingFor step-0 failures, and standalone resume keeps foreground false", async ({
+  onTestFinished,
+}) => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-recap-delegation-"));
+  let nowMs = 1_797_050_000_000;
+  const storage = new Storage(dir, { now: () => nowMs });
+  const store = await AgentStore.open(":memory:");
+  const citySigner = secretKeySigner(randomSecretKey());
+  const hostSigner = secretKeySigner(randomSecretKey());
+  const { did: CITY } = await createGenesis({
+    rotation: rotationKey("p256", randomRotationSecret("p256")),
+    zuKeys: [citySigner.pub],
+  });
+  const { did: OWNER } = await createGenesis({
+    rotation: rotationKey("p256", randomRotationSecret("p256")),
+    zuKeys: [hostSigner.pub],
+  });
+  const resolver = staticKeys({ [CITY]: [citySigner.pub], [OWNER]: [hostSigner.pub] });
+  const writeRawBlob = (bytes: Uint8Array) => {
+    const cid = Cid.of(RAW, bytes);
+    const target = join(dir, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString());
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(`${target}.tmp`, bytes);
+    renameSync(`${target}.tmp`, target);
+    return { cid: cid.toString(), size: bytes.byteLength };
+  };
+  const put = async (by: string, signer: ReturnType<typeof secretKeySigner>, type: string, key: string, recBody: ValueMap) => {
+    const held = storage.existing(by)?.atPath(type, key) ?? [];
+    const { current } = resolvePath(held, storage.lookup);
+    const prev = sortPrev(current.map((r) => r.cid));
+    const last = held.reduce((m, r) => Math.max(m, Number(r.header.at)), Number.NEGATIVE_INFINITY);
+    const bCid = bodyCid(recBody);
+    nowMs += 10;
+    const signed = await signRecord(
+      {
+        by,
+        to: CITY,
+        type,
+        key,
+        at: nextAt(
+          nowMs,
+          current.map((r) => r.header.at),
+          Number.isFinite(last) ? last : undefined,
+        ),
+        ...(prev.length > 0 ? { prev } : {}),
+        body: bCid,
+      },
+      signer,
+    );
+    const cid = recordCid(signed);
+    const res = await deliver({ storage, keys: resolver }, { recs: [signed], blocks: { [bCid.toString()]: recBody } });
+    expect(res[cid.toString()]).toBe("ok");
+  };
+  const is = (_did: string | undefined, who: import("@pol/svc-kit").Who) => who === "resident" || who === "coordinator" || who === "anyone";
+
+  const cfg = Config({});
+  const { meter } = memoryQuota(() => 500_000).register(agentMeter(cfg));
+  let failNextModelCall = false;
+  const { runner } = agentProvider({
+    config: cfg,
+    city: CITY,
+    store,
+    storage,
+    meter,
+    tools: new ToolRegistry(),
+    keys: new KeyState("mock"),
+    completer: {
+      provider: "Mock",
+      model: "test",
+      chat: async () => {
+        if (failNextModelCall) {
+          failNextModelCall = false;
+          throw new Error("Temporary upstream timeout");
+        }
+        return { text: "Resumed ok", model: "test", tokens: 5, cut: false };
+      },
+    },
+    getSandbox: () => undefined,
+    is,
+  });
+  onTestFinished(async () => {
+    runner.dispose();
+    await store.close();
+    storage.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const evRef = `${OWNER}~published-talk`;
+  await put(OWNER, hostSigner, "ev/event", "published-talk", {
+    title: "Published Workshop",
+    about: "",
+    place: "Hall",
+    start: nowMs - 3_600_000,
+    end: nowMs - 600_000,
+  });
+  const audio = writeRawBlob(SAMPLE_M4A);
+  const tr = writeRawBlob(transcriptBytes({ segs: [{ t: 0, d: 8_000, sp: "1", text: "Measured clock drift." }] }));
+  const takeRef = `${CITY}~venue-take`;
+  await put(CITY, citySigner, "tape/take", "venue-take", {
+    event: evRef,
+    title: "Published Workshop",
+    start: nowMs - 3_600_000,
+    end: nowMs - 3_592_000,
+    text: { file: tr.cid, size: tr.size },
+    parts: [{ n: 0, file: audio.cid, mime: "audio/mp4", size: audio.size, dur: 8_000, t0: 0, lv: "5" }],
+  });
+  const articleFile = writeRawBlob(
+    new TextEncoder().encode(
+      JSON.stringify({
+        lang: "en",
+        title: "Existing Recap",
+        lead: "Already published.",
+        sections: [{ title: "Drift", t: 0, paragraphs: [{ text: "Measured clock drift." }] }],
+      }),
+    ),
+  );
+  await put(OWNER, hostSigner, "arc/article", "recap-existing:en", {
+    kind: "recap",
+    work: "recap-existing",
+    event: evRef,
+    from: [takeRef],
+    lang: "en",
+    title: "Existing Recap",
+    file: articleFile.cid,
+    size: articleFile.size,
+  });
+
+  const materials = await recaps.eventMaterials({ city: CITY, storage, now: nowMs, is }, { event: evRef, privateDraft: true });
+  const prepared = await materials.prepare?.(true);
+  if (!prepared) throw new Error("Expected privateDraft recap source for published event");
+  expect(prepared.published).toBe(true);
+  expect(await recaps.recapStillPublic({ city: CITY, storage, now: nowMs, is }, prepared.source, "delivery")).toBe(false);
+  expect(await recaps.recapStillPublic({ city: CITY, storage, now: nowMs, is }, prepared.source, "privateDraft")).toBe(true);
+
+  const parent = store.createJob({
+    city: CITY,
+    asker: OWNER,
+    owner: OWNER,
+    bot: "pol",
+    ask: "Draft recap",
+    slot: "assistant",
+    think: false,
+    plugins: ["archive", "post"],
+    now: 1,
+  }).job;
+  store.appendEvent(parent.id, "user", { text: "Draft recap" }, 1);
+  store.finishJob(parent.id, { state: "done", steps: 1, tokens: 10, verified: true }, 2, { text: "Started." });
+
+  const existingChild = store.createJob({
+    city: CITY,
+    asker: OWNER,
+    owner: OWNER,
+    bot: "pol",
+    role: "editor",
+    profile: "writing",
+    ask: "Brief",
+    slot: "writing",
+    think: true,
+    now: 2,
+  }).job;
+  store.appendEvent(
+    existingChild.id,
+    "routine",
+    {
+      parentJob: parent.id,
+      manual: true,
+      followUp: true,
+      recap: prepared.source,
+      article: { language: "en", subtitleLanguages: [], existingArticle: true },
+    },
+    3,
+  );
+  const timeoutError = "The assistant took too long to connect. Try again.";
+  store.finishJob(existingChild.id, { state: "failed", word: "busy", error: timeoutError }, 4);
+
+  expect(await readableDraft(store.getJob(existingChild.id)!, store, storage, CITY, () => nowMs, is)).toBe(true);
+  const existingUpdate = await delegatedUpdate(
+    store,
+    store.getJob(parent.id)!,
+    { job: existingChild.id, seq: store.maxEventSeq(existingChild.id) },
+    (child) => readableDraft(child, store, storage, CITY, () => nowMs, is),
+  );
+  expect(existingUpdate).toMatchObject({
+    job: existingChild.id,
+    state: "failed",
+    reason: timeoutError,
+    stepCount: 0,
+    articleCount: 0,
+  });
+
+  await runner.drain();
+  store.finishJob(parent.id, { state: "done", steps: 1, tokens: 10, verified: true }, 5, { text: "Checked." });
+  const waitingChild = store.createJob({
+    city: CITY,
+    asker: OWNER,
+    owner: OWNER,
+    bot: "pol",
+    role: "editor",
+    profile: "writing",
+    ask: "Brief",
+    slot: "writing",
+    think: true,
+    now: 6,
+  }).job;
+  store.appendEvent(
+    waitingChild.id,
+    "routine",
+    {
+      parentJob: parent.id,
+      manual: true,
+      followUp: true,
+      waitingFor: { event: evRef, status: "missing_recording" },
+      article: { language: "en", subtitleLanguages: [] },
+    },
+    7,
+  );
+  store.finishJob(waitingChild.id, { state: "failed", word: "busy", error: timeoutError }, 8);
+  const delegationEvents = store
+    .eventsAfter(parent.id, 0)
+    .filter((e) => e.kind === "delegation")
+    .map((e) => JSON.parse(e.data).delegation);
+  expect(delegationEvents.at(-1)).toEqual({ job: waitingChild.id, seq: store.maxEventSeq(waitingChild.id) });
+
+  const waitingUpdate = await delegatedUpdate(
+    store,
+    store.getJob(parent.id)!,
+    { job: waitingChild.id, seq: store.maxEventSeq(waitingChild.id) },
+    (child) => readableDraft(child, store, storage, CITY, () => nowMs, is),
+  );
+  expect(waitingUpdate).toEqual({
+    job: waitingChild.id,
+    state: "failed",
+    reason: timeoutError,
+    unavailable: true,
+  });
+  await runner.drain();
+
+  failNextModelCall = true;
+  const standalone = runner.start(
+    OWNER,
+    {
+      id: "auto-standalone-1",
+      owner: OWNER,
+      bot: "pol",
+      continueBot: false,
+      role: "general",
+      plugins: [],
+      ask: "Prepare standalone routine summary.",
+    },
+    {
+      kind: "routine",
+      eventPayload: {
+        routineId: "rt-standalone",
+        name: "Daily summary",
+        triggerKind: "schedule",
+      },
+      incrementUnreadOnDone: true,
+    },
+  );
+  await runner.drain();
+  expect(store.getJob(standalone.job)?.state).toBe("failed");
+  expect(store.hasBackgroundOrigin(standalone.job)).toBe(true);
+  const failSeq = store.maxEventSeq(standalone.job);
+  runner.say(OWNER, standalone.job, `/resume ${failSeq}`);
+  await runner.drain();
+  expect(store.getJob(standalone.job)?.state).toBe("done");
+  const standaloneConv = await store.homeConversation(standalone.job);
+  expect(standaloneConv).toBeDefined();
+  const meta = standaloneConv ? await store.runtime.harness.snapshot(PolSessionMetaDoc, standaloneConv, BACKGROUND_CONTEXT) : undefined;
+  expect(meta?.foreground).toBe(false);
 });

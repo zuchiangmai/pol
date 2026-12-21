@@ -210,7 +210,9 @@ export async function delegatedUpdate(
   if (child.state === "queued") return { ...state, waitingFor: link.waiting };
   if (link.article) {
     const draft = await store.readDraft(parent, child.id);
-    if (!draft || !(await readable(child)) || !current()) return { job: child.id, unavailable: true };
+    const ok = !!draft && (await readable(child));
+    if (!current()) return { job: child.id, unavailable: true };
+    if (!ok) return child.state !== "done" ? { ...state, unavailable: true } : { job: child.id, unavailable: true };
     return { ...state, ...draft.status, draft: draft.text };
   }
   const work = assignment(store, child);

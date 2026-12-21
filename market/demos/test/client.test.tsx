@@ -3596,3 +3596,123 @@ test("chat accepts rapid pastes and dropped files, preserves text and sends only
     device.dispose();
   }
 });
+
+test("HomeChatStage renders live background child Recap writing activity while parent chat is done", async () => {
+  await applyLanguages(["en"]);
+  const parentJob = "chat-parent";
+  const childJob = "recap-child";
+  let childState = "queued";
+  let childEvents: Array<{ seq: number; at: number; kind: string; data: string }> = [
+    { seq: 1, at: NOW + 2, kind: "user", data: JSON.stringify({ text: "Prepare private recap" }) },
+    {
+      seq: 2,
+      at: NOW + 2,
+      kind: "routine",
+      data: JSON.stringify({
+        parentJob,
+        manual: true,
+        followUp: true,
+        recap: { id: "ab".repeat(16), event: "did:zu:city~ev", from: ["did:zu:city~take"], pictures: [] },
+        article: { language: "en", subtitleLanguages: [] },
+      }),
+    },
+  ];
+  const parentSnap = {
+    job: parentJob,
+    bot: "pol",
+    owner: "did:zu:ada",
+    role: "general",
+    profile: "assistant",
+    state: "done",
+    steps: 1,
+    tokens: 20,
+    events: [
+      { seq: 1, at: NOW, kind: "user", data: JSON.stringify({ text: "Write a Recap for the workshop", inChat: true }) },
+      { seq: 2, at: NOW + 1, kind: "delegation", data: JSON.stringify({ child: childJob }) },
+      { seq: 3, at: NOW + 2, kind: "done", data: JSON.stringify({ verified: true, text: "Drafting your Recap in the background." }) },
+    ],
+  };
+  const device = start(demosApp, {
+    me: "did:zu:ada",
+    city: "did:zu:city",
+    roles: ["coordinator"],
+    residents: ["did:zu:ada"],
+    now: NOW,
+    services: {
+      agent: async (call, input) => {
+        if (call === "state") return { key: "ok" };
+        if (call === "list") return { jobs: [] };
+        if (call === "get") {
+          if (input.job === parentJob) return parentSnap;
+          if (input.job === childJob) {
+            return {
+              job: childJob,
+              bot: "pol",
+              owner: "did:zu:ada",
+              role: "editor",
+              profile: "writing",
+              state: childState,
+              steps: 1,
+              tokens: 50,
+              events: childEvents,
+            };
+          }
+        }
+        return {};
+      },
+    },
+  });
+  seedCoordinatorRole(device);
+  try {
+    await device.settle();
+    const model = device.model<DemosModel>("demos");
+    await model.commands.open.run({ job: parentJob });
+    await device.settle();
+
+    const activeRoot = new Context();
+    root = activeRoot;
+    await activeRoot.use(ViewService);
+    await activeRoot.use(renderer);
+    await activeRoot.use(locale);
+    const frame = await framed(activeRoot);
+    await activeRoot.use(client);
+    await activeRoot.use(guarded({ apply: (c: Context) => void c.provide("model.demos", model) }, "demos"));
+    await vi.waitFor(() => expect(hasMainEntry(activeRoot, "demos")).toBe(true));
+    frame.open("demos");
+    const { box } = frame;
+
+    const row = () => box.querySelector(".dm-thinking-row");
+    await vi.waitFor(() => expect(row()?.textContent).toContain("Task queued"));
+    expect(row()?.getAttribute("data-state")).toBe("queued");
+
+    childState = "running";
+    childEvents = [
+      ...childEvents,
+      { seq: 3, at: NOW + 3, kind: "tool_call", data: JSON.stringify({ callId: "c1", tool: "inspect_deck" }) },
+    ];
+    await model.commands.open.run({ job: childJob });
+    await model.commands.open.run({ job: parentJob });
+    await vi.waitFor(() => expect(row()?.textContent).toContain("Reading slide deck"));
+    expect(row()?.getAttribute("data-state")).toBe("running");
+
+    childEvents = [
+      ...childEvents,
+      { seq: 4, at: NOW + 4, kind: "tool_result", data: JSON.stringify({ callId: "c1", tool: "inspect_deck", result: {} }) },
+      { seq: 5, at: NOW + 5, kind: "tool_call", data: JSON.stringify({ callId: "c2", tool: "transcribe_audio" }) },
+    ];
+    await model.commands.open.run({ job: childJob });
+    await model.commands.open.run({ job: parentJob });
+    await vi.waitFor(() => expect(row()?.textContent).toContain("Transcribing audio"));
+
+    childEvents = [
+      ...childEvents,
+      { seq: 6, at: NOW + 6, kind: "tool_result", data: JSON.stringify({ callId: "c2", tool: "transcribe_audio", result: {} }) },
+      { seq: 7, at: NOW + 7, kind: "tool_call", data: JSON.stringify({ callId: "c3", tool: "deliver_draft" }) },
+    ];
+    await model.commands.open.run({ job: childJob });
+    await model.commands.open.run({ job: parentJob });
+    await vi.waitFor(() => expect(row()?.textContent).toContain("Preparing draft"));
+  } finally {
+    device.dispose();
+  }
+});

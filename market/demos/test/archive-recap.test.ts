@@ -1120,3 +1120,144 @@ test("an unsolicited city assignment imports once without taking over a host's f
     device.dispose();
   }
 });
+
+test("followUp child Recap failures produce zero status rows in projectChat, while standalone Recap failures keep status and resume with disabledPlugins or custom bot.plugins", async () => {
+  const parentJob = "chat-parent";
+  const followUpChildJob = "recap-child-followup";
+  const standaloneJob = "recap-standalone";
+  const sayCalls: unknown[] = [];
+
+  const parentSnap = {
+    job: parentJob,
+    bot: "content",
+    owner: me,
+    role: "general",
+    profile: "assistant",
+    state: "done",
+    steps: 2,
+    tokens: 40,
+    deliverables: [],
+    events: [
+      { seq: 1, at: now - 10, kind: "user", data: JSON.stringify({ text: "Draft the talk recap", inChat: true }) },
+      { seq: 2, at: now - 9, kind: "delegation", data: JSON.stringify({ child: followUpChildJob }) },
+      { seq: 3, at: now - 8, kind: "done", data: JSON.stringify({ verified: true, text: "Started drafting." }) },
+      {
+        seq: 4,
+        at: now - 4,
+        kind: "delegation",
+        data: JSON.stringify({ text: "Delegated update", delegation: { job: followUpChildJob, seq: 3 } }),
+      },
+      { seq: 5, at: now - 3, kind: "done", data: JSON.stringify({ verified: true, text: "Drafting failed. Reply to retry." }) },
+    ],
+  };
+
+  const followUpChildSnap = {
+    job: followUpChildJob,
+    bot: "content",
+    owner: me,
+    role: "editor",
+    profile: "writing",
+    state: "failed",
+    error: "OpenRouter failed (400)",
+    steps: 0,
+    tokens: 0,
+    deliverables: [],
+    events: [
+      { seq: 1, at: now - 9, kind: "user", data: JSON.stringify({ text: "Internal recap brief" }) },
+      {
+        seq: 2,
+        at: now - 9,
+        kind: "routine",
+        data: JSON.stringify({
+          parentJob,
+          manual: true,
+          followUp: true,
+          recap: source,
+          article: { language: "en", subtitleLanguages: [] },
+        }),
+      },
+      { seq: 3, at: now - 6, kind: "error", data: JSON.stringify({ error: "First failure" }) },
+      { seq: 4, at: now - 5, kind: "error", data: JSON.stringify({ error: "OpenRouter failed (400)" }) },
+    ],
+  };
+
+  const standaloneSnap = {
+    job: standaloneJob,
+    bot: "content",
+    owner: me,
+    role: "editor",
+    profile: "writing",
+    state: "failed",
+    error: "The assistant took too long to connect. Try again.",
+    steps: 0,
+    tokens: 0,
+    deliverables: [],
+    events: [
+      { seq: 1, at: now - 7, kind: "user", data: JSON.stringify({ text: "Prepare one event article" }) },
+      {
+        seq: 2,
+        at: now - 7,
+        kind: "routine",
+        data: JSON.stringify({ manual: true, followUp: false, recap: source, article: { language: "en", subtitleLanguages: [] } }),
+      },
+      { seq: 3, at: now - 2, kind: "error", data: JSON.stringify({ error: "The assistant took too long to connect. Try again." }) },
+    ],
+  };
+
+  const device = start(demos, {
+    city,
+    me,
+    residents: [me],
+    roles: ["coordinator"],
+    now,
+    services: {
+      agent: async (call, input) => {
+        if (call === "state") return { key: "ok" };
+        if (call === "list") return { jobs: [] };
+        if (call === "get") {
+          if (input.job === parentJob) return parentSnap;
+          if (input.job === followUpChildJob) return followUpChildSnap;
+          if (input.job === standaloneJob) return standaloneSnap;
+        }
+        if (call === "say") {
+          sayCalls.push(input);
+          return { job: String(input.job), state: "queued" };
+        }
+        return {};
+      },
+    },
+  });
+  device.seed(city, { type: "city/role", key: "office", to: city, at: now - 100, body: { who: me, kind: "coordinator", ok: true } });
+  try {
+    await device.settle();
+    const model = device.model<DemosModel>("demos");
+    await model.commands.saveBot.run({ id: "content", name: "Studio", plugins: ["archive", "post"] });
+    await model.commands.configure.run({ disabledPlugins: ["spaces"] });
+    await model.commands.open.run({ job: followUpChildJob });
+    await model.commands.open.run({ job: parentJob });
+    await device.settle();
+
+    const snap = model.sources.state.getSnapshot();
+    const followUpChat = projectChat(
+      snap.libraryTasks.find((t) => t.job === parentJob),
+      snap.libraryTasks.filter((t) => t.job === parentJob || t.job === followUpChildJob),
+    );
+    expect(followUpChat.rows.filter((row) => row.turn.kind === "status")).toEqual([]);
+    expect(followUpChat.rows.flatMap((row) => (row.turn.kind === "assistant" ? [row.turn.text] : []))).toEqual([
+      "Started drafting.",
+      "Drafting failed. Reply to retry.",
+    ]);
+
+    const openedStandalone = await model.commands.open.run({ job: standaloneJob });
+    expect(openedStandalone).toMatchObject({ ok: true, data: { resumeSeq: 3 } });
+    const standaloneTask = model.sources.state.getSnapshot().libraryTasks.find((t) => t.job === standaloneJob);
+    const standaloneChat = projectChat(standaloneTask, standaloneTask ? [standaloneTask] : []);
+    expect(standaloneChat.rows.filter((row) => row.turn.kind === "status")).toHaveLength(1);
+
+    const resumed = await model.commands.resume.run({ job: standaloneJob, seq: 3 });
+    expect(resumed).toEqual({ ok: true, data: { job: standaloneJob, state: "queued" } });
+    expect(sayCalls).toEqual([{ job: standaloneJob, text: "/resume 3", soul: "" }]);
+  } finally {
+    device.dispose();
+  }
+});

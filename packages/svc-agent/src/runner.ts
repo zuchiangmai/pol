@@ -4383,7 +4383,11 @@ export class AgentRunner {
       jobId: job.id,
       payer: asker,
       receivedAt,
-      ...(delegation ? { delegation, bgTriggers: [{ kind: "routine" as const, eventPayload: {}, incrementUnreadOnDone: true }] } : {}),
+      ...(delegation
+        ? { delegation, bgTriggers: [{ kind: "routine" as const, eventPayload: {}, incrementUnreadOnDone: true }] }
+        : resumeSeq !== undefined && this.store.hasBackgroundOrigin(job.id)
+          ? { bgTriggers: [{ kind: "routine" as const, eventPayload: {}, incrementUnreadOnDone: false }] }
+          : {}),
       ...(resumeSeq !== undefined
         ? queuedInput(job, this.store.eventsAfter(job.id, job.submittedEventSeq))
         : { prompt: parsedInput.text, promptSeq: userEv.seq, isResume: false }),
