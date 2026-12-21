@@ -401,7 +401,8 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
   });
 
   ctx.on("records/kept", (header) => {
-    if (header.to === city() && isPublicPreviewRecordType(header.type)) {
+    const currentCity = city();
+    if ((header.to === currentCity || header.by === currentCity) && isPublicPreviewRecordType(header.type)) {
       publicIndex = undefined;
       creatorSiteMetaCache.clear();
     }
@@ -612,7 +613,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     return out;
   };
 
-  const seoCityContext = (): SeoCityContext => {
+  const seoCityContext = (pubIdx?: PublicIndex): SeoCityContext => {
     const card = ctx.cities.card();
     const site = siteOf(ctx.cities.site());
     const cityName = card?.name.trim() ?? "";
@@ -633,7 +634,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       now: storage.now(),
       resolvePerson,
       activeGardens,
-      resolveGardenSite,
+      resolveGardenSite: pubIdx?.resolveGardenSite ?? resolveGardenSite,
     };
   };
 
@@ -755,14 +756,15 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       const canonicalDid = resolvePersonDid(did);
       const staticFiles = index.kind === "static" && isMap(index.files) ? index.files : undefined;
       const staticLeaf = staticFiles ? sitePath(staticFiles, subpath) : undefined;
-      const nativeEntries = index.kind === "garden" ? gardenPageEntriesOf(canonicalDid, index) : [];
+      const nativeEntries =
+        index.kind === "garden" && (subpath === "/" || decodedParts.length === 1) ? gardenPageEntriesOf(canonicalDid, index) : [];
       const nativeSubpage =
         index.kind === "garden" && decodedParts.length === 1
           ? nativeEntries.find((p) => p.key === decodedParts[0] || p.slug === decodedParts[0])
           : undefined;
 
       if (subpath === "/" || staticLeaf !== undefined || nativeSubpage !== undefined) {
-        const cityCtx = subpath === "/" ? seoCityContext() : undefined;
+        const cityCtx = subpath === "/" ? seoCityContext(pubIdx) : undefined;
         const creditedWorks =
           subpath === "/" && pubIdx
             ? await creditedWorksForDids(pubIdx, equivalentDidsOf(did), readBlobBytes, manuscriptCache, cityCtx)
@@ -779,7 +781,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
 
       if (decodedParts[0] === "articles" && (decodedParts.length === 1 || decodedParts.length === 2) && pubIdx) {
         const slug = decodedParts[1];
-        const siteRoute = resolveGardenSite(did);
+        const siteRoute = (pubIdx.resolveGardenSite ?? resolveGardenSite)(did);
         if (!canServeGardenArticlePath(siteRoute, slug)) return undefined;
         const siteMeta = await resolveCreatorSiteMeta(who, did, siteEntry, cardEntry);
         return await gardenPublicationRoutePreview(pubIdx, readBlobBytes, {
@@ -791,7 +793,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
           ...(siteMeta?.icon ? { siteIcon: siteMeta.icon } : {}),
           ...(slug !== undefined ? { slug } : {}),
           ...(lang ? { lang } : {}),
-          city: seoCityContext(),
+          city: seoCityContext(pubIdx),
           cache: manuscriptCache,
         });
       }
@@ -807,7 +809,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       return idx
         ? await publicRoutePreview(path, idx, readBlobBytes, {
             ...(lang ? { lang } : {}),
-            city: seoCityContext(),
+            city: seoCityContext(idx),
             cache: manuscriptCache,
           })
         : undefined;
@@ -822,7 +824,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
   ctx.on("head/sitemap", async () => {
     try {
       const idx = readPublicIndex();
-      return idx ? await buildPublicSitemapEntries(idx, seoCityContext(), readBlobBytes, manuscriptCache) : undefined;
+      return idx ? await buildPublicSitemapEntries(idx, seoCityContext(idx), readBlobBytes, manuscriptCache) : undefined;
     } catch {
       return undefined;
     }
@@ -860,7 +862,8 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
   };
   ctx.on("head/llms", async (options) => {
     try {
-      const cityCtx = seoCityContext();
+      const idx = readPublicIndex();
+      const cityCtx = seoCityContext(idx);
       if (options?.handle !== undefined) {
         const creator = await resolveActiveCreator(options.handle, { includeCreditedWorks: true, city: cityCtx });
         if (!creator) return undefined;
@@ -874,7 +877,6 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
           city: cityCtx,
         });
       }
-      const idx = readPublicIndex();
       if (!idx) return undefined;
       return options?.full
         ? await buildCityLlmsFullTxt(idx, cityCtx, readBlobBytes, manuscriptCache)
@@ -885,7 +887,8 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
   });
   ctx.on("head/feed", async (options) => {
     try {
-      const cityCtx = seoCityContext();
+      const idx = readPublicIndex();
+      const cityCtx = seoCityContext(idx);
       if (options?.handle !== undefined) {
         const creator = await resolveActiveCreator(options.handle);
         if (!creator?.pubIdx) return undefined;
@@ -902,7 +905,6 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
           cache: manuscriptCache,
         });
       }
-      const idx = readPublicIndex();
       return idx ? await buildCityFeedDocument(idx, cityCtx, readBlobBytes, manuscriptCache) : undefined;
     } catch {
       return undefined;
@@ -911,7 +913,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
   ctx.on("head/agent-pages", async () => {
     try {
       const idx = readPublicIndex();
-      return idx ? await buildPublicAgentPages(idx, seoCityContext(), readBlobBytes, manuscriptCache) : undefined;
+      return idx ? await buildPublicAgentPages(idx, seoCityContext(idx), readBlobBytes, manuscriptCache) : undefined;
     } catch {
       return undefined;
     }

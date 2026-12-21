@@ -89,12 +89,29 @@ function cleanMarks(raw: unknown, text: string): (readonly [number, number])[] {
   return out;
 }
 
-const UNSAFE_HREF_CHAR = /[\s\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\u061c\ufeff]/u;
+function hasUnsafeHrefChar(value: string): boolean {
+  if (/\s/u.test(value)) return true;
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (
+      code <= 0x1f ||
+      (code >= 0x7f && code <= 0x9f) ||
+      code === 0x061c ||
+      (code >= 0x200b && code <= 0x200f) ||
+      (code >= 0x2028 && code <= 0x202e) ||
+      (code >= 0x2066 && code <= 0x2069) ||
+      code === 0xfeff
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 
 function cleanManuscriptHref(raw: unknown): string | undefined {
   if (typeof raw !== "string") return undefined;
   const trimmed = raw.trim();
-  if (trimmed === "" || trimmed.length > 2048 || UNSAFE_HREF_CHAR.test(trimmed)) return undefined;
+  if (trimmed === "" || trimmed.length > 2048 || hasUnsafeHrefChar(trimmed)) return undefined;
   if (isSafeInternalRoute(trimmed)) return trimmed;
   if (!/^https?:\/\//i.test(trimmed)) return undefined;
   try {
@@ -294,11 +311,7 @@ export function parseManuscriptInline(raw: string): ManuscriptInline {
   };
 }
 
-export function normalizeManuscriptInline(
-  raw: string,
-  marks?: ManuscriptPara["marks"],
-  links?: ManuscriptPara["links"],
-): ManuscriptInline {
+export function normalizeManuscriptInline(raw: string, marks?: ManuscriptPara["marks"], links?: ManuscriptPara["links"]): ManuscriptInline {
   if (!marks?.length && !links?.length) return { text: raw.replace(/\s+/gu, " ").trim() };
   const outAt = new Int32Array(raw.length).fill(-1);
   let text = "";

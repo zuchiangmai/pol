@@ -294,9 +294,7 @@ test("standalone Article translations stay in the exact same work group key and 
   onTestFinished(() => device.dispose());
   const model = device.model<ArchiveModel>("archive");
   const { commands } = model;
-  const png = new Uint8Array([
-    137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 2, 0, 0, 0, 1, 0, 8, 2, 0, 0, 0,
-  ]);
+  const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 2, 0, 0, 0, 1, 0, 8, 2, 0, 0, 0]);
   const publishArticle = (
     commands as unknown as {
       publishArticle?: { run: (args: Record<string, unknown>) => Promise<{ ok: boolean; data?: Record<string, unknown> }> };

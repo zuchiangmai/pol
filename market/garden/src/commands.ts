@@ -1526,20 +1526,24 @@ export function gardenCommands(ops: GardenCommandOps) {
         unavailable: "Archive publishing service is unavailable.",
       },
       run: (args) =>
-        withSignedIn("publishArticle", "Publish your Garden site or fix unsupported formatting and retry garden.publishArticle.", async () => {
-          if (!ops.publishArticle) {
-            return {
-              ok: false,
-              error: {
-                code: "unavailable",
-                retryable: false,
-                messageKey: "Archive publishing service is unavailable.",
-                nextStep: "Enable the Archive app on this device and retry garden.publishArticle.",
-              },
-            };
-          }
-          return ops.publishArticle(args);
-        }),
+        withSignedIn(
+          "publishArticle",
+          "Publish your Garden site or fix unsupported formatting and retry garden.publishArticle.",
+          async () => {
+            if (!ops.publishArticle) {
+              return {
+                ok: false,
+                error: {
+                  code: "unavailable",
+                  retryable: false,
+                  messageKey: "Archive publishing service is unavailable.",
+                  nextStep: "Enable the Archive app on this device and retry garden.publishArticle.",
+                },
+              };
+            }
+            return ops.publishArticle(args);
+          },
+        ),
     }),
     unpublishArticle: cmd({
       doc: "Hide a standalone Article across all public entrypoints and feeds while keeping it recoverable for the author.",

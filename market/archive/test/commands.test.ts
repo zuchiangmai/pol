@@ -678,9 +678,7 @@ test("archive index lowers its page size for long references and returns a usabl
 const PNG_800_400 = new Uint8Array([
   137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 3, 32, 0, 0, 1, 144, 8, 2, 0, 0, 0,
 ]);
-const PNG_600_300 = new Uint8Array([
-  137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 2, 88, 0, 0, 1, 44, 8, 2, 0, 0, 0,
-]);
+const PNG_600_300 = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 2, 88, 0, 0, 1, 44, 8, 2, 0, 0, 0]);
 
 test("publishArticle creates standalone Articles idempotently, updates about/figures while preserving first publishedAt, and supports hide/open recovery across devices", async ({
   onTestFinished,
@@ -692,7 +690,9 @@ test("publishArticle creates standalone Articles idempotently, updates about/fig
   const model = device.model<ArchiveModel>("archive");
   const publishArticle = (
     model.commands as unknown as {
-      publishArticle?: { run: (args: Record<string, unknown>) => Promise<{ ok: boolean; data?: Record<string, unknown>; error?: unknown }> };
+      publishArticle?: {
+        run: (args: Record<string, unknown>) => Promise<{ ok: boolean; data?: Record<string, unknown>; error?: unknown }>;
+      };
     }
   ).publishArticle;
   expect(publishArticle).toBeDefined();
@@ -846,10 +846,9 @@ test("publishArticle creates standalone Articles idempotently, updates about/fig
   device.as(authorDid, []);
 
   const allHeld = await device.ctx.store.query({ to: CITY });
-  const priv = checkUnit(archiveMaterialsUnit(CITY, authorDid), allHeld).resolve(
-    device.ctx.city.now(),
-  ).ownPrivateMaterials;
-  const hiddenOwn = priv.find((m) => m.ref === "work:article-civic-notes");
+  const resolvedOwn = checkUnit(archiveMaterialsUnit(CITY, authorDid), allHeld).resolve(device.ctx.city.now());
+  expect(resolvedOwn.ownPrivateMaterials.find((m) => m.ref === "work:article-civic-notes")).toBeUndefined();
+  const hiddenOwn = resolvedOwn.ownHiddenMaterials.find((m) => m.ref === "work:article-civic-notes");
   expect(hiddenOwn).toBeDefined();
   expect((hiddenOwn?.article as { readonly hidden?: boolean } | undefined)?.hidden).toBe(true);
 

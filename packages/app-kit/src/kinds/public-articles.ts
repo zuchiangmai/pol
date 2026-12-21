@@ -82,10 +82,7 @@ export interface PublicArticleResolveOptions {
 }
 
 /** Resolves a creator or signer DID through `resolveDid` (`v02/link`, host seat map) and `resolveCityDid` (`seatDids`). */
-export function resolveCanonicalArticleDid(
-  did: string,
-  options?: Pick<PublicArticleResolveOptions, "city" | "resolveDid">,
-): string {
+export function resolveCanonicalArticleDid(did: string, options?: Pick<PublicArticleResolveOptions, "city" | "resolveDid">): string {
   const first = options?.resolveDid ? options.resolveDid(did) : did;
   const second = options?.city ? resolveCityDid(options.city, first) : first;
   return options?.resolveDid && second !== first ? options.resolveDid(second) : second;
@@ -106,12 +103,7 @@ function hasExplicitNonCreatorFields(
   target: Pick<DeckArticleRef, "creditText" | "contributor" | "translator" | "agent"> | undefined,
 ): boolean {
   if (!target) return false;
-  return Boolean(
-    target.creditText?.trim() ||
-      target.contributor?.length ||
-      target.translator?.length ||
-      target.agent?.length,
-  );
+  return Boolean(target.creditText?.trim() || target.contributor?.length || target.translator?.length || target.agent?.length);
 }
 
 /** Extracts normalized credits and verified `Author` identities for one edition (or work-level summary) of an original `Article`. */
@@ -132,9 +124,7 @@ export function resolveArticleEditionCredits(
   }
 
   const cityScope = options?.city;
-  const rawList: readonly Creator[] | undefined = edition
-    ? edition.creator
-    : item.creator;
+  const rawList: readonly Creator[] | undefined = edition ? edition.creator : item.creator;
   const filteredCreators = cityScope ? withoutCityCreators(rawList, cityScope) : rawList;
   const rawCreditText = (edition ? edition.creditText : item.creditText)?.trim();
   const creditText = rawCreditText ? rawCreditText : undefined;
@@ -182,9 +172,7 @@ export function resolveArticleEditionCredits(
   }
 
   const hadRawCreators = Boolean(rawList && rawList.length > 0);
-  const hadOtherCredits = edition
-    ? hasExplicitNonCreatorFields(edition)
-    : hasExplicitNonCreatorFields(item);
+  const hadOtherCredits = edition ? hasExplicitNonCreatorFields(edition) : hasExplicitNonCreatorFields(item);
 
   if (!hadRawCreators && !hadOtherCredits && credits.length === 0 && item.workKind === "article") {
     const rawSigner = (edition?.by ?? item.origin?.by ?? item.authorDid)?.trim();
@@ -250,11 +238,7 @@ function normalizedEditionLang(raw: string): string {
 
 function chooseDefaultEdition(item: ArchiveMaterialItem, editions: readonly DeckArticleRef[]): DeckArticleRef | undefined {
   if (editions.length === 0) return undefined;
-  return (
-    editions.find((a) => a.cid === item.fileCid) ??
-    editions.find((a) => normalizeArticleLang(a.lang) === "en") ??
-    editions[0]
-  );
+  return editions.find((a) => a.cid === item.fileCid) ?? editions.find((a) => normalizeArticleLang(a.lang) === "en") ?? editions[0];
 }
 
 /** Resolves one `ArchiveMaterialItem` into a `ResolvedPublicArticle`, or `undefined` when ineligible or unreadable. */

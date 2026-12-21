@@ -495,12 +495,7 @@ export function TiptapArticleWriter({
                 <span>{t("Republish")}</span>
               </button>
             ) : onPublishArticle ? (
-              <button
-                type="button"
-                className="gs-send-btn"
-                disabled={publishState === "publishing"}
-                onClick={onPublishArticle}
-              >
+              <button type="button" className="gs-send-btn" disabled={publishState === "publishing"} onClick={onPublishArticle}>
                 {publishState === "verifying" ? <RefreshCw size={12} aria-hidden="true" /> : null}
                 <span>{primaryPublishLabel}</span>
               </button>
@@ -552,7 +547,7 @@ export function TiptapArticleWriter({
                   {statusBadgeLabel}
                 </span>
                 {onSelectLang ? (
-                  <div className="gs-chip-row" role="group" aria-label={t("Editions")}>
+                  <fieldset className="gs-chip-row" aria-label={t("Editions")}>
                     {editionSet.map((code) => {
                       const label = EDITION_LANG_OPTIONS.find((o) => o.code === code)?.label ?? code;
                       return (
@@ -577,7 +572,7 @@ export function TiptapArticleWriter({
                         <span>{missingLangOptions[0]!.label}</span>
                       </button>
                     ) : null}
-                  </div>
+                  </fieldset>
                 ) : null}
                 {publishState === "published" && publicUrl ? (
                   <>

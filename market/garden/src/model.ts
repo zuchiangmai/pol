@@ -506,6 +506,7 @@ export interface Garden {
   readonly hostedEvents: readonly HostedEventItem[];
   readonly archiveMaterials: readonly ArchiveMaterialItem[];
   readonly privateMaterials: readonly ArchiveMaterialItem[];
+  readonly hiddenMaterials?: readonly ArchiveMaterialItem[];
   readonly materialChannels: readonly MaterialChannel[];
   readonly studioCanUndo: boolean;
   readonly studioCanRedo: boolean;

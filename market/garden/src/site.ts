@@ -937,6 +937,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       hostedEvents: r.hostedEvents,
       archiveMaterials: read?.archiveMaterials ?? [],
       privateMaterials: read?.privateMaterials ?? [],
+      hiddenMaterials: read?.hiddenMaterials ?? [],
       materialChannels: read?.materialChannels ?? [],
       studioCanUndo: studioPast.length > 0,
       studioCanRedo: studioFuture.length > 0,
@@ -1031,6 +1032,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
         happenings,
         archiveMaterials: resolvedMat?.archiveMaterials ?? [],
         privateMaterials: resolvedMat?.ownPrivateMaterials ?? [],
+        hiddenMaterials: resolvedMat?.ownHiddenMaterials ?? [],
         materialChannels: resolvedMat?.channels ?? [],
         takesByItemId: resolvedMat?.takesByItemId ?? new Map(),
         space: sp.space,
@@ -2235,6 +2237,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
         const workRef = `work:${rawWork}`;
         const existingItem =
           gSnap.archiveMaterials.find((m) => m.ref === workRef || m.article?.workKey === workRef) ??
+          (gSnap.hiddenMaterials ?? []).find((m) => m.ref === workRef || m.article?.workKey === workRef) ??
           gSnap.privateMaterials.find((m) => m.ref === workRef || m.article?.workKey === workRef);
         const existingPhotos = existingItem?.article?.photos ?? [];
 
@@ -2382,9 +2385,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
             : ({ status: "not_found" } as const);
         const isPubliclyReadable = readable.status === "ok" && !arcData.pending;
         const slug =
-          readable.status === "ok"
-            ? readable.articleSlug
-            : recordSlug(arcData.id, converted.manuscript.title ?? rawTitle.trim());
+          readable.status === "ok" ? readable.articleSlug : recordSlug(arcData.id, converted.manuscript.title ?? rawTitle.trim());
         const url = isPubliclyReadable ? `/@${activeHandle}/articles/${slug}` : "";
 
         if (matchedDraft) {
@@ -2536,9 +2537,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
           workId: rawWork,
           hidden: false,
           status: isReadable ? "published" : "verifying",
-          ...(readable.status === "ok"
-            ? { slug: readable.articleSlug, url: `/@${activeHandle}/articles/${readable.articleSlug}` }
-            : {}),
+          ...(readable.status === "ok" ? { slug: readable.articleSlug, url: `/@${activeHandle}/articles/${readable.articleSlug}` } : {}),
         },
       };
     },
@@ -2552,6 +2551,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       const gSnap = garden.getSnapshot();
       const item =
         gSnap.archiveMaterials.find((m) => m.ref === workRef || m.article?.workKey === workRef) ??
+        (gSnap.hiddenMaterials ?? []).find((m) => m.ref === workRef || m.article?.workKey === workRef) ??
         gSnap.privateMaterials.find((m) => m.ref === workRef || m.article?.workKey === workRef);
       if (!item?.article || item.article.articles.length === 0) {
         return {

@@ -37,6 +37,7 @@ export interface Read {
   readonly happenings: readonly Happening[];
   readonly archiveMaterials: readonly ArchiveMaterialItem[];
   readonly privateMaterials: readonly ArchiveMaterialItem[];
+  readonly hiddenMaterials: readonly ArchiveMaterialItem[];
   readonly materialChannels: readonly MaterialChannel[];
   readonly takesByItemId: ReadonlyMap<string, Take>;
   readonly space: Space | undefined;

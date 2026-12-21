@@ -806,7 +806,9 @@ export function studioFrom(raw: unknown): StudioDraft | null {
           ...(Object.keys(editions).length > 0 ? { editions } : {}),
           ...(typeof a.coverPath === "string" && a.coverPath.trim() ? { coverPath: a.coverPath.trim().slice(0, 240) } : {}),
           ...(typeof a.publishedRev === "number" ? { publishedRev: a.publishedRev } : {}),
-          ...(typeof a.lastPublishedSlug === "string" && a.lastPublishedSlug ? { lastPublishedSlug: a.lastPublishedSlug.slice(0, 120) } : {}),
+          ...(typeof a.lastPublishedSlug === "string" && a.lastPublishedSlug
+            ? { lastPublishedSlug: a.lastPublishedSlug.slice(0, 120) }
+            : {}),
           ...(typeof a.lastPublishedAt === "number" ? { lastPublishedAt: a.lastPublishedAt } : {}),
         };
       })

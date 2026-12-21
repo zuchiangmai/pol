@@ -655,9 +655,7 @@ test("garden open, loadTapeQuotes, list, and show enforce ret schemas and cursor
   device.dispose();
 });
 
-const SAMPLE_PNG = new Uint8Array([
-  137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 3, 32, 0, 0, 1, 144, 8, 2, 0, 0, 0,
-]);
+const SAMPLE_PNG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 3, 32, 0, 0, 1, 144, 8, 2, 0, 0, 0]);
 
 test("htmlToManuscript and manuscriptToHtml round-trip all supported Studio formatting losslessly and reject lossy HTML", () => {
   const imageMap = new Map([
@@ -738,9 +736,7 @@ test("htmlToManuscript and manuscriptToHtml round-trip all supported Studio form
     links: [{ start: 30, end: 34, href: "https://example.org/spec" }],
   });
 
-  const roundTrippedHtml = manuscriptToHtml(first.manuscript, (p) =>
-    p.cid === "bafkreidiagramcid" ? "/assets/diagram.png" : undefined,
-  );
+  const roundTrippedHtml = manuscriptToHtml(first.manuscript, (p) => (p.cid === "bafkreidiagramcid" ? "/assets/diagram.png" : undefined));
   const second = htmlToManuscript({
     title: roundTrippedHtml.title,
     summary: roundTrippedHtml.summary,
@@ -833,7 +829,11 @@ test("Garden single-article publish enforces site readiness and loss gate, avoid
     const model = gardenDevice.model<GardenModel>("garden");
     const cmds = model.commands as unknown as Record<
       string,
-      { run: (args: Record<string, unknown>) => Promise<{ ok: boolean; data?: Record<string, unknown>; error?: { code?: string; message?: string } }> }
+      {
+        run: (
+          args: Record<string, unknown>,
+        ) => Promise<{ ok: boolean; data?: Record<string, unknown>; error?: { code?: string; message?: string } }>;
+      }
     >;
     expect(cmds.publishArticle).toBeDefined();
     expect(cmds.unpublishArticle).toBeDefined();
@@ -863,18 +863,14 @@ test("Garden single-article publish enforces site readiness and loss gate, avoid
 
     await model.changeStudio((cur) => ({
       ...cur,
-      articles: cur.articles.map((a) =>
-        a.id === "draft-1" ? { ...a, html: "<pre><code>unsupported()</code></pre>" } : a,
-      ),
+      articles: cur.articles.map((a) => (a.id === "draft-1" ? { ...a, html: "<pre><code>unsupported()</code></pre>" } : a)),
     }));
     const blockedByLoss = await cmds.publishArticle.run({ articleId: "draft-1" });
     expect(blockedByLoss).toMatchObject({ ok: false, error: { code: "invalid" } });
     expect(archiveDevice.records("arc/article")).toHaveLength(0);
     expect(model.sources.studio.getSnapshot().articles[0]?.html).toBe("<pre><code>unsupported()</code></pre>");
 
-    const uploaded = await unwrapOutcome(
-      model.commands.keepFile.run({ bytes: SAMPLE_PNG, mime: "image/png", studio: true }),
-    );
+    const uploaded = await unwrapOutcome(model.commands.keepFile.run({ bytes: SAMPLE_PNG, mime: "image/png", studio: true }));
     const chartPath = uploaded.path ?? "/assets/chart.png";
     await model.changeStudio((cur) => ({
       ...cur,

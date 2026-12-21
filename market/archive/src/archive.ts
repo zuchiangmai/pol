@@ -1523,10 +1523,7 @@ export function archiveOf(
     if (b.kind !== "deck" && b.kind !== "recap" && b.kind !== "article") throw new Error(NO.gone);
     const artHolder = pairedArticleBlockOf(w.blocks, b);
     const isStandaloneOriginal = b.kind === "article" && !b.deckRef && !b.event;
-    if (
-      !canEditArticle(w, b, me()) &&
-      (isStandaloneOriginal || artHolder?.articleCredits?.has(lang) || !w.city.residents.includes(me()))
-    )
+    if (!canEditArticle(w, b, me()) && (isStandaloneOriginal || artHolder?.articleCredits?.has(lang) || !w.city.residents.includes(me())))
       throw new Error(NO.mark);
     articles.set(file.cid, { lang, ...kept });
     const deckRef = b.kind === "deck" ? b.ref : b.deckRef;
@@ -2125,9 +2122,7 @@ export function archiveOf(
 
       const explicitCredits = archiveCreditsOf(input);
       const hasExplicitCredits = Object.keys(explicitCredits).length > 0;
-      const inheritedCredits = previousRecord
-        ? archiveCreditsOf(previousCredit?.declaredCredits ?? previousRecord.body)
-        : undefined;
+      const inheritedCredits = previousRecord ? archiveCreditsOf(previousCredit?.declaredCredits ?? previousRecord.body) : undefined;
       const defaultAuthorCredit = { creator: [{ did: author, roleName: "Author" }] };
       const byline = hasExplicitCredits
         ? explicitCredits
@@ -2150,11 +2145,7 @@ export function archiveOf(
         : nowAt;
       const resolvedTitle = (input.title?.trim() || cleaned.title || existingBlock?.title || "Article").slice(0, 300);
       const resolvedAbout =
-        input.about !== undefined
-          ? input.about.trim().slice(0, 1000) || undefined
-          : cleaned.lead
-            ? cleaned.lead.slice(0, 1000)
-            : undefined;
+        input.about !== undefined ? input.about.trim().slice(0, 1000) || undefined : cleaned.lead ? cleaned.lead.slice(0, 1000) : undefined;
 
       const nextBody = clean({
         kind: "article" as const,

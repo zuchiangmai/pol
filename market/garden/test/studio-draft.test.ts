@@ -466,7 +466,12 @@ test("standalone Studio article drafts and their images never leak into Publish 
   const homeText = homeBytes ? new TextDecoder().decode(homeBytes) : "";
   expect(homeText).not.toContain("Confidential Working Draft");
 
-  const { face, drafts, studios, garden: gardenCell } = faceOf({
+  const {
+    face,
+    drafts,
+    studios,
+    garden: gardenCell,
+  } = faceOf({
     studio: model.sources.studio.getSnapshot(),
     handle: "",
     shown: { kind: "", off: false, hidden: null },

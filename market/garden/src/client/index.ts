@@ -230,8 +230,7 @@ export function apply(ctx: Context): void {
     publishArticle: (input) => cmds.publishArticle(input).catch(throwLocalized),
     unpublishArticle: (work) => cmds.unpublishArticle({ work }).catch(throwLocalized),
     republishArticle: (work) => cmds.republishArticle({ work }).catch(throwLocalized),
-    loadArticleEdition: (work, lang) =>
-      cmds.loadArticleEdition({ work, ...(lang !== undefined ? { lang } : {}) }).catch(throwLocalized),
+    loadArticleEdition: (work, lang) => cmds.loadArticleEdition({ work, ...(lang !== undefined ? { lang } : {}) }).catch(throwLocalized),
     publish: async () => {
       const res = await cmds.publish({ mode: "garden" });
       return { status: res.status, ...(res.reason !== undefined ? { reason: res.reason } : {}) };

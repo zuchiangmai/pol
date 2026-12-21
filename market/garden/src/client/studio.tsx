@@ -1,8 +1,4 @@
-import {
-  isPublicOriginalArticleCandidate,
-  resolvePublicOriginalArticles,
-  translationLang,
-} from "@pol/app-kit";
+import { isPublicOriginalArticleCandidate, resolvePublicOriginalArticles, translationLang } from "@pol/app-kit";
 import { MaterialPicker, type MaterialPickerLabels, type PickerMaterialItem, type PickerTapeQuote } from "@pol/ui-kit/material-picker";
 import { type MenuItem, Menu as UiMenu } from "@pol/ui-kit/menu";
 import { Sheet } from "@pol/ui-kit/sheet";
@@ -315,14 +311,14 @@ export function Studio({
 
   const hiddenOwnByWork = useMemo(() => {
     const map = new Map<string, (typeof g.privateMaterials)[number]>();
-    for (const item of g.privateMaterials) {
+    for (const item of [...(g.hiddenMaterials ?? []), ...g.privateMaterials]) {
       if (item.workKind !== "article" || !item.article) continue;
       const cleanWork = (item.article.workKey || item.ref).replace(/^work:/, "");
       if (!cleanWork || publicArticlesByWork.has(cleanWork)) continue;
       map.set(cleanWork, item);
     }
     return map;
-  }, [g.privateMaterials, publicArticlesByWork]);
+  }, [g.hiddenMaterials, g.privateMaterials, publicArticlesByWork]);
 
   const remoteRecoverableWorks = useMemo(() => {
     const localWorks = new Set(studio.articles.map((a) => a.workId?.replace(/^work:/, "")).filter(Boolean));
@@ -362,7 +358,9 @@ export function Studio({
     return list;
   }, [studio.articles, publicArticlesByWork, hiddenOwnByWork]);
 
-  const getArticleUiState = (art: StudioArticle): {
+  const getArticleUiState = (
+    art: StudioArticle,
+  ): {
     readonly state: ArticlePublishUiState;
     readonly publicUrl: string;
     readonly hasUnpublishedEdits: boolean;
@@ -378,8 +376,7 @@ export function Studio({
     const activeLang = art.lang || "en";
     const edMeta = art.editions?.[activeLang];
     const dirtySincePublish = Boolean(pub && (!edMeta?.publishedRev || studio.rev > (art.publishedRev ?? 0)));
-    const liveUrl =
-      verifiedUrlsByWork[workId] || (pub?.primaryHandle ? pub.primaryPath : "");
+    const liveUrl = verifiedUrlsByWork[workId] || (pub?.primaryHandle ? pub.primaryPath : "");
     const remoteLangs = pub
       ? pub.editions.map((e) => e.lang)
       : (hidden?.article?.articles ?? []).map((e) => (e.lang.trim() === "" ? "en" : translationLang(e.lang.trim())));
@@ -549,7 +546,9 @@ export function Studio({
     const ok = await ask({
       kind: "yesNo",
       title: t("Unpublish this article?"),
-      body: t("Hides all language editions from your site, RSS feeds, and City Archive. Your work stays recoverable so you can edit or republish anytime."),
+      body: t(
+        "Hides all language editions from your site, RSS feeds, and City Archive. Your work stays recoverable so you can edit or republish anytime.",
+      ),
       yes: t("Unpublish"),
       danger: true,
     });
@@ -1985,90 +1984,92 @@ export function Studio({
                 }}
               />
 
-              {activeArticle ? (() => {
-                const activeUi = getArticleUiState(activeArticle);
-                const cleanWork = activeArticle.workId?.replace(/^work:/, "") ?? "";
-                return (
-                  <TiptapArticleWriter
-                    key={activeArticle.id}
-                    article={activeArticle}
-                    resolvedSlug={activeSlugInfo?.slug ?? activeArticle.id}
-                    requestedSlug={activeSlugInfo?.baseSlug ?? ""}
-                    slugConflict={isLegacyBakedStudioArticle(activeArticle) && activeSlugInfo?.conflictWithId !== undefined}
-                    handle={g.handle}
-                    siteReady={siteReadyForArticles}
-                    publishState={activeUi.state}
-                    hasUnpublishedEdits={activeUi.hasUnpublishedEdits}
-                    publicUrl={activeUi.publicUrl}
-                    publishError={cleanWork ? (articlePublishErrors[cleanWork] ?? null) : null}
-                    availableEditions={activeUi.availableEditions}
-                    bg={studio.bg}
-                    ink={studio.ink}
-                    accent={studio.accent}
-                    mediaUrls={previewMediaUrls}
-                    previewHtml={activeArticlePreviewHtml}
-                    zen={zen}
-                    closed={closed}
-                    t={t}
-                    onChange={(patch) => {
-                      const activeLang = activeArticle.lang || "en";
-                      const mergedEditions =
-                        activeArticle.workId && (patch.title !== undefined || patch.summary !== undefined || patch.html !== undefined)
-                          ? {
-                              ...(activeArticle.editions ?? {}),
-                              [activeLang]: {
-                                title: patch.title ?? activeArticle.title,
-                                summary: patch.summary ?? activeArticle.summary,
-                                html: patch.html ?? activeArticle.html,
-                                ...(activeArticle.editions?.[activeLang]?.publishedRev !== undefined
-                                  ? { publishedRev: activeArticle.editions[activeLang]!.publishedRev }
-                                  : {}),
-                              },
-                            }
-                          : undefined;
-                      updateArticle(activeArticle.id, {
-                        ...patch,
-                        ...(mergedEditions ? { editions: mergedEditions } : {}),
-                      });
-                    }}
-                    onSelectLang={(lang) => void handleSelectArticleLang(activeArticle, lang)}
-                    onPublishArticle={() => void handlePublishStandaloneArticle(activeArticle)}
-                    onUnpublishArticle={() => void handleUnpublishStandaloneArticle(activeArticle)}
-                    onRepublishArticle={() =>
-                      activeArticle.workId ? void handleRepublishStandaloneArticle(activeArticle.workId) : undefined
-                    }
-                    onSetupSite={() => {
-                      if (!g.handle) {
-                        openCard("static");
-                      } else {
-                        void doPublish();
-                      }
-                    }}
-                    onCopyPublicLink={(url) => {
-                      const full = face.origin ? `${face.origin}${url}` : url;
-                      void face.copy(full).then(
-                        () => toast(t("Link copied")),
-                        () => toast(t("Couldn’t copy."), true),
-                      );
-                    }}
-                    onOpenPublicUrl={(url) => go(url)}
-                    onBack={() => {
-                      setActiveArticleId(null);
-                    }}
-                    onToggleZen={() => setZen(!zen)}
-                    onUploadImage={handleUploadInlineArticleImage}
-                    onAskUrl={async (was) => {
-                      const ans = await ask({
-                        kind: "url",
-                        title: t("Insert Link"),
-                        ph: t("Email or website"),
-                        was,
-                      });
-                      return typeof ans === "string" ? ans : null;
-                    }}
-                  />
-                );
-              })() : null}
+              {activeArticle
+                ? (() => {
+                    const activeUi = getArticleUiState(activeArticle);
+                    const cleanWork = activeArticle.workId?.replace(/^work:/, "") ?? "";
+                    return (
+                      <TiptapArticleWriter
+                        key={activeArticle.id}
+                        article={activeArticle}
+                        resolvedSlug={activeSlugInfo?.slug ?? activeArticle.id}
+                        requestedSlug={activeSlugInfo?.baseSlug ?? ""}
+                        slugConflict={isLegacyBakedStudioArticle(activeArticle) && activeSlugInfo?.conflictWithId !== undefined}
+                        handle={g.handle}
+                        siteReady={siteReadyForArticles}
+                        publishState={activeUi.state}
+                        hasUnpublishedEdits={activeUi.hasUnpublishedEdits}
+                        publicUrl={activeUi.publicUrl}
+                        publishError={cleanWork ? (articlePublishErrors[cleanWork] ?? null) : null}
+                        availableEditions={activeUi.availableEditions}
+                        bg={studio.bg}
+                        ink={studio.ink}
+                        accent={studio.accent}
+                        mediaUrls={previewMediaUrls}
+                        previewHtml={activeArticlePreviewHtml}
+                        zen={zen}
+                        closed={closed}
+                        t={t}
+                        onChange={(patch) => {
+                          const activeLang = activeArticle.lang || "en";
+                          const mergedEditions =
+                            activeArticle.workId && (patch.title !== undefined || patch.summary !== undefined || patch.html !== undefined)
+                              ? {
+                                  ...(activeArticle.editions ?? {}),
+                                  [activeLang]: {
+                                    title: patch.title ?? activeArticle.title,
+                                    summary: patch.summary ?? activeArticle.summary,
+                                    html: patch.html ?? activeArticle.html,
+                                    ...(activeArticle.editions?.[activeLang]?.publishedRev !== undefined
+                                      ? { publishedRev: activeArticle.editions[activeLang]!.publishedRev }
+                                      : {}),
+                                  },
+                                }
+                              : undefined;
+                          updateArticle(activeArticle.id, {
+                            ...patch,
+                            ...(mergedEditions ? { editions: mergedEditions } : {}),
+                          });
+                        }}
+                        onSelectLang={(lang) => void handleSelectArticleLang(activeArticle, lang)}
+                        onPublishArticle={() => void handlePublishStandaloneArticle(activeArticle)}
+                        onUnpublishArticle={() => void handleUnpublishStandaloneArticle(activeArticle)}
+                        onRepublishArticle={() =>
+                          activeArticle.workId ? void handleRepublishStandaloneArticle(activeArticle.workId) : undefined
+                        }
+                        onSetupSite={() => {
+                          if (!g.handle) {
+                            openCard("static");
+                          } else {
+                            void doPublish();
+                          }
+                        }}
+                        onCopyPublicLink={(url) => {
+                          const full = face.origin ? `${face.origin}${url}` : url;
+                          void face.copy(full).then(
+                            () => toast(t("Link copied")),
+                            () => toast(t("Couldn’t copy."), true),
+                          );
+                        }}
+                        onOpenPublicUrl={(url) => go(url)}
+                        onBack={() => {
+                          setActiveArticleId(null);
+                        }}
+                        onToggleZen={() => setZen(!zen)}
+                        onUploadImage={handleUploadInlineArticleImage}
+                        onAskUrl={async (was) => {
+                          const ans = await ask({
+                            kind: "url",
+                            title: t("Insert Link"),
+                            ph: t("Email or website"),
+                            was,
+                          });
+                          return typeof ans === "string" ? ans : null;
+                        }}
+                      />
+                    );
+                  })()
+                : null}
             </div>
           </div>
 

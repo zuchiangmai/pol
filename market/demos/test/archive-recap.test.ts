@@ -1276,7 +1276,7 @@ test("manuscriptProblems keeps strict lead and section-heading bounds for Recap 
   const recapProblems = manuscriptProblems(noLeadOrHeading, { pages: 5, durMs: 60_000 });
   expect(recapProblems.some((p) => p.includes("has no introduction"))).toBe(true);
   expect(recapProblems.some((p) => p.includes("has no title"))).toBe(true);
-  expect(
-    manuscriptProblems(noLeadOrHeading, { pages: 0, durMs: 0, standalone: true } as Parameters<typeof manuscriptProblems>[1]),
-  ).toEqual([]);
+  expect(manuscriptProblems(noLeadOrHeading, { pages: 0, durMs: 0, standalone: true } as Parameters<typeof manuscriptProblems>[1])).toEqual(
+    [],
+  );
 });

@@ -311,6 +311,7 @@ export interface ArchiveMaterialsResolved {
   readonly channels: readonly MaterialChannel[];
   readonly archiveMaterials: readonly ArchiveMaterialItem[];
   readonly ownPrivateMaterials: readonly ArchiveMaterialItem[];
+  readonly ownHiddenMaterials: readonly ArchiveMaterialItem[];
   readonly takesByItemId: ReadonlyMap<string, Take>;
   readonly reelsByItemId: ReadonlyMap<string, Reel>;
 }
@@ -2573,6 +2574,7 @@ export function archiveMaterialsUnit(
           archiveMaterials.sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
           const ownPrivateMaterials: ArchiveMaterialItem[] = [];
+          const ownHiddenMaterials: ArchiveMaterialItem[] = [];
           const me = publicOnly ? "" : cityView.me;
           if (me) {
             const latestOwnMark = new Map<string, string>();
@@ -2598,7 +2600,7 @@ export function archiveMaterialsUnit(
             }
 
             const privateArticleGroups = new Map<string, Item<DeckArticle>[]>();
-            const hiddenWorkKeys = new Set<string>();
+            const hiddenArticleGroups = new Map<string, Item<DeckArticle>[]>();
             for (const art of chronoArticles) {
               if (art.archived === true) continue;
               const artDeck = art.body.deck?.trim();
@@ -2610,16 +2612,25 @@ export function archiveMaterialsUnit(
               const wk = articleWorkGroupKey(art, mergedV02.here);
               const markState = latestOwnMark.get(itemRef) ?? latestOwnMark.get(wk);
               if (markState === "drop") continue;
-              const isHiddenOwn = art.by === me && markState === "hide" && !visibleArticleRefSet.has(itemRef);
-              if (!((art.body.private === true && markState !== "open") || markState === "mine" || isHiddenOwn)) continue;
-              if (isHiddenOwn) hiddenWorkKeys.add(wk);
-              const list = privateArticleGroups.get(wk);
-              if (list) list.push(art);
-              else privateArticleGroups.set(wk, [art]);
+              const isPrivateOwn = (art.body.private === true && markState !== "open" && markState !== "hide") || markState === "mine";
+              const isHiddenOwn = !isPrivateOwn && art.by === me && markState === "hide" && !visibleArticleRefSet.has(itemRef);
+              if (isPrivateOwn) {
+                const list = privateArticleGroups.get(wk);
+                if (list) list.push(art);
+                else privateArticleGroups.set(wk, [art]);
+              } else if (isHiddenOwn) {
+                const list = hiddenArticleGroups.get(wk);
+                if (list) list.push(art);
+                else hiddenArticleGroups.set(wk, [art]);
+              }
             }
             for (const [wk, group] of privateArticleGroups) {
-              const folded = foldStandaloneArticleGroup(wk, group, "private", hiddenWorkKeys.has(wk));
+              const folded = foldStandaloneArticleGroup(wk, group, "private");
               if (folded) ownPrivateMaterials.push(folded);
+            }
+            for (const [wk, group] of hiddenArticleGroups) {
+              const folded = foldStandaloneArticleGroup(wk, group, "private", true);
+              if (folded) ownHiddenMaterials.push(folded);
             }
             linkPairedRecaps(ownPrivateMaterials);
 
@@ -2716,6 +2727,7 @@ export function archiveMaterialsUnit(
           }
 
           ownPrivateMaterials.sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+          ownHiddenMaterials.sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
           let visible = archiveMaterials;
           if (publicOnly) {
@@ -2738,6 +2750,7 @@ export function archiveMaterialsUnit(
             channels,
             archiveMaterials: visible,
             ownPrivateMaterials,
+            ownHiddenMaterials,
             takesByItemId,
             reelsByItemId,
           };

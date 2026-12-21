@@ -32,6 +32,7 @@ import {
   publicationBody,
   type ResolvedPublicArticle,
   ref,
+  resolveCanonicalArticleDid,
   resolveEventSlug,
   resolvePublicOriginalArticle,
   resolvePublicOriginalArticleSlug,
@@ -114,6 +115,27 @@ export interface BlockEntry {
   readonly item: ArchiveMaterialItem;
 }
 
+export interface ResolvedPublicArticleEntry {
+  readonly block: BlockEntry;
+  readonly item: ArchiveMaterialItem;
+  readonly article: ResolvedPublicArticle;
+  readonly meta: ResolvedWorkMeta;
+}
+
+export interface PublicOriginalArticleCache {
+  readonly blocks: readonly BlockEntry[];
+  readonly siteOfDid: ((did: string) => GardenSiteRouteInfo | undefined) | undefined;
+  readonly cityDid: string;
+  readonly cityLabel: string;
+  readonly byBlockId: ReadonlyMap<string, ResolvedPublicArticleEntry>;
+  readonly byWorkRef: ReadonlyMap<string, ResolvedPublicArticleEntry>;
+  readonly byPrimaryHandle: ReadonlyMap<string, readonly ResolvedPublicArticleEntry[]>;
+  readonly byPrimarySlug: ReadonlyMap<string, ResolvedPublicArticleEntry>;
+  readonly byAuthorDid: ReadonlyMap<string, readonly ResolvedPublicArticleEntry[]>;
+  readonly all: readonly ResolvedPublicArticleEntry[];
+  readonly pendingBlobCids: readonly Cid[];
+}
+
 export interface PublicIndex {
   readonly visibleEvents: readonly Happening[];
   readonly eventCodes: ReadonlyMap<string, string>;
@@ -133,6 +155,7 @@ export interface PublicIndex {
   readonly resolveDid?: (did: string) => string;
   readonly resolveGardenSite?: (did: string) => GardenSiteRouteInfo | undefined;
   readonly hasBlob?: (cid: Cid) => boolean;
+  readonly publicArticles?: PublicOriginalArticleCache;
   readonly workOrigins?: ReadonlyMap<
     string,
     {
@@ -478,8 +501,7 @@ export function buildPublicIndex(
       if (!first) continue;
       const initialTitle = first.body.title?.trim() || undefined;
       const initialFileCid = first.body.file.trim() || undefined;
-      const initialAt =
-        first.body.publishedAt && first.body.publishedAt > 0 ? Math.min(first.at, first.body.publishedAt) : first.at;
+      const initialAt = first.body.publishedAt && first.body.publishedAt > 0 ? Math.min(first.at, first.body.publishedAt) : first.at;
       workOrigins.set(blockId, {
         ...(initialTitle ? { initialTitle } : {}),
         ...(initialFileCid ? { initialFileCid } : {}),
@@ -512,14 +534,37 @@ export function buildPublicIndex(
       });
     }
   }
-  const resolveGardenSite =
+  const rawResolveGardenSite =
     options?.resolveGardenSite ??
     ((did: string) => {
       const canonical = resolveDid(did);
       return storageSites.get(canonical) ?? storageSites.get(did);
     });
-  const hasBlob = (cid: Cid): boolean =>
-    statSync(join(storage.root, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString()), { throwIfNoEntry: false }) !== undefined;
+  const gardenSiteMemo = new Map<string, GardenSiteRouteInfo | undefined>();
+  const resolveGardenSite = (did: string): GardenSiteRouteInfo | undefined => {
+    if (gardenSiteMemo.has(did)) return gardenSiteMemo.get(did);
+    const resolvedSite = rawResolveGardenSite(did);
+    gardenSiteMemo.set(did, resolvedSite);
+    return resolvedSite;
+  };
+  const presentBlobs = new Set<string>();
+  const hasBlob = (cid: Cid): boolean => {
+    const key = cid.toString();
+    if (presentBlobs.has(key)) return true;
+    const exists = statSync(join(storage.root, "blobs", toHex(cid.digest.subarray(0, 1)), key), { throwIfNoEntry: false }) !== undefined;
+    if (exists) presentBlobs.add(key);
+    return exists;
+  };
+  const cityScope = { did: city, label: cityLabel };
+  const publicArticles = buildPublicOriginalArticleCache({
+    blocks,
+    blockCodes,
+    cityScope,
+    resolveDid,
+    siteOfDid: resolveGardenSite,
+    hasBlob,
+    workOrigins,
+  });
   return {
     visibleEvents,
     eventCodes,
@@ -535,10 +580,11 @@ export function buildPublicIndex(
     eventByRef,
     blockByItemId,
     blockByRef,
-    cityScope: { did: city, label: cityLabel },
+    cityScope,
     resolveDid,
     resolveGardenSite,
     hasBlob,
+    publicArticles,
     workOrigins,
   };
 }
@@ -689,7 +735,7 @@ export interface ResolvedWorkMeta {
 
 const MAX_PUBLIC_ARTICLE_BYTES = 524_288;
 
-function isReadableArticleBlob(cidText: string, size: number, index: PublicIndex): boolean {
+function isReadableArticleBlob(cidText: string, size: number, index: Pick<PublicIndex, "hasBlob">): boolean {
   if (!cidText || !(size > 0 && size <= MAX_PUBLIC_ARTICLE_BYTES)) return false;
   try {
     const cid = Cid.parse(cidText);
@@ -697,6 +743,143 @@ function isReadableArticleBlob(cidText: string, size: number, index: PublicIndex
   } catch {
     return false;
   }
+}
+
+function buildPublicOriginalArticleCache(input: {
+  readonly blocks: readonly BlockEntry[];
+  readonly blockCodes: ReadonlyMap<string, string>;
+  readonly cityScope: { readonly did: string; readonly label: string } | undefined;
+  readonly resolveDid: ((did: string) => string) | undefined;
+  readonly siteOfDid: ((did: string) => GardenSiteRouteInfo | undefined) | undefined;
+  readonly hasBlob: ((cid: Cid) => boolean) | undefined;
+  readonly workOrigins: PublicIndex["workOrigins"];
+}): PublicOriginalArticleCache {
+  const pendingBlobMap = new Map<string, Cid>();
+  const resolveOpts: PublicArticleResolveOptions = {
+    city: input.cityScope,
+    resolveDid: input.resolveDid,
+    siteOfDid: input.siteOfDid,
+    blockCodes: input.blockCodes,
+    maxBlobBytes: MAX_PUBLIC_ARTICLE_BYTES,
+    isReadableBlob: (cidText, size) => {
+      if (!cidText || !(size > 0 && size <= MAX_PUBLIC_ARTICLE_BYTES)) return false;
+      try {
+        const cid = Cid.parse(cidText);
+        if (!input.hasBlob) return true;
+        const ok = input.hasBlob(cid);
+        if (!ok) pendingBlobMap.set(cid.toString(), cid);
+        return ok;
+      } catch {
+        return false;
+      }
+    },
+  };
+
+  const all: ResolvedPublicArticleEntry[] = [];
+  const byBlockId = new Map<string, ResolvedPublicArticleEntry>();
+  const byWorkRef = new Map<string, ResolvedPublicArticleEntry>();
+
+  for (const block of input.blocks) {
+    const { item } = block;
+    if (!isPublicOriginalArticleCandidate(item)) continue;
+    const resolved = resolvePublicOriginalArticle(item, resolveOpts);
+    if (!resolved) continue;
+    const origin = input.workOrigins?.get(block.id);
+    const publishedAt = origin?.initialAt && origin.initialAt > 0 ? Math.min(resolved.publishedAt, origin.initialAt) : resolved.publishedAt;
+    const meta: ResolvedWorkMeta = {
+      slug: resolved.articleSlug,
+      articleSlug: resolved.articleSlug,
+      archivePath: resolved.archivePath,
+      primaryPath: resolved.primaryPath,
+      ...(resolved.primaryHandle ? { primaryHandle: resolved.primaryHandle } : {}),
+      defaultTitle: resolved.defaultTitle,
+      ...(resolved.defaultAbout ? { defaultLead: resolved.defaultAbout } : { defaultLead: "" }),
+      indexed: true,
+      defaultEdition: resolved.defaultEdition.ref,
+      defaultLang: resolved.defaultLang,
+      publishedAt,
+      updatedAt: Math.max(resolved.updatedAt, publishedAt),
+      editions: resolved.editions.map((ed) => ({
+        ref: ed.ref,
+        lang: ed.lang,
+        archivePath: ed.archivePath,
+        primaryPath: ed.primaryPath,
+      })),
+    };
+    const entry: ResolvedPublicArticleEntry = { block, item, article: resolved, meta };
+    all.push(entry);
+    byBlockId.set(block.id, entry);
+    byWorkRef.set(resolved.workRef, entry);
+  }
+
+  all.sort((a, b) => b.article.publishedAt - a.article.publishedAt || a.article.workRef.localeCompare(b.article.workRef));
+
+  const byPrimaryHandle = new Map<string, ResolvedPublicArticleEntry[]>();
+  const byPrimarySlug = new Map<string, ResolvedPublicArticleEntry>();
+  const byAuthorDid = new Map<string, ResolvedPublicArticleEntry[]>();
+
+  for (const entry of all) {
+    const { primaryHandle, articleSlug, authorDids } = entry.article;
+    if (primaryHandle) {
+      const list = byPrimaryHandle.get(primaryHandle);
+      if (list) list.push(entry);
+      else byPrimaryHandle.set(primaryHandle, [entry]);
+      const slugKey = `${primaryHandle}\0${articleSlug}`;
+      if (!byPrimarySlug.has(slugKey)) byPrimarySlug.set(slugKey, entry);
+    }
+    for (const did of authorDids) {
+      const list = byAuthorDid.get(did);
+      if (list) list.push(entry);
+      else byAuthorDid.set(did, [entry]);
+    }
+  }
+
+  return {
+    blocks: input.blocks,
+    siteOfDid: input.siteOfDid,
+    cityDid: input.cityScope?.did ?? "",
+    cityLabel: input.cityScope?.label ?? "",
+    byBlockId,
+    byWorkRef,
+    byPrimaryHandle,
+    byPrimarySlug,
+    byAuthorDid,
+    all,
+    pendingBlobCids: [...pendingBlobMap.values()],
+  };
+}
+
+const fallbackArticleCacheByIndex = new WeakMap<PublicIndex, PublicOriginalArticleCache>();
+
+function getPublicOriginalArticleCache(index: PublicIndex, city?: SeoCityContext): PublicOriginalArticleCache {
+  const siteOfDid = city?.resolveGardenSite ?? index.resolveGardenSite;
+  const effectiveCityScope = city?.cityDid ? { did: city.cityDid, label: city.cityName } : index.cityScope;
+  const wantCityDid = effectiveCityScope?.did ?? "";
+  const wantCityLabel = effectiveCityScope?.label ?? "";
+  const checkBlob = index.hasBlob;
+  const matches = (candidate: PublicOriginalArticleCache | undefined): candidate is PublicOriginalArticleCache =>
+    candidate !== undefined &&
+    candidate.blocks === index.blocks &&
+    candidate.siteOfDid === siteOfDid &&
+    candidate.cityDid === wantCityDid &&
+    candidate.cityLabel === wantCityLabel &&
+    (candidate.pendingBlobCids.length === 0 || !checkBlob || !candidate.pendingBlobCids.some((cid) => checkBlob(cid)));
+
+  if (matches(index.publicArticles)) return index.publicArticles;
+  const fallback = fallbackArticleCacheByIndex.get(index);
+  if (matches(fallback)) return fallback;
+
+  const built = buildPublicOriginalArticleCache({
+    blocks: index.blocks,
+    blockCodes: index.blockCodes,
+    cityScope: effectiveCityScope,
+    resolveDid: index.resolveDid,
+    siteOfDid,
+    hasBlob: index.hasBlob,
+    workOrigins: index.workOrigins,
+  });
+  fallbackArticleCacheByIndex.set(index, built);
+  return built;
 }
 
 export async function resolveBlockWorkMeta(
@@ -720,14 +903,23 @@ export async function resolveBlockWorkMeta(
       return Boolean(norm && BCP47_LANG.test(norm) && ed.title?.trim());
     })
   ) {
-    const resolved = resolvePublicOriginalArticle(item, {
-      city: city?.cityDid ? { did: city.cityDid, label: city.cityName } : index.cityScope,
-      resolveDid: index.resolveDid,
-      siteOfDid,
-      blockCodes: index.blockCodes,
-      maxBlobBytes: MAX_PUBLIC_ARTICLE_BYTES,
-      isReadableBlob: (cidText, size) => isReadableArticleBlob(cidText, size, index),
-    });
+    const articleCache = getPublicOriginalArticleCache(index, city);
+    const cached =
+      articleCache.byBlockId.get(block.id) ?? articleCache.byWorkRef.get(item.origin?.blockRef ?? item.article?.workKey ?? item.ref);
+    if (cached && cached.item === item) {
+      return cached.meta;
+    }
+    const resolved =
+      isPublicOriginalArticleCandidate(item) && index.blocks.some((b) => b.id === block.id && b.item === item)
+        ? undefined
+        : resolvePublicOriginalArticle(item, {
+            city: city?.cityDid ? { did: city.cityDid, label: city.cityName } : index.cityScope,
+            resolveDid: index.resolveDid,
+            siteOfDid,
+            blockCodes: index.blockCodes,
+            maxBlobBytes: MAX_PUBLIC_ARTICLE_BYTES,
+            isReadableBlob: (cidText, size) => isReadableArticleBlob(cidText, size, index),
+          });
     if (resolved) {
       const origin = index.workOrigins?.get(block.id);
       const publishedAt =
@@ -925,6 +1117,20 @@ export async function buildPublicSitemapEntries(
 
   const gardens = city.activeGardens();
   const cityCreditScope = city.cityDid ? { did: city.cityDid, label: city.cityName } : index.cityScope;
+  const articleCache = getPublicOriginalArticleCache(index, city);
+  const gardenHandlesByAuthorDid = new Map<string, string[]>();
+  const addGardenAuthorHandle = (did: string, handle: string) => {
+    const list = gardenHandlesByAuthorDid.get(did);
+    if (list) {
+      if (!list.includes(handle)) list.push(handle);
+    } else {
+      gardenHandlesByAuthorDid.set(did, [handle]);
+    }
+  };
+  for (const g of gardens) {
+    addGardenAuthorHandle(g.did, g.handle);
+    addGardenAuthorHandle(resolveCanonicalArticleDid(g.did, { city: cityCreditScope, resolveDid: index.resolveDid }), g.handle);
+  }
   const gardenLatestArticleAt = new Map<string, number>();
   const noteGardenArticle = (handle: string, atMs: number) => {
     const prev = gardenLatestArticleAt.get(handle) ?? 0;
@@ -935,18 +1141,27 @@ export async function buildPublicSitemapEntries(
   let latestArchiveAt = 0;
   for (const block of index.blocks) {
     if (block.item.workKind !== "recap" && block.item.workKind !== "article") continue;
-    const meta = await resolveBlockWorkMeta(block, index, readBlob, cache, city);
+    const cachedArticle = block.item.workKind === "article" ? articleCache.byBlockId.get(block.id) : undefined;
+    const meta = cachedArticle?.meta ?? (await resolveBlockWorkMeta(block, index, readBlob, cache, city));
     if (!meta.indexed) continue;
     const workModAt = meta.updatedAt ?? block.item.at;
     if (workModAt > latestArchiveAt) latestArchiveAt = workModAt;
     if (block.item.workKind === "article") {
       if (meta.primaryHandle) noteGardenArticle(meta.primaryHandle, workModAt);
-      for (const g of gardens) {
-        if (
-          g.handle !== meta.primaryHandle &&
-          articleCreditsAuthorDid(block.item, g.did, { city: cityCreditScope, resolveDid: index.resolveDid })
-        ) {
-          noteGardenArticle(g.handle, workModAt);
+      if (cachedArticle) {
+        for (const authorDid of cachedArticle.article.authorDids) {
+          for (const h of gardenHandlesByAuthorDid.get(authorDid) ?? []) {
+            noteGardenArticle(h, workModAt);
+          }
+        }
+      } else {
+        for (const g of gardens) {
+          if (
+            g.handle !== meta.primaryHandle &&
+            articleCreditsAuthorDid(block.item, g.did, { city: cityCreditScope, resolveDid: index.resolveDid })
+          ) {
+            noteGardenArticle(g.handle, workModAt);
+          }
         }
       }
     }
@@ -1971,23 +2186,15 @@ export async function gardenPublicationRoutePreview(
   const authorName = options.authorName.trim() || `@${handle}`;
   const siteDescription = (options.siteDescription ?? "").trim();
 
-  const resolveOpts: PublicArticleResolveOptions = {
-    city: city?.cityDid ? { did: city.cityDid, label: city.cityName } : index.cityScope,
-    resolveDid: index.resolveDid,
-    siteOfDid: city?.resolveGardenSite ?? index.resolveGardenSite,
-    blockCodes: index.blockCodes,
-    maxBlobBytes: MAX_PUBLIC_ARTICLE_BYTES,
-    isReadableBlob: (cidText, size) => isReadableArticleBlob(cidText, size, index),
-  };
-
-  const entries: Array<{ readonly item: ArchiveMaterialItem; readonly article: ResolvedPublicArticle }> = [];
-  for (const b of index.blocks) {
-    if (!isPublicOriginalArticleCandidate(b.item)) continue;
-    if (!articleCreditsAuthorDid(b.item, options.ownerDids, resolveOpts)) continue;
-    const resolved = resolvePublicOriginalArticle(b.item, resolveOpts);
-    if (resolved) entries.push({ item: b.item, article: resolved });
+  const cityScope = city?.cityDid ? { did: city.cityDid, label: city.cityName } : index.cityScope;
+  const articleCache = getPublicOriginalArticleCache(index, city);
+  const canonicalOwnerDids = new Set<string>();
+  for (const d of options.ownerDids) {
+    const clean = d.trim();
+    if (clean) {
+      canonicalOwnerDids.add(resolveCanonicalArticleDid(clean, { city: cityScope, resolveDid: index.resolveDid }));
+    }
   }
-  entries.sort((a, b) => b.article.publishedAt - a.article.publishedAt || a.article.workRef.localeCompare(b.article.workRef));
 
   const feedPath = `/@${handle}/feed.xml?scope=articles`;
   const iconMeta = options.siteIcon
@@ -1998,6 +2205,25 @@ export async function gardenPublicationRoutePreview(
     : undefined;
 
   if (options.slug === undefined) {
+    let entries: readonly ResolvedPublicArticleEntry[];
+    if (canonicalOwnerDids.size === 0) {
+      entries = [];
+    } else if (canonicalOwnerDids.size === 1) {
+      const [onlyDid] = canonicalOwnerDids;
+      entries = (onlyDid ? articleCache.byAuthorDid.get(onlyDid) : undefined) ?? [];
+    } else {
+      const seen = new Set<string>();
+      const merged: ResolvedPublicArticleEntry[] = [];
+      for (const did of canonicalOwnerDids) {
+        for (const entry of articleCache.byAuthorDid.get(did) ?? []) {
+          if (seen.has(entry.block.id)) continue;
+          seen.add(entry.block.id);
+          merged.push(entry);
+        }
+      }
+      merged.sort((a, b) => b.article.publishedAt - a.article.publishedAt || a.article.workRef.localeCompare(b.article.workRef));
+      entries = merged;
+    }
     const canonicalPath = `/@${handle}/articles`;
     const markdownPath = `/@${handle}/articles.md`;
     const title = `Articles · ${authorName}`;
@@ -2099,16 +2325,22 @@ export async function gardenPublicationRoutePreview(
     };
   }
 
-  const ownHosted = entries.filter((e) => e.article.primaryHandle === handle);
-  const directMatch = ownHosted.find((e) => e.article.articleSlug === options.slug);
-  const resolvedSlugMatch = directMatch
-    ? directMatch.article
-    : resolvePublicOriginalArticleSlug(
-        options.slug,
-        ownHosted.map((e) => e.article),
-        index.blockCodes,
-      );
-  const target = directMatch ?? (resolvedSlugMatch ? ownHosted.find((e) => e.article === resolvedSlugMatch) : undefined);
+  if (canonicalOwnerDids.size === 0) return undefined;
+  const fastHit = articleCache.byPrimarySlug.get(`${handle}\0${options.slug}`);
+  let target: ResolvedPublicArticleEntry | undefined = fastHit?.article.authorDids.some((d) => canonicalOwnerDids.has(d))
+    ? fastHit
+    : undefined;
+  if (!target) {
+    const ownHosted = (articleCache.byPrimaryHandle.get(handle) ?? []).filter((e) =>
+      e.article.authorDids.some((d) => canonicalOwnerDids.has(d)),
+    );
+    const resolvedSlugMatch = resolvePublicOriginalArticleSlug(
+      options.slug,
+      ownHosted.map((e) => e.article),
+      index.blockCodes,
+    );
+    target = resolvedSlugMatch ? ownHosted.find((e) => e.article === resolvedSlugMatch) : undefined;
+  }
   if (!target) return undefined;
 
   const { item, article } = target;

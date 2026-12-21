@@ -248,10 +248,7 @@ export function hasGardenArticlesPathConflict(site: GardenSiteRouteInfo, article
 }
 
 /** Type guard returning true when `site` is active, has a valid handle, and has no `/articles` path collision for `articleSlug`. */
-export function canServeGardenArticlePath(
-  site: GardenSiteRouteInfo | undefined,
-  articleSlug?: string,
-): site is GardenSiteRouteInfo {
+export function canServeGardenArticlePath(site: GardenSiteRouteInfo | undefined, articleSlug?: string): site is GardenSiteRouteInfo {
   return Boolean(site && site.active && SITE_NAME.test(site.handle) && !hasGardenArticlesPathConflict(site, articleSlug));
 }
 
