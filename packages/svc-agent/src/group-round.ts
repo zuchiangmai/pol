@@ -166,3 +166,7 @@ export async function runGroup(
     text: replies.at(-1)?.text ?? "",
   });
 }
+
+export function groupTurn(id?: string) {
+  return id?.startsWith("dmr_") === true;
+}

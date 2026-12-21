@@ -1,4 +1,5 @@
-import { SvcFailure } from "@pol/svc-kit";
+import { hashCommandInput, recapDelay } from "@pol/app-kit";
+import { asObject, SvcFailure } from "@pol/svc-kit";
 import { Cron } from "croner";
 import type { AgentRoutineRow } from "./store.ts";
 
@@ -50,4 +51,41 @@ export function routineSlot(
   const previous = cron.previousRuns(1, new Date(now + 1))[0];
   const due = lastCursor !== nextCursor && previous !== undefined && dates.format(previous) === today;
   return { due, nextAt: cron.nextRun(new Date(now))?.getTime(), nextCursor, disableAfter: false };
+}
+
+export function parseToolArgs(raw: string): Record<string, unknown> {
+  const parsed = asObject(JSON.parse(raw));
+  if (!parsed) throw new Error("override input must be a JSON object");
+  return parsed;
+}
+
+export function routineReview(
+  pending: { tool: string; input: string },
+  requester: string,
+  asker: string,
+  input: { allow: boolean; input?: string },
+) {
+  const proposed = pending.tool === "routine_save" ? parseToolArgs(pending.input) : undefined;
+  const schedule = typeof proposed?.schedule === "string" ? proposed.schedule.trim() : undefined;
+  const eventReview = recapDelay(schedule) !== undefined && proposed?.enabled !== false;
+  let revision: string | undefined;
+  if (eventReview && requester !== asker) throw new SvcFailure("deny", "Start your own session with this assistant.");
+  if (eventReview && !input.allow && input.input) {
+    const change = parseToolArgs(input.input).revision;
+    if (typeof change !== "string" || !change.trim() || change.length > 2000) {
+      throw new SvcFailure("bad", "Enter a new instruction for the routine.");
+    }
+    revision = change.trim();
+  }
+
+  return {
+    revision,
+    verifyOverride: eventReview
+      ? (parsedOverride: Record<string, unknown>) => {
+          if (proposed && hashCommandInput(parsedOverride) !== hashCommandInput(proposed)) {
+            throw new SvcFailure("bad", "The schedule has changed. Review the new time before approving.");
+          }
+        }
+      : undefined,
+  };
 }

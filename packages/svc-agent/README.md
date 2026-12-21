@@ -42,6 +42,12 @@ The service reads committed changes for `watch` and sends live drafts separately
 
 ### Personal and city jobs
 
+The provider in `agent.ts` binds assignments, inputs, delivery and workflow access. The runner schedules jobs, drives Pi, accounts for usage and commits results. It requests a fresh authorization before spending and waits for the delivery policy after saving progress when the source can change.
+
+- `job-assignments.ts` checks the initiating authority, owner, payer and checkpoint eligibility. `recap-refresh.ts` owns input replacement, retry and freshness checks.
+- `job-instructions.ts`, `job-workspace.ts` and `tool-access.ts` select instructions, material preparation, skills and permitted tools. `article-tools.ts` handles article requests, visibility and reusable tracks.
+- `city-publication.ts` shares the record rules for approval and execution. `job-delivery.ts` checks the resulting receipts and controls when an answer becomes visible.
+
 Demos and Board use one host roster, scoped by city and owner. A coordinator manages city assistants through Board. Saving a personal profile cannot change the city roster. A workflow keeps the rule, role bindings, review stages and billing references. The Agent service owns each job, its Pi submission, model budget, cancellation and result. A city may sponsor a private editorial assignment without gaining access to the editor’s workspace.
 
 An evidence-only dispatch has a single turn and no tools, computer or personal memory. It checks the city assistant’s revision and the current workflow authorization before spending and before delivery. An invited primary assistant also needs the original personal binding. Room messages stay out of the Pi transcript. The job’s latest receipt holds the answer for 30 days. An interrupted dispatch loses its live authorization and stops for reconciliation. Check its original request ID and ledger before deciding to retry.

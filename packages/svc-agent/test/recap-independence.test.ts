@@ -1142,13 +1142,13 @@ test.each([
     await put(HOST, hostSigner, "ev/event", "evening", { title: "Talk", start: end - 900000, end, tz: "UTC", place: "Hall", about: "" });
     await put(HOST, hostSigner, "ev/review", event, { ok: true });
     const progress = (me = HOST) =>
-      service.runner.assigningEditor.progress(CITY, me, now() + elapsed, (since) => {
+      service.runner.assignments.editor.progress(CITY, me, now() + elapsed, (since) => {
         expect(since).toBeLessThan(end);
         return [{ event, title: "Talk", href: "", updatedAt: end, replay: "waiting" }];
       });
     let request: string | undefined;
     if (delayed) {
-      service.runner.assigningEditor.manage(CITY, () => 1);
+      service.runner.assignments.editor.manage(CITY, () => 1);
       await service.routines.tick();
       expect(store.listJobsForOwner(CITY, HOST, 10, main)).toHaveLength(0);
       elapsed = 31 * 60000;
@@ -1190,7 +1190,7 @@ test.each([
       sandbox = vm.sandbox();
       service = start();
       vm.attach(service.gate);
-      expect(service.runner.assigningEditor.active()).toBe(false);
+      expect(service.runner.assignments.editor.active()).toBe(false);
     }
     if (scenario === "personal" || scenario === "previous") {
       if (scenario === "personal") {
@@ -1217,7 +1217,7 @@ test.each([
       return;
     }
     const { runner, routines } = service;
-    const detach = runner.assigningEditor.manage(CITY, () => revision);
+    const detach = runner.assignments.editor.manage(CITY, () => revision);
     if (scenario === "ready") {
       await routines.tick();
       expect(store.listJobsForOwner(CITY, HOST, 10, main)).toHaveLength(0);
@@ -1371,8 +1371,8 @@ test("a recap uses the Archive slide reference in preference to a reused present
   expect((await nextRecap({ ...opts, articleOnly: true }))?.source.flips).toEqual([{ t: 2000, page: 2 }]);
 });
 
-test("a personal Recap refreshes changed slides and photos on its live computer without touching other work", async () => {
-  const { dir, HOST, hostSigner, put, event, opts, vm, sandbox, runner, chat } = await setupPrivateWorkshop();
+test.each([false, true])("a Recap refreshes only its own files once and stops on a second change, changed twice = %s", async (twice) => {
+  const { dir, HOST, hostSigner, put, event, opts, vm, sandbox, runner, chat, store } = await setupPrivateWorkshop();
   const revise = async (pdf: Uint8Array, photo: Uint8Array, extension: string) => {
     await put(HOST, hostSigner, "arc/file", "slides", {
       event,
@@ -1412,7 +1412,7 @@ test("a personal Recap refreshes changed slides and photos on its live computer 
       writeFileSync(join(workspace(), "bots/peer/note"), "Peer notes");
       writeFileSync(join(task(), "draft.md"), "Keep this draft");
       await revise(updated, GIF_1X1, "gif");
-    }
+    } else if (twice) await revise(SAMPLE_SLIDES_PDF_4P, SAMPLE_PNG, "png");
     return { text: "Read the event.", model: "writing", tokens: 10, cut: false };
   });
   const { job } = runner.start(
@@ -1427,6 +1427,7 @@ test("a personal Recap refreshes changed slides and photos on its live computer 
     { kind: "routine", eventPayload: { manual: true, article: { language: "en", subtitleLanguages: [] }, recap: first.source } },
   );
   await runner.drain();
+  if (twice) expect(store.getJob(job)).toMatchObject({ state: "stopped", stopReason: expect.stringContaining("event source changed") });
   expect(rendered).toEqual([Buffer.from(SAMPLE_SLIDES_PDF_4P), updated]);
   expect(chat).toHaveBeenCalledTimes(2);
   expect(vm.createdVms).toHaveLength(1);

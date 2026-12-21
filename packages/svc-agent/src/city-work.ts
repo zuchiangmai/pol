@@ -2,6 +2,7 @@ import { hashCommandInput, parseAssistantRoster } from "@pol/app-kit";
 import type { AgentJobState } from "@pol/contract/svc/agent";
 import { ASSIGNING_EDITOR } from "@pol/contract/svc/workflow";
 import { type AiBudget, SvcFailure } from "@pol/svc-kit";
+import type { AgentChatAnswer, AgentChatRequest } from "./pi-models.ts";
 import type { AgentJobRow, AgentStore } from "./store.ts";
 
 export interface CityWorkInput {
@@ -200,11 +201,52 @@ export function expiredReply(job: AgentJobRow, now: number) {
   return job.dispatch?.kind === "evidence" && job.dispatch.room && job.updatedAt + 30 * 86_400_000 <= now;
 }
 
-export function evidenceInstructions(reply: boolean) {
+function evidenceInstructions(reply: boolean) {
   return (
     (reply
       ? "You are the coordinator’s primary assistant responding to a public task in a work group."
       : "You are a city assistant handling a public task.") +
     " Use only the supplied public evidence. Cite the source of any factual answer. If evidence is missing, ask for it. Do not approve actions, claim to have written changes, or infer private information."
   );
+}
+
+export function evidencePolicy(job: AgentJobRow | undefined) {
+  const brief = job?.dispatch;
+  if (!job || brief?.kind !== "evidence") return;
+  const instructions = evidenceInstructions(!!brief.replyBot);
+  return {
+    agentId: brief.agentId,
+    budgetMicros: brief.budgetMicros,
+    purpose: brief.replyBot ? "work-reply" : "workflow",
+    instructions,
+    prepare(turn: EvidenceTurn, input: AgentChatRequest, timeoutMs: number): AgentChatRequest {
+      if (turn.sent || !turn.allowed()) throw new SvcFailure("deny", "This task is no longer authorized.");
+      turn.sent = true;
+      return {
+        messages: [
+          { role: "system", content: instructions },
+          { role: "user", content: turn.prompt },
+        ],
+        user: job.id,
+        slot: input.slot,
+        think: false,
+        maxTokens: Math.min(2048, input.maxTokens),
+        timeoutMs,
+        ...(input.signal ? { signal: input.signal } : {}),
+      };
+    },
+    receive(turn: EvidenceTurn, answer: AgentChatAnswer): AgentChatAnswer {
+      if (answer.cut || answer.calls?.length || !answer.text.trim()) throw new SvcFailure("bad", "The answer is incomplete.");
+      if (!brief.room) return answer;
+      turn.answer = answer.text;
+      return {
+        text: "Delivered.",
+        model: answer.model,
+        tokens: answer.tokens,
+        cut: false,
+        ...(answer.usage ? { usage: answer.usage } : {}),
+      };
+    },
+    result: (turn: EvidenceTurn, text: string | undefined) => (brief.room ? turn.answer : text),
+  };
 }

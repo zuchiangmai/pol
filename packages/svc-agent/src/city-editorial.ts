@@ -72,7 +72,7 @@ export class CityEditorial {
     this.scope = scope;
     this.runner = runner;
     this.since = scope.store.editorialStart(scope.city, now);
-    runner.assigningEditor.observeFrom(this.since);
+    runner.assignments.editor.observeFrom(this.since);
   }
 
   get enabled() {
@@ -87,7 +87,7 @@ export class CityEditorial {
     if (this.scanning || this.disposed || !this.runner.isReady()) return [];
     this.scanning = true;
     try {
-      return await this.runner.assigningEditor.dispatch(this.scope, this.runner, this.since, now, () => !this.disposed);
+      return await this.runner.assignments.editor.dispatch(this.scope, this.runner, this.since, now, () => !this.disposed);
     } finally {
       this.scanning = false;
     }

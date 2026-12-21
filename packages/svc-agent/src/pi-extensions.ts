@@ -38,8 +38,10 @@ import type { Storage } from "@pol/host";
 import { type AiBudget, asObject, type Meter } from "@pol/svc-kit";
 import { READ_TOOL_RESULT, readToolResult, TOOL_RESULT_UNAVAILABLE, type ToolResultRecovery } from "rakazo-context";
 import { verifyLivePassCall } from "./city-pass.ts";
+import { cityPublications } from "./city-publication.ts";
 import { PluginAgentTool } from "./plugin-tools.ts";
 import { MCP_READ_TOOLS } from "./sandbox-mcp.ts";
+import type { AgentJobRow } from "./store.ts";
 import { boundCliToolOutput, searchIndex, type ToolOutputShortenInfo } from "./tool-results.ts";
 import type { AgentTool, SubagentBatch, ToolRunContext } from "./tools.ts";
 
@@ -300,17 +302,7 @@ export interface PolGovernanceExtensionOptions {
   }) => void | Promise<void>;
 }
 
-const CITY_PASS_CALL_BY_TOOL: Readonly<Record<string, { readonly service: string; readonly call: string }>> = {
-  publish_city_notice: { service: "agent", call: "publish-notice" },
-  publish_city_archive: { service: "agent", call: "publish-archive" },
-};
-
-const DEFAULT_FOREGROUND_APPROVAL_TOOLS: ReadonlySet<string> = new Set([
-  "ask_owner",
-  "routine_save",
-  "publish_city_notice",
-  "publish_city_archive",
-]);
+const DEFAULT_FOREGROUND_APPROVAL_TOOLS: ReadonlySet<string> = new Set(["ask_owner", "routine_save", ...cityPublications.keys()]);
 
 function createPolGovernanceExtension(options: PolGovernanceExtensionOptions = {}): Extension {
   return defineExtension({
@@ -319,18 +311,10 @@ function createPolGovernanceExtension(options: PolGovernanceExtensionOptions = {
       hook(ToolTask, {
         async beforeTool(call, api, context) {
           const meta = await api.snapshot(PolSessionMetaDoc, api.conversationId, context);
-          const passRequirement = CITY_PASS_CALL_BY_TOOL[call.name];
+          const passRequirement = cityPublications.get(call.name);
           const verifyPass = (): { readonly block: string } | undefined => {
             if (!passRequirement || !meta?.city) return undefined;
-            const checked = verifyLivePassCall(
-              options.storage,
-              meta.city,
-              meta.holder,
-              meta.cap,
-              passRequirement.service,
-              passRequirement.call,
-              api.now(),
-            );
+            const checked = verifyLivePassCall(options.storage, meta.city, meta.holder, meta.cap, "agent", passRequirement.call, api.now());
             return checked.active ? undefined : { block: JSON.stringify({ published: false, denied: true, error: checked.reason }) };
           };
 
@@ -808,4 +792,22 @@ export function installPolDurableSuite(options: InstallPolDurableSuiteOptions): 
     }
   }
   return { ...(codemodeSandbox ? { codemodeSandbox } : {}) };
+}
+
+export function bindJobMeta(meta: PolSessionMetaState, job: AgentJobRow, foreground: boolean, resetTurnMeta: boolean) {
+  if (meta.jobId !== job.id || resetTurnMeta) {
+    delete meta.admission;
+    delete meta.approval;
+  }
+  meta.jobId = job.id;
+  meta.city = job.city;
+  meta.asker = job.asker;
+  meta.owner = job.owner;
+  meta.payer = job.payer;
+  for (const field of ["bot", "holder", "cap"] as const) {
+    if (job[field]) meta[field] = job[field];
+    else delete meta[field];
+  }
+  meta.foreground = foreground;
+  if (resetTurnMeta) delete meta.styledArticle;
 }

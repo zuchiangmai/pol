@@ -37,11 +37,12 @@ import {
   searchPublicWeb,
   type Who,
 } from "@pol/svc-kit";
-import { bodyCid, Cid, decode, RAW, resolvePath } from "@pol/zu";
+import { Cid, decode, RAW, resolvePath } from "@pol/zu";
 import { displayBotWorkspacePath, resolveBotWorkspacePath, WorkspacePathError } from "rakazo-computer";
 import { clampUserProgressMessage, isProgressMessageTruncated } from "rakazo-context/reply";
 import { personalMemoryTool } from "./chat-memory.ts";
-import { buildArchivePublishRecord, buildNoticePublishRecord, type CityRecordSigner, verifyLivePassCall } from "./city-pass.ts";
+import type { CityRecordSigner } from "./city-pass.ts";
+import { cityPublications, publicationTools } from "./city-publication.ts";
 import {
   decodeStoredTranscriptSegs,
   HostAttachmentStore,
@@ -55,6 +56,7 @@ import { completeGardenDelivery, type GardenTurn, gardenDesign, reviewGarden } f
 import { requiresPublicProjection } from "./host-reads.ts";
 import { AgentInterruption } from "./interruption.ts";
 import type { TeamWorkspaceScope } from "./pi-env.ts";
+import type { PolApprovalDecision } from "./pi-extensions.ts";
 import { type AgentToolAccess, PluginAgentTool } from "./plugin-tools.ts";
 import { clipTranscript, cutRecapAudio, recapWindow } from "./recap-audio.ts";
 import { checkSlide, type RecapDeck, recapWorkspace } from "./recap-deck.ts";
@@ -80,7 +82,7 @@ import { createSandboxReads } from "./sandbox-mcp.ts";
 import type { AgentEventRow, AgentStore, DeliverableBlobItem, DeliverableItem, PlanStepItem, PlanStepStatus } from "./store.ts";
 import type { PersonalAssistant } from "./turn-context.ts";
 
-export const CITY_PUBLISH_TOOLS: ReadonlySet<string> = new Set(["publish_city_notice", "publish_city_archive"]);
+export const CITY_PUBLISH_TOOLS: ReadonlySet<string> = new Set(cityPublications.keys());
 export function checkPublication(events: readonly AgentEventRow[]): { ok: true } | { ok: false; reason: string } {
   const declined = new Set<string>();
   let unconfirmed: string | undefined;
@@ -115,6 +117,22 @@ export interface PublicationAuthority {
   readonly targetKey?: string;
   readonly priorCid?: string | null;
   readonly stale?: boolean;
+}
+
+export function approvalContext(callId: string, foreground: boolean, approvedDecision: PolApprovalDecision | undefined) {
+  const publication = approvedDecision
+    ? {
+        kind: "approved" as const,
+        callId,
+        ...(approvedDecision.approver ? { approver: approvedDecision.approver } : {}),
+        ...(approvedDecision.targetKey ? { targetKey: approvedDecision.targetKey } : {}),
+        ...(approvedDecision.priorCid !== undefined ? { priorCid: approvedDecision.priorCid || null } : {}),
+        ...(approvedDecision.stale ? { stale: true } : {}),
+      }
+    : foreground
+      ? { kind: "foreground" as const, callId }
+      : { kind: "routine" as const, callId };
+  return { publication };
 }
 
 const DRAFT_KINDS = ["post_article", "archive_batch", "bulletin_notice", "report"] as const satisfies readonly AgentDeliverableKind[];
@@ -2537,234 +2555,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     },
   };
 
-  const inFlightPublishes = new Map<string, Promise<Record<string, unknown>>>();
-
-  const findCurrentBodyMatch = (
-    city: string,
-    type: PublicationType,
-    explicitKey: string | undefined,
-    expectedBodyCid: string,
-  ): { readonly key: string; readonly cid: string } | undefined => {
-    const cityStore = opts.storage?.existing(city);
-    if (!cityStore) return undefined;
-    if (explicitKey) {
-      const held = cityStore.current(type, explicitKey);
-      if (held?.header.to === city && held.header.body?.toString() === expectedBodyCid) {
-        return { key: explicitKey, cid: held.cid.toString() };
-      }
-      return undefined;
-    }
-    for (const rec of cityStore.select({ type, to: city })) {
-      const current = cityStore.current(type, rec.header.key);
-      if (current?.cid.equals(rec.cid) && rec.header.body?.toString() === expectedBodyCid) {
-        return { key: rec.header.key, cid: rec.cid.toString() };
-      }
-    }
-    return undefined;
-  };
-
-  const publish = async (
-    ctx: ToolRunContext,
-    type: PublicationType,
-    built: ReturnType<typeof buildNoticePublishRecord>,
-    requestedKey?: string,
-  ) => {
-    if (!ctx.publication || !opts.storage || !opts.citySigner) {
-      return { published: false, denied: true, error: "A verified publication request is required." };
-    }
-    const isCoordinator = (actor: string) => (ctx.is ?? opts.is)?.(actor, "coordinator") === true;
-    const requester = ctx.payer ?? ctx.asker;
-    if (ctx.owner !== ctx.city || !isCoordinator(requester)) {
-      return { published: false, denied: true, error: "The requester no longer has permission to publish." };
-    }
-    if (ctx.publication.kind === "foreground") {
-      return { published: false, denied: true, error: "Owner approval is required before publishing." };
-    }
-    const cleanRequestedKey = requestedKey?.trim() || undefined;
-    const targetKey = ctx.publication.targetKey ?? built.key;
-    if (ctx.publication.kind === "approved") {
-      if (ctx.publication.stale || typeof ctx.publication.approver !== "string" || !isCoordinator(ctx.publication.approver)) {
-        return { published: false, denied: true, error: "The task or its approval has changed. Review it again." };
-      }
-      const currentCid = opts.storage.existing(ctx.city)?.current(type, targetKey)?.cid.toString() ?? null;
-      if (ctx.publication.priorCid === undefined || currentCid !== ctx.publication.priorCid) {
-        return {
-          published: false,
-          denied: true,
-          error: "The destination record changed while waiting for approval. Review it again.",
-        };
-      }
-    }
-    const expectedBodyCid = bodyCid(built.body).toString();
-    const opKey = `${ctx.city}:${ctx.jobId}:${type}:${cleanRequestedKey ?? ""}:${expectedBodyCid}`;
-    const existingFlight = inFlightPublishes.get(opKey);
-    if (existingFlight) return existingFlight;
-
-    const run = (async (): Promise<Record<string, unknown>> => {
-      const already = findCurrentBodyMatch(
-        ctx.city,
-        type,
-        ctx.publication?.kind === "approved" ? targetKey : cleanRequestedKey,
-        expectedBodyCid,
-      );
-      if (already) {
-        return {
-          published: true,
-          type,
-          key: already.key,
-          cid: already.cid,
-          ...(ctx.holder && ctx.cap ? { via: { agent: ctx.holder, cap: ctx.cap } } : {}),
-        };
-      }
-      let cid: string | undefined;
-      try {
-        const writeRecord = () => opts.citySigner!.putRecord(type, targetKey, built.body);
-        const written = ctx.withDeliveryCommit ? await ctx.withDeliveryCommit(writeRecord) : await writeRecord();
-        if (written.stat !== "ok" && written.stat !== "have") {
-          return { published: false, denied: true, error: "The destination rejected the publication." };
-        }
-        cid = written.cid?.toString();
-      } catch {
-        cid = undefined;
-      }
-      if (!cid) {
-        cid = findCurrentBodyMatch(ctx.city, type, targetKey, expectedBodyCid)?.cid;
-      }
-      if (!cid) {
-        return { published: false, error: "Publication was not confirmed." };
-      }
-      return {
-        published: true,
-        type,
-        key: targetKey,
-        cid,
-        ...(ctx.holder && ctx.cap ? { via: { agent: ctx.holder, cap: ctx.cap } } : {}),
-      };
-    })();
-
-    inFlightPublishes.set(opKey, run);
-    try {
-      return await run;
-    } finally {
-      if (inFlightPublishes.get(opKey) === run) {
-        inFlightPublishes.delete(opKey);
-      }
-    }
-  };
-
-  const publishCityNoticeTool: AgentTool = {
-    name: "publish_city_notice",
-    description:
-      "Publish a public notice/post record signed by the city key when this session holds a live city cap/grant pass allowing agent/publish-notice.",
-    parameters: {
-      type: "object",
-      required: ["text"],
-      properties: {
-        title: { type: "string", description: "Optional notice title (max 80 chars)." },
-        text: { type: "string", description: "Notice body text (max 4000 chars)." },
-        pinned: { type: "boolean", description: "Whether to pin this notice." },
-        key: { type: "string", description: "Optional record key." },
-      },
-    },
-    async execute(input, ctx) {
-      if (!opts.citySigner) {
-        return { published: false, error: "city signer is not configured on this host" };
-      }
-      const check = verifyLivePassCall(opts.storage, ctx.city, ctx.holder, ctx.cap, "agent", "publish-notice", readNow(ctx));
-      if (!check.active || !ctx.holder || !ctx.cap) {
-        return { published: false, denied: true, error: check.reason ?? "city cap/grant pass denied agent/publish-notice" };
-      }
-      const text = typeof input.text === "string" ? input.text : "";
-      const title = typeof input.title === "string" ? input.title : undefined;
-      const pinned = input.pinned === true;
-      const key = typeof input.key === "string" ? input.key : undefined;
-      if (text.trim().length > 4000 || (title?.trim().length ?? 0) > 80) {
-        return { published: false, error: "This notice is too long. Review it before publishing." };
-      }
-      const built = buildNoticePublishRecord(
-        {
-          text,
-          ...(title !== undefined ? { title } : {}),
-          ...(pinned ? { pinned: true } : {}),
-          ...(key !== undefined ? { key } : {}),
-          ...(ctx.bot ? { bot: ctx.bot } : {}),
-          job: ctx.jobId,
-        },
-        { agent: ctx.holder, cap: ctx.cap },
-      );
-      return publish(ctx, "notice/post", built, key);
-    },
-  };
-
-  const publishCityArchiveTool: AgentTool = {
-    name: "publish_city_archive",
-    description:
-      "Publish a public arc/item archive record signed by the city key when this session holds a live city cap/grant pass allowing agent/publish-archive.",
-    parameters: {
-      type: "object",
-      required: ["title"],
-      properties: {
-        title: { type: "string", description: "Archive item title (max 120 chars)." },
-        kind: {
-          type: "string",
-          enum: [...ARCHIVE_TEXT_KINDS, "link"],
-          description: "Item kind (defaults to text).",
-        },
-        text: { type: "string", maxLength: ARCHIVE_TEXT_LIMIT, description: "Body of the text, transcript, or sign-up questions." },
-        url: { type: "string", description: "URL for link items." },
-        about: { type: "string", description: "Optional summary." },
-        desc: { type: "string", description: "Optional short description." },
-        tags: { type: "array", items: { type: "string" }, description: "Optional tags." },
-        key: { type: "string", description: "Optional record key." },
-      },
-    },
-    async execute(input, ctx) {
-      if (!opts.citySigner) {
-        return { published: false, error: "city signer is not configured on this host" };
-      }
-      const check = verifyLivePassCall(opts.storage, ctx.city, ctx.holder, ctx.cap, "agent", "publish-archive", readNow(ctx));
-      if (!check.active || !ctx.holder || !ctx.cap) {
-        return { published: false, denied: true, error: check.reason ?? "city cap/grant pass denied agent/publish-archive" };
-      }
-      const title = typeof input.title === "string" ? input.title : "";
-      const kind = typeof input.kind === "string" ? input.kind : undefined;
-      const text = typeof input.text === "string" ? input.text : undefined;
-      const url = typeof input.url === "string" ? input.url : undefined;
-      const about = typeof input.about === "string" ? input.about : undefined;
-      const desc = typeof input.desc === "string" ? input.desc : undefined;
-      const rawTags = asArray(input.tags);
-      const tags = rawTags?.filter((item): item is string => typeof item === "string");
-      const key = typeof input.key === "string" ? input.key : undefined;
-      if (
-        title.trim().length > 120 ||
-        (text?.length ?? 0) > ARCHIVE_TEXT_LIMIT ||
-        (url?.trim().length ?? 0) > 2000 ||
-        (about?.trim().length ?? 0) > 1000 ||
-        (desc?.trim().length ?? 0) > 400 ||
-        (tags?.length ?? 0) > 12 ||
-        tags?.some((tag) => tag.trim().length > 40)
-      ) {
-        return { published: false, error: "This item is too long. Review it before publishing." };
-      }
-      const built = buildArchivePublishRecord(
-        {
-          title,
-          ...(kind !== undefined ? { kind } : {}),
-          ...(text !== undefined ? { text } : {}),
-          ...(url !== undefined ? { url } : {}),
-          ...(about !== undefined ? { about } : {}),
-          ...(desc !== undefined ? { desc } : {}),
-          ...(tags !== undefined ? { tags } : {}),
-          ...(key !== undefined ? { key } : {}),
-          ...(ctx.bot ? { bot: ctx.bot } : {}),
-          job: ctx.jobId,
-        },
-        { agent: ctx.holder, cap: ctx.cap },
-      );
-      return publish(ctx, "arc/item", built, key);
-    },
-  };
-
   const builtinTools: readonly AgentTool[] = [
     eventMaterialsTool,
     searchRecords,
@@ -2780,8 +2570,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       toolCtx ? resolveWorkspacePathForContext(toolCtx, p, allowRoot) : resolveWorkspacePath(p, allowRoot),
     ),
     deliverDraft,
-    publishCityNoticeTool,
-    publishCityArchiveTool,
+    ...publicationTools(opts, readNow),
     proposeActionsTool,
     proposeDraft,
     ...createSandboxReads(opts),
@@ -2839,6 +2628,10 @@ export class ToolRegistry {
       if (this.tools.get(tool.name) === tool) this.tools.delete(tool.name);
       if (tool instanceof PluginAgentTool) tool.dispose();
     };
+  }
+
+  fixedApproval(name: string) {
+    return cityPublications.get(name)?.review;
   }
 
   publicReads(): PluginAgentTool[] {

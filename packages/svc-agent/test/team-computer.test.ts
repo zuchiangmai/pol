@@ -311,10 +311,10 @@ describe("Team Computer shared VM runtime", () => {
           continue;
         }
         expect(comp.sessionId).toBe(key);
-        expect(comp.recapDirectory).toBe("bots/.task-" + job.id);
-        const scope = recapWorkspace(h.sandbox, comp.sessionId, comp.recapDirectory!);
+        expect(comp.isolatedRoot).toBe("bots/.task-" + job.id);
+        const scope = recapWorkspace(h.sandbox, comp.sessionId, comp.isolatedRoot!);
         await scope.stageFiles?.(job.id, [{ path: "inputs/deck.pdf", bytes: Buffer.from(job.id) }], 5000, undefined, false);
-        expect(readFileSync(join(base, comp.recapDirectory!, "inputs/deck.pdf"), "utf8")).toBe(job.id);
+        expect(readFileSync(join(base, comp.isolatedRoot!, "inputs/deck.pdf"), "utf8")).toBe(job.id);
         await expect(scope.stageFiles?.(job.id, [{ path: "../note", bytes: new Uint8Array() }], 5000)).rejects.toThrow();
         const run = vi.spyOn(h.sandbox, "exec").mockResolvedValueOnce({ exitCode: 1, stdout: "", stderr: "unavailable" });
         try {
@@ -329,10 +329,10 @@ describe("Team Computer shared VM runtime", () => {
           expect(run).toHaveBeenCalledTimes(1);
           const call = run.mock.calls[0]![0];
           expect(call.sessionId).toBe(key);
-          expect(call.cwd).toBe("/workspace/" + comp.recapDirectory);
+          expect(call.cwd).toBe("/workspace/" + comp.isolatedRoot);
           expect(call.allowNet).toBeUndefined();
           expect(call.code).toContain("exec /usr/local/bin/pol-offline");
-          expect(call.code).toContain("/workspace/" + comp.recapDirectory);
+          expect(call.code).toContain("/workspace/" + comp.isolatedRoot);
         } finally {
           run.mockRestore();
         }

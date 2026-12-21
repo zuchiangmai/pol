@@ -44,15 +44,19 @@ import {
   validateCityPassCan,
   verifyLiveCityPass,
 } from "./city-pass.ts";
+import { createCityWork, evidencePolicy } from "./city-work.ts";
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { isArticleOpening } from "./editorial-preferences.ts";
 import { registerPublicReads } from "./host-reads.ts";
 import { ImConnectorService } from "./im-connector.ts";
 import { createTelegramGuide } from "./im-guide.ts";
 import { describeStop } from "./interruption.ts";
+import { createAssignments } from "./job-assignments.ts";
+import { createDelivery } from "./job-delivery.ts";
 import { isPrivateMemoryTool } from "./ledger.ts";
 import type { AgentCompleter } from "./pi-models.ts";
 import { type AgentToolRegistration, PluginAgentTool } from "./plugin-tools.ts";
+import { createJobInputs } from "./recap-refresh.ts";
 import { RecapWait, recapStillPublic } from "./recap-sources.ts";
 import { putStorageAgentBlob } from "./record-scope.ts";
 import { requirePersonalBotOwner } from "./roles.ts";
@@ -319,6 +323,24 @@ function publicMemory(m: AgentMemoryRow) {
   };
 }
 
+function jobOperations(opts: AgentProviderOptions, now: () => number, isCoordinator: (asker: string) => boolean) {
+  const assignments = createAssignments(
+    opts,
+    now,
+    isCoordinator,
+    () => readLive(opts.config.enabled) && readLive(opts.config.cityEditorial),
+  );
+  return {
+    assignments,
+    delivery: createDelivery(opts, assignments, isCoordinator, now),
+    inputs: createJobInputs,
+    work: createCityWork,
+    evidencePolicy,
+  };
+}
+
+export type JobOperations = ReturnType<typeof jobOperations>;
+
 export function agentProvider(opts: AgentProviderOptions): {
   readonly provider: Provider;
   readonly runner: AgentRunner;
@@ -339,7 +361,7 @@ export function agentProvider(opts: AgentProviderOptions): {
   let im: ImConnectorService | undefined;
 
   const runner = new AgentRunner({
-    editorialEnabled: () => readLive(opts.config.enabled) && readLive(opts.config.cityEditorial),
+    operations: jobOperations(opts, readNow, isCoordinator),
     city: opts.city,
     store: opts.store,
     ...(opts.storage ? { storage: opts.storage } : {}),
@@ -473,7 +495,7 @@ export function agentProvider(opts: AgentProviderOptions): {
     const source = assigned || job.deliverables.length ? opts.store.recap(job.id, through) : undefined;
     const wait = assigned && !source ? asObject(JSON.parse(opts.store.recapTrigger(job.id, through) ?? "null"))?.waitingFor : undefined;
     const event = source?.event ?? (RecapWait.is(wait) ? wait.event : undefined);
-    const authorized = !assigned || (!!event && (await runner.assignedToEditor(job, event, source, true)));
+    const authorized = !assigned || (!!event && (await runner.assignments.assignedToEditor(job, event, source, true)));
     const recap = job.deliverables.length ? source : undefined;
     const available =
       !recap ||
@@ -486,7 +508,7 @@ export function agentProvider(opts: AgentProviderOptions): {
           job.state === "done" ? "history" : "delivery",
         )));
     checkDelegation(ctx, job.id);
-    const withheld = assigned && (!authorized || !available || !runner.assigningEditor.active());
+    const withheld = assigned && (!authorized || !available || !runner.assignments.editor.active());
     const draftText = withheld ? undefined : runner.getLiveDraft(job.id);
     const botHead = job.bot !== undefined ? opts.store.getBotHead(opts.city, job.owner, job.bot) : undefined;
     return {
@@ -1182,15 +1204,15 @@ export class AgentHostService extends Service {
   readonly work: AgentRunner["work"];
   readonly cityRoster: CityRoster;
 
-  readonly assigningEditor: Pick<AgentRunner["assigningEditor"], "manage" | "progress">;
+  readonly assigningEditor: Pick<AgentRunner["assignments"]["editor"], "manage" | "progress">;
 
   constructor(ctx: Context, runner: AgentRunner, cityRoster: CityRoster) {
     super(ctx, "agent");
     this.work = runner.work;
     this.cityRoster = cityRoster;
     this.assigningEditor = {
-      manage: (city, read) => runner.assigningEditor.manage(city, read),
-      progress: (city, me, now, read) => runner.assigningEditor.progress(city, me, now, read),
+      manage: (city, read) => runner.assignments.editor.manage(city, read),
+      progress: (city, me, now, read) => runner.assignments.editor.progress(city, me, now, read),
     };
   }
 
