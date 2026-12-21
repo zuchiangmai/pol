@@ -86,6 +86,7 @@ export interface Installed {
 }
 
 export interface AppStatus extends Installed {
+  readonly downloadable?: boolean;
   readonly uiKey?: string;
   /** What went wrong when it last loaded; undefined when it runs. */
   readonly error: string | undefined;
@@ -873,6 +874,13 @@ export class AppsService extends Service {
     return this.modulesOf(app)?.object === objectOf(app.name) ? this.files : undefined;
   }
 
+  async download(id: string): Promise<void> {
+    const app = this.roster.apps.find((entry) => entry.id === id && this.visible(entry));
+    const files = app && this.filesFor(app);
+    if (!app || !files) throw new AppsError("App files are unavailable on this device.");
+    await files.prefetch(app.name);
+  }
+
   warm(id: string): void {
     const app = this.roster.apps.find((a) => a.id === id && a.enabled !== false);
     if (app && this.visible(app))
@@ -913,6 +921,7 @@ export class AppsService extends Service {
   private statusOf(app: Installed): AppStatus {
     return {
       ...app,
+      ...(this.filesFor(app) ? { downloadable: true } : {}),
       uiKey: this.modulesOf(app)?.object === objectOf(app.name) ? app.name : app.id,
       error: this.errors.get(app.id),
       waiting: this.waiting.get(app.id)?.more,

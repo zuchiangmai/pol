@@ -1581,3 +1581,30 @@ test("offline events leave missing companions pending and can mount them once av
   await apps.activate(events.id);
   await vi.waitFor(() => expect(apps.modelOf(companion.id)).toBeDefined());
 });
+
+test("a local download keeps default grants, choices, active fibers and disabled apps untouched", async () => {
+  const { apps, files, events, evaluate, client } = await lifecyclePage();
+  await apps.install(events, CITY, { read: ["local"] }, true);
+  expect(apps.installed(events.id)?.downloadable).toBe(true);
+  await apps.activate(events.id);
+  const active = apps.modelOf(events.id);
+  expect(active).toBeDefined();
+  evaluate.mockClear();
+  client.mockClear();
+  const original = apps.installed(events.id);
+  await apps.download(events.id);
+  expect(files.prefetch).toHaveBeenCalledWith("events");
+  expect(apps.choices()).toEqual({});
+  expect(apps.modelOf(events.id)).toBe(active);
+  expect(apps.installed(events.id)).toEqual(original);
+  await apps.setEnabled(events.id, false);
+  const choices = apps.choices();
+  await apps.download(events.id);
+  expect(files.prefetch).toHaveBeenCalledTimes(2);
+  expect(apps.installed(events.id)?.enabled).toBe(false);
+  expect(apps.choices()).toEqual(choices);
+  expect(evaluate).not.toHaveBeenCalled();
+  expect(client).not.toHaveBeenCalled();
+  await apps.uninstall(events.id);
+  await expect(apps.download(events.id)).rejects.toThrow();
+});

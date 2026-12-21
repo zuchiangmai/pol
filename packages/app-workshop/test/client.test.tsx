@@ -292,3 +292,28 @@ test("opening an uninstalled deep link resolves it in place via workshop.opening
   await vi.waitFor(() => expect(ctx.slots.entriesOfSlot("main").some((e) => e.options.key === "workshop.opening")).toBe(false));
   expect(ctx.layout.lead("/radio/live")).toEqual({ kind: "none" });
 });
+
+test("the Workshop reports download success only after the file command resolves", async () => {
+  const ctx = await start();
+  const toast = vi.spyOn(LayoutService.prototype, "toast");
+  const onInstall = vi.fn(async (_id: string) => {});
+  const { row, device } = stand({ onInstall });
+  const notes = data.APPS.find((entry) => entry.id === data.NOTES.id);
+  if (!notes) throw new Error("Expected notes");
+  device.set({ ...device.getSnapshot(), apps: [{ ...notes, downloadable: true }] });
+  await ctx.use(row);
+  await vi.waitFor(() => expect(hasMainEntry(ctx, "workshop")).toBe(true));
+  ctx.layout.go(`/workshop/app/${notes.id}`);
+  const button = () =>
+    [...frame.box.querySelectorAll<HTMLButtonElement>(".ws-detail .hero button")].find((el) => el.textContent === "下载");
+  await vi.waitFor(() => expect(button()).toBeDefined());
+  button()?.click();
+  await vi.waitFor(() => expect(toast).toHaveBeenCalledWith("下载完成"));
+  expect(onInstall).toHaveBeenCalledWith(notes.id);
+  toast.mockClear();
+  onInstall.mockRejectedValueOnce(new Error("Offline"));
+  await vi.waitFor(() => expect(button()?.disabled).toBe(false));
+  button()?.click();
+  await vi.waitFor(() => expect(toast).toHaveBeenCalledWith(expect.any(String), true));
+  expect(toast).not.toHaveBeenCalledWith("下载完成");
+});

@@ -36,7 +36,11 @@ export function apply(ctx: Context): void {
   };
   const userActs = {
     visit: (city: string) => ignore(cmds.visit({ city })),
-    install: (app: string) => oncePer(`install:${app}`, () => ignore(rawCmds.install({ app }))),
+    install: (app: string, filesOnly = false) =>
+      oncePer(`install:${app}`, async () => {
+        const result = await rawCmds.install({ app, filesOnly });
+        if (filesOnly && result.ok) layout.toast?.(say("pol-workshop")("Downloaded"));
+      }),
     uninstall: (app: string) => oncePer(`uninstall:${app}`, () => ignore(rawCmds.remove({ app }))),
     setEnabled: (app: string, on: boolean) =>
       oncePer(`toggle:${app}`, () => ignore(on ? rawCmds.enable({ app }) : rawCmds.disable({ app }))),

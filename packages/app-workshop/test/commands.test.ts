@@ -4,7 +4,7 @@ import { appId, LISTING_TYPE, type Listing, listingBody } from "@pol/contract/ma
 import { KeyService, ProjectionService, RecordClient } from "@pol/device";
 import { bodyCid, fromHex, ROLE_TYPE, recordCid, secretKeySigner, signRecord } from "@pol/zu";
 import { Context } from "cordis";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { workshopCommands } from "../src/commands.ts";
 import * as workshop from "../src/index.ts";
 import type { WorkshopModel } from "../src/model.ts";
@@ -25,11 +25,13 @@ async function setup(shippedListings: readonly Listing[] = [data.NOTES]) {
   await ctx.use(ProjectionService);
 
   const installedApps = new Map<string, AppStatus>();
+  const download = vi.fn(async (_id: string) => {});
 
   ctx.provide("apps");
   const removed = new Set<string>();
   ctx.set("apps", {
     list: () => [...installedApps.values()],
+    download,
     choices: () => Object.fromEntries([...removed].map((id) => [id, { on: false }])),
     shipped: () => [],
     catalog: () => ({ listings: shippedListings, defaults: new Set<string>(), catalogued: new Set<string>(), optional: new Map() }),
@@ -81,7 +83,7 @@ async function setup(shippedListings: readonly Listing[] = [data.NOTES]) {
   await ctx.use(workshop, { city: CITY, label: "ZuChiangMai" });
   const model = ctx.get("model.workshop") as WorkshopModel;
   await model.open();
-  return { ctx, model, installedApps };
+  return { ctx, model, installedApps, download };
 }
 
 test("workshop commands pass checkCommandSchemas and checkCommandsOffline with a dead host", async () => {
@@ -381,4 +383,22 @@ test("a deep link cannot undo the user's explicit uninstall", async () => {
   await ctx.apps.uninstall(data.NOTES.id);
   expect((await model.openForLink({ name: "notes" })).status).toEqual("confirm");
   expect(installedApps.size).toBe(0);
+});
+
+test("files-only installs require an existing device app and never enable it", async () => {
+  const { ctx, model, installedApps, download } = await setup([data.EVENTS]);
+  const input = { app: "events", filesOnly: true };
+  expect((await model.commands.install.run(input)).ok).toBe(false);
+  expect(installedApps.size).toBe(0);
+  const entry = data.APPS.find((a) => a.id === data.EVENTS.id);
+  if (!entry) throw new Error("Expected Events");
+  const disabled = { ...entry, enabled: false, downloadable: true };
+  installedApps.set(entry.id, disabled);
+  ctx.emit("apps/changed");
+  expect((await model.commands.install.run(input)).ok).toBe(true);
+  expect(download).toHaveBeenCalledWith(entry.id);
+  expect(installedApps.get(entry.id)).toBe(disabled);
+  download.mockRejectedValueOnce(new Error("Offline"));
+  expect((await model.commands.install.run(input)).ok).toBe(false);
+  expect(installedApps.get(entry.id)).toBe(disabled);
 });

@@ -22,7 +22,7 @@ export interface WorkshopFace {
   readonly move: (path: string) => void;
   readonly select: (path: string) => void;
   readonly visit: (city: string) => Promise<void>;
-  readonly install: (id: string) => Promise<void>;
+  readonly install: (id: string, filesOnly?: boolean) => Promise<void>;
   readonly uninstall: (id: string) => Promise<void>;
   readonly setEnabled: (id: string, on: boolean) => Promise<void>;
   readonly update: (id: string) => Promise<void>;

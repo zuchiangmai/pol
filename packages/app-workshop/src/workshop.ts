@@ -545,8 +545,12 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
     );
     await read(true);
   };
-  const installCmd = (id: string): Promise<string | undefined> =>
+  const installCmd = (id: string, filesOnly = false): Promise<string | undefined> =>
     act(async () => {
+      if (filesOnly) {
+        await ctx.apps.download(id);
+        return;
+      }
       let l = listing(id);
       if (!l) {
         await read(true);
