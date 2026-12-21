@@ -10,7 +10,7 @@ import type {
   WorkRoom,
 } from "@pol/contract/svc/workflow";
 import { replaySourceQuestion } from "@pol/contract/svc/workflow";
-import type { CityAssigningEditor, CityWorkReceipt, CityWorkService } from "@pol/svc-agent";
+import type { CityAssigningEditor, CityRoster, CityWorkReceipt, CityWorkService } from "@pol/svc-agent";
 import { asArray, asObject } from "@pol/svc-kit";
 import type { Kernel, KernelTask, Stage } from "./kernel/index.ts";
 import {
@@ -34,6 +34,7 @@ interface BoardPorts {
   store: RegistryStore;
   kernel: Kernel;
   agents: CityWorkService;
+  roster: CityRoster;
   assigningEditor?: Pick<CityAssigningEditor, "manage" | "progress">;
   replay: ReplayWork;
   coordinators: () => string[];
@@ -119,6 +120,8 @@ export class CityBoard {
   constructor(ports: BoardPorts) {
     this.ports = ports;
     this.db = ports.store;
+    check(ports.roster.city === ports.city);
+    this.db.bindRoster(ports.roster);
     this.kernel = ports.kernel;
     this.agents = ports.agents;
     this.now = ports.now;
@@ -126,7 +129,7 @@ export class CityBoard {
     const releaseReplay = ports.replay.manage((id) => this.active && this.owns(id));
     const releaseEditor = ports.assigningEditor?.manage(ports.city, () => {
       if (!this.active || ports.cityOpen?.() === false) return 0;
-      const actor = this.db.get("agent", assigningEditor.id);
+      const actor = this.ports.roster.get(assigningEditor.id);
       return actor?.status === "active" ? Number(actor.revision) : actor?.status === "revoked" ? -1 : 0;
     });
     this.detach = () => {
@@ -189,7 +192,7 @@ export class CityBoard {
       consent: !!this.binding(me),
       coordinators: this.ports.coordinators(),
       methods: this.db.all("method"),
-      agents: this.db.all("agent"),
+      agents: this.ports.roster.list().slice(0, 1000),
       rooms,
       rules,
       tasks,
@@ -209,8 +212,8 @@ export class CityBoard {
         return;
       }
       guardConfirm(input);
-      this.change(me, key, input);
       this.db.put("receipt", key, fingerprint);
+      this.change(me, key, input);
     });
     return this.snapshot(me);
   }
@@ -243,16 +246,14 @@ export class CityBoard {
       return;
     }
     if (action === "addAgent") {
-      this.db.put("agent", key, { id: key, name: clean(input.name), duty: clean(input.duty, 1500), status: "active", revision: 1 });
+      this.ports.roster.add({ id: key, name: clean(input.name), duty: clean(input.duty, 1500) });
       return;
     }
     if (["pauseAgent", "resumeAgent", "revokeAgent"].includes(action)) {
-      const a = checked(this.db.get("agent", id), input);
-      check(a.status !== "revoked");
-      a.status = action === "pauseAgent" ? "paused" : action === "resumeAgent" ? "active" : "revoked";
-      a.revision = seq(a.revision);
-      this.db.put("agent", id, a);
-      this.interrupt(me, (w) => [w.release.rule.agentId, w.release.rule.reviewerId].includes(id), a.status);
+      const status = action === "pauseAgent" ? "paused" : action === "resumeAgent" ? "active" : "revoked";
+      this.ports.roster.setStatus(id, Number(input.revision), status, () => {
+        this.interrupt(me, (w) => [w.release.rule.agentId, w.release.rule.reviewerId].includes(id), status);
+      });
       return;
     }
     if (action === "save") {
@@ -292,8 +293,8 @@ export class CityBoard {
   }
   private dependencies(r: RuleInput) {
     check(this.authorized(r.coordinator) && (!r.backup || this.authorized(r.backup)), "Choose an active coordinator.");
-    const source = required(this.db.get("agent", r.agentId)),
-      pair = required(this.db.get("agent", r.reviewerId));
+    const source = required(this.ports.roster.get(r.agentId)),
+      pair = required(this.ports.roster.get(r.reviewerId));
     check(source.id !== assigningEditor.id && pair.id !== assigningEditor.id, "Choose a Replay agent.");
     check(source.status === "active" && pair.status === "active", "Choose active agents.");
     check(source.id !== pair.id, "Choose two different agents.");
@@ -459,7 +460,7 @@ export class CityBoard {
       !w.revoked &&
       !terminal(w.task) &&
       this.db.get("live", r.id)?.rule.status === "active" &&
-      [r.agentId, r.reviewerId].every((id) => this.db.get("agent", id)?.status === "active")
+      [r.agentId, r.reviewerId].every((id) => this.ports.roster.get(id)?.status === "active")
     );
   }
   private closeRoom(w: Work) {

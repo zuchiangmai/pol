@@ -91,6 +91,7 @@ async function host(answer?: (request: AgentChatRequest) => string) {
   const board = new CityBoard({
     city,
     agents: runner.work,
+    roster: store.rosters.forCity(city),
     kernel: openKernel(join(dir, "workflow.sqlite"), city),
     store: new RegistryStore(join(dir, "board.sqlite"), city),
     coordinators: () => [owner, backup],

@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
-import type { BoardAgent, BoardRule, BoardTask, Method, WorkRoom } from "@pol/contract/svc/workflow";
+import type { BoardRule, BoardTask, Method, WorkRoom } from "@pol/contract/svc/workflow";
+import type { CityRoster } from "@pol/svc-agent";
 import { assigningEditor, type Release, seedAgents, seedMethod } from "./rules.ts";
 
 type Consent = { bot: string; revision: string };
@@ -21,7 +22,6 @@ export interface Work {
   completedWrite: boolean;
 }
 interface Registry {
-  agent: BoardAgent;
   method: Method;
   rule: Release;
   history: Release;
@@ -48,7 +48,6 @@ export class RegistryStore {
     if (!this.get("receipt", "city")) {
       this.atomic(() => {
         this.put("receipt", "city", city);
-        for (const a of seedAgents) this.put("agent", a.id, a);
         this.put("method", seedMethod.id, { ...seedMethod, contributor: city });
       });
     }
@@ -56,7 +55,27 @@ export class RegistryStore {
       this.close();
       throw new Error("Wrong city for this board.");
     }
-    if (!this.get("agent", assigningEditor.id)) this.put("agent", assigningEditor.id, assigningEditor);
+  }
+  bindRoster(roster: CityRoster) {
+    if (roster.city !== this.get("receipt", "city")) throw new Error("Wrong city for this roster.");
+    if (this.get("receipt", "agent-roster")) {
+      if (!roster.get(assigningEditor.id)) throw new Error("Restore the city's agent roster before starting the board.");
+      return;
+    }
+    this.atomic(() => {
+      const old = this.db.prepare("SELECT id, body FROM board WHERE kind='agent' ORDER BY rowid DESC").all();
+      roster.initialize(
+        old.map((row) => {
+          const agent: unknown = JSON.parse(String(row.body));
+          if (!agent || typeof agent !== "object" || !("id" in agent) || agent.id !== row.id)
+            throw new Error("Check the stored city agent ID.");
+          return agent;
+        }),
+        [...seedAgents, assigningEditor],
+      );
+      this.db.exec("DELETE FROM board WHERE kind='agent'");
+      this.put("receipt", "agent-roster", roster.city);
+    });
   }
   atomic<T>(fn: () => T): T {
     this.db.exec("BEGIN IMMEDIATE");

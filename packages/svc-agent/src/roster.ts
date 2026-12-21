@@ -1,11 +1,40 @@
 import { randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { parseAssistantRoster } from "@pol/app-kit";
+import { type Infer, parseAssistantRoster, s } from "@pol/app-kit";
 import { type CallContext, SvcFailure } from "@pol/svc-kit";
 import { requirePersonalBotOwner } from "./roles.ts";
 import type { AgentStore } from "./store.ts";
 
 type Scope = { city: string; owner: string };
+type Snapshot = { revision: string; state: string };
+
+const CityAgent = s.object({
+  id: s.text(64),
+  name: s.text(140),
+  duty: s.text(1500),
+  status: s.oneOf("active", "paused", "revoked"),
+  revision: s.int(),
+});
+type CityAgent = Infer<typeof CityAgent>;
+export type CityRoster = ReturnType<RosterStore["forCity"]>;
+
+function cityAgents(entries: unknown): CityAgent[] {
+  if (!Array.isArray(entries)) throw new SvcFailure("bad", "Invalid city roster.");
+  const ids = new Set<string>();
+  return entries.map((value: unknown) => {
+    if (
+      !CityAgent.is(value) ||
+      Object.keys(value).length !== 5 ||
+      value.revision < 1 ||
+      ids.has(value.id) ||
+      !/^[a-z0-9_-]+$/i.test(value.id)
+    )
+      throw new SvcFailure("bad", "Check the city assistant list.");
+    ids.add(value.id);
+    const { id, name, duty, status, revision } = value;
+    return { id, name, duty, status, revision };
+  });
+}
 
 export function rosterScope(city: string, ctx: CallContext, isCoordinator: (did: string) => boolean): Scope {
   if (!ctx.asker || ctx.to !== city || ctx.holder !== undefined || ctx.cap !== undefined) throw new SvcFailure("deny");
@@ -15,6 +44,7 @@ export function rosterScope(city: string, ctx: CallContext, isCoordinator: (did:
 export class RosterStore {
   private readonly db: DatabaseSync;
   private readonly store: AgentStore;
+  private cached?: { city: string; revision: string; byId: ReadonlyMap<string, CityAgent> };
 
   constructor(db: DatabaseSync, store: AgentStore) {
     this.db = db;
@@ -31,6 +61,7 @@ export class RosterStore {
   }
 
   save(scope: Scope, base: string, state: string) {
+    if (scope.city === scope.owner) throw new SvcFailure("deny");
     if (
       typeof base !== "string" ||
       (base && !/^[a-f0-9]{32}$/.test(base)) ||
@@ -39,16 +70,75 @@ export class RosterStore {
       !parseAssistantRoster(state)
     )
       throw new SvcFailure("bad", "Check the assistant list.");
+    return this.update(scope, (prior) => (prior.revision === base ? state : undefined));
+  }
+
+  private update(scope: Scope, edit: (prior: Snapshot) => string | undefined, changed?: () => void) {
     return this.store.transaction(() => {
       const prior = this.read(scope);
-      if (prior.revision !== base) return { ...prior, conflict: true };
+      const state = edit(prior);
+      if (state === undefined) return { ...prior, conflict: true };
       if (prior.state === state) return prior;
       const revision = randomBytes(16).toString("hex");
       this.db
         .prepare(`insert into agent_rosters(city,owner_did,revision,state) values(?,?,?,?)
         on conflict(city,owner_did) do update set revision=excluded.revision,state=excluded.state`)
         .run(scope.city, scope.owner, revision, state);
+      changed?.();
       return { revision, state, conflict: false };
     });
+  }
+
+  private index(scope: Scope) {
+    const { city, owner } = scope;
+    const row = this.db.prepare("select revision from agent_rosters where city=? and owner_did=?").get(city, owner);
+    if (this.cached?.city === city && this.cached.revision === row?.revision) return this.cached.byId;
+    const { state, revision } = this.read(scope);
+    const entries = state ? cityAgents(JSON.parse(state)) : [];
+    const byId = new Map(entries.map((entry) => [entry.id, Object.freeze(entry)]));
+    this.cached = { city, revision, byId };
+    return byId;
+  }
+
+  forCity(city: string) {
+    const scope = { city, owner: city };
+    const change = (edit: (entries: CityAgent[]) => void, changed?: () => void) => {
+      this.update(
+        scope,
+        ({ state }) => {
+          const entries = state ? cityAgents(JSON.parse(state)) : [];
+          edit(entries);
+          return JSON.stringify(cityAgents(entries));
+        },
+        changed,
+      );
+    };
+    return {
+      city,
+      list: () => Array.from(this.index(scope).values()),
+      get: (id: string) => this.index(scope).get(id),
+      initialize: (legacy: readonly unknown[], defaults: readonly unknown[] = []) => {
+        const prior = cityAgents(legacy);
+        change((entries) => {
+          if (entries.length && prior.length) {
+            const saved = new Map(entries.map((entry) => [entry.id, JSON.stringify(entry)]));
+            if (prior.some((entry) => saved.get(entry.id) !== JSON.stringify(entry)))
+              throw new SvcFailure("bad", "Check both city rosters.");
+          }
+          if (!entries.length) entries.push(...prior);
+          for (const agent of cityAgents(defaults)) if (!entries.some((entry) => entry.id === agent.id)) entries.unshift(agent);
+        });
+      },
+      add: (agent: Pick<CityAgent, "id" | "name" | "duty">) =>
+        change((entries) => entries.unshift({ ...agent, status: "active", revision: 1 })),
+      setStatus: (id: string, revision: number, status: CityAgent["status"], changed?: () => void) =>
+        change((entries) => {
+          const index = entries.findIndex((entry) => entry.id === id);
+          const agent = entries[index];
+          if (!agent || agent.revision !== revision || agent.status === "revoked")
+            throw new SvcFailure("bad", "This assistant changed. Review the current version.");
+          entries[index] = { ...agent, status, revision: revision + 1 };
+        }, changed),
+    };
   }
 }

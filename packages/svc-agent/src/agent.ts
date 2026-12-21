@@ -56,7 +56,7 @@ import { type AgentToolRegistration, PluginAgentTool } from "./plugin-tools.ts";
 import { RecapWait, recapStillPublic } from "./recap-sources.ts";
 import { putStorageAgentBlob } from "./record-scope.ts";
 import { requirePersonalBotOwner } from "./roles.ts";
-import { rosterScope } from "./roster.ts";
+import { type CityRoster, rosterScope } from "./roster.ts";
 import { RoutineScheduler } from "./routines.ts";
 import { AgentRunner, type StartAttachmentInput } from "./runner.ts";
 import {
@@ -1180,12 +1180,14 @@ export class AgentToolsService extends Service {
 
 export class AgentHostService extends Service {
   readonly work: AgentRunner["work"];
+  readonly cityRoster: CityRoster;
 
   readonly assigningEditor: Pick<AgentRunner["assigningEditor"], "manage" | "progress">;
 
-  constructor(ctx: Context, runner: AgentRunner) {
+  constructor(ctx: Context, runner: AgentRunner, cityRoster: CityRoster) {
     super(ctx, "agent");
     this.work = runner.work;
+    this.cityRoster = cityRoster;
     this.assigningEditor = {
       manage: (city, read) => runner.assigningEditor.manage(city, read),
       progress: (city, me, now, read) => runner.assigningEditor.progress(city, me, now, read),
@@ -1385,7 +1387,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     onStudyError: () => log.warn("Could not finish a writing review. Retrying later."),
     now: storage.now,
   });
-  hostSvc = new AgentHostService(ctx, runner);
+  hostSvc = new AgentHostService(ctx, runner, store.rosters.forCity(city));
   runner.ensureHarness();
   ctx.on("records/kept", (header) => routines.onRecordKept(header));
   await routines.start(() => log.warn("Could not refresh assistant reminders."));
