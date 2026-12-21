@@ -5111,10 +5111,10 @@ export class AgentRunner {
   ) {
     const active = this.active.get(job.id);
     const queued = this.retries.get(job.id)?.input;
-    const resuming = (queued ?? active?.source)?.isResume;
+    const input = queued ?? active?.source;
     const ev = this.store.appendEvent(
       job.id,
-      bot || job.state === "running" || resuming || queued?.delegation ? "steer" : "user",
+      bot || job.state === "running" || input?.isResume || input?.delegation ? "steer" : "user",
       {
         text: message.text,
         ...(message.uiLang ? { uiLang: message.uiLang } : {}),
@@ -5124,9 +5124,7 @@ export class AgentRunner {
       },
       now,
     );
-    if (job.state === "waiting_approval") return;
-    const input = queued ?? active?.source;
-    if (!input) return;
+    if (job.state === "waiting_approval" || !input) return;
     input.hadSteer = true;
     if (input.directOwnerTurn && !delegated) input.steerRequest = { text: message.text, seq: ev.seq };
     if (!queued && active?.conv && !active.finishing) {
