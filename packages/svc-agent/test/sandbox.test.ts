@@ -550,6 +550,108 @@ test("exeDevSandbox cleans up VM on timeout and reports cleanup errors via onCle
   expect(cleanupErrors[0]?.message).toContain("exe.dev rm failed");
 });
 
+test.each([0, 1])("cancelling waiter %i preserves the other bot’s shared boot and resume", async (cancel) => {
+  const requests: string[] = [];
+  let start!: () => void;
+  let release!: () => void;
+  const started = new Promise<void>((resolve) => {
+    start = resolve;
+  });
+  const ready = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const sandbox = exeDevSandbox({
+    baseUrl: "https://unit.invalid",
+    token: "exe1_shared_test",
+    image: "test",
+    egress: "none",
+    fetcher: async (_, init) => {
+      const [command = ""] = String(init?.body).split(" ");
+      requests.push(command);
+      if (command === "new") {
+        start();
+        await ready;
+      }
+      init?.signal?.throwIfAborted();
+      return new Response("ok", { headers: { "x-exe-exit": "0" } });
+    },
+  });
+  try {
+    const controller = new AbortController();
+    const ensure = sandbox.ensureSession;
+    if (!ensure) throw new Error("Missing session support");
+    const join = (index: number) => ensure("personal", 5000, index === cancel ? controller.signal : undefined);
+    const first = join(0);
+    await started;
+    const second = join(1);
+    const result = Promise.allSettled([first, second]);
+    controller.abort(new Error("Cancelled by one bot"));
+    release();
+    const outcomes = await result;
+    expect(outcomes[cancel]).toMatchObject({ status: "rejected", reason: controller.signal.reason });
+    expect(outcomes[1 - cancel]?.status).toBe("fulfilled");
+    expect(requests.filter((cmd) => cmd === "new")).toHaveLength(1);
+    await sandbox.pauseSession?.("personal");
+    await Promise.all([join(2), join(3)]);
+    expect(requests.filter((cmd) => cmd === "resume")).toHaveLength(1);
+    sandbox.releaseSession?.("personal");
+    sandbox.releaseSession?.("personal");
+  } finally {
+    release();
+    await sandbox.dispose?.();
+  }
+});
+
+test("a new waiter can outlive a cancelled boot without inheriting its failure or racing cleanup", async () => {
+  const controller = new AbortController();
+  const requests: string[] = [];
+  let release!: () => void;
+  const removing = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const sandbox = exeDevSandbox({
+    baseUrl: "https://unit.invalid",
+    token: "exe1_stop_test",
+    image: "test",
+    egress: "none",
+    maxSessions: 1,
+    fetcher: async (_, init) => {
+      const body = String(init?.body);
+      requests.push(body);
+      if (body.startsWith("ssh ") && !controller.signal.aborted) controller.abort(new Error("Stopped"));
+      if (body.startsWith("rm ")) await removing;
+      return new Response("ok", { headers: { "x-exe-exit": "0" } });
+    },
+  });
+  try {
+    const ensure = sandbox.ensureSession;
+    if (!ensure) throw new Error("Missing session support");
+    const first = expect(ensure("shared", 5000, controller.signal)).rejects.toThrow("Stopped");
+    await vi.waitFor(() => expect(requests.some((body) => body.startsWith("rm "))).toBe(true));
+    const name = /--name (pol-sbx-[a-z0-9]+)/.exec(requests[0] ?? "")?.[1];
+    const joined = Promise.allSettled([ensure("shared", 5000), ensure("shared", 5000)]);
+    const cancel = new AbortController();
+    const leaving = ensure("shared", 5000, cancel.signal);
+    cancel.abort(new Error("Left during cleanup"));
+    await expect(leaving).rejects.toThrow("Left during cleanup");
+    await expect(ensure("shared", 15)).rejects.toThrow("timed out after 15ms");
+    expect(requests.filter((body) => body.startsWith("new "))).toHaveLength(1);
+    release();
+    await first;
+    expect(await joined).toEqual([
+      { status: "fulfilled", value: undefined },
+      { status: "fulfilled", value: undefined },
+    ]);
+    expect(requests.filter((body) => body.startsWith("rm "))).toEqual([`rm ${name}`]);
+    expect(requests.filter((body) => body.startsWith("new "))).toHaveLength(2);
+    expect(sandbox.vmNameOf?.("shared")).toMatch(/^pol-sbx-/);
+    expect(sandbox.vmNameOf?.("shared")).not.toBe(name);
+  } finally {
+    release();
+    await sandbox.dispose?.();
+  }
+});
+
 test("exeDevSandbox deduplicates concurrent session boots, evicts LRU sessions at maxSessions, expires idle TTL, and disposes", async () => {
   const created: string[] = [];
   const removed: string[] = [];

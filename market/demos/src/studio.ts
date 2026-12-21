@@ -108,7 +108,7 @@ import {
   toSummary,
 } from "./storage.ts";
 import { parseEventJson } from "./turns.ts";
-import { taskSubscriptions } from "./watch.ts";
+import { isRunning, taskSubscriptions } from "./watch.ts";
 import { createWork } from "./work.ts";
 
 export type { DemosCtx };
@@ -1011,8 +1011,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       })
     )
       return;
-    if (subscriptions.has(parent.job) && needsWatch(parent)) subscriptions.wakeJob(parent.job);
-    else void followJob(parent.job, parent);
+    void followJob(parent.job, { parent });
   };
 
   const applyRemoteSnapshot = async (jobId: string, remote: RemoteAgentGetPayload, appendEvents: boolean): Promise<DemosTaskDetail> => {
@@ -1034,7 +1033,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           }
         }
       }
-      if (remote.state !== "running" && remote.state !== "queued") pendingTurns.delete(jobId);
+      if (!isRunning(remote)) pendingTurns.delete(jobId);
     }
     const fresh = mergeRemoteTaskSnapshot({
       ...(timing?.seq
@@ -1086,11 +1085,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   let syncBotBrainRef: (botId: string, markRead?: boolean) => Promise<string | undefined> = async () => undefined;
   let syncImChannelsRef: () => Promise<void> = async () => {};
 
-  const isRunning = (task: { readonly state: string }): boolean => task.state === "queued" || task.state === "running";
-  const needsWatch = (task: { readonly state: string }) =>
-    isRunning(task) || (task.state === "waiting_approval" && Boolean(ctx["svc.agent"]?.watch));
-  const followJob = async (jobId: string, parent?: DemosTaskDetail): Promise<void> => {
+  const { needsWatch } = subscriptions;
+  const followJob = async (
+    jobId: string,
+    { parent, queued = false }: { parent?: DemosTaskDetail; queued?: boolean } = {},
+  ): Promise<void> => {
     if (disposed || !requireMember().ok || localState.getSnapshot().deletedJobs.has(jobId)) return;
+    if (subscriptions.has(jobId) && (!parent || needsWatch(parent))) return subscriptions.wakeJob(jobId, queued);
     try {
       await subscriptions.follow(
         jobId,
@@ -1110,7 +1111,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           if (
             cached?.state === "stopped" &&
             cached.stopReason === "stopped by user" &&
-            (snap.state === "queued" || snap.state === "running") &&
+            isRunning(snap) &&
             !snap.events.some((event) => Number(event.seq) > after)
           )
             return;
@@ -1145,21 +1146,23 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const revision = revisionId;
     const check = agentCheck;
     const cached = localState.getSnapshot().byJob.get(job);
-    const remote = await agent.call("get", { job, after: 0 }).catch(() => undefined);
+    const live = agent.watch && subscriptions.has(job) && cached?.events;
+    const after = live && live.length === eventCursor(live) && !live.some((e) => e.kind === "routine") ? live.length : 0;
+    const remote = await agent.call("get", { job, after }).catch(() => undefined);
     const local = localState.getSnapshot();
     if (disposed || revision !== revisionId || check !== agentCheck || local.deletedJobs.has(job)) return;
     const latest = local.byJob.get(job);
     if (!current() || !remote || remote.job !== job || remote.owner !== ctx.city.source.getSnapshot().me) return latest;
-    const events = eventBatch(remote.events, 0);
-    const received = eventCursor(events);
-    if (agent.watch && received !== events.length) return latest;
+    const events = eventBatch(remote.events, after);
+    const received = remote.events.length ? eventCursor(events) : after;
+    if (agent.watch && received !== after + events.length) return latest;
     if (latest !== cached || (agent.watch && subscriptions.has(job))) {
       if (!latest || !needsWatch(latest)) return latest;
       const cursor = eventCursor(latest.events);
-      if (received < cursor || (received === cursor && needsWatch(remote))) return latest;
+      if (cursor < after || received < cursor || (received === cursor && needsWatch(remote))) return latest;
     }
-    if (agent.watch || !isRunning(remote)) subscriptions.cancel(job);
-    const detail = await applyRemoteSnapshot(job, { ...remote, events }, false);
+    if (!needsWatch(remote)) subscriptions.cancel(job);
+    const detail = await applyRemoteSnapshot(job, { ...remote, events }, after > 0);
     if (disposed || revision !== revisionId || check !== agentCheck) return;
     if (localState.getSnapshot().byJob.get(job) !== detail) return localState.getSnapshot().byJob.get(job);
     if (needsWatch(detail) && !subscriptions.has(job)) void followJob(job);
@@ -1223,13 +1226,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
   const resumeCachedRunningWatches = (): void => {
     if (!ctx["svc.agent"] || disposed || !requireMember().ok) return;
-    const cur = localState.getSnapshot();
-    for (const task of cur.byJob.values()) {
-      if (cur.deletedJobs.has(task.job)) continue;
-      if (needsWatch(task) && !subscriptions.has(task.job)) {
-        void followJob(task.job);
-      }
-    }
+    for (const task of localState.getSnapshot().byJob.values())
+      if (needsWatch(task) && !subscriptions.has(task.job)) void followJob(task.job);
   };
 
   let historyLoad: Promise<void> | undefined;
@@ -2101,7 +2099,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           ...(check === agentCheck ? { connection: "ready" } : {}),
           ...(activate() ? { activeJobId: job, activeBotId: botId } : {}),
         });
-        void followJob(job);
+        void followJob(job, { queued: started.state === "queued" });
       }
       return { ok: true, data: { job, bot: botId, state: started.state, mode: "agent", owner, scope: targetScope, role: resolvedRole } };
     } catch (err) {
@@ -2134,9 +2132,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
   const wakeActiveJob = (job: string) => {
     const latest = resolveTargetTask(job);
-    if (!latest || !needsWatch(latest)) return;
-    if (subscriptions.has(job)) subscriptions.wakeJob(job);
-    else void followJob(job);
+    if (latest && needsWatch(latest)) void followJob(job);
   };
 
   const answer = async (input: {
@@ -2348,7 +2344,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (!current()) return changedTask();
       if (!canResume(fresh)) {
         await upsertTask(fresh);
-        if (!disposed && (fresh.state === "running" || fresh.state === "queued")) void followJob(fresh.job);
+        if (needsWatch(fresh)) void followJob(fresh.job);
         return changedTask();
       }
       const bot = state.getSnapshot().bots.find((b) => b.id === target.bot);
@@ -2445,7 +2441,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
     const pendingApproval =
       target.state === "waiting_approval" && target.pending && target.pending.tool !== "ask_owner" ? target.pending : undefined;
-    const isMidRun = target.state === "running" || target.state === "queued";
+    const isMidRun = isRunning(target);
     updateLocal({ busy: true, clearError: true });
     let declinedState: string | undefined;
     try {
@@ -2610,7 +2606,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         access.remember();
         if (resolveTargetTask(target.job) === target && res.state !== target.state) await upsertTask(accepted(target, res.state));
         if (res.state !== "queued" && needsWatch(res)) wakeActiveJob(target.job);
-        else void followJob(target.job);
+        else void followJob(target.job, { queued: res.state === "queued" });
       }
       return { ok: true, data: { sent: true, job: res.job, state: res.state } };
     } catch (err) {

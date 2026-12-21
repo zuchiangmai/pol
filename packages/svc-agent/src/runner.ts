@@ -23,6 +23,7 @@ import {
   type SettledSubmissionRecord,
   type SubmissionDraft,
   type SubmissionId,
+  type SubmissionRecord,
   type TaskId,
   type ToolExecutionResult,
   type ToolRegistration,
@@ -33,6 +34,7 @@ import {
   ARCHIVE_TEXT_LIMIT,
   automaticArticle,
   cityArticle,
+  groupBy,
   hashCommandInput,
   RECAP_TASK_PREFIX,
   type RecapSource,
@@ -53,7 +55,6 @@ import {
   type AiQueryablePlugin,
   type AiSlot,
   type AiSubCapability,
-  asArray,
   asFailure,
   asObject,
   billingAttempt,
@@ -73,7 +74,6 @@ import {
   SvcFailure,
   type Who,
 } from "@pol/svc-kit";
-import { Cid, DRISL } from "@pol/zu";
 import PQueue from "p-queue";
 import { EXECUTION_LEASE_MS, needsWorkspaceRestore, teamBotWorkspaceDirectory } from "rakazo-computer";
 import { READ_TOOL_RESULT, ToolResultRecovery } from "rakazo-context";
@@ -128,18 +128,9 @@ import { PluginAgentTool } from "./plugin-tools.ts";
 import { canClip } from "./recap-audio.ts";
 import { inputTransfer, prepareRecapDeck, type RecapDeck, recapTransferTimeout, recapWorkspace } from "./recap-deck.ts";
 import { IncompleteRecording } from "./recap-delivery.ts";
-import {
-  inspectRecapWait,
-  matchesRecap,
-  nextRecap,
-  pendingMaterials,
-  RecapWait,
-  recapReferences,
-  recapStillPublic,
-  recapVersion,
-} from "./recap-sources.ts";
+import { matchesRecap, nextRecap, RecapWait, recapReferences, recapStillPublic, recapVersion } from "./recap-sources.ts";
 import { personalArticle, siblingEdition, trackPath } from "./recap-tracks.ts";
-import { blobSize, readHostBlob } from "./record-scope.ts";
+import { readHostBlob } from "./record-scope.ts";
 import { buildSystemPrompt, canAccessJob, isPersonalBotOwner, parseAgentRole, requirePersonalBotOwner, resolveJobOwner } from "./roles.ts";
 import type { SandboxBackend, SandboxStagedFile } from "./sandbox.ts";
 import { SandboxCapacityError } from "./sandbox-capacity.ts";
@@ -352,7 +343,7 @@ interface ApprovalWake {
 
 interface TurnInput {
   readonly delegation?: Delegation;
-  readonly admitted?: { id: SubmissionId; seq: number | undefined };
+  readonly admitted?: { input: SubmissionRecord; prior: SubmissionRecord[]; seq: number | undefined };
   receivedAt?: number;
   readonly review?: ReturnType<typeof reviewCommand>;
   context?: TurnContext;
@@ -365,22 +356,20 @@ interface TurnInput {
   readonly promptSeq?: number;
   pendingImages?: Map<number, readonly ImageContent[]>;
   readonly isResume: boolean;
-  readonly settledAnswer?: EntryId;
+  readonly legacyAnswer?: EntryId;
   readonly recovered?: boolean;
   approvalWake?: ApprovalWake;
   bgTriggers?: BackgroundBotTrigger[];
   hadSteer?: boolean;
 }
 
-type PendingTurn =
-  | { input: TurnInput; cancel: AbortController; done: Promise<void> }
-  | {
-      input: TurnInput | undefined;
-      at: number;
-      task: Promise<TaskId | undefined>;
-      detach: (() => void) | undefined;
-      bgTriggers: BackgroundBotTrigger[];
-    };
+interface RetryWake {
+  input: TurnInput | undefined;
+  at: number;
+  task: Promise<TaskId | undefined>;
+  detach: (() => void) | undefined;
+  bgTriggers: BackgroundBotTrigger[];
+}
 
 interface TurnComputerLease {
   readonly computerKey: string;
@@ -390,9 +379,10 @@ interface TurnComputerLease {
   readonly timer: ReturnType<typeof setInterval>;
 }
 
-interface TurnExecutionScope {
+interface ResourceLease {
   delegation?: ReturnType<typeof selectedAssistants>;
   backgroundSeq?: number;
+  readonly ready: ReturnType<typeof latch>;
   readonly done: Promise<void>;
   readonly turnRoutes: Map<AiSlot, ModelTarget>;
   readonly parked: AbortController;
@@ -424,7 +414,8 @@ interface TurnExecutionScope {
   conv?: Conversation;
   admitting?: Promise<void>;
   readonly inputs: Set<SubmissionId>;
-  target?: SubmissionId | SettledSubmissionRecord | undefined;
+  review?: { ids: readonly ConversationId[]; check: () => void };
+  receipt?: Exclude<SettledSubmissionRecord, { type: "write" }>;
   gardenPending?: string | undefined;
   computerLease?: TurnComputerLease;
   workspaceDirty: boolean;
@@ -664,6 +655,14 @@ function scrubPrivateMemoryWireMessages(messages: readonly RoutedChatMessage[]):
     : scrubbed;
 }
 
+function latch() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
 function queueFor(queues: Map<string, PQueue>, key: string, concurrency = 1): PQueue {
   const existing = queues.get(key);
   if (existing) return existing;
@@ -729,9 +728,8 @@ export class AgentRunner {
   private readonly memoryWrites = new Map<string, Promise<void>>();
   private readonly slots = new PQueue();
   private readonly payers = new Map<string, PQueue>();
-  private readonly pending = new Map<string, PendingTurn>();
-  private readonly active = new Map<string, TurnExecutionScope>();
-  private readonly restoring = new Map<string, { promise: Promise<void>; resolve: () => void }>();
+  private readonly retries = new Map<string, RetryWake>();
+  private readonly active = new Map<string, ResourceLease>();
   private readonly pendingAborts = new Map<string, Promise<void>>();
   private readonly disposeCallbacks: Array<() => void> = [];
   private disposed = false;
@@ -815,16 +813,9 @@ export class AgentRunner {
         saved ??= this.store.runtime.harness.inspect(BACKGROUND_CONTEXT);
         this.scheduleRetry(job.id, job.retryAt, undefined, undefined, saved);
       } else {
-        if (job.conversationId !== undefined) {
-          this.convToJob.set(job.conversationId, job.id);
-          let resolve!: () => void;
-          const promise = new Promise<void>((done) => {
-            resolve = done;
-          });
-          this.restoring.set(job.id, { promise, resolve });
-        }
+        if (job.conversationId !== undefined) this.convToJob.set(job.conversationId, job.id);
         if (job.retryAt) this.store.updateJob(job.id, { retryAt: 0, updatedAt: job.updatedAt });
-        this.reserveCapacity(this.recoverInput(job));
+        this.submit(this.recoverInput(job));
       }
     }
     this.disposeCallbacks.push(
@@ -833,7 +824,7 @@ export class AgentRunner {
         this.city,
         (owner) => !this.disposed && !this.shuttingDown && isPersonalBotOwner(this.city, owner, owner, this.isCoordinator),
         (parent, promptSeq, delegation, text) =>
-          this.reserveCapacity({
+          this.submit({
             jobId: parent.id,
             payer: parent.owner,
             promptSeq,
@@ -844,11 +835,6 @@ export class AgentRunner {
           }),
       ),
     );
-  }
-
-  private releaseRecovery(id: string) {
-    this.restoring.get(id)?.resolve();
-    this.restoring.delete(id);
   }
 
   private recoverApproval(job: AgentJobRow): TurnInput | undefined {
@@ -911,14 +897,12 @@ export class AgentRunner {
         : {}),
     };
     if (native) {
-      const { input, seq } = native;
       return {
         ...base,
         prompt: q.ask,
         isResume: false,
         ...approval,
-        admitted: { id: input.id, seq },
-        ...(input.status === "done" && input.type !== "write" ? { settledAnswer: input.answer } : {}),
+        admitted: native,
       };
     }
     if (approval) return approval;
@@ -930,7 +914,7 @@ export class AgentRunner {
       ...base,
       ...pending,
       ...(pending.isResume && answer?.verified === true && typeof answer.entryId === "number"
-        ? { settledAnswer: answer.entryId as EntryId }
+        ? { legacyAnswer: answer.entryId as EntryId }
         : {}),
     };
   }
@@ -942,24 +926,23 @@ export class AgentRunner {
     phases: {
       retry: async ({ input }, runtime, context) => {
         const { job: id, at } = input;
-        const retry = this.pending.get(id);
+        const retry = this.retries.get(id);
         if (
           input.city === this.city &&
           retry &&
-          "task" in retry &&
           retry.at === at &&
           (await retry.task) === runtime.taskId &&
-          this.pending.get(id) === retry
+          this.retries.get(id) === retry
         ) {
           if (at > runtime.now()) return runtime.sleepUntil(at, { phase: "retry" }, context);
           const job = this.store.getJobInCity(this.city, id);
           if (job?.state === "queued" && job.retryAt === at && !this.shuttingDown) {
-            this.pending.delete(id);
+            this.retries.delete(id);
             retry.detach?.();
             const turn = retry.input ?? this.recoverInput(job);
             if (retry.bgTriggers.length) turn.bgTriggers = retry.bgTriggers;
-            this.reserveCapacity(turn);
-          } else if (!retry.detach) this.pending.delete(id);
+            this.submit(turn);
+          } else if (!retry.detach) this.retries.delete(id);
         }
         await runtime.commit(() => ({ status: "terminal", outcome: { status: "completed", result: null } }), context);
       },
@@ -970,7 +953,7 @@ export class AgentRunner {
   private scheduleRetry(id: string, at: number, turn?: TurnInput, bgTriggers = turn?.bgTriggers ?? [], saved?: Promise<HarnessInspection>) {
     const arm = async () => {
       await this.store.persist();
-      if (this.disposed || this.shuttingDown || this.pending.get(id) !== pending) return;
+      if (this.disposed || this.shuttingDown || this.retries.get(id) !== pending) return;
       const harness = this.ensureHarness();
       const previous = (await saved)?.tasks.find(({ record }) => {
         if (record.kind !== this.retryTask.definition.name || record.abortRequested) return false;
@@ -991,43 +974,39 @@ export class AgentRunner {
     };
     const detach = bgTriggers.some((bg) => bg.onComplete)
       ? this.store.onChange(id, () => {
-          if (this.pending.get(id) !== pending) return;
+          if (this.retries.get(id) !== pending) return;
           const state = this.store.getJob(id)?.state;
           if (state === "done" || state === "failed" || state === "stopped") {
-            this.cancelPending(id);
+            this.cancelRetry(id);
             for (const trigger of bgTriggers) trigger.onComplete?.(id, state);
           }
         })
       : undefined;
     const task = arm().catch((error): undefined => {
-      if (this.disposed || this.shuttingDown || this.pending.get(id) !== pending) return;
+      if (this.disposed || this.shuttingDown || this.retries.get(id) !== pending) return;
       detach?.();
-      this.pending.delete(id);
+      this.retries.delete(id);
       const failure = this.normalizeRunFailure(error);
       this.store.finishJob(id, { state: "failed", word: failure.word, error: failure.message }, this.now());
       for (const trigger of bgTriggers) trigger.onComplete?.(id, "failed");
     });
-    const pending: PendingTurn = { at, task, input: turn, bgTriggers, detach };
-    this.pending.set(id, pending);
+    const pending: RetryWake = { at, task, input: turn, bgTriggers, detach };
+    this.retries.set(id, pending);
     return task;
   }
 
-  private cancelPending(id: string) {
-    const pending = this.pending.get(id);
-    this.pending.delete(id);
+  private cancelRetry(id: string) {
+    const pending = this.retries.get(id);
+    this.retries.delete(id);
     if (!pending) return;
-    if ("cancel" in pending) {
-      pending.cancel.abort();
-      return pending.input.bgTriggers;
-    }
     pending.detach?.();
     void pending.task.then((task) => task && this.harness?.abortTask(task, BACKGROUND_CONTEXT)).catch(() => undefined);
     return pending.bgTriggers;
   }
 
   private async wakeRetries(job?: string) {
-    for (const retry of job ? [this.pending.get(job)] : [...this.pending.values()]) {
-      if (!retry || !("task" in retry)) continue;
+    for (const retry of job ? [this.retries.get(job)] : [...this.retries.values()]) {
+      if (!retry) continue;
       const task = await retry.task;
       if (task && retry.at <= this.now() && !this.shuttingDown) await this.harness?.waitForTask(task, BACKGROUND_CONTEXT);
     }
@@ -1088,8 +1067,12 @@ export class AgentRunner {
     return { sandbox };
   }
 
-  private isTurnStopped(turn: TurnExecutionScope | undefined): boolean {
+  private isTurnStopped(turn: ResourceLease | undefined): boolean {
     return this.disposed || Boolean(turn?.cancelled);
+  }
+
+  private holdsResources(jobId: string, lease?: ResourceLease): lease is ResourceLease {
+    return !!lease && lease === this.active.get(jobId) && !lease.finishing && !lease.controller.signal.aborted && lease.inputs.size > 0;
   }
 
   private touchJobActivity(jobId: string): void {
@@ -1141,9 +1124,9 @@ export class AgentRunner {
     const maxPerPerson = Math.max(1, readLive(this.limits.maxPerPerson));
     const admissions = [
       ...Array.from(this.active.values(), (run) =>
-        run.parked.signal.aborted || this.pending.get(run.jobId)?.input === run.source ? undefined : run.source,
+        run.parked.signal.aborted || this.retries.get(run.jobId)?.input === run.source ? undefined : run.source,
       ),
-      ...Array.from(this.pending.values(), ({ input }) => input),
+      ...Array.from(this.retries.values(), ({ input }) => input),
     ].filter((input) => input !== undefined);
     const payerInFlight = admissions.filter((input) => input.payer === payer).length + (payer === this.city ? this.cityWorkSize() : 0);
     const totalInFlight = admissions.length + this.cityWorkSize();
@@ -1560,7 +1543,7 @@ export class AgentRunner {
                 if (queued.created) linkDelegation(this.store, queued.job, at);
                 return queued;
               });
-              if (created) this.reserveCapacity(this.recoverInput(this.store.getJob(child.id)!));
+              if (created) this.submit(this.recoverInput(this.store.getJob(child.id)!));
               await this.store.persist();
               return receipt;
             },
@@ -1652,7 +1635,7 @@ export class AgentRunner {
         const current = live && this.store.recapsForChat(live, id)[0];
         return visible && current && this.store.maxEventSeq(id) === seq ? status : current;
       },
-      onArticle: async (selection, request) => {
+      onArticle: async (selection, request, prepare) => {
         const storage = this.storage;
         const bot = job.bot;
         const allowed = () => {
@@ -1669,25 +1652,10 @@ export class AgentRunner {
         };
         if (!storage || !bot || !allowed()) throw new SvcFailure("deny", "Check access to your personal assistant.");
         const waitingFor = typeof selection === "string" ? undefined : selection;
-        const latest =
-          typeof selection === "string"
-            ? await nextRecap({
-                city: this.city,
-                storage,
-                now: this.now(),
-                manual: true,
-                review: true,
-                privateDraft: true,
-                articleOnly: !request.subtitleLanguages.length,
-                selection,
-                history: [],
-                delay: 0,
-                since: 0,
-                ...(this.isFn ? { is: this.isFn } : {}),
-              })
-            : undefined;
-        if (!allowed() || (!waitingFor && (!latest || recapVersion(storage, this.city) !== latest.version)))
-          throw new SvcFailure("bad", "The event materials changed. Check them again.");
+        const latest = waitingFor ? undefined : await prepare?.(!request.subtitleLanguages.length);
+        const current = () =>
+          allowed() && (!!waitingFor || (latest?.source.id === selection && recapVersion(storage, this.city) === latest.version));
+        if (!current()) throw new SvcFailure("bad", "The event materials changed. Check them again.");
         if (latest && !latest.source.recording && !request.allowTranscriptOnly)
           throw new SvcFailure("bad", "Only a transcript is available. Ask whether to write from text without audio verification.");
         const { brief, ...article } = request;
@@ -1703,6 +1671,7 @@ export class AgentRunner {
           : fallbackConvId !== undefined && this.harness
             ? (await this.harness.snapshot(PolSessionMetaDoc, fallbackConvId, BACKGROUND_CONTEXT))?.styledArticle
             : undefined;
+        if (!current()) throw new SvcFailure("bad", "The event materials changed. Check them again.");
         const articleStyles = useOpening && !currentStyledArticle ? turn?.source.context?.articleStyles : undefined;
         if (useOpening && currentStyledArticle) {
           const prior = this.store.getJob(currentStyledArticle);
@@ -1936,12 +1905,13 @@ export class AgentRunner {
           onToolStart: async (_call, api, meta) => {
             const jobId = this.resolveJobIdForConversation(api.conversationId, meta);
             if (!jobId) return;
-            await this.restoring.get(jobId)?.promise;
+            const lease = this.active.get(jobId);
+            await lease?.ready.promise;
             const job = this.store.getJob(jobId);
             if (job?.clientId?.startsWith("city-recap-")) await this.checkEditorialAssignment(job);
-            const pending = this.pending.get(jobId);
-            const parkedRetry = job?.state === "queued" && pending && "task" in pending && job.pendingTaskId === Number(api.taskId);
-            if (this.active.get(jobId)?.finishing !== false && job?.state !== "waiting_approval" && !parkedRetry)
+            const pending = this.retries.get(jobId);
+            const parkedRetry = job?.state === "queued" && pending && job.pendingTaskId === Number(api.taskId);
+            if (!this.holdsResources(jobId, lease) && job?.state !== "waiting_approval" && !parkedRetry)
               throw new SvcFailure("closed", "This task is no longer running.");
             this.touchJobActivity(jobId);
           },
@@ -2475,9 +2445,28 @@ export class AgentRunner {
           }
           const convNum = req.sessionId ? Number(req.sessionId) : Number.NaN;
           const jobId = Number.isFinite(convNum) ? this.convToJob.get(convNum) : req.sessionId?.replace(/^child:\d+:/, "");
-          if (jobId) await this.restoring.get(jobId)?.promise;
-          if (!jobId || this.active.get(jobId)?.finishing !== false || this.store.getJob(jobId)?.state !== "running")
+          const lease = jobId ? this.active.get(jobId) : undefined;
+          await lease?.ready.promise;
+          if (!jobId || !this.holdsResources(jobId, lease) || (Number.isFinite(convNum) && lease.conv?.id !== convNum))
             throw new SvcFailure("closed", "This task is no longer running.");
+          if (lease.review) {
+            const id = lease.review.ids.find((id) => req.sessionId === `child:${id}:${jobId}`);
+            if (!id) throw new SvcFailure("deny", "Review unavailable.");
+            const ctx = withAbortSignal(lease.controller.signal, BACKGROUND_CONTEXT);
+            await harness.commit(async (tx) => {
+              const scope = await tx.doc(PolSessionMetaDoc, id);
+              const live = await tx.doc(LiveDoc, id);
+              if (
+                scope.jobId !== jobId ||
+                scope.city !== this.city ||
+                scope.dispatched ||
+                !live.run?.inputs.some((i) => lease.inputs.has(i))
+              )
+                throw new SvcFailure("closed", "Check the previous review before continuing.");
+              scope.dispatched = true;
+            }, ctx);
+            req = { ...req, maxTokens: 2048, explicitMaxTokens: true };
+          }
           return this.callModelForJob(jobId, req, req.sessionId?.startsWith("child:"));
         },
       });
@@ -2562,17 +2551,6 @@ export class AgentRunner {
       this.onDispose(() => projection.detach());
       this.harness = harness;
       return harness;
-    }
-  }
-
-  private isDeliverableBlobReadable(rawCid: string): boolean {
-    if (!this.storage) return true;
-    try {
-      const cid = Cid.parse(rawCid);
-      if (cid.codec === DRISL) return this.storage.block(cid) !== undefined;
-      return blobSize(this.storage.root, cid) !== undefined;
-    } catch {
-      return false;
     }
   }
 
@@ -2845,6 +2823,7 @@ export class AgentRunner {
           user: jobId,
           liveDraft,
           ...(timing?.attempt ? { onAttempt: timing.attempt } : {}),
+          onActivity: () => activeTurn?.touchActivity(),
           onThinkingDelta: (delta, signature) => {
             if (!req.signal?.aborted && delta) activeTurn?.touchActivity();
             req.onThinkingDelta?.(delta, signature);
@@ -2875,6 +2854,7 @@ export class AgentRunner {
             await this.checkEditorialAssignment(job);
             req.signal?.throwIfAborted();
           }
+          activeTurn?.review?.check();
           const rawAnswer = await this.invokeRawModel(input, billing, activeTurn?.turnRoutes);
           activeTurn?.touchActivity();
           return rawAnswer;
@@ -2989,7 +2969,7 @@ export class AgentRunner {
     return false;
   }
 
-  private acquireTurnComputerLease(job: AgentJobRow, turn: TurnExecutionScope): void {
+  private acquireTurnComputerLease(job: AgentJobRow, turn: ResourceLease): void {
     const comp = this.resolveComputerContext(job);
     if (!comp.isTeam || turn.computerLease) return;
     const res = this.store.acquireComputerExecutionLease({
@@ -3025,7 +3005,7 @@ export class AgentRunner {
     };
   }
 
-  private releaseTurnComputerLease(turn: TurnExecutionScope): void {
+  private releaseTurnComputerLease(turn: ResourceLease): void {
     const lease = turn.computerLease;
     if (!lease) return;
     clearInterval(lease.timer);
@@ -3306,7 +3286,7 @@ export class AgentRunner {
     return record;
   }
 
-  private async pruneEndedMemoriesForJob(job: AgentJobRow, activeTurn?: TurnExecutionScope): Promise<void> {
+  private async pruneEndedMemoriesForJob(job: AgentJobRow, activeTurn?: ResourceLease): Promise<void> {
     if (!job.bot) return;
     const pruned = this.store.pruneEndedMemories(this.city, job.owner, job.bot, this.now());
     if (pruned && activeTurn?.workspaceUsed) {
@@ -3524,7 +3504,7 @@ export class AgentRunner {
     }
   }
 
-  private async activateWorkspace(turn: TurnExecutionScope, current: () => AgentJobRow) {
+  private async activateWorkspace(turn: ResourceLease, current: () => AgentJobRow) {
     const signal = turn.controller.signal;
     const waits = [1000, 3000];
     for (let attempt = 0; ; attempt++) {
@@ -3572,7 +3552,7 @@ export class AgentRunner {
 
   private async prepareJobSandbox(
     job: AgentJobRow,
-    turn: TurnExecutionScope,
+    turn: ResourceLease,
     reason: "tool" | "materials" | "compatibility" = "materials",
   ): Promise<{
     readonly fallbackFork?: {
@@ -3938,12 +3918,7 @@ export class AgentRunner {
     if (!this.storage) throw new SvcFailure("busy", "Archive is unavailable.");
     this.assertEnabled();
     this.checkBudget(row.owner);
-    const history = preview
-      ? []
-      : this.store.recapHistory(this.city, row.owner).filter(({ job }) => {
-          const trigger = this.store.recapTrigger(job);
-          return trigger && (automaticArticle(trigger)?.id === row.id || cityArticle(trigger));
-        });
+    const byJob = groupBy(preview ? [] : this.store.recapHistory(this.city, row.owner), (edition) => edition.job);
     return nextRecap({
       storage: this.storage,
       city: this.city,
@@ -3953,7 +3928,10 @@ export class AgentRunner {
       now,
       delay,
       since,
-      history,
+      history: [...byJob].flatMap(([job, versions]) => {
+        const trigger = this.store.recapTrigger(job);
+        return trigger && (automaticArticle(trigger)?.id === row.id || cityArticle(trigger)) ? versions : [];
+      }),
       ...(this.isFn ? { is: this.isFn } : {}),
     });
   }
@@ -3965,15 +3943,16 @@ export class AgentRunner {
     rewritten: boolean,
   ): Promise<{ readonly source: RecapSource; readonly changes: string } | undefined> {
     const storage = this.storage;
-    const originalTrigger = this.store.recapTrigger(job.id);
-    const auto = originalTrigger && automaticArticle(originalTrigger);
-    const rule = auto ? this.store.getRoutine(this.city, auto.id) : undefined;
-    const article = personalArticle(originalTrigger);
-    const payload = asObject(JSON.parse(originalTrigger ?? "null"));
+    const trigger = this.store.recapTrigger(job.id);
+    if (!storage || !trigger) throw new AgentInterruption("materials");
+    const auto = automaticArticle(trigger);
+    const article = personalArticle(trigger);
+    const payload = asObject(JSON.parse(trigger));
     const waiting = payload?.waitingFor;
     const cityRun = payload?.cityEditorial === true && job.payer === this.city;
-    const cityEvent = source?.event ?? (RecapWait.is(waiting) ? waiting.event : undefined);
-    if (cityRun && (!cityEvent || !(await this.assignedToEditor(job, cityEvent, waiting ? undefined : source))))
+    if (waiting !== undefined && (!RecapWait.is(waiting) || (!article && !cityRun))) throw new AgentInterruption("materials");
+    const cityEvent = source?.event ?? waiting?.event;
+    if (!cityEvent || (cityRun && !(await this.assignedToEditor(job, cityEvent, waiting ? undefined : source))))
       throw new AgentInterruption("materials");
     const authorized = () => {
       if (!isPersonalBotOwner(this.city, asker, job.owner, this.isCoordinator)) return false;
@@ -4005,21 +3984,13 @@ export class AgentRunner {
       }
       return true;
     };
-    if (!storage || !authorized()) throw new AgentInterruption("materials");
-    const scan = { storage, city: this.city, now: this.now(), ...(this.isFn ? { is: this.isFn } : {}) };
-    let selection: string | undefined;
-    if (!source || waiting) {
-      if ((!article && !cityRun) || !RecapWait.is(waiting)) throw new AgentInterruption("materials");
-      const row = await inspectRecapWait(scan, waiting, article?.allowTranscriptOnly);
-      if (!authorized() || !row) throw new AgentInterruption("materials");
-      if (pendingMaterials(row) || row.status === "transcript_only") throw new WaitingForMaterials();
-      if (!row.ready || !row.session) throw new AgentInterruption("materials");
-      if (waiting.failedAudio && source?.id === row.session) throw new WaitingForMaterials();
-      selection = row.session;
-    }
+    if (!authorized()) throw new AgentInterruption("materials");
     const latest = await nextRecap(
       {
-        ...scan,
+        storage,
+        city: this.city,
+        now: this.now(),
+        ...(this.isFn ? { is: this.isFn } : {}),
         manual: !cityRun,
         delay: 0,
         since: 0,
@@ -4027,22 +3998,17 @@ export class AgentRunner {
         review: !source || source.reviewOnly === true,
         privateDraft: article?.existingArticle === true,
         articleOnly: !auto && article?.subtitleLanguages.length === 0,
-        selection: selection ?? (cityRun ? source?.id : undefined),
-        ...(cityRun ? { cityEditorial: true, event: cityEvent } : {}),
-        ...(rule ? { personalRule: rule.prompt } : {}),
+        ...(cityRun ? { cityEditorial: true, event: cityEvent, selection: waiting ? undefined : source?.id } : {}),
+        ...(auto && typeof payload?.draftFilter === "string" ? { personalRule: payload.draftFilter } : {}),
       },
-      selection ? undefined : source,
+      source,
+      { waitingFor: waiting, allowTranscriptOnly: !!article?.allowTranscriptOnly, waitOnMissing: !!article && !rewritten },
     );
-    if (!latest && source && !waiting && article && !rewritten && authorized()) {
-      const row = await inspectRecapWait(scan, { ...recapReferences(source), status: "missing_files" });
-      const pending = row && pendingMaterials(row);
-      if (pending && authorized()) throw new WaitingForMaterials(pending);
-    }
-    if (!latest || !authorized() || recapVersion(storage, this.city) !== latest.version) {
-      throw new AgentInterruption("materials");
-    }
-    if (waiting && !latest.source.recording && !article?.allowTranscriptOnly) throw new WaitingForMaterials();
-    if (RecapWait.is(waiting) && waiting.failedAudio === audioVersion(latest.source)) throw new WaitingForMaterials();
+    if (!latest || !authorized()) throw new AgentInterruption("materials");
+    if ("status" in latest) throw new WaitingForMaterials(waiting ? undefined : latest);
+    if (recapVersion(storage, this.city) !== latest.version) throw new AgentInterruption("materials");
+    if (waiting && ((!latest.source.recording && !article?.allowTranscriptOnly) || waiting.failedAudio === audioVersion(latest.source)))
+      throw new WaitingForMaterials();
     const previous = this.attachments.readFile(job.id, "inputs/session.json");
     const next = latest.source;
     if (
@@ -4053,8 +4019,7 @@ export class AgentRunner {
     ) {
       return undefined;
     }
-    const trigger = originalTrigger;
-    if ((auto && !waiting) || rewritten || !trigger || !recapSource(JSON.stringify({ recap: next }))) {
+    if ((auto && !waiting) || rewritten || !recapSource(JSON.stringify({ recap: next }))) {
       throw new AgentInterruption("materials");
     }
     const { stagedFiles, allPublic } = this.prepareAttachments(
@@ -4179,8 +4144,8 @@ export class AgentRunner {
         }
         if (change.type === "submission") {
           const record = change.value;
-          if (record.type !== "write" && activeTurn.inputs.has(record.id) && record.status !== "queued")
-            activeTurn.target = record.status === "placed" ? record.id : record;
+          if (record.type !== "write" && activeTurn.inputs.has(record.id) && (record.status === "done" || record.status === "unanswered"))
+            activeTurn.receipt = record;
           continue;
         }
         const entry = change.value;
@@ -4730,8 +4695,8 @@ export class AgentRunner {
         else this.updateTurnContext(homeJob.id, context);
         if (bgTrigger) {
           this.store.appendEvent(homeJob.id, bgTrigger.kind, bgTrigger.eventPayload, now);
-          const pending = this.pending.get(homeJob.id);
-          const turn = pending && "task" in pending ? pending : (pending?.input ?? this.active.get(homeJob.id)?.source);
+          const pending = this.retries.get(homeJob.id);
+          const turn = pending ?? this.active.get(homeJob.id)?.source;
           if (turn) {
             turn.bgTriggers ??= [];
             turn.bgTriggers.push(bgTrigger);
@@ -4809,7 +4774,7 @@ export class AgentRunner {
         },
         now,
       );
-      this.reserveCapacity({
+      this.submit({
         jobId: homeJob.id,
         payer: asker,
         prompt: ask,
@@ -4908,7 +4873,7 @@ export class AgentRunner {
         turnAttachments: preparedAtts.attachmentPaths,
         inlineImages: preparedAtts.inlineImages,
       });
-      this.reserveCapacity({
+      this.submit({
         jobId: job.id,
         payer,
         prompt: ask,
@@ -5104,7 +5069,7 @@ export class AgentRunner {
       now,
     );
     const delegation = resumeSeq !== undefined ? currentDelegation(this.store.eventsAfter(job.id, 0)) : undefined;
-    this.reserveCapacity({
+    this.submit({
       jobId: job.id,
       payer: asker,
       receivedAt,
@@ -5138,7 +5103,7 @@ export class AgentRunner {
     return (
       job.state === "queued" ||
       job.state === "waiting_approval" ||
-      (job.state === "running" && (this.pending.has(job.id) || this.active.get(job.id)?.finishing === false))
+      (job.state === "running" && (this.retries.has(job.id) || this.active.get(job.id)?.finishing === false))
     );
   }
 
@@ -5152,11 +5117,12 @@ export class AgentRunner {
     delegated = false,
   ) {
     const active = this.active.get(job.id);
-    const queued = this.pending.get(job.id)?.input;
-    const resuming = (queued ?? active?.source)?.isResume;
+    const queued = this.retries.get(job.id)?.input;
+    const input = queued ?? active?.source;
+    const returning = input ? input.delegation : job.queuedRoutine && currentDelegation(this.store.eventsAfter(job.id, 0));
     const ev = this.store.appendEvent(
       job.id,
-      bot || job.state === "running" || resuming || queued?.delegation ? "steer" : "user",
+      bot || job.state === "running" || input?.isResume || returning ? "steer" : "user",
       {
         text: message.text,
         ...(message.uiLang ? { uiLang: message.uiLang } : {}),
@@ -5166,9 +5132,7 @@ export class AgentRunner {
       },
       now,
     );
-    if (job.state === "waiting_approval") return;
-    const input = queued ?? active?.source;
-    if (!input) return;
+    if (job.state === "waiting_approval" || !input) return;
     input.hadSteer = true;
     if (input.directOwnerTurn && !delegated) input.steerRequest = { text: message.text, seq: ev.seq };
     if (!queued && active?.conv && !active.finishing) {
@@ -5250,6 +5214,7 @@ export class AgentRunner {
   }
 
   private async admitSubmission(
+    lease: ResourceLease,
     conv: Conversation,
     job: AgentJobRow,
     seq: number | undefined,
@@ -5279,7 +5244,7 @@ export class AgentRunner {
       if (previous) {
         if (meta.admission?.id !== previous.id || meta.admission.digest !== digest)
           throw new SvcFailure("conflict", "The original message has changed.");
-        return previous.id;
+        return previous;
       }
       if (settings && foreground !== undefined) {
         await configure(tx, conv.id, settings);
@@ -5287,8 +5252,10 @@ export class AgentRunner {
       } else if (!meta.jobId) throw new SvcFailure("deny", "Conversation unavailable.");
       const boundary = draft.type === "continue" ? await tx.latestEntryId(conv.id) : undefined;
       const id = await conv.admit(tx, { ...draft, requestId });
+      const first = meta.admission && meta.admission.turn === job.taskId && draft.type !== "continue" ? meta.admission.first : id;
       meta.admission = {
         id,
+        ...(first !== undefined ? { first } : {}),
         digest,
         ...(boundary !== undefined ? { boundary } : {}),
         ...(seq !== undefined ? { seq } : {}),
@@ -5296,12 +5263,15 @@ export class AgentRunner {
       };
       return id;
     }, ctx);
-    this.active.get(job.id)?.inputs.add(admitted);
-    return admitted;
+    if (typeof admitted === "number") lease.inputs.add(admitted);
+    else {
+      lease.inputs.add(admitted.id);
+      if (admitted.type !== "write" && (admitted.status === "done" || admitted.status === "unanswered")) lease.receipt = admitted;
+    }
   }
 
   private admitSteers(
-    turn: TurnExecutionScope,
+    turn: ResourceLease,
     conv: Conversation,
     live?: ReturnType<typeof parseFollowupInput> & {
       seq: number;
@@ -5312,7 +5282,7 @@ export class AgentRunner {
   ) {
     const { jobId, source, controller } = turn;
     const job = this.store.getJob(jobId);
-    if (job?.state !== "running") return;
+    if (!job || !this.holdsResources(jobId, turn)) return;
     const inputs: (ReturnType<typeof parseFollowupInput> & { seq: number; uiLang?: string | undefined })[] = live ? [live] : [];
     if (!live) {
       for (const event of this.store.eventsAfter(jobId, job.submittedEventSeq)) {
@@ -5357,6 +5327,7 @@ export class AgentRunner {
               : text;
           const content: UserMessage["content"] = images?.length ? [{ type: "text", text: note }, ...images] : note;
           await this.admitSubmission(
+            turn,
             conv,
             job,
             seq,
@@ -5625,7 +5596,7 @@ export class AgentRunner {
       if (approved.approvalWake?.decision.stale) throw new SvcFailure("conflict", "The conversation changed. Review this memory again.");
       applyMemoryChange(this.store, { city: this.city, owner: job.owner, bot: job.bot }, parseToolArgs(job.pending.input), job.id, now);
     }
-    this.reserveCapacity(approved);
+    this.submit(approved);
     return {
       result: { job: job.id, state: "queued" },
       settled: {
@@ -5671,11 +5642,11 @@ export class AgentRunner {
     readonly job: string;
     readonly state: AgentJobState;
   } {
-    const queued = this.cancelPending(job.id);
-    this.releaseRecovery(job.id);
+    const queued = this.cancelRetry(job.id);
     const activeTurn = this.active.get(job.id);
     if (activeTurn) {
       activeTurn.cancelled = true;
+      activeTurn.ready.resolve();
       activeTurn.clearWatchdog();
       delete activeTurn.streamDraft;
       activeTurn.controller.abort(new Error("stopped by user"));
@@ -5873,7 +5844,7 @@ export class AgentRunner {
     if (fork) this.convToJob.set(Number(fork.id), job.id);
     this.pendingBootstraps.delete(job.id);
     if (followUp && followUpAsk)
-      this.reserveCapacity({
+      this.submit({
         jobId: job.id,
         payer: asker,
         prompt: followUpAsk,
@@ -5918,11 +5889,11 @@ export class AgentRunner {
   }
 
   private updateTurnContext(jobId: string, context: TurnContext): void {
-    const turn = this.pending.get(jobId)?.input ?? this.active.get(jobId)?.source;
+    const turn = this.retries.get(jobId)?.input ?? this.active.get(jobId)?.source;
     if (turn?.directOwnerTurn) turn.context = context;
   }
   private suppressPersonalChoices(jobId: string): void {
-    const queued = this.pending.get(jobId)?.input;
+    const queued = this.retries.get(jobId)?.input;
     for (const turn of [this.active.get(jobId)?.source, queued]) {
       if (turn) {
         turn.directOwnerTurn = false;
@@ -5932,39 +5903,12 @@ export class AgentRunner {
   }
 
   private async withCapacity(payer: string, run: () => Promise<void>, signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
     this.slots.concurrency = Math.max(1, readLive(this.limits.running));
     const perPerson = Math.max(1, readLive(this.limits.maxPerPerson));
     for (const queue of this.payers.values()) queue.concurrency = perPerson;
     const options = signal ? { signal } : {};
     await queueFor(this.payers, payer, perPerson).add(() => this.slots.add(run, options), options);
-  }
-
-  private reserveCapacity(input: TurnInput): void {
-    if (this.disposed || this.shuttingDown) return;
-    const { jobId, payer } = input;
-    input.receivedAt ??= performance.now();
-    const cancel = new AbortController();
-    const closing = this.active.get(jobId)?.done;
-    const done: Promise<void> = Promise.resolve().then(async () => {
-      try {
-        await Promise.all([this.store.persist(), this.pendingAborts.get(jobId), closing]);
-        if (this.disposed || this.shuttingDown || cancel.signal.aborted) return;
-        await this.withCapacity(payer, () => this.withHostResources(input, done), cancel.signal);
-      } catch (error) {
-        if (cancel.signal.aborted || this.disposed) return;
-        const owner = this.pending.get(jobId)?.input ?? this.active.get(jobId)?.source;
-        if (owner && owner !== input) return;
-        this.releaseRecovery(jobId);
-        const job = this.store.getJob(jobId);
-        if (!job || (job.state !== "queued" && job.state !== "running")) return;
-        const failure = this.normalizeRunFailure(error);
-        this.store.finishJob(jobId, { state: "failed", word: failure.word, error: failure.message }, this.now());
-      } finally {
-        const pending = this.pending.get(jobId);
-        if (pending && "done" in pending && pending.done === done) this.pending.delete(jobId);
-      }
-    });
-    this.pending.set(jobId, { input, cancel, done });
   }
 
   private normalizeRunFailure(err: unknown, slot: AiSlot = "main"): SvcFailure {
@@ -6069,16 +6013,22 @@ export class AgentRunner {
   }
 
   private async deliverSettlement(
-    activeTurn: TurnExecutionScope,
+    activeTurn: ResourceLease,
     conv: Conversation,
     settled: Exclude<SettledSubmissionRecord, { type: "write" }> | undefined,
   ) {
     const item = activeTurn.source;
     const job = this.store.getJob(activeTurn.jobId);
-    if (!job || this.active.get(job.id) !== activeTurn || job.state !== "running" || job.conversationId !== conv.id) return;
-    if (settled ? settled.conversationId !== conv.id || !activeTurn.inputs.has(settled.id) : item.settledAnswer === undefined)
+    if (
+      !job ||
+      this.active.get(job.id) !== activeTurn ||
+      job.conversationId !== conv.id ||
+      (job.state !== "running" && job.state !== "queued")
+    )
+      return;
+    if (settled ? settled.conversationId !== conv.id || !activeTurn.inputs.has(settled.id) : item.legacyAnswer === undefined)
       throw new SvcFailure("conflict", "This message is no longer available.");
-    const settledAnswerId = settled ? settled.answer : item.settledAnswer;
+    const settledAnswerId = settled ? settled.answer : item.legacyAnswer;
     const unansweredReason = settled?.status === "unanswered" ? settled.reason : undefined;
 
     if (activeTurn.controller.signal.aborted && activeTurn.controller.signal.reason instanceof AgentInterruption) {
@@ -6109,7 +6059,7 @@ export class AgentRunner {
     if (interruption) {
       this.lastJobInterruptions.delete(job.id);
       await this.saveJobCheckpoint(job.id, interruption.state === "stopped" ? `Step ${job.stepsUsed || 1}` : "Turn failed", conv.id);
-      if (this.isTurnStopped(activeTurn) || this.pending.has(job.id)) return;
+      if (this.isTurnStopped(activeTurn) || this.active.get(job.id) !== activeTurn) return;
       throw interruption;
     }
 
@@ -6156,7 +6106,7 @@ export class AgentRunner {
     }
 
     if (this.isTurnStopped(activeTurn)) return;
-    const hasQueuedFollowup = this.pending.has(job.id);
+    const hasQueuedFollowup = this.active.get(job.id) !== activeTurn;
     const at = this.now();
 
     if (!verdict.ok) {
@@ -6205,476 +6155,490 @@ export class AgentRunner {
     await this.notifyComplete(job, { state: "done", text: finalText, deliverables: postCkptJob.deliverables }, item.bgTriggers);
   }
 
-  private async withHostResources(item: TurnInput, done: Promise<void>): Promise<void> {
-    if (this.disposed || this.shuttingDown || this.pending.get(item.jobId)?.input !== item) return;
-    this.pending.delete(item.jobId);
-    const job = this.store.getJob(item.jobId);
-    if (!job || (job.state !== "queued" && job.state !== "running")) {
-      this.releaseRecovery(item.jobId);
-      return;
-    }
-    if (job.payer === this.city && job.clientId?.startsWith("city-recap-") && this.assigningEditor.paused()) {
-      const retryAt = this.now() + 60_000;
-      this.store.updateJob(job.id, { state: "queued", retryAt, updatedAt: job.updatedAt });
-      await this.scheduleRetry(job.id, retryAt, item);
-      return;
-    }
+  private submit(item: TurnInput): void {
+    if (this.disposed || this.shuttingDown) return;
+    const { jobId, payer } = item;
+    const previous = this.active.get(jobId);
+    const queue = new AbortController();
+    const withdraw = () => queue.abort();
+    const done: Promise<void> = Promise.resolve()
+      .then(() => Promise.all([this.store.persist(), this.pendingAborts.get(jobId), previous?.done]))
+      .then(() =>
+        this.withCapacity(
+          payer,
+          async () => {
+            activeTurn.controller.signal.removeEventListener("abort", withdraw);
+            if (this.shuttingDown || this.isTurnStopped(activeTurn) || this.active.get(jobId) !== activeTurn) return;
+            const job = this.store.getJob(item.jobId);
+            if (!job || (job.state !== "queued" && job.state !== "running")) return;
+            if (job.payer === this.city && job.clientId?.startsWith("city-recap-") && this.assigningEditor.paused()) {
+              const retryAt = this.now() + 60_000;
+              this.store.updateJob(job.id, { state: "queued", retryAt, updatedAt: job.updatedAt });
+              await this.scheduleRetry(job.id, retryAt, item);
+              return;
+            }
 
-    let livenessTimer: ReturnType<typeof setTimeout> | undefined;
-    const clearLivenessWatchdog = () => {
-      if (livenessTimer !== undefined) {
-        clearTimeout(livenessTimer);
-        livenessTimer = undefined;
-      }
-    };
-    const armLivenessWatchdog = () => {
-      clearLivenessWatchdog();
+            activeTurn.startedAtMs = this.now();
+            activeTurn.timing.mark("execution");
+            activeTurn.touchActivity();
+            try {
+              await this.admitToPi(activeTurn, job);
+            } catch (error) {
+              await this.handleInterruption(activeTurn, job, error);
+            } finally {
+              await this.releaseResources(activeTurn, job);
+            }
+          },
+          queue.signal,
+        ),
+      )
+      .catch((error) => {
+        if (this.isTurnStopped(activeTurn) || this.active.get(jobId) !== activeTurn) return;
+        const job = this.store.getJob(jobId);
+        if (!job || (job.state !== "queued" && job.state !== "running")) return;
+        const failure = this.normalizeRunFailure(error);
+        this.store.finishJob(jobId, { state: "failed", word: failure.word, error: failure.message }, this.now());
+      })
+      .finally(() => {
+        if (this.active.get(jobId) === activeTurn) this.active.delete(jobId);
+        activeTurn.ready.resolve();
+        activeTurn.timing.finish(this.disposed ? "cancelled" : (this.store.getJob(jobId)?.state ?? "interrupted"));
+      });
+    let watchdog: NodeJS.Timeout | undefined;
+    const touchActivity = () => {
       if (this.isTurnStopped(activeTurn) || activeTurn.parked.signal.aborted || activeTurn.finishing) return;
-      const idleLimitMs = this.turnWallTime();
-      livenessTimer = setTimeout(() => {
-        livenessTimer = undefined;
-        if (this.isTurnStopped(activeTurn) || activeTurn.parked.signal.aborted || activeTurn.finishing) return;
-        if (activeTurn.committingDelivery) {
-          armLivenessWatchdog();
-          return;
-        }
-        activeTurn.controller.abort(new AgentInterruption("turn_time", "wall time limit reached"));
-      }, idleLimitMs);
-      livenessTimer.unref?.();
+      if (watchdog) {
+        watchdog.refresh();
+        return;
+      }
+      watchdog = setTimeout(() => {
+        watchdog = undefined;
+        if (activeTurn.committingDelivery) touchActivity();
+        else activeTurn.controller.abort(new AgentInterruption("turn_time", "wall time limit reached"));
+      }, this.turnWallTime()).unref();
     };
-    const activeTurn: TurnExecutionScope = {
+    const activeTurn: ResourceLease = {
+      ready: latch(),
       done,
       inputs: new Set(),
       turnRoutes: new Map(),
       parked: new AbortController(),
-      touchActivity: armLivenessWatchdog,
-      clearWatchdog: clearLivenessWatchdog,
+      touchActivity,
+      clearWatchdog: () => {
+        clearTimeout(watchdog);
+        watchdog = undefined;
+      },
       startedAtMs: this.now(),
       finishing: false,
       cancelled: false,
       toolRecovery: this.createTurnToolRecovery(),
       runId: randomUUID(),
-      jobId: item.jobId,
-      payer: item.payer,
+      jobId,
+      payer,
       source: item,
       controller: new AbortController(),
-      timing: startTurnTiming(item.jobId, item.promptSeq ?? job.submittedEventSeq, item.receivedAt),
+      timing: startTurnTiming(jobId, item.promptSeq ?? this.store.getJob(jobId)?.submittedEventSeq ?? 0, item.receivedAt),
       workspaceDirty: false,
       committingDelivery: false,
     };
-    this.active.set(item.jobId, activeTurn);
-    activeTurn.timing.mark("execution");
-    armLivenessWatchdog();
+    activeTurn.controller.signal.addEventListener("abort", withdraw, { once: true });
+    this.active.set(jobId, activeTurn);
+  }
 
-    try {
-      this.checkJobAccess(this.requireTurnJob(job.payer, job.id));
+  private async admitToPi(activeTurn: ResourceLease, job: AgentJobRow) {
+    const item = activeTurn.source;
+    this.checkJobAccess(this.requireTurnJob(job.payer, job.id));
 
-      const peerWork = assignment(this.store, job);
-      if (peerWork) {
-        this.ensureHarness();
-        this.store.updateJob(job.id, { state: "running", updatedAt: this.now() });
-        this.releaseRecovery(job.id);
-        const models = this.store.runtime.config?.models;
-        if (!models) throw new SvcFailure("busy", "The assistant model is unavailable.");
-        await runPeers(
-          this.store,
-          job,
-          peerWork,
-          typeof models === "function" ? models() : models,
-          this.resolveSlotTarget(parseSlot(job.slot)),
-          activeTurn.controller.signal,
-          this.now,
-          () => {
-            this.assertEnabled();
-            this.requireActiveBot(job);
-          },
-          (tokens) => this.meter.add(job.payer, tokens, this.ledger ? 0 : undefined),
-        );
-        return;
-      }
-
-      let editorialRun = this.store.recap(job.id);
-      const { review, promptSeq } = item;
-      if (
-        review &&
-        promptSeq &&
-        job.bot &&
-        this.canUseChatMemory(job, activeTurn) &&
-        !editorialRun &&
-        !item.hadSteer &&
-        !this.store.hasBackgroundOrigin(job.id)
-      ) {
-        const event = this.store.eventsAfter(job.id, promptSeq - 1)[0];
-        if (event?.seq !== promptSeq || event.kind !== "user" || asObject(JSON.parse(event.data))?.text !== item.prompt)
-          throw new SvcFailure("conflict", "Send your request again.");
-        const botScope = { city: this.city, owner: job.owner, bot: job.bot };
-        const at = this.now();
-        this.store.transaction(() => {
-          this.store.studies.setReview(botScope, review.enabled, at);
-          const receipt = { steps: job.stepsUsed, tokens: job.tokensUsed, verified: true } as const;
-          this.store.appendEvent(job.id, "assistant", { ...receipt, text: review.reply, calls: 0 }, at);
-          this.store.finishJob(job.id, { state: "done", ...receipt }, at, { text: review.reply, submittedEventSeq: promptSeq });
-          if (!taskProject(job.clientId).projectId) this.store.upsertBotHead({ ...botScope, lastSummary: review.reply, updatedAt: at });
-        });
-        this.pendingBootstraps.delete(job.id);
-        await this.notifyComplete(job, { state: "done", text: review.reply, deliverables: job.deliverables });
-        return;
-      }
-      let changedMaterials: string | undefined;
-      if ((editorialRun || (job.profile === "writing" && this.store.recapTrigger(job.id))) && !item.approvalWake) {
-        if (job.queuedRoutine && !job.submittedEventSeq && !item.hadSteer)
-          item.directOwnerTurn ??= personalArticle(this.store.recapTrigger(job.id))?.useOpening === true;
-        const fresh = await this.refreshRecap(job, editorialRun, job.asker, false);
-        if (fresh) {
-          editorialRun = fresh.source;
-          changedMaterials = fresh.changes;
-        }
-      }
-
-      let prepRes: Awaited<ReturnType<AgentRunner["preflightWorkspace"]>>;
-      try {
-        const current = this.store.getJob(job.id) ?? job;
-        const compatibility =
-          !this.store.workspaceReferences || (Boolean(this.getSandbox()) && !this.enabledForBot(process.env.POL_AGENT_ON_DEMAND, current));
-        const materials = Boolean(editorialRun);
-        prepRes =
-          materials || compatibility
-            ? await this.prepareJobSandbox(current, activeTurn, materials ? "materials" : "compatibility")
-            : await this.preflightWorkspace(current);
-      } catch (err) {
-        if (err instanceof IncompleteRecording && editorialRun && personalArticle(this.store.recapTrigger(job.id)))
-          throw new WaitingForMaterials({
-            ...recapReferences(editorialRun),
-            status: "incomplete_audio",
-            failedAudio: audioVersion(editorialRun),
-          });
-        const connectionTimeout = err instanceof Error && /^sandbox timed out after \d+ms$/.test(err.message);
-        const currentForRetry = this.store.getJob(job.id) ?? job;
-        const attempt = currentForRetry.capacityAttempts;
-        const maxRetries = connectionTimeout ? 1 : CAPACITY_BACKOFF_MS.length;
-        if ((err instanceof SandboxCapacityError || connectionTimeout) && !activeTurn.controller.signal.aborted && !this.disposed) {
-          if (attempt < maxRetries) {
-            const delayMs = CAPACITY_BACKOFF_MS[attempt] ?? 120_000;
-            activeTurn.timing.mark("capacity", { reason: connectionTimeout ? "timeout" : "capacity", durationMs: delayMs });
-            const retryAt = this.now() + delayMs;
-            const bgs = item.bgTriggers ?? [];
-            const isRoutine = currentForRetry.queuedRoutine || bgs.some((b) => b.kind === "routine");
-            this.store.updateJob(job.id, {
-              state: "queued",
-              capacityAttempts: attempt + 1,
-              retryAt,
-              queuedRoutine: isRoutine,
-              ...(err instanceof SandboxCapacityError ? { error: DEFERRED_CAPACITY_ERROR } : {}),
-              updatedAt: this.now(),
-            });
-            await this.scheduleRetry(job.id, retryAt, item);
-            return;
-          }
-          throw connectionTimeout
-            ? new SvcFailure("busy", "The assistant took too long to connect. Try again.")
-            : new SvcFailure("busy", "No cloud computer became available. Please try again later.");
-        }
-        throw err;
-      }
-
-      if (this.isTurnStopped(activeTurn)) return;
+    const peerWork = assignment(this.store, job);
+    if (peerWork) {
       const harness = this.ensureHarness();
-      if (this.isTurnStopped(activeTurn)) return;
-      const reopening = item.recovered || item.isResume || item.approvalWake;
-      if (reopening || !item.promptSeq)
-        this.store.updateJob(job.id, {
-          state: "running",
-          capacityAttempts: 0,
-          retryAt: 0,
-          queuedRoutine: false,
-          error: null,
-          updatedAt: this.now(),
-        });
-      activeTurn.touchActivity();
-      const foreground = !job.queuedRoutine && !(item.bgTriggers ?? []).some((b) => b.kind === "routine");
-      let latestJob = this.store.getJob(job.id) ?? job;
-      const turnAttachments = this.pendingBootstraps.get(job.id)?.turnAttachments;
-      const resetTurnMeta = !item.isResume && !item.approvalWake && !changedMaterials && !item.recovered;
-      let conv = await this.ensureJobConversation(harness, latestJob, foreground, prepRes.fallbackFork, changedMaterials, resetTurnMeta);
-      await markGardenRevisionIfSelected(conv, latestJob.plugins, turnAttachments);
-      const ctx = withAbortSignal(activeTurn.controller.signal, BACKGROUND_CONTEXT);
-      const live = reopening ? (await harness.snapshot(LiveDoc, conv.id, ctx))?.run : undefined;
-      const admitted = item.admitted;
-      const { inputs } = activeTurn;
-      if (admitted) inputs.add(admitted.id);
-      activeTurn.gardenPending = (await snapshotGardenDoc(harness, conv.id, latestJob.plugins))?.pending;
-      if (admitted && !editorialRun && !changedMaterials) {
-        const answers = new Set<EntryId>();
-        const storage = await this.store.openDurableStorage();
-        for (const { seq } of this.store.interruptedInputs(job.id, admitted.seq ?? 0)) {
-          const settled = await storage.submissionByRequest(conv.id, submissionKey(job.id, seq, "input"), ctx);
-          if (settled?.type !== "input") continue;
-          inputs.add(settled.id);
-          if (settled.status === "done") answers.add(settled.answer);
-        }
-        if (item.settledAnswer !== undefined) answers.add(item.settledAnswer);
-        for (const answer of answers) {
-          const reply = await this.replyAt(conv, answer);
-          const text = reply && extractAssistantText(reply.message);
-          if (text && this.checkDeliveryFor(latestJob, text, activeTurn.gardenPending).ok && !this.isTurnStopped(activeTurn))
-            this.showAnswer(latestJob, reply, text);
-        }
-      }
-      const bound = live?.inputs.findLast((id) => !admitted || inputs.has(id));
-      const existing = bound ?? admitted?.id;
-      if (bound !== undefined) inputs.add(bound);
-      activeTurn.target = existing;
-      const savedAnswer = !bound && !changedMaterials && !item.hadSteer ? item.settledAnswer : undefined;
-      activeTurn.finishing = savedAnswer !== undefined;
-      this.releaseRecovery(job.id);
-      if (activeTurn.workspaceUsed && this.pendingBootstraps.get(job.id)?.stagedFiles.length) {
-        await this.stagePendingAttachments(latestJob, activeTurn.controller.signal);
-        await this.configureLiveChat(this.store.getJob(job.id) ?? latestJob, conv, activeTurn.controller.signal);
-      }
-      const waiting = withAbortSignal(AbortSignal.any([activeTurn.controller.signal, activeTurn.parked.signal]), BACKGROUND_CONTEXT);
+      this.store.updateJob(job.id, { state: "running", updatedAt: this.now() });
+      return runPeers(
+        this.store,
+        job,
+        peerWork,
+        harness,
+        this.resolveConversationModel(parseSlot(job.slot)),
+        activeTurn.controller.signal,
+        this.now,
+        () => {
+          this.assertEnabled();
+          this.requireActiveBot(job);
+        },
+        (ids, submission, check) => {
+          activeTurn.review = { ids, check };
+          activeTurn.inputs.add(submission);
+          activeTurn.ready.resolve();
+        },
+      );
+    }
 
-      const acceptSteers = (seq = latestJob.submittedEventSeq) => {
-        activeTurn.conv = conv;
-        if ((item.hadSteer || item.approvalWake || item.recovered) && this.store.maxEventSeq(job.id) > seq)
-          this.admitSteers(activeTurn, conv);
-      };
-
-      const submitInput = async (prompt: string, seq = item.promptSeq) => {
-        const pending = this.pendingBootstraps.get(job.id);
-        const images = pending?.inlineImages;
-        if (pending?.stagedFiles.length) this.pendingBootstraps.set(job.id, { ...pending, inlineImages: [] });
-        else this.pendingBootstraps.delete(job.id);
-        const content: UserMessage["content"] = images?.length ? [{ type: "text", text: prompt }, ...images] : prompt;
-        activeTurn.target = await this.admitSubmission(
-          conv,
-          latestJob,
-          seq,
-          {
-            type: "input",
-            content,
-            whenBusy: "steer",
-            ...(!item.isResume && !editorialRun && !item.bgTriggers?.length && latestJob.taskId && prompt === item.prompt
-              ? { entry: { kind: "pol.user", data: { turn: latestJob.taskId } } }
-              : {}),
-          },
-          ctx,
-          resetTurnMeta && !changedMaterials ? foreground : undefined,
-        );
-        acceptSteers(seq);
-      };
-      const settle = async () => {
-        for (;;) {
-          await activeTurn.admitting;
-          await conv.waitForIdle(waiting);
-          if (activeTurn.admitting) continue;
-          const id = activeTurn.target;
-          if (id === undefined) return;
-          const result = typeof id === "number" ? await (await this.store.openDurableStorage()).submission(id, waiting) : id;
-          if (activeTurn.admitting || id !== activeTurn.target) continue;
-          if (!result || result.conversationId !== conv.id || result.type === "write")
-            throw new SvcFailure("none", "This message is no longer available.");
-          if (result.status === "placed" || result.status === "queued")
-            throw new AgentInterruption("incomplete", "Check the previous reply before continuing.");
-          return result;
-        }
-      };
-      if (savedAnswer !== undefined) {
-        if (live) await conv.waitForIdle(waiting);
-      } else if (item.approvalWake) {
-        acceptSteers(admitted?.seq);
-        while (activeTurn.admitting) await activeTurn.admitting;
-        activeTurn.controller.signal.throwIfAborted();
-        const { taskId, signalCallId, decision } = item.approvalWake;
-        if (taskId === undefined) throw new SvcFailure("conflict", "This approval has no matching task.");
-        const fingerprint = hashCommandInput({ job: job.id, taskId, signalCallId, decision });
-        await conv.commit(async (tx) => {
-          const target = await tx.task(taskId as TaskId);
-          const meta = await tx.doc(PolSessionMetaDoc, conv.id);
-          if (target?.conversationId !== conv.id || meta.jobId !== job.id || meta.city !== this.city || meta.owner !== job.owner)
-            throw new SvcFailure("conflict", "This approval is no longer available.");
-          if (meta.approval?.taskId === taskId && meta.approval.key === signalCallId) {
-            if (meta.approval.digest !== fingerprint) throw new SvcFailure("conflict", "The approved operation changed.");
-            return;
-          }
-          const input = asObject(target.input);
-          const call = input?.kind === "nested" ? asObject(input.call)?.id : input?.callId;
-          const state = target.state;
-          const waiting =
-            state.status === "sleeping"
-              ? state.signals?.some(({ signal, key }) => signal === PolApprovalSignal.name && key === signalCallId)
-              : (state.status === "pending" || state.status === "running") && asObject(state.checkpoint)?.phase === "call";
-          if (target.kind !== ToolTask.definition.name || call !== signalCallId || !waiting)
-            throw new SvcFailure("conflict", "This approval is no longer available.");
-          const result = await tx.signal(target.id, PolApprovalSignal, signalCallId, decision);
-          if (result !== "delivered" && result !== "duplicate") throw new SvcFailure("conflict", "This approval is no longer available.");
-          meta.approval = { taskId, key: signalCallId, digest: fingerprint };
-        }, ctx);
-        delete item.approvalWake;
-      } else if (existing !== undefined && !changedMaterials) {
-        const id = live
-          ? existing
-          : await conv.commit(async (tx) => {
-              const current = await tx.submission(existing);
-              if (!current || current.type === "write" || current.conversationId !== conv.id)
-                throw new SvcFailure("conflict", "This message is no longer available.");
-              if (current.status !== "queued") return existing;
-              const { run, runFailure } = await tx.doc(LiveDoc, conv.id);
-              if (run) return existing;
-              const { items } = await tx.doc(InboxDoc, conv.id);
-              if (
-                current.requestId !== submissionKey(job.id, admitted?.seq ?? job.taskId, current.type) ||
-                runFailure?.reason !== "model_error" ||
-                runFailure.inputs.includes(existing) ||
-                !items.some((item) => item.id === existing) ||
-                items.some((item) => item.mode !== "followUp")
-              )
-                throw new AgentInterruption("incomplete", "Check the previous reply before continuing.");
-              return conv.admit(tx, { type: "continue" });
-            }, ctx);
-        if (admitted && id !== admitted.id) item.hadSteer = true;
-        inputs.add(id);
-        activeTurn.target = id;
-        acceptSteers(admitted?.seq ?? item.promptSeq);
-      } else if (item.isResume && !changedMaterials && !item.hadSteer) {
-        activeTurn.target = await this.admitSubmission(conv, latestJob, item.promptSeq, { type: "continue" }, ctx);
-        acceptSteers(item.promptSeq);
-      } else {
-        await submitInput(
-          changedMaterials
-            ? this.store.recapPrompt(latestJob)
-            : item.isResume
-              ? this.buildResumeContinuationPrompt(latestJob)
-              : item.prompt,
-        );
-      }
-      let settled = savedAnswer === undefined ? await settle() : undefined;
-      if (settled?.type === "continue" && settled.status === "unanswered" && settled.reason === "nothing_to_answer") {
-        await submitInput(this.buildResumeContinuationPrompt(latestJob), admitted?.seq ?? item.promptSeq);
-        settled = await settle();
-      }
-      if (editorialRun && settled?.status !== "unanswered") {
-        const refreshedJob = this.store.getJob(job.id) ?? latestJob;
-        const fresh = await this.refreshRecap(refreshedJob, editorialRun, refreshedJob.asker, false);
-        if (fresh) {
-          editorialRun = fresh.source;
-          changedMaterials = fresh.changes;
-          latestJob = this.store.getJob(job.id) ?? refreshedJob;
-          await this.prepareJobSandbox(latestJob, activeTurn);
-          conv = await this.ensureJobConversation(harness, latestJob, foreground, undefined, changedMaterials);
-          delete activeTurn.conv;
-          inputs.clear();
-          await submitInput(this.store.recapPrompt(latestJob));
-          settled = await settle();
-          if (settled?.status !== "unanswered")
-            await this.refreshRecap(this.store.getJob(job.id) ?? latestJob, editorialRun, latestJob.asker, true);
-        }
-      }
-      await this.deliverSettlement(activeTurn, conv, settled);
-    } catch (err) {
-      if (this.isTurnStopped(activeTurn) || activeTurn.parked.signal.aborted) return;
-      const current = this.store.getJob(job.id);
-      if (current?.state === "waiting_approval" || current?.state === "stopped") return;
-      if (err instanceof WaitingForMaterials && !activeTurn.controller.signal.aborted) {
-        const at = this.now();
-        this.store.transaction(() => {
-          if (job.payer === this.city && job.owner !== this.city && job.bot && current?.error !== WAITING_MATERIALS && !current?.retryAt) {
-            this.store.upsertBotHead({ city: this.city, owner: job.owner, bot: job.bot, unreadDelta: 1, updatedAt: at });
-          }
-          if (err.target) {
-            const trigger = this.store.recapTrigger(job.id);
-            if (trigger) this.store.appendEvent(job.id, "routine", { ...asObject(JSON.parse(trigger)), waitingFor: err.target }, at);
-          }
-          this.store.updateJob(job.id, {
-            state: "queued",
-            queuedRoutine: true,
-            retryAt: at + 60_000,
-            error: WAITING_MATERIALS,
-            updatedAt: at,
-          });
-        });
-        await this.scheduleRetry(job.id, at + 60_000, undefined, item.bgTriggers);
-        this.pendingBootstraps.delete(job.id);
-        const comp = this.resolveComputerContext(job);
-        const errSessionId = activeTurn.sandboxSessionId ?? comp.sessionId;
-        if (!comp.isTeam && this.liveSandboxSessions.has(errSessionId) && !this.hasOtherActiveSessionUser(errSessionId, job.id)) {
-          await this.getSandbox()
-            ?.closeSession?.(errSessionId)
-            .then(() => this.liveSandboxSessions.delete(errSessionId))
-            .catch(() => undefined);
-        }
-        return;
-      }
-      const reason = activeTurn.controller.signal.reason;
-      let failure = this.normalizeRunFailure(reason instanceof AgentInterruption ? reason : err, parseSlot(current?.slot ?? job.slot));
-      if (failure instanceof AgentInterruption && failure.kind === "turn_time" && activeTurn.conv) {
-        activeTurn.finishing = true;
-        clearLivenessWatchdog();
-        await activeTurn.conv.abort(BACKGROUND_CONTEXT).catch(() => undefined);
-        this.lastJobInterruptions.delete(job.id);
-        if (this.isTurnStopped(activeTurn) || activeTurn.parked.signal.aborted) return;
-        const saved = await this.saveJobCheckpoint(job.id, "Progress saved", activeTurn.conv.id).catch(() => undefined);
-        if (this.isTurnStopped(activeTurn) || this.pending.has(job.id)) return;
-        if (
-          failure.message === "wall time limit reached" &&
-          (!saved || this.store.getCheckpointState(job.id, saved.seq)?.workspaceUnavailable)
-        ) {
-          failure = new AgentInterruption(
-            "turn_time",
-            "Time ran out. The latest files couldn’t be saved. Review your work before continuing.",
-          );
-        }
-      }
-      if (this.pending.has(job.id)) return;
-      const outcome =
-        failure instanceof AgentInterruption && failure.state === "stopped"
-          ? { state: "stopped" as const, reason: failure.message }
-          : {
-              state: "failed" as const,
-              word: failure.word,
-              error: failure.message,
-              ...(failure instanceof AgentInterruption ? { kind: failure.kind } : {}),
-            };
-      this.store.finishJob(job.id, outcome, this.now());
-      await this.notifyComplete(job, { state: outcome.state, error: failure.message }, item.bgTriggers);
-    } finally {
-      clearLivenessWatchdog();
-      try {
-        delete activeTurn.streamDraft;
-        await activeTurn.workspaceReady?.catch(() => undefined);
-        if (!this.disposed) {
-          const releasedKey = activeTurn.computerLease?.computerKey;
-          this.releaseTurnComputerLease(activeTurn);
-          if (releasedKey && this.dirtySharedComputers.has(releasedKey)) {
-            await this.flushComputerCheckpoint(releasedKey).catch(() => undefined);
-          }
-        } else if (activeTurn.computerLease) {
-          clearInterval(activeTurn.computerLease.timer);
-          delete activeTurn.computerLease;
-        }
-        const finSessionId = activeTurn.sandboxSessionId ?? (!this.disposed ? this.resolveComputerContext(job).sessionId : job.id);
-        if (
-          !this.liveSandboxSessions.has(finSessionId) &&
-          !this.disposed &&
-          this.store.getJob(job.id)?.state === "done" &&
-          !this.pending.has(job.id)
-        ) {
-          this.pendingBootstraps.delete(job.id);
-        }
-        activeTurn.heldWorkspace?.releaseSession?.(finSessionId);
-      } finally {
-        await activeTurn.admitting;
-        this.releaseRecovery(job.id);
-        this.active.delete(job.id);
-        activeTurn.timing.finish(this.disposed ? "cancelled" : (this.store.getJob(job.id)?.state ?? "interrupted"));
+    let editorialRun = this.store.recap(job.id);
+    const { review, promptSeq } = item;
+    if (
+      review &&
+      promptSeq &&
+      job.bot &&
+      this.canUseChatMemory(job, activeTurn) &&
+      !editorialRun &&
+      !item.hadSteer &&
+      !this.store.hasBackgroundOrigin(job.id)
+    ) {
+      const event = this.store.eventsAfter(job.id, promptSeq - 1)[0];
+      if (event?.seq !== promptSeq || event.kind !== "user" || asObject(JSON.parse(event.data))?.text !== item.prompt)
+        throw new SvcFailure("conflict", "Send your request again.");
+      const botScope = { city: this.city, owner: job.owner, bot: job.bot };
+      const at = this.now();
+      this.store.transaction(() => {
+        this.store.studies.setReview(botScope, review.enabled, at);
+        const receipt = { steps: job.stepsUsed, tokens: job.tokensUsed, verified: true } as const;
+        this.store.appendEvent(job.id, "assistant", { ...receipt, text: review.reply, calls: 0 }, at);
+        this.store.finishJob(job.id, { state: "done", ...receipt }, at, { text: review.reply, submittedEventSeq: promptSeq });
+        if (!taskProject(job.clientId).projectId) this.store.upsertBotHead({ ...botScope, lastSummary: review.reply, updatedAt: at });
+      });
+      this.pendingBootstraps.delete(job.id);
+      await this.notifyComplete(job, { state: "done", text: review.reply, deliverables: job.deliverables });
+      return;
+    }
+    let changedMaterials: string | undefined;
+    if ((editorialRun || (job.profile === "writing" && this.store.recapTrigger(job.id))) && !item.approvalWake) {
+      if (job.queuedRoutine && !job.submittedEventSeq && !item.hadSteer)
+        item.directOwnerTurn ??= personalArticle(this.store.recapTrigger(job.id))?.useOpening === true;
+      const fresh = await this.refreshRecap(job, editorialRun, job.asker, false);
+      if (fresh) {
+        editorialRun = fresh.source;
+        changedMaterials = fresh.changes;
       }
     }
+
+    let prepRes: Awaited<ReturnType<AgentRunner["preflightWorkspace"]>>;
+    try {
+      const current = this.store.getJob(job.id) ?? job;
+      const compatibility =
+        !this.store.workspaceReferences || (Boolean(this.getSandbox()) && !this.enabledForBot(process.env.POL_AGENT_ON_DEMAND, current));
+      const materials = Boolean(editorialRun);
+      prepRes =
+        materials || compatibility
+          ? await this.prepareJobSandbox(current, activeTurn, materials ? "materials" : "compatibility")
+          : await this.preflightWorkspace(current);
+    } catch (err) {
+      if (err instanceof IncompleteRecording && editorialRun && personalArticle(this.store.recapTrigger(job.id)))
+        throw new WaitingForMaterials({
+          ...recapReferences(editorialRun),
+          status: "incomplete_audio",
+          failedAudio: audioVersion(editorialRun),
+        });
+      const connectionTimeout = err instanceof Error && /^sandbox timed out after \d+ms$/.test(err.message);
+      const currentForRetry = this.store.getJob(job.id) ?? job;
+      const attempt = currentForRetry.capacityAttempts;
+      const maxRetries = connectionTimeout ? 1 : CAPACITY_BACKOFF_MS.length;
+      if ((err instanceof SandboxCapacityError || connectionTimeout) && !activeTurn.controller.signal.aborted && !this.disposed) {
+        if (attempt < maxRetries) {
+          const delayMs = CAPACITY_BACKOFF_MS[attempt] ?? 120_000;
+          activeTurn.timing.mark("capacity", { reason: connectionTimeout ? "timeout" : "capacity", durationMs: delayMs });
+          const retryAt = this.now() + delayMs;
+          const bgs = item.bgTriggers ?? [];
+          const isRoutine = currentForRetry.queuedRoutine || bgs.some((b) => b.kind === "routine");
+          this.store.updateJob(job.id, {
+            state: "queued",
+            capacityAttempts: attempt + 1,
+            retryAt,
+            queuedRoutine: isRoutine,
+            ...(err instanceof SandboxCapacityError ? { error: DEFERRED_CAPACITY_ERROR } : {}),
+            updatedAt: this.now(),
+          });
+          await this.scheduleRetry(job.id, retryAt, item);
+          return;
+        }
+        throw connectionTimeout
+          ? new SvcFailure("busy", "The assistant took too long to connect. Try again.")
+          : new SvcFailure("busy", "No cloud computer became available. Please try again later.");
+      }
+      throw err;
+    }
+
+    if (this.isTurnStopped(activeTurn)) return;
+    const harness = this.ensureHarness();
+    const reopening = item.recovered || item.isResume || item.approvalWake;
+    if (reopening || !item.promptSeq)
+      this.store.updateJob(job.id, {
+        state: "running",
+        capacityAttempts: 0,
+        retryAt: 0,
+        queuedRoutine: false,
+        error: null,
+        updatedAt: this.now(),
+      });
+    activeTurn.touchActivity();
+    const foreground = !job.queuedRoutine && !(item.bgTriggers ?? []).some((b) => b.kind === "routine");
+    let latestJob = this.store.getJob(job.id) ?? job;
+    const turnAttachments = this.pendingBootstraps.get(job.id)?.turnAttachments;
+    const resetTurnMeta = !item.isResume && !item.approvalWake && !changedMaterials && !item.recovered;
+    let conv = await this.ensureJobConversation(harness, latestJob, foreground, prepRes.fallbackFork, changedMaterials, resetTurnMeta);
+    await markGardenRevisionIfSelected(conv, latestJob.plugins, turnAttachments);
+    const ctx = withAbortSignal(activeTurn.controller.signal, BACKGROUND_CONTEXT);
+    const live = reopening ? (await harness.snapshot(LiveDoc, conv.id, ctx))?.run : undefined;
+    const admitted = item.admitted;
+    const { inputs } = activeTurn;
+    if (admitted && !changedMaterials) {
+      const { input } = admitted;
+      inputs.add(input.id);
+      if (input.type !== "write" && (input.status === "done" || input.status === "unanswered")) activeTurn.receipt = input;
+    }
+    activeTurn.gardenPending = (await snapshotGardenDoc(harness, conv.id, latestJob.plugins))?.pending;
+    if (admitted && !editorialRun && !changedMaterials) {
+      const answers = new Set<EntryId>();
+      for (const settled of admitted.prior) {
+        inputs.add(settled.id);
+        if (settled.type === "input" && settled.status === "done") answers.add(settled.answer);
+      }
+      if (activeTurn.receipt?.status === "done") answers.add(activeTurn.receipt.answer);
+      for (const answer of answers) {
+        const reply = await this.replyAt(conv, answer);
+        const text = reply && extractAssistantText(reply.message);
+        if (text && this.checkDeliveryFor(latestJob, text, activeTurn.gardenPending).ok && !this.isTurnStopped(activeTurn))
+          this.showAnswer(latestJob, reply, text);
+      }
+    }
+    const bound = live?.inputs.findLast((id) => !admitted || inputs.has(id));
+    const existing = bound ?? admitted?.input.id;
+    if (bound !== undefined) inputs.add(bound);
+    const savedAnswer = !bound && !changedMaterials && !item.hadSteer ? (live ? activeTurn.receipt?.answer : item.legacyAnswer) : undefined;
+    activeTurn.finishing = savedAnswer !== undefined;
+    if (activeTurn.workspaceUsed && this.pendingBootstraps.get(job.id)?.stagedFiles.length) {
+      await this.stagePendingAttachments(latestJob, activeTurn.controller.signal);
+      await this.configureLiveChat(this.store.getJob(job.id) ?? latestJob, conv, activeTurn.controller.signal);
+    }
+    const waiting = withAbortSignal(AbortSignal.any([activeTurn.controller.signal, activeTurn.parked.signal]), BACKGROUND_CONTEXT);
+
+    const acceptSteers = (seq = latestJob.submittedEventSeq) => {
+      activeTurn.conv = conv;
+      activeTurn.ready.resolve();
+      if ((item.hadSteer || item.approvalWake || item.recovered) && this.store.maxEventSeq(job.id) > seq)
+        this.admitSteers(activeTurn, conv);
+    };
+
+    const submitInput = async (prompt: string, seq = item.promptSeq) => {
+      delete activeTurn.receipt;
+      const pending = this.pendingBootstraps.get(job.id);
+      const images = pending?.inlineImages;
+      if (pending?.stagedFiles.length) this.pendingBootstraps.set(job.id, { ...pending, inlineImages: [] });
+      else this.pendingBootstraps.delete(job.id);
+      const content: UserMessage["content"] = images?.length ? [{ type: "text", text: prompt }, ...images] : prompt;
+      await this.admitSubmission(
+        activeTurn,
+        conv,
+        latestJob,
+        seq,
+        {
+          type: "input",
+          content,
+          whenBusy: "steer",
+          ...(!item.isResume && !editorialRun && !item.bgTriggers?.length && latestJob.taskId && prompt === item.prompt
+            ? { entry: { kind: "pol.user", data: { turn: latestJob.taskId } } }
+            : {}),
+        },
+        ctx,
+        resetTurnMeta && !changedMaterials ? foreground : undefined,
+      );
+      acceptSteers(seq);
+    };
+    const receipt = async () => {
+      do {
+        await activeTurn.admitting;
+        await conv.waitForIdle(waiting);
+      } while (activeTurn.admitting);
+      if (!activeTurn.receipt) throw new AgentInterruption("incomplete", "Check the previous reply before continuing.");
+      return activeTurn.receipt;
+    };
+    if (savedAnswer !== undefined) {
+      activeTurn.ready.resolve();
+      if (live) await conv.waitForIdle(waiting);
+    } else if (item.approvalWake) {
+      acceptSteers(admitted?.seq);
+      while (activeTurn.admitting) await activeTurn.admitting;
+      activeTurn.controller.signal.throwIfAborted();
+      const { taskId, signalCallId, decision } = item.approvalWake;
+      if (taskId === undefined) throw new SvcFailure("conflict", "This approval has no matching task.");
+      const fingerprint = hashCommandInput({ job: job.id, taskId, signalCallId, decision });
+      await conv.commit(async (tx) => {
+        const target = await tx.task(taskId as TaskId);
+        const meta = await tx.doc(PolSessionMetaDoc, conv.id);
+        if (target?.conversationId !== conv.id || meta.jobId !== job.id || meta.city !== this.city || meta.owner !== job.owner)
+          throw new SvcFailure("conflict", "This approval is no longer available.");
+        if (meta.approval?.taskId === taskId && meta.approval.key === signalCallId) {
+          if (meta.approval.digest !== fingerprint) throw new SvcFailure("conflict", "The approved operation changed.");
+          return;
+        }
+        const input = asObject(target.input);
+        const call = input?.kind === "nested" ? asObject(input.call)?.id : input?.callId;
+        const state = target.state;
+        const waiting =
+          state.status === "sleeping"
+            ? state.signals?.some(({ signal, key }) => signal === PolApprovalSignal.name && key === signalCallId)
+            : (state.status === "pending" || state.status === "running") && asObject(state.checkpoint)?.phase === "call";
+        if (target.kind !== ToolTask.definition.name || call !== signalCallId || !waiting)
+          throw new SvcFailure("conflict", "This approval is no longer available.");
+        const result = await tx.signal(target.id, PolApprovalSignal, signalCallId, decision);
+        if (result !== "delivered" && result !== "duplicate") throw new SvcFailure("conflict", "This approval is no longer available.");
+        meta.approval = { taskId, key: signalCallId, digest: fingerprint };
+      }, ctx);
+      delete item.approvalWake;
+    } else if (existing !== undefined && !changedMaterials) {
+      if (!live && admitted?.input.status === "queued") {
+        const continued = await conv.commit(async (tx) => {
+          const { run, runFailure } = await tx.doc(LiveDoc, conv.id);
+          if (run) return;
+          const { items } = await tx.doc(InboxDoc, conv.id);
+          if (
+            admitted.input.conversationId !== conv.id ||
+            runFailure?.reason !== "model_error" ||
+            runFailure.inputs.includes(existing) ||
+            !items.some((item) => item.id === existing) ||
+            items.some((item) => item.mode !== "followUp")
+          )
+            throw new AgentInterruption("incomplete", "Check the previous reply before continuing.");
+          return conv.admit(tx, { type: "continue" });
+        }, ctx);
+        if (continued !== undefined) {
+          inputs.add(continued);
+          item.hadSteer = true;
+        }
+      }
+      acceptSteers(admitted?.seq ?? item.promptSeq);
+    } else if (item.isResume && !changedMaterials && !item.hadSteer) {
+      await this.admitSubmission(activeTurn, conv, latestJob, item.promptSeq, { type: "continue" }, ctx);
+      acceptSteers(item.promptSeq);
+    } else {
+      await submitInput(
+        changedMaterials ? this.store.recapPrompt(latestJob) : item.isResume ? this.buildResumeContinuationPrompt(latestJob) : item.prompt,
+      );
+    }
+    let settled = savedAnswer === undefined ? await receipt() : activeTurn.receipt;
+    if (settled?.type === "continue" && settled.status === "unanswered" && settled.reason === "nothing_to_answer") {
+      await submitInput(this.buildResumeContinuationPrompt(latestJob), admitted?.seq ?? item.promptSeq);
+      settled = await receipt();
+    }
+    if (editorialRun && settled?.status !== "unanswered") {
+      const refreshedJob = this.store.getJob(job.id) ?? latestJob;
+      const fresh = await this.refreshRecap(refreshedJob, editorialRun, refreshedJob.asker, false);
+      if (fresh) {
+        editorialRun = fresh.source;
+        changedMaterials = fresh.changes;
+        latestJob = this.store.getJob(job.id) ?? refreshedJob;
+        await this.prepareJobSandbox(latestJob, activeTurn);
+        conv = await this.ensureJobConversation(harness, latestJob, foreground, undefined, changedMaterials);
+        delete activeTurn.conv;
+        inputs.clear();
+        await submitInput(this.store.recapPrompt(latestJob));
+        settled = await receipt();
+        if (settled?.status !== "unanswered")
+          await this.refreshRecap(this.store.getJob(job.id) ?? latestJob, editorialRun, latestJob.asker, true);
+      }
+    }
+    await this.deliverSettlement(activeTurn, conv, settled);
+  }
+
+  private async handleInterruption(activeTurn: ResourceLease, job: AgentJobRow, err: unknown) {
+    const item = activeTurn.source;
+    if (this.isTurnStopped(activeTurn) || activeTurn.parked.signal.aborted) return;
+    const current = this.store.getJob(job.id);
+    if (current?.state === "waiting_approval" || current?.state === "stopped") return;
+    if (err instanceof WaitingForMaterials && !activeTurn.controller.signal.aborted) {
+      const at = this.now();
+      this.store.transaction(() => {
+        if (job.payer === this.city && job.owner !== this.city && job.bot && current?.error !== WAITING_MATERIALS && !current?.retryAt) {
+          this.store.upsertBotHead({ city: this.city, owner: job.owner, bot: job.bot, unreadDelta: 1, updatedAt: at });
+        }
+        if (err.target) {
+          const trigger = this.store.recapTrigger(job.id);
+          if (trigger) this.store.appendEvent(job.id, "routine", { ...asObject(JSON.parse(trigger)), waitingFor: err.target }, at);
+        }
+        this.store.updateJob(job.id, {
+          state: "queued",
+          queuedRoutine: true,
+          retryAt: at + 60_000,
+          error: WAITING_MATERIALS,
+          updatedAt: at,
+        });
+      });
+      await this.scheduleRetry(job.id, at + 60_000, undefined, item.bgTriggers);
+      this.pendingBootstraps.delete(job.id);
+      const comp = this.resolveComputerContext(job);
+      const errSessionId = activeTurn.sandboxSessionId ?? comp.sessionId;
+      if (!comp.isTeam && this.liveSandboxSessions.has(errSessionId) && !this.hasOtherActiveSessionUser(errSessionId, job.id)) {
+        await this.getSandbox()
+          ?.closeSession?.(errSessionId)
+          .then(() => this.liveSandboxSessions.delete(errSessionId))
+          .catch(() => undefined);
+      }
+      return;
+    }
+    const reason = activeTurn.controller.signal.reason;
+    let failure = this.normalizeRunFailure(reason instanceof AgentInterruption ? reason : err, parseSlot(current?.slot ?? job.slot));
+    if (failure instanceof AgentInterruption && failure.kind === "turn_time" && activeTurn.conv) {
+      activeTurn.finishing = true;
+      activeTurn.clearWatchdog();
+      await activeTurn.conv.abort(BACKGROUND_CONTEXT).catch(() => undefined);
+      this.lastJobInterruptions.delete(job.id);
+      if (this.isTurnStopped(activeTurn) || activeTurn.parked.signal.aborted) return;
+      const saved = await this.saveJobCheckpoint(job.id, "Progress saved", activeTurn.conv.id).catch(() => undefined);
+      if (this.isTurnStopped(activeTurn) || this.active.get(job.id) !== activeTurn) return;
+      if (
+        failure.message === "wall time limit reached" &&
+        (!saved || this.store.getCheckpointState(job.id, saved.seq)?.workspaceUnavailable)
+      ) {
+        failure = new AgentInterruption(
+          "turn_time",
+          "Time ran out. The latest files couldn’t be saved. Review your work before continuing.",
+        );
+      }
+    }
+    if (this.active.get(job.id) !== activeTurn) return;
+    const outcome =
+      failure instanceof AgentInterruption && failure.state === "stopped"
+        ? { state: "stopped" as const, reason: failure.message }
+        : {
+            state: "failed" as const,
+            word: failure.word,
+            error: failure.message,
+            ...(failure instanceof AgentInterruption ? { kind: failure.kind } : {}),
+          };
+    this.store.finishJob(job.id, outcome, this.now());
+    await this.notifyComplete(job, { state: outcome.state, error: failure.message }, item.bgTriggers);
+  }
+
+  private async releaseResources(activeTurn: ResourceLease, job: AgentJobRow) {
+    activeTurn.clearWatchdog();
+    delete activeTurn.streamDraft;
+    await activeTurn.workspaceReady?.catch(() => undefined);
+    if (!this.disposed) {
+      const releasedKey = activeTurn.computerLease?.computerKey;
+      this.releaseTurnComputerLease(activeTurn);
+      if (releasedKey && this.dirtySharedComputers.has(releasedKey)) {
+        await this.flushComputerCheckpoint(releasedKey).catch(() => undefined);
+      }
+    } else if (activeTurn.computerLease) {
+      clearInterval(activeTurn.computerLease.timer);
+      delete activeTurn.computerLease;
+    }
+    const finSessionId = activeTurn.sandboxSessionId ?? (!this.disposed ? this.resolveComputerContext(job).sessionId : job.id);
+    if (
+      !this.liveSandboxSessions.has(finSessionId) &&
+      !this.disposed &&
+      this.store.getJob(job.id)?.state === "done" &&
+      this.active.get(job.id) === activeTurn
+    ) {
+      this.pendingBootstraps.delete(job.id);
+    }
+    activeTurn.heldWorkspace?.releaseSession?.(finSessionId);
+    await activeTurn.admitting;
   }
 
   async waitForJob(jobId: string): Promise<void> {
     await this.wakeRetries(jobId);
     for (;;) {
-      const pending = this.pending.get(jobId);
-      const done = pending && "done" in pending ? pending.done : this.active.get(jobId)?.done;
+      const done = this.active.get(jobId)?.done;
       if (!done) break;
       await done;
     }
@@ -6684,18 +6648,16 @@ export class AgentRunner {
   async drain(): Promise<void> {
     await this.wakeRetries();
     for (;;) {
-      const work = [...this.pendingAborts.values(), ...Array.from(this.payers.values(), (queue) => queue.onIdle())];
-      for (const pending of this.pending.values()) if ("done" in pending) work.push(pending.done);
+      const work = [...this.pendingAborts.values()];
+      for (const queue of this.payers.values()) if (queue.pending || queue.size) work.push(queue.onIdle());
+      for (const turn of this.active.values()) work.push(turn.done);
       if (!work.length) break;
       await Promise.allSettled(work);
     }
     const harness = this.harness;
     await this.store.persist();
     if (!harness?.wake().active) return;
-    let resolve!: () => void;
-    const idle = new Promise<void>((done) => {
-      resolve = done;
-    });
+    const { promise: idle, resolve } = latch();
     const check = () =>
       setImmediate(() => {
         if (this.harness !== harness || !harness.wake().active) resolve();
@@ -6736,12 +6698,8 @@ export class AgentRunner {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    for (const pending of this.pending.values()) {
-      if ("cancel" in pending) pending.cancel.abort();
-      else pending.detach?.();
-    }
-    this.pending.clear();
-    for (const id of this.restoring.keys()) this.releaseRecovery(id);
+    for (const retry of this.retries.values()) retry.detach?.();
+    this.retries.clear();
     while (this.disposeCallbacks.length > 0) {
       const cb = this.disposeCallbacks.pop();
       try {
@@ -6752,6 +6710,7 @@ export class AgentRunner {
     }
     for (const [jobId, turn] of this.active) {
       turn.cancelled = true;
+      turn.ready.resolve();
       turn.clearWatchdog();
       this.releaseTurnComputerLease(turn);
       turn.controller.abort(new Error("host shutting down"));

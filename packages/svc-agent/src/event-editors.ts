@@ -13,12 +13,16 @@ export interface EditorialEvent {
 }
 
 export async function editorialEvents(opts: EditorialScan & { readonly event?: string }): Promise<readonly EditorialEvent[]> {
+  return (await editorialBatch(opts))?.events ?? [];
+}
+
+export async function editorialBatch(opts: EditorialScan & { readonly event?: string }) {
   const snapshot = await recapCandidates({ ...opts, cityEditorial: true, manual: false, review: true, delay: 0 }, { event: opts.event });
-  if (!snapshot || snapshot.version !== recapVersion(opts.storage, opts.city)) return [];
+  if (!snapshot || snapshot.version !== recapVersion(opts.storage, opts.city)) return;
   const { view, here, events, items } = snapshot;
   const byEvent = groupBy(items, (item) => item.ref);
   const coordinators = new Set(view.holders.coordinator);
-  return events
+  const rows = events
     .filter((row) => !opts.event || here(row.ref) === opts.event)
     .map(({ ref, host, hosts, body }) => {
       const event = here(ref);
@@ -31,6 +35,7 @@ export async function editorialEvents(opts: EditorialScan & { readonly event?: s
       const owner = eligible.size === 1 ? eligible.values().next().value : undefined;
       return { event, title: body.title, end: body.end, ...(owner ? { owner } : {}), items: byEvent.get(event) ?? [] };
     });
+  return { events: rows, prepare: snapshot.prepare };
 }
 
 export function primaryEditor(store: AgentStore, city: string, owner: string): string | undefined {

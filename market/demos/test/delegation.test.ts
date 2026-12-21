@@ -26,6 +26,7 @@ const brief = event(1, "user", { text: "Internal brief" });
 
 async function setup(initial = request, worker: string = child.job, firstEvent = brief) {
   const reads: unknown[] = [];
+  const savingParent = vi.fn(async () => {});
   const watches: {
     job: string;
     after: number;
@@ -39,6 +40,13 @@ async function setup(initial = request, worker: string = child.job, firstEvent =
       if (!agent) throw new Error("Missing service");
       demos.apply({
         ...ctx,
+        data: {
+          ...ctx.data,
+          async write(...args) {
+            if (args[0] === "demos/tasks" && args[1] === parent.job) await savingParent();
+            return ctx.data.write(...args);
+          },
+        },
         "svc.agent": {
           ...agent,
           watch(_method, input, next) {
@@ -84,7 +92,7 @@ async function setup(initial = request, worker: string = child.job, firstEvent =
   expect(main.closed).toBe(true);
   const writer = await watch(1);
   expect(writer.job).toBe(worker);
-  return { device, snapshot, writer, watches, watch, model, reads };
+  return { device, snapshot, writer, watches, watch, model, reads, savingParent };
 }
 
 test("a plugin task is discovered from the dispatch event alone and replies in the original chat", async () => {
@@ -142,6 +150,27 @@ test.each(["done", "failed", "stopped", "waiting_approval"] as const)(
     expect(watches).toHaveLength(3);
   },
 );
+
+test("a delegated result arriving while the parent saves its last reply resumes at that reply", async () => {
+  const { writer, watch, watches, savingParent, snapshot } = await setup();
+  await writer.next({ ...child, state: "waiting_approval", events: [event(2, "routine", trigger), event(3, "approval_req", {})] });
+  const previous = await watch(2);
+  savingParent.mockImplementationOnce(async () => {
+    await writer.next({ ...child, state: "done", events: [event(4, "done", { verified: true })] });
+  });
+  await previous.next({ ...parent, state: "done", events: report });
+  expect(previous.closed).toBe(true);
+  expect(watches[3]).toMatchObject({ job: parent.job, after: 5 });
+  const next = await watch(3);
+  await next.next({
+    ...parent,
+    state: "done",
+    text: "Complete",
+    events: [event(6, "delegation", { delegation: { job: child.job, seq: 4 } }), event(7, "done", { verified: true, text: "Complete" })],
+  });
+  expect(snapshot().active?.text).toBe("Complete");
+  expect(watches).toHaveLength(4);
+});
 
 test("one wait for missing materials does not wake the parent again for each retry", async () => {
   const { writer, watches, watch, device } = await setup();

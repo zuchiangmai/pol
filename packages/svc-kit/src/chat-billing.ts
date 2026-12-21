@@ -93,12 +93,7 @@ export function chatAttempt(options: {
   req: RoutedChatRequest;
   body: Record<string, unknown>;
   send: (body: Record<string, unknown>) => Promise<Response>;
-  parse: (
-    res: Response,
-    answer: Record<string, unknown> | undefined,
-    report: StreamUsage,
-    req: RoutedChatRequest,
-  ) => Promise<RoutedChatAnswer>;
+  parse: (res: Response, answer: Record<string, unknown> | undefined, report: StreamUsage) => Promise<RoutedChatAnswer>;
   compatibility?: boolean;
 }): Promise<RoutedChatAnswer> {
   const { provider, label, model, req, body, send, parse } = options;
@@ -116,15 +111,12 @@ export function chatAttempt(options: {
       if (billing) receipt = res.headers.get("x-request-id") ?? res.headers.get("request-id") ?? undefined;
       const raw = billing && !res.ok ? res.clone() : undefined;
       const report: StreamUsage = { usage: {} };
-      const streaming =
-        !!(req.onDelta || req.onThinkingDelta || req.onToolCallDelta || req.onPiAiEvent) &&
-        res.headers.get("content-type")?.toLowerCase().includes("text/event-stream") &&
-        res.body;
+      const streaming = body.stream === true && res.headers.get("content-type")?.toLowerCase().includes("text/event-stream") && res.body;
       let data: Record<string, unknown> | undefined;
       try {
         if (!res.ok || !streaming) data = asObject(await providerJson(label, res));
         if (!receipt && typeof data?.id === "string") receipt = data.id;
-        const answer = await parse(res, data, report, req);
+        const answer = await parse(res, data, report);
         receipt ??= report.id;
         return billing && answer.usage ? { ...answer, usage: freeze(answer.usage) } : answer;
       } catch (e) {

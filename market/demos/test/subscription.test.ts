@@ -347,6 +347,64 @@ test("a one-shot read cannot move a live stream past a missing event", async () 
   expect(streams).toHaveLength(1);
 });
 
+test("opening a live chat fetches just the missing entries and keeps its stream", async () => {
+  const { device, model, active, stream, streams, get } = await setup();
+  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  const first = await stream(0);
+  await first.next({ ...frame, events: [user] });
+  const earlier = active()?.events[0];
+  get.mockResolvedValueOnce({ ...frame, events: [reply] });
+  await model.commands.open.run({ job: "1" });
+  expect(device.calls.findLast((call) => call.call === "get")?.input.after).toBe(1);
+  expect(active()?.events[0]).toBe(earlier);
+  expect(active()?.events.map((event) => event.seq)).toEqual([1, 2]);
+  expect(first.closed).toBe(false);
+  await first.next({ ...frame, state: "done", text: "Ready", events: [reply, { seq: 3, at: 3, kind: "done", data: "{}" }] });
+  expect(active()?.events.map((event) => event.seq)).toEqual([1, 2, 3]);
+  expect(active()?.state).toBe("done");
+  expect(streams).toHaveLength(1);
+});
+
+test("opening a routine still revalidates the complete record", async () => {
+  const { device, model, stream, get } = await setup();
+  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  const first = await stream(0);
+  const routine = { seq: 2, at: 2, kind: "routine", data: "{}" };
+  await first.next({ ...frame, events: [user, routine] });
+  get.mockResolvedValueOnce({ ...frame, events: [user, routine] });
+  await model.commands.open.run({ job: "1" });
+  expect(device.calls.findLast((call) => call.call === "get")?.input.after).toBe(0);
+  expect(first.closed).toBe(false);
+});
+
+test.each(["steer", "done"])("a queued follow-up survives %s arriving on the previous stream", async (firstEvent) => {
+  const { model, active, stream, streams, say } = await setup();
+  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  const first = await stream(0);
+  await first.next({ ...frame, events: [user] });
+  say.mockResolvedValueOnce({ job: "1", state: "queued" });
+  expect((await model.commands.steer.run({ job: "1", text: "Read this" })).ok).toBe(true);
+  expect(first.closed).toBe(false);
+  expect(streams).toHaveLength(1);
+  if (firstEvent === "done") {
+    model.wake?.();
+    await first.next({ ...frame, state: "done", text: "Ready", events: [reply] });
+    expect(first.closed).toBe(true);
+    expect(streams[1]?.after).toBe(2);
+    const next = await stream(1);
+    await next.next({ ...frame, events: [{ ...user, seq: 3 }] });
+    await next.next({ ...frame, state: "done", text: "New reply", events: [{ ...reply, data: '{"text":"New reply"}', seq: 4 }] });
+    expect(active()?.events.map((event) => event.seq)).toEqual([1, 2, 3, 4]);
+    expect(active()?.text).toBe("New reply");
+    expect(streams).toHaveLength(2);
+  } else {
+    await first.next({ ...frame, events: [{ ...user, seq: 2, kind: "steer" }] });
+    await first.next({ ...frame, state: "done", text: "Ready", events: [{ ...reply, seq: 3 }] });
+    expect(active()?.events.map((event) => event.seq)).toEqual([1, 2, 3]);
+    expect(streams).toHaveLength(1);
+  }
+});
+
 test("a delayed history response cannot restart a job completed by its stream", async () => {
   const { device, model, list, stream, streams, active } = await setup();
   await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });

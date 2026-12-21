@@ -1053,8 +1053,10 @@ function missingRecording(): recapSources.EventEntry {
 test.each([true, false])("a draft wait needs exactly one reply across restart, initial reply succeeded = %s", async (answered) => {
   const root = workspace();
   const row = missingRecording();
-  const lookup = vi.spyOn(recapSources, "eventMaterials").mockResolvedValue({ items: [row], total: 1, staged: undefined });
-  const read = vi.spyOn(recapSources, "inspectRecapWait").mockResolvedValue(row);
+  const lookup = vi
+    .spyOn(recapSources, "eventMaterials")
+    .mockResolvedValue({ items: [row], total: 1, prepare: undefined, staged: undefined });
+  const read = vi.spyOn(recapSources, "nextRecap").mockResolvedValue({ event: row.ref, status: "missing_recording" });
   try {
     const calls = [
       { name: "tool_search", arguments: JSON.stringify({ query: "event_materials" }) },
@@ -1104,7 +1106,8 @@ test("a missing recording notifies the parent once and retries after a cold star
   const root = workspace();
   let clock = Date.now();
   const open = () => mount(root, undefined, undefined, undefined, undefined, undefined, () => clock);
-  const read = vi.spyOn(recapSources, "inspectRecapWait").mockResolvedValue(missingRecording());
+  const waitingFor = { event: "recording", status: "missing_recording" as const };
+  const read = vi.spyOn(recapSources, "nextRecap").mockResolvedValue(waitingFor);
   try {
     const h = await open();
     const parent = h.runner.start(asker, { ...home, ask: "Request", plugins: ["archive", "post"] });
@@ -1117,7 +1120,7 @@ test("a missing recording notifies the parent once and retries after a cold star
         eventPayload: {
           parentJob: parent.job,
           manual: true,
-          waitingFor: { event: "recording", status: "missing_recording" },
+          waitingFor,
           article: { language: "en", subtitleLanguages: [] },
         },
       },
@@ -2065,6 +2068,46 @@ function snapshotRunningService(root: string) {
   return copy;
 }
 
+test("a detached review uses the settled Pi answer after a crash before the report was saved", async () => {
+  const root = workspace();
+  let reviewing = false;
+  let sent = false;
+  let snapshot = "";
+  const first = await mount(root, (message) => {
+    if (message === "Brief: Read A") {
+      reviewing = true;
+      return { text: "Alpha" };
+    }
+    if (sent) return { text: "Sent" };
+    sent = true;
+    const args = { mode: "chain", background: true, tasks: ["Read A", "Check {previous}"] };
+    return { text: "", calls: [{ id: "review", type: "function", function: { name: "subagents", arguments: JSON.stringify(args) } }] };
+  });
+  const observer = first.store.runtime.harness.observeCommits({
+    advance: ({ changes }) => {
+      if (
+        reviewing &&
+        !snapshot &&
+        changes.some((c) => c.type === "submission" && c.value.status === "done" && c.value.requestId?.startsWith("review:"))
+      )
+        snapshot = snapshotRunningService(root);
+    },
+    end: () => {},
+  });
+  const parent = first.runner.start(asker, { ...home, ask: "Delegate independent reviews in the background" }).job;
+  await first.runner.drain();
+  observer.detach();
+  expect(snapshot).toBeTruthy();
+  const next = await mount(snapshot);
+  await next.runner.drain();
+  expect(next.prompts.filter((p) => p.startsWith("Brief: "))).toEqual(["Brief: Check Alpha"]);
+  const child = next.store.listJobsForOwner(city, asker, 10).find((j) => j.id !== parent);
+  expect(child).toMatchObject({ state: "done", stepsUsed: 2, tokensUsed: 20 });
+  expect(
+    next.store.eventsAfter(parent, 0).filter((event) => event.kind === "delegation" && JSON.parse(event.data).delegation),
+  ).toHaveLength(1);
+});
+
 test("a service restart continues an in-flight request after a read without duplicating its input or answer", async () => {
   const root = workspace();
   let snapshot = "";
@@ -2190,7 +2233,7 @@ test.each(["/followup Next", "Next", ""])(
   },
 );
 
-test.each(["before", "after", "remount"])(
+test.each(["before", "after", "remount", "persisted"])(
   "a follow-up %s restart between Pi settlement and display keeps both replies without replay",
   async (timing) => {
     const root = workspace();
@@ -2211,10 +2254,15 @@ test.each(["before", "after", "remount"])(
     await h.close();
     expect(snapshot).toBeTruthy();
     for (const prompts of [["Next"], []]) {
+      if (timing === "persisted" && prompts.length) {
+        const store = await AgentStore.open(agentDbPath(snapshot));
+        store.appendEvent(job, "steer", { text: "Next", whenBusy: "followUp" }, Date.now());
+        await store.close();
+      }
       const reader = timing === "remount" && prompts.length ? await AgentStore.open(agentDbPath(snapshot)) : undefined;
       if (reader) await (await mount(snapshot)).close();
       const again = await mount(snapshot);
-      if (timing !== "before" && prompts.length) again.runner.say(asker, job, "/followup Next");
+      if (timing !== "before" && timing !== "persisted" && prompts.length) again.runner.say(asker, job, "/followup Next");
       await reader?.close();
       await again.runner.drain();
       const view = await again.runner.get(asker, job);
@@ -2313,6 +2361,32 @@ test.each([{ plugins: [] }, { plugins: ["garden"] }])(
     }
   },
 );
+
+test("the public service streams a private Pi chat and reopens it without another model call", async () => {
+  const root = workspace();
+  const h = await mount(root);
+  const owner = { asker, to: city };
+  const retired = () => {
+    throw new Error("Legacy host execution");
+  };
+  Object.assign(h.runner, { reserveCapacity: retired, withHostResources: retired });
+  const request = { ...home, id: "native-1", ask: "Plan the day" };
+  const job = String((await h.provider.call("start", request, owner)).job);
+  const frames = [];
+  if (!h.provider.watch) throw new Error("Missing task stream");
+  for await (const frame of h.provider.watch("get", { job }, owner, AbortSignal.timeout(5000))) frames.push(frame);
+  expect(frames.at(-1)).toMatchObject({ job, state: "done", text: "Done Plan the day" });
+  expect(h.prompts).toEqual([request.ask]);
+  expect(frames.length).toBeGreaterThan(1);
+  await expect(h.provider.call("get", { job }, { asker: other, to: city })).rejects.toMatchObject({ word: "none" });
+  expect(h.vm.createdVms).toHaveLength(0);
+  await h.runner.drain();
+  await h.close();
+  const reopened = await mount(root);
+  await reopened.runner.drain();
+  expect(await reopened.provider.call("get", { job }, owner)).toMatchObject({ job, state: "done", text: "Done Plan the day" });
+  expect(reopened.prompts).toEqual([]);
+});
 
 test("a new host chat commits its model, owner and request together and delivers the settled answer", async () => {
   const h = await mount(workspace());
@@ -3760,23 +3834,38 @@ test("approval blockers notify the owner without disclosing private arguments or
   expect(h.store.eventsAfter(child, 0).some((event) => event.kind === "approval_res")).toBe(false);
 });
 
-test("a queued return accepts an owner correction and recovers its evidence and limits on restart", async () => {
-  const root = workspace();
-  const h = await delegationChat(root);
-  const child = h.delegate();
-  h.complete(child, "The return arrived");
-  expect(h.store.getJob(h.parent)?.state).toBe("queued");
-  h.runner.say(asker, h.parent, "Do not book anything", { botGrants: { bot: home.bot, plugins: [], uses: [] } });
-  expect(h.store.eventsAfter(h.parent, 0).at(-1)?.kind).toBe("steer");
-  await h.close();
-  const next = await mount(root, () => ({ text: "Price only." }));
-  await next.runner.drain();
-  expect(next.userTurns.flat().join(" ")).toContain("Do not book anything");
-  expect(next.prompts.join(" ")).toContain("The return arrived");
-  expect(next.systems.at(-1)).toContain("not a new user request");
-  expect(next.store.getJob(h.parent)).toMatchObject({ state: "done", plugins: [] });
-  expect(next.store.eventsAfter(h.parent, 0).filter((e) => e.kind === "delegation")).toHaveLength(1);
-});
+test.each([false, true])(
+  "a queued return accepts an owner correction and recovers its evidence and limits on restart (deferred %s)",
+  async (deferred) => {
+    if (deferred) {
+      vi.stubEnv("POL_AGENT_ON_DEMAND", "0");
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    }
+    const root = workspace();
+    const h = await delegationChat(root);
+    const child = h.delegate();
+    if (deferred) vi.spyOn(h.sandbox, "stageFiles").mockRejectedValueOnce(new SandboxCapacityError());
+    h.complete(child, "The return arrived");
+    expect(h.store.getJob(h.parent)?.state).toBe("queued");
+    if (deferred) {
+      await h.runner.drain();
+      expect(h.store.getJob(h.parent)?.retryAt).toBeGreaterThan(Date.now());
+      await h.close();
+    }
+    const live = deferred ? await mount(root) : h;
+    live.runner.say(asker, h.parent, "Do not book anything", { botGrants: { bot: home.bot, plugins: [], uses: [] } });
+    expect(live.store.eventsAfter(h.parent, 0).at(-1)?.kind).toBe("steer");
+    await live.close();
+    if (deferred) vi.setSystemTime(Date.now() + 15_000);
+    const next = await mount(root, () => ({ text: "Price only." }));
+    await next.runner.drain();
+    expect(next.userTurns.flat().join(" ")).toContain("Do not book anything");
+    expect(next.prompts.join(" ")).toContain("The return arrived");
+    expect(next.systems.at(-1)).toContain("not a new user request");
+    expect(next.store.getJob(h.parent)).toMatchObject({ state: "done", plugins: [] });
+    expect(next.store.eventsAfter(h.parent, 0).filter((e) => e.kind === "delegation")).toHaveLength(1);
+  },
+);
 
 test("a delegated report remains a restricted return when manually resumed after interruption", async () => {
   const h = await delegationChat();

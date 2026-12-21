@@ -18,7 +18,7 @@ import {
   modelMetadata,
   narrowAiCapabilityUses,
   PROVIDER_CATALOG,
-  type ProviderError,
+  ProviderError,
   parseCityRoutes,
   type RoutedToolCallDelta,
   resolveAiCapabilityProfile,
@@ -1223,6 +1223,61 @@ describe("automatic agent model selection", () => {
     });
     expect(answer.text).toBe("Hello there");
     expect(events).toEqual(["start", "headers", "body", "Hello", " there", "success"]);
+  });
+
+  test("Pi and compatibility hooks receive only the selected provider's thoughts and tool arguments", async () => {
+    const hooks: string[] = [];
+    const native: string[] = [];
+    const partials = new Set<unknown>();
+    const heartbeats: number[] = [];
+    let calls = 0;
+    const hub = routed(async () => {
+      const name = ++calls === 1 ? "discard" : "keep";
+      const tool_calls = [{ index: 0, id: name, function: { name, arguments: "{}" } }];
+      return stream(
+        JSON.stringify({ choices: [{ delta: { reasoning_content: name } }] }),
+        JSON.stringify({ choices: [{ delta: { tool_calls } }] }),
+        calls === 1 ? lost : "[DONE]",
+      );
+    });
+    const result = await hub.chat({
+      messages,
+      turnRoutes: new Map(),
+      liveDraft: true,
+      onActivity: () => heartbeats.push(calls),
+      onThinkingDelta: (text) => hooks.push(text),
+      onToolCallDelta: (delta) => hooks.push(delta.name || delta.argumentsDelta || ""),
+      onPiAiEvent: (event) => {
+        if ("partial" in event) partials.add(event.partial);
+        if (event.type === "thinking_delta") native.push(event.delta);
+        if (event.type === "toolcall_end") native.push(event.toolCall.name);
+      },
+    });
+    expect(result.calls).toHaveLength(1);
+    expect(heartbeats).toContain(1);
+    expect(heartbeats).toContain(2);
+    expect(partials.size).toBe(1);
+    expect(native).toEqual(["keep", "keep"]);
+    expect(hooks).toEqual(["keep", "keep", "{}"]);
+  });
+
+  test("an observer failure after settlement cannot trigger another provider request", async () => {
+    let calls = 0;
+    const hub = routed(async () => {
+      calls++;
+      return success();
+    });
+    const failure = new ProviderError("Observer", 502, "failed after settlement");
+    await expect(
+      hub.chat({
+        messages,
+        turnRoutes: new Map(),
+        onPiAiEvent: (event) => {
+          if (event.type === "done") throw failure;
+        },
+      }),
+    ).rejects.toMatchObject({ word: "busy" });
+    expect(calls).toBe(1);
   });
 
   test("reasoning, whitespace and errors before a visible draft can fall back cleanly", async () => {

@@ -31,6 +31,15 @@ if (action === "resume")
 const config = Config({});
 const { meter } = memoryQuota(() => 10000).register(agentMeter(config));
 const getSandbox = () => undefined;
+const tools = new ToolRegistry(createBuiltinTools({ storage, store, getSandbox, sandboxTimeoutMs: config.sandboxTimeoutMs }));
+if (stage === "unsafe") {
+  const write = tools.get("update_plan");
+  if (!write) throw new Error("Missing write tool.");
+  write.execute = async () => {
+    appendFileSync(join(root, "receipts"), "written\n");
+    process.kill(process.pid, "SIGKILL");
+  };
+}
 const { provider, runner } = agentProvider({
   city,
   store,
@@ -38,7 +47,7 @@ const { provider, runner } = agentProvider({
   config,
   meter,
   getSandbox,
-  tools: new ToolRegistry(createBuiltinTools({ storage, store, getSandbox, sandboxTimeoutMs: config.sandboxTimeoutMs })),
+  tools,
   keys: new KeyState("fixture"),
   is: () => true,
   completer: {
@@ -61,6 +70,12 @@ const { provider, runner } = agentProvider({
       if (child) return { ...reply, text: "Research complete." };
       if (last?.role === "tool") return { ...reply, text: "Combined." };
       if (["answer", "missing", "shown", "retry", "resume"].includes(stage)) return { ...reply, text: "Already answered." };
+      const write = {
+        id: "write",
+        type: "function" as const,
+        function: { name: "update_plan", arguments: '{"steps":[{"title":"Review","status":"done"}]}' },
+      };
+      if (stage === "unsafe") return { ...reply, text: "", calls: [write] };
       if (stage === "resultShort") {
         return {
           ...reply,
@@ -83,6 +98,7 @@ const { provider, runner } = agentProvider({
         text: "",
         calls: [
           { id: "request", type: "function", function: { name: delegated ? "subagents" : "ask_owner", arguments: JSON.stringify(args) } },
+          ...(stage === "sequential" ? [write] : []),
         ],
       };
     },
@@ -91,10 +107,10 @@ const { provider, runner } = agentProvider({
 const harness = runner.ensureHarness();
 const kill = () => process.kill(process.pid, "SIGKILL");
 if (action === "interrupt") {
-  if (stage === "missing" || stage.startsWith("result")) {
+  if (stage === "missing" || stage === "unsafe" || stage.startsWith("result")) {
     const append = store.appendEvent.bind(store);
     store.appendEvent = (job, kind, payload, at) =>
-      kind === (stage === "missing" ? "user" : "tool_result")
+      kind === (stage === "missing" ? "user" : stage === "unsafe" ? "tool_call" : "tool_result")
         ? { seq: 1, kind, data: JSON.stringify(payload), at }
         : append(job, kind, payload, at);
   }
@@ -103,6 +119,7 @@ if (action === "interrupt") {
     advance: ({ changes }) => {
       for (const c of changes) {
         if (stage === "beforeApproval" && c.type === "entry" && DisplayEntry.is(c.value) && c.value.data.kind === "tool_call") kill();
+        if (stage === "sequential" && c.type === "entry" && DisplayEntry.is(c.value) && c.value.data.payload.callId === "write") kill();
         if (
           ["resultLive", "resultShort", "resultQueued"].includes(stage) &&
           c.type === "entry" &&

@@ -94,6 +94,7 @@ export interface RoutedToolCallDelta {
 /** Pi uses this origin on replay. A symbol survives object spreads without entering JSON or token estimates. */
 export const assistantOrigin = Symbol("assistantOrigin");
 const piMessage = Symbol("piMessage");
+const pendingEvents = Symbol("pendingEvents");
 
 export function routedMessage(original: Message, view: RoutedChatMessage): RoutedChatMessage {
   return Object.defineProperty(view, piMessage, { value: original });
@@ -113,11 +114,13 @@ export interface RoutedChatMessage {
 
 /** Input to a routed multi-model chat call. */
 export interface RoutedChatRequest {
+  readonly [pendingEvents]?: (() => void)[];
   readonly billing?: AiBilling;
   readonly messages: readonly RoutedChatMessage[];
   readonly slot?: AiSlot;
   readonly turnRoutes?: Map<AiSlot, ModelTarget>;
   readonly liveDraft?: boolean;
+  readonly onActivity?: () => void;
   readonly onAttempt?: (phase: "start" | "headers" | "body" | "success" | "failed" | "cancelled") => void;
   readonly signal?: AbortSignal;
   readonly json?: boolean;
@@ -955,34 +958,15 @@ export class CityServiceHub {
       const key = this.keyOf(target.provider);
       if (!key) continue;
       const state = this.fieldStates.get(`${target.provider}:key`);
-      const isolate = candidates.length > 1 && hasStreamHooks(req) && !req.liveDraft;
+      let answer: RoutedChatAnswer | undefined;
       try {
-        const pending: AssistantMessageEvent[] = [];
-        let committed = false;
-        const commit = () => {
-          for (const event of pending) {
-            req.signal?.throwIfAborted();
-            req.onPiAiEvent?.(event);
-          }
-          pending.length = 0;
-          committed = true;
-        };
-        const onPiAiEvent = (event: AssistantMessageEvent) => {
-          if (!committed && req.liveDraft && event.type === "text_delta" && event.delta.trim()) commit();
-          if (committed) req.onPiAiEvent?.(event);
-          else {
-            if (event.type === "start") pending.length = 0;
-            pending.push(structuredClone(event));
-          }
-        };
-        const ignore = () => {};
-        const answer = await this.invokeTarget(
+        const pending: (() => void)[] | undefined = (candidates.length > 1 || req.turnRoutes) && hasStreamHooks(req) ? [] : undefined;
+        answer = await this.invokeTarget(
           target,
           {
             ...request,
             ...(lastErr && request.billing ? { billing: billingAttempt(request.billing, "fallback") } : {}),
-            ...(isolate ? { onDelta: ignore, onThinkingDelta: ignore, onToolCallDelta: ignore } : {}),
-            ...(req.onPiAiEvent && (candidates.length > 1 || req.turnRoutes) ? { onPiAiEvent } : {}),
+            ...(pending && { [pendingEvents]: pending }),
           },
           key,
         );
@@ -994,16 +978,12 @@ export class CityServiceHub {
         state?.worked();
         if (answer.cut) req.turnRoutes?.delete(slot);
         else req.turnRoutes?.set(slot, target);
-        commit();
-        if (isolate) {
-          for (const block of answer.thinking ?? []) {
-            if (block.thinking && !req.signal?.aborted) req.onThinkingDelta?.(block.thinking);
-          }
-          if (answer.text && !req.signal?.aborted) req.onDelta?.(answer.text);
-        }
+        for (const deliver of pending ?? []) deliver();
+        req.signal?.throwIfAborted();
         return answer;
       } catch (err) {
         req.signal?.throwIfAborted();
+        if (answer) throw asFailure(err);
         lastErr = err;
         if (err instanceof AiPreflightError) continue;
         if (err instanceof ProviderError) {
@@ -1049,61 +1029,7 @@ export class CityServiceHub {
 const PI_STREAM_WALL_TIMEOUT_MS = 3_600_000;
 
 function hasStreamHooks(req: RoutedChatRequest): boolean {
-  return (
-    typeof req.onDelta === "function" ||
-    typeof req.onThinkingDelta === "function" ||
-    typeof req.onToolCallDelta === "function" ||
-    typeof req.onPiAiEvent === "function"
-  );
-}
-
-async function sendChatAttempt(options: Parameters<typeof chatAttempt>[0]): Promise<RoutedChatAnswer> {
-  const { signal, onDelta, onAttempt, liveDraft, onPiAiEvent } = options.req;
-  signal?.throwIfAborted();
-  let started = false;
-  let visible = false;
-  let leading = "";
-  const trackVisible = Boolean(onDelta || onPiAiEvent);
-  const req =
-    trackVisible && (liveDraft || onAttempt)
-      ? {
-          ...options.req,
-          onDelta(delta: string) {
-            if (!visible) {
-              if (!delta.trim()) {
-                if (liveDraft) leading += delta;
-                else onDelta?.(delta);
-                return;
-              }
-              visible = true;
-              onAttempt?.("body");
-            }
-            onDelta?.(leading + delta);
-            leading = "";
-          },
-        }
-      : options.req;
-  try {
-    const answer = await chatAttempt({
-      ...options,
-      req,
-      send: async (body) => {
-        started = true;
-        onAttempt?.("start");
-        const response = await options.send(body);
-        onAttempt?.("headers");
-        return response;
-      },
-    });
-    signal?.throwIfAborted();
-    onAttempt?.("success");
-    return answer;
-  } catch (error) {
-    if (started) onAttempt?.(signal?.aborted ? "cancelled" : "failed");
-    signal?.throwIfAborted();
-    if (liveDraft && visible && !(error instanceof SvcFailure)) throw new SvcFailure("busy", "The reply was interrupted.");
-    throw error;
-  }
+  return !!(req.onDelta || req.onThinkingDelta || req.onToolCallDelta || req.onPiAiEvent);
 }
 
 interface ChatDriver {
@@ -1121,6 +1047,44 @@ interface Target extends ChatDriver {
   readonly provider: string;
   readonly label: string;
   readonly openRouterZdr?: boolean;
+}
+
+interface ToolDelta {
+  index: number;
+  id?: string;
+  name?: string;
+  args: string;
+}
+
+function routedAssistantFields(message: AssistantMessage, tools?: ReadonlyMap<number, ToolDelta>) {
+  const thinking = message.content.filter((b) => b.type === "thinking").filter((b) => b.thinking || b.thinkingSignature || b.redacted);
+  const calls = message.content.flatMap((block, index) => {
+    if (block.type !== "toolCall" || !block.name) return [];
+    const state = tools?.get(index);
+    const raw = message.api === "openai-completions" || block.argumentsError ? state?.args : undefined;
+    const ordinal = (state?.index ?? 0) + (message.api === "anthropic-messages" ? 1 : 0);
+    return [
+      {
+        id: !block.id && tools ? `call_${ordinal}` : block.id,
+        type: "function",
+        ...(block.thoughtSignature && { thoughtSignature: block.thoughtSignature }),
+        function: { name: block.name, arguments: raw || JSON.stringify(block.arguments) },
+      },
+    ];
+  });
+  return { ...(thinking.length && { thinking }), ...(calls.length && { calls }) };
+}
+
+export function routedAssistantMessage(message: AssistantMessage): RoutedChatMessage {
+  const { provider, api, model, content } = message;
+  const { thinking, calls } = routedAssistantFields(message);
+  return routedMessage(message, {
+    role: "assistant",
+    [assistantOrigin]: { provider, api, model },
+    content: contentText(content),
+    ...(thinking && { thinking }),
+    ...(calls && { tool_calls: calls }),
+  });
 }
 
 export function routedAssistantContent(text: string, thinking?: readonly ThinkingContent[], calls?: unknown): AssistantMessage["content"] {
@@ -1316,17 +1280,47 @@ function checkStream(target: Target, report: StreamUsage, msg: AssistantMessage,
   throw new ProviderError(target.label, 502, (msg.errorMessage ?? "the stream ended early").slice(0, 200));
 }
 
-async function consumePiStream(
-  target: Target,
-  req: RoutedChatRequest,
-  stream: AssistantMessageEventStream,
-  report: StreamUsage,
-  trace: PiStreamTrace,
-) {
-  const tools = new Map<number, { index: number; id?: string; name?: string; args: string }>();
+async function consumePiStream(target: Target, stream: AssistantMessageEventStream, report: StreamUsage, trace: PiStreamTrace) {
+  const { req } = target;
+  const pending = req[pendingEvents];
+  const tools = new Map<number, ToolDelta>();
+  let leading = "";
+  const emit = (event: AssistantMessageEvent, tool?: RoutedToolCallDelta) => {
+    let text = event.type === "text_delta" ? event.delta : "";
+    if (text && !trace.visible && (req.onDelta || req.onPiAiEvent)) {
+      if (text.trim()) {
+        trace.visible = true;
+        req.onAttempt?.("body");
+        text = leading + text;
+        if (req.liveDraft && pending) {
+          for (const deliver of pending) deliver();
+          pending.length = 0;
+        }
+      } else if (req.liveDraft) {
+        leading += text;
+        text = "";
+      }
+    }
+    const deliver = () => {
+      req.signal?.throwIfAborted();
+      if (event.type === "thinking_delta" && event.delta) req.onThinkingDelta?.(event.delta);
+      if (text) req.onDelta?.(text);
+      if (tool) req.onToolCallDelta?.(tool);
+      if (!req.signal?.aborted) req.onPiAiEvent?.(event);
+    };
+    if (pending && !(req.liveDraft && trace.visible)) {
+      if (tool || text || event.type === "thinking_delta") req.onActivity?.();
+      pending.push(deliver);
+    } else deliver();
+  };
   let thinking = false;
+  let done: Extract<AssistantMessageEvent, { type: "done" }> | undefined;
   for await (const event of stream) {
-    if (event.type === "error" || event.type === "done") break;
+    if (event.type === "error") break;
+    if (event.type === "done") {
+      done = event;
+      break;
+    }
     if (req.signal?.aborted) continue;
     let ev = event;
     if (ev.type === "thinking_start" || ev.type === "thinking_end") {
@@ -1341,17 +1335,13 @@ async function consumePiStream(
           ev = { ...ev, content: block.thinking };
           if (!thinking && block.thinking) {
             thinking = true;
-            req.onThinkingDelta?.(block.thinking);
-            req.onPiAiEvent?.({ type: "thinking_delta", contentIndex: ev.contentIndex, delta: block.thinking, partial: ev.partial });
+            emit({ type: "thinking_delta", contentIndex: ev.contentIndex, delta: block.thinking, partial: ev.partial });
           }
         }
       }
     }
-    if (ev.type === "thinking_delta" && ev.delta) {
-      thinking = true;
-      req.onThinkingDelta?.(ev.delta);
-    }
-    if (ev.type === "text_delta" && ev.delta) req.onDelta?.(ev.delta);
+    if (ev.type === "thinking_delta" && ev.delta) thinking = true;
+    let tool: RoutedToolCallDelta | undefined;
     if (ev.type === "toolcall_start" || ev.type === "toolcall_delta") {
       const block = ev.partial.content[ev.contentIndex];
       const state = tools.get(ev.contentIndex) ?? { index: tools.size, args: "" };
@@ -1363,37 +1353,22 @@ async function consumePiStream(
       if (name) state.name = name;
       if (argumentsDelta) state.args += argumentsDelta;
       if (id || name || argumentsDelta)
-        req.onToolCallDelta?.({ index: state.index, ...(id && { id }), ...(name && { name }), ...(argumentsDelta && { argumentsDelta }) });
+        tool = { index: state.index, ...(id && { id }), ...(name && { name }), ...(argumentsDelta && { argumentsDelta }) };
     }
-    if (!req.signal?.aborted) req.onPiAiEvent?.(ev);
+    emit(ev, tool);
   }
   const msg = await stream.result();
   checkStream(target, report, msg, trace);
   const model = msg.responseModel?.trim() || target.model;
   const text = contentText(msg.content, "");
-  const thoughts = msg.content.filter((b) => b.type === "thinking").filter((b) => b.thinking || b.thinkingSignature || b.redacted);
-  const calls = msg.content.flatMap((block, index) => {
-    if (block.type !== "toolCall" || !block.name) return [];
-    const state = tools.get(index);
-    const args = target.api === "openai-completions" || block.argumentsError ? state?.args : undefined;
-    const ordinal = (state?.index ?? 0) + (target.api === "anthropic-messages" ? 1 : 0);
-    return [
-      {
-        id: block.id || `call_${ordinal}`,
-        type: "function",
-        function: { name: block.name, arguments: args || JSON.stringify(block.arguments) },
-      },
-    ];
-  });
-  if (msg.stopReason !== "error" && msg.stopReason !== "aborted" && msg.stopReason !== "pending" && !req.signal?.aborted)
-    req.onPiAiEvent?.({ type: "done", reason: msg.stopReason, message: msg });
+  const fields = routedAssistantFields(msg, tools);
+  if (done && !req.signal?.aborted) emit(done);
   return {
     text,
-    ...(thoughts.length ? { thinking: thoughts } : {}),
-    ...(calls.length ? { calls } : {}),
+    ...fields,
     provider: target.label,
     model,
-    ...meterChat({ provider: target.provider, model }, req, text, calls.length ? calls : undefined, report.usage, report.created),
+    ...meterChat({ provider: target.provider, model }, req, text, fields.calls, report.usage, report.created),
     cut: msg.stopReason === "length",
   };
 }
@@ -1418,6 +1393,9 @@ async function attemptPi(target: Target, compatibility = false): Promise<RoutedC
   let body: Record<string, unknown>;
   let report: StreamUsage;
   let sawFrame = false;
+  let started = false;
+  const pending = req[pendingEvents];
+  if (pending) pending.length = 0;
   const trace: PiStreamTrace = { api };
   const stop = new AbortController();
   const signal = req.signal ? AbortSignal.any([req.signal, stop.signal]) : stop.signal;
@@ -1448,15 +1426,17 @@ async function attemptPi(target: Target, compatibility = false): Promise<RoutedC
           api === "anthropic-messages"
             ? { "content-type": "application/json", "x-api-key": target.key, "anthropic-version": "2023-06-01" }
             : { "content-type": "application/json", ...(target.key ? { authorization: `Bearer ${target.key}` } : {}) };
-        attempt = sendChatAttempt({
+        attempt = chatAttempt({
           provider,
           label,
           model,
           req,
           body,
           compatibility,
-          send: (request) =>
-            fetchWithSplitTimeouts(
+          send: async (request) => {
+            started = true;
+            req.onAttempt?.("start");
+            const response = await fetchWithSplitTimeouts(
               url,
               { method: "POST", headers, body: JSON.stringify(request) },
               {
@@ -1467,13 +1447,16 @@ async function attemptPi(target: Target, compatibility = false): Promise<RoutedC
                 signal,
                 ...(idleTimeoutMs !== undefined ? { idleTimeoutMs } : {}),
               },
-            ),
-          async parse(res, data, usage, observed) {
+            );
+            req.onAttempt?.("headers");
+            return response;
+          },
+          async parse(res, data, usage) {
             report = usage;
             const input = data ? adaptJsonProxyResponseToSse(res, data, api) : res;
             if (!input) throw new ProviderError(label, 502, "the answer has no message");
             accept(input);
-            const answer = await consumePiStream(target, observed, stream, usage, trace);
+            const answer = await consumePiStream(target, stream, usage, trace);
             if (!sawFrame) throw new ProviderError(label, 502, "the stream had no frames");
             return answer;
           },
@@ -1510,7 +1493,17 @@ async function attemptPi(target: Target, compatibility = false): Promise<RoutedC
     req.signal?.throwIfAborted();
     throw new ProviderError(label, 502, (result.errorMessage ?? "the model request failed").slice(0, 200));
   }
-  return attempt;
+  try {
+    const answer = await attempt;
+    req.signal?.throwIfAborted();
+    req.onAttempt?.("success");
+    return answer;
+  } catch (error) {
+    if (started) req.onAttempt?.(req.signal?.aborted ? "cancelled" : "failed");
+    req.signal?.throwIfAborted();
+    if (req.liveDraft && trace.visible && !(error instanceof SvcFailure)) throw new SvcFailure("busy", "The reply was interrupted.");
+    throw error;
+  }
 }
 
 async function routedProvider(target: Target) {

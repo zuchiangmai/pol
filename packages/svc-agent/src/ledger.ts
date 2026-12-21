@@ -33,10 +33,7 @@ export function isPrivateMemoryTool(name: string): boolean {
 }
 
 export function extractAssistantText(msg: AssistantMessage): string {
-  return msg.content
-    .flatMap((part) => (part.type === "text" && part.text ? [part.text] : []))
-    .join("\n")
-    .trim();
+  return contentText(msg.content.filter((part) => part.type === "text" && part.text)).trim();
 }
 
 export function parseToolResult(rawResultText: string, isError: boolean): unknown {

@@ -2,8 +2,8 @@ import { draftSchedule, hashCommandInput, type RecapSource } from "@pol/app-kit"
 import { ASSIGNING_EDITOR, type BoardEditorial, type EditorialReplay } from "@pol/contract/svc/workflow";
 import type { Storage } from "@pol/host";
 import type { Who } from "@pol/svc-kit";
-import { type EditorialEvent, type EventEntry, editorialEvents, primaryEditor } from "./event-editors.ts";
-import { nextRecap, pendingMaterials, type RecapWait, recapVersion } from "./recap-sources.ts";
+import { type EditorialEvent, type EventEntry, editorialBatch, editorialEvents, primaryEditor } from "./event-editors.ts";
+import { pendingMaterials, type RecapWait, recapVersion } from "./recap-sources.ts";
 import type { AgentRunner } from "./runner.ts";
 import type { AgentStore } from "./store.ts";
 
@@ -200,7 +200,8 @@ export class CityAssigningEditor {
     const active = () => running() && enabled() && this.active() && this.current() === revision;
     const scan = { storage, city, is, now, since: Math.max(since, now - MAX_LOOKBACK_MS) };
     const version = recapVersion(storage, city);
-    const events = await editorialEvents(scan);
+    const batch = await editorialBatch(scan);
+    const events = batch?.events ?? [];
     if (!active() || version !== recapVersion(storage, city)) return [];
     this.latest = {
       valid: () => running() && version === recapVersion(storage, city),
@@ -237,19 +238,7 @@ export class CityAssigningEditor {
         histories.set(owner, history);
         if (history.some((h) => h.id === row.session)) continue;
         try {
-          const input =
-            plan.kind === "draft"
-              ? await nextRecap({
-                  ...scan,
-                  event,
-                  selection: plan.session,
-                  manual: false,
-                  delay: 0,
-                  history,
-                  review: true,
-                  cityEditorial: true,
-                })
-              : undefined;
+          const input = plan.kind === "draft" ? await batch?.prepare(event, plan.session, history) : undefined;
           if (plan.kind === "draft" && (!input || input.version !== version)) continue;
           const wait = plan.kind === "request" ? plan.wait : undefined;
           const job = store.transaction(() => {

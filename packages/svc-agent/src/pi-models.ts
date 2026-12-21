@@ -28,7 +28,6 @@ import {
   type AiBudget,
   type AiSlot,
   asObject,
-  assistantOrigin,
   type CustomProviderDef,
   type Meter,
   MODEL_STREAM_IDLE_TIMEOUT_MS,
@@ -43,6 +42,7 @@ import {
   readMeterNumber,
   resolveCompletionMaxTokens,
   routedAssistantContent,
+  routedAssistantMessage,
   routedMessage,
 } from "@pol/svc-kit";
 import { READ_TOOL_RESULT } from "rakazo-context";
@@ -206,40 +206,16 @@ function convertTranscript(messages: readonly Message[]): {
           : msg.content.filter((b) => b.type === "image").map((b) => `data:${b.mimeType};base64,${b.data}`);
       out.push(routedMessage(msg, { role: "user", content: contentText(msg.content), ...(images.length ? { images } : {}) }));
     } else if (msg.role === "assistant") {
-      const thinking = msg.content.filter((b) => b.type === "thinking").filter((b) => b.thinking || b.thinkingSignature || b.redacted);
       const content = msg.content.map((block) => (block.type === "toolCall" ? { ...block, name: toWireToolName(block.name) } : block));
-      const calls = content.filter((b) => b.type === "toolCall");
-      out.push(
-        routedMessage(
-          { ...msg, content },
-          {
-            role: "assistant",
-            [assistantOrigin]: { provider: msg.provider, api: msg.api, model: msg.model },
-            content: contentText(msg.content),
-            ...(thinking.length ? { thinking } : {}),
-            ...(calls.length
-              ? {
-                  tool_calls: calls.map((b) => ({
-                    id: b.id,
-                    type: "function",
-                    ...(b.thoughtSignature ? { thoughtSignature: b.thoughtSignature } : {}),
-                    function: { name: b.name, arguments: JSON.stringify(b.arguments) },
-                  })),
-                }
-              : {}),
-          },
-        ),
-      );
+      out.push(routedAssistantMessage({ ...msg, content }));
     } else if (msg.role === "toolResult") {
-      const texts: string[] = [];
-      for (const block of msg.content) {
-        if (block.type === "text") texts.push(block.text);
-        else if (block.type === "image") {
-          texts.push(`[image:${block.mimeType}]`);
+      const content = msg.content
+        .map((block) => {
+          if (block.type === "text") return block.text;
           toolImages.push(`data:${block.mimeType};base64,${block.data}`);
-        }
-      }
-      const content = texts.join("\n");
+          return `[image:${block.mimeType}]`;
+        })
+        .join("\n");
       out.push(
         routedMessage(
           { ...msg, toolName: toWireToolName(msg.toolName), content: [{ type: "text", text: content }] },

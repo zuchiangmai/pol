@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { posix } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { gzipSync } from "node:zlib";
+import { awaitWithContext, BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { Connection, type SshConnectOptions, sshArguments, sshConnection } from "@earendil-works/pi-env";
 import { ExeAPIError, ExeProtocolError, exedev } from "@exedev/sdk";
@@ -418,8 +419,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
   const standby: StandbyVm[] = [];
   const warmingTasks = new Set<Promise<void>>();
   const disposeController = new AbortController();
-  const booting = new Map<string, Promise<SessionEntry>>();
-  const closedDuringBoot = new Set<string>();
+  const booting = new Map<string, { controller: AbortController; ready: Promise<SessionEntry>; waiters: number; closing?: boolean }>();
   const closingByVm = new Map<string, Promise<void>>();
   const closingBySession = new Map<string, Promise<void>>();
   const copies = new PQueue({ concurrency: 1 });
@@ -898,144 +898,127 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     armIdleTimer(entry);
   };
 
+  const openSession = async (sessionId: string, cfg: ReturnType<typeof readVmConfig>, signal: AbortSignal): Promise<SessionEntry> => {
+    const ensureOpen = () => {
+      signal.throwIfAborted();
+      if (disposed || booting.get(sessionId)?.closing) throw new Error("The cloud computer has closed.");
+    };
+    const ctx = withAbortSignal(signal, BACKGROUND_CONTEXT);
+    const closing = closingBySession.get(sessionId);
+    if (closing) await awaitWithContext(closing, ctx);
+    const pausing = sessions.get(sessionId)?.pausing;
+    if (pausing)
+      await awaitWithContext(
+        pausing.catch(() => undefined),
+        ctx,
+      );
+    const entry = sessions.get(sessionId);
+    if (entry && !entry.closed) {
+      if (entry.egress === cfg.egress || entry.egress === "none") {
+        beginUse(entry);
+        try {
+          await ensureResumed(entry, cfg.token, signal);
+          return entry;
+        } catch (err) {
+          endUse(entry);
+          throw err;
+        }
+      }
+      if (entry.activeCount) throw new SandboxCapacityError();
+      await destroyEntry(entry);
+    }
+    while (
+      warmingTasks.size &&
+      sessions.size + standby.length + reserved >= readMaxSessions() &&
+      !standby.some((vm) => vm.egress === cfg.egress || vm.egress === "none")
+    )
+      await awaitWithContext(Promise.race(warmingTasks), ctx);
+    ensureOpen();
+    const warm = claimStandby(cfg.egress);
+    if (!warm) await reserve();
+    const createdAt = warm?.createdAt ?? Date.now();
+    let vmName = warm?.vmName;
+    try {
+      if (!vmName) {
+        ensureOpen();
+        vmName = await createVm(cfg, signal);
+        ensureOpen();
+        await runSshVmChecked(vmName, cfg.token, ENSURE_WORKSPACE_SH, signal, "workspace");
+      }
+      ensureOpen();
+      const opened: SessionEntry = {
+        sessionId,
+        vmName,
+        egress: warm?.egress ?? cfg.egress,
+        lastToken: cfg.token,
+        createdAt,
+        lastUsedAt: Date.now(),
+        activeCount: 1,
+        pins: 0,
+        paused: false,
+        pausing: undefined,
+        closed: false,
+        idleTimer: undefined,
+        hostMetaDigests: new Map(),
+      };
+      sessions.set(sessionId, opened);
+      if (warm) void replenishStandby();
+      return opened;
+    } catch (err) {
+      if (vmName) await removeVm(vmName, cfg.token);
+      if (signal.aborted || err instanceof SandboxCapacityError) throw err;
+      throw new Error("Couldn’t start the cloud computer. Try again.", { cause: err });
+    } finally {
+      if (!warm) reserved--;
+    }
+  };
+
   const acquireSession = async (
     sessionId: string,
     cfg: ReturnType<typeof readVmConfig>,
     timeoutMs: number,
     outerSignal?: AbortSignal,
   ): Promise<SessionEntry> => {
-    if (disposed) throw new Error("exe.dev sandbox backend has been disposed");
-    const inflightClose = closingBySession.get(sessionId);
-    if (inflightClose) await inflightClose;
-
-    const existing = sessions.get(sessionId);
-    if (existing && !existing.closed) {
-      if (existing.pausing) {
-        await existing.pausing.catch(() => undefined);
+    disposeController.signal.throwIfAborted();
+    outerSignal?.throwIfAborted();
+    const guard = combineSignals(timeoutMs, outerSignal);
+    const ctx = withAbortSignal(guard.signal, BACKGROUND_CONTEXT);
+    try {
+      let pending = booting.get(sessionId);
+      while (pending?.controller.signal.aborted) {
+        await awaitWithContext(
+          pending.ready.catch(() => undefined),
+          ctx,
+        );
+        guard.signal.throwIfAborted();
+        disposeController.signal.throwIfAborted();
+        pending = booting.get(sessionId);
       }
-    }
-    const readyExisting = sessions.get(sessionId);
-    if (readyExisting && !readyExisting.closed) {
-      if (readyExisting.egress !== cfg.egress && readyExisting.egress !== "none") {
-        if (readyExisting.activeCount) throw new SandboxCapacityError();
-        await destroyEntry(readyExisting);
-      } else {
-        beginUse(readyExisting);
-        try {
-          if (readyExisting.paused) {
-            const guard = combineSignals(timeoutMs, outerSignal);
-            try {
-              await ensureResumed(readyExisting, cfg.token, guard.signal);
-            } finally {
-              guard.cleanup();
-            }
-          }
-          if (readyExisting.closed || disposed || sessions.get(sessionId) !== readyExisting)
-            throw new Error("The cloud computer has closed.");
-          readyExisting.lastToken = cfg.token;
-          return readyExisting;
-        } catch (err) {
-          endUse(readyExisting);
-          throw err;
-        }
+      if (!pending) {
+        const controller = new AbortController();
+        const ready = openSession(sessionId, cfg, controller.signal).finally(() => booting.delete(sessionId));
+        pending = { controller, ready, waiters: 0 };
+        booting.set(sessionId, pending);
       }
-    }
-
-    const pending = booting.get(sessionId);
-    if (pending) {
-      const booted = await pending;
-      if (booted.closed || disposed) throw new Error("exe.dev sandbox session closed during startup");
-      return acquireSession(sessionId, cfg, timeoutMs, outerSignal);
-    }
-
-    const sessionEntry = (vmName: string, egress: ExeEgressPolicy, createdAt: number): SessionEntry => ({
-      sessionId,
-      vmName,
-      egress,
-      lastToken: cfg.token,
-      createdAt,
-      lastUsedAt: Date.now(),
-      activeCount: 1,
-      pins: 0,
-      paused: false,
-      pausing: undefined,
-      closed: false,
-      idleTimer: undefined,
-      hostMetaDigests: new Map(),
-    });
-    const tryClaimWarm = (): SessionEntry | undefined => {
-      const claimed = claimStandby(cfg.egress);
-      if (!claimed) return undefined;
-      const entry = sessionEntry(claimed.vmName, claimed.egress, claimed.createdAt);
-      sessions.set(sessionId, entry);
-      void replenishStandby();
-      return entry;
-    };
-
-    const immediate = tryClaimWarm();
-    if (immediate) return immediate;
-
-    closedDuringBoot.delete(sessionId);
-    const bootTask = (async (): Promise<SessionEntry> => {
-      const bootSignal = combineSignals(timeoutMs, outerSignal);
-      let slotReserved = false;
-      let vmName: string | undefined;
+      pending.waiters++;
       try {
-        while (warmingTasks.size > 0 && sessions.size + standby.length + reserved >= readMaxSessions()) {
-          await Promise.race([
-            Promise.race([...warmingTasks]),
-            new Promise<never>((_, reject) => {
-              if (bootSignal.signal.aborted) {
-                reject(bootSignal.signal.reason ?? new Error("aborted"));
-                return;
-              }
-              bootSignal.signal.addEventListener("abort", () => reject(bootSignal.signal.reason ?? new Error("aborted")), {
-                once: true,
-              });
-            }),
-          ]);
-          const claimedAfterWarm = tryClaimWarm();
-          if (claimedAfterWarm) {
-            if (disposed || closedDuringBoot.has(sessionId)) {
-              closedDuringBoot.delete(sessionId);
-              await destroyEntry(claimedAfterWarm);
-              throw new Error("exe.dev sandbox session closed during startup");
-            }
-            return claimedAfterWarm;
-          }
-        }
-        await reserve();
-        slotReserved = true;
-        const createdAt = Date.now();
-        vmName = await createVm(cfg, bootSignal.signal);
-        await runSshVmChecked(vmName, cfg.token, ENSURE_WORKSPACE_SH, bootSignal.signal, "workspace");
-        const entry = sessionEntry(vmName, cfg.egress, createdAt);
-        if (disposed || closedDuringBoot.has(sessionId)) {
-          closedDuringBoot.delete(sessionId);
-          entry.closed = true;
-          throw new Error("exe.dev sandbox session closed during startup");
-        }
-        sessions.set(sessionId, entry);
+        const entry = await awaitWithContext(pending.ready, ctx);
+        guard.signal.throwIfAborted();
+        if (pending.closing || entry.closed || disposed || sessions.get(sessionId) !== entry)
+          throw new Error("The cloud computer has closed.");
+        if (entry.egress !== cfg.egress && entry.egress !== "none") throw new SandboxCapacityError();
+        entry.lastToken = cfg.token;
+        beginUse(entry);
         return entry;
-      } catch (err) {
-        if (vmName && !sessions.has(sessionId) && !closingByVm.has(vmName)) {
-          await removeVm(vmName, cfg.token);
-        }
-        if (outerSignal?.aborted || disposed || err instanceof SandboxCapacityError) throw err;
-        if (bootSignal.didTimeout()) {
-          throw new Error(`sandbox timed out after ${timeoutMs}ms`, { cause: err });
-        }
-        throw new Error("Couldn’t start the cloud computer. Try again.", { cause: err });
       } finally {
-        if (slotReserved) reserved--;
-        bootSignal.cleanup();
+        if (--pending.waiters === 0) {
+          if (guard.signal.aborted) pending.controller.abort(guard.signal.reason);
+          await pending.ready.then(endUse, () => undefined);
+        }
       }
-    })().finally(() => {
-      if (booting.get(sessionId) === bootTask) booting.delete(sessionId);
-    });
-
-    booting.set(sessionId, bootTask);
-    return bootTask;
+    } finally {
+      guard.cleanup();
+    }
   };
 
   function verifyBytes(path: string, expected: string) {
@@ -1210,80 +1193,45 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       const maxBytes = req.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
       const sessionId = req.sessionId?.trim();
 
-      const runCommandOnVm = async (
-        initialVmName: string | undefined,
-        runSignal: ReturnType<typeof combineSignals>,
-        runId?: string,
-        onVmCreated?: (createdVm: string) => void,
-      ): Promise<SandboxExecResult> => {
-        let activeVm = initialVmName;
-        try {
-          if (!activeVm) {
-            activeVm = await createVm(cfg, runSignal.signal);
-            onVmCreated?.(activeVm);
-          }
-          const execRes = await execute(buildRemoteCommand(req, mergedEnv, runId), cfg.token, runSignal.signal, activeVm);
-          if (execRes.status >= 400) throw startFailure("command", execRes);
-          return {
-            stdout: clampOutput(execRes.stdout, maxBytes),
-            stderr: clampOutput(execRes.stderr, maxBytes),
-            exitCode: execRes.exitCode,
-            sandboxId: activeVm,
-          };
-        } catch (err) {
-          if (runSignal.didTimeout()) {
-            return {
-              stdout: "",
-              stderr: `sandbox timed out after ${req.timeoutMs}ms`,
-              exitCode: 124,
-              timedOut: true,
-              ...(activeVm ? { sandboxId: activeVm } : {}),
-            };
-          }
-          throw err;
-        }
-      };
-
+      const timedOut = (sandboxId?: string) => ({
+        stdout: "",
+        stderr: `sandbox timed out after ${req.timeoutMs}ms`,
+        exitCode: 124,
+        timedOut: true,
+        ...(sandboxId ? { sandboxId } : {}),
+      });
+      let entry: SessionEntry | undefined;
       if (sessionId) {
-        const bootGuard = combineSignals(req.timeoutMs, req.signal);
-        let entry: SessionEntry;
         try {
           entry = await acquireSession(sessionId, cfg, req.timeoutMs, req.signal);
         } catch (err) {
-          if (bootGuard.didTimeout() || (err instanceof Error && err.message === `sandbox timed out after ${req.timeoutMs}ms`)) {
-            return {
-              stdout: "",
-              stderr: `sandbox timed out after ${req.timeoutMs}ms`,
-              exitCode: 124,
-              timedOut: true,
-            };
-          }
+          if (!req.signal?.aborted && err instanceof Error && err.message === timedOut().stderr) return timedOut();
           throw err;
-        } finally {
-          bootGuard.cleanup();
         }
+      } else await reserve();
 
-        const runSignal = combineSignals(req.timeoutMs, req.signal);
-        try {
-          return await runCommandOnVm(entry.vmName, runSignal, randomUUID().replace(/-/g, "").slice(0, 8));
-        } finally {
-          runSignal.cleanup();
-          endUse(entry);
-        }
-      }
-
-      await reserve();
-      const runSignal = combineSignals(req.timeoutMs, req.signal);
-      let vmName: string | undefined;
+      const guard = combineSignals(req.timeoutMs, req.signal);
+      let vmName = entry?.vmName;
       try {
-        return await runCommandOnVm(undefined, runSignal, undefined, (createdVm) => {
-          vmName = createdVm;
-        });
+        vmName ??= await createVm(cfg, guard.signal);
+        const runId = entry ? randomUUID().replace(/-/g, "").slice(0, 8) : undefined;
+        const result = await execute(buildRemoteCommand(req, mergedEnv, runId), cfg.token, guard.signal, vmName);
+        if (result.status >= 400) throw startFailure("command", result);
+        return {
+          stdout: clampOutput(result.stdout, maxBytes),
+          stderr: clampOutput(result.stderr, maxBytes),
+          exitCode: result.exitCode,
+          sandboxId: vmName,
+        };
+      } catch (error) {
+        if (guard.didTimeout()) return timedOut(vmName);
+        throw error;
       } finally {
-        runSignal.cleanup();
-        reserved--;
-        if (vmName) {
-          await removeVm(vmName, cfg.token);
+        guard.cleanup();
+        if (entry) endUse(entry);
+        else {
+          reserved--;
+          if (vmName) await removeVm(vmName, cfg.token);
         }
       }
     },
@@ -1578,17 +1526,11 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     async closeSession(sessionId: string): Promise<void> {
       const key = sessionId.trim();
       if (!key) return;
-      if (booting.has(key)) {
-        closedDuringBoot.add(key);
-      }
+      const pending = booting.get(key);
+      if (pending) pending.closing = true;
       const existing = sessions.get(key);
-      if (existing) {
-        await destroyEntry(existing);
-      }
-      const pendingBoot = booting.get(key);
-      if (pendingBoot) {
-        await pendingBoot.catch(() => undefined);
-      }
+      if (existing) await destroyEntry(existing);
+      await pending?.ready.catch(() => undefined);
       const pendingClose = closingBySession.get(key);
       if (pendingClose) {
         await pendingClose;
@@ -1599,9 +1541,6 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       disposed = true;
       disposeController.abort(new Error("exe.dev sandbox backend has been disposed"));
       clearInterval(heartbeat);
-      for (const key of booting.keys()) {
-        closedDuringBoot.add(key);
-      }
       const entries = [...sessions.values()];
       const idleStandby = standby.splice(0, standby.length);
       const openSshVmNames = [...sshDaemonConnections.keys()];
@@ -1611,7 +1550,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         ...openSshVmNames.map((vmName) => closeSshDaemonConnection(vmName)),
         ...idleStandby.map((item) => removeVm(item.vmName, item.token)),
         ...[...warmingTasks],
-        ...[...booting.values()].map((p) => p.catch(() => undefined)),
+        ...Array.from(booting.values(), (boot) => boot.ready),
         ...closingByVm.values(),
       ]);
       const leftoverSsh = [...sshDaemonConnections.keys()];
