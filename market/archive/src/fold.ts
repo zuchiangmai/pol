@@ -76,6 +76,7 @@ import { isCommunityCollection, isSlidePreview, PREVIEW_PAGES } from "./model.ts
 import type { ArtRecord, AutoRecord, DeckRecord, Edit, FlipRecord, OrderRecord, TrRecord } from "./records.ts";
 import { sha256 } from "./sha.ts";
 import { manuscriptSources } from "./sources.ts";
+import { type UploadTimes, uploadedAt } from "./uploads.ts";
 
 export const idOf = (ref: string): string => sha256(ref);
 const refOf = (item: { readonly by: string; readonly key: string }): string => `${item.by}~${item.key}`;
@@ -133,6 +134,7 @@ export interface Records {
 }
 
 interface Fold {
+  readonly uploads?: UploadTimes;
   readonly coordinatorAt?: (did: string, at: number) => boolean;
   readonly here?: (ref: string) => string;
   readonly waiting: (cid: string) => boolean;
@@ -614,7 +616,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     return pruneAgentCollaborators({ ...rest, ...(creator ? { creator } : {}) });
   };
 
-  const common = (item: Item<Material> | Item<FileMaterial> | Item<DeckRecord>, kind: ArcKind): Block => {
+  const common = (item: Item<Material> | Item<FileMaterial> | Item<DeckRecord>, kind: ArcKind, type: string): Block => {
     const ref = refOf(item);
     const id = idOf(ref);
     byRef.set(ref, id);
@@ -624,6 +626,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       revision: item.cid,
       by: item.by,
       at: item.at,
+      addedAt: uploadedAt(how.uploads, type, item),
       kind,
       title: item.body.title,
       body: "",
@@ -654,7 +657,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   const boundReports = new Set<string>();
   const validBySynth = new Map(validReports.map((v) => [`${v.item.by}~${liveReportArchiveKey(v.item.key)}`, v]));
   for (const item of r.items) {
-    const b = common(item, item.body.kind === "note" ? "text" : item.body.kind);
+    const b = common(item, item.body.kind === "note" ? "text" : item.body.kind, "arc/item");
     if (item.textSource) b.revision = sha256(`${item.cid}:${item.textSource}`);
     if (item.incomplete) b.incomplete = true;
     if (item.body.kind === "link") {
@@ -711,6 +714,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       revision: take.cid,
       by: take.by,
       at: take.at,
+      addedAt: uploadedAt(how.uploads, "tape/take", take),
       kind: "audio",
       title: take.body.title.trim() || "录音",
       body: "",
@@ -752,6 +756,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       revision: reel.cid,
       by: reel.by,
       at: reel.at,
+      addedAt: uploadedAt(how.uploads, "tape/reel", reel),
       kind: "audio",
       title: defaultVenueReelTitle(spaceName),
       body: "",
@@ -789,6 +794,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       revision: entry.item.cid,
       by: entry.item.by,
       at: entry.item.at,
+      addedAt: uploadedAt(how.uploads, "live/report", entry.item),
       kind: "report",
       title: entry.report.title.trim() || "现场讨论",
       body: entry.report.about,
@@ -860,6 +866,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       revision: note.cid,
       by: note.by,
       at: note.at,
+      addedAt: uploadedAt(how.uploads, "post/note", note),
       kind: "post",
       title,
       body: fullText,
@@ -894,7 +901,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     if (eventRef !== "") standalonePosts.push({ note, ref: synthRef, eventRef });
   }
   for (const item of r.files) {
-    const b = common(item, item.body.kind);
+    const b = common(item, item.body.kind, "arc/file");
     b.body = item.body.about ?? "";
     b.pending ||= how.waiting(item.body.file.cid) || (item.body.cover !== undefined && how.waiting(item.body.cover.cid));
     if (item.body.kind === "image") {
@@ -942,7 +949,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   const deckPlacings: { readonly deck: Item<DeckRecord>; readonly eventRef: string }[] = [];
   for (const item of r.decks ?? []) {
     rawDecksByRef.set(refOf(item), item);
-    const b = common(item, "deck");
+    const b = common(item, "deck", "arc/deck");
     b.body = item.body.about ?? "";
     const files: ArcFile[] = item.body.files.map((f) => ({
       file: f.cid,
@@ -1594,6 +1601,8 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       const cleared = rawUpdateCredits !== undefined && Object.keys(rawUpdateCredits).length === 0;
       const baseCredits = normalizedCreditsOf(rawUpdateCredits ?? a.body);
       const at = accepted.get(lang)?.at ?? a.at;
+      const uploaded = uploadedAt(how.uploads, "arc/article", a);
+      artBlock.addedAt = Math.min(artBlock.addedAt ?? uploaded, uploaded);
       const pending = a.pending || how.waiting(a.body.file);
       if (!pending) {
         const files = candidates.get(lang);

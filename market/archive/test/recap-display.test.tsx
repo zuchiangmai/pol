@@ -171,7 +171,7 @@ test("orphan and dropped legacy deck: recaps never create blank ghost cards, whi
   device.dispose();
 });
 
-test("bilingual Recaps rank above newer photos in the same event, collection previews and Mine", async () => {
+test("new photos lead the city wall while bilingual Recaps lead the event, collection preview and Mine", async () => {
   const device = start(archiveApp, {
     city: CITY,
     me: UPLOADER,
@@ -316,6 +316,7 @@ test("bilingual Recaps rank above newer photos in the same event, collection pre
   });
 
   expect(requestedCids).not.toContain("bafy-remote-dead-orphan");
+  expect(model.sources.archive.getSnapshot().blocks.get(splitRecapId)?.addedAt).toBe(NOW - 140_000);
 
   const rowCells = [...box.querySelectorAll(".ar-row .ar-row-cell")];
   expect(rowCells[0]?.classList.contains("k-recap")).toBe(true);
@@ -329,7 +330,7 @@ test("bilingual Recaps rank above newer photos in the same event, collection pre
   await vi.waitFor(() => {
     const wallIds = [...box.querySelectorAll(".ar-wall > .ar-wc")].map((el) => el.getAttribute("data-block"));
     const photos = Array.from({ length: 6 }, (_, i) => idOf(`${HOST}~dsc-${6 - i}`));
-    expect(wallIds).toEqual([splitRecapId, deckId, ...photos]);
+    expect(wallIds).toEqual([...photos, splitRecapId, deckId]);
   });
 
   const recapEl = box.querySelector(`.ar-wall > .ar-wc[data-block="${splitRecapId}"]`) as HTMLElement;

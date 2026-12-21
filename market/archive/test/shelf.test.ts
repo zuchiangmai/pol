@@ -163,8 +163,8 @@ test("the city's materials: those in its events and topics and those in none, th
   expect(cityBlocks(W, null).map((b) => b.id)).toEqual(["b6", "b1", "loose", "b3", "b4", "b5", "b2"]);
 });
 
-test("simultaneous events stay separate and loose materials use their own time regardless of kind", () => {
-  const events = ["b", "a"].map((id) => chan(id, "event", [], { ev: ev(id, { start: 30 }) }));
+test("only a selected event gives type precedence over upload time", () => {
+  const selected = chan("a", "event", []);
   const blocks = [
     block("late-photo", 40, { kind: "image" }),
     block("b-recap", 12, { kind: "recap", event: "b" }),
@@ -173,11 +173,17 @@ test("simultaneous events stay separate and loose materials use their own time r
     block("a-replay", 10, { kind: "audio", transcribed: true, event: "a" }),
     block("early-recap", 20, { kind: "recap" }),
   ];
-  const wall = cityWall({ ...worldOf(events, blocks), here: HERE }, blocks);
-  expect(wall.map((x) => x.b.id)).toEqual(["late-photo", "a-replay", "a-photo", "b-recap", "b-file", "early-recap"]);
+  const wall = cityWall(blocks);
+  expect(wall.map((x) => x.b.id)).toEqual(["a-photo", "b-file", "late-photo", "early-recap", "b-recap", "a-replay"]);
+  expect(
+    cityWall(
+      blocks.filter((b) => b.event === selected.id),
+      selected,
+    ).map((x) => x.b.id),
+  ).toEqual(["a-replay", "a-photo"]);
 });
 
-test("the city uses the original event, then the latest listed connection, ignoring topics and link-only events", () => {
+test("adding links to later events does not change upload order", () => {
   const w = worldOf(
     [
       chan("hidden", "event", [conn("hidden", "loose", 1)], { ev: ev("hidden", { start: 90, scope: "link" }) }),
@@ -185,10 +191,10 @@ test("the city uses the original event, then the latest listed connection, ignor
       chan("first", "event", [conn("first", "origin", 2), conn("first", "linked", 3)], { ev: ev("first", { start: 10 }) }),
       chan("last", "event", [conn("last", "origin", 4), conn("last", "linked", 5)], { ev: ev("last", { start: 30 }) }),
     ],
-    [block("origin", 80, { event: "first" }), block("linked", 1), block("loose", 20, { event: "hidden" })],
+    [block("origin", 80, { event: "first", addedAt: 50 }), block("linked", 40), block("loose", 90, { event: "hidden", addedAt: 5 })],
   );
-  const wall = cityWall({ ...w, here: HERE }, cityBlocks(w, HERE));
-  expect(wall.map((x) => x.b.id)).toEqual(["linked", "loose", "origin"]);
+  const wall = cityWall(cityBlocks(w, HERE));
+  expect(wall.map((x) => x.b.id)).toEqual(["origin", "linked", "loose"]);
 });
 
 test("a person's materials: those they shared, wherever they are or none, not those they added and someone else shared; Mine also includes their own uploads", () => {

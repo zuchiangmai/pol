@@ -133,6 +133,7 @@ import { type ArchiveServices, servicesOf } from "./services.ts";
 import { manuscriptSources } from "./sources.ts";
 import { matchingTranslations, transcriptStamp } from "./transcript-edit.ts";
 import { type ArchiveSlice, archiveUnit } from "./units.ts";
+import { firstUploads } from "./uploads.ts";
 
 export type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data" | "files", "svc.ai" | "svc.link" | "svc.stt" | "svc.shot">;
 
@@ -682,14 +683,15 @@ export function archiveOf(
   };
 
   const cityDid = ctx.city.now().did;
+  const uploads = ctx.projections.register(firstUploads(cityDid));
   const slice = ctx.projections.register(archiveUnit(cityDid));
   void ctx.city.refresh().catch(() => undefined);
 
   const sttState = cell<ReadonlyMap<string, string>>(new Map());
   const history = cell<ReadonlyMap<string, TranscriptHistory>>(new Map());
   const pausedEditions = cell<ReadonlyMap<string, SttJob>>(new Map());
-  const inputs = [slice, slice.status, ctx.city.source, fileExtras, sttState, history, pausedEditions] as const;
-  const archive = derive(inputs, (data, status, view, extras, stt, saved, paused): Archive => {
+  const inputs = [slice, slice.status, ctx.city.source, fileExtras, sttState, history, pausedEditions, uploads] as const;
+  const archive = derive(inputs, (data, status, view, extras, stt, saved, paused, times): Archive => {
     if (!status.ready) return lastArchive;
     const city: CityNow = {
       did: view.did,
@@ -733,6 +735,7 @@ export function archiveOf(
       linkCaches,
     };
     world = fold(city, records, {
+      uploads: times,
       waiting: (cid) => extras.waiting.has(cid),
       tz: zoneName(ctx.clock.zone()),
       here: data.v02.here,
