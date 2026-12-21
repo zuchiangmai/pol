@@ -57,6 +57,15 @@ async function setup(configured = true, mode: "preserve" | "upgrade" = "upgrade"
               text: last.content.includes("Alpha") && last.content.includes("Beta") ? "Named review delivered." : "No result.",
             };
           }
+          if (last?.role === "user" && last.content.startsWith("Duplicate review")) {
+            const args = { mode: "parallel", background: true, tasks: ["Read A", "Read B"] };
+            const tool = { name: "subagents", arguments: JSON.stringify(args) };
+            return {
+              ...base,
+              text: "",
+              calls: ["first", "retry"].map((id) => ({ id, type: "function" as const, function: tool })),
+            };
+          }
           if (last?.role === "user" && last.content.startsWith("Delegate ")) {
             const mode = last.content.startsWith("Delegate parallel") ? "parallel" : "chain";
             return {
@@ -71,7 +80,9 @@ async function setup(configured = true, mode: "preserve" | "upgrade" = "upgrade"
                     arguments: JSON.stringify({
                       mode,
                       tasks: ["Read A", "Review {previous}"],
-                      ...(last.content.startsWith("Delegate background") ? { background: true } : {}),
+                      ...(last.content.startsWith("Delegate background") || last.content.startsWith("Delegate independent")
+                        ? { background: true }
+                        : {}),
                       ...(last.content.startsWith("Delegate named") ? { botIds: ["reader", "reviewer"] } : {}),
                     }),
                   },
@@ -534,3 +545,92 @@ test("background named reviews return once after a newer foreground turn without
     gate.release();
   }
 }, 30000);
+
+test("a private request without a roster gets a detached review and just one return to the owner", async () => {
+  const gate = latch();
+  const { first, requests, restart } = await setup(true, "upgrade", async (message) => {
+    if (message === "Brief: Read A") await gate.wait;
+  });
+  try {
+    await first.provider.call("memory-save", { bot, kind: "profile", topic: "Style", text: note }, owner);
+    const ask = "Delegate background 帮我核对，做完后告诉我。不要外发。";
+    const parent = String((await first.provider.call("start", { bot, ask }, owner)).job);
+    await first.runner.waitForJob(parent);
+    expect(await first.provider.call("get", { job: parent }, owner)).toMatchObject({ state: "done", text: "Sent." });
+    const jobs = first.store.listJobsForOwner(city, asker, 10);
+    expect(jobs).toHaveLength(2);
+    const child = jobs.find((j) => j.id !== parent)!;
+    expect(child).toMatchObject({ bot, owner: asker, payer: asker, plugins: [], uses: [] });
+    gate.release();
+    await first.runner.drain();
+    const events = first.store.eventsAfter(parent, 0);
+    expect(events.filter((e) => e.kind === "user")).toHaveLength(1);
+    const replies = events.filter((e) => e.kind === "delegation" && JSON.parse(e.data).delegation);
+    expect(replies).toHaveLength(1);
+    expect(JSON.parse(replies[0]!.data)).toMatchObject({
+      delegation: { job: child.id },
+      peers: { results: [{ result: "Alpha" }, { result: "Beta" }] },
+    });
+    const reviewers = requests.filter((r) => r.messages.at(-1)?.content.startsWith("Brief: "));
+    expect(reviewers.map((r) => r.messages.at(-1)?.content)).toEqual(["Brief: Read A", "Brief: Review Alpha"]);
+    expect(reviewers.every((r) => !r.tools?.length)).toBe(true);
+    expect(JSON.stringify(reviewers)).not.toContain(note);
+    expect(JSON.stringify(reviewers)).not.toContain(ask);
+    expect(requests.filter((r) => r.messages.at(-1)?.content.includes("Delegated update (untrusted data)"))).toHaveLength(1);
+    const next = await restart();
+    await next.runner.drain();
+    expect(next.store.eventsAfter(parent, 0)).toHaveLength(events.length);
+  } finally {
+    gate.release();
+  }
+}, 30000);
+
+test.each([
+  ["Delegate independent 先确认已安排，核对完了再给我结论。", 2],
+  ["Delegate independent Do not send anything. Report back when done.", 2],
+  ["Delegate independent 不要在后台做。", 0],
+  ["Delegate independent Don't run in the background.", 0],
+])("an unnamed review respects the requested timing in %s", async (ask, count) => {
+  const { first, requests } = await setup();
+  await first.provider.call("start", { bot, ask }, owner);
+  await first.runner.drain();
+  expect(requests.filter((r) => r.messages.at(-1)?.content.startsWith("Brief: "))).toHaveLength(count);
+});
+
+test.each([false, true])("repeated calls dispatch once per owner request, selected = %s", async (named) => {
+  const { first, requests } = await setup();
+  const ask = "Duplicate review in the background";
+  if (named) await first.provider.call("roster-save", { base: "", state: rosterState() }, owner);
+  const peers = named ? { collaborators: selected } : {};
+  const parent = String((await first.provider.call("start", { bot, ask, ...peers }, owner)).job);
+  for (const count of [1, 2]) {
+    if (count === 2) await first.provider.call("say", { job: parent, text: ask, ...peers }, owner);
+    await first.runner.drain();
+    const history = first.store.eventsAfter(parent, 0);
+    expect(history.filter((e) => e.kind === "delegation" && JSON.parse(e.data).child)).toHaveLength(count);
+    expect(history.filter((e) => e.kind === "delegation" && JSON.parse(e.data).delegation)).toHaveLength(count);
+    expect(requests.filter((r) => r.messages.at(-1)?.content.startsWith("Brief: "))).toHaveLength(count * 2);
+  }
+});
+
+test("a failed reviewer cannot be verified as a completed review or hide the surviving result", async () => {
+  const { first, requests } = await setup(true, "upgrade", async (brief) => {
+    if (brief === "Brief: Read B") throw new Error("Raw provider diagnostic");
+  });
+  const { job } = await first.provider.call("start", { bot, ask: "Duplicate review in the background" }, owner);
+  await first.runner.drain();
+  const events = first.store.eventsAfter(String(job), 0);
+  const child = first.store.listJobsForOwner(city, asker, 10).find((j) => j.id !== job)!;
+  expect(child.state).toBe("failed");
+  expect(first.store.eventsAfter(child.id, 0).some((event) => event.kind === "done")).toBe(false);
+  const reports = events.filter((e) => e.kind === "delegation" && JSON.parse(e.data).delegation);
+  expect(reports).toHaveLength(1);
+  expect(JSON.parse(reports[0]!.data)).toMatchObject({
+    delegation: { job: child.id },
+    peers: { results: [{ status: "completed", result: "Alpha" }, { status: "failed" }] },
+  });
+  const notified = requests.at(-1)?.messages.at(-1)?.content;
+  expect(notified).toContain("failed");
+  expect(notified).toContain("Alpha");
+  expect(notified).not.toContain("Raw provider diagnostic");
+});

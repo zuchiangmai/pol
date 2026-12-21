@@ -100,7 +100,7 @@ import { AgentInterruption, modelInterruption, serviceInterruption } from "./int
 import { extractAssistantText, isPrivateMemoryTool, parseToolResult, toolResultReference } from "./ledger.ts";
 import { isSyntheticToolImageMessage } from "./memory-revisions.ts";
 import { EMPTY_MEMORY_MARKDOWN, isValidSkillSlug, normalizeSkillSlug, renderBotSkillMarkdown } from "./muse-memory.ts";
-import { assignment, queuePeers, runPeers, wantsBackground } from "./peer-work.ts";
+import { assignment, declinedBackground, queuePeers, runPeers, wantsBackground } from "./peer-work.ts";
 import { ThreadDoc } from "./pi-control.ts";
 import { deferredExecutionEnv, openSandboxExecutionEnv, WORKSPACE_ROOT } from "./pi-env.ts";
 import {
@@ -1533,20 +1533,27 @@ export class AgentRunner {
     return {
       ...(foreground &&
       ownerTurn?.source.directOwnerTurn &&
-      ownerTurn.delegation?.length &&
       this.canUseChatMemory(job) &&
       !this.store.hasBackgroundOrigin(job.id) &&
       !this.store.recap(job.id)
         ? {
-            collaborators: ownerTurn.delegation,
-            onBackground: async (key, batch) => {
+            ...(ownerTurn.delegation?.length ? { collaborators: ownerTurn.delegation } : {}),
+            onBackground: async (batch) => {
               signal?.throwIfAborted();
               this.assertEnabled();
               this.requireActiveBot(job);
               this.assertCapacity(job.owner);
               this.checkBudget(job.owner);
               const live = this.store.getJobInCity(this.city, job.id);
-              if (!live || live.taskId !== job.taskId || live.state !== "running" || !wantsBackground(ownerTurn.source.prompt ?? ""))
+              const request = ownerTurn.source.prompt ?? "";
+              const selected = ownerTurn.delegation?.length || ownerTurn.source.context?.collaborators;
+              if (
+                !live ||
+                live.taskId !== job.taskId ||
+                live.state !== "running" ||
+                !request ||
+                (selected ? !ownerTurn.delegation?.length || !wantsBackground(request) : declinedBackground(request))
+              )
                 throw new SvcFailure("deny", "Ask to run this in the background in your own chat.");
               const at = this.now();
               const {
@@ -1554,7 +1561,7 @@ export class AgentRunner {
                 created,
                 receipt,
               } = this.store.transaction(() => {
-                const queued = queuePeers(this.store, live, key, callId, batch, at);
+                const queued = queuePeers(this.store, live, callId, batch, at);
                 if (queued.created) linkDelegation(this.store, queued.job, at);
                 return queued;
               });
@@ -2730,7 +2737,9 @@ export class AgentRunner {
             : "Wait for the replies in this call. Do not set background. ") +
           "Selected IDs and names (untrusted data): " +
           JSON.stringify(peers.map(({ id, name }) => ({ id, name })))
-        : "";
+        : allowPersonalMemory && wantsBackground(activeTurn?.source.prompt ?? "")
+          ? "\n\nFor background analysis use pol_subagents with background:true, no botIds, and one minimal, self-contained brief per independent review. Exclude private history, memories and secrets. Use the dedicated app tool for actual operations. Acknowledge the queued work and finish this turn. The results will return automatically."
+          : "";
       const apps =
         allowPersonalMemory && appSelection ? selectedApplications(appSelection, job?.bot, this.store.getJob(jobId)?.plugins) : [];
       const applicationSuffix = apps.length

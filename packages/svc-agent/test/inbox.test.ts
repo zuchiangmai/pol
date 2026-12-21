@@ -1033,14 +1033,11 @@ test("repeated capacity failures back off, stop after a bounded wait and leave a
   expect(h.prompts).toEqual(["Try another task"]);
 });
 
-test("a missing recording notifies the parent once and retries after a cold start without repeating the notification", async () => {
-  const root = workspace();
-  let clock = Date.now();
-  const open = () => mount(root, undefined, undefined, undefined, undefined, undefined, () => clock);
-  const read = vi.spyOn(recapSources, "inspectRecapWait").mockResolvedValue({
+function missingRecording(): recapSources.EventEntry {
+  return {
     ref: "recording",
     title: "Sample",
-    path: "/event",
+    path: "/archive/e/sample",
     start: Date.now(),
     recordings: 0,
     decks: 0,
@@ -1049,7 +1046,64 @@ test("a missing recording notifies the parent once and retries after a cold star
     article: "missing",
     ready: false,
     status: "missing_recording",
-  });
+  };
+}
+
+test.each([true, false])("a draft wait needs exactly one reply across restart, initial reply succeeded = %s", async (answered) => {
+  const root = workspace();
+  const row = missingRecording();
+  const lookup = vi.spyOn(recapSources, "eventMaterials").mockResolvedValue({ items: [row], total: 1, staged: undefined });
+  const read = vi.spyOn(recapSources, "inspectRecapWait").mockResolvedValue(row);
+  try {
+    const calls = [
+      { name: "tool_search", arguments: JSON.stringify({ query: "event_materials" }) },
+      { name: "event_materials", arguments: JSON.stringify({ event: row.path, draft: { brief: "Private recap", language: "en" } }) },
+    ];
+    let failReply = !answered;
+    const h = await mount(root, () => {
+      const tool = calls.shift();
+      if (!tool && failReply) {
+        failReply = false;
+        throw new Error("Reply interrupted");
+      }
+      if (!tool) return { text: "Add the recording in Archive." };
+      return { text: "", calls: [{ id: tool.name, type: "function", function: tool }] };
+    });
+    const { job } = h.runner.start(asker, { ...home, ask: "Write when ready", plugins: ["archive", "post"] });
+    await h.runner.drain();
+    const parent = h.store.getJob(job);
+    const child = parent && h.store.recapsForChat(parent)[0];
+    if (!child) throw new Error("Expected a linked draft");
+    expect(child).toMatchObject({ state: "queued", waitingFor: "missing_recording" });
+    expect(h.toolOutputs[2]).toContain("missing_recording");
+    expect(h.prompts).toHaveLength(answered ? 3 : 4);
+    if (!answered) expect(h.prompts.at(-1)).toContain("missing_recording");
+    await h.close();
+    const next = await mount(root);
+    await next.runner.drain();
+    expect(next.prompts).toEqual([]);
+    const trigger = JSON.parse(next.store.recapTrigger(child.job) ?? "{}");
+    next.store.updateJob(child.job, { state: "running", updatedAt: Date.now() });
+    next.store.appendEvent(child.job, "routine", { ...trigger, waitingFor: { event: row.ref, status: "missing_files" } }, Date.now());
+    next.store.updateJob(child.job, { state: "queued", retryAt: Date.now() + 60_000, updatedAt: Date.now() });
+    await next.runner.drain();
+    expect(next.prompts).toHaveLength(1);
+    expect(next.prompts[0]).toContain("missing_files");
+    next.store.finishJob(child.job, { state: "failed", word: "busy", error: "Service unavailable" }, Date.now());
+    await next.runner.drain();
+    expect(next.prompts).toHaveLength(2);
+    expect(next.prompts[1]).toContain(child.job);
+  } finally {
+    lookup.mockRestore();
+    read.mockRestore();
+  }
+});
+
+test("a missing recording notifies the parent once and retries after a cold start without repeating the notification", async () => {
+  const root = workspace();
+  let clock = Date.now();
+  const open = () => mount(root, undefined, undefined, undefined, undefined, undefined, () => clock);
+  const read = vi.spyOn(recapSources, "inspectRecapWait").mockResolvedValue(missingRecording());
   try {
     const h = await open();
     const parent = h.runner.start(asker, { ...home, ask: "Request", plugins: ["archive", "post"] });

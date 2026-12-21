@@ -83,6 +83,26 @@ export function linkDelegation(store: AgentStore, child: AgentJobRow, at: number
   if (parent && pair(store, child, parent, link.article)) store.appendEvent(parent.id, "delegation", { child: child.id }, at);
 }
 
+function answeredDraftWait(history: readonly AgentEventRow[], child: string) {
+  const linked = history.findIndex((event) => event.kind === "delegation" && JSON.parse(event.data).child === child);
+  const call = history[linked - 1];
+  if (call?.kind !== "tool_call") return false;
+  const { tool, callId } = JSON.parse(call.data);
+  if (tool !== "event_materials" || !callId) return false;
+  let received = false;
+  let answered = false;
+  for (const event of history.slice(linked + 1)) {
+    if (event.kind === "done") return answered && JSON.parse(event.data).verified === true;
+    if (event.kind === "error" || event.kind === "stopped" || event.kind === "user" || delegationInput(event)) return false;
+    if (event.kind === "tool_result") {
+      const result = JSON.parse(event.data);
+      if (result.tool === tool && result.callId === callId && !result.isError) received = true;
+    }
+    if (received && event.kind === "assistant" && JSON.parse(event.data).verified === true) answered = true;
+  }
+  return false;
+}
+
 export function followDelegations(
   store: AgentStore,
   city: string,
@@ -100,6 +120,8 @@ export function followDelegations(
     const parent = store.getJobInCity(city, link.parent);
     if (!child || !seq || !parent || !pair(store, child, parent, link.article) || !eligible(parent.owner)) return;
     const history = store.eventsAfter(parent.id, 0);
+    if (link.article && child.state === "queued" && events.find((e) => e.kind === "routine")?.seq === seq && answeredDraftWait(history, id))
+      return;
     if (
       history.some((event) => {
         const seen = delegationInput(event);
@@ -125,7 +147,7 @@ export function followDelegations(
     const at = Math.max(parent.updatedAt, child.updatedAt);
     const input = store.transaction(() => {
       const work = assignment(store, child);
-      const peers = work && child.state === "done" ? peerReport(store, child, work) : undefined;
+      const peers = work && (child.state === "done" || child.state === "failed") ? peerReport(store, child, work) : undefined;
       const event = store.appendEvent(parent.id, "delegation", { text: prompt, delegation: ref, ...(peers ? { peers } : {}) }, at);
       store.updateJob(parent.id, {
         state: "queued",
@@ -191,12 +213,12 @@ export async function delegatedUpdate(
     if (!draft || !(await readable(child)) || !current()) return { job: child.id, unavailable: true };
     return { ...state, ...draft.status, draft: draft.text };
   }
-  if (child.state !== "done") return state;
   const work = assignment(store, child);
-  if (work) {
+  if (work && (child.state === "done" || child.state === "failed")) {
     const peers = peerReport(store, child, work);
-    return peers && current() ? { ...state, peers } : { job: child.id, unavailable: true };
+    return peers && current() ? { ...state, peers } : { ...state, unavailable: true };
   }
+  if (child.state !== "done") return state;
   const { job } = await store.transcript(child, ref.seq);
   if (!current()) return { job: child.id, unavailable: true };
   return {

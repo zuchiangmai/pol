@@ -210,7 +210,7 @@ export interface ToolRunContext {
     request: ReturnType<typeof articleRequest>,
   ) => Promise<{ job: string; state: string; waitingFor?: string }>;
   readonly collaborators?: readonly PersonalAssistant[];
-  readonly onBackground?: (key: string, batch: SubagentBatch) => Promise<unknown>;
+  readonly onBackground?: (batch: SubagentBatch) => Promise<unknown>;
   readonly onSubagents?: (batch: SubagentBatch) => Promise<unknown>;
   readonly keepBlob?: (bytes: Uint8Array, mime: string) => Promise<KeptBlobRef> | KeptBlobRef;
   readonly drawIllustration?: (req: IllustrationRequest) => Promise<IllustrationPicture>;
@@ -791,12 +791,12 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     name: "event_materials",
     deferred: true,
     description:
-      "For progress on a draft from this conversation, pass statusJob alone to read its current state. Otherwise, after events.list and archive.materials, verify one exact public event. For explicit private Post drafts, use draft once per requested session and article language. Keep earlier requests when adding another event. Keep article language separate from subtitle languages. If waitingFor is returned, tell the owner what to add to Archive. The same draft resumes automatically. A queued draft is not a device receipt. Never publish. For inspection only use stage=true.",
+      "After events.list and archive.materials, verify one exact public event. For explicit private Post drafts, use draft once per requested session and article language. Preserve prior requests and keep subtitle languages separate. If draft.waitingFor is set, immediately tell the owner what to add to Archive and end the turn. The same draft resumes automatically. Never poll statusJob. On a later progress request pass statusJob alone once. A queued draft is not a device receipt. Never publish. Use stage=true only to inspect.",
     needsApproval: false,
     parameters: {
       type: "object",
       properties: {
-        statusJob: { type: "string", description: "Previously returned writing job ID. Read only. Cannot restart or schedule a draft." },
+        statusJob: { type: "string", description: "Read-only job ID from this chat. Do not check in the submission turn." },
         event: { type: "string", description: "An exact Archive href from archive.materials." },
         recording: { type: "string", description: "Exact Audio recording ref from archive.materials for a multi-session event." },
         deck: { type: "string", description: "Exact Slides ref from archive.materials for a multi-session event." },
@@ -2208,7 +2208,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     name: "subagents",
     order: 2,
     description:
-      "Delegate up to three analyses in parallel, or chain reviews with {previous}. Supply self-contained briefs. Children use this task's budget without tools or chat history. For selected Bots, supply one matching botIds entry per task. When asked to report later set background=true; queued only means accepted. Never claim a result until it returns.",
+      "Delegate up to three analyses in parallel, or chain reviews with {previous}. Supply self-contained briefs. Children use this task's budget without tools or chat history. For selected Bots, supply one matching botIds entry per task. Set background=true for independent checks that can finish later. Omit botIds without a selection. Acknowledge the queue once and end the turn. Results return automatically.",
     parameters: {
       type: "object",
       required: ["mode"],

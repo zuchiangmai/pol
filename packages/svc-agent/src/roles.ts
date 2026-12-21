@@ -64,7 +64,7 @@ export function buildSystemPrompt(
   if (opts.recapJobs) {
     parts.push(
       `Current private writing jobs from this conversation: ${opts.recapJobs}`,
-      "Use these live states for follow-ups. A failed or stopped job is inactive. A queued job with waitingFor needs the indicated materials before it can start. Zero delivered articles never proves that no draft was written. Check statusJob for candidate and review details when blocked. Never infer generation from post.list. A completed article still needs a matching device receipt. Never submit a new draft just to check progress.",
+      "Use these live states. For waitingFor, report missing Archive materials and end the turn. The same job resumes automatically. Never poll or resubmit to check progress. Failed or stopped jobs are inactive. Zero deliveries can still mean a draft exists. Read statusJob once for candidate and review details. Never infer generation from post.list. A completed article needs a matching device receipt.",
     );
   }
   if (computer) {

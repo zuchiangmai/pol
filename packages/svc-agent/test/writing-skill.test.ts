@@ -173,6 +173,9 @@ test("a parent sees only its own current Recap jobs, never private drafts from a
     expect(store.recapsForChat(parent, job)).toEqual([
       { job, state: "queued", stepCount: 0, articleCount: 0, waitingFor: "missing_recording" },
     ]);
+    const prompt = buildSystemPrompt({ recapJobs: JSON.stringify(store.recapsForChat(parent)) });
+    expect(prompt).toMatch(/waitingFor.*end the turn.*resumes automatically/i);
+    expect(prompt).toMatch(/never poll/i);
     store.appendEvent(job, "routine", { ...trigger, recap: { id: "c".repeat(32) } }, 6);
     expect(store.recapsForChat(parent, job)[0]).not.toHaveProperty("waitingFor");
     store.updateJob(job, { state: "running", updatedAt: 7 });
