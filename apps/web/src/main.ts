@@ -16,7 +16,8 @@ setBootProgress(0.1);
 
 const releaseId: string | undefined = JSON.parse(document.getElementById("boot-assets")?.textContent ?? "{}").release;
 const sw = !DEV && !readOnlyCrawler && "serviceWorker" in navigator ? navigator.serviceWorker : undefined;
-const registered = sw?.register("/sw.js", { updateViaCache: "none" }).catch(() => undefined);
+const workerPath = "/sw.js?files=2";
+const registered = sw?.register(workerPath, { updateViaCache: "none" }).catch(() => undefined);
 if (sw && !standaloneHealth) {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") void registered?.then((reg) => reg?.update()).catch(() => undefined);
@@ -66,9 +67,17 @@ const software = async (action: "ready" | "failed" | "open" | "install" | "unins
     port?.close();
   }
 };
-const rollback = (): void => {
+const save = async (action: "open" | "install" | "uninstall", ids: string[]): Promise<void> => {
+  const pending = software(action, ids);
+  if (action === "open" && sw?.controller && !sw.controller.scriptURL.endsWith(workerPath)) {
+    void pending.catch(() => undefined);
+    return;
+  }
+  await pending;
+};
+const rollback = (ids?: string[]): void => {
   if (!sw || !releaseId || standaloneHealth) return;
-  void software("failed")
+  void software("failed", ids)
     .then(() => location.reload())
     .catch(() => undefined);
 };
@@ -275,7 +284,7 @@ const bootCityPage = async (): Promise<App> => {
   let keyringAdopted = false;
   const release = createPageRelease(
     { version: buildVersion, commit: buildCommit },
-    { entries, integrity, platform, save: software, failed: rollback },
+    { entries, integrity, platform, save, failed: rollback },
   );
   acceptsRelease = release.accepts;
   try {

@@ -23,7 +23,9 @@ test("a saved Events factory can wait unevaluated until first use and leave with
       meta: () => ({ stylesheets: { "a.css": { text: () => ".demo{}" } } }),
     });
   });
+  const failed = vi.fn();
   const page = createPageRelease(release, {
+    failed,
     entries,
     integrity: Object.fromEntries(Object.values(entries).map((u) => [u, "sha256-test"])),
     platform,
@@ -44,6 +46,8 @@ test("a saved Events factory can wait unevaluated until first use and leave with
     expect(document.querySelector("[data-plugin]")?.textContent).toBe(".demo{}");
     expect(page.accepts({ ...release, commit: "new" })).toBe(false);
     expect(page.accepts(release)).toBe(true);
+    page.failed("events");
+    expect(failed).toHaveBeenCalledWith(ids);
     await page.remove("events");
     expect(save).toHaveBeenCalledWith("uninstall", ids);
     expect(document.querySelector("[data-plugin]")).toBeNull();

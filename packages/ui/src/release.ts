@@ -25,7 +25,7 @@ export interface PageFiles {
   readonly platform: Platform;
   readonly load?: (url: string, integrity: string) => Promise<void>;
   readonly save: (action: FileAction, ids: string[]) => Promise<void>;
-  readonly failed?: (name: string) => void;
+  readonly failed?: (ids: string[]) => void;
 }
 
 function script(url: string, integrity: string): Promise<void> {
@@ -106,7 +106,7 @@ export function createPageRelease(release: WebBootRelease, files: PageFiles) {
       await files.save("uninstall", ids);
       for (const id of ids) system.invalidate(id);
     },
-    failed: files.failed,
+    failed: (name: string) => files.failed?.(idsOf(name)),
   };
   modules["@pol/apps/files"] = async () => software;
   return {

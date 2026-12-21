@@ -199,6 +199,9 @@ function command({ type, release, ids }, client) {
       const fallback = release === state.candidate ? state.current : release === state.current ? state.previous : undefined;
       if (!fallback) throw new Error("No previous release");
       const old = state.versions[fallback];
+      if (ids && !ids.some((id) => Object.hasOwn(old.pins, id) && old.modules[id][0] !== version.modules[id]?.[0])) {
+        throw new Error("No previous plugin version");
+      }
       await ensure(cache, old, required(old));
       await promote(cache, state, fallback);
       if (state.previous === fallback) delete state.previous;

@@ -1567,3 +1567,22 @@ test("replacing the worker for the same release never makes it its own fallback"
   expect(await a.message("ready")).toBe(true);
   expect(await a.message("failed")).toBe(false);
 });
+
+test("an unprepared plugin cannot roll a confirmed page back to a release without it", async () => {
+  const c = city();
+  const a = c.version("a");
+  a.publish();
+  await a.install();
+  await a.message("ready");
+  await a.message("install");
+  const b = c.version("b");
+  b.publish();
+  await b.install();
+  await b.navigate();
+  await b.message("ready");
+  c.network.clear();
+  expect(await b.message("failed", ["@pol-market/demos"])).toBe(false);
+  expect(await b.navigate()).toBe(b.html);
+  expect(await b.message("failed", eventIds)).toBe(true);
+  expect(await b.navigate()).toBe(a.html);
+});
