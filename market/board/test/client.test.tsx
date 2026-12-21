@@ -1,11 +1,14 @@
 // @vitest-environment happy-dom
 
+import { start } from "@pol/app-kit/testing";
 import { bindCommands } from "@pol/ui/helpers";
-import { act } from "react";
+import { act, useMemo, useSyncExternalStore } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { Board, type BoardProps } from "../src/client/page.tsx";
 import { boardCommands } from "../src/commands.ts";
+import * as app from "../src/index.ts";
+import type { boardModel } from "../src/model.ts";
 import { board, city, me, task } from "./data.ts";
 
 let root: Root | undefined;
@@ -175,4 +178,74 @@ test("a closed city shows costs and replay links but no decision or permission c
   await click("View Events");
   expect(el.querySelector('a[href="/archive/e/assembly"]')).not.toBeNull();
   expect(el.querySelector('a[href^="/demos?work=1"]')).toBeNull();
+});
+
+function ConnectedBoard({ model }: { model: ReturnType<typeof boardModel> }) {
+  const commands = useMemo(() => bindCommands(model.commands, "board"), [model]);
+  const { subscribe, getSnapshot } = model.sources.state;
+  const state = useSyncExternalStore(subscribe, getSnapshot);
+  const t = ((s: string) => s) as BoardProps["t"];
+  return <Board commands={commands} t={t} go={vi.fn()} sub="" state={state} readOnly={false} />;
+}
+
+async function waitingBoard(fakeTime = false) {
+  const device = start(app, { me, city, roles: ["coordinator"] });
+  onTestFinished(() => device.dispose());
+  await device.settle();
+  if (fakeTime) {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+  }
+  const model = device.model<ReturnType<typeof boardModel>>("board");
+  const el = document.createElement("div");
+  document.body.append(el);
+  root = createRoot(el);
+  await act(async () => root?.render(<ConnectedBoard model={model} />));
+  return { el, device };
+}
+
+test("a slow workflow connection opens the board on arrival and discards late reads from the previous connection", async () => {
+  const { el, device } = await waitingBoard();
+  expect(el.textContent).not.toContain("offline");
+  expect(el.querySelector('[aria-busy="true"]')).toBeTruthy();
+  expect(el.textContent).toContain("Editorial");
+  expect(el.textContent).not.toContain("Try Again");
+  let fail = () => {};
+  const slow = vi.fn(
+    () =>
+      new Promise<never>((_, reject) => {
+        fail = () => reject(new Error("lost"));
+      }),
+  );
+  await act(async () => device.serve("workflow", slow));
+  expect(slow).toHaveBeenCalledTimes(1);
+  await act(async () => device.serve("workflow", undefined));
+  expect(el.textContent).not.toContain("offline");
+  await act(async () => device.serve("workflow", async () => ({ board }) as never));
+  expect(el.textContent).toContain("Session recording");
+  await act(async () => fail());
+  expect(el.querySelector('[role="alert"]')).toBeNull();
+  expect(el.textContent).toContain("Session recording");
+  await act(async () => device.serve("workflow", undefined));
+  expect(el.textContent).not.toContain("Session recording");
+});
+
+test("a missing workflow offers retry after the discovery window and recovers without an old warning", async () => {
+  const { el, device } = await waitingBoard(true);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(24_999);
+  });
+  expect(el.textContent).not.toContain("Try Again");
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1);
+  });
+  const retry = el.querySelector<HTMLButtonElement>(".cb-empty button");
+  expect(retry?.textContent).toBe("Try Again");
+  await act(async () => retry?.click());
+  expect(el.querySelector('[aria-busy="true"]')).toBeTruthy();
+  await act(async () => device.serve("workflow", async () => ({ board }) as never));
+  expect(el.textContent).toContain("Session recording");
+  expect(el.textContent).not.toContain("Try Again");
 });

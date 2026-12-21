@@ -39,7 +39,7 @@ function Harness({ model, search, go }: { model: DemosModel; search: string; go:
 
 const report =
   "Multiple slide decks. Which one belongs to this recording?\nA / B\nApproval records a report only. No slides will be changed.";
-async function setup(search: string, source?: string) {
+async function setup(search: string, source?: string, waiting = false) {
   const me = "did:zu:holder",
     city = "did:zu:city",
     bot = "one";
@@ -143,6 +143,7 @@ async function setup(search: string, source?: string) {
   await model.commands.saveBot.run({ id: bot, name: "Personal" });
   await model.commands.configure.run({ bot });
 
+  if (waiting) device.serve("workflow", undefined);
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -159,7 +160,7 @@ async function setup(search: string, source?: string) {
     await vi.waitFor(() => expect(button(text)?.disabled).toBe(false));
     flushSync(() => button(text)?.click());
   };
-  return { calls, saved, runs, button, click, go };
+  return { calls, saved, runs, button, click, go, device };
 }
 
 test("a direct work room link opens the assigned question, with review of a single revision before approval", async () => {
@@ -269,3 +270,67 @@ test.each(["//other.example/recording", "/archive/b/../../other"])(
     expect(button("Open Recording")).toBeUndefined();
   },
 );
+
+test("city work waits quietly for service discovery and lets a slow read finish before polling again", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const { device } = await setup("?work=1", undefined, true);
+  await vi.waitFor(() => expect(document.querySelector(".dm-work")).toBeTruthy());
+  await vi.advanceTimersByTimeAsync(8000);
+  expect(document.body.textContent).not.toContain("Couldn’t open city work.");
+  expect(document.querySelector('.dm-work [aria-busy="true"]')).toBeTruthy();
+  let resolve: (value: ValueMap) => void = () => {};
+  const read = vi.fn(
+    () =>
+      new Promise<ValueMap>((complete) => {
+        resolve = complete;
+      }),
+  );
+  device.serve("workflow", read);
+  await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+  await vi.advanceTimersByTimeAsync(16000);
+  expect(read).toHaveBeenCalledTimes(1);
+  resolve({
+    board: {
+      city: "did:zu:city",
+      me: "did:zu:holder",
+      primary: "one",
+      consent: false,
+      coordinators: [],
+      tasks: [],
+      rooms: [],
+      agents: [],
+      editorial: [],
+    },
+  });
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Main Assistant"));
+  device.serve("workflow", undefined);
+  await vi.waitFor(() => expect(document.body.textContent).not.toContain("Main Assistant"));
+  expect(document.body.textContent).not.toContain("Couldn’t open city work.");
+});
+
+test("a failed city work read can be retried without closing the dialog or repeating a decision", async () => {
+  const { device, click } = await setup("?work=1", undefined, true);
+  const workflow = vi.fn(async () => ({
+    board: {
+      city: "did:zu:city",
+      me: "did:zu:holder",
+      primary: "one",
+      consent: false,
+      coordinators: [],
+      tasks: [],
+      rooms: [],
+      agents: [],
+      editorial: [],
+    },
+  }));
+  workflow.mockRejectedValueOnce(new Error("down"));
+  device.serve("workflow", workflow);
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Couldn’t open city work."));
+  await click("Retry");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Main Assistant"));
+  expect(document.body.textContent).not.toContain("Couldn’t open city work.");
+  expect(device.calls.filter((c) => c.service === "workflow").map((c) => c.call)).toEqual(["snapshot", "snapshot"]);
+});

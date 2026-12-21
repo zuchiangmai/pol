@@ -169,6 +169,7 @@ function reminderKey(city: string, me: string): string {
 const HISTORY_CONCURRENCY = 4;
 
 interface LocalDemosState {
+  readonly waitingForWorkflow: boolean;
   readonly syncingHistory: boolean;
   readonly searchRevision: number;
   readonly hydrated: boolean;
@@ -255,6 +256,7 @@ const EMPTY_SNAPSHOT: DemosSnapshot = {
 export function demosStudio(ctx: DemosCtx): DemosModel {
   const initialLocal = (): LocalDemosState => ({
     hydrated: false,
+    waitingForWorkflow: !ctx["svc.workflow"],
     syncingHistory: Boolean(ctx["svc.agent"]),
     searchRevision: 0,
     connection: ctx["svc.agent"] ? "checking" : "absent",
@@ -850,6 +852,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       city: cityDid !== "" ? cityDid : null,
       cityClosed: view.closed !== undefined,
       canManageCity,
+      waitingForWorkflow: local.waitingForWorkflow,
       scope: "self",
       activeBot,
       groups: groupChats.view(cityDid, me),
@@ -3162,6 +3165,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     });
     const stopServices = ctx.on?.("services/changed", (name) => {
       if (name === "agent") connect(true);
+      if (name === "workflow") updateLocal({ waitingForWorkflow: !ctx["svc.workflow"] });
     });
     if (!ctx.city.source.getSnapshot().loaded) void ctx.city.refresh?.().catch(() => undefined);
     activate();

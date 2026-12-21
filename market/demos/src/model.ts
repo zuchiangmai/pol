@@ -1397,6 +1397,7 @@ export interface DemosSnapshot {
   readonly city: string | null;
   readonly cityClosed: boolean;
   readonly canManageCity: boolean;
+  readonly waitingForWorkflow?: boolean;
   readonly scope: DemosScope;
   readonly activeBot: DemosBot;
   readonly bots: readonly DemosBot[];
