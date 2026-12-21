@@ -1091,7 +1091,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     { parent, queued = false }: { parent?: DemosTaskDetail; queued?: boolean } = {},
   ): Promise<void> => {
     if (disposed || !requireMember().ok || localState.getSnapshot().deletedJobs.has(jobId)) return;
-    if (subscriptions.has(jobId)) return subscriptions.wakeJob(jobId, queued);
+    if (subscriptions.has(jobId) && (!parent || needsWatch(parent))) return subscriptions.wakeJob(jobId, queued);
     try {
       await subscriptions.follow(
         jobId,

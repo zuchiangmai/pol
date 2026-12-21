@@ -3792,23 +3792,38 @@ test("approval blockers notify the owner without disclosing private arguments or
   expect(h.store.eventsAfter(child, 0).some((event) => event.kind === "approval_res")).toBe(false);
 });
 
-test("a queued return accepts an owner correction and recovers its evidence and limits on restart", async () => {
-  const root = workspace();
-  const h = await delegationChat(root);
-  const child = h.delegate();
-  h.complete(child, "The return arrived");
-  expect(h.store.getJob(h.parent)?.state).toBe("queued");
-  h.runner.say(asker, h.parent, "Do not book anything", { botGrants: { bot: home.bot, plugins: [], uses: [] } });
-  expect(h.store.eventsAfter(h.parent, 0).at(-1)?.kind).toBe("steer");
-  await h.close();
-  const next = await mount(root, () => ({ text: "Price only." }));
-  await next.runner.drain();
-  expect(next.userTurns.flat().join(" ")).toContain("Do not book anything");
-  expect(next.prompts.join(" ")).toContain("The return arrived");
-  expect(next.systems.at(-1)).toContain("not a new user request");
-  expect(next.store.getJob(h.parent)).toMatchObject({ state: "done", plugins: [] });
-  expect(next.store.eventsAfter(h.parent, 0).filter((e) => e.kind === "delegation")).toHaveLength(1);
-});
+test.each([false, true])(
+  "a queued return accepts an owner correction and recovers its evidence and limits on restart (deferred %s)",
+  async (deferred) => {
+    if (deferred) {
+      vi.stubEnv("POL_AGENT_ON_DEMAND", "0");
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    }
+    const root = workspace();
+    const h = await delegationChat(root);
+    const child = h.delegate();
+    if (deferred) vi.spyOn(h.sandbox, "stageFiles").mockRejectedValueOnce(new SandboxCapacityError());
+    h.complete(child, "The return arrived");
+    expect(h.store.getJob(h.parent)?.state).toBe("queued");
+    if (deferred) {
+      await h.runner.drain();
+      expect(h.store.getJob(h.parent)?.retryAt).toBeGreaterThan(Date.now());
+      await h.close();
+    }
+    const live = deferred ? await mount(root) : h;
+    live.runner.say(asker, h.parent, "Do not book anything", { botGrants: { bot: home.bot, plugins: [], uses: [] } });
+    expect(live.store.eventsAfter(h.parent, 0).at(-1)?.kind).toBe("steer");
+    await live.close();
+    if (deferred) vi.setSystemTime(Date.now() + 15_000);
+    const next = await mount(root, () => ({ text: "Price only." }));
+    await next.runner.drain();
+    expect(next.userTurns.flat().join(" ")).toContain("Do not book anything");
+    expect(next.prompts.join(" ")).toContain("The return arrived");
+    expect(next.systems.at(-1)).toContain("not a new user request");
+    expect(next.store.getJob(h.parent)).toMatchObject({ state: "done", plugins: [] });
+    expect(next.store.eventsAfter(h.parent, 0).filter((e) => e.kind === "delegation")).toHaveLength(1);
+  },
+);
 
 test("a delegated report remains a restricted return when manually resumed after interruption", async () => {
   const h = await delegationChat();

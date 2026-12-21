@@ -55,7 +55,6 @@ import {
   type AiQueryablePlugin,
   type AiSlot,
   type AiSubCapability,
-  asArray,
   asFailure,
   asObject,
   billingAttempt,
@@ -75,7 +74,6 @@ import {
   SvcFailure,
   type Who,
 } from "@pol/svc-kit";
-import { Cid, DRISL } from "@pol/zu";
 import PQueue from "p-queue";
 import { EXECUTION_LEASE_MS, needsWorkspaceRestore, teamBotWorkspaceDirectory } from "rakazo-computer";
 import { READ_TOOL_RESULT, ToolResultRecovery } from "rakazo-context";
@@ -132,7 +130,7 @@ import { inputTransfer, prepareRecapDeck, type RecapDeck, recapTransferTimeout, 
 import { IncompleteRecording } from "./recap-delivery.ts";
 import { matchesRecap, nextRecap, RecapWait, recapReferences, recapStillPublic, recapVersion } from "./recap-sources.ts";
 import { personalArticle, siblingEdition, trackPath } from "./recap-tracks.ts";
-import { blobSize, readHostBlob } from "./record-scope.ts";
+import { readHostBlob } from "./record-scope.ts";
 import { buildSystemPrompt, canAccessJob, isPersonalBotOwner, parseAgentRole, requirePersonalBotOwner, resolveJobOwner } from "./roles.ts";
 import type { SandboxBackend, SandboxStagedFile } from "./sandbox.ts";
 import { SandboxCapacityError } from "./sandbox-capacity.ts";
@@ -2534,17 +2532,6 @@ export class AgentRunner {
       this.onDispose(() => projection.detach());
       this.harness = harness;
       return harness;
-    }
-  }
-
-  private isDeliverableBlobReadable(rawCid: string): boolean {
-    if (!this.storage) return true;
-    try {
-      const cid = Cid.parse(rawCid);
-      if (cid.codec === DRISL) return this.storage.block(cid) !== undefined;
-      return blobSize(this.storage.root, cid) !== undefined;
-    } catch {
-      return false;
     }
   }
 
@@ -5112,9 +5099,10 @@ export class AgentRunner {
     const active = this.active.get(job.id);
     const queued = this.retries.get(job.id)?.input;
     const input = queued ?? active?.source;
+    const returning = input ? input.delegation : job.queuedRoutine && currentDelegation(this.store.eventsAfter(job.id, 0));
     const ev = this.store.appendEvent(
       job.id,
-      bot || job.state === "running" || input?.isResume || input?.delegation ? "steer" : "user",
+      bot || job.state === "running" || input?.isResume || returning ? "steer" : "user",
       {
         text: message.text,
         ...(message.uiLang ? { uiLang: message.uiLang } : {}),
