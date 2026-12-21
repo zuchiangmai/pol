@@ -2,6 +2,7 @@ import { RECAP_TASK_PREFIX, recapBlockId } from "@pol/app-kit";
 import { type FakeService, failure, start } from "@pol/app-kit/testing";
 import type { ValueMap } from "@pol/zu";
 import { expect, test, vi } from "vitest";
+import { articleToRichHtml } from "../src/article.ts";
 import { blocksToTiptapDoc, tiptapDocToBlocks } from "../src/client/article-doc.ts";
 import { buildZuPostCityPayload } from "../src/client/zupost-bridge.ts";
 import * as postApp from "../src/index.ts";
@@ -873,6 +874,77 @@ test("an explicit Recap keeps speakers, subtitle and the full introduction throu
     device.dispose();
   }
 });
+
+test("a personal Recap keeps its emphasis through editor save, plain and rich export, and ZuPost", async () => {
+  const text = "🌿先测量，再比较。\n<sample> & control";
+  const marks = [
+    [3, 5],
+    [7, 9],
+  ];
+  const block = { kind: "paragraph", text, marks, html: "<strong>Wrong text</strong>" };
+  const single = { ...finished, deliverables: [draft("zh-Hans", [block, storyZh[1]!])] };
+  const { device, model, drafts, snapshot } = editorial(async (method) => (method === "list" ? { jobs: [comms] } : single));
+  try {
+    await device.settle();
+    await vi.waitFor(() => expect(drafts()).toHaveLength(1));
+    const original = drafts()[0]!;
+    const doc = blocksToTiptapDoc(original.blocks);
+    expect(doc.content?.[0]?.content?.filter((n) => n.marks?.some((m) => m.type === "bold")).map((n) => n.text)).toEqual(["测量", "比较"]);
+    await model.saveDraft({ ...original, blocks: tiptapDocToBlocks(doc, now, original.blocks) });
+    const saved = (await DraftStore.list(device.ctx.data)).find((d) => d.key === original.id)!;
+    const rich = articleToRichHtml(hydrateDraft(saved.value));
+    expect(rich.html).toContain("🌿先<strong>测量</strong>，再<strong>比较</strong>。<br />&lt;sample&gt; &amp; control");
+    expect(rich.markdown).toContain("🌿先**测量**，再**比较**。");
+    expect(rich.plainText).toContain(text);
+    expect(rich.plainText).not.toMatch(/\*\*|<strong>/);
+    const outgoing = buildZuPostCityPayload(snapshot()).drafts.find((d) => d.id === original.id);
+    expect(outgoing?.articleBlocks?.[0]).toEqual({ kind: "paragraph", text, marks });
+  } finally {
+    device.dispose();
+  }
+});
+
+test.each([true, false])(
+  "a requested independent personal draft keeps both job receipts on the same source (review %s)",
+  async (reviewOnly) => {
+    const { device, model, drafts } = editorial(async (method, input) => {
+      if (method !== "get") return method === "list" ? { jobs: [] } : { routines: [] };
+      const keepOriginal = input.job === "rewrite";
+      const data = JSON.stringify({ manual: true, recap: { ...recap, reviewOnly }, article: { language: "zh-Hans", keepOriginal } });
+      return {
+        ...finished,
+        job: String(input.job),
+        events: [
+          { kind: "routine", seq: 1, at: now, data },
+          { kind: "done", seq: 2, at: now, data: JSON.stringify({ verified: true }) },
+        ],
+        deliverables: [{ ...draft("zh-Hans", storyZh), title: keepOriginal ? "Rewrite" : "Original" }],
+      };
+    }, true);
+    device.files.set(cid, { bytes: new Uint8Array(64), type: "image/png", state: "sent" });
+    try {
+      await device.settle();
+      const receive = (job: string) => model.commands.syncRecaps.run({ job, wait: true });
+      const first = await receive("first");
+      const original = drafts()[0]!;
+      const fresh = await receive("rewrite");
+      expect(fresh).not.toEqual(first);
+      expect(await receive("rewrite")).toEqual(fresh);
+      expect(await receive("first")).toEqual(first);
+      expect(drafts()).toHaveLength(2);
+      expect(drafts()).toContainEqual(original);
+      for (const draft of drafts()) {
+        const recapJob = draft.id === original.id ? "first" : "rewrite";
+        expect(await model.commands.show.run({ id: draft.id, recapJob, recapVersion: id })).toMatchObject({
+          ok: true,
+          data: { title: recapJob === "first" ? "Original" : "Rewrite", targets: [] },
+        });
+      }
+    } finally {
+      device.dispose();
+    }
+  },
+);
 
 test("a single-language ad hoc recap imports cleanly into Post", async () => {
   const single = { ...finished, deliverableCount: 1, deliverables: [draft("en", storyEn)] };

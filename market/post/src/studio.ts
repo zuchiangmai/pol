@@ -52,6 +52,7 @@ import {
   isXLongPostTierRejection,
   manuscriptToArticle,
   normalizePolishedArticleDeliverable,
+  paragraphMarkdown,
   readPostDeckArticle,
   threadSegmentsToArticle,
 } from "./article.ts";
@@ -2758,7 +2759,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
           if (b.kind === "quote") return `> ${tag}${b.text ?? ""}${b.cite ? ` — ${b.cite}` : ""}`;
           if (b.kind === "image" && b.media)
             return `[Figure #${idx + 1}: cid=${b.media.cid}${b.slide !== undefined ? ` slide=${b.slide}` : ""}${b.caption ? ` caption=${JSON.stringify(b.caption)}` : ""}]`;
-          return `${tag}${b.text ?? ""}`;
+          return `${tag}${paragraphMarkdown(b)}`;
         })
         .filter((line: string) => line.trim().length > 0)
         .join("\n\n");
