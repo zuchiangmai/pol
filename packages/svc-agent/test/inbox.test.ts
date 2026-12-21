@@ -3615,6 +3615,24 @@ test("delegated updates cannot cross owners, bots, passes or projects, or restar
   expect(h.prompts).toHaveLength(1);
 });
 
+test("a later routine marker cannot turn another private chat into a delegated task on restart", async () => {
+  const root = workspace();
+  const h = await delegationChat(root);
+  const chat = h.runner.start(asker, { bot: home.bot, ask: "Keep this conversation separate.", continueBot: false }).job;
+  await h.runner.drain();
+  expect(chat).not.toBe(h.parent);
+  expect(h.store.hasBackgroundOrigin(chat)).toBe(false);
+  await h.close();
+  const offline = await AgentStore.open(agentDbPath(root));
+  offline.updateJob(chat, { state: "running", updatedAt: Date.now() });
+  offline.appendEvent(chat, "routine", { manual: true, parentJob: h.parent, followUp: true }, Date.now());
+  offline.finishJob(chat, { state: "done", steps: 1, tokens: 10, verified: true }, Date.now(), { text: "Another chat" });
+  await offline.close();
+  const again = await mount(root);
+  await again.runner.drain();
+  expect(again.prompts).toEqual([]);
+});
+
 test("the runner links a generic background task back to its originating conversation", async () => {
   const h = await delegationChat();
   const child = h.runner.start(

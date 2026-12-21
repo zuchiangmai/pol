@@ -90,6 +90,7 @@ export function followDelegations(
 ) {
   const deferred = new Map<string, Set<string>>();
   function inspect(id: string) {
+    if (!store.hasBackgroundOrigin(id)) return;
     const events = store.eventsAfter(id, 0);
     const link = origin(events);
     if (!link) return;
@@ -158,6 +159,7 @@ export async function delegatedUpdate(
   ref: Delegation,
   readable: (job: AgentJobRow) => Promise<boolean>,
 ) {
+  if (!store.hasBackgroundOrigin(ref.job)) return;
   const child = store.getJobInCity(parent.city, ref.job);
   const events = store.eventsAfter(ref.job, 0);
   const link = origin(events);
