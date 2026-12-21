@@ -456,6 +456,21 @@ video.dr-video { height: auto; aspect-ratio: auto; }
   text-decoration: underline;
 }
 
+.dr-native-articles {
+  margin-top: 40px;
+}
+.dr-native-articles-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+}
+.dr-native-articles-head h2 {
+  margin: 0;
+}
+
 @media (max-width: 520px) {
   .dr-pub-row {
     grid-template-columns: 1fr;

@@ -1,6 +1,9 @@
 {
   "archive": [
     {
+      "s": "Copy Link"
+    },
+    {
       "s": "Clear Search"
     },
     {
@@ -11297,6 +11300,21 @@
     }
   ],
   "garden": [
+    {
+      "s": "Existing site path {paths} takes priority; public articles remain readable on Archive."
+    },
+    {
+      "s": "Previewing the articles section on your custom homepage. Apply to keep it."
+    },
+    {
+      "s": "Your custom HTML has no articles section yet."
+    },
+    {
+      "s": "Apply"
+    },
+    {
+      "s": "Preview articles section"
+    },
     {
       "s": "Article unavailable."
     },

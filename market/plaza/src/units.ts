@@ -1,5 +1,6 @@
 import {
   ARCHIVE_TEXT_LIMIT,
+  type ArchiveMaterialItem,
   archiveFromHeld,
   archiveMaterialsUnit,
   blobSchema,
@@ -11,6 +12,7 @@ import {
   type CreatorCredits,
   calendarFromHeld,
   compareCid,
+  type DeckArticleRef,
   type DomainCalendarSnap,
   EMPTY_PATHS,
   type EventConnectionCandidate,
@@ -18,11 +20,15 @@ import {
   type FileMaterial,
   FileMaterials,
   formatLiveReportSummary,
+  GARDEN_REVOKE_TYPE,
+  type GardenSiteRouteInfo,
   type Happening,
   type HeldRecord,
   Hidden,
+  handlesOf,
   type Infer,
   type Item,
+  inspectGardenSiteRoutes,
   isArchiveText,
   isManuscript,
   isSource,
@@ -41,13 +47,22 @@ import {
   type RecordType,
   recapBlockId,
   record,
+  recordCodeMap,
   ref,
+  resolveCityDid,
   resolveEffectiveEventRef,
   retractPath,
+  revokedAtOf,
+  SEAT_STEP_TYPES,
+  SITE_NAME,
   type SitePage,
   type Source,
   s,
   seasonRefsFromHeld,
+  seatKey,
+  seatOfDid,
+  seatOffice,
+  seatsOf,
   type Take,
   Takes,
   type Unit,
@@ -57,7 +72,7 @@ import {
 } from "@pol/app-kit";
 import type { PlazaWork, PlazaWorkPhoto, ResidentAvatar } from "./model.ts";
 import type { ShowChoice } from "./records.ts";
-import { asWork, materialWorks, type WorkArticle } from "./works.ts";
+import { asWork, enrichPlazaWorkRouting, materialWorks, type PlazaSiteRoutingContext, type WorkArticle } from "./works.ts";
 
 export const CITY_CARD_TYPE = "pol/city";
 export const CITY_CARD_KEY = "card";
@@ -131,7 +146,17 @@ export interface ArchiveDomainSnap {
   readonly blocks: ReadonlyMap<
     string,
     CreatorCredits & {
-      readonly articleCredits?: ReadonlyMap<string, WorkArticle & { readonly file?: string }>;
+      readonly articleCredits?: ReadonlyMap<
+        string,
+        WorkArticle & {
+          readonly file?: string;
+          readonly by?: string;
+          readonly key?: string;
+          readonly about?: string;
+          readonly size?: number;
+        }
+      >;
+      readonly publication?: unknown;
       readonly missingEvent?: boolean;
       readonly articles?: ReadonlyMap<string, Manuscript>;
       readonly may?: { readonly see: boolean };
@@ -225,7 +250,19 @@ function splitKey(fullRef: string, by: string, fallback: string): string {
   return tilde >= 0 ? fullRef.slice(tilde + 1) : fallback;
 }
 
-export function projectDomainArchive(arc: ArchiveDomainSnap, city: CityView, links: V02Links): ProjectedArchive {
+export function projectDomainArchive(
+  arc: ArchiveDomainSnap,
+  city: CityView,
+  links: V02Links,
+  routing?: PlazaSiteRoutingContext,
+): ProjectedArchive {
+  const visibleBlockIds: string[] = [];
+  for (const b of arc.blocks.values()) {
+    if (b.private || b.state !== "open" || b.waiting || b.may?.see === false || b.pending) continue;
+    visibleBlockIds.push(b.id);
+  }
+  const blockCodes = routing?.blockCodes ?? recordCodeMap(visibleBlockIds);
+  const sharedRouting: PlazaSiteRoutingContext = routing ? { ...routing, cityView: city, blockCodes } : { cityView: city, blockCodes };
   const eventRefByChanId = new Map<string, string>();
   for (const ch of arc.chans.values()) {
     if (ch.kind === "event") eventRefByChanId.set(ch.id, ch.ref);
@@ -385,7 +422,66 @@ export function projectDomainArchive(arc: ArchiveDomainSnap, city: CityView, lin
         editions,
         workBlockId,
       );
-      if (work) works.push(work);
+      if (work) {
+        let synthArticleItem: ArchiveMaterialItem | undefined;
+        if (work.kind === "article" && !b.publication && editions.length > 0) {
+          const deckArticles: DeckArticleRef[] = [];
+          for (const [editionKey, credit] of b.articleCredits ?? []) {
+            if (credit.pending) continue;
+            const cid = (credit.cid ?? credit.file ?? "").trim();
+            if (!cid) continue;
+            const hydrated = b.articles?.get(editionKey);
+            deckArticles.push({
+              by: credit.by ?? b.by,
+              key: credit.key ?? editionKey,
+              lang: credit.language ?? credit.lang,
+              cid,
+              size: typeof credit.size === "number" && credit.size > 0 ? credit.size : 1,
+              ...(hydrated?.title || credit.title ? { title: hydrated?.title ?? credit.title } : {}),
+              ...(credit.about ? { about: credit.about } : {}),
+              ...(credit.at !== undefined ? { at: credit.at } : {}),
+              ...(credit.creator ? { creator: credit.creator } : {}),
+              ...(credit.creditText ? { creditText: credit.creditText } : {}),
+              ...(credit.contributor ? { contributor: credit.contributor } : {}),
+              ...(credit.translator ? { translator: credit.translator } : {}),
+              ...(credit.agent ? { agent: credit.agent } : {}),
+              ...(credit.creditsCleared ? { creditsCleared: true } : {}),
+            });
+          }
+          if (deckArticles.length > 0) {
+            synthArticleItem = {
+              id: `archive:${workRef}`,
+              ref: workRef,
+              source: "archive",
+              kind: "text",
+              workKind: "article",
+              title: b.title,
+              excerpt: b.body,
+              tags: [],
+              at: b.at,
+              ...(deckArticles[0]?.cid ? { fileCid: deckArticles[0].cid } : {}),
+              origin: {
+                by: b.by,
+                key: splitKey(b.ref, b.by, b.id),
+                type: "arc/article",
+                blockRef: workRef,
+              },
+              article: {
+                kind: "article",
+                workKey: workRef,
+                pages: b.pages ?? 0,
+                articles: deckArticles,
+              },
+              ...(b.creator ? { creator: b.creator } : {}),
+              ...(b.creditText ? { creditText: b.creditText } : {}),
+              ...(b.contributor ? { contributor: b.contributor } : {}),
+              ...(b.translator ? { translator: b.translator } : {}),
+              ...(b.agent ? { agent: b.agent } : {}),
+            };
+          }
+        }
+        works.push(enrichPlazaWorkRouting(work, synthArticleItem, sharedRouting));
+      }
     }
     if (isStandaloneArticle || isStandaloneRecap) continue;
     if (b.kind === "audio") {
@@ -845,6 +941,7 @@ interface PlazaSlice {
     files: readonly Item<FileMaterial>[],
     decks: readonly Item<DeckMaterial>[],
   ) => readonly PlazaWork[];
+  readonly routing: (city: CityView) => PlazaSiteRoutingContext;
   readonly cityName: string | undefined;
   readonly calendar: (city: CityView) => readonly Happening[];
   readonly archive: (city: CityView, sharedCalendar?: DomainCalendarSnap) => readonly Item<Material>[];
@@ -864,8 +961,133 @@ interface PlazaUnitOptions {
   readonly includeArchive?: boolean;
 }
 
-const RELEVANT_BASE = new Set(["plaza/show", "v02/link", "garden/name", CITY_CARD_TYPE]);
+const ZU_INVITE_TYPE = "zu/invite";
+const RELEVANT_BASE = new Set([
+  "plaza/show",
+  "v02/link",
+  "garden/name",
+  GARDEN_REVOKE_TYPE,
+  ZU_INVITE_TYPE,
+  CITY_CARD_TYPE,
+  ...SEAT_STEP_TYPES,
+]);
 const RELEVANT_EVENTS = new Set(["sola/auto", "sola/account"]);
+
+function isValueMapRecord(x: unknown): x is Readonly<Record<string, unknown>> {
+  return x !== null && typeof x === "object" && !Array.isArray(x);
+}
+
+function buildPlazaSiteRouting(all: readonly HeldRecord[], city: string, view: CityView, v02: V02Archive): PlazaSiteRoutingContext {
+  const office = seatOffice(view);
+  const seats = seatsOf(all, city, office);
+  const revoked = revokedAtOf(all, city, office);
+  const handles = handlesOf(all, city, seats, office);
+  const resolveDid = (did: string): string => resolveCityDid(view, seats.did(v02.links.did(did)));
+
+  const ownIndexByDid = new Map<string, { readonly body: Readonly<Record<string, unknown>>; readonly at: number }>();
+  const seatIndexByCid = new Map<string, { readonly body: Readonly<Record<string, unknown>>; readonly at: number }>();
+  const v02IndexByDid = new Map<string, { readonly body: Readonly<Record<string, unknown>>; readonly at: number }>();
+  const pagesByDid = new Map<string, Map<string, { readonly key: string; readonly slug?: string; readonly at: number }>>();
+
+  for (const r of all) {
+    if (r.header.to !== city || r.header.body === null || !isValueMapRecord(r.body)) continue;
+    const at = Number(r.header.at);
+    if (r.header.type === "site/index") {
+      if (r.header.by === city && isValueMapRecord(r.body.v02)) {
+        const oldBy = typeof r.body.v02.by === "string" ? r.body.v02.by : "";
+        const oldKey = typeof r.body.v02.key === "string" ? r.body.v02.key : "";
+        const oldAt = typeof r.body.v02.at === "number" ? r.body.v02.at : 0;
+        if (!/^[0-9a-f]{64}$/.test(oldBy) || oldKey !== "site") continue;
+        const standInDid = `did:v02:${oldBy}`;
+        if ((revoked.get(standInDid) ?? -1) >= 0) continue;
+        const mapped = resolveDid(standInDid);
+        const prev = v02IndexByDid.get(mapped);
+        if (!prev || oldAt > prev.at) v02IndexByDid.set(mapped, { body: r.body, at: oldAt });
+        continue;
+      }
+      if (r.header.key === "site") {
+        const signer = r.header.by;
+        const canonical = resolveDid(signer);
+        const rev = Math.max(revoked.get(signer) ?? -1, revoked.get(canonical) ?? -1);
+        if (rev >= 0 && at <= rev) continue;
+        const prev = ownIndexByDid.get(canonical);
+        if (!prev || at > prev.at) ownIndexByDid.set(canonical, { body: r.body, at });
+        continue;
+      }
+      for (const s of seats.list) {
+        if (r.header.key !== seatKey(s.cid, "site")) continue;
+        if ((r.header.by !== s.by && !office(r.header.by, at)) || (s.claim && at > s.claim.at)) continue;
+        const prev = seatIndexByCid.get(s.cid);
+        if (!prev || at > prev.at) seatIndexByCid.set(s.cid, { body: r.body, at });
+      }
+    } else if (r.header.type === "site/page") {
+      if (r.header.by === city && isValueMapRecord(r.body.v02)) continue;
+      const signer = r.header.by;
+      const canonical = resolveDid(signer);
+      const rev = Math.max(revoked.get(signer) ?? -1, revoked.get(canonical) ?? -1);
+      if (rev >= 0 && at <= rev) continue;
+      const pMap = pagesByDid.get(canonical) ?? new Map();
+      const prev = pMap.get(r.header.key);
+      if (!prev || at > prev.at) {
+        const slug = typeof r.body.slug === "string" ? r.body.slug : undefined;
+        pMap.set(r.header.key, { key: r.header.key, ...(slug ? { slug } : {}), at });
+        pagesByDid.set(canonical, pMap);
+      }
+    }
+  }
+
+  const validHandles = new Map<string, string>();
+  for (const [rawDid, rawName] of handles) {
+    const clean = rawName.trim().toLowerCase();
+    if (!SITE_NAME.test(clean)) continue;
+    const canonical = resolveDid(rawDid);
+    validHandles.set(canonical, clean);
+  }
+  for (const did of [...ownIndexByDid.keys(), ...v02IndexByDid.keys()]) {
+    if (!validHandles.has(did) && /^did:v02:[0-9a-f]{64}$/.test(did) && (revoked.get(did) ?? -1) < 0) {
+      validHandles.set(did, did.slice(8, 24));
+    }
+  }
+
+  const siteByDid = new Map<string, GardenSiteRouteInfo>();
+  for (const [did, handle] of validHandles) {
+    const seatCid = seatOfDid(did);
+    let idxBody: Readonly<Record<string, unknown>> | undefined;
+    if (seatCid !== undefined) {
+      idxBody = seatIndexByCid.get(seatCid)?.body;
+    } else {
+      idxBody = ownIndexByDid.get(did)?.body;
+      if (!idxBody) {
+        for (const s of seats.list) {
+          if (s.claim?.by === did) {
+            const got = seatIndexByCid.get(s.cid)?.body;
+            if (got) {
+              idxBody = got;
+              break;
+            }
+          }
+        }
+      }
+      if (!idxBody) idxBody = v02IndexByDid.get(did)?.body;
+    }
+    siteByDid.set(
+      did,
+      inspectGardenSiteRoutes({
+        did,
+        handle,
+        index: idxBody,
+        pages: pagesByDid.get(did)?.values(),
+      }),
+    );
+  }
+
+  return {
+    cityView: view,
+    resolveDid,
+    handleOfDid: (did) => validHandles.get(resolveDid(did)) ?? validHandles.get(did),
+    siteOfDid: (did) => siteByDid.get(resolveDid(did)) ?? siteByDid.get(did),
+  };
+}
 
 function isRelevant(type: string, includeEvents: boolean, includeArchive: boolean): boolean {
   if (RELEVANT_BASE.has(type) || type.startsWith("site/")) return true;
@@ -934,12 +1156,15 @@ export function plazaUnit(
       { to: city, type: "plaza/show" },
       { to: city, type: "site/*" },
       { to: city, type: "garden/name" },
+      { to: city, type: GARDEN_REVOKE_TYPE },
+      { to: city, type: ZU_INVITE_TYPE },
+      ...SEAT_STEP_TYPES.map((type) => ({ to: city, type })),
       { to: city, by: city, type: CITY_CARD_TYPE },
       { to: city, by: city, type: "v02/link" },
       { to: city, by: city, type: "site/*" },
       { to: city, by: city, type: "garden/name" },
     ],
-    version: 10,
+    version: 11,
     init: () => EMPTY_PATHS,
     apply(state, rec, draft) {
       if (rec.header.to !== city || !isRelevant(rec.header.type, includeEvents, includeArchive)) return state;
@@ -998,6 +1223,7 @@ export function plazaUnit(
 
       return {
         cityName,
+        routing: (view) => buildPlazaSiteRouting(all, city, view, v02),
         works: (view, calendar, files, decks) => {
           if (!sources) return [];
           const { archiveMaterials, channels } = sources.resolve(view, calendar, { publicOnly: true });
@@ -1006,7 +1232,7 @@ export function plazaUnit(
           const bound = new Map<string, string>();
           for (const item of [...files, ...decks])
             if (item.body.event && !topics.has(item.body.event)) bound.set(ref(item.by, item.key), item.body.event);
-          return materialWorks(archiveMaterials, bound, view.did);
+          return materialWorks(archiveMaterials, bound, view.did, buildPlazaSiteRouting(all, city, view, v02));
         },
         calendar: (view) => (includeEvents ? calendarFromHeld(all, view, v02) : []),
         archive: (view, sharedCalendar) => {

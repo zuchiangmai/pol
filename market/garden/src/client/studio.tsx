@@ -36,8 +36,11 @@ import {
   bakeStaticSite,
   createStudioArticleDraft,
   FOUNDATION_STYLES,
+  inspectStudioPublicationSupport,
   type ResolvedArticleSlug,
   resolveStudioArticleSlugs,
+  type StudioPublicationSupport,
+  upgradeStudioWithArticlesSection,
 } from "../static-baker.ts";
 import { cleanCardLinks } from "./lib/blocks.ts";
 import { type PromptTool, promptLaunch, promptTool, uploadPrompt } from "./lib/prompt.ts";
@@ -49,8 +52,6 @@ import type { Env, StudioTab, T } from "./store.ts";
 import { StudioBar } from "./studio-bar.tsx";
 import { TiptapArticleWriter } from "./tiptap-writer.tsx";
 import "./studio.css";
-
-export const PLOT_SANDBOX = "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads";
 
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
 
@@ -186,9 +187,24 @@ export function Studio({
     return g.studioMediaUrls;
   }, [g.studioMediaUrls, studio.profile.avatarPath, avatarPreviewSrc]);
 
+  const publicationSupport: StudioPublicationSupport = useMemo(() => inspectStudioPublicationSupport(studio), [studio]);
+  const [previewingArticlesUpgrade, setPreviewingArticlesUpgrade] = useState(false);
+
+  useEffect(() => {
+    if (publicationSupport.status !== "custom-unconnected" && previewingArticlesUpgrade) {
+      setPreviewingArticlesUpgrade(false);
+    }
+  }, [publicationSupport.status, previewingArticlesUpgrade]);
+
+  const previewTargetStudio = useMemo(
+    () =>
+      previewingArticlesUpgrade && publicationSupport.status === "custom-unconnected" ? upgradeStudioWithArticlesSection(studio) : studio,
+    [previewingArticlesUpgrade, publicationSupport.status, studio],
+  );
+
   const bakedPreview = useMemo(
-    () => bakeStaticSite(studio, g.hostedEvents, effectiveLinks, { preview: true, mediaUrls: previewMediaUrls }),
-    [studio, g.hostedEvents, effectiveLinks, previewMediaUrls],
+    () => bakeStaticSite(previewTargetStudio, g.hostedEvents, effectiveLinks, { preview: true, mediaUrls: previewMediaUrls }),
+    [previewTargetStudio, g.hostedEvents, effectiveLinks, previewMediaUrls],
   );
 
   const bakedClean = useMemo(
@@ -196,7 +212,7 @@ export function Studio({
     [studio, g.hostedEvents, effectiveLinks],
   );
 
-  const styleSignature = `${studio.styleId}\0${studio.bg}\0${studio.ink}\0${studio.homeTemplate}\0${studio.externalHtml ?? ""}`;
+  const styleSignature = `${previewTargetStudio.styleId}\0${previewTargetStudio.bg}\0${previewTargetStudio.ink}\0${previewTargetStudio.homeTemplate}\0${previewTargetStudio.externalHtml ?? ""}`;
   latestHtmlRef.current = bakedPreview.homeHtml;
   if (mountedRef.current.sig !== styleSignature) {
     mountedRef.current = { sig: styleSignature, srcDoc: injectIdiomorphBridge(bakedPreview.homeHtml), gen: mountedRef.current.gen + 1 };
@@ -785,6 +801,55 @@ export function Studio({
           </div>
 
           <div className="gs-left-body">
+            {publicationSupport.status === "conflict" ? (
+              <p className="gs-sec-hint" role="status" data-studio-publication-conflict>
+                {t("Existing site path {paths} takes priority; public articles remain readable on Archive.", {
+                  paths: publicationSupport.conflictingPaths.join(", "),
+                })}
+              </p>
+            ) : publicationSupport.status === "custom-unconnected" && !closed ? (
+              <div className="gs-mod-card" data-studio-publication-upgrade>
+                <span className="gs-sec-hint">
+                  {previewingArticlesUpgrade
+                    ? t("Previewing the articles section on your custom homepage. Apply to keep it.")
+                    : t("Your custom HTML has no articles section yet.")}
+                </span>
+                <div className="gs-chip-row">
+                  {previewingArticlesUpgrade ? (
+                    <>
+                      <button
+                        type="button"
+                        className="gs-mini-btn on"
+                        data-studio-upgrade-apply
+                        onClick={() => {
+                          setPreviewingArticlesUpgrade(false);
+                          void face.changeStudio((cur) => upgradeStudioWithArticlesSection(cur), "upgrade:articles-section");
+                        }}
+                      >
+                        {t("Apply")}
+                      </button>
+                      <button
+                        type="button"
+                        className="gs-mini-btn"
+                        data-studio-upgrade-cancel
+                        onClick={() => setPreviewingArticlesUpgrade(false)}
+                      >
+                        {t("Cancel")}
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      className="gs-mini-btn on"
+                      data-studio-upgrade-preview
+                      onClick={() => setPreviewingArticlesUpgrade(true)}
+                    >
+                      {t("Preview articles section")}
+                    </button>
+                  )}
+                </div>
+              </div>
+            ) : null}
             {tab === "home" ? (
               <>
                 {editInAssistant}

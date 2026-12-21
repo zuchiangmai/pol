@@ -1249,3 +1249,125 @@ test("G2 client path conflict protection preserves custom static and native /art
   void unwrapOutcome;
   void ({} as Draft);
 });
+
+test("G3 portfolio-bridge renders semantic <a href> links capped at 3 on homepage sections, negotiates v2 top-level navigation with v1 dialog fallback, keeps Recaps in-dialog with /archive/b/<slug> share link, and restores scroll + focus", async () => {
+  const sectionHtml = `
+    <header><a data-garden-home href="#home">Lin</a><button type="button" data-garden-portfolio="articles" hidden></button><span data-locale></span></header>
+    <main>
+      <section data-garden-portfolio="articles" data-limit="3" hidden>
+        <div class="sec-head"><h2 data-collection-title></h2><div data-garden-article-links></div></div>
+        <template><a class="card" data-open><time data-date></time><h3 data-title></h3><p data-summary></p></a></template>
+        <div data-output></div>
+      </section>
+      <section data-garden-portfolio="events" hidden>
+        <h2 data-collection-title></h2>
+        <template><button type="button" data-open><time data-date></time><span data-title></span><span data-action></span></button></template>
+        <div data-output></div>
+      </section>
+    </main>`;
+
+  const fourArticles = [1, 2, 3, 4].map((n) => ({
+    id: `article/a${n}?article=en`,
+    kind: "article" as const,
+    lang: "en",
+    title: `Original Essay ${n}`,
+    lead: `Summary ${n}`,
+    at: Date.UTC(2026, 5, 10 - n),
+    articleSlug: `original-essay-${n}-code${n}`,
+    archivePath: `/archive/b/original-essay-${n}-code${n}`,
+    primaryPath: `/@lin/articles/original-essay-${n}-code${n}`,
+    primaryHandle: "lin",
+  }));
+  const recapItem = {
+    id: "article/rec1?article=en",
+    kind: "article" as const,
+    lang: "en",
+    title: "Evening Talk Recap",
+    at: Date.UTC(2026, 4, 20),
+    editorial: true as const,
+    archivePath: "/archive/b/evening-talk-recap-9988776655",
+  };
+  const pastEvent = {
+    id: "event/ev1",
+    title: "Evening Talk",
+    at: Date.UTC(2026, 4, 19, 10, 0),
+    end: Date.UTC(2026, 4, 19, 11, 0),
+    zone: "UTC",
+    articles: [recapItem],
+  };
+
+  const v1 = mountReader(sectionHtml);
+  v1.send({ events: [pastEvent], articles: [] });
+  expect(v1.document.querySelector<HTMLElement>('section[data-garden-portfolio="articles"]')?.hidden).toBe(true);
+
+  v1.send({ events: [pastEvent], articles: fourArticles });
+  const v1Section = v1.document.querySelector<HTMLElement>('section[data-garden-portfolio="articles"]');
+  expect(v1Section?.hidden).toBe(false);
+  const v1Links = [...v1.document.querySelectorAll<HTMLAnchorElement>('section[data-garden-portfolio="articles"] a[data-open]')];
+  expect(v1Links).toHaveLength(3);
+  expect(v1Links.map((a) => a.getAttribute("href"))).toEqual([
+    "/@lin/articles/original-essay-1-code1",
+    "/@lin/articles/original-essay-2-code2",
+    "/@lin/articles/original-essay-3-code3",
+  ]);
+  expect(v1.document.querySelector<HTMLAnchorElement>("[data-garden-all-articles]")?.getAttribute("href")).toBe("/@lin/articles");
+  expect(v1.document.querySelector<HTMLAnchorElement>("[data-garden-subscribe]")?.getAttribute("href")).toBe("/@lin/feed.xml");
+
+  v1.click('section[data-garden-portfolio="articles"] a[data-open="article/a1?article=en"]');
+  expect(v1.onmessage).toHaveBeenLastCalledWith({ type: "read", id: 1, ref: "article/a1?article=en" });
+  expect(v1.document.querySelector<HTMLDialogElement>("#reading")?.open).toBe(true);
+
+  const v2 = mountReader(sectionHtml);
+  Object.defineProperty(v2.win, "scrollY", { value: 240, configurable: true });
+
+  v2.send({
+    type: "host",
+    version: 2,
+    handle: "lin",
+    articlesPath: "/@lin/articles",
+    feedPath: "/@lin/feed.xml",
+    restore: { scrollTop: 312, focusKey: "article/a2?article=en" },
+  });
+  v2.send({ events: [pastEvent], articles: fourArticles });
+
+  expect(v2.scroll).toHaveBeenCalledWith(expect.objectContaining({ top: 312 }));
+  expect(v2.document.activeElement?.getAttribute("data-open")).toBe("article/a2?article=en");
+
+  v2.click('section[data-garden-portfolio="articles"] a[data-open="article/a1?article=en"]');
+  expect(v2.onmessage).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      type: "open-article",
+      ref: "article/a1?article=en",
+      lang: "en",
+      scrollTop: 240,
+      focusKey: "article/a1?article=en",
+    }),
+  );
+  expect(v2.onmessage.mock.lastCall?.[0]).not.toHaveProperty("url");
+  expect(v2.document.querySelector<HTMLDialogElement>("#reading")?.open ?? false).toBe(false);
+
+  v2.click("[data-garden-all-articles]");
+  expect(v2.onmessage).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      type: "open-articles",
+      scrollTop: 240,
+      focusKey: "all-articles",
+    }),
+  );
+
+  v2.click('section[data-garden-portfolio="events"] [data-open="event/ev1"]');
+  expect(v2.onmessage).toHaveBeenLastCalledWith({ type: "read", id: 1, ref: "article/rec1?article=en" });
+  v2.send({
+    type: "content",
+    id: 1,
+    value: {
+      kind: "article",
+      article: { title: "Evening Talk Recap", sections: [{ title: "Notes", paragraphs: [{ kind: "text", text: "Recap body." }] }] },
+      attribution: { editorial: true, credits: [{ name: "Lin", role: "speaker", owner: true }] },
+    },
+  });
+  await vi.waitFor(() => expect(v2.document.querySelector<HTMLDialogElement>("#reading")?.open).toBe(true));
+  expect(v2.document.querySelector<HTMLAnchorElement>("#reading a.lb-share")?.getAttribute("href")).toBe(
+    "/archive/b/evening-talk-recap-9988776655",
+  );
+});

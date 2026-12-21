@@ -1,13 +1,13 @@
-import type { Manuscript, ManuscriptPara } from "@pol/app-kit";
+import type { GardenSiteRouteInfo, Manuscript, ManuscriptPara } from "@pol/app-kit";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
-import { Download, FileText, Layers, List, Play } from "lucide-react";
+import { Check, Download, FileText, Layers, Link2, List, Play } from "lucide-react";
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Archive, Block } from "../model.ts";
 import type { Deck } from "./lib/deck.ts";
 import { articleFileName, articleHtml, manuscriptGroups, textRuns } from "./lib/edited.ts";
 import { endonym } from "./lib/flip.ts";
 import { nearWatch } from "./lib/near.ts";
-import { blockCodesOf, blockHrefOf, chanCodesOf } from "./lib/routes.ts";
+import { blockCodesOf, blockHrefOf, chanCodesOf, publicBlockHrefOf } from "./lib/routes.ts";
 import { readerCreators } from "./lib/shelf.ts";
 import { Pic } from "./parts.tsx";
 import { TranslateBar, type TrPref, useReading } from "./reading.tsx";
@@ -318,8 +318,9 @@ export function ArticleRead({
   readonly names?: Names;
   readonly closed?: boolean;
   readonly face: Pick<ArchiveFace, "articleLanguage" | "setCredits" | "openDeck"> &
-    Partial<Pick<ArchiveFace, "translateTake" | "saveText" | "missing" | "loadTapes">> &
-    TrPref;
+    Partial<Pick<ArchiveFace, "translateTake" | "saveText" | "missing" | "loadTapes">> & {
+      readonly siteOfDid?: ((did: string) => GardenSiteRouteInfo | undefined) | undefined;
+    } & TrPref;
   readonly toast: ArchiveProps["toast"];
   readonly useFile: ArchiveProps["useFile"];
   readonly Slide: SlideView;
@@ -463,6 +464,41 @@ export function ArticleRead({
   const hasAnyDl = hasHtmlDl || hasSlideDl;
   const chanCodes = useMemo(() => chanCodesOf(w), [w]);
   const blockCodes = useMemo(() => blockCodesOf(w), [w]);
+  const [copiedPublicHref, setCopiedPublicHref] = useState<string>("");
+  const copyResetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyResetTimer.current !== null) clearTimeout(copyResetTimer.current);
+    };
+  }, []);
+
+  const basePublicHref = useMemo(
+    () =>
+      b.kind === "article" && b.state === "open" && !b.private && !b.waiting && !b.pending && !b.publication
+        ? publicBlockHrefOf(w, b.id, {
+            articleLang: articleLang || undefined,
+            blockCodes,
+            siteOfDid: face.siteOfDid,
+          })
+        : "",
+    [b, w, articleLang, blockCodes, face.siteOfDid],
+  );
+
+  const copyPublicLink = (): void => {
+    if (!basePublicHref) return;
+    const origin =
+      typeof globalThis.location?.origin === "string" && globalThis.location.origin.startsWith("http") ? globalThis.location.origin : "";
+    const fullUrl = `${origin}${basePublicHref}`;
+    void globalThis.navigator?.clipboard?.writeText?.(fullUrl).then(
+      () => {
+        setCopiedPublicHref(basePublicHref);
+        if (copyResetTimer.current !== null) clearTimeout(copyResetTimer.current);
+        copyResetTimer.current = setTimeout(() => setCopiedPublicHref(""), 1800);
+      },
+      () => undefined,
+    );
+  };
   const pairedReplay = useMemo(() => {
     const isOpenReplay = (x: Block | undefined): x is Block =>
       Boolean(
@@ -524,7 +560,7 @@ export function ArticleRead({
     );
   };
 
-  const showBar = Boolean(replayHref) || edited.manuscripts.size > 0 || hasAnyDl;
+  const showBar = Boolean(replayHref) || Boolean(basePublicHref) || edited.manuscripts.size > 0 || hasAnyDl;
 
   useEffect(() => {
     const bar = barRef.current;
@@ -611,6 +647,18 @@ export function ArticleRead({
                     ) : null}
                   </PopoverContent>
                 </Popover>
+              ) : null}
+              {basePublicHref ? (
+                <button
+                  type="button"
+                  className="ar-dk-ic"
+                  data-copy-public-link={basePublicHref}
+                  aria-label={t("Copy Link")}
+                  title={basePublicHref}
+                  onClick={copyPublicLink}
+                >
+                  {copiedPublicHref === basePublicHref ? <Check size={15} aria-hidden="true" /> : <Link2 size={15} aria-hidden="true" />}
+                </button>
               ) : null}
             </div>
           </div>

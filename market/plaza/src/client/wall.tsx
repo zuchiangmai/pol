@@ -466,7 +466,8 @@ function Gallery({ scroll, page, frame, works, ranking, codes, position, save, f
           const chosenEdition = editionOf(work, language);
           const cachedPreview = chosenEdition?.cid ? articlePreviews.get(chosenEdition.cid) : undefined;
           const label = cachedPreview?.title || chosenEdition?.title || work.title;
-          const href = `/plaza/work/${recordSlug(work.id, label, codes)}`;
+          const articlePrimaryHref = work.kind === "article" && work.primaryPath ? work.primaryPath : undefined;
+          const href = articlePrimaryHref ?? `/plaza/work/${recordSlug(work.id, label, codes)}`;
           const remember = (element: HTMLElement) => {
             const offset = element.getBoundingClientRect().top - (frame.current?.getBoundingClientRect().top ?? 0);
             save({ id: work.id, offset, limit });
@@ -483,6 +484,14 @@ function Gallery({ scroll, page, frame, works, ranking, codes, position, save, f
                 onBlur={() => focus("")}
                 onPointerUp={(e) => {
                   if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) remember(e.currentTarget);
+                }}
+                onClick={(e) => {
+                  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                  remember(e.currentTarget);
+                  if (articlePrimaryHref) {
+                    e.preventDefault();
+                    page.go(articlePrimaryHref);
+                  }
                 }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") remember(e.currentTarget);
@@ -708,7 +717,7 @@ export function WorksPage(page: PlazaProps) {
       {!reading ? (
         <Directory scroll={scroll} page={page} frame={frame} works={works} events={events} codes={codes} pending={pending} />
       ) : work ? (
-        <WorkReader page={page} work={work} event={event} onEvent={related} />
+        <WorkReader page={page} work={work} event={event} workPath={`/plaza/${sub}`} onEvent={related} />
       ) : pending ? (
         <SectionSkeleton variant="reader" label={title} />
       ) : (

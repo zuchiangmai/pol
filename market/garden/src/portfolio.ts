@@ -11,6 +11,7 @@ import {
   isManuscript,
   LIVE_GRACE_MS,
   type Manuscript,
+  titleSlug,
 } from "@pol/app-kit";
 import type { Ctx } from "./site-helpers.ts";
 
@@ -88,6 +89,7 @@ type Content =
 export interface PortfolioAccess {
   readonly read: (ref: string, page?: number, photo?: string) => Promise<Content | undefined>;
   readonly attend: (ref: string) => string | undefined;
+  readonly resolveArticleRoute?: (ref: string, lang?: string) => string | undefined;
 }
 export type WatchPortfolio = (owner: string, update: (data: Portfolio, access: PortfolioAccess) => void) => () => void;
 
@@ -334,6 +336,11 @@ function portfolioFromCollected(
     const title = text?.title || item.entry.name.trim();
     const lead = text?.lead?.trim() || item.source.about?.trim() || item.entry.about?.trim();
     const rawCover = item.source.cover ?? item.entry.cover;
+    const recapTitlePart = item.editorial ? titleSlug(title) : "";
+    const recapArchivePath =
+      item.editorial && item.source.code
+        ? `/archive/b/${recapTitlePart ? `${recapTitlePart}-${item.source.code}` : item.source.code}`
+        : undefined;
     const summary: Article = {
       id: refOf(item.source),
       kind: "article",
@@ -355,6 +362,7 @@ function portfolioFromCollected(
             },
           }
         : {}),
+      ...(recapArchivePath ? { archivePath: recapArchivePath } : {}),
       ...(!item.editorial && item.entry.articleSlug ? { articleSlug: item.entry.articleSlug } : {}),
       ...(!item.editorial && item.entry.archivePath ? { archivePath: item.entry.archivePath } : {}),
       ...(!item.editorial && item.entry.primaryPath ? { primaryPath: item.entry.primaryPath } : {}),
@@ -457,6 +465,7 @@ export function publicReader(
   const pending = new Map<string, Promise<Manuscript | undefined>>();
   let allowed = new Map<string, CreatorSource>();
   let attributions = new Map<string, ArticleAttribution>();
+  let articleRoutes = new Map<string, { readonly code: string; readonly lang: string; readonly route: string }>();
   let generation = 0;
   let last: string | undefined;
   const ensureEdition = async (source: ArticleSource): Promise<Manuscript | undefined> => {
@@ -476,6 +485,25 @@ export function publicReader(
     return text;
   };
   const access: PortfolioAccess = {
+    resolveArticleRoute(ref, requestedLang) {
+      const hit = articleRoutes.get(ref);
+      if (!hit) return undefined;
+      const want = requestedLang?.trim();
+      if (want && want !== hit.lang) {
+        const prefix = want.split("-")[0]?.toLowerCase() ?? "";
+        for (const candidate of articleRoutes.values()) {
+          if (candidate.code !== hit.code) continue;
+          if (candidate.lang === want) return candidate.route;
+        }
+        if (prefix) {
+          for (const candidate of articleRoutes.values()) {
+            if (candidate.code !== hit.code) continue;
+            if (candidate.lang.split("-")[0]?.toLowerCase() === prefix) return candidate.route;
+          }
+        }
+      }
+      return hit.route;
+    },
     attend(ref) {
       const source = allowed.get(ref);
       if (source?.kind !== "event" || !active(source)) return;
@@ -545,9 +573,17 @@ export function publicReader(
       const token = ++generation;
       allowed = new Map();
       attributions = new Map();
+      articleRoutes = new Map();
       const wanted = new Map<string, ArticleSource>();
       const eagerWanted = new Map<string, ArticleSource>();
       const recordListed: { readonly key: string; readonly cid: string }[] = [];
+      const rawRouteCandidates: Array<{
+        readonly ref: string;
+        readonly key: string;
+        readonly code: string;
+        readonly lang: string;
+        readonly route: string;
+      }> = [];
       const collected = index ? collectPortfolio(index, owner, options?.nameOf) : undefined;
       if (collected) {
         for (const ev of collected.events.values()) {
@@ -559,6 +595,18 @@ export function publicReader(
           allowed.set(ref, item.source);
           attributions.set(ref, item.attribution);
           wanted.set(key, item.source);
+          if (!item.editorial) {
+            const route = item.entry.primaryPath ?? item.entry.archivePath;
+            if (route) {
+              rawRouteCandidates.push({
+                ref,
+                key,
+                code: item.source.code,
+                lang: item.source.article.lang,
+                route,
+              });
+            }
+          }
           if (canListArticleFromRecord(item)) {
             recordListed.push({ key, cid: item.source.article.cid });
           } else {
@@ -575,6 +623,13 @@ export function publicReader(
           if (state === "pending" || state === "refused") unavailable.add(key);
         }
       }
+      const nextRoutes = new Map<string, { readonly code: string; readonly lang: string; readonly route: string }>();
+      for (const cand of rawRouteCandidates) {
+        if (!unavailable.has(cand.key)) {
+          nextRoutes.set(cand.ref, { code: cand.code, lang: cand.lang, route: cand.route });
+        }
+      }
+      articleRoutes = nextRoutes;
       const queue = [...eagerWanted].filter(([key]) => !editions.has(key));
       const send = () => {
         if (token !== generation) return;
@@ -601,6 +656,7 @@ export function publicReader(
       generation++;
       allowed.clear();
       attributions.clear();
+      articleRoutes.clear();
       editions.clear();
       pending.clear();
     },

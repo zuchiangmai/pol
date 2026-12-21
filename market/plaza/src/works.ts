@@ -1,5 +1,35 @@
-import { type ArchiveMaterialItem, archiveCreditsOf, type CreatorCredits, recapBlockId, translationLang } from "@pol/app-kit";
+import {
+  type ArchiveMaterialItem,
+  archiveCreditsOf,
+  type CityCreditScope,
+  type CreatorCredits,
+  type GardenSiteRouteInfo,
+  recapBlockId,
+  recordCodeMap,
+  resolveCanonicalArticleDid,
+  resolvePublicOriginalArticle,
+  SITE_NAME,
+  translationLang,
+} from "@pol/app-kit";
 import type { PlazaEdition, PlazaSlideSource, PlazaWork, PlazaWorkKind, PlazaWorkPhoto, ShowcaseEvent } from "./model.ts";
+
+declare module "./model.ts" {
+  interface PlazaWork {
+    readonly articleSlug?: string;
+    readonly archivePath?: string;
+    readonly primaryPath?: string;
+    readonly primaryHandle?: string;
+    readonly creatorHandles?: Readonly<Record<string, string>>;
+  }
+}
+
+export interface PlazaSiteRoutingContext {
+  readonly cityView?: CityCreditScope | undefined;
+  readonly resolveDid?: ((did: string) => string) | undefined;
+  readonly siteOfDid?: ((did: string) => GardenSiteRouteInfo | undefined) | undefined;
+  readonly handleOfDid?: ((did: string) => string | undefined) | undefined;
+  readonly blockCodes?: ReadonlyMap<string, string> | undefined;
+}
 
 type WorkKind = PlazaWorkKind;
 
@@ -137,10 +167,75 @@ export function asWork(item: WorkItem, articles: readonly WorkArticle[] = [], bl
   };
 }
 
-export function materialWorks(items: readonly ArchiveMaterialItem[], bound: ReadonlyMap<string, string>, city: string): PlazaWork[] {
+function collectWorkCreatorHandles(work: PlazaWork, routing?: PlazaSiteRoutingContext): Readonly<Record<string, string>> | undefined {
+  if (!routing) return undefined;
+  const creators = [...(work.creator ?? []), ...(work.editions?.flatMap((e) => e.creator ?? []) ?? [])];
+  if (!creators.length) return undefined;
+  const out: Record<string, string> = {};
+  let found = false;
+  for (const person of creators) {
+    const rawDid = person.did?.trim();
+    if (!rawDid) continue;
+    const canonical = resolveCanonicalArticleDid(rawDid, { city: routing.cityView, resolveDid: routing.resolveDid });
+    const rawHandle =
+      routing.handleOfDid?.(canonical) ??
+      routing.handleOfDid?.(rawDid) ??
+      routing.siteOfDid?.(canonical)?.handle ??
+      routing.siteOfDid?.(rawDid)?.handle;
+    const cleanHandle = rawHandle?.trim().toLowerCase() ?? "";
+    if (!SITE_NAME.test(cleanHandle)) continue;
+    out[rawDid] = cleanHandle;
+    out[canonical] = cleanHandle;
+    found = true;
+  }
+  return found ? out : undefined;
+}
+
+export function enrichPlazaWorkRouting(
+  work: PlazaWork,
+  item: ArchiveMaterialItem | undefined,
+  routing?: PlazaSiteRoutingContext,
+): PlazaWork {
+  const creatorHandles = collectWorkCreatorHandles(work, routing);
+  if (work.kind !== "article" || !item) {
+    return creatorHandles ? { ...work, creatorHandles } : work;
+  }
+  const resolved = resolvePublicOriginalArticle(item, {
+    city: routing?.cityView,
+    resolveDid: routing?.resolveDid,
+    siteOfDid: routing?.siteOfDid,
+    blockCodes: routing?.blockCodes,
+  });
+  if (!resolved) {
+    return creatorHandles ? { ...work, creatorHandles } : work;
+  }
+  return {
+    ...work,
+    articleSlug: resolved.articleSlug,
+    archivePath: resolved.archivePath,
+    primaryPath: resolved.primaryPath,
+    ...(resolved.primaryHandle ? { primaryHandle: resolved.primaryHandle } : {}),
+    ...(creatorHandles ? { creatorHandles } : {}),
+  };
+}
+
+export function materialWorks(
+  items: readonly ArchiveMaterialItem[],
+  bound: ReadonlyMap<string, string>,
+  city: string,
+  routing?: PlazaSiteRoutingContext,
+): PlazaWork[] {
   const photoByRef = new Map<string, PlazaWorkPhoto>();
   const photosByEvent = new Map<string, PlazaWorkPhoto[]>();
   const deckRefCounts = new Map<string, number>();
+  const blockCodes =
+    routing?.blockCodes ??
+    recordCodeMap(
+      items
+        .filter((m) => m.origin !== undefined || m.article !== undefined)
+        .map((m) => recapBlockId(m.origin?.blockRef ?? m.article?.workKey ?? m.ref)),
+    );
+  const sharedRouting: PlazaSiteRoutingContext | undefined = routing ? { ...routing, blockCodes } : { blockCodes };
 
   for (const item of items) {
     if (item.source !== "archive") continue;
@@ -181,7 +276,7 @@ export function materialWorks(items: readonly ArchiveMaterialItem[], bound: Read
     if (isMedia) {
       const eventRef = item.eventRef ?? bound.get(item.ref);
       const work = asWork(eventRef ? { ...item, eventRef } : item, [], recapBlockId(item.ref));
-      if (work) works.push(work);
+      if (work) works.push(enrichPlazaWorkRouting(work, undefined, sharedRouting));
       continue;
     }
 
@@ -239,7 +334,7 @@ export function materialWorks(items: readonly ArchiveMaterialItem[], bound: Read
       editions,
       blockId,
     );
-    if (work) works.push(work);
+    if (work) works.push(enrichPlazaWorkRouting(work, item, sharedRouting));
   }
   return works;
 }
