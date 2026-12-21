@@ -90,7 +90,7 @@ import {
 } from "./checkpoints.ts";
 import { CityAssigningEditor, stillAssigned } from "./city-editorial.ts";
 import { buildArchivePublishRecord, buildNoticePublishRecord, type CityRecordSigner, verifyLiveCityPass } from "./city-pass.ts";
-import { type CityWorkService, createCityWork } from "./city-work.ts";
+import { type CityWorkService, createCityWork, type EvidenceTurn, evidenceInstructions } from "./city-work.ts";
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { currentDelegation, type Delegation, delegatedUpdate, delegationInput, followDelegations, linkDelegation } from "./delegation.ts";
 import { editorialInstructions, editorialSkills, pressSkill, writingSkill } from "./editorial-skills.ts";
@@ -140,6 +140,7 @@ import {
   type AgentJobRow,
   type AgentStore,
   type DeliverableItem,
+  isEditorialJob,
   type PendingApproval,
   type PlanStepItem,
   teamComputerKey,
@@ -342,6 +343,7 @@ interface ApprovalWake {
 }
 
 interface TurnInput {
+  readonly evidence?: EvidenceTurn;
   readonly delegation?: Delegation;
   readonly admitted?: { input: SubmissionRecord; prior: SubmissionRecord[]; seq: number | undefined };
   receivedAt?: number;
@@ -675,8 +677,6 @@ function queueFor(queues: Map<string, PQueue>, key: string, concurrency = 1): PQ
 export class AgentRunner {
   readonly work: CityWorkService;
   readonly assigningEditor: CityAssigningEditor;
-  private readonly cityWorkSize: () => number;
-  private readonly cityWorkInference: ReturnType<typeof createCityWork>["inference"];
   private readonly city: string;
   private readonly store: AgentStore;
   private readonly storage?: Storage;
@@ -780,10 +780,9 @@ export class AgentRunner {
 
     const bootNow = this.now();
     this.store.recoverRunning(this.city, bootNow);
-    const work = createCityWork({
+    this.work = createCityWork({
       city: this.city,
       store: this.store,
-      meter: this.meter,
       ledger: this.ledger,
       isCoordinator: this.isCoordinator,
       now: this.now,
@@ -793,22 +792,29 @@ export class AgentRunner {
         this.assertCapacity(this.city);
         this.checkBudget(this.city);
       },
-      limits: () => ({
-        timeoutMs: this.turnWallTime(),
-        maxChars: readLive(this.limits.maxChars),
-        maxTokens: Math.min(2048, readLive(this.limits.defaultStepTokens), readLive(this.limits.maxTokensPerJob) || Infinity),
-      }),
-      schedule: (run) => this.withCapacity(this.city, run),
-      harness: () => this.ensureHarness(),
-      target: (slot) => this.resolveSlotTarget(slot),
+      maxChars: () => readLive(this.limits.maxChars),
+      submit: (job, evidence) =>
+        this.submit({
+          jobId: job.id,
+          payer: job.payer,
+          prompt: job.ask,
+          promptSeq: this.store.maxEventSeq(job.id),
+          isResume: false,
+          evidence,
+        }),
+      stop: (job) => this.cancelJob(job),
     });
-    this.work = work.service;
-    this.cityWorkSize = work.size;
-    this.cityWorkInference = work.inference;
-    this.onDispose(work.dispose);
+    const sweep = setInterval(() => this.store.expireReplies(this.city, this.now()), 3_600_000);
+    sweep.unref();
+    this.onDispose(() => clearInterval(sweep));
+    this.store.expireReplies(this.city, bootNow);
 
     let saved: Promise<HarnessInspection> | undefined;
     for (const job of this.store.listQueuedJobs(this.city, true)) {
+      if (job.dispatch?.kind === "evidence") {
+        this.cancelJob(job);
+        continue;
+      }
       if (job.retryAt > bootNow) {
         saved ??= this.store.runtime.harness.inspect(BACKGROUND_CONTEXT);
         this.scheduleRetry(job.id, job.retryAt, undefined, undefined, saved);
@@ -1128,8 +1134,8 @@ export class AgentRunner {
       ),
       ...Array.from(this.retries.values(), ({ input }) => input),
     ].filter((input) => input !== undefined);
-    const payerInFlight = admissions.filter((input) => input.payer === payer).length + (payer === this.city ? this.cityWorkSize() : 0);
-    const totalInFlight = admissions.length + this.cityWorkSize();
+    const payerInFlight = admissions.filter((input) => input.payer === payer).length;
+    const totalInFlight = admissions.length;
     const maxPerPersonQueue = Math.max(5, maxPerPerson * 5);
     const maxTotalQueue = Math.max(5, maxRunning * 5);
     if (payerInFlight >= maxPerPersonQueue || totalInFlight >= maxTotalQueue) {
@@ -1257,14 +1263,7 @@ export class AgentRunner {
 
   private requireTurnJob(payer: string, id: string) {
     const job = this.store.getJobInCity(this.city, id);
-    if (
-      job &&
-      payer === this.city &&
-      job.payer === this.city &&
-      job.owner !== this.city &&
-      job.bot &&
-      job.clientId?.startsWith("city-recap-")
-    ) {
+    if (job && payer === this.city && job.payer === this.city && job.owner !== this.city && job.bot && isEditorialJob(job)) {
       if (!this.editorialEnabled() || primaryEditor(this.store, this.city, job.owner) !== job.bot)
         throw new SvcFailure("deny", "Event assignment is no longer active.");
       return this.requireAccessible(job.asker, id);
@@ -1278,7 +1277,7 @@ export class AgentRunner {
 
   private requireAccessible(asker: string, jobId: string): AgentJobRow {
     const job = this.store.getJobInCity(this.city, jobId);
-    if (!job || !canAccessJob(this.city, asker, job.owner, this.isCoordinator)) {
+    if (!job || job.dispatch?.kind === "evidence" || !canAccessJob(this.city, asker, job.owner, this.isCoordinator)) {
       throw new SvcFailure("none", `no agent job ${jobId}`);
     }
     if (job.bot) requirePersonalBotOwner(this.city, asker, job.owner, this.isCoordinator);
@@ -1842,7 +1841,7 @@ export class AgentRunner {
               updatedAt: this.now(),
             });
         }
-        if (job.clientId?.startsWith("city-recap-")) await this.checkEditorialAssignment(job);
+        if (isEditorialJob(job)) await this.checkEditorialAssignment(job);
         return { text: ans.text, model: ans.model, tokens: ans.tokens, cut: ans.cut };
       },
       now: () => nowMs,
@@ -1908,7 +1907,7 @@ export class AgentRunner {
             const lease = this.active.get(jobId);
             await lease?.ready.promise;
             const job = this.store.getJob(jobId);
-            if (job?.clientId?.startsWith("city-recap-")) await this.checkEditorialAssignment(job);
+            if (isEditorialJob(job)) await this.checkEditorialAssignment(job);
             const pending = this.retries.get(jobId);
             const parkedRetry = job?.state === "queued" && pending && job.pendingTaskId === Number(api.taskId);
             if (!this.holdsResources(jobId, lease) && job?.state !== "waiting_approval" && !parkedRetry)
@@ -2414,8 +2413,6 @@ export class AgentRunner {
           })),
         resolveSlotForSession: (sessionId) => {
           if (!sessionId) return undefined;
-          const publicTask = this.cityWorkInference(sessionId);
-          if (publicTask) return publicTask.slot;
           const convNum = Number(sessionId);
           const jobId = Number.isFinite(convNum) ? this.convToJob.get(convNum) : sessionId.replace(/^child:\d+:/, "");
           const job = jobId ? this.store.getJob(jobId) : undefined;
@@ -2431,18 +2428,6 @@ export class AgentRunner {
           return routed || this.keys.key !== undefined;
         },
         invoke: async (req) => {
-          const publicTask = req.sessionId && this.cityWorkInference(req.sessionId);
-          if (publicTask) {
-            try {
-              const billing = publicTask.authorize();
-              this.assertEnabled();
-              this.checkBudget(this.city);
-              return await this.invokeRawModel(req, billing);
-            } catch (error) {
-              publicTask.failed(error);
-              throw error;
-            }
-          }
           const convNum = req.sessionId ? Number(req.sessionId) : Number.NaN;
           const jobId = Number.isFinite(convNum) ? this.convToJob.get(convNum) : req.sessionId?.replace(/^child:\d+:/, "");
           const lease = jobId ? this.active.get(jobId) : undefined;
@@ -2488,8 +2473,9 @@ export class AgentRunner {
         }),
         env: async (target) => {
           const jobId = this.convToJob.get(Number(target.conversationId));
-          if (!jobId || !this.getSandbox()) return undefined;
+          if (!jobId) return undefined;
           const queuedJob = this.store.getJob(jobId);
+          if (queuedJob?.dispatch?.kind === "evidence" || !this.getSandbox()) return undefined;
           const initialCtx = queuedJob ? this.resolveComputerContext(queuedJob) : undefined;
           return deferredExecutionEnv(
             jobId,
@@ -2795,7 +2781,13 @@ export class AgentRunner {
         return allowPersonalMemory ? out : scrubPrivateMemoryWireMessages(out);
       };
 
-      const purpose = agentChatPurpose({ messages, ...(req.tools ? { tools: req.tools } : {}), slot: req.slot });
+      const evidence = activeTurn?.source.evidence;
+      const brief = job?.dispatch?.kind === "evidence" ? job.dispatch : undefined;
+      const purpose = brief
+        ? brief.replyBot
+          ? "work-reply"
+          : "workflow"
+        : agentChatPurpose({ messages, ...(req.tools ? { tools: req.tools } : {}), slot: req.slot });
       const baseBilling =
         job && this.ledger
           ? agentBilling(
@@ -2804,14 +2796,16 @@ export class AgentRunner {
               purpose,
               job.taskId ?? job.id,
               String(job.stepsUsed + 1),
-              job.bot,
+              brief?.agentId ?? job.bot,
             )
           : undefined;
-      const firstBilling = baseBilling ? billingAttempt(baseBilling) : undefined;
+      const firstBilling = baseBilling
+        ? billingAttempt(brief?.budgetMicros !== undefined ? { ...baseBilling, taskLimitMicros: brief.budgetMicros } : baseBilling)
+        : undefined;
 
       const invoke = async (think: boolean, billing: typeof firstBilling) => {
         const timing = activeTurn?.timing;
-        const liveDraft = !privateCall && job?.replyMode !== "messages" && process.env.POL_AGENT_STREAM !== "0";
+        const liveDraft = !brief && !privateCall && job?.replyMode !== "messages" && process.env.POL_AGENT_STREAM !== "0";
         let draft = "";
         let visible = false;
         const sentMessages = modelMessages();
@@ -2850,12 +2844,49 @@ export class AgentRunner {
           },
         };
         try {
-          if (job?.clientId?.startsWith("city-recap-")) {
+          if (isEditorialJob(job)) {
             await this.checkEditorialAssignment(job);
             req.signal?.throwIfAborted();
           }
           activeTurn?.review?.check();
-          const rawAnswer = await this.invokeRawModel(input, billing, activeTurn?.turnRoutes);
+          if (brief) {
+            if (!job || !evidence || !billing || evidence.sent || !evidence.allowed())
+              throw new SvcFailure("deny", "This task is no longer authorized.");
+            this.assertEnabled();
+            evidence.sent = true;
+          }
+          const rawAnswer = await this.invokeRawModel(
+            brief && evidence
+              ? {
+                  messages: [
+                    { role: "system", content: evidenceInstructions(!!brief.replyBot) },
+                    { role: "user", content: evidence.prompt },
+                  ],
+                  user: jobId,
+                  slot: req.slot,
+                  think: false,
+                  maxTokens: Math.min(2048, input.maxTokens),
+                  timeoutMs: this.turnWallTime(),
+                  ...(req.signal ? { signal: req.signal } : {}),
+                }
+              : input,
+            billing,
+            activeTurn?.turnRoutes,
+          );
+          if (brief && evidence) {
+            if (rawAnswer.cut || rawAnswer.calls?.length || !rawAnswer.text.trim())
+              throw new SvcFailure("bad", "The answer is incomplete.");
+            if (brief.room) {
+              evidence.answer = rawAnswer.text;
+              return {
+                text: "Delivered.",
+                model: rawAnswer.model,
+                tokens: rawAnswer.tokens,
+                cut: false,
+                ...(rawAnswer.usage ? { usage: rawAnswer.usage } : {}),
+              };
+            }
+          }
           activeTurn?.touchActivity();
           return rawAnswer;
         } catch (error) {
@@ -4153,7 +4184,8 @@ export class AgentRunner {
         const msg = entry.model?.[0];
         if (!msg) continue;
         const current = this.store.getJob(activeTurn.jobId);
-        if (!current || current.conversationId !== conversation || current.city !== this.city) continue;
+        if (!current || current.dispatch?.kind === "evidence" || current.conversationId !== conversation || current.city !== this.city)
+          continue;
         if (msg?.role === "user" && entry.kind === "pol.user" && typeof entry.data === "string") {
           const uiLang = normalizeUiLang(entry.data);
           if (uiLang) this.store.updateJob(current.id, { uiLang, updatedAt: this.now() });
@@ -4233,6 +4265,13 @@ export class AgentRunner {
   }
 
   private conversationSettings(job: AgentJobRow, changedMaterials?: string): AgentChange {
+    if (job.dispatch?.kind === "evidence")
+      return {
+        model: this.resolveConversationModel(parseSlot(job.slot)),
+        instructions: evidenceInstructions(!!job.dispatch.replyBot),
+        tools: [],
+        maxTurns: 1,
+      };
     const tools = this.toolsForConversation(job);
     let instructions = this.buildJobSystemPrompt(job, changedMaterials);
     if (tools.some((tool) => tool.name === "message_user")) {
@@ -4804,6 +4843,7 @@ export class AgentRunner {
       owner,
       payer,
       ...(cleanUiLang ? { uiLang: cleanUiLang } : {}),
+      ...(sponsored ? { dispatch: { kind: "editorial", initiator: this.city } } : {}),
       digest,
       ...(replyMode === "messages" ? { replyMode } : {}),
       ...(cleanClientId !== undefined ? { clientId: cleanClientId } : {}),
@@ -5653,7 +5693,7 @@ export class AgentRunner {
     }
     const stopComp = this.resolveComputerContext(job);
     const cleanup: Promise<unknown>[] = [];
-    if (!stopComp.isTeam && !this.hasOtherActiveSessionUser(stopComp.sessionId, job.id)) {
+    if (job.dispatch?.kind !== "evidence" && !stopComp.isTeam && !this.hasOtherActiveSessionUser(stopComp.sessionId, job.id)) {
       this.liveSandboxSessions.delete(stopComp.sessionId);
       const close = this.getSandbox()?.closeSession?.(stopComp.sessionId);
       if (close) cleanup.push(close);
@@ -5728,7 +5768,7 @@ export class AgentRunner {
     readonly checkpoints: readonly CheckpointRecord[];
   } {
     const job = this.requireAccessible(asker, jobId);
-    if (job.clientId?.startsWith("city-recap-")) return { job: job.id, checkpoints: [] };
+    if (isEditorialJob(job)) return { job: job.id, checkpoints: [] };
     const stored = job.checkpoints.length > 0 ? job.checkpoints : this.checkpoints.list(this.city, job.owner, job.id);
     return { job: job.id, checkpoints: stored };
   }
@@ -5743,8 +5783,7 @@ export class AgentRunner {
   }> {
     this.assertEnabled();
     const stored = this.requireAccessible(asker, input.job);
-    if (stored.clientId?.startsWith("city-recap-"))
-      throw new SvcFailure("deny", "Edit the delivered draft in Post or start a personal request.");
+    if (isEditorialJob(stored)) throw new SvcFailure("deny", "Edit the delivered draft in Post or start a personal request.");
     const access = this.chatAccess(asker, stored, input);
     const job = access ? { ...stored, ...access } : stored;
     if (groupTurn(job.clientId)) throw new SvcFailure("deny", "Continue in the group.");
@@ -6041,6 +6080,15 @@ export class AgentRunner {
     const storedIntr = this.lastJobInterruptions.get(job.id);
     const reply = await this.replyAt(conv, settledAnswerId);
     const lastMsg = reply?.message;
+    if (job.dispatch?.kind === "evidence") {
+      const evidence = item.evidence;
+      if (!evidence?.allowed()) return void this.cancelJob(job);
+      const text = job.dispatch.room ? evidence.answer : lastMsg && extractAssistantText(lastMsg);
+      if (storedIntr || settled?.status !== "done" || lastMsg?.stopReason !== "stop" || !text?.trim() || this.isTurnStopped(activeTurn))
+        throw new SvcFailure("busy", "The assistant could not complete this task.");
+      this.store.finishJob(job.id, { state: "done", verified: true, steps: job.stepsUsed, tokens: job.tokensUsed }, this.now(), { text });
+      return;
+    }
     const interruption =
       unansweredReason === "turn_limit"
         ? new AgentInterruption("turn_steps", "step limit reached")
@@ -6171,7 +6219,7 @@ export class AgentRunner {
             if (this.shuttingDown || this.isTurnStopped(activeTurn) || this.active.get(jobId) !== activeTurn) return;
             const job = this.store.getJob(item.jobId);
             if (!job || (job.state !== "queued" && job.state !== "running")) return;
-            if (job.payer === this.city && job.clientId?.startsWith("city-recap-") && this.assigningEditor.paused()) {
+            if (job.payer === this.city && isEditorialJob(job) && this.assigningEditor.paused()) {
               const retryAt = this.now() + 60_000;
               this.store.updateJob(job.id, { state: "queued", retryAt, updatedAt: job.updatedAt });
               await this.scheduleRetry(job.id, retryAt, item);
@@ -6247,7 +6295,13 @@ export class AgentRunner {
 
   private async admitToPi(activeTurn: ResourceLease, job: AgentJobRow) {
     const item = activeTurn.source;
-    this.checkJobAccess(this.requireTurnJob(job.payer, job.id));
+    if (job.dispatch?.kind === "evidence") {
+      this.assertEnabled();
+      if (!item.evidence?.allowed()) {
+        this.cancelJob(job);
+        return;
+      }
+    } else this.checkJobAccess(this.requireTurnJob(job.payer, job.id));
 
     const peerWork = assignment(this.store, job);
     if (peerWork) {
@@ -6315,7 +6369,8 @@ export class AgentRunner {
     try {
       const current = this.store.getJob(job.id) ?? job;
       const compatibility =
-        !this.store.workspaceReferences || (Boolean(this.getSandbox()) && !this.enabledForBot(process.env.POL_AGENT_ON_DEMAND, current));
+        !item.evidence &&
+        (!this.store.workspaceReferences || (Boolean(this.getSandbox()) && !this.enabledForBot(process.env.POL_AGENT_ON_DEMAND, current)));
       const materials = Boolean(editorialRun);
       prepRes =
         materials || compatibility
@@ -6370,7 +6425,7 @@ export class AgentRunner {
         updatedAt: this.now(),
       });
     activeTurn.touchActivity();
-    const foreground = !job.queuedRoutine && !(item.bgTriggers ?? []).some((b) => b.kind === "routine");
+    const foreground = !item.evidence && !job.queuedRoutine && !(item.bgTriggers ?? []).some((b) => b.kind === "routine");
     let latestJob = this.store.getJob(job.id) ?? job;
     const turnAttachments = this.pendingBootstraps.get(job.id)?.turnAttachments;
     const resetTurnMeta = !item.isResume && !item.approvalWake && !changedMaterials && !item.recovered;
@@ -6544,6 +6599,11 @@ export class AgentRunner {
     if (this.isTurnStopped(activeTurn) || activeTurn.parked.signal.aborted) return;
     const current = this.store.getJob(job.id);
     if (current?.state === "waiting_approval" || current?.state === "stopped") return;
+    if (job.dispatch?.kind === "evidence") {
+      if (!item.evidence?.allowed()) return void this.cancelJob(job);
+      this.store.finishJob(job.id, { state: "failed", word: "busy", error: "The assistant could not complete this task." }, this.now());
+      return;
+    }
     if (err instanceof WaitingForMaterials && !activeTurn.controller.signal.aborted) {
       const at = this.now();
       this.store.transaction(() => {

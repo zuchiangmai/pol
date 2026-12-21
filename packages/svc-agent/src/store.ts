@@ -12,7 +12,7 @@ import { READ_TOOL_RESULT } from "rakazo-context";
 import { endDate, latestEndedDate, stampMemoryEntry, wallClock } from "rakazo-memory";
 import { type BotSkill, readBotSkill, skillCard } from "./bot-skills.ts";
 import type { CheckpointRecord } from "./checkpoints.ts";
-import { CityWorkStore } from "./city-work.ts";
+import { expiredReply } from "./city-work.ts";
 import { JobControls } from "./control.ts";
 import { delegationInput } from "./delegation.ts";
 import { draftEvidence, draftProgress } from "./draft-evidence.ts";
@@ -90,7 +90,22 @@ export interface CheckpointStateSnapshot {
   readonly workspaceUnavailable?: boolean;
 }
 
+type Dispatch =
+  | { readonly kind: "editorial"; readonly initiator: string }
+  | {
+      readonly kind: "evidence";
+      readonly agentId: string;
+      readonly room: boolean;
+      readonly replyBot?: string;
+      readonly budgetMicros?: number;
+    };
+
+export function isEditorialJob(job: AgentJobRow | undefined): job is AgentJobRow & { readonly bot: string } {
+  return !!job?.bot && (job.dispatch ? job.dispatch.kind === "editorial" : !!job.clientId?.startsWith("city-recap-"));
+}
+
 export interface AgentJobRow {
+  readonly dispatch?: Dispatch;
   readonly replyMode?: "chat" | "messages";
   readonly id: string;
   readonly city: string;
@@ -147,6 +162,7 @@ export interface AgentEventRow {
 }
 
 export interface CreateJobInput {
+  readonly dispatch?: Dispatch;
   readonly replyMode?: "chat" | "messages";
   readonly city: string;
   readonly uiLang?: string;
@@ -953,7 +969,6 @@ export function agentDbPath(root: string): string {
 export class AgentStore {
   readonly root: string | undefined;
   readonly rosters: RosterStore;
-  readonly cityWork: CityWorkStore;
   readonly studies: StudyStore;
   readonly turnEnvelopes: TurnEnvelopeStore;
   readonly im: ImStore;
@@ -1126,7 +1141,6 @@ export class AgentStore {
     }
 
     this.rosters = new RosterStore(this.db, this);
-    this.cityWork = new CityWorkStore(this.db);
     this.studies = new StudyStore(this.db, this);
     this.turnEnvelopes = new TurnEnvelopeStore(this.controls, this);
     this.im = new ImStore(this.db, this);
@@ -1227,7 +1241,11 @@ export class AgentStore {
         .jobs(city)
         .filter(
           (job) =>
-            job.owner === ownerDid && (!cleanBot || job.bot === cleanBot) && (includeBots || !job.bot) && !job.clientId?.startsWith("dmr_"),
+            job.dispatch?.kind !== "evidence" &&
+            job.owner === ownerDid &&
+            (!cleanBot || job.bot === cleanBot) &&
+            (includeBots || !job.bot) &&
+            !job.clientId?.startsWith("dmr_"),
         )
         .sort((a, b) => b.updatedAt - a.updatedAt || b.id.localeCompare(a.id))
         .slice(0, limit < 0 ? undefined : limit),
@@ -1470,14 +1488,7 @@ export class AgentStore {
   editorialAssignments(city: string, since: number) {
     const result = [];
     for (const job of this.controls.jobs(city)) {
-      if (
-        job.createdAt < since ||
-        job.payer !== city ||
-        job.owner === city ||
-        job.owner !== job.asker ||
-        !job.bot ||
-        !job.clientId?.startsWith("city-recap-")
-      )
+      if (job.createdAt < since || job.payer !== city || job.owner === city || job.owner !== job.asker || !job.bot || !isEditorialJob(job))
         continue;
       const trigger = asObject(JSON.parse(this.recapTrigger(job.id) ?? "null"));
       if (trigger?.cityEditorial !== true || trigger.manual !== false) continue;
@@ -1648,6 +1659,13 @@ export class AgentStore {
       state.job = job;
       if (patch.state) this.changedJobs.add(id);
     });
+  }
+
+  expireReplies(city: string, now: number) {
+    if (!this.db.isOpen) return;
+    for (const job of this.controls.jobs(city)) {
+      if (job.text && expiredReply(job, now)) this.updateJob(job.id, { text: null, updatedAt: job.updatedAt });
+    }
   }
 
   recoverRunning(city: string, at: number): string[] {

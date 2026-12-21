@@ -69,7 +69,7 @@ import {
   parseProxyTokens,
   type SandboxBackend,
 } from "./sandbox.ts";
-import { type AgentMemoryRow, type AgentRoutineRow, AgentStore, agentDbPath } from "./store.ts";
+import { type AgentMemoryRow, type AgentRoutineRow, AgentStore, agentDbPath, isEditorialJob } from "./store.ts";
 import { studyScope } from "./study.ts";
 import {
   createBuiltinTools,
@@ -469,7 +469,7 @@ export function agentProvider(opts: AgentProviderOptions): {
     const direct = job.asker === asker && job.holder === undefined && job.cap === undefined && !delegated;
     const chat =
       job.bot && job.owner === asker && events.some((ev) => ev.kind === "user") && !opts.store.hasBackgroundOrigin(job.id, through);
-    const assigned = job.clientId?.startsWith("city-recap-");
+    const assigned = isEditorialJob(job);
     const source = assigned || job.deliverables.length ? opts.store.recap(job.id, through) : undefined;
     const wait = assigned && !source ? asObject(JSON.parse(opts.store.recapTrigger(job.id, through) ?? "null"))?.waitingFor : undefined;
     const event = source?.event ?? (RecapWait.is(wait) ? wait.event : undefined);
@@ -672,7 +672,7 @@ export function agentProvider(opts: AgentProviderOptions): {
               tokens: j.tokensUsed,
               ...(j.model !== undefined ? { model: j.model } : {}),
               deliverableCount: j.deliverables.length,
-              checkpointCount: j.clientId?.startsWith("city-recap-") ? 0 : j.checkpoints.length,
+              checkpointCount: isEditorialJob(j) ? 0 : j.checkpoints.length,
               createdAt: j.createdAt,
               updatedAt: j.updatedAt,
             })),

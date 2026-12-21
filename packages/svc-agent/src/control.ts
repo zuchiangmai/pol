@@ -290,6 +290,15 @@ export class JobControls {
             mark.run(legacy.job.city);
           }
         }
+        if (migrated) {
+          for (const { record } of (await harness.inspect(ctx)).tasks) {
+            if (record.kind !== "pol.city-work") continue;
+            const job = asObject(record.input)?.job;
+            if (typeof job !== "string" || records.get(job)?.state.job?.dispatch?.kind !== "evidence")
+              throw new Error("Unbound legacy workflow task.");
+            await harness.abortTask(record.id, ctx);
+          }
+        }
         owner.flush();
         await owner.persist();
         dropLegacyJobs(db);

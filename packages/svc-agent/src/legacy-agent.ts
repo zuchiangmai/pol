@@ -5,6 +5,7 @@ import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import type { Storage } from "@earendil-works/pi-durable";
 import { arr, compile, int, obj, oneOf, opt, str, type Validator } from "@earendil-works/pi-schema";
 import { AI_SUB_CAPABILITIES, asObject, isAiCapabilityProfileId } from "@pol/svc-kit";
+import { workKey } from "./city-work.ts";
 import { isTextRef } from "./ledger.ts";
 import { AGENT_ROLE_IDS } from "./roles.ts";
 import { type AgentEventRow, type AgentJobRow, type CheckpointStateSnapshot, parsePending } from "./store.ts";
@@ -22,7 +23,7 @@ interface LegacyJob {
 }
 
 const children = ["agent_events", "agent_checkpoint_states", "agent_client_requests", "agent_pending_bot_restores", "agent_turn_envelopes"];
-const tables = [...children, "agent_jobs"];
+const tables = [...children, "agent_jobs", "agent_city_work"];
 const positive = int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER });
 const nonNegative = compile(int({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }));
 const text = compile(str());
@@ -224,6 +225,65 @@ export function* readLegacyJobs(db: DatabaseSync): Generator<LegacyJob> {
     const orphan = present.has("agent_jobs") ? "where not exists (select 1 from main.agent_jobs j where j.id=e.job_id)" : "";
     if (db.prepare(`select 1 from main.${table} e ${orphan} limit 1`).get()) throw new Error(`Orphan records in ${table}.`);
   }
+  if (present.has("agent_city_work")) {
+    for (const row of db.prepare("select * from main.agent_city_work order by job").iterate()) {
+      const city = checked(text, row.city);
+      const at = checked(nonNegative, row.updated);
+      const status = checked(state, row.state);
+      if (status === "waiting_approval") throw new Error("Unexpected workflow approval.");
+      const interrupted = status === "queued" || status === "running";
+      const tokens = checked(nonNegative, row.tokens);
+      const replyBot = row.bot == null ? undefined : checked(text, row.bot);
+      yield {
+        job: {
+          id: checked(text, row.job),
+          city,
+          owner: city,
+          payer: city,
+          asker: city,
+          role: "general",
+          clientId: workKey(checked(text, row.request)),
+          clientDigest: checked(text, row.digest),
+          taskId: checked(text, row.task),
+          dispatch: {
+            kind: "evidence",
+            agentId: checked(text, row.agent),
+            room: !!(row.in_room || replyBot),
+            ...(replyBot ? { replyBot } : {}),
+          },
+          ask: "",
+          slot: replyBot ? "assistant" : "operations",
+          think: false,
+          maxSteps: 1,
+          state: interrupted ? "stopped" : status,
+          text: checked(text, row.text),
+          ...(interrupted
+            ? { stopReason: "Interrupted. Check billing before retrying." }
+            : row.error == null
+              ? {}
+              : { error: checked(text, row.error) }),
+          tokensUsed: tokens,
+          stepsUsed: tokens ? 1 : 0,
+          turnStartSteps: 0,
+          turnStartTokens: 0,
+          capacityAttempts: 0,
+          retryAt: 0,
+          queuedRoutine: false,
+          submittedEventSeq: 0,
+          createdAt: at,
+          updatedAt: at,
+          plan: [],
+          deliverables: [],
+          checkpoints: [],
+        },
+        events: [],
+        clients: [],
+        checkpoints: [],
+        approvalSeq: 0,
+        restoreSeq: 0,
+      };
+    }
+  }
   if (!present.has("agent_jobs")) return;
   const entries =
     present.has("agent_events") && db.prepare("select seq,kind,payload_json as data,at from main.agent_events where job_id=? order by seq");
@@ -304,14 +364,16 @@ export function dropLegacyJobs(db: DatabaseSync): void {
 
 export async function backupLegacyJobs(path: string, host: DatabaseSync, storage: Storage) {
   if (path === ":memory:") return;
+  const work = host.prepare("select 1 from main.sqlite_schema where type='table' and lower(name)='agent_city_work'").get();
   const legacy = host.prepare("select 1 from main.sqlite_schema where type='table' and lower(name)='agent_jobs'").get();
   if (
+    !work &&
     !legacy &&
     !(await storage.scanDocuments({ scope: { kind: "session" }, kind: "pol.job", at: "current" }, 1, undefined, ctx)).items.length
   )
     return;
   const parent = join(dirname(path), "migrations");
-  const directory = join(parent, "pi-native-v1");
+  const directory = join(parent, work ? "workflow-jobs-v1" : "pi-native-v1");
   const check = (file: string) => {
     using snapshot = new DatabaseSync(file, { readOnly: true });
     if (

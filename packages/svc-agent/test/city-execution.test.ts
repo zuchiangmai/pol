@@ -1,7 +1,9 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { hashCommandInput } from "@pol/app-kit";
 import { KeyState, memoryLimits, Quota, QuotaLedger } from "@pol/svc-kit";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
@@ -87,6 +89,7 @@ async function fixture(reply?: (req: AgentChatRequest) => Promise<string>) {
   });
   return {
     ...current,
+    dir,
     expire: () => {
       clock += 30 * 86_400_000;
     },
@@ -117,6 +120,9 @@ test("one city-paid attempt survives reloading without a second charge or a pers
   expect(() => f.service.submit({ ...work, prompt: "Replaced" })).toThrow();
   await f.runner.drain();
   const result = f.service.get(work.requestId);
+  const saved = f.store.getJob(ticket.job);
+  expect(saved).toMatchObject({ owner: city, payer: city, taskId: ticket.task, state: "done", submittedEventSeq: 1 });
+  expect(saved?.conversationId).toBe(await f.store.homeConversation(ticket.job));
   expect(result).toMatchObject({
     job: ticket.job,
     task: ticket.task,
@@ -247,13 +253,15 @@ test("stop prevents late delivery and leaves unsettled costs visible", async () 
   const ticket = f.service.submit(work);
   await vi.waitFor(() => expect(f.chat).toHaveBeenCalledTimes(1));
   const { tasks } = await f.store.runtime.harness.inspect(BACKGROUND_CONTEXT);
-  const task = tasks.find(({ record }) => record.kind === "pol.city-work");
+  const running = f.store.getJob(ticket.job);
   expect(f.service.get(work.requestId)?.held).toBeGreaterThan(0);
   expect(f.service.stop(work.requestId)?.state).toBe("stopped");
   expect(f.chat.mock.calls[0]?.[0].signal?.aborted).toBe(true);
   gate.resolve("Too late");
   await f.runner.drain();
-  expect(task?.record.input).toEqual({ job: ticket.job });
+  expect(running?.state).toBe("running");
+  expect(running?.conversationId).toBeDefined();
+  expect(tasks.some(({ record }) => record.kind === "pol.city-work")).toBe(false);
   expect(f.chat.mock.calls[0]?.[0].slot).toBe("operations");
   expect(f.service.submit(work)).toMatchObject({ state: "stopped", text: "", unresolved: 1 });
   expect(f.service.get(work.requestId)?.pending).toBeGreaterThan(0);
@@ -296,4 +304,27 @@ test("public agent follow-ups expire from the receipt store without erasing char
   const next = await f.restart();
   expect(next.service.get(follow.requestId)).toMatchObject({ text: "", spent: 126 });
   expect(next.service.get(work.requestId)?.text).toBe("Page 7.");
+});
+
+test("an upgrade imports the original work IDs without executing or charging an interrupted attempt", async () => {
+  const f = await fixture();
+  const host = new DatabaseSync(agentDbPath(f.dir));
+  try {
+    host.exec(
+      "create table agent_city_work(city text, request text, digest text, agent text, bot text, job text, task text, state text, text text, error text, tokens integer, updated integer)",
+    );
+    const add = host.prepare("insert into agent_city_work values (?,?,?,?,?,?,?,?,?,?,?,?)");
+    const digest = hashCommandInput({ agentId: work.agentId, prompt: work.prompt, budgetMicros: work.budgetMicros, route: undefined });
+    add.run(city, work.requestId, digest, work.agentId, null, "ag_old", "tsk_old", "done", "Verified.", null, 80, Date.now());
+    add.run(city, "interrupted", "digest", work.agentId, null, "ag_lost", "tsk_lost", "running", "", null, 0, Date.now());
+    const next = await f.restart();
+    expect(next.service.submit(work)).toMatchObject({ job: "ag_old", task: "tsk_old", state: "done", text: "Verified.", tokens: 80 });
+    expect(next.service.get("interrupted")).toMatchObject({ job: "ag_lost", task: "tsk_lost", state: "stopped" });
+    expect(next.store.getJob("ag_old")?.dispatch).toMatchObject({ kind: "evidence" });
+    expect(host.prepare("select 1 from sqlite_schema where name='agent_city_work'").get()).toBeUndefined();
+    expect((await f.restart()).service.get(work.requestId)?.job).toBe("ag_old");
+    expect(f.chat).not.toHaveBeenCalled();
+  } finally {
+    host.close();
+  }
 });
