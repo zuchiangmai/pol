@@ -1712,7 +1712,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     );
     const ok = await copyRichClipboard({
       html: exportPromise.then((r) => r.html),
-      plainText: exportPromise.then((r) => r.markdown),
+      plainText: exportPromise.then((r) => r.plainText),
     });
     if (ok) {
       flashCopied("substack-html");

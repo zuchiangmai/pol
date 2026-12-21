@@ -21,11 +21,13 @@ import {
   type ManuscriptPara,
   Materials,
   newKey,
+  normalizeManuscriptInline,
   RECAP_SUBTITLE_MAX,
   type RecapSource,
   type RecordType,
   recapArticles,
   recapBlockId,
+  recapBoldHtml,
   recapSource,
   record,
   s,
@@ -298,10 +300,12 @@ function buildArticleDraft(
   if (preview.kind === "post_article") {
     const blocks = preview.blocks.map((b, idx) => {
       const isRoomPhoto = isRecap && b.kind === "image" && !b.slide;
+      const html = b.text && recapBoldHtml(b.text, b.marks);
       return {
         id: newKey(now + idx + 1, `blk${idx}`).slice(0, 64),
         kind: b.kind,
         ...(b.text !== undefined ? { text: b.text.slice(0, 5000) } : {}),
+        ...(html ? { html } : {}),
         ...(b.level !== undefined ? { level: b.level } : {}),
         ...(b.cite !== undefined ? { cite: b.cite.slice(0, 200) } : {}),
         ...(!isRoomPhoto && b.caption !== undefined ? { caption: b.caption.slice(0, 400) } : {}),
@@ -438,7 +442,7 @@ interface StandalonePostArticleSpec {
   readonly sections: readonly {
     readonly title: string;
     readonly paragraphs: readonly (
-      | { readonly kind?: "sub" | "quote"; readonly text: string; readonly cite?: string }
+      | { readonly kind?: "sub" | "quote"; readonly text: string; readonly marks?: ManuscriptPara["marks"]; readonly cite?: string }
       | { readonly kind: "figure"; readonly text: string; readonly imageIndex: number; readonly alt?: string }
     )[];
   }[];
@@ -477,13 +481,14 @@ function standalonePostArticleOf(deliverable: DemosDeliverable): StandalonePostA
     return idx;
   };
   type DraftPara =
-    | { kind?: "sub" | "quote"; text: string; cite?: string }
+    | { kind?: "sub" | "quote"; text: string; marks?: ManuscriptPara["marks"]; cite?: string }
     | { kind: "figure"; text: string; imageIndex: number; alt?: string };
   const sections: { title: string; paragraphs: DraftPara[] }[] = [];
   const isSourceUrl = (value: string | undefined) => /^https?:\/\/\S+$/iu.test(value?.trim() ?? "");
   for (const [idx, block] of preview.blocks.entries()) {
     if (block.kind === "divider") continue;
-    const text = block.text?.trim().replace(/\s+/gu, " ");
+    const inline = normalizeManuscriptInline(block.text ?? "", block.marks);
+    const text = inline.text;
     if (text && text.length > 4000) return undefined;
     if (block.kind === "image") {
       if (!block.blob) return undefined;
@@ -510,6 +515,7 @@ function standalonePostArticleOf(deliverable: DemosDeliverable): StandalonePostA
     }
     if (
       !lead &&
+      !inline.marks &&
       block.kind === "paragraph" &&
       text &&
       !isSourceUrl(text) &&
@@ -544,7 +550,7 @@ function standalonePostArticleOf(deliverable: DemosDeliverable): StandalonePostA
       const cite = block.cite?.trim().replace(/\s+/gu, " ").slice(0, 200);
       section.paragraphs.push({ kind: "quote", text, ...(cite ? { cite } : {}) });
     } else {
-      section.paragraphs.push({ text });
+      section.paragraphs.push(inline);
     }
   }
   if (!sections.length || sections.some((sec) => !sec.paragraphs.some((p) => p.kind !== "figure"))) return undefined;
@@ -880,6 +886,7 @@ async function buildStandalonePostArticleTargets(opts: {
         t: 0,
         text: p.text,
         ...(p.kind ? { kind: p.kind } : {}),
+        ...(p.marks ? { marks: p.marks } : {}),
         ...(p.cite ? { cite: p.cite } : {}),
       };
     }),

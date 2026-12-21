@@ -177,16 +177,18 @@ export function createJobInputs(host: InputHost) {
       ) {
         throw new AgentInterruption("materials", "The event changed. Start a new draft to keep your previous work separate.");
       }
-      const duplicate = host.store
-        .recapHistory(host.city, job.owner)
-        .some(
-          (h) =>
-            h.job !== job.id &&
-            h.id === next.id &&
-            h.state !== "failed" &&
-            h.state !== "stopped" &&
-            !siblingEdition(trigger, host.store.recapTrigger(h.job)),
-        );
+      const duplicate =
+        !(payload?.manual === true && article?.keepOriginal) &&
+        host.store
+          .recapHistory(host.city, job.owner)
+          .some(
+            (h) =>
+              h.job !== job.id &&
+              h.id === next.id &&
+              h.state !== "failed" &&
+              h.state !== "stopped" &&
+              !siblingEdition(trigger, host.store.recapTrigger(h.job)),
+          );
       if (duplicate) throw new AgentInterruption("materials", "Another draft already uses the updated event materials.");
       const retired: string[] = [];
       for (const path of host.attachments.listFiles(job.id)) {

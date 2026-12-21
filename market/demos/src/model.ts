@@ -3,10 +3,14 @@ import {
   type AppCommandSummary,
   type ArchiveTextKind,
   isArchiveText,
+  isRecapBold,
+  type ManuscriptPara,
   type Model,
+  manuscriptInlineMarkdown,
   manuscriptSubtitle,
   normalizeArticleLang,
   type RecapSource,
+  recapBoldHtml,
   recapSource,
   type Source,
 } from "@pol/app-kit";
@@ -699,6 +703,7 @@ interface DemosArticlePreviewBlock {
   readonly id: string;
   readonly kind: "heading" | "paragraph" | "quote" | "image" | "divider";
   readonly text?: string;
+  readonly marks?: ManuscriptPara["marks"];
   readonly richBlocks?: readonly DemosRichBlockNode[];
   readonly level?: 2 | 3;
   readonly cite?: string;
@@ -1059,7 +1064,7 @@ export function deliverableToMarkdown(
         const label = isRoomPhoto ? "" : (block.caption ?? block.blob.alt ?? preview.title);
         parts.push(`![${label}](${blobUrlOf(block.blob.cid)})`);
       } else if (block.text) {
-        parts.push(block.text);
+        parts.push(block.marks ? manuscriptInlineMarkdown({ text: block.text, marks: block.marks }) : block.text);
       }
     }
     return parts.join("\n\n");
@@ -1193,9 +1198,11 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
           continue;
         }
         if (kind === "heading" || kind === "paragraph" || kind === "quote") {
-          const rawHtml = typeof item.html === "string" && item.html.trim() ? item.html.trim() : undefined;
+          const rawText = typeof item.text === "string" ? item.text : "";
+          const marks = kind === "paragraph" && isRecapBold(rawText, item.marks) ? item.marks : undefined;
+          const explicitText = marks ? rawText : rawText.trim();
+          const rawHtml = recapBoldHtml(rawText, marks) ?? (typeof item.html === "string" ? item.html.trim() : undefined);
           const richBlocks = rawHtml ? sanitizeRichHtmlBlocks(rawHtml) : undefined;
-          const explicitText = typeof item.text === "string" ? item.text.trim() : "";
           const text = explicitText || (richBlocks && richBlocks.length > 0 ? richBlocksToPlainText(richBlocks) : "");
           if (!text && (!richBlocks || richBlocks.length === 0)) continue;
           const level = item.level === 3 ? 3 : 2;
@@ -1204,6 +1211,7 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
             id: `${d.id}-b-${blocks.length}`,
             kind,
             ...(text ? { text } : {}),
+            ...(marks ? { marks } : {}),
             ...(richBlocks && richBlocks.length > 0 ? { richBlocks } : {}),
             ...(kind === "heading" ? { level } : {}),
             ...(kind === "quote" && cite ? { cite } : {}),

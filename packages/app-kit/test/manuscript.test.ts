@@ -6,6 +6,8 @@ import {
   isManuscript,
   manuscriptMarkdown,
   manuscriptProblems,
+  normalizeManuscriptInline,
+  parseManuscriptInline,
   publicationBlocks,
   publicationBody,
   readDeckArticle,
@@ -212,4 +214,97 @@ test("a directly referenced figure keeps its CID when a Recap is edited", () => 
     cid: "bafytestimage",
     text: "Mean temperature",
   });
+});
+
+test("Archive keeps literal stars, expressions and escaped emphasis when an editor reopens a Recap", () => {
+  const literal = String.raw`2**3 + 4**2, x**y**z, \**literal**, ***word***, ** unpaired, **end`;
+  const article = compileManuscript(`# Data\nIntro\n## Results\n${literal}\n🌱 先看**条件**再看 **A < B**。`);
+  if (!article) throw new Error("No article");
+  expect(article.sections[0]?.paragraphs).toEqual([
+    { t: 0, text: literal },
+    {
+      t: 0,
+      text: "🌱 先看条件再看 A < B。",
+      marks: [
+        [5, 7],
+        [10, 15],
+      ],
+    },
+  ]);
+  expect(compileManuscript(manuscriptMarkdown(article))).toEqual(article);
+  expect(publicationBlocks(article).at(-1)?.html).toBe("🌱 先看<strong>条件</strong>再看 <strong>A &lt; B</strong>。");
+});
+
+test("stored emphasis follows the same words after whitespace normalization", () => {
+  const text = "  🌱   Test\t  case \n对照   ";
+  const article = cleanManuscript({
+    sections: [
+      {
+        paragraphs: [
+          {
+            text,
+            marks: [
+              [text.indexOf("Test"), text.indexOf("case") + 4],
+              [text.indexOf("对照"), text.length],
+            ],
+          },
+        ],
+      },
+    ],
+  });
+  expect(article?.sections[0]?.paragraphs).toEqual([
+    {
+      t: 0,
+      text: "🌱 Test case 对照",
+      marks: [
+        [3, 12],
+        [13, 15],
+      ],
+    },
+  ]);
+});
+
+test("Press input preserves whitespace and translates UTF-16 offsets only on normalization", () => {
+  const raw = " 🌱 \t**第一**  和 **second   choice**.  ";
+  const { text, marks } = parseManuscriptInline(raw);
+  expect(text).toBe(" 🌱 \t第一  和 second   choice.  ");
+  expect(marks?.map(([start, end]) => text.slice(start, end))).toEqual(["第一", "second   choice"]);
+  const normalized = normalizeManuscriptInline(text, marks);
+  expect(normalized.text).toBe("🌱 第一 和 second choice.");
+  expect(normalized.marks?.map(([start, end]) => normalized.text.slice(start, end))).toEqual(["第一", "second choice"]);
+  expect(parseManuscriptInline("A **two\nlines**.")).toEqual({ text: "A **two\nlines**." });
+});
+
+test("adjacent emphasis merges without bisecting a surrogate or duplicating invalid ranges", () => {
+  const article = cleanManuscript({
+    sections: [
+      {
+        paragraphs: [
+          {
+            text: "🌱 two words",
+            marks: [
+              [0, 1],
+              [1, 3],
+              [2.5, 4],
+              [3, 4],
+              [3, 6],
+              [4, 6],
+              [7, 12],
+              [8, 13],
+            ],
+          },
+        ],
+      },
+    ],
+  });
+  expect(article?.sections[0]?.paragraphs).toEqual([
+    {
+      t: 0,
+      text: "🌱 two words",
+      marks: [
+        [3, 6],
+        [7, 12],
+      ],
+    },
+  ]);
 });

@@ -343,3 +343,16 @@ test("a truncated translation cannot be cached or delivered even when it contain
   expect(next).toEqual([]);
   expect(requests).toHaveLength(1);
 });
+
+test("article translation keeps emphasis instructions out of transcript requests", async () => {
+  const { work, requests, success, composer } = venueChatFixture();
+  const lines = [{ t: 0, d: 1000, sp: "1", text: "**Only** here." }];
+  const text = "**仅在**这里。";
+  success("article", { segs: [{ t: 0, text }] });
+  success("captions", { segs: [{ t: 0, text: "仅在这里。" }] });
+  expect(await composer.translate(lines, "zh-Hans", { work, article: true })).toMatchObject([{ t: 0, text }]);
+  await composer.translate(lines, "zh-Hans", { work });
+  expect(requests).toHaveLength(2);
+  expect(requests[0]).toContain("**bold**");
+  expect(requests[1]).not.toContain("**bold**");
+});

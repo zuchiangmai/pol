@@ -34,7 +34,7 @@ ZH_DUMMY_VERB_RE = re.compile(r"(?:进行|加以|予以)(?:探讨|讨论|说明|
 ZH_FORMULA_RE = re.compile(r"(?:综上所述|总而言之|值得一提的是|值得注意的是|不言而喻)")
 ZH_CONNECTIVE_OPENER_RE = re.compile(r"^(?:此外|与此同时|另一方面|不仅如此|由此可见)[，,]")
 NON_CODE_BACKTICK_RE = re.compile(r"`(?:N\s*=\s*[\d,]+|[A-Z]{2,6}(?:-\d{1,3})?|\d+(?:\.\d+)?\s*(?:mg|g|mcg|IU|ng/ml|%|h|ms|nm))`")
-SENTENCE_SPLIT_RE = re.compile(r"[。！？.!?]+")
+SENTENCE_SPLIT_RE = re.compile(r"[。！？!?]+|(?<!\d)\.+|\.+(?!\d)")
 
 
 def extract_document(path: Path):
@@ -153,7 +153,7 @@ def scan(path: Path):
         if re.match(r"^(?:[-*+]|\d+\.)\s+", p):
             continue
         for s in SENTENCE_SPLIT_RE.split(p):
-            s_clean = s.strip()
+            s_clean = s.replace("**", "").strip()
             if len(s_clean) >= 4:
                 sent_lengths.append(len(s_clean))
 

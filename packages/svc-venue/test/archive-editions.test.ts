@@ -511,6 +511,9 @@ describe("Decision 0212 svc-venue 14-language editions, 0-LLM zh-Hant, gap repai
       contributor: [{ name: "Desk", roleName: "Editor" }],
     });
     expect(hantJson?.subtitle).toContain("簡體譯文（標籤與數據）");
+    const paragraph = hantJson?.sections[0]?.paragraphs[0];
+    expect(paragraph?.text).not.toContain("**");
+    expect(paragraph?.marks?.map(([start, end]) => paragraph.text.slice(start, end))).toEqual(["Chronic suppression"]);
     expect(hantJson?.sections[0]?.paragraphs[1]).toMatchObject({
       kind: "figure",
       slide: 1,

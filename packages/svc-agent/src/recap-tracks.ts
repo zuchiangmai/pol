@@ -19,12 +19,14 @@ const LanguageRequest = s.object({
   language: s.text(35),
   subtitleLanguages: s.array(s.text(35), 8),
   existingArticle: s.optional(s.boolean()),
+  keepOriginal: s.optional(s.boolean()),
   allowTranscriptOnly: s.optional(s.boolean()),
   useOpening: s.optional(s.boolean()),
   articleStyles: s.optional(articleStyles),
 });
 const Trigger = s.object({ manual: s.boolean(), article: LanguageRequest });
 const Request = s.object({
+  keepOriginal: s.optional(s.boolean()),
   allowTranscriptOnly: s.optional(s.boolean()),
   brief: s.text(3000),
   language: s.text(35),
@@ -59,6 +61,7 @@ export function articleRequest(input: unknown) {
   if (!Request.is(input)) throw new Error("Provide a brief, one article language and optional subtitle languages.");
   return {
     brief: input.brief,
+    ...(input.keepOriginal ? { keepOriginal: true } : {}),
     allowTranscriptOnly: input.allowTranscriptOnly === true,
     language: language(input.language),
     subtitleLanguages: [...new Set(input.subtitleLanguages?.map(language))],

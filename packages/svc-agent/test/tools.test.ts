@@ -211,6 +211,11 @@ test("the article brief controls presentation without changing the shared skills
     expect(prompt).toContain("Never submit an empty or raw manuscript shell");
     expect(prompt).toContain("No public actions");
   }
+  const recap = editorialSkills.find((skill) => skill.name === "event-recap");
+  for (const prompt of [recap?.steps.join(" "), editorialInstructions(true), editorialInstructions(false, "zh-Hans")]) {
+    expect(prompt).toContain("Keep a lone image inline");
+    expect(prompt).toContain("cover:true");
+  }
   expect(JSON.stringify(editorialSkills)).toBe(before);
 });
 
@@ -321,7 +326,7 @@ test.each([
       expect(existsSync(join(workspace, "bots", "content", BOT_SKILL_DIR, "event-recap", "SKILL.md"))).toBe(false);
       expect(existsSync(join(workspace, "bots", "content", BOT_SKILL_DIR, "post-distribution", "SKILL.md"))).toBe(false);
       const guide = readFileSync(join(workspace, "bots", "content", BOT_SKILL_DIR, "press", "SKILL.md"), "utf8");
-      expect(guide).toContain("Spoken-clear lab-notebook prose");
+      expect(guide).toContain("/opt/pol-agent/skills/press/SKILL.md");
       expect(guide).not.toMatch(/pol_event_materials|pol_deliver_draft|pol_call/);
       expect(h.store.listMemories(CITY, scope.owner, "content")).toEqual([]);
     } finally {
@@ -1601,7 +1606,7 @@ test("deliver_draft rejects empty shells, manuscript dumps and meta-memo leads, 
                   lang: "en",
                   lead: "Movement matters more than any static sitting position.",
                   markdown:
-                    "## Why Static Posture Fails\n\nSustained loading reduces disc hydration.\n\n> The best posture is the next posture.",
+                    "## Why Static Posture Fails\n\nSustained loading **reduces disc hydration**.\n\n> The best posture is the next posture.",
                 },
               }),
             },
@@ -1625,7 +1630,7 @@ test("deliver_draft rejects empty shells, manuscript dumps and meta-memo leads, 
     expect(parsed.lang).toBe("en");
     expect(parsed.blocks).toMatchObject([
       { kind: "heading", level: 2, text: "Why Static Posture Fails" },
-      { kind: "paragraph", text: "Sustained loading reduces disc hydration." },
+      { kind: "paragraph", text: "Sustained loading reduces disc hydration.", marks: [[18, 40]] },
       { kind: "quote", text: "The best posture is the next posture." },
     ]);
   } finally {

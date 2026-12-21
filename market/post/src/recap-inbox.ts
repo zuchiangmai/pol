@@ -8,6 +8,7 @@ import {
   type RecapArticleItem,
   type RecapSource,
   recapArticles,
+  recapBoldHtml,
   recapSource,
   recapSpeakerCredits,
   s,
@@ -20,6 +21,7 @@ const JOB_LIMIT = 100;
 const REFRESH_MS = 30_000;
 const Verified = s.object({ verified: s.boolean() });
 const Trigger = s.object({ manual: s.boolean() });
+const SeparateDraft = s.object({ article: s.object({ keepOriginal: s.boolean() }) });
 const Fingerprint = s.object({ title: s.text(64), subtitle: s.optional(s.text(64)), lead: s.text(64), blocks: s.array(s.text(64), 360) });
 const Receipt = s.object({
   autoBot: s.optional(s.text(100)),
@@ -238,7 +240,7 @@ function manualSource(data: string) {
   const source = recapSource(data);
   if (!source) return undefined;
   const payload: unknown = JSON.parse(data);
-  return Trigger.is(payload) && payload.manual ? source : undefined;
+  if (Trigger.is(payload) && payload.manual) return { source, keepOriginal: SeparateDraft.is(payload) && payload.article.keepOriginal };
 }
 
 interface Expected {
@@ -252,6 +254,7 @@ function recapDraft(source: RecapSource, article: RecapArticleItem, seed: PostDr
   const id = `recap-${source.id}-${suffix}`;
   const slideRef = source.from[1] ?? source.from[0];
   const blocks = article.blocks.map((b, i): ArticleBlock => {
+    const html = b.kind === "paragraph" && b.text ? recapBoldHtml(b.text, b.marks) : undefined;
     const p =
       b.kind === "image"
         ? ((b.cid
@@ -287,6 +290,7 @@ function recapDraft(source: RecapSource, article: RecapArticleItem, seed: PostDr
       kind: b.kind,
       ...(b.kind === "image" && b.cover !== undefined ? { cover: b.cover } : {}),
       ...(b.text ? { text: b.text } : {}),
+      ...(html ? { html } : {}),
       ...(b.caption ? { caption: b.caption } : {}),
       ...(b.timeLabel ? { timeLabel: b.timeLabel } : {}),
       ...(b.level ? { level: b.level } : {}),
@@ -409,7 +413,8 @@ export function recapInbox(
       const auto: { language: string; signature: string } | undefined = editorial
         ? { language: editorial.language, signature: hashCommandInput({ cityEditorial: true, city, viewer, bot: result.bot }) }
         : trigger && automaticArticle(trigger.data);
-      const source: RecapSource | undefined = auto && trigger ? recapSource(trigger.data) : manualSource(trigger?.data ?? "");
+      const manual: ReturnType<typeof manualSource> = auto ? undefined : manualSource(trigger?.data ?? "");
+      const source: RecapSource | undefined = auto && trigger ? recapSource(trigger.data) : manual?.source;
       if (source?.reviewOnly) {
         const done = result.events.findLast((e) => e.kind === "done");
         if (!coordinator || (!auto && requested !== job) || !done || !trigger || Number(done.seq) <= Number(trigger.seq)) continue;
@@ -420,18 +425,20 @@ export function recapInbox(
       if (!source || (expected.id && source.id !== expected.id)) continue;
       const articles = recapArticles(result.deliverables ?? [], source);
       if (!articles?.length || (auto && (articles.length !== 1 || articles[0]?.lang !== auto.language))) continue;
+      const independent: string | undefined = manual?.keepOriginal ? hashCommandInput({ viewer, city, job }) : undefined;
       const identity: string | undefined =
         articles.length === 1
-          ? hashCommandInput({
+          ? (independent ??
+            hashCommandInput({
               viewer,
               city,
               event: source.event,
               ...(auto ? { bot: result.bot, rule: auto.signature } : {}),
               recording: source.replacement?.original ?? source.from[0],
               lang: articles[0]?.lang,
-            })
+            }))
           : undefined;
-      const firstKey: string = identity && source.reviewOnly ? identity.slice(0, 32) : source.id;
+      const firstKey: string = independent?.slice(0, 32) ?? (identity && source.reviewOnly ? identity.slice(0, 32) : source.id);
       const previous: Receipt | undefined =
         (identity && [...opts.receipts().values()].find((r) => r.identity === identity)) || opts.receipts().get(firstKey);
       const at = Number(result.deliverables?.at(-1)?.createdAt ?? expected.at ?? ctx.clock.now());

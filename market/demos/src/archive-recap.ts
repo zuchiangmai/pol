@@ -26,6 +26,7 @@ import {
   type Manuscript,
   type ManuscriptPara,
   manuscriptMarkdown,
+  normalizeManuscriptInline,
   type RecapArticleItem,
   type RecapEdition,
   type RecapSource,
@@ -178,7 +179,8 @@ export function compileRecapArticle(source: RecapSource, story: RecapArticleItem
   const isSourceUrl = (value: string | undefined) => /^https?:\/\/\S+$/iu.test(value?.trim() ?? "");
   for (const [index, block] of story.blocks.entries()) {
     if (block.kind === "divider") continue;
-    const text = block.text?.trim().replace(/\s+/gu, " ");
+    const inline = normalizeManuscriptInline(block.text ?? "", block.marks);
+    const text = inline.text;
     if (text && text.length > 4000) return;
     const stamp = block.timeLabel !== undefined ? timestamp(block.timeLabel) : undefined;
     if (block.timeLabel !== undefined && (stamp === undefined || stamp > (source.durationMs ?? Infinity))) return;
@@ -202,6 +204,7 @@ export function compileRecapArticle(source: RecapSource, story: RecapArticleItem
     }
     if (
       !lead &&
+      !inline.marks &&
       block.kind === "paragraph" &&
       text &&
       !isSourceUrl(text) &&
@@ -276,7 +279,7 @@ export function compileRecapArticle(source: RecapSource, story: RecapArticleItem
       }
     } else if (text) {
       section.paragraphs.push({
-        text,
+        ...inline,
         t: time,
         ...(block.kind === "quote"
           ? { kind: "quote" as const, ...(block.cite ? { cite: block.cite.trim().replace(/\s+/gu, " ") } : {}) }
@@ -303,6 +306,7 @@ export function compileRecapArticle(source: RecapSource, story: RecapArticleItem
         ...sec,
         paragraphs: sec.paragraphs.map((para, j) => {
           const original = sections[i]?.paragraphs[j];
+          if (original?.marks) return original;
           return para.kind === "figure" && original?.kind === "figure" && original.alt ? { ...para, alt: original.alt } : para;
         }),
       })),

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { type RecapSource, readRecapEdition } from "../src/kinds/recap.ts";
+import { type RecapSource, readRecapEdition, recapBoldHtml } from "../src/kinds/recap.ts";
 
 const source: RecapSource = {
   id: "ab".repeat(16),
@@ -30,4 +30,39 @@ test("a cover cannot impersonate an inline illustration or refer to a missing as
   expect(read([cover, { ...cover, cover: false }, paragraph])).toBeUndefined();
   expect(read([{ ...paragraph, cover: true }])).toBeUndefined();
   expect(read([{ ...cover, cid: "other" }, first, paragraph])).toBeUndefined();
+});
+
+test("article emphasis is bounded to whole characters of a plain paragraph", () => {
+  const p = {
+    kind: "paragraph",
+    text: "💡看 <x> &\n值",
+    marks: [
+      [0, 3],
+      [4, 7],
+    ] as const,
+  };
+  expect(read([first, p], "story")?.blocks[1]).toEqual(p);
+  expect(recapBoldHtml(p.text, p.marks)).toBe("<strong>💡看</strong> <strong>&lt;x&gt;</strong> &amp;<br />值");
+  for (const marks of [
+    [[0, 1]],
+    [[1, 2]],
+    [
+      [0, 2],
+      [0, 3],
+    ],
+    [
+      [3, 4],
+      [0, 2],
+    ],
+    [[-1, 2]],
+    [[0, 99]],
+    [[0, 0]],
+    [[2.5, 3]],
+    [[0, 3, 5]],
+  ]) {
+    expect(read([first, { ...p, marks }], "story")).toBeUndefined();
+  }
+  expect(recapBoldHtml(p.text, [[1, 2]])).toBeUndefined();
+  expect(read([first, paragraph, { ...p, kind: "heading" }], "story")).toBeUndefined();
+  expect(read([first, { ...paragraph, text: "2**3" }], "story")?.blocks[1]?.text).toBe("2**3");
 });

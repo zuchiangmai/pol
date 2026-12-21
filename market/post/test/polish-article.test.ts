@@ -10,6 +10,22 @@ import { drivePost } from "./cmd-driver.ts";
 const NOW = Date.UTC(2026, 11, 10, 10, 0, 0);
 const ADA = "did:zu:ada";
 
+test("article polishing prefers verified paragraph emphasis to arbitrary HTML and rejects lossy input", () => {
+  const polish = (text: string) =>
+    normalizePolishedArticleDeliverable({
+      rawBody: { blocks: [{ kind: "paragraph", text, marks: [[8, 13]], html: "<b>Replaced</b>" }] },
+      fallbackTitle: "Comparison",
+      fallbackLead: "Introduction",
+      originalCover: undefined,
+      candidates: [],
+      now: NOW,
+    });
+  const text = "Compare A & B < C.";
+  expect(polish(text)?.blocks[0]).toMatchObject({ text, html: "Compare <strong>A &amp; B</strong> &lt; C." });
+  expect(polish("Too short")).toBeUndefined();
+  expect(polish("&".repeat(3000))).toBeUndefined();
+});
+
 test("article polishing keeps the cover once without truncating the final source link", () => {
   const media = { cid: "bafkcover", mime: "image/png" };
   const inline = { cid: "bafkfigure", mime: "image/png" };
@@ -196,6 +212,7 @@ test("post.polishArticle dispatches svc.agent with writing profile and synthesiz
         kind: "paragraph",
         slide: 1,
         text: "Yeah, I actually worked this part of the play... Welcome to Sleep Week.",
+        html: "Yeah, I actually <strong>worked</strong> this part of the play... Welcome to Sleep Week.",
       },
     ],
   };
@@ -205,6 +222,7 @@ test("post.polishArticle dispatches svc.agent with writing profile and synthesiz
   expect(res.title).toBe("Dr. Melody Crisp on Sleep and Thinking: Why Rest Sharpens the Mind");
 
   expect(capturedStartArgs?.ask).toContain("existing draft");
+  expect(capturedStartArgs?.attachments).toEqual([expect.objectContaining({ text: expect.stringContaining("actually **worked** this") })]);
   expect(capturedStartArgs?.ask).not.toMatch(/third-person|speaker bio|flagship conference|\[Speaker\] on/i);
   expect(JSON.stringify(clarification)).not.toMatch(/third-person|conference recap/i);
   expect(capturedStartArgs).toMatchObject({

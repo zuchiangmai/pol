@@ -772,7 +772,7 @@ async function reconcilePublicRecaps(
       if (!work) return undefined;
       try {
         const segInput: TranscriptSeg[] = fields.lines.map((l) => ({ t: l.t, d: 1000, sp: "1", text: l.text }));
-        const translated = await opts.composer.translate(segInput, langCode, { work });
+        const translated = await opts.composer.translate(segInput, langCode, { work, article: true });
         const map = new Map<number, string>();
         for (const row of translated) {
           const line = fields.lines[row.t];
