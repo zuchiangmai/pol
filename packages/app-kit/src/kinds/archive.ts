@@ -394,6 +394,7 @@ const ArticleBody = s.object({
   cover: s.optional(PicRef),
   private: s.optional(s.boolean()),
   sharer: s.optional(SharerSchema),
+  publishedAt: s.optional(s.int()),
   lang: s.string(40),
   file: s.string(200),
   size: s.int(),

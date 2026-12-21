@@ -5,7 +5,7 @@ import {
   archiveCreatorKey,
   archiveCreditsOf,
   articleWorkGroupKey,
-  type CreatorCredits,
+  CreatorCredits,
   cell,
   cleanManuscript,
   collectionEditKey,
@@ -51,12 +51,12 @@ import {
   translationBytes,
   translationLang,
 } from "@pol/app-kit";
-import { type ArticleFile, articleBytes, type LinkedArticle, readArticle } from "./article.ts";
+import { type ArticleFile, articleBytes, type LinkedArticle, readArticle, restoreFigureMetadata } from "./article.ts";
 import { cleanName } from "./byline.ts";
 import { readCaptions } from "./captions.ts";
 import { CATALOG_TEXT, type CatalogSource, catalogLanguages } from "./catalog.ts";
 import { type CatalogTarget, catalogQueue, retryableCatalogError } from "./catalog-jobs.ts";
-import { archiveCommands } from "./commands.ts";
+import { archiveCommands, type PublishArticleInput, type PublishArticleResult } from "./commands.ts";
 import { type Composition, type CompositionResult, composeChanged, composeConflict, composeInvalid, composition } from "./composition.ts";
 import { recordingEditions } from "./editions.ts";
 import { type ArchiveFiles, filesOf, type KeptFile } from "./files.ts";
@@ -1522,7 +1522,12 @@ export function archiveOf(
     const b = blockOf(blockId);
     if (b.kind !== "deck" && b.kind !== "recap" && b.kind !== "article") throw new Error(NO.gone);
     const artHolder = pairedArticleBlockOf(w.blocks, b);
-    if (!canEditArticle(w, b, me()) && (artHolder?.articleCredits?.has(lang) || !w.city.residents.includes(me()))) throw new Error(NO.mark);
+    const isStandaloneOriginal = b.kind === "article" && !b.deckRef && !b.event;
+    if (
+      !canEditArticle(w, b, me()) &&
+      (isStandaloneOriginal || artHolder?.articleCredits?.has(lang) || !w.city.residents.includes(me()))
+    )
+      throw new Error(NO.mark);
     articles.set(file.cid, { lang, ...kept });
     const deckRef = b.kind === "deck" ? b.ref : b.deckRef;
     const previous = artHolder?.articleCredits?.get(lang);
@@ -1533,20 +1538,29 @@ export function archiveOf(
         ? `${idOf(deckRef).slice(0, 32)}-${lang || "orig"}`
         : previous && previous.by === me()
           ? previous.key
-          : `${b.id.slice(0, 32)}:${lang || "orig"}`;
+          : workName
+            ? `${workName}:${lang || "orig"}`
+            : `${b.id.slice(0, 32)}:${lang || "orig"}`;
     const eventChan = b.event ? w.chans.get(b.event) : undefined;
     const slideFile = standalone && b.files?.[0] ? b.files[0] : undefined;
     const data = slice.getSnapshot();
-    const previousBody = standalone && previous ? data.arts.find((a) => a.by === previous.by && a.key === previous.key)?.body : undefined;
+    const previousRecord = standalone && previous ? data.arts.find((a) => a.by === previous.by && a.key === previous.key) : undefined;
+    const previousBody = previousRecord?.body;
     const previousLead = artHolder?.articles?.get(lang)?.lead;
     const about =
-      standalone && b.kind === "recap"
+      standalone && (b.kind === "recap" || b.kind === "article")
         ? previousBody?.about && previousBody.about !== previousLead?.slice(0, 1000)
           ? previousBody.about
           : kept.lead?.slice(0, 1000)
         : standalone && b.body
           ? b.body
           : undefined;
+    const publishedAt =
+      b.kind === "article"
+        ? previousBody?.publishedAt && previousBody.publishedAt > 0
+          ? Math.min(previousRecord?.at ?? previousBody.publishedAt, previousBody.publishedAt)
+          : (previousRecord?.at ?? ctx.clock.now())
+        : undefined;
     const existingCover =
       standalone && b.pic
         ? data.arts.find((a) => matchesArticleTarget(a, b.ref, data.v02.here) && a.body.cover?.cid === b.pic)?.body.cover
@@ -1582,6 +1596,7 @@ export function archiveOf(
           : undefined,
         pages: standalone && b.pages !== undefined ? b.pages : undefined,
         cover: existingCover,
+        publishedAt,
         lang,
         ...byline,
         file: file.cid,
@@ -1599,7 +1614,9 @@ export function archiveOf(
       if (b.kind !== "deck" && b.kind !== "recap" && b.kind !== "article") throw new Error(NO.gone);
       const artHolder = pairedArticleBlockOf(w.blocks, b);
       const lang = asked === "" ? "" : translationLang(asked);
-      const may = canEditArticle(w, b, me()) || (!artHolder?.articleCredits?.has(lang) && w.city.residents.includes(me()));
+      const isStandaloneOriginal = b.kind === "article" && !b.deckRef && !b.event;
+      const may =
+        canEditArticle(w, b, me()) || (!isStandaloneOriginal && !artHolder?.articleCredits?.has(lang) && w.city.residents.includes(me()));
       if (!may) throw new Error(NO.mark);
       const manuscript = cleanManuscript(article, b.pages ?? 0);
       if (!manuscript) throw new Error(NO.made);
@@ -1711,7 +1728,15 @@ export function archiveOf(
       if (!block?.may.see || (block.kind !== "recap" && block.kind !== "article")) continue;
       if (edition !== undefined) {
         const credit = block.articleCredits?.get(edition);
-        if (!credit?.file || credit.pending || block.private || block.waiting || block.state !== "open" || block.supersededBy) continue;
+        const ownerReading = block.by === me();
+        if (
+          !credit?.file ||
+          credit.pending ||
+          block.waiting ||
+          block.supersededBy ||
+          (!ownerReading && (block.private || block.state !== "open"))
+        )
+          continue;
         selected.add(credit.file);
         for (const file of credit.candidateFiles ?? []) selected.add(file);
       }
@@ -1911,8 +1936,277 @@ export function archiveOf(
     return result;
   };
 
+  const publishArticle = async (input: PublishArticleInput): Promise<PublishArticleResult> => {
+    const rawWork = input.work.trim().replace(/^work:/, "");
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{1,119}$/.test(rawWork)) throw new Error(composeInvalid);
+    const lang = input.lang.trim() === "" ? "en" : translationLang(input.lang.trim());
+    const workRef = `work:${rawWork}`;
+    const blockId = idOf(workRef);
+    return withArticleWrite(blockId, lang, async () => {
+      const author = me();
+      if (stopped || !author || cityDid !== to() || ctx.city.now().closed !== undefined) throw new Error(NO.mark);
+      await localReady(slice);
+      if (!archive.getSnapshot().read) await load(false);
+      const w = currentWorld();
+      const existingBlock = w.blocks.get(blockId);
+      if (existingBlock) {
+        if (existingBlock.kind !== "article" || existingBlock.deckRef || existingBlock.event) throw new Error(composeInvalid);
+        if (!canEditArticle(w, existingBlock, author)) throw new Error(NO.mark);
+      } else if (!w.city.residents.includes(author) && !w.city.coordinators.includes(author)) {
+        throw new Error(NO.mark);
+      }
+
+      const targetChan = input.channel ? chanOf(input.channel) : undefined;
+      if (targetChan && !fileOk(targetChan.id)) throw new Error(NO.add);
+
+      const existingOwnFiles = await FileMaterials.list(ctx.store, { to: to(), by: author });
+      const resolvedFigures = new Map<
+        string,
+        { readonly photo: string; readonly cid: string; readonly mime: string; readonly w?: number; readonly h?: number }
+      >();
+      const newFromRefs: string[] = [];
+
+      for (const fig of input.figures ?? []) {
+        let keptFig: KeptFile | undefined;
+        let mime: string | undefined;
+        let wDim: number | undefined = fig.w && fig.w > 0 ? Math.round(fig.w) : undefined;
+        let hDim: number | undefined = fig.h && fig.h > 0 ? Math.round(fig.h) : undefined;
+
+        if (fig.bytes && fig.bytes.byteLength > 0) {
+          if (fig.bytes.byteLength > 25 * 1024 * 1024) throw new Error("This file is over the 50 MB limit.");
+          const probed = probeImageMeta(fig.bytes);
+          mime = probed?.type ?? (fig.type?.startsWith("image/") ? fig.type : undefined);
+          wDim = wDim ?? probed?.w;
+          hDim = hDim ?? probed?.h;
+          if (!mime) throw new Error("Can’t read this file.");
+          keptFig = await files.keep(fig.bytes, mime);
+        } else if (fig.cid) {
+          const prior = existingOwnFiles.find((f) => f.body.file.cid === fig.cid);
+          const localBytes = await files.read(fig.cid).catch(() => undefined);
+          const probed = localBytes ? probeImageMeta(localBytes) : undefined;
+          mime =
+            probed?.type ??
+            (fig.type?.startsWith("image/") ? fig.type : undefined) ??
+            (prior?.body.file.type.startsWith("image/") ? prior.body.file.type : undefined);
+          wDim = wDim ?? probed?.w ?? prior?.body.w;
+          hDim = hDim ?? probed?.h ?? prior?.body.h;
+          if (!mime) throw new Error("Can’t read this file.");
+          if (localBytes) {
+            keptFig = await files.keep(localBytes, mime);
+          } else if (prior) {
+            keptFig = {
+              cid: prior.body.file.cid,
+              type: mime,
+              size: prior.body.file.size,
+              blob: prior.body.file.blob,
+            } as KeptFile;
+          } else {
+            throw new Error("Can’t read this file.");
+          }
+        }
+        if (!keptFig || !mime) continue;
+
+        const cidTag = keptFig.cid.replace(/[^A-Za-z0-9]/g, "").slice(-12) || idOf(keptFig.cid).slice(0, 12);
+        const figKey = `${rawWork.slice(0, 36)}-${cidTag}-img-1`;
+        const alreadyStored = existingOwnFiles.some((f) => f.key === figKey && f.body.file.cid === keptFig.cid);
+        if (!alreadyStored) {
+          const figTitle = (fig.title || input.title || input.manuscript.title || "Figure").trim().slice(0, 120) || "Figure";
+          const figBody = clean({
+            kind: "image" as const,
+            title: figTitle,
+            w: wDim,
+            h: hDim,
+            file: clean({
+              cid: keptFig.cid,
+              type: mime,
+              size: keptFig.size,
+              blob: keptFig.blob,
+            }),
+          });
+          await FileMaterials.put(ctx.store, { key: figKey, to: to(), body: figBody });
+          existingOwnFiles.push({
+            by: author,
+            key: figKey,
+            to: to(),
+            at: ctx.clock.now(),
+            cid: keptFig.cid,
+            pending: false,
+            body: figBody,
+          } as (typeof existingOwnFiles)[number]);
+        }
+        const fRef = `${author}~${figKey}`;
+        if (!newFromRefs.includes(fRef)) newFromRefs.push(fRef);
+        const photoKey = idOf(fRef);
+        const meta = clean({ photo: photoKey, cid: keptFig.cid, mime, w: wDim, h: hDim });
+        if (fig.photo) resolvedFigures.set(fig.photo, meta);
+        resolvedFigures.set(photoKey, meta);
+        resolvedFigures.set(keptFig.cid, meta);
+      }
+
+      const enrichedSections = input.manuscript.sections.map((sec) => ({
+        ...sec,
+        paragraphs: sec.paragraphs.map((p) => {
+          if (p.kind !== "figure") return p;
+          const matched = (p.photo ? resolvedFigures.get(p.photo) : undefined) ?? (p.cid ? resolvedFigures.get(p.cid) : undefined);
+          if (!matched) return p;
+          return {
+            ...p,
+            photo: matched.photo,
+            cid: matched.cid,
+            mime: matched.mime,
+            ...(matched.w ? { w: matched.w } : {}),
+            ...(matched.h ? { h: matched.h } : {}),
+          };
+        }),
+      }));
+
+      const loadedHolder = existingBlock ? pairedArticleBlockOf(currentWorld().blocks, existingBlock) : undefined;
+      const sourceEdition =
+        loadedHolder?.articles?.get(lang) ??
+        loadedHolder?.articles?.get("en") ??
+        loadedHolder?.articles?.get("") ??
+        (loadedHolder?.articles ? [...loadedHolder.articles.values()][0] : undefined);
+      const withRestoredFigures = restoreFigureMetadata(
+        {
+          ...input.manuscript,
+          ...(input.title ? { title: input.title } : {}),
+          ...(input.subtitle ? { subtitle: input.subtitle } : {}),
+          sections: enrichedSections,
+        },
+        sourceEdition,
+      );
+      const cleaned = cleanManuscript(withRestoredFigures, 0);
+      if (!cleaned) throw new Error(composeInvalid);
+
+      const data = slice.getSnapshot();
+      const ownArts = await Articles.list(ctx.store, { to: to(), by: author });
+      const previousCredit = loadedHolder?.articleCredits?.get(lang);
+      const key = previousCredit && previousCredit.by === author ? previousCredit.key : `${rawWork}:${lang}`;
+      const previousRecord = ownArts.find((a) => a.key === key) ?? data.arts.find((a) => a.by === author && a.key === key);
+      const created = !previousRecord;
+
+      const groupArts = [
+        ...ownArts.filter((a) => articleWorkGroupKey(a, data.v02.here) === workRef),
+        ...data.arts.filter((a) => matchesArticleTarget(a, workRef, data.v02.here)),
+      ];
+      const existingFrom = groupArts.flatMap((a) => a.body.from ?? []);
+      const mergedFrom = [...new Set([...newFromRefs, ...existingFrom])].slice(0, 60);
+
+      let resolvedCover = previousRecord?.body.cover ?? groupArts.map((a) => a.body.cover).find((c) => c !== undefined);
+      if (input.cover === null) {
+        resolvedCover = undefined;
+      } else if (input.cover) {
+        if (input.cover.bytes && input.cover.bytes.byteLength > 0) {
+          const probed = probeImageMeta(input.cover.bytes);
+          const picType = probed?.type ?? (input.cover.type?.startsWith("image/") ? input.cover.type : undefined);
+          const picW = (input.cover.w && input.cover.w > 0 ? Math.round(input.cover.w) : undefined) ?? probed?.w;
+          const picH = (input.cover.h && input.cover.h > 0 ? Math.round(input.cover.h) : undefined) ?? probed?.h;
+          if (!picType || !picW || !picH) throw new Error("Can’t read this file.");
+          const keptCover = await keepPicture({ bytes: input.cover.bytes, type: picType, w: picW, h: picH });
+          if (!keptCover) throw new Error("Can’t read this file.");
+          resolvedCover = keptCover;
+        } else if (input.cover.cid) {
+          const matchingExisting = groupArts.map((a) => a.body.cover).find((c) => c?.cid === input.cover?.cid);
+          if (matchingExisting) {
+            resolvedCover = matchingExisting;
+          } else {
+            const coverBytes = await files.read(input.cover.cid).catch(() => undefined);
+            const probed = coverBytes ? probeImageMeta(coverBytes) : undefined;
+            const picType = probed?.type ?? (input.cover.type?.startsWith("image/") ? input.cover.type : undefined);
+            const picW = (input.cover.w && input.cover.w > 0 ? Math.round(input.cover.w) : undefined) ?? probed?.w;
+            const picH = (input.cover.h && input.cover.h > 0 ? Math.round(input.cover.h) : undefined) ?? probed?.h;
+            if (!coverBytes || !picType || !picW || !picH) throw new Error("Can’t read this file.");
+            const keptCover = await keepPicture({ bytes: coverBytes, type: picType, w: picW, h: picH });
+            if (!keptCover) throw new Error("Can’t read this file.");
+            resolvedCover = keptCover;
+          }
+        }
+      }
+
+      const explicitCredits = archiveCreditsOf(input);
+      const hasExplicitCredits = Object.keys(explicitCredits).length > 0;
+      const inheritedCredits = previousRecord
+        ? archiveCreditsOf(previousCredit?.declaredCredits ?? previousRecord.body)
+        : undefined;
+      const defaultAuthorCredit = { creator: [{ did: author, roleName: "Author" }] };
+      const byline = hasExplicitCredits
+        ? explicitCredits
+        : previousCredit?.creditsCleared
+          ? {}
+          : inheritedCredits && Object.keys(inheritedCredits).length > 0
+            ? inheritedCredits
+            : CreatorCredits.is(defaultAuthorCredit)
+              ? defaultAuthorCredit
+              : {};
+
+      const manuscriptFile = await files.keep(articleBytes(lang, cleaned), TAPE_FILE_TYPE);
+      articles.set(manuscriptFile.cid, { lang, ...cleaned });
+
+      const nowAt = ctx.clock.now();
+      const publishedAt = previousRecord
+        ? previousRecord.body.publishedAt && previousRecord.body.publishedAt > 0
+          ? Math.min(previousRecord.at, previousRecord.body.publishedAt)
+          : previousRecord.at
+        : nowAt;
+      const resolvedTitle = (input.title?.trim() || cleaned.title || existingBlock?.title || "Article").slice(0, 300);
+      const resolvedAbout =
+        input.about !== undefined
+          ? input.about.trim().slice(0, 1000) || undefined
+          : cleaned.lead
+            ? cleaned.lead.slice(0, 1000)
+            : undefined;
+
+      const nextBody = clean({
+        kind: "article" as const,
+        work: rawWork,
+        title: resolvedTitle,
+        about: resolvedAbout,
+        from: mergedFrom.length > 0 ? mergedFrom : undefined,
+        cover: resolvedCover,
+        publishedAt,
+        lang,
+        ...byline,
+        file: manuscriptFile.cid,
+        size: manuscriptFile.size,
+        blob: manuscriptFile.blob,
+      });
+
+      const unchanged = previousRecord !== undefined && same(previousRecord.body, nextBody);
+      if (!unchanged) {
+        await Articles.put(ctx.store, {
+          key,
+          to: to(),
+          body: nextBody,
+        });
+      }
+      if (targetChan) await place(targetChan, workRef);
+      await load(false);
+
+      const latestWorld = currentWorld();
+      const updatedBlock = latestWorld.blocks.get(blockId);
+      const code = blockId.slice(0, 10);
+      const fileState = await files.state(manuscriptFile.cid).catch(() => "ready");
+      const pending = Boolean(updatedBlock?.pending) || fileState === "pending";
+      const updatedAt = unchanged ? (previousRecord?.at ?? nowAt) : nowAt;
+      return {
+        id: blockId,
+        code,
+        work: rawWork,
+        lang,
+        file: manuscriptFile.cid,
+        created,
+        pending,
+        publishedAt,
+        updatedAt,
+        sections: cleaned.sections.length,
+        href: `/archive/b/${code}?article=${encodeURIComponent(lang)}`,
+      };
+    });
+  };
+
   const commands = archiveCommands({
     composeArticle,
+    publishArticle,
     async readArchive(target) {
       await localReady(slice);
       if (target === undefined) await syncFiles();

@@ -148,7 +148,7 @@ export async function publicStudioMedia(
     rewriteSiteAssets(page.html, page.entryDir, include);
   }
   for (const article of studio.articles) {
-    if (!article.enabled) continue;
+    if (!article.enabled || article.workId) continue;
     rewriteSiteAssets(article.html, "/", include);
   }
   const keep: Record<string, FileRef> = {};

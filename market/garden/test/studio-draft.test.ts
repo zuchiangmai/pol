@@ -426,3 +426,98 @@ test("newly created Studio articles default to private draft and Studio renders 
   expect(markup).toContain('data-slug-conflict="one-book-2"');
   expect(markup).toMatch(/This name is taken\.|这个名字已有人用/);
 });
+
+test("standalone Studio article drafts and their images never leak into Publish site, while Studio shows private preview label and site prerequisite guidance", async () => {
+  const device = start(garden, { me, residents: [me] });
+  const model = device.model<GardenModel>("garden");
+  const c = model.commands;
+
+  const secretImgBytes = new Uint8Array([
+    137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 1, 0, 0, 0, 1, 0, 8, 2, 0, 0, 0,
+  ]);
+  const kept = await unwrapOutcome(c.keepFile.run({ bytes: secretImgBytes, mime: "image/png", studio: true }));
+  const secretPath = kept.path ?? "/assets/unpublished-draft.png";
+  const standaloneDraft = {
+    ...createStudioArticleDraft({ id: "art-standalone-1", now: Date.UTC(2026, 11, 22) }),
+    title: "Confidential Working Draft",
+    summary: "Private notes not yet published.",
+    html: `<p>Unpublished revision text.</p><figure><img src="${secretPath}" alt="Draft sketch"><figcaption>Sketch</figcaption></figure>`,
+  };
+  expect((standaloneDraft as { readonly workId?: string }).workId).toMatch(/^article-/);
+
+  await model.changeStudio((cur) => ({
+    ...cur,
+    articles: [standaloneDraft],
+  }));
+
+  expect(device.records("site/index")).toHaveLength(0);
+  expect(device.records("arc/article")).toHaveLength(0);
+
+  await unwrapOutcome(c.takeName.run({ name: "author" }));
+  await unwrapOutcome(c.publish.run({ mode: "studio" }));
+  const indexBody = device.records("site/index").at(-1)?.body as {
+    readonly files?: Readonly<Record<string, { readonly cid?: string }>>;
+  };
+  const publishedPaths = Object.keys(indexBody?.files ?? {});
+  expect(publishedPaths).toEqual(["/index.html"]);
+  expect(publishedPaths).not.toContain(secretPath);
+  const homeCid = indexBody?.files?.["/index.html"]?.cid ?? "";
+  const homeBytes = homeCid ? await device.ctx.files.read(homeCid) : undefined;
+  const homeText = homeBytes ? new TextDecoder().decode(homeBytes) : "";
+  expect(homeText).not.toContain("Confidential Working Draft");
+
+  const { face, drafts, studios, garden: gardenCell } = faceOf({
+    studio: model.sources.studio.getSnapshot(),
+    handle: "",
+    shown: { kind: "", off: false, hidden: null },
+  });
+  const env: Env = {
+    face,
+    g: gardenCell.getSnapshot(),
+    draft: drafts.getSnapshot(),
+    studio: studios.getSnapshot(),
+    appTitle: "Garden",
+    canEditInAssistant: false,
+    ui: {
+      hallQuery: "",
+      stylingOpen: false,
+      studioTab: "write",
+      activeArticleId: "art-standalone-1",
+      zenWriting: false,
+      phonePreview: false,
+      mobileDrawerOpen: false,
+      showPrompt: false,
+    },
+    uiActions: {
+      setHallQuery: () => {},
+      setStylingOpen: () => {},
+      setStudioTab: () => {},
+      setActiveArticleId: () => {},
+      setZenWriting: () => {},
+      setPhonePreview: () => {},
+      setMobileDrawerOpen: () => {},
+      setShowPrompt: () => {},
+    },
+    city: { did: "did:zu:city", name: "City" },
+    closed: false,
+    t: appWords("garden"),
+    go: () => {},
+    toast: () => {},
+    ask: async () => false,
+    useFile: () => undefined,
+    useKeyboard: (sel) => sel(0),
+  };
+  const g = globalThis as { document?: unknown };
+  const prevDoc = g.document;
+  if (prevDoc === undefined) g.document = { querySelector: () => null };
+  let markup = "";
+  try {
+    markup = renderToStaticMarkup(createElement(Studio, { env, openCard: () => {} }));
+  } finally {
+    if (prevDoc === undefined) delete g.document;
+  }
+  expect(markup).toMatch(/Preview — visible only to you|预览 — 仅自己可见/);
+  expect(markup).not.toMatch(/View article|查看文章/);
+  expect(markup).not.toMatch(/Copy link|复制链接/);
+  device.dispose();
+});

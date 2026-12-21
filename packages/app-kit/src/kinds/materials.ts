@@ -103,6 +103,7 @@ export interface DeckArticleRef extends CreatorCredits {
   readonly by?: string;
   readonly key?: string;
   readonly at?: number;
+  readonly publishedAt?: number;
   readonly title?: string;
   readonly about?: string;
   readonly creditsCleared?: true;
@@ -147,6 +148,7 @@ export interface ArticleMaterialPhoto {
 export interface ArticleMaterialMeta {
   readonly workKey: string;
   readonly kind: ArticleWorkKind;
+  readonly hidden?: true;
   readonly articles: readonly DeckArticleRef[];
   readonly deckRef?: string;
   readonly deckKey?: string;
@@ -1990,6 +1992,7 @@ export function archiveMaterialsUnit(
             workKey: string,
             groupRecords: readonly Item<DeckArticle>[],
             source: MaterialSource,
+            hiddenOwn = false,
           ): ArchiveMaterialItem | undefined => {
             if (groupRecords.length === 0) return undefined;
             const chronoGroup = [...groupRecords].sort(byChrono);
@@ -2050,6 +2053,10 @@ export function archiveMaterialsUnit(
               return isGroupEventHost(signerDid);
             };
 
+            const isStandaloneOriginal =
+              (seedRec.body.kind ?? (linkedDeckRef || rawGroupEvent ? "recap" : "article")) === "article" &&
+              !linkedDeckRef &&
+              !rawGroupEvent;
             const acceptedByLang = new Map<
               string,
               { readonly art: Item<DeckArticle>; readonly lang: string; readonly baseCredits: CreatorCredits; readonly cleared: boolean }
@@ -2057,7 +2064,9 @@ export function archiveMaterialsUnit(
             for (const art of chronoGroup) {
               if (publicOnly && art.pending) continue;
               const lang = art.body.lang === "" ? "" : translationLang(art.body.lang.trim());
-              const allowed = canEditGroup(art.by) || (!acceptedByLang.has(lang) && (art.archived === true || isResidentOrLinked(art.by)));
+              const allowed =
+                canEditGroup(art.by) ||
+                (!acceptedByLang.has(lang) && (art.archived === true || (!isStandaloneOriginal && isResidentOrLinked(art.by))));
               if (!allowed) continue;
               const update = art.archived
                 ? undefined
@@ -2102,10 +2111,12 @@ export function archiveMaterialsUnit(
                 });
                 const edTitle = art.body.title?.trim();
                 const edAbout = art.body.about?.trim();
+                const edPublishedAt = art.body.publishedAt && art.body.publishedAt > 0 ? Math.min(art.at, art.body.publishedAt) : art.at;
                 return {
                   by: art.by,
                   key: art.key,
                   at: art.at,
+                  publishedAt: edPublishedAt,
                   ...(edTitle ? { title: edTitle } : {}),
                   ...(edAbout ? { about: edAbout } : {}),
                   ...enriched,
@@ -2221,6 +2232,7 @@ export function archiveMaterialsUnit(
               article: {
                 workKey,
                 kind: resolvedWorkKind,
+                ...(hiddenOwn ? { hidden: true as const } : {}),
                 articles: enrichedArticles,
                 ...(linkedDeckRef ? { deckRef: linkedDeckRef } : {}),
                 ...(deckKey ? { deckKey } : {}),
@@ -2586,6 +2598,7 @@ export function archiveMaterialsUnit(
             }
 
             const privateArticleGroups = new Map<string, Item<DeckArticle>[]>();
+            const hiddenWorkKeys = new Set<string>();
             for (const art of chronoArticles) {
               if (art.archived === true) continue;
               const artDeck = art.body.deck?.trim();
@@ -2597,13 +2610,15 @@ export function archiveMaterialsUnit(
               const wk = articleWorkGroupKey(art, mergedV02.here);
               const markState = latestOwnMark.get(itemRef) ?? latestOwnMark.get(wk);
               if (markState === "drop") continue;
-              if (!((art.body.private === true && markState !== "open") || markState === "mine")) continue;
+              const isHiddenOwn = art.by === me && markState === "hide" && !visibleArticleRefSet.has(itemRef);
+              if (!((art.body.private === true && markState !== "open") || markState === "mine" || isHiddenOwn)) continue;
+              if (isHiddenOwn) hiddenWorkKeys.add(wk);
               const list = privateArticleGroups.get(wk);
               if (list) list.push(art);
               else privateArticleGroups.set(wk, [art]);
             }
             for (const [wk, group] of privateArticleGroups) {
-              const folded = foldStandaloneArticleGroup(wk, group, "private");
+              const folded = foldStandaloneArticleGroup(wk, group, "private", hiddenWorkKeys.has(wk));
               if (folded) ownPrivateMaterials.push(folded);
             }
             linkPairedRecaps(ownPrivateMaterials);

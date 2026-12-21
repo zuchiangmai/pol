@@ -390,7 +390,11 @@ test("a bookmark's card comes from the city's link service; an uploaded static s
     uploadSrc: "/.well-known/pol-garden/site/ada/",
   });
   const opened = await model.open("ada");
-  expect(opened.upload).toEqual({ src: "/.well-known/pol-garden/site/ada/", name: "ada" });
+  expect(opened.upload).toEqual({
+    src: "/.well-known/pol-garden/site/ada/",
+    name: "ada",
+    paths: ["/index.html", "/style.css"],
+  });
 
   await model.unpublish();
   expect(gardenNow(model).exhibits).toHaveLength(0);
@@ -920,7 +924,11 @@ test("the issuer of a reserved visa names its garden's card and imports its webs
   const view = viewOf(model, seatDid(seat));
   expect(view.card?.body.name).toBe("Alice");
   expect(view.plots.get("")).toBe("static");
-  expect((await model.open("alice")).upload).toEqual({ src: "/.well-known/pol-garden/site/alice/", name: "Alice" });
+  expect((await model.open("alice")).upload).toEqual({
+    src: "/.well-known/pol-garden/site/alice/",
+    name: "Alice",
+    paths: ["/index.html"],
+  });
 
   const byHandleCard = await unwrapOutcome(
     model.commands.setCard.run({

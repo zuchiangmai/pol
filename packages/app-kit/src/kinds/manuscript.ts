@@ -47,6 +47,7 @@ export interface Manuscript {
 export interface ManuscriptBounds {
   readonly pages: number;
   readonly durMs: number;
+  readonly standalone?: boolean;
 }
 
 const KINDS: ReadonlySet<string> = new Set<ManuscriptKind>(["sub", "point", "step", "quote", "figure", "note"]);
@@ -636,11 +637,11 @@ export function manuscriptProblems(article: Manuscript | undefined, bounds: Manu
   if (!article) return ["The article has no readable section. Start each section with a line such as `## Title @12:30 #4`."];
   const out: string[] = [];
   if (!article.title) out.push("The article has no title. Add one `# Title` line at the top.");
-  if (!article.lead) out.push("The article has no introduction. Add one short paragraph under the title.");
+  if (!article.lead && !bounds.standalone) out.push("The article has no introduction. Add one short paragraph under the title.");
   const figures = new Set<number>();
   for (const [i, sec] of article.sections.entries()) {
     const name = `Section ${i + 1}${sec.title ? ` (${sec.title})` : ""}`;
-    if (!sec.title) out.push(`${name} has no title.`);
+    if (!sec.title && (!bounds.standalone || sec.slide > 0)) out.push(`${name} has no title.`);
     if (sec.slide > bounds.pages) out.push(`${name} points to slide ${sec.slide}, but the deck has ${bounds.pages}.`);
     for (const p of sec.paragraphs) {
       if (p.t > bounds.durMs) out.push(`${name} has the time ${clockOf(p.t)}, after the recording ends at ${clockOf(bounds.durMs)}.`);
@@ -649,7 +650,9 @@ export function manuscriptProblems(article: Manuscript | undefined, bounds: Manu
       if (figures.has(p.slide)) out.push(`Slide ${p.slide} appears as a figure more than once.`);
       figures.add(p.slide);
     }
-    if (!sec.paragraphs.some((p) => p.kind !== "figure")) out.push(`${name} has no text.`);
+    if (bounds.standalone ? sec.paragraphs.length === 0 : !sec.paragraphs.some((p) => p.kind !== "figure")) {
+      out.push(`${name} has no text.`);
+    }
   }
   return out;
 }

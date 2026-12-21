@@ -28,12 +28,14 @@ import type {
   Draft,
   Exhibit,
   Garden,
+  LoadedArticleEditionDraft,
   Named,
   Opened,
   PublicCredits,
   Published,
   PublishResult,
   SiteFile,
+  StudioArticlePublicationOutcome,
   StudioGenerateInput,
   Unpublished,
 } from "./model.ts";
@@ -84,6 +86,27 @@ interface GardenCommandOps {
   fillCard(id: string, url: string, again?: boolean): Promise<void>;
   generateStudioSite(input: StudioGenerateInput): Promise<void>;
   loadTapeQuotes(itemId: string): Promise<readonly TapeQuote[]>;
+  publishArticle?(input: {
+    readonly articleId?: string;
+    readonly work?: string;
+    readonly lang?: string;
+    readonly title?: string;
+    readonly subtitle?: string;
+    readonly summary?: string;
+    readonly html?: string;
+    readonly coverPath?: string;
+  }): Promise<ActionOutcome<StudioArticlePublicationOutcome>>;
+  unpublishArticle?(work: string): Promise<ActionOutcome<{ readonly workId: string; readonly hidden: boolean }>>;
+  republishArticle?(work: string): Promise<
+    ActionOutcome<{
+      readonly workId: string;
+      readonly hidden: boolean;
+      readonly status: "published" | "verifying";
+      readonly slug?: string;
+      readonly url?: string;
+    }>
+  >;
+  loadArticleEdition?(work: string, lang?: string): Promise<ActionOutcome<LoadedArticleEditionDraft>>;
 }
 
 const MAX_BYTES = 50 * 1024 * 1024;
@@ -1468,6 +1491,159 @@ export function gardenCommands(ops: GardenCommandOps) {
               ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
             },
           };
+        }),
+    }),
+    publishArticle: cmd({
+      doc: "Publish or update a standalone original Article language edition on your active Garden site without republishing site/index.",
+      effect: "write",
+      args: s.object({
+        articleId: s.optional(s.doc(s.string(120), "Local Studio article draft ID")),
+        work: s.optional(s.doc(s.string(120), "Explicit standalone work ID (for example article-civic-notes)")),
+        lang: s.optional(s.doc(s.string(35), "BCP 47 language tag (defaults to the draft language or en)")),
+        title: s.optional(s.doc(s.string(500), "Article title")),
+        subtitle: s.optional(s.doc(s.string(300), "Optional article subtitle")),
+        summary: s.optional(s.doc(s.string(6000), "Optional lead summary")),
+        html: s.optional(s.doc(s.string(400_000), "Article body HTML")),
+        coverPath: s.optional(s.doc(s.string(240), "Optional Studio media cover path")),
+      }),
+      ret: s.object({
+        workId: s.string(),
+        articleId: s.optional(s.string()),
+        lang: s.string(),
+        code: s.string(),
+        slug: s.string(),
+        url: s.string(),
+        archiveHref: s.string(),
+        status: s.oneOf("published", "verifying"),
+        created: s.boolean(),
+        publishedAt: s.int(),
+        updatedAt: s.int(),
+      }),
+      errs: {
+        forbidden: "Sign in first.",
+        invalid: "Publish your Garden site before publishing articles.",
+        conflict: "This article is already being published.",
+        unavailable: "Archive publishing service is unavailable.",
+      },
+      run: (args) =>
+        withSignedIn("publishArticle", "Publish your Garden site or fix unsupported formatting and retry garden.publishArticle.", async () => {
+          if (!ops.publishArticle) {
+            return {
+              ok: false,
+              error: {
+                code: "unavailable",
+                retryable: false,
+                messageKey: "Archive publishing service is unavailable.",
+                nextStep: "Enable the Archive app on this device and retry garden.publishArticle.",
+              },
+            };
+          }
+          return ops.publishArticle(args);
+        }),
+    }),
+    unpublishArticle: cmd({
+      doc: "Hide a standalone Article across all public entrypoints and feeds while keeping it recoverable for the author.",
+      effect: "write",
+      args: s.object({
+        work: s.doc(s.text(120), "Standalone article work ID (for example article-civic-notes)"),
+      }),
+      ret: s.object({
+        workId: s.string(),
+        hidden: s.boolean(),
+      }),
+      errs: {
+        forbidden: "Sign in first.",
+        not_found: "Article not found.",
+        unavailable: "Archive publishing service is unavailable.",
+      },
+      run: ({ work }) =>
+        withSignedIn("unpublishArticle", "Check the work ID and retry garden.unpublishArticle.", async () => {
+          if (!ops.unpublishArticle) {
+            return {
+              ok: false,
+              error: {
+                code: "unavailable",
+                retryable: false,
+                messageKey: "Archive publishing service is unavailable.",
+                nextStep: "Enable the Archive app on this device and retry garden.unpublishArticle.",
+              },
+            };
+          }
+          return ops.unpublishArticle(work);
+        }),
+    }),
+    republishArticle: cmd({
+      doc: "Restore an unpublished standalone Article across all public entrypoints and feeds.",
+      effect: "write",
+      args: s.object({
+        work: s.doc(s.text(120), "Standalone article work ID (for example article-civic-notes)"),
+      }),
+      ret: s.object({
+        workId: s.string(),
+        hidden: s.boolean(),
+        status: s.oneOf("published", "verifying"),
+        slug: s.optional(s.string()),
+        url: s.optional(s.string()),
+      }),
+      errs: {
+        forbidden: "Sign in first.",
+        invalid: "Publish your Garden site before publishing articles.",
+        not_found: "Article not found.",
+        unavailable: "Archive publishing service is unavailable.",
+      },
+      run: ({ work }) =>
+        withSignedIn("republishArticle", "Check the work ID and retry garden.republishArticle.", async () => {
+          if (!ops.republishArticle) {
+            return {
+              ok: false,
+              error: {
+                code: "unavailable",
+                retryable: false,
+                messageKey: "Archive publishing service is unavailable.",
+                nextStep: "Enable the Archive app on this device and retry garden.republishArticle.",
+              },
+            };
+          }
+          return ops.republishArticle(work);
+        }),
+    }),
+    loadArticleEdition: cmd({
+      doc: "Load a published or unpublished standalone Article edition into lossless Studio HTML for editing or recovery.",
+      effect: "read",
+      args: s.object({
+        work: s.doc(s.text(120), "Standalone article work ID"),
+        lang: s.optional(s.doc(s.string(35), "Optional language tag (defaults to primary edition)")),
+      }),
+      ret: s.object({
+        workId: s.string(),
+        lang: s.string(),
+        availableLanguages: s.array(s.string(), 40),
+        hidden: s.boolean(),
+        title: s.string(),
+        subtitle: s.optional(s.string()),
+        summary: s.string(),
+        html: s.string(),
+      }),
+      errs: {
+        not_found: "Article not found.",
+        unavailable: "Article content is still syncing.",
+      },
+      run: ({ work, lang }) =>
+        guard("Check the work ID and retry garden.loadArticleEdition.", async () => {
+          await ops.readState();
+          if (!ops.loadArticleEdition) {
+            return {
+              ok: false,
+              error: {
+                code: "not_found",
+                field: "work",
+                retryable: false,
+                messageKey: "Article not found.",
+                nextStep: "Check the work ID and retry garden.loadArticleEdition.",
+              },
+            };
+          }
+          return ops.loadArticleEdition(work, lang);
         }),
     }),
   };

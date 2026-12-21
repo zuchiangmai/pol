@@ -556,3 +556,115 @@ test.each([
   expect((await listed())?.creator).toEqual(creator);
   device.dispose();
 });
+
+test("standalone Articles reject unauthorized updates, translation injections, and hide/open marks from guests and non-owner co-authors", async () => {
+  const { device, model, world, materials } = setup();
+  const publishArticle = (
+    model.commands as unknown as {
+      publishArticle?: {
+        run: (args: Record<string, unknown>) => Promise<{ ok: boolean; error?: { code?: string }; data?: Record<string, unknown> }>;
+      };
+    }
+  ).publishArticle;
+  expect(publishArticle).toBeDefined();
+  if (!publishArticle) {
+    device.dispose();
+    return;
+  }
+
+  const coAuthors = [
+    { did: DESK, name: "Desk", roleName: "Author" },
+    { did: WRITER, name: "Writer", roleName: "Author" },
+  ];
+  const created = await publishArticle.run({
+    work: "article-owned",
+    lang: "en",
+    manuscript: JSON.stringify({
+      title: "Owned Essay",
+      lead: "Original summary.",
+      sections: [{ t: 0, slide: 0, title: "Part 1", paragraphs: [{ t: 0, text: "Original text." }] }],
+    }),
+    creator: coAuthors,
+  });
+  expect(created).toMatchObject({ ok: true });
+  const id = idOf("work:article-owned");
+
+  device.as("did:web:stranger.example", []);
+  expect(
+    await publishArticle.run({
+      work: "article-owned-stranger",
+      lang: "en",
+      manuscript: JSON.stringify({
+        title: "Stranger Essay",
+        sections: [{ t: 0, slide: 0, paragraphs: [{ t: 0, text: "No resident seat." }] }],
+      }),
+    }),
+  ).toMatchObject({ ok: false, error: { code: "forbidden" } });
+
+  device.as(WRITER, []);
+  expect(
+    await publishArticle.run({
+      work: "article-owned",
+      lang: "en",
+      manuscript: JSON.stringify({
+        title: "Hijacked Title",
+        sections: [{ t: 0, slide: 0, paragraphs: [{ t: 0, text: "Hijacked text." }] }],
+      }),
+    }),
+  ).toMatchObject({ ok: false, error: { code: "forbidden" } });
+  expect(
+    await publishArticle.run({
+      work: "article-owned",
+      lang: "zh-Hans",
+      manuscript: JSON.stringify({
+        title: "伪造译本",
+        sections: [{ t: 0, slide: 0, paragraphs: [{ t: 0, text: "未授权译文。" }] }],
+      }),
+    }),
+  ).toMatchObject({ ok: false, error: { code: "forbidden" } });
+  expect(
+    await model.commands.saveArticle.run({
+      id,
+      lang: "zh-Hans",
+      markdown: "# 伪造译本\n\n摘要\n\n## 第一节\n\n未授权内容。\n",
+    }),
+  ).toMatchObject({ ok: false, error: { code: "forbidden" } });
+  expect(await model.commands.remove.run({ id: "work:article-owned", mode: "hide" })).toMatchObject({
+    ok: false,
+    error: { code: "forbidden" },
+  });
+
+  const spoofBytes = articleBytes("zh-Hans", {
+    title: "Spoofed Direct Seed",
+    lead: "Spoof",
+    sections: [{ t: 0, slide: 0, title: "S1", paragraphs: [{ t: 0, text: "Spoofed." }] }],
+  });
+  const spoofPut = await device.ctx.files.put(spoofBytes, "application/json");
+  device.seed(WRITER, {
+    type: "arc/article",
+    key: "article-owned:zh-Hans",
+    to: CITY,
+    at: NOW + 50,
+    body: {
+      kind: "article",
+      work: "article-owned",
+      title: "Spoofed Direct Seed",
+      lang: "zh-Hans",
+      file: spoofPut.cid,
+      size: spoofPut.size,
+    },
+  });
+  await device.settle();
+  expect(world().blocks.get(id)?.articleCredits?.has("zh-Hans")).toBe(false);
+  const publicItem = (await materials()).find((m) => m.ref === "work:article-owned");
+  expect(publicItem?.article?.articles.map((a) => a.lang)).toEqual(["en"]);
+
+  device.as(DESK, []);
+  expect(await model.commands.remove.run({ id: "work:article-owned", mode: "hide" })).toMatchObject({ ok: true });
+  device.as(WRITER, []);
+  expect(await model.commands.remove.run({ id: "work:article-owned", mode: "open" })).toMatchObject({
+    ok: false,
+    error: { code: "forbidden" },
+  });
+  device.dispose();
+});

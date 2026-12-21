@@ -139,6 +139,7 @@ export interface PublicIndex {
       readonly initialTitle?: string;
       readonly initialFileCid?: string;
       readonly initialPages?: number;
+      readonly initialAt?: number;
       readonly revisionCount: number;
     }
   >;
@@ -451,6 +452,7 @@ export function buildPublicIndex(
       readonly initialTitle?: string;
       readonly initialFileCid?: string;
       readonly initialPages?: number;
+      readonly initialAt?: number;
       readonly revisionCount: number;
     }
   >();
@@ -476,10 +478,13 @@ export function buildPublicIndex(
       if (!first) continue;
       const initialTitle = first.body.title?.trim() || undefined;
       const initialFileCid = first.body.file.trim() || undefined;
+      const initialAt =
+        first.body.publishedAt && first.body.publishedAt > 0 ? Math.min(first.at, first.body.publishedAt) : first.at;
       workOrigins.set(blockId, {
         ...(initialTitle ? { initialTitle } : {}),
         ...(initialFileCid ? { initialFileCid } : {}),
         ...(first.body.pages !== undefined ? { initialPages: first.body.pages } : {}),
+        ...(initialAt > 0 ? { initialAt } : {}),
         revisionCount: revs.length,
       });
     }
@@ -724,6 +729,9 @@ export async function resolveBlockWorkMeta(
       isReadableBlob: (cidText, size) => isReadableArticleBlob(cidText, size, index),
     });
     if (resolved) {
+      const origin = index.workOrigins?.get(block.id);
+      const publishedAt =
+        origin?.initialAt && origin.initialAt > 0 ? Math.min(resolved.publishedAt, origin.initialAt) : resolved.publishedAt;
       return {
         slug: resolved.articleSlug,
         articleSlug: resolved.articleSlug,
@@ -735,8 +743,8 @@ export async function resolveBlockWorkMeta(
         indexed: true,
         defaultEdition: resolved.defaultEdition.ref,
         defaultLang: resolved.defaultLang,
-        publishedAt: resolved.publishedAt,
-        updatedAt: resolved.updatedAt,
+        publishedAt,
+        updatedAt: Math.max(resolved.updatedAt, publishedAt),
         editions: resolved.editions.map((ed) => ({
           ref: ed.ref,
           lang: ed.lang,

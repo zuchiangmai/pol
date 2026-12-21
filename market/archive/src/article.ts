@@ -72,7 +72,7 @@ export function restoreFigureMetadata(article: Manuscript, previous?: Manuscript
       paragraphs: section.paragraphs.map((p) => {
         const old = p.kind === "figure" && media.get(key(p));
         if (!old) return p;
-        const { text: _text, marks: _marks, t: _time, ...metadata } = old;
+        const { text: _text, marks: _marks, links: _links, t: _time, ...metadata } = old;
         return { ...metadata, ...p };
       }),
     })),

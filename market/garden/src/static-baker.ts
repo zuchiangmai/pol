@@ -8,6 +8,7 @@ import type {
   HostedEventItem,
   SiteFile,
   StudioArticle,
+  StudioArticleEditionDraft,
   StudioCuration,
   StudioDraft,
   StudioEventOverride,
@@ -694,7 +695,16 @@ export function resolveStudioArticleSlugs(
   });
 }
 
+export function isLegacyBakedStudioArticle(article: Pick<StudioArticle, "enabled" | "workId">): boolean {
+  return article.enabled === true && !article.workId;
+}
+
 export function createStudioArticleDraft(seed: { readonly id: string; readonly now: number }): StudioArticle {
+  const cleanSeed = seed.id
+    .trim()
+    .replace(/[^A-Za-z0-9._-]/g, "-")
+    .replace(/^-+|-+$/g, "");
+  const workId = cleanSeed.startsWith("article-") ? cleanSeed.slice(0, 96) : `article-${(cleanSeed || "post").slice(0, 88)}`;
   return {
     id: seed.id,
     slug: "",
@@ -703,6 +713,8 @@ export function createStudioArticleDraft(seed: { readonly id: string; readonly n
     summary: "",
     html: "<p></p>",
     enabled: false,
+    workId,
+    lang: "en",
   };
 }
 
@@ -767,16 +779,37 @@ export function studioFrom(raw: unknown): StudioDraft | null {
     }
   }
   const articles: StudioArticle[] = Array.isArray(raw.articles)
-    ? raw.articles.filter(isObj).map((a, idx) => ({
-        id: typeof a.id === "string" && a.id ? a.id : `art-${idx + 1}`,
-        slug: typeof a.slug === "string" ? a.slug.slice(0, 80) : "",
-        date: typeof a.date === "string" ? a.date.slice(0, 32) : "",
-        title: typeof a.title === "string" ? a.title.slice(0, 160) : "未命名文章",
-        summary: typeof a.summary === "string" ? a.summary.slice(0, 400) : "",
-        html: typeof a.html === "string" ? a.html.slice(0, 80_000) : "<p></p>",
-        enabled: a.enabled === true,
-        ...(a.pinned === true ? { pinned: true } : {}),
-      }))
+    ? raw.articles.filter(isObj).map((a, idx) => {
+        const editions: Record<string, StudioArticleEditionDraft> = {};
+        if (isObj(a.editions)) {
+          for (const [k, v] of Object.entries(a.editions)) {
+            if (!isObj(v) || !k.trim()) continue;
+            editions[k.trim().slice(0, 35)] = {
+              title: typeof v.title === "string" ? v.title.slice(0, 200) : "",
+              summary: typeof v.summary === "string" ? v.summary.slice(0, 4000) : "",
+              html: typeof v.html === "string" ? v.html.slice(0, 400_000) : "<p></p>",
+              ...(typeof v.publishedRev === "number" ? { publishedRev: v.publishedRev } : {}),
+            };
+          }
+        }
+        return {
+          id: typeof a.id === "string" && a.id ? a.id : `art-${idx + 1}`,
+          slug: typeof a.slug === "string" ? a.slug.slice(0, 80) : "",
+          date: typeof a.date === "string" ? a.date.slice(0, 32) : "",
+          title: typeof a.title === "string" ? a.title.slice(0, 200) : "未命名文章",
+          summary: typeof a.summary === "string" ? a.summary.slice(0, 4000) : "",
+          html: typeof a.html === "string" ? a.html.slice(0, 400_000) : "<p></p>",
+          enabled: a.enabled === true,
+          ...(a.pinned === true ? { pinned: true } : {}),
+          ...(typeof a.workId === "string" && a.workId.trim() ? { workId: a.workId.trim().slice(0, 120) } : {}),
+          ...(typeof a.lang === "string" && a.lang.trim() ? { lang: a.lang.trim().slice(0, 35) } : {}),
+          ...(Object.keys(editions).length > 0 ? { editions } : {}),
+          ...(typeof a.coverPath === "string" && a.coverPath.trim() ? { coverPath: a.coverPath.trim().slice(0, 240) } : {}),
+          ...(typeof a.publishedRev === "number" ? { publishedRev: a.publishedRev } : {}),
+          ...(typeof a.lastPublishedSlug === "string" && a.lastPublishedSlug ? { lastPublishedSlug: a.lastPublishedSlug.slice(0, 120) } : {}),
+          ...(typeof a.lastPublishedAt === "number" ? { lastPublishedAt: a.lastPublishedAt } : {}),
+        };
+      })
     : [];
   const curations: StudioCuration[] = Array.isArray(raw.curations)
     ? raw.curations.filter(isObj).map((c, idx) => ({
@@ -1105,6 +1138,30 @@ interface BakedStaticSite {
   readonly coverSnap: CoverSnap;
 }
 
+export function renderStudioArticlePreview(
+  studio: StudioDraft,
+  article: StudioArticle,
+  mediaUrls?: Readonly<Record<string, string>>,
+): string {
+  const renderedPost = Mustache.render(studio.postTemplate, {
+    profile: studio.profile,
+    article: {
+      ...article,
+      pinned: article.pinned === true,
+      bodyHtml: article.html,
+    },
+  });
+  return transformStaticPageHtml(
+    renderedPost,
+    {},
+    {
+      preview: true,
+      subpage: true,
+      ...(mediaUrls ? { mediaUrls } : {}),
+    },
+  );
+}
+
 export function bakeStaticSite(
   studio: StudioDraft,
   hostedEvents: readonly HostedEventItem[],
@@ -1123,7 +1180,8 @@ export function bakeStaticSite(
   }));
   const slugConflicts: StudioSlugConflict[] = [];
   for (const { article, resolved } of withResolved) {
-    if (!preview && !article.enabled) continue;
+    if (article.workId) continue;
+    if (!preview && !isLegacyBakedStudioArticle(article)) continue;
     if (resolved.slug !== resolved.baseSlug && resolved.conflictWithId !== undefined) {
       slugConflicts.push({
         id: article.id,
@@ -1133,7 +1191,7 @@ export function bakeStaticSite(
       });
     }
   }
-  const sortedEnabled = [...withResolved.filter((item) => item.article.enabled)].sort(
+  const sortedEnabled = [...withResolved.filter((item) => isLegacyBakedStudioArticle(item.article))].sort(
     (a, b) => Number(b.article.pinned === true) - Number(a.article.pinned === true),
   );
   const enabledArticles = sortedEnabled.map(({ article, resolved }) => ({
@@ -1542,7 +1600,7 @@ export function inspectStudioPublicationSupport(studio: StudioDraft, extraStatic
   for (let i = 0; i < studio.articles.length; i++) {
     const art = studio.articles[i];
     const resolved = resolvedSlugs[i];
-    if (!art?.enabled || !resolved) continue;
+    if (!art || !isLegacyBakedStudioArticle(art) || !resolved) continue;
     const hit = isArticlesConflictPath(`/${resolved.slug}/index.html`);
     if (hit) conflicts.add(hit);
   }

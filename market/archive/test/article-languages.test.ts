@@ -288,3 +288,108 @@ test("saveArticle ignores empty subtitles, keeps chapter subheadings and rejects
     data: { content: markdown.slice(markdown.indexOf("## Opening")) },
   });
 });
+
+test("standalone Article translations stay in the exact same work group key and preserve source figure metadata across zh-Hans, zh-Hant, and th", async () => {
+  const device = start(archive, { me: ME, city: CITY, residents: [ME], offline: true, hangHost: true });
+  onTestFinished(() => device.dispose());
+  const model = device.model<ArchiveModel>("archive");
+  const { commands } = model;
+  const png = new Uint8Array([
+    137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 2, 0, 0, 0, 1, 0, 8, 2, 0, 0, 0,
+  ]);
+  const publishArticle = (
+    commands as unknown as {
+      publishArticle?: { run: (args: Record<string, unknown>) => Promise<{ ok: boolean; data?: Record<string, unknown> }> };
+    }
+  ).publishArticle;
+  expect(publishArticle).toBeDefined();
+  if (!publishArticle) return;
+
+  const enManuscript = {
+    title: "Shared Commons",
+    lead: "English summary.",
+    sections: [
+      {
+        t: 0,
+        slide: 0,
+        title: "Architecture",
+        paragraphs: [
+          { t: 0, text: "First English paragraph." },
+          {
+            t: 0,
+            kind: "figure",
+            photo: "fig-commons",
+            text: "English caption",
+            links: [{ start: 0, end: 7, href: "https://example.org" }],
+            alt: "Diagram of commons",
+          },
+        ],
+      },
+    ],
+  };
+
+  const enOut = await publishArticle.run({
+    work: "article-multilang",
+    lang: "en",
+    manuscript: JSON.stringify(enManuscript),
+    figures: [{ photo: "fig-commons", bytes: png, type: "image/png", title: "Commons" }],
+  });
+  expect(enOut).toEqual(expect.objectContaining({ ok: true }));
+  const workBlockId = idOf("work:article-multilang");
+
+  for (const [lang, title, lead, heading, body] of [
+    ["zh-Hans", "共享公地", "简体摘要。", "架构", "第一段简体正文。"],
+    ["zh-Hant", "共享公地", "繁體摘要。", "架構", "第一段繁體正文。"],
+  ] as const) {
+    const out = await publishArticle.run({
+      work: "article-multilang",
+      lang,
+      manuscript: JSON.stringify({
+        title,
+        lead,
+        sections: [{ t: 0, slide: 0, title: heading, paragraphs: [{ t: 0, text: body }] }],
+      }),
+    });
+    expect(out).toMatchObject({ ok: true, data: { id: workBlockId, work: "article-multilang", lang } });
+  }
+
+  await model.loadTapes?.([workBlockId]);
+  await device.settle();
+  const enPhotoKey =
+    model.sources.archive
+      .getSnapshot()
+      .blocks.get(workBlockId)
+      ?.articles?.get("en")
+      ?.sections[0]?.paragraphs.find((p) => p.kind === "figure")?.photo ?? "1";
+  const thMarkdown = `# พื้นที่ส่วนรวม\n\nสรุปภาษาไทย\n\n## สถาปัตยกรรม\n\nเนื้อหาภาษาไทย\n\n![คำอธิบายภาพภาษาไทย](photo:${enPhotoKey})\n`;
+  const thSaved = await commands.saveArticle.run({ id: workBlockId, lang: "th", markdown: thMarkdown });
+  expect(thSaved).toMatchObject({ ok: true, data: { id: workBlockId, lang: "th" } });
+
+  const articleRecords = device.records("arc/article");
+  expect(articleRecords.map((r) => r.header.key).sort()).toEqual([
+    "article-multilang:en",
+    "article-multilang:th",
+    "article-multilang:zh-Hans",
+    "article-multilang:zh-Hant",
+  ]);
+  for (const rec of articleRecords) {
+    expect((rec.body as { readonly work?: string }).work).toBe("article-multilang");
+  }
+  const blocks = [...model.sources.archive.getSnapshot().blocks.values()].filter((b) => b.kind === "article");
+  expect(blocks).toHaveLength(1);
+  expect(blocks[0]?.id).toBe(workBlockId);
+
+  await model.loadTapes?.([workBlockId]);
+  await device.settle();
+  const thManuscript = model.sources.archive.getSnapshot().blocks.get(workBlockId)?.articles?.get("th");
+  const thFigure = thManuscript?.sections[0]?.paragraphs.find((p) => p.kind === "figure");
+  expect(thFigure).toMatchObject({
+    kind: "figure",
+    text: "คำอธิบายภาพภาษาไทย",
+    alt: "Diagram of commons",
+    mime: "image/png",
+    w: 512,
+    h: 256,
+  });
+  expect(thFigure?.links).toBeUndefined();
+});

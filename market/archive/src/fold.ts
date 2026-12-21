@@ -1567,6 +1567,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       }
     }
     const canEditGroup = (who: string): boolean => who === city.did || canEditArticle(w, artBlock, who);
+    const isStandaloneOriginal = artBlock.kind === "article" && !artBlock.deckRef && !artBlock.event;
     const accepted = new Map<
       string,
       {
@@ -1582,11 +1583,11 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     const loadedArticles = new Map<string, ArticleFile>();
     for (const a of meta.group) {
       if (linkedDeck?.archived && a.by !== city.did) continue;
-      if (!canEditGroup(a.by) && !residents.has(a.by)) continue;
+      if (!canEditGroup(a.by) && (isStandaloneOriginal || !residents.has(a.by))) continue;
       const lang = a.body.lang === "" ? "" : translationLang(a.body.lang.trim());
       const file = r.articles?.get(a.body.file);
       const had = loadedArticles.get(lang);
-      const may = canEditGroup(a.by) || (!accepted.has(lang) && residents.has(a.by));
+      const may = canEditGroup(a.by) || (!isStandaloneOriginal && !accepted.has(lang) && residents.has(a.by));
       if (!may || (file && newerArticle(had, file) !== file)) continue;
       artBlock.revision = sha256(`${artBlock.revision}:${a.cid}`);
       const update = artBlock.archived

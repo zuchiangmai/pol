@@ -1,13 +1,17 @@
 import {
+  type ActionOutcome,
   calendarFromHeld,
   cell,
+  cleanManuscript,
   derive,
   extractTapeQuotes,
   type Item,
   notYet as kitNotYet,
   localReady,
   Names,
+  probeImageMeta,
   readTranscript,
+  recordSlug,
   refusal,
   resolveCityDid,
   SITE_NAME,
@@ -16,6 +20,7 @@ import {
   seatKey,
   seatOffice,
   type TapeQuote,
+  translationLang,
 } from "@pol/app-kit";
 import { type BlobRef, isValueMap, type ValueMap } from "@pol/zu";
 import { applyPatches, enablePatches, type Patch, produceWithPatches } from "immer";
@@ -38,6 +43,7 @@ import {
   WORDS,
 } from "./draft.ts";
 import type { Files } from "./files.ts";
+import { htmlToManuscript, manuscriptToHtml, type ResolvedEditorImage } from "./manuscript-html.ts";
 import type {
   Block,
   CardLink,
@@ -50,6 +56,7 @@ import type {
   GuideMode,
   HostedEventItem,
   HostedSite,
+  LoadedArticleEditionDraft,
   Named,
   Opened,
   Page,
@@ -60,6 +67,7 @@ import type {
   SiteStyle,
   SpaceInfo,
   StudioArticle,
+  StudioArticlePublicationOutcome,
   StudioCuration,
   StudioDraft,
   StudioGenerateInput,
@@ -104,6 +112,7 @@ import {
   buildStudioAiMessages,
   defaultStudioDraft,
   type FOUNDATION_STYLES,
+  isLegacyBakedStudioArticle,
   parseStudioAiResponse,
   resolveStudioArticleSlugs,
   studioFrom,
@@ -1520,7 +1529,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       const activeStudioPageKeys = new Set<string>();
       try {
         for (const [idx, art] of studio.articles.entries()) {
-          if (!art.enabled) continue;
+          if (!isLegacyBakedStudioArticle(art)) continue;
           const baseKey = /^[A-Za-z0-9._:~-]{1,64}$/.test(art.id) ? art.id : `art-${idx + 1}`;
           const pageKey = activeStudioPageKeys.has(baseKey) ? `${baseKey.slice(0, 56)}-${idx + 1}` : baseKey;
           activeStudioPageKeys.add(pageKey);
@@ -2035,6 +2044,8 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     if (last) await reshow(last.cid);
   };
 
+  const publishingArticleLocks = new Set<string>();
+
   const commands = gardenCommands({
     async reading(id) {
       await waitForLocalRead();
@@ -2136,6 +2147,494 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     fillCard,
     generateStudioSite,
     loadTapeQuotes,
+    publishArticle: async (input): Promise<ActionOutcome<StudioArticlePublicationOutcome>> => {
+      await waitForLocalRead();
+      await ensureStudioSlices();
+      follow(reads.getSnapshot());
+
+      const gSnap = garden.getSnapshot();
+      if (!gSnap.handle || !gSnap.shown.kind || gSnap.shown.off) {
+        return {
+          ok: false,
+          error: {
+            code: "invalid",
+            retryable: false,
+            messageKey: "Publish your Garden site before publishing articles.",
+            nextStep: "Set up your @handle and publish your site first. Your article draft stays saved privately on this device.",
+          },
+        };
+      }
+      if (!ctx.commandBus) {
+        return {
+          ok: false,
+          error: {
+            code: "unavailable",
+            retryable: false,
+            messageKey: "Archive publishing service is unavailable.",
+            nextStep: "Enable the Archive app on this device and retry garden.publishArticle.",
+          },
+        };
+      }
+
+      const matchedDraft = input.articleId ? studio.articles.find((a) => a.id === input.articleId) : undefined;
+      if (input.articleId && !matchedDraft) {
+        return {
+          ok: false,
+          error: {
+            code: "not_found",
+            field: "articleId",
+            retryable: false,
+            messageKey: "Article draft not found.",
+            nextStep: "Check the Studio article draft ID and retry garden.publishArticle.",
+          },
+        };
+      }
+
+      const rawWork = (
+        input.work?.trim() ||
+        matchedDraft?.workId?.trim() ||
+        (matchedDraft ? `article-${matchedDraft.id.replace(/[^A-Za-z0-9._-]/g, "-")}` : "")
+      ).replace(/^work:/, "");
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]{1,119}$/.test(rawWork)) {
+        return {
+          ok: false,
+          error: {
+            code: "invalid",
+            field: "work",
+            retryable: false,
+            messageKey: "Enter a valid article work ID.",
+            nextStep: "Pass a stable work ID like article-my-post and retry garden.publishArticle.",
+          },
+        };
+      }
+
+      const requestedLang = (input.lang ?? matchedDraft?.lang ?? "en").trim();
+      const lang = requestedLang === "" ? "en" : translationLang(requestedLang);
+      const lockKey = `${rawWork}:${lang}`;
+      if (publishingArticleLocks.has(lockKey)) {
+        return {
+          ok: false,
+          error: {
+            code: "conflict",
+            retryable: false,
+            messageKey: "This article is already being published.",
+            nextStep: "Wait for the current publish request to finish.",
+          },
+        };
+      }
+
+      publishingArticleLocks.add(lockKey);
+      try {
+        const editionDraft = matchedDraft?.editions?.[lang];
+        const useActiveDraftFields = !matchedDraft || (matchedDraft.lang ?? "en") === lang || !editionDraft;
+        const rawTitle = input.title ?? (useActiveDraftFields ? matchedDraft?.title : editionDraft?.title) ?? "";
+        const rawSummary = input.summary ?? (useActiveDraftFields ? matchedDraft?.summary : editionDraft?.summary) ?? "";
+        const rawHtml = input.html ?? (useActiveDraftFields ? matchedDraft?.html : editionDraft?.html) ?? "";
+        const rawCoverPath = input.coverPath ?? matchedDraft?.coverPath;
+
+        const workRef = `work:${rawWork}`;
+        const existingItem =
+          gSnap.archiveMaterials.find((m) => m.ref === workRef || m.article?.workKey === workRef) ??
+          gSnap.privateMaterials.find((m) => m.ref === workRef || m.article?.workKey === workRef);
+        const existingPhotos = existingItem?.article?.photos ?? [];
+
+        const dataUrlToPath = new Map<string, string>();
+        for (const [p, u] of Object.entries(gSnap.studioMediaUrls)) {
+          if (u) dataUrlToPath.set(u, p);
+        }
+
+        const preloadedImages = new Map<string, ResolvedEditorImage>();
+        for (const [mediaPath, refVal] of Object.entries(studio.mediaFiles)) {
+          const bytes = await files.read(refVal.hash).catch(() => undefined);
+          if (!bytes || !refVal.mime.startsWith("image/")) continue;
+          const dims = probeImageMeta(bytes);
+          const info: ResolvedEditorImage = {
+            cid: refVal.hash,
+            mime: dims?.type ?? refVal.mime,
+            size: bytes.byteLength,
+            bytes,
+            ...(dims ? { w: dims.w, h: dims.h } : {}),
+          };
+          preloadedImages.set(mediaPath, info);
+          if (mediaPath.startsWith("/")) preloadedImages.set(`.${mediaPath}`, info);
+        }
+        for (const ph of existingPhotos) {
+          const bytes = await files.read(ph.cid).catch(() => undefined);
+          const dims = bytes ? probeImageMeta(bytes) : undefined;
+          const info: ResolvedEditorImage = {
+            cid: ph.cid,
+            mime: dims?.type ?? ph.type,
+            size: bytes?.byteLength ?? ph.size,
+            ...(bytes ? { bytes } : {}),
+            ...(dims ? { w: dims.w, h: dims.h } : {}),
+            photo: ph.key,
+            ...(ph.name ? { title: ph.name } : {}),
+          };
+          preloadedImages.set(`/.well-known/rasl/${ph.cid}`, info);
+          preloadedImages.set(ph.cid, info);
+        }
+
+        const resolveEditorImage = (rawSrc: string): ResolvedEditorImage | undefined => {
+          const cleanSrc = (dataUrlToPath.get(rawSrc) ?? rawSrc).split(/[?#]/, 1)[0]?.trim() ?? "";
+          if (!cleanSrc) return undefined;
+          const direct = preloadedImages.get(cleanSrc);
+          if (direct) return direct;
+          const normalized = cleanSrc.startsWith("./") ? cleanSrc.slice(1) : cleanSrc.startsWith("../") ? cleanSrc.slice(2) : cleanSrc;
+          const byNormalized = preloadedImages.get(normalized);
+          if (byNormalized) return byNormalized;
+          const raslMatch = /^\/\.well-known\/rasl\/([A-Za-z0-9_-]+)$/.exec(normalized);
+          if (raslMatch?.[1]) return preloadedImages.get(raslMatch[1]);
+          return undefined;
+        };
+
+        const converted = htmlToManuscript({
+          title: rawTitle,
+          ...(input.subtitle !== undefined ? { subtitle: input.subtitle } : {}),
+          summary: rawSummary,
+          html: rawHtml,
+          resolveImage: resolveEditorImage,
+        });
+        if (!converted.ok) {
+          const problem = converted.problems[0] ?? "This article contains unsupported formatting.";
+          return {
+            ok: false,
+            error: {
+              code: "invalid",
+              field: "html",
+              retryable: false,
+              messageKey: problem,
+              nextStep: "Update the highlighted formatting in Studio and retry garden.publishArticle.",
+            },
+          };
+        }
+
+        let coverPayload:
+          | { readonly cid?: string; readonly bytes?: Uint8Array; readonly type?: string; readonly w?: number; readonly h?: number }
+          | undefined;
+        if (rawCoverPath) {
+          const resolvedCover = resolveEditorImage(rawCoverPath);
+          if (!resolvedCover) {
+            return {
+              ok: false,
+              error: {
+                code: "invalid",
+                field: "coverPath",
+                retryable: false,
+                messageKey: "Cover image could not be found in Studio media.",
+                nextStep: "Re-upload the cover image and retry garden.publishArticle.",
+              },
+            };
+          }
+          coverPayload = {
+            cid: resolvedCover.cid,
+            ...(resolvedCover.bytes ? { bytes: resolvedCover.bytes } : {}),
+            type: resolvedCover.mime,
+            ...(resolvedCover.w ? { w: resolvedCover.w } : {}),
+            ...(resolvedCover.h ? { h: resolvedCover.h } : {}),
+          };
+        }
+
+        const archiveRes = await ctx.commandBus.invoke("archive", "publishArticle", {
+          work: rawWork,
+          lang,
+          title: converted.manuscript.title ?? rawTitle.trim(),
+          ...(converted.manuscript.subtitle ? { subtitle: converted.manuscript.subtitle } : {}),
+          about: converted.manuscript.lead ?? "",
+          manuscript: JSON.stringify(converted.manuscript),
+          ...(converted.figures.length > 0
+            ? {
+                figures: converted.figures.map((f) => ({
+                  photo: f.photo,
+                  cid: f.cid,
+                  ...(f.bytes ? { bytes: f.bytes } : {}),
+                  type: f.type,
+                  ...(f.title ? { title: f.title } : {}),
+                  ...(f.w ? { w: f.w } : {}),
+                  ...(f.h ? { h: f.h } : {}),
+                })),
+              }
+            : {}),
+          ...(coverPayload ? { cover: coverPayload } : {}),
+        });
+        if (!archiveRes.ok) {
+          return archiveRes as ActionOutcome<never>;
+        }
+        const arcData = archiveRes.data as {
+          readonly id: string;
+          readonly code: string;
+          readonly work: string;
+          readonly lang: string;
+          readonly created: boolean;
+          readonly pending: boolean;
+          readonly publishedAt: number;
+          readonly updatedAt: number;
+          readonly href: string;
+        };
+
+        fresh = true;
+        await load();
+        const latestGarden = garden.getSnapshot();
+        const activeHandle = latestGarden.handle || gSnap.handle;
+        const ownerDid = me();
+        const readable =
+          ownerDid && activeHandle
+            ? await credits.readPublicationArticle(ownerDid, activeHandle, arcData.code, lang)
+            : ({ status: "not_found" } as const);
+        const isPubliclyReadable = readable.status === "ok" && !arcData.pending;
+        const slug =
+          readable.status === "ok"
+            ? readable.articleSlug
+            : recordSlug(arcData.id, converted.manuscript.title ?? rawTitle.trim());
+        const url = isPubliclyReadable ? `/@${activeHandle}/articles/${slug}` : "";
+
+        if (matchedDraft) {
+          const targetId = matchedDraft.id;
+          applyStudioUpdate((cur) => ({
+            ...cur,
+            articles: cur.articles.map((a) => {
+              if (a.id !== targetId) return a;
+              const nextRev = cur.rev + 1;
+              const prevEditions = a.editions ?? {};
+              return {
+                ...a,
+                workId: rawWork,
+                publishedRev: nextRev,
+                lastPublishedSlug: slug,
+                lastPublishedAt: arcData.updatedAt,
+                editions: {
+                  ...prevEditions,
+                  [lang]: {
+                    title: rawTitle,
+                    summary: rawSummary,
+                    html: rawHtml,
+                    publishedRev: nextRev,
+                  },
+                },
+              };
+            }),
+          }));
+          await studioWriting;
+        }
+
+        return {
+          ok: true,
+          data: {
+            workId: rawWork,
+            ...(matchedDraft ? { articleId: matchedDraft.id } : {}),
+            lang: arcData.lang,
+            code: arcData.code,
+            slug,
+            url,
+            archiveHref: arcData.href,
+            status: isPubliclyReadable ? "published" : "verifying",
+            created: arcData.created,
+            publishedAt: arcData.publishedAt,
+            updatedAt: arcData.updatedAt,
+          },
+        };
+      } finally {
+        publishingArticleLocks.delete(lockKey);
+      }
+    },
+    unpublishArticle: async (work) => {
+      await waitForLocalRead();
+      if (!ctx.commandBus) {
+        return {
+          ok: false,
+          error: {
+            code: "unavailable",
+            retryable: false,
+            messageKey: "Archive publishing service is unavailable.",
+            nextStep: "Enable the Archive app on this device and retry garden.unpublishArticle.",
+          },
+        };
+      }
+      const rawWork = work.trim().replace(/^work:/, "");
+      if (!rawWork) {
+        return {
+          ok: false,
+          error: {
+            code: "invalid",
+            field: "work",
+            retryable: false,
+            messageKey: "Enter a valid article work ID.",
+            nextStep: "Pass the standalone article work ID and retry garden.unpublishArticle.",
+          },
+        };
+      }
+      const res = await ctx.commandBus.invoke("archive", "remove", {
+        id: `work:${rawWork}`,
+        mode: "hide",
+      });
+      if (!res.ok) return res as ActionOutcome<never>;
+      fresh = true;
+      await load();
+      return { ok: true, data: { workId: rawWork, hidden: true } };
+    },
+    republishArticle: async (work) => {
+      await waitForLocalRead();
+      const gSnap = garden.getSnapshot();
+      if (!gSnap.handle || !gSnap.shown.kind || gSnap.shown.off) {
+        return {
+          ok: false,
+          error: {
+            code: "invalid",
+            retryable: false,
+            messageKey: "Publish your Garden site before publishing articles.",
+            nextStep: "Publish your Garden site first, then retry garden.republishArticle.",
+          },
+        };
+      }
+      if (!ctx.commandBus) {
+        return {
+          ok: false,
+          error: {
+            code: "unavailable",
+            retryable: false,
+            messageKey: "Archive publishing service is unavailable.",
+            nextStep: "Enable the Archive app on this device and retry garden.republishArticle.",
+          },
+        };
+      }
+      const rawWork = work.trim().replace(/^work:/, "");
+      if (!rawWork) {
+        return {
+          ok: false,
+          error: {
+            code: "invalid",
+            field: "work",
+            retryable: false,
+            messageKey: "Enter a valid article work ID.",
+            nextStep: "Pass the standalone article work ID and retry garden.republishArticle.",
+          },
+        };
+      }
+      const res = await ctx.commandBus.invoke("archive", "remove", {
+        id: `work:${rawWork}`,
+        mode: "open",
+      });
+      if (!res.ok) return res as ActionOutcome<never>;
+      const removedData = res.data as { readonly id?: string };
+      fresh = true;
+      await load();
+      const latestGarden = garden.getSnapshot();
+      const activeHandle = latestGarden.handle || gSnap.handle;
+      const ownerDid = me();
+      const shortCode = (removedData.id ?? "").slice(0, 10);
+      const directory = ownerDid ? await credits.readPublicationDirectory(ownerDid) : undefined;
+      const matchedRow = directory?.items.find(
+        (it) => it.workRef === `work:${rawWork}` || (shortCode !== "" && it.articleSlug.endsWith(shortCode)),
+      );
+      const readable =
+        ownerDid && activeHandle && matchedRow
+          ? await credits.readPublicationArticle(ownerDid, activeHandle, matchedRow.articleSlug)
+          : ({ status: "not_found" } as const);
+      const isReadable = readable.status === "ok";
+      return {
+        ok: true,
+        data: {
+          workId: rawWork,
+          hidden: false,
+          status: isReadable ? "published" : "verifying",
+          ...(readable.status === "ok"
+            ? { slug: readable.articleSlug, url: `/@${activeHandle}/articles/${readable.articleSlug}` }
+            : {}),
+        },
+      };
+    },
+    loadArticleEdition: async (work, requestedLang): Promise<ActionOutcome<LoadedArticleEditionDraft>> => {
+      await waitForLocalRead();
+      await ensureStudioSlices();
+      follow(reads.getSnapshot());
+      say();
+      const rawWork = work.trim().replace(/^work:/, "");
+      const workRef = `work:${rawWork}`;
+      const gSnap = garden.getSnapshot();
+      const item =
+        gSnap.archiveMaterials.find((m) => m.ref === workRef || m.article?.workKey === workRef) ??
+        gSnap.privateMaterials.find((m) => m.ref === workRef || m.article?.workKey === workRef);
+      if (!item?.article || item.article.articles.length === 0) {
+        return {
+          ok: false,
+          error: {
+            code: "not_found",
+            field: "work",
+            retryable: false,
+            messageKey: "Article not found.",
+            nextStep: "Check the work ID and retry garden.loadArticleEdition.",
+          },
+        };
+      }
+      const editions = item.article.articles;
+      const availableLanguages = editions.map((e) => (e.lang.trim() === "" ? "en" : translationLang(e.lang.trim())));
+      const normReq = requestedLang?.trim() ? translationLang(requestedLang.trim()) : undefined;
+      const chosen =
+        (normReq ? editions.find((e) => (e.lang.trim() === "" ? "en" : translationLang(e.lang.trim())) === normReq) : undefined) ??
+        editions.find((e) => e.cid === item.fileCid) ??
+        editions.find((e) => (e.lang.trim() === "" ? "en" : translationLang(e.lang.trim())) === "en") ??
+        editions[0];
+      if (!chosen) {
+        return {
+          ok: false,
+          error: {
+            code: "not_found",
+            field: "lang",
+            retryable: false,
+            messageKey: "Article edition not found.",
+            nextStep: "Choose one of the available edition languages.",
+          },
+        };
+      }
+      const bytes = await files.read(chosen.cid).catch(() => undefined);
+      if (!bytes) {
+        return {
+          ok: false,
+          error: {
+            code: "unavailable",
+            retryable: true,
+            messageKey: "Article content is still syncing.",
+            nextStep: "Wait for file sync to finish and retry garden.loadArticleEdition.",
+          },
+        };
+      }
+      let parsedJson: unknown;
+      try {
+        parsedJson = JSON.parse(new TextDecoder().decode(bytes));
+      } catch {
+        parsedJson = undefined;
+      }
+      const manuscript = cleanManuscript(parsedJson, 0);
+      if (!manuscript) {
+        return {
+          ok: false,
+          error: {
+            code: "invalid",
+            retryable: false,
+            messageKey: "Stored article manuscript could not be read.",
+            nextStep: "Republish the article from its original draft.",
+          },
+        };
+      }
+      const photos = item.article.photos ?? [];
+      const converted = manuscriptToHtml(manuscript, (p) => {
+        const cid = p.cid ?? (p.photo ? photos.find((ph) => ph.key === p.photo)?.cid : undefined);
+        return cid ? `/.well-known/rasl/${cid}` : undefined;
+      });
+      const chosenLang = chosen.lang.trim() === "" ? "en" : translationLang(chosen.lang.trim());
+      return {
+        ok: true,
+        data: {
+          workId: rawWork,
+          lang: chosenLang,
+          availableLanguages,
+          hidden: Boolean(item.article.hidden || item.source === "private"),
+          title: converted.title || chosen.title || item.title,
+          ...(converted.subtitle ? { subtitle: converted.subtitle } : {}),
+          summary: converted.summary || chosen.about || "",
+          html: converted.html || "<p></p>",
+        },
+      };
+    },
   });
 
   return {

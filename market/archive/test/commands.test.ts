@@ -1,5 +1,6 @@
-import { cell } from "@pol/app-kit";
+import { archiveMaterialsUnit, cell, checkUnit } from "@pol/app-kit";
 import { checkCommandSchemas, checkCommandsOffline, start } from "@pol/app-kit/testing";
+import type { ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
 import type { Ctx } from "../src/archive.ts";
 import * as archive from "../src/index.ts";
@@ -672,4 +673,221 @@ test("archive index lowers its page size for long references and returns a usabl
     if (cursor) expect(cursor).toContain(page.data.items.at(-1)?.ref);
   } while (cursor);
   expect(expected.size).toBe(0);
+});
+
+const PNG_800_400 = new Uint8Array([
+  137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 3, 32, 0, 0, 1, 144, 8, 2, 0, 0, 0,
+]);
+const PNG_600_300 = new Uint8Array([
+  137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 2, 88, 0, 0, 1, 44, 8, 2, 0, 0, 0,
+]);
+
+test("publishArticle creates standalone Articles idempotently, updates about/figures while preserving first publishedAt, and supports hide/open recovery across devices", async ({
+  onTestFinished,
+}) => {
+  const startAt = 1_700_000_000_000;
+  const authorDid = "did:web:ada.example";
+  const device = start(archive, { me: authorDid, city: CITY, residents: [authorDid], now: startAt, offline: true, hangHost: true });
+  onTestFinished(() => device.dispose());
+  const model = device.model<ArchiveModel>("archive");
+  const publishArticle = (
+    model.commands as unknown as {
+      publishArticle?: { run: (args: Record<string, unknown>) => Promise<{ ok: boolean; data?: Record<string, unknown>; error?: unknown }> };
+    }
+  ).publishArticle;
+  expect(publishArticle).toBeDefined();
+  if (!publishArticle) return;
+
+  const initialManuscript = {
+    title: "Field Notes on Civic Software",
+    sections: [
+      {
+        t: 0,
+        slide: 0,
+        paragraphs: [
+          { t: 0, text: "Opening paragraph without a section heading or summary." },
+          {
+            t: 0,
+            kind: "figure",
+            photo: "fig-diagram",
+            text: "Architecture sketch",
+            alt: "Three local-first layers",
+          },
+        ],
+      },
+      {
+        t: 0,
+        slide: 0,
+        title: "Second Section",
+        paragraphs: [{ t: 0, text: "Body prose in section two." }],
+      },
+    ],
+  };
+
+  const first = await publishArticle.run({
+    work: "article-civic-notes",
+    lang: "en",
+    manuscript: JSON.stringify(initialManuscript),
+    figures: [{ photo: "fig-diagram", bytes: PNG_800_400, type: "image/png", title: "Architecture sketch" }],
+    cover: { bytes: PNG_600_300, type: "image/png" },
+  });
+  expect(first).toMatchObject({
+    ok: true,
+    data: {
+      work: "article-civic-notes",
+      lang: "en",
+      created: true,
+    },
+  });
+  if (!first.ok || !first.data) return;
+  const firstCode = String(first.data.code);
+  const firstId = String(first.data.id);
+
+  const firstRecord = device.records("arc/article").at(-1);
+  expect(firstRecord).toMatchObject({
+    header: {
+      by: authorDid,
+      key: "article-civic-notes:en",
+      at: startAt,
+    },
+    body: {
+      kind: "article",
+      work: "article-civic-notes",
+      title: "Field Notes on Civic Software",
+      lang: "en",
+      publishedAt: startAt,
+      creator: [{ did: authorDid, roleName: "Author" }],
+      cover: { type: "image/png", w: 600, h: 300, blob: expect.any(Object) },
+    },
+  });
+  expect(firstRecord?.body).not.toHaveProperty("event");
+  expect(firstRecord?.body).not.toHaveProperty("slides");
+  const fileCountAfterFirst = device.records("arc/file").length;
+  expect(fileCountAfterFirst).toBe(1);
+
+  const retry = await publishArticle.run({
+    work: "article-civic-notes",
+    lang: "en",
+    manuscript: JSON.stringify(initialManuscript),
+    figures: [{ photo: "fig-diagram", bytes: PNG_800_400, type: "image/png", title: "Architecture sketch" }],
+    cover: { bytes: PNG_600_300, type: "image/png" },
+  });
+  expect(retry).toMatchObject({
+    ok: true,
+    data: { id: firstId, code: firstCode, work: "article-civic-notes", created: false },
+  });
+  expect(device.records("arc/file")).toHaveLength(fileCountAfterFirst);
+
+  const readMats = async () =>
+    checkUnit(archiveMaterialsUnit(CITY), await device.ctx.store.query({ to: CITY })).resolve(device.ctx.city.now()).archiveMaterials;
+  const mats1 = await readMats();
+  expect(mats1.filter((m) => m.ref === "work:article-civic-notes")).toHaveLength(1);
+
+  device.tick(60_000);
+  const updatedManuscript = {
+    title: "Field Notes on Civic Software (Revised)",
+    lead: "Updated lead summary for readers.",
+    sections: [
+      {
+        t: 0,
+        slide: 0,
+        title: "Revised Opening",
+        paragraphs: [
+          { t: 0, text: "Updated opening prose." },
+          {
+            t: 0,
+            kind: "figure",
+            photo: "fig-diagram",
+            text: "Updated caption",
+            alt: "Three local-first layers",
+          },
+        ],
+      },
+    ],
+  };
+  const updated = await publishArticle.run({
+    work: "article-civic-notes",
+    lang: "en",
+    manuscript: JSON.stringify(updatedManuscript),
+    figures: [{ photo: "fig-diagram", bytes: PNG_800_400, type: "image/png", title: "Architecture sketch" }],
+    cover: { bytes: PNG_600_300, type: "image/png" },
+  });
+  expect(updated).toMatchObject({
+    ok: true,
+    data: { id: firstId, code: firstCode, work: "article-civic-notes", created: false },
+  });
+  expect(device.records("arc/file")).toHaveLength(fileCountAfterFirst);
+  const latestRecord = device.records("arc/article").at(-1);
+  expect(latestRecord).toMatchObject({
+    header: {
+      key: "article-civic-notes:en",
+      at: startAt + 60_000,
+    },
+    body: {
+      kind: "article",
+      work: "article-civic-notes",
+      title: "Field Notes on Civic Software (Revised)",
+      about: "Updated lead summary for readers.",
+      publishedAt: startAt,
+    },
+  });
+
+  device.tick(10_000);
+  const hidden = await model.commands.remove.run({ id: "work:article-civic-notes", mode: "hide" });
+  expect(hidden).toMatchObject({ ok: true, data: { mode: "hide" } });
+  expect(device.records("arc/mark").at(-1)?.body).toEqual({ to: "hide" });
+  expect((await readMats()).filter((m) => m.ref === "work:article-civic-notes")).toHaveLength(0);
+  const listedForOwner = await model.commands.list.run({});
+  expect(listedForOwner.ok && listedForOwner.data.blocks.find((b) => b.kind === "article")?.state).toBe("hide");
+  device.as("did:web:visitor.example", []);
+  const listedForVisitor = await model.commands.list.run({});
+  expect(listedForVisitor.ok && listedForVisitor.data.blocks.filter((b) => b.kind === "article")).toEqual([]);
+  expect(await model.commands.show.run({ id: firstId })).toMatchObject({ ok: false });
+  device.as(authorDid, []);
+
+  const allHeld = await device.ctx.store.query({ to: CITY });
+  const priv = checkUnit(archiveMaterialsUnit(CITY, authorDid), allHeld).resolve(
+    device.ctx.city.now(),
+  ).ownPrivateMaterials;
+  const hiddenOwn = priv.find((m) => m.ref === "work:article-civic-notes");
+  expect(hiddenOwn).toBeDefined();
+  expect((hiddenOwn?.article as { readonly hidden?: boolean } | undefined)?.hidden).toBe(true);
+
+  const deviceB = start(archive, {
+    me: authorDid,
+    city: CITY,
+    residents: [authorDid],
+    now: startAt + 80_000,
+    offline: true,
+    hangHost: true,
+  });
+  onTestFinished(() => deviceB.dispose());
+  for (const rec of allHeld) {
+    if (rec.header.body === null) continue;
+    deviceB.seed(rec.header.by, {
+      type: rec.header.type,
+      key: rec.header.key,
+      to: rec.header.to ?? CITY,
+      at: Number(rec.header.at),
+      body: rec.body as ValueMap,
+    });
+  }
+  const latestFileCid = String((latestRecord?.body as { readonly file?: string } | undefined)?.file ?? "");
+  const manuscriptBytes = await device.ctx.files.read(latestFileCid);
+  if (manuscriptBytes) await deviceB.ctx.files.put(manuscriptBytes, "application/json");
+  await deviceB.settle();
+
+  const modelB = deviceB.model<ArchiveModel>("archive");
+  await modelB.loadTapes?.([firstId]);
+  await deviceB.settle();
+  const blockOnB = modelB.sources.archive.getSnapshot().blocks.get(firstId);
+  expect(blockOnB?.state).toBe("hide");
+  expect(blockOnB?.articles?.get("en")?.title).toBe("Field Notes on Civic Software (Revised)");
+
+  const reopened = await modelB.commands.remove.run({ id: "work:article-civic-notes", mode: "open" });
+  expect(reopened).toMatchObject({ ok: true, data: { mode: "open" } });
+  const matsOnB = checkUnit(archiveMaterialsUnit(CITY), await deviceB.ctx.store.query({ to: CITY })).resolve(
+    deviceB.ctx.city.now(),
+  ).archiveMaterials;
+  expect(matsOnB.filter((m) => m.ref === "work:article-civic-notes")).toHaveLength(1);
 });

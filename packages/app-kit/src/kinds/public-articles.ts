@@ -331,7 +331,8 @@ export function resolvePublicOriginalArticle(
     const edPrimaryPath = isDefault ? primaryPath : `${primaryPath}?article=${encodeURIComponent(lang)}`;
     const title = ed.title?.trim() || item.title;
     const about = ed.about?.trim() || (isDefault ? item.excerpt.trim() || undefined : undefined);
-    const publishedAt = ed.at && ed.at > 0 ? ed.at : item.at;
+    const edUpdatedAt = ed.at && ed.at > 0 ? ed.at : item.at;
+    const publishedAt = ed.publishedAt && ed.publishedAt > 0 ? Math.min(edUpdatedAt, ed.publishedAt) : edUpdatedAt;
     return {
       ref: ed,
       lang,
@@ -355,7 +356,8 @@ export function resolvePublicOriginalArticle(
   let latestAt = item.at;
   for (const ed of editions) {
     if (ed.publishedAt > 0 && ed.publishedAt < earliestAt) earliestAt = ed.publishedAt;
-    if (ed.publishedAt > latestAt) latestAt = ed.publishedAt;
+    const revAt = ed.ref.at && ed.ref.at > 0 ? ed.ref.at : ed.publishedAt;
+    if (revAt > latestAt) latestAt = revAt;
   }
   const publishedAt = Number.isFinite(earliestAt) ? earliestAt : item.at;
 

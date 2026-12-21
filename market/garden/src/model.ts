@@ -148,6 +148,38 @@ export interface CoverSnap {
   readonly coverCid?: string;
 }
 
+export interface StudioArticleEditionDraft {
+  readonly title: string;
+  readonly summary: string;
+  readonly html: string;
+  readonly publishedRev?: number;
+}
+
+export interface StudioArticlePublicationOutcome {
+  readonly workId: string;
+  readonly articleId?: string;
+  readonly lang: string;
+  readonly code: string;
+  readonly slug: string;
+  readonly url: string;
+  readonly archiveHref: string;
+  readonly status: "published" | "verifying";
+  readonly created: boolean;
+  readonly publishedAt: number;
+  readonly updatedAt: number;
+}
+
+export interface LoadedArticleEditionDraft {
+  readonly workId: string;
+  readonly lang: string;
+  readonly availableLanguages: readonly string[];
+  readonly hidden: boolean;
+  readonly title: string;
+  readonly subtitle?: string;
+  readonly summary: string;
+  readonly html: string;
+}
+
 export interface StudioArticle {
   readonly id: string;
   readonly slug: string;
@@ -157,6 +189,13 @@ export interface StudioArticle {
   readonly html: string;
   readonly enabled: boolean;
   readonly pinned?: boolean;
+  readonly workId?: string;
+  readonly lang?: string;
+  readonly editions?: Readonly<Record<string, StudioArticleEditionDraft>>;
+  readonly coverPath?: string;
+  readonly publishedRev?: number;
+  readonly lastPublishedSlug?: string;
+  readonly lastPublishedAt?: number;
 }
 
 export interface StudioCurationItem {
