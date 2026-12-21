@@ -30,45 +30,38 @@ const software = async (action: "ready" | "failed" | "open" | "install" | "unins
   }
   let port: MessagePort | undefined;
   let timeout: number | undefined;
-  let sent: ServiceWorker | undefined;
-  const send = (worker: ServiceWorker, reply: (event: MessageEvent) => void) => {
-    if (sent === worker) return;
-    sent = worker;
-    port?.close();
-    const channel = new MessageChannel();
-    port = channel.port1;
-    port.onmessage = reply;
-    worker.postMessage({ type: `pol:${action}`, release: releaseId, ids }, [channel.port2]);
-  };
-  const replaced = () => {
-    if (sw.controller && port?.onmessage) send(sw.controller, port.onmessage);
-  };
+  const pending = new AbortController();
   try {
     await new Promise<void>((resolve, reject) => {
       timeout = window.setTimeout(() => reject(new Error("Software storage did not respond")), 30000);
-      const reply = ({ data }: MessageEvent) => (data?.ok ? resolve() : reject(new Error(data?.error ?? "Software storage failed")));
-      sw.addEventListener("controllerchange", replaced);
-      if (sw.controller) return send(sw.controller, reply);
-      void registered
-        ?.then((reg) => {
-          const worker = reg?.active ?? reg?.installing ?? reg?.waiting;
-          const check = () => {
-            if (!worker || worker.state === "redundant") {
-              worker?.removeEventListener("statechange", check);
-              if (action === "open") resolve();
-              else reject(new Error("Offline storage unavailable"));
-            } else if (worker.state === "activated") {
-              worker.removeEventListener("statechange", check);
-              send(sw.controller ?? worker, reply);
-            }
-          };
-          worker?.addEventListener("statechange", check);
-          check();
-        })
-        .catch(reject);
+      let watched: ServiceWorker | undefined;
+      const check = () => {
+        if (pending.signal.aborted) return;
+        if (!watched || watched.state === "redundant") {
+          if (action === "open") resolve();
+          else reject(new Error("Offline storage unavailable"));
+        } else if (watched.state === "activated") {
+          watched.removeEventListener("statechange", check);
+          const channel = new MessageChannel();
+          port = channel.port1;
+          port.onmessage = ({ data }) => (data?.ok ? resolve() : reject(new Error(data?.error ?? "Software storage failed")));
+          watched.postMessage({ type: `pol:${action}`, release: releaseId, ids }, [channel.port2]);
+        }
+      };
+      const watch = (worker?: ServiceWorker | null) => {
+        if (worker && watched === worker) return;
+        watched?.removeEventListener("statechange", check);
+        port?.close();
+        watched = worker ?? undefined;
+        watched?.addEventListener("statechange", check, { signal: pending.signal });
+        check();
+      };
+      sw.addEventListener("controllerchange", () => watch(sw.controller), { signal: pending.signal });
+      if (sw.controller) return watch(sw.controller);
+      void registered?.then((reg) => watch(sw.controller ?? reg?.active ?? reg?.installing ?? reg?.waiting)).catch(reject);
     });
   } finally {
-    sw.removeEventListener("controllerchange", replaced);
+    pending.abort();
     clearTimeout(timeout);
     port?.close();
   }
