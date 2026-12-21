@@ -1261,7 +1261,8 @@ function payloadFor(target: Target, raw: unknown, compatibility: boolean) {
   if (compatibility) {
     delete body.thinking;
     delete body.reasoning;
-    delete body.reasoning_effort;
+    if (req.think || !deepSeek) delete body.reasoning_effort;
+    else body.reasoning_effort = meta.thinkingLevelMap?.off ?? "low";
   }
   return body;
 }

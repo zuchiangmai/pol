@@ -315,7 +315,7 @@ describe("CityServiceHub unified vault & multi-provider failover", () => {
     }
   });
 
-  test("sends DeepSeek user_id and retries without thinking or reasoning_effort on 400", async () => {
+  test("sends DeepSeek user_id and retries with reasoning_effort fallback when thinking is rejected with 400", async () => {
     const root = makeTempDir();
     const bodies: Array<Record<string, unknown>> = [];
     const fakeFetch: typeof fetch = async (_input, init) => {
@@ -349,7 +349,7 @@ describe("CityServiceHub unified vault & multi-provider failover", () => {
     expect(bodies[0]?.thinking).toEqual({ type: "disabled" });
     expect(bodies[1]?.user_id).toBe("anon-hash-1");
     expect(bodies[1]?.thinking).toBeUndefined();
-    expect(bodies[1]?.reasoning_effort).toBeUndefined();
+    expect(bodies[1]?.reasoning_effort).toBe("low");
   });
 
   test("supports custom OpenAI-compatible endpoints persisted in routes without exposing raw keys", async () => {
