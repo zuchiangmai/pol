@@ -228,7 +228,7 @@ export async function establish(
   }
   step({ id: "attest", status: "pass", detail: `compose ${composeHash.slice(0, 16)}…` });
 
-  step({ id: "custody", status: "run", detail: "Base mainnet" });
+  step({ id: "custody", status: "run", detail: "Ethereum mainnet" });
   const held = await custody(custodyInput(report), composeHash, fetchImpl);
   tell(held);
   step({ id: "custody", status: held.every((c) => c.status === "pass") ? "pass" : "fail" });

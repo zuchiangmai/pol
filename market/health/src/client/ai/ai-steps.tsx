@@ -49,7 +49,7 @@ function groupDoing(g: Group): string {
 function groupTech(g: Group): string {
   switch (g) {
     case "gateway":
-      return "Intel TDX · dstack KMS · Base";
+      return "Intel TDX · dstack KMS · Ethereum";
     case "nodes":
       return "Intel TDX · NVIDIA GPU CC";
     case "wire":

@@ -40,7 +40,7 @@ const arbUnreached: fc.Arbitrary<Check> = fc.oneof(
   fc.record({
     id: fc.constantFrom("id-5d", "id-2", "id-5a"),
     status: fc.constant("skip" as const),
-    detail: fc.constantFrom("Base RPC unreachable: rpc-a.example: HTTP 503", "unavailable"),
+    detail: fc.constantFrom("Ethereum RPC unreachable: rpc-a.example: HTTP 503", "unavailable"),
   }),
   fc.record({ id: fc.constantFrom("id-5d", "id-3"), status: fc.constant("skip" as const) }),
 );
