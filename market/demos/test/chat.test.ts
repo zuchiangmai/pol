@@ -562,12 +562,23 @@ test("concurrent background work follows each job across new turns and replies o
     { name: "Reader", status: "working" },
     { name: "Reviewer", status: "working" },
   ]);
+  expect(waiting.map((turn) => turn.child)).toEqual(["child-a", "child-b"]);
   expect(waiting[0]?.read("reader", viewer)).toEqual({ request: "Ask Reader", answer: "" });
   expect(waiting[1]?.read("reader", viewer)).toBeUndefined();
   expect(waiting[0]?.visible({ ...viewer, owner: "other" })).toBe(false);
   expect(waiting[0]?.visible({ ...viewer, bot: "other" })).toBe(false);
   expect(waiting[0]?.read("reader", { ...viewer, bot: "other" })).toBeUndefined();
 
+  const failed = [...work, finish(9, "child-b", "reviewer", "Reviewer"), message(10, 10, "error", { word: "busy" })];
+  const receipts = (events: DemosEventItem[]) =>
+    projectChat({ ...active, state: "failed", events }, []).turns.filter((turn) => turn.kind === "collaboration");
+  expect(receipts(failed).filter((turn) => turn.unsummarized)).toHaveLength(1);
+  expect(
+    receipts(failed)
+      .find((turn) => turn.unsummarized)
+      ?.read("reviewer", viewer)?.answer,
+  ).toBe("Notes by Reviewer");
+  expect(receipts([...failed, message(11, 11, "user", { text: "Next" })]).some((turn) => turn.unsummarized)).toBe(false);
   const reviewed = [
     ...work,
     finish(9, "child-b", "reviewer", "Reviewer"),

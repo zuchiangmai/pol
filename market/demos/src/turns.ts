@@ -49,6 +49,8 @@ interface DemosRoutineTurn {
 export interface CollaborationTurn {
   readonly id: string;
   readonly kind: "collaboration";
+  readonly child?: string;
+  readonly unsummarized?: boolean;
   readonly visible: (viewer: { owner: string; bot: string }) => boolean;
   readonly read: (bot: string, viewer: { owner: string; bot: string }) => { request: string; answer: string } | undefined;
   readonly seq: number;
@@ -708,7 +710,21 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
               result.participants.length === original.length &&
               result.participants.every((p, i) => p.bot === original[i]?.bot && p.name === original[i]?.name)
             )
-              turns.push({ ...result, id: origin.waiting.id });
+              turns.push({
+                ...result,
+                id: origin.waiting.id,
+                ...(detail.state === "failed" &&
+                !detail.events.some(
+                  (e) =>
+                    e.seq > ev.seq &&
+                    (e.kind === "user" ||
+                      e.kind === "steer" ||
+                      e.kind === "done" ||
+                      (e.kind === "delegation" && isPlainRecord(parseEventJson(e.data)?.delegation))),
+                )
+                  ? { unsummarized: true }
+                  : {}),
+              });
           }
         }
         previousMessage = undefined;
@@ -811,8 +827,9 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
           if (request?.background !== true || typeof job !== "string" || !job.trim() || job === detail.job || background.has(job)) continue;
           const waiting = collaboration(detail, ev, request, resRec.participants, true);
           if (!waiting || !Array.isArray(request.tasks) || request.tasks.length !== waiting.participants.length) continue;
-          background.set(job, { callId, request, waiting });
-          turns.push(waiting);
+          const pending = { ...waiting, child: job };
+          background.set(job, { callId, request, waiting: pending });
+          turns.push(pending);
         } else if (!collaborations.has(callId)) {
           const result = collaboration(detail, ev, request, resRec.results);
           if (result) {

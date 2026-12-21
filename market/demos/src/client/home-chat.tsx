@@ -834,7 +834,8 @@ export function HomeChatStage({
                 const showTimestamp = turn.at > 0 && (!previousAt || previousAt <= 0 || Math.abs(turn.at - previousAt) >= 600_000);
                 const clockLabel = showTimestamp ? (context ? chatTime(turn.at) : formatTurnClock(turn.at)) : "";
 
-                if (turn.kind === "collaboration") return <PeerExchange key={messageKey} turn={turn} snap={snap} t={t} />;
+                if (turn.kind === "collaboration")
+                  return <PeerExchange key={messageKey} turn={turn} parent={task.job} stop={stop} snap={snap} t={t} />;
                 if (turn.kind === "routine") {
                   if (turn.manual && !turn.routineId) return null;
                   return (

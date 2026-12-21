@@ -186,3 +186,16 @@ test.each(["stop", "correct", "remove"])("%s invalidates late replies and furthe
   expect(starts).toHaveLength(mode === "correct" ? 2 : 1);
   expect(view()?.messages.at(-1)?.text).toBe(mode === "correct" ? "Updated" : "Discuss");
 });
+
+test("a natural group request addresses only named peers in order and keeps the first answer available to the next", async () => {
+  const { starts, change, create, view, done } = await setup(async (bot) =>
+    bot === "reviewer" ? "Check the seats.\nNEXT: chair" : "Updated invitation.",
+  );
+  const id = await create(six);
+  await change({ type: "send", id, text: "请让 reviewer 和 writer 分别检查座位并修改邀请函" });
+  await done();
+  expect(starts.map((turn) => turn.bot)).toEqual(["reviewer", "writer"]);
+  expect(starts[1]?.ask).toContain("Check the seats.");
+  expect(view()?.messages.map((m) => m.author)).toEqual(["", "reviewer", "writer"]);
+  expect(starts.every((turn) => Array.isArray(turn.plugins) && turn.plugins.length === 0)).toBe(true);
+});
