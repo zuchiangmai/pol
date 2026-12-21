@@ -1,7 +1,7 @@
 import type { BotSkill } from "./bot-skills.ts";
 
 const pressEntry =
-  "Follow the article brief. Use bash to read /opt/pol-agent/skills/press/SKILL.md and follow its operation-specific links, resolving each path relative to the document that links it. Keep the Sepia editing and final verification passes distinct.";
+  "Follow the article brief. Use bash to read /opt/pol-agent/skills/press/SKILL.md and follow its operation-specific links, resolving each path relative to the document that links it. Keep the Sepia editing and final verification passes distinct. If an older kit lacks action links, still honor the requested voice, pursue one grounded question in a knowledge essay and check the title against the finished argument.";
 
 export const pressSkill: BotSkill = {
   name: "press",
@@ -70,7 +70,7 @@ export const editorialSkills: readonly BotSkill[] = [
       "If deckPath (.pptx or .pdf, including .pptx.pdf and landscape presentation PDFs) is staged, run `pol-media-prep deck <deckPath> --out /workspace/work/deck --dpi 150`. For untranscribed audio use pol_transcribe_audio. Reuse existing speech and inspect only uncertain passages. Read through the final spoken line.",
       "For writing or revising, read ../press/SKILL.md. Apply the practitioner Recap standard and Sepia multi-pass calibration, using the closing Q&A to check qualifications and self-corrections. Omit visible timestamps and process memos from reader-facing text.",
       eventPictures,
-      'Place each rendered slide figure (mediaPath + slide number, or slide asset) right beneath the claim it explains with a concise read-the-plot caption, and intersperse up to 3 relevant room photos when available via `{"kind":"image","asset":N}` with omitted caption (zero visible caption on room photos; never re-upload room photos in files).',
+      'Place each rendered slide figure (mediaPath + slide number, or slide asset) right beneath the claim it explains with a concise read-the-plot caption, and select relevant room photos via `{"kind":"image","asset":N}` with omitted caption (zero visible caption on room photos; never re-upload room photos in files).',
       'For bilingual runs, lock the block and image layout 1:1 and deliver both en and zh-Hans editions via pol_deliver_draft (kind post_article, body {workKind:"recap", lang, speakers?, subtitle?, lead, blocks}, and files for rendered slide PNGs). Never submit a raw manuscript shell. Saving a verified Recap to Archive writes a standalone arc/article (kind recap, speaker-only byline) without coupling to arc/deck.',
     ],
   },

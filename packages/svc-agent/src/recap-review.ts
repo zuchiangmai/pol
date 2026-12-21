@@ -28,7 +28,7 @@ const advice = {
   caption: "remove unsupported caption or image claims",
   unsupported: "ground the claim in the transcript or slides, qualify it or remove it",
   speaker: "verify each name against this talk and remove unsupported speaker credits",
-  headline: "match the headline to the specific argument the article supports and credit speakers separately",
+  headline: "match the headline to the specific argument the article supports and credit speakers in the byline",
   subtitle: "add a distinct supported detail in body.subtitle (up to 160 characters) or omit it",
   lead: "write a complete opening in body.lead and avoid duplicating it in the body",
   list: "connect the evidence in prose and retain meaningful steps, figures and caveats",

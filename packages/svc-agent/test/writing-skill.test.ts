@@ -35,6 +35,11 @@ describe("writing skill", () => {
       const repoRoot = join(import.meta.dirname, "../../..");
       const packed = (name: string) => readFileSync(join(cwd, "skills/press", name), "utf8");
       const entry = packed("SKILL.md");
+      for (const source of ["archive-manuscript", "recording-materials", "garden-creator-site"]) {
+        const route = readFileSync(join(cwd, "skills", source, "SKILL.md"), "utf8");
+        expect(route).not.toMatch(/optional (?:named )?human .Editor/);
+        expect(route).toContain("contributor");
+      }
       for (const [operation, expected] of [
         ["Write or recreate", ["source", "angle", "write", "headline", "deai", "verify"]],
         ["Revise supplied prose", ["deai", "verify"]],
