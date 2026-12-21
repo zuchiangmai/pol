@@ -866,3 +866,22 @@ test("the group uses its single job step budget and sends an image only to membe
   expect(first.store.getJob(limited)?.state).not.toBe("done");
   expect(requests).toHaveLength(3);
 });
+
+test.each(["missing", "removed", "changed"])(
+  "a %s group profile fails with private recovery instructions before model calls",
+  async (mode) => {
+    const { first, requests } = await setup();
+    if (mode !== "missing")
+      first.store.rosters.save(
+        { city, owner: asker },
+        "",
+        rosterState(mode === "removed").replace("Check only venue access.", "Confidential guidance."),
+      );
+    const job = String((await first.provider.call("start", round(["reader"]), owner)).job);
+    await first.runner.drain();
+    expect(requests).toHaveLength(0);
+    const response = await first.provider.call("get", { job }, owner);
+    expect(response).toMatchObject({ state: "failed", error: "Open each assistant, save its profile, then try the group again." });
+    expect(JSON.stringify(response)).not.toContain("Confidential guidance.");
+  },
+);

@@ -68,7 +68,7 @@ export function groupProfiles(store: AgentStore, job: AgentJobRow, round: GroupR
       profile !== hashCommandInput({ instructions: record.prompt }) ||
       containsTelegramToken(record.prompt)
     )
-      invalid();
+      throw new SvcFailure("deny", "Open each assistant, save its profile, then try the group again.");
     return { name, instructions: record.prompt };
   });
 }

@@ -33,7 +33,7 @@ const group = s.object({
   status: s.oneOf("ready", "working", "stopped", "limit", "failed"),
   speaker: s.optional(id),
   job: s.optional(id),
-  round: s.optional(s.object({ first: id, after: s.int(), index: s.int() })),
+  round: s.optional(s.object({ first: id, after: s.int(), index: s.int(), limit: s.optional(s.boolean()) })),
 });
 const book = s.object({ revision: id, groups: s.array(group, 30) });
 export type GroupChat = Infer<typeof group>;
@@ -219,6 +219,7 @@ export function createGroups(
             throw Error();
           let next = room;
           let index = round.index;
+          let limit = round.limit ?? false;
           for (const event of snap.events) {
             if (event.kind !== "delegation" || Number(event.seq) <= round.after) continue;
             const answer = parseEventJson(event.data)?.peerAnswer;
@@ -226,32 +227,28 @@ export function createGroups(
               !peerAnswer.is(answer) ||
               answer.index !== index ||
               index >= 6 ||
+              (answer.limit && (answer.next || index !== 5)) ||
               next.speaker !== answer.bot ||
               !members.some((b) => b.id === answer.bot && b.name === answer.name) ||
               (answer.next && !members.some((b) => b.id === answer.next))
             )
               throw Error();
+            limit = answer.limit ?? false;
             const { speaker: _, ...rest } = next;
             next = append(
-              { ...rest, ...(answer.next ? { speaker: answer.next } : {}), ...(answer.limit ? { status: "limit" } : {}) },
+              { ...rest, ...(answer.next ? { speaker: answer.next } : {}) },
               { id: uid(), author: answer.bot, name: answer.name, text: answer.result },
             );
             index++;
           }
           if (snap.state === "running" || snap.state === "queued") {
-            if (snap.events.length && !(await update({ ...next, round: { ...round, after: eventCursor(snap.events), index } })))
+            if (snap.events.length && !(await update({ ...next, round: { ...round, after: eventCursor(snap.events), index, limit } })))
               throw Error();
             return;
           }
           const { job: _, speaker, round: __, ...base } = next;
           const status =
-            snap.state === "done" && index && !speaker
-              ? next.status === "limit"
-                ? "limit"
-                : "ready"
-              : snap.state === "stopped"
-                ? "stopped"
-                : "failed";
+            snap.state === "done" && index && !speaker ? (limit ? "limit" : "ready") : snap.state === "stopped" ? "stopped" : "failed";
           if (!(await update({ ...base, status }))) throw Error();
         },
       );
