@@ -308,7 +308,7 @@ export async function executeGrantedPluginAction(params: {
       },
     };
   }
-  if (!snap.canManageCity || (task && (task.scope !== "self" || task.owner !== snap.me))) {
+  if (!(snap.canManageCity || snap.canUseAssistant === true) || (task && (task.scope !== "self" || task.owner !== snap.me))) {
     return coordinatorForbiddenOutcome();
   }
 
@@ -403,7 +403,7 @@ export async function executeGrantedPluginAction(params: {
   const invoke = async (idempotencyKey?: string): Promise<ActionOutcome<RunPluginActionResult>> => {
     const live = ctx.city.source.getSnapshot();
     if (live.me !== snap.me || live.did !== snap.city) return signInRequiredOutcome();
-    if (!live.holders.coordinator.includes(snap.me)) return coordinatorForbiddenOutcome();
+    if (!live.holders.coordinator.includes(snap.me) && snap.canUseAssistant !== true) return coordinatorForbiddenOutcome();
     {
       const current = params.snapshot();
       const bot = current.bots.find((entry) => entry.id === targetBot.id);

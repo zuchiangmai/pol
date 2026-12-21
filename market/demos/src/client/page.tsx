@@ -2,6 +2,7 @@ import { Button } from "@pol/ui-kit/button";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { EmptyState, SectionSkeleton } from "@pol/ui-kit/page-state";
 import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { buildArchiveHandoffPrompt, parseArchiveHandoffParams } from "../archive-handoff.ts";
 import { computeReplaceBotSidebarPatch } from "../bots.ts";
 import { selectedDraft } from "../chat.ts";
 import { isGardenSite } from "../garden.ts";
@@ -34,8 +35,10 @@ export { readBrowserFileAttachment } from "./attachment-input.tsx";
 export type { DemosFace };
 
 export function DemosPage(props: DemosProps): ReactNode {
-  const account = props.useDemos((s) => JSON.stringify([s.city, s.me, s.canManageCity]));
-  const owner = props.useDemos((s) => (s.me && s.canManageCity && s.scope === "self" && s.activeBot.scope === "self" ? draftOwner(s) : ""));
+  const account = props.useDemos((s) => JSON.stringify([s.city, s.me, s.canManageCity, s.canUseAssistant === true]));
+  const owner = props.useDemos((s) =>
+    s.me && (s.canManageCity || s.canUseAssistant === true) && s.scope === "self" && s.activeBot.scope === "self" ? draftOwner(s) : "",
+  );
   const current = props.useStore((s) => s.account);
   const { openAccount } = props.actions;
   useLayoutEffect(() => {
@@ -98,7 +101,11 @@ function Workspace(props: DemosProps): ReactNode {
   const garden = installed("garden");
   const fromGarden = !home && props.sub === "garden";
   const materials = props.useMaterials((s) => s);
-  const calendar = useEventCalendar(props, installed("events") && snap.canManageCity && !snap.cityClosed, archive);
+  const calendar = useEventCalendar(
+    props,
+    installed("events") && (snap.canManageCity || snap.canUseAssistant === true) && !snap.cityClosed,
+    archive,
+  );
   const context = calendar ? { archive, calendar, materials, renderSlot: props.renderSlot, reminders } : undefined;
 
   const lifecycle = useBotLifecycle({ snap, saveBot, configure, uiActions, toast, t });
@@ -114,6 +121,7 @@ function Workspace(props: DemosProps): ReactNode {
     if (next) setVisaHandle(next);
   }, [fromGardenSeat]);
   const urlBotSyncedRef = useRef<string | undefined>(undefined);
+  const archiveHandoffRef = useRef<string | undefined>(undefined);
   const [target, setTarget] = useState<{ bot: string; key: string }>();
   const visit = useRef(0);
   const source = JSON.stringify([snap.city, snap.me, snap.scope, owner]);
@@ -128,7 +136,7 @@ function Workspace(props: DemosProps): ReactNode {
 
   const identityLoading = useMe((m) => m.loading === true);
   const cityLoaded = useCity((c) => c.loaded);
-  const signedIn = Boolean(snap.me) && snap.canManageCity;
+  const signedIn = Boolean(snap.me) && (snap.canManageCity || snap.canUseAssistant === true);
   const ready = snap.ready && !identityLoading && (!snap.me || cityLoaded);
   const work = useWorkPanel(props, snap, ready && signedIn, search);
   useDraftReview(ready && signedIn && !snap.cityClosed ? learning : undefined, props.learning, props.onDraftReview);
@@ -204,6 +212,23 @@ function Workspace(props: DemosProps): ReactNode {
       void configure({ bot });
     }
   }, [move, search, ready, signedIn, snap.activeBot.id, activeForCurrentBot, snap.bots, configure, uiActions]);
+
+  useEffect(() => {
+    if (!ready || !signedIn) return;
+    const ref = parseArchiveHandoffParams(search);
+    if (!ref) return;
+    const token = `${ref.id}:${ref.title ?? ""}`;
+    if (archiveHandoffRef.current === token) return;
+    archiveHandoffRef.current = token;
+    uiActions.setDraft(owner, buildArchiveHandoffPrompt(ref));
+    if (typeof window !== "undefined" && window.location.search.includes("archive=")) {
+      const next = new URLSearchParams(window.location.search);
+      next.delete("archive");
+      next.delete("title");
+      const query = next.toString();
+      window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
+    }
+  }, [ready, signedIn, search, owner, uiActions]);
 
   const returnTab = useRef<"activity" | "library">("activity");
   useEffect(() => {

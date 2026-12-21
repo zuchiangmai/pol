@@ -27,6 +27,7 @@ interface InputHost {
   readonly attachments: HostAttachmentStore;
   readonly is: ((asker: string | undefined, who: Who) => boolean) | undefined;
   isCoordinator(asker: string): boolean;
+  canUsePersonal(asker: string): boolean;
   now(): number;
   check(owner: string): void;
   readonly assignments: Pick<ReturnType<typeof createAssignments>, "editor" | "assignedToEditor">;
@@ -93,7 +94,7 @@ export function createJobInputs(host: InputHost) {
     if (!cityEvent || (cityRun && !(await host.assignments.assignedToEditor(job, cityEvent, waiting ? undefined : source))))
       throw new AgentInterruption("materials");
     const authorized = () => {
-      if (!isPersonalBotOwner(host.city, job.asker, job.owner, host.isCoordinator)) return false;
+      if (!isPersonalBotOwner(host.city, job.asker, job.owner, host.canUsePersonal)) return false;
       if (auto) {
         const active = host.store.getRoutine(host.city, auto.id);
         if (

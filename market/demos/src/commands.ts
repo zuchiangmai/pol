@@ -545,8 +545,8 @@ export const settingsCommands = ["status", "configure"] as const satisfies reado
 
 export function demosCommands(ops: DemosCommandOps, now?: () => number) {
   const cacheOwner = () => {
-    const { city, me, canManageCity } = ops.snapshot();
-    return canManageCity && city && me ? JSON.stringify([city, me]) : undefined;
+    const { city, me, canManageCity, canUseAssistant } = ops.snapshot();
+    return (canManageCity || canUseAssistant === true) && city && me ? JSON.stringify([city, me]) : undefined;
   };
   const dispatchCache = new Map<
     string,
@@ -557,6 +557,12 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
     }
   >();
   const ensureCoordinator = (messageKey?: string): ActionOutcome<never> | undefined => {
+    const snap = ops.snapshot();
+    if (!snap.me || !snap.city) return signInRequiredOutcome();
+    if (!snap.canManageCity && snap.canUseAssistant !== true) return coordinatorForbiddenOutcome(messageKey);
+    return undefined;
+  };
+  const ensureCityCoordinator = (messageKey?: string): ActionOutcome<never> | undefined => {
     const snap = ops.snapshot();
     if (!snap.me || !snap.city) return signInRequiredOutcome();
     if (!snap.canManageCity) return coordinatorForbiddenOutcome(messageKey);
@@ -1790,7 +1796,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       ret: deployGardenResult,
       async run(input) {
         await ops.ensureReady();
-        const denied = ensureCoordinator();
+        const denied = ensureCityCoordinator();
         if (denied) return denied;
         return ops.deployGarden(input);
       },

@@ -139,6 +139,7 @@ export interface ImConnectorServiceOptions {
   readonly store: AgentStore;
   readonly runner: ImConnectorRunner;
   readonly isCoordinator: (did: string) => boolean;
+  readonly canUsePersonal?: (did: string) => boolean;
   readonly getCitySite?: () => string | undefined;
   readonly getTelegramManagerBotUsername?: () => string | undefined;
   readonly getTelegramManagerToken?: () => string | undefined;
@@ -342,6 +343,7 @@ export class ImConnectorService {
   private readonly store: AgentStore;
   private readonly runner: ImConnectorRunner;
   private readonly isCoordinator: (did: string) => boolean;
+  private readonly canUsePersonal: (did: string) => boolean;
   private readonly getCitySite?: () => string | undefined;
   private readonly getTelegramManagerBotUsernameFn?: () => string | undefined;
   private readonly getTelegramManagerTokenFn?: () => string | undefined;
@@ -358,6 +360,7 @@ export class ImConnectorService {
     this.store = opts.store;
     this.runner = opts.runner;
     this.isCoordinator = opts.isCoordinator;
+    this.canUsePersonal = opts.canUsePersonal ?? opts.isCoordinator;
     if (opts.getCitySite) this.getCitySite = opts.getCitySite;
     if (opts.getTelegramManagerBotUsername) this.getTelegramManagerBotUsernameFn = opts.getTelegramManagerBotUsername;
     if (opts.getTelegramManagerToken) this.getTelegramManagerTokenFn = opts.getTelegramManagerToken;
@@ -420,7 +423,7 @@ export class ImConnectorService {
       }
       return { owner, ...(cleanBot ? { bot: cleanBot } : {}) };
     }
-    const owner = requirePersonalBotOwner(this.city, asker, cleanOwner, this.isCoordinator);
+    const owner = requirePersonalBotOwner(this.city, asker, cleanOwner, this.canUsePersonal);
     if (cleanBot === "city") throw new SvcFailure("bad", "Choose the city channel first.");
     if (requireBot && !cleanBot) {
       throw new SvcFailure("bad", "Give a non-empty bot identifier.");

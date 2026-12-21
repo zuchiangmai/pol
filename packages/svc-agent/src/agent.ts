@@ -117,6 +117,29 @@ function egressField(): (value: unknown) => ExeEgressPolicy {
   };
 }
 
+export function parsePersonalAllowlist(raw: string | undefined): ReadonlySet<string> {
+  if (!raw) return new Set();
+  const out = new Set<string>();
+  for (const token of raw.split(/[\s,]+/)) {
+    const clean = token.trim();
+    if (!clean) continue;
+    if (!clean.startsWith("did:")) {
+      throw new ConfigIssue(`personalAllowlist entries must start with did: (got ${clean})`);
+    }
+    out.add(clean);
+  }
+  return out;
+}
+
+function personalAllowlistField(): (value: unknown) => string {
+  const read = field.string("");
+  return (value: unknown) => {
+    const raw = read(value);
+    parsePersonalAllowlist(raw);
+    return raw;
+  };
+}
+
 export interface Config {
   readonly base: string;
   readonly keyEnv: string;
@@ -130,6 +153,7 @@ export interface Config {
   readonly enabled: Volatile<boolean>;
   readonly cityEditorial: Volatile<boolean>;
   readonly who: Volatile<Who>;
+  readonly personalAllowlist: Volatile<string>;
   readonly model: Volatile<string>;
   readonly defaultSlot: Volatile<string>;
   readonly tokensPerDay: Volatile<number>;
@@ -169,6 +193,7 @@ export const Config = fields<Config>({
   enabled: field.volatile(field.boolean(true)),
   cityEditorial: field.volatile(field.boolean(true)),
   who: field.volatile(whoField("resident")),
+  personalAllowlist: field.volatile(personalAllowlistField()),
   model: field.volatile(field.string("deepseek-flash")),
   defaultSlot: field.volatile(field.string("main")),
   tokensPerDay: field.volatile(field.integer(0, 1_000_000_000, 1_000_000)),
@@ -326,7 +351,12 @@ function publicMemory(m: AgentMemoryRow) {
   };
 }
 
-function jobOperations(opts: AgentProviderOptions, now: () => number, isCoordinator: (asker: string) => boolean) {
+function jobOperations(
+  opts: AgentProviderOptions,
+  now: () => number,
+  isCoordinator: (asker: string) => boolean,
+  canUsePersonal: (asker: string) => boolean,
+) {
   const assignments = createAssignments(
     opts,
     now,
@@ -335,7 +365,7 @@ function jobOperations(opts: AgentProviderOptions, now: () => number, isCoordina
   );
   return {
     assignments,
-    delivery: createDelivery(opts, assignments, isCoordinator, now),
+    delivery: createDelivery(opts, assignments, canUsePersonal, now),
     inputs: createJobInputs,
     work: createCityWork,
     mail: createMail,
@@ -354,18 +384,22 @@ export function agentProvider(opts: AgentProviderOptions): {
 } {
   const readNow = opts.now ?? Date.now;
   const isCoordinator = (did: string): boolean => opts.is(did, "coordinator");
+  const canUsePersonal = (did: string): boolean =>
+    isCoordinator(did) || parsePersonalAllowlist(readLive(opts.config.personalAllowlist)).has(did);
 
   const gate =
     opts.gate ??
     new WorkspaceTransferServer({
       ...(opts.storage ? { storage: opts.storage } : {}),
+      city: opts.city,
+      isCoordinator,
       ...(opts.keepBlob ? { keepBlob: opts.keepBlob } : {}),
     });
 
   let im: ImConnectorService | undefined;
 
   const runner = new AgentRunner({
-    operations: jobOperations(opts, readNow, isCoordinator),
+    operations: jobOperations(opts, readNow, isCoordinator, canUsePersonal),
     city: opts.city,
     store: opts.store,
     ...(opts.storage ? { storage: opts.storage } : {}),
@@ -396,6 +430,7 @@ export function agentProvider(opts: AgentProviderOptions): {
     ...(opts.getCitySite ? { getCitySite: opts.getCitySite } : {}),
     ...(opts.citySigner ? { citySigner: opts.citySigner } : {}),
     isCoordinator: (asker) => opts.is(asker, "coordinator"),
+    canUsePersonal,
     is: opts.is,
     ...(opts.keepBlob ? { keepBlob: opts.keepBlob } : {}),
     ...(opts.drawIllustration ? { drawIllustration: opts.drawIllustration } : {}),
@@ -416,6 +451,7 @@ export function agentProvider(opts: AgentProviderOptions): {
     store: opts.store,
     runner,
     isCoordinator,
+    canUsePersonal,
     ...(opts.getCitySite ? { getCitySite: opts.getCitySite } : {}),
     getTelegramManagerBotUsername: () => readLive(opts.config.telegramManagerBotUsername),
     getTelegramManagerToken:
@@ -436,6 +472,7 @@ export function agentProvider(opts: AgentProviderOptions): {
     ...(opts.storage ? { storage: opts.storage } : {}),
     runner,
     isCoordinator,
+    canUsePersonal,
     is: opts.is,
     editorialEnabled: () => readLive(opts.config.enabled) && readLive(opts.config.cityEditorial),
     now: readNow,
@@ -473,7 +510,7 @@ export function agentProvider(opts: AgentProviderOptions): {
 
   function memoryScope(input: { bot: string; cityBot?: boolean; owner?: string }, ctx: CallContext, delegated = false) {
     const asker = delegated && !input.cityBot ? requireAsker(ctx.asker) : directCaller(ctx);
-    const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
+    const owner = requirePersonalBotOwner(opts.city, asker, input.owner, input.cityBot ? isCoordinator : canUsePersonal);
     const bot = input.bot.trim();
     if (!bot) throw new SvcFailure("bad", "Give a non-empty bot identifier.");
     const scope = { city: opts.city, owner, bot };
@@ -749,7 +786,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         const asker = directCaller(ctx);
         const bot = input.bot.trim();
         if (!bot) throw new SvcFailure("bad", "give a non-empty bot identifier");
-        const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
+        const owner = requirePersonalBotOwner(opts.city, asker, input.owner, canUsePersonal);
         let head = opts.store.getBotHead(opts.city, owner, bot);
         if (input.markRead === true && head && head.unread > 0) {
           opts.store.upsertBotHead({
@@ -780,7 +817,7 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async "bots-status"(input, ctx) {
         const asker = requireAsker(ctx.asker);
-        const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
+        const owner = requirePersonalBotOwner(opts.city, asker, input.owner, canUsePersonal);
         if (ctx.holder !== undefined || ctx.cap !== undefined || ctx.to !== opts.city) return { bots: [] };
         const studies = opts.store.studies.bots(opts.city, owner);
         const botIds = [...new Set([...opts.store.listKnownBotsForOwner(opts.city, owner), ...studies])];
@@ -817,27 +854,35 @@ export function agentProvider(opts: AgentProviderOptions): {
         return { item };
       },
       async "roster-read"(_input, ctx) {
-        return opts.store.rosters.read(rosterScope(opts.city, ctx, isCoordinator));
+        return opts.store.rosters.read(rosterScope(opts.city, ctx, canUsePersonal));
       },
       async "roster-save"(input, ctx) {
-        return opts.store.rosters.save(rosterScope(opts.city, ctx, isCoordinator), input.base, input.state);
+        return opts.store.rosters.save(rosterScope(opts.city, ctx, canUsePersonal), input.base, input.state);
       },
       async "study-read"(input, ctx) {
-        const scope = studyScope(opts.city, ctx, input.bot, isCoordinator);
+        const scope = studyScope(opts.city, ctx, input.bot, canUsePersonal);
         reviews.checkVersion();
         return opts.store.studies.read(scope);
       },
       async "study-save"(input, ctx) {
-        const scope = studyScope(opts.city, ctx, input.bot, isCoordinator);
+        const scope = studyScope(opts.city, ctx, input.bot, canUsePersonal);
         reviews.checkVersion();
         return opts.store.studies.save(scope, input.base, input.state, readNow());
       },
       async "skill-list"(input, ctx) {
-        const scope = skillScope(opts.store, studyScope(opts.city, ctx, input.bot, isCoordinator), input.cityBot);
+        const scope = skillScope(
+          opts.store,
+          studyScope(opts.city, ctx, input.bot, input.cityBot ? isCoordinator : canUsePersonal),
+          input.cityBot,
+        );
         return skillCatalog(opts.store, scope);
       },
       async "skill-change"(input, ctx) {
-        const scope = skillScope(opts.store, studyScope(opts.city, ctx, input.bot, isCoordinator), input.cityBot);
+        const scope = skillScope(
+          opts.store,
+          studyScope(opts.city, ctx, input.bot, input.cityBot ? isCoordinator : canUsePersonal),
+          input.cityBot,
+        );
         const changed = changeSkill(opts.store, scope, input, readNow());
         if (!input.cityBot) await runner.refreshBotWorkspaces(scope.owner, scope.bot);
         return changed;
@@ -924,7 +969,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         const asker = directCaller(ctx);
         return {
           routines: routines
-            .list(requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator), input.bot)
+            .list(requirePersonalBotOwner(opts.city, asker, input.owner, canUsePersonal), input.bot)
             .map(formatRoutineForRpc),
         };
       },
@@ -1161,7 +1206,10 @@ export function agentProvider(opts: AgentProviderOptions): {
         });
       },
     },
-    (asker) => asker === opts.city || (runner.isReady() ? opts.is(asker, readLive(opts.config.who)) : opts.is(asker, "coordinator")),
+    (asker) =>
+      asker === opts.city ||
+      (asker !== undefined && canUsePersonal(asker)) ||
+      (runner.isReady() ? opts.is(asker, readLive(opts.config.who)) : opts.is(asker, "coordinator")),
     {
       ...keyWards(opts.is),
       "pass-grant": ward(opts.is, ["coordinator"], "only coordinators issue city agent passes"),
@@ -1386,7 +1434,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   }, "agent blob sweep");
 
   const hasExeKey = (): boolean => resolveExeSandboxToken(config, root, city) !== undefined;
-  const egressFor = (): ExeEgressPolicy => readLive(config.sandboxEgress) ?? (hasExeKey() ? "all" : "integrations");
+  const egressFor = (): ExeEgressPolicy => readLive(config.sandboxEgress) ?? "none";
   const sandboxEgressLive = createVolatile<ExeEgressPolicy>(egressFor());
   const syncSandboxEgress = (): void => {
     updateVolatile(sandboxEgressLive, createVolatile<ExeEgressPolicy>(egressFor()));
