@@ -85,7 +85,7 @@ export function assignment(store: AgentStore, job: AgentJobRow): Assignment | un
   if (data.manual && data.followUp && data.peerWork) return { ...data.peerWork, parentJob: data.parentJob };
 }
 
-export function queuePeers(store: AgentStore, parent: AgentJobRow, callId: string, batch: SubagentBatch, now: number) {
+export function queuePeers(store: AgentStore, parent: AgentJobRow, callId: string, batch: SubagentBatch, now: number, turn: number) {
   const selected = batch.select();
   if (selected && selected.length !== batch.tasks.length) denied();
   const members: Member[] = batch.tasks.map((brief, index) => {
@@ -99,7 +99,7 @@ export function queuePeers(store: AgentStore, parent: AgentJobRow, callId: strin
   const parentJob = parent.id;
   const peerWork = { callId, mode: batch.mode, members };
   const project = taskProject(parent.clientId).projectId;
-  const digest = hashCommandInput({ parentJob, turn: parent.submittedEventSeq, mode: batch.mode, members });
+  const digest = hashCommandInput({ parentJob, turn, mode: batch.mode, members });
   const id = "personal-" + digest + "-0" + (project ? "-" + project : "");
   const participants = selected?.map(({ id: bot, name }) => ({ bot, name }));
   return store.transaction(() => {

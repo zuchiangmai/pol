@@ -597,6 +597,31 @@ test.each([
   expect(requests.filter((r) => r.messages.at(-1)?.content.startsWith("Brief: "))).toHaveLength(count);
 });
 
+test.each([
+  ["Hold this turn.", "Delegate background in the background", 2],
+  ["Hold this turn in the background.", "Delegate background do not run in the background", 0],
+] as const)("a busy chat uses the timing of the selected owner request after %s", async (ask, text, count) => {
+  const entered = latch();
+  const gate = latch();
+  const { first, requests } = await setup(true, "upgrade", async (content) => {
+    if (content.startsWith(ask)) {
+      entered.release();
+      await gate.wait;
+    }
+  });
+  await first.provider.call("roster-save", { base: "", state: rosterState() }, owner);
+  const parent = String((await first.provider.call("start", { bot, ask }, owner)).job);
+  await entered.wait;
+  try {
+    await first.provider.call("say", { job: parent, text, collaborators: selected }, owner);
+  } finally {
+    gate.release();
+  }
+  await first.runner.drain();
+  expect(requests.some((r) => r.messages.at(-1)?.content.startsWith(text))).toBe(true);
+  expect(requests.filter((r) => r.messages.at(-1)?.content.startsWith("Brief: "))).toHaveLength(count);
+});
+
 test.each([false, true])("repeated calls dispatch once per owner request, selected = %s", async (named) => {
   const { first, requests } = await setup();
   const ask = "Duplicate review in the background";
