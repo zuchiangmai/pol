@@ -60,14 +60,18 @@ const pageIn = (x: unknown, max: number): number => {
   return page > 0 && page <= max ? page : 0;
 };
 
-function cleanMarks(raw: unknown, length: number): (readonly [number, number])[] {
+function splitsCharacter(text: string, at: number): boolean {
+  return (text.codePointAt(at - 1) ?? 0) > 0xffff;
+}
+
+function cleanMarks(raw: unknown, text: string): (readonly [number, number])[] {
   const out: (readonly [number, number])[] = [];
   let from = 0;
   for (const m of Array.isArray(raw) ? raw : []) {
-    if (!Array.isArray(m)) continue;
-    const start = Math.trunc(Number(m[0]));
-    const end = Math.trunc(Number(m[1]));
-    if (!(start >= from && end > start && end <= length)) continue;
+    if (!Array.isArray(m) || m.length !== 2) continue;
+    const [start, end] = m;
+    if (!Number.isInteger(start) || !Number.isInteger(end) || start < from || end <= start || end > text.length) continue;
+    if (splitsCharacter(text, start) || splitsCharacter(text, end)) continue;
     out.push([start, end]);
     from = end;
   }
@@ -87,7 +91,9 @@ function cleanPara(raw: unknown, at: number, maxSlide: number): ManuscriptPara |
   if (!isMap(raw)) return undefined;
   const kind = isKind(raw.kind) ? raw.kind : undefined;
   const rawText = raw.text !== undefined ? raw.text : kind === "figure" ? raw.caption : undefined;
-  const text = line(rawText, PARA_MAX);
+  const source = typeof rawText === "string" ? rawText : "";
+  const normalized = normalizeManuscriptInline(source, cleanMarks(raw.marks, source));
+  const text = normalized.text.slice(0, PARA_MAX);
   if (text === "" && kind !== "figure") return undefined;
   const slide = kind === "figure" ? pageIn(raw.slide, maxSlide) : 0;
   const rawPhoto = kind === "figure" && !slide && typeof raw.photo === "string" ? raw.photo.trim() : "";
@@ -100,13 +106,13 @@ function cleanPara(raw: unknown, at: number, maxSlide: number): ManuscriptPara |
   const mime = IMAGE_MIME.test(rawMime) ? rawMime : undefined;
   const w = kind === "figure" ? dim(raw.w) : undefined;
   const h = kind === "figure" ? dim(raw.h) : undefined;
-  const marks = text === raw.text ? cleanMarks(raw.marks, text.length) : [];
+  const marks = normalized.marks?.filter(([, end]) => end <= text.length);
   const cite = kind === "quote" ? line(raw.cite, HEADING_MAX) : "";
   return {
     t: ms(raw.t) ?? at,
     text,
     ...(kind ? { kind } : {}),
-    ...(marks.length > 0 ? { marks } : {}),
+    ...(marks?.length ? { marks } : {}),
     ...(cite !== "" ? { cite } : {}),
     ...(slide > 0 ? { slide } : {}),
     ...(photo ? { photo } : {}),
@@ -164,18 +170,52 @@ function clockOf(t: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-function inline(raw: string): Pick<ManuscriptPara, "text" | "marks"> {
+type ManuscriptInline = Pick<ManuscriptPara, "text" | "marks">;
+
+export function parseManuscriptInline(raw: string): ManuscriptInline {
   const marks: [number, number][] = [];
+  const strong = /(?<![A-Za-z0-9_*\\])\*\*(?!\s)([^*\r\n\u2028\u2029]+)(?<![\s\\])\*\*(?![A-Za-z0-9_*])/gu;
+  const text = raw.replace(strong, (_, phrase: string, index: number) => {
+    const start = index - marks.length * 4;
+    marks.push([start, start + phrase.length]);
+    return phrase;
+  });
+  return marks.length ? { text, marks } : { text };
+}
+
+export function normalizeManuscriptInline(raw: string, marks?: ManuscriptPara["marks"]): ManuscriptInline {
+  if (!marks?.length) return { text: raw.replace(/\s+/gu, " ").trim() };
+  const ranges: [number, number][] = [];
   let text = "";
-  raw
-    .replace(/\s+/g, " ")
-    .trim()
-    .split("**")
-    .forEach((piece, i) => {
-      if (i % 2 === 1 && piece !== "") marks.push([text.length, text.length + piece.length]);
-      text += piece;
-    });
-  return { text, ...(marks.length > 0 ? { marks } : {}) };
+  let at = 0;
+  let space = false;
+  const append = (end: number, marked: boolean) => {
+    if (at === end) return;
+    const piece = raw.slice(at, end).replace(/\s+/gu, " ");
+    const body = piece.trim();
+    if (body) {
+      if (text && (space || piece.startsWith(" "))) text += " ";
+      if (marked) {
+        const previous = ranges.at(-1);
+        if (previous && previous[1] === text.length) previous[1] += body.length;
+        else ranges.push([text.length, text.length + body.length]);
+      }
+      text += body;
+    }
+    space = piece.endsWith(" ");
+    at = end;
+  };
+  for (const [start, end] of marks) {
+    append(start, false);
+    append(end, true);
+  }
+  append(raw.length, false);
+  return ranges.length ? { text, marks: ranges } : { text };
+}
+
+function inline(raw: string): ManuscriptInline {
+  const parsed = parseManuscriptInline(raw);
+  return normalizeManuscriptInline(parsed.text, parsed.marks);
 }
 
 interface Draft {
