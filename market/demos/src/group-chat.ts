@@ -6,6 +6,7 @@ import { namedRecipients } from "./mention-bindings.ts";
 import type { DemosAttachment, DemosBot, DemosSnapshot } from "./model.ts";
 import { naturalDelegation } from "./natural-delegation.ts";
 import { eventCursor } from "./storage.ts";
+import { parseEventJson } from "./turns.ts";
 import type { taskSubscriptions } from "./watch.ts";
 
 const id = s.text(128);
@@ -32,6 +33,7 @@ const group = s.object({
   status: s.oneOf("ready", "working", "stopped", "limit", "failed"),
   speaker: s.optional(id),
   job: s.optional(id),
+  round: s.optional(s.object({ first: id, after: s.int(), index: s.int() })),
 });
 const book = s.object({ revision: id, groups: s.array(group, 30) });
 export type GroupChat = Infer<typeof group>;
@@ -49,33 +51,38 @@ export function validGroup(ids: readonly string[], bots: readonly DemosBot[]) {
     ids.every((id) => bots.some((b) => b.scope === "self" && b.id === id))
   );
 }
-function recent(room: GroupChat, bot: string) {
-  const member = room.members.find((m) => m.bot === bot);
-  return member ? room.messages.filter((m) => m.seq >= member.since) : [];
-}
-function groupBrief(room: GroupChat, bot: DemosBot, bots: readonly DemosBot[], direct: boolean, count: number) {
-  const visible = recent(room, bot.id);
-  const latest = visible.findLast((m) => !m.author);
-  const reply = visible.find((m) => m.id === latest?.reply);
-  const members = room.members
-    .map((m) => bots.find((b) => b.id === m.bot))
-    .filter((b) => !!b)
-    .map((b) => ({ id: b.id, name: b.name, role: b.role }));
-  const history = visible.slice(-20).map((m) => ({ by: m.author || "human", text: m.text.slice(-3200), file: m.file?.name }));
-  const ask = JSON.stringify({
-    group: room.title,
-    you: bot.id,
-    members,
-    history,
-    replyTo: reply?.text.slice(-4000),
-    request: latest?.text,
+const peerAnswer = s.object({
+  bot: id,
+  name: s.text(120),
+  index: s.int(),
+  status: s.oneOf("completed"),
+  result: s.text(24000),
+  next: s.optional(id),
+  limit: s.optional(s.boolean()),
+});
+function groupBrief(room: GroupChat, bots: readonly DemosBot[], targets: readonly string[]) {
+  const members = room.members.map(({ bot, since }) => {
+    const assistant = bots.find((b) => b.id === bot);
+    if (!assistant) throw Error();
+    return { id: bot, since, name: assistant.name, profile: hashCommandInput({ instructions: assistant.prompt }) };
   });
-  const instruction =
-    direct || count === 5
-      ? "Give the final reply yourself. Do not delegate."
-      : "Answer directly when possible. If another member should contribute, explain the task and put NEXT: followed by their exact id alone on the last line. Otherwise provide the final result and stop.";
-  const file = latest?.file ?? reply?.file ?? visible.slice(-20).findLast((m) => m.file)?.file;
-  return { ask, soul: [bot.prompt, instruction].join("\n"), ...(file ? { attachments: [{ ...file }] } : {}) };
+  const since = Math.min(...members.filter((m) => !targets.length || targets.includes(m.id)).map((m) => m.since));
+  const visible = room.messages.filter((m) => m.seq >= since);
+  const latest = visible.at(-1);
+  const reply = visible.find((m) => m.id === latest?.reply);
+  const recent = visible.slice(-20);
+  const source = latest?.file ? latest : reply?.file ? reply : recent.findLast((m) => m.file);
+  const ask = JSON.stringify({
+    kind: "group",
+    title: room.title,
+    members,
+    targets,
+    history: recent.map((m) => ({ seq: m.seq, by: m.author || "human", text: m.text.slice(-3200), file: m.file?.name })),
+    reply: reply && { seq: reply.seq, text: reply.text.slice(0, 4000) },
+    request: latest?.text,
+    file: source?.file && { seq: source.seq, name: source.file.name, mime: source.file.mime },
+  });
+  return { ask, ...(source?.file ? { attachments: [{ ...source.file }] } : {}) };
 }
 function groupSpeaker(text: string, bots: readonly DemosBot[], target?: string) {
   if (target) return { bot: bots.find((b) => b.id === target), direct: true };
@@ -98,6 +105,7 @@ export function createGroups(
   snapshot: () => DemosSnapshot,
   notify: () => void,
   disposed: () => boolean,
+  syncRoster: (scope: { cityDid: string; me: string }) => Promise<void>,
 ) {
   let scope = "";
   let groups: readonly GroupChat[] = [];
@@ -122,7 +130,7 @@ export function createGroups(
       const value: unknown = JSON.parse(row.value.state);
       if (!book.is(value)) return;
       revision = value.revision;
-      groups = value.groups.map((g) => (g.status === "working" ? { ...g, status: "stopped" } : g));
+      groups = value.groups.map((g) => (g.status === "working" && (!g.job || !g.round) ? { ...g, status: "stopped" } : g));
     } catch {
       return;
     }
@@ -155,7 +163,7 @@ export function createGroups(
   }
   const replace = (key: string, next: GroupChat) => save(key, [next, ...groups.filter((g) => g.id !== next.id)]);
   const available = (room: GroupChat) => room.members.flatMap((m) => snapshot().bots.filter((b) => b.id === m.bot && b.scope === "self"));
-  async function drive(key: string, initial: GroupChat, direct: boolean, selected: readonly string[]) {
+  async function followRound(key: string, initial: GroupChat, targets?: readonly string[]) {
     const agent = ctx["svc.agent"];
     let room = initial;
     const current = () => live(key) && groups.includes(room);
@@ -165,57 +173,92 @@ export function createGroups(
         room = next;
         return true;
       });
-    const round = uid();
     try {
       if (!agent) throw Error();
-      for (let i = 0; i < 6 && current(); i++) {
+      if (targets) {
+        const { city, me } = snapshot();
+        if (!city || !me) return;
+        await syncRoster({ cityDid: city, me });
+        if (!current()) return;
         const members = available(room);
         const bot = members.find((b) => b.id === room.speaker);
         if (!bot || members.length !== room.members.length) throw Error();
-        const res = await agent.call("start", {
-          id: "dmr_" + room.id + "_" + round + "_" + i,
+        const { job } = await agent.call("start", {
+          id: "dmr_" + room.id + "_" + uid() + "_0",
           bot: bot.id,
           owner: snapshot().me,
           continueBot: false,
           role: bot.role,
           plugins: [],
           uses: ["blobs", "vision"],
-          maxSteps: 4,
-          ...groupBrief(room, bot, members, direct, i),
+          maxSteps: 6,
+          ...groupBrief(room, members, targets),
         });
-        const job = res.job;
-        if (!(await update({ ...room, job }))) {
+        if (!(await update({ ...room, job, round: { first: bot.id, index: 0, after: 0 } }))) {
           await agent.call("stop", { job }).catch(() => {});
           return;
         }
-        let after = 0;
-        const result = await subscriptions.follow(
-          job,
-          () => after,
-          (snap) => {
-            if (!current() || snap.bot !== bot.id || available(room).length !== members.length) throw Error();
-            after = Math.max(after, eventCursor(snap.events));
-          },
-        );
-        if (!current() || !result) return;
-        if (result.state !== "done" || !result.text?.trim()) throw Error();
-        const answer = result.text.trim();
-        const marker = /\nNEXT:\s*([^\s]+)$/u.exec(answer);
-        const target = direct
-          ? members.find((b) => b.id === selected[i + 1])
-          : members.find((b) => b.id === marker?.[1] && b.id !== bot.id);
-        const text = answer.slice(0, marker?.index).trim().slice(0, 24000);
-        if (!text) throw Error();
-        const { speaker: _, job: __, ...base } = room;
-        const next = append(
-          { ...base, ...(target && i < 5 ? { status: "working", speaker: target.id } : { status: target ? "limit" : "ready" }) },
-          { id: uid(), author: bot.id, name: bot.name, text },
-        );
-        if (!(await update(next)) || !target) return;
       }
+      const job = room.job;
+      if (!job || !room.round) throw Error();
+      await subscriptions.follow(
+        job,
+        () => room.round?.after ?? 0,
+        async (snap) => {
+          const members = available(room);
+          const round = room.round;
+          if (
+            !current() ||
+            !round ||
+            snap.bot !== round.first ||
+            snap.projectId ||
+            snap.holder ||
+            snap.cap ||
+            members.length !== room.members.length
+          )
+            throw Error();
+          let next = room;
+          let index = round.index;
+          for (const event of snap.events) {
+            if (event.kind !== "delegation" || Number(event.seq) <= round.after) continue;
+            const answer = parseEventJson(event.data)?.peerAnswer;
+            if (
+              !peerAnswer.is(answer) ||
+              answer.index !== index ||
+              index >= 6 ||
+              next.speaker !== answer.bot ||
+              !members.some((b) => b.id === answer.bot && b.name === answer.name) ||
+              (answer.next && !members.some((b) => b.id === answer.next))
+            )
+              throw Error();
+            const { speaker: _, ...rest } = next;
+            next = append(
+              { ...rest, ...(answer.next ? { speaker: answer.next } : {}), ...(answer.limit ? { status: "limit" } : {}) },
+              { id: uid(), author: answer.bot, name: answer.name, text: answer.result },
+            );
+            index++;
+          }
+          if (snap.state === "running" || snap.state === "queued") {
+            if (snap.events.length && !(await update({ ...next, round: { ...round, after: eventCursor(snap.events), index } })))
+              throw Error();
+            return;
+          }
+          const { job: _, speaker, round: __, ...base } = next;
+          const status =
+            snap.state === "done" && index && !speaker
+              ? next.status === "limit"
+                ? "limit"
+                : "ready"
+              : snap.state === "stopped"
+                ? "stopped"
+                : "failed";
+          if (!(await update({ ...base, status }))) throw Error();
+        },
+      );
     } catch {
       if (current() && room.job) await agent?.call("stop", { job: room.job }).catch(() => {});
-      await update({ ...room, status: "failed" }).catch(() => {});
+      const { job: _, speaker: __, round: ___, ...base } = room;
+      await update({ ...base, status: "failed" }).catch(() => {});
     }
   }
   const change: GroupCommand = (action) => {
@@ -262,7 +305,7 @@ export function createGroups(
         return (await replace(key, next)) ? next.id : undefined;
       }
       if (!old) return;
-      const { job: _, speaker: __, ...base } = old;
+      const { job: _, speaker: __, round: ___, ...base } = old;
       if (action.type === "stop") return (await replace(key, { ...base, status: "stopped" })) ? old.id : undefined;
       if (!bot) return;
       const next = append(
@@ -277,9 +320,15 @@ export function createGroups(
         },
       );
       if (!(await replace(key, next))) return;
-      void drive(key, next, direct, selected);
+      void followRound(key, next, direct ? (selected.length ? selected : [bot.id]) : []);
       return next.id;
     }).catch(() => undefined);
   };
-  return { load, change, view: (city: string, owner: string) => (keyFor(city, owner) === scope ? groups : []) };
+  const resume = () => {
+    if (!live(scope)) return;
+    for (const room of groups) {
+      if (room.job && room.round && room.status === "working" && !subscriptions.has(room.job)) void followRound(scope, room);
+    }
+  };
+  return { load, change, resume, view: (city: string, owner: string) => (keyFor(city, owner) === scope ? groups : []) };
 }

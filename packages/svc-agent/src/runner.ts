@@ -96,6 +96,7 @@ import { currentDelegation, type Delegation, delegatedUpdate, delegationInput, f
 import { editorialInstructions, editorialSkills, pressSkill, writingSkill } from "./editorial-skills.ts";
 import { primaryEditor } from "./event-editors.ts";
 import { type GardenTurn, gardenHarnessAccess, markGardenRevisionIfSelected, snapshotGardenDoc } from "./garden-direction.ts";
+import { groupRound } from "./group-round.ts";
 import { AgentInterruption, modelInterruption, serviceInterruption } from "./interruption.ts";
 import { extractAssistantText, isPrivateMemoryTool, parseToolResult, toolResultReference } from "./ledger.ts";
 import { isSyntheticToolImageMessage } from "./memory-revisions.ts";
@@ -6303,7 +6304,7 @@ export class AgentRunner {
       }
     } else this.checkJobAccess(this.requireTurnJob(job.payer, job.id));
 
-    const peerWork = assignment(this.store, job);
+    const peerWork = assignment(this.store, job) ?? groupRound(job);
     if (peerWork) {
       const harness = this.ensureHarness();
       this.store.updateJob(job.id, { state: "running", updatedAt: this.now() });
@@ -6311,6 +6312,7 @@ export class AgentRunner {
         this.store,
         job,
         peerWork,
+        this.attachments,
         harness,
         this.resolveConversationModel(parseSlot(job.slot)),
         activeTurn.controller.signal,

@@ -480,14 +480,22 @@ test("group chat shares the push transport and cancels a stopped speaker before 
   const resumed = await stream(1);
   expect(first.closed).toBe(true);
   expect(resumed.after).toBe(1);
-  await resumed.next({ ...frame, bot: "writer", state: "done", text: "Review\nNEXT: reader", events: [reply] });
-  const second = await stream(2);
-  expect(resumed.closed).toBe(true);
+  const delegation = {
+    seq: 2,
+    at: 1,
+    kind: "delegation",
+    data: JSON.stringify({
+      peerAnswer: { index: 0, bot: "writer", name: "writer", result: "Review", status: "completed", next: "reader" },
+    }),
+  };
+  await resumed.next({ ...frame, bot: "writer", events: [delegation] });
+  expect(resumed.closed).toBe(false);
+  expect(model.sources.state.getSnapshot().groups?.[0]?.speaker).toBe("reader");
   await change({ id, type: "stop" });
-  expect(second.closed).toBe(true);
-  await second.next({ ...frame, job: "2", bot: "reader", state: "done", text: "Late\nNEXT: writer" });
+  expect(resumed.closed).toBe(true);
+  await resumed.next({ ...frame, bot: "writer", state: "done", events: [{ ...delegation, seq: 3 }] });
   expect(model.sources.state.getSnapshot().groups?.[0]?.messages.map((m) => m.text)).toEqual(["Read this", "Review"]);
-  expect(streams).toHaveLength(3);
+  expect(streams).toHaveLength(2);
   expect(device.calls.filter((c) => c.call === "get")).toHaveLength(0);
 });
 
