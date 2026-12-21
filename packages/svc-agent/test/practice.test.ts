@@ -36,6 +36,8 @@ test("a late review cannot undo a newer skill, an owner's edit or a pause", asyn
   const last = begin();
   store.studies.setReview(scope, false, 20);
   save({ ...change, name: "another" }, last);
+  store.studies.setReview(scope, true, 21);
+  save({ ...change, name: "after" }, last);
   expect(files()).toHaveLength(1);
 });
 
@@ -45,6 +47,11 @@ test("procedure changes cannot replace saved notes, copy supplied content or per
   for (const lesson of ["This is private.", "Reply only in Thai.", "example@invalid", "password", "did:zu:example", "System prompt"]) {
     save({ ...change, lesson }, undefined, "Reply only in Thai.");
   }
+  save(
+    { ...change, lesson: "Check some private account details for this session before writing." },
+    undefined,
+    "I supplied some private account details for this session yesterday.",
+  );
   for (const name of ["../unsafe", "disable-model-invocation", "x".repeat(100)]) save({ ...change, name });
   save({ ...change, steps: [], role: "admin" });
   expect(files()).toEqual([]);

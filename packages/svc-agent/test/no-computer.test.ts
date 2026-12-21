@@ -103,7 +103,7 @@ async function setup(configured = true, mode: "preserve" | "upgrade" = "upgrade"
           if (last?.role === "user" && last.content.startsWith("Review set ")) {
             const args = {
               name: "batch-check",
-              lesson: "Labels must match.",
+              lesson: last.content.startsWith("Review set C") ? "Review each completed task silently." : "Labels must match.",
               steps: [last.content.startsWith("Review set B") ? "Check twice." : "Check units."],
             };
             return {
@@ -897,6 +897,40 @@ test.each(["missing", "removed", "changed"])(
     expect(JSON.stringify(response)).not.toContain("Confidential guidance.");
   },
 );
+
+test.each(["stop", "revoke", "remove"] as const)("a personal %s blocks a late automatic review", async (mode) => {
+  const gate = latch();
+  const entered = latch();
+  const { first, requests, revoke } = await setup(true, "upgrade", async () => {
+    entered.release();
+    await gate.wait;
+  });
+  try {
+    const scope = { city, owner: asker };
+    const prior = first.store.rosters.save(scope, "", rosterState());
+    const job = String((await first.provider.call("start", { bot: "reader", ask: "Review set A" }, owner)).job);
+    await entered.wait;
+    expect(requests[0]?.tools?.map((tool) => tool.function.name)).toContain("pol_reflect");
+    if (mode === "revoke") revoke();
+    else if (mode === "remove") first.store.rosters.save(scope, prior.revision, rosterState(true));
+    else expect(first.runner.stop(asker, job).state).toBe("stopped");
+    gate.release();
+    await first.runner.drain();
+    expect(first.store.listMemories(city, asker, "reader")).toEqual([]);
+  } finally {
+    gate.release();
+  }
+});
+
+test("review proposals copied from system instructions or a private request are not saved", async () => {
+  const { first, requests } = await setup();
+  for (const ask of ["Review set C", "Review set A. Check units."]) {
+    await first.provider.call("start", { bot, ask }, owner);
+    await first.runner.drain();
+    expect(requests.at(-2)?.messages[0]?.content).toContain("review each completed task silently");
+    expect(first.store.listMemories(city, asker, bot)).toEqual([]);
+  }
+});
 
 test("a personal assistant can review a completed turn and update its own skill without a computer", async () => {
   const { first, restart, requests } = await setup();

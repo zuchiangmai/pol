@@ -2276,6 +2276,7 @@ export class AgentRunner {
         !isolated &&
         !this.store.hasBackgroundOrigin(job.id);
       if (allowPersonalMemory && job?.bot) {
+        activeTurn?.practice?.observe(req.messages);
         await this.pruneEndedMemoriesForJob(job, activeTurn);
       }
       const computeTurnSuffix = (): string => {
