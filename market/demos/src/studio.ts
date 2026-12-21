@@ -3384,7 +3384,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   const commands = demosCommands(
     {
       ensureReady,
-      work: createWork(ctx, () => state.getSnapshot(), ensureReady),
+      work: createWork(
+        ctx,
+        () => state.getSnapshot(),
+        ensureReady,
+        () => (disposed ? -1 : revisionId),
+      ),
       ...gardenActions(
         ctx,
         () => state.getSnapshot(),

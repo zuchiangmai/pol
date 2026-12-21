@@ -69,7 +69,19 @@ export interface DemosFace
   readonly requests?: Pick<Commands, "serviceProgress" | "unfollowService"> & { readonly onWake?: (refresh: () => void) => () => void };
   readonly work?: Pick<
     Commands,
-    "skills" | "dismissExample" | "saveSkill" | "removeSkill" | "shareSkill" | "workInbox" | "workDecision"
+    | "teamInbox"
+    | "teamAction"
+    | "cityBotNotes"
+    | "changeCityBotNote"
+    | "botSkills"
+    | "editBotSkill"
+    | "skills"
+    | "dismissExample"
+    | "saveSkill"
+    | "removeSkill"
+    | "shareSkill"
+    | "workInbox"
+    | "workDecision"
   > & { readonly onWake?: (refresh: () => void) => () => void };
   readonly groupChat?: DemosModel["groupChat"];
   readonly learning?: DemosModel["learning"];

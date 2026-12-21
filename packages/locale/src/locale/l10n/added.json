@@ -20498,6 +20498,12 @@
   "kiln": [],
   "board": [
     {
+      "s": "Memory and Skills"
+    },
+    {
+      "s": "Assistant Skills"
+    },
+    {
       "s": "Couldn’t open City Board. Try again."
     },
     {
@@ -21348,6 +21354,147 @@
     }
   ],
   "demos": [
+    {
+      "s": "Use public information only. This assistant can refer to its six latest active notes."
+    },
+    {
+      "s": "Add Memory"
+    },
+    {
+      "s": "Confirm Deletion"
+    },
+    {
+      "s": "Waiting for reply"
+    },
+    {
+      "s": "Private draft"
+    },
+    {
+      "s": "Run and Share with Main Assistant"
+    },
+    {
+      "s": "Check the job and charges before retrying."
+    },
+    {
+      "s": "You already have four open requests with this person."
+    },
+    {
+      "s": "City Assistant Skills"
+    },
+    {
+      "s": "Assistant Skills"
+    },
+    {
+      "s": "When to use it"
+    },
+    {
+      "s": "Steps, one per line (up to 8)"
+    },
+    {
+      "s": "Manual edits are protected from automatic changes."
+    },
+    {
+      "s": "Replace this skill with its previous version?"
+    },
+    {
+      "s": "Remove this skill from this assistant?"
+    },
+    {
+      "s": "Restore Previous"
+    },
+    {
+      "s": "No skills yet."
+    },
+    {
+      "s": "Learned"
+    },
+    {
+      "s": "Protected"
+    },
+    {
+      "s": "Review before sending"
+    },
+    {
+      "s": "Waiting for acceptance"
+    },
+    {
+      "s": "Review reply"
+    },
+    {
+      "s": "Withdrawn"
+    },
+    {
+      "s": "Declined"
+    },
+    {
+      "s": "Sent"
+    },
+    {
+      "s": "Question"
+    },
+    {
+      "s": "Handoff"
+    },
+    {
+      "s": "My assistants"
+    },
+    {
+      "s": "To"
+    },
+    {
+      "s": "From"
+    },
+    {
+      "s": "Confirm and Send"
+    },
+    {
+      "s": "Assign to"
+    },
+    {
+      "s": "This uses your AI budget. You review the answer before it is shared."
+    },
+    {
+      "s": "Accept and Run"
+    },
+    {
+      "s": "Reply to sender"
+    },
+    {
+      "s": "Send Reply"
+    },
+    {
+      "s": "Withdraw"
+    },
+    {
+      "s": "Decline"
+    },
+    {
+      "s": "Assistant Inbox"
+    },
+    {
+      "s": "New Request"
+    },
+    {
+      "s": "Another person’s main assistant"
+    },
+    {
+      "s": "Recipient DID"
+    },
+    {
+      "s": "Task"
+    },
+    {
+      "s": "Text to share"
+    },
+    {
+      "s": "Run on My Budget"
+    },
+    {
+      "s": "No requests yet."
+    },
+    {
+      "s": "Saved and learned"
+    },
     {
       "s": "Event Recaps"
     },

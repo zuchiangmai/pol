@@ -55,6 +55,7 @@ import {
 import { completeGardenDelivery, type GardenTurn, gardenDesign, reviewGarden } from "./garden-direction.ts";
 import { requiresPublicProjection } from "./host-reads.ts";
 import { AgentInterruption } from "./interruption.ts";
+import { mailTool } from "./mail.ts";
 import type { TeamWorkspaceScope } from "./pi-env.ts";
 import type { PolApprovalDecision } from "./pi-extensions.ts";
 import { type AgentToolAccess, PluginAgentTool } from "./plugin-tools.ts";
@@ -245,6 +246,7 @@ export interface ToolRunContext {
   readonly readWebPage?: ReadWebPageFn;
   readonly searchWeb?: SearchWebFn;
   readonly is?: (asker: string | undefined, who: Who) => boolean;
+  readonly onMail?: (input: Record<string, unknown>) => unknown;
   readonly onPractice?: (input: unknown) => void;
   readonly onRecall?: (input: Record<string, unknown>) => void;
   readonly onPlanUpdated?: (steps: readonly PlanStepItem[]) => Promise<void> | void;
@@ -2603,6 +2605,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     subagents,
     messageUser,
     personalMemoryTool,
+    mailTool,
     reflectTool,
     routineSaveTool,
   ];

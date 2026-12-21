@@ -17,6 +17,7 @@ const other = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
 const owner = { asker, to: city };
 const bot = "writer";
 const recall = "Which style do I prefer?";
+const recallSkill = "Use my saved procedure.";
 const note = "Keep summaries under three sentences.";
 const clock = 1_800_000_000_000;
 const reminder = "Review the agenda.";
@@ -94,7 +95,15 @@ async function setup(configured = true, mode: "preserve" | "upgrade" = "upgrade"
           if (last?.content === "Brief: Read A" && requests[0]?.messages.at(-1)?.content === "Delegate incomplete")
             return { ...base, text: "Half of the evidence", cut: true };
           if (last?.role === "user" && last.content.includes("Relay forever"))
-            return { ...base, text: "Result\nNEXT: " + (requests.length % 2 === 1 ? "reviewer" : "reader") };
+            return {
+              ...base,
+              text: JSON.stringify({ peerAnswer: { result: "Result", next: requests.length % 2 === 1 ? "reviewer" : "reader" } }),
+            };
+          if (last?.role === "user" && last.content.includes("Quote syntax")) return { ...base, text: "An example\nNEXT: reviewer" };
+          if (last?.role === "user" && last.content.includes("Invite outsider"))
+            return { ...base, text: JSON.stringify({ peerAnswer: { result: "No access", next: "outsider" } }) };
+          if (last?.role === "user" && last.content.includes("Invite self"))
+            return { ...base, text: JSON.stringify({ peerAnswer: { result: "My answer", next: "reader" } }) };
           if (last?.role === "user" && last.content.startsWith("Brief: "))
             return { ...base, text: last.content === "Brief: Read A" ? "Alpha" : "Beta" };
           if (last?.role === "tool" && last.content.includes('"queued":true')) return { ...base, text: "Sent." };
@@ -119,7 +128,7 @@ async function setup(configured = true, mode: "preserve" | "upgrade" = "upgrade"
               calls: [{ id: "unexpected", type: "function", function: { name: "bash", arguments: JSON.stringify({ command: "pwd" }) } }],
             };
           }
-          if (last?.role === "user" && last.content.startsWith(recall)) {
+          if (last?.role === "user" && (last.content.startsWith(recall) || last.content.startsWith(recallSkill))) {
             return {
               ...base,
               text: "",
@@ -127,7 +136,13 @@ async function setup(configured = true, mode: "preserve" | "upgrade" = "upgrade"
                 {
                   id: "recall",
                   type: "function",
-                  function: { name: "personal_memory", arguments: JSON.stringify({ action: "recall", kind: "profile" }) },
+                  function: {
+                    name: "personal_memory",
+                    arguments: JSON.stringify({
+                      action: "recall",
+                      ...(last.content.startsWith(recallSkill) ? { skill: "checklist" } : { kind: "profile" }),
+                    }),
+                  },
                 },
               ],
             };
@@ -782,6 +797,65 @@ test("one group submission dispatches named peers on the host without sharing pr
   ).toEqual(["reader", "reviewer"]);
 });
 
+test.each([
+  ["Quote syntax", "An example\nNEXT: reviewer"],
+  ["Invite outsider", "No access"],
+  ["Invite self", "My answer"],
+])("a group does not dispatch invalid invitations: %s", async (request, result) => {
+  const { first, requests } = await setup();
+  await first.provider.call("roster-save", { base: "", state: rosterState() }, owner);
+  first.store.saveMemory({ city, owner: asker, bot: "reader", text: note, now: clock });
+  const job = String((await first.provider.call("start", round([], request), owner)).job);
+  await first.runner.drain();
+  expect(requests).toHaveLength(1);
+  expect(JSON.stringify(requests)).not.toContain(note);
+  expect(first.store.getJob(job)).toMatchObject({ state: "done", text: result });
+  const answers = first.store
+    .eventsAfter(job, 0)
+    .filter((e) => e.kind === "delegation")
+    .map((e) => JSON.parse(e.data).peerAnswer);
+  expect(answers).toMatchObject([{ bot: "reader", result }]);
+  expect(answers[0]).not.toHaveProperty("next");
+});
+
+test.each(["reviewer", "outsider"])("restoring a saved group invitation revalidates %s without rerunning the speaker", async (next) => {
+  const { first, requests, restart } = await setup();
+  await first.provider.call("roster-save", { base: "", state: rosterState() }, owner);
+  const input = round(["reader", "reviewer"]);
+  const body = JSON.parse(input.ask);
+  delete body.file;
+  const { job } = first.store.createJob({
+    city,
+    asker,
+    bot: input.bot,
+    role: "general",
+    clientId: input.id,
+    ask: JSON.stringify(body),
+    slot: "assistant",
+    think: false,
+    maxSteps: 6,
+    now: clock,
+  });
+  first.store.appendEvent(
+    job.id,
+    "delegation",
+    { peerAnswer: { bot: "reader", name: "Reader", index: 0, status: "completed", result: "Already delivered", next } },
+    clock,
+  );
+  await first.store.persist();
+  const restored = await restart();
+  await restored.runner.drain();
+  const valid = next === "reviewer";
+  expect(requests).toHaveLength(valid ? 1 : 0);
+  if (valid) {
+    expect(restored.store.getJob(job.id)).toMatchObject({ state: "done", text: "Beta" });
+    expect(JSON.stringify(requests[0]?.messages)).toContain("Already delivered");
+    expect(JSON.stringify(requests[0]?.messages)).not.toMatch(/Before joining|venue access/);
+  } else {
+    expect(restored.store.getJob(job.id)?.state).not.toBe("done");
+  }
+});
+
 test("the host bounds an automatic group relay to six replies", async () => {
   const { first, requests } = await setup();
   await first.provider.call("roster-save", { base: "", state: rosterState() }, owner);
@@ -939,7 +1013,7 @@ test("a personal assistant can review a completed turn and update its own skill 
   expect(requests[0]?.messages[0]?.content).toContain("pol_reflect");
   expect(first.store.listBotSkillFiles(city, asker, bot)).toMatchObject([{ content: expect.stringContaining("Check units.") }]);
   const next = await restart();
-  await next.provider.call("start", { bot, ask: "Review set B" }, owner);
+  await next.provider.call("start", { bot, ask: "Review set B: check labels" }, owner);
   await next.runner.drain();
   expect(JSON.stringify(requests.at(-2)?.messages)).toContain("Check units.");
   expect(next.store.listBotSkillFiles(city, asker, bot)).toMatchObject([{ content: expect.stringContaining("Check twice.") }]);
@@ -952,4 +1026,33 @@ test("a personal assistant can review a completed turn and update its own skill 
   await next.runner.drain();
   expect(requests.at(-2)?.tools?.map((t) => t.function.name)).not.toContain("pol_reflect");
   expect(next.store.listBotSkillFiles(city, asker, bot)).toMatchObject([{ content: expect.stringContaining("Check twice.") }]);
+});
+
+test("a bot can load one manual skill on demand after restart even with automatic review paused", async () => {
+  const { first, restart, requests } = await setup();
+  const scope = { city, owner: asker, bot: "pol" };
+  first.store.studies.setReview(scope, false, clock);
+  for (const [name, step] of [
+    ["Checklist", "Cross-check the footer."],
+    ["Formatting", "Replace capitals."],
+  ] as const) {
+    await first.provider.call(
+      "skill-change",
+      { bot: scope.bot, action: "save", slug: "", revision: "", name, summary: "Check documents", steps: [step] },
+      owner,
+    );
+  }
+  const next = await restart();
+  await next.provider.call("start", { bot: scope.bot, ask: recallSkill }, owner);
+  await next.runner.drain();
+  expect(requests).toHaveLength(2);
+  expect(JSON.stringify(requests[0]?.messages)).toContain("checklist: Check documents");
+  expect(JSON.stringify(requests[0]?.messages)).not.toContain("Cross-check the footer.");
+  expect(requests[1]?.messages.at(-1)?.role).toBe("tool");
+  expect(requests[1]?.messages.at(-1)?.content).toContain("Cross-check the footer.");
+  expect(JSON.stringify(requests[1]?.messages)).not.toContain("Replace capitals.");
+  await next.provider.call("start", { bot: scope.bot, ask: recallSkill }, { asker: other, to: city });
+  await next.runner.drain();
+  expect(requests.at(-1)?.messages.at(-1)?.content).toContain("unavailable");
+  expect(JSON.stringify(requests.at(-1)?.messages)).not.toContain("Cross-check the footer.");
 });

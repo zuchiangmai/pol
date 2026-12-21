@@ -122,6 +122,12 @@ export function apply(ctx: Context): void {
     requests: { onWake: workWake.subscribe, serviceProgress: cmds.serviceProgress, unfollowService: cmds.unfollowService },
     work: {
       onWake: workWake.subscribe,
+      teamInbox: cmds.teamInbox,
+      teamAction: cmds.teamAction,
+      cityBotNotes: cmds.cityBotNotes,
+      changeCityBotNote: cmds.changeCityBotNote,
+      botSkills: cmds.botSkills,
+      editBotSkill: cmds.editBotSkill,
       skills: cmds.skills,
       dismissExample: cmds.dismissExample,
       saveSkill: cmds.saveSkill,

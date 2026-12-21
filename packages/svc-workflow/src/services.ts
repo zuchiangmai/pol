@@ -309,14 +309,15 @@ export class CityServices {
     if (!id) return true;
     const r = this.ports.agents.get(id);
     if (!r || !matches(r, id, t.agentId, this.ports.city)) {
-      if (t.status !== "needs_attention" && t.status !== "terminated")
+      if (t.status !== "needs_attention" && t.status !== "terminated" && t.status !== "completed")
         this.save(work, "needs_attention", "Check the missing receipt before continuing.");
       return false;
     }
     const charge = { agentId: t.agentId, job: r.job, spent: r.spent, held: r.held, pending: r.pending, tokens: r.tokens };
     const previous = t.charges[work.accepted];
     if (previous && previous.job !== charge.job) {
-      if (t.status !== "needs_attention" && t.status !== "terminated") this.save(work, "needs_attention", "Check the original job.");
+      if (t.status !== "needs_attention" && t.status !== "terminated" && t.status !== "completed")
+        this.save(work, "needs_attention", "Check the original job.");
       return false;
     }
     const delta = r.spent - Number(previous?.spent ?? 0);
@@ -326,7 +327,7 @@ export class CityServices {
       (inFlight || uncertain) &&
       previous &&
       JSON.stringify(previous) === JSON.stringify(charge) &&
-      (inFlight || t.status === "needs_attention" || t.status === "terminated")
+      (inFlight || t.status === "needs_attention" || t.status === "terminated" || t.status === "completed")
     )
       return false;
     t.spent = Number(t.spent) + delta;
@@ -337,7 +338,7 @@ export class CityServices {
     if (paid) delete work.attempt;
     this.db.atomic(() => {
       this.db.addCost(t.ruleId, work.chargedMonth, delta);
-      if (t.status === "terminated") this.save(work, t.status, t.summary);
+      if (t.status === "terminated" || t.status === "completed") this.save(work, t.status, t.summary);
       else if (inFlight) this.save(work, "running", "Waiting for the assigned Bot");
       else if (!paid || r.state !== "done" || !r.text.trim()) this.save(work, "needs_attention", "Check the result and billing receipt.");
       else {
@@ -345,7 +346,7 @@ export class CityServices {
         this.save(work, "running", `Received batch ${work.accepted}`);
       }
     });
-    return paid && t.status === "running";
+    return paid && (t.status === "running" || t.status === "completed");
   }
 
   private async advance(driver: ServiceDriver, policy: Policy, work: ServiceWork) {
@@ -386,15 +387,41 @@ export class CityServices {
       this.save(work, "needs_attention", "Check the material, result and billing history.");
       return;
     }
-    if (step.kind === "done") {
-      this.save(work, "completed", "Verified delivery");
-      for (let i = 0; i < answers.length; i++) this.ports.agents.acceptPractice?.(hash(t.id, i));
-      return;
-    }
     const service = policy.service;
     const period = month(this.ports.now());
     const { spent, held } = this.db.serviceCost(service.id, period);
     const budgetMicros = Math.min(Number(service.budgetMicros) - Number(t.spent), Number(service.monthlyMicros) - spent - held);
+    if (step.kind === "done") {
+      this.save(work, "completed", "Verified delivery");
+      const sourceIds = answers.map((_, i) => hash(t.id, i));
+      for (const id of sourceIds) this.ports.agents.acceptPractice?.(id);
+      if (budgetMicros <= 0 || !sourceIds.length || !this.ports.agents.reviewPractice) return;
+      const requestId = hash(t.id, "review");
+      const review = this.ports.agents.reviewPractice({
+        requestId,
+        agentId: t.agentId,
+        sourceIds,
+        budgetMicros,
+        authorized: () => {
+          if (this.closed) return false;
+          const current = this.policy(driver);
+          return (
+            driver.current?.(item) !== false &&
+            this.active(current) &&
+            current.service.revision === policy.service.revision &&
+            current.service.agentId === t.agentId &&
+            this.db.get("serviceWork", t.id)?.task.status === "completed"
+          );
+        },
+      });
+      if (review) {
+        work.attempt = requestId;
+        work.chargedMonth = period;
+        this.db.put("serviceWork", t.id, work);
+        await this.ports.agents.persist();
+      }
+      return;
+    }
     if (budgetMicros <= 0 || work.accepted >= 512) {
       this.save(work, "needs_attention", "Check the work and spending limits.");
       return;

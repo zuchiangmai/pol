@@ -703,7 +703,41 @@ export class CityBoard {
       )
         continue;
       this.charge(w, receipt);
+      if (!w.pendingBill && w.reviews?.length) this.review(w);
     }
+  }
+  private review(w: Work) {
+    const t = w.task;
+    const rule = w.release.rule;
+    const available = () =>
+      this.active &&
+      this.ports.cityOpen?.() !== false &&
+      this.db.get("live", rule.id)?.rule.status === "active" &&
+      this.db.get("live", rule.id)?.rule.revision === rule.revision &&
+      this.db.get("work", t.id)?.task.status === "completed";
+    if (!this.agents.reviewPractice || !available() || this.db.paying(t.ruleId)) return;
+    const budgetMicros = this.allowance(w);
+    if (budgetMicros <= 0) return;
+    while (w.reviews?.length) {
+      const next = w.reviews.shift();
+      if (!next) return;
+      try {
+        const receipt = this.agents.reviewPractice({
+          ...next,
+          requestId: hash(t.id, next.agentId, "review"),
+          budgetMicros,
+          authorized: available,
+        });
+        if (receipt) {
+          this.charge(w, receipt);
+          return;
+        }
+      } catch {
+        return;
+      }
+    }
+    delete w.reviews;
+    this.save(w);
   }
   private allowance(w: Work) {
     const cost = this.db.cost(w.release.rule, month(this.now()));
@@ -970,7 +1004,16 @@ export class CityBoard {
     w.completedWrite = write;
     this.closeRoom(w);
     this.save(w, write ? "Attachment verified" : "Report delivered");
-    if (match) for (const output of k.outputs) this.agents.acceptPractice?.(output.attemptId);
+    if (match) {
+      const sources = new Map<string, string[]>();
+      for (const { attemptId } of k.outputs) {
+        this.agents.acceptPractice?.(attemptId);
+        const agent = this.agents.get(attemptId)?.agentId;
+        if (agent) sources.set(agent, [...(sources.get(agent) ?? []), attemptId]);
+      }
+      w.reviews = Array.from(sources, ([agentId, sourceIds]) => ({ agentId, sourceIds }));
+      this.review(w);
+    }
   }
   private async advance(w: Work) {
     const t = w.task;

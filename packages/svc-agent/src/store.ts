@@ -18,12 +18,14 @@ import { delegationInput } from "./delegation.ts";
 import { draftEvidence, draftProgress } from "./draft-evidence.ts";
 import { ImStore } from "./im-store.ts";
 import { isPrivateMemoryTool, isTextRef, readTranscript, type TextRef } from "./ledger.ts";
+import { MailStore } from "./mail-store.ts";
 import { TurnEnvelopeStore } from "./memory-revisions.ts";
 import {
   allocateSkillSlug,
   deterministicMemoryId,
   EMPTY_MEMORY_MARKDOWN,
   isValidSkillSlug,
+  MAX_BOT_MEMORIES,
   parseBotSkillMarkdown,
   parseMemoryMarkdown,
   renderBotSkillMarkdown,
@@ -94,7 +96,14 @@ type Dispatch =
   | { readonly kind: "editorial"; readonly initiator: string }
   | {
       readonly kind: "evidence";
-      readonly practice?: { readonly format: "record" | "report"; readonly revision: number; readonly version: string };
+      readonly local?: boolean;
+      readonly review?: boolean;
+      readonly practice?: {
+        readonly standalone?: boolean;
+        readonly format: "record" | "report";
+        readonly revision: number;
+        readonly version: string;
+      };
       readonly agentId: string;
       readonly room: boolean;
       readonly replyBot?: string;
@@ -232,7 +241,7 @@ export interface UpdateJobPatch {
   readonly updatedAt: number;
 }
 
-export const MAX_BOT_MEMORIES = 64;
+export { MAX_BOT_MEMORIES };
 export const MAX_BOT_MEMORY_BYTES = 32_768;
 export const MAX_RESIDENT_ROUTINES = 10;
 export const MAX_CITY_ROUTINES = 25;
@@ -323,6 +332,7 @@ interface MemorySource {
 
 export interface AgentMemoryRow extends MemorySource {
   readonly skill?: BotSkill;
+  readonly skillSlug?: string;
   readonly id: string;
   readonly city: string;
   readonly owner: string;
@@ -335,6 +345,7 @@ export interface AgentMemoryRow extends MemorySource {
 
 export interface SaveMemoryInput extends MemorySource {
   readonly appendOnly?: boolean;
+  readonly skillFile?: { readonly slug: string; readonly content: string };
   readonly skill?: BotSkill;
   readonly city: string;
   readonly owner: string;
@@ -355,6 +366,7 @@ export interface MemoryDocSnapshot {
 }
 
 export interface AgentBotSkillRow {
+  readonly previous?: string;
   readonly city: string;
   readonly owner: string;
   readonly bot: string;
@@ -370,6 +382,7 @@ export interface SyncWorkspaceBotSkillsInput {
   readonly owner: string;
   readonly bot: string;
   readonly files: readonly { readonly slug: string; readonly content: string }[];
+  readonly base?: ReadonlyMap<string, number>;
   readonly now: number;
 }
 
@@ -498,6 +511,7 @@ const SCHEMA = `
     description text not null,
     content     text not null,
     updated_at  integer not null,
+    previous    text,
     primary key (city, owner_did, bot_id, slug)
   ) strict;
 
@@ -813,6 +827,7 @@ function rowToBotSkill(row: Record<string, unknown>): AgentBotSkillRow {
     name: String(row.name),
     description: String(row.description),
     content: String(row.content),
+    ...(typeof row.previous === "string" && { previous: row.previous }),
     updatedAt: Number(row.updated_at),
   };
 }
@@ -832,7 +847,9 @@ function rowToMemory(row: Record<string, unknown>): AgentMemoryRow {
   const text = String(row.text);
   const endsOn = typeof row.ends_on === "string" && row.ends_on ? row.ends_on : endDate(text);
   return {
-    ...(skill ? { skill, ...memorySource(row.origin, undefined, undefined) } : memorySource(row.origin, row.kind, row.confirmed_in)),
+    ...(skill
+      ? { skill, skillSlug: readSkillSlug(row) ?? "", ...memorySource(row.origin, undefined, undefined) }
+      : memorySource(row.origin, row.kind, row.confirmed_in)),
     id: String(row.id),
     city: String(row.city),
     owner: String(row.owner_did),
@@ -969,6 +986,7 @@ export function agentDbPath(root: string): string {
 
 export class AgentStore {
   readonly root: string | undefined;
+  readonly mail: MailStore;
   readonly rosters: RosterStore;
   readonly studies: StudyStore;
   readonly turnEnvelopes: TurnEnvelopeStore;
@@ -1097,6 +1115,14 @@ export class AgentStore {
     if (!botHeadColumns.some((column) => column.name === "memory_revision")) {
       this.db.exec("alter table agent_bot_heads add column memory_revision integer not null default 0");
     }
+    if (
+      !this.db
+        .prepare("pragma table_info(agent_bot_skills)")
+        .all()
+        .some((column) => column.name === "previous")
+    ) {
+      this.db.exec("alter table agent_bot_skills add column previous text");
+    }
     const memoryColumns = this.db.prepare("pragma table_info(agent_memories)").all();
     for (const name of ["skill_json", "origin", "kind", "confirmed_in", "ends_on"]) {
       if (!memoryColumns.some((column) => column.name === name)) {
@@ -1141,6 +1167,7 @@ export class AgentStore {
       `);
     }
 
+    this.mail = new MailStore(this.db);
     this.rosters = new RosterStore(this.db, this);
     this.studies = new StudyStore(this.db, this);
     this.turnEnvelopes = new TurnEnvelopeStore(this.controls, this);
@@ -1962,6 +1989,31 @@ export class AgentStore {
     return this.getMemoryDoc(city, ownerDid, botId).markdown;
   }
 
+  skillHeadings(city: string, owner: string, bot: string) {
+    if (!this.db.isOpen || !bot.trim()) return [];
+    this.ensureSkillsMigrated(city, owner, bot.trim());
+    const rows = this.db
+      .prepare(
+        "select slug, name, description, updated_at from agent_bot_skills where city=? and owner_did=? and bot_id=? order by updated_at desc, slug",
+      )
+      .all(city, owner, bot.trim());
+    return rows.map((row) => ({
+      slug: String(row.slug),
+      name: String(row.name),
+      description: String(row.description),
+      updatedAt: Number(row.updated_at),
+    }));
+  }
+
+  readBotSkill(city: string, owner: string, bot: string, slug: string) {
+    if (!this.db.isOpen || !bot.trim() || !isValidSkillSlug(slug)) return;
+    this.ensureSkillsMigrated(city, owner, bot.trim());
+    const row = this.db
+      .prepare("select * from agent_bot_skills where city=? and owner_did=? and bot_id=? and slug=?")
+      .get(city, owner, bot.trim(), slug);
+    return row && rowToBotSkill(row);
+  }
+
   listBotSkillFiles(city: string, ownerDid: string, botId: string): AgentBotSkillRow[] {
     if (!this.db.isOpen) return [];
     const cleanBot = botId.trim();
@@ -1993,81 +2045,22 @@ export class AgentStore {
 
     return this.transaction(() => {
       this.ensureSkillsMigrated(input.city, input.owner, cleanBot);
-      const factCountRow = this.db
-        .prepare("select count(*) as c from agent_memories where city = ? and owner_did = ? and bot_id = ? and skill_json is null")
-        .get(input.city, input.owner, cleanBot) as { c?: unknown } | undefined;
-      const factCount = Math.trunc(Number(factCountRow?.c ?? 0));
-      if (factCount + bySlug.size > MAX_BOT_MEMORIES) {
-        throw new SvcFailure("big", `Bot memory and skills exceed ${MAX_BOT_MEMORIES} entries`);
-      }
-
-      const existingSkills = this.listBotSkillFiles(input.city, input.owner, cleanBot);
-      const existingBySlug = new Map(existingSkills.map((row) => [row.slug, row]));
-
-      const rawSkillMemRows = this.db
-        .prepare("select * from agent_memories where city = ? and owner_did = ? and bot_id = ? and skill_json is not null")
-        .all(input.city, input.owner, cleanBot) as Record<string, unknown>[];
-      const memIdBySlug = new Map<string, string>();
-      for (const raw of rawSkillMemRows) {
-        const slug = readSkillSlug(raw);
-        const id = String(raw.id);
-        if (slug && bySlug.has(slug)) {
-          memIdBySlug.set(slug, id);
-        } else {
-          this.db
-            .prepare("delete from agent_memories where city = ? and owner_did = ? and bot_id = ? and id = ?")
-            .run(input.city, input.owner, cleanBot, id);
-        }
-      }
-
-      for (const old of existingSkills) {
-        if (!bySlug.has(old.slug)) {
-          this.db
-            .prepare("delete from agent_bot_skills where city = ? and owner_did = ? and bot_id = ? and slug = ?")
-            .run(input.city, input.owner, cleanBot, old.slug);
-        }
-      }
-
-      const upsertSkillStmt = this.db.prepare(`
-        insert into agent_bot_skills (city, owner_did, bot_id, slug, name, description, content, updated_at)
-        values (?, ?, ?, ?, ?, ?, ?, ?)
-        on conflict(city, owner_did, bot_id, slug) do update set
-          name = excluded.name,
-          description = excluded.description,
-          content = excluded.content,
-          updated_at = excluded.updated_at
-      `);
-      const upsertMemStmt = this.db.prepare(`
-        insert into agent_memories (city, owner_did, bot_id, id, topic, text, skill_json, updated_at)
-        values (?, ?, ?, ?, ?, ?, ?, ?)
-        on conflict(city, owner_did, bot_id, id) do update set
-          topic = excluded.topic,
-          text = excluded.text,
-          skill_json = excluded.skill_json,
-          origin = null,
-          kind = null,
-          updated_at = excluded.updated_at
-      `);
-
+      const scope = { city: input.city, owner: input.owner, bot: cleanBot };
+      const existing = new Map(this.listBotSkillFiles(scope.city, scope.owner, cleanBot).map((row) => [row.slug, row]));
+      const notes = this.listMemories(scope.city, scope.owner, cleanBot);
       for (const parsed of bySlug.values()) {
-        const prev = existingBySlug.get(parsed.slug);
-        if (prev?.content === parsed.content && memIdBySlug.has(parsed.slug)) continue;
-        const updatedAt = prev && prev.content === parsed.content ? prev.updatedAt : now;
-        upsertSkillStmt.run(input.city, input.owner, cleanBot, parsed.slug, parsed.name, parsed.description, parsed.content, updatedAt);
-        const targetId = memIdBySlug.get(parsed.slug) ?? `skill:${parsed.slug}`;
-        const card = skillCard(parsed.skill);
-        upsertMemStmt.run(
-          input.city,
-          input.owner,
-          cleanBot,
-          targetId,
-          card.topic,
-          card.text,
-          JSON.stringify({ ...parsed.skill, slug: parsed.slug }),
-          updatedAt,
-        );
+        const { slug, content, skill } = parsed;
+        const file = existing.get(slug);
+        if (file?.content === content) continue;
+        const note = notes.find((row) => row.skillSlug === slug);
+        if (input.base && input.base.get(slug) !== file?.updatedAt)
+          throw new SvcFailure("conflict", "This skill changed. Read the latest version first.");
+        if (note?.origin === "owner" || (input.base && note?.origin === "agent"))
+          throw new SvcFailure("deny", "Edit this skill in the assistant’s skill list.");
+        const id = note?.id ?? `skill:${slug}`;
+        if (!note && notes.some((row) => row.id === id)) throw new SvcFailure("conflict", "This name is taken.");
+        this.saveMemory({ ...scope, id, text: skill.summary, skill, skillFile: { slug, content }, appendOnly: true, now });
       }
-
       return this.listBotSkillFiles(input.city, input.owner, cleanBot);
     });
   }
@@ -2089,7 +2082,7 @@ export class AgentStore {
     if (!cleanBot) return 0;
     this.ensureSkillsMigrated(city, ownerDid, cleanBot);
     const row = this.db
-      .prepare("select count(*) as c from agent_memories where city = ? and owner_did = ? and bot_id = ?")
+      .prepare("select count(*) as c from agent_memories where city = ? and owner_did = ? and bot_id = ? and skill_json is null")
       .get(city, ownerDid, cleanBot) as { c?: unknown } | undefined;
     return Math.trunc(Number(row?.c ?? 0));
   }
@@ -2155,6 +2148,7 @@ export class AgentStore {
           : skillMemRows.find((s) => s.row.skill?.name === input.skill?.name);
 
         if (explicitId && factRows.some((e) => e.id === explicitId)) {
+          if (input.appendOnly) throw new SvcFailure("conflict", "This name is taken.");
           factRows = factRows.filter((e) => e.id !== explicitId);
           this.db
             .prepare("delete from agent_memories where city = ? and owner_did = ? and bot_id = ? and id = ?")
@@ -2168,13 +2162,9 @@ export class AgentStore {
             .map((s) => s.slug ?? "")
             .filter(Boolean),
         );
-        const slug = allocateSkillSlug(input.skill.name, explicitId ?? input.skill.name, otherSlugs);
-
-        if (matchedSkill?.slug && matchedSkill.slug !== slug) {
-          this.db
-            .prepare("delete from agent_bot_skills where city = ? and owner_did = ? and bot_id = ? and slug = ?")
-            .run(input.city, input.owner, cleanBot, matchedSkill.slug);
-        }
+        const slug =
+          input.skillFile?.slug ?? matchedSkill?.slug ?? allocateSkillSlug(input.skill.name, explicitId ?? input.skill.name, otherSlugs);
+        if (otherSlugs.has(slug)) throw new SvcFailure("conflict", "This skill name is taken.");
 
         const otherSkillCount = skillMemRows.filter((s) => s.row.id !== matchedSkill?.row.id).length;
         if (input.appendOnly && factRows.length + otherSkillCount + 1 > MAX_BOT_MEMORIES) throw new SvcFailure("big", "Memory is full.");
@@ -2195,7 +2185,7 @@ export class AgentStore {
         }
 
         const targetId = explicitId ?? matchedSkill?.row.id ?? `skill:${slug}`;
-        const content = renderBotSkillMarkdown(slug, input.skill);
+        const content = input.skillFile?.content ?? renderBotSkillMarkdown(slug, input.skill);
         const card = skillCard(input.skill);
 
         this.db
@@ -2203,10 +2193,11 @@ export class AgentStore {
             insert into agent_bot_skills (city, owner_did, bot_id, slug, name, description, content, updated_at)
             values (?, ?, ?, ?, ?, ?, ?, ?)
             on conflict(city, owner_did, bot_id, slug) do update set
+              previous = json_object('name', name, 'summary', description, 'content', content),
               name = excluded.name,
               description = excluded.description,
               content = excluded.content,
-              updated_at = excluded.updated_at
+              updated_at = max(updated_at + 1, excluded.updated_at)
           `)
           .run(input.city, input.owner, cleanBot, slug, input.skill.name, input.skill.summary, content, now);
 
@@ -2230,7 +2221,7 @@ export class AgentStore {
             card.topic,
             card.text,
             JSON.stringify({ ...input.skill, slug }),
-            input.origin === "agent" ? "agent" : null,
+            input.origin ?? null,
             now,
           );
 
@@ -2244,6 +2235,7 @@ export class AgentStore {
       if (explicitId) {
         const prevSkill = skillMemRows.find((s) => s.row.id === explicitId);
         if (prevSkill) {
+          if (prevSkill.row.origin) throw new SvcFailure("conflict", "Edit this skill in the assistant’s skill list.");
           if (prevSkill.slug) {
             this.db
               .prepare("delete from agent_bot_skills where city = ? and owner_did = ? and bot_id = ? and slug = ?")
@@ -2422,16 +2414,7 @@ export class AgentStore {
         .prepare("select * from agent_memories where city = ? and owner_did = ? and bot_id = ? and id = ?")
         .get(city, ownerDid, cleanBot, cleanId) as Record<string, unknown> | undefined;
 
-      if (!existing) {
-        if (cleanId.startsWith("skill:")) {
-          const slug = cleanId.slice(6);
-          const delSkill = this.db
-            .prepare("delete from agent_bot_skills where city = ? and owner_did = ? and bot_id = ? and slug = ?")
-            .run(city, ownerDid, cleanBot, slug);
-          return Number(delSkill.changes ?? 0) > 0;
-        }
-        return false;
-      }
+      if (!existing) return false;
 
       if (existing.skill_json !== null && existing.skill_json !== undefined) {
         const slug = readSkillSlug(existing) ?? (cleanId.startsWith("skill:") ? cleanId.slice(6) : undefined);

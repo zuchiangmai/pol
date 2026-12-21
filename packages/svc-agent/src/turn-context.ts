@@ -88,6 +88,7 @@ export function personalChat(job: AgentJobRow, city: string, owner: string, bot:
       job.bot === bot &&
       !job.holder &&
       !job.cap &&
+      job.dispatch?.kind !== "evidence" &&
       privateTurn(job.clientId) &&
       !taskProject(job.clientId).projectId,
   );

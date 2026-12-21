@@ -52,7 +52,8 @@ test("Demos delegates a public recording, the sweep joins it, and Board verifies
         ],
       };
     }
-    if (input.includes("river sensors")) return { ...completion, text: JSON.stringify({ segs, _practice: practice }) };
+    if (req.slot === "fast") return { ...completion, text: JSON.stringify(practice) };
+    if (input.includes("river sensors")) return { ...completion, text: JSON.stringify({ segs }) };
     return { ...completion, text: "Your request is queued." };
   };
   const { runner, provider } = agentProvider({
@@ -143,7 +144,11 @@ test("Demos delegates a public recording, the sweep joins it, and Board verifies
   expect(board.snapshot(owner).tasks[0]).toMatchObject({ status: "completed", agentId: bot });
   expect(receipts()).toMatchObject([{ href: m.href, status: "completed" }]);
   expect(await venue.translations.request(m.href, "th")).toMatchObject({ complete: true });
-  expect(prompts.filter((p) => p.includes("river sensors"))).toHaveLength(1);
+  await runner.drain();
+  await board.tick();
+  expect(prompts.filter((p) => p.includes("river sensors") && !p.includes("independently reviewing"))).toHaveLength(1);
+  expect(prompts.filter((p) => p.includes("independently reviewing"))).toHaveLength(1);
+  expect(board.snapshot(owner).tasks[0]?.charges).toHaveLength(2);
   expect(prompts.at(-1)).not.toContain("mango");
   expect(translateCalls).toEqual([]);
   expect(store.listBotSkillFiles(city, city, bot)).toHaveLength(1);

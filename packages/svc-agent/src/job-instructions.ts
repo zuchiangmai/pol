@@ -112,8 +112,8 @@ export function applyDirections(
   return out;
 }
 
-export function replyInstructions(instructions: string, tools: readonly { name: string }[]) {
-  if (tools.some((tool) => tool.name === "personal_memory"))
+export function replyInstructions(instructions: string, tools: readonly { name: string }[], inlineReview: boolean) {
+  if (inlineReview && tools.some((tool) => tool.name === "personal_memory"))
     instructions +=
       "\nWhen pol_reflect is available, review each completed task silently. Call it before answering if a new technique proved useful. Leave personal notes to pol_personal_memory.";
   if (tools.some((tool) => tool.name === "message_user")) {

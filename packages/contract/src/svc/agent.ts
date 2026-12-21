@@ -1,4 +1,4 @@
-import { type FieldShape, service } from "@pol/zu";
+import { type FieldShape, type Ret, service } from "@pol/zu";
 import { KEY_CALL, STATE_CALL } from "./keyed.ts";
 import { confirmTelegram, guideTelegram } from "./telegram.ts";
 
@@ -169,6 +169,38 @@ const CITY_PASS_SHAPE = {
   },
 } as const satisfies FieldShape;
 
+const SKILL_FIELDS = {
+  name: { type: "string" },
+  summary: { type: "string" },
+  steps: { type: "list", items: { type: "string" } },
+} as const;
+export const CITY_NOTE_LIMITS = { topic: 64, text: 240 } as const;
+
+const BOT_SCOPE = {
+  bot: { type: "string" },
+  cityBot: { type: "boolean", doc: "Select an active city bot instead of your personal bot." },
+} as const;
+const SKILL_ID = {
+  slug: { type: "string", doc: "Stable skill identity. Empty to create." },
+  revision: { type: "string", doc: "Version last read. Empty to create." },
+} as const;
+const SKILL_SHAPE = {
+  type: "map",
+  req: ["slug", "revision", "name", "summary", "steps", "learned", "canRestore"],
+  fields: {
+    ...SKILL_ID,
+    ...SKILL_FIELDS,
+    learned: { type: "boolean" },
+    canRestore: { type: "boolean" },
+  },
+} as const satisfies FieldShape;
+export type AgentSkill = Ret<typeof description, "skill-list">["skills"][number];
+const SKILL_LIST = {
+  type: "map",
+  req: ["skills"],
+  fields: { skills: { type: "list", items: SKILL_SHAPE } },
+} as const satisfies FieldShape;
+
 const MEMORY_SHAPE = {
   type: "map",
   req: ["id", "bot", "topic", "text", "updatedAt"],
@@ -280,6 +312,30 @@ const CHAT_ACCESS = {
   },
   pluginSchemas: { type: "string", doc: "Optional refreshed device plugin command schemas." },
 } as const;
+
+const MAIL_SHAPE = {
+  type: "map",
+  req: ["id", "from", "to", "kind", "text", "state", "job", "bot", "answer", "reply", "createdAt", "updatedAt"],
+  fields: {
+    id: { type: "string" },
+    from: { type: "string" },
+    to: { type: "string" },
+    kind: { type: "string", doc: "notice, ask or handoff." },
+    text: { type: "string" },
+    state: {
+      type: "string",
+      doc: "draft, sent, pending, running, ready, replied, declined, withdrawn, check (verify billing before retrying) or failed.",
+    },
+    job: { type: "string", doc: "Private task reference for the recipient only." },
+    bot: { type: "string" },
+    answer: { type: "string", doc: "Private result, visible to the recipient only." },
+    reply: { type: "string", doc: "Only the recipient's approved reply goes back to the sender." },
+    createdAt: { type: "integer" },
+    updatedAt: { type: "integer" },
+  },
+} as const satisfies FieldShape;
+
+export type AgentMail = Ret<typeof description, "mail-act">["item"];
 
 const TURN_CONTEXT = {
   selectedApps: {
@@ -569,6 +625,28 @@ export const description = service({
         },
       },
     },
+    "mail-list": {
+      doc: "List the caller's personal requests and drafts in this city.",
+      args: { type: "map", fields: {} },
+      ret: { type: "map", req: ["items"], fields: { items: { type: "list", items: MAIL_SHAPE } } },
+    },
+    "mail-act": {
+      doc: "Send a brief, approve a draft, accept one paid private analysis, decline, withdraw or share a reviewed reply.",
+      args: {
+        type: "map",
+        req: ["action"],
+        fields: {
+          action: { type: "string", doc: "send, approve, accept, decline, withdraw or reply." },
+          requestId: { type: "string", doc: "Stable identifier for send." },
+          id: { type: "string" },
+          to: { type: "string", doc: "Recipient DID in this city." },
+          kind: { type: "string" },
+          text: { type: "string" },
+          bot: { type: "string", doc: "The caller's own specialist on accept or self-assignment." },
+        },
+      },
+      ret: { type: "map", req: ["item"], fields: { item: MAIL_SHAPE } },
+    },
     "roster-read": {
       doc: "Read the signed-in coordinator's private assistant profiles, groups and main assistant.",
       args: { type: "map", fields: {} },
@@ -604,14 +682,34 @@ export const description = service({
       },
       ret: STUDY_SHAPE,
     },
+    "skill-list": {
+      doc: "List saved and learned skills of a single assistant.",
+      args: { type: "map", req: ["bot"], fields: BOT_SCOPE },
+      ret: SKILL_LIST,
+    },
+    "skill-change": {
+      doc: "Save, restore or explicitly delete a skill. Manual changes protect the skill from automatic updates.",
+      args: {
+        type: "map",
+        req: ["bot", "slug", "revision", "action"],
+        fields: {
+          ...BOT_SCOPE,
+          ...SKILL_ID,
+          ...SKILL_FIELDS,
+          action: { type: "string", doc: "save, restore or delete" },
+        },
+      },
+      ret: SKILL_LIST,
+    },
     "memory-list": {
       doc: "Lists transparent persistent memories for a bot.",
       args: {
         type: "map",
         req: ["bot"],
         fields: {
-          bot: { type: "string", doc: "Persistent bot identifier." },
-          owner: { type: "string", doc: "Optional owner DID (defaults to caller)." },
+          ...BOT_SCOPE,
+          notesOnly: { type: "boolean", doc: "Exclude skill cards when displaying the separate skill list." },
+          owner: { type: "string", doc: "Optional personal owner DID. Omit for city assistants." },
         },
       },
       ret: {
@@ -628,12 +726,13 @@ export const description = service({
         type: "map",
         req: ["bot", "text"],
         fields: {
-          bot: { type: "string", doc: "Persistent bot identifier." },
-          owner: { type: "string", doc: "Optional owner DID (defaults to caller)." },
+          ...BOT_SCOPE,
+          owner: { type: "string", doc: "Optional personal owner DID. Omit for city assistants." },
+          expectedUpdatedAt: { type: "integer", doc: "Required when changing or deleting an existing city assistant note." },
           id: { type: "string", doc: "Optional existing memory identifier to update." },
           topic: { type: "string", doc: "Optional memory topic label." },
           text: { type: "string", doc: "Memory fact or standing preference." },
-          kind: { type: "string", doc: "Optional use (general, profile, project or article). Only the owner can select a special use." },
+          kind: { type: "string", doc: "Optional use (general, profile, project or article). City assistants accept general notes only." },
         },
       },
       ret: {
@@ -650,8 +749,9 @@ export const description = service({
         type: "map",
         req: ["bot", "id"],
         fields: {
-          bot: { type: "string", doc: "Persistent bot identifier." },
-          owner: { type: "string", doc: "Optional owner DID (defaults to caller)." },
+          ...BOT_SCOPE,
+          owner: { type: "string", doc: "Optional personal owner DID. Omit for city assistants." },
+          expectedUpdatedAt: { type: "integer", doc: "Required when changing or deleting an existing city assistant note." },
           id: { type: "string", doc: "Memory entry identifier to remove." },
         },
       },

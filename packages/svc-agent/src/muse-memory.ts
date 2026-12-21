@@ -3,6 +3,7 @@ import { endDate } from "rakazo-memory";
 import type { BotSkill } from "./bot-skills.ts";
 import type { AgentMemoryRow } from "./store.ts";
 
+export const MAX_BOT_MEMORIES = 64;
 export const EMPTY_MEMORY_MARKDOWN = "# MEMORY.md\n";
 export const MAX_SKILL_SLUG_LENGTH = 64;
 

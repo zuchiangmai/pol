@@ -37,6 +37,19 @@ import {
 } from "./model.ts";
 import { recoveryFor } from "./recovery.ts";
 import type { MessageHit } from "./search.ts";
+import {
+  changedNote,
+  changeSkill,
+  editCityNote,
+  inboxScope,
+  mailbox,
+  mailIntent,
+  message,
+  notes,
+  notesTarget,
+  skillCatalog,
+  skillTarget,
+} from "./team.ts";
 import { type GuideInput, type GuideTurn, type ReviewInput, telegramPrompt, telegramReview, telegramTurn } from "./telegram.ts";
 import {
   type createWork,
@@ -555,6 +568,63 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
   };
 
   const defs = {
+    teamInbox: cmd({
+      doc: "Read your own assistant invitations, responses and drafts. Reuse the provided request ID when retrying a send.",
+      effect: "read",
+      args: inboxScope,
+      ret: mailbox,
+      async run(input): Promise<ActionOutcome<Infer<typeof mailbox>>> {
+        return ops.work ? ops.work.team.mail(input) : coordinatorForbiddenOutcome();
+      },
+    }),
+    teamAction: cmd({
+      doc: "Send only reviewed text or accept a task billed to your account. Sharing a reply requires a separate decision.",
+      effect: "write",
+      confirm: true,
+      args: mailIntent,
+      ret: message,
+      async run(input): Promise<ActionOutcome<Infer<typeof message>>> {
+        return ops.work ? ops.work.team.act(input) : coordinatorForbiddenOutcome();
+      },
+    }),
+    cityBotNotes: cmd({
+      doc: "Read public reference notes kept by one active city assistant.",
+      effect: "read",
+      args: notesTarget,
+      ret: notes,
+      async run(input): Promise<ActionOutcome<Infer<typeof notes>>> {
+        return ops.work ? ops.work.team.notes(input) : coordinatorForbiddenOutcome();
+      },
+    }),
+    changeCityBotNote: cmd({
+      doc: "Change a reviewed public reference note for one active city assistant.",
+      effect: "write",
+      confirm: true,
+      args: editCityNote,
+      ret: changedNote,
+      async run(input): Promise<ActionOutcome<Infer<typeof changedNote>>> {
+        return ops.work ? ops.work.team.editNote(input) : coordinatorForbiddenOutcome();
+      },
+    }),
+    botSkills: cmd({
+      doc: "Read saved and learned skills for one personal or city assistant.",
+      effect: "read",
+      args: skillTarget,
+      ret: skillCatalog,
+      async run(input): Promise<ActionOutcome<Infer<typeof skillCatalog>>> {
+        return ops.work ? ops.work.team.list(input) : coordinatorForbiddenOutcome();
+      },
+    }),
+    editBotSkill: cmd({
+      doc: "Save, restore or delete one reviewed assistant skill at a specific revision.",
+      effect: "write",
+      confirm: true,
+      args: changeSkill,
+      ret: skillCatalog,
+      async run(input): Promise<ActionOutcome<Infer<typeof skillCatalog>>> {
+        return ops.work ? ops.work.team.change(input) : coordinatorForbiddenOutcome();
+      },
+    }),
     skills: cmd({
       doc: "Read private skills and completed examples for the current assistant and project.",
       effect: "read",

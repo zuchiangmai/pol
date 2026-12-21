@@ -19,6 +19,7 @@ interface HostAccess {
   publicReads: boolean;
   direct: boolean;
   recall: boolean;
+  mail?: boolean;
   practice?: boolean;
   pending: string | undefined;
   returning: boolean;
@@ -59,6 +60,7 @@ export function availableTools(store: AgentStore, job: AgentJobRow, tools: ToolR
     if (tool.requiresBot && !job.bot) continue;
     if (tool.name === "message_user" && (job.replyMode !== "messages" || !host.direct || job.role !== "general" || !host.coordinator))
       continue;
+    if (tool.name === "assistant_mail" && !host.mail) continue;
     if (tool.name === "reflect" && !host.practice) continue;
     if (tool.name === "personal_memory" && !host.recall && host.pending !== tool.name) continue;
     if (

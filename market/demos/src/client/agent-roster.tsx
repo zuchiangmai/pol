@@ -26,6 +26,7 @@ interface AgentRosterProps {
   readonly botOrder: readonly string[];
   readonly mainBot?: string;
   readonly botGroups?: Readonly<Record<string, string>>;
+  readonly onInbox?: (() => void) | undefined;
   readonly onCityWork?: (() => void) | undefined;
   readonly groupChats?: ReactNode;
   readonly currentDraft: string;
@@ -400,6 +401,7 @@ export function AgentRosterDock({
   botGroups = {},
   groupChats,
   onCityWork,
+  onInbox,
   currentDraft,
   draftsByBot,
   botStatuses,
@@ -896,6 +898,18 @@ export function AgentRosterDock({
           </nav>
         </div>
         <div className="dm-dock-foot" data-work={onCityWork ? "true" : undefined}>
+          {onInbox && (
+            <button
+              type="button"
+              className="dm-dock-iconbtn"
+              onClick={onInbox}
+              aria-label={t("Assistant Inbox")}
+              title={t("Assistant Inbox")}
+            >
+              <DrawerIcon icon="inbox" />
+              <span>{t("Assistant Inbox")}</span>
+            </button>
+          )}
           {onCityWork && (
             <button type="button" className="dm-dock-iconbtn" onClick={onCityWork} aria-label={t("City Work")} title={t("City Work")}>
               <DrawerIcon icon="board" />
