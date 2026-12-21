@@ -442,6 +442,10 @@ export interface DemosEventItem {
   readonly data: string;
 }
 
+export function eventReceiptCode(value: unknown): string | undefined {
+  return typeof value === "string" && /^[a-z0-9][a-z0-9-]{0,119}$/.test(value) ? value : undefined;
+}
+
 export function pluginOutcome(app: string, command: string, data: unknown): DemosReceipt["outcome"] {
   if (!isPlainRecord(data)) return;
   if (app === "events" && command === "create" && Array.isArray(data.unfinished) && data.unfinished.length) return "partial";

@@ -3,12 +3,49 @@ import { SvcFailure } from "@pol/svc-kit";
 import type { AgentJobRow } from "./store.ts";
 
 export const articleStyles = s.array(s.oneOf("question", "example", "idea", "headings", "short-paragraphs", "quotes"), 6);
+const personalAssistants = s.array(s.object({ id: s.text(80), name: s.text(120), instructions: s.string(4000) }), 3);
+export type PersonalAssistant = { readonly id: string; readonly name: string; readonly instructions: string };
+
+export function selectedAssistants(raw: string | undefined, bot: string | undefined): PersonalAssistant[] {
+  if (raw === undefined) return [];
+  const invalid = () => new SvcFailure("bad", "Choose up to three of your other Bots.");
+  if (!bot || typeof raw !== "string" || Buffer.byteLength(raw) > 56000) throw invalid();
+  let entries: unknown;
+  try {
+    entries = JSON.parse(raw);
+  } catch {
+    throw invalid();
+  }
+  if (!personalAssistants.is(entries) || !entries.length) throw invalid();
+  const used = new Set([bot]);
+  return entries.map(({ id, name, instructions }) => {
+    if (!id.trim() || !name.trim() || used.has(id) || id.trim() !== id || /\p{Cc}/u.test(id + name)) throw invalid();
+    used.add(id);
+    return { id, name, instructions };
+  });
+}
+
+const applicationIds = s.array(s.text(64), 32);
+
+export function selectedApplications(raw: readonly string[] | undefined, bot: string | undefined, plugins: readonly string[] | undefined) {
+  if (raw === undefined) return [];
+  if (!applicationIds.is(raw) || new Set(raw).size !== raw.length || raw.some((id) => !/^[a-z][a-z0-9-]{0,63}$/.test(id))) {
+    throw new SvcFailure("bad", "Choose connected apps.");
+  }
+  if (raw.length && (!bot || !plugins || raw.some((id) => !plugins.includes(id)))) {
+    throw new SvcFailure("deny", "Choose connected apps for your own assistant.");
+  }
+  return [...raw];
+}
+
 export function shortTextsEnabled() {
   return process.env.POL_AGENT_SHORT_TEXTS !== "0";
 }
 
 export interface TurnContext {
   readonly replyMode?: string;
+  readonly selectedApps?: readonly string[];
+  readonly collaborators?: string;
   readonly interactionContext?: string;
   readonly articleStyles?: readonly string[];
   readonly projectContext?: string;
@@ -87,13 +124,23 @@ export function cardContext(raw: string | undefined, bot: string | undefined, jo
   return JSON.stringify(entries);
 }
 
-export function turnContext(input: TurnContext | undefined, id: string | undefined, feedback?: string) {
+export function turnContext(
+  input: TurnContext | undefined,
+  id: string | undefined,
+  feedback?: string,
+  assistant?: string,
+  plugins?: readonly string[],
+) {
   if (input?.replyMode !== undefined && input.replyMode !== "messages" && input.replyMode !== "chat")
     throw new SvcFailure("bad", "Choose chat or messages.");
   const styles = input?.articleStyles;
   if (styles && !articleStyles.is(styles)) throw new SvcFailure("bad", "Choose a supported writing style.");
   const raw = input?.projectContext;
+  const bots = selectedAssistants(input?.collaborators, assistant);
+  const apps = selectedApplications(input?.selectedApps, assistant, plugins);
   const choices: TurnContext = {
+    ...(apps.length ? { selectedApps: apps } : {}),
+    ...(bots.length ? { collaborators: JSON.stringify(bots) } : {}),
     ...(styles?.length ? { articleStyles: [...new Set(styles)] } : {}),
     ...(feedback ? { interactionContext: feedback } : {}),
   };

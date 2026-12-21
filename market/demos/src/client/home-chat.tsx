@@ -1,6 +1,6 @@
-import { draftSchedule, RECAP_BOT, readInteraction, recapDelay } from "@pol/app-kit";
+import { draftSchedule, RECAP_BOT, readInteraction, readQuestionSteps, recapDelay } from "@pol/app-kit";
 import { Button } from "@pol/ui-kit/button";
-import { GeneratedSurface, readActivity } from "@pol/ui-kit/generative";
+import { GeneratedCard, GeneratedQuestions, GeneratedSurface, readActivity } from "@pol/ui-kit/generative";
 import { Unsent } from "@pol/ui-kit/unsent";
 import {
   type ReactNode,
@@ -36,6 +36,7 @@ import {
 import { recoveryFor } from "../recovery.ts";
 import { parseEventJson, resolveLiveActivityStatus } from "../turns.ts";
 import { AccessCard } from "./access-card.tsx";
+import { useActionDraft } from "./action-drafts.tsx";
 import { ActionCard, ActionReceipt, ReviewValue } from "./action-review.tsx";
 import { ArticleImage } from "./article-image.tsx";
 import { useChatAttachments } from "./attachment-input.tsx";
@@ -46,10 +47,11 @@ import { DrawerIcon } from "./drawer-icon.tsx";
 import type { ToggleDrafts } from "./event-drafts.tsx";
 import { type HomeContext, ReminderOptions } from "./event-home.tsx";
 import { chatTime, EventMessage, type MaterialAction, materialRequest } from "./event-message.tsx";
-import { chatWithEvents, deliverEvent, type EventNotice, type EventRow, linkedMessage } from "./event-rules.ts";
+import { chatWithEvents, deliverEvent, type EventNotice, type EventRow, linkedMessage, promptsBeforeActions } from "./event-rules.ts";
 import { Markdown } from "./markdown.tsx";
 import { memoryReview } from "./memory-review.tsx";
 import { Message, UserText } from "./message-actions.tsx";
+import { PeerExchange } from "./peer-exchange.tsx";
 import { InlinePluginActionsCard } from "./plugin-actions.tsx";
 import { RecoveryCard } from "./recovery-card.tsx";
 import {
@@ -323,7 +325,8 @@ interface HomeChatStageProps {
   readonly cards?: DemosFace["cards"];
   readonly names: import("@pol/ui/helpers").NamesSnapshot;
   readonly telegram?: ReactNode;
-  readonly onTelegram?: ((text: string) => Promise<boolean | "busy">) | undefined;
+  readonly saveBot?: DemosFace["saveBot"] | undefined;
+  readonly onTelegram?: ((text: string, bound?: boolean) => Promise<boolean | "busy">) | undefined;
   readonly cityName: string;
   readonly find: RefObject<(() => void) | null>;
   readonly target: { readonly key: string } | undefined;
@@ -348,6 +351,8 @@ interface HomeChatStageProps {
   readonly saveRoutine: DemosFace["saveRoutine"];
   readonly toggleDrafts: ToggleDrafts;
   readonly runRoutine: DemosFace["runRoutine"];
+  readonly openGroup?: ((id: string) => void) | undefined;
+  readonly groupChat?: DemosFace["groupChat"];
   readonly onOpenTask: (job: string, bot: string) => void;
   readonly runAction: DemosFace["runAction"];
   readonly adopt: DemosFace["adopt"];
@@ -361,6 +366,7 @@ export function HomeChatStage({
   cards,
   names,
   telegram,
+  saveBot,
   onTelegram,
   cityName,
   find,
@@ -386,6 +392,8 @@ export function HomeChatStage({
   saveRoutine,
   toggleDrafts,
   runRoutine,
+  groupChat,
+  openGroup,
   onOpenTask,
   runAction,
   adopt,
@@ -485,13 +493,34 @@ export function HomeChatStage({
 
   const question = activeForCurrentBot?.state === "waiting_approval" ? activeForCurrentBot.question : undefined;
   const inputs = pendingInputs(activeForCurrentBot);
-  const callKey = question ? JSON.stringify([activeForCurrentBot?.job, question.callId]) : undefined;
+  const callKey = question ? JSON.stringify([snap.city, snap.me, snap.activeBot.id, activeForCurrentBot?.job, question.callId]) : undefined;
   const skipQuestion = Boolean(
     (callKey && skipped === callKey) || ui.attachments.length || ui.includeLocalContext || ui.replyQuote || ui.eventQuestion,
   );
 
   const pendingTool = activeForCurrentBot?.pending?.tool;
   const pendingReview = activeForCurrentBot?.pending && parseEventJson(activeForCurrentBot.pending.input);
+  const steps =
+    question &&
+    activeForCurrentBot?.scope === "self" &&
+    activeForCurrentBot.owner === snap.me &&
+    pendingTool === "ask_owner" &&
+    activeForCurrentBot.pending?.callId === question.callId &&
+    pendingReview?.prompt === question.prompt &&
+    !question.options.length
+      ? readQuestionSteps(pendingReview)
+      : undefined;
+  const questionKey = steps
+    ? JSON.stringify([
+        "ask_owner",
+        draftOwner(snap),
+        callKey,
+        activeForCurrentBot?.events.findLast((e) => e.kind === "approval_req")?.seq,
+        steps,
+      ])
+    : "";
+  const session = useActionDraft(questionKey, !!steps, false);
+  const [savedAnswer, saveAnswer] = session.field("question");
   const isMemory = pendingTool === "personal_memory";
   const memory = isMemory ? memoryReview(pendingReview, t) : undefined;
   const review = isMemory ? memory?.content : pendingReview && <ReviewValue value={pendingReview} t={t} />;
@@ -548,7 +577,7 @@ export function HomeChatStage({
     }
     el.scrollTop = el.scrollHeight;
   }, [newest, prefs]);
-  const timeline = messages.length ? chatWithEvents(rows, messages) : rows;
+  const timeline = promptsBeforeActions(messages.length ? chatWithEvents(rows, messages) : rows);
   const replies = messages.length + rows.reduce((count, { turn }) => count + Number(turn.kind === "assistant" && !turn.streaming), 0);
   const unread = seenReplies === undefined ? 0 : replies - seenReplies;
 
@@ -578,15 +607,21 @@ export function HomeChatStage({
     }
   };
 
-  const onAnswerOption = async (choice: string): Promise<void> => {
-    if (!activeForCurrentBot) return;
+  const onAnswerOption = async (choice: string): Promise<boolean> => {
+    if (!activeForCurrentBot || !question || snap.busy || snap.mode !== "agent" || deciding.current) return false;
     const input = resumeAgentInput(activeForCurrentBot, {
       threadId: activeForCurrentBot.job,
       resume: [{ interruptId: activeForCurrentBot.question?.callId, status: "resolved", payload: { choice } }],
     });
-    if (!input) return;
-    const res = await answer(input);
-    if (!res.ok) toast(taskErrorText(outcomeErrorMessage(res, t("Couldn’t send answer. Try again."))), true);
+    if (!input) return false;
+    deciding.current = true;
+    try {
+      const res = await answer(input);
+      if (!res.ok) toast(taskErrorText(outcomeErrorMessage(res, t("Couldn’t send answer. Try again."))), true);
+      return res.ok;
+    } finally {
+      deciding.current = false;
+    }
   };
 
   const hasStreamingAssistant = turns.some((turn) => turn.kind === "assistant" && turn.streaming);
@@ -598,30 +633,45 @@ export function HomeChatStage({
     [isRunning, activeForCurrentBot, hasStreamingAssistant, turns],
   );
 
-  const progress = liveActivity ? (
-    <span
-      className="dm-thinking-row"
-      data-tone={activeTone}
-      data-visual={liveActivity.visual}
-      data-state={activeForCurrentBot?.state}
-      aria-live="polite"
-    >
-      {liveActivity.visual === "bot" ? (
-        <span className="dm-thinking-seal" aria-hidden="true">
-          <BotAvatar bot={snap.activeBot} className="dm-thinking-seal-svg" />
+  const working =
+    liveActivity?.participants?.flatMap((id) =>
+      snap.bots.filter((b) => b.scope === "self" && b.id === id && id !== snap.activeBot.id && !b.restored && !b.pending),
+    ) ?? [];
+  const progress =
+    working.length && working.length === liveActivity?.participants?.length ? (
+      <div role="status" className="dm-participants">
+        {working.map((b) => (
+          <span className="dm-participant" key={b.id}>
+            <BotAvatar bot={b} className="dm-participant-avatar" state="working" />
+            <bdi>{b.name}</bdi>
+          </span>
+        ))}
+        <span className="dm-shimmer-text">{t("Working…")}</span>
+      </div>
+    ) : liveActivity ? (
+      <span
+        className="dm-thinking-row"
+        data-tone={activeTone}
+        data-visual={liveActivity.visual}
+        data-state={activeForCurrentBot?.state}
+        aria-live="polite"
+      >
+        {liveActivity.visual === "bot" ? (
+          <span className="dm-thinking-seal" aria-hidden="true">
+            <BotAvatar bot={snap.activeBot} className="dm-thinking-seal-svg" />
+          </span>
+        ) : (
+          <span className="dm-thinking-dots" aria-hidden="true">
+            <span className="dm-thinking-dot" />
+            <span className="dm-thinking-dot" />
+            <span className="dm-thinking-dot" />
+          </span>
+        )}
+        <span className="dm-shimmer-text" dir="auto">
+          {liveActivity.labelText ?? liveActivityLabel(liveActivity.labelKey, t)}
         </span>
-      ) : (
-        <span className="dm-thinking-dots" aria-hidden="true">
-          <span className="dm-thinking-dot" />
-          <span className="dm-thinking-dot" />
-          <span className="dm-thinking-dot" />
-        </span>
-      )}
-      <span className="dm-shimmer-text" dir="auto">
-        {liveActivity.labelText ?? liveActivityLabel(liveActivity.labelKey, t)}
       </span>
-    </span>
-  ) : null;
+    ) : null;
 
   const calendarEvents = context?.calendar.events;
   const eventLinks = useMemo(
@@ -784,6 +834,7 @@ export function HomeChatStage({
                 const showTimestamp = turn.at > 0 && (!previousAt || previousAt <= 0 || Math.abs(turn.at - previousAt) >= 600_000);
                 const clockLabel = showTimestamp ? (context ? chatTime(turn.at) : formatTurnClock(turn.at)) : "";
 
+                if (turn.kind === "collaboration") return <PeerExchange key={messageKey} turn={turn} snap={snap} t={t} />;
                 if (turn.kind === "routine") {
                   if (turn.manual && !turn.routineId) return null;
                   return (
@@ -823,6 +874,22 @@ export function HomeChatStage({
                       </section>
                     );
                   }
+                  if (turn.responses)
+                    return (
+                      <GeneratedCard key={messageKey} kind="receipt" state="ready" data-control="ask" data-committed="true">
+                        <h3 className="dm-prompt-title" dir="auto">
+                          {turn.prompt}
+                        </h3>
+                        <dl className="ui-question-receipt">
+                          {turn.responses.map((item) => (
+                            <div key={item.prompt}>
+                              <dt dir="auto">{item.prompt}</dt>
+                              <dd dir="auto">{item.answer}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </GeneratedCard>
+                    );
                   const hasAnswerInOptions = turn.options.includes(turn.answer);
                   return (
                     <section key={messageKey} className="dm-prompt-card dm-control-committed" data-control="ask" data-committed="true">
@@ -1041,6 +1108,7 @@ export function HomeChatStage({
                     if (parsed.kind === "plugin_actions") {
                       return (
                         <InlinePluginActionsCard
+                          go={go}
                           people={
                             parsed.actions.some((a) =>
                               Object.values(
@@ -1138,7 +1206,7 @@ export function HomeChatStage({
                   t={t}
                 />
               ) : question ? (
-                <section className="dm-prompt-card" aria-label={t("Needs Your Input")}>
+                <GeneratedCard kind="inputs" className="dm-prompt-card" aria-label={t("Needs Your Input")}>
                   <div className="dm-question-head">
                     <h3 className="dm-prompt-title" dir="auto">
                       {question.prompt}
@@ -1155,7 +1223,23 @@ export function HomeChatStage({
                       {skipped === callKey ? t("Answer") : t("Skip")}
                     </button>
                   </div>
-                  {skipped !== callKey && question.options.length > 0 ? (
+                  {steps ? (
+                    <div hidden={skipped === callKey}>
+                      <GeneratedQuestions
+                        key={questionKey}
+                        initial={savedAnswer}
+                        onDraft={saveAnswer}
+                        steps={steps}
+                        disabled={snap.busy || snap.mode !== "agent"}
+                        t={t}
+                        submit={async (values) => {
+                          const sent = await onAnswerOption(steps.map(({ prompt }, i) => prompt + " " + values[i]).join("\n"));
+                          if (sent) session.clear();
+                          return sent;
+                        }}
+                      />
+                    </div>
+                  ) : skipped !== callKey && question.options.length > 0 ? (
                     <div className="dm-option-list">
                       {question.options.map((opt, idx) => (
                         <button
@@ -1175,7 +1259,7 @@ export function HomeChatStage({
                       ))}
                     </div>
                   ) : null}
-                </section>
+                </GeneratedCard>
               ) : null}
 
               {activeForCurrentBot?.state === "waiting_approval" &&
@@ -1248,6 +1332,10 @@ export function HomeChatStage({
       ) : null}
       {!snap.cityClosed ? (
         <HomeComposer
+          openGroup={openGroup}
+          groupChat={groupChat}
+          runRoutine={runRoutine}
+          saveBot={saveBot}
           onTelegram={onTelegram}
           chatFileInput={fileInput}
           attachmentInput={attachmentInput}

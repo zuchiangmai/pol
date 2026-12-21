@@ -170,3 +170,55 @@ test("a plain text attachment with a Telegram token stays out of a group message
   expect(send()?.disabled).toBe(true);
   expect(change).not.toHaveBeenCalled();
 });
+
+test("group mentions filter members at the caret and send to the selected ID only after confirmation", async () => {
+  const { box, input, change } = setup();
+  const type = (text: string, caret = text.length) => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(input, text);
+    input.setSelectionRange(caret, caret);
+    flushSync(() => input.dispatchEvent(new Event("input", { bubbles: true })));
+  };
+  const press = (key: string, isComposing = false) =>
+    flushSync(() => input.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, isComposing })));
+  const options = () => [...box.querySelectorAll('[role="option"]')].map((el) => el.textContent);
+  input.focus();
+  for (const literal of ["hi@writer", "https://example.org/@writer", "`@writer", "a@b.example"]) {
+    type(literal);
+    expect(options()).toEqual([]);
+  }
+  type("@");
+  expect(options()).toHaveLength(2);
+  press("ArrowDown");
+  expect(box.querySelector('[role="option"][aria-selected="true"]')?.textContent).toContain("reviewer");
+  press("Escape");
+  expect(options()).toEqual([]);
+  type("请＠re 看一下", 4);
+  expect(options()).toHaveLength(1);
+  press("Enter", true);
+  expect(change).not.toHaveBeenCalled();
+  press("Enter");
+  expect(change).not.toHaveBeenCalled();
+  expect(input.value).toBe("请@reviewer 看一下");
+  expect(options()).toEqual([]);
+  press("Enter");
+  expect(change).toHaveBeenCalledExactlyOnceWith({ type: "send", id: "group", text: "请@reviewer 看一下", target: "reviewer" });
+});
+
+test("member buttons and typing share inline mentions with two-step deletion", () => {
+  const { box, input, change } = setup();
+  const buttons = box.querySelectorAll<HTMLButtonElement>(".dm-group-people button");
+  const click = (i: number) => flushSync(() => buttons[i]?.click());
+  const key = (key: string) => flushSync(() => input.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })));
+  click(1);
+  click(0);
+  expect(input.value).toBe("@reviewer @writer ");
+  input.setSelectionRange(input.value.length, input.value.length);
+  key("Backspace");
+  expect(input.value.slice(input.selectionStart, input.selectionEnd)).toBe("@writer ");
+  key("Backspace");
+  expect(input.value).toBe("@reviewer ");
+  click(0);
+  expect(change).not.toHaveBeenCalled();
+  key("Enter");
+  expect(change).toHaveBeenCalledExactlyOnceWith({ type: "send", id: "group", text: "@reviewer @writer", target: ["reviewer", "writer"] });
+});

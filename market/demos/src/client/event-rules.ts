@@ -117,3 +117,27 @@ export function chatWithEvents<Row extends { key: string; order: number }>(rows:
   }
   return result;
 }
+
+type ChatItem = { task: { job: string }; turn: { kind: string; deliverable?: { kind: string } } } | { notice: EventNotice };
+export function promptsBeforeActions<Row extends ChatItem>(rows: readonly Row[]) {
+  const ordered: Row[] = [];
+  for (const row of rows) {
+    let index = ordered.length;
+    if ("turn" in row && row.turn.kind === "assistant") {
+      while (index > 0) {
+        const prev = ordered[index - 1];
+        if (
+          !prev ||
+          !("turn" in prev) ||
+          prev.task.job !== row.task.job ||
+          prev.turn.kind !== "deliverable" ||
+          prev.turn.deliverable?.kind !== "plugin_actions"
+        )
+          break;
+        index--;
+      }
+    }
+    ordered.splice(index, 0, row);
+  }
+  return ordered;
+}

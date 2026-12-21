@@ -15,7 +15,7 @@ export type GeneratedFieldSpec = {
   | { readonly type: "text" | "textarea" | "number" | "datetime-local"; readonly maxLength?: number; readonly prefix?: string }
   | { readonly type: "readonly" | "boolean" }
   | { readonly type: "select" | "slots" | "cards"; readonly options: readonly GeneratedOption[] }
-  | { readonly type: "stepper"; readonly min: number; readonly max: number }
+  | { readonly type: "stepper"; readonly placeholder?: string; readonly min: number; readonly max: number }
 );
 export function generatedFieldValid(field: GeneratedFieldSpec, value: GeneratedValue | undefined): boolean {
   if (value === undefined || value === "") return !field.required;
@@ -118,6 +118,7 @@ export function GeneratedField({ field, value, invalid, onChange, action, descri
               {...common}
               type="number"
               inputMode="numeric"
+              placeholder={field.placeholder}
               min={field.min}
               max={field.max}
               value={text}

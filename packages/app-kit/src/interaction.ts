@@ -2,7 +2,24 @@ import { FORM_FIELD_KINDS, FORM_SCOPES, type ResolvedFormDef } from "./kinds/for
 import { type Infer, type ObjectSchema, s } from "./schema.ts";
 
 const interactionField = s.object({
-  control: s.oneOf("text", "textarea", "datetime", "people", "place", "stepper", "file", "form", "boolean", "slots"),
+  control: s.oneOf(
+    "text",
+    "textarea",
+    "datetime",
+    "people",
+    "place",
+    "stepper",
+    "file",
+    "form",
+    "boolean",
+    "slots",
+    "tags",
+    "agenda",
+    "timezone",
+  ),
+  purpose: s.optional(s.oneOf("estimate", "limit")),
+  defaultChoice: s.optional(s.text(64)),
+  section: s.optional(s.oneOf("details", "registration", "features")),
   min: s.optional(s.int()),
   max: s.optional(s.int()),
   maxLength: s.optional(s.int()),
@@ -48,9 +65,12 @@ const rules: Record<InteractionField["control"], readonly [string, ...string[]]>
   textarea: ["string", "maxLength"],
   place: ["string", "maxLength", "source", "binding", "search", "countField", "expectedField", "localOnly"],
   people: ["list", "maxItems", "maxLength"],
-  stepper: ["integer", "min", "max"],
+  stepper: ["integer", "min", "max", "purpose"],
   datetime: ["integer", "after"],
-  slots: ["string"],
+  slots: ["string", "defaultChoice"],
+  tags: ["list", "maxItems", "maxLength"],
+  agenda: ["list", "maxItems"],
+  timezone: ["string"],
   form: ["map", "definitionField"],
   boolean: ["boolean"],
   file: ["bytes", "maxBytes", "nameField", "typeField", "accept"],
@@ -92,14 +112,33 @@ export function readInteraction(args: unknown): CommandInteraction | undefined {
   for (const [key, hint] of entries) {
     const field = fieldOf(key);
     const [type, ...allowed] = rules[hint.control];
-    if (!record(field) || field.type !== type || Object.keys(hint).some((k) => k !== "control" && !allowed.includes(k))) return;
+    if (!record(field) || field.type !== type || Object.keys(hint).some((k) => k !== "control" && k !== "section" && !allowed.includes(k)))
+      return;
+    if (
+      hint.defaultChoice !== undefined &&
+      (!identifier(hint.defaultChoice) || !Array.isArray(field.enum) || !field.enum.includes(hint.defaultChoice))
+    )
+      return;
     if (hint.control === "place") {
       if (hint.source && !identifier(hint.source)) return;
       if (hint.search && (!identifier(hint.search) || hint.localOnly)) return;
       if ((hint.localOnly || hint.binding || hint.countField || hint.expectedField) && !hint.source) return;
       if (hint.binding && (hint.localOnly || Object.hasOwn(declaration.fields, hint.binding))) return;
     }
-    if (hint.control === "people" && (!record(field.items) || field.items.type !== "string")) return;
+    if (hint.control === "agenda") {
+      const row = record(field.items) && field.items.type === "map" ? field.items.fields : undefined;
+      if (
+        !record(row) ||
+        !record(row.at) ||
+        row.at.type !== "integer" ||
+        !record(row.title) ||
+        row.title.type !== "string" ||
+        !record(row.who) ||
+        row.who.type !== "string"
+      )
+        return;
+    }
+    if ((hint.control === "people" || hint.control === "tags") && (!record(field.items) || field.items.type !== "string")) return;
     if (hint.maxBytes !== undefined && (hint.maxBytes < 1 || hint.maxBytes > 10_000_000)) return;
     if (hint.control === "file" && (!hint.accept || !hint.maxBytes || !hint.typeField || hint.nameField === hint.typeField)) return;
     if (hint.maxLength !== undefined && (hint.maxLength < 1 || hint.maxLength > 20_000)) return;

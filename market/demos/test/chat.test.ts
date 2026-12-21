@@ -408,3 +408,120 @@ test("offline history discards legacy provisional turns and deduplicates by posi
   expect(restored?.events.map((event) => event.seq)).toEqual([1, 2, 4]);
   expect(projectChat(restored, []).rows.filter(({ turn }) => turn.kind === "user")).toHaveLength(2);
 });
+
+test("only confirmed personal collaborators appear once, without duplicating child messages or links", () => {
+  const base = chat("Review", 10, true);
+  const reply = {
+    tool: "subagents",
+    callId: "a",
+    result: {
+      results: [
+        { bot: "reader", name: "Reader", status: "completed", result: "private findings https://example.org/" },
+        { bot: "reviewer", name: "Reviewer", status: "failed" },
+        { bot: "editor", name: "Editor", status: "skipped" },
+      ],
+    },
+  };
+  const current = {
+    ...base,
+    scope: "self" as const,
+    owner: "me",
+    events: [
+      message(1, 10, "user", { text: "@Reader", inChat: true }),
+      message(2, 11, "tool_call", {
+        tool: "subagents",
+        callId: "a",
+        input: { botIds: ["reader", "reviewer", "editor"], mode: "chain", tasks: ["Read", "Review {previous}", "Edit"] },
+      }),
+      message(3, 12, "tool_result", reply),
+      message(4, 13, "tool_result", reply),
+      message(5, 14, "tool_result", {
+        tool: "subagents",
+        callId: "b",
+        result: { results: [{ status: "completed", result: "anonymous" }] },
+      }),
+      message(6, 15, "done", { verified: true, text: "One summary." }),
+    ],
+  };
+  const { turns } = projectChat(current, []);
+  expect(turns.map((t) => t.kind)).toEqual(["user", "collaboration", "assistant"]);
+  expect(turns[1]).toMatchObject({
+    participants: [
+      { name: "Reader", status: "completed" },
+      { name: "Reviewer", status: "failed" },
+      { name: "Editor", status: "skipped" },
+    ],
+  });
+  expect(JSON.stringify(turns)).not.toMatch(/private findings|example.org|anonymous/);
+  const group = turns[1];
+  if (group?.kind !== "collaboration") throw Error("No report");
+  const viewer = { owner: "me", bot: "pol" };
+  const replay = (ids: string[], isError = false) =>
+    projectChat(
+      {
+        ...current,
+        events: [
+          message(1, 10, "user", { text: "@Reader", inChat: true }),
+          ...[2, 4].flatMap((seq) => [
+            message(seq, 10 + seq, "tool_call", {
+              tool: "subagents",
+              callId: "a",
+              input: { botIds: ids, mode: "chain", tasks: ["Read", "Review", "Edit"] },
+            }),
+            message(seq + 1, 11 + seq, "tool_result", { ...reply, isError }),
+          ]),
+        ],
+      },
+      [],
+    ).turns.filter((item) => item.kind === "collaboration");
+  const ids = ["reader", "reviewer", "editor"];
+  expect(replay(ids)).toHaveLength(1);
+  expect(replay(ids)[0]?.read("reviewer", viewer)?.request).toBe("Review\n\nPrevious result:\nprivate findings https://example.org/");
+  expect(replay(["other", "reviewer", "editor"])).toHaveLength(0);
+  expect(replay(ids, true)).toHaveLength(0);
+  expect(group.read("reader", viewer)).toEqual({ request: "Read", answer: "private findings https://example.org/" });
+  expect(group.read("reviewer", viewer)?.request).toBe("Review private findings https://example.org/");
+  expect(group.read("editor", viewer)).toBeUndefined();
+  expect(group.read("reader", { ...viewer, bot: "other" })).toBeUndefined();
+  expect(group.read("reader", { ...viewer, owner: "other" })).toBeUndefined();
+  expect(projectChat({ ...current, scope: "city" }, []).turns.some((t) => t.kind === "collaboration")).toBe(false);
+});
+
+test("a grouped question replays edited answers once and keeps a free-text reply intact", () => {
+  const task = chat("steps", 1, true);
+  const steps = [
+    { prompt: "When?", options: ["Sat", "Sun"] },
+    { prompt: "Where?", options: ["Hall", "Park"] },
+  ];
+  const tool = "ask_owner",
+    callId = "owner-q";
+  const input = JSON.stringify({ prompt: "Reading club", steps });
+  const question = { callId, prompt: "Reading club", options: [] };
+  const replay = (answer: string) =>
+    projectChat(
+      {
+        ...task,
+        events: [
+          ...task.events.slice(0, 1),
+          message(2, 2, "approval_req", { tool, callId, question, input }),
+          message(3, 3, "question", question),
+          message(4, 4, "approval_res", { tool, callId, allow: true, answer }),
+          message(5, 5, "tool_result", { tool, callId, result: { answer } }),
+        ],
+      },
+      [],
+    ).turns;
+  expect(replay("When? Sun\nWhere? Window seat")).toMatchObject([
+    { kind: "user" },
+    {
+      kind: "ask_card",
+      responses: [
+        { prompt: "When?", answer: "Sun" },
+        { prompt: "Where?", answer: "Window seat" },
+      ],
+    },
+  ]);
+  const free = replay("Let's decide tomorrow.");
+  expect(free[1]).toMatchObject({ kind: "ask_card", answer: "Let's decide tomorrow." });
+  expect(free[1]).not.toHaveProperty("responses");
+});

@@ -20,7 +20,7 @@ const note = "Keep summaries under three sentences.";
 const clock = 1_800_000_000_000;
 const reminder = "Review the agenda.";
 
-async function setup(configured = true, mode: "preserve" | "upgrade" = "upgrade") {
+async function setup(configured = true, mode: "preserve" | "upgrade" = "upgrade", pause?: (message: string) => Promise<void>) {
   const root = mkdtempSync(join(tmpdir(), "pol-no-computer-"));
   let coordinator = true;
   const requests: AgentChatRequest[] = [];
@@ -49,6 +49,7 @@ async function setup(configured = true, mode: "preserve" | "upgrade" = "upgrade"
         async chat(req) {
           requests.push(req);
           const last = req.messages.at(-1);
+          if (last?.role === "user") await pause?.(last.content);
           const base = { model: "test", tokens: 5, cut: false };
           if (last?.role === "user" && last.content.startsWith("Delegate ")) {
             const mode = last.content.startsWith("Delegate parallel") ? "parallel" : "chain";
@@ -59,7 +60,14 @@ async function setup(configured = true, mode: "preserve" | "upgrade" = "upgrade"
                 {
                   id: "delegate",
                   type: "function",
-                  function: { name: "subagents", arguments: JSON.stringify({ mode, tasks: ["Read A", "Review {previous}"] }) },
+                  function: {
+                    name: "subagents",
+                    arguments: JSON.stringify({
+                      mode,
+                      tasks: ["Read A", "Review {previous}"],
+                      ...(last.content.startsWith("Delegate named") ? { botIds: ["reader", "reviewer"] } : {}),
+                    }),
+                  },
                 },
               ],
             };
@@ -284,4 +292,159 @@ test.each(["parallel", "chain"])("Pi resumes the parent once after %s delegation
   expect(children.map((req) => req.messages.at(-1)?.content)).toContain(
     mode === "chain" ? "Brief: Review Alpha" : "Brief: Review {previous}",
   );
+});
+
+const selected = JSON.stringify([
+  { id: "reader", name: "Reader", instructions: "Check only venue access." },
+  { id: "reviewer", name: "Reviewer", instructions: "Check only guest limits." },
+]);
+
+test("named Pi children return to the original assistant without inheriting tools, memory or each other’s instructions", async () => {
+  const { first, requests } = await setup();
+  await first.provider.call("memory-save", { bot, kind: "profile", topic: "Style", text: note }, owner);
+  const job = String(
+    (await first.provider.call("start", { bot, ask: "Delegate named @Reader @Reviewer", collaborators: selected }, owner)).job,
+  );
+  await first.runner.drain();
+  expect(await first.provider.call("get", { job }, owner)).toMatchObject({ state: "done", text: "Combined." });
+  const child = requests.filter((req) => req.messages.at(-1)?.content.startsWith("Brief: "));
+  expect(child).toHaveLength(2);
+  const read = JSON.stringify(child[0]?.messages),
+    check = JSON.stringify(child[1]?.messages);
+  expect(read).toContain("Check only venue access.");
+  expect(read).not.toContain("Check only guest limits.");
+  expect(check).toContain("Check only guest limits.");
+  expect(check).not.toContain("Check only venue access.");
+  expect(read + check).not.toContain(note);
+  expect(child.every((req) => !req.tools?.length)).toBe(true);
+  expect(JSON.stringify(requests.at(-1)?.messages.at(-1))).toContain("reviewer");
+  expect(JSON.stringify(requests[0]?.messages)).not.toContain("Check only venue access.");
+  const count = requests.length;
+  await first.provider.call("say", { job, text: "Delegate named again" }, owner);
+  await first.runner.drain();
+  expect(requests.slice(count).some((req) => req.messages.at(-1)?.content.startsWith("Brief: "))).toBe(false);
+});
+
+test("self, duplicate and group delegation cannot start a named session", async () => {
+  const { first, requests } = await setup();
+  const start = (collaborators: string, id?: string) =>
+    first.provider.call("start", { bot, ask: "Delegate named", collaborators, ...(id ? { id, continueBot: false } : {}) }, owner);
+  await expect(start(selected.replace('"reader"', '"writer"'))).rejects.toThrow();
+  await expect(start(selected.replace('"reader"', '"reviewer"'))).rejects.toThrow();
+  await expect(start(selected, "dmr_" + "a".repeat(24) + "_" + "b".repeat(24) + "_0")).rejects.toThrow();
+  expect(requests).toHaveLength(0);
+});
+
+test.each([
+  ["Delegate named", "Delegate named", "/followup Later @Other"],
+  ["Delegate implicit", "Delegate implicit", "Later @Other"],
+  ["Delegate named", "Brief: Read A", "Later @Other"],
+  ["Delegate implicit", "Brief: Read A", "/followup Later @Other"],
+])("a new selection cannot relabel %s while paused at %s", async (ask, waitFor, follow) => {
+  let arrived!: () => void;
+  let release!: () => void;
+  const started = new Promise<void>((resolve) => {
+    arrived = resolve;
+  });
+  const blocked = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const { first, requests } = await setup(true, "upgrade", async (content) => {
+    if (content.startsWith(waitFor)) {
+      arrived();
+      await blocked;
+    }
+  });
+  const job = String((await first.provider.call("start", { bot, ask, collaborators: selected }, owner)).job);
+  await started;
+  try {
+    await first.provider.call(
+      "say",
+      {
+        job,
+        text: follow,
+        collaborators: JSON.stringify([
+          { id: "other", name: "Other", instructions: "Different review." },
+          { id: "extra", name: "Extra", instructions: "Another task." },
+        ]),
+      },
+      owner,
+    );
+  } finally {
+    release();
+  }
+  await first.runner.drain();
+  const frame = await first.provider.call("get", { job }, owner);
+  const reports = (frame.events as { kind: string; data: string }[]).filter((e) => e.kind === "tool_result").map((e) => JSON.parse(e.data));
+  expect(reports).toMatchObject([
+    {
+      tool: "subagents",
+      result: {
+        results: [
+          { bot: "reader", result: "Alpha" },
+          { bot: "reviewer", result: "Beta" },
+        ],
+      },
+    },
+  ]);
+  const children = requests.filter((req) => req.messages.at(-1)?.content.startsWith("Brief: "));
+  expect(children).toHaveLength(2);
+  expect(JSON.stringify(children[0]?.messages)).toContain("Check only venue access.");
+  expect(JSON.stringify(children[1]?.messages)).toContain("Check only guest limits.");
+});
+
+test("an explicit app selection is ephemeral, reaches only the owner’s model and uses refreshed grants", async () => {
+  const { first, requests } = await setup();
+  const job = String(
+    (
+      await first.provider.call(
+        "start",
+        {
+          bot,
+          ask: "Delegate named",
+          collaborators: selected,
+          plugins: ["events", "spaces"],
+          selectedApps: ["events"],
+        },
+        owner,
+      )
+    ).job,
+  );
+  await first.runner.drain();
+  const marker = "Selected app IDs for the primary assistant";
+  expect(JSON.stringify(requests[0]?.messages)).toContain(marker);
+  expect(requests[0]?.messages.at(-1)?.content).toContain('["events"]');
+  const children = requests.filter((req) => req.messages.at(-1)?.content.startsWith("Brief: "));
+  expect(children).toHaveLength(2);
+  expect(children.every((req) => !req.tools?.length && !JSON.stringify(req.messages).includes(marker))).toBe(true);
+  const count = requests.length;
+  const botGrants = { bot, plugins: ["library"], uses: [] };
+  await expect(first.provider.call("say", { job, text: "A new question", botGrants, selectedApps: ["events"] }, owner)).rejects.toThrow();
+  await first.provider.call("say", { job, text: "Find a source", botGrants, selectedApps: ["library"] }, owner);
+  await first.runner.drain();
+  const refreshed = requests.slice(count).find((req) => req.messages.at(-1)?.content.startsWith("Find a source"));
+  expect(refreshed?.messages.at(-1)?.content).toContain('["library"]');
+  expect(refreshed?.messages.at(-1)?.content).not.toContain('["events"]');
+  await first.provider.call("say", { job, text: "Another question" }, owner);
+  await first.runner.drain();
+  expect(JSON.stringify(requests.at(-1)?.messages)).not.toContain(marker);
+});
+
+test("selected app IDs cannot add grants or enter delegated, group or another owner's turns", async () => {
+  const { first, requests } = await setup();
+  const input = { bot, ask: "List", plugins: ["events"], selectedApps: ["events"] };
+  for (const selectedApps of [["spaces"], ["events", "events"], ["events\n"], ["im:telegram"]]) {
+    await expect(first.provider.call("start", { ...input, selectedApps }, owner)).rejects.toThrow();
+  }
+  await expect(first.provider.call("start", { ...input, plugins: [] }, owner)).rejects.toThrow();
+  await expect(
+    first.provider.call("start", { ...input, id: `dmr_${"a".repeat(24)}_${"b".repeat(24)}_0`, continueBot: false }, owner),
+  ).rejects.toThrow();
+  await expect(first.provider.call("start", input, { ...owner, holder: other, cap: "pass" })).rejects.toThrow();
+  expect(requests).toHaveLength(0);
+  const job = String((await first.provider.call("start", input, owner)).job);
+  await first.runner.drain();
+  const before = requests.length;
+  await expect(first.provider.call("say", { job, text: "Use it", selectedApps: ["events"] }, { asker: other, to: city })).rejects.toThrow();
+  expect(requests).toHaveLength(before);
 });

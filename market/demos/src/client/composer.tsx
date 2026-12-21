@@ -14,6 +14,7 @@ import {
 } from "react";
 import { type projectChat, selectedDraft } from "../chat.ts";
 import { gardenAttachments } from "../garden.ts";
+import { withoutMention } from "../mention-bindings.ts";
 import { agentToneOf, type DemosAttachment, type DemosSnapshot, type DemosTaskDetail } from "../model.ts";
 import { recoveryFor } from "../recovery.ts";
 import { eventDraftRequest, privateWritingChat, writingRequest, writingSelection } from "../writing-skill.ts";
@@ -21,11 +22,17 @@ import { AttachmentThumbnail, bytesToBase64, FILE_INPUT_ACCEPT, type useAttachme
 import { DrawerIcon } from "./drawer-icon.tsx";
 import type { ToggleDrafts } from "./event-drafts.tsx";
 import { EventPicker, type HomeContext } from "./event-home.tsx";
+import { useMentionConnections } from "./mention-connections.tsx";
+import { chatMentions, useMentions } from "./mentions.tsx";
 import { attachmentMediaBadge, botTitleOf, type DemosFace, type DemosProps, type DemosTranslator, outcomeErrorMessage } from "./shared.ts";
 import { type ChatUiState, type DemosUiActions, draftOwner, outgoingDraft } from "./store.ts";
 
 interface HomeComposerProps {
-  readonly onTelegram?: ((text: string) => Promise<boolean | "busy">) | undefined;
+  readonly openGroup?: ((id: string) => void) | undefined;
+  readonly groupChat?: DemosFace["groupChat"];
+  readonly runRoutine?: DemosFace["runRoutine"];
+  readonly saveBot?: DemosFace["saveBot"] | undefined;
+  readonly onTelegram?: ((text: string, bound?: boolean) => Promise<boolean | "busy">) | undefined;
   readonly chatFileInput?: RefObject<HTMLInputElement | null>;
   readonly attachmentInput: Pick<ReturnType<typeof useAttachmentInput>, "takeFiles" | "onPaste">;
   readonly gardenDraft?: DemosFace["gardenDraft"] | undefined;
@@ -54,6 +61,10 @@ interface HomeComposerProps {
 }
 
 export function HomeComposer({
+  groupChat,
+  openGroup,
+  runRoutine,
+  saveBot,
   onTelegram,
   chatFileInput,
   attachmentInput,
@@ -140,6 +151,32 @@ export function HomeComposer({
   const toolsDisabled = readingGarden || snap.busy || ui.readingFiles || (isWaitingQuestion && !skipQuestion);
   const invalidEvent = Boolean(ui.eventRef && !event);
   const effectiveWebEnabled = snap.webEnabled;
+  const items = () => chatMentions(snap, t, Boolean(groupChat && openGroup), Boolean(onTelegram));
+  const bindings = ui.bindings ?? [];
+  const connections = useMentionConnections({
+    snap,
+    bindings,
+    t,
+    configure,
+    saveBot,
+    onTelegram,
+    open: () => uiActions.setConnectorsOpen(true),
+  });
+  const bots = [...new Set(bindings.filter((b) => b.kind === "bot").map((b) => b.id))];
+  const selectedApps = [...new Set(bindings.filter((b) => b.kind === "app").map((b) => b.id))];
+  const delegation = {
+    ...(bots.length ? { collaborators: bots } : {}),
+    ...(selectedApps.length ? { selectedApps } : {}),
+  };
+  const mentions = useMentions({
+    input: textareaRef,
+    value: ui.draft,
+    t,
+    bindings,
+    items: () => (ui.plusOpen || visaOpen ? [] : items()),
+    create: () => openGroup?.(""),
+    change: (draft, links) => uiActions.setDraft(owner, draft, links),
+  });
   const hasMessage = Boolean(ui.draft.trim() || ui.attachments.length);
 
   const syncTextareaHeight = (el: HTMLTextAreaElement | null): void => {
@@ -239,10 +276,87 @@ export function HomeComposer({
     if (files.some((file) => blockTelegramToken(file.name) || blockTelegramToken(file.text ?? ""))) return;
     const attachments = files.length > 0 ? { attachments: files } : {};
     const local = ui.includeLocalContext ? { includeLocalPluginContext: true } : {};
+    const field = textareaRef.current;
+    const stillHere = () => field?.isConnected && textareaRef.current === field;
     const sentDraft = outgoingDraft(ui, owner);
     sending.current = true;
     try {
+      if (bindings.length) {
+        const available = items();
+        const routes = bindings.filter((b) => b.kind === "group" || b.kind === "routine");
+        const route = routes[0];
+        const invalid = () => toast(t("Check the recipient and try again."), true);
+        if (
+          routes.length > 1 ||
+          bindings.some((b) => !available.some((row) => row.kind === b.kind && row.id === b.id && row.name === b.name))
+        )
+          return invalid();
+        if (connections.blocked) return;
+        if (connections.telegram) {
+          if (
+            route ||
+            bindings.length !== 1 ||
+            quote ||
+            event ||
+            garden ||
+            files.length ||
+            ui.includeLocalContext ||
+            ui.draftRef ||
+            isWaitingQuestion ||
+            isPendingToolApproval ||
+            isRunning ||
+            !onTelegram
+          )
+            return invalid();
+          const handled = await onTelegram(message, true);
+          if (handled === true) uiActions.markSent(owner, sentDraft);
+          return;
+        }
+        if (selectedApps.length && (route || selectedApps.length > 32 || answerQuestion || isPendingToolApproval)) return invalid();
+        if (!route && bots.length && (bots.length > 3 || answerQuestion || isPendingToolApproval)) return invalid();
+        if (route) {
+          if (
+            quote ||
+            event ||
+            garden ||
+            files.length ||
+            ui.includeLocalContext ||
+            ui.draftRef ||
+            isWaitingQuestion ||
+            isPendingToolApproval
+          )
+            return invalid();
+          const body = withoutMention(ui.draft, route);
+          if (route.kind === "group" && groupChat && openGroup) {
+            const room = snap.groups?.find((g) => g.id === route.id);
+            const target = bots.length > 1 ? bots : bots[0];
+            if (!room || bots.some((id) => !room.members.some((m) => m.bot === id)) || (body && room.status === "working"))
+              return invalid();
+            if (body) {
+              const ok = await groupChat({ type: "send", id: room.id, text: body, ...(target ? { target } : {}) }).catch(() => undefined);
+              if (!ok) {
+                if (stillHere()) invalid();
+                return;
+              }
+            }
+            const follow = stillHere() && field?.value === sentDraft.draft;
+            uiActions.markSent(owner, sentDraft);
+            if (follow) openGroup(room.id);
+            return;
+          }
+          if (route.kind !== "routine" || !runRoutine || body) return invalid();
+          const result = await runRoutine({ id: route.id, bot: botId });
+          if (!result.ok || result.data.skipped) {
+            if (!stillHere()) return;
+            toast(result.ok ? t("Unavailable") : outcomeErrorMessage(result, t("Task failed")), true);
+            return;
+          }
+          uiActions.markSent(owner, sentDraft);
+          return;
+        }
+      }
       if (
+        !bindings.length &&
         onTelegram &&
         !quote &&
         !event &&
@@ -255,7 +369,7 @@ export function HomeComposer({
         !isRunning
       ) {
         const handled = await onTelegram(message);
-        if (handled === "busy") return;
+        if (handled === "busy" || (!handled && !stillHere())) return;
         if (handled) {
           uiActions.markSent(owner, sentDraft);
           return;
@@ -378,9 +492,17 @@ export function HomeComposer({
       }
 
       const res = continuing
-        ? await steer({ job: activeForCurrentBot.job, text, ...attachments, ...local, ...(selected && draftRef ? { draftRef } : {}) })
+        ? await steer({
+            job: activeForCurrentBot.job,
+            text,
+            ...delegation,
+            ...attachments,
+            ...local,
+            ...(selected && draftRef ? { draftRef } : {}),
+          })
         : await dispatch({
             ask: text,
+            ...delegation,
             bot: botId,
             web: effectiveWebEnabled,
             continueBot: !activeForCurrentBot,
@@ -404,6 +526,7 @@ export function HomeComposer({
 
   const onComposerKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>): void => {
     if (e.defaultPrevented || composing.current || e.nativeEvent.isComposing || e.key === "Process" || e.keyCode === 229) return;
+    if (mentions.keyDown(e)) return;
     if (e.key === "ArrowUp") {
       if (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || e.repeat || e.currentTarget.value || ui.draft) return;
       if (event || selected || ui.plusOpen || quote || ui.attachments.length || ui.readingFiles || ui.includeLocalContext) return;
@@ -454,6 +577,8 @@ export function HomeComposer({
         if (e.target === e.currentTarget) void onSendMessage(e);
       }}
     >
+      {mentions.popup}
+      {connections.node}
       {context && picker && (picker === "link" || context.archive) && (
         <EventPicker
           context={context}
@@ -773,44 +898,50 @@ export function HomeComposer({
           </svg>
         </button>
 
-        <textarea
-          ref={textareaRef}
-          className="dm-capsule-input"
-          onPaste={(e) => {
-            if (blockTelegramToken(e.clipboardData?.getData?.("text/plain") ?? "")) {
-              e.preventDefault();
-              e.stopPropagation();
-            } else attachmentInput.onPaste(e);
-          }}
-          rows={1}
-          value={ui.draft}
-          dir="auto"
-          aria-label={t("Message {name}…", { name: activeBotTitle })}
-          onCompositionStart={() => {
-            composing.current = true;
-          }}
-          onCompositionEnd={() => {
-            composing.current = false;
-          }}
-          onFocus={() => {
-            if (ui.plusOpen) uiActions.setPlusOpen(false);
-          }}
-          onChange={(e) => {
-            if (blockTelegramToken(e.target.value)) return;
-            uiActions.setDraft(owner, e.target.value);
-            syncTextareaHeight(e.currentTarget);
-          }}
-          onKeyDown={onComposerKeyDown}
-          placeholder={
-            quote
-              ? t("Reply…")
-              : isWaitingQuestion && !skipQuestion
-                ? t("Answer or skip…")
-                : isRunning || isPendingToolApproval
-                  ? t("Add an instruction…")
-                  : t("Message {name}…", { name: activeBotTitle })
-          }
-        />
+        <div className="dm-mention-field">
+          {mentions.highlights}
+          <textarea
+            ref={textareaRef}
+            className="dm-capsule-input"
+            onPaste={(e) => {
+              if (blockTelegramToken(e.clipboardData?.getData?.("text/plain") ?? "")) {
+                e.preventDefault();
+                e.stopPropagation();
+              } else attachmentInput.onPaste(e);
+            }}
+            rows={1}
+            value={ui.draft}
+            dir="auto"
+            aria-label={t("Message {name}…", { name: activeBotTitle })}
+            {...mentions.attrs}
+            onCompositionStart={() => {
+              mentions.attrs.onCompositionStart();
+              composing.current = true;
+            }}
+            onCompositionEnd={() => {
+              composing.current = false;
+              mentions.attrs.onCompositionEnd();
+            }}
+            onFocus={() => {
+              if (ui.plusOpen) uiActions.setPlusOpen(false);
+            }}
+            onChange={(e) => {
+              if (blockTelegramToken(e.target.value)) return;
+              mentions.edit(e.currentTarget);
+              syncTextareaHeight(e.currentTarget);
+            }}
+            onKeyDown={onComposerKeyDown}
+            placeholder={
+              quote
+                ? t("Reply…")
+                : isWaitingQuestion && !skipQuestion
+                  ? t("Answer or skip…")
+                  : isRunning || isPendingToolApproval
+                    ? t("Add an instruction…")
+                    : t("Message {name}…", { name: activeBotTitle })
+            }
+          />
+        </div>
 
         {showStop && activeForCurrentBot ? (
           <button
@@ -833,7 +964,13 @@ export function HomeComposer({
             data-tone={activeTone}
             aria-label={t("Send")}
             disabled={
-              invalidEvent || (Boolean(event) && toolsDisabled) || snap.busy || snap.mode === "none" || ui.readingFiles || !hasMessage
+              connections.blocked ||
+              invalidEvent ||
+              (Boolean(event) && toolsDisabled) ||
+              snap.busy ||
+              snap.mode === "none" ||
+              ui.readingFiles ||
+              !hasMessage
             }
           >
             <svg

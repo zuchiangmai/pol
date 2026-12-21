@@ -9051,6 +9051,42 @@
     },
     {
       "s": "Time taken"
+    },
+    {
+      "s": "All day"
+    },
+    {
+      "s": "Time Zone"
+    },
+    {
+      "s": "Agenda"
+    },
+    {
+      "s": "Add Session"
+    },
+    {
+      "s": "Session title"
+    },
+    {
+      "s": "Start date"
+    },
+    {
+      "s": "End date"
+    },
+    {
+      "s": "Start time"
+    },
+    {
+      "s": "End time"
+    },
+    {
+      "s": "Date"
+    },
+    {
+      "s": "Time"
+    },
+    {
+      "s": "Space for {n} people"
     }
   ],
   "echo": [
@@ -22774,6 +22810,117 @@
     },
     {
       "s": "Visibility"
+    },
+    {
+      "s": "Signup limit"
+    },
+    {
+      "s": "Check-in"
+    },
+    {
+      "s": "Host check-in"
+    },
+    {
+      "s": "Self check-in"
+    },
+    {
+      "s": "No check-in"
+    },
+    {
+      "s": "Event Details"
+    },
+    {
+      "s": "Description, agenda, hosts"
+    },
+    {
+      "s": "Sign-up rules"
+    },
+    {
+      "s": "{n} planned"
+    },
+    {
+      "s": "Limit {n}"
+    },
+    {
+      "s": "Approval required"
+    },
+    {
+      "s": "Instant signup"
+    },
+    {
+      "s": "Require approval"
+    },
+    {
+      "s": "Live interaction"
+    },
+    {
+      "s": "Meeting link"
+    },
+    {
+      "s": "{n} tags"
+    },
+    {
+      "s": "{n} sessions"
+    },
+    {
+      "s": "{n} hosts"
+    },
+    {
+      "s": "Add tag"
+    },
+    {
+      "s": "Remove {tag}"
+    },
+    {
+      "s": "Already registered"
+    },
+    {
+      "s": "Event full"
+    },
+    {
+      "s": "Event ended"
+    },
+    {
+      "s": "Event cancelled"
+    },
+    {
+      "s": "{n} spots left"
+    },
+    {
+      "s": "All day"
+    },
+    {
+      "s": "Request to Join"
+    },
+    {
+      "s": "Agenda"
+    },
+    {
+      "s": "Add Session"
+    },
+    {
+      "s": "Speaker"
+    },
+    {
+      "s": "Session title"
+    },
+    {
+      "s": "No signup limit"
+    },
+    {
+      "s": "Limit signups"
+    },
+    {
+      "s": "Optional"
+    },
+    {
+      "s": "Check-in and interaction"
+    },
+    {
+      "s": "Off"
+    },
+    {
+      "s": "This space holds {n}. Reduce the group size or choose a larger space."
     },
     {
       "s": "Needs your attention"

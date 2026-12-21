@@ -9,10 +9,15 @@
 .dm-members,.dm-room-log {overflow:auto;overscroll-behavior:contain}
 .dm-members,.dm-room-thread,.dm-room-compose {box-sizing:border-box;width:min(100%,740px);margin-inline:auto;padding:16px}
 .dm-members {max-width:520px}
-.dm-members>input,.dm-room-compose .dm-group-row {border:1px solid var(--ui-line);border-radius:var(--ui-radius-lg);padding:10px;color:inherit;background:var(--ui-bg);font:inherit}
+.dm-members>input {border:1px solid var(--ui-line);border-radius:var(--ui-radius-lg);padding:10px;color:inherit;background:var(--ui-bg);font:inherit}
 .dm-members label span {flex:1}
 .dm-room-compose {padding-bottom:calc(12px + env(safe-area-inset-bottom,0px));gap:3px}
-.dm-room-compose textarea {flex:1;min-width:0;font:inherit;resize:none;border:0;background:transparent;color:inherit;line-height:1.5}
+.dm-room-compose .dm-group-row {padding:6px;background:var(--ui-raised);border:1px solid var(--ui-line);border-radius:28px;box-shadow:var(--dm-float)}
+.dm-room-compose .dm-group-row:focus-within {border-color:color-mix(in srgb,var(--ui-ink) 35%,var(--ui-line))}
+.dm-room-compose textarea {min-width:0;font:inherit;font-size:16px;padding:6px 0;resize:none;outline:none;border:0;background:transparent;color:inherit;line-height:1.5}
+.dm-room .dm-room-compose :is(.dm-room-attach,button[type=submit]) {border-radius:50%;width:42px;height:42px;justify-content:center;background:var(--dm-bubble-bg);font-size:20px}
+.dm-room .dm-room-compose button[type=submit] {background:var(--ui-ink);color:var(--ui-bg)}
+.dm-room .dm-room-compose button[type=submit]:disabled {opacity:1;background:var(--dm-bubble-bg);color:var(--ui-muted)}
 .dm-group-people {flex-wrap:wrap}
 .dm-room article {padding:8px 12px;line-height:1.6;white-space:pre-wrap}
 .dm-room article[data-human="true"] {align-self:flex-end;max-width:85%;border-radius:var(--ui-radius-lg);background:var(--ui-hover)}
@@ -20,3 +25,10 @@
 .dm-room blockquote {border-inline-start:3px solid var(--ui-line);margin:5px 0;padding-inline-start:10px;opacity:.8}
 .dm-room-compose button {flex-shrink:0}
 .dm-room .dm-group-row strong {min-width:0;overflow-wrap:anywhere}
+
+.dm-room-back svg {transform:rotate(180deg);flex:none}
+.dm-room-back span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.dm-room .dm-room-tools {align-items:flex-start}
+.dm-room .dm-room-tools > button {flex:none;color:var(--ui-muted);font-size:14px}
+.dm-room .dm-group-people button {max-width:100%;overflow-wrap:anywhere}
+.dm-room .dm-group-people button[aria-pressed=true] {color:var(--ui-accent);background:color-mix(in srgb,var(--ui-accent) 12%,transparent)}

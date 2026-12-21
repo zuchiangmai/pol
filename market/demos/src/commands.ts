@@ -75,6 +75,8 @@ export interface DispatchOptions {
   readonly web?: boolean;
   readonly continueBot?: boolean;
   readonly keepSelection?: boolean;
+  readonly collaborators?: readonly string[];
+  readonly selectedApps?: readonly string[];
   readonly includeLocalPluginContext?: boolean;
   readonly attachments?: readonly DemosAttachment[];
   readonly fromJob?: string;
@@ -226,6 +228,8 @@ export interface DemosCommandOps extends GardenActions {
     readonly job?: string;
     readonly draftRef?: DemosDraftRef;
     readonly attachments?: readonly DemosAttachment[];
+    readonly collaborators?: readonly string[];
+    readonly selectedApps?: readonly string[];
     readonly includeLocalPluginContext?: boolean;
   }): Promise<ActionOutcome<{ readonly sent: boolean; readonly job: string; readonly state: string }>>;
   checkpoints(jobId?: string): Promise<ActionOutcome<{ readonly job?: string; readonly checkpoints: readonly DemosCheckpoint[] }>>;
@@ -317,6 +321,9 @@ function memoryIdempotencyStore(cacheOwner: () => string | undefined): Idempoten
   };
 }
 
+const selectedApps = s.optional(
+  s.doc(s.array(s.text(64), 32), "Connected app IDs selected for the primary Bot for this turn only. Does not grant access."),
+);
 const uiLang = s.optional(s.doc(s.string(32), "Fallback language for replies when the conversation has no clear language"));
 
 const attachmentSchema = s.object({
@@ -1284,6 +1291,10 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         web: s.optional(s.doc(s.boolean(), "Enable or disable public web search and fetching for this turn")),
         keepSelection: s.optional(s.doc(s.boolean(), "Start the task without changing the coordinator’s selected Bot")),
         continueBot: s.optional(s.doc(s.boolean(), "Continue the Agent's persistent Home Chat session")),
+        selectedApps,
+        collaborators: s.optional(
+          s.doc(s.array(s.text(80), 3), "Other personal Bots selected for this question, with no access to chat history or plugins"),
+        ),
         includeLocalPluginContext: s.optional(s.doc(s.boolean(), "Attach read-only snapshots from granted local plugins")),
         attachments: s.optional(
           s.doc(s.array(attachmentSchema, 20), "Up to 20 files to include with the message, each with a filename, MIME type and content"),
@@ -1352,6 +1363,8 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
           ...(args.web !== undefined ? { web: args.web } : {}),
           ...(args.keepSelection ? { keepSelection: true } : {}),
           ...(args.continueBot !== undefined ? { continueBot: args.continueBot } : {}),
+          ...(args.collaborators?.length ? { collaborators: args.collaborators } : {}),
+          ...(args.selectedApps?.length ? { selectedApps: args.selectedApps } : {}),
           ...(args.includeLocalPluginContext !== undefined ? { includeLocalPluginContext: args.includeLocalPluginContext } : {}),
           ...(args.attachments !== undefined ? { attachments: args.attachments } : {}),
           ...(args.fromJob !== undefined ? { fromJob: args.fromJob } : {}),
@@ -1444,6 +1457,10 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         attachments: s.optional(
           s.doc(s.array(attachmentSchema, 20), "Up to 20 files to include with the message, each with a filename, MIME type and content"),
         ),
+        selectedApps,
+        collaborators: s.optional(
+          s.doc(s.array(s.text(80), 3), "Other personal Bots selected for this question, with no access to chat history or plugins"),
+        ),
         includeLocalPluginContext: s.optional(s.doc(s.boolean(), "Attach read-only snapshots from granted local plugins")),
       }),
       ret: s.object({
@@ -1479,6 +1496,8 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
           ...(args.uiLang && { uiLang: args.uiLang }),
           ...(args.job !== undefined ? { job: args.job } : {}),
           ...(args.attachments !== undefined ? { attachments: args.attachments } : {}),
+          ...(args.collaborators?.length ? { collaborators: args.collaborators } : {}),
+          ...(args.selectedApps?.length ? { selectedApps: args.selectedApps } : {}),
           ...(args.includeLocalPluginContext !== undefined ? { includeLocalPluginContext: args.includeLocalPluginContext } : {}),
         });
       },

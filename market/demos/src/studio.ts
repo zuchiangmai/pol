@@ -43,6 +43,7 @@ import {
 } from "./commands.ts";
 import { deviceCards } from "./device-cards.ts";
 import { eventSource } from "./event-calendar.ts";
+import { asksAboutReceipt, latestEventReceipt, readEventReceipt } from "./event-receipt.ts";
 import { gardenActions, gardenAttachments, gardenBlobs, isGardenSite } from "./garden.ts";
 import { createGroups } from "./group-chat.ts";
 import { clearPreviousHistory, currentHistory } from "./history.ts";
@@ -1833,6 +1834,43 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     ok: false,
     error: { code: "invalid", retryable: false, messageKey: "Use Connect Apps to enter your Telegram token." },
   });
+  const delegation = (bot: string, ids: readonly string[] = [], apps: readonly string[] = []) => {
+    if (!ids.length && !apps.length) return { fields: {}, current: () => true };
+    const selected = state.getSnapshot();
+    const read = () => {
+      const view = state.getSnapshot();
+      if (
+        !view.me ||
+        view.me !== selected.me ||
+        view.city !== selected.city ||
+        view.scope !== "self" ||
+        !view.canManageCity ||
+        view.cityClosed ||
+        !view.bots.some((b) => b.id === bot && b.scope === "self") ||
+        ids.length > 3 ||
+        new Set([bot, ...ids]).size !== ids.length + 1
+      )
+        return;
+      if (apps.length) {
+        const granted = currentGrants(bot)?.plugins;
+        if (
+          apps.length > 32 ||
+          new Set(apps).size !== apps.length ||
+          apps.some((id) => !/^[a-z][a-z0-9-]{0,63}$/.test(id) || !granted?.includes(id) || !view.plugins.some((entry) => entry.app === id))
+        )
+          return;
+      }
+      const peers = ids.map((id) => view.bots.find((b) => b.scope === "self" && b.id === id && !b.restored && !b.pending));
+      if (peers.some((b) => !b || containsTelegramToken(b.name) || containsTelegramToken(b.prompt))) return;
+      return JSON.stringify(peers.flatMap((member) => (member ? [{ id: member.id, name: member.name, instructions: member.prompt }] : [])));
+    };
+    const collaborators = read();
+    if (!collaborators) return;
+    return {
+      fields: { ...(ids.length ? { collaborators } : {}), ...(apps.length ? { selectedApps: [...apps] } : {}) },
+      current: () => read() === collaborators,
+    };
+  };
   const dispatch = async (options: DispatchOptions): Promise<ActionOutcome<DispatchResult>> => {
     if (containsTelegramToken(options.ask)) return blockedToken();
     const sentAt = performance.now();
@@ -1847,6 +1885,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const targetBot = resolved.bot;
     const role = "general" as const;
     const botId = targetBot.id;
+    const peers = delegation(botId, options.collaborators, options.selectedApps);
+    if (!peers || (options.fromJob && (options.collaborators?.length || options.selectedApps?.length))) return changedTask();
     const owner = resolved.owner;
     const check = agentCheck;
     const agent = ctx["svc.agent"];
@@ -1886,6 +1926,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         const sent = await steer({
           job: parent.job,
           text: options.ask,
+          ...(options.collaborators?.length ? { collaborators: options.collaborators } : {}),
+          ...(options.selectedApps?.length ? { selectedApps: options.selectedApps } : {}),
           ...(options.uiLang ? { uiLang: options.uiLang } : {}),
           ...(options.attachments ? { attachments: options.attachments } : {}),
         });
@@ -1901,9 +1943,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const selection = selectionRevision;
 
     try {
-      if (localState.getSnapshot().plugins.length === 0) {
+      if (options.selectedApps?.length || localState.getSnapshot().plugins.length === 0) {
         await listPlugins();
       }
+      if (options.selectedApps?.length && !peers.current()) return changedGrants();
       const grants = currentGrants(botId, localOnly, options.web);
       if (!grants) {
         return changedTask();
@@ -1930,6 +1973,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const settings = await turnSettings(botId, owner, auth.cityDid, project, agent);
       const feedback = options.fromJob ? undefined : cardDevice.pending(botId, "", effectivePlugins);
       const request = {
+        ...peers.fields,
         ...(feedback ? { interactionContext: feedback.context } : {}),
         ...settings.fields,
         ...grants,
@@ -1980,7 +2024,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         pendingStarts.delete(receiptKey);
         await ctx.data.remove(LOCAL_RECEIPTS_STORE_TYPE, receiptKey).catch(() => {});
       };
-      if (!grantedNow() || !settings.current()) {
+      if (!grantedNow() || !settings.current() || !peers.current()) {
         await clearPending();
         return sameProject() ? changedGrants() : changedTask();
       }
@@ -2334,6 +2378,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   };
 
   const steer = async (input: {
+    readonly collaborators?: readonly string[];
+    readonly selectedApps?: readonly string[];
     readonly text: string;
     readonly uiLang?: string;
     readonly job?: string;
@@ -2365,6 +2411,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     if (!targetBot)
       return { ok: false, error: { code: "not_found", field: "bot", retryable: false, messageKey: "No Agent matches that identifier." } };
 
+    const peers = delegation(target.bot, input.collaborators, input.selectedApps);
+    if (!peers) return changedTask();
     const project = selectedProject(state.getSnapshot().learning, target.bot);
     if (!canContinueTask(target)) return changedTask();
     const expectedOwner = auth.me;
@@ -2388,6 +2436,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     updateLocal({ busy: true, clearError: true });
     let declinedState: string | undefined;
     try {
+      if (input.selectedApps?.length) {
+        await listPlugins();
+        if (!peers.current()) return changedGrants();
+      }
       const access = await chatAccess(target, input.includeLocalPluginContext);
       if (!access?.current()) {
         return changedGrants();
@@ -2460,6 +2512,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         const next = await dispatch({
           bot: target.bot,
           ask: input.text,
+          ...(input.collaborators?.length ? { collaborators: input.collaborators } : {}),
+          ...(input.selectedApps?.length ? { selectedApps: input.selectedApps } : {}),
           continueBot: false,
           ...(input.includeLocalPluginContext ? { web: false } : {}),
           keepSelection: true,
@@ -2485,11 +2539,35 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (separateAccess(target) || !access.current() || !settings.current()) {
         return canContinueTask(target) ? changedGrants() : changedTask();
       }
-      const feedback = cardDevice.pending(target.bot, target.job, effectivePlugins);
+      if (!peers.current()) return changedTask();
+      let feedback = cardDevice.pending(target.bot, target.job, effectivePlugins);
+      let eventContext: string | undefined;
+      if (
+        !feedback &&
+        target.state === "done" &&
+        !input.draftRef &&
+        !input.collaborators?.length &&
+        !allAttachments.length &&
+        asksAboutReceipt(input.text, input.selectedApps) &&
+        effectivePlugins.includes("events")
+      ) {
+        const latest = () => latestEventReceipt(state.getSnapshot(), target.bot, target.job);
+        const receipt = latest();
+        if (receipt) {
+          const revision = selectionRevision;
+          const current = () =>
+            revision === selectionRevision && access.current() && settings.current() && peers.current() && latest() === receipt;
+          eventContext = await readEventReceipt(ctx, auth.cityDid, receipt, current).catch(() => undefined);
+          if (!current() || separateAccess(target)) return changedGrants();
+          feedback = cardDevice.pending(target.bot, target.job, effectivePlugins);
+        }
+      }
+      const interactionContext = feedback?.context ?? eventContext;
       const shortTexts = targetBot.replyMode === "messages" && localState.getSnapshot().supportsShortTexts;
       const res = await agent.call("say", {
         ...(shortTexts && !target.events.some((event) => event.kind === "routine") ? { replyMode: "messages" } : {}),
-        ...(feedback ? { interactionContext: feedback.context } : {}),
+        ...peers.fields,
+        ...(interactionContext ? { interactionContext } : {}),
         ...settings.fields,
         job: target.job,
         text: input.text,

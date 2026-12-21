@@ -62,6 +62,7 @@ interface PaperCanvasProps {
   readonly onSelectDeliverable: (deliverableId: string) => void;
   readonly onBackToProfile?: (() => void) | undefined;
   readonly actionCard?: ReactNode;
+  readonly versions?: ReactNode;
   readonly onClose: () => void;
   readonly t: DemosTranslator;
 }
@@ -188,6 +189,7 @@ export function PaperCanvasPane({
   onSelectDeliverable,
   onBackToProfile,
   actionCard,
+  versions,
   onClose,
   t,
 }: PaperCanvasProps): ReactNode {
@@ -496,6 +498,7 @@ export function PaperCanvasPane({
             ) : null}
           </article>
         )}
+        {versions}
       </div>
 
       {actionCard || missing ? null : (

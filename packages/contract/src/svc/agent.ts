@@ -282,6 +282,15 @@ const CHAT_ACCESS = {
 } as const;
 
 const TURN_CONTEXT = {
+  selectedApps: {
+    type: "list",
+    items: { type: "string" },
+    doc: "Optional connected app IDs selected for the primary personal assistant for this turn only. Never grants tool access or approves an action.",
+  },
+  collaborators: {
+    type: "string",
+    doc: "JSON list of up to three owner-selected personal assistants for this turn only. Each item has id, name and instructions. No private history, app grants or authority to act.",
+  },
   replyMode: { type: "string", doc: "Reply style for a new personal chat turn (chat or messages). Steering keeps the current style." },
   interactionContext: {
     type: "string",

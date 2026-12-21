@@ -1,0 +1,188 @@
+import { start } from "@pol/app-kit/testing";
+import { expect, onTestFinished, test } from "vitest";
+import { latestEventReceipt } from "../src/event-receipt.ts";
+import * as demos from "../src/index.ts";
+import type { DemosModel } from "../src/model.ts";
+
+const me = "did:zu:owner";
+const city = "did:zu:city";
+const bot = "pol";
+const job = "reading";
+const code = "event-1234";
+const id = `${me}~${code}`;
+const action = { id: "publish", app: "events", command: "create", args: { title: "Draft" } };
+const release = { job, deliverableId: "card", actionId: action.id, app: action.app, command: action.command };
+
+async function setup() {
+  const now = 1_900_000_000_000;
+  const turns: { text: unknown; interactionContext: unknown }[] = [];
+  const view = {
+    role: "host",
+    phase: "before",
+    access: { canView: true },
+    event: { key: { city, event: id }, title: "Updated title", review: "", scope: "public", about: "Private details" },
+  };
+  const actions: string[] = [];
+  const lookup = { confirm: false, wait: async () => {} };
+  const device = start(demos, {
+    me,
+    city,
+    now,
+    roles: ["coordinator"],
+    residents: [me],
+    commandBus: {
+      async listApps() {
+        return [
+          {
+            app: "events",
+            title: "Events",
+            summary: "Calendar",
+            commands: {
+              create: {
+                doc: "Create",
+                effect: "write" as const,
+                args: { type: "map" as const, fields: { title: { type: "string" as const } } },
+              },
+              show: {
+                doc: "Show",
+                effect: "read" as const,
+                confirm: lookup.confirm,
+                args: { type: "map" as const, fields: { event: { type: "string" as const } } },
+              },
+            },
+          },
+        ];
+      },
+      async describeApp(app) {
+        return (await this.listApps()).find((entry) => entry.app === app);
+      },
+      async invoke(app, command, args) {
+        actions.push(`${app}.${command}`);
+        if (command === "create") return { ok: true as const, data: { id, code } };
+        expect(args).toEqual({ event: code });
+        await lookup.wait();
+        return { ok: true as const, data: { id, code, view, guests: ["private"] } };
+      },
+    },
+    services: {
+      agent: async (call, input) => {
+        if (call === "state") return { key: "ok" };
+        if (call === "list") return { jobs: [] };
+        if (call === "say") turns.push({ text: input.text, interactionContext: input.interactionContext });
+        const task = { job, bot, owner: me, role: "general", state: "done" };
+        if (call === "say" || call === "start") return task;
+        if (call === "get")
+          return {
+            ...task,
+            steps: 1,
+            tokens: 1,
+            deliverables: [
+              {
+                id: "card",
+                kind: "plugin_actions",
+                title: "Publish",
+                summary: "",
+                body: JSON.stringify({ actions: [action] }),
+                createdAt: now,
+              },
+            ],
+            events: [{ seq: 1, kind: "user", at: now, data: '{"text":"Create"}' }],
+          };
+        return {};
+      },
+    },
+  });
+  onTestFinished(() => device.dispose());
+  await device.settle();
+  const model = device.model<DemosModel>("demos");
+  const commands = model.commands;
+  expect((await commands.dispatch.run({ bot, ask: "Create a reading group" })).ok).toBe(true);
+  await device.settle();
+  expect((await commands.open.run({ job })).ok).toBe(true);
+  expect((await commands.runAction.run({ ...release, argsJson: JSON.stringify({ title: "Published" }) })).ok).toBe(true);
+  const follow = (text = "What's the event code?") => commands.steer.run({ job, text });
+  expect((await follow()).ok).toBe(true);
+  expect(actions).toEqual(["events.create"]);
+  expect(String(turns[0]?.interactionContext)).toContain("Published");
+  return { device, model, turns, actions, follow, view, lookup };
+}
+
+test("only a fresh event read supplies a title and code after the original feedback was acknowledged", async () => {
+  const { actions, turns, follow, view } = await setup();
+  expect((await follow()).ok).toBe(true);
+  expect(actions).toEqual(["events.create", "events.show"]);
+  expect(turns[1]?.text).toBe("What's the event code?");
+  expect(JSON.parse(String(turns[1]?.interactionContext))).toEqual({
+    bot,
+    job,
+    entries: [
+      { app: "events", command: "show", phase: "succeeded", values: { title: "Updated title" }, result: { code, status: "created" } },
+    ],
+  });
+  view.phase = "cancelled";
+  await follow();
+  expect(String(turns.at(-1)?.interactionContext)).toContain("cancelled");
+  view.access.canView = false;
+  await follow();
+  expect(turns.at(-1)?.interactionContext).toBeUndefined();
+});
+
+test("mismatched conversations, invalid destination records and unsafe command descriptors cannot supply receipts", async () => {
+  const { model, view, actions, turns, lookup, follow } = await setup();
+  const current = model.sources.state.getSnapshot();
+  expect(latestEventReceipt(current, bot, job)).toBeDefined();
+  expect(latestEventReceipt(current, bot, "other")).toBeUndefined();
+  expect(latestEventReceipt(current, "other", job)).toBeUndefined();
+  expect(latestEventReceipt({ ...current, me: "other" }, bot, job)).toBeUndefined();
+  expect(latestEventReceipt({ ...current, cityClosed: true }, bot, job)).toBeUndefined();
+  view.event.key.city = "other";
+  await follow();
+  expect(turns.at(-1)?.interactionContext).toBeUndefined();
+  view.event.key.city = city;
+  lookup.confirm = true;
+  await follow();
+  expect(actions).toEqual(["events.create", "events.show"]);
+  expect(turns.at(-1)?.interactionContext).toBeUndefined();
+});
+
+test("the local success marker is required before looking up a previous event", async () => {
+  const { device, follow, actions, turns } = await setup();
+  for (const row of await device.ctx.data.read("demos/local-receipts")) {
+    if (row.key.startsWith("operation.")) await device.ctx.data.remove("demos/local-receipts", row.key);
+  }
+  await follow();
+  expect(actions).toEqual(["events.create"]);
+  expect(turns.at(-1)?.interactionContext).toBeUndefined();
+});
+
+test("disconnecting Events during a read invalidates the turn", async () => {
+  const { lookup, follow, turns, model } = await setup();
+  let release = () => {};
+  let signal = () => {};
+  const waiting = new Promise<void>((resolve) => {
+    signal = resolve;
+  });
+  lookup.wait = () =>
+    new Promise<void>((resolve) => {
+      release = resolve;
+      signal();
+    });
+  const pending = follow();
+  await waiting;
+  await model.commands.configure.run({ disabledPlugins: ["events"] });
+  release();
+  expect((await pending).ok).toBe(false);
+  expect(turns).toHaveLength(1);
+});
+
+test("an acknowledged event stays out of unrelated turns, then remains available by request", async () => {
+  const { follow, actions, turns } = await setup();
+  for (const text of ["Thanks", "Translate hello", "Help plan a new event"]) {
+    expect((await follow(text)).ok).toBe(true);
+    expect(turns.at(-1)?.interactionContext).toBeUndefined();
+  }
+  expect(actions).toEqual(["events.create"]);
+  expect((await follow("What's the last event ID?")).ok).toBe(true);
+  expect(actions).toEqual(["events.create", "events.show"]);
+  expect(String(turns.at(-1)?.interactionContext)).toContain(code);
+});

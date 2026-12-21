@@ -38,7 +38,7 @@
 .ui-venue small,.ui-venue-status { font-size: 13px; line-height: 1.45; color: var(--ui-muted); }
 .ui-venue-status { max-width: 40%; }
 .ui-venue-status[data-status="available"] { color: var(--control-success,var(--ui-ok)); }
-.ui-venue-status:is([data-status="mine"],[data-status="review"]) { color: var(--control-action,var(--ui-accent)); }
+.ui-venue-status:is([data-status="mine"],[data-status="review"],[data-status="choose"]) { color: var(--control-action,var(--ui-accent)); }
 .ui-venue-panel {
   display: grid;
   grid-template-columns: minmax(0,1fr);

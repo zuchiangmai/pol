@@ -61,6 +61,31 @@ test("missing grants, revoked grants, private fields and untrusted schema data d
   ).toEqual(prompt({}));
 });
 
+test("plugin-declared defaults distinguish estimated turnout from an explicit signup limit", () => {
+  const create = {
+    effect: "write",
+    args: withInteraction(
+      s.object({
+        scope: s.optional(s.oneOf("public", "link")),
+        plan: s.optional(s.int()),
+        cap: s.optional(s.int()),
+      }),
+      {
+        action: "publish",
+        fields: {
+          scope: { control: "slots", defaultChoice: "public" },
+          plan: { control: "stepper", purpose: "estimate" },
+          cap: { control: "stepper", purpose: "limit" },
+        },
+      },
+    ).field,
+  };
+  const text = prompt({ events: { create } }, ["events"]);
+  expect(text).toContain("scope:public|link default=public");
+  expect(text).toContain("plan:integer[..] expected turnout only");
+  expect(text).toContain("cap:integer[..] explicit signup limit only, omit for unlimited");
+});
+
 test("a large catalog truncates only between complete cards", () => {
   const text = prompt({ spaces: Object.fromEntries(Array.from({ length: 160 }, (_, i) => [`book${i}`, booking])) });
   expect(text).toContain("spaces.book0");

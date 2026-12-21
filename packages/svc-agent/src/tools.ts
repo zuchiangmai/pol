@@ -78,6 +78,7 @@ import { isRoutineEventType, parseRoutineSchedule, ROUTINE_EVENT_TYPES, validate
 import type { SandboxBackend } from "./sandbox.ts";
 import { createSandboxReads } from "./sandbox-mcp.ts";
 import type { AgentStore, DeliverableBlobItem, DeliverableItem, PlanStepItem, PlanStepStatus } from "./store.ts";
+import type { PersonalAssistant } from "./turn-context.ts";
 
 export const CITY_PUBLISH_TOOLS: ReadonlySet<string> = new Set(["publish_city_notice", "publish_city_archive"]);
 
@@ -140,7 +141,11 @@ function archiveDraftBody(value: unknown, title: string) {
   return body.items === undefined ? { lang, lead, items } : { ...body, items };
 }
 
-export type SubagentBatch = { readonly mode: "parallel" | "chain"; readonly tasks: readonly string[] };
+export type SubagentBatch = {
+  readonly select: () => readonly PersonalAssistant[] | undefined;
+  readonly mode: "parallel" | "chain";
+  readonly tasks: readonly string[];
+};
 
 export interface KeptBlobRef {
   readonly cid: string;
@@ -203,6 +208,7 @@ export interface ToolRunContext {
     selection: string | RecapWait,
     request: ReturnType<typeof articleRequest>,
   ) => Promise<{ job: string; state: string; waitingFor?: string }>;
+  readonly collaborators?: readonly PersonalAssistant[];
   readonly onSubagents?: (batch: SubagentBatch) => Promise<unknown>;
   readonly keepBlob?: (bytes: Uint8Array, mime: string) => Promise<KeptBlobRef> | KeptBlobRef;
   readonly drawIllustration?: (req: IllustrationRequest) => Promise<IllustrationPicture>;
@@ -1160,6 +1166,28 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           type: "array",
           items: { type: "string" },
           description: "Suggested answers (2 to 5), or [] to wait for inputs.",
+        },
+        steps: {
+          type: "array",
+          description:
+            "In an interactive personal chat, group 2 to 4 related clarification questions under the prompt title. Omit options, waitForApps and waitForFiles. Never request credentials, permissions, approvals or actions here. Otherwise ask one plain question.",
+          minItems: 2,
+          maxItems: 4,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["prompt", "options"],
+            properties: {
+              prompt: { type: "string", minLength: 1, maxLength: 160 },
+              options: {
+                type: "array",
+                minItems: 2,
+                maxItems: 5,
+                uniqueItems: true,
+                items: { type: "string", minLength: 1, maxLength: 80 },
+              },
+            },
+          },
         },
         waitForFiles: {
           type: "array",
@@ -2178,17 +2206,18 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     name: "subagents",
     order: 2,
     description:
-      "Delegate up to three analyses in parallel, or chain reviews with {previous}. Supply self-contained briefs. Children use this task's budget without tools or chat history. Verify results before delivery.",
+      "Delegate up to three analyses in parallel, or chain reviews with {previous}. Supply self-contained briefs. Children use this task's budget without tools or chat history. For explicitly selected Bots, supply one matching botIds entry per task. Verify results before delivery.",
     parameters: {
       type: "object",
       required: ["mode"],
       additionalProperties: false,
       properties: {
         mode: { type: "string", enum: ["parallel", "chain"] },
+        botIds: { type: "array", minItems: 1, maxItems: 3, items: { type: "string", minLength: 1, maxLength: 80 } },
         tasks: { type: "array", minItems: 1, maxItems: 3, items: { type: "string", minLength: 1, maxLength: 6000 } },
       },
     },
-    async execute({ mode, tasks }, ctx) {
+    async execute({ mode, tasks, botIds }, ctx) {
       if (!ctx.onSubagents) throw new Error("Subagents need an active Pi session.");
       if (
         (mode !== "parallel" && mode !== "chain") ||
@@ -2199,7 +2228,20 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       ) {
         throw new Error("Expected parallel or chain and one to three short text briefs.");
       }
-      return ctx.onSubagents({ mode, tasks: tasks.map((t) => t.trim()) });
+      ctx.assertToolAllowed?.("subagents");
+      const briefs = tasks.map((t) => t.trim());
+      const select = () => {
+        const ids = botIds === undefined && ctx.collaborators?.length === tasks.length ? ctx.collaborators.map((c) => c.id) : botIds;
+        if (ids === undefined && !ctx.collaborators?.length) return undefined;
+        const denied = () => new Error("Use one selected Bot ID per task, once each.");
+        if (!Array.isArray(ids) || ids.length !== tasks.length || new Set(ids).size !== ids.length) throw denied();
+        return ids.map((id) => {
+          const member = ctx.collaborators?.find((c) => c.id === id);
+          if (!member || id === ctx.bot) throw denied();
+          return member;
+        });
+      };
+      return ctx.onSubagents({ mode, tasks: briefs, select });
     },
   };
 

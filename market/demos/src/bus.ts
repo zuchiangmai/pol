@@ -9,6 +9,7 @@ import {
   type DemosReceipt,
   type DemosSnapshot,
   type DemosTaskDetail,
+  eventReceiptCode,
   hasPrivateValue,
   isPlainRecord,
   pluginOutcome,
@@ -436,10 +437,14 @@ export async function executeGrantedPluginAction(params: {
 
     let receiptKey: string | undefined;
     if (!dryRun) {
+      const eventCode =
+        action && targetApp === "events" && input.command === "create" && isPlainRecord(outcome.data)
+          ? eventReceiptCode(outcome.data.code)
+          : undefined;
       receiptKey = await recordPluginActionReceipt({
         outcome: pluginOutcome(targetApp, input.command, outcome.data),
         data: ctx.data,
-        city: ctx.city.source.getSnapshot(),
+        city: live,
         now: ctx.clock.now(),
         job: task?.job ?? "direct",
         bot: targetBot.id,
@@ -447,7 +452,7 @@ export async function executeGrantedPluginAction(params: {
         scope: task?.scope ?? snap.scope,
         deliverableId,
         title: `${targetApp}.${input.command}`,
-        targetKeys: [`${targetApp}.${input.command}`, ...(action ? [action.id] : [])],
+        targetKeys: [`${targetApp}.${input.command}`, ...(action ? [action.id] : []), ...(eventCode ? [eventCode] : [])],
         onLocalReceipt,
       });
     }

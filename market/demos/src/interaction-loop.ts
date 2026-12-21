@@ -30,6 +30,25 @@ export interface PlaceSource {
   command: string;
   field: string;
 }
+export interface SignupPreview {
+  state: "open" | "pending" | "going" | "cancelled" | "ended" | "full";
+  approval: boolean;
+  scope?: "public" | "polis" | "link";
+  remaining?: number;
+}
+export interface CardForm {
+  name: string;
+  detail: string;
+  id?: string;
+  start?: number;
+  end?: number;
+  definition?: unknown;
+  signup?: SignupPreview;
+  eventSettings?: Readonly<Record<string, boolean | string | number>>;
+  eventSlug?: string;
+  tz?: string;
+  allDay?: boolean;
+}
 export interface CardBridge {
   venues?(source: PlaceSource, input: VenueQuery): Promise<VenueList>;
   addresses?(source: PlaceSource, query: string, lang: string): Promise<readonly { label: string; place: string }[]>;
@@ -39,12 +58,7 @@ export interface CardBridge {
     input: RunPluginActionInput,
     file: { bytes: Uint8Array; type: string; name: string },
   ): Promise<ActionOutcome<RunPluginActionResult>>;
-  form(
-    job: string,
-    app: string,
-    command: string,
-    id: string,
-  ): Promise<{ name: string; detail: string; id?: string; start?: number; end?: number; definition?: unknown } | undefined>;
+  form(job: string, app: string, command: string, id: string): Promise<CardForm | undefined>;
 }
 
 export function currentCardScope(snapshot: CardSnapshot): CardScope | undefined {

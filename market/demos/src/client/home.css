@@ -227,8 +227,32 @@
 .dm-root[data-home-chat] .dm-home-bar {
   padding-inline: 0 20px;
 }
-.dm-home-apps {
+.dm-home-bar > .dm-home-apps,
+.dm-home-bar .dm-dock-tools {
   width: var(--dm-rail);
+  margin-inline-end: auto;
+}
+.dm-home-bar .dm-dock-tools {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  padding-inline: 14px;
+  gap: 6px;
+}
+.dm-home-bar .dm-dock-tools button {
+  padding: 0;
+  min-width: 36px;
+  min-height: 36px;
+  border: none;
+  background: transparent;
+  border-radius: var(--ui-radius-full);
+  color: var(--ui-ink);
+  cursor: pointer;
+}
+.dm-home-bar .dm-dock-tools button:hover {
+  background: var(--ui-hover);
+}
+.dm-home-bar .dm-dock-tools .dm-home-apps {
   margin-inline-end: auto;
 }
 .dm-home-apps .dm-back {
@@ -594,6 +618,8 @@
   .dm-root[data-home-chat] .dm-home-bar {
     padding: calc(8px + env(safe-area-inset-top, 0px)) 8px 8px;
   }
+  .dm-home-bar .dm-dock-tools { width: auto; padding: 0; }
+  .dm-home-bar .dm-dock-tools .dm-dock-iconbtn { display: none; }
   .dm-home-apps svg:first-child {
     display: none;
   }

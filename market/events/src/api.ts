@@ -1038,7 +1038,7 @@ export function eventsBundleOf(ctx: Ctx): {
     const city = ctx.city.source.getSnapshot();
     const hosts = patch.hosts === undefined ? x.hosts : desiredHosts(patch.hosts);
     const body = resolveSpace(bodyFor(patch, base, now(), file, city, hosts), patch, base, spaces);
-    if (patch.guests !== undefined && body.cap !== undefined) {
+    if ((patch.guests !== undefined || patch.cap !== undefined) && body.cap !== undefined) {
       const previous = new Set(x.guests);
       const next = new Set(body.guests?.map(({ who }) => who));
       let confirmed = x.going.size;

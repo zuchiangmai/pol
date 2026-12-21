@@ -2,6 +2,7 @@ import { hashCommandInput, type Infer, s } from "@pol/app-kit";
 import type { ValueMap } from "@pol/zu";
 import { hexId } from "./bots.ts";
 import type { DemosCtx } from "./bus.ts";
+import { namedRecipients } from "./mention-bindings.ts";
 import type { DemosAttachment, DemosBot, DemosSnapshot } from "./model.ts";
 import { eventCursor } from "./storage.ts";
 import type { taskSubscriptions } from "./watch.ts";
@@ -36,7 +37,7 @@ export type GroupChat = Infer<typeof group>;
 type GroupAction =
   | { type: "save"; id?: string; title: string; members: readonly string[] }
   | { type: "remove" | "stop" | "continue"; id: string; text?: string }
-  | { type: "send"; id: string; text: string; target?: string; reply?: string; file?: DemosAttachment };
+  | { type: "send"; id: string; text: string; target?: string | readonly string[]; reply?: string; file?: DemosAttachment };
 export type GroupCommand = (action: GroupAction) => Promise<string | undefined>;
 
 export function validGroup(ids: readonly string[], bots: readonly DemosBot[]) {
@@ -76,9 +77,7 @@ function groupBrief(room: GroupChat, bot: DemosBot, bots: readonly DemosBot[], d
   return { ask, soul: [bot.prompt, instruction].join("\n"), ...(file ? { attachments: [{ ...file }] } : {}) };
 }
 function groupSpeaker(text: string, bots: readonly DemosBot[], target?: string) {
-  const named = bots.filter((b) => text.startsWith("@" + b.name) && /^[\s,:，：]|^$/.test(text.slice(b.name.length + 1)));
-  if (target || text.startsWith("@"))
-    return { bot: target ? bots.find((b) => b.id === target) : named.length === 1 ? named[0] : undefined, direct: true };
+  if (target) return { bot: bots.find((b) => b.id === target), direct: true };
   const role = /translat|翻译|翻譯|แปล/iu.test(text)
     ? /translat|翻译|翻譯|แปล/iu
     : /article|draft|writ|稿|写|寫/iu.test(text)
@@ -155,7 +154,7 @@ export function createGroups(
   }
   const replace = (key: string, next: GroupChat) => save(key, [next, ...groups.filter((g) => g.id !== next.id)]);
   const available = (room: GroupChat) => room.members.flatMap((m) => snapshot().bots.filter((b) => b.id === m.bot && b.scope === "self"));
-  async function drive(key: string, initial: GroupChat, direct: boolean) {
+  async function drive(key: string, initial: GroupChat, direct: boolean, selected: readonly string[]) {
     const agent = ctx["svc.agent"];
     let room = initial;
     const current = () => live(key) && groups.includes(room);
@@ -201,7 +200,9 @@ export function createGroups(
         if (result.state !== "done" || !result.text?.trim()) throw Error();
         const answer = result.text.trim();
         const marker = /\nNEXT:\s*([^\s]+)$/u.exec(answer);
-        const target = !direct && members.find((b) => b.id === marker?.[1] && b.id !== bot.id);
+        const target = direct
+          ? members.find((b) => b.id === selected[i + 1])
+          : members.find((b) => b.id === marker?.[1] && b.id !== bot.id);
         const text = answer.slice(0, marker?.index).trim().slice(0, 24000);
         if (!text) throw Error();
         const { speaker: _, job: __, ...base } = room;
@@ -227,20 +228,12 @@ export function createGroups(
       const turn = action.type === "send" || action.type === "continue";
       const text = action.type === "send" ? action.text.trim() : action.type === "continue" ? action.text || "Continue" : "";
       const reply = action.type === "send" ? old?.messages.find((m) => m.id === action.reply) : undefined;
-      const { bot, direct } = groupSpeaker(
-        text,
-        bots,
-        action.type === "send" ? action.target || (!text.startsWith("@") && reply?.author) || undefined : undefined,
-      );
-      if (
-        turn &&
-        (!bot ||
-          !old ||
-          old.members.length !== bots.length ||
-          !text ||
-          text.length > 8000 ||
-          (action.type === "send" && action.reply && !reply))
-      )
+      const target = action.type === "send" ? action.target : undefined;
+      if (turn && text.length > 8000) return;
+      const selected = target === undefined ? namedRecipients(text, bots) : typeof target === "string" ? [target] : [...new Set(target)];
+      if (!selected || (target !== undefined && !selected.length) || selected.some((id) => !bots.some((b) => b.id === id))) return;
+      const { bot, direct } = groupSpeaker(text, bots, selected[0] || reply?.author || undefined);
+      if (turn && (!bot || !old || old.members.length !== bots.length || !text || (action.type === "send" && action.reply && !reply)))
         return;
       if (old?.job) {
         subscriptions.cancel(old.job);
@@ -282,7 +275,7 @@ export function createGroups(
         },
       );
       if (!(await replace(key, next))) return;
-      void drive(key, next, direct);
+      void drive(key, next, direct, selected);
       return next.id;
     }).catch(() => undefined);
   };
