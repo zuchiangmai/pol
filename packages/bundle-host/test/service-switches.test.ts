@@ -256,7 +256,7 @@ test("shot offered with no browser on the machine: turning it on answers unready
   expect(await call(ada, "switch", "list", {})).toEqual({ rows: [expect.objectContaining({ id: "shot", on: false, by: ada.did })] });
 });
 
-test("the city board uses the host agent and venue, survives a restart and stays invisible to other residents", async () => {
+test("the city board uses the host agent and venue, survives restart and restricts residents to personal services", async () => {
   await setUp();
   const [lead, resident] = [await person(), await person()];
   const enabled: Patch[] = ["agent", "venue", "workflow"].map((id) => ({ op: "disabled", id, disabled: false }));

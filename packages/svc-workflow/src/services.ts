@@ -398,7 +398,7 @@ export class CityServices {
       agentId: t.agentId,
       prompt: step.prompt,
       budgetMicros,
-      practice: true,
+      practice: "record",
       authorized: () => {
         if (this.closed) return false;
         const current = this.policy(driver);

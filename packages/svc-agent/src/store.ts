@@ -94,7 +94,7 @@ type Dispatch =
   | { readonly kind: "editorial"; readonly initiator: string }
   | {
       readonly kind: "evidence";
-      readonly practice?: { readonly revision: number; readonly version: string };
+      readonly practice?: { readonly format: "record" | "report"; readonly revision: number; readonly version: string };
       readonly agentId: string;
       readonly room: boolean;
       readonly replyBot?: string;

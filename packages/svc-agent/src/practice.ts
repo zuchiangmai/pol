@@ -122,9 +122,11 @@ export function personalPractice(store: AgentStore, job: AgentJobRow, prompt: st
   };
 }
 
-export function splitPractice(text: string) {
+export function splitPractice(text: string, format: "record" | "report") {
   try {
     const result = asObject(JSON.parse(text));
+    if (format === "report" && result)
+      return typeof result.report === "string" ? { text: result.report, proposal: result._practice } : { text: "" };
     if (result && Object.hasOwn(result, "_practice")) {
       const { _practice, ...value } = result;
       return { text: JSON.stringify(value), proposal: _practice };

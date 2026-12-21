@@ -372,7 +372,7 @@ test("a verified city result alone can teach its own assistant without changing 
   const f = await fixture(async () => JSON.stringify({ ...result, _practice: proposal }));
   const roster = f.store.rosters.forCity(city);
   roster.add({ id: "sibling", name: "Another", duty: "Review the same material" });
-  const input = { ...work, practice: true };
+  const input = { ...work, practice: "record" as const };
   f.store.saveMemory({ city, owner, bot: work.agentId, text: "Private note", now: 1 });
   f.service.submit(input);
   await f.runner.drain();
@@ -407,11 +407,21 @@ test("a verified city result alone can teach its own assistant without changing 
 
 test("pausing and resuming an agent invalidates its outstanding city review", async () => {
   const f = await fixture(async () => JSON.stringify({ ...result, _practice: proposal }));
-  f.service.submit({ ...work, practice: true });
+  f.service.submit({ ...work, practice: "record" as const });
   await f.runner.drain();
   const roster = f.store.rosters.forCity(city);
   roster.setStatus(work.agentId, 1, "paused");
   roster.setStatus(work.agentId, 2, "active");
   f.service.acceptPractice?.(work.requestId);
   expect(f.store.listMemories(city, city, work.agentId)).toHaveLength(0);
+});
+test("a city report keeps matching evidence separate from the Bot's review", async () => {
+  const f = await fixture(async () => JSON.stringify({ report: "MATCH: River sensors", _practice: proposal }));
+  f.service.submit({ ...work, practice: "report" });
+  await f.runner.drain();
+  expect(f.service.get(work.requestId)?.text).toBe("MATCH: River sensors");
+  expect(f.store.listBotSkillFiles(city, city, work.agentId)).toHaveLength(0);
+  f.service.acceptPractice?.(work.requestId);
+  expect(f.store.listBotSkillFiles(city, city, work.agentId)).toHaveLength(1);
+  expect(f.service.get(work.requestId)?.text).toBe("MATCH: River sensors");
 });

@@ -894,6 +894,7 @@ export class CityBoard {
       r = this.agents.submit({
         agentId: t.agentId,
         requestId: a.jobId,
+        practice: "report",
         prompt,
         budgetMicros: allowance,
         authorized: () => this.mayRun(w) && !!this.current(w) && this.db.get("work", t.id)?.task.status === "running",
@@ -969,6 +970,7 @@ export class CityBoard {
     w.completedWrite = write;
     this.closeRoom(w);
     this.save(w, write ? "Attachment verified" : "Report delivered");
+    if (match) for (const output of k.outputs) this.agents.acceptPractice?.(output.attemptId);
   }
   private async advance(w: Work) {
     const t = w.task;

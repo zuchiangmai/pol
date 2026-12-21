@@ -26,7 +26,7 @@ async function setup() {
       learned.push(id);
     },
     submit(input) {
-      expect(input.practice).toBe(true);
+      expect(input.practice).toBe("record");
       expect(input.authorized?.()).toBe(true);
       expect(input.budgetMicros).toBe(500);
       expect(input.prompt).toContain("chunk");
