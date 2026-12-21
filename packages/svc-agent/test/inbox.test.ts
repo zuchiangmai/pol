@@ -2314,6 +2314,30 @@ test.each([{ plugins: [] }, { plugins: ["garden"] }])(
   },
 );
 
+test("a public chat streams its Pi answer, then remounts without another model call", async () => {
+  const root = workspace();
+  const h = await mount(root);
+  const owner = { asker, to: city };
+  const retired = () => {
+    throw new Error("Legacy host execution");
+  };
+  Object.assign(h.runner, { reserveCapacity: retired, withHostResources: retired });
+  const request = { ...home, id: "native-1", ask: "Plan the day" };
+  const job = String((await h.provider.call("start", request, owner)).job);
+  const frames = [];
+  if (!h.provider.watch) throw new Error("Missing task stream");
+  for await (const frame of h.provider.watch("get", { job }, owner, AbortSignal.timeout(5000))) frames.push(frame);
+  expect(frames.at(-1)).toMatchObject({ job, state: "done", text: "Done Plan the day" });
+  expect(h.prompts).toEqual([request.ask]);
+  expect(h.vm.createdVms).toHaveLength(0);
+  await h.runner.drain();
+  await h.close();
+  const reopened = await mount(root);
+  await reopened.runner.drain();
+  expect(await reopened.provider.call("get", { job }, owner)).toMatchObject({ job, state: "done", text: "Done Plan the day" });
+  expect(reopened.prompts).toEqual([]);
+});
+
 test("a new host chat commits its model, owner and request together and delivers the settled answer", async () => {
   const h = await mount(workspace());
   const bindings: boolean[] = [];
