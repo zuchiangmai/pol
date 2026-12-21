@@ -4,6 +4,7 @@ import { join } from "node:path";
 import {
   type ArchiveMaterialItem,
   archiveMaterialsUnit,
+  articleCreditsAuthorDid,
   calendarFromHeld,
   canServeGardenArticlePath,
   compileManuscript,
@@ -19,12 +20,16 @@ import {
   heldInCidOrder,
   inspectGardenSiteRoutes,
   isCreatorDid,
+  isPublicOriginalArticleCandidate,
   type Manuscript,
   normalizeArticleLang,
+  type PublicArticleResolveOptions,
   publicationBlocks,
   publicationBody,
+  type ResolvedPublicArticle,
   resolveEventSlug,
   resolvePublicOriginalArticle,
+  resolvePublicOriginalArticleSlug,
   revokedAtOf,
   SEAT_STEP_TYPES,
   SITE_NAME,
@@ -1771,4 +1776,325 @@ export async function publicRoutePreview(
   }
 
   return undefined;
+}
+
+export interface GardenPublicationPreviewOptions {
+  readonly handle: string;
+  readonly ownerDids: ReadonlySet<string>;
+  readonly authorName: string;
+  readonly siteDescription?: string;
+  readonly siteImage?: Picture;
+  readonly siteIcon?: Picture;
+  readonly slug?: string;
+  readonly lang?: string;
+  readonly city?: SeoCityContext;
+  readonly cache?: ManuscriptCache;
+}
+
+function isoDayLabel(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+export async function gardenPublicationRoutePreview(
+  index: PublicIndex,
+  readBlob: ReadBlobBytes,
+  options: GardenPublicationPreviewOptions,
+): Promise<Preview | undefined> {
+  const handle = options.handle.trim().toLowerCase();
+  const city = options.city;
+  const site = city?.site;
+  const base = site ?? "";
+  const authorName = options.authorName.trim() || `@${handle}`;
+  const siteDescription = (options.siteDescription ?? "").trim();
+
+  const resolveOpts: PublicArticleResolveOptions = {
+    city: city?.cityDid ? { did: city.cityDid, label: city.cityName } : index.cityScope,
+    resolveDid: index.resolveDid,
+    siteOfDid: city?.resolveGardenSite ?? index.resolveGardenSite,
+    blockCodes: index.blockCodes,
+    maxBlobBytes: MAX_PUBLIC_ARTICLE_BYTES,
+    isReadableBlob: (cidText, size) => isReadableArticleBlob(cidText, size, index),
+  };
+
+  const entries: Array<{ readonly item: ArchiveMaterialItem; readonly article: ResolvedPublicArticle }> = [];
+  for (const b of index.blocks) {
+    if (!isPublicOriginalArticleCandidate(b.item)) continue;
+    if (!articleCreditsAuthorDid(b.item, options.ownerDids, resolveOpts)) continue;
+    const resolved = resolvePublicOriginalArticle(b.item, resolveOpts);
+    if (resolved) entries.push({ item: b.item, article: resolved });
+  }
+  entries.sort((a, b) => b.article.publishedAt - a.article.publishedAt || a.article.workRef.localeCompare(b.article.workRef));
+
+  const feedPath = `/@${handle}/feed.xml?scope=articles`;
+  const iconMeta = options.siteIcon
+    ? {
+        href: `/.well-known/pol-garden/icon/${handle}${options.slug ? `/articles/${encodeURIComponent(options.slug)}` : "/articles"}?v=${options.siteIcon.version}`,
+        type: options.siteIcon.type as Exclude<Picture["type"], "image/webp">,
+      }
+    : undefined;
+
+  if (options.slug === undefined) {
+    const canonicalPath = `/@${handle}/articles`;
+    const markdownPath = `/@${handle}/articles.md`;
+    const title = `Articles · ${authorName}`;
+    const description = siteDescription || `Original articles by ${authorName}.`;
+    const breadcrumbs: readonly BreadcrumbItem[] = [
+      { name: authorName, path: `/@${handle}` },
+      { name: "Articles", path: canonicalPath },
+    ];
+
+    const byYear = new Map<number, Array<{ readonly item: ArchiveMaterialItem; readonly article: ResolvedPublicArticle }>>();
+    for (const entry of entries) {
+      const year = new Date(entry.article.publishedAt).getUTCFullYear();
+      const bucket = byYear.get(year);
+      if (bucket) bucket.push(entry);
+      else byYear.set(year, [entry]);
+    }
+
+    const htmlParts: string[] = [
+      renderBreadcrumbsHtml(breadcrumbs),
+      `<header><p><a href="/@${escapeHtml(handle)}">${escapeHtml(authorName)}</a></p><h1>Articles</h1>${siteDescription ? `<p>${escapeHtml(siteDescription)}</p>` : ""}<p><a href="${escapeHtml(feedPath)}">Subscribe</a></p></header>`,
+    ];
+    const mdSections: string[] = [description];
+
+    if (entries.length === 0) {
+      htmlParts.push("<p>No articles published yet.</p>");
+    } else {
+      for (const [year, group] of byYear) {
+        const itemsHtml = group
+          .map(({ article }) => {
+            const pubIso = isoDateOf(article.publishedAt) ?? new Date(article.publishedAt).toISOString();
+            const day = isoDayLabel(article.publishedAt);
+            const about = article.defaultAbout?.trim();
+            return `<li><time datetime="${escapeHtml(pubIso)}">${escapeHtml(day)}</time> <a href="${escapeHtml(article.primaryPath)}">${escapeHtml(article.defaultTitle)}</a>${about ? `<p>${escapeHtml(about)}</p>` : ""}</li>`;
+          })
+          .join("");
+        htmlParts.push(`<section><h2>${year}</h2><ul>${itemsHtml}</ul></section>`);
+        mdSections.push(
+          [
+            `## ${year}`,
+            "",
+            ...group.map(({ article }) => {
+              const day = isoDayLabel(article.publishedAt);
+              const mdTarget = `${base}${article.primaryPath}.md`;
+              const about = article.defaultAbout?.trim();
+              return `- ${day} · [${escapeMdLabel(article.defaultTitle)}](${mdTarget})${about ? ` — ${about.replace(/\s+/g, " ")}` : ""}`;
+            }),
+          ].join("\n"),
+        );
+      }
+    }
+
+    const image = options.siteImage;
+    const imagePath = image ? `/.well-known/pol-garden/preview/${handle}/articles?v=${image.version}` : undefined;
+    const jsonLd = site
+      ? [
+          {
+            "@type": "CollectionPage",
+            "@id": `${site}${canonicalPath}#collection`,
+            name: title,
+            description,
+            url: `${site}${canonicalPath}`,
+            isPartOf: {
+              "@type": "WebSite",
+              "@id": `${site}/@${handle}#website`,
+              name: authorName,
+              url: `${site}/@${handle}`,
+            },
+          },
+          buildBreadcrumbJsonLd(site, breadcrumbs),
+        ]
+      : [];
+
+    const markdown = formatMarkdownTwin({
+      title,
+      url: `${base}${canonicalPath}`,
+      language: "en",
+      author: authorName,
+      bodySections: mdSections,
+    });
+
+    return {
+      page: {
+        author: authorName,
+        canonicalPath,
+        markdownPath,
+        feedPath,
+        title,
+        description,
+        article: false,
+        noscript: true,
+        bodyHtml: htmlParts.join(""),
+        markdown,
+        ...(jsonLd.length > 0 ? { jsonLd } : {}),
+        ...(image && imagePath ? { image: { path: imagePath, wide: image.wide } } : {}),
+        ...(iconMeta ? { icon: iconMeta } : {}),
+      },
+      ...(image ? { image } : {}),
+      ...(options.siteIcon ? { icon: options.siteIcon } : {}),
+    };
+  }
+
+  const ownHosted = entries.filter((e) => e.article.primaryHandle === handle);
+  const directMatch = ownHosted.find((e) => e.article.articleSlug === options.slug);
+  const resolvedSlugMatch = directMatch
+    ? directMatch.article
+    : resolvePublicOriginalArticleSlug(
+        options.slug,
+        ownHosted.map((e) => e.article),
+        index.blockCodes,
+      );
+  const target = directMatch ?? (resolvedSlugMatch ? ownHosted.find((e) => e.article === resolvedSlugMatch) : undefined);
+  if (!target) return undefined;
+
+  const { item, article } = target;
+  let selectedEd = article.defaultEdition;
+  if (options.lang) {
+    const wantNorm = (normalizeArticleLang(options.lang) ?? options.lang).toLowerCase();
+    const hit = article.editions.find(
+      (e) => e.lang.toLowerCase() === wantNorm || (normalizeArticleLang(e.ref.lang) ?? e.ref.lang).toLowerCase() === wantNorm,
+    );
+    if (hit) selectedEd = hit;
+  }
+
+  const pages = item.article?.pages ?? item.deck?.pages;
+  const manuscript = await loadCachedManuscript(selectedEd.ref.cid, pages, readBlob, options.cache);
+  if (!manuscript) return undefined;
+
+  const baseArticlePath = `/@${handle}/articles/${article.articleSlug}`;
+  const canonicalPath = selectedEd.isDefault ? baseArticlePath : `${baseArticlePath}?article=${encodeURIComponent(selectedEd.lang)}`;
+  const markdownPath = selectedEd.isDefault
+    ? `${baseArticlePath}.md`
+    : `${baseArticlePath}.md?article=${encodeURIComponent(selectedEd.lang)}`;
+
+  const alternates: PageAlternate[] = [];
+  const seenHreflang = new Set<string>();
+  for (const ed of article.editions) {
+    const key = ed.lang.toLowerCase();
+    if (seenHreflang.has(key)) continue;
+    seenHreflang.add(key);
+    alternates.push({
+      hreflang: ed.lang,
+      path: ed.isDefault ? baseArticlePath : `${baseArticlePath}?article=${encodeURIComponent(ed.lang)}`,
+    });
+  }
+  alternates.push({ hreflang: "x-default", path: baseArticlePath });
+
+  const displayTitle = cleanText(manuscript.title || selectedEd.title || article.defaultTitle, 200);
+  if (!displayTitle) return undefined;
+  const leadText = (manuscript.lead || selectedEd.about || article.defaultAbout || "").trim();
+  const description = cleanText(leadText || siteDescription, 400);
+
+  const fromImageCids = (item.from ?? item.article?.from ?? []).map((rawRef) => {
+    const linked = index.materials.find(
+      (m) => m.kind === "image" && (m.ref === rawRef || (m.origin !== undefined && `${m.origin.by}~${m.origin.key}` === rawRef)),
+    );
+    return linked ? itemImageCid(linked) : undefined;
+  });
+  let image: Picture | undefined;
+  for (const cid of [itemImageCid(item), ...fromImageCids]) {
+    image = await loadPictureByCid(cid, readBlob);
+    if (image) break;
+  }
+  if (!image) image = options.siteImage;
+  const imagePath = image
+    ? `/.well-known/pol-garden/preview/${handle}/articles/${encodeURIComponent(article.articleSlug)}?v=${image.version}`
+    : undefined;
+
+  const breadcrumbs: readonly BreadcrumbItem[] = [
+    { name: authorName, path: `/@${handle}` },
+    { name: "Articles", path: `/@${handle}/articles` },
+    { name: displayTitle, path: canonicalPath },
+  ];
+
+  const activeCredits = workEditionCredits(item, selectedEd.ref);
+  const resolvedCredits = resolveWorkCredits({ ...activeCredits, ...(city ? { city } : {}) });
+  const publishedIso = isoDateOf(article.publishedAt);
+  const modifiedIso = isoDateOf(Math.max(article.updatedAt, selectedEd.publishedAt));
+  const publishedDay = isoDayLabel(article.publishedAt);
+
+  const workPhotos = workPhotoCids(item, index);
+  const workSlides = workSlideCids(item);
+
+  const htmlParts: string[] = [renderBreadcrumbsHtml(breadcrumbs), `<h1>${escapeHtml(displayTitle)}</h1>`];
+  if (manuscript.subtitle && manuscript.subtitle !== displayTitle) {
+    htmlParts.push(`<p>${escapeHtml(manuscript.subtitle)}</p>`);
+  }
+  if (leadText && leadText !== displayTitle && leadText !== manuscript.subtitle) {
+    htmlParts.push(`<p>${escapeHtml(leadText)}</p>`);
+  }
+  const bylineHtml = renderBylineHtml(resolvedCredits, activeCredits.creditText);
+  if (bylineHtml) htmlParts.push(bylineHtml);
+  if (publishedIso) {
+    htmlParts.push(`<p><time datetime="${escapeHtml(publishedIso)}">${escapeHtml(publishedDay)}</time></p>`);
+  }
+  htmlParts.push(renderManuscriptBlocksHtml(manuscript, { photoCids: workPhotos, slideCids: workSlides }));
+  htmlParts.push(
+    `<footer><nav aria-label="Publication"><a href="/@${escapeHtml(handle)}/articles">All articles</a> · <a href="${escapeHtml(feedPath)}">Subscribe</a> · <a href="/@${escapeHtml(handle)}">${escapeHtml(authorName)}</a></nav></footer>`,
+  );
+
+  const jsonLd: Record<string, unknown>[] = [];
+  if (site) {
+    const actors = creditsToJsonLdActors(site, resolvedCredits);
+    jsonLd.push(
+      {
+        "@type": "Article",
+        "@id": `${site}${canonicalPath}#article`,
+        headline: displayTitle,
+        ...(description ? { description } : {}),
+        url: `${site}${canonicalPath}`,
+        inLanguage: selectedEd.lang,
+        ...(publishedIso ? { datePublished: publishedIso } : {}),
+        ...(modifiedIso ? { dateModified: modifiedIso } : {}),
+        ...(imagePath ? { image: `${site}${imagePath}` } : {}),
+        ...actors,
+        isPartOf: {
+          "@type": "WebSite",
+          "@id": `${site}/@${handle}#website`,
+          name: authorName,
+          url: `${site}/@${handle}`,
+        },
+      },
+      buildBreadcrumbJsonLd(site, breadcrumbs),
+    );
+  }
+
+  const authorNames = resolvedCredits.filter((c) => c.roleKind !== "editor").map((c) => c.displayName);
+  const bylineMd = renderBylineMarkdown(resolvedCredits, base, activeCredits.creditText);
+  const articleBodyMd = publicationBody(manuscript, {
+    baseUrl: base,
+    resolveImageSrc: (p) => resolveWorkImageSrc(p, workPhotos, workSlides, base),
+  });
+  const markdown = formatMarkdownTwin({
+    title: displayTitle,
+    url: `${base}${canonicalPath}`,
+    language: selectedEd.lang,
+    author: authorNames.length > 0 ? authorNames.join(", ") : authorName,
+    ...(publishedIso ? { published: publishedIso } : {}),
+    bodySections: [leadText && leadText !== displayTitle ? leadText : "", bylineMd, articleBodyMd],
+  });
+
+  return {
+    page: {
+      author: authorName,
+      canonicalPath,
+      markdownPath,
+      feedPath,
+      lang: selectedEd.lang,
+      alternates,
+      title: displayTitle,
+      description,
+      article: true,
+      ...(publishedIso ? { publishedTime: publishedIso } : {}),
+      ...(modifiedIso ? { modifiedTime: modifiedIso } : {}),
+      noscript: true,
+      bodyHtml: htmlParts.join(""),
+      markdown,
+      ...(jsonLd.length > 0 ? { jsonLd } : {}),
+      ...(image && imagePath ? { image: { path: imagePath, wide: image.wide } } : {}),
+      ...(iconMeta ? { icon: iconMeta } : {}),
+    },
+    ...(image ? { image } : {}),
+    ...(options.siteIcon ? { icon: options.siteIcon } : {}),
+  };
 }

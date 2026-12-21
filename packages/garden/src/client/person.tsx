@@ -10,7 +10,9 @@ import { type ReactNode, useEffect, useState } from "react";
 import "./person.css";
 
 export function personAt(rest: string): { readonly name: string; readonly slug: string } {
-  const [name = "", slug = ""] = rest.split("/").map(decodedRest);
+  const [rawName = "", ...rawParts] = rest.split("/");
+  const name = decodedRest(rawName);
+  const slug = rawParts.map(decodedRest).filter(Boolean).join("/");
   return { name, slug };
 }
 

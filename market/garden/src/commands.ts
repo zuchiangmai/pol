@@ -766,7 +766,26 @@ export function gardenCommands(ops: GardenCommandOps) {
       ret: s.object({
         owner: s.optional(s.string()),
         site: openedSiteSchema,
-        upload: s.optional(s.object({ src: s.string(), name: s.string() })),
+        upload: s.optional(
+          s.object({
+            src: s.string(),
+            name: s.string(),
+            bio: s.optional(s.string()),
+            paths: s.optional(s.array(s.string())),
+            coverSnap: s.optional(
+              s.object({
+                bg: s.string(),
+                ink: s.string(),
+                accent: s.optional(s.string()),
+                kicker: s.optional(s.string()),
+                headline: s.string(),
+                subline: s.optional(s.string()),
+                coverCid: s.optional(s.string()),
+              }),
+            ),
+            styleDna: s.optional(s.string()),
+          }),
+        ),
       }),
       run: ({ name, version }) =>
         guard("Check connectivity or handle spelling and retry garden.open.", async () => ({

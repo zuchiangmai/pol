@@ -88,6 +88,9 @@ export interface PagePreview {
   readonly alternates?: readonly PageAlternate[];
   readonly noindex?: boolean;
   readonly bodyHtml?: string;
+  readonly noscript?: boolean;
+  readonly publishedTime?: string;
+  readonly modifiedTime?: string;
   readonly jsonLd?: readonly Record<string, unknown>[];
   readonly markdown?: string;
   readonly markdownPath?: string;
@@ -121,6 +124,7 @@ export interface Head {
   readonly personal?: boolean;
   readonly lang?: string;
   readonly bodyHtml?: string;
+  readonly noscriptHtml?: string;
 }
 
 const ESCAPES: Readonly<Record<string, string>> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
@@ -308,6 +312,7 @@ export function headOf(card: Card | undefined, place: Place, preview?: PagePrevi
   const indexed = isIndexed(card, place.noindex || preview?.noindex === true);
   const lang = preview?.lang && BCP47_LANG.test(preview.lang) ? preview.lang : undefined;
   const bodyHtml = preview?.bodyHtml ? preview.bodyHtml : undefined;
+  const noscriptHtml = preview?.noscript === true && bodyHtml ? bodyHtml : undefined;
   const tags: string[] = [];
   const meta = (attr: "name" | "property", key: string, content: string) =>
     tags.push(`<meta ${attr}="${key}" content="${escapeHtml(content)}">`);
@@ -317,6 +322,10 @@ export function headOf(card: Card | undefined, place: Place, preview?: PagePrevi
     return handle ? `/@${handle.toLowerCase()}/feed.xml` : undefined;
   };
   const appendPreviewExtras = (p: PagePreview) => {
+    if (p.article && !p.keepHomeTitle) {
+      if (p.publishedTime) meta("property", "article:published_time", p.publishedTime);
+      if (p.modifiedTime) meta("property", "article:modified_time", p.modifiedTime);
+    }
     meta("name", "generator", "Pol");
     if (place.site && p.alternates && p.alternates.length > 0) {
       for (const alt of p.alternates) {
@@ -369,6 +378,7 @@ export function headOf(card: Card | undefined, place: Place, preview?: PagePrevi
       personal: true,
       ...(lang ? { lang } : {}),
       ...(bodyHtml ? { bodyHtml } : {}),
+      ...(noscriptHtml ? { noscriptHtml } : {}),
     };
   }
   if (preview) {
@@ -428,6 +438,7 @@ export function headOf(card: Card | undefined, place: Place, preview?: PagePrevi
       indexed,
       ...(lang ? { lang } : {}),
       ...(bodyHtml ? { bodyHtml } : {}),
+      ...(noscriptHtml ? { noscriptHtml } : {}),
     };
   }
   if (about !== "") meta("name", "description", about);
@@ -617,10 +628,20 @@ function withAppTitle(page: string, appTitle: string): string {
   return top + page.slice(end);
 }
 
+const MAIN_APP = /<main\s+id=["']app["']\s*><\/main>/i;
+
+function withNoscriptBody(page: string, noscriptHtml: string): string {
+  const block = `<noscript><style>#landing{display:none!important}</style><article>${noscriptHtml}</article></noscript>`;
+  if (MAIN_APP.test(page)) return page.replace(MAIN_APP, (m) => `${m}${block}`);
+  if (/<\/body>/i.test(page)) return page.replace(/<\/body>/i, (m) => `${block}${m}`);
+  return `${page}${block}`;
+}
+
 export function fillPage(built: string, head: Head): string {
   let page = head.personal ? withPersonalHead(built, head) : head.icon === undefined ? built : withIcon(built, head.icon);
   if (!head.personal && head.appTitle) page = withAppTitle(page, head.appTitle);
   if (head.lang && BCP47_LANG.test(head.lang)) page = withHtmlLang(page, head.lang);
+  if (head.noscriptHtml) page = withNoscriptBody(page, head.noscriptHtml);
   const end = HEAD_END.exec(page);
   if (end === null) return page;
   const found = TITLE.exec(page);

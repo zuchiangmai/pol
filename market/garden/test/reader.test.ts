@@ -1,9 +1,36 @@
 // @vitest-environment happy-dom
 
 import { runInNewContext } from "node:vm";
-import { expect, test, vi } from "vitest";
+import { unwrapOutcome } from "@pol/app-kit";
+import { start } from "@pol/app-kit/testing";
+import { guarded } from "@pol/boot/sandbox";
+import * as residents from "@pol/garden/client";
+import * as locale from "@pol/locale";
+import { applyLanguages } from "@pol/locale/words";
+import { type Framed, framed } from "@pol/page-testing";
+import * as renderer from "@pol/ui/renderer";
+import { ViewService } from "@pol/views";
+import { sha256, toHex, utf8 } from "@pol/zu";
+import { Context } from "cordis";
+import { act } from "react";
+import { afterEach, expect, test, vi } from "vitest";
+import * as gardenClient from "../src/client/index.ts";
+import * as gardenPlugin from "../src/index.ts";
+import type { Draft, GardenModel } from "../src/model.ts";
 import { PORTFOLIO_BRIDGE } from "../src/portfolio-bridge.ts";
 import { transformStaticPageHtml } from "../src/static-baker.ts";
+
+let activeRoot: Context | undefined;
+let activeDevice: ReturnType<typeof start> | undefined;
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await activeRoot?.fiber.dispose();
+  activeRoot = undefined;
+  activeDevice?.dispose();
+  activeDevice = undefined;
+  document.body.replaceChildren();
+});
 
 test.each([
   [":root{--lib-bg:#0b191e;--lib-ink:#e4eee6;--lib-accent:#efb673}", "#0b191e", "#e4eee6", "#efb673"],
@@ -566,4 +593,659 @@ test("reader loads event room photos without slides and omits figcaption when ca
   } finally {
     globalThis.IntersectionObserver = PrevObserver;
   }
+});
+
+const TEST_CITY = "did:zu:city-g2";
+const TINY_PNG = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
+  0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53, 0xde, 0x00, 0x00, 0x00, 0x0c, 0x49, 0x44, 0x41, 0x54, 0x08, 0xd7, 0x63, 0xf8, 0xcf,
+  0xc0, 0x00, 0x00, 0x03, 0x01, 0x01, 0x00, 0x18, 0xdd, 0x8d, 0xb0, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+]);
+
+async function mountGardenReader(model: GardenModel): Promise<{ root: Context; frame: Framed }> {
+  const root = new Context();
+  activeRoot = root;
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
+  const frame = await framed(root, { city: TEST_CITY, label: "ZuChiangMai" });
+  await root.use(residents);
+  await root.use(gardenClient);
+  await root.use(guarded({ apply: (c: Context) => void c.provide("model.garden", model) }, "garden"));
+  await vi.waitFor(() => expect(root.slots.entriesOfSlot("garden.reader").length).toBeGreaterThan(0));
+  return { root, frame };
+}
+
+test("G2 standalone publication directory and article reader work anonymously across static and native sites, inherit visual theme with contrast fallback, collapse multilingual rows, paginate >20 items, switch languages, copy link, and restore scroll + focus on Back", async () => {
+  await applyLanguages(["en"]);
+  history.replaceState(null, "", "/");
+  const lin = "did:web:lin.example";
+  const mei = "did:web:mei.example";
+  const lowContrast = "did:web:lowcontrast.example";
+  const device = start(gardenPlugin, {
+    city: TEST_CITY,
+    residents: [lin, mei, lowContrast],
+    offline: true,
+    hangHost: true,
+  });
+  activeDevice = device;
+  const model = device.model<GardenModel>("garden");
+
+  const homeHtml = await device.ctx.files.put(utf8("<!doctype html><h1>Lin Studio</h1>"), "text/html");
+  const homeFile = { hash: homeHtml.cid, mime: "text/html", size: homeHtml.size, ...(homeHtml.ref ? { blob: homeHtml.ref } : {}) };
+  device.seed(lin, { type: "garden/name", key: "lin", to: TEST_CITY, body: {} });
+  device.seed(lin, {
+    type: "site/card",
+    key: "card",
+    to: TEST_CITY,
+    body: { name: "Lin Studio", bio: "Notes on architecture.", links: [] },
+  });
+  device.seed(lin, {
+    type: "site/index",
+    key: "site",
+    to: TEST_CITY,
+    body: {
+      kind: "static",
+      files: { "/index.html": homeFile },
+      styleDna: "folio-serif",
+      coverSnap: {
+        bg: "#102028",
+        ink: "#f2f5f3",
+        accent: "#e2a856",
+        headline: "Lin Studio",
+        subline: "Notes on architecture.",
+      },
+    },
+  });
+
+  device.seed(mei, { type: "garden/name", key: "mei", to: TEST_CITY, body: {} });
+  device.seed(mei, { type: "site/card", key: "card", to: TEST_CITY, body: { name: "Mei Garden", bio: "Botanical journal.", links: [] } });
+  device.seed(mei, {
+    type: "site/page",
+    key: "home",
+    to: TEST_CITY,
+    at: 100,
+    body: { home: true, title: "Mei Garden", text: "Welcome." },
+  });
+  device.seed(mei, {
+    type: "site/index",
+    key: "site",
+    to: TEST_CITY,
+    at: 110,
+    body: {
+      kind: "garden",
+      root: "home",
+      pages: ["home"],
+      style: { theme: "paper", font: "song", colors: { bg: "#faf6ee", ink: "#1d1b18", accent: "#8c3b2b" } },
+    },
+  });
+
+  device.seed(lowContrast, { type: "garden/name", key: "lowcontrast", to: TEST_CITY, body: {} });
+  device.seed(lowContrast, {
+    type: "site/index",
+    key: "site",
+    to: TEST_CITY,
+    body: {
+      kind: "static",
+      files: { "/index.html": homeFile },
+      coverSnap: { bg: "#ffffff", ink: "#fefefe", accent: "#fffffe", headline: "Low Contrast" },
+    },
+  });
+
+  const photoStored = await device.ctx.files.put(TINY_PNG, "image/png");
+  const companionRef = `${lin}~trail-photo`;
+  const companionToken = toHex(sha256(utf8(companionRef)));
+  device.seed(lin, {
+    type: "arc/file",
+    key: "trail-photo",
+    to: TEST_CITY,
+    body: {
+      kind: "image",
+      title: "Trail",
+      w: 1,
+      h: 1,
+      file: {
+        cid: photoStored.cid,
+        type: "image/png",
+        size: photoStored.size,
+        ...(photoStored.ref ? { blob: photoStored.ref } : {}),
+      },
+    },
+  });
+
+  const putManuscript = async (payload: Record<string, unknown>) => {
+    const bytes = utf8(JSON.stringify(payload));
+    const stored = await device.ctx.files.put(bytes, "application/json");
+    return { cid: stored.cid, size: stored.size, ref: stored.ref };
+  };
+
+  const walkEnMs = await putManuscript({
+    lang: "en",
+    title: "Walking Home",
+    lead: "Evening walk notes.",
+    sections: [
+      {
+        title: "Mountain Ridge",
+        slide: 0,
+        t: 0,
+        paragraphs: [
+          {
+            t: 0,
+            kind: "sub",
+            text: "Before Sunset",
+          },
+          {
+            t: 1,
+            text: "Read related archive and field guide.",
+            marks: [[0, 4]],
+            links: [
+              { start: 5, end: 20, href: "/@lin/articles" },
+              { start: 25, end: 36, href: "https://example.org/guide" },
+            ],
+          },
+          {
+            t: 2,
+            kind: "quote",
+            text: "Stone steps hold the warmth.",
+            cite: "Notebook IV",
+          },
+          {
+            t: 3,
+            kind: "point",
+            text: "First lantern",
+          },
+          {
+            t: 4,
+            kind: "point",
+            text: "Cedar bridge",
+          },
+          {
+            t: 5,
+            kind: "step",
+            text: "Pack water",
+          },
+          {
+            t: 6,
+            kind: "step",
+            text: "Leave before dusk",
+          },
+          {
+            t: 7,
+            kind: "figure",
+            photo: companionToken,
+            text: "Trail",
+          },
+          {
+            t: 8,
+            kind: "figure",
+            photo: photoStored.cid,
+            text: "",
+          },
+        ],
+      },
+    ],
+  });
+  const walkZhMs = await putManuscript({
+    lang: "zh-Hans",
+    title: "山中归途",
+    lead: "山行随笔。",
+    sections: [{ title: "山脊", slide: 0, t: 0, paragraphs: [{ t: 0, text: "暮色四合。" }] }],
+  });
+
+  const ts2026 = Date.UTC(2026, 4, 15, 10, 0, 0);
+  const ts2025 = Date.UTC(2025, 10, 2, 9, 0, 0);
+
+  device.seed(lin, {
+    type: "arc/article",
+    key: "walking-home:en",
+    to: TEST_CITY,
+    at: ts2026,
+    body: {
+      kind: "article",
+      work: "walking-home",
+      title: "Walking Home",
+      about: "Evening walk notes.",
+      from: [companionRef],
+      lang: "en",
+      file: walkEnMs.cid,
+      size: walkEnMs.size,
+      ...(walkEnMs.ref ? { blob: walkEnMs.ref } : {}),
+      creator: [{ did: lin, name: "Lin", roleName: "Author" }],
+    },
+  });
+  device.seed(lin, {
+    type: "arc/article",
+    key: "walking-home:zh-Hans",
+    to: TEST_CITY,
+    at: ts2026 + 3_600_000,
+    body: {
+      kind: "article",
+      work: "walking-home",
+      title: "山中归途",
+      about: "山行随笔。",
+      from: [companionRef],
+      lang: "zh-Hans",
+      file: walkZhMs.cid,
+      size: walkZhMs.size,
+      ...(walkZhMs.ref ? { blob: walkZhMs.ref } : {}),
+      creator: [{ did: lin, name: "Lin", roleName: "Author" }],
+    },
+  });
+
+  const coMs = await putManuscript({
+    lang: "en",
+    title: "Two Voices",
+    lead: "Joint reflection.",
+    sections: [{ slide: 0, t: 0, paragraphs: [{ t: 0, text: "Written together." }] }],
+  });
+  device.seed(lin, {
+    type: "arc/article",
+    key: "two-voices:en",
+    to: TEST_CITY,
+    at: ts2026 - 86_400_000,
+    body: {
+      kind: "article",
+      work: "two-voices",
+      title: "Two Voices",
+      about: "Joint reflection.",
+      lang: "en",
+      file: coMs.cid,
+      size: coMs.size,
+      ...(coMs.ref ? { blob: coMs.ref } : {}),
+      creator: [
+        { did: lin, name: "Lin", roleName: "Author" },
+        { did: mei, name: "Mei", roleName: "Author" },
+      ],
+    },
+  });
+
+  for (let i = 1; i <= 23; i++) {
+    const ms = await putManuscript({
+      lang: "en",
+      title: `Archive Dispatch ${i}`,
+      lead: `Summary ${i}.`,
+      sections: [{ slide: 0, t: 0, paragraphs: [{ t: 0, text: `Body ${i}.` }] }],
+    });
+    device.seed(lin, {
+      type: "arc/article",
+      key: `dispatch-${i}:en`,
+      to: TEST_CITY,
+      at: ts2025 - i * 86_400_000,
+      body: {
+        kind: "article",
+        work: `dispatch-${i}`,
+        title: `Archive Dispatch ${i}`,
+        about: `Summary ${i}.`,
+        lang: "en",
+        file: ms.cid,
+        size: ms.size,
+        ...(ms.ref ? { blob: ms.ref } : {}),
+        creator: [{ did: lin, name: "Lin", roleName: "Author" }],
+      },
+    });
+  }
+
+  const meiMs = await putManuscript({
+    lang: "en",
+    title: "Moss & Mist",
+    lead: "Highland flora.",
+    sections: [{ slide: 0, t: 0, paragraphs: [{ t: 0, text: "Ferns after rain." }] }],
+  });
+  device.seed(mei, {
+    type: "arc/article",
+    key: "moss-mist:en",
+    to: TEST_CITY,
+    at: ts2026,
+    body: {
+      kind: "article",
+      work: "moss-mist",
+      title: "Moss & Mist",
+      about: "Highland flora.",
+      lang: "en",
+      file: meiMs.cid,
+      size: meiMs.size,
+      ...(meiMs.ref ? { blob: meiMs.ref } : {}),
+      creator: [{ did: mei, name: "Mei", roleName: "Author" }],
+    },
+  });
+
+  const lowMs = await putManuscript({
+    lang: "en",
+    title: "Readable Fallback",
+    lead: "Contrast guard.",
+    sections: [{ slide: 0, t: 0, paragraphs: [{ t: 0, text: "Always legible." }] }],
+  });
+  device.seed(lowContrast, {
+    type: "arc/article",
+    key: "readable-fallback:en",
+    to: TEST_CITY,
+    at: ts2026,
+    body: {
+      kind: "article",
+      work: "readable-fallback",
+      title: "Readable Fallback",
+      about: "Contrast guard.",
+      lang: "en",
+      file: lowMs.cid,
+      size: lowMs.size,
+      ...(lowMs.ref ? { blob: lowMs.ref } : {}),
+      creator: [{ did: lowContrast, name: "Low Contrast", roleName: "Author" }],
+    },
+  });
+
+  await device.settle();
+  const { root, frame } = await mountGardenReader(model);
+
+  const walkCode = toHex(sha256(utf8("work:walking-home"))).slice(0, 10);
+  const coCode = toHex(sha256(utf8("work:two-voices"))).slice(0, 10);
+  const meiCode = toHex(sha256(utf8("work:moss-mist"))).slice(0, 10);
+  const walkPath = `/@lin/articles/walking-home-${walkCode}`;
+  const coPath = `/archive/b/two-voices-${coCode}`;
+  const meiPath = `/@mei/articles/moss-mist-${meiCode}`;
+
+  act(() => root.layout.go("/@lin/articles"));
+  await vi.waitFor(() => expect(frame.box.querySelector(`a[href="${walkPath}"]`)).not.toBeNull(), { timeout: 5000 });
+
+  const pageEl = frame.box.querySelector<HTMLElement>(".dr-read-page");
+  expect(pageEl).not.toBeNull();
+  expect(pageEl?.style.getPropertyValue("--c-bg")).toBe("#102028");
+  expect(pageEl?.style.getPropertyValue("--c-ink")).toBe("#f2f5f3");
+  expect(pageEl?.style.getPropertyValue("--c-accent")).toBe("#e2a856");
+  expect(frame.box.querySelector("dialog[open], .gh-shell")).toBeNull();
+  expect(frame.box.querySelector('a[href="/@lin"]')?.textContent).toContain("Lin Studio");
+  expect(frame.box.querySelector('a[href="/@lin/feed.xml?scope=articles"]')).not.toBeNull();
+
+  const walkLinks = frame.box.querySelectorAll(`a[href^="${walkPath}"]`);
+  expect(walkLinks).toHaveLength(1);
+  expect(frame.box.querySelector(`a[href="${coPath}"]`)?.textContent).toContain("Two Voices");
+  expect(frame.box.textContent).toContain("2026");
+  expect(frame.box.textContent).toContain("2025");
+
+  const page1Rows = frame.box.querySelectorAll("[data-publication-row]");
+  expect(page1Rows).toHaveLength(20);
+  const nextBtn = frame.box.querySelector<HTMLButtonElement>("[data-publication-next]");
+  expect(nextBtn).not.toBeNull();
+  await act(async () => nextBtn?.click());
+  await vi.waitFor(() => expect(frame.box.querySelectorAll("[data-publication-row]")).toHaveLength(5));
+  const prevBtn = frame.box.querySelector<HTMLButtonElement>("[data-publication-prev]");
+  await act(async () => prevBtn?.click());
+  await vi.waitFor(() => expect(frame.box.querySelectorAll("[data-publication-row]")).toHaveLength(20));
+
+  const targetLink = frame.box.querySelector<HTMLAnchorElement>(`a[href="${walkPath}"]`);
+  if (!targetLink || !pageEl) throw new Error("Missing target article link");
+  targetLink.focus();
+  pageEl.scrollTop = 420;
+  pageEl.dispatchEvent(new Event("scroll"));
+  await act(async () => targetLink.click());
+
+  await vi.waitFor(() => expect(root.layout.panelInfo.getSnapshot().path).toBe(walkPath));
+  await vi.waitFor(() => expect(frame.box.querySelector("article h1")?.textContent).toBe("Walking Home"));
+
+  expect(frame.box.querySelector('a[href="/@lin"]')?.textContent).toContain("Lin Studio");
+  expect(frame.box.querySelector('a[href="/@lin/articles"]')).not.toBeNull();
+  expect(frame.box.querySelector("article")?.textContent).toContain("Evening walk notes.");
+  expect(frame.box.querySelector("article")?.textContent).toContain("Lin");
+  expect(frame.box.querySelector("article time")).not.toBeNull();
+  expect(frame.box.querySelector("article h2")?.textContent).toBe("Mountain Ridge");
+  expect(frame.box.querySelector("article h3")?.textContent).toBe("Before Sunset");
+  expect(frame.box.querySelector("article strong")?.textContent).toBe("Read");
+  expect(frame.box.querySelector('article a[href="/@lin/articles"]')?.textContent).toBe("related archive");
+  expect(frame.box.querySelector('article a[href="https://example.org/guide"]')?.textContent).toBe("field guide");
+  expect(frame.box.querySelector("article blockquote")?.textContent).toContain("Stone steps hold the warmth.");
+  expect(frame.box.querySelector("article blockquote cite")?.textContent).toBe("Notebook IV");
+  expect(frame.box.querySelectorAll("article ul li")).toHaveLength(2);
+  expect(frame.box.querySelectorAll("article ol li")).toHaveLength(2);
+  const figures = [...frame.box.querySelectorAll("article figure")];
+  expect(figures).toHaveLength(2);
+  expect(figures[0]?.querySelector("img")?.getAttribute("alt")).toBe("Trail");
+  expect(figures[0]?.querySelector("figcaption")?.textContent).toBe("Trail");
+  expect(figures[1]?.querySelector("figcaption")).toBeNull();
+  expect(frame.box.querySelector('footer a[href="/@lin/feed.xml?scope=articles"]')).not.toBeNull();
+
+  const copied: string[] = [];
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText: async (txt: string) => void copied.push(txt) },
+  });
+  const copyBtn = frame.box.querySelector<HTMLButtonElement>("[data-copy-article-link]");
+  expect(copyBtn).not.toBeNull();
+  await act(async () => copyBtn?.click());
+  expect(copied.at(-1)).toContain(walkPath);
+  expect(copied.at(-1)).not.toContain("?article=");
+
+  const zhLink = frame.box.querySelector<HTMLAnchorElement>(`a[href="${walkPath}?article=zh-Hans"]`);
+  expect(zhLink).not.toBeNull();
+  expect(zhLink?.hasAttribute("data-replace")).toBe(true);
+  await act(async () => zhLink?.click());
+  await vi.waitFor(() => expect(frame.box.querySelector("article h1")?.textContent).toBe("山中归途"));
+  expect(root.layout.panelInfo.getSnapshot().search).toBe("?article=zh-Hans");
+
+  await act(async () => copyBtn?.click());
+  expect(copied.at(-1)).toContain(`${walkPath}?article=zh-Hans`);
+
+  act(() => root.layout.go(`${walkPath}?article=en`, { replace: true }));
+  await vi.waitFor(() => expect(root.layout.panelInfo.getSnapshot().search).toBe(""));
+  expect(frame.box.querySelector("article h1")?.textContent).toBe("Walking Home");
+
+  await act(async () => {
+    history.replaceState({ y: 0 }, "", "/@lin/articles");
+    window.dispatchEvent(new PopStateEvent("popstate", { state: { y: 0 } }));
+  });
+  await vi.waitFor(() => expect(root.layout.panelInfo.getSnapshot().path).toBe("/@lin/articles"));
+  await vi.waitFor(() => expect(frame.box.querySelector<HTMLElement>(".dr-read-page")?.scrollTop).toBe(420));
+  await vi.waitFor(() => expect(document.activeElement?.getAttribute("href")).toBe(walkPath));
+
+  act(() => root.layout.go(meiPath));
+  await vi.waitFor(() => expect(frame.box.querySelector("article h1")?.textContent).toBe("Moss & Mist"));
+  const meiPageEl = frame.box.querySelector<HTMLElement>(".dr-read-page");
+  expect(meiPageEl?.style.getPropertyValue("--c-bg")).toBe("#faf6ee");
+  expect(meiPageEl?.style.getPropertyValue("--c-ink")).toBe("#1d1b18");
+  expect(meiPageEl?.style.getPropertyValue("--c-accent")).toBe("#8c3b2b");
+
+  act(() => root.layout.go("/@lowcontrast/articles"));
+  await vi.waitFor(() => expect(frame.box.textContent).toContain("Readable Fallback"));
+  const lowPageEl = frame.box.querySelector<HTMLElement>(".dr-read-page");
+  expect(lowPageEl?.style.getPropertyValue("--c-ink")).not.toBe("#fefefe");
+});
+
+test("G2 client path conflict protection preserves custom static and native /articles routes, renders unavailable states for missing/withdrawn/Recap/closed/wrong-author slugs, and reads O(1) manuscript blobs across 100 articles", async () => {
+  await applyLanguages(["en"]);
+  history.replaceState(null, "", "/");
+  const lin = "did:web:lin-perf.example";
+  const conflictStatic = "did:web:conflict-static.example";
+  const conflictNative = "did:web:conflict-native.example";
+  const nosite = "did:web:nosite.example";
+  const device = start(gardenPlugin, {
+    city: TEST_CITY,
+    residents: [lin, conflictStatic, conflictNative, nosite],
+    offline: true,
+    hangHost: true,
+  });
+  activeDevice = device;
+  const model = device.model<GardenModel>("garden");
+
+  const homeHtml = await device.ctx.files.put(utf8("<!doctype html><h1>Home</h1>"), "text/html");
+  const homeFile = { hash: homeHtml.cid, mime: "text/html", size: homeHtml.size, ...(homeHtml.ref ? { blob: homeHtml.ref } : {}) };
+
+  device.seed(lin, { type: "garden/name", key: "lin", to: TEST_CITY, body: {} });
+  device.seed(lin, { type: "site/card", key: "card", to: TEST_CITY, body: { name: "Lin", bio: "Writer.", links: [] } });
+  device.seed(lin, { type: "site/index", key: "site", to: TEST_CITY, body: { kind: "static", files: { "/index.html": homeFile } } });
+
+  device.seed(conflictStatic, { type: "garden/name", key: "staticcustom", to: TEST_CITY, body: {} });
+  device.seed(conflictStatic, {
+    type: "site/index",
+    key: "site",
+    to: TEST_CITY,
+    body: {
+      kind: "static",
+      files: {
+        "/index.html": homeFile,
+        "/articles.html": homeFile,
+        "/articles/custom-piece.html": homeFile,
+      },
+    },
+  });
+
+  device.seed(conflictNative, { type: "garden/name", key: "nativecustom", to: TEST_CITY, body: {} });
+  device.seed(conflictNative, {
+    type: "site/page",
+    key: "home",
+    to: TEST_CITY,
+    at: 10,
+    body: { home: true, title: "Home", text: "Native root." },
+  });
+  device.seed(conflictNative, {
+    type: "site/page",
+    key: "articles",
+    to: TEST_CITY,
+    at: 20,
+    body: { title: "Custom Native Articles", text: "Handcrafted native articles page." },
+  });
+  device.seed(conflictNative, {
+    type: "site/index",
+    key: "site",
+    to: TEST_CITY,
+    at: 30,
+    body: { kind: "garden", root: "home", pages: ["home", "articles"] },
+  });
+
+  device.seed(nosite, { type: "garden/name", key: "nosite", to: TEST_CITY, body: {} });
+
+  const manuscriptCids = new Set<string>();
+  const putMs = async (title: string) => {
+    const stored = await device.ctx.files.put(
+      utf8(JSON.stringify({ lang: "en", title, sections: [{ slide: 0, t: 0, paragraphs: [{ t: 0, text: `${title} body.` }] }] })),
+      "application/json",
+    );
+    manuscriptCids.add(stored.cid);
+    return stored;
+  };
+
+  for (let i = 1; i <= 100; i++) {
+    const ms = await putMs(`Hundred Series ${i}`);
+    device.seed(lin, {
+      type: "arc/article",
+      key: `hundred-${i}:en`,
+      to: TEST_CITY,
+      at: 1_750_000_000_000 + i * 1000,
+      body: {
+        kind: "article",
+        work: `hundred-${i}`,
+        title: `Hundred Series ${i}`,
+        about: `Excerpt ${i}.`,
+        lang: "en",
+        file: ms.cid,
+        size: ms.size,
+        ...(ms.ref ? { blob: ms.ref } : {}),
+        creator: [{ did: lin, name: "Lin", roleName: "Author" }],
+      },
+    });
+  }
+
+  const hiddenMs = await putMs("Withdrawn Story");
+  device.seed(lin, {
+    type: "arc/article",
+    key: "withdrawn-story:en",
+    to: TEST_CITY,
+    at: 1_750_100_000_000,
+    body: {
+      kind: "article",
+      work: "withdrawn-story",
+      title: "Withdrawn Story",
+      lang: "en",
+      file: hiddenMs.cid,
+      size: hiddenMs.size,
+      ...(hiddenMs.ref ? { blob: hiddenMs.ref } : {}),
+      creator: [{ did: lin, name: "Lin", roleName: "Author" }],
+    },
+  });
+  device.seed(lin, {
+    type: "arc/mark",
+    key: `${lin}~withdrawn-story:en`,
+    to: TEST_CITY,
+    at: 1_750_100_005_000,
+    body: { to: "hide" },
+  });
+
+  const recapMs = await putMs("Panel Recap");
+  device.seed(lin, {
+    type: "ev/event",
+    key: "panel",
+    to: TEST_CITY,
+    at: 1_750_000_000_000,
+    body: { title: "Panel", start: 1_750_000_000_000, end: 1_750_003_600_000, place: "Room A", about: "" },
+  });
+  device.seed(lin, {
+    type: "arc/article",
+    key: "panel-recap:en",
+    to: TEST_CITY,
+    at: 1_750_100_010_000,
+    body: {
+      kind: "recap",
+      event: `${lin}~panel`,
+      title: "Panel Recap",
+      lang: "en",
+      file: recapMs.cid,
+      size: recapMs.size,
+      ...(recapMs.ref ? { blob: recapMs.ref } : {}),
+      creator: [{ did: lin, name: "Lin", roleName: "Speaker" }],
+    },
+  });
+
+  await device.settle();
+
+  let manuscriptReads = 0;
+  const origRead = device.ctx.files.read.bind(device.ctx.files);
+  vi.spyOn(device.ctx.files, "read").mockImplementation(async (cid: string) => {
+    if (manuscriptCids.has(cid)) manuscriptReads += 1;
+    return origRead(cid);
+  });
+
+  const { root, frame } = await mountGardenReader(model);
+
+  act(() => root.layout.go("/@staticcustom/articles"));
+  await vi.waitFor(() =>
+    expect(frame.box.querySelector("iframe.dr-plot-frame")?.getAttribute("src")).toContain("/site/staticcustom/articles"),
+  );
+  act(() => root.layout.go("/@staticcustom/articles/custom-piece"));
+  await vi.waitFor(() =>
+    expect(frame.box.querySelector("iframe.dr-plot-frame")?.getAttribute("src")).toContain("/site/staticcustom/articles/custom-piece"),
+  );
+
+  act(() => root.layout.go("/@nativecustom/articles"));
+  await vi.waitFor(() => expect(frame.box.querySelector(".dr-article")?.textContent).toContain("Handcrafted native articles page."));
+
+  manuscriptReads = 0;
+  const target42Code = toHex(sha256(utf8("work:hundred-42"))).slice(0, 10);
+  const target42Path = `/@lin/articles/hundred-42-${target42Code}`;
+  act(() => root.layout.go("/@lin/articles"));
+  await vi.waitFor(() => expect(frame.box.textContent).toContain("Hundred Series 100"));
+  expect(manuscriptReads).toBe(0);
+
+  manuscriptReads = 0;
+  act(() => root.layout.go(target42Path));
+  await vi.waitFor(() => expect(frame.box.querySelector("article h1")?.textContent).toBe("Hundred Series 42"));
+  expect(manuscriptReads).toBe(1);
+
+  const withdrawnCode = toHex(sha256(utf8("work:withdrawn-story"))).slice(0, 10);
+  for (const invalidPath of [
+    "/@lin/articles/does-not-exist",
+    `/@lin/articles/withdrawn-story-${withdrawnCode}`,
+    `/@nativecustom/articles/hundred-42-${target42Code}`,
+    "/@nosite/articles",
+    `/@nosite/articles/hundred-42-${target42Code}`,
+  ]) {
+    act(() => root.layout.go(invalidPath));
+    await vi.waitFor(() => expect(frame.box.querySelector(".dr-none")).not.toBeNull());
+    expect(frame.box.querySelector("iframe.dr-plot-frame")).toBeNull();
+    expect(frame.box.textContent).not.toContain("Native root.");
+  }
+
+  device.seed(lin, { type: "site/index", key: "site", to: TEST_CITY, at: 1_900_000_000_000, body: { off: true } });
+  await device.settle();
+  act(() => root.layout.go(target42Path));
+  await vi.waitFor(() => expect(frame.box.querySelector(".dr-none")).not.toBeNull());
+  expect(frame.box.querySelector("article h1")).toBeNull();
+  void unwrapOutcome;
+  void ({} as Draft);
 });

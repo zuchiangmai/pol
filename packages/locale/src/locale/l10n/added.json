@@ -11298,6 +11298,33 @@
   ],
   "garden": [
     {
+      "s": "Article unavailable."
+    },
+    {
+      "s": "Subscribe"
+    },
+    {
+      "s": "No articles yet."
+    },
+    {
+      "s": "Previous"
+    },
+    {
+      "s": "Page {current} of {total}"
+    },
+    {
+      "s": "Next"
+    },
+    {
+      "s": "All articles"
+    },
+    {
+      "s": "Copy link"
+    },
+    {
+      "s": "More articles"
+    },
+    {
       "s": "我的花园",
       "en": "My Garden"
     },

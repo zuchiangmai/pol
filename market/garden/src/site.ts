@@ -769,6 +769,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       const coverSnap = head.body.coverSnap;
       const styleDna = head.body.styleDna;
       if (kind === "static") {
+        const staticPaths = Object.keys(head.body.files ?? {}).map((k) => (k.startsWith("/") ? k : `/${k}`));
         out.push({
           owner,
           handle: authorHandle,
@@ -784,6 +785,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
           ...(coverFocal ? { coverFocal } : {}),
           ...(coverSnap ? { coverSnap } : {}),
           ...(styleDna ? { styleDna } : {}),
+          ...(staticPaths.length > 0 ? { staticPaths } : {}),
         });
         continue;
       }
@@ -1850,8 +1852,22 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   const openFromOwner = (owner: string, lower: string, versionId?: string): Opened => {
     const p = personOf(owner);
     const chosen = versionId ? p.indexes.find((i) => i.cid === versionId) : headOf(p);
-    if (chosen && !chosen.body.off && chosen.body.kind === "static")
-      return { owner, site: null, upload: { src: `/.well-known/pol-garden/site/${encodeURIComponent(lower)}/`, name: cardName(p) } };
+    if (chosen && !chosen.body.off && chosen.body.kind === "static") {
+      const paths = Object.keys(chosen.body.files ?? {}).map((k) => (k.startsWith("/") ? k : `/${k}`));
+      const bio = p.card?.body.bio?.trim();
+      return {
+        owner,
+        site: null,
+        upload: {
+          src: `/.well-known/pol-garden/site/${encodeURIComponent(lower)}/`,
+          name: cardName(p),
+          ...(bio ? { bio } : {}),
+          ...(paths.length > 0 ? { paths } : {}),
+          ...(chosen.body.coverSnap ? { coverSnap: chosen.body.coverSnap } : {}),
+          ...(chosen.body.styleDna ? { styleDna: chosen.body.styleDna } : {}),
+        },
+      };
+    }
     return { owner, site: chosen ? versionOf(p, owner, chosen) : null };
   };
 
@@ -2125,6 +2141,8 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   return {
     sources: { draft: drafts, studio: studios, garden, guide, creditRevision: credits.revision },
     watchPortfolio: credits.watchPortfolio,
+    readPublicationDirectory: credits.readPublicationDirectory,
+    readPublicationArticle: credits.readPublicationArticle,
     commands,
     async change(fn, key) {
       change(fn, key);

@@ -143,6 +143,7 @@ export interface Preview {
 interface GardenPreviewExtra {
   readonly creditedWorks?: readonly CreditedWorkSummary[];
   readonly gardenPages?: readonly { readonly title: string; readonly text: string }[];
+  readonly nativePage?: { readonly segment: string; readonly title: string; readonly text: string };
 }
 
 function canonicalSubpathOf(leaf: string | undefined, files: Record<string, unknown>): string {
@@ -177,7 +178,8 @@ export async function gardenPreview(
   const snap = map(index.coverSnap) ? index.coverSnap : {};
   const home = "/index.html";
   const leaf = index.kind === "static" ? sitePath(files, path) : undefined;
-  if (path !== "/" && !leaf) return undefined;
+  const nativePage = index.kind === "garden" && path !== "/" ? extra?.nativePage : undefined;
+  if (path !== "/" && !leaf && !nativePage) return undefined;
   const collect = async (file: string) => {
     const bytes = await read(files[file], MAX_HTML_BYTES, true);
     if (!bytes) return undefined;
@@ -187,8 +189,10 @@ export async function gardenPreview(
   const root = index.kind === "static" ? await collect(home) : undefined;
   const current = leaf && leaf !== home ? await collect(leaf) : root;
   const author = root?.author || text(card?.name, 100) || text(snap.headline, 100) || root?.heading || root?.title || `@${name}`;
-  const title = current?.title || author;
-  const description = current?.description || root?.description || text(snap.subline, 400) || text(card?.bio, 400);
+  const title = nativePage ? text(nativePage.title) || author : current?.title || author;
+  const description = nativePage
+    ? text(nativePage.text, 400) || text(snap.subline, 400) || text(card?.bio, 400)
+    : current?.description || root?.description || text(snap.subline, 400) || text(card?.bio, 400);
   const load = async (src: string | undefined, base = home) => {
     if (!src) return undefined;
     if (/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(src))
@@ -220,12 +224,16 @@ export async function gardenPreview(
         : undefined;
   const suffix = path.split("/").map(encodeURIComponent).join("/");
   const href = (kind: string, p: Picture) => `/.well-known/pol-garden/${kind}/${name}${suffix}?v=${p.version}`;
-  const canonicalPath = `/@${name}${canonicalSubpathOf(leaf, files)}`;
+  const canonicalPath = nativePage ? `/@${name}/${encodeURIComponent(nativePage.segment)}` : `/@${name}${canonicalSubpathOf(leaf, files)}`;
   const imagePath = image ? href("preview", image) : undefined;
 
   const bodyParts: string[] = [];
   const extracted = current?.seo;
-  if (extracted?.blocksHtml) {
+  if (nativePage) {
+    if (title) bodyParts.push(`<h1>${escapeHtml(title)}</h1>`);
+    const nativeBody = nativePage.text.replace(/\s+/g, " ").trim().slice(0, 4000);
+    if (nativeBody && nativeBody !== title) bodyParts.push(`<p>${escapeHtml(nativeBody)}</p>`);
+  } else if (extracted?.blocksHtml) {
     if (!extracted.hasH1 && title) bodyParts.push(`<h1>${escapeHtml(title)}</h1>`);
     bodyParts.push(extracted.blocksHtml);
   } else {

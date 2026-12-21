@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { Readable } from "node:stream";
 import {
   assignable,
+  canServeGardenArticlePath,
   GARDEN_REVOKE_TYPE,
   type GardenSiteRouteInfo,
   inspectGardenSiteRoutes,
@@ -44,6 +45,7 @@ import {
   buildPublicIndex,
   buildPublicSitemapEntries,
   creditedWorksForDids,
+  gardenPublicationRoutePreview,
   isPublicPreviewRecordType,
   type PublicIndex,
   publicRoutePreview,
@@ -516,10 +518,17 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
 
   const gardenPageEntriesOf = (
     did: string,
+    index?: Record<string, unknown>,
   ): readonly { readonly key: string; readonly slug?: string; readonly title: string; readonly text: string }[] => {
     const c = city();
     const store = c === undefined ? undefined : storage.existing(did);
     if (!c || !store) return [];
+    const listedKeys = Array.isArray(index?.pages)
+      ? new Set([
+          ...index.pages.filter((k): k is string => typeof k === "string" && k.trim() !== ""),
+          ...(typeof index.root === "string" && index.root.trim() !== "" ? [index.root] : []),
+        ])
+      : undefined;
     const rev = revokedAt(did);
     const items: {
       readonly key: string;
@@ -531,6 +540,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     }[] = [];
     for (const { header } of store.select({ type: "site/page", to: c })) {
       if (header.by !== did || header.body === null) continue;
+      if (listedKeys && !listedKeys.has(header.key)) continue;
       const at = Number(header.at);
       if (rev !== undefined && at <= rev) continue;
       const top = resolvePath(store.atPath("site/page", header.key), storage.lookup).current[0];
@@ -545,15 +555,15 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     return items.map(({ key, slug, title, text }) => ({ key, ...(slug ? { slug } : {}), title, text }));
   };
 
-  const gardenPagesOf = (did: string): readonly { readonly title: string; readonly text: string }[] =>
-    gardenPageEntriesOf(did).map(({ title, text }) => ({ title, text }));
+  const gardenPagesOf = (did: string, index?: Record<string, unknown>): readonly { readonly title: string; readonly text: string }[] =>
+    gardenPageEntriesOf(did, index).map(({ title, text }) => ({ title, text }));
 
   const resolveGardenSite = (did: string): GardenSiteRouteInfo | undefined => {
     const canonical = resolvePersonDid(did);
     if (leftAt(canonical) !== undefined) return undefined;
     const h = nameOf(canonical) ?? nameOf(did);
     const index = siteRecord(canonical, "site");
-    const pages = index && index.kind !== "static" ? gardenPageEntriesOf(canonical) : undefined;
+    const pages = index && index.kind !== "static" ? gardenPageEntriesOf(canonical, index) : undefined;
     return inspectGardenSiteRoutes({
       did: canonical,
       handle: h,
@@ -665,7 +675,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       await blob.file.close();
     }
   };
-  const preview = async (path: string): Promise<Preview | undefined> => {
+  const preview = async (path: string, lang?: string): Promise<Preview | undefined> => {
     try {
       const [name = "", ...parts] = path.slice(2).split("/");
       const who = name.toLowerCase();
@@ -673,19 +683,63 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       const did = holder(who);
       if (!did) return undefined;
       const index = siteRecord(did, "site");
-      if (!index) return undefined;
+      if (!index || index.off === true || (index.kind !== "static" && index.kind !== "garden")) return undefined;
+      const decodedParts = parts.filter(Boolean).map(decodeURIComponent);
+      const subpath = decodedParts.length === 0 ? "/" : `/${decodedParts.join("/")}`;
+      const card = siteRecord(did, "card");
       const pubIdx = readPublicIndex();
-      const creditedWorks = pubIdx ? await creditedWorksForDids(pubIdx, equivalentDidsOf(did), readBlobBytes, manuscriptCache) : [];
-      const gardenPages = index.kind === "garden" ? gardenPagesOf(resolvePersonDid(did)) : [];
-      return await gardenPreview(
-        who,
-        `/${parts.map(decodeURIComponent).join("/")}`,
-        index,
-        siteRecord(did, "card"),
-        ctx.cities.site(),
-        readPreviewFile,
-        { creditedWorks, gardenPages },
-      );
+      const canonicalDid = resolvePersonDid(did);
+      const staticFiles = index.kind === "static" && isMap(index.files) ? index.files : undefined;
+      const staticLeaf = staticFiles ? sitePath(staticFiles, subpath) : undefined;
+      const nativeEntries = index.kind === "garden" ? gardenPageEntriesOf(canonicalDid, index) : [];
+      const nativeSubpage =
+        index.kind === "garden" && decodedParts.length === 1
+          ? nativeEntries.find((p) => p.key === decodedParts[0] || p.slug === decodedParts[0])
+          : undefined;
+
+      if (subpath === "/" || staticLeaf !== undefined || nativeSubpage !== undefined) {
+        const creditedWorks =
+          subpath === "/" && pubIdx ? await creditedWorksForDids(pubIdx, equivalentDidsOf(did), readBlobBytes, manuscriptCache) : [];
+        const gardenPages = index.kind === "garden" && subpath === "/" ? nativeEntries.map(({ title, text }) => ({ title, text })) : [];
+        return await gardenPreview(who, subpath, index, card, ctx.cities.site(), readPreviewFile, {
+          creditedWorks,
+          gardenPages,
+          ...(nativeSubpage && decodedParts[0]
+            ? { nativePage: { segment: decodedParts[0], title: nativeSubpage.title, text: nativeSubpage.text } }
+            : {}),
+        });
+      }
+
+      if (decodedParts[0] === "articles" && (decodedParts.length === 1 || decodedParts.length === 2) && pubIdx) {
+        const slug = decodedParts[1];
+        const siteRoute = resolveGardenSite(did);
+        if (!canServeGardenArticlePath(siteRoute, slug)) return undefined;
+        const rootPreview = await gardenPreview(who, "/", index, card, ctx.cities.site(), readPreviewFile);
+        const snap = isMap(index.coverSnap) ? index.coverSnap : undefined;
+        const authorName =
+          rootPreview?.page.author ||
+          (typeof card?.name === "string" && card.name.trim() ? card.name.trim() : "") ||
+          (typeof snap?.headline === "string" && snap.headline.trim() ? snap.headline.trim() : "") ||
+          `@${who}`;
+        const siteDescription =
+          rootPreview?.page.description ||
+          (typeof card?.bio === "string" && card.bio.trim() ? card.bio.trim() : "") ||
+          (typeof snap?.subline === "string" && snap.subline.trim() ? snap.subline.trim() : "");
+        return await gardenPublicationRoutePreview(pubIdx, readBlobBytes, {
+          handle: who,
+          ownerDids: equivalentDidsOf(did),
+          authorName,
+          siteDescription,
+          ...(rootPreview?.image ? { siteImage: rootPreview.image } : {}),
+          ...(rootPreview?.icon ? { siteIcon: rootPreview.icon } : {}),
+          ...(slug !== undefined ? { slug } : {}),
+          ...(lang ? { lang } : {}),
+          city: seoCityContext(),
+          cache: manuscriptCache,
+        });
+      }
+
+      return undefined;
     } catch {
       return undefined;
     }
@@ -706,7 +760,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
   };
   ctx.on(
     "head/preview",
-    async (path, options) => (path.startsWith("/@") ? await preview(path) : await publicPreview(path, options?.lang))?.page,
+    async (path, options) => (path.startsWith("/@") ? await preview(path, options?.lang) : await publicPreview(path, options?.lang))?.page,
   );
   ctx.on("head/sitemap", async () => {
     try {
@@ -727,7 +781,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     const pubIdx = readPublicIndex();
     const dids = equivalentDidsOf(did);
     const creditedWorks = pubIdx ? await creditedWorksForDids(pubIdx, dids, readBlobBytes, manuscriptCache) : [];
-    const gardenPages = index.kind === "garden" ? gardenPagesOf(resolvePersonDid(did)) : [];
+    const gardenPages = index.kind === "garden" ? gardenPagesOf(resolvePersonDid(did), index) : [];
     const rootPreview = await gardenPreview(who, "/", index, card, ctx.cities.site(), readPreviewFile, {
       creditedWorks,
       gardenPages,

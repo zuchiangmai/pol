@@ -1,14 +1,15 @@
-import { type Source, shortName } from "@pol/app-kit";
+import { canServeGardenArticlePath, inspectGardenSiteRoutes, type Source, shortName } from "@pol/app-kit";
 import type { EntryProps, RenderSlotOf } from "@pol/ui";
 import { Icon } from "@pol/ui-kit/figures";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
-import type { Garden, Opened, Published } from "../model.ts";
+import type { Garden, Opened, Published, ReadPublicationArticle, ReadPublicationDirectory } from "../model.ts";
 import type { WatchPortfolio } from "../portfolio.ts";
 import { Credits, type LoadCredits, usePublicCredits } from "./credits.tsx";
 import { pageOf } from "./lib/blocks.ts";
 import { usePortfolioFrame } from "./portfolio-frame.ts";
+import { PublicationView } from "./publication.tsx";
 import { Crumbs, Sign, type SiteCtx, SitePage, styleProps } from "./site.tsx";
 import type { T } from "./store.ts";
 import { PLOT_SANDBOX } from "./studio.tsx";
@@ -23,8 +24,12 @@ export interface ReadFace {
   };
   readonly credits: LoadCredits;
   readonly watchPortfolio: WatchPortfolio;
+  readonly readPublicationDirectory?: ReadPublicationDirectory;
+  readonly readPublicationArticle?: ReadPublicationArticle;
+  readonly copyLink?: (path: string) => Promise<void>;
   open(name: string, versionId?: string): Promise<Opened>;
   readonly versionParam?: () => string;
+  readonly articleParam?: () => string;
   readonly replace?: (address: string) => void;
 }
 
@@ -67,12 +72,16 @@ interface ReadProps {
   readonly sub: string;
   readonly credits?: LoadCredits;
   readonly watchPortfolio?: WatchPortfolio;
+  readonly readPublicationDirectory?: ReadPublicationDirectory;
+  readonly readPublicationArticle?: ReadPublicationArticle;
+  readonly copyLink?: (path: string) => Promise<void>;
   readonly useCreditRevision?: <R>(selector: (n: number) => R) => R;
   open(name: string, versionId?: string): Promise<Opened>;
   readonly useFile: (cid: string, type: string) => string | undefined;
   readonly useGarden?: <R>(selector: (g: ReadGarden) => R) => R;
-  readonly usePanelInfo?: <R>(selector: (panel: { readonly from?: string | undefined }) => R) => R;
+  readonly usePanelInfo?: <R>(selector: (panel: { readonly from?: string | undefined; readonly search?: string | undefined }) => R) => R;
   readonly versionParam?: () => string;
+  readonly articleParam?: () => string;
   readonly replace?: (address: string) => void;
   readonly go?: (path: string) => void;
   readonly renderSlot?: RenderSlotOf<"garden.card" | "garden.attend"> | (() => ReactNode) | object;
@@ -81,7 +90,8 @@ interface ReadProps {
 
 const NO_PEOPLE: Garden["people"] = new Map();
 const useNoGarden = <R,>(selector: (g: ReadGarden) => R): R => selector({ exhibits: [], me: "", read: true, people: NO_PEOPLE });
-const useNoPanel = <R,>(selector: (panel: { readonly from?: string | undefined }) => R): R => selector({});
+const useNoPanel = <R,>(selector: (panel: { readonly from?: string | undefined; readonly search?: string | undefined }) => R): R =>
+  selector({});
 const useNoRevision = <R,>(selector: (revision: number) => R): R => selector(0);
 
 export function ReadPage({
@@ -89,21 +99,32 @@ export function ReadPage({
   sub,
   credits,
   watchPortfolio,
+  readPublicationDirectory,
+  readPublicationArticle,
+  copyLink,
   useCreditRevision = useNoRevision,
   open,
   useFile,
   useGarden = useNoGarden,
   usePanelInfo = useNoPanel,
   versionParam,
+  articleParam,
   replace,
   go,
   renderSlot,
   t,
 }: ReadProps): ReactNode {
-  const [name = "", page = ""] = String(sub || "")
+  const [name = "", ...rawSubParts] = String(sub || "")
     .replace(/^@/, "")
     .split("/");
+  const subParts = rawSubParts.filter(Boolean);
+  const page = subParts.join("/");
   const versionId = versionParam ? versionParam() : "";
+  const panelSearch = usePanelInfo(({ search }) => search ?? "");
+  const requestedArticleLang = useMemo(() => {
+    if (panelSearch) return new URLSearchParams(panelSearch).get("article") ?? "";
+    return articleParam ? articleParam() : "";
+  }, [panelSearch, articleParam]);
   const fromHall = usePanelInfo(({ from }) => /^\/garden\/?(?:[?#]|$)/.test(from ?? ""));
   const exhibits = useGarden((g) => g.exhibits ?? []);
   const byDid = name.startsWith("did:") ? name : "";
@@ -116,7 +137,18 @@ export function ReadPage({
     const hit = exhibits.find((e) => e.handle.toLowerCase() === lower);
     if (!hit) return null;
     if (hit.kind === "static" && hit.uploadSrc) {
-      return { owner: hit.owner, site: null, upload: { src: hit.uploadSrc, name: hit.name } };
+      return {
+        owner: hit.owner,
+        site: null,
+        upload: {
+          src: hit.uploadSrc,
+          name: hit.name,
+          ...(hit.bio ? { bio: hit.bio } : {}),
+          ...(hit.staticPaths ? { paths: hit.staticPaths } : {}),
+          ...(hit.coverSnap ? { coverSnap: hit.coverSnap } : {}),
+          ...(hit.styleDna ? { styleDna: hit.styleDna } : {}),
+        },
+      };
     }
     if (hit.site) return { owner: hit.owner, site: hit.site };
     return null;
@@ -199,27 +231,70 @@ export function ReadPage({
     </div>
   );
 
-  if (!shown || (byDid && lead !== null) || (shown.owner && !shown.upload && !shown.site && profile.page === undefined))
-    return (
-      <div className="dr-read-page dr-read-frame">
-        <div className="dr-read">
-          <SectionSkeleton variant="reader" label={`@${name}`} />
-        </div>
+  const readerSkeleton = (): ReactNode => (
+    <div className="dr-read-page dr-read-frame">
+      <div className="dr-read">
+        <SectionSkeleton variant="reader" label={`@${name}`} />
       </div>
-    );
+    </div>
+  );
+
+  if (!shown || (byDid && lead !== null) || (!page && shown.owner && !shown.upload && !shown.site && profile.page === undefined))
+    return readerSkeleton();
   if (shown.error !== undefined) return fallback(t("Couldn’t connect."));
   if (!shown.owner) return fallback(t("Couldn’t find this garden."));
   const links =
     profile.page?.owner === shown.owner && profile.page.items.length > 0 ? (
       <Credits page={profile.page} more={profile.more} busy={profile.busy} go={go} t={t} />
     ) : null;
+  const isArticlesRoute = subParts[0] === "articles";
+  const ownerProfile = people.get(shown.owner);
   if (shown.upload) {
-    const rest = String(sub || "")
-      .replace(/^@/, "")
-      .split("/")
-      .slice(1)
-      .map(encodeURIComponent)
-      .join("/");
+    if (isArticlesRoute && !versionId) {
+      const staticSet = new Set((shown.upload.paths ?? []).map((p) => (p.startsWith("/") ? p : `/${p}`)));
+      const wantPath = `/${subParts.join("/")}`;
+      const ownsStaticSubpath = staticSet.has(wantPath) || staticSet.has(`${wantPath}.html`) || staticSet.has(`${wantPath}/index.html`);
+      if (!ownsStaticSubpath) {
+        if (subParts.length > 2) return fallback(t("Article unavailable."));
+        const filesMap = Object.fromEntries([...staticSet].map((p) => [p, {}]));
+        const routeInfo = inspectGardenSiteRoutes({
+          did: shown.owner,
+          handle: name,
+          index: { kind: "static", files: filesMap },
+        });
+        const articleSlug = subParts.length === 2 ? subParts[1] : undefined;
+        if (!canServeGardenArticlePath(routeInfo, articleSlug)) {
+          return fallback(t("Article unavailable."));
+        }
+        const siteTitle =
+          shown.upload.coverSnap?.headline?.trim() || shown.upload.name.trim() || ownerProfile?.card?.body.name?.trim() || `@${name}`;
+        const siteBio = shown.upload.bio?.trim() || ownerProfile?.card?.body.bio?.trim() || shown.upload.coverSnap?.subline?.trim() || "";
+        return (
+          <PublicationView
+            owner={shown.owner}
+            handle={name}
+            slug={articleSlug}
+            requestedLang={requestedArticleLang}
+            revision={revision}
+            site={null}
+            upload={shown.upload}
+            siteTitle={siteTitle}
+            siteBio={siteBio}
+            readPublicationDirectory={readPublicationDirectory}
+            readPublicationArticle={readPublicationArticle}
+            useFile={useFile}
+            copyLink={copyLink}
+            go={go}
+            replace={replace}
+            gardenReturn={gardenReturn}
+            renderUnavailable={fallback}
+            renderSkeleton={readerSkeleton}
+            t={t}
+          />
+        );
+      }
+    }
+    const rest = rawSubParts.map(encodeURIComponent).join("/");
     return (
       <div className="dr-read-page dr-plot">
         <AuthorFrame
@@ -253,6 +328,47 @@ export function ReadPage({
   }
   if (!site) return fallback(t("Nothing in this garden yet"));
   if (site.off) return fallback(t("Unpublished", { $ctx: "Read page: the owner has taken this site offline" }));
+  if (isArticlesRoute && !versionId) {
+    const nativeOwnsPage = subParts.length === 1 && Boolean(pageOf(site, subParts[0] ?? ""));
+    if (!nativeOwnsPage) {
+      if (subParts.length > 2) return fallback(t("Article unavailable."));
+      const routeInfo = inspectGardenSiteRoutes({
+        did: shown.owner,
+        handle: name,
+        index: { kind: "garden", root: site.root, pages: Object.keys(site.pages) },
+      });
+      const articleSlug = subParts.length === 2 ? subParts[1] : undefined;
+      if (!canServeGardenArticlePath(routeInfo, articleSlug)) {
+        return fallback(t("Article unavailable."));
+      }
+      const rootTitle = site.pages[site.root]?.title?.trim() ?? "";
+      const siteTitle = site.name.trim() || ownerProfile?.card?.body.name?.trim() || rootTitle || `@${name}`;
+      const siteBio = ownerProfile?.card?.body.bio?.trim() ?? "";
+      return (
+        <PublicationView
+          owner={shown.owner}
+          handle={name}
+          slug={articleSlug}
+          requestedLang={requestedArticleLang}
+          revision={revision}
+          site={site}
+          upload={undefined}
+          siteTitle={siteTitle}
+          siteBio={siteBio}
+          readPublicationDirectory={readPublicationDirectory}
+          readPublicationArticle={readPublicationArticle}
+          useFile={useFile}
+          copyLink={copyLink}
+          go={go}
+          replace={replace}
+          gardenReturn={gardenReturn}
+          renderUnavailable={fallback}
+          renderSkeleton={readerSkeleton}
+          t={t}
+        />
+      );
+    }
+  }
   return (
     <>
       <Site site={site} name={name} page={page} useFile={useFile} renderSlot={renderSlot} t={t} />

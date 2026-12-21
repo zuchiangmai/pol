@@ -985,6 +985,168 @@ test("personal /@handle and route preview pages keep their own head, never poiso
   expect(await navigate("/@ivanmorgunov")).toBe(cityShell);
 }, 15_000);
 
+test("top-level navigate passes .xml, .md, .txt, and feed.json straight through and preserves 404/410 HTML responses while offline and 5xx fall back to keptShell", async () => {
+  const origin = "https://zuchiangmai.com";
+  const listeners = new Map<string, (event: unknown) => void>();
+  const makeRes = (body: string, contentType: string, status = 200) => {
+    const res = new Response(body, { status, headers: { "content-type": contentType } });
+    Object.defineProperty(res, "url", { value: `${origin}/`, configurable: true });
+    return res;
+  };
+  const cityShell =
+    '<!doctype html><head><title>ZuChiangMai</title><meta property="og:site_name" content="ZuChiangMai"><link rel="canonical" href="https://zuchiangmai.com/"></head><body><main id="app"></main></body>';
+  const missingHtml =
+    '<!doctype html><head><title>ZuChiangMai</title><meta name="robots" content="noindex"><meta property="og:site_name" content="ZuChiangMai"></head><body><main id="app"></main></body>';
+  const goneHtml =
+    '<!doctype html><head><title>Gone</title><meta name="robots" content="noindex"></head><body><main id="app"></main></body>';
+
+  class SwRequest {
+    readonly url: string;
+    readonly method = "GET";
+    readonly mode: string;
+    readonly cache: RequestCache;
+    constructor(input: string, init?: { mode?: string; cache?: RequestCache }) {
+      this.url = new URL(input, origin).href;
+      this.mode = init?.mode ?? "cors";
+      this.cache = init?.cache ?? "default";
+    }
+  }
+  const stored = new Map<string, Response>([[`${origin}/`, makeRes(cityShell, "text/html; charset=utf-8")]]);
+  const href = (key: SwRequest | string) => new URL(typeof key === "string" ? key : key.url, origin).href;
+  const cache = {
+    add: async () => {},
+    match: async (key: SwRequest | string) => stored.get(href(key))?.clone(),
+    put: async (key: SwRequest | string, value: Response) => void stored.set(href(key), value),
+    keys: async () => [...stored.keys()].map((url) => ({ url })),
+    delete: async (key: SwRequest | string) => stored.delete(href(key)),
+  };
+  let offline = false;
+  runInNewContext(SOURCE, {
+    self: { location: { origin }, addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, listener) },
+    caches: { open: async () => cache },
+    fetch: async (input: SwRequest | string) => {
+      if (offline) throw new TypeError("offline");
+      const url = new URL(typeof input === "string" ? input : input.url, origin);
+      const withUrl = (res: Response) => {
+        Object.defineProperty(res, "url", { value: url.href, configurable: true });
+        return res;
+      };
+      if (url.pathname === "/precache.json") return withUrl(new Response("[]", { headers: { "content-type": "application/json" } }));
+      if (url.pathname === "/@lin/feed.xml") {
+        const title = url.searchParams.get("scope") === "articles" ? "Lin Articles" : "Lin";
+        return withUrl(
+          makeRes(`<feed xmlns="http://www.w3.org/2005/Atom"><title>${title}</title></feed>`, "application/atom+xml; charset=utf-8"),
+        );
+      }
+      if (url.pathname === "/@lin/feed.json") {
+        return withUrl(
+          makeRes(
+            `{"version":"https://jsonfeed.org/version/1.1","scope":"${url.searchParams.get("scope") ?? "all"}"}`,
+            "application/feed+json; charset=utf-8",
+          ),
+        );
+      }
+      if (url.pathname === "/sitemap.xml") {
+        return withUrl(makeRes("<urlset></urlset>", "application/xml; charset=utf-8"));
+      }
+      if (url.pathname === "/@lin/articles/walking-home-7a3c812fd0.md") {
+        return withUrl(makeRes("# Walking Home\n", "text/markdown; charset=utf-8"));
+      }
+      if (url.pathname === "/@lin/llms.txt") {
+        return withUrl(makeRes("# Lin (@lin)\n", "text/plain; charset=utf-8"));
+      }
+      if (url.pathname === "/@lin/articles/missing-slug" || url.pathname === "/events/missing-talk") {
+        return withUrl(makeRes(missingHtml, "text/html; charset=utf-8", 404));
+      }
+      if (url.pathname === "/@lin/articles/gone-slug") {
+        return withUrl(makeRes(goneHtml, "text/html; charset=utf-8", 410));
+      }
+      if (url.pathname === "/@lin/articles/upstream-down") {
+        return withUrl(makeRes("<html>503</html>", "text/html; charset=utf-8", 503));
+      }
+      return withUrl(makeRes(cityShell, "text/html; charset=utf-8"));
+    },
+    Request: SwRequest,
+    Response,
+    URL,
+    Promise,
+    Set,
+    Map,
+    Math,
+    setTimeout,
+    clearTimeout,
+  });
+
+  const navigateRes = async (path: string, reqCache: RequestCache = "default") => {
+    const waits: Promise<unknown>[] = [];
+    let result: Promise<Response> = Promise.resolve(Response.error());
+    listeners.get("fetch")?.({
+      request: new SwRequest(`${origin}${path}`, { mode: "navigate", cache: reqCache }),
+      respondWith: (value: Promise<Response>) => (result = value),
+      waitUntil: (work: Promise<unknown>) => waits.push(work),
+    });
+    const res = await result;
+    await Promise.all(waits);
+    return {
+      status: res.status,
+      contentType: res.headers.get("content-type"),
+      body: await res.text(),
+    };
+  };
+
+  expect(await navigateRes("/@lin/feed.xml")).toEqual({
+    status: 200,
+    contentType: "application/atom+xml; charset=utf-8",
+    body: '<feed xmlns="http://www.w3.org/2005/Atom"><title>Lin</title></feed>',
+  });
+  expect(await navigateRes("/@lin/feed.xml?scope=articles")).toEqual({
+    status: 200,
+    contentType: "application/atom+xml; charset=utf-8",
+    body: '<feed xmlns="http://www.w3.org/2005/Atom"><title>Lin Articles</title></feed>',
+  });
+  expect(await navigateRes("/@lin/feed.json?scope=articles")).toEqual({
+    status: 200,
+    contentType: "application/feed+json; charset=utf-8",
+    body: '{"version":"https://jsonfeed.org/version/1.1","scope":"articles"}',
+  });
+  expect(await navigateRes("/sitemap.xml")).toEqual({
+    status: 200,
+    contentType: "application/xml; charset=utf-8",
+    body: "<urlset></urlset>",
+  });
+  expect(await navigateRes("/@lin/articles/walking-home-7a3c812fd0.md")).toEqual({
+    status: 200,
+    contentType: "text/markdown; charset=utf-8",
+    body: "# Walking Home\n",
+  });
+  expect(await navigateRes("/@lin/llms.txt")).toEqual({
+    status: 200,
+    contentType: "text/plain; charset=utf-8",
+    body: "# Lin (@lin)\n",
+  });
+
+  const missingPersonal = await navigateRes("/@lin/articles/missing-slug");
+  expect(missingPersonal.status).toBe(404);
+  expect(missingPersonal.body).toBe(missingHtml);
+
+  const missingEventReload = await navigateRes("/events/missing-talk", "reload");
+  expect(missingEventReload.status).toBe(404);
+  expect(missingEventReload.body).toBe(missingHtml);
+
+  const gonePersonal = await navigateRes("/@lin/articles/gone-slug");
+  expect(gonePersonal.status).toBe(410);
+  expect(gonePersonal.body).toBe(goneHtml);
+
+  const upstreamError = await navigateRes("/@lin/articles/upstream-down");
+  expect(upstreamError.status).toBe(200);
+  expect(upstreamError.body).toBe(cityShell);
+
+  offline = true;
+  const offlineArticle = await navigateRes("/@lin/articles/walking-home-7a3c812fd0");
+  expect(offlineArticle.status).toBe(200);
+  expect(offlineArticle.body).toBe(cityShell);
+});
+
 const bootScript = "/assets/city-shell-B7fNR51Y.js";
 const bootStyle = "/assets/boot-shell-ZZzz1234.css";
 const goodScript = "export const ready = true;";

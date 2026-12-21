@@ -314,6 +314,18 @@ function isStaticAssetPath(pathname) {
   );
 }
 
+function isDirectDocumentPath(pathname) {
+  return /\.(?:xml|md|txt)$/i.test(pathname) || /(?:^|\/)feed\.json$/i.test(pathname);
+}
+
+function isSameOriginResponse(res) {
+  if (typeof res?.url !== "string" || res.url === "") return true;
+  try {
+    return new URL(res.url, self.location.origin).origin === self.location.origin;
+  } catch {
+    return false;
+  }
+}
 const V02_CACHE = (name) => name.startsWith("sibian-") || name === "versions-v1";
 
 self.addEventListener("activate", (event) => {
@@ -393,9 +405,12 @@ async function cachedPage(cache, state) {
 }
 
 async function page(event) {
+  const url = new URL(event.request.url);
+  if (isDirectDocumentPath(url.pathname)) {
+    return fetch(event.request);
+  }
   const cache = await caches.open(KEPT);
   const state = await catalog(cache);
-  const url = new URL(event.request.url);
   const kept = isStaticAssetPath(url.pathname) ? undefined : await cachedPage(cache, state);
   const preview = url.pathname.startsWith("/@") || event.request.cache === "reload" || event.request.cache === "no-store";
   if (kept && (!preview || state.candidate)) return kept;
@@ -405,6 +420,7 @@ async function page(event) {
       res = await within(3000, fetch(new Request(event.request.url, { cache: "reload" })));
     }
     if (res.ok && !isHtml(res) && isStaticAssetPath(url.pathname)) return res;
+    if ((res.status === 404 || res.status === 410) && isSameOriginResponse(res)) return res;
     const html = await readShellHtml(res);
     if (!html?.includes('id="app"') || !sameRelease(html, state.current ?? RELEASE)) return kept ?? res;
     if (await isSharedShell(res)) {
@@ -499,5 +515,6 @@ self.addEventListener("fetch", (event) => {
     return;
   if (CITY_ASSET.test(url.pathname)) event.respondWith(cityAsset(event, url));
   else if (request.mode === "navigate") event.respondWith(page(event));
+  else if (isDirectDocumentPath(url.pathname) && !url.pathname.startsWith("/assets/") && !url.pathname.startsWith("/near/")) return;
   else event.respondWith(file(event));
 });

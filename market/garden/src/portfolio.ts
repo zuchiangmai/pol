@@ -387,7 +387,7 @@ function isRecord(x: unknown): x is Record<string, unknown> {
   return x !== null && typeof x === "object" && !Array.isArray(x);
 }
 
-function cleanPortfolioManuscript(raw: unknown, maxPages: number): Manuscript | undefined {
+export function cleanPortfolioManuscript(raw: unknown, maxPages: number): Manuscript | undefined {
   if (!isRecord(raw) || !Array.isArray(raw.sections)) return cleanManuscript(raw, maxPages);
   let aliasSeq = 0;
   const photoAliases = new Map<string, string>();
@@ -569,9 +569,7 @@ export function publicReader(
       for (const key of editions.keys()) if (!wanted.has(key)) editions.delete(key);
       const unavailable = new Set<string>();
       if (recordListed.length > 0) {
-        const states = await Promise.all(
-          recordListed.map(async ({ key, cid }) => [key, await ctx.files.state(cid)] as const),
-        );
+        const states = await Promise.all(recordListed.map(async ({ key, cid }) => [key, await ctx.files.state(cid)] as const));
         if (token !== generation) return;
         for (const [key, state] of states) {
           if (state === "pending" || state === "refused") unavailable.add(key);

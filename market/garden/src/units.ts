@@ -1,8 +1,10 @@
 import {
+  type ArchiveMaterialItem,
   type ArchiveMaterialsFolded,
   archiveMaterialsUnit,
   type CityView,
   type CreatorCatalogueResolveOptions,
+  calendarFromHeld,
   creatorCatalogueUnit,
   draftMap,
   EMPTY_PATHS,
@@ -12,12 +14,14 @@ import {
   type GardenSiteRouteInfo,
   type HeldRecord,
   handlesOf,
-  inspectGardenSiteRoutes,
+  heldInCidOrder,
   type Item,
+  inspectGardenSiteRoutes,
   latest,
   type PathEntry,
   type Paths,
   parseHeld,
+  resolveCityDid,
   retractPath,
   retractRecordsAtPath,
   revokedAtOf,
@@ -239,21 +243,42 @@ export function gardenEventsUnit(city: string): Unit<Paths<HeldRecord>, readonly
 
 export function gardenCreditsUnit(city: string) {
   const unit = creatorCatalogueUnit(city, "garden.credits");
+  const materials = archiveMaterialsUnit(city, "garden.credits");
   return {
     ...unit,
     view(state: Paths<HeldRecord>) {
       const folded = unit.view(state);
+      const confirmedState = (): Paths<HeldRecord> => {
+        let confirmed: Map<string, PathEntry<HeldRecord>> | undefined;
+        for (const [key, row] of state) {
+          if (!row.pending) continue;
+          confirmed ??= new Map(state);
+          confirmed.delete(key);
+        }
+        return confirmed ?? state;
+      };
       return {
         ...folded,
         publicIndex(view: CityView, options?: CreatorCatalogueResolveOptions) {
-          let confirmed: Map<string, PathEntry<HeldRecord>> | undefined;
-          for (const [key, row] of state) {
-            if (!row.pending) continue;
-            confirmed ??= new Map(state);
-            confirmed.delete(key);
-          }
-          const publicRecords = confirmed ? unit.view(confirmed) : folded;
+          const clean = confirmedState();
+          const publicRecords = clean === state ? folded : unit.view(clean);
           return publicRecords.resolve({ ...view, me: undefined, resident: false, roles: [] }, options);
+        },
+        publicMaterials(view: CityView): {
+          readonly materials: readonly ArchiveMaterialItem[];
+          readonly resolveSubject: (did: string) => string;
+        } {
+          if (view.did !== city) {
+            return { materials: [], resolveSubject: (did) => did };
+          }
+          const clean = confirmedState();
+          const held = heldInCidOrder(clean);
+          const v02 = v02FromHeld(held, city);
+          const publicView: CityView = { ...view, me: undefined, resident: false, roles: [] };
+          const happenings = calendarFromHeld(held, publicView, v02);
+          const { archiveMaterials } = materials.view(clean).resolve(publicView, { ready: true, happenings }, { publicOnly: true });
+          const resolveSubject = (did: string) => resolveCityDid(publicView, v02.links.did(did));
+          return { materials: archiveMaterials, resolveSubject };
         },
       };
     },

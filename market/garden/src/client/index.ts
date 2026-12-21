@@ -433,10 +433,14 @@ export function apply(ctx: Context): void {
   const read: ReadFace = {
     canAttend: () => ctx.slots.entriesOfSlot("garden.attend").length > 0,
     watchPortfolio: model.watchPortfolio,
+    ...(model.readPublicationDirectory ? { readPublicationDirectory: model.readPublicationDirectory } : {}),
+    ...(model.readPublicationArticle ? { readPublicationArticle: model.readPublicationArticle } : {}),
+    copyLink: (path) => copyPlain(`${publicOrigin()}${path}`),
     hooks: { garden: model.sources.garden, creditRevision: model.sources.creditRevision },
     credits: (args) => cmds.credits(args),
     open: (name, version) => cmds.open({ name, ...(version !== undefined ? { version } : {}) }),
     versionParam: () => (typeof location === "undefined" ? "" : new URLSearchParams(location.search).get("v") || ""),
+    articleParam: () => (typeof location === "undefined" ? "" : new URLSearchParams(location.search).get("article") || ""),
     replace: (address) => ctx.get("layout", false)?.go(address, { replace: true }),
   };
   ctx.slots.inject("demos.garden", () =>
