@@ -2,6 +2,7 @@ import { checkUnit, decodePathsSnapshot, encodePathsSnapshot } from "@pol/app-ki
 import { Cid, type ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
 import { archiveUnit } from "../src/units.ts";
+import { firstUploads, uploadedAt } from "../src/uploads.ts";
 
 const CITY = "did:zu:city";
 const ALICE = "did:zu:alice";
@@ -85,4 +86,28 @@ test("archiveUnit is order-invariant and ignores unrelated records", () => {
   expect(rehydrated.channels).toEqual(direct.channels);
   expect(rehydrated.items).toEqual(direct.items);
   expect(rehydrated.takes).toEqual(direct.takes);
+});
+
+test("first uploads survive out-of-order versions and stay isolated by city, author and record type", () => {
+  const unit = firstUploads(CITY);
+  const body = { kind: "note", title: "Note", text: "Hello" };
+  const other = rec(1, "arc/item", "shared", body);
+  const first = rec(4, "arc/item", "shared", body);
+  const last = rec(7, "arc/item", "shared", { ...body, title: "Edited" });
+  const records = [
+    last,
+    { ...other, header: { ...other.header, by: "did:zu:bob" } },
+    rec(2, "arc/item", "shared", {}),
+    rec(3, "arc/file", "shared", { kind: "file", title: "PDF", file: { cid: "bafkreislides", type: "application/pdf", size: 84 } }),
+    first,
+  ];
+  const times = checkUnit(unit, records, [rec(0, "arc/item", "shared", body, "did:zu:other"), rec(5, "arc/edit", "shared", {})]);
+  const [item] = checkUnit(archiveUnit(CITY), records).items.filter((i) => i.by === ALICE);
+  if (!item) throw new Error("Missing item");
+  expect(item.at).toBe(1007);
+  expect(uploadedAt(times, "arc/item", item)).toBe(1004);
+  expect(uploadedAt(times, "arc/item", { ...item, archived: true })).toBe(1007);
+  expect(uploadedAt(undefined, "arc/item", item)).toBe(1007);
+  const removed = { ...last, body: undefined, header: { ...last.header, body: null } };
+  expect(checkUnit(archiveUnit(CITY), [first, removed]).items).toHaveLength(0);
 });

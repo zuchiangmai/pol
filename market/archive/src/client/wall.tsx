@@ -352,7 +352,7 @@ function Cell({
                 </Fragment>
               );
             })
-          : ago(b.at)}
+          : ago(b.addedAt ?? b.at)}
       </span>
       <Unsent pending={!!b.pending} />
     </span>

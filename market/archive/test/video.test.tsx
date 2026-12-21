@@ -336,6 +336,8 @@ test("archive.edit key=cover repairs coverless videos offline for authors and co
   });
   expect(world().blocks.get(pubId)?.pic).toBe("");
 
+  const first = world().blocks.get(pubId)?.at;
+  device.tick(86_400_000);
   const ownCoverRes = await api.commands.edit.run({
     kind: "b",
     id: pubId,
@@ -349,6 +351,8 @@ test("archive.edit key=cover repairs coverless videos offline for authors and co
     h: 1,
   });
   expect(world().blocks.get(pubId)?.pic).not.toBe("");
+  expect(world().blocks.get(pubId)?.at).not.toBe(first);
+  expect(world().blocks.get(pubId)?.addedAt).toBe(first);
 
   const clearRes = await api.commands.edit.run({
     kind: "b",
@@ -357,6 +361,7 @@ test("archive.edit key=cover repairs coverless videos offline for authors and co
     clearCover: true,
   });
   expect(clearRes).toMatchObject({ ok: true });
+  expect(world().blocks.get(pubId)?.addedAt).toBe(first);
   expect(world().blocks.get(pubId)?.pic).toBe("");
 
   const coord = openDevice({ me: COORD });

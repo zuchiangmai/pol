@@ -707,7 +707,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
             [
               t("Added on"),
               <>
-                {ago(b.at)}
+                {ago(b.addedAt ?? b.at)}
                 <Unsent pending={!!b.pending} />
               </>,
             ],

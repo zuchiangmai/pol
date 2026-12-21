@@ -123,6 +123,7 @@ export interface ArcBlock extends CreatorCredits {
   readonly ref: string;
   readonly by: string;
   readonly at: number;
+  readonly addedAt?: number;
   readonly kind: ArcKind;
   readonly incomplete?: true;
   readonly title: string;

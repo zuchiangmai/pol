@@ -164,17 +164,17 @@ test("remembered 我的 with no identity unlocked shows the city's space, and no
   expect(headOf(box)[0]).toBe("测试城");
 });
 
-test("the city's 素材 puts loose items on the event timeline and keeps photos last in each event", async () => {
+test("the city's 素材 lists new uploads first across events and material types", async () => {
   const box = await page("", {}, blocksView);
   expect(wallOf(box)).toEqual([
     data.LOOSE,
     data.MINUTES,
-    data.AUDIO,
-    data.DOC,
-    data.LINK,
     data.TEXT,
-    data.HIDDEN,
+    data.LINK,
     data.PHOTO,
+    data.DOC,
+    data.AUDIO,
+    data.HIDDEN,
     data.NOTE,
     data.KEPT,
   ]);
@@ -186,7 +186,14 @@ test("the city's 素材 puts loose items on the event timeline and keeps photos 
   expect(wallOf(box)).toEqual([data.LOOSE, data.PHOTO]);
 });
 
-test("an older event with 100 late uploads cannot outrank a newer event, including after filtering", async () => {
+test("a later revision keeps its first upload date in the city wall and on its card", async () => {
+  const a = withBlock(archiveOf({}), data.DOC, { at: data.NOW, addedAt: data.NOW - 5 * 86_400_000, creator: [] });
+  const box = await page("", {}, blocksView, [], { useArchive: hookOf(cell(a)) });
+  expect(wallOf(box).slice(-3)).toEqual([data.NOTE, data.DOC, data.KEPT]);
+  expect(box.querySelector(`[data-block="${data.DOC}"] .ar-wc-by`)?.textContent).toContain("5 天前");
+});
+
+test("100 new uploads to an older event stay first across filters and transcript hydration", async () => {
   const a = archiveOf({});
   const blocks = new Map([...a.blocks].reverse());
   const audio = blocks.get(data.AUDIO);
@@ -202,11 +209,11 @@ test("an older event with 100 late uploads cannot outrank a newer event, includi
   const box = await page("", {}, blocksView, [], { useArchive: hookOf(source) });
   const order = wallOf(box);
   expect(order).toHaveLength(blocks.size);
-  expect(order.slice(7)).toEqual([data.PHOTO, data.NOTE, ...older, data.KEPT]);
+  expect(order.slice(0, 101)).toEqual([...older, data.LOOSE]);
   await act(async () => source.set({ ...a, blocks: new Map(blocks).set(audio.id, { ...audio, transcribed: true }) }));
   expect(wallOf(box)).toEqual(order);
   await act(async () => click(box, ".ar-look button:nth-child(2)"));
-  expect(wallOf(box)).toEqual([data.AUDIO, ...older]);
+  expect(wallOf(box)).toEqual([...older, data.AUDIO]);
   await act(async () => click(box, ".ar-look button:first-child"));
   expect(wallOf(box)).toEqual(order);
 });
@@ -1319,8 +1326,7 @@ test("space 素材 wall filters blocks by event tags and resets cleanly", async 
   const govChip = tagChips.find((c) => c.textContent === "#治理");
   expect(govChip).toBeDefined();
   await act(async () => govChip?.click());
-  expect(wallOf(box)).not.toContain(data.LOOSE);
-  expect(wallOf(box)).toContain(data.PHOTO);
+  expect(wallOf(box)).toEqual([data.MINUTES, data.TEXT, data.LINK, data.PHOTO, data.DOC, data.AUDIO, data.HIDDEN]);
 
   const allChip = tagChips.find((c) => c.textContent === "全部标签");
   await act(async () => allChip?.click());

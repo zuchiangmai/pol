@@ -371,7 +371,7 @@ export function SpacePage({
   }, [blocks, eventItems, onEvent, localEvent, tagFilter, dayFilter, blockEventMeta]);
 
   const cells = useMemo(() => {
-    if (who === null && !effectiveOnEvent?.ordered) return cityWall(w, filteredBlocks, effectiveOnEvent);
+    if (who === null) return cityWall(filteredBlocks, effectiveOnEvent);
     if (effectiveOnEvent) {
       if (onEvent) return wallOf(w, onEvent);
       const allowed = new Set(filteredBlocks.map((b) => b.id));
