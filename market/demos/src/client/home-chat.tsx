@@ -55,6 +55,7 @@ import { PeerExchange } from "./peer-exchange.tsx";
 import { InlinePluginActionsCard } from "./plugin-actions.tsx";
 import { publishedPrompts } from "./prompt-history.ts";
 import { RecoveryCard } from "./recovery-card.tsx";
+import { ServiceReply } from "./service-reply.tsx";
 import {
   adoptNavButtonOf,
   type DemosFace,
@@ -323,6 +324,7 @@ interface Outgoing {
 }
 
 interface HomeChatStageProps {
+  readonly requests?: DemosFace["requests"];
   readonly cards?: DemosFace["cards"];
   readonly names: import("@pol/ui/helpers").NamesSnapshot;
   readonly telegram?: ReactNode;
@@ -364,6 +366,7 @@ interface HomeChatStageProps {
 }
 
 export function HomeChatStage({
+  requests,
   cards,
   names,
   telegram,
@@ -842,6 +845,26 @@ export function HomeChatStage({
                 const showTimestamp = turn.at > 0 && (!previousAt || previousAt <= 0 || Math.abs(turn.at - previousAt) >= 600_000);
                 const clockLabel = showTimestamp ? (context ? chatTime(turn.at) : formatTurnClock(turn.at)) : "";
 
+                if (turn.kind === "service")
+                  return requests &&
+                    snap.city &&
+                    snap.me &&
+                    snap.scope === "self" &&
+                    !snap.activeBot.restored &&
+                    task.bot === snap.activeBot.id &&
+                    task.owner === snap.me &&
+                    !telegram ? (
+                    <ServiceReply
+                      key={messageKey}
+                      job={task.job}
+                      id={turn.ticket}
+                      cityId={snap.city}
+                      bot={task.bot}
+                      api={requests}
+                      t={t}
+                      go={go}
+                    />
+                  ) : null;
                 if (turn.kind === "collaboration")
                   return <PeerExchange key={messageKey} turn={turn} parent={task.job} stop={stop} snap={snap} t={t} />;
                 if (turn.kind === "routine") {

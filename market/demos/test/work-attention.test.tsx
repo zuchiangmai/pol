@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { start } from "@pol/app-kit/testing";
+import { type FakeService, start } from "@pol/app-kit/testing";
 import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
 import { applyLanguages } from "@pol/locale/words";
@@ -67,9 +67,9 @@ function snapshot(status: string, room = true) {
   };
 }
 
-async function setup(read: () => Promise<ValueMap>) {
+async function setup(read: FakeService, agent?: FakeService) {
   await applyLanguages(["en"]);
-  const device = start(demos, { me, city, roles: ["coordinator"], services: { workflow: read } });
+  const device = start(demos, { me, city, roles: ["coordinator"], services: { workflow: read, ...(agent ? { agent } : {}) } });
   await device.settle();
   const model = device.model<DemosModel>("demos");
   const root = new Context();
@@ -184,4 +184,61 @@ test("a foreground chat sees new and resolved reviews without polling in the bac
   read.mockResolvedValue(snapshot("completed", false));
   await vi.advanceTimersByTimeAsync(60_000);
   await vi.waitFor(() => expect(badge()).toBeNull());
+});
+
+test("only a verified request in the owner's private conversation can show a result, refresh or unfollow", async () => {
+  const job = "personal";
+  const id = "a".repeat(64);
+  const key = { job, id, bot: "pol", cityId: city };
+  const receipt = { job, id, service: "translation", status: "queued", language: "th", href: "https://example.invalid/", updatedAt: 2 };
+  const events = [
+    { seq: 1, at: 1, kind: "user", data: JSON.stringify({ inChat: true, text: "Please add Thai subtitles." }) },
+    { seq: 2, at: 2, kind: "tool_result", data: JSON.stringify({ tool: "pol_archive_translate", callId: "call", result: { receipt } }) },
+    { seq: 3, at: 3, kind: "done", data: JSON.stringify({ verified: true, text: "Requested." }) },
+  ];
+  const rpc = vi.fn(async (method: string, _args: ValueMap): Promise<ValueMap> => {
+    if (method === "progress") return { receipts: [{ ...receipt }] };
+    if (method === "withdraw") return { receipt: { ...receipt, status: "withdrawn" } };
+    return snapshot("completed", false);
+  });
+  const { device, box } = await setup(rpc, async (method): Promise<ValueMap> => {
+    if (method === "state") return { key: "ok" };
+    if (method === "get") return { job, bot: "pol", owner: me, steps: 1, tokens: 5, state: "done", text: "Requested.", events };
+    return { jobs: [], bots: [], memories: [], routines: [] };
+  });
+  const { commands } = device.model<DemosModel>("demos");
+  expect(rpc.mock.calls.some(([method]) => method === "progress")).toBe(false);
+  expect((await commands.open.run({ job })).ok).toBe(true);
+  const line = () => box.querySelector('.dm-participants[role="status"]');
+  const button = (name: string) => Array.from(line()?.querySelectorAll("button") ?? []).find((el) => el.textContent === name);
+  await vi.waitFor(() => expect(line()?.textContent).toContain("Queued"));
+  expect(rpc).toHaveBeenCalledWith("progress", { job, id });
+  expect(button("Open")).toBeUndefined();
+  for (const wrong of [{ id: "b".repeat(64) }, { job: "other" }, { bot: "other" }, { cityId: "elsewhere" }]) {
+    expect((await commands.serviceProgress.run({ ...key, ...wrong })).ok).toBe(false);
+  }
+  expect((await commands.unfollowService.run({ ...key, confirmed: false })).ok).toBe(false);
+  expect(rpc.mock.calls.filter(([method]) => method !== "snapshot")).toHaveLength(1);
+  receipt.status = "completed";
+  button("Refresh")?.click();
+  await vi.waitFor(() => expect(line()?.textContent).toContain("Unavailable"));
+  expect(button("Open")).toBeUndefined();
+  receipt.href = "/archive/b/replay";
+  window.dispatchEvent(new Event("focus"));
+  await vi.waitFor(() => expect(button("Open")).toBeDefined());
+  receipt.status = "running";
+  window.dispatchEvent(new Event("focus"));
+  await vi.waitFor(() => expect(button("Unfollow")).toBeDefined());
+  button("Unfollow")?.click();
+  await vi.waitFor(() => expect(line()).toBeNull());
+  expect(rpc).toHaveBeenCalledWith("withdraw", { id });
+  const pending = deferred<ValueMap>();
+  rpc.mockImplementationOnce(() => pending.promise);
+  const progress = commands.serviceProgress.run(key);
+  await vi.waitFor(() => expect(rpc.mock.calls.at(-1)?.[0]).toBe("progress"));
+  device.as("did:zu:other", ["coordinator"]);
+  await device.settle();
+  pending.resolve({ receipts: [{ ...receipt, status: "completed" }] });
+  expect((await progress).ok).toBe(false);
+  expect(line()).toBeNull();
 });

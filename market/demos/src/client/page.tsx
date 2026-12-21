@@ -664,6 +664,7 @@ function Workspace(props: DemosProps): ReactNode {
               />
             ) : snap.bots.length ? (
               <HomeChatStage
+                requests={props.requests}
                 groupChat={props.groupChat}
                 openGroup={openGroup}
                 names={names}

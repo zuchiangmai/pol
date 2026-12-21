@@ -748,3 +748,30 @@ test("offline history preserves an active chain, its child link, and the report 
   ];
   expect(projectChat({ ...parent, job, events: internal }, []).turns).toEqual([]);
 });
+
+test("a confirmed city commission survives a long transcript without trusting a cached result link", () => {
+  const id = "ad".repeat(32);
+  const personal = { ...chat("job", 1, true), scope: "self" as const, owner: "me" };
+  const receipt = { id, job: "job", service: "translation", language: "th", status: "completed", href: "//invalid", updatedAt: 2 };
+  const result = (seq: number, tool: string, data: object) =>
+    message(seq, seq, "tool_result", { tool, callId: "call", result: { receipt: data } });
+  const task = {
+    ...personal,
+    events: [
+      ...personal.events,
+      result(3, "archive_translate", receipt),
+      result(4, "pol_archive_translate", receipt),
+      result(5, "other", { ...receipt, id: "bc".repeat(32) }),
+      result(6, "archive_translate", { ...receipt, id: "cd".repeat(32), job: "other" }),
+      ...Array.from({ length: 900 }, (_, i) => message(i + 7, i + 7, "tool_result", { tool: "unrelated" })),
+    ],
+  };
+  const restored = parseStoredTask(task.job, serializeTask(task), "city");
+  const receipts = (t: DemosTaskDetail | undefined) => projectChat(t, []).turns.filter((r) => r.kind === "service");
+  expect(receipts(restored)).toEqual([{ id: `receipt-${id}`, kind: "service", ticket: id, at: 3, seq: 3 }]);
+  expect(receipts({ ...task, scope: "city" })).toEqual([]);
+  expect(receipts({ ...task, accessError: true })).toEqual([]);
+  expect(receipts({ ...task, events: task.events.slice(1) })).toEqual([]);
+  expect(receipts({ ...task, events: [message(1, 1, "user", { text: "No", inChat: false }), ...task.events.slice(1)] })).toEqual([]);
+  expect(receipts({ ...task, events: [message(1, 1, "routine", { manual: true, parentJob: "parent" }), ...task.events] })).toEqual([]);
+});

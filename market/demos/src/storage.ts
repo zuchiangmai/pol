@@ -333,7 +333,11 @@ function recentEvents(events: readonly DemosEventItem[]): readonly DemosEventIte
   for (let i = events.length - 1; i >= 0 && retained.size < MAX_STORED_EVENTS_ITEMS; i--) {
     const event = events[i];
     if (!event || event.kind === "tool_call" || event.kind === "checkpoint") continue;
-    if (event.kind !== "tool_result" || (event.data.includes('"visibleMessage"') && visibleMessage(parseEventJson(event.data))))
+    if (
+      event.kind !== "tool_result" ||
+      event.data.includes('archive_translate"') ||
+      (event.data.includes('"visibleMessage"') && visibleMessage(parseEventJson(event.data)))
+    )
       retained.add(event);
   }
   for (let i = events.length - 1; i >= 0 && retained.size < MAX_STORED_EVENTS_ITEMS; i--) {

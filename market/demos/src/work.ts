@@ -3,8 +3,20 @@ import { containsTelegramToken } from "@pol/contract/svc/telegram";
 import { type BoardAction, type BoardSnapshot, eventsByReplay, replaySourceQuestion, taskContributors } from "@pol/contract/svc/workflow";
 import { hexId } from "./bots.ts";
 import type { DemosCtx } from "./bus.ts";
+import { inChat } from "./chat.ts";
 import type { DemosReceipt, DemosSnapshot, DemosTaskDetail } from "./model.ts";
 import { writeConflict } from "./operations.ts";
+import { projectHomeTurns } from "./turns.ts";
+
+export const requestFields = {
+  cityId: s.doc(s.text(256), "Current city DID"),
+  bot: s.doc(s.text(80), "Current personal Bot ID"),
+  job: s.doc(s.text(240), "Personal conversation job ID"),
+  id: s.doc(s.text(64), "City service receipt ID for this job"),
+};
+export const requestKey = s.object(requestFields);
+export const receiptState = s.object({ status: s.text(40), language: s.text(32), href: s.string(256) });
+export type ReceiptState = Infer<typeof receiptState>;
 
 const methodFields = {
   name: s.doc(s.text(140), "Name of the private skill"),
@@ -436,5 +448,51 @@ export function createWork(
       },
     };
   }
-  return { skills, edit, dismiss, share, workInbox };
+  async function serviceReceipt(key: Infer<typeof requestKey>, withdraw = false): Promise<ActionOutcome<ReceiptState>> {
+    const owner = snapshot().me;
+    const isCurrent = () => {
+      const view = snapshot();
+      if (
+        !owner ||
+        view.me !== owner ||
+        !view.ready ||
+        view.cityClosed ||
+        view.city !== key.cityId ||
+        view.scope !== "self" ||
+        view.activeBot.id !== key.bot ||
+        view.activeBot.restored ||
+        view.activeBot.scope !== "self"
+      )
+        return false;
+      const task = view.active?.job === key.job ? view.active : view.libraryTasks.find((item) => item.job === key.job);
+      return (
+        task?.owner === owner &&
+        task.bot === key.bot &&
+        task.scope === "self" &&
+        inChat(task) === true &&
+        projectHomeTurns(task).some((turn) => turn.kind === "service" && turn.ticket === key.id)
+      );
+    };
+    await ready();
+    if (!isCurrent()) return forbidden();
+    const service = ctx["svc.workflow"];
+    if (!service) return offline();
+    try {
+      const { job, id } = key;
+      const receipt = withdraw
+        ? (await service.call("withdraw", { id })).receipt
+        : (await service.call("progress", { job, id })).receipts[0];
+      if (!isCurrent() || !receipt || receipt.id !== id || receipt.job !== job || receipt.service !== "translation") return forbidden();
+      const { language, status, href } = receipt;
+      if (
+        !/^[a-zA-Z0-9-]{1,32}$/.test(language) ||
+        (status === "completed" && !/^\/archive\/(?:c\/[A-Za-z0-9-]+\/)?b\/[A-Za-z0-9-]+$/.test(href))
+      )
+        return forbidden();
+      return { ok: true, data: { status, language, href: status === "completed" ? href : "" } };
+    } catch {
+      return offline();
+    }
+  }
+  return { skills, edit, dismiss, share, workInbox, serviceReceipt };
 }

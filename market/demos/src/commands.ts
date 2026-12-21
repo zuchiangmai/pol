@@ -38,7 +38,18 @@ import {
 import { recoveryFor } from "./recovery.ts";
 import type { MessageHit } from "./search.ts";
 import { type GuideInput, type GuideTurn, type ReviewInput, telegramPrompt, telegramReview, telegramTurn } from "./telegram.ts";
-import { type createWork, inbox, skillBook, skillFields, skillRecord, skillSelection, workIntent } from "./work.ts";
+import {
+  type createWork,
+  inbox,
+  receiptState,
+  requestFields,
+  requestKey,
+  skillBook,
+  skillFields,
+  skillRecord,
+  skillSelection,
+  workIntent,
+} from "./work.ts";
 
 function cmd<A = Record<never, never>, R = never>(spec: {
   readonly doc: string;
@@ -598,6 +609,25 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       ret: s.object({ id: s.string() }),
       async run(args) {
         return ops.work ? ops.work.share(args) : coordinatorForbiddenOutcome();
+      },
+    }),
+    serviceProgress: cmd({
+      doc: "Check my city service request in this conversation.",
+      effect: "read",
+      args: requestKey,
+      ret: receiptState,
+      async run(input) {
+        return ops.work ? ops.work.serviceReceipt(input) : coordinatorForbiddenOutcome();
+      },
+    }),
+    unfollowService: cmd({
+      doc: "Stop following my own request without stopping public work.",
+      effect: "write",
+      confirm: true,
+      args: s.object({ ...requestFields, confirmed: s.doc(s.boolean(), "Confirm that progress updates should stop") }),
+      ret: receiptState,
+      async run(input) {
+        return ops.work && input.confirmed ? ops.work.serviceReceipt(input, true) : coordinatorForbiddenOutcome();
       },
     }),
     workInbox: cmd({
