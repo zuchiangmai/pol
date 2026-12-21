@@ -108,6 +108,8 @@ const MODULES = {
 };
 
 async function start(): Promise<App> {
+  history.replaceState(null, "", "/");
+  localStorage.removeItem("pol.apps");
   vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
   page = await boot(profiles.page, [layer(await silentHost())], { modules: MODULES });
   page.ctx.get("keys")?.load({ did: ME, signer: secretKeySigner(randomSecretKey()) });
@@ -152,11 +154,17 @@ test("广场 installed with no network: its page opens on local state; uninstall
   await apps?.install(plaza, CITY, plaza.grants);
   await loader.await();
   expect(apps?.installed(plaza.id)?.error).toBeUndefined();
-  expect(loader.store[`app-${plaza.id}-ui`]).toBeUndefined();
+  const ui = `app-${plaza.id}-ui`;
+  expect(Boolean(loader.store[ui])).toBe(false);
+  expect(hasMainEntry(ctx, "plaza")).toBe(false);
   const box = mounted(ctx);
   ctx.layout.go("/plaza");
-  await vi.waitFor(() => expect(hasMainEntry(ctx, "plaza")).toBe(true), { timeout: 5000 });
-  expect(loader.store[`app-${plaza.id}-ui`]).toBeDefined();
+  expect(ctx.layout.panelInfo.getSnapshot()).toMatchObject({ app: plaza.id, path: "/plaza" });
+  await vi.dynamicImportSettled();
+  await loader.await();
+  expect(apps?.installed(plaza.id)?.error).toBeUndefined();
+  expect(Boolean(loader.store[ui])).toBe(true);
+  expect(hasMainEntry(ctx, "plaza")).toBe(true);
   await vi.waitFor(() => expect(box.querySelector(".v2bar h1")?.textContent).toBe("广场"), { timeout: 5000 });
   await vi.waitFor(() => expect(box.querySelector(".pz-empty")?.textContent).toContain("暂无作品"), { timeout: 5000 });
   expect(box.querySelector(".pz-controls")).not.toBeNull();
@@ -165,5 +173,5 @@ test("广场 installed with no network: its page opens on local state; uninstall
   await apps?.uninstall(plaza.id);
   await vi.waitFor(() => expect(box.querySelector(".pz-frame")).toBeNull());
   expect(hasMainEntry(ctx, "plaza")).toBe(false);
-  expect(loader.store[`app-${plaza.id}-ui`]).toBeUndefined();
+  expect(Boolean(loader.store[ui])).toBe(false);
 }, 30_000);
