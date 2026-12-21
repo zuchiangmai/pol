@@ -3,6 +3,7 @@ import {
   type CardFeedback,
   type CommandInteraction,
   interactionFormSchema,
+  type ObjectSchema,
   readInteraction,
   requiresSecretInput,
   s,
@@ -17,55 +18,28 @@ import {
   currentCardScope,
   type interactionQueue,
   type PlaceSource,
-  type SignupPreview,
   type VenueList,
 } from "./interaction-loop.ts";
 import { eventReceiptCode, isPlainRecord, previewDeliverable, resolveBotConnectedPlugins } from "./model.ts";
 import { writeConflict } from "./operations.ts";
 
 const suggestions = s.object({ items: s.array(s.object({ label: s.text(512), place: s.text(256) }), 5) });
-const eventEditView = s.object({
-  access: s.object({ canView: s.boolean(), canEdit: s.boolean() }),
-  event: s.object({ approve: s.boolean(), scope: s.oneOf("public", "polis", "link"), checkin: s.oneOf("off", "self", "host") }),
-  capabilities: s.array(s.string()),
+const scopeSchema = s.oneOf("public", "polis", "link");
+const ruleFields = { approve: s.boolean(), checkin: s.oneOf("off", "self", "host"), plan: s.optional(s.int()) };
+const update = s.object({ ...ruleFields, scope: scopeSchema, cap: s.optional(s.int()) });
+const saveRules = s.object({ ...ruleFields, live: s.boolean() });
+const join = s.object({
+  state: s.oneOf("open", "pending", "going", "cancelled", "ended", "full"),
+  scope: scopeSchema,
+  approval: s.boolean(),
+  remaining: s.optional({ is: (v): v is number => s.int().is(v) && v >= 0 }),
 });
 
-function eventSettings(view: unknown, command: "update" | "saveRules", plan: unknown, cap: unknown) {
-  if (!eventEditView.is(view) || !view.access.canView || !view.access.canEdit) throw new Error("Check the selection.");
-  const { approve, scope, checkin } = view.event;
-  return {
-    approve,
-    checkin,
-    ...(s.int().is(plan) && plan > 0 ? { plan } : {}),
-    ...(command === "update" ? { scope, ...(s.int().is(cap) && cap > 0 ? { cap } : {}) } : { live: view.capabilities.includes("live") }),
-  };
-}
-
-const signupView = s.object({
-  phase: s.oneOf("before", "day", "after", "cancelled"),
-  access: s.object({ canView: s.boolean() }),
-  event: s.object({ going: s.int(), approve: s.boolean(), scope: s.optional(s.oneOf("public", "polis", "link")) }),
-  mySignup: s.optional(s.oneOf("pending", "going", "rejected")),
-  myCheckedIn: s.optional(s.boolean()),
-});
-
-function signupPreview(view: unknown, cap: unknown): SignupPreview {
-  if (!signupView.is(view) || !view.access.canView || view.event.going < 0 || (cap !== null && (!s.int().is(cap) || cap < 1)))
-    throw new Error("Check the selection.");
-  const { phase, event, mySignup, myCheckedIn } = view;
-  const remaining = cap === null ? undefined : Math.max(0, cap - event.going);
-  let state: SignupPreview["state"] = "open";
-  if (phase === "cancelled") state = "cancelled";
-  else if (phase === "after") state = "ended";
-  else if (myCheckedIn || mySignup === "going") state = "going";
-  else if (mySignup === "pending") state = "pending";
-  else if (remaining === 0 && !event.approve) state = "full";
-  return {
-    state,
-    ...(event.scope ? { scope: event.scope } : {}),
-    approval: event.approve || mySignup === "rejected",
-    ...(remaining !== undefined ? { remaining } : {}),
-  };
+function readPreview<T>(schema: ObjectSchema<T>, raw: unknown): T {
+  if (!isPlainRecord(raw)) throw new Error("Check the selection.");
+  const fields = Object.fromEntries(Object.entries(raw).filter(([key]) => Object.hasOwn(schema.shape ?? {}, key)));
+  if (!schema.is(fields)) throw new Error("Check the selection.");
+  return fields;
 }
 
 type Submit = (input: RunPluginActionInput, file?: Parameters<CardBridge["upload"]>[1]) => Promise<ActionOutcome<RunPluginActionResult>>;
@@ -287,12 +261,11 @@ export function deviceCards(
         ...(typeof end === "number" && Number.isSafeInteger(end) ? { end } : {}),
         detail: typeof detail === "string" ? detail.slice(0, 256) : "",
         ...(def ? { definition: def } : {}),
-        ...(app === "events" && (command === "update" || command === "saveRules") && lookup.command === "show"
-          ? { eventSettings: eventSettings(field("view"), command, field("view.event.plan"), field("view.event.cap")) }
-          : {}),
-        ...(app === "events" && command === "join" && lookup.command === "show"
+        ...(eventView && command === "update" ? { eventSettings: readPreview(update, field("preview.update")) } : {}),
+        ...(eventView && command === "saveRules" ? { eventSettings: readPreview(saveRules, field("preview.saveRules")) } : {}),
+        ...(eventView && command === "join"
           ? {
-              signup: signupPreview(field("view"), field("view.event.cap")),
+              signup: readPreview(join, field("preview.join")),
               ...(typeof slug === "string" && /^[\p{L}\p{N}_-]{1,256}$/u.test(slug) ? { eventSlug: slug } : {}),
             }
           : {}),

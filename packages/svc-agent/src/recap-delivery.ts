@@ -7,6 +7,7 @@ import {
   RecapSpeakers,
   readRecapEdition,
   readTranscript,
+  recapArticles,
   recapProse,
   type TranscriptGap,
   type TranscriptSeg,
@@ -16,8 +17,9 @@ import { asArray, asObject } from "@pol/svc-kit";
 import type { HostAttachmentStore, HostTranscriptSegment } from "./deck-audio.ts";
 import { checkRecapSpeech, missingRecapSpeech, recapSpeechOnly, recognizedRecapSpeech } from "./recap-quality.ts";
 import { readRanges } from "./recap-reading.ts";
+import { personalArticle } from "./recap-tracks.ts";
 import { formatClock } from "./recap-transcript.ts";
-import type { AgentEventRow, DeliverableBlobItem, DeliverableItem } from "./store.ts";
+import type { AgentEventRow, AgentJobRow, AgentStore, DeliverableBlobItem, DeliverableItem } from "./store.ts";
 
 export class IncompleteRecording extends Error {
   constructor() {
@@ -516,4 +518,30 @@ export function bindRecapEdition(
     throw new Error("Write a distinct Recap using the talk as evidence.");
   if (includeSource && archiveUrl) return { ...draft, blocks: [...draft.blocks, { kind: "paragraph" as const, text: archiveUrl }] };
   return draft;
+}
+
+export function checkRecapDelivery(store: AgentStore, targetJob: AgentJobRow): { ok: true } | { ok: false; reason: string } {
+  const tRecap = store.recap(targetJob.id);
+  if (tRecap) {
+    const articles = recapArticles(targetJob.deliverables, tRecap);
+    if (!articles) {
+      return { ok: false, reason: "Deliver the illustrated Recap before finishing." };
+    }
+    const request = personalArticle(store.recapTrigger(targetJob.id));
+    if (
+      request &&
+      (articles.length !== 1 ||
+        articles[0]?.lang !== request.language ||
+        request.subtitleLanguages.some((lang) => !articles[0]?.captionTracks?.some((t) => t.lang === lang)))
+    )
+      return { ok: false, reason: "Deliver exactly the requested article and all of its subtitle tracks." };
+    if (!tRecap.reviewOnly) {
+      const hasEn = articles.some((a) => a.lang === "en");
+      const hasZh = articles.some((a) => a.lang === "zh-Hans");
+      if (!hasEn || !hasZh) {
+        return { ok: false, reason: "Deliver both English (en) and Simplified Chinese (zh-Hans) editions of the Recap." };
+      }
+    }
+  }
+  return { ok: true };
 }

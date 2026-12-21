@@ -559,6 +559,51 @@ test("declared controls submit to the offline event commands, retry safely and s
   }
 });
 
+test("events.show resolves current action previews and host receipts on one offline read", async () => {
+  const device = start(events, { me: HOST, city: CITY, roles: ["coordinator"], residents: [HOST, GUEST, COHOST], now: NOW, offline: true });
+  try {
+    const { commands } = device.model<EventsModel>("events");
+    const { id, code: event } = await unwrapOutcome(
+      commands.create.run({ title: "Reading", start: NOW + HOUR, cap: 1, plan: 5, place: "Hall", checkin: "host", live: true }),
+    );
+    const show = () => unwrapOutcome(commands.show.run({ event }));
+    const before = await show();
+    expect(before.preview).toEqual({
+      join: { state: "open", scope: "public", approval: false, remaining: 1 },
+      update: { approve: false, checkin: "host", plan: 5, scope: "public", cap: 1 },
+      saveRules: { approve: false, checkin: "host", plan: 5, live: true },
+    });
+    expect(before.receipt).toEqual({ city: CITY, id, title: "Reading", status: "created" });
+    device.as(GUEST, [], true);
+    await device.settle();
+    await unwrapOutcome(commands.join.run({ event }));
+    const mine = await show();
+    expect(mine.preview).toEqual({ join: { state: "going", scope: "public", approval: false, remaining: 0 } });
+    expect(mine.receipt).toBeUndefined();
+    device.as(COHOST, [], true);
+    await device.settle();
+    expect((await show()).preview?.join.state).toBe("full");
+    expect((await commands.join.run({ event })).ok).toBe(false);
+    device.as(HOST, ["coordinator"], true);
+    device.tick(1_000);
+    await device.settle();
+    await unwrapOutcome(commands.update.run({ event, title: "New title", approve: true }));
+    expect((await show()).receipt?.title).toBe("New title");
+    device.as(COHOST, [], true);
+    await device.settle();
+    expect((await show()).preview?.join).toMatchObject({ state: "open", approval: true, remaining: 0 });
+    await unwrapOutcome(commands.join.run({ event }));
+    expect((await show()).preview?.join.state).toBe("pending");
+    device.as(HOST, ["coordinator"], true);
+    device.tick(1_000);
+    await device.settle();
+    await unwrapOutcome(commands.setState.run({ event, state: "cancelled" }));
+    expect(await show()).toMatchObject({ preview: { join: { state: "cancelled" } }, receipt: { status: "cancelled" } });
+  } finally {
+    device.dispose();
+  }
+});
+
 test("pre-invites, approvals and walk-ins share the confirmed signup limit, including within one batch", async () => {
   const device = start(events, { me: HOST, city: CITY, roles: ["coordinator"], residents: [HOST, GUEST, COHOST], now: NOW, offline: true });
   try {

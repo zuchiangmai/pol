@@ -43,6 +43,23 @@ export function eventPhase(e: Ev, now: number): EventPhase {
   return "before";
 }
 
+export function signupFor(event: Ev, who: string, phase: EventPhase) {
+  const mine = who ? event.people.get(who) : undefined;
+  const remaining = event.cap === null ? undefined : Math.max(0, event.cap - event.going.size);
+  let state: "open" | "cancelled" | "ended" | "going" | "pending" | "full" = "open";
+  if (phase === "cancelled") state = "cancelled";
+  else if (phase === "after") state = "ended";
+  else if (mine?.status === "checked" || mine?.status === "going") state = "going";
+  else if (mine?.status === "pending") state = "pending";
+  else if (remaining === 0 && !event.approve) state = "full";
+  return {
+    state,
+    scope: event.scope,
+    approval: event.approve || mine?.signup === "rejected",
+    ...(remaining !== undefined ? { remaining } : {}),
+  };
+}
+
 export function eventRole(e: Ev, who: string, city: EvCity | null): EventRole {
   if (who === "") return "visitor";
   if (who === e.host) return "host";

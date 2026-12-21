@@ -16,14 +16,9 @@ const release = { job, deliverableId: "card", actionId: action.id, app: action.a
 async function setup() {
   const now = 1_900_000_000_000;
   const turns: { text: unknown; interactionContext: unknown; collaborators: unknown }[] = [];
-  const view = {
-    role: "host",
-    phase: "before",
-    access: { canView: true },
-    event: { key: { city, event: id }, title: "Updated title", review: "", scope: "public", about: "Private details" },
-  };
+  const receipt = { city, id, title: "Updated title", status: "created", about: "Private details" };
   const actions: string[] = [];
-  const lookup = { confirm: false, wait: async () => {} };
+  const lookup = { showReceipt: true, confirm: false, wait: async () => {} };
   const device = start(demos, {
     me,
     city,
@@ -61,7 +56,7 @@ async function setup() {
         if (command === "create") return { ok: true as const, data: { id, code } };
         expect(args).toEqual({ event: code });
         await lookup.wait();
-        return { ok: true as const, data: { id, code, view, guests: ["private"] } };
+        return { ok: true as const, data: { id, code, ...(lookup.showReceipt ? { receipt } : {}), guests: ["private"] } };
       },
     },
     services: {
@@ -105,11 +100,11 @@ async function setup() {
   expect((await follow()).ok).toBe(true);
   expect(actions).toEqual(["events.create"]);
   expect(String(turns[0]?.interactionContext)).toContain("Published");
-  return { device, model, turns, actions, follow, view, lookup };
+  return { device, model, turns, actions, follow, receipt, lookup };
 }
 
 test("only a fresh event read supplies a title and code after the original feedback was acknowledged", async () => {
-  const { actions, turns, follow, view } = await setup();
+  const { actions, turns, follow, receipt, lookup } = await setup();
   expect((await follow()).ok).toBe(true);
   expect(actions).toEqual(["events.create", "events.show"]);
   expect(turns[1]?.text).toBe("What's the event code?");
@@ -120,29 +115,33 @@ test("only a fresh event read supplies a title and code after the original feedb
       { app: "events", command: "show", phase: "succeeded", values: { title: "Updated title" }, result: { code, status: "created" } },
     ],
   });
-  view.phase = "cancelled";
+  receipt.status = "cancelled";
   await follow();
   expect(String(turns.at(-1)?.interactionContext)).toContain("cancelled");
-  view.access.canView = false;
+  lookup.showReceipt = false;
   await follow();
   expect(turns.at(-1)?.interactionContext).toBeUndefined();
 });
 
 test("mismatched conversations, invalid destination records and unsafe command descriptors cannot supply receipts", async () => {
-  const { model, view, actions, turns, lookup, follow } = await setup();
+  const { model, receipt, actions, turns, lookup, follow } = await setup();
   const current = model.sources.state.getSnapshot();
   expect(latestEventReceipt(current, bot, job)).toBeDefined();
   expect(latestEventReceipt(current, bot, "other")).toBeUndefined();
   expect(latestEventReceipt(current, "other", job)).toBeUndefined();
   expect(latestEventReceipt({ ...current, me: "other" }, bot, job)).toBeUndefined();
   expect(latestEventReceipt({ ...current, cityClosed: true }, bot, job)).toBeUndefined();
-  view.event.key.city = "other";
+  receipt.city = "other";
   await follow();
   expect(turns.at(-1)?.interactionContext).toBeUndefined();
-  view.event.key.city = city;
+  receipt.city = city;
+  receipt.id = "other";
+  await follow();
+  expect(turns.at(-1)?.interactionContext).toBeUndefined();
+  receipt.id = id;
   lookup.confirm = true;
   await follow();
-  expect(actions).toEqual(["events.create", "events.show"]);
+  expect(actions).toEqual(["events.create", "events.show", "events.show"]);
   expect(turns.at(-1)?.interactionContext).toBeUndefined();
 });
 

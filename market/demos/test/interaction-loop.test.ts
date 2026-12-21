@@ -168,7 +168,7 @@ test("a new plugin can resolve its own display data but cannot turn a lookup int
   await expect(lookup()).rejects.toThrow("Check the selection.");
 });
 
-test("events.join previews only my public signup state and the remaining confirmed places", async () => {
+test("event cards accept only the declared action preview and never infer it from event details", async () => {
   const snap: CardSnapshot = {
     city: "city",
     me: "ada",
@@ -193,9 +193,12 @@ test("events.join previews only my public signup state and the remaining confirm
     effect: "write" as const,
     args: { ...args, interaction: { action, selfOnly: true, lookup, fields: { event: { control: "text" } } } },
   });
-  const event = { title: "Reading", place: "Hall", start: 100, end: 200, cap: 8, going: 3, approve: false, hosts: ["private"] };
-  const view = { role: "host", phase: "day", access: { canView: true, canManageGuests: true }, event, capabilities: [] };
-  let current: unknown = view;
+  const event = { title: "Reading", place: "Hall", start: 100, end: 200, cap: 8, going: 8, approve: false, hosts: ["private"] };
+  const view = { role: "host", phase: "day", access: { canView: true, canEdit: true }, event, capabilities: [] };
+  const join = { state: "open", approval: true, remaining: 0, scope: "link" };
+  const update = { scope: "link", approve: false, checkin: "host", plan: 5, cap: 8 };
+  const saveRules = { approve: false, checkin: "host", plan: 5, live: true };
+  let preview: unknown = { join: { ...join, myDecline: "private" }, update: { ...update, hosts: ["private"] }, saveRules };
   const { cards } = deviceCards(
     interactionQueue(),
     () => snap,
@@ -222,7 +225,7 @@ test("events.join previews only my public signup state and the remaining confirm
         expect([app, name, input]).toEqual(["events", "show", { event: "reading" }]);
         return {
           ok: true,
-          data: { id: "event", code: "reading", slug: "reading", view: current, hostFaces: [{ name: "private" }], counts: { pending: 2 } },
+          data: { id: "event", code: "reading", slug: "reading", view, preview, hostFaces: [{ name: "private" }], counts: { pending: 2 } },
         };
       },
     },
@@ -231,54 +234,22 @@ test("events.join previews only my public signup state and the remaining confirm
     },
   );
   const display = { name: "Reading", detail: "Hall", start: 100, end: 200 };
-  const signup = (patch: Record<string, unknown> = {}) => {
-    current = { ...view, ...patch };
-    return cards.form("draft", "events", "join", "reading");
-  };
-  expect(await signup()).toEqual({ ...display, eventSlug: "reading", signup: { state: "open", approval: false, remaining: 5 } });
-  expect(await cards.form("draft", "events", "leave", "reading")).toEqual(display);
-  expect((await signup({ event: { ...event, scope: "public", cap: null } }))?.signup).toEqual({
-    scope: "public",
-    state: "open",
-    approval: false,
-  });
-  const full = { ...event, going: 8 };
-  expect((await signup({ event: full }))?.signup).toEqual({ state: "full", approval: false, remaining: 0 });
-  expect((await signup({ event: { ...full, approve: true } }))?.signup).toEqual({ state: "open", approval: true, remaining: 0 });
-  expect((await signup({ event: { ...full, cap: null } }))?.signup).toEqual({ state: "open", approval: false });
-  expect(await signup({ mySignup: "rejected", myDecline: "private" })).toEqual({
-    ...display,
-    eventSlug: "reading",
-    signup: { state: "open", approval: true, remaining: 5 },
-  });
-  expect((await signup({ event: full, mySignup: "pending" }))?.signup?.state).toBe("pending");
-  expect((await signup({ event: full, mySignup: "going" }))?.signup?.state).toBe("going");
-  expect((await signup({ event: full, myCheckedIn: true }))?.signup?.state).toBe("going");
-  expect((await signup({ mySignup: "going", phase: "after" }))?.signup?.state).toBe("ended");
-  expect((await signup({ mySignup: "pending", phase: "cancelled" }))?.signup?.state).toBe("cancelled");
-  await expect(signup({ access: { canView: false } })).rejects.toThrow("Check the selection.");
-  await expect(cards.form("draft", "events", "create", "reading")).rejects.toThrow("Check the selection.");
-  current = { ...view, event: { ...event, tz: "UTC", allDay: true } };
-  expect(await cards.form("draft", "events", "join", "reading")).toMatchObject({ tz: "UTC", allDay: true });
-  expect(await cards.form("draft", "events", "create", "reading")).toEqual({ ...display, eventSlug: "reading", tz: "UTC", allDay: true });
+  const form = (command: string) => cards.form("draft", "events", command, "reading");
+  expect(await form("join")).toEqual({ ...display, eventSlug: "reading", signup: join });
+  expect(await form("leave")).toEqual(display);
+  expect(await form("update")).toEqual({ ...display, eventSettings: update });
+  expect(await form("saveRules")).toEqual({ ...display, eventSettings: saveRules });
+  Object.assign(event, { tz: "UTC", allDay: true });
+  expect(await form("join")).toMatchObject({ tz: "UTC", allDay: true });
+  expect(await form("create")).toEqual({ ...display, eventSlug: "reading", tz: "UTC", allDay: true });
   await expect(cards.form("draft", "events", "create", "https://example.test/private")).rejects.toThrow();
   await expect(cards.form("draft", "events", "create", "../private")).rejects.toThrow();
-  current = {
-    ...view,
-    access: { canView: true, canEdit: true },
-    event: { ...event, scope: "link", checkin: "host", plan: 5 },
-    capabilities: ["live"],
-  };
-  expect(await cards.form("draft", "events", "update", "reading")).toEqual({
-    ...display,
-    eventSettings: { scope: "link", approve: false, checkin: "host", plan: 5, cap: 8 },
-  });
-  expect(await cards.form("draft", "events", "saveRules", "reading")).toEqual({
-    ...display,
-    eventSettings: { approve: false, checkin: "host", plan: 5, live: true },
-  });
-  current = { ...view, access: { canView: true, canEdit: false } };
-  await expect(cards.form("draft", "events", "update", "reading")).rejects.toThrow();
+  preview = { join: { ...join, remaining: -1 }, saveRules: update };
+  for (const name of ["join", "saveRules", "update"]) await expect(form(name)).rejects.toThrow("Check the selection.");
+  preview = undefined;
+  await expect(form("join")).rejects.toThrow("Check the selection.");
+  view.access.canView = false;
+  await expect(form("create")).rejects.toThrow("Check the selection.");
 });
 
 test("venue reads follow only the declared local command and drop private fields and late pages", async () => {

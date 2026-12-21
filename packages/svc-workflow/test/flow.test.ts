@@ -3,12 +3,18 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BoardAction, BoardTask, PublicReplay, RuleInput } from "@pol/contract/svc/workflow";
-import type { CityWorkInput, CityWorkReceipt, CityWorkService } from "@pol/svc-agent";
-import { expect, onTestFinished, test } from "vitest";
+import { AgentStore, type CityWorkInput, type CityWorkReceipt, type CityWorkService } from "@pol/svc-agent";
+import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { CityBoard } from "../src/board.ts";
 import { openKernel } from "../src/kernel/index.ts";
 import { required } from "../src/rules.ts";
 import { RegistryStore } from "../src/store.ts";
+
+let service: AgentStore;
+beforeEach(async () => {
+  service = await AgentStore.open(":memory:");
+  return () => service.close();
+});
 
 const city = "city",
   me = "lead",
@@ -48,6 +54,7 @@ function scenario(overrides: Partial<RuleInput> = {}, conflict = false, response
   const writes: string[] = [];
   const people = [me, backup];
   const agents: CityWorkService = {
+    persist: async () => {},
     primary: (id) => `${id}-bot`,
     primaryBinding: (id) => ({ bot: `${id}-bot`, revision: "1" }),
     get: (id) => jobs.get(id),
@@ -96,6 +103,7 @@ function scenario(overrides: Partial<RuleInput> = {}, conflict = false, response
       store: new RegistryStore(join(dir, "registry.db"), city),
       kernel: openKernel(join(dir, "workflow.db"), city),
       agents,
+      roster: service.rosters.forCity(city),
       assigningEditor: {
         progress: (cityId, who, at, read) => {
           expect(cityId).toBe(city);
@@ -490,19 +498,61 @@ test("the board joins public Replay and Recap status without sharing the private
   expect(h.jobs.size).toBe(0);
   expect(h.writes).toEqual([]);
 });
-test("a board created before the assigning editor gains it without replacing existing agents", () => {
+test("an old board imports every managed assistant once, preserving roles and inactive states across restarts", async () => {
   const dir = mkdtempSync(join(tmpdir(), "board-upgrade-"));
   onTestFinished(() => rmSync(dir, { force: true, recursive: true }));
   const path = join(dir, "registry.sqlite");
   const old = new RegistryStore(path, city);
-  old.db.prepare("DELETE FROM board WHERE kind='agent' AND id=?").run("assigning-editor");
-  const agent = required(old.get("agent", "materials"));
-  old.put("agent", agent.id, { ...agent, status: "paused" });
+  const agent = { id: "materials", name: "Check", duty: "Check public sources.", revision: 4, status: "paused" };
+  const revoked = { ...agent, id: "custom", status: "revoked", revision: 11 };
+  const insert = old.db.prepare("INSERT INTO board VALUES('agent', ?, ?)");
+  for (const item of [agent, revoked]) insert.run(item.id, JSON.stringify(item));
   old.close();
+  const db = join(dir, "agents", "agent.sqlite");
+  const host = await AgentStore.open(db);
   const board = new RegistryStore(path, city);
-  onTestFinished(() => board.close());
-  expect(board.get("agent", "assigning-editor")?.status).toBe("active");
-  expect(board.get("agent", agent.id)?.status).toBe("paused");
+  const roster = host.rosters.forCity(city);
+  expect(() => board.bindRoster(host.rosters.forCity("wrong"))).toThrow();
+  board.bindRoster(roster);
+  expect(roster.get("assigning-editor")?.status).toBe("active");
+  expect(roster.get(revoked.id)).toEqual(revoked);
+  expect(roster.get(agent.id)).toEqual(agent);
+  expect(board.db.prepare("SELECT 1 FROM board WHERE kind='agent'").get()).toBeUndefined();
+  roster.setStatus(agent.id, agent.revision, "active");
+  board.close();
+  await host.close();
+  const reopened = await AgentStore.open(db);
+  const resumed = new RegistryStore(path, city);
+  onTestFinished(async () => {
+    resumed.close();
+    await reopened.close();
+  });
+  expect(() => resumed.bindRoster(service.rosters.forCity(city))).toThrow();
+  resumed.bindRoster(reopened.rosters.forCity(city));
+  expect(reopened.rosters.forCity(city).get(revoked.id)).toEqual(revoked);
+  expect(reopened.rosters.forCity(city).get(agent.id)).toEqual({ ...agent, status: "active", revision: 5 });
+});
+
+test("the board reads and edits the city-owned roster with revision, confirmation and membership checks", () => {
+  const h = scenario();
+  const roster = service.rosters.forCity(city);
+  const request = { action: "addAgent", name: "Public reader", duty: "Verify slides." };
+  expect(() => h.act(request, "guest")).toThrow();
+  const key = randomUUID();
+  const reader = required(h.act(request, me, key).agents[0]);
+  expect(roster.get(reader.id)).toEqual(reader);
+  h.act(request, me, key);
+  expect(roster.list().filter((agent) => agent.name === request.name)).toHaveLength(1);
+  expect(() => h.act({ ...request, name: "Other" }, me, key)).toThrow();
+  expect(() => h.act({ action: "revokeAgent", id: reader.id, revision: 1 })).toThrow();
+  h.act({ action: "pauseAgent", id: reader.id, revision: reader.revision });
+  expect(roster.get(reader.id)).toEqual({ ...reader, status: "paused", revision: 2 });
+  expect(() => h.act({ action: "resumeAgent", id: reader.id, revision: 1 })).toThrow();
+  h.people.shift();
+  expect(() => h.act({ action: "resumeAgent", id: reader.id, revision: 2 })).toThrow();
+  h.act({ action: "revokeAgent", id: reader.id, revision: 2, confirmed: true }, backup);
+  expect(roster.get(reader.id)).toEqual({ ...reader, status: "revoked", revision: 3 });
+  expect(h.snapshot(backup).agents).toEqual(roster.list());
 });
 
 test("the city assigning editor has separate controls and never acts as the slide matcher", () => {
@@ -525,4 +575,81 @@ test("the city assigning editor has separate controls and never acts as the slid
   expect(h.editor()).toBe(-1);
   expect(() => change("resumeAgent")).toThrow();
   expect(h.jobs.size).toBe(0);
+});
+
+test("pausing a roster member blocks further work and revocation ends the existing task", async () => {
+  const h = scenario();
+  await h.start();
+  await h.tick();
+  expect(h.jobs.size).toBe(1);
+  h.act({ action: "pauseAgent", id: "pairing", revision: 1 });
+  h.restart();
+  await h.tick(3);
+  expect(h.jobs.size).toBe(1);
+  h.act({ action: "revokeAgent", id: "pairing", revision: 2, confirmed: true });
+  await h.tick(3);
+  expect(h.task().status).toBe("terminated");
+  expect(h.writes).toEqual([]);
+});
+
+test("a failed board migration leaves the old rows recoverable and repeated binding keeps the original roster", () => {
+  const board = new RegistryStore(":memory:", city);
+  onTestFinished(() => board.close());
+  const roster = service.rosters.forCity(city);
+  const old = { id: "materials", name: "Sources", duty: "Review.", revision: 3, status: "revoked" };
+  board.db.prepare("INSERT INTO board VALUES('agent', ?, ?)").run(old.id, JSON.stringify(old));
+  board.db.exec("CREATE TRIGGER interrupted BEFORE DELETE ON board WHEN OLD.kind='agent' BEGIN SELECT RAISE(ABORT,'interrupted'); END;");
+  expect(() => board.bindRoster(roster)).toThrow("interrupted");
+  expect(board.db.prepare("SELECT id FROM board WHERE kind='agent'").get()?.id).toBe(old.id);
+  expect(roster.get(old.id)).toEqual(old);
+  board.db.exec("DROP TRIGGER interrupted");
+  board.bindRoster(roster);
+  expect(roster.list().filter((a) => a.id === old.id)).toEqual([old]);
+  expect(board.db.prepare("SELECT id FROM board WHERE kind='agent'").get()).toBeUndefined();
+});
+
+test("contradictory agent records fail closed without replacing the registry or discarding the old record", () => {
+  const board = new RegistryStore(":memory:", city);
+  onTestFinished(() => board.close());
+  const roster = service.rosters.forCity(city);
+  const old = { id: "materials", name: "Sources", duty: "Review.", revision: 3, status: "active" };
+  const current = { ...old, revision: 4, status: "revoked" };
+  roster.initialize([current]);
+  board.db.prepare("INSERT INTO board VALUES('agent', ?, ?)").run(old.id, JSON.stringify(old));
+  expect(() => board.bindRoster(roster)).toThrow();
+  expect(roster.get(old.id)).toEqual(current);
+  expect(board.db.prepare("SELECT body FROM board WHERE kind='agent'").get()?.body).toEqual(JSON.stringify(old));
+  expect(board.get("receipt", "agent-roster")).toBeUndefined();
+});
+
+test.each([false, true])("billing waits for durable acceptance and cannot overwrite a concurrent stop (room %s)", async (room) => {
+  const h = scenario({}, room);
+  await h.start();
+  if (room) await h.tick(3);
+  function gate() {
+    let resolve = () => {};
+    const promise = new Promise<void>((done) => {
+      resolve = done;
+    });
+    return { resolve, promise };
+  }
+  const saving = gate();
+  const resume = gate();
+  h.agents.persist = () => {
+    saving.resolve();
+    return resume.promise;
+  };
+  const advancing = h.tick();
+  await saving.promise;
+  try {
+    const before = h.task();
+    expect(before.charges).toHaveLength(room ? 2 : 0);
+    h.decide("stop", before);
+  } finally {
+    resume.resolve();
+    await advancing;
+  }
+  expect(h.task().status).toBe("terminated");
+  h.restart();
+  expect(h.task().status).toBe("terminated");
 });

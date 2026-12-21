@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { start } from "@pol/app-kit/testing";
@@ -24,6 +24,38 @@ import { CityBoard } from "../packages/svc-workflow/src/board.ts";
 import { workflowProvider } from "../packages/svc-workflow/src/index.ts";
 import { openKernel } from "../packages/svc-workflow/src/kernel/index.ts";
 import { RegistryStore } from "../packages/svc-workflow/src/store.ts";
+
+import { collectImportedBindings, memberPropName, parseModule, staticStringValue, walkAst } from "./ast.ts";
+
+test("the shared runner delegates product decisions to the host and tool policies", () => {
+  const path = join(import.meta.dirname, "../packages/svc-agent/src/runner.ts");
+  const program = parseModule(readFileSync(path, "utf8"), path);
+  const direct = new Set<string>();
+  for (const binding of collectImportedBindings(program).values()) {
+    if (
+      !binding.typeOnly &&
+      /^\.\/(?:recap-|article-|city-(?:work|editorial|publication)|garden-|editorial-|event-editors|writing-skill)/.test(binding.source)
+    )
+      direct.add(binding.source);
+  }
+  const commands = new Set([
+    "event_materials",
+    "garden_design",
+    "publish_city_notice",
+    "publish_city_archive",
+    "post_article",
+    "notice/post",
+    "arc/item",
+    "city-recap-",
+  ]);
+  walkAst(program, (node) => {
+    const field = memberPropName(node);
+    if (field && /^(?:recap[A-Z]|recap$|supersededRecapCheckpoint|cityEditorial|styledArticle)/.test(field)) direct.add(field);
+    const literal = staticStringValue(node);
+    if (literal && commands.has(literal)) direct.add(literal);
+  });
+  expect([...direct]).toEqual([]);
+});
 
 const city = "did:zu:cccccccccccccccccccccccc";
 const owner = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -91,6 +123,7 @@ async function host(answer?: (request: AgentChatRequest) => string) {
   const board = new CityBoard({
     city,
     agents: runner.work,
+    roster: store.rosters.forCity(city),
     kernel: openKernel(join(dir, "workflow.sqlite"), city),
     store: new RegistryStore(join(dir, "board.sqlite"), city),
     coordinators: () => [owner, backup],

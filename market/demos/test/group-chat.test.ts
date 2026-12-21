@@ -9,7 +9,7 @@ const city = "did:zu:city",
   me = "did:zu:me";
 const two = ["writer", "reviewer"];
 const six = [...two, "reader", "translator", "chair", "member"];
-async function setup(result: (bot: string) => Promise<string>) {
+async function setup(result: (bot: string) => Promise<string | string[]>) {
   const starts: ValueMap[] = [];
   const stops: string[] = [];
   const device = start(app, {
@@ -28,7 +28,36 @@ async function setup(result: (bot: string) => Promise<string>) {
         }
         if (method === "get") {
           const bot = String(starts[Number(input.job) - 1]?.bot);
-          return { job: String(input.job), owner: me, bot, state: "done", text: await result(bot), steps: 1, tokens: 10, events: [] };
+          const request = JSON.parse(String(starts[Number(input.job) - 1]?.ask));
+          const reply = await result(bot);
+          const texts = Array.isArray(reply) ? reply : [reply];
+          const order = request.targets.length ? request.targets : texts.map((_, i) => two[i % 2]);
+          const events = texts.map((text, index) => ({
+            seq: index + 1,
+            at: 1,
+            kind: "delegation",
+            data: JSON.stringify({
+              peerAnswer: {
+                bot: order[index],
+                name: order[index],
+                index,
+                status: "completed",
+                result: text,
+                next: order[index + 1],
+                limit: !request.targets.length && index === 5,
+              },
+            }),
+          }));
+          return {
+            job: String(input.job),
+            owner: me,
+            bot,
+            state: "done",
+            text: texts.at(-1) ?? "",
+            steps: texts.length,
+            tokens: 10,
+            events,
+          };
         }
         return method === "state" ? { key: "ok" } : { jobs: [], bots: [], routines: [], memories: [] };
       },
@@ -51,7 +80,7 @@ async function setup(result: (bot: string) => Promise<string>) {
 }
 
 test("only 2–6 distinct personal members, no calls for editing, one call per mention at both sizes", async () => {
-  const { starts, change, create, view, device, done } = await setup(async () => "Only one\nNEXT: writer");
+  const { starts, change, create, view, device, done } = await setup(async () => "Only one");
   for (const members of [[], ["writer"], ["writer", "writer"], [...six, "pol"], ["writer", "absent"]])
     expect(await change({ type: "save", title: "Invalid", members })).toBeUndefined();
   for (const members of [two, six]) {
@@ -92,16 +121,17 @@ test("typed mentions preserve Chinese prose, reject ambiguous names and skip mai
 });
 
 test("explicit members reply once in order and cannot delegate to unselected members", async () => {
-  const { change, create, view, starts, done } = await setup(async (bot) => bot + " replied\nNEXT: reader");
+  const { change, create, view, starts, done } = await setup(async () => ["reviewer replied", "writer replied"]);
   const id = await create(six);
   expect(await change({ type: "send", id, text: "Check", target: ["reviewer", "missing"] })).toBeUndefined();
   expect(starts).toHaveLength(0);
   expect(await change({ type: "send", id, text: "Check", target: ["reviewer", "writer", "reviewer"] })).toBe(id);
   await done();
-  expect(starts.map((s) => s.bot)).toEqual(["reviewer", "writer"]);
+  expect(starts).toHaveLength(1);
+  expect(JSON.parse(String(starts[0]?.ask)).targets).toEqual(["reviewer", "writer"]);
   expect(view()?.messages.map((m) => m.author)).toEqual(["", "reviewer", "writer"]);
   expect(starts.every((s) => !s.continueBot)).toBe(true);
-  expect(starts[1]?.ask).toContain("reviewer replied");
+  expect(view()?.messages.at(-1)?.text).toBe("writer replied");
 });
 
 test("a stop during the first named reply cancels the rest", async () => {
@@ -149,17 +179,20 @@ test("membership changes bound history, replies and attachments; other groups st
 
 test("six replies bound even a cycle; continue starts a fresh round", async () => {
   let looping = true;
-  const { change, create, view, starts, done } = await setup(async (bot) =>
-    looping ? "Work\nNEXT: " + (bot === "writer" ? "reviewer" : "writer") : "Final",
-  );
+  const { change, create, view, starts, done } = await setup(async () => (looping ? Array.from({ length: 6 }, () => "Work") : "Final"));
   const id = await create();
   await change({ id, type: "send", text: "Discuss" });
   await vi.waitFor(() => expect(view()?.status).toBe("limit"));
-  expect(starts.map((s) => s.bot)).toEqual([...two, ...two, ...two]);
+  expect(starts).toHaveLength(1);
+  expect(
+    view()
+      ?.messages.slice(1)
+      .map((m) => m.author),
+  ).toEqual([...two, ...two, ...two]);
   looping = false;
   await change({ id, type: "continue" });
   await done();
-  expect(starts).toHaveLength(7);
+  expect(starts).toHaveLength(2);
   expect(view()?.messages.at(-1)?.text).toBe("Final");
 });
 
@@ -188,14 +221,13 @@ test.each(["stop", "correct", "remove"])("%s invalidates late replies and furthe
 });
 
 test("a natural group request addresses only named peers in order and keeps the first answer available to the next", async () => {
-  const { starts, change, create, view, done } = await setup(async (bot) =>
-    bot === "reviewer" ? "Check the seats.\nNEXT: chair" : "Updated invitation.",
-  );
+  const { starts, change, create, view, done } = await setup(async () => ["Check the seats.", "Updated invitation."]);
   const id = await create(six);
   await change({ type: "send", id, text: "请让 reviewer 和 writer 分别检查座位并修改邀请函" });
   await done();
-  expect(starts.map((turn) => turn.bot)).toEqual(["reviewer", "writer"]);
-  expect(starts[1]?.ask).toContain("Check the seats.");
+  expect(starts).toHaveLength(1);
+  expect(JSON.parse(String(starts[0]?.ask)).targets).toEqual(["reviewer", "writer"]);
+  expect(view()?.messages[1]?.text).toBe("Check the seats.");
   expect(view()?.messages.map((m) => m.author)).toEqual(["", "reviewer", "writer"]);
   expect(starts.every((turn) => Array.isArray(turn.plugins) && turn.plugins.length === 0)).toBe(true);
 });

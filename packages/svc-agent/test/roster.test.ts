@@ -79,3 +79,41 @@ test("the host rejects private drafts, device grants, credentials and duplicate 
   }
   expect(await provider.call("roster-read", {}, ctx)).toEqual(empty);
 });
+
+test("the city's managed agents share roster revisions, never a coordinator's roster or permissions", async () => {
+  const { provider, store, chat } = await setup();
+  const service = store.rosters.forCity(city);
+  const scope = { city, owner: city };
+  const saved = await provider.call("roster-save", { base: "", state }, ctx);
+  const managed = { id: reader.id, name: "Public reader", duty: "Verify slides.", status: "active", revision: 1 };
+  service.initialize([managed]);
+  const first = store.rosters.read(scope);
+  expect(first.revision).toBeTruthy();
+  expect(service.get(reader.id)).toEqual(managed);
+  expect(store.rosters.forCity("elsewhere").get(reader.id)).toBeUndefined();
+  expect(() => store.rosters.save(scope, first.revision, state)).toThrow();
+  expect(() => service.setStatus(reader.id, 2, "paused")).toThrow();
+  expect(store.rosters.read(scope)).toEqual(first);
+  service.setStatus(reader.id, 1, "revoked");
+  expect(store.rosters.read(scope).revision).not.toBe(first.revision);
+  expect(() => service.setStatus(reader.id, 2, "active")).toThrow();
+  expect(service.get(reader.id)).toEqual({ ...managed, revision: 2, status: "revoked" });
+  expect(await provider.call("roster-read", {}, ctx)).toEqual(saved);
+  expect(chat).not.toHaveBeenCalled();
+});
+
+test("a failed status transition rolls back the roster and invalidates an observed revision", async () => {
+  const { store } = await setup();
+  const managed = store.rosters.forCity(city);
+  managed.add({ id: "proof", name: "Proof", duty: "Find public sources." });
+  const otherView = store.rosters.forCity(city);
+  const before = otherView.get("proof");
+  expect(before?.status).toBe("active");
+  expect(() =>
+    managed.setStatus("proof", 1, "paused", () => {
+      expect(otherView.get("proof")?.status).toBe("paused");
+      throw new Error("Unable to stop the current job");
+    }),
+  ).toThrow("Unable to stop");
+  expect(otherView.get("proof")).toEqual(before);
+});

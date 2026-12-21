@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { hashCommandInput } from "@pol/app-kit";
 import { Storage } from "@pol/host";
 import { KeyState, memoryQuota } from "@pol/svc-kit";
 import { expect, onTestFinished, test } from "vitest";
@@ -92,6 +93,8 @@ async function setup(configured = true, mode: "preserve" | "upgrade" = "upgrade"
           }
           if (last?.content === "Brief: Read A" && requests[0]?.messages.at(-1)?.content === "Delegate incomplete")
             return { ...base, text: "Half of the evidence", cut: true };
+          if (last?.role === "user" && last.content.includes("Relay forever"))
+            return { ...base, text: "Result\nNEXT: " + (requests.length % 2 === 1 ? "reviewer" : "reader") };
           if (last?.role === "user" && last.content.startsWith("Brief: "))
             return { ...base, text: last.content === "Brief: Read A" ? "Alpha" : "Beta" };
           if (last?.role === "tool" && last.content.includes('"queued":true')) return { ...base, text: "Sent." };
@@ -711,3 +714,174 @@ test("a failed reviewer cannot be verified as a completed review or hide the sur
   expect(notified).toContain("Alpha");
   expect(notified).not.toContain("Raw provider diagnostic");
 });
+
+function round(targets: string[], request = "Check this") {
+  return {
+    id: "dmr_" + "1".repeat(24) + "_" + "2".repeat(24) + "_0",
+    bot: "reader",
+    owner: asker,
+    continueBot: false,
+    uses: ["blobs", "vision"],
+    plugins: [],
+    ask: JSON.stringify({
+      kind: "group",
+      title: "Review",
+      members: rosterBots.map(({ id, name, prompt }, i) => ({
+        id,
+        name,
+        profile: hashCommandInput({ instructions: prompt }),
+        since: i + 1,
+      })),
+      targets,
+      request,
+      history: [{ seq: 1, by: "human", text: "Before joining" }],
+      file: { seq: 1, name: "note.md", mime: "text/plain" },
+    }),
+    attachments: [{ name: "note.md", text: "Confined attachment", mime: "text/plain" }],
+    maxSteps: 6,
+  };
+}
+
+test("one group submission dispatches named peers on the host without sharing prior membership history", async () => {
+  const { first, requests, restart } = await setup();
+  await first.provider.call("roster-save", { base: "", state: rosterState() }, owner);
+  const input = round(["reader", "reviewer"]);
+  const job = String((await first.provider.call("start", input, owner)).job);
+  await first.runner.drain();
+  expect(await first.provider.call("get", { job }, owner)).toMatchObject({ state: "done" });
+  expect(requests).toHaveLength(2);
+  expect(JSON.stringify(requests[0]?.messages)).toContain("Before joining");
+  expect(JSON.stringify(requests[0]?.messages)).toContain("Confined attachment");
+  expect(JSON.stringify(requests[0]?.messages)).not.toContain("guest limits");
+  expect(JSON.stringify(requests[1]?.messages)).not.toMatch(/Before joining|Confined attachment|venue access/);
+  expect(JSON.stringify(requests[1]?.messages)).toContain("guest limits");
+  expect(JSON.stringify(requests[1]?.messages)).toContain("Beta");
+  expect(requests.every((r) => !r.tools?.length)).toBe(true);
+  await expect(first.provider.call("get", { job }, { asker: other, to: city })).rejects.toThrow();
+  const next = await restart();
+  expect((await next.provider.call("start", input, owner)).job).toBe(job);
+  await next.runner.drain();
+  expect(requests).toHaveLength(2);
+  expect(
+    next.store
+      .eventsAfter(job, 0)
+      .filter((e) => e.kind === "delegation")
+      .map((e) => JSON.parse(e.data).peerAnswer.bot),
+  ).toEqual(["reader", "reviewer"]);
+});
+
+test("the host bounds an automatic group relay to six replies", async () => {
+  const { first, requests } = await setup();
+  await first.provider.call("roster-save", { base: "", state: rosterState() }, owner);
+  const job = String((await first.provider.call("start", round([], "Relay forever"), owner)).job);
+  await first.runner.drain();
+  const results = first.store
+    .eventsAfter(job, 0)
+    .filter((e) => e.kind === "delegation")
+    .map((e) => JSON.parse(e.data).peerAnswer);
+  expect(requests).toHaveLength(6);
+  expect(first.store.getJob(job)).toMatchObject({ state: "done", stepsUsed: 6 });
+  expect(results.map((r) => r.bot)).toEqual(["reader", "reviewer", "reader", "reviewer", "reader", "reviewer"]);
+  expect(results.at(-1)).toMatchObject({ limit: true, result: "Result" });
+});
+
+test.each(["stop", "revoke", "remove"] as const)(
+  "a group %s prevents both a late reply and another assignment",
+  async (kind) => {
+    const gate = latch();
+    const entered = latch();
+    const { first, requests, revoke } = await setup(true, "upgrade", async () => {
+      entered.release();
+      await gate.wait;
+    });
+    try {
+      const scope = { city, owner: asker };
+      const prior = first.store.rosters.save(scope, "", rosterState());
+      const job = String((await first.provider.call("start", round(["reader", "reviewer"]), owner)).job);
+      await entered.wait;
+      if (kind === "revoke") revoke();
+      else if (kind === "remove") first.store.rosters.save(scope, prior.revision, rosterState(true));
+      else await first.provider.call("stop", { job }, owner);
+      gate.release();
+      await first.runner.drain();
+      expect(requests).toHaveLength(1);
+      expect(first.store.eventsAfter(job, 0).filter((e) => e.kind === "delegation")).toHaveLength(0);
+      expect(first.store.getJob(job)?.state).not.toBe("done");
+    } finally {
+      gate.release();
+    }
+  },
+  15000,
+);
+
+test("a scoped private mention stays out of the group and a group ignores an unselected handoff", async () => {
+  const { first, requests } = await setup();
+  const project = "f".repeat(24);
+  const projectContext = JSON.stringify({ id: project, title: "Private project", tasks: [] });
+  const input = round(["reader"], "Relay forever");
+  await first.provider.call("roster-save", { base: "", state: rosterState() }, owner);
+  await expect(first.provider.call("start", { ...input, projectContext }, owner)).rejects.toThrow();
+  await expect(first.provider.call("start", { ...input, collaborators: selected }, owner)).rejects.toThrow();
+  await expect(first.provider.call("start", input, { ...owner, holder: other, cap: "pass" })).rejects.toThrow();
+  await expect(first.provider.call("start", { ...input, owner: other }, owner)).rejects.toThrow();
+  await first.provider.call(
+    "start",
+    {
+      id: "dmp_" + project + "_" + "a".repeat(64),
+      bot,
+      ask: "Private project instructions",
+      continueBot: false,
+      projectContext,
+      collaborators: selected,
+    },
+    owner,
+  );
+  await first.runner.drain();
+  const job = String((await first.provider.call("start", input, owner)).job);
+  await first.runner.drain();
+  expect(first.store.getJob(job)).toMatchObject({ state: "done", text: "Result" });
+  expect(requests).toHaveLength(2);
+  expect(JSON.stringify(requests.at(-1)?.messages)).not.toMatch(/Private project|guest limits/);
+});
+
+test("the group uses its single job step budget and sends an image only to members with access", async () => {
+  const { first, requests } = await setup();
+  await first.provider.call("roster-save", { base: "", state: rosterState() }, owner);
+  const input = round(["reader", "reviewer"]);
+  const attachments = [
+    {
+      name: "image.png",
+      mime: "image/png",
+      base64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/w8AAgMBApWlMIcAAAAASUVORK5CYII=",
+    },
+  ];
+  const ask = JSON.stringify({ ...JSON.parse(input.ask), file: { seq: 1, name: "image.png", mime: "image/png" } });
+  const job = String((await first.provider.call("start", { ...input, ask, attachments }, owner)).job);
+  await first.runner.drain();
+  expect(first.store.getJob(job)?.state).toBe("done");
+  expect(requests[0]?.messages.some((m) => m.images?.length)).toBe(true);
+  expect(requests[1]?.messages.some((m) => m.images?.length)).toBe(false);
+  const limited = String((await first.provider.call("start", { ...input, id: input.id.replace("1", "f"), maxSteps: 1 }, owner)).job);
+  await first.runner.drain();
+  expect(first.store.getJob(limited)?.state).not.toBe("done");
+  expect(requests).toHaveLength(3);
+});
+
+test.each(["missing", "removed", "changed"])(
+  "a %s group profile fails with private recovery instructions before model calls",
+  async (mode) => {
+    const { first, requests } = await setup();
+    if (mode !== "missing")
+      first.store.rosters.save(
+        { city, owner: asker },
+        "",
+        rosterState(mode === "removed").replace("Check only venue access.", "Confidential guidance."),
+      );
+    const job = String((await first.provider.call("start", round(["reader"]), owner)).job);
+    await first.runner.drain();
+    expect(requests).toHaveLength(0);
+    const response = await first.provider.call("get", { job }, owner);
+    expect(response).toMatchObject({ state: "failed", error: "Open each assistant, save its profile, then try the group again." });
+    expect(JSON.stringify(response)).not.toContain("Confidential guidance.");
+  },
+);

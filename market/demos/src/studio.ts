@@ -444,6 +444,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     (): DemosSnapshot => state.getSnapshot(),
     () => updateLocal({}),
     () => disposed,
+    (scope) => rosterSync.sync(scope),
   );
   const allTasks = () => visibleTasks(localState.getSnapshot(), state.getSnapshot().me);
   const learning = createLearning(
@@ -1301,6 +1302,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     check: number,
     wake = false,
   ): Promise<void> => {
+    groupChats.resume();
     if (wake) await syncImChannelsRef();
     if (!wake) {
       resumeCachedRunningWatches();

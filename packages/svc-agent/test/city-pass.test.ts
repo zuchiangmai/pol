@@ -223,18 +223,19 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
   async function publication(
     ask: string,
     fault?: "before" | "after",
-    notice: { text: string; key?: string } = { text: "Doors open at noon." },
+    content: { text: string; key?: string; title?: string; tags?: string[] } = { text: "Doors open at noon." },
+    destination: "notice" | "archive" = "notice",
   ) {
     const h = await makeHarness(fault);
     const ctx = { asker: h.COORD, to: h.CITY };
-    await h.provider.call("pass-grant", { bot: "pol", can: ["agent/publish-notice"], ttlSeconds: 3600 }, ctx);
+    await h.provider.call("pass-grant", { bot: "pol", can: [`agent/publish-${destination}`], ttlSeconds: 3600 }, ctx);
     const post = () => ({
       text: "",
       calls: [
         {
           id: "same-call",
           type: "function",
-          function: { name: "publish_city_notice", arguments: JSON.stringify(notice) },
+          function: { name: `publish_city_${destination}`, arguments: JSON.stringify(content) },
         },
       ],
     });
@@ -347,6 +348,34 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
       expect(h.pending).toBeUndefined();
       expect(h.store.getJob(h.job)?.state).toBe("stopped");
       expect(h.writeCount()).toBe(0);
+    } finally {
+      await h.close();
+    }
+  });
+
+  test("archive approval binds the reviewed destination and content", async () => {
+    const item = { title: "Reading", text: "A summary.", tags: ["seminar"] };
+    const h = await publication("Archive this item.", undefined, item, "archive");
+    try {
+      expect(h.pending).toMatchObject({ tool: "publish_city_archive", targetKey: expect.stringMatching(/^arc-/), priorCid: null });
+      expect(() => h.approve(JSON.stringify({ ...item, tags: [] }))).toThrow(/changed/i);
+      h.approve();
+      await h.runner.drain();
+      const key = h.pending?.targetKey ?? "";
+      expect(h.storage.existing(h.CITY)?.current("arc/item", key)).toBeDefined();
+      expect(h.store.getJob(h.job)?.state).toBe("done");
+    } finally {
+      await h.close();
+    }
+  });
+
+  test("a long archive tag cannot be shortened silently before approval", async () => {
+    const item = { title: "Reading", text: "A summary.", tags: ["x".repeat(41)] };
+    const h = await publication("Archive this item.", undefined, item, "archive");
+    try {
+      expect(h.pending).toBeUndefined();
+      expect(h.store.getJob(h.job)?.state).toBe("stopped");
+      expect(h.storage.existing(h.CITY)?.select({ type: "arc/item", to: h.CITY })).toHaveLength(0);
     } finally {
       await h.close();
     }

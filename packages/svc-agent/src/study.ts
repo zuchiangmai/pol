@@ -10,7 +10,7 @@ import {
   studyStateSchema,
 } from "@pol/app-kit";
 import type { Storage } from "@pol/host";
-import { type CallContext, SvcFailure, type Who } from "@pol/svc-kit";
+import { asObject, type CallContext, SvcFailure, type Who } from "@pol/svc-kit";
 import { recapStillPublic, recapVersion } from "./recap-sources.ts";
 import { requirePersonalBotOwner } from "./roles.ts";
 import type { AgentJobRow, AgentStore } from "./store.ts";
@@ -381,4 +381,26 @@ export class StudyStore {
       },
     };
   }
+}
+
+export function applyReview(
+  store: AgentStore,
+  job: AgentJobRow,
+  bot: string,
+  review: NonNullable<ReturnType<typeof reviewCommand>>,
+  promptSeq: number,
+  prompt: string,
+  at: number,
+) {
+  const event = store.eventsAfter(job.id, promptSeq - 1)[0];
+  if (event?.seq !== promptSeq || event.kind !== "user" || asObject(JSON.parse(event.data))?.text !== prompt)
+    throw new SvcFailure("conflict", "Send your request again.");
+  const botScope = { city: job.city, owner: job.owner, bot };
+  store.transaction(() => {
+    store.studies.setReview(botScope, review.enabled, at);
+    const receipt = { steps: job.stepsUsed, tokens: job.tokensUsed, verified: true } as const;
+    store.appendEvent(job.id, "assistant", { ...receipt, text: review.reply, calls: 0 }, at);
+    store.finishJob(job.id, { state: "done", ...receipt }, at, { text: review.reply, submittedEventSeq: promptSeq });
+    if (!taskProject(job.clientId).projectId) store.upsertBotHead({ ...botScope, lastSummary: review.reply, updatedAt: at });
+  });
 }

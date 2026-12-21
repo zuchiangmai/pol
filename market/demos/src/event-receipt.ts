@@ -5,19 +5,14 @@ import { type CardSnapshot, currentCardScope } from "./interaction-loop.ts";
 import { type DemosReceipt, type DemosSnapshot, eventReceiptCode } from "./model.ts";
 import { LOCAL_RECEIPTS_STORE_TYPE } from "./operations.ts";
 
-const eventView = s.object({
+const eventReadback = s.object({
   id: s.text(256),
   code: s.text(120),
-  view: s.object({
-    role: s.string(),
-    phase: s.oneOf("before", "day", "after", "cancelled"),
-    access: s.object({ canView: s.boolean() }),
-    event: s.object({
-      key: s.object({ city: s.text(256), event: s.text(256) }),
-      title: s.text(128),
-      scope: s.oneOf("public", "polis", "link"),
-      review: s.oneOf("", "ok"),
-    }),
+  receipt: s.object({
+    city: s.text(256),
+    id: s.text(256),
+    title: s.text(128),
+    status: s.oneOf("created", "ended", "cancelled"),
   }),
 });
 
@@ -85,16 +80,15 @@ export async function readEventReceipt(
   const show = (await bus.describeApp("events"))?.commands.show;
   if (show?.effect !== "read" || show.confirm || show.args.fields?.event?.type !== "string" || !current()) return;
   const result = await bus.invoke("events", "show", { event: code });
-  if (!current() || !result.ok || !eventView.is(result.data) || result.data.code !== code) return;
-  const { id, view } = result.data;
-  const { event, phase } = view;
-  if (!view.access.canView || view.role !== "host" || event.key.city !== city || event.key.event !== id) return;
-  const status = phase === "cancelled" ? "cancelled" : phase === "after" ? "ended" : receipt.outcome === "partial" ? "partial" : "created";
+  if (!current() || !result.ok || !eventReadback.is(result.data) || result.data.code !== code) return;
+  const { id, receipt: fresh } = result.data;
+  if (fresh.city !== city || fresh.id !== id) return;
+  const status = fresh.status === "created" && receipt.outcome === "partial" ? "partial" : fresh.status;
   const entry = sanitizeFeedback({
     app: "events",
     command: "show",
     phase: "succeeded",
-    values: { title: event.title },
+    values: { title: fresh.title },
     result: { code, status },
   });
   if (!entry?.values?.title || !entry.result?.code) return;

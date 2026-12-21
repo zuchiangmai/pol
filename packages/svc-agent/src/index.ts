@@ -15,6 +15,7 @@ export * from "./pi-extensions.ts";
 export * from "./pi-models.ts";
 export type { AgentCommandEnv, AgentToolRegistration } from "./plugin-tools.ts";
 export * from "./roles.ts";
+export type { CityRoster } from "./roster.ts";
 export * from "./routines.ts";
 export * from "./runner.ts";
 export * from "./sandbox.ts";

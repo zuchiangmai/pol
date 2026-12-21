@@ -407,7 +407,7 @@ export class RoutineScheduler {
     if (isPersonalBotOwner(this.city, row.asker, row.owner, this.isCoordinator)) return true;
     if (draftSchedule(row.schedule)) {
       this.store.updateRoutineRun(this.city, row.id, { enabled: false, lastStatus: "unavailable", updatedAt: this.now() });
-      this.runner.cancelRevokedDraft(row.id);
+      this.runner.cancelRevokedAssignment(row.id);
     }
     return false;
   }
@@ -563,7 +563,7 @@ export class RoutineScheduler {
       }
       if (this.waitingJob(row, row.asker)) return { ...result, status: "skipped_waiting_approval" };
     }
-    const input = await this.runner.findDraftSource(row, rule.delay, since, nowMs, preview);
+    const input = await this.runner.jobInputs.findDraftSource(row, rule.delay, since, nowMs, preview);
     return this.store.transaction(() => {
       if (!current() || !this.storage) return { ...result, status: "unavailable" };
       if (input && recapVersion(this.storage, this.city) !== input.version) return { ...result, status: "changed" };
