@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { BoardRule, BoardTask, Method, WorkRoom } from "@pol/contract/svc/workflow";
 import type { CityRoster } from "@pol/svc-agent";
 import { assigningEditor, type Release, seedAgents, seedMethod } from "./rules.ts";
+import type { Policy, ServiceWork, Subscription } from "./services.ts";
 
 type Consent = { bot: string; revision: string };
 export interface Work {
@@ -22,6 +23,10 @@ export interface Work {
   completedWrite: boolean;
 }
 interface Registry {
+  service: Policy;
+  serviceWork: ServiceWork;
+  subscription: Subscription;
+  serviceSpend: number;
   method: Method;
   rule: Release;
   history: Release;
@@ -45,6 +50,11 @@ export class RegistryStore {
     this.db.exec(
       "CREATE INDEX IF NOT EXISTS board_inbox ON board(json_extract(body,'$.task.status') IN ('completed','terminated')) WHERE kind='work'; CREATE INDEX IF NOT EXISTS board_contacts ON board(json_extract(body,'$.owner'),json_extract(body,'$.state')='closed') WHERE kind='room'",
     );
+    this.db.exec(`
+      CREATE INDEX IF NOT EXISTS board_service_queue ON board(json_extract(body,'$.task.ruleId'),json_extract(body,'$.task.status')) WHERE kind='serviceWork';
+      CREATE INDEX IF NOT EXISTS board_subscription ON board(json_extract(body,'$.owner'),json_extract(body,'$.job')) WHERE kind='subscription';
+      CREATE INDEX IF NOT EXISTS board_in_flight ON board(json_extract(body,'$.task.ruleId')) WHERE kind='serviceWork' AND json_extract(body,'$.attempt') IS NOT NULL;
+    `);
     if (!this.get("receipt", "city")) {
       this.atomic(() => {
         this.put("receipt", "city", city);
@@ -106,10 +116,43 @@ export class RegistryStore {
   drop(kind: keyof Registry, id: string) {
     this.db.prepare("DELETE FROM board WHERE kind=? AND id=?").run(kind, id);
   }
+  serviceQueue(id: string): ServiceWork[] {
+    return this.db
+      .prepare(
+        "SELECT body FROM board WHERE kind='serviceWork' AND json_extract(body,'$.task.ruleId')=? AND json_extract(body,'$.task.status') IN ('queued','running') ORDER BY rowid LIMIT 100",
+      )
+      .all(id)
+      .map((row) => JSON.parse(String(row.body)));
+  }
+  inFlight(id: string): ServiceWork | undefined {
+    const row = this.db
+      .prepare(
+        "SELECT body FROM board WHERE kind='serviceWork' AND json_extract(body,'$.task.ruleId')=? AND json_extract(body,'$.attempt') IS NOT NULL LIMIT 1",
+      )
+      .get(id);
+    return row && JSON.parse(String(row.body));
+  }
+  addCost(id: string, period: number, amount: number) {
+    const key = `${id}-${period}`;
+    if (amount) this.put("serviceSpend", key, (this.get("serviceSpend", key) ?? 0) + amount);
+  }
+  serviceCost(id: string, period: number) {
+    return { spent: this.get("serviceSpend", `${id}-${period}`) ?? 0, held: Number(this.inFlight(id)?.task.held ?? 0) };
+  }
+  subscriptions(owner: string, job?: string): Subscription[] {
+    const sql =
+      "SELECT body FROM board WHERE kind='subscription' AND json_extract(body,'$.owner')=? " +
+      (job === undefined ? "" : "AND json_extract(body,'$.job')=? ") +
+      "ORDER BY rowid DESC LIMIT 100";
+    return this.db
+      .prepare(sql)
+      .all(owner, ...(job === undefined ? [] : [job]))
+      .map((row) => JSON.parse(String(row.body)));
+  }
   recentWork(): BoardTask[] {
     return this.db
       .prepare(
-        "SELECT json_extract(body,'$.task') task FROM board WHERE kind='work' ORDER BY json_extract(body,'$.task.status') IN ('completed','terminated'), rowid DESC LIMIT 250",
+        "SELECT json_extract(body,'$.task') task FROM board WHERE kind IN ('work','serviceWork') ORDER BY json_extract(body,'$.task.status') IN ('completed','terminated'), rowid DESC LIMIT 250",
       )
       .all()
       .map((row) => JSON.parse(String(row.task)));

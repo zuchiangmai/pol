@@ -268,7 +268,12 @@ test("the city board uses the host agent and venue, survives a restart and stays
   await join_(resident);
   await vi.waitFor(() => expect(state()?.residents.has(resident.did)).toBe(true));
   expect(await listed(lead)).toContain("workflow");
-  expect(await listed(resident)).not.toContain("workflow");
+  expect(await listed(resident)).toContain("workflow");
+  await expect(call(resident, "workflow", "directory", {})).resolves.toMatchObject({ services: [] });
+  await expect(call(resident, "workflow", "progress", {})).resolves.toMatchObject({ receipts: [] });
+  await expect(
+    call(resident, "workflow", "act", { action: "enableService", id: "translation", revision: 0, requestId: "forbidden", confirmed: true }),
+  ).rejects.toMatchObject({ err: "deny", status: 403 });
   await expect(call(resident, "workflow", "snapshot", {})).rejects.toMatchObject({ err: "deny", status: 403 });
   const end = Date.now();
   const event = `${lead.did}~talk`;

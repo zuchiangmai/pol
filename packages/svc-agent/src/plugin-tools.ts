@@ -11,8 +11,10 @@ import { AI_SUB_CAPABILITIES, type AiSubCapability, WHO, type Who } from "@pol/s
 import { descriptionProblem, fromJson, isServiceName, isValue, isValueMap, toJson, valueProblem } from "@pol/zu";
 import { AgentInterruption, serviceInterruption } from "./interruption.ts";
 import type { AgentTool, ToolRunContext } from "./tools.ts";
+import { personalChat } from "./turn-context.ts";
 
 export interface AgentCommandEnv extends CommandEnv {
+  readonly personalJob?: string;
   readonly city: string;
   readonly asker: string;
   readonly signal: AbortSignal;
@@ -20,6 +22,7 @@ export interface AgentCommandEnv extends CommandEnv {
 
 export interface AgentToolRegistration {
   readonly publicRead?: boolean;
+  readonly personal?: boolean;
   readonly plugin: string;
   readonly name: string;
   readonly who: Who;
@@ -35,6 +38,7 @@ export type AgentToolAccess = Pick<ToolRunContext, "city" | "asker" | "owner" | 
 
 export class PluginAgentTool implements AgentTool {
   readonly publicRead: boolean;
+  private readonly personal: boolean;
   readonly name: string;
   readonly description: string;
   readonly parameters: Record<string, unknown>;
@@ -74,6 +78,7 @@ export class PluginAgentTool implements AgentTool {
     this.parameters = schema.inputSchema;
     this.deferred = Buffer.byteLength(JSON.stringify(schema.inputSchema)) > 1024;
     this.needsApproval = schema.effect === "write" || schema.confirm === true;
+    this.personal = spec.personal === true;
     this.publicRead = spec.publicRead === true;
     if (this.publicRead && (this.needsApproval || capability !== "records")) throw new Error("Public commands must be read-only.");
   }
@@ -123,12 +128,29 @@ export class PluginAgentTool implements AgentTool {
     if (this.needsApproval && (ctx.publication?.kind !== "approved" || !this.accepts(ctx.publication.callId))) {
       throw new Error("The owner must approve this command.");
     }
+    if (this.personal) {
+      const job = ctx.store?.getOwnedJob(ctx.city, ctx.asker, ctx.jobId);
+      if (
+        !job ||
+        !personalChat(job, ctx.city, ctx.asker, ctx.bot) ||
+        job.payer !== ctx.asker ||
+        ctx.store?.hasBackgroundOrigin(job.id) ||
+        ctx.store?.im.getJobRoute(job.id)
+      )
+        throw new Error("Use your own assistant in a private chat.");
+    }
     const args = this.parseArguments(input);
     const signal = AbortSignal.any([ctx.signal, this.lifetime.signal]);
     signal.throwIfAborted();
     let outcome: ActionOutcome<unknown>;
     try {
-      outcome = await this.command.run(args, { app: this.plugin, city: this.city, asker: ctx.asker, signal });
+      outcome = await this.command.run(args, {
+        app: this.plugin,
+        city: this.city,
+        asker: ctx.asker,
+        signal,
+        ...(this.personal ? { personalJob: ctx.jobId } : {}),
+      });
     } catch (err) {
       throw serviceInterruption(err) ?? new AgentInterruption("tool");
     }
