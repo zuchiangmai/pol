@@ -7,7 +7,7 @@ import * as theme from "@pol/ui-theme";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
 import { createElement } from "react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { DESK, showHome } from "../src/client/home.ts";
 
 let root: Context | undefined;
@@ -44,7 +44,7 @@ test("showHome keeps the current theme mounted until the next theme finishes loa
 
   const fiberA = root.use({
     name: "theme-a",
-    inject: ["slots", "theme"],
+    inject: ["slots", "theme", "layout"],
     apply(ctx: Context) {
       ctx.effect(() => ctx.theme.offer({ id: "t.a", order: 1, title: () => "A" }), "offer.a");
       showHome(
@@ -60,7 +60,7 @@ test("showHome keeps the current theme mounted until the next theme finishes loa
   });
   const fiberB = root.use({
     name: "theme-b",
-    inject: ["slots", "theme"],
+    inject: ["slots", "theme", "layout"],
     apply(ctx: Context) {
       ctx.effect(() => ctx.theme.offer({ id: "t.b", order: 2, title: () => "B" }), "offer.b");
       showHome(
@@ -74,7 +74,7 @@ test("showHome keeps the current theme mounted until the next theme finishes loa
   });
   const fiberC = root.use({
     name: "theme-c",
-    inject: ["slots", "theme"],
+    inject: ["slots", "theme", "layout"],
     apply(ctx: Context) {
       ctx.effect(() => ctx.theme.offer({ id: "t.c", order: 3, title: () => "C" }), "offer.c");
       showHome(
@@ -127,7 +127,7 @@ test("showHome keeps the current theme mounted until the next theme finishes loa
   const lateLoad = deferred<string>();
   const fiberLate = root.use({
     name: "theme-late",
-    inject: ["slots", "theme"],
+    inject: ["slots", "theme", "layout"],
     apply(ctx: Context) {
       ctx.effect(() => ctx.theme.offer({ id: "t.late", order: 4, title: () => "Late" }), "offer.late");
       showHome(
@@ -145,4 +145,38 @@ test("showHome keeps the current theme mounted until the next theme finishes loa
   lateLoad.resolve("Stale");
   await new Promise((r) => setTimeout(r, 10));
   expect(frame.box.querySelector("#home-late")).toBeNull();
+});
+
+test("the chosen home waits for its own route on a direct link", async () => {
+  const ctx = new Context();
+  root = ctx;
+  await ctx.use(ViewService);
+  await ctx.use(renderer);
+  await ctx.use(locale);
+  await ctx.use(theme);
+  const frame = await framed(ctx);
+  ctx.layout.page({ key: DESK, exact: ["/"], title: () => undefined });
+  ctx.layout.page({ key: "events", prefixes: ["/events/"], title: () => undefined });
+  ctx.layout.go("/events/sunrise");
+  let requests = 0;
+  await ctx.use({
+    name: "test-home",
+    inject: ["slots", "theme", "layout"],
+    apply(inner: Context) {
+      inner.effect(() => inner.theme.offer({ id: "t.home", order: 1, title: () => "Home" }), "offer.home");
+      showHome(
+        inner,
+        "t.home",
+        async () => ++requests,
+        () => inner.slots.register({ name: "main", key: DESK }, () => createElement("div", { id: "home" })),
+      );
+    },
+  });
+  expect(requests).toBe(0);
+  ctx.layout.go("/");
+  await vi.waitFor(() => expect(frame.box.querySelector("#home")).not.toBeNull());
+  expect(requests).toBe(1);
+  ctx.layout.go("/events/second");
+  ctx.layout.go("/");
+  expect(requests).toBe(1);
 });

@@ -1,5 +1,4 @@
 import { bindUnwrappedCommands } from "@pol/ui/helpers";
-import { scheduleIdle } from "@pol/ui-kit/host";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import type { Context } from "cordis";
 import { createElement, type ReactNode, useEffect } from "react";
@@ -99,7 +98,6 @@ export function apply(ctx: Context): void {
     };
   });
 
-  ctx.effect(() => scheduleIdle(() => void ensureLoaded()), "app-services.preload");
   ctx.on("link/state", (state) => {
     if (state === "up" && !loaded && typeof location !== "undefined" && location.pathname.includes("/services")) {
       void ensureLoaded();

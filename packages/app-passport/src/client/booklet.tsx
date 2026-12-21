@@ -10,8 +10,6 @@ import { type InvitationBrowser, type InvitationIdentity, InvitationView } from 
 import "@pol/ui-kit/kiln.css";
 import "./passport.css";
 
-export { pass } from "./pass-widget.ts";
-
 import { CodeSheet, Contents, MetSheet, type PassportWords, ScanSheet } from "./sheets.tsx";
 
 const DAY = 86_400_000;

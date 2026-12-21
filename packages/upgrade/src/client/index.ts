@@ -1,6 +1,5 @@
 import { unwrapCommands } from "@pol/app-kit";
 import { bindCommands } from "@pol/ui/helpers";
-import { scheduleIdle } from "@pol/ui-kit/host";
 import type { PanelInfo } from "@pol/ui-layout";
 import type { Context } from "cordis";
 import { createElement, type ReactNode, useEffect } from "react";
@@ -123,7 +122,6 @@ export async function apply(ctx: Context): Promise<void> {
       }),
     "upgrade.route",
   );
-  ctx.effect(() => scheduleIdle(() => void ensureLoaded()), "upgrade.preload");
   ctx.on("link/state", (state) => {
     if (state === "up" && !loaded && targetsUpgrade(ctx.layout.panelInfo.getSnapshot())) void ensureLoaded();
   });

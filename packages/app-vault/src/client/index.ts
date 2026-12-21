@@ -1,7 +1,7 @@
 import { unwrapCommands } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
 import { bindCommands, defineStore } from "@pol/ui/helpers";
-import { scheduleIdle } from "@pol/ui-kit/host";
+import { loadSlotPart } from "@pol/ui/lazy";
 import type { PanelInfo } from "@pol/ui-layout";
 import type { Context } from "cordis";
 import { createElement, type ReactNode, useEffect } from "react";
@@ -158,21 +158,14 @@ export async function apply(ctx: Context): Promise<void> {
     redirectVaultAlias();
     return ctx.layout.panelInfo.subscribe(redirectVaultAlias);
   }, "app-vault.redirect");
-  ctx.effect(() => {
-    let stop: (() => void) | undefined;
-    let gone = false;
-    const idle = scheduleIdle(
-      () =>
-        void ensureLoaded().then(() => {
-          if (!gone && mod) stop = mod.records(ctx);
-        }),
-    );
-    return () => {
-      gone = true;
-      idle();
-      stop?.();
-    };
-  }, "app-vault.preload");
+  ctx.slots.inject("desk.widget", () =>
+    loadSlotPart(
+      ctx,
+      import("./records.tsx"),
+      ({ records }) => records(ctx),
+      (error) => ctx.logger("app-vault").warn(error),
+    ),
+  );
   ctx.on("link/state", (state) => {
     if (state === "up" && !mod && targetsVault(ctx.layout.panelInfo.getSnapshot())) void ensureLoaded();
   });

@@ -2,7 +2,6 @@ import { unwrapCommands } from "@pol/app-kit";
 import { decodedRest } from "@pol/contract/routes";
 import { domain } from "@pol/locale/words";
 import { bindCommands, defineStore } from "@pol/ui/helpers";
-import { scheduleIdle } from "@pol/ui-kit/host";
 import type { PanelInfo } from "@pol/ui-layout";
 import type { Context } from "cordis";
 import { createElement, type ReactNode, useEffect } from "react";
@@ -141,7 +140,6 @@ export async function apply(ctx: Context): Promise<void> {
       }),
     "app-log.route",
   );
-  ctx.effect(() => scheduleIdle(() => void ensureLoaded()), "app-log.preload");
   ctx.on("link/state", (state) => {
     if (state === "up" && !loaded && targetsLog(ctx.layout.panelInfo.getSnapshot())) void ensureLoaded();
   });

@@ -44,18 +44,16 @@ export function records(ctx: Context): () => void {
     what: () => sentence("pol-vault", "How many records this device keeps"),
   };
   const face: VaultRecordsFace = { hooks: { count } };
-  const off = ctx.slots.inject("desk.widget", () =>
-    ctx.slots.register(
-      {
-        name: "desk.widget",
-        id: "vault/records",
-        label: () => sentence("pol-vault", "Data Vault"),
-        order: 30,
-        locale: "pol-vault",
-        inject: () => ({ ...face, widget }),
-      },
-      VaultRecords,
-    ),
+  const off = ctx.slots.register(
+    {
+      name: "desk.widget",
+      id: "vault/records",
+      label: () => sentence("pol-vault", "Data Vault"),
+      order: 30,
+      locale: "pol-vault",
+      inject: () => ({ ...face, widget }),
+    },
+    VaultRecords,
   );
   return () => {
     off();

@@ -128,3 +128,23 @@ test("what an action throws reaches the page in the person's words", async () =>
   const { face } = await up();
   await expect(face.give()).rejects.toThrow("暂不支持当面传递，请使用导出和导入。");
 });
+
+test("an idle event deep link keeps the log page unloaded until navigation", async () => {
+  history.replaceState(null, "", "/events/sunrise");
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const { frame } = await up();
+    const slot = () => root.slots.entriesOfSlot("main").find((entry) => entry.options.key === "app-log");
+    const initial = slot();
+    await vi.advanceTimersByTimeAsync(3000);
+    await vi.dynamicImportSettled();
+    expect(slot()).toBe(initial);
+    vi.useRealTimers();
+    frame.open("app-log");
+    await vi.waitFor(() => expect(frame.box.querySelector(".lg-cols")).not.toBeNull());
+    expect(slot()).not.toBe(initial);
+  } finally {
+    vi.useRealTimers();
+    history.replaceState(null, "", "/");
+  }
+});

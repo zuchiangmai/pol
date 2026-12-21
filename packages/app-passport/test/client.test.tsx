@@ -172,7 +172,7 @@ test("its addresses are its own: /passport and what follows it; an invitation th
   expect(drawers()).toEqual([missing]);
 });
 
-test("booting on / registers routes synchronously without loading booklet until idle, then swaps directly to PassportPage; direct /passport boot awaits PassportPage", async () => {
+test("registering Passport leaves the booklet unloaded until a visit or a direct link", async () => {
   await applyLanguages(["en"]);
   vi.useFakeTimers();
   try {
@@ -190,12 +190,14 @@ test("booting on / registers routes synchronously without loading booklet until 
     expect(entry()).toBeDefined();
     expect(entry()?.component).not.toBe(PassportPage);
 
-    await vi.advanceTimersByTimeAsync(100);
-    expect(entry()?.component).toBe(PassportPage);
+    await vi.advanceTimersByTimeAsync(3000);
+    await vi.dynamicImportSettled();
+    expect(entry()?.component).not.toBe(PassportPage);
 
     vi.useRealTimers();
     root.layout.go("/passport");
     await vi.waitFor(() => expect(frame.box.querySelector(".ppf .pf-me h3")?.textContent).toBe("林夏"), { timeout: 5000 });
+    expect(entry()?.component).toBe(PassportPage);
     expect(frame.box.querySelector(".ui-skel")).toBeNull();
 
     await root.fiber.dispose();
