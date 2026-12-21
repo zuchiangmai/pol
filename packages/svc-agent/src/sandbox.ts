@@ -981,30 +981,43 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
   ): Promise<SessionEntry> => {
     disposeController.signal.throwIfAborted();
     outerSignal?.throwIfAborted();
-    let pending = booting.get(sessionId);
-    if (!pending) {
-      const controller = new AbortController();
-      const ready = openSession(sessionId, cfg, controller.signal).finally(() => booting.delete(sessionId));
-      pending = { controller, ready, waiters: 0 };
-      booting.set(sessionId, pending);
-    }
     const guard = combineSignals(timeoutMs, outerSignal);
-    pending.waiters++;
+    const ctx = withAbortSignal(guard.signal, BACKGROUND_CONTEXT);
     try {
-      const entry = await awaitWithContext(pending.ready, withAbortSignal(guard.signal, BACKGROUND_CONTEXT));
-      guard.signal.throwIfAborted();
-      if (pending.closing || entry.closed || disposed || sessions.get(sessionId) !== entry)
-        throw new Error("The cloud computer has closed.");
-      if (entry.egress !== cfg.egress && entry.egress !== "none") throw new SandboxCapacityError();
-      entry.lastToken = cfg.token;
-      beginUse(entry);
-      return entry;
+      let pending = booting.get(sessionId);
+      while (pending?.controller.signal.aborted) {
+        await awaitWithContext(
+          pending.ready.catch(() => undefined),
+          ctx,
+        );
+        guard.signal.throwIfAborted();
+        disposeController.signal.throwIfAborted();
+        pending = booting.get(sessionId);
+      }
+      if (!pending) {
+        const controller = new AbortController();
+        const ready = openSession(sessionId, cfg, controller.signal).finally(() => booting.delete(sessionId));
+        pending = { controller, ready, waiters: 0 };
+        booting.set(sessionId, pending);
+      }
+      pending.waiters++;
+      try {
+        const entry = await awaitWithContext(pending.ready, ctx);
+        guard.signal.throwIfAborted();
+        if (pending.closing || entry.closed || disposed || sessions.get(sessionId) !== entry)
+          throw new Error("The cloud computer has closed.");
+        if (entry.egress !== cfg.egress && entry.egress !== "none") throw new SandboxCapacityError();
+        entry.lastToken = cfg.token;
+        beginUse(entry);
+        return entry;
+      } finally {
+        if (--pending.waiters === 0) {
+          if (guard.signal.aborted) pending.controller.abort(guard.signal.reason);
+          await pending.ready.then(endUse, () => undefined);
+        }
+      }
     } finally {
       guard.cleanup();
-      if (--pending.waiters === 0) {
-        if (guard.signal.aborted) pending.controller.abort(guard.signal.reason);
-        await pending.ready.then(endUse, () => undefined);
-      }
     }
   };
 

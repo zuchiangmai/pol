@@ -602,9 +602,13 @@ test.each([0, 1])("cancelling waiter %i preserves the other bot’s shared boot 
   }
 });
 
-test("the last cancelled boot waiter releases its slot and disposes only its own machine", async () => {
+test("a new waiter can outlive a cancelled boot without inheriting its failure or racing cleanup", async () => {
   const controller = new AbortController();
   const requests: string[] = [];
+  let release!: () => void;
+  const removing = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   const sandbox = exeDevSandbox({
     baseUrl: "https://unit.invalid",
     token: "exe1_stop_test",
@@ -615,17 +619,35 @@ test("the last cancelled boot waiter releases its slot and disposes only its own
       const body = String(init?.body);
       requests.push(body);
       if (body.startsWith("ssh ") && !controller.signal.aborted) controller.abort(new Error("Stopped"));
+      if (body.startsWith("rm ")) await removing;
       return new Response("ok", { headers: { "x-exe-exit": "0" } });
     },
   });
   try {
-    await expect(sandbox.ensureSession?.("shared", 5000, controller.signal)).rejects.toThrow("Stopped");
+    const ensure = sandbox.ensureSession;
+    if (!ensure) throw new Error("Missing session support");
+    const first = expect(ensure("shared", 5000, controller.signal)).rejects.toThrow("Stopped");
+    await vi.waitFor(() => expect(requests.some((body) => body.startsWith("rm "))).toBe(true));
     const name = /--name (pol-sbx-[a-z0-9]+)/.exec(requests[0] ?? "")?.[1];
+    const joined = Promise.allSettled([ensure("shared", 5000), ensure("shared", 5000)]);
+    const cancel = new AbortController();
+    const leaving = ensure("shared", 5000, cancel.signal);
+    cancel.abort(new Error("Left during cleanup"));
+    await expect(leaving).rejects.toThrow("Left during cleanup");
+    await expect(ensure("shared", 15)).rejects.toThrow("timed out after 15ms");
+    expect(requests.filter((body) => body.startsWith("new "))).toHaveLength(1);
+    release();
+    await first;
+    expect(await joined).toEqual([
+      { status: "fulfilled", value: undefined },
+      { status: "fulfilled", value: undefined },
+    ]);
     expect(requests.filter((body) => body.startsWith("rm "))).toEqual([`rm ${name}`]);
-    await sandbox.ensureSession?.("shared", 5000);
+    expect(requests.filter((body) => body.startsWith("new "))).toHaveLength(2);
     expect(sandbox.vmNameOf?.("shared")).toMatch(/^pol-sbx-/);
     expect(sandbox.vmNameOf?.("shared")).not.toBe(name);
   } finally {
+    release();
     await sandbox.dispose?.();
   }
 });
