@@ -53,6 +53,7 @@ import { memoryReview } from "./memory-review.tsx";
 import { Message, UserText } from "./message-actions.tsx";
 import { PeerExchange } from "./peer-exchange.tsx";
 import { InlinePluginActionsCard } from "./plugin-actions.tsx";
+import { publishedPrompts } from "./prompt-history.ts";
 import { RecoveryCard } from "./recovery-card.tsx";
 import {
   adoptNavButtonOf,
@@ -577,7 +578,14 @@ export function HomeChatStage({
     }
     el.scrollTop = el.scrollHeight;
   }, [newest, prefs]);
-  const timeline = promptsBeforeActions(messages.length ? chatWithEvents(rows, messages) : rows);
+  const timeline = useMemo(
+    () => promptsBeforeActions(delivered?.messages.length ? chatWithEvents(rows, delivered.messages) : rows),
+    [rows, delivered?.messages],
+  );
+  const history = useMemo(
+    () => publishedPrompts(timeline, { me: snap.me, scope: snap.scope, activeBot: snap.activeBot, receipts: snap.receipts }),
+    [timeline, snap.me, snap.scope, snap.activeBot, snap.receipts],
+  );
   const replies = messages.length + rows.reduce((count, { turn }) => count + Number(turn.kind === "assistant" && !turn.streaming), 0);
   const unread = seenReplies === undefined ? 0 : replies - seenReplies;
 
@@ -1042,6 +1050,8 @@ export function HomeChatStage({
                 }
 
                 if (turn.kind === "assistant") {
+                  const text = history.get(idx)?.visible ?? turn.text;
+                  if (!text && history.has(idx)) return null;
                   const taskActions =
                     current && turn === latestMessage && !turn.streaming && activeForCurrentBot?.state === "done"
                       ? {
@@ -1053,13 +1063,13 @@ export function HomeChatStage({
                   return (
                     <div key={messageKey} className="dm-turn-group">
                       {clockLabel ? <div className="dm-time-divider">{clockLabel}</div> : null}
-                      <Message kind="assistant" text={turn.text} {...actions} {...(taskActions ? { taskActions } : {})}>
+                      <Message kind="assistant" text={text} {...actions} {...(taskActions ? { taskActions } : {})}>
                         <div
                           ref={current && turn === latestMessage ? timing.reply : undefined}
                           className="dm-bot-bubble"
                           data-chat-message={messageKey}
                         >
-                          <Markdown text={turn.text} citations={turn.citations} streaming={turn.streaming} onNavigate={go} t={t} />
+                          <Markdown text={text} citations={turn.citations} streaming={turn.streaming} onNavigate={go} t={t} />
                         </div>
                       </Message>
 
@@ -1107,9 +1117,17 @@ export function HomeChatStage({
                   if (turn.deliverable.kind === "plugin_actions") {
                     const parsed = previewDeliverable(turn.deliverable);
                     if (parsed.kind === "plugin_actions") {
+                      const past = history.get(idx - 1);
                       return (
                         <InlinePluginActionsCard
                           go={go}
+                          promptHistory={
+                            past && (
+                              <div data-chat-message={past.visible ? `${past.key}:prompt` : past.key} dir="auto">
+                                {past.prompt}
+                              </div>
+                            )
+                          }
                           people={
                             parsed.actions.some((a) =>
                               Object.values(

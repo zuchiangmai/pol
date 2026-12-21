@@ -57,7 +57,7 @@ import { LOCAL_RECEIPTS_STORE_TYPE, reviewWrite, runDeviceWrite, writeConflict }
 import { articleBlocks, imageDimensions, type Publication, prepareFigures, publicationFor, type SlideSource } from "./publication.ts";
 import { savedTimeoutDraft } from "./recovery.ts";
 import { HISTORY_VERSION } from "./storage.ts";
-import { Receipts, receiptKeyOf } from "./units.ts";
+import { actionReceiptKey, Receipts, receiptKeyOf } from "./units.ts";
 
 export { LOCAL_RECEIPTS_STORE_TYPE } from "./operations.ts";
 
@@ -1350,9 +1350,8 @@ export async function recordPluginActionReceipt(input: {
   readonly onLocalReceipt?: (receipt: DemosReceipt) => void;
 }): Promise<string> {
   const me = input.city.me ?? "";
-  const base = receiptKeyOf(input.job, input.deliverableId, "plugin_command");
   const actionId = input.targetKeys[1];
-  const receiptKey = actionId ? `${base}~${hashCommandInput({ actionId }).slice(-16)}` : base;
+  const receiptKey = actionReceiptKey(input.job, input.deliverableId, actionId);
   const localReceipt: DemosReceipt = {
     key: receiptKey,
     cid: `local:${receiptKey}`,

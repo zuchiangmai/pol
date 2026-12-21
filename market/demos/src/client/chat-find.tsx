@@ -56,6 +56,8 @@ function rangesFor(message: HTMLElement, pattern: RegExp) {
 }
 
 function center(feed: HTMLElement, bubble: HTMLElement, range?: Range) {
+  const history = bubble.closest<HTMLDetailsElement>("details.dm-prompt-history");
+  if (history) history.open = true;
   const rect = range?.getBoundingClientRect?.() ?? bubble.getBoundingClientRect();
   const offset = rect.top - feed.getBoundingClientRect().top;
   feed.scrollTop += offset - Math.max(8, (feed.clientHeight - rect.height) / 2);
