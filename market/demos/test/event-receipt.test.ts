@@ -15,7 +15,7 @@ const release = { job, deliverableId: "card", actionId: action.id, app: action.a
 
 async function setup() {
   const now = 1_900_000_000_000;
-  const turns: { text: unknown; interactionContext: unknown }[] = [];
+  const turns: { text: unknown; interactionContext: unknown; collaborators: unknown }[] = [];
   const view = {
     role: "host",
     phase: "before",
@@ -68,7 +68,8 @@ async function setup() {
       agent: async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
-        if (call === "say") turns.push({ text: input.text, interactionContext: input.interactionContext });
+        if (call === "say")
+          turns.push({ text: input.text, interactionContext: input.interactionContext, collaborators: input.collaborators });
         const task = { job, bot, owner: me, role: "general", state: "done" };
         if (call === "say" || call === "start") return task;
         if (call === "get")
@@ -185,4 +186,20 @@ test("an acknowledged event stays out of unrelated turns, then remains available
   expect((await follow("What's the last event ID?")).ok).toBe(true);
   expect(actions).toEqual(["events.create", "events.show"]);
   expect(String(turns.at(-1)?.interactionContext)).toContain(code);
+});
+
+test("both explicit and natural assistant invites skip unrelated event receipts", async () => {
+  const { device, model, actions, turns, follow } = await setup();
+  const { commands } = model;
+  expect((await commands.saveBot.run({ id: "reader", name: "阅读助手", prompt: "Summarize the agenda.", plugins: [] })).ok).toBe(true);
+  await commands.configure.run({ bot });
+  await device.settle();
+  await commands.open.run({ job });
+  expect((await commands.steer.run({ job, text: "核对刚才发布的活动标题", collaborators: ["reader"] })).ok).toBe(true);
+  expect((await follow("请让阅读助手核对刚才发布的活动标题")).ok).toBe(true);
+  for (const turn of turns.slice(-2)) {
+    expect(JSON.parse(String(turn.collaborators))).toMatchObject([{ id: "reader" }]);
+    expect(turn.interactionContext).toBeUndefined();
+  }
+  expect(actions).toEqual(["events.create"]);
 });

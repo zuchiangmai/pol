@@ -79,6 +79,7 @@ import {
   resolveBotConnectedPlugins,
   SYSTEM_PLUGIN_APPS,
 } from "./model.ts";
+import { naturalDelegation } from "./natural-delegation.ts";
 import { canContinueProject, projectContext, recentProjectJobs, selectedProject } from "./project-context.ts";
 import type { SlideSource } from "./publication.ts";
 import { canReceiveInPost, childDrafts, sameArticle, verifiedArticle } from "./recap-delivery.ts";
@@ -1834,7 +1835,16 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     ok: false,
     error: { code: "invalid", retryable: false, messageKey: "Use Connect Apps to enter your Telegram token." },
   });
-  const delegation = (bot: string, ids: readonly string[] = [], apps: readonly string[] = []) => {
+  const delegation = (bot: string, text: string, explicit: readonly string[] = [], apps: readonly string[] = []) => {
+    const snapshot = state.getSnapshot();
+    const names =
+      explicit.length || snapshot.scope !== "self" || !snapshot.canManageCity || snapshot.cityClosed
+        ? explicit
+        : naturalDelegation(
+            text,
+            snapshot.bots.filter((b) => b.scope === "self"),
+          );
+    const ids = !explicit.length && names.includes(bot) ? [] : names;
     if (!ids.length && !apps.length) return { fields: {}, current: () => true };
     const selected = state.getSnapshot();
     const read = () => {
@@ -1885,7 +1895,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const targetBot = resolved.bot;
     const role = "general" as const;
     const botId = targetBot.id;
-    const peers = delegation(botId, options.collaborators, options.selectedApps);
+    const peers = delegation(botId, options.fromJob ? "" : options.ask, options.collaborators, options.selectedApps);
     if (!peers || (options.fromJob && (options.collaborators?.length || options.selectedApps?.length))) return changedTask();
     const owner = resolved.owner;
     const check = agentCheck;
@@ -2411,7 +2421,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     if (!targetBot)
       return { ok: false, error: { code: "not_found", field: "bot", retryable: false, messageKey: "No Agent matches that identifier." } };
 
-    const peers = delegation(target.bot, input.collaborators, input.selectedApps);
+    const peers = delegation(target.bot, input.text, input.collaborators, input.selectedApps);
     if (!peers) return changedTask();
     const project = selectedProject(state.getSnapshot().learning, target.bot);
     if (!canContinueTask(target)) return changedTask();
@@ -2546,7 +2556,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         !feedback &&
         target.state === "done" &&
         !input.draftRef &&
-        !input.collaborators?.length &&
+        !peers.fields.collaborators &&
         !allAttachments.length &&
         asksAboutReceipt(input.text, input.selectedApps) &&
         effectivePlugins.includes("events")
