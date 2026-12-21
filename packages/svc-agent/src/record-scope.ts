@@ -1,88 +1,150 @@
 import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import {
+  type ClassifiedRecordAccess,
+  canReadRecordAccess,
+  isArchivePrivateCapableType,
+  type RecordAccessInput,
+  ref,
+  resolveRecordAccess,
+} from "@pol/app-kit/kinds";
 import type { Storage } from "@pol/host";
 import { asObject, SvcFailure } from "@pol/svc-kit";
 import { Cid, DRISL, decode, RAW, resolvePath, toHex } from "@pol/zu";
 
-export interface RecordScopeInput {
-  readonly by?: string;
-  readonly type?: string;
-  readonly body?: Record<string, unknown>;
+export type RecordScopeInput = RecordAccessInput;
+export type ClassifiedRecordScope = ClassifiedRecordAccess;
+
+interface RecordScopeReadOptions {
+  readonly city?: string;
+  readonly isCoordinator?: (did: string) => boolean;
 }
 
-export interface ClassifiedRecordScope {
-  readonly readers: ReadonlySet<string> | "public";
-  readonly label: string;
+function splitRef(raw: string): readonly [string, string] | undefined {
+  const sep = raw.indexOf("~");
+  if (sep <= 0 || sep === raw.length - 1) return undefined;
+  return [raw.slice(0, sep), raw.slice(sep + 1)];
 }
 
-function extractDidStrings(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  const out: string[] = [];
-  for (const item of value) {
-    if (typeof item === "string") {
-      const trimmed = item.trim();
-      if (trimmed.startsWith("did:")) out.push(trimmed);
+function isSharedArchiveChannel(storage: Storage, city: string | undefined, chanRef: string): boolean {
+  const parts = splitRef(chanRef.trim());
+  if (!parts) return false;
+  const [chanBy, chanKey] = parts;
+  const chanStore = storage.existing(chanBy);
+  if (!chanStore) return false;
+
+  const eventTop = resolvePath(chanStore.atPath("ev/event", chanKey), storage.lookup).current[0];
+  if (eventTop && eventTop.header.body !== null && (!city || eventTop.header.to === undefined || eventTop.header.to === city)) {
+    return true;
+  }
+
+  const channelTop = resolvePath(chanStore.atPath("arc/channel", chanKey), storage.lookup).current[0];
+  if (channelTop && channelTop.header.body !== null && (!city || channelTop.header.to === undefined || channelTop.header.to === city)) {
+    const bytes = chanStore.getBody(channelTop.header.body);
+    if (!bytes) return false;
+    try {
+      const body = asObject(decode(bytes));
+      if (!body) return false;
+      if (body.set === true) return true;
+      if (city && (chanBy === city || body.owner === city)) return true;
+    } catch {
+      return false;
     }
   }
-  return out;
+  return false;
 }
 
-function extractSingleDid(value: unknown): string[] {
-  if (typeof value !== "string") return [];
-  const trimmed = value.trim();
-  return trimmed.startsWith("did:") ? [trimmed] : [];
+function isArchiveInSharedChannel(
+  storage: Storage,
+  city: string | undefined,
+  by: string | undefined,
+  key: string | undefined,
+  body: Record<string, unknown> | undefined,
+): boolean {
+  const cleanBy = by?.trim();
+  const cleanCity = city?.trim();
+  if (cleanCity && cleanBy === cleanCity) return true;
+  if (typeof body?.event === "string" && body.event.trim() !== "") return true;
+  if (!cleanBy || !key?.trim()) return false;
+
+  const store = storage.existing(cleanBy);
+  if (!store) return false;
+
+  const targets = new Set<string>([ref(cleanBy, key.trim())]);
+  if (typeof body?.deck === "string" && body.deck.trim() !== "") {
+    targets.add(body.deck.trim());
+  }
+
+  const rows = store.select({
+    type: "arc/connect",
+    ...(cleanCity ? { to: cleanCity } : {}),
+    includePrivate: false,
+  });
+  const keys = new Set<string>();
+  for (const row of rows) {
+    if (cleanCity && row.header.to !== undefined && row.header.to !== cleanCity) continue;
+    keys.add(row.header.key);
+  }
+  if (keys.size === 0) return false;
+
+  const connections: Array<{ readonly chan: string; readonly off: boolean; readonly at: number; readonly cid: string }> = [];
+  for (const connKey of keys) {
+    const top = resolvePath(store.atPath("arc/connect", connKey), storage.lookup).current[0];
+    if (!top || top.header.body === null) continue;
+    if (cleanCity && top.header.to !== undefined && top.header.to !== cleanCity) continue;
+    const bytes = store.getBody(top.header.body);
+    if (!bytes) continue;
+    try {
+      const decoded = asObject(decode(bytes));
+      const to = typeof decoded?.to === "string" ? decoded.to.trim() : "";
+      const chan = typeof decoded?.chan === "string" ? decoded.chan.trim() : "";
+      if (!chan || !targets.has(to)) continue;
+      connections.push({
+        chan,
+        off: decoded?.off === true,
+        at: Number(top.header.at),
+        cid: top.cid.toString(),
+      });
+    } catch {}
+  }
+
+  connections.sort((a, b) => a.at - b.at || a.cid.localeCompare(b.cid));
+  const active = new Map<string, boolean>();
+  for (const conn of connections) {
+    active.set(conn.chan, !conn.off);
+  }
+
+  for (const [chan, isActive] of active) {
+    if (isActive && isSharedArchiveChannel(storage, cleanCity, chan)) return true;
+  }
+  return false;
 }
 
 export function classifyRecordScope(record: RecordScopeInput): ClassifiedRecordScope {
-  const by = typeof record.by === "string" && record.by.trim() !== "" ? record.by.trim() : undefined;
-  const type = typeof record.type === "string" && record.type.trim() !== "" ? record.type.trim() : undefined;
-  const body = record.body;
+  return resolveRecordAccess(record);
+}
 
-  if (type === "me" || type?.startsWith("me/")) {
-    return {
-      readers: new Set(by ? [by] : []),
-      label: `${type} (${by ?? "private"})`,
-    };
-  }
+export function classifyStoredRecordScope(storage: Storage, record: RecordScopeInput): ClassifiedRecordScope {
+  const needsChannelCheck =
+    record.inSharedChannel === undefined &&
+    isArchivePrivateCapableType(record.type) &&
+    (record.body?.private === true || record.body?.visibility === "private");
+  const inSharedChannel = needsChannelCheck
+    ? isArchiveInSharedChannel(storage, record.city, record.by, record.key, record.body)
+    : record.inSharedChannel;
+  return resolveRecordAccess({
+    ...record,
+    ...(inSharedChannel !== undefined ? { inSharedChannel } : {}),
+  });
+}
 
-  if (body?.visibility === "private") {
-    return {
-      readers: new Set(by ? [by] : []),
-      label: `${type ?? "record"} (${by ?? "private"})`,
-    };
-  }
-
-  const explicitReaders = [
-    ...extractDidStrings(body?.readers),
-    ...extractDidStrings(body?.recipients),
-    ...extractSingleDid(body?.recipient),
-  ];
-  const memberDids = extractDidStrings(body?.members);
-  const isRestrictedVisibility = body?.visibility === "restricted" || body?.visibility === "circle";
-  const isRestrictedType = type !== undefined && (type.startsWith("dm/") || type.startsWith("mail/") || type.startsWith("circle/"));
-
-  if (isRestrictedVisibility || isRestrictedType) {
-    const toDid = extractSingleDid(body?.to);
-    const all = new Set<string>([...(by ? [by] : []), ...explicitReaders, ...memberDids, ...toDid]);
-    return {
-      readers: all,
-      label: `${type ?? "record"} (${by ?? "restricted"})`,
-    };
-  }
-
-  if (explicitReaders.length > 0) {
-    const all = new Set<string>([...(by ? [by] : []), ...explicitReaders]);
-    return {
-      readers: all,
-      label: `${type ?? "record"} (${by ?? "restricted"})`,
-    };
-  }
-
-  return {
-    readers: "public",
-    label: `${type ?? "record"} (${by ?? "public"})`,
-  };
+export function canReadRecordScope(
+  scope: ClassifiedRecordScope,
+  reader: string | undefined,
+  isCoordinator?: (did: string) => boolean,
+): boolean {
+  return canReadRecordAccess(scope, reader, isCoordinator);
 }
 
 function blobPath(root: string, cid: Cid) {
@@ -116,13 +178,13 @@ export function readStoredBlob(storage: Storage, raw: string | Cid | undefined):
   }
 }
 
-export function blobAccess(storage: Storage, cid: Cid, reader: string | undefined) {
+export function blobAccess(storage: Storage, cid: Cid, reader: string | undefined, opts?: RecordScopeReadOptions) {
   let readable = false;
   let referred = false;
   for (const holder of storage.blobHolders(cid)) {
-    for (const ref of holder.referring(cid)) {
-      const top = resolvePath(holder.atPath(ref.type, ref.key), storage.lookup).current[0];
-      if (!top?.cid.equals(ref.cid) || top.header.body === null) continue;
+    for (const refEntry of holder.referring(cid)) {
+      const top = resolvePath(holder.atPath(refEntry.type, refEntry.key), storage.lookup).current[0];
+      if (!top?.cid.equals(refEntry.cid) || top.header.body === null) continue;
       referred = true;
       const bytes = holder.getBody(top.header.body);
       if (!bytes) continue;
@@ -132,22 +194,29 @@ export function blobAccess(storage: Storage, cid: Cid, reader: string | undefine
       } catch {
         continue;
       }
-      const { readers } = classifyRecordScope({ by: holder.did, type: top.header.type, ...(body ? { body } : {}) });
-      if (readers === "public") return "public";
-      if (reader && readers.has(reader)) readable = true;
+      const recordCity = opts?.city ?? top.header.to;
+      const scope = classifyStoredRecordScope(storage, {
+        by: holder.did,
+        type: top.header.type,
+        key: refEntry.key,
+        ...(recordCity ? { city: recordCity } : {}),
+        ...(body ? { body } : {}),
+      });
+      if (scope.readers === "public") return "public";
+      if (canReadRecordScope(scope, reader, opts?.isCoordinator)) readable = true;
     }
   }
   return readable ? "personal" : referred ? "denied" : "unlinked";
 }
 
-export function readHostBlob(storage: Storage, rawCid: string, reader: string | undefined) {
+export function readHostBlob(storage: Storage, rawCid: string, reader: string | undefined, opts?: RecordScopeReadOptions) {
   let cid: Cid;
   try {
     cid = Cid.parse(rawCid.trim());
   } catch {
     throw new SvcFailure("bad", `invalid blob cid: ${rawCid}`);
   }
-  const access = blobAccess(storage, cid, reader);
+  const access = blobAccess(storage, cid, reader, opts);
   if (access === "denied" || (!reader && access !== "public")) throw new SvcFailure("deny", "This attachment requires a public record.");
   const bytes = readStoredBlob(storage, cid);
   return bytes && { bytes, isPublic: access === "public" };

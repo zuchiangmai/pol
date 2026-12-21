@@ -12,6 +12,7 @@ export * from "./presentation.ts";
 export * from "./public-articles.ts";
 export * from "./public-events.ts";
 export * from "./recap.ts";
+export * from "./record-access.ts";
 export * from "./seat.ts";
 export * from "./site.ts";
 export * from "./source.ts";
