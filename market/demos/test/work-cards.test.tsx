@@ -39,7 +39,7 @@ function Harness({ model, search, go }: { model: DemosModel; search: string; go:
 
 const report =
   "Multiple slide decks. Which one belongs to this recording?\nA / B\nApproval records a report only. No slides will be changed.";
-async function setup(search: string, source?: string, waiting = false) {
+async function setup(search: string, source?: string, waiting = false, agent?: (call: string, input: ValueMap) => ValueMap) {
   const me = "did:zu:holder",
     city = "did:zu:city",
     bot = "one";
@@ -52,6 +52,7 @@ async function setup(search: string, source?: string, waiting = false) {
     roles: ["coordinator"],
     services: {
       agent: async (call, input): Promise<ValueMap> => {
+        if (agent && (/^(mail|skill)-/.test(call) || (input.cityBot && call.startsWith("memory-")))) return agent(call, input);
         if (call === "state") return { key: "ok" };
         if (call === "routine-save") {
           saved.push(input);
@@ -160,7 +161,7 @@ async function setup(search: string, source?: string, waiting = false) {
     await vi.waitFor(() => expect(button(text)?.disabled).toBe(false));
     flushSync(() => button(text)?.click());
   };
-  return { calls, saved, runs, button, click, go, device };
+  return { calls, saved, runs, button, click, go, device, model };
 }
 
 test("a direct work room link opens the assigned question, with review of a single revision before approval", async () => {
@@ -333,4 +334,134 @@ test("a failed city work read can be retried without closing the dialog or repea
   await vi.waitFor(() => expect(document.body.textContent).toContain("Main Assistant"));
   expect(document.body.textContent).not.toContain("Couldn’t open city work.");
   expect(device.calls.filter((c) => c.service === "workflow").map((c) => c.call)).toEqual(["snapshot", "snapshot"]);
+});
+
+const scope = { owner: "did:zu:holder", cityId: "did:zu:city" };
+test("accepting a request and sharing the reviewed answer are separate decisions", async () => {
+  const writes: ValueMap[] = [];
+  const item = {
+    id: "m",
+    from: "did:zu:other",
+    to: scope.owner,
+    kind: "ask",
+    text: "Check this term",
+    state: "pending",
+    job: "",
+    bot: "",
+    answer: "",
+    reply: "",
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  const { model, click, button } = await setup("?inbox=1", undefined, false, (call, input) => {
+    if (call === "mail-list") return { items: [item] };
+    writes.push(input);
+    return {
+      item:
+        input.action === "accept"
+          ? { ...item, state: "ready", answer: "Check first." }
+          : { ...item, state: "replied", reply: String(input.text) },
+    };
+  });
+  expect((await model.commands.teamAction.run({ ...scope, action: "accept", id: item.id, confirmed: false })).ok).toBe(false);
+  expect((await model.commands.teamAction.run({ ...scope, owner: item.from, action: "accept", id: item.id, confirmed: true })).ok).toBe(
+    false,
+  );
+  expect(writes).toHaveLength(0);
+  await click("Accept and Run");
+  await vi.waitFor(() => expect(button("Send Reply")?.disabled).toBe(false));
+  expect(writes).toEqual([{ action: "accept", id: "m" }]);
+  const field = document.querySelector(".dm-work textarea");
+  if (!field) throw Error("missing review");
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")?.set?.call(field, "Approved term");
+  flushSync(() => field.dispatchEvent(new Event("input", { bubbles: true })));
+  await click("Send Reply");
+  await vi.waitFor(() => expect(writes[1]).toEqual({ action: "reply", id: "m", text: "Approved term" }));
+});
+
+test("city skill edits require the selected city assistant, a revision and review", async () => {
+  const writes: ValueMap[] = [];
+  const skill = {
+    slug: "translate",
+    name: "Translate",
+    summary: "Subtitle",
+    steps: ["Check names"],
+    revision: "v1",
+    learned: true,
+    canRestore: true,
+  };
+  const { click, model } = await setup("?citySkills=slides", undefined, false, (call, input) => {
+    if (call === "skill-change") writes.push(input);
+    return { skills: [skill] };
+  });
+  await vi.waitFor(() => expect(document.querySelector(".dm-work-item")?.textContent).toContain("Translate"));
+  flushSync(() => document.querySelector<HTMLButtonElement>(".dm-work-item")?.click());
+  await click("Save");
+  expect(writes).toHaveLength(0);
+  await click("Confirm");
+  await vi.waitFor(() =>
+    expect(writes[0]).toMatchObject({
+      action: "save",
+      bot: "slides",
+      cityBot: true,
+      slug: "translate",
+      revision: "v1",
+      steps: ["Check names"],
+    }),
+  );
+  expect((await model.commands.botSkills.run({ ...scope, cityId: "did:zu:elsewhere", bot: "slides", cityBot: true })).ok).toBe(false);
+});
+
+test("the inbox stays closed to writes when the assistant service is offline", async () => {
+  const { model, device } = await setup("?inbox=1");
+  device.serve("agent", undefined);
+  await device.settle();
+  expect((await model.commands.teamInbox.run(scope)).ok).toBe(false);
+  expect((await model.commands.teamAction.run({ ...scope, id: "m", action: "accept", confirmed: true })).ok).toBe(false);
+});
+
+test("a city note deletion is scoped to the reviewed assistant and version", async () => {
+  const writes: ValueMap[] = [];
+  const note = { id: "n", topic: "Spelling", text: "Keep names", updatedAt: 123 };
+  const { click } = await setup("?citySkills=slides", undefined, false, (call, input) => {
+    if (call === "skill-list") return { skills: [] };
+    if (call === "memory-list") return { memories: writes.length ? [] : [note] };
+    writes.push(input);
+    return { deleted: true };
+  });
+  await click("Memory");
+  await vi.waitFor(() => expect(document.querySelector(".dm-work-item")?.textContent).toContain("Keep names"));
+  flushSync(() => document.querySelector<HTMLButtonElement>(".dm-work-item")?.click());
+  await click("Delete");
+  expect(writes).toEqual([]);
+  await click("Confirm Deletion");
+  await vi.waitFor(() => expect(writes).toEqual([{ bot: "slides", id: "n", cityBot: true, expectedUpdatedAt: 123 }]));
+});
+
+test("assistant lists expose working cursors while the default inbox keeps all open requests", async () => {
+  const { model } = await setup("?inbox=1", undefined, false, () => ({
+    items: ["a", "b", "c"].map((id) => ({
+      id,
+      from: "did:zu:sender",
+      to: scope.owner,
+      kind: "ask",
+      text: id,
+      state: "pending",
+      job: "",
+      bot: "",
+      answer: "",
+      reply: "",
+      createdAt: 1,
+      updatedAt: 1,
+    })),
+  }));
+  const list = model.commands.teamInbox;
+  const first = await list.run({ ...scope, limit: 2 });
+  if (!first.ok || !first.data.nextCursor) throw Error("missing continuation");
+  expect(first.data.items.map((item) => item.id)).toEqual(["a", "b"]);
+  const next = await list.run({ ...scope, limit: 2, cursor: first.data.nextCursor });
+  if (!next.ok) throw Error();
+  expect(next.data.items.map((item) => item.id)).toEqual(["c"]);
+  expect(next.data.nextCursor).toBeUndefined();
+  expect(await list.run(scope)).toMatchObject({ ok: true, data: { items: [{ id: "a" }, { id: "b" }, { id: "c" }] } });
 });

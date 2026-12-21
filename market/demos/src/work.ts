@@ -6,6 +6,7 @@ import type { DemosCtx } from "./bus.ts";
 import { inChat } from "./chat.ts";
 import type { DemosReceipt, DemosSnapshot, DemosTaskDetail } from "./model.ts";
 import { writeConflict } from "./operations.ts";
+import { createTeam } from "./team.ts";
 import { projectHomeTurns } from "./turns.ts";
 
 export const requestFields = {
@@ -220,9 +221,10 @@ function publicOnly(skill: PrivateSkill) {
 }
 
 export function createWork(
-  ctx: Pick<DemosCtx, "svc.workflow" | "data" | "random" | "city">,
+  ctx: Pick<DemosCtx, "svc.agent" | "svc.workflow" | "data" | "random" | "city">,
   snapshot: () => DemosSnapshot,
   ready: () => Promise<void>,
+  session: () => number,
 ) {
   const active = (scope: string) => localKey(snapshot()) === scope;
   async function skills(): Promise<ActionOutcome<SkillBook>> {
@@ -494,5 +496,5 @@ export function createWork(
       return offline();
     }
   }
-  return { skills, edit, dismiss, share, workInbox, serviceReceipt };
+  return { team: createTeam(ctx, snapshot, ready, session), skills, edit, dismiss, share, workInbox, serviceReceipt };
 }

@@ -149,7 +149,7 @@ export function createBrainOperations(deps: {
     const session = deps.session();
     const read = Symbol();
     memoryReads.set(scope, read);
-    const response = await agent.call("memory-list", { bot, owner }).catch(() => undefined);
+    const response = await agent.call("memory-list", { bot, owner, notesOnly: true }).catch(() => undefined);
     if (isDisposed() || session !== deps.session() || memoryReads.get(scope) !== read) return;
     memoryReads.delete(scope);
     const current = resolveBotAndOwner(bot);

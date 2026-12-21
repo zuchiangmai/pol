@@ -123,6 +123,11 @@ export function Agents({ panel, openEditorial }: { panel: Panel; openEditorial: 
                   {jobs.length} {t("Open tasks")} · {rules.length} {t("Rules")}
                 </small>
               )}
+              {!readOnly && !isEditor && agent.status === "active" && (
+                <Evidence go={go} href={`/demos?citySkills=${encodeURIComponent(agent.id)}`}>
+                  {t("Memory and Skills")}
+                </Evidence>
+              )}
               {rules.map((r) => (
                 <div key={r.id}>
                   <strong>{r.name}</strong> ·{" "}

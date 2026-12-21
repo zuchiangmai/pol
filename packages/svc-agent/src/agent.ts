@@ -1,7 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ConfigIssue, field, fields, type Live, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
-import { description } from "@pol/contract/svc/agent";
+import { CITY_NOTE_LIMITS, description } from "@pol/contract/svc/agent";
 import type { Services, Storage } from "@pol/host";
 import type {} from "@pol/host/quota";
 import {
@@ -44,7 +45,7 @@ import {
   validateCityPassCan,
   verifyLiveCityPass,
 } from "./city-pass.ts";
-import { createCityWork, evidencePolicy } from "./city-work.ts";
+import { cityNotes, createCityWork, evidencePolicy } from "./city-work.ts";
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { isArticleOpening } from "./editorial-preferences.ts";
 import { registerPublicReads } from "./host-reads.ts";
@@ -54,6 +55,7 @@ import { describeStop } from "./interruption.ts";
 import { createAssignments } from "./job-assignments.ts";
 import { createDelivery } from "./job-delivery.ts";
 import { isPrivateMemoryTool } from "./ledger.ts";
+import { createMail } from "./mail.ts";
 import type { AgentCompleter } from "./pi-models.ts";
 import { type AgentToolRegistration, PluginAgentTool } from "./plugin-tools.ts";
 import { createJobInputs } from "./recap-refresh.ts";
@@ -73,6 +75,7 @@ import {
   parseProxyTokens,
   type SandboxBackend,
 } from "./sandbox.ts";
+import { changeSkill, skillCatalog, skillScope } from "./skill-catalog.ts";
 import { type AgentMemoryRow, type AgentRoutineRow, AgentStore, agentDbPath, isEditorialJob } from "./store.ts";
 import { studyScope } from "./study.ts";
 import {
@@ -335,6 +338,7 @@ function jobOperations(opts: AgentProviderOptions, now: () => number, isCoordina
     delivery: createDelivery(opts, assignments, isCoordinator, now),
     inputs: createJobInputs,
     work: createCityWork,
+    mail: createMail,
     evidencePolicy,
   };
 }
@@ -465,6 +469,24 @@ export function agentProvider(opts: AgentProviderOptions): {
     if (ctx.to !== opts.city || ctx.holder !== undefined || ctx.cap !== undefined)
       throw new SvcFailure("deny", "Only the owner can access personal assistants.");
     return requireAsker(ctx.asker);
+  }
+
+  function memoryScope(input: { bot: string; cityBot?: boolean; owner?: string }, ctx: CallContext, delegated = false) {
+    const asker = delegated && !input.cityBot ? requireAsker(ctx.asker) : directCaller(ctx);
+    const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
+    const bot = input.bot.trim();
+    if (!bot) throw new SvcFailure("bad", "Give a non-empty bot identifier.");
+    const scope = { city: opts.city, owner, bot };
+    if (!input.cityBot) return scope;
+    if (input.owner !== undefined) throw new SvcFailure("deny", "City assistants have no personal owner.");
+    return skillScope(opts.store, scope, true);
+  }
+
+  function cityNote(bot: string, id: string, expectedUpdatedAt: number | bigint | undefined) {
+    const note = cityNotes(opts.store, opts.city, bot).find((row) => row.id === id.trim());
+    if (!note) throw new SvcFailure("none", "Choose a saved city assistant note.");
+    if (note.updatedAt !== Number(expectedUpdatedAt)) throw new SvcFailure("conflict", "This note changed. Read the latest version first.");
+    return note;
   }
 
   function personalHome(owner: string, bot: string, id?: string) {
@@ -784,6 +806,16 @@ export function agentProvider(opts: AgentProviderOptions): {
         await opts.store.persist();
         return { bots };
       },
+      async "mail-list"(_input, ctx) {
+        const { owner } = rosterScope(opts.city, ctx, isCoordinator);
+        return { items: runner.mail.list(owner) };
+      },
+      async "mail-act"(input, ctx) {
+        const { owner } = rosterScope(opts.city, ctx, isCoordinator);
+        const item = runner.mail.act(owner, input);
+        await opts.store.persist();
+        return { item };
+      },
       async "roster-read"(_input, ctx) {
         return opts.store.rosters.read(rosterScope(opts.city, ctx, isCoordinator));
       },
@@ -800,13 +832,20 @@ export function agentProvider(opts: AgentProviderOptions): {
         reviews.checkVersion();
         return opts.store.studies.save(scope, input.base, input.state, readNow());
       },
+      async "skill-list"(input, ctx) {
+        const scope = skillScope(opts.store, studyScope(opts.city, ctx, input.bot, isCoordinator), input.cityBot);
+        return skillCatalog(opts.store, scope);
+      },
+      async "skill-change"(input, ctx) {
+        const scope = skillScope(opts.store, studyScope(opts.city, ctx, input.bot, isCoordinator), input.cityBot);
+        const changed = changeSkill(opts.store, scope, input, readNow());
+        if (!input.cityBot) await runner.refreshBotWorkspaces(scope.owner, scope.bot);
+        return changed;
+      },
       async "memory-list"(input, ctx) {
-        const asker = directCaller(ctx);
-        const bot = input.bot.trim();
-        if (!bot) throw new SvcFailure("bad", "give a non-empty bot identifier");
-        const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
-        const items = opts.store.listMemories(opts.city, owner, bot);
-        return { memories: items.map(publicMemory) };
+        const { city, owner, bot } = memoryScope(input, ctx);
+        const items = input.cityBot ? cityNotes(opts.store, city, bot) : opts.store.listMemories(city, owner, bot);
+        return { memories: items.filter((item) => !input.notesOnly || !item.skill).map(publicMemory) };
       },
       async "memory-save"(input, ctx) {
         const delegated = ctx.holder !== undefined || ctx.cap !== undefined;
@@ -815,9 +854,33 @@ export function agentProvider(opts: AgentProviderOptions): {
           (!ctx.holder || !ctx.cap || ctx.to !== opts.city || input.id !== undefined || (input.kind ?? "general") !== "general")
         )
           throw new SvcFailure("deny", "Only the owner can set personal preferences.");
-        const asker = requireAsker(ctx.asker);
-        const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
+        const { city, owner, bot } = memoryScope(input, ctx, delegated);
         const kind = input.kind ?? "general";
+        if (input.cityBot) {
+          if (kind !== "general") throw new SvcFailure("bad", "City assistants accept general notes only.");
+          if (
+            input.text.length > CITY_NOTE_LIMITS.text ||
+            (input.topic?.length ?? 0) > CITY_NOTE_LIMITS.topic ||
+            (input.id === undefined && input.expectedUpdatedAt !== undefined)
+          )
+            throw new SvcFailure("bad", "Check the city assistant note.");
+          return opts.store.transaction(() => {
+            const previous = input.id === undefined ? undefined : cityNote(bot, input.id, input.expectedUpdatedAt);
+            const saved = opts.store.saveMemory({
+              city,
+              owner,
+              bot,
+              origin: "owner",
+              kind,
+              appendOnly: true,
+              id: previous?.id ?? `mem_${randomUUID()}`,
+              topic: input.topic ?? previous?.topic ?? "General",
+              text: input.text,
+              now: previous ? Math.max(readNow(), previous.updatedAt + 1) : readNow(),
+            });
+            return { memory: publicMemory(saved) };
+          });
+        }
         if (kind !== "general" && kind !== "profile" && kind !== "project" && kind !== "article") {
           throw new SvcFailure("bad", "Unknown memory category.");
         }
@@ -846,11 +909,15 @@ export function agentProvider(opts: AgentProviderOptions): {
         return { memory: publicMemory(saved) };
       },
       async "memory-delete"(input, ctx) {
-        const asker = directCaller(ctx);
-        const owner = requirePersonalBotOwner(opts.city, asker, input.owner, isCoordinator);
-        const cleanBot = input.bot.trim();
-        const deleted = opts.store.deleteMemory(opts.city, owner, input.bot, input.id);
-        if (deleted) await runner.refreshBotWorkspaces(owner, cleanBot);
+        const { city, owner, bot } = memoryScope(input, ctx);
+        if (input.cityBot)
+          return opts.store.transaction(() => ({
+            deleted: opts.store.deleteMemory(city, owner, bot, cityNote(bot, input.id, input.expectedUpdatedAt).id),
+          }));
+        const entry = opts.store.listMemories(city, owner, bot).find((item) => item.id === input.id.trim());
+        if (entry?.skill && entry.origin) throw new SvcFailure("conflict", "Delete this skill in the assistant’s skill list.");
+        const deleted = opts.store.deleteMemory(city, owner, bot, input.id);
+        if (deleted) await runner.refreshBotWorkspaces(owner, bot);
         return { deleted };
       },
       async "routine-list"(input, ctx) {

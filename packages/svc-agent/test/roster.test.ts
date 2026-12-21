@@ -117,3 +117,126 @@ test("a failed status transition rolls back the roster and invalidates an observ
   ).toThrow("Unable to stop");
   expect(otherView.get("proof")).toEqual(before);
 });
+
+test("skill changes check personal ownership, city eligibility and the current revision", async () => {
+  const { provider, store, chat } = await setup();
+  const personal = { bot: reader.id };
+  const cityTarget = { ...personal, cityBot: true };
+  const roster = store.rosters.forCity(city);
+  roster.add({ id: reader.id, name: reader.name, duty: "Check references." });
+  await provider.call("roster-save", { base: "", state }, ctx);
+  const create = { action: "save", slug: "", revision: "", name: "Verify", summary: "Check references", steps: ["Read the cited line."] };
+  const saved = await provider.call("skill-change", { ...personal, ...create }, ctx);
+  expect(valueProblem(retOf(description, "skill-change"), saved)).toBeUndefined();
+  expect(saved).toMatchObject({ skills: [{ slug: "verify", learned: false, canRestore: false }] });
+  expect(await provider.call("memory-list", personal, ctx)).toMatchObject({ memories: [{ id: "skill:verify" }] });
+  expect(await provider.call("memory-list", { ...personal, notesOnly: true }, ctx)).toEqual({ memories: [] });
+  expect(await provider.call("bot-home", personal, ctx)).toMatchObject({ memoryCount: 0 });
+  await expect(provider.call("memory-save", { ...personal, id: "skill:verify", text: "Overwritten" }, ctx)).rejects.toMatchObject({
+    word: "conflict",
+  });
+  await expect(provider.call("memory-delete", { ...personal, id: "skill:verify" }, ctx)).rejects.toMatchObject({ word: "conflict" });
+  expect(await provider.call("skill-list", cityTarget, ctx)).toEqual({ skills: [] });
+  const publicSave = await provider.call("skill-change", { ...cityTarget, ...create, steps: ["Read public materials."] }, ctx);
+  expect(await provider.call("skill-list", personal, ctx)).toEqual(saved);
+  const skill = store.listBotSkillFiles(city, city, reader.id)[0];
+  expect(skill?.content).toContain("Read public materials.");
+  expect(skill?.content).not.toContain(create.steps[0]);
+  expect(await provider.call("skill-list", cityTarget, { ...ctx, asker: other })).toEqual(publicSave);
+  for (const via of [{ holder: "guest" }, { cap: "pass" }, { to: other }, { asker: "visitor" }, { asker: city }]) {
+    await expect(provider.call("skill-list", cityTarget, { ...ctx, ...via })).rejects.toMatchObject({ word: "deny" });
+    await expect(provider.call("skill-change", { ...personal, ...create }, { ...ctx, ...via })).rejects.toMatchObject({ word: "deny" });
+  }
+  const revoked = { ...reader, removed: true };
+  const current = store.rosters.read({ city, owner });
+  await provider.call("roster-save", { base: current.revision, state: JSON.stringify({ bots: [revoked], main: "", groups: {} }) }, ctx);
+  await expect(provider.call("skill-list", personal, ctx)).rejects.toMatchObject({ word: "deny" });
+  roster.setStatus(reader.id, 1, "revoked");
+  await expect(provider.call("skill-list", cityTarget, ctx)).rejects.toMatchObject({ word: "deny" });
+  await expect(provider.call("skill-change", { ...cityTarget, ...create }, ctx)).rejects.toMatchObject({ word: "deny" });
+  expect(chat).not.toHaveBeenCalled();
+});
+
+test("an active city assistant has only its own general notes and only direct coordinators may maintain them", async () => {
+  const { provider, store, chat } = await setup();
+  const bot = reader.id;
+  const cityTarget = { bot, cityBot: true };
+  const roster = store.rosters.forCity(city);
+  roster.add({ id: bot, name: "Reader", duty: "Review public sources." });
+  const privateNote = await provider.call("memory-save", { bot, text: "Private source." }, ctx);
+  const saved = await provider.call("memory-save", { ...cityTarget, text: "Terms: first.", topic: "Vocabulary" }, ctx);
+  const savedNote = saved.memory as { id: string; updatedAt: number };
+  const id = savedNote.id;
+  expect(valueProblem(retOf(description, "memory-save"), saved)).toBeUndefined();
+  expect(await provider.call("memory-list", cityTarget, { ...ctx, asker: other })).toEqual({ memories: [savedNote] });
+  expect(await provider.call("memory-list", { bot }, ctx)).toEqual({ memories: [privateNote.memory] });
+  for (const params of [{ text: "x".repeat(241) }, { text: "note", topic: "x".repeat(65) }]) {
+    await expect(provider.call("memory-save", { ...cityTarget, ...params }, ctx)).rejects.toMatchObject({ word: "bad" });
+  }
+  const old = { ...cityTarget, id, expectedUpdatedAt: savedNote.updatedAt };
+  const edit = await provider.call("memory-save", { ...old, text: "Terms: second.", kind: "general" }, ctx);
+  const latest = edit.memory as { updatedAt: number };
+  expect(latest.updatedAt).toBeGreaterThan(savedNote.updatedAt);
+  for (const stale of [old, { ...cityTarget, id }]) {
+    await expect(provider.call("memory-save", { ...stale, text: "Stale edit." }, ctx)).rejects.toMatchObject({ word: "conflict" });
+    await expect(provider.call("memory-delete", stale, ctx)).rejects.toMatchObject({ word: "conflict" });
+  }
+  expect(edit.memory).toMatchObject({ id, topic: "Vocabulary", text: "Terms: second.", kind: "general" });
+  await provider.call("memory-save", { ...cityTarget, topic: "Vocabulary", text: "Terms: third." }, ctx);
+  await provider.call(
+    "skill-change",
+    { ...cityTarget, action: "save", slug: "", revision: "", name: "Look up terms", summary: "Lookup", steps: ["Read the glossary."] },
+    ctx,
+  );
+  const before = await provider.call("memory-list", cityTarget, ctx);
+  expect(before.memories).toHaveLength(2);
+  for (const via of [
+    { holder: "guest", cap: "pass" },
+    { holder: "guest" },
+    { cap: "pass" },
+    { asker: "visitor" },
+    { asker: city },
+    { to: other },
+  ]) {
+    const caller = { ...ctx, ...via };
+    await expect(provider.call("memory-list", cityTarget, caller)).rejects.toMatchObject({ word: "deny" });
+    await expect(provider.call("memory-save", { ...cityTarget, text: "Injected." }, caller)).rejects.toMatchObject({ word: "deny" });
+    await expect(provider.call("memory-delete", { ...cityTarget, id }, caller)).rejects.toMatchObject({ word: "deny" });
+  }
+  for (const target of [
+    { ...cityTarget, owner },
+    { ...cityTarget, owner: city },
+    { ...cityTarget, bot: "missing" },
+  ]) {
+    await expect(provider.call("memory-list", target, ctx)).rejects.toMatchObject({ word: "deny" });
+    await expect(provider.call("memory-save", { ...target, text: "Injected." }, ctx)).rejects.toMatchObject({ word: "deny" });
+    await expect(provider.call("memory-delete", { ...target, id }, ctx)).rejects.toMatchObject({ word: "deny" });
+  }
+  for (const kind of ["article", "project", "profile"])
+    await expect(provider.call("memory-save", { ...cityTarget, kind, text: "Injected." }, ctx)).rejects.toThrow();
+  for (const invalid of ["skill:look-up-terms", "missing", ""]) {
+    await expect(provider.call("memory-save", { ...cityTarget, id: invalid, text: "Injected." }, ctx)).rejects.toThrow();
+    await expect(provider.call("memory-delete", { ...cityTarget, id: invalid }, ctx)).rejects.toThrow();
+  }
+  expect(await provider.call("memory-list", cityTarget, ctx)).toEqual(before);
+  expect(await provider.call("skill-list", cityTarget, ctx)).toMatchObject({ skills: [{ slug: "look-up-terms" }] });
+  expect(await provider.call("memory-delete", { ...cityTarget, id, expectedUpdatedAt: latest.updatedAt }, ctx)).toEqual({ deleted: true });
+  expect((await provider.call("memory-list", cityTarget, ctx)).memories).toHaveLength(1);
+  roster.setStatus(bot, 1, "paused");
+  await expect(provider.call("memory-list", cityTarget, ctx)).rejects.toMatchObject({ word: "deny" });
+  await expect(provider.call("memory-save", { ...cityTarget, text: "Injected." }, ctx)).rejects.toMatchObject({ word: "deny" });
+  await expect(provider.call("memory-delete", { ...cityTarget, id }, ctx)).rejects.toMatchObject({ word: "deny" });
+  expect(await provider.call("memory-list", { bot }, ctx)).toEqual({ memories: [privateNote.memory] });
+  expect(chat).not.toHaveBeenCalled();
+});
+
+test("adding a city note cannot evict a different entry when storage is full", async () => {
+  const { provider, store } = await setup();
+  const bot = reader.id;
+  store.rosters.forCity(city).add({ id: bot, name: "Reader", duty: "Review public sources." });
+  const target = { bot, cityBot: true };
+  for (let n = 0; n < 64; n++) store.saveMemory({ city, owner: city, bot, text: `Note ${n}.`, now: n });
+  const before = await provider.call("memory-list", target, ctx);
+  await expect(provider.call("memory-save", { ...target, text: "Over capacity." }, ctx)).rejects.toThrow();
+  expect(await provider.call("memory-list", target, ctx)).toEqual(before);
+});

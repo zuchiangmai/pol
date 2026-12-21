@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 const paths = {
+  inbox: "M3 5h18v14H3zM3 6l9 7 9-7",
   board: "M3 4h18v16H3zM9 4v16M15 4v16M4 10h4m2 4h4m2-6h4",
   bell: "M6 10a6 6 0 1 1 12 0q0 4 2 7H4q2-3 2-7M10 20q2 2 4 0M12 2v2",
   arrow: "M4 12h16m-6-6 6 6-6 6",

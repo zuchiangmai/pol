@@ -4,6 +4,7 @@ import { SvcFailure } from "@pol/svc-kit";
 import { botMemoryMaxBytes, byteLength, stampMemoryEntry, wallClock } from "rakazo-memory";
 import { articleOpenings, isArticleOpening } from "./editorial-preferences.ts";
 import { EMPTY_MEMORY_MARKDOWN, renderMemoryMarkdown } from "./muse-memory.ts";
+import { builtins } from "./skill-catalog.ts";
 import { type AgentMemoryRow, type AgentStore, type MemoryKind, normalizeMemoryEndDate } from "./store.ts";
 import type { AgentTool } from "./tools.ts";
 
@@ -58,6 +59,13 @@ function source(row: AgentMemoryRow, job: string) {
 }
 
 export function readChatMemories(store: AgentStore, scope: Scope, input: Record<string, unknown>, job: string) {
+  if (input.skill !== undefined) {
+    const file =
+      typeof input.skill === "string" && !builtins.has(input.skill)
+        ? store.readBotSkill(scope.city, scope.owner, scope.bot, input.skill)
+        : undefined;
+    return { memories: [], ...(file ? { skill: { slug: file.slug, content: file.content } } : { unavailable: true }) };
+  }
   const kind = category(input.kind);
   const rows = notes(store, scope);
   const selected = rows.filter((row) => (!kind || (row.kind ?? "general") === kind) && (input.id === undefined || row.id === input.id));
@@ -174,6 +182,7 @@ export const personalMemoryTool: AgentTool = {
     properties: {
       action: { type: "string", enum: ["recall", "save", "forget"] },
       kind: { type: "string", enum: [...kinds] },
+      skill: { type: "string", description: "For recall, load one Skill by its listed slug." },
       id: { type: "string", description: "From recall. Omit for new memories." },
       topic: { type: "string", description: "Brief topic for a new memory." },
       text: { type: "string", description: "For save only. For an article use exactly one of: " + articleOpenings.join(" | ") },
@@ -199,6 +208,7 @@ export const personalMemoryTool: AgentTool = {
     if (input.action === "recall" && publication.kind === "foreground" && ctx.allowedTools?.has("personal_memory") && ctx.onRecall) {
       ctx.onRecall({
         action: "recall",
+        skill: input.skill,
         kind: category(input.kind),
         id: input.id,
       });

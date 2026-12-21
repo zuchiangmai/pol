@@ -16,6 +16,7 @@ export interface Work {
   binding: string;
   pendingReply: string;
   pendingBill?: { requestId: string; job: string; agentId: string };
+  reviews?: { agentId: string; sourceIds: string[] }[];
   chargeMonths?: Record<string, number>;
   pausedByHuman: boolean;
   reviewed: boolean;

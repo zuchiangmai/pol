@@ -4,13 +4,19 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import { useEffect, useRef, useState } from "react";
 import type { DemosSnapshot } from "../model.ts";
 import type { WorkInbox, WorkIntent } from "../work.ts";
+import { BotSkills } from "./bot-skills.tsx";
 import type { DemosProps } from "./shared.ts";
+import { TeamInbox } from "./team-inbox.tsx";
 import { WorkAttention } from "./work-attention.tsx";
 import { WorkProgress } from "./work-progress.tsx";
 import { PrivateSkills, type SkillsFace } from "./work-skills.tsx";
 import "./work.css";
 
-type Panel = { kind: "skills" } | { kind: "work"; room: string; eventRef?: string };
+type Panel =
+  | { kind: "inbox" }
+  | { kind: "catalog"; cityAgent?: string }
+  | { kind: "skills" }
+  | { kind: "work"; room: string; eventRef?: string };
 type WorkFace = SkillsFace & Pick<DemosProps, "work" | "actions" | "home" | "configure">;
 type WorkProps = { panel: Panel; snap: DemosSnapshot; props: WorkFace; close: () => void };
 type Decision = WorkIntent["action"];
@@ -33,6 +39,8 @@ export function useWorkPanel(props: WorkFace, snap: DemosSnapshot, ready: boolea
     const params = new URLSearchParams(search);
     const room = params.get("room");
     if (room || params.get("work") === "1") setPanel({ kind: "work", room: room ?? "", eventRef: params.get("eventRef") ?? "" });
+    else if (params.get("inbox") === "1") setPanel({ kind: "inbox" });
+    else if (params.get("citySkills")) setPanel({ kind: "catalog", cityAgent: params.get("citySkills") ?? "" });
     else if (params.get("skills") === "1") setPanel({ kind: "skills" });
     else setPanel(undefined);
   }, [active, search]);
@@ -40,10 +48,14 @@ export function useWorkPanel(props: WorkFace, snap: DemosSnapshot, ready: boolea
   const close = () => {
     setPanel(undefined);
     const params = new URLSearchParams(search);
-    if (params.has("room") || params.has("work") || params.has("skills")) props.go(props.home ? "/" : "/demos");
+    if (params.has("citySkills") || params.has("inbox") || params.has("room") || params.has("work") || params.has("skills"))
+      props.go(props.home ? "/" : "/demos");
   };
   const menu = (
     <div className="dm-groups">
+      <button type="button" onClick={() => open({ kind: "inbox" })}>
+        {t("Assistant Inbox")}
+      </button>
       <button type="button" onClick={() => open({ kind: "work", room: "" })}>
         {t("City Work")}
       </button>
@@ -55,7 +67,18 @@ export function useWorkPanel(props: WorkFace, snap: DemosSnapshot, ready: boolea
     </div>
   );
   const dialog =
-    panel?.kind === "work" ? (
+    panel?.kind === "inbox" ? (
+      <TeamInbox key={JSON.stringify([snap.me, snap.city, snap.mainBot])} api={props.work} t={t} snap={snap} close={close} />
+    ) : panel?.kind === "catalog" ? (
+      <BotSkills
+        key={JSON.stringify([snap.city, snap.me, !!panel.cityAgent, panel.cityAgent ?? snap.activeBot.id])}
+        api={props.work}
+        t={t}
+        snap={snap}
+        {...(panel.cityAgent ? { cityAgent: panel.cityAgent } : {})}
+        close={panel.cityAgent ? close : () => open({ kind: "skills" })}
+      />
+    ) : panel?.kind === "work" ? (
       <WorkChats
         key={JSON.stringify([snap.city, snap.me, panel.room, panel.eventRef])}
         panel={panel}
@@ -65,6 +88,7 @@ export function useWorkPanel(props: WorkFace, snap: DemosSnapshot, ready: boolea
       />
     ) : panel?.kind === "skills" ? (
       <PrivateSkills
+        onCatalog={() => open({ kind: "catalog" })}
         key={JSON.stringify([snap.city, snap.me, snap.activeBot.id, snap.learning?.current])}
         api={props.work}
         props={props}
@@ -83,7 +107,7 @@ export function useWorkPanel(props: WorkFace, snap: DemosSnapshot, ready: boolea
         t={t}
       />
     ) : null;
-  return { menu, dialog, notice, showWork: () => open({ kind: "work", room: "" }) };
+  return { menu, dialog, notice, showInbox: () => open({ kind: "inbox" }), showWork: () => open({ kind: "work", room: "" }) };
 }
 
 function WorkChats({ panel, snap, props, close }: WorkProps) {

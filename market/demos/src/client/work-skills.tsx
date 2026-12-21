@@ -6,7 +6,7 @@ import type { PrivateSkill, SkillBook } from "../work.ts";
 import type { DemosProps } from "./shared.ts";
 
 export type SkillsFace = Pick<DemosProps, "go" | "open" | "dispatch" | "toast" | "t" | "runRoutine" | "saveRoutine">;
-type Props = { snap: DemosSnapshot; props: SkillsFace; api: NonNullable<DemosProps["work"]>; close: () => void };
+type Props = { onCatalog?: () => void; snap: DemosSnapshot; props: SkillsFace; api: NonNullable<DemosProps["work"]>; close: () => void };
 type Fields = Pick<PrivateSkill, "name" | "steps" | "checks" | "exception" | "example">;
 type Screen = "list" | "edit" | "detail" | "review" | "remove";
 const empty: Fields = { name: "", steps: "", checks: "", exception: "", example: "" };
@@ -30,7 +30,7 @@ function routineFor(skill: PrivateSkill | undefined, snap: DemosSnapshot) {
     : undefined;
 }
 
-export function PrivateSkills({ api, props, snap, close }: Props) {
+export function PrivateSkills({ onCatalog, api, props, snap, close }: Props) {
   const { t } = props;
   const prefix = useId();
   const bot = snap.activeBot.id;
@@ -212,6 +212,12 @@ export function PrivateSkills({ api, props, snap, close }: Props) {
         )}
         {screen === "list" && (
           <>
+            {onCatalog && (
+              <button type="button" className="dm-work-item" onClick={onCatalog}>
+                <strong>{t("Assistant Skills")}</strong>
+                <span>{t("Saved and learned")}</span>
+              </button>
+            )}
             <div className="dm-work-row">
               <strong>{[snap.activeBot.name, project?.title].filter(Boolean).join(" · ")}</strong>
               <Button disabled={!book || busy} variant="primary" onClick={() => show()}>

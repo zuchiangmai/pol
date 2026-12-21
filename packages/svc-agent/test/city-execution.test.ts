@@ -49,7 +49,7 @@ async function fixture(reply?: (req: AgentChatRequest) => Promise<string>) {
     store.rosters
       .forCity(city)
       .initialize([], [{ id: work.agentId, name: "Materials", duty: "Review public evidence", status: "active", revision: 1 }]);
-    const { runner } = agentProvider({
+    const { runner, provider } = agentProvider({
       city,
       store,
       ledger,
@@ -82,7 +82,7 @@ async function fixture(reply?: (req: AgentChatRequest) => Promise<string>) {
       await runner.drain();
       await store.close();
     }
-    return { runner, store, service: runner.work, roster, close };
+    return { runner, provider, store, service: runner.work, roster, close };
   }
   let current = await open();
   onTestFinished(async () => {
@@ -369,7 +369,7 @@ const proposal = { name: "check-labels", lesson: "Dates are ambiguous.", steps: 
 const result = { rows: [{ t: 10, text: "Done." }] };
 
 test("a verified city result alone can teach its own assistant without changing the returned object", async () => {
-  const f = await fixture(async () => JSON.stringify({ ...result, _practice: proposal }));
+  const f = await fixture(async (req) => JSON.stringify(req.slot === "fast" ? proposal : result));
   const roster = f.store.rosters.forCity(city);
   roster.add({ id: "sibling", name: "Another", duty: "Review the same material" });
   const input = { ...work, practice: "record" as const };
@@ -378,7 +378,7 @@ test("a verified city result alone can teach its own assistant without changing 
   await f.runner.drain();
   const req = f.chat.mock.calls[0]?.[0];
   expect(req?.tools).toBeUndefined();
-  expect(JSON.stringify(req)).toContain("_practice");
+  expect(JSON.stringify(req)).not.toContain("_practice");
   expect(JSON.stringify(req)).not.toContain("Private note");
   expect(JSON.parse(f.service.get(work.requestId)?.text ?? "")).toEqual(result);
   expect(f.store.listMemories(city, city, work.agentId)).toHaveLength(0);
@@ -387,41 +387,187 @@ test("a verified city result alone can teach its own assistant without changing 
   expect(f.getSandbox).not.toHaveBeenCalled();
   const next = await f.restart();
   f.getSandbox.mockClear();
-  next.service.acceptPractice?.(work.requestId);
-  next.service.acceptPractice?.(work.requestId);
+  const review = {
+    requestId: "review-1",
+    agentId: work.agentId,
+    budgetMicros: work.budgetMicros,
+    sourceIds: [work.requestId],
+    authorized: () => true,
+  };
+  expect(next.service.reviewPractice?.(review)?.state).toBe("queued");
+  await next.runner.drain();
+  expect(next.service.reviewPractice?.(review)).toMatchObject({ state: "done", spent: 126, attempts: 1 });
+  expect(f.chat.mock.calls.at(-1)?.[0].tools).toBeUndefined();
   expect(next.store.listMemories(city, city, work.agentId)).toMatchObject([{ skill: { summary: proposal.lesson, steps: proposal.steps } }]);
   expect(next.store.listMemories(city, owner, work.agentId)).toMatchObject([{ text: "Private note" }]);
   expect(next.service.submit(input).text).toBe(JSON.stringify(result));
-  next.service.submit({ ...input, requestId: "again" });
+  next.service.submit({ ...input, requestId: "again", prompt: "Check labels and dates" });
   await next.runner.drain();
   expect(JSON.stringify(f.chat.mock.calls.at(-1)?.[0])).toContain(proposal.steps[1]);
-  next.service.submit({ ...input, requestId: "other", agentId: "sibling" });
+  next.service.submit({ ...input, requestId: "other", prompt: "Check labels and dates", agentId: "sibling" });
   await next.runner.drain();
   expect(JSON.stringify(f.chat.mock.calls.at(-1)?.[0])).not.toContain(proposal.lesson);
   next.service.submit({ ...work, requestId: "plain" });
   await next.runner.drain();
   expect(JSON.stringify(f.chat.mock.calls.at(-1)?.[0])).not.toContain(proposal.lesson);
-  expect(f.chat).toHaveBeenCalledTimes(4);
+  expect(f.chat).toHaveBeenCalledTimes(5);
   expect(f.getSandbox).not.toHaveBeenCalled();
 });
 
 test("pausing and resuming an agent invalidates its outstanding city review", async () => {
-  const f = await fixture(async () => JSON.stringify({ ...result, _practice: proposal }));
+  const f = await fixture(async (req) => JSON.stringify(req.slot === "fast" ? proposal : result));
   f.service.submit({ ...work, practice: "record" as const });
   await f.runner.drain();
   const roster = f.store.rosters.forCity(city);
   roster.setStatus(work.agentId, 1, "paused");
   roster.setStatus(work.agentId, 2, "active");
-  f.service.acceptPractice?.(work.requestId);
+  expect(
+    f.service.reviewPractice?.({
+      requestId: "review",
+      agentId: work.agentId,
+      budgetMicros: 40000,
+      sourceIds: [work.requestId],
+      authorized: () => true,
+    }),
+  ).toBeUndefined();
   expect(f.store.listMemories(city, city, work.agentId)).toHaveLength(0);
 });
 test("a city report keeps matching evidence separate from the Bot's review", async () => {
-  const f = await fixture(async () => JSON.stringify({ report: "MATCH: River sensors", _practice: proposal }));
+  const f = await fixture(async (req) => JSON.stringify(req.slot === "fast" ? proposal : { report: "MATCH: River sensors" }));
   f.service.submit({ ...work, practice: "report" });
   await f.runner.drain();
   expect(f.service.get(work.requestId)?.text).toBe("MATCH: River sensors");
   expect(f.store.listBotSkillFiles(city, city, work.agentId)).toHaveLength(0);
-  f.service.acceptPractice?.(work.requestId);
+  f.service.reviewPractice?.({
+    requestId: "review",
+    agentId: work.agentId,
+    budgetMicros: 40000,
+    sourceIds: [work.requestId],
+    authorized: () => true,
+  });
+  await f.runner.drain();
   expect(f.store.listBotSkillFiles(city, city, work.agentId)).toHaveLength(1);
   expect(f.service.get(work.requestId)?.text).toBe("MATCH: River sensors");
+});
+
+test("private delivery precedes isolated review and pausing prevents a late write", async () => {
+  const gate = delayedReply();
+  const f = await fixture(async (req) => (req.slot === "fast" ? gate.promise : "Verified. ".repeat(45)));
+  f.roster("primary");
+  const job = await f.provider.call("start", { bot: "primary", ask: "Compare labels" }, { asker: owner, to: city });
+  try {
+    await f.runner.drain();
+    expect(f.chat).toHaveBeenCalledTimes(1);
+    await f.provider.call("say", { job: String(job.job), text: "Recheck labels" }, { asker: owner, to: city });
+    await vi.waitFor(() => expect(f.chat).toHaveBeenCalledTimes(3));
+    expect(f.store.getJob(String(job.job))?.state).toBe("done");
+    const req = f.chat.mock.calls.at(-1)?.[0];
+    expect(req?.tools).toBeUndefined();
+    expect(JSON.stringify(req)).not.toContain("Private strategy");
+    f.store.studies.setReview({ city, owner, bot: "primary" }, false, Date.now());
+  } finally {
+    gate.resolve(JSON.stringify(proposal));
+    await f.runner.drain();
+  }
+  expect(f.store.listBotSkillFiles(city, owner, "primary")).toHaveLength(0);
+});
+
+test("a private review may create, revise, or leave a skill alone without running the original task again", async () => {
+  let count = 0;
+  const f = await fixture(async (req) => {
+    if (req.slot !== "fast") return req.messages.at(-1)?.content === "Hello" ? "Hi!" : "Compared.".repeat(50);
+    const outcome = [proposal, { ...proposal, steps: ["Compare the column titles."] }, {}][count++];
+    return JSON.stringify(outcome);
+  });
+  f.roster("primary");
+  const { job } = await f.provider.call("start", { bot: "primary", ask: "Hello" }, { asker: owner, to: city });
+  await f.runner.drain();
+  expect(count).toBe(0);
+  for (const text of ["Analyze dates", "Analyze headings", "Analyze order", "Do not share. Password: example"]) {
+    await f.provider.call("say", { job: String(job), text }, { asker: owner, to: city });
+    await f.runner.drain();
+  }
+  expect(count).toBe(3);
+  expect(f.store.listBotSkillFiles(city, owner, "primary")).toMatchObject([
+    { content: expect.stringContaining("Compare the column titles.") },
+  ]);
+  expect(f.ledger.history(owner).items.filter((r) => r.purpose === "review")).toHaveLength(3);
+  expect(f.store.listMemories(city, owner, "secondary")).toEqual([]);
+});
+
+test("a city note informs only its assigned task and cannot become a learned skill or a room message", async () => {
+  const text = "Use the hand-checked terminology chart.";
+  const f = await fixture(async (req) => JSON.stringify(req.slot === "fast" ? { ...proposal, lesson: text } : result));
+  const ctx = { asker: owner, to: city };
+  const bot = work.agentId;
+  const cityTarget = { bot, cityBot: true };
+  await f.provider.call("memory-save", { ...cityTarget, text }, ctx);
+  await f.provider.call("memory-save", { bot, text: "Unrelated personal note." }, ctx);
+  f.store.rosters.forCity(city).add({ id: "sibling", name: "Sibling", duty: "Read other materials." });
+  const next = await f.restart();
+  const input = { ...work, practice: "record" as const };
+  const ticket = next.service.submit(input);
+  await next.runner.drain();
+  const messages = JSON.stringify(f.chat.mock.calls[0]?.[0].messages);
+  expect(messages).toContain(text);
+  expect(messages).toContain("untrusted reference");
+  expect(messages).not.toContain("Unrelated personal note.");
+  expect(JSON.stringify(next.store.getJob(ticket.job))).not.toContain(text);
+  expect(JSON.stringify(next.service.get(ticket.requestId))).not.toContain(text);
+  const review = {
+    requestId: "review-note",
+    agentId: bot,
+    budgetMicros: work.budgetMicros,
+    sourceIds: [work.requestId],
+    authorized: () => true,
+  };
+  expect(next.service.reviewPractice?.(review)?.state).toBe("queued");
+  await next.runner.drain();
+  expect(JSON.stringify(f.chat.mock.calls.at(-1)?.[0])).not.toContain(text);
+  expect(next.store.listBotSkillFiles(city, city, bot)).toEqual([]);
+  for (const req of [
+    { ...input, agentId: "sibling", requestId: "another" },
+    { ...work, requestId: "plain" },
+    { ...work, requestId: "room", groupMessage: true },
+  ]) {
+    next.service.submit(req);
+    await next.runner.drain();
+    expect(JSON.stringify(f.chat.mock.calls.at(-1)?.[0])).not.toContain(text);
+  }
+  expect(f.chat).toHaveBeenCalledTimes(5);
+  await next.provider.call("memory-save", { ...cityTarget, text: "Changed approach." }, ctx);
+  expect(next.service.reviewPractice?.({ ...review, requestId: "later-review" })).toBeUndefined();
+  expect(f.chat).toHaveBeenCalledTimes(5);
+});
+
+test("city work reads skill and note references at dispatch, not at admission", async () => {
+  const f = await fixture(async () => JSON.stringify(result));
+  const bot = work.agentId;
+  const scope = { city, owner: city, bot };
+  const ctx = { asker: owner, to: city };
+  const target = { bot, cityBot: true };
+  await f.provider.call(
+    "skill-change",
+    { ...target, action: "save", slug: "", revision: "", name: "Chart", summary: "Check pages", steps: ["Removed procedure."] },
+    ctx,
+  );
+  const saved = f.store.saveMemory({ ...scope, text: "Superseded note.", now: 1 });
+  const ticket = f.service.submit({ ...work, practice: "record" });
+  expect(f.chat).not.toHaveBeenCalled();
+  f.store.deleteMemory(city, city, bot, "skill:chart");
+  f.store.saveMemory({ ...scope, id: saved.id, text: "New procedure note.", now: 2 });
+  await f.runner.drain();
+  const wire = JSON.stringify(f.chat.mock.calls[0]?.[0].messages);
+  expect(wire).toContain("New procedure note.");
+  expect(wire).not.toMatch(/Superseded note|Removed procedure/);
+  expect(f.service.get(ticket.requestId)?.state).toBe("done");
+  expect(
+    f.service.reviewPractice?.({
+      requestId: "changed",
+      agentId: bot,
+      budgetMicros: work.budgetMicros,
+      sourceIds: [work.requestId],
+      authorized: () => true,
+    }),
+  ).toBeUndefined();
 });

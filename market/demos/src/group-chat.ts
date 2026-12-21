@@ -1,4 +1,4 @@
-import { hashCommandInput, type Infer, s } from "@pol/app-kit";
+import { groupPeerAnswer, hashCommandInput, type Infer, s } from "@pol/app-kit";
 import type { ValueMap } from "@pol/zu";
 import { hexId } from "./bots.ts";
 import type { DemosCtx } from "./bus.ts";
@@ -51,15 +51,6 @@ export function validGroup(ids: readonly string[], bots: readonly DemosBot[]) {
     ids.every((id) => bots.some((b) => b.scope === "self" && b.id === id))
   );
 }
-const peerAnswer = s.object({
-  bot: id,
-  name: s.text(120),
-  index: s.int(),
-  status: s.oneOf("completed"),
-  result: s.text(24000),
-  next: s.optional(id),
-  limit: s.optional(s.boolean()),
-});
 function groupBrief(room: GroupChat, bots: readonly DemosBot[], targets: readonly string[]) {
   const members = room.members.map(({ bot, since }) => {
     const assistant = bots.find((b) => b.id === bot);
@@ -224,7 +215,7 @@ export function createGroups(
             if (event.kind !== "delegation" || Number(event.seq) <= round.after) continue;
             const answer = parseEventJson(event.data)?.peerAnswer;
             if (
-              !peerAnswer.is(answer) ||
+              !groupPeerAnswer.is(answer) ||
               answer.index !== index ||
               index >= 6 ||
               (answer.limit && (answer.next || index !== 5)) ||

@@ -37,6 +37,20 @@ import {
 } from "./model.ts";
 import { recoveryFor } from "./recovery.ts";
 import type { MessageHit } from "./search.ts";
+import {
+  changedNote,
+  changeSkill,
+  editCityNote,
+  inboxScope,
+  mailbox,
+  mailIntent,
+  message,
+  notes,
+  notesTarget,
+  skillCatalog,
+  skillTarget,
+  workPageFields,
+} from "./team.ts";
 import { type GuideInput, type GuideTurn, type ReviewInput, telegramPrompt, telegramReview, telegramTurn } from "./telegram.ts";
 import {
   type createWork,
@@ -487,11 +501,6 @@ const taskSummarySchema = s.object({
   updatedAt: s.doc(s.int(), "Last update timestamp in milliseconds"),
 });
 
-const workPageFields = {
-  cursor: s.optional(s.doc(s.string(24), "Next cursor returned by the previous page")),
-  limit: s.optional(s.doc(s.int(), "Maximum number of entries per list. Omit for the full view.")),
-};
-
 function workPage({ limit, cursor }: { limit?: number; cursor?: string }, ...lists: readonly (readonly unknown[])[]) {
   const size = Math.max(...lists.map((list) => list.length));
   const start = !cursor ? 0 : /^\d+$/.test(cursor) ? Math.min(Number(cursor), size) : size;
@@ -555,6 +564,75 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
   };
 
   const defs = {
+    teamInbox: cmd({
+      doc: "Read your own assistant invitations, responses and drafts. Reuse the provided request ID when retrying a send.",
+      effect: "read",
+      args: inboxScope,
+      ret: mailbox,
+      async run(input): Promise<ActionOutcome<Infer<typeof mailbox>>> {
+        if (!ops.work) return coordinatorForbiddenOutcome();
+        const result = await ops.work.team.mail(input);
+        if (!result.ok) return result;
+        const page = workPage(input, result.data.items);
+        return { ok: true, data: { ...result.data, items: page.slice(result.data.items), ...page.more } };
+      },
+    }),
+    teamAction: cmd({
+      doc: "Send only reviewed text or accept a task billed to your account. Sharing a reply requires a separate decision.",
+      effect: "write",
+      confirm: true,
+      args: mailIntent,
+      ret: message,
+      async run(input): Promise<ActionOutcome<Infer<typeof message>>> {
+        return ops.work ? ops.work.team.act(input) : coordinatorForbiddenOutcome();
+      },
+    }),
+    cityBotNotes: cmd({
+      doc: "Read public reference notes kept by one active city assistant.",
+      effect: "read",
+      args: notesTarget,
+      ret: notes,
+      async run(input): Promise<ActionOutcome<Infer<typeof notes>>> {
+        if (!ops.work) return coordinatorForbiddenOutcome();
+        const result = await ops.work.team.notes(input);
+        if (!result.ok) return result;
+        const page = workPage(input, result.data.memories);
+        return { ok: true, data: { ...result.data, memories: page.slice(result.data.memories), ...page.more } };
+      },
+    }),
+    changeCityBotNote: cmd({
+      doc: "Change a reviewed public reference note for one active city assistant.",
+      effect: "write",
+      confirm: true,
+      args: editCityNote,
+      ret: changedNote,
+      async run(input): Promise<ActionOutcome<Infer<typeof changedNote>>> {
+        return ops.work ? ops.work.team.editNote(input) : coordinatorForbiddenOutcome();
+      },
+    }),
+    botSkills: cmd({
+      doc: "Read saved and learned skills for one personal or city assistant.",
+      effect: "read",
+      args: skillTarget,
+      ret: skillCatalog,
+      async run(input): Promise<ActionOutcome<Infer<typeof skillCatalog>>> {
+        if (!ops.work) return coordinatorForbiddenOutcome();
+        const result = await ops.work.team.list(input);
+        if (!result.ok) return result;
+        const page = workPage(input, result.data.skills);
+        return { ok: true, data: { ...result.data, skills: page.slice(result.data.skills), ...page.more } };
+      },
+    }),
+    editBotSkill: cmd({
+      doc: "Save, restore or delete one reviewed assistant skill at a specific revision.",
+      effect: "write",
+      confirm: true,
+      args: changeSkill,
+      ret: skillCatalog,
+      async run(input): Promise<ActionOutcome<Infer<typeof skillCatalog>>> {
+        return ops.work ? ops.work.team.change(input) : coordinatorForbiddenOutcome();
+      },
+    }),
     skills: cmd({
       doc: "Read private skills and completed examples for the current assistant and project.",
       effect: "read",

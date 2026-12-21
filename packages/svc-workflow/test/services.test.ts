@@ -10,7 +10,7 @@ import { openKernel } from "../src/kernel/index.ts";
 import type { ServiceDriver } from "../src/services.ts";
 import { RegistryStore } from "../src/store.ts";
 
-async function setup() {
+async function setup(batchSpend = 400) {
   const dir = mkdtempSync(join(tmpdir(), "city-commission-"));
   const store = await AgentStore.open(":memory:");
   const roster = store.rosters.forCity("city");
@@ -31,7 +31,7 @@ async function setup() {
       authorized = input.authorized;
       expect(input.practice).toBe("record");
       expect(input.authorized?.()).toBe(true);
-      expect(input.budgetMicros).toBe(500);
+      expect(input.budgetMicros).toBe(500 - seen.length * batchSpend);
       expect(input.prompt).toContain("chunk");
       const { requestId: id, agentId } = input;
       expect(saved.has(id)).toBe(false);
@@ -124,9 +124,9 @@ async function setup() {
     expect(installed).toBe(true);
   }
   function finish() {
-    const r = saved.get(seen[0] ?? "");
+    const r = saved.get(seen.at(-1) ?? "");
     if (!r) throw Error("Missing job");
-    Object.assign(r, { text: "translated", state: "done", pending: 0, held: 0, spent: 400 });
+    Object.assign(r, { text: "translated", state: "done", pending: 0, held: 0, spent: batchSpend });
   }
   return {
     get board() {
@@ -283,4 +283,54 @@ test("revoked work stays terminated, a fresh mandate can take unstarted work and
   expect(s.learned).toEqual([]);
   expect(s.board.services.progress("b", { id: next.id })[0]?.status).toBe("terminated");
   expect(s.board.snapshot("lead").services?.[0]?.spent).toBe(400);
+});
+
+test("two verified batches share one remaining review budget and a failed review never reopens delivery", async () => {
+  const s = await setup(100);
+  s.driver.step = async (_, answers) => (answers.length < 2 ? { kind: "next", prompt: "Translate chunk" } : { kind: "done" });
+  const reviews: Parameters<NonNullable<CityWorkService["reviewPractice"]>>[0][] = [];
+  s.agents.reviewPractice = (input) => {
+    reviews.push(input);
+    const { requestId } = input;
+    const first = s.saved.get(s.seen[0] ?? "");
+    if (!first) throw Error("Missing batch");
+    const pending = {
+      ...first,
+      requestId,
+      job: requestId,
+      task: requestId,
+      spent: 0,
+      held: 80,
+      text: "",
+      state: "running" as const,
+    };
+    s.saved.set(requestId, pending);
+    return pending;
+  };
+  s.activate();
+  const ticket = await s.board.services.commission("a", s.request);
+  await s.board.tick();
+  s.finish();
+  await s.board.tick();
+  expect(s.seen).toHaveLength(2);
+  expect(reviews).toEqual([]);
+  s.finish();
+  await s.board.tick();
+  expect(reviews).toMatchObject([{ sourceIds: s.seen, agentId: "materials", budgetMicros: 300 }]);
+  const review = reviews[0];
+  if (!review) throw Error("Missing review");
+  expect(review.authorized()).toBe(true);
+  expect(s.board.services.progress("a", { id: ticket.id })).toMatchObject([{ status: "completed", href: s.request.href }]);
+  s.restart();
+  await s.board.tick();
+  expect(s.board.snapshot("lead").services).toMatchObject([{ spent: 200, held: 80 }]);
+  const receipt = s.saved.get(review.requestId);
+  if (!receipt) throw Error("Missing review receipt");
+  Object.assign(receipt, { state: "failed", held: 0, spent: 55 });
+  await s.board.tick();
+  await s.board.tick();
+  expect(s.board.snapshot("lead").tasks).toMatchObject([{ status: "completed", spent: 255, held: 0, summary: "Verified delivery" }]);
+  expect(s.board.snapshot("lead").services).toMatchObject([{ spent: 255, held: 0 }]);
+  expect(reviews).toHaveLength(1);
+  expect(s.seen).toHaveLength(2);
 });

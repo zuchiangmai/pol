@@ -584,6 +584,7 @@ function Workspace(props: DemosProps): ReactNode {
               wideWidth={dockSize.wide}
               toolsInHeader={toolsInHeader}
               onConnectApps={() => uiActions.setConnectorsOpen(true)}
+              onInbox={work.showInbox}
               onCityWork={work.showWork}
               groupChats={
                 <>
