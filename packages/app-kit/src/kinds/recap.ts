@@ -180,7 +180,37 @@ export function cityArticle(data: string) {
   return { language: payload.article.language, event: source.event };
 }
 
+const boldRange = {
+  is: (value: unknown): value is readonly [number, number] =>
+    Array.isArray(value) && value.length === 2 && value.every(Number.isSafeInteger),
+};
+const boldRanges = s.array(boldRange, 4000);
+
+export function isRecapBold(text: string, value: unknown): value is readonly (readonly [number, number])[] {
+  if (!boldRanges.is(value) || !value.length) return false;
+  const boundary = (at: number) => !(at > 0 && at < text.length && (text.codePointAt(at - 1) ?? 0) > 0xffff);
+  let previous = 0;
+  for (const [start, end] of value) {
+    if (start < previous || end <= start || end > text.length || !boundary(start) || !boundary(end)) return false;
+    previous = end;
+  }
+  return true;
+}
+
+export function recapBoldHtml(text: string, marks?: readonly (readonly [number, number])[]): string | undefined {
+  if (!isRecapBold(text, marks)) return;
+  const escapeText = (raw: string) => raw.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
+  let html = "";
+  let at = 0;
+  for (const [start, end] of marks) {
+    html += escapeText(text.slice(at, start)) + "<strong>" + escapeText(text.slice(start, end)) + "</strong>";
+    at = end;
+  }
+  return html + escapeText(text.slice(at));
+}
+
 const RecapBlock = s.object({
+  marks: s.optional(boldRanges),
   kind: s.oneOf("heading", "paragraph", "quote", "image", "divider"),
   text: s.optional(s.string(8000)),
   caption: s.optional(s.string(400)),
@@ -273,6 +303,7 @@ export function readRecapEdition(raw: string, source: RecapSource, extraBlobs: r
   if (draft.workKind === "article" || (draft.eventRef !== undefined && draft.eventRef !== source.event)) return;
   if (draft.subtitle !== undefined && !manuscriptSubtitle(draft.subtitle, undefined, draft.lead)) return;
   const { blocks, edition } = draft;
+  if (blocks.some((b) => b.marks?.length && (draft.verbatim || b.kind !== "paragraph" || !b.text || !isRecapBold(b.text, b.marks)))) return;
   if (!blocks.some((b) => b.kind === "paragraph" && (draft.verbatim ? b.text?.trim() : recapProse(b.text)))) return;
   const images = blocks.filter((b) => b.kind === "image");
   const validExtraCids = new Set(extraBlobs.filter((b) => b.mime.startsWith("image/")).map((b) => b.cid));
