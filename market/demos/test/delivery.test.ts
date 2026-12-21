@@ -648,12 +648,19 @@ test("standalone non-event post_article adopts to arc/article with kind article 
         lead: "Municipal charters bound coordination overhead when exit remains credible.",
         blocks: [
           { kind: "heading", level: 2, text: "Exit costs govern jurisdictional discipline" },
-          { kind: "paragraph", text: "Comparing forty special charters shows lower fiscal drift under clear exit rules." },
+          {
+            kind: "paragraph",
+            text: "Comparing forty special charters shows lower fiscal drift under clear exit rules.",
+            marks: [[10, 15]],
+          },
           { kind: "image", cid: keptImg.cid, mime: "image/png", size: keptImg.size, caption: "Fiscal drift across forty charters" },
           { kind: "quote", text: "Exit disciplines governance before voice stalls.", cite: "Ostrom archive" },
         ],
       }),
     };
+    expect(deliverableToMarkdown(standaloneArticle)).toContain("Comparing **forty** special");
+    const reading = previewDeliverable(standaloneArticle);
+    expect(reading.kind === "post_article" && reading.blocks[1]?.richBlocks?.[0]).toMatchObject({ inlines: [{}, { kind: "strong" }, {}] });
     const articleTask: DemosTaskDetail = {
       ...task,
       owner: authorDid,
@@ -690,7 +697,20 @@ test("standalone non-event post_article adopts to arc/article with kind article 
       lang: "en",
       title: "Polycentric charters scale exit rights",
       lead: "Municipal charters bound coordination overhead when exit remains credible.",
+      sections: [{ paragraphs: [{ marks: [[10, 15]] }, {}, {}] }],
     });
+    const draft = await adoptDeliverable({
+      store: dev.ctx.store,
+      data: dev.ctx.data,
+      files: dev.ctx.files,
+      city: dev.ctx.city.now(),
+      now,
+      task: articleTask,
+      deliverable: standaloneArticle,
+      target: "post_draft",
+    });
+    expect(draft.ok).toBe(true);
+    expect(JSON.stringify(await dev.ctx.data.read("post/draft"))).toContain("Comparing <strong>forty</strong> special");
   } finally {
     dev.dispose();
   }

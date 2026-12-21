@@ -1064,7 +1064,7 @@ export function deliverableToMarkdown(
         const label = isRoomPhoto ? "" : (block.caption ?? block.blob.alt ?? preview.title);
         parts.push(`![${label}](${blobUrlOf(block.blob.cid)})`);
       } else if (block.text) {
-        parts.push(manuscriptInlineMarkdown({ text: block.text, marks: block.marks }));
+        parts.push(block.marks ? manuscriptInlineMarkdown({ text: block.text, marks: block.marks }) : block.text);
       }
     }
     return parts.join("\n\n");

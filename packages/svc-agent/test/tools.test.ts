@@ -1606,7 +1606,7 @@ test("deliver_draft rejects empty shells, manuscript dumps and meta-memo leads, 
                   lang: "en",
                   lead: "Movement matters more than any static sitting position.",
                   markdown:
-                    "## Why Static Posture Fails\n\nSustained loading reduces disc hydration.\n\n> The best posture is the next posture.",
+                    "## Why Static Posture Fails\n\nSustained loading **reduces disc hydration**.\n\n> The best posture is the next posture.",
                 },
               }),
             },
@@ -1630,7 +1630,7 @@ test("deliver_draft rejects empty shells, manuscript dumps and meta-memo leads, 
     expect(parsed.lang).toBe("en");
     expect(parsed.blocks).toMatchObject([
       { kind: "heading", level: 2, text: "Why Static Posture Fails" },
-      { kind: "paragraph", text: "Sustained loading reduces disc hydration." },
+      { kind: "paragraph", text: "Sustained loading reduces disc hydration.", marks: [[18, 40]] },
       { kind: "quote", text: "The best posture is the next posture." },
     ]);
   } finally {

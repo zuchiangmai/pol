@@ -1060,7 +1060,10 @@ test.each([true, false])("a draft wait needs exactly one reply across restart, i
   try {
     const calls = [
       { name: "tool_search", arguments: JSON.stringify({ query: "event_materials" }) },
-      { name: "event_materials", arguments: JSON.stringify({ event: row.path, draft: { brief: "Private recap", language: "en" } }) },
+      {
+        name: "event_materials",
+        arguments: JSON.stringify({ event: row.path, draft: { brief: "Private recap", language: "en", keepOriginal: true } }),
+      },
     ];
     let failReply = !answered;
     const h = await mount(root, () => {
@@ -1086,6 +1089,7 @@ test.each([true, false])("a draft wait needs exactly one reply across restart, i
     await next.runner.drain();
     expect(next.prompts).toEqual([]);
     const trigger = JSON.parse(next.store.recapTrigger(child.job) ?? "{}");
+    expect(trigger.article.keepOriginal).toBe(true);
     next.store.updateJob(child.job, { state: "running", updatedAt: Date.now() });
     next.store.appendEvent(child.job, "routine", { ...trigger, waitingFor: { event: row.ref, status: "missing_files" } }, Date.now());
     next.store.updateJob(child.job, { state: "queued", retryAt: Date.now() + 60_000, updatedAt: Date.now() });

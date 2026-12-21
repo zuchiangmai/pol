@@ -37,6 +37,19 @@ const receipt = (body: unknown) => ({
   createdAt: 1,
   body: JSON.stringify(body),
 });
+test("Press paragraphs separate emphasis from text without trusting supplied offsets", () => {
+  const paragraph = (text: string) => submit(article([{ kind: "paragraph", text, marks: [[0, 1]] }])).blocks[0];
+  expect(paragraph("💡**关键** & **条件**。")).toMatchObject({
+    text: "💡关键 & 条件。",
+    marks: [
+      [2, 4],
+      [7, 9],
+    ],
+  });
+  expect(paragraph("2**3 = 8")).not.toHaveProperty("marks");
+  expect(() => paragraph("x".repeat(4001))).toThrow(/Split this paragraph/);
+});
+
 test("a subtitle is optional, separate from the full lead, and survives a targeted correction", () => {
   const lead = "The library opens at ten. Visitors can join at the front desk.";
   const subtitle = "Membership starts at the door";

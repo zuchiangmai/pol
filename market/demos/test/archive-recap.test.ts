@@ -44,7 +44,7 @@ const item = (edition: string, blocks: readonly object[]) => ({
 const story = item("story", [
   { kind: "image", cid: "photo", cover: true },
   { kind: "heading", text: "Measuring time", timeLabel: "0:24", slide: 2 },
-  { kind: "paragraph", text: "Light and darkness." },
+  { kind: "paragraph", text: "  Light   and darkness.", marks: [[2, 7]] },
   { kind: "image", cid: "slide", caption: "A real chart", slide: 3 },
   { kind: "quote", timeLabel: "0:47", text: "One more day." },
 ]);
@@ -169,7 +169,7 @@ test("archiveRecap writes a standalone Recap arc/article without calling archive
         t: 24000,
         slide: 2,
         paragraphs: [
-          { text: "Light and darkness." },
+          { text: "Light and darkness.", marks: [[0, 5]] },
           { kind: "figure", slide: 3, text: "A real chart" },
           { kind: "quote", text: "One more day.", t: 47000 },
         ],
