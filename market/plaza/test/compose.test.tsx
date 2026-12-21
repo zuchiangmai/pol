@@ -152,10 +152,11 @@ test("广场 installed with no network: its page opens on local state; uninstall
   await apps?.install(plaza, CITY, plaza.grants);
   await loader.await();
   expect(apps?.installed(plaza.id)?.error).toBeUndefined();
-  expect(loader.store[`app-${plaza.id}-ui`]).toBeDefined();
-  await vi.waitFor(() => expect(hasMainEntry(ctx, "plaza")).toBe(true));
+  expect(loader.store[`app-${plaza.id}-ui`]).toBeUndefined();
   const box = mounted(ctx);
   ctx.layout.go("/plaza");
+  await vi.waitFor(() => expect(hasMainEntry(ctx, "plaza")).toBe(true), { timeout: 5000 });
+  expect(loader.store[`app-${plaza.id}-ui`]).toBeDefined();
   await vi.waitFor(() => expect(box.querySelector(".v2bar h1")?.textContent).toBe("广场"), { timeout: 5000 });
   await vi.waitFor(() => expect(box.querySelector(".pz-empty")?.textContent).toContain("暂无作品"), { timeout: 5000 });
   expect(box.querySelector(".pz-controls")).not.toBeNull();

@@ -27,10 +27,6 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-const settle = async (): Promise<void> => {
-  for (let i = 0; i < 3; i++) await act(async () => new Promise<void>((resolve) => setTimeout(resolve, 15)));
-};
-
 const setField = (el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, value: string): void => {
   const proto = Object.getPrototypeOf(el) as { value?: PropertyDescriptor };
   const desc = Object.getOwnPropertyDescriptor(proto, "value");
@@ -108,20 +104,23 @@ function sampleEvent(over: Partial<Ev> = {}): Ev {
   };
 }
 
-async function open(sub: string, setting: Partial<Setting> = {}): Promise<Drawn> {
-  drawn = await draw(sub, {
+async function open(sub: string, ready: string, setting: Partial<Setting>): Promise<Drawn> {
+  drawn?.unmount();
+  const page = await draw(sub, {
     me: ME,
     city,
     events: [sampleEvent()],
     names: { [ME]: "阿林", [VISITOR]: "小远" },
     ...setting,
   });
-  return drawn;
+  drawn = page;
+  await vi.waitFor(() => expect(page.box.querySelector(ready), sub).not.toBeNull());
+  return page;
 }
 
 test("manage overview exposes 复制反馈链接 and copies public feedback URL", async () => {
   const copied: string[] = [];
-  const { box, said } = await open(`${EV_ID}/manage`, {
+  const { box, said } = await open(`${EV_ID}/manage`, ".ev-manage", {
     device: {
       copyText: async (text) => {
         copied.push(text);
@@ -129,22 +128,19 @@ test("manage overview exposes 复制反馈链接 and copies public feedback URL"
       },
     },
   });
-  await settle();
   const row = [...box.querySelectorAll("button")].find((b) => b.textContent?.includes("复制反馈链接"));
   expect(row).toBeDefined();
   await act(async () => row?.click());
-  await settle();
   expect(copied).toEqual(["http://localhost:3000/events/e1/feedback"]);
   expect(said).toContain("已复制");
 });
 
 test("/events/<id>/feedback auto-populates event and host info, validates, and submits feedback", async () => {
-  const { box, asked } = await open(`${EV_ID}/feedback`, {
+  const { box, asked } = await open(`${EV_ID}/feedback`, ".ev-form-page", {
     me: VISITOR,
     city: { ...city, member: false },
     actions: { submitForm: async () => ({ id: `${VISITOR}~fb`, key: "fb" }) },
   });
-  await settle();
   const text = box.textContent ?? "";
   expect(text).toContain("社区声景夜聊");
   expect(text).toContain("阿林");
@@ -161,7 +157,6 @@ test("/events/<id>/feedback auto-populates event and host info, validates, and s
   await act(async () => setField(hi, "麦克风音质很清澈"));
   const submit = box.querySelector('button[type="submit"]') as HTMLButtonElement;
   await act(async () => submit.click());
-  await settle();
 
   expect(asked).toContainEqual([
     "submitForm",
@@ -172,8 +167,7 @@ test("/events/<id>/feedback auto-populates event and host info, validates, and s
   ]);
 
   const closedCity = hookOf<CityNow>({ did: CITY, name: "清迈清泉", loaded: true, resident: false, roles: [], closed: Date.now() });
-  const shut = await open(`${EV_ID}/feedback`, { me: VISITOR, useCity: closedCity });
-  await settle();
+  const shut = await open(`${EV_ID}/feedback`, ".ev-form-page", { me: VISITOR, useCity: closedCity });
   expect(shut.box.textContent).toContain("这座城已关闭");
   expect((shut.box.querySelector('button[type="submit"]') as HTMLButtonElement).disabled).toBe(true);
 });
@@ -200,13 +194,12 @@ test("/events/host-apply submits host application and shows live office review s
     reviewAt: Date.UTC(2026, 10, 20, 15, 0),
     reviewRec: "rev-cid",
   };
-  const { box, asked } = await open("host-apply", {
+  const { box, asked } = await open("host-apply", ".ev-form-page", {
     me: VISITOR,
     city: { ...city, member: false, allowVisitors: false },
     forms: { loaded: true, defs: new Map(), entries: [existing] },
     actions: { submitForm: async () => ({ id: `${VISITOR}~k2`, key: "k2" }) },
   });
-  await settle();
   const pageText = box.textContent ?? "";
   expect(pageText).toContain("申请发起活动");
   expect(pageText).toContain("已通过");
@@ -221,7 +214,6 @@ test("/events/host-apply submits host application and shows live office review s
     setField(box.querySelector('input[data-field="link"]') as HTMLInputElement, "https://example.org/work");
   });
   await act(async () => (box.querySelector('button[type="submit"]') as HTMLButtonElement).click());
-  await settle();
 
   expect(asked).toContainEqual([
     "submitForm",
@@ -237,14 +229,13 @@ test("/events/host-apply submits host application and shows live office review s
     },
   ]);
 
-  const home = await open("", { me: VISITOR, city: { ...city, member: false, allowVisitors: true } });
-  await settle();
+  const home = await open("", ".ev-list", { me: VISITOR, city: { ...city, member: false, allowVisitors: true } });
   expect(home.box.querySelector('a[href="/events/host-apply"]')).toBeNull();
   expect(home.box.textContent).not.toContain("申请主办活动");
 
   const copiedFeedback: string[] = [];
   const pastNow = (sampleEvent().end ?? Date.now()) + 60_000;
-  const pastHost = await open(EV_ID, {
+  const pastHost = await open(EV_ID, ".ev-pub", {
     me: ME,
     now: pastNow,
     device: {
@@ -254,7 +245,6 @@ test("/events/host-apply submits host application and shows live office review s
       },
     },
   });
-  await settle();
   const pastBanner = pastHost.box.querySelector(".ev-past-feedback-bar");
   expect(pastBanner).not.toBeNull();
   expect(pastBanner?.textContent).toContain("活动已结束");
@@ -263,17 +253,15 @@ test("/events/host-apply submits host application and shows live office review s
   );
   expect(copyFeedbackBtn).toBeDefined();
   await act(async () => (copyFeedbackBtn as HTMLButtonElement).click());
-  await settle();
   expect(copiedFeedback).toEqual(["http://localhost:3000/events/e1/feedback"]);
   expect(pastHost.said).toContain("已复制");
 
-  const pastGuest = await open(EV_ID, { me: VISITOR, now: pastNow });
-  await settle();
+  const pastGuest = await open(EV_ID, ".ev-pub", { me: VISITOR, now: pastNow });
   expect(pastGuest.box.querySelector(".ev-past-feedback-bar")).toBeNull();
 });
 
-test("new event page gates unverified external hosts with inline vetting once and skips it once verified or for residents", async () => {
-  const newVisitor = await open("new", {
+test("new event page requires inline vetting for an unverified external host", async () => {
+  const newVisitor = await open("new", ".ev-create", {
     me: VISITOR,
     apps: [...DEFAULT_APPS, "spaces"],
     city: {
@@ -304,19 +292,18 @@ test("new event page gates unverified external hosts with inline vetting once an
       submitForm: async () => ({ id: `${VISITOR}~vet1`, key: "vet1" }),
     },
   });
-  await settle();
   expect(newVisitor.box.textContent).toContain("发起人信息");
 
   const publicBtn = [...newVisitor.box.querySelectorAll<HTMLButtonElement>(".ev-scope-seg button")].find((b) => b.textContent === "公开");
   expect(publicBtn?.disabled).toBe(false);
   expect(publicBtn?.getAttribute("aria-pressed")).toBe("true");
 
-  setField(newVisitor.box.querySelector(".ev-title-in") as HTMLTextAreaElement, "清迈声音共学");
-  setField(newVisitor.box.querySelector('input[placeholder="输入地点或线上链接"]') as HTMLInputElement, "一楼大厅");
-  await settle();
-  expect(newVisitor.box.querySelector(".ui-space-panel")).not.toBeNull();
+  await act(async () => {
+    setField(newVisitor.box.querySelector(".ev-title-in") as HTMLTextAreaElement, "清迈声音共学");
+    setField(newVisitor.box.querySelector('input[placeholder="输入地点或线上链接"]') as HTMLInputElement, "一楼大厅");
+  });
+  await vi.waitFor(() => expect(newVisitor.box.querySelector(".ui-space-panel")).not.toBeNull());
   await act(async () => (newVisitor.box.querySelector(".ev-go") as HTMLButtonElement).click());
-  await settle();
   expect(newVisitor.asked.some(([name]) => name === "create")).toBe(false);
 
   await act(async () => {
@@ -327,7 +314,6 @@ test("new event page gates unverified external hosts with inline vetting once an
     setField(newVisitor.box.querySelector('input[data-field="link"]') as HTMLInputElement, "https://example.org/walk");
   });
   await act(async () => (newVisitor.box.querySelector(".ev-go") as HTMLButtonElement).click());
-  await settle();
 
   expect(newVisitor.asked).toContainEqual([
     "create",
@@ -349,8 +335,10 @@ test("new event page gates unverified external hosts with inline vetting once an
       },
     }),
   ]);
+});
 
-  const approvedVisitor = await open("new", {
+test("approved visitors and residents can create an event without repeating host vetting", async () => {
+  const approvedVisitor = await open("new", ".ev-create", {
     me: VISITOR,
     city: { ...city, member: false, allowVisitors: true },
     forms: {
@@ -376,15 +364,14 @@ test("new event page gates unverified external hosts with inline vetting once an
       ],
     },
   });
-  await settle();
   expect(approvedVisitor.box.textContent).not.toContain("发起人信息");
 
-  const residentPage = await open("new", { me: ME, city });
-  await settle();
+  const residentPage = await open("new", ".ev-create", { me: ME, city });
   expect(residentPage.box.textContent).not.toContain("发起人信息");
+});
 
-  const peekFeedback = await open(`peek/${EV_ID}/feedback`, { me: VISITOR, city: { ...city, member: false } });
-  await settle();
+test("opening feedback from a peek resolves the canonical event and renders the form", async () => {
+  const peekFeedback = await open(`peek/${EV_ID}/feedback`, ".ev-form-page", { me: VISITOR, city: { ...city, member: false } });
   expect(peekFeedback.box.textContent).toContain("活动后反馈");
   expect(peekFeedback.box.textContent).toContain("社区声景夜聊");
   expect(peekFeedback.box.querySelector(`button[data-field="overall"][data-score="5"]`)).not.toBeNull();
