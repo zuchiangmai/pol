@@ -1011,8 +1011,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       })
     )
       return;
-    if (subscriptions.has(parent.job) && needsWatch(parent)) subscriptions.wakeJob(parent.job);
-    else void followJob(parent.job, { parent });
+    void followJob(parent.job, { parent });
   };
 
   const applyRemoteSnapshot = async (jobId: string, remote: RemoteAgentGetPayload, appendEvents: boolean): Promise<DemosTaskDetail> => {
