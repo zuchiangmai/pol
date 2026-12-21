@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentStore, type CityWorkReceipt, type CityWorkService } from "@pol/svc-agent";
+import { SvcFailure } from "@pol/svc-kit";
 import { expect, onTestFinished, test } from "vitest";
 import { CityBoard } from "../src/board.ts";
 import { workflowProvider } from "../src/index.ts";
@@ -16,6 +17,7 @@ async function setup() {
   const saved = new Map<string, CityWorkReceipt>();
   const seen: string[] = [];
   const learned: string[] = [];
+  let authorized: (() => boolean) | undefined;
   const agents: CityWorkService = {
     persist: async () => {},
     primary: () => undefined,
@@ -26,6 +28,7 @@ async function setup() {
       learned.push(id);
     },
     submit(input) {
+      authorized = input.authorized;
       expect(input.practice).toBe("record");
       expect(input.authorized?.()).toBe(true);
       expect(input.budgetMicros).toBe(500);
@@ -130,6 +133,11 @@ async function setup() {
       return board;
     },
     driver,
+    agents,
+    allowed: () => authorized?.(),
+    remove: () => {
+      complete = false;
+    },
     config,
     enable,
     activate,
@@ -215,4 +223,64 @@ test("personal service access does not allow reading the Board or acting through
   await expect(api.call("directory", {}, user)).resolves.toMatchObject({ services: [{ id: "translation" }] });
   await expect(api.call("commission", s.request, { ...user, holder: "third" })).rejects.toThrow();
   await expect(api.call("commission", s.request, user)).resolves.toMatchObject({ receipt: { status: "queued" } });
+});
+
+test("busy before admission leaves the same batch queued and unsettled amounts stay reserved", async () => {
+  const s = await setup();
+  s.activate();
+  s.offer();
+  const submit = s.agents.submit;
+  s.agents.submit = () => {
+    throw new SvcFailure("busy");
+  };
+  await s.board.tick();
+  expect(s.board.snapshot("lead").tasks[0]?.status).toBe("queued");
+  s.agents.submit = submit;
+  await s.board.tick();
+  expect(s.seen).toHaveLength(1);
+  expect(s.board.snapshot("lead").services?.[0]?.held).toBe(51);
+  s.finish();
+  await s.board.tick();
+  expect(s.board.snapshot("lead").tasks[0]?.status).toBe("completed");
+  s.remove();
+  await expect(s.board.services.commission("b", s.request)).resolves.toMatchObject({ status: "needs_attention", href: "" });
+  await s.board.tick();
+  expect(s.seen).toHaveLength(1);
+});
+test("pause settles approved work without publishing or learning until resumed", async () => {
+  const s = await setup();
+  s.activate();
+  s.offer();
+  await s.board.tick();
+  s.board.act("lead", "pause", { action: "pauseService", id: "translation", revision: 2 });
+  expect(s.allowed()).toBe(true);
+  expect(s.board.services.directory()).toEqual([]);
+  s.finish();
+  await s.board.tick();
+  expect(s.learned).toEqual([]);
+  expect(s.board.snapshot("lead").services?.[0]?.spent).toBe(400);
+  s.board.act("lead", "resume", { action: "resumeService", id: "translation", revision: 3, confirmed: true });
+  await s.board.tick();
+  expect(s.learned).toEqual(s.seen);
+  expect(s.seen).toHaveLength(1);
+});
+test("revoked work stays terminated, a fresh mandate can take unstarted work and late receipts only settle", async () => {
+  const s = await setup();
+  s.activate();
+  const old = await s.board.services.commission("a", s.request);
+  const revoke = { action: "revokeService", id: "translation", revision: 2, confirmed: true };
+  s.board.act("lead", "revoke", revoke);
+  s.board.act("lead", "new", { ...s.config, revision: 3 });
+  s.board.act("lead", "again", { ...s.enable, revision: 4 });
+  const next = await s.board.services.commission("b", s.request);
+  expect(next.status).toBe("queued");
+  expect(s.board.services.progress("a", { id: old.id })[0]?.status).toBe("terminated");
+  await s.board.tick();
+  s.board.act("lead", "end", { ...revoke, revision: 5 });
+  expect(s.allowed()).toBe(false);
+  s.finish();
+  await s.board.tick();
+  expect(s.learned).toEqual([]);
+  expect(s.board.services.progress("b", { id: next.id })[0]?.status).toBe("terminated");
+  expect(s.board.snapshot("lead").services?.[0]?.spent).toBe(400);
 });

@@ -31,8 +31,14 @@ export function registerCommissions(ctx: Context, services: CityServices) {
   const ticket = fields({ id: "Your service receipt ID" });
   function owner(env: AgentCommandEnv) {
     env.signal.throwIfAborted();
-    if (!env.personalJob || !isWho(ctx, env.city, env.asker, "resident")) throw new SvcFailure("deny");
+    if (!env.personalJob || !env.ownsPersonalJob?.(env.personalJob) || !isWho(ctx, env.city, env.asker, "resident"))
+      throw new SvcFailure("deny");
     return env.asker;
+  }
+  function ownedReceipt(env: AgentCommandEnv, id: unknown) {
+    const [receipt] = services.progress(owner(env), { id: String(id) });
+    if (!receipt?.job || !env.ownsPersonalJob?.(receipt.job)) throw new SvcFailure("deny");
+    return receipt;
   }
   ctx.tools.register({
     ...policy,
@@ -81,7 +87,7 @@ export function registerCommissions(ctx: Context, services: CityServices) {
       doc: "Check one of your public Replay subtitle requests and return its verified link if ready.",
       args: ticket,
       async run({ id }, env) {
-        return { ok: true, data: { receipts: services.progress(owner(env), { id: String(id) }) } };
+        return { ok: true, data: { receipts: [ownedReceipt(env, id)] } };
       },
     },
   });
@@ -93,7 +99,7 @@ export function registerCommissions(ctx: Context, services: CityServices) {
       doc: "Stop following your subtitle request. Other subscribers and public work remain active.",
       args: ticket,
       async run({ id }, env) {
-        return { ok: true, data: { receipt: services.withdraw(owner(env), String(id)) } };
+        return { ok: true, data: { receipt: services.withdraw(owner(env), ownedReceipt(env, id).id) } };
       },
     },
   });

@@ -211,7 +211,7 @@ export function Costs({ panel, open }: { panel: Panel; open: (id: string) => voi
         </div>
         <div>
           <small>{t("Unsettled")}</small>
-          <strong>{total("pending")}</strong>
+          <strong>{money(total("pending"))}</strong>
         </div>
       </div>
       <section className="cb-panel">

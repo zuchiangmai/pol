@@ -25,6 +25,7 @@ export interface Work {
 interface Registry {
   service: Policy;
   serviceWork: ServiceWork;
+  serviceRoute: string;
   subscription: Subscription;
   serviceSpend: number;
   method: Method;
@@ -51,6 +52,7 @@ export class RegistryStore {
       "CREATE INDEX IF NOT EXISTS board_inbox ON board(json_extract(body,'$.task.status') IN ('completed','terminated')) WHERE kind='work'; CREATE INDEX IF NOT EXISTS board_contacts ON board(json_extract(body,'$.owner'),json_extract(body,'$.state')='closed') WHERE kind='room'",
     );
     this.db.exec(`
+      CREATE INDEX IF NOT EXISTS board_all_inbox ON board(json_extract(body,'$.task.status') IN ('completed','terminated')) WHERE kind IN ('work','serviceWork');
       CREATE INDEX IF NOT EXISTS board_service_queue ON board(json_extract(body,'$.task.ruleId'),json_extract(body,'$.task.status')) WHERE kind='serviceWork';
       CREATE INDEX IF NOT EXISTS board_subscription ON board(json_extract(body,'$.owner'),json_extract(body,'$.job')) WHERE kind='subscription';
       CREATE INDEX IF NOT EXISTS board_in_flight ON board(json_extract(body,'$.task.ruleId')) WHERE kind='serviceWork' AND json_extract(body,'$.attempt') IS NOT NULL;
@@ -116,12 +118,19 @@ export class RegistryStore {
   drop(kind: keyof Registry, id: string) {
     this.db.prepare("DELETE FROM board WHERE kind=? AND id=?").run(kind, id);
   }
-  serviceQueue(id: string): ServiceWork[] {
+  serviceFull(id: string) {
+    return !!this.db
+      .prepare(
+        "SELECT 1 FROM board WHERE kind='serviceWork' AND json_extract(body,'$.task.ruleId')=? AND json_extract(body,'$.task.status') IN ('queued','running') LIMIT 1 OFFSET 99",
+      )
+      .get(id);
+  }
+  serviceQueue(id: string, limit = 100): ServiceWork[] {
     return this.db
       .prepare(
-        "SELECT body FROM board WHERE kind='serviceWork' AND json_extract(body,'$.task.ruleId')=? AND json_extract(body,'$.task.status') IN ('queued','running') ORDER BY rowid LIMIT 100",
+        "SELECT body FROM board WHERE kind='serviceWork' AND json_extract(body,'$.task.ruleId')=? AND json_extract(body,'$.task.status') IN ('queued','running') ORDER BY rowid LIMIT ?",
       )
-      .all(id)
+      .all(id, limit)
       .map((row) => JSON.parse(String(row.body)));
   }
   inFlight(id: string): ServiceWork | undefined {
@@ -137,7 +146,8 @@ export class RegistryStore {
     if (amount) this.put("serviceSpend", key, (this.get("serviceSpend", key) ?? 0) + amount);
   }
   serviceCost(id: string, period: number) {
-    return { spent: this.get("serviceSpend", `${id}-${period}`) ?? 0, held: Number(this.inFlight(id)?.task.held ?? 0) };
+    const work = this.inFlight(id)?.task;
+    return { spent: this.get("serviceSpend", `${id}-${period}`) ?? 0, held: Number(work?.held ?? 0) + Number(work?.pending ?? 0) };
   }
   subscriptions(owner: string, job?: string): Subscription[] {
     const sql =

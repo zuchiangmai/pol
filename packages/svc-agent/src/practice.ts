@@ -54,6 +54,18 @@ function quoted(proposal: Suggestion, sources: readonly string[]) {
   });
 }
 
+export function ordinarySkills(store: AgentStore, scope: Scope) {
+  const { city, owner, bot } = scope;
+  const files = store.listBotSkillFiles(city, owner, bot);
+  if (!files.some((file) => file.slug.startsWith(PREFIX))) return files;
+  const automatic = new Set(
+    store
+      .listMemories(city, owner, bot)
+      .flatMap((row) => (row.origin === "agent" && row.skill?.name.startsWith(PREFIX) ? [row.skill.name] : [])),
+  );
+  return files.filter((file) => !automatic.has(file.slug));
+}
+
 export function beginPractice(store: AgentStore, scope: Scope) {
   const { city, owner, bot } = scope;
   const review = store.studies.reviewRevision(scope);

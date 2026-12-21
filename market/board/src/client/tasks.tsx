@@ -237,7 +237,7 @@ export function TaskDetails({ panel, task, close }: { panel: Panel; task: BoardT
           {t("Costs")} · {money(task.spent)}
         </h3>
         <small>
-          {t("Reserved")} {money(task.held)} · {t("Unsettled")} {String(task.pending)}
+          {t("Reserved")} {money(task.held)} · {t("Unsettled")} {money(task.pending)}
         </small>
         {task.charges.map((c) => (
           <div key={c.job} className="cb-line">

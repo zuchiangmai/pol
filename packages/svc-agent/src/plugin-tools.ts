@@ -15,6 +15,7 @@ import { personalChat } from "./turn-context.ts";
 
 export interface AgentCommandEnv extends CommandEnv {
   readonly personalJob?: string;
+  readonly ownsPersonalJob?: (id: string) => boolean;
   readonly city: string;
   readonly asker: string;
   readonly signal: AbortSignal;
@@ -128,17 +129,17 @@ export class PluginAgentTool implements AgentTool {
     if (this.needsApproval && (ctx.publication?.kind !== "approved" || !this.accepts(ctx.publication.callId))) {
       throw new Error("The owner must approve this command.");
     }
-    if (this.personal) {
-      const job = ctx.store?.getOwnedJob(ctx.city, ctx.asker, ctx.jobId);
-      if (
-        !job ||
-        !personalChat(job, ctx.city, ctx.asker, ctx.bot) ||
-        job.payer !== ctx.asker ||
-        ctx.store?.hasBackgroundOrigin(job.id) ||
-        ctx.store?.im.getJobRoute(job.id)
-      )
-        throw new Error("Use your own assistant in a private chat.");
-    }
+    const ownsPersonalJob = (id: string) => {
+      const job = ctx.store?.getOwnedJob(ctx.city, ctx.asker, id);
+      return (
+        !!job &&
+        personalChat(job, ctx.city, ctx.asker, ctx.bot) &&
+        job.payer === ctx.asker &&
+        !ctx.store?.hasBackgroundOrigin(job.id) &&
+        !ctx.store?.im.getJobRoute(job.id)
+      );
+    };
+    if (this.personal && !ownsPersonalJob(ctx.jobId)) throw new Error("Use your own assistant in a private chat.");
     const args = this.parseArguments(input);
     const signal = AbortSignal.any([ctx.signal, this.lifetime.signal]);
     signal.throwIfAborted();
@@ -149,7 +150,7 @@ export class PluginAgentTool implements AgentTool {
         city: this.city,
         asker: ctx.asker,
         signal,
-        ...(this.personal ? { personalJob: ctx.jobId } : {}),
+        ...(this.personal ? { personalJob: ctx.jobId, ownsPersonalJob } : {}),
       });
     } catch (err) {
       throw serviceInterruption(err) ?? new AgentInterruption("tool");

@@ -113,7 +113,7 @@ import {
   normalizePolPiProviderId,
 } from "./pi-models.ts";
 import { PluginAgentTool } from "./plugin-tools.ts";
-import { personalPractice } from "./practice.ts";
+import { ordinarySkills, personalPractice } from "./practice.ts";
 import { readHostBlob } from "./record-scope.ts";
 import { canAccessJob, isPersonalBotOwner, requirePersonalBotOwner, resolveJobOwner } from "./roles.ts";
 import { parseToolArgs, routineReview } from "./routine-schedule.ts";
@@ -3439,10 +3439,9 @@ export class AgentRunner {
         publicReads: Boolean(this.publicReads(job)?.length),
         ...(job.bot && this.canUseChatMemory(job)
           ? {
-              skills: this.store
-                .listMemories(this.city, job.owner, job.bot)
-                .flatMap((row) => (row.skill && row.origin !== "agent" ? [`${row.skill.name}: ${row.skill.summary.slice(0, 240)}`] : []))
-                .slice(0, 32),
+              skills: ordinarySkills(this.store, { city: this.city, owner: job.owner, bot: job.bot })
+                .slice(0, 32)
+                .map((skill) => `${skill.name}: ${skill.description.slice(0, 240)}`),
             }
           : {}),
         ...(job.plugins !== undefined ? { plugins: job.plugins } : {}),

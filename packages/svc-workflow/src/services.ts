@@ -53,6 +53,7 @@ export interface ServiceWork {
   task: BoardTask;
   item: Material;
   attempt?: string;
+  revokedBeforeAdmission?: boolean;
   accepted: number;
   chargedMonth: number;
 }
@@ -109,11 +110,11 @@ export class CityServices {
   private policy(driver: ServiceDriver) {
     return this.db.get("service", driver.id) ?? current(driver.id, driver.name);
   }
-  private active(policy: Policy) {
+  private active(policy: Policy, settling = false) {
     return (
       !this.closed &&
       this.ports.cityOpen?.() !== false &&
-      policy.service.status === "active" &&
+      (policy.service.status === "active" || (settling && policy.service.status === "paused")) &&
       this.ports.coordinators().includes(policy.owner) &&
       this.ports.roster.get(policy.service.agentId)?.status === "active"
     );
@@ -164,7 +165,10 @@ export class CityServices {
     } else if (action === "revokeService") {
       check(confirmed && ["paused", "active", "draft"].includes(s.status));
       s.status = "revoked";
-      for (const work of this.db.serviceQueue(id ?? "")) this.terminate(work);
+      for (const work of this.db.serviceQueue(s.id)) {
+        if (!work.attempt && !work.task.charges.length) work.revokedBeforeAdmission = true;
+        this.terminate(work);
+      }
     } else {
       check(confirmed && s.status === (action === "resumeService" ? "paused" : "draft"));
       check(this.ports.roster.get(s.agentId)?.status === "active");
@@ -180,13 +184,18 @@ export class CityServices {
 
   private route(policy: Policy, item: Material) {
     const service = policy.service;
-    const id = hash("service", this.ports.city, service.id, item.version, item.lang);
+    const key = hash("service", this.ports.city, service.id, item.version, item.lang);
+    let id = this.db.get("serviceRoute", key) ?? key;
     const found = this.db.get("serviceWork", id);
-    if (found) {
-      if (item.complete && !found.attempt && found.task.status !== "completed") this.save(found, "completed", "Already available");
+    if (found && !found.revokedBeforeAdmission) {
+      if (item.complete && !found.attempt && !["completed", "terminated"].includes(found.task.status))
+        this.save(found, "completed", "Already available");
+      if (!item.complete && found.task.status === "completed")
+        this.save(found, "needs_attention", "Check the missing delivery before requesting work again.");
       return id;
     }
-    if (!item.complete && this.db.serviceQueue(service.id).length >= 100) return;
+    if (!item.complete && this.db.serviceFull(service.id)) return;
+    if (found) id = hash(key, service.revision);
     const now = this.ports.now();
     const task: BoardTask = {
       id,
@@ -213,6 +222,7 @@ export class CityServices {
       canRetry: false,
     };
     this.db.put("serviceWork", id, { item, task, accepted: 0, chargedMonth: month(now) });
+    if (found) this.db.put("serviceRoute", key, id);
     return id;
   }
 
@@ -393,25 +403,34 @@ export class CityServices {
     work.attempt = requestId;
     work.chargedMonth = period;
     this.save(work, "running", `Working on batch ${work.accepted + 1}`);
-    this.ports.agents.submit({
-      requestId,
-      agentId: t.agentId,
-      prompt: step.prompt,
-      budgetMicros,
-      practice: "record",
-      authorized: () => {
-        if (this.closed) return false;
-        const current = this.policy(driver);
-        const row = this.db.get("serviceWork", t.id);
-        return (
-          driver.current?.(item) !== false &&
-          this.active(current) &&
-          current.service.revision === service.revision &&
-          row?.attempt === requestId &&
-          row.task.status === "running"
-        );
-      },
-    });
+    try {
+      this.ports.agents.submit({
+        requestId,
+        agentId: t.agentId,
+        prompt: step.prompt,
+        budgetMicros,
+        practice: "record",
+        authorized: () => {
+          if (this.closed) return false;
+          const current = this.policy(driver);
+          const row = this.db.get("serviceWork", t.id);
+          return (
+            driver.current?.(item) !== false &&
+            this.active(current, true) &&
+            current.service.agentId === t.agentId &&
+            this.ports.coordinators().includes(policy.owner) &&
+            row?.attempt === requestId &&
+            row.task.status === "running"
+          );
+        },
+      });
+    } catch (err) {
+      if (!(err instanceof SvcFailure) || this.ports.agents.get(requestId)) throw err;
+      delete work.attempt;
+      if (err.word === "busy") this.save(work, "queued", "Waiting for capacity");
+      else this.save(work, "needs_attention", "Check the rejected request before continuing.");
+      return;
+    }
     await this.ports.agents.persist();
     if (!this.closed) {
       const updated = this.db.get("serviceWork", t.id);
@@ -426,9 +445,8 @@ export class CityServices {
       if (pending && !this.collect(pending)) continue;
       const policy = this.policy(driver);
       if (!this.active(policy)) continue;
-      const queued = this.db.serviceQueue(driver.id);
-      if (queued.length < 100) driver.refresh?.();
-      const work = queued[0];
+      if (!this.db.serviceFull(driver.id)) driver.refresh?.();
+      const work = this.db.serviceQueue(driver.id, 1)[0];
       if (!work) continue;
       try {
         await this.advance(driver, policy, work);
