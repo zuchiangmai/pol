@@ -2331,7 +2331,7 @@ test("the public service streams a private Pi chat and reopens it without anothe
   expect(frames.at(-1)).toMatchObject({ job, state: "done", text: "Done Plan the day" });
   expect(h.prompts).toEqual([request.ask]);
   expect(frames.length).toBeGreaterThan(1);
-  await expect(h.provider.call("get", { job }, { asker: other, to: city })).rejects.toMatchObject({ word: "deny" });
+  await expect(h.provider.call("get", { job }, { asker: other, to: city })).rejects.toMatchObject({ word: "none" });
   expect(h.vm.createdVms).toHaveLength(0);
   await h.runner.drain();
   await h.close();
