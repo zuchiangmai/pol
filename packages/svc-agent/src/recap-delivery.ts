@@ -17,7 +17,7 @@ import {
 } from "@pol/app-kit";
 import { asArray, asObject } from "@pol/svc-kit";
 import type { HostAttachmentStore, HostTranscriptSegment } from "./deck-audio.ts";
-import { checkRecapSpeech, missingRecapSpeech, recapSpeechOnly, recognizedRecapSpeech } from "./recap-quality.ts";
+import { checkRecapSpeech, draftOmissions, missingRecapSpeech, recapSpeechOnly, recognizedRecapSpeech } from "./recap-quality.ts";
 import { readRanges } from "./recap-reading.ts";
 import { personalArticle } from "./recap-tracks.ts";
 import { formatClock } from "./recap-transcript.ts";
@@ -37,12 +37,24 @@ export async function prepareRecapRecording(
   job: string,
   read: (cid: string, mime?: string) => Promise<{ readonly segments: readonly HostTranscriptSegment[] }>,
   original: readonly TranscriptSeg[] = [],
+  originalBytes?: Uint8Array,
 ) {
   if (!source.audio) throw new Error("This event has no raw audio.");
   const plan = source.durationMs ? checkRecapSpeech(original, source.durationMs) : undefined;
+  let breaks: Set<number> | undefined;
+  if (plan?.damaged && originalBytes && source.reviewOnly && source.recording) {
+    const session = recapSession(undefined, store.readFile(job, "inputs/session.json"), source);
+    const omitted = draftOmissions(original, plan, originalBytes);
+    if (omitted && JSON.stringify(omitted) === JSON.stringify(session.unverifiedGaps)) {
+      const skipped = new Set(omitted);
+      breaks = new Set(omitted.map((gap) => gap.endMs));
+      plan.gaps = plan.gaps.filter((gap) => !skipped.has(gap));
+      plan.requiredSpeech = plan.requiredSpeech.filter((gap) => !skipped.has(gap));
+    }
+  }
   const saved = stagedCaptions(store, job);
   if (saved?.length) {
-    if (!missingRecapSpeech(saved, source.durationMs, plan?.requiredSpeech).length) return;
+    if (!missingRecapSpeech(saved, source.durationMs, plan?.requiredSpeech).length) return breaks;
     store.removeFile(job, captionPath);
   }
   if (source.transcript && (!original.length || !source.durationMs))
@@ -97,6 +109,7 @@ export async function prepareRecapRecording(
     throw new IncompleteRecording();
   }
   store.stageFiles(job, [{ path: captionPath, bytes: transcriptBytes({ segs }) }]);
+  return breaks;
 }
 
 function stagedCaptions(store: HostAttachmentStore, job: string) {
@@ -110,7 +123,7 @@ export function recapCaptions(store: HostAttachmentStore, job: string) {
   return lines && recapSpeechOnly(lines);
 }
 
-function readingLines(segs: readonly TranscriptSeg[]) {
+function readingLines(segs: readonly TranscriptSeg[], breaks?: ReadonlySet<number>) {
   const turns: { t: number; end: number; speaker: string; text: string }[] = [];
   for (const seg of segs) {
     const text = normalize(seg.text);
@@ -120,6 +133,7 @@ function readingLines(segs: readonly TranscriptSeg[]) {
     if (
       last &&
       last.speaker === speaker &&
+      !breaks?.has(seg.t) &&
       seg.t - last.end <= 1500 &&
       seg.t - last.t < 15_000 &&
       last.text.length + text.length < 320 &&
@@ -136,10 +150,10 @@ function readingLines(segs: readonly TranscriptSeg[]) {
   return turns.map((s) => `[${formatClock(s.t)}] ${s.speaker ? `${s.speaker} · ` : ""}${s.text}`);
 }
 
-export function recordingFile(store: HostAttachmentStore, job: string) {
+export function recordingFile(store: HostAttachmentStore, job: string, breaks?: ReadonlySet<number>) {
   const segs = recapCaptions(store, job);
   if (!segs?.length) return;
-  const lines = readingLines(segs);
+  const lines = readingLines(segs, breaks);
   const file = { path: "inputs/recording.txt", bytes: new TextEncoder().encode(lines.join("\n")) };
   store.stageFiles(job, [file]);
   return {
@@ -232,7 +246,23 @@ export function recapSession(site: string | undefined, material: Uint8Array | un
     host?.protocol === "https:" && !host.username && !host.password && typeof path === "string" && /^\/archive\/e\/[a-z0-9-]+$/i.test(path)
       ? new URL(path, host.origin).href
       : undefined;
-  return { context, archiveUrl };
+  const unverifiedGaps = asArray(data?.unverifiedGaps)?.map((entry) => {
+    const gap = asObject(entry);
+    const startMs = gap?.startMs;
+    const endMs = gap?.endMs;
+    if (
+      typeof startMs !== "number" ||
+      typeof endMs !== "number" ||
+      !Number.isSafeInteger(startMs) ||
+      !Number.isSafeInteger(endMs) ||
+      startMs < 0 ||
+      endMs <= startMs ||
+      endMs - startMs > 5000
+    )
+      throw new Error("Invalid transcript gap in the staged session.");
+    return { startMs, endMs };
+  });
+  return { context, archiveUrl, unverifiedGaps };
 }
 
 export function recapSpeakers(body: Record<string, unknown> | undefined): string[] | undefined {

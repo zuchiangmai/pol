@@ -737,7 +737,7 @@ test("foreground 内容运营 chat flow binds asset room photos, strips room-pho
   expect(body3.speakers).toEqual(["Dr. Chen"]);
 });
 
-async function setupPrivateWorkshop() {
+async function setupPrivateWorkshop(missingTail = false) {
   const { dir, now, storage, store, CITY, HOST, hostSigner, put, is } = await setupSignedCity();
   const event = HOST + "~workshop";
   await put(HOST, hostSigner, "ev/event", "workshop", {
@@ -756,6 +756,12 @@ async function setupPrivateWorkshop() {
     text: "Workshop example " + i,
   }));
   for (const index of [32, 156, 267]) segs[index] = { t: index * 2500, d: 2400, sp: "", text: "…" };
+  if (missingTail) {
+    segs.splice(240);
+    segs[32] = { t: 80_000, d: 1000, sp: "", text: "…" };
+    segs[33] = { t: 81_000, d: 3950, sp: "1", text: "Workshop example 33" };
+    segs[239] = { t: 597_500, d: 2500, sp: "1", text: "Workshop example 239" };
+  }
   const tr = writeRawBlob(dir, transcriptBytes({ segs }));
   const audio = writeRawBlob(dir, SAMPLE_M4A);
   await put(HOST, hostSigner, "tape/take", "lesson", {
@@ -773,7 +779,16 @@ async function setupPrivateWorkshop() {
   const sandbox = vm.sandbox();
   const attachments = new HostAttachmentStore(dir);
   const transcribeAudio = vi.fn(async () => {
-    throw new Error("Unexpected transcription");
+    if (!missingTail) throw new Error("Unexpected transcription");
+    return {
+      segments: Array.from({ length: 10 }, (_, index) => ({
+        startMs: index * 30_000,
+        endMs: (index + 1) * 30_000,
+        text: "Closing example " + index,
+        index,
+        timeLabel: "0:00",
+      })),
+    };
   });
   const chat = vi.fn<AgentCompleter["chat"]>();
   const { runner, gate } = agentProvider({
@@ -967,6 +982,47 @@ test("a waiting draft binds to one Archive snapshot and never falls through to a
   expect(await nextRecap(opts, undefined, { waitingFor: { ...waitingFor, event: `${HOST}~other` } })).toBeUndefined();
   const failed = { ...waitingFor, failedAudio: "same audio" };
   expect(await nextRecap(opts, resumed.source, { waitingFor: failed })).toEqual(failed);
+});
+
+test("a private draft repairs a missing ending without paying again for isolated omissions", async () => {
+  const { now, store, CITY, HOST, opts, runner, chat, attachments, transcribeAudio } = await setupPrivateWorkshop(true);
+  const original = await nextRecap(opts);
+  if (!original) throw new Error("Missing workshop");
+  const manual = await nextRecap({ ...opts, articleOnly: true }, original.source);
+  expect(original.source.parts).toHaveLength(3);
+  expect(JSON.parse(original.material).unverifiedGaps).toBeUndefined();
+  expect(manual?.source.audio).toBeTruthy();
+  expect(JSON.parse(manual?.material ?? "{}")).toMatchObject({
+    repair: true,
+    unverifiedGaps: [
+      { startMs: 80000, endMs: 81000 },
+      { startMs: 390000, endMs: 392500 },
+    ],
+  });
+  const { job } = store.createJob({
+    city: CITY,
+    asker: HOST,
+    bot: "pol",
+    profile: "writing",
+    role: "editor",
+    uses: ["blobs", "vision"],
+    ask: "Write a private recap.",
+    slot: "writing",
+    think: false,
+    now: now(),
+  });
+  store.appendEvent(job.id, "routine", { manual: true, article: { language: "en", subtitleLanguages: [] }, recap: original.source }, now());
+  attachments.stageFiles(job.id, [{ path: "inputs/session.json", bytes: new TextEncoder().encode(original.material) }]);
+  store.finishJob(job.id, { state: "failed", word: "busy", error: "Interrupted" }, now());
+  chat.mockResolvedValue({ text: "Read the transcript.", model: "writing", tokens: 10, cut: false });
+  runner.say(HOST, job.id, "/resume " + store.maxEventSeq(job.id));
+  await runner.drain();
+  expect(transcribeAudio).toHaveBeenCalledTimes(1);
+  const speech = new TextDecoder().decode(attachments.readFile(job.id, "inputs/recording.txt"));
+  expect(speech).toContain("[1:21] 1 · Workshop example 33");
+  expect(speech).toContain("Workshop example 239");
+  expect(speech).toContain("Closing example 9");
+  expect(speech).not.toContain("…");
 });
 
 test("a private article reuses a timed transcript around isolated omissions when resuming an old repair", async () => {
