@@ -17,7 +17,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { asObject } from "@pol/svc-kit";
-import { isShortTextTool, toolResultReference } from "./ledger.ts";
+import { isPrivateMemoryTool, isShortTextTool, toolResultReference } from "./ledger.ts";
 import { backupLegacyJobs, dropLegacyJobs, legacyReferences, readLegacyJobs } from "./legacy-agent.ts";
 import { type Change, type Control, createControl } from "./pi-control.ts";
 import { PolSessionMetaDoc, type PolSessionMetaState, submissionKey } from "./pi-extensions.ts";
@@ -27,10 +27,7 @@ type Runtime = {
   registry: Registry;
   harness: Harness;
   config?: HarnessOptions;
-  interrupted: Map<
-    string,
-    { turn: string; seq: number | undefined; input: SubmissionRecord; foreground: boolean; replay: Map<string, number> }
-  >;
+  interrupted: Map<string, { turn: string; seq: number | undefined; input: SubmissionRecord; foreground: boolean; blocked: boolean }>;
 };
 const terminal = (e: AgentEventRow) => e.kind === "done" || e.kind === "stopped" || e.kind === "error";
 const closing = new Map<string, Promise<unknown>>();
@@ -162,28 +159,55 @@ export class JobControls {
                 throw new Error("Invalid Pi submission binding.");
               owner.projectAdmission(home, meta);
               const live = input.status === "queued" || input.status === "placed" ? await harness.snapshot(LiveDoc, home, ctx) : undefined;
-              const replay = new Map<string, number>();
-              for (const slot of live?.tools ?? []) {
-                if (!slot.taskId || slot.status === "done") continue;
-                const task = await storage.task(slot.taskId, ctx);
+              let blocked = input.status === "unanswered" && input.reason === "aborted";
+              for (const slot of [...(live?.tools ?? []), ...(live?.nestedTools ?? [])]) {
+                if (slot.status === "done" || (slot.status === "pending" && !slot.taskId)) continue;
+                const task = slot.taskId ? await storage.task(slot.taskId, ctx) : undefined;
+                const checkpoint = task && task.state.status !== "terminal" && asObject(task.state.checkpoint);
+                const call = asObject(task?.input);
+                const matches =
+                  "parentTaskId" in slot
+                    ? call?.kind === "nested" && call.parent === slot.parentTaskId && asObject(call.call)?.id === slot.callId
+                    : call?.kind === "model" && call.callId === slot.callId && typeof call.assistant === "number";
                 if (
                   !task ||
                   task.conversationId !== home ||
                   task.kind !== ToolTask.definition.name ||
                   task.abortRequested ||
-                  task.state.status === "terminal"
-                )
-                  continue;
-                const call = asObject(task.input);
-                const checkpoint = asObject(task.state.checkpoint);
-                if (call?.kind !== "model" || call.callId !== slot.callId || typeof call.assistant !== "number") continue;
-                if (checkpoint?.phase === "call" || checkpoint?.replay === "safe") replay.set(slot.callId, call.assistant);
+                  !matches ||
+                  !checkpoint ||
+                  !(
+                    checkpoint.phase === "call" ||
+                    checkpoint.phase === "parked" ||
+                    (checkpoint.phase === "execute" && checkpoint.replay === "safe")
+                  )
+                ) {
+                  blocked = true;
+                  break;
+                }
               }
-              runtime.interrupted.set(key, { turn: job.taskId, seq, input, foreground: meta.foreground !== false, replay });
+              const projected = new Set<number>();
+              const unbound = new Map<string, string>();
+              for (const event of events) {
+                if (event.kind === "tool_result") {
+                  const result = JSON.parse(event.data);
+                  if (result.durableConversation === home) projected.add(result.entryId);
+                  if (unbound.get(result.callId) === result.tool) unbound.delete(result.callId);
+                } else if (event.kind === "tool_call" && event.seq > (last?.seq ?? 0) && input.status !== "done") {
+                  const call = JSON.parse(event.data);
+                  if ((call.durableConversation === home && typeof call.entryId === "number") || isPrivateMemoryTool(call.tool)) continue;
+                  if (unbound.has(call.callId)) blocked = true;
+                  unbound.set(call.callId, call.tool);
+                }
+              }
+              runtime.interrupted.set(key, {
+                turn: job.taskId,
+                seq,
+                input,
+                foreground: meta.foreground !== false,
+                blocked: blocked || unbound.size > 0,
+              });
               if (input.status === "done" || input.status === "placed" || live?.run?.first !== undefined) {
-                const projected = new Set(
-                  events.filter((event) => event.kind === "tool_result").map((event) => JSON.parse(event.data).entryId),
-                );
                 const minEntryId = live?.run?.first ?? input.entry ?? meta.admission.boundary;
                 let cursor: Cursor | undefined;
                 let assistantId: number | undefined;

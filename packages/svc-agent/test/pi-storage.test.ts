@@ -379,6 +379,8 @@ test.each([
   "child",
   "beforeApproval",
   "named",
+  "sequential",
+  "unsafe",
   "wait",
   "decision",
   "signal",
@@ -409,19 +411,20 @@ test.each([
       disk.updateJob(id, { state: "queued", capacityAttempts: 1, retryAt: now, updatedAt: now });
       await disk.close();
     }
-    const result = invoke(stage === "wait" || stage === "beforeApproval" ? "approve" : "resume");
+    const result = invoke(["wait", "beforeApproval", "sequential"].includes(stage) ? "approve" : "resume");
     const approved = [
       "result",
       "resultLive",
       "resultQueued",
       "resultShown",
       "beforeApproval",
+      "sequential",
       "wait",
       "decision",
       "signal",
       "steers",
     ].includes(stage);
-    const stopped = stage === "stop" || stage === "skip";
+    const stopped = stage === "stop" || stage === "skip" || stage === "unsafe";
     expect(result.state).toBe(stopped ? "stopped" : "done");
     if (stage === "named")
       expect(result.results).toMatchObject([
@@ -441,10 +444,20 @@ test.each([
       expect(result.events.filter((kind: string) => kind === "assistant")).toHaveLength(1);
       expect(result.events.filter((kind: string) => kind === "user")).toHaveLength(1);
     }
-    expect(result.events.filter((kind: string) => kind === "approval_req")).toHaveLength(approved || stopped ? 1 : 0);
+    expect(result.events.filter((kind: string) => kind === "approval_req")).toHaveLength(
+      approved || stage === "stop" || stage === "skip" ? 1 : 0,
+    );
     expect(result.events.filter((kind: string) => kind === "approval_res")).toHaveLength(approved || stage === "skip" ? 1 : 0);
     expect(result.queued).toEqual(stage === "retry" ? [0] : []);
     expect(invoke("resume")).toEqual({ ...result, queued: [] });
+    if (stage === "unsafe") {
+      expect(result.events).not.toContain("tool_call");
+      expect(readFileSync(join(root, "receipts"), "utf8")).toBe("written\n");
+    }
+    if (stage === "sequential") {
+      expect(result.events.filter((kind: string) => kind === "plan")).toHaveLength(1);
+      expect(result.events.filter((kind: string) => kind === "tool_result")).toHaveLength(2);
+    }
     expect(readFileSync(join(root, "calls"), "utf8").trim().split("\n")).toEqual(
       stage === "resume"
         ? ["request", "request"]

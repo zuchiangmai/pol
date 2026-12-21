@@ -919,8 +919,8 @@ function rowToRoutine(row: Record<string, unknown>): AgentRoutineRow {
 
 const legacyReads = new Set([...REPLAY_SAFE_BUILTIN_TOOLS, "subagents", "read", "ls", "tool_search", READ_TOOL_RESULT, "update_plan"]);
 
-function canRestartTurn(events: readonly AgentEventRow[], replay?: ReadonlyMap<string, number>, acceptedSeq?: number): boolean {
-  let requested = !!replay;
+function canRestartLegacyTurn(events: readonly AgentEventRow[], acceptedSeq?: number): boolean {
+  let requested = false;
   const unsettled = new Map<string, string>();
   const signals = new Map<string, string>();
   for (const event of events) {
@@ -938,7 +938,7 @@ function canRestartTurn(events: readonly AgentEventRow[], replay?: ReadonlyMap<s
     if (typeof tool !== "string" || !tool) return false;
     if (event.kind === "tool_result" || accepted) {
       if (unsettled.get(id) === tool) unsettled.delete(id);
-    } else if (event.kind !== "tool_call" || !(replay ? replay.has(id) && replay.get(id) === data.entryId : legacyReads.has(tool))) {
+    } else if (event.kind !== "tool_call" || !legacyReads.has(tool)) {
       if (unsettled.has(id) && (event.kind === "tool_call" || unsettled.get(id) !== tool)) return false;
       unsettled.set(id, tool);
     }
@@ -1672,7 +1672,7 @@ export class AgentStore {
         recovered.push(job.id);
         const admission = this.runtime.interrupted.get(job.id);
         const native = !!admission && admission.turn === job.taskId;
-        if (native && admission.input.status === "unanswered" && admission.input.reason === "aborted") {
+        if (native && admission.blocked) {
           this.finishJob(job.id, { state: "stopped", reason: "interrupted" }, at);
           continue;
         }
@@ -1685,14 +1685,14 @@ export class AgentStore {
           this.updateJob(job.id, { state: "waiting_approval", updatedAt: at });
           continue;
         }
+        if (native) continue;
         const approval = job.pendingTaskId !== undefined ? this.activeApproval(job.id) : undefined;
         const { last, turn } = this.controls.currentTurn(job.id);
-        if (!native && !turn.length && last?.kind === "done") {
+        if (!turn.length && last?.kind === "done") {
           this.updateJob(job.id, { state: "done", updatedAt: at });
           continue;
         }
-        if (canRestartTurn(turn, native ? admission.replay : undefined, approval?.acceptedSeq)) {
-          if (native) continue;
+        if (canRestartLegacyTurn(turn, approval?.acceptedSeq)) {
           this.updateJob(job.id, {
             state: "queued",
             queuedRoutine: job.queuedRoutine || turn.some((e) => e.kind === "routine"),
