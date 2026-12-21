@@ -5,8 +5,14 @@ import { hookOf, standardKit } from "@pol/ui/testing";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { vi } from "vitest";
+import "../src/client/checkin.tsx";
+import "../src/client/edit.tsx";
+import "../src/client/forms.tsx";
 import type { EventsActions, EventsDevice, EventsProps, NameOf } from "../src/client/kit.ts";
+import "../src/client/manage/index.tsx";
+import "../src/client/new.tsx";
 import { EventsPage } from "../src/client/page.tsx";
+import "../src/client/ticket.tsx";
 import type { Ev, EvCity, EventsFormsSnap, EventsSnap } from "../src/model.ts";
 
 export interface Setting {
@@ -171,7 +177,10 @@ export async function draw(sub: string, s: Setting): Promise<Drawn> {
   );
   const show = async (path: string) => {
     await act(async () => root.render(page(path)));
-    if (box.querySelector(".ui-sec-skel")) await act(async () => vi.dynamicImportSettled());
+    if (box.querySelector(".ui-sec-skel")) {
+      await vi.dynamicImportSettled();
+      await act(async () => {});
+    }
   };
   await show(sub);
   return {
