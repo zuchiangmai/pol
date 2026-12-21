@@ -1,4 +1,4 @@
-import { eventHeldUnit, type HeldRecord, type Paths, record, s, type Unit } from "@pol/app-kit";
+import { eventHeldUnit, type HeldRecord, hashCommandInput, type Paths, record, s, type Unit } from "@pol/app-kit";
 
 export function demosEventsUnit(city: string): Unit<Paths<HeldRecord>, readonly HeldRecord[]> {
   return eventHeldUnit(city, "demos.events");
@@ -25,4 +25,9 @@ export function receiptKeyOf(job: string, deliverableId: string, target: string)
       .replace(/[^a-zA-Z0-9._-]+/g, "-")
       .slice(0, max) || "x";
   return `${clean(job, 36)}~${clean(deliverableId, 36)}~${clean(target, 24)}`;
+}
+
+export function actionReceiptKey(job: string, deliverableId: string, actionId?: string) {
+  const base = receiptKeyOf(job, deliverableId, "plugin_command");
+  return actionId ? base + "~" + hashCommandInput({ actionId }).slice(-16) : base;
 }

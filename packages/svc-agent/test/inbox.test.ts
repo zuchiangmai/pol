@@ -18,6 +18,7 @@ import { projectHomeTurns } from "../../../market/demos/src/turns.ts";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
 import { HostAttachmentStore } from "../src/deck-audio.ts";
+import { linkDelegation } from "../src/delegation.ts";
 import { ThreadDoc } from "../src/pi-control.ts";
 import { PolSessionMetaDoc } from "../src/pi-extensions.ts";
 import * as recapSources from "../src/recap-sources.ts";
@@ -3667,6 +3668,27 @@ test("delegated updates cannot cross owners, bots, passes or projects, or restar
   h.complete(child, "Do not restart");
   await h.runner.drain();
   expect(h.prompts).toHaveLength(1);
+});
+
+test("a new handoff after a stop in the same clock tick returns only the new report", async () => {
+  const h = await delegationChat();
+  const old = h.delegate();
+  const at = h.store.getJob(old)!.createdAt;
+  linkDelegation(h.store, h.store.getJob(old)!, at);
+  h.store.finishJob(h.parent, { state: "stopped", reason: "stopped by user" }, at);
+  h.runner.say(asker, h.parent, "Try again");
+  await h.runner.drain();
+  const next = h.store.createJob({ city, asker, owner: asker, bot: home.bot, ask: "Check again", slot: "main", think: false, now: at }).job;
+  h.store.appendEvent(next.id, "routine", { manual: true, parentJob: h.parent, followUp: true }, at);
+  linkDelegation(h.store, next, at);
+  h.complete(old, "Superseded");
+  h.complete(next.id, "New answer");
+  await h.runner.drain();
+  const reports = h.store
+    .eventsAfter(h.parent, 0)
+    .filter((e) => e.kind === "delegation")
+    .map((e) => JSON.parse(e.data).delegation?.job);
+  expect(reports.filter(Boolean)).toEqual([next.id]);
 });
 
 test("a later routine marker cannot turn another private chat into a delegated task on restart", async () => {

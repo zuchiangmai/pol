@@ -2,6 +2,12 @@
   container-type: inline-size;
 }
 
+.dm-prompt-history > summary { cursor: pointer; list-style: none; }
+.dm-prompt-history > summary::-webkit-details-marker { display: none; }
+.dm-prompt-history .dm-acts svg { width: 16px; height: 16px; color: var(--ui-muted); }
+.dm-prompt-history[open] .dm-acts svg { transform: rotate(180deg); }
+.dm-prompt-history > [data-chat-message] { margin-top: 10px; color: var(--ui-muted); font-size: 14px; line-height: 1.5; }
+
 .dm-action-target {
   color: var(--ui-muted);
   font-size: 12px;

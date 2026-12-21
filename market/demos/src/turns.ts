@@ -581,6 +581,9 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
   for (let i = 0; i < detail.events.length; i++) {
     const ev = detail.events[i];
     if (!ev) continue;
+    if (ev.kind === "stopped" && parseEventJson(ev.data)?.reason === "stopped by user") {
+      for (const origin of background.values()) returned.add(origin.waiting);
+    }
     if (ev.kind === "question" || ev.kind === "approval_req" || ev.kind === "approval_res" || ev.kind === "user" || ev.kind === "steer")
       previousMessage = undefined;
 

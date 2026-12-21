@@ -3,7 +3,7 @@ import { hashCommandInput, parseAssistantRoster } from "@pol/app-kit";
 import { containsTelegramToken } from "@pol/contract/svc/telegram";
 import { SvcFailure } from "@pol/svc-kit";
 import { extractAssistantText } from "./ledger.ts";
-import type { AgentJobRow, AgentStore } from "./store.ts";
+import type { AgentEventRow, AgentJobRow, AgentStore } from "./store.ts";
 import type { SubagentBatch } from "./tools.ts";
 import { privateTurn, taskProject } from "./turn-context.ts";
 
@@ -85,7 +85,7 @@ export function assignment(store: AgentStore, job: AgentJobRow): Assignment | un
   if (data.manual && data.followUp && data.peerWork) return { ...data.peerWork, parentJob: data.parentJob };
 }
 
-export function queuePeers(store: AgentStore, parent: AgentJobRow, callId: string, batch: SubagentBatch, now: number) {
+export function queuePeers(store: AgentStore, parent: AgentJobRow, callId: string, batch: SubagentBatch, now: number, turn: number) {
   const selected = batch.select();
   if (selected && selected.length !== batch.tasks.length) denied();
   const members: Member[] = batch.tasks.map((brief, index) => {
@@ -99,7 +99,7 @@ export function queuePeers(store: AgentStore, parent: AgentJobRow, callId: strin
   const parentJob = parent.id;
   const peerWork = { callId, mode: batch.mode, members };
   const project = taskProject(parent.clientId).projectId;
-  const digest = hashCommandInput({ parentJob, turn: parent.submittedEventSeq, mode: batch.mode, members });
+  const digest = hashCommandInput({ parentJob, turn, mode: batch.mode, members });
   const id = "personal-" + digest + "-0" + (project ? "-" + project : "");
   const participants = selected?.map(({ id: bot, name }) => ({ bot, name }));
   return store.transaction(() => {
@@ -127,6 +127,16 @@ export function queuePeers(store: AgentStore, parent: AgentJobRow, callId: strin
   });
 }
 
+export function delegationStopped(history: readonly AgentEventRow[], child: AgentJobRow) {
+  const handoff = history.find((event) => event.kind === "delegation" && JSON.parse(event.data).child === child.id);
+  return history.some(
+    (event) =>
+      event.kind === "stopped" &&
+      (handoff ? event.seq > handoff.seq : event.at >= child.createdAt) &&
+      JSON.parse(event.data).reason === "stopped by user",
+  );
+}
+
 function profiles(store: AgentStore, job: AgentJobRow, work: Assignment) {
   const parent = store.getJobInCity(job.city, work.parentJob);
   if (
@@ -138,9 +148,7 @@ function profiles(store: AgentStore, job: AgentJobRow, work: Assignment) {
     job.owner !== job.payer ||
     job.owner !== job.asker ||
     taskProject(job.clientId).projectId !== taskProject(parent.clientId).projectId ||
-    store
-      .eventsAfter(parent.id, 0)
-      .some((e) => e.kind === "stopped" && e.at >= job.createdAt && JSON.parse(e.data).reason === "stopped by user")
+    delegationStopped(store.eventsAfter(parent.id, 0), job)
   )
     denied();
   return resolveMembers(store, parent, work.members);

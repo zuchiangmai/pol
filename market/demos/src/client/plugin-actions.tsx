@@ -382,6 +382,7 @@ function bookingSummary(args: Record<string, unknown>, publishing: boolean, t: D
 }
 
 interface PluginActionsProps {
+  readonly promptHistory?: ReactNode;
   readonly go?: DemosProps["go"] | undefined;
   readonly job: string;
   readonly people?: readonly import("@pol/ui-kit/generative").GeneratedOption[];
@@ -405,6 +406,7 @@ export function InlinePluginActionsCard(props: PluginActionsProps): ReactNode {
 }
 
 function ActionProposal({
+  promptHistory,
   draftKey,
   go,
   people = [],
@@ -784,6 +786,22 @@ function ActionProposal({
         </button>
       </GeneratedCard>
     );
+  const header = (
+    <>
+      <h3 className="dm-action-title" dir="auto">
+        {cardTitle}
+      </h3>
+      {isSignedOff ? (
+        <span className="dm-acts">
+          <span className="dm-badge" data-tone={warning ? "warn" : statuses.includes("waiting") ? undefined : "ok"}>
+            {warning ?? (statuses.includes("waiting") ? t("Awaiting Approval") : receiptLabel)}
+          </span>
+          <Unsent pending={matchingReceipts.some((receipt) => receipt.pending)} />
+          {promptHistory ? <Icon name="i-down" /> : null}
+        </span>
+      ) : null}
+    </>
+  );
   return (
     <GeneratedCard
       kind="approval"
@@ -796,20 +814,15 @@ function ActionProposal({
       tabIndex={-1}
       aria-label={cardTitle}
     >
-      {(!draft || isSignedOff) && (
-        <div className="dm-action-head">
-          <h3 className="dm-action-title" dir="auto">
-            {cardTitle}
-          </h3>
-          {isSignedOff ? (
-            <span className="dm-acts">
-              <span className="dm-badge" data-tone={warning ? "warn" : statuses.includes("waiting") ? undefined : "ok"}>
-                {warning ?? (statuses.includes("waiting") ? t("Awaiting Approval") : receiptLabel)}
-              </span>
-              <Unsent pending={matchingReceipts.some((receipt) => receipt.pending)} />
-            </span>
-          ) : null}
-        </div>
+      {promptHistory && isSignedOff ? (
+        <details className="dm-prompt-history">
+          <summary className="dm-action-head" title={t("View Message")}>
+            {header}
+          </summary>
+          {promptHistory}
+        </details>
+      ) : (
+        (!draft || isSignedOff) && <div className="dm-action-head">{header}</div>
       )}
 
       {!draft && !signup && !isSignedOff && preview.summary && preview.summary !== preview.title ? (

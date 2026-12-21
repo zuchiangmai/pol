@@ -526,7 +526,7 @@ test("a grouped question replays edited answers once and keeps a free-text reply
   expect(free[1]).not.toHaveProperty("responses");
 });
 
-function handoff(seq: number, job: string, bot: string, name: string) {
+function handoff(seq: number, job: string, bot: string, name: string): [DemosEventItem, DemosEventItem] {
   const callId = "shared-call";
   const tool = "subagents";
   return [
@@ -538,6 +538,80 @@ function handoff(seq: number, job: string, bot: string, name: string) {
     message(seq + 1, seq + 1, "tool_result", { tool, callId, result: { job, queued: true, participants: [{ bot, name }] } }),
   ];
 }
+
+test("a failed summary leaves the bound reply readable without promoting unrelated prior replies", () => {
+  const events = [
+    message(1, 1, "user", { text: "Ask Reader", inChat: true }),
+    ...handoff(2, "child", "reader", "Reader"),
+    message(4, 4, "done", { text: "Reading in progress.", verified: true }),
+    message(5, 5, "delegation", {
+      text: "Private handoff",
+      delegation: { job: "child", seq: 5 },
+      peers: {
+        callId: "shared-call",
+        mode: "parallel",
+        results: [{ bot: "reader", name: "Reader", status: "completed", result: "Read A" }],
+      },
+    }),
+    message(6, 6, "error", { text: "Model unavailable" }),
+  ];
+  const display = (items: DemosEventItem[]) =>
+    projectChat({ ...chat("parent", 1, true), scope: "self", owner: "me", state: "failed", events: items }, []).turns.find(
+      (turn) => turn.kind === "collaboration",
+    );
+  const failed = display(events);
+  expect(failed?.unsummarized).toBe(true);
+  expect(failed?.read("reader", { owner: "me", bot: "pol" })?.answer).toBe("Read A");
+  expect(failed?.read("reader", { owner: "other", bot: "pol" })).toBeUndefined();
+  expect(display([...events, message(7, 7, "user", { text: "A different request" })])?.unsummarized).toBeUndefined();
+});
+
+test("a stopped chat clears its old handoff while a new request can reuse the same call and clock", () => {
+  const active = { ...chat("parent", 1, true), scope: "self" as const, owner: "me" };
+  const events = [
+    message(1, 1, "user", { text: "Ask Reader", inChat: true }),
+    ...handoff(2, "first", "reader", "Reader"),
+    message(4, 4, "stopped", { reason: "stopped by user" }),
+    message(5, 4, "user", { text: "Ask Reader" }),
+    ...handoff(6, "next", "reader", "Reader"),
+    message(8, 8, "delegation", {
+      delegation: { job: "first", seq: 7 },
+      peers: { callId: "shared-call", mode: "parallel", results: [{ bot: "reader", name: "Reader", status: "completed", result: "Old" }] },
+    }),
+  ];
+  const visible = projectChat({ ...active, events }, []).turns.filter((turn) => turn.kind === "collaboration");
+  expect(visible.map((turn) => turn.child)).toEqual(["next"]);
+});
+
+test("offline history keeps a cancelled handoff closed without hiding its replacement in the same tick", () => {
+  const parent = { ...chat("parent", 1, true), scope: "self" as const, owner: "me" };
+  const request = (seq: number, child: string) => {
+    const [call, queued] = handoff(seq + 1, child, "reader", "Reader");
+    return [
+      message(seq, 1, "user", { text: "Ask Reader", inChat: true }),
+      { ...call, at: 1 },
+      message(seq + 2, 1, "delegation", { child }),
+      { ...queued, seq: seq + 3, at: 1 },
+    ];
+  };
+  const events = [
+    ...request(1, "old"),
+    message(5, 1, "stopped", { reason: "stopped by user" }),
+    ...request(6, "new"),
+    message(10, 1, "done", { text: "Sent.", verified: true }),
+    ...Array.from({ length: 65 }, (_, i) => [
+      message(11 + 2 * i, 2 + i, "user", { text: "Next", inChat: true }),
+      message(12 + 2 * i, 2 + i, "done", { text: "Ready.", verified: true }),
+    ]).flat(),
+  ];
+  const restored = parseStoredTask(parent.job, serializeTask({ ...parent, events }), "city");
+  const jobs = (task: DemosTaskDetail | undefined) =>
+    projectChat(task, [])
+      .turns.filter((turn) => turn.kind === "collaboration")
+      .map((turn) => turn.child);
+  expect(jobs({ ...parent, events })).toEqual(["new"]);
+  expect(jobs(restored)).toEqual(["new"]);
+});
 
 test("concurrent background work follows each job across new turns and replies once in completion order", () => {
   const active = { ...chat("parent", 1, true), scope: "self" as const, owner: "me" };

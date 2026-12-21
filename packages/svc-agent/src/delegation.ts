@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { asObject } from "@pol/svc-kit";
 import { safeJobReason } from "./draft-evidence.ts";
-import { assignment, peerReport } from "./peer-work.ts";
+import { assignment, delegationStopped, peerReport } from "./peer-work.ts";
 import type { AgentEventRow, AgentJobRow, AgentStore } from "./store.ts";
 import { privateTurn, taskProject } from "./turn-context.ts";
 
@@ -120,13 +120,13 @@ export function followDelegations(
     const parent = store.getJobInCity(city, link.parent);
     if (!child || !seq || !parent || !pair(store, child, parent, link.article) || !eligible(parent.owner)) return;
     const history = store.eventsAfter(parent.id, 0);
+    if (delegationStopped(history, child)) return;
     if (link.article && child.state === "queued" && events.find((e) => e.kind === "routine")?.seq === seq && answeredDraftWait(history, id))
       return;
     if (
       history.some((event) => {
         const seen = delegationInput(event);
-        if (seen?.job === id && seen.seq >= seq) return true;
-        return event.kind === "stopped" && event.at >= child.createdAt && JSON.parse(event.data).reason === "stopped by user";
+        return seen?.job === id && seen.seq >= seq;
       })
     )
       return;
