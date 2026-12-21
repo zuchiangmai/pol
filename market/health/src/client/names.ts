@@ -175,6 +175,7 @@ const NAMES: Record<string, () => string> = {
   "x:bike/power_1s": () => t("Ride power, per second"),
   "x:bike/cadence_1s": () => t("Ride cadence, per second"),
   "x:bike/hr_1s": () => t("Ride heart rate, per second"),
+  "x:bike/target_1s": () => t("Ride target power, per second"),
 };
 
 export function metricName(code: string, name: string): string {

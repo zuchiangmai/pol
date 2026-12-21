@@ -60,6 +60,7 @@ export interface RoomNight {
   basis: "bed" | "own" | "clock";
   source: string | null;
   early: boolean;
+  cut: boolean;
   sleep: Night | null;
   bedAsleepMs: number | null;
   stages: StageSpan[];
@@ -224,7 +225,7 @@ function airFinding(a: AirNight): Finding | null {
   return { id: `air:${a.code}`, code: a.code, way, avg: a.avg, from, to, awake };
 }
 
-export function findingsOf(n: Pick<RoomNight, "sleep" | "early" | "brief" | "air" | "vitals">): Finding[] {
+export function findingsOf(n: Pick<RoomNight, "sleep" | "early" | "brief" | "air" | "vitals" | "stages">): Finding[] {
   const air = new Map(
     n.air.flatMap((a): [string, Finding][] => {
       const f = airFinding(a);
@@ -241,7 +242,7 @@ export function findingsOf(n: Pick<RoomNight, "sleep" | "early" | "brief" | "air
     air.get("x:room_co2"),
     air.get("x:room_temperature"),
     asleep !== null && asleep < SHORT_MS ? { id: "short", asleep } : null,
-    efficiency !== null && efficiency < RESTLESS ? { id: "restless", efficiency } : null,
+    efficiency !== null && efficiency < RESTLESS && n.stages.length ? { id: "restless", efficiency } : null,
     air.get("x:room_humidity"),
     measured.length && measured.every((a) => a.share >= CALM_SHARE) && !air.size ? { id: "calm" } : null,
     n.vitals.some((v) => v.usual !== null) && n.vitals.every((v) => v.off === null) ? { id: "steady" } : null,

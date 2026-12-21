@@ -1,3 +1,4 @@
+import { BED_CODES } from "../metrics/bed.ts";
 import { NIGHT_MS } from "../score/room/report.ts";
 import { BED_SLEEP_METRICS, bedSleepRows } from "../score/sleep/bed.ts";
 import { addDays, localDay } from "../score/sleep/clock.ts";
@@ -7,7 +8,7 @@ import { type BedResult, type BedSide, bedOwner, bedResults, bedSideOf, bedSourc
 import type { Db } from "./engine.ts";
 import { getSettings, type SettingValue } from "./setting.ts";
 
-const SLEEP_VERSION = 3;
+const SLEEP_VERSION = 4;
 const DAY_MS = 86_400_000;
 const PAD_MS = 2 * DAY_MS;
 const TZ_PAD_MS = 14 * 3_600_000;
@@ -28,26 +29,77 @@ export function rebuildSleepScopes(db: Db, scopes: ReadonlyArray<{ metricId: num
   rebuildSleepSpan(db, Math.min(...hit.map((s) => s.from)), Math.max(...hit.map((s) => s.to)));
 }
 
+const WIDE_MS = 10 * 60_000;
+const HEARD_WITHIN_MS = 3 * 3_600_000;
+
+export function rebuildSleepRange(db: Db, from: number, to: number): void {
+  if (hasSleepNight(db)) rebuildSleepSpan(db, from, to);
+}
+
 function loadSleepRows(db: Db, from: number, to: number, sourceId?: number): SleepRow[] {
   const ids = metricIds(db);
   if (!ids.length) return [];
   const bySource = sourceId === undefined ? "" : " AND o.source_id = ?";
   const rows = db
-    .all<{ code: string; source_id: number; start_ms: number; end_ms: number | null; tz_min: number; value: number | string | null }>(
-      `SELECT m.code, o.source_id, o.start_ms, o.end_ms, o.tz_min, o.value
+    .all<{
+      code: string;
+      source_id: number;
+      start_ms: number;
+      end_ms: number | null;
+      tz_min: number;
+      value: number | string | null;
+      cut: number;
+    }>(
+      `SELECT m.code, o.source_id, o.start_ms, o.end_ms, o.tz_min, o.value, o.value IS NULL AND o.detail IS NOT NULL AS cut
          FROM v_observation o JOIN metric m ON m.id = o.metric_id
         WHERE o.metric_id IN (${ids.map(() => "?").join(", ")})
           AND o.start_ms < ? AND coalesce(o.end_ms, o.start_ms) >= ?${bySource}`,
       [...ids, to, from, ...(sourceId === undefined ? [] : [sourceId])],
     )
-    .map((r) => ({
-      metric: r.code,
-      sourceId: Number(r.source_id),
-      start: Number(r.start_ms),
-      end: r.end_ms === null ? null : Number(r.end_ms),
-      tz: Number(r.tz_min),
-      value: r.value,
-    }));
+    .map(
+      (r): SleepRow => ({
+        metric: r.code,
+        sourceId: Number(r.source_id),
+        start: Number(r.start_ms),
+        end: r.end_ms === null ? null : Number(r.end_ms),
+        tz: Number(r.tz_min),
+        value: r.value,
+        cut: Number(r.cut) === 1,
+      }),
+    );
+  const rooms = new Map(
+    db
+      .all<{ id: number; external_id: string }>("SELECT id, external_id FROM source WHERE connector = 'room'")
+      .map((r) => [Number(r.id), r.external_id.split("/")[0] ?? r.external_id]),
+  );
+  const heard = new Map<string, number | null>();
+  const bedCodes = [...BED_CODES, ...BED_SLEEP_METRICS];
+  const roomWhere = `o.metric_id IN (SELECT id FROM metric WHERE code NOT IN (${bedCodes.map(() => "?").join(", ")}))
+    AND o.source_id IN (SELECT id FROM source WHERE connector = 'room' AND (external_id = ? OR external_id LIKE ?))`;
+  const backOf = (room: string, cut: SleepRow): number | null => {
+    const key = `${room} ${cut.start}`;
+    const known = heard.get(key);
+    if (known !== undefined) return known;
+    const wide = db.all(
+      `SELECT 1 FROM observation o WHERE ${roomWhere} AND o.start_ms BETWEEN ? AND ? AND o.value IS NULL AND o.detail IS NOT NULL LIMIT 1`,
+      [...bedCodes, room, `${room}/%`, cut.start - WIDE_MS, cut.start + WIDE_MS],
+    ).length;
+    const at = wide
+      ? db.all<{ at: number | null }>(
+          `SELECT min(o.start_ms) AS at FROM observation o WHERE ${roomWhere} AND o.start_ms > ? AND o.start_ms <= ? AND o.value IS NOT NULL`,
+          [...bedCodes, room, `${room}/%`, cut.start, cut.start + HEARD_WITHIN_MS],
+        )[0]?.at
+      : null;
+    const out = at === null || at === undefined ? null : Number(at);
+    heard.set(key, out);
+    return out;
+  };
+  for (const r of rows) {
+    const room = r.cut && BED_INPUT.has(r.metric) ? rooms.get(r.sourceId) : undefined;
+    if (room === undefined) continue;
+    const at = backOf(room, r);
+    if (at !== null) r.back = at;
+  }
   return [...rows.filter((r) => !BED_INPUT.has(r.metric)), ...bedSleepRows(rows.filter((r) => BED_INPUT.has(r.metric)))];
 }
 

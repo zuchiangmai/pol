@@ -22,6 +22,8 @@ const status = (ready: string): { text: string; tone: Tone } => {
       return { text: "Pedal a few strokes to wake the bike", tone: "warn" };
     case "down":
       return { text: "The bike is offline, please ask the staff", tone: "down" };
+    case "releasing":
+      return { text: "The bike is resetting after the last ride", tone: "wait" };
     default:
       return { text: "Connecting to the bike…", tone: "wait" };
   }

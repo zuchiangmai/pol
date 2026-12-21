@@ -462,7 +462,12 @@ export function SleepPageView({
               }
             >
               <SleepSpark
-                nights={nights.map((n) => ({ day: n.day, asleep: n.asleepMs === null ? null : min(n.asleepMs), bed: min(n.bedMs) }))}
+                nights={nights.map((n) => ({
+                  day: n.day,
+                  asleep: n.asleepMs === null ? null : min(n.asleepMs),
+                  bed: min(n.bedMs),
+                  efficiency: n.efficiency,
+                }))}
                 days={days}
                 goal={goal}
                 avg={avg === null ? null : min(avg)}

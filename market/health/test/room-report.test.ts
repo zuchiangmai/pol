@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { createHandlers } from "../src/client/db/handlers.ts";
 import { begin, finish, type ObsRow, write } from "../src/client/lib/health/db/write.ts";
 import { holdOf } from "../src/client/lib/health/metrics/bed.ts";
@@ -213,7 +213,7 @@ const HR = "loinc:8867-4";
 const HRV = "x:daily_sleep_avg_hrv";
 const BREATH = "x:daily_sleep_respiratory_rate";
 const found = (daily: DailyValue[]) =>
-  findingsOf({ sleep: null, early: false, brief: false, air: [], vitals: vitalsOf("2026-12-20", daily) });
+  findingsOf({ sleep: null, early: false, brief: false, air: [], vitals: vitalsOf("2026-12-20", daily), stages: [] });
 
 it("compares with the person's own nights only once there are seven before", () => {
   expect(vitalsOf("2026-12-20", series(HR, [...Array(6).fill(55), 70]))[0]).toMatchObject({ usual: null, nights: 6, off: null });
@@ -332,4 +332,162 @@ it("leaves naps and results without a night in bed out of the person's usual", (
   const lone = setup([...nights, pt(HRV, EVE + 11 * H + 8 * DAY, 10), ...full(9)]);
   const last = ask(lone.h, { to: EVE + 10 * DAY }).nights.at(-1);
   expect(last?.vitals.find((v) => v.key === "hrv")).toMatchObject({ usual: 50, nights: 8 });
+});
+
+describe("a mattress that drops off the network during the night", () => {
+  const cut = (at: number) => ({ ...pt("x:bed_occupied", at, null), detail: { s: "zh/sensor.bed" } });
+  const night = (rows: Row[]) =>
+    ask(setup([...air(EVE), ...air(EVE + 6 * H), ...rows, pt("x:bed_time_slept", EVE + 10.2 * H, 6 * 3600)]).h).nights[0];
+
+  it("keeps the person in bed through a short outage, without an efficiency figure", () => {
+    const n = night([
+      pt("x:bed_occupied", EVE + 3 * H, 1),
+      cut(EVE + 6 * H),
+      pt("x:bed_occupied", EVE + 8 * H, 1),
+      pt("x:bed_occupied", EVE + 10 * H, 0),
+    ]);
+    expect(n?.window).toMatchObject({ start: EVE + 3 * H, end: EVE + 10 * H });
+    expect(n?.sleep).toMatchObject({ asleepMs: 6 * H, efficiency: null });
+    expect(n?.findings.some((f) => f.id === "restless")).toBe(false);
+  });
+
+  it("also bridges an outage that the bed ends by sending out of bed", () => {
+    const n = night([
+      pt("x:bed_occupied", EVE + 3 * H, 1),
+      cut(EVE + 3.5 * H),
+      pt("x:bed_occupied", EVE + 6 * H, 1),
+      pt("x:bed_occupied", EVE + 10 * H, 0),
+    ]);
+    expect(n?.window).toMatchObject({ start: EVE + 3 * H, end: EVE + 10 * H });
+  });
+
+  it("doesn't guess through an outage longer than three hours", () => {
+    const n = night([pt("x:bed_occupied", EVE + 3 * H, 1), cut(EVE + 6 * H), pt("x:bed_occupied", EVE + 10 * H, 0)]);
+    expect(n?.window?.end).toBe(EVE + 6 * H);
+    expect(n?.sleep?.efficiency ?? null).toBeNull();
+  });
+
+  it("doesn't bridge the gap a checkout leaves", () => {
+    const n = night([pt("x:bed_occupied", EVE + 3 * H, 1), pt("x:bed_occupied", EVE + 6 * H, null), pt("x:bed_occupied", EVE + 7 * H, 0)]);
+    expect(n?.window?.end).toBe(EVE + 6 * H);
+  });
+  it("gives no efficiency to a night that starts when the mattress comes back", () => {
+    const n = night([
+      pt("x:bed_occupied", EVE + 2 * H, 0),
+      cut(EVE + 2.5 * H),
+      pt("x:bed_occupied", EVE + 4 * H, 1),
+      pt("x:bed_occupied", EVE + 10 * H, 0),
+    ]);
+    expect(n?.window).toMatchObject({ start: EVE + 4 * H, end: EVE + 10 * H });
+    expect(n?.sleep?.efficiency ?? null).toBeNull();
+  });
+
+  it("never bridges past a checkout that comes during the outage", () => {
+    const n = night([
+      pt("x:bed_occupied", EVE + 3 * H, 1),
+      cut(EVE + 6 * H),
+      pt("x:bed_occupied", EVE + 6.5 * H, null),
+      pt("x:bed_occupied", EVE + 7 * H, 0),
+    ]);
+    expect(n?.window?.end).toBe(EVE + 6 * H);
+  });
+
+  it("keeps the bed's own sleep time when the night is cut short by an outage", () => {
+    const n = night([pt("x:bed_occupied", EVE + 3 * H, 1), cut(EVE + 8 * H)]);
+    expect(n?.window?.end).toBe(EVE + 8 * H);
+    expect(n?.sleep).toMatchObject({ asleepMs: 6 * H, efficiency: null });
+  });
+  it("keeps a night whole when the bed comes back quietly and only says out of bed in the morning", () => {
+    const n = night([
+      pt("x:bed_occupied", EVE + 3 * H, 1),
+      cut(EVE + 5 * H),
+      { ...pt("x:room_co2", EVE + 5 * H + 60_000, null), detail: { s: "zh/sensor.co2" } },
+      pt("x:room_co2", EVE + 5.2 * H, 650),
+      pt("x:bed_occupied", EVE + 10 * H, 0),
+    ]);
+    expect(n?.window).toMatchObject({ start: EVE + 3 * H, end: EVE + 10 * H });
+    expect(n?.sleep).toMatchObject({ asleepMs: 6 * H, efficiency: null });
+  });
+
+  it("doesn't carry the night on when all of the mattress drops off together but the air sensors keep reporting", () => {
+    const n = night([
+      pt("x:bed_occupied", EVE + 3 * H, 1),
+      cut(EVE + 5 * H),
+      { ...pt("x:bed_target_temperature", EVE + 5 * H, null), detail: { s: "zh/sensor.bed_target" } },
+      pt("x:room_co2", EVE + 5.2 * H, 650),
+      pt("x:bed_occupied", EVE + 14 * H, 0),
+    ]);
+    expect(n?.sleep).toMatchObject({ start: EVE + 3 * H, end: EVE + 5 * H });
+  });
+
+  it("doesn't carry the night on when only the mattress dropped off and the room kept reporting", () => {
+    const n = night([
+      pt("x:bed_occupied", EVE + 3 * H, 1),
+      cut(EVE + 5 * H),
+      pt("x:room_co2", EVE + 5.2 * H, 650),
+      pt("x:room_co2", EVE + 7 * H, 640),
+      pt("x:bed_occupied", EVE + 14 * H, 0),
+    ]);
+    expect(n?.sleep).toMatchObject({ start: EVE + 3 * H, end: EVE + 5 * H, bedMs: 2 * H });
+  });
+
+  it("doesn't count the night through when the room stays silent for more than three hours", () => {
+    const n = night([
+      pt("x:bed_occupied", EVE + 3 * H, 1),
+      cut(EVE + 6.5 * H),
+      pt("x:room_co2", EVE + 10 * H, 650),
+      pt("x:bed_occupied", EVE + 10.5 * H, 0),
+    ]);
+    expect(n?.window?.end).toBe(EVE + 6.5 * H);
+  });
+});
+
+it("keeps a night marked early when the stay ends before Eight Sleep sends its result for the night", () => {
+  const { h } = setup([
+    ...air(EVE),
+    ...air(EVE + 6 * H),
+    ...inBed(EVE + 3 * H, EVE + 10 * H),
+    pt("x:bed_time_slept", EVE + 8 * H, 4 * 3600),
+  ]);
+  const n = ask(h, { to: EVE + 10.2 * H, ended: true, heard: EVE + 10.2 * H }).nights[0];
+  expect(n).toMatchObject({ basis: "bed", early: true });
+  expect(n?.findings.some((f) => f.id === "short" || f.id === "restless")).toBe(false);
+});
+
+it("doesn't call a bed-only night restless, since the bed notices getting up late", () => {
+  const { h } = setup([
+    ...air(EVE),
+    ...air(EVE + 6 * H),
+    ...inBed(EVE + 3 * H, EVE + 10 * H),
+    pt("x:bed_time_slept", EVE + 10.2 * H, 5.5 * 3600),
+  ]);
+  const n = ask(h, { heard: MORNING }).nights[0];
+  expect(n?.sleep?.efficiency).toBeLessThan(85);
+  expect(n?.findings.some((f) => f.id === "restless")).toBe(false);
+  expect(n?.cut).toBe(false);
+});
+
+it("marks a night that had a mattress outage", () => {
+  const { h } = setup([
+    ...air(EVE),
+    ...air(EVE + 6 * H),
+    pt("x:bed_occupied", EVE + 3 * H, 1),
+    { ...pt("x:bed_occupied", EVE + 5 * H, null), detail: { s: "zh/sensor.bed" } },
+    pt("x:bed_occupied", EVE + 10 * H, 0),
+    pt("x:bed_time_slept", EVE + 10.2 * H, 6 * 3600),
+  ]);
+  expect(ask(h, { heard: MORNING }).nights[0]).toMatchObject({ basis: "bed", cut: true, sleep: { efficiency: null } });
+});
+
+it("clears the early mark once the night has settled, even when Eight Sleep's last result came just before getting up", () => {
+  const { h } = setup([
+    ...air(EVE),
+    ...air(EVE + 6 * H),
+    ...inBed(EVE + 3 * H, EVE + 10 * H),
+    pt("x:bed_time_slept", EVE + 8 * H, 4 * 3600),
+    pt("x:bed_time_slept", EVE + 9.8 * H, 6 * 3600),
+  ]);
+  expect(ask(h, { heard: EVE + 30 * H }).nights[0]).toMatchObject({ basis: "bed", early: false });
+  expect(ask(h, { to: EVE + 30 * H, ended: true, heard: EVE + 30 * H }).nights[0]).toMatchObject({ early: false });
+  expect(ask(h, { to: EVE + 10.2 * H, ended: true, heard: EVE + 10.2 * H }).nights[0]).toMatchObject({ early: false });
 });

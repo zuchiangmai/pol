@@ -173,6 +173,11 @@ describe("power bike test, against the backend", () => {
     expect(bike.following(s({ result: "pending", reason: "idle" }))).toBe(true);
     expect(bike.following(s({ result: "ready", reason: "user" }))).toBe(false);
     expect(bike.following(s({ result: "empty", reason: "no_hr" }))).toBe(false);
+    expect(s({ result: "ready", reason: "desk" }).reason).toBe("desk");
+    expect(s({ result: "ready", reason: "later" }).reason).toBeNull();
+    expect(s({ holder: "other" }).moved).toBe(true);
+    expect(s({ holder: "this" }).moved).toBeUndefined();
+    expect(s({}).moved).toBeUndefined();
   });
 
   it("a result the database can't take (held in another tab) is reported unsaved, keeps its place, and is taken once it can", async () => {
@@ -310,12 +315,14 @@ describe("the bike's public stream", () => {
     s.emit("state", JSON.stringify({ state: "available", detail: "no_hr", since: T0, open: 2 }));
     s.emit("sample", JSON.stringify({ at: T0, power: 180, cadence: 88, speed: 8.4, distance: 1200, hr: null }));
     s.emit("sample", "{not json");
+    s.emit("state", JSON.stringify({ state: "unavailable", detail: "releasing", since: T0, open: 0 }));
     s.emit("state", JSON.stringify({ state: "asleep" }));
     s.emit("error", null);
     expect(got).toEqual([
       true,
       { state: "available", detail: "no_hr", since: T0, open: 2 },
       { at: T0, power: 180, cadence: 88, speed: 8.4, distance: 1200, hr: null },
+      { state: "unavailable", detail: "releasing", since: T0, open: 0 },
       false,
     ]);
     stop();
@@ -327,6 +334,7 @@ describe("the bike's public stream", () => {
       ({ state, detail, since: T0, open: 0 }) as Parameters<typeof readinessOf>[0];
     const beat = { at: T0, power: 0, cadence: 0, speed: 0, distance: 0, hr: 72 };
     expect(readinessOf(null, null)).toBe("waiting");
+    expect(readinessOf(st("unavailable", "releasing"), beat)).toBe("releasing");
     expect(readinessOf(st("available"), beat)).toBe("ready");
     expect(readinessOf(st("in_use"), beat)).toBe("ready");
     expect(readinessOf(st("available", "no_hr"), beat)).toBe("no_hr");

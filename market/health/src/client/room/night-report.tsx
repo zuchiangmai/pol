@@ -349,7 +349,22 @@ export function NightReport({
                   {t("Eight Sleep recorded")} <Duration ms={n.bedAsleepMs} />
                 </p>
               ) : null}
-              {n.early ? <p className="h-nr-also">{t("This may still change until about an hour after you get up.")}</p> : null}
+              {n.cut && sleep.efficiency === null ? (
+                <p className="h-nr-also">
+                  {t("Eight Sleep lost its connection for part of this night. Time in bed may be incomplete, so no efficiency is shown.")}
+                </p>
+              ) : sleep.efficiency !== null && n.basis === "bed" && !n.stages.length ? (
+                <p className="h-nr-also">
+                  {t("Eight Sleep notices you leaving bed 10–30 minutes late, so efficiency can read a little low.")}
+                </p>
+              ) : null}
+              {n.early ? (
+                <p className="h-nr-also">
+                  {past
+                    ? t("The stay ended before Eight Sleep finished this night’s result, so the sleep time may be too low.")
+                    : t("This may still change until Eight Sleep sends the night’s result, usually within an hour of getting up.")}
+                </p>
+              ) : null}
             </Card>
           ) : null}
           {n.findings.length ? (
@@ -397,7 +412,7 @@ export function NightReport({
                   {past
                     ? t("There’s no sleep record for this night, so this covers 22:00–07:00.")
                     : t(
-                        "There’s no sleep record for this night, so this covers 22:00–07:00. Turn on the Eight Sleep to see sleep and heart rate here too.",
+                        "There’s no sleep record for this night, so this covers 22:00–07:00. Turn on the Eight Sleep to see your sleep here too.",
                       )}
                 </p>
               )}

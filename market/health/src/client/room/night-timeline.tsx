@@ -163,7 +163,7 @@ export function NightTimeline({
       <header className="h-sec-h">
         <h3 id={`${id}-h`}>{title}</h3>
         <span className="h-nt-at">
-          {at === null ? t("Averages. Touch the chart to see a moment.") : fmt.clock(at, zone)}
+          {at === null ? t("Averages. Point at or touch the chart to see a moment.") : fmt.clock(at, zone)}
           {at === null ? null : (
             <button type="button" onClick={() => setAt(null)}>
               {t("Show averages")}

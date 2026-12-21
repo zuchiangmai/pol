@@ -12,4 +12,5 @@ export const BIKE_METRICS: readonly CatalogRow[] = [
   ["x:bike/power_1s", "Ride Power", "W", "instant"],
   ["x:bike/cadence_1s", "Ride Cadence", "/min", "instant"],
   ["x:bike/hr_1s", "Ride Heart Rate", "/min", "instant"],
+  ["x:bike/target_1s", "Ride Target Power", "W", "instant"],
 ];

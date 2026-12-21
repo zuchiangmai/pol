@@ -246,3 +246,143 @@ test("a database that fails or never answers doesn't keep a known rider from sta
   await flush(8_100);
   expect(button(silent.box, "Start test")?.disabled).toBe(false);
 });
+
+test("while riding, the page keeps the screen on and shows the VO2 max estimate building up", async () => {
+  vi.setSystemTime(NOW);
+  const request = vi.fn(async () => ({ release: async () => {} }));
+  Object.defineProperty(navigator, "wakeLock", { value: { request }, configurable: true });
+  let push: ((at: number, power: number, hr: number) => void) | undefined;
+  const { box } = await open(`s/${DEV}`, async (d) => {
+    bike(d, { open: true });
+    d.bikeLive = (_, on) => {
+      on.state({ state: "in_use", detail: null, since: NOW, open: 1 });
+      push = (at, power, hr) => on.sample({ at, power, cadence: 85, speed: 30, distance: 0, hr });
+      return () => {};
+    };
+    await d.profile.set({ birth: "1986-05" });
+    await weigh(d, 75, NOW - 86_400_000);
+  });
+  await asked(box);
+  await settle(() => !!box.querySelector(".h-vo2"));
+  expect(request).toHaveBeenCalledWith("screen");
+  expect(box.querySelector(".h-vo2 p")?.textContent).toBe("Warm up at an easy pace. The estimate starts in 03:00.");
+  let beat = 80;
+  await act(async () => {
+    for (let s = 0; s < 12 * 60; s++) {
+      const watts = s < 180 ? 80 : s < 450 ? 120 : 170;
+      beat += (60 + watts * 0.55 - beat) / 40;
+      push?.(NOW + s * 1000, watts, Math.round(beat));
+    }
+  });
+  vi.setSystemTime(NOW + 12 * 60_000);
+  await flush(5000);
+  await settle(() => box.querySelector(".h-vo2 h2")?.textContent === "VO2 max estimate so far");
+  expect(box.querySelector(".h-vo2-v b")?.textContent).toMatch(/^\d+$/);
+  Reflect.deleteProperty(navigator, "wakeLock");
+});
+
+test("a bike someone else is on, one resetting after a ride, and a ride the desk ended each say so plainly", async () => {
+  vi.setSystemTime(NOW);
+  const known = async (d: Deps) => {
+    await d.profile.set({ birth: "1986-05" });
+    await weigh(d, 80, NOW - 86_400_000);
+  };
+  const taken = await open(`s/${DEV}`, async (d) => {
+    bike(d);
+    d.bike = { ...d.bike, start: async () => ({ ok: false, code: "busy" }) };
+    await known(d);
+  });
+  await asked(taken.box);
+  await click(button(taken.box, "Start test"));
+  await settle(() => !!taken.box.textContent?.includes("Someone else is using this bike."));
+  const resetting = await open(`s/${DEV}`, async (d) => {
+    bike(d);
+    d.bikeLive = (_, on) => {
+      on.state({ state: "unavailable", detail: "releasing", since: null, open: 0 });
+      return () => {};
+    };
+    await known(d);
+  });
+  await settle(() => !!resetting.box.textContent?.includes("The bike is resetting after the last ride."));
+  const ended = await open(`s/${DEV}`, async (d) => {
+    bike(d, { open: true });
+    const session = { id: "s", state: "closed" as const, from: NOW - 600_000, to: NOW, reason: "desk" as const, result: null };
+    d.bike = {
+      ...d.bike,
+      check: async () => ({ ok: true, session, taken: 0, bad: 0, unsaved: false }) as Awaited<ReturnType<Deps["bike"]["check"]>>,
+    };
+    await known(d);
+  });
+  await settle(() => !!ended.box.textContent?.includes("The desk ended this ride."));
+});
+
+test("a bike in use can't be started, but the rider can continue their own ride from another phone", async () => {
+  vi.setSystemTime(NOW);
+  let started: string[] = [];
+  const page = await open(`s/${DEV}`, async (d) => {
+    started = bike(d);
+    d.bikeLive = (_, on) => {
+      on.state({ state: "in_use", detail: null, since: NOW - 600_000, open: 1 });
+      on.sample({ at: NOW, power: 120, cadence: 80, speed: 0, distance: 0, hr: 120 });
+      return () => {};
+    };
+    await d.profile.set({ birth: "1986-05" });
+    await weigh(d, 80, NOW - 86_400_000);
+  });
+  await settle(() => !!page.box.textContent?.includes("Someone is riding this bike."));
+  expect(button(page.box, "Start test")?.hasAttribute("disabled")).toBe(true);
+  await click(button(page.box, "Continue my ride"));
+  await settle(() => started.length === 1);
+});
+
+test("the rider's own phone never shows the in-use notice over their ride", async () => {
+  vi.setSystemTime(NOW);
+  const page = await open(`s/${DEV}`, async (d) => {
+    bike(d, { open: true });
+    d.bikeLive = (_, on) => {
+      on.state({ state: "in_use", detail: null, since: NOW, open: 1 });
+      on.sample({ at: NOW, power: 120, cadence: 80, speed: 0, distance: 0, hr: 120 });
+      return () => {};
+    };
+    await d.profile.set({ birth: "1986-05" });
+    await weigh(d, 80, NOW - 86_400_000);
+  });
+  await settle(() => !!button(page.box, "End test"));
+  expect(page.box.textContent).not.toContain("Someone is riding this bike.");
+  expect(button(page.box, "Continue my ride")).toBeUndefined();
+});
+
+test("a phone whose ride was continued on another phone says so, and can't end it or claim the result", async () => {
+  vi.setSystemTime(NOW);
+  const at = (state: "open" | "closed") => async (d: Deps) => {
+    bike(d, { open: true });
+    d.bikeLive = (_, on) => {
+      on.state({ state: state === "open" ? "in_use" : "available", detail: null, since: NOW - 600_000, open: state === "open" ? 1 : 0 });
+      on.sample({ at: NOW, power: 120, cadence: 80, speed: 0, distance: 0, hr: 120 });
+      return () => {};
+    };
+    const session = {
+      id: "s",
+      state,
+      from: NOW - 600_000,
+      to: state === "open" ? null : NOW,
+      reason: null,
+      result: state === "open" ? null : ("ready" as const),
+      moved: true,
+    };
+    d.bike = {
+      ...d.bike,
+      check: async () => ({ ok: true, session, taken: 0, bad: 1, unsaved: false }) as Awaited<ReturnType<Deps["bike"]["check"]>>,
+    };
+    await d.profile.set({ birth: "1986-05" });
+    await weigh(d, 80, NOW - 86_400_000);
+  };
+  const riding = await open(`s/${DEV}`, at("open"));
+  await settle(() => !!riding.box.textContent?.includes("This ride continued on your other phone. End it there, or continue here."));
+  expect(button(riding.box, "End test")).toBeUndefined();
+  await settle(() => !!button(riding.box, "Continue my ride"));
+  const done = await open(`s/${DEV}`, at("closed"));
+  await settle(() => !!done.box.textContent?.includes("its result is saved there"));
+  expect(done.box.textContent).not.toContain("saved on this device");
+  await settle(() => button(done.box, "Start test")?.hasAttribute("disabled") === false);
+});

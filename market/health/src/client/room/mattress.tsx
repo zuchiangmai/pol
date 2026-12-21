@@ -43,6 +43,8 @@ export function stateText(code: string, v: number): string | null {
   return null;
 }
 
+const SCORES = new Set(["x:bed_sleep_fitness_score", "x:bed_sleep_quality_score", "x:bed_sleep_routine_score"]);
+
 function Value({ code, value }: { code: string; value: number }) {
   const state = STATES.has(code) ? stateText(code, value) : null;
   if (state !== null) return <b className="h-air-v h-air-tx">{state}</b>;
@@ -52,7 +54,7 @@ function Value({ code, value }: { code: string; value: number }) {
         <Duration ms={value * 1000} />
       </b>
     );
-  const u = unitOf(code);
+  const u = SCORES.has(code) ? null : unitOf(code);
   return (
     <b className="h-air-v">
       {num(value)}
@@ -89,7 +91,7 @@ function Tile({
   return (
     <li>
       {pick ? (
-        <button type="button" className="h-air-b" aria-pressed={picked} onClick={pick}>
+        <button type="button" className="h-air-b" aria-expanded={picked} onClick={pick}>
           {inner}
         </button>
       ) : (
@@ -156,7 +158,17 @@ function Panel({
               key={r.code}
               icon={ICONS[r.code]}
               name={metricName(r.code, r.code)}
-              note={r.code === "loinc:8867-4" && !past && r.value !== null ? fmt.ago(r.at) : undefined}
+              note={
+                past || r.value === null
+                  ? undefined
+                  : r.code === "loinc:8867-4"
+                    ? fmt.ago(r.at)
+                    : r.code === "x:bed_occupied"
+                      ? partial
+                        ? t("Eight Sleep can take up to 30 minutes to notice a change.")
+                        : t("Since {time}. Eight Sleep can take up to 30 minutes to notice a change.", { time: fmt.time(r.at) })
+                      : undefined
+              }
               picked={chart === r.code}
               pick={CHARTED.has(r.code) ? () => setPicked(chart === r.code ? null : r.code) : undefined}
             >
@@ -183,14 +195,20 @@ function Panel({
       {chart ? <Trend key={chart} deps={deps} stay={stay} code={chart} side={side} readings={readings} past={past} /> : null}
       {night.length ? (
         <>
-          <h4>{t("Latest night")}</h4>
+          <h4>{past ? t("Last night of this stay") : t("Eight Sleep results")}</h4>
           <ul className="h-air">
             {night.map((r) => (
               <Tile
                 key={r.code}
                 icon={ICONS[r.code]}
                 name={metricName(r.code, r.code)}
-                note={r.value === null ? undefined : t("Updated {time}", { time: fmt.stamp(r.at) })}
+                note={
+                  r.value !== null
+                    ? t("Updated {time}", { time: fmt.stamp(r.at) })
+                    : SCORES.has(r.code)
+                      ? t("Eight Sleep doesn’t send a score again when it’s the same as the night before.")
+                      : undefined
+                }
               >
                 {r.value === null ? <span className="h-air-none">{t("No new result")}</span> : <Value code={r.code} value={r.value} />}
               </Tile>

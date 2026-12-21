@@ -183,8 +183,8 @@ function FirstNight() {
       <h2>{t("Your first night report comes in the morning")}</h2>
       <p>{t("It will show how the room was overnight. With the Eight Sleep turned on, it also covers:")}</p>
       <ul>
-        <li>{t("How long and how well you slept")}</li>
-        <li>{t("Heart rate, HRV and breathing, compared with your usual after a week")}</li>
+        <li>{t("How long you were in bed and asleep")}</li>
+        <li>{t("Eight Sleep’s sleep scores")}</li>
         <li>{t("What in the room may have disturbed you, and what to change")}</li>
       </ul>
     </section>
@@ -359,7 +359,11 @@ export function StayBody({
               />
               {lastNight(view) ? null : <FirstNight />}
             </>
-          ) : null}
+          ) : (
+            <p className="h-note" role="status">
+              {t("Loading…")}
+            </p>
+          )}
         </div>
       </div>
       {room.readings.length ? (

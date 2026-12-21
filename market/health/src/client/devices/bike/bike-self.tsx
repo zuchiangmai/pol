@@ -1,13 +1,19 @@
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { riderOf, useCvd } from "../../board/cvd-data.ts";
 import type { Deps } from "../../deps.ts";
+import type { FitRide, RideFitness } from "../../lib/health/score/fitness/vo2max.ts";
 import { TopBar } from "../../parts.tsx";
+import { ageOf } from "../../profile.ts";
 import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
 import { DevicePhoto } from "../device-photo.tsx";
 import { AboutYouForm, useAboutYou } from "./bike-about.tsx";
 import { type BikeCheck, type BikeSample, type BikeSession, type BikeState, HR_WARN_MS, readinessOf } from "./bike-flow.ts";
-import { bikePage } from "./bike-model.ts";
+import { bikePage, ENDED_SHOWN_MS } from "./bike-model.ts";
+import { HeartNotes, type Rider, vo2Text, whyText } from "./bike-vo2.tsx";
+import { type LiveVo2, liveVo2, record, type Trace, traceFor, WARM_MS } from "./live-vo2.ts";
+import { holdScreen, keepLive } from "./room-live.ts";
 import { type SpeedUnit, speedIn, speedLabel, speedUnitOf } from "./speed.ts";
 
 const t = domain("health");
@@ -22,6 +28,10 @@ const hintText = (h: string): string => {
       return t("The bike is offline for now. Please ask the staff.");
     case "not_ready":
       return t("The bike or the heart rate strap isn’t ready yet. Try again in a moment.");
+    case "releasing":
+      return t("The bike is resetting after the last ride. Try again in a few minutes.");
+    case "in_use":
+      return t("Someone is riding this bike. If it’s you on another phone, you can continue here.");
     default:
       return t("Connecting to the bike…");
   }
@@ -37,6 +47,8 @@ const reasonText = (r: string | null): string => {
       return t("The test reached 2 hours and ended.");
     case "no_hr":
       return t("No heart rate for 60 seconds, so the test ended.");
+    case "desk":
+      return t("The desk ended this ride.");
     default:
       return t("The test has ended.");
   }
@@ -54,6 +66,8 @@ const failText = (code: string): string => {
       return t("Can’t find this device.");
     case "denied":
       return t("Sign in first.");
+    case "busy":
+      return t("Someone else is using this bike. Try again when it’s free.");
     default:
       return t("Something went wrong. Try again.");
   }
@@ -103,6 +117,57 @@ function LiveFigures({ sample }: { sample: BikeSample | null }) {
   );
 }
 
+function liveTip(why: string, careful: boolean): string | null {
+  switch (why) {
+    case "steady":
+      return t("Hold a steady pace for 3 minutes to get an estimate.");
+    case "hard":
+      return t("Ease off a little and hold a steady pace for 3 minutes.");
+    case "easy":
+      return careful ? t("Keep riding at a comfortable pace.") : t("If you feel well, ride a little harder and hold it for 3 minutes.");
+    case "vary":
+      return careful
+        ? t("Keep riding at a comfortable pace.")
+        : t("If you feel well, hold an easy pace and then a moderate one, 3 minutes each.");
+    default:
+      return null;
+  }
+}
+
+function LiveEstimate({ live, left, rider }: { live: LiveVo2 | null; left: number; rider: Rider }) {
+  if (left > 0 || !live)
+    return (
+      <section className="h-card h-vo2">
+        <h2>{t("VO2 max estimate")}</h2>
+        <p>{t("Warm up at an easy pace. The estimate starts in {time}.", { time: clockOf(Math.max(0, left)) })}</p>
+      </section>
+    );
+  const r = live.result;
+  const tip = r.ok ? null : liveTip(r.why, rider.careful);
+  return (
+    <section className="h-card h-vo2">
+      <h2>{t("VO2 max estimate so far")}</h2>
+      <span className="h-tag">{t("Estimate, for reference only")}</span>
+      {r.ok ? (
+        <>
+          <p className="h-vo2-v">
+            <b>{vo2Text(r.value)}</b> mL/kg/min {r.rough ? <span className="h-tag">{t("Rough estimate")}</span> : null}
+          </p>
+          <HeartNotes bpMed={rider.bpMed} pregnant={rider.pregnant} />
+          <p className="h-note">{t("It updates as you ride. The ride report gives the final value.")}</p>
+        </>
+      ) : (
+        <p>{tip ?? whyText(r.why)}</p>
+      )}
+      {live.partial ? (
+        <p className="h-note">
+          {t("This page opened after the ride started, so it counts from then. The ride report uses the whole ride.")}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
 export function BikeSelf({
   deps,
   device,
@@ -132,15 +197,17 @@ export function BikeSelf({
   const [checked, setChecked] = useState(false);
   const start = useRef<HTMLDivElement>(null);
 
+  const trace = useRef<Trace | null>(null);
   useEffect(
     () =>
-      deps.bikeLive(device, {
+      keepLive((on) => deps.bikeLive(device, on), {
         state: (s) => {
           setState(s);
           setConnected(true);
         },
         sample: (s) => {
           setSample(s);
+          if (trace.current) record(trace.current, s);
           if (s.hr !== null) setLastHr(deps.now());
         },
         connected: setConnected,
@@ -177,15 +244,64 @@ export function BikeSelf({
     return deps.bike.follow(device, { visible: deps.visible, onVisible: deps.onVisible, onResult });
   }, [watch, deps, device, onResult]);
 
-  const riding = mine?.state === "open";
+  const own = mine?.moved ? null : mine;
+  const riding = own?.state === "open";
   useEffect(() => {
     if (!riding) return;
     const id = setInterval(() => setNow(deps.now()), 1000);
     return () => clearInterval(id);
   }, [riding, deps]);
-
+  useEffect(() => (riding ? holdScreen() : undefined), [riding]);
+  const ride = riding && own ? own : null;
+  const rideId = ride?.id;
+  const rideFrom = ride?.from;
+  useEffect(() => {
+    trace.current = rideId !== undefined && rideFrom !== undefined ? traceFor(rideId, rideFrom) : null;
+  }, [rideId, rideFrom]);
+  const { view, failed, reload } = useCvd(deps, 0, riding, false);
+  useEffect(() => {
+    if (!riding || !failed) return;
+    const id = setTimeout(reload, 10_000);
+    return () => clearTimeout(id);
+  }, [riding, failed, reload]);
+  const rider = useMemo(() => (view ? riderOf(view) : null), [view]);
+  const [fit, setFit] = useState<{ rides: FitRide[]; base: Pick<RideFitness, "kg" | "rest"> } | null>(null);
+  const [fitTry, setFitTry] = useState(0);
+  useEffect(() => {
+    if (!riding) return setFit(null);
+    void fitTry;
+    let on = true;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const at = deps.now();
+    void Promise.all([deps.db.rpc.fitRides({ now: at }), deps.db.rpc.fitBase({ now: at })]).then(
+      ([rides, base]) => on && setFit({ rides, base }),
+      () => {
+        if (on) retry = setTimeout(() => setFitTry((n) => n + 1), 10_000);
+      },
+    );
+    return () => {
+      on = false;
+      clearTimeout(retry);
+    };
+  }, [riding, deps, fitTry]);
+  const left = ride ? WARM_MS - (now - ride.from) : WARM_MS;
+  const warm = left > 0;
+  const step = Math.floor(now / 5000);
+  const live = useMemo(() => {
+    void step;
+    const tr = trace.current;
+    if (warm || !tr || !fit || !rider) return null;
+    return liveVo2(tr, fit.base, fit.rides, rider.birth ? ageOf(rider.birth, tr.from) : null);
+  }, [fit, rider, step, warm]);
   const page = bikePage(
-    { readiness: connected ? readinessOf(state, sample) : "waiting", mine, lastHr, refused, unsaved, now: riding ? now : deps.now() },
+    {
+      readiness: !connected || !checked ? "waiting" : state?.state === "in_use" && !own ? "in_use" : readinessOf(state, sample),
+      mine: own,
+      lastHr,
+      refused,
+      unsaved,
+      now: riding ? now : deps.now(),
+    },
     HR_WARN_MS,
   );
   const asks = !!need && (need.birth || need.weight);
@@ -231,6 +347,16 @@ export function BikeSelf({
       {name === DEVICE_MODEL.bike ? null : <p className="h-dev">{name}</p>}
       <DevicePhoto kind="bike" />
       <LiveFigures sample={connected ? sample : null} />
+      {mine?.moved && (mine.state === "open" || deps.now() - (mine.to ?? mine.from) < ENDED_SHOWN_MS) ? (
+        <div className="h-notice" role="status">
+          <p className="h-notice-t">
+            {mine.state === "open"
+              ? t("This ride continued on your other phone. End it there, or continue here.")
+              : t("This ride continued on your other phone, so its result is saved there.")}
+          </p>
+        </div>
+      ) : null}
+      {page.phase === "riding" && rider ? <LiveEstimate live={live} left={left} rider={rider} /> : null}
       {page.phase === "riding" ? (
         <section className="h-card h-bike-ride" aria-live="polite">
           <p className="h-bike-clock" role="timer">
@@ -247,7 +373,8 @@ export function BikeSelf({
             {pending ? t("Ending…") : t("End test")}
           </Button>
         </section>
-      ) : (
+      ) : null}
+      {page.phase === "riding" ? null : (
         <>
           {page.phase === "sorting" ? (
             <div className="h-notice h-wait" role="status">
@@ -278,7 +405,7 @@ export function BikeSelf({
               <p className="h-note">{reasonText(page.reason)}</p>
             </div>
           ) : null}
-          {page.hint ? <p className="h-notice-t">{hintText(page.hint)}</p> : null}
+          {page.hint && !(page.hint === "in_use" && mine?.moved) ? <p className="h-notice-t">{hintText(page.hint)}</p> : null}
           {err ? <p className="h-notice-t">{failText(err)}</p> : null}
           {!page.hint && !err && page.phase === "idle" && need && !asks ? (
             <p className="h-note">{t("The bike and the strap are ready. You can start.")}</p>
@@ -302,6 +429,11 @@ export function BikeSelf({
               >
                 {pending ? t("Starting…") : need ? t("Start test") : t("Loading…")}
               </Button>
+              {page.hint === "in_use" && page.phase === "idle" ? (
+                <Button variant="secondary" disabled={pending || !need || asks} onClick={() => void begin()}>
+                  {t("Continue my ride")}
+                </Button>
+              ) : null}
             </div>
           )}
         </>

@@ -68,6 +68,10 @@ export function rideFitness(db: Db, r: Ride): RideFitness {
   return { ...base, kg: weightNear(db, r.start_ms), rest: restBefore(db, r.start_ms) };
 }
 
+export function fitBase(db: Db, at: number): Pick<RideFitness, "kg" | "rest"> {
+  return { kg: weightNear(db, at), rest: restBefore(db, at) };
+}
+
 export function fitRides(db: Db, now: number): FitRide[] {
   return db
     .all<{ source_id: number; start_ms: number; end_ms: number }>(

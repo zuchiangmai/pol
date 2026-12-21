@@ -39,6 +39,15 @@ export interface RoomStay {
   name: string;
   from?: number;
 }
+export interface BikeLine {
+  id: string;
+  name: string;
+  state: "available" | "in_use" | "unavailable";
+  detail: string | null;
+  since: number | null;
+  open?: { from: number; mode: "free" | "ramp" | null };
+  stuck?: true;
+}
 export interface Who {
   uid: string;
   history: { device: string; day: string }[];
@@ -148,6 +157,28 @@ function parseStays(x: unknown): RoomStay[] | null {
       : null,
   );
 }
+const BIKE_STATES = ["available", "in_use", "unavailable"] as const;
+const bikeState = (x: unknown): BikeLine["state"] | null => BIKE_STATES.find((s) => s === x) ?? null;
+function bikeLine(b: unknown): BikeLine | null {
+  if (!isObj(b) || !str(b.id) || !str(b.name)) return null;
+  const state = bikeState(b.state);
+  if (!state) return null;
+  const o =
+    isObj(b.open) && num(b.open.from)
+      ? { from: b.open.from, mode: b.open.mode === "ramp" ? ("ramp" as const) : b.open.mode === "free" ? ("free" as const) : null }
+      : null;
+  return {
+    id: b.id,
+    name: b.name,
+    state,
+    detail: str(b.detail) ? b.detail : null,
+    since: num(b.since) ? b.since : null,
+    ...(o ? { open: o } : {}),
+    ...(b.release_failed === true ? { stuck: true as const } : {}),
+  };
+}
+const parseBikes = (x: unknown): BikeLine[] | null =>
+  isObj(x) && Array.isArray(x.bikes) ? x.bikes.map(bikeLine).filter((b): b is BikeLine => b !== null) : null;
 const parseRelease = (x: unknown): { room: string; to: number } | null =>
   isObj(x) && str(x.room) && num(x.to) ? { room: x.room, to: x.to } : null;
 function parseWho(x: unknown): Who | null {
@@ -165,6 +196,7 @@ function parseStaff(x: unknown): Staff | null {
   return admins && staff ? { admins, staff } : null;
 }
 const attOf = (x: unknown): { att: string } | null => (isObj(x) && str(x.att) ? { att: x.att } : null);
+const loose = (x: unknown): Record<string, never> | null => (isObj(x) ? {} : null);
 const empty = (x: unknown): Record<string, never> | null => (isObj(x) && !Object.keys(x).length ? {} : null);
 
 export interface Retry {
@@ -175,6 +207,9 @@ interface Desk {
   who(qr: string, o?: Retry): Promise<Result<Who>>;
   board(): Promise<Result<Board>>;
   stays(): Promise<Result<RoomStay[]>>;
+  bikes(): Promise<Result<BikeLine[]>>;
+  bikeEnd(device: string, from: number, o?: Retry): Promise<Result<Record<string, never>>>;
+  bikeClear(device: string, o?: Retry): Promise<Result<Record<string, never>>>;
   release(room: string, from: number, o?: Retry): Promise<Result<{ room: string; to: number }>>;
   start(qr: string, target: { device: string } | { room: string; until: number }, o?: Retry): Promise<Result<Session>>;
   stop(session: string, o?: Retry): Promise<Result<Record<string, never>>>;
@@ -228,6 +263,9 @@ export function createDesk(sign: Sign, net: Net): Desk {
     who: (qr, o) => op(parseWho, { op: "who", qr }, o),
     board: () => op(parseBoard, { op: "board" }),
     stays: () => op(parseStays, { op: "stays" }),
+    bikes: () => op(parseBikes, { op: "bikes" }),
+    bikeEnd: (device, from, o) => op(loose, { op: "bike_end", device, from }, o),
+    bikeClear: (device, o) => op(loose, { op: "bike_clear", device }, o),
     release: (room, from, o) => op(parseRelease, { op: "release", room, from }, o),
     start: (qr, target, o) => op(session, { op: "start", qr, ...target }, o),
     stop: (s, o) => op(empty, { op: "stop", session: s }, o),

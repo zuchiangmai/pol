@@ -7412,9 +7412,6 @@
       "s": "Eight Sleep recorded"
     },
     {
-      "s": "This may still change until about an hour after you get up."
-    },
-    {
       "s": "What stood out"
     },
     {
@@ -7436,9 +7433,6 @@
       "s": "There’s no sleep record for this night, so this covers 22:00–07:00."
     },
     {
-      "s": "There’s no sleep record for this night, so this covers 22:00–07:00. Turn on the Eight Sleep to see sleep and heart rate here too."
-    },
-    {
       "s": "The whole night"
     },
     {
@@ -7458,9 +7452,6 @@
     },
     {
       "s": "Sleep and notes cover the last {n, number} nights."
-    },
-    {
-      "s": "Averages. Touch the chart to see a moment."
     },
     {
       "s": "Shaded: the longest time the air was out of range"
@@ -7605,12 +7596,6 @@
     },
     {
       "s": "It will show how the room was overnight. With the Eight Sleep turned on, it also covers:"
-    },
-    {
-      "s": "How long and how well you slept"
-    },
-    {
-      "s": "Heart rate, HRV and breathing, compared with your usual after a week"
     },
     {
       "s": "What in the room may have disturbed you, and what to change"
@@ -7863,6 +7848,99 @@
     },
     {
       "s": "In studies these readings are linked with heart health, but they aren’t used in the risk estimate. Watch estimates of VO2 max can be far off for one person."
+    },
+    {
+      "s": "Hold a steady pace for 3 minutes to get an estimate."
+    },
+    {
+      "s": "Ease off a little and hold a steady pace for 3 minutes."
+    },
+    {
+      "s": "Keep riding at a comfortable pace."
+    },
+    {
+      "s": "If you feel well, ride a little harder and hold it for 3 minutes."
+    },
+    {
+      "s": "If you feel well, hold an easy pace and then a moderate one, 3 minutes each."
+    },
+    {
+      "s": "Warm up at an easy pace. The estimate starts in {time}."
+    },
+    {
+      "s": "VO2 max estimate so far"
+    },
+    {
+      "s": "It updates as you ride. The ride report gives the final value."
+    },
+    {
+      "s": "This page opened after the ride started, so it counts from then. The ride report uses the whole ride."
+    },
+    {
+      "s": "Eight Sleep lost its connection for part of this night. Time in bed may be incomplete, so no efficiency is shown."
+    },
+    {
+      "s": "Eight Sleep notices you leaving bed 10–30 minutes late, so efficiency can read a little low."
+    },
+    {
+      "s": "The stay ended before Eight Sleep finished this night’s result, so the sleep time may be too low."
+    },
+    {
+      "s": "This may still change until Eight Sleep sends the night’s result, usually within an hour of getting up."
+    },
+    {
+      "s": "There’s no sleep record for this night, so this covers 22:00–07:00. Turn on the Eight Sleep to see your sleep here too."
+    },
+    {
+      "s": "How long you were in bed and asleep"
+    },
+    {
+      "s": "Eight Sleep’s sleep scores"
+    },
+    {
+      "s": "Since {time}. Eight Sleep can take up to 30 minutes to notice a change."
+    },
+    {
+      "s": "Last night of this stay"
+    },
+    {
+      "s": "Eight Sleep results"
+    },
+    {
+      "s": "Eight Sleep doesn’t send a score again when it’s the same as the night before."
+    },
+    {
+      "s": "Eight Sleep can take up to 30 minutes to notice a change."
+    },
+    {
+      "s": "Averages. Point at or touch the chart to see a moment."
+    },
+    {
+      "s": "Estimate, for reference only"
+    },
+    {
+      "s": "Someone else is using this bike. Try again when it’s free."
+    },
+    {
+      "s": "Ride target power, per second"
+    },
+    {
+      "s": "The desk ended this ride."
+    },
+    {
+      "s": "Someone is riding this bike. If it’s you on another phone, you can continue here."
+    },
+    {
+      "s": "Continue my ride"
+    },
+    {
+      "s": "This ride continued on your other phone, so its result is saved there."
+    },
+    {
+      "s": "This ride continued on your other phone. End it there, or continue here."
+    },
+    {
+      "s": "The bike is resetting after the last ride. Try again in a few minutes."
     }
   ],
   "hall": [
@@ -10552,6 +10630,66 @@
     },
     {
       "s": "This room has changed since the page last updated. Check it again before releasing it."
+    },
+    {
+      "s": "The gateway can’t reach the bike. Check that it’s plugged in."
+    },
+    {
+      "s": "The resistance didn’t reset. Check that the pedals turn freely."
+    },
+    {
+      "s": "The resistance didn’t reset. Ask an admin to check the bike."
+    },
+    {
+      "s": "Max test"
+    },
+    {
+      "s": "Free ride"
+    },
+    {
+      "s": "In use since {time}"
+    },
+    {
+      "s": "{bike} is available again."
+    },
+    {
+      "s": "Bikes"
+    },
+    {
+      "s": "End the ride on {bike}"
+    },
+    {
+      "s": "Mark Available"
+    },
+    {
+      "s": "End the ride on {bike}?"
+    },
+    {
+      "s": "Mark {bike} available?"
+    },
+    {
+      "s": "Only do this after checking that the pedals turn freely with no resistance. Anyone can then start a ride on this bike."
+    },
+    {
+      "s": "End Ride"
+    },
+    {
+      "s": "This bike has changed since the page last updated. Check it again."
+    },
+    {
+      "s": "The bike gateway is offline."
+    },
+    {
+      "s": "Resetting after a ride. Available again in a few minutes."
+    },
+    {
+      "s": "The ride on {bike} has ended. The bike is available again once its resistance resets."
+    },
+    {
+      "s": "Mark Available: {bike}"
+    },
+    {
+      "s": "Check on the rider first. The ride ends now and the resistance drops to a low level. The rider keeps the data recorded so far. The bike is available again once its resistance resets."
     }
   ],
   "live": [

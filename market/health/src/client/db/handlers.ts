@@ -71,7 +71,7 @@ import {
 } from "../lib/health/db/ocr.ts";
 import { initDb, pragmas } from "../lib/health/db/open.ts";
 import { confirmReview, lookupAlias } from "../lib/health/db/review.ts";
-import { fitRides, rideFitness } from "../lib/health/db/ride-fitness.ts";
+import { fitBase, fitRides, rideFitness } from "../lib/health/db/ride-fitness.ts";
 import { importRoom, type RoomImport, roomFirst, roomLatest, roomSeries, roomStays, setRoomFirst } from "../lib/health/db/room.ts";
 import { type RoomReport, type RoomReportArgs, roomReport } from "../lib/health/db/room-report.ts";
 import { getSettings, type SettingValue, setSetting } from "../lib/health/db/setting.ts";
@@ -100,7 +100,7 @@ import { seedMetrics } from "../lib/health/metrics/catalog.ts";
 import { allowedUnits } from "../lib/health/metrics/units.ts";
 import { sameUnit } from "../lib/health/ocr/unit.ts";
 import { type LibFound, type Manifest, parseCatalog, parseManifest, sourceOf } from "../lib/health/packs.ts";
-import type { FitRide } from "../lib/health/score/fitness/vo2max.ts";
+import type { FitRide, RideFitness } from "../lib/health/score/fitness/vo2max.ts";
 import type { Night } from "../lib/health/score/sleep/night.ts";
 import type { Summary } from "../lib/health/score/sleep/summary.ts";
 
@@ -432,6 +432,10 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
 
     fitRides(a: { now: number }): FitRide[] {
       return fitRides(db, a.now);
+    },
+
+    fitBase(a: { now: number }): Pick<RideFitness, "kg" | "rest"> {
+      return fitBase(db, a.now);
     },
 
     bikeRides(): BikeRide[] {

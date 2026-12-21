@@ -19,7 +19,7 @@ export const vo2Text = (v: number): string => fmt.number(v, { maximumFractionDig
 export const rideVo2 = (ride: BikeRide, rides: readonly BikeRide[], rider: Rider): Vo2Result =>
   vo2Of(ride, rides, rider.birth ? ageOf(rider.birth, ride.start_ms) : null);
 
-const whyText = (why: Vo2Why): string => {
+export const whyText = (why: Vo2Why): string => {
   switch (why) {
     case "birth":
       return t("Add your birth month to see an estimate.");
@@ -89,6 +89,7 @@ export function RideVo2({ result, rider, recent, go }: { result: Vo2Result; ride
   return (
     <section className="h-card h-vo2" aria-labelledby={`${id}-h`}>
       <h2 id={`${id}-h`}>{t("VO2 max estimate")}</h2>
+      <span className="h-tag">{t("Estimate, for reference only")}</span>
       {r.ok ? (
         <>
           <p className="h-vo2-v">

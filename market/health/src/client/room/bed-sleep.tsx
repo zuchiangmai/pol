@@ -83,6 +83,7 @@ export function BedSleep({ bed }: { bed: BedNights }) {
                   day: n.day,
                   asleep: n.asleepMs === null ? null : n.asleepMs / 60_000,
                   bed: n.bedMs / 60_000,
+                  efficiency: n.efficiency,
                 }))}
                 days={days}
                 goal={null}

@@ -23,6 +23,7 @@ export function failText(t: T, code: string, context = ""): string {
     case "gone":
       if (context === "release") return t("This room has changed since the page last updated. Check it again before releasing it.");
       if (context === "claim") return t("Already claimed or expired.");
+      if (context === "bike") return t("This bike has changed since the page last updated. Check it again.");
       return t("This has ended or doesn’t exist.");
     case "toobig":
       return t("This result is too large to submit.");
