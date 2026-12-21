@@ -758,7 +758,9 @@ async function setupPrivateWorkshop(missingTail = false) {
   for (const index of [32, 156, 267]) segs[index] = { t: index * 2500, d: 2400, sp: "", text: "…" };
   if (missingTail) {
     segs.splice(240);
-    segs[239]!.d = 2500;
+    segs[32] = { t: 80_000, d: 1000, sp: "", text: "…" };
+    segs[33] = { t: 81_000, d: 3950, sp: "1", text: "Workshop example 33" };
+    segs[239] = { t: 597_500, d: 2500, sp: "1", text: "Workshop example 239" };
   }
   const tr = writeRawBlob(dir, transcriptBytes({ segs }));
   const audio = writeRawBlob(dir, SAMPLE_M4A);
@@ -993,7 +995,7 @@ test("a private draft repairs a missing ending without paying again for isolated
   expect(JSON.parse(manual?.material ?? "{}")).toMatchObject({
     repair: true,
     unverifiedGaps: [
-      { startMs: 80000, endMs: 82500 },
+      { startMs: 80000, endMs: 81000 },
       { startMs: 390000, endMs: 392500 },
     ],
   });
@@ -1017,6 +1019,7 @@ test("a private draft repairs a missing ending without paying again for isolated
   await runner.drain();
   expect(transcribeAudio).toHaveBeenCalledTimes(1);
   const speech = new TextDecoder().decode(attachments.readFile(job.id, "inputs/recording.txt"));
+  expect(speech).toContain("[1:21] 1 · Workshop example 33");
   expect(speech).toContain("Workshop example 239");
   expect(speech).toContain("Closing example 9");
   expect(speech).not.toContain("…");

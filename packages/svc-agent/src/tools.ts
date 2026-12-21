@@ -2535,8 +2535,15 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         if (active) return active;
         const prepare = async () => {
           const raw = source.transcript ? await readAuthorizedHostBlob(ctx, source.transcript) : undefined;
-          await prepareRecapRecording(source, activeAttachments, ctx.jobId, transcribe, raw ? readTranscript(raw)?.segs : undefined, raw);
-          const result = recordingFile(activeAttachments, ctx.jobId);
+          const breaks = await prepareRecapRecording(
+            source,
+            activeAttachments,
+            ctx.jobId,
+            transcribe,
+            raw ? readTranscript(raw)?.segs : undefined,
+            raw,
+          );
+          const result = recordingFile(activeAttachments, ctx.jobId, breaks);
           if (!result) throw new Error("No speech was found in this recording.");
           await stageBinaryToWorkspace(ctx, result.file.path, result.file.bytes);
           return result.receipt;
