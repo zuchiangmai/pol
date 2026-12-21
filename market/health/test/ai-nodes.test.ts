@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ChannelError, firstModel, nodesFor } from "../src/client/lib/ai/channel.ts";
+import { ChannelError, firstModel, nodesFor, servedModel } from "../src/client/lib/ai/channel.ts";
 import { PHALA } from "../src/client/lib/ai/trust.ts";
 
 const NOW = Date.UTC(2026, 11, 3);
@@ -142,12 +142,32 @@ describe("why a model has no verified node", () => {
   });
 
   it("lists the models in the order they are tried, the uncensored one first", () => {
-    expect(PHALA.models).toEqual(["phala/deepseek-v4.1-flash-1017-uncensored", "deepseek/deepseek-v4.1-flash-1017"]);
+    expect(PHALA.models).toEqual(["phala/deepseek-flash-uncensored-latest", "deepseek/deepseek-flash-latest"]);
+  });
+
+  it("pins each latest alias to the versioned model whose node sessions are listed and verified", () => {
+    expect(PHALA.models.map(servedModel)).toEqual(["phala/deepseek-v4.1-flash-1214-uncensored", "deepseek/deepseek-v4.1-flash-1214"]);
+    expect(servedModel("deepseek/deepseek-v4.1-flash-1214")).toBe("deepseek/deepseek-v4.1-flash-1214");
+    expect(servedModel("constructor")).toBe("constructor");
   });
 });
 
 describe("choosing the model", () => {
   const pinned = [{ id: "n", endpoint: "https://n.example", expiresAt: NOW + 3_600_000, checks: [] }];
+  it("lists, verifies and names the versioned model behind each latest alias", async () => {
+    const asked: string[] = [];
+    const got = await firstModel(
+      PHALA.models,
+      async (m) => {
+        asked.push(m);
+        return { pinned, refused: [], why: "" };
+      },
+      () => {},
+    );
+    expect(asked).toEqual(["phala/deepseek-v4.1-flash-1214-uncensored"]);
+    expect(got.model).toBe("phala/deepseek-v4.1-flash-1214-uncensored");
+  });
+
   it("passes over a model whose nodes can't be reached and takes the next", async () => {
     const got = await firstModel(
       ["a", "b"],

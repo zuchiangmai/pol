@@ -27,7 +27,7 @@ export const aiPrivacy = (): string[] => [
     "Because of a limit of the web version, GPU evidence is currently passed to NVIDIA for checking through the PhysiMind backend, so PhysiMind can see your IP address (but cannot link it to any other data).",
   ),
   t(
-    "Verifying the end-to-end encryption also contacts Intel's certificate service and Base chain nodes from time to time, and they can see your IP too.",
+    "Verifying the end-to-end encryption also contacts Intel's certificate service and Ethereum chain nodes from time to time, and they can see your IP too.",
   ),
   t("PhysiMind's servers cannot see reports, questions or answers."),
 ];

@@ -59,7 +59,7 @@ it("fills four stages as their checks pass and keeps every check in a log under 
   const log = () => [...box.querySelectorAll(".h-seal-log li")].map((li) => li.getAttribute("data-s"));
   expect(log()).toEqual(["info", "pass", "pass", "info", "skip", "info", "pass", "info", "run"]);
   expect([...box.querySelectorAll(".h-seal-stage")].map((li) => li.textContent)).toEqual([
-    "网关 Intel TDX · dstack KMS · Base",
+    "网关 Intel TDX · dstack KMS · Ethereum",
     "节点 Intel TDX · NVIDIA GPU CC",
     "加密 X25519 · AES-256-GCM · HKDF-SHA256",
     "回执 Ed25519 · JCS · SHA-256",
@@ -74,7 +74,7 @@ it("folded, it is one line that opens to every check, a model node check counted
   feed(STEPS);
   expect(box.querySelector("details summary")?.textContent).toContain("正在核对签名回执");
   const text = box.textContent ?? "";
-  expect(text).toContain("Intel TDX · dstack KMS · Base");
+  expect(text).toContain("Intel TDX · dstack KMS · Ethereum");
   expect(text).toContain("X25519 · AES-256-GCM");
   expect(text).toContain("1/2 个节点");
 });

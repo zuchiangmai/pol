@@ -28,10 +28,10 @@ describe("a service that can't be reached is a network failure, not a failed che
     expect(stageError("gateway", base, "x").code).toBe("network");
   });
 
-  it("Base RPC out of reach is reported as the network", () => {
+  it("Ethereum RPC out of reach is reported as the network", () => {
     const held = [
       { id: "id-5a", status: "pass" as const },
-      { id: "id-5d", status: "skip" as const, detail: "Base RPC unreachable" },
+      { id: "id-5d", status: "skip" as const, detail: "Ethereum RPC unreachable" },
     ];
     expect(stageError("custody", held, "x").code).toBe("network");
   });

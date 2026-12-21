@@ -6,7 +6,7 @@ import { nodesFor } from "../src/client/lib/ai/channel.ts";
 import { PHALA } from "../src/client/lib/ai/trust.ts";
 import { allowedOnChain, CHAIN_DOWN, measure } from "../src/client/lib/ai/upstream.ts";
 
-const APP = "39bf9b58f61c110aac2638534ac7d2b4c4834b50";
+const APP = "b8a4e3ed9324782a1327184c47049609ba4a6cd6";
 const OTHER = "2222222222222222222222222222222222222222";
 const COMPOSE = "4727f9daa8304c86a8280fecd003d26ce5458a23c72da2e23495b9242fd4ccd2";
 const sel = (sig: string) => bytesToHex(keccak_256(utf8ToBytes(sig))).slice(0, 8);

@@ -35,7 +35,7 @@ const GOT: Extracted = {
   turns: [],
 };
 const INFO: ChannelInfo = {
-  model: "phala/deepseek-v4.1-flash-1017-uncensored",
+  model: "phala/deepseek-v4.1-flash-1214-uncensored",
   at: NOW,
   notAfter: NOW + 3_600_000,
   composeHash: "e5",

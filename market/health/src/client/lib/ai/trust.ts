@@ -6,22 +6,28 @@ export interface Check {
   detail?: string;
 }
 
+const SERVED_BY: ReadonlyMap<string, string> = new Map([
+  ["phala/deepseek-flash-uncensored-latest", "phala/deepseek-v4.1-flash-1214-uncensored"],
+  ["deepseek/deepseek-flash-latest", "deepseek/deepseek-v4.1-flash-1214"],
+]);
+
 export const PHALA = {
   root: "https://inference.phala.com",
-  model: "deepseek/deepseek-v4.1-flash-1017",
-  models: ["phala/deepseek-v4.1-flash-1017-uncensored", "deepseek/deepseek-v4.1-flash-1017"],
-  kmsK256: "02a335aea3df11d46ae0a373d3f26fbd1d208572ecc87e630e618dac693b7af721",
+  model: "deepseek/deepseek-flash-latest",
+  models: ["phala/deepseek-flash-uncensored-latest", "deepseek/deepseek-flash-latest"],
+  servedBy: SERVED_BY,
+  kmsK256: "026f8ca0d039b0b110583a126420fbc738c5bea4870175a2247f8ea22044635bee",
   kmsCa:
-    "3059301306072a8648ce3d020106082a8648ce3d030107034200048bf84f52911056474c207cb50b4e8010d984f8975ea57b8f0c8b17502181c283e93a68a9864ad19f629508cc699f125be3871ec2e26ab0597e5bca4e29b7425f",
+    "3059301306072a8648ce3d020106082a8648ce3d03010703420004ea1c6e8bc884ba04d64ca8ffe6ceb7d9e23d8e85fb261f31e31dd60bde7a28181ce327c6989d3263a2ca9abbe81dfa218dd7027df22eab479176396b0f4c637e",
   appOwner: "0x1f2309c1856b73821919dc3fee40845703c87d4c",
-  rpcs: ["https://mainnet.base.org", "https://base-rpc.publicnode.com"],
+  rpcs: ["https://ethereum-rpc.publicnode.com", "https://eth.drpc.org"],
   reviewedGateway: ["e5b009c0d5c3dd7bb543d890b935463f49d892deadc6bda341c80ba9e1ae2e08"],
   upstreamKmsCa: [
     "3059301306072a8648ce3d020106082a8648ce3d03010703420004e8e325a477b0bf22800dc927a46c68638938d283fe73d1f9028eeac7028193f3470122193875f598b7addc503e534712ab437b4120776bbac32ddf8897f844ee",
     "3059301306072a8648ce3d020106082a8648ce3d03010703420004ea1c6e8bc884ba04d64ca8ffe6ceb7d9e23d8e85fb261f31e31dd60bde7a28181ce327c6989d3263a2ca9abbe81dfa218dd7027df22eab479176396b0f4c637e",
   ],
   upstreamRpcs: ["https://ethereum-rpc.publicnode.com", "https://eth.drpc.org"],
-  upstreamApps: ["0x39bf9b58f61c110aac2638534ac7d2b4c4834b50", "0x30758576b6a7a5eb9b749c2a8c4f7448a1a80121"],
+  upstreamApps: ["0xb8a4e3ed9324782a1327184c47049609ba4a6cd6"],
   upstreamOwner: "0x5a257d1c7a65a36ec5762a2dd493fe7c1aeead14",
   upstreamVerifier: "private-ai-verifier/phala-direct/v1",
   nrasProxy: `${HEALTH_BACKEND}/h/1/nras/gpu`,

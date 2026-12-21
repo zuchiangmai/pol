@@ -76,12 +76,16 @@ export async function custody(
 
   try {
     const app = `0x${appId}`;
-    const allowed = await ethCall(PHALA.rpcs, app, "allowedComposeHashes(bytes32)", strip(composeHash), fetchImpl);
+    const [allowed, ownerWord] = await Promise.all([
+      ethCall(PHALA.rpcs, app, "allowedComposeHashes(bytes32)", strip(composeHash), fetchImpl),
+      ethCall(PHALA.rpcs, app, "owner()", "", fetchImpl),
+    ]);
+    if (allowed.length !== 66 || ownerWord.length !== 66) throw new Error(`no app contract at ${app}`);
     add("id-5d", BigInt(allowed) === 1n, composeHash);
-    const owner = `0x${(await ethCall(PHALA.rpcs, app, "owner()", "", fetchImpl)).slice(26)}`;
+    const owner = `0x${ownerWord.slice(26)}`;
     add("id-5e", owner === PHALA.appOwner, owner);
   } catch (e) {
-    if (e instanceof Unreachable) out.push({ id: "id-5d", status: "skip", detail: `Base RPC unreachable: ${e.message}` });
+    if (e instanceof Unreachable) out.push({ id: "id-5d", status: "skip", detail: `Ethereum RPC unreachable: ${e.message}` });
     else add("id-5d", false, e instanceof Error ? e.message : String(e));
   }
   return out;
