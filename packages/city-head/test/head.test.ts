@@ -10,6 +10,7 @@ import {
   escapeHtml,
   fallbackHomeMarkdown,
   fallbackPreviewMarkdown,
+  feedScopeOf,
   fillPage,
   hasHead,
   headOf,
@@ -660,6 +661,15 @@ test("articleLangOf extracts valid BCP-47 ?article= tags and rejects malformed o
   expect(articleLangOf("/archive/b/work?article=123")).toBeUndefined();
   expect(articleLangOf("/archive/b/work?article=<script>")).toBeUndefined();
   expect(articleLangOf(null)).toBeUndefined();
+
+  expect(feedScopeOf("/@lin/feed.xml")).toBeUndefined();
+  expect(feedScopeOf("/@lin/feed.xml?utm_source=reader")).toBeUndefined();
+  expect(feedScopeOf("/@lin/feed.xml?scope=")).toBeUndefined();
+  expect(feedScopeOf("/@lin/feed.xml?scope=all")).toBe("all");
+  expect(feedScopeOf("/@lin/feed.xml?scope=articles#top")).toBe("articles");
+  expect(feedScopeOf("/@lin/feed.json?x=1&scope=articles")).toBe("articles");
+  expect(feedScopeOf("/@lin/feed.xml?scope=podcasts")).toBeNull();
+  expect(feedScopeOf(null)).toBeUndefined();
 });
 
 test("sitemapXml renders deduplicated entries with optional lastmod, keeps root first, and empties when unindexed", () => {
@@ -801,6 +811,73 @@ test("headOf emits Markdown and Atom alternate links on indexed pages and omits 
   });
   expect(unlistedHead.tags.join("\n")).not.toContain('type="text/markdown"');
   expect(unlistedHead.tags.join("\n")).not.toContain('type="application/atom+xml"');
+  expect(unlistedHead.tags.join("\n")).not.toContain('type="application/feed+json"');
+});
+
+test("headOf emits both Atom and JSON Feed auto-discovery links and scopes /@handle/articles feeds to ?scope=articles", () => {
+  const card: Card = { name: "Harbor Commons", tagline: "Open research city", about: "Civic commons." };
+  const cityHead = headOf(card, home, {
+    personal: false,
+    keepHomeTitle: true,
+    canonicalPath: "/",
+    markdownPath: "/index.md",
+    feedPath: "/feed.xml",
+    title: "Harbor Commons",
+    description: "Civic commons.",
+    article: false,
+  });
+  expect(cityHead.tags).toContain(`<link rel="alternate" type="application/atom+xml" href="${SITE}/feed.xml">`);
+  expect(cityHead.tags).toContain(`<link rel="alternate" type="application/feed+json" href="${SITE}/feed.json">`);
+
+  const profileHead = headOf(
+    card,
+    { ...home, path: "/@lin" },
+    {
+      author: "Lin",
+      canonicalPath: "/@lin",
+      markdownPath: "/@lin.md",
+      feedPath: "/@lin/feed.xml",
+      title: "Lin",
+      description: "Notes.",
+      article: false,
+    },
+  );
+  expect(profileHead.tags).toContain(`<link rel="alternate" type="application/atom+xml" href="${SITE}/@lin/feed.xml">`);
+  expect(profileHead.tags).toContain(`<link rel="alternate" type="application/feed+json" href="${SITE}/@lin/feed.json">`);
+
+  const articlesDirHead = headOf(
+    card,
+    { ...home, path: "/@lin/articles" },
+    {
+      author: "Lin",
+      canonicalPath: "/@lin/articles",
+      markdownPath: "/@lin/articles.md",
+      feedPath: "/@lin/feed.xml?scope=articles",
+      title: "Articles · Lin",
+      description: "Original articles by Lin.",
+      article: false,
+    },
+  );
+  expect(articlesDirHead.tags).toContain(`<link rel="alternate" type="application/atom+xml" href="${SITE}/@lin/feed.xml?scope=articles">`);
+  expect(articlesDirHead.tags).toContain(
+    `<link rel="alternate" type="application/feed+json" href="${SITE}/@lin/feed.json?scope=articles">`,
+  );
+
+  const articleHead = headOf(
+    card,
+    { ...home, path: "/@lin/articles/walking-home-7a3c812fd0" },
+    {
+      author: "Lin",
+      canonicalPath: "/@lin/articles/walking-home-7a3c812fd0",
+      markdownPath: "/@lin/articles/walking-home-7a3c812fd0.md",
+      feedPath: "/@lin/feed.xml?scope=articles",
+      title: "Walking Home",
+      description: "Evening walk.",
+      article: true,
+    },
+  );
+  expect(articleHead.tags).toContain(`<link rel="alternate" type="application/atom+xml" href="${SITE}/@lin/feed.xml?scope=articles">`);
+  expect(articleHead.tags).toContain(`<link rel="alternate" type="application/feed+json" href="${SITE}/@lin/feed.json?scope=articles">`);
 });
 
 test("fallback markdown, llms.txt, Atom 1.0, JSON Feed 1.1, and AgentMap v2 formatters escape untrusted content cleanly", () => {

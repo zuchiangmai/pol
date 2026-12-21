@@ -97,12 +97,14 @@ export interface PagePreview {
   readonly feedPath?: string;
 }
 
+export type FeedScope = "all" | "articles";
+
 declare module "cordis" {
   interface Events {
     "head/preview"(path: string, options?: { readonly lang?: string }): Promise<PagePreview | undefined>;
     "head/sitemap"(): Promise<readonly SitemapEntry[] | undefined>;
     "head/llms"(options?: { readonly full?: boolean; readonly handle?: string }): Promise<string | undefined>;
-    "head/feed"(options?: { readonly handle?: string }): Promise<FeedDocument | undefined>;
+    "head/feed"(options?: { readonly handle?: string; readonly scope?: FeedScope }): Promise<FeedDocument | undefined>;
     "head/agent-pages"(): Promise<readonly AgentMapPage[] | undefined>;
   }
 }
@@ -304,6 +306,26 @@ export function articleLangOf(uri: string | null): string | undefined {
   return lang !== null && BCP47_LANG.test(lang) ? lang : undefined;
 }
 
+export function feedScopeOf(uri: string | null): FeedScope | null | undefined {
+  if (uri === null || !/^\/[!-~]*$/.test(uri)) return undefined;
+  const queryAt = uri.indexOf("?");
+  if (queryAt === -1) return undefined;
+  const hashAt = uri.indexOf("#", queryAt + 1);
+  const rawQuery = hashAt === -1 ? uri.slice(queryAt + 1) : uri.slice(queryAt + 1, hashAt);
+  const scope = new URLSearchParams(rawQuery).get("scope");
+  if (scope === null || scope === "") return undefined;
+  if (scope === "all" || scope === "articles") return scope;
+  return null;
+}
+
+function feedJsonPathOf(feedXmlPath: string): string | undefined {
+  const queryAt = feedXmlPath.indexOf("?");
+  const pathname = queryAt === -1 ? feedXmlPath : feedXmlPath.slice(0, queryAt);
+  const search = queryAt === -1 ? "" : feedXmlPath.slice(queryAt);
+  if (!pathname.endsWith("/feed.xml")) return undefined;
+  return `${pathname.slice(0, -"/feed.xml".length)}/feed.json${search}`;
+}
+
 export function headOf(card: Card | undefined, place: Place, preview?: PagePreview): Head {
   const name = card?.name.trim() ?? "";
   const tagline = name === "" ? "" : (card?.tagline?.trim() ?? "");
@@ -318,7 +340,10 @@ export function headOf(card: Card | undefined, place: Place, preview?: PagePrevi
     tags.push(`<meta ${attr}="${key}" content="${escapeHtml(content)}">`);
   const defaultFeedPath = (p: PagePreview): string | undefined => {
     if (p.personal === false) return "/feed.xml";
-    const handle = /^\/@([^/?#]+)/.exec(p.canonicalPath ?? place.path ?? "")?.[1];
+    const target = p.canonicalPath ?? place.path ?? "";
+    const articlesMatch = /^\/@([^/?#]+)\/articles(?:\/|$|[?#])/.exec(target);
+    if (articlesMatch?.[1]) return `/@${articlesMatch[1].toLowerCase()}/feed.xml?scope=articles`;
+    const handle = /^\/@([^/?#]+)/.exec(target)?.[1];
     return handle ? `/@${handle.toLowerCase()}/feed.xml` : undefined;
   };
   const appendPreviewExtras = (p: PagePreview) => {
@@ -334,11 +359,19 @@ export function headOf(card: Card | undefined, place: Place, preview?: PagePrevi
         }
       }
     }
-    if (indexed && place.site && p.markdownPath?.startsWith("/")) {
-      tags.push(`<link rel="alternate" type="text/markdown" href="${escapeHtml(place.site + p.markdownPath)}">`);
-      const feedPath = p.feedPath ?? defaultFeedPath(p);
-      if (feedPath?.startsWith("/")) {
-        tags.push(`<link rel="alternate" type="application/atom+xml" href="${escapeHtml(place.site + feedPath)}">`);
+    if (indexed && place.site) {
+      if (p.markdownPath?.startsWith("/")) {
+        tags.push(`<link rel="alternate" type="text/markdown" href="${escapeHtml(place.site + p.markdownPath)}">`);
+      }
+      if (p.markdownPath?.startsWith("/") || p.feedPath?.startsWith("/")) {
+        const feedPath = p.feedPath ?? defaultFeedPath(p);
+        if (feedPath?.startsWith("/")) {
+          tags.push(`<link rel="alternate" type="application/atom+xml" href="${escapeHtml(place.site + feedPath)}">`);
+          const feedJsonPath = feedJsonPathOf(feedPath);
+          if (feedJsonPath?.startsWith("/")) {
+            tags.push(`<link rel="alternate" type="application/feed+json" href="${escapeHtml(place.site + feedJsonPath)}">`);
+          }
+        }
       }
     }
     if (place.site && p.jsonLd && p.jsonLd.length > 0) {

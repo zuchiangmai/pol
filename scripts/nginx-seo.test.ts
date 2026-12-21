@@ -295,6 +295,23 @@ test("creator machine files and Markdown twins route to pol-head/page with @miss
       expect(v02Podcast?.pattern, path).toBe("/");
     }
 
+    for (const scopedFeedRequest of ["/@lin/feed.xml?scope=articles", "/@lin/feed.json?scope=articles"]) {
+      const q = scopedFeedRequest.indexOf("?");
+      const uriOnly = scopedFeedRequest.slice(0, q);
+      const matched = resolveLocation(blocks, uriOnly);
+      expect(matched?.kind, `${path} ${scopedFeedRequest}`).toBe("regex");
+      expect(matched?.body, `${path} ${scopedFeedRequest}`).toContain("rewrite ^ /.well-known/pol-head/page? break;");
+      expect(matched?.body, `${path} ${scopedFeedRequest}`).toContain("proxy_set_header X-Original-URI $request_uri;");
+      expect(matched?.body, `${path} ${scopedFeedRequest}`).not.toContain("return 503;");
+    }
+
+    const nestedArticlesFeedXml = resolveLocation(blocks, "/@lin/articles/feed.xml");
+    if (path.endsWith(".inc")) {
+      expect(nestedArticlesFeedXml?.kind, path).toBe("regex");
+      expect(nestedArticlesFeedXml?.body, path).toContain("Retry-After 86400");
+      expect(nestedArticlesFeedXml?.body, path).toContain("return 503;");
+    }
+
     for (const uri of spaRoutes) {
       const matched = resolveLocation(blocks, uri);
       expect(matched?.kind, `${path} ${uri}`).toBe("prefix");

@@ -18,6 +18,7 @@ import {
   emptyCityFeed,
   fallbackHomeMarkdown,
   fallbackPreviewMarkdown,
+  feedScopeOf,
   fillPage,
   hasHead,
   headOf,
@@ -158,7 +159,9 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
               if (!indexed || !site) return problem(404, "not found");
               const handle = (creatorFeed[1] ?? "").toLowerCase();
               const format = creatorFeed[2];
-              const doc = handle ? await ctx.bail("head/feed", { handle }) : undefined;
+              const scope = feedScopeOf(rawUri);
+              if (scope === null) return problem(404, "not found");
+              const doc = handle ? await ctx.bail("head/feed", { handle, ...(scope ? { scope } : {}) }) : undefined;
               if (!doc) return problem(404, "not found");
               return format === "xml"
                 ? text(atomFeedXml(doc), "application/atom+xml; charset=utf-8", { "x-content-type-options": "nosniff" })

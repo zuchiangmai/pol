@@ -40,7 +40,7 @@ import {
   buildCreatorLlmsTxt,
   buildPublicAgentPages,
 } from "./aeo.ts";
-import { gardenPreview, type Preview, sitePath } from "./preview.ts";
+import { gardenPreview, type Picture, type Preview, sitePath } from "./preview.ts";
 import {
   buildPublicIndex,
   buildPublicSitemapEntries,
@@ -401,7 +401,10 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
   });
 
   ctx.on("records/kept", (header) => {
-    if (header.to === city() && isPublicPreviewRecordType(header.type)) publicIndex = undefined;
+    if (header.to === city() && isPublicPreviewRecordType(header.type)) {
+      publicIndex = undefined;
+      creatorSiteMetaCache.clear();
+    }
     if ((header.type === NAME_TYPE || header.type === SITE_TYPE || header.type === LINK_TYPE) && header.by === city()) reading = undefined;
     if ((header.type === INVITE_TYPE || header.type === ROLE_TYPE || header.type.startsWith("seat/")) && header.to === city())
       seated = undefined;
@@ -555,9 +558,6 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     return items.map(({ key, slug, title, text }) => ({ key, ...(slug ? { slug } : {}), title, text }));
   };
 
-  const gardenPagesOf = (did: string, index?: Record<string, unknown>): readonly { readonly title: string; readonly text: string }[] =>
-    gardenPageEntriesOf(did, index).map(({ title, text }) => ({ title, text }));
-
   const resolveGardenSite = (did: string): GardenSiteRouteInfo | undefined => {
     const canonical = resolvePersonDid(did);
     if (leftAt(canonical) !== undefined) return undefined;
@@ -657,13 +657,75 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       await blob.file.close();
     }
   };
+  const MAX_CREATOR_META_CACHE_ITEMS = 256;
+  interface CachedCreatorSiteMeta {
+    readonly key: string;
+    readonly authorName: string;
+    readonly bio: string;
+    readonly iconPath?: string;
+    readonly image?: Picture;
+    readonly icon?: Picture;
+    readonly sameAs: readonly string[];
+  }
+  const creatorSiteMetaCache = new Map<string, CachedCreatorSiteMeta>();
   const manuscriptCache: ManuscriptCache = new Map();
   let publicIndex: PublicIndex | undefined;
+  let publicIndexChainHead: string | undefined;
   const readPublicIndex = () => {
     const c = city();
     if (c === undefined) return undefined;
-    if (!publicIndex) publicIndex = buildPublicIndex(storage, c, ctx.cities.state(c), ctx.cities.terms(c), { resolveGardenSite });
+    const currentHead = ctx.cities.chain(c).chain.at(-1)?.cid.toString();
+    if (!publicIndex || publicIndexChainHead !== currentHead) {
+      publicIndexChainHead = currentHead;
+      publicIndex = buildPublicIndex(storage, c, ctx.cities.state(c), ctx.cities.terms(c), { resolveGardenSite });
+    }
     return publicIndex;
+  };
+  const resolveCreatorSiteMeta = async (
+    who: string,
+    did: string,
+    siteEntry: { readonly body: Record<string, unknown>; readonly at?: number },
+    cardEntry: { readonly body: Record<string, unknown>; readonly at?: number } | undefined,
+  ): Promise<CachedCreatorSiteMeta | undefined> => {
+    const index = siteEntry.body;
+    const card = cardEntry?.body;
+    const currentSite = ctx.cities.site();
+    const key = `${who}|${did}|${siteEntry.at ?? 0}|${cardEntry?.at ?? 0}|${currentSite ?? ""}`;
+    const hit = creatorSiteMetaCache.get(who);
+    if (hit && hit.key === key) {
+      creatorSiteMetaCache.delete(who);
+      creatorSiteMetaCache.set(who, hit);
+      return hit;
+    }
+    const rootPreview = await gardenPreview(who, "/", index, card, currentSite, readPreviewFile);
+    if (!rootPreview) return undefined;
+    const snap = isMap(index.coverSnap) ? index.coverSnap : undefined;
+    const authorName =
+      rootPreview.page.author ||
+      (typeof card?.name === "string" && card.name.trim() ? card.name.trim() : "") ||
+      (typeof snap?.headline === "string" && snap?.headline.trim() ? snap.headline.trim() : "") ||
+      rootPreview.page.title ||
+      `@${who}`;
+    const bio =
+      rootPreview.page.description ||
+      (typeof card?.bio === "string" && card.bio.trim() ? card.bio.trim() : "") ||
+      (typeof snap?.subline === "string" && snap?.subline.trim() ? snap.subline.trim() : "");
+    const iconPath = rootPreview.page.icon?.href ?? rootPreview.page.image?.path;
+    const entry: CachedCreatorSiteMeta = {
+      key,
+      authorName,
+      bio,
+      ...(iconPath ? { iconPath } : {}),
+      ...(rootPreview.image ? { image: rootPreview.image } : {}),
+      ...(rootPreview.icon ? { icon: rootPreview.icon } : {}),
+      sameAs: rootPreview.sameAs ?? [],
+    };
+    if (creatorSiteMetaCache.size >= MAX_CREATOR_META_CACHE_ITEMS) {
+      const oldest = creatorSiteMetaCache.keys().next().value;
+      if (oldest !== undefined) creatorSiteMetaCache.delete(oldest);
+    }
+    creatorSiteMetaCache.set(who, entry);
+    return entry;
   };
   const readBlobBytes = async (cid: Cid, limit: number): Promise<Uint8Array | undefined> => {
     const blob = await ctx.records.openBlob(cid);
@@ -682,11 +744,13 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       if (!NAME.test(who) || parts.length > 24 || path.length > 2048 || /%(?:2e|2f|5c)|\\|\/\.\.?(?:\/|$)/i.test(path)) return undefined;
       const did = holder(who);
       if (!did) return undefined;
-      const index = siteRecord(did, "site");
-      if (!index || index.off === true || (index.kind !== "static" && index.kind !== "garden")) return undefined;
+      const siteEntry = siteRecordEntry(did, "site");
+      const index = siteEntry?.body;
+      if (!siteEntry || !index || index.off === true || (index.kind !== "static" && index.kind !== "garden")) return undefined;
       const decodedParts = parts.filter(Boolean).map(decodeURIComponent);
       const subpath = decodedParts.length === 0 ? "/" : `/${decodedParts.join("/")}`;
-      const card = siteRecord(did, "card");
+      const cardEntry = siteRecordEntry(did, "card");
+      const card = cardEntry?.body;
       const pubIdx = readPublicIndex();
       const canonicalDid = resolvePersonDid(did);
       const staticFiles = index.kind === "static" && isMap(index.files) ? index.files : undefined;
@@ -698,8 +762,11 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
           : undefined;
 
       if (subpath === "/" || staticLeaf !== undefined || nativeSubpage !== undefined) {
+        const cityCtx = subpath === "/" ? seoCityContext() : undefined;
         const creditedWorks =
-          subpath === "/" && pubIdx ? await creditedWorksForDids(pubIdx, equivalentDidsOf(did), readBlobBytes, manuscriptCache) : [];
+          subpath === "/" && pubIdx
+            ? await creditedWorksForDids(pubIdx, equivalentDidsOf(did), readBlobBytes, manuscriptCache, cityCtx)
+            : [];
         const gardenPages = index.kind === "garden" && subpath === "/" ? nativeEntries.map(({ title, text }) => ({ title, text })) : [];
         return await gardenPreview(who, subpath, index, card, ctx.cities.site(), readPreviewFile, {
           creditedWorks,
@@ -714,24 +781,14 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
         const slug = decodedParts[1];
         const siteRoute = resolveGardenSite(did);
         if (!canServeGardenArticlePath(siteRoute, slug)) return undefined;
-        const rootPreview = await gardenPreview(who, "/", index, card, ctx.cities.site(), readPreviewFile);
-        const snap = isMap(index.coverSnap) ? index.coverSnap : undefined;
-        const authorName =
-          rootPreview?.page.author ||
-          (typeof card?.name === "string" && card.name.trim() ? card.name.trim() : "") ||
-          (typeof snap?.headline === "string" && snap.headline.trim() ? snap.headline.trim() : "") ||
-          `@${who}`;
-        const siteDescription =
-          rootPreview?.page.description ||
-          (typeof card?.bio === "string" && card.bio.trim() ? card.bio.trim() : "") ||
-          (typeof snap?.subline === "string" && snap.subline.trim() ? snap.subline.trim() : "");
+        const siteMeta = await resolveCreatorSiteMeta(who, did, siteEntry, cardEntry);
         return await gardenPublicationRoutePreview(pubIdx, readBlobBytes, {
           handle: who,
           ownerDids: equivalentDidsOf(did),
-          authorName,
-          siteDescription,
-          ...(rootPreview?.image ? { siteImage: rootPreview.image } : {}),
-          ...(rootPreview?.icon ? { siteIcon: rootPreview.icon } : {}),
+          authorName: siteMeta?.authorName ?? `@${who}`,
+          siteDescription: siteMeta?.bio ?? "",
+          ...(siteMeta?.image ? { siteImage: siteMeta.image } : {}),
+          ...(siteMeta?.icon ? { siteIcon: siteMeta.icon } : {}),
           ...(slug !== undefined ? { slug } : {}),
           ...(lang ? { lang } : {}),
           city: seoCityContext(),
@@ -770,34 +827,34 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       return undefined;
     }
   });
-  const resolveActiveCreator = async (rawHandle: string) => {
+  const resolveActiveCreator = async (
+    rawHandle: string,
+    options?: { readonly includeCreditedWorks?: boolean; readonly city?: SeoCityContext },
+  ) => {
     const who = rawHandle.toLowerCase();
     if (!NAME.test(who)) return undefined;
     const did = holder(who);
     if (!did) return undefined;
-    const index = siteRecord(did, "site");
-    if (!index || index.off === true || (index.kind !== "static" && index.kind !== "garden")) return undefined;
-    const card = siteRecord(did, "card");
+    const siteEntry = siteRecordEntry(did, "site");
+    const index = siteEntry?.body;
+    if (!siteEntry || !index || index.off === true || (index.kind !== "static" && index.kind !== "garden")) return undefined;
+    const cardEntry = siteRecordEntry(did, "card");
+    const siteMeta = await resolveCreatorSiteMeta(who, did, siteEntry, cardEntry);
+    if (!siteMeta) return undefined;
     const pubIdx = readPublicIndex();
     const dids = equivalentDidsOf(did);
-    const creditedWorks = pubIdx ? await creditedWorksForDids(pubIdx, dids, readBlobBytes, manuscriptCache) : [];
-    const gardenPages = index.kind === "garden" ? gardenPagesOf(resolvePersonDid(did), index) : [];
-    const rootPreview = await gardenPreview(who, "/", index, card, ctx.cities.site(), readPreviewFile, {
-      creditedWorks,
-      gardenPages,
-    });
-    if (!rootPreview) return undefined;
+    const creditedWorks =
+      options?.includeCreditedWorks && pubIdx ? await creditedWorksForDids(pubIdx, dids, readBlobBytes, manuscriptCache, options.city) : [];
     const subpaths = index.kind === "static" && isMap(index.files) ? canonicalGardenSubpaths(index.files) : [];
-    const iconPath = rootPreview.page.icon?.href ?? rootPreview.page.image?.path;
     return {
       handle: who,
       dids,
-      authorName: rootPreview.page.author ?? rootPreview.page.title,
-      bio: rootPreview.page.description,
+      authorName: siteMeta.authorName,
+      bio: siteMeta.bio,
       subpaths,
-      sameAs: rootPreview.sameAs ?? [],
+      sameAs: siteMeta.sameAs,
       creditedWorks,
-      ...(iconPath ? { iconPath } : {}),
+      ...(siteMeta.iconPath ? { iconPath: siteMeta.iconPath } : {}),
       pubIdx,
     };
   };
@@ -805,7 +862,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     try {
       const cityCtx = seoCityContext();
       if (options?.handle !== undefined) {
-        const creator = await resolveActiveCreator(options.handle);
+        const creator = await resolveActiveCreator(options.handle, { includeCreditedWorks: true, city: cityCtx });
         if (!creator) return undefined;
         return buildCreatorLlmsTxt({
           handle: creator.handle,
@@ -838,6 +895,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
           authorName: creator.authorName,
           bio: creator.bio,
           ...(creator.iconPath ? { iconPath: creator.iconPath } : {}),
+          ...(options.scope ? { scope: options.scope } : {}),
           index: creator.pubIdx,
           city: cityCtx,
           readBlob: readBlobBytes,

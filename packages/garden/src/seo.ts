@@ -34,7 +34,7 @@ export function siteOf(endpoint: string | undefined): string | undefined {
   }
 }
 
-const MAX_MANUSCRIPT_CACHE_ITEMS = 256;
+const MAX_MANUSCRIPT_CACHE_ITEMS = 512;
 const MAX_ARTICLE_BYTES = 524_288;
 const MAX_STATIC_BODY_BYTES = 16_384;
 const MAX_SAME_AS_ITEMS = 24;
@@ -162,6 +162,12 @@ function lookupPhotoCid(photoCids: RenderManuscriptHtmlOptions["photoCids"], key
   return Object.hasOwn(rec, key) ? rec[key] : undefined;
 }
 
+function absolutizeRelativeHrefs(html: string, base: string): string {
+  if (!base) return html;
+  const escapedBase = escapeHtml(base);
+  return html.replace(/\bhref="\/(?!\/)/g, `href="${escapedBase}/`);
+}
+
 export function renderManuscriptBlocksHtml(manuscript: Manuscript, options?: RenderManuscriptHtmlOptions): string {
   const parts: string[] = [];
   const base = (options?.site ?? "").replace(/\/+$/, "");
@@ -173,10 +179,10 @@ export function renderManuscriptBlocksHtml(manuscript: Manuscript, options?: Ren
       continue;
     }
     if (block.kind === "quote") {
-      const body = block.html ?? escapeHtml(block.text ?? "");
-      if (!body) continue;
+      const rawBody = block.html ? absolutizeRelativeHrefs(block.html, base) : escapeHtml(block.text ?? "");
+      if (!rawBody) continue;
       const cite = block.cite ? `<cite>${escapeHtml(block.cite)}</cite>` : "";
-      parts.push(`<blockquote><p>${body}</p>${cite}</blockquote>`);
+      parts.push(`<blockquote><p>${rawBody}</p>${cite}</blockquote>`);
       continue;
     }
     if (block.kind === "image") {
@@ -200,10 +206,10 @@ export function renderManuscriptBlocksHtml(manuscript: Manuscript, options?: Ren
       continue;
     }
     if (block.html && (block.html.startsWith("<ul>") || block.html.startsWith("<ol>"))) {
-      parts.push(block.html);
+      parts.push(absolutizeRelativeHrefs(block.html, base));
       continue;
     }
-    const body = block.html ?? escapeHtml(block.text ?? "");
+    const body = block.html ? absolutizeRelativeHrefs(block.html, base) : escapeHtml(block.text ?? "");
     if (body) parts.push(`<p>${body}</p>`);
   }
   return parts.join("");

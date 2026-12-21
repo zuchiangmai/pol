@@ -3408,3 +3408,429 @@ test("G2 /@handle/articles directory and /@handle/articles/<slug> standalone pag
   expect((await askHead(`/@mei/articles/${meiSlug}`)).status).toBe(404);
   expect((await askHead(`/@mei/articles/${meiSlug}`, botHeaders)).status).toBe(404);
 });
+
+test("G4 live host canonical consolidation, ?scope=articles with 56 newer non-articles, feed <id> stability across title/body/translation/reopen, 0-blob-read warm feed cache, and full invalidation matrix", async () => {
+  await start(
+    {},
+    '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Default</title></head><body><main id="app"></main></body></html>',
+  );
+  expect(
+    await host.ctx.get("cities")?.put(CITY_CARD_TYPE, CITY_CARD_KEY, {
+      name: "Harbor Commons",
+      tagline: "Open research city",
+      about: "Public talks and essays.",
+    }),
+  ).toBe("ok");
+
+  const lin = await person();
+  const mei = await person();
+  const guestAuthor = await person();
+  const nextHolder = await person();
+  for (const p of [lin, mei, nextHolder]) await signIn(p);
+  await signIn(lin, false);
+  await appoint(lin.did);
+
+  const storage = host.ctx.get("records")?.storage as HostOptions["storage"];
+  const blobOpts: HostOptions = {
+    storage,
+    keys: host.ctx.get("did")?.resolver as HostOptions["keys"],
+    maxBlobTotalBytes: Number.MAX_SAFE_INTEGER,
+  };
+  const pendingBlobs: Uint8Array[] = [];
+  const flushBlobs = async () => {
+    for (const bytes of pendingBlobs.splice(0)) {
+      const cid = blobCid(bytes);
+      await vi.waitFor(async () => expect(await putBlob(blobOpts, cid, new Blob([bytes.slice()]).stream(), bytes.length)).toBe("stored"));
+    }
+  };
+  const makeMs = (lang: string, title: string, lead: string, bodyText: string) => {
+    const bytes = utf8(
+      JSON.stringify({
+        lang,
+        title,
+        lead,
+        sections: [{ slide: 0, t: 0, title: "Section One", paragraphs: [{ t: 0, text: bodyText }] }],
+      }),
+    );
+    const cid = blobCid(bytes);
+    pendingBlobs.push(bytes);
+    return { cid, size: bytes.length };
+  };
+
+  await signIn(lin, false);
+  await take("lin");
+  const homeHtmlBytes = utf8(
+    '<!doctype html><title>Lin Studio</title><meta name="description" content="Field essays."><h1>Lin Studio</h1>',
+  );
+  const homeHtmlCid = blobCid(homeHtmlBytes);
+  pendingBlobs.push(homeHtmlBytes);
+  await granted([...NAME, "site/index"], async (s) => {
+    await s.write({ type: "site/card", key: "card", to: city, body: { name: "Lin Studio", bio: "Field essays.", links: [] } });
+    await s.write({
+      type: "site/index",
+      key: "site",
+      to: city,
+      body: {
+        kind: "static",
+        files: {
+          "/index.html": {
+            hash: homeHtmlCid.toString(),
+            mime: "text/html",
+            size: homeHtmlBytes.length,
+            blob: { $type: "blob", ref: homeHtmlCid, mime: "text/html", size: homeHtmlBytes.length },
+          },
+        },
+      },
+    });
+  });
+  await flushBlobs();
+
+  await signIn(guestAuthor, false);
+  await take("guestpen");
+  await granted([...NAME, "site/index"], async (s) => {
+    await s.write({ type: "site/card", key: "card", to: city, body: { name: "Guest Pen", bio: "Visiting writer." } });
+    await s.write({ type: "site/index", key: "site", to: city, body: { kind: "garden" } });
+  });
+
+  const walkV1 = makeMs("en", "Walking Home", "First dusk walk.", "Initial ridge paragraph.");
+  const cjkFirstZh = makeMs("zh-Hans", "山中来信", "纯中文首发。", "第一封山中来信正文。");
+  const recapMs = makeMs("en", "Harbor Talk Recap", "Talk notes.", "Recap transcript body.");
+
+  await signIn(lin, false);
+  await granted(["arc/article", "ev/event"], async (s) => {
+    await s.write({
+      type: "arc/article",
+      key: "walking-home:en",
+      to: city,
+      body: {
+        kind: "article",
+        work: "walking-home",
+        title: "Walking Home",
+        about: "First dusk walk.",
+        lang: "en",
+        file: walkV1.cid.toString(),
+        size: walkV1.size,
+        blob: { $type: "blob", ref: walkV1.cid, mime: "application/json", size: walkV1.size },
+        creator: [{ did: lin.did, name: "Lin", roleName: "Author" }],
+      },
+    });
+    await s.write({
+      type: "arc/article",
+      key: "cjk-first:zh-Hans",
+      to: city,
+      body: {
+        kind: "article",
+        work: "cjk-first",
+        title: "山中来信",
+        about: "纯中文首发。",
+        lang: "zh-Hans",
+        file: cjkFirstZh.cid.toString(),
+        size: cjkFirstZh.size,
+        blob: { $type: "blob", ref: cjkFirstZh.cid, mime: "application/json", size: cjkFirstZh.size },
+        creator: [{ did: lin.did, name: "Lin", roleName: "Author" }],
+      },
+    });
+    for (let i = 1; i <= 28; i++) {
+      await s.write({
+        type: "ev/event",
+        key: `newer-ev-${i}`,
+        to: city,
+        body: {
+          title: `Newer Gathering ${i}`,
+          start: 1_850_000_000_000 + i * 1000,
+          end: 1_850_003_600_000 + i * 1000,
+          tz: "UTC",
+          place: "Hall",
+          about: "Event summary.",
+        },
+      });
+      await s.write({
+        type: "arc/article",
+        key: `newer-recap-${i}:en`,
+        to: city,
+        body: {
+          kind: "recap",
+          work: `newer-recap-${i}`,
+          event: `${lin.did}~newer-ev-${i}`,
+          title: `Newer Recap ${i}`,
+          about: "Talk notes.",
+          lang: "en",
+          file: recapMs.cid.toString(),
+          size: recapMs.size,
+          blob: { $type: "blob", ref: recapMs.cid, mime: "application/json", size: recapMs.size },
+          creator: [{ did: lin.did, name: "Lin", roleName: "Speaker" }],
+        },
+      });
+    }
+  });
+  await flushBlobs();
+
+  const askHead = (uri: string, extraHeaders: Record<string, string> = {}) =>
+    fetch(`${origin}/.well-known/pol-head/page`, {
+      headers: { "x-original-uri": uri, ...extraHeaders },
+    });
+  const askSitemap = async () => (await fetch(`${origin}/.well-known/pol-head/sitemap.xml`)).text();
+
+  const walkCode = toHex(sha256(utf8("work:walking-home"))).slice(0, 10);
+  const walkInitialSlug = `walking-home-${walkCode}`;
+  const cjkCode = toHex(sha256(utf8("work:cjk-first"))).slice(0, 10);
+
+  const linHomeHtml = await (await askHead("/@lin")).text();
+  expect(linHomeHtml).toContain(`<link rel="alternate" type="application/atom+xml" href="${origin}/@lin/feed.xml">`);
+  expect(linHomeHtml).toContain(`<link rel="alternate" type="application/feed+json" href="${origin}/@lin/feed.json">`);
+
+  const linArticlesHtml = await (await askHead("/@lin/articles")).text();
+  expect(linArticlesHtml).toContain(`<link rel="alternate" type="application/atom+xml" href="${origin}/@lin/feed.xml?scope=articles">`);
+  expect(linArticlesHtml).toContain(`<link rel="alternate" type="application/feed+json" href="${origin}/@lin/feed.json?scope=articles">`);
+
+  const archiveConsolidationHtml = await (await askHead(`/archive/b/${walkInitialSlug}`)).text();
+  expect(archiveConsolidationHtml).toContain(`<link rel="canonical" href="${origin}/@lin/articles/${walkInitialSlug}">`);
+  const plazaConsolidationHtml = await (await askHead(`/plaza/work/${walkInitialSlug}`)).text();
+  expect(plazaConsolidationHtml).toContain(`<link rel="canonical" href="${origin}/@lin/articles/${walkInitialSlug}">`);
+
+  const sitemapInitial = await askSitemap();
+  expect(sitemapInitial).toContain(`<loc>${origin}/@lin/articles</loc>`);
+  expect(sitemapInitial).toContain(`<loc>${origin}/@lin/articles/${walkInitialSlug}</loc>`);
+  expect(sitemapInitial).not.toContain(`<loc>${origin}/archive/b/${walkInitialSlug}</loc>`);
+
+  const articlesFeedRes1 = await askHead("/@lin/feed.json?scope=articles");
+  expect(articlesFeedRes1.status).toBe(200);
+  const articlesFeed1 = (await articlesFeedRes1.json()) as {
+    feed_url: string;
+    items: Array<{ id: string; url: string; title: string; content_html?: string; date_published: string; date_modified: string }>;
+  };
+  expect(articlesFeed1.feed_url).toBe(`${origin}/@lin/feed.json?scope=articles`);
+  expect(articlesFeed1.items).toHaveLength(2);
+  const walkEntry1 = articlesFeed1.items.find((i) => i.title === "Walking Home");
+  const cjkEntry1 = articlesFeed1.items.find((i) => i.title === "山中来信");
+  expect(walkEntry1).toBeDefined();
+  expect(cjkEntry1).toBeDefined();
+  expect(walkEntry1?.id).toBe(`${origin}/archive/b/${walkInitialSlug}`);
+  expect(walkEntry1?.url).toBe(`${origin}/@lin/articles/${walkInitialSlug}`);
+  expect(walkEntry1?.id).not.toContain("did:");
+  expect(cjkEntry1?.id).toBe(`${origin}/archive/b/${cjkCode}`);
+  expect(cjkEntry1?.url).toBe(`${origin}/@lin/articles/${cjkCode}`);
+
+  const walkV2 = makeMs("en", "Walking Home After Rain", "Updated dusk walk.", "Revised ridge paragraph after rain.");
+  const walkHans = makeMs("zh-Hans", "雨后归途", "雨后山径。", "雨后山谷正文。");
+  const cjkAddedEn = makeMs("en", "Mountain Letter", "English edition added later.", "Translated mountain letter.");
+
+  await granted(["arc/article"], async (s) => {
+    await s.write({
+      type: "arc/article",
+      key: "walking-home:en",
+      to: city,
+      body: {
+        kind: "article",
+        work: "walking-home",
+        title: "Walking Home After Rain",
+        about: "Updated dusk walk.",
+        lang: "en",
+        file: walkV2.cid.toString(),
+        size: walkV2.size,
+        blob: { $type: "blob", ref: walkV2.cid, mime: "application/json", size: walkV2.size },
+        creator: [{ did: lin.did, name: "Lin", roleName: "Author" }],
+      },
+    });
+    await s.write({
+      type: "arc/article",
+      key: "walking-home:zh-Hans",
+      to: city,
+      body: {
+        kind: "article",
+        work: "walking-home",
+        title: "雨后归途",
+        about: "雨后山径。",
+        lang: "zh-Hans",
+        file: walkHans.cid.toString(),
+        size: walkHans.size,
+        blob: { $type: "blob", ref: walkHans.cid, mime: "application/json", size: walkHans.size },
+        creator: [{ did: lin.did, name: "Lin", roleName: "Author" }],
+      },
+    });
+    await s.write({
+      type: "arc/article",
+      key: "cjk-first:en",
+      to: city,
+      body: {
+        kind: "article",
+        work: "cjk-first",
+        title: "Mountain Letter",
+        about: "English edition added later.",
+        lang: "en",
+        file: cjkAddedEn.cid.toString(),
+        size: cjkAddedEn.size,
+        blob: { $type: "blob", ref: cjkAddedEn.cid, mime: "application/json", size: cjkAddedEn.size },
+        creator: [{ did: lin.did, name: "Lin", roleName: "Author" }],
+      },
+    });
+  });
+  await flushBlobs();
+
+  const walkUpdatedSlug = `walking-home-after-rain-${walkCode}`;
+  const cjkUpdatedSlug = `mountain-letter-${cjkCode}`;
+
+  const articlesFeed2 = (await (await askHead("/@lin/feed.json?scope=articles")).json()) as typeof articlesFeed1;
+  expect(articlesFeed2.items).toHaveLength(2);
+  const walkEntry2 = articlesFeed2.items.find((i) => i.title === "Walking Home After Rain");
+  const cjkEntry2 = articlesFeed2.items.find((i) => i.title === "Mountain Letter");
+  expect(walkEntry2?.id).toBe(walkEntry1?.id);
+  expect(walkEntry2?.url).toBe(`${origin}/@lin/articles/${walkUpdatedSlug}`);
+  expect(walkEntry2?.content_html).toContain("Revised ridge paragraph after rain.");
+  expect(cjkEntry2?.id).toBe(cjkEntry1?.id);
+  expect(cjkEntry2?.url).toBe(`${origin}/@lin/articles/${cjkUpdatedSlug}`);
+
+  await granted(["arc/mark"], (s) =>
+    s.write({
+      type: "arc/mark",
+      key: "work:walking-home",
+      to: city,
+      body: { to: "hide" },
+    }),
+  );
+  expect((await askHead(`/@lin/articles/${walkUpdatedSlug}`)).status).toBe(404);
+  expect((await askHead(`/archive/b/${walkUpdatedSlug}`)).status).toBe(404);
+  const feedWhileHidden = (await (await askHead("/@lin/feed.json?scope=articles")).json()) as typeof articlesFeed1;
+  expect(feedWhileHidden.items.map((i) => i.title)).toEqual(["Mountain Letter"]);
+  expect(await askSitemap()).not.toContain(walkCode);
+
+  await granted(["arc/mark"], (s) =>
+    s.write({
+      type: "arc/mark",
+      key: "work:walking-home",
+      to: city,
+      body: { to: "open" },
+    }),
+  );
+  expect((await askHead(`/@lin/articles/${walkUpdatedSlug}`)).status).toBe(200);
+  const feedAfterReopen = (await (await askHead("/@lin/feed.json?scope=articles")).json()) as typeof articlesFeed1;
+  const walkReopened = feedAfterReopen.items.find((i) => i.title === "Walking Home After Rain");
+  expect(walkReopened?.id).toBe(walkEntry1?.id);
+  expect(walkReopened?.url).toBe(`${origin}/@lin/articles/${walkUpdatedSlug}`);
+
+  const { archiveCreatorKey } = await import("@pol/app-kit/kinds");
+  await granted(["arc/sharer"], (s) =>
+    s.write({
+      type: "arc/sharer",
+      key: archiveCreatorKey(`${lin.did}~cjk-first:en`, true),
+      to: city,
+      body: {
+        credits: {
+          creator: [
+            { did: lin.did, name: "Lin", roleName: "Author" },
+            { did: mei.did, name: "Mei", roleName: "Author" },
+          ],
+        },
+      },
+    }),
+  );
+  const cjkArchiveAfterCoauthor = await (await askHead(`/archive/b/${cjkUpdatedSlug}`)).text();
+  expect(cjkArchiveAfterCoauthor).toContain(`<link rel="canonical" href="${origin}/archive/b/${cjkUpdatedSlug}">`);
+  expect((await askHead(`/@lin/articles/${cjkUpdatedSlug}`)).status).toBe(404);
+
+  await granted(["arc/mark"], (s) =>
+    s.write({
+      type: "arc/mark",
+      key: "work:cjk-first",
+      to: city,
+      body: { to: "drop" },
+    }),
+  );
+  expect((await askHead(`/archive/b/${cjkUpdatedSlug}`)).status).toBe(404);
+
+  const bulkMs = makeMs("en", "Bulk Perf Article", "Warm cache probe.", "Body text for cache test.");
+  await granted(["arc/article"], async (s) => {
+    for (let i = 1; i <= 60; i++) {
+      await s.write({
+        type: "arc/article",
+        key: `bulk-g4-${i}:en`,
+        to: city,
+        body: {
+          kind: "article",
+          work: `bulk-g4-${i}`,
+          title: `Bulk Perf Article ${i}`,
+          about: "Warm cache probe.",
+          lang: "en",
+          file: bulkMs.cid.toString(),
+          size: bulkMs.size,
+          blob: { $type: "blob", ref: bulkMs.cid, mime: "application/json", size: bulkMs.size },
+          creator: [{ did: lin.did, name: "Lin", roleName: "Author" }],
+        },
+      });
+    }
+  });
+  await flushBlobs();
+
+  const recordsSvc = host.ctx.get("records");
+  if (!recordsSvc) throw new Error("Missing records service");
+  let openedBlobs = 0;
+  const origOpenBlob = recordsSvc.openBlob.bind(recordsSvc);
+  const spy = vi.spyOn(recordsSvc, "openBlob").mockImplementation(async (cid: Cid) => {
+    openedBlobs += 1;
+    return origOpenBlob(cid);
+  });
+
+  await askHead("/@lin/feed.xml?scope=articles");
+  await askSitemap();
+  openedBlobs = 0;
+  const warmFeedXml1 = await (await askHead("/@lin/feed.xml?scope=articles")).text();
+  const warmFeedXml2 = await (await askHead("/@lin/feed.xml?scope=articles")).text();
+  await askSitemap();
+  expect(openedBlobs).toBe(0);
+  const entryIds = [...warmFeedXml2.matchAll(/<entry\b[\s\S]*?<id>([^<]+)<\/id>/g)].map((m) => m[1]);
+  expect(entryIds).toHaveLength(50);
+  expect(new Set(entryIds).size).toBe(50);
+  expect(warmFeedXml1).toBe(warmFeedXml2);
+  spy.mockRestore();
+
+  await granted(["site/index"], (s) => s.write({ type: "site/index", key: "site", to: city, body: { kind: "static", off: true } }));
+  expect((await askHead("/@lin/feed.xml?scope=articles")).status).toBe(404);
+  expect((await askHead("/@lin/feed.json")).status).toBe(404);
+  expect((await askHead("/@lin/llms.txt")).status).toBe(404);
+  expect((await askHead(`/@lin/articles/${walkUpdatedSlug}`)).status).toBe(404);
+  const archiveFallbackWhenClosed = await (await askHead(`/archive/b/${walkUpdatedSlug}`)).text();
+  expect(archiveFallbackWhenClosed).toContain(`<link rel="canonical" href="${origin}/archive/b/${walkUpdatedSlug}">`);
+  expect(await askSitemap()).toContain(`<loc>${origin}/archive/b/${walkUpdatedSlug}</loc>`);
+  expect(await askSitemap()).not.toContain(`/@lin/articles`);
+
+  await granted(["site/index"], (s) =>
+    s.write({
+      type: "site/index",
+      key: "site",
+      to: city,
+      body: {
+        kind: "static",
+        files: {
+          "/index.html": {
+            hash: homeHtmlCid.toString(),
+            mime: "text/html",
+            size: homeHtmlBytes.length,
+            blob: { $type: "blob", ref: homeHtmlCid, mime: "text/html", size: homeHtmlBytes.length },
+          },
+        },
+      },
+    }),
+  );
+  await take("lin-valley");
+  expect((await askHead("/@lin/feed.xml?scope=articles")).status).toBe(404);
+  expect((await askHead("/@lin-valley/feed.xml?scope=articles")).status).toBe(200);
+  const renamedArchiveHtml = await (await askHead(`/archive/b/${walkUpdatedSlug}`)).text();
+  expect(renamedArchiveHtml).toContain(`<link rel="canonical" href="${origin}/@lin-valley/articles/${walkUpdatedSlug}">`);
+
+  await signIn(nextHolder, false);
+  await take("lin");
+  await granted([...NAME, "site/index"], async (s) => {
+    await s.write({ type: "site/card", key: "card", to: city, body: { name: "New Lin", bio: "Unrelated person." } });
+    await s.write({ type: "site/index", key: "site", to: city, body: { kind: "garden" } });
+  });
+  const reassignedFeed = (await (await askHead("/@lin/feed.json?scope=articles")).json()) as { items: unknown[] };
+  expect(reassignedFeed.items).toEqual([]);
+  expect((await askHead(`/@lin/articles/${walkUpdatedSlug}`)).status).toBe(404);
+
+  await signIn(lin, false);
+  await granted([GARDEN_REVOKE_TYPE], (s) =>
+    s.write({ type: GARDEN_REVOKE_TYPE, key: guestAuthor.did, to: city, body: { reason: "revoked guest" } }),
+  );
+  expect((await askHead("/@guestpen/feed.xml?scope=articles")).status).toBe(404);
+  expect((await askHead("/@guestpen/articles")).status).toBe(404);
+});

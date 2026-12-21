@@ -1145,6 +1145,26 @@ test("top-level navigate passes .xml, .md, .txt, and feed.json straight through 
   const offlineArticle = await navigateRes("/@lin/articles/walking-home-7a3c812fd0");
   expect(offlineArticle.status).toBe(200);
   expect(offlineArticle.body).toBe(cityShell);
+
+  const isInterceptedSubresource = (path: string): boolean => {
+    let intercepted = false;
+    listeners.get("fetch")?.({
+      request: new SwRequest(`${origin}${path}`, { mode: "cors" }),
+      respondWith: (value: Promise<Response>) => {
+        intercepted = true;
+        value.catch(() => undefined);
+      },
+      waitUntil: () => {},
+    });
+    return intercepted;
+  };
+
+  expect(isInterceptedSubresource("/@lin/feed.xml")).toBe(false);
+  expect(isInterceptedSubresource("/@lin/feed.xml?scope=articles")).toBe(false);
+  expect(isInterceptedSubresource("/@lin/feed.json")).toBe(false);
+  expect(isInterceptedSubresource("/@lin/feed.json?scope=articles")).toBe(false);
+  expect(isInterceptedSubresource("/@lin/articles/walking-home-7a3c812fd0.md?article=zh-Hans")).toBe(false);
+  expect(isInterceptedSubresource("/.well-known/agent.json")).toBe(false);
 });
 
 const bootScript = "/assets/city-shell-B7fNR51Y.js";

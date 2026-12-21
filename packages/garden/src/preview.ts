@@ -253,8 +253,9 @@ export async function gardenPreview(
     }
   }
   const creditedWorks = extra?.creditedWorks ?? [];
+  const workPathOf = (w: CreditedWorkSummary) => w.primaryPath ?? `/archive/b/${w.slug}`;
   if (creditedWorks.length > 0) {
-    const items = creditedWorks.map((w) => `<li><a href="/archive/b/${escapeHtml(w.slug)}">${escapeHtml(w.title)}</a></li>`).join("");
+    const items = creditedWorks.map((w) => `<li><a href="${escapeHtml(workPathOf(w))}">${escapeHtml(w.title)}</a></li>`).join("");
     bodyParts.push(`<section><h2>Published Works</h2><ul>${items}</ul></section>`);
   }
   const bodyHtml = bodyParts.join("");
@@ -336,7 +337,7 @@ export async function gardenPreview(
   }
   if (creditedWorks.length > 0) {
     mdSections.push(
-      ["## Published Works", "", ...creditedWorks.map((w) => `- [${escapeMdLabel(w.title)}](${base}/archive/b/${w.slug}.md)`)].join("\n"),
+      ["## Published Works", "", ...creditedWorks.map((w) => `- [${escapeMdLabel(w.title)}](${base}${workPathOf(w)}.md)`)].join("\n"),
     );
   }
   const markdown = formatMarkdownTwin({
