@@ -5,7 +5,7 @@ import { bikePage, ENDED_SHOWN_MS } from "../src/client/devices/bike/bike-model.
 type PageIn = Parameters<typeof bikePage>[0];
 
 const NOW = Date.UTC(2026, 11, 3, 12);
-const arbReadiness = fc.constantFrom<PageIn["readiness"]>("ready", "no_hr", "no_bike", "down", "waiting");
+const arbReadiness = fc.constantFrom<PageIn["readiness"]>("ready", "no_hr", "no_bike", "down", "waiting", "releasing", "in_use");
 const arbMine = (state: fc.Arbitrary<"open" | "closed">): fc.Arbitrary<NonNullable<PageIn["mine"]>> =>
   fc
     .record({
@@ -63,5 +63,26 @@ describe("the ride page, over generated states", () => {
       ),
       { numRuns: 200 },
     );
+  });
+});
+
+describe("a bike someone else is riding", () => {
+  const T = 1_800_000_000_000;
+  const base = { lastHr: null, refused: false, unsaved: false, now: T };
+  it("asks before a ride and stays quiet over the rider's own finished ride", () => {
+    expect(bikePage({ ...base, readiness: "in_use", mine: null }, 15_000)).toMatchObject({
+      phase: "idle",
+      hint: "in_use",
+      canStart: false,
+    });
+    const done = {
+      id: "s",
+      state: "closed" as const,
+      from: T - 600_000,
+      to: T - 60_000,
+      reason: "user" as const,
+      result: "ready" as const,
+    };
+    expect(bikePage({ ...base, readiness: "in_use", mine: done }, 15_000)).toMatchObject({ phase: "saved", hint: null });
   });
 });

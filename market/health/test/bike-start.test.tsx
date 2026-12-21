@@ -315,3 +315,39 @@ test("a bike someone else is on, one resetting after a ride, and a ride the desk
   });
   await settle(() => !!ended.box.textContent?.includes("The desk ended this ride."));
 });
+
+test("a bike in use can't be started, but the rider can continue their own ride from another phone", async () => {
+  vi.setSystemTime(NOW);
+  let started: string[] = [];
+  const page = await open(`s/${DEV}`, async (d) => {
+    started = bike(d);
+    d.bikeLive = (_, on) => {
+      on.state({ state: "in_use", detail: null, since: NOW - 600_000, open: 1 });
+      on.sample({ at: NOW, power: 120, cadence: 80, speed: 0, distance: 0, hr: 120 });
+      return () => {};
+    };
+    await d.profile.set({ birth: "1986-05" });
+    await weigh(d, 80, NOW - 86_400_000);
+  });
+  await settle(() => !!page.box.textContent?.includes("Someone is riding this bike."));
+  expect(button(page.box, "Start test")?.hasAttribute("disabled")).toBe(true);
+  await click(button(page.box, "Continue my ride"));
+  await settle(() => started.length === 1);
+});
+
+test("the rider's own phone never shows the in-use notice over their ride", async () => {
+  vi.setSystemTime(NOW);
+  const page = await open(`s/${DEV}`, async (d) => {
+    bike(d, { open: true });
+    d.bikeLive = (_, on) => {
+      on.state({ state: "in_use", detail: null, since: NOW, open: 1 });
+      on.sample({ at: NOW, power: 120, cadence: 80, speed: 0, distance: 0, hr: 120 });
+      return () => {};
+    };
+    await d.profile.set({ birth: "1986-05" });
+    await weigh(d, 80, NOW - 86_400_000);
+  });
+  await settle(() => !!button(page.box, "End test"));
+  expect(page.box.textContent).not.toContain("Someone is riding this bike.");
+  expect(button(page.box, "Continue my ride")).toBeUndefined();
+});

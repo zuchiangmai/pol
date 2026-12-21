@@ -40,7 +40,7 @@ export const ENDED_SHOWN_MS = 30 * 60_000;
 type BikePhase = "idle" | "riding" | "sorting" | "unsaved" | "saved" | "empty";
 
 interface BikePageIn {
-  readiness: "ready" | "no_hr" | "no_bike" | "down" | "waiting" | "releasing";
+  readiness: "ready" | "no_hr" | "no_bike" | "down" | "waiting" | "releasing" | "in_use";
   mine: {
     state: "open" | "closed";
     from: number;
@@ -57,7 +57,7 @@ interface BikePageIn {
 interface BikePage {
   phase: BikePhase;
   canStart: boolean;
-  hint: "no_hr" | "no_bike" | "down" | "waiting" | "not_ready" | "releasing" | null;
+  hint: "no_hr" | "no_bike" | "down" | "waiting" | "not_ready" | "releasing" | "in_use" | null;
   hrWarn: boolean;
   elapsed: number;
   reason: string | null;
@@ -80,7 +80,8 @@ export function bikePage(p: BikePageIn, hrWarnMs: number): BikePage {
               ? "empty"
               : "sorting";
   const before = phase !== "riding";
-  const hint = before && p.readiness !== "ready" ? p.readiness : before && p.refused ? "not_ready" : null;
+  const shownHint = p.readiness === "in_use" && phase !== "idle" ? null : p.readiness;
+  const hint = before && shownHint !== "ready" ? shownHint : before && p.refused ? "not_ready" : null;
   return {
     phase,
     canStart: before && phase !== "unsaved" && p.readiness === "ready",

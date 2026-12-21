@@ -30,6 +30,8 @@ const hintText = (h: string): string => {
       return t("The bike or the heart rate strap isn’t ready yet. Try again in a moment.");
     case "releasing":
       return t("The bike is resetting after the last ride. Try again in a minute.");
+    case "in_use":
+      return t("Someone is riding this bike. If it’s you on another phone, you can continue here.");
     default:
       return t("Connecting to the bike…");
   }
@@ -291,7 +293,14 @@ export function BikeSelf({
     return liveVo2(tr, fit.base, fit.rides, rider.birth ? ageOf(rider.birth, tr.from) : null);
   }, [fit, rider, step, warm]);
   const page = bikePage(
-    { readiness: connected ? readinessOf(state, sample) : "waiting", mine, lastHr, refused, unsaved, now: riding ? now : deps.now() },
+    {
+      readiness: !connected || !checked ? "waiting" : state?.state === "in_use" && !mine ? "in_use" : readinessOf(state, sample),
+      mine,
+      lastHr,
+      refused,
+      unsaved,
+      now: riding ? now : deps.now(),
+    },
     HR_WARN_MS,
   );
   const asks = !!need && (need.birth || need.weight);
@@ -410,6 +419,11 @@ export function BikeSelf({
               >
                 {pending ? t("Starting…") : need ? t("Start test") : t("Loading…")}
               </Button>
+              {page.hint === "in_use" && page.phase === "idle" ? (
+                <Button variant="secondary" disabled={pending || !need || asks} onClick={() => void begin()}>
+                  {t("Continue my ride")}
+                </Button>
+              ) : null}
             </div>
           )}
         </>
