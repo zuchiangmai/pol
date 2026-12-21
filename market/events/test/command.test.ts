@@ -95,6 +95,32 @@ const statuses = (api: EventsDriver): Record<string, string> =>
 
 const codes = (out: BatchGuestsOutcome): [string, string][] => out.items.map((x) => [x.who, x.status === "ok" ? "ok" : x.error.code]);
 
+test("read-only previews respect the active viewer, approval history and event phase", async () => {
+  const { api, device } = await setup({ offline: true, extra: { scope: "polis", approve: false } });
+  try {
+    const show = async (who: string) => {
+      device.as(who, [], true);
+      await device.settle();
+      const result = await api.commands.show.run({ event: ID });
+      if (!result.ok) throw new Error(result.error.messageKey);
+      return result.data;
+    };
+    expect((await show(HERE)).preview).toEqual({ join: { state: "going", approval: false, scope: "polis" } });
+    expect((await show(NOPE)).preview).toEqual({ join: { state: "open", approval: true, scope: "polis" } });
+    const steward = await show(COHOST);
+    expect(steward.preview?.update).toBeDefined();
+    expect(steward.receipt).toBeUndefined();
+    const hidden = await show(STRANGER);
+    expect(hidden.preview).toBeUndefined();
+    expect(hidden.receipt).toBeUndefined();
+    device.tick(2 * HOUR);
+    expect(await show(HOST)).toMatchObject({ preview: { join: { state: "ended" } }, receipt: { status: "ended" } });
+    expect((await api.commands.join.run({ event: ID })).ok).toBe(false);
+  } finally {
+    device.dispose();
+  }
+});
+
 describe("batches answer person by person", () => {
   test("the seeded list reads as expected", async () => {
     const { api } = await setup();

@@ -105,7 +105,7 @@ import {
   TITLE_MAX,
   WHY_MAX,
 } from "./model.ts";
-import { eventKeyOf, hasControls, publicEventOf } from "./select.ts";
+import { eventKeyOf, eventPhase, hasControls, publicEventOf, signupFor } from "./select.ts";
 import { eventFormsUnit, eventsProofUnit, eventsUnit, eventVenuesUnit } from "./units.ts";
 
 export const OPTIONAL = ["svc.link", "svc.geo", "svc.sola"] as const;
@@ -1368,12 +1368,11 @@ export function eventsBundleOf(ctx: Ctx): {
     async join(eventId) {
       await load();
       const x = freshById(eventId);
-      const at = now();
-      if (x.state === "cancelled") throw new Error("This event was canceled.");
-      if (over(x, at)) throw new Error("Event ended");
-      const p = x.people.get(me());
-      if (p && (p.status === "going" || p.status === "pending" || p.status === "checked")) return;
-      if (x.cap !== null && x.going.size >= x.cap && !x.approve) throw new Error("List full");
+      const { state } = signupFor(x, me(), eventPhase(x, now()));
+      if (state === "cancelled") throw new Error("This event was canceled.");
+      if (state === "ended") throw new Error("Event ended");
+      if (state === "going" || state === "pending") return;
+      if (state === "full") throw new Error("List full");
       await Joins.put(ctx.store, { key: x.id, to: x.polis, body: {} });
       await load();
     },

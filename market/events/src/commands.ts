@@ -14,6 +14,7 @@ import {
   effectiveSpaceEnd,
   eventCredits,
   eventIdentity,
+  type Infer,
   interactionForm,
   interactionFormSchema,
   type NextStepResolver,
@@ -45,11 +46,12 @@ import type {
   Ev,
   EventsSnap,
   EvFields,
+  PublicEventView,
   Scope,
   SubmitEventFormOptions,
 } from "./model.ts";
 import { CREW_MAX, MODS_MAX, PLAN_MAX, TITLE_MAX } from "./model.ts";
-import { attendanceCounts, attendanceOf, eventKeyOf, publicEventOf, spaceStatusOf } from "./select.ts";
+import { attendanceCounts, attendanceOf, eventKeyOf, publicEventOf, signupFor, spaceStatusOf } from "./select.ts";
 
 interface EventsStateRead {
   readonly snap: EventsSnap;
@@ -126,6 +128,46 @@ const agendaPartSchema = s.object({
   by: s.optional(s.string(256)),
   use: s.optional(s.string(64)),
 });
+
+const rulePreview = { approve: s.boolean(), checkin: checkinModeSchema, plan: s.optional(s.int()) };
+const actionPreview = s.object({
+  join: s.object({
+    state: s.oneOf("open", "pending", "going", "cancelled", "ended", "full"),
+    scope: scopeSchema,
+    approval: s.boolean(),
+    remaining: s.optional(s.int()),
+  }),
+  update: s.optional(s.object({ ...rulePreview, scope: scopeSchema, cap: s.optional(s.int()) })),
+  saveRules: s.optional(s.object({ ...rulePreview, live: s.boolean() })),
+});
+const creationReceipt = s.object({
+  city: s.string(),
+  id: s.string(),
+  title: s.string(),
+  status: s.oneOf("created", "ended", "cancelled"),
+});
+
+function previews(event: Ev, view: PublicEventView, me: string): Infer<typeof actionPreview> {
+  const join = signupFor(event, me, view.phase);
+  if (!view.access.canEdit) return { join };
+  const { approve, checkin, plan, cap, scope } = event;
+  const base = { approve, checkin, ...(plan ? { plan } : {}) };
+  return {
+    join,
+    update: { ...base, scope, ...(cap ? { cap } : {}) },
+    saveRules: { ...base, live: view.capabilities.includes("live") },
+  };
+}
+
+function receiptFor({ role, phase, event }: PublicEventView): Infer<typeof creationReceipt> | undefined {
+  if (role !== "host" || (event.review !== "" && event.review !== "ok")) return;
+  return {
+    city: event.key.city,
+    id: event.key.event,
+    title: event.title,
+    status: phase === "cancelled" ? "cancelled" : phase === "after" ? "ended" : "created",
+  };
+}
 
 const eventLookup = {
   field: "event",
@@ -762,7 +804,7 @@ export function eventsCommands(ops: EventsCommandOps) {
         }),
     }),
     show: cmd({
-      doc: "Inspect one event by short code, slug, key, or full record ID.",
+      doc: "Inspect one event by short code, slug, key, or full record ID, including action previews and the host’s receipt.",
       effect: "read",
       args: s.object({
         event: s.doc(s.text(256), "Event short code, slug, record key, or full did~key ID"),
@@ -782,6 +824,8 @@ export function eventsCommands(ops: EventsCommandOps) {
         ...eventCreditFields,
         hostFaces: s.array(s.object({})),
         feedback: s.optional(interactionFormSchema),
+        preview: s.optional(actionPreview),
+        receipt: s.optional(creationReceipt),
         space: s.optional(s.object({ id: s.string(), name: s.string(), state: s.string() })),
         counts: s.optional(
           s.object({
@@ -800,6 +844,7 @@ export function eventsCommands(ops: EventsCommandOps) {
         withEvent(event, "Run events.list to inspect valid event short codes and IDs.", async (e, { snap, now, codes, forms, closed }) => {
           const view = publicEventOf(snap, eventKeyOf(e), now);
           if (!view) return notFoundEvent();
+          const receipt = view.access.canView && receiptFor(view);
           const sp = spaceStatusOf(snap, e.id);
           const facePage = paginateEventItems(hostFaces(e), limit, cursor);
           const base = defaultEventFeedbackDef(e.id);
@@ -810,7 +855,12 @@ export function eventsCommands(ops: EventsCommandOps) {
               ...eventIdentity(e.id, e.title, codes),
               view,
               ...(view.access.canView
-                ? { ...eventByline(e), feedback: { ...feedback, open: feedback.open && !closed && !e.archived } }
+                ? {
+                    ...eventByline(e),
+                    feedback: { ...feedback, open: feedback.open && !closed && !e.archived },
+                    preview: previews(e, view, snap.me),
+                    ...(receipt ? { receipt } : {}),
+                  }
                 : {}),
               hostFaces: facePage.items,
               ...(sp ? { space: { id: sp.spaceId, name: sp.spaceName, state: sp.standing } } : {}),
