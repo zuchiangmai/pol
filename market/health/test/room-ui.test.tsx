@@ -534,7 +534,17 @@ test("a connected mattress shows who-is-in-bed, its settings, time in bed and th
     ),
   );
   const text = page.box.querySelector(".h-matt")?.textContent ?? "";
-  for (const s of ["Bed presenceIn bed", "Heart rate58", "24 °C", "-20%", "Smart schedule", "Latest night", "88%", "Time slept7 hr 30 min"])
+  expect(text).toContain("Eight Sleep can take up to 30 minutes to notice a change.");
+  for (const s of [
+    "Bed presenceIn bed",
+    "Heart rate58",
+    "24 °C",
+    "-20%",
+    "Smart schedule",
+    "Eight Sleep results",
+    "Sleep quality score88Updated",
+    "Time slept7 hr 30 min",
+  ])
     expect(text).toContain(s);
   expect(text).toContain("Time in bed, last 24 hours8 hr");
   expect(text).not.toContain("Bed temperature");
@@ -567,8 +577,8 @@ test("a night with a disconnect says the time in bed may be short, and a score m
   );
   const text = page.box.querySelector(".h-matt")?.textContent ?? "";
   expect(text).toContain("3 hr 0 minMay be too short: Eight Sleep disconnected for part of this time.");
-  expect(text).toContain("88%");
-  expect(text).toContain("No new result");
+  expect(text).toContain("Sleep quality score88Updated");
+  expect(text).toContain("No new resultEight Sleep doesn’t send a score again when it’s the same as the night before.");
   expect(text).not.toContain("71");
 });
 
@@ -908,6 +918,7 @@ const roomNight = (o: Partial<RoomNight> = {}): RoomNight => {
     basis: "bed",
     source: "E1 East",
     early: false,
+    cut: false,
     sleep: { ...bedNight("2026-12-07", 0), kind: "staged", start: window.start, end: window.end },
     bedAsleepMs: null,
     stages: [
@@ -1036,7 +1047,7 @@ test("a night with air data only is called the room overnight, and says how to g
   const { box } = await open("sleep-room/stay", withReport({ nights: [clockNight()] }));
   const night = box.querySelector(".h-nr");
   expect(night?.textContent).toContain("The room overnight");
-  expect(night?.textContent).toContain("Turn on the Eight Sleep to see sleep and heart rate here too.");
+  expect(night?.textContent).toContain("Turn on the Eight Sleep to see your sleep here too.");
   expect(night?.textContent).not.toContain("Heart and breathing");
   expect(night?.textContent).not.toContain("Efficiency");
 });
@@ -1260,4 +1271,16 @@ test("no page says room data isn't encrypted", async () => {
     const { box } = await open(sub, (d) => void fakeRoom(d, []));
     expect(box.textContent).not.toMatch(/Sensor data from rooms/);
   }
+});
+
+test("a bed-only night explains a dropped connection, and otherwise why its efficiency can read low", async () => {
+  vi.setSystemTime(NOW);
+  const base = roomNight();
+  const bedOnly = { ...base, stages: [], sleep: base.sleep ? { ...base.sleep, kind: "bed" as const, stages: null, efficiency: 80 } : null };
+  const low = await open("sleep-room/stay", withReport({ nights: [bedOnly] }));
+  expect(low.box.textContent).toContain("Eight Sleep notices you leaving bed 10–30 minutes late, so efficiency can read a little low.");
+  const cut = { ...bedOnly, cut: true, sleep: bedOnly.sleep ? { ...bedOnly.sleep, efficiency: null } : null };
+  const dropped = await open("sleep-room/stay", withReport({ nights: [cut] }));
+  expect(dropped.box.textContent).toContain("Eight Sleep lost its connection for part of this night.");
+  expect(dropped.box.textContent).not.toContain("efficiency can read a little low");
 });

@@ -46,6 +46,8 @@ const NAP_MS = 60 * 60_000;
 const INSIDE = 0.8;
 const LONGEST_MS = 24 * 60 * 60_000;
 const SETTLE_MS = 60 * 60_000;
+const RESULT_WITHIN_MS = 12 * 60 * 60_000;
+const FINAL_EARLY_MS = 45 * 60_000;
 const BASE_DAYS = 28;
 const MOST = 30;
 const STAGE_OF: Readonly<Record<string, RoomStage>> = {
@@ -83,8 +85,20 @@ export function roomReport(db: Db, a: RoomReportArgs): RoomReport {
   const first = addDays(last, -(MOST + BASE_DAYS * 2)) > from ? addDays(last, -(MOST + BASE_DAYS * 2)) : from;
   const { picks, beds, daily, sideOf, names, clash, slept } = roomSleep(db, { room: a.room, from: addDays(first, -BASE_DAYS * 2), to });
   const stay = { start: a.from, end: a.to };
-  const days = new Map<string, Pick<RoomNight, "day" | "kind" | "brief" | "window" | "basis" | "source" | "early" | "sleep">>();
-  const none = { basis: "clock", source: null, early: false, sleep: null, brief: false } as const;
+  const days = new Map<string, Pick<RoomNight, "day" | "kind" | "brief" | "window" | "basis" | "source" | "early" | "cut" | "sleep">>();
+  const none = { basis: "clock", source: null, early: false, cut: false, sleep: null, brief: false } as const;
+  const sleptSince = (n: { sourceId: number; start: number; end: number }): boolean =>
+    db.all(
+      `SELECT 1 FROM v_observation o WHERE o.metric_id = (SELECT id FROM metric WHERE code = 'x:bed_time_slept') AND o.source_id = ?
+        AND o.start_ms >= ? AND o.start_ms < ? AND o.value IS NOT NULL LIMIT 1`,
+      [n.sourceId, n.end - FINAL_EARLY_MS, n.end + RESULT_WITHIN_MS],
+    ).length > 0;
+  const cutIn = (n: { sourceId: number; start: number; end: number }): boolean =>
+    db.all(
+      `SELECT 1 FROM observation o WHERE o.metric_id = (SELECT id FROM metric WHERE code = 'x:bed_occupied') AND o.source_id = ?
+        AND o.start_ms >= ? AND o.start_ms <= ? AND o.value IS NULL AND o.detail IS NOT NULL LIMIT 1`,
+      [n.sourceId, n.start, n.end],
+    ).length > 0;
   for (const c of clockNights({ from: a.from, to: a.to, ended: a.ended }, offset)) days.set(c.day, { ...c, ...none, kind: "night" });
   const overnight = new Map(clockNights({ from: a.from, to: a.to, ended: true }, offset, 0).map((c) => [c.day, c.window]));
   for (const pick of picks) {
@@ -107,7 +121,8 @@ export function roomReport(db: Db, a: RoomReportArgs): RoomReport {
       window: brief && clock ? clock.window : { start: Math.max(n.start, a.from), end: Math.min(n.end, a.to), tz: n.tz },
       basis: own ? "own" : "bed",
       source: names.get(n.sourceId) ?? null,
-      early: !own && !a.ended && heard < n.end + SETTLE_MS,
+      early: !own && (a.ended ? n.kind !== "staged" && a.to < n.end + SETTLE_MS && !sleptSince(n) : heard < n.end + SETTLE_MS),
+      cut: !own && cutIn(n),
       sleep: n,
     });
   }
@@ -148,7 +163,7 @@ export function roomReport(db: Db, a: RoomReportArgs): RoomReport {
       awake: awakeOf(stages, d.window),
       air,
       vitals,
-      findings: findingsOf({ sleep: d.sleep, early: d.early, brief: d.brief, air, vitals }),
+      findings: findingsOf({ sleep: d.sleep, early: d.early, brief: d.brief, air, vitals, stages }),
     });
   }
   if (!nights.length && a.before === undefined) {
@@ -168,7 +183,7 @@ export function roomReport(db: Db, a: RoomReportArgs): RoomReport {
         awake: null,
         air,
         vitals: [],
-        findings: findingsOf({ sleep: null, early: false, brief: false, air, vitals: [] }),
+        findings: findingsOf({ sleep: null, early: false, brief: false, air, vitals: [], stages: [] }),
       });
   }
   const chosen = roomFirst(db, a.room).length === 1;

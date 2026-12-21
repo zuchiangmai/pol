@@ -1,6 +1,7 @@
 import { BED_CODES, BED_VITALS, holdOf, isNightly, SIDE_PRIORITY } from "../metrics/bed.ts";
 import { localDay } from "./daily.ts";
 import type { Db } from "./engine.ts";
+import { rebuildSleepRange } from "./sleep-night.ts";
 import { begin, finish, HealthDbError, type ObsRow, parseMeta, type RejectReason, sourceId, type WriteResult, write } from "./write.ts";
 
 type Side = "left" | "right";
@@ -395,6 +396,8 @@ export function roomSeries(
   return out;
 }
 
+const BED_REACH_MS = 3 * 3_600_000;
+
 export function importRoom(db: Db, a: RoomImport, now: number): WriteResult {
   if (!ROOM.test(a.room)) throw new HealthDbError("bad_args", "room");
   if (!STAY.test(a.stay)) throw new HealthDbError("bad_args", "stay");
@@ -436,6 +439,21 @@ export function importRoom(db: Db, a: RoomImport, now: number): WriteResult {
   return db.tx(() => {
     flush(data, true);
     if (a.end) flush(ends(db, a.stay, a.end), false);
+    if (!data.length) return out;
+    let from = Number.POSITIVE_INFINITY;
+    let to = Number.NEGATIVE_INFINITY;
+    for (const [, r] of data) {
+      from = Math.min(from, r.start_ms - BED_REACH_MS);
+      to = Math.max(to, r.start_ms);
+    }
+    const room = sourcesOf(a.room);
+    const bed = db.all(
+      `SELECT 1 FROM observation WHERE metric_id = (SELECT id FROM metric WHERE code = 'x:bed_occupied')
+        AND source_id IN (SELECT id FROM source WHERE connector = 'room' AND external_id IN (${room.map(() => "?").join(", ")}))
+        AND start_ms BETWEEN ? AND ? LIMIT 1`,
+      [...room, from, to],
+    ).length;
+    if (bed) rebuildSleepRange(db, from, to);
     return out;
   });
 }

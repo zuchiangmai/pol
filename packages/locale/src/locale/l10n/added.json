@@ -7412,9 +7412,6 @@
       "s": "Eight Sleep recorded"
     },
     {
-      "s": "This may still change until about an hour after you get up."
-    },
-    {
       "s": "What stood out"
     },
     {
@@ -7434,9 +7431,6 @@
     },
     {
       "s": "There’s no sleep record for this night, so this covers 22:00–07:00."
-    },
-    {
-      "s": "There’s no sleep record for this night, so this covers 22:00–07:00. Turn on the Eight Sleep to see sleep and heart rate here too."
     },
     {
       "s": "The whole night"
@@ -7605,12 +7599,6 @@
     },
     {
       "s": "It will show how the room was overnight. With the Eight Sleep turned on, it also covers:"
-    },
-    {
-      "s": "How long and how well you slept"
-    },
-    {
-      "s": "Heart rate, HRV and breathing, compared with your usual after a week"
     },
     {
       "s": "What in the room may have disturbed you, and what to change"
@@ -7890,6 +7878,42 @@
     },
     {
       "s": "This page opened after the ride started, so it counts from then. The ride report uses the whole ride."
+    },
+    {
+      "s": "Eight Sleep lost its connection for part of this night. Time in bed may be incomplete, so no efficiency is shown."
+    },
+    {
+      "s": "Eight Sleep notices you leaving bed 10–30 minutes late, so efficiency can read a little low."
+    },
+    {
+      "s": "The stay ended before Eight Sleep finished this night’s result, so the sleep time may be too low."
+    },
+    {
+      "s": "This may still change until Eight Sleep sends the night’s result, usually within an hour of getting up."
+    },
+    {
+      "s": "There’s no sleep record for this night, so this covers 22:00–07:00. Turn on the Eight Sleep to see your sleep here too."
+    },
+    {
+      "s": "How long you were in bed and asleep"
+    },
+    {
+      "s": "Eight Sleep’s sleep scores"
+    },
+    {
+      "s": "Since {time}. Eight Sleep can take up to 30 minutes to notice a change."
+    },
+    {
+      "s": "Last night of this stay"
+    },
+    {
+      "s": "Eight Sleep results"
+    },
+    {
+      "s": "Eight Sleep doesn’t send a score again when it’s the same as the night before."
+    },
+    {
+      "s": "Eight Sleep can take up to 30 minutes to notice a change."
     }
   ],
   "hall": [

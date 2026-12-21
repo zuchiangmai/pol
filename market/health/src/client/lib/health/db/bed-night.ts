@@ -24,6 +24,8 @@ const NIGHTLY = [
   "x:bed_sleep_routine_score",
 ] as const;
 const BIN_MS = 5 * 60_000;
+const AFTER_MS = 3 * 3_600_000;
+const WITHIN_MS = 12 * 3_600_000;
 const ENOUGH_BINS = 12;
 const DAY_MS = 86_400_000;
 const TZ_PAD_MS = 14 * 3_600_000;
@@ -74,28 +76,30 @@ export function bedResults(db: Db, nights: readonly Night[], from: string, to: s
   const sources = bedSources(db);
   if (!sources.size) return [];
   const latest = new Map<string, BedResult>();
+  const bedOf = (externalId: string) => `${roomOf(externalId)} ${bedSideOf(externalId) ?? ""}`;
+  const beds = nights
+    .filter((n) => n.end - n.start >= NIGHT_MS && sources.has(n.sourceId))
+    .map((n) => ({ bed: bedOf(sources.get(n.sourceId) ?? ""), day: n.day, start: n.start, end: n.end }))
+    .sort((a, b) => a.start - b.start);
+  const nightOf = (bed: string, at: number) =>
+    beds.find((n, i) => {
+      const next = beds.slice(i + 1).find((m) => m.bed === bed);
+      return n.bed === bed && at >= n.start + AFTER_MS && at < Math.min(next?.start ?? Number.POSITIVE_INFINITY, n.end + WITHIN_MS);
+    });
   for (const r of db.all<{ code: string; source_id: number; start_ms: number; tz_min: number; value: number }>(
     `SELECT m.code, o.source_id, o.start_ms, o.tz_min, o.value FROM v_observation o JOIN metric m ON m.id = o.metric_id
       WHERE m.code IN (${NIGHTLY.map(() => "?").join(", ")}) AND o.source_id IN (${[...sources.keys()].map(() => "?").join(", ")})
         AND o.start_ms BETWEEN ? AND ? AND typeof(o.value) IN ('integer', 'real') ORDER BY o.start_ms`,
-    [...NIGHTLY, ...sources.keys(), Date.parse(`${from}T00:00:00Z`) - TZ_PAD_MS, Date.parse(`${to}T00:00:00Z`) + DAY_MS + TZ_PAD_MS],
+    [...NIGHTLY, ...sources.keys(), Date.parse(`${from}T00:00:00Z`) - TZ_PAD_MS, Date.parse(`${to}T00:00:00Z`) + 2 * DAY_MS + TZ_PAD_MS],
   )) {
     const at = Number(r.start_ms);
-    const day = new Date(at + Number(r.tz_min) * 60_000).toISOString().slice(0, 10);
     const sourceId = Number(r.source_id);
-    if (day < from || day > to) continue;
-    latest.set(`${r.code} ${sourceId} ${day}`, {
-      code: r.code,
-      day,
-      value: Number(r.value),
-      at,
-      sourceId,
-      externalId: sources.get(sourceId) ?? "",
-    });
+    const externalId = sources.get(sourceId) ?? "";
+    const day = nightOf(bedOf(externalId), at)?.day;
+    if (day === undefined || day < from || day > to) continue;
+    latest.set(`${r.code} ${sourceId} ${day}`, { code: r.code, day, value: Number(r.value), at, sourceId, externalId });
   }
-  const bedOf = (externalId: string, day: string) => `${roomOf(externalId)} ${bedSideOf(externalId) ?? ""} ${day}`;
-  const slept = new Set(nights.filter((n) => n.end - n.start >= NIGHT_MS).map((n) => bedOf(sources.get(n.sourceId) ?? "", n.day)));
-  const out = [...latest.values()].filter((r) => slept.has(bedOf(r.externalId, r.day)));
+  const out = [...latest.values()];
   for (const n of nights) {
     const externalId = sources.get(n.sourceId);
     if (externalId === undefined || n.day < from || n.day > to) continue;

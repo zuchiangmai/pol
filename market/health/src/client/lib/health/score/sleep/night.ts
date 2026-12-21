@@ -10,6 +10,7 @@ export interface SleepRow {
   tz: number;
   value: number | string | null;
   cut?: boolean;
+  back?: number;
 }
 
 export interface Span {

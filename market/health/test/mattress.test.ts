@@ -331,3 +331,51 @@ it("keeps a whole-night result off the pages when the person only napped in that
   expect(page.daily).toEqual([]);
   expect(page.nights.every((n) => n.asleepMs === null)).toBe(true);
 });
+
+it("keeps each night's score with that night, even when the next night's first score comes before midnight", () => {
+  const db = freshDb();
+  seedMetrics(db);
+  const h = createHandlers(db, { now: () => T0 + 48 * H });
+  h.importRoom({
+    room: "e2-west",
+    name: "E2 West",
+    stay: STAY,
+    rows: [
+      pt("x:bed_occupied", T0, 1),
+      pt("x:bed_occupied", T0 + 8 * H, 0),
+      pt("x:bed_sleep_fitness_score", T0 + 8.5 * H, 80),
+      pt("x:bed_occupied", T0 + 22.5 * H, 1),
+      pt("x:bed_sleep_fitness_score", T0 + 25.5 * H, 40),
+      pt("x:bed_occupied", T0 + 31 * H, 0),
+      pt("x:bed_sleep_fitness_score", T0 + 31.5 * H, 75),
+    ],
+  });
+  const daily = h.roomNights({ room: "e2-west", from: T0 - H, to: T0 + 40 * H })[0]?.daily ?? [];
+  expect(daily.filter((d) => d.code === "x:bed_sleep_fitness_score").map((d) => d.value)).toEqual([80, 75]);
+});
+
+it("keeps a side bed's night whole when the room comes back after a room-wide outage through a later group of the same import", () => {
+  const db = freshDb();
+  seedMetrics(db);
+  const h = createHandlers(db, { now: () => T0 + 20 * H });
+  const off = (metric: string, at: number, side?: "left") => ({
+    ...pt(metric, at, null),
+    detail: { s: "zh/x" },
+    ...(side ? { side } : {}),
+  });
+  h.importRoom({
+    room: "e2-west",
+    name: "E2 West",
+    stay: STAY,
+    rows: [
+      { ...pt("x:bed_occupied", T0 + 3 * H, 1), side: "left" },
+      off("x:bed_occupied", T0 + 5 * H, "left"),
+      off("x:room_co2", T0 + 5 * H),
+      { ...pt("x:bed_occupied", T0 + 10 * H, 0), side: "left" },
+      pt("x:room_co2", T0 + 5.1 * H, 650),
+    ],
+  });
+  expect(h.roomNights({ room: "e2-west", from: T0, to: T0 + 12 * H })).toMatchObject([
+    { side: "left", nights: [{ start: T0 + 3 * H, end: T0 + 10 * H }] },
+  ]);
+});

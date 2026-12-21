@@ -18,6 +18,7 @@ const SHORTEST_MS = 60 * MIN;
 const RESULT_AFTER_MS = 3 * 60 * MIN;
 const RESULT_WITHIN_MS = 12 * 60 * MIN;
 const BRIDGE_MS = 3 * 60 * MIN;
+const CARRY_MS = 16 * 60 * MIN;
 
 type Held = Span & { value: number };
 
@@ -41,7 +42,10 @@ function occupied(rows: readonly SleepRow[], bridge: boolean): { spans: Held[]; 
     const next = sorted[i + 1];
     if (typeof r.value !== "number" || !next || next.start <= r.start) return [];
     const back = bridge && next.cut && r.value === 1 ? after(i + 1) : undefined;
-    const end = typeof back?.value === "number" && back.start - next.start <= BRIDGE_MS ? back.start : next.start;
+    const soon = (at: number | undefined) => at !== undefined && at - next.start <= BRIDGE_MS;
+    const heard = soon(next.back) && back !== undefined && (next.back as number) <= back.start;
+    const carry = back !== undefined && back.start - next.start <= CARRY_MS;
+    const end = typeof back?.value === "number" && (soon(back.start) || (heard && carry)) ? back.start : next.start;
     return [{ start: r.start, end, tz: next.tz, value: r.value }];
   });
   return { spans, outages };
