@@ -145,9 +145,7 @@ export function recapVersion(storage: Storage, city: string): string {
   return watchedTypes.map((type) => storage.catalog.version(city, type)).join(",");
 }
 export function pdfBoxAspectRatio(bytes: Uint8Array): number | undefined {
-  if (bytes.byteLength < 5 || bytes[0] !== 0x25 || bytes[1] !== 0x50 || bytes[2] !== 0x44 || bytes[3] !== 0x46 || bytes[4] !== 0x2d) {
-    return undefined;
-  }
+  if (detectMediaMime(bytes) !== "application/pdf") return;
   const sampleLimit = 262_144;
   const decoder = new TextDecoder("latin1");
   const text =
@@ -186,26 +184,16 @@ function documentRole(storage: Storage, { file, title, pages, cover, w, h }: Fil
 }
 
 const isSlides = (file: FileEntry) => presentationFile(file) !== undefined;
-const isPhoto = (file: FileEntry) => /^image\/(jpeg|png|webp|gif)$/.test(file.type);
+const rasterExtensions = new Map([
+  ["image/jpeg", "jpg"],
+  ["image/png", "png"],
+  ["image/webp", "webp"],
+  ["image/gif", "gif"],
+]);
 function photo(storage: Storage, file: FileEntry, ref: string, slide?: number): RecapPicture | undefined {
   const bytes = readStoredBlob(storage, file.cid);
-  if (!bytes || !isPhoto(file) || detectMediaMime(bytes) !== file.type) return;
+  if (!bytes || !rasterExtensions.has(file.type) || detectMediaMime(bytes) !== file.type) return;
   return { cid: file.cid, mime: file.type, size: bytes.byteLength, ref, ...(slide !== undefined ? { slide } : {}) };
-}
-
-function rasterExtension(mime: string) {
-  switch (mime) {
-    case "image/jpeg":
-      return "jpg";
-    case "image/png":
-      return "png";
-    case "image/webp":
-      return "webp";
-    case "image/gif":
-      return "gif";
-    default:
-      return;
-  }
 }
 
 async function preparePictures(
@@ -231,7 +219,7 @@ async function preparePictures(
   const add = (pic: RecapPicture, info: object) => {
     if (pictures.length >= 240 || pictures.some((p) => p.cid === pic.cid && p.slide === pic.slide)) return;
     pictures.push(pic);
-    const extension = rasterExtension(pic.mime);
+    const extension = rasterExtensions.get(pic.mime);
     if (extension && pic.size <= remaining && attachments.length < 64) {
       const name = `visual-${pictures.length}.${extension}`;
       attachments.push({ name, cid: pic.cid, mime: pic.mime });
@@ -252,12 +240,7 @@ async function preparePictures(
     const bytes = readStoredBlob(opts.storage, first.cid);
     if (!bytes) return;
     const format = presentationFile(first);
-    if (
-      format === "pdf" &&
-      (bytes.byteLength < 5 || bytes[0] !== 0x25 || bytes[1] !== 0x50 || bytes[2] !== 0x44 || bytes[3] !== 0x46 || bytes[4] !== 0x2d)
-    ) {
-      return;
-    }
+    if (format === "pdf" && detectMediaMime(bytes) !== "application/pdf") return;
     if (format === "pptx" && (bytes.byteLength < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b || bytes[2] !== 0x03 || bytes[3] !== 0x04)) {
       return;
     }
@@ -349,14 +332,9 @@ export function matchesRecap(
   );
 }
 
-export async function inspectRecapWait(
-  opts: Pick<RecapOptions, "city" | "storage" | "now" | "is">,
-  target: RecapWait,
-  allowTranscriptOnly = false,
-) {
-  const list = await eventMaterials(opts, { event: target.event, privateDraft: true, allowTranscriptOnly });
-  const matching = list.items.filter((row) => matchesRecap({ ...row, event: row.ref }, target));
-  return !list.nextCursor && matching.length === 1 ? matching[0] : undefined;
+function uniqueSession(items: readonly EventEntry[], target: RecapWait) {
+  const matching = items.filter((row) => matchesRecap({ ...row, event: row.ref }, target));
+  return matching.length === 1 ? matching[0] : undefined;
 }
 
 export type EditorialScan = Pick<RecapOptions, "storage" | "city" | "now" | "since" | "is">;
@@ -365,6 +343,7 @@ type ScanOptions = EditorialScan &
   Partial<Pick<RecapOptions, "history">>;
 interface Search {
   readonly slug?: string | undefined;
+  readonly includeEmpty?: boolean;
   readonly event?: string | undefined;
   readonly allowTranscriptOnly?: boolean;
   readonly privateDraft?: boolean;
@@ -372,6 +351,12 @@ interface Search {
 
 function canDraft(article: Candidate["article"], privateDraft = false) {
   return article === "missing" || (privateDraft && article === "published");
+}
+
+function recordedTurns(take: Take | undefined, deck: Item<Slides>, key: string, here: (ref: string) => string, allowLabel = false) {
+  const file = deck.body.files[0]?.cid;
+  const turns = turnsForDeck(take?.body.turns, file, (ref) => here(ref) === key);
+  return turns?.deck || (file && turns?.src === file) || allowLabel ? turns : undefined;
 }
 
 const MAX_SESSION_PHOTOS = 36;
@@ -475,15 +460,10 @@ export async function recapCandidates(opts: ScanOptions, filter: Search = {}, ph
   const articles = byLink(parsedArticles, (item) => item.body.deck);
   const standalone = parsedArticles.filter((art) => !art.body.deck?.trim() && articleWorkKind(art.body) === "recap");
   const standaloneRecapsByEvent = byLink(standalone, (art) => art.body.event);
-  const standaloneRecapsBySource = new Map<string, typeof parsedArticles>();
-  for (const art of standalone) {
-    for (const src of art.body.from ?? []) {
-      const key = here(src);
-      const list = standaloneRecapsBySource.get(key);
-      if (list) list.push(art);
-      else standaloneRecapsBySource.set(key, [art]);
-    }
-  }
+  const standaloneRecapsBySource = groupBy(
+    standalone.flatMap((article) => (article.body.from ?? []).map((source) => ({ source: here(source), article }))),
+    (row) => row.source,
+  );
   const residents = new Set(view.residents);
   const articleState = (
     deck: Item<Slides> | undefined,
@@ -494,23 +474,14 @@ export async function recapCandidates(opts: ScanOptions, filter: Search = {}, ph
     singleSessionEvent?: string,
   ): Candidate["article"] => {
     let state: Candidate["article"] = "missing";
-    const seenArtCids = new Set<string>();
-    const linked: typeof parsedArticles = [];
-    const pushAll = (rows: typeof parsedArticles | undefined) => {
-      for (const row of rows ?? []) {
-        if (seenArtCids.has(row.cid)) continue;
-        seenArtCids.add(row.cid);
-        linked.push(row);
-      }
-    };
-    const deckKey = deck ? ref(deck) : undefined;
-    if (deckKey) {
-      pushAll(articles.get(deckKey));
-      pushAll(standaloneRecapsBySource.get(deckKey));
-    }
-    if (recordingRef) pushAll(standaloneRecapsBySource.get(recordingRef));
-    if (originalRecordingRef) pushAll(standaloneRecapsBySource.get(originalRecordingRef));
-    if (singleSessionEvent) pushAll(standaloneRecapsByEvent.get(singleSessionEvent));
+    const deckKey = deck && ref(deck);
+    const linked = new Set([
+      ...(deckKey ? (articles.get(deckKey) ?? []) : []),
+      ...[deckKey, recordingRef, originalRecordingRef].flatMap((key) =>
+        key ? (standaloneRecapsBySource.get(key)?.map(({ article }) => article) ?? []) : [],
+      ),
+      ...(singleSessionEvent ? (standaloneRecapsByEvent.get(singleSessionEvent) ?? []) : []),
+    ]);
     for (const article of linked) {
       if (
         article.by !== deck?.by &&
@@ -526,15 +497,10 @@ export async function recapCandidates(opts: ScanOptions, filter: Search = {}, ph
     }
     return state;
   };
-  const eventFiles = new Map<string, Item<FileMaterial>[]>();
-  for (const file of archiveFilesFromHeld(held, view, old)) {
-    for (const event of published(file) || []) {
-      const key = here(event.ref);
-      const rows = eventFiles.get(key);
-      if (rows) rows.push(file);
-      else eventFiles.set(key, [file]);
-    }
-  }
+  const eventFiles = groupBy(
+    archiveFilesFromHeld(held, view, old).flatMap((file) => (published(file) || []).map((event) => ({ event: here(event.ref), file }))),
+    (row) => row.event,
+  );
   const eventSlides = byLink(decks, (x) => x.body.event);
   const recordingSlides = byLink(decks, (x) => (!x.body.event ? x.body.take : undefined));
   const eventRecordings = byLink(takes, (x) => x.body.event);
@@ -549,7 +515,7 @@ export async function recapCandidates(opts: ScanOptions, filter: Search = {}, ph
     const speakers = new Set([...office, ...hosts].map((did) => resolveCityDid(view, did)));
     const trusted = (item: { by: string }) => speakers.has(resolveCityDid(view, item.by));
     const readable = (item: { by: string }) => trusted(item) || opts.review === true;
-    const materials = (eventFiles.get(event) ?? []).filter(readable);
+    const materials = (eventFiles.get(event) ?? []).map(({ file }) => file).filter(readable);
     const original = history && materials.find((f) => ref(f) === history.from[1] && f.body.kind === "file" && isSlides(f.body.file));
     const linked = (eventLinks.get(event) ?? []).filter(readable);
     const eventDecks: Item<Slides>[] = (eventSlides.get(event) ?? []).filter(readable);
@@ -652,7 +618,7 @@ export async function recapCandidates(opts: ScanOptions, filter: Search = {}, ph
       }
     }
     const photos = materials
-      .filter((f) => f.body.kind === "image" && isPhoto(f.body.file))
+      .filter((f) => f.body.kind === "image" && rasterExtensions.has(f.body.file.type))
       .sort((a, b) => a.at - b.at || a.cid.localeCompare(b.cid));
     const basics = {
       ref: event,
@@ -677,11 +643,7 @@ export async function recapCandidates(opts: ScanOptions, filter: Search = {}, ph
     for (const deck of sessions) {
       const deckRef = ref(deck);
       const explicit = deck.body.take ? here(deck.body.take) : undefined;
-      const matches = recordings.filter((r) =>
-        explicit
-          ? r.ref === explicit
-          : r.take?.body.turns?.some((t) => (t.deck ? here(t.deck) === deckRef : t.src && t.src === deck.body.files[0]?.cid)),
-      );
+      const matches = recordings.filter((r) => (explicit ? r.ref === explicit : recordedTurns(r.take, deck, deckRef, here)));
       let recording =
         matches.length === 1 ? matches[0] : !explicit && recordings.length === 1 && eventDecks.length === 1 ? recordings[0] : undefined;
       const url = linksById.get(deckRef);
@@ -848,7 +810,7 @@ export async function recapCandidates(opts: ScanOptions, filter: Search = {}, ph
         linked.length ||
         eventDecks.length ||
         opts.cityEditorial ||
-        (filter.privateDraft && (filter.slug || filter.event)))
+        ((filter.includeEmpty || filter.privateDraft) && (filter.slug || filter.event)))
     )
       items.push({
         ...basics,
@@ -947,30 +909,64 @@ export async function recapStillPublic(
   );
 }
 
-export async function nextRecap(input: RecapOptions, previous?: RecapSource): Promise<RecapInput | undefined> {
-  if (input.cityEditorial && (!input.event || !input.selection || (previous && input.event !== previous.event))) return;
+interface RecapRefresh {
+  readonly waitingFor?: RecapWait | undefined;
+  readonly allowTranscriptOnly?: boolean;
+  readonly waitOnMissing?: boolean;
+}
+
+export function nextRecap(input: RecapOptions, previous?: RecapSource): Promise<RecapInput | undefined>;
+export function nextRecap(
+  input: RecapOptions,
+  previous: RecapSource | undefined,
+  refresh: RecapRefresh,
+): Promise<RecapInput | RecapWait | undefined>;
+export async function nextRecap(
+  input: RecapOptions,
+  previous?: RecapSource,
+  refresh?: RecapRefresh,
+): Promise<RecapInput | RecapWait | undefined> {
+  const waiting = refresh?.waitingFor;
+  if (input.cityEditorial && (!input.event || (!input.selection && !waiting) || (previous && input.event !== previous.event))) return;
+  if (waiting && ((input.event && waiting.event !== input.event) || (previous && waiting.event !== previous.event))) return;
   const opts = input.cityEditorial ? { ...input, review: true } : input;
   const { manual } = opts;
   const automatic = opts.cityEditorial || opts.personalRule;
+  const privateDraft = !!(opts.privateDraft && manual && opts.review && !automatic);
   const snapshot = await recapCandidates(
     opts,
-    { event: previous?.event ?? opts.event },
-    previous || opts.selection || opts.review ? "current" : "schedule",
+    {
+      event: waiting?.event ?? previous?.event ?? opts.event,
+      privateDraft,
+      includeEmpty: !!refresh,
+      allowTranscriptOnly: !!refresh?.allowTranscriptOnly,
+    },
+    previous || opts.selection || opts.review || waiting ? "current" : "schedule",
   );
-  if (!snapshot) return;
-  const { version, candidates } = snapshot;
+  if (!snapshot || snapshot.version !== recapVersion(opts.storage, opts.city)) return;
+  const { version, candidates, items } = snapshot;
+  let selection = opts.selection;
+  if (waiting) {
+    const row = uniqueSession(items, waiting);
+    if (!row) return;
+    if (pendingMaterials(row) || row.status === "transcript_only") return waiting;
+    if (!row.ready || !row.session || (selection && row.session !== selection)) return;
+    if (waiting.failedAudio && previous?.id === row.session) return waiting;
+    selection = row.session;
+  }
   let deckFailure: Error | undefined;
   for (const candidate of candidates) {
     const { id, recording, deckRef } = candidate;
     if (
+      !waiting &&
       previous &&
       id !== previous.id &&
       (recording.ref !== previous.from[0] ||
         (deckRef !== previous.from[1] && (previous.presentation || previous.pictures.some((p) => p.slide))))
     )
       continue;
-    if (opts.selection && id !== opts.selection) continue;
-    if (candidate.url || !canDraft(candidate.article, opts.privateDraft && opts.manual && opts.review && !automatic)) continue;
+    if (selection && id !== selection) continue;
+    if (candidate.url || !canDraft(candidate.article, privateDraft)) continue;
     if (automatic && (candidate.reviewOnly || !recording.recordingParts.length)) continue;
     if (opts.personalRule && !manual && !candidate.deck.body.files.length) continue;
     const past = opts.history.filter((h) => h.id === id);
@@ -992,6 +988,10 @@ export async function nextRecap(input: RecapOptions, previous?: RecapSource): Pr
     };
   }
   if (deckFailure) throw deckFailure;
+  if (previous && !waiting && refresh?.waitOnMissing && recapVersion(opts.storage, opts.city) === version) {
+    const row = uniqueSession(items, { ...recapReferences(previous), status: "missing_files" });
+    return row && pendingMaterials(row);
+  }
   return;
 }
 
@@ -1042,13 +1042,8 @@ async function prepareSession(
     .filter((f) => here(f.key) === deckRef && (office.includes(f.by) || f.by === candidate.deck.by))
     .sort((a, b) => b.at - a.at)[0];
   const presentation = candidate.deck.body.files[0]?.cid;
-  const group = turnsForDeck(take?.body.turns, presentation, (ref) => here(ref) === deckRef);
-  const recorded =
-    group?.deck ||
-    (presentation && group?.src === presentation) ||
-    (candidate.deck.body.take && here(candidate.deck.body.take) === recording.ref && media.slideCount > 0)
-      ? group
-      : undefined;
+  const takeRef = candidate.deck.body.take;
+  const recorded = recordedTurns(take, candidate.deck, deckRef, here, !!takeRef && here(takeRef) === recording.ref && media.slideCount > 0);
   const sync = flip?.body.src === "auto" ? recorded : (flip?.body ?? recorded);
   const turns = sync?.flips
     .filter((f) => f.t >= 0 && (sync.end === undefined || f.t < sync.end))

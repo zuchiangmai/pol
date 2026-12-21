@@ -33,6 +33,7 @@ import {
   ARCHIVE_TEXT_LIMIT,
   automaticArticle,
   cityArticle,
+  groupBy,
   hashCommandInput,
   RECAP_TASK_PREFIX,
   type RecapSource,
@@ -128,16 +129,7 @@ import { PluginAgentTool } from "./plugin-tools.ts";
 import { canClip } from "./recap-audio.ts";
 import { inputTransfer, prepareRecapDeck, type RecapDeck, recapTransferTimeout, recapWorkspace } from "./recap-deck.ts";
 import { IncompleteRecording } from "./recap-delivery.ts";
-import {
-  inspectRecapWait,
-  matchesRecap,
-  nextRecap,
-  pendingMaterials,
-  RecapWait,
-  recapReferences,
-  recapStillPublic,
-  recapVersion,
-} from "./recap-sources.ts";
+import { matchesRecap, nextRecap, RecapWait, recapReferences, recapStillPublic, recapVersion } from "./recap-sources.ts";
 import { personalArticle, siblingEdition, trackPath } from "./recap-tracks.ts";
 import { blobSize, readHostBlob } from "./record-scope.ts";
 import { buildSystemPrompt, canAccessJob, isPersonalBotOwner, parseAgentRole, requirePersonalBotOwner, resolveJobOwner } from "./roles.ts";
@@ -3932,12 +3924,7 @@ export class AgentRunner {
     if (!this.storage) throw new SvcFailure("busy", "Archive is unavailable.");
     this.assertEnabled();
     this.checkBudget(row.owner);
-    const history = preview
-      ? []
-      : this.store.recapHistory(this.city, row.owner).filter(({ job }) => {
-          const trigger = this.store.recapTrigger(job);
-          return trigger && (automaticArticle(trigger)?.id === row.id || cityArticle(trigger));
-        });
+    const byJob = groupBy(preview ? [] : this.store.recapHistory(this.city, row.owner), (edition) => edition.job);
     return nextRecap({
       storage: this.storage,
       city: this.city,
@@ -3947,7 +3934,10 @@ export class AgentRunner {
       now,
       delay,
       since,
-      history,
+      history: [...byJob].flatMap(([job, versions]) => {
+        const trigger = this.store.recapTrigger(job);
+        return trigger && (automaticArticle(trigger)?.id === row.id || cityArticle(trigger)) ? versions : [];
+      }),
       ...(this.isFn ? { is: this.isFn } : {}),
     });
   }
@@ -3959,15 +3949,16 @@ export class AgentRunner {
     rewritten: boolean,
   ): Promise<{ readonly source: RecapSource; readonly changes: string } | undefined> {
     const storage = this.storage;
-    const originalTrigger = this.store.recapTrigger(job.id);
-    const auto = originalTrigger && automaticArticle(originalTrigger);
-    const rule = auto ? this.store.getRoutine(this.city, auto.id) : undefined;
-    const article = personalArticle(originalTrigger);
-    const payload = asObject(JSON.parse(originalTrigger ?? "null"));
+    const trigger = this.store.recapTrigger(job.id);
+    if (!storage || !trigger) throw new AgentInterruption("materials");
+    const auto = automaticArticle(trigger);
+    const article = personalArticle(trigger);
+    const payload = asObject(JSON.parse(trigger));
     const waiting = payload?.waitingFor;
     const cityRun = payload?.cityEditorial === true && job.payer === this.city;
-    const cityEvent = source?.event ?? (RecapWait.is(waiting) ? waiting.event : undefined);
-    if (cityRun && (!cityEvent || !(await this.assignedToEditor(job, cityEvent, waiting ? undefined : source))))
+    if (waiting !== undefined && (!RecapWait.is(waiting) || (!article && !cityRun))) throw new AgentInterruption("materials");
+    const cityEvent = source?.event ?? waiting?.event;
+    if (!cityEvent || (cityRun && !(await this.assignedToEditor(job, cityEvent, waiting ? undefined : source))))
       throw new AgentInterruption("materials");
     const authorized = () => {
       if (!isPersonalBotOwner(this.city, asker, job.owner, this.isCoordinator)) return false;
@@ -3999,21 +3990,13 @@ export class AgentRunner {
       }
       return true;
     };
-    if (!storage || !authorized()) throw new AgentInterruption("materials");
-    const scan = { storage, city: this.city, now: this.now(), ...(this.isFn ? { is: this.isFn } : {}) };
-    let selection: string | undefined;
-    if (!source || waiting) {
-      if ((!article && !cityRun) || !RecapWait.is(waiting)) throw new AgentInterruption("materials");
-      const row = await inspectRecapWait(scan, waiting, article?.allowTranscriptOnly);
-      if (!authorized() || !row) throw new AgentInterruption("materials");
-      if (pendingMaterials(row) || row.status === "transcript_only") throw new WaitingForMaterials();
-      if (!row.ready || !row.session) throw new AgentInterruption("materials");
-      if (waiting.failedAudio && source?.id === row.session) throw new WaitingForMaterials();
-      selection = row.session;
-    }
+    if (!authorized()) throw new AgentInterruption("materials");
     const latest = await nextRecap(
       {
-        ...scan,
+        storage,
+        city: this.city,
+        now: this.now(),
+        ...(this.isFn ? { is: this.isFn } : {}),
         manual: !cityRun,
         delay: 0,
         since: 0,
@@ -4021,22 +4004,17 @@ export class AgentRunner {
         review: !source || source.reviewOnly === true,
         privateDraft: article?.existingArticle === true,
         articleOnly: !auto && article?.subtitleLanguages.length === 0,
-        selection: selection ?? (cityRun ? source?.id : undefined),
-        ...(cityRun ? { cityEditorial: true, event: cityEvent } : {}),
-        ...(rule ? { personalRule: rule.prompt } : {}),
+        ...(cityRun ? { cityEditorial: true, event: cityEvent, selection: waiting ? undefined : source?.id } : {}),
+        ...(auto && typeof payload?.draftFilter === "string" ? { personalRule: payload.draftFilter } : {}),
       },
-      selection ? undefined : source,
+      source,
+      { waitingFor: waiting, allowTranscriptOnly: !!article?.allowTranscriptOnly, waitOnMissing: !!article && !rewritten },
     );
-    if (!latest && source && !waiting && article && !rewritten && authorized()) {
-      const row = await inspectRecapWait(scan, { ...recapReferences(source), status: "missing_files" });
-      const pending = row && pendingMaterials(row);
-      if (pending && authorized()) throw new WaitingForMaterials(pending);
-    }
-    if (!latest || !authorized() || recapVersion(storage, this.city) !== latest.version) {
-      throw new AgentInterruption("materials");
-    }
-    if (waiting && !latest.source.recording && !article?.allowTranscriptOnly) throw new WaitingForMaterials();
-    if (RecapWait.is(waiting) && waiting.failedAudio === audioVersion(latest.source)) throw new WaitingForMaterials();
+    if (!latest || !authorized()) throw new AgentInterruption("materials");
+    if ("status" in latest) throw new WaitingForMaterials(waiting ? undefined : latest);
+    if (recapVersion(storage, this.city) !== latest.version) throw new AgentInterruption("materials");
+    if (waiting && ((!latest.source.recording && !article?.allowTranscriptOnly) || waiting.failedAudio === audioVersion(latest.source)))
+      throw new WaitingForMaterials();
     const previous = this.attachments.readFile(job.id, "inputs/session.json");
     const next = latest.source;
     if (
@@ -4047,8 +4025,7 @@ export class AgentRunner {
     ) {
       return undefined;
     }
-    const trigger = originalTrigger;
-    if ((auto && !waiting) || rewritten || !trigger || !recapSource(JSON.stringify({ recap: next }))) {
+    if ((auto && !waiting) || rewritten || !recapSource(JSON.stringify({ recap: next }))) {
       throw new AgentInterruption("materials");
     }
     const { stagedFiles, allPublic } = this.prepareAttachments(

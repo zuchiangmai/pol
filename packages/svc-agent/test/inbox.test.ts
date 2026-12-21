@@ -1054,7 +1054,7 @@ test.each([true, false])("a draft wait needs exactly one reply across restart, i
   const root = workspace();
   const row = missingRecording();
   const lookup = vi.spyOn(recapSources, "eventMaterials").mockResolvedValue({ items: [row], total: 1, staged: undefined });
-  const read = vi.spyOn(recapSources, "inspectRecapWait").mockResolvedValue(row);
+  const read = vi.spyOn(recapSources, "nextRecap").mockResolvedValue({ event: row.ref, status: "missing_recording" });
   try {
     const calls = [
       { name: "tool_search", arguments: JSON.stringify({ query: "event_materials" }) },
@@ -1104,7 +1104,8 @@ test("a missing recording notifies the parent once and retries after a cold star
   const root = workspace();
   let clock = Date.now();
   const open = () => mount(root, undefined, undefined, undefined, undefined, undefined, () => clock);
-  const read = vi.spyOn(recapSources, "inspectRecapWait").mockResolvedValue(missingRecording());
+  const waitingFor = { event: "recording", status: "missing_recording" as const };
+  const read = vi.spyOn(recapSources, "nextRecap").mockResolvedValue(waitingFor);
   try {
     const h = await open();
     const parent = h.runner.start(asker, { ...home, ask: "Request", plugins: ["archive", "post"] });
@@ -1117,7 +1118,7 @@ test("a missing recording notifies the parent once and retries after a cold star
         eventPayload: {
           parentJob: parent.job,
           manual: true,
-          waitingFor: { event: "recording", status: "missing_recording" },
+          waitingFor,
           article: { language: "en", subtitleLanguages: [] },
         },
       },
