@@ -626,8 +626,15 @@ test.each([false, true])("billing waits for durable acceptance and cannot overwr
   const h = scenario({}, room);
   await h.start();
   if (room) await h.tick(3);
-  const saving = Promise.withResolvers<void>();
-  const resume = Promise.withResolvers<void>();
+  function gate() {
+    let resolve = () => {};
+    const promise = new Promise<void>((done) => {
+      resolve = done;
+    });
+    return { resolve, promise };
+  }
+  const saving = gate();
+  const resume = gate();
   h.agents.persist = () => {
     saving.resolve();
     return resume.promise;

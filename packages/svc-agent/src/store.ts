@@ -1202,17 +1202,11 @@ export class AgentStore {
 
   findJobByClientId(city: string, asker: string, clientId: string, digest?: string): AgentJobRow | undefined {
     if (!this.db.isOpen) return;
-    const jobs = this.controls.jobs(city);
-    const check = (job: AgentJobRow, expected?: string) => {
-      if (digest !== undefined && expected !== undefined && expected !== digest) throw new SvcFailure("conflict", "Request ID conflict.");
-      return structuredClone(job);
-    };
-    for (const job of jobs) {
-      const request = this.controls.get(job.id)?.clients.find((c) => c.asker === asker && c.clientId === clientId);
-      if (request) return check(job, request.digest);
-    }
-    const job = jobs.find((row) => row.asker === asker && row.clientId === clientId);
-    return job && check(job, job.clientDigest);
+    const request = this.controls.request(city, asker, clientId);
+    if (!request) return;
+    if (digest !== undefined && request.digest !== undefined && request.digest !== digest)
+      throw new SvcFailure("conflict", "Request ID conflict.");
+    return this.getJobInCity(city, request.id);
   }
 
   maxEventSeq(jobId: string): number {

@@ -399,6 +399,19 @@ export async function backupLegacyJobs(path: string, host: DatabaseSync, storage
       const file = join(temp, name);
       await backup(db, file);
       chmodSync(file, 0o600);
+      if (work && db === host) {
+        using copy = new DatabaseSync(file);
+        const room = copy
+          .prepare("pragma table_info(agent_city_work)")
+          .all()
+          .some((column) => column.name === "in_room");
+        copy.exec("pragma secure_delete=on");
+        copy.exec(
+          room
+            ? "update agent_city_work set text='' where in_room=1 or bot is not null"
+            : "update agent_city_work set text='' where bot is not null",
+        );
+      }
       check(file);
     }
     renameSync(temp, directory);

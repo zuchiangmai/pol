@@ -37,6 +37,7 @@ const closing = new Map<string, Promise<unknown>>();
 const live = new Map<string, Promise<JobControls>>();
 export class JobControls {
   private readonly changes = new Map<string, Change>();
+  private readonly requests = new Map<string, { id: string; digest: string | undefined }>();
   private readonly records = new Map<string, { state: Control; rows: AgentEventRow[]; committed: Promise<void> }>();
   private readonly pi: ReturnType<typeof createControl>;
   readonly storage: Storage;
@@ -134,6 +135,7 @@ export class JobControls {
         }
         const records = migrated ? await pi.load() : loaded;
         for (const [key, { state, rows: events }] of records) {
+          owner.indexRequests(state);
           owner.records.set(key, { state, rows: events, committed: owner.pending });
           const job = state.job;
           const home = pi.home(key);
@@ -368,6 +370,28 @@ export class JobControls {
     return this.changes.get(id)?.state ?? this.records.get(id)?.state;
   }
 
+  private indexRequests(state: Control, prior?: Control) {
+    const job = state.job;
+    if (!job) return;
+    const { city, id, asker, clientId, clientDigest } = job;
+    if (!prior?.job && clientId !== undefined) this.requests.set(JSON.stringify([city, asker, clientId]), { id, digest: clientDigest });
+    for (let i = prior?.clients.length ?? 0; i < state.clients.length; i++) {
+      const ref = state.clients[i];
+      if (ref) this.requests.set(JSON.stringify([city, ref.asker, ref.clientId]), { id, digest: ref.digest });
+    }
+  }
+
+  request(city: string, asker: string, clientId: string) {
+    for (const { state } of this.changes.values()) {
+      const job = state.job;
+      if (job?.city !== city) continue;
+      const alias = state.clients.find((c) => c.asker === asker && c.clientId === clientId);
+      if (alias) return { id: job.id, digest: alias.digest };
+      if (job.asker === asker && job.clientId === clientId) return { id: job.id, digest: job.clientDigest };
+    }
+    return this.requests.get(JSON.stringify([city, asker, clientId]));
+  }
+
   jobs(city: string): AgentJobRow[] {
     const jobs: AgentJobRow[] = [];
     for (const id of new Set([...this.records.keys(), ...this.changes.keys()])) {
@@ -467,6 +491,7 @@ export class JobControls {
       const rows = previous?.rows ?? [];
       rows.push(...events);
       const committed = previous && !events.length && previous.state.job === state.job ? previous.committed : this.pending;
+      this.indexRequests(state, previous?.state);
       this.records.set(key, { state, rows, committed });
     }
   }

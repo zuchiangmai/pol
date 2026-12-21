@@ -320,7 +320,12 @@ test("an upgrade imports the original work IDs without executing or charging an 
     const digest = hashCommandInput({ agentId: work.agentId, prompt: work.prompt, budgetMicros: work.budgetMicros, route: undefined });
     add.run(city, work.requestId, digest, work.agentId, null, "ag_old", "tsk_old", "done", "Verified.", null, 80, Date.now());
     add.run(city, "interrupted", "digest", work.agentId, null, "ag_lost", "tsk_lost", "running", "", null, 0, Date.now());
+    add.run(city, "room", "room_digest", work.agentId, "primary", "ag_room", "tsk_room", "done", "Old room body.", null, 5, Date.now());
     const next = await f.restart();
+    expect(next.service.get("room")?.text).toBe("Old room body.");
+    using backup = new DatabaseSync(join(f.dir, "agent", "migrations", "workflow-jobs-v1", "host.sqlite"), { readOnly: true });
+    expect(backup.prepare("select text from agent_city_work where request='room'").get()?.text).toBe("");
+    expect(backup.prepare("select text from agent_city_work where request=?").get(work.requestId)?.text).toBe("Verified.");
     expect(next.service.submit(work)).toMatchObject({ job: "ag_old", task: "tsk_old", state: "done", text: "Verified.", tokens: 80 });
     expect(next.service.get("interrupted")).toMatchObject({ job: "ag_lost", task: "tsk_lost", state: "stopped" });
     expect(next.store.getJob("ag_old")?.dispatch).toMatchObject({ kind: "evidence" });
