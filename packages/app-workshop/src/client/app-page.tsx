@@ -82,11 +82,22 @@ export function AppPage({ l, ...parts }: Parts & { readonly l: Listing }): React
               {activeKind === "uninstall" ? `${uninstallLabel}…` : uninstallLabel}
             </button>
           ) : null}
-          {installed ? (
+          {installed?.downloadable && !down(installed) ? (
+            <button
+              type="button"
+              className="btn lg"
+              disabled={isBusy}
+              aria-busy={activeKind === "install" || undefined}
+              onClick={() => run("install", () => install(l.id, true))}
+            >
+              {activeKind === "install" ? t("Downloading…") : t("Download")}
+            </button>
+          ) : null}
+          {installed?.enabled ? (
             <a className="btn accent lg" href={`/app/${l.id}`}>
               {tKiln("Open", { $ctx: "Button: open this app" })}
             </a>
-          ) : (
+          ) : installed ? null : (
             <button
               type="button"
               className="btn accent lg"

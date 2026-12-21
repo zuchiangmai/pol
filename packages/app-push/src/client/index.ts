@@ -1,5 +1,4 @@
 import type { MainProps } from "@pol/ui";
-import { scheduleIdle } from "@pol/ui-kit/host";
 import type { PanelInfo } from "@pol/ui-layout";
 import type { Context } from "cordis";
 import { createElement, type ReactNode, useEffect } from "react";
@@ -85,7 +84,6 @@ export async function apply(ctx: Context): Promise<void> {
       }),
     "app-push.route",
   );
-  ctx.effect(() => scheduleIdle(() => void ensureLoaded()), "app-push.preload");
   ctx.on("link/state", (state) => {
     if (state === "up" && !loaded && targetsPush(ctx.layout.panelInfo.getSnapshot())) void ensureLoaded();
   });

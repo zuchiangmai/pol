@@ -86,6 +86,7 @@ export interface Installed {
 }
 
 export interface AppStatus extends Installed {
+  readonly downloadable?: boolean;
   readonly uiKey?: string;
   /** What went wrong when it last loaded; undefined when it runs. */
   readonly error: string | undefined;
@@ -295,7 +296,26 @@ const SYSTEM_APP_NAMES: ReadonlySet<string> = new Set([
 
 const PREFIX = "@app/";
 const POL = "pol";
+const FILES = "@pol/apps/files";
 const objectOf = (name: string): string => `@pol-market/${name}`;
+
+interface AppFiles {
+  prefetch(name: string): Promise<void>;
+  remove(name: string): Promise<void>;
+  failed?(name: string): void;
+}
+
+function isAppFiles(value: unknown): value is AppFiles {
+  return (
+    !!value &&
+    typeof value === "object" &&
+    "prefetch" in value &&
+    typeof value.prefetch === "function" &&
+    "remove" in value &&
+    typeof value.remove === "function" &&
+    (!("failed" in value) || typeof value.failed === "function")
+  );
+}
 
 interface AppModules {
   readonly object: string;
@@ -348,6 +368,7 @@ const DESK_PLACES = "desk";
 interface AppMount {
   readonly current: () => boolean;
   pending?: Promise<void>;
+  reported?: boolean;
 }
 
 interface LayoutSnapshot {
@@ -406,15 +427,14 @@ export class AppsService extends Service {
   private readonly errors = new Map<string, string>();
   private readonly declaredTypes = new Map<string, readonly TypeDecl[]>();
   private readonly preparedWorkers = new Map<string, PreparedWorkerPlugin>();
-  private readonly warmedClients = new Set<string>();
+  private files: AppFiles | undefined;
   private readonly mounts = new Map<string, AppMount>();
-  private readonly opEpoch = new Map<string, number>();
+  private readonly opEpoch = new Map<string, symbol>();
   private readonly unmounting = new Map<string, Promise<void>>();
   private readonly rowOwners = new Map<string, AppMount>();
   private tileTimer: ReturnType<typeof setTimeout> | undefined;
   private bundleTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly companionTimers = new Set<ReturnType<typeof setTimeout>>();
-  private idleCancel: (() => void) | undefined;
   private warmingBundles = false;
   private warmAgain = false;
   private zuPostReady = false;
@@ -500,6 +520,11 @@ export class AppsService extends Service {
     const loader = this.ctx.get("loader") as PolLoader | undefined;
     if (!loader) throw new AppsError("the apps service runs in a tree started by a profile");
     this.loader = loader;
+    if (loader.has(FILES)) {
+      const files = await loader.import(FILES);
+      if (!isAppFiles(files)) throw new AppsError("Invalid application file provider");
+      this.files = files;
+    }
     this.roster = this.read();
     if (this.reconcileShipped()) this.write();
     yield loader.provideModules(PREFIX, async (id) => this.component(id));
@@ -520,8 +545,6 @@ export class AppsService extends Service {
       this.bundleTimer = undefined;
       for (const timer of this.companionTimers) clearTimeout(timer);
       this.companionTimers.clear();
-      this.idleCancel?.();
-      this.idleCancel = undefined;
       await Promise.all(mounted.map((id) => this.clearEntries(id)));
     };
     let boardVisible = this.canExpose("board");
@@ -548,7 +571,13 @@ export class AppsService extends Service {
     this.ctx.inject(["layout"], (sub) => {
       sub.effect(() => {
         const layout = sub.get("layout") as LayoutMirror | undefined;
+        let detail = this.detailRoute();
         const off = layout?.panelInfo.subscribe(() => {
+          const wasDetail = detail;
+          detail = this.detailRoute();
+          if (wasDetail && !detail && Object.entries(this.roster.chosen).some(([id, choice]) => choice.on && !this.findApp(id))) {
+            this.home.emit("apps/carried");
+          }
           void this.syncRoute();
           this.scheduleTileWarm();
           this.scheduleBundleWarm();
@@ -575,51 +604,29 @@ export class AppsService extends Service {
       sub.effect(() => this.watchZuPostBridge(), "apps.zupost");
     });
     this.scheduleBundleWarm();
-    const routePrimaries = this.roster.apps.filter((app) => app.enabled !== false && this.visible(app) && this.isRoutePrimary(app));
-    const primaryIds = new Set(routePrimaries.map((app) => app.id));
-    if (routePrimaries.length > 0) {
-      const entries = routePrimaries.map((app) => ({ app, mount: this.mountFor(app.id) }));
-      await Promise.all(entries.map(({ app, mount }) => this.add(app, true, mount)));
+    const page = this.hasPageLayout();
+    const starting = this.roster.apps.filter((app) => app.enabled !== false && this.visible(app) && (!page || this.routeNeeds(app, true)));
+    if (starting.length === 0) return;
+    if (!page) {
       this.ctx.inject(["apps"], () => {
-        void Promise.all(
-          entries.map(async ({ app, mount }) => {
-            await this.awaitAppEntries(app, true);
-            if (!mount.current()) return;
-            await this.collect(app, true, mount);
-            if (!this.disposed && mount.current()) this.home.emit("apps/model", app.id);
-          }),
-        ).then(() => {
-          if (!this.disposed && routePrimaries.some((app) => this.errors.has(app.id))) {
-            this.changed();
-          }
-        });
+        for (const app of starting) void this.ensureMounted(app, true);
       });
+      return;
     }
-    const starting = this.roster.apps.filter(
-      (app) => app.enabled !== false && this.visible(app) && !primaryIds.has(app.id) && !this.isLazyCatalogApp(app),
-    );
-    if (starting.length > 0) {
-      this.ctx.inject(["apps"], () => {
-        const bootEntries = starting
-          .filter((app) => this.roster.apps.some((a) => a.id === app.id && a.enabled !== false))
-          .map((app) => ({ app, withClient: !this.defersClientOnBoot(app), mount: this.mountFor(app.id) }));
-        void Promise.all(
-          bootEntries.map(async ({ app, withClient, mount }) => {
-            if (!mount.current()) return;
-            const added = await this.add(app, withClient, mount);
-            if (!added.ok || !mount.current()) return;
-            await this.awaitAppEntries(app, withClient);
-            if (!mount.current()) return;
-            await this.collect(app, withClient, mount);
-            if (!this.disposed && mount.current()) this.home.emit("apps/model", app.id);
-          }),
-        ).then(() => {
-          if (!this.disposed && bootEntries.some(({ app }) => this.errors.has(app.id))) {
-            this.changed();
-          }
-        });
+    const entries = starting.map((app) => ({ app, mount: this.mountFor(app.id) }));
+    await Promise.all(entries.map(({ app, mount }) => this.add(app, true, mount)));
+    this.ctx.inject(["apps"], () => {
+      void Promise.all(
+        entries.map(async ({ app, mount }) => {
+          await this.awaitAppEntries(app, true);
+          if (!mount.current()) return;
+          await this.collect(app, true, mount);
+          if (mount.current()) this.home.emit("apps/model", app.id);
+        }),
+      ).then(() => {
+        if (!this.disposed && starting.some((app) => this.errors.has(app.id))) this.changed();
       });
-    }
+    });
   }
 
   private canExpose(nameOrId: string): boolean {
@@ -862,18 +869,26 @@ export class AppsService extends Service {
     return out;
   }
 
-  /** Pre-fetches bundle code and client UI module for an installed app on pointer hover or focus. */
-  warm(id: string): void {
-    const app = this.roster.apps.find((a) => a.id === id && a.enabled !== false);
-    if (!app) return;
-    const modules = this.modulesOf(app);
-    if (!modules) return;
-    for (const name of [modules.object, modules.client]) {
-      if (name && this.loader?.has(name)) void this.loader.import(name).catch(() => undefined);
-    }
+  private filesFor(app: Installed): AppFiles | undefined {
+    if (!this.files || /^health(?:-|$)/.test(app.name)) return;
+    return this.modulesOf(app)?.object === objectOf(app.name) ? this.files : undefined;
   }
 
-  /** Pre-fetches bundle code and client UI module by short name. */
+  async download(id: string): Promise<void> {
+    const app = this.roster.apps.find((entry) => entry.id === id && this.visible(entry));
+    const files = app && this.filesFor(app);
+    if (!app || !files) throw new AppsError("App files are unavailable on this device.");
+    await files.prefetch(app.name);
+  }
+
+  warm(id: string): void {
+    const app = this.roster.apps.find((a) => a.id === id && a.enabled !== false);
+    if (app && this.visible(app))
+      void this.filesFor(app)
+        ?.prefetch(app.name)
+        .catch(() => undefined);
+  }
+
   warmByName(name: string): void {
     const app = this.roster.apps.find((a) => a.name === name && a.enabled !== false);
     if (app) this.warm(app.id);
@@ -884,6 +899,7 @@ export class AppsService extends Service {
     const app = this.roster.apps.find((a) => a.id === id && a.enabled !== false);
     if (!app) return;
     await this.ensureMounted(app, true);
+    if (app.name === "events" && this.detailRoute()) return;
     const companions = this.roster.apps.filter((a) => a.enabled !== false && a.id !== app.id && (a.fills?.includes(app.name) ?? false));
     this.scheduleCompanions(companions);
   }
@@ -905,6 +921,7 @@ export class AppsService extends Service {
   private statusOf(app: Installed): AppStatus {
     return {
       ...app,
+      ...(this.filesFor(app) ? { downloadable: true } : {}),
       uiKey: this.modulesOf(app)?.object === objectOf(app.name) ? app.name : app.id,
       error: this.errors.get(app.id),
       waiting: this.waiting.get(app.id)?.more,
@@ -922,10 +939,10 @@ export class AppsService extends Service {
     handleResolver?: (handle: string) => string | undefined,
   ): Promise<Installed | undefined> {
     if (nameOrId === "") return undefined;
-    const installedFirstParty = this.roster.apps.find(
-      (a) => a.publisher === POL && (a.id === nameOrId || a.name === nameOrId) && a.enabled !== false,
-    );
-    if (installedFirstParty) return installedFirstParty;
+    const installedFirstParty = this.roster.apps.find((a) => a.publisher === POL && (a.id === nameOrId || a.name === nameOrId));
+    if (installedFirstParty) return installedFirstParty.enabled === false ? undefined : installedFirstParty;
+    const id = SHORT_NAME.test(nameOrId) ? appId(POL, nameOrId) : nameOrId;
+    if (this.roster.chosen[id]?.on === false || this.roster.chosen[nameOrId]?.on === false) return;
     const existingScoped =
       this.scopedApps.get(nameOrId) ?? [...this.scopedApps.values()].find((a) => a.name === nameOrId && a.enabled !== false);
     if (existingScoped) return existingScoped;
@@ -963,7 +980,6 @@ export class AppsService extends Service {
       const exports = raw !== null && typeof raw === "object" && "default" in raw ? (raw as { default: unknown }).default : raw;
       const manifest = manifestFromExports(exports);
       const types = readDeclaredTypes(exports);
-      const id = appId(POL, nameOrId);
       const app: Installed = {
         id,
         city,
@@ -1061,13 +1077,13 @@ export class AppsService extends Service {
     await this.put(waiting.listing, app.city, waiting.listing.grants, waiting.listing.services, app.byDefault, app.enabled, true);
   }
 
-  private nextEpoch(id: string): number {
-    const next = (this.opEpoch.get(id) ?? 0) + 1;
+  private nextEpoch(id: string): symbol {
+    const next = Symbol();
     this.opEpoch.set(id, next);
     return next;
   }
 
-  private isEpoch(id: string, epoch: number): boolean {
+  private isEpoch(id: string, epoch: symbol): boolean {
     return !this.disposed && this.opEpoch.get(id) === epoch;
   }
 
@@ -1104,30 +1120,50 @@ export class AppsService extends Service {
       ...(listing.hasTile ? { hasTile: true } : {}),
       enabled,
     };
+    const files = this.filesFor(app);
+    if (files) {
+      const shipped = this.shippedEntries.listings.find((item) => item.id === app.id);
+      if (shipped && shipped.cid !== listing.cid) throw new AppsError("App does not match the current release");
+      if (!chosen && this.roster.chosen[app.id]?.on && this.detailRoute() && !this.routeNeeds(app) && !this.findApp(app.id)) return;
+    }
     const epoch = this.nextEpoch(app.id);
-    const hadApp = Boolean(this.findApp(app.id));
+    if (files && (chosen || (!this.detailRoute() && (!byDefault || this.roster.chosen[app.id]?.on)))) {
+      await files.prefetch(app.name);
+      if (!this.isEpoch(app.id, epoch)) {
+        if (!this.disposed && !this.opEpoch.has(app.id)) await files.remove(app.name);
+        return;
+      }
+    }
+    const previous = this.roster.apps.find((a) => a.id === app.id);
     const wasRow = Boolean(this.loader?.store[rowId(app.id)] || this.mounts.has(app.id) || this.unmounting.has(app.id));
     const wasClient = Boolean(this.loader?.store[clientRowId(app.id)]);
-    const teardown = hadApp || wasRow || wasClient ? this.unmount(app.id) : undefined;
+    const teardown = wasRow || wasClient ? this.unmount(app.id) : undefined;
     this.scopedApps.delete(app.id);
-    this.waiting.delete(app.id);
-    const at = this.roster.apps.findIndex((a) => a.id === app.id);
-    if (at >= 0) this.roster.apps = this.roster.apps.map((a, i) => (i === at ? app : a));
+    if (previous) this.roster.apps = this.roster.apps.map((a) => (a.id === app.id ? app : a));
     else this.roster.apps = this.arranged([...this.roster.apps, app]);
+    if (teardown) await teardown;
+    if (!this.isEpoch(app.id, epoch)) return;
+    if (enabled) {
+      const full = !this.hasPageLayout() || wasClient || this.routeNeeds(app);
+      if (full || wasRow) await this.ensureMounted(app, full);
+      else this.scheduleTileWarm();
+      if (!this.isEpoch(app.id, epoch)) return;
+      const failure = this.errors.get(app.id);
+      if (previous && failure) {
+        await this.unmount(app.id);
+        if (!this.isEpoch(app.id, epoch)) return;
+        this.roster.apps = this.roster.apps.map((a) => (a.id === app.id ? previous : a));
+        this.errors.delete(app.id);
+        if (previous.enabled && wasRow) await this.ensureMounted(previous, wasClient);
+        this.changed();
+        throw new AppsError(failure);
+      }
+    }
+    this.waiting.delete(app.id);
     this.roster.removed = this.roster.removed.filter((id) => id !== app.id);
     if (chosen) this.mark(app.id);
     this.write();
     if (chosen) this.home.emit("apps/chosen");
-    if (teardown) await teardown;
-    if (!this.isEpoch(app.id, epoch)) return;
-    if (enabled) {
-      const full = !this.isLazyCatalogApp(app) || chosen || wasClient || this.routeNeeds(app);
-      if (full || wasRow) await this.ensureMounted(app, full);
-      else {
-        this.scheduleTileWarm();
-        this.scheduleBundleWarm();
-      }
-    }
   }
 
   /**
@@ -1166,9 +1202,11 @@ export class AppsService extends Service {
 
   private drop(id: string): Promise<void> | undefined {
     const app = this.installed(id);
+    this.opEpoch.delete(id);
     if (!app) return;
-    this.nextEpoch(id);
-    const cleanup = this.unmount(id);
+    const cleanup = this.unmount(id).then(() => {
+      if (!this.opEpoch.has(id)) return this.filesFor(app)?.remove(app.name);
+    });
     this.roster.apps = this.roster.apps.filter((a) => a.id !== id);
     if (app.byDefault && !this.roster.removed.includes(id)) this.roster.removed.push(id);
     this.errors.delete(id);
@@ -1418,8 +1456,8 @@ export class AppsService extends Service {
 
   private async applyAll(city: string, listings: readonly Listing[], defaults: ReadonlySet<string>): Promise<void> {
     const ordered = [...listings].sort((a, b) => {
-      const aNeed = this.routeNeeds({ id: a.id, name: a.name, fills: a.fills }) ? 0 : 1;
-      const bNeed = this.routeNeeds({ id: b.id, name: b.name, fills: b.fills }) ? 0 : 1;
+      const aNeed = this.routeNeeds(a) ? 0 : 1;
+      const bNeed = this.routeNeeds(b) ? 0 : 1;
       return aNeed - bNeed;
     });
     for (const listing of ordered) {
@@ -1548,14 +1586,6 @@ export class AppsService extends Service {
       });
   }
 
-  private isLazyCatalogApp(app: Installed): boolean {
-    return this.modulesOf(app) !== undefined && this.hasPageLayout();
-  }
-
-  private defersClientOnBoot(app: Installed): boolean {
-    return this.modulesOf(app)?.client !== undefined && this.hasPageLayout() && !this.routeNeeds(app);
-  }
-
   private routeSnapshot(): LayoutSnapshot | undefined {
     const layout = this.ctx.get("layout", false) as LayoutMirror | undefined;
     if (layout) return layout.panelInfo.getSnapshot();
@@ -1566,19 +1596,13 @@ export class AppsService extends Service {
     return { activePanelId: null, app: null, path: named ? named.rest : raw };
   }
 
-  private routeNeeds(app: { readonly id: string; readonly name: string; readonly fills?: readonly string[] | undefined }): boolean {
-    const info = this.routeSnapshot();
+  private detailRoute(info = this.routeSnapshot()): boolean {
     if (!info) return false;
-    if (info.app === app.id) return true;
-    const owner = (info.activePanelId ?? "").split(".")[0] ?? "";
-    if (owner !== "" && (app.name === owner || (app.fills?.includes(owner) ?? false))) return true;
-    const first = info.path.replace(/^\/+/, "").split(/[/?#]/)[0] ?? "";
-    if (first === app.name || (first === "app" && info.path.startsWith(`/app/${app.id}`))) return true;
-    if (first.startsWith("@") && (app.fills?.includes("garden") ?? false)) return true;
-    return false;
+    const path = info.path.split(/[?#]/)[0] ?? "";
+    return /^\/events\/(?!new\/?$)[^/]+\/?$/.test(path);
   }
 
-  private isRoutePrimary(app: Installed): boolean {
+  private routeNeeds(app: Pick<Installed, "id" | "name" | "fills">, primary = false): boolean {
     const info = this.routeSnapshot();
     if (!info) return false;
     if (info.app === app.id) return true;
@@ -1586,14 +1610,14 @@ export class AppsService extends Service {
     if (owner !== "" && app.name === owner) return true;
     const first = info.path.replace(/^\/+/, "").split(/[/?#]/)[0] ?? "";
     if (first === app.name || (first === "app" && info.path.startsWith(`/app/${app.id}`))) return true;
-    if (first.startsWith("@") && (app.fills?.includes("garden") ?? false)) return true;
-    return false;
+    if (first.startsWith("@") && app.fills?.includes("garden")) return true;
+    return !primary && owner !== "" && !this.detailRoute(info) && app.fills?.includes(owner) === true;
   }
 
   private async syncRoute(): Promise<void> {
     const needed = this.roster.apps.filter((app) => app.enabled !== false && this.routeNeeds(app));
     if (needed.length === 0) return;
-    const primary = needed.filter((app) => this.isRoutePrimary(app));
+    const primary = needed.filter((app) => this.routeNeeds(app, true));
     if (primary.length === 0) {
       await Promise.all(needed.map((app) => this.ensureMounted(app, true)));
       return;
@@ -1637,108 +1661,41 @@ export class AppsService extends Service {
     return { resident: view.resident, roles: new Set(view.roles) };
   }
 
-  private shouldWarmClients(): boolean {
-    const layout = this.ctx.get("layout", false) as LayoutMirror | undefined;
-    return (layout?.panelInfo.getSnapshot().app ?? null) === null;
+  private atDesk(): boolean {
+    const info = this.routeSnapshot();
+    return (
+      info?.activePanelId === "shell.home" && info.path === "/" && (this.ctx.get("link", false) as LinkMirror | undefined)?.state !== "down"
+    );
   }
 
-  private shouldPreMount(app: Installed): boolean {
-    return this.modulesOf(app) !== undefined && app.enabled !== false && app.desk !== false && app.name !== "health";
-  }
-
-  private needsWarm(app: Installed): boolean {
-    if (app.enabled === false) return false;
-    if (app.byDefault && !forPerson(app.for ?? [], this.standingHere())) return false;
-    const modules = this.modulesOf(app);
-    if (!modules || !this.shouldWarmClients() || !this.hasPageLayout()) return false;
-    const rowMounted = Boolean(this.loader?.store[rowId(app.id)]);
-    const clientMounted = !modules.client || Boolean(this.loader?.store[clientRowId(app.id)]);
-    if (!this.warmedClients.has(modules.object) && !rowMounted) return true;
-    if (modules.client && !this.warmedClients.has(modules.client) && !clientMounted) return true;
-    return this.shouldPreMount(app) && !this.errors.has(app.id) && (!rowMounted || !clientMounted);
-  }
-
-  private isPagePending(): boolean {
-    if (!this.hasPageLayout() || typeof document === "undefined") return false;
-    const root = document.documentElement;
-    return Boolean(root.dataset.polBoot) && root.dataset.polReady !== "1";
-  }
-
-  private scheduleBundleWarm(delay = BUNDLE_WARM_MS): void {
-    if (this.disposed) return;
-    const link = this.ctx.get("link", false) as LinkMirror | undefined;
-    if (link?.state === "down") return;
+  private scheduleBundleWarm(): void {
+    if (this.disposed || !this.files || !this.atDesk() || this.bundleTimer !== undefined) return;
     if (this.warmingBundles) {
       this.warmAgain = true;
       return;
     }
-    if (this.bundleTimer !== undefined || this.idleCancel !== undefined) return;
-    if (!this.roster.apps.some((app) => this.needsWarm(app))) return;
     this.bundleTimer = setTimeout(() => {
       this.bundleTimer = undefined;
-      if (this.disposed) return;
-      if (this.isPagePending()) {
-        this.scheduleBundleWarm(BUNDLE_WARM_POLL_MS);
-        return;
-      }
-      this.idleCancel = onIdle(() => {
-        this.idleCancel = undefined;
-        void this.runBundleWarm();
-      });
-    }, delay);
+      void this.runBundleWarm();
+    }, BUNDLE_WARM_MS);
   }
 
   private async runBundleWarm(): Promise<void> {
-    if (this.disposed || this.warmingBundles) return;
-    const queue = this.roster.apps.filter((app) => this.needsWarm(app));
-    if (queue.length === 0) return;
     this.warmingBundles = true;
     try {
-      let index = 0;
-      const worker = async (): Promise<void> => {
-        while (index < queue.length && !this.disposed) {
-          const link = this.ctx.get("link", false) as LinkMirror | undefined;
-          if (link?.state === "down") return;
-          const app = queue[index++];
-          if (!app) continue;
-          const current = this.roster.apps.find((a) => a.id === app.id);
-          if (!current || !this.needsWarm(current)) continue;
-          if (this.disposed) return;
-          const modules = this.modulesOf(current);
-          if (this.shouldWarmClients() && this.hasPageLayout() && modules) {
-            let imported = true;
-            const obj = modules.object;
-            if (this.loader?.has(obj) && !this.warmedClients.has(obj) && !this.loader.store[rowId(current.id)]) {
-              this.warmedClients.add(obj);
-              await this.loader.import(obj).catch(() => {
-                imported = false;
-                this.warmedClients.delete(obj);
-              });
-            }
-            const client = modules.client;
-            if (client && this.loader && !this.warmedClients.has(client) && !this.loader.store[clientRowId(current.id)]) {
-              this.warmedClients.add(client);
-              await this.loader.import(client).catch(() => {
-                imported = false;
-                this.warmedClients.delete(client);
-              });
-            }
-            if (imported && !this.disposed && this.shouldWarmClients() && this.shouldPreMount(current)) {
-              await this.ensureMounted(current, true).catch(() => undefined);
-            }
-          }
-          await waitIdle();
-        }
-      };
-      const count = Math.min(queue.length, BUNDLE_WARM_CONCURRENCY);
-      const pool: Promise<void>[] = [];
-      for (let i = 0; i < count; i++) pool.push(worker());
-      await Promise.all(pool);
+      for (const app of this.roster.apps) {
+        if (this.disposed || !this.atDesk()) return;
+        if (!app.enabled || !this.visible(app) || this.findApp(app.id) !== app) continue;
+        if (app.byDefault && !forPerson(app.for ?? [], this.standingHere())) continue;
+        await this.filesFor(app)
+          ?.prefetch(app.name)
+          .catch(() => undefined);
+      }
     } finally {
       this.warmingBundles = false;
-      if (this.warmAgain && !this.disposed) {
+      if (this.warmAgain) {
         this.warmAgain = false;
-        this.scheduleBundleWarm(0);
+        this.scheduleBundleWarm();
       }
     }
   }
@@ -1849,6 +1806,20 @@ export class AppsService extends Service {
     }
     const current = this.findApp(app.id);
     if (this.disposed || !current || current.enabled === false || !this.visible(current)) return;
+    if (
+      withClient &&
+      !this.mounts.has(current.id) &&
+      this.routeNeeds(current) &&
+      !this.routeNeeds(current, true) &&
+      (globalThis.navigator?.onLine === false || (this.ctx.get("link", false) as LinkMirror | undefined)?.state === "down")
+    ) {
+      try {
+        await this.filesFor(current)?.prefetch(current.name);
+      } catch {
+        return;
+      }
+      if (this.disposed || this.findApp(current.id) !== current || !this.routeNeeds(current)) return;
+    }
     const mount = this.mountFor(current.id);
     if (mount.pending) await mount.pending;
     if (!mount.current()) return;
@@ -1908,8 +1879,8 @@ export class AppsService extends Service {
   }
 
   private async mount(app: Installed): Promise<void> {
-    const withClient = !this.isLazyCatalogApp(app) || this.routeNeeds(app);
-    await this.ensureMounted(app, withClient);
+    if (!this.hasPageLayout() || this.routeNeeds(app)) await this.ensureMounted(app, true);
+    else this.scheduleTileWarm();
   }
 
   private async add(app: Installed, withClient: boolean, mount: AppMount): Promise<{ ok: boolean; cleared: boolean }> {
@@ -1958,6 +1929,7 @@ export class AppsService extends Service {
         return { ok: false, cleared };
       }
       this.errors.set(app.id, err instanceof Error ? err.message : String(err));
+      this.reportFailure(app, mount);
       return { ok: false, cleared };
     }
   }
@@ -1981,6 +1953,13 @@ export class AppsService extends Service {
     if (removals.length > 0) await Promise.all(removals);
   }
 
+  private reportFailure(app: Installed, mount: AppMount): void {
+    if (mount.current() && !mount.reported && this.errors.has(app.id)) {
+      mount.reported = true;
+      this.filesFor(app)?.failed?.(app.name);
+    }
+  }
+
   private async collect(app: Installed, withClient: boolean, mount: AppMount): Promise<void> {
     if (!mount.current()) return;
     const entry = this.loader?.store[rowId(app.id)];
@@ -1991,11 +1970,11 @@ export class AppsService extends Service {
     if (!mount.current()) return;
     if (failed) {
       this.errors.set(app.id, failed instanceof Error ? failed.message : String(failed));
-      return;
+      return this.reportFailure(app, mount);
     }
     if (!entry?.innerFiber) {
       if (!this.errors.has(app.id)) this.errors.set(app.id, "did not load");
-      return;
+      return this.reportFailure(app, mount);
     }
     if (!withClient || !this.modulesOf(app)?.client) return;
     const clientEntry = this.loader?.store[clientRowId(app.id)];
@@ -2015,6 +1994,7 @@ export class AppsService extends Service {
     } else if (!clientEntry?.outerFiber && !clientEntry?.innerFiber && !this.errors.has(app.id)) {
       this.errors.set(app.id, "did not load");
     }
+    this.reportFailure(app, mount);
   }
 
   private unmount(id: string): Promise<void> {
@@ -2126,30 +2106,6 @@ export class AppsService extends Service {
 
 const HOLD = 800;
 const BUNDLE_WARM_MS = 1800;
-const BUNDLE_WARM_POLL_MS = 500;
-const BUNDLE_WARM_CONCURRENCY = 1;
-
-interface IdleHost {
-  readonly requestIdleCallback?: (cb: () => void, options?: { timeout: number }) => number;
-  readonly cancelIdleCallback?: (id: number) => void;
-}
-
-function onIdle(cb: () => void): () => void {
-  const host = globalThis as IdleHost;
-  if (typeof host.requestIdleCallback === "function") {
-    const id = host.requestIdleCallback(cb, { timeout: 2_000 });
-    return () => host.cancelIdleCallback?.(id);
-  }
-  const timer = setTimeout(cb, 50);
-  return () => clearTimeout(timer);
-}
-
-function waitIdle(): Promise<void> {
-  return new Promise((resolve) => {
-    onIdle(resolve);
-  });
-}
-
 function extractDomainDeps(inject: unknown, includeOptional: boolean): string[] {
   const out = new Set<string>();
   const collect = (list: unknown): void => {

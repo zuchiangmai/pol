@@ -81,18 +81,16 @@ export function pass(ctx: Context): () => void {
       else ctx.layout.go("/new");
     },
   };
-  const offWidget = ctx.slots.inject("desk.widget", () =>
-    ctx.slots.register(
-      {
-        name: "desk.widget",
-        id: "passport/pass",
-        label: () => sentence("passport", "Passport"),
-        order: 45,
-        locale: "pol-passport",
-        inject: () => ({ ...face, widget }),
-      },
-      PassportPass,
-    ),
+  const offWidget = ctx.slots.register(
+    {
+      name: "desk.widget",
+      id: "passport/pass",
+      label: () => sentence("passport", "Passport"),
+      order: 45,
+      locale: "pol-passport",
+      inject: () => ({ ...face, widget }),
+    },
+    PassportPass,
   );
   const offQuick = ctx.slots.inject("desk.quick", () =>
     ctx.slots.register(

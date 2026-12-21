@@ -1,20 +1,18 @@
-const KEPT = "pol-page-v1";
+const KEPT = "pol-page-v2";
 const ANY = { ignoreVary: true };
-const NOT_OURS = ["/.well-known/", "/directory/", "/health/whoop/app", "/legal/"];
+const NOT_OURS = ["/.pol-software/", "/.well-known/", "/directory/", "/health/whoop/app", "/legal/"];
 const HASHED = /-[A-Za-z0-9_-]{8}\.[a-z0-9]+$/;
-const ON_DEMAND = /^\/assets\/(?:l10n|ondemand)\/|^\/near\//;
-const DEFERRED_ROUTE = /^\/assets\/routes\//;
 const CITY_ASSET = /^\/(?:favicon\.ico|apple-touch-icon(?:-precomposed)?\.png|icon-(?:180|192|512)\.png|manifest\.webmanifest)$/;
 const PRECACHE_CONCURRENCY = 4;
-const IDLE_ROUTE_CONCURRENCY = 2;
-const NAVIGATION_KEEP_DELAY_MS = 1200;
 const REFRESH_SHELL_MS = 10000;
 const inflightFiles = new Map();
 
-async function usableBootFile(path, res) {
+async function usableReleaseFile(path, res) {
   if (res.status !== 200 || res.redirected || !res.body) return false;
   const type = res.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
-  if (path.endsWith(".css") ? type !== "text/css" : !/^(text|application)\/(java|ecma)script$/.test(type)) return false;
+  if (type === "text/html") return false;
+  if (path.endsWith(".css") && type !== "text/css") return false;
+  if (path.endsWith(".js") && !/^(text|application)\/(java|ecma)script$/.test(type)) return false;
   const size = res.headers.get("content-length");
   if (size !== null && !res.headers.has("content-encoding")) return Number(size) > 0;
   const reader = res.clone().body.getReader();
@@ -28,51 +26,218 @@ async function usableBootFile(path, res) {
   }
 }
 
-function loadBootFile(cache, request, path, integrity, replace = false) {
-  const active = inflightFiles.get(request.url);
-  if (active) return active;
-  const pending = fetch(request, { integrity, ...(replace ? { cache: "reload" } : {}) })
-    .then(async (res) => {
-      if (!(await usableBootFile(path, res))) return Response.error();
-      await cache.put(request, res.clone()).catch(() => undefined);
-      return res;
-    })
-    .finally(() => inflightFiles.delete(request.url));
-  inflightFiles.set(request.url, pending);
-  return pending;
+const RELEASE = self.__POL_RELEASE__;
+const INDEX = "/.pol-software/index";
+const shell = (id) => `/.pol-software/${id}`;
+const manifest = {
+  boot: self.__POL_BOOT_ASSETS__ ?? {},
+  files: self.__POL_MODULE_ASSETS__ ?? {},
+  modules: self.__POL_MODULES__ ?? {},
+  lazy: self.__POL_LAZY__ ?? [],
+};
+
+async function catalog(cache) {
+  const stored = await cache.match(INDEX);
+  return stored ? stored.json() : { versions: {} };
 }
 
-async function addInBatches(cache, paths, concurrency = PRECACHE_CONCURRENCY) {
-  let index = 0;
-  const worker = async () => {
-    while (index < paths.length) {
-      const path = paths[index++];
-      const integrity = self.__POL_BOOT_ASSETS__?.[path];
-      if (integrity) {
-        await loadBootFile(cache, new Request(path), path, integrity).catch(() => undefined);
-        continue;
+let writing = Promise.resolve();
+
+function update(change) {
+  const result = writing.then(async () => {
+    const cache = await caches.open(KEPT);
+    const state = await catalog(cache);
+    const garbage = new Set();
+    const value = await change(cache, state, garbage);
+    await cache.put(INDEX, Response.json(state));
+    if (garbage.size) {
+      for (const request of await cache.keys()) {
+        if (garbage.has(new URL(request.url).pathname)) await cache.delete(request, ANY);
       }
-      const href = new URL(path, self.location.origin).href;
-      const active = inflightFiles.get(href);
-      if (active) {
-        const res = await active.catch(() => undefined);
-        if (res?.ok) continue;
+    }
+    return value;
+  });
+  writing = result.catch(() => undefined);
+  return result;
+}
+
+function digest(version, path) {
+  return version.boot[path] ?? version.files[path];
+}
+
+async function verify(res, path, expected) {
+  if (!res || !(await usableReleaseFile(path, res))) return false;
+  const hash = await crypto.subtle.digest("SHA-256", await res.clone().arrayBuffer());
+  return `sha256-${btoa(String.fromCharCode(...new Uint8Array(hash)))}` === expected;
+}
+
+async function releaseFile(cache, request, integrity) {
+  const path = new URL(request.url).pathname;
+  const kept = await cache.match(request, ANY);
+  if (await verify(kept, path, integrity).catch(() => false)) return kept;
+  const key = request.url + integrity;
+  let pending = inflightFiles.get(key);
+  if (!pending) {
+    const read = async (reload) => {
+      const res = await fetch(request, { integrity, ...(reload ? { cache: "reload" } : {}) });
+      return (await usableReleaseFile(path, res)) ? res : Response.error();
+    };
+    pending = (async () => {
+      let res;
+      if (kept || manifest.boot[path]) res = await read(Boolean(kept));
+      else {
+        res = await read(false).catch(() => Response.error());
+        if (!res.ok) res = await read(true);
       }
-      const init = HASHED.test(path) ? undefined : { cache: "reload" };
-      await cache.add(init ? new Request(path, init) : new Request(path)).catch(() => undefined);
+      if (res.ok) await cache.put(request, res.clone());
+      return res;
+    })().finally(() => inflightFiles.delete(key));
+    inflightFiles.set(key, pending);
+  }
+  return (await pending).clone();
+}
+
+function paths(version, pins) {
+  const lazy = new Set(version.lazy);
+  const files = new Set();
+  for (const [id, full] of Object.entries(pins)) {
+    const entries = version.modules[id];
+    if (!Array.isArray(entries) || !entries.length) throw new Error(`Unknown module ${id}`);
+    for (const path of entries) if (full || !lazy.has(path)) files.add(path);
+  }
+  return files;
+}
+
+async function ensure(cache, version, files) {
+  const next = files.values();
+  const batch = async () => {
+    for (const path of next) {
+      const integrity = digest(version, path);
+      if (!integrity || !(await releaseFile(cache, new Request(path), integrity)).ok) throw new Error(`Missing asset ${path}`);
     }
   };
-  const pool = [];
-  const limit = Math.min(paths.length, concurrency);
-  for (let i = 0; i < limit; i++) pool.push(worker());
-  await Promise.all(pool);
+  const results = await Promise.allSettled(Array.from({ length: Math.min(files.size, PRECACHE_CONCURRENCY) }, batch));
+  const failure = results.find((result) => result.status === "rejected");
+  if (failure) throw failure.reason;
 }
 
-let keeping = null;
-let keepingRoutes = null;
-let lastListedFiles = null;
-let scheduledRelease = null;
-let flushScheduledRelease = null;
+function required(version) {
+  return new Set([...Object.keys(version.boot), ...paths(version, version.pins)]);
+}
+
+function inheritedPins(state, version) {
+  const pins = state.versions[state.current]?.pins ?? {};
+  return Object.fromEntries(Object.entries(pins).filter(([id]) => Object.hasOwn(version.modules, id)));
+}
+
+function collectUnused(state, garbage) {
+  for (const other of Object.values(state.versions)) {
+    for (const path of required(other)) garbage.delete(path);
+  }
+}
+
+async function stage() {
+  const cache = await caches.open(KEPT);
+  const res = await within(REFRESH_SHELL_MS, fetch(new Request("/", { cache: "reload" })));
+  if (!RELEASE || !(await isSharedShell(res, RELEASE))) throw new Error("Mismatched release shell");
+  const state = await catalog(cache);
+  const pins = inheritedPins(state, manifest);
+  const next = { ...manifest, pins, clients: [] };
+  await ensure(cache, next, required(next));
+  await cache.put(shell(RELEASE), res);
+  await cache.put(`${shell(RELEASE)}/pins`, Response.json(pins));
+  await self.skipWaiting();
+}
+
+async function activate(cache, state) {
+  const pins = await (await cache.match(`${shell(RELEASE)}/pins`)).json();
+  const clients = state.versions[RELEASE]?.clients ?? [];
+  state.versions[RELEASE] = { ...manifest, pins, clients };
+  state.candidate = RELEASE !== state.current ? RELEASE : undefined;
+  state.tried = false;
+}
+
+async function prune(state, garbage) {
+  const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  const live = new Set(clients.map((client) => client.id));
+  for (const [id, version] of Object.entries(state.versions)) {
+    version.clients = version.clients.filter((client) => live.has(client));
+    if (version.clients.length || [state.current, state.previous, state.candidate].includes(id)) continue;
+    for (const path of [...Object.keys(version.boot), ...Object.keys(version.files), shell(id), `${shell(id)}/pins`]) garbage.add(path);
+    delete state.versions[id];
+  }
+  const releases = Object.values(state.versions);
+  for (const version of releases) {
+    for (const path of garbage) if (digest(version, path)) garbage.delete(path);
+  }
+  if (clients.every((client) => releases.some((version) => version.clients.includes(client.id)))) {
+    await caches.delete("pol-page-v1").catch(() => undefined);
+  }
+}
+
+async function promote(cache, state, release) {
+  const html = await cache.match(shell(release), ANY);
+  if (!(await isSharedShell(html, release))) throw new Error("Missing release shell");
+  await cache.put("/", html);
+  state.current = release;
+  delete state.candidate;
+}
+
+function command({ type, release, ids }, client) {
+  return update(async (cache, state, garbage) => {
+    const version = state.versions[release];
+    if (!version?.pins) throw new Error("Missing release");
+    if (client && !version.clients.includes(client)) version.clients.push(client);
+    if (type === "pol:ready") {
+      if (release === state.candidate) {
+        state.previous = state.current;
+        await promote(cache, state, release);
+      }
+      if (release !== state.current && release !== state.previous) throw new Error("Inactive release");
+      await prune(state, garbage);
+    } else if (type === "pol:failed") {
+      const fallback = release === state.candidate ? state.current : release === state.current ? state.previous : undefined;
+      if (!fallback) throw new Error("No previous release");
+      const old = state.versions[fallback];
+      if (ids && !ids.some((id) => Object.hasOwn(old.pins, id) && old.modules[id][0] !== version.modules[id]?.[0])) {
+        throw new Error("No previous plugin version");
+      }
+      await ensure(cache, old, required(old));
+      await promote(cache, state, fallback);
+      if (state.previous === fallback) delete state.previous;
+    } else {
+      if (!Array.isArray(ids) || !ids.length || ids.some((id) => typeof id !== "string" || !Object.hasOwn(version.modules, id)))
+        throw new Error("Unknown modules");
+      const requested = Object.fromEntries(ids.map((id) => [id, type !== "pol:open"]));
+      if (type === "pol:uninstall") {
+        for (const id of ids) delete version.pins[id];
+        for (const path of paths(version, requested)) garbage.add(path);
+        collectUnused(state, garbage);
+      } else {
+        await ensure(cache, version, paths(version, requested));
+        for (const id of ids) version.pins[id] ||= requested[id];
+      }
+    }
+  });
+}
+
+self.addEventListener("install", (event) => event.waitUntil(stage()));
+
+self.addEventListener("message", (event) => {
+  const type = event.data?.type;
+  if (type === "pol:refresh") {
+    event.waitUntil(self.registration?.update().catch(() => undefined) ?? Promise.resolve());
+    return;
+  }
+  if (!["pol:ready", "pol:failed", "pol:open", "pol:install", "pol:uninstall"].includes(type)) return;
+  const reply = (ack) => event.ports?.[0]?.postMessage(ack);
+  event.waitUntil(
+    command(event.data, event.source?.id).then(
+      () => reply({ ok: true }),
+      (error) => reply({ ok: false, error: error.message }),
+    ),
+  );
+});
 
 function isHtml(res) {
   const type = res?.headers?.get?.("content-type");
@@ -111,33 +276,34 @@ function isRoutePreviewHtml(html) {
   }
 }
 
-async function isPolShell(res) {
-  const html = await readShellHtml(res);
-  return typeof html === "string" && html.includes('id="app"');
+function sameRelease(html, release) {
+  if (!release) return true;
+  const marker = /<script[^>]*id=["']boot-assets["'][^>]*>([^<]+)<\/script>/.exec(html);
+  try {
+    return marker && JSON.parse(marker[1]).release === release;
+  } catch {
+    return false;
+  }
 }
 
-async function isSharedShell(res) {
+async function isSharedShell(res, release) {
   const html = await readShellHtml(res);
-  return typeof html === "string" && html.includes('id="app"') && !html.includes("data-pol-ssr") && !isRoutePreviewHtml(html);
+  return (
+    typeof html === "string" &&
+    sameRelease(html, release) &&
+    html.includes('id="app"') &&
+    !html.includes("data-pol-ssr") &&
+    !isRoutePreviewHtml(html)
+  );
 }
 
-async function fetchAndCacheShell(cache) {
+async function fetchAndCacheShell(cache, release) {
   try {
     const res = await within(REFRESH_SHELL_MS, fetch(new Request("/", { cache: "reload" })));
-    if (await isSharedShell(res)) {
+    if (await isSharedShell(res, release)) {
       await cache.put("/", res.clone());
     }
   } catch {}
-}
-
-async function keptShell(cache) {
-  const kept = await cache.match("/", ANY);
-  if (!kept) return undefined;
-  if (await isSharedShell(kept)) return kept;
-  if (typeof cache.delete === "function") {
-    await Promise.resolve(cache.delete("/")).catch(() => undefined);
-  }
-  return undefined;
 }
 
 function isStaticAssetPath(pathname) {
@@ -147,121 +313,6 @@ function isStaticAssetPath(pathname) {
     /\.(?:webmanifest|json|css|js|mjs|wasm|png|svg|ico|pfb|ttf|bcmap)$/i.test(pathname)
   );
 }
-
-async function readPrecacheList() {
-  const listed = await fetch("/precache.json", { cache: "no-store" })
-    .then((res) => (res.ok ? res.json() : []))
-    .catch(() => []);
-  const files = Array.isArray(listed) ? listed.filter((path) => typeof path === "string") : [];
-  if (files.length > 0) lastListedFiles = files;
-  return files;
-}
-
-async function runKeepRelease(pageFresh) {
-  const cache = await caches.open(KEPT);
-  const files = await readPrecacheList();
-  if (!pageFresh) {
-    await fetchAndCacheShell(cache);
-  }
-  const held = new Set((await cache.keys()).map((request) => request.url));
-  const here = (path) => new URL(path, self.location.origin).href;
-  const hasNewRelease = !pageFresh || files.some((path) => HASHED.test(path) && !held.has(here(path)));
-  const eager = files.filter(
-    (path) => !ON_DEMAND.test(path) && !DEFERRED_ROUTE.test(path) && (!held.has(here(path)) || (hasNewRelease && !HASHED.test(path))),
-  );
-  await addInBatches(cache, eager, PRECACHE_CONCURRENCY);
-  if (pageFresh && hasNewRelease && self.clients?.matchAll) {
-    for (const client of await self.clients.matchAll({ type: "window" })) {
-      try {
-        client.postMessage?.({ type: "pol:stale" });
-      } catch {}
-    }
-  }
-  if (files.length === 0) return;
-  const wanted = new Set(["/", "/favicon.ico", ...files].map(here));
-  for (const request of await cache.keys()) {
-    if (wanted.has(request.url)) continue;
-    if (pageFresh && HASHED.test(new URL(request.url, self.location.origin).pathname)) continue;
-    await cache.delete(request);
-  }
-}
-
-async function runKeepDeferredRoutes() {
-  if (keeping) await keeping.catch(() => undefined);
-  const cache = await caches.open(KEPT);
-  const files = lastListedFiles ?? (await readPrecacheList());
-  if (files.length === 0) return;
-  const held = new Set((await cache.keys()).map((request) => request.url));
-  const here = (path) => new URL(path, self.location.origin).href;
-  const deferred = files.filter((path) => DEFERRED_ROUTE.test(path) && !ON_DEMAND.test(path) && !held.has(here(path)));
-  if (deferred.length === 0) return;
-  await addInBatches(cache, deferred, IDLE_ROUTE_CONCURRENCY);
-}
-
-function keepRelease(pageFresh = false) {
-  if (!keeping) {
-    keeping = runKeepRelease(pageFresh).finally(() => {
-      keeping = null;
-    });
-  }
-  return keeping;
-}
-
-function scheduleKeepRelease() {
-  if (keeping) return keeping;
-  if (!scheduledRelease) {
-    let timer = null;
-    const wait = new Promise((resolve) => {
-      flushScheduledRelease = () => {
-        if (timer !== null) clearTimeout(timer);
-        timer = null;
-        flushScheduledRelease = null;
-        resolve();
-      };
-      timer = setTimeout(() => {
-        timer = null;
-        flushScheduledRelease = null;
-        resolve();
-      }, NAVIGATION_KEEP_DELAY_MS);
-    });
-    scheduledRelease = wait
-      .then(() => keepRelease(true))
-      .finally(() => {
-        scheduledRelease = null;
-      });
-  }
-  return scheduledRelease;
-}
-
-function keepDeferredRoutes() {
-  if (!keepingRoutes) {
-    keepingRoutes = runKeepDeferredRoutes().finally(() => {
-      keepingRoutes = null;
-    });
-  }
-  return keepingRoutes;
-}
-
-self.addEventListener("install", (event) => {
-  event.waitUntil(keepRelease().then(() => self.skipWaiting()));
-});
-
-self.addEventListener("message", (event) => {
-  if (event?.data?.type === "pol:idle") {
-    if (flushScheduledRelease) flushScheduledRelease();
-    const releaseWork = scheduledRelease ?? keeping;
-    const work = releaseWork ? releaseWork.catch(() => undefined).then(() => keepDeferredRoutes()) : keepDeferredRoutes();
-    if (typeof event.waitUntil === "function") event.waitUntil(work);
-    return;
-  }
-  if (event?.data?.type === "pol:refresh") {
-    const work = caches
-      .open(KEPT)
-      .then((cache) => fetchAndCacheShell(cache))
-      .then(() => keepRelease(true));
-    if (typeof event.waitUntil === "function") event.waitUntil(work);
-  }
-});
 
 const V02_CACHE = (name) => name.startsWith("sibian-") || name === "versions-v1";
 
@@ -274,6 +325,7 @@ self.addEventListener("activate", (event) => {
         v02 = true;
         await caches.delete(name);
       }
+      if (RELEASE) await update(activate);
       await self.clients.claim();
       if (!v02) return;
       for (const client of await self.clients.matchAll({ type: "window" })) {
@@ -299,59 +351,70 @@ function within(ms, work) {
   });
 }
 
-async function refreshShell(cache, request) {
-  const url = new URL(request.url);
-  if (url.pathname.startsWith("/@")) {
-    await fetchAndCacheShell(cache);
-    await scheduleKeepRelease();
-    return undefined;
+async function cachedPage(cache, state) {
+  if (state.candidate && (!state.tried || !state.current)) {
+    const next = await cache.match(shell(state.candidate), ANY);
+    if (await isSharedShell(next, state.candidate)) {
+      if (!state.current) return next;
+      const trial = await update(async (store, latest, garbage) => {
+        if (latest.candidate !== state.candidate || latest.tried) return false;
+        const candidate = latest.versions[latest.candidate];
+        for (const path of paths(candidate, candidate.pins)) garbage.add(path);
+        candidate.pins = inheritedPins(latest, candidate);
+        await ensure(store, candidate, required(candidate));
+        collectUnused(latest, garbage);
+        latest.tried = true;
+        return true;
+      }).catch(() => false);
+      if (trial) return next;
+    }
   }
-  let res = await within(REFRESH_SHELL_MS, fetch(request));
-  if (res.ok && !isHtml(res) && !isStaticAssetPath(url.pathname)) {
-    res = await within(REFRESH_SHELL_MS, fetch(new Request(request.url, { cache: "reload" })));
+  if (state.previous && state.current) {
+    const current = state.versions[state.current];
+    const present = new Set((await cache.keys()).map((key) => new URL(key.url).pathname));
+    const missing = new Set(Object.keys(current.boot).filter((path) => !present.has(path)));
+    if (missing.size) {
+      try {
+        await ensure(cache, current, missing);
+      } catch {
+        await command({ type: "pol:failed", release: state.current }).catch(() => undefined);
+        return cache.match("/", ANY);
+      }
+    }
   }
-  if (await isSharedShell(res)) {
-    await cache.put("/", res.clone());
-    await scheduleKeepRelease();
-    return res;
+  const active = await cache.match("/", ANY);
+  if (await isSharedShell(active, state.current)) return active;
+  if (active) await cache.delete("/", ANY);
+  for (const id of [state.current, state.previous]) {
+    if (!id) continue;
+    const backup = await cache.match(shell(id), ANY);
+    if (await isSharedShell(backup, id)) return backup;
   }
-  if (await isPolShell(res)) {
-    await fetchAndCacheShell(cache);
-    await scheduleKeepRelease();
-  }
-  return res;
 }
 
 async function page(event) {
   const cache = await caches.open(KEPT);
+  const state = await catalog(cache);
   const url = new URL(event.request.url);
-  const personal = url.pathname.startsWith("/@");
-  const forceNetwork = personal || event.request.cache === "reload" || event.request.cache === "no-store";
-  const kept = forceNetwork ? undefined : await keptShell(cache);
-  if (kept) {
-    event.waitUntil(refreshShell(cache, event.request).catch(() => undefined));
-    return kept;
-  }
+  const kept = isStaticAssetPath(url.pathname) ? undefined : await cachedPage(cache, state);
+  const preview = url.pathname.startsWith("/@") || event.request.cache === "reload" || event.request.cache === "no-store";
+  if (kept && (!preview || state.candidate)) return kept;
   try {
     let res = await within(3000, fetch(event.request));
     if (res.ok && !isHtml(res) && !isStaticAssetPath(url.pathname)) {
       res = await within(3000, fetch(new Request(event.request.url, { cache: "reload" })));
     }
-    if (res.ok && !isHtml(res) && isStaticAssetPath(url.pathname)) {
-      return res;
-    }
-    if (!res.ok || !(await isPolShell(res))) {
-      return (await keptShell(cache)) ?? res;
-    }
+    if (res.ok && !isHtml(res) && isStaticAssetPath(url.pathname)) return res;
+    const html = await readShellHtml(res);
+    if (!html?.includes('id="app"') || !sameRelease(html, state.current ?? RELEASE)) return kept ?? res;
     if (await isSharedShell(res)) {
       event.waitUntil(cache.put("/", res.clone()));
-    } else {
-      event.waitUntil(keptShell(cache).then((clean) => (clean ? undefined : fetchAndCacheShell(cache))));
+    } else if (!kept) {
+      event.waitUntil(fetchAndCacheShell(cache, state.current ?? RELEASE));
     }
-    event.waitUntil(scheduleKeepRelease());
     return res;
   } catch {
-    return (await keptShell(cache)) ?? Response.error();
+    return kept ?? Response.error();
   }
 }
 
@@ -376,13 +439,16 @@ async function cityAsset(event, url) {
 async function file(event) {
   const cache = await caches.open(KEPT);
   const url = new URL(event.request.url);
-  const kept = await cache.match(event.request, ANY);
-  const integrity = self.__POL_BOOT_ASSETS__?.[url.pathname];
-  if (integrity) {
-    if (kept && (await usableBootFile(url.pathname, kept))) return kept;
-    const res = await loadBootFile(cache, event.request, url.pathname, integrity, Boolean(kept));
-    return res.clone();
+  let integrity = digest(manifest, url.pathname);
+  if (!integrity && url.pathname.startsWith("/assets/")) {
+    const { versions } = await catalog(cache);
+    for (const version of Object.values(versions)) {
+      integrity = digest(version, url.pathname);
+      if (integrity) break;
+    }
   }
+  if (integrity) return releaseFile(cache, event.request, integrity);
+  const kept = await cache.match(event.request, ANY);
   if (kept && HASHED.test(url.pathname)) return kept;
   const isCaptiveAsset = (res) => {
     const type = res?.headers?.get?.("content-type");
@@ -424,7 +490,13 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/assets/") && url.searchParams.has("pol-boot-repair")) return;
   if (NOT_OURS.some((prefix) => url.pathname.startsWith(prefix))) return;
-  if (url.pathname === "/sw.js" || url.pathname === "/precache.json" || url.pathname === "/version.json") return;
+  if (
+    url.pathname === "/sw.js" ||
+    url.pathname === "/precache.json" ||
+    url.pathname === "/version.json" ||
+    url.pathname === "/release-assets.json"
+  )
+    return;
   if (CITY_ASSET.test(url.pathname)) event.respondWith(cityAsset(event, url));
   else if (request.mode === "navigate") event.respondWith(page(event));
   else event.respondWith(file(event));

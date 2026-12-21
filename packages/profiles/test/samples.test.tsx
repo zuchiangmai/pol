@@ -153,9 +153,10 @@ test("布告栏 installed with no network: its page is drawn, a notice is writte
   await apps?.install(bulletin, CITY, bulletin.grants);
   await loader.await();
   expect(apps?.installed(bulletin.id)?.error).toBeUndefined();
-  await vi.waitFor(() => expect(hasMainEntry(ctx, "bulletin")).toBe(true));
+  expect(hasMainEntry(ctx, "bulletin")).toBe(false);
   const box = mounted(ctx);
   ctx.layout.go("/bulletin");
+  await vi.waitFor(() => expect(hasMainEntry(ctx, "bulletin")).toBe(true));
   expect(ctx.layout.panelInfo.getSnapshot()).toMatchObject({ activePanelId: "bulletin", app: bulletin.id });
   await vi.waitFor(() => expect(box.querySelector(".bb-compose")).not.toBeNull(), { timeout: 5000 });
   expect(box.querySelector(".v2bar .city-bar-word")).not.toBeNull();
@@ -184,13 +185,15 @@ test("水钟 installed with no network: its page is drawn from what this device 
   await apps?.install(clock, CITY, clock.grants);
   await loader.await();
   expect(apps?.installed(clock.id)?.error).toBeUndefined();
-  await vi.waitFor(() => expect(hasMainEntry(ctx, "clock")).toBe(true));
+  expect(hasMainEntry(ctx, "clock")).toBe(false);
   const box = mounted(ctx);
   ctx.layout.go("/clock");
+  await vi.waitFor(() => expect(hasMainEntry(ctx, "clock")).toBe(true));
   await vi.waitFor(() => expect(box.querySelector(".v2bar h1")?.textContent).toBe("水钟"), { timeout: 5000 });
   expect(box.querySelector(".ck .empty")?.textContent).toBe("暂无记录");
 
   await apps?.uninstall(clock.id);
   await vi.waitFor(() => expect(box.querySelector(".ck")).toBeNull());
   expect(hasMainEntry(ctx, "clock")).toBe(false);
+  expect(loader.store[`app-${clock.id}-ui`]).toBeUndefined();
 }, 30_000);

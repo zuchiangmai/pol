@@ -125,9 +125,34 @@ location = /ping {
 # A built file's name carries a hash of its content, so it never changes.
 # A name that is not here is a 404, never the page: a script asked for by
 # an older page must fail as a missing file, not arrive as HTML.
-location /assets/ {
-    try_files $uri =404;
+location ~ "^/assets/plugins/(?:[a-f0-9]{24}/@pol-(?:market|view)/[a-z0-9-]+/client(?:[.][A-Za-z0-9_-]+)*|[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8})[.]js$" {
+    try_files $uri @previous_asset;
     add_header Cache-Control "public, max-age=31536000, immutable";
+}
+location ~ "^/assets/(?:(?:routes|ondemand|l10n)/)?[A-Za-z0-9_@.+-]+-[A-Za-z0-9_-]{8}\.(?:js|css|wasm|svg|png|webp|jpe?g|avif|woff2?|ttf|otf)$" {
+    try_files $uri @previous_asset;
+    add_header Cache-Control "public, max-age=31536000, immutable";
+}
+location @previous_asset {
+    error_page 404 = @asset_missing;
+    if ($pol_release != /srv/pol) { return 404; }
+    root /srv/pol-previous/site;
+    try_files $uri @asset_missing;
+    add_header Cache-Control "public, max-age=31536000, immutable";
+}
+location /assets/ {
+    try_files $uri @asset_missing;
+    add_header Cache-Control "public, max-age=31536000, immutable";
+}
+location @asset_missing {
+    types {}
+    default_type text/plain;
+    add_header Cache-Control "no-store" always;
+    return 404 "Not Found\n";
+}
+location = /release-assets.json {
+    try_files $uri @asset_missing;
+    add_header Cache-Control "no-store" always;
 }
 
 # Built-in apps ship inside the page bundle; older unrefreshed tabs still poll

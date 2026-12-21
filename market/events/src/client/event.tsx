@@ -1,19 +1,54 @@
 import { hostsEvent } from "@pol/app-kit";
+import { Button } from "@pol/ui-kit/button";
+import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { toneClass } from "@pol/ui-kit/tone";
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import type { Ev, PublicEventView } from "../model.ts";
 import { publicEventOf, publicEvOf } from "../select.ts";
-import { CheckinPage, SelfCheckinPage } from "./checkin.tsx";
-import { EditPage } from "./edit.tsx";
-import { FeedbackPage, HostApplyPage } from "./forms.tsx";
 import { type Kit, resolveEv } from "./kit.ts";
 import { moment, partOf } from "./lib/ev.ts";
-import { Manage } from "./manage/index.tsx";
-import { NewPage } from "./new.tsx";
 import { Missing, type Run } from "./parts.tsx";
 import { PublicPage } from "./public.tsx";
 import { SeasonPage } from "./season.tsx";
-import { TicketSheet } from "./ticket.tsx";
+
+type View<Props> = (props: Props) => ReactNode;
+
+export function EventSection<Props extends { readonly k: Kit }>({
+  load,
+  input,
+}: {
+  readonly load: () => Promise<View<Props>>;
+  readonly input: Props;
+}): ReactNode {
+  const [state, set] = useState<{ load: typeof load; view: View<Props> | "failed" }>();
+  const View = state?.load === load ? state.view : undefined;
+  useEffect(() => {
+    if (View) return;
+    let active = true;
+    void load().then(
+      (view) => {
+        if (active) set({ load, view });
+      },
+      () => {
+        if (active) set({ load, view: "failed" });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [View, load]);
+  if (View === "failed") return <Button onClick={() => set(undefined)}>{input.k.t("Try Again")}</Button>;
+  return View ? <View {...input} /> : <SectionSkeleton variant="cards" label={input.k.t("Looking for the event…")} />;
+}
+
+const loadCheckinPage = async () => (await import("./checkin.tsx")).CheckinPage;
+const loadSelfCheckinPage = async () => (await import("./checkin.tsx")).SelfCheckinPage;
+const loadEditPage = async () => (await import("./edit.tsx")).EditPage;
+const loadFeedbackPage = async () => (await import("./forms.tsx")).FeedbackPage;
+const loadHostApplyPage = async () => (await import("./forms.tsx")).HostApplyPage;
+const loadManage = async () => (await import("./manage/index.tsx")).Manage;
+const loadNewPage = async () => (await import("./new.tsx")).NewPage;
+const loadTicketSheet = async () => (await import("./ticket.tsx")).TicketSheet;
 
 export interface PageProps {
   readonly k: Kit;
@@ -41,14 +76,14 @@ export function EventPage({ k, sub, run }: { readonly k: Kit; readonly sub: stri
     if (page === "copy" && !like) return <Missing k={k} id={tab} wait={false} />;
     return (
       <div className={`ev-page wide ${toneClass("warm")}`}>
-        <NewPage key={like?.id || ""} k={k} like={like} />
+        <EventSection key={like?.id || ""} load={loadNewPage} input={{ k, like }} />
       </div>
     );
   }
   if (id === "host-apply") {
     return (
       <div className="ev-page">
-        <HostApplyPage k={k} run={run} />
+        <EventSection load={loadHostApplyPage} input={{ k, run }} />
       </div>
     );
   }
@@ -74,19 +109,20 @@ export function EventPage({ k, sub, run }: { readonly k: Kit; readonly sub: stri
       }
     : seen;
   let body: ReactNode;
-  if (page === "feedback") body = <FeedbackPage {...seen} />;
+  if (page === "feedback") body = <EventSection load={loadFeedbackPage} input={seen} />;
   else if (e.kind === "season")
-    body = page === "edit" && host && k.closed === undefined ? <EditPage {...props} /> : <SeasonPage {...props} />;
+    body =
+      page === "edit" && host && k.closed === undefined ? <EventSection load={loadEditPage} input={props} /> : <SeasonPage {...props} />;
   else if (k.closed !== undefined) body = <PublicPage {...seen} />;
-  else if (page === "manage" && host) body = <Manage {...props} tab={tab} part={part} />;
-  else if (page === "edit" && host) body = <EditPage {...props} />;
-  else if (page === "checkin" && host) body = <CheckinPage {...props} />;
-  else if (page === "self-checkin") body = <SelfCheckinPage {...seen} />;
+  else if (page === "manage" && host) body = <EventSection load={loadManage} input={{ ...props, tab, part }} />;
+  else if (page === "edit" && host) body = <EventSection load={loadEditPage} input={props} />;
+  else if (page === "checkin" && host) body = <EventSection load={loadCheckinPage} input={props} />;
+  else if (page === "self-checkin") body = <EventSection load={loadSelfCheckinPage} input={seen} />;
   else if (page === "ticket")
     body = (
       <>
         <PublicPage {...seen} />
-        <TicketSheet {...seen} />
+        <EventSection load={loadTicketSheet} input={seen} />
       </>
     );
   else body = <PublicPage {...pub} />;

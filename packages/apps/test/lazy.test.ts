@@ -39,6 +39,22 @@ function catalogListing(name: string, extra: Partial<Listing> = {}): Listing {
   };
 }
 
+const shippedEntry = (name: string, isDefault: boolean): ShippedEntry => ({
+  name,
+  title: name,
+  summary: `${name} summary`,
+  version: "0.1.0",
+  category: "工具",
+  icon: "a-sheet",
+  color: "blue",
+  default: isDefault,
+  for: [],
+  desk: true,
+  cid: `cid-${name}`,
+  grants: {},
+  services: [],
+});
+
 function objectPlugin(name: string, onLoad?: () => void) {
   return {
     name,
@@ -366,226 +382,40 @@ test("transient module import failure does not permanently wedge an app and reco
   expect(apps.installed(plaza.id)?.error).toBeUndefined();
 });
 
-test("idle warm-up pre-imports and pre-mounts enabled desktop pol apps (skipping disabled, role-gated, desk:false, and health)", async () => {
+test("idle preparation registers eligible desktop bundles without evaluating or mounting them", async () => {
   vi.useFakeTimers();
   try {
-    vi.stubGlobal("caches", {
-      open: async () => ({ match: async () => undefined, put: async () => undefined }),
-    });
-
-    const panelInfo = cell({
-      activePanelId: "shell.home" as string | null,
-      app: null as string | null,
-      path: "/",
-    });
-    const objectFactoryCalls: string[] = [];
-    const clientFactoryCalls: string[] = [];
-    const mountedClients: string[] = [];
-
-    const profile: Profile = {
-      name: "test-page-warm",
-      kind: "device",
-      layers: [
-        {
-          source: "test",
-          patches: [
-            { op: "insert", row: { id: "ui-layout", name: "@pol/ui-layout/client" } },
-            { op: "insert", row: { id: "apps", name: "@pol/apps", config: { key: "" } } },
-          ],
-        },
-      ],
-    };
-
-    const running = await boot(profile, [], {
-      modules: {
-        ...deviceModules,
-        "@pol/ui-layout/client": async () => ({
-          apply(ctx: Context) {
-            ctx.provide("layout", { panelInfo });
-          },
-        }),
-        "@pol/apps": async () => (await import("../src/index.ts")).AppsService,
-        "@pol-market/events": async () => {
-          objectFactoryCalls.push("events");
-          return objectPlugin("events");
-        },
-        "@pol-market/plaza": async () => {
-          objectFactoryCalls.push("plaza");
-          return objectPlugin("plaza");
-        },
-        "@pol-market/garden": async () => {
-          objectFactoryCalls.push("garden");
-          return objectPlugin("garden");
-        },
-        "@pol-market/embassy": async () => {
-          objectFactoryCalls.push("embassy");
-          return objectPlugin("embassy");
-        },
-        "@pol-market/sola": async () => {
-          objectFactoryCalls.push("sola");
-          return objectPlugin("sola");
-        },
-        "@pol-market/health": async () => {
-          objectFactoryCalls.push("health");
-          return objectPlugin("health");
-        },
-        "@pol-market/events/client": async () => {
-          clientFactoryCalls.push("events");
-          return { inject: ["model.events"], apply: () => void mountedClients.push("events") };
-        },
-        "@pol-market/plaza/client": async () => {
-          clientFactoryCalls.push("plaza");
-          return { inject: ["model.plaza"], apply: () => void mountedClients.push("plaza") };
-        },
-        "@pol-market/garden/client": async () => {
-          clientFactoryCalls.push("garden");
-          return { inject: ["model.garden"], apply: () => void mountedClients.push("garden") };
-        },
-        "@pol-market/embassy/client": async () => {
-          clientFactoryCalls.push("embassy");
-          return { inject: ["model.embassy"], apply: () => void mountedClients.push("embassy") };
-        },
-        "@pol-market/sola/client": async () => {
-          clientFactoryCalls.push("sola");
-          return { inject: ["model.sola"], apply: () => void mountedClients.push("sola") };
-        },
-        "@pol-market/health/client": async () => {
-          clientFactoryCalls.push("health");
-          return { inject: ["model.health"], apply: () => void mountedClients.push("health") };
-        },
-      },
-    });
-    stop = running.dispose;
-    await running.loader.await();
-
-    const apps = running.ctx.get("apps") as AppsService;
-    const events = catalogListing("events");
-    const plaza = catalogListing("plaza");
-    const garden = catalogListing("garden");
-    const embassy = catalogListing("embassy", { for: ["coordinator"] });
-    const sola = catalogListing("sola", { desk: false, fills: ["events"] });
-    const health = catalogListing("health");
-
-    await apps.applyDefaults(
-      CITY,
-      [events, plaza, garden, embassy, sola, health],
-      new Set([events.id, plaza.id, garden.id, embassy.id, sola.id, health.id]),
-    );
-    await apps.setEnabled(garden.id, false);
-
-    expect(objectFactoryCalls).toEqual([]);
-    expect(mountedClients).toEqual([]);
-
-    await vi.advanceTimersByTimeAsync(2_500);
-
-    expect([...new Set(objectFactoryCalls)].sort()).toEqual(["events", "health", "plaza", "sola"]);
-    expect([...new Set(clientFactoryCalls)].sort()).toEqual(["events", "health", "plaza", "sola"]);
-    expect([...new Set(mountedClients)].sort()).toEqual(["events", "plaza"]);
+    const { apps, events, companion, files, evaluate, client, unrelated, loader } = await lifecyclePage();
+    const defaults = [events, companion];
+    await apps.applyDefaults(CITY, defaults, new Set(defaults.map((app) => app.id)));
+    await apps.setEnabled(companion.id, false);
+    expect(files.prefetch).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(files.prefetch).toHaveBeenCalledExactlyOnceWith("events");
+    expect(evaluate).not.toHaveBeenCalled();
+    expect(client).not.toHaveBeenCalled();
+    expect(unrelated).not.toHaveBeenCalled();
+    expect(loader.store[`app-${events.id}`]).toBeUndefined();
   } finally {
     vi.useRealTimers();
   }
 });
 
-test("idle warm-up skips unopened pol modules on app deep-links, and still pre-mounts on / when a Service Worker controls the page", async () => {
-  vi.useFakeTimers();
-  try {
-    const runScenario = async (scenario: {
-      panel: { activePanelId: string | null; app: string | null; path: string };
-      swControlling: boolean;
-    }): Promise<{ objectCalls: string[]; clientCalls: string[]; mountedClients: string[] }> => {
-      vi.stubGlobal("caches", {
-        open: async () => ({ match: async () => undefined, put: async () => undefined }),
-      });
-      if (scenario.swControlling) {
-        vi.stubGlobal("navigator", { serviceWorker: { controller: { state: "activated" } } });
-      }
-
-      const panelInfo = cell(scenario.panel);
-      const objectCalls: string[] = [];
-      const clientCalls: string[] = [];
-      const mountedClients: string[] = [];
-      const profile: Profile = {
-        name: "test-page-warm-skip-client",
-        kind: "device",
-        layers: [
-          {
-            source: "test",
-            patches: [
-              { op: "insert", row: { id: "ui-layout", name: "@pol/ui-layout/client" } },
-              { op: "insert", row: { id: "apps", name: "@pol/apps", config: { key: "" } } },
-            ],
-          },
-        ],
-      };
-
-      const running = await boot(profile, [], {
-        modules: {
-          ...deviceModules,
-          "@pol/ui-layout/client": async () => ({
-            apply(ctx: Context) {
-              ctx.provide("layout", { panelInfo });
-            },
-          }),
-          "@pol/apps": async () => (await import("../src/index.ts")).AppsService,
-          "@pol-market/events": async () => {
-            objectCalls.push("events");
-            return objectPlugin("events");
-          },
-          "@pol-market/plaza": async () => {
-            objectCalls.push("plaza");
-            return objectPlugin("plaza");
-          },
-          "@pol-market/events/client": async () => {
-            clientCalls.push("events");
-            return { inject: ["model.events"], apply: () => void mountedClients.push("events") };
-          },
-          "@pol-market/plaza/client": async () => {
-            clientCalls.push("plaza");
-            return { inject: ["model.plaza"], apply: () => void mountedClients.push("plaza") };
-          },
-        },
-      });
-      stop = running.dispose;
-      await running.loader.await();
-
-      const apps = running.ctx.get("apps") as AppsService;
-      const events = catalogListing("events");
-      const plaza = catalogListing("plaza");
-      await apps.applyDefaults(CITY, [events, plaza], new Set([events.id, plaza.id]));
-
-      await vi.advanceTimersByTimeAsync(2_500);
-      await running.dispose();
-      stop = undefined;
-      vi.unstubAllGlobals();
-      return {
-        objectCalls: [...new Set(objectCalls)].sort(),
-        clientCalls: [...new Set(clientCalls)].sort(),
-        mountedClients: [...new Set(mountedClients)].sort(),
-      };
-    };
-
-    const eventsId = appId("pol", "events");
-    const deepLink = await runScenario({
-      panel: { activePanelId: "events", app: eventsId, path: "/events" },
-      swControlling: false,
-    });
-    expect(deepLink.objectCalls).toEqual(["events"]);
-    expect(deepLink.clientCalls).toEqual(["events"]);
-    expect(deepLink.mountedClients).toEqual(["events"]);
-
-    const swControlled = await runScenario({
-      panel: { activePanelId: "shell.home", app: null, path: "/" },
-      swControlling: true,
-    });
-    expect(swControlled.objectCalls).toEqual(["events", "plaza"]);
-    expect(swControlled.clientCalls).toEqual(["events", "plaza"]);
-    expect(swControlled.mountedClients).toEqual(["events", "plaza"]);
-  } finally {
-    vi.useRealTimers();
-  }
+test("a synced choice downloads files locally without evaluation, a synced removal drops them", async () => {
+  const { apps, events, files, evaluate, client } = await lifecyclePage();
+  const choice = { on: true, at: 10, enabled: true, city: CITY, listing: events.cid, grants: {} };
+  await apps.adopt({ [events.id]: choice });
+  await apps.applyDefaults(CITY, [events], new Set());
+  expect(apps.choices()[events.id]).toEqual(choice);
+  expect(files.prefetch).toHaveBeenCalledExactlyOnceWith("events");
+  expect(evaluate).not.toHaveBeenCalled();
+  expect(client).not.toHaveBeenCalled();
+  await apps.adopt({ [events.id]: { at: 11, on: false } });
+  expect(files.remove).toHaveBeenCalledExactlyOnceWith("events");
+  expect(apps.installed(events.id)).toBeUndefined();
 });
 
-test("scheduleBundleWarm waits for data-pol-ready when boot is in progress for third-party bundles, while applyDefaults prioritizes active deep link", async () => {
+test("applyDefaults prioritizes active deep link over third-party and other catalog bundles", async () => {
   vi.useFakeTimers();
   try {
     const dataset: Record<string, string | undefined> = { polBoot: "0.3" };
@@ -965,6 +795,18 @@ test("role-gated default app warms once keys/loaded arrives including mid-runBun
 
     const makeModules = () => ({
       ...deviceModules,
+      "@pol/apps/files": async () => ({
+        async prefetch(name: string) {
+          if (!online) throw new Error("offline");
+          if (name === "events") await eventsGate;
+          cachedObjectChunks.add(name);
+          cachedClientChunks.add(name);
+        },
+        async remove(name: string) {
+          cachedObjectChunks.delete(name);
+          cachedClientChunks.delete(name);
+        },
+      }),
       "test-standing": async () => ({
         apply(ctx: Context) {
           ctx.provide("keys", { did: () => currentDid });
@@ -1029,7 +871,8 @@ test("role-gated default app warms once keys/loaded arrives including mid-runBun
     await apps.applyDefaults(CITY, [events, curate], new Set([events.id, curate.id]));
 
     await vi.advanceTimersByTimeAsync(2_000);
-    expect(objectFactoryCalls).toEqual(["events"]);
+    expect(cachedObjectChunks.has("curate")).toBe(false);
+    expect(objectFactoryCalls).toEqual([]);
 
     currentDid = "did:zu:ada";
     citySnapshot = {
@@ -1043,9 +886,11 @@ test("role-gated default app warms once keys/loaded arrives including mid-runBun
     releaseEventsWarm();
     await vi.advanceTimersByTimeAsync(500);
 
-    expect([...new Set(objectFactoryCalls)].sort()).toEqual(["curate", "events"]);
-    expect([...new Set(clientFactoryCalls)].sort()).toEqual(["curate", "events"]);
-    expect([...new Set(mountedClients)].sort()).toEqual(["curate", "events"]);
+    expect([...cachedObjectChunks].sort()).toEqual(["curate", "events"]);
+    expect([...cachedClientChunks].sort()).toEqual(["curate", "events"]);
+    expect(objectFactoryCalls).toEqual([]);
+    expect(clientFactoryCalls).toEqual([]);
+    expect(mountedClients).toEqual([]);
 
     await running.dispose();
     stop = undefined;
@@ -1207,7 +1052,7 @@ test("activate() and activateByName() await only target entries without blocking
   await running.loader.await();
 });
 
-test("after idle warm-up under a controlling Service Worker, navigating to /events has the events slot active synchronously", async () => {
+test("under a controlling Service Worker, the events slot mounts only on navigation", async () => {
   vi.useFakeTimers();
   try {
     vi.stubGlobal("caches", {
@@ -1262,7 +1107,9 @@ test("after idle warm-up under a controlling Service Worker, navigating to /even
     expect(activeSlots.has("events")).toBe(false);
 
     await vi.advanceTimersByTimeAsync(2_500);
+    expect(activeSlots.has("events")).toBe(false);
     panelInfo.set({ activePanelId: "events", app: events.id, path: "/events" });
+    await vi.advanceTimersByTimeAsync(1);
     expect(activeSlots.has("events")).toBe(true);
   } finally {
     vi.useRealTimers();
@@ -1377,22 +1224,6 @@ test("opening /demos keeps post lazy without ZuPost extension, and wakes post/cl
   vi.stubGlobal("window", win);
   vi.stubGlobal("document", { documentElement: { dataset } });
   vi.stubGlobal("MutationObserver", FakeMutationObserver);
-
-  const shippedEntry = (name: string, isDefault: boolean): ShippedEntry => ({
-    name,
-    title: name,
-    summary: `${name} summary`,
-    version: "0.1.0",
-    category: "工具",
-    icon: "a-sheet",
-    color: "blue",
-    default: isDefault,
-    for: [],
-    desk: true,
-    cid: `cid-${name}`,
-    grants: {},
-    services: [],
-  });
 
   const demos = catalogListing("demos");
   const post = catalogListing("post");
@@ -1550,4 +1381,230 @@ test("zupost:ready respects disabled post in roster and mounts post/client once 
   await apps.setEnabled(post.id, true);
   await vi.waitFor(() => expect(loadedClients).toEqual(["demos", "post"]));
   expect(running.loader.store[`app-${post.id}-ui`]?.innerFiber).toBeDefined();
+});
+
+async function lifecyclePage(path = "/", shipped: readonly ShippedEntry[] = []) {
+  const events = catalogListing("events");
+  const companion = catalogListing("plaza", { fills: ["events"] });
+  const panelInfo = cell({
+    activePanelId: path === "/" ? "shell.home" : "events",
+    app: path === "/" ? null : events.id,
+    path,
+  });
+  const files = {
+    prefetch: vi.fn(async (_name: string) => {}),
+    remove: vi.fn(async (_name: string) => {}),
+    failed: vi.fn((_name: string) => {}),
+  };
+  const evaluate = vi.fn(async () => objectPlugin("events"));
+  const client = vi.fn(async () => ({ inject: ["model.events"], apply() {} }));
+  const unrelated = vi.fn(async () => objectPlugin("plaza"));
+  const running = await boot(
+    {
+      name: "test-device-lifecycle",
+      kind: "device",
+      layers: [
+        {
+          source: "test",
+          patches: [
+            { op: "insert", row: { id: "ui-layout", name: "@pol/ui-layout/client" } },
+            { op: "insert", row: { id: "apps", name: "@pol/apps", config: { key: "pol.apps:testing", shipped } } },
+          ],
+        },
+      ],
+    },
+    [],
+    {
+      modules: {
+        ...deviceModules,
+        "@pol/ui-layout/client": async () => ({
+          apply(ctx: Context) {
+            ctx.provide("layout", { panelInfo });
+          },
+        }),
+        "@pol/apps": async () => (await import("../src/index.ts")).AppsService,
+        "@pol/apps/files": async () => files,
+        "@pol-market/events": evaluate,
+        "@pol-market/events/client": client,
+        "@pol-market/plaza": unrelated,
+      },
+    },
+  );
+  stop = running.dispose;
+  return {
+    events,
+    companion,
+    ctx: running.ctx,
+    apps: running.ctx.apps,
+    loader: running.loader,
+    panelInfo,
+    files,
+    evaluate,
+    client,
+    unrelated,
+  };
+}
+
+test("install, warm and enable only register released code, first use mounts, uninstall drops files and leaves data alone", async () => {
+  const data = new Map([["events:notes", "draft"]]);
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => data.set(key, value),
+    removeItem: (key: string) => data.delete(key),
+  });
+  const { apps, events, evaluate, client, files, loader } = await lifecyclePage();
+  await apps.install(events, CITY, {});
+  expect(files.prefetch).toHaveBeenCalledWith("events");
+  apps.warmByName("events");
+  expect(files.prefetch).toHaveBeenCalledTimes(2);
+  expect(evaluate).not.toHaveBeenCalled();
+  expect(client).not.toHaveBeenCalled();
+  expect(apps.modelOf(events.id)).toBeUndefined();
+  await apps.activate(events.id);
+  expect(evaluate).toHaveBeenCalledOnce();
+  expect(apps.modelOf(events.id)).toBeDefined();
+  expect(loader.store[`app-${events.id}-ui`]?.innerFiber?.isReady).toBe(true);
+  await apps.setEnabled(events.id, false);
+  expect(apps.modelOf(events.id)).toBeUndefined();
+  expect(await apps.activateTarget("events")).toBeUndefined();
+  expect(files.remove).not.toHaveBeenCalled();
+  await apps.setEnabled(events.id, true);
+  expect(evaluate).toHaveBeenCalledOnce();
+  await apps.activate(events.id);
+  expect(apps.modelOf(events.id)).toBeDefined();
+  await apps.uninstall(events.id);
+  expect(files.remove).toHaveBeenCalledWith("events");
+  expect(apps.modelOf(events.id)).toBeUndefined();
+  expect(apps.choices()[events.id]?.on).toBe(false);
+  expect(await apps.activateTarget("events")).toBeUndefined();
+  expect(data.get("events:notes")).toBe("draft");
+});
+
+test("an event detail asks only for its own model and UI, even after idle and reconnect", async () => {
+  vi.useFakeTimers();
+  try {
+    const { ctx, apps, events, companion, client, files, unrelated, loader } = await lifecyclePage("/events/picnic-3489");
+    await apps.applyDefaults(CITY, [companion, events], new Set([events.id, companion.id]));
+    await loader.await();
+    await apps.activate(events.id);
+    ctx.emit("link/state", "up", "down", "https://example.com");
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(client).toHaveBeenCalled();
+    expect(unrelated).not.toHaveBeenCalled();
+    expect(files.prefetch).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("interrupted native update leaves old choice and live model, failed activation restores previous version", async () => {
+  const { apps, events, files, client, loader } = await lifecyclePage();
+  await apps.install(events, CITY, {});
+  await apps.activate(events.id);
+  const old = apps.modelOf(events.id);
+  const choices = apps.choices();
+  const next = { ...events, version: "0.2.0", cid: "events-next" };
+  files.prefetch.mockRejectedValueOnce(new Error("interrupted"));
+  await expect(apps.install(next, CITY, {})).rejects.toThrow("interrupted");
+  expect(apps.modelOf(events.id)).toBe(old);
+  expect(apps.choices()).toEqual(choices);
+  expect(files.failed).not.toHaveBeenCalled();
+  client.mockRejectedValueOnce(new Error("bad client"));
+  await expect(apps.install(next, CITY, {})).rejects.toThrow("bad client");
+  expect(apps.choices()).toEqual(choices);
+  expect(apps.installed(events.id)).toMatchObject({ version: events.version, error: undefined });
+  expect(apps.modelOf(events.id)).toBeDefined();
+  expect(loader.store[`app-${events.id}-ui`]?.innerFiber?.isReady).toBe(true);
+  expect(files.failed).toHaveBeenCalledExactlyOnceWith("events");
+  await apps.install(next, CITY, {});
+  expect(apps.installed(events.id)).toMatchObject({ version: next.version, error: undefined });
+  expect(apps.choices()[events.id]?.listing).toBe(next.cid);
+});
+
+test("cancel during native registration cannot resurrect a plugin or trigger a release rollback", async () => {
+  const { apps, events, files, evaluate } = await lifecyclePage();
+  let release!: () => void;
+  const gate = new Promise<void>((done) => {
+    release = done;
+  });
+  files.prefetch.mockReturnValueOnce(gate);
+  const pending = apps.install(events, CITY, {});
+  await apps.uninstall(events.id);
+  release();
+  await pending;
+  expect(apps.installed(events.id)).toBeUndefined();
+  expect(files.failed).not.toHaveBeenCalled();
+  expect(evaluate).not.toHaveBeenCalled();
+});
+
+test("a page cannot advertise a different listing for its shipped factory", async () => {
+  const { events, apps, files } = await lifecyclePage("/", [shippedEntry("events", false)]);
+  await apps.install(events, CITY, {});
+  const incoming = { ...events, cid: "later", version: "2.0.0" };
+  await expect(apps.install(incoming, CITY, {})).rejects.toThrow(/release/i);
+  expect(apps.installed(events.id)?.version).toBe(events.version);
+  const code = '(require) => ({ name: "events", apply() {} })';
+  const external = { ...events, id: appId(THIRD, events.name), publisher: THIRD, code, cid: codeCid(code) };
+  await apps.install(external, CITY, {});
+  expect(apps.installed(external.id)?.listing).toEqual(external.cid);
+  expect(files.prefetch).toHaveBeenCalledOnce();
+});
+
+test("a synced install on an event detail waits for local registration after leaving the detail", async () => {
+  const { apps, files, companion, panelInfo, ctx } = await lifecyclePage("/events/picnic");
+  const choice = { on: true, at: 10, enabled: false, city: CITY, listing: companion.cid, grants: {} };
+  await apps.adopt({ [companion.id]: choice });
+  await apps.applyDefaults(CITY, [companion], new Set());
+  expect(files.prefetch).not.toHaveBeenCalled();
+  expect(apps.installed(companion.id)).toBeUndefined();
+  expect(apps.choices()[companion.id]).toEqual(choice);
+  const rerun = vi.fn(() => void apps.applyDefaults(CITY, [companion], new Set()));
+  ctx.on("apps/carried", rerun);
+  panelInfo.set({ activePanelId: "shell.home", app: null, path: "/" });
+  await vi.waitFor(() => expect(apps.installed(companion.id)?.enabled).toBe(false));
+  expect(rerun).toHaveBeenCalledOnce();
+  expect(files.prefetch).toHaveBeenCalledWith("plaza");
+});
+
+test("offline events leave missing companions pending and can mount them once available", async () => {
+  vi.stubGlobal("navigator", { onLine: false });
+  const { apps, events, companion, files, unrelated, panelInfo } = await lifecyclePage("/events/picnic");
+  await apps.applyDefaults(CITY, [events, companion], new Set([events.id, companion.id]));
+  files.prefetch.mockRejectedValue(new Error("not on device"));
+  panelInfo.set({ activePanelId: "events", app: events.id, path: "/events" });
+  await apps.activate(events.id);
+  await vi.waitFor(() => expect(files.prefetch).toHaveBeenCalledWith("plaza"));
+  expect(unrelated).not.toHaveBeenCalled();
+  expect(files.failed).not.toHaveBeenCalled();
+  expect(apps.modelOf(events.id)).toBeDefined();
+  files.prefetch.mockResolvedValue();
+  await apps.activate(events.id);
+  await vi.waitFor(() => expect(apps.modelOf(companion.id)).toBeDefined());
+});
+
+test("a local download keeps default grants, choices, active fibers and disabled apps untouched", async () => {
+  const { apps, files, events, evaluate, client } = await lifecyclePage();
+  await apps.install(events, CITY, { read: ["local"] }, true);
+  expect(apps.installed(events.id)?.downloadable).toBe(true);
+  await apps.activate(events.id);
+  const active = apps.modelOf(events.id);
+  expect(active).toBeDefined();
+  evaluate.mockClear();
+  client.mockClear();
+  const original = apps.installed(events.id);
+  await apps.download(events.id);
+  expect(files.prefetch).toHaveBeenCalledWith("events");
+  expect(apps.choices()).toEqual({});
+  expect(apps.modelOf(events.id)).toBe(active);
+  expect(apps.installed(events.id)).toEqual(original);
+  await apps.setEnabled(events.id, false);
+  const choices = apps.choices();
+  await apps.download(events.id);
+  expect(files.prefetch).toHaveBeenCalledTimes(2);
+  expect(apps.installed(events.id)?.enabled).toBe(false);
+  expect(apps.choices()).toEqual(choices);
+  expect(evaluate).not.toHaveBeenCalled();
+  expect(client).not.toHaveBeenCalled();
+  await apps.uninstall(events.id);
+  await expect(apps.download(events.id)).rejects.toThrow();
 });

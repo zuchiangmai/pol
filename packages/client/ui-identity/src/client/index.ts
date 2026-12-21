@@ -1,7 +1,6 @@
 import { cell, type Source } from "@pol/app-kit/source";
 import type { RegistrationStatus } from "@pol/device";
 import { bindUnwrappedCommands, withSaid } from "@pol/ui/helpers";
-import { scheduleIdle } from "@pol/ui-kit/host";
 import type { LayoutService } from "@pol/ui-layout";
 import type { Context } from "cordis";
 import { type ReactNode, useEffect } from "react";
@@ -692,14 +691,6 @@ function register(ctx: Context): void {
     "ui-identity.section-preload",
   );
   if (targetsSettings()) void ensureSectionLoaded();
-  ctx.effect(
-    () =>
-      scheduleIdle(() => {
-        void ensureRoutesLoaded();
-        void ensureSectionLoaded();
-      }),
-    "ui-identity.idle-preload",
-  );
   ctx.on("link/state", (state) => {
     if (state !== "up") return;
     if (!routesMod && targetsRoutes()) void ensureRoutesLoaded();

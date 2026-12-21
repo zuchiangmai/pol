@@ -32,10 +32,11 @@ export function showHome<T>(ctx: Context, id: string, load: () => Promise<T>, st
     stop = undefined;
     dispose?.();
   };
+  const onDesk = () => ctx.layout.panelInfo.getSnapshot().activePanelId === DESK;
   const draw = (): void => {
     if (!mainOpen || !ctx.fiber.isRunning) return;
     const chosen = ctx.theme.chosen();
-    if (chosen !== id) {
+    if (chosen !== id || !onDesk()) {
       cancelLoad();
       if (chosen === "") unmount();
       return;
@@ -62,6 +63,7 @@ export function showHome<T>(ctx: Context, id: string, load: () => Promise<T>, st
     if (nextId !== id) unmount();
   });
   ctx.on("theme/chosen", draw);
+  ctx.effect(() => ctx.layout.panelInfo.subscribe(draw), "ui-desk.home-route");
   ctx.slots.inject("main", () => {
     mainOpen = true;
     draw();

@@ -5,7 +5,7 @@ import { deskStore } from "./store.ts";
 import { THEMES } from "./themes.ts";
 
 export const name = "ui-desk-now";
-export const inject = ["slots", "locale", "theme", "model.desk"];
+export const inject = ["slots", "layout", "locale", "theme", "model.desk"];
 
 const tShell = domain("pol-shell");
 

@@ -849,6 +849,7 @@ export function mimeTypeForPath(filePath: string): string {
 }
 
 export function cacheControlForPath(pathname: string): string {
+  if (pathname === "/release-assets.json") return "no-store";
   if (NO_CACHE_PATHS.has(pathname) || pathname.endsWith(".html") || pathname.endsWith(".webmanifest")) {
     return "no-cache";
   }
@@ -1062,7 +1063,7 @@ export async function handlePwaRequest(req: PwaRequestInput, options: PwaStaticS
     status: 404,
     headers: {
       "content-type": "text/plain; charset=utf-8",
-      "cache-control": "no-cache",
+      "cache-control": "no-store",
     },
     body: method === "HEAD" ? Buffer.alloc(0) : Buffer.from("Not Found\n", "utf8"),
   };
@@ -1428,34 +1429,17 @@ const WAIT_SW_STEP_EXPR = `(async () => {
     return { supported: false, active: false, controlled: false, hasShell: false, assetCount: 0, allPrecached: false };
   }
   const reg = await navigator.serviceWorker.getRegistration("/");
-  if (reg && reg.active) {
-    reg.active.postMessage({ type: "pol:idle" });
-  }
   const active = Boolean(reg && reg.active && reg.active.state === "activated");
   const controlled = Boolean(navigator.serviceWorker.controller);
-  const cache = await caches.open("pol-page-v1");
+  const cache = await caches.open("pol-page-v2");
   const keys = await cache.keys();
   const cachedPaths = new Set(keys.map((req) => new URL(req.url).pathname));
   const hasShell = cachedPaths.has("/") || Boolean(await cache.match("/"));
   const assetCount = [...cachedPaths].filter((p) => p !== "/").length;
 
-  let expectedEagerAndRoutes = [];
-  try {
-    const res = await fetch("/precache.json", { cache: "no-store" });
-    if (res.ok) {
-      const listed = await res.json();
-      if (Array.isArray(listed)) {
-        expectedEagerAndRoutes = listed.filter(
-          (p) => typeof p === "string" && !/^\\/assets\\/(?:l10n|ondemand)\\/|^\\/near\\//.test(p),
-        );
-      }
-    }
-  } catch {}
-
-  const allPrecached =
-    expectedEagerAndRoutes.length > 0
-      ? expectedEagerAndRoutes.every((p) => cachedPaths.has(p))
-      : assetCount >= 3;
+  const boot = JSON.parse(document.getElementById("boot-assets")?.textContent ?? "{}");
+  const expected = Object.keys(boot.files ?? {});
+  const allPrecached = expected.length > 0 && expected.every((p) => cachedPaths.has(p));
 
   return {
     supported: true,
@@ -1800,6 +1784,22 @@ async function auditTargetInChrome(
       if (!desktopLight) throw new Error("Missing default viewport profile");
       await applyViewportAndTheme(chrome.pipe, sessionId, desktopLight);
       await waitForServiceWorkerPrecache(chrome.pipe, sessionId, options.timeoutMs);
+      const verifyMarket = options.mode === "pwa" && !options.url;
+      const pinned = verifyMarket
+        ? await evaluateInPage(
+            chrome.pipe,
+            sessionId,
+            `(async()=>{
+          const { modules,rev }=await fetch("/release-assets.json",{cache:"no-store"}).then(r=>r.json());
+          const ids=["@pol-market/events","@pol-view/events"];
+          const channel=new MessageChannel();
+          const reply=new Promise((resolve,reject)=>{channel.port1.onmessage=({data})=>data.ok?resolve():reject(new Error(data.error))});
+          navigator.serviceWorker.controller.postMessage({type:"pol:install",release:rev,ids},[channel.port2]);
+          await reply;
+          return [...new Set(ids.flatMap(id=>modules[id]))];
+        })()`,
+          )
+        : [];
 
       clearErrors();
       networkPhase = "offline";
@@ -1829,6 +1829,22 @@ async function auditTargetInChrome(
 
       const offlineShot = options.screenshotDir ? join(resolve(options.screenshotDir), "offline-reload.png") : undefined;
       offlineAudit = await collectViewportAudit(chrome.pipe, sessionId, desktopLight, "Offline hard-reload", errors, offlineShot);
+      if (verifyMarket) {
+        const count = await evaluateInPage(
+          chrome.pipe,
+          sessionId,
+          `(async () => {
+          const files=${JSON.stringify(pinned)};
+          for (const path of files) {
+            const response=await fetch(path);
+            if(!response.ok||!(await response.arrayBuffer()).byteLength)throw new Error("Offline file missing "+path);
+          }
+          return files.length;
+        })()`,
+        );
+        if (!count) throw new Error("Offline market entries missing");
+        console.log(`PASS  Offline Events installation (${count} files)`);
+      }
     }
 
     return { audits, offlineAudit };

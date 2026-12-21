@@ -136,7 +136,7 @@ export function apply(ctx: Context): void {
   const draw = (): void => {
     if (!mainOpen || !ctx.fiber.isRunning) return;
     const chosen = ctx.theme.chosen();
-    if (chosen !== CARDS) {
+    if (chosen !== CARDS || !onDesk()) {
       cancelLoad();
       if (chosen === "") unmount();
       return;
@@ -185,6 +185,7 @@ export function apply(ctx: Context): void {
     if (nextId !== CARDS) unmount();
   });
   ctx.on("theme/chosen", draw);
+  ctx.effect(() => ctx.layout.panelInfo.subscribe(draw), "ui-widgets.home-route");
   ctx.effect(() => wide.subscribe(draw), "ui-widgets.wide-home");
   ctx.slots.inject("main", () => {
     mainOpen = true;

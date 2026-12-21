@@ -162,6 +162,7 @@ function counter(): Listing {
     color: "teal",
     for: [],
     desk: true,
+    hasTile: true,
     at: 0,
   };
 }
@@ -232,8 +233,10 @@ test("with no network: an app installed gets its tile, what its model says follo
   expect([...changed].every((node) => node === count || count.contains(node))).toBe(true);
   expect(box.querySelector("#desk-classic .grid")).toBe(grid);
 
+  expect(loader.store[`app-${bulletin.id}-ui`]).toBeUndefined();
   (tileOf(box, "布告栏") as HTMLButtonElement).click();
-  expect(ctx.layout.panelInfo.getSnapshot()).toMatchObject({ activePanelId: "bulletin", path: "/bulletin" });
+  await vi.waitFor(() => expect(ctx.layout.panelInfo.getSnapshot()).toMatchObject({ activePanelId: "bulletin", path: "/bulletin" }));
+  await vi.waitFor(() => expect(box.querySelector(".bb-compose")).not.toBeNull(), { timeout: 5000 });
   ctx.layout.go("/");
   await vi.waitFor(() => expect(tileOf(box, "计数")).toBeDefined());
 

@@ -1,13 +1,13 @@
 import { passportAt } from "@pol/contract/routes";
 import { domain } from "@pol/locale/words";
 import type { EntryProps } from "@pol/ui";
-import { scheduleIdle } from "@pol/ui-kit/host";
+import { loadSlotPart } from "@pol/ui/lazy";
 import { PageSkeleton } from "@pol/ui-kit/page-state";
 import type { PanelInfo } from "@pol/ui-layout";
 import type { Context } from "cordis";
 import { createElement, type ReactNode, useEffect } from "react";
 import type {} from "../index.ts";
-import type { PassportPage as PassportPageComponent, pass } from "./booklet.tsx";
+import type { PassportPage as PassportPageComponent } from "./booklet.tsx";
 import type { passportFace } from "./browser.ts";
 
 export const inject = ["slots", "layout", "model.passport"];
@@ -73,7 +73,6 @@ function PendingPassport(
 interface LoadedPassport {
   readonly Page: typeof PassportPageComponent;
   readonly face: ReturnType<typeof passportFace>;
-  readonly widget: typeof pass;
 }
 
 export async function apply(ctx: Context): Promise<void> {
@@ -127,7 +126,7 @@ export async function apply(ctx: Context): Promise<void> {
     if (loaded) return Promise.resolve();
     loading ??= Promise.all([import("./booklet.tsx"), import("./browser.ts")])
       .then(([mod, br]) => {
-        loaded = { Page: mod.PassportPage, face: br.passportFace(ctx, model), widget: mod.pass };
+        loaded = { Page: mod.PassportPage, face: br.passportFace(ctx, model) };
         registerPage();
       })
       .catch((err: unknown) => ctx.logger("passport").warn(err))
@@ -170,21 +169,14 @@ export async function apply(ctx: Context): Promise<void> {
       });
   };
   ctx.effect(() => layout.panelInfo.subscribe(hand), "passport.handing");
-  ctx.effect(() => {
-    let stop: (() => void) | undefined;
-    let gone = false;
-    const idle = scheduleIdle(
-      () =>
-        void ensureLoaded().then(() => {
-          if (!gone && loaded) stop = loaded.widget(ctx);
-        }),
-    );
-    return () => {
-      gone = true;
-      idle();
-      stop?.();
-    };
-  }, "passport.preload");
+  ctx.slots.inject("desk.widget", () =>
+    loadSlotPart(
+      ctx,
+      import("./pass-widget.ts"),
+      ({ pass }) => pass(ctx),
+      (error) => ctx.logger("app-passport").warn(error),
+    ),
+  );
   ctx.on("link/state", (state) => {
     if (state === "up" && !loaded && targetsPassport(layout.panelInfo.getSnapshot())) void ensureLoaded();
   });

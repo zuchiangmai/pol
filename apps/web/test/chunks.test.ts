@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, posix } from "node:path";
-import { runInNewContext } from "node:vm";
 import { build, parseSync, type Rolldown } from "vite";
 import { afterAll, beforeAll, expect, test } from "vitest";
 
@@ -76,10 +75,10 @@ test("no chunk in the build waits at its top level", () => {
   expect(waiting).toEqual([]);
 }, 30_000);
 
-function swRules(): { ON_DEMAND: RegExp; DEFERRED_ROUTE: RegExp } {
-  const sw = readFileSync(join(WEB, "public/sw.js"), "utf8");
-  const self = { addEventListener: () => undefined, location: { origin: "https://polis.exe.xyz" } };
-  return runInNewContext(`${sw}\n;({ ON_DEMAND, DEFERRED_ROUTE })`, { self, URL }) as { ON_DEMAND: RegExp; DEFERRED_ROUTE: RegExp };
+function bootFiles(): Set<string> {
+  const sw = readFileSync(join(out, "sw.js"), "utf8");
+  const match = /^self\.__POL_BOOT_ASSETS__ = (.+);$/m.exec(sw);
+  return new Set(Object.keys(JSON.parse(match?.[1] ?? "{}")));
 }
 
 function startFiles(): Set<string> {
@@ -92,15 +91,15 @@ function startFiles(): Set<string> {
 const listed = (): string[] => JSON.parse(readFileSync(join(out, "precache.json"), "utf8")) as string[];
 
 test("every file the page loads at its start is kept when the service worker is installed", () => {
-  const { ON_DEMAND, DEFERRED_ROUTE } = swRules();
+  const boot = bootFiles();
   const kept = new Set(listed());
-  const notKept = [...startFiles()].filter((path) => !kept.has(path) || ON_DEMAND.test(path) || DEFERRED_ROUTE.test(path));
+  const notKept = [...startFiles()].filter((path) => !kept.has(path) || !boot.has(path));
   expect(notKept).toEqual([]);
 });
 
 test("the install keeps the start and the record store, not the heavy parts of apps", () => {
-  const { ON_DEMAND, DEFERRED_ROUTE } = swRules();
-  const eager = listed().filter((path) => !ON_DEMAND.test(path) && !DEFERRED_ROUTE.test(path));
+  const boot = bootFiles();
+  const eager = listed().filter((path) => boot.has(path));
   const recordWorker = eager.find((path) => /^\/assets\/record-db\.worker-[\w-]+\.js$/.test(path));
   const auxWorker = eager.find((path) => /^\/assets\/opfs-aux\.worker-[\w-]+\.js$/.test(path));
   expect(recordWorker).toBeDefined();
@@ -133,14 +132,18 @@ test("the install keeps the start and the record store, not the heavy parts of a
   expect(bytes).toBeLessThan(4_500_000);
 });
 
-test("播客's MP3 and AAC encoders are fetched when an episode is written with them, not kept by every device", () => {
-  const holding = chunks.filter((chunk) => chunk.moduleIds.some((id) => /[\\/]@mediabunny[\\/](?:aac|mp3)-encoder[\\/]/.test(id)));
-  expect(holding.length).toBeGreaterThan(0);
-  expect(holding.map((chunk) => chunk.fileName).filter((name) => !name.startsWith("assets/ondemand/"))).toEqual([]);
+test("market code belongs to dsh, only standalone Health ships in the web bundle", () => {
+  const market = chunks.flatMap((chunk) => chunk.moduleIds).filter((id) => /\/market\/(?!health)/.test(id));
+  expect(market).toEqual([]);
+  const { lazy, modules } = JSON.parse(readFileSync(join(out, "release-assets.json"), "utf8"));
+  expect(
+    modules["@pol-view/events"].filter((file: string) => /client\.(home|manage|new|edit)\./.test(file) && lazy.includes(file)),
+  ).toHaveLength(4);
+  expect(lazy.filter((path: string) => bootFiles().has(path))).toEqual([]);
 });
 
 test("page profile kernel and shell modules stay in eager boot chunks while market apps, heavy widgets and the home themes not picked by default and the computer's home stay deferred", () => {
-  const { ON_DEMAND, DEFERRED_ROUTE } = swRules();
+  const boot = bootFiles();
   const bootPkg =
     /[\\/]packages[\\/](?:zu|boot|contract|device|pod|places|apps|views|names|near|bundle-base|bundle-device|bundle-device|ui|app-hall|app-identity|app-notes|app-workshop|garden|client[\\/](?:ui-theme|ui-layout|ui-city|ui-identity|ui-desk|ui-notes|ui-tree))[\\/]|[\\/]packages[\\/](?:app-log|app-passport|app-push|app-services|app-vault|upgrade)[\\/]src[\\/](?!client[\\/])|[\\/]packages[\\/](?:app-log|app-passport|app-push|app-services|app-vault|upgrade)[\\/]src[\\/]client[\\/](?:index\.ts|nav\.tsx)$/;
   const deskTheme =
@@ -155,7 +158,7 @@ test("page profile kernel and shell modules stay in eager boot chunks while mark
   const leaked = chunks
     .filter(
       (chunk) =>
-        (DEFERRED_ROUTE.test(`/${chunk.fileName}`) || ON_DEMAND.test(`/${chunk.fileName}`)) &&
+        !boot.has(`/${chunk.fileName}`) &&
         !chunk.fileName.startsWith("assets/ondemand/record-db") &&
         !chunk.fileName.startsWith("assets/ondemand/opfs-aux") &&
         chunk.moduleIds.some((id) => bootPkg.test(id) && !deskTheme.test(id) && !workshop.test(id)),
@@ -173,8 +176,7 @@ test("page profile kernel and shell modules stay in eager boot chunks while mark
   const marketInBoot = chunks
     .filter(
       (chunk) =>
-        !DEFERRED_ROUTE.test(`/${chunk.fileName}`) &&
-        !ON_DEMAND.test(`/${chunk.fileName}`) &&
+        boot.has(`/${chunk.fileName}`) &&
         chunk.moduleIds.some((id) =>
           /[\\/]market[\\/]|[\\/](?:@dicebear|react-day-picker)[\\/]|[\\/]packages[\\/](?:app-passport[\\/]src[\\/]client[\\/]booklet\.tsx|upgrade[\\/]src[\\/]client[\\/]guide\.tsx)/.test(
             id,
@@ -300,7 +302,11 @@ test("the page and worker carry the same digests of the actual initial and city 
   expect(manifest.build).toBe(JSON.parse(readFileSync(join(out, "version.json"), "utf8")).commit);
   const worker = readFileSync(join(out, "sw.js"), "utf8");
   expect(worker).toContain(`self.__POL_BOOT_ASSETS__ = ${JSON.stringify(manifest.files)}`);
-  const paths = listed().filter((p) => p.startsWith("/assets/") && /^(boot-|city-|index-|rolldown-runtime-)/.test(basename(p)));
+  const paths = listed().filter(
+    (p) =>
+      /^\/assets\/[^/]+$/.test(p) &&
+      /^(boot-|city-|index-|rolldown-runtime-|opfs-aux\.worker-|record-db\.worker-|sqlite3-)/.test(basename(p)),
+  );
   expect(paths.some((p) => p.startsWith("/assets/city-shell-"))).toBe(true);
   expect(Object.keys(manifest.files).sort()).toEqual(paths.sort());
   for (const path of paths) {

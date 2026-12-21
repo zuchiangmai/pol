@@ -177,10 +177,12 @@ test("大使馆 installed with no network: its page opens on what this device ho
   await apps?.install(embassy, CITY, embassy.grants);
   await loader.await();
   expect(apps?.installed(embassy.id)?.error).toBeUndefined();
-  expect(loader.store[`app-${embassy.id}-ui`]).toBeDefined();
-  await vi.waitFor(() => expect(hasMainEntry(ctx, "embassy")).toBe(true));
+  expect(loader.store[`app-${embassy.id}-ui`]).toBeUndefined();
+  expect(hasMainEntry(ctx, "embassy")).toBe(false);
   const box = mounted(ctx);
   ctx.layout.go("/embassy");
+  await vi.waitFor(() => expect(hasMainEntry(ctx, "embassy")).toBe(true));
+  expect(loader.store[`app-${embassy.id}-ui`]).toBeDefined();
   await vi.waitFor(() => expect(box.querySelector(".em .em-body .ui-sec-skel")).not.toBeNull(), { timeout: 5000 });
   expect(box.querySelector(".em .em-rail")).not.toBeNull();
   expect(box.querySelector(".v2bar h1")?.textContent).toBe("大使馆");

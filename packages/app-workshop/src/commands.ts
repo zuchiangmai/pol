@@ -9,7 +9,7 @@ export interface WorkshopCommandOps {
   device(): Device;
   open(): Promise<void>;
   visit(city: string): Promise<void>;
-  install(id: string): Promise<string | undefined>;
+  install(id: string, filesOnly?: boolean): Promise<string | undefined>;
   uninstall(id: string): Promise<string | undefined>;
   setEnabled(id: string, on: boolean): Promise<string | undefined>;
   update(id: string): Promise<string | undefined>;
@@ -37,7 +37,7 @@ const serListing = (
   ...(down ? { down: true } : {}),
 });
 
-const serInstalled = ({ id, name, title, version, publisher, city, enabled, byDefault, error, waiting }: AppStatus) => ({
+const serInstalled = ({ id, name, title, version, publisher, city, enabled, byDefault, error, waiting, downloadable }: AppStatus) => ({
   id,
   name,
   title,
@@ -46,6 +46,7 @@ const serInstalled = ({ id, name, title, version, publisher, city, enabled, byDe
   city,
   enabled,
   byDefault,
+  ...(downloadable ? { downloadable } : {}),
   ...(error !== undefined ? { error } : {}),
   ...(waiting !== undefined ? { waitingVersion: waiting.version } : {}),
 });
@@ -60,7 +61,7 @@ interface Args {
   };
   readonly installed: { readonly enabledOnly?: boolean; readonly limit?: number; readonly cursor?: string };
   readonly visit: { readonly city: string };
-  readonly install: { readonly app: string };
+  readonly install: { readonly app: string; readonly filesOnly?: boolean };
   readonly enable: { readonly app: string };
   readonly disable: { readonly app: string };
   readonly remove: { readonly app: string };
@@ -98,7 +99,10 @@ const B = s.boolean();
 const T = s.text(128);
 const CATALOG_APP = s.doc(T, "Workshop app ID or short name");
 const INSTALLED_APP = s.doc(T, "Installed app ID or short name");
-const AA = s.object({ app: CATALOG_APP });
+const AA = s.object({
+  app: CATALOG_APP,
+  filesOnly: s.optional(s.doc(B, "Download the installed app for offline use without changing its settings.")),
+});
 const IA = s.object({ app: INSTALLED_APP });
 const TA = s.object({
   app: CATALOG_APP,
@@ -130,6 +134,7 @@ const installedOutSchema = s.object({
   city: s.string(),
   enabled: B,
   byDefault: B,
+  downloadable: s.optional(B),
   error: s.optional(s.string(MAX)),
   waitingVersion: s.optional(s.string()),
 });
@@ -304,15 +309,22 @@ export function workshopCommands(ops: WorkshopCommandOps) {
         args: AA,
         ret: s.object({ id: s.string(), name: s.string(), installed: B }),
         nextStep: "workshop.list",
-        async run({ app }) {
-          if (!ops.market().read || ops.market().loading) await ops.open();
-          let target = findBy(app, ops.market().listings, true);
-          if (!target) {
-            await ops.open();
+        async run({ app, filesOnly }) {
+          let target: AppStatus | Listing | undefined;
+          if (filesOnly) {
+            target = findBy(app, ops.device().apps, true);
+            if (!target) return refused("not_found", "Not installed.", "app", step);
+            if (!target.downloadable) return refused("unavailable", "App files are unavailable on this device.", "app", step);
+          } else {
+            if (!ops.market().read || ops.market().loading) await ops.open();
             target = findBy(app, ops.market().listings, true);
+            if (!target) {
+              await ops.open();
+              target = findBy(app, ops.market().listings, true);
+            }
+            if (!target) return refused("not_found", "This app isn’t in the Workshop.", "app", "workshop.list");
           }
-          if (!target) return refused("not_found", "This app isn’t in the Workshop.", "app", "workshop.list");
-          const err = await ops.install(target.id);
+          const err = await ops.install(target.id, filesOnly);
           return err
             ? refused("unavailable", err, "app", step)
             : { ok: true as const, data: { id: target.id, name: target.name, installed: true } };

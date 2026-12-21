@@ -14,25 +14,71 @@ const readOnlyCrawler = isReadOnlyCrawlerUa(typeof navigator === "undefined" ? u
 
 setBootProgress(0.1);
 
-let swRegistered = false;
-const notifySwIdle = (): void => {
-  if (DEV || readOnlyCrawler || !("serviceWorker" in navigator)) return;
-  const host = globalThis as { requestIdleCallback?: (cb: () => void, options?: { timeout: number }) => number };
-  const send = (): void => {
-    void navigator.serviceWorker.ready.then((reg) => reg.active?.postMessage({ type: "pol:idle" })).catch(() => undefined);
-  };
-  if (typeof host.requestIdleCallback === "function") host.requestIdleCallback(send, { timeout: 2500 });
-  else setTimeout(send, 500);
+const releaseId: string | undefined = JSON.parse(document.getElementById("boot-assets")?.textContent ?? "{}").release;
+const sw = !DEV && !readOnlyCrawler && "serviceWorker" in navigator ? navigator.serviceWorker : undefined;
+const workerPath = "/sw.js?files=2";
+const registered = sw?.register(workerPath, { updateViaCache: "none" }).catch(() => undefined);
+if (sw && !standaloneHealth) {
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") void registered?.then((reg) => reg?.update()).catch(() => undefined);
+  });
+}
+const software = async (action: "ready" | "failed" | "open" | "install" | "uninstall", ids?: string[]): Promise<void> => {
+  if (DEV || readOnlyCrawler || standaloneHealth) return;
+  if (!sw || !releaseId) {
+    if (action === "install") throw new Error("Offline storage unavailable");
+    return;
+  }
+  let port: MessagePort | undefined;
+  let timeout: number | undefined;
+  const pending = new AbortController();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      timeout = window.setTimeout(() => reject(new Error("Software storage did not respond")), 30000);
+      let watched: ServiceWorker | undefined;
+      const check = () => {
+        if (pending.signal.aborted) return;
+        if (!watched || watched.state === "redundant") {
+          if (action === "open") resolve();
+          else reject(new Error("Offline storage unavailable"));
+        } else if (watched.state === "activated") {
+          watched.removeEventListener("statechange", check);
+          const channel = new MessageChannel();
+          port = channel.port1;
+          port.onmessage = ({ data }) => (data?.ok ? resolve() : reject(new Error(data?.error ?? "Software storage failed")));
+          watched.postMessage({ type: `pol:${action}`, release: releaseId, ids }, [channel.port2]);
+        }
+      };
+      const watch = (worker?: ServiceWorker | null) => {
+        if (worker && watched === worker) return;
+        watched?.removeEventListener("statechange", check);
+        port?.close();
+        watched = worker ?? undefined;
+        watched?.addEventListener("statechange", check, { signal: pending.signal });
+        check();
+      };
+      sw.addEventListener("controllerchange", () => watch(sw.controller), { signal: pending.signal });
+      if (sw.controller) return watch(sw.controller);
+      void registered?.then((reg) => watch(sw.controller ?? reg?.active ?? reg?.installing ?? reg?.waiting)).catch(reject);
+    });
+  } finally {
+    pending.abort();
+    clearTimeout(timeout);
+    port?.close();
+  }
 };
-
-const registerSw = (sendIdle = true): void => {
-  if (swRegistered || DEV || readOnlyCrawler || !("serviceWorker" in navigator)) return;
-  swRegistered = true;
-  void navigator.serviceWorker
-    .register("/sw.js", { updateViaCache: "none" })
-    .then(() => {
-      if (sendIdle) notifySwIdle();
-    })
+const save = async (action: "open" | "install" | "uninstall", ids: string[]): Promise<void> => {
+  const pending = software(action, ids);
+  if (action === "open" && sw?.controller && !sw.controller.scriptURL.endsWith(workerPath)) {
+    void pending.catch(() => undefined);
+    return;
+  }
+  await pending;
+};
+const rollback = (ids?: string[]): void => {
+  if (!sw || !releaseId || standaloneHealth) return;
+  void software("failed", ids)
+    .then(() => location.reload())
     .catch(() => undefined);
 };
 
@@ -45,10 +91,12 @@ const failed = (err: unknown): void => {
   const name = cause instanceof Error ? cause.name : "Error";
   window.dispatchEvent(new CustomEvent("pol:boot-error", { detail: { kind, stage, name, lang: lang() } }));
   setBootProgress("failed");
-  registerSw(!standaloneHealth);
+  rollback();
   if (DEV) console.error("Pol startup", err);
 };
 const buildCommit = typeof __POL_COMMIT__ === "string" ? __POL_COMMIT__ : "";
+const buildVersion = typeof __POL_VERSION__ === "string" ? __POL_VERSION__ : "dev";
+let acceptsRelease: ((served: { version: string; commit: string }) => boolean) | undefined;
 const isCurrentRelease = async (): Promise<boolean> => {
   const res = await fetch("/version.json", { cache: "no-store" });
   if (!res.ok) throw new Error(`version.json ${res.status}`);
@@ -57,10 +105,11 @@ const isCurrentRelease = async (): Promise<boolean> => {
   const commit = "commit" in live ? live.commit : undefined;
   const dirty = "dirty" in live ? live.dirty : undefined;
   if (typeof commit !== "string" || commit === "" || dirty === true) return true;
-  return commit === buildCommit;
+  const version = "version" in live && typeof live.version === "string" ? live.version : buildVersion;
+  return acceptsRelease?.({ version, commit }) ?? commit === buildCommit;
 };
 
-if (!DEV && !readOnlyCrawler && "serviceWorker" in navigator) {
+if (sw && standaloneHealth) {
   keepFresh({
     sw: navigator.serviceWorker,
     doc: document,
@@ -88,22 +137,7 @@ const session = ((): Storage | undefined => {
 let quietBoot: (() => void) | undefined;
 
 const refreshShellCache = async (): Promise<void> => {
-  try {
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.controller?.postMessage({ type: "pol:refresh" });
-    }
-  } catch {}
-  try {
-    const res = await fetch("/", { cache: "reload" });
-    const type = res.headers.get("content-type") ?? "";
-    if (!res.ok || !type.toLowerCase().includes("text/html")) return;
-    const html = await res.clone().text();
-    if (!html.includes('id="app"')) return;
-    if (typeof caches !== "undefined") {
-      const cache = await caches.open("pol-page-v1");
-      await cache.put("/", res);
-    }
-  } catch {}
+  await (await registered)?.update();
 };
 
 const staleChunks = createStaleChunkRecovery({
@@ -169,8 +203,8 @@ const bootCityPage = async (): Promise<App> => {
   };
 
   const [
-    { deviceModules, workshopPageModules },
-    { pageModules },
+    { deviceShell, workshopPageModules, pageShell, entries, integrity, platform },
+    { createPageRelease },
     { CITY_KEPT },
     { bootCity },
     { accountScope, activeAccount, DEVICE_DATA, markQuietBoot, readBootAccount, readPodAnchor, writeKeyringHint },
@@ -178,8 +212,17 @@ const bootCityPage = async (): Promise<App> => {
     { default: shippedCatalog },
   ] = await staleChunks.guard(() =>
     Promise.all([
-      requireBootModule(import("@pol/bundle-device/modules"), "city-kernel", "deviceModules", "workshopPageModules"),
-      requireBootModule(import("@pol/bundle-page/modules"), "city-kernel", "pageModules"),
+      requireBootModule(
+        import("virtual:pol-platform"),
+        "city-kernel",
+        "deviceShell",
+        "workshopPageModules",
+        "pageShell",
+        "entries",
+        "integrity",
+        "platform",
+      ),
+      requireBootModule(import("@pol/ui/release"), "city-kernel", "createPageRelease"),
       requireBootModule(import("@pol/ui-city"), "city-shell", "CITY_KEPT"),
       requireBootModule(import("@pol/ui-city/start"), "city-shell", "bootCity"),
       requireBootModule(
@@ -239,6 +282,11 @@ const bootCityPage = async (): Promise<App> => {
   let bootKeyring: ReturnType<KeysModule["openKeyringKv"]> | undefined;
   let bindKeys: KeysModule["keyServiceWithKeyring"] | undefined;
   let keyringAdopted = false;
+  const release = createPageRelease(
+    { version: buildVersion, commit: buildCommit },
+    { entries, integrity, platform, save, failed: rollback },
+  );
+  acceptsRelease = release.accepts;
   try {
     const cityPromise = bootCity(askCity, lastSeen(), CITY, (ms) => new Promise((r) => setTimeout(r, ms)), keepAsked);
     const accountPromise = bootAccount.resolved
@@ -336,7 +384,8 @@ const bootCityPage = async (): Promise<App> => {
       {
         modules: staleChunks.wrap({
           ...(readOnlyCrawler ? { "@pol/web/crawler-guard": () => Promise.resolve(crawlerGuardModule) } : {}),
-          ...deviceModules,
+          ...deviceShell,
+          ...pageShell,
           ...(preopenedKeyring && bindKeyring
             ? {
                 "@pol/device/keys": () =>
@@ -347,11 +396,12 @@ const bootCityPage = async (): Promise<App> => {
                   ),
               }
             : {}),
-          ...pageModules,
+          ...release.modules,
           ...workshopPageModules(),
         }),
       },
     );
+    device.ctx.effect(() => release.dispose, "page.modules");
     if (bootAccount.resolved && account !== undefined) {
       let reconciling = false;
       const reconcileLoadedDid = (loadedDid: string | undefined): void => {
@@ -372,6 +422,7 @@ const bootCityPage = async (): Promise<App> => {
     }
     return device;
   } catch (err) {
+    await release.dispose();
     if (!keyringAdopted && bootKeyring) await bootKeyring.closeAsync();
     throw err;
   }
@@ -387,5 +438,14 @@ void (async () => {
   device.ctx.inject(["uiRenderer"], (ctx: Context) => {
     ctx.effect(() => ctx.uiRenderer.mount(app), "page.mount");
   });
-  if (!readOnlyCrawler) setTimeout(() => registerSw(!standaloneHealth), 1500);
+  if (sw && !standaloneHealth) {
+    const confirm = () => {
+      if (document.documentElement.dataset.polReady !== "1") return;
+      ready.disconnect();
+      void software("ready").catch(() => undefined);
+    };
+    const ready = new MutationObserver(confirm);
+    ready.observe(document.documentElement, { attributes: true, attributeFilter: ["data-pol-ready"] });
+    confirm();
+  }
 })().catch(failed);

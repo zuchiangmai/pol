@@ -160,6 +160,8 @@ test("profiles.page recovers from stale poisoned events bundle and lets visitor 
   const staleListing: Listing = { ...freshListing, cid: "cid-events-stale", version: "0.1.0", grants: {} };
   const apps = page.ctx.get("apps");
   await apps?.install(staleListing, CITY, {}, false);
+  expect(page.ctx.get("model.events")).toBeUndefined();
+  await apps?.activate(staleListing.id);
   await page.loader.await();
   expect(
     typeof (page.ctx.get("model.events") as { commands?: { submitForm?: { run?: unknown } } } | undefined)?.commands?.submitForm?.run,

@@ -208,6 +208,7 @@ async function installAll(ctx: Context, names: readonly string[]): Promise<void>
     const l = listings.get(name);
     if (l === undefined) throw new Error(`no listing for ${name}`);
     await apps?.install(l, CITY, l.grants);
+    await apps?.activate(l.id);
   }
 }
 

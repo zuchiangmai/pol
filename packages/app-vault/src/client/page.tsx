@@ -27,7 +27,6 @@ import "@pol/ui-kit/kiln.css";
 import "./vault.css";
 
 export { copyToClipboard, downloadBinary, downloadText } from "./browser.ts";
-export { records } from "./records.tsx";
 
 type T = VaultProps["t"];
 
@@ -122,7 +121,6 @@ export function VaultPage(props: VaultProps): ReactNode {
     useFolder,
     useLink,
     useFile,
-    usePanelInfo,
     useStore,
     actions,
     go,
@@ -146,7 +144,6 @@ export function VaultPage(props: VaultProps): ReactNode {
   const snap = useVault((s) => s);
   const folder = useFolder((f) => f);
   const offline = useLink((link) => link === "down");
-  const fromAddress = usePanelInfo((info) => info.from);
   const rawNav = useStore((s) => s.nav);
   const mobileIn = useStore((s) => s.mobileIn);
 

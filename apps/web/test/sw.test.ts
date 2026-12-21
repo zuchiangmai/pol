@@ -73,53 +73,6 @@ test("taking over from V0.2, the worker loads the pages open then again at once;
   expect(later.claimed()).toBe(true);
 });
 
-test("on install, the worker keeps the release's files, but not 同网's script and wasm: those wait until 在地传输 opens", async () => {
-  const origin = "https://zuchiangmai.com";
-  const listeners = new Map<string, (event: unknown) => void>();
-  const added: string[] = [];
-  const cache = {
-    add: async (request: { url: string }) => void added.push(new URL(request.url).pathname),
-    put: async (key: { url: string } | string) => void added.push(typeof key === "string" ? key : new URL(key.url).pathname),
-    keys: async () => added.map((path) => ({ url: `${origin}${path}` })),
-    delete: async () => true,
-  };
-  const listed = ["/assets/index-AbCd1234.js", "/near/README.md", "/near/near.js", "/near/near_bg.wasm", "/icon-192.png"];
-  class Request {
-    readonly url: string;
-    constructor(url: string) {
-      this.url = new URL(url, origin).href;
-    }
-  }
-  const self = {
-    addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, listener),
-    skipWaiting: async () => {},
-    location: { origin },
-  };
-  const shell = {
-    ok: true,
-    body: '<!doctype html><main id="app"></main>',
-    headers: { get: () => "text/html; charset=utf-8" },
-    clone() {
-      return shell;
-    },
-  };
-  const fetch = async (input: string | { url: string }) => {
-    const path = typeof input === "string" ? input : new URL(input.url).pathname;
-    if (path === "/precache.json") return { ok: true, json: async () => listed };
-    if (path === "/") return shell;
-    return { ok: false };
-  };
-  runInNewContext(SOURCE, { self, caches: { open: async () => cache }, fetch, Request, URL, Promise, Math, setTimeout, clearTimeout });
-  let done: Promise<unknown> = Promise.resolve();
-  listeners.get("install")?.({
-    waitUntil: (work: Promise<unknown>) => {
-      done = work;
-    },
-  });
-  await done;
-  expect(added.sort()).toEqual(["/", "/assets/index-AbCd1234.js", "/icon-192.png"]);
-});
-
 test("navigating an app route never caches non-HTML into '/' and retries when a proxy returns raw CSS", async () => {
   const origin = "https://zuchiangmai.com";
   const listeners = new Map<string, (event: unknown) => void>();
@@ -213,97 +166,7 @@ test("navigating an app route never caches non-HTML into '/' and retries when a 
   expect(res.type).toContain("text/html");
   expect(res.body).toContain("<!doctype html>");
   expect(stored.get("/")?.type).toContain("text/html");
-  expect(precacheCalls).toBe(1);
-});
-
-test("on install, apps' heavy parts wait until asked, concurrency stays bounded, and hashed assets reuse HTTP cache", async () => {
-  const origin = "https://zuchiangmai.com";
-  const listeners = new Map<string, (event: unknown) => void>();
-  const added: { path: string; cache: string | undefined }[] = [];
-  let inFlight = 0;
-  let peakInFlight = 0;
-  const cache = {
-    add: async (request: { url: string; cache?: string }) => {
-      inFlight += 1;
-      if (inFlight > peakInFlight) peakInFlight = inFlight;
-      await new Promise((r) => setTimeout(r, 5));
-      inFlight -= 1;
-      added.push({ path: new URL(request.url).pathname, cache: request.cache });
-    },
-    put: async (key: { url: string } | string) => {
-      added.push({ path: typeof key === "string" ? key : new URL(key.url).pathname, cache: "reload" });
-    },
-    keys: async () => added.map((x) => ({ url: `${origin}${x.path}` })),
-    delete: async () => true,
-  };
-  const listed = [
-    "/assets/index-AbCd1234.js",
-    "/assets/ui-EfGh5678.js",
-    "/assets/store-IjKl9012.js",
-    "/assets/sync-MnOp3456.js",
-    "/assets/city-QrSt7890.js",
-    "/assets/desk-UvWx1234.js",
-    "/assets/tokens-YzAb5678.css",
-    "/manifest.webmanifest",
-    "/assets/ondemand/pdf-D6J7PVQ0.js",
-    "/assets/ondemand/zxing_reader-B14VOGw5.wasm",
-    "/assets/l10n/en-DEt_PoTN.js",
-    "/assets/record-db.worker-Bf20Wd90.js",
-    "/assets/sqlite3-CsziU1lZ.wasm",
-    "/assets/ondemand/ocr.worker-CL1X5RCc.js",
-    "/assets/ondemand/ort-wasm-simd-threaded-qh98TCA_.wasm",
-    "/assets/ondemand/noise.worker-BB_Y6kwX.js",
-    "/assets/ondemand/df_bg-DnsUDD-k.wasm",
-  ];
-  class Request {
-    readonly url: string;
-    readonly cache: string | undefined;
-    constructor(url: string, init?: { cache?: string }) {
-      this.url = new URL(url, origin).href;
-      this.cache = init?.cache;
-    }
-  }
-  const self = {
-    addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, listener),
-    skipWaiting: async () => {},
-    location: { origin },
-  };
-  const shell = {
-    ok: true,
-    body: '<!doctype html><main id="app"></main>',
-    headers: { get: () => "text/html; charset=utf-8" },
-    clone() {
-      return shell;
-    },
-  };
-  const fetch = async (input: string | { url: string }) => {
-    const path = typeof input === "string" ? input : new URL(input.url).pathname;
-    if (path === "/precache.json") return { ok: true, json: async () => listed };
-    if (path === "/") return shell;
-    return { ok: false };
-  };
-  runInNewContext(SOURCE, { self, caches: { open: async () => cache }, fetch, Request, URL, Promise, Math, setTimeout, clearTimeout });
-  let done: Promise<unknown> = Promise.resolve();
-  listeners.get("install")?.({
-    waitUntil: (work: Promise<unknown>) => {
-      done = work;
-    },
-  });
-  await done;
-  expect(peakInFlight).toBeLessThanOrEqual(4);
-  const paths = added.map((x) => x.path).sort();
-  expect(paths).toContain("/manifest.webmanifest");
-  expect(paths).not.toContain("/assets/ondemand/pdf-D6J7PVQ0.js");
-  expect(paths).not.toContain("/assets/ondemand/zxing_reader-B14VOGw5.wasm");
-  expect(paths).not.toContain("/assets/l10n/en-DEt_PoTN.js");
-  expect(paths).toContain("/assets/record-db.worker-Bf20Wd90.js");
-  expect(paths).toContain("/assets/sqlite3-CsziU1lZ.wasm");
-  expect(paths).not.toContain("/assets/ondemand/ocr.worker-CL1X5RCc.js");
-  expect(paths).not.toContain("/assets/ondemand/ort-wasm-simd-threaded-qh98TCA_.wasm");
-  expect(paths).not.toContain("/assets/ondemand/noise.worker-BB_Y6kwX.js");
-  expect(paths).not.toContain("/assets/ondemand/df_bg-DnsUDD-k.wasm");
-  expect(added.find((x) => x.path === "/assets/index-AbCd1234.js")?.cache).toBeUndefined();
-  expect(added.find((x) => x.path === "/manifest.webmanifest")?.cache).toBe("reload");
+  expect(precacheCalls).toBe(0);
 });
 
 test("the version document is left to the network: the worker answers other files from what it kept, never this one", async () => {
@@ -458,108 +321,7 @@ test("navigating to /garden or /plaza falls back to the cached shell when the ho
   expect(res.body).toContain("Pol Cached");
 });
 
-test("deferred route chunks wait until post-boot pol:idle message while ondemand viewer/CMap chunks remain strictly on-demand", async () => {
-  const origin = "https://zuchiangmai.com";
-  const listeners = new Map<string, (event: unknown) => void>();
-  const added: string[] = [];
-  let inFlight = 0;
-  let peakIdleInFlight = 0;
-  let trackingIdle = false;
-
-  const cache = {
-    add: async (request: { url: string }) => {
-      if (trackingIdle) {
-        inFlight += 1;
-        if (inFlight > peakIdleInFlight) peakIdleInFlight = inFlight;
-        await new Promise((r) => setTimeout(r, 5));
-        inFlight -= 1;
-      }
-      added.push(new URL(request.url).pathname);
-    },
-    put: async (key: { url: string } | string) => {
-      added.push(typeof key === "string" ? key : new URL(key.url).pathname);
-    },
-    keys: async () => added.map((path) => ({ url: `${origin}${path}` })),
-    delete: async () => true,
-  };
-
-  const listed = [
-    "/assets/index-AbCd1234.js",
-    "/assets/boot-vendor-EfGh5678.js",
-    "/assets/boot-kernel-IjKl9012.js",
-    "/assets/boot-ui-MnOp3456.js",
-    "/assets/routes/hall-QrSt7890.js",
-    "/assets/routes/vault-UvWx1234.js",
-    "/assets/routes/passport-YzAb5678.js",
-    "/assets/routes/workshop-CdEf9012.js",
-    "/assets/ondemand/Adobe-CNS1-0-GhIj3456.js",
-    "/assets/ondemand/pdf-KlMn7890.js",
-  ];
-
-  class Request {
-    readonly url: string;
-    constructor(url: string) {
-      this.url = new URL(url, origin).href;
-    }
-  }
-
-  const self = {
-    addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, listener),
-    skipWaiting: async () => {},
-    location: { origin },
-  };
-  const shell = {
-    ok: true,
-    body: '<!doctype html><main id="app"></main>',
-    headers: { get: () => "text/html; charset=utf-8" },
-    clone() {
-      return shell;
-    },
-  };
-  const fetch = async (input: string | { url: string }) => {
-    const path = typeof input === "string" ? input : new URL(input.url).pathname;
-    if (path === "/precache.json") return { ok: true, json: async () => listed };
-    if (path === "/") return shell;
-    return { ok: false };
-  };
-  runInNewContext(SOURCE, { self, caches: { open: async () => cache }, fetch, Request, URL, Promise, Math, setTimeout, clearTimeout });
-
-  let installDone: Promise<unknown> = Promise.resolve();
-  listeners.get("install")?.({
-    waitUntil: (work: Promise<unknown>) => {
-      installDone = work;
-    },
-  });
-  await installDone;
-
-  expect(added.sort()).toEqual([
-    "/",
-    "/assets/boot-kernel-IjKl9012.js",
-    "/assets/boot-ui-MnOp3456.js",
-    "/assets/boot-vendor-EfGh5678.js",
-    "/assets/index-AbCd1234.js",
-  ]);
-
-  trackingIdle = true;
-  let idleDone: Promise<unknown> = Promise.resolve();
-  listeners.get("message")?.({
-    data: { type: "pol:idle" },
-    waitUntil: (work: Promise<unknown>) => {
-      idleDone = work;
-    },
-  });
-  await idleDone;
-
-  expect(peakIdleInFlight).toBeLessThanOrEqual(2);
-  expect(added).toContain("/assets/routes/hall-QrSt7890.js");
-  expect(added).toContain("/assets/routes/vault-UvWx1234.js");
-  expect(added).toContain("/assets/routes/passport-YzAb5678.js");
-  expect(added).toContain("/assets/routes/workshop-CdEf9012.js");
-  expect(added).not.toContain("/assets/ondemand/Adobe-CNS1-0-GhIj3456.js");
-  expect(added).not.toContain("/assets/ondemand/pdf-KlMn7890.js");
-});
-
-test("cached shell HTML returns immediately on slow network while revalidating in background", async () => {
+test("cached shell HTML returns immediately without an extra trip to the host", async () => {
   const origin = "https://zuchiangmai.com";
   const listeners = new Map<string, (event: unknown) => void>();
   const makeRes = (body: string, type: string) => ({
@@ -595,16 +357,9 @@ test("cached shell HTML returns immediately on slow network while revalidating i
     }
   }
   const fetched: string[] = [];
-  const resolvers = new Map<string, (res: ReturnType<typeof makeRes>) => void>();
-  const fetch = (req: Request | string) => {
-    const url = typeof req === "string" ? req : req.url;
-    fetched.push(url);
-    if (url.endsWith("/precache.json")) {
-      return Promise.resolve(makeRes("[]", "application/json"));
-    }
-    return new Promise<ReturnType<typeof makeRes>>((resolve) => {
-      resolvers.set(url, resolve);
-    });
+  const fetch = async (req: Request | string) => {
+    fetched.push(typeof req === "string" ? req : req.url);
+    throw new Error("offline");
   };
   const self = {
     addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, listener),
@@ -637,17 +392,12 @@ test("cached shell HTML returns immediately on slow network while revalidating i
   const pageRes = await Promise.race([pageAnswer, timeout]);
 
   expect(pageRes.body).toContain("Cached Shell");
-  expect(fetched).toContain(`${origin}/events`);
-
-  resolvers.get(`${origin}/events`)?.(
-    makeRes('<!doctype html><title>Fresh Shell</title><main id="app"></main>', "text/html; charset=utf-8"),
-  );
   await Promise.all(waits);
-
-  expect(stored.get("/")?.body).toContain("Fresh Shell");
+  expect(fetched).toEqual([]);
+  expect(stored.get("/")?.body).toContain("Cached Shell");
 });
 
-test("navigation holds off precache refresh until pol:idle and deduplicates in-flight hashed asset fetches", async () => {
+test("navigation deduplicates in-flight hashed assets without fetching unrelated files", async () => {
   const origin = "https://zuchiangmai.com";
   const listeners = new Map<string, (event: unknown) => void>();
   const stored = new Map<string, { ok: boolean; body: string; type: string; clone: () => unknown }>();
@@ -768,164 +518,9 @@ test("navigation holds off precache refresh until pol:idle and deduplicates in-f
   });
   await Promise.all([idleDone, ...navWaits]);
 
-  expect(networkHits.get("/precache.json")).toBe(1);
+  expect(networkHits.get("/precache.json")).toBeUndefined();
   expect(networkHits.get("/assets/boot-shell-AbCd1234.js")).toBe(1);
-  expect(networkHits.get("/assets/sqlite3-CsziU1lZ.wasm")).toBe(1);
-});
-
-test("reload navigation fetches fresh HTML on first reload while background refresh keeps active hashed chunks and notifies clients", async () => {
-  const origin = "https://zuchiangmai.com";
-  const listeners = new Map<string, (event: unknown) => void>();
-  const posted: unknown[] = [];
-  const makeRes = (body: string, type = "application/javascript") => ({
-    ok: true,
-    status: 200,
-    headers: {
-      get: (name: string) => (name.toLowerCase() === "content-type" ? type : null),
-    },
-    clone() {
-      return makeRes(body, type);
-    },
-    body,
-    json: async () => JSON.parse(body),
-  });
-  const stored = new Map<string, ReturnType<typeof makeRes>>([
-    ["/", makeRes('<!doctype html><title>Old Shell</title><main id="app"></main>', "text/html; charset=utf-8")],
-    [`${origin}/favicon.ico`, makeRes("city", "image/x-icon")],
-    [`${origin}/assets/routes/old-route-AbCd1234.js`, makeRes("export const oldRoute = 1;")],
-  ]);
-  const cache = {
-    add: async (req: SwRequest | string) => {
-      const request = typeof req === "string" ? new SwRequest(`${origin}${req}`) : req;
-      const pathname = new URL(request.url, origin).pathname;
-      if (pathname === "/precache.json") return;
-      stored.set(`${origin}${pathname}`, makeRes(`fresh-${pathname}`));
-    },
-    put: async (key: SwRequest | string, res: ReturnType<typeof makeRes>) => {
-      const url = typeof key === "string" ? key : key.url;
-      stored.set(url, res);
-    },
-    delete: async (key: SwRequest | string) => {
-      const url = typeof key === "string" ? key : key.url;
-      return stored.delete(url);
-    },
-    keys: async () => [...stored.keys()].map((url) => ({ url: url.startsWith("http") ? url : `${origin}${url}` })),
-    match: async (req: SwRequest | string) => {
-      const raw = typeof req === "string" ? req : req.url;
-      return stored.get(raw);
-    },
-  };
-  class SwRequest {
-    readonly url: string;
-    readonly method = "GET";
-    readonly mode: string;
-    readonly cache: RequestCache;
-    constructor(input: string, init?: { mode?: string; cache?: RequestCache }) {
-      this.url = new URL(input, origin).href;
-      this.mode = init?.mode ?? "cors";
-      this.cache = init?.cache ?? "default";
-    }
-  }
-  let shellDelayMs = 3_400;
-  let online = true;
-  let timers: { ms: number; fn: () => void; real?: ReturnType<typeof setTimeout> }[] = [];
-  const fakeSetTimeout = (fn: () => void, ms = 0) => {
-    const entry: { ms: number; fn: () => void; real?: ReturnType<typeof setTimeout> } = { ms, fn };
-    if (ms < 3_000) {
-      entry.real = setTimeout(() => {
-        timers = timers.filter((t) => t !== entry);
-        fn();
-      }, 5);
-    }
-    timers.push(entry);
-    return entry;
-  };
-  const fakeClearTimeout = (handle: unknown) => {
-    const found = timers.find((t) => t === handle);
-    if (found?.real !== undefined) clearTimeout(found.real);
-    timers = timers.filter((t) => t !== handle);
-  };
-  runInNewContext(SOURCE, {
-    self: {
-      addEventListener: (type: string, fn: (event: unknown) => void) => listeners.set(type, fn),
-      skipWaiting: async () => {},
-      clients: {
-        claim: async () => {},
-        matchAll: async () => [{ url: `${origin}/`, postMessage: (msg: unknown) => void posted.push(msg) }],
-      },
-      location: { origin },
-    },
-    caches: {
-      keys: async () => ["pol-page-v1"],
-      open: async () => cache,
-      delete: async () => false,
-    },
-    fetch: async (input: SwRequest | string) => {
-      if (!online) throw new TypeError("offline");
-      const url = typeof input === "string" ? input : input.url;
-      const u = new URL(url, origin);
-      if (u.pathname === "/precache.json") {
-        return makeRes(JSON.stringify(["/assets/boot-NewHash99.js", "/assets/routes/new-route-EfGh5678.js"]), "application/json");
-      }
-      if (u.pathname === "/") {
-        await Promise.resolve();
-        for (const t of [...timers]) if (t.ms > 0 && t.ms <= shellDelayMs) t.fn();
-        return makeRes('<!doctype html><title>New Shell</title><main id="app"></main>', "text/html; charset=utf-8");
-      }
-      return makeRes(`fresh-${u.pathname}`);
-    },
-    Request: SwRequest,
-    Response: { error: () => ({ ok: false }) },
-    URL,
-    Promise,
-    Set,
-    Map,
-    Math,
-    setTimeout: fakeSetTimeout,
-    clearTimeout: fakeClearTimeout,
-  });
-
-  const bgWaits: Promise<unknown>[] = [];
-  let coldAnswer: Promise<ReturnType<typeof makeRes>> = Promise.resolve(makeRes(""));
-  listeners.get("fetch")?.({
-    request: new SwRequest(`${origin}/`, { mode: "navigate", cache: "default" }),
-    respondWith: (p: Promise<ReturnType<typeof makeRes>>) => {
-      coldAnswer = p;
-    },
-    waitUntil: (w: Promise<unknown>) => bgWaits.push(w),
-  });
-  expect((await coldAnswer).body).toContain("Old Shell");
-  await new Promise<void>((r) => queueMicrotask(() => queueMicrotask(r)));
-  for (const t of [...timers]) if (t.ms === 1200) t.fn();
-  await Promise.all(bgWaits.splice(0));
-
-  expect(stored.get("/")?.body).toContain("New Shell");
-  expect(stored.has(`${origin}/assets/routes/old-route-AbCd1234.js`)).toBe(true);
-  expect(stored.get(`${origin}/favicon.ico`)?.body).toBe("city");
-  expect(posted).toContainEqual({ type: "pol:stale" });
-
-  stored.set("/", makeRes('<!doctype html><title>Stale Again</title><main id="app"></main>', "text/html; charset=utf-8"));
-  shellDelayMs = 100;
-  let reloadAnswer: Promise<ReturnType<typeof makeRes>> = Promise.resolve(makeRes(""));
-  listeners.get("fetch")?.({
-    request: new SwRequest(`${origin}/`, { mode: "navigate", cache: "reload" }),
-    respondWith: (p: Promise<ReturnType<typeof makeRes>>) => {
-      reloadAnswer = p;
-    },
-    waitUntil: (w: Promise<unknown>) => bgWaits.push(w),
-  });
-  expect((await reloadAnswer).body).toContain("New Shell");
-
-  online = false;
-  let offlineReload: Promise<ReturnType<typeof makeRes>> = Promise.resolve(makeRes(""));
-  listeners.get("fetch")?.({
-    request: new SwRequest(`${origin}/`, { mode: "navigate", cache: "reload" }),
-    respondWith: (p: Promise<ReturnType<typeof makeRes>>) => {
-      offlineReload = p;
-    },
-    waitUntil: () => {},
-  });
-  expect((await offlineReload).body).toContain("New Shell");
+  expect(networkHits.get("/assets/sqlite3-CsziU1lZ.wasm")).toBeUndefined();
 });
 
 test("standalone web manifests declare stable app ids, English metadata, and navigate-existing launch_handler so captured links reuse the PWA window", () => {
@@ -1053,7 +648,7 @@ test("captive-portal HTML and cross-origin login redirects never poison '/' and 
 
   let installWork: Promise<unknown> = Promise.resolve();
   listeners.get("install")?.({ waitUntil: (w: Promise<unknown>) => (installWork = w) });
-  await installWork;
+  await expect(installWork).rejects.toThrow("Mismatched release shell");
   expect(stored.get("/")).toBeUndefined();
 
   const navigate = async (path: string, reqCache: RequestCache = "default"): Promise<MockRes> => {
@@ -1395,10 +990,17 @@ const bootStyle = "/assets/boot-shell-ZZzz1234.css";
 const goodScript = "export const ready = true;";
 const scriptHash = `sha256-${createHash("sha256").update(goodScript).digest("base64")}`;
 
+const routeScript = "/assets/routes/tag-input-B2brpFN0.js";
+const routeStyle = "/assets/routes/tag-input-DCe0B-x9.css";
+const goodStyle = ".tag { display: block; }";
+const styleHash = `sha256-${createHash("sha256").update(goodStyle).digest("base64")}`;
+
 function bootWorker() {
   const origin = "https://test.invalid";
   const listeners = new Map<string, (event: unknown) => void>();
-  const assets = { [bootScript]: scriptHash, [bootStyle]: "sha256-style" };
+  const assets = { [bootScript]: scriptHash, [bootStyle]: eventHash("body{}") };
+  const routeAssets = { [routeScript]: scriptHash, [routeStyle]: styleHash };
+  const negative = new Set<string>();
   const stored = new Map<string, Response>();
   const fetched: { path: string; integrity: string; cache: RequestCache }[] = [];
   const network = new Map<string, Response | string>();
@@ -1410,10 +1012,14 @@ function bootWorker() {
   const pathOf = (req: Request | string) => new URL(typeof req === "string" ? req : req.url, origin).pathname;
   const fetch = async (input: Request | string, init?: RequestInit) => {
     const path = pathOf(input);
-    if (path === "/precache.json") return Response.json(Object.keys(assets));
-    if (path === "/") return Response.error();
+    if (path === "/precache.json") return Response.json([...Object.keys(assets), ...Object.keys(routeAssets)]);
+    if (path === "/")
+      return new Response('<main id="app"></main><script id="boot-assets">{"release":"test"}</script>', {
+        headers: { "content-type": "text/html" },
+      });
     const req = new Request(typeof input === "string" ? new URL(input, origin) : input, init);
     fetched.push({ path, integrity: req.integrity, cache: req.cache });
+    if (negative.has(path) && req.cache !== "reload") return new Response("missing", { status: 404 });
     const res = network.get(path);
     if (typeof res === "string") return globalThis.fetch(`data:text/javascript,${encodeURIComponent(res)}`, { integrity: req.integrity });
     if (!res) throw new Error("offline");
@@ -1427,18 +1033,21 @@ function bootWorker() {
     delete: async (req: Request) => stored.delete(pathOf(req)),
   };
   const self = {
+    __POL_RELEASE__: "test",
     __POL_BOOT_ASSETS__: assets,
+    __POL_MODULE_ASSETS__: routeAssets,
+
     location: { origin },
     skipWaiting: async () => {},
     addEventListener: (type: string, fn: (event: unknown) => void) => listeners.set(type, fn),
   };
   const caches = {
     open: async (name: string) => {
-      expect(name).toBe("pol-page-v1");
+      expect(name).toBe("pol-page-v2");
       return cache;
     },
   };
-  runInNewContext(SOURCE, { self, caches, fetch, Request: LocalRequest, Response, URL, setTimeout, clearTimeout });
+  runInNewContext(SOURCE, { self, caches, fetch, Request: LocalRequest, Response, URL, setTimeout, clearTimeout, crypto, btoa });
   const install = () => {
     let done: Promise<unknown> | undefined;
     listeners.get("install")?.({ waitUntil: (p: Promise<unknown>) => (done = p) });
@@ -1453,7 +1062,7 @@ function bootWorker() {
     });
     return response;
   };
-  return { fetched, stored, network, install, load };
+  return { fetched, stored, network, install, load, negative };
 }
 
 const bootJs = (body: string) => new Response(body, { headers: { "Content-Type": "application/javascript; charset=utf-8" } });
@@ -1476,9 +1085,9 @@ test("boot precache checks integrity, rejects empty scripts and keeps good style
   const { stored, network, load, install, fetched } = bootWorker();
   network.set(bootScript, bootJs(""));
   network.set(bootStyle, new Response("body{}", { headers: { "Content-Type": "text/css" } }));
-  await install();
+  await expect(install()).rejects.toThrow();
   expect(stored.has(bootScript)).toBe(false);
-  expect(fetched).toContainEqual({ path: bootStyle, integrity: "sha256-style", cache: "default" });
+  expect(fetched).toContainEqual({ path: bootStyle, integrity: eventHash("body{}"), cache: "default" });
   network.clear();
   expect(await (await load(bootStyle))?.text()).toBe("body{}");
 });
@@ -1525,4 +1134,455 @@ test("offline or failed repair leaves the cache untouched", async () => {
   network.set(bootScript, bootJs(""));
   expect((await load(bootScript))?.ok).toBe(false);
   expect(stored.get(bootScript)).toBe(bad);
+});
+
+test("a cached negative response for the Demos script and CSS is retried once before the browser rejects the import", async () => {
+  const { fetched, network, load, negative } = bootWorker();
+  for (const path of [routeScript, routeStyle]) negative.add(path);
+  network.set(routeScript, goodScript);
+  network.set(routeStyle, new Response(goodStyle, { headers: { "Content-Type": "text/css" } }));
+  const [first, second] = await Promise.all([load(routeScript), load(routeScript)]);
+  expect(await first?.text()).toBe(goodScript);
+  expect(await second?.text()).toBe(goodScript);
+  expect(await (await load(routeStyle))?.text()).toBe(goodStyle);
+  expect(fetched).toEqual([
+    { path: routeScript, integrity: scriptHash, cache: "default" },
+    { path: routeScript, integrity: scriptHash, cache: "reload" },
+    { path: routeStyle, integrity: styleHash, cache: "default" },
+    { path: routeStyle, integrity: styleHash, cache: "reload" },
+  ]);
+  network.clear();
+  expect(await (await load(routeStyle))?.text()).toBe(goodStyle);
+  expect(await (await load(routeScript))?.text()).toBe(goodScript);
+  expect(fetched).toHaveLength(4);
+});
+
+test("corrupt cached JavaScript with a valid MIME type is repaired using this release's bytes", async () => {
+  const { stored, network, load, fetched } = bootWorker();
+  stored.set(routeScript, bootJs("export const wrongVersion = 1"));
+  network.set(routeScript, goodScript);
+  expect(await (await load(routeScript))?.text()).toBe(goodScript);
+  expect(fetched).toEqual([{ path: routeScript, integrity: scriptHash, cache: "reload" }]);
+});
+
+test("an unavailable route never poisons the cache or causes an unbounded repair", async () => {
+  const { stored, network, load, fetched } = bootWorker();
+  network.set(routeStyle, new Response("<html/>", { headers: { "Content-Type": "text/html" } }));
+  expect((await load(routeStyle))?.ok).toBe(false);
+  expect(stored.has(routeStyle)).toBe(false);
+  expect(fetched).toHaveLength(2);
+  expect(load("/release-assets.json")).toBeUndefined();
+});
+
+const eventIds = ["@pol-market/events", "@pol-view/events"];
+const eventHash = (value: string) => `sha256-${createHash("sha256").update(value).digest("base64")}`;
+
+function city() {
+  const legacy = new Set(["pol-page-v1"]);
+  const stored = new Map<string, Response>();
+  const network = new Map<string, Response>();
+  const tabs = new Set<string>();
+  const fetched: string[] = [];
+  const origin = "https://test.invalid";
+  const pathOf = (input: Request | string) => new URL(typeof input === "string" ? input : input.url, origin).pathname;
+  class LocalRequest extends Request {
+    constructor(path: string, init?: RequestInit) {
+      super(new URL(path, origin), init);
+    }
+  }
+  const cache = {
+    match: async (key: Request | string) => stored.get(pathOf(key))?.clone(),
+    put: async (key: Request | string, res: Response) => stored.set(pathOf(key), res),
+    keys: async () => Array.from(stored.keys(), (path) => new LocalRequest(path)),
+    delete: async (key: Request | string) => stored.delete(pathOf(key)),
+  };
+  let active = "";
+  let pending = 0;
+  let peak = 0;
+
+  function version(release: string, retired = false) {
+    const listeners = new Map<string, (event: unknown) => void>();
+    const file = (name: string) => `/assets/${name}-${release.padEnd(8, "0")}.js`;
+    const entry = file("index");
+    const core = [entry, file("boot"), file("kernel"), file("worker"), file("storage")];
+    const shared = file("shared");
+    const model = file("events");
+    const view = file("events-ui");
+    const late = file("demos");
+    const manage = `/assets/plugins/${release}/@pol-view/events/client.manage.js`;
+    const css = file("events-style").replace(/js$/, "css");
+    const modules = {
+      "@pol-market/events": [model, shared],
+      "@pol-view/events": [view, shared, css, manage],
+      ...(retired ? {} : { "@pol-market/demos": [late, shared] }),
+    };
+    const stamp = (files: string[]) => Object.fromEntries(files.map((path) => [path, eventHash(path)]));
+    const html = `<main id="app"></main><script type="application/json" id="boot-assets">${JSON.stringify({ release })}</script>`;
+    const publish = (keepPrevious = false) => {
+      if (!keepPrevious) network.clear();
+      network.set("/", new Response(html, { headers: { "Content-Type": "text/html" } }));
+      for (const path of [...core, ...Object.values(modules).flat()]) {
+        network.set(path, path.endsWith(".css") ? new Response(path, { headers: { "Content-Type": "text/css" } }) : bootJs(path));
+      }
+    };
+    const fetch = async (input: Request | string, init?: RequestInit) => {
+      const path = pathOf(input);
+      fetched.push(path);
+      pending++;
+      peak = Math.max(peak, pending);
+      await Promise.resolve();
+      pending--;
+      const res = network.get(path)?.clone();
+      if (!res) throw new Error(`offline ${path}`);
+      if (init?.integrity && init.integrity !== eventHash(await res.clone().text())) throw new Error("wrong integrity");
+      return res;
+    };
+    const self = {
+      __POL_RELEASE__: release,
+      __POL_BOOT_ASSETS__: stamp(core),
+      __POL_MODULE_ASSETS__: stamp(Object.values(modules).flat()),
+      __POL_MODULES__: modules,
+      __POL_LAZY__: [manage],
+      location: { origin },
+      clients: { claim: async () => {}, matchAll: async () => Array.from(tabs, (id) => ({ id })) },
+      skipWaiting: async () => {
+        active = release;
+      },
+      addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, listener),
+    };
+    const caches = {
+      open: async (name: string) => {
+        if (legacy.has(name)) throw new Error("the old worker prunes its own cache during updates");
+        return cache;
+      },
+      keys: async () => [...legacy, "pol-page-v2"],
+      delete: async (name: string) => legacy.delete(name),
+    };
+    runInNewContext(SOURCE, { self, caches, fetch, Request: LocalRequest, Response, URL, setTimeout, clearTimeout, crypto, btoa });
+    const dispatch = async (name: string, args = {}) => {
+      const waits: Promise<unknown>[] = [];
+      listeners.get(name)?.({ ...args, waitUntil: (p: Promise<unknown>) => waits.push(p) });
+      await Promise.all(waits);
+    };
+    const message = async (type: string, ids = eventIds, rev = release) => {
+      let answer: { ok: boolean } | undefined;
+      await dispatch("message", {
+        data: { type: `pol:${type}`, release: rev, ids },
+        source: { id: `tab-${rev}` },
+        ports: [{ postMessage: (data: { ok: boolean }) => (answer = data) }],
+      });
+      return answer?.ok;
+    };
+    const load = async (path: string, navigate = false) => {
+      let result: Promise<Response> | undefined;
+      await dispatch("fetch", {
+        request: navigate ? { method: "GET", url: origin + path, mode: "navigate" } : new LocalRequest(path),
+        respondWith: (response: Promise<Response>) => (result = response),
+      });
+      return (await result)?.text();
+    };
+    const install = async () => {
+      await dispatch("install");
+      await dispatch("activate");
+    };
+    return {
+      entry,
+      core,
+      model,
+      view,
+      shared,
+      css,
+      manage,
+      late,
+      publish,
+      html,
+      install,
+      load,
+      navigate: () => load("/events/id", true),
+      message,
+    };
+  }
+  return { version, network, stored, tabs, fetched, legacy, active: () => active, peak: () => peak };
+}
+
+test("a legacy worker cannot sweep the new release index and its own cache survives until its last tab leaves", async () => {
+  const c = city();
+  c.tabs.add("legacy");
+  c.tabs.add("tab-a");
+  const a = c.version("a");
+  a.publish();
+  await a.install();
+  expect(await a.message("ready")).toBe(true);
+  expect(c.legacy.has("pol-page-v1")).toBe(true);
+  c.tabs.delete("legacy");
+  expect(await a.message("ready")).toBe(true);
+  expect(c.legacy.size).toBe(0);
+});
+
+test("only the boot closure is installed eagerly, even when idle, and each plugin is verified as a unit", async () => {
+  const c = city();
+  const a = c.version("a");
+  a.publish();
+  await a.install();
+  await a.message("idle");
+  expect(c.fetched.sort()).toEqual(["/", ...a.core].sort());
+  expect(c.peak()).toBeLessThanOrEqual(4);
+  expect(await a.message("ready")).toBe(true);
+  expect(await a.message("install", ["unknown"])).toBe(false);
+  expect(await a.message("install", eventIds, "other")).toBe(false);
+  c.network.set(a.css, bootJs("wrong version"));
+  expect(await a.message("install")).toBe(false);
+  expect(c.stored.has(a.css)).toBe(false);
+  a.publish();
+  expect(await a.message("install")).toBe(true);
+  expect(c.fetched).not.toContain(a.late);
+  expect(c.fetched).toContain(a.manage);
+  c.network.clear();
+  const restart = c.version("a");
+  expect(await restart.navigate()).toBe(a.html);
+  expect(await restart.load(a.view)).toBe(a.view);
+  expect(await restart.load(a.css)).toBe(a.css);
+});
+
+test("a partial upgrade or a shell from a different release cannot replace an offline install", async () => {
+  const c = city();
+  const a = c.version("a");
+  a.publish();
+  await a.install();
+  await a.message("ready");
+  await a.message("install");
+  const b = c.version("b");
+  await expect(b.install()).rejects.toThrow();
+  b.publish();
+  c.network.delete(b.view);
+  await expect(b.install()).rejects.toThrow();
+  expect(c.active()).toBe("a");
+  c.network.clear();
+  expect(await a.navigate()).toBe(a.html);
+  expect(await a.load(a.view)).toBe(a.view);
+});
+
+test("a new release gets one trial before confirmation and a failed start restores the verified shell", async () => {
+  const c = city();
+  const a = c.version("a");
+  a.publish();
+  await a.install();
+  await a.message("ready");
+  expect(await a.message("failed")).toBe(false);
+  await a.message("install");
+  const b = c.version("b");
+  b.publish();
+  await b.install();
+  c.network.clear();
+  expect(await b.navigate()).toBe(b.html);
+  expect(await b.load(b.css)).toBe(b.css);
+  expect(await b.message("failed")).toBe(true);
+  expect(await b.message("ready")).toBe(false);
+  expect(await c.version("b").navigate()).toBe(a.html);
+  expect(await b.load(a.view)).toBe(a.view);
+});
+
+test("a crashed candidate never loops and a later working release keeps old open tabs and retired modules offline", async () => {
+  const c = city();
+  const a = c.version("a");
+  a.publish();
+  c.tabs.add("tab-a");
+  await a.install();
+  await a.message("ready");
+  await a.message("install");
+  const b = c.version("b");
+  b.publish();
+  await b.install();
+  expect(await b.navigate()).toBe(b.html);
+  expect(await c.version("b").navigate()).toBe(a.html);
+  for (const release of ["c", "d"]) {
+    const next = c.version(release);
+    next.publish();
+    await next.install();
+    expect(await next.navigate()).toBe(next.html);
+    expect(await next.message("ready")).toBe(true);
+    expect(c.fetched).not.toContain(next.late);
+  }
+  c.network.clear();
+  const current = c.version("d");
+  expect(await current.navigate()).toBe(current.html);
+  expect(await current.message("install", eventIds, "a")).toBe(true);
+  expect(await current.load(a.model)).toBe(a.model);
+  c.tabs.clear();
+  await current.message("ready");
+  expect(c.stored.has(a.model)).toBe(false);
+  expect(await current.load(current.view)).toBe(current.view);
+});
+
+test("reinstall repairs a missing or corrupt file and uninstall keeps shared bytes and data", async () => {
+  const c = city();
+  const a = c.version("a");
+  a.publish();
+  await a.install();
+  await a.message("ready");
+  await Promise.all([a.message("install"), a.message("install", ["@pol-market/demos"])]);
+  c.stored.set("/data", new Response("personal"));
+  c.stored.delete(a.view);
+  c.stored.set(a.model, bootJs("wrong version"));
+  expect(await a.message("install")).toBe(true);
+  expect(await c.stored.get(a.view)?.clone().text()).toBe(a.view);
+  expect(await c.stored.get(a.model)?.clone().text()).toBe(a.model);
+  expect(await a.message("uninstall")).toBe(true);
+  for (const path of [a.view, a.model, a.css, a.manage]) expect(c.stored.has(path)).toBe(false);
+  expect(c.stored.has(a.shared)).toBe(true);
+  expect(c.stored.has("/data")).toBe(true);
+  await a.message("uninstall", ["@pol-market/demos"]);
+  expect(c.stored.has(a.shared)).toBe(false);
+});
+
+test("a direct link prepares just the requested entry and its eager dependencies, including across updates", async () => {
+  const c = city();
+  const a = c.version("a");
+  a.publish();
+  await a.install();
+  await a.message("ready");
+  expect(await a.message("open")).toBe(true);
+  expect(c.fetched).not.toContain(a.manage);
+  expect(c.fetched).not.toContain(a.late);
+  const b = c.version("b");
+  b.publish();
+  await b.install();
+  expect(c.fetched).not.toContain(b.manage);
+  expect(c.fetched).not.toContain(b.late);
+  expect(c.stored.has(b.view)).toBe(true);
+  expect(await b.load(b.manage)).toBe(b.manage);
+  c.network.clear();
+  expect(await c.version("b").load(b.manage)).toBe(b.manage);
+});
+
+test("a confirmed upgrade can still recover from a missing file without losing an older tab", async () => {
+  const c = city();
+  const a = c.version("a");
+  a.publish();
+  await a.install();
+  await a.message("ready");
+  await a.message("install");
+  const b = c.version("b");
+  b.publish();
+  await b.install();
+  await b.navigate();
+  await b.message("ready");
+  c.network.clear();
+  c.stored.delete(b.model);
+  expect(await b.message("install")).toBe(false);
+  expect(await b.message("failed")).toBe(true);
+  expect(await b.navigate()).toBe(a.html);
+  expect(await b.load(a.model)).toBe(a.model);
+  expect(await b.message("failed")).toBe(false);
+});
+
+test("a direct file navigation does not spend a candidate's single trial", async () => {
+  const c = city();
+  const a = c.version("a");
+  a.publish();
+  await a.install();
+  await a.message("ready");
+  const b = c.version("b");
+  b.publish();
+  await b.install();
+  expect(await b.load(b.entry, true)).toBe(b.entry);
+  expect(await b.navigate()).toBe(b.html);
+});
+
+test("a lost boot entry recovers offline even when main never runs", async () => {
+  const c = city();
+  const a = c.version("a");
+  a.publish();
+  await a.install();
+  await a.message("ready");
+  const b = c.version("b");
+  b.publish();
+  await b.install();
+  await b.navigate();
+  await b.message("ready");
+  c.stored.delete(b.entry);
+  c.network.clear();
+  expect(await b.navigate()).toBe(a.html);
+  expect(await b.message("ready", eventIds, "a")).toBe(true);
+  expect(await b.navigate()).toBe(a.html);
+});
+
+test("a trial reconciles installs and removals made on the active version after staging", async () => {
+  const c = city();
+  const a = c.version("a");
+  a.publish();
+  await a.install();
+  await a.message("ready");
+  await a.message("install", ["@pol-market/demos"]);
+  const b = c.version("b");
+  b.publish(true);
+  await b.install();
+  expect(await b.message("install", eventIds, "a")).toBe(true);
+  expect(await b.message("uninstall", ["@pol-market/demos"], "a")).toBe(true);
+  c.network.delete(b.manage);
+  expect(await b.navigate()).toBe(a.html);
+  b.publish();
+  expect(await b.navigate()).toBe(b.html);
+  expect(c.stored.has(b.late)).toBe(false);
+  c.network.clear();
+  expect(await b.load(b.manage)).toBe(b.manage);
+});
+
+test("a retired module stays available on the old page without blocking new releases", async () => {
+  const c = city();
+  const a = c.version("a");
+  a.publish();
+  await a.install();
+  await a.message("ready");
+  await a.message("install", ["@pol-market/demos"]);
+  const b = c.version("b", true);
+  b.publish();
+  await b.install();
+  expect(await b.navigate()).toBe(b.html);
+  c.network.clear();
+  expect(await b.load(a.late)).toBe(a.late);
+});
+
+test("parallel navigations cannot both replace the working release before the first trial succeeds", async () => {
+  const c = city();
+  const a = c.version("a");
+  a.publish();
+  await a.install();
+  await a.message("ready");
+  const b = c.version("b");
+  b.publish();
+  await b.install();
+  expect((await Promise.all([b.navigate(), b.navigate()])).sort()).toEqual([a.html, b.html]);
+  expect(await b.message("ready")).toBe(true);
+  expect(await b.navigate()).toBe(b.html);
+});
+
+test("replacing the worker for the same release never makes it its own fallback", async () => {
+  const c = city();
+  const a = c.version("a");
+  a.publish();
+  await a.install();
+  await a.message("ready");
+  await a.install();
+  expect(await a.message("ready")).toBe(true);
+  expect(await a.message("failed")).toBe(false);
+});
+
+test("an unprepared plugin cannot roll a confirmed page back to a release without it", async () => {
+  const c = city();
+  const a = c.version("a");
+  a.publish();
+  await a.install();
+  await a.message("ready");
+  await a.message("install");
+  const b = c.version("b");
+  b.publish();
+  await b.install();
+  await b.navigate();
+  await b.message("ready");
+  c.network.clear();
+  expect(await b.message("failed", ["@pol-market/demos"])).toBe(false);
+  expect(await b.navigate()).toBe(b.html);
+  expect(await b.message("failed", eventIds)).toBe(true);
+  expect(await b.navigate()).toBe(a.html);
 });

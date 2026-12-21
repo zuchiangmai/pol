@@ -4,7 +4,7 @@ import { DESK, homeFace, showHome } from "./home.ts";
 import { THEMES } from "./themes.ts";
 
 export const name = "ui-desk-classic";
-export const inject = ["slots", "locale", "theme", "model.desk"];
+export const inject = ["slots", "layout", "locale", "theme", "model.desk"];
 
 const tShell = domain("pol-shell");
 

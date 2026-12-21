@@ -452,3 +452,16 @@ test("install, disable, and uninstall buttons disable with pending labels while 
   expect(button()?.getAttribute("aria-busy")).toBeNull();
   expect(button()?.textContent).toBe("安装");
 });
+
+test("a disabled app can download its files without offering Open", async () => {
+  const entry = data.APPS.find((a) => a.id === data.EVENTS.id);
+  if (!entry) throw new Error("Expected Events");
+  const app = { ...entry, enabled: false, downloadable: true };
+  const page = await draw({ path: "events", device: { ...DEVICE, apps: [app] } });
+  const actions = ".ws-detail .hero .acts";
+  expect(page.box.querySelector(`${actions} a.accent`)).toBeNull();
+  await page.click(`${actions} button`, domain("pol-workshop")("Download"));
+  expect(page.calls).toEqual([`install ${entry.id} true`]);
+  await act(async () => page.sources.device.set({ ...DEVICE, apps: [{ ...app, enabled: true }] }));
+  expect(page.box.querySelector(`${actions} a.accent`)?.getAttribute("href")).toBe(`/app/${entry.id}`);
+});

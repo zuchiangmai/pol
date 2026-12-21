@@ -175,6 +175,8 @@ test("an app whose model is not yet provided beside its interface: no error, the
   await apps?.install(older(bulletin, bulletin.grants), CITY, bulletin.grants);
   await loader.await();
   expect(apps?.installed(bulletin.id)).toMatchObject({ version: "0.0.1", error: undefined, client: true, waiting: undefined });
+  expect(loader.store[`app-${bulletin.id}-ui`]).toBeUndefined();
+  await apps?.activate(bulletin.id);
   expect(loader.store[`app-${bulletin.id}-ui`]).toBeDefined();
   expect(ctx.get("model.bulletin")).toBeUndefined();
   expect(ctx.slots.entriesOfSlot("main").some((e) => e.options.key === "bulletin")).toBe(false);
