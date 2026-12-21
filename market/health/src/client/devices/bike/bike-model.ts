@@ -40,7 +40,7 @@ export const ENDED_SHOWN_MS = 30 * 60_000;
 type BikePhase = "idle" | "riding" | "sorting" | "unsaved" | "saved" | "empty";
 
 interface BikePageIn {
-  readiness: "ready" | "no_hr" | "no_bike" | "down" | "waiting";
+  readiness: "ready" | "no_hr" | "no_bike" | "down" | "waiting" | "releasing";
   mine: {
     state: "open" | "closed";
     from: number;
@@ -57,7 +57,7 @@ interface BikePageIn {
 interface BikePage {
   phase: BikePhase;
   canStart: boolean;
-  hint: "no_hr" | "no_bike" | "down" | "waiting" | "not_ready" | null;
+  hint: "no_hr" | "no_bike" | "down" | "waiting" | "not_ready" | "releasing" | null;
   hrWarn: boolean;
   elapsed: number;
   reason: string | null;

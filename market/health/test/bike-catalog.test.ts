@@ -36,6 +36,7 @@ const TABLE: [string, string, string][] = [
   ["x:bike/power_1s", "W", "instant"],
   ["x:bike/cadence_1s", "/min", "instant"],
   ["x:bike/hr_1s", "/min", "instant"],
+  ["x:bike/target_1s", "W", "instant"],
 ];
 const root = mkdtempSync(join(tmpdir(), "pol-bike-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));

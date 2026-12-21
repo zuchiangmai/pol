@@ -21,8 +21,8 @@ export const BIKE_INFO = new TextEncoder().encode("zu-health-bike-1");
 export const HR_WARN_MS = 15_000;
 
 const STATES = ["available", "in_use", "unavailable"] as const;
-const DETAILS = ["idle", "no_bike", "no_hr", "no_heartbeat"] as const;
-const REASONS = ["user", "idle", "offline", "max", "no_hr"] as const;
+const DETAILS = ["idle", "no_bike", "no_hr", "no_heartbeat", "releasing"] as const;
+const REASONS = ["user", "idle", "offline", "max", "no_hr", "desk"] as const;
 
 export interface BikeState {
   state: (typeof STATES)[number];
@@ -44,11 +44,12 @@ export interface BikeSession extends LabSession {
   reason: (typeof REASONS)[number] | null;
 }
 
-type Readiness = "ready" | "no_hr" | "no_bike" | "down" | "waiting";
+type Readiness = "ready" | "no_hr" | "no_bike" | "down" | "waiting" | "releasing";
 
 export function readinessOf(state: BikeState | null, sample: BikeSample | null): Readiness {
   if (!state) return "waiting";
   if (state.detail === "no_heartbeat") return "down";
+  if (state.detail === "releasing") return "releasing";
   if (state.detail === "no_bike") return "no_bike";
   if (state.state === "unavailable") return "down";
   if (state.detail === "no_hr" || (sample !== null && sample.hr === null)) return "no_hr";

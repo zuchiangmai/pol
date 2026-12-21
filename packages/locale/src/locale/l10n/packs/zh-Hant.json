@@ -5537,7 +5537,12 @@
   "2b02v7v4391": "Eight Sleep 結果",
   "23jl0isw7vd": "評分和前一晚相同時，Eight Sleep 不會再發送。",
   "1x1i8v9stca": "Eight Sleep 最多會晚 30 分鐘才更新。",
-  "1mm5cergszu": "當前為平均值，指向或點按圖表可查看某一時刻"
+  "1mm5cergszu": "當前為平均值，指向或點按圖表可查看某一時刻",
+  "016p0ek2xi2": "估算值，僅供參考",
+  "0d3czrbcgs0": "單車正在從上一次騎行恢復，請一分鐘後再試。",
+  "04yvr2enf1l": "單車使用中，請等空閒後再試。",
+  "2d8e1jbdbgn": "騎行目標功率（每秒）",
+  "20x8d7y2ilg": "服務檯結束了這次騎行。"
  },
  "health-desk": {
   "04d632azv6i": "{device} · {time}",

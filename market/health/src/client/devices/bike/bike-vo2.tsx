@@ -89,6 +89,7 @@ export function RideVo2({ result, rider, recent, go }: { result: Vo2Result; ride
   return (
     <section className="h-card h-vo2" aria-labelledby={`${id}-h`}>
       <h2 id={`${id}-h`}>{t("VO2 max estimate")}</h2>
+      <span className="h-tag">{t("Estimate, for reference only")}</span>
       {r.ok ? (
         <>
           <p className="h-vo2-v">

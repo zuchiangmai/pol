@@ -28,6 +28,8 @@ const hintText = (h: string): string => {
       return t("The bike is offline for now. Please ask the staff.");
     case "not_ready":
       return t("The bike or the heart rate strap isn’t ready yet. Try again in a moment.");
+    case "releasing":
+      return t("The bike is resetting after the last ride. Try again in a minute.");
     default:
       return t("Connecting to the bike…");
   }
@@ -43,6 +45,8 @@ const reasonText = (r: string | null): string => {
       return t("The test reached 2 hours and ended.");
     case "no_hr":
       return t("No heart rate for 60 seconds, so the test ended.");
+    case "desk":
+      return t("The desk ended this ride.");
     default:
       return t("The test has ended.");
   }
@@ -60,6 +64,8 @@ const failText = (code: string): string => {
       return t("Can’t find this device.");
     case "denied":
       return t("Sign in first.");
+    case "busy":
+      return t("Someone else is using this bike. Try again when it’s free.");
     default:
       return t("Something went wrong. Try again.");
   }
@@ -139,6 +145,7 @@ function LiveEstimate({ live, left, rider }: { live: LiveVo2 | null; left: numbe
   return (
     <section className="h-card h-vo2">
       <h2>{t("VO2 max estimate so far")}</h2>
+      <span className="h-tag">{t("Estimate, for reference only")}</span>
       {r.ok ? (
         <>
           <p className="h-vo2-v">

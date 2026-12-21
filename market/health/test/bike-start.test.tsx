@@ -280,3 +280,38 @@ test("while riding, the page keeps the screen on and shows the VO2 max estimate 
   expect(box.querySelector(".h-vo2-v b")?.textContent).toMatch(/^\d+$/);
   Reflect.deleteProperty(navigator, "wakeLock");
 });
+
+test("a bike someone else is on, one resetting after a ride, and a ride the desk ended each say so plainly", async () => {
+  vi.setSystemTime(NOW);
+  const known = async (d: Deps) => {
+    await d.profile.set({ birth: "1986-05" });
+    await weigh(d, 80, NOW - 86_400_000);
+  };
+  const taken = await open(`s/${DEV}`, async (d) => {
+    bike(d);
+    d.bike = { ...d.bike, start: async () => ({ ok: false, code: "busy" }) };
+    await known(d);
+  });
+  await asked(taken.box);
+  await click(button(taken.box, "Start test"));
+  await settle(() => !!taken.box.textContent?.includes("Someone else is using this bike."));
+  const resetting = await open(`s/${DEV}`, async (d) => {
+    bike(d);
+    d.bikeLive = (_, on) => {
+      on.state({ state: "unavailable", detail: "releasing", since: null, open: 0 });
+      return () => {};
+    };
+    await known(d);
+  });
+  await settle(() => !!resetting.box.textContent?.includes("The bike is resetting after the last ride."));
+  const ended = await open(`s/${DEV}`, async (d) => {
+    bike(d, { open: true });
+    const session = { id: "s", state: "closed" as const, from: NOW - 600_000, to: NOW, reason: "desk" as const, result: null };
+    d.bike = {
+      ...d.bike,
+      check: async () => ({ ok: true, session, taken: 0, bad: 0, unsaved: false }) as Awaited<ReturnType<Deps["bike"]["check"]>>,
+    };
+    await known(d);
+  });
+  await settle(() => !!ended.box.textContent?.includes("The desk ended this ride."));
+});

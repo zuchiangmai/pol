@@ -4057,7 +4057,12 @@
   "2b02v7v4391": "Eight Sleep 结果",
   "23jl0isw7vd": "评分和前一晚相同时，Eight Sleep 不会再发送。",
   "1x1i8v9stca": "Eight Sleep 最多会晚 30 分钟才更新。",
-  "1mm5cergszu": "当前为平均值，指向或点按图表可查看某一时刻"
+  "1mm5cergszu": "当前为平均值，指向或点按图表可查看某一时刻",
+  "016p0ek2xi2": "估算值，仅供参考",
+  "0d3czrbcgs0": "单车正在从上一次骑行恢复，请一分钟后再试。",
+  "04yvr2enf1l": "单车使用中，请等空闲后再试。",
+  "2d8e1jbdbgn": "骑行目标功率（每秒）",
+  "20x8d7y2ilg": "服务台结束了这次骑行。"
  },
  "health-desk": {
   "04d632azv6i": "{device} · {time}",

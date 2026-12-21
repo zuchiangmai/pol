@@ -7914,6 +7914,21 @@
     },
     {
       "s": "Averages. Point at or touch the chart to see a moment."
+    },
+    {
+      "s": "Estimate, for reference only"
+    },
+    {
+      "s": "The bike is resetting after the last ride. Try again in a minute."
+    },
+    {
+      "s": "Someone else is using this bike. Try again when it’s free."
+    },
+    {
+      "s": "Ride target power, per second"
+    },
+    {
+      "s": "The desk ended this ride."
     }
   ],
   "hall": [
