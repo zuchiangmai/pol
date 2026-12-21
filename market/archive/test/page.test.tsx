@@ -164,17 +164,17 @@ test("remembered 我的 with no identity unlocked shows the city's space, and no
   expect(headOf(box)[0]).toBe("测试城");
 });
 
-test("the city's 素材 is one wall of every material, high-signal works first then newest first, those in no event or topic too, with 查看", async () => {
+test("the city's 素材 puts loose items on the event timeline and keeps photos last in each event", async () => {
   const box = await page("", {}, blocksView);
   expect(wallOf(box)).toEqual([
-    data.MINUTES,
     data.LOOSE,
-    data.TEXT,
-    data.LINK,
-    data.PHOTO,
-    data.DOC,
+    data.MINUTES,
     data.AUDIO,
+    data.DOC,
+    data.LINK,
+    data.TEXT,
     data.HIDDEN,
+    data.PHOTO,
     data.NOTE,
     data.KEPT,
   ]);
@@ -184,6 +184,37 @@ test("the city's 素材 is one wall of every material, high-signal works first t
   expect(choices().map((b) => b.textContent)).toEqual(["全部10", "回顾稿1", "录音1", "照片2", "文件1", "链接2", "文字3"]);
   await act(async () => (choices()[3] as HTMLElement).click());
   expect(wallOf(box)).toEqual([data.LOOSE, data.PHOTO]);
+});
+
+test("an older event with 100 late uploads cannot outrank a newer event, including after filtering", async () => {
+  const a = archiveOf({});
+  const blocks = new Map([...a.blocks].reverse());
+  const audio = blocks.get(data.AUDIO);
+  if (!audio) throw new Error("Missing recording");
+  const older = [];
+  for (let i = 0; i < 100; i++) {
+    const id = i.toString(16).padStart(64, "0");
+    const link = { chan: data.QUIET, block: id, by: audio.by, at: data.NOW, own: true };
+    blocks.set(id, { ...audio, id, ref: id, take: "", kind: "deck", at: data.NOW, event: data.QUIET, in: [link] });
+    older.push(id);
+  }
+  const source = cell<Archive>({ ...a, blocks });
+  const box = await page("", {}, blocksView, [], { useArchive: hookOf(source) });
+  const order = wallOf(box);
+  expect(order).toHaveLength(blocks.size);
+  expect(order.slice(7)).toEqual([data.PHOTO, data.NOTE, ...older, data.KEPT]);
+  await act(async () => source.set({ ...a, blocks: new Map(blocks).set(audio.id, { ...audio, transcribed: true }) }));
+  expect(wallOf(box)).toEqual(order);
+  await act(async () => click(box, ".ar-look button:nth-child(2)"));
+  expect(wallOf(box)).toEqual([data.AUDIO, ...older]);
+  await act(async () => click(box, ".ar-look button:first-child"));
+  expect(wallOf(box)).toEqual(order);
+});
+
+test("filtering the city wall to one event keeps the recap and replay before the file and photos", async () => {
+  const a = withBlock(archiveOf({}), data.AUDIO, { transcribed: true });
+  const box = await page(`e/${short(data.EVENT)}`, {}, undefined, [], { useArchive: hookOf(cell(a)) });
+  expect(wallOf(box)).toEqual([data.MINUTES, data.AUDIO, data.DOC, data.LINK, data.TEXT, data.HIDDEN, data.PHOTO]);
 });
 
 test("the person's own page is 我的 with its choice of space; choosing the city's goes to the home", async () => {

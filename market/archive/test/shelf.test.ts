@@ -1,11 +1,12 @@
 import { expect, test } from "vitest";
 import { cityBlocks, cityRows, personBlocks, personRows, previewOf, restCount, rowOf, spaceOf } from "../src/client/lib/shelf.ts";
+import { cityWall } from "../src/client/lib/wall.ts";
 import type { ArcConn, ArcEvent, Block, BlockMay, Chan } from "../src/model.ts";
 
 const CITY = "did:zu:city";
 const ME = "did:zu:me";
 const ADA = "did:zu:ada";
-const HERE = { id: CITY, member: true };
+const HERE = { id: CITY, name: "City", member: true, steward: false };
 const SEE: BlockMay = { see: true, talk: true, share: false, open: false, hide: false, drop: false, mine: false };
 
 const block = (id: string, at: number, more: Partial<Block> = {}): Block => ({
@@ -160,6 +161,34 @@ test("community and personal collections stay separate for the author, another r
 test("the city's materials: those in its events and topics and those in none, the latest added first, none hidden from the person", () => {
   expect(cityBlocks(W, HERE).map((b) => b.id)).toEqual(["b6", "b1", "loose", "b3", "b4", "b2"]);
   expect(cityBlocks(W, null).map((b) => b.id)).toEqual(["b6", "b1", "loose", "b3", "b4", "b5", "b2"]);
+});
+
+test("simultaneous events stay separate and loose materials use their own time regardless of kind", () => {
+  const events = ["b", "a"].map((id) => chan(id, "event", [], { ev: ev(id, { start: 30 }) }));
+  const blocks = [
+    block("late-photo", 40, { kind: "image" }),
+    block("b-recap", 12, { kind: "recap", event: "b" }),
+    block("a-photo", 60, { kind: "image", event: "a" }),
+    block("b-file", 50, { kind: "file", event: "b" }),
+    block("a-replay", 10, { kind: "audio", transcribed: true, event: "a" }),
+    block("early-recap", 20, { kind: "recap" }),
+  ];
+  const wall = cityWall({ ...worldOf(events, blocks), here: HERE }, blocks);
+  expect(wall.map((x) => x.b.id)).toEqual(["late-photo", "a-replay", "a-photo", "b-recap", "b-file", "early-recap"]);
+});
+
+test("the city uses the original event, then the latest listed connection, ignoring topics and link-only events", () => {
+  const w = worldOf(
+    [
+      chan("hidden", "event", [conn("hidden", "loose", 1)], { ev: ev("hidden", { start: 90, scope: "link" }) }),
+      chan("topic", "channel", [conn("topic", "loose", 1)], { updated: 99 }),
+      chan("first", "event", [conn("first", "origin", 2), conn("first", "linked", 3)], { ev: ev("first", { start: 10 }) }),
+      chan("last", "event", [conn("last", "origin", 4), conn("last", "linked", 5)], { ev: ev("last", { start: 30 }) }),
+    ],
+    [block("origin", 80, { event: "first" }), block("linked", 1), block("loose", 20, { event: "hidden" })],
+  );
+  const wall = cityWall({ ...w, here: HERE }, cityBlocks(w, HERE));
+  expect(wall.map((x) => x.b.id)).toEqual(["linked", "loose", "origin"]);
 });
 
 test("a person's materials: those they shared, wherever they are or none, not those they added and someone else shared; Mine also includes their own uploads", () => {

@@ -171,7 +171,7 @@ test("orphan and dropped legacy deck: recaps never create blank ghost cards, whi
   device.dispose();
 });
 
-test("legacy split Recaps eagerly hydrate remote bilingual manuscripts and rank above camera photos on wall, event, rows, and Mine", async () => {
+test("bilingual Recaps rank above newer photos in the same event, collection previews and Mine", async () => {
   const device = start(archiveApp, {
     city: CITY,
     me: UPLOADER,
@@ -328,7 +328,8 @@ test("legacy split Recaps eagerly hydrate remote bilingual manuscripts and rank 
 
   await vi.waitFor(() => {
     const wallIds = [...box.querySelectorAll(".ar-wall > .ar-wc")].map((el) => el.getAttribute("data-block"));
-    expect(wallIds.slice(0, 2)).toEqual([splitRecapId, deckId]);
+    const photos = Array.from({ length: 6 }, (_, i) => idOf(`${HOST}~dsc-${6 - i}`));
+    expect(wallIds).toEqual([splitRecapId, deckId, ...photos]);
   });
 
   const recapEl = box.querySelector(`.ar-wall > .ar-wc[data-block="${splitRecapId}"]`) as HTMLElement;
