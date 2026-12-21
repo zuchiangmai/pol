@@ -183,6 +183,55 @@ test("the same paid action occurs once across a daily trigger, repeated event an
   expect(h.jobs.size).toBe(2);
   expect(h.writes).toEqual(["tape"]);
 });
+function groupReplies(h: ReturnType<typeof scenario>, reply: (turn: number) => string) {
+  const prompts: string[] = [];
+  const submit = h.agents.submit;
+  h.agents.submit = (input) => {
+    const result = submit(input);
+    if (!input.groupMessage) return result;
+    prompts.push(input.prompt);
+    const receipt = { ...result, text: reply(prompts.length) };
+    h.jobs.set(input.requestId, receipt);
+    return receipt;
+  };
+  return prompts;
+}
+test("long public evidence keeps the opening question and latest reply in every work group turn", async () => {
+  const h = scenario({}, true);
+  h.source.evidence = JSON.stringify({
+    transcript: [{ text: `Opening remarks${"🌲".repeat(6500)}` }],
+    candidates: [{ pages: [{ text: "Closing remarks" }] }],
+  });
+  const prompts = groupReplies(h, (turn) => `${"y".repeat(2900)}Question ${turn}?`);
+  await h.start();
+  await h.tick(9);
+  expect(prompts).toHaveLength(4);
+  for (const [turn, prompt] of prompts.entries()) {
+    expect(prompt.length).toBeLessThanOrEqual(12500);
+    expect(Buffer.from(prompt).toString() === prompt).toBe(true);
+    for (const text of ["Which one belongs to this recording?", "A / B", h.source.href, "Opening remarks", "Closing remarks"]) {
+      expect(prompt.includes(text), text).toBe(true);
+    }
+    if (turn) expect(prompt.includes(`Question ${turn}?`)).toBe(true);
+  }
+  expect(h.task().status).toBe("waiting_review");
+  expect(h.writes).toEqual([]);
+});
+test.each([
+  { conflict: false, requireReview: false, citation: quote, attach: true },
+  { conflict: false, requireReview: true, citation: quote, attach: false },
+  { conflict: false, requireReview: false, citation: "A different quote.", attach: false },
+  { conflict: true, requireReview: false, citation: quote, attach: false },
+])("work group citation guidance preserves source and review checks %j", async ({ conflict, requireReview, citation, attach }) => {
+  const h = scenario({ requireReview }, conflict, "Check the source.");
+  const prompts = groupReplies(h, () => `MATCH: ${citation}`);
+  await h.start();
+  await h.tick(9);
+  expect(prompts.length).toBeGreaterThan(0);
+  for (const prompt of prompts) expect(prompt.includes("MATCH:") && prompt.includes("verbatim")).toBe(!conflict);
+  expect(h.writes).toEqual(attach ? ["tape"] : []);
+  expect(h.task().status).toBe(attach ? "completed" : "waiting_review");
+});
 test("a repeated reply stops paid follow-ups and keeps the original message and both charges across a restart", async () => {
   const h = scenario({}, true);
   await h.start();
