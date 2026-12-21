@@ -120,13 +120,18 @@ export function followDelegations(
     const parent = store.getJobInCity(city, link.parent);
     if (!child || !seq || !parent || !pair(store, child, parent, link.article) || !eligible(parent.owner)) return;
     const history = store.eventsAfter(parent.id, 0);
+    const handoff = history.find((e) => e.kind === "delegation" && JSON.parse(e.data).child === id);
     if (link.article && child.state === "queued" && events.find((e) => e.kind === "routine")?.seq === seq && answeredDraftWait(history, id))
       return;
     if (
       history.some((event) => {
         const seen = delegationInput(event);
         if (seen?.job === id && seen.seq >= seq) return true;
-        return event.kind === "stopped" && event.at >= child.createdAt && JSON.parse(event.data).reason === "stopped by user";
+        return (
+          event.kind === "stopped" &&
+          (handoff ? event.seq > handoff.seq : event.at >= child.createdAt) &&
+          JSON.parse(event.data).reason === "stopped by user"
+        );
       })
     )
       return;

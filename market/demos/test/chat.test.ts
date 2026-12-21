@@ -539,6 +539,50 @@ function handoff(seq: number, job: string, bot: string, name: string) {
   ];
 }
 
+test("a failed summary leaves the bound reply readable without promoting unrelated prior replies", () => {
+  const events = [
+    message(1, 1, "user", { text: "Ask Reader", inChat: true }),
+    ...handoff(2, "child", "reader", "Reader"),
+    message(4, 4, "done", { text: "Reading in progress.", verified: true }),
+    message(5, 5, "delegation", {
+      text: "Private handoff",
+      delegation: { job: "child", seq: 5 },
+      peers: {
+        callId: "shared-call",
+        mode: "parallel",
+        results: [{ bot: "reader", name: "Reader", status: "completed", result: "Read A" }],
+      },
+    }),
+    message(6, 6, "error", { text: "Model unavailable" }),
+  ];
+  const display = (items: DemosEventItem[]) =>
+    projectChat({ ...chat("parent", 1, true), scope: "self", owner: "me", state: "failed", events: items }, []).turns.find(
+      (turn) => turn.kind === "collaboration",
+    );
+  const failed = display(events);
+  expect(failed?.unsummarized).toBe(true);
+  expect(failed?.read("reader", { owner: "me", bot: "pol" })?.answer).toBe("Read A");
+  expect(failed?.read("reader", { owner: "other", bot: "pol" })).toBeUndefined();
+  expect(display([...events, message(7, 7, "user", { text: "A different request" })])?.unsummarized).toBeUndefined();
+});
+
+test("a stopped chat clears its old handoff while a new request can reuse the same call and clock", () => {
+  const active = { ...chat("parent", 1, true), scope: "self" as const, owner: "me" };
+  const events = [
+    message(1, 1, "user", { text: "Ask Reader", inChat: true }),
+    ...handoff(2, "first", "reader", "Reader"),
+    message(4, 4, "stopped", { reason: "stopped by user" }),
+    message(5, 4, "user", { text: "Ask Reader" }),
+    ...handoff(6, "next", "reader", "Reader"),
+    message(8, 8, "delegation", {
+      delegation: { job: "first", seq: 7 },
+      peers: { callId: "shared-call", mode: "parallel", results: [{ bot: "reader", name: "Reader", status: "completed", result: "Old" }] },
+    }),
+  ];
+  const visible = projectChat({ ...active, events }, []).turns.filter((turn) => turn.kind === "collaboration");
+  expect(visible.map((turn) => turn.child)).toEqual(["next"]);
+});
+
 test("concurrent background work follows each job across new turns and replies once in completion order", () => {
   const active = { ...chat("parent", 1, true), scope: "self" as const, owner: "me" };
   const work = [
