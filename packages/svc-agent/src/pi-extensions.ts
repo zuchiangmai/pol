@@ -4,7 +4,6 @@ import { CodemodeSandbox, type CodemodeSandboxBase } from "@earendil-works/pi-co
 import {
   type ConversationId,
   configure,
-  type DocumentReader,
   defineDoc,
   defineExtension,
   defineSignal,
@@ -27,6 +26,7 @@ import {
   type ToolRegistration,
   ToolTask,
   UsageDoc,
+  type UsageState,
 } from "@earendil-works/pi-durable";
 import { createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
 import { createFitImagesExtension } from "@earendil-works/pi-durable/images/fit";
@@ -102,6 +102,8 @@ export type PolSessionMetaState = {
   approval?: { taskId: number; key: string; digest: string };
   styledArticle?: string;
   delegate?: { id: string; name: string };
+  reviews?: ConversationId[];
+  dispatched?: boolean;
 };
 
 export const PolSessionMetaDoc = defineDoc<PolSessionMetaState>({
@@ -167,14 +169,8 @@ export interface PolQuotaExtensionOptions {
   ) => ToolExecutionResult | undefined | Promise<ToolExecutionResult | undefined>;
 }
 
-function sumConversationTokens(usage: Awaited<ReturnType<DocumentReader["snapshot"]>>): number {
-  if (!usage || typeof usage !== "object" || !("models" in usage)) return 0;
-  const models = (usage as { models: Record<string, { totalTokens?: number }> }).models;
-  let sum = 0;
-  for (const item of Object.values(models)) {
-    sum += typeof item.totalTokens === "number" ? item.totalTokens : 0;
-  }
-  return sum;
+export function sumConversationTokens(usage: Readonly<UsageState> | undefined): number {
+  return Object.values(usage?.models ?? {}).reduce((sum, item) => sum + item.totalTokens, 0);
 }
 
 const DEFAULT_CODEMODE_TIMEOUT_MS = 60_000;

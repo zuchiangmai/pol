@@ -414,6 +414,7 @@ interface ResourceLease {
   conv?: Conversation;
   admitting?: Promise<void>;
   readonly inputs: Set<SubmissionId>;
+  reviewIds?: readonly ConversationId[];
   receipt?: Exclude<SettledSubmissionRecord, { type: "write" }>;
   gardenPending?: string | undefined;
   computerLease?: TurnComputerLease;
@@ -2448,6 +2449,24 @@ export class AgentRunner {
           await lease?.ready.promise;
           if (!jobId || !this.holdsResources(jobId, lease) || (Number.isFinite(convNum) && lease.conv?.id !== convNum))
             throw new SvcFailure("closed", "This task is no longer running.");
+          if (lease.reviewIds) {
+            const id = lease.reviewIds.find((id) => req.sessionId === `child:${id}:${jobId}`);
+            if (!id) throw new SvcFailure("deny", "Review unavailable.");
+            const ctx = withAbortSignal(lease.controller.signal, BACKGROUND_CONTEXT);
+            await harness.commit(async (tx) => {
+              const scope = await tx.doc(PolSessionMetaDoc, id);
+              const live = await tx.doc(LiveDoc, id);
+              if (
+                scope.jobId !== jobId ||
+                scope.city !== this.city ||
+                scope.dispatched ||
+                !live.run?.inputs.some((i) => lease.inputs.has(i))
+              )
+                throw new SvcFailure("closed", "Check the previous review before continuing.");
+              scope.dispatched = true;
+            }, ctx);
+            req = { ...req, maxTokens: 2048, explicitMaxTokens: true };
+          }
           return this.callModelForJob(jobId, req, req.sessionId?.startsWith("child:"));
         },
       });
@@ -6231,26 +6250,26 @@ export class AgentRunner {
 
     const peerWork = assignment(this.store, job);
     if (peerWork) {
-      this.ensureHarness();
+      const harness = this.ensureHarness();
       this.store.updateJob(job.id, { state: "running", updatedAt: this.now() });
-      activeTurn.ready.resolve();
-      const models = this.store.runtime.config?.models;
-      if (!models) throw new SvcFailure("busy", "The assistant model is unavailable.");
-      await runPeers(
+      return runPeers(
         this.store,
         job,
         peerWork,
-        typeof models === "function" ? models() : models,
-        this.resolveSlotTarget(parseSlot(job.slot)),
+        harness,
+        this.resolveConversationModel(parseSlot(job.slot)),
         activeTurn.controller.signal,
         this.now,
         () => {
           this.assertEnabled();
           this.requireActiveBot(job);
         },
-        (tokens) => this.meter.add(job.payer, tokens, this.ledger ? 0 : undefined),
+        (ids, submission) => {
+          activeTurn.reviewIds = ids;
+          activeTurn.inputs.add(submission);
+          activeTurn.ready.resolve();
+        },
       );
-      return;
     }
 
     let editorialRun = this.store.recap(job.id);

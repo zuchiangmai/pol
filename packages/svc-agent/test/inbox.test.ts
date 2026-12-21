@@ -1053,7 +1053,9 @@ function missingRecording(): recapSources.EventEntry {
 test.each([true, false])("a draft wait needs exactly one reply across restart, initial reply succeeded = %s", async (answered) => {
   const root = workspace();
   const row = missingRecording();
-  const lookup = vi.spyOn(recapSources, "eventMaterials").mockResolvedValue({ items: [row], total: 1, staged: undefined });
+  const lookup = vi
+    .spyOn(recapSources, "eventMaterials")
+    .mockResolvedValue({ items: [row], total: 1, prepare: undefined, staged: undefined });
   const read = vi.spyOn(recapSources, "nextRecap").mockResolvedValue({ event: row.ref, status: "missing_recording" });
   try {
     const calls = [
@@ -2065,6 +2067,46 @@ function snapshotRunningService(root: string) {
   }
   return copy;
 }
+
+test("a detached review uses the settled Pi answer after a crash before the report was saved", async () => {
+  const root = workspace();
+  let reviewing = false;
+  let sent = false;
+  let snapshot = "";
+  const first = await mount(root, (message) => {
+    if (message === "Brief: Read A") {
+      reviewing = true;
+      return { text: "Alpha" };
+    }
+    if (sent) return { text: "Sent" };
+    sent = true;
+    const args = { mode: "chain", background: true, tasks: ["Read A", "Check {previous}"] };
+    return { text: "", calls: [{ id: "review", type: "function", function: { name: "subagents", arguments: JSON.stringify(args) } }] };
+  });
+  const observer = first.store.runtime.harness.observeCommits({
+    advance: ({ changes }) => {
+      if (
+        reviewing &&
+        !snapshot &&
+        changes.some((c) => c.type === "submission" && c.value.status === "done" && c.value.requestId?.startsWith("review:"))
+      )
+        snapshot = snapshotRunningService(root);
+    },
+    end: () => {},
+  });
+  const parent = first.runner.start(asker, { ...home, ask: "Delegate independent reviews in the background" }).job;
+  await first.runner.drain();
+  observer.detach();
+  expect(snapshot).toBeTruthy();
+  const next = await mount(snapshot);
+  await next.runner.drain();
+  expect(next.prompts.filter((p) => p.startsWith("Brief: "))).toEqual(["Brief: Check Alpha"]);
+  const child = next.store.listJobsForOwner(city, asker, 10).find((j) => j.id !== parent);
+  expect(child).toMatchObject({ state: "done", stepsUsed: 2, tokensUsed: 20 });
+  expect(
+    next.store.eventsAfter(parent, 0).filter((event) => event.kind === "delegation" && JSON.parse(event.data).delegation),
+  ).toHaveLength(1);
+});
 
 test("a service restart continues an in-flight request after a read without duplicating its input or answer", async () => {
   const root = workspace();
