@@ -1043,7 +1043,7 @@ function bootWorker() {
   };
   const caches = {
     open: async (name: string) => {
-      expect(name).toBe("pol-page-v1");
+      expect(name).toBe("pol-page-v2");
       return cache;
     },
   };
@@ -1178,6 +1178,7 @@ const eventIds = ["@pol-market/events", "@pol-view/events"];
 const eventHash = (value: string) => `sha256-${createHash("sha256").update(value).digest("base64")}`;
 
 function city() {
+  const legacy = new Set(["pol-page-v1"]);
   const stored = new Map<string, Response>();
   const network = new Map<string, Response>();
   const tabs = new Set<string>();
@@ -1249,7 +1250,14 @@ function city() {
       },
       addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, listener),
     };
-    const caches = { open: async () => cache, keys: async () => ["pol-page-v1"] };
+    const caches = {
+      open: async (name: string) => {
+        if (legacy.has(name)) throw new Error("the old worker prunes its own cache during updates");
+        return cache;
+      },
+      keys: async () => [...legacy, "pol-page-v2"],
+      delete: async (name: string) => legacy.delete(name),
+    };
     runInNewContext(SOURCE, { self, caches, fetch, Request: LocalRequest, Response, URL, setTimeout, clearTimeout, crypto, btoa });
     const dispatch = async (name: string, args = {}) => {
       const waits: Promise<unknown>[] = [];
@@ -1294,8 +1302,22 @@ function city() {
       message,
     };
   }
-  return { version, network, stored, tabs, fetched, active: () => active, peak: () => peak };
+  return { version, network, stored, tabs, fetched, legacy, active: () => active, peak: () => peak };
 }
+
+test("a legacy worker cannot sweep the new release index and its own cache survives until its last tab leaves", async () => {
+  const c = city();
+  c.tabs.add("legacy");
+  c.tabs.add("tab-a");
+  const a = c.version("a");
+  a.publish();
+  await a.install();
+  expect(await a.message("ready")).toBe(true);
+  expect(c.legacy.has("pol-page-v1")).toBe(true);
+  c.tabs.delete("legacy");
+  expect(await a.message("ready")).toBe(true);
+  expect(c.legacy.size).toBe(0);
+});
 
 test("only the boot closure is installed eagerly, even when idle, and each plugin is verified as a unit", async () => {
   const c = city();

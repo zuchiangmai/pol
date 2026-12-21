@@ -364,7 +364,7 @@ test("a bad city module is replaced once before reload, leaving data and other a
   await vi.waitFor(() => expect(cache.put).toHaveBeenCalledWith(cityAsset, expect.anything()));
   vi.advanceTimersByTime(5000);
   expect(reload).toHaveBeenCalledTimes(1);
-  expect(open).toHaveBeenCalledWith("pol-page-v1");
+  expect(open).toHaveBeenCalledWith("pol-page-v2");
   expect(cache.put).toHaveBeenCalledTimes(1);
   expect(localStorage.getItem("draft")).toBe("unsent");
   expect(localStorage.getItem("pol.city")).toBe("saved");

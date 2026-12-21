@@ -156,7 +156,7 @@
           const paths = allowed.filter((path) => report.stage === "entry" ? !path.startsWith("/assets/city-") :
             report.stage === "modules" || path.startsWith("/assets/" + report.stage + "-"));
           if (!paths.length) return Promise.resolve();
-          const open = Promise.resolve().then(() => caches.open("pol-page-v1")).catch(() => null);
+          const open = Promise.resolve().then(() => caches.open("pol-page-v2")).catch(() => null);
           return open.then((cache) => Promise.all(paths.map((path) =>
             (cache ? cache.match(path, {ignoreVary:true}) : Promise.resolve(null)).then((hit) => {
               if (!hit && report.asset !== path) return;

@@ -1,4 +1,4 @@
-const KEPT = "pol-page-v1";
+const KEPT = "pol-page-v2";
 const ANY = { ignoreVary: true };
 const NOT_OURS = ["/.pol-software/", "/.well-known/", "/directory/", "/health/whoop/app", "/legal/"];
 const HASHED = /-[A-Za-z0-9_-]{8}\.[a-z0-9]+$/;
@@ -166,8 +166,12 @@ async function prune(state, garbage) {
     for (const path of [...Object.keys(version.boot), ...Object.keys(version.files), shell(id), `${shell(id)}/pins`]) garbage.add(path);
     delete state.versions[id];
   }
-  for (const version of Object.values(state.versions)) {
+  const releases = Object.values(state.versions);
+  for (const version of releases) {
     for (const path of garbage) if (digest(version, path)) garbage.delete(path);
+  }
+  if (clients.every((client) => releases.some((version) => version.clients.includes(client.id)))) {
+    await caches.delete("pol-page-v1").catch(() => undefined);
   }
 }
 

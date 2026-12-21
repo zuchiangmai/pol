@@ -1431,7 +1431,7 @@ const WAIT_SW_STEP_EXPR = `(async () => {
   const reg = await navigator.serviceWorker.getRegistration("/");
   const active = Boolean(reg && reg.active && reg.active.state === "activated");
   const controlled = Boolean(navigator.serviceWorker.controller);
-  const cache = await caches.open("pol-page-v1");
+  const cache = await caches.open("pol-page-v2");
   const keys = await cache.keys();
   const cachedPaths = new Set(keys.map((req) => new URL(req.url).pathname));
   const hasShell = cachedPaths.has("/") || Boolean(await cache.match("/"));
