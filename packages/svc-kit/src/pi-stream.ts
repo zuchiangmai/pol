@@ -185,6 +185,7 @@ function replaceBody(response: Response, body: string | ReadableStream<Uint8Arra
 
 export interface PiStreamTrace {
   readonly api: "openai-completions" | "anthropic-messages";
+  visible?: boolean;
   transportError?: unknown;
   done?: boolean;
   fault?: Record<string, unknown>;
