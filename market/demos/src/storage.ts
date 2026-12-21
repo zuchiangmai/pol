@@ -274,6 +274,41 @@ export function parseStoredTask(key: string, value: ValueMap, cityDid: string): 
   };
 }
 
+function retainHandoffs(events: readonly DemosEventItem[], retained: Set<DemosEventItem>) {
+  const calls = new Map<string, DemosEventItem>();
+  const links = new Map<string, DemosEventItem>();
+  const tasks = new Map<string, { call: DemosEventItem; queued: DemosEventItem; report?: DemosEventItem }>();
+  for (const event of events) {
+    if (event.kind === "delegation") {
+      const data = parseEventJson(event.data);
+      if (typeof data?.child === "string") links.set(data.child, event);
+      const ref = data?.delegation;
+      const task = isPlainRecord(ref) && typeof ref.job === "string" && typeof ref.seq === "number" ? tasks.get(ref.job) : undefined;
+      if (task && !task.report) task.report = event;
+      continue;
+    }
+    if ((event.kind !== "tool_call" && event.kind !== "tool_result") || !event.data.includes('"subagents"')) continue;
+    const data = parseEventJson(event.data);
+    if (data?.tool !== "subagents" || typeof data.callId !== "string") continue;
+    if (event.kind === "tool_call") {
+      const input = data.input ?? data.args;
+      if (isPlainRecord(input) && input.background === true) calls.set(data.callId, event);
+      else calls.delete(data.callId);
+      continue;
+    }
+    const call = calls.get(data.callId);
+    const raw = data.result ?? data.output;
+    const result = typeof raw === "string" ? parseEventJson(raw) : raw;
+    if (call && isPlainRecord(result) && result.queued === true && typeof result.job === "string" && !tasks.has(result.job))
+      tasks.set(result.job, { call, queued: event });
+  }
+  const recent = [...tasks].reverse().sort((a, b) => Number(!!a[1].report) - Number(!!b[1].report));
+  for (const [job, { call, queued, report }] of recent) {
+    const group = [call, links.get(job), queued, report].filter((e): e is DemosEventItem => !!e && !retained.has(e));
+    if (retained.size + group.length <= MAX_STORED_EVENTS_ITEMS) for (const event of group) retained.add(event);
+  }
+}
+
 function recentEvents(events: readonly DemosEventItem[]): readonly DemosEventItem[] {
   if (events.length <= MAX_STORED_EVENTS_ITEMS) return events;
   const retained = new Set(events.slice(-40));
@@ -284,6 +319,7 @@ function recentEvents(events: readonly DemosEventItem[]): readonly DemosEventIte
   if (user) retained.add(user);
   const routine = events.findLast((event) => event.kind === "routine");
   if (routine) retained.add(routine);
+  if (events.some((event) => event.kind === "delegation")) retainHandoffs(events, retained);
   for (let i = events.length - 1; i >= 0 && retained.size < MAX_STORED_EVENTS_ITEMS; i--) {
     const event = events[i];
     if (!event || event.kind === "tool_call" || event.kind === "checkpoint") continue;

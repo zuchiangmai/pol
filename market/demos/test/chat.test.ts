@@ -525,3 +525,141 @@ test("a grouped question replays edited answers once and keeps a free-text reply
   expect(free[1]).toMatchObject({ kind: "ask_card", answer: "Let's decide tomorrow." });
   expect(free[1]).not.toHaveProperty("responses");
 });
+
+function handoff(seq: number, job: string, bot: string, name: string) {
+  const callId = "shared-call";
+  const tool = "subagents";
+  return [
+    message(seq, seq, "tool_call", {
+      tool,
+      callId,
+      input: { mode: "parallel", tasks: [`Ask ${name}`], background: true },
+    }),
+    message(seq + 1, seq + 1, "tool_result", { tool, callId, result: { job, queued: true, participants: [{ bot, name }] } }),
+  ];
+}
+
+test("concurrent background work follows each job across new turns and replies once in completion order", () => {
+  const active = { ...chat("parent", 1, true), scope: "self" as const, owner: "me" };
+  const work = [
+    message(1, 1, "user", { text: "Hand off reading", inChat: true }),
+    ...handoff(2, "child-a", "reader", "Reader"),
+    message(4, 4, "done", { text: "Reading in progress.", verified: true }),
+    message(5, 5, "user", { text: "Request a review" }),
+    ...handoff(6, "child-b", "reviewer", "Reviewer"),
+    message(8, 8, "done", { text: "Review in progress.", verified: true }),
+  ];
+  const finish = (seq: number, job: string, bot: string, name: string) =>
+    message(seq, seq, "delegation", {
+      text: "Private handoff",
+      delegation: { job, seq: 12 },
+      peers: { callId: "shared-call", mode: "parallel", results: [{ bot, name, status: "completed", result: `Notes by ${name}` }] },
+    });
+  const viewer = { owner: "me", bot: "pol" };
+  const display = (events: DemosEventItem[]) => projectChat({ ...active, events }, []).turns;
+  const waiting = display(work).filter((t) => t.kind === "collaboration");
+  expect(waiting.map((t) => t.participants[0])).toMatchObject([
+    { name: "Reader", status: "working" },
+    { name: "Reviewer", status: "working" },
+  ]);
+  expect(waiting[0]?.read("reader", viewer)).toEqual({ request: "Ask Reader", answer: "" });
+  expect(waiting[1]?.read("reader", viewer)).toBeUndefined();
+  expect(waiting[0]?.visible({ ...viewer, owner: "other" })).toBe(false);
+  expect(waiting[0]?.visible({ ...viewer, bot: "other" })).toBe(false);
+  expect(waiting[0]?.read("reader", { ...viewer, bot: "other" })).toBeUndefined();
+
+  const reviewed = [
+    ...work,
+    finish(9, "child-b", "reviewer", "Reviewer"),
+    message(10, 10, "done", { text: "Review done.", verified: true }),
+  ];
+  expect(
+    display(reviewed)
+      .filter((t) => t.kind === "collaboration")
+      .map((t) => t.participants[0]),
+  ).toMatchObject([
+    { name: "Reader", status: "working" },
+    { name: "Reviewer", status: "completed" },
+  ]);
+  const turns = display([
+    ...reviewed,
+    finish(11, "child-a", "reader", "Reader"),
+    finish(12, "child-a", "reader", "Reader"),
+    message(13, 13, "done", { text: "Reading done.", verified: true }),
+  ]);
+  expect(turns.map((t) => t.kind)).toEqual([
+    "user",
+    "assistant",
+    "user",
+    "assistant",
+    "collaboration",
+    "assistant",
+    "collaboration",
+    "assistant",
+  ]);
+  const final = turns.filter((t) => t.kind === "collaboration");
+  expect(final[0]?.read("reviewer", viewer)).toEqual({ request: "Ask Reviewer", answer: "Notes by Reviewer" });
+  expect(final[1]?.read("reader", viewer)).toEqual({ request: "Ask Reader", answer: "Notes by Reader" });
+  expect(JSON.stringify(turns)).not.toMatch(/Notes by|Private handoff|child-[ab]|shared-call/);
+});
+
+test("only the matching personal background handoff can reveal details, and a bare terminal event clears its wait", () => {
+  const active = { ...chat("parent", 1, true), scope: "self" as const, owner: "me" };
+  const work = [message(1, 1, "user", { text: "Hand off reading", inChat: true }), ...handoff(2, "child", "reader", "Reader")];
+  const report = { text: "Internal", delegation: { job: "child", seq: 10 } };
+  const result = { bot: "reader", name: "Reader", status: "completed", result: "Private" };
+  const peers = { callId: "shared-call", mode: "parallel", results: [result] };
+  const receipts = (events: DemosEventItem[]) => projectChat({ ...active, events }, []).turns.filter((t) => t.kind === "collaboration");
+  for (const data of [
+    report,
+    { ...report, peers: { ...peers, callId: "other" } },
+    { ...report, peers: { ...peers, results: [{ ...result, bot: "other" }] } },
+  ])
+    expect(receipts([...work, message(4, 4, "delegation", data)])).toEqual([]);
+  expect(receipts([message(1, 1, "delegation", { ...report, peers })])).toEqual([]);
+  expect(projectChat({ ...active, scope: "city", events: work }, []).turns.some((t) => t.kind === "collaboration")).toBe(false);
+});
+
+test("offline history preserves an active chain, its child link, and the report without replaying the internal job", () => {
+  const parent = { ...chat("parent", 1, true), owner: "me", scope: "self" as const };
+  const participants = [
+    { bot: "reader", name: "Reader" },
+    { bot: "editor", name: "Editor" },
+  ];
+  const tool = "subagents";
+  const callId = "work";
+  const input = { mode: "chain", background: true, tasks: ["Read", "Edit {previous}"], botIds: ["reader", "editor"] };
+  const job = "child";
+  const work = [
+    message(1, 1, "user", { text: "Prepare the draft", inChat: true }),
+    message(2, 2, "tool_call", { tool, callId, input }),
+    message(3, 3, "delegation", { child: job }),
+    message(4, 4, "tool_result", { tool, callId, result: { queued: true, job, participants } }),
+  ];
+  const offline = (end: DemosEventItem[]) => {
+    const events = [
+      ...work,
+      ...end,
+      ...Array.from({ length: 155 }, (_, i) => message(i + 7, i + 7, "assistant", { text: "Thinking", calls: 1 })),
+    ];
+    const cached = parseStoredTask(parent.job, serializeTask({ ...parent, events }), "city");
+    expect(cached?.events.length).toBeLessThanOrEqual(120);
+    expect(cached?.events.some((e) => e.seq === 3)).toBe(true);
+    const turns = projectChat(cached, []).turns.filter((t) => t.kind === "collaboration");
+    expect(turns).toHaveLength(1);
+    return turns[0];
+  };
+  const viewer = { owner: "me", bot: "pol" };
+  const pending = offline([]);
+  expect(pending?.participants.map((p) => p.status)).toEqual(["working", "waiting"]);
+  expect(pending?.read("editor", viewer)).toEqual({ request: "Edit", answer: "" });
+  const results = participants.map((item) => ({ ...item, status: "completed", result: item.name }));
+  const complete = offline([message(5, 5, "delegation", { delegation: { job, seq: 3 }, peers: { callId, mode: "chain", results } })]);
+  expect(complete?.id).toBe(pending?.id);
+  expect(complete?.read("editor", viewer)).toEqual({ request: "Edit Reader", answer: "Editor" });
+  const internal = [
+    message(1, 1, "routine", { manual: true, followUp: true, parentJob: parent.job, peerWork: input }),
+    message(2, 2, "done", { text: "Internal report", verified: true }),
+  ];
+  expect(projectChat({ ...parent, job, events: internal }, []).turns).toEqual([]);
+});

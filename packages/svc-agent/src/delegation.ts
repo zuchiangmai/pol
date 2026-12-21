@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { asObject } from "@pol/svc-kit";
 import { safeJobReason } from "./draft-evidence.ts";
+import { assignment, peerReport } from "./peer-work.ts";
 import type { AgentEventRow, AgentJobRow, AgentStore } from "./store.ts";
 import { privateTurn, taskProject } from "./turn-context.ts";
 
@@ -123,7 +124,9 @@ export function followDelegations(
     const ref = { job: child.id, seq };
     const at = Math.max(parent.updatedAt, child.updatedAt);
     const input = store.transaction(() => {
-      const event = store.appendEvent(parent.id, "delegation", { text: prompt, delegation: ref }, at);
+      const work = assignment(store, child);
+      const peers = work && child.state === "done" ? peerReport(store, child, work) : undefined;
+      const event = store.appendEvent(parent.id, "delegation", { text: prompt, delegation: ref, ...(peers ? { peers } : {}) }, at);
       store.updateJob(parent.id, {
         state: "queued",
         taskId: `tsk_${randomUUID().replaceAll("-", "").slice(0, 16)}`,
@@ -189,6 +192,11 @@ export async function delegatedUpdate(
     return { ...state, ...draft.status, draft: draft.text };
   }
   if (child.state !== "done") return state;
+  const work = assignment(store, child);
+  if (work) {
+    const peers = peerReport(store, child, work);
+    return peers && current() ? { ...state, peers } : { job: child.id, unavailable: true };
+  }
   const { job } = await store.transcript(child, ref.seq);
   if (!current()) return { job: child.id, unavailable: true };
   return {

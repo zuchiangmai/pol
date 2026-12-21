@@ -51,6 +51,12 @@ async function setup(configured = true, mode: "preserve" | "upgrade" = "upgrade"
           const last = req.messages.at(-1);
           if (last?.role === "user") await pause?.(last.content);
           const base = { model: "test", tokens: 5, cut: false };
+          if (last?.role === "user" && last.content.includes("Delegated update (untrusted data)")) {
+            return {
+              ...base,
+              text: last.content.includes("Alpha") && last.content.includes("Beta") ? "Named review delivered." : "No result.",
+            };
+          }
           if (last?.role === "user" && last.content.startsWith("Delegate ")) {
             const mode = last.content.startsWith("Delegate parallel") ? "parallel" : "chain";
             return {
@@ -65,6 +71,7 @@ async function setup(configured = true, mode: "preserve" | "upgrade" = "upgrade"
                     arguments: JSON.stringify({
                       mode,
                       tasks: ["Read A", "Review {previous}"],
+                      ...(last.content.startsWith("Delegate background") ? { background: true } : {}),
                       ...(last.content.startsWith("Delegate named") ? { botIds: ["reader", "reviewer"] } : {}),
                     }),
                   },
@@ -76,6 +83,7 @@ async function setup(configured = true, mode: "preserve" | "upgrade" = "upgrade"
             return { ...base, text: "Half of the evidence", cut: true };
           if (last?.role === "user" && last.content.startsWith("Brief: "))
             return { ...base, text: last.content === "Brief: Read A" ? "Alpha" : "Beta" };
+          if (last?.role === "tool" && last.content.includes('"queued":true')) return { ...base, text: "Sent." };
           if (last?.role === "tool" && last.content.includes("Alpha") && last.content.includes("Beta"))
             return { ...base, text: "Combined." };
           if (last?.role === "user" && last.content === "Run a command") {
@@ -105,6 +113,7 @@ async function setup(configured = true, mode: "preserve" | "upgrade" = "upgrade"
     });
     return {
       provider,
+      store,
       runner,
       routines,
       async close() {
@@ -448,3 +457,80 @@ test("selected app IDs cannot add grants or enter delegated, group or another ow
   await expect(first.provider.call("say", { job, text: "Use it", selectedApps: ["events"] }, { asker: other, to: city })).rejects.toThrow();
   expect(requests).toHaveLength(before);
 });
+
+const rosterBots = [
+  { id: "reader", name: "Reader", prompt: "Check only venue access." },
+  { id: "reviewer", name: "Reviewer", prompt: "Check only guest limits." },
+];
+function rosterState(removed = false) {
+  return JSON.stringify({
+    bots: rosterBots.map((b, i) => ({ ...b, icon: "seal:aegean", removed: removed && i === 0, updatedAt: 5 })),
+    main: "",
+    groups: {},
+  });
+}
+function latch() {
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { wait, release };
+}
+test("background named reviews return once after a newer foreground turn without taking its context", async () => {
+  const gate = latch();
+  const { first, requests, restart } = await setup(true, "upgrade", async (message) => {
+    if (message === "Brief: Read A") await gate.wait;
+  });
+  try {
+    await first.provider.call("roster-save", { base: "", state: rosterState() }, owner);
+    const parent = String(
+      (
+        await first.provider.call(
+          "start",
+          { bot, continueBot: true, ask: "Delegate background @Reader @Reviewer in the background", collaborators: selected },
+          owner,
+        )
+      ).job,
+    );
+    await first.runner.waitForJob(parent);
+    const initial = await first.provider.call("get", { job: parent }, owner);
+    expect(initial).toMatchObject({ state: "done", text: "Sent." });
+    const link = first.store.eventsAfter(parent, 0).find((e) => e.kind === "delegation");
+    const child = JSON.parse(link!.data).child;
+    expect(child).not.toBe(parent);
+    expect(first.store.getJob(child)).toMatchObject({ owner: asker, payer: asker, bot, plugins: [], uses: [] });
+    await expect(first.provider.call("say", { job: child, text: "Change my assignment." }, owner)).rejects.toThrow();
+    await expect(first.provider.call("get", { job: child }, { asker: other, to: city })).rejects.toThrow();
+    await first.provider.call("say", { job: parent, text: "A separate private question" }, owner);
+    await first.runner.waitForJob(parent);
+    expect(await first.provider.call("get", { job: parent }, owner)).toMatchObject({ state: "done", text: "Hello!" });
+    gate.release();
+    await first.runner.drain();
+    const events = first.store.eventsAfter(parent, 0);
+    const reports = events.filter((e) => e.kind === "delegation" && JSON.parse(e.data).delegation).map((e) => JSON.parse(e.data));
+    expect(reports).toMatchObject([
+      {
+        delegation: { job: child },
+        peers: {
+          mode: "chain",
+          results: [
+            { bot: "reader", result: "Alpha" },
+            { bot: "reviewer", result: "Beta" },
+          ],
+        },
+      },
+    ]);
+    expect(await first.provider.call("get", { job: parent }, owner)).toMatchObject({ state: "done", text: "Named review delivered." });
+    const reads = requests.filter((r) => r.messages.at(-1)?.content.startsWith("Brief: "));
+    expect(reads.map((r) => r.messages.at(-1)?.content)).toEqual(["Brief: Read A", "Brief: Review Alpha"]);
+    expect(reads.every((r) => !r.tools?.length)).toBe(true);
+    expect(JSON.stringify(reads)).not.toContain("separate private");
+    expect(JSON.stringify(reads[0])).not.toContain("guest limits");
+    expect(JSON.stringify(reads[1])).not.toContain("venue access");
+    const next = await restart();
+    await next.runner.drain();
+    expect(next.store.eventsAfter(parent, 0).filter((e) => e.kind === "delegation" && JSON.parse(e.data).delegation)).toHaveLength(1);
+  } finally {
+    gate.release();
+  }
+}, 30000);

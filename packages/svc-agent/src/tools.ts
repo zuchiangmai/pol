@@ -142,6 +142,7 @@ function archiveDraftBody(value: unknown, title: string) {
 }
 
 export type SubagentBatch = {
+  readonly background?: boolean;
   readonly select: () => readonly PersonalAssistant[] | undefined;
   readonly mode: "parallel" | "chain";
   readonly tasks: readonly string[];
@@ -209,6 +210,7 @@ export interface ToolRunContext {
     request: ReturnType<typeof articleRequest>,
   ) => Promise<{ job: string; state: string; waitingFor?: string }>;
   readonly collaborators?: readonly PersonalAssistant[];
+  readonly onBackground?: (key: string, batch: SubagentBatch) => Promise<unknown>;
   readonly onSubagents?: (batch: SubagentBatch) => Promise<unknown>;
   readonly keepBlob?: (bytes: Uint8Array, mime: string) => Promise<KeptBlobRef> | KeptBlobRef;
   readonly drawIllustration?: (req: IllustrationRequest) => Promise<IllustrationPicture>;
@@ -2206,18 +2208,19 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     name: "subagents",
     order: 2,
     description:
-      "Delegate up to three analyses in parallel, or chain reviews with {previous}. Supply self-contained briefs. Children use this task's budget without tools or chat history. For explicitly selected Bots, supply one matching botIds entry per task. Verify results before delivery.",
+      "Delegate up to three analyses in parallel, or chain reviews with {previous}. Supply self-contained briefs. Children use this task's budget without tools or chat history. For selected Bots, supply one matching botIds entry per task. When asked to report later set background=true; queued only means accepted. Never claim a result until it returns.",
     parameters: {
       type: "object",
       required: ["mode"],
       additionalProperties: false,
       properties: {
         mode: { type: "string", enum: ["parallel", "chain"] },
+        background: { type: "boolean" },
         botIds: { type: "array", minItems: 1, maxItems: 3, items: { type: "string", minLength: 1, maxLength: 80 } },
         tasks: { type: "array", minItems: 1, maxItems: 3, items: { type: "string", minLength: 1, maxLength: 6000 } },
       },
     },
-    async execute({ mode, tasks, botIds }, ctx) {
+    async execute({ mode, tasks, botIds, background }, ctx) {
       if (!ctx.onSubagents) throw new Error("Subagents need an active Pi session.");
       if (
         (mode !== "parallel" && mode !== "chain") ||
@@ -2241,7 +2244,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           return member;
         });
       };
-      return ctx.onSubagents({ mode, tasks: briefs, select });
+      return ctx.onSubagents({ mode, tasks: briefs, select, ...(background === true ? { background: true } : {}) });
     },
   };
 

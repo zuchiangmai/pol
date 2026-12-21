@@ -10,21 +10,26 @@ import { botTitleOf, type DemosTranslator } from "./shared.ts";
 export function PeerExchange({ turn, snap, t }: { turn: CollaborationTurn; snap: DemosSnapshot; t: DemosTranslator }) {
   const [opened, setOpened] = useState<string>();
   const current = snap.activeBot;
-  if (!snap.me || snap.scope !== "self" || current.scope !== "self") return null;
+  const viewer = { owner: snap.me, bot: current.id };
+  if (!snap.me || snap.scope !== "self" || current.scope !== "self" || !turn.visible(viewer)) return null;
   return (
     <div className="dm-participants">
       {turn.participants.map(({ bot, name, status }) => {
         const member = snap.bots.find((b) => b.scope === "self" && b.id === bot);
         const source = botTitleOf(current, t);
-        const exchange = member && !member.restored && !current.restored ? turn.read(bot, { owner: snap.me, bot: current.id }) : undefined;
+        const exchange = member && !member.restored && !current.restored ? turn.read(bot, viewer) : undefined;
         const statusText =
-          status === "completed"
-            ? t("replied", { $ctx: "Reply on a note: follows the replier's name" })
-            : status === "aborted"
-              ? t("Stopped")
-              : status === "skipped"
-                ? t("Skipped")
-                : t("Failed");
+          status === "working"
+            ? t("Working…")
+            : status === "waiting"
+              ? t("Waiting")
+              : status === "completed"
+                ? t("replied", { $ctx: "Reply on a note: follows the replier's name" })
+                : status === "aborted"
+                  ? t("Stopped")
+                  : status === "skipped"
+                    ? t("Skipped")
+                    : t("Failed");
         const label = (
           <>
             {member && <BotAvatar bot={member} className="dm-participant-avatar" />}

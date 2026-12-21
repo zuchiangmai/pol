@@ -696,6 +696,10 @@ export function bridgePolToolsToDurable(options: BridgePolToolsOptions): ToolReg
               ? {
                   ...toolCtx,
                   onSubagents: async (batch: SubagentBatch) => {
+                    if (batch.background) {
+                      if (!toolCtx.onBackground) throw new Error("Choose your own Bots in a private conversation.");
+                      return toolCtx.onBackground(String(api.taskId), batch);
+                    }
                     const outcome = await delegate(batch, api, context, meta);
                     if (outcome.kind === "sleep") park = outcome;
                     return outcome;
