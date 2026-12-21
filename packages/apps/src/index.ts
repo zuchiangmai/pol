@@ -570,7 +570,13 @@ export class AppsService extends Service {
     this.ctx.inject(["layout"], (sub) => {
       sub.effect(() => {
         const layout = sub.get("layout") as LayoutMirror | undefined;
+        let detail = this.detailRoute();
         const off = layout?.panelInfo.subscribe(() => {
+          const wasDetail = detail;
+          detail = this.detailRoute();
+          if (wasDetail && !detail && Object.entries(this.roster.chosen).some(([id, choice]) => choice.on && !this.findApp(id))) {
+            this.home.emit("apps/carried");
+          }
           void this.syncRoute();
           this.scheduleTileWarm();
           this.scheduleBundleWarm();
@@ -1105,8 +1111,13 @@ export class AppsService extends Service {
       ...(listing.hasTile ? { hasTile: true } : {}),
       enabled,
     };
-    const epoch = this.nextEpoch(app.id);
     const files = this.filesFor(app);
+    if (files) {
+      const shipped = this.shippedEntries.listings.find((item) => item.id === app.id);
+      if (shipped && shipped.cid !== listing.cid) throw new AppsError("App does not match the current release");
+      if (!chosen && this.roster.chosen[app.id]?.on && this.detailRoute() && !this.routeNeeds(app) && !this.findApp(app.id)) return;
+    }
+    const epoch = this.nextEpoch(app.id);
     if (files && (chosen || (!this.detailRoute() && (!byDefault || this.roster.chosen[app.id]?.on)))) {
       await files.prefetch(app.name);
       if (!this.isEpoch(app.id, epoch)) {
@@ -1786,6 +1797,20 @@ export class AppsService extends Service {
     }
     const current = this.findApp(app.id);
     if (this.disposed || !current || current.enabled === false || !this.visible(current)) return;
+    if (
+      withClient &&
+      !this.mounts.has(current.id) &&
+      this.routeNeeds(current) &&
+      !this.routeNeeds(current, true) &&
+      (globalThis.navigator?.onLine === false || (this.ctx.get("link", false) as LinkMirror | undefined)?.state === "down")
+    ) {
+      try {
+        await this.filesFor(current)?.prefetch(current.name);
+      } catch {
+        return;
+      }
+      if (this.disposed || this.findApp(current.id) !== current || !this.routeNeeds(current)) return;
+    }
     const mount = this.mountFor(current.id);
     if (mount.pending) await mount.pending;
     if (!mount.current()) return;

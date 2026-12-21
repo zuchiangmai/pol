@@ -600,6 +600,7 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
         ) {
           const missing = await missingServicesOf(builtIn);
           if (missing.length === 0) {
+            if (ctx.apps.choices()[builtIn.id]?.on === false) return { status: "confirm", listing: builtIn };
             const isDefault = Boolean(shipped.defaults.has(builtIn.id) && !market.getSnapshot().takenDown.has(builtIn.id));
             await ctx.apps.install(builtIn, home, builtIn.grants, isDefault);
             looked();
@@ -630,6 +631,7 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
       }
       const missing = await missingServicesOf(found);
       if (missing.length > 0) return { status: "blocked", listing: found, missingServices: missing };
+      if (ctx.apps.choices()[found.id]?.on === false) return { status: "confirm", listing: found };
       if (found.publisher === POL || !asksKeys(found.grants)) {
         await ctx.apps.install(found, shown, found.grants);
         looked();

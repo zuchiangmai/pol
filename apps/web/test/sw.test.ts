@@ -1199,10 +1199,11 @@ function city() {
   let pending = 0;
   let peak = 0;
 
-  function version(release: string) {
+  function version(release: string, retired = false) {
     const listeners = new Map<string, (event: unknown) => void>();
     const file = (name: string) => `/assets/${name}-${release.padEnd(8, "0")}.js`;
-    const core = [file("home"), file("boot"), file("kernel"), file("worker"), file("storage")];
+    const entry = file("index");
+    const core = [entry, file("boot"), file("kernel"), file("worker"), file("storage")];
     const shared = file("shared");
     const model = file("events");
     const view = file("events-ui");
@@ -1212,12 +1213,12 @@ function city() {
     const modules = {
       "@pol-market/events": [model, shared],
       "@pol-view/events": [view, shared, css, manage],
-      "@pol-market/demos": [late, shared],
+      ...(retired ? {} : { "@pol-market/demos": [late, shared] }),
     };
     const stamp = (files: string[]) => Object.fromEntries(files.map((path) => [path, eventHash(path)]));
     const html = `<main id="app"></main><script type="application/json" id="boot-assets">${JSON.stringify({ release })}</script>`;
-    const publish = () => {
-      network.clear();
+    const publish = (keepPrevious = false) => {
+      if (!keepPrevious) network.clear();
       network.set("/", new Response(html, { headers: { "Content-Type": "text/html" } }));
       for (const path of [...core, ...Object.values(modules).flat()]) {
         network.set(path, path.endsWith(".css") ? new Response(path, { headers: { "Content-Type": "text/css" } }) : bootJs(path));
@@ -1277,6 +1278,7 @@ function city() {
       await dispatch("activate");
     };
     return {
+      entry,
       core,
       model,
       view,
@@ -1450,6 +1452,73 @@ test("a confirmed upgrade can still recover from a missing file without losing a
   expect(await b.navigate()).toBe(a.html);
   expect(await b.load(a.model)).toBe(a.model);
   expect(await b.message("failed")).toBe(false);
+});
+
+test("a direct file navigation does not spend a candidate's single trial", async () => {
+  const c = city();
+  const a = c.version("a");
+  a.publish();
+  await a.install();
+  await a.message("ready");
+  const b = c.version("b");
+  b.publish();
+  await b.install();
+  expect(await b.load(b.entry, true)).toBe(b.entry);
+  expect(await b.navigate()).toBe(b.html);
+});
+
+test("a lost boot entry recovers offline even when main never runs", async () => {
+  const c = city();
+  const a = c.version("a");
+  a.publish();
+  await a.install();
+  await a.message("ready");
+  const b = c.version("b");
+  b.publish();
+  await b.install();
+  await b.navigate();
+  await b.message("ready");
+  c.stored.delete(b.entry);
+  c.network.clear();
+  expect(await b.navigate()).toBe(a.html);
+  expect(await b.message("ready", eventIds, "a")).toBe(true);
+  expect(await b.navigate()).toBe(a.html);
+});
+
+test("a trial reconciles installs and removals made on the active version after staging", async () => {
+  const c = city();
+  const a = c.version("a");
+  a.publish();
+  await a.install();
+  await a.message("ready");
+  await a.message("install", ["@pol-market/demos"]);
+  const b = c.version("b");
+  b.publish(true);
+  await b.install();
+  expect(await b.message("install", eventIds, "a")).toBe(true);
+  expect(await b.message("uninstall", ["@pol-market/demos"], "a")).toBe(true);
+  c.network.delete(b.manage);
+  expect(await b.navigate()).toBe(a.html);
+  b.publish();
+  expect(await b.navigate()).toBe(b.html);
+  expect(c.stored.has(b.late)).toBe(false);
+  c.network.clear();
+  expect(await b.load(b.manage)).toBe(b.manage);
+});
+
+test("a retired module stays available on the old page without blocking new releases", async () => {
+  const c = city();
+  const a = c.version("a");
+  a.publish();
+  await a.install();
+  await a.message("ready");
+  await a.message("install", ["@pol-market/demos"]);
+  const b = c.version("b", true);
+  b.publish();
+  await b.install();
+  expect(await b.navigate()).toBe(b.html);
+  c.network.clear();
+  expect(await b.load(a.late)).toBe(a.late);
 });
 
 test("parallel navigations cannot both replace the working release before the first trial succeeds", async () => {

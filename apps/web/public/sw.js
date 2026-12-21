@@ -125,12 +125,23 @@ function required(version) {
   return new Set([...Object.keys(version.boot), ...paths(version, version.pins)]);
 }
 
+function inheritedPins(state, version) {
+  const pins = state.versions[state.current]?.pins ?? {};
+  return Object.fromEntries(Object.entries(pins).filter(([id]) => Object.hasOwn(version.modules, id)));
+}
+
+function collectUnused(state, garbage) {
+  for (const other of Object.values(state.versions)) {
+    for (const path of required(other)) garbage.delete(path);
+  }
+}
+
 async function stage() {
   const cache = await caches.open(KEPT);
   const res = await within(REFRESH_SHELL_MS, fetch(new Request("/", { cache: "reload" })));
   if (!RELEASE || !(await isSharedShell(res, RELEASE))) throw new Error("Mismatched release shell");
   const state = await catalog(cache);
-  const pins = state.versions[state.current]?.pins ?? {};
+  const pins = inheritedPins(state, manifest);
   const next = { ...manifest, pins, clients: [] };
   await ensure(cache, next, required(next));
   await cache.put(shell(RELEASE), res);
@@ -194,9 +205,7 @@ function command({ type, release, ids }, client) {
       if (type === "pol:uninstall") {
         for (const id of ids) delete version.pins[id];
         for (const path of paths(version, requested)) garbage.add(path);
-        for (const other of Object.values(state.versions)) {
-          for (const path of required(other)) garbage.delete(path);
-        }
+        collectUnused(state, garbage);
       } else {
         await ensure(cache, version, paths(version, requested));
         for (const id of ids) version.pins[id] ||= requested[id];
@@ -340,12 +349,30 @@ async function cachedPage(cache, state) {
     const next = await cache.match(shell(state.candidate), ANY);
     if (await isSharedShell(next, state.candidate)) {
       if (!state.current) return next;
-      const trial = await update((_cache, latest) => {
+      const trial = await update(async (store, latest, garbage) => {
         if (latest.candidate !== state.candidate || latest.tried) return false;
+        const candidate = latest.versions[latest.candidate];
+        for (const path of paths(candidate, candidate.pins)) garbage.add(path);
+        candidate.pins = inheritedPins(latest, candidate);
+        await ensure(store, candidate, required(candidate));
+        collectUnused(latest, garbage);
         latest.tried = true;
         return true;
-      });
+      }).catch(() => false);
       if (trial) return next;
+    }
+  }
+  if (state.previous && state.current) {
+    const current = state.versions[state.current];
+    const present = new Set((await cache.keys()).map((key) => new URL(key.url).pathname));
+    const missing = new Set(Object.keys(current.boot).filter((path) => !present.has(path)));
+    if (missing.size) {
+      try {
+        await ensure(cache, current, missing);
+      } catch {
+        await command({ type: "pol:failed", release: state.current }).catch(() => undefined);
+        return cache.match("/", ANY);
+      }
     }
   }
   const active = await cache.match("/", ANY);
@@ -361,10 +388,10 @@ async function cachedPage(cache, state) {
 async function page(event) {
   const cache = await caches.open(KEPT);
   const state = await catalog(cache);
-  const kept = await cachedPage(cache, state);
   const url = new URL(event.request.url);
+  const kept = isStaticAssetPath(url.pathname) ? undefined : await cachedPage(cache, state);
   const preview = url.pathname.startsWith("/@") || event.request.cache === "reload" || event.request.cache === "no-store";
-  if (kept && !isStaticAssetPath(url.pathname) && (!preview || state.candidate)) return kept;
+  if (kept && (!preview || state.candidate)) return kept;
   try {
     let res = await within(3000, fetch(event.request));
     if (res.ok && !isHtml(res) && !isStaticAssetPath(url.pathname)) {

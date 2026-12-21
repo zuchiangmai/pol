@@ -39,6 +39,22 @@ function catalogListing(name: string, extra: Partial<Listing> = {}): Listing {
   };
 }
 
+const shippedEntry = (name: string, isDefault: boolean): ShippedEntry => ({
+  name,
+  title: name,
+  summary: `${name} summary`,
+  version: "0.1.0",
+  category: "工具",
+  icon: "a-sheet",
+  color: "blue",
+  default: isDefault,
+  for: [],
+  desk: true,
+  cid: `cid-${name}`,
+  grants: {},
+  services: [],
+});
+
 function objectPlugin(name: string, onLoad?: () => void) {
   return {
     name,
@@ -1209,22 +1225,6 @@ test("opening /demos keeps post lazy without ZuPost extension, and wakes post/cl
   vi.stubGlobal("document", { documentElement: { dataset } });
   vi.stubGlobal("MutationObserver", FakeMutationObserver);
 
-  const shippedEntry = (name: string, isDefault: boolean): ShippedEntry => ({
-    name,
-    title: name,
-    summary: `${name} summary`,
-    version: "0.1.0",
-    category: "工具",
-    icon: "a-sheet",
-    color: "blue",
-    default: isDefault,
-    for: [],
-    desk: true,
-    cid: `cid-${name}`,
-    grants: {},
-    services: [],
-  });
-
   const demos = catalogListing("demos");
   const post = catalogListing("post");
   const panelInfo = cell({
@@ -1383,7 +1383,7 @@ test("zupost:ready respects disabled post in roster and mounts post/client once 
   expect(running.loader.store[`app-${post.id}-ui`]?.innerFiber).toBeDefined();
 });
 
-async function lifecyclePage(path = "/") {
+async function lifecyclePage(path = "/", shipped: readonly ShippedEntry[] = []) {
   const events = catalogListing("events");
   const companion = catalogListing("plaza", { fills: ["events"] });
   const panelInfo = cell({
@@ -1408,7 +1408,7 @@ async function lifecyclePage(path = "/") {
           source: "test",
           patches: [
             { op: "insert", row: { id: "ui-layout", name: "@pol/ui-layout/client" } },
-            { op: "insert", row: { id: "apps", name: "@pol/apps", config: { key: "pol.apps:testing" } } },
+            { op: "insert", row: { id: "apps", name: "@pol/apps", config: { key: "pol.apps:testing", shipped } } },
           ],
         },
       ],
@@ -1535,4 +1535,49 @@ test("cancel during native registration cannot resurrect a plugin or trigger a r
   expect(apps.installed(events.id)).toBeUndefined();
   expect(files.failed).not.toHaveBeenCalled();
   expect(evaluate).not.toHaveBeenCalled();
+});
+
+test("a page cannot advertise a different listing for its shipped factory", async () => {
+  const { events, apps, files } = await lifecyclePage("/", [shippedEntry("events", false)]);
+  await apps.install(events, CITY, {});
+  const incoming = { ...events, cid: "later", version: "2.0.0" };
+  await expect(apps.install(incoming, CITY, {})).rejects.toThrow(/release/i);
+  expect(apps.installed(events.id)?.version).toBe(events.version);
+  const code = '(require) => ({ name: "events", apply() {} })';
+  const external = { ...events, id: appId(THIRD, events.name), publisher: THIRD, code, cid: codeCid(code) };
+  await apps.install(external, CITY, {});
+  expect(apps.installed(external.id)?.listing).toEqual(external.cid);
+  expect(files.prefetch).toHaveBeenCalledOnce();
+});
+
+test("a synced install on an event detail waits for local registration after leaving the detail", async () => {
+  const { apps, files, companion, panelInfo, ctx } = await lifecyclePage("/events/picnic");
+  const choice = { on: true, at: 10, enabled: false, city: CITY, listing: companion.cid, grants: {} };
+  await apps.adopt({ [companion.id]: choice });
+  await apps.applyDefaults(CITY, [companion], new Set());
+  expect(files.prefetch).not.toHaveBeenCalled();
+  expect(apps.installed(companion.id)).toBeUndefined();
+  expect(apps.choices()[companion.id]).toEqual(choice);
+  const rerun = vi.fn(() => void apps.applyDefaults(CITY, [companion], new Set()));
+  ctx.on("apps/carried", rerun);
+  panelInfo.set({ activePanelId: "shell.home", app: null, path: "/" });
+  await vi.waitFor(() => expect(apps.installed(companion.id)?.enabled).toBe(false));
+  expect(rerun).toHaveBeenCalledOnce();
+  expect(files.prefetch).toHaveBeenCalledWith("plaza");
+});
+
+test("offline events leave missing companions pending and can mount them once available", async () => {
+  vi.stubGlobal("navigator", { onLine: false });
+  const { apps, events, companion, files, unrelated, panelInfo } = await lifecyclePage("/events/picnic");
+  await apps.applyDefaults(CITY, [events, companion], new Set([events.id, companion.id]));
+  files.prefetch.mockRejectedValue(new Error("not on device"));
+  panelInfo.set({ activePanelId: "events", app: events.id, path: "/events" });
+  await apps.activate(events.id);
+  await vi.waitFor(() => expect(files.prefetch).toHaveBeenCalledWith("plaza"));
+  expect(unrelated).not.toHaveBeenCalled();
+  expect(files.failed).not.toHaveBeenCalled();
+  expect(apps.modelOf(events.id)).toBeDefined();
+  files.prefetch.mockResolvedValue();
+  await apps.activate(events.id);
+  await vi.waitFor(() => expect(apps.modelOf(companion.id)).toBeDefined());
 });

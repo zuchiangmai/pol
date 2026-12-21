@@ -27,8 +27,10 @@ async function setup(shippedListings: readonly Listing[] = [data.NOTES]) {
   const installedApps = new Map<string, AppStatus>();
 
   ctx.provide("apps");
+  const removed = new Set<string>();
   ctx.set("apps", {
     list: () => [...installedApps.values()],
+    choices: () => Object.fromEntries([...removed].map((id) => [id, { on: false }])),
     shipped: () => [],
     catalog: () => ({ listings: shippedListings, defaults: new Set<string>(), catalogued: new Set<string>(), optional: new Map() }),
     retire: () => {},
@@ -36,6 +38,7 @@ async function setup(shippedListings: readonly Listing[] = [data.NOTES]) {
     applyDefaults: async () => {},
     installed: (id: string) => installedApps.get(id),
     install: async (l: Listing, city: string, grants: Readonly<Record<string, unknown>>, byDefault = false) => {
+      removed.delete(l.id);
       installedApps.set(l.id, {
         id: l.id,
         name: l.name,
@@ -59,6 +62,7 @@ async function setup(shippedListings: readonly Listing[] = [data.NOTES]) {
     },
     uninstall: async (id: string) => {
       installedApps.delete(id);
+      removed.add(id);
       ctx.emit("apps/changed");
     },
     setEnabled: async (id: string, on: boolean) => {
@@ -369,4 +373,12 @@ test("signed-out Workshop hides the city board and refuses its direct link", asy
   expect(await model.openForLink({ name: "board" })).toEqual({ status: "missing" });
   expect(await model.openForLink({ id: appId("pol", "board") })).toEqual({ status: "missing" });
   expect((await model.commands.install.run({ app: "board" })).ok).toBe(false);
+});
+
+test("a deep link cannot undo the user's explicit uninstall", async () => {
+  const { model, ctx, installedApps } = await setup();
+  await model.commands.install.run({ app: "notes" });
+  await ctx.apps.uninstall(data.NOTES.id);
+  expect((await model.openForLink({ name: "notes" })).status).toEqual("confirm");
+  expect(installedApps.size).toBe(0);
 });
