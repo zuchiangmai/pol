@@ -14,8 +14,8 @@ Legacy `@MM:SS #N` deck-bundled manuscripts are retired. `Replay` (synced `Slide
        pol-media-prep align --deck /workspace/work/deck/deck-manifest.json --transcript /workspace/work/transcript/transcript-cues.json --out /workspace/work/aligned.json
        ```
      - Propose `archive.createReplay` (passing `channel`, `slides`, `recording`, `flips`, `end`, and `expect: { slides, pages }`) or `archive.addDeck` + `archive.saveFlips` via `pol_propose_actions` so the owner creates or updates a pure `Replay`.
-2. **`Recap` only (`Speaker`, optional human `Editor`; never credit the city or assistant) or standalone `Article` (`Author`)**:
-   - Load `/opt/pol-agent/skills/press/SKILL.md` (or `.pol/bot-skills/press/SKILL.md` on a personal bot) and follow the unified **`press` (`references/domains/talk.md` + Sepia multi-pass engine)** standard (`body.workKind: "recap"` for talk/panel/transcript Recaps, `body.workKind: "article"` for original essays). Do not propose `archive.createReplay` unless the user also asked for a `Replay`.
+2. **`Recap` only (verified `Speaker` byline, confirmed editorial work in `contributor` metadata) or standalone `Article` (`Author`)**:
+   - Load `/opt/pol-agent/skills/press/SKILL.md` (or `.pol/bot-skills/press/SKILL.md` on a personal bot) and follow the linked steps for the requested operation (`body.workKind: "recap"` for talk/panel/transcript Recaps, `body.workKind: "article"` for original essays). Do not propose `archive.createReplay` unless the user also asked for a `Replay`.
    - For public events with a personal assistant, prefer `pol_event_materials` (`draft: { brief, language, subtitleLanguages, allowTranscriptOnly }`) so host audio repair and multimodal `reviewRecap` run automatically; slide-less audio sessions and transcript-only sessions produce standalone `Recap` works (`arc/article`, `kind: "recap"`) without requiring an `arc/deck`.
 3. **Both `Replay` and `Recap` requested**:
    - Propose `archive.createReplay` with aligned `flips` + `end` AND draft the standalone `Recap` independently.

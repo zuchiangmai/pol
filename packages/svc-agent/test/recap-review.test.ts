@@ -104,6 +104,25 @@ test("sends the writer bounded repair instructions for the headline, lead, list 
   ).rejects.toThrow(/resubmit.*speaker.*subtitle.*lead.*block 1.*prose.*block 2.*caption/i);
 });
 
+test("returns a specific repair when a heading turns a reference value into a baseline", async () => {
+  const heading = "Sleep rose from seven hours to nine";
+  const evidence = "Our reference is seven hours. The only night recorded lasted nine hours.";
+  await expect(
+    reviewRecap({
+      ...input,
+      draft: { ...draft, blocks: [{ kind: "heading", text: heading, level: 2 }] },
+      speech: [{ t: 0, d: 5000, sp: "1", text: evidence }],
+      callModel: async ({ messages }) => {
+        const data = JSON.parse(messages[1]?.content ?? "{}");
+        expect(data.article.blocks[0]).toMatchObject({ block: 1, text: heading });
+        expect(data.transcript).toContain(evidence);
+        expect(messages[0]?.content).toMatch(/reference value.*baseline/i);
+        return reply('{"verdict":"revise","issues":[{"block":1,"reason":"number"}]}');
+      },
+    }),
+  ).rejects.toThrow(/block 1.*reference.*measured/i);
+});
+
 test("maps chart evidence to its verified original page and reviews the delivery summary", async () => {
   const image = "data:image/png;base64,ZmFrZQ==";
   await reviewRecap({

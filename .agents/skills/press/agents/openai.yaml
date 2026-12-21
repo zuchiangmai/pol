@@ -1,4 +1,4 @@
 interface:
   display_name: "Press"
-  short_description: "Distill talks, recordings, slides, and research notes into human-calibrated illustrated articles"
-  default_prompt: "Use $press to distill my materials into a clear, empirical illustrated article with primary figures, verified numbers, and full de-AI structural calibration."
+  short_description: "Write and edit grounded articles with a separate Sepia pass"
+  default_prompt: "Use $press to turn my material into a clear article, complete both Sepia editing passes, and check it against the source."

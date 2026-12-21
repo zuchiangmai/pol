@@ -33,11 +33,50 @@ describe("writing skill", () => {
         stdio: "pipe",
       });
       const repoRoot = join(import.meta.dirname, "../../..");
+      const packed = (name: string) => readFileSync(join(cwd, "skills/press", name), "utf8");
+      const entry = packed("SKILL.md");
+      for (const source of ["archive-manuscript", "recording-materials", "garden-creator-site"]) {
+        const route = readFileSync(join(cwd, "skills", source, "SKILL.md"), "utf8");
+        expect(route).not.toMatch(/optional (?:named )?human .Editor/);
+        expect(route).toContain("contributor");
+      }
+      for (const [operation, expected] of [
+        ["Write or recreate", ["source", "angle", "write", "headline", "deai", "verify"]],
+        ["Revise supplied prose", ["deai", "verify"]],
+        ["Review", ["deai", "verify"]],
+        ["Translate", ["translate", "deai", "verify"]],
+      ] as const) {
+        const line = entry.split("\n").find((row) => row.startsWith("| " + operation + " |"));
+        const links = [...(line ?? "").matchAll(/\(actions\/press-([a-z]+)\/SKILL\.md\)/g)].map((m) => m[1]);
+        expect(links.slice(0, expected.length)).toEqual(expected);
+      }
+      const edit = packed("actions/press-deai/SKILL.md");
+      expect(entry).toContain("(actions/press-voice/SKILL.md)");
+      expect(packed("actions/press-voice/SKILL.md")).toContain("voices/notebooks.md");
+      expect(edit).toContain("../press-headline/SKILL.md");
+      expect(packed("actions/press-angle/SKILL.md")).toContain("../press-headline/SKILL.md");
+      expect(edit).toContain("discourse-pass.md");
+      expect(edit).toContain("languages/zh.md");
+      expect(edit).toContain("style-pass.md");
+      expect(edit).toContain("scan_tells.py --strict");
+      expect(packed("actions/press-verify/SKILL.md")).toContain("check.py");
+      expect(packed("actions/press-source/SKILL.md")).toContain("contributor");
+      expect(packed("references/domains/talk.md")).not.toMatch(/introduce .*? in the lead/i);
       expect(existsSync(join(cwd, "skills/illustrated-article"))).toBe(false);
       expect(existsSync(join(cwd, "skills/illustrated-writing"))).toBe(false);
       expect(existsSync(join(cwd, "skills/sepia"))).toBe(false);
       for (const rel of [
         "press/SKILL.md",
+        "press/actions/press-source/SKILL.md",
+        "press/actions/press-angle/SKILL.md",
+        "press/actions/press-voice/SKILL.md",
+        "press/actions/press-headline/SKILL.md",
+        "press/references/voices/notebooks.md",
+        "press/references/domains/experiment-notes.md",
+        "press/actions/press-write/SKILL.md",
+        "press/actions/press-deai/SKILL.md",
+        "press/actions/press-verify/SKILL.md",
+        "press/actions/press-translate/SKILL.md",
         "press/references/domains/talk.md",
         "press/references/domains/empirical.md",
         "press/references/languages/zh.md",
@@ -100,18 +139,9 @@ test("the staged writing router leads to practitioner Recaps and Articles withou
     expect(read(slug)).toContain("../press/SKILL.md");
   }
   const article = read("press");
-  expect(article).toContain("Make the phenomenon");
-  expect(article).toContain("Carry speaker attribution and offline venue strictly in the opening quote/lead");
-  expect(article).toContain("Credit only verified speakers");
-  expect(article).toContain("contributor");
-  expect(article).not.toContain("optional human Editor");
-  expect(article).toContain("Spoken-clear lab-notebook prose");
-  expect(article).toContain("Plain practitioner title & direct opening (zero TL;DR boxes)");
-  expect(article).toContain("ZERO visible captions on room photos");
-  expect(article).toContain("Two-stage Sepia structural & prose calibration");
-  expect(article).toContain("keep the images, sequence and credits");
-  expect(article).not.toContain("pol_event_materials");
-  expect(article).not.toContain("<= 14 Chinese");
+  expect(article).toContain("/opt/pol-agent/skills/press/SKILL.md");
+  expect(article).not.toMatch(/pol_event_materials|Make the phenomenon|optional human Editor/);
+  expect(read("editorial-review")).toContain("/opt/pol-agent/skills/press/SKILL.md");
   expect(read("event-recap")).not.toMatch(/Keep all substantive|1-4 sharp/);
   expect(read("event-recap")).toContain("Replay");
   expect(read("event-recap")).toContain("Recap");
@@ -124,18 +154,16 @@ test.each([
   { source: { ...event, reviewOnly: true }, language: "zh-Hans" },
 ])("staged drafts apply the unified practitioner style to $language", ({ source, language }) => {
   const brief = writingBrief(source, language, "new transcript");
-  expect(brief.match(/Make the phenomenon/g)).toHaveLength(1);
-  expect(brief).toContain("Spoken-clear lab-notebook prose");
-  expect(brief).toContain("plain numbered steps or compact comparison tables");
-  expect(brief).toContain("Two-stage Sepia structural & prose calibration");
-  expect(brief).toContain("direct informative title");
+  expect(brief.split("/opt/pol-agent/skills/press/SKILL.md")).toHaveLength(2);
+  expect(brief).not.toMatch(/\.\.\/|Make the phenomenon|editorial-review\/SKILL|SLOPSHAPE/);
+  expect(brief).toContain("article brief");
   expect(brief).toContain("body.subtitle");
   expect(brief).toContain("body.speakers");
   expect(brief).toContain("blocks[].alt");
   expect(brief).toContain("160 characters");
   expect(brief).toContain("body.lead");
   expect(brief).toContain("resubmit");
-  expect(brief).toContain("ZERO visible captions on room photos");
+  expect(brief).toContain("without a caption for room photos");
   expect(brief).toContain("Never generate");
   expect(brief).toContain("new transcript");
   expect(brief).not.toMatch(

@@ -1,0 +1,16 @@
+---
+name: press-headline
+description: Choose a title and section breaks for an original essay. Also use for a headline revision or an editorial review. Respect a locked title, structure or translation.
+---
+
+# Name what the piece has earned
+
+Before drafting, put the interesting claim in one private sentence. What would a reader have guessed, and what detail could change their mind? Follow that detail. A useful question survives even if nobody knows who held the event. Keep a working title disposable.
+
+After drafting, read the most revealing paragraph and the ending together. Write down what this particular article lets a reader notice, calculate, decide or dispute. Find the shortest natural way to name that in the reader's language. Try a plain subject, a finding with its conditions, or the source of a disagreement. Use the reference writer's habits when requested. An honest question works if the answer matters and the article pursues it.
+
+Read the title alone among links to other essays. If it merely counts or groups topics, try naming the one difficulty that would make you send the link to a friend. A claim about bias needs a comparison. What actually served as the benchmark? When the source leaves two explanations open, name the uncertainty and let the opening show why it matters.
+
+Try the body without headings. Keep a break where the reader needs a new distinction, a method or an objection. Name that turn plainly. If the sections could be shuffled without changing the argument, follow one thread further or cut the detour. A short essay can go without subheads. Preserve useful navigation in a reference work.
+
+Check the promise against the evidence and the ending once more. Keep title deliberations private. In review mode, identify the specific mismatch without rewriting the text.
