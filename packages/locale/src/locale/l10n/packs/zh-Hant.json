@@ -5385,7 +5385,6 @@
   "0ilmqgm7rpf": "有提示的晚數",
   "22aanaa9wpw": "{n, number} / {all, number}",
   "12b00b8fbhg": "睡眠和提示只統計最近 {n, number} 晚。",
-  "26uysknp5v4": "當前為平均值，點按圖表可查看某一時刻",
   "11ib6p0nvxd": "底色：超出範圍最久的時段",
   "1zcgzrdx9yi": "收起部分項目",
   "18a2gw38fr5": "顯示全部 {n, number} 項",
@@ -5537,7 +5536,8 @@
   "1tpt7f9o4my": "這次入住的最後一晚",
   "2b02v7v4391": "Eight Sleep 結果",
   "23jl0isw7vd": "評分和前一晚相同時，Eight Sleep 不會再發送。",
-  "1x1i8v9stca": "Eight Sleep 最多會晚 30 分鐘才更新。"
+  "1x1i8v9stca": "Eight Sleep 最多會晚 30 分鐘才更新。",
+  "1mm5cergszu": "當前為平均值，指向或點按圖表可查看某一時刻"
  },
  "health-desk": {
   "04d632azv6i": "{device} · {time}",

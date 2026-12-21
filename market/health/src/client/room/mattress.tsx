@@ -91,7 +91,7 @@ function Tile({
   return (
     <li>
       {pick ? (
-        <button type="button" className="h-air-b" aria-pressed={picked} onClick={pick}>
+        <button type="button" className="h-air-b" aria-expanded={picked} onClick={pick}>
           {inner}
         </button>
       ) : (

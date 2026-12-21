@@ -7454,9 +7454,6 @@
       "s": "Sleep and notes cover the last {n, number} nights."
     },
     {
-      "s": "Averages. Touch the chart to see a moment."
-    },
-    {
       "s": "Shaded: the longest time the air was out of range"
     },
     {
@@ -7914,6 +7911,9 @@
     },
     {
       "s": "Eight Sleep can take up to 30 minutes to notice a change."
+    },
+    {
+      "s": "Averages. Point at or touch the chart to see a moment."
     }
   ],
   "hall": [

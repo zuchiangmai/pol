@@ -95,8 +95,12 @@ export function Duration({ ms }: { ms: number }) {
     );
   return (
     <>
-      {h ? <>{parts(h, "hour")} </> : null}
-      {parts(total % 60, "minute")}
+      {h ? (
+        <>
+          <span className="h-dur">{parts(h, "hour")}</span>{" "}
+        </>
+      ) : null}
+      <span className="h-dur">{parts(total % 60, "minute")}</span>
     </>
   );
 }

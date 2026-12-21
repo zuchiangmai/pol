@@ -359,7 +359,11 @@ export function StayBody({
               />
               {lastNight(view) ? null : <FirstNight />}
             </>
-          ) : null}
+          ) : (
+            <p className="h-note" role="status">
+              {t("Loading…")}
+            </p>
+          )}
         </div>
       </div>
       {room.readings.length ? (
