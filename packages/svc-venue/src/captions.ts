@@ -68,7 +68,7 @@ export async function readCaptionSource(
     if (gap ? gapPatchIsOld(tr.at) : !wants(tr.body.lang)) continue;
     const bytes = await read(tr.body.file);
     const file = bytes && readTranslation(bytes);
-    if (target && (!file || bytes?.byteLength !== tr.body.size)) return;
+    if (target && (!file || bytes?.byteLength !== tr.body.size || translationLang(tr.body.lang) !== translationLang(file.lang))) return;
     if (!file) continue;
     if (!gap) loaded.set(tr.cid, file.segs);
     else
@@ -98,7 +98,7 @@ export async function readCaptionSource(
       if (!wants(track.lang)) continue;
       const bytes = await read(track.file);
       const file = bytes && readTranslation(bytes);
-      if (target && (!file || bytes?.byteLength !== track.size)) return;
+      if (target && (!file || bytes?.byteLength !== track.size || translationLang(track.lang) !== translationLang(file.lang))) return;
       if (file) apply(track.lang, file.segs, take.by, take.at);
     }
     for (const tr of tracks) {

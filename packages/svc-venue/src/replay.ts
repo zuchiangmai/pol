@@ -49,7 +49,6 @@ import {
   venueSourcesPublic,
 } from "./archive-editions.ts";
 import { isDeckHumanEdited, type VenueEngine, type VenueEngineOptions } from "./pipeline.ts";
-
 import { CaptionOffice, type CaptionSource, type ReplayTranslations } from "./translations.ts";
 
 declare module "cordis" {

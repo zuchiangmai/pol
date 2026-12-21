@@ -92,7 +92,7 @@ function unpaid(work: VenueWork, segs: readonly TranscriptSeg[], lang: string, l
     let before: number | undefined;
     do {
       const page = work.ledger.history(account, { task: work.task, before, limit: 100 });
-      if (page.items.some((r) => r.service === "venue" && r.state !== "void" && !reused.has(r.step))) return;
+      if (page.items.some((r) => r.service === "venue" && r.state !== "void" && (r.state !== "settled" || !reused.has(r.step)))) return;
       before = page.next;
     } while (before !== undefined);
   }

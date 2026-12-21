@@ -544,7 +544,10 @@ async function reconcilePublicTakes(
         const work = makeWork(`take-tr:${take.ref}:${segsHash}:${langCode}`);
         if (!work) return undefined;
         try {
-          const translated = alignReplayCaptions(pending, await opts.composer.translate(pending, langCode, { work }));
+          const translated = alignReplayCaptions(
+            pending,
+            await opts.composer.translate(pending, langCode, { work, allowed: () => !store.captionsManaged(cityDid) }),
+          );
           if (!translated) return undefined;
           for (const row of translated) {
             if (row.text.trim() !== "") kept.set(row.t, row.text.trim());
@@ -566,6 +569,7 @@ async function reconcilePublicTakes(
       }
 
       if (store.captionsManaged(cityDid)) {
+        if (targetLang === "zh-Hant" && !isComplete("zh-Hans") && targetLangs.includes("zh-Hans")) continue;
         opts.manageCaption?.(take.ref, targetLang, isComplete("zh-Hans"));
         continue;
       }

@@ -123,7 +123,7 @@ export interface VenueComposer {
   translate(
     segs: readonly TranscriptSeg[],
     targetLang: string,
-    opts?: CompositionOptions & { readonly article?: boolean },
+    opts?: CompositionOptions & { readonly article?: boolean; readonly allowed?: () => boolean },
   ): Promise<readonly TranslatedSeg[]>;
   alignSlides(
     photos: readonly CuratedVenuePhoto[],
@@ -533,6 +533,7 @@ export function createDefaultVenueComposer(hub?: CityServiceHub): VenueComposer 
         try {
           const out: TranslatedSeg[] = [];
           for (let i = 0; i < segs.length; i += CAPTION_BATCH_SIZE) {
+            if (opts.allowed && !opts.allowed()) return [];
             const batch = segs.slice(i, i + CAPTION_BATCH_SIZE);
             const ans = await venueChat(hub, opts.work, "translate", translationRequest(batch, targetLang, opts.terms, opts.article));
             const parsed = parseJsonObject(ans.text);
@@ -1774,7 +1775,10 @@ export class VenueEngine {
     const translations: { readonly lang: string; readonly file: string; readonly size: number; readonly blob: BlobRef }[] = [];
     for (const targetLang of targetLangs) {
       if (this.store.captionsManaged(cityDid)) break;
-      const trSegs = alignReplayCaptions(segs, await this.composer.translate(segs, targetLang, { terms, work }));
+      const trSegs = alignReplayCaptions(
+        segs,
+        await this.composer.translate(segs, targetLang, { terms, work, allowed: () => !this.store.captionsManaged(cityDid) }),
+      );
       if (revision !== this.calendarRevision && !this.canPublish(cityDid, win)) return defer();
       if (!trSegs) continue;
       const bytes = translationBytes({ lang: targetLang, segs: trSegs });
