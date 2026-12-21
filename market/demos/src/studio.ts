@@ -1012,7 +1012,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     )
       return;
     if (subscriptions.has(parent.job) && needsWatch(parent)) subscriptions.wakeJob(parent.job);
-    else void followJob(parent.job, parent);
+    else void followJob(parent.job, { parent });
   };
 
   const applyRemoteSnapshot = async (jobId: string, remote: RemoteAgentGetPayload, appendEvents: boolean): Promise<DemosTaskDetail> => {
@@ -1087,9 +1087,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   let syncImChannelsRef: () => Promise<void> = async () => {};
 
   const { needsWatch } = subscriptions;
-  const followJob = async (jobId: string, parent?: DemosTaskDetail): Promise<void> => {
+  const followJob = async (
+    jobId: string,
+    { parent, queued = false }: { parent?: DemosTaskDetail; queued?: boolean } = {},
+  ): Promise<void> => {
     if (disposed || !requireMember().ok || localState.getSnapshot().deletedJobs.has(jobId)) return;
-    if (subscriptions.has(jobId)) return subscriptions.wakeJob(jobId);
+    if (subscriptions.has(jobId)) return subscriptions.wakeJob(jobId, queued);
     try {
       await subscriptions.follow(
         jobId,
@@ -2097,7 +2100,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           ...(check === agentCheck ? { connection: "ready" } : {}),
           ...(activate() ? { activeJobId: job, activeBotId: botId } : {}),
         });
-        void followJob(job);
+        void followJob(job, { queued: started.state === "queued" });
       }
       return { ok: true, data: { job, bot: botId, state: started.state, mode: "agent", owner, scope: targetScope, role: resolvedRole } };
     } catch (err) {
@@ -2604,7 +2607,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         access.remember();
         if (resolveTargetTask(target.job) === target && res.state !== target.state) await upsertTask(accepted(target, res.state));
         if (res.state !== "queued" && needsWatch(res)) wakeActiveJob(target.job);
-        else void followJob(target.job);
+        else void followJob(target.job, { queued: res.state === "queued" });
       }
       return { ok: true, data: { sent: true, job: res.job, state: res.state } };
     } catch (err) {

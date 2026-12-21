@@ -47,7 +47,7 @@ export const isRunning = (task: { readonly state: string }) => task.state === "q
 
 interface Subscription {
   stop(): void;
-  wake(reconnect?: boolean): void;
+  wake(reason: "resume" | "queued" | "reconnect"): void;
 }
 
 export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.agent" | "clock" | "random" | "city">) {
@@ -68,7 +68,7 @@ export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.agent" | "clock" | "r
       let generation = 0;
       let detach: (() => void) | undefined;
       let waiting = false;
-      let refresh = false;
+      let refresh: "resume" | "queued" | undefined;
 
       const release = () => {
         generation++;
@@ -85,7 +85,7 @@ export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.agent" | "clock" | "r
       const connect = () => {
         release();
         waiting = false;
-        refresh = false;
+        refresh = undefined;
         const attempt = generation;
         const agent = ctx["svc.agent"];
         if (!agent) {
@@ -112,6 +112,8 @@ export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.agent" | "clock" | "r
             }
             if (events !== snapshot.events) snapshot = { ...snapshot, events };
           }
+          if (refresh === "queued" && snapshot.events.some((e) => Number(e.seq) > accepted && (e.kind === "user" || e.kind === "steer")))
+            refresh = "resume";
           try {
             await apply(snapshot, accepted);
           } catch (error) {
@@ -120,7 +122,7 @@ export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.agent" | "clock" | "r
           }
           if (generation !== attempt) return;
           failures = 0;
-          if (!needsWatch(snapshot)) return finish(snapshot);
+          if (!needsWatch(snapshot)) return refresh === "queued" ? connect() : finish(snapshot);
         };
         const end = (error?: unknown) => {
           if (generation !== attempt) return;
@@ -156,9 +158,9 @@ export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.agent" | "clock" | "r
       };
       active.set(job, {
         stop: () => finish(),
-        wake: (reconnect) => {
-          if (waiting || reconnect) connect();
-          else refresh = true;
+        wake: (reason) => {
+          if (waiting || reason === "reconnect") connect();
+          else if (refresh !== "queued") refresh = reason;
         },
       });
       connect();
@@ -169,13 +171,13 @@ export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.agent" | "clock" | "r
     follow,
     needsWatch,
     has: (job: string) => active.has(job),
-    wakeJob: (job: string) => active.get(job)?.wake(),
+    wakeJob: (job: string, queued: boolean) => active.get(job)?.wake(queued ? "queued" : "resume"),
     cancel,
     cancelAll: () => {
       for (const subscription of active.values()) subscription.stop();
     },
     wake: (reconnect = false) => {
-      for (const subscription of active.values()) subscription.wake(reconnect);
+      for (const subscription of active.values()) subscription.wake(reconnect ? "reconnect" : "resume");
     },
   };
 }

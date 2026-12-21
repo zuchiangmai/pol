@@ -377,7 +377,7 @@ test("opening a routine still revalidates the complete record", async () => {
   expect(first.closed).toBe(false);
 });
 
-test("a queued follow-up keeps the existing stream until its receipt arrives", async () => {
+test.each(["steer", "done"])("a queued follow-up survives %s arriving on the previous stream", async (firstEvent) => {
   const { model, active, stream, streams, say } = await setup();
   await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
   const first = await stream(0);
@@ -386,8 +386,23 @@ test("a queued follow-up keeps the existing stream until its receipt arrives", a
   expect((await model.commands.steer.run({ job: "1", text: "Read this" })).ok).toBe(true);
   expect(first.closed).toBe(false);
   expect(streams).toHaveLength(1);
-  await first.next({ ...frame, events: [{ ...user, seq: 2, kind: "steer" }] });
-  expect(active()?.events.map((event) => event.seq)).toEqual([1, 2]);
+  if (firstEvent === "done") {
+    model.wake?.();
+    await first.next({ ...frame, state: "done", text: "Ready", events: [reply] });
+    expect(first.closed).toBe(true);
+    expect(streams[1]?.after).toBe(2);
+    const next = await stream(1);
+    await next.next({ ...frame, events: [{ ...user, seq: 3 }] });
+    await next.next({ ...frame, state: "done", text: "New reply", events: [{ ...reply, data: '{"text":"New reply"}', seq: 4 }] });
+    expect(active()?.events.map((event) => event.seq)).toEqual([1, 2, 3, 4]);
+    expect(active()?.text).toBe("New reply");
+    expect(streams).toHaveLength(2);
+  } else {
+    await first.next({ ...frame, events: [{ ...user, seq: 2, kind: "steer" }] });
+    await first.next({ ...frame, state: "done", text: "Ready", events: [{ ...reply, seq: 3 }] });
+    expect(active()?.events.map((event) => event.seq)).toEqual([1, 2, 3]);
+    expect(streams).toHaveLength(1);
+  }
 });
 
 test("a delayed history response cannot restart a job completed by its stream", async () => {
