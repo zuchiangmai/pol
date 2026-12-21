@@ -6,6 +6,7 @@ import type { BoardState } from "../model.ts";
 import { Agents, Costs } from "./agents.tsx";
 import { Editorial } from "./editorial.tsx";
 import { Rules } from "./rules.tsx";
+import { Services } from "./services.tsx";
 import { type Commands, type Panel, waiting } from "./shared.tsx";
 import { TaskDetails, Work } from "./tasks.tsx";
 import "./board.css";
@@ -68,7 +69,8 @@ export function Board({
 }) {
   const { board } = state;
   const [localTab, setLocal] = useState("inbox");
-  const tab = selected ?? localTab;
+  const requested = selected ?? localTab;
+  const tab = requested === "services" && !board?.services?.length ? "inbox" : requested;
   const changeTab = selectTab ?? setLocal;
   const [id, open] = useState(() => new URLSearchParams(sub.split("?")[1] ?? "").get("task") ?? "");
   const [busy, setBusy] = useState(false);
@@ -124,6 +126,7 @@ export function Board({
     ["inbox", t("Decisions")],
     ["work", t("Work")],
     ["editorial", t("Editorial")],
+    ...(board?.services?.length ? [["services", t("Services")] as const] : []),
     ["rules", t("Rules")],
     ["agents", t("Agents")],
     ["costs", t("Costs")],
@@ -202,6 +205,8 @@ export function Board({
         <TaskDetails task={active} panel={panel} close={() => open("")} />
       ) : tab === "editorial" ? (
         <Editorial panel={panel} open={open} />
+      ) : tab === "services" ? (
+        <Services panel={panel} open={open} />
       ) : tab === "rules" ? (
         <Rules panel={panel} />
       ) : tab === "agents" ? (

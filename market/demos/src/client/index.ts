@@ -119,6 +119,7 @@ export function apply(ctx: Context): void {
     onDraftReview,
     cards: raw.cards,
     readDeck: raw.readDeck,
+    requests: { onWake: workWake.subscribe, serviceProgress: cmds.serviceProgress, unfollowService: cmds.unfollowService },
     work: {
       onWake: workWake.subscribe,
       skills: cmds.skills,

@@ -30,15 +30,11 @@ import {
   Materials,
   manuscriptTranslationFields,
   Reels,
-  readTranscript,
-  readTranslation,
   segsOfTokens,
-  stillTranslates,
   TAPE_FILE_TYPE,
   type TakeBody,
   Takes,
   type TranscriptSeg,
-  type TranslatedSeg,
   transcriptGaps,
   translationBytes,
   translationLang,
@@ -48,6 +44,7 @@ import type { MadeBlobs, Stat, Storage } from "@pol/host";
 import type { AiBudget } from "@pol/svc-kit";
 import { type BlobRef, Cid, decode, isHeldBack, resolvePath, type ValueMap } from "@pol/zu";
 import { cityArchiveWork, type VenueWork, venueAttempt } from "./billing.ts";
+import { captionHash, readCaptionSource, writeCaptions } from "./captions.ts";
 import { manuscriptToTraditionalChinese, toTraditionalChinese } from "./hant.ts";
 import { type CuratedVenuePhoto, isDeckHumanEdited, type VenueComposer, type VenueTranscriber } from "./pipeline.ts";
 import { alignReplayCaptions } from "./replay-quality.ts";
@@ -111,7 +108,7 @@ function cleanReplayTitle(raw: string): string {
   return s;
 }
 
-function orderedEditionLangs(rawLangs: readonly string[]): string[] {
+export function orderedEditionLangs(rawLangs: readonly string[]): string[] {
   const source = rawLangs.length > 0 ? rawLangs : DEFAULT_EDITION_LANGS;
   const normalized: string[] = [];
   const seen = new Set<string>();
@@ -343,6 +340,8 @@ function evenSlideFlips(pages: number, durationMs: number): { readonly t: number
 }
 
 export interface ReconcileArchiveEditionsOptions {
+  readonly captionsOnly?: boolean;
+  readonly manageCaption?: (ref: string, lang: string, hansReady: boolean) => void;
   readonly managedReplay?: (take: string) => boolean;
   readonly storage: Storage;
   readonly store: VenueStore;
@@ -382,6 +381,7 @@ export async function reconcileArchiveEditions(opts: ReconcileArchiveEditionsOpt
     });
 
   const publicTakes = await reconcilePublicTakes(opts, hidden, marksByKey, connectedEvents, targetLangs, makeWork);
+  if (opts.captionsOnly) return;
   await reconcilePublicRecaps(opts, hidden, marksByKey, targetLangs, makeWork);
   await reconcileEventSingleSlides(opts, publicTakes, hidden, marksByKey, connectedEvents, makeWork);
 }
@@ -442,45 +442,16 @@ async function reconcilePublicTakes(
     const venueCut = take.by === cityDid && take.key.startsWith("venue-take-");
     const eventVisible = () => !venueCut || opts.venueEventPublic(take.body.event);
     if (!eventVisible()) continue;
-    const segMap = new Map<number, TranscriptSeg>();
-    if (take.body.text) {
-      const textBytes = await opts.readBlobBytes(take.body.text.file);
-      if (!textBytes) continue;
-      const transcript = readTranscript(textBytes);
-      for (const s of transcript?.segs ?? []) {
-        if (s.text.trim() !== "") segMap.set(s.t, { t: s.t, d: s.d, sp: s.sp, text: s.text });
-      }
-    }
-
-    const extraTrs = trsByTake.get(take.ref) ?? [];
-    const loadedTrFiles = new Map<string, NonNullable<ReturnType<typeof readTranslation>>>();
-    const cityGapPatchSegs = new Map<number, TranslatedSeg>();
-    for (const tr of extraTrs) {
-      const bytes = await opts.readBlobBytes(tr.body.file);
-      if (!bytes) continue;
-      const parsed = readTranslation(bytes);
-      if (!parsed) continue;
-      loadedTrFiles.set(tr.cid, parsed);
-      if (tr.body.lang.trim() === "") {
-        if (venueCut && tr.by === cityDid && tr.at < take.at) continue;
-        for (const s of parsed.segs) {
-          if (s.text.trim() !== "" && !segMap.has(s.t)) {
-            segMap.set(s.t, { t: s.t, d: 2000, sp: "1", text: s.text });
-          }
-          if (tr.by === cityDid && s.text.trim() !== "") {
-            cityGapPatchSegs.set(s.t, { t: s.t, text: s.text });
-          }
-        }
-      }
-    }
-
+    const source = await readCaptionSource(cityDid, take, trsByTake.get(take.ref) ?? [], opts.readBlobBytes);
+    if (!source) continue;
+    const { segMap, cityGapPatchSegs } = source;
     const parts = [...(take.body.parts ?? [])].sort((a, b) => a.n - b.n || a.t0 - b.t0);
     const partsDur = parts.reduce((m, p) => Math.max(m, p.t0 + p.dur), 0);
     const durationMs = partsDur > 0 ? partsDur : Math.max(0, (take.body.end ?? take.body.start) - take.body.start);
     const takeHash32 = sha256Hex(take.ref).slice(0, 32);
 
     let currentSegs = [...segMap.values()].sort((a, b) => a.t - b.t);
-    if (parts.length > 0 && durationMs > 0) {
+    if (!opts.captionsOnly && parts.length > 0 && durationMs > 0) {
       const gaps = transcriptGaps(currentSegs, durationMs);
       const gapCheckHash = sha256Hex(JSON.stringify([take.cid, currentSegs.map((s) => s.t), parts.map((p) => p.file)]));
       if (gaps.length > 0 && store.getArchiveEdition(`take-gap:${take.ref}`, "")?.sourceHash !== gapCheckHash) {
@@ -553,57 +524,11 @@ async function reconcilePublicTakes(
     if (currentSegs.length === 0) continue;
     resolvedPublic.push({ record: take, eventRef, title, durationMs, segs: currentSegs });
 
-    interface LangState {
-      readonly lines: Map<number, { readonly text: string; readonly of: string; readonly byCity: boolean }>;
-    }
-    const byLang = new Map<string, LangState>();
-    const applyTrSegs = (code: string, segs: readonly TranslatedSeg[], byCity: boolean, atMs: number) => {
-      const state = byLang.get(code) ?? { lines: new Map() };
-      for (const s of segs) {
-        const srcLine = segMap.get(s.t);
-        if (!srcLine || s.text.trim() === "") continue;
-        if (!s.of && atMs < take.at) continue;
-        if (!stillTranslates(s.of, srcLine.text)) continue;
-        const prev = state.lines.get(s.t);
-        if (prev && !prev.byCity && byCity) continue;
-        state.lines.set(s.t, { text: s.text, of: s.of ?? srcLine.text, byCity });
-      }
-      if (state.lines.size > 0) byLang.set(code, state);
-    };
-
-    for (const embedded of take.body.translations ?? []) {
-      const bytes = await opts.readBlobBytes(embedded.file);
-      if (!bytes) continue;
-      const parsed = readTranslation(bytes);
-      if (!parsed) continue;
-      applyTrSegs(translationLang(embedded.lang), parsed.segs, take.by === cityDid, take.at);
-    }
-    for (const tr of extraTrs) {
-      if (tr.body.lang.trim() === "") continue;
-      const parsed = loadedTrFiles.get(tr.cid);
-      if (!parsed) continue;
-      applyTrSegs(translationLang(tr.body.lang), parsed.segs, tr.by === cityDid, tr.at);
-    }
-
-    const isComplete = (code: string): { readonly full: boolean; readonly humanFull: boolean } => {
-      const state = byLang.get(code);
-      if (!state) return { full: false, humanFull: false };
-      let humanAll = true;
-      for (const seg of currentSegs) {
-        const entry = state.lines.get(seg.t);
-        if (!entry || !stillTranslates(entry.of, seg.text)) return { full: false, humanFull: false };
-        if (entry.byCity) humanAll = false;
-      }
-      return { full: true, humanFull: humanAll };
-    };
-
-    const segsHash = sha256Hex(JSON.stringify(currentSegs.map((s) => [s.t, s.text])));
-    let zhHansMap: ReadonlyMap<number, string> | undefined;
-    if (isComplete("zh-Hans").full) {
-      const m = new Map<number, string>();
-      for (const [t, entry] of byLang.get("zh-Hans")?.lines ?? []) m.set(t, entry.text);
-      zhHansMap = m;
-    }
+    const byLang = await source.translations();
+    if (!byLang) continue;
+    const isComplete = (lang: string) => byLang.get(lang)?.size === currentSegs.length;
+    const segsHash = captionHash(currentSegs);
+    let zhHansMap: ReadonlyMap<number, string> | undefined = isComplete("zh-Hans") ? byLang.get("zh-Hans") : undefined;
 
     const translateIntoMap = async (langCode: string): Promise<ReadonlyMap<number, string> | undefined> => {
       if (!opts.canTranslateEditions) return undefined;
@@ -611,15 +536,18 @@ async function reconcilePublicTakes(
       const kept = new Map<number, string>();
       const pending: TranscriptSeg[] = [];
       for (const seg of currentSegs) {
-        const had = state?.lines.get(seg.t);
-        if (had && had.text.trim() !== "" && stillTranslates(had.of, seg.text)) kept.set(seg.t, had.text);
+        const had = state?.get(seg.t);
+        if (had) kept.set(seg.t, had);
         else pending.push(seg);
       }
       if (pending.length > 0) {
         const work = makeWork(`take-tr:${take.ref}:${segsHash}:${langCode}`);
         if (!work) return undefined;
         try {
-          const translated = alignReplayCaptions(pending, await opts.composer.translate(pending, langCode, { work }));
+          const translated = alignReplayCaptions(
+            pending,
+            await opts.composer.translate(pending, langCode, { work, allowed: () => !store.captionsManaged(cityDid) }),
+          );
           if (!translated) return undefined;
           for (const row of translated) {
             if (row.text.trim() !== "") kept.set(row.t, row.text.trim());
@@ -635,12 +563,16 @@ async function reconcilePublicTakes(
     };
 
     for (const targetLang of targetLangs) {
-      const status = isComplete(targetLang);
-      if (status.humanFull || status.full) {
-        if (status.full) store.saveArchiveEdition(`take:${take.ref}`, targetLang, segsHash, "", opts.now());
+      if (isComplete(targetLang)) {
+        store.saveArchiveEdition(`take:${take.ref}`, targetLang, segsHash, "", opts.now());
         continue;
       }
 
+      if (store.captionsManaged(cityDid)) {
+        if (targetLang === "zh-Hant" && !isComplete("zh-Hans") && targetLangs.includes("zh-Hans")) continue;
+        opts.manageCaption?.(take.ref, targetLang, isComplete("zh-Hans"));
+        continue;
+      }
       let lineMap: ReadonlyMap<number, string> | undefined;
       if (targetLang === "zh-Hant") {
         if (!zhHansMap) zhHansMap = await translateIntoMap("zh-Hans");
@@ -659,23 +591,7 @@ async function reconcilePublicTakes(
       if (!eventVisible()) break;
       if (!lineMap) continue;
 
-      const nowMs = opts.now();
-      const trSegs: TranslatedSeg[] = currentSegs.map((seg) => ({
-        t: seg.t,
-        text: lineMap.get(seg.t) ?? seg.text,
-        of: seg.text,
-      }));
-      const trBytes = translationBytes({ lang: targetLang, segs: trSegs });
-      const trCid = made.put(trBytes, nowMs);
-      const cidStr = trCid.toString();
-      await opts.putCityRecord(ArchiveTranslations.type, `${takeHash32}-${targetLang}`, {
-        take: take.ref,
-        lang: targetLang,
-        file: cidStr,
-        size: trBytes.byteLength,
-        blob: makeBlobRef(trCid, TAPE_FILE_TYPE, trBytes.byteLength),
-      });
-      store.saveArchiveEdition(`take:${take.ref}`, targetLang, segsHash, cidStr, nowMs);
+      await writeCaptions(opts, take.ref, targetLang, currentSegs, lineMap, segsHash);
     }
   }
 

@@ -12,6 +12,7 @@ import {
   next,
   owner,
   type Panel,
+  sources,
   status,
   target,
   titleOf,
@@ -26,16 +27,17 @@ function historyOf(lines: readonly string[]) {
     return { id: JSON.stringify([line, count]), line };
   });
 }
-function TaskCard({ task, panel, open }: { task: BoardTask; panel: Panel; open: () => void }) {
+export function TaskCard({ task, panel, open }: { task: BoardTask; panel: Panel; open: () => void }) {
   const { t, board } = panel;
+  const service = board.services?.find((s) => s.id === task.ruleId);
   return (
     <button type="button" className="cb-card" onClick={open}>
       <Badge t={t} value={task.status} />
       <strong>{task.title}</strong>
       <small>
-        {titleOf(board, task.ruleId)} · v{String(task.version)}
+        {titleOf(board, task.ruleId, t)} · {service ? task.stage : `v${task.version}`}
       </small>
-      <span className="cb-excerpt">{workflowReportBody(task.summary) || task.stage}</span>
+      <span className="cb-excerpt">{service ? t(task.summary) : workflowReportBody(task.summary) || task.stage}</span>
       <span className="cb-head">
         <span>{agentName(board, task.agentId)}</span>
         <strong>{money(task.spent)}</strong>
@@ -150,8 +152,10 @@ function Actions({ panel, task }: { task: BoardTask; panel: Panel }) {
 }
 export function TaskDetails({ panel, task, close }: { panel: Panel; task: BoardTask; close: () => void }) {
   const { board, t, go } = panel;
-  const material = board.materials.find((m) => m.id === task.materialId);
-  const room = board.rooms.find((r) => r.taskId === task.id && r.id === task.roomId) ?? board.rooms.find((r) => r.taskId === task.id);
+  const service = board.services?.find((s) => s.id === task.ruleId);
+  const material = !service && board.materials.find((m) => m.id === task.materialId);
+  const room =
+    !service && (board.rooms.find((r) => r.taskId === task.id && r.id === task.roomId) ?? board.rooms.find((r) => r.taskId === task.id));
   return (
     <div className="cb-stack">
       <div className="cb-head">
@@ -163,9 +167,9 @@ export function TaskDetails({ panel, task, close }: { panel: Panel; task: BoardT
       <article className="cb-panel">
         <h2>{task.title}</h2>
         <div className="cb-meta">
-          {titleOf(board, task.ruleId)} · v{String(task.version)} · {task.stage} · {owner(board, task.owner, t)} · {at(task.updatedAt)}
+          {titleOf(board, task.ruleId, t)} · v{String(task.version)} · {task.stage} · {owner(board, task.owner, t)} · {at(task.updatedAt)}
         </div>
-        {task.summary ? <div className="cb-evidence">{workflowReportBody(task.summary)}</div> : null}
+        {task.summary ? <div className="cb-evidence">{service ? t(task.summary) : workflowReportBody(task.summary)}</div> : null}
         <div className="cb-row">
           <Evidence go={go} href={task.href}>
             {t("Open Replay")}
@@ -206,7 +210,18 @@ export function TaskDetails({ panel, task, close }: { panel: Panel; task: BoardT
           ))}
         </section>
       ) : null}
-      {active(task) && !panel.readOnly ? (
+      {service && !panel.readOnly && (task.status === "running" || task.status === "queued") ? (
+        <fieldset disabled={panel.busy} key={String(task.revision)}>
+          <Confirm
+            title={t("Stop Task")}
+            warning
+            detail={<p>{t("Stop this task for everyone? Completed actions and charges will remain.")}</p>}
+            cancel={t("Cancel")}
+            action={() => void panel.run(() => panel.commands.cancelServiceTask({ ...target(task), confirmed: true }))}
+          />
+        </fieldset>
+      ) : null}
+      {!service && active(task) && !panel.readOnly ? (
         <section className="cb-panel">
           <Actions panel={panel} task={task} key={`${task.id}-${String(task.revision)}`} />
         </section>
@@ -215,14 +230,14 @@ export function TaskDetails({ panel, task, close }: { panel: Panel; task: BoardT
         <h3>{t("Activity")}</h3>
         <ol className="cb-history">
           {historyOf(task.history).map(({ id, line }) => (
-            <li key={id}>{line}</li>
+            <li key={id}>{service ? t(line) : line}</li>
           ))}
         </ol>
         <h3>
           {t("Costs")} · {money(task.spent)}
         </h3>
         <small>
-          {t("Reserved")} {money(task.held)} · {t("Unsettled")} {String(task.pending)}
+          {t("Reserved")} {money(task.held)} · {t("Unsettled")} {money(task.pending)}
         </small>
         {task.charges.map((c) => (
           <div key={c.job} className="cb-line">
@@ -313,7 +328,7 @@ export function Work({ panel, inbox, open, newRule }: { panel: Panel; inbox: boo
       <div className="cb-filters">
         <select aria-label={t("Rule")} value={rule} onChange={(e) => pickRule(e.target.value)}>
           <option value="">{t("All rules")}</option>
-          {board.rules.map((r) => (
+          {sources(board, t).map((r) => (
             <option value={r.id} key={r.id}>
               {r.name}
             </option>

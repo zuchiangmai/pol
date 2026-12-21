@@ -27,6 +27,7 @@ import {
   ruleInput,
   trial,
 } from "./rules.ts";
+import { CityServices, type ServiceDriver } from "./services.ts";
 import type { RegistryStore, Work } from "./store.ts";
 
 interface BoardPorts {
@@ -37,6 +38,7 @@ interface BoardPorts {
   roster: CityRoster;
   assigningEditor?: Pick<CityAssigningEditor, "manage" | "progress">;
   replay: ReplayWork;
+  services?: readonly ServiceDriver[];
   coordinators: () => string[];
   now: () => number;
   cityOpen?: () => boolean;
@@ -105,6 +107,7 @@ function publishSteps(rule: BoardRule, source: BoardAgent, pair: BoardAgent): St
   return stages;
 }
 export class CityBoard {
+  readonly services: CityServices;
   readonly ports: BoardPorts;
   readonly db: RegistryStore;
   readonly kernel: Kernel;
@@ -122,6 +125,7 @@ export class CityBoard {
     this.db = ports.store;
     check(ports.roster.city === ports.city);
     this.db.bindRoster(ports.roster);
+    this.services = new CityServices(ports);
     this.kernel = ports.kernel;
     this.agents = ports.agents;
     this.now = ports.now;
@@ -192,6 +196,7 @@ export class CityBoard {
       consent: !!this.binding(me),
       coordinators: this.ports.coordinators(),
       methods: this.db.all("method"),
+      services: this.services.snapshot(),
       agents: this.ports.roster.list().slice(0, 1000),
       rooms,
       rules,
@@ -220,6 +225,7 @@ export class CityBoard {
   private change(me: string, key: string, input: BoardAction) {
     const { action } = input;
     const id = input.id ?? "";
+    if (this.services.change(me, input)) return;
     if (action === "consent") {
       if (input.enabled === false) {
         this.db.drop("consent", me);
@@ -888,6 +894,7 @@ export class CityBoard {
       r = this.agents.submit({
         agentId: t.agentId,
         requestId: a.jobId,
+        practice: "report",
         prompt,
         budgetMicros: allowance,
         authorized: () => this.mayRun(w) && !!this.current(w) && this.db.get("work", t.id)?.task.status === "running",
@@ -963,6 +970,7 @@ export class CityBoard {
     w.completedWrite = write;
     this.closeRoom(w);
     this.save(w, write ? "Attachment verified" : "Report delivered");
+    if (match) for (const output of k.outputs) this.agents.acceptPractice?.(output.attemptId);
   }
   private async advance(w: Work) {
     const t = w.task;
@@ -1042,6 +1050,8 @@ export class CityBoard {
         this.refreshNeeded = true;
         return;
       }
+      await this.services.tick();
+      if (!this.active) return;
       if (!this.lastPurge || at - this.lastPurge >= 3600000) {
         this.db.purge(at - 30 * DAY);
         this.lastPurge = at;
@@ -1107,6 +1117,7 @@ export class CityBoard {
   close() {
     if (!this.active) return;
     this.active = false;
+    this.services.close();
     this.detach();
     this.kernel.close();
     this.db.close();

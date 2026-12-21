@@ -66,6 +66,7 @@ export interface DemosFace
   readonly cards?: DemosModel["cards"];
   readonly readDeck?: DemosModel["readDeck"];
   readonly sidebar?: { read(account: string): DockSize; write(account: string, size: DockSize | undefined): void };
+  readonly requests?: Pick<Commands, "serviceProgress" | "unfollowService"> & { readonly onWake?: (refresh: () => void) => () => void };
   readonly work?: Pick<
     Commands,
     "skills" | "dismissExample" | "saveSkill" | "removeSkill" | "shareSkill" | "workInbox" | "workDecision"

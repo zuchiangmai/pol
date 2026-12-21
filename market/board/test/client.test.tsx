@@ -49,6 +49,7 @@ test("work group opens on the right task and approval requires an explicit secon
 });
 test("a tested edit keeps the live version visible, separate and pausable", async () => {
   const { el, click, execute } = await draw();
+  expect(el.textContent).not.toContain("Services");
   await click("Rules");
   expect(el.textContent).toContain("Report only · $5");
   await click("Pause");
@@ -248,4 +249,144 @@ test("a missing workflow offers retry after the discovery window and recovers wi
   await act(async () => device.serve("workflow", async () => ({ board }) as never));
   expect(el.textContent).toContain("Session recording");
   expect(el.textContent).not.toContain("Try Again");
+});
+
+const subtitles = {
+  id: "translation",
+  name: "Replay subtitles",
+  agentId: "materials",
+  status: "draft",
+  revision: 2,
+  budgetMicros: 250000,
+  monthlyMicros: 1500000,
+  spent: 120000,
+  held: 20000,
+};
+
+test("public services save a draft, then require a separate confirmation for the displayed limits", async () => {
+  const { el, click, execute } = await draw("", false, {
+    ...board,
+    services: [subtitles],
+    agents: [...board.agents, { id: "inactive", name: "Inactive", duty: "Assist", status: "paused", revision: 1 }],
+  });
+  await click("Services");
+  await click("Enable", "summary");
+  expect(el.querySelector("details[open]")?.textContent).toContain("materials");
+  expect(el.querySelector("details[open]")?.textContent).toContain("$0.25");
+  expect(el.querySelector("details[open]")?.textContent).toContain("$1.50");
+  expect(execute).toHaveBeenCalledTimes(1);
+  await click("Enable");
+  expect(execute).toHaveBeenLastCalledWith({ action: "enableService", id: "translation", revision: 2, confirmed: true }, undefined);
+  await click("Edit");
+  expect(el.querySelector('option[value="assigning-editor"],option[value="inactive"]')).toBeNull();
+  expect(el.querySelector('option[value="pairing"]')).toBeTruthy();
+  expect(el.querySelector("summary")).toBeNull();
+  await click("Save Draft");
+  expect(execute).toHaveBeenLastCalledWith(
+    {
+      action: "saveService",
+      id: "translation",
+      revision: 2,
+      service: { agentId: "materials", budgetMicros: 250000, monthlyMicros: 1500000 },
+    },
+    undefined,
+  );
+});
+
+test("service work has its own cancel control and shares the cost and work filters", async () => {
+  const work = { ...task, roomId: "", ruleId: subtitles.id, status: "running", canRetry: true };
+  const { el, click, execute } = await draw("?task=job", false, {
+    ...board,
+    rooms: [],
+    services: [{ ...subtitles, status: "active" }],
+    tasks: [work],
+  });
+  expect(el.textContent).toContain("Replay subtitles");
+  expect(el.textContent).not.toContain("Retry");
+  await click("Stop Task", "summary");
+  expect(execute).toHaveBeenCalledTimes(1);
+  await click("Stop Task");
+  expect(execute).toHaveBeenLastCalledWith({ action: "cancelServiceTask", id: "job", revision: 4, confirmed: true }, undefined);
+  for (const tab of ["Work", "Costs"]) {
+    await click(tab);
+    expect(el.querySelector('option[value="translation"]')?.textContent).toBe("Replay subtitles");
+  }
+  await click("Services");
+  expect(el.textContent).toContain(work.title);
+  expect(el.textContent).toContain("$0.02");
+  expect(el.textContent).not.toContain("Save Draft");
+  await click("Pause");
+  expect(execute).toHaveBeenLastCalledWith({ action: "pauseService", id: "translation", revision: 2 }, undefined);
+});
+
+test("uncertain work is inspectable without repeating charges or accepting replay actions", async () => {
+  const source = {
+    ...board,
+    services: [{ ...subtitles, status: "paused" }],
+    tasks: [{ ...task, ruleId: subtitles.id, status: "needs_attention", canRetry: true }],
+  };
+  const { el, click } = await draw("?task=job", false, source);
+  expect(el.querySelector("fieldset")).toBeNull();
+  expect(el.textContent).toContain("180 tokens");
+  await click("Services");
+  expect(el.textContent).toContain("Resume");
+  expect(el.textContent).toContain("Revoke");
+  expect(el.textContent).not.toContain("Save Draft");
+});
+
+test("closed cities hide all service controls", async () => {
+  const { el, click } = await draw("", true, { ...board, services: [subtitles] });
+  await click("Services");
+  expect(el.textContent).toContain(subtitles.name);
+  expect(el.querySelector("fieldset,form,summary")).toBeNull();
+});
+
+test("services start with an explicit active agent selection and respect both spending limits", async () => {
+  const { el, click, execute } = await draw("", false, {
+    ...board,
+    services: [{ ...subtitles, agentId: "", status: "unconfigured", budgetMicros: 0, monthlyMicros: 0, revision: 0 }],
+  });
+  await click("Services");
+  await click("Set Up");
+  const form = el.querySelector("form");
+  const agent = form?.querySelector("select");
+  const budget = form?.querySelector<HTMLInputElement>('input[name="budget"]');
+  const monthly = form?.querySelector<HTMLInputElement>('input[name="monthly"]');
+  if (!form || !agent || !budget || !monthly) throw new Error("Expected the service editor.");
+  expect(agent.value).toBe("");
+  expect(form.checkValidity()).toBe(false);
+  agent.value = "pairing";
+  budget.value = "0.0000239";
+  budget.dispatchEvent(new Event("input", { bubbles: true }));
+  expect(budget.validity.customError).toBe(true);
+  budget.value = "0.000023";
+  budget.dispatchEvent(new Event("input", { bubbles: true }));
+  expect(budget.validity.customError).toBe(false);
+  monthly.value = "0.8";
+  await click("Save Draft");
+  expect(execute).toHaveBeenLastCalledWith(
+    { action: "saveService", id: "translation", revision: 0, service: { agentId: "pairing", budgetMicros: 23, monthlyMicros: 800000 } },
+    undefined,
+  );
+});
+
+test("a paused service offers resume and revoke only for the current service revision", async () => {
+  const { click, execute } = await draw("", false, { ...board, services: [{ ...subtitles, status: "paused" }] });
+  await click("Services");
+  await click("Resume", "summary");
+  expect(execute).toHaveBeenCalledTimes(1);
+  await click("Resume");
+  expect(execute).toHaveBeenLastCalledWith({ action: "resumeService", id: "translation", revision: 2, confirmed: true }, undefined);
+  await click("Revoke", "summary");
+  expect(execute).toHaveBeenCalledTimes(2);
+  await click("Revoke");
+  expect(execute).toHaveBeenLastCalledWith({ action: "revokeService", id: "translation", revision: 2, confirmed: true }, undefined);
+});
+
+test("an unavailable agent cannot resume a paused service", async () => {
+  const { el, click } = await draw("", false, { ...board, services: [{ ...subtitles, agentId: "former", status: "paused" }] });
+  await click("Services");
+  expect(el.textContent).toContain("This agent is unavailable.");
+  expect(el.textContent).not.toContain("Resume");
+  expect(el.textContent).toContain("Revoke");
 });

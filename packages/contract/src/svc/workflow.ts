@@ -78,7 +78,13 @@ const task = record({
   canRetry: bool,
 });
 const editorial = record({ event: str, title: str, href: str, owner: str, replay: str, assignment: str, updatedAt: int, canOpen: bool });
-const board = record({
+const limits = { agentId: str, budgetMicros: int, monthlyMicros: int };
+const settings = record(limits);
+const offer = record({ id: str, name: str, agent: str });
+const serviceInfo = record({ id: str, name: str, revision: int, status: str, ...limits, spent: int, held: int });
+const receipt = record({ id: str, service: str, status: str, href: str, language: str, updatedAt: int, job: str });
+const serviceInput = { service: str, href: str, language: str };
+const baseBoard = record({
   city: str,
   me: str,
   primary: str,
@@ -92,6 +98,7 @@ const board = record({
   materials: list(material),
   editorial: list(editorial),
 });
+const board = { ...baseBoard, fields: { ...baseBoard.fields, services: list(serviceInfo) } };
 const ret = record({ board });
 export const description = service({
   $type: "svc",
@@ -99,6 +106,18 @@ export const description = service({
   name: "workflow",
   doc: "City services managed by coordinators.",
   calls: {
+    directory: { doc: "List active city services.", args: record({}), ret: record({ services: list(offer) }) },
+    commission: {
+      doc: "Request city work on a public resource.",
+      args: record({ requestId: str, ...serviceInput }),
+      ret: record({ receipt }),
+    },
+    progress: {
+      doc: "Read your own city service receipts.",
+      args: { type: "map", fields: { id: str, job: str } },
+      ret: record({ receipts: list(receipt) }),
+    },
+    withdraw: { doc: "Stop following your own request.", args: record({ id: str }), ret: record({ receipt }) },
     snapshot: { doc: "Read the current city board.", args: { type: "map", fields: {} }, ret },
     act: {
       doc: "Apply a revision-checked board action as this coordinator.",
@@ -116,6 +135,7 @@ export const description = service({
           checks: str,
           exception: str,
           rule: input,
+          service: settings,
           materialId: str,
           text: str,
           enabled: bool,
@@ -127,6 +147,9 @@ export const description = service({
     },
   },
 });
+export type BoardService = FieldValue<typeof serviceInfo>;
+export type ServiceReceipt = FieldValue<typeof receipt>;
+export type ServiceRequest = Args<typeof description, "commission">;
 export type BoardEditorial = FieldValue<typeof editorial>;
 export type BoardSnapshot = FieldValue<typeof board>;
 export type Method = FieldValue<typeof method>;

@@ -1,5 +1,5 @@
 import { type ActionOutcome, cityWorkStatus } from "@pol/app-kit";
-import type { BoardAgent, BoardRule, BoardSnapshot, BoardTask } from "@pol/contract/svc/workflow";
+import type { BoardAgent, BoardRule, BoardService, BoardSnapshot, BoardTask } from "@pol/contract/svc/workflow";
 import type { BoundCommands } from "@pol/ui/helpers";
 import type { ReactNode } from "react";
 import type { BoardCommands } from "../commands.ts";
@@ -29,9 +29,7 @@ export function Badge({ t, value }: { t: T; value: string }) {
 }
 export function money(micros: number | bigint) {
   const x = Number(micros) / 1_000_000;
-  return new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: x > 0 && x < 0.01 ? 6 : 2 }).format(
-    x,
-  );
+  return new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 6 }).format(x);
 }
 export function at(value: number | bigint) {
   return Number(value) > 0
@@ -41,14 +39,21 @@ export function at(value: number | bigint) {
 export function next(rule: BoardRule) {
   return Number(rule.nextAt) > 0 ? workflowScheduleTime(Number(rule.nextAt), rule.timeZone, undefined) : "—";
 }
-export function target(item: BoardAgent | BoardTask | BoardRule) {
+export function target(item: BoardAgent | BoardTask | BoardRule | BoardService) {
   return { id: item.id, revision: Number(item.revision) };
 }
 export function agentName(b: BoardSnapshot, id: string) {
   return b.agents.find((a) => a.id === id)?.name ?? id;
 }
-export function titleOf(b: BoardSnapshot, id: string) {
-  return b.rules.find((r) => r.id === id)?.name ?? id;
+export function serviceName(service: BoardService, t: T) {
+  return service.name === "Replay subtitles" ? t("Replay subtitles") : service.name;
+}
+export function sources(board: BoardSnapshot, t: T) {
+  return [...board.rules, ...(board.services ?? []).map((service) => ({ ...service, name: serviceName(service, t) }))];
+}
+export function titleOf(b: BoardSnapshot, id: string, t: T) {
+  const service = b.services?.find((s) => s.id === id);
+  return service ? serviceName(service, t) : (b.rules.find((r) => r.id === id)?.name ?? id);
 }
 export function owner(b: BoardSnapshot, did: string, t: T) {
   return did === b.me ? t("You") : did.length > 20 ? `${did.slice(0, 10)}…${did.slice(-7)}` : did;

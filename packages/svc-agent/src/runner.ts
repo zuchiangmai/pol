@@ -113,6 +113,7 @@ import {
   normalizePolPiProviderId,
 } from "./pi-models.ts";
 import { PluginAgentTool } from "./plugin-tools.ts";
+import { ordinarySkills, personalPractice } from "./practice.ts";
 import { readHostBlob } from "./record-scope.ts";
 import { canAccessJob, isPersonalBotOwner, requirePersonalBotOwner, resolveJobOwner } from "./roles.ts";
 import { parseToolArgs, routineReview } from "./routine-schedule.ts";
@@ -338,6 +339,7 @@ interface TurnComputerLease {
 }
 
 interface ResourceLease {
+  practice?: ReturnType<typeof personalPractice>;
   delegation?: ReturnType<typeof selectedAssistants>;
   backgroundSeq?: number;
   readonly ready: ReturnType<typeof latch>;
@@ -1315,6 +1317,7 @@ export class AgentRunner {
       publicReads: Boolean(this.publicReads(job)?.length),
       direct: Boolean(this.directBotJob(job.asker, job)),
       recall: this.canUseChatMemory(job),
+      practice: !!this.active.get(job.id)?.practice && this.canUseChatMemory(job),
       pending: source?.approvalWake?.toolName,
       returning: !!source?.delegation,
       coordinator: this.isCoordinator(job.asker),
@@ -1363,6 +1366,7 @@ export class AgentRunner {
       !this.store.hasBackgroundOrigin(job.id) &&
       !this.jobInputs.bound(job.id)
         ? {
+            ...(ownerTurn.practice ? { onPractice: ownerTurn.practice.propose } : {}),
             ...(ownerTurn.delegation?.length ? { collaborators: ownerTurn.delegation } : {}),
             onBackground: async (batch) => {
               signal?.throwIfAborted();
@@ -2263,6 +2267,7 @@ export class AgentRunner {
           ? activeTurn?.source.context?.projectContext
           : undefined;
       const isolated = !privateCall && (await this.delivery.isolated(this.harness, job));
+      if (isolated && activeTurn) delete activeTurn.practice;
       const allowPersonalMemory =
         !privateCall &&
         job !== undefined &&
@@ -2271,6 +2276,7 @@ export class AgentRunner {
         !isolated &&
         !this.store.hasBackgroundOrigin(job.id);
       if (allowPersonalMemory && job?.bot) {
+        activeTurn?.practice?.observe(req.messages);
         await this.pruneEndedMemoriesForJob(job, activeTurn);
       }
       const computeTurnSuffix = (): string => {
@@ -2317,6 +2323,7 @@ export class AgentRunner {
           ". Resolve these app mentions by ID using the available plugin tools. Keep all tool calls in this conversation. A selection does not grant access or approve a write. If a capability is unavailable, ask the owner before using a different app."
         : "";
       const ephemeralSuffix =
+        (allowPersonalMemory ? (activeTurn?.practice?.reference ?? "") : "") +
         applicationSuffix +
         collaboration +
         interactionSuffix +
@@ -3432,8 +3439,7 @@ export class AgentRunner {
         publicReads: Boolean(this.publicReads(job)?.length),
         ...(job.bot && this.canUseChatMemory(job)
           ? {
-              skills: this.store
-                .listBotSkillFiles(this.city, job.owner, job.bot)
+              skills: ordinarySkills(this.store, { city: this.city, owner: job.owner, bot: job.bot })
                 .slice(0, 32)
                 .map((skill) => `${skill.name}: ${skill.description.slice(0, 240)}`),
             }
@@ -5316,6 +5322,8 @@ export class AgentRunner {
       text: answer,
     });
 
+    if (activeTurn.practice && this.canUseChatMemory(postCkptJob, activeTurn) && !this.jobInputs.bound(job.id))
+      activeTurn.practice.finish(at, finalText);
     delivery.updateInbox(postCkptJob, at, item.bgTriggers);
 
     const lastCkptSeq = postCkptJob.checkpoints.at(-1)?.seq;
@@ -5478,6 +5486,16 @@ export class AgentRunner {
       await this.notifyComplete(job, { state: "done", text: review.reply, deliverables: job.deliverables });
       return;
     }
+    if (
+      this.canUseChatMemory(job, activeTurn) &&
+      !taskInputs?.bound &&
+      !item.delegation &&
+      !item.approvalWake &&
+      !item.context?.collaborators &&
+      !item.context?.projectContext &&
+      !item.context?.interactionContext
+    )
+      activeTurn.practice = personalPractice(this.store, job, item.prompt);
     let changedMaterials: string | undefined;
     if (taskInputs && !item.approvalWake) {
       if (job.queuedRoutine && !job.submittedEventSeq && !item.hadSteer) item.directOwnerTurn ??= taskInputs.directOwnerTurn;

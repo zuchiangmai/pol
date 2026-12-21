@@ -145,6 +145,7 @@ interface DemosPermissionCardTurn {
 export type DemosHomeTurn =
   | DemosUserTurn
   | CollaborationTurn
+  | { readonly kind: "service"; readonly id: string; readonly ticket: string; readonly seq: number; readonly at: number }
   | DemosRoutineTurn
   | DemosAskCardTurn
   | DemosRoutineCardTurn
@@ -477,6 +478,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
   const collaborations = new Set<string>();
   const peerCalls = new Map<string, Record<string, unknown>>();
   const background = new Map<string, { callId: string; request: Record<string, unknown>; waiting: CollaborationTurn }>();
+  const tickets = new Set<string>();
   const returned = new Set<CollaborationTurn>();
   const transcript = () => (returned.size ? turns.filter((turn) => turn.kind !== "collaboration" || !returned.has(turn)) : turns);
   const groups = new Map<string, readonly QuestionStep[]>();
@@ -821,6 +823,26 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
           : isPlainRecord(resVal)
             ? resVal
             : undefined;
+      if (tool === "archive_translate" || tool === "pol_archive_translate") {
+        const receipt = parsedRes?.receipt;
+        if (
+          detail.scope === "self" &&
+          !latest &&
+          turns.some((turn) => turn.kind === "user" && !turn.isSteer) &&
+          !payload?.isError &&
+          !payload?.error &&
+          callId &&
+          isPlainRecord(receipt) &&
+          receipt.job === detail.job &&
+          typeof receipt.id === "string" &&
+          /^[a-f0-9]{64}$/.test(receipt.id) &&
+          !tickets.has(receipt.id)
+        ) {
+          tickets.add(receipt.id);
+          turns.push({ kind: "service", id: `receipt-${receipt.id}`, ticket: receipt.id, seq: ev.seq, at: ev.at });
+        }
+        continue;
+      }
       const resRec = parsedRes;
       if (tool === "subagents") {
         if (payload?.isError === true || payload?.error || !callId || !resRec) continue;

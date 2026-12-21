@@ -93,15 +93,19 @@ export function venueAttempt(work: VenueWork | undefined, purpose: string, step:
   };
 }
 
+export function chatStep(purpose: string, request: RoutedChatRequest) {
+  return createHash("sha256")
+    .update(JSON.stringify([purpose, request]))
+    .digest("hex");
+}
+
 export async function venueChat(
   hub: CityServiceHub,
   work: VenueWork,
   purpose: "translate" | "align_slides" | "deck_article" | "summary" | "judge_break" | "align_events",
   request: RoutedChatRequest,
 ): Promise<{ text: string }> {
-  const step = createHash("sha256")
-    .update(JSON.stringify([purpose, request]))
-    .digest("hex");
+  const step = chatStep(purpose, request);
   const previous = work.store.getChatAnswer(work.task, step);
   if (previous !== undefined) return { text: previous };
   const { text, cut } = await hub.chat({ ...request, billing: venueAttempt(work, purpose, step) });

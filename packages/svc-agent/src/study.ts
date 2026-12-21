@@ -237,6 +237,14 @@ export class StudyStore {
     return { projects, state: { book, evidence } };
   }
 
+  reviewRevision({ city, owner, bot }: Scope) {
+    const row = this.db
+      .prepare("select revision,json_extract(state,'$.book.enabled') enabled from agent_studies where city=? and owner_did=? and bot_id=?")
+      .get(city, owner, bot);
+    if (!row) return "";
+    if (row.enabled === 1) return String(row.revision);
+  }
+
   setReview(scope: Scope, enabled: boolean, now: number) {
     const prior = this.read(scope);
     const state: StudyState = prior.state

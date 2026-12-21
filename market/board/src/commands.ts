@@ -7,8 +7,8 @@ export interface BoardOps {
   execute(action?: BoardAction, requestId?: string, cityId?: string): Promise<ActionOutcome<Result>>;
 }
 const target = {
-  id: s.doc(s.text(200), "Agent, rule or task ID from the board"),
-  revision: s.doc(s.int(), "Current revision of the selected agent, rule or task"),
+  id: s.doc(s.text(200), "Agent, service, rule or task ID from the board"),
+  revision: s.doc(s.int(), "Current revision of the selected agent, service, rule or task"),
 };
 const ref = s.object(target);
 const confirmation = s.doc(s.boolean(), "Confirm the reviewed change");
@@ -53,7 +53,7 @@ export function boardCommands(ops: BoardOps) {
   return defineCommands(
     {
       snapshot: {
-        doc: "Read current work, agents, rules, decisions and costs.",
+        doc: "Read current work, agents, services, rules, decisions and costs.",
         effect: "read",
         args: s.object({ cityId: s.doc(s.text(128), "DID of the current city") }),
         ret,
@@ -88,6 +88,26 @@ export function boardCommands(ops: BoardOps) {
       pauseAgent: write("pauseAgent", "Pause work assigned to an agent.", ref),
       resumeAgent: write("resumeAgent", "Resume work assigned to a paused agent.", ref, true),
       revokeAgent: write("revokeAgent", "Revoke an agent's authorization to run.", confirmed, true),
+      saveService: write(
+        "saveService",
+        "Save a city service draft without starting work.",
+        s.object({
+          ...target,
+          service: s.doc(
+            s.object({
+              agentId: s.doc(s.text(200), "Active city agent ID"),
+              budgetMicros: s.doc(s.int(), "Limit per task in millionths of a US dollar"),
+              monthlyMicros: s.doc(s.int(), "Monthly limit in millionths of a US dollar"),
+            }),
+            "Active city agent and per-task and monthly spending limits for this draft",
+          ),
+        }),
+      ),
+      enableService: write("enableService", "Approve the reviewed city service and spending limits.", confirmed, true),
+      pauseService: write("pauseService", "Pause the current city service.", ref),
+      resumeService: write("resumeService", "Resume the reviewed city service.", confirmed, true),
+      revokeService: write("revokeService", "Revoke permission for this city service.", confirmed, true),
+      cancelServiceTask: write("cancelServiceTask", "Stop this city service task for everyone.", confirmed, true),
       save: write(
         "save",
         "Create a rule or revise an existing rule.",
