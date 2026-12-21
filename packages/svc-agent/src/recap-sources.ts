@@ -1058,7 +1058,7 @@ async function prepareSession(
     checked
       ? draftOmissions(decodedSegs, checked, bytes)
       : undefined;
-  const audio = unverifiedGaps ? undefined : recording.audio;
+  const audio = unverifiedGaps && checked?.gaps.length === unverifiedGaps.length ? undefined : recording.audio;
   if (!lines?.length && !recording.audio) return;
   if (
     draft &&

@@ -317,6 +317,11 @@ test("only short, isolated anonymous omissions in substantial speech qualify for
   const omit = (input: typeof lines) => draftOmissions(input, checkRecapSpeech(input, 440_000), transcriptBytes({ segs: input }));
   const draft = lines.with(10, marker);
   expect(omit(draft)).toEqual([{ startMs: 40_000, endMs: 44_000 }]);
+  const overlap = draft.with(9, cue(36_000, 4300, "Overlap"));
+  expect(omit(overlap)).toEqual([{ startMs: 40_300, endMs: 44_000 }]);
+  expect(omit(overlap.with(10, { ...marker, d: 250 }))).toBeUndefined();
+  expect(omit(overlap.with(10, { ...marker, sp: "2" }))).toBeUndefined();
+  expect(omit(overlap.with(10, { ...marker, t: 38_900 }))).toBeUndefined();
   for (const symbol of ["🎶", "~~~", "[music]", "【音乐】", "（掌声）", "［音乐］"]) {
     expect(omit(draft.with(9, cue(36_000, 3800, symbol)))).toBeUndefined();
     expect(omit(draft.with(11, cue(44_000, 3800, symbol)))).toBeUndefined();

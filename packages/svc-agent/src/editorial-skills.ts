@@ -34,7 +34,7 @@ export function editorialInstructions(audio: boolean, language?: string) {
     pressEntry,
     emphasis,
     audio
-      ? "Read the prepared /workspace/inputs/recording.txt through the final line. Reuse it without retranscribing the session."
+      ? "Read the prepared /workspace/inputs/recording.txt through the final line. Reuse it without retranscribing the session. Skip unverifiedGaps in session.json. Never infer or quote missing words."
       : "Read the supplied transcript through the closing discussion. Skip unverifiedGaps in session.json. Never infer or quote missing words or repeat the entire transcription.",
     "Use only this event. Keep confirmed speaker credits in body.speakers and editorial contributions in contributor metadata. Set body.lead once and body.subtitle only if useful (up to 160 characters). Keep timeLabel for exact quotes. Keep production notes and gaps in the private summary.",
     eventPictures,

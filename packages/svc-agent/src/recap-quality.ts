@@ -104,7 +104,8 @@ export function checkRecapSpeech(input: readonly TranscriptSeg[], durationMs?: n
 }
 
 export function draftOmissions(input: readonly TranscriptSeg[], checked: ReturnType<typeof checkRecapSpeech>, bytes: Uint8Array) {
-  const { usable, gaps } = checked;
+  const { usable } = checked;
+  const gaps = checked.gaps.filter((g) => g.endMs - g.startMs <= 5000);
   if (!gaps.length || usable.length + gaps.length !== input.length) return;
   try {
     const raw = asArray(asObject(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)))?.segs);
@@ -119,7 +120,7 @@ export function draftOmissions(input: readonly TranscriptSeg[], checked: ReturnT
   let covered = 0;
   for (const [i, line] of lines.entries()) {
     const gap = gaps[index];
-    if (!gap || line.t !== gap.startMs) {
+    if (!gap || Math.max(covered, line.t) !== gap.startMs || line.text.trim() !== "…") {
       if (!/[\p{L}\p{N}]/u.test(line.text.normalize("NFKC").replace(/\[[^\]]*\]|【[^】]*】|\([^)]*\)|<[^>]*>/gu, ""))) return;
       speechMs += Math.max(0, line.t + line.d - Math.max(covered, line.t));
       covered = Math.max(covered, line.t + line.d);
@@ -128,16 +129,15 @@ export function draftOmissions(input: readonly TranscriptSeg[], checked: ReturnT
     const next = lines[i + 1];
     if (
       line.sp !== "" ||
-      line.text.trim() !== "…" ||
       !Number.isSafeInteger(line.t) ||
       !Number.isSafeInteger(line.d) ||
       line.d <= 0 ||
       line.t + line.d > gap.endMs ||
       !covered ||
-      line.t < covered ||
+      line.t + line.d <= gap.startMs ||
       !next ||
       next.t !== gap.endMs ||
-      next.t - covered > 5000
+      next.t - Math.min(covered, line.t) > 5000
     )
       return;
     omittedMs += gap.endMs - gap.startMs;

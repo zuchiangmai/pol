@@ -1685,7 +1685,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         const raw = !source.audio && source.transcript ? await readAuthorizedHostBlob(ctx, source.transcript) : undefined;
         const checked = raw && checkRecapSpeech(decodeStoredTranscriptSegs(raw) ?? [], source.durationMs);
         const segs = checked?.usable ?? recapCaptions(ctx.attachments ?? attachments, ctx.jobId);
-        const { archiveUrl, context } = recapSession(
+        const { archiveUrl, context, unverifiedGaps } = recapSession(
           ctx.citySite,
           (ctx.attachments ?? attachments).readFile(ctx.jobId, "inputs/session.json"),
           source,
@@ -1699,7 +1699,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           () => attempts,
           archiveUrl,
           blobs,
-          source.reviewOnly && source.recording && source.durationMs ? checked?.gaps : undefined,
+          source.reviewOnly && source.recording && source.durationMs ? (checked?.gaps ?? unverifiedGaps) : undefined,
         );
         const bound = { ...edition, title };
         const request = personalArticle(ctx.store?.recapTrigger(ctx.jobId));
@@ -2535,7 +2535,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         if (active) return active;
         const prepare = async () => {
           const raw = source.transcript ? await readAuthorizedHostBlob(ctx, source.transcript) : undefined;
-          await prepareRecapRecording(source, activeAttachments, ctx.jobId, transcribe, raw ? readTranscript(raw)?.segs : undefined);
+          await prepareRecapRecording(source, activeAttachments, ctx.jobId, transcribe, raw ? readTranscript(raw)?.segs : undefined, raw);
           const result = recordingFile(activeAttachments, ctx.jobId);
           if (!result) throw new Error("No speech was found in this recording.");
           await stageBinaryToWorkspace(ctx, result.file.path, result.file.bytes);
