@@ -81,7 +81,20 @@ async function checkPage(origin: string, headers: boolean): Promise<void> {
   if (!/<script/i.test(html)) fail(`${origin}/: no <script> in the page`);
   ok("page 200");
   await expectStatus(`${origin}/settings`, 200);
-  await expectStatus(`${origin}/@smoke-check`, 404);
+  const missing = `${origin}/@smoke-check`;
+  await waitFor(
+    `${missing}: expected 404 after the static fallback`,
+    async () => {
+      const res = await get(missing);
+      if (res.status === 404) return true;
+      if (res.status === 200) {
+        const body = await res.text();
+        if (body.includes("<title>Polis</title>") && !body.includes('property="og:type"')) return false;
+      }
+      return fail(`${missing}: ${res.status}, expected 404`);
+    },
+    HEAD_FILES_WAIT_MS,
+  );
   ok("a path of the app answers with the page, and a missing path answers 404");
   const sw = await expectStatus(`${origin}/sw.js`, 200);
   const precache = await expectStatus(`${origin}/precache.json`, 200);
