@@ -27,6 +27,7 @@ export * from "./ogg.ts";
 export * from "./pipeline.ts";
 export * from "./reconcile.ts";
 export * from "./store.ts";
+export type { ReplayTranslations, TranslationItem } from "./translations.ts";
 
 export const name = "venue";
 export const inject = ["records", "blobs", "cities", "quota"];
@@ -100,6 +101,7 @@ export function startVenueDaemon(ctx: Context, config: LiveFields<VenueConfig>, 
 
   const options: VenueEngineOptions = {
     managedReplay: (take) => board.owns(take),
+    manageCaption: (...args) => board.translations.offer(...args),
     storage,
     made: ctx.records.madeBlobs("venue-blobs"),
     readBlob: async (cid) => {

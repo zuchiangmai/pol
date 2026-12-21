@@ -50,9 +50,11 @@ import {
 } from "./archive-editions.ts";
 import { isDeckHumanEdited, type VenueEngine, type VenueEngineOptions } from "./pipeline.ts";
 
+import { CaptionOffice, type CaptionSource, type ReplayTranslations } from "./translations.ts";
+
 declare module "cordis" {
   interface Context {
-    venueBoard: ReplayWork;
+    venueBoard: ReplayWork & { readonly translations: ReplayTranslations };
   }
 }
 
@@ -62,6 +64,7 @@ interface Candidate {
   source: Source;
   slides: Slide[];
   patches: ActiveRecord<ArchiveTranslation>[];
+  tracks: ActiveRecord<ArchiveTranslation>[];
   version: string;
   at: number;
   conflict: boolean;
@@ -126,6 +129,7 @@ function inventory(opts: VenueEngineOptions, view: CityView, gaps?: PublicReplay
       .map((f) => [f.key, f.body]),
   );
   const tr = selectRecords(storage, city, ArchiveTranslations.type, (v): v is ArchiveTranslation => ArchiveTranslations.fits(v));
+  const tracks = groupBy(tr, (p) => p.body.take);
   const cityPatches = groupBy(
     tr.filter((r) => r.by === city && !r.body.lang.trim()),
     (p) => p.body.take,
@@ -176,6 +180,7 @@ function inventory(opts: VenueEngineOptions, view: CityView, gaps?: PublicReplay
       source,
       slides,
       patches,
+      tracks: tracks.get(take.ref) ?? [],
       version,
       at,
       conflict,
@@ -313,6 +318,7 @@ async function inspect(opts: VenueEngineOptions, row: Candidate) {
 }
 
 export class VenueBoard implements ReplayWork {
+  readonly translations: CaptionOffice;
   private readonly ctx: Context;
   private readonly options: VenueEngineOptions;
   private readonly engine: VenueEngine;
@@ -323,6 +329,20 @@ export class VenueBoard implements ReplayWork {
     this.ctx = ctx;
     this.options = options;
     this.engine = engine;
+    this.translations = new CaptionOffice(
+      engine,
+      options,
+      () => !this.closed && readLive(options.enabled) && this.ctx.cities.card()?.closed === undefined,
+      () => {
+        const rows = new Map<string, CaptionSource>();
+        for (const [id, row] of this.current()) {
+          const aliases = [sha256Hex(row.source.synthItemRef)];
+          if (row.deck && !row.locked) aliases.unshift(sha256Hex(row.deck.ref));
+          rows.set(id, { take: row.source.take, tracks: row.tracks, title: row.source.title, aliases });
+        }
+        return rows;
+      },
+    );
     ctx.effect(
       () => () => {
         this.closed = true;
