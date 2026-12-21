@@ -30,7 +30,7 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
 import { HostAttachmentStore } from "../src/deck-audio.ts";
-import { editorialEvents, primaryEditor } from "../src/event-editors.ts";
+import { editorialBatch, editorialEvents, primaryEditor } from "../src/event-editors.ts";
 import { eventMaterials, nextRecap, recapStillPublic } from "../src/recap-sources.ts";
 import type { AgentChatRequest, AgentCompleter } from "../src/runner.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
@@ -174,12 +174,19 @@ test("city editorial accepts a specific trusted, slide-free take and rechecks pu
   };
   await put(CITY, citySigner, "tape/take", "venue-take-1", take);
   const opts = { city: CITY, storage, now: now(), is, history: [], manual: false, review: true, since: end - 1, delay: 0 };
-  const [row] = await editorialEvents(opts);
+  const read = vi.spyOn(storage, "holders");
+  const batch = await editorialBatch(opts);
+  const row = batch?.events[0];
   expect(row?.items).toMatchObject([{ ready: true, reviewOnly: false, decks: 0, recordingRef: `${CITY}~venue-take-1` }]);
   const selection = row?.items[0]?.session;
-  expect(selection).toBeTruthy();
+  if (!batch || !selection) throw new Error("Expected a city assignment");
+  const prepared = await batch.prepare(event, selection, []);
+  expect(await batch.prepare(`${HOST}~elsewhere`, selection, [])).toBeUndefined();
+  expect(await batch.prepare(event, selection, [{ id: selection, state: "done" }])).toBeUndefined();
+  expect(read.mock.calls.filter(([query]) => query?.type === "arc/*")).toHaveLength(1);
   const request = { ...opts, event, selection, cityEditorial: true };
   const answer = await nextRecap(request);
+  expect(prepared).toEqual(answer);
   expect(answer?.source).toMatchObject({ event, id: selection, transcript: tr.cid, from: [`${CITY}~venue-take-1`] });
   expect(await nextRecap({ ...opts, personalRule: "*" })).toBeUndefined();
   expect(await nextRecap({ ...request, event: undefined })).toBeUndefined();
@@ -192,6 +199,7 @@ test("city editorial accepts a specific trusted, slide-free take and rechecks pu
     parts: take.parts.map((part) => ({ ...part, file: Cid.of(RAW, lateAudio).toString(), size: lateAudio.length })),
   };
   await put(CITY, citySigner, "tape/take", "venue-take-1", lateTake);
+  expect(await batch.prepare(event, selection, [])).toBeUndefined();
   const delayed = (await editorialEvents({ ...opts, now: now() }))[0]?.items[0];
   expect(delayed).toMatchObject({ ready: false, status: "missing_files" });
   expect(await nextRecap({ ...request, selection: delayed?.session, now: now() })).toBeUndefined();
@@ -912,6 +920,39 @@ test("an image-only title page supports the same fact review without appearing i
   vi.spyOn(store, "getJob").mockReturnValue({ ...current, uses: [] });
   await run(["Alex"], pass, [], [2]);
   expect(calls).toBe(8);
+});
+
+test("a private draft prepares the selected session once and rejects a withdrawn recording", async () => {
+  const { HOST, hostSigner, put, event, opts } = await setupPrivateWorkshop();
+  const read = vi.spyOn(opts.storage, "holders");
+  const { prepare, items } = await eventMaterials(opts, { event, privateDraft: true });
+  if (!prepare) throw new Error("Expected a private draft");
+  const draft = await prepare(true);
+  expect(draft?.source.id).toBe(items[0]?.session);
+  expect(draft?.source.audio).toBeUndefined();
+  expect(read.mock.calls.filter(([query]) => query?.type === "arc/*")).toHaveLength(1);
+  await put(HOST, hostSigner, "arc/mark", `${HOST}~lesson`, { to: "mine" });
+  expect(await prepare(true)).toBeUndefined();
+});
+
+test("a personal assistant starts the selected private article from Archive through Pi", async () => {
+  const { HOST, CITY, event, runner, chat, store } = await setupPrivateWorkshop();
+  const href = `/archive/e/${createHash("sha256").update(event).digest("hex")}`;
+  const base = { model: "writing", tokens: 10, cut: false };
+  const call = (name: string, args: object) => ({
+    ...base,
+    text: "",
+    calls: [{ id: name, type: "function" as const, function: { name, arguments: JSON.stringify(args) } }],
+  });
+  chat
+    .mockResolvedValueOnce(call("tool_search", { query: "event_materials" }))
+    .mockResolvedValueOnce(call("event_materials", { event: href, draft: { brief: "Write a Recap.", language: "en" } }))
+    .mockResolvedValue({ ...base, text: "Read the workshop." });
+  runner.start(HOST, { bot: "pol", ask: "Start a private Recap.", plugins: ["archive", "post"], uses: ["records", "blobs", "vision"] });
+  await runner.drain();
+  const history = store.recapHistory(CITY, HOST);
+  expect(history).toHaveLength(1);
+  expect(history[0]?.from).toContain(`${HOST}~lesson`);
 });
 
 test("a waiting draft binds to one Archive snapshot and never falls through to another recording", async () => {

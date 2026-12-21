@@ -43,8 +43,10 @@ import {
   turnsForDeck,
   v02FromHeld,
 } from "@pol/app-kit";
+import { CITY_CARD_TYPE } from "@pol/contract/city";
 import type { Storage } from "@pol/host";
 import type { Who } from "@pol/svc-kit";
+import { SEAT_STEP_TYPES } from "@pol/zu";
 import { createStorageCityReader, loadFoldedCityView } from "./city-reader.ts";
 import { decodeStoredTranscriptSegs, parseTextTranscriptToFile } from "./deck-audio.ts";
 import { checkRecapSpeech, draftOmissions } from "./recap-quality.ts";
@@ -140,6 +142,9 @@ const watchedTypes = [
   "v02/link",
   "city/role",
   "city/card",
+  CITY_CARD_TYPE,
+  "city/invite",
+  ...SEAT_STEP_TYPES,
 ];
 export function recapVersion(storage: Storage, city: string): string {
   return watchedTypes.map((type) => storage.catalog.version(city, type)).join(",");
@@ -357,6 +362,16 @@ function recordedTurns(take: Take | undefined, deck: Item<Slides>, key: string, 
   const file = deck.body.files[0]?.cid;
   const turns = turnsForDeck(take?.body.turns, file, (ref) => here(ref) === key);
   return turns?.deck || (file && turns?.src === file) || allowLabel ? turns : undefined;
+}
+
+function missingFiles({ storage, cityEditorial }: ScanOptions, recording: Recording, deck: Item<Slides>) {
+  return (
+    (cityEditorial && recording.recordingParts.some((part) => !hasStoredBlob(storage, part.cid))) ||
+    deck.body.files.some((f) => !hasStoredBlob(storage, f.cid, f.size)) ||
+    (recording.parts
+      ? recording.parts.some((p) => !hasStoredBlob(storage, p.cid))
+      : !!recording.audio && !hasStoredBlob(storage, recording.audio.cid, recording.audio.size))
+  );
 }
 
 const MAX_SESSION_PHOTOS = 36;
@@ -743,12 +758,7 @@ export async function recapCandidates(opts: ScanOptions, filter: Search = {}, ph
         recordings.length <= 1 && sessions.length <= 1 ? event : undefined,
       );
       const draftable = canDraft(article, filter.privateDraft);
-      const missingMedia =
-        (opts.cityEditorial && recording.recordingParts.some((part) => !hasStoredBlob(storage, part.cid))) ||
-        deck.body.files.some((f) => !hasStoredBlob(storage, f.cid, f.size)) ||
-        (recording.parts
-          ? recording.parts.some((p) => !hasStoredBlob(storage, p.cid))
-          : !!recording.audio && !hasStoredBlob(storage, recording.audio.cid, recording.audio.size));
+      const missingMedia = missingFiles(opts, recording, deck);
       const reviewOnly = !trusted(deck) || !trusted({ by: recording.ref.split("~")[0] ?? "" }) || attached.some((p) => !trusted(p));
       const needsConfirmation =
         !url && !deck.body.files.length && deckRef === recording.ref && !recording.recordingParts.length && !filter.allowTranscriptOnly;
@@ -851,10 +861,21 @@ export async function recapCandidates(opts: ScanOptions, filter: Search = {}, ph
                 : "missing_slides",
       });
   }
-  return { version, candidates, held, office, here, ref, items, events, view };
+  const snapshot = { version, candidates, held, office, here, ref, items, events, view };
+  const prepare = async (
+    event: string,
+    selection: string,
+    history: RecapOptions["history"],
+    articleOnly = false,
+  ): Promise<RecapInput | undefined> => {
+    if (!selection || !event || version !== recapVersion(storage, city)) return;
+    return draftFrom(snapshot, { ...opts, event, selection, history, articleOnly, privateDraft: filter.privateDraft === true });
+  };
+  return { ...snapshot, prepare };
 }
 
 type SourceReader = Pick<RecapOptions, "city" | "storage" | "now" | "is">;
+export type PrepareArticle = (articleOnly: boolean) => Promise<RecapInput | undefined>;
 
 export async function eventMaterials(
   opts: SourceReader,
@@ -865,9 +886,15 @@ export async function eventMaterials(
     (!filter.recording || recording === filter.recording) && (!filter.deck || deck === filter.deck);
   const items = snapshot?.items.filter((item) => matches(item.recordingRef, item.deckRef)) ?? [];
   const page = { ...paginateEventItems(items, 12, undefined), total: items.length };
-  if (!filter.stage || !snapshot) return { ...page, staged: undefined };
+  const selected = items.length === 1 && items[0]?.ready ? items[0] : undefined;
+  const session = selected?.session;
+  const prepare: PrepareArticle | undefined =
+    filter.privateDraft && selected && session && snapshot
+      ? (articleOnly) => snapshot.prepare(selected.ref, session, [], articleOnly)
+      : undefined;
+  if (!filter.stage || !snapshot) return { ...page, staged: undefined, prepare };
   const candidates = snapshot.candidates.filter((item) => matches(item.recording.ref, item.deckRef));
-  return { ...page, staged: await stageEventMaterialsForChat(opts, { ...snapshot, candidates }) };
+  return { ...page, prepare, staged: await stageEventMaterialsForChat(opts, { ...snapshot, candidates }) };
 }
 
 export async function recapStillPublic(
@@ -930,21 +957,18 @@ export async function nextRecap(
   if (input.cityEditorial && (!input.event || (!input.selection && !waiting) || (previous && input.event !== previous.event))) return;
   if (waiting && ((input.event && waiting.event !== input.event) || (previous && waiting.event !== previous.event))) return;
   const opts = input.cityEditorial ? { ...input, review: true } : input;
-  const { manual } = opts;
-  const automatic = opts.cityEditorial || opts.personalRule;
-  const privateDraft = !!(opts.privateDraft && manual && opts.review && !automatic);
   const snapshot = await recapCandidates(
     opts,
     {
       event: waiting?.event ?? previous?.event ?? opts.event,
-      privateDraft,
+      privateDraft: opts.privateDraft === true,
       includeEmpty: !!refresh,
       allowTranscriptOnly: !!refresh?.allowTranscriptOnly,
     },
     previous || opts.selection || opts.review || waiting ? "current" : "schedule",
   );
   if (!snapshot || snapshot.version !== recapVersion(opts.storage, opts.city)) return;
-  const { version, candidates, items } = snapshot;
+  const { version, items } = snapshot;
   let selection = opts.selection;
   if (waiting) {
     const row = uniqueSession(items, waiting);
@@ -954,23 +978,37 @@ export async function nextRecap(
     if (waiting.failedAudio && previous?.id === row.session) return waiting;
     selection = row.session;
   }
+  const draft = await draftFrom(snapshot, { ...opts, selection }, waiting ? undefined : previous);
+  if (draft) return draft;
+  if (previous && !waiting && refresh?.waitOnMissing && recapVersion(opts.storage, opts.city) === version) {
+    const row = uniqueSession(items, { ...recapReferences(previous), status: "missing_files" });
+    return row && pendingMaterials(row);
+  }
+  return;
+}
+
+async function draftFrom(snapshot: SessionSnapshot, opts: RecapOptions, previous?: RecapSource): Promise<RecapInput | undefined> {
+  const { version, candidates } = snapshot;
+  const { manual, selection } = opts;
+  const automatic = opts.cityEditorial || opts.personalRule;
+  const privateDraft = !!(opts.privateDraft && manual && opts.review && !automatic);
   let deckFailure: Error | undefined;
   for (const candidate of candidates) {
     const { id, recording, deckRef } = candidate;
     if (
-      !waiting &&
       previous &&
       id !== previous.id &&
       (recording.ref !== previous.from[0] ||
         (deckRef !== previous.from[1] && (previous.presentation || previous.pictures.some((p) => p.slide))))
     )
       continue;
-    if (selection && id !== selection) continue;
+    if ((selection && id !== selection) || (opts.event && opts.event !== candidate.event)) continue;
     if (candidate.url || !canDraft(candidate.article, privateDraft)) continue;
     if (automatic && (candidate.reviewOnly || !recording.recordingParts.length)) continue;
     if (opts.personalRule && !manual && !candidate.deck.body.files.length) continue;
     const past = opts.history.filter((h) => h.id === id);
     if (past.length && (!manual || past.some((h) => h.state !== "failed" && h.state !== "stopped"))) continue;
+    if (selection && missingFiles(opts, recording, candidate.deck)) continue;
     const session = await prepareSession(opts, snapshot, candidate, opts, (error) => {
       deckFailure = error;
     });
@@ -988,14 +1026,10 @@ export async function nextRecap(
     };
   }
   if (deckFailure) throw deckFailure;
-  if (previous && !waiting && refresh?.waitOnMissing && recapVersion(opts.storage, opts.city) === version) {
-    const row = uniqueSession(items, { ...recapReferences(previous), status: "missing_files" });
-    return row && pendingMaterials(row);
-  }
   return;
 }
 
-type SessionSnapshot = NonNullable<Awaited<ReturnType<typeof recapCandidates>>>;
+type SessionSnapshot = Omit<NonNullable<Awaited<ReturnType<typeof recapCandidates>>>, "prepare">;
 
 async function prepareSession(
   { storage, city }: SourceReader,

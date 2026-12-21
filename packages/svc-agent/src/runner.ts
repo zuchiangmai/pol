@@ -1632,7 +1632,7 @@ export class AgentRunner {
         const current = live && this.store.recapsForChat(live, id)[0];
         return visible && current && this.store.maxEventSeq(id) === seq ? status : current;
       },
-      onArticle: async (selection, request) => {
+      onArticle: async (selection, request, prepare) => {
         const storage = this.storage;
         const bot = job.bot;
         const allowed = () => {
@@ -1649,25 +1649,10 @@ export class AgentRunner {
         };
         if (!storage || !bot || !allowed()) throw new SvcFailure("deny", "Check access to your personal assistant.");
         const waitingFor = typeof selection === "string" ? undefined : selection;
-        const latest =
-          typeof selection === "string"
-            ? await nextRecap({
-                city: this.city,
-                storage,
-                now: this.now(),
-                manual: true,
-                review: true,
-                privateDraft: true,
-                articleOnly: !request.subtitleLanguages.length,
-                selection,
-                history: [],
-                delay: 0,
-                since: 0,
-                ...(this.isFn ? { is: this.isFn } : {}),
-              })
-            : undefined;
-        if (!allowed() || (!waitingFor && (!latest || recapVersion(storage, this.city) !== latest.version)))
-          throw new SvcFailure("bad", "The event materials changed. Check them again.");
+        const latest = waitingFor ? undefined : await prepare?.(!request.subtitleLanguages.length);
+        const current = () =>
+          allowed() && (!!waitingFor || (latest?.source.id === selection && recapVersion(storage, this.city) === latest.version));
+        if (!current()) throw new SvcFailure("bad", "The event materials changed. Check them again.");
         if (latest && !latest.source.recording && !request.allowTranscriptOnly)
           throw new SvcFailure("bad", "Only a transcript is available. Ask whether to write from text without audio verification.");
         const { brief, ...article } = request;
@@ -1683,6 +1668,7 @@ export class AgentRunner {
           : fallbackConvId !== undefined && this.harness
             ? (await this.harness.snapshot(PolSessionMetaDoc, fallbackConvId, BACKGROUND_CONTEXT))?.styledArticle
             : undefined;
+        if (!current()) throw new SvcFailure("bad", "The event materials changed. Check them again.");
         const articleStyles = useOpening && !currentStyledArticle ? turn?.source.context?.articleStyles : undefined;
         if (useOpening && currentStyledArticle) {
           const prior = this.store.getJob(currentStyledArticle);

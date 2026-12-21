@@ -70,7 +70,7 @@ import {
 } from "./recap-delivery.ts";
 import { checkRecapSpeech } from "./recap-quality.ts";
 import { reviewRecap } from "./recap-review.ts";
-import { eventMaterials, pendingMaterials, type RecapWait, recapStillPublic } from "./recap-sources.ts";
+import { eventMaterials, type PrepareArticle, pendingMaterials, type RecapWait, recapStillPublic } from "./recap-sources.ts";
 import { articleRequest, personalArticle, translateCaptions } from "./recap-tracks.ts";
 import { blobSize, classifyRecordScope, putStorageAgentBlob, readHostBlob } from "./record-scope.ts";
 import { requirePersonalBotOwner } from "./roles.ts";
@@ -208,6 +208,7 @@ export interface ToolRunContext {
   readonly onArticle?: (
     selection: string | RecapWait,
     request: ReturnType<typeof articleRequest>,
+    prepare?: PrepareArticle,
   ) => Promise<{ job: string; state: string; waitingFor?: string }>;
   readonly collaborators?: readonly PersonalAssistant[];
   readonly onBackground?: (batch: SubagentBatch) => Promise<unknown>;
@@ -838,7 +839,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         (input.deck !== undefined && typeof input.deck !== "string")
       )
         throw new SvcFailure("bad", "Choose a recording or deck reference from Archive.");
-      const { staged, ...list } = await eventMaterials(
+      const { staged, prepare, ...list } = await eventMaterials(
         { city: ctx.city, storage: opts.storage, now: readNow(ctx), ...(is ? { is } : {}) },
         {
           slug,
@@ -872,7 +873,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
                   ? `No verified audio at ${selected.breaks.map((g) => g.startMs + "–" + g.endMs + " ms").join(", ")}. Ask for a complete recording before quoting.`
                   : "Check the event materials before drafting: " + (selected?.status ?? "unavailable"),
           );
-        return { draft: await ctx.onArticle(selected.session, request) };
+        return { draft: await ctx.onArticle(selected.session, request, prepare) };
       }
       if (staged) {
         const activeAttachments = ctx.attachments ?? attachments;
