@@ -2191,7 +2191,7 @@ test.each(["/followup Next", "Next", ""])(
   },
 );
 
-test.each(["before", "after", "remount"])(
+test.each(["before", "after", "remount", "persisted"])(
   "a follow-up %s restart between Pi settlement and display keeps both replies without replay",
   async (timing) => {
     const root = workspace();
@@ -2212,10 +2212,15 @@ test.each(["before", "after", "remount"])(
     await h.close();
     expect(snapshot).toBeTruthy();
     for (const prompts of [["Next"], []]) {
+      if (timing === "persisted" && prompts.length) {
+        const store = await AgentStore.open(agentDbPath(snapshot));
+        store.appendEvent(job, "steer", { text: "Next", whenBusy: "followUp" }, Date.now());
+        await store.close();
+      }
       const reader = timing === "remount" && prompts.length ? await AgentStore.open(agentDbPath(snapshot)) : undefined;
       if (reader) await (await mount(snapshot)).close();
       const again = await mount(snapshot);
-      if (timing !== "before" && prompts.length) again.runner.say(asker, job, "/followup Next");
+      if (timing !== "before" && timing !== "persisted" && prompts.length) again.runner.say(asker, job, "/followup Next");
       await reader?.close();
       await again.runner.drain();
       const view = await again.runner.get(asker, job);

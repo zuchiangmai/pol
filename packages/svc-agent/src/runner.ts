@@ -6397,7 +6397,7 @@ export class AgentRunner {
     const bound = live?.inputs.findLast((id) => !admitted || inputs.has(id));
     const existing = bound ?? admitted?.input.id;
     if (bound !== undefined) inputs.add(bound);
-    const savedAnswer = !bound && !changedMaterials && !item.hadSteer ? (activeTurn.receipt?.answer ?? item.legacyAnswer) : undefined;
+    const savedAnswer = !bound && !changedMaterials && !item.hadSteer ? (live ? activeTurn.receipt?.answer : item.legacyAnswer) : undefined;
     activeTurn.finishing = savedAnswer !== undefined;
     if (activeTurn.workspaceUsed && this.pendingBootstraps.get(job.id)?.stagedFiles.length) {
       await this.stagePendingAttachments(latestJob, activeTurn.controller.signal);
