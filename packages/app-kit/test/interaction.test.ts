@@ -48,6 +48,8 @@ test("untrusted declarations cannot repurpose arbitrary keys or change the comma
     { bytes: { control: "file", accept: "image/*", maxBytes: 100, typeField: "unknown" } },
     { hosts: { control: "people", maxItems: 1000000 } },
     { title: { control: "text", onChange: "execute" } },
+    { title: { control: "slots", defaultChoice: "public" } },
+    { start: { control: "stepper", purpose: "other" } },
     { title: { control: "text", maxLength: NaN } },
     { constructor: { control: "text" } },
     JSON.parse('{"__proto__":{"control":"text"}}'),

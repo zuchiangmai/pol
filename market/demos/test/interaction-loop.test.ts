@@ -168,6 +168,119 @@ test("a new plugin can resolve its own display data but cannot turn a lookup int
   await expect(lookup()).rejects.toThrow("Check the selection.");
 });
 
+test("events.join previews only my public signup state and the remaining confirmed places", async () => {
+  const snap: CardSnapshot = {
+    city: "city",
+    me: "ada",
+    activeBot: { scope: "self", id: "pol", plugins: ["events"] },
+    canManageCity: true,
+    active: { job: "draft", owner: "ada", bot: "pol", scope: "self", deliverables: [] },
+    disabledPlugins: [],
+    plugins: [],
+  };
+  const args = { type: "map" as const, fields: { event: { type: "string" as const } }, req: ["event"] };
+  const lookup = {
+    field: "event",
+    command: "show",
+    argument: "event",
+    name: "view.event.title",
+    detail: "view.event.place",
+    start: "view.event.start",
+    end: "view.event.end",
+  };
+  const write = (action: "signup" | "cancel" | "save") => ({
+    doc: action,
+    effect: "write" as const,
+    args: { ...args, interaction: { action, selfOnly: true, lookup, fields: { event: { control: "text" } } } },
+  });
+  const event = { title: "Reading", place: "Hall", start: 100, end: 200, cap: 8, going: 3, approve: false, hosts: ["private"] };
+  const view = { role: "host", phase: "day", access: { canView: true, canManageGuests: true }, event, capabilities: [] };
+  let current: unknown = view;
+  const { cards } = deviceCards(
+    interactionQueue(),
+    () => snap,
+    {
+      async listApps() {
+        return [];
+      },
+      async describeApp() {
+        return {
+          app: "events",
+          title: "Events",
+          summary: "",
+          commands: {
+            join: write("signup"),
+            create: { doc: "Publish", effect: "write", args },
+            leave: write("cancel"),
+            update: write("save"),
+            saveRules: write("save"),
+            show: { doc: "Show", effect: "read", args },
+          },
+        };
+      },
+      async invoke(app, name, input) {
+        expect([app, name, input]).toEqual(["events", "show", { event: "reading" }]);
+        return {
+          ok: true,
+          data: { id: "event", code: "reading", slug: "reading", view: current, hostFaces: [{ name: "private" }], counts: { pending: 2 } },
+        };
+      },
+    },
+    async () => {
+      throw new Error("Unexpected write");
+    },
+  );
+  const display = { name: "Reading", detail: "Hall", start: 100, end: 200 };
+  const signup = (patch: Record<string, unknown> = {}) => {
+    current = { ...view, ...patch };
+    return cards.form("draft", "events", "join", "reading");
+  };
+  expect(await signup()).toEqual({ ...display, eventSlug: "reading", signup: { state: "open", approval: false, remaining: 5 } });
+  expect(await cards.form("draft", "events", "leave", "reading")).toEqual(display);
+  expect((await signup({ event: { ...event, scope: "public", cap: null } }))?.signup).toEqual({
+    scope: "public",
+    state: "open",
+    approval: false,
+  });
+  const full = { ...event, going: 8 };
+  expect((await signup({ event: full }))?.signup).toEqual({ state: "full", approval: false, remaining: 0 });
+  expect((await signup({ event: { ...full, approve: true } }))?.signup).toEqual({ state: "open", approval: true, remaining: 0 });
+  expect((await signup({ event: { ...full, cap: null } }))?.signup).toEqual({ state: "open", approval: false });
+  expect(await signup({ mySignup: "rejected", myDecline: "private" })).toEqual({
+    ...display,
+    eventSlug: "reading",
+    signup: { state: "open", approval: true, remaining: 5 },
+  });
+  expect((await signup({ event: full, mySignup: "pending" }))?.signup?.state).toBe("pending");
+  expect((await signup({ event: full, mySignup: "going" }))?.signup?.state).toBe("going");
+  expect((await signup({ event: full, myCheckedIn: true }))?.signup?.state).toBe("going");
+  expect((await signup({ mySignup: "going", phase: "after" }))?.signup?.state).toBe("ended");
+  expect((await signup({ mySignup: "pending", phase: "cancelled" }))?.signup?.state).toBe("cancelled");
+  await expect(signup({ access: { canView: false } })).rejects.toThrow("Check the selection.");
+  await expect(cards.form("draft", "events", "create", "reading")).rejects.toThrow("Check the selection.");
+  current = { ...view, event: { ...event, tz: "UTC", allDay: true } };
+  expect(await cards.form("draft", "events", "join", "reading")).toMatchObject({ tz: "UTC", allDay: true });
+  expect(await cards.form("draft", "events", "create", "reading")).toEqual({ ...display, eventSlug: "reading", tz: "UTC", allDay: true });
+  await expect(cards.form("draft", "events", "create", "https://example.test/private")).rejects.toThrow();
+  await expect(cards.form("draft", "events", "create", "../private")).rejects.toThrow();
+  current = {
+    ...view,
+    access: { canView: true, canEdit: true },
+    event: { ...event, scope: "link", checkin: "host", plan: 5 },
+    capabilities: ["live"],
+  };
+  expect(await cards.form("draft", "events", "update", "reading")).toEqual({
+    ...display,
+    eventSettings: { scope: "link", approve: false, checkin: "host", plan: 5, cap: 8 },
+  });
+  expect(await cards.form("draft", "events", "saveRules", "reading")).toEqual({
+    ...display,
+    eventSettings: { approve: false, checkin: "host", plan: 5, live: true },
+  });
+  current = { ...view, access: { canView: true, canEdit: false } };
+  await expect(cards.form("draft", "events", "update", "reading")).rejects.toThrow();
+});
+
 test("venue reads follow only the declared local command and drop private fields and late pages", async () => {
   const snap: CardSnapshot = {
     city: "city",

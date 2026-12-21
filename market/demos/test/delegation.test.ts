@@ -1,0 +1,205 @@
+import { start } from "@pol/app-kit/testing";
+import type { description } from "@pol/contract/svc/agent";
+import type { Ret, ValueMap } from "@pol/zu";
+import { expect, onTestFinished, test, vi } from "vitest";
+import { projectChat } from "../src/chat.ts";
+import * as demos from "../src/index.ts";
+import type { DemosModel } from "../src/model.ts";
+import type { DemosCtx } from "../src/studio.ts";
+
+type Snapshot = Ret<typeof description, "get">;
+const owner = "did:zu:member";
+const parent = { job: "chat", bot: "pol", owner, steps: 1, tokens: 5 };
+const child = { ...parent, job: "writer", role: "editor", profile: "writing" } as const;
+const trigger = { manual: true, followUp: true, parentJob: parent.job };
+const event = (seq: number, kind: string, data: object) => ({ seq, kind, data: JSON.stringify(data), at: seq });
+const request = [
+  event(1, "user", { inChat: true, text: "Please write, then review the result." }),
+  event(2, "tool_result", { tool: "event_materials", result: { draft: { job: child.job } } }),
+  event(3, "done", { verified: true, text: "Requested." }),
+];
+const report = [
+  event(4, "delegation", { text: "Private report", delegation: { job: child.job, seq: 3 } }),
+  event(5, "done", { verified: true, text: "Here’s my review." }),
+];
+const brief = event(1, "user", { text: "Internal brief" });
+
+async function setup(initial = request, worker: string = child.job) {
+  const reads: unknown[] = [];
+  const watches: {
+    job: string;
+    after: number;
+    next: (frame: Snapshot) => void | Promise<void>;
+    closed: boolean;
+  }[] = [];
+  const app = {
+    ...demos,
+    apply(ctx: DemosCtx) {
+      const agent = ctx["svc.agent"];
+      if (!agent) throw new Error("Missing service");
+      demos.apply({
+        ...ctx,
+        "svc.agent": {
+          ...agent,
+          watch(_method, input, next) {
+            const stream = { job: input.job, after: Number(input.after), next, closed: false };
+            watches.push(stream);
+            return () => {
+              stream.closed = true;
+            };
+          },
+        },
+      });
+    },
+  };
+  const device = start(app, {
+    me: owner,
+    city: "did:zu:city",
+    roles: ["coordinator"],
+    services: {
+      async agent(call, input): Promise<ValueMap> {
+        if (call === "state") return { key: "ok" };
+        if (call === "start") return { ...parent, state: "running" };
+        if (call === "get") reads.push(input.job);
+        if (call === "get" && input.job === child.job) return { ...child, state: "running", events: [brief] };
+        if (call === "get" && input.job === worker) return { ...parent, job: worker, state: "running", events: [brief] };
+        if (call === "get" && input.job === "another") return { ...parent, job: "another", state: "done", events: request.slice(0, 1) };
+        return { jobs: [], bots: [], memories: [], routines: [] };
+      },
+    },
+  });
+  onTestFinished(() => device.dispose());
+  await device.settle();
+  const model = device.model<DemosModel>("demos");
+  const snapshot = () => model.sources.state.getSnapshot();
+  await model.commands.dispatch.run({ bot: parent.bot, ask: "Please write, then review the result." });
+  const watch = async (index: number) => {
+    await vi.waitFor(() => expect(watches[index]).toBeDefined());
+    const stream = watches[index];
+    if (!stream) throw new Error("Missing watch");
+    return stream;
+  };
+  const main = await watch(0);
+  await main.next({ ...parent, state: "done", text: "Requested.", events: initial });
+  expect(main.closed).toBe(true);
+  const writer = await watch(1);
+  expect(writer.job).toBe(worker);
+  return { device, snapshot, writer, watches, watch, model, reads };
+}
+
+test("a plugin task is discovered from the dispatch event alone and replies in the original chat", async () => {
+  const worker = "review";
+  const { writer, watches, watch, snapshot, reads } = await setup(
+    [
+      event(1, "user", { text: "Check my event plan", inChat: true }),
+      event(2, "tool_result", { tool: "review_plan", result: { job: "untrusted" } }),
+      event(3, "delegation", { child: worker }),
+      event(4, "delegation", { child: worker }),
+      event(5, "done", { verified: true, text: "Started." }),
+    ],
+    worker,
+  );
+  await writer.next({
+    ...parent,
+    job: worker,
+    state: "done",
+    events: [event(2, "routine", trigger), event(3, "done", { verified: true })],
+  });
+  const update = await watch(2);
+  expect(update).toMatchObject({ job: parent.job, after: 5 });
+  await update.next({
+    ...parent,
+    state: "done",
+    events: [
+      event(6, "delegation", { text: "Private report", delegation: { job: worker, seq: 3 } }),
+      event(7, "done", { verified: true, text: "Two sessions overlap." }),
+    ],
+  });
+  expect(reads).toEqual([worker]);
+  expect(watches.map((stream) => stream.job)).toEqual([parent.job, worker, parent.job]);
+  expect(projectChat(snapshot().active, []).turns).toMatchObject([
+    { kind: "user", text: "Check my event plan" },
+    { kind: "assistant", text: "Started." },
+    { kind: "assistant", text: "Two sessions overlap." },
+  ]);
+});
+
+test.each(["done", "failed", "stopped", "waiting_approval"] as const)(
+  "a delegated %s wakes the original chat at its cursor without switching conversations",
+  async (state) => {
+    const { model, watch, watches, writer, snapshot } = await setup();
+    await model.commands.open.run({ job: "another" });
+    expect(snapshot().active?.job).toBe("another");
+    const kind = state === "failed" ? "error" : state === "waiting_approval" ? "approval_req" : state;
+    await writer.next({ ...child, state, events: [event(2, "routine", trigger), event(3, kind, { verified: true })] });
+    const update = await watch(2);
+    expect(update).toMatchObject({ job: parent.job, after: 3 });
+    await update.next({ ...parent, state: "done", text: "Here’s my review.", events: report });
+    expect(update.closed).toBe(true);
+    expect(snapshot().active?.job).toBe("another");
+    const { rows } = projectChat(snapshot().active, snapshot().libraryTasks);
+    expect(rows.filter((r) => r.task.job === parent.job).map(({ turn }) => turn.kind)).toEqual(["user", "assistant", "assistant"]);
+    expect(watches).toHaveLength(3);
+  },
+);
+
+test("one wait for missing materials does not wake the parent again for each retry", async () => {
+  const { writer, watches, watch, device } = await setup();
+  const waiting = { ...trigger, waitingFor: { status: "missing_slides" } };
+  await writer.next({ ...child, state: "queued", events: [event(2, "routine", waiting)] });
+  const update = await watch(2);
+  await update.next({ ...parent, state: "done", events: report });
+  for (const seq of [3, 4]) {
+    await writer.next({ ...child, state: "running", events: [] });
+    await writer.next({ ...child, state: "queued", events: [event(seq, "routine", waiting)] });
+  }
+  await device.settle();
+  expect(watches).toHaveLength(3);
+  await writer.next({ ...child, state: "done", events: [event(5, "done", { verified: true })] });
+  expect(await watch(3)).toMatchObject({ job: parent.job, after: 5 });
+});
+
+test.each([
+  { data: { ...trigger, followUp: false } },
+  { data: { ...trigger, manual: false } },
+  { data: { ...trigger, parentJob: child.job } },
+  { data: trigger, holder: "other" },
+  { data: trigger, projectId: "ab".repeat(12) },
+  { data: trigger, bot: "other" },
+  { data: trigger, owner: "did:zu:other" },
+])("a nonmatching child cannot wake the conversation (%j)", async ({ data, ...other }) => {
+  const { device, writer, watches } = await setup();
+  await writer.next({ ...child, ...other, state: "done", events: [event(2, "routine", data), event(3, "done", { verified: true })] });
+  await device.settle();
+  expect(watches).toHaveLength(2);
+});
+
+test("a device without a watch reads the parent's new events once and keeps the result in the same conversation", async () => {
+  const reads: unknown[] = [];
+  const device = start(demos, {
+    me: owner,
+    city: "did:zu:city",
+    roles: ["coordinator"],
+    services: {
+      async agent(call, input): Promise<ValueMap> {
+        if (call === "state") return { key: "ok" };
+        if (call !== "get") return { jobs: [], bots: [], memories: [], routines: [] };
+        reads.push([input.job, input.after]);
+        if (input.job === child.job)
+          return { ...child, state: "done", events: [brief, event(2, "routine", trigger), event(3, "done", { verified: true })] };
+        return { ...parent, state: "done", events: input.after ? report : request };
+      },
+    },
+  });
+  onTestFinished(() => device.dispose());
+  await device.settle();
+  const model = device.model<DemosModel>("demos");
+  await model.commands.open.run({ job: parent.job });
+  await device.settle();
+  expect(reads).toEqual([
+    [parent.job, 0],
+    [child.job, 0],
+    [parent.job, 3],
+  ]);
+  expect(model.sources.state.getSnapshot().active?.events.at(-1)?.seq).toBe(5);
+});

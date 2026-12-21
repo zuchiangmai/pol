@@ -1,0 +1,72 @@
+.dm-room-compose {position:relative}
+.dm-mentions {
+  position:absolute;
+  z-index:6;
+  inset-inline-start:20px;
+  bottom:100%;
+  width:min(336px,calc(100% - 40px));
+  max-height:min(284px,36dvh);
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  padding:5px;
+  background:var(--ui-raised);
+  color:var(--ui-ink);
+  border:1px solid var(--ui-line);
+  border-radius:18px;
+  box-shadow:var(--ui-shadow-3);
+}
+.dm-mentions[role=status] {padding:14px 16px;color:var(--ui-muted);font-size:14px}
+.dm-mentions [role=option],.dm-room .dm-mentions [role=option] {
+  width:100%;
+  display:flex;
+  align-items:center;
+  min-height:46px;
+  gap:10px;
+  padding:7px 10px;
+  border:none;
+  border-radius:13px;
+  background:transparent;
+  color:inherit;
+  text-align:start;
+  font:inherit;
+  font-size:15px;
+  cursor:pointer;
+}
+.dm-mentions [role=option][aria-selected=true],.dm-room .dm-mentions [aria-selected=true] {background:var(--ui-hover)}
+.dm-mentions [dir=auto] {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.dm-mentions small {color:var(--ui-muted)}
+.dm-mentions .dm-bot-svg,.dm-mention-icon {width:28px;height:28px;flex:none}
+.dm-mention-icon {display:grid;place-items:center;color:var(--ui-muted);font-size:20px}
+.dm-mention-icon svg {height:18px;width:18px}
+@media (max-width:760px) {
+  .dm-mentions {inset-inline:12px;width:auto}
+}
+
+.dm-mention-field {position:relative;flex:1;min-width:0}
+.dm-mention-field textarea {position:relative;display:block;width:100%;box-sizing:border-box}
+.dm-mention-mirror {
+  position:absolute;
+  inset:0;
+  overflow:hidden;
+  pointer-events:none;
+  white-space:pre-wrap;
+  overflow-wrap:break-word;
+  color:transparent;
+  font:inherit;
+  font-size:16px;
+  padding:6px 0;
+  line-height:1.5;
+}
+.dm-mention-mirror mark {
+  color:transparent;
+  background:color-mix(in srgb,var(--ui-accent) 15%,transparent);
+  border-radius:5px;
+  box-shadow:0 0 0 2px color-mix(in srgb,var(--ui-accent) 15%,transparent);
+}
+
+.dm-mention-connect .ui-connection-icon svg {width:22px;height:22px}
+.dm-mention-connect [role=alert] {
+  margin:0;
+  color:var(--ui-danger);
+  font-size:14px;
+}

@@ -7,14 +7,18 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { projectChat } from "../src/chat.ts";
+import { ActionDrafts } from "../src/client/action-drafts.tsx";
 import { actionName, ReviewValue } from "../src/client/action-review.tsx";
+import { actionTime } from "../src/client/action-time.ts";
 import { HomeComposer } from "../src/client/composer.tsx";
 import { HomeChatStage, InlinePluginActionsCard } from "../src/client/home-chat.tsx";
 import { Markdown } from "../src/client/markdown.tsx";
 import { Message, UserText } from "../src/client/message-actions.tsx";
 import { tableCsv, tableHtml, tableText } from "../src/client/message-export.ts";
-import { demosUiStore, draftFor } from "../src/client/store.ts";
+import type { DemosFace } from "../src/client/shared.ts";
+import { demosUiStore, draftFor, draftOwner } from "../src/client/store.ts";
 import * as demos from "../src/index.ts";
+import type { CardBridge, SignupPreview } from "../src/interaction-loop.ts";
 import { type DemosModel, type DemosTaskDetail, previewDeliverable } from "../src/model.ts";
 import { mergeRemoteTaskSnapshot } from "../src/remote.ts";
 import { testNames } from "./names.ts";
@@ -902,12 +906,298 @@ test("event proposals check expected attendance, unlink free text and retire a s
   expect(last).toEqual({ place: "North entrance", plan: 8, start: 900 });
 });
 
-test("event publishing keeps the audience visible when a proposal only mentions the title", async () => {
+function scheduledCard(
+  run: DemosFace["runAction"],
+  {
+    owner = "pol",
+    job = "talk",
+    id = "publish",
+    account = "city/self",
+    cards,
+    ...patch
+  }: {
+    owner?: string;
+    job?: string;
+    id?: string;
+    account?: string;
+    cards?: CardBridge;
+    space?: string;
+    place?: string;
+    allDay?: boolean;
+    tz?: string;
+  } = {},
+) {
+  const args = { title: "Open studio", place: "Hall", start: Date.UTC(2060, 0, 1, 15), tz: "UTC", ...patch };
+  const deliverable = {
+    id,
+    title: "Create",
+    summary: "",
+    kind: "plugin_actions" as const,
+    body: JSON.stringify({ actions: [{ app: "events", command: "create", label: "Publish", args }] }),
+    createdAt: 1,
+    blobs: [],
+  };
+  const preview = previewDeliverable(deliverable);
+  if (preview.kind !== "plugin_actions") throw new Error("Missing proposal");
+  return (
+    <ActionDrafts key={account} owner={owner}>
+      <InlinePluginActionsCard
+        job={job}
+        deliverable={deliverable}
+        preview={preview}
+        {...(cards ? { cards } : {})}
+        plugins={[
+          {
+            app: "events",
+            title: "Events",
+            summary: "",
+            commands: {
+              create: {
+                doc: "",
+                effect: "write",
+                args: {
+                  type: "map",
+                  fields: {
+                    title: { type: "string" },
+                    place: { type: "string" },
+                    space: { type: "string" },
+                    start: { type: "integer" },
+                    end: { type: "integer" },
+                    tz: { type: "string" },
+                    allDay: { type: "boolean" },
+                    scope: { type: "string", enum: ["public", "polis", "link"] },
+                  },
+                  req: ["title", "start"],
+                  interaction: {
+                    action: "publish",
+                    fields: {
+                      title: { control: "text" },
+                      place: cards ? { control: "place", binding: "space", source: "venueOptions" } : { control: "text" },
+                      start: { control: "datetime" },
+                      end: { control: "datetime", after: "start" },
+                      tz: { control: "timezone" },
+                      allDay: { control: "boolean" },
+                      scope: { control: "slots", defaultChoice: "public" },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        ]}
+        receipts={[]}
+        cityClosed={false}
+        busy={false}
+        runAction={run}
+        t={(s) => s}
+      />
+    </ActionDrafts>
+  );
+}
+
+function eventVenueCard(args: { place: string; space?: string }, venues: NonNullable<CardBridge["venues"]>) {
+  const run = vi.fn().mockResolvedValue({ ok: true, data: { executed: true, resultJson: "{}" } });
+  const change = vi.fn();
+  const cards = { change, venues, form: vi.fn(), upload: vi.fn(), telegram: vi.fn() };
+  const host = render(scheduledCard(run, { ...args, cards }));
+  const submit = () => host.querySelector<HTMLButtonElement>("[data-generated-primary]");
+  return { host, submit, run, change };
+}
+
+test.each([{ place: "hall" }, { place: "Old name", space: "hall" }])(
+  "an event uses a verified venue ID and the current name — %o",
+  async (args) => {
+    const read = vi.fn().mockResolvedValue([{ id: "hall", name: "Reading room", state: "available" }]);
+    const { host, submit, run, change } = eventVenueCard(args, read);
+    await vi.waitFor(() => expect(submit()?.disabled).toBe(false));
+    expect(get(".ui-venue-trigger").textContent).toContain("Reading room");
+    expect(host.textContent).not.toContain(args.place);
+    submit()?.click();
+    await vi.waitFor(() => expect(host.querySelector(".dm-booked")?.textContent).toContain("Reading room"));
+    expect(read).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: "hall" }));
+    expect(JSON.parse(run.mock.calls[0]?.[0].argsJson)).toMatchObject({ place: "Reading room", space: "hall" });
+    expect(change.mock.calls.at(-1)?.[0]).toMatchObject({ phase: "confirmed", args: { place: "Reading room", space: "hall" } });
+  },
+);
+
+test.each(["single", "duplicate", "id collision"])("a name alone never silently reserves a room — %s", async (kind) => {
+  const items = [
+    { id: "other", name: "Studio" },
+    { id: "west", name: "Reading room", detail: "West" },
+    ...(kind === "duplicate" ? [{ id: "east", name: "Reading room", detail: "East" }] : []),
+    ...(kind === "id collision" ? [{ id: "Reading room", name: "Lab" }] : []),
+  ];
+  const { host, submit, run } = eventVenueCard({ place: "Reading room" }, async () => items);
+  await vi.waitFor(() => expect(host.querySelector("[data-status=choose]")?.textContent).toBe("Choose Space"));
+  expect(submit()?.disabled).toBe(true);
+  get(".ui-venue-trigger").click();
+  await vi.waitFor(() => expect(host.querySelector("[role=option]")?.textContent).toContain("West"));
+  expect(host.querySelector("[aria-selected=true]")).toBeNull();
+  expect(run).not.toHaveBeenCalled();
+  get("[role=option]").click();
+  await vi.waitFor(() => expect(submit()?.disabled).toBe(false));
+  submit()?.click();
+  await vi.waitFor(() => expect(run).toHaveBeenCalledOnce());
+  expect(JSON.parse(run.mock.calls[0]?.[0].argsJson)).toMatchObject({ place: "Reading room", space: "west" });
+});
+
+test("a free-form address stays unbound; a space added after the preview needs a deliberate choice", async () => {
+  let known = false;
+  const { host, submit, run } = eventVenueCard({ place: "North entrance" }, async () =>
+    known ? [{ id: "hall", name: "North entrance" }] : [],
+  );
+  await vi.waitFor(() => expect(submit()?.disabled).toBe(false));
+  known = true;
+  submit()?.click();
+  await vi.waitFor(() => expect(host.querySelector("[data-status=choose]")).not.toBeNull());
+  expect(submit()?.disabled).toBe(true);
+  expect(run).not.toHaveBeenCalled();
+});
+
+test("event drafts survive interruptions only within their own account, Bot, task, card and revision", async () => {
+  const run = vi.fn().mockResolvedValue({ ok: true, data: { executed: true, resultJson: "{}" } });
+  const host = render(scheduledCard(run));
+  const change = (options: Record<string, string> = {}) => flushSync(() => root?.render(scheduledCard(run, options)));
+  const title = () => host.querySelector<HTMLInputElement>(".dm-action-name input");
+  await vi.waitFor(() => expect(title()?.value).toBe("Open studio"));
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(title(), "Reading group");
+  title()?.dispatchEvent(new Event("input", { bubbles: true }));
+  get('input[value="polis"]').click();
+  await vi.waitFor(() => expect(title()?.value).toBe("Reading group"));
+  for (const key of ["owner", "job", "id", "place"]) {
+    change({ [key]: "other" });
+    expect(title()?.value).toBe("Open studio");
+    expect(host.querySelector<HTMLInputElement>('input[value="public"]')?.checked).toBe(true);
+  }
+  change();
+  expect(title()?.value).toBe("Reading group");
+  expect(host.querySelector<HTMLInputElement>('input[value="polis"]')?.checked).toBe(true);
+  get(".dm-action-submit button:last-of-type").click();
+  await vi.waitFor(() => expect(host.textContent).toContain("Resume"));
+  change({ owner: "second" });
+  change();
+  expect(host.textContent).toContain("Resume");
+  get(".dm-paused button").click();
+  await vi.waitFor(() => expect(title()?.value).toBe("Reading group"));
+  get("[data-generated-primary]").click();
+  await vi.waitFor(() => expect(run).toHaveBeenCalledOnce());
+  expect(JSON.parse(run.mock.calls[0]?.[0].argsJson)).toMatchObject({ title: "Reading group", scope: "polis" });
+  change({ job: "another" });
+  change();
+  expect(host.querySelector("[data-generated-primary]")).toBeNull();
+  change({ account: "city/other" });
+  expect(title()?.value).toBe("Open studio");
+  change();
+  expect(title()?.value).toBe("Open studio");
+});
+
+test.each(["success", "unknown", "other city"])(
+  "an interrupted submission stays with its original project and account — %s",
+  async (outcome) => {
+    const device = start(demos, { me: "did:zu:writer", city: "did:zu:city", roles: ["coordinator"] });
+    try {
+      await device.settle();
+      const snap = device.model<DemosModel>("demos").sources.state.getSnapshot();
+      const owner = (current: string) =>
+        draftOwner({
+          ...snap,
+          scope: "self",
+          activeBot: { ...snap.activeBot, scope: "self" },
+          learning: {
+            bot: snap.activeBot.id,
+            revision: "1",
+            projects: [],
+            current,
+            enabled: true,
+            sources: [],
+            learned: [],
+            rules: [],
+            disabled: [],
+            undo: false,
+          },
+        });
+      let finish!: (value: unknown) => void;
+      const pending = new Promise((resolve) => {
+        finish = resolve;
+      });
+      const run = vi.fn().mockReturnValue(pending);
+      const card = (project: string, city = snap.city) =>
+        scheduledCard(run, { owner: owner(project), account: JSON.stringify([city, snap.me, snap.canManageCity]) });
+      const host = render(card("one"));
+      const primary = () => host.querySelector<HTMLButtonElement>("[data-generated-primary]");
+      await vi.waitFor(() => expect(primary()?.disabled).toBe(false));
+      primary()?.click();
+      await vi.waitFor(() => expect(primary()?.disabled).toBe(true));
+      flushSync(() => root?.render(card("two")));
+      expect(primary()?.disabled).toBe(false);
+      flushSync(() => root?.render(card("one")));
+      expect(primary()?.disabled).toBe(true);
+      primary()?.click();
+      expect(run).toHaveBeenCalledOnce();
+      flushSync(() => root?.render(outcome === "other city" ? card("one", "did:zu:elsewhere") : card("two")));
+      finish(
+        outcome === "unknown"
+          ? { ok: false, error: { code: "outcome_unknown", retryable: false } }
+          : { ok: true, data: { executed: true, resultJson: "{}" } },
+      );
+      await pending;
+      expect(primary()?.disabled).toBe(false);
+      expect(host.textContent).not.toMatch(/Created|Check the destination/);
+      flushSync(() => root?.render(card("one")));
+      if (outcome === "other city") {
+        expect(primary()?.disabled).toBe(false);
+        expect(host.textContent).not.toContain("Created");
+      } else {
+        expect(primary()).toBeNull();
+        expect(host.textContent).toContain(outcome === "success" ? "Created" : "Check the destination");
+      }
+    } finally {
+      device.dispose();
+    }
+  },
+);
+
+test("the event's own calendar date governs all-day publishing and a timed event expires at the next minute", async () => {
+  const now = Date.UTC(2060, 0, 1, 15, 0, 23);
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+  const run = vi.fn().mockResolvedValue({ ok: true, data: { executed: true, resultJson: "{}" } });
+  const host = render(scheduledCard(run));
+  const primary = () => host.querySelector<HTMLButtonElement>("[data-generated-primary]");
+  await vi.waitFor(() => expect(primary()?.disabled).toBe(false));
+  clock.mockReturnValue(now + 60_000);
+  primary()?.click();
+  await vi.waitFor(() => expect(primary()?.disabled).toBe(true));
+  expect(run).not.toHaveBeenCalled();
+  expect(host.querySelector("details[open] [role=alert]")?.textContent).toContain("start time can’t be in the past");
+  flushSync(() => root?.render(scheduledCard(run, { allDay: true, tz: "Etc/GMT-12" })));
+  expect(primary()?.disabled).toBe(false);
+  expect(host.querySelector("summary")?.textContent).toContain("All day");
+  primary()?.click();
+  await vi.waitFor(() => expect(run).toHaveBeenCalledOnce());
+  expect(JSON.parse(run.mock.calls[0]?.[0].argsJson)).toMatchObject({
+    allDay: true,
+    start: Date.UTC(2060, 0, 1, 12),
+    end: Date.UTC(2060, 0, 2, 11, 59),
+  });
+});
+
+test("editing an ongoing event permits unchanged history but rejects a new past start or end", () => {
+  const now = Date.UTC(2060, 0, 2, 13);
+  vi.spyOn(Date, "now").mockReturnValue(now);
+  const existing = { start: now - 90 * 60_000, end: now + 60_000, tz: "UTC" };
+  expect(actionTime({ end: now + 120_000 }, existing).past).toBeUndefined();
+  expect(actionTime({ start: now - 60_000 }, existing).past).toBe("start");
+  expect(actionTime({ end: now - 60_000 }, existing).past).toBe("end");
+  expect(actionTime({ ...existing, allDay: true, tz: "Etc/GMT-12" }).past).toBe("start");
+  expect(actionTime({ ...existing, allDay: true }).past).toBeUndefined();
+});
+
+test.each(["default", "restrict", "remove limit"])("event audience and signup limit with a title-only prompt — %s", async (mode) => {
   const action = {
     app: "events",
     command: "create",
     label: "Publish",
-    args: { title: "Open studio" },
+    args: { title: "Open studio", plan: 8, ...(mode === "remove limit" ? { cap: 10 } : {}) },
     fields: [{ key: "title", label: "Name" }],
   };
   const deliverable = {
@@ -938,9 +1228,22 @@ test("event publishing keeps the audience visible when a proposal only mentions 
               effect: "write",
               args: {
                 type: "map",
-                fields: { title: { type: "string" }, scope: { type: "string", enum: ["public", "polis", "link"] } },
+                fields: {
+                  title: { type: "string" },
+                  plan: { type: "integer" },
+                  cap: { type: "integer" },
+                  scope: { type: "string", enum: ["public", "polis", "link"] },
+                },
                 req: ["title"],
-                interaction: { action: "publish", fields: { title: { control: "text" }, scope: { control: "slots" } } },
+                interaction: {
+                  action: "publish",
+                  fields: {
+                    title: { control: "text" },
+                    scope: { control: "slots", defaultChoice: "public" },
+                    plan: { control: "stepper", purpose: "estimate", section: "registration" },
+                    cap: { control: "stepper", purpose: "limit", section: "registration" },
+                  },
+                },
               },
             },
           },
@@ -955,9 +1258,254 @@ test("event publishing keeps the audience visible when a proposal only mentions 
   );
   await vi.waitFor(() => expect(host.textContent).toContain("Residents only"));
   expect(host.querySelector<HTMLInputElement>('input[value="public"]')?.checked).toBe(true);
-  get('input[value="polis"]').click();
-  await vi.waitFor(() => expect(host.querySelector<HTMLInputElement>('input[value="polis"]')?.checked).toBe(true));
+  const toggle = () => get('.dm-limit [role="switch"]');
+  const primary = () => host.querySelector<HTMLButtonElement>("[data-generated-primary]");
+  if (mode === "restrict") {
+    get('input[value="polis"]').click();
+    await vi.waitFor(() => expect(host.querySelector<HTMLInputElement>('input[value="polis"]')?.checked).toBe(true));
+    toggle().click();
+    await vi.waitFor(() => expect(primary()?.disabled).toBe(true));
+    expect(host.querySelector<HTMLInputElement>(".dm-limit input[type=number]")?.value).toBe("");
+    get('.dm-limit button[aria-label$="+1"]').click();
+    await vi.waitFor(() => expect(primary()?.disabled).toBe(false));
+  } else {
+    if (mode === "remove limit") {
+      expect(toggle().getAttribute("aria-checked")).toBe("true");
+      toggle().click();
+    }
+    await vi.waitFor(() => expect(host.querySelector("[data-section=registration] summary")?.textContent).toContain("No signup limit"));
+    expect(host.querySelector(".dm-limit input[type=number]")).toBeNull();
+  }
   get("[data-generated-primary]").click();
   await vi.waitFor(() => expect(run).toHaveBeenCalledOnce());
-  expect(JSON.parse(run.mock.calls[0]?.[0].argsJson)).toEqual({ title: "Open studio", scope: "polis" });
+  expect(JSON.parse(run.mock.calls[0]?.[0].argsJson)).toEqual({
+    title: "Open studio",
+    plan: 8,
+    ...(mode === "restrict" ? { scope: "polis", cap: 1 } : { scope: "public" }),
+  });
+});
+
+function eventCard(form: CardBridge["form"], command = "join", extra: Record<string, unknown> = {}) {
+  const editing = command !== "join";
+  const action = { app: "events", command, label: "Join", args: { event: "book", ...extra } };
+  const deliverable = {
+    id: "signup",
+    title: "Join",
+    summary: "",
+    kind: "plugin_actions" as const,
+    body: JSON.stringify({ actions: [action] }),
+    createdAt: 1,
+    blobs: [],
+  };
+  const preview = previewDeliverable(deliverable);
+  if (preview.kind !== "plugin_actions") throw new Error("Missing proposal");
+  const run = vi.fn().mockResolvedValue({ ok: true, data: { executed: true, resultJson: "{}" } });
+  const change = vi.fn();
+  const host = render(
+    <InlinePluginActionsCard
+      job="talk"
+      deliverable={deliverable}
+      preview={preview}
+      cards={{
+        form,
+        change,
+        upload: vi.fn(),
+        telegram: vi.fn(),
+      }}
+      plugins={[
+        {
+          app: "events",
+          title: "Events",
+          summary: "",
+          commands: {
+            [command]: {
+              doc: "",
+              effect: "write",
+              args: {
+                type: "map",
+                fields: {
+                  event: { type: "string" },
+                  ...(editing ? { scope: { type: "string", enum: ["public", "polis", "link"] }, approve: { type: "boolean" } } : {}),
+                },
+                req: ["event"],
+                interaction: {
+                  action: editing ? "save" : "signup",
+                  lookup: { field: "event", command: "show", argument: "event", name: "view.event.title" },
+                  fields: editing
+                    ? { scope: { control: "slots" }, approve: { control: "boolean", section: "registration" } }
+                    : { event: { control: "text" } },
+                },
+              },
+            },
+          },
+        },
+      ]}
+      receipts={[]}
+      cityClosed={false}
+      busy={false}
+      runAction={run}
+      t={(s, values) => s.replace("{n}", String(values?.n))}
+    />,
+  );
+  const button = (name: string) => Array.from(host.querySelectorAll("button")).find((b) => b.textContent === name);
+  return { host, run, change, button };
+}
+
+const book = { name: "Book club", detail: "Gallery" };
+
+test("a reloaded creation receipt opens the saved event with its current title, never the initial proposal", async () => {
+  const deliverable = {
+    id: "publish",
+    title: "Create",
+    summary: "",
+    kind: "plugin_actions" as const,
+    createdAt: 1,
+    blobs: [],
+    body: JSON.stringify({ actions: [{ app: "events", command: "create", id: "post", args: { title: "Initial proposal" } }] }),
+  };
+  const preview = previewDeliverable(deliverable);
+  if (preview.kind !== "plugin_actions") throw new Error("Missing proposal");
+  const runAction = vi.fn(),
+    go = vi.fn();
+  const form = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue({ ...book, eventSlug: "reading" });
+  const host = render(
+    <InlinePluginActionsCard
+      job="talk"
+      preview={preview}
+      deliverable={deliverable}
+      plugins={[]}
+      cityClosed={false}
+      busy={false}
+      go={go}
+      runAction={runAction}
+      cards={{ form, change: vi.fn(), telegram: vi.fn(), upload: vi.fn() }}
+      receipts={[
+        {
+          key: "receipt",
+          cid: "local:receipt",
+          by: "owner",
+          at: 1,
+          job: "talk",
+          bot: "pol",
+          role: "general",
+          scope: "self",
+          kind: "plugin_actions",
+          target: "plugin_command",
+          title: "events.create",
+          targetKeys: ["events.create", "post", "reading"],
+          pending: false,
+          deliverableId: "publish",
+        },
+      ]}
+      t={(s) => s}
+    />,
+  );
+  await vi.waitFor(() => expect(host.textContent).toContain("Retry"));
+  expect(host.textContent).not.toContain("Initial proposal");
+  get("button").click();
+  await vi.waitFor(() => expect(host.querySelector("h3")?.textContent).toBe(book.name));
+  expect(form).toHaveBeenLastCalledWith("talk", "events", "create", "reading");
+  expect(host.textContent).toContain("View Event");
+  get("button").click();
+  expect(go).toHaveBeenCalledWith("/events/reading");
+  expect(runAction).not.toHaveBeenCalled();
+});
+
+test("a signup card shows existing registration before allowing a duplicate submission", async () => {
+  const { host, run } = eventCard(async () => ({ ...book, signup: { state: "going", approval: false } }));
+  await vi.waitFor(() => expect(host.textContent).toContain("Already registered"));
+  expect(host.querySelector("[data-generated-primary]")).toBeNull();
+  expect(run).not.toHaveBeenCalled();
+});
+
+test("an event edit starts with the actual rules, sends only changes and never submits an empty patch", async () => {
+  const { host, run, button } = eventCard(async () => ({ ...book, eventSettings: { scope: "link", approve: true } }), "update");
+  await vi.waitFor(() => expect(host.textContent).toContain("Gallery"));
+  expect(host.querySelector<HTMLInputElement>('input[value="link"]')?.checked).toBe(true);
+  expect(host.querySelector('[aria-label="Require approval"]')?.getAttribute("aria-checked")).toBe("true");
+  expect(button("Submit")?.disabled).toBe(true);
+  get('input[value="public"]').click();
+  await vi.waitFor(() => expect(button("Submit")?.disabled).toBe(false));
+  button("Submit")?.click();
+  await vi.waitFor(() => expect(run).toHaveBeenCalledOnce());
+  expect(JSON.parse(run.mock.calls[0]?.[0].argsJson)).toEqual({ event: "book", scope: "public" });
+});
+
+test("old event edits cannot claim to enable live interaction via update", async () => {
+  const { host, run } = eventCard(async () => book, "update", { live: true });
+  await vi.waitFor(() => expect(host.querySelector('[role="alert"]')).not.toBeNull());
+  expect(host.querySelector("[data-generated-primary]")).toBeNull();
+  expect(run).not.toHaveBeenCalled();
+});
+
+test("signup availability and approval are rechecked before confirming, including after a cancellation", async () => {
+  let signup: SignupPreview = { state: "open", approval: false, remaining: 1 };
+  const { host, run, button, change } = eventCard(async () => ({ ...book, signup }));
+  await vi.waitFor(() => expect(host.textContent).toContain("1 spots left"));
+  signup = { ...signup, state: "full", remaining: 0 };
+  button("Confirm Signup")?.click();
+  await vi.waitFor(() => expect(host.textContent).toContain("Event full"));
+  expect(button("Confirm Signup")).toBeUndefined();
+  expect(run).not.toHaveBeenCalled();
+  button("Cancel")?.click();
+  await vi.waitFor(() => expect(button("Resume")).toBeDefined());
+  expect(change).toHaveBeenCalledWith(expect.objectContaining({ phase: "cancelled" }));
+  button("Resume")?.click();
+  await vi.waitFor(() => expect(button("Refresh")).toBeDefined());
+  signup = { ...signup, state: "open", remaining: 3 };
+  button("Refresh")?.click();
+  await vi.waitFor(() => expect(host.textContent).toContain("3 spots left"));
+  signup = { ...signup, remaining: 2 };
+  button("Confirm Signup")?.click();
+  await vi.waitFor(() => expect(host.textContent).toContain("2 spots left"));
+  expect(run).not.toHaveBeenCalled();
+  signup = { ...signup, approval: true };
+  button("Confirm Signup")?.click();
+  await vi.waitFor(() => expect(button("Request to Join")).toBeDefined());
+  expect(run).not.toHaveBeenCalled();
+  button("Request to Join")?.click();
+  await vi.waitFor(() => expect(run).toHaveBeenCalledOnce());
+});
+
+test("signup conflicts replace stale availability and never invite a blind retry", async () => {
+  const open = { ...book, signup: { state: "open" as const, approval: false, remaining: 1 } };
+  const form = vi
+    .fn()
+    .mockResolvedValueOnce(open)
+    .mockResolvedValueOnce(open)
+    .mockResolvedValue({ ...book, signup: { state: "full", approval: false, remaining: 0 } });
+  const { host, run, button } = eventCard(form);
+  run.mockResolvedValueOnce({ ok: false, error: { code: "conflict", messageKey: "List full", retryable: false } });
+  await vi.waitFor(() => expect(host.textContent).toContain("1 spots left"));
+  button("Confirm Signup")?.click();
+  await vi.waitFor(() => expect(host.textContent).toContain("Event full"));
+  expect(host.textContent).not.toContain("1 spots left");
+  expect(button("Try Again")).toBeUndefined();
+  expect(button("Refresh")).toBeDefined();
+  expect(run).toHaveBeenCalledOnce();
+});
+
+test("signup rejects unchanged server failures until explicitly refreshed, and failed checks never write", async () => {
+  const open = { ...book, signup: { state: "open" as const, approval: false, remaining: 1 } };
+  const form = vi.fn().mockResolvedValue(open);
+  const { host, run, button } = eventCard(form);
+  run.mockResolvedValueOnce({ ok: false, error: { code: "conflict", messageKey: "List full", retryable: false } });
+  await vi.waitFor(() => expect(host.textContent).toContain("1 spots left"));
+  button("Confirm Signup")?.click();
+  await vi.waitFor(() => expect(button("Refresh")).toBeDefined());
+  expect(button("Try Again")).toBeUndefined();
+  expect(button("Confirm Signup")).toBeUndefined();
+  expect(host.textContent).not.toContain("1 spots left");
+  button("Refresh")?.click();
+  await vi.waitFor(() => expect(host.textContent).toContain("1 spots left"));
+  form.mockRejectedValueOnce(new Error("offline"));
+  button("Confirm Signup")?.click();
+  await vi.waitFor(() => expect(button("Retry")).toBeDefined());
+  expect(run).toHaveBeenCalledOnce();
+  button("Retry")?.click();
+  await vi.waitFor(() => expect(host.textContent).toContain("1 spots left"));
+  expect(run).toHaveBeenCalledOnce();
 });

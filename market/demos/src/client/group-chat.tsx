@@ -1,13 +1,21 @@
 import { containsTelegramToken } from "@pol/contract/svc/telegram";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type GroupChat, type GroupCommand, validGroup } from "../group-chat.ts";
+import type { Binding } from "../mention-bindings.ts";
 import type { DemosAttachment, DemosBot } from "../model.ts";
 import { AttachmentThumbnail, readBrowserFileAttachment, useAttachmentInput } from "./attachment-input.tsx";
 import { BotAvatar } from "./bot-avatar.tsx";
+import { botMentions, useMentions } from "./mentions.tsx";
 import { botTitleOf, type DemosTranslator } from "./shared.ts";
 import "./group-chat.css";
 
 type RoomProps = {
+  draft?: {
+    text: string;
+    bindings: readonly Binding[];
+    edit: (text: string, bindings: Binding[]) => void;
+    sent: () => void;
+  };
   bots: readonly DemosBot[];
   t: DemosTranslator;
   change: GroupCommand;
@@ -124,9 +132,9 @@ function Members({ bots, room, t, change, open, close, locked }: RoomProps & { c
 export function GroupStage(props: RoomProps): ReactNode {
   const { room, bots, t, open, change, locked } = props;
   const [editing, setEditing] = useState(false);
-  const [text, setText] = useState("");
+  const [local, setLocal] = useState<{ text: string; bindings: Binding[] }>({ text: "", bindings: [] });
+  const { text, bindings } = props.draft ?? local;
   const [reply, setReply] = useState("");
-  const [target, setTarget] = useState("");
   const [file, setFile] = useState<DemosAttachment>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -158,6 +166,19 @@ export function GroupStage(props: RoomProps): ReactNode {
   useEffect(() => {
     if (last && list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [last]);
+  const members = bots.filter((b) => b.scope === "self" && room?.members.some((m) => m.bot === b.id));
+  const mentions = useMentions({
+    input,
+    value: text,
+    t,
+    items: () => (locked || busy || !room || editing ? [] : botMentions(members, t)),
+    bindings,
+    change: (draft, links) => {
+      if (props.draft) props.draft.edit(draft, links);
+      else setLocal({ text: draft, bindings: links });
+      setError("");
+    },
+  });
   if (!room || editing)
     return (
       <main className="dm-stage dm-room">
@@ -165,7 +186,6 @@ export function GroupStage(props: RoomProps): ReactNode {
           {...props}
           open={(id) => {
             setEditing(false);
-            setTarget("");
             setReply("");
             open(id);
           }}
@@ -173,7 +193,6 @@ export function GroupStage(props: RoomProps): ReactNode {
         />
       </main>
     );
-  const members = bots.filter((b) => room.members.some((m) => m.bot === b.id));
   const missing = members.length !== room.members.length;
   const active = room.status === "working";
   const quoted = room.messages.find((m) => m.id === reply);
@@ -181,19 +200,24 @@ export function GroupStage(props: RoomProps): ReactNode {
   const send = async () => {
     if (!message || busy || locked || missing) return;
     if (containsTelegramToken(message)) return setError(tokenWarning);
+    const botIds = [...new Set(bindings.map((b) => b.id))];
+    const recipient = botIds.length > 1 ? botIds : botIds[0];
+    if (bindings.some((b) => !members.some((m) => m.id === b.id && botTitleOf(m, t) === b.name)))
+      return setError(t("Check the recipient and try again."));
     setBusy(true);
     const ok = await change({
       id: room.id,
       type: "send",
       text: message,
-      ...(target ? { target } : {}),
+      ...(recipient ? { target: recipient } : {}),
       ...(quoted ? { reply } : {}),
       ...(file ? { file } : {}),
-    });
+    }).catch(() => undefined);
     setBusy(false);
     if (!ok) return setError(t("Check the recipient and try again."));
-    setTarget("");
-    setText((current) => (current === text ? "" : current));
+    if (props.draft) props.draft.sent();
+    else setLocal((current) => (current === local ? { text: "", bindings: [] } : current));
+    if (input.current && input.current.value === text) input.current.style.height = "auto";
     setReply("");
     setFile(undefined);
     setError("");
@@ -202,25 +226,24 @@ export function GroupStage(props: RoomProps): ReactNode {
     <main className="dm-stage dm-room" {...drop}>
       <div className="dm-room-log" ref={list}>
         <div className="dm-room-thread">
-          <button type="button" className="dm-group-row" onClick={() => setEditing(true)}>
-            <strong>{room.title}</strong>
-            <span>{t("Edit Group")}</span>
-          </button>
-          <div className="dm-group-people">
-            {members.map((b) => (
-              <button
-                type="button"
-                key={b.id}
-                aria-pressed={target === b.id}
-                onClick={() => {
-                  setTarget(target === b.id ? "" : b.id);
-                  input.current?.focus();
-                }}
-              >
-                <BotAvatar bot={b} />
-                {botTitleOf(b, t)}
-              </button>
-            ))}
+          <div className="dm-group-row dm-room-tools">
+            <div className="dm-group-people">
+              {members.map((b) => (
+                <button
+                  type="button"
+                  key={b.id}
+                  disabled={locked || busy}
+                  aria-pressed={bindings.some((item) => item.id === b.id)}
+                  onClick={() => mentions.toggleBot(b)}
+                >
+                  <BotAvatar bot={b} />
+                  {botTitleOf(b, t)}
+                </button>
+              ))}
+            </div>
+            <button type="button" onClick={() => setEditing(true)}>
+              {t("Edit Group")}
+            </button>
           </div>
           {missing && <p role="alert">{t("Update the group to continue.")}</p>}
           {room.messages.map((m) => {
@@ -235,7 +258,6 @@ export function GroupStage(props: RoomProps): ReactNode {
                     type="button"
                     onClick={() => {
                       setReply(m.id);
-                      setTarget(bot?.id ?? "");
                       input.current?.focus();
                     }}
                   >
@@ -276,6 +298,7 @@ export function GroupStage(props: RoomProps): ReactNode {
           void send();
         }}
       >
+        {mentions.popup}
         {error && <div role="alert">{error}</div>}
         {quoted && (
           <button type="button" onClick={() => setReply("")}>
@@ -296,11 +319,6 @@ export function GroupStage(props: RoomProps): ReactNode {
             {file.name} ×
           </button>
         )}
-        {target && (
-          <button type="button" onClick={() => setTarget("")}>
-            @{members.find((b) => b.id === target)?.name} ×
-          </button>
-        )}
         <div className="dm-group-row">
           <input
             type="file"
@@ -312,42 +330,68 @@ export function GroupStage(props: RoomProps): ReactNode {
               void attach(files);
             }}
           />
-          <button type="button" aria-label={t("Attach File")} disabled={busy || locked || !!file} onClick={() => upload.current?.click()}>
+          <button
+            type="button"
+            className="dm-room-attach"
+            aria-label={t("Attach File")}
+            disabled={busy || locked || !!file}
+            onClick={() => upload.current?.click()}
+          >
             ＋
           </button>
-          <textarea
-            ref={input}
-            rows={2}
-            placeholder={t("Message group")}
-            value={text}
-            maxLength={8000}
-            onPaste={(e) => {
-              if (containsTelegramToken(e.clipboardData?.getData?.("text/plain") ?? "")) {
-                e.preventDefault();
-                e.stopPropagation();
-                setError(tokenWarning);
-              } else onPaste(e);
-            }}
-            onChange={(e) => {
-              if (containsTelegramToken(e.target.value)) return setError(tokenWarning);
-              if (error === tokenWarning) setError("");
-              setText(e.target.value);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                void send();
-              }
-            }}
-          />
+          <div className="dm-mention-field">
+            {mentions.highlights}
+            <textarea
+              aria-label={t("Message group")}
+              ref={input}
+              {...mentions.attrs}
+              rows={1}
+              placeholder={t("Message group")}
+              value={text}
+              maxLength={8000}
+              onPaste={(e) => {
+                if (containsTelegramToken(e.clipboardData?.getData?.("text/plain") ?? "")) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setError(tokenWarning);
+                } else onPaste(e);
+              }}
+              onChange={(e) => {
+                if (containsTelegramToken(e.target.value)) return setError(tokenWarning);
+                if (error === tokenWarning) setError("");
+                mentions.edit(e.currentTarget);
+                e.currentTarget.style.height = "auto";
+                e.currentTarget.style.height = `${Math.min(132, Math.max(36, e.currentTarget.scrollHeight))}px`;
+              }}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.keyCode === 229 || mentions.keyDown(e)) return;
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  void send();
+                }
+              }}
+            />
+          </div>
           {active && (
             <button type="button" onClick={() => void change({ type: "stop", id: room.id })}>
               {t("Stop")}
             </button>
           )}
           {(!active || message) && (
-            <button type="submit" disabled={!message || busy || locked || missing}>
-              {t("Send")}
+            <button type="submit" aria-label={t("Send")} disabled={!message || busy || locked || missing}>
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 20 20"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                fill="none"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M10 16V4M5 9l5-5 5 5" />
+              </svg>
             </button>
           )}
         </div>

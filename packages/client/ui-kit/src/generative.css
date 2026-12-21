@@ -489,3 +489,70 @@
   --control-action: var(--ui-gen-action,var(--ui-accent));
   --control-success: var(--ui-gen-success,var(--ui-ok));
 }
+
+.ui-questions,
+.ui-questions-list,
+.ui-question-receipt {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-gen-gap, var(--ui-space-3));
+  min-width: 0;
+}
+.ui-questions h4 {
+  margin: 0;
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.45;
+  outline: none;
+}
+.ui-questions-list { padding: 0; margin: 0; border: none; gap: var(--ui-space-1); }
+.ui-questions-list > :is(input,button) {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 44px;
+  gap: var(--ui-space-3);
+  padding: var(--ui-space-2) var(--ui-space-3);
+  border-radius: var(--ui-gen-input-radius,var(--ui-radius-md));
+  border: 1px solid transparent;
+  background: transparent;
+  text-align: start;
+  font: inherit;
+  line-height: 1.45;
+  color: inherit;
+}
+.ui-questions-list > button { cursor: pointer; }
+.ui-questions-list > input {
+  border-color: var(--ui-gen-line,var(--ui-line));
+  background: var(--ui-gen-input,var(--ui-raised));
+  margin-top: var(--ui-space-1);
+}
+.ui-questions-list > button span {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-hover);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+}
+.ui-questions-list > button:enabled:hover { background: var(--ui-hover); }
+.ui-questions-list > button[aria-pressed=true] {
+  background: color-mix(in srgb,var(--ui-gen-action,var(--ui-accent)) 7%,transparent);
+}
+.ui-questions-list > button[aria-pressed=true] span {
+  color: var(--ui-gen-action-text,var(--ui-on-accent));
+  background: var(--ui-gen-action,var(--ui-accent));
+}
+.ui-questions-list > :focus-visible { outline: 2px solid var(--ui-gen-action,var(--ui-focus)); }
+.ui-questions .ui-gen-actions > span { margin-inline-end: auto; font-variant-numeric: tabular-nums; color: var(--ui-muted); }
+.ui-questions .ui-gen-actions > div { display: flex; gap: var(--ui-space-2); }
+.ui-question-receipt { margin: 0; }
+.ui-question-receipt dt { color: var(--ui-muted); font-size: var(--ui-text-sm); }
+.ui-question-receipt dd { margin: var(--ui-space-1) 0 0; }
+@media (prefers-reduced-motion:no-preference) {
+  .ui-questions-list { animation: ui-question-in 140ms ease-out; }
+}
+@keyframes ui-question-in { from { opacity: .55; transform: translateY(3px); } }

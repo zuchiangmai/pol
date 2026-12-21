@@ -17,6 +17,7 @@ type PlaceProps = ControlProps & {
   readonly maxLength?: number | undefined;
   readonly options?: readonly PlaceOption[] | undefined;
   readonly selectedId?: string | undefined;
+  readonly suggest?: boolean | undefined;
   readonly loading?: boolean | undefined;
   readonly failed?: boolean | undefined;
   readonly retry?: (() => void) | undefined;
@@ -54,6 +55,7 @@ export function GeneratedPlacePicker({
   onChange,
   options = [],
   selectedId,
+  suggest = false,
   localOnly = false,
   loading = false,
   failed = false,
@@ -77,15 +79,16 @@ export function GeneratedPlacePicker({
   const [active, setActive] = useState(-1);
   const [addresses, setAddresses] = useState<readonly Address[] | "searching" | "error">();
   const matches = options.filter((v) => norm(v.name) === norm(value));
-  const selected = selectedId ? options.find((v) => v.id === selectedId) : matches.length === 1 ? matches[0] : undefined;
+  const selected = selectedId ? options.find((v) => v.id === selectedId) : !suggest && matches.length === 1 ? matches[0] : undefined;
   const text = query.trim();
-  const exact = options.some((v) => norm(v.name) === norm(text));
+  const exactMatch = (v: PlaceOption) => v.id === text || norm(v.name) === norm(text);
+  const exact = options.some(exactMatch);
   const custom = !loading && !failed && !localOnly && !!text && !exact && text.length <= maxLength;
-  const filtered = options.filter((v) => !text || norm(`${v.name} ${v.detail ?? ""}`).includes(norm(text)));
+  const filtered = options.filter((v) => !text || v.id === text || norm(`${v.name} ${v.detail ?? ""}`).includes(norm(text)));
   const info = (v: PlaceOption) => {
     const detail = [
       v.detail !== v.name ? v.detail : "",
-      v.capacity && v.capacity > 0 ? t("Up to {n} people").replace("{n}", String(v.capacity)) : "",
+      v.capacity && v.capacity > 0 ? t("Space for {n} people").replace("{n}", String(v.capacity)) : "",
     ]
       .filter(Boolean)
       .join(" · ");
@@ -178,7 +181,7 @@ export function GeneratedPlacePicker({
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         disabled={disabled}
-        aria-label={[label, shown, selected && stateOf(selected, t)].filter(Boolean).join(" · ")}
+        aria-label={[label, shown, suggest ? t("Choose Space") : selected && stateOf(selected, t)].filter(Boolean).join(" · ")}
         onClick={() => changeOpen(!open)}
       >
         <MapPin size={18} aria-hidden />
@@ -189,6 +192,11 @@ export function GeneratedPlacePicker({
             <strong dir="auto" data-empty={!shown}>
               {shown || (loading ? t("Checking…") : localOnly ? t("Choose Space") : t("Add Location"))}
             </strong>
+          </span>
+        )}
+        {suggest && (
+          <span className="ui-venue-status" data-status="choose">
+            {t("Choose Space")}
           </span>
         )}
         {!open && failed && <small role="status">{t("Couldn’t load spaces.")}</small>}
@@ -235,7 +243,7 @@ export function GeneratedPlacePicker({
                   e.preventDefault();
                   e.stopPropagation();
                   const hit =
-                    filtered[active] ?? (filtered.length === 1 && norm(filtered[0]?.name ?? "") === norm(text) ? filtered[0] : undefined);
+                    filtered[active] ?? (filtered.length === 1 && filtered[0] && exactMatch(filtered[0]) ? filtered[0] : undefined);
                   if (hit) pick(hit);
                   else if (custom && !filtered.length) applyAddress(text);
                 }

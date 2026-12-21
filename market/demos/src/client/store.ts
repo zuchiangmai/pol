@@ -1,6 +1,6 @@
 import { defineStore } from "@pol/ui/helpers";
+import type { Binding } from "../mention-bindings.ts";
 import type { DemosAttachment, DemosBot, DemosDraftRef, DemosSnapshot } from "../model.ts";
-
 import { type EventInbox, respondToEvent } from "./event-rules.ts";
 
 type DrawerTab = "activity" | "library" | "canvas";
@@ -27,6 +27,7 @@ interface RoutineEditorDraft {
 }
 
 interface BotDraft {
+  readonly bindings?: readonly Binding[];
   readonly eventRef: string;
   readonly eventQuestion: string;
   readonly draft: string;
@@ -39,6 +40,7 @@ interface BotDraft {
 }
 
 const EMPTY_DRAFT: BotDraft = {
+  bindings: [],
   eventRef: "",
   eventQuestion: "",
   draft: "",
@@ -185,8 +187,8 @@ export const demosUiStore = () =>
       selectEvent(state, bot: string, eventRef: string, eventQuestion = "") {
         patchDraft(state, bot, { eventRef, eventQuestion, ...(eventQuestion ? { replyQuote: "" } : {}) });
       },
-      setDraft(state, bot: string, draft: string) {
-        patchDraft(state, bot, { draft });
+      setDraft(state, bot: string, draft: string, bindings: readonly Binding[] = []) {
+        patchDraft(state, bot, { draft, bindings });
       },
       setReadingFiles(state, bot: string, readingFiles: boolean) {
         patchDraft(state, bot, { readingFiles, fileError: "" });
@@ -215,6 +217,7 @@ export const demosUiStore = () =>
                 eventRef: sameEvent ? "" : current.eventRef,
                 eventQuestion: sameEvent ? "" : current.eventQuestion,
                 draft: current.draft === sent.draft ? "" : current.draft,
+                bindings: current.draft === sent.draft ? [] : (current.bindings ?? []),
                 replyQuote: current.replyQuote === sent.replyQuote ? "" : current.replyQuote,
                 attachments: current.attachments.filter(
                   (item) =>

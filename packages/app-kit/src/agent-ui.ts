@@ -305,7 +305,21 @@ export function sanitizeFeedback(raw: unknown): CardFeedback | undefined {
     return;
   const values =
     app === "spaces" || app === "events"
-      ? valuesFor(raw.values, ["title", "space", "event", "start", "end", "attendees", "cap", "plan", "approve"])
+      ? valuesFor(raw.values, [
+          "title",
+          "space",
+          "event",
+          "start",
+          "end",
+          "attendees",
+          "cap",
+          "plan",
+          "approve",
+          "scope",
+          "checkin",
+          "live",
+          "allDay",
+        ])
       : undefined;
   const result =
     !telegram && phase === "succeeded"
@@ -331,4 +345,45 @@ export function sanitizeFeedback(raw: unknown): CardFeedback | undefined {
     ...(values ? { values } : {}),
     ...(result ? { result } : {}),
   };
+}
+
+export interface QuestionStep {
+  readonly prompt: string;
+  readonly options: readonly string[];
+}
+
+export function readQuestionSteps(args: unknown): readonly QuestionStep[] | undefined {
+  const line = (value: unknown, max: number): value is string =>
+    typeof value === "string" && !!value.trim() && value.length <= max && !/[\p{Cc}\u2028\u2029]/u.test(value);
+  if (
+    !record(args) ||
+    !only(args, ["prompt", "options", "steps", "waitForApps", "waitForFiles"]) ||
+    !line(args.prompt, 240) ||
+    !Array.isArray(args.steps) ||
+    args.steps.length < 2 ||
+    args.steps.length > 4
+  )
+    return;
+  if ([args.options, args.waitForFiles, args.waitForApps].some((x) => x !== undefined && (!Array.isArray(x) || x.length))) return;
+  const steps: QuestionStep[] = [];
+  for (const step of args.steps) {
+    if (
+      !record(step) ||
+      !only(step, ["prompt", "options"]) ||
+      !line(step.prompt, 160) ||
+      !Array.isArray(step.options) ||
+      step.options.length < 2 ||
+      step.options.length > 5
+    )
+      return;
+    const prompt = step.prompt.trim();
+    if (steps.some((s) => s.prompt === prompt)) return;
+    const options: string[] = [];
+    for (const o of step.options) {
+      if (!line(o, 80) || options.includes(o.trim())) return;
+      options.push(o.trim());
+    }
+    steps.push({ prompt, options });
+  }
+  return steps;
 }

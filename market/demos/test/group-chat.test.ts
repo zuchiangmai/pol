@@ -2,6 +2,7 @@ import { start } from "@pol/app-kit/testing";
 import type { ValueMap } from "@pol/zu";
 import { expect, onTestFinished, test, vi } from "vitest";
 import * as app from "../src/index.ts";
+import { editedBindings, namedRecipients } from "../src/mention-bindings.ts";
 import type { DemosModel } from "../src/model.ts";
 
 const city = "did:zu:city",
@@ -70,6 +71,57 @@ test("only 2–6 distinct personal members, no calls for editing, one call per m
   device.as(me, ["coordinator"]);
   await device.settle();
   expect(view()?.messages).toHaveLength(2);
+});
+
+test("typed mentions preserve Chinese prose, reject ambiguous names and skip mail, links and code", () => {
+  const members = [
+    { id: "r", name: "Reader" },
+    { id: "one", name: "阿" },
+    { id: "two", name: "阿青" },
+    { id: "three", name: "Reader Pro" },
+  ];
+  expect(namedRecipients("请＠Reader看下，@阿青 一起", members)).toEqual(["r", "two"]);
+  expect(namedRecipients("请@Reader Pro 看下", members)).toEqual(["three"]);
+  expect(namedRecipients("hi@Reader https://example.test/@Reader `@Reader`", members)).toEqual([]);
+  expect(namedRecipients("@阿青 ", [...members, { id: "duplicate", name: "阿青" }])).toBeUndefined();
+  expect(namedRecipients("@阿青山", members)).toBeUndefined();
+  const token = { id: "r", kind: "bot" as const, name: "Reader", start: 1, end: 8 };
+  expect(editedBindings("请@Reader ", "请@Reader看看", [token])).toEqual([token]);
+  expect(editedBindings("请@Reader ", "请@Readers", [token])).toEqual([]);
+  expect(editedBindings("@阿 ", "@阿青", [{ ...token, name: "阿", start: 0, end: 2 }])).toEqual([]);
+});
+
+test("explicit members reply once in order and cannot delegate to unselected members", async () => {
+  const { change, create, view, starts, done } = await setup(async (bot) => bot + " replied\nNEXT: reader");
+  const id = await create(six);
+  expect(await change({ type: "send", id, text: "Check", target: ["reviewer", "missing"] })).toBeUndefined();
+  expect(starts).toHaveLength(0);
+  expect(await change({ type: "send", id, text: "Check", target: ["reviewer", "writer", "reviewer"] })).toBe(id);
+  await done();
+  expect(starts.map((s) => s.bot)).toEqual(["reviewer", "writer"]);
+  expect(view()?.messages.map((m) => m.author)).toEqual(["", "reviewer", "writer"]);
+  expect(starts.every((s) => !s.continueBot)).toBe(true);
+  expect(starts[1]?.ask).toContain("reviewer replied");
+});
+
+test("a stop during the first named reply cancels the rest", async () => {
+  let release!: (reply: string) => void;
+  const { change, create, view, starts, stops } = await setup(
+    () =>
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+  );
+  const id = await create();
+  await change({ id, type: "send", text: "Check", target: two });
+  await vi.waitFor(() => expect(release).toBeDefined());
+  await change({ id, type: "stop" });
+  release("Late");
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(stops).toEqual(["1"]);
+  expect(starts).toHaveLength(1);
+  expect(view()?.status).toBe("stopped");
+  expect(view()?.messages).toHaveLength(1);
 });
 
 test("membership changes bound history, replies and attachments; other groups stay separate", async () => {

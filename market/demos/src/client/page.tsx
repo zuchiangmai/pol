@@ -7,8 +7,9 @@ import { selectedDraft } from "../chat.ts";
 import { isGardenSite } from "../garden.ts";
 import { deliverableToMarkdown, previewDeliverable, resolveBotConnectedPlugins } from "../model.ts";
 import { canReceiveInPost, verifiedArticle } from "../recap-delivery.ts";
+import { ActionDrafts } from "./action-drafts.tsx";
 import { AgentBrainDrawer, BotEditorSheet, ConnectorsSheet } from "./agent-brain.tsx";
-import { AgentRosterDock } from "./agent-roster.tsx";
+import { AgentRosterDock, DockTools } from "./agent-roster.tsx";
 import { useBotLifecycle } from "./bot-lifecycle.tsx";
 import { BotManagement, ChatHeader } from "./chat-header.tsx";
 import { DrawerIcon } from "./drawer-icon.tsx";
@@ -22,6 +23,7 @@ import { PaperCanvasPane } from "./paper-canvas.tsx";
 import { botTitleOf, type DemosFace, type DemosProps, outcomeErrorMessage, recapPath, recapSourceFor } from "./shared.ts";
 import { draftFor, draftOwner, personalLearning } from "./store.ts";
 import { useTelegramGuide } from "./telegram-connector.tsx";
+import { Versions } from "./versions.tsx";
 import { useWorkPanel } from "./work.tsx";
 import type { ZuPostVerifyInput } from "./zupost-client.ts";
 import "@pol/ui-kit/kiln.css";
@@ -33,12 +35,17 @@ export type { DemosFace };
 
 export function DemosPage(props: DemosProps): ReactNode {
   const account = props.useDemos((s) => JSON.stringify([s.city, s.me, s.canManageCity]));
+  const owner = props.useDemos((s) => (s.me && s.canManageCity && s.scope === "self" && s.activeBot.scope === "self" ? draftOwner(s) : ""));
   const current = props.useStore((s) => s.account);
   const { openAccount } = props.actions;
   useLayoutEffect(() => {
     openAccount(account);
   }, [account, openAccount]);
-  return current === account ? <Workspace key={account} {...props} /> : null;
+  return current === account ? (
+    <ActionDrafts key={account} owner={owner}>
+      <Workspace {...props} />
+    </ActionDrafts>
+  ) : null;
 }
 
 function Workspace(props: DemosProps): ReactNode {
@@ -293,6 +300,8 @@ function Workspace(props: DemosProps): ReactNode {
     composerInputRef.current?.focus();
   });
   const room = snap.groups?.find((g) => g.id === roomId);
+  const roomKey = JSON.stringify(["room", roomId, "draft"]);
+  const roomDraft = draftFor(state, roomKey);
   const inGroup = !!props.groupChat && (roomId === "" || !!room);
   const { toggle: toggleDrafts, dialog: draftDialog } = useEventDrafts(snap, inGroup, saveRoutine, runRoutine, toast, t);
   const openGroup = (id: string) => {
@@ -337,11 +346,25 @@ function Workspace(props: DemosProps): ReactNode {
     t,
     onSelectApps: (plugins: string[]) => void lifecycle.save({ id: snap.activeBot.id, name: snap.activeBot.name, plugins }),
   };
+  const mobileRoom = home && compact && inGroup;
   const chatActions = inGroup ? (
     <>
-      <button type="button" className="dm-agent-capsule" onClick={() => openGroup("exit")}>
-        {t("Back")}
-      </button>
+      {mobileRoom ? (
+        <span className="dm-agent-capsule dm-room-back">
+          <span dir="auto">{room?.title || t("New Group Chat")}</span>
+        </span>
+      ) : (
+        <button
+          type="button"
+          className="dm-agent-capsule dm-room-back"
+          aria-label={t("Back")}
+          title={t("Back")}
+          onClick={() => openGroup("exit")}
+        >
+          <DrawerIcon icon="chevron" />
+          <span dir="auto">{room?.title || t("New Group Chat")}</span>
+        </button>
+      )}
       <button type="button" className="dm-share-pill" aria-label={t("All Bots")} onClick={() => uiActions.setAllAgentsOpen(true)}>
         <DrawerIcon icon="bots" />
       </button>
@@ -400,7 +423,44 @@ function Workspace(props: DemosProps): ReactNode {
     uiActions.closeBotEditor();
   };
 
-  const [dockWidth, setDockWidth] = useState<number>();
+  const [dockSize, setDockSize] = useState(() => props.sidebar?.read(state.account) ?? { collapsed: false });
+  const [previewWidth, setPreviewWidth] = useState<number>();
+  const dockWidth = previewWidth ?? (dockSize.collapsed ? 88 : dockSize.wide);
+  const resizeDock = (width: number | undefined) => {
+    const next = width === 88 ? { ...dockSize, collapsed: true } : { collapsed: false, ...(width ? { wide: width } : {}) };
+    setPreviewWidth(undefined);
+    setDockSize(next);
+    props.sidebar?.write(state.account, width === undefined ? undefined : next);
+  };
+  const toolsInHeader = Boolean(home && ready && signedIn && dockWidth !== 88 && !compact);
+  const launcherLabel = mobileRoom ? t("Back") : t("Apps");
+  const launcher = (
+    <button
+      type="button"
+      className="dm-home-apps"
+      aria-label={launcherLabel}
+      title={launcherLabel}
+      onClick={() => (mobileRoom ? openGroup("exit") : go("/?apps=1"))}
+    >
+      <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="currentColor">
+        {[4, 10, 16].map((y) => [4, 10, 16].map((x) => <circle key={x + y * 20} cx={x} cy={y} r="1.65" />))}
+      </svg>
+      <svg
+        className="dm-back"
+        viewBox="0 0 24 24"
+        width="23"
+        height="23"
+        aria-hidden="true"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M19 12H5m7-7-7 7 7 7" />
+      </svg>
+    </button>
+  );
   const dockStyle: CSSProperties & { "--dm-dock-width"?: string } = dockWidth ? { "--dm-dock-width": `${dockWidth}px` } : {};
   const drawerMode = !ui.drawerOpen || !snap.bots.length ? "closed" : canvasDeliverable ? "canvas" : "open";
   const shell = useRef<HTMLElement>(null);
@@ -461,25 +521,13 @@ function Workspace(props: DemosProps): ReactNode {
       <div ref={mast} className="dm-mast">
         {home ? (
           <header className="dm-home-bar">
-            <button type="button" className="dm-home-apps" aria-label={t("Apps")} title={t("Apps")} onClick={() => go("/?apps=1")}>
-              <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="currentColor">
-                {[4, 10, 16].map((y) => [4, 10, 16].map((x) => <circle key={x + y * 20} cx={x} cy={y} r="1.65" />))}
-              </svg>
-              <svg
-                className="dm-back"
-                viewBox="0 0 24 24"
-                width="23"
-                height="23"
-                aria-hidden="true"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M19 12H5m7-7-7 7 7 7" />
-              </svg>
-            </button>
+            {toolsInHeader ? (
+              <DockTools t={t} onSetAllAgentsOpen={uiActions.setAllAgentsOpen} onCreateBot={() => uiActions.openCreateBot()}>
+                {launcher}
+              </DockTools>
+            ) : (
+              launcher
+            )}
             {header}
           </header>
         ) : (
@@ -531,7 +579,10 @@ function Workspace(props: DemosProps): ReactNode {
             }}
           >
             <AgentRosterDock
-              onResize={setDockWidth}
+              onResize={resizeDock}
+              previewWidth={setPreviewWidth}
+              wideWidth={dockSize.wide}
+              toolsInHeader={toolsInHeader}
               onConnectApps={() => uiActions.setConnectorsOpen(true)}
               onCityWork={work.showWork}
               groupChats={
@@ -599,6 +650,12 @@ function Workspace(props: DemosProps): ReactNode {
               <GroupStage
                 key={roomId}
                 room={room}
+                draft={{
+                  text: roomDraft.draft,
+                  bindings: roomDraft.bindings ?? [],
+                  edit: (text, bindings) => uiActions.setDraft(roomKey, text, bindings),
+                  sent: () => uiActions.markSent(roomKey, { ...roomDraft, account: state.account, draftRef: null }),
+                }}
                 bots={snap.bots}
                 change={props.groupChat}
                 open={openGroup}
@@ -607,10 +664,13 @@ function Workspace(props: DemosProps): ReactNode {
               />
             ) : snap.bots.length ? (
               <HomeChatStage
+                groupChat={props.groupChat}
+                openGroup={openGroup}
                 names={names}
                 cards={props.cards}
                 telegram={telegram.node}
-                onTelegram={telegram.onTelegram}
+                saveBot={saveBot}
+                onTelegram={props.guideChannel ? telegram.onTelegram : undefined}
                 cityName={cityName}
                 toggleDrafts={toggleDrafts}
                 find={find}
@@ -683,6 +743,18 @@ function Workspace(props: DemosProps): ReactNode {
                 />
               ) : canvasDeliverable && canvasTask ? (
                 <PaperCanvasPane
+                  versions={
+                    canvasTask.checkpoints.length && canvasTask.bot === snap.activeBot.id ? (
+                      <Versions
+                        task={canvasTask}
+                        busy={snap.busy || snap.cityClosed || snap.mode !== "agent"}
+                        restore={restore}
+                        branchCheckpoint={branchCheckpoint}
+                        toast={toast}
+                        t={t}
+                      />
+                    ) : null
+                  }
                   pair={recapPath(canvasTask)}
                   canReceive={canReceiveInPost(snap, canvasTask)}
                   imported={Boolean(canvasTask.postDraftId)}
@@ -725,8 +797,6 @@ function Workspace(props: DemosProps): ReactNode {
                 />
               ) : (
                 <AgentBrainDrawer
-                  restore={restore}
-                  branchCheckpoint={branchCheckpoint}
                   canManageCity={snap.canManageCity}
                   key={JSON.stringify([snap.city, snap.me, snap.activeBot.id])}
                   useFile={useFile}

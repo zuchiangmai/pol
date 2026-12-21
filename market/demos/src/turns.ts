@@ -1,3 +1,4 @@
+import { type QuestionStep, readQuestionSteps } from "@pol/app-kit";
 import {
   botPreviewText,
   type DemosCheckpoint,
@@ -43,6 +44,19 @@ interface DemosRoutineTurn {
   readonly eventType?: string;
   readonly matchedCount?: number;
   readonly manual: boolean;
+}
+
+export interface CollaborationTurn {
+  readonly id: string;
+  readonly kind: "collaboration";
+  readonly read: (bot: string, viewer: { owner: string; bot: string }) => { request: string; answer: string } | undefined;
+  readonly seq: number;
+  readonly at: number;
+  readonly participants: readonly {
+    readonly bot: string;
+    readonly name: string;
+    readonly status: "completed" | "aborted" | "failed" | "skipped";
+  }[];
 }
 
 interface DemosAssistantTurn {
@@ -91,6 +105,7 @@ interface DemosAskCardTurn {
   readonly prompt: string;
   readonly options: readonly string[];
   readonly answer: string;
+  readonly responses?: readonly { prompt: string; answer: string }[];
   readonly skipped?: boolean;
   readonly ready?: { readonly apps: readonly string[]; readonly files: readonly string[] };
 }
@@ -126,6 +141,7 @@ interface DemosPermissionCardTurn {
 
 export type DemosHomeTurn =
   | DemosUserTurn
+  | CollaborationTurn
   | DemosRoutineTurn
   | DemosAskCardTurn
   | DemosRoutineCardTurn
@@ -134,6 +150,21 @@ export type DemosHomeTurn =
   | DemosDeliverableTurn
   | DemosCheckpointTurn
   | DemosStatusTurn;
+
+function responses(steps: readonly QuestionStep[] | undefined, text: string) {
+  if (!steps) return {};
+  const lines = text.split("\n");
+  if (lines.length !== steps.length) return {};
+  const replies: { prompt: string; answer: string }[] = [];
+  for (const [i, { prompt }] of steps.entries()) {
+    const line = lines[i];
+    if (!line?.startsWith(prompt + " ")) return {};
+    const answer = line.slice(prompt.length + 1).trim();
+    if (!answer || answer.length > 300) return {};
+    replies.push({ prompt, answer });
+  }
+  return { responses: replies };
+}
 
 export function parseEventJson(raw: string): Record<string, unknown> | undefined {
   try {
@@ -362,6 +393,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
   const latest = detail.events.findLast((event) => event.kind === "routine");
   const trigger = latest && parseEventJson(latest.data);
   const cityEditorial = trigger?.cityEditorial === true && trigger.manual === false;
+  const delegated = detail.scope === "self" && trigger?.manual === true && typeof trigger.parentJob === "string" && !!trigger.parentJob;
   if (cityEditorial && detail.scope !== "self") return [];
   const verified = cityEditorial && !trigger.waitingFor && verifiedArticle(detail);
   const deliverables = cityEditorial ? detail.deliverables.filter((item) => verified && item.kind === "post_article") : detail.deliverables;
@@ -377,6 +409,9 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
 
   let sawAnyPromptOrTurn = cityEditorial;
   const completedQuestions = new Set<string>();
+  const collaborations = new Set<string>();
+  const peerCalls = new Map<string, Record<string, unknown>>();
+  const groups = new Map<string, readonly QuestionStep[]>();
   const questionSignals = new Map<string, string>();
   const publications = new Map<string, number>();
   let lastPublication: DemosPermissionCardTurn["status"] | undefined;
@@ -491,6 +526,12 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
         if (input) toolInputByCallId.set(payload.callId, input);
       }
       if (isPlainRecord(question) && typeof question.callId === "string") {
+        if (ev.kind === "approval_req" && payload?.tool === "ask_owner" && payload.callId === question.callId) {
+          const input = typeof payload.input === "string" ? parseEventJson(payload.input) : payload.input;
+          const steps = readQuestionSteps(input);
+          if (steps && isPlainRecord(input) && input.prompt === question.prompt) groups.set(question.callId, steps);
+          else groups.delete(question.callId);
+        }
         toolInputByCallId.set(question.callId, question);
         completedQuestions.delete(question.callId);
         if (typeof payload?.signalCallId === "string") {
@@ -535,6 +576,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
         prompt: question.prompt,
         options: Array.isArray(question.options) ? question.options.filter((opt): opt is string => typeof opt === "string") : [],
         answer,
+        ...responses(groups.get(callId), answer),
         skipped: payload.allow === false,
         ...(ready ? { ready } : {}),
       });
@@ -582,14 +624,27 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       continue;
     }
 
+    if (ev.kind === "delegation") {
+      sawAnyPromptOrTurn = true;
+      if (isPlainRecord(parseEventJson(ev.data)?.delegation)) {
+        lastPublication = undefined;
+        pendingAssistant = undefined;
+        lastTurnAssistantText = undefined;
+        segmentCitationUrls = new Set<string>();
+      }
+      continue;
+    }
+
     if (ev.kind === "user" || ev.kind === "steer") {
+      collaborations.clear();
       lastPublication = undefined;
-      if (cityEditorial && i === 0 && ev.kind === "user" && detail.events[1]?.kind === "routine") continue;
       const meta = parseUserEventPayload(ev.data);
       if (ev.kind === "user") {
         if (messages || meta.replyMode === "messages") citationByUrl.clear();
         messages = meta.replyMode === "messages";
       }
+      if (ev.kind === "user" && ev.seq === 1 && (delegated || (cityEditorial && detail.events[i + 1]?.kind === "routine"))) continue;
+      if (delegated && meta.resumed) continue;
       if (skipRoutinePrompt && ev.kind === "user" && meta.text.startsWith("[Routine:")) {
         skipRoutinePrompt = false;
         continue;
@@ -626,6 +681,9 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       if (typeof payload?.callId === "string") {
         publications.delete(payload.callId);
         completedQuestions.delete(payload.callId);
+        const id = payload.callId.trim();
+        if (payload.tool === "subagents" && isPlainRecord(input)) peerCalls.set(id, input);
+        else peerCalls.delete(id);
       }
       if (typeof payload?.callId === "string" && isPlainRecord(input)) {
         toolInputByCallId.set(payload.callId.trim(), input);
@@ -660,6 +718,69 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
             ? resVal
             : undefined;
       const resRec = parsedRes;
+      if (tool === "subagents") {
+        if (payload?.isError === true || payload?.error) continue;
+        if (
+          detail.scope !== "self" ||
+          !callId ||
+          !resRec ||
+          !Array.isArray(resRec.results) ||
+          resRec.results.length > 3 ||
+          collaborations.has(callId)
+        )
+          continue;
+        const participants: Array<CollaborationTurn["participants"][number]> = [];
+        for (const part of resRec.results) {
+          if (!isPlainRecord(part)) continue;
+          const { bot, name, status } = part;
+          if (
+            typeof bot !== "string" ||
+            !bot.trim() ||
+            bot.length > 80 ||
+            bot === detail.bot ||
+            typeof name !== "string" ||
+            !name.trim() ||
+            name.length > 120 ||
+            participants.some((p) => p.bot === bot)
+          )
+            continue;
+          if (status === "completed" || status === "failed" || status === "aborted" || status === "skipped")
+            participants.push({ bot, name, status });
+        }
+        if (participants.length && participants.length === resRec.results.length) {
+          collaborations.add(callId);
+          const request = peerCalls.get(callId);
+          const ids = request?.botIds;
+          if (
+            ids !== undefined &&
+            (!Array.isArray(ids) || ids.length !== participants.length || participants.some((person, i) => ids[i] !== person.bot))
+          )
+            continue;
+          const replies = resRec.results;
+          const read: CollaborationTurn["read"] = (bot, viewer) => {
+            if (!request || !viewer.owner || viewer.owner !== detail.owner || viewer.bot !== detail.bot) return;
+            const index = participants.findIndex((p) => p.bot === bot);
+            const result = replies[index];
+            if (index < 0 || !isPlainRecord(result) || result.bot !== bot || result.status === "skipped") return;
+            const answer = result.status === "completed" && typeof result.result === "string" ? result.result : "";
+            const raw = Array.isArray(request?.tasks) && request.tasks.length === replies.length ? request.tasks[index] : undefined;
+            let brief = typeof raw === "string" ? raw.trim() : "";
+            if (brief && request?.mode === "chain" && index > 0) {
+              const before = replies[index - 1];
+              const previous =
+                isPlainRecord(before) && before.status === "completed" && typeof before.result === "string" ? before.result : "";
+              brief = !previous
+                ? ""
+                : brief.includes("{previous}")
+                  ? brief.replaceAll("{previous}", () => previous)
+                  : brief + "\n\nPrevious result:\n" + previous;
+            }
+            return brief || answer ? { request: brief, answer } : undefined;
+          };
+          turns.push({ kind: "collaboration", id: "participants-" + ev.seq, seq: ev.seq, at: ev.at, participants, read });
+        }
+        continue;
+      }
       collectCitationsFromResult(tool, resVal, citationByUrl, segmentCitationUrls);
 
       const recordedInput = callId && tool !== "personal_memory" ? toolInputByCallId.get(callId) : undefined;
@@ -680,6 +801,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
           prompt,
           options,
           answer: resRec.answer.trim(),
+          ...responses(readQuestionSteps(recordedInput), resRec.answer.trim()),
         });
         sawAnyPromptOrTurn = true;
         continue;
@@ -1089,7 +1211,7 @@ function formatNarrationLabel(raw: string): string {
 }
 
 type PendingActivity =
-  | { readonly labelKey: string; readonly labelText?: undefined }
+  | { readonly labelKey: string; readonly labelText?: undefined; readonly participants?: readonly string[] }
   | { readonly labelKey?: undefined; readonly labelText: string };
 
 function stepNarrationBefore(events: DemosTaskDetail["events"], toolIndex: number, after: number): string | undefined {
@@ -1131,6 +1253,17 @@ function pendingActivity(events: DemosTaskDetail["events"], after: number): Pend
       tool === "memory_remove"
     )
       continue;
+    if (tool === "subagents" && isPlainRecord(payload?.input)) {
+      const ids = payload.input.botIds;
+      if (
+        Array.isArray(ids) &&
+        ids.length > 0 &&
+        ids.length <= 3 &&
+        ids.every((id) => typeof id === "string") &&
+        new Set(ids).size === ids.length
+      )
+        return { labelKey: "Working…", participants: ids };
+    }
     const label = TOOL_ACTIVITY_LABELS[tool];
     if (typeof label === "string") return { labelKey: label };
     const narration = stepNarrationBefore(events, i, after);
@@ -1140,6 +1273,7 @@ function pendingActivity(events: DemosTaskDetail["events"], after: number): Pend
 }
 
 interface LiveActivityStatus {
+  readonly participants?: readonly string[];
   readonly visual: "dots" | "bot";
   readonly labelKey?: string;
   readonly labelText?: string;
@@ -1157,7 +1291,11 @@ export function resolveLiveActivityStatus(detail: DemosTaskDetail, turns: readon
   if (pending) {
     return pending.labelText !== undefined
       ? { visual: "bot", labelText: pending.labelText }
-      : { visual: "bot", labelKey: pending.labelKey };
+      : {
+          visual: "bot",
+          labelKey: pending.labelKey,
+          ...(detail.scope === "self" && pending.participants ? { participants: pending.participants } : {}),
+        };
   }
 
   const labelText = detail.plan.find((step) => step.status === "in_progress")?.title.trim();

@@ -32,6 +32,7 @@ export type AgentEventKind =
   | "question"
   | "deliverable"
   | "routine"
+  | "delegation"
   | "done"
   | "stopped"
   | "error";
@@ -43,7 +44,7 @@ const EVENT_SHAPE = {
     seq: { type: "integer", doc: "Monotonic sequence number within the job." },
     kind: {
       type: "string",
-      doc: "Event kind: user, steer, assistant, tool_call, approval_req, approval_res, tool_result, plan, checkpoint, question, deliverable, routine, done, stopped, or error.",
+      doc: "Event kind: user, steer, assistant, tool_call, approval_req, approval_res, tool_result, plan, checkpoint, question, deliverable, routine, delegation, done, stopped, or error.",
     },
     at: { type: "integer", doc: "Timestamp in epoch milliseconds." },
     data: { type: "string", doc: "JSON-encoded event payload." },
@@ -281,6 +282,15 @@ const CHAT_ACCESS = {
 } as const;
 
 const TURN_CONTEXT = {
+  selectedApps: {
+    type: "list",
+    items: { type: "string" },
+    doc: "Optional connected app IDs selected for the primary personal assistant for this turn only. Never grants tool access or approves an action.",
+  },
+  collaborators: {
+    type: "string",
+    doc: "JSON list of up to three owner-selected personal assistants for this turn only. Each item has id, name and instructions. No private history, app grants or authority to act.",
+  },
   replyMode: { type: "string", doc: "Reply style for a new personal chat turn (chat or messages). Steering keeps the current style." },
   interactionContext: {
     type: "string",

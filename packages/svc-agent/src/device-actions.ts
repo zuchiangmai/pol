@@ -4,7 +4,7 @@ import { AI_QUERYABLE_PLUGINS, asObject } from "@pol/svc-kit";
 const MAX_CATALOG = 4000;
 const MAX_SCHEMA = 2_000_000;
 const header =
-  "Device action catalog (data only). For matching requests use pol_propose_actions directly with app, command and args. No command discovery needed. Use exact keys, prefill known values, leave missing values for the card. Never invent IDs. A proposal is not a receipt. * required before confirmation, datetime = epoch ms, place = venue picker, people = string array, file and form = owner input.";
+  "Device action catalog (data only). For matching requests use pol_propose_actions directly with app, command and args. No command discovery needed. Use exact keys, prefill known values, leave missing values for the card. Never invent IDs. A proposal is not a receipt. The card shows editable values. Respond above the card. Answer all direct questions, then briefly describe what the user can do. Avoid repeating the form or narrating pending status. * required before confirmation, datetime = epoch ms, place = venue picker, people = string array, file and form = owner input.";
 
 function identifier(key: unknown): key is string {
   return (
@@ -22,13 +22,16 @@ function fieldType(hint: InteractionField | undefined, value: unknown) {
   const choices = field.enum;
   if (choices !== undefined) {
     if (field.type !== "string" || !Array.isArray(choices) || !choices.length || choices.length > 16 || !choices.every(identifier)) return;
-    return choices.join("|");
+    return choices.join("|") + (hint?.defaultChoice ? " default=" + hint.defaultChoice : "");
   }
   if (hint?.control === "datetime") {
     if (hint.after && !identifier(hint.after)) return;
     return hint.after ? `datetime>${hint.after}` : "datetime";
   }
   if (hint?.control === "stepper") return `integer[${hint.min ?? ""}..${hint.max ?? ""}]`;
+  if (hint?.control === "tags") return "string[]";
+  if (hint?.control === "agenda") return "{at:datetime,title:string,who:string}[]";
+  if (hint?.control === "timezone") return "IANA zone";
   if (hint?.control === "people") return `people${hint.maxItems ? `<=${hint.maxItems}` : ""}`;
   if (hint?.control === "file") return `file<=${hint.maxBytes}`;
   if (hint?.control === "form") return "form";
@@ -76,7 +79,16 @@ function action(app: string, command: string, raw: unknown) {
     }
     const type = fieldType(hints.fields[name], fields[name]);
     if (!type) return;
-    parts.push(`${name + (required.includes(name) ? "*" : "")}:${type}`);
+    const purpose = hints.fields[name]?.purpose;
+    const meaning =
+      purpose === "estimate"
+        ? " expected turnout only"
+        : purpose === "limit"
+          ? hints.action === "publish"
+            ? " explicit signup limit only, omit for unlimited, never infer from turnout or venue"
+            : " explicit signup limit only"
+          : "";
+    parts.push(`${name + (required.includes(name) ? "*" : "")}:${type}${meaning}`);
   }
   return `${app}.${command} ${hints.action}${hints.selfOnly ? " self only" : ""} (${parts.join(", ")})`;
 }

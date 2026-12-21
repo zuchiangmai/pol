@@ -1,0 +1,12 @@
+.ui-gen-schedule, .ui-gen-agenda {display:grid; gap:8px; min-width:0; font-size:14px; grid-column:1/-1}
+.ui-gen-schedule>div, .ui-gen-agenda>div {display:flex;gap:10px;align-items:center;justify-content:space-between;min-width:0}
+.ui-gen-schedule>div>:last-child {margin-inline-start:auto;min-width:0}
+.ui-gen-schedule .ui-gen-schedule-row>span {white-space:nowrap;flex:none;margin-inline-end:auto}
+.ui-gen-schedule .ui-gen-schedule-row .ui-datebox {width:clamp(108px,44%,154px);padding-inline:4px;font-size:13px}
+.ui-gen-schedule .ui-gen-schedule-row .ui-timebox {width:clamp(76px,31%,109px);padding-inline:4px;font-size:13px}
+.ui-gen-agenda input {background:var(--ui-raised);color:var(--ui-ink);border:1px solid var(--ui-line);border-radius:10px;padding:6px 9px;font:inherit;min-width:0;min-height:38px;box-sizing:border-box}
+.ui-gen-agenda>div {flex-wrap:wrap}
+.ui-gen-agenda input {flex:1 1 120px}
+.ui-gen-agenda input[type=datetime-local] {flex-basis:70%}
+.ui-gen-agenda button {font:inherit;color:var(--ui-accent);background:transparent;border:none;cursor:pointer;padding:8px 0}
+.ui-gen-agenda button:disabled {opacity:.55}

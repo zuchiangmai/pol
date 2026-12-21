@@ -74,8 +74,10 @@ const { provider, runner } = agentProvider({
           ],
         };
       }
-      const delegated = stage === "child";
-      const args = delegated ? { mode: "chain", tasks: ["Read A", "Review {previous}"] } : { prompt: "Continue?", options: ["Yes", "No"] };
+      const delegated = stage === "child" || stage === "named";
+      const args = delegated
+        ? { mode: "chain", ...(stage === "named" ? { botIds: ["reader", "reviewer"] } : {}), tasks: ["Read A", "Review {previous}"] }
+        : { prompt: "Continue?", options: ["Yes", "No"] };
       return {
         ...reply,
         text: "",
@@ -111,7 +113,7 @@ if (action === "interrupt") {
           if (
             stage === "result" ||
             ["answer", "missing", "retry", "resume"].includes(stage) ||
-            (stage === "child" && c.value.requestId?.startsWith("child:"))
+            ((stage === "child" || stage === "named") && c.value.requestId?.startsWith("child:"))
           )
             kill();
         }
@@ -138,6 +140,14 @@ if (action === "interrupt") {
       ...(stage === "resultShort"
         ? { id: "dm_" + "a".repeat(32), role: "general", continueBot: true, replyMode: "messages" }
         : { id: "crash-test" }),
+      ...(stage === "named"
+        ? {
+            collaborators: JSON.stringify([
+              { id: "reader", name: "Reader", instructions: "Review the schedule." },
+              { id: "reviewer", name: "Reviewer", instructions: "Check the plan." },
+            ]),
+          }
+        : {}),
     },
     owner,
   );
@@ -185,6 +195,9 @@ console.log(
       .filter((e) => e.kind === "tool_result")
       .map((e) => JSON.parse(e.data).visibleMessage)
       .filter(Boolean),
+    ...(stage === "named"
+      ? { results: frame.events.filter((e) => e.kind === "tool_result").map((e) => JSON.parse(e.data).result.results) }
+      : {}),
   }),
 );
 runner.dispose();

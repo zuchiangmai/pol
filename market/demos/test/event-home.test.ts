@@ -7,6 +7,7 @@ import {
   inboxFor,
   linkedMessage,
   type Preference,
+  promptsBeforeActions,
   remindersFor,
   respondToEvent,
 } from "../src/client/event-rules.ts";
@@ -182,4 +183,16 @@ test("replying quotes Pol’s question, while ordinary links and later selection
   actions.setReplyQuote("pol", "A different message");
   actions.selectEvent("pol", "");
   expect(draft()).toMatchObject({ eventRef: "", eventQuestion: "", replyQuote: "A different message" });
+});
+
+test("put the prompt above adjacent actions without moving other jobs, articles or later replies", () => {
+  const task = { job: "chat" };
+  const action = { task, turn: { kind: "deliverable", deliverable: { kind: "plugin_actions" } } };
+  const article = { task, turn: { kind: "deliverable", deliverable: { kind: "post_article" } } };
+  const user = { task, turn: { kind: "user" } };
+  const answer = { task, turn: { kind: "assistant" } };
+  const other = { ...answer, task: { job: "other" } };
+  expect(promptsBeforeActions([user, action, answer])).toEqual([user, answer, action]);
+  const history = [user, action, other, article, answer, action, user, answer];
+  expect(promptsBeforeActions(history)).toEqual(history);
 });

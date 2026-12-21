@@ -9,6 +9,8 @@ interface Request {
   filter: VenueQuery;
   selectedId?: string;
   name: string;
+  binding?: string;
+  allowId: boolean;
 }
 interface Result {
   key: string;
@@ -20,6 +22,21 @@ function normalize(text: string) {
   return text.trim().toLowerCase().replace(/\s+/g, " ");
 }
 
+export function resolveVenue(req: Request, items: VenueList) {
+  const name = normalize(req.name);
+  const matches = !req.selectedId && name ? items.filter((item) => normalize(item.name) === name) : [];
+  const id = req.selectedId ?? (req.allowId ? req.name : undefined);
+  const exact = id ? items.filter((item) => item.id === id) : [];
+  const selected = exact.length === 1 && !matches.some((item) => item.id !== id) ? exact[0] : undefined;
+  const choices = new Set(!selected && req.binding && !req.selectedId ? [...matches, ...exact] : []);
+  return {
+    selected,
+    suggest: choices.size > 0,
+    missing: !selected && (!!req.selectedId || choices.size > 0),
+    options: choices.size ? [...choices, ...items.filter((item) => !choices.has(item))] : items,
+  };
+}
+
 export function venueRequest(
   job: string,
   act: { app: string; command: string },
@@ -28,7 +45,8 @@ export function venueRequest(
   args: Record<string, unknown>,
   name?: string,
   id?: string,
-) {
+  custom = false,
+): Request {
   const source = { job, app: act.app, command: act.command, field };
   const counts = [rule.countField, rule.expectedField].map((key) => key && args[key]).filter((n): n is number => typeof n === "number");
   const count = counts.length ? Math.max(...counts) : undefined;
@@ -39,10 +57,14 @@ export function venueRequest(
   };
   const ref = rule.localOnly ? (id ?? args[field]) : rule.binding && args[rule.binding];
   const label = rule.localOnly ? name : args[field];
+  const binding = rule.localOnly ? undefined : rule.binding;
+  const allowId = !!binding && !custom;
   return {
-    key: JSON.stringify([source, filter, ref, label]),
+    key: JSON.stringify([source, filter, ref, label, allowId]),
     source,
     filter,
+    ...(binding ? { binding } : {}),
+    allowId,
     name: typeof label === "string" ? label : "",
     ...(typeof ref === "string" && ref.trim() ? { selectedId: ref.trim() } : {}),
   };
@@ -97,20 +119,20 @@ export function useVenueOptions(cards: CardBridge | undefined, requests: readonl
     options(req: Request) {
       const result = results.find((r) => r.key === req.key);
       const items = result?.items ?? [];
-      const matching = items.filter((i) => normalize(i.name) === normalize(req.name));
-      const selected = req.selectedId ? items.find((i) => i.id === req.selectedId) : matching.length === 1 ? matching[0] : undefined;
+      const { selected, missing, suggest, options } = resolveVenue(req, items);
       const loading = enabled && completed !== signature;
-      const missing = !!(req.selectedId && !selected) || (!req.selectedId && matching.length > 1);
-      const invalid = loading || !!result?.failed || missing || !!(selected && placeUnavailable(selected));
+      const failed = !!result?.failed || (!enabled && !!req.binding);
+      const invalid = loading || failed || missing || !!(selected && placeUnavailable(selected));
       return {
         selected,
         invalid,
         missing,
         props: {
-          options: items,
-          selectedId: req.selectedId,
+          options,
+          selectedId: selected?.id ?? req.selectedId,
+          suggest,
           loading,
-          failed: result?.failed,
+          failed,
           retry,
           onOpenChange(next: boolean) {
             setOpen(next);

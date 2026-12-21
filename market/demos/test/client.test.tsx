@@ -905,8 +905,11 @@ test("coordinator opens one illustrated article without a fabricated second edit
   if (box.querySelector('[data-drawer="canvas"]')) (box.querySelector(".dm-agent-capsule") as HTMLButtonElement).click();
   await vi.waitFor(() => expect(box.querySelector('[data-drawer="canvas"]')).toBeNull());
   if (!box.querySelector('[data-drawer="open"]')) (box.querySelector(".dm-agent-capsule") as HTMLButtonElement).click();
-  await vi.waitFor(() => expect(box.querySelector(".dm-drawer .dm-versions summary")).not.toBeNull());
-  const versions = box.querySelector(".dm-drawer .dm-versions") as HTMLDetailsElement;
+  await vi.waitFor(() => expect(box.querySelector(".dm-drawer .dm-hero-avatar")).not.toBeNull());
+  expect(box.querySelector(".dm-drawer .dm-versions")).toBeNull();
+  (box.querySelector(".dm-drawer .dm-brain-section button.dm-drawer-item") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(box.querySelector(".dm-canvas-pane .dm-versions summary")).not.toBeNull());
+  const versions = box.querySelector(".dm-canvas-pane .dm-versions") as HTMLDetailsElement;
   expect(versions.open).toBe(false);
   (versions.querySelector("summary") as HTMLElement).click();
   expect(versions.textContent).not.toMatch(/checkpoint|#1 ·|8 KB|branch/i);

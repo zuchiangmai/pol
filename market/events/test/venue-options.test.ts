@@ -268,3 +268,63 @@ test("a long slot respects explicit limits, manager exceptions and mandatory scr
     device.dispose();
   }
 });
+
+test("ordinary events are public with no signup limit even with a venue and an attendance estimate", async () => {
+  const { device, commands, room } = setup();
+  try {
+    room("hall", "Hall", { cap: 12 });
+    const { id: event } = await unwrapOutcome(commands.create.run({ title: "Reading", place: "Hall", ...slot, plan: 8 }));
+    const info = await unwrapOutcome(commands.show.run({ event }));
+    expect(info.space).toMatchObject({ id: "hall" });
+    expect(info.view.event).toMatchObject({ scope: "public", cap: null, plan: 8, approve: false });
+    expect(device.records("ev/event")[0]?.body).not.toHaveProperty("cap");
+    for (let index = 1; index <= 9; index++) {
+      device.as(`did:zu:reader${index}`, [], true);
+      await device.settle();
+      await unwrapOutcome(commands.join.run({ event }));
+    }
+    await device.settle();
+    const ninth = await unwrapOutcome(commands.show.run({ event }));
+    expect(ninth.view.event).toMatchObject({ going: 9, plan: 8, cap: null });
+    expect(ninth.view.mySignup).toBe("going");
+    await unwrapOutcome(commands.join.run({ event }));
+    expect((await unwrapOutcome(commands.show.run({ event }))).view.event.going).toBe(9);
+  } finally {
+    device.dispose();
+  }
+});
+
+test("event proposals disclose publication and registration choices, then persist the edited limit", async () => {
+  const { device, commands, room } = setup();
+  try {
+    room("large", "Large", { cap: 12 });
+    const { id: event } = await unwrapOutcome(
+      commands.create.run({ title: "Drawing", place: "Large", ...slot, plan: 8, cap: 10, scope: "link", checkin: "host" }),
+    );
+    await unwrapOutcome(commands.update.run({ event, cap: 9 }));
+    const info = await unwrapOutcome(commands.show.run({ event }));
+    expect(info.view.event).toMatchObject({ cap: 9, plan: 8, scope: "link", checkin: "host" });
+    expect((await commands.update.run({ event, cap: 13 })).ok).toBe(false);
+  } finally {
+    device.dispose();
+  }
+});
+
+test("live interaction is offered only where the operation saves the capability", async () => {
+  const { device, commands } = setup();
+  try {
+    expect(readInteraction(commands.update.args)?.fields.live).toBeUndefined();
+    expect(readInteraction(commands.saveRules.args)?.fields.live).toBeDefined();
+    expect(readInteraction(commands.create.args)?.fields.live).toBeDefined();
+    const { id: event } = await unwrapOutcome(commands.create.run({ title: "Reading", ...slot, live: true }));
+    const unsupported = { event, live: false };
+    expect(await commands.update.run(unsupported)).toMatchObject({ ok: false, error: { code: "invalid" } });
+    expect((await unwrapOutcome(commands.show.run({ event }))).view.capabilities).toContain("live");
+    for (const live of [false, true]) {
+      await unwrapOutcome(commands.saveRules.run({ event, live }));
+      expect((await unwrapOutcome(commands.show.run({ event }))).view.capabilities.includes("live")).toBe(live);
+    }
+  } finally {
+    device.dispose();
+  }
+});

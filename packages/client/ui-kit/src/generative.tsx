@@ -104,4 +104,6 @@ export { GeneratedDateRange, GeneratedQuestionnaire } from "./generated-controls
 export { type GeneratedFile, GeneratedFilePicker } from "./generated-file.tsx";
 export { GeneratedPeoplePicker } from "./generated-people.tsx";
 export { GeneratedPlacePicker, type PlaceOption, placeUnavailable } from "./generated-place.tsx";
+export { GeneratedQuestions, type QuestionDraft } from "./generated-questions.tsx";
+export { GeneratedAgenda, GeneratedSchedule, scheduleZone, validAgenda, wholeDays } from "./generated-schedule.tsx";
 export { GeneratedSurface } from "./generated-surface.tsx";

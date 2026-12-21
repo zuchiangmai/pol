@@ -462,3 +462,39 @@ test("identical messages share one live stream and reconnect from the last confi
   expect(active()?.events.map((e) => e.seq)).toEqual([1, 2, 3, 4]);
   expect(device.calls.filter((c) => c.call === "get")).toHaveLength(0);
 });
+
+test("a completed conversation receives a late delegated answer off screen and retries a failed read without switching chats", async () => {
+  const { model, stream, list, get, device, active } = await setup();
+  await model.commands.dispatch.run({ ask: "Read this", bot: "pol" });
+  const first = await stream(0);
+  await first.next({ ...frame, state: "done", text: "Ready", events: [user, reply] });
+  expect(first.closed).toBe(true);
+  await model.commands.dispatch.run({ ask: "Another question", bot: "pol", continueBot: false });
+  await stream(1);
+  expect(active()?.job).toBe("2");
+  const answer = { seq: 3, at: 3, kind: "assistant", data: '{"text":"Review complete"}' };
+  const job = { job: "1", owner, bot: "pol", steps: 2, tokens: 20, state: "done", ask: "Read this", createdAt: 1, updatedAt: 3 };
+  list.mockResolvedValue({ jobs: [job, { ...job, job: "private", owner: "did:zu:someone" }] });
+  get.mockRejectedValueOnce(failure("offline")).mockResolvedValue({
+    ...frame,
+    state: "done",
+    steps: 2,
+    tokens: 20,
+    text: "Review complete",
+    events: [user, reply, answer],
+  });
+  const saved = () => device.kept.get("demos/tasks\u00001");
+  model.wake?.();
+  await device.settle();
+  expect(get).toHaveBeenCalledOnce();
+  expect(saved()?.text).toBe("Ready");
+  model.wake?.();
+  await device.settle();
+  await vi.waitFor(() => expect(saved()?.text).toBe("Review complete"));
+  model.wake?.();
+  await device.settle();
+  expect(get).toHaveBeenCalledTimes(2);
+  expect(saved()?.events).toHaveLength(3);
+  expect(active()?.job).toBe("2");
+  expect(device.calls.filter((c) => c.call === "get").map((c) => c.input.job)).toEqual(["1", "1"]);
+});

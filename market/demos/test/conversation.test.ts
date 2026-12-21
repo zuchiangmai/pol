@@ -58,6 +58,21 @@ test("real owner question events show a single permanent choice or a skipped car
   expect(project({ tool: "publish_city_notice", allow: false })).toEqual([]);
 });
 
+test("a late send cannot clear or restore a draft for another account with the same bot", () => {
+  const { actions, getSnapshot } = demosUiStore().create();
+  const view = () => draftFor(getSnapshot(), "pol");
+  actions.openAccount("first");
+  actions.setDraft("pol", "Send to @Team ");
+  const sent = outgoingDraft(getSnapshot(), "pol");
+  actions.openAccount("second");
+  actions.setDraft("pol", "Other draft");
+  actions.markSent("pol", sent);
+  expect(view().draft).toBe("Other draft");
+  actions.setDraft("pol", "");
+  actions.restoreDraft("pol", sent);
+  expect(view().draft).toBe("");
+});
+
 test("late file reads, quotes and send receipts stay with their original bot", () => {
   const { actions, getSnapshot } = demosUiStore().create();
   const view = (id: string) => draftFor(getSnapshot(), id);

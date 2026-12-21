@@ -9,6 +9,9 @@ import "./bot-lifecycle.css";
 import "./roster.css";
 
 interface AgentRosterProps {
+  readonly toolsInHeader: boolean;
+  readonly wideWidth: number | undefined;
+  readonly previewWidth: (width: number | undefined) => void;
   readonly onResize: (width: number | undefined) => void;
   readonly onConnectApps: () => void;
   readonly activeBot: DemosBot;
@@ -338,8 +341,50 @@ function MoveToGroup({
   );
 }
 
+export function DockTools({
+  t,
+  onSetAllAgentsOpen,
+  onCreateBot,
+  children,
+}: Pick<AgentRosterProps, "t" | "onSetAllAgentsOpen" | "onCreateBot"> & { children?: ReactNode }) {
+  return (
+    <div className="dm-dock-tools">
+      {children}
+      <button
+        type="button"
+        className="dm-dock-iconbtn"
+        data-dock-action="all-bots"
+        aria-label={t("Search")}
+        title={t("Search")}
+        onClick={() => onSetAllAgentsOpen(true)}
+      >
+        <DrawerIcon icon="search" />
+      </button>
+
+      <button type="button" className="dm-dock-iconbtn" aria-label={t("New Bot")} title={t("New Bot")} onClick={() => onCreateBot()}>
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 20 20"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.65"
+          strokeLinecap="round"
+          aria-hidden="true"
+        >
+          <path d="M10 3v14M3 10h14" />
+        </svg>
+        <span className="dm-sr-only">{t("New Bot")}</span>
+      </button>
+    </div>
+  );
+}
+
 export function AgentRosterDock({
-  onResize,
+  onResize: resize,
+  previewWidth,
+  wideWidth,
+  toolsInHeader,
   onConnectApps,
   activeBot,
   bots,
@@ -368,11 +413,7 @@ export function AgentRosterDock({
   toast,
   t,
 }: AgentRosterProps): ReactNode {
-  const lastWide = useRef<number | undefined>(undefined);
-  const resize = (width: number | undefined) => {
-    if (width !== 88) lastWide.current = width;
-    onResize(width);
-  };
+  const draggingWidth = useRef<number | undefined>(undefined);
   const searchRef = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState("");
   const [collapsed, setCollapsed] = useState<string[]>([]);
@@ -825,34 +866,7 @@ export function AgentRosterDock({
   return (
     <>
       <aside className="dm-dock" aria-label={t("Agents")} onPointerDownCapture={() => setContextMenu(null)}>
-        <div className="dm-dock-tools">
-          <button
-            type="button"
-            className="dm-dock-iconbtn"
-            data-dock-action="all-bots"
-            aria-label={t("Search")}
-            title={t("Search")}
-            onClick={() => onSetAllAgentsOpen(true)}
-          >
-            <DrawerIcon icon="search" />
-          </button>
-
-          <button type="button" className="dm-dock-iconbtn" aria-label={t("New Bot")} title={t("New Bot")} onClick={() => onCreateBot()}>
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 20 20"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.65"
-              strokeLinecap="round"
-              aria-hidden="true"
-            >
-              <path d="M10 3v14M3 10h14" />
-            </svg>
-            <span className="dm-sr-only">{t("New Bot")}</span>
-          </button>
-        </div>
+        {!toolsInHeader && <DockTools t={t} onSetAllAgentsOpen={onSetAllAgentsOpen} onCreateBot={onCreateBot} />}
         <div className="dm-dock-scroll" onScroll={() => setHovered(null)}>
           <nav className="dm-dock-group" aria-label={sectionLabel}>
             {projected.pinned.length ? <div className="dm-dock-pins">{projected.pinned.map(renderDockButton)}</div> : null}
@@ -910,14 +924,23 @@ export function AgentRosterDock({
           onPointerMove={(e) => {
             if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
             const width = e.clientX - (e.currentTarget.parentElement?.getBoundingClientRect().left ?? 0);
-            resize(width < 210 ? 88 : Math.min(400, Math.max(216, Math.round(width))));
+            draggingWidth.current = width < 210 ? 88 : Math.min(400, Math.max(216, Math.round(width)));
+            previewWidth(draggingWidth.current);
+          }}
+          onPointerUp={() => {
+            if (draggingWidth.current !== undefined) resize(draggingWidth.current);
+            draggingWidth.current = undefined;
+          }}
+          onLostPointerCapture={() => {
+            draggingWidth.current = undefined;
+            previewWidth(undefined);
           }}
           onDoubleClick={() => resize(undefined)}
           onKeyDown={(e) => {
             const width = e.currentTarget.parentElement?.clientWidth ?? 280;
             if (e.key === "ArrowLeft") resize(width <= 216 ? 88 : Math.max(width - 16, 216));
             else if (e.key === "ArrowRight") resize(Math.min(400, Math.max(240, width + 16)));
-            else if (e.key === "Enter" || e.key === " ") resize(width < 210 ? lastWide.current : 88);
+            else if (e.key === "Enter" || e.key === " ") resize(width < 210 ? wideWidth : 88);
             else return;
             e.preventDefault();
           }}

@@ -9,6 +9,7 @@ import {
   GeneratedPeoplePicker,
   GeneratedPlacePicker,
   GeneratedQuestionnaire,
+  GeneratedQuestions,
 } from "../src/generative.tsx";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -297,4 +298,52 @@ test("room searches stay local, an explicit address result is discarded if the q
   });
   expect(box.querySelector(".ui-venue-panel")).toBeNull();
   expect(change).not.toHaveBeenCalled();
+});
+
+test("grouped questions allow corrections and submit only once after review, with retry on failure", async () => {
+  const submit = vi.fn(async (_: readonly string[]) => false);
+  const steps = [
+    { prompt: "When?", options: ["Sat", "Sun"] },
+    { prompt: "Where?", options: ["Hall", "Park"] },
+  ];
+  await render(<GeneratedQuestions steps={steps} submit={submit} t={(s) => s} />);
+  await click("[aria-pressed]:first-child");
+  expect(box.textContent).toContain("Where?");
+  await enter(".ui-questions input", "Window seat");
+  await click(".ui-gen-actions button:first-child");
+  expect(get("[aria-pressed=true]").textContent).toContain("Sat");
+  await click("[aria-pressed]:nth-child(2)");
+  expect(get<HTMLInputElement>("input").value).toBe("Window seat");
+  expect(submit).not.toHaveBeenCalled();
+  await click("[data-generated-primary]");
+  expect(submit).toHaveBeenCalledWith(["Sun", "Window seat"]);
+  expect(box.textContent).toContain("Try Again");
+  submit.mockResolvedValue(true);
+  await act(async () => {
+    const b = get("[data-generated-primary]");
+    b.click();
+    b.click();
+  });
+  expect(submit).toHaveBeenCalledTimes(2);
+  expect(get<HTMLButtonElement>("[data-generated-primary]").disabled).toBe(true);
+});
+
+test("a question draft resumes on the last edited step without submitting", async () => {
+  const steps = [
+    { prompt: "Day?", options: ["Sat", "Sun"] },
+    { prompt: "Place?", options: ["Hall", "Park"] },
+  ];
+  const submit = vi.fn(async () => true);
+  const props = { steps, submit, t: (s: string) => s };
+  const save = vi.fn();
+  await render(<GeneratedQuestions {...props} onDraft={save} />);
+  await click("[aria-pressed]:first-child");
+  await enter(".ui-questions input", "Corner");
+  await render(null);
+  await render(<GeneratedQuestions {...props} initial={save.mock.calls.at(-1)?.[0]} />);
+  expect(box.textContent).toContain("Place?");
+  expect(get<HTMLInputElement>("input").value).toBe("Corner");
+  await click(".ui-gen-actions button:first-child");
+  expect(get("[aria-pressed=true]").textContent).toContain("Sat");
+  expect(submit).not.toHaveBeenCalled();
 });

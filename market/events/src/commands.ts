@@ -142,7 +142,33 @@ const personalSignup = {
   is: (value: unknown): value is { event: string } => signupTarget.is(value) && Object.keys(value).every((k) => k === "event"),
 };
 
+const liveControl = { control: "boolean", section: "features" } as const;
+const registration = {
+  approve: { control: "boolean", section: "registration" },
+  plan: { control: "stepper", purpose: "estimate", min: 1, max: PLAN_MAX, section: "registration" },
+  checkin: { control: "slots", section: "features" },
+} as const;
+const eventOptions = {
+  about: { control: "textarea", maxLength: 4000, section: "details" },
+  link: { control: "text", maxLength: 500, section: "details" },
+  tags: { control: "tags", maxItems: 10, maxLength: 40, section: "details" },
+  agenda: { control: "agenda", maxItems: 50, section: "details" },
+  hosts: { control: "people", maxItems: 100, maxLength: 512, section: "details" },
+  guests: { control: "people", maxItems: 200, maxLength: 256 },
+  crew: { control: "people", maxItems: CREW_MAX, maxLength: 256 },
+  mods: { control: "people", maxItems: MODS_MAX, maxLength: 256 },
+  ...registration,
+  cap: { control: "stepper", purpose: "limit", min: 1, max: PLAN_MAX, section: "registration" },
+} as const;
+
+const liveField = s.optional(s.doc(s.boolean(), "Enable audience interaction in the event’s Live room"));
 const eventFieldSchemas = {
+  cap: s.optional(
+    s.doc(
+      s.int(),
+      "Signup limit, 1 to 999,999. Omit for unlimited signups on creation. Never infer from expected attendance or venue size.",
+    ),
+  ),
   ...contributionFields,
   clearContributions: s.optional(s.doc(s.boolean(), "Remove previous contributor and agent credits before applying new ones")),
   end: s.optional(s.doc(s.int(), "End timestamp in milliseconds")),
@@ -151,11 +177,10 @@ const eventFieldSchemas = {
   about: s.optional(s.doc(s.string(4000), "Event description")),
   link: s.optional(s.doc(s.string(500), "Meeting or website URL")),
   allDay: s.optional(s.doc(s.boolean(), "Show this as an all-day event")),
-  live: s.optional(s.doc(s.boolean(), "Enable audience interaction in the event’s Live room")),
   series: s.optional(s.doc(s.string(120), "Series identifier shared by related events, up to 120 characters")),
   space: s.optional(s.doc(s.string(200), "Space ID from the venue list. Pass an empty string to unlink the space.")),
   hosts: s.optional(s.doc(s.array(s.string(512), 100), "Up to 100 host handles, DIDs or organization names")),
-  scope: s.optional(s.doc(scopeSchema, "Use public for everyone, polis for city residents or link for anyone with the link")),
+  scope: s.optional(s.doc(scopeSchema, "Public by default on creation. Use polis for residents or link for anyone with the link.")),
   agenda: s.optional(s.doc(s.array(agendaPartSchema, 50), "Up to 50 agenda items with start times in milliseconds, titles and speakers")),
   cover: s.optional(s.doc(s.string(256), "Event cover image reference. Pass an empty string to remove it.")),
   tint: s.optional(s.doc(s.string(32), "Cover color. Pass an empty string to reset it.")),
@@ -163,7 +188,7 @@ const eventFieldSchemas = {
   crew: s.optional(s.doc(s.array(s.string(256), CREW_MAX), "Up to 8 crew member DIDs or handles")),
   mods: s.optional(s.doc(s.array(s.string(256), MODS_MAX), "Up to 8 moderator DIDs or handles")),
   guests: s.optional(s.doc(s.array(s.string(256), 200), "Up to 200 guest DIDs or handles to invite")),
-  plan: s.optional(s.doc(s.int(), "Expected attendance, from 1 to 999,999")),
+  plan: s.optional(s.doc(s.int(), "Estimated turnout, 1 to 999,999. Does not limit signups.")),
   approve: s.optional(s.doc(s.boolean(), "Require host approval for sign-ups")),
   checkin: s.optional(s.doc(checkinModeSchema, "Turn check-in off, allow self check-in or have hosts check people in")),
   checkinCode: s.optional(s.doc(s.string(64), "Self check-in code, up to 64 characters")),
@@ -527,6 +552,7 @@ type FieldInput = Pick<EvFields, "contributor" | "agent" | "clearContributions">
   readonly guests?: readonly string[];
   readonly plan?: number;
   readonly clearPlan?: boolean;
+  readonly cap?: number;
   readonly approve?: boolean;
   readonly checkin?: CheckinMode;
   readonly checkinCode?: string;
@@ -565,6 +591,7 @@ async function resolveEvFields(
     input.season !== undefined && input.season !== "" ? (resolveEventTarget(snap, codes, input.season)?.id ?? input.season) : input.season;
   return {
     ...(input.title !== undefined ? { title: input.title } : {}),
+    ...(input.cap !== undefined ? { cap: input.cap } : {}),
     ...(input.start !== undefined ? { start: input.start } : {}),
     ...(input.end !== undefined ? { end: input.end } : {}),
     ...(input.tz !== undefined ? { tz: input.tz } : {}),
@@ -1017,18 +1044,19 @@ export function eventsCommands(ops: EventsCommandOps) {
       args: withInteraction(
         s.object({
           title: s.doc(s.text(TITLE_MAX), "Event title"),
-          cap: s.optional(s.doc(s.int(), "Attendance limit for confirmed signups, from 1 to 999,999")),
           start: s.doc(s.int(), "Start timestamp in milliseconds"),
           ...eventFieldSchemas,
+          live: liveField,
           capabilities: s.optional(s.doc(s.array(capabilitySchema, 16), "Up to 16 capabilities to enable for the event")),
         }),
         {
           action: "publish",
           fields: {
             title: { control: "text", maxLength: TITLE_MAX },
-            scope: { control: "slots" },
             start: { control: "datetime" },
             end: { control: "datetime", after: "start" },
+            tz: { control: "timezone" },
+            allDay: { control: "boolean" },
             place: {
               control: "place",
               maxLength: 120,
@@ -1038,14 +1066,9 @@ export function eventsCommands(ops: EventsCommandOps) {
               countField: "cap",
               expectedField: "plan",
             },
-            cap: { control: "stepper", min: 1, max: PLAN_MAX },
-            plan: { control: "stepper", min: 1, max: PLAN_MAX },
-            approve: { control: "boolean" },
-            hosts: { control: "people", maxItems: 100, maxLength: 512 },
-            guests: { control: "people", maxItems: 200, maxLength: 256 },
-            crew: { control: "people", maxItems: CREW_MAX, maxLength: 256 },
-            mods: { control: "people", maxItems: MODS_MAX, maxLength: 256 },
-            about: { control: "textarea", maxLength: 4000 },
+            ...eventOptions,
+            live: liveControl,
+            scope: { control: "slots", defaultChoice: "public" },
           },
         },
       ),
@@ -1059,7 +1082,7 @@ export function eventsCommands(ops: EventsCommandOps) {
         guard("Check title, start/end timestamps, and space availability, then retry events.create.", async () => {
           const { snap, codes } = await ops.readState();
           const fields = await resolveEvFields(args, snap, codes, ops);
-          const made = await ops.create(args.cap === undefined ? fields : { ...fields, cap: args.cap }, args.capabilities);
+          const made = await ops.create(fields, args.capabilities);
           const after = await ops.readState();
           const title = after.snap.world.get(made.id)?.title ?? args.title;
           return {
@@ -1081,6 +1104,7 @@ export function eventsCommands(ops: EventsCommandOps) {
         title: s.optional(s.doc(s.string(120), "Event title, up to 120 characters")),
         start: s.optional(s.doc(s.int(), "Event start as a Unix timestamp in milliseconds")),
         ...eventFieldSchemas,
+        live: liveField,
         capabilities: s.optional(s.doc(s.array(capabilitySchema, 16), "Up to 16 capabilities to enable for the event")),
       }),
       ret: s.object({
@@ -1109,13 +1133,27 @@ export function eventsCommands(ops: EventsCommandOps) {
     update: cmd({
       doc: "Edit an existing event's fields by short code, slug, or ID (hosts only).",
       effect: "write",
-      args: s.object({
-        event: s.doc(s.text(256), "Event short code, slug, key, or ID"),
-        title: s.optional(s.doc(s.string(120), "Event title, up to 120 characters")),
-        start: s.optional(s.doc(s.int(), "Event start as a Unix timestamp in milliseconds")),
-        ...eventFieldSchemas,
-        clearPlan: s.optional(s.doc(s.boolean(), "Remove the attendance estimate even if plan is set")),
-      }),
+      args: withInteraction(
+        s.object({
+          event: s.doc(s.text(256), "Event short code, slug, key, or ID"),
+          title: s.optional(s.doc(s.string(120), "Event title, up to 120 characters")),
+          start: s.optional(s.doc(s.int(), "Event start as a Unix timestamp in milliseconds")),
+          ...eventFieldSchemas,
+          clearPlan: s.optional(s.doc(s.boolean(), "Remove the attendance estimate even if plan is set")),
+        }),
+        {
+          action: "save",
+          lookup: eventLookup,
+          fields: {
+            ...eventOptions,
+            title: { control: "text", maxLength: TITLE_MAX },
+            start: { control: "datetime" },
+            end: { control: "datetime", after: "start" },
+            scope: { control: "slots" },
+            tz: { control: "timezone" },
+          },
+        },
+      ),
       ret: s.object({
         id: s.string(),
         code: s.string(),
@@ -1126,6 +1164,11 @@ export function eventsCommands(ops: EventsCommandOps) {
           args.event,
           "Verify host permissions, valid time range, and space conflicts, then retry events.update.",
           async (e, { snap, codes }) => {
+            if (Object.hasOwn(args, "live"))
+              return fail(new Error("This action isn’t supported yet."), "Use events.saveRules to change live interaction.", {
+                code: "invalid",
+                field: "live",
+              });
             const patch = await resolveEvFields(args, snap, codes, ops, e);
             await ops.edit(e.id, patch);
             return { ok: true, data: { id: e.id, code: codes.get(e.id) ?? shortCodeOfId(e.id, codes), updated: true } };
@@ -1560,14 +1603,17 @@ export function eventsCommands(ops: EventsCommandOps) {
     saveRules: cmd({
       doc: "Update host rules for an event (approval required, planned capacity, check-in mode, live toggle).",
       effect: "write",
-      args: s.object({
-        event: s.doc(s.text(256), "Event short code, slug, key, or ID"),
-        approve: s.optional(s.doc(s.boolean(), "Require host approval for sign-ups")),
-        plan: s.optional(s.doc(s.int(), "Expected attendance (1..999999)")),
-        clearPlan: s.optional(s.doc(s.boolean(), "Clear expected attendance")),
-        checkin: s.optional(s.doc(checkinModeSchema, "Check-in mode (off, self, host)")),
-        live: s.optional(s.doc(s.boolean(), "Toggle live stream capability")),
-      }),
+      args: withInteraction(
+        s.object({
+          event: s.doc(s.text(256), "Event short code, slug, key, or ID"),
+          approve: s.optional(s.doc(s.boolean(), "Require host approval for sign-ups")),
+          plan: s.optional(s.doc(s.int(), "Expected attendance (1..999999)")),
+          clearPlan: s.optional(s.doc(s.boolean(), "Clear expected attendance")),
+          checkin: s.optional(s.doc(checkinModeSchema, "Check-in mode (off, self, host)")),
+          live: s.optional(s.doc(s.boolean(), "Toggle live stream capability")),
+        }),
+        { action: "save", lookup: eventLookup, fields: { ...registration, live: liveControl } },
+      ),
       ret: s.object({
         id: s.string(),
         saved: s.boolean(),

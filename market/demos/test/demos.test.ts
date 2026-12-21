@@ -1,6 +1,7 @@
 import { checkCommandSchemas, checkCommandsOffline, start } from "@pol/app-kit/testing";
 import type { ValueMap } from "@pol/zu";
 import { describe, expect, test } from "vitest";
+import { parseStoredLocalReceipt } from "../src/adopt.ts";
 import * as demosApp from "../src/index.ts";
 import {
   type DemosDeliverable,
@@ -1032,6 +1033,18 @@ describe("Personal assistant execution, large binary attachments, and local sign
       async listApps() {
         return [
           {
+            app: "events",
+            title: "Events",
+            summary: "Events",
+            commands: {
+              create: {
+                doc: "Publish",
+                effect: "write" as const,
+                args: { type: "map" as const, fields: { title: { type: "string" as const } }, req: ["title"] },
+              },
+            },
+          },
+          {
             app: "notes",
             title: "Notes",
             summary: "Private device notes",
@@ -1078,6 +1091,12 @@ describe("Personal assistant execution, large binary attachments, and local sign
         if (app === "notes" && command === "list") {
           return { ok: true as const, data: { notes: [{ id: "n1", text: "Residency brainstorm" }] } };
         }
+        if (app === "events" && command === "create") {
+          return {
+            ok: true as const,
+            data: { id: "did:zu:ada~event-1234", code: "event-1234", slug: "private-title-event-1234", private: "private-result" },
+          };
+        }
         if (app === "spaces" && command === "book") {
           if (options?.dryRun) {
             return { ok: true as const, data: { dryRun: true, app, command, args } };
@@ -1123,6 +1142,14 @@ describe("Personal assistant execution, large binary attachments, and local sign
               steps: 2,
               tokens: 210,
               deliverables: [
+                {
+                  id: "publish",
+                  kind: "plugin_actions",
+                  title: "Publish",
+                  summary: "",
+                  body: JSON.stringify({ actions: [{ id: "post", app: "events", command: "create", args: { title: "Initial" } }] }),
+                  createdAt: NOW,
+                },
                 {
                   id: "deliv_act_1",
                   kind: "plugin_actions",
@@ -1194,7 +1221,7 @@ describe("Personal assistant execution, large binary attachments, and local sign
     const savedSalonBot = await coordModel.commands.saveBot.run({
       name: "Salon Host",
       prompt: "Coordinate evening salons.",
-      plugins: ["spaces", "notes"],
+      plugins: ["spaces", "notes", "events"],
     });
     expect(savedSalonBot.ok).toBe(true);
     const salonBotId = savedSalonBot.ok ? savedSalonBot.data.bot.id : "city-salon-host";
@@ -1278,6 +1305,27 @@ describe("Personal assistant execution, large binary attachments, and local sign
     expect(await run({ ...proposal, actionId: "unknown" })).toMatchObject({ ok: false });
     expect(await run({ ...proposal, deliverableId: "" })).toMatchObject({ ok: false });
     expect(invoked).toHaveLength(2);
+    const creation = {
+      ...proposal,
+      deliverableId: "publish",
+      actionId: "post",
+      app: "events",
+      command: "create",
+      argsJson: JSON.stringify({
+        title: "Private title",
+        link: "https://example.test",
+        guests: ["private-guest"],
+        about: "private-description",
+      }),
+    };
+    expect((await run(creation)).ok).toBe(true);
+    const saved = (await coord.ctx.data.read("demos/local-receipts")).find((row) => row.value.deliverableId === "publish");
+    expect(saved && parseStoredLocalReceipt(saved.key, saved.value)).toMatchObject({
+      title: "events.create",
+      targetKeys: ["events.create", "post", "event-1234"],
+    });
+    expect(JSON.stringify(saved)).not.toMatch(/private|example\.test|resultJson/i);
+    expect(coord.records("demos/receipt")).toHaveLength(0);
 
     coord.dispose();
   });

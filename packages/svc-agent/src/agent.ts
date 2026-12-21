@@ -584,6 +584,8 @@ export function agentProvider(opts: AgentProviderOptions): {
         return runner.startChat(asker, {
           ...(input.replyMode !== undefined ? { replyMode: input.replyMode } : {}),
           ...(input.articleStyles !== undefined ? { articleStyles: input.articleStyles } : {}),
+          ...(input.collaborators !== undefined ? { collaborators: input.collaborators } : {}),
+          ...(input.selectedApps !== undefined ? { selectedApps: input.selectedApps } : {}),
           ...(input.interactionContext !== undefined ? { interactionContext: input.interactionContext } : {}),
           ...(input.projectContext !== undefined ? { projectContext: input.projectContext } : {}),
           ...(input.id !== undefined ? { id: input.id } : {}),
@@ -631,6 +633,8 @@ export function agentProvider(opts: AgentProviderOptions): {
         return runner.sayChat(asker, input.job, input.text, {
           ...(input.replyMode !== undefined ? { replyMode: input.replyMode } : {}),
           ...(input.articleStyles !== undefined ? { articleStyles: input.articleStyles } : {}),
+          ...(input.collaborators !== undefined ? { collaborators: input.collaborators } : {}),
+          ...(input.selectedApps !== undefined ? { selectedApps: input.selectedApps } : {}),
           ...(input.interactionContext !== undefined ? { interactionContext: input.interactionContext } : {}),
           ...(input.projectContext !== undefined ? { projectContext: input.projectContext } : {}),
           delegated: ctx.holder !== undefined || ctx.cap !== undefined,

@@ -12,6 +12,7 @@ import type { DemosBot, DemosImChannel, DemosSnapshot } from "../model.ts";
 import type { GuideInput, GuideTurn, ReviewInput } from "../telegram.ts";
 import { BotAvatar } from "./bot-avatar.tsx";
 import { DrawerIcon } from "./drawer-icon.tsx";
+import { personalTelegram } from "./mention-connections.tsx";
 import { botTitleOf, type DemosFace, type DemosProps, type DemosTranslator } from "./shared.ts";
 import "./telegram.css";
 
@@ -167,6 +168,8 @@ function prompt(turn: GuideTurn, t: DemosTranslator, name: string) {
 
 type Line = { user?: string; answer?: string; receipt?: string };
 type Active = { turn: GuideTurn; id: number; retry?: boolean };
+type GuideSource = { fromChat?: string; restart?: boolean; mention?: "setup" | "request" };
+type GuideResult = boolean | "busy";
 type ConnectInput = Parameters<NonNullable<DemosFace["connectChannel"]>>[0];
 const explicit = /(?:telegram|\btg\b|电报)/i;
 const command =
@@ -179,7 +182,7 @@ export function useTelegramGuide(snap: DemosSnapshot, props: DemosProps, openMai
   const [active, setActive] = useState<Active>();
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
-  const lock = useRef(false);
+  const lock = useRef<GuideSource | null>(null);
   const serial = useRef(0);
   const pending = useRef<{ bot: string; message: string } | undefined>(undefined);
   const restored = useRef(false);
@@ -189,13 +192,23 @@ export function useTelegramGuide(snap: DemosSnapshot, props: DemosProps, openMai
   const identity = JSON.stringify([snap.city, snap.me, main, snap.canManageCity]);
   const conversation = visible ? (snap.active?.job ?? "") : undefined;
   const session = useRef({ identity, conversation, revision: 0 });
+  const fromChat = JSON.stringify([identity, snap.scope, snap.mode, snap.activeBot.id, snap.active?.job, snap.learning?.current]);
+  useLayoutEffect(
+    () => () => {
+      if (lock.current?.fromChat !== fromChat) return;
+      session.current.revision += 1;
+      lock.current = null;
+      setWorking(false);
+    },
+    [fromChat],
+  );
   useLayoutEffect(() => {
     const prev = session.current;
     if (prev.identity === identity && conversation === undefined) return;
     const changed = prev.identity !== identity || (prev.conversation !== undefined && prev.conversation !== conversation);
     session.current = { identity, conversation, revision: prev.revision + Number(changed) };
     if (!changed) return;
-    lock.current = false;
+    lock.current = null;
     pending.current = undefined;
     lastTarget.current = undefined;
     restored.current = false;
@@ -213,37 +226,35 @@ export function useTelegramGuide(snap: DemosSnapshot, props: DemosProps, openMai
   const name = (id: string) => labelOf(id, snap.bots, t);
   const focused = useRef(0);
   const failed = t("Couldn’t refresh Telegram. Open Connect Apps and try again.");
-  const run = async (work: () => Promise<boolean>) => {
-    if (lock.current) return true;
+  const fail = (): GuideResult => {
+    if (!visible && lock.current?.fromChat) props.toast(failed, true);
+    else setError(failed);
+    return "busy";
+  };
+  const run = async (work: () => Promise<GuideResult>, source: GuideSource = {}): Promise<GuideResult> => {
+    if (lock.current) return "busy";
     const { revision } = session.current;
-    lock.current = true;
+    lock.current = source;
     setWorking(true);
-    setError("");
+    if (visible || !source.fromChat) setError("");
     try {
       return await work();
     } catch {
-      if (session.current.revision === revision) setError(failed);
-      return true;
+      return session.current.revision === revision ? fail() : "busy";
     } finally {
       if (session.current.revision === revision) {
         setWorking(false);
-        lock.current = false;
+        lock.current = null;
       }
     }
   };
-  const ask = async (input: GuideInput, user?: string, retry?: GuideTurn) => {
-    if (input.bot === "city" || !snap.bots.some((b) => b.scope === "self" && b.id === input.bot)) {
-      setError(failed);
-      return true;
-    }
+  const ask = async (input: GuideInput, user?: string, retry?: GuideTurn): Promise<GuideResult> => {
+    if (input.bot === "city" || !snap.bots.some((b) => b.scope === "self" && b.id === input.bot)) return fail();
     const { revision } = session.current;
     const report = input.bot ? props.cards?.telegram(input.bot) : undefined;
     const result = await guideChannel?.(input);
-    if (session.current.revision !== revision) return true;
-    if (!result?.ok || result.data.turn.bot !== input.bot) {
-      setError(failed);
-      return true;
-    }
+    if (session.current.revision !== revision) return "busy";
+    if (!result?.ok || result.data.turn.bot !== input.bot) return fail();
     const { turn: reply } = result.data;
     const turn: GuideTurn = reply.step === "scope" ? { ...reply, step: "mode" } : reply;
     if (retry) {
@@ -254,8 +265,7 @@ export function useTelegramGuide(snap: DemosSnapshot, props: DemosProps, openMai
         turn.step !== retry.step ||
         turn.recipient !== retry.recipient
       ) {
-        setError(failed);
-        return true;
+        return fail();
       }
       const review =
         turn.step === "send"
@@ -273,11 +283,14 @@ export function useTelegramGuide(snap: DemosSnapshot, props: DemosProps, openMai
     if (turn.step === "prefs" && input.step === "resume") report?.("connect", "succeeded");
     if (turn.step === "claim" || turn.step === "create" || turn.step === "token") report?.(turn.step, "selected");
     if (turn.step === "pass") {
+      if (!visible) return false;
       if (!current?.card && current?.step === "prefs") setActive(undefined);
       lastTarget.current = undefined;
       return false;
     }
-    if ((turn.step === "mode" || turn.step === "claim") && turn.message) pending.current = { bot: turn.bot, message: turn.message };
+    if (lock.current?.restart) pending.current = undefined;
+    if (!lock.current?.mention && (turn.step === "mode" || turn.step === "claim") && turn.message)
+      pending.current = { bot: turn.bot, message: turn.message };
     if (turn.step === "cancel" || turn.step === "disconnect" || turn.step === "send" || pending.current?.bot !== turn.bot)
       pending.current = undefined;
     lastTarget.current = turn.step === "cancel" ? undefined : turn.bot;
@@ -290,7 +303,9 @@ export function useTelegramGuide(snap: DemosSnapshot, props: DemosProps, openMai
       });
       return true;
     }
-    setActive(["cancel", "missing", "paused", "recipient"].includes(turn.step) ? undefined : { turn, id: ++serial.current });
+    const ended = ["cancel", "missing", "paused", "recipient"].includes(turn.step);
+    setActive(ended ? undefined : { turn, id: ++serial.current });
+    if (lock.current?.mention === "request" && (ended || !turn.card)) return "busy";
     return true;
   };
   const start: StartTelegram = (bot, step) => {
@@ -304,12 +319,49 @@ export function useTelegramGuide(snap: DemosSnapshot, props: DemosProps, openMai
         : t("Connect Telegram for {name}", { name: name(bot) });
     void run(() => ask({ bot, step, text: step === "start" ? "Connect Telegram" : "Telegram" }, user));
   };
-  const onTelegram = async (text: string) => {
+  const onTelegram = async (text: string, bound = false): Promise<GuideResult> => {
+    if (bound) {
+      if (
+        !guideChannel ||
+        snap.mode !== "agent" ||
+        snap.scope !== "self" ||
+        snap.activeBot.scope !== "self" ||
+        !snap.canManageCity ||
+        snap.cityClosed ||
+        containsTelegramToken(text) ||
+        text === "[redacted]"
+      )
+        return "busy";
+      const bot = snap.activeBot.id;
+      const setup = text === "Connect Telegram";
+      const channel = personalTelegram(snap);
+      if (!setup && (!channel?.enabled || channel.status !== "connected" || text.split("@Telegram").length !== 2)) {
+        props.toast(t("Check the recipient and try again."), true);
+        return "busy";
+      }
+      const body = text.replace("@Telegram", "").trim();
+      const input: GuideInput = setup
+        ? { bot, step: channel ? "resume" : "start", text }
+        : !body
+          ? { bot, step: "configure", text: "Telegram" }
+          : command.test(body)
+            ? { bot, text: text.replace("@Telegram", "Telegram") }
+            : { bot, step: "compose", text: body };
+      const { revision } = session.current;
+      const user = setup ? t("Connect Telegram for {name}", { name: name(bot) }) : text;
+      const handled = await run(() => ask(input, user), { fromChat, restart: true, mention: setup ? "setup" : "request" });
+      if (session.current.revision !== revision) return "busy";
+      if (!visible && handled === true) {
+        setError("");
+        openMain(main);
+      }
+      if (handled === false) props.toast(t("Check the recipient and try again."), true);
+      return handled;
+    }
     const secret = text === "[redacted]";
     const previous = visible ? current : undefined;
     if (!secret && !(explicit.test(text) && command.test(text)) && !previous) return false;
     if (!guideChannel || snap.mode !== "agent") return false;
-    if (!visible) openMain(main);
     if (lock.current) return "busy" as const;
     const operation = text.split(/[:：]/, 1)[0] ?? "";
     const sending = /发到|发送|发给|发一?条|发个?消息|推送一条|send/i.test(operation);
@@ -319,26 +371,30 @@ export function useTelegramGuide(snap: DemosSnapshot, props: DemosProps, openMai
       ? snap.bots.filter((b) => b.scope === "self" && b.name && prefix.toLowerCase().includes(b.name.toLowerCase()))
       : [];
     if (mentioned.length > 1) {
-      setError(t("Name one Bot to use with Telegram."));
+      const message = t("Name one Bot to use with Telegram.");
+      if (visible) setError(message);
+      else props.toast(message, true);
       return "busy" as const;
     }
     const restart = intent && !sending && /连接|接入|\bconnect\b/i.test(text) && !/断开|取消|重连/.test(text);
     const recent =
       visible && !restart && !secret && (sending || /断开|解绑|配置|设置|disconnect|configure/i.test(operation)) && lastTarget.current;
     const target = mentioned[0]?.id || (!restart && previous?.bot) || recent || snap.activeBot.id;
-    if (restart) pending.current = undefined;
-    return run(() =>
-      ask(
-        {
-          bot: target,
-          text,
-          ...(!restart && previous && previous.bot === target
-            ? { step: previous.step, username: previous.username ?? "", display: previous.display ?? "", occupied: previous.occupied ?? [] }
-            : {}),
-        },
-        secret ? t("[Plaintext token removed]") : text,
-      ),
-    );
+    const { revision } = session.current;
+    const input: GuideInput = {
+      bot: target,
+      text,
+      ...(!restart && previous && previous.bot === target
+        ? { step: previous.step, username: previous.username ?? "", display: previous.display ?? "", occupied: previous.occupied ?? [] }
+        : {}),
+    };
+    const handled = await run(() => ask(input, secret ? t("[Plaintext token removed]") : text), { fromChat, restart });
+    if (session.current.revision !== revision) return "busy" as const;
+    if (!visible && handled === true) {
+      setError("");
+      openMain(main);
+    }
+    return handled;
   };
   const connect = async (input: ConnectInput) => {
     await run(async () => {
@@ -482,6 +538,27 @@ export function useTelegramGuide(snap: DemosSnapshot, props: DemosProps, openMai
             {line.receipt ? <GeneratedReceipt className="dm-tg-receipt">✓ {line.receipt}</GeneratedReceipt> : null}
           </div>
         ))}
+        {current?.step === "mode" ? (
+          <GeneratedActions>
+            {(
+              [
+                ["Cancel", t("Cancel")],
+                ["Create a Telegram Bot", t("Create a Telegram Bot")],
+                ["I have a token", t("I have a token")],
+              ] as const
+            ).map(([text, label]) => (
+              <button
+                type="button"
+                key={text}
+                className="dm-pill-btn"
+                disabled={working || snap.busy || snap.cityClosed}
+                onClick={() => void run(() => ask({ bot: current.bot, step: "mode", text }, label))}
+              >
+                {label}
+              </button>
+            ))}
+          </GeneratedActions>
+        ) : null}
         {current?.card && active ? (
           <TelegramCard
             key={active.id}
@@ -538,7 +615,7 @@ interface CardProps {
   retry: boolean;
   t: DemosTranslator;
   connect: (input: ConnectInput) => Promise<void>;
-  confirm: (input: ReviewInput) => Promise<boolean>;
+  confirm: (input: ReviewInput) => Promise<GuideResult>;
   refresh: () => void;
   reply: (text: string, label: string) => void;
   patch: (change: Partial<GuideTurn>) => void;

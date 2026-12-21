@@ -1,10 +1,19 @@
 import type { AppCommandSummary } from "@pol/app-kit";
-import { interactionFormSchema, normalizeFormAnswers, readInteraction, requiresSecretInput, validateFormAnswers } from "@pol/app-kit";
+import {
+  formatEventTime,
+  hashCommandInput,
+  interactionFormSchema,
+  normalizeFormAnswers,
+  readInteraction,
+  requiresSecretInput,
+  validateFormAnswers,
+} from "@pol/app-kit";
 import { lang } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Icon } from "@pol/ui-kit/figures";
 import {
   applySurface,
+  GeneratedAgenda,
   GeneratedCard,
   GeneratedDateRange,
   GeneratedField,
@@ -14,25 +23,35 @@ import {
   GeneratedPeoplePicker,
   GeneratedPlacePicker,
   GeneratedQuestionnaire,
+  GeneratedSchedule,
   GeneratedSurface,
   POL_CATALOG,
+  scheduleZone,
+  validAgenda,
 } from "@pol/ui-kit/generative";
+import { Switch } from "@pol/ui-kit/switch";
+import { TagInput } from "@pol/ui-kit/tag-input";
 import { Unsent } from "@pol/ui-kit/unsent";
 import type { FieldDescription } from "@pol/zu";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { CardForm } from "../interaction-loop.ts";
 import {
   type DemosDeliverable,
   type DemosPluginActionItem,
   type DemosPluginActionsPreview,
   type DemosReceipt,
+  eventReceiptCode,
   hasPrivateValue,
   isActionField,
   isPlainRecord,
   pluginOutcome,
 } from "../model.ts";
+import { useActionDraft, useActionOwner } from "./action-drafts.tsx";
 import { actionName, fieldNameOf, ReviewValue } from "./action-review.tsx";
-import { type DemosFace, type DemosTranslator, outcomeErrorMessage, pluginTitleOf } from "./shared.ts";
-import { useVenueOptions, venueRequest } from "./use-venue-options.ts";
+import { ActionSections, audienceLabel, checkinLabel, SignupLimit, signupText } from "./action-sections.tsx";
+import { actionTime } from "./action-time.ts";
+import { type DemosFace, type DemosProps, type DemosTranslator, outcomeErrorMessage, pluginTitleOf } from "./shared.ts";
+import { resolveVenue, useVenueOptions, venueRequest } from "./use-venue-options.ts";
 import "./plugin-actions.css";
 
 function own<T>(values: Readonly<Record<string, T>>, key: string): T | undefined {
@@ -90,7 +109,7 @@ function choiceSurface(act: DemosPluginActionItem, selected: string | undefined,
   }
 }
 
-type Lookup = {
+type Lookup = Partial<CardForm> & {
   key: string;
   id?: string;
   start?: number;
@@ -99,7 +118,26 @@ type Lookup = {
   detail?: string;
   definition?: unknown;
   failed?: boolean;
+  denied?: string;
+  changed?: boolean;
 };
+
+function sameSignup(previous: Lookup, next: Lookup) {
+  return (
+    next.signup?.state === "open" &&
+    previous.signup?.state === "open" &&
+    previous.signup.remaining === next.signup.remaining &&
+    previous.signup.approval === next.signup.approval &&
+    previous.signup.scope === next.signup.scope &&
+    previous.eventSlug === next.eventSlug &&
+    previous.name === next.name &&
+    previous.detail === next.detail &&
+    previous.tz === next.tz &&
+    previous.allDay === next.allDay &&
+    previous.start === next.start &&
+    previous.end === next.end
+  );
+}
 function actionForm(
   act: DemosPluginActionItem,
   plugin: AppCommandSummary | undefined,
@@ -134,27 +172,61 @@ function actionForm(
   const hints = new Map(
     act.fields?.filter(({ key }) => Object.hasOwn(properties, key) || Object.hasOwn(values, key)).map((field) => [field.key, field]),
   );
-  const defaults = declaration
-    ? Object.keys(declaration.fields).filter((key) => required.has(key) || ["end", "place", "answers"].includes(key))
-    : Object.keys(properties);
+  const eventEdit = act.app === "events" && (act.command === "update" || act.command === "saveRules");
+  const choosingRules = eventEdit && Object.keys(act.args).every((key) => key === "event");
+  const defaults =
+    eventEdit && declaration
+      ? Object.keys(declaration.fields).filter(
+          (key) => choosingRules && ["scope", "approve", "plan", "cap", "checkin", "live"].includes(key),
+        )
+      : declaration
+        ? Object.keys(declaration.fields).filter((key) => required.has(key) || ["end", "place", "answers"].includes(key))
+        : Object.keys(properties);
   const order = new Set([...(hints.size ? hints.keys() : defaults), ...Object.keys(values), ...required]);
-  if (declaration?.action === "publish" && hintsByKey?.scope?.control === "slots") order.add("scope");
+  const publishing = declaration?.action === "publish";
+  const editTime = eventEdit && act.command === "update" && ["start", "end", "tz", "allDay"].some((key) => order.has(key));
+  const schedule =
+    (publishing || editTime) && hintsByKey?.tz?.control === "timezone" && hintsByKey?.start?.control === "datetime"
+      ? actionTime(values, editTime ? current : undefined)
+      : undefined;
+  if (publishing) {
+    for (const [key, rule] of Object.entries(declaration.fields)) if (rule.section || key === "scope" || key === "tz") order.add(key);
+    if (schedule) {
+      const binding = hintsByKey?.place?.binding;
+      if (!binding || !values[binding]) required.add("place");
+    }
+  }
+  if (schedule) {
+    hidden.add("tz");
+    hidden.add("allDay");
+    order.add("start");
+    required.add("start");
+    if (schedule.allDay || (editTime && current?.end !== undefined) || values.end !== undefined) required.add("end");
+    values = { ...values, start: schedule.start, end: schedule.end };
+  }
   if (formHint && def) order.add(formHint[0]);
   if (order.has("start") && hintsByKey?.end?.after === "start") order.add("end");
   if (attachment) order.add(attachment[0]);
   const args = new Map<string, unknown>();
+  if (schedule) {
+    if (publishing || schedule.tz !== scheduleZone(current?.tz)) args.set("tz", schedule.tz);
+    if (typeof values.allDay === "boolean" && (publishing || schedule.allDay !== !!current?.allDay)) args.set("allDay", schedule.allDay);
+  }
   for (const [key, hint] of Object.entries(hintsByKey ?? {})) {
     if (hint.control !== "place") continue;
-    order.add(key);
+    if (declaration?.action !== "save" || values[key] !== undefined) order.add(key);
     if (!hint.binding) continue;
     hidden.add(hint.binding);
     if (typeof values[hint.binding] === "string" && values[hint.binding]) args.set(hint.binding, values[hint.binding]);
   }
-  const fields = [...order]
+  const fields = [...new Set([...(publishing ? Object.keys(declaration.fields).filter((k) => order.has(k)) : []), ...order])]
     .filter((key) => isActionField(key) && !hidden.has(key))
     .map((key) => {
       const rule = hintsByKey?.[key];
-      const value = Object.hasOwn(values, key) ? values[key] : undefined;
+      const original = current?.eventSettings && own(current.eventSettings, key);
+      const value = Object.hasOwn(values, key) ? values[key] : (original ?? rule?.defaultChoice);
+      if (publishing && rule?.purpose === "limit" && value === "") required.add(key);
+      if (eventEdit && key === "cap" && original !== undefined) required.add(key);
       const desc = properties[key];
       const hint = hints.get(key);
       const initial = act.args[key] ?? value;
@@ -179,17 +251,25 @@ function actionForm(
           ? !!file
           : rule?.control === "form" && def
             ? Object.keys(validateFormAnswers(def.fields, isPlainRecord(value) ? value : {})).length === 0
-            : rule?.control === "people" && Array.isArray(value)
-              ? value.every((v) => typeof v === "string" && v.length <= (rule.maxLength ?? 512)) &&
-                value.length <= (rule.maxItems ?? 200) &&
-                (!required.has(key) || value.length > 0)
-              : missing
-                ? !required.has(key) || (boolean && value === undefined)
-                : inBounds && validField(type, value, choices);
+            : rule?.control === "agenda" && value !== undefined
+              ? validAgenda(value) &&
+                value.length <= (rule.maxItems ?? 50) &&
+                value.every((p) => p.title.trim() && p.title.length <= 120 && p.who.length <= 80)
+              : (rule?.control === "people" || rule?.control === "tags") && Array.isArray(value)
+                ? value.every((v) => typeof v === "string" && v.length <= (rule.maxLength ?? 512)) &&
+                  value.length <= (rule.maxItems ?? 200) &&
+                  (!required.has(key) || value.length > 0)
+                : missing
+                  ? !required.has(key) || (boolean && value === undefined)
+                  : inBounds && validField(type, value, choices);
       if (rule?.control === "form" && def) args.set(key, normalizeFormAnswers(def.fields, isPlainRecord(value) ? value : {}));
       else if (rule?.control === "file") args.delete(key);
       else if (boolean && required.has(key) && value === undefined) args.set(key, false);
       else if (value !== undefined && (!numeric || !missing)) args.set(key, numeric && !complex ? Number(value) : value);
+      if (eventEdit && original !== undefined) {
+        if (args.get(key) === original) args.delete(key);
+        if (key === "plan" && value === "") args.set("clearPlan", true);
+      }
       return {
         rule,
         key,
@@ -206,22 +286,29 @@ function actionForm(
       };
     });
   const blocked =
+    (eventEdit && Object.keys(values).some((key) => !Object.hasOwn(properties, key))) ||
     requiresSecretInput(act.app, act.command) ||
     hasPrivateValue(act.choices) ||
     [...Object.keys(values), ...required].some((key) => !isActionField(key)) ||
     hasPrivateValue(values);
   if (defKey && def) args.set(defKey, def);
   if (defKey && lookupSpec && !properties[lookupSpec.argument]) args.delete(lookupSpec.argument);
-  const invalidTime =
-    (act.app === "events" || act.app === "spaces") &&
-    args.has("start") &&
-    args.has("end") &&
-    Number(args.get("end")) <= Number(args.get("start"));
+  const invalidTime = schedule
+    ? schedule.start !== undefined && schedule.end !== undefined && schedule.end <= schedule.start
+    : (act.app === "events" || act.app === "spaces") &&
+      args.has("start") &&
+      args.has("end") &&
+      Number(args.get("end")) <= Number(args.get("start"));
+  if (schedule && editTime && current) {
+    if (schedule.start === current.start) args.delete("start");
+    if (schedule.end === current.end) args.delete("end");
+  }
   return {
     act,
     fields,
     blocked,
     invalidTime,
+    schedule,
     ref,
     current,
     def,
@@ -231,42 +318,71 @@ function actionForm(
       (!ref || (!!current && !current.failed)) &&
       (!defKey || !!def) &&
       (!def || def.open) &&
+      (!eventEdit || (!!current?.eventSettings && args.size > 1)) &&
+      (!current?.signup || (current.signup.state === "open" && !current.denied)) &&
       !invalidTime &&
+      !schedule?.past &&
       fields.every((field) => field.valid),
     args: Object.fromEntries(args),
   };
 }
 
-function when(start: unknown, end: unknown) {
+function when(start: unknown, end: unknown, tz?: unknown, allDay?: unknown) {
+  const timeZone = scheduleZone(tz);
   if (typeof start !== "number" || !Number.isFinite(new Date(start).getTime())) return "";
   const date = new Intl.DateTimeFormat(lang(), {
+    timeZone,
     month: "long",
     day: "numeric",
     weekday: "short",
-    ...(new Date().getFullYear() === new Date(start).getFullYear() ? {} : { year: "numeric" }),
+    ...(formatEventTime(Date.now(), timeZone).slice(0, 4) === formatEventTime(start, timeZone).slice(0, 4) ? {} : { year: "numeric" }),
   });
-  const time = new Intl.DateTimeFormat(lang(), { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const time = new Intl.DateTimeFormat(lang(), { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  if (allDay)
+    return [
+      date.format(start),
+      typeof end === "number" && Number.isFinite(new Date(end).getTime()) && date.format(end) !== date.format(start)
+        ? date.format(end)
+        : "",
+    ]
+      .filter((v) => v.trim())
+      .join(" – ");
   const from = [date.format(start), time.format(start)].join(" · ");
   if (typeof end !== "number" || end <= start || !Number.isFinite(new Date(end).getTime())) return from;
-  if (new Date(start).toDateString() === new Date(end).toDateString()) return `${from}–${time.format(end)}`;
+  if (formatEventTime(start, timeZone).slice(0, 10) === formatEventTime(end, timeZone).slice(0, 10)) return `${from}–${time.format(end)}`;
   return `${from} – ${date.format(end)} · ${time.format(end)}`;
 }
-function bookingSummary(args: Record<string, unknown>) {
+function scheduleText(start: unknown, end: unknown, zone: unknown, allDay: unknown, t: DemosTranslator) {
+  const tz = scheduleZone(zone);
+  return [when(start, end, tz, allDay), allDay ? t("All day") : "", tz !== scheduleZone(undefined) ? tz : ""].filter(Boolean).join(" · ");
+}
+
+function bookingSummary(args: Record<string, unknown>, publishing: boolean, t: DemosTranslator) {
   const { space, title, start, end } = args;
   if (typeof space !== "string" || typeof title !== "string" || typeof start !== "number") return;
   if (!when(start, end)) return;
 
   return (
     <div className="dm-booked">
-      <span dir="auto">
-        {space} · {title}
-      </span>
-      <span>{when(start, end)}</span>
+      <span dir="auto">{publishing ? space : [space, title].join(" · ")}</span>
+      <span>{scheduleText(start, end, args.tz, args.allDay, t)}</span>
+      {publishing && (
+        <span>
+          {[
+            audienceLabel(args.scope, t),
+            typeof args.cap === "number" ? t("Limit {n}", { n: args.cap }) : t("No signup limit"),
+            args.approve ? t("Approval required") : t("Instant signup"),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </span>
+      )}
     </div>
   );
 }
 
 interface PluginActionsProps {
+  readonly go?: DemosProps["go"] | undefined;
   readonly job: string;
   readonly people?: readonly import("@pol/ui-kit/generative").GeneratedOption[];
   readonly cards?: DemosFace["cards"];
@@ -282,19 +398,15 @@ interface PluginActionsProps {
 
 export function InlinePluginActionsCard(props: PluginActionsProps): ReactNode {
   const { job, deliverable } = props;
-  return (
-    <ActionProposal
-      key={JSON.stringify([
-        job,
-        deliverable.id,
-        props.preview.actions.map((a) => [a.id, a.app, a.command, Object.keys(a.args).sort(), a.choices?.map((c) => c.id)]),
-      ])}
-      {...props}
-    />
-  );
+  const owner = useActionOwner();
+  const revision = useMemo(() => hashCommandInput({ body: deliverable.body }), [deliverable.body]);
+  const draftKey = JSON.stringify([owner, job, deliverable.id, deliverable.createdAt, revision]);
+  return <ActionProposal key={draftKey} draftKey={draftKey} {...props} />;
 }
 
 function ActionProposal({
+  draftKey,
+  go,
   people = [],
   cards,
   job,
@@ -306,23 +418,30 @@ function ActionProposal({
   busy,
   runAction,
   t,
-}: PluginActionsProps): ReactNode {
+}: PluginActionsProps & { draftKey: string }): ReactNode {
   const pluginMap = new Map(plugins.map((p) => [p.app, p]));
   const matchingReceipts = receipts.filter((r) => r.target === "plugin_command" && r.job === job && r.deliverableId === deliverable.id);
-  const [signedHere, setSignedHere] = useState<ReadonlySet<string>>(() => new Set());
-  const signed = (act: DemosPluginActionItem) =>
-    signedHere.has(act.id) ||
-    matchingReceipts.some(
+  const receiptOf = (act: DemosPluginActionItem) =>
+    matchingReceipts.find(
       (receipt) =>
         receipt.targetKeys[0] === `${act.app}.${act.command}` &&
         (receipt.targetKeys[1] === act.id || (receipt.targetKeys.length === 1 && preview.actions.length === 1)),
     );
-
-  const [selectedIds, setSelectedIds] = useState<Readonly<Record<string, boolean>>>({});
+  const remember = preview.actions.every((act) => act.app === "events" && ["create", "update", "saveRules"].includes(act.command));
+  const session = useActionDraft(draftKey, remember, preview.actions.every(receiptOf));
+  const [signedHere, setSignedHere] = session.field("signed");
+  const signed = (act: DemosPluginActionItem) => signedHere.has(act.id) || !!receiptOf(act);
+  const [selectedIds, setSelectedIds] = session.field("selectedIds");
   const selected = (id: string) => (Object.hasOwn(selectedIds, id) ? selectedIds[id] === true : preview.actions.length === 1);
-  const inFlight = useRef(false);
-  const [running, setRunning] = useState(false);
-  const [dismissed, setDismissed] = useState(false);
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const [running, setRunning] = session.field("running");
+  const [dismissed, setDismissed] = session.field("dismissed");
   const [failure, setFailure] = useState<string>();
   const [changedSpace, setChangedSpace] = useState(false);
   const [files, setFiles] = useState<Record<string, GeneratedFile | undefined>>({});
@@ -335,9 +454,10 @@ function ActionProposal({
     : statuses.includes("partial")
       ? t("Event created. Some settings still need attention.")
       : undefined;
+  const [eventLinks, setEventLinks] = session.field("links");
   const [editing, setEditing] = useState<Record<string, boolean>>({});
   const [blockedSlot, setBlockedSlot] = useState<string>();
-  const [uncertain, setUncertain] = useState(false);
+  const [uncertain, setUncertain] = session.field("uncertain");
   const locked = busy || running || cityClosed || uncertain;
   const feedback = (
     act: DemosPluginActionItem,
@@ -347,15 +467,11 @@ function ActionProposal({
   ) => {
     cards?.change({ job, surface: deliverable.id, action: act.id, phase, args, ...(choice ? { choice } : {}) });
   };
-  const [selectedChoiceByAction, setSelectedChoiceByAction] = useState<Readonly<Record<string, string>>>(() =>
-    Object.fromEntries(
-      preview.actions.filter((act) => act.choices && act.choices.length > 0).map((act) => [act.id, act.choices?.[0]?.id ?? ""]),
-    ),
-  );
-  const [editedArgsByAction, setEditedArgsByAction] = useState<Readonly<Record<string, Readonly<Record<string, unknown>>>>>({});
+  const [selectedChoiceByAction, setSelectedChoiceByAction] = session.field("choices");
+  const [editedArgsByAction, setEditedArgsByAction] = session.field("edits");
 
   const effectiveArgsFor = (act: DemosPluginActionItem): Record<string, unknown> => {
-    const chosenId = own(selectedChoiceByAction, act.id);
+    const chosenId = own(selectedChoiceByAction, act.id) ?? act.choices?.[0]?.id;
     const chosen = act.choices?.find((c) => c.id === chosenId);
     const edits = own(editedArgsByAction, act.id) ?? {};
     return {
@@ -384,12 +500,23 @@ function ActionProposal({
     }));
   };
   const proposals = preview.actions.map((act) => {
-    const form = actionForm(act, pluginMap.get(act.app), effectiveArgsFor(act), own(files, act.id), own(lookups, act.id));
-    const places = form.fields.flatMap(({ key, rule }) =>
-      rule?.control === "place" && rule.source ? [venueRequest(job, act, key, rule, form.args, form.current?.name, form.current?.id)] : [],
-    );
+    const lookup = own(lookups, act.id);
+    const values = effectiveArgsFor(act);
+    const form = actionForm(act, pluginMap.get(act.app), values, own(files, act.id), lookup);
+    const created =
+      act.app === "events" && act.command === "create" && !own(eventLinks, act.id)
+        ? eventReceiptCode(receiptOf(act)?.targetKeys[2])
+        : undefined;
+    const places = form.fields.flatMap(({ key, rule }) => {
+      if (rule?.control !== "place" || !rule.source) return [];
+      const custom = !!rule.binding && Object.hasOwn(values, rule.binding) && !values[rule.binding];
+      return [venueRequest(job, act, key, rule, form.args, form.current?.name, form.current?.id, custom)];
+    });
     return {
       ...form,
+      created,
+      ref: created ?? form.ref,
+      current: created && lookup?.key === created ? lookup : form.current,
       places,
       surface: choiceSurface(act, own(selectedChoiceByAction, act.id), `${deliverable.id}-${act.id}`, form.args),
     };
@@ -415,7 +542,7 @@ function ActionProposal({
   });
   const queries = JSON.stringify(
     forms
-      .filter((f) => !signed(f.act) && f.ref && own(lookups, f.act.id)?.key !== f.ref)
+      .filter((f) => (f.created || !signed(f.act)) && f.ref && own(lookups, f.act.id)?.key !== f.ref)
       .map((f) => [f.act.id, f.act.app, f.act.command, f.ref]),
   );
   useEffect(() => {
@@ -429,7 +556,7 @@ function ActionProposal({
           if (live) setLookups((p) => ({ ...p, [id]: v }));
         };
         void cards.form(job, app, command, key).then(
-          (details) => finish({ key, ...details }),
+          (details) => finish(details ? { key, ...details } : { key, failed: true }),
           () => finish({ key, failed: true }),
         );
       }
@@ -440,6 +567,19 @@ function ActionProposal({
     };
   }, [cards, job, queries, dismissed]);
   const ids = new Set(preview.actions.map((act) => act.id));
+  const expires = Math.min(...forms.map((f) => (signed(f.act) || f.schedule?.past ? Infinity : (f.schedule?.expires ?? Infinity))));
+  const [, setClock] = useState(0);
+  useEffect(() => {
+    if (dismissed || !Number.isFinite(expires)) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const check = () => {
+      const remaining = expires - Date.now();
+      if (remaining > 0) timer = setTimeout(check, Math.min(remaining, 2_147_483_647));
+      else setClock(Date.now());
+    };
+    check();
+    return () => clearTimeout(timer);
+  }, [dismissed, expires]);
   if (
     forms.some((form) => !signed(form.act) && (form.blocked || (!!form.act.choices?.length && !form.surface))) ||
     !ids.size ||
@@ -456,6 +596,8 @@ function ActionProposal({
   const checkedActions = forms.filter(({ act }) => !signed(act) && selected(act.id));
   const single = preview.actions.length === 1 ? preview.actions[0] : undefined;
   const verb = single ? forms[0]?.declaration?.action : undefined;
+  const signup = single ? forms[0]?.current?.signup : undefined;
+  const signupClosed = signup && (signup.state !== "open" || !!forms[0]?.current?.denied);
   const actionLabel =
     verb === "upload"
       ? t("Upload Image")
@@ -466,7 +608,9 @@ function ActionProposal({
           : verb === "book" || (single?.app === "spaces" && single.command === "book")
             ? t("Confirm Booking")
             : verb === "signup" || (single?.app === "events" && single.command === "join")
-              ? t("Confirm Signup")
+              ? signup?.approval
+                ? t("Request to Join")
+                : t("Confirm Signup")
               : verb === "publish" || (single?.app === "events" && single.command === "create")
                 ? t("Publish Event")
                 : t("Sign & Run");
@@ -493,27 +637,66 @@ function ActionProposal({
     checkedActions.length > 0 &&
     checkedActions.every((form) => form.valid && !own(reading, form.act.id));
 
+  const refresh = (id: string) => {
+    setFailure(undefined);
+    setLookups((p) => Object.fromEntries(Object.entries(p).filter(([key]) => key !== id)));
+  };
+  const checkSignup = async (act: DemosPluginActionItem, previous: Lookup, denied?: string) => {
+    const key = previous.key;
+    const details = await cards?.form(job, act.app, act.command, key).catch(() => undefined);
+    const latest: Lookup = details?.signup ? { key, ...details } : { key, failed: true };
+    const same = sameSignup(previous, latest);
+    if (same && !denied) return true;
+    if (latest.signup?.state === "open") {
+      if (same && denied) latest.denied = denied;
+      else latest.changed = true;
+    }
+    setLookups((p) => ({ ...p, [act.id]: latest }));
+    return false;
+  };
+
   const handleSignAndRun = async (): Promise<void> => {
-    if (!canRun || inFlight.current) return;
-    inFlight.current = true;
+    if (!canRun || session.read().running) return;
     setRunning(true);
     setChangedSpace(false);
     setFailure(undefined);
     try {
-      for (const { act, args, places, selections } of checkedActions) {
+      for (const { act, args, places, selections, current, schedule } of checkedActions) {
+        if (!mounted.current) return;
         const file = own(files, act.id);
+        if (current?.signup && !(await checkSignup(act, current))) return;
+        if (!mounted.current) return;
         feedback(act, "confirmed", args);
         for (const place of places) {
           const selected = selections.get(place.source.field)?.selected;
-          if (!selected || !cards?.venues) continue;
-          const fresh = await cards.venues(place.source, { ...place.filter, id: selected.id }).catch(() => []);
-          const latest = fresh.find((v) => v.id === selected.id);
-          if (!latest || latest.state !== selected.state || latest.name !== selected.name || latest.capacity !== selected.capacity) {
+          if (!cards?.venues || (!selected && (!place.binding || !place.name))) continue;
+          if (selected && !place.selectedId && place.binding) {
+            const bound = { [place.source.field]: selected.name, [place.binding]: selected.id };
+            setEditedArgsByAction((previous) => ({ ...previous, [act.id]: { ...own(previous, act.id), ...bound } }));
+          }
+          const filter = selected ? { ...place.filter, id: selected.id } : place.filter;
+          const fresh = await cards.venues(place.source, filter).catch(() => undefined);
+          if (!mounted.current) return;
+          const latest = fresh && resolveVenue(place, fresh);
+          if (
+            !latest ||
+            latest.missing ||
+            latest.selected?.id !== selected?.id ||
+            latest.selected?.state !== selected?.state ||
+            latest.selected?.name !== selected?.name ||
+            latest.selected?.capacity !== selected?.capacity ||
+            latest.selected?.detail !== selected?.detail
+          ) {
             venues.retry();
             cards.change({ job, surface: deliverable.id, action: act.id, phase: "failed", args });
             setChangedSpace(true);
             return;
           }
+        }
+        if (schedule && Date.now() >= schedule.expires) {
+          cards?.change({ job, surface: deliverable.id, action: act.id, phase: "failed", args });
+          setClock(Date.now());
+          return;
         }
         const request = {
           job,
@@ -525,6 +708,10 @@ function ActionProposal({
         };
         const res = file && cards ? await cards.upload(request, file) : await runAction(request);
         if (!res.ok) {
+          if (current?.signup && !res.error.retryable && res.error.code !== "outcome_unknown") {
+            await checkSignup(act, current, outcomeErrorMessage(res, t("Check the selection.")));
+            return;
+          }
           if (
             res.error.code === "conflict" &&
             (res.error.field === "start" ||
@@ -554,6 +741,16 @@ function ActionProposal({
         if (file) setFiles((p) => ({ ...p, [act.id]: undefined }));
         try {
           const result: unknown = JSON.parse(res.data.resultJson);
+          if (
+            act.app === "events" &&
+            act.command === "create" &&
+            isPlainRecord(result) &&
+            typeof result.slug === "string" &&
+            /^[\p{L}\p{N}_-]{1,256}$/u.test(result.slug)
+          ) {
+            const slug = result.slug;
+            setEventLinks((prev) => ({ ...prev, [act.id]: slug }));
+          }
           const status = pluginOutcome(act.app, act.command, result);
           if (status) setOutcomes((prev) => ({ ...prev, [act.id]: status }));
         } catch {}
@@ -562,16 +759,19 @@ function ActionProposal({
     } catch {
       setFailure(t("Couldn’t sign off deliverable. Try again."));
     } finally {
-      inFlight.current = false;
       setRunning(false);
     }
   };
 
   const isSignedOff = preview.actions.length > 0 && preview.actions.every(signed);
+  const draft = verb === "publish" && forms[0]?.fields.some((f) => f.key === "title" && f.rule?.control === "text");
+  const editedTitle = single && forms[0]?.created ? (forms[0]?.current?.name ?? t("Event")) : draft && forms[0]?.args.title;
+  const cardTitle =
+    typeof editedTitle === "string" && editedTitle.trim() ? editedTitle : (signup && forms[0]?.current?.name) || preview.title;
   if (dismissed && !isSignedOff)
     return (
       <GeneratedCard kind="receipt" state="cancelled" className="dm-paused" data-deliverable-id={deliverable.id}>
-        <span dir="auto">{preview.title}</span>
+        <span dir="auto">{cardTitle}</span>
         <button
           type="button"
           className="dm-pill-btn"
@@ -594,47 +794,83 @@ function ActionProposal({
       data-committed={isSignedOff ? "true" : "false"}
       data-deliverable-id={deliverable.id}
       tabIndex={-1}
-      aria-label={preview.title}
+      aria-label={cardTitle}
     >
-      <div className="dm-action-head">
-        <h3 className="dm-action-title" dir="auto">
-          {preview.title}
-        </h3>
-        {isSignedOff ? (
-          <span className="dm-acts">
-            <span className="dm-badge" data-tone={warning ? "warn" : statuses.includes("waiting") ? undefined : "ok"}>
-              {warning ?? (statuses.includes("waiting") ? t("Awaiting Approval") : receiptLabel)}
+      {(!draft || isSignedOff) && (
+        <div className="dm-action-head">
+          <h3 className="dm-action-title" dir="auto">
+            {cardTitle}
+          </h3>
+          {isSignedOff ? (
+            <span className="dm-acts">
+              <span className="dm-badge" data-tone={warning ? "warn" : statuses.includes("waiting") ? undefined : "ok"}>
+                {warning ?? (statuses.includes("waiting") ? t("Awaiting Approval") : receiptLabel)}
+              </span>
+              <Unsent pending={matchingReceipts.some((receipt) => receipt.pending)} />
             </span>
-            <Unsent pending={matchingReceipts.some((receipt) => receipt.pending)} />
-          </span>
-        ) : null}
-      </div>
+          ) : null}
+        </div>
+      )}
 
-      {!isSignedOff && preview.summary && preview.summary !== preview.title ? (
+      {!draft && !signup && !isSignedOff && preview.summary && preview.summary !== preview.title ? (
         <p className="dm-page-excerpt" dir="auto">
           {preview.summary}
         </p>
       ) : null}
 
-      {forms.map(({ act, fields, surface, invalidTime, args, ref, current, def, declaration, selections }) => {
+      {forms.map(({ act, fields, surface, invalidTime, schedule, args, ref, current, def, declaration, selections, created }) => {
         const done = signed(act);
         const multi = forms.length > 1;
-        const clash = [...selections.values()].find((v) => v.invalid && !v.props.loading && !v.props.failed);
+        const clash = [...selections.values()].find((v) => v.invalid && !v.props.loading && !v.props.failed && !v.props.suggest);
         const target = (
           <span className="dm-action-target">
             {pluginTitleOf(act.app, pluginMap.get(act.app)?.title, undefined, t)} · {actionName(act.command, t)}
           </span>
         );
-        if (done && !multi) {
-          if (signedHere.has(act.id) && (declaration?.action === "publish" || (act.app === "spaces" && act.command === "book"))) {
-            const summary = bookingSummary({ ...args, space: current?.name ?? args.place });
-            if (summary) return <div key={act.id}>{summary}</div>;
+        if (created && !current?.name)
+          return (
+            <div key={act.id} className="dm-issued">
+              {current?.failed || !cards ? (
+                <Button onClick={() => refresh(act.id)} disabled={!cards}>
+                  {t("Retry")}
+                </Button>
+              ) : (
+                <span role="status">{t("Checking…")}</span>
+              )}
+            </div>
+          );
+        if (done && (!multi || created)) {
+          if (
+            !created &&
+            signedHere.has(act.id) &&
+            (declaration?.action === "publish" || (act.app === "spaces" && act.command === "book"))
+          ) {
+            const summary = bookingSummary({ ...args, space: current?.name ?? args.place }, declaration?.action === "publish", t);
+            const slug = own(eventLinks, act.id);
+            if (summary)
+              return (
+                <div key={act.id} className="dm-issued">
+                  {summary}
+                  {slug && go && (
+                    <button type="button" className="dm-mini-link" onClick={() => go(`/events/${slug}`)}>
+                      {t("View Event")}
+                    </button>
+                  )}
+                </div>
+              );
           }
           if (current?.name)
             return (
-              <div className="dm-booked" key={act.id}>
-                <span dir="auto">{[current.name, current.detail].filter(Boolean).join(" · ")}</span>
-                {current.start !== undefined && <span>{when(current.start, current.end)}</span>}
+              <div className="dm-issued" key={act.id}>
+                <div className="dm-booked">
+                  <span dir="auto">{[current.name !== cardTitle ? current.name : "", current.detail].filter(Boolean).join(" · ")}</span>
+                  {current.start !== undefined && <span>{scheduleText(current.start, current.end, current.tz, current.allDay, t)}</span>}
+                </div>
+                {current.eventSlug && go && (
+                  <button type="button" className="dm-mini-link" onClick={() => go(`/events/${current.eventSlug}`)}>
+                    {t("View Event")}
+                  </button>
+                )}
               </div>
             );
           const first = signedHere.has(act.id) && fields.find((field) => !field.complex && field.text.trim());
@@ -688,10 +924,17 @@ function ActionProposal({
             {!done && current?.name && !selections.has(declaration?.lookup?.field ?? "") && !own(editing, act.id) ? (
               <div className="dm-place-ref">
                 <div>
-                  {current.name !== preview.title && !preview.title.endsWith(current.name) && <strong dir="auto">{current.name}</strong>}
-                  {current.start !== undefined && <span>{when(current.start, current.end)}</span>}
+                  {current.name !== cardTitle && !cardTitle.endsWith(current.name) && <strong dir="auto">{current.name}</strong>}
+                  {current.start !== undefined && <span>{scheduleText(current.start, current.end, current.tz, current.allDay, t)}</span>}
                   {current.detail && current.detail !== current.name ? <span dir="auto">{current.detail}</span> : null}
+                  {current.signup && <span role="status">{current.denied ?? signupText(current.signup, t)}</span>}
+                  {current.changed && <span role="alert">{t("Settings changed. Check them and try again.")}</span>}
                 </div>
+                {(current.signup?.state === "full" || current.signup?.state === "pending" || current.denied) && (
+                  <button type="button" className="dm-mini-link" onClick={() => refresh(act.id)}>
+                    {t("Refresh")}
+                  </button>
+                )}
                 {declaration?.lookup?.editable ? (
                   <button type="button" className="dm-mini-link" onClick={() => setEditing((p) => ({ ...p, [act.id]: true }))}>
                     {t("Edit")}
@@ -722,199 +965,299 @@ function ActionProposal({
 
             {fields.length > 0 && !done ? (
               <div className="dm-schema-fields">
-                {fields.map(({ rule, key, label, required, choices, numeric, boolean, multiline, complex, text, valid, value }) => {
-                  if (
-                    rule?.control !== "place" &&
-                    (key === declaration?.lookup?.field || (declaration?.lookup?.form && key === declaration.lookup.argument)) &&
-                    ref &&
-                    !own(editing, act.id) &&
-                    !current?.failed &&
-                    (current?.name || !current)
-                  )
-                    return null;
-                  const caption =
-                    label ??
-                    (key === "attendees"
-                      ? t("People")
-                      : key === "cap"
-                        ? t("Capacity")
-                        : act.app === "events" && key === "plan"
-                          ? t("Expected Attendance")
-                          : act.app === "events" && key === "approve"
-                            ? t("Review Signups")
-                            : fieldNameOf(key, t));
-                  const update = (next: unknown) => setField(act, key, next);
-                  const props = { label: caption, required, t, className: "dm-schema-field" };
-                  if (key === "title" && declaration?.action === "publish" && rule?.control === "text") {
-                    return (
-                      <div className="dm-action-name" key={key} data-field="text">
-                        <input
-                          type="text"
-                          dir="auto"
-                          value={text}
-                          required={required}
-                          aria-label={caption}
-                          placeholder={caption}
-                          maxLength={rule.maxLength}
-                          onChange={(e) => update(e.target.value)}
+                <ActionSections
+                  fields={fields}
+                  values={args}
+                  t={t}
+                  publish={declaration?.action === "publish"}
+                  render={({ rule, key, label, required, choices, numeric, boolean, multiline, complex, text, valid, value }) => {
+                    if (
+                      act.app === "events" &&
+                      (act.command === "update" || act.command === "saveRules") &&
+                      key !== "event" &&
+                      !current?.eventSettings
+                    )
+                      return null;
+                    if (
+                      rule?.control !== "place" &&
+                      (key === declaration?.lookup?.field || (declaration?.lookup?.form && key === declaration.lookup.argument)) &&
+                      ref &&
+                      !own(editing, act.id) &&
+                      !current?.failed &&
+                      (current?.name || !current)
+                    )
+                      return null;
+                    const caption =
+                      (key === "cap" && act.app === "events"
+                        ? t("Signup limit")
+                        : key === "about" && rule?.section
+                          ? t("Description")
+                          : key === "link" && rule?.section
+                            ? t("Meeting link")
+                            : label) ??
+                      (key === "attendees"
+                        ? t("People")
+                        : key === "cap"
+                          ? t("Capacity")
+                          : act.app === "events" && key === "plan"
+                            ? t("Expected Attendance")
+                            : act.app === "events" && key === "approve"
+                              ? t("Review Signups")
+                              : fieldNameOf(key, t));
+                    const update = (next: unknown) => setField(act, key, next);
+                    const props = { label: caption, required, t, className: "dm-schema-field" };
+                    if (key === "title" && declaration?.action === "publish" && rule?.control === "text") {
+                      return (
+                        <div className="dm-action-name" key={key} data-field="text">
+                          <input
+                            type="text"
+                            dir="auto"
+                            value={text}
+                            required={required}
+                            aria-label={caption}
+                            placeholder={caption}
+                            maxLength={rule.maxLength}
+                            onChange={(e) => update(e.target.value)}
+                          />
+                        </div>
+                      );
+                    }
+                    if (rule?.control === "tags")
+                      return (
+                        <TagInput
+                          key={key}
+                          label={t("Tags")}
+                          placeholder={t("Add tag")}
+                          removeLabel={(tag) => t("Remove {tag}", { tag })}
+                          max={rule.maxItems ?? 10}
+                          maxLength={rule.maxLength ?? 40}
+                          value={Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []}
+                          onChange={update}
                         />
-                      </div>
-                    );
-                  }
-                  if (key === "scope" && declaration?.action === "publish" && rule?.control === "slots") {
-                    const labels = new Map([
-                      ["public", t("Public")],
-                      ["polis", t("Residents only")],
-                      ["link", t("Anyone with the link")],
-                    ]);
+                      );
+                    if (rule?.control === "agenda" && (value === undefined || validAgenda(value)))
+                      return (
+                        <GeneratedAgenda
+                          key={key}
+                          parts={value ?? []}
+                          max={rule.maxItems ?? 50}
+                          start={typeof args.start === "number" ? args.start : current?.start}
+                          tz={scheduleZone(args.tz)}
+                          t={t}
+                          onChange={update}
+                        />
+                      );
+                    if (rule?.purpose === "limit" && declaration?.action === "publish")
+                      return <SignupLimit key={key} t={t} max={rule.max ?? 999999} value={value} update={update} />;
+                    if (rule?.control === "boolean" && rule.section) {
+                      const title = key === "approve" ? t("Require approval") : key === "live" ? t("Live interaction") : caption;
+                      return (
+                        <div className="dm-rule-toggle" key={key}>
+                          {title}
+                          <Switch aria-label={title} checked={value === true} onCheckedChange={update} />
+                        </div>
+                      );
+                    }
+                    if (key === "checkin" && rule?.control === "slots")
+                      return (
+                        <GeneratedField
+                          key={key}
+                          className="dm-schema-field dm-audience"
+                          field={{
+                            type: "slots",
+                            label: t("Check-in"),
+                            options: choices.map((value) => ({ value, label: checkinLabel(value, t) })),
+                          }}
+                          value={text || "off"}
+                          invalid={!valid}
+                          onChange={update}
+                        />
+                      );
+                    if (key === "scope" && rule?.control === "slots") {
+                      return (
+                        <GeneratedField
+                          key={key}
+                          className="dm-schema-field dm-audience"
+                          field={{
+                            type: "slots",
+                            label: t("Visibility"),
+                            required: true,
+                            options: choices.map((value) => ({ value, label: audienceLabel(value, t) || value })),
+                          }}
+                          value={text}
+                          invalid={!valid}
+                          onChange={update}
+                        />
+                      );
+                    }
+                    if (rule?.control === "file")
+                      return (
+                        <GeneratedFilePicker
+                          key={key}
+                          {...props}
+                          label={label ?? t("Image")}
+                          value={own(files, act.id)}
+                          maxBytes={rule.maxBytes ?? 0}
+                          onBusyChange={(v) => setReading((p) => ({ ...p, [act.id]: v }))}
+                          onChange={(v) => {
+                            setFiles((p) => ({ ...p, [act.id]: v }));
+                            setFailure(undefined);
+                            feedback(act, "edited", args);
+                          }}
+                        />
+                      );
+                    if (rule?.control === "form" && def)
+                      return (
+                        <GeneratedQuestionnaire
+                          key={key + def.id}
+                          {...props}
+                          label={label ?? t("Questions")}
+                          fields={def.fields}
+                          value={isPlainRecord(value) ? value : {}}
+                          onChange={update}
+                        />
+                      );
+                    if (rule?.control === "place") {
+                      const selection = selections.get(key);
+                      const read = cards?.addresses;
+                      const source = { job, app: act.app, command: act.command, field: key };
+                      return (
+                        <GeneratedPlacePicker
+                          key={key}
+                          {...props}
+                          {...selection?.props}
+                          localOnly={rule.localOnly}
+                          maxLength={rule.maxLength ?? 120}
+                          value={
+                            rule.localOnly
+                              ? (current?.name ?? "")
+                              : (selection?.selected?.name ?? (selection?.props.selectedId ? "" : text))
+                          }
+                          search={rule.search && read ? (query) => read(source, query, lang()) : undefined}
+                          onChange={(name, id) =>
+                            setField(act, key, rule.localOnly ? id : name, rule.binding ? { [rule.binding]: id } : {})
+                          }
+                        />
+                      );
+                    }
+                    if (rule?.control === "people")
+                      return (
+                        <GeneratedPeoplePicker
+                          key={key}
+                          {...props}
+                          max={rule.maxItems}
+                          options={people}
+                          value={Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []}
+                          onChange={update}
+                        />
+                      );
+                    if (rule?.control === "datetime" && declaration?.fields.end?.after === "start") {
+                      if (key === "end" && fields.some((f) => f.key === "start")) return null;
+                      if (key === "start") {
+                        const rangeControl = schedule ? (
+                          <GeneratedSchedule
+                            t={t}
+                            lang={lang()}
+                            value={schedule}
+                            past={schedule.past}
+                            onChange={(range) => {
+                              const shift = schedule.start !== undefined && range.start !== undefined ? range.start - schedule.start : 0;
+                              const agenda =
+                                shift && validAgenda(args.agenda)
+                                  ? { agenda: args.agenda.map((row) => ({ ...row, at: row.at + shift })) }
+                                  : {};
+                              setField(act, "start", range.start, { tz: range.tz, end: range.end, allDay: range.allDay, ...agenda });
+                            }}
+                          />
+                        ) : (
+                          <GeneratedDateRange
+                            key={key}
+                            {...props}
+                            label={t("Date & Time")}
+                            endRequired={fields.some((f) => f.key === "end" && f.required)}
+                            value={{
+                              start: typeof args.start === "number" ? args.start : undefined,
+                              end: typeof args.end === "number" ? args.end : undefined,
+                            }}
+                            onChange={(range) => {
+                              setFailure(undefined);
+                              setChangedSpace(false);
+                              feedback(act, "edited", { ...args, start: range.start, end: range.end });
+                              setEditedArgsByAction((prev) => ({
+                                ...prev,
+                                [act.id]: { ...own(prev, act.id), start: range.start, end: range.end },
+                              }));
+                            }}
+                          />
+                        );
+                        const { start, end, tz, allDay } = schedule ?? args;
+                        if (typeof start !== "number" || !Number.isFinite(new Date(start).getTime())) return rangeControl;
+                        const date = scheduleText(start, end, tz, allDay, t);
+                        return (
+                          <details
+                            className="dm-edit-time"
+                            key={key}
+                            ref={(node) => {
+                              if (node && (invalidTime || schedule?.past)) node.open = true;
+                            }}
+                          >
+                            <summary className="ui-gen-input">
+                              <Icon name="a-cal" />
+                              <span>{date}</span>
+                            </summary>
+                            {rangeControl}
+                          </details>
+                        );
+                      }
+                    }
+                    if (complex)
+                      return (
+                        <div key={key} className="dm-schema-field" data-wide="true">
+                          <span>{caption}</span>
+                          <ReviewValue value={value} label={caption} t={t} change={update} />
+                        </div>
+                      );
+                    const timeField = (act.app === "events" || act.app === "spaces") && numeric && (key === "start" || key === "end");
+                    const timestamp = timeField && text ? new Date(Number(text)) : undefined;
+                    const local =
+                      timestamp && Number.isFinite(timestamp.getTime())
+                        ? new Date(timestamp.getTime() - timestamp.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+                        : "";
+                    const control: GeneratedFieldSpec = boolean
+                      ? { type: "boolean", label: caption }
+                      : choices.length
+                        ? { type: "select", label: caption, required, options: choices.map((opt) => ({ value: opt, label: opt })) }
+                        : timeField
+                          ? { type: "datetime-local", label: t("{field} (your time)", { field: caption }), required }
+                          : numeric && rule?.control === "stepper"
+                            ? {
+                                type: "stepper",
+                                label: caption,
+                                required,
+                                min: rule.min ?? 1,
+                                max: rule.max ?? 999999,
+                                ...(rule.purpose === "estimate" ? { placeholder: t("Optional") } : {}),
+                              }
+                            : {
+                                type: numeric ? "number" : multiline || rule?.control === "textarea" ? "textarea" : "text",
+                                label: caption,
+                                required,
+                                ...(rule?.maxLength ? { maxLength: rule.maxLength } : {}),
+                              };
                     return (
                       <GeneratedField
                         key={key}
-                        className="dm-schema-field dm-audience"
-                        field={{
-                          type: "slots",
-                          label: t("Visibility"),
-                          required: true,
-                          options: choices.map((value) => ({ value, label: labels.get(value) ?? value })),
-                        }}
-                        value={value === undefined ? "public" : text}
-                        invalid={!valid}
-                        onChange={update}
+                        className="dm-schema-field"
+                        field={control}
+                        value={boolean ? value === true : timeField ? local : text}
+                        invalid={!valid && text !== ""}
+                        onChange={(v) =>
+                          update(timeField ? (v ? new Date(String(v)).getTime() : undefined) : choices.length && !v ? undefined : v)
+                        }
                       />
                     );
-                  }
-                  if (rule?.control === "file")
-                    return (
-                      <GeneratedFilePicker
-                        key={key}
-                        {...props}
-                        label={label ?? t("Image")}
-                        value={own(files, act.id)}
-                        maxBytes={rule.maxBytes ?? 0}
-                        onBusyChange={(v) => setReading((p) => ({ ...p, [act.id]: v }))}
-                        onChange={(v) => {
-                          setFiles((p) => ({ ...p, [act.id]: v }));
-                          setFailure(undefined);
-                          feedback(act, "edited", args);
-                        }}
-                      />
-                    );
-                  if (rule?.control === "form" && def)
-                    return (
-                      <GeneratedQuestionnaire
-                        key={key + def.id}
-                        {...props}
-                        label={label ?? t("Questions")}
-                        fields={def.fields}
-                        value={isPlainRecord(value) ? value : {}}
-                        onChange={update}
-                      />
-                    );
-                  if (rule?.control === "place") {
-                    const selection = selections.get(key);
-                    const read = cards?.addresses;
-                    const source = { job, app: act.app, command: act.command, field: key };
-                    return (
-                      <GeneratedPlacePicker
-                        key={key}
-                        {...props}
-                        {...selection?.props}
-                        localOnly={rule.localOnly}
-                        maxLength={rule.maxLength ?? 120}
-                        value={rule.localOnly ? (current?.name ?? "") : text}
-                        search={rule.search && read ? (query) => read(source, query, lang()) : undefined}
-                        onChange={(name, id) => setField(act, key, rule.localOnly ? id : name, rule.binding ? { [rule.binding]: id } : {})}
-                      />
-                    );
-                  }
-                  if (rule?.control === "people")
-                    return (
-                      <GeneratedPeoplePicker
-                        key={key}
-                        {...props}
-                        max={rule.maxItems}
-                        options={people}
-                        value={Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []}
-                        onChange={update}
-                      />
-                    );
-                  if (rule?.control === "datetime" && declaration?.fields.end?.after === "start") {
-                    if (key === "end") return null;
-                    if (key === "start") {
-                      const rangeControl = (
-                        <GeneratedDateRange
-                          key={key}
-                          {...props}
-                          label={t("Date & Time")}
-                          endRequired={fields.some((f) => f.key === "end" && f.required)}
-                          value={{
-                            start: typeof args.start === "number" ? args.start : undefined,
-                            end: typeof args.end === "number" ? args.end : undefined,
-                          }}
-                          onChange={(range) => {
-                            setFailure(undefined);
-                            setChangedSpace(false);
-                            feedback(act, "edited", { ...args, start: range.start, end: range.end });
-                            setEditedArgsByAction((prev) => ({
-                              ...prev,
-                              [act.id]: { ...own(prev, act.id), start: range.start, end: range.end },
-                            }));
-                          }}
-                        />
-                      );
-                      if (typeof args.start !== "number" || !Number.isFinite(new Date(args.start).getTime())) return rangeControl;
-                      const date = when(args.start, args.end);
-                      return (
-                        <details className="dm-edit-time" key={key} open={invalidTime || undefined}>
-                          <summary className="ui-gen-input">
-                            <Icon name="a-cal" />
-                            <span>{date}</span>
-                          </summary>
-                          {rangeControl}
-                        </details>
-                      );
-                    }
-                  }
-                  if (complex)
-                    return (
-                      <div key={key} className="dm-schema-field" data-wide="true">
-                        <span>{caption}</span>
-                        <ReviewValue value={value} label={caption} t={t} change={update} />
-                      </div>
-                    );
-                  const schedule = (act.app === "events" || act.app === "spaces") && numeric && (key === "start" || key === "end");
-                  const timestamp = schedule && text ? new Date(Number(text)) : undefined;
-                  const local =
-                    timestamp && Number.isFinite(timestamp.getTime())
-                      ? new Date(timestamp.getTime() - timestamp.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
-                      : "";
-                  const control: GeneratedFieldSpec = boolean
-                    ? { type: "boolean", label: caption }
-                    : choices.length
-                      ? { type: "select", label: caption, required, options: choices.map((opt) => ({ value: opt, label: opt })) }
-                      : schedule
-                        ? { type: "datetime-local", label: t("{field} (your time)", { field: caption }), required }
-                        : numeric && rule?.control === "stepper"
-                          ? { type: "stepper", label: caption, required, min: rule.min ?? 1, max: rule.max ?? 999999 }
-                          : {
-                              type: numeric ? "number" : multiline || rule?.control === "textarea" ? "textarea" : "text",
-                              label: caption,
-                              required,
-                              ...(rule?.maxLength ? { maxLength: rule.maxLength } : {}),
-                            };
-                  return (
-                    <GeneratedField
-                      key={key}
-                      className="dm-schema-field"
-                      field={control}
-                      value={boolean ? value === true : schedule ? local : text}
-                      invalid={!valid && text !== ""}
-                      onChange={(v) =>
-                        update(schedule ? (v ? new Date(String(v)).getTime() : undefined) : choices.length && !v ? undefined : v)
-                      }
-                    />
-                  );
-                })}
+                  }}
+                />
               </div>
             ) : null}
             {!done && !slotTaken && !failure && !venues.open && changedSpace && !clash && (
@@ -924,7 +1267,11 @@ function ActionProposal({
             )}
             {!done && !slotTaken && !failure && !venues.open && clash && (
               <small role="status" className="dm-time-conflict">
-                {clash.missing ? t("Choose Space") : t("Choose a different time or space.")}
+                {clash.missing
+                  ? t("Choose Space")
+                  : clash.selected?.state === "small" && clash.selected.capacity
+                    ? t("This space holds {n}. Reduce the group size or choose a larger space.", { n: clash.selected.capacity })
+                    : t("Choose a different time or space.")}
               </small>
             )}
             {def && !def.open && !done ? <div role="alert">{t("Form unavailable.")}</div> : null}
@@ -933,10 +1280,10 @@ function ActionProposal({
             ) : null}
             {ref && !done && own(lookups, act.id)?.key === ref && own(lookups, act.id)?.failed ? (
               <div role="alert">
-                {t("Couldn’t load questions.")}{" "}
-                <Button onClick={() => setLookups((p) => Object.fromEntries(Object.entries(p).filter(([id]) => id !== act.id)))}>
-                  {t("Retry")}
-                </Button>
+                {act.app === "events" && declaration?.lookup?.command === "show"
+                  ? t("Check the selection.")
+                  : t("Couldn’t load questions.")}{" "}
+                <Button onClick={() => refresh(act.id)}>{t("Retry")}</Button>
               </div>
             ) : null}
             {invalidTime && declaration?.fields.end?.after !== "start" && !done ? (
@@ -946,19 +1293,23 @@ function ActionProposal({
         );
       })}
 
-      {(slotTaken || failure) && !isSignedOff ? (
-        <div role="alert">{slotTaken ? t("This time slot is already booked.") : failure}</div>
+      {(slotTaken || failure || uncertain) && !isSignedOff ? (
+        <div role="alert">
+          {slotTaken ? t("This time slot is already booked.") : (failure ?? t("Check the destination before trying again."))}
+        </div>
       ) : null}
       {!cityClosed && !isSignedOff && !uncertain ? (
         <div className="dm-acts dm-action-submit">
-          <Button type="button" variant="primary" data-generated-primary="" disabled={!canRun} onClick={() => void handleSignAndRun()}>
-            {running ? t("Signing…") : failure ? t("Try Again") : actionLabel}
-          </Button>
+          {!signupClosed && (
+            <Button type="button" variant="primary" data-generated-primary="" disabled={!canRun} onClick={() => void handleSignAndRun()}>
+              {running ? t("Signing…") : failure ? t("Try Again") : actionLabel}
+            </Button>
+          )}
           <Button
             type="button"
             disabled={locked}
             onClick={() => {
-              if (!inFlight.current) {
+              if (!session.read().running) {
                 for (const f of checkedActions) feedback(f.act, "cancelled", f.args);
                 venues.close();
                 setDismissed(true);

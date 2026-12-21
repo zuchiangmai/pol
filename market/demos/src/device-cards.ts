@@ -1,6 +1,7 @@
 import {
   type ActionOutcome,
   type CardFeedback,
+  type CommandInteraction,
   interactionFormSchema,
   readInteraction,
   requiresSecretInput,
@@ -16,12 +17,57 @@ import {
   currentCardScope,
   type interactionQueue,
   type PlaceSource,
+  type SignupPreview,
   type VenueList,
 } from "./interaction-loop.ts";
-import { isPlainRecord, previewDeliverable, resolveBotConnectedPlugins } from "./model.ts";
+import { eventReceiptCode, isPlainRecord, previewDeliverable, resolveBotConnectedPlugins } from "./model.ts";
 import { writeConflict } from "./operations.ts";
 
 const suggestions = s.object({ items: s.array(s.object({ label: s.text(512), place: s.text(256) }), 5) });
+const eventEditView = s.object({
+  access: s.object({ canView: s.boolean(), canEdit: s.boolean() }),
+  event: s.object({ approve: s.boolean(), scope: s.oneOf("public", "polis", "link"), checkin: s.oneOf("off", "self", "host") }),
+  capabilities: s.array(s.string()),
+});
+
+function eventSettings(view: unknown, command: "update" | "saveRules", plan: unknown, cap: unknown) {
+  if (!eventEditView.is(view) || !view.access.canView || !view.access.canEdit) throw new Error("Check the selection.");
+  const { approve, scope, checkin } = view.event;
+  return {
+    approve,
+    checkin,
+    ...(s.int().is(plan) && plan > 0 ? { plan } : {}),
+    ...(command === "update" ? { scope, ...(s.int().is(cap) && cap > 0 ? { cap } : {}) } : { live: view.capabilities.includes("live") }),
+  };
+}
+
+const signupView = s.object({
+  phase: s.oneOf("before", "day", "after", "cancelled"),
+  access: s.object({ canView: s.boolean() }),
+  event: s.object({ going: s.int(), approve: s.boolean(), scope: s.optional(s.oneOf("public", "polis", "link")) }),
+  mySignup: s.optional(s.oneOf("pending", "going", "rejected")),
+  myCheckedIn: s.optional(s.boolean()),
+});
+
+function signupPreview(view: unknown, cap: unknown): SignupPreview {
+  if (!signupView.is(view) || !view.access.canView || view.event.going < 0 || (cap !== null && (!s.int().is(cap) || cap < 1)))
+    throw new Error("Check the selection.");
+  const { phase, event, mySignup, myCheckedIn } = view;
+  const remaining = cap === null ? undefined : Math.max(0, cap - event.going);
+  let state: SignupPreview["state"] = "open";
+  if (phase === "cancelled") state = "cancelled";
+  else if (phase === "after") state = "ended";
+  else if (myCheckedIn || mySignup === "going") state = "going";
+  else if (mySignup === "pending") state = "pending";
+  else if (remaining === 0 && !event.approve) state = "full";
+  return {
+    state,
+    ...(event.scope ? { scope: event.scope } : {}),
+    approval: event.approve || mySignup === "rejected",
+    ...(remaining !== undefined ? { remaining } : {}),
+  };
+}
+
 type Submit = (input: RunPluginActionInput, file?: Parameters<CardBridge["upload"]>[1]) => Promise<ActionOutcome<RunPluginActionResult>>;
 function decode(text?: string): unknown {
   try {
@@ -53,9 +99,12 @@ export function deviceCards(
     const live = currentCardScope(snapshot());
     if (!input.dryRun && surface && action && scope && scope.job === job && scope.owner === live?.owner && scope.city === live.city) {
       const args = decode(input.argsJson);
-      if (res.ok && res.data.executed)
-        queue.push(scope, { app, command, surface, action, phase: "succeeded", args, result: decode(res.data.resultJson) });
-      else if (!res.ok)
+      if (res.ok && res.data.executed) {
+        const { resultJson, receiptKey } = res.data;
+        const result = decode(resultJson);
+        const replay = receiptKey && isPlainRecord(result) && result.receiptKey === receiptKey && Object.keys(result).length === 1;
+        if (!replay) queue.push(scope, { app, command, surface, action, phase: "succeeded", args, result });
+      } else if (!res.ok)
         queue.push(scope, {
           app,
           command,
@@ -182,7 +231,18 @@ export function deviceCards(
       const current = access(job, app);
       if (!current) return;
       const desc = await bus.describeApp(app);
-      const lookup = readInteraction(desc?.commands[command]?.args)?.lookup;
+      const created = app === "events" && command === "create" && desc?.commands.create?.effect === "write" && eventReceiptCode(id);
+      const lookup: CommandInteraction["lookup"] = created
+        ? {
+            field: "event",
+            command: "show",
+            argument: "event",
+            name: "view.event.title",
+            detail: "view.event.place",
+            start: "view.event.start",
+            end: "view.event.end",
+          }
+        : readInteraction(desc?.commands[command]?.args)?.lookup;
       if (!lookup || !desc || !Object.hasOwn(desc.commands, lookup.command) || requiresSecretInput(app, lookup.command))
         throw new Error("Lookup unavailable.");
       const read = desc.commands[lookup.command];
@@ -206,6 +266,7 @@ export function deviceCards(
         return value;
       };
       const label = field(lookup.name);
+      if (created && (field("view.access.canView") !== true || field("code") !== created)) throw new Error("Check the selection.");
       if (typeof label !== "string" || !label.trim()) throw new Error("Check the selection.");
       const def = field(lookup.form);
       if (def !== undefined && !interactionFormSchema.is(def)) throw new Error("Form unavailable.");
@@ -213,13 +274,28 @@ export function deviceCards(
       const start = field(lookup.start);
       const end = field(lookup.end);
       const reference = field(lookup.id);
+      const slug = field("slug");
+      const eventView = app === "events" && lookup.command === "show";
+      const zone = eventView && field("view.event.tz");
       return {
         name: label.slice(0, 256),
+        ...(created ? { eventSlug: created } : {}),
+        ...(s.text(64).is(zone) ? { tz: zone } : {}),
+        ...(eventView && field("view.event.allDay") === true ? { allDay: true } : {}),
         ...(typeof reference === "string" && reference.trim() && reference.length <= 200 ? { id: reference } : {}),
         ...(typeof start === "number" && Number.isSafeInteger(start) ? { start } : {}),
         ...(typeof end === "number" && Number.isSafeInteger(end) ? { end } : {}),
         detail: typeof detail === "string" ? detail.slice(0, 256) : "",
         ...(def ? { definition: def } : {}),
+        ...(app === "events" && (command === "update" || command === "saveRules") && lookup.command === "show"
+          ? { eventSettings: eventSettings(field("view"), command, field("view.event.plan"), field("view.event.cap")) }
+          : {}),
+        ...(app === "events" && command === "join" && lookup.command === "show"
+          ? {
+              signup: signupPreview(field("view"), field("view.event.cap")),
+              ...(typeof slug === "string" && /^[\p{L}\p{N}_-]{1,256}$/u.test(slug) ? { eventSlug: slug } : {}),
+            }
+          : {}),
       };
     },
   };

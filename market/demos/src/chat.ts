@@ -56,6 +56,17 @@ export function assignedRecaps(tasks: readonly DemosTaskDetail[], owner: string,
   return eventRef ? rows : rows.slice(0, 12);
 }
 
+export function delegatedJobs(task: DemosTaskDetail) {
+  const children = new Set(childDrafts(task));
+  if (task.scope !== "self" || !task.owner) return children;
+  for (const event of task.events) {
+    if (event.kind !== "delegation") continue;
+    const child = parseBodyJson(event.data)?.child;
+    if (typeof child === "string" && child && child !== task.job) children.add(child);
+  }
+  return children;
+}
+
 export function inChat(task: DemosTaskDetail): boolean | undefined {
   if (task.summaryOnly) return false;
   if (editorialEvent(task)) return true;
@@ -71,7 +82,7 @@ export function inChat(task: DemosTaskDetail): boolean | undefined {
     const mine = parseBodyJson(event.data)?.inChat;
     if (typeof mine === "boolean") return mine;
   }
-  if (task.scope === "self" && task.owner && childDrafts(task).size > 0) return true;
+  if (task.scope === "self" && task.owner && delegatedJobs(task).size > 0) return true;
 }
 
 export function directChat(task: DemosTaskDetail) {

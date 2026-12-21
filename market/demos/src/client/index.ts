@@ -1,3 +1,4 @@
+import { hashCommandInput } from "@pol/app-kit";
 import { cell, isSource, type Source } from "@pol/app-kit/source";
 import { lang } from "@pol/locale/words";
 import { bindCommands, namesCell, withSaid } from "@pol/ui/helpers";
@@ -91,7 +92,28 @@ export function apply(ctx: Context): void {
   const model: DemosModel = withSaid(raw, "demos");
   const cmds = bindCommands(raw.commands, "demos");
   const names = namesCell(ctx);
+  const sidebarKey = (account: string) => `demos.sidebar.${hashCommandInput({ account })}`;
+  const sidebar: NonNullable<DemosFace["sidebar"]> = {
+    read(account) {
+      try {
+        const saved = JSON.parse(localStorage.getItem(sidebarKey(account)) ?? "null");
+        if (
+          typeof saved?.collapsed === "boolean" &&
+          (saved.wide === undefined || (Number.isInteger(saved.wide) && saved.wide >= 216 && saved.wide <= 400))
+        )
+          return { collapsed: saved.collapsed, ...(saved.wide ? { wide: saved.wide } : {}) };
+      } catch {}
+      return { collapsed: false };
+    },
+    write(account, size) {
+      try {
+        if (!size) localStorage.removeItem(sidebarKey(account));
+        else localStorage.setItem(sidebarKey(account), JSON.stringify(size));
+      } catch {}
+    },
+  };
   const face = (): DemosFace => ({
+    sidebar,
     hooks: { names, demos: model.sources.state, calendar: model.sources.calendar, minute, materials },
     onChatFind,
     onDraftReview,

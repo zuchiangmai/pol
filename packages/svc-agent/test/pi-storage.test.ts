@@ -378,6 +378,7 @@ test.each([
   "resultShown",
   "child",
   "beforeApproval",
+  "named",
   "wait",
   "decision",
   "signal",
@@ -422,6 +423,13 @@ test.each([
     ].includes(stage);
     const stopped = stage === "stop" || stage === "skip";
     expect(result.state).toBe(stopped ? "stopped" : "done");
+    if (stage === "named")
+      expect(result.results).toMatchObject([
+        [
+          { bot: "reader", name: "Reader", status: "completed" },
+          { bot: "reviewer", name: "Reviewer", status: "completed" },
+        ],
+      ]);
     if (stage === "resultShort") expect(result.messages).toEqual(["Reading."]);
     if (stage.startsWith("result")) {
       expect(result.events.filter((kind: string) => kind === "tool_result")).toHaveLength(1);
@@ -444,7 +452,7 @@ test.each([
           ? ["request", "summary", "Please assist.|Later"]
           : stage === "steers"
             ? ["request", "Please assist.|Again", "Please assist.|Again|Again|Later"]
-            : stage === "child"
+            : stage === "child" || stage === "named"
               ? ["request", "child", "child", "summary"]
               : approved || stage === "resultShort"
                 ? ["request", "summary"]

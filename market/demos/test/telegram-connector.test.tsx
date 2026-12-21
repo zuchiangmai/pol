@@ -102,7 +102,7 @@ function setInputValue(input: HTMLInputElement | HTMLTextAreaElement, value: str
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-async function say(box: HTMLElement, message: string) {
+async function submit(box: HTMLElement, message: string) {
   const input = find<HTMLTextAreaElement>(box, "textarea.dm-capsule-input");
   setInputValue(input, message);
   const send = await vi.waitFor(() => {
@@ -111,6 +111,11 @@ async function say(box: HTMLElement, message: string) {
     return node;
   });
   send.click();
+  return input;
+}
+
+async function say(box: HTMLElement, message: string) {
+  const input = await submit(box, message);
   await vi.waitFor(() => expect(input.value).toBe(""));
 }
 
@@ -135,7 +140,14 @@ async function existingBot(box: HTMLElement) {
   return vi.waitFor(() => find<HTMLInputElement>(box, '[data-card="secret_input"] input[type="password"]'));
 }
 
-type StubOptions = { managed?: boolean; oldServer?: boolean; connectError?: () => Error; failFirstReview?: boolean };
+type StubOptions = {
+  managed?: boolean;
+  oldServer?: boolean;
+  connectError?: () => Error;
+  failFirstReview?: boolean;
+  guideDelay?: Promise<void>;
+  guideError?: boolean;
+};
 
 function startDemos(options: StubOptions = {}) {
   let ticket = 0;
@@ -158,6 +170,7 @@ function startDemos(options: StubOptions = {}) {
         const bot = String(input.bot ?? "pol");
         const owner = bot === "city" ? CITY : ME;
         const row = channels.get(bot);
+        if (call === "start") return { job: "room", bot, owner, role: "general", state: "done" };
         if (call === "im-list") {
           if (options.oldServer) throw new Error("Unknown call: im-list");
           return {
@@ -166,6 +179,8 @@ function startDemos(options: StubOptions = {}) {
           };
         }
         if (call === "im-guide") {
+          await options.guideDelay;
+          if (options.guideError) throw new Error("Unavailable");
           const channel: AgentImChannelRow | undefined = row
             ? {
                 channelId: bot,
@@ -545,6 +560,97 @@ test("the named personal bot owns the review and a bot name in the body never re
   }
 });
 
+async function openSecondary(device: ReturnType<typeof start>) {
+  const { model, box } = await mountDemos(device);
+  await model.commands.saveBot.run({ id: "writing", name: "Iris" });
+  await model.commands.configure.run({ bot: "writing", mainBot: "pol" });
+  const composer = () => find<HTMLTextAreaElement>(box, "textarea.dm-capsule-input");
+  await vi.waitFor(() => expect(composer().placeholder).toContain("Iris"));
+  return { model, box, composer };
+}
+
+test.each(["不要给我发送 Telegram 消息，帮我找会议室", "帮我预约8人会议室，稍后通过Telegram通知我"])(
+  "a Telegram pass keeps the request and the conversation with the secondary Bot: %s",
+  async (message) => {
+    const { device, calls } = startDemos();
+    try {
+      const { box, composer } = await openSecondary(device);
+      await submit(box, message);
+      await vi.waitFor(() => expect(calls.filter((c) => c.call === "start")).toMatchObject([{ input: { bot: "writing" } }]));
+      expect(calls.filter((c) => c.call === "im-guide")).toMatchObject([{ input: { bot: "writing", text: message } }]);
+      expect(composer().placeholder).toContain("Iris");
+      expect(box.querySelector(".dm-tg-chat")).toBeNull();
+    } finally {
+      device.dispose();
+    }
+  },
+);
+
+test("connecting a secondary Bot opens setup in the main chat for that Bot", async () => {
+  const { device, calls } = startDemos();
+  try {
+    const { box, composer } = await openSecondary(device);
+    await submit(box, "连接 Telegram");
+    expect((await step(box, "mode")).textContent).toContain("Iris");
+    expect(composer().placeholder).toContain("Pol");
+    expect(calls.some((c) => c.call === "start")).toBe(false);
+  } finally {
+    device.dispose();
+  }
+});
+
+test("a failed Telegram lookup keeps the secondary Bot's draft for retry", async () => {
+  const options = { guideError: true };
+  const { device, calls } = startDemos(options);
+  try {
+    const { box, composer } = await openSecondary(device);
+    await submit(box, "连接 Telegram");
+    await vi.waitFor(() => expect(calls.some((c) => c.call === "im-guide")).toBe(true));
+    await device.settle();
+    expect(composer().placeholder).toContain("Iris");
+    expect(composer().value).toBe("连接 Telegram");
+    options.guideError = false;
+    find<HTMLButtonElement>(box, "button.dm-send-btn").click();
+    expect((await step(box, "mode")).textContent).toContain("Iris");
+    expect(composer().placeholder).toContain("Pol");
+    expect(calls.some((c) => c.call === "start")).toBe(false);
+  } finally {
+    device.dispose();
+  }
+});
+
+test.each(["Bot", "account"])("a late Telegram setup response cannot redirect a different %s", async (change) => {
+  let release = () => {};
+  const guideDelay = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const { device, calls } = startDemos({ guideDelay });
+  try {
+    const { box, model, composer } = await openSecondary(device);
+    await submit(box, "连接 Telegram");
+    await vi.waitFor(() => expect(calls.some((c) => c.call === "im-guide")).toBe(true));
+    expect(composer().placeholder).toContain("Iris");
+    if (change === "account") {
+      seedCoordinatorRole(device, "did:zu:bee");
+      device.as("did:zu:bee", ["coordinator"]);
+      await device.settle();
+      await vi.waitFor(() => expect(model.sources.state.getSnapshot().me).toBe("did:zu:bee"));
+    }
+    await model.commands.saveBot.run({ id: "other", name: "Nova" });
+    await model.commands.configure.run({ bot: "other", mainBot: "pol" });
+    await vi.waitFor(() => expect(composer().placeholder).toContain("Nova"));
+    release();
+    await device.settle();
+    expect(composer().placeholder).toContain("Nova");
+    await model.commands.configure.run({ bot: "pol", mainBot: "pol" });
+    await vi.waitFor(() => expect(composer().placeholder).toContain("Pol"));
+    expect(box.querySelector(".dm-tg-chat")).toBeNull();
+  } finally {
+    release();
+    device.dispose();
+  }
+});
+
 async function leaveAndReturn(box: HTMLElement, model: DemosModel) {
   for (const [bot, name] of [
     ["writing", "Iris"],
@@ -648,6 +754,68 @@ test("a retried Telegram review cannot silently switch recipients", async () => 
     await click(review, "Cancel");
     await vi.waitFor(() => expect(box.querySelector('[data-im-step="send"]')).toBeNull());
     expect(calls.filter((c) => c.call === "im-confirm")).toHaveLength(1);
+  } finally {
+    device.dispose();
+  }
+});
+
+async function mentionTelegram(box: HTMLElement, body: string) {
+  const input = find<HTMLTextAreaElement>(box, "textarea.dm-capsule-input");
+  input.focus();
+  setInputValue(input, "@Tele");
+  const option = await vi.waitFor(() => find<HTMLButtonElement>(box, '[data-mention="app:im:telegram"]'));
+  option.click();
+  await vi.waitFor(() => expect(input.value).toBe("@Telegram "));
+  setInputValue(input, `@Telegram ${body}`);
+  return input;
+}
+
+test("@Telegram keeps the request unsent through pairing and opens a review only after a separate send", async () => {
+  await applyLanguages(["en"]);
+  const { device, calls, channels } = startDemos();
+  try {
+    const { box } = await mountDemos(device);
+    const input = await mentionTelegram(box, "Meeting at noon");
+    const connect = await vi.waitFor(() => find<HTMLButtonElement>(box, '[data-control="mention-connect"] button'));
+    expect(find<HTMLButtonElement>(box, ".dm-send-btn").disabled).toBe(true);
+    expect(calls.some((c) => c.call === "im-connect")).toBe(false);
+    connect.click();
+    await click(await step(box, "mode"), "I have a token");
+    const secret = await vi.waitFor(() => find<HTMLInputElement>(box, '[data-card="secret_input"] input[type="password"]'));
+    setInputValue(secret, RAW_TOKEN);
+    await click(box, "Save Token");
+    const claim = await step(box, "claim");
+    channels.set("pol", connected());
+    await click(claim, "Check Connection");
+    await step(box, "prefs");
+    expect(input.value).toBe("@Telegram Meeting at noon");
+    expect(JSON.stringify(calls)).not.toContain("Meeting at noon");
+    expect(box.querySelector('[data-control="mention-connect"]')).toBeNull();
+    find<HTMLButtonElement>(box, ".dm-send-btn").click();
+    const review = await step(box, "send");
+    expect(find<HTMLTextAreaElement>(review, '[data-card="form"] textarea').value).toBe("Meeting at noon");
+    expect(input.value).toBe("");
+    await click(review, "Cancel");
+    await vi.waitFor(() => expect(box.querySelector('[data-card="form"]')).toBeNull());
+    expect(calls.some((c) => c.call === "im-confirm")).toBe(false);
+  } finally {
+    device.dispose();
+  }
+});
+
+test("@Telegram ignores another Bot's connection and keeps the draft when setup is cancelled", async () => {
+  await applyLanguages(["en"]);
+  const { device, channels, calls } = startDemos();
+  channels.set("writing", connected("writing"));
+  try {
+    const { box } = await mountDemos(device);
+    const input = await mentionTelegram(box, "Review this");
+    const connect = await vi.waitFor(() => find<HTMLButtonElement>(box, '[data-control="mention-connect"] button'));
+    connect.click();
+    await click(await step(box, "mode"), "Cancel");
+    await vi.waitFor(() => expect(box.querySelector('[data-im-step="mode"]')).toBeNull());
+    expect(input.value).toBe("@Telegram Review this");
+    expect(calls.some((c) => c.call === "im-connect" || c.call === "im-confirm")).toBe(false);
   } finally {
     device.dispose();
   }

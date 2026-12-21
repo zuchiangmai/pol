@@ -30,6 +30,8 @@ export type EventMaterials = ReadonlyMap<
 
 type Commands = BoundCommands<DemosModel["commands"]>;
 
+type DockSize = { collapsed: boolean; wide?: number };
+
 export interface DemosFace
   extends Pick<
     Commands,
@@ -63,6 +65,7 @@ export interface DemosFace
   readonly onDraftReview?: typeof onDraftReview;
   readonly cards?: DemosModel["cards"];
   readonly readDeck?: DemosModel["readDeck"];
+  readonly sidebar?: { read(account: string): DockSize; write(account: string, size: DockSize | undefined): void };
   readonly work?: Pick<
     Commands,
     "skills" | "dismissExample" | "saveSkill" | "removeSkill" | "shareSkill" | "workInbox" | "workDecision"
