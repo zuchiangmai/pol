@@ -1429,9 +1429,6 @@ const WAIT_SW_STEP_EXPR = `(async () => {
     return { supported: false, active: false, controlled: false, hasShell: false, assetCount: 0, allPrecached: false };
   }
   const reg = await navigator.serviceWorker.getRegistration("/");
-  if (reg && reg.active) {
-    reg.active.postMessage({ type: "pol:idle" });
-  }
   const active = Boolean(reg && reg.active && reg.active.state === "activated");
   const controlled = Boolean(navigator.serviceWorker.controller);
   const cache = await caches.open("pol-page-v1");
@@ -1440,23 +1437,9 @@ const WAIT_SW_STEP_EXPR = `(async () => {
   const hasShell = cachedPaths.has("/") || Boolean(await cache.match("/"));
   const assetCount = [...cachedPaths].filter((p) => p !== "/").length;
 
-  let expectedEagerAndRoutes = [];
-  try {
-    const res = await fetch("/precache.json", { cache: "no-store" });
-    if (res.ok) {
-      const listed = await res.json();
-      if (Array.isArray(listed)) {
-        expectedEagerAndRoutes = listed.filter(
-          (p) => typeof p === "string" && !/^\\/assets\\/(?:l10n|ondemand)\\/|^\\/near\\//.test(p),
-        );
-      }
-    }
-  } catch {}
-
-  const allPrecached =
-    expectedEagerAndRoutes.length > 0
-      ? expectedEagerAndRoutes.every((p) => cachedPaths.has(p))
-      : assetCount >= 3;
+  const boot = JSON.parse(document.getElementById("boot-assets")?.textContent ?? "{}");
+  const expected = Object.keys(boot.files ?? {});
+  const allPrecached = expected.length > 0 && expected.every((p) => cachedPaths.has(p));
 
   return {
     supported: true,
@@ -1802,15 +1785,19 @@ async function auditTargetInChrome(
       await applyViewportAndTheme(chrome.pipe, sessionId, desktopLight);
       await waitForServiceWorkerPrecache(chrome.pipe, sessionId, options.timeoutMs);
       const verifyMarket = options.mode === "pwa" && !options.url;
-      const styles = verifyMarket
+      const pinned = verifyMarket
         ? await evaluateInPage(
             chrome.pipe,
             sessionId,
-            `(async () => {
-            const res = await fetch("/release-assets.json", { cache: "no-store" });
-            const { modules } = await res.json();
-            return modules["@pol-view/demos"].filter((path) => path.endsWith(".css"));
-          })()`,
+            `(async()=>{
+          const { modules,rev }=await fetch("/release-assets.json",{cache:"no-store"}).then(r=>r.json());
+          const ids=["@pol-market/events","@pol-view/events"];
+          const channel=new MessageChannel();
+          const reply=new Promise((resolve,reject)=>{channel.port1.onmessage=({data})=>data.ok?resolve():reject(new Error(data.error))});
+          navigator.serviceWorker.controller.postMessage({type:"pol:install",release:rev,ids},[channel.port2]);
+          await reply;
+          return [...new Set(ids.flatMap(id=>modules[id]))];
+        })()`,
           )
         : [];
 
@@ -1847,26 +1834,16 @@ async function auditTargetInChrome(
           chrome.pipe,
           sessionId,
           `(async () => {
-          const entries = JSON.parse(document.getElementById("module-entries").textContent);
-          const css = ${JSON.stringify(styles)};
-          if (!css.length) throw new Error("No styles for Demos");
-          await Promise.all(css.map((path) => new Promise((resolve, reject) => {
-            const link = document.createElement("link");
-            link.rel = "stylesheet";
-            link.href = path;
-            link.onload = () => resolve();
-            link.onerror = () => reject(new Error("Offline stylesheet missing " + path));
-            document.head.appendChild(link);
-          })));
-          for (const [id, url] of Object.entries(entries)) {
-            const mod = await import(url);
-            if (typeof mod.apply !== "function") throw new Error("Missing plugin entry " + id);
+          const files=${JSON.stringify(pinned)};
+          for (const path of files) {
+            const response=await fetch(path);
+            if(!response.ok||!(await response.arrayBuffer()).byteLength)throw new Error("Offline file missing "+path);
           }
-          return Object.keys(entries).length;
+          return files.length;
         })()`,
         );
         if (!count) throw new Error("Offline market entries missing");
-        console.log(`PASS  Offline module exports (${count} entries) and Demos styles`);
+        console.log(`PASS  Offline Events installation (${count} files)`);
       }
     }
 

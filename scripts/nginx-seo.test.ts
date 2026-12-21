@@ -159,7 +159,13 @@ test.each(CONFIGS)("release metadata and missing chunks never fall through to th
   for (const uri of ["/assets/routes/client.js", "/assets/routes/old-12345678.html", "/assets/other/client-12345678.js"]) {
     expect(resolveLocation(blocks, uri)?.body, uri).toContain("try_files $uri @asset_missing;");
   }
-  for (const uri of ["/assets/index-Abcd__0Z.js", "/assets/routes/tag-input-B2brpFN0.js", "/assets/routes/tag-input-DCe0B-x9.css"]) {
+  for (const uri of [
+    "/assets/index-Abcd__0Z.js",
+    "/assets/routes/tag-input-B2brpFN0.js",
+    "/assets/routes/tag-input-DCe0B-x9.css",
+    "/assets/plugins/0123456789abcdef01234567/@pol-view/events/client.manage.17.js",
+    "/assets/plugins/0123456789abcdef01234567/@pol-market/events/client.js",
+  ]) {
     const route = resolveLocation(blocks, uri);
     expect(route?.body, uri).toContain('add_header Cache-Control "public, max-age=31536000, immutable";');
     expect(route?.body, uri).toContain(path.endsWith(".inc") ? "try_files $uri @previous_asset;" : "try_files $uri @asset_missing;");

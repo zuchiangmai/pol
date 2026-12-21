@@ -22,3 +22,5 @@ npm run check:upstream -w @deepseek-ai/dsh-client-modules -- "$DSH_CHECKOUT"
 The first two commands work offline after workspace setup. The third reads a local Git checkout containing the pinned commit. It compares sources and the license, then runs the upstream loader, chunk dependency and main realm suites against the built module system. Test copies in the ignored `dist/` use the workspace's Cordis and Happy DOM with external file loading disabled and simulated load events. Tests of the unexported entry plugin and internal helpers use the original source. No browser network requests are required.
 
 On upgrade, change the pin and version, refresh the listed sources, check the public types against upstream and rebuild. Compare the package again before accepting the new generated artifact.
+
+DocumentStyles and its scope helper come unchanged from the same revision under packages/client/ui-renderer/src/client/styles. The worker verifies and stores software. Only materialized dsh records contribute document styles.

@@ -6,6 +6,7 @@
   "description": "The pol-device bundle: the device kernel's rows, the health group, and the boot-group apps.",
   "exports": {
     ".": "./src/index.ts",
+    "./shell": "./src/shell.ts",
     "./modules": "./src/modules.ts"
   },
   "dependencies": {

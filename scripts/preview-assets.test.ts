@@ -81,6 +81,24 @@ test("carried assets hardlink the source inode, preserve build mtime and .gz sib
   }
 });
 
+test("a lazy factory remains available to a pinned old page after a Host switch", () => {
+  const root = mkdtempSync(join(tmpdir(), "pol-factory-"));
+  const path = "/assets/plugins/0123456789abcdef01234567/@pol-view/events";
+  try {
+    const previous = join(root, "previous");
+    const current = join(root, "current");
+    const file = `${path}/client.manage.17.js`;
+    mkdirSync(join(previous, path), { recursive: true });
+    mkdirSync(join(current, "assets"), { recursive: true });
+    writeFileSync(join(previous, "precache.json"), JSON.stringify([file]));
+    writeFileSync(join(previous, file), "factory");
+    carryAssets(previous, current);
+    expect(readFileSync(join(current, file), "utf8")).toBe("factory");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("legacy site/market/*.js bundles are carried for 7 days only when .js bundles exist, and expire cleanly", () => {
   const root = mkdtempSync(join(tmpdir(), "pol-preview-market-"));
   const now = Date.UTC(2026, 11, 3);

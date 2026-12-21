@@ -204,21 +204,23 @@ function discoverShellFeatures(root: string): ShellFeature[] {
 }
 
 function discoverBundledModules(root: string): { readonly main: Set<string>; readonly client: Set<string> } {
-  const modPath = join(root, "packages/bundle-page/src/modules.ts");
   const main = new Set<string>();
   const client = new Set<string>();
-  if (!statSync(modPath, { throwIfNoEntry: false })?.isFile()) return { main, client };
-  const ast = parseModule(readFileSync(modPath, "utf8"), "packages/bundle-page/src/modules.ts");
-  walkAst(ast, (node) => {
-    if (node.type !== "Property") return;
-    const key = staticStringValue(node.key);
-    if (!key?.startsWith("@pol-market/")) return;
-    if (key.endsWith("/client")) {
-      client.add(key.slice("@pol-market/".length, -"/client".length));
-    } else {
-      main.add(key.slice("@pol-market/".length));
-    }
-  });
+  for (const file of ["modules", "shell"]) {
+    const modPath = join(root, `packages/bundle-page/src/${file}.ts`);
+    if (!statSync(modPath, { throwIfNoEntry: false })?.isFile()) continue;
+    const ast = parseModule(readFileSync(modPath, "utf8"), modPath);
+    walkAst(ast, (node) => {
+      if (node.type !== "Property") return;
+      const key = staticStringValue(node.key);
+      if (!key?.startsWith("@pol-market/")) return;
+      if (key.endsWith("/client")) {
+        client.add(key.slice("@pol-market/".length, -"/client".length));
+      } else {
+        main.add(key.slice("@pol-market/".length));
+      }
+    });
+  }
   return { main, client };
 }
 

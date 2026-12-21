@@ -27,7 +27,7 @@ test("the shipped market release pins each entry to its static scripts, styles a
   process.env.NODE_ENV = "production";
   try {
     await build({ configFile: join(import.meta.dirname, "../vite.config.ts"), logLevel: "silent", build: { outDir } });
-    const { release, modules, files } = JSON.parse(read("release-assets.json"));
+    const { release, modules, files, entries, external, rev, lazy } = JSON.parse(read("release-assets.json"));
     const version = JSON.parse(read("version.json"));
     expect(version.version).toBe(web.version);
     expect(release).toEqual({ version: web.version, commit: version.dirty ? "" : version.commit });
@@ -36,9 +36,9 @@ test("the shipped market release pins each entry to its static scripts, styles a
       .filter((key) => key.startsWith("@pol-market/") && !key.startsWith("@pol-market/health"))
       .map((key) => key.replace(/^@pol-market\/([^/]+)\/client$/, "@pol-view/$1"));
     expect(Object.keys(modules).sort()).toEqual(expected.sort());
-    const entries = JSON.parse(
-      /<script type="application\/json" id="module-entries">([^<]+)<\/script>/.exec(read("index.html"))?.[1] ?? "{}",
-    );
+    expect(read("index.html")).toContain(`"release":"${rev}"`);
+    expect(external["@pol-view/events"]).toContain("react");
+    expect(lazy.every((path: string) => files[path])).toBe(true);
     expect(Object.keys(entries).sort()).toEqual(expected.sort());
     expect(new Set(Object.values(entries)).size).toEqual(expected.length);
     const used = new Set<string>();

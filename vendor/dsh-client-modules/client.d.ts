@@ -95,3 +95,9 @@ export declare class ReleaseChangeGate {
   observe(release: WebBootRelease | undefined): boolean;
   dismiss(): void;
 }
+
+export declare class DocumentStyles {
+  constructor(container: HTMLElement, system: ClientModuleSystem);
+  mount(): void;
+  dispose(): void;
+}

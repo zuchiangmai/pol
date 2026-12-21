@@ -33,11 +33,11 @@ function precacheList(): Plugin {
       if (config.command === "build") out = resolve(config.root, config.build.outDir);
     },
     async writeBundle(_options, bundle) {
-      releaseAssets = await graph.collect(bundle, async (name) => (await this.resolve(name))?.id);
+      releaseAssets = graph.collect(bundle);
     },
     async closeBundle() {
       if (!releaseAssets || !existsSync(out)) return;
-      const { entries, modules } = releaseAssets;
+      const { entries, modules, external, lazy } = releaseAssets;
       const files: string[] = [];
       const walk = (dir: string): void => {
         for (const name of readdirSync(dir)) {
@@ -62,40 +62,43 @@ function precacheList(): Plugin {
       const moduleDigests: Record<string, string> = {};
       for (const path of new Set(Object.values(modules).flat())) {
         moduleFiles[path] = await digest(path);
-        if (/^\/assets\/.+-[\w-]{8}\.[a-z0-9]+$/.test(path)) moduleDigests[path] = moduleFiles[path].integrity;
+        moduleDigests[path] = moduleFiles[path].integrity;
       }
       const assets: Record<string, string> = {};
       for (const path of listed) {
-        if (!/^\/assets\/(?:index|boot-[\w-]+|city-(?:shell|kernel)|rolldown-runtime)-[\w-]{8}\.(?:js|css)$/.test(path)) continue;
+        if (
+          !/^\/assets\/(?:index|boot-[\w-]+|city-(?:shell|kernel)|rolldown-runtime|sqlite3|(?:opfs-aux|record-db)\.worker)-[\w-]{8}\.(?:js|css|wasm)$/.test(
+            path,
+          )
+        )
+          continue;
         assets[path] = (moduleFiles[path] ?? (await digest(path))).integrity;
       }
       const { commit, dirty, version } = JSON.parse(await readFile(join(out, "version.json"), "utf8"));
       const release = { version, commit: dirty ? "" : commit };
-      await writeFile(join(out, "release-assets.json"), JSON.stringify({ release, modules, files: moduleFiles }));
       const page = await readFile(htmlPath, "utf8");
       const marker = '<script type="application/json" id="boot-assets">{}</script>';
       if (!page.includes(marker)) throw new Error("Missing boot asset manifest");
+      const stamp = createHash("sha256").update(listedJson).update(page).update(JSON.stringify(moduleDigests)).digest("hex").slice(0, 16);
+      await writeFile(
+        join(out, "release-assets.json"),
+        JSON.stringify({ release, rev: stamp, entries, modules, external, lazy, files: moduleFiles }),
+      );
       await writeFile(
         htmlPath,
         page.replace(
           marker,
           () =>
-            `<script type="application/json" id="boot-assets">${JSON.stringify({ build: commit, files: assets })}</script>\n` +
-            `    <script type="application/json" id="module-entries">${JSON.stringify(entries).replaceAll("<", "\\u003c")}</script>`,
+            `<script type="application/json" id="boot-assets">${JSON.stringify({ build: commit, release: stamp, files: assets })}</script>`,
         ),
       );
       if (existsSync(swPath)) {
-        const releaseHash = createHash("sha256")
-          .update(listedJson)
-          .update("\n")
-          .update(existsSync(htmlPath) ? await readFile(htmlPath) : "")
-          .digest("hex")
-          .slice(0, 16);
         const rawSw = await readFile(swPath, "utf8");
-        await writeFile(
-          swPath,
-          `self.__POL_RELEASE__ = "${releaseHash}";\nself.__POL_BOOT_ASSETS__ = ${JSON.stringify(assets)};\nself.__POL_MODULE_ASSETS__ = ${JSON.stringify(moduleDigests)};\n${rawSw}`,
-        );
+        const fields = { RELEASE: stamp, BOOT_ASSETS: assets, MODULE_ASSETS: moduleDigests, MODULES: modules, LAZY: lazy };
+        const header = Object.entries(fields)
+          .map(([key, value]) => `self.__POL_${key}__ = ${JSON.stringify(value)};\n`)
+          .join("");
+        await writeFile(swPath, header + rawSw);
       }
       const squeeze = promisify(gzip);
       await Promise.all(
@@ -263,7 +266,7 @@ const BOOT_RENDERER = /[\\/]packages[\\/]ui[\\/]src[\\/](?:renderer|dsh)\.ts$/;
 const DSH_RENDERER = /[\\/](?:@deepseek-ai[\\/])?dsh-client-ui-renderer[\\/]/;
 const RELEASE_MODULES = /[\\/](?:packages[\\/]ui[\\/]src[\\/]release\.ts$|(?:@deepseek-ai[\\/])?dsh-client-modules[\\/])/;
 const CITY_KERNEL_PKG =
-  /[\\/]packages[\\/](?:zu|device|pod|places|apps|names|near|bundle-device)[\\/]|[\\/]packages[\\/]bundle-page[\\/]src[\\/]modules\.ts$|[\\/]packages[\\/]contract[\\/]src[\\/](?:city|pod|table)\.ts$|[\\/]packages[\\/]contract[\\/]src[\\/]svc[\\/]|[\\/]packages[\\/]app-kit[\\/]src[\\/]kinds[\\/]/;
+  /[\\/]packages[\\/](?:zu|device|pod|places|apps|names|near|bundle-device)[\\/]|[\\/]packages[\\/]bundle-page[\\/]src[\\/]shell\.ts$|[\\/]packages[\\/]contract[\\/]src[\\/](?:city|pod|table)\.ts$|[\\/]packages[\\/]contract[\\/]src[\\/]svc[\\/]|[\\/]packages[\\/]app-kit[\\/]src[\\/]kinds[\\/]/;
 const CITY_SHELL_PKG =
   /[\\/]packages[\\/](?:client[\\/](?:ui-city|ui-identity|ui-desk|ui-notes|ui-tree)|app-(?:hall|identity|notes|workshop)|garden)[\\/]|[\\/]packages[\\/](?:app-log|app-passport|app-push|app-services|app-vault|upgrade)[\\/]src[\\/](?!client[\\/])|[\\/]packages[\\/](?:app-log|app-passport|app-push|app-services|app-vault|upgrade)[\\/]src[\\/]client[\\/](?:index\.ts|nav\.tsx)$|[\\/]packages[\\/]client[\\/]ui-layout[\\/]src[\\/]place\.ts$|[\\/]packages[\\/]client[\\/]ui-kit[\\/]src[\\/](?:page-bar|popover)\.(?:tsx?|css)$/;
 const DESK_THEMES =
@@ -285,7 +288,7 @@ export default defineConfig({
       "/ping": { target: relay, changeOrigin: false },
     },
   },
-  plugins: [externalizeDeepFilterWasm(), shippedCatalog(), versionStamp(), precacheList(), inlineImportMap()],
+  plugins: [graph.platform(), externalizeDeepFilterWasm(), shippedCatalog(), versionStamp(), precacheList(), inlineImportMap()],
   optimizeDeps: {
     entries: ["index.html", "../../market/*/src/**/*.worker.ts", "../../packages/*/src/**/*.worker.ts"],
   },
@@ -384,7 +387,8 @@ export default defineConfig({
             },
             {
               name: "city-kernel",
-              test: (id) => id === RESOLVED_SHIPPED || RELEASE_MODULES.test(id) || CITY_KERNEL_PKG.test(id),
+              test: (id) =>
+                id === RESOLVED_SHIPPED || id === "\0virtual:pol-platform" || RELEASE_MODULES.test(id) || CITY_KERNEL_PKG.test(id),
               priority: 20,
               minSize: 0,
             },

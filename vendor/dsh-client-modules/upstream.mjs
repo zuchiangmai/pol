@@ -11,6 +11,7 @@ const git = (...args) => execFileSync("git", ["-C", repo, ...args], { encoding: 
 const read = path => git("show", pin + ":" + path);
 const same = (file, expected) => assert.ok(readFileSync(file, "utf8") === expected, file + " differs from " + pin);
 same("LICENSE", read("LICENSE"));
+for (const file of ["document-styles.ts", "style-scope.ts"]) same("src/styles/" + file, read("packages/client/ui-renderer/src/client/styles/" + file));
 same("src/client-module.ts", read("packages/util/package-manifest/src/client-module.ts"));
 for (const file of git("ls-tree", "-r", "--name-only", pin + ":" + root, "src/client", "src/protocol.ts", "src/chunks.ts").trim().split("\n")) {
   same(file, read(root + "/" + file));

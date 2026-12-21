@@ -1196,4 +1196,185 @@ function comboUrl(ids, rev, sourceMap = false) {
 function comboReference(ids, rev, sourceMap = false) {
 	return comboUrl(ids, rev, sourceMap).slice(1);
 }
-export { ReleaseChangeGate, comboReference, createClientModuleSystem, parseBootManifest };
+function cssString(value) {
+	let result = "\"";
+	for (const character of value.toWellFormed()) {
+		const code = character.charCodeAt(0);
+		if (code === 0) result += "�";
+		else if (code < 32 || code === 127) result += `\\${code.toString(16)} `;
+		else if (character === "\"" || character === "\\") result += `\\${character}`;
+		else result += character;
+	}
+	return `${result}"`;
+}
+function scopeStylesheet(doc, owner, css) {
+	const view = doc.defaultView;
+	if (!view?.CSSScopeRule) throw new Error("style scoping requires CSS @scope support in this document");
+	if (/@(?:import|namespace|[a-z]*\\)/i.test(css)) {
+		const inert = doc.implementation.createHTMLDocument("");
+		const style = inert.createElement("style");
+		style.textContent = css;
+		inert.head.append(style);
+		if (!style.sheet) throw new Error("cannot check this stylesheet for top-level @import or @namespace rules");
+		const { CSSImportRule, CSSNamespaceRule } = inert.defaultView ?? view;
+		for (const rule of style.sheet.cssRules) if (rule instanceof CSSImportRule || rule instanceof CSSNamespaceRule) throw new Error("@import and @namespace need the top level; compile them out before opting into style scoping");
+	}
+	const own = `[data-plugin=${cssString(owner)}]`;
+	const scopedCss = `@scope (${own}) to ([data-plugin]:not(${own})) {\n${css}\n}`;
+	const probe = new view.CSSStyleSheet();
+	probe.insertRule(scopedCss);
+	if (!(probe.cssRules[0] instanceof view.CSSScopeRule)) throw new Error("this document did not parse the stylesheet as a CSS @scope rule");
+	return scopedCss;
+}
+const styleKey = (owner, path) => `${owner}\0${path}`;
+const NO_STYLES = new Map();
+var DocumentStyles = class {
+	container;
+	modules;
+	records = new Map();
+	produced = new WeakMap();
+	conflicts = new Set();
+	unsubscribe;
+	mounted = false;
+	disposed = false;
+	constructor(container, modules) {
+		this.container = container;
+		this.modules = modules;
+	}
+	mount() {
+		if (this.disposed) throw new Error("renderer: document styles are disposed");
+		if (this.mounted) throw new Error("renderer: document styles are already mounted");
+		this.mounted = true;
+		try {
+			this.unsubscribe = this.modules.subscribeModules(() => {
+				if (!this.disposed) this.refresh();
+			});
+			this.refresh();
+		} catch (error) {
+			this.dispose();
+			throw error;
+		}
+	}
+	dispose() {
+		if (this.disposed) return;
+		this.disposed = true;
+		try {
+			this.unsubscribe?.();
+		} finally {
+			for (const record of this.records.values()) record.element.remove();
+			this.records.clear();
+		}
+	}
+	stylesOf(record) {
+		if (record.meta === void 0) return NO_STYLES;
+		const cached = this.produced.get(record);
+		if (cached !== void 0) return cached;
+		const styles = new Map();
+		this.produced.set(record, styles);
+		let stylesheets;
+		try {
+			stylesheets = record.meta().stylesheets ?? {};
+		} catch (error) {
+			console.error(`module styles: metadata of ${JSON.stringify(record.id)} failed; its styles are not installed`, error);
+			return styles;
+		}
+		for (const [path, descriptor] of Object.entries(stylesheets)) try {
+			const css = descriptor.text({ asset: (reference) => this.modules.resolveAsset(reference) });
+			styles.set(path, record.isolation.style ? scopeStylesheet(this.container.ownerDocument, record.ownerId, css) : css);
+		} catch (error) {
+			console.error(`module styles: ${JSON.stringify(path)} of ${JSON.stringify(record.id)} failed and is not installed`, error);
+		}
+		return styles;
+	}
+	collectStyles() {
+		const byId = new Map();
+		const groups = new Map();
+		for (const record of this.modules.activeRecords()) {
+			if (!byId.has(record.id)) byId.set(record.id, record);
+			const group = groups.get(record.ownerId);
+			if (group === void 0) groups.set(record.ownerId, [record]);
+			else if (record.id === record.ownerId) group.unshift(record);
+			else group.push(record);
+		}
+		const requested = new Map();
+		const providers = new Map();
+		const conflicting = new Set();
+		const visited = new Set();
+		const visit = (ownerId) => {
+			if (visited.has(ownerId)) return;
+			visited.add(ownerId);
+			const records = groups.get(ownerId) ?? [];
+			for (const record of records) for (const specifier of record.edges) {
+				if (specifier.startsWith("./")) continue;
+				const dependency = byId.get(specifier) ?? byId.get(specifier.replace(/\/client$/, ""));
+				if (dependency !== void 0) visit(dependency.ownerId);
+			}
+			for (const record of records) for (const [path, css] of this.stylesOf(record)) {
+				const key = styleKey(record.ownerId, path);
+				const previous = requested.get(key);
+				if (previous === void 0) {
+					requested.set(key, {
+						owner: record.ownerId,
+						path,
+						css
+					});
+					providers.set(key, record.id);
+					continue;
+				}
+				if (previous.css === css) continue;
+				conflicting.add(key);
+				let rejected = record.id;
+				if (this.records.get(key)?.css === css) {
+					rejected = providers.get(key) ?? rejected;
+					previous.css = css;
+					providers.set(key, record.id);
+				}
+				if (!this.conflicts.has(key)) {
+					this.conflicts.add(key);
+					console.error(`module styles: ${JSON.stringify(path)} of ${JSON.stringify(rejected)} is not installed; another module of ${JSON.stringify(record.ownerId)} provides different CSS for the same path`);
+				}
+			}
+		};
+		for (const ownerId of [...groups.keys()].sort()) visit(ownerId);
+		for (const key of this.conflicts) if (!conflicting.has(key)) this.conflicts.delete(key);
+		return requested;
+	}
+	refresh() {
+		const requested = this.collectStyles();
+		for (const [key, record] of this.records) {
+			if (requested.has(key)) continue;
+			record.element.remove();
+			this.records.delete(key);
+		}
+		const elements = [];
+		for (const [key, { owner, path, css }] of requested) {
+			let record = this.records.get(key);
+			if (record === void 0) {
+				const element = this.container.ownerDocument.createElement("style");
+				element.setAttribute("data-plugin", owner);
+				element.setAttribute("data-path", path);
+				element.textContent = css;
+				record = {
+					element,
+					css
+				};
+				this.records.set(key, record);
+			} else if (record.css !== css) {
+				record.element.textContent = css;
+				record.css = css;
+			}
+			elements.push(record.element);
+		}
+		const owned = new Set(elements);
+		const ordered = [...this.container.childNodes].filter((node) => owned.has(node));
+		for (const [index, element] of elements.entries()) {
+			if (ordered[index] === element) continue;
+			const anchor = ordered[index] ?? ordered.at(-1)?.nextSibling ?? null;
+			this.container.insertBefore(element, anchor);
+			const previous = ordered.indexOf(element);
+			if (previous !== -1) ordered.splice(previous, 1);
+			ordered.splice(index, 0, element);
+		}
+	}
+};
+export { DocumentStyles, ReleaseChangeGate, comboReference, createClientModuleSystem, parseBootManifest };

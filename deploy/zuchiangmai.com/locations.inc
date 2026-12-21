@@ -125,6 +125,10 @@ location = /ping {
 # A built file's name carries a hash of its content, so it never changes.
 # A name that is not here is a 404, never the page: a script asked for by
 # an older page must fail as a missing file, not arrive as HTML.
+location ~ "^/assets/plugins/(?:[a-f0-9]{24}/@pol-(?:market|view)/[a-z0-9-]+/client(?:[.][A-Za-z0-9_-]+)*|[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8})[.]js$" {
+    try_files $uri @previous_asset;
+    add_header Cache-Control "public, max-age=31536000, immutable";
+}
 location ~ "^/assets/(?:(?:routes|ondemand|l10n)/)?[A-Za-z0-9_@.+-]+-[A-Za-z0-9_-]{8}\.(?:js|css|wasm|svg|png|webp|jpe?g|avif|woff2?|ttf|otf)$" {
     try_files $uri @previous_asset;
     add_header Cache-Control "public, max-age=31536000, immutable";

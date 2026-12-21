@@ -1,33 +1,8 @@
 import type { ModuleTable } from "@pol/boot";
-import { uiModules } from "@pol/ui/modules";
+import { pageShell } from "./shell.ts";
 
 export const pageModules = {
-  ...uiModules,
-  "@pol/locale": () => import("@pol/locale"),
-  "@pol/ui-theme": () => import("@pol/ui-theme"),
-  "@pol/ui-layout/client": () => import("@pol/ui-layout/client"),
-  "@pol/ui-city": async () => (await import("@pol/ui-city")).UiCityService,
-  "@pol/ui-identity/client": () => import("@pol/ui-identity/client"),
-  "@pol/ui-desk/client": () => import("@pol/ui-desk/client"),
-  "@pol/bundle-page/developer-widgets": () => import("./developer-widgets.ts"),
-  "@pol/ui-widgets/client": () => import("./preview-modules.ts").then((m) => m.previewModules["@pol/ui-widgets/client"]()),
-  "@pol/ui-notes": () => import("@pol/ui-notes"),
-  "@pol/app-hall/client": () => import("@pol/app-hall/client"),
-  "@pol/app-hall/client/cities": async () => (await import("@pol/app-hall/client/cities")).plugin,
-  "@pol/app-hall/client/lang": async () => (await import("@pol/app-hall/client/lang")).plugin,
-  "@pol/app-hall/client/theme": async () => (await import("@pol/app-hall/client/theme")).plugin,
-  "@pol/app-hall/client/data": async () => (await import("@pol/app-hall/client/data")).plugin,
-  "@pol/app-hall/client/apps": async () => (await import("@pol/app-hall/client/apps")).plugin,
-  "@pol/app-hall/client/developer": async () => (await import("@pol/app-hall/client/developer")).plugin,
-  "@pol/app-services/client": () => import("@pol/app-services/client"),
-  "@pol/app-passport/client": () => import("@pol/app-passport/client"),
-  "@pol/app-push/client": () => import("@pol/app-push/client"),
-  "@pol/app-log/client": () => import("@pol/app-log/client"),
-  "@pol/app-vault/client": () => import("@pol/app-vault/client"),
-  "@pol/app-workshop/client": () => import("@pol/app-workshop/client"),
-  "@pol/upgrade/client": () => import("@pol/upgrade/client"),
-  "@pol/garden/client": () => import("@pol/garden/client"),
-  "@pol/ui-tree/client": () => import("@pol/ui-tree/client"),
+  ...pageShell,
   "@pol-market/archive": () => import("@pol-market/archive"),
   "@pol-market/archive/client": () => import("@pol-market/archive/client"),
   "@pol-market/board": () => import("@pol-market/board"),
@@ -50,10 +25,6 @@ export const pageModules = {
   "@pol-market/events/client": () => import("@pol-market/events/client"),
   "@pol-market/garden": () => import("@pol-market/garden"),
   "@pol-market/garden/client": () => import("@pol-market/garden/client"),
-  "@pol-market/health": () => import("@pol-market/health"),
-  "@pol-market/health/client": () => import("@pol-market/health/client"),
-  "@pol-market/health-desk": () => import("@pol-market/health-desk"),
-  "@pol-market/health-desk/client": () => import("@pol-market/health-desk/client"),
   "@pol-market/live": () => import("@pol-market/live"),
   "@pol-market/live/client": () => import("@pol-market/live/client"),
   "@pol-market/local": () => import("@pol-market/local"),
@@ -79,9 +50,3 @@ export const pageModules = {
   "@pol-market/who": () => import("@pol-market/who"),
   "@pol-market/who/client": () => import("@pol-market/who/client"),
 } as const satisfies ModuleTable;
-
-export function marketModuleId(name: string): string | undefined {
-  const match = /^@pol-market\/([a-z0-9-]+)(\/client)?$/.exec(name);
-  if (!match || /^health(?:-|$)/.test(match[1] ?? "")) return undefined;
-  return match[2] ? `@pol-view/${match[1]}` : name;
-}
