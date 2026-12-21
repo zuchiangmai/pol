@@ -759,6 +759,8 @@ test("a language change on retry never duplicates a task or replaces the accepte
   expect(h.runner.start(asker, { ...request, uiLang: "de" }).job).toBe(first.job);
   await h.runner.drain();
   expect(h.prompts).toEqual([request.ask]);
+  expect(frames.length).toBeGreaterThan(1);
+  await expect(h.provider.call("get", { job }, { asker: other, to: city })).rejects.toMatchObject({ word: "deny" });
   expect(h.systems[0]).toContain("UI language: zh-Hans ");
   expect(h.systems[0]).not.toContain("zh-Hans-CN");
   expect(h.systems[0]).not.toContain(request.ask);
@@ -2315,7 +2317,7 @@ test.each([{ plugins: [] }, { plugins: ["garden"] }])(
   },
 );
 
-test("a public chat streams its Pi answer, then remounts without another model call", async () => {
+test("the public service streams a private Pi chat and reopens it without another model call", async () => {
   const root = workspace();
   const h = await mount(root);
   const owner = { asker, to: city };
@@ -2330,6 +2332,8 @@ test("a public chat streams its Pi answer, then remounts without another model c
   for await (const frame of h.provider.watch("get", { job }, owner, AbortSignal.timeout(5000))) frames.push(frame);
   expect(frames.at(-1)).toMatchObject({ job, state: "done", text: "Done Plan the day" });
   expect(h.prompts).toEqual([request.ask]);
+  expect(frames.length).toBeGreaterThan(1);
+  await expect(h.provider.call("get", { job }, { asker: other, to: city })).rejects.toMatchObject({ word: "deny" });
   expect(h.vm.createdVms).toHaveLength(0);
   await h.runner.drain();
   await h.close();

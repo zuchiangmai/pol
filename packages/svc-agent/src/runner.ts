@@ -1072,6 +1072,10 @@ export class AgentRunner {
     return this.disposed || Boolean(turn?.cancelled);
   }
 
+  private holdsResources(jobId: string, lease?: ResourceLease): lease is ResourceLease {
+    return !!lease && lease === this.active.get(jobId) && !lease.finishing && !lease.controller.signal.aborted && lease.inputs.size > 0;
+  }
+
   private touchJobActivity(jobId: string): void {
     this.active.get(jobId)?.touchActivity();
   }
@@ -1908,11 +1912,7 @@ export class AgentRunner {
             if (job?.clientId?.startsWith("city-recap-")) await this.checkEditorialAssignment(job);
             const pending = this.retries.get(jobId);
             const parkedRetry = job?.state === "queued" && pending && job.pendingTaskId === Number(api.taskId);
-            if (
-              (!lease || lease !== this.active.get(jobId) || lease.finishing || lease.controller.signal.aborted || !lease.inputs.size) &&
-              job?.state !== "waiting_approval" &&
-              !parkedRetry
-            )
+            if (!this.holdsResources(jobId, lease) && job?.state !== "waiting_approval" && !parkedRetry)
               throw new SvcFailure("closed", "This task is no longer running.");
             this.touchJobActivity(jobId);
           },
@@ -2448,15 +2448,7 @@ export class AgentRunner {
           const jobId = Number.isFinite(convNum) ? this.convToJob.get(convNum) : req.sessionId?.replace(/^child:\d+:/, "");
           const lease = jobId ? this.active.get(jobId) : undefined;
           await lease?.ready.promise;
-          if (
-            !jobId ||
-            !lease ||
-            lease !== this.active.get(jobId) ||
-            lease.finishing ||
-            lease.controller.signal.aborted ||
-            !lease.inputs.size ||
-            (Number.isFinite(convNum) && lease.conv?.id !== convNum)
-          )
+          if (!jobId || !this.holdsResources(jobId, lease) || (Number.isFinite(convNum) && lease.conv?.id !== convNum))
             throw new SvcFailure("closed", "This task is no longer running.");
           return this.callModelForJob(jobId, req, req.sessionId?.startsWith("child:"));
         },
@@ -5284,7 +5276,7 @@ export class AgentRunner {
   ) {
     const { jobId, source, controller } = turn;
     const job = this.store.getJob(jobId);
-    if (!job || this.active.get(jobId) !== turn || !turn.inputs.size || turn.controller.signal.aborted) return;
+    if (!job || !this.holdsResources(jobId, turn)) return;
     const inputs: (ReturnType<typeof parseFollowupInput> & { seq: number; uiLang?: string | undefined })[] = live ? [live] : [];
     if (!live) {
       for (const event of this.store.eventsAfter(jobId, job.submittedEventSeq)) {
@@ -6163,7 +6155,8 @@ export class AgentRunner {
     const previous = this.active.get(jobId);
     const queue = new AbortController();
     const withdraw = () => queue.abort();
-    const done: Promise<void> = Promise.all([this.store.persist(), this.pendingAborts.get(jobId), previous?.done])
+    const done: Promise<void> = Promise.resolve()
+      .then(() => Promise.all([this.store.persist(), this.pendingAborts.get(jobId), previous?.done]))
       .then(() =>
         this.withCapacity(
           payer,
@@ -6171,9 +6164,7 @@ export class AgentRunner {
             activeTurn.controller.signal.removeEventListener("abort", withdraw);
             if (this.shuttingDown || this.isTurnStopped(activeTurn) || this.active.get(jobId) !== activeTurn) return;
             const job = this.store.getJob(item.jobId);
-            if (!job || (job.state !== "queued" && job.state !== "running")) {
-              return;
-            }
+            if (!job || (job.state !== "queued" && job.state !== "running")) return;
             if (job.payer === this.city && job.clientId?.startsWith("city-recap-") && this.assigningEditor.paused()) {
               const retryAt = this.now() + 60_000;
               this.store.updateJob(job.id, { state: "queued", retryAt, updatedAt: job.updatedAt });
@@ -6207,27 +6198,18 @@ export class AgentRunner {
         activeTurn.ready.resolve();
         activeTurn.timing.finish(this.disposed ? "cancelled" : (this.store.getJob(jobId)?.state ?? "interrupted"));
       });
-    let livenessTimer: ReturnType<typeof setTimeout> | undefined;
-    const clearLivenessWatchdog = () => {
-      if (livenessTimer !== undefined) {
-        clearTimeout(livenessTimer);
-        livenessTimer = undefined;
-      }
-    };
-    const armLivenessWatchdog = () => {
-      clearLivenessWatchdog();
+    let watchdog: NodeJS.Timeout | undefined;
+    const touchActivity = () => {
       if (this.isTurnStopped(activeTurn) || activeTurn.parked.signal.aborted || activeTurn.finishing) return;
-      const idleLimitMs = this.turnWallTime();
-      livenessTimer = setTimeout(() => {
-        livenessTimer = undefined;
-        if (this.isTurnStopped(activeTurn) || activeTurn.parked.signal.aborted || activeTurn.finishing) return;
-        if (activeTurn.committingDelivery) {
-          armLivenessWatchdog();
-          return;
-        }
-        activeTurn.controller.abort(new AgentInterruption("turn_time", "wall time limit reached"));
-      }, idleLimitMs);
-      livenessTimer.unref?.();
+      if (watchdog) {
+        watchdog.refresh();
+        return;
+      }
+      watchdog = setTimeout(() => {
+        watchdog = undefined;
+        if (activeTurn.committingDelivery) touchActivity();
+        else activeTurn.controller.abort(new AgentInterruption("turn_time", "wall time limit reached"));
+      }, this.turnWallTime()).unref();
     };
     const activeTurn: ResourceLease = {
       ready: latch(),
@@ -6235,18 +6217,21 @@ export class AgentRunner {
       inputs: new Set(),
       turnRoutes: new Map(),
       parked: new AbortController(),
-      touchActivity: armLivenessWatchdog,
-      clearWatchdog: clearLivenessWatchdog,
+      touchActivity,
+      clearWatchdog: () => {
+        clearTimeout(watchdog);
+        watchdog = undefined;
+      },
       startedAtMs: this.now(),
       finishing: false,
       cancelled: false,
       toolRecovery: this.createTurnToolRecovery(),
       runId: randomUUID(),
-      jobId: item.jobId,
-      payer: item.payer,
+      jobId,
+      payer,
       source: item,
       controller: new AbortController(),
-      timing: startTurnTiming(item.jobId, item.promptSeq ?? this.store.getJob(jobId)?.submittedEventSeq ?? 0, item.receivedAt),
+      timing: startTurnTiming(jobId, item.promptSeq ?? this.store.getJob(jobId)?.submittedEventSeq ?? 0, item.receivedAt),
       workspaceDirty: false,
       committingDelivery: false,
     };

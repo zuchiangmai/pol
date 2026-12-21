@@ -213,13 +213,14 @@ export class JobControls {
                   if (previous?.type === "input") prior.push(previous);
                 }
               } else if (first !== id) {
+                const prefix = `[${JSON.stringify(key)},`;
                 let cursor: Cursor | undefined;
                 do {
                   const page = await storage.scanSubmissions({ conversationId: home, order: "descending" }, 64, cursor, ctx);
                   for (const previous of page.items) {
                     if (previous.id < first || previous.id >= id || previous.type !== "input") continue;
-                    if (!previous.requestId?.startsWith(`[${JSON.stringify(key)},`)) continue;
-                    const n = Number(previous.requestId.slice(JSON.stringify(key).length + 2, -1));
+                    if (!previous.requestId?.startsWith(prefix)) continue;
+                    const n = Number(previous.requestId.slice(prefix.length, -1));
                     if (Number.isSafeInteger(n) && n > 0 && n < (seq ?? Infinity) && previous.requestId === submissionKey(key, n, "input"))
                       prior.push(previous);
                   }
