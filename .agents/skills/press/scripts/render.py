@@ -13,6 +13,7 @@ from string import Template
 from urllib.parse import urlsplit
 
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
+STRONG = re.compile(r"(?<![A-Za-z0-9_*\\])\*\*(?!\s)([^*\r\n\u2028\u2029]+)(?<![\s\\])\*\*(?![A-Za-z0-9_*])")
 
 
 def field(record, key):
@@ -126,6 +127,7 @@ def render(article, assets):
         elif kind == "h2":
             blocks.append(f'<h2>{text}{source}</h2>')
         else:
+            text = STRONG.sub(r"<strong>\1</strong>", text)
             blocks.append(f'<p>{text}{source}</p>')
 
     notes_html = notes_link = ""

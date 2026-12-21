@@ -1,14 +1,22 @@
 ---
 name: press-angle
-description: Find the question a reader would pursue independently of the event. Use before drafting new work, including knowledge essays from talks.
+description: Choose one supported editorial approach before writing a fresh essay.
 ---
 
-# Would a stranger want these notes?
+# Choose a question
 
-Honor a supplied angle, reader or genre. For a knowledge Recap, picture someone who builds things, runs small experiments and checks the numbers. They have never heard of the community. Imagine the title and first paragraph in their feed. What would they learn about how the people here think? Give them a concrete reason to read or disagree, even with the event name removed.
+For a full [course Recap](../../references/domains/talk.md), keep the teaching sequence as the plan. Skip essay pitches and voting. For a fixed argument, explicit single approach, translation, narrow edit or complete record, preserve the brief. Do not run a contest. For an open knowledge essay, choose among materially different approaches. A question should still matter without the event. Check the [headline](../press-headline/SKILL.md) against that promise.
 
-Privately compare two questions. For each, try answering with a single observation. Which answer breaks when you read the next few lines of the source? Start there. Before adding a second example, ask what the reader would have to believe differently because of it. Cut parallel examples that only show the same thing again. If a missing comparison matters, say what it would settle.
+## Independent plans
 
-For a quantitative or hands-on talk, use the [experiment notes](../../references/domains/experiment-notes.md). For an argument, reconstruct the strongest objection in the room. For a build, find the constraint that changed a design decision. Let the evidence decide how much of the source belongs. Preserve a requested full record or protected structure.
+From the Press root, run `python3 scripts/angles.py pitches brief.json` with the private evidence file from Source. The result is three self-contained writing requests distilled from [actual essays](../../references/voices/notebooks.md). Send each string to a fresh writer. In Pol use one available `subagents` call with mode parallel and those three tasks. They share the parent budget and have no tools, files or history. Never send paths as substitutes for evidence. No outside services, publication, nested jobs or new user tasks.
 
-Use the opening test in [Headline](../press-headline/SKILL.md). Carry the strongest evidence into the draft. Keep the selection process private.
+Keep replies in a private JSON array, plans.json. Return to the **original** lines behind each premise, check nearby exceptions, retractions and changed conditions. Drop abstentions, factual failures and duplicates, including the same argument under a second title. Retain valid alternatives privately. Where only one survives, verify it directly. Where none survives, narrow the claim or report the missing evidence.
+
+## Blind selection
+
+Run `python3 scripts/angles.py ballots brief.json plans.json`. Give each returned string to a separate fresh editor. The last entry moves to the front so every plan changes position. Save their JSON responses in task order as votes.json. Run `python3 scripts/angles.py pick brief.json plans.json votes.json`. A null result means no agreement. Never pick by position, merge losing sections or start a retry loop. On disagreement use the decisive primary evidence to adjudicate once and disclose the split. If both abstain, stop and name the gap.
+
+Use only the selected packet for writing. The script withholds the working title to prevent anchoring. Reopen the supporting passages and later corrections from the locator index. An editor's preference supplies no factual support. Keep other drafts, scores, author labels and prior attempts out of the handoff. Summarize the winning method in one sentence when it is implicit. The finished body determines the final title.
+
+If the host lacks independent sessions or the budget is tight, make two compact plans on separate notes, check both against sources and choose once in the current session. Report reduced isolation when describing the run. Saving files does not clear a conversation. Never claim a blind vote in this mode.

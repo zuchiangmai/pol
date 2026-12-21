@@ -1,16 +1,14 @@
 ---
 name: press-headline
-description: Choose a title and section breaks for an original essay. Also use for a headline revision or an editorial review. Respect a locked title, structure or translation.
+description: Name the essay after its reasoning survives contact with the evidence. Preserve locked titles.
 ---
 
-# Name what the piece has earned
+# Name the result
 
-Before drafting, put the interesting claim in one private sentence. What would a reader have guessed, and what detail could change their mind? Follow that detail. A useful question survives even if nobody knows who held the event. Keep a working title disposable.
+For a full [course Recap](../../references/domains/talk.md), use the subject and navigation rules there. A straightforward topic can be the best title. Stop here.
 
-After drafting, read the most revealing paragraph and the ending together. Write down what this particular article lets a reader notice, calculate, decide or dispute. Find the shortest natural way to name that in the reader's language. Try a plain subject, a finding with its conditions, or the source of a disagreement. Use the reference writer's habits when requested. An honest question works if the answer matters and the article pursues it.
+For a focused essay, work from the finished piece with the working title and rejected plans hidden. Which detail would a reader bring up in conversation tomorrow? Recover the particular operation, assumption or decision that changes. Have fresh editors independently name that problem and the most revealing consequence. Try an ordinary object with a specific difficulty, or let a concrete expression from the piece do the work. Keep invented results out of the headline. Keep proper names only when they identify the problem.
 
-Read the title alone among links to other essays. If it merely counts or groups topics, try naming the one difficulty that would make you send the link to a friend. A claim about bias needs a comparison. What actually served as the benchmark? When the source leaves two explanations open, name the uncertainty and let the opening show why it matters.
+Read each title as a link. Could a reader have written it after seeing only the event programme or the rules of the exercise? In an investigative essay, prefer the one that needed the actual argument. Check what a stranger would infer. Reject unsupported claims, generic curiosity gaps and arithmetic riddles. Preserve a useful terse subject for a practical note. Pick one that anticipates the ending without overselling. Only use a question if the article answers it. Try the strongest counterexample a reader could raise from the prose itself. If the title fails, narrow its scope or name the question it actually settles. Check the final wording against the original evidence.
 
-Try the body without headings. Keep a break where the reader needs a new distinction, a method or an objection. Name that turn plainly. If the sections could be shuffled without changing the argument, follow one thread further or cut the detour. A short essay can go without subheads. Preserve useful navigation in a reference work.
-
-Check the promise against the evidence and the ending once more. Keep title deliberations private. In review mode, identify the specific mismatch without rewriting the text.
+Try the body without subheads. Keep a heading only for a change in method, a necessary objection or a decision. If the middle sections can trade places, cut a detour or reconnect the argument. Preserve useful navigation in reference works. In review mode diagnose within scope and leave the text alone.

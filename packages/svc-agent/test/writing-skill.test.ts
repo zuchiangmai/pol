@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
@@ -55,6 +55,7 @@ describe("writing skill", () => {
       expect(packed("actions/press-voice/SKILL.md")).toContain("voices/notebooks.md");
       expect(edit).toContain("../press-headline/SKILL.md");
       expect(packed("actions/press-angle/SKILL.md")).toContain("../press-headline/SKILL.md");
+      expect(packed("actions/press-angle/SKILL.md")).toContain("scripts/angles.py");
       expect(edit).toContain("discourse-pass.md");
       expect(edit).toContain("languages/zh.md");
       expect(edit).toContain("style-pass.md");
@@ -81,9 +82,49 @@ describe("writing skill", () => {
         "press/references/domains/empirical.md",
         "press/references/languages/zh.md",
         "press/scripts/scan_tells.py",
+        "press/scripts/angles.py",
       ]) {
         expect(readFileSync(join(cwd, "skills", rel), "utf8")).toBe(readFileSync(join(repoRoot, ".agents/skills", rel), "utf8"));
       }
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test("changes every plan's position and hands the writer only the agreed evidence without the proposed title", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "press-plans-"));
+    const script = join(import.meta.dirname, "../../../.agents/skills/press/scripts/angles.py");
+    function run(action: string, ...inputs: unknown[]) {
+      const paths = inputs.map((data, i) => {
+        const path = join(cwd, i + ".json");
+        writeFileSync(path, JSON.stringify(data));
+        return path;
+      });
+      return JSON.parse(execFileSync("python3", ["-B", script, action, ...paths], { cwd, encoding: "utf8", stdio: "pipe" }));
+    }
+    const brief = { brief: "An essay", evidence: { E1: ["a", "x"], E2: ["b", "y"], E3: ["c", "z"] } };
+    const plans = Object.keys(brief.evidence).map((id) => ({
+      title: "Title " + id,
+      opening: id,
+      moves: id,
+      ending: id,
+      risk: id,
+      refs: [id],
+    }));
+    const votes = (...picks: number[]) => picks.map((pick) => ({ pick, why: "private" }));
+    try {
+      expect(new Set(run("pitches", brief)).size).toBe(3);
+      const orders = run("ballots", brief, plans).map((task: string) => JSON.parse(task.split("\n").at(-1) ?? "").plans);
+      expect(orders).toEqual([plans, [plans[2], plans[0], plans[1]]]);
+      expect(run("pick", brief, plans, votes(2, 3))).toEqual({
+        brief: brief.brief,
+        plan: { opening: "E2", moves: "E2", ending: "E2", risk: "E2", refs: ["E2"] },
+        evidence: { E2: ["b", "y"] },
+      });
+      expect(run("pick", brief, plans, votes(2, 2))).toBeNull();
+      expect(run("pick", brief, plans, votes(0, 0))).toBeNull();
+      expect(() => run("ballots", brief, [plans[0], { ...plans[1], refs: ["E4"] }])).toThrow();
+      expect(() => run("pitches", { ...brief, brief: "x".repeat(6001) })).toThrow();
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }

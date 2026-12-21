@@ -1,14 +1,14 @@
 ---
 name: press-write
-description: Write an independent illustrated article from a selected angle and verified material. Use for new work or recreation.
+description: Write a self-contained course Recap or a focused essay from verified sources.
 ---
 
-# Follow the question
+# Write from evidence
 
-Read the relevant [domain](../../references/domains/talk.md) for a Recap or [empirical guidance](../../references/domains/empirical.md) for original research. Other genres use their own file under `../../references/domains/`. For fiction use [narrative](../../references/narrative-pass.md). Read [professional prose](../../references/professional-pass.md) for nonfiction.
+Start a clean writing context when possible. Give it the course map or selected essay plan, short original excerpts including corrections and uncertainties, requested constraints and relevant figure information. Use a self-contained prose request for tool-free writers. Keep the owner responsible for checking sources, images and delivery. In a single session use a short working note and return to the original whenever the note is insufficient.
 
-Begin where the reader can already join the investigation. Follow the consequences of the observation, taking the space to work through an objection. A detail near the end of a talk may belong on the first page. Keep the speaker's actual contribution and its limits clear. Never invent attendance, motives, dialogue or results.
+For a full [course Recap](../../references/domains/talk.md), use the course preface and retain each substantive teaching step. The following selection advice applies to a focused essay.
 
-Give each paragraph a reason to follow the previous one. If a new subject is connected only by the session schedule, leave it out. Bring in technical language when the reader needs the distinction. An image should let the reader check something. Stop when the last useful observation has landed.
+Open at the first observation the reader can reason about. Put the next paragraph where the previous one leaves a real difficulty. Let a method, objection or changed decision earn a section break. Drop parallel demonstrations that leave the answer unchanged. End at the last useful observation, a decision or a specific unresolved comparison. Never invent attendance, motives or outcomes.
 
-A subtitle is optional. Keep it only when it adds something the opening leaves out.
+Use [empirical guidance](../../references/domains/empirical.md) for original research or the matching domain only. For a difficult passage consult the relevant part of [professional prose](../../references/professional-pass.md). Add a subtitle only if it carries distinct, supported information.

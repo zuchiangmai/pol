@@ -1,14 +1,18 @@
 ---
 name: press-source
-description: Establish what the supplied sources can support before writing an article, recreating it or changing its claims.
+description: Read evidence and retain observations, limitations and original locations before a new article.
 ---
 
-# Report from the material
+# Read once, retrieve precisely
 
-For a talk, read the complete recording or transcript through the final questions. Let late qualifications correct early statements. Use [media and coverage](../../references/format-and-media.md) for recordings and illustrations. Reuse prepared files. For an uncertain passage, listen to just that interval when possible, otherwise omit the unsupported detail and mention the gap privately. Never fill a gap by inference.
+Cover the complete prepared transcript through closing questions. For long material partition into contiguous ranges, check the seams and keep a private coverage log. Use fresh source readers when available. Never send private materials beyond the authorized task. Use [media guidance](../../references/format-and-media.md) for missing or ambiguous passages. Skip unverified gaps. Check a short clip if needed. Do not retranscribe everything.
 
-Keep source locations nearby while working. Separate a witnessed result, a proposed explanation and an untested alternative. A striking number is useful only with its unit, conditions and the right participant. Read axes and picture labels. Distinguish a scale reading from a difference between readings. Check the actual title page for credits and the exact slide for each caption. Check nearby material for a change of rules, a dissenting answer or an exception.
+For open essays keep two local files. In brief.json use this shape, in the reader's language.
 
-A Recap credits only speakers verified for this session. An agenda is a lead. A standalone Article credits its author. Preserve confirmed contributions in contributor metadata. Never infer an Editor from who ran, uploaded or published the work. Omit uncertain identities.
+```json
+{"brief":"Reader, question if supplied, language and constraints","evidence":{"E1":["Observed reading with conditions and units","What the reading cannot establish"]}}
+```
 
-When recreating, extract supported facts and qualifications before setting the original prose aside. For original research, distinguish what the author actually did from what others reported.
+Keep a separate index from ID to original page or time range, speaker if verified, and any later correction. Trim irrelevant entries before generating plans. Keep contrary details with the claim. If the packet is too large, remove whole unrelated pairs and retain the index. Do not copy the whole transcript, prior prose or old titles into a new writing request. For fixed scope keep only the relevant facts and index.
+
+Check slide labels and the actual credit page. Keep verified speakers in the Recap byline and contributor metadata separate. No automatic Editor. A standalone Article credits its author. Keep approved visuals and any locked text. Preserve the original in revisions.
