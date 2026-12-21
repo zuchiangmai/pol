@@ -80,7 +80,7 @@ export function buildSystemPrompt(
     );
   } else
     parts.push(
-      "This city has no cloud computer. Use only the tools provided. Explain that file processing, scripts and terminal commands are unavailable if requested. Never claim to have run them.",
+      "This city has no cloud computer. Use only provided tools and inline attachments. Explain that scripts, binary file conversion and terminal commands are unavailable if requested. Never claim to have run them.",
     );
   const gardenDisabledInCity = opts.cityPlugins !== undefined && !opts.cityPlugins.includes("garden");
   if (computer && (!hasVisionAndBlobs || gardenDisabledInCity)) {

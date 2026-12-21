@@ -532,31 +532,37 @@ test("PolLoader hot-updates svc-agent sandboxEgress across undefined, integratio
     });
     expect(vm.rawCommands.some((cmd) => cmd.startsWith("cp "))).toBe(false);
 
-    await runJobAndWait("First with implicit all egress");
+    await runJobAndWait("First with default none egress");
+    expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp ")).at(-1)).toContain("--egress=integrations");
+
+    await loader.update("agent", { config: { ...baseCfg, sandboxEgress: "all" } });
+    expect(Object.is(loader.resolve("agent").innerFiber, firstFiber)).toBe(true);
+
+    await runJobAndWait("Second with explicit all egress");
     expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp ")).at(-1)).toContain("--egress=all");
 
     await loader.update("agent", { config: { ...baseCfg, sandboxEgress: "integrations" } });
     expect(Object.is(loader.resolve("agent").innerFiber, firstFiber)).toBe(true);
 
-    await runJobAndWait("Second with explicit integrations egress");
+    await runJobAndWait("Third with explicit integrations egress");
     expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp ")).at(-1)).toContain("--egress=integrations");
 
     await loader.update("agent", { config: baseCfg });
     expect(Object.is(loader.resolve("agent").innerFiber, firstFiber)).toBe(true);
 
-    await runJobAndWait("Third restored from integrations to implicit all egress");
-    expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp ")).at(-1)).toContain("--egress=all");
+    await runJobAndWait("Fourth restored from integrations to default none egress");
+    expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp ")).at(-1)).toContain("--egress=integrations");
 
-    await loader.update("agent", { config: { ...baseCfg, sandboxEgress: "none", maxSteps: -1 } });
+    await loader.update("agent", { config: { ...baseCfg, sandboxEgress: "all", maxSteps: -1 } });
     expect(Object.is(loader.resolve("agent").innerFiber, firstFiber)).toBe(true);
 
-    await runJobAndWait("Fourth after rejected volatile update preserves implicit all egress");
-    expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp ")).at(-1)).toContain("--egress=all");
+    await runJobAndWait("Fifth after rejected volatile update preserves default none egress");
+    expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp ")).at(-1)).toContain("--egress=integrations");
 
     await loader.update("agent", { config: { ...baseCfg, sandboxEgress: "none" } });
     expect(Object.is(loader.resolve("agent").innerFiber, firstFiber)).toBe(true);
 
-    await runJobAndWait("Fifth with hot-restricted none egress");
+    await runJobAndWait("Sixth with hot-restricted none egress");
     expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp ")).at(-1)).toContain("--egress=integrations");
 
     parkNext = true;

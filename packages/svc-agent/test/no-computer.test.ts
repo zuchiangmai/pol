@@ -245,7 +245,7 @@ test("a private assistant recalls notes and delivers a reminder once after resta
   for (const request of requests) {
     const names = request.tools?.map((t) => t.function.name) ?? [];
     expect(
-      names.filter((name) => ["read", "ls", "write", "edit", "bash", "pol_garden_design", "pol_transcribe_audio"].includes(name)),
+      names.filter((name) => ["read", "ls", "write", "edit", "bash", "pol_garden_design", "pol_event_materials"].includes(name)),
     ).toEqual([]);
   }
 });

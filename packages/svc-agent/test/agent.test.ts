@@ -1251,6 +1251,10 @@ test("apply runs chat turns on demand without a computer, honors bot selection a
     expect(vm.createdVms).toHaveLength(1);
     vi.unstubAllEnvs();
     await runJob("Default egress with exe key");
+    expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp ")).at(-1)).toContain("--egress=integrations");
+
+    await loader.update("agent", { config: { ...baseCfg, sandboxEgress: "all" } });
+    await runJob("Explicit all egress");
     expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp ")).at(-1)).toContain("--egress=all");
 
     await loader.update("agent", { config: { ...baseCfg, sandboxEgress: "integrations" } });
