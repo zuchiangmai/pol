@@ -5,8 +5,7 @@ import { toneClass } from "@pol/ui-kit/tone";
 import { type ReactNode, type UIEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Ev } from "../model.ts";
 import { besidePeek, PEEK } from "./drawer.tsx";
-import { EventPage } from "./event.tsx";
-import { Home } from "./home.tsx";
+import { EventPage, EventSection } from "./event.tsx";
 import { PLUS, Raw, SCAN, SHARE } from "./icons.tsx";
 import { type EventsProps, evCodeMap, evSlug, type Kit, resolveEv, useEventsUi } from "./kit.ts";
 import { partOf } from "./lib/ev.ts";
@@ -14,6 +13,8 @@ import { type SheetSpec, Sheets } from "./sheets.tsx";
 import "@pol/ui-kit/kiln.css";
 import "@pol/ui-kit/form-renderer.css";
 import "./events.css";
+
+const loadHome = async () => (await import("./home.tsx")).Home;
 
 const PICTURE = { app: { icon: "p-theatre", color: "rose" } } as const;
 const RESERVED = new Set(["", "new", "host-apply", PEEK]);
@@ -191,7 +192,7 @@ export function EventsPage(props: EventsProps): ReactNode {
         {/* biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: a click on the list's empty space puts the drawer away; the keyboard does it with Escape and the close button */}
         <div className="ev-cols" onClick={peek ? (x) => besidePeek(k, x) : undefined}>
           <section className="ev-listcol">
-            {!one || visitedList ? <Home k={k} looking={looking || peek} peek={peek} run={run} /> : null}
+            {!one || visitedList ? <EventSection load={loadHome} input={{ k, looking: looking || peek, peek, run }} /> : null}
           </section>
           <section className="ev-onecol">{one ? <EventPage k={k} sub={resolvedSub} run={run} /> : null}</section>
         </div>

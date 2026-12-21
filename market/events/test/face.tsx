@@ -4,6 +4,7 @@ import { type AppEntry, shortName } from "@pol/ui";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { vi } from "vitest";
 import type { EventsActions, EventsDevice, EventsProps, NameOf } from "../src/client/kit.ts";
 import { EventsPage } from "../src/client/page.tsx";
 import type { Ev, EvCity, EventsFormsSnap, EventsSnap } from "../src/model.ts";
@@ -168,7 +169,11 @@ export async function draw(sub: string, s: Setting): Promise<Drawn> {
       t={appWords("events")}
     />
   );
-  await act(async () => root.render(page(sub)));
+  const show = async (path: string) => {
+    await act(async () => root.render(page(path)));
+    if (box.querySelector(".ui-sec-skel")) await act(async () => vi.dynamicImportSettled());
+  };
+  await show(sub);
   return {
     box,
     asked,
@@ -179,9 +184,7 @@ export async function draw(sub: string, s: Setting): Promise<Drawn> {
       const was = snap.getSnapshot();
       act(() => snap.set({ ...was, world: new Map([...was.world, [e.id, e]]) }));
     },
-    async at(next) {
-      await act(async () => root.render(page(next)));
-    },
+    at: show,
     unmount: () => act(() => root.unmount()),
   };
 }
