@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 
-import { performance } from "node:perf_hooks";
 import { AppsService } from "@pol/apps";
 import { boot, type Profile } from "@pol/boot";
 import { appId, type Listing } from "@pol/contract/market";
@@ -94,7 +93,7 @@ test("data-pol-ready marks ready immediately on arrival when the primary route a
   }
 });
 
-test("layout.go('/events') activates the events slot synchronously after SW idle warm-up vs async cold mount (n=12)", async () => {
+test.each([false, true])("layout activates Events on first navigation only (desktop preparation %s)", async (warmed) => {
   const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
   const eventsListing: Listing = {
     id: appId("pol", "events"),
@@ -131,84 +130,56 @@ test("layout.go('/events') activates the events slot synchronously after SW idle
     ],
   };
 
-  const waitForEventsSlot = (ctx: Context): Promise<number> => {
-    const has = (): boolean => ctx.slots.entriesOfSlot("main").some((e) => e.options.key === "events");
-    if (has()) return Promise.resolve(performance.now());
-    return new Promise((resolve) => {
-      const off = ctx.slots.subscribe("main", () => {
-        if (has()) {
-          off();
-          resolve(performance.now());
-        }
-      });
-    });
-  };
-
-  const measure = async (warmed: boolean): Promise<number> => {
-    history.replaceState(null, "", "/");
-    vi.stubGlobal("caches", {
-      open: async () => ({ match: async () => undefined, put: async () => undefined }),
-    });
-    vi.stubGlobal("navigator", {
-      serviceWorker: { controller: { state: "activated" } },
-      language: "zh-Hans",
-      languages: ["zh-Hans"],
-    });
-    if (warmed) vi.useFakeTimers();
-    const running = await boot(profile, [], {
-      modules: {
-        ...deviceModules,
-        "@pol/ui/renderer": async () => renderer,
-        "@pol/locale": async () => locale,
-        "@pol/ui-layout/client": async () => layoutClient,
-        "@pol/apps": async () => AppsService,
-        "@pol-market/events": async () => ({
-          name: "events",
-          apply(ctx: Context) {
-            ctx.provide("model.events", { sources: {} });
-          },
-        }),
-        "@pol-market/events/client": async () => ({
-          name: "events-client",
-          inject: ["slots", "model.events"],
-          apply(ctx: Context) {
-            ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "events" }, StubPage));
-          },
-        }),
-      },
-    });
-    try {
-      const apps = running.ctx.get("apps") as AppsService;
-      await apps.applyDefaults(CITY, [eventsListing], new Set([eventsListing.id]));
-      if (warmed) {
-        await vi.advanceTimersByTimeAsync(2_500);
-        vi.useRealTimers();
-      }
-      const start = performance.now();
-      running.ctx.layout.go("/events");
-      if (warmed) {
-        expect(running.ctx.slots.entriesOfSlot("main").some((e) => e.options.key === "events")).toBe(true);
-      }
-      const end = await waitForEventsSlot(running.ctx);
-      return end - start;
-    } finally {
-      vi.useRealTimers();
-      await running.dispose();
-      vi.unstubAllGlobals();
-    }
-  };
-
-  const samples = 12;
-  const cold: number[] = [];
-  const warm: number[] = [];
-  for (let i = 0; i < samples; i++) cold.push(await measure(false));
-  for (let i = 0; i < samples; i++) warm.push(await measure(true));
-
-  const median = (xs: readonly number[]): number => {
-    const sorted = [...xs].sort((a, b) => a - b);
-    return sorted[Math.floor(sorted.length / 2)] ?? 0;
-  };
-  expect(median(warm)).toBeLessThan(median(cold));
+  const prepared: string[] = [];
+  const mounted: string[] = [];
+  const running = await boot(profile, [], {
+    modules: {
+      ...deviceModules,
+      "@pol/ui/renderer": async () => renderer,
+      "@pol/locale": async () => locale,
+      "@pol/ui-layout/client": async () => layoutClient,
+      "@pol/apps": async () => AppsService,
+      "@pol/apps/files": async () => ({
+        prefetch: async (name: string) => void prepared.push(name),
+        remove: async () => {},
+      }),
+      "@pol-market/events": async () => ({
+        name: "events",
+        apply(ctx: Context) {
+          mounted.push("model");
+          ctx.provide("model.events", { sources: {} });
+        },
+      }),
+      "@pol-market/events/client": async () => ({
+        name: "events-client",
+        inject: ["slots", "model.events"],
+        apply(ctx: Context) {
+          mounted.push("view");
+          ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "events" }, StubPage));
+        },
+      }),
+    },
+  });
+  try {
+    const { ctx } = running;
+    const hasSlot = () => ctx.slots.entriesOfSlot("main").some((entry) => entry.options.key === "events");
+    vi.useFakeTimers();
+    ctx.layout.page({ key: "shell.home", exact: ["/"], title: () => undefined });
+    await ctx.apps.applyDefaults(CITY, [eventsListing], new Set([eventsListing.id]));
+    if (warmed) await vi.advanceTimersByTimeAsync(2500);
+    expect(prepared).toEqual(warmed ? ["events"] : []);
+    expect(mounted).toEqual([]);
+    expect(hasSlot()).toBe(false);
+    vi.useRealTimers();
+    ctx.layout.go("/events/sunrise");
+    await vi.waitFor(() => expect(hasSlot()).toBe(true));
+    ctx.layout.go("/events/sunset");
+    expect(mounted).toEqual(["model", "view"]);
+    expect(ctx.layout.panelInfo.getSnapshot().rest).toContain("sunset");
+  } finally {
+    vi.useRealTimers();
+    await running.dispose();
+  }
 });
 
 test("a Workshop page belongs to its installed id, even when a bundled page has the same short name", async () => {
