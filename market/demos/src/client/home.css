@@ -619,6 +619,7 @@
     padding: calc(8px + env(safe-area-inset-top, 0px)) 8px 8px;
   }
   .dm-home-bar .dm-dock-tools { width: auto; padding: 0; }
+  .dm-home-bar .dm-dock-tools .dm-home-apps { min-width: 44px; min-height: 44px; }
   .dm-home-bar .dm-dock-tools .dm-dock-iconbtn { display: none; }
   .dm-home-apps svg:first-child {
     display: none;
