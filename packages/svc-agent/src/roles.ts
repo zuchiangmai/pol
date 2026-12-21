@@ -64,7 +64,7 @@ export function buildSystemPrompt(
   if (opts.recapJobs) {
     parts.push(
       `Current private writing jobs from this conversation: ${opts.recapJobs}`,
-      "Use these live states for follow-ups. A failed or stopped job is inactive. A queued job with waitingFor needs the indicated materials before it can start. Never infer generation from post.list. A completed article still needs a matching device receipt. Never submit a new draft just to check progress.",
+      "Use these live states for follow-ups. A failed or stopped job is inactive. A queued job with waitingFor needs the indicated materials before it can start. Zero delivered articles never proves that no draft was written. Check statusJob for candidate and review details when blocked. Never infer generation from post.list. A completed article still needs a matching device receipt. Never submit a new draft just to check progress.",
     );
   }
   if (computer) {
@@ -101,6 +101,7 @@ export function buildSystemPrompt(
   if (opts.bot?.trim()) {
     const disabledInCity = opts.cityPlugins !== undefined ? AI_QUERYABLE_PLUGINS.filter((p) => !opts.cityPlugins?.includes(p)) : [];
     parts.push(
+      "Check delegated results. Report blockers. Finish agreed work.",
       `Active Demos bot identifier: ${opts.bot.trim()}.`,
       "Missing apps or named files: pol_ask_owner with waitForApps or waitForFiles and options []. Explain why. Chat shows controls, so omit menu steps.",
       ...(disabledInCity.length > 0 ? [`Disabled in Embassy (cannot be connected via pol_ask_owner): ${disabledInCity.join(", ")}.`] : []),

@@ -17,6 +17,7 @@ import {
 } from "@pol/svc-agent";
 import { KeyState, memoryLimits, Quota, QuotaLedger } from "@pol/svc-kit";
 import { expect, onTestFinished, test, vi } from "vitest";
+import { projectChat } from "../market/demos/src/chat.ts";
 import * as demos from "../market/demos/src/index.ts";
 import type { DemosModel } from "../market/demos/src/model.ts";
 import { CityBoard } from "../packages/svc-workflow/src/board.ts";
@@ -29,7 +30,7 @@ const owner = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 const backup = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
 const actor = { asker: owner, to: city };
 
-async function host() {
+async function host(answer?: (request: AgentChatRequest) => string) {
   const dir = mkdtempSync(join(tmpdir(), "pol-demos-loop-"));
   const quota = new Quota({
     ledger: new QuotaLedger(":memory:"),
@@ -44,9 +45,11 @@ async function host() {
   const store = await AgentStore.open(agentDbPath(dir));
   const getSandbox = () => undefined;
   const chat = vi.fn(async (req: AgentChatRequest) => ({
-    text: JSON.stringify(req.messages).includes("primary assistant responding")
-      ? "The records disagree. Please confirm the edition."
-      : "Which slide deck belongs to this talk?",
+    text: answer
+      ? answer(req)
+      : JSON.stringify(req.messages).includes("primary assistant responding")
+        ? "The records disagree. Please confirm the edition."
+        : "Which slide deck belongs to this talk?",
     cut: false,
     model: "test",
     tokens: 300,
@@ -119,7 +122,7 @@ async function host() {
     rmSync(dir, { recursive: true, force: true });
   });
   await device.settle();
-  return { model: device.model<DemosModel>("demos"), board, workflow, runner, chat, attach };
+  return { model: device.model<DemosModel>("demos"), board, workflow, runner, chat, attach, device };
 }
 
 test("a public conflict reaches only the designated Demos work chat and a human reply never approves a write", async () => {
@@ -183,4 +186,56 @@ test("a public conflict reaches only the designated Demos work chat and a human 
   expect(updated.tasks[0]?.status).toBe("waiting_review");
   expect(attach).not.toHaveBeenCalled();
   expect(model.sources.state.getSnapshot().libraryTasks).toHaveLength(0);
+});
+
+test("a late background result returns through Pi to the original Demos chat without taking over the next one", async () => {
+  const request = "Compare the venue with our limit of 100.";
+  const internal = "Room 2 costs 80. Internal reference 3434.";
+  const result = "Room 2 is within budget by 20.";
+  const { model, runner, chat, device } = await host(({ messages }) => {
+    const context = JSON.stringify(messages);
+    if (context.includes(internal)) return result;
+    return context.includes("Price Room 2") ? internal : "Checking.";
+  });
+  const snapshot = () => model.sources.state.getSnapshot();
+  const startChat = async (ask: string) => {
+    const sent = await model.commands.dispatch.run({ ask, bot: "pol", continueBot: false });
+    if (!sent.ok) throw Error(JSON.stringify(sent.error));
+    await runner.drain();
+    model.wake?.();
+    await device.settle();
+    await vi.waitFor(() => expect(snapshot().active?.state).toBe("done"));
+    const job = snapshot().active?.job;
+    if (!job) throw Error("Missing active chat");
+    return job;
+  };
+  const parent = await startChat(request);
+  const current = await startChat("A different topic.");
+  expect(current).not.toBe(parent);
+  const child = runner.start(
+    owner,
+    { bot: "pol", ask: "Price Room 2", continueBot: false },
+    { kind: "routine", eventPayload: { parentJob: parent, manual: true } },
+  );
+  await runner.drain();
+  expect((await runner.get(owner, child.job)).job.state).toBe("done");
+  expect(JSON.stringify(chat.mock.calls.at(-1))).toContain(request);
+  expect((await runner.get(owner, parent)).job.text).toBe(result);
+  const turns = () =>
+    projectChat(snapshot().active, snapshot().libraryTasks)
+      .rows.filter(({ task }) => task.job === parent)
+      .map(({ turn }) => turn);
+  for (let n = 0; n < 2; n++) {
+    model.wake?.();
+    await device.settle();
+    await vi.waitFor(() =>
+      expect(turns()).toMatchObject([
+        { kind: "user", text: request },
+        { kind: "assistant", text: "Checking." },
+        { kind: "assistant", text: result },
+      ]),
+    );
+    expect(snapshot().active?.job).toBe(current);
+    expect(JSON.stringify(turns())).not.toContain(internal);
+  }
 });

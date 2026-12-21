@@ -64,6 +64,8 @@ async function setup(configured = true, mode: "preserve" | "upgrade" = "upgrade"
               ],
             };
           }
+          if (last?.content === "Brief: Read A" && requests[0]?.messages.at(-1)?.content === "Delegate incomplete")
+            return { ...base, text: "Half of the evidence", cut: true };
           if (last?.role === "user" && last.content.startsWith("Brief: "))
             return { ...base, text: last.content === "Brief: Read A" ? "Alpha" : "Beta" };
           if (last?.role === "tool" && last.content.includes("Alpha") && last.content.includes("Beta"))
@@ -252,6 +254,17 @@ test("a city with no model credentials reports the missing AI service independen
     error: expect.stringMatching(/city needs access to the AI service/),
   });
   expect(requests).toEqual([]);
+});
+
+test("a truncated Pi answer stops the chain and reports the unfinished steps to the parent", async () => {
+  const { first, requests } = await setup();
+  await first.provider.call("start", { bot, ask: "Delegate incomplete" }, owner);
+  await first.runner.drain();
+  expect(requests.map((r) => r.messages.at(-1)?.content).filter((s) => s?.startsWith("Brief: "))).toEqual(["Brief: Read A"]);
+  const result = requests.at(-1)?.messages.at(-1)?.content;
+  expect(result).toContain("failed");
+  expect(result).toContain("skipped");
+  expect(result).not.toContain("Half of the evidence");
 });
 
 test.each(["parallel", "chain"])("Pi resumes the parent once after %s delegation without copying personal context", async (mode) => {

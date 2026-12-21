@@ -54,6 +54,73 @@ test("one Bot transcript includes only my own messages and keeps a late delivery
   expect(new Set(rows.map((r) => r.key)).size).toBe(rows.length);
 });
 
+test("a private child reports a stop and a delivery without echoing its brief or replaying resume actions as chat", () => {
+  const parent = { ...chat("Please write and review", 1, true), scope: "self" as const, owner: "me" };
+  const recap = { id: "ab".repeat(16), from: ["city~audio"], event: "city~event", reviewOnly: true, audio: "audio", pictures: [] };
+  const events = [
+    message(1, 3, "user", { text: "Internal brief" }),
+    message(2, 3, "routine", { manual: true, parentJob: parent.job, recap }),
+    message(3, 5, "error", { error: "Unavailable" }),
+    message(4, 6, "user", { text: "Resume", resumeSeq: 3 }),
+    message(5, 7, "user", { text: "Resume" }),
+    message(6, 8, "steer", { text: "Keep the images" }),
+    message(7, 9, "stopped", { reason: "Review incomplete" }),
+  ];
+  const child = { ...parent, job: "child", ask: "Internal brief", events, state: "stopped" };
+  const { rows } = projectChat(parent, [child]);
+  expect(rows.filter(({ turn }) => turn.kind === "user").map(({ turn }) => turn)).toMatchObject([
+    { text: parent.job },
+    { text: "Resume", seq: 5 },
+    { text: "Keep the images", isSteer: true },
+  ]);
+  expect(rows.filter(({ turn }) => turn.kind === "status").map(({ turn }) => turn)).toMatchObject([{ message: "Review incomplete" }]);
+  const draft = { id: "d", kind: "post_article" as const, title: "Recap", body: "{}", summary: "", blobs: [], createdAt: 13 };
+  const completed = {
+    ...child,
+    state: "done",
+    deliverables: [draft],
+    events: [
+      ...events,
+      message(8, 12, "user", { text: "Resume", resumeSeq: 7 }),
+      message(9, 13, "deliverable", { id: draft.id }),
+      message(10, 14, "done", { verified: true }),
+    ],
+  };
+  const restored = parseStoredTask(child.job, serializeTask(completed), "city");
+  expect(projectChat(restored, []).turns.map((t) => t.kind)).toEqual(["routine", "user", "user", "deliverable"]);
+});
+
+test("only linked private tasks hide internal prompts, leaving the user's own words in standalone tasks", () => {
+  const base = { ...chat("Standalone", 1, true), scope: "self" as const, owner: "me" };
+  const first = message(1, 2, "user", { text: "Draft my article", inChat: true });
+  const events = [first, message(2, 3, "routine", { manual: true, recap: {} }), message(3, 4, "user", { text: "Resume", resumeSeq: 2 })];
+  expect(projectChat({ ...base, events }, []).turns.map((t) => t.kind)).toEqual(["user", "routine", "user"]);
+  const wait = message(2, 3, "routine", { manual: true, parentJob: "parent", waitingFor: { status: "missing_slides" } });
+  expect(projectChat({ ...base, events: [first, wait] }, []).turns.map((t) => t.kind)).toEqual(["routine"]);
+});
+
+test("a private delegation report is not a user message even during recovery, but its answer and approvals are shown", () => {
+  const parent = { ...chat("Review when ready", 1, true), scope: "self" as const, owner: "me" };
+  const report = message(3, 12, "delegation", { text: "Private review context", delegation: { job: "child", seq: 20 } });
+  const started = { ...parent, ask: "Private review context", state: "running", events: [report] };
+  expect(projectChat(started, []).turns).toEqual([]);
+  const events = [
+    ...parent.events,
+    report,
+    message(4, 13, "approval_res", { tool: "publish_city_archive", callId: "publish", allow: false }),
+    message(5, 14, "assistant", { text: "Here's my review.", verified: true }),
+    message(6, 15, "done", { text: "Here's my review.", verified: true }),
+    message(7, 16, "user", { text: "delegation", delegated: true }),
+  ];
+  expect(projectChat({ ...parent, events }, []).turns).toMatchObject([
+    { kind: "user", text: parent.job },
+    { kind: "assistant", text: "Answer Review when ready" },
+    { kind: "permission_card", status: "denied" },
+    { kind: "assistant", text: "Here's my review." },
+    { kind: "user", text: "delegation" },
+  ]);
+});
+
 test("restoring a long conversation keeps a previous article ahead of the latest recap request", () => {
   const base = chat("source", 1, true);
   const article = { id: "old", kind: "post_article" as const, createdAt: 12, title: "Old draft", summary: "", body: "{}", blobs: [] };
@@ -96,6 +163,31 @@ test("the offline window retains the latest prompt during a long tool run", () =
   expect(saved?.events.length).toBeLessThanOrEqual(120);
   expect(saved?.events.some((ev) => ev.seq === 4)).toBe(true);
   expect(saved?.events.at(-1)?.seq).toBe(180);
+});
+
+test("the offline window keeps the last human prompt even when a delegation wakes a long run", () => {
+  const parent = { ...chat("Original task", 1, true), scope: "self" as const, owner: "me" };
+  const events = [
+    ...parent.events,
+    message(3, 13, "user", { text: "Check the details when ready", inChat: true }),
+    message(4, 14, "delegation", { delegation: { job: "child", seq: 7 }, text: "Private report" }),
+    ...Array.from({ length: 155 }, (_, i) => message(i + 5, i + 15, "assistant", { text: "Thinking", calls: 1 })),
+  ];
+  const cached = parseStoredTask(parent.job, serializeTask({ ...parent, state: "running", events }), "city");
+  expect(cached?.events.length).toBeLessThanOrEqual(120);
+  expect(projectChat(cached, []).turns).toMatchObject([{ kind: "user", text: "Check the details when ready" }]);
+  const child = {
+    ...parent,
+    job: "child",
+    state: "running",
+    events: [
+      message(1, 3, "user", { text: "Internal brief" }),
+      message(2, 4, "routine", { manual: true, followUp: true, parentJob: parent.job }),
+      ...events.slice(4),
+    ],
+  };
+  const restored = parseStoredTask(child.job, serializeTask(child), "city");
+  expect(projectChat(restored, []).turns.map((t) => t.kind)).toEqual(["routine"]);
 });
 
 test("a cached shared list entry does not synthesize the current person's chat on cold start", () => {

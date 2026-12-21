@@ -545,7 +545,7 @@ async function delegate(batch: SubagentBatch, api: ToolExecutionApi, context: Co
   if (!meta?.jobId) throw new Error("A parent session is required.");
   const { mode, tasks } = batch;
   const agent = await api.agent(context);
-  const results: ({ status: "completed"; result: string } | { status: "failed" | "aborted" })[] = [];
+  const results: ({ status: "completed"; result: string } | { status: "failed" | "aborted" | "skipped"; reason?: "truncated" })[] = [];
   const signals = [];
   const children = await api.commit(async (tx) => {
     const stored = await tx.scanConversations({ ownerTaskId: api.taskId }, tasks.length);
@@ -583,13 +583,18 @@ async function delegate(batch: SubagentBatch, api: ToolExecutionApi, context: Co
           ? await api.commit((tx) => tx.entry(settled.answer), context)
           : undefined;
       const reply = entry?.model?.[0];
-      previous = reply?.role === "assistant" ? contentText(reply.content).trim() : "";
+      previous = reply?.role === "assistant" && reply.stopReason === "stop" ? contentText(reply.content).trim() : "";
       results.push(
         previous
           ? { status: "completed", result: previous }
-          : { status: settled.status === "unanswered" && settled.reason === "aborted" ? "aborted" : "failed" },
+          : reply?.role === "assistant" && reply.stopReason === "length"
+            ? { status: "failed", reason: "truncated" }
+            : { status: settled.status === "unanswered" && settled.reason === "aborted" ? "aborted" : "failed" },
       );
-      if (!previous && mode === "chain") break;
+      if (!previous && mode === "chain") {
+        while (results.length < tasks.length) results.push({ status: "skipped" });
+        break;
+      }
       continue;
     }
     const child = await api.conversation(children[i]!, context);

@@ -29,7 +29,7 @@ import {
   isAgentStateUnconfigured,
   signInRequiredOutcome,
 } from "./bus.ts";
-import { appAccess, directChat, editorialEvent, inChat, pendingInputs, selectedDraft } from "./chat.ts";
+import { appAccess, delegatedJobs, directChat, editorialEvent, inChat, pendingInputs, selectedDraft } from "./chat.ts";
 import {
   type ConfigureInput,
   type DispatchOptions,
@@ -299,6 +299,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   };
   const subscriptions = taskSubscriptions(ctx);
   const pendingStarts = new Map<string, { requestId: string; replyMode?: "messages" }>();
+  const childReports = new Map<string, string>();
   const jobGrants = new Map<string, { readonly plugins?: readonly string[]; readonly projectId?: string }>();
   const changedTask = (): ActionOutcome<never> => ({
     ok: false,
@@ -709,6 +710,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       subscriptions.cancelAll();
       pendingTurns.clear();
       pendingStarts.clear();
+      childReports.clear();
       jobGrants.clear();
       cardQueue.clear();
       hydratePromise = undefined;
@@ -970,6 +972,44 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     }
   };
 
+  const followParent = (child: DemosTaskDetail, remote: RemoteAgentGetPayload) => {
+    if (child.scope !== "self" || child.state === "running" || remote.holder !== undefined || remote.cap !== undefined) return;
+    const trigger = child.events.findLast((event) => event.kind === "routine");
+    const link = trigger && parseEventJson(trigger.data);
+    if (!trigger || link?.manual !== true || link.followUp !== true || typeof link.parentJob !== "string") return;
+    const current = localState.getSnapshot();
+    const parent = current.byJob.get(link.parentJob);
+    if (
+      !parent ||
+      parent.job === child.job ||
+      parent.scope !== "self" ||
+      parent.owner !== child.owner ||
+      parent.bot !== child.bot ||
+      parent.accessError ||
+      !directChat(parent) ||
+      current.byJob.get(child.job) !== child ||
+      jobGrants.get(parent.job)?.projectId !== remote.projectId
+    )
+      return;
+    const wait = child.state === "queued" && isPlainRecord(link.waitingFor) ? link.waitingFor.status : undefined;
+    if (!wait && !["done", "stopped", "failed", "waiting_approval"].includes(child.state)) return;
+    const seq = wait ? trigger.seq : eventCursor(child.events);
+    const key = wait ? `wait:${wait}` : `${child.state}:${seq}`;
+    if (childReports.get(child.job) === key) return;
+    childReports.set(child.job, key);
+    if (childReports.size > MAX_CACHED_TASKS_ITEMS) childReports.delete(childReports.keys().next().value ?? "");
+    if (
+      parent.events.some((event) => {
+        if (event.kind !== "delegation") return false;
+        const ref = parseEventJson(event.data)?.delegation;
+        return isPlainRecord(ref) && ref.job === child.job && typeof ref.seq === "number" && ref.seq >= seq;
+      })
+    )
+      return;
+    if (subscriptions.has(parent.job) && needsWatch(parent)) subscriptions.wakeJob(parent.job);
+    else void followJob(parent.job, parent);
+  };
+
   const applyRemoteSnapshot = async (jobId: string, remote: RemoteAgentGetPayload, appendEvents: boolean): Promise<DemosTaskDetail> => {
     const view = ctx.city.source.getSnapshot();
     if (!requireMember().ok || !remote.owner || remote.owner !== view.me || remote.job !== jobId)
@@ -1016,13 +1056,16 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const revision = revisionId;
     rememberProject(jobId, remote.projectId);
     const project = jobGrants.get(jobId)?.projectId;
-    if (project) for (const child of childDrafts(detail)) rememberProject(child, project);
+    const children =
+      remote.holder === undefined && remote.cap === undefined && directChat(detail) ? delegatedJobs(detail) : childDrafts(detail);
+    if (project) for (const child of children) rememberProject(child, project);
     const draftOnly = appendEvents && !remote.events.length && detail.draftText !== undefined && existing?.state === "running";
     await upsertTask(detail, !draftOnly);
     if (revision !== revisionId || disposed) return detail;
+    followParent(detail, remote);
     if (remote.profile === "writing") void receiveInPost(detail);
     if (detail.state === "waiting_approval") void resumeConnectedTask(detail);
-    for (const job of childDrafts(detail)) {
+    for (const job of children) {
       const known = localState.getSnapshot().byJob.get(job);
       if ((known && !known.summaryOnly) || subscriptions.has(job)) continue;
       void openTask(job, false, () => !disposed && revision === revisionId);
@@ -1041,7 +1084,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   const isRunning = (task: { readonly state: string }): boolean => task.state === "queued" || task.state === "running";
   const needsWatch = (task: { readonly state: string }) =>
     isRunning(task) || (task.state === "waiting_approval" && Boolean(ctx["svc.agent"]?.watch));
-  const followJob = async (jobId: string): Promise<void> => {
+  const followJob = async (jobId: string, parent?: DemosTaskDetail): Promise<void> => {
     if (disposed || !requireMember().ok || localState.getSnapshot().deletedJobs.has(jobId)) return;
     try {
       await subscriptions.follow(
@@ -1049,6 +1092,16 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         () => eventCursor(localState.getSnapshot().byJob.get(jobId)?.events),
         async (snap, after) => {
           const cached = localState.getSnapshot().byJob.get(jobId);
+          if (
+            parent &&
+            (!cached ||
+              cached.bot !== parent.bot ||
+              snap.bot !== parent.bot ||
+              snap.projectId !== jobGrants.get(jobId)?.projectId ||
+              snap.holder !== undefined ||
+              snap.cap !== undefined)
+          )
+            throw new Error("This conversation is unavailable.");
           if (
             cached?.state === "stopped" &&
             cached.stopReason === "stopped by user" &&
@@ -1270,12 +1323,17 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         const existing = curMap.get(j.job);
         if (before.get(j.job) !== existing || subscriptions.has(j.job)) continue;
         rememberProject(j.job, j.projectId);
-        const unchanged =
-          wake &&
-          existing &&
-          !existing.summaryOnly &&
-          existing.state === j.state &&
-          Number(j.updatedAt) <= Math.max(existing.updatedAt, existing.events.at(-1)?.at ?? 0);
+        const currentDetail = existing && !existing.summaryOnly && existing.state === j.state;
+        const advanced =
+          currentDetail &&
+          (Number(j.steps) > existing.steps ||
+            Number(j.tokens) > existing.tokens ||
+            Number(j.updatedAt) > Math.max(existing.updatedAt, existing.events.at(-1)?.at ?? 0));
+        if (advanced && !needsWatch(j)) {
+          toHydrate.push(j.job);
+          continue;
+        }
+        const unchanged = wake && currentDetail && !advanced;
         const merged = unchanged ? existing : mergeListedJobSummary({ summary: j, existing, cityDid });
         if (!unchanged) {
           curMap.set(j.job, merged);

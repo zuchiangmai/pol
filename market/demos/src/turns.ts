@@ -362,6 +362,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
   const latest = detail.events.findLast((event) => event.kind === "routine");
   const trigger = latest && parseEventJson(latest.data);
   const cityEditorial = trigger?.cityEditorial === true && trigger.manual === false;
+  const delegated = detail.scope === "self" && trigger?.manual === true && typeof trigger.parentJob === "string" && !!trigger.parentJob;
   if (cityEditorial && detail.scope !== "self") return [];
   const verified = cityEditorial && !trigger.waitingFor && verifiedArticle(detail);
   const deliverables = cityEditorial ? detail.deliverables.filter((item) => verified && item.kind === "post_article") : detail.deliverables;
@@ -582,14 +583,26 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       continue;
     }
 
+    if (ev.kind === "delegation") {
+      sawAnyPromptOrTurn = true;
+      if (isPlainRecord(parseEventJson(ev.data)?.delegation)) {
+        lastPublication = undefined;
+        pendingAssistant = undefined;
+        lastTurnAssistantText = undefined;
+        segmentCitationUrls = new Set<string>();
+      }
+      continue;
+    }
+
     if (ev.kind === "user" || ev.kind === "steer") {
       lastPublication = undefined;
-      if (cityEditorial && i === 0 && ev.kind === "user" && detail.events[1]?.kind === "routine") continue;
       const meta = parseUserEventPayload(ev.data);
       if (ev.kind === "user") {
         if (messages || meta.replyMode === "messages") citationByUrl.clear();
         messages = meta.replyMode === "messages";
       }
+      if (ev.kind === "user" && ev.seq === 1 && (delegated || (cityEditorial && detail.events[i + 1]?.kind === "routine"))) continue;
+      if (delegated && meta.resumed) continue;
       if (skipRoutinePrompt && ev.kind === "user" && meta.text.startsWith("[Routine:")) {
         skipRoutinePrompt = false;
         continue;

@@ -1033,7 +1033,7 @@ test("repeated capacity failures back off, stop after a bounded wait and leave a
   expect(h.prompts).toEqual(["Try another task"]);
 });
 
-test("a missing recording survives a cold start and retries once per minute without calling a model or opening a computer", async () => {
+test("a missing recording notifies the parent once and retries after a cold start without repeating the notification", async () => {
   const root = workspace();
   let clock = Date.now();
   const open = () => mount(root, undefined, undefined, undefined, undefined, undefined, () => clock);
@@ -1071,7 +1071,8 @@ test("a missing recording survives a cold start and retries once per minute with
     const at = clock + 60_000;
     expect(h.store.getJob(job)).toMatchObject({ state: "queued", queuedRoutine: true, retryAt: at, stepsUsed: 0 });
     expect(read).toHaveBeenCalledTimes(1);
-    expect(h.prompts).toEqual(["Request"]);
+    expect(h.prompts).toHaveLength(2);
+    expect(h.prompts.at(-1)).toContain("missing_recording");
     const [saved] = await liveRetries(h.store);
     expect(saved).toMatchObject({ state: { status: "sleeping", until: at } });
     await h.close();
@@ -3526,4 +3527,182 @@ test("failed progress and empty short-mode report bodies are not delivered", asy
   const receipts = snapshot.events.filter((e) => e.kind === "tool_result").map((e) => JSON.parse(e.data));
   expect(receipts.length).toBe(2);
   expect(receipts.every((r) => r.isError && !r.visibleMessage)).toBe(true);
+});
+
+async function delegationChat(root = workspace()) {
+  const h = await mount(root, () => ({ text: "Reviewed the returned work." }));
+  const parent = h.runner.start(asker, {
+    ...home,
+    ask: "Check the result against our budget when it arrives.",
+    plugins: ["archive", "post"],
+  }).job;
+  await h.runner.drain();
+  function delegate(changes: { bot?: string; owner?: string; clientId?: string; holder?: string; cap?: string } = {}) {
+    const child = h.store.createJob({
+      city,
+      asker,
+      owner: asker,
+      bot: home.bot,
+      ask: "Check availability",
+      slot: "main",
+      think: false,
+      now: Date.now(),
+      ...changes,
+    }).job;
+    h.store.appendEvent(child.id, "routine", { manual: true, parentJob: parent, followUp: true }, Date.now());
+    return child.id;
+  }
+  function complete(id: string, text: string) {
+    h.store.finishJob(id, { state: "done", steps: 1, tokens: 10, verified: true }, Date.now(), { text });
+  }
+  return { ...h, parent, delegate, complete };
+}
+
+test("a finished private chat wakes on a detached result, keeps the original instruction and consumes the report only once", async () => {
+  const root = workspace();
+  const h = await delegationChat(root);
+  const child = h.delegate();
+  h.complete(child, "Hall B is available for 80");
+  await h.runner.drain();
+  expect(h.prompts).toHaveLength(2);
+  expect(h.userTurns.at(-1)?.[0]).toContain("Check the result against our budget");
+  expect(h.prompts.at(-1)).toContain("Hall B is available for 80");
+  expect(h.store.getJob(h.parent)).toMatchObject({ state: "done", ask: "Check the result against our budget when it arrives." });
+  expect(h.store.getBotHead(city, asker, home.bot)?.unread).toBe(1);
+  const view = await h.provider.call("get", { job: h.parent }, { asker, to: city });
+  expect(JSON.stringify(view.events)).not.toContain("Hall B is available for 80");
+  await h.close();
+  const again = await mount(root);
+  await again.runner.drain();
+  expect(again.prompts).toEqual([]);
+});
+
+test("a blocked delegated job reports the failure, survives restart and later reports the resumed result", async () => {
+  const root = workspace();
+  const h = await delegationChat(root);
+  const child = h.delegate();
+  h.store.finishJob(child, { state: "failed", word: "busy", error: "private provider details", kind: "provider" }, Date.now());
+  await h.runner.drain();
+  expect(h.prompts.at(-1)).toContain(child);
+  expect(h.prompts.at(-1)).toContain("failed");
+  expect(h.prompts.at(-1)).not.toContain("private provider details");
+  await h.close();
+  const offline = await AgentStore.open(agentDbPath(root));
+  offline.updateJob(child, { state: "running", updatedAt: Date.now() });
+  offline.finishJob(child, { state: "done", steps: 2, tokens: 11, verified: true }, Date.now(), { text: "Verified 80" });
+  await offline.close();
+  const again = await mount(root, () => ({ text: "Under budget." }));
+  await again.runner.drain();
+  expect(again.prompts).toHaveLength(1);
+  expect(again.prompts[0]).toContain("Verified 80");
+  expect(again.store.getJob(h.parent)?.state).toBe("done");
+});
+
+test("delegated updates cannot cross owners, bots, passes or projects, or restart a cancelled chat", async () => {
+  const h = await delegationChat();
+  for (const change of [
+    { owner: other },
+    { bot: "other" },
+    { holder: "guest", cap: "pass" },
+    { clientId: "dmp_" + "a".repeat(24) + "_" + "a".repeat(64) },
+  ]) {
+    h.complete(h.delegate(change), "Do not disclose");
+  }
+  const child = h.delegate();
+  h.store.finishJob(h.parent, { state: "stopped", reason: "stopped by user" }, Date.now());
+  h.complete(child, "Do not restart");
+  await h.runner.drain();
+  expect(h.prompts).toHaveLength(1);
+});
+
+test("the runner links a generic background task back to its originating conversation", async () => {
+  const h = await delegationChat();
+  const child = h.runner.start(
+    asker,
+    { bot: home.bot, ask: "Price the hall", continueBot: false },
+    {
+      kind: "routine",
+      eventPayload: { parentJob: h.parent, manual: true },
+    },
+  );
+  await h.runner.drain();
+  expect(h.store.getJob(child.job)?.state).toBe("done");
+  expect(h.prompts).toHaveLength(3);
+  const events = h.store.eventsAfter(h.parent, 0);
+  expect(events.filter((e) => e.kind === "user")).toHaveLength(1);
+  expect(events.filter((e) => e.kind === "delegation").map((e) => JSON.parse(e.data))).toMatchObject([
+    { child: child.job },
+    { delegation: { job: child.job } },
+  ]);
+  expect(h.prompts.at(-1)).toContain(child.job);
+  expect(h.prompts.at(-1)).toContain("Reviewed the returned work.");
+  expect(h.store.getBotHead(city, asker, home.bot)?.homeJobId).toBe(h.parent);
+});
+
+test("concurrent results queue behind an owner correction and preserve that instruction", async () => {
+  const h = await delegationChat();
+  const left = h.delegate();
+  const right = h.delegate();
+  h.runner.say(asker, h.parent, "Use a new limit of 90");
+  h.complete(left, "First result");
+  h.complete(right, "Second result");
+  await h.runner.drain();
+  expect(h.prompts).toHaveLength(4);
+  expect(h.prompts[1]).toContain("new limit of 90");
+  expect(h.prompts[2]).toContain("First result");
+  expect(h.prompts[3]).toContain("Second result");
+  expect(h.userTurns.at(-1)?.join(" ")).toContain("new limit of 90");
+  expect(h.store.getJob(h.parent)?.state).toBe("done");
+});
+
+test("approval blockers notify the owner without disclosing private arguments or making a decision", async () => {
+  const h = await delegationChat();
+  const child = h.delegate();
+  h.store.parkApproval(child, 123, { callId: "waiting", tool: "ask_owner", input: '{"secret":"unapproved"}' }, undefined, Date.now());
+  await h.runner.drain();
+  expect(h.prompts.at(-1)).toContain("waiting_approval");
+  expect(h.prompts.at(-1)).not.toContain("unapproved");
+  expect(h.store.getJob(child)?.state).toBe("waiting_approval");
+  expect(h.store.eventsAfter(child, 0).some((event) => event.kind === "approval_res")).toBe(false);
+});
+
+test("a queued return accepts an owner correction and recovers its evidence and limits on restart", async () => {
+  const root = workspace();
+  const h = await delegationChat(root);
+  const child = h.delegate();
+  h.complete(child, "The return arrived");
+  expect(h.store.getJob(h.parent)?.state).toBe("queued");
+  h.runner.say(asker, h.parent, "Do not book anything", { botGrants: { bot: home.bot, plugins: [], uses: [] } });
+  expect(h.store.eventsAfter(h.parent, 0).at(-1)?.kind).toBe("steer");
+  await h.close();
+  const next = await mount(root, () => ({ text: "Price only." }));
+  await next.runner.drain();
+  expect(next.userTurns.flat().join(" ")).toContain("Do not book anything");
+  expect(next.prompts.join(" ")).toContain("The return arrived");
+  expect(next.systems.at(-1)).toContain("not a new user request");
+  expect(next.store.getJob(h.parent)).toMatchObject({ state: "done", plugins: [] });
+  expect(next.store.eventsAfter(h.parent, 0).filter((e) => e.kind === "delegation")).toHaveLength(1);
+});
+
+test("a delegated report remains a restricted return when manually resumed after interruption", async () => {
+  const h = await delegationChat();
+  h.complete(h.delegate(), "Equipment confirmed");
+  await h.runner.drain();
+  h.store.finishJob(h.parent, { state: "stopped", reason: "interrupted" }, Date.now());
+  const seq = h.store.maxEventSeq(h.parent);
+  h.runner.say(asker, h.parent, `/resume ${seq}`);
+  await h.runner.drain();
+  expect(h.systems.at(-1)).toContain("not a new user request");
+  expect(h.prompts.at(-1)).toContain("Equipment confirmed");
+  expect(h.store.eventsAfter(h.parent, 0).filter((e) => e.kind === "delegation")).toHaveLength(1);
+});
+
+test("a child can still report after the parent turn failed without user cancellation", async () => {
+  const h = await delegationChat();
+  const child = h.delegate();
+  h.store.finishJob(h.parent, { state: "failed", error: "Service unavailable", word: "busy" }, Date.now());
+  h.complete(child, "One venue found");
+  await h.runner.drain();
+  expect(h.prompts.at(-1)).toContain("One venue found");
+  expect(h.store.getJob(h.parent)).toMatchObject({ state: "done" });
 });

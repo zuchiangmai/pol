@@ -14,6 +14,8 @@ import { type BotSkill, readBotSkill, skillCard } from "./bot-skills.ts";
 import type { CheckpointRecord } from "./checkpoints.ts";
 import { CityWorkStore } from "./city-work.ts";
 import { JobControls } from "./control.ts";
+import { delegationInput } from "./delegation.ts";
+import { draftEvidence, draftProgress } from "./draft-evidence.ts";
 import { ImStore } from "./im-store.ts";
 import { isPrivateMemoryTool, isTextRef, readTranscript, type TextRef } from "./ledger.ts";
 import { TurnEnvelopeStore } from "./memory-revisions.ts";
@@ -922,7 +924,7 @@ function canRestartTurn(events: readonly AgentEventRow[], replay?: ReadonlyMap<s
   const unsettled = new Map<string, string>();
   const signals = new Map<string, string>();
   for (const event of events) {
-    if (event.kind === "user" || event.kind === "steer") requested = true;
+    if (event.kind === "user" || event.kind === "steer" || delegationInput(event)) requested = true;
     if (event.kind !== "tool_call" && event.kind !== "tool_result" && event.kind !== "approval_req" && event.kind !== "approval_res")
       continue;
     const data = asObject(JSON.parse(event.data));
@@ -959,6 +961,18 @@ export class AgentStore {
   private readonly controls: JobControls;
   readonly workspaceReferences: boolean;
   private readonly changes = new EventEmitter();
+  private readonly changedJobs = new Set<string>();
+
+  jobIds(city: string) {
+    return this.controls.jobs(city).map((job) => job.id);
+  }
+
+  onJobState(city: string, handler: (job: AgentJobRow) => void) {
+    const key = "state:" + city;
+    this.changes.on(key, handler);
+    return () => this.changes.off(key, handler);
+  }
+
   private readonly changedRoutines = new Set<string>();
 
   onRoutinesChanged(city: string, refresh: () => void) {
@@ -1388,9 +1402,13 @@ export class AgentStore {
       .sort((a, b) => b.updatedAt - a.updatedAt);
     const result = [];
     for (const job of rows) {
-      const trigger = asObject(JSON.parse(this.recapTrigger(job.id) ?? "null"));
-      if (trigger?.parentJob !== parent.id || trigger.manual !== true || !trigger.article) continue;
+      const events = this.eventsAfter(job.id, 0);
+      const index = events.findLastIndex((event) => event.kind === "routine");
+      const trigger = asObject(JSON.parse(events[index]?.data ?? "null"));
+      if (trigger?.parentJob !== parent.id || trigger.manual !== true || !trigger.article || (!trigger.recap && !trigger.waitingFor))
+        continue;
       result.push({
+        ...draftProgress(job, events.slice(index + 1)),
         job: job.id,
         state: job.state,
         stepCount: job.stepsUsed,
@@ -1400,6 +1418,39 @@ export class AgentStore {
       if (result.length === 6) break;
     }
     return result;
+  }
+
+  async readDraft(parent: AgentJobRow, jobId: string) {
+    if (!this.recapsForChat(parent, jobId).length) return;
+    const job = this.getJob(jobId);
+    if (!job) return;
+    const all = this.eventsAfter(jobId, 0);
+    const rows = all
+      .slice(all.findLastIndex((event) => event.kind === "routine") + 1)
+      .filter((event) => (event.kind === "tool_call" || event.kind === "tool_result") && JSON.parse(event.data).tool === "deliver_draft")
+      .slice(-8);
+    const { textRef, ...meta } = job;
+    const recent =
+      rows.length && !job.deliverables.some((d) => d.kind === "post_article")
+        ? await readTranscript(meta, rows, await this.openDurableStorage()).catch(() => undefined)
+        : undefined;
+    const current = this.getJob(parent.id);
+    const status = current && this.recapsForChat(current, jobId)[0];
+    if (!status || this.maxEventSeq(jobId) !== all.at(-1)?.seq) return;
+    const details = draftEvidence(job, recent?.events ?? []);
+    return {
+      status: {
+        ...status,
+        ...(details.reason ? { reason: details.reason } : {}),
+        ...(details.candidate ? { candidate: details.candidate } : {}),
+        ...(details.article ? { article: details.article } : {}),
+      },
+      text: details.text,
+    };
+  }
+
+  async reviewStatus(parent: AgentJobRow, id: string) {
+    return (await this.readDraft(parent, id))?.status;
   }
 
   hasWaitingRecap(city: string, owner: string, event: string, recording?: string, original?: string) {
@@ -1525,7 +1576,7 @@ export class AgentStore {
     if (!this.db.isOpen) return [];
     const request = this.controls.lastEvent(
       jobId,
-      (event) => event.kind === "user" && typeof asObject(JSON.parse(event.data))?.resumeSeq !== "number",
+      (event) => !!delegationInput(event) || (event.kind === "user" && typeof asObject(JSON.parse(event.data))?.resumeSeq !== "number"),
     );
     return this.controls.events(jobId, request ? request.seq - 1 : 0);
   }
@@ -1599,6 +1650,7 @@ export class AgentStore {
       )
         this.studies.invalidate(previous, true);
       state.job = job;
+      if (patch.state) this.changedJobs.add(id);
     });
   }
 
@@ -2937,10 +2989,19 @@ export class AgentStore {
       out = work();
       this.controls.flush(this.db);
     } catch (err) {
+      this.changedJobs.clear();
       this.changedRoutines.clear();
       this.controls.rollback();
       if (this.db.isTransaction) this.db.exec("rollback");
       throw err;
+    }
+    if (this.changedJobs.size) {
+      const ids = [...this.changedJobs];
+      this.changedJobs.clear();
+      for (const id of ids) {
+        const job = this.controls.get(id)?.job;
+        if (job) this.changes.emit("state:" + job.city, job);
+      }
     }
     if (this.changedRoutines.size) {
       const cities = [...this.changedRoutines];

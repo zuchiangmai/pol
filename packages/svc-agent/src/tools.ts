@@ -198,7 +198,7 @@ export interface ToolRunContext {
   readonly onRecall?: (input: Record<string, unknown>) => void;
   readonly onPlanUpdated?: (steps: readonly PlanStepItem[]) => Promise<void> | void;
   readonly onDeliverableAdded?: (deliverable: DeliverableItem) => Promise<void> | void;
-  readonly onArticleStatus?: (job: string) => ReturnType<AgentStore["recapsForChat"]>[number] | undefined;
+  readonly onArticleStatus?: (job: string) => ReturnType<AgentStore["reviewStatus"]>;
   readonly onArticle?: (
     selection: string | RecapWait,
     request: ReturnType<typeof articleRequest>,
@@ -813,7 +813,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       if (input.statusJob !== undefined) {
         if (typeof input.statusJob !== "string" || !/^ag_[a-f0-9]{16}$/.test(input.statusJob) || Object.keys(input).length !== 1)
           throw new SvcFailure("bad", "Provide only statusJob to check a draft.");
-        const status = ctx.onArticleStatus?.(input.statusJob);
+        const status = await ctx.onArticleStatus?.(input.statusJob);
         if (!status) throw new SvcFailure("none", "Writing job unavailable in this conversation.");
         return { draft: status };
       }

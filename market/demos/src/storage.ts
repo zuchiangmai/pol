@@ -28,6 +28,7 @@ import {
   isPlainRecord,
   isRoutineTriggerKind,
   MEMORY_KINDS,
+  parseBodyJson,
   stripStandingInstructionsPrefix,
 } from "./model.ts";
 import { messageTurnStart, parseEventJson, visibleMessage } from "./turns.ts";
@@ -276,8 +277,13 @@ export function parseStoredTask(key: string, value: ValueMap, cityDid: string): 
 function recentEvents(events: readonly DemosEventItem[]): readonly DemosEventItem[] {
   if (events.length <= MAX_STORED_EVENTS_ITEMS) return events;
   const retained = new Set(events.slice(-40));
-  const user = events.findLast((event) => event.kind === "user");
+  const user = events.findLast((event) => {
+    if (event.kind !== "user" && event.kind !== "steer") return false;
+    return !parseBodyJson(event.data)?.resumeSeq;
+  });
   if (user) retained.add(user);
+  const routine = events.findLast((event) => event.kind === "routine");
+  if (routine) retained.add(routine);
   for (let i = events.length - 1; i >= 0 && retained.size < MAX_STORED_EVENTS_ITEMS; i--) {
     const event = events[i];
     if (!event || event.kind === "tool_call" || event.kind === "checkpoint") continue;
