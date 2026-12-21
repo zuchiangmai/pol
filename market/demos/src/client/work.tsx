@@ -1,4 +1,5 @@
 import { Button } from "@pol/ui-kit/button";
+import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { useEffect, useRef, useState } from "react";
 import type { DemosSnapshot } from "../model.ts";
@@ -72,7 +73,7 @@ export function useWorkPanel(props: WorkFace, snap: DemosSnapshot, ready: boolea
       />
     ) : null;
   const notice =
-    !panel && snap.city ? (
+    !panel && snap.city && !snap.waitingForWorkflow ? (
       <WorkAttention
         key={JSON.stringify([snap.city, snap.me])}
         api={props.work}
@@ -95,32 +96,57 @@ function WorkChats({ panel, snap, props, close }: WorkProps) {
   const [next, setNext] = useState("");
   const [approved, setApproved] = useState<string>();
   const generation = useRef(0);
+  const [readFailed, setReadFailed] = useState(false);
+  const retryRead = useRef<() => void>(undefined);
   const refresh = work?.workInbox;
+  const onWake = work?.onWake;
   const cityId = snap.city;
+  const waiting = snap.waitingForWorkflow;
   useEffect(() => {
     if (!refresh || busy || !cityId) return;
-    let live = true;
+    const request = ++generation.current;
+    let reading = false;
     const read = async () => {
-      const request = ++generation.current;
+      if (reading || request !== generation.current) return;
+      reading = true;
       const result = await refresh({ cityId }).catch(() => undefined);
-      if (!live || request !== generation.current) return;
-      if (result?.ok) {
-        setData(result.data);
-        setError("");
-      } else {
-        setData(undefined);
-        setError(t("Couldn’t open city work. Try again."));
-      }
+      reading = false;
+      if (request !== generation.current) return;
+      setData(result?.ok ? result.data : undefined);
+      setReadFailed(!result?.ok);
+    };
+    setReadFailed(false);
+    if (waiting) {
+      setData(undefined);
+      const timeout = () => setTimeout(() => setReadFailed(true), 25_000);
+      let timer = timeout();
+      retryRead.current = () => {
+        setReadFailed(false);
+        void refresh({ cityId }).catch(() => undefined);
+        clearTimeout(timer);
+        timer = timeout();
+      };
+      return () => {
+        retryRead.current = undefined;
+        clearTimeout(timer);
+      };
+    }
+    retryRead.current = () => {
+      setReadFailed(false);
+      void read();
     };
     void read();
+    const off = onWake?.(read);
     const timer = setInterval(() => {
       if (!document.hidden) void read();
     }, 8000);
     return () => {
-      live = false;
+      ++generation.current;
+      retryRead.current = undefined;
+      off?.();
       clearInterval(timer);
     };
-  }, [refresh, busy, cityId, t]);
+  }, [refresh, busy, cityId, waiting, onWake]);
   const send = async (action: Decision) => {
     if (!data || busy || !work) return;
     const selected = data.items.find((i) => i.id === picked);
@@ -152,7 +178,7 @@ function WorkChats({ panel, snap, props, close }: WorkProps) {
       setBusy(false);
     }
   };
-  const room = data?.items.find((i) => i.id === picked);
+  const room = waiting ? undefined : data?.items.find((i) => i.id === picked);
   const source = room?.source;
   const primary = snap.bots.find((b) => b.id === data?.primary);
   const choose = async () => {
@@ -182,17 +208,21 @@ function WorkChats({ panel, snap, props, close }: WorkProps) {
       onOpenChange={(value) => {
         if (!value) close();
       }}
-      error={error}
+      error={readFailed ? t("Couldn’t open city work. Try again.") : error}
       closable={!busy}
     >
       <div className="dm-work">
-        {picked && !room && (
+        {picked && data && !waiting && !room && (
           <Button variant="ghost" onClick={() => select("")}>
             {t("All Chats")}
           </Button>
         )}
-        {!data ? (
-          !error && <p role="status">{t("Loading…")}</p>
+        {waiting || !data ? (
+          readFailed ? (
+            <Button onClick={() => retryRead.current?.()}>{t("Retry")}</Button>
+          ) : (
+            <SectionSkeleton label={t("Loading…")} />
+          )
         ) : !picked ? (
           <>
             <WorkProgress data={data} snap={snap} eventRef={eventRef} go={go} t={t} />
