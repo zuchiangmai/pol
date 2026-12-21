@@ -7919,9 +7919,6 @@
       "s": "Estimate, for reference only"
     },
     {
-      "s": "The bike is resetting after the last ride. Try again in a minute."
-    },
-    {
       "s": "Someone else is using this bike. Try again when it’s free."
     },
     {
@@ -7941,6 +7938,9 @@
     },
     {
       "s": "This ride continued on your other phone. End it there, or continue here."
+    },
+    {
+      "s": "The bike is resetting after the last ride. Try again in a few minutes."
     }
   ],
   "hall": [
@@ -10630,6 +10630,66 @@
     },
     {
       "s": "This room has changed since the page last updated. Check it again before releasing it."
+    },
+    {
+      "s": "The gateway can’t reach the bike. Check that it’s plugged in."
+    },
+    {
+      "s": "The resistance didn’t reset. Check that the pedals turn freely."
+    },
+    {
+      "s": "The resistance didn’t reset. Ask an admin to check the bike."
+    },
+    {
+      "s": "Max test"
+    },
+    {
+      "s": "Free ride"
+    },
+    {
+      "s": "In use since {time}"
+    },
+    {
+      "s": "{bike} is available again."
+    },
+    {
+      "s": "Bikes"
+    },
+    {
+      "s": "End the ride on {bike}"
+    },
+    {
+      "s": "Mark Available"
+    },
+    {
+      "s": "End the ride on {bike}?"
+    },
+    {
+      "s": "Mark {bike} available?"
+    },
+    {
+      "s": "Check on the rider first. The ride ends now and the resistance drops to a low level. The rider keeps the data recorded so far. The bike is free again once its resistance resets."
+    },
+    {
+      "s": "Only do this after checking that the pedals turn freely with no resistance. Anyone can then start a ride on this bike."
+    },
+    {
+      "s": "End Ride"
+    },
+    {
+      "s": "This bike has changed since the page last updated. Check it again."
+    },
+    {
+      "s": "The bike gateway is offline."
+    },
+    {
+      "s": "Resetting after a ride. Available again in a few minutes."
+    },
+    {
+      "s": "The ride on {bike} has ended. The bike is available again once its resistance resets."
+    },
+    {
+      "s": "Mark Available: {bike}"
     }
   ],
   "live": [

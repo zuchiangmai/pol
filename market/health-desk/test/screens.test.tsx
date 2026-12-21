@@ -8,7 +8,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import type { DeskFace, Gate } from "../src/client/face.ts";
-import type { RoomStay } from "../src/client/lib/desk.ts";
+import type { BikeLine, RoomStay } from "../src/client/lib/desk.ts";
 import * as data from "./screens/data.ts";
 
 vi.hoisted(() => {
@@ -38,6 +38,8 @@ async function screen(gate: Gate): Promise<string> {
     start: nothing,
     stop: nothing,
     release: nothing,
+    bikeEnd: nothing,
+    bikeClear: nothing,
     submit: nothing,
     claim: nothing,
     staff: nothing,
@@ -61,6 +63,7 @@ async function screen(gate: Gate): Promise<string> {
         useGate={hookOf(gate)}
         useBoard={hookOf({ board: data.BOARD, at: data.NOW, err: null })}
         useRooms={hookOf<readonly RoomStay[] | null>(null)}
+        useBikes={hookOf<readonly BikeLine[] | null>(null)}
         useNotes={hookOf(data.NOTES)}
         useRecent={hookOf(data.RECENT)}
         useAccount={hookOf<string | null>(data.ME)}

@@ -3,6 +3,7 @@ import { AlertDialog } from "@pol/ui-kit/alert-dialog";
 import { Button } from "@pol/ui-kit/button";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { DeskSeen } from "../model.ts";
+import { BikeRows } from "./bikes.tsx";
 import type { Kit, QrFigure, T } from "./face.ts";
 import { DESK_ROOMS, fdRow, selfDevices } from "./lib/board.ts";
 import type { BoardLine, Session } from "./lib/desk.ts";
@@ -113,6 +114,8 @@ export function BoardScreen({ k }: { readonly k: Kit }): ReactNode {
   const { t, p } = k;
   const b = p.useBoard((x) => x.board);
   const err = p.useBoard((x) => x.err);
+  const bikes = p.useBikes((x) => x);
+  const shown = (b?.devices ?? []).filter((l) => l.open || !bikes?.some((x) => x.id === l.id));
   const notes = p.useNotes((n) => n);
   const seen = p.useRecent((r) => r);
   const { ask, dialog } = useStop(k);
@@ -173,15 +176,20 @@ export function BoardScreen({ k }: { readonly k: Kit }): ReactNode {
         <Note>{t("Loading…")}</Note>
       ) : (
         <>
-          <Group title={t("Test Devices")}>
-            {b.devices.length ? (
-              b.devices.map((l) => (
-                <Line key={l.id} l={l} notes={notes} now={p.now()} t={t} ask={(uid, session) => ask({ uid, session, room: false })} />
-              ))
-            ) : (
-              <Note>{t("No devices yet")}</Note>
-            )}
-          </Group>
+          {shown.length || !bikes?.length ? (
+            <>
+              <Group title={t("Test Devices")}>
+                {shown.length ? (
+                  shown.map((l) => (
+                    <Line key={l.id} l={l} notes={notes} now={p.now()} t={t} ask={(uid, session) => ask({ uid, session, room: false })} />
+                  ))
+                ) : (
+                  <Note>{t("No devices yet")}</Note>
+                )}
+              </Group>
+            </>
+          ) : null}
+          <BikeRows k={k} />
           <RoomStays k={k} />
           {DESK_ROOMS && b.rooms.length ? (
             <Group title={t("Sleep Room")}>

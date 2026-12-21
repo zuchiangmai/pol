@@ -29,7 +29,7 @@ const hintText = (h: string): string => {
     case "not_ready":
       return t("The bike or the heart rate strap isn’t ready yet. Try again in a moment.");
     case "releasing":
-      return t("The bike is resetting after the last ride. Try again in a minute.");
+      return t("The bike is resetting after the last ride. Try again in a few minutes.");
     case "in_use":
       return t("Someone is riding this bike. If it’s you on another phone, you can continue here.");
     default:
