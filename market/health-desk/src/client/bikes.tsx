@@ -108,7 +108,7 @@ export function BikeRows({ k }: { readonly k: Kit }): ReactNode {
           description={
             asking.k === "end"
               ? t(
-                  "Check on the rider first. The ride ends now and the resistance drops to a low level. The rider keeps the data recorded so far. The bike is free again once its resistance resets.",
+                  "Check on the rider first. The ride ends now and the resistance drops to a low level. The rider keeps the data recorded so far. The bike is available again once its resistance resets.",
                 )
               : t("Only do this after checking that the pedals turn freely with no resistance. Anyone can then start a ride on this bike.")
           }
