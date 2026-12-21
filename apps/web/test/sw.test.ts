@@ -1395,10 +1395,17 @@ const bootStyle = "/assets/boot-shell-ZZzz1234.css";
 const goodScript = "export const ready = true;";
 const scriptHash = `sha256-${createHash("sha256").update(goodScript).digest("base64")}`;
 
-function bootWorker() {
+const routeScript = "/assets/routes/tag-input-B2brpFN0.js";
+const routeStyle = "/assets/routes/tag-input-DCe0B-x9.css";
+const goodStyle = ".tag { display: block; }";
+const styleHash = `sha256-${createHash("sha256").update(goodStyle).digest("base64")}`;
+
+function bootWorker(openPages: readonly string[] = []) {
   const origin = "https://test.invalid";
   const listeners = new Map<string, (event: unknown) => void>();
   const assets = { [bootScript]: scriptHash, [bootStyle]: "sha256-style" };
+  const routeAssets = { [routeScript]: scriptHash, [routeStyle]: styleHash };
+  const negative = new Set<string>();
   const stored = new Map<string, Response>();
   const fetched: { path: string; integrity: string; cache: RequestCache }[] = [];
   const network = new Map<string, Response | string>();
@@ -1410,10 +1417,11 @@ function bootWorker() {
   const pathOf = (req: Request | string) => new URL(typeof req === "string" ? req : req.url, origin).pathname;
   const fetch = async (input: Request | string, init?: RequestInit) => {
     const path = pathOf(input);
-    if (path === "/precache.json") return Response.json(Object.keys(assets));
+    if (path === "/precache.json") return Response.json([...Object.keys(assets), ...Object.keys(routeAssets)]);
     if (path === "/") return Response.error();
     const req = new Request(typeof input === "string" ? new URL(input, origin) : input, init);
     fetched.push({ path, integrity: req.integrity, cache: req.cache });
+    if (negative.has(path) && req.cache !== "reload") return new Response("missing", { status: 404 });
     const res = network.get(path);
     if (typeof res === "string") return globalThis.fetch(`data:text/javascript,${encodeURIComponent(res)}`, { integrity: req.integrity });
     if (!res) throw new Error("offline");
@@ -1428,6 +1436,8 @@ function bootWorker() {
   };
   const self = {
     __POL_BOOT_ASSETS__: assets,
+    __POL_MODULE_ASSETS__: routeAssets,
+    clients: { matchAll: async () => openPages.map((url) => ({ url })) },
     location: { origin },
     skipWaiting: async () => {},
     addEventListener: (type: string, fn: (event: unknown) => void) => listeners.set(type, fn),
@@ -1438,7 +1448,7 @@ function bootWorker() {
       return cache;
     },
   };
-  runInNewContext(SOURCE, { self, caches, fetch, Request: LocalRequest, Response, URL, setTimeout, clearTimeout });
+  runInNewContext(SOURCE, { self, caches, fetch, Request: LocalRequest, Response, URL, setTimeout, clearTimeout, crypto, btoa });
   const install = () => {
     let done: Promise<unknown> | undefined;
     listeners.get("install")?.({ waitUntil: (p: Promise<unknown>) => (done = p) });
@@ -1453,7 +1463,12 @@ function bootWorker() {
     });
     return response;
   };
-  return { fetched, stored, network, install, load };
+  const idle = () => {
+    let done: Promise<unknown> | undefined;
+    listeners.get("message")?.({ data: { type: "pol:idle" }, waitUntil: (p: Promise<unknown>) => (done = p) });
+    return done;
+  };
+  return { fetched, stored, network, install, load, negative, idle };
 }
 
 const bootJs = (body: string) => new Response(body, { headers: { "Content-Type": "application/javascript; charset=utf-8" } });
@@ -1525,4 +1540,67 @@ test("offline or failed repair leaves the cache untouched", async () => {
   network.set(bootScript, bootJs(""));
   expect((await load(bootScript))?.ok).toBe(false);
   expect(stored.get(bootScript)).toBe(bad);
+});
+
+test("a cached negative response for the Demos script and CSS is retried once before the browser rejects the import", async () => {
+  const { fetched, network, load, negative } = bootWorker();
+  for (const path of [routeScript, routeStyle]) negative.add(path);
+  network.set(routeScript, goodScript);
+  network.set(routeStyle, new Response(goodStyle, { headers: { "Content-Type": "text/css" } }));
+  const [first, second] = await Promise.all([load(routeScript), load(routeScript)]);
+  expect(await first?.text()).toBe(goodScript);
+  expect(await second?.text()).toBe(goodScript);
+  expect(await (await load(routeStyle))?.text()).toBe(goodStyle);
+  expect(fetched).toEqual([
+    { path: routeScript, integrity: scriptHash, cache: "default" },
+    { path: routeScript, integrity: scriptHash, cache: "reload" },
+    { path: routeStyle, integrity: styleHash, cache: "default" },
+    { path: routeStyle, integrity: styleHash, cache: "reload" },
+  ]);
+  network.clear();
+  expect(await (await load(routeStyle))?.text()).toBe(goodStyle);
+  expect(await (await load(routeScript))?.text()).toBe(goodScript);
+  expect(fetched).toHaveLength(4);
+});
+
+test("corrupt cached JavaScript with a valid MIME type is repaired using this release's bytes", async () => {
+  const { stored, network, load, fetched } = bootWorker();
+  stored.set(routeScript, bootJs("export const wrongVersion = 1"));
+  network.set(routeScript, goodScript);
+  expect(await (await load(routeScript))?.text()).toBe(goodScript);
+  expect(fetched).toEqual([{ path: routeScript, integrity: scriptHash, cache: "reload" }]);
+});
+
+test("an unavailable route never poisons the cache or causes an unbounded repair", async () => {
+  const { stored, network, load, fetched } = bootWorker();
+  network.set(routeStyle, new Response("<html/>", { headers: { "Content-Type": "text/html" } }));
+  expect((await load(routeStyle))?.ok).toBe(false);
+  expect(stored.has(routeStyle)).toBe(false);
+  expect(fetched).toHaveLength(2);
+  expect(load("/release-assets.json")).toBeUndefined();
+});
+
+test("idle route installation verifies scripts before keeping them and preserves a working copy offline", async () => {
+  const { stored, network, install, idle, load, fetched } = bootWorker();
+  network.set(routeScript, "export const wrongVersion = true");
+  network.set(routeStyle, new Response(goodStyle, { headers: { "Content-Type": "text/css" } }));
+  await install();
+  expect(fetched.some((x) => x.path === routeScript)).toBe(false);
+  await idle();
+  expect(stored.has(routeScript)).toBe(false);
+  expect(fetched.some((x) => x.path === routeStyle && x.integrity === styleHash)).toBe(true);
+  network.clear();
+  expect(await (await load(routeStyle))?.text()).toBe(goodStyle);
+});
+
+test("install keeps old hashed routes while an existing page can still open them offline", async () => {
+  const pages = ["/demos"];
+  const { stored, install, load } = bootWorker(pages);
+  const old = "/assets/routes/old-client-AbCd1234.js";
+  stored.set(old, bootJs(goodScript));
+  await install();
+  expect(await (await load(old))?.text()).toBe(goodScript);
+  pages.pop();
+  await install();
+  expect(stored.has(old)).toBe(false);
 });

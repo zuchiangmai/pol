@@ -437,8 +437,17 @@ describe("handlePwaRequest static serving, caching, proxy, and offline blackout"
     expect(spaRes.headers["cache-control"]).toBe("no-cache");
     expect(spaRes.body.toString("utf8")).toBe(indexHtml);
 
-    const missingAsset = await handlePwaRequest({ method: "GET", url: "/assets/missing-00000000.js" }, options);
-    expect(missingAsset.status).toBe(404);
+    for (const url of ["/assets/missing-00000000.js", "/assets/routes/tag-input-DCe0B-x9.css", "/release-assets.json"]) {
+      const missing = await handlePwaRequest({ method: "GET", url, headers: { accept: "text/html" } }, options);
+      expect(missing.status).toBe(404);
+      expect(missing.headers["cache-control"]).toBe("no-store");
+      expect(missing.headers["content-type"]).toContain("text/plain");
+    }
+    writeFileSync(join(distDir, "release-assets.json"), '{"version":"B"}\n', "utf8");
+    const manifest = await handlePwaRequest({ method: "GET", url: "/release-assets.json" }, options);
+    expect(manifest.status).toBe(200);
+    expect(manifest.headers["cache-control"]).toBe("no-store");
+    expect(manifest.headers["content-type"]).toContain("application/json");
 
     const traversal = await handlePwaRequest({ method: "GET", url: "/..%2Fpackage.json" }, options);
     expect(traversal.status).toBe(404);

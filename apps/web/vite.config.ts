@@ -8,14 +8,19 @@ import { defineConfig, type Plugin } from "vite";
 import { readShippedCatalog } from "../../scripts/shipped-catalog.ts";
 import { stamp, treeOf } from "../../scripts/version.ts";
 import bootWords from "./boot-words.json" with { type: "json" };
+import web from "./package.json" with { type: "json" };
+import { releaseGraph } from "./release-assets.ts";
 
 const host = process.env.POL_HOST ?? "http://127.0.0.1:4100";
 const relay = process.env.POL_RELAY ?? "http://127.0.0.1:3340";
 
 const COMPRESSED = /\.(?:js|mjs|css|json|webmanifest|svg|wasm)$/;
 
+const graph = releaseGraph();
+
 function precacheList(): Plugin {
   let out = "";
+  let releaseAssets: Awaited<ReturnType<typeof graph.collect>> | undefined;
   return {
     name: "pol-precache",
     transformIndexHtml(html) {
@@ -27,8 +32,12 @@ function precacheList(): Plugin {
     configResolved(config) {
       if (config.command === "build") out = resolve(config.root, config.build.outDir);
     },
+    async writeBundle(_options, bundle) {
+      releaseAssets = await graph.collect(bundle, async (name) => (await this.resolve(name))?.id);
+    },
     async closeBundle() {
-      if (!existsSync(out)) return;
+      if (!releaseAssets || !existsSync(out)) return;
+      const { entries, modules } = releaseAssets;
       const files: string[] = [];
       const walk = (dir: string): void => {
         for (const name of readdirSync(dir)) {
@@ -38,22 +47,31 @@ function precacheList(): Plugin {
         }
       };
       walk(out);
-      const skipped = new Set(["/sw.js", "/precache.json", "/index.html", "/version.json"]);
+      const skipped = new Set(["/sw.js", "/precache.json", "/index.html", "/version.json", "/release-assets.json"]);
       const listed = files.filter((file) => !skipped.has(file) && !file.startsWith("/legal/")).sort();
       const listedJson = JSON.stringify(listed);
       writeFileSync(join(out, "precache.json"), listedJson);
       const swPath = join(out, "sw.js");
       const htmlPath = join(out, "index.html");
+      const digest = async (path: string) => {
+        const body = await readFile(join(out, `.${path}`));
+        if (body.byteLength === 0) throw new Error(`Empty release asset ${path}`);
+        return { bytes: body.byteLength, integrity: `sha256-${createHash("sha256").update(body).digest("base64")}` };
+      };
+      const moduleFiles: Record<string, Awaited<ReturnType<typeof digest>>> = {};
+      const moduleDigests: Record<string, string> = {};
+      for (const path of new Set(Object.values(modules).flat())) {
+        moduleFiles[path] = await digest(path);
+        if (/^\/assets\/.+-[\w-]{8}\.[a-z0-9]+$/.test(path)) moduleDigests[path] = moduleFiles[path].integrity;
+      }
       const assets: Record<string, string> = {};
       for (const path of listed) {
         if (!/^\/assets\/(?:index|boot-[\w-]+|city-(?:shell|kernel)|rolldown-runtime)-[\w-]{8}\.(?:js|css)$/.test(path)) continue;
-        assets[path] =
-          "sha256-" +
-          createHash("sha256")
-            .update(await readFile(join(out, `.${path}`)))
-            .digest("base64");
+        assets[path] = (moduleFiles[path] ?? (await digest(path))).integrity;
       }
-      const { commit } = JSON.parse(await readFile(join(out, "version.json"), "utf8"));
+      const { commit, dirty, version } = JSON.parse(await readFile(join(out, "version.json"), "utf8"));
+      const release = { version, commit: dirty ? "" : commit };
+      await writeFile(join(out, "release-assets.json"), JSON.stringify({ release, modules, files: moduleFiles }));
       const page = await readFile(htmlPath, "utf8");
       const marker = '<script type="application/json" id="boot-assets">{}</script>';
       if (!page.includes(marker)) throw new Error("Missing boot asset manifest");
@@ -61,7 +79,9 @@ function precacheList(): Plugin {
         htmlPath,
         page.replace(
           marker,
-          () => `<script type="application/json" id="boot-assets">${JSON.stringify({ build: commit, files: assets })}</script>`,
+          () =>
+            `<script type="application/json" id="boot-assets">${JSON.stringify({ build: commit, files: assets })}</script>\n` +
+            `    <script type="application/json" id="module-entries">${JSON.stringify(entries).replaceAll("<", "\\u003c")}</script>`,
         ),
       );
       if (existsSync(swPath)) {
@@ -74,7 +94,7 @@ function precacheList(): Plugin {
         const rawSw = await readFile(swPath, "utf8");
         await writeFile(
           swPath,
-          `self.__POL_RELEASE__ = "${releaseHash}";\nself.__POL_BOOT_ASSETS__ = ${JSON.stringify(assets)};\n${rawSw}`,
+          `self.__POL_RELEASE__ = "${releaseHash}";\nself.__POL_BOOT_ASSETS__ = ${JSON.stringify(assets)};\nself.__POL_MODULE_ASSETS__ = ${JSON.stringify(moduleDigests)};\n${rawSw}`,
         );
       }
       const squeeze = promisify(gzip);
@@ -100,13 +120,18 @@ function versionStamp(): Plugin {
       tree = treeOf(import.meta.dirname);
       return {
         define: {
+          __POL_VERSION__: JSON.stringify(web.version),
           __POL_COMMIT__: JSON.stringify(tree.dirty ? "" : tree.commit),
         },
       };
     },
     generateBundle(_options, _bundle, isWrite) {
       if (!isWrite) return;
-      this.emitFile({ type: "asset", fileName: "version.json", source: `${JSON.stringify(stamp(tree, new Date()))}\n` });
+      this.emitFile({
+        type: "asset",
+        fileName: "version.json",
+        source: `${JSON.stringify({ ...stamp(tree, new Date()), version: web.version })}\n`,
+      });
     },
   };
 }
@@ -236,6 +261,7 @@ function shippedCatalog(): Plugin {
 const L10N_DYNAMIC = /[\\/]locale[\\/]l10n[\\/](?:packs[\\/]|catalog\.json$)/;
 const BOOT_RENDERER = /[\\/]packages[\\/]ui[\\/]src[\\/](?:renderer|dsh)\.ts$/;
 const DSH_RENDERER = /[\\/](?:@deepseek-ai[\\/])?dsh-client-ui-renderer[\\/]/;
+const RELEASE_MODULES = /[\\/](?:packages[\\/]ui[\\/]src[\\/]release\.ts$|(?:@deepseek-ai[\\/])?dsh-client-modules[\\/])/;
 const CITY_KERNEL_PKG =
   /[\\/]packages[\\/](?:zu|device|pod|places|apps|names|near|bundle-device)[\\/]|[\\/]packages[\\/]bundle-page[\\/]src[\\/]modules\.ts$|[\\/]packages[\\/]contract[\\/]src[\\/](?:city|pod|table)\.ts$|[\\/]packages[\\/]contract[\\/]src[\\/]svc[\\/]|[\\/]packages[\\/]app-kit[\\/]src[\\/]kinds[\\/]/;
 const CITY_SHELL_PKG =
@@ -265,7 +291,7 @@ export default defineConfig({
   },
   worker: {
     format: "es",
-    plugins: () => [externalizeDeepFilterWasm()],
+    plugins: () => [externalizeDeepFilterWasm(), graph.worker()],
     rolldownOptions: {
       output: {
         entryFileNames: (chunk) =>
@@ -321,6 +347,7 @@ export default defineConfig({
               name: "boot-react",
               test: (id) =>
                 !DSH_RENDERER.test(id) &&
+                !RELEASE_MODULES.test(id) &&
                 /[\\/](?:node_modules[\\/](?:react|react-dom|scheduler|@deepseek-ai)|vendor[\\/]dsh-client-(?:store|ui-slots))[\\/]/.test(
                   id,
                 ),
@@ -348,6 +375,7 @@ export default defineConfig({
               test: (id) =>
                 !L10N_DYNAMIC.test(id) &&
                 !BOOT_RENDERER.test(id) &&
+                !RELEASE_MODULES.test(id) &&
                 !DSH_RENDERER.test(id) &&
                 !CITY_SHELL_PKG.test(id) &&
                 BOOT_SHELL_PKG.test(id),
@@ -356,7 +384,7 @@ export default defineConfig({
             },
             {
               name: "city-kernel",
-              test: (id) => id === RESOLVED_SHIPPED || CITY_KERNEL_PKG.test(id),
+              test: (id) => id === RESOLVED_SHIPPED || RELEASE_MODULES.test(id) || CITY_KERNEL_PKG.test(id),
               priority: 20,
               minSize: 0,
             },

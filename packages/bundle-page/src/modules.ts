@@ -79,3 +79,9 @@ export const pageModules = {
   "@pol-market/who": () => import("@pol-market/who"),
   "@pol-market/who/client": () => import("@pol-market/who/client"),
 } as const satisfies ModuleTable;
+
+export function marketModuleId(name: string): string | undefined {
+  const match = /^@pol-market\/([a-z0-9-]+)(\/client)?$/.exec(name);
+  if (!match || /^health(?:-|$)/.test(match[1] ?? "")) return undefined;
+  return match[2] ? `@pol-view/${match[1]}` : name;
+}

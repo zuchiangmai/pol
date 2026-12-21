@@ -145,6 +145,36 @@ function simulateHandleRedirect(blocks: readonly LocationBlock[], domain: string
     .replaceAll("$args", args);
 }
 
+test.each(CONFIGS)("release metadata and missing chunks never fall through to the SPA or cache a miss in %s", (path) => {
+  const blocks = parseLocations(readFileSync(join(ROOT, path), "utf8"));
+  const missing = blocks.find((block) => block.pattern === "@asset_missing");
+  expect(missing?.body).toContain('add_header Cache-Control "no-store" always;');
+  expect(missing?.body).toContain("types {}");
+  expect(missing?.body).toContain("default_type text/plain;");
+  expect(missing?.body).toContain("return 404 ");
+  const manifest = resolveLocation(blocks, "/release-assets.json");
+  expect(manifest?.kind).toBe("exact");
+  expect(manifest?.body).toContain("try_files $uri @asset_missing;");
+  expect(manifest?.body).toContain('add_header Cache-Control "no-store" always;');
+  for (const uri of ["/assets/routes/client.js", "/assets/routes/old-12345678.html", "/assets/other/client-12345678.js"]) {
+    expect(resolveLocation(blocks, uri)?.body, uri).toContain("try_files $uri @asset_missing;");
+  }
+  for (const uri of ["/assets/index-Abcd__0Z.js", "/assets/routes/tag-input-B2brpFN0.js", "/assets/routes/tag-input-DCe0B-x9.css"]) {
+    const route = resolveLocation(blocks, uri);
+    expect(route?.body, uri).toContain('add_header Cache-Control "public, max-age=31536000, immutable";');
+    expect(route?.body, uri).toContain(path.endsWith(".inc") ? "try_files $uri @previous_asset;" : "try_files $uri @asset_missing;");
+  }
+});
+
+test("only the production server may read the previously active site's hashed assets on rollback", () => {
+  const blocks = parseLocations(readFileSync(join(ROOT, "deploy/zuchiangmai.com/locations.inc"), "utf8"));
+  const previous = blocks.find((block) => block.pattern === "@previous_asset");
+  expect(previous?.body).toContain("if ($pol_release != /srv/pol)");
+  expect(previous?.body).toContain("root /srv/pol-previous/site;");
+  expect(previous?.body).toContain("try_files $uri @asset_missing;");
+  expect(previous?.body).toContain('add_header Cache-Control "public, max-age=31536000, immutable";');
+});
+
 test("handles.conf uses permanent 301 redirects, drops trailing slash on root, and preserves deep paths and queries", () => {
   const conf = readFileSync(join(ROOT, "deploy/zuchiangmai.com/handles.conf"), "utf8");
   expect(conf).not.toMatch(/\breturn\s+302\b/);

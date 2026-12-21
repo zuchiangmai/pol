@@ -49,6 +49,8 @@ const failed = (err: unknown): void => {
   if (DEV) console.error("Pol startup", err);
 };
 const buildCommit = typeof __POL_COMMIT__ === "string" ? __POL_COMMIT__ : "";
+const buildVersion = typeof __POL_VERSION__ === "string" ? __POL_VERSION__ : "dev";
+let acceptsRelease: ((served: { version: string; commit: string }) => boolean) | undefined;
 const isCurrentRelease = async (): Promise<boolean> => {
   const res = await fetch("/version.json", { cache: "no-store" });
   if (!res.ok) throw new Error(`version.json ${res.status}`);
@@ -57,7 +59,8 @@ const isCurrentRelease = async (): Promise<boolean> => {
   const commit = "commit" in live ? live.commit : undefined;
   const dirty = "dirty" in live ? live.dirty : undefined;
   if (typeof commit !== "string" || commit === "" || dirty === true) return true;
-  return commit === buildCommit;
+  const version = "version" in live && typeof live.version === "string" ? live.version : buildVersion;
+  return acceptsRelease?.({ version, commit }) ?? commit === buildCommit;
 };
 
 if (!DEV && !readOnlyCrawler && "serviceWorker" in navigator) {
@@ -170,7 +173,8 @@ const bootCityPage = async (): Promise<App> => {
 
   const [
     { deviceModules, workshopPageModules },
-    { pageModules },
+    { marketModuleId, pageModules },
+    { createPageRelease },
     { CITY_KEPT },
     { bootCity },
     { accountScope, activeAccount, DEVICE_DATA, markQuietBoot, readBootAccount, readPodAnchor, writeKeyringHint },
@@ -179,7 +183,8 @@ const bootCityPage = async (): Promise<App> => {
   ] = await staleChunks.guard(() =>
     Promise.all([
       requireBootModule(import("@pol/bundle-device/modules"), "city-kernel", "deviceModules", "workshopPageModules"),
-      requireBootModule(import("@pol/bundle-page/modules"), "city-kernel", "pageModules"),
+      requireBootModule(import("@pol/bundle-page/modules"), "city-kernel", "pageModules", "marketModuleId"),
+      requireBootModule(import("@pol/ui/release"), "city-kernel", "createPageRelease"),
       requireBootModule(import("@pol/ui-city"), "city-shell", "CITY_KEPT"),
       requireBootModule(import("@pol/ui-city/start"), "city-shell", "bootCity"),
       requireBootModule(
@@ -239,6 +244,9 @@ const bootCityPage = async (): Promise<App> => {
   let bootKeyring: ReturnType<KeysModule["openKeyringKv"]> | undefined;
   let bindKeys: KeysModule["keyServiceWithKeyring"] | undefined;
   let keyringAdopted = false;
+  const entries: unknown = DEV ? undefined : JSON.parse(document.getElementById("module-entries")?.textContent ?? "null");
+  const release = createPageRelease(pageModules, marketModuleId, { version: buildVersion, commit: buildCommit }, entries);
+  acceptsRelease = release.accepts;
   try {
     const cityPromise = bootCity(askCity, lastSeen(), CITY, (ms) => new Promise((r) => setTimeout(r, ms)), keepAsked);
     const accountPromise = bootAccount.resolved
@@ -347,11 +355,12 @@ const bootCityPage = async (): Promise<App> => {
                   ),
               }
             : {}),
-          ...pageModules,
+          ...release.modules,
           ...workshopPageModules(),
         }),
       },
     );
+    device.ctx.effect(() => release.dispose, "page.modules");
     if (bootAccount.resolved && account !== undefined) {
       let reconciling = false;
       const reconcileLoadedDid = (loadedDid: string | undefined): void => {
@@ -372,6 +381,7 @@ const bootCityPage = async (): Promise<App> => {
     }
     return device;
   } catch (err) {
+    await release.dispose();
     if (!keyringAdopted && bootKeyring) await bootKeyring.closeAsync();
     throw err;
   }

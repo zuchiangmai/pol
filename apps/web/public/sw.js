@@ -11,10 +11,12 @@ const NAVIGATION_KEEP_DELAY_MS = 1200;
 const REFRESH_SHELL_MS = 10000;
 const inflightFiles = new Map();
 
-async function usableBootFile(path, res) {
+async function usableReleaseFile(path, res) {
   if (res.status !== 200 || res.redirected || !res.body) return false;
   const type = res.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
-  if (path.endsWith(".css") ? type !== "text/css" : !/^(text|application)\/(java|ecma)script$/.test(type)) return false;
+  if (type === "text/html") return false;
+  if (path.endsWith(".css") && type !== "text/css") return false;
+  if (path.endsWith(".js") && !/^(text|application)\/(java|ecma)script$/.test(type)) return false;
   const size = res.headers.get("content-length");
   if (size !== null && !res.headers.has("content-encoding")) return Number(size) > 0;
   const reader = res.clone().body.getReader();
@@ -28,12 +30,32 @@ async function usableBootFile(path, res) {
   }
 }
 
-function loadBootFile(cache, request, path, integrity, replace = false) {
+function releaseIntegrity(path) {
+  return self.__POL_BOOT_ASSETS__?.[path] ?? self.__POL_MODULE_ASSETS__?.[path];
+}
+
+async function matchesModule(path, response) {
+  const expected = self.__POL_MODULE_ASSETS__?.[path];
+  if (!expected) return true;
+  const hash = await crypto.subtle.digest("SHA-256", await response.clone().arrayBuffer());
+  return `sha256-${btoa(String.fromCharCode(...new Uint8Array(hash)))}` === expected;
+}
+
+function loadReleaseFile(cache, request, path, integrity, replace = false) {
   const active = inflightFiles.get(request.url);
   if (active) return active;
-  const pending = fetch(request, { integrity, ...(replace ? { cache: "reload" } : {}) })
-    .then(async (res) => {
-      if (!(await usableBootFile(path, res))) return Response.error();
+  const read = async (reload) => {
+    const res = await fetch(request, { integrity, ...(reload ? { cache: "reload" } : {}) });
+    return (await usableReleaseFile(path, res)) ? res : Response.error();
+  };
+  const pending = read(replace)
+    .catch((error) => {
+      if (replace || !self.__POL_MODULE_ASSETS__?.[path]) throw error;
+      return Response.error();
+    })
+    .then(async (first) => {
+      const res = !first.ok && !replace && self.__POL_MODULE_ASSETS__?.[path] ? await read(true) : first;
+      if (!res.ok) return res;
       await cache.put(request, res.clone()).catch(() => undefined);
       return res;
     })
@@ -47,9 +69,9 @@ async function addInBatches(cache, paths, concurrency = PRECACHE_CONCURRENCY) {
   const worker = async () => {
     while (index < paths.length) {
       const path = paths[index++];
-      const integrity = self.__POL_BOOT_ASSETS__?.[path];
+      const integrity = releaseIntegrity(path);
       if (integrity) {
-        await loadBootFile(cache, new Request(path), path, integrity).catch(() => undefined);
+        await loadReleaseFile(cache, new Request(path), path, integrity).catch(() => undefined);
         continue;
       }
       const href = new URL(path, self.location.origin).href;
@@ -178,10 +200,11 @@ async function runKeepRelease(pageFresh) {
     }
   }
   if (files.length === 0) return;
+  const protectOpenPages = pageFresh || (await self.clients?.matchAll?.({ type: "window", includeUncontrolled: true }))?.length > 0;
   const wanted = new Set(["/", "/favicon.ico", ...files].map(here));
   for (const request of await cache.keys()) {
     if (wanted.has(request.url)) continue;
-    if (pageFresh && HASHED.test(new URL(request.url, self.location.origin).pathname)) continue;
+    if (protectOpenPages && HASHED.test(new URL(request.url, self.location.origin).pathname)) continue;
     await cache.delete(request);
   }
 }
@@ -377,10 +400,10 @@ async function file(event) {
   const cache = await caches.open(KEPT);
   const url = new URL(event.request.url);
   const kept = await cache.match(event.request, ANY);
-  const integrity = self.__POL_BOOT_ASSETS__?.[url.pathname];
+  const integrity = releaseIntegrity(url.pathname);
   if (integrity) {
-    if (kept && (await usableBootFile(url.pathname, kept))) return kept;
-    const res = await loadBootFile(cache, event.request, url.pathname, integrity, Boolean(kept));
+    if (kept && (await usableReleaseFile(url.pathname, kept)) && (await matchesModule(url.pathname, kept).catch(() => false))) return kept;
+    const res = await loadReleaseFile(cache, event.request, url.pathname, integrity, Boolean(kept));
     return res.clone();
   }
   if (kept && HASHED.test(url.pathname)) return kept;
@@ -424,7 +447,13 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/assets/") && url.searchParams.has("pol-boot-repair")) return;
   if (NOT_OURS.some((prefix) => url.pathname.startsWith(prefix))) return;
-  if (url.pathname === "/sw.js" || url.pathname === "/precache.json" || url.pathname === "/version.json") return;
+  if (
+    url.pathname === "/sw.js" ||
+    url.pathname === "/precache.json" ||
+    url.pathname === "/version.json" ||
+    url.pathname === "/release-assets.json"
+  )
+    return;
   if (CITY_ASSET.test(url.pathname)) event.respondWith(cityAsset(event, url));
   else if (request.mode === "navigate") event.respondWith(page(event));
   else event.respondWith(file(event));

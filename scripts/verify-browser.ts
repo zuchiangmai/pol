@@ -849,6 +849,7 @@ export function mimeTypeForPath(filePath: string): string {
 }
 
 export function cacheControlForPath(pathname: string): string {
+  if (pathname === "/release-assets.json") return "no-store";
   if (NO_CACHE_PATHS.has(pathname) || pathname.endsWith(".html") || pathname.endsWith(".webmanifest")) {
     return "no-cache";
   }
@@ -1062,7 +1063,7 @@ export async function handlePwaRequest(req: PwaRequestInput, options: PwaStaticS
     status: 404,
     headers: {
       "content-type": "text/plain; charset=utf-8",
-      "cache-control": "no-cache",
+      "cache-control": "no-store",
     },
     body: method === "HEAD" ? Buffer.alloc(0) : Buffer.from("Not Found\n", "utf8"),
   };
@@ -1800,6 +1801,18 @@ async function auditTargetInChrome(
       if (!desktopLight) throw new Error("Missing default viewport profile");
       await applyViewportAndTheme(chrome.pipe, sessionId, desktopLight);
       await waitForServiceWorkerPrecache(chrome.pipe, sessionId, options.timeoutMs);
+      const verifyMarket = options.mode === "pwa" && !options.url;
+      const styles = verifyMarket
+        ? await evaluateInPage(
+            chrome.pipe,
+            sessionId,
+            `(async () => {
+            const res = await fetch("/release-assets.json", { cache: "no-store" });
+            const { modules } = await res.json();
+            return modules["@pol-view/demos"].filter((path) => path.endsWith(".css"));
+          })()`,
+          )
+        : [];
 
       clearErrors();
       networkPhase = "offline";
@@ -1829,6 +1842,32 @@ async function auditTargetInChrome(
 
       const offlineShot = options.screenshotDir ? join(resolve(options.screenshotDir), "offline-reload.png") : undefined;
       offlineAudit = await collectViewportAudit(chrome.pipe, sessionId, desktopLight, "Offline hard-reload", errors, offlineShot);
+      if (verifyMarket) {
+        const count = await evaluateInPage(
+          chrome.pipe,
+          sessionId,
+          `(async () => {
+          const entries = JSON.parse(document.getElementById("module-entries").textContent);
+          const css = ${JSON.stringify(styles)};
+          if (!css.length) throw new Error("No styles for Demos");
+          await Promise.all(css.map((path) => new Promise((resolve, reject) => {
+            const link = document.createElement("link");
+            link.rel = "stylesheet";
+            link.href = path;
+            link.onload = () => resolve();
+            link.onerror = () => reject(new Error("Offline stylesheet missing " + path));
+            document.head.appendChild(link);
+          })));
+          for (const [id, url] of Object.entries(entries)) {
+            const mod = await import(url);
+            if (typeof mod.apply !== "function") throw new Error("Missing plugin entry " + id);
+          }
+          return Object.keys(entries).length;
+        })()`,
+        );
+        if (!count) throw new Error("Offline market entries missing");
+        console.log(`PASS  Offline module exports (${count} entries) and Demos styles`);
+      }
     }
 
     return { audits, offlineAudit };
