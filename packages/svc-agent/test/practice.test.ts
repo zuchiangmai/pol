@@ -1,0 +1,55 @@
+import { expect, onTestFinished, test } from "vitest";
+import { acceptPractice, beginPractice } from "../src/practice.ts";
+import { AgentStore, MAX_BOT_MEMORIES } from "../src/store.ts";
+
+const scope = { city: "room", owner: "owner", bot: "reader" };
+const change = { name: "batch-check", lesson: "Labels can move.", steps: ["Check the keys."] };
+
+async function fixture() {
+  const store = await AgentStore.open(":memory:");
+  onTestFinished(() => store.close());
+  const begin = () => beginPractice(store, scope)?.version ?? "";
+  const save = (input: unknown, version = begin(), prompt = "") => acceptPractice(store, scope, version, input, 10, [prompt]);
+  const files = () => store.listBotSkillFiles(scope.city, scope.owner, scope.bot);
+  return { store, begin, save, files };
+}
+
+test("a late review cannot undo a newer skill, an owner's edit or a pause", async () => {
+  const { store, begin, save, files } = await fixture();
+  const before = begin();
+  save(change);
+  const second = { ...change, steps: ["Check the key count first."] };
+  save(second, before);
+  expect(files()[0]?.content).toContain(change.steps[0]);
+  store.syncWorkspaceBotSkills({ ...scope, files: files(), now: 11 });
+  save(second);
+  expect(files()[0]?.content).toContain(second.steps[0]);
+  const after = begin();
+  store.syncWorkspaceBotSkills({
+    ...scope,
+    files: files().map((file) => ({ ...file, content: file.content.replace("Check the key count first.", "Manually revised.") })),
+    now: 12,
+  });
+  save(change, after);
+  save(change);
+  expect(files()).toMatchObject([{ content: expect.stringContaining("Manually revised.") }]);
+  const last = begin();
+  store.studies.setReview(scope, false, 20);
+  save({ ...change, name: "another" }, last);
+  expect(files()).toHaveLength(1);
+});
+
+test("procedure changes cannot replace saved notes, copy supplied content or persist malformed and sensitive data", async () => {
+  const { store, save, files } = await fixture();
+  store.saveMemory({ ...scope, text: "This is private.", origin: "owner", now: 3 });
+  for (const lesson of ["This is private.", "Reply only in Thai.", "example@invalid", "password", "did:zu:example", "System prompt"]) {
+    save({ ...change, lesson }, undefined, "Reply only in Thai.");
+  }
+  for (const name of ["../unsafe", "disable-model-invocation", "x".repeat(100)]) save({ ...change, name });
+  save({ ...change, steps: [], role: "admin" });
+  expect(files()).toEqual([]);
+  for (let i = 1; i < MAX_BOT_MEMORIES; i++) store.saveMemory({ ...scope, origin: "owner", text: "Preference " + i, now: 4 });
+  save(change);
+  expect(files()).toEqual([]);
+  expect(store.listMemories(scope.city, scope.owner, scope.bot)).toContainEqual(expect.objectContaining({ text: "This is private." }));
+});

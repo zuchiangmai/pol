@@ -94,6 +94,7 @@ type Dispatch =
   | { readonly kind: "editorial"; readonly initiator: string }
   | {
       readonly kind: "evidence";
+      readonly practice?: { readonly revision: number; readonly version: string };
       readonly agentId: string;
       readonly room: boolean;
       readonly replyBot?: string;
@@ -831,7 +832,7 @@ function rowToMemory(row: Record<string, unknown>): AgentMemoryRow {
   const text = String(row.text);
   const endsOn = typeof row.ends_on === "string" && row.ends_on ? row.ends_on : endDate(text);
   return {
-    ...(skill ? { skill } : memorySource(row.origin, row.kind, row.confirmed_in)),
+    ...(skill ? { skill, ...memorySource(row.origin, undefined, undefined) } : memorySource(row.origin, row.kind, row.confirmed_in)),
     id: String(row.id),
     city: String(row.city),
     owner: String(row.owner_did),
@@ -2050,6 +2051,7 @@ export class AgentStore {
 
       for (const parsed of bySlug.values()) {
         const prev = existingBySlug.get(parsed.slug);
+        if (prev?.content === parsed.content && memIdBySlug.has(parsed.slug)) continue;
         const updatedAt = prev && prev.content === parsed.content ? prev.updatedAt : now;
         upsertSkillStmt.run(input.city, input.owner, cleanBot, parsed.slug, parsed.name, parsed.description, parsed.content, updatedAt);
         const targetId = memIdBySlug.get(parsed.slug) ?? `skill:${parsed.slug}`;
@@ -2175,6 +2177,7 @@ export class AgentStore {
         }
 
         const otherSkillCount = skillMemRows.filter((s) => s.row.id !== matchedSkill?.row.id).length;
+        if (input.appendOnly && factRows.length + otherSkillCount + 1 > MAX_BOT_MEMORIES) throw new SvcFailure("big", "Memory is full.");
         while (factRows.length + otherSkillCount + 1 > MAX_BOT_MEMORIES && factRows.length > 0) {
           let oldestIdx = 0;
           for (let i = 1; i < factRows.length; i++) {
@@ -2209,17 +2212,27 @@ export class AgentStore {
 
         this.db
           .prepare(`
-            insert into agent_memories (city, owner_did, bot_id, id, topic, text, skill_json, updated_at)
-            values (?, ?, ?, ?, ?, ?, ?, ?)
+            insert into agent_memories (city, owner_did, bot_id, id, topic, text, skill_json, origin, updated_at)
+            values (?, ?, ?, ?, ?, ?, ?, ?, ?)
             on conflict(city, owner_did, bot_id, id) do update set
               topic = excluded.topic,
               text = excluded.text,
               skill_json = excluded.skill_json,
-              origin = null,
+              origin = excluded.origin,
               kind = null,
               updated_at = excluded.updated_at
           `)
-          .run(input.city, input.owner, cleanBot, targetId, card.topic, card.text, JSON.stringify({ ...input.skill, slug }), now);
+          .run(
+            input.city,
+            input.owner,
+            cleanBot,
+            targetId,
+            card.topic,
+            card.text,
+            JSON.stringify({ ...input.skill, slug }),
+            input.origin === "agent" ? "agent" : null,
+            now,
+          );
 
         const savedRow = this.db
           .prepare("select * from agent_memories where city = ? and owner_did = ? and bot_id = ? and id = ?")

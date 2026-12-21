@@ -100,6 +100,18 @@ async function setup(configured = true, mode: "preserve" | "upgrade" = "upgrade"
           if (last?.role === "tool" && last.content.includes('"queued":true')) return { ...base, text: "Sent." };
           if (last?.role === "tool" && last.content.includes("Alpha") && last.content.includes("Beta"))
             return { ...base, text: "Combined." };
+          if (last?.role === "user" && last.content.startsWith("Review set ")) {
+            const args = {
+              name: "batch-check",
+              lesson: "Labels must match.",
+              steps: [last.content.startsWith("Review set B") ? "Check twice." : "Check units."],
+            };
+            return {
+              ...base,
+              text: "",
+              calls: [{ id: "review", type: "function", function: { name: "reflect", arguments: JSON.stringify(args) } }],
+            };
+          }
           if (last?.role === "user" && last.content === "Run a command") {
             return {
               ...base,
@@ -885,3 +897,25 @@ test.each(["missing", "removed", "changed"])(
     expect(JSON.stringify(response)).not.toContain("Confidential guidance.");
   },
 );
+
+test("a personal assistant can review a completed turn and update its own skill without a computer", async () => {
+  const { first, restart, requests } = await setup();
+  await first.provider.call("start", { bot, ask: "Review set A" }, owner);
+  await first.runner.drain();
+  expect(requests[0]?.messages[0]?.content).toContain("pol_reflect");
+  expect(first.store.listBotSkillFiles(city, asker, bot)).toMatchObject([{ content: expect.stringContaining("Check units.") }]);
+  const next = await restart();
+  await next.provider.call("start", { bot, ask: "Review set B" }, owner);
+  await next.runner.drain();
+  expect(JSON.stringify(requests.at(-2)?.messages)).toContain("Check units.");
+  expect(next.store.listBotSkillFiles(city, asker, bot)).toMatchObject([{ content: expect.stringContaining("Check twice.") }]);
+  await next.provider.call("start", { bot, ask: "Hello" }, { asker: other, to: city });
+  await next.runner.drain();
+  expect(JSON.stringify(requests.at(-1)?.messages)).not.toContain("Check twice.");
+  await next.provider.call("start", { bot, ask: "Pause automatic review" }, owner);
+  await next.runner.drain();
+  await next.provider.call("start", { bot, ask: "Review set A" }, owner);
+  await next.runner.drain();
+  expect(requests.at(-2)?.tools?.map((t) => t.function.name)).not.toContain("pol_reflect");
+  expect(next.store.listBotSkillFiles(city, asker, bot)).toMatchObject([{ content: expect.stringContaining("Check twice.") }]);
+});

@@ -113,6 +113,9 @@ export function applyDirections(
 }
 
 export function replyInstructions(instructions: string, tools: readonly { name: string }[]) {
+  if (tools.some((tool) => tool.name === "personal_memory"))
+    instructions +=
+      "\nWhen pol_reflect is available, review each completed task silently. Call it before answering if a new technique proved useful. Leave personal notes to pol_personal_memory.";
   if (tools.some((tool) => tool.name === "message_user")) {
     const short = messagesModeReplyGuidance(tools.some((tool) => tool.name === "deliver_draft"))
       .replaceAll("message_user", "pol_message_user")

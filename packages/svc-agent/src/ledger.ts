@@ -29,7 +29,7 @@ export function isTextRef(value: unknown): value is { conversationId: Conversati
 }
 
 export function isPrivateMemoryTool(name: string): boolean {
-  return name === "personal_memory" || name === "pol_personal_memory";
+  return name === "personal_memory" || name === "pol_personal_memory" || name === "reflect" || name === "pol_reflect";
 }
 
 export function extractAssistantText(msg: AssistantMessage): string {
