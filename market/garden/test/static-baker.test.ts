@@ -4,6 +4,7 @@ import {
   bakeStaticSite,
   buildStudioAiMessages,
   defaultStudioDraft,
+  normalizeSlug,
   parseStudioAiResponse,
   studioFrom,
   validateStaticHtml,
@@ -12,6 +13,7 @@ import {
 test("bakeStaticSite renders pure clean static /index.html and /<slug>/index.html in publish mode and plaintext-only bindings in preview mode", () => {
   const base = defaultStudioDraft({ name: "林清禾", bio: "声音田野记录", now: Date.UTC(2026, 11, 3) });
   expect(base.profile.secArticlesTitle).toBe("文章");
+  expect(base.articles).toEqual([]);
   const studio = {
     ...base,
     profile: {
@@ -19,7 +21,15 @@ test("bakeStaticSite renders pure clean static /index.html and /<slug>/index.htm
       avatarPath: "/media/avatar1.png",
     },
     articles: [
-      ...base.articles,
+      {
+        id: "art-unpinned",
+        slug: "autumn-note",
+        date: "2026-12-01",
+        title: "秋日短札",
+        summary: "普通文章",
+        html: "<p>秋日散步记录。</p>",
+        enabled: true,
+      },
       {
         id: "art-pinned",
         slug: "pinned-essay",
@@ -55,9 +65,9 @@ test("bakeStaticSite renders pure clean static /index.html and /<slug>/index.htm
   ];
 
   const published = bakeStaticSite(studio, events, [{ label: "GitHub", url: "https://github.com/example" }], { preview: false });
-  expect(published.files.map((f) => f.path)).toEqual(["/index.html", "/pinned-essay/index.html", "/first-note/index.html"]);
+  expect(published.files.map((f) => f.path)).toEqual(["/index.html", "/pinned-essay/index.html", "/autumn-note/index.html"]);
   expect(published.homeHtml).toContain("林清禾");
-  expect(published.homeHtml.indexOf("置顶长文：山中来信")).toBeLessThan(published.homeHtml.indexOf("写给来访朋友的第一封信"));
+  expect(published.homeHtml.indexOf("置顶长文：山中来信")).toBeLessThan(published.homeHtml.indexOf("秋日短札"));
   expect(published.homeHtml).toContain("四海圆桌录音精选");
   expect(published.homeHtml).toContain("夜谈一");
   expect(published.homeHtml).toContain("清迈声音漫步");
@@ -269,4 +279,116 @@ test("homepages show a selectable business address once, even when the address i
     const homeTemplate = "<html><body>{{#links}}{{#email}}<span>{{email}}</span>{{/email}}{{/links}}</body></html>";
     expect(bakeStaticSite({ ...base, links, homeTemplate }, []).homeHtml).toContain("<span>artist@example.org</span>");
   }
+});
+
+test("defaultStudioDraft starts with zero sample articles and bakes only /index.html", () => {
+  const base = defaultStudioDraft({ name: "Ada", bio: "Field notes", now: Date.UTC(2026, 11, 21) });
+  expect(base.articles).toEqual([]);
+  const baked = bakeStaticSite(base, []);
+  expect(baked.files.map((f) => f.path)).toEqual(["/index.html"]);
+  expect(baked.articleHtmlBySlug).toEqual({});
+  expect(baked.homeHtml).not.toContain("first-note");
+  expect(baked.homeHtml).not.toContain("写给来访朋友的第一封信");
+});
+
+test("colliding slugs disambiguate deterministically without overwriting HTML, and pure CJK slugs stay pinned to article.id across reorder, pin, and draft toggles", () => {
+  expect(normalizeSlug("One Book", "fallback")).toBe("one-book");
+  const base = defaultStudioDraft({ name: "Lin", bio: "", now: Date.UTC(2026, 11, 21) });
+  const bookUpper = {
+    id: "art-book-1",
+    slug: "One Book",
+    date: "2026-12-01",
+    title: "One Book",
+    summary: "",
+    html: "<p>First book content</p>",
+    enabled: true,
+  };
+  const bookLower = {
+    id: "art-book-2",
+    slug: "one-book",
+    date: "2026-12-02",
+    title: "one-book",
+    summary: "",
+    html: "<p>Second book content</p>",
+    enabled: true,
+  };
+  const bookFromTitle = {
+    id: "art-book-3",
+    slug: "",
+    date: "2026-12-03",
+    title: "One   Book!",
+    summary: "",
+    html: "<p>Third book content</p>",
+    enabled: true,
+  };
+  const cjkArticle = {
+    id: "art-shan-7",
+    slug: "山中来信",
+    date: "2026-12-04",
+    title: "山中来信",
+    summary: "纯中文标题",
+    html: "<p>松风煮茗正文</p>",
+    enabled: true,
+  };
+  const draftArticle = {
+    id: "art-draft-9",
+    slug: "春夜草稿",
+    date: "2026-12-05",
+    title: "春夜草稿",
+    summary: "",
+    html: "<p>私密草稿正文</p>",
+    enabled: false,
+  };
+
+  const baked = bakeStaticSite(
+    {
+      ...base,
+      articles: [bookUpper, bookLower, bookFromTitle, cjkArticle, draftArticle],
+    },
+    [],
+  );
+
+  expect(baked.files.map((f) => f.path)).toEqual([
+    "/index.html",
+    "/one-book/index.html",
+    "/one-book-2/index.html",
+    "/one-book-3/index.html",
+    "/art-shan-7/index.html",
+  ]);
+  expect(baked.articleHtmlBySlug["one-book"]).toContain("First book content");
+  expect(baked.articleHtmlBySlug["one-book"]).not.toContain("Second book content");
+  expect(baked.articleHtmlBySlug["one-book-2"]).toContain("Second book content");
+  expect(baked.articleHtmlBySlug["one-book-2"]).not.toContain("First book content");
+  expect(baked.articleHtmlBySlug["one-book-3"]).toContain("Third book content");
+  expect(baked.articleHtmlBySlug["art-shan-7"]).toContain("松风煮茗正文");
+  expect(baked.articleHtmlBySlug["art-draft-9"]).toBeUndefined();
+  expect(baked.slugConflicts).toEqual([
+    { id: "art-book-2", requestedSlug: "one-book", resolvedSlug: "one-book-2", conflictWithId: "art-book-1" },
+    { id: "art-book-3", requestedSlug: "one-book", resolvedSlug: "one-book-3", conflictWithId: "art-book-1" },
+  ]);
+
+  const reordered = bakeStaticSite(
+    {
+      ...base,
+      articles: [{ ...bookLower, pinned: true }, { ...cjkArticle, pinned: true }, { ...bookUpper, enabled: false }, bookFromTitle],
+    },
+    [],
+  );
+  expect(reordered.files.some((f) => f.path === "/art-shan-7/index.html")).toBe(true);
+  expect(reordered.files.some((f) => /\/post-\d+\/index\.html$/.test(f.path))).toBe(false);
+  expect(reordered.articleHtmlBySlug["art-shan-7"]).toContain("松风煮茗正文");
+
+  const previewBaked = bakeStaticSite(
+    {
+      ...base,
+      articles: [bookUpper, cjkArticle, draftArticle],
+    },
+    [],
+    [],
+    { preview: true },
+  );
+  expect(previewBaked.files.map((f) => f.path)).toEqual(["/index.html", "/one-book/index.html", "/art-shan-7/index.html"]);
+  expect(previewBaked.homeHtml).not.toContain("春夜草稿");
+  expect(previewBaked.articleHtmlBySlug["art-shan-7"]).toContain("松风煮茗正文");
+  expect(previewBaked.articleHtmlBySlug["art-draft-9"]).toContain("私密草稿正文");
 });

@@ -574,20 +574,109 @@ export function styleById(id: string): FoundationStyle {
   return FOUNDATION_STYLES.find((s) => s.id === id) ?? (FOUNDATION_STYLES[0] as FoundationStyle);
 }
 
+export interface ResolvedArticleSlug {
+  readonly id: string;
+  readonly baseSlug: string;
+  readonly slug: string;
+  readonly conflictWithId?: string;
+}
+
+interface StudioSlugConflict {
+  readonly id: string;
+  readonly requestedSlug: string;
+  readonly resolvedSlug: string;
+  readonly conflictWithId: string;
+}
+
 export function normalizeSlug(raw: string, fallback: string): string {
   const cleaned = raw
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, 48);
+    .slice(0, 48)
+    .replace(/-+$/g, "");
   return cleaned || fallback;
+}
+
+function fallbackSlugForId(id: string): string {
+  const clean = normalizeSlug(id, "");
+  if (clean) return clean;
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) {
+    h ^= id.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `post-${(h >>> 0).toString(36)}`;
+}
+
+export function articleBaseSlug(article: { readonly id: string; readonly slug?: string; readonly title?: string }): string {
+  const fromSlug = normalizeSlug(article.slug ?? "", "");
+  if (fromSlug) return fromSlug;
+  const fromTitle = normalizeSlug(article.title ?? "", "");
+  if (fromTitle) return fromTitle;
+  return fallbackSlugForId(article.id);
+}
+
+export function resolveStudioArticleSlugs(
+  articles: readonly Pick<StudioArticle, "id" | "slug" | "title" | "enabled">[],
+): readonly ResolvedArticleSlug[] {
+  const baseSlugs = articles.map((a) => articleBaseSlug(a));
+  const resolvedSlugs = new Array<string>(articles.length);
+  const conflictIdx = new Array<number | undefined>(articles.length);
+  const used = new Map<string, number>();
+  const order: number[] = [];
+  for (let i = 0; i < articles.length; i++) {
+    if (articles[i]?.enabled) order.push(i);
+  }
+  for (let i = 0; i < articles.length; i++) {
+    if (!articles[i]?.enabled) order.push(i);
+  }
+  for (const idx of order) {
+    const base = baseSlugs[idx] ?? fallbackSlugForId(articles[idx]?.id ?? `art-${idx + 1}`);
+    const ownerIdx = used.get(base);
+    if (ownerIdx === undefined) {
+      used.set(base, idx);
+      resolvedSlugs[idx] = base;
+    } else {
+      let n = 2;
+      while (used.has(`${base}-${n}`)) n += 1;
+      const nextSlug = `${base}-${n}`;
+      used.set(nextSlug, idx);
+      resolvedSlugs[idx] = nextSlug;
+      conflictIdx[idx] = ownerIdx;
+      if (conflictIdx[ownerIdx] === undefined) conflictIdx[ownerIdx] = idx;
+    }
+  }
+  return articles.map((a, idx) => {
+    const baseSlug = baseSlugs[idx] ?? fallbackSlugForId(a.id);
+    const slug = resolvedSlugs[idx] ?? baseSlug;
+    const otherIdx = conflictIdx[idx];
+    const conflictWithId = otherIdx !== undefined ? articles[otherIdx]?.id : undefined;
+    return {
+      id: a.id,
+      baseSlug,
+      slug,
+      ...(conflictWithId !== undefined ? { conflictWithId } : {}),
+    };
+  });
+}
+
+export function createStudioArticleDraft(seed: { readonly id: string; readonly now: number }): StudioArticle {
+  return {
+    id: seed.id,
+    slug: "",
+    date: new Date(seed.now).toISOString().slice(0, 10),
+    title: "",
+    summary: "",
+    html: "<p></p>",
+    enabled: false,
+  };
 }
 
 export function defaultStudioDraft(seed: { readonly name?: string; readonly bio?: string; readonly now: number }): StudioDraft {
   const st = styleById("letter");
   const name = seed.name?.trim() || "我的花园";
   const tagline = seed.bio?.trim() || "在这里记录我的近况、随笔、策展与在城邦主持的活动。";
-  const today = new Date(seed.now).toISOString().slice(0, 10);
   return {
     v: 1,
     styleId: st.id,
@@ -607,17 +696,7 @@ export function defaultStudioDraft(seed: { readonly name?: string; readonly bio?
       secEventsTitle: "我主持的活动",
     },
     textOverrides: {},
-    articles: [
-      {
-        id: "art-1",
-        slug: "first-note",
-        date: today,
-        title: "写给来访朋友的第一封信",
-        summary: "欢迎来到我的花园，这里收集我写下的文字与在城邦留下的足迹。",
-        html: "<p>欢迎来到我的个人花园。你可以在左侧写新文章、整理策展与活动，或直接在画布上点击文字修改。</p>",
-        enabled: true,
-      },
-    ],
+    articles: [],
     curations: [],
     eventOverrides: {},
     turns: [],
@@ -657,12 +736,12 @@ export function studioFrom(raw: unknown): StudioDraft | null {
   const articles: StudioArticle[] = Array.isArray(raw.articles)
     ? raw.articles.filter(isObj).map((a, idx) => ({
         id: typeof a.id === "string" && a.id ? a.id : `art-${idx + 1}`,
-        slug: normalizeSlug(typeof a.slug === "string" ? a.slug : "", `post-${idx + 1}`),
+        slug: typeof a.slug === "string" ? a.slug.slice(0, 80) : "",
         date: typeof a.date === "string" ? a.date.slice(0, 32) : "",
         title: typeof a.title === "string" ? a.title.slice(0, 160) : "未命名文章",
         summary: typeof a.summary === "string" ? a.summary.slice(0, 400) : "",
         html: typeof a.html === "string" ? a.html.slice(0, 80_000) : "<p></p>",
-        enabled: a.enabled !== false,
+        enabled: a.enabled === true,
         ...(a.pinned === true ? { pinned: true } : {}),
       }))
     : [];
@@ -988,6 +1067,7 @@ export function transformStaticPageHtml(
 interface BakedStaticSite {
   readonly homeHtml: string;
   readonly articleHtmlBySlug: Readonly<Record<string, string>>;
+  readonly slugConflicts: readonly StudioSlugConflict[];
   readonly files: readonly SiteFile[];
   readonly coverSnap: CoverSnap;
 }
@@ -999,19 +1079,37 @@ export function bakeStaticSite(
   opts: { readonly preview?: boolean; readonly mediaUrls?: Readonly<Record<string, string>> } = {},
 ): BakedStaticSite {
   const preview = opts.preview === true;
-  const sortedArticles = [...studio.articles.filter((a) => a.enabled)].sort(
-    (a, b) => Number(b.pinned === true) - Number(a.pinned === true),
+  const resolvedAll = resolveStudioArticleSlugs(studio.articles);
+  const withResolved = studio.articles.map((article, idx) => ({
+    article,
+    resolved: resolvedAll[idx] ?? {
+      id: article.id,
+      baseSlug: articleBaseSlug(article),
+      slug: articleBaseSlug(article),
+    },
+  }));
+  const slugConflicts: StudioSlugConflict[] = [];
+  for (const { article, resolved } of withResolved) {
+    if (!preview && !article.enabled) continue;
+    if (resolved.slug !== resolved.baseSlug && resolved.conflictWithId !== undefined) {
+      slugConflicts.push({
+        id: article.id,
+        requestedSlug: resolved.baseSlug,
+        resolvedSlug: resolved.slug,
+        conflictWithId: resolved.conflictWithId,
+      });
+    }
+  }
+  const sortedEnabled = [...withResolved.filter((item) => item.article.enabled)].sort(
+    (a, b) => Number(b.article.pinned === true) - Number(a.article.pinned === true),
   );
-  const enabledArticles = sortedArticles.map((a, idx) => {
-    const slug = normalizeSlug(a.slug, `post-${idx + 1}`);
-    return {
-      ...a,
-      pinned: a.pinned === true,
-      slug,
-      href: `./${slug}/index.html`,
-      bodyHtml: a.html,
-    };
-  });
+  const enabledArticles = sortedEnabled.map(({ article, resolved }) => ({
+    ...article,
+    pinned: article.pinned === true,
+    slug: resolved.slug,
+    href: `./${resolved.slug}/index.html`,
+    bodyHtml: article.html,
+  }));
   const enabledCurations = [...studio.curations.filter((c) => c.enabled)]
     .sort((a, b) => Number(b.pinned === true) - Number(a.pinned === true))
     .map((c) => ({
@@ -1100,7 +1198,37 @@ export function bakeStaticSite(
     }
   }
 
-  const coverCid = (studio.externalHtml ? studio.mediaFiles["/cover.jpg"]?.hash : undefined) ?? studio.coverCid ?? studio.profile.avatarCid;
+  if (preview) {
+    for (const { article, resolved } of withResolved) {
+      if (article.enabled) continue;
+      const renderedDraft = Mustache.render(studio.postTemplate, {
+        profile: studio.profile,
+        article: {
+          ...article,
+          pinned: article.pinned === true,
+          slug: resolved.slug,
+          href: `./${resolved.slug}/index.html`,
+          bodyHtml: article.html,
+        },
+      });
+      articleHtmlBySlug[resolved.slug] = transformStaticPageHtml(
+        renderedDraft,
+        {},
+        {
+          preview: true,
+          subpage: true,
+          ...(opts.mediaUrls ? { mediaUrls: opts.mediaUrls } : {}),
+        },
+      );
+    }
+  }
+
+  const activeAvatarCid = studio.profile.avatarPath
+    ? (studio.mediaFiles[studio.profile.avatarPath]?.hash ?? studio.profile.avatarCid)
+    : studio.profile.avatarCid;
+  const fallbackCoverCid =
+    studio.coverCid && Object.values(studio.mediaFiles).some((f) => f.hash === studio.coverCid) ? studio.coverCid : undefined;
+  const coverCid = (studio.externalHtml ? studio.mediaFiles["/cover.jpg"]?.hash : undefined) ?? activeAvatarCid ?? fallbackCoverCid;
   const coverSnap: CoverSnap = {
     bg: studio.bg,
     ink: studio.ink,
@@ -1111,7 +1239,7 @@ export function bakeStaticSite(
     ...(coverCid ? { coverCid: coverCid.slice(0, 200) } : {}),
   };
 
-  return { homeHtml, articleHtmlBySlug, files, coverSnap };
+  return { homeHtml, articleHtmlBySlug, slugConflicts, files, coverSnap };
 }
 
 export function applyStudioTextEdit(

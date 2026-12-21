@@ -70,7 +70,7 @@ import type {
   Where,
 } from "./model.ts";
 import { type CardRecord, Cards, Curations, Featured, fileRef, Indexes, type IndexRecord, type PageRecord, Pages } from "./records.ts";
-import { linkedFiles, previewDocument, studioDependencies } from "./site-assets.ts";
+import { linkedFiles, previewDocument, publicStudioMedia, studioDependencies } from "./site-assets.ts";
 import {
   ALPHA,
   bytesOf,
@@ -99,12 +99,13 @@ import {
   UNDO_MAX,
 } from "./site-helpers.ts";
 import {
+  articleBaseSlug,
   bakeStaticSite,
   buildStudioAiMessages,
   defaultStudioDraft,
   type FOUNDATION_STYLES,
-  normalizeSlug,
   parseStudioAiResponse,
+  resolveStudioArticleSlugs,
   studioFrom,
   styleById,
   transformStaticPageHtml,
@@ -427,35 +428,50 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   const hydrateStudioFromRecords = (owner: Person): void => {
     if (studioKept) return;
     const card = owner.card?.body;
+    const head = headOf(owner);
+    const activeStatic = head && !head.body.off && head.body.kind === "static" ? head : undefined;
+    const activeFiles = activeStatic ? listedOf(activeStatic) : {};
     const name = card?.name?.trim() || handle() || studio.profile.name;
     const bio = card?.bio?.trim() || studio.profile.tagline;
     const cardAvatar = card?.avatar && "file" in card.avatar ? card.avatar.file : undefined;
+    const matchedAvatarPath = cardAvatar
+      ? Object.entries(activeFiles).find(([p, ref]) => !/\.html?$/i.test(p) && ref.hash === cardAvatar.hash)?.[0]
+      : undefined;
     const avatarPath =
-      studio.profile.avatarPath ??
+      matchedAvatarPath ??
       (cardAvatar
         ? `/media/avatar-${cardAvatar.hash.replace(/[^A-Za-z0-9_-]/g, "").slice(-16)}.${mediaExtForMime(cardAvatar.mime)}`
         : undefined);
     const storedArticles: StudioArticle[] = [];
-    for (const [pageKey, versions] of owner.pages) {
-      const latestPage = versions.at(-1);
-      if (!latestPage || latestPage.body.home) continue;
-      const body = latestPage.body;
-      storedArticles.push({
-        id: pageKey,
-        slug: normalizeSlug(body.slug ?? pageKey, pageKey),
-        date: body.date ?? new Date(latestPage.at).toISOString().slice(0, 10),
-        title: body.pageTitle || body.title || "未命名文章",
-        summary: body.summary ?? body.text.slice(0, 140),
-        html:
-          body.html ??
-          body.text
-            .split(/\n{2,}/)
-            .filter(Boolean)
-            .map((p) => `<p>${p.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</p>`)
-            .join(""),
-        enabled: true,
-        ...(body.pinned === true ? { pinned: true } : {}),
-      });
+    if (activeStatic) {
+      const bySlug = new Map<string, { readonly order: number; readonly at: number; readonly article: StudioArticle }>();
+      for (const [pageKey, versions] of owner.pages) {
+        const latestPage = versions.filter((v) => v.at <= activeStatic.at).at(-1);
+        if (!latestPage) continue;
+        const body = latestPage.body;
+        if (body.home || body.blocks !== undefined || typeof body.html !== "string") continue;
+        const slug = articleBaseSlug({ id: pageKey, slug: body.slug ?? "", title: body.pageTitle ?? body.title });
+        if (!Object.hasOwn(activeFiles, `/${slug}/index.html`)) continue;
+        const prev = bySlug.get(slug);
+        if (prev && prev.at > latestPage.at) continue;
+        bySlug.set(slug, {
+          order: typeof body.order === "number" ? body.order : Number.MAX_SAFE_INTEGER,
+          at: latestPage.at,
+          article: {
+            id: pageKey,
+            slug,
+            date: body.date ?? new Date(latestPage.at).toISOString().slice(0, 10),
+            title: body.pageTitle || body.title || "未命名文章",
+            summary: body.summary ?? body.text.slice(0, 140),
+            html: body.html,
+            enabled: true,
+            ...(body.pinned === true ? { pinned: true } : {}),
+          },
+        });
+      }
+      storedArticles.push(
+        ...[...bySlug.values()].sort((a, b) => a.order - b.order || a.article.id.localeCompare(b.article.id)).map((entry) => entry.article),
+      );
     }
     const storedCurations: StudioCuration[] = [...owner.curations.entries()].map(([cidKey, item]) => ({
       id: cidKey,
@@ -466,31 +482,33 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       ...(item.body.channelRef ? { channelRef: item.body.channelRef } : {}),
       items: item.body.items,
     }));
-    const nextArticles = storedArticles.length > 0 ? storedArticles : studio.articles;
-    const nextCurations = storedCurations.length > 0 ? storedCurations : studio.curations;
-    const nextMediaFiles =
-      cardAvatar && avatarPath && !studio.mediaFiles[avatarPath]
-        ? { ...studio.mediaFiles, [avatarPath]: { hash: cardAvatar.hash, mime: cardAvatar.mime, size: cardAvatar.size } }
-        : studio.mediaFiles;
+    const nextMediaFiles: Record<string, FileRef> = {};
+    for (const [path, ref] of Object.entries(activeFiles)) {
+      if (/\.html?$/i.test(path)) continue;
+      nextMediaFiles[path] = ref;
+    }
+    if (cardAvatar && avatarPath && !nextMediaFiles[avatarPath]) {
+      nextMediaFiles[avatarPath] = { hash: cardAvatar.hash, mime: cardAvatar.mime, size: cardAvatar.size };
+    }
+    const nextProfile = {
+      ...studio.profile,
+      name,
+      tagline: bio,
+      ...(avatarPath ? { avatarPath } : {}),
+      ...(cardAvatar ? { avatarCid: cardAvatar.hash, avatarMime: cardAvatar.mime, avatarSize: cardAvatar.size } : {}),
+    };
     if (
-      name !== studio.profile.name ||
-      bio !== studio.profile.tagline ||
-      avatarPath !== studio.profile.avatarPath ||
-      nextArticles !== studio.articles ||
-      nextCurations !== studio.curations
+      !same(nextProfile, studio.profile) ||
+      !same(nextMediaFiles, studio.mediaFiles) ||
+      !same(storedArticles, studio.articles) ||
+      !same(storedCurations, studio.curations)
     ) {
       studio = {
         ...studio,
-        profile: {
-          ...studio.profile,
-          name,
-          tagline: bio,
-          ...(avatarPath ? { avatarPath } : {}),
-          ...(cardAvatar ? { avatarCid: cardAvatar.hash, avatarMime: cardAvatar.mime, avatarSize: cardAvatar.size } : {}),
-        },
+        profile: nextProfile,
         mediaFiles: nextMediaFiles,
-        articles: nextArticles,
-        curations: nextCurations,
+        articles: storedArticles,
+        curations: storedCurations,
       };
     }
   };
@@ -836,7 +854,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     const s = space();
     return s ? { used: s.used, quota: s.quota, resident: s.resident } : null;
   };
-  const handle = (): string => (space() ? (space()?.name ?? "") : (read?.named ?? ""));
+  const handle = (): string => space()?.name || read?.named || "";
   const hosted = (): boolean => true;
   const canFeature = (): boolean => {
     const roles = ctx.city.now().roles;
@@ -1047,7 +1065,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       const storedStudio = studioFrom(studioSaved.find((d) => d.key === "studio")?.value);
       if (storedStudio && !studioKept) {
         studio = storedStudio;
-        studioKept = storedStudio.rev > 0;
+        studioKept = storedStudio.rev > 0 || storedStudio.pubRev !== null;
       }
       for (const { key, value } of localSaved) {
         if (key === "pref") pref = { ...pref, ...value };
@@ -1460,8 +1478,8 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
 
   const publishStudioSite = async (): Promise<PublishResult> => {
     if (publishing) return { status: "refused", reason: "busy" };
+    await waitForLocalRead();
     if (handle() === "") throw new Error(NO_NAME);
-    await loaded;
     await ensureStudioSlices();
     follow(reads.getSnapshot());
     publishing = true;
@@ -1470,27 +1488,41 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       const p = personOf(me());
       const baked = bakeStudio();
       const allFiles: { readonly path: string; readonly bytes: Uint8Array; readonly mime: string }[] = [];
+      const htmlPages: { readonly entryDir: string; readonly html: string }[] = [];
       let totalBytes = 0;
+      const dec = new TextDecoder();
       for (const f of baked.files) {
         const path = normalizeSitePath(f.path);
         if (!path) continue;
         totalBytes += f.bytes.byteLength;
         allFiles.push({ path, bytes: f.bytes, mime: mimeForFile(path, f.type) });
+        if (/\.html?$/i.test(path)) {
+          htmlPages.push({
+            entryDir: path.slice(0, path.lastIndexOf("/") + 1) || "/",
+            html: dec.decode(f.bytes),
+          });
+        }
       }
       const room = space();
       if (room && room.used + totalBytes > room.quota) {
         throw refusal("Not enough storage. This server gives you {mb} MB.", { mb: Math.floor(room.quota / MB) });
       }
-      const listed: Record<string, FileRef> = { ...studio.mediaFiles };
+      const publicMedia = await publicStudioMedia(studio, htmlPages, (cid) => files.read(cid));
+      const listed: Record<string, FileRef> = { ...publicMedia };
       for (const f of allFiles) {
         const keptRef = remember(await files.keep(f.bytes, f.mime));
         listed[f.path] = keptRef;
       }
       const city = ctx.city.now().did;
+      const resolvedSlugs = resolveStudioArticleSlugs(studio.articles);
+      const activeStudioPageKeys = new Set<string>();
       try {
         for (const [idx, art] of studio.articles.entries()) {
           if (!art.enabled) continue;
-          const pageKey = /^[A-Za-z0-9._:~-]{1,64}$/.test(art.id) ? art.id : `art-${idx + 1}`;
+          const baseKey = /^[A-Za-z0-9._:~-]{1,64}$/.test(art.id) ? art.id : `art-${idx + 1}`;
+          const pageKey = activeStudioPageKeys.has(baseKey) ? `${baseKey.slice(0, 56)}-${idx + 1}` : baseKey;
+          activeStudioPageKeys.add(pageKey);
+          const resolvedSlug = resolvedSlugs[idx]?.slug ?? articleBaseSlug(art);
           await Pages.put(ctx.store, {
             key: pageKey,
             to: city,
@@ -1499,13 +1531,20 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
               pageTitle: art.title.slice(0, 200),
               text: stripTagsToPlain(art.html).slice(0, 20_000),
               order: idx + 1,
-              slug: normalizeSlug(art.slug, `post-${idx + 1}`),
+              slug: resolvedSlug,
               summary: art.summary.slice(0, 400),
               html: art.html.slice(0, 80_000),
               date: art.date.slice(0, 32),
               ...(art.pinned === true ? { pinned: true } : {}),
             },
           });
+        }
+        const nativePageKeys = new Set(lastOf(p, "garden")?.body.pages ?? []);
+        const existingPages = await Pages.list(ctx.store, { to: city, by: me() });
+        for (const existing of existingPages) {
+          if (activeStudioPageKeys.has(existing.key) || nativePageKeys.has(existing.key)) continue;
+          if (existing.body.home || existing.body.blocks !== undefined || existing.body.html === undefined) continue;
+          await Pages.remove(ctx.store, { key: existing.key, to: city });
         }
         for (const [idx, cur] of studio.curations.entries()) {
           const curKey = /^[A-Za-z0-9._:~-]{1,64}$/.test(cur.id) ? cur.id : `cur-${idx + 1}`;
@@ -1535,14 +1574,15 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
           },
         });
         const baseCard = cardBody(studio.profile.name, studio.profile.tagline);
-        const avatarCid = studio.profile.avatarCid;
+        const avatarRef = studio.profile.avatarPath ? studio.mediaFiles[studio.profile.avatarPath] : undefined;
+        const avatarCid = avatarRef?.hash ?? studio.profile.avatarCid;
         const avatarBlob = avatarCid ? blobs.get(avatarCid) : undefined;
         const nextAvatar: CardRecord["avatar"] = avatarCid
           ? {
               file: {
                 hash: avatarCid,
-                mime: studio.profile.avatarMime ?? "image/png",
-                size: studio.profile.avatarSize ?? 0,
+                mime: avatarRef?.mime ?? studio.profile.avatarMime ?? "image/png",
+                size: avatarRef?.size ?? studio.profile.avatarSize ?? 0,
                 ...(avatarBlob ? { blob: avatarBlob } : {}),
               },
             }
@@ -2148,6 +2188,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     },
 
     async openStudio() {
+      await waitForLocalRead();
       await ensureStudioSlices();
       follow(reads.getSnapshot());
       await hydrateStudioMediaUrls();

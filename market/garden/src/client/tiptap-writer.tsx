@@ -22,7 +22,6 @@ import {
 } from "lucide-react";
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { StudioArticle } from "../model.ts";
-import { normalizeSlug } from "../static-baker.ts";
 import { contactHref } from "./lib/blocks.ts";
 import type { T } from "./store.ts";
 
@@ -74,6 +73,9 @@ function fromEditorHtml(html: string, mediaUrls: Readonly<Record<string, string>
 
 interface TiptapWriterProps {
   readonly article: StudioArticle;
+  readonly resolvedSlug: string;
+  readonly requestedSlug?: string;
+  readonly slugConflict?: boolean;
   readonly handle: string;
   readonly bg: string;
   readonly ink: string;
@@ -92,6 +94,9 @@ interface TiptapWriterProps {
 
 export function TiptapArticleWriter({
   article,
+  resolvedSlug,
+  requestedSlug,
+  slugConflict = false,
   handle,
   bg,
   ink,
@@ -169,8 +174,8 @@ export function TiptapArticleWriter({
       .run();
   };
 
-  const slug = normalizeSlug(article.slug, "post");
-  const friendlyAddr = handle ? `/@${handle}/${slug}` : `/${slug}`;
+  const friendlyAddr = handle ? `/@${handle}/${resolvedSlug}` : `/${resolvedSlug}`;
+  const slugTakenText = t("This name is taken.", { $ctx: "Garden name (URL /@name): already taken by someone else" });
   const paletteStyle = {
     "--gs-paper-bg": bg,
     "--gs-paper-ink": ink,
@@ -340,6 +345,11 @@ export function TiptapArticleWriter({
               </>
             ) : null}
             <span className="gs-writer-addr">{friendlyAddr}</span>
+            {slugConflict ? (
+              <span className="gs-pill-muted" role="status" data-slug-conflict={resolvedSlug}>
+                {requestedSlug && requestedSlug !== resolvedSlug ? `${slugTakenText} → /${resolvedSlug}` : slugTakenText}
+              </span>
+            ) : null}
             {!closed ? (
               editingSlug ? (
                 <input

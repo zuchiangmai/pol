@@ -758,6 +758,20 @@ test("AI static studio drafts offline, folds hosted events, supports immer undo/
   const media = await model.keepStudioMedia(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), "image/png");
   expect(media.path).toMatch(/^\/media\/.+\.png$/);
   expect(gardenNow(model).studioMediaUrls[media.path]).toContain("data:image/png;base64,");
+  await model.changeStudio((s) => ({
+    ...s,
+    articles: [
+      {
+        id: "art-field",
+        slug: "field-notes",
+        date: "2026-12-03",
+        title: "田野笔记",
+        summary: "",
+        html: `<p><img src="${media.path}"></p>`,
+        enabled: true,
+      },
+    ],
+  }));
 
   const res = await model.publishStudioSite();
   expect(res).toEqual({ status: "done" });
@@ -769,7 +783,7 @@ test("AI static studio drafts offline, folds hosted events, supports immer undo/
     coverSnap: { bg: "#182734", headline: "林清禾" },
   });
   const files = (index?.body?.files ?? {}) as Record<string, unknown>;
-  expect(Object.keys(files).sort()).toEqual(["/first-note/index.html", "/index.html", media.path].sort());
+  expect(Object.keys(files).sort()).toEqual(["/field-notes/index.html", "/index.html", media.path].sort());
   expect(device.records("site/page")).toHaveLength(1);
   expect(device.records("site/curation")).toHaveLength(1);
 });
@@ -1004,4 +1018,142 @@ test("a coordinator's garden/revoke removes a guest's card, exhibit, and handle 
   await settle();
   expect(gardenNow(model).exhibits).toHaveLength(0);
   expect(await model.open("lye")).toEqual({ owner: undefined, site: null });
+});
+
+test("two-device replay never resurrects draft-reverted or deleted legacy Studio articles while preserving live articles and their media, and ignores classic garden pages", async () => {
+  const AUTHOR = "did:zu:ada";
+  const deviceA = start(garden, { me: AUTHOR, residents: [AUTHOR] });
+  const modelA = await modelOf(deviceA);
+  await named(deviceA, "ada");
+
+  await writeHome(modelA, "经典块级主页。");
+  expect(await modelA.publish()).toEqual({ status: "done" });
+  const nativePageKeys = deviceA
+    .records("site/page")
+    .map((r) => r.header.key)
+    .sort();
+  expect(nativePageKeys.length).toBeGreaterThanOrEqual(2);
+
+  const deviceClassicCheck = start(garden, { me: AUTHOR, residents: [AUTHOR] });
+  for (const rec of await deviceA.ctx.store.query({ all: true })) {
+    if (rec.body !== undefined) {
+      deviceClassicCheck.seed(rec.header.by, {
+        type: rec.header.type,
+        key: rec.header.key,
+        to: rec.header.to ?? CITY,
+        at: Number(rec.header.at),
+        body: rec.body,
+      });
+    }
+  }
+  const classicModel = await modelOf(deviceClassicCheck);
+  await classicModel.openStudio();
+  await settle();
+  expect(classicModel.sources.studio.getSnapshot().articles).toEqual([]);
+  deviceClassicCheck.dispose();
+
+  deviceA.tick(10_000);
+  const keepImg = await modelA.keepStudioMedia(new Uint8Array([137, 80, 78, 71, 1]), "image/png");
+  const draftImg = await modelA.keepStudioMedia(new Uint8Array([137, 80, 78, 71, 2]), "image/png");
+  const delImg = await modelA.keepStudioMedia(new Uint8Array([137, 80, 78, 71, 3]), "image/png");
+
+  await modelA.changeStudio((s) => ({
+    ...s,
+    profile: { ...s.profile, name: "阿达出版站", tagline: "独立随笔" },
+    articles: [
+      {
+        id: "art-keep",
+        slug: "still-live",
+        date: "2026-12-01",
+        title: "Still Live Essay",
+        summary: "Remains published",
+        html: `<p>Keep body</p><img src="${keepImg.path}">`,
+        enabled: true,
+      },
+      {
+        id: "art-draft",
+        slug: "reverted-draft",
+        date: "2026-12-02",
+        title: "Reverted Draft Essay",
+        summary: "Turned back into draft",
+        html: `<p>Draft body</p><img src="${draftImg.path}">`,
+        enabled: true,
+      },
+      {
+        id: "art-del",
+        slug: "deleted-essay",
+        date: "2026-12-03",
+        title: "Deleted Essay",
+        summary: "Removed completely",
+        html: `<p>Deleted body</p><img src="${delImg.path}">`,
+        enabled: true,
+      },
+    ],
+  }));
+  expect(await modelA.publishStudioSite()).toEqual({ status: "done" });
+
+  deviceA.tick(10_000);
+  await modelA.changeStudio((s) => ({
+    ...s,
+    articles: s.articles.filter((a) => a.id !== "art-del").map((a) => (a.id === "art-draft" ? { ...a, enabled: false } : a)),
+  }));
+  expect(await modelA.publishStudioSite()).toEqual({ status: "done" });
+
+  const filesAfterA = Object.keys((deviceA.records("site/index")[0]?.body?.files ?? {}) as Record<string, unknown>).sort();
+  expect(filesAfterA).toEqual(["/index.html", "/still-live/index.html", keepImg.path].sort());
+  const pageKeysAfterA = deviceA.records("site/page").map((r) => r.header.key);
+  expect(pageKeysAfterA).toContain("art-keep");
+  expect(pageKeysAfterA).not.toContain("art-draft");
+  expect(pageKeysAfterA).not.toContain("art-del");
+  for (const nativeKey of nativePageKeys) {
+    expect(pageKeysAfterA).toContain(nativeKey);
+  }
+
+  for (const queryAll of [false, true]) {
+    const deviceB = start(garden, { me: AUTHOR, residents: [AUTHOR] });
+    const replayed = await deviceA.ctx.store.query(queryAll ? { all: true } : {});
+    for (const rec of replayed) {
+      if (rec.body !== undefined) {
+        deviceB.seed(rec.header.by, {
+          type: rec.header.type,
+          key: rec.header.key,
+          to: rec.header.to ?? CITY,
+          at: Number(rec.header.at),
+          body: rec.body,
+        });
+      }
+    }
+    const modelB = await modelOf(deviceB);
+    await modelB.openStudio();
+    await settle();
+
+    expect(modelB.sources.studio.getSnapshot().articles.map((a) => ({ id: a.id, slug: a.slug, enabled: a.enabled }))).toEqual([
+      { id: "art-keep", slug: "still-live", enabled: true },
+    ]);
+
+    expect(await modelB.publishStudioSite()).toEqual({ status: "done" });
+    const indexB = deviceB.records("site/index")[0]?.body as {
+      readonly files: Readonly<Record<string, { readonly hash: string; readonly blob?: unknown }>>;
+    };
+    expect(Object.keys(indexB.files).sort()).toEqual(["/index.html", "/still-live/index.html", keepImg.path].sort());
+    expect(indexB.files[keepImg.path]?.hash).toBe(keepImg.cid);
+    expect(indexB.files[keepImg.path]?.blob).toBeDefined();
+
+    const homeRefB = indexB.files["/index.html"];
+    const homeBytesB = homeRefB ? deviceB.files.get(homeRefB.hash)?.bytes : undefined;
+    const homeHtmlB = new TextDecoder().decode(homeBytesB);
+    expect(homeHtmlB).toContain("Still Live Essay");
+    expect(homeHtmlB).toContain("./still-live/index.html");
+    expect(homeHtmlB).not.toContain("Reverted Draft Essay");
+    expect(homeHtmlB).not.toContain("reverted-draft");
+    expect(homeHtmlB).not.toContain("Deleted Essay");
+    expect(homeHtmlB).not.toContain("deleted-essay");
+
+    const pageKeysB = deviceB.records("site/page").map((r) => r.header.key);
+    expect(pageKeysB).toContain("art-keep");
+    expect(pageKeysB).not.toContain("art-draft");
+    expect(pageKeysB).not.toContain("art-del");
+    deviceB.dispose();
+  }
+  deviceA.dispose();
 });

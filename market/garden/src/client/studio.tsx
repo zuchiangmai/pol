@@ -31,7 +31,14 @@ import {
 } from "lucide-react";
 import { type CSSProperties, type DragEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { StudioArticle, StudioCuration, StudioCurationItem } from "../model.ts";
-import { applyStudioTextEdit, bakeStaticSite, FOUNDATION_STYLES, normalizeSlug } from "../static-baker.ts";
+import {
+  applyStudioTextEdit,
+  bakeStaticSite,
+  createStudioArticleDraft,
+  FOUNDATION_STYLES,
+  type ResolvedArticleSlug,
+  resolveStudioArticleSlugs,
+} from "../static-baker.ts";
 import { cleanCardLinks } from "./lib/blocks.ts";
 import { type PromptTool, promptLaunch, promptTool, uploadPrompt } from "./lib/prompt.ts";
 import { writeZip } from "./lib/zip.ts";
@@ -224,6 +231,15 @@ export function Studio({
     });
   }, [face, setActiveArticleId, uiActions, t, toast]);
 
+  const resolvedArticleSlugs = useMemo(() => resolveStudioArticleSlugs(studio.articles), [studio.articles]);
+  const slugByArticleId = useMemo(() => {
+    const map = new Map<string, ResolvedArticleSlug>();
+    for (const entry of resolvedArticleSlugs) {
+      if (!map.has(entry.id)) map.set(entry.id, entry);
+    }
+    return map;
+  }, [resolvedArticleSlugs]);
+
   const sortedArticles = useMemo(
     () => [...studio.articles].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))),
     [studio.articles],
@@ -234,26 +250,25 @@ export function Studio({
     [studio.articles, activeArticleId],
   );
 
+  const activeSlugInfo = activeArticle ? slugByArticleId.get(activeArticle.id) : undefined;
+
   const activeArticlePreviewHtml = useMemo(() => {
-    if (!activeArticle) return "";
-    const slug = normalizeSlug(activeArticle.slug, "post");
-    return bakedPreview.articleHtmlBySlug[slug] ?? bakedPreview.homeHtml;
-  }, [activeArticle, bakedPreview]);
+    if (!activeArticle || !activeSlugInfo) return "";
+    return bakedPreview.articleHtmlBySlug[activeSlugInfo.slug] ?? bakedPreview.homeHtml;
+  }, [activeArticle, activeSlugInfo, bakedPreview]);
+
+  const slugTakenText = t("This name is taken.", { $ctx: "Garden name (URL /@name): already taken by someone else" });
 
   const addNewArticle = (): void => {
     if (closed) return;
-    const id = `art-${Date.now().toString(36)}`;
-    const nextIdx = studio.articles.length + 1;
-    const today = new Date().toISOString().slice(0, 10);
-    const created: StudioArticle = {
-      id,
-      slug: `article-${nextIdx}`,
-      date: today,
-      title: "",
-      summary: "",
-      html: "<p></p>",
-      enabled: true,
-    };
+    const now = Date.now();
+    let id = `art-${now.toString(36)}`;
+    let suffix = 2;
+    while (studio.articles.some((a) => a.id === id)) {
+      id = `art-${now.toString(36)}-${suffix}`;
+      suffix += 1;
+    }
+    const created = createStudioArticleDraft({ id, now });
     void face.changeStudio((cur) => ({ ...cur, articles: [created, ...cur.articles] }), `new-art:${id}`);
     setTabTouched(true);
     uiActions.setStudioTab("write");
@@ -935,25 +950,34 @@ export function Studio({
                     <span className="gs-sec-hint">{t("No articles yet. Anything you write appears on your garden home.")}</span>
                   ) : (
                     <div className="gs-compact-list">
-                      {sortedArticles.slice(0, 4).map((art) => (
-                        <button
-                          key={art.id}
-                          type="button"
-                          className="gs-compact-row"
-                          onClick={() => {
-                            setTabTouched(true);
-                            uiActions.setStudioTab("write");
-                            setActiveArticleId(art.id);
-                            setDrawerOpen(false);
-                          }}
-                        >
-                          <span className="gs-compact-title">{art.title.trim() || t("Untitled draft")}</span>
-                          <span className="gs-compact-badges">
-                            {art.pinned ? <span className="gs-pill-tag">{t("Featured")}</span> : null}
-                            {!art.enabled ? <span className="gs-pill-muted">{t("Draft")}</span> : null}
-                          </span>
-                        </button>
-                      ))}
+                      {sortedArticles.slice(0, 4).map((art) => {
+                        const slugInfo = slugByArticleId.get(art.id);
+                        const hasConflict = slugInfo?.conflictWithId !== undefined;
+                        return (
+                          <button
+                            key={art.id}
+                            type="button"
+                            className="gs-compact-row"
+                            onClick={() => {
+                              setTabTouched(true);
+                              uiActions.setStudioTab("write");
+                              setActiveArticleId(art.id);
+                              setDrawerOpen(false);
+                            }}
+                          >
+                            <span className="gs-compact-title">{art.title.trim() || t("Untitled draft")}</span>
+                            <span className="gs-compact-badges">
+                              {hasConflict && slugInfo ? (
+                                <span className="gs-pill-muted" role="status" data-slug-conflict={slugInfo.slug}>
+                                  {slugInfo.slug !== slugInfo.baseSlug ? `${slugTakenText} → /${slugInfo.slug}` : slugTakenText}
+                                </span>
+                              ) : null}
+                              {art.pinned ? <span className="gs-pill-tag">{t("Featured")}</span> : null}
+                              {!art.enabled ? <span className="gs-pill-muted">{t("Draft")}</span> : null}
+                            </span>
+                          </button>
+                        );
+                      })}
                       {sortedArticles.length > 4 ? (
                         <button type="button" className="gs-link-more" onClick={() => selectTab("write")}>
                           {t("View all {n} articles", { n: sortedArticles.length })}
@@ -1221,11 +1245,18 @@ export function Studio({
 
                 {sortedArticles.map((art) => {
                   const isOpen = activeArticleId === art.id;
+                  const slugInfo = slugByArticleId.get(art.id);
+                  const hasConflict = slugInfo?.conflictWithId !== undefined;
                   return (
                     <div key={art.id} className={`gs-mod-card gs-art-card${art.enabled ? "" : " off"}${isOpen ? " active" : ""}`}>
                       <div className="gs-mod-top">
                         <span className="gs-mod-tag">{art.date}</span>
                         <div className="gs-chip-row">
+                          {hasConflict && slugInfo ? (
+                            <span className="gs-pill-muted" role="status" data-slug-conflict={slugInfo.slug}>
+                              {slugInfo.slug !== slugInfo.baseSlug ? `${slugTakenText} → /${slugInfo.slug}` : slugTakenText}
+                            </span>
+                          ) : null}
                           {!closed ? (
                             <>
                               <button
@@ -1528,6 +1559,9 @@ export function Studio({
                 <TiptapArticleWriter
                   key={activeArticle.id}
                   article={activeArticle}
+                  resolvedSlug={activeSlugInfo?.slug ?? activeArticle.id}
+                  requestedSlug={activeSlugInfo?.baseSlug ?? ""}
+                  slugConflict={activeSlugInfo?.conflictWithId !== undefined}
                   handle={g.handle}
                   bg={studio.bg}
                   ink={studio.ink}
