@@ -3,7 +3,7 @@ name: press
 description: Route illustrated Recaps and original Articles to the appropriate reporting, writing, editing, verification or translation skills. Leave ordinary questions, searches and formatting-only requests alone.
 license: MIT
 metadata:
-  version: "0.15.0-preview.4"
+  version: "0.15.0-preview.5"
 ---
 
 # Press

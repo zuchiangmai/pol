@@ -5,9 +5,9 @@ description: Check the finished article against the underlying evidence and deli
 
 # Verify the actual edition
 
-Check the exact title, optional subtitle, lead, final prose, images and captions together. Does the article deliver the title's promise? Does a reader who missed the talk understand the source, the observation and what remains uncertain? If the title implies a finding nobody measured, narrow it.
+Read the title and each heading in isolation. Find the evidence for the claim a reader would infer from that line alone. A qualification buried in the prose cannot repair a misleading heading. Check the subtitle, lead, final prose, images and captions against the source too. Keep claims about your own reporting out of the article unless verified and relevant.
 
-Match every consequential number, name, quote and claim to the correct person, passage or page. Check final corrections, denominators, ranges and population. Label examples as examples. Never merge separate attempts or attribute a conclusion to a speaker who never made it. Check after edits too.
+Trace each comparison back to its observations. What was measured, on whom, in which trial? A reference value cannot stand in for a first measurement. Check scale marks against differences, proposed conditions against actual ones, and every cutoff or recommendation against its source and population. Remove unsupported advice. Verify names, quotations, denominators, ranges and final corrections. Recheck edits.
 
 Use original media only. Match the picture and claim, provide localized alt text, and leave room photos uncaptioned. For illustrated Recaps and Articles run `python3 scripts/check.py --mode recap --article <draft.md>` or the corresponding article mode from the Press root. Use the real final document with its figures. The host checks its delivery schema separately.
 
