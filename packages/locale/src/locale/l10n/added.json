@@ -7748,55 +7748,16 @@
       "s": "Check your weight before you start"
     },
     {
-      "s": "Used to estimate your VO2 max from the ride."
-    },
-    {
       "s": "Saved to your Personal Details, where you can change them."
     },
     {
       "s": "Save and Continue"
     },
     {
-      "s": "Add your birth month to see an estimate."
-    },
-    {
-      "s": "This estimate is only for people aged 18 and over."
-    },
-    {
-      "s": "This ride has no heart rate, so there is no estimate."
-    },
-    {
-      "s": "Your heart rate stayed too low on this ride for an estimate."
-    },
-    {
-      "s": "Your heart rate stayed too high on this ride for an estimate."
-    },
-    {
-      "s": "This ride’s power and heart rate don’t give a usable estimate."
-    },
-    {
-      "s": "Power or heart rate didn’t stay steady long enough for an estimate."
-    },
-    {
       "s": "Next time, after a warm-up, hold a steady, comfortable pace for at least 5 minutes."
     },
     {
       "s": "Next time, if you feel well, ride a little harder and hold it for at least 5 minutes."
-    },
-    {
-      "s": "Next time, if you feel well, hold an easy pace and then a moderate one for at least 5 minutes each."
-    },
-    {
-      "s": "This is an estimate, not a diagnosis. It’s usually within 10–15% of a lab test, and sometimes more than 20% off."
-    },
-    {
-      "s": "This is an estimate, not a diagnosis. It’s usually within 10–15% of a lab test, and sometimes more than 20% off. Medicines that slow the heart, such as beta blockers, make it inaccurate."
-    },
-    {
-      "s": "You take blood pressure medicine. Some of these medicines slow the heart, which makes this estimate inaccurate."
-    },
-    {
-      "s": "VO2 max estimate"
     },
     {
       "s": "Rough estimate"
@@ -7812,9 +7773,6 @@
     },
     {
       "s": "Resting heart rate, 30-day average"
-    },
-    {
-      "s": "A resting heart rate from a watch or ring makes this estimate more reliable."
     },
     {
       "s": "Open Personal Details"
@@ -7844,37 +7802,7 @@
       "s": "Estimating from one steady stage"
     },
     {
-      "s": "Without a resting heart rate, an estimate needs two clearly different effort levels, and this ride didn’t have them."
-    },
-    {
-      "s": "There’s no weight from within 90 days of this ride, so there is no estimate."
-    },
-    {
-      "s": "Pregnancy raises heart rate, which makes this estimate inaccurate."
-    },
-    {
       "s": "In studies these readings are linked with heart health, but they aren’t used in the risk estimate. Watch estimates of VO2 max can be far off for one person."
-    },
-    {
-      "s": "Hold a steady pace for 3 minutes to get an estimate."
-    },
-    {
-      "s": "Ease off a little and hold a steady pace for 3 minutes."
-    },
-    {
-      "s": "Keep riding at a comfortable pace."
-    },
-    {
-      "s": "If you feel well, ride a little harder and hold it for 3 minutes."
-    },
-    {
-      "s": "If you feel well, hold an easy pace and then a moderate one, 3 minutes each."
-    },
-    {
-      "s": "Warm up at an easy pace. The estimate starts in {time}."
-    },
-    {
-      "s": "VO2 max estimate so far"
     },
     {
       "s": "It updates as you ride. The ride report gives the final value."
@@ -7922,9 +7850,6 @@
       "s": "Averages. Point at or touch the chart to see a moment."
     },
     {
-      "s": "Estimate, for reference only"
-    },
-    {
       "s": "Someone else is using this bike. Try again when it’s free."
     },
     {
@@ -7956,6 +7881,108 @@
     },
     {
       "s": "Staff moved your stay to {next}."
+    },
+    {
+      "s": "Estimating without a resting heart rate"
+    },
+    {
+      "s": "Steady riding"
+    },
+    {
+      "s": "Target heart rate {lo}–{hi} /min"
+    },
+    {
+      "s": "Almost there. Waiting for your heart rate to settle."
+    },
+    {
+      "s": "Heart rate {hr}. Add power until it reaches {lo}, then hold that pace."
+    },
+    {
+      "s": "Heart rate {hr} is above {hi}. Ease off a little, then hold that pace."
+    },
+    {
+      "s": "Warm up at an easy pace for {time}, then hold one steady pace for 3 minutes."
+    },
+    {
+      "s": "Keep power at {lo}–{hi} W"
+    },
+    {
+      "s": "Going outside the power range starts the count again."
+    },
+    {
+      "s": "There’s no resting heart rate from the last 30 days, so the result will be less precise. The ride is still about 4 minutes. Syncing a watch or ring that measures resting heart rate makes it more accurate."
+    },
+    {
+      "s": "Hold this pace for {time} more to get your result."
+    },
+    {
+      "s": "Keep riding at a comfortable pace. A result needs at least 50 W."
+    },
+    {
+      "s": "Pedal a little harder. A result needs at least 50 W."
+    },
+    {
+      "s": "Heart rate {hr}. It needs to reach {lo} for a result. Only ride harder if you feel well."
+    },
+    {
+      "s": "VO2 max, this ride"
+    },
+    {
+      "s": "VO2 max"
+    },
+    {
+      "s": "Ride {time} more for your result."
+    },
+    {
+      "s": "Getting your result ready…"
+    },
+    {
+      "s": "For reference only"
+    },
+    {
+      "s": "Lower precision"
+    },
+    {
+      "s": "Add your birth month to see your result."
+    },
+    {
+      "s": "There’s no weight from within 90 days of this ride, so there is no result."
+    },
+    {
+      "s": "This test is only for people aged 18 and over."
+    },
+    {
+      "s": "This ride has no heart rate, so there is no result."
+    },
+    {
+      "s": "Your heart rate stayed too low on this ride for a result."
+    },
+    {
+      "s": "Your heart rate stayed too high on this ride for a result."
+    },
+    {
+      "s": "This ride’s power and heart rate don’t give a usable result."
+    },
+    {
+      "s": "Power or heart rate didn’t stay steady long enough for a result."
+    },
+    {
+      "s": "You take blood pressure medicine. Some of these medicines slow the heart, which makes this result inaccurate."
+    },
+    {
+      "s": "Pregnancy raises heart rate, which makes this result inaccurate."
+    },
+    {
+      "s": "A resting heart rate from a watch or ring makes this result more reliable."
+    },
+    {
+      "s": "Used to work out your VO2 max from the ride."
+    },
+    {
+      "s": "Compared with a lab test, this result is usually within 10–15%, and sometimes more than 20% off. Medicines that slow the heart, such as beta blockers, make it inaccurate."
+    },
+    {
+      "s": "Compared with a lab test, this result is usually within 10–15%, and sometimes more than 20% off."
     }
   ],
   "hall": [

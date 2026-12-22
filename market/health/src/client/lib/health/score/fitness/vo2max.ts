@@ -19,11 +19,11 @@ export interface FitRide {
   fitness: RideFitness;
 }
 
-export type Vo2Why = "birth" | "young" | "hr" | "weight" | "steady" | "easy" | "hard" | "vary" | "odd";
+export type Vo2Why = "birth" | "young" | "hr" | "weight" | "steady" | "easy" | "hard" | "odd";
 
 interface Vo2Estimate {
   value: number;
-  method: "reserve" | "levels";
+  method: "reserve" | "max";
   rough: boolean;
   hrMax: number;
   seen: boolean;
@@ -35,11 +35,10 @@ interface Vo2Estimate {
 export type Vo2Result = ({ ok: true } & Vo2Estimate) | { ok: false; why: Vo2Why };
 
 const DAY = 86_400_000;
-const BLOCK_S = 180;
+export const BLOCK_S = 180;
 const BIN_S = 30;
 const SLIDE_S = 5;
-const STEP_S = 15;
-const WARM_S = 180;
+export const WARM_S = 60;
 const EARLY_S = 1800;
 const PEAK_S = 30;
 const FULL = 0.9;
@@ -67,17 +66,58 @@ function grid(points: readonly Point[], start: number, seconds: number, least: n
 const held = (xs: readonly (number | null)[], from: number, to: number): number[] =>
   xs.slice(from, to).filter((v): v is number => v !== null);
 
-function blockAt(power: readonly (number | null)[], hr: readonly (number | null)[], s: number): Omit<Effort, "late"> | null {
-  const end = s + BLOCK_S;
+const roomOf = (level: number): number => Math.max(15, level * 0.12);
+
+function steadyPower(power: readonly (number | null)[], s: number, end: number): number | null {
   const watts = held(power, s, end);
-  if (watts.length < BLOCK_S * FULL || held(hr, s, end).length < BLOCK_S * FULL) return null;
+  if (watts.length < (end - s) * FULL) return null;
   const level = mean(watts);
   if (level < MIN_W) return null;
-  const room = Math.max(10, level * 0.1);
   for (let b = s; b + BIN_S <= end; b += SLIDE_S) {
     const bin = held(power, b, b + BIN_S);
-    if (!bin.length || Math.abs(mean(bin) - level) > room) return null;
+    if (!bin.length || Math.abs(mean(bin) - level) > roomOf(level)) return null;
   }
+  return level;
+}
+
+export interface Steady {
+  seconds: number;
+  watts: number | null;
+  room: number | null;
+  low: boolean;
+  hr: number | null;
+}
+
+const HR_GONE_S = 15;
+
+export function steadyNow(power: readonly Point[], hr: readonly Point[], start: number, end: number): Steady {
+  const seconds = Math.max(0, Math.ceil((end - start) / 1000));
+  const p = grid(power, start, seconds, 0);
+  const h = grid(hr, start, seconds, 30);
+  const recent = held(p, Math.max(0, seconds - BIN_S), seconds);
+  const hrNow = held(h, Math.max(0, seconds - HR_GONE_S), seconds);
+  let best = 0;
+  let level: number | null = recent.length ? mean(recent) : null;
+  for (let k = BIN_S; k <= BLOCK_S && seconds - k >= WARM_S; k += SLIDE_S) {
+    const w = steadyPower(p, seconds - k, seconds);
+    if (w === null) continue;
+    best = k;
+    level = w;
+  }
+  return {
+    seconds: best,
+    watts: level === null ? null : Math.round(level),
+    room: level === null ? null : Math.round(roomOf(level)),
+    low: recent.length > 0 && mean(recent) < MIN_W,
+    hr: hrNow.length ? Math.round(mean(hrNow)) : null,
+  };
+}
+
+function blockAt(power: readonly (number | null)[], hr: readonly (number | null)[], s: number): Omit<Effort, "late"> | null {
+  const end = s + BLOCK_S;
+  if (held(hr, s, end).length < BLOCK_S * FULL) return null;
+  const level = steadyPower(power, s, end);
+  if (level === null) return null;
   const before = held(hr, end - 120, end - 60);
   const last = held(hr, end - 60, end);
   if (!before.length || !last.length || Math.abs(mean(last) - mean(before)) > SETTLED_BPM) return null;
@@ -92,7 +132,7 @@ export function effortsOf(power: readonly Point[], hr: readonly Point[], start: 
   for (let s = WARM_S; s + BLOCK_S <= seconds; ) {
     const e = blockAt(p, h, s);
     if (e) out.push({ ...e, late: s + BLOCK_S > EARLY_S });
-    s += e ? BLOCK_S : STEP_S;
+    s += e ? BLOCK_S : SLIDE_S;
   }
   return out;
 }
@@ -133,21 +173,28 @@ function byReserve(efforts: readonly Effort[], kg: number, rest: number, hrMax: 
   };
 }
 
-function byLevels(efforts: readonly Effort[], kg: number, hrMax: number): Found {
-  const line = (used: readonly Effort[]): number | null => {
-    const range = (xs: number[]) => Math.max(...xs) - Math.min(...xs);
-    const hrs = used.map((e) => e.hr);
-    if (used.length < 2 || range(used.map((e) => e.power)) < 30 || range(hrs) < 25 || Math.max(...hrs) < 0.7 * hrMax) return null;
-    const xs = used.map((e) => oxygen(e.power, kg));
-    const mx = mean(xs);
-    const my = mean(hrs);
-    const slope = xs.reduce((a, x, i) => a + (x - mx) * ((hrs[i] as number) - my), 0) / xs.reduce((a, x) => a + (x - mx) ** 2, 0);
-    if (!(slope > 0)) return null;
-    if (used.length > 2 && xs.some((x, i) => Math.abs((hrs[i] as number) - (my + slope * (x - mx))) > 5)) return null;
-    return mx + (hrMax - my) / slope;
-  };
-  const value = line(efforts.filter((e) => !e.late)) ?? line(efforts);
-  return value === null ? "vary" : { value, rough: true };
+function byMax(efforts: readonly Effort[], kg: number, hrMax: number): Found {
+  const shares = efforts.map((e) => ({ ...e, share: (e.hr / hrMax - 0.37182) / 0.6463 }));
+  const fit = shares.filter((e) => e.share >= 0.5 && e.share <= 0.85);
+  if (!fit.length) return shares.every((e) => e.share > 0.85) ? "hard" : "easy";
+  const early = fit.filter((e) => !e.late);
+  const used = early.length ? early : fit;
+  return { value: median(used.map((e) => oxygen(e.power, kg) / e.share)), rough: true };
+}
+
+export interface HrZone {
+  lo: number;
+  hi: number;
+}
+
+const restOf = (rest: number | null, hrMax: number): number | null => (rest !== null && rest >= 30 && rest <= hrMax - 40 ? rest : null);
+
+export function zoneOf(ride: FitRide, rides: readonly FitRide[], age: number | null): HrZone | null {
+  if (age === null || age < ADULT) return null;
+  const { hrMax } = maxHrOf(ride, rides, age);
+  const rest = restOf(ride.fitness.rest, hrMax);
+  const at = (share: number) => Math.round(rest === null ? hrMax * (0.37182 + 0.6463 * share) : rest + share * (hrMax - rest));
+  return { lo: at(0.5), hi: at(0.85) };
 }
 
 export function vo2Of(ride: FitRide, rides: readonly FitRide[], age: number | null): Vo2Result {
@@ -159,11 +206,11 @@ export function vo2Of(ride: FitRide, rides: readonly FitRide[], age: number | nu
   if (!kg) return no("weight");
   if (!efforts.length) return no("steady");
   const { hrMax, seen } = maxHrOf(ride, rides, age);
-  const known = rest !== null && rest >= 30 && rest <= hrMax - 40 ? rest : null;
-  const found = known === null ? byLevels(efforts, kg.value, hrMax) : byReserve(efforts, kg.value, known, hrMax);
+  const known = restOf(rest, hrMax);
+  const found = known === null ? byMax(efforts, kg.value, hrMax) : byReserve(efforts, kg.value, known, hrMax);
   if (typeof found === "string") return no(found);
   if (!(found.value >= 10 && found.value <= 90)) return no("odd");
-  return { ok: true, ...found, method: known === null ? "levels" : "reserve", hrMax, seen, kg: kg.value, kgAt: kg.at, rest: known };
+  return { ok: true, ...found, method: known === null ? "max" : "reserve", hrMax, seen, kg: kg.value, kgAt: kg.at, rest: known };
 }
 
 export interface Vo2Recent {

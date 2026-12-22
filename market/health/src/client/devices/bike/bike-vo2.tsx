@@ -22,23 +22,21 @@ export const rideVo2 = (ride: BikeRide, rides: readonly BikeRide[], rider: Rider
 export const whyText = (why: Vo2Why): string => {
   switch (why) {
     case "birth":
-      return t("Add your birth month to see an estimate.");
+      return t("Add your birth month to see your result.");
     case "weight":
-      return t("There’s no weight from within 90 days of this ride, so there is no estimate.");
+      return t("There’s no weight from within 90 days of this ride, so there is no result.");
     case "young":
-      return t("This estimate is only for people aged 18 and over.");
+      return t("This test is only for people aged 18 and over.");
     case "hr":
-      return t("This ride has no heart rate, so there is no estimate.");
+      return t("This ride has no heart rate, so there is no result.");
     case "easy":
-      return t("Your heart rate stayed too low on this ride for an estimate.");
+      return t("Your heart rate stayed too low on this ride for a result.");
     case "hard":
-      return t("Your heart rate stayed too high on this ride for an estimate.");
+      return t("Your heart rate stayed too high on this ride for a result.");
     case "odd":
-      return t("This ride’s power and heart rate don’t give a usable estimate.");
-    case "vary":
-      return t("Without a resting heart rate, an estimate needs two clearly different effort levels, and this ride didn’t have them.");
+      return t("This ride’s power and heart rate don’t give a usable result.");
     default:
-      return t("Power or heart rate didn’t stay steady long enough for an estimate.");
+      return t("Power or heart rate didn’t stay steady long enough for a result.");
   }
 };
 
@@ -49,8 +47,6 @@ const tipText = (why: Vo2Why): string | null => {
       return t("Next time, after a warm-up, hold a steady, comfortable pace for at least 5 minutes.");
     case "easy":
       return t("Next time, if you feel well, ride a little harder and hold it for at least 5 minutes.");
-    case "vary":
-      return t("Next time, if you feel well, hold an easy pace and then a moderate one for at least 5 minutes each.");
     default:
       return null;
   }
@@ -60,9 +56,9 @@ export function Vo2About({ bpMed }: { bpMed: boolean }) {
   return (
     <p className="h-note">
       {bpMed
-        ? t("This is an estimate, not a diagnosis. It’s usually within 10–15% of a lab test, and sometimes more than 20% off.")
+        ? t("Compared with a lab test, this result is usually within 10–15%, and sometimes more than 20% off.")
         : t(
-            "This is an estimate, not a diagnosis. It’s usually within 10–15% of a lab test, and sometimes more than 20% off. Medicines that slow the heart, such as beta blockers, make it inaccurate.",
+            "Compared with a lab test, this result is usually within 10–15%, and sometimes more than 20% off. Medicines that slow the heart, such as beta blockers, make it inaccurate.",
           )}
     </p>
   );
@@ -73,10 +69,10 @@ export function HeartNotes({ bpMed, pregnant }: { bpMed: boolean; pregnant: bool
     <>
       {bpMed ? (
         <p className="h-cvd-msg">
-          {t("You take blood pressure medicine. Some of these medicines slow the heart, which makes this estimate inaccurate.")}
+          {t("You take blood pressure medicine. Some of these medicines slow the heart, which makes this result inaccurate.")}
         </p>
       ) : null}
-      {pregnant ? <p className="h-cvd-msg">{t("Pregnancy raises heart rate, which makes this estimate inaccurate.")}</p> : null}
+      {pregnant ? <p className="h-cvd-msg">{t("Pregnancy raises heart rate, which makes this result inaccurate.")}</p> : null}
     </>
   );
 }
@@ -88,12 +84,12 @@ export function RideVo2({ result, rider, recent, go }: { result: Vo2Result; ride
   const num = (v: number, d = 0) => fmt.number(v, { maximumFractionDigits: d });
   return (
     <section className="h-card h-vo2" aria-labelledby={`${id}-h`}>
-      <h2 id={`${id}-h`}>{t("VO2 max estimate")}</h2>
-      <span className="h-tag">{t("Estimate, for reference only")}</span>
+      <h2 id={`${id}-h`}>{t("VO2 max")}</h2>
+      <span className="h-tag">{t("For reference only")}</span>
       {r.ok ? (
         <>
           <p className="h-vo2-v">
-            <b>{vo2Text(r.value)}</b> mL/kg/min {r.rough ? <span className="h-tag">{t("Rough estimate")}</span> : null}
+            <b>{vo2Text(r.value)}</b> mL/kg/min {r.rough ? <span className="h-tag">{t("Lower precision")}</span> : null}
           </p>
           <HeartNotes bpMed={rider.bpMed} pregnant={rider.pregnant} />
           <dl className="h-bike-figs">
@@ -118,8 +114,8 @@ export function RideVo2({ result, rider, recent, go }: { result: Vo2Result; ride
               </div>
             ) : null}
           </dl>
-          {r.method === "levels" ? (
-            <p className="h-note">{t("A resting heart rate from a watch or ring makes this estimate more reliable.")}</p>
+          {r.method === "max" ? (
+            <p className="h-note">{t("A resting heart rate from a watch or ring makes this result more reliable.")}</p>
           ) : null}
           <Vo2About bpMed={rider.bpMed} />
           <Button variant="ghost" onClick={() => go("health/references")}>

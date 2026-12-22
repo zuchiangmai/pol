@@ -1,15 +1,22 @@
 import {
+  BLOCK_S,
   effortsOf,
   type FitRide,
+  type HrZone,
   type Point,
   peakOf,
   type RideFitness,
+  type Steady,
+  steadyNow,
   type Vo2Result,
   vo2Of,
+  WARM_S,
+  zoneOf,
 } from "../../lib/health/score/fitness/vo2max.ts";
 import type { BikeSample } from "./bike-flow.ts";
 
-export const WARM_MS = 180_000;
+export const WARM_MS = WARM_S * 1000;
+export const STEADY_S = BLOCK_S;
 const LATE_MS = 30_000;
 const BEFORE_MS = 30_000;
 
@@ -42,6 +49,9 @@ export function record(t: Trace, s: BikeSample): void {
 export interface LiveVo2 {
   result: Vo2Result;
   partial: boolean;
+  steady: Steady;
+  zone: HrZone | null;
+  rest: boolean;
 }
 
 const points = (m: ReadonlyMap<number, number>): Point[] => [...m].sort((a, b) => a[0] - b[0]);
@@ -57,5 +67,11 @@ export function liveVo2(t: Trace, base: Pick<RideFitness, "kg" | "rest">, rides:
     ...base,
   };
   const me = { start_ms: t.from, fitness };
-  return { result: vo2Of(me, [...rides, me], age), partial: (t.first ?? t.from) - t.from > LATE_MS };
+  return {
+    result: vo2Of(me, [...rides, me], age),
+    partial: (t.first ?? t.from) - t.from > LATE_MS,
+    steady: steadyNow(power, hr, t.from, end),
+    zone: zoneOf(me, [...rides, me], age),
+    rest: base.rest !== null,
+  };
 }

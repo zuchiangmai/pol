@@ -196,6 +196,8 @@ test("only what is missing is asked, and an old weight is offered to confirm", a
   expect(box.querySelector<HTMLInputElement>("form input")?.value).toBe("80");
   await submit(box);
   expect(button(box, "Start test")).toBeTruthy();
+  expect(box.querySelector(".h-dev-photo")).toBeTruthy();
+  await settle(() => !!box.textContent?.includes("There’s no resting heart rate from the last 30 days"));
 });
 
 test("someone already known starts straight away, and a ride in progress is never interrupted to ask", async () => {
@@ -247,7 +249,7 @@ test("a database that fails or never answers doesn't keep a known rider from sta
   expect(button(silent.box, "Start test")?.disabled).toBe(false);
 });
 
-test("while riding, the page keeps the screen on and shows the VO2 max estimate building up", async () => {
+test("while riding, the page keeps the screen on and shows the VO2 max building up", async () => {
   vi.setSystemTime(NOW);
   const request = vi.fn(async () => ({ release: async () => {} }));
   Object.defineProperty(navigator, "wakeLock", { value: { request }, configurable: true });
@@ -265,18 +267,32 @@ test("while riding, the page keeps the screen on and shows the VO2 max estimate 
   await asked(box);
   await settle(() => !!box.querySelector(".h-vo2"));
   expect(request).toHaveBeenCalledWith("screen");
-  expect(box.querySelector(".h-vo2 p")?.textContent).toBe("Warm up at an easy pace. The estimate starts in 03:00.");
+  expect(box.querySelector(".h-bike-goal")?.textContent).toBe("Ride 04:00 more for your result.");
+  expect(box.querySelector(".h-vo2")?.textContent).toContain("Warm up at an easy pace for 01:00, then hold one steady pace for 3 minutes.");
+  expect(box.querySelector(".h-bike-zone")?.textContent).toMatch(/^Target heart rate 1\d\d–1\d\d \/min$/);
+  expect(box.querySelector(".h-vo2")?.textContent).toContain(
+    "There’s no resting heart rate from the last 30 days, so the result will be less precise.",
+  );
+  expect(box.querySelector(".h-dev-photo")).toBeNull();
   let beat = 80;
-  await act(async () => {
-    for (let s = 0; s < 12 * 60; s++) {
-      const watts = s < 180 ? 80 : s < 450 ? 120 : 170;
-      beat += (60 + watts * 0.55 - beat) / 40;
-      push?.(NOW + s * 1000, watts, Math.round(beat));
-    }
-  });
-  vi.setSystemTime(NOW + 12 * 60_000);
+  const ride = async (from: number, to: number) => {
+    await act(async () => {
+      for (let s = from; s < to; s++) {
+        const watts = s < 60 ? 80 : 140;
+        beat += (60 + watts * 0.55 - beat) / 40;
+        push?.(NOW + s * 1000, watts, Math.round(beat));
+      }
+    });
+    vi.setSystemTime(NOW + to * 1000);
+    await flush(5000);
+  };
+  await ride(0, 150);
+  await settle(() => !!box.querySelector(".h-bike-steady"));
+  expect(box.querySelector(".h-bike-steady .h-bike-goal")?.textContent).toMatch(/^Hold this pace for 01:[23]\d more to get your result\.$/);
+  expect(box.querySelector(".h-bike-steady .h-bike-zone")?.textContent).toBe("Keep power at 123–157 W");
+  await ride(150, 6 * 60);
   await flush(5000);
-  await settle(() => box.querySelector(".h-vo2 h2")?.textContent === "VO2 max estimate so far");
+  await settle(() => box.querySelector(".h-vo2 h2")?.textContent === "VO2 max, this ride");
   expect(box.querySelector(".h-vo2-v b")?.textContent).toMatch(/^\d+$/);
   Reflect.deleteProperty(navigator, "wakeLock");
 });
@@ -385,4 +401,30 @@ test("a phone whose ride was continued on another phone says so, and can't end i
   await settle(() => !!done.box.textContent?.includes("its result is saved there"));
   expect(done.box.textContent).not.toContain("saved on this device");
   await settle(() => button(done.box, "Start test")?.hasAttribute("disabled") === false);
+});
+
+test("a steady ride whose heart rate is too low is told the heart rate it needs, not a countdown it can't finish", async () => {
+  vi.setSystemTime(NOW);
+  let push: ((at: number, power: number, hr: number) => void) | undefined;
+  const { box } = await open(`s/${DEV}`, async (d) => {
+    bike(d, { open: true });
+    d.bikeLive = (_, on) => {
+      on.state({ state: "in_use", detail: null, since: NOW, open: 1 });
+      push = (at, power, hr) => on.sample({ at, power, cadence: 75, speed: 25, distance: 0, hr });
+      return () => {};
+    };
+    await d.profile.set({ birth: "1986-05" });
+    await weigh(d, 75, NOW - 86_400_000);
+  });
+  await asked(box);
+  await settle(() => !!box.querySelector(".h-vo2"));
+  await act(async () => {
+    for (let s = 0; s < 15 * 60; s++) push?.(NOW + s * 1000, 60, 112);
+  });
+  vi.setSystemTime(NOW + 15 * 60_000);
+  await flush(5000);
+  expect(box.querySelector(".h-bike-goal")?.textContent).toMatch(
+    /^Heart rate 112\. Add power until it reaches 1\d\d, then hold that pace\.$/,
+  );
+  expect(box.querySelector(".h-bike-steady")).toBeNull();
 });
