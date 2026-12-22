@@ -46,14 +46,19 @@ test("a Bot does not celebrate old, failed or stopped work", () => {
   close();
 });
 
-test("every character has a body, two eyes and a spark", () => {
+test("every character is one soft shape with two eyes, and shapes can melt into each other", () => {
+  const outlines = new Set<string>();
   for (const shape of DEMOS_BOT_SHAPES) {
     const box = document.createElement("div");
     const root = createRoot(box);
-    act(() => root.render(<BotAvatar shape={shape} tone="teal" />));
+    act(() => root.render(<BotAvatar shape={shape} tone="teal" state="thinking" />));
     expect(box.querySelectorAll(".dm-face-body"), shape).toHaveLength(1);
     expect(box.querySelectorAll(".dm-face-eye"), shape).toHaveLength(2);
-    expect(box.querySelectorAll(".dm-face-orbit .dm-face-core"), shape).toHaveLength(1);
+    const path = box.querySelector(".dm-face-shape")?.getAttribute("d") ?? "";
+    expect(path.match(/Q/g), shape).toHaveLength(48);
+    expect(path, shape).not.toContain("NaN");
+    outlines.add(path);
     act(() => root.unmount());
   }
+  expect(outlines.size).toBe(DEMOS_BOT_SHAPES.length);
 });

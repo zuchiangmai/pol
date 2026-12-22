@@ -10753,6 +10753,26 @@
   "1cw2afudqi7": "待确认",
   "1y2imftzfc5": "群聊",
   "1gq766kiv8w": "AI 额度",
-  "20hvuw6iada": "技能"
+  "20hvuw6iada": "技能",
+  "0bq2wiq22ik": "用时 {time}",
+  "1ihe81xv7qr": "已进行 {time}",
+  "26r032p9q4w": "查询{app}",
+  "2ct7c5a9nh1": "检查连接",
+  "1hnvo0kb8s6": "搜索网页",
+  "12jsbrh6hu2": "读取文件",
+  "15fojf9qxkr": "查看活动材料",
+  "1ks2rngcc8u": "阅读课件",
+  "18t9v4yycyx": "转写录音",
+  "17nvvpv9l4g": "整理文章草稿",
+  "0li0jghe4c6": "准备草稿",
+  "1gf0yxs7e2w": "绘制插图",
+  "197n2ic6uf1": "请其他 Bot 协助",
+  "0c23xs1kg4v": "其他步骤",
+  "2blwbr4h06o": "运行了 {n} 条命令",
+  "0eao4dt7sw7": "搜索了 {n} 次网页",
+  "1prhdyscfm2": "读取了 {n} 次资料",
+  "03rpeq8e2xv": "查询了 {n} 次应用",
+  "06czch1w4ml": "处理了 {n} 次草稿",
+  "1pf5x4i9g9l": "完成了 {n} 个其他步骤"
  }
 }

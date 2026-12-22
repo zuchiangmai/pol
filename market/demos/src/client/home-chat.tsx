@@ -3,6 +3,7 @@ import { Button } from "@pol/ui-kit/button";
 import { GeneratedCard, GeneratedQuestions, GeneratedSurface, readActivity } from "@pol/ui-kit/generative";
 import { Unsent } from "@pol/ui-kit/unsent";
 import {
+  Fragment,
   type ReactNode,
   type RefObject,
   startTransition,
@@ -36,6 +37,7 @@ import {
 } from "../model.ts";
 import { recoveryFor } from "../recovery.ts";
 import { parseEventJson, projectHomeTurns, resolveLiveActivityStatus } from "../turns.ts";
+import { projectWorkLogs, type WorkLog } from "../work-log.ts";
 import { AccessCard } from "./access-card.tsx";
 import { useActionDraft } from "./action-drafts.tsx";
 import { ActionCard, ActionReceipt, ReviewValue } from "./action-review.tsx";
@@ -75,6 +77,7 @@ import {
 } from "./shared.ts";
 import { type ChatUiState, type DemosUiActions, draftOwner } from "./store.ts";
 import { useTurnTiming } from "./turn-timing.ts";
+import { WorkLogView } from "./work-log.tsx";
 
 const OPTION_LETTERS = ["A", "B", "C", "D", "E", "F"] as const;
 
@@ -427,6 +430,7 @@ export function HomeChatStage({
   const content = useRef<HTMLDivElement>(null);
   const [seenReplies, setSeenReplies] = useState<number>();
   const following = useRef(true);
+  const settledHeight = useRef<number | undefined>(undefined);
   const finding = useRef(false);
   const lastSent = activeForCurrentBot?.events.findLast((event) => event.kind === "user" || event.kind === "steer")?.seq;
   const thread = JSON.stringify([snap.city, snap.me, draftOwner(snap), activeForCurrentBot?.job, lastSent]);
@@ -466,6 +470,7 @@ export function HomeChatStage({
       const selection = globalThis.getSelection?.();
       if (selection && !selection.isCollapsed && list.contains(selection.anchorNode)) return;
       el.scrollTop = el.scrollHeight;
+      settledHeight.current = el.scrollHeight;
     };
     follow();
     if (typeof ResizeObserver === "undefined") return;
@@ -687,6 +692,16 @@ export function HomeChatStage({
     () => new Set([...snap.plugins.map((p) => p.app), ...(shellApps?.map((a) => a.name) ?? [])]),
     [snap.plugins, shellApps],
   );
+  const workLogs = useMemo(() => {
+    const logs = new Map<string, WorkLog>();
+    for (const task of new Set(rows.map((row) => row.task))) {
+      const own = task.job === activeForCurrentBot?.job ? turns : projectHomeTurns(task);
+      for (const [id, log] of projectWorkLogs(task, own, snap.me, knownAppIds)) logs.set(`${task.job}:${id}`, log);
+    }
+    return logs;
+  }, [rows, turns, activeForCurrentBot?.job, snap.me, knownAppIds]);
+  const appLabelOf = (app: string) =>
+    pluginTitleOf(app, snap.plugins.find((item) => item.app === app)?.title, shellApps?.find((item) => item.name === app)?.title, t);
   const mentionEntities = useMemo(
     () =>
       buildMentionEntityMap({
@@ -711,14 +726,7 @@ export function HomeChatStage({
           : undefined,
     [isRunning, activeForCurrentBot, hasStreamingAssistant, turns, runningChild, knownAppIds],
   );
-  const liveActivityAppLabel = liveActivity?.app
-    ? pluginTitleOf(
-        liveActivity.app,
-        snap.plugins.find((item) => item.app === liveActivity.app)?.title,
-        shellApps?.find((item) => item.name === liveActivity.app)?.title,
-        t,
-      )
-    : undefined;
+  const liveActivityAppLabel = liveActivity?.app ? appLabelOf(liveActivity.app) : undefined;
 
   const working =
     liveActivity?.participants?.flatMap((id) =>
@@ -860,7 +868,10 @@ export function HomeChatStage({
         onScroll={(e) => {
           const el = e.currentTarget;
           if (!el.clientHeight) return;
-          following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 32;
+          const resized = settledHeight.current !== undefined && settledHeight.current !== el.scrollHeight;
+          settledHeight.current = el.scrollHeight;
+          const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 32;
+          following.current = atEnd || (following.current && resized);
           setSeenReplies(following.current ? undefined : (previous) => previous ?? replies);
         }}
       >
@@ -913,6 +924,8 @@ export function HomeChatStage({
                 const previousAt = previous && ("turn" in previous ? previous.turn.at : previous.notice.at);
                 const showTimestamp = turn.at > 0 && (!previousAt || previousAt <= 0 || Math.abs(turn.at - previousAt) >= 600_000);
                 const clockLabel = showTimestamp ? (context ? chatTime(turn.at) : formatTurnClock(turn.at)) : "";
+                const log = workLogs.get(messageKey);
+                const work = log && !telegram ? <WorkLogView key={`${messageKey}:work`} log={log} appLabel={appLabelOf} t={t} /> : null;
 
                 if (turn.kind === "service")
                   return requests &&
@@ -937,31 +950,37 @@ export function HomeChatStage({
                 if (turn.kind === "collaboration")
                   return <PeerExchange key={messageKey} turn={turn} parent={task.job} stop={stop} snap={snap} t={t} />;
                 if (turn.kind === "routine") {
-                  if (turn.manual && !turn.routineId) return null;
+                  if (turn.manual && !turn.routineId) return work;
                   return (
-                    <div key={messageKey} className="dm-provenance-block">
-                      <div className="dm-provenance-line">
-                        <span>
-                          {t("From Routine")} ·{" "}
-                          {turn.recapEventTitle !== undefined
-                            ? [t("Prepare Recap"), turn.recapEventTitle].filter(Boolean).join(" · ")
-                            : turn.name}
-                        </span>
-                        {clockLabel ? <span>· {clockLabel}</span> : null}
+                    <Fragment key={messageKey}>
+                      <div className="dm-provenance-block">
+                        <div className="dm-provenance-line">
+                          <span>
+                            {t("From Routine")} ·{" "}
+                            {turn.recapEventTitle !== undefined
+                              ? [t("Prepare Recap"), turn.recapEventTitle].filter(Boolean).join(" · ")
+                              : turn.name}
+                          </span>
+                          {clockLabel ? <span>· {clockLabel}</span> : null}
+                        </div>
                       </div>
-                    </div>
+                      {work}
+                    </Fragment>
                   );
                 }
 
                 if (turn.kind === "user") {
                   const userText = turn.resumed ? t("Resume") : turn.text;
                   return (
-                    <div key={messageKey} className="dm-user-wrap" data-user-seq={turn.seq}>
-                      {clockLabel ? <div className="dm-time-divider">{clockLabel}</div> : null}
-                      <Message kind="user" text={userText || turn.attachments.join("\n") || t("Local Plugin Data")} {...actions}>
-                        {userBubble(userText, turn, messageKey)}
-                      </Message>
-                    </div>
+                    <Fragment key={messageKey}>
+                      <div className="dm-user-wrap" data-user-seq={turn.seq}>
+                        {clockLabel ? <div className="dm-time-divider">{clockLabel}</div> : null}
+                        <Message kind="user" text={userText || turn.attachments.join("\n") || t("Local Plugin Data")} {...actions}>
+                          {userBubble(userText, turn, messageKey)}
+                        </Message>
+                      </div>
+                      {work}
+                    </Fragment>
                   );
                 }
 

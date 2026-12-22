@@ -4,118 +4,117 @@ import "./bot-avatar.css";
 
 type BotFaceState = "idle" | "thinking" | "working" | "waiting" | "blocked" | "done";
 
-const bg = "var(--dm-face-ground, var(--dm-agent-bg))";
-const fg = "var(--dm-face-ink, var(--dm-agent-fg))";
-const spark = "var(--dm-face-spark)";
+type Point = readonly [x: number, y: number];
+type Clay = readonly { readonly points: readonly Point[]; readonly r: number }[];
 
-interface Figure {
-  readonly body: ReactNode;
-  readonly eyes: readonly [x: number, y: number];
-  readonly mark?: ReactNode;
+const CENTER: Point = [24, 25];
+const RAYS = 48;
+
+function around(count: number, radius: number, from = -90, ry = radius, sweep = 360): readonly Point[] {
+  return Array.from({ length: count }, (_, index) => {
+    const angle = ((from + (sweep * index) / count) * Math.PI) / 180;
+    return [CENTER[0] + Math.cos(angle) * radius, CENTER[1] + Math.sin(angle) * ry] as const;
+  });
 }
 
-const mark = { stroke: fg, strokeOpacity: 0.34, strokeWidth: 2, strokeLinecap: "round", fill: "none" } as const;
+function taper([x1, y1]: Point, r1: number, [x2, y2]: Point, r2: number): Clay {
+  return Array.from({ length: 13 }, (_, index) => {
+    const mix = index / 12;
+    return { points: [[x1 + (x2 - x1) * mix, y1 + (y2 - y1) * mix]], r: r1 + (r2 - r1) * mix };
+  });
+}
 
-const FIGURES: Readonly<Record<DemosBotShape, Figure>> = {
+function covers(blob: Clay, x: number, y: number): boolean {
+  return blob.some(({ points, r }) => {
+    let inside = points.length > 2;
+    for (const [index, [ax, ay]] of points.entries()) {
+      const [bx, by] = points[(index + 1) % points.length] ?? [ax, ay];
+      const [dx, dy] = [bx - ax, by - ay];
+      const along = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+      if (Math.hypot(x - ax - dx * along, y - ay - dy * along) <= r) return true;
+      if (dx * (y - ay) - dy * (x - ax) < 0) inside = false;
+    }
+    return inside;
+  });
+}
+
+function outline(blob: Clay): string {
+  const rim = Array.from({ length: RAYS }, (_, index): Point => {
+    const angle = (index / RAYS) * Math.PI * 2;
+    let [near, far] = [0, 34];
+    for (let step = 0; step < 12; step++) {
+      const mid = (near + far) / 2;
+      if (covers(blob, CENTER[0] + Math.cos(angle) * mid, CENTER[1] + Math.sin(angle) * mid)) near = mid;
+      else far = mid;
+    }
+    return [CENTER[0] + Math.cos(angle) * near, CENTER[1] + Math.sin(angle) * near];
+  });
+  const middle = (index: number) => {
+    const [ax, ay] = rim[index % RAYS] ?? CENTER;
+    const [bx, by] = rim[(index + 1) % RAYS] ?? CENTER;
+    return `${((ax + bx) / 2).toFixed(1)} ${((ay + by) / 2).toFixed(1)}`;
+  };
+  return `M${middle(RAYS - 1)}${rim.map(([x, y], index) => `Q${x.toFixed(1)} ${y.toFixed(1)} ${middle(index)}`).join("")}Z`;
+}
+
+const FIGURES: Readonly<Record<DemosBotShape, { readonly path: string; readonly eyes: Point }>> = {
   tholos: {
-    body: <path d="M24 10.5C35 10.5 43 18 43 29V37C43 42 39.6 45.4 34.6 45.4H13.4C8.4 45.4 5 42 5 37V29C5 18 13 10.5 24 10.5Z" />,
-    eyes: [24, 26],
-    mark: <path d="M14 40H34" {...mark} />,
+    path: outline([{ points: around(16, 16, 180, 21, 191).map(([x, y]) => [x, y + 11] as const), r: 4 }]),
+    eyes: [28, 25],
   },
-  stylus: {
-    body: (
-      <path d="M15.4 10.5H32.6C38.4 10.5 42.4 14.8 41.7 20.4C40.6 29 34.4 37.6 27.2 44.2C25.3 45.9 22.7 45.9 20.8 44.2C13.6 37.6 7.4 29 6.3 20.4C5.6 14.8 9.6 10.5 15.4 10.5Z" />
-    ),
-    eyes: [24, 22],
-    mark: <path d="M24 34.4V41" {...mark} />,
-  },
-  seal: {
-    body: (
-      <path
-        transform="translate(24 28) scale(.88) translate(-24 -24)"
-        d="M40.45 17.19A7.4 7.4 0 0 1 40.45 30.81A7.4 7.4 0 0 1 30.81 40.45A7.4 7.4 0 0 1 17.19 40.45A7.4 7.4 0 0 1 7.55 30.81A7.4 7.4 0 0 1 7.55 17.19A7.4 7.4 0 0 1 17.19 7.55A7.4 7.4 0 0 1 30.81 7.55A7.4 7.4 0 0 1 40.45 17.19Z"
-      />
-    ),
-    eyes: [24, 27],
-  },
+  stylus: { path: outline(taper([24, 28], 16, [22, 7], 2.5)), eyes: [28, 26] },
+  seal: { path: outline([{ points: [CENTER], r: 20 }]), eyes: [30, 19] },
   symbolon: {
-    body: (
-      <path d="M15.6 14.5C19 14.5 21.9 15.8 24 18C26.1 15.8 29 14.5 32.4 14.5A14.6 14.6 0 0 1 32.4 43.7C29 43.7 26.1 42.4 24 40.2C21.9 42.4 19 43.7 15.6 43.7A14.6 14.6 0 0 1 15.6 14.5Z" />
-    ),
-    eyes: [24, 28],
+    path: outline([
+      {
+        points: [
+          [14, 27.5],
+          [34, 22.5],
+        ],
+        r: 12.5,
+      },
+    ]),
+    eyes: [32, 20.5],
   },
   clepsydra: {
-    body: (
-      <path d="M13.4 10.5H34.6C40.2 10.5 42.9 15 40 19.4C37.8 22.8 36.6 25.4 36.6 28C36.6 30.6 37.8 33.1 40 36.5C42.9 40.9 40.2 45.4 34.6 45.4H13.4C7.8 45.4 5.1 40.9 8 36.5C10.2 33.1 11.4 30.6 11.4 28C11.4 25.4 10.2 22.8 8 19.4C5.1 15 7.8 10.5 13.4 10.5Z" />
-    ),
-    eyes: [24, 23],
-    mark: <path d="M17 39.4H31" {...mark} />,
+    path: outline([{ points: around(4, 17, -151).map(([x, y]) => [x, y] as const), r: 7 }]),
+    eyes: [30, 20.5],
   },
   salpinx: {
-    body: (
-      <path d="M24 10.5C29.2 10.5 32.4 13.8 33.4 19.2C34.6 26.2 37 31 41.6 36.2C45.4 40.6 43 45.4 37.4 45.4H10.6C5 45.4 2.6 40.6 6.4 36.2C11 31 13.4 26.2 14.6 19.2C15.6 13.8 18.8 10.5 24 10.5Z" />
-    ),
-    eyes: [24, 28],
-    mark: <path d="M14 40H34" {...mark} />,
+    path: outline([
+      {
+        points: [
+          [24, 12.5],
+          [38, 35.5],
+          [10, 35.5],
+        ],
+        r: 7,
+      },
+    ]),
+    eyes: [27, 27.5],
   },
-  lampas: {
-    body: (
-      <path d="M26.4 11.4C31 17.4 42 22.4 42 32.4C42 40.2 34.2 45.4 24 45.4C13.8 45.4 6 40.2 6 32.4C6 22.4 17 17.4 21.6 11.4C22.8 9.9 25.2 9.9 26.4 11.4Z" />
-    ),
-    eyes: [24, 31],
-  },
-  stele: {
-    body: <rect x="8.6" y="10.5" width="30.8" height="34.9" rx="10.5" />,
-    eyes: [24, 23],
-    mark: <path d="M16.5 35H31.5M16.5 39.6H26" {...mark} />,
-  },
-  scrolls: {
-    body: <rect x="9.2" y="13.2" width="29.6" height="29.6" rx="8.4" transform="rotate(45 24 28)" />,
-    eyes: [24, 27.5],
-  },
-  olive: {
-    body: <ellipse cx="24" cy="28.4" rx="20.4" ry="14.8" transform="rotate(-16 24 28.4)" />,
-    eyes: [25, 27],
-  },
-  amphora: {
-    body: (
-      <>
-        <path
-          d="M14.6 16.2C4.6 13.4 1.4 23 8 27.4M33.4 16.2C43.4 13.4 46.6 23 40 27.4"
-          fill="none"
-          stroke={bg}
-          strokeWidth="3.6"
-          strokeLinecap="round"
-        />
-        <path d="M17.2 10.5H30.8C33.4 10.5 34.4 13 33.2 15C38.2 18.2 41 23.2 41 29C41 38.6 33.8 45.4 24 45.4C14.2 45.4 7 38.6 7 29C7 23.2 9.8 18.2 14.8 15C13.6 13 14.6 10.5 17.2 10.5Z" />
-      </>
-    ),
-    eyes: [24, 26],
-    mark: <path d="M15 38.4Q24 42.4 33 38.4" {...mark} />,
-  },
-  astrolabe: {
-    body: (
-      <path d="M24 9.6C28 9.6 29.4 16 32.4 19.8C36.2 22.8 42.4 24.2 42.4 28.1C42.4 32 36.2 33.4 32.4 36.4C29.4 40.2 28 46.4 24 46.4C20 46.4 18.6 40.2 15.6 36.4C11.8 33.4 5.6 32 5.6 28.1C5.6 24.2 11.8 22.8 15.6 19.8C18.6 16 20 9.6 24 9.6Z" />
-    ),
-    eyes: [24, 27.5],
-  },
+  lampas: { path: outline(around(4, 11, -57).map((point) => ({ points: [point], r: 10.5 }))), eyes: [27, 22.5] },
+  stele: { path: outline([{ points: around(4, 15.6, -135), r: 8.5 }]), eyes: [30, 19.5] },
+  scrolls: { path: outline([{ points: around(4, 16.5, -90), r: 6 }]), eyes: [28, 22] },
+  olive: { path: outline(taper([18, 28], 15.5, [34, 20], 10.5)), eyes: [31, 20.5] },
+  amphora: { path: outline([{ points: around(6, 14.5), r: 6.5 }]), eyes: [29, 20.5] },
+  astrolabe: { path: outline(around(4, 18.5).flatMap((tip) => taper(CENTER, 12.5, tip, 3.6))), eyes: [27.5, 22] },
 };
 
-function renderFigure({ body, eyes: [x, y], mark: detail }: Figure): ReactNode {
+const MORPHS = {
+  "--dm-face-round": `path("${FIGURES.seal.path}")`,
+  "--dm-face-clover": `path("${FIGURES.lampas.path}")`,
+  "--dm-face-star": `path("${FIGURES.astrolabe.path}")`,
+};
+
+function renderEye(x: number, y: number, width: number, height: number): ReactNode {
   return (
-    <>
-      <g className="dm-face-body">
-        <g fill={bg}>{body}</g>
-        {detail ? <g className="dm-face-glyph">{detail}</g> : null}
-        <g className="dm-face-eyes" fill={fg}>
-          <rect className="dm-face-eye" x={x - 7.6} y={y - 4.6} width="5" height="9.2" rx="2.5" />
-          <rect className="dm-face-eye" x={x + 2.6} y={y - 4.6} width="5" height="9.2" rx="2.5" />
-        </g>
+    <g transform={`translate(${x} ${y})`}>
+      <g className="dm-face-eye">
+        <rect className="dm-face-lid" x={-width / 2} y={-height / 2} width={width} height={height} rx={width / 2} />
+        <path className="dm-face-smile" d={`M${-width * 0.72} 2Q0 -5.4 ${width * 0.72} 2`} />
       </g>
-      <g className="dm-face-orbit">
-        <circle cx="24" cy="4.6" r="3.2" fill={spark} className="dm-face-core" />
-      </g>
-    </>
+    </g>
   );
 }
 
@@ -172,7 +171,12 @@ export function BotAvatar({
   const activeShape = shape ?? resolved.shape;
   const activeTone = tone ?? resolved.tone;
   const shown = useSettledState(state);
-  const phase = { "--dm-face-phase": facePhase(bot?.id ?? activeShape) } as CSSProperties;
+  const figure = FIGURES[activeShape];
+  const moving = shown === "thinking" || shown === "working";
+  const motion = {
+    "--dm-face-phase": facePhase(bot?.id ?? activeShape),
+    ...(moving ? { ...MORPHS, "--dm-face-own": `path("${figure.path}")` } : {}),
+  } as CSSProperties;
 
   return (
     <span
@@ -180,11 +184,19 @@ export function BotAvatar({
       data-tone={activeTone}
       data-shape={activeShape}
       data-state={shown}
-      style={phase}
+      style={motion}
       aria-hidden="true"
     >
       <svg viewBox="0 0 48 48" className="dm-bot-glyph-svg" aria-hidden="true" focusable="false">
-        {renderFigure(FIGURES[activeShape])}
+        <g className="dm-face-body">
+          <path className="dm-face-shape" d={figure.path} />
+          <g transform={`translate(${figure.eyes[0]} ${figure.eyes[1]})`}>
+            <g className="dm-face-eyes">
+              {renderEye(-4.3, 0.7, 4.8, 10.6)}
+              {renderEye(4.3, -0.7, 3.8, 9)}
+            </g>
+          </g>
+        </g>
       </svg>
     </span>
   );
