@@ -71,7 +71,12 @@ async function consume(res: Response, signal: AbortSignal, job: string, next: Pa
       for (const event of sse.push(value)) {
         signal.throwIfAborted();
         pending = 0;
-        if (event.event === "end") return last;
+        if (event.event === "end") {
+          const open =
+            !last || last.state === "queued" || last.state === "running" || (!stopAtApproval && last.state === "waiting_approval");
+          if (open) throw failure("offline");
+          return last;
+        }
         const data: unknown = JSON.parse(event.data);
         if (event.event === "error" && typeof data === "string") {
           const status = Object.entries(COMMON_ERRORS).find(([word]) => word === data)?.[1];

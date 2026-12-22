@@ -513,13 +513,9 @@ test("an answer for another job never reaches the app", async () => {
 test.each(["queued", "running", "waiting_approval", "empty"] as const)(
   "SSE event: end while %s emits offline so clients reconnect",
   async (mode) => {
-    const state =
-      mode === "empty" ? undefined : { job: "j", state: mode, steps: 0, tokens: 0, events: [] };
+    const state = mode === "empty" ? undefined : { job: "j", state: mode, steps: 0, tokens: 0, events: [] };
     const fetch = vi.fn(async () => {
-      const body = [
-        ...(state ? [`data: ${JSON.stringify([["r", state]])}\n\n`] : []),
-        "event: end\n\n",
-      ].join("");
+      const body = [...(state ? [`data: ${JSON.stringify([["r", state]])}\n\n`] : []), "event: end\n\n"].join("");
       return new Response(body, { headers: { "content-type": "text/event-stream" } });
     });
     const next = vi.fn();

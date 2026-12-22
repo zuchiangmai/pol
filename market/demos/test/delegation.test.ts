@@ -298,7 +298,7 @@ test("re-subscribes to a cached non-summary queued child job when the parent sna
     job: string;
     after: number;
     next: (frame: Snapshot) => void | Promise<void>;
-    end: (error?: unknown) => void;
+    end: (error?: Error) => void;
     closed: boolean;
   }[] = [];
   const childJob = "queued_child";
