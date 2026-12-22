@@ -1,11 +1,18 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import { posix } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { gzipSync } from "node:zlib";
 import { awaitWithContext, BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
-import { Connection, type SshConnectOptions, sshArguments, sshConnection } from "@earendil-works/pi-env";
-import { ExeAPIError, ExeProtocolError, exedev } from "@exedev/sdk";
+import {
+  Connection,
+  isConnectionLost,
+  RemoteExecutionEnv,
+  type SshConnectOptions,
+  sshArguments,
+  sshConnection,
+} from "@earendil-works/pi-env";
+import { ExeAPIError, ExeProtocolError, exedev, signToken } from "@exedev/sdk";
 import { type Live, readLive, type VolatileSnapshot } from "@pol/boot/config";
 import { asObject } from "@pol/svc-kit";
 import PQueue from "p-queue";
@@ -36,6 +43,7 @@ export interface SandboxExecRequest {
   readonly sessionId?: string;
   readonly cwd?: string;
   readonly allowNet?: boolean;
+  readonly detached?: boolean;
 }
 
 export interface SandboxExecResult {
@@ -160,6 +168,45 @@ const DEFAULT_MAX_SESSIONS = MAX_EXE_POOL_SESSIONS;
 export const DEFAULT_EXE_POOL = "default";
 const HEARTBEAT_MS = 30_000;
 const BUNDLE_SINGLE_FILE_MAX_B64 = 48_000;
+const API_TOKEN_TTL_SEC = 3_600;
+const API_TOKEN_RENEW_MARGIN_SEC = 300;
+const API_TOKEN_CMDS = ["cp", "new", "ls", "rm", "pause", "resume", "ssh", "tag", "egress"] as const;
+const VM_TOKEN_TTL_SEC = 7_200;
+const VM_TOKEN_RENEW_MARGIN_SEC = 300;
+const BRIDGE_MIN_BYTES = 64 * 1024;
+const BRIDGE_IDLE_MS = 30_000;
+const DETACHED_POLL_INTERVAL_MS = 2_000;
+const HOST_BUSY_MAX_RETRIES = 2;
+const OPENSSH_KEY_RE = /-----BEGIN OPENSSH PRIVATE KEY-----([\s\S]*?)-----END OPENSSH PRIVATE KEY-----/;
+
+export type ExeCredential =
+  | { readonly kind: "api_token"; readonly token: string; readonly raw: string }
+  | { readonly kind: "ssh_private_key"; readonly privateKey: string; readonly raw: string };
+
+export function normalizeOpenSshPrivateKey(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const unescaped = !trimmed.includes("\n") && trimmed.includes("\\n") ? trimmed.replaceAll("\\n", "\n") : trimmed.replaceAll("\r\n", "\n");
+  const match = OPENSSH_KEY_RE.exec(unescaped);
+  const body = match?.[1]?.replace(/\s+/g, "") ?? "";
+  if (!body) return undefined;
+  const lines = body.match(/.{1,70}/g)?.join("\n") ?? "";
+  return `-----BEGIN OPENSSH PRIVATE KEY-----\n${lines}\n-----END OPENSSH PRIVATE KEY-----\n`;
+}
+
+export function isOpenSshPrivateKey(raw: string | undefined): boolean {
+  return normalizeOpenSshPrivateKey(raw) !== undefined;
+}
+
+export function parseExeCredential(raw: string | undefined): ExeCredential | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const privateKey = normalizeOpenSshPrivateKey(trimmed);
+  if (privateKey) return { kind: "ssh_private_key", privateKey, raw: privateKey };
+  return { kind: "api_token", token: trimmed, raw: trimmed };
+}
 const EXPORT_WORKSPACE_EXCLUDES = [
   "--exclude='./.pol/plugins.json'",
   "--exclude='./bots/*/.pol/plugins.json'",
@@ -229,6 +276,7 @@ function failureCategory(reply: ExeReply, phase?: string): string {
   if (reply.status === 402 || /billing|subscription|payment|spending limit/i.test(detail)) return "billing";
   if (
     reply.status === 429 ||
+    ((reply.status === 422 || reply.status === 503) && /host is busy|try again in \d+s/i.test(detail)) ||
     (reply.status === 503 && /busy|temporarily unavailable|overloaded/i.test(detail)) ||
     /vm[_ -](count )?(limit|quota)|max[_ -]?vms|vm cap|too many (vms|requests)|limit of .* vms|maximum (number of )?vms|insufficient (cpu|memory|capacity|resources)|pool (is )?(full|busy)|capacity (exceeded|unavailable)|out of resources|rate[_ -]limit|exceed.*(vm|machine)|can't create more than/i.test(
       detail,
@@ -243,7 +291,18 @@ function failureCategory(reply: ExeReply, phase?: string): string {
     return "capacity";
   return "provider";
 }
-export const STAGE_BASE64_CHUNK_BYTES = 36_000;
+
+function parseHostBusyDelayMs(reply: ExeReply): number {
+  const match = /try again in (\d+)s/i.exec(reply.stderr || reply.stdout);
+  const seconds = match?.[1] ? Number.parseInt(match[1], 10) : 2;
+  return Math.min(10_000, Math.max(250, seconds * 1_000));
+}
+
+function isHostBusyReply(reply: ExeReply): boolean {
+  return reply.status === 422 && /host is busy/i.test(reply.stderr || reply.stdout);
+}
+
+export const STAGE_BASE64_CHUNK_BYTES = 60_000;
 
 export function isSafeSandboxVmName(vmName: string, prefix: string, baseVm?: string): boolean {
   const cleanPrefix = prefix.trim();
@@ -390,12 +449,19 @@ function combineSignals(timeoutMs: number, outer?: AbortSignal) {
   };
 }
 
+interface CachedVmToken {
+  readonly value: string;
+  readonly expiresAtSec: number;
+  readonly label: string;
+}
+
 interface SessionEntry {
   readonly sessionId: string;
   readonly vmName: string;
   readonly egress: ExeEgressPolicy;
   readonly createdAt: number;
   lastToken: string;
+  vmToken?: CachedVmToken | undefined;
   lastUsedAt: number;
   activeCount: number;
   pins: number;
@@ -411,6 +477,64 @@ interface StandbyVm {
   readonly egress: ExeEgressPolicy;
   readonly createdAt: number;
   readonly token: string;
+}
+
+interface CachedApiToken {
+  readonly value: string;
+  readonly expiresAtSec: number;
+}
+
+function buildBridgeScript(
+  mode: "PUT" | "GET",
+  targetPath: string,
+  secret: string,
+  expectedBytes: number,
+  expectedSha256: string,
+  ports: readonly number[],
+  portFile: string,
+): string {
+  return [
+    'import http from "node:http";',
+    'import fs from "node:fs";',
+    'import crypto from "node:crypto";',
+    `const MODE=${JSON.stringify(mode)};`,
+    `const TARGET=${JSON.stringify(targetPath)};`,
+    `const SECRET=Buffer.from(${JSON.stringify(secret)},"utf8");`,
+    `const EXPECT_LEN=${expectedBytes};`,
+    `const EXPECT_SHA=${JSON.stringify(expectedSha256)};`,
+    `const PORTS=${JSON.stringify(ports)};`,
+    `const PORT_FILE=${JSON.stringify(portFile)};`,
+    "let done=false;",
+    "const finish=()=>{if(done)return;done=true;clearTimeout(idle);server.close(()=>process.exit(0));};",
+    `const idle=setTimeout(()=>{if(MODE==="GET")fs.rmSync(TARGET,{force:true});finish();},${BRIDGE_IDLE_MS});`,
+    "idle.unref?.();",
+    "const eq=(v)=>{if(typeof v!=='string')return false;const b=Buffer.from(v,'utf8');return b.length===SECRET.length&&crypto.timingSafeEqual(b,SECRET);};",
+    "const server=http.createServer((req,res)=>{",
+    "const uid=req.headers['x-exedev-userid'];",
+    "if(done||req.method!==MODE||req.url!=='/xfer'||typeof uid!=='string'||!uid||!eq(req.headers['x-pol-bridge-token'])){res.writeHead(403).end();return;}",
+    "if(MODE==='PUT'){",
+    "const h=crypto.createHash('sha256');let n=0;let bad=false;",
+    "const out=fs.createWriteStream(TARGET,{mode:0o600,flags:'w'});",
+    "req.on('data',(c)=>{n+=c.length;if(n>EXPECT_LEN){bad=true;req.destroy();return;}h.update(c);if(!out.write(c))req.pause();});",
+    "out.on('drain',()=>req.resume());",
+    "req.on('error',()=>{out.destroy();fs.rmSync(TARGET,{force:true});if(!res.headersSent)res.writeHead(422).end();});",
+    "req.on('end',()=>{out.end(()=>{if(bad||n!==EXPECT_LEN||h.digest('hex')!==EXPECT_SHA){fs.rmSync(TARGET,{force:true});res.writeHead(422).end();}else{res.writeHead(200,{'content-type':'application/json'}).end('{\"ok\":true}');finish();}});});",
+    "return;}",
+    "let st;try{st=fs.statSync(TARGET);}catch{res.writeHead(404).end();finish();return;}",
+    "res.writeHead(200,{'content-type':'application/octet-stream','content-length':String(st.size)});",
+    "const inp=fs.createReadStream(TARGET);",
+    "inp.on('error',()=>{res.destroy();fs.rmSync(TARGET,{force:true});finish();});",
+    "res.on('finish',()=>{fs.rmSync(TARGET,{force:true});finish();});",
+    "inp.pipe(res);",
+    "});",
+    "let idx=0;",
+    "const listen=()=>{if(idx>=PORTS.length){process.exit(1);}const p=PORTS[idx++];server.once('error',(e)=>{if(e?.code==='EADDRINUSE')listen();else process.exit(1);});server.listen(p,'0.0.0.0',()=>{fs.writeFileSync(PORT_FILE,String(p)+'\\n',{mode:0o600});});};",
+    "listen();",
+  ].join("");
+}
+
+function credKeyOf(raw: string): string {
+  return sha256HexOf(Buffer.from(raw, "utf8"));
 }
 
 export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
@@ -429,7 +553,9 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
   const copies = new PQueue({ concurrency: 1 });
   let disposed = false;
   let reserved = 0;
-  let tagUnsupportedToken: string | undefined;
+  const tagUnsupportedCredKeys = new Set<string>();
+  const vmTokenUnsupportedCredKeys = new Set<string>();
+  const apiTokenCache = new Map<string, CachedApiToken>();
   const leases = opts.leases;
   const startFailure = (phase: string, res: ExeReply): Error => {
     const category = failureCategory(res, phase);
@@ -477,7 +603,28 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     return Number.isFinite(raw) && raw > 0 ? Math.min(readMaxSessions(), Math.trunc(raw)) : 0;
   };
 
-  const execute = async (command: string, token: string, signal: AbortSignal, vmName?: string): Promise<ExeReply> => {
+  const resolveApiToken = async (raw: string): Promise<string> => {
+    const cred = parseExeCredential(raw);
+    if (!cred) throw new Error("exe.dev sandbox token is not configured");
+    if (cred.kind === "api_token") return cred.token;
+    const key = credKeyOf(cred.raw);
+    const nowSec = Math.floor(Date.now() / 1_000);
+    const cached = apiTokenCache.get(key);
+    if (cached && cached.expiresAtSec - API_TOKEN_RENEW_MARGIN_SEC > nowSec) return cached.value;
+    const host = new URL(base).host;
+    const namespace = host === "exe.dev" ? undefined : `v0@${host}`;
+    const exp = nowSec + API_TOKEN_TTL_SEC;
+    const value = await signToken({
+      privateKey: cred.privateKey,
+      ...(namespace ? { namespace } : {}),
+      permissions: { exp, cmds: [...API_TOKEN_CMDS] },
+    });
+    apiTokenCache.set(key, { value, expiresAtSec: exp });
+    return value;
+  };
+
+  const execute = async (command: string, credOrToken: string, signal: AbortSignal, vmName?: string): Promise<ExeReply> => {
+    const token = await resolveApiToken(credOrToken);
     let exit = 0;
     let legacy: Response | undefined;
     const binary = command === EXPORT_WORKSPACE_SH;
@@ -524,12 +671,12 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     }
   };
 
-  const tagVmBestEffort = async (vmName: string, token: string, signal: AbortSignal): Promise<void> => {
-    if (tagUnsupportedToken === token) return;
+  const tagVmBestEffort = async (vmName: string, credRaw: string, credKey: string, signal: AbortSignal): Promise<void> => {
+    if (tagUnsupportedCredKeys.has(credKey)) return;
     try {
-      const res = await execute(`tag ${vmName} pol-sbx`, token, signal);
+      const res = await execute(`tag ${vmName} pol-sbx`, credRaw, signal);
       if (res.status === 401 || res.status === 403 || res.status === 422) {
-        tagUnsupportedToken = token;
+        tagUnsupportedCredKeys.add(credKey);
       }
     } catch {
       return;
@@ -661,6 +808,17 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     return conn.close().catch(() => undefined);
   };
 
+  const revokeVmTokenBestEffort = (label: string, fallbackToken: string): Promise<void> => {
+    if (!label) return Promise.resolve();
+    const tok = readToken() ?? fallbackToken;
+    if (!tok) return Promise.resolve();
+    const signal = combineSignals(CLEANUP_TIMEOUT_MS);
+    return execute(`ssh-key remove ${label}`, tok, signal.signal)
+      .then(() => undefined)
+      .catch(() => undefined)
+      .finally(() => signal.cleanup());
+  };
+
   const destroyEntry = (entry: SessionEntry): Promise<void> => {
     if (entry.idleTimer !== undefined) {
       clearTimeout(entry.idleTimer);
@@ -668,10 +826,16 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     }
     entry.closed = true;
     entry.paused = false;
+    const vmTokenLabel = entry.vmToken?.label ?? "";
+    entry.vmToken = undefined;
     if (sessions.get(entry.sessionId) === entry) {
       sessions.delete(entry.sessionId);
     }
-    const task = Promise.allSettled([closeSshDaemonConnection(entry.vmName), removeVm(entry.vmName, entry.lastToken)])
+    const task = Promise.allSettled([
+      closeSshDaemonConnection(entry.vmName),
+      revokeVmTokenBestEffort(vmTokenLabel, entry.lastToken),
+      removeVm(entry.vmName, entry.lastToken),
+    ])
       .then(() => undefined)
       .finally(() => {
         if (closingBySession.get(entry.sessionId) === task) {
@@ -734,8 +898,8 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
   };
 
   const readVmConfig = (allowNet?: boolean) => {
-    const token = readToken();
-    if (!token) throw new Error("exe.dev sandbox token is not configured");
+    const credential = parseExeCredential(readToken());
+    if (!credential) throw new Error("exe.dev sandbox token is not configured");
     const configuredEgress = readLive(opts.egress) ?? "none";
     if (configuredEgress !== "integrations" && configuredEgress !== "none" && configuredEgress !== "all") {
       throw new Error(`unsupported exe.dev egress policy: ${String(configuredEgress)}`);
@@ -746,7 +910,16 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     const integrations = egress === "none" ? [] : rawIntegrations.map((s) => s.trim()).filter((s) => INTEGRATION_NAME.test(s));
     const proxyCfg = readOpt(opts.ironProxy);
     const proxyEnv = egress === "none" ? {} : buildIronProxyEnv(proxyCfg);
-    return { token, pool: readPool(), egress, wireEgress, integrations, proxyEnv };
+    return {
+      token: credential.raw,
+      credential,
+      credKey: credKeyOf(credential.raw),
+      pool: readPool(),
+      egress,
+      wireEgress,
+      integrations,
+      proxyEnv,
+    };
   };
 
   const createVm = async (cfg: ReturnType<typeof readVmConfig>, signal: AbortSignal): Promise<string> => {
@@ -770,9 +943,20 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     let reply: ExeReply;
     try {
       if (baseVm && SAFE_VM_NAME.test(baseVm)) {
-        reply = await copies.add(() => execute(`cp ${baseVm} ${vmName} ${poolFlag} --egress=${cfg.wireEgress}`, cfg.token, signal), {
-          signal,
-        });
+        reply = await copies.add(
+          async () => {
+            for (let attempt = 0; ; attempt++) {
+              const res = await execute(`cp ${baseVm} ${vmName} ${poolFlag} --egress=${cfg.wireEgress}`, cfg.token, signal);
+              if (res.status < 400 && res.exitCode === 0) return res;
+              if (attempt < HOST_BUSY_MAX_RETRIES && isHostBusyReply(res) && !signal.aborted) {
+                await delay(parseHostBusyDelayMs(res), undefined, { signal });
+                continue;
+              }
+              return res;
+            }
+          },
+          { signal },
+        );
         if ((reply.status >= 400 || reply.exitCode !== 0) && missingVm(reply, baseVm)) {
           phase = "create";
           reply = await execute(flags.join(" "), cfg.token, signal);
@@ -791,7 +975,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       else leases?.forget(vmName);
       throw startFailure(phase, reply);
     }
-    await tagVmBestEffort(vmName, cfg.token, signal);
+    await tagVmBestEffort(vmName, cfg.token, cfg.credKey, signal);
     return vmName;
   };
 
@@ -1102,8 +1286,299 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     const egress = allowNet === false ? "none" : (readLive(opts.egress) ?? "none");
     return !!entry && !entry.closed && !disposed && entry.egress === egress;
   };
+  const resolveSshIdentity = (): string | undefined =>
+    typeof opts.sshIdentityFile === "function" ? opts.sshIdentityFile() : opts.sshIdentityFile;
+
+  const hasSshTransport = (): boolean => Boolean(resolveSshIdentity() && opts.sshKnownHostsFile);
+
+  const getOrCreateSshConnection = (vmName: string): Connection => {
+    const existing = sshDaemonConnections.get(vmName);
+    if (existing) return existing;
+    const identityFile = resolveSshIdentity();
+    const knownHostsFile = opts.sshKnownHostsFile;
+    if (!identityFile || !knownHostsFile) {
+      throw new Error("SSH identity and known_hosts files are required for pi-env SSH transport");
+    }
+    const domain = opts.sshDomain ?? "exe.xyz";
+    const connectOpts: SshConnectOptions = {
+      host: `${vmName}.${domain}`,
+      user: opts.sshUser ?? "exedev",
+      identityFile,
+      knownHostsFile,
+      hostKeyAlias: `pol-sbx-${vmName}`,
+      binary: "/usr/local/bin/pi-env",
+    };
+    const connection = opts.createSshConnection ? opts.createSshConnection(connectOpts) : sshConnection(connectOpts).connection;
+    sshDaemonConnections.set(vmName, connection);
+    return connection;
+  };
+
+  const openRootRemoteEnv = (vmName: string, sessionId: string): RemoteExecutionEnv =>
+    new RemoteExecutionEnv({
+      connection: getOrCreateSshConnection(vmName),
+      id: `pol-xfer:${sessionId}`,
+      cwd: WORKSPACE_ROOT,
+    });
+
+  const execRemoteSh = async (
+    remote: RemoteExecutionEnv,
+    cmd: string,
+    signal: AbortSignal,
+    timeoutMs: number,
+    maxBytes = DEFAULT_MAX_OUTPUT_BYTES,
+  ): Promise<
+    { readonly ok: true; readonly reply: ExeReply } | { readonly ok: false; readonly error: Error; readonly connectionLost: boolean }
+  > => {
+    const ctx = withAbortSignal(signal, BACKGROUND_CONTEXT);
+    let stdout = "";
+    let stderr = "";
+    const res = await remote.exec(
+      ["sh", "-c", cmd],
+      {
+        cwd: "/",
+        timeout: Math.max(1, Math.ceil(timeoutMs / 1_000)),
+        onOutput: (chunk, _ctx, info) => {
+          if (info.stream === "stderr") {
+            if (stderr.length <= maxBytes) stderr += chunk;
+          } else if (stdout.length <= maxBytes) {
+            stdout += chunk;
+          }
+        },
+      },
+      ctx,
+    );
+    if (!res.ok) {
+      const code = res.error.code;
+      const lost = code === "unknown" || (code === "aborted" && !signal.aborted) || isConnectionLost(res.error);
+      return { ok: false, error: res.error, connectionLost: lost };
+    }
+    return {
+      ok: true,
+      reply: {
+        status: 200,
+        exitCode: res.value.exitCode,
+        stdout,
+        stderr,
+      },
+    };
+  };
+
+  const ensureVmToken = async (
+    entry: SessionEntry,
+    cfg: ReturnType<typeof readVmConfig>,
+    signal: AbortSignal,
+  ): Promise<string | undefined> => {
+    const nowSec = Math.floor(Date.now() / 1_000);
+    if (entry.vmToken && entry.vmToken.expiresAtSec - VM_TOKEN_RENEW_MARGIN_SEC > nowSec) {
+      return entry.vmToken.value;
+    }
+    if (vmTokenUnsupportedCredKeys.has(cfg.credKey)) return undefined;
+    if (cfg.credential.kind === "ssh_private_key") {
+      const domain = opts.sshDomain ?? "exe.xyz";
+      const namespace = domain === "exe.xyz" ? undefined : `v0@${entry.vmName}.${domain}`;
+      const exp = nowSec + VM_TOKEN_TTL_SEC;
+      try {
+        const value = await signToken({
+          privateKey: cfg.credential.privateKey,
+          vm: entry.vmName,
+          ...(namespace ? { namespace } : {}),
+          permissions: { exp },
+        });
+        entry.vmToken = { value, expiresAtSec: exp, label: "" };
+        return value;
+      } catch {
+        vmTokenUnsupportedCredKeys.add(cfg.credKey);
+        return undefined;
+      }
+    }
+    const label = `pol-xfer-${entry.vmName}`;
+    try {
+      const res = await execute(`ssh-key generate-api-key --vm=${entry.vmName} --label=${label} --exp=2h --json`, cfg.token, signal);
+      if (res.status >= 400 || res.exitCode !== 0) {
+        vmTokenUnsupportedCredKeys.add(cfg.credKey);
+        return undefined;
+      }
+      let token = typeof asObject(res.data)?.token === "string" ? String(asObject(res.data)?.token) : undefined;
+      if (!token && res.stdout.trim()) {
+        try {
+          const parsed = asObject(JSON.parse(res.stdout));
+          if (typeof parsed?.token === "string") token = parsed.token;
+        } catch {
+          token = undefined;
+        }
+      }
+      if (!token) {
+        vmTokenUnsupportedCredKeys.add(cfg.credKey);
+        return undefined;
+      }
+      entry.vmToken = { value: token, expiresAtSec: nowSec + VM_TOKEN_TTL_SEC, label };
+      return token;
+    } catch {
+      signal.throwIfAborted();
+      vmTokenUnsupportedCredKeys.add(cfg.credKey);
+      return undefined;
+    }
+  };
+
+  const launchBridge = async (
+    entry: SessionEntry,
+    cfg: ReturnType<typeof readVmConfig>,
+    mode: "PUT" | "GET",
+    targetPath: string,
+    expectedBytes: number,
+    expectedSha256: string,
+    signal: AbortSignal,
+  ): Promise<{ readonly url: string; readonly secret: string; readonly vmToken: string; readonly portFile: string } | undefined> => {
+    const vmToken = await ensureVmToken(entry, cfg, signal);
+    if (!vmToken) return undefined;
+    const secret = randomBytes(32).toString("hex");
+    const bridgeId = randomUUID().replace(/-/g, "").slice(0, 12);
+    const portFile = `/tmp/.pol-br-${bridgeId}.port`;
+    const ports = Array.from({ length: 5 }, () => 3_100 + randomInt(6_800));
+    const scriptB64 = Buffer.from(
+      buildBridgeScript(mode, targetPath, secret, expectedBytes, expectedSha256, ports, portFile),
+      "utf8",
+    ).toString("base64");
+    const launchCmd = `rm -f ${shellQuote(portFile)} && node --input-type=module -e "$(printf %s ${shellQuote(scriptB64)} | base64 -d)" </dev/null >/dev/null 2>&1 & i=0; while [ ! -s ${shellQuote(portFile)} ] && [ $i -lt 40 ]; do sleep 0.05; i=$((i+1)); done; cat ${shellQuote(portFile)} && rm -f ${shellQuote(portFile)}`;
+    const reply = await execute(launchCmd, cfg.token, signal, entry.vmName).catch((err) => {
+      signal.throwIfAborted();
+      return { status: 500, exitCode: 1, stdout: "", stderr: err instanceof Error ? err.message : String(err) };
+    });
+    if (reply.status >= 400 || reply.exitCode !== 0) return undefined;
+    const portText = reply.stdout.trim();
+    if (!/^\d{4,5}$/.test(portText)) return undefined;
+    const domain = opts.sshDomain ?? "exe.xyz";
+    return {
+      url: `https://${entry.vmName}.${domain}:${portText}/xfer`,
+      secret,
+      vmToken,
+      portFile,
+    };
+  };
+
+  const bridgePut = async (
+    entry: SessionEntry,
+    cfg: ReturnType<typeof readVmConfig>,
+    targetPath: string,
+    bytes: Uint8Array,
+    expectedSha256: string,
+    signal: AbortSignal,
+  ): Promise<boolean> => {
+    const bridge = await launchBridge(entry, cfg, "PUT", targetPath, bytes.byteLength, expectedSha256, signal);
+    if (!bridge) return false;
+    try {
+      const res = await fetcher(bridge.url, {
+        method: "PUT",
+        headers: {
+          "X-Exedev-Authorization": `Bearer ${bridge.vmToken}`,
+          "X-Pol-Bridge-Token": bridge.secret,
+          "Content-Type": "application/octet-stream",
+        },
+        body: bytes.slice(),
+        redirect: "error",
+        signal,
+      });
+      if (res.ok) return true;
+      await res.body?.cancel().catch(() => undefined);
+      return false;
+    } catch {
+      signal.throwIfAborted();
+      return false;
+    }
+  };
+
+  const bridgeGet = async (
+    entry: SessionEntry,
+    cfg: ReturnType<typeof readVmConfig>,
+    targetPath: string,
+    signal: AbortSignal,
+  ): Promise<Uint8Array | undefined> => {
+    const bridge = await launchBridge(entry, cfg, "GET", targetPath, 0, "", signal);
+    if (!bridge) return undefined;
+    try {
+      const res = await fetcher(bridge.url, {
+        method: "GET",
+        headers: {
+          "X-Exedev-Authorization": `Bearer ${bridge.vmToken}`,
+          "X-Pol-Bridge-Token": bridge.secret,
+        },
+        redirect: "error",
+        signal,
+      });
+      if (!res.ok) {
+        await res.body?.cancel().catch(() => undefined);
+        return undefined;
+      }
+      const data = new Uint8Array(await res.arrayBuffer());
+      if (!data.byteLength || data.byteLength > MAX_WORKSPACE_TRANSFER_BYTES) return undefined;
+      return data;
+    } catch {
+      signal.throwIfAborted();
+      return undefined;
+    }
+  };
+
+  const execDetachedViaHttp = async (
+    vmName: string,
+    req: SandboxExecRequest,
+    mergedEnv: Readonly<Record<string, string>>,
+    token: string,
+    guard: ReturnType<typeof combineSignals>,
+    maxBytes: number,
+  ): Promise<SandboxExecResult> => {
+    const id = randomUUID().replace(/-/g, "").slice(0, 12);
+    const ext = req.language === "js" ? "mjs" : req.language === "py" ? "py" : "sh";
+    const bin = req.language === "js" ? "node" : req.language === "py" ? "python3" : "sh";
+    const scriptPath = `/tmp/.pol-d-${id}.${ext}`;
+    const outPath = `/tmp/.pol-d-${id}.out`;
+    const errPath = `/tmp/.pol-d-${id}.err`;
+    const rcPath = `/tmp/.pol-d-${id}.rc`;
+    const rcTmp = `${rcPath}.tmp`;
+    const pidPath = `/tmp/.pol-d-${id}.pid`;
+    const b64 = Buffer.from(req.code, "utf8").toString("base64");
+    const exports = Object.entries(mergedEnv)
+      .filter(([k]) => ENV_KEY.test(k))
+      .map(([k, v]) => `export ${k}=${shellQuote(v)}`)
+      .join("; ");
+    const cwd = req.cwd ?? WORKSPACE_ROOT;
+    const prefix = exports ? `${exports}; ` : "";
+    const runnerBody = `${prefix}${ENSURE_WORKSPACE_SH} && cd ${shellQuote(cwd)} && ${bin} ${shellQuote(scriptPath)}`;
+    const launchCmd = `printf %s ${shellQuote(b64)} | base64 -d > ${shellQuote(scriptPath)} && nohup sh -c ${shellQuote(`${runnerBody} > ${shellQuote(outPath)} 2> ${shellQuote(errPath)}; printf %s $? > ${shellQuote(rcTmp)} && mv -f ${shellQuote(rcTmp)} ${shellQuote(rcPath)}; rm -f ${shellQuote(scriptPath)}`)} </dev/null >/dev/null 2>&1 & echo $! > ${shellQuote(pidPath)}`;
+    try {
+      const started = await execute(launchCmd, token, guard.signal, vmName);
+      if (started.status >= 400 || started.exitCode !== 0) throw startFailure("command", started);
+      for (;;) {
+        const poll = await execute(
+          `if [ -f ${shellQuote(rcPath)} ]; then echo "DONE:$(cat ${shellQuote(rcPath)})"; else echo "RUN"; fi`,
+          token,
+          guard.signal,
+          vmName,
+        );
+        if (poll.status >= 400 || poll.exitCode !== 0) throw startFailure("command", poll);
+        const line = poll.stdout.trim();
+        if (line.startsWith("DONE:")) {
+          const exitCode = Number.parseInt(line.slice(5), 10) || 0;
+          const [outRes, errRes] = await Promise.all([
+            execute(`head -c ${maxBytes + 1} ${shellQuote(outPath)} 2>/dev/null || true`, token, guard.signal, vmName),
+            execute(`head -c ${maxBytes + 1} ${shellQuote(errPath)} 2>/dev/null || true`, token, guard.signal, vmName),
+          ]);
+          return {
+            stdout: clampOutput(outRes.stdout, maxBytes),
+            stderr: clampOutput(errRes.stdout, maxBytes),
+            exitCode,
+            sandboxId: vmName,
+          };
+        }
+        await delay(DETACHED_POLL_INTERVAL_MS, undefined, { signal: guard.signal });
+      }
+    } finally {
+      const cleanupCmd = `if [ -f ${shellQuote(pidPath)} ]; then kill -TERM "$(cat ${shellQuote(pidPath)})" 2>/dev/null || true; fi; rm -f ${shellQuote(scriptPath)} ${shellQuote(outPath)} ${shellQuote(errPath)} ${shellQuote(rcPath)} ${shellQuote(rcTmp)} ${shellQuote(pidPath)}`;
+      await execute(cleanupCmd, token, AbortSignal.timeout(CLEANUP_TIMEOUT_MS), vmName).catch(() => undefined);
+    }
+  };
+
   async function openExecutionEnv(envOpts: SandboxOpenEnvOptions, root?: string): Promise<ExecutionEnv> {
-    const identityFile = typeof opts.sshIdentityFile === "function" ? opts.sshIdentityFile() : opts.sshIdentityFile;
+    const identityFile = resolveSshIdentity();
     const knownHostsFile = opts.sshKnownHostsFile;
     if (!identityFile || !knownHostsFile) {
       throw new Error("SSH identity and known_hosts files are required for pi-env SSH transport");
@@ -1112,8 +1587,8 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     const cfg = readVmConfig(root ? undefined : envOpts.allowNet);
     const entry = await acquireSession(envOpts.sessionId, cfg, envOpts.timeoutMs ?? LIFECYCLE_TIMEOUT_MS, envOpts.signal);
     endUse(entry);
-    let connection = root ? undefined : sshDaemonConnections.get(entry.vmName);
-    if (!connection) {
+    let connection: Connection;
+    if (root) {
       const domain = opts.sshDomain ?? "exe.xyz";
       const connectOpts: SshConnectOptions = {
         host: `${entry.vmName}.${domain}`,
@@ -1123,14 +1598,11 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         hostKeyAlias: `pol-sbx-${entry.vmName}`,
         binary: "/usr/local/bin/pi-env",
       };
-      if (root) {
-        connection = new Connection({
-          command: ["ssh", ...sshArguments(connectOpts), "/usr/local/bin/pol-offline", root, WORKSPACE_ROOT, "/usr/local/bin/pi-env"],
-        });
-      } else {
-        connection = opts.createSshConnection ? opts.createSshConnection(connectOpts) : sshConnection(connectOpts).connection;
-        sshDaemonConnections.set(entry.vmName, connection);
-      }
+      connection = new Connection({
+        command: ["ssh", ...sshArguments(connectOpts), "/usr/local/bin/pol-offline", root, WORKSPACE_ROOT, "/usr/local/bin/pi-env"],
+      });
+    } else {
+      connection = getOrCreateSshConnection(entry.vmName);
     }
     const mergedShellEnv: Record<string, string> = root ? {} : { ...envOpts.shellEnv, ...cfg.proxyEnv };
     const hasShellEnv = Object.keys(mergedShellEnv).length > 0;
@@ -1163,6 +1635,8 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         if (!vm || !ownedVm(vm, entry.createdAt, cfg.pool)) {
           if (entry.idleTimer) clearTimeout(entry.idleTimer);
           entry.closed = true;
+          entry.vmToken = undefined;
+          void closeSshDaemonConnection(entry.vmName);
           sessions.delete(key);
           leases?.forget(entry.vmName);
           return false;
@@ -1218,6 +1692,59 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       let vmName = entry?.vmName;
       try {
         vmName ??= await createVm(cfg, guard.signal);
+        if (entry && hasSshTransport()) {
+          const remote = openRootRemoteEnv(vmName, entry.sessionId);
+          const runId = randomUUID().replace(/-/g, "").slice(0, 8);
+          const ext = req.language === "js" ? "mjs" : req.language === "py" ? "py" : "sh";
+          const bin = req.language === "js" ? "node" : req.language === "py" ? "python3" : "sh";
+          const scriptPath = `/tmp/.pol-run-${runId}.${ext}`;
+          const ctx = withAbortSignal(guard.signal, BACKGROUND_CONTEXT);
+          const wrote = await remote.writeFile(scriptPath, req.code, ctx);
+          if (!wrote.ok) {
+            if (guard.didTimeout() || (wrote.error.code === "aborted" && !req.signal?.aborted)) return timedOut(vmName);
+            await closeSshDaemonConnection(vmName);
+            throw wrote.error;
+          }
+          const cwd = req.cwd ?? WORKSPACE_ROOT;
+          let stdout = "";
+          let stderr = "";
+          const runRes = await remote.exec(
+            [
+              "sh",
+              "-c",
+              `${ENSURE_WORKSPACE_SH} && cd ${shellQuote(cwd)} && { ${bin} ${shellQuote(scriptPath)}; __rc=$?; rm -f ${shellQuote(scriptPath)}; exit $__rc; }`,
+            ],
+            {
+              cwd: "/",
+              env: mergedEnv,
+              timeout: Math.max(1, Math.ceil(req.timeoutMs / 1_000)),
+              onOutput: (chunk, _ctx, info) => {
+                if (info.stream === "stderr") {
+                  if (stderr.length <= maxBytes) stderr += chunk;
+                } else if (stdout.length <= maxBytes) {
+                  stdout += chunk;
+                }
+              },
+            },
+            ctx,
+          );
+          if (!runRes.ok) {
+            await remote.remove(scriptPath, { force: true }, BACKGROUND_CONTEXT).catch(() => undefined);
+            if (runRes.error.code === "timeout" || guard.didTimeout()) return timedOut(vmName);
+            if (runRes.error.code === "aborted" && req.signal?.aborted) throw req.signal.reason ?? runRes.error;
+            await closeSshDaemonConnection(vmName);
+            throw runRes.error;
+          }
+          return {
+            stdout: clampOutput(stdout, maxBytes),
+            stderr: clampOutput(stderr, maxBytes),
+            exitCode: runRes.value.exitCode,
+            sandboxId: vmName,
+          };
+        }
+        if (entry && req.detached) {
+          return await execDetachedViaHttp(vmName, req, mergedEnv, cfg.token, guard, maxBytes);
+        }
         const runId = entry ? randomUUID().replace(/-/g, "").slice(0, 8) : undefined;
         const result = await execute(buildRemoteCommand(req, mergedEnv, runId), cfg.token, guard.signal, vmName);
         if (result.status >= 400) throw startFailure("command", result);
@@ -1304,6 +1831,80 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
           if (cleared(path)) entry.hostMetaDigests.delete(path);
         }
         const unique = new Set(preparedFiles.map((item) => item.absPath)).size === preparedFiles.length;
+        const runStageViaPiEnv = async (): Promise<boolean> => {
+          if (!hasSshTransport()) return false;
+          const runPreWrite = async (cmd: string) => {
+            for (let attempt = 0; attempt < 2; attempt++) {
+              const remote = openRootRemoteEnv(entry.vmName, entry.sessionId);
+              const res = await execRemoteSh(remote, cmd, guard.signal, timeoutMs);
+              if (res.ok) return { remote, reply: res.reply };
+              if (guard.signal.aborted) throw guard.signal.reason ?? res.error;
+              await closeSshDaemonConnection(entry.vmName);
+              if (!res.connectionLost) return undefined;
+            }
+            return undefined;
+          };
+          const probe = await runPreWrite(ENSURE_WORKSPACE_SH);
+          if (!probe || probe.reply.exitCode !== 0) return false;
+          const remote = probe.remote;
+          const sshSend = async (script: string): Promise<ExeReply> => {
+            const res = await execRemoteSh(remote, script, guard.signal, timeoutMs);
+            if (!res.ok) throw res.error;
+            if (res.reply.exitCode !== 0) throw startFailure("stageFiles", res.reply);
+            return res.reply;
+          };
+          const matches = unique ? await matchingFiles(preparedFiles, sshSend) : new Set<number>();
+          const pending = preparedFiles.filter((file, index) =>
+            file.hostMeta
+              ? !unique || !file.reuseIfUnchanged || entry.hostMetaDigests.get(file.absPath) !== file.digest
+              : !matches.has(index),
+          );
+          if (pending.length === 0 && preparePaths.length === 0) return true;
+          const staged = [
+            ...pending
+              .reduce((map, item) => {
+                map.delete(item.absPath);
+                map.set(item.absPath, item);
+                return map;
+              }, new Map<string, (typeof preparedFiles)[number]>())
+              .values(),
+          ].map((item) => {
+            const stage = `${item.dirPath}/.pol-stage-${randomUUID()}`;
+            return { ...item, stage, temp: shellQuote(stage), dest: shellQuote(item.absPath) };
+          });
+          const clearPart = clearPaths.length ? ` && rm -rf -- ${clearPaths.map(shellQuote).join(" ")}` : "";
+          const dirs = [...new Set([...ensurePaths, ...staged.map((item) => item.dirPath)])].map(shellQuote);
+          const mkdirPart = dirs.length ? ` && mkdir -p ${dirs.join(" ")}` : "";
+          const touchPart = staged.length ? ` && umask 077 && set -C && ${staged.map((item) => `: > ${item.temp}`).join(" && ")}` : "";
+          const prepGuards = stageGuards([...preparePaths, ...staged.map((item) => item.absPath), ...staged.map((item) => item.stage)]);
+          await sshSend(`${prepGuards} && ${ENSURE_WORKSPACE_SH}${clearPart}${mkdirPart}${touchPart}`);
+          const ctx = withAbortSignal(guard.signal, BACKGROUND_CONTEXT);
+          try {
+            await transferBatch(staged, Math.min(4, staged.length || 1), async (item) => {
+              const wrote = await remote.writeFile(item.stage, item.bytes, ctx);
+              if (!wrote.ok) throw wrote.error;
+              await sshSend(
+                `${stageGuards([item.absPath, item.stage])} && chmod 600 ${item.temp} && ${verifyBytes(item.stage, item.digest)} && test ! -d ${item.dest} && mv -f ${item.temp} ${item.dest}`,
+              );
+            });
+          } catch (err) {
+            if (staged.length) {
+              await execRemoteSh(
+                remote,
+                `rm -f ${staged.map((item) => item.temp).join(" ")}`,
+                AbortSignal.timeout(CLEANUP_TIMEOUT_MS),
+                CLEANUP_TIMEOUT_MS,
+              ).catch(() => undefined);
+            }
+            throw err;
+          }
+          for (const item of pending) {
+            if (item.hostMeta) entry.hostMetaDigests.set(item.absPath, item.digest);
+          }
+          return true;
+        };
+        if (await runStageViaPiEnv()) return;
+
         const matches = unique ? await matchingFiles(preparedFiles, send) : new Set<number>();
         const pending = preparedFiles.filter((file, index) =>
           file.hostMeta
@@ -1318,16 +1919,22 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         };
 
         type PreparedFile = (typeof preparedFiles)[number];
+        const rawChunkBytes = (STAGE_BASE64_CHUNK_BYTES * 3) / 4;
         const encode = (item: PreparedFile) => {
           const pull =
             entry.egress === "all" &&
             effectiveAllowNet !== false &&
             /^(?:bots\/[^/]+\/)?inputs\//.test(item.relPath) &&
-            item.bytes.byteLength > (STAGE_BASE64_CHUNK_BYTES * 3) / 4
+            item.bytes.byteLength > rawChunkBytes
               ? openPull
               : undefined;
-          const gz = !pull && shouldPack && item.bytes.byteLength > 128 ? gzipSync(item.bytes, { level: 9 }) : undefined;
-          const gzipped = gz !== undefined && gz.byteLength < item.bytes.byteLength;
+          const isLarge = item.bytes.byteLength > rawChunkBytes;
+          const gz =
+            !pull && (isLarge || (shouldPack && item.bytes.byteLength > 128))
+              ? gzipSync(item.bytes, { level: isLarge ? 6 : 9 })
+              : undefined;
+          const gzipped =
+            gz !== undefined && (isLarge ? gz.byteLength < item.bytes.byteLength * 0.95 : gz.byteLength < item.bytes.byteLength);
           const data = gzipped ? gz : item.bytes;
           const inline = data.byteLength <= (BUNDLE_SINGLE_FILE_MAX_B64 * 3) / 4 ? Buffer.from(data).toString("base64") : "";
           const stage = `${item.dirPath}/.pol-stage-${randomUUID()}`;
@@ -1347,8 +1954,11 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
           const guards = stageGuards([item.absPath, stage, upload]);
           const guardedSend = (script: string, activeSignal = guard.signal) => send(`${guards} && ${script}`, activeSignal);
           const setup = `${ENSURE_WORKSPACE_SH} && mkdir -p ${shellQuote(item.dirPath)} && umask 077 && set -C`;
+          const partDir = `/tmp/.pol-parts-${item.digest.slice(0, 32)}${gzipped ? "-gz" : ""}`;
+          const pdir = shellQuote(partDir);
+          let assembling = false;
           try {
-            if (item.data.byteLength <= (STAGE_BASE64_CHUNK_BYTES * 3) / 4) {
+            if (item.data.byteLength <= rawChunkBytes) {
               await guardedSend(`${setup} && ${writeInline(item)}`);
               return;
             }
@@ -1368,13 +1978,53 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
                 ticket.release();
               }
             }
-            await guardedSend(`${setup} && : > ${dest}`);
-            await writeParts(item.data, upload, (STAGE_BASE64_CHUNK_BYTES * 3) / 4, guardedSend, perFileLimit);
-            await guardedSend(gzipped ? `gzip -dc ${dest} > ${temp} && rm -f ${dest} && ${commit}` : commit);
-          } catch (error) {
-            await guardedSend(gzipped ? `rm -f ${temp} ${dest}` : `rm -f ${temp}`, AbortSignal.timeout(CLEANUP_TIMEOUT_MS)).catch(
-              () => undefined,
+            if (
+              item.bytes.byteLength >= BRIDGE_MIN_BYTES &&
+              !hasSshTransport() &&
+              (entry.egress !== "all" || effectiveAllowNet === false || !openPull)
+            ) {
+              await guardedSend(`${setup} && : > ${temp}`);
+              const putOk = await bridgePut(entry, cfg, stage, item.bytes, item.digest, guard.signal);
+              if (putOk) {
+                await guardedSend(commit);
+                return;
+              }
+              await guardedSend(`rm -f ${temp}`, AbortSignal.timeout(CLEANUP_TIMEOUT_MS)).catch(() => undefined);
+            }
+            const bytes = Buffer.from(item.data.buffer, item.data.byteOffset, item.data.byteLength);
+            const parts = Array.from({ length: Math.ceil(bytes.length / rawChunkBytes) }, (_, index) =>
+              bytes.subarray(index * rawChunkBytes, (index + 1) * rawChunkBytes),
             );
+            const listParts = await guardedSend(
+              `umask 077 && test ! -L ${pdir} && mkdir -p ${pdir} && for f in ${pdir}/[0-9][0-9][0-9][0-9][0-9][0-9]; do [ -f "$f" ] && printf '%s %s\\n' "\${f##*/}" "$(wc -c < "$f" | tr -d ' ')"; done; true`,
+            );
+            const existingSizes = new Map<string, number>();
+            for (const line of listParts.stdout.split("\n")) {
+              const m = /^(\d{6}) (\d+)$/.exec(line.trim());
+              if (m?.[1] && m?.[2]) existingSizes.set(m[1], Number.parseInt(m[2], 10));
+            }
+            const missing = parts
+              .map((chunk, index) => ({ name: String(index).padStart(6, "0"), chunk }))
+              .filter(({ name, chunk }) => existingSizes.get(name) !== chunk.byteLength);
+            const uploadGuards = `${stageGuards([item.absPath])} && test ! -L ${pdir}`;
+            if (missing.length > 0) {
+              await transferBatch(missing, Math.max(1, perFileLimit), ({ name, chunk }) =>
+                send(
+                  `${uploadGuards} && printf %s ${shellQuote(chunk.toString("base64"))} | base64 -d | dd of=${shellQuote(`${partDir}/${name}`)} bs=${rawChunkBytes} seek=0 conv=notrunc 2>/dev/null`,
+                ),
+              );
+            }
+            assembling = true;
+            const assemble = `test "$(ls -1 ${pdir} | wc -l | tr -d ' ')" = "${parts.length}" && cat ${pdir}/[0-9][0-9][0-9][0-9][0-9][0-9] > ${dest}`;
+            await guardedSend(
+              `${setup} && test ! -L ${pdir} && ${assemble} && ${gzipped ? `gzip -dc ${dest} > ${temp} && rm -f ${dest} && ` : ""}${commit} && rm -rf ${pdir}`,
+            );
+          } catch (error) {
+            const wipe = assembling ? `rm -rf ${pdir} && ` : "";
+            await guardedSend(
+              `${wipe}${gzipped ? `rm -f ${temp} ${dest}` : `rm -f ${temp}`}`,
+              AbortSignal.timeout(CLEANUP_TIMEOUT_MS),
+            ).catch(() => undefined);
             throw error;
           }
         };
@@ -1491,6 +2141,50 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         }
         await ensureResumed(entry, cfg.token, guard.signal);
         const push = transfer?.mode === "push" ? transfer : undefined;
+        if (!push && hasSshTransport()) {
+          const remote = openRootRemoteEnv(entry.vmName, entry.sessionId);
+          const exportPath = `/tmp/pol-export-${randomUUID()}.tar.zst`;
+          try {
+            const packed = await execRemoteSh(
+              remote,
+              `umask 077 && ${EXPORT_WORKSPACE_SH} > ${shellQuote(exportPath)}`,
+              guard.signal,
+              timeoutMs,
+            );
+            if (!packed.ok) throw packed.error;
+            if (packed.reply.exitCode !== 0) throw startFailure("exportWorkspace", packed.reply);
+            const readRes = await remote.readBinaryFile(exportPath, withAbortSignal(guard.signal, BACKGROUND_CONTEXT));
+            if (!readRes.ok) throw readRes.error;
+            if (!readRes.value.byteLength || readRes.value.byteLength > MAX_WORKSPACE_TRANSFER_BYTES) {
+              throw new Error("Couldn’t read the workspace archive.");
+            }
+            return readRes.value;
+          } finally {
+            await execRemoteSh(
+              remote,
+              `rm -f ${shellQuote(exportPath)}`,
+              AbortSignal.timeout(CLEANUP_TIMEOUT_MS),
+              CLEANUP_TIMEOUT_MS,
+            ).catch(() => undefined);
+          }
+        }
+        if (!push && !hasSshTransport() && (entry.egress !== "all" || restrict)) {
+          const exportPath = `/tmp/pol-export-${randomUUID()}.tar.zst`;
+          const packed = await runSshVmChecked(
+            entry.vmName,
+            cfg.token,
+            `umask 077 && ${EXPORT_WORKSPACE_SH} > ${shellQuote(exportPath)}`,
+            guard.signal,
+            "exportWorkspace",
+          ).catch(() => undefined);
+          if (packed) {
+            const viaBridge = await bridgeGet(entry, cfg, exportPath, guard.signal);
+            if (viaBridge) return viaBridge;
+            await execute(`rm -f ${shellQuote(exportPath)}`, cfg.token, AbortSignal.timeout(CLEANUP_TIMEOUT_MS), entry.vmName).catch(
+              () => undefined,
+            );
+          }
+        }
         const cmd = push ? buildVmTransferCommand(push) : EXPORT_WORKSPACE_SH;
         const result = await runSshVmChecked(entry.vmName, cfg.token, cmd, guard.signal, "exportWorkspace");
         const archive = push ? push.takeArchive?.() : result.stdoutBytes;
@@ -1528,14 +2222,46 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       let archivePath: string | undefined;
       try {
         let endpoint: WorkspaceTransfer;
-        if (transfer?.mode === "pull") {
+        const useDirect = transfer?.mode !== "pull" || entry.egress !== "all" || effectiveAllowNet === false;
+        if (transfer?.mode === "pull" && !useDirect) {
           endpoint = { ...transfer, ...scope };
+        } else if (hasSshTransport() && useDirect) {
+          const file = `pol-ckpt.tar.zst.${randomUUID()}`;
+          archivePath = `/tmp/${file}`;
+          const remote = openRootRemoteEnv(entry.vmName, entry.sessionId);
+          const init = await execRemoteSh(remote, `umask 077 && set -C && : > ${shellQuote(archivePath)}`, guard.signal, transferTimeoutMs);
+          if (!init.ok) throw init.error;
+          if (init.reply.exitCode !== 0) throw startFailure("importWorkspace", init.reply);
+          const wrote = await remote.writeFile(archivePath, archive, withAbortSignal(guard.signal, BACKGROUND_CONTEXT));
+          if (!wrote.ok) throw wrote.error;
+          endpoint = { mode: "disk" as const, file, expectedSha256: sha256HexOf(archive), ...scope };
+          const applied = await execRemoteSh(
+            remote,
+            `${ENSURE_WORKSPACE_SH} && ${buildVmTransferCommand(endpoint)}`,
+            guard.signal,
+            transferTimeoutMs,
+          );
+          if (!applied.ok) throw applied.error;
+          if (applied.reply.exitCode !== 0) throw startFailure("importWorkspace", applied.reply);
+          entry.hostMetaDigests.clear();
+          return;
         } else {
           const file = `pol-ckpt.tar.zst.${randomUUID()}`;
           archivePath = `/tmp/${file}`;
-          await send(`umask 077 && set -C && : > ${archivePath}`);
-          await writeParts(archive, archivePath, 45_000, send);
-          endpoint = { mode: "disk" as const, file, expectedSha256: sha256HexOf(archive), ...scope };
+          const expectedSha256 = sha256HexOf(archive);
+          let uploadedByBridge = false;
+          if (archive.byteLength >= BRIDGE_MIN_BYTES && !hasSshTransport()) {
+            await send(`umask 077 && set -C && : > ${archivePath}`);
+            uploadedByBridge = await bridgePut(entry, cfg, archivePath, archive, expectedSha256, guard.signal);
+            if (!uploadedByBridge) {
+              await send(`rm -f ${archivePath}`).catch(() => undefined);
+            }
+          }
+          if (!uploadedByBridge) {
+            await send(`umask 077 && set -C && : > ${archivePath}`);
+            await writeParts(archive, archivePath, 45_000, send);
+          }
+          endpoint = { mode: "disk" as const, file, expectedSha256, ...scope };
         }
         await send(`${ENSURE_WORKSPACE_SH} && ${buildVmTransferCommand(endpoint)}`);
         entry.hostMetaDigests.clear();

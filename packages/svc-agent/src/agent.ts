@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { ConfigIssue, field, fields, type Live, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { CITY_NOTE_LIMITS, description } from "@pol/contract/svc/agent";
 import type { Services, Storage } from "@pol/host";
@@ -71,7 +71,9 @@ import {
   type ExeEgressPolicy,
   exeDevSandbox,
   type IronProxyConfig,
+  isOpenSshPrivateKey,
   MAX_EXE_POOL_SESSIONS,
+  normalizeOpenSshPrivateKey,
   parseProxyTokens,
   type SandboxBackend,
 } from "./sandbox.ts";
@@ -259,8 +261,39 @@ export function resolveExeSandboxToken(config: Pick<Config, "exeTokenEnv">, root
         return undefined;
       }
     }
+    const keyFile = join(root, "exe-agent.key");
+    if (existsSync(keyFile)) {
+      try {
+        const diskVal = readFileSync(keyFile, "utf8");
+        if (isOpenSshPrivateKey(diskVal)) return diskVal;
+      } catch {
+        return undefined;
+      }
+    }
   }
   return undefined;
+}
+
+function syncRuntimeSshKey(root: string, raw: string | undefined): string | undefined {
+  const diskKeyPath = join(root, "exe-agent.key");
+  if (existsSync(diskKeyPath)) return diskKeyPath;
+  const runtimeKeyPath = join(root, "agent", "exe-ssh.key");
+  const normalized = normalizeOpenSshPrivateKey(raw);
+  if (!normalized) {
+    rmSync(runtimeKeyPath, { force: true });
+    return undefined;
+  }
+  mkdirSync(dirname(runtimeKeyPath), { recursive: true, mode: 0o700 });
+  const existing = existsSync(runtimeKeyPath) ? readFileSync(runtimeKeyPath, "utf8") : undefined;
+  if (existing !== normalized) {
+    const tmpPath = `${runtimeKeyPath}.${randomUUID().slice(0, 8)}`;
+    writeFileSync(tmpPath, normalized, { mode: 0o600 });
+    chmodSync(tmpPath, 0o600);
+    renameSync(tmpPath, runtimeKeyPath);
+  } else {
+    chmodSync(runtimeKeyPath, 0o600);
+  }
+  return runtimeKeyPath;
 }
 
 function parseInputAttachments(raw: unknown): readonly StartAttachmentInput[] | undefined {
@@ -1418,7 +1451,8 @@ function createHostSandbox(
 ): SandboxBackend {
   const sshKeyPath = join(root, "exe-agent.key");
   const sshKnownHostsPath = join(root, "exe-agent.known_hosts");
-  const hasSshDaemonCreds = existsSync(sshKeyPath) && existsSync(sshKnownHostsPath);
+  const hasSshDaemonCreds =
+    existsSync(sshKnownHostsPath) && (existsSync(sshKeyPath) || isOpenSshPrivateKey(resolveExeSandboxToken(config, root, city)));
   return exeDevSandbox({
     baseUrl: config.exeBase,
     token: () => resolveExeSandboxToken(config, root, city),
@@ -1430,7 +1464,12 @@ function createHostSandbox(
     sessionIdleTtlMs: config.sandboxIdleTtlMs,
     maxSessions: config.sandboxMaxSessions,
     warmStandby: config.sandboxWarmStandby,
-    ...(hasSshDaemonCreds ? { sshIdentityFile: sshKeyPath, sshKnownHostsFile: sshKnownHostsPath } : {}),
+    ...(hasSshDaemonCreds
+      ? {
+          sshIdentityFile: () => syncRuntimeSshKey(root, resolveExeSandboxToken(config, root, city)),
+          sshKnownHostsFile: sshKnownHostsPath,
+        }
+      : {}),
     ...lifecycle,
     integrations: () => {
       const configured = parseIntegrationList(readLive(config.exeIntegrations));

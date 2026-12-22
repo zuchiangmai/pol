@@ -1235,13 +1235,7 @@ function makeTestOpenSshEd25519Key(): string {
   const checkInt = Buffer.alloc(8);
   checkInt.writeUInt32BE(0x11223344, 0);
   checkInt.writeUInt32BE(0x11223344, 4);
-  const privRaw = Buffer.concat([
-    checkInt,
-    str(keyType),
-    str(pub),
-    str(Buffer.concat([seed, pub])),
-    str(Buffer.from("pol-test", "utf8")),
-  ]);
+  const privRaw = Buffer.concat([checkInt, str(keyType), str(pub), str(Buffer.concat([seed, pub])), str(Buffer.from("pol-test", "utf8"))]);
   const padLen = (8 - (privRaw.length % 8)) % 8;
   const padding = Buffer.from(Array.from({ length: padLen }, (_, i) => i + 1));
   const privBlob = Buffer.concat([privRaw, padding]);
@@ -1256,7 +1250,11 @@ function makeTestOpenSshEd25519Key(): string {
     str(publicBlob),
     str(privBlob),
   ]);
-  const b64 = full.toString("base64").match(/.{1,70}/g)?.join("\n") ?? "";
+  const b64 =
+    full
+      .toString("base64")
+      .match(/.{1,70}/g)
+      ?.join("\n") ?? "";
   return `-----BEGIN OPENSSH PRIVATE KEY-----\n${b64}\n-----END OPENSSH PRIVATE KEY-----\n`;
 }
 
@@ -1341,7 +1339,6 @@ test("Tier 1 pi-env SSH transfers stageFiles, import/export archives, and runs e
             const vm = [...vmDirs.values()].at(-1);
             if (!vm) return val;
             return val
-              .replace(/^\/workspace(?=\/|$)/, vm.workspace)
               .replaceAll("/workspace", vm.workspace)
               .replaceAll("/tmp/pol-ckpt.tar.zst", `${vm.tmp}/pol-ckpt.tar.zst`)
               .replaceAll("/tmp/pol-export-", `${vm.tmp}/pol-export-`)
@@ -1351,7 +1348,7 @@ test("Tier 1 pi-env SSH transfers stageFiles, import/export archives, and runs e
           const mappedJson: Record<string, unknown> = { ...json };
           if ("path" in mappedJson) mappedJson.path = remap(mappedJson.path);
           if ("command" in mappedJson) mappedJson.command = remap(mappedJson.command);
-          if (Array.isArray(mappedJson.args)) mappedJson.args = mappedJson.args.map(remap);
+          if (Array.isArray(mappedJson.argv)) mappedJson.argv = mappedJson.argv.map(remap);
           if ("cwd" in mappedJson && mappedJson.cwd !== "/") mappedJson.cwd = remap(mappedJson.cwd);
           return inner.request(op, mappedJson, reqOpts);
         },
@@ -1413,7 +1410,12 @@ test("Tier 2 HTTPS bridge uses VM tokens, enforces auth headers, falls back to T
   const vmRoot = mkdtempSync(join(tmpdir(), "pol-tier2-"));
   const vmDirs = new Map<string, { readonly workspace: string; readonly tmp: string }>();
   const controlCalls: string[] = [];
-  const bridgeRequests: Array<{ readonly url: string; readonly method: string; readonly auth: string | null; readonly secret: string | null }> = [];
+  const bridgeRequests: Array<{
+    readonly url: string;
+    readonly method: string;
+    readonly auth: string | null;
+    readonly secret: string | null;
+  }> = [];
   let allowGenerate = true;
   let bridgeStore = new Uint8Array();
   const payload = randomBytes(180_000);
@@ -1460,10 +1462,13 @@ test("Tier 2 HTTPS bridge uses VM tokens, enforces auth headers, falls back to T
       }
       if (body.startsWith("ssh ")) {
         if (body.includes(".pol-br-")) {
-          return new Response(JSON.stringify({ stdout: Buffer.from("4567\n").toString("base64") }) + "\n" + JSON.stringify({ exit_code: 0 }), {
-            status: 200,
-            headers: { "content-type": "application/x-ndjson" },
-          });
+          return new Response(
+            JSON.stringify({ stdout: Buffer.from("4567\n").toString("base64") }) + "\n" + JSON.stringify({ exit_code: 0 }),
+            {
+              status: 200,
+              headers: { "content-type": "application/x-ndjson" },
+            },
+          );
         }
         if (body.includes("sha256sum") || body.includes("mv -f") || body.includes("POL_XFER_JSON")) {
           return new Response(JSON.stringify({ exit_code: 0 }), {
@@ -1541,6 +1546,7 @@ test("Tier 3 uses 60KB gzipped resumable parts, resumes only missing chunks, wip
   const vmRoot = mkdtempSync(join(tmpdir(), "pol-tier3-"));
   const vmDirs = new Map<string, { readonly workspace: string; readonly tmp: string }>();
   const uploadedParts: string[] = [];
+  let failPartName: string | undefined;
   let failOnPartIndex = 2;
   let corruptOnce = false;
   let pollCount = 0;
@@ -1566,10 +1572,15 @@ test("Tier 3 uses 60KB gzipped resumable parts, resumes only missing chunks, wip
       if (body.startsWith("ssh ")) {
         if (body.includes("dd of=")) {
           const partMatch = /\.pol-parts-[0-9a-f-]+(?:\/|'%2F')(\d{6})/.exec(body);
-          if (partMatch?.[1]) uploadedParts.push(partMatch[1]);
-          if (failOnPartIndex >= 0 && uploadedParts.length === failOnPartIndex) {
-            failOnPartIndex = -1;
-            return new Response("gateway timeout", { status: 504, headers: { "x-exe-exit": "1" } });
+          if (partMatch?.[1]) {
+            uploadedParts.push(partMatch[1]);
+            if (failOnPartIndex >= 0 && uploadedParts.length === failOnPartIndex) {
+              failPartName = partMatch[1];
+              failOnPartIndex = -1;
+            }
+            if (failPartName && partMatch[1] === failPartName) {
+              return new Response("gateway timeout", { status: 500, headers: { "x-exe-exit": "1" } });
+            }
           }
         }
         if (corruptOnce && body.includes("cat ") && body.includes(".pol-parts-")) {
@@ -1625,6 +1636,7 @@ test("Tier 3 uses 60KB gzipped resumable parts, resumes only missing chunks, wip
     await expect(sandbox.stageFiles?.("t3-s", [{ path: "inputs/big.bin", bytes: randomBig }], 10_000)).rejects.toThrow();
     const firstAttemptParts = [...uploadedParts];
     expect(firstAttemptParts.length).toBeGreaterThanOrEqual(2);
+    failPartName = undefined;
     uploadedParts.length = 0;
 
     await sandbox.stageFiles?.("t3-s", [{ path: "inputs/big.bin", bytes: randomBig }], 10_000);

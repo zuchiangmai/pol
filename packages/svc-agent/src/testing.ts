@@ -141,6 +141,9 @@ function resolveVmTarget(dirs: VmDirs, remotePath: string): string | undefined {
     if (!name || name.includes("/") || name === "..") return undefined;
     return join(dirs.tmp, name);
   }
+  if (/^\/tmp\/\.pol-parts-[0-9a-f]{32}(?:-gz)?(?:\/\d{6})?$/.test(remotePath)) {
+    return join(dirs.tmp, remotePath.slice("/tmp/".length));
+  }
   return undefined;
 }
 
@@ -350,6 +353,63 @@ function tryFastSsh(raw: string, dirs: VmDirs, bytes = new Uint8Array()): FastSs
     }
     if (!raw.startsWith(STAGE_SETUP_MID, pos)) return undefined;
     const rest = raw.slice(pos + STAGE_SETUP_MID.length);
+    if (rest.startsWith("test ! -L '") && rest.includes("cat '") && rest.includes("/[0-9][0-9][0-9][0-9][0-9][0-9] > '")) {
+      const pdirQuoted = parseShellQuoted(rest, 10);
+      const pdirLocal = resolveVmTarget(dirs, pdirQuoted.value);
+      const countMatch =
+        /^ && test "\$\(ls -1 '([^']+)' \| wc -l \| tr -d ' '\)" = "(\d+)" && cat '([^']+)'\/\[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\] > '/.exec(
+          rest.slice(pdirQuoted.end),
+        );
+      if (pdirLocal && countMatch && countMatch[1] === pdirQuoted.value && countMatch[3] === pdirQuoted.value) {
+        const expectedCount = Number.parseInt(countMatch[2] ?? "0", 10);
+        const destStart = pdirQuoted.end + countMatch[0].length - 1;
+        const destQuoted = parseShellQuoted(rest, destStart);
+        const destLocal = resolveVmTarget(dirs, destQuoted.value);
+        if (!destLocal || !rest.startsWith(" && ", destQuoted.end)) return undefined;
+        let tail = rest.slice(destQuoted.end + 4);
+        let gzLocal: string | undefined;
+        let stageLocal = destLocal;
+        if (tail.startsWith("gzip -dc '")) {
+          const gzQuoted = parseShellQuoted(tail, 9);
+          if (gzQuoted.value !== destQuoted.value || !tail.startsWith(" > '", gzQuoted.end)) return undefined;
+          const stQuoted = parseShellQuoted(tail, gzQuoted.end + 3);
+          const rmPrefix = " && rm -f '";
+          if (!tail.startsWith(rmPrefix, stQuoted.end)) return undefined;
+          const rmQuoted = parseShellQuoted(tail, stQuoted.end + rmPrefix.length - 1);
+          if (rmQuoted.value !== destQuoted.value || !tail.startsWith(" && ", rmQuoted.end)) return undefined;
+          const stLocal = resolveVmTarget(dirs, stQuoted.value);
+          if (!stLocal) return undefined;
+          gzLocal = destLocal;
+          stageLocal = stLocal;
+          tail = tail.slice(rmQuoted.end + 4);
+        }
+        const commit = parseStageCommitClause(dirs, tail);
+        const rmDirSuffix = ` && rm -rf '${pdirQuoted.value}'`;
+        if (!commit || commit.stageLocal !== stageLocal || tail.slice(commit.end) !== rmDirSuffix) return undefined;
+        mkdirSync(dirs.workspace, { recursive: true });
+        for (const target of clearLocals) rmSync(target, { recursive: true, force: true });
+        for (const dirLocal of mkdirLocals) mkdirSync(dirLocal, { recursive: true });
+        if (lstatSync(pdirLocal, { throwIfNoEntry: false })?.isSymbolicLink() || !existsSync(pdirLocal)) {
+          return { stdout: "", stderr: "missing parts directory", exitCode: 1 };
+        }
+        const names = readdirSync(pdirLocal)
+          .filter((name) => /^\d{6}$/.test(name))
+          .sort();
+        if (names.length !== expectedCount) {
+          return { stdout: "", stderr: "incomplete parts", exitCode: 1 };
+        }
+        const assembled = Buffer.concat(names.map((name) => readFileSync(join(pdirLocal, name))));
+        try {
+          writeFileSync(stageLocal, gzLocal ? gunzipSync(assembled) : assembled, { mode: 0o600 });
+        } catch (err) {
+          return { stdout: "", stderr: err instanceof Error ? err.message : String(err), exitCode: 1 };
+        }
+        const committed = commitStagedFile(stageLocal, commit.destLocal, commit.expectedHex);
+        if (committed.exitCode !== 0) return committed;
+        rmSync(pdirLocal, { recursive: true, force: true });
+        return { stdout: "", stderr: "", exitCode: 0 };
+      }
+    }
     if (rest.startsWith(": > '")) {
       if (mkdirLocals.length !== 1 || clearLocals.length > 0) return undefined;
       const stageQuoted = parseShellQuoted(rest, 4);
@@ -452,6 +512,24 @@ function tryFastSsh(raw: string, dirs: VmDirs, bytes = new Uint8Array()): FastSs
         closeSync(fd);
       }
       return { stdout: "", stderr: "", exitCode: 0 };
+    }
+  }
+
+  if (raw.startsWith("umask 077 && test ! -L '") && raw.includes("/[0-9][0-9][0-9][0-9][0-9][0-9]; do")) {
+    const pdirQuoted = parseShellQuoted(raw, 23);
+    const pdirLocal = resolveVmTarget(dirs, pdirQuoted.value);
+    if (pdirLocal) {
+      if (lstatSync(pdirLocal, { throwIfNoEntry: false })?.isSymbolicLink()) {
+        return { stdout: "", stderr: "", exitCode: 1 };
+      }
+      mkdirSync(pdirLocal, { recursive: true, mode: 0o700 });
+      const lines: string[] = [];
+      for (const name of readdirSync(pdirLocal).sort()) {
+        if (!/^\d{6}$/.test(name)) continue;
+        const st = lstatSync(join(pdirLocal, name), { throwIfNoEntry: false });
+        if (st?.isFile()) lines.push(`${name} ${st.size}`);
+      }
+      return { stdout: lines.length ? `${lines.join("\n")}\n` : "", stderr: "", exitCode: 0 };
     }
   }
 
@@ -717,6 +795,9 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
         .replace(/POL_XFER_TMP=\/tmp(?![A-Za-z0-9_-])/g, `POL_XFER_TMP=${dirs.tmp}`)
         .replace(/\/workspace(?![A-Za-z0-9_-])/g, dirs.workspace)
         .replace(/\/tmp\/pol-ckpt\.tar\.zst/g, `${dirs.tmp}/pol-ckpt.tar.zst`)
+        .replace(/\/tmp\/\.pol-parts-/g, `${dirs.tmp}/.pol-parts-`)
+        .replace(/\/tmp\/\.pol-d-/g, `${dirs.tmp}/.pol-d-`)
+        .replace(/\/tmp\/pol-export-/g, `${dirs.tmp}/pol-export-`)
         .replace(/\/tmp\/run(-[a-z0-9]+)?\.(mjs|py|sh)/g, (_s, id: string | undefined, ext: string) => `${dirs.tmp}/run${id ?? ""}.${ext}`);
       if (opts.piBinDir !== undefined || !remote.env.POL_OP) {
         shellCommands.push(inner);
