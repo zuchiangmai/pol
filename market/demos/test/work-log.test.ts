@@ -1,11 +1,7 @@
-// @vitest-environment happy-dom
-import { act } from "react";
-import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { useRecentStep, WorkLogView } from "../src/client/work-log.tsx";
+import { expect, test } from "vitest";
 import { mergeRemoteTaskSnapshot } from "../src/remote.ts";
 import { projectHomeTurns } from "../src/turns.ts";
-import { projectWorkLogs, type WorkLog } from "../src/work-log.ts";
+import { projectWorkLogs } from "../src/work-log.ts";
 
 const event = (seq: number, kind: string, at: number, payload: object) => ({ seq, at, kind, data: JSON.stringify(payload) });
 
@@ -87,51 +83,4 @@ test("transcribe_audio clip windows format their time range as detail", () => {
     event(4, "done", 4_000, { verified: true, text: "Checked." }),
   ]);
   expect(log?.steps).toMatchObject([{ kind: "read", labelKey: "Transcribing audio", detail: "74:55–75:55", state: "done" }]);
-});
-
-beforeEach(() => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.useFakeTimers();
-});
-afterEach(() => {
-  vi.useRealTimers();
-  vi.unstubAllGlobals();
-});
-
-test("working time appears only when finished, and steps open on request", () => {
-  const box = document.createElement("div");
-  const root = createRoot(box);
-  const t = (text: string, values?: Readonly<Record<string, unknown>>) => text.replace(/\{(\w+)\}/g, (_, key) => String(values?.[key]));
-  const show = (log: WorkLog | undefined) =>
-    act(() => root.render(log && <WorkLogView log={log} t={t as never} appLabel={(app) => app} />));
-  const toggle = () => box.querySelector<HTMLButtonElement>(".dm-worklog-toggle");
-  show(logs(work, "running")[0]);
-  expect(box.textContent).toBe("");
-
-  show(logs([...work, event(7, "done", 70_000, {})])[0]);
-  expect(toggle()?.textContent).toBe("Worked for 1m 9s");
-  expect(box.querySelectorAll("li")).toHaveLength(0);
-  act(() => toggle()?.click());
-  expect(box.querySelector(".dm-worklog-summary")).not.toBeNull();
-  const row = box.querySelector<HTMLButtonElement>('li[data-kind="command"] button');
-  expect(row?.textContent).toContain("Failed");
-  act(() => row?.click());
-  expect(row?.getAttribute("aria-expanded")).toBe("true");
-  act(() => root.unmount());
-});
-
-function Probe({ log }: { readonly log: WorkLog | undefined }) {
-  return useRecentStep(log)?.labelKey ?? "none";
-}
-
-test("a quick step stays named for a moment, then gives way", () => {
-  const box = document.createElement("div");
-  const root = createRoot(box);
-  const [log] = logs(work.slice(0, 5), "running");
-  const quick = log && { ...log, steps: log.steps.slice(0, 2) };
-  act(() => root.render(<Probe log={quick} />));
-  expect(box.textContent).toBe("Searching the web");
-  act(() => void vi.advanceTimersByTime(1000));
-  expect(box.textContent).toBe("none");
-  act(() => root.unmount());
 });

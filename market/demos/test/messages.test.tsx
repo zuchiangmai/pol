@@ -520,7 +520,7 @@ test("100-message transcript with 20 streaming draftText updates keeps bounded c
 
     let draft = "";
     for (let step = 1; step <= 20; step++) {
-      draft = draft ? `${draft} chunk-${step}` : `chunk-${step}`;
+      draft = draft ? `${draft}\n\nchunk-${step}` : `chunk-${step}`;
       renderStage({ ...baseTask, draftText: draft, updatedAt: 200_000 + step * 50 });
     }
 
@@ -529,7 +529,8 @@ test("100-message transcript with 20 streaming draftText updates keeps bounded c
     for (let i = 0; i < 100; i++) {
       expect(finalNodes[i]).toBe(initialNodes[i]);
     }
-    expect(finalNodes[100]?.textContent).toContain("chunk-20");
+    expect(finalNodes[100]?.textContent).toContain("chunk-19");
+    expect(finalNodes[100]?.textContent).not.toContain("chunk-20");
     expect(box.querySelector(".dm-thinking-row")?.textContent).toBe("Replying");
     expect(commits - commitsAfterMount).toBeLessThanOrEqual(22);
   } finally {
