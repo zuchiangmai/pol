@@ -1,18 +1,28 @@
 import { draftSchedule, recapDelay } from "@pol/app-kit";
-import { type KeyboardEvent, type ReactNode, type RefObject, useId, useLayoutEffect, useRef, useState } from "react";
-import { type Binding, editedBindings, mentionStart } from "../mention-bindings.ts";
+import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type Binding, collapseMentionRemoval, editedBindings, endsName, mentionStart } from "../mention-bindings.ts";
 import type { DemosBot, DemosSnapshot } from "../model.ts";
 import { AppBadge, type ShellAppLike } from "./app-badge.tsx";
 import { BotAvatar } from "./bot-avatar.tsx";
 import { DrawerIcon } from "./drawer-icon.tsx";
+import {
+  type MentionSkillInput,
+  type NormalizedMentionSkill,
+  normalizeMentionSkills,
+  peekInstalledMentionSkills,
+  rememberInstalledMentionSkills,
+} from "./mention-capsule.tsx";
 import { applicationMentions } from "./mention-connections.tsx";
+import type { DemosWorkFace } from "./panel-cache.ts";
 import { botTitleOf, type DemosTranslator, formatGroupBotCount, formatRoutineSubtitle } from "./shared.ts";
 import "./mentions.css";
 
 type Mention = { readonly id: string; readonly name: string } & (
   | { readonly kind: "bot"; readonly bot: DemosBot }
+  | { readonly kind: "all"; readonly count: number; readonly subtitle: string }
   | { readonly kind: "group"; readonly count: number }
   | { readonly kind: "routine"; readonly subtitle: string }
+  | { readonly kind: "skill"; readonly subtitle: string }
   | { readonly kind: "new" }
   | {
       readonly kind: "app";
@@ -21,6 +31,104 @@ type Mention = { readonly id: string; readonly name: string } & (
       readonly color?: string | undefined;
     }
 );
+
+let boundSkillWork: DemosWorkFace | undefined;
+const fetchedSkillScopes = new Set<string>();
+
+export function bindMentionSkillLoader(work: DemosWorkFace): () => void {
+  boundSkillWork = work;
+  fetchedSkillScopes.clear();
+  const offWake = work.onWake?.(() => {
+    fetchedSkillScopes.clear();
+  });
+  return () => {
+    offWake?.();
+    fetchedSkillScopes.clear();
+    if (boundSkillWork === work) boundSkillWork = undefined;
+  };
+}
+
+function mentionSkillScopeOf(snap: DemosSnapshot): string {
+  if (!snap.ready || !snap.me || !snap.canManageCity || snap.cityClosed || snap.scope !== "self" || snap.activeBot.scope !== "self") {
+    return "";
+  }
+  return JSON.stringify([snap.city ?? "", snap.me, snap.activeBot.id, snap.learning?.current ?? ""]);
+}
+
+function peekWorkSkills(snap: DemosSnapshot, scope: string): readonly NormalizedMentionSkill[] {
+  const work = boundSkillWork;
+  if (!scope) return [];
+  const cached = peekInstalledMentionSkills(scope);
+  if (!work) return cached;
+  const assistant =
+    snap.city && snap.me ? work.peekBotSkills?.({ cityId: snap.city, owner: snap.me, bot: snap.activeBot.id, cityBot: false }) : undefined;
+  const personal = work.peekSkills?.(snap)?.items;
+  if (!assistant && !personal) return cached;
+  return rememberInstalledMentionSkills(scope, [
+    ...(assistant ?? []),
+    ...(personal?.map((item) => ({ id: item.id, name: item.name })) ?? []),
+  ]);
+}
+
+async function fetchWorkSkills(input: {
+  readonly scope: string;
+  readonly cityId: string;
+  readonly owner: string;
+  readonly botId: string;
+  readonly canRemote: boolean;
+}): Promise<readonly NormalizedMentionSkill[]> {
+  const work = boundSkillWork;
+  if (!work || !input.scope) return [];
+  const [botRes, privRes] = await Promise.all([
+    input.canRemote && input.cityId
+      ? work.botSkills({ cityId: input.cityId, owner: input.owner, bot: input.botId, cityBot: false }).catch(() => undefined)
+      : Promise.resolve(undefined),
+    work.skills({}).catch(() => undefined),
+  ]);
+  if (!botRes?.ok && !privRes?.ok) return peekInstalledMentionSkills(input.scope);
+  const previousAssistant =
+    input.cityId && input.owner
+      ? work.peekBotSkills?.({ cityId: input.cityId, owner: input.owner, bot: input.botId, cityBot: false })
+      : undefined;
+  const assistantList = botRes?.ok ? botRes.data.skills : (previousAssistant ?? []);
+  const personalList = privRes?.ok ? privRes.data.items : [];
+  return rememberInstalledMentionSkills(input.scope, [...assistantList, ...personalList.map((item) => ({ id: item.id, name: item.name }))]);
+}
+
+export function useInstalledMentionSkills(
+  snap: DemosSnapshot,
+  active: boolean,
+  override?: readonly MentionSkillInput[] | undefined,
+): readonly NormalizedMentionSkill[] {
+  const scope = mentionSkillScopeOf(snap);
+  const cityId = snap.city ?? "";
+  const owner = snap.me;
+  const botId = snap.activeBot.id;
+  const canRemote = Boolean(cityId && owner && snap.mode === "agent" && snap.connection === "ready");
+  const fetchKey = `${scope}:${String(canRemote)}`;
+  const [loaded, setLoaded] = useState<{ readonly scope: string; readonly items: readonly NormalizedMentionSkill[] } | undefined>(() => {
+    if (override !== undefined || !scope) return undefined;
+    const initial = peekWorkSkills(snap, scope);
+    return initial.length > 0 ? { scope, items: initial } : undefined;
+  });
+
+  useEffect(() => {
+    if (override !== undefined || !active || !scope || !boundSkillWork || fetchedSkillScopes.has(fetchKey)) return;
+    fetchedSkillScopes.add(fetchKey);
+    let live = true;
+    void fetchWorkSkills({ scope, cityId, owner, botId, canRemote }).then((items) => {
+      if (live) setLoaded({ scope, items });
+    });
+    return () => {
+      live = false;
+    };
+  }, [active, botId, canRemote, cityId, fetchKey, override, owner, scope]);
+
+  if (override !== undefined) return normalizeMentionSkills(override);
+  if (!scope) return [];
+  if (loaded?.scope === scope) return loaded.items;
+  return peekWorkSkills(snap, scope);
+}
 
 export function botMentions(bots: readonly DemosBot[], t: DemosTranslator): Mention[] {
   return bots.filter((b) => b.scope === "self").map((bot) => ({ kind: "bot", id: bot.id, name: botTitleOf(bot, t), bot }));
@@ -32,16 +140,28 @@ export function chatMentions(
   groups: boolean,
   telegram = false,
   shellApps?: readonly ShellAppLike[],
+  skills?: readonly MentionSkillInput[],
 ): Mention[] {
   if (snap.scope !== "self" || snap.activeBot.scope !== "self" || !snap.canManageCity || snap.cityClosed) return [];
-  const choices = botMentions(
-    snap.bots.filter((b) => b.id !== snap.activeBot.id && !b.restored),
-    t,
+  const choices: Mention[] = [];
+  const activeSelfBots = snap.bots.filter((b) => b.scope === "self" && !b.restored && !b.pending);
+  if (activeSelfBots.length > 0) {
+    choices.push({ kind: "all", id: "all", name: "all", count: activeSelfBots.length, subtitle: t("All Bots") });
+  }
+  choices.push(
+    ...botMentions(
+      snap.bots.filter((b) => b.id !== snap.activeBot.id && !b.restored),
+      t,
+    ),
   );
   if (groups) {
     for (const group of snap.groups ?? []) {
       choices.push({ kind: "group", id: group.id, name: group.title, count: group.members.length });
     }
+  }
+  const resolvedSkills = skills !== undefined ? normalizeMentionSkills(skills) : peekWorkSkills(snap, mentionSkillScopeOf(snap));
+  for (const skill of resolvedSkills) {
+    choices.push({ kind: "skill", id: skill.id, name: skill.name, subtitle: skill.summary });
   }
   for (const r of snap.routines) {
     if (
@@ -80,6 +200,46 @@ function queryAt(
 }
 
 const fold = (s: string): string => s.toLocaleLowerCase().replace(/[\s_-]/gu, "");
+
+function matchesMentionQuery(item: Mention, needle: string, t: DemosTranslator): boolean {
+  if (!needle) return true;
+  if (fold(item.name).includes(needle)) return true;
+  if ((item.kind === "app" || item.kind === "skill") && fold(item.id).includes(needle)) return true;
+  if (item.kind === "all" && fold(item.subtitle).includes(needle)) return true;
+  if (item.kind === "skill" && needle.length >= 2) {
+    const localizedSkill = fold(t("Skill"));
+    if ("skill".startsWith(needle) || "skills".startsWith(needle) || localizedSkill.startsWith(needle)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function findUnboundMentionAtCaret(
+  text: string,
+  caretEnd: number,
+  candidates: readonly Mention[],
+): { readonly start: number; readonly tokenEnd: number } | undefined {
+  if (caretEnd <= 1 || candidates.length === 0) return undefined;
+  const hasTrailingSpace = text[caretEnd - 1] === " ";
+  const tokenEnd = hasTrailingSpace ? caretEnd - 1 : caretEnd;
+  if (tokenEnd <= 1) return undefined;
+  const before = text.slice(0, tokenEnd);
+  const sortedNames = candidates
+    .filter((item) => item.kind !== "new" && item.name.trim() !== "")
+    .map((item) => item.name)
+    .sort((a, b) => b.length - a.length);
+  for (const name of sortedNames) {
+    const start = tokenEnd - (name.length + 1);
+    if (start < 0) continue;
+    const at = before[start];
+    if (at !== "@" && at !== "＠") continue;
+    if (before.slice(start + 1).toLocaleLowerCase() !== name.toLocaleLowerCase()) continue;
+    if (!mentionStart(text.slice(0, start)) || !endsName(name, text.slice(tokenEnd))) continue;
+    return { start, tokenEnd };
+  }
+  return undefined;
+}
 
 interface MentionsController {
   readonly edit: (el: HTMLTextAreaElement) => void;
@@ -124,7 +284,7 @@ export function useMentions({
   const current = query?.value === value ? query : undefined;
   const needle = fold(current?.term ?? "");
   const candidates = current ? items() : [];
-  const rows = candidates.filter((item) => fold(item.name).includes(needle) || (item.kind === "app" && fold(item.id).includes(needle)));
+  const rows = candidates.filter((item) => matchesMentionQuery(item, needle, t));
   const duplicates = new Map<string, Mention[]>();
   for (const row of rows) {
     const key = `${row.kind}:${row.name}`;
@@ -185,24 +345,62 @@ export function useMentions({
     change(draft, editedBindings(value, draft, bindings, selected.start));
     input.current?.focus({ preventScroll: true });
   };
+  const removeCapsuleSpan = (field: HTMLTextAreaElement, start: number, end: number, tokenEnd: number): void => {
+    close();
+    const { draft } = collapseMentionRemoval(value, start, end, tokenEnd);
+    change(draft, editedBindings(value, draft, bindings, start));
+    requestAnimationFrame(() => {
+      if (field.value === draft) field.setSelectionRange(start, start);
+    });
+  };
   const keyDown = (e: KeyboardEvent<HTMLTextAreaElement>): boolean => {
     if (composing.current || e.nativeEvent.isComposing || e.keyCode === 229 || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) {
       return false;
     }
-    if (e.key === "Backspace" && !visible) {
+    if (e.key === "Backspace" || e.key === "Delete") {
       const field = e.currentTarget;
-      const item = bindings.find((b) => b.end === field.selectionEnd || (value[b.end] === " " && b.end + 1 === field.selectionEnd));
-      if (item && (field.selectionStart === field.selectionEnd || field.selectionStart === item.start)) {
+      const selStart = field.selectionStart;
+      const selEnd = field.selectionEnd;
+      const bound =
+        e.key === "Backspace"
+          ? bindings.find(
+              (b) =>
+                (selStart === b.start && (selEnd === b.end || (value[b.end] === " " && selEnd === b.end + 1))) ||
+                (selStart === selEnd && (b.end === selEnd || (value[b.end] === " " && b.end + 1 === selEnd))) ||
+                (selStart >= b.start && selEnd <= b.end && !(selStart === b.start && selEnd === b.start)),
+            )
+          : bindings.find(
+              (b) =>
+                (selStart === b.start && (selEnd === b.end || (value[b.end] === " " && selEnd === b.end + 1))) ||
+                (selStart >= b.start && selEnd < b.end),
+            );
+      if (bound) {
         e.preventDefault();
-        if (field.selectionStart !== item.start) field.setSelectionRange(item.start, field.selectionEnd);
-        else {
-          const draft = value.slice(0, item.start) + value.slice(field.selectionEnd);
-          change(draft, editedBindings(value, draft, bindings, item.start));
-          requestAnimationFrame(() => {
-            if (field.value === draft) field.setSelectionRange(item.start, item.start);
-          });
+        const atTrailingEdge =
+          e.key === "Backspace" && selStart === selEnd && (selEnd === bound.end || (value[bound.end] === " " && selEnd === bound.end + 1));
+        const atLeadingEdge = e.key === "Delete" && selStart === selEnd && selStart === bound.start;
+        if (atTrailingEdge) {
+          close();
+          field.setSelectionRange(bound.start, selEnd);
+        } else if (atLeadingEdge) {
+          close();
+          field.setSelectionRange(bound.start, value[bound.end] === " " ? bound.end + 1 : bound.end);
+        } else {
+          removeCapsuleSpan(field, bound.start, Math.max(selEnd, bound.end), bound.end);
         }
         return true;
+      }
+      if (e.key === "Backspace" && !visible) {
+        const unbound = findUnboundMentionAtCaret(value, selEnd, items());
+        if (unbound && (selStart === selEnd || selStart === unbound.start)) {
+          e.preventDefault();
+          if (selStart !== unbound.start) {
+            field.setSelectionRange(unbound.start, selEnd);
+          } else {
+            removeCapsuleSpan(field, unbound.start, selEnd, unbound.tokenEnd);
+          }
+          return true;
+        }
       }
     }
     if (!visible) return false;
@@ -264,13 +462,17 @@ export function useMentions({
           const rightBadge =
             item.kind === "bot"
               ? t("Bot")
-              : item.kind === "group"
-                ? t("Group", { $ctx: "mention.kind" })
-                : item.kind === "routine"
-                  ? t("Routine")
-                  : item.kind === "app"
-                    ? item.status
-                    : undefined;
+              : item.kind === "all"
+                ? formatGroupBotCount(item.count, t)
+                : item.kind === "group"
+                  ? t("Group", { $ctx: "mention.kind" })
+                  : item.kind === "routine"
+                    ? t("Routine")
+                    : item.kind === "skill"
+                      ? t("Skill")
+                      : item.kind === "app"
+                        ? item.status
+                        : undefined;
           return (
             <button
               key={key}
@@ -295,7 +497,13 @@ export function useMentions({
                 <AppBadge app={item.id} icon={item.icon} color={item.color} size="lg" />
               ) : (
                 <span className="dm-mention-icon" data-kind={item.kind} aria-hidden="true">
-                  {item.kind === "new" ? "＋" : <DrawerIcon icon={item.kind === "group" ? "group" : "routine"} />}
+                  {item.kind === "new" ? (
+                    "＋"
+                  ) : (
+                    <DrawerIcon
+                      icon={item.kind === "group" || item.kind === "all" ? "group" : item.kind === "skill" ? "skill" : "routine"}
+                    />
+                  )}
                 </span>
               )}
               <span className="dm-mention-main">
@@ -305,7 +513,7 @@ export function useMentions({
                 {same && same.length > 1 ? <small className="dm-mention-dup">{same.indexOf(item) + 1}</small> : null}
                 {item.kind === "group" ? (
                   <span className="dm-mention-sub">{formatGroupBotCount(item.count, t)}</span>
-                ) : item.kind === "routine" ? (
+                ) : (item.kind === "routine" || item.kind === "all" || item.kind === "skill") && item.subtitle ? (
                   <span className="dm-mention-sub" dir="auto">
                     {item.subtitle}
                   </span>

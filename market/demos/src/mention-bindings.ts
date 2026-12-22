@@ -1,5 +1,7 @@
+type MentionKind = "bot" | "all" | "group" | "routine" | "skill" | "app";
+
 export interface Binding {
-  readonly kind: "bot" | "group" | "routine" | "app";
+  readonly kind: MentionKind;
   readonly id: string;
   readonly name: string;
   readonly start: number;
@@ -18,6 +20,7 @@ export function endsName(name: string, tail: string): boolean {
 
 export function namedRecipients(text: string, members: readonly { id: string; name: string }[]) {
   const recipients = new Set<string>();
+  const hasLiteralAll = members.some(({ name }) => name.trim().toLowerCase() === "all");
   for (const match of text.matchAll(/[@＠]/gu)) {
     const at = match.index;
     if (!mentionStart(text.slice(0, at))) continue;
@@ -28,6 +31,10 @@ export function namedRecipients(text: string, members: readonly { id: string; na
       )
       .sort((a, b) => b.name.length - a.name.length);
     if (!names[0]) {
+      if (!hasLiteralAll && members.length > 0 && tail.slice(0, 3).toLowerCase() === "all" && endsName("all", tail.slice(3))) {
+        for (const member of members) recipients.add(member.id);
+        continue;
+      }
       if (!at) return;
       continue;
     }
@@ -35,6 +42,18 @@ export function namedRecipients(text: string, members: readonly { id: string; na
     recipients.add(names[0].id);
   }
   return [...recipients];
+}
+
+export function collapseMentionRemoval(
+  text: string,
+  start: number,
+  end: number,
+  tokenEnd = end,
+): { readonly draft: string; readonly cutEnd: number } {
+  const trimTrailingSpace =
+    end === tokenEnd && text[tokenEnd] === " " && (start === 0 || text[start - 1] === " " || tokenEnd + 1 === text.length);
+  const cutEnd = trimTrailingSpace ? tokenEnd + 1 : end;
+  return { draft: text.slice(0, start) + text.slice(cutEnd), cutEnd };
 }
 
 export function editedBindings(before: string, next: string, bindings: readonly Binding[] = [], caret = next.length): Binding[] {

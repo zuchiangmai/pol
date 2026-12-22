@@ -1,11 +1,14 @@
 import { hashCommandInput } from "@pol/app-kit";
 import { cell, isSource, type Source } from "@pol/app-kit/source";
 import { lang } from "@pol/locale/words";
-import { bindCommands, namesCell, withSaid } from "@pol/ui/helpers";
+import { bindCommands, createObjectUrlPool, namesCell, withSaid } from "@pol/ui/helpers";
 import { openDeckSlides } from "@pol/ui-kit/deck-slides";
 import type { Context } from "cordis";
 import type { DemosModel } from "../model.ts";
+import { bindAttachmentUrlPool, clearStagedAttachments } from "./attachment-input.tsx";
 import { onChatFind } from "./find-shortcut.ts";
+import { clearInstalledMentionSkills } from "./mention-capsule.tsx";
+import { bindMentionSkillLoader } from "./mentions.tsx";
 import { type DemosFace, DemosPage } from "./page.tsx";
 import { createPanelSwrCache } from "./panel-cache.ts";
 import { onDraftReview } from "./review-events.ts";
@@ -121,6 +124,21 @@ export function apply(ctx: Context): void {
   const model: DemosModel = withSaid(raw, "demos");
   const cmds = bindCommands(raw.commands, "demos");
   const panelCache = createPanelSwrCache(cmds, () => model.sources.state.getSnapshot(), workWake.subscribe);
+  const attachmentUrls = createObjectUrlPool(ctx, "demos.attachments");
+  ctx.effect(() => {
+    const unbindUrls = bindAttachmentUrlPool(attachmentUrls);
+    return () => {
+      unbindUrls();
+      clearStagedAttachments();
+    };
+  }, "demos.attachment-urls");
+  ctx.effect(() => {
+    const unbindSkills = bindMentionSkillLoader(panelCache.work);
+    return () => {
+      unbindSkills();
+      clearInstalledMentionSkills();
+    };
+  }, "demos.mention-skills");
   const names = namesCell(ctx);
   const sidebarKey = (account: string) => `demos.sidebar.${hashCommandInput({ account })}`;
   const sidebar: NonNullable<DemosFace["sidebar"]> = {
@@ -158,7 +176,18 @@ export function apply(ctx: Context): void {
     work: panelCache.work,
     groupChat: raw.groupChat,
     learning: raw.learning,
-    ...(raw.retrySubmission ? { retrySubmission: (requestId: string) => raw.retrySubmission!(requestId, uiLanguage()) } : {}),
+    ...(raw.retrySubmission
+      ? {
+          retrySubmission: (requestId: string) => {
+            const fn = raw.retrySubmission;
+            return fn
+              ? fn(requestId, uiLanguage())
+              : cmds
+                  .configure({ refresh: true })
+                  .then(() => ({ ok: false as const, error: { code: "offline" as const, retryable: true, messageKey: "Unavailable" } }));
+          },
+        }
+      : {}),
     ...(raw.dismissSubmission ? { dismissSubmission: raw.dismissSubmission } : {}),
     configure: cmds.configure,
     saveBot: cmds.saveBot,
