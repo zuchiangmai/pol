@@ -53,7 +53,7 @@ export const DisplayEntry = defineEntry<{
 
 export type Control = {
   job?: AgentJobRow;
-  clients: { city: string; asker: string; clientId: string; digest: string; createdAt: number }[];
+  clients: { city: string; asker: string; holder?: string; cap?: string; clientId: string; digest: string; createdAt: number }[];
   checkpoints: { seq: number; state: CheckpointStateSnapshot }[];
   restoreSeq: number;
   approvalSeq: number;

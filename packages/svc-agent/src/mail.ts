@@ -8,7 +8,7 @@ import { beginPractice } from "./practice.ts";
 import { isPersonalBotOwner, requirePersonalBotOwner } from "./roles.ts";
 import { skillReference } from "./skill-catalog.ts";
 import { reviewSkill } from "./skill-review.ts";
-import { type AgentJobRow, cleanRequestId } from "./store.ts";
+import { type AgentJobRow, cleanRequestId, type ReceiptPassScope } from "./store.ts";
 import type { AgentTool } from "./tools.ts";
 import { personalChat } from "./turn-context.ts";
 
@@ -185,8 +185,10 @@ export function createMail(host: WorkHost, work: CityWorkService) {
     };
     return () => host.submit(job, evidence);
   }
-  function act(owner: string, input: Action): AgentMail {
+  function act(owner: string, input: Action, pass?: ReceiptPassScope): AgentMail {
     const reqId = cleanRequestId(input.requestId);
+    const holder = pass?.holder?.trim() ?? "";
+    const cap = pass?.cap?.trim() ?? "";
     const payloadHash =
       reqId !== undefined
         ? hashCommandInput({
@@ -197,26 +199,28 @@ export function createMail(host: WorkHost, work: CityWorkService) {
             kind: input.kind ?? "",
             text: input.text ?? "",
             bot: input.bot ?? "",
+            ...(holder ? { holder } : {}),
+            ...(cap ? { cap } : {}),
           })
         : undefined;
     return change(
       owner,
       input,
       undefined,
-      reqId !== undefined && payloadHash !== undefined ? { requestId: reqId, payloadHash } : undefined,
+      reqId !== undefined && payloadHash !== undefined ? { requestId: reqId, payloadHash, ...(pass ? { pass } : {}) } : undefined,
     );
   }
   function change(
     owner: string,
     input: Action,
     originJob?: string,
-    receiptSpec?: { readonly requestId: string; readonly payloadHash: string },
+    receiptSpec?: { readonly requestId: string; readonly payloadHash: string; readonly pass?: ReceiptPassScope },
   ): AgentMail {
     requireOwner(owner);
     let next: (() => void) | undefined;
     const outcome = store.transaction(() => {
       if (receiptSpec) {
-        const existingReceipt = store.getReceipt(city, owner, receiptSpec.requestId);
+        const existingReceipt = store.getReceipt(city, owner, receiptSpec.requestId, receiptSpec.pass);
         if (existingReceipt) {
           if (existingReceipt.operation !== "mail-act" || existingReceipt.payloadHash !== receiptSpec.payloadHash) {
             throw new SvcFailure("conflict", "Request ID already used with different arguments.");
@@ -314,6 +318,8 @@ export function createMail(host: WorkHost, work: CityWorkService) {
         store.saveReceipt({
           city,
           asker: owner,
+          ...(receiptSpec.pass?.holder !== undefined ? { holder: receiptSpec.pass.holder } : {}),
+          ...(receiptSpec.pass?.cap !== undefined ? { cap: receiptSpec.pass.cap } : {}),
           requestId: receiptSpec.requestId,
           operation: "mail-act",
           payloadHash: receiptSpec.payloadHash,

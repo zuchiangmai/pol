@@ -256,6 +256,7 @@ export interface DemosCommandOps extends GardenActions {
     readonly collaborators?: readonly string[];
     readonly selectedApps?: readonly string[];
     readonly includeLocalPluginContext?: boolean;
+    readonly idempotencyKey?: string;
   }): Promise<ActionOutcome<{ readonly sent: boolean; readonly job: string; readonly state: string }>>;
   checkpoints(jobId?: string): Promise<ActionOutcome<{ readonly job?: string; readonly checkpoints: readonly DemosCheckpoint[] }>>;
   restore(input: {
@@ -1576,6 +1577,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
           s.doc(s.array(s.text(80), 3), "Other personal Bots selected for this question, with no access to chat history or plugins"),
         ),
         includeLocalPluginContext: s.optional(s.doc(s.boolean(), "Attach read-only snapshots from granted local plugins")),
+        idempotencyKey: s.optional(s.doc(s.string(120), "Client idempotency key for safe retries")),
       }),
       ret: s.object({
         sent: s.boolean(),
@@ -1613,6 +1615,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
           ...(args.collaborators?.length ? { collaborators: args.collaborators } : {}),
           ...(args.selectedApps?.length ? { selectedApps: args.selectedApps } : {}),
           ...(args.includeLocalPluginContext !== undefined ? { includeLocalPluginContext: args.includeLocalPluginContext } : {}),
+          ...(args.idempotencyKey?.trim() ? { idempotencyKey: args.idempotencyKey.trim() } : {}),
         });
       },
     }),

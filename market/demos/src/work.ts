@@ -4,7 +4,6 @@ import {
   formatOutboxScope,
   hashCommandInput,
   type Infer,
-  newRequestId,
   type ReliableOutbox,
   type SharedServiceClient,
   s,
@@ -479,12 +478,18 @@ export function createWork(
         const wfScope = formatOutboxScope(city, me, "workflow");
         await outbox.loadScope(wfScope);
         const payloadHash = hashCommandInput(action);
-        const existingUnknown = !requestId
-          ? outbox.entries(wfScope).find((e) => e.operation === "workflow.act" && e.delivery === "unknown" && e.payloadHash === payloadHash)
+        const explicitId = requestId?.trim() || undefined;
+        const dedupeSlot = `workflow-act:${payloadHash}`;
+        const existingRetryable = !explicitId
+          ? outbox
+              .entries(wfScope)
+              .find(
+                (e) =>
+                  e.operation === "workflow.act" && (e.delivery === "unknown" || e.delivery === "unsent") && e.payloadHash === payloadHash,
+              )
           : undefined;
-        const resolvedId = requestId?.trim() || existingUnknown?.requestId || newRequestId(ctx.random);
-        if (existingUnknown) {
-          const retried = await outbox.retry<BoardSnapshot>(wfScope, resolvedId, {
+        if (existingRetryable) {
+          const retried = await outbox.retry<BoardSnapshot>(wfScope, existingRetryable.requestId, {
             lookupReceipt: async (entry) => {
               try {
                 const probe = await service.call("receipt", { requestId: entry.requestId });
@@ -503,25 +508,32 @@ export function createWork(
             resend: async (reqId) => (await service.call("act", { ...action, requestId: reqId })).board,
           });
           if (retried.status !== "accepted" || !retried.value) {
+            if (retried.error !== undefined && isDefiniteHostRefusal(retried.error)) {
+              await outbox.dismiss(wfScope, existingRetryable.requestId);
+            }
             throw retried.error ?? Error();
           }
           board = retried.value;
         } else {
+          let dispatchedId = explicitId;
           try {
             const submitted = await outbox.submit<BoardSnapshot>({
               scope: wfScope,
-              requestId: resolvedId,
+              ...(explicitId ? { requestId: explicitId } : { dedupeSlot }),
               operation: "workflow.act",
               idempotent: true,
               payload: action,
               meta: { kind: "workflow-act", action: action.action },
               preflight: () => assertServicePreflight(ctx, workflowClient, "act"),
-              send: async (reqId) => (await service.call("act", { ...action, requestId: reqId })).board,
+              send: async (reqId) => {
+                dispatchedId = reqId;
+                return (await service.call("act", { ...action, requestId: reqId })).board;
+              },
             });
             board = submitted.value;
           } catch (submitErr) {
-            if (isDefiniteHostRefusal(submitErr)) {
-              await outbox.dismiss(wfScope, resolvedId);
+            if (dispatchedId && isDefiniteHostRefusal(submitErr)) {
+              await outbox.dismiss(wfScope, dispatchedId);
             }
             throw submitErr;
           }

@@ -39,13 +39,16 @@ export class JobControls {
   private readonly changes = new Map<string, Change>();
   private readonly requests = new Map<string, { id: string; digest: string | undefined; createdAt: number }>();
   private readonly records = new Map<string, { state: Control; rows: AgentEventRow[]; committed: Promise<void> }>();
+  private readonly durableRecords = new Map<string, { state: Control; rows: AgentEventRow[] }>();
+  private readonly inflightCounts = new Map<string, number>();
+  private readonly poisonedKeys = new Set<string>();
   private readonly pi: ReturnType<typeof createControl>;
   readonly storage: Storage;
   readonly runtime: Runtime;
   private closed = false;
   private users = 0;
-  private pending = Promise.resolve();
-  private failure: unknown;
+  private queue: Promise<void> = Promise.resolve();
+  private lastBatch: Promise<void> | undefined;
   references = false;
   private constructor(storage: Storage, runtime: Runtime) {
     this.storage = storage;
@@ -136,7 +139,8 @@ export class JobControls {
         const records = migrated ? await pi.load() : loaded;
         for (const [key, { state, rows: events }] of records) {
           owner.indexRequests(state);
-          owner.records.set(key, { state, rows: events, committed: owner.pending });
+          owner.durableRecords.set(key, { state, rows: [...events] });
+          owner.records.set(key, { state, rows: [...events], committed: Promise.resolve() });
           const job = state.job;
           const home = pi.home(key);
           if (
@@ -154,7 +158,7 @@ export class JobControls {
               const admittedEvent = seq !== undefined ? events.find((e) => e.seq === seq) : undefined;
               const expectedRequestId =
                 input?.type === "input" && admittedEvent?.requestId
-                  ? clientSubmissionKey(job.asker, admittedEvent.requestId)
+                  ? clientSubmissionKey(job.asker, admittedEvent.requestId, job.holder, job.cap)
                   : input && input.type !== "write"
                     ? submissionKey(key, seq ?? job.taskId, input.type)
                     : undefined;
@@ -218,7 +222,9 @@ export class JobControls {
                 for (const event of events) {
                   if (event.seq <= (last?.seq ?? 0) || event.seq >= (seq ?? 0) || (event.kind !== "steer" && event.kind !== "user"))
                     continue;
-                  const reqKey = event.requestId ? clientSubmissionKey(job.asker, event.requestId) : submissionKey(key, event.seq, "input");
+                  const reqKey = event.requestId
+                    ? clientSubmissionKey(job.asker, event.requestId, job.holder, job.cap)
+                    : submissionKey(key, event.seq, "input");
                   const previous = await storage.submissionByRequest(home, reqKey, ctx);
                   if (previous?.type === "input") prior.push(previous);
                 }
@@ -228,7 +234,7 @@ export class JobControls {
                   if (event.seq <= (last?.seq ?? 0) || event.seq >= (seq ?? Infinity) || (event.kind !== "steer" && event.kind !== "user"))
                     continue;
                   validPriorKeys.add(submissionKey(key, event.seq, "input"));
-                  if (event.requestId) validPriorKeys.add(clientSubmissionKey(job.asker, event.requestId));
+                  if (event.requestId) validPriorKeys.add(clientSubmissionKey(job.asker, event.requestId, job.holder, job.cap));
                 }
                 let cursor: Cursor | undefined;
                 do {
@@ -355,7 +361,7 @@ export class JobControls {
   async release() {
     if (--this.users > 0) return;
     try {
-      await this.persist();
+      await this.persist().catch(() => undefined);
     } finally {
       if (this.users === 0) {
         await this.runtime.harness.close(ctx);
@@ -366,16 +372,29 @@ export class JobControls {
     return this.pi.home(key);
   }
   async persist() {
-    await this.pending;
-    if (this.failure) throw this.failure;
+    const current = this.lastBatch;
+    if (!current) {
+      await this.queue;
+      return;
+    }
+    try {
+      await current;
+    } finally {
+      if (this.lastBatch === current) {
+        this.lastBatch = undefined;
+      }
+    }
   }
   async snapshot(id: string, after: number) {
-    const current = this.records.get(id);
-    if (!current?.state.job) return;
-    await current.committed;
-    if (this.failure) throw this.failure;
-    const through = current.state.seq;
-    return { job: structuredClone(current.state.job), through, events: current.rows.slice(Math.max(0, after), through) };
+    const initial = this.records.get(id);
+    if (!initial?.state.job) return;
+    await initial.committed;
+    const latest = this.records.get(id);
+    if (!latest) return;
+    const view = latest.committed === initial.committed ? latest : initial;
+    if (!view.state.job) return;
+    const through = view.state.seq;
+    return { job: structuredClone(view.state.job), through, events: view.rows.slice(Math.max(0, after), through) };
   }
   get(id: string) {
     return this.changes.get(id)?.state ?? this.records.get(id)?.state;
@@ -384,24 +403,39 @@ export class JobControls {
   private indexRequests(state: Control, prior?: Control) {
     const job = state.job;
     if (!job) return;
-    const { city, id, asker, clientId, clientDigest, createdAt } = job;
+    const { city, id, asker, holder = "", cap = "", clientId, clientDigest, createdAt } = job;
     if (!prior?.job && clientId !== undefined)
-      this.requests.set(JSON.stringify([city, asker, clientId]), { id, digest: clientDigest, createdAt });
+      this.requests.set(JSON.stringify([city, asker, holder, cap, clientId]), { id, digest: clientDigest, createdAt });
     for (let i = prior?.clients.length ?? 0; i < state.clients.length; i++) {
       const ref = state.clients[i];
-      if (ref) this.requests.set(JSON.stringify([city, ref.asker, ref.clientId]), { id, digest: ref.digest, createdAt: ref.createdAt });
+      if (ref)
+        this.requests.set(JSON.stringify([city, ref.asker, ref.holder ?? "", ref.cap ?? "", ref.clientId]), {
+          id,
+          digest: ref.digest,
+          createdAt: ref.createdAt,
+        });
     }
   }
 
-  request(city: string, asker: string, clientId: string) {
+  private rebuildRequests() {
+    this.requests.clear();
+    for (const { state } of this.records.values()) {
+      this.indexRequests(state);
+    }
+  }
+
+  request(city: string, asker: string, clientId: string, holder = "", cap = "") {
     for (const { state } of this.changes.values()) {
       const job = state.job;
       if (job?.city !== city) continue;
-      const alias = state.clients.find((c) => c.asker === asker && c.clientId === clientId);
+      const alias = state.clients.find(
+        (c) => c.asker === asker && (c.holder ?? "") === holder && (c.cap ?? "") === cap && c.clientId === clientId,
+      );
       if (alias) return { id: job.id, digest: alias.digest, createdAt: alias.createdAt };
-      if (job.asker === asker && job.clientId === clientId) return { id: job.id, digest: job.clientDigest, createdAt: job.createdAt };
+      if (job.asker === asker && (job.holder ?? "") === holder && (job.cap ?? "") === cap && job.clientId === clientId)
+        return { id: job.id, digest: job.clientDigest, createdAt: job.createdAt };
     }
-    return this.requests.get(JSON.stringify([city, asker, clientId]));
+    return this.requests.get(JSON.stringify([city, asker, holder, cap, clientId]));
   }
 
   jobs(city: string): AgentJobRow[] {
@@ -491,24 +525,72 @@ export class JobControls {
   }
 
   flush(host?: DatabaseSync) {
-    if (this.changes.size && this.failure) throw this.failure;
     host?.exec("commit");
     if (!this.changes.size) return;
     const changes = [...this.changes.values()];
     this.changes.clear();
-    this.pending = this.pending
-      .then(async () => {
-        if (!this.failure) await this.pi.commit(changes);
-      })
-      .catch((error) => {
-        this.failure = error;
-      });
+    const savedInterrupted = new Map<string, Runtime["interrupted"] extends Map<string, infer V> ? V : never>();
+    for (const { key } of changes) {
+      this.inflightCounts.set(key, (this.inflightCounts.get(key) ?? 0) + 1);
+      const intr = this.runtime.interrupted.get(key);
+      if (intr) savedInterrupted.set(key, intr);
+    }
+    const runBatch = async () => {
+      try {
+        if (changes.some(({ key }) => this.poisonedKeys.has(key))) {
+          throw new Error("Prior durable commit for conversation failed.");
+        }
+        await this.pi.commit(changes);
+        for (const { key, state, events } of changes) {
+          const prevDurable = this.durableRecords.get(key);
+          const nextRows = prevDurable ? [...prevDurable.rows, ...events] : [...events];
+          this.durableRecords.set(key, { state, rows: nextRows });
+        }
+      } catch (error) {
+        for (const { key } of changes) {
+          if ((this.inflightCounts.get(key) ?? 1) > 1) {
+            this.poisonedKeys.add(key);
+          }
+        }
+        throw error;
+      } finally {
+        let revertedAny = false;
+        for (const { key } of changes) {
+          const remaining = (this.inflightCounts.get(key) ?? 1) - 1;
+          if (remaining <= 0) {
+            this.inflightCounts.delete(key);
+            const wasPoisoned = this.poisonedKeys.delete(key);
+            const durable = this.durableRecords.get(key);
+            const current = this.records.get(key);
+            if (wasPoisoned || !durable || current?.state !== durable.state) {
+              revertedAny = true;
+              if (durable) {
+                this.records.set(key, { state: durable.state, rows: [...durable.rows], committed: Promise.resolve() });
+              } else {
+                this.records.delete(key);
+              }
+              const prevIntr = savedInterrupted.get(key);
+              if (prevIntr && !durable?.rows.some(terminal)) {
+                this.runtime.interrupted.set(key, prevIntr);
+              }
+            }
+          } else {
+            this.inflightCounts.set(key, remaining);
+          }
+        }
+        if (revertedAny) {
+          this.rebuildRequests();
+        }
+      }
+    };
+    const batch = this.queue.then(runBatch);
+    this.queue = batch.catch(() => undefined);
+    this.lastBatch = batch;
     for (const { key, state, events } of changes) {
       if (events.some(terminal)) this.runtime.interrupted.delete(key);
       const previous = this.records.get(key);
-      const rows = previous?.rows ?? [];
-      rows.push(...events);
-      const committed = previous && !events.length && previous.state.job === state.job ? previous.committed : this.pending;
+      const rows = previous ? [...previous.rows, ...events] : [...events];
+      const committed = previous && !events.length && previous.state.job === state.job ? previous.committed : batch;
       this.indexRequests(state, previous?.state);
       this.records.set(key, { state, rows, committed });
     }

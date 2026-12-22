@@ -42,6 +42,7 @@ function createFakeClock(initialNow = 10_000): {
   readonly timers: ManualTimer[];
   flushNextTimer(): ManualTimer | undefined;
   flushAllTimers(): number;
+  advanceTimersByMs(targetMs: number): Promise<void>;
 } {
   let current = initialNow;
   const timers: ManualTimer[] = [];
@@ -51,11 +52,12 @@ function createFakeClock(initialNow = 10_000): {
       current += deltaMs;
     },
     pause(ms = 0): Promise<void> {
+      const clamped = Math.max(0, Math.min(1_000, Number.isFinite(ms) ? ms : 0));
       return new Promise<void>((resolve) => {
         timers.push({
-          ms,
+          ms: clamped,
           resolve: () => {
-            current += Math.max(0, ms);
+            current += clamped;
             resolve();
           },
         });
@@ -75,6 +77,15 @@ function createFakeClock(initialNow = 10_000): {
         count += 1;
       }
       return count;
+    },
+    async advanceTimersByMs(targetMs: number): Promise<void> {
+      const end = current + Math.max(0, targetMs);
+      while (current < end && timers.length > 0) {
+        const next = timers[0];
+        if (!next || current + next.ms > end) break;
+        timers.shift()?.resolve();
+        await flushMicrotasks();
+      }
     },
   };
 }
@@ -540,8 +551,13 @@ describe("Layer 4 — classifyServiceFailure & SharedServiceClient", () => {
 
     dirCell.set(makeDirectorySnapshot({ phase: "offline", active: {} }));
     clock.flushAllTimers();
-    const timeoutWait = client.waitForReady({ timeoutMs: 1_500 });
-    clock.flushNextTimer();
+    let timeoutSettled = false;
+    const timeoutWait = client.waitForReady({ timeoutMs: 1_500 }).finally(() => {
+      timeoutSettled = true;
+    });
+    await clock.advanceTimersByMs(1_000);
+    expect(timeoutSettled).toBe(false);
+    await clock.advanceTimersByMs(500);
     await expect(timeoutWait).rejects.toMatchObject({ kind: "preflight_offline", dispatched: false });
 
     const scopeWait = client.waitForReady();
@@ -1496,7 +1512,7 @@ describe("Layer 7 — normalizeStreamEvents & StreamSubscription", () => {
     watches[0]?.onEnd({ word: "full", status: 429, retryAfterMs: 2_500, message: "Rate limited" });
     await flushMicrotasks();
     expect(sub.phase()).toBe("paused");
-    expect(clock.timers[0]?.ms).toBe(2_500);
+    expect(clock.timers[0]?.ms).toBe(1_000);
 
     await watches[0]?.onSnap({
       job: "j-sse",
@@ -1506,8 +1522,9 @@ describe("Layer 7 — normalizeStreamEvents & StreamSubscription", () => {
     });
     expect(seenSeqs).toEqual([1]);
 
-    clock.flushNextTimer();
-    await flushMicrotasks();
+    await clock.advanceTimersByMs(2_000);
+    expect(watches).toHaveLength(1);
+    await clock.advanceTimersByMs(500);
     expect(watches).toHaveLength(2);
     expect(watches[1]?.after).toBe(1);
 
@@ -1663,5 +1680,1016 @@ describe("Layer 7 — normalizeStreamEvents & StreamSubscription", () => {
     );
     await expect(foreignSub.start()).rejects.toMatchObject({ kind: "forbidden", status: 403 });
     expect(applied).toHaveLength(0);
+  });
+});
+
+describe("Red-Team Adversary A (C1–C10, C13, L515) regressions", () => {
+  test("C1, C5 & C6: offline/auth priority over mounted city bridges, static-clock sleep safeguard, and zero leaked fallback setTimeout handles", async () => {
+    const { data, store } = createFakeAppData();
+    const clock = createFakeClock();
+    const { city } = createFakeCity({ did: "did:zu:city-a", me: "did:zu:alice" });
+    const dirCell = cell<ServiceDirectorySnapshot>(
+      makeDirectorySnapshot({
+        phase: "offline",
+        authState: "authenticated",
+        active: { agent: "city" },
+      }),
+    );
+
+    let wireCalls = 0;
+    const svc = createServiceClient(
+      {
+        city,
+        clock,
+        "domain.services": dirCell,
+        "svc.agent": {
+          call: async () => {
+            wireCalls += 1;
+            return { job: "j1", state: "running" };
+          },
+        } as never,
+      },
+      "svc.agent",
+      { requiresAuth: true },
+    );
+    expect(svc.status().readiness).toBe("offline");
+    expect(svc.bridge()).toBeUndefined();
+
+    const outbox = createReliableOutbox({ data, clock, city, random: createDeterministicRandom(101) });
+    const scope = formatOutboxScope("did:zu:city-a", "did:zu:alice", "agent");
+    await expect(
+      outbox.submit({
+        scope,
+        requestId: "req-offline-mounted",
+        operation: "agent.start",
+        idempotent: true,
+        payload: { ask: "test while offline" },
+        meta: { ask: "test while offline" },
+        send: (requestId) => svc.call("start", { ask: "test while offline", requestId }),
+      }),
+    ).rejects.toMatchObject({ kind: "preflight_offline", dispatched: false });
+
+    expect(wireCalls).toBe(0);
+    expect(outbox.getEntry(scope, "req-offline-mounted")?.delivery).toBe("unsent");
+    expect(store.get("app/outbox")?.size ?? 0).toBe(0);
+
+    dirCell.set(
+      makeDirectorySnapshot({
+        phase: "ready",
+        authState: "auth_failed",
+        active: { agent: "city" },
+      }),
+    );
+    expect(svc.status().readiness).toBe("auth_expired");
+
+    let staticPauseSteps = 0;
+    const staticClockSvc = createServiceClient(
+      {
+        "domain.services": cell<ServiceDirectorySnapshot>(makeDirectorySnapshot({ phase: "discovering", services: [], active: {} })),
+        clock: {
+          now: () => 50_000,
+          pause: async (ms = 0) => {
+            staticPauseSteps += Math.max(0, ms);
+          },
+        },
+      },
+      "svc.agent",
+    );
+    await expect(staticClockSvc.waitForReady({ timeoutMs: 2_300 })).rejects.toMatchObject({
+      kind: "unavailable",
+      word: "timeout",
+    });
+    expect(staticPauseSteps).toBe(2_300);
+
+    const activeTimers = new Set<unknown>();
+    let unrefCount = 0;
+    const origSetTimeout = globalThis.setTimeout;
+    const origClearTimeout = globalThis.clearTimeout;
+    globalThis.setTimeout = ((fn: (...args: unknown[]) => void, ms?: number) => {
+      const raw = origSetTimeout(() => {
+        activeTimers.delete(wrapped);
+        fn();
+      }, ms);
+      const wrapped = {
+        raw,
+        unref() {
+          unrefCount += 1;
+        },
+      };
+      activeTimers.add(wrapped);
+      return wrapped as unknown as ReturnType<typeof setTimeout>;
+    }) as typeof setTimeout;
+    globalThis.clearTimeout = ((handle: unknown) => {
+      if (handle && typeof handle === "object" && "raw" in handle) {
+        activeTimers.delete(handle);
+        origClearTimeout((handle as { raw: ReturnType<typeof setTimeout> }).raw);
+      } else {
+        origClearTimeout(handle as ReturnType<typeof setTimeout>);
+      }
+    }) as typeof clearTimeout;
+
+    try {
+      const timerDir = cell<ServiceDirectorySnapshot>(makeDirectorySnapshot({ phase: "discovering", services: [], active: {} }));
+      const noClockClient = createServiceClient({ "domain.services": timerDir }, "svc.agent");
+
+      const earlyReady = noClockClient.waitForReady({ timeoutMs: 60_000 });
+      expect(activeTimers.size).toBe(1);
+      expect(unrefCount).toBe(1);
+      timerDir.set(makeDirectorySnapshot({ phase: "ready", active: { agent: "city" } }));
+      await expect(earlyReady).resolves.toMatchObject({ ready: true });
+      expect(activeTimers.size).toBe(0);
+
+      timerDir.set(makeDirectorySnapshot({ phase: "discovering", services: [], active: {} }));
+      const abortCtrl = new AbortController();
+      const abortedWait = noClockClient.waitForReady({ timeoutMs: 60_000, signal: abortCtrl.signal });
+      expect(activeTimers.size).toBe(1);
+      abortCtrl.abort();
+      await expect(abortedWait).rejects.toMatchObject({ kind: "cancelled" });
+      expect(activeTimers.size).toBe(0);
+
+      const disposedWait = noClockClient.waitForReady({ timeoutMs: 60_000 });
+      expect(activeTimers.size).toBe(1);
+      noClockClient.dispose();
+      await expect(disposedWait).rejects.toThrow(ServiceScopeChangedError);
+      expect(activeTimers.size).toBe(0);
+
+      const noClockSub = createStreamSubscription(
+        {},
+        {
+          defaultPollMs: 60_000,
+          fetchSnapshot: async () => ({ state: "running", events: [{ seq: 1 }] }),
+          applySnapshot: () => {},
+        },
+      );
+      const subPromise = noClockSub.start();
+      await flushMicrotasks();
+      expect(activeTimers.size).toBe(1);
+      noClockSub.stop();
+      await subPromise;
+      expect(activeTimers.size).toBe(0);
+    } finally {
+      globalThis.setTimeout = origSetTimeout;
+      globalThis.clearTimeout = origClearTimeout;
+    }
+  });
+
+  test("L515 & C7: rejects stale scope at submit entry, serializes submit/reconcile/retry per key, and makes accepted strictly absorbing under concurrent observeEcho and dismiss", async () => {
+    const { data, store } = createFakeAppData();
+    const clock = createFakeClock();
+    const { cell: cityCell, city } = createFakeCity({ did: "did:zu:city-a", me: "did:zu:bob" });
+    let activeScope = formatOutboxScope("did:zu:city-a", "did:zu:bob", "bot-1");
+    const staleAliceScope = formatOutboxScope("did:zu:city-a", "did:zu:alice", "bot-1");
+
+    const fencedByCallback = createReliableOutbox({ data, clock }, { activeScopeOf: () => activeScope });
+    let staleSends = 0;
+    await expect(
+      fencedByCallback.submit({
+        scope: staleAliceScope,
+        requestId: "req-stale-cb",
+        operation: "agent.say",
+        idempotent: true,
+        payload: { text: "wrong user" },
+        meta: { text: "wrong user" },
+        send: async () => {
+          staleSends += 1;
+          return { ok: true };
+        },
+      }),
+    ).rejects.toThrow(ServiceScopeChangedError);
+    expect(staleSends).toBe(0);
+    expect(fencedByCallback.getEntry(staleAliceScope, "req-stale-cb")).toBeUndefined();
+
+    const fencedByCity = createReliableOutbox({ data, clock, city });
+    await expect(
+      fencedByCity.submit({
+        scope: staleAliceScope,
+        requestId: "req-stale-city",
+        operation: "agent.say",
+        idempotent: true,
+        payload: { text: "wrong city user" },
+        meta: { text: "wrong city user" },
+        send: async () => {
+          staleSends += 1;
+          return { ok: true };
+        },
+      }),
+    ).rejects.toThrow(ServiceScopeChangedError);
+    expect(staleSends).toBe(0);
+    expect(store.get("app/outbox")?.size ?? 0).toBe(0);
+
+    cityCell.set({ did: "did:zu:city-a", me: "did:zu:alice" });
+    activeScope = staleAliceScope;
+
+    const outbox = createReliableOutbox({ data, clock, city }, { activeScopeOf: () => activeScope });
+    let wireCount = 0;
+    let releaseFirstSend!: (res: ValueMap) => void;
+
+    const inFlightSubmit = outbox.submit({
+      scope: activeScope,
+      requestId: "req-lock-1",
+      operation: "agent.start",
+      idempotent: true,
+      payload: { ask: "serialize me" },
+      meta: { ask: "serialize me" },
+      send: () => {
+        wireCount += 1;
+        return new Promise<ValueMap>((resolve) => {
+          releaseFirstSend = resolve;
+        });
+      },
+    });
+    await flushMicrotasks();
+    expect(outbox.getEntry(activeScope, "req-lock-1")?.delivery).toBe("sending");
+
+    let retryResendCalls = 0;
+    const concurrentRetry = outbox.retry(activeScope, "req-lock-1", {
+      lookupReceipt: async () => ({ found: false }),
+      resend: async () => {
+        retryResendCalls += 1;
+        return { job: "dup" };
+      },
+    });
+    await flushMicrotasks();
+    expect(wireCount).toBe(1);
+    expect(retryResendCalls).toBe(0);
+
+    releaseFirstSend({ job: "job-1", state: "running" });
+    const [subRes, retryRes] = await Promise.all([inFlightSubmit, concurrentRetry]);
+    expect(subRes.entry.delivery).toBe("accepted");
+    expect(retryRes).toMatchObject({ status: "accepted", recovered: true, resent: false });
+    expect(retryResendCalls).toBe(0);
+
+    await expect(
+      outbox.submit({
+        scope: activeScope,
+        requestId: "req-echo-race",
+        operation: "agent.say",
+        idempotent: true,
+        payload: { text: "race with echo" },
+        meta: { text: "race with echo" },
+        send: async () => {
+          throw { word: "timeout", status: 408, message: "Timed out" };
+        },
+      }),
+    ).rejects.toMatchObject({ word: "timeout" });
+    expect(outbox.getEntry(activeScope, "req-echo-race")?.delivery).toBe("unknown");
+
+    let releaseLookup!: (res: { readonly found: false }) => void;
+    let resendAfterEchoCalls = 0;
+    const recPromise = outbox.reconcile(activeScope, {
+      lookupReceipt: () =>
+        new Promise<{ readonly found: false }>((resolve) => {
+          releaseLookup = resolve;
+        }),
+      resend: async () => {
+        resendAfterEchoCalls += 1;
+        throw { word: "bad", status: 400, message: "Should never run" };
+      },
+    });
+    await flushMicrotasks();
+
+    await outbox.observeEcho(activeScope, "req-echo-race", "running", { job: "job-echo" });
+    expect(outbox.getEntry(activeScope, "req-echo-race")?.delivery).toBe("accepted");
+
+    let submitWhileReconcilingSends = 0;
+    const submitWaitingOnReconcile = outbox.submit({
+      scope: activeScope,
+      requestId: "req-echo-race",
+      operation: "agent.say",
+      idempotent: true,
+      payload: { text: "race with echo" },
+      meta: { text: "race with echo" },
+      send: async () => {
+        submitWhileReconcilingSends += 1;
+        return { job: "dup" };
+      },
+    });
+
+    releaseLookup({ found: false });
+    const [recOutcomes, waitedSubmit] = await Promise.all([recPromise, submitWaitingOnReconcile]);
+    expect(resendAfterEchoCalls).toBe(0);
+    expect(submitWhileReconcilingSends).toBe(0);
+    expect(recOutcomes[0]).toMatchObject({ status: "accepted", recovered: true, resent: false });
+    expect(waitedSubmit).toMatchObject({ recovered: true });
+    expect(outbox.getEntry(activeScope, "req-echo-race")?.delivery).toBe("accepted");
+  });
+
+  test("C8, C9, C13 & durable deletion hydration: retries transient data.read failure, adopts hydrated dedupeSlot requestId with receipt-first recovery, transitions passive { found: false } to unsent and terminal resend errors to rejected, retries rate_limited rejections, and durably deletes dismissed entries", async () => {
+    const { data } = createFakeAppData();
+    const clock = createFakeClock(20_000);
+    const scope = formatOutboxScope("did:zu:city-a", "did:zu:alice", "composer");
+
+    const crashOutbox = createReliableOutbox({ data, clock, random: createDeterministicRandom(202) });
+    let releaseHung!: () => void;
+    const hung = crashOutbox.submit({
+      scope,
+      dedupeSlot: "send-btn",
+      operation: "agent.start",
+      idempotent: true,
+      payload: { ask: "hydrate my slot" },
+      meta: { ask: "hydrate my slot" },
+      send: () =>
+        new Promise<ValueMap>((resolve) => {
+          releaseHung = () => resolve({ job: "late" });
+        }),
+    });
+    await flushMicrotasks();
+    const persistedEntries = crashOutbox.entries(scope);
+    expect(persistedEntries).toHaveLength(1);
+    const originalSlotId = persistedEntries[0]?.requestId ?? "";
+    expect(originalSlotId).not.toBe("");
+
+    let failNextRead = true;
+    const flakyData: AppData = {
+      async read(type) {
+        if (failNextRead) {
+          failNextRead = false;
+          throw new Error("SQLite busy");
+        }
+        return data.read(type);
+      },
+      write: (type, key, val) => data.write(type, key, val),
+      remove: (type, key) => data.remove(type, key),
+    };
+
+    const bootedOutbox = createReliableOutbox({ data: flakyData, clock, random: createDeterministicRandom(999) });
+    const firstFailedLoad = await bootedOutbox.loadScope(scope);
+    expect(firstFailedLoad).toEqual([]);
+
+    let postBootSends = 0;
+    const recoveredViaSlot = await bootedOutbox.submit({
+      scope,
+      dedupeSlot: "send-btn",
+      operation: "agent.start",
+      idempotent: true,
+      payload: { ask: "hydrate my slot" },
+      meta: { ask: "hydrate my slot" },
+      lookupReceipt: async (entry) => {
+        expect(entry.requestId).toBe(originalSlotId);
+        return {
+          found: true,
+          receipt: { job: "job-from-receipt", state: "running" },
+          value: { job: "job-from-receipt", state: "running" },
+          execution: "running",
+        };
+      },
+      send: async () => {
+        postBootSends += 1;
+        return { job: "duplicate-job", state: "queued" };
+      },
+    });
+    expect(postBootSends).toBe(0);
+    expect(recoveredViaSlot.requestId).toBe(originalSlotId);
+    expect(recoveredViaSlot.recovered).toBe(true);
+    expect(recoveredViaSlot.entry.delivery).toBe("accepted");
+    releaseHung();
+    await hung;
+
+    let nonIdemSends = 0;
+    await expect(
+      bootedOutbox.submit({
+        scope,
+        requestId: "req-non-idem-c8",
+        operation: "legacy.transfer",
+        idempotent: false,
+        payload: { amount: 1 },
+        meta: { amount: 1 },
+        send: async () => {
+          nonIdemSends += 1;
+          throw { word: "timeout", status: 408, message: "Timeout" };
+        },
+      }),
+    ).rejects.toMatchObject({ word: "timeout" });
+    expect(nonIdemSends).toBe(1);
+    expect(bootedOutbox.getEntry(scope, "req-non-idem-c8")?.delivery).toBe("unknown");
+
+    await expect(
+      bootedOutbox.submit({
+        scope,
+        requestId: "req-non-idem-c8",
+        operation: "legacy.transfer",
+        idempotent: false,
+        payload: { amount: 1 },
+        meta: { amount: 1 },
+        lookupReceipt: async () => ({ found: false }),
+        send: async () => {
+          nonIdemSends += 1;
+          return { ok: true };
+        },
+      }),
+    ).rejects.toMatchObject({ kind: "transport_uncertain" });
+    expect(nonIdemSends).toBe(1);
+    expect(bootedOutbox.getEntry(scope, "req-non-idem-c8")?.delivery).toBe("unknown");
+
+    await expect(
+      bootedOutbox.submit({
+        scope,
+        requestId: "req-passive-miss",
+        operation: "agent.say",
+        idempotent: true,
+        payload: { text: "passive miss" },
+        meta: { text: "passive miss" },
+        send: async () => {
+          throw { word: "timeout", status: 408, message: "Timeout" };
+        },
+      }),
+    ).rejects.toMatchObject({ word: "timeout" });
+
+    const passiveRes = await bootedOutbox.retry(scope, "req-passive-miss", {
+      lookupReceipt: async () => ({ found: false }),
+    });
+    expect(passiveRes).toMatchObject({ status: "unsent", resent: false, recovered: false });
+    const unsentAfterPassive = bootedOutbox.getEntry(scope, "req-passive-miss");
+    expect(unsentAfterPassive).toMatchObject({
+      delivery: "unsent",
+      errorCode: "not_delivered",
+      errorMessage: "Message not sent",
+    });
+    if (unsentAfterPassive) {
+      expect(deliveryStatusCopy(unsentAfterPassive)).toBe("Message not sent");
+    }
+
+    await expect(
+      bootedOutbox.submit({
+        scope,
+        requestId: "req-bad-resend",
+        operation: "agent.say",
+        idempotent: true,
+        payload: { text: "bad payload" },
+        meta: { text: "bad payload" },
+        send: async () => {
+          throw { word: "timeout", status: 408, message: "Timeout" };
+        },
+      }),
+    ).rejects.toMatchObject({ word: "timeout" });
+
+    const rejectedResend = await bootedOutbox.retry(scope, "req-bad-resend", {
+      lookupReceipt: async () => ({ found: false }),
+      resend: async () => {
+        throw { word: "bad", status: 400, message: "Invalid prompt" };
+      },
+    });
+    expect(rejectedResend).toMatchObject({ status: "rejected", resent: true, recovered: false });
+    expect(bootedOutbox.getEntry(scope, "req-bad-resend")?.delivery).toBe("rejected");
+
+    await expect(
+      bootedOutbox.submit({
+        scope,
+        requestId: "req-429",
+        operation: "agent.say",
+        idempotent: true,
+        payload: { text: "rate limited" },
+        meta: { text: "rate limited" },
+        send: async () => {
+          throw { word: "full", status: 429, message: "Too many requests" };
+        },
+      }),
+    ).rejects.toMatchObject({ word: "full" });
+    expect(bootedOutbox.getEntry(scope, "req-429")).toMatchObject({
+      delivery: "rejected",
+      errorCode: "rate_limited",
+    });
+
+    const retried429 = await bootedOutbox.retry(scope, "req-429", {
+      lookupReceipt: async () => ({ found: false }),
+      resend: async (id) => ({ job: "j-after-429", requestId: id }),
+      initialExecution: "running",
+    });
+    expect(retried429).toMatchObject({ status: "accepted", resent: true, recovered: false });
+    expect(bootedOutbox.getEntry(scope, "req-429")).toMatchObject({
+      delivery: "accepted",
+      execution: "running",
+    });
+
+    await expect(bootedOutbox.dismiss(scope, "req-non-idem-c8")).resolves.toBe(true);
+    await expect(bootedOutbox.dismiss(scope, originalSlotId)).resolves.toBe(true);
+
+    const freshAfterDismiss = createReliableOutbox({ data, clock });
+    const rehydrated = await freshAfterDismiss.loadScope(scope);
+    const rehydratedIds = rehydrated.map((entry) => entry.requestId);
+    expect(rehydratedIds).not.toContain("req-non-idem-c8");
+    expect(rehydratedIds).not.toContain(originalSlotId);
+    expect(rehydrated.find((entry) => entry.requestId === "req-passive-miss")?.delivery).toBe("unsent");
+  });
+
+  test("C10 & multi-key cursorStore: accepts non-contiguous baseline seqs without false gap healing, resets cursor downward on checkpoint restore, and evicts multi-key LRU cursors under tied timestamps", async () => {
+    const { data } = createFakeAppData();
+    const clock = createFakeClock(50_000);
+    const { city } = createFakeCity({ did: "did:zu:city-a", me: "did:zu:alice" });
+
+    interface Ev {
+      readonly seq: number;
+      readonly label: string;
+    }
+    interface Snap {
+      readonly owner: string;
+      readonly state: "running" | "done";
+      readonly events: readonly Ev[];
+    }
+
+    let watchConnects = 0;
+    let gapFetchCalls = 0;
+    let pushBaselineWatch!: (snap: Snap) => Promise<void> | void;
+    const appliedBatches: number[][] = [];
+
+    const baselineSub = createStreamSubscription<Snap, Ev>(
+      { city, clock, data },
+      {
+        cursorStore: { streamKey: "job-checkpoint", maxEntries: 2 },
+        fetchSnapshot: async () => {
+          gapFetchCalls += 1;
+          return { owner: "did:zu:alice", state: "running", events: [] };
+        },
+        watch: (_after, onSnap) => {
+          watchConnects += 1;
+          pushBaselineWatch = onSnap;
+          return () => {};
+        },
+        applySnapshot: (snap) => {
+          appliedBatches.push(snap.events.map((e) => e.seq));
+        },
+      },
+    );
+
+    const baselineRun = baselineSub.start();
+    await flushMicrotasks();
+    expect(watchConnects).toBe(1);
+
+    await pushBaselineWatch({
+      owner: "did:zu:alice",
+      state: "done",
+      events: [
+        { seq: 1, label: "a" },
+        { seq: 2, label: "b" },
+        { seq: 5, label: "e" },
+        { seq: 6, label: "f" },
+      ],
+    });
+    await baselineRun;
+    expect(gapFetchCalls).toBe(0);
+    expect(watchConnects).toBe(1);
+    expect(baselineSub.getCursor()).toBe(6);
+    expect(appliedBatches).toEqual([[1, 2, 5, 6]]);
+
+    let restoredPollStep = 0;
+    const restoredDelivered: number[] = [];
+    const restoredSub = createStreamSubscription<Snap, Ev>(
+      { city, clock, data },
+      {
+        cursorStore: { streamKey: "job-checkpoint", maxEntries: 2 },
+        fetchSnapshot: async (after) => {
+          restoredPollStep += 1;
+          if (restoredPollStep === 1) {
+            expect(after).toBe(6);
+            return {
+              owner: "did:zu:alice",
+              state: "running",
+              events: [
+                { seq: 1, label: "a" },
+                { seq: 2, label: "b" },
+                { seq: 3, label: "c" },
+              ],
+            };
+          }
+          if (after === 0) {
+            return {
+              owner: "did:zu:alice",
+              state: "running",
+              events: [
+                { seq: 1, label: "a" },
+                { seq: 2, label: "b" },
+                { seq: 3, label: "c" },
+              ],
+            };
+          }
+          return {
+            owner: "did:zu:alice",
+            state: "done",
+            events: [
+              { seq: 4, label: "d-after-restore" },
+              { seq: 5, label: "e-after-restore" },
+            ],
+          };
+        },
+        applySnapshot: (snap, info) => {
+          if (info.isFullSnapshot) {
+            restoredDelivered.length = 0;
+          }
+          for (const ev of snap.events) restoredDelivered.push(ev.seq);
+        },
+      },
+    );
+
+    const restoredRun = restoredSub.start();
+    await flushMicrotasks();
+    expect(restoredSub.getCursor()).toBe(5);
+    await restoredRun;
+    expect(restoredDelivered).toEqual([1, 2, 3, 4, 5]);
+
+    const cursorRowsAfterRestore = await data.read("app/stream-cursors");
+    expect(cursorRowsAfterRestore).toHaveLength(1);
+    expect(cursorRowsAfterRestore[0]?.value.cursor).toBe(5);
+
+    for (const streamKey of ["stream-k1", "stream-k2", "stream-k3"]) {
+      const sSub = createStreamSubscription<Snap, Ev>(
+        { city, clock, data },
+        {
+          cursorStore: { streamKey, maxEntries: 2 },
+          fetchSnapshot: async () => ({
+            owner: "did:zu:alice",
+            state: "done",
+            events: [{ seq: 2, label: streamKey }],
+          }),
+          applySnapshot: () => {},
+        },
+      );
+      await sSub.start();
+    }
+
+    const boundedCursorRows = await data.read("app/stream-cursors");
+    expect(boundedCursorRows).toHaveLength(2);
+    expect(boundedCursorRows.some((row) => row.value.streamKey === "stream-k3")).toBe(true);
+  });
+
+  test("covers service-client, outbox, idempotency-store, and stream-subscription edge boundaries", async () => {
+    expect(classifyServiceFailure({ word: 42, err: "deny" })).toMatchObject({ kind: "forbidden" });
+    expect(classifyServiceFailure({ word: "", err: "auth" })).toMatchObject({ kind: "auth_expired" });
+    expect(classifyServiceFailure(new Error("socket dropped"), { dispatched: true })).toMatchObject({
+      kind: "transport_uncertain",
+    });
+    expect(classifyServiceFailure({ word: "offline" }, { dispatched: true })).toMatchObject({
+      kind: "transport_uncertain",
+    });
+
+    let unsubscribedChanged = 0;
+    const dirCell = cell<ServiceDirectorySnapshot>(makeDirectorySnapshot({ phase: "discovering", services: [], active: {} }));
+    const edgeClient = createServiceClient(
+      {
+        "domain.services": dirCell,
+        "svc.ai": null as never,
+        on(_name, _listener) {
+          return () => {
+            unsubscribedChanged += 1;
+          };
+        },
+      },
+      "svc.ai",
+    );
+
+    const preAborted = new AbortController();
+    preAborted.abort();
+    await expect(edgeClient.waitForReady({ signal: preAborted.signal })).rejects.toMatchObject({
+      kind: "cancelled",
+      dispatched: false,
+    });
+
+    const epochWait = edgeClient.waitForReady();
+    dirCell.set(makeDirectorySnapshot({ phase: "discovering", ownerEpoch: 2, services: [], active: {} }));
+    await expect(epochWait).rejects.toMatchObject({ kind: "cancelled", dispatched: false });
+
+    dirCell.set(makeDirectorySnapshot({ phase: "ready", ownerEpoch: 2, active: { ai: "city" } }));
+    await expect(edgeClient.call("chat", { messages: [] })).rejects.toMatchObject({
+      kind: "unavailable",
+      dispatched: false,
+    });
+
+    edgeClient.dispose();
+    expect(unsubscribedChanged).toBe(1);
+
+    const { data } = createFakeAppData();
+    const clock = createFakeClock(30_000);
+    const { cell: cityCell, city } = createFakeCity({ did: "did:zu:city-a", me: "did:zu:alice" });
+    const scope = formatOutboxScope("did:zu:city-a", "did:zu:alice", "edge");
+
+    const tightOutbox = createReliableOutbox(
+      { data, clock, city, random: createDeterministicRandom(303) },
+      {
+        maxEntryBytes: 512,
+        maxEntriesPerScope: 3,
+      },
+    );
+
+    const bigReceiptRes = await tightOutbox.submit({
+      scope,
+      requestId: "req-strip-big-receipt",
+      operation: "agent.start",
+      idempotent: true,
+      payload: { ask: "compact" },
+      meta: { ask: "compact" },
+      send: async () => ({ job: "j-big", blob: "r".repeat(600) }),
+      initialExecution: "completed",
+    });
+    expect(bigReceiptRes.entry.unsaved).toBeUndefined();
+
+    await tightOutbox.submit({
+      scope,
+      requestId: "req-keep-small-receipt",
+      operation: "agent.start",
+      idempotent: true,
+      payload: { ask: "small" },
+      meta: { ask: "small" },
+      send: async () => ({ job: "j-small", tag: "v1" }),
+      initialExecution: "completed",
+    });
+    await tightOutbox.submit({
+      scope,
+      requestId: "req-third-within-cap",
+      operation: "agent.start",
+      idempotent: true,
+      payload: { ask: "third" },
+      meta: { ask: "third" },
+      send: async () => ({ job: "j-third" }),
+      initialExecution: "completed",
+    });
+    await tightOutbox.prune(scope);
+    expect(tightOutbox.entries(scope)).toHaveLength(3);
+
+    let replaySends = 0;
+    const replayAccepted = await tightOutbox.submit({
+      scope,
+      requestId: "req-keep-small-receipt",
+      operation: "agent.start",
+      idempotent: true,
+      payload: { ask: "small" },
+      meta: { ask: "small" },
+      send: async () => {
+        replaySends += 1;
+        return { job: "unexpected" };
+      },
+    });
+    expect(replaySends).toBe(0);
+    expect(replayAccepted.recovered).toBe(true);
+    expect(replayAccepted.receipt).toEqual({ job: "j-small", tag: "v1" });
+
+    const reloadedTight = createReliableOutbox({ data, clock, city });
+    await reloadedTight.loadScope(scope);
+    expect(reloadedTight.getEntry(scope, "req-keep-small-receipt")?.receipt).toEqual({ job: "j-small", tag: "v1" });
+    await expect(
+      reloadedTight.submit({
+        scope,
+        requestId: "req-keep-small-receipt",
+        operation: "agent.start",
+        idempotent: true,
+        payload: { ask: "DIFFERENT_ON_DISK" },
+        meta: { ask: "DIFFERENT_ON_DISK" },
+        send: async () => ({ job: "bad" }),
+      }),
+    ).rejects.toMatchObject({ kind: "conflict", status: 409 });
+
+    let releaseInFlight!: (v: ValueMap) => void;
+    const pFlight = tightOutbox.submit({
+      scope,
+      requestId: "req-inflight-conflict",
+      dedupeSlot: "slot-diff",
+      operation: "agent.start",
+      idempotent: true,
+      payload: { ask: "first" },
+      meta: { ask: "first" },
+      send: () =>
+        new Promise<ValueMap>((resolve) => {
+          releaseInFlight = resolve;
+        }),
+    });
+    await expect(
+      tightOutbox.submit({
+        scope,
+        requestId: "req-inflight-conflict",
+        operation: "agent.start",
+        idempotent: true,
+        payload: { ask: "second" },
+        meta: { ask: "second" },
+        send: async () => ({ job: "bad" }),
+      }),
+    ).rejects.toMatchObject({ kind: "conflict", status: 409 });
+    releaseInFlight({ job: "ok" });
+    await pFlight;
+
+    await expect(
+      tightOutbox.submit({
+        scope,
+        dedupeSlot: "slot-diff-payload",
+        operation: "agent.start",
+        idempotent: true,
+        payload: { ask: "p1" },
+        meta: { ask: "p1" },
+        send: async () => {
+          throw { word: "timeout", status: 408, message: "Timeout" };
+        },
+      }),
+    ).rejects.toMatchObject({ word: "timeout" });
+
+    const diffSlotPayload = await tightOutbox.submit({
+      scope,
+      dedupeSlot: "slot-diff-payload",
+      operation: "agent.start",
+      idempotent: true,
+      payload: { ask: "p2" },
+      meta: { ask: "p2" },
+      send: async (id) => ({ job: "j-p2", id }),
+    });
+    expect(diffSlotPayload.entry.delivery).toBe("accepted");
+
+    let releaseMidSwitch!: (v: ValueMap) => void;
+    const midSwitchSubmit = tightOutbox.submit({
+      scope,
+      requestId: "req-mid-city-switch",
+      operation: "agent.start",
+      idempotent: true,
+      payload: { ask: "switch mid send" },
+      meta: { ask: "switch mid send" },
+      send: () =>
+        new Promise<ValueMap>((resolve) => {
+          releaseMidSwitch = resolve;
+        }),
+    });
+    await flushMicrotasks();
+    cityCell.set({ did: "did:zu:city-a", me: "did:zu:bob" });
+    releaseMidSwitch({ job: "late-alice" });
+    await expect(midSwitchSubmit).rejects.toMatchObject({
+      name: "ServiceScopeChangedError",
+      dispatched: true,
+    });
+
+    cityCell.set({ did: "did:zu:city-a", me: "did:zu:alice" });
+    await expect(
+      tightOutbox.submit({
+        scope,
+        requestId: "req-unsent-retry-offline",
+        operation: "agent.say",
+        idempotent: true,
+        payload: { text: "unsent" },
+        meta: { text: "unsent" },
+        preflight: () => {
+          throw new ServiceClientError({
+            kind: "preflight_offline",
+            word: "offline",
+            status: 0,
+            service: "agent",
+            message: "Offline",
+            dispatched: false,
+          });
+        },
+        send: async () => ({ ok: true }),
+      }),
+    ).rejects.toMatchObject({ kind: "preflight_offline" });
+
+    const offlineRetryOut = await tightOutbox.retry(scope, "req-unsent-retry-offline", {
+      lookupReceipt: async () => ({ found: false }),
+      resend: async () => {
+        throw new ServiceClientError({
+          kind: "preflight_offline",
+          word: "offline",
+          status: 0,
+          service: "agent",
+          message: "Still offline",
+          dispatched: false,
+        });
+      },
+    });
+    expect(offlineRetryOut.recovered).toBe(false);
+    expect(offlineRetryOut.status).toBe("unsent");
+
+    const lookupFailOut = await tightOutbox.retry(scope, "req-mid-city-switch", {
+      lookupReceipt: async () => {
+        throw new Error("lookup network error");
+      },
+    });
+    expect(lookupFailOut.recovered).toBe(false);
+    expect(lookupFailOut.status).toBe("unknown");
+
+    let failIdemRead = true;
+    const flakyIdemData: AppData = {
+      async read(type) {
+        if (failIdemRead) {
+          failIdemRead = false;
+          throw new Error("Idem read busy");
+        }
+        return data.read(type);
+      },
+      write: (type, key, val) => data.write(type, key, val),
+      remove: (type, key) => data.remove(type, key),
+    };
+    const idemStore = createOutboxIdempotencyStore({ data: flakyIdemData, clock, city }, { maxEntriesPerScope: 2, ttlMs: 5_000 });
+    expect(await idemStore.get("app", "cmd", "k1")).toBeUndefined();
+    await idemStore.set({
+      app: "app",
+      command: "cmd",
+      key: "k1",
+      requestHash: "h1",
+      outcome: { ok: true, data: { v: 1 } },
+      createdAt: clock.now(),
+    });
+    clock.advance(100);
+    await idemStore.set({
+      app: "app",
+      command: "cmd",
+      key: "k2",
+      requestHash: "h2",
+      outcome: { ok: true, data: { v: 2 } },
+      createdAt: clock.now(),
+    });
+    clock.advance(100);
+    await idemStore.set({
+      app: "app",
+      command: "cmd",
+      key: "k3",
+      requestHash: "h3",
+      outcome: { ok: true, data: { v: 3 } },
+      createdAt: clock.now(),
+    });
+    expect(await idemStore.get("app", "cmd", "k1")).toBeUndefined();
+    expect(await idemStore.get("app", "cmd", "k3")).toBeDefined();
+    clock.advance(6_000);
+    expect(await idemStore.get("app", "cmd", "k3")).toBeUndefined();
+
+    const { data: cursorData } = createFakeAppData();
+    let cursorWrites = 0;
+    const trackedCursorData: AppData = {
+      read: (type) => cursorData.read(type),
+      async write(type, key, val) {
+        cursorWrites += 1;
+        return cursorData.write(type, key, val);
+      },
+      remove: (type, key) => cursorData.remove(type, key),
+    };
+
+    const noStoreSub = createStreamSubscription(
+      { data: trackedCursorData, clock },
+      {
+        fetchSnapshot: async () => ({ state: "done", events: [null, { seq: 1 }] as unknown as { seq: number }[] }),
+        applySnapshot: () => {},
+      },
+    );
+    await noStoreSub.start();
+    expect(cursorWrites).toBe(0);
+
+    await cursorData.write("app/stream-cursors", `${encodeURIComponent("did:zu:city-a:did:zu:alice")}:corrupt`, {
+      scope: "did:zu:other:did:zu:eve",
+      streamKey: "corrupt",
+      cursor: 99,
+      updatedAt: 1,
+    });
+
+    let watchThrowsOnce = true;
+    let watchOpens = 0;
+    let pushEdgeSnap!: (snap: { owner: string; state: string; events: { seq: number }[] }) => Promise<void> | void;
+    const edgeSub = createStreamSubscription(
+      { city, clock, data: trackedCursorData },
+      {
+        initialCursor: 2,
+        cursorStore: { streamKey: "corrupt" },
+        fetchSnapshot: async () => ({ owner: "did:zu:alice", state: "done", events: [{ seq: 3 }] }),
+        watch: (_after, onSnap) => {
+          watchOpens += 1;
+          pushEdgeSnap = onSnap;
+          if (watchThrowsOnce) {
+            watchThrowsOnce = false;
+            throw { word: "busy", status: 503, message: "Watch busy" };
+          }
+          return () => {};
+        },
+        applySnapshot: () => {},
+      },
+    );
+    const edgeRun = edgeSub.start();
+    await flushMicrotasks();
+    expect(edgeSub.getCursor()).toBe(2);
+    expect(edgeSub.status().consecutiveErrors).toBe(1);
+
+    edgeSub.wake("reconnect");
+    expect(edgeSub.status().consecutiveErrors).toBe(0);
+    expect(watchOpens).toBe(2);
+
+    const writesBeforeDup = cursorWrites;
+    await pushEdgeSnap({ owner: "did:zu:alice", state: "running", events: [{ seq: 2 }] });
+    expect(edgeSub.phase()).toBe("live");
+    expect(cursorWrites).toBe(writesBeforeDup);
+
+    edgeSub.wake("reconnect");
+    expect(watchOpens).toBe(3);
+
+    edgeSub.wake("queued");
+    await pushEdgeSnap({ owner: "did:zu:alice", state: "done", events: [{ seq: 4 }] });
+    await flushMicrotasks();
+    expect(watchOpens).toBe(4);
+    await pushEdgeSnap({ owner: "did:zu:alice", state: "done", events: [{ seq: 4 }, { seq: 5 }] });
+    await edgeRun;
+    expect(edgeSub.getCursor()).toBe(5);
+
+    const pauseFailSub = createStreamSubscription(
+      {
+        clock: {
+          now: () => 1_000,
+          pause: () => Promise.reject(new Error("clock disposed")),
+        },
+      },
+      {
+        fetchSnapshot: async () => {
+          throw { word: "busy", status: 503, message: "Busy" };
+        },
+        applySnapshot: () => {},
+      },
+    );
+    await expect(pauseFailSub.start()).rejects.toThrow("clock disposed");
   });
 });

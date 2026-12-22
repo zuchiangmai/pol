@@ -222,7 +222,12 @@ export const svcCall: Endpoint<
             : { asker: effectiveAsker, to: city };
       if (service === "agent" && call === "get" && req.headers.get("accept") === "text/event-stream") {
         const watch = provider.watch?.bind(provider);
-        if (!watch || !caller) return missingEndpointFailure();
+        if (!watch) return missingEndpointFailure();
+        if (!caller)
+          return new Response("this call needs an authentication statement\n", {
+            status: 401,
+            headers: { "www-authenticate": "Zu", ...CORS },
+          });
         const args = input;
         return serviceWatch(
           req,

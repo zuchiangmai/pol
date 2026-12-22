@@ -77,6 +77,7 @@ export function assertServicePreflight<K extends "svc.agent" | "svc.workflow">(
 export async function probeAgentReceipt(
   agent: NonNullable<DemosCtx["svc.agent"]>,
   requestId: string,
+  options?: { readonly throwOnUnsupported?: boolean },
 ): Promise<
   | {
       readonly supported: true;
@@ -91,7 +92,20 @@ export async function probeAgentReceipt(
 > {
   try {
     const res = await agent.call("receipt", { requestId });
-    if (typeof res.found !== "boolean") return { supported: false };
+    if (typeof res.found !== "boolean") {
+      if (options?.throwOnUnsupported) {
+        throw new ServiceClientError({
+          kind: "not_found_service",
+          word: "none",
+          status: 404,
+          service: "agent",
+          call: "receipt",
+          message: "Agent receipt lookup is unsupported.",
+          dispatched: true,
+        });
+      }
+      return { supported: false };
+    }
     if (!res.found) return { supported: true, found: false };
     return {
       supported: true,
@@ -104,7 +118,10 @@ export async function probeAgentReceipt(
     };
   } catch (err) {
     const classified = classifyServiceFailure(err, { dispatched: true });
-    if (classified.kind === "not_found_object" || classified.kind === "not_found_service" || classified.kind === "invalid") {
+    if (
+      !options?.throwOnUnsupported &&
+      (classified.kind === "not_found_object" || classified.kind === "not_found_service" || classified.kind === "invalid")
+    ) {
       return { supported: false };
     }
     throw err;

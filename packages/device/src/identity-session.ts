@@ -46,6 +46,7 @@ export interface AuthAttempt {
   readonly pub: string | undefined;
   readonly ownerEpoch: number;
   readonly credentialGeneration: number;
+  readonly outcomeSeq: number;
   readonly hadHostClock: boolean;
 }
 
@@ -67,6 +68,7 @@ export class IdentitySession extends Service {
   private activeCity: string | undefined;
   private epoch = 0;
   private generation = 0;
+  private authOutcomeSeq = 0;
   private authFailures = 0;
   private clockRetriedGeneration = -1;
   private nextRetryAt: number | undefined;
@@ -108,7 +110,7 @@ export class IdentitySession extends Service {
     });
 
     ctx.on("keys/unloaded", () => {
-      const hadIdentity = this.activeDid !== undefined || this.authState !== "anonymous";
+      const hadIdentity = this.activeDid !== undefined;
       this.activeDid = undefined;
       this.activePub = undefined;
       this.clearProbeTimer();
@@ -124,6 +126,7 @@ export class IdentitySession extends Service {
     ctx.on("keys/vault", (did) => {
       if (this.activeDid === undefined || did !== this.activeDid) return;
       this.generation += 1;
+      this.authOutcomeSeq += 1;
       this.emitChanged();
     });
 
@@ -153,9 +156,13 @@ export class IdentitySession extends Service {
         return;
       }
       if (nextReg === "registering") {
+        const hadRetryAt = this.nextRetryAt !== undefined;
         this.clearProbeTimer();
+        this.authFailures = 0;
         if (this.authState === "unregistered") {
           this.authState = "authenticating";
+          this.emitChanged();
+        } else if (hadRetryAt) {
           this.emitChanged();
         }
         return;
@@ -165,6 +172,7 @@ export class IdentitySession extends Service {
         this.authFailures = 0;
         this.clockRetriedGeneration = -1;
         this.generation += 1;
+        this.authOutcomeSeq += 1;
         if (this.authState !== "authenticated") {
           this.authState = "authenticating";
         }
@@ -212,7 +220,16 @@ export class IdentitySession extends Service {
       this.cityHint = options.city;
       const resolved = this.readCity();
       if (resolved !== this.activeCity) {
+        const hadActiveCity = this.activeCity !== undefined;
         this.activeCity = resolved;
+        if (hadActiveCity) {
+          this.clearProbeTimer();
+          this.authFailures = 0;
+          this.clockRetriedGeneration = -1;
+          this.bumpOwner("auth");
+          this.authState = this.initialStateFor(this.activeDid, this.readRegistrationState());
+        }
+        this.emitChanged();
       }
     }
   }
@@ -243,6 +260,7 @@ export class IdentitySession extends Service {
     const pub = keys?.pub?.();
     const ownerEpoch = this.epoch;
     const credentialGeneration = this.generation;
+    const outcomeSeq = this.authOutcomeSeq;
     const hadHostClock = this.home.get("link")?.hostNow() !== undefined;
     if (
       did === undefined ||
@@ -257,6 +275,7 @@ export class IdentitySession extends Service {
         pub,
         ownerEpoch,
         credentialGeneration,
+        outcomeSeq,
         hadHostClock,
       };
     }
@@ -267,12 +286,21 @@ export class IdentitySession extends Service {
       pub,
       ownerEpoch,
       credentialGeneration,
+      outcomeSeq,
       hadHostClock,
     };
   }
 
   reportAuthorized(attempt: AuthAttempt): void {
-    if (this.stopped || attempt.ownerEpoch !== this.epoch || !attempt.header) return;
+    if (
+      this.stopped ||
+      !attempt.header ||
+      attempt.ownerEpoch !== this.epoch ||
+      attempt.credentialGeneration !== this.generation ||
+      attempt.outcomeSeq !== this.authOutcomeSeq
+    ) {
+      return;
+    }
     const changed = this.authState !== "authenticated" || this.nextRetryAt !== undefined || this.authFailures !== 0;
     this.clearProbeTimer();
     this.authFailures = 0;
@@ -282,13 +310,21 @@ export class IdentitySession extends Service {
   }
 
   reportUnauthorized(attempt: AuthAttempt): UnauthorizedAction {
-    if (this.stopped || attempt.ownerEpoch !== this.epoch) return "stale";
+    if (this.stopped || !attempt.header || attempt.ownerEpoch !== this.epoch || attempt.credentialGeneration !== this.generation) {
+      return "stale";
+    }
+    this.authOutcomeSeq += 1;
 
     const link = this.home.get("link");
-    if (!attempt.hadHostClock && link?.hostNow() !== undefined && this.clockRetriedGeneration !== attempt.credentialGeneration) {
+    if (
+      this.authState !== "revoked" &&
+      !attempt.hadHostClock &&
+      link?.hostNow() !== undefined &&
+      this.clockRetriedGeneration < attempt.credentialGeneration
+    ) {
       this.clearProbeTimer();
+      this.clockRetriedGeneration = this.generation + 1;
       this.generation += 1;
-      this.clockRetriedGeneration = this.generation;
       this.authState = "authenticating";
       this.emitChanged();
       return "retry_now";
@@ -314,10 +350,11 @@ export class IdentitySession extends Service {
     this.authState = "auth_failed";
     this.nextRetryAt = Date.now() + delay;
     const timerEpoch = this.epoch;
+    const timerGen = this.generation;
     const timer = setTimeout(() => {
       this.probeTimer = undefined;
       this.nextRetryAt = undefined;
-      if (this.stopped || this.epoch !== timerEpoch || this.authState !== "auth_failed") return;
+      if (this.stopped || this.epoch !== timerEpoch || this.generation !== timerGen || this.authState !== "auth_failed") return;
       this.home.emit("identity/probe", this.snapshot());
     }, delay);
     (timer as { unref?: () => void }).unref?.();
@@ -352,6 +389,7 @@ export class IdentitySession extends Service {
   private bumpOwner(reason: "auth"): void {
     this.epoch += 1;
     this.generation += 1;
+    this.authOutcomeSeq += 1;
     const prevOwner = this.ownerController;
     const prevWatch = this.watchController;
     this.ownerController = new AbortController();
@@ -362,6 +400,7 @@ export class IdentitySession extends Service {
 
   private bumpCredential(watchReason: "stale"): void {
     this.generation += 1;
+    this.authOutcomeSeq += 1;
     const prevWatch = this.watchController;
     this.watchController = new AbortController();
     prevWatch.abort(watchReason);

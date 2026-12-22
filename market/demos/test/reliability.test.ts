@@ -4,6 +4,7 @@ import type { ValueMap } from "@pol/zu";
 import { describe, expect, test, vi } from "vitest";
 import * as demosApp from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
+import { needsRemoteHydration } from "../src/storage.ts";
 import type { DemosCtx } from "../src/studio.ts";
 
 const CITY = "did:zu:city";
@@ -1319,6 +1320,360 @@ describe("demos communication reliability and stream recovery", () => {
       expect(bobSnap.tasks.some((t) => t.owner === ADA)).toBe(false);
       expect(bobSnap.active).toBeUndefined();
       expect(bobSnap.pendingSubmissions ?? []).toHaveLength(0);
+    } finally {
+      device.dispose();
+    }
+  });
+
+  test("non-contiguous authoritative event sequences [1, 2, 5, 6] settle initial watch in 1 connection, apply done snapshots in refreshTask, and trigger 0 redundant get RPCs across bot switches", async () => {
+    const job = "dm_non_contiguous_seq_1";
+    const ev1 = {
+      seq: 1,
+      kind: "user",
+      at: NOW,
+      data: JSON.stringify({ text: "Summarize harbor levels", inChat: true, replyMode: "messages" }),
+    };
+    const ev2 = {
+      seq: 2,
+      kind: "tool_result",
+      at: NOW + 100,
+      data: JSON.stringify({
+        tool: "pol_message_user",
+        callId: "msg-1",
+        result: { ok: true },
+        visibleMessage: "Reading harbor gauges.",
+      }),
+    };
+    const ev5 = {
+      seq: 5,
+      kind: "assistant",
+      at: NOW + 500,
+      data: JSON.stringify({ text: "Harbor levels nominal.", replyMode: "messages", verified: true }),
+    };
+    const ev6 = {
+      seq: 6,
+      kind: "done",
+      at: NOW + 600,
+      data: JSON.stringify({ text: "Harbor levels nominal.", verified: true }),
+    };
+
+    let watchConnections = 0;
+    let getCalls = 0;
+    let completedOnServer = false;
+
+    const customApp = {
+      ...demosApp,
+      apply(ctx: DemosCtx) {
+        const baseAgent = ctx["svc.agent"];
+        const wrappedCtx: DemosCtx = {
+          ...ctx,
+          ...(baseAgent
+            ? {
+                "svc.agent": {
+                  ...baseAgent,
+                  watch(_call, input, onUpdate) {
+                    watchConnections += 1;
+                    const after = Number(input.after ?? 0);
+                    queueMicrotask(async () => {
+                      const initialEvents = [ev1, ev2, ev5].filter((e) => e.seq > after);
+                      await onUpdate({
+                        job,
+                        bot: "pol",
+                        owner: ADA,
+                        role: "general",
+                        state: "running",
+                        steps: 1,
+                        tokens: 20,
+                        events: initialEvents,
+                      });
+                    });
+                    return () => {};
+                  },
+                },
+              }
+            : {}),
+        };
+        demosApp.apply(wrappedCtx);
+      },
+    };
+
+    const device = start(customApp, {
+      me: ADA,
+      city: CITY,
+      roles: ["coordinator"],
+      now: NOW,
+      services: {
+        agent: async (call, input) => {
+          if (call === "state") return { key: "ok", shortTexts: true };
+          if (call === "bots-status") return { bots: [] };
+          if (call === "bot-home") {
+            return {
+              bot: String(input.bot ?? "pol"),
+              owner: ADA,
+              ...(input.bot === "pol" && completedOnServer ? { job, state: "done" } : {}),
+              unread: 0,
+              memoryCount: 0,
+              routineCount: 0,
+              updatedAt: NOW + 600,
+            };
+          }
+          if (call === "routine-list") return { routines: [] };
+          if (call === "memory-list") return { memories: [] };
+          if (call === "list") {
+            return {
+              jobs: completedOnServer
+                ? [
+                    {
+                      job,
+                      bot: "pol",
+                      owner: ADA,
+                      role: "general",
+                      state: "done",
+                      ask: "Summarize harbor levels",
+                      steps: 2,
+                      tokens: 40,
+                      deliverableCount: 0,
+                      checkpointCount: 0,
+                      createdAt: NOW,
+                      updatedAt: NOW + 600,
+                    },
+                  ]
+                : [],
+            };
+          }
+          if (call === "start") {
+            return { job, bot: "pol", owner: ADA, role: "general", state: "running" };
+          }
+          if (call === "get") {
+            getCalls += 1;
+            const after = Number(input.after ?? 0);
+            const all = completedOnServer ? [ev1, ev2, ev5, ev6] : [ev1, ev2, ev5];
+            return {
+              job,
+              bot: "pol",
+              owner: ADA,
+              role: "general",
+              state: completedOnServer ? "done" : "running",
+              steps: completedOnServer ? 2 : 1,
+              tokens: completedOnServer ? 40 : 20,
+              ...(completedOnServer ? { text: "Harbor levels nominal." } : {}),
+              events: all.filter((e) => e.seq > after),
+            };
+          }
+          return {};
+        },
+      },
+    });
+    seedCoordinator(device);
+
+    try {
+      await device.settle();
+      const model = device.model<DemosModel>("demos");
+      await vi.waitFor(() => expect(model.sources.state.getSnapshot().connection).toBe("ready"));
+
+      const started = await model.commands.dispatch.run({ ask: "Summarize harbor levels", bot: "pol" });
+      expect(started.ok).toBe(true);
+      await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.events.map((e) => e.seq)).toEqual([1, 2, 5]));
+      expect(watchConnections).toBe(1);
+      expect(getCalls).toBe(0);
+
+      completedOnServer = true;
+      const opened = await model.commands.open.run({ job });
+      expect(opened.ok).toBe(true);
+      await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.state).toBe("done"));
+      const activeDone = model.sources.state.getSnapshot().active;
+      expect(activeDone?.text).toBe("Harbor levels nominal.");
+      expect(activeDone?.events.map((e) => e.seq)).toEqual([1, 2, 5, 6]);
+      if (!activeDone) throw new Error("Expected active completed task");
+      expect(needsRemoteHydration(activeDone)).toBe(false);
+
+      await model.commands.saveBot.run({ id: "ops", name: "Ops", prompt: "Handle ops." });
+      await device.settle();
+      const getCallsBeforeBotSwitch = getCalls;
+
+      await model.commands.configure.run({ bot: "ops" });
+      await device.settle();
+      await model.commands.configure.run({ bot: "pol" });
+      await device.settle();
+
+      expect(model.sources.state.getSnapshot().active?.job).toBe(job);
+      expect(getCalls).toBe(getCallsBeforeBotSwitch);
+    } finally {
+      device.dispose();
+    }
+  });
+
+  test("reconcilePendingOutbox transitions unreceived start and say entries to unsent on { found: false }, while retrySubmission replays exact stored wire args and attachments with original requestId and zero 409 conflicts", async () => {
+    const job = "dm_retry_wire_exact_1";
+    const startWireCalls: ValueMap[] = [];
+    const sayWireCalls: ValueMap[] = [];
+    const committedReceipts = new Map<string, { readonly job: string; readonly state: string }>();
+    let failBeforeServerReach = true;
+
+    const device = start(demosApp, {
+      me: ADA,
+      city: CITY,
+      roles: ["coordinator"],
+      now: NOW,
+      services: {
+        agent: async (call, input): Promise<ValueMap> => {
+          if (call === "state") return { key: "ok" };
+          if (call === "bots-status") return { bots: [] };
+          if (call === "bot-home") {
+            return { bot: String(input.bot ?? "pol"), owner: ADA, unread: 0, memoryCount: 0, routineCount: 0, updatedAt: NOW };
+          }
+          if (call === "routine-list") return { routines: [] };
+          if (call === "memory-list") return { memories: [] };
+          if (call === "list") return { jobs: [] };
+          if (call === "receipt") {
+            const reqId = String(input.requestId ?? "");
+            const hit = committedReceipts.get(reqId);
+            if (!hit) return { found: false };
+            return { found: true, job: hit.job, state: hit.state };
+          }
+          if (call === "start") {
+            if (failBeforeServerReach) {
+              throw failure("timeout", "agent/start: packet lost before reaching server", "agent", "start");
+            }
+            startWireCalls.push(input);
+            const reqId = String(input.requestId ?? input.id ?? "");
+            committedReceipts.set(reqId, { job, state: "done" });
+            return { job, bot: String(input.bot ?? "pol"), owner: ADA, role: "general", state: "done" };
+          }
+          if (call === "say") {
+            if (failBeforeServerReach) {
+              throw failure("timeout", "agent/say: packet lost before reaching server", "agent", "say");
+            }
+            sayWireCalls.push(input);
+            const reqId = String(input.requestId ?? "");
+            committedReceipts.set(reqId, { job, state: "done" });
+            return { job, state: "done" };
+          }
+          if (call === "get") {
+            const after = Number(input.after ?? 0);
+            const events = [
+              {
+                seq: 1,
+                kind: "user",
+                at: NOW,
+                ...(startWireCalls[0]?.requestId ? { requestId: String(startWireCalls[0].requestId) } : {}),
+                data: JSON.stringify({ text: "Audit microgrid spec", inChat: true, attachments: ["grid-spec.md"] }),
+              },
+              { seq: 2, kind: "done", at: NOW + 200, data: JSON.stringify({ text: "Spec audited.", verified: true }) },
+              ...(sayWireCalls.length > 0
+                ? [
+                    {
+                      seq: 3,
+                      kind: "user",
+                      at: NOW + 500,
+                      requestId: String(sayWireCalls[0]?.requestId ?? ""),
+                      data: JSON.stringify({ text: "Compare inverter telemetry", inChat: true, attachments: ["inverter.csv"] }),
+                    },
+                    {
+                      seq: 4,
+                      kind: "done",
+                      at: NOW + 700,
+                      data: JSON.stringify({ text: "Telemetry compared.", verified: true }),
+                    },
+                  ]
+                : []),
+            ];
+            return {
+              job,
+              bot: "pol",
+              owner: ADA,
+              role: "general",
+              state: "done",
+              steps: sayWireCalls.length > 0 ? 2 : 1,
+              tokens: 50,
+              text: sayWireCalls.length > 0 ? "Telemetry compared." : "Spec audited.",
+              events: events.filter((e) => e.seq > after),
+            };
+          }
+          return {};
+        },
+      },
+    });
+    seedCoordinator(device);
+
+    try {
+      await device.settle();
+      const model = device.model<DemosModel>("demos");
+      await vi.waitFor(() => expect(model.sources.state.getSnapshot().connection).toBe("ready"));
+
+      const lostStart = await model.commands.dispatch.run({
+        ask: "Audit microgrid spec",
+        bot: "pol",
+        continueBot: false,
+        web: false,
+        attachments: [{ name: "grid-spec.md", mime: "text/markdown", text: "# Microgrid Spec" }],
+      });
+      expect(lostStart.ok).toBe(false);
+      if (lostStart.ok) throw new Error("Expected timeout");
+      expect(lostStart.error.code).toBe("outcome_unknown");
+
+      const pendingStartUnknown = model.sources.state.getSnapshot().pendingSubmissions?.[0];
+      expect(pendingStartUnknown?.delivery).toBe("unknown");
+      const originalStartId = pendingStartUnknown?.requestId ?? "";
+      expect(originalStartId).not.toBe("");
+
+      model.wake();
+      await vi.waitFor(() =>
+        expect(model.sources.state.getSnapshot().pendingSubmissions?.find((s) => s.requestId === originalStartId)?.delivery).toBe("unsent"),
+      );
+      expect(model.sources.state.getSnapshot().pendingSubmissions?.find((s) => s.requestId === originalStartId)?.errorMessage).toBe(
+        "Message not sent",
+      );
+
+      failBeforeServerReach = false;
+      const retriedStart = await model.retrySubmission?.(originalStartId);
+      expect(retriedStart?.ok).toBe(true);
+      expect(startWireCalls).toHaveLength(1);
+      expect(startWireCalls[0]?.requestId).toBe(originalStartId);
+      expect(startWireCalls[0]?.id).toBe(originalStartId);
+      expect(startWireCalls[0]?.continueBot).toBe(false);
+      expect(startWireCalls[0]?.attachments).toEqual([{ name: "grid-spec.md", mime: "text/markdown", text: "# Microgrid Spec" }]);
+      await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.text).toBe("Spec audited."));
+
+      failBeforeServerReach = true;
+      const lostSay = await model.commands.steer.run({
+        job,
+        text: "Compare inverter telemetry",
+        attachments: [{ name: "inverter.csv", mime: "text/csv", text: "ts,volts\n1,230" }],
+      });
+      expect(lostSay.ok).toBe(false);
+      const pendingSayUnknown = model.sources.state.getSnapshot().pendingSubmissions?.find((s) => s.operation === "agent.say");
+      expect(pendingSayUnknown?.delivery).toBe("unknown");
+      const originalSayId = pendingSayUnknown?.requestId ?? "";
+      expect(originalSayId).not.toBe("");
+
+      model.wake();
+      await vi.waitFor(() =>
+        expect(model.sources.state.getSnapshot().pendingSubmissions?.find((s) => s.requestId === originalSayId)?.delivery).toBe("unsent"),
+      );
+
+      failBeforeServerReach = false;
+      const retriedSay = await model.retrySubmission?.(originalSayId);
+      expect(retriedSay?.ok).toBe(true);
+      expect(sayWireCalls).toHaveLength(1);
+      expect(sayWireCalls[0]?.requestId).toBe(originalSayId);
+      expect(sayWireCalls[0]?.attachments).toEqual([{ name: "inverter.csv", mime: "text/csv", text: "ts,volts\n1,230" }]);
+      await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.text).toBe("Telemetry compared."));
+      expect(model.sources.state.getSnapshot().pendingSubmissions ?? []).toHaveLength(0);
+
+      failBeforeServerReach = true;
+      await model.commands.steer.run({ job, text: "Discardable follow-up" });
+      const toDismiss = model.sources.state.getSnapshot().pendingSubmissions?.find((s) => s.text === "Discardable follow-up");
+      expect(toDismiss).toBeDefined();
+      model.wake();
+      await vi.waitFor(() =>
+        expect(model.sources.state.getSnapshot().pendingSubmissions?.find((s) => s.requestId === toDismiss?.requestId)?.delivery).toBe(
+          "unsent",
+        ),
+      );
+      const dismissed = await model.dismissSubmission?.(toDismiss?.requestId ?? "");
+      expect(dismissed).toEqual({ ok: true, data: { dismissed: true } });
+      expect(model.sources.state.getSnapshot().pendingSubmissions ?? []).toHaveLength(0);
     } finally {
       device.dispose();
     }

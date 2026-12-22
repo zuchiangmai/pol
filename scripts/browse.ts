@@ -319,17 +319,27 @@ export async function inspectWorkshopApp(options: InspectAppOptions): Promise<In
       hangHost: offline,
     });
     if (!isVisitor) {
+      device.seed(me, {
+        type: "city/role",
+        key: "inspect-join",
+        to: city,
+        body: { who: me, kind: "resident", ok: true },
+      });
+      const joinCid = device.records("city/role").at(-1)?.cid;
       device.seed(city, {
         type: "city/role",
         key: "inspect-res",
         to: city,
+        ...(joinCid ? { prev: [joinCid] } : {}),
         body: { who: me, kind: "resident", ok: true },
       });
       if (role === "coordinator") {
+        const resCid = device.records("city/role").at(-1)?.cid;
         device.seed(city, {
           type: "city/role",
           key: "inspect-coord",
           to: city,
+          ...(resCid ? { prev: [resCid] } : {}),
           body: { who: me, kind: "coordinator", ok: true },
         });
       }

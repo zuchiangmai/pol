@@ -456,6 +456,9 @@ export interface DemosPendingSubmission {
   readonly bot: string;
   readonly job?: string;
   readonly text?: string;
+  readonly afterSeq?: number;
+  readonly attachments?: readonly string[];
+  readonly localContext?: boolean;
   readonly delivery: DeliveryPhase;
   readonly execution: ExecutionPhase;
   readonly errorCode?: string;
@@ -537,6 +540,7 @@ export interface DemosTaskDetail {
   readonly plan: readonly DemosPlanStep[];
   readonly checkpoints: readonly DemosCheckpoint[];
   readonly deliverables: readonly DemosDeliverable[];
+  readonly eventsTruncated?: true;
   readonly summaryOnly?: true;
   readonly events: readonly DemosEventItem[];
   readonly createdAt: number;
@@ -1507,6 +1511,11 @@ export interface DemosModel extends Model {
   readonly readDeck?: (job: string, deliverableId: string, cid: string) => Promise<Uint8Array | undefined>;
   readonly groupChat?: GroupCommand;
   readonly learning?: (action: LearningAction) => Promise<ActionOutcome<{ readonly saved: boolean }>>;
+  readonly retrySubmission?: (
+    requestId: string,
+    uiLang?: string,
+  ) => Promise<ActionOutcome<{ readonly requestId: string; readonly job: string; readonly state: string }>>;
+  readonly dismissSubmission?: (requestId: string) => Promise<ActionOutcome<{ readonly dismissed: boolean }>>;
   readonly sources: {
     readonly state: Source<DemosSnapshot>;
     readonly searchStatus: Source<{ readonly revision: number; readonly syncing: boolean }>;

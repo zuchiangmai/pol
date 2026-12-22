@@ -296,7 +296,8 @@ export class HostLink extends Service {
 
   private async publishDirectoryFailure(ownerEpoch: number, seq: number, err: unknown): Promise<void> {
     if (this.s.stopped || this.session.ownerEpoch !== ownerEpoch || seq < this.s.appliedSeq) return;
-    if (this.s.offeredOwnerEpoch !== ownerEpoch) {
+    const authInvalid = this.session.state === "auth_failed" || this.session.state === "revoked" || this.session.state === "unregistered";
+    if (this.s.offeredOwnerEpoch !== ownerEpoch || authInvalid) {
       for (const [name, entry] of [...this.offered.entries()]) {
         if (!isAnonymousService(entry.description)) {
           this.offered.delete(name);
@@ -312,6 +313,7 @@ export class HostLink extends Service {
     const snap = this.session.snapshot();
     this.home.services.updateDirectory({
       phase,
+      ...(authInvalid ? { directoryMode: "anonymous" as const } : {}),
       authState: snap.state,
       did: snap.did,
       city: this.config.city ?? snap.city,

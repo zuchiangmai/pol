@@ -149,7 +149,7 @@ export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.agent" | "clock" | "r
             const batch = normalizeStreamEvents(snapshot.events, accepted);
             if (agent.watch) {
               if (batch.events.length === 0) return true;
-              if (batch.hasGap) {
+              if (batch.hasGap && accepted > 0) {
                 if (healedGapAt !== accepted) {
                   healedGapAt = accepted;
                   connect();

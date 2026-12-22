@@ -389,6 +389,13 @@ function Workspace(props: DemosProps): ReactNode {
     if (res.ok) void handoffs.refreshMail();
     return res;
   };
+  const retryWithHandoffs: DemosFace["retrySubmission"] = props.retrySubmission
+    ? async (requestId) => {
+        const res = await props.retrySubmission!(requestId);
+        if (res.ok) void handoffs.refreshMail();
+        return res;
+      }
+    : undefined;
 
   const telegram = useTelegramGuide(snap, props, (bot) => {
     uiActions.setConnectorsOpen(false);
@@ -997,6 +1004,8 @@ function Workspace(props: DemosProps): ReactNode {
                 answer={answer}
                 resume={resume}
                 steer={steerWithHandoffs}
+                retrySubmission={retryWithHandoffs}
+                dismissSubmission={props.dismissSubmission}
                 learning={props.learning}
                 saveRoutine={saveRoutine}
                 runRoutine={runRoutine}

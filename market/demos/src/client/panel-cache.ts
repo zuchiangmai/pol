@@ -137,6 +137,8 @@ export function createPanelSwrCache(cmds: Commands, getSnap: () => DemosSnapshot
       const res = await cmds.teamInbox(input);
       if (res.ok && !input.cursor && !input.limit) {
         setCached("teamInbox", { cityId: input.cityId, owner: input.owner }, { items: res.data.items, requestId: res.data.requestId });
+      } else if (!res.ok) {
+        deleteCachedPrefix("teamInbox");
       }
       return res;
     },

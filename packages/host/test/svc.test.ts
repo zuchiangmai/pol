@@ -230,6 +230,14 @@ test("agent/get negotiates authorized Chord deltas and aborts an idle producer o
   try {
     expect(await callService(host, "agent", "get", { job: "j" }, { authorization: await authorize(ALICE, host, alice) })).toEqual(state);
     expect((await watch(await authorize(BOB, host, bob))).status).toBe(403);
+    const unauthWatch = await fetch(new URL("/.well-known/zu-svc/agent/get", host), {
+      method: "POST",
+      headers: { accept: "text/event-stream", "content-type": "application/cbor" },
+      body: encode({ job: "j" }).slice(),
+    });
+    expect(unauthWatch.status).toBe(401);
+    expect(unauthWatch.headers.get("www-authenticate")).toBe("Zu");
+    expect(unauthWatch.headers.get("x-zu-svc-missing")).toBeNull();
     const res = await watch(await authorize(ALICE, host, alice));
     expect(res.headers.get("content-type")).toBe("text/event-stream");
     if (!res.body) throw new Error("no stream");

@@ -76,6 +76,10 @@ export interface DemosFace
   readonly work?: DemosWorkFace;
   readonly groupChat?: DemosModel["groupChat"];
   readonly learning?: DemosModel["learning"];
+  readonly retrySubmission?: (
+    requestId: string,
+  ) => Promise<import("@pol/app-kit").ActionOutcome<{ readonly requestId: string; readonly job: string; readonly state: string }>>;
+  readonly dismissSubmission?: DemosModel["dismissSubmission"];
   readonly archiveRecap?: Commands["archiveRecap"];
   readonly gardenSeats?: Commands["gardenSeats"];
   readonly deployGarden?: Commands["deployGarden"];

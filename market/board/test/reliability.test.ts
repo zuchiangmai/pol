@@ -422,4 +422,211 @@ describe("city board mutation idempotency and scope isolation", () => {
       page1.dev.dispose();
     }
   });
+
+  test("toggling consent true -> false -> true or refreshing snapshot after boot recovery sends every subsequent mutation over the wire and never rolls state back to a stale boot snapshot", async () => {
+    const wf = await createWorkflowHarness();
+    let actWireCalls = 0;
+    let dropNextActResponse = false;
+
+    const mountBoard = async (seedKept?: ReadonlyMap<string, Record<string, unknown>>) => {
+      const dev = start(boardApp, {
+        city: CITY_A,
+        me: COORD_A,
+        roles: ["coordinator"],
+        now: NOW,
+        services: {
+          workflow: async (call, input) => {
+            if (call === "act") actWireCalls += 1;
+            const out = await wf.api.call(call, input, { asker: COORD_A, to: CITY_A });
+            if (call === "act" && dropNextActResponse) {
+              dropNextActResponse = false;
+              throw failure("timeout", "workflow/act: lost HTTP response after commit", "workflow", "act");
+            }
+            return out;
+          },
+        },
+      });
+      if (seedKept) {
+        for (const [compositeKey, value] of seedKept) {
+          const sep = compositeKey.indexOf("\u0000");
+          if (sep > 0) {
+            await dev.ctx.data.write(compositeKey.slice(0, sep), compositeKey.slice(sep + 1), value as never);
+          }
+        }
+      }
+      await dev.settle();
+      return { dev, model: dev.model<LoadedBoardModel>("board") };
+    };
+
+    const page1 = await mountBoard();
+    try {
+      dropNextActResponse = true;
+      const lostEnable = await page1.model.commands.consent.run({ id: "pol", enabled: true });
+      expect(lostEnable.ok).toBe(false);
+      expect(wf.board.snapshot(COORD_A).consent).toBe(true);
+      expect(actWireCalls).toBe(1);
+
+      const savedAfterCrash = new Map(page1.dev.kept);
+      page1.dev.dispose();
+
+      const page2 = await mountBoard(savedAfterCrash);
+      try {
+        await vi.waitFor(() => expect(page2.model.sources.state.getSnapshot().board?.consent).toBe(true));
+        expect(actWireCalls).toBe(1);
+
+        wf.board.act(COORD_B, "coord-b-add-agent", {
+          action: "addAgent",
+          name: "Post-Recovery Agent",
+          duty: "Added after boot reconciliation.",
+        });
+
+        const disabled = await page2.model.commands.consent.run({ id: "pol", enabled: false });
+        expect(disabled.ok).toBe(true);
+        expect(actWireCalls).toBe(2);
+        expect(wf.board.snapshot(COORD_A).consent).toBe(false);
+        expect(page2.model.sources.state.getSnapshot().board?.agents.some((a) => a.name === "Post-Recovery Agent")).toBe(true);
+
+        const reenabled = await page2.model.commands.consent.run({ id: "pol", enabled: true });
+        expect(reenabled.ok).toBe(true);
+        expect(actWireCalls).toBe(3);
+        expect(wf.board.snapshot(COORD_A).consent).toBe(true);
+        const boardAfterToggle = page2.model.sources.state.getSnapshot().board;
+        expect(boardAfterToggle?.consent).toBe(true);
+        expect(boardAfterToggle?.agents.some((a) => a.name === "Post-Recovery Agent")).toBe(true);
+
+        dropNextActResponse = true;
+        const lostEnableAgain = await page2.model.commands.consent.run({ id: "pol", enabled: true });
+        expect(lostEnableAgain.ok).toBe(false);
+        expect(actWireCalls).toBe(4);
+        const savedSecondCrash = new Map(page2.dev.kept);
+        page2.dev.dispose();
+
+        const page3 = await mountBoard(savedSecondCrash);
+        try {
+          await vi.waitFor(() => expect(page3.model.sources.state.getSnapshot().board?.consent).toBe(true));
+          wf.board.act(COORD_A, "external-disable-consent", { action: "consent", id: "pol", enabled: false });
+          expect(wf.board.snapshot(COORD_A).consent).toBe(false);
+
+          const refreshed = await page3.model.commands.snapshot.run({ cityId: CITY_A });
+          expect(refreshed.ok).toBe(true);
+          expect(page3.model.sources.state.getSnapshot().board?.consent).toBe(false);
+
+          const callsBeforeReenable = actWireCalls;
+          const reenabledAfterSnapshot = await page3.model.commands.consent.run({ id: "pol", enabled: true });
+          expect(reenabledAfterSnapshot.ok).toBe(true);
+          expect(actWireCalls).toBe(callsBeforeReenable + 1);
+          expect(wf.board.snapshot(COORD_A).consent).toBe(true);
+        } finally {
+          page3.dev.dispose();
+        }
+      } finally {
+        page2.dev.dispose();
+      }
+    } finally {
+      page1.dev.dispose();
+    }
+  });
+
+  test("dismisses unreceived stale-revision outbox entry when background reconcile resend fails with definite rejection so subsequent reloads perform zero stale act replays", async () => {
+    const wf = await createWorkflowHarness();
+    const created = wf.board.act(COORD_A, "seed-agent-rev-1", {
+      action: "addAgent",
+      name: "Revision Guarded Agent",
+      duty: "Verify stale revision pruning on reload.",
+    });
+    const targetAgent = created.agents.find((a) => a.name === "Revision Guarded Agent");
+    if (!targetAgent) throw new Error("Expected seeded agent");
+    expect(targetAgent.revision).toBe(1);
+
+    let actWireCalls = 0;
+    let holdBeforeServerCommit = false;
+    let notifySendingPersisted: (() => void) | undefined;
+    const sendingPersisted = new Promise<void>((resolve) => {
+      notifySendingPersisted = resolve;
+    });
+    let releaseBlockedSend: (() => void) | undefined;
+
+    const mountBoard = async (seedKept?: ReadonlyMap<string, Record<string, unknown>>) => {
+      const dev = start(boardApp, {
+        city: CITY_A,
+        me: COORD_A,
+        roles: ["coordinator"],
+        now: NOW,
+        services: {
+          workflow: async (call, input) => {
+            if (call === "act") {
+              actWireCalls += 1;
+              if (holdBeforeServerCommit) {
+                notifySendingPersisted?.();
+                await new Promise<void>((resolve) => {
+                  releaseBlockedSend = resolve;
+                });
+                throw failure("offline", "workflow/act: tab closed before server received request", "workflow", "act");
+              }
+            }
+            return wf.api.call(call, input, { asker: COORD_A, to: CITY_A });
+          },
+        },
+      });
+      if (seedKept) {
+        for (const [compositeKey, value] of seedKept) {
+          const sep = compositeKey.indexOf("\u0000");
+          if (sep > 0) {
+            await dev.ctx.data.write(compositeKey.slice(0, sep), compositeKey.slice(sep + 1), value as never);
+          }
+        }
+      }
+      await dev.settle();
+      return { dev, model: dev.model<LoadedBoardModel>("board") };
+    };
+
+    const page1 = await mountBoard();
+    try {
+      holdBeforeServerCommit = true;
+      const inFlightPause = page1.model.commands.pauseAgent.run({ id: targetAgent.id, revision: 1 });
+      await sendingPersisted;
+
+      const outboxBeforeCrash = await page1.dev.ctx.data.read("board/outbox");
+      expect(outboxBeforeCrash).toHaveLength(1);
+      expect(outboxBeforeCrash[0]?.value.delivery).toBe("sending");
+
+      const savedJournal = new Map(page1.dev.kept);
+      holdBeforeServerCommit = false;
+      page1.dev.dispose();
+      releaseBlockedSend?.();
+      await inFlightPause.catch(() => undefined);
+
+      wf.board.act(COORD_B, "coord-b-pause-rev1", { action: "pauseAgent", id: targetAgent.id, revision: 1 });
+      wf.board.act(COORD_B, "coord-b-resume-rev2", { action: "resumeAgent", id: targetAgent.id, revision: 2 });
+      expect(wf.board.snapshot(COORD_A).agents.find((a) => a.id === targetAgent.id)?.revision).toBe(3);
+
+      actWireCalls = 0;
+      const page2 = await mountBoard(savedJournal);
+      try {
+        await vi.waitFor(async () => {
+          const rows = await page2.dev.ctx.data.read("board/outbox");
+          expect(rows).toHaveLength(0);
+        });
+        expect(actWireCalls).toBe(1);
+
+        const savedAfterPrune = new Map(page2.dev.kept);
+        page2.dev.dispose();
+
+        const callsBeforePage3 = actWireCalls;
+        const page3 = await mountBoard(savedAfterPrune);
+        try {
+          await page3.dev.settle();
+          expect(actWireCalls).toBe(callsBeforePage3);
+          expect(await page3.dev.ctx.data.read("board/outbox")).toHaveLength(0);
+        } finally {
+          page3.dev.dispose();
+        }
+      } finally {
+        page2.dev.dispose();
+      }
+    } finally {
+      releaseBlockedSend?.();
+      page1.dev.dispose();
+    }
+  });
 });

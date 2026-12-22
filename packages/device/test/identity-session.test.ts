@@ -371,4 +371,251 @@ describe("IdentitySession, LinkService wake-gap probe, and domain.services readi
     });
     expect(device.services.readiness("agent", { requiresAuth: true })).toBe("auth_expired");
   });
+
+  test("C2 & C4: fences late pre-rotation 401s by credentialGeneration and ignores pre-401 authorized responses by outcomeSeq", async () => {
+    vi.useFakeTimers();
+    const ctx = new Context();
+    cleanups.push(() => ctx.fiber.dispose());
+    ctx.provide("link", {
+      origin: ORIGIN,
+      hostNow: () => Date.now(),
+    });
+    await ctx.use(KeyService, { sensitive: [] });
+    await ctx.use(IdentitySession, { city: CITY, retryMs: [100, 200, 400] });
+    ctx.keys.load({ did: ALICE, signer: alice });
+
+    const preRotationAttempt = await ctx.identitySession.authorize(ORIGIN);
+    expect(preRotationAttempt.credentialGeneration).toBe(1);
+
+    ctx.keys.load({ did: ALICE, signer: alice });
+    expect(ctx.identitySession.credentialGeneration).toBe(2);
+    const postRotationAttempt = await ctx.identitySession.authorize(ORIGIN);
+    ctx.identitySession.reportAuthorized(postRotationAttempt);
+    expect(ctx.identitySession.state).toBe("authenticated");
+
+    expect(ctx.identitySession.reportUnauthorized(preRotationAttempt)).toBe("stale");
+    expect(ctx.identitySession.state).toBe("authenticated");
+    expect(ctx.identitySession.snapshot().retryAt).toBeUndefined();
+
+    const olderInFlight = await ctx.identitySession.authorize(ORIGIN);
+    const failingCall = await ctx.identitySession.authorize(ORIGIN);
+    expect(olderInFlight.outcomeSeq).toBe(failingCall.outcomeSeq);
+
+    expect(ctx.identitySession.reportUnauthorized(failingCall)).toBe("scheduled");
+    expect(ctx.identitySession.state).toBe("auth_failed");
+
+    ctx.identitySession.reportAuthorized(olderInFlight);
+    expect(ctx.identitySession.state).toBe("auth_failed");
+    expect(ctx.identitySession.snapshot().retryAt).toBeDefined();
+
+    const freshRecoveryProbe = await ctx.identitySession.authorize(ORIGIN, { allowRecoveryProbe: true });
+    expect(freshRecoveryProbe.outcomeSeq).toBeGreaterThan(olderInFlight.outcomeSeq);
+    ctx.identitySession.reportAuthorized(freshRecoveryProbe);
+    expect(ctx.identitySession.state).toBe("authenticated");
+    expect(ctx.identitySession.snapshot().retryAt).toBeUndefined();
+  });
+
+  test("C3: configure({ city }) publishes initial undefined -> city immediately and resets session state on city switch", async () => {
+    vi.useFakeTimers();
+    const ctx = new Context();
+    cleanups.push(() => ctx.fiber.dispose());
+    ctx.provide("link", {
+      origin: ORIGIN,
+      hostNow: () => Date.now(),
+    });
+    await ctx.use(KeyService, { sensitive: [] });
+    ctx.keys.load({ did: ALICE, signer: alice });
+    await ctx.use(IdentitySession, { retryMs: [100, 200, 400] });
+    await ctx.use(ServiceTable);
+
+    expect(ctx.identitySession.snapshot().city).toBeUndefined();
+    expect(ctx.services.directory().city).toBeUndefined();
+    const epochBeforeInitialCity = ctx.identitySession.ownerEpoch;
+
+    ctx.identitySession.configure({ city: CITY });
+    expect(ctx.identitySession.ownerEpoch).toBe(epochBeforeInitialCity);
+    expect(ctx.identitySession.snapshot().city).toBe(CITY);
+    expect(ctx.services.directory().city).toBe(CITY);
+
+    const a1 = await ctx.identitySession.authorize(ORIGIN);
+    ctx.identitySession.reportAuthorized(a1);
+    expect(ctx.identitySession.state).toBe("authenticated");
+
+    const a2 = await ctx.identitySession.authorize(ORIGIN);
+    expect(ctx.identitySession.reportUnauthorized(a2)).toBe("scheduled");
+    expect(ctx.identitySession.state).toBe("auth_failed");
+    expect(ctx.identitySession.snapshot().retryAt).toBeDefined();
+
+    const ownerSig = ctx.identitySession.ownerSignal();
+    let staleProbes = 0;
+    ctx.on("identity/probe", () => {
+      staleProbes += 1;
+    });
+
+    ctx.identitySession.configure({ city: OTHER_CITY });
+    expect(ownerSig.aborted).toBe(true);
+    expect(ctx.identitySession.ownerEpoch).toBe(epochBeforeInitialCity + 1);
+    expect(ctx.identitySession.state).toBe("authenticating");
+    expect(ctx.identitySession.snapshot().city).toBe(OTHER_CITY);
+    expect(ctx.identitySession.snapshot().retryAt).toBeUndefined();
+    expect(ctx.services.directory().city).toBe(OTHER_CITY);
+
+    await vi.advanceTimersByTimeAsync(500);
+    expect(staleProbes).toBe(0);
+  });
+
+  test("Z3 CHECK-1F, CHECK-1G, CHECK-1H: deduplicates concurrent cold-start clock-skew retries, prevents revoked resurrection, resets authFailures on registering, and rejects headerless reportUnauthorized", async () => {
+    vi.useFakeTimers();
+    const ctx = new Context();
+    cleanups.push(() => ctx.fiber.dispose());
+    let hostClock: number | undefined;
+    let regState: RegistrationState = "unknown";
+    ctx.provide("link", {
+      origin: ORIGIN,
+      hostNow: () => hostClock,
+    });
+    ctx.provide("registration", {
+      status: () => ({ state: regState }),
+    });
+    await ctx.use(KeyService, { sensitive: [] });
+    await ctx.use(IdentitySession, { city: CITY, retryMs: [50, 100, 200] });
+    ctx.keys.load({ did: ALICE, signer: alice });
+
+    const anonAttempt = await ctx.identitySession.authorize(ORIGIN);
+    const headerlessAttempt = { ...anonAttempt, header: undefined };
+    expect(ctx.identitySession.reportUnauthorized(headerlessAttempt)).toBe("stale");
+    expect(ctx.identitySession.state).toBe("authenticating");
+
+    const coldA = await ctx.identitySession.authorize(ORIGIN);
+    const coldB = await ctx.identitySession.authorize(ORIGIN);
+    expect(coldA.hadHostClock).toBe(false);
+    expect(coldB.hadHostClock).toBe(false);
+    expect(coldA.credentialGeneration).toBe(1);
+    expect(coldB.credentialGeneration).toBe(1);
+
+    hostClock = Date.now() + 600_000;
+    expect(ctx.identitySession.reportUnauthorized(coldA)).toBe("retry_now");
+    expect(ctx.identitySession.credentialGeneration).toBe(2);
+    expect(ctx.identitySession.reportUnauthorized(coldB)).toBe("stale");
+    expect(ctx.identitySession.credentialGeneration).toBe(2);
+
+    for (let i = 0; i < 3; i += 1) {
+      const probe = await ctx.identitySession.authorize(ORIGIN, { allowRecoveryProbe: true });
+      expect(ctx.identitySession.reportUnauthorized(probe)).toBe("scheduled");
+    }
+    expect(ctx.identitySession.state).toBe("auth_failed");
+
+    regState = "unregistered";
+    ctx.emit("registration/status");
+    expect(ctx.identitySession.state).toBe("unregistered");
+
+    regState = "registering";
+    ctx.emit("registration/status");
+    expect(ctx.identitySession.state).toBe("authenticating");
+
+    const duringRegistering = await ctx.identitySession.authorize(ORIGIN, { allowRecoveryProbe: true });
+    expect(ctx.identitySession.reportUnauthorized(duringRegistering)).toBe("scheduled");
+    expect(ctx.identitySession.state).toBe("auth_failed");
+
+    for (let i = 0; i < 2; i += 1) {
+      const probe = await ctx.identitySession.authorize(ORIGIN, { allowRecoveryProbe: true });
+      expect(ctx.identitySession.reportUnauthorized(probe)).toBe("scheduled");
+    }
+    const terminalProbe = await ctx.identitySession.authorize(ORIGIN, { allowRecoveryProbe: true });
+    expect(ctx.identitySession.reportUnauthorized(terminalProbe)).toBe("terminal");
+    expect(ctx.identitySession.state).toBe("revoked");
+
+    const syntheticColdAtRevoked = {
+      ...terminalProbe,
+      credentialGeneration: ctx.identitySession.credentialGeneration,
+      hadHostClock: false,
+    };
+    expect(ctx.identitySession.reportUnauthorized(syntheticColdAtRevoked)).toBe("terminal");
+    expect(ctx.identitySession.state).toBe("revoked");
+  });
+
+  test("enforces link origin filtering, wake timer cancellation, empty cityHint normalization, unregistered initial state, and stopped guards", async () => {
+    vi.useFakeTimers();
+    const ctx = new Context();
+    cleanups.push(() => ctx.fiber.dispose());
+    let regState: RegistrationState = "unregistered";
+    ctx.provide("link", {
+      origin: ORIGIN,
+      hostNow: () => Date.now(),
+    });
+    ctx.provide("registration", {
+      status: () => ({ state: regState }),
+    });
+    await ctx.use(KeyService, { sensitive: [] });
+    ctx.keys.load({ did: ALICE, signer: alice });
+    await ctx.use(IdentitySession, { city: "", retryMs: [100, 200, 400] });
+
+    expect(ctx.identitySession.snapshot().city).toBeUndefined();
+    expect(ctx.identitySession.state).toBe("unregistered");
+
+    let changedCount = 0;
+    let probeCount = 0;
+    ctx.on("identity/changed", () => {
+      changedCount += 1;
+    });
+    ctx.on("identity/probe", () => {
+      probeCount += 1;
+    });
+
+    regState = "registering";
+    ctx.emit("registration/status");
+    expect(ctx.identitySession.state).toBe("authenticating");
+    expect(changedCount).toBe(1);
+
+    ctx.emit("registration/status");
+    expect(changedCount).toBe(1);
+
+    ctx.emit("link/woken");
+    expect(probeCount).toBe(0);
+
+    const a1 = await ctx.identitySession.authorize(ORIGIN);
+    expect(ctx.identitySession.reportUnauthorized(a1)).toBe("scheduled");
+    expect(ctx.identitySession.state).toBe("auth_failed");
+    expect(ctx.identitySession.snapshot().retryAt).toBeDefined();
+
+    ctx.emit("link/state", "up", "down", "https://foreign.example");
+    expect(probeCount).toBe(0);
+
+    await vi.advanceTimersByTimeAsync(20);
+    ctx.emit("link/state", "up", "down", ORIGIN);
+    expect(probeCount).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(120);
+    expect(probeCount).toBe(1);
+
+    const a2 = await ctx.identitySession.authorize(ORIGIN, { allowRecoveryProbe: true });
+    expect(ctx.identitySession.reportUnauthorized(a2)).toBe("scheduled");
+    expect(ctx.identitySession.snapshot().retryAt).toBeDefined();
+    const beforeRegClear = changedCount;
+    regState = "registering";
+    ctx.emit("registration/status");
+    expect(ctx.identitySession.snapshot().retryAt).toBeUndefined();
+    expect(changedCount).toBe(beforeRegClear + 1);
+
+    const validAttempt = await ctx.identitySession.authorize(ORIGIN, { allowRecoveryProbe: true });
+    ctx.identitySession.reportAuthorized({ ...validAttempt, header: undefined });
+    ctx.identitySession.reportAuthorized({ ...validAttempt, ownerEpoch: validAttempt.ownerEpoch + 99 });
+    ctx.identitySession.reportAuthorized({ ...validAttempt, credentialGeneration: validAttempt.credentialGeneration + 99 });
+    expect(ctx.identitySession.state).toBe("auth_failed");
+
+    ctx.identitySession.reportAuthorized(validAttempt);
+    expect(ctx.identitySession.state).toBe("authenticated");
+
+    ctx.keys.unload();
+    const epochAfterFirstUnload = ctx.identitySession.ownerEpoch;
+    ctx.emit("keys/unloaded", ALICE);
+    expect(ctx.identitySession.ownerEpoch).toBe(epochAfterFirstUnload);
+
+    ctx.keys.load({ did: ALICE, signer: alice });
+    const stoppedSession = ctx.identitySession;
+    const preStopAttempt = await stoppedSession.authorize(ORIGIN);
+    await ctx.fiber.dispose();
+    stoppedSession.reportAuthorized(preStopAttempt);
+    expect(stoppedSession.reportUnauthorized(preStopAttempt)).toBe("stale");
+  });
 });
