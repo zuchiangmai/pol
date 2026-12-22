@@ -549,26 +549,30 @@ describe("G1 manuscript links, untitled slide-0 articles, visibility matrix, and
 
     const walk = resolved.find((r) => r.workRef === "work:walk");
     expect(walk?.primaryHandle).toBe("lin");
-    expect(String(walk?.primaryPath)).toMatch(/^\/@lin\/articles\/walking-home-[0-9a-f]{10,}$/);
+    expect(walk?.gardenSlug).toBe("walking-home");
+    expect(walk?.primaryPath).toBe("/@lin/walking-home");
     expect(String(walk?.archivePath)).toMatch(/^\/archive\/b\/walking-home-[0-9a-f]{10,}$/);
     const editions = (walk?.editions ?? []) as Array<Record<string, unknown>>;
     expect(editions.map((e) => [e.lang, e.primaryPath])).toEqual([
-      ["en", walk?.primaryPath],
-      ["zh-Hans", `${String(walk?.primaryPath)}?article=zh-Hans`],
-      ["zh-Hant", `${String(walk?.primaryPath)}?article=zh-Hant`],
+      ["en", "/@lin/walking-home"],
+      ["zh-Hans", "/@lin/walking-home?article=zh-Hans"],
+      ["zh-Hant", "/@lin/walking-home?article=zh-Hant"],
     ]);
 
     const cjk = resolved.find((r) => r.workRef === "work:cjk");
     expect(String(cjk?.articleSlug)).toMatch(/^[0-9a-f]{10,}$/);
-    expect(cjk?.primaryPath).toBe(`/@lin/articles/${String(cjk?.articleSlug)}`);
+    expect(cjk?.gardenSlug).toBe("shan-zhong-lai-xin");
+    expect(cjk?.primaryPath).toBe("/@lin/shan-zhong-lai-xin");
 
     const oldSlug = String(walk?.articleSlug);
+    expect(resolvePublicOriginalArticleSlug("walking-home", resolved)?.workRef).toBe("work:walk");
     expect(resolvePublicOriginalArticleSlug(oldSlug, resolved)?.workRef).toBe("work:walk");
     expect(resolvePublicOriginalArticleSlug(`renamed-title-${String(walk?.shortCode)}`, resolved)?.workRef).toBe("work:walk");
 
     const seated = resolved.find((r) => r.workRef === "work:seated");
     expect(seated?.authorDids).toEqual([CLAIMANT]);
     expect(seated?.primaryHandle).toBe("claimant");
+    expect(seated?.primaryPath).toBe("/@claimant/claimed-seat-essay");
 
     const coordSeated = resolved.find((r) => r.workRef === "work:coord-seated");
     expect(coordSeated?.authorDids).toEqual([CLAIMANT]);
@@ -580,31 +584,101 @@ describe("G1 manuscript links, untitled slide-0 articles, visibility matrix, and
     expect(coauth?.primaryHandle).toBeUndefined();
     expect(coauth?.primaryPath).toBe(coauth?.archivePath);
 
-    const walkSlug = String(walk?.articleSlug);
-    for (const conflictSite of [
+    for (const closedOrHiddenSite of [
       inspectGardenSiteRoutes({ did: LIN, handle: "lin", index: { kind: "garden", off: true } }),
       undefined,
-      inspectGardenSiteRoutes({ did: LIN, handle: "lin", index: { kind: "static", files: { "/articles": {} } } }),
-      inspectGardenSiteRoutes({ did: LIN, handle: "lin", index: { kind: "static", files: { "/articles.html": {} } } }),
-      inspectGardenSiteRoutes({ did: LIN, handle: "lin", index: { kind: "static", files: { "/articles/index.html": {} } } }),
-      inspectGardenSiteRoutes({ did: LIN, handle: "lin", index: { kind: "static", files: { [`/articles/${walkSlug}`]: {} } } }),
-      inspectGardenSiteRoutes({ did: LIN, handle: "lin", index: { kind: "static", files: { [`/articles/${walkSlug}.html`]: {} } } }),
       inspectGardenSiteRoutes({
         did: LIN,
         handle: "lin",
-        index: { kind: "static", files: { [`/articles/${walkSlug}/index.html`]: {} } },
+        index: { kind: "garden", pages: ["home"] },
+        works: [{ workRef: "work:walk", hidden: true }],
       }),
-      inspectGardenSiteRoutes({ did: LIN, handle: "lin", index: { kind: "garden", pages: ["home", "articles"] } }),
     ]) {
-      const afterConflict = resolvePublicOriginalArticles(archiveMaterials, {
+      const afterClosed = resolvePublicOriginalArticles(archiveMaterials, {
         city: g1City,
-        siteOfDid: (did: string) => (did === LIN ? conflictSite : undefined),
+        siteOfDid: (did: string) => (did === LIN ? closedOrHiddenSite : undefined),
         isReadableBlob: (cid: string) => cid !== "bafy-missing-blob",
       });
-      const fallbackWalk = afterConflict.find((r) => r.workRef === "work:walk");
+      const fallbackWalk = afterClosed.find((r) => r.workRef === "work:walk");
       expect(fallbackWalk?.primaryHandle).toBeUndefined();
       expect(fallbackWalk?.primaryPath).toBe(fallbackWalk?.archivePath);
-      expect(afterConflict.some((r) => r.workRef === "work:hidden-work")).toBe(false);
+      expect(afterClosed.some((r) => r.workRef === "work:hidden-work")).toBe(false);
     }
+
+    for (const reservedSlugSite of [
+      inspectGardenSiteRoutes({ did: LIN, handle: "lin", index: { kind: "static", files: { "/walking-home/index.html": {} } } }),
+      inspectGardenSiteRoutes({ did: LIN, handle: "lin", index: { kind: "garden", pages: ["home", "walking-home"] } }),
+      inspectGardenSiteRoutes({
+        did: LIN,
+        handle: "lin",
+        index: { kind: "garden", pages: ["home"] },
+        curations: [{ key: "s1", title: "Walking Home", enabled: true }],
+      }),
+    ]) {
+      const afterCollision = resolvePublicOriginalArticles(archiveMaterials, {
+        city: g1City,
+        siteOfDid: (did: string) => (did === LIN ? reservedSlugSite : undefined),
+        isReadableBlob: (cid: string) => cid !== "bafy-missing-blob",
+      });
+      const collidedWalk = afterCollision.find((r) => r.workRef === "work:walk");
+      expect(collidedWalk?.primaryHandle).toBe("lin");
+      expect(collidedWalk?.primaryPath).toBe("/@lin/walking-home-2");
+    }
+
+    const panelRecords = [
+      rec("arc/article", G1_CITY, "panel-recap:zh-Hans", {
+        kind: "recap",
+        work: "panel-recap",
+        title: "圆桌讨论",
+        lang: "zh-Hans",
+        file: "bafy-panel-zh",
+        size: 420,
+        creator: [
+          { did: LIN, name: "Lin", roleName: "Speaker" },
+          { did: SEAT, name: "Claimant", roleName: "Speaker" },
+        ],
+      }),
+      rec("arc/article", G1_CITY, "panel-recap:en", {
+        kind: "recap",
+        work: "panel-recap",
+        title: "Panel Discussion",
+        lang: "en",
+        file: "bafy-panel-en",
+        size: 410,
+        agent: [{ name: "Venue", roleName: "Translating" }],
+      }),
+    ] as unknown as Parameters<typeof archiveArticlesFromHeld>[0];
+    const panelMats = checkUnit(unit, panelRecords).resolve(g1City, undefined, { publicOnly: true }).archiveMaterials;
+    const panelItem = panelMats.find((m) => m.ref === "work:panel-recap");
+    expect(panelItem?.creator).toEqual([
+      { did: LIN, name: "Lin", roleName: "Speaker" },
+      { did: CLAIMANT, name: "Claimant", roleName: "Speaker" },
+    ]);
+    expect(panelItem?.article?.articles.every((ed) => ed.creator?.length === 2)).toBe(true);
+
+    const updatedRecords = [
+      ...panelRecords,
+      rec(
+        "arc/sharer",
+        G1_COORDINATOR,
+        appKit.archiveCreatorKey("work:panel-recap"),
+        {
+          credits: {
+            creator: [
+              { did: LIN, name: "Lin", roleName: "Speaker" },
+              { did: MEI, name: "Mei", roleName: "Speaker" },
+            ],
+          },
+        },
+        { at: 30_000 },
+      ),
+    ] as unknown as Parameters<typeof archiveArticlesFromHeld>[0];
+    const updatedMats = checkUnit(unit, updatedRecords).resolve(g1City, undefined, { publicOnly: true }).archiveMaterials;
+    const updatedPanel = updatedMats.find((m) => m.ref === "work:panel-recap");
+    expect(updatedPanel?.creator?.map((c) => c.did)).toEqual([LIN, MEI]);
+    expect(updatedPanel?.article?.articles.map((ed) => ed.creator?.map((c) => c.did))).toEqual([
+      [LIN, MEI],
+      [LIN, MEI],
+    ]);
   });
 });

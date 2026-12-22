@@ -17,7 +17,8 @@ const PageBody = s.object({
   blocks: s.optional(blocks),
   pageTitle: s.optional(s.string(200)),
   home: s.optional(s.boolean()),
-  slug: s.optional(s.string(64)),
+  slug: s.optional(s.string(80)),
+  prevSlugs: s.optional(s.array(s.string(80), 32)),
   summary: s.optional(s.string(400)),
   html: s.optional(s.string(80_000)),
   date: s.optional(s.string(32)),
@@ -104,6 +105,9 @@ const CurationBody = s.object({
   title: s.text(120),
   note: s.string(600),
   enabled: s.boolean(),
+  slug: s.optional(s.string(80)),
+  prevSlugs: s.optional(s.array(s.string(80), 32)),
+  tags: s.optional(s.array(s.string(64), 32)),
   order: s.optional(s.int()),
   pinned: s.optional(s.boolean()),
   channelRef: s.optional(s.string(600)),
@@ -111,6 +115,16 @@ const CurationBody = s.object({
 });
 export type CurationRecord = Infer<typeof CurationBody>;
 export const Curations = record("site/curation", CurationBody);
+
+const SiteWorkBody = s.object({
+  workRef: s.string(600),
+  slug: s.optional(s.string(80)),
+  prevSlugs: s.optional(s.array(s.string(80), 32)),
+  tags: s.optional(s.array(s.string(64), 32)),
+  hidden: s.optional(s.boolean()),
+});
+export type SiteWorkRecord = Infer<typeof SiteWorkBody>;
+export const SiteWorks = record("site/work", SiteWorkBody);
 
 const FeaturedBody = s.object({
   handles: s.array(s.string(40), 100),
@@ -120,5 +134,5 @@ export const Featured = record("garden/featured", FeaturedBody);
 
 export const fileRef = (x: unknown): Infer<typeof FileRefBody> | undefined => (FileRefBody.is(x) ? x : undefined);
 
-export const TYPES = ["site/card", "site/page", "site/index", "site/curation", "garden/name", "garden/featured"] as const;
+export const TYPES = ["site/card", "site/page", "site/index", "site/curation", "site/work", "garden/name", "garden/featured"] as const;
 export const LOCAL = ["garden/draft", "garden/studio", "garden/local"] as const;

@@ -25,7 +25,7 @@ import {
   type DeckSlideFile,
 } from "./materials.ts";
 import { type PostNoteItem, PostNotes, postNoteArchiveKey, postNoteTitle } from "./post.ts";
-import { resolvePublicOriginalArticle } from "./public-articles.ts";
+import { resolvePublicOriginalArticles } from "./public-articles.ts";
 import { recapBlockId } from "./recap.ts";
 import type { GardenSiteRouteInfo } from "./site.ts";
 import { NO_LINKS, parseHeld, type V02Links, v02FromHeld } from "./v02.ts";
@@ -469,7 +469,13 @@ function catalogue(
   }
 
   const blockCodes = recordCodeMap(blockIds.values());
-  const resolvedOriginalByRef = new Map<string, ReturnType<typeof resolvePublicOriginalArticle>>();
+  const resolvedOriginals = resolvePublicOriginalArticles(materials, {
+    city,
+    resolveDid: resolveSubject,
+    siteOfDid: options?.siteOfDid,
+    blockCodes,
+  });
+  const resolvedOriginalByRef = new Map(resolvedOriginals.map((a) => [a.workRef, a]));
   for (const { block, from, materialItem, editionRef, ...work } of works) {
     const blockId = blockIds.get(block);
     if (!blockId) continue;
@@ -492,18 +498,8 @@ function catalogue(
     const href = `/archive/b/${recordSlug(blockId, work.name, blockCodes)}${article}`;
     let routeFields: Pick<CreatorEntry, "articleSlug" | "archivePath" | "primaryPath" | "primaryHandle"> = {};
     if (work.kind === "article" && work.workKind === "article" && materialItem) {
-      if (!resolvedOriginalByRef.has(materialItem.ref)) {
-        resolvedOriginalByRef.set(
-          materialItem.ref,
-          resolvePublicOriginalArticle(materialItem, {
-            city,
-            resolveDid: resolveSubject,
-            siteOfDid: options?.siteOfDid,
-            blockCodes,
-          }),
-        );
-      }
-      const pubArt = resolvedOriginalByRef.get(materialItem.ref);
+      const workRef = materialItem.origin?.blockRef ?? materialItem.article?.workKey ?? materialItem.ref;
+      const pubArt = resolvedOriginalByRef.get(workRef) ?? resolvedOriginalByRef.get(materialItem.ref);
       if (pubArt) {
         const matchedEd = editionRef ? pubArt.editions.find((e) => e.ref === editionRef || e.ref.key === editionRef.key) : undefined;
         routeFields = {
