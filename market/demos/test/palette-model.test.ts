@@ -29,8 +29,6 @@ const LABELS: PaletteLabels = {
   searchAppsAndSkills: "Search apps and skills",
   checkForUpdates: "Check for Updates",
   updates: "Updates",
-  assistantInbox: "Assistant Inbox",
-  cityWork: "City Work",
   settings: "Settings",
   general: "General",
   account: "Account",
@@ -83,15 +81,14 @@ test("projectCommandPalette orders bots, composite group chats, actions, setting
     pinnedBots: ["b2"],
     hiddenBots: ["hidden-zu"],
     unreadBots: ["b1"],
+    attentionBots: new Set(["b4"]),
     botOrder: [],
     botStatuses: { b3: { bot: "b3", owner: "did:zu:me", unread: 4, memoryCount: 0, routineCount: 0, updatedAt: 1 } },
     tasks: [],
     groups: rooms,
+    workRooms: [{ id: "work-1", title: "Compare slides", bot: "b1", needsAttention: true }],
     groupChatEnabled: true,
     ownerDisplay: "Zhi Peng",
-    hasInbox: true,
-    inboxBadge: "2",
-    hasCityWork: true,
     locked: false,
     botTitle: (bot) => bot.name,
     labels: LABELS,
@@ -101,6 +98,10 @@ test("projectCommandPalette orders bots, composite group chats, actions, setting
   const botSection = projected.sections[0];
   expect(botSection?.items[0]?.item).toMatchObject({ kind: "bot", title: "Bot 2", shortcutIndex: 1 });
   expect(botSection?.items[1]?.item).toMatchObject({ kind: "bot", title: "Bot 1", shortcutIndex: 2, isCurrent: true, isUnread: true });
+  expect(botSection?.items.find((entry) => entry.item.kind === "bot" && entry.item.bot.id === "b4")?.item).toMatchObject({
+    kind: "bot",
+    needsApproval: true,
+  });
   expect(botSection?.items[8]?.item).toMatchObject({
     kind: "group",
     title: "Apple Support",
@@ -114,10 +115,20 @@ test("projectCommandPalette orders bots, composite group chats, actions, setting
   const tenth = botSection?.items[9]?.item;
   expect(tenth?.kind === "group" ? tenth.shortcutIndex : undefined).toBeUndefined();
   expect(botSection?.items[10]?.item).toMatchObject({
+    kind: "work-room",
+    roomId: "work-1",
+    title: "Compare slides",
+    needsAttention: true,
+  });
+  expect(botSection?.items[11]?.item).toMatchObject({
     kind: "bot",
     title: "Zu Hidden",
     isHidden: true,
   });
+
+  const actionIds = projected.items.filter((item) => item.kind === "action").map((item) => item.id);
+  expect(actionIds).not.toContain("inbox");
+  expect(actionIds).not.toContain("city-work");
 
   const toggleAction = projected.items.find((item) => item.kind === "action" && item.id === "toggle-unread");
   expect(toggleAction).toMatchObject({ title: "Mark as Read", subtitle: "Current Bot" });
@@ -150,8 +161,6 @@ test("projectCommandPalette filters all sections by query and projects chat hits
         text: "Check **monthly usage** in [Embassy](https://example.org).",
       },
     ],
-    hasInbox: false,
-    hasCityWork: false,
     locked: false,
     botTitle: (bot) => bot.name,
     labels: LABELS,

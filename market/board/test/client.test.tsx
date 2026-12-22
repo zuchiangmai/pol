@@ -64,6 +64,8 @@ test("a tested edit keeps the live version visible, separate and pausable", asyn
 test("the assigning editor can be paused but cannot be selected for slides", async () => {
   const { el, click, execute } = await draw();
   await click("Agents");
+  expect(el.querySelector('a[href="/demos"]')).not.toBeNull();
+  expect(el.querySelector('a[href*="/demos?work=1"]')).toBeNull();
   const card = Array.from(el.querySelectorAll("article")).find((a) => a.textContent?.includes("Assigning editor"));
   expect(card).toBeDefined();
   expect(card?.textContent).not.toContain("Open tasks");
@@ -142,7 +144,7 @@ test("the city board shows replay and assignment status per event and only links
   expect(assembly?.textContent).toContain("Draft ready for review");
   expect(assembly?.textContent).toContain("You");
   expect(assembly?.querySelector('a[href="/archive/e/assembly"]')).not.toBeNull();
-  expect(el.querySelectorAll('a[href^="/demos?work=1"]')).toHaveLength(1);
+  expect(el.querySelectorAll('a[href^="/demos?eventRef="]')).toHaveLength(1);
   const reading = cards.find((item) => item.textContent?.includes("Reading Group"));
   expect(reading?.textContent).toContain("Check quality");
   expect(reading?.textContent).toContain("Check recording");
@@ -154,7 +156,7 @@ test("the city board shows replay and assignment status per event and only links
   await click("Open Archive", "a");
   expect(go).toHaveBeenLastCalledWith("/archive/e/assembly");
   await click("Open Assistant", "a");
-  expect(go).toHaveBeenLastCalledWith("/demos?work=1&eventRef=did%3Azu%3Aowner~assembly");
+  expect(go).toHaveBeenLastCalledWith("/demos?eventRef=did%3Azu%3Aowner~assembly");
   expect(execute).toHaveBeenCalledTimes(1);
 });
 
@@ -179,7 +181,7 @@ test("a closed city shows costs and replay links but no decision or permission c
   expect(el.querySelector("fieldset")).toBeNull();
   await click("View Events");
   expect(el.querySelector('a[href="/archive/e/assembly"]')).not.toBeNull();
-  expect(el.querySelector('a[href^="/demos?work=1"]')).toBeNull();
+  expect(el.querySelector('a[href^="/demos?eventRef="]')).toBeNull();
 });
 
 function ConnectedBoard({ model }: { model: ReturnType<typeof boardModel> }) {
