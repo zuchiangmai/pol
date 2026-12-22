@@ -657,6 +657,24 @@ function latch() {
   return { promise, resolve };
 }
 
+async function waitWithAbort(promise: Promise<void>, signal: AbortSignal | undefined): Promise<void> {
+  if (!signal) {
+    await promise;
+    return;
+  }
+  signal.throwIfAborted();
+  let onAbort: (() => void) | undefined;
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    await Promise.race([promise, aborted]);
+  } finally {
+    if (onAbort) signal.removeEventListener("abort", onAbort);
+  }
+}
+
 function queueFor(queues: Map<string, PQueue>, key: string, concurrency = 1): PQueue {
   const existing = queues.get(key);
   if (existing) return existing;
@@ -1221,6 +1239,13 @@ export class AgentRunner {
     if (!readLive(this.limits.enabled)) throw new SvcFailure("busy", "agent service is paused by operator");
   }
 
+  private canAwaitInTurn(payer: string): boolean {
+    const maxRunning = Math.max(1, readLive(this.limits.running));
+    const perPerson = Math.max(1, readLive(this.limits.maxPerPerson));
+    const payerPending = this.payers.get(payer)?.pending ?? 0;
+    return this.slots.pending < maxRunning && payerPending < perPerson;
+  }
+
   private assertCapacity(payer: string): void {
     const maxRunning = Math.max(1, readLive(this.limits.running));
     const maxPerPerson = Math.max(1, readLive(this.limits.maxPerPerson));
@@ -1488,12 +1513,39 @@ export class AgentRunner {
       !this.store.hasBackgroundOrigin(job.id) &&
       !this.jobInputs.bound(job.id)
         ? {
-            onMail: (input) => {
+            onMail: async (input) => {
               signal?.throwIfAborted();
               const live = this.store.getJob(job.id);
               if (!live || live.taskId !== job.taskId || !this.canUseMail(live)) throw new SvcFailure("deny");
               delete ownerTurn.practice;
-              return this.mail.tool(live, callId, input);
+              const res = this.mail.tool(live, callId, input);
+              if (!Array.isArray(res) && "bot" in res && res.bot && res.state === "running") {
+                const item = this.mail.get(live.owner, res.id);
+                const childTurn = item.job && this.canAwaitInTurn(live.payer) ? this.active.get(item.job) : undefined;
+                if (childTurn) {
+                  try {
+                    await waitWithAbort(childTurn.done, signal);
+                  } catch (err) {
+                    if (signal?.aborted) {
+                      try {
+                        this.mail.act(live.owner, { action: "withdraw", id: res.id });
+                      } catch {
+                        undefined;
+                      }
+                    }
+                    throw err;
+                  }
+                  ownerTurn.touchActivity();
+                  const settled = this.mail.get(live.owner, res.id);
+                  return {
+                    id: settled.id,
+                    bot: res.bot,
+                    state: settled.state,
+                    ...(settled.reply ? { reply: settled.reply } : {}),
+                  };
+                }
+              }
+              return res;
             },
             ...(ownerTurn.practice ? { onPractice: ownerTurn.practice.propose } : {}),
             ...(ownerTurn.delegation?.length ? { collaborators: ownerTurn.delegation } : {}),
