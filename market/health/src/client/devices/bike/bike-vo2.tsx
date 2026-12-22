@@ -114,7 +114,7 @@ export function RideVo2({ result, rider, recent, go }: { result: Vo2Result; ride
               </div>
             ) : null}
           </dl>
-          {r.method === "levels" ? (
+          {r.method === "max" ? (
             <p className="h-note">{t("A resting heart rate from a watch or ring makes this estimate more reliable.")}</p>
           ) : null}
           <Vo2About bpMed={rider.bpMed} />

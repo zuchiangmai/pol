@@ -3,7 +3,7 @@ import { Button } from "@pol/ui-kit/button";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { riderOf, useCvd } from "../../board/cvd-data.ts";
 import type { Deps } from "../../deps.ts";
-import type { FitRide, RideFitness, Vo2Result, Vo2Why } from "../../lib/health/score/fitness/vo2max.ts";
+import type { FitRide, HrZone, RideFitness, Vo2Result, Vo2Why } from "../../lib/health/score/fitness/vo2max.ts";
 import { TopBar } from "../../parts.tsx";
 import { ageOf } from "../../profile.ts";
 import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
@@ -117,53 +117,77 @@ function LiveFigures({ sample }: { sample: BikeSample | null }) {
   );
 }
 
-function liveTip(why: Vo2Why, careful: boolean): string | null {
-  switch (why) {
-    case "steady":
-      return t("Keep your power about the same. A big change in pace starts the count again.");
-    case "hard":
-      return t("Ease off a little and hold a steady pace for 3 minutes.");
-    case "easy":
-      return careful ? t("Keep riding at a comfortable pace.") : t("If you feel well, ride a little harder and hold it for 3 minutes.");
-    default:
-      return null;
-  }
+const BLOCKS: readonly Vo2Why[] = ["birth", "young", "weight"];
+
+function NoRest() {
+  return (
+    <p className="h-notice-t">
+      {t(
+        "There’s no resting heart rate from the last 30 days, so the estimate will be rough. The ride is still about 4 minutes. Syncing a watch or ring that measures resting heart rate makes it more accurate.",
+      )}
+    </p>
+  );
 }
 
-const BLOCKS: readonly Vo2Why[] = ["birth", "young", "weight"];
-const COUNTS: readonly Vo2Why[] = ["steady", "easy", "hard"];
+function Goal({ children }: { children: string }) {
+  return <p className="h-bike-goal">{children}</p>;
+}
+
+function ZoneLine({ zone }: { zone: HrZone }) {
+  return <p className="h-bike-zone">{t("Target heart rate {lo}–{hi} /min", { lo: zone.lo, hi: zone.hi })}</p>;
+}
 
 function SteadyBar({ seconds }: { seconds: number }) {
-  const rest = clockOf((STEADY_S - seconds) * 1000);
   const text =
     seconds >= STEADY_S
-      ? t("Your power is steady. Waiting for your heart rate to settle.")
-      : t("Hold this pace for {time} more to get an estimate.", { time: rest });
+      ? t("Almost there. Waiting for your heart rate to settle.")
+      : t("Hold this pace for {time} more to get an estimate.", { time: clockOf((STEADY_S - seconds) * 1000) });
   return (
     <div className="h-bike-steady">
-      <p className="h-bike-left">{text}</p>
+      <Goal>{text}</Goal>
       <progress max={STEADY_S} value={seconds} aria-label={t("Steady riding")} aria-valuetext={text} />
     </div>
   );
 }
 
 function liveNow(live: LiveVo2, r: Exclude<Vo2Result, { ok: true }>, careful: boolean) {
-  if (!live.steady.hr || r.why === "hr")
-    return <p className="h-notice-t">{t("No heart rate. Check the strap: wet the electrodes and wear it the right way up.")}</p>;
-  if (live.steady.low)
+  const { steady, zone } = live;
+  if (steady.hr === null || r.why === "hr")
+    return <Goal>{t("No heart rate. Check the strap: wet the electrodes and wear it the right way up.")}</Goal>;
+  if (steady.low)
     return (
-      <p>
+      <Goal>
         {careful
           ? t("Keep riding at a comfortable pace. An estimate needs at least 50 W.")
           : t("Pedal a little harder. An estimate needs at least 50 W.")}
-      </p>
+      </Goal>
+    );
+  if (zone && steady.hr < zone.lo)
+    return (
+      <>
+        <Goal>
+          {careful
+            ? t("Heart rate {hr}. It needs to reach {lo} for an estimate. Only ride harder if you feel well.", {
+                hr: steady.hr,
+                lo: zone.lo,
+              })
+            : t("Heart rate {hr}. Add power until it reaches {lo}, then hold that pace.", { hr: steady.hr, lo: zone.lo })}
+        </Goal>
+        <ZoneLine zone={zone} />
+      </>
+    );
+  if (zone && steady.hr > zone.hi)
+    return (
+      <>
+        <Goal>{t("Heart rate {hr} is above {hi}. Ease off a little, then hold that pace.", { hr: steady.hr, hi: zone.hi })}</Goal>
+        <ZoneLine zone={zone} />
+      </>
     );
   return (
     <>
-      <p>{liveTip(r.why, careful) ?? whyText(r.why)}</p>
-      {r.why === "steady" || (COUNTS.includes(r.why) && live.steady.seconds < STEADY_S) ? (
-        <SteadyBar seconds={live.steady.seconds} />
-      ) : null}
+      <SteadyBar seconds={steady.seconds} />
+      {zone ? <ZoneLine zone={zone} /> : null}
+      <p className="h-note">{t("Keep your power about the same. A big change in pace starts the count again.")}</p>
     </>
   );
 }
@@ -174,7 +198,7 @@ function LiveEstimate({ live, left, rider }: { live: LiveVo2 | null; left: numbe
     return (
       <section className="h-card h-vo2">
         <h2>{t("VO2 max estimate")}</h2>
-        <p>{whyText(r.why)}</p>
+        <Goal>{whyText(r.why)}</Goal>
       </section>
     );
   if (left > 0 || !live || !r)
@@ -183,8 +207,10 @@ function LiveEstimate({ live, left, rider }: { live: LiveVo2 | null; left: numbe
         <h2>{t("VO2 max estimate")}</h2>
         {left > 0 ? (
           <>
-            <p>{t("Warm up at an easy pace for {time}.", { time: clockOf(left) })}</p>
-            <p className="h-bike-left">{t("Ride {time} more for an estimate.", { time: clockOf(left + STEADY_S * 1000) })}</p>
+            <Goal>{t("Ride {time} more for an estimate.", { time: clockOf(left + STEADY_S * 1000) })}</Goal>
+            <p>{t("Warm up at an easy pace for {time}, then hold one steady pace for 3 minutes.", { time: clockOf(left) })}</p>
+            {live?.zone ? <ZoneLine zone={live.zone} /> : null}
+            {live && !live.rest ? <NoRest /> : null}
           </>
         ) : (
           <p>{t("Getting the estimate ready…")}</p>
@@ -315,7 +341,6 @@ export function BikeSelf({
   const [fit, setFit] = useState<{ rides: FitRide[]; base: Pick<RideFitness, "kg" | "rest"> } | null>(null);
   const [fitTry, setFitTry] = useState(0);
   useEffect(() => {
-    if (!riding) return setFit(null);
     void fitTry;
     let on = true;
     let retry: ReturnType<typeof setTimeout> | undefined;
@@ -456,6 +481,7 @@ export function BikeSelf({
           {!page.hint && !err && page.phase === "idle" && need && !asks ? (
             <p className="h-note">{t("The bike and the strap are ready. You can start.")}</p>
           ) : null}
+          {page.phase === "idle" && fit && fit.base.rest === null ? <NoRest /> : null}
           {asks && checked && page.phase !== "sorting" && page.phase !== "unsaved" ? (
             <AboutYouForm
               deps={deps}

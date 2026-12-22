@@ -12,6 +12,7 @@ import {
   recentVo2,
   steadyNow,
   vo2Of,
+  zoneOf,
 } from "../src/client/lib/health/score/fitness/vo2max.ts";
 import { freshDb, type NodeDb } from "./sqlite.ts";
 
@@ -96,21 +97,24 @@ it("works a ride out again when more of its power arrives later", () => {
   expect(h.fitRides({ now: T0 + DAY })[0]?.fitness.efforts.length).toBeGreaterThan(1);
 });
 
-it("without a resting heart rate it uses two clearly different levels when there are, and says it is rougher", () => {
+it("without a resting heart rate it never needs a second level: each steady stage is worked out on its own", () => {
   const r = ridden([
     [4, 60],
     [8, 90],
     [8, 170],
   ]);
-  const got = of(fit({ rest: null, efforts: effortsOf(r.power, r.hr, T0, r.end) }));
-  expect(got).toMatchObject({ ok: true, method: "levels", rough: true, rest: null });
-  expect(got.ok && Math.abs(got.value - 45)).toBeLessThan(2.5);
+  const efforts = effortsOf(r.power, r.hr, T0, r.end);
+  const got = of(fit({ rest: null, efforts }));
+  expect(got).toMatchObject({ ok: true, method: "max", rough: true, rest: null });
+  const first = efforts.find((e) => e.hr / HR_MAX >= 0.695);
+  expect(first).toBeTruthy();
+  expect(of(fit({ rest: null, efforts: first ? [first] : [] }))).toMatchObject({ ok: true, method: "max" });
 });
 
 it("without a resting heart rate one steady level is enough, from the share of maximum heart rate, marked rough", () => {
   const one = of(fit({ rest: null, efforts: [effort(140, 150)] }));
   expect(one.ok && one.value).toBeCloseTo(38.04, 1);
-  expect(of(fit({ rest: null, efforts: [effort(140, 150)] }))).toMatchObject({ ok: true, method: "levels", rough: true, rest: null });
+  expect(of(fit({ rest: null, efforts: [effort(140, 150)] }))).toMatchObject({ ok: true, method: "max", rough: true, rest: null });
   expect(of(fit({ rest: null, efforts: [effort(120, 140), effort(130, 144)] }))).toMatchObject({ ok: true, rough: true });
   expect(of(fit({ rest: null, efforts: [effort(60, 100)] }))).toEqual({ ok: false, why: "easy" });
   expect(of(fit({ rest: null, efforts: [effort(100, 115)] }))).toEqual({ ok: false, why: "easy" });
@@ -256,7 +260,7 @@ it("counts how long power has held steady after the warm-up, and says when it is
   };
   const hr = flat(0, 400, 130);
   expect(steadyNow(flat(0, 50, 140), hr, T0, at(50)).seconds).toBe(0);
-  expect(steadyNow(flat(0, 150, 140), hr, T0, at(150))).toEqual({ seconds: 90, low: false, hr: true });
+  expect(steadyNow(flat(0, 150, 140), hr, T0, at(150))).toEqual({ seconds: 90, low: false, hr: 130 });
   expect(steadyNow(flat(0, 300, 140), hr, T0, at(300)).seconds).toBe(180);
   expect(steadyNow([...flat(0, 120, 140), ...flat(120, 200, 200)], hr, T0, at(200)).seconds).toBeLessThan(100);
   expect(
@@ -268,7 +272,7 @@ it("counts how long power has held steady after the warm-up, and says when it is
     ).seconds,
   ).toBeGreaterThanOrEqual(100);
   expect(steadyNow(flat(0, 200, 40), hr, T0, at(200))).toMatchObject({ seconds: 0, low: true });
-  expect(steadyNow(flat(0, 200, 140), flat(0, 100, 130), T0, at(200)).hr).toBe(false);
+  expect(steadyNow(flat(0, 200, 140), flat(0, 100, 130), T0, at(200)).hr).toBeNull();
 });
 
 it("a ride of four and a half minutes still gets its effort worked out when saved", () => {
@@ -292,4 +296,10 @@ it("a ride of four and a half minutes still gets its effort worked out when save
   ]);
   const h = createHandlers(db, { now: () => T0 + DAY });
   expect(h.bikeRides()[0]?.fitness.efforts.length).toBe(1);
+});
+
+it("names the heart rate an estimate needs, from the resting heart rate when there is one and from the maximum when not", () => {
+  expect(zoneOf(fit(), [], AGE)).toEqual({ lo: 120, hi: 162 });
+  expect(zoneOf(fit({ rest: null }), [], AGE)).toEqual({ lo: 125, hi: 166 });
+  expect(zoneOf(fit(), [], null)).toBeNull();
 });

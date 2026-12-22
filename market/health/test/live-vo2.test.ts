@@ -37,7 +37,13 @@ it("gives the same estimate as the saved ride when it has the same seconds", () 
   };
   const saved = vo2Of(me, [me], 40);
   expect(saved.ok).toBe(true);
-  expect(live).toEqual({ result: saved, partial: false, steady: { seconds: expect.any(Number), low: false, hr: true } });
+  expect(live).toEqual({
+    result: saved,
+    partial: false,
+    steady: { seconds: expect.any(Number), low: false, hr: expect.any(Number) },
+    zone: { lo: 120, hi: 162 },
+    rest: true,
+  });
 });
 
 it("counts this ride's own peak heart rate, as the saved ride does", () => {

@@ -7844,15 +7844,6 @@
       "s": "In studies these readings are linked with heart health, but they aren’t used in the risk estimate. Watch estimates of VO2 max can be far off for one person."
     },
     {
-      "s": "Ease off a little and hold a steady pace for 3 minutes."
-    },
-    {
-      "s": "Keep riding at a comfortable pace."
-    },
-    {
-      "s": "If you feel well, ride a little harder and hold it for 3 minutes."
-    },
-    {
       "s": "VO2 max estimate so far"
     },
     {
@@ -7937,12 +7928,6 @@
       "s": "Staff moved your stay to {next}."
     },
     {
-      "s": "Warm up at an easy pace for {time}."
-    },
-    {
-      "s": "Your power is steady. Waiting for your heart rate to settle."
-    },
-    {
       "s": "Estimating without a resting heart rate"
     },
     {
@@ -7965,6 +7950,27 @@
     },
     {
       "s": "Getting the estimate ready…"
+    },
+    {
+      "s": "Target heart rate {lo}–{hi} /min"
+    },
+    {
+      "s": "Almost there. Waiting for your heart rate to settle."
+    },
+    {
+      "s": "Heart rate {hr}. It needs to reach {lo} for an estimate. Only ride harder if you feel well."
+    },
+    {
+      "s": "Heart rate {hr}. Add power until it reaches {lo}, then hold that pace."
+    },
+    {
+      "s": "Heart rate {hr} is above {hi}. Ease off a little, then hold that pace."
+    },
+    {
+      "s": "Warm up at an easy pace for {time}, then hold one steady pace for 3 minutes."
+    },
+    {
+      "s": "There’s no resting heart rate from the last 30 days, so the estimate will be rough. The ride is still about 4 minutes. Syncing a watch or ring that measures resting heart rate makes it more accurate."
     }
   ],
   "hall": [
