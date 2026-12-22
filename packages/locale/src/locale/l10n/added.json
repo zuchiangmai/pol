@@ -7941,6 +7941,15 @@
     },
     {
       "s": "The bike is resetting after the last ride. Try again in a few minutes."
+    },
+    {
+      "s": "Staff moved your stay from {room} to {next}. The readings from {room} were removed from this app."
+    },
+    {
+      "s": "Staff moved your stay out of {room}. The readings from {room} were removed from this app."
+    },
+    {
+      "s": "Staff moved your stay to {next}."
     }
   ],
   "hall": [
@@ -10726,6 +10735,51 @@
     },
     {
       "s": "Check on the rider first. The ride ends now and the resistance drops to a low level. The rider keeps the data recorded so far. The bike is available again once its resistance resets."
+    },
+    {
+      "s": "The stay is now in {room}."
+    },
+    {
+      "s": "Move the Stay in {room}"
+    },
+    {
+      "s": "Use this when a guest scanned the wrong room’s code. Check which room they are staying in first."
+    },
+    {
+      "s": "Move to {room}"
+    },
+    {
+      "s": "Move"
+    },
+    {
+      "s": "Room the guest is staying in"
+    },
+    {
+      "s": "The stay since {time} is recorded in {to}."
+    },
+    {
+      "s": "The readings from {room} are removed from the guest’s app. This can’t be undone."
+    },
+    {
+      "s": "{room} is available again right away."
+    },
+    {
+      "s": "Move the stay in {room}"
+    },
+    {
+      "s": "Only an admin can move a stay."
+    },
+    {
+      "s": "Someone has stayed in that room since this stay began. Choose another room."
+    },
+    {
+      "s": "This stay has changed since the page last updated. Check it again before moving it."
+    },
+    {
+      "s": "They scanned {room} first, at {time}."
+    },
+    {
+      "s": "Every other room has a guest. Moving a stay needs a room nobody has stayed in since it began."
     }
   ],
   "live": [

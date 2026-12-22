@@ -339,6 +339,7 @@ export function createDeps(
     keys,
     net: backend,
     importRoom: (a) => db.rpc.importRoom(a),
+    eraseRoomStay: (stay) => db.rpc.eraseRoomStay({ stay }),
     now: () => Date.now(),
     tz: (at) => -new Date(at).getTimezoneOffset(),
     locks: roomLocks(),

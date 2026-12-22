@@ -203,6 +203,11 @@ function faceOf(model: HealthDeskModel, deps: Deps): Desk {
       ),
     stop: (session) => act(`stop:${session}`, (o) => desk.stop(session, o)),
     release: (room, from) => act(`release:${room}:${from}`, (o) => desk.release(room, from, o)),
+    roomsNow: () => desk.stays(),
+    roomMove: (a) =>
+      act(`room_move:${a.room}:${a.from}:${a.to ?? ""}:${a.prev?.room ?? ""}:${a.prev?.from ?? ""}`, (o) =>
+        desk.roomMove({ room: a.room, from: a.from, ...(a.to ? { to: a.to } : {}), ...(a.prev ? { prev: { ...a.prev } } : {}) }, o),
+      ),
     bikeEnd: (device, from) => act(`bike_end:${device}:${from}`, (o) => desk.bikeEnd(device, from, o)),
     bikeClear: (device) => act(`bike_clear:${device}`, (o) => desk.bikeClear(device, o)),
     submit: (a) => act(`submit:${a.id}`, (o) => desk.submit({ qr: a.qr, device: a.device, id: a.id, ct: a.ct }, o)),

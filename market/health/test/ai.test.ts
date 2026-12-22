@@ -1138,6 +1138,9 @@ const OPEN_STAY: RoomStay = {
   inBed: {},
   settle: null,
   finished: false,
+  voided: false,
+  movedTo: null,
+  erased: false,
 };
 
 describe("query_sleep_room", () => {

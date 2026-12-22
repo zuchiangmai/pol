@@ -15,7 +15,7 @@
 .dk-row-meta.dk-busy { color: var(--dk-busy); }
 .dk-row-meta.dk-free { color: var(--dk-free); }
 .dk-row-meta.dk-late { color: var(--dk-red); font-weight: 600; }
-.dk-row-act { flex: none; }
+.dk-row-act { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
 
 .dk-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; inline-size: 100%; margin-block: 8px; padding: 10px 14px; border: 0; border-radius: 12px; background: var(--dk-soft); color: var(--dk); font: inherit; font-size: 14px; text-align: start; }
 .ui-button.dk-banner { block-size: auto; white-space: normal; }
@@ -74,3 +74,11 @@
   .dk-tabs, .v2bar, .city-line, .dk-noprint, .dk-note { display: none; }
   .dk-qr { break-inside: avoid; }
 }
+.dk-choice { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; min-inline-size: 0; }
+.dk-choice legend { padding: 0; margin-block-end: 4px; font-size: 13px; color: var(--muted); }
+.dk-choice-row { display: flex; gap: 10px; align-items: center; min-block-size: 44px; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }
+.dk-choice-row:has(input:checked) { border-color: var(--dk-busy); }
+.dk-choice-row input { inline-size: 18px; block-size: 18px; margin: 0; flex: none; accent-color: var(--dk-busy); }
+.dk-choice-label { display: block; font-weight: 600; }
+.dk-choice-detail { display: block; margin-block-start: 2px; font-size: 13px; font-weight: 400; color: var(--muted); overflow-wrap: anywhere; }
+.dk-move-what { display: grid; gap: 6px; margin: 16px 0 0; padding-inline-start: 18px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }

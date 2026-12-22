@@ -1,6 +1,7 @@
 import { BED_CODES, BED_VITALS, holdOf, isNightly, SIDE_PRIORITY } from "../metrics/bed.ts";
 import { localDay } from "./daily.ts";
 import type { Db } from "./engine.ts";
+import { erase } from "./erase.ts";
 import { rebuildSleepRange } from "./sleep-night.ts";
 import { begin, finish, HealthDbError, type ObsRow, parseMeta, type RejectReason, sourceId, type WriteResult, write } from "./write.ts";
 
@@ -455,5 +456,26 @@ export function importRoom(db: Db, a: RoomImport, now: number): WriteResult {
     ).length;
     if (bed) rebuildSleepRange(db, from, to);
     return out;
+  });
+}
+
+export function eraseRoomStay(db: Db, stay: string): { erased: number } {
+  if (!STAY.test(stay)) throw new HealthDbError("bad_args", "stay");
+  return db.tx(() => {
+    const ids = db.all<{ id: number; meta: string | null }>(
+      `SELECT id, meta FROM import WHERE parser = '${PARSER}' AND status IN ('running', 'done') AND json_valid(meta) AND json_extract(meta, '$.stay') = ?`,
+      [stay],
+    );
+    let lo = Number.POSITIVE_INFINITY;
+    let hi = Number.NEGATIVE_INFINITY;
+    for (const { id, meta } of ids) {
+      for (const [a, b] of Object.values(parseMeta(meta).span ?? {})) {
+        lo = Math.min(lo, a);
+        hi = Math.max(hi, b);
+      }
+      erase(db, Number(id));
+    }
+    if (lo <= hi) rebuildSleepRange(db, lo, hi);
+    return { erased: ids.length };
   });
 }

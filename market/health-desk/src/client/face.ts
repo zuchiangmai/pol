@@ -50,6 +50,13 @@ export interface DeskFace {
   start(qr: string, target: { readonly device: string } | { readonly room: string; readonly until: number }): Promise<Result<Session>>;
   stop(session: string): Promise<Done>;
   release(room: string, from: number): Promise<Result<{ room: string; to: number }>>;
+  roomsNow(): Promise<Result<RoomStay[]>>;
+  roomMove(a: {
+    readonly room: string;
+    readonly from: number;
+    readonly to?: string;
+    readonly prev?: { readonly room: string; readonly from: number };
+  }): Promise<Result<{ room: string; name: string; from: number }>>;
   bikeEnd(device: string, from: number): Promise<Done>;
   bikeClear(device: string): Promise<Done>;
   submit(a: { readonly qr: string; readonly device: string; readonly id: string; readonly ct: string }): Promise<Done>;

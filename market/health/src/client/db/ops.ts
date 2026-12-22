@@ -28,6 +28,7 @@ export const OPS: Record<keyof Handlers, OpSpec> = {
   importApple: heavy,
   importWhoop: main,
   importRoom: main,
+  eraseRoomStay: main,
   roomStays: read,
   roomLatest: read,
   roomSeries: read,

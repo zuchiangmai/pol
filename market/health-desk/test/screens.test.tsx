@@ -38,6 +38,8 @@ async function screen(gate: Gate): Promise<string> {
     start: nothing,
     stop: nothing,
     release: nothing,
+    roomsNow: nothing,
+    roomMove: nothing,
     bikeEnd: nothing,
     bikeClear: nothing,
     submit: nothing,

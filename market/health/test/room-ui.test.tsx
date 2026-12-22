@@ -119,13 +119,17 @@ const stayOf = (o: Partial<RoomStay> = {}): RoomStay => ({
   inBed: {},
   settle: null,
   finished: false,
+  voided: false,
+  movedTo: null,
+  erased: false,
   ...o,
 });
 
-function fakeRoom(d: Deps, stays: RoomStay[]) {
+function fakeRoom(d: Deps, stays: RoomStay[], moved: RoomStay[] = []) {
   const calls: string[] = [];
   d.room = {
     place: async () => ({ ok: true, place: { name: "E1 East", tz: "Asia/Bangkok", sides: ["left", "right"] } }),
+    moves: async () => moved.filter((s) => !s.endShown).map((s) => ({ ...s })),
     checkIn: async (room) => {
       calls.push(`in ${room}`);
       const s = stayOf({ room, from: Date.now() });
@@ -150,7 +154,7 @@ function fakeRoom(d: Deps, stays: RoomStay[]) {
     stays: async () => stays.map((s) => ({ ...s })),
     ack: async (stay, what) => {
       calls.push(`ack ${what}`);
-      const s = stays.find((x) => x.stay === stay);
+      const s = stays.find((x) => x.stay === stay) ?? moved.find((x) => x.stay === stay);
       if (s) s[what === "gap" ? "gapShown" : "endShown"] = true;
     },
     forget: async () => {},
@@ -345,6 +349,20 @@ test("a stay ended on another device is told once on the dashboard", async () =>
   await click(banner?.querySelector("button"));
   expect(calls).toContain("ack end");
   expect(box.textContent).not.toContain("You left E1 East on another device");
+});
+
+test("a stay staff moved to another room is told once, saying the wrong room's data was removed", async () => {
+  vi.setSystemTime(NOW);
+  const moved = [stayOf({ to: NOW - 3_600_000, reason: "moved", voided: true, erased: true, finished: true, movedTo: "E2 West" })];
+  let calls: string[] = [];
+  const { box } = await open("", (d) => {
+    calls = fakeRoom(d, [], moved);
+  });
+  expect(box.textContent).toContain("Staff moved your stay from E1 East to E2 West. The readings from E1 East were removed from this app.");
+  const banner = [...box.querySelectorAll(".h-banner")].find((b) => b.textContent?.includes("Staff moved"));
+  await click(banner?.querySelector("button"));
+  expect(calls).toContain("ack end");
+  expect(box.textContent).not.toContain("Staff moved your stay");
 });
 
 test("a stay that ended shows on the room's own page too, above checking in again", async () => {
