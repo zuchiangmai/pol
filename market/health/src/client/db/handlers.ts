@@ -72,7 +72,16 @@ import {
 import { initDb, pragmas } from "../lib/health/db/open.ts";
 import { confirmReview, lookupAlias } from "../lib/health/db/review.ts";
 import { fitBase, fitRides, rideFitness } from "../lib/health/db/ride-fitness.ts";
-import { importRoom, type RoomImport, roomFirst, roomLatest, roomSeries, roomStays, setRoomFirst } from "../lib/health/db/room.ts";
+import {
+  eraseRoomStay,
+  importRoom,
+  type RoomImport,
+  roomFirst,
+  roomLatest,
+  roomSeries,
+  roomStays,
+  setRoomFirst,
+} from "../lib/health/db/room.ts";
 import { type RoomReport, type RoomReportArgs, roomReport } from "../lib/health/db/room-report.ts";
 import { getSettings, type SettingValue, setSetting } from "../lib/health/db/setting.ts";
 import {
@@ -673,6 +682,10 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
 
     importRoom(a: RoomImport) {
       return importRoom(db, a, now());
+    },
+
+    eraseRoomStay(a: { stay: string }) {
+      return eraseRoomStay(db, a.stay);
     },
 
     roomStays() {

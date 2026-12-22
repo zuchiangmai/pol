@@ -109,6 +109,16 @@ const STEPS: ((c: Ctx) => Step)[] = [
       rows: [{ ...hr(HOUR / 2, 31), metric: "x:bed_temperature", unit: "Cel", side: "left" }],
     },
   }),
+  () => ({
+    op: "importRoom",
+    args: {
+      room: "room-2",
+      name: "Room 2",
+      stay: "B".repeat(22),
+      rows: [{ ...hr(HOUR / 3, 22), metric: "x:room_temperature", unit: "Cel" }],
+    },
+  }),
+  () => ({ op: "eraseRoomStay", args: { stay: "B".repeat(22) } }),
   () => ({ op: "setRoomFirst", args: { room: "room-1", side: "left", first: true, set_at: String(BigInt(T) << 16n), set_by: "t" } }),
   (c) => ({
     op: "renameReview",

@@ -57,6 +57,7 @@ function world(who: string) {
       },
     },
     importRoom: async (a) => h.importRoom(a),
+    eraseRoomStay: async (stay) => h.eraseRoomStay({ stay }),
     now: () => clock,
     tz: () => 0,
   };
@@ -167,6 +168,7 @@ function scripted(replies: Record<string, unknown>[], start = 1796688000000, o: 
   const h = createHandlers(db, { now: () => clock });
   const store = new Map<string, unknown>();
   const sent: Record<string, unknown>[] = [];
+  let eraseBroken = false;
   const room = createRoomSelf({
     scratch: { get: async (k) => store.get(k), set: async (k, v) => store.set(k, v) },
     box: { seal: async (v) => JSON.stringify(v), open: async (b) => JSON.parse(String(b)) },
@@ -182,10 +184,14 @@ function scripted(replies: Record<string, unknown>[], start = 1796688000000, o: 
     },
     net: { base: "https://h.test", fetch: async () => new Response("{}") },
     importRoom: async (a) => h.importRoom(a),
+    eraseRoomStay: async (stay) => {
+      if (eraseBroken) throw new Error("erase failed");
+      return h.eraseRoomStay({ stay });
+    },
     now: () => clock,
     tz: () => 0,
   });
-  return { db, h, room, sent, at: (t: number) => (clock = t) };
+  return { db, h, room, sent, at: (t: number) => (clock = t), breakErase: (on: boolean) => (eraseBroken = on) };
 }
 const S1 = "AAAAAAAAAAAAAAAAAAAAAQ";
 const IN = { stay: S1, room: "e1-east", name: "E1 East", from: 1796688000000, until: 1796688000000 + 30 * 86_400_000 };
@@ -416,6 +422,7 @@ describe("room flow", () => {
       },
       net: { base: "", fetch: async () => new Response("{}") },
       importRoom: async (a) => h.importRoom(a),
+      eraseRoomStay: async (stay) => h.eraseRoomStay({ stay }),
       now: () => IN.from,
       tz: () => 0,
     });
@@ -552,6 +559,7 @@ describe("two tabs", () => {
         },
         net: { base: "https://h.test", fetch: async () => new Response("{}", { status: 410 }) },
         importRoom: async () => ({ written: 0 }),
+        eraseRoomStay: async () => ({ erased: 0 }),
         now: () => 3000,
         tz: () => 0,
         locks,
@@ -566,5 +574,135 @@ describe("two tabs", () => {
     expect(await first).toMatchObject({ ok: true });
     expect(fetched).toBe(1);
     expect((await b.stays())[0]).toMatchObject({ after: 7, winTo: 2000, gapShown: true });
+  });
+});
+
+describe("a stay the desk moved because the guest scanned the wrong room", () => {
+  const S2 = "AAAAAAAAAAAAAAAAAAAAAg";
+  const NEXT = { room: "e2-west", name: "E2 West" };
+  const VOID = { stay: S1, room: "e1-east", name: "E1 East", reason: "moved", to: IN.from, by: "desk", next: NEXT, void: true };
+  const co2 = (seq: number, t: number, v: number) => ({ seq, code: "x:room_co2", s: "zh/sensor.co2", t, v, u: "[ppm]" });
+  const values = (db: ReturnType<typeof scripted>["db"]) =>
+    db.all<{ v: number }>("SELECT value AS v FROM observation ORDER BY start_ms").map((r) => Number(r.v));
+
+  it("erases what it pulled from the wrong room, keeps the right room's night, and leaves one notice", async () => {
+    const { db, room } = scripted([
+      IN,
+      page({ next: 1, win_to: IN.from + 600_000, points: [co2(1, IN.from + 180_000, 600)] }),
+      { stay: S2, room: NEXT.room, name: NEXT.name, from: IN.from, until: IN.until, ended: VOID, voided: [VOID] },
+      page({ next: 2, win_to: IN.from + 600_000, points: [co2(2, IN.from + 200_000, 700)] }),
+    ]);
+    await room.checkIn("e1-east", PLACE);
+    await room.pull(S1);
+    expect(values(db)).toEqual([600]);
+    await room.sync();
+    expect(values(db)).toEqual([700]);
+    expect((await room.stays()).map((s) => s.stay)).toEqual([S2]);
+    expect(await room.moves()).toMatchObject([{ stay: S1, name: "E1 East", movedTo: "E2 West", voided: true, erased: true }]);
+    await room.ack(S1, "end");
+    expect(await room.moves()).toEqual([]);
+  });
+
+  it("stops pulling the moment the server says the stay was voided, and erases it on the next sync", async () => {
+    const { db, room } = scripted([
+      IN,
+      page({ next: 1, more: false, win_to: IN.from + 600_000, points: [co2(1, IN.from + 180_000, 600)] }),
+      page({ next: 1, ended: { reason: "moved", to: IN.from, by: "desk", next: NEXT, void: true } }),
+      { ended: null, voided: [] },
+    ]);
+    await room.checkIn("e1-east", PLACE);
+    await room.pull(S1);
+    expect(await room.pull(S1)).toEqual({ ok: true, written: 0, finished: true, more: false });
+    expect(await room.stays()).toEqual([]);
+    expect(values(db)).toEqual([600]);
+    await room.sync();
+    expect(values(db)).toEqual([]);
+    expect(await room.moves()).toMatchObject([{ stay: S1, movedTo: "E2 West" }]);
+  });
+
+  it("erases a voided stay this device never pulled itself, from the server's list, every time it syncs", async () => {
+    const { db, h, room } = scripted([
+      { ended: null, voided: [VOID] },
+      { ended: null, voided: [VOID] },
+    ]);
+    const row = {
+      metric: "x:room_co2",
+      start_ms: IN.from + 180_000,
+      end_ms: null,
+      tz_min: 0,
+      value: 600,
+      unit: "[ppm]",
+      detail: { s: "x" },
+    };
+    h.importRoom({ room: "e1-east", name: "E1 East", stay: S1, rows: [row] });
+    await room.sync();
+    expect(values(db)).toEqual([]);
+    h.importRoom({ room: "e1-east", name: "E1 East", stay: S1, rows: [{ ...row, start_ms: IN.from + 240_000 }] });
+    await room.sync();
+    expect(values(db)).toEqual([]);
+    expect(await room.moves()).toEqual([]);
+  });
+
+  it("erases on the voided end alone when the server sends no list, and counts the erase as a change", async () => {
+    const { db, room } = scripted([
+      IN,
+      page({ next: 1, more: false, win_to: IN.from + 600_000, points: [co2(1, IN.from + 180_000, 600)] }),
+      { ended: VOID },
+    ]);
+    await room.checkIn("e1-east", PLACE);
+    await room.pull(S1);
+    expect(await room.sync()).toEqual({ ok: true, written: 1 });
+    expect(values(db)).toEqual([]);
+  });
+
+  it("still erases a stay it knows was voided when the server refuses the sync", async () => {
+    const { db, room } = scripted([
+      IN,
+      page({ next: 1, more: false, win_to: IN.from + 600_000, points: [co2(1, IN.from + 180_000, 600)] }),
+      page({ next: 1, ended: { reason: "moved", to: IN.from, by: "desk", next: NEXT, void: true } }),
+      { err: "server" },
+    ]);
+    await room.checkIn("e1-east", PLACE);
+    await room.pull(S1);
+    await room.pull(S1);
+    expect(await room.sync()).toMatchObject({ ok: false, code: "server" });
+    expect(values(db)).toEqual([]);
+    expect(await room.moves()).toMatchObject([{ stay: S1 }]);
+  });
+
+  it("finishes the sync when erasing fails, and erases on the next one", async () => {
+    const { db, room, breakErase } = scripted([
+      IN,
+      page({ next: 1, more: false, win_to: IN.from + 600_000, points: [co2(1, IN.from + 180_000, 600)] }),
+      { ended: VOID, voided: [VOID] },
+      { ended: VOID, voided: [VOID] },
+    ]);
+    await room.checkIn("e1-east", PLACE);
+    await room.pull(S1);
+    breakErase(true);
+    expect(await room.sync()).toEqual({ ok: true, written: 0 });
+    expect(values(db)).toEqual([600]);
+    expect(await room.moves()).toEqual([]);
+    breakErase(false);
+    expect(await room.sync()).toEqual({ ok: true, written: 1 });
+    expect(values(db)).toEqual([]);
+    expect(await room.moves()).toMatchObject([{ stay: S1 }]);
+  });
+
+  it("drops the tombstone a month later even if the guest never saw the notice", async () => {
+    const { room, at } = scripted([IN, { ended: VOID, voided: [VOID] }, { ended: null }]);
+    await room.checkIn("e1-east", PLACE);
+    await room.sync();
+    expect(await room.moves()).toHaveLength(1);
+    at(IN.from + 31 * 86_400_000);
+    await room.sync();
+    expect(await room.moves()).toEqual([]);
+  });
+
+  it("treats a move the desk made without voiding as an ordinary end that names the new room", async () => {
+    const { room } = scripted([IN, { ended: { ...VOID, void: undefined, to: IN.from + 3_600_000 }, voided: [] }]);
+    await room.checkIn("e1-east", PLACE);
+    await room.refresh();
+    expect((await room.stays())[0]).toMatchObject({ stay: S1, to: IN.from + 3_600_000, movedTo: "E2 West", voided: false });
   });
 });

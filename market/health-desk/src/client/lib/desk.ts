@@ -38,6 +38,7 @@ export interface RoomStay {
   id: string;
   name: string;
   from?: number;
+  prev?: { room: string; name: string; from: number };
 }
 export interface BikeLine {
   id: string;
@@ -149,11 +150,13 @@ export function parseBoard(x: unknown): Board | null {
   );
   return devices && rooms && pending ? { devices, rooms, pending } : null;
 }
+const prevOf = (p: unknown): { prev?: { room: string; name: string; from: number } } =>
+  isObj(p) && str(p.room) && str(p.name) && num(p.from) ? { prev: { room: p.room, name: p.name, from: p.from } } : {};
 function parseStays(x: unknown): RoomStay[] | null {
   if (!isObj(x)) return null;
   return each(x.rooms, (r): RoomStay | null =>
     isObj(r) && str(r.id) && str(r.name) && (r.from === undefined || num(r.from))
-      ? { id: r.id, name: r.name, ...(num(r.from) ? { from: r.from } : {}) }
+      ? { id: r.id, name: r.name, ...(num(r.from) ? { from: r.from } : {}), ...prevOf(r.prev) }
       : null,
   );
 }
@@ -179,6 +182,8 @@ function bikeLine(b: unknown): BikeLine | null {
 }
 const parseBikes = (x: unknown): BikeLine[] | null =>
   isObj(x) && Array.isArray(x.bikes) ? x.bikes.map(bikeLine).filter((b): b is BikeLine => b !== null) : null;
+const parseMove = (x: unknown): { room: string; name: string; from: number } | null =>
+  isObj(x) && str(x.room) && str(x.name) && num(x.from) ? { room: x.room, name: x.name, from: x.from } : null;
 const parseRelease = (x: unknown): { room: string; to: number } | null =>
   isObj(x) && str(x.room) && num(x.to) ? { room: x.room, to: x.to } : null;
 function parseWho(x: unknown): Who | null {
@@ -211,6 +216,10 @@ interface Desk {
   bikeEnd(device: string, from: number, o?: Retry): Promise<Result<Record<string, never>>>;
   bikeClear(device: string, o?: Retry): Promise<Result<Record<string, never>>>;
   release(room: string, from: number, o?: Retry): Promise<Result<{ room: string; to: number }>>;
+  roomMove(
+    a: { room: string; from: number; to?: string; prev?: { room: string; from: number } },
+    o?: Retry,
+  ): Promise<Result<{ room: string; name: string; from: number }>>;
   start(qr: string, target: { device: string } | { room: string; until: number }, o?: Retry): Promise<Result<Session>>;
   stop(session: string, o?: Retry): Promise<Result<Record<string, never>>>;
   submit(a: { qr: string; device: string; id: string; ct: string }, o?: Retry): Promise<Result<Record<string, never>>>;
@@ -267,6 +276,7 @@ export function createDesk(sign: Sign, net: Net): Desk {
     bikeEnd: (device, from, o) => op(loose, { op: "bike_end", device, from }, o),
     bikeClear: (device, o) => op(loose, { op: "bike_clear", device }, o),
     release: (room, from, o) => op(parseRelease, { op: "release", room, from }, o),
+    roomMove: (a, o) => op(parseMove, { op: "room_move", ...a, mode: a.prev ? "rescan" : "wrong" }, o),
     start: (qr, target, o) => op(session, { op: "start", qr, ...target }, o),
     stop: (s, o) => op(empty, { op: "stop", session: s }, o),
     submit: (a, o) => op(empty, { op: "submit", ...a }, o),

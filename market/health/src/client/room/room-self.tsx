@@ -54,6 +54,7 @@ export const failText = (code: string): string => {
 export interface RoomView {
   loaded: boolean;
   stays: RoomStay[];
+  moves: RoomStay[];
   shown: RoomStay | null;
   readings: RoomReading[];
   first: Side[];
@@ -65,6 +66,7 @@ export interface RoomView {
 
 export function useRoom(deps: Deps, ready: boolean, changed: () => void, auto = true): RoomView {
   const [stays, setStays] = useState<RoomStay[]>([]);
+  const [moves, setMoves] = useState<RoomStay[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [readings, setReadings] = useState<RoomReading[]>([]);
   const [first, setFirstSides] = useState<Side[]>([]);
@@ -78,12 +80,14 @@ export function useRoom(deps: Deps, ready: boolean, changed: () => void, auto = 
   }, []);
   const reload = useCallback(async () => {
     const all = await deps.room.stays().catch((): RoomStay[] => []);
+    const moved = await deps.room.moves().catch((): RoomStay[] => []);
     const cur = lastStay(all);
     const got = cur && ready ? await deps.db.rpc.roomLatest({ room: cur.room }).catch((): RoomReading[] => []) : [];
     const rs = got.filter((r) => r.at >= (cur?.from ?? 0));
     const fs = cur && ready ? await deps.db.rpc.roomFirst({ room: cur.room }).catch((): Side[] => []) : [];
     if (!live.current) return;
     setStays(all);
+    setMoves(moved);
     setLoaded(true);
     setReadings(rs);
     setFirstSides(fs);
@@ -133,7 +137,7 @@ export function useRoom(deps: Deps, ready: boolean, changed: () => void, auto = 
     },
     [deps, changed, reload],
   );
-  return { loaded, stays, shown: lastStay(stays), readings, first, setFirst, syncing, sync, reload };
+  return { loaded, stays, moves, shown: lastStay(stays), readings, first, setFirst, syncing, sync, reload };
 }
 
 export function useSeries(
@@ -560,6 +564,14 @@ export function RoomCard({ deps, room }: { deps: Deps; room: RoomView }) {
 }
 
 const endText = (s: RoomStay, here: boolean, next?: string): string => {
+  if (s.voided)
+    return s.movedTo
+      ? t("Staff moved your stay from {room} to {next}. The readings from {room} were removed from this app.", {
+          room: s.name,
+          next: s.movedTo,
+        })
+      : t("Staff moved your stay out of {room}. The readings from {room} were removed from this app.", { room: s.name });
+  if (s.movedTo) return t("Staff moved your stay to {next}.", { next: s.movedTo });
   if (s.reason === "expired") return t("Your stay in {room} has ended. Scan the room code again to continue.", { room: s.name });
   if (s.reason === "moved")
     return here || !next ? t("Ended your stay in {room}", { room: s.name }) : t("You moved to {room} on another device", { room: next });
@@ -567,7 +579,7 @@ const endText = (s: RoomStay, here: boolean, next?: string): string => {
 };
 
 export function RoomNotices({ deps, room }: { deps: Deps; room: RoomView }) {
-  const ended = room.stays.filter((s) => s.to !== null && !s.endShown);
+  const ended = [...room.moves, ...room.stays.filter((s) => s.to !== null && !s.endShown)];
   const next = room.stays.find((s) => open(s, Date.now()))?.name;
   const gaps = room.stays.filter((s) => s.gap && !s.gapShown && s.to !== null);
   const dismiss = (s: RoomStay, what: "gap" | "end") => void deps.room.ack(s.stay, what).then(room.reload);
