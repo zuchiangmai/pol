@@ -682,6 +682,7 @@ function Workspace(props: DemosProps): ReactNode {
       name: editedBot && name === botTitleOf(editedBot, t) ? editedBot.name : name,
       icon: ed.icon,
       prompt: ed.prompt,
+      ...(ed.mode === "create" ? { plugins: ed.plugins } : {}),
       ...(initialMode && ed.replyMode ? { replyMode: ed.replyMode } : {}),
     });
     if (!saved) return;
@@ -1203,6 +1204,10 @@ function Workspace(props: DemosProps): ReactNode {
             <BotEditorSheet
               editor={ui.botEditor}
               replyMode={initialMode && (ui.botEditor.replyMode ?? initialMode)}
+              availablePlugins={snap.plugins}
+              disabledPlugins={snap.disabledPlugins}
+              shellAppTitles={shellAppTitles}
+              shellApps={allShellApps}
               busy={snap.busy || lifecycle.saving || snap.cityClosed}
               onPatch={(patch) => uiActions.patchBotEditor(patch)}
               onSave={(removeBot) => void onSaveBotEditor(removeBot)}

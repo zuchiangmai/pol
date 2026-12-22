@@ -92,7 +92,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--dm-eye-fg);
+  color: var(--dm-agent-fg);
   flex-shrink: 0;
   line-height: 0;
 }
@@ -109,14 +109,14 @@
 
 .dm-seal-rim {
   fill: none;
-  stroke: var(--dm-eye-fg);
-  stroke-width: 1.2;
-  opacity: 0.24;
+  stroke: var(--dm-agent-fg);
+  stroke-width: 1.25;
+  opacity: 0.34;
 }
 
 .dm-seal-mark {
-  fill: var(--dm-eye-fg);
-  color: var(--dm-eye-fg);
+  fill: var(--dm-agent-fg);
+  color: var(--dm-agent-fg);
 }
 
 .dm-sr-only {

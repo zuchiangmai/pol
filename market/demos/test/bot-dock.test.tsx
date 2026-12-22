@@ -78,30 +78,40 @@ test("only supporting hosts offer short texts and the editor saves or discards t
   expect(await model.commands.bots.run({})).toMatchObject({ ok: true, data: { bots: [{ id: "pol", replyMode: "messages" }] } });
 });
 
-test("a name starts a general conversation and settings exposes editable Instructions without role jargon", async () => {
+test("four-step civic setup creates general or role-scoped assistants while edit mode stays single-view fast", async () => {
   const { model, box, button, device } = await setupDock();
   const active = () => model.sources.state.getSnapshot().activeBot;
   await button('[data-bot-id="pol"]');
   expect(box.querySelector(".dm-greeting")?.textContent).toBe("How can I help?");
   (await button('.dm-dock [aria-label="New Bot"]')).click();
-  const create = await button(".dm-creator-submit");
-  expect(box.querySelectorAll(".dm-creator-sheet input")).toHaveLength(1);
+  await button('[data-create-step="focus"][aria-current="step"]');
+  expect(Array.from(box.querySelectorAll("[data-create-step]"), (el) => el.getAttribute("data-create-step"))).toEqual([
+    "focus",
+    "apps",
+    "emblem",
+    "brief",
+  ]);
+  expect(box.querySelectorAll("[data-focus-choice]")).toHaveLength(4);
   expect(box.querySelector(".dm-creator-sheet select, .dm-bot-connectors-box")).toBeNull();
-  expect(box.querySelector(".dm-creator-sheet textarea")).toBeNull();
-  expect(create.disabled).toBe(true);
-  const field = box.querySelector(".dm-creator-input");
+  (await button('[data-create-step="emblem"]')).click();
+  const nextFromEmblem = await button("[data-creator-next]");
+  expect(nextFromEmblem.disabled).toBe(true);
+  const field = box.querySelector<HTMLInputElement>(".dm-creator-input");
   await vi.waitFor(() => expect(document.activeElement).toBe(field));
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, "   ");
   field?.dispatchEvent(new Event("input", { bubbles: true }));
-  expect(create.disabled).toBe(true);
+  expect(nextFromEmblem.disabled).toBe(true);
   (await button('[data-shape-choice="stylus"]')).click();
   (await button('[data-tone-choice="teal"]')).click();
   await vi.waitFor(() => expect(box.querySelector('.dm-creator-preview-svg[data-shape="stylus"][data-tone="teal"]')).not.toBeNull());
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, "Reader");
   field?.dispatchEvent(new Event("input", { bubbles: true }));
-  await vi.waitFor(() => expect(create.disabled).toBe(false));
+  await vi.waitFor(() => expect(nextFromEmblem.disabled).toBe(false));
+  nextFromEmblem.click();
+  const create = await button("[data-creator-create]");
+  expect(create.disabled).toBe(false);
   create.click();
-  await vi.waitFor(() => expect(active()).toMatchObject({ name: "Reader", role: "general", prompt: "", icon: "stylus:teal" }));
+  await vi.waitFor(() => expect(active()).toMatchObject({ name: "Reader", role: "general", prompt: "", icon: "stylus:teal", plugins: [] }));
   await device.settle();
   const id = active().id;
   expect(box.querySelector(".dm-greeting")?.textContent).toBe("How can I help?");
@@ -111,6 +121,7 @@ test("a name starts a general conversation and settings exposes editable Instruc
   (await button(".dm-bot-settings")).click();
   (await button(".dm-manage-cover button:last-child")).click();
   const saveBtn = await button(".dm-creator-submit");
+  expect(box.querySelector("[data-create-step]")).toBeNull();
   expect(box.querySelector(".dm-creator-sheet select, .dm-creator-sheet [aria-label=SOUL]")).toBeNull();
   expect(box.querySelector(".dm-creator-sheet")?.textContent).not.toMatch(/SOUL|Standing Instructions|Choose a Role/i);
   expect(box.querySelectorAll(".dm-creator-sheet input[type=text], .dm-creator-sheet input:not([type])")).toHaveLength(1);
@@ -120,6 +131,37 @@ test("a name starts a general conversation and settings exposes editable Instruc
   promptField.dispatchEvent(new Event("input", { bubbles: true }));
   saveBtn.click();
   await vi.waitFor(() => expect(active()).toMatchObject({ id, name: "Reader", prompt: "Summarize in 3 bullets." }));
+
+  (await button('.dm-dock [aria-label="New Bot"]')).click();
+  (await button('[data-focus-choice="events"]')).click();
+  (await button("[data-creator-next]")).click();
+  await button('[data-create-step="apps"][aria-current="step"]');
+  const liveSwitch = await button('[data-plugin-app="live"] [role="switch"]');
+  const archiveSwitch = await button('[data-plugin-app="archive"] [role="switch"]');
+  expect(liveSwitch.getAttribute("aria-checked")).toBe("true");
+  expect(archiveSwitch.getAttribute("aria-checked")).toBe("false");
+  liveSwitch.click();
+  archiveSwitch.click();
+  await vi.waitFor(() => expect(liveSwitch.getAttribute("aria-checked")).toBe("false"));
+  expect(archiveSwitch.getAttribute("aria-checked")).toBe("true");
+  (await button("[data-creator-next]")).click();
+  await vi.waitFor(() => expect(box.querySelector('.dm-creator-preview-svg[data-shape="tholos"][data-tone="teal"]')).not.toBeNull());
+  const hostName = box.querySelector<HTMLInputElement>(".dm-creator-input");
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(hostName, "Agora Host");
+  hostName?.dispatchEvent(new Event("input", { bubbles: true }));
+  (await button("[data-creator-next]:not(:disabled)")).click();
+  const createHost = await button("[data-creator-create]:not(:disabled)");
+  const briefArea = box.querySelector<HTMLTextAreaElement>('.dm-creator-sheet textarea[aria-label="Instructions"]');
+  expect(briefArea?.value).toContain("Coordinate schedules");
+  createHost.click();
+  await vi.waitFor(() =>
+    expect(active()).toMatchObject({
+      name: "Agora Host",
+      icon: "tholos:teal",
+      plugins: ["events", "spaces", "bulletin", "archive"],
+      prompt: "Coordinate schedules, check venue availability, and prepare event notices.",
+    }),
+  );
 });
 
 test("dock menus keep the current conversation, require confirmation and recover the last Bot", async () => {
@@ -544,10 +586,12 @@ test("the roster keeps the main face, drafts and selected Bot when collapsing an
   await model.commands.configure.run({ bot: "writer", mainBot: "pol", pinnedBots: ["pol"] });
   await device.settle();
   const main = await button('.dm-dock-pins [data-bot-id="pol"]');
-  expect(main.querySelector('[data-shape="tholos"] .dm-face-shape')).not.toBeNull();
+  expect(main.querySelector('[data-shape="tholos"] .dm-seal-ground')).not.toBeNull();
+  expect(main.querySelector('[data-shape="tholos"] .dm-seal-mark')).not.toBeNull();
+  expect(main.querySelector(".dm-face-eye, .dm-face-shape")).toBeNull();
   expect(main.querySelector("[data-pinned-badge]")).not.toBeNull();
   const writer = await button('.dm-dock [data-bot-id="writer"][aria-current="true"]');
-  expect(writer.querySelector('[data-shape="stylus"][data-tone="teal"] .dm-face-shape')).not.toBeNull();
+  expect(writer.querySelector('[data-shape="stylus"][data-tone="teal"] .dm-seal-ground')).not.toBeNull();
   const input = box.querySelector<HTMLTextAreaElement>(".dm-capsule-input");
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(input, "Review my article");
   input?.dispatchEvent(new Event("input", { bubbles: true }));

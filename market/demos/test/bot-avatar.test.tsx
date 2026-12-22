@@ -22,43 +22,59 @@ function mounted() {
     return face();
   };
   const face = () => box.querySelector<HTMLElement>(".dm-bot-glyph")?.dataset.state;
-  return { show, face, close: () => act(() => root.unmount()) };
+  return { box, show, face, close: () => act(() => root.unmount()) };
 }
 
-test("a Bot celebrates a finished task once, then rests", () => {
-  const { show, face, close } = mounted();
+test("a civic seal settles to done after active work, then returns to calm idle", () => {
+  const { box, show, face, close } = mounted();
   expect(show("queued")).toBe("thinking");
+  expect(box.querySelector(".dm-seal-halo")).not.toBeNull();
+  expect(box.querySelector(".dm-seal-pip")).toBeNull();
   expect(show("running")).toBe("working");
+  expect(box.querySelector(".dm-seal-halo")).not.toBeNull();
   expect(show("done")).toBe("done");
+  expect(box.querySelector(".dm-seal-pip")).not.toBeNull();
   act(() => void vi.advanceTimersByTime(1500));
   expect(face()).toBe("idle");
+  expect(box.querySelector(".dm-seal-halo")).toBeNull();
+  expect(box.querySelector(".dm-seal-pip")).toBeNull();
   close();
 });
 
-test("a Bot does not celebrate old, failed or stopped work", () => {
-  const { show, close } = mounted();
+test("a civic seal shows waiting and blocked cues without celebrating old, failed or stopped work", () => {
+  const { box, show, close } = mounted();
   expect(show("done")).toBe("idle");
   expect(show("running")).toBe("working");
   expect(show("failed")).toBe("blocked");
+  expect(box.querySelector(".dm-seal-halo")).not.toBeNull();
+  expect(box.querySelector(".dm-seal-pip")).not.toBeNull();
   expect(show("running")).toBe("working");
   expect(show("stopped")).toBe("idle");
   expect(show("waiting_approval")).toBe("waiting");
+  expect(box.querySelector(".dm-seal-pip")).not.toBeNull();
   close();
 });
 
-test("every character is one soft shape with two eyes, and shapes can melt into each other", () => {
-  const outlines = new Set<string>();
+test("every shape in DEMOS_BOT_SHAPES renders a distinct Pol civic seal with zero cartoon face elements", () => {
+  const marks = new Set<string>();
   for (const shape of DEMOS_BOT_SHAPES) {
     const box = document.createElement("div");
     const root = createRoot(box);
     act(() => root.render(<BotAvatar shape={shape} tone="teal" state="thinking" />));
-    expect(box.querySelectorAll(".dm-face-body"), shape).toHaveLength(1);
-    expect(box.querySelectorAll(".dm-face-eye"), shape).toHaveLength(2);
-    const path = box.querySelector(".dm-face-shape")?.getAttribute("d") ?? "";
-    expect(path.match(/Q/g), shape).toHaveLength(48);
-    expect(path, shape).not.toContain("NaN");
-    outlines.add(path);
+    expect(box.querySelector(".dm-face-body, .dm-face-shape, .dm-face-eye, .dm-face-eyes, .dm-face-lid, .dm-face-smile"), shape).toBeNull();
+    expect(box.querySelectorAll(".dm-seal-ground"), shape).toHaveLength(1);
+    expect(box.querySelectorAll(".dm-seal-rim"), shape).toHaveLength(1);
+    expect(box.querySelectorAll(".dm-seal-mark"), shape).toHaveLength(1);
+    const ground = box.querySelector(".dm-seal-ground")?.getAttribute("d") ?? "";
+    const rim = box.querySelector(".dm-seal-rim")?.getAttribute("d") ?? "";
+    const markHtml = box.querySelector(".dm-seal-mark")?.innerHTML ?? "";
+    expect(ground.length, shape).toBeGreaterThan(12);
+    expect(rim.length, shape).toBeGreaterThan(12);
+    expect(ground, shape).not.toContain("NaN");
+    expect(rim, shape).not.toContain("NaN");
+    expect(markHtml, shape).not.toContain("NaN");
+    marks.add(markHtml);
     act(() => root.unmount());
   }
-  expect(outlines.size).toBe(DEMOS_BOT_SHAPES.length);
+  expect(marks.size).toBe(DEMOS_BOT_SHAPES.length);
 });

@@ -744,13 +744,19 @@ test("coordinator opens one illustrated article without a fabricated second edit
   newBotBtn.click();
   await vi.waitFor(() => expect(box.querySelector('[role="dialog"][aria-label="New Bot"]')).not.toBeNull());
   const createModal = box.querySelector('[role="dialog"][aria-label="New Bot"]') as HTMLElement;
+  expect(createModal.querySelectorAll("[data-create-step]")).toHaveLength(4);
+  expect(createModal.querySelectorAll("[data-focus-choice]")).toHaveLength(4);
+  expect(createModal.querySelector("select")).toBeNull();
+  (createModal.querySelector('[data-create-step="apps"]') as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(createModal.querySelectorAll('.dm-creator-apps [role="switch"]').length).toBeGreaterThan(0));
+  (createModal.querySelector('[data-create-step="emblem"]') as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(createModal.querySelector('[aria-label="Bot name"]')).not.toBeNull());
   expect(createModal.querySelectorAll("input")).toHaveLength(1);
-  expect(createModal.querySelector('[aria-label="Bot name"]')).not.toBeNull();
   expect(createModal.querySelectorAll("[data-shape-choice]")).toHaveLength(12);
   expect(createModal.querySelectorAll("[data-tone-choice]")).toHaveLength(12);
-  expect(createModal.querySelector(".dm-plugin-grid")).toBeNull();
-  expect(createModal.querySelector("textarea")).toBeNull();
-  expect(createModal.querySelector("select")).toBeNull();
+  (createModal.querySelector('[data-create-step="brief"]') as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(createModal.querySelector('textarea[aria-label="Instructions"]')).not.toBeNull());
+  expect((createModal.querySelector("[data-creator-create]") as HTMLButtonElement).disabled).toBe(true);
   (createModal.querySelector('[aria-label="Close"]') as HTMLButtonElement).click();
   await vi.waitFor(() => expect(box.querySelector('[role="dialog"][aria-label="New Bot"]')).toBeNull());
 

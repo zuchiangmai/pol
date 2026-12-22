@@ -10,10 +10,16 @@ type DrawerTab = "activity" | "library" | "canvas";
 export type LibraryFilter = "all" | "pages" | "media" | "files";
 type RoutineTriggerPreset = "daily_08" | "weekly_fri_09" | "event_archive" | "event_events";
 
+export type BotCreateStep = "focus" | "apps" | "emblem" | "brief";
+export type BotFocusPresetId = "events" | "press" | "archive" | "custom";
+export type BotEditorPatch = Partial<BotEditorDraft> | ((current: BotEditorDraft) => Partial<BotEditorDraft>);
+
 export interface BotEditorDraft {
   readonly replyMode?: NonNullable<DemosBot["replyMode"]>;
   readonly restored?: boolean;
   readonly mode: "create" | "edit";
+  readonly step?: BotCreateStep;
+  readonly focus?: BotFocusPresetId;
   readonly id?: string;
   readonly name: string;
   readonly icon: string;
@@ -116,6 +122,8 @@ function createInitialDemosUiState(): DemosUiState {
 function makeBotEditorCreate(replaceSourceBotId?: string): BotEditorDraft {
   return {
     mode: "create",
+    step: "focus",
+    focus: "custom",
     name: "",
     icon: "seal:aegean",
     prompt: "",
@@ -445,9 +453,10 @@ export const demosUiStore = () =>
         state.botEditor = { ...makeBotEditorEdit(bot, localizedName), choosingAvatar: target === "avatar" };
         state.connectorsOpen = false;
       },
-      patchBotEditor(state, patch: Partial<BotEditorDraft>) {
+      patchBotEditor(state, patch: BotEditorPatch) {
         if (!state.botEditor) return;
-        state.botEditor = { ...state.botEditor, ...patch };
+        const resolved = typeof patch === "function" ? patch(state.botEditor) : patch;
+        state.botEditor = { ...state.botEditor, ...resolved };
       },
       closeBotEditor(state) {
         state.botEditor = null;
