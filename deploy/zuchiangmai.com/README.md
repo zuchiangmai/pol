@@ -19,7 +19,7 @@ Production deployment for `pol` on https://zuchiangmai.com (VM: `sibian-os.exe.x
 - **Canonical garden host**: nginx serves `zuchiangmai.com` directly and `301`-redirects `/@*` on legacy hostnames (`sibian-os.exe.xyz`, `pol.4seas.xyz`) to `https://zuchiangmai.com$request_uri`, while keeping non-garden paths reachable for in-place V0.2 key upgrades.
 - **Handles (`HANDLES=on`)**: Wildcard DNS `*.zuchiangmai.com` + wildcard cert route `<name>.zuchiangmai.com/.well-known/zu-did` to the host and `302`-redirect other paths to `https://zuchiangmai.com/@<name>`.
 - **Link screenshots (`shot`)**: Off by default in `switch.offer` until enabled in Embassy. Uses `/opt/chrome-headless-shell-linux64/chrome-headless-shell` (`SHELL_VERSION` / `SHELL_SHA256` pinned in `deploy.sh`; keep in sync with `deploy/polis.exe.xyz/install.sh`) with AppArmor profile `/etc/apparmor.d/pol-chrome-headless-shell` on Ubuntu 24.04+.
-- **ZuTalk quota forwarding (`zutalk`)**: Forwards coordinator `talk/grant` records to `https://zutalk.exe.xyz/grants`; keep `ZUTALK_COORDINATORS` in `/etc/zutalk-server/server.env` on `zutalk.exe.xyz` synced when coordinators change.
+- **ZuTalk city service (`zutalk`)**: Enabled in `layer.json`; serves resident monthly quota, coordinator `talk/grant` extra quota, temporary live-caption keys, transcription, and translation directly at `/.well-known/zu-svc/zutalk/*` (legacy `zutalk.exe.xyz/grants` relay is off by default unless `zutalk.config.server` is set).
 - **Never delete IndexedDB**: Neither `/sw.js`, nginx (`Clear-Site-Data`), nor deploy scripts may clear browser storage.
 
 ## Rehearsal, Release & Rollback
