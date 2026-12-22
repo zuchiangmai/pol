@@ -81,8 +81,18 @@ npm run verify    # biome, tsc, entrypoints, UI rules, dep graph, commits, marke
 
 ### Keep the CLI on your path
 
-From a checkout with dependencies installed, build and install a standalone
-copy. Choose a new output filename and use a writable npm prefix on your path.
+On Node.js `>=22.5.0`, install the standalone CLI directly from the latest
+GitHub Release into a writable npm prefix on your path:
+
+```sh
+npm install --global https://github.com/zuchiangmai/pol/releases/latest/download/pol-cli.tgz
+pol --version
+pol --list
+```
+
+Or from a checkout with dependencies installed, build and install a local
+standalone copy. Choose a new output filename and use a writable npm prefix on
+your path.
 
 ```sh
 npm run build:cli

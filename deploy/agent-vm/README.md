@@ -9,7 +9,7 @@ The backend clones computers from the environment's configured base image (`exeB
 | Environment | Site | Base VM (`exeBaseVm`) | Refresh trigger |
 |---|---|---|---|
 | Preview | `https://polis.exe.xyz` | `pol-agent-base-preview` (`deploy/polis.exe.xyz/layer.json`) | Automatic on `main` CI success via `.github/workflows/refresh-agent-vm.yml` (`--auto --if-changed`) |
-| Production | `https://zuchiangmai.com` | `pol-agent-base` (default in `packages/svc-agent/src/agent.ts`) | Approval-gated inside `.github/workflows/deploy-production.yml` (`--auto --if-changed`) or manual `refresh-agent-vm.yml` (`target=production`) |
+| Production | `https://zuchiangmai.com` | `pol-agent-base` (default in `packages/svc-agent/src/agent.ts`) | Approval-gated inside `.github/workflows/deploy-production.yml` (`--auto --if-changed`), on `v0.3.x` GitHub Release publish via `.github/workflows/refresh-agent-vm.yml` (gated by the `production` GitHub Environment), or manual `refresh-agent-vm.yml` (`target=production`) |
 
 ## What the base VM holds
 
@@ -58,7 +58,7 @@ Run `node /opt/pol-agent/skills/garden-creator-site/capture.mjs site/dist screen
 Add the `EXE_TOKEN` secret to GitHub Environments `preview` and `production`:
 
 - **Preview (`pol-agent-base-preview`)**: `.github/workflows/refresh-agent-vm.yml` runs after `CI` succeeds on `main`. When a commit touches `deploy/agent-vm/`, `.agents/skills/press/`, the scripts or assets under `.agents/skills/garden-creator-site/`, `apps/cli/`, `market/`, `packages/{zu,contract,app-kit,device}/`, `scripts/pack-cli.ts`, or `package-lock.json`, it runs `deploy/agent-vm/apply.sh --auto --if-changed pol-agent-base-preview`.
-- **Production (`pol-agent-base`)**: `.github/workflows/deploy-production.yml` runs `deploy/agent-vm/apply.sh --auto --if-changed pol-agent-base` right after deploying `zuchiangmai.com` (under the same `production` approval gate).
+- **Production (`pol-agent-base`)**: `.github/workflows/deploy-production.yml` runs `deploy/agent-vm/apply.sh --auto --if-changed pol-agent-base` right after deploying `zuchiangmai.com` (under the same `production` approval gate). Publishing a `v0.3.x` GitHub Release also automatically triggers `.github/workflows/refresh-agent-vm.yml` (`pol-agent-base` `--auto --if-changed`, gated by the `production` GitHub Environment) alongside `.github/workflows/release-cli.yml` (which attaches `pol-cli.tgz` and `pol-cli.tgz.sha256` to the release).
 - **Automatic `full` vs `cli` detection (`--auto --if-changed`)**: `provision.sh` writes `/opt/pol-agent/provision.sha256` (SHA-256 of `provision.sh`) on successful `full` builds and `/opt/pol-agent/content.sha256` (SHA-256 across `provision.sh`, `bin/`, `skills/`, and staged CLI files) on all builds. With `--auto`, `apply.sh` automatically runs a `full` rebuild whenever `provision.sha256` is missing or differs from `provision.sh`, falls back to a fast `cli`-only refresh when only CLI/tools/skills changed, and checks the installed bundle, versions and offline MCP output before skipping an unchanged VM.
 
 ### Manual refresh

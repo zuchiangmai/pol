@@ -1,0 +1,129 @@
+name: Release CLI
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Published v0.3.x release tag on main (e.g. v0.3.197)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-cli-${{ github.event.release.tag_name || inputs.tag || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  publish_cli:
+    name: Build and attach pol-cli.tgz
+    if: (github.event_name == 'release' && !github.event.release.draft && !github.event.release.prerelease && startsWith(github.event.release.tag_name, 'v0.3.')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Validate and checkout tag commit
+        id: target
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$EVENT_NAME" = "release" ]; then
+            TAG="$RELEASE_TAG"
+          else
+            TAG="$INPUT_TAG"
+          fi
+          if ! [[ "$TAG" =~ ^v0\.3\.[0-9]+$ ]]; then
+            echo "::error::Tag '$TAG' must match ^v0\\.3\\.[0-9]+$"
+            exit 1
+          fi
+          COMMIT="$(git rev-parse --verify "refs/tags/${TAG}^{commit}")"
+          git merge-base --is-ancestor "$COMMIT" origin/main
+          META="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease)"
+          if [ "$(printf '%s' "$META" | jq -r '.isDraft')" != "false" ] || [ "$(printf '%s' "$META" | jq -r '.isPrerelease')" != "false" ]; then
+            echo "::error::Release '$TAG' must not be a draft or prerelease"
+            exit 1
+          fi
+          git checkout --detach "$COMMIT"
+          {
+            echo "tag=$TAG"
+            echo "commit=$COMMIT"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+
+      - name: Cache node_modules
+        id: deps
+        uses: actions/cache@v4
+        with:
+          path: |
+            node_modules
+            apps/*/node_modules
+            packages/*/node_modules
+            packages/client/*/node_modules
+            market/*/node_modules
+            vendor/*/node_modules
+          key: pol-nm-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.node-version', 'package-lock.json') }}
+
+      - name: Restore npm cache
+        if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: pol-npm-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            pol-npm-v1-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Install dependencies
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: npm ci --prefer-offline --no-audit --no-fund
+
+      - name: Build, pack, and smoke-test standalone CLI tarball
+        run: |
+          mkdir -p "$RUNNER_TEMP/cli-release" "$RUNNER_TEMP/cli-smoke-prefix" "$RUNNER_TEMP/cli-smoke-data"
+          npm run build:cli
+          node scripts/pack-cli.ts --skip-build --out-dir "$RUNNER_TEMP/cli-pkg" --tarball "$RUNNER_TEMP/cli-release/pol-cli.tgz"
+          (cd "$RUNNER_TEMP/cli-release" && sha256sum pol-cli.tgz > pol-cli.tgz.sha256)
+          (cd "$RUNNER_TEMP" && npm install --global --prefix "$RUNNER_TEMP/cli-smoke-prefix" --no-audit --no-fund "$RUNNER_TEMP/cli-release/pol-cli.tgz")
+          "$RUNNER_TEMP/cli-smoke-prefix/bin/pol" --version
+          "$RUNNER_TEMP/cli-smoke-prefix/bin/pol" --list --local --dir "$RUNNER_TEMP/cli-smoke-data" --json >/dev/null
+          "$RUNNER_TEMP/cli-smoke-prefix/bin/pol" demos --schema >/dev/null
+
+      - name: Upload CLI assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.target.outputs.tag }}
+          COMMIT: ${{ steps.target.outputs.commit }}
+        run: |
+          gh release upload "$TAG" \
+            "$RUNNER_TEMP/cli-release/pol-cli.tgz" \
+            "$RUNNER_TEMP/cli-release/pol-cli.tgz.sha256" \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber
+          TARBALL_BYTES="$(wc -c < "$RUNNER_TEMP/cli-release/pol-cli.tgz" | tr -d ' ')"
+          TARBALL_SHA256="$(awk '{print $1}' "$RUNNER_TEMP/cli-release/pol-cli.tgz.sha256")"
+          {
+            echo "## Standalone CLI release assets"
+            echo ""
+            echo "- Tag: \`$TAG\`"
+            echo "- Commit: \`$COMMIT\`"
+            echo "- Tarball: \`pol-cli.tgz\` (\`${TARBALL_BYTES}\` bytes)"
+            echo "- SHA-256: \`$TARBALL_SHA256\`"
+          } >> "$GITHUB_STEP_SUMMARY"
