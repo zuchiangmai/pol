@@ -1,6 +1,7 @@
 import { defineStore } from "@pol/ui/helpers";
 import type { Binding } from "../mention-bindings.ts";
 import type { DemosAttachment, DemosBot, DemosDraftRef, DemosSnapshot } from "../model.ts";
+import type { DemosSettingsTab } from "../palette-model.ts";
 import { type EventInbox, respondToEvent } from "./event-rules.ts";
 
 type DrawerTab = "activity" | "library" | "canvas";
@@ -63,6 +64,8 @@ export interface DemosUiState {
   drawerTab: DrawerTab;
   allAgentsOpen: boolean;
   connectorsOpen: boolean;
+  shortcutsOpen: boolean;
+  settingsTab: DemosSettingsTab | null;
   shareMenuOpen: boolean;
   confirmRemoveJob: string | null;
   canvasDeliverableId: string | null;
@@ -93,6 +96,8 @@ function createInitialDemosUiState(): DemosUiState {
     drawerTab: "activity",
     allAgentsOpen: false,
     connectorsOpen: false,
+    shortcutsOpen: false,
+    settingsTab: null,
     shareMenuOpen: false,
     confirmRemoveJob: null,
     canvasDeliverableId: null,
@@ -298,14 +303,38 @@ export const demosUiStore = () =>
       },
       setAllAgentsOpen(state, open: boolean) {
         state.allAgentsOpen = open;
-        if (open) state.connectorsOpen = false;
+        if (open) {
+          state.connectorsOpen = false;
+          state.shortcutsOpen = false;
+          state.settingsTab = null;
+        }
       },
       setConnectorsOpen(state, open: boolean) {
         state.connectorsOpen = open;
         if (open) {
           state.allAgentsOpen = false;
+          state.shortcutsOpen = false;
+          state.settingsTab = null;
           state.botEditor = null;
         }
+      },
+      setShortcutsOpen(state, open: boolean) {
+        state.shortcutsOpen = open;
+        if (open) {
+          state.allAgentsOpen = false;
+          state.connectorsOpen = false;
+          state.settingsTab = null;
+        }
+      },
+      openSettings(state, tab: DemosSettingsTab = "general") {
+        state.settingsTab = tab;
+        state.allAgentsOpen = false;
+        state.connectorsOpen = false;
+        state.shortcutsOpen = false;
+        state.botEditor = null;
+      },
+      closeSettings(state) {
+        state.settingsTab = null;
       },
       setShareMenuOpen(state, open: boolean) {
         state.shareMenuOpen = open;
@@ -329,6 +358,8 @@ export const demosUiStore = () =>
         state.botEditor = makeBotEditorCreate(replaceSourceBotId);
         state.allAgentsOpen = false;
         state.connectorsOpen = false;
+        state.shortcutsOpen = false;
+        state.settingsTab = null;
       },
       openEditBot(state, bot: DemosBot, localizedName: string, target?: "avatar") {
         state.botEditor = { ...makeBotEditorEdit(bot, localizedName), choosingAvatar: target === "avatar" };
